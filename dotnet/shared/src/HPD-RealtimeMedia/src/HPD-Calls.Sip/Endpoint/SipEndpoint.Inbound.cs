@@ -190,7 +190,7 @@ public sealed partial class SipEndpoint
         string id = NewCallId();
         try
         {
-            call = await host.AdmitAsync(
+            call = await group.AdmitAsync(
                 id,
                 SipCall.RouteName(info.Trunk?.Name),
                 _ =>

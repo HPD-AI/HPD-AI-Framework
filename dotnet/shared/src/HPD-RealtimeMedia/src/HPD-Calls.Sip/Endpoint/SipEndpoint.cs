@@ -68,6 +68,7 @@ public sealed partial class SipEndpoint : IAsyncDisposable, ICallDialer
     private static readonly TimeSpan CallTeardownWait = TimeSpan.FromSeconds(15);
 
     private readonly CallHost host;
+    private readonly CallGroup group;
     private readonly SipEndpointOptions options;
     private readonly SipTrunkMatcher matcher;
     private readonly TrunkState[] trunkStates;
@@ -105,6 +106,7 @@ public sealed partial class SipEndpoint : IAsyncDisposable, ICallDialer
         options.Validate();
         options = SipPublicAddress.Apply(options);
         this.host = host;
+        group = host.CreateGroup();
         this.options = options;
         name = options.Name;
         ILoggerFactory loggerFactory = options.LoggerFactory ?? NullLoggerFactory.Instance;
@@ -282,6 +284,17 @@ public sealed partial class SipEndpoint : IAsyncDisposable, ICallDialer
             await EndCallsAsync([.. calls.Values]).ConfigureAwait(false);
         }
 
+        // Every call's end reported, also of those that ended just before the stop and are no longer in `calls`: a route
+        // stopped after this one then has its calls reported after these.
+        try
+        {
+            await group.EndAsync(CallEnd.HostStopped).ConfigureAwait(false);
+        }
+        catch (Exception exception)
+        {
+            SipEndpointLog.CallsEndedUncleanly(logger, exception, name);
+        }
+
         var unregistering = new List<Task>();
         foreach (TrunkState trunk in trunkStates)
         {
@@ -336,7 +349,7 @@ public sealed partial class SipEndpoint : IAsyncDisposable, ICallDialer
         var ending = new Task[own.Length];
         for (int i = 0; i < own.Length; i++)
         {
-            ending[i] = EndCallAsync(own[i].Call);
+            ending[i] = own[i].Call.HangUpAsync(CallEnd.HostStopped).AsTask();
         }
 
         try
@@ -348,13 +361,6 @@ public sealed partial class SipEndpoint : IAsyncDisposable, ICallDialer
         {
             SipEndpointLog.CallsEndedUncleanly(logger, exception, name);
         }
-    }
-
-    // Ended, and reported by the host: a route stopped after this one then ends its calls after these have been reported.
-    private async Task EndCallAsync(SipCall call)
-    {
-        await call.HangUpAsync(CallEnd.HostStopped).ConfigureAwait(false);
-        await host.EndAsync(call.Id, CallEnd.HostStopped).ConfigureAwait(false);
     }
 
     private async Task DisposeQuietlyAsync(ValueTask disposing, string what)

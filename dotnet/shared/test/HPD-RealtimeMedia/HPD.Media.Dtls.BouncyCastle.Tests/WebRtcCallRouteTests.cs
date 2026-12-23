@@ -70,6 +70,44 @@ public sealed class WebRtcCallRouteTests
     }
 
     [Fact]
+    public async Task Endpoint_StoppingWaitsUntilTheHostHasReportedACallThatWasAlreadyEnding()
+    {
+        using var reporting = new ManualResetEventSlim();
+        using var release = new ManualResetEventSlim();
+        await using var host = new CallHost(
+            (_, ct) => Task.Delay(System.Threading.Timeout.Infinite, ct),
+            new CallHostOptions
+            {
+                CallEnded = _ =>
+                {
+                    reporting.Set();
+                    release.Wait(Timeout);
+                }
+            });
+        await using var endpoint = new WebRtcCallEndpoint(host, Options);
+        await using WebRtcCall client = await WebRtcCall.OfferAsync(Options);
+        WebRtcOfferResponse response = await endpoint.HandleOfferAsync(new WebRtcOfferRequest { Sdp = client.LocalDescription }, caller: null);
+        Assert.True(host.TryGetCall(response.PcId, out Call? hosted));
+        _ = hosted.HangUpAsync().AsTask();
+        Assert.True(reporting.Wait(Timeout));
+
+        // The call ends on its own and the host is still reporting it: stopping the route waits for that report, so that
+        // the CallEnded order across routes is the order the routes stopped in. A second is far longer than a stop that
+        // does not wait takes.
+        Task stopping = endpoint.DisposeAsync().AsTask();
+        try
+        {
+            Assert.NotSame(stopping, await Task.WhenAny(stopping, Task.Delay(TimeSpan.FromSeconds(1))));
+        }
+        finally
+        {
+            release.Set();
+        }
+
+        await stopping.WaitAsync(Timeout);
+    }
+
+    [Fact]
     public async Task Endpoint_AnOfferWithItsOwnHandler_RunsItInsteadOfTheHosts_WithTheCaller()
     {
         var alice = new CallParty { UserId = "alice" };

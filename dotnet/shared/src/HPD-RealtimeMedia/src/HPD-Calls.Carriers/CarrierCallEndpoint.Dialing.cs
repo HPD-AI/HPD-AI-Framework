@@ -66,7 +66,7 @@ public sealed partial class CarrierCallEndpoint
             try
             {
                 // The call exists at the carrier now, so admission is not cancelled: a refusal ends it there instead.
-                call = await host.AdmitAsync(
+                call = await group.AdmitAsync(
                     callId,
                     carrier.Name,
                     _ => Task.FromResult(Register(entry, pending, request.RingingTimeout)),
@@ -79,7 +79,6 @@ public sealed partial class CarrierCallEndpoint
                 throw;
             }
 
-            Track(callId);
             Log.CallDialed(logger, callId, carrier.Name, request.To, request.RingingTimeout.TotalSeconds);
 
             // An outcome that arrived while the call was being admitted.

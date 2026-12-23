@@ -94,7 +94,7 @@ public sealed partial class SipEndpoint
 
             try
             {
-                call = await host.AdmitAsync(
+                call = await group.AdmitAsync(
                     callId,
                     route,
                     _ => Task.FromResult(SipCall.CreateOutbound(

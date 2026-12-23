@@ -204,6 +204,29 @@ public sealed class SipEndpointInboundTests
     }
 
     [Fact]
+    public async Task HangingUpJustAfterThePeersCancelWasAnswered_KeepsRemoteHungUp()
+    {
+        await using EndpointNode callee = await EndpointNode.StartAsync("callee", configure: o => o with
+        {
+            Trunks = [LoopbackInbound()],
+            IncomingCall = (_, _) => ValueTask.FromResult(SipCallDecision.Ring)
+        }, handlerStart: CallHandlerStart.Admitted);
+        await using EndpointNode caller = await EndpointNode.StartAsync("caller", configure: o => o with { Trunks = [callee.TrunkTo()] });
+        SipCall outgoing = await caller.Endpoint.PlaceCallAsync(Dial("+15552220000"));
+        SipCall incoming = await callee.NextSipCallAsync();
+        await CallKit.EventuallyAsync(() => outgoing.Progress == SipCallProgress.Ringing, "the caller hears ringing");
+
+        // Returns once the callee's 487 to the INVITE is in, which it sends only after the cancel is on record. Its session
+        // and its call may not have acted on it yet: ending the call now, as a stopping host does, must still report the
+        // caller giving up.
+        await outgoing.HangUpAsync();
+        await incoming.HangUpAsync(CallEnd.HostStopped);
+
+        Assert.Equal(CallEnd.RemoteHungUp, incoming.End);
+        Assert.Equal(SipSessionEndCause.RemoteCancel, incoming.Termination?.Cause);
+    }
+
+    [Fact]
     public async Task CallerCancelWhileRinging_CallEndsRemoteHungUpAndTheHandlerTokenFires()
     {
         await using EndpointNode callee = await EndpointNode.StartAsync("callee", configure: o => o with

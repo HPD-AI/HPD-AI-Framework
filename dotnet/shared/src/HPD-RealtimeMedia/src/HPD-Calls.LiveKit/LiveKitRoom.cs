@@ -50,7 +50,7 @@ public sealed class LiveKitRoom : IAsyncDisposable
     private const int ReaderCapacity = 256;
 
     private readonly LiveKitRooms owner;
-    private readonly CallHost host;
+    private readonly CallGroup group;
     private readonly LiveKitOptions options;
     private readonly ILiveKitMembership membership;
     private readonly LiveKitParticipantSelection selection;
@@ -95,7 +95,7 @@ public sealed class LiveKitRoom : IAsyncDisposable
 
     internal LiveKitRoom(
         LiveKitRooms owner,
-        CallHost host,
+        CallGroup group,
         LiveKitOptions options,
         ILiveKitMembership membership,
         LiveKitParticipantSelection selection,
@@ -107,7 +107,7 @@ public sealed class LiveKitRoom : IAsyncDisposable
     {
         this.data = data;
         this.owner = owner;
-        this.host = host;
+        this.group = group;
         this.options = options;
         this.membership = membership;
         this.selection = selection;
@@ -749,7 +749,7 @@ public sealed class LiveKitRoom : IAsyncDisposable
             LiveKitAudioLog.ParticipantSelected(logger, identity, participant.Kind, callId);
             try
             {
-                call = await host.AdmitAsync(callId, options.RouteName, _ => Task.FromResult(CreateCall(callId, participant)), CancellationToken.None).ConfigureAwait(false);
+                call = await group.AdmitAsync(callId, options.RouteName, _ => Task.FromResult(CreateCall(callId, participant)), CancellationToken.None).ConfigureAwait(false);
             }
             catch (CallException exception) when (exception.Reason is CallFailure.Busy or CallFailure.InvalidState)
             {
@@ -759,7 +759,7 @@ public sealed class LiveKitRoom : IAsyncDisposable
             }
             catch (ObjectDisposedException)
             {
-                // The host stopped; the room is about to be left.
+                // The host or the rooms stopped; the room is about to be left.
                 return;
             }
 

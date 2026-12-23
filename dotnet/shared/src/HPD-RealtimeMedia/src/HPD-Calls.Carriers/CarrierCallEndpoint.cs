@@ -145,6 +145,7 @@ public sealed partial class CarrierCallEndpoint : IAsyncDisposable
     private const WebSocketCloseStatus TryAgainLater = (WebSocketCloseStatus)1013;
 
     private readonly CallHost host;
+    private readonly CallGroup group;
     private readonly CarrierCallEndpointOptions options;
     private readonly CarrierCallOptions callOptions;
     private readonly string basePath;
@@ -153,7 +154,6 @@ public sealed partial class CarrierCallEndpoint : IAsyncDisposable
     private readonly Counter<long> webhooksRejected;
     private readonly Dictionary<string, Entry> entries = new(StringComparer.Ordinal);
     private readonly ConcurrentDictionary<CarrierStreamToken.Nonce, Announcement> announced = new();
-    private readonly ConcurrentDictionary<string, byte> admitted = new(StringComparer.Ordinal);
 
     /// <summary>
     /// Initializes an endpoint that admits calls into <paramref name="host"/>, binds each carrier to it, and logs the
@@ -166,6 +166,7 @@ public sealed partial class CarrierCallEndpoint : IAsyncDisposable
     public CarrierCallEndpoint(CallHost host, CarrierCallEndpointOptions options)
     {
         this.host = host ?? throw new ArgumentNullException(nameof(host));
+        group = host.CreateGroup();
         this.options = options ?? throw new ArgumentNullException(nameof(options));
         ArgumentNullException.ThrowIfNull(options.Carriers, "options.Carriers");
         ArgumentNullException.ThrowIfNull(options.Call, "options.Call");
@@ -428,7 +429,7 @@ public sealed partial class CarrierCallEndpoint : IAsyncDisposable
         CarrierCall call;
         try
         {
-            call = await host.AdmitAsync(
+            call = await group.AdmitAsync(
                 start.CallId,
                 carrier.Name,
                 _ => Task.FromResult(CarrierCall.Start(socket, protocol, start, callOptions, carrier.CallControl)),
@@ -442,6 +443,13 @@ public sealed partial class CarrierCallEndpoint : IAsyncDisposable
             await EndThroughCarrierAsync(carrier, start).ConfigureAwait(false);
             return;
         }
+        catch (ObjectDisposedException)
+        {
+            // The endpoint (or the host) is stopping: it admits no more calls.
+            await CloseAsync(socket, TryAgainLater, "Stopping.").ConfigureAwait(false);
+            await EndThroughCarrierAsync(carrier, start).ConfigureAwait(false);
+            return;
+        }
         catch (CallException)
         {
             // The host already runs a call with this id: a second stream for one call.
@@ -451,7 +459,6 @@ public sealed partial class CarrierCallEndpoint : IAsyncDisposable
             return;
         }
 
-        Track(start.CallId);
         await RunUntilEndAsync(call, cancellationToken).ConfigureAwait(false);
     }
 
@@ -461,14 +468,8 @@ public sealed partial class CarrierCallEndpoint : IAsyncDisposable
     /// </summary>
     public async ValueTask DisposeAsync()
     {
-        int ended = 0;
-        foreach (string id in admitted.Keys)
-        {
-            await host.EndAsync(id, CallEnd.HostStopped).ConfigureAwait(false);
-            ended++;
-        }
-
-        admitted.Clear();
+        int ended = group.ActiveCalls;
+        await group.EndAsync(CallEnd.HostStopped).ConfigureAwait(false);
         foreach (Entry entry in entries.Values)
         {
             foreach (KeyValuePair<string, DialedCall> pending in entry.Dialed)
@@ -631,20 +632,6 @@ public sealed partial class CarrierCallEndpoint : IAsyncDisposable
             if (entry.Value.Expires <= now)
             {
                 announced.TryRemove(entry.Key, out _);
-            }
-        }
-    }
-
-    private void Track(string id)
-    {
-        admitted[id] = 0;
-
-        // Forget ids whose calls have ended, so the set stays as small as the running calls.
-        foreach (string known in admitted.Keys)
-        {
-            if (!host.TryGetCall(known, out _))
-            {
-                admitted.TryRemove(known, out _);
             }
         }
     }

@@ -103,7 +103,6 @@ public sealed class LiveKitRooms : ILiveKitRooms, IAsyncDisposable
         TimeSpan.FromSeconds(7)
     ];
 
-    private readonly CallHost host;
     private readonly ILogger logger;
     private readonly object gate = new();
     private readonly List<LiveKitRoom> rooms = [];
@@ -131,7 +130,7 @@ public sealed class LiveKitRooms : ILiveKitRooms, IAsyncDisposable
         ArgumentNullException.ThrowIfNull(host);
         ArgumentNullException.ThrowIfNull(options);
         options.Validate();
-        this.host = host;
+        Calls = host.CreateGroup();
         Options = options;
         if (server is null && options.HasCredentials)
         {
@@ -204,8 +203,8 @@ public sealed class LiveKitRooms : ILiveKitRooms, IAsyncDisposable
     /// <summary>Gets or sets how a membership is connected; tests replace it.</summary>
     internal LiveKitMembershipFactory Connect { get; set; } = LiveKitConnectionMembership.ConnectAsync;
 
-    /// <summary>Gets the host the calls are admitted into.</summary>
-    internal CallHost Host => host;
+    /// <summary>Gets the rooms' calls in the host they are admitted into.</summary>
+    internal CallGroup Calls { get; }
 
     /// <summary>Gets the rooms' logger.</summary>
     internal ILogger Logger => logger;
@@ -278,7 +277,10 @@ public sealed class LiveKitRooms : ILiveKitRooms, IAsyncDisposable
         return new ValueTask<LiveKitRoom>(pending.WaitAsync(cancellationToken));
     }
 
-    /// <summary>Stops retrying, ends every call with <see cref="CallEnd.HostStopped"/>, and leaves every room. Idempotent.</summary>
+    /// <summary>
+    /// Stops retrying, ends every call with <see cref="CallEnd.HostStopped"/>, leaves every room, and returns once the host has
+    /// reported the end of each of the rooms' calls. Idempotent.
+    /// </summary>
     /// <param name="cancellationToken">Stops waiting; the rooms are left anyway.</param>
     public async Task StopAsync(CancellationToken cancellationToken = default)
     {
@@ -305,6 +307,9 @@ public sealed class LiveKitRooms : ILiveKitRooms, IAsyncDisposable
         }
 
         await Task.WhenAll(leaving.Select(room => room.LeaveWithAsync(CallEnd.HostStopped))).WaitAsync(cancellationToken).ConfigureAwait(false);
+
+        // Every call's end reported, also of calls that ended before the stop (and of rooms already left).
+        await Calls.EndAsync(CallEnd.HostStopped).AsTask().WaitAsync(cancellationToken).ConfigureAwait(false);
         LiveKitAudioLog.RoomsStopped(logger, RouteName, leaving.Length);
     }
 
@@ -385,7 +390,7 @@ public sealed class LiveKitRooms : ILiveKitRooms, IAsyncDisposable
             ILiveKitMembership membership = await Connect(roomOptions, stopping.Token).ConfigureAwait(false);
             var room = new LiveKitRoom(
                 this,
-                host,
+                Calls,
                 Options,
                 membership,
                 join.Participants ?? Options.Participants,

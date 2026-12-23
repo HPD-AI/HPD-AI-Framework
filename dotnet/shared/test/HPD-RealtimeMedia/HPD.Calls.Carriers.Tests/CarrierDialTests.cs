@@ -357,6 +357,43 @@ public sealed class CarrierDialTests
     }
 
     [Fact]
+    public async Task Disposing_WaitsUntilTheHostHasReportedACallThatWasAlreadyEnding()
+    {
+        using var reporting = new ManualResetEventSlim();
+        using var release = new ManualResetEventSlim();
+        await using var host = new CallHost(
+            (_, ct) => Task.Delay(System.Threading.Timeout.Infinite, ct),
+            new CallHostOptions
+            {
+                CallEnded = _ =>
+                {
+                    reporting.Set();
+                    release.Wait(TimeSpan.FromSeconds(30));
+                }
+            });
+        var carrier = new FakeCarrier();
+        await using CarrierCallEndpoint endpoint = Endpoint(host, carrier);
+        CarrierCall call = await carrier.DialAsync();
+        _ = call.HangUpAsync().AsTask();
+        Assert.True(reporting.Wait(TimeSpan.FromSeconds(30)));
+
+        // The call ends on its own and the host is still reporting it: stopping the route waits for that report, so that
+        // the CallEnded order across routes is the order the routes stopped in. A second is far longer than a stop that
+        // does not wait takes.
+        Task stopping = endpoint.DisposeAsync().AsTask();
+        try
+        {
+            Assert.NotSame(stopping, await Task.WhenAny(stopping, Task.Delay(TimeSpan.FromSeconds(1))));
+        }
+        finally
+        {
+            release.Set();
+        }
+
+        await stopping.WaitAsync(TimeSpan.FromSeconds(30));
+    }
+
+    [Fact]
     public async Task Carrier_IsServedByOneEndpoint()
     {
         await using CallHost host = Host();
