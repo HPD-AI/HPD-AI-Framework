@@ -17,15 +17,16 @@ namespace HPD.Media.RtpTransport;
 /// </summary>
 /// <remarks>
 /// <para>
-/// <b>Send path.</b> <see cref="SendAsync"/> writes the header (the caller's timestamp and marker and the negotiated payload
+/// <b>Send path.</b> <see cref="Send"/> writes the header (the caller's timestamp and marker and the negotiated payload
 /// type) and queues the packet by priority. When the egress loop takes it from the pacer, the packet gets the SSRC and the next
 /// per-SSRC sequence number (starting at a random value) and counts in the sender reports. The loop then writes the negotiated
 /// header extensions, protects the packet with SRTP, keeps it for retransmission when NACK is negotiated, and sends it on the path.
 /// </para>
 /// <para>
 /// <b>Gaps.</b> A packet that is dropped from the pacer's queue never had a number, so a dropped media packet makes the next one
-/// skip one: the peer sees the loss. A packet the loop took and could not send (no keys yet, protection, the path) has taken its
-/// number. <see cref="ReplaceSsrc"/> and <see cref="RtpTransport.RemoveSender"/> discard what is queued, resends included.
+/// skip one: the peer sees the loss. A packet the loop took and could not send (protection, the path) has taken its
+/// number. <see cref="DiscardQueued"/>, <see cref="ReplaceSsrc"/> and <see cref="RtpTransport.RemoveSender"/> discard what is queued, resends included,
+/// and skip nothing. Before the transport has keys nothing is queued (<see cref="CanSend"/>).
 /// </para>
 /// <para>
 /// <b>Retransmission.</b> A generic NACK (RFC 4585 section 6.2.1) takes the packets from the plaintext store and queues
@@ -59,6 +60,8 @@ public sealed class RtpSender
 
     // A media packet was queued or padding built on the SSRC: what a BYE and a new SSRC are decided by. The next one, a media packet left: what reports need.
     private bool queuedOrSent;
+    // The clock rate of what went on this SSRC: it outlives a codec negotiated away in between.
+    private int sentClockRate;
     private bool mediaSent;
     private bool rtxQueuedOrSent;
     private uint packetCount;
@@ -77,10 +80,14 @@ public sealed class RtpSender
     private long rtxLastSentTicks;
     private long coalescedKeyFrames;
     private long servedKeyFrames;
-    private long lastKeyFrameServed;
-    private bool anyKeyFrameServed;
-    private byte lastFirSequence;
-    private bool haveFirSequence;
+    // The keyframe packets in the pacer; its fields are the pacer's lock's.
+    private readonly KeyFrameTally keyFrames = new();
+    // RFC 5104 section 4.3.1.2: the command sequence number is per requester. The last few requesters are remembered.
+    private readonly (uint Requester, byte Sequence)[] firRequesters = new (uint, byte)[MaxFirRequesters];
+    private int firRequesterCount;
+    private int firRequesterNext;
+    private readonly long[] resentBytes = new long[ResentBuckets];
+    private readonly long[] resentBucket = new long[ResentBuckets];
     private readonly RtpCoalescedWorkItem keyFrameSignal;
     private readonly object allocationGate = new();
     private RtpAllocationParameters allocationParameters;
@@ -112,7 +119,19 @@ public sealed class RtpSender
         keyFrameSignal = new RtpCoalescedWorkItem(RunKeyFrameRequested);
     }
 
-    /// <summary>The shortest time between two key frame requests the sender serves (design section 3.7, <c>video/encoder_rtcp_feedback.cc:32</c>).</summary>
+    private const int MaxFirRequesters = 8;
+
+    // RFC 4588 section 4: an RTX packet starts its payload with the original sequence number.
+    private const int RtxSequenceNumberBytes = 2;
+
+    // Retransmitted bitrate: 50 buckets of 100 ms.
+    private const int ResentBuckets = 50;
+    private const int ResentBucketsPerSecond = 10;
+
+    /// <summary>
+    /// The least time after a keyframe has left during which a picture loss indication is dropped; a longer round trip lengthens it
+    /// (<c>video/encoder_rtcp_feedback.cc:32</c>): the peer sent the indication before it could have seen that keyframe.
+    /// </summary>
     public static readonly TimeSpan KeyFrameCoalesceInterval = TimeSpan.FromMilliseconds(300);
 
     /// <summary>
@@ -239,11 +258,32 @@ public sealed class RtpSender
     }
 
     /// <summary>
-    /// Gets the largest payload <see cref="SendAsync"/> takes: the transport's <see cref="RtpTransportOptions.MaxPacketSize"/> minus the
-    /// 12-byte RTP header, minus the extension block the sender's negotiated extensions can need, minus the SRTP expansion
-    /// (authentication tag and MKI) of the transport's current keying. The audio pipeline sizes its packet time from it.
+    /// Gets the largest payload <see cref="Send"/> takes: the transport's <see cref="RtpTransportOptions.MaxPacketSize"/> minus the
+    /// 12-byte RTP header, minus the extension block the negotiated extensions a sender of this <see cref="Kind"/> writes can need, minus the SRTP
+    /// expansion (authentication tag and MKI) of the transport's current keying, and, while RTX is negotiated, minus the 2 bytes of the original
+    /// sequence number a resend carries (RFC 4588 section 4). The audio pipeline sizes its packet time from it.
     /// </summary>
     public int MaxPayloadSize
+    {
+        get
+        {
+            lock (gate)
+            {
+                return MaxPayloadSizeLocked();
+            }
+        }
+    }
+
+    private int MaxPayloadSizeLocked() => Math.Max(0, transport.MaxPayloadSize(Kind, midBytes?.Length ?? 0) - (rtx is null ? 0 : RtxSequenceNumberBytes));
+
+    /// <summary>
+    /// Gets the bytes every packet of the sender carries besides its payload: the 12-byte RTP header, the header-extension block the negotiated
+    /// extensions a sender of this <see cref="Kind"/> writes can need (no contributing sources are written), and the SRTP expansion (authentication
+    /// tag and MKI) of the transport's current keying. It is the overhead the bitrate allocator counts in its rates
+    /// (<see cref="RtpSenderAllocation"/>), so an audio pipeline subtracts it, at its packet rate, from an allocation to get the rate of its
+    /// encoder's payload. It reads no more than one lock and allocates nothing.
+    /// </summary>
+    public int PacketOverheadBytes
     {
         get
         {
@@ -253,27 +293,65 @@ public sealed class RtpSender
                 mid = midBytes;
             }
 
-            return transport.MaxPayloadSize(mid?.Length ?? 0);
+            return RtpWire.FixedHeaderLength + transport.PacketOverheadBeyondHeader(Kind, mid?.Length ?? 0);
         }
     }
 
     /// <summary>
-    /// Gets the bytes every packet of the sender carries besides its payload: the 12-byte RTP header, the header-extension block its negotiated extensions can
-    /// need (no contributing sources are written), and the SRTP expansion (authentication tag and MKI) of the transport's current keying. It is the
-    /// overhead the bitrate allocator counts in its rates (<see cref="RtpSenderAllocation"/>), so an audio pipeline subtracts it, at its packet rate,
-    /// from an allocation to get the rate of its encoder's payload. It reads no more than one lock and allocates nothing.
+    /// Gets a value indicating whether <see cref="Send"/> would queue a payload now: something is negotiated for sending, the encoding is active, the
+    /// circuit breaker does not hold the sender, and the transport has keys.
     /// </summary>
-    public int PacketOverheadBytes => RtpWire.FixedHeaderLength + MaximumPacketExtensionAndExpansion();
-
-    private int MaximumPacketExtensionAndExpansion()
+    public bool CanSend
     {
-        byte[]? mid;
-        lock (gate)
+        get
         {
-            mid = midBytes;
+            lock (gate)
+            {
+                return CanSendLocked;
+            }
+        }
+    }
+
+    private bool CanSendLocked => !removed && negotiated && canSend && encodings[0].Active && transport.HasKeys && transport.MaySend(Kind);
+
+    /// <summary>
+    /// Gets the bits per second resent over the last 5 seconds, counted as each resend leaves (header, extensions and protection included, padding
+    /// not): what an encoder takes from its allocation before it encodes.
+    /// </summary>
+    public long RetransmittedBitrate
+    {
+        get
+        {
+            lock (gate)
+            {
+                long bucket = ResentBucketAt(transport.Timestamp);
+                long bytes = 0;
+                for (int i = 0; i < ResentBuckets; i++)
+                {
+                    if (bucket - resentBucket[i] < ResentBuckets)
+                    {
+                        bytes += resentBytes[i];
+                    }
+                }
+
+                return bytes * 8 * ResentBucketsPerSecond / ResentBuckets;
+            }
+        }
+    }
+
+    private long ResentBucketAt(long ticks) => ticks / Math.Max(1, transport.TimestampFrequency / ResentBucketsPerSecond);
+
+    private void CountResentLocked(int bytes, long now)
+    {
+        long bucket = ResentBucketAt(now);
+        int index = (int)((ulong)bucket % ResentBuckets);
+        if (resentBucket[index] != bucket)
+        {
+            resentBucket[index] = bucket;
+            resentBytes[index] = 0;
         }
 
-        return transport.PacketOverheadBeyondHeader(mid?.Length ?? 0);
+        resentBytes[index] += bytes;
     }
 
     /// <summary>
@@ -367,22 +445,19 @@ public sealed class RtpSender
     }
 
     /// <summary>
-    /// Sends one payload: writes its RTP header, queues the packet by <see cref="RtpOutgoingPayload.Priority"/>, and returns
-    /// once it is queued; the packet is numbered when it leaves. A payload is dropped and counted in <see cref="RtpSenderStatistics.PacketsSuppressed"/> while the
-    /// encoding is inactive or the negotiated direction does not send, without leaving a gap.
+    /// Sends one payload: writes its RTP header and queues the packet by <see cref="RtpOutgoingPayload.Priority"/>; the packet is numbered when it
+    /// leaves. It never waits.
     /// </summary>
-    /// <param name="payload">The payload; it is copied before this returns.</param>
-    /// <param name="cancellationToken">A token checked before the payload is queued.</param>
+    /// <param name="payload">The payload; it is copied before this returns. A header extension value of the other media kind is not written.</param>
+    /// <returns>
+    /// <see cref="RtpSendResult.Queued"/>, which does not promise delivery, or <see cref="RtpSendResult.Suppressed"/> while <see cref="CanSend"/> is
+    /// false: the payload is counted in <see cref="RtpSenderStatistics.PacketsSuppressed"/>, takes no sequence number and leaves no gap.
+    /// </returns>
     /// <exception cref="ArgumentException">The payload is larger than <see cref="MaxPayloadSize"/>, names a payload type that is not negotiated, or its priority is not one this sender may queue (retransmissions belong to the transport; video to a video sender).</exception>
     /// <exception cref="InvalidOperationException">Nothing is negotiated for the sender yet (<see cref="RtpTransport.Apply"/>).</exception>
     /// <exception cref="ObjectDisposedException">The sender was removed or its transport disposed.</exception>
-    public ValueTask SendAsync(in RtpOutgoingPayload payload, CancellationToken cancellationToken = default)
+    public RtpSendResult Send(in RtpOutgoingPayload payload)
     {
-        if (cancellationToken.IsCancellationRequested)
-        {
-            return ValueTask.FromCanceled(cancellationToken);
-        }
-
         RtpPacketPriority priority = payload.Priority;
         if (!Enum.IsDefined(priority) || priority == RtpPacketPriority.Retransmission || (priority == RtpPacketPriority.Video && Kind != RtpMediaKind.Video))
         {
@@ -390,12 +465,7 @@ public sealed class RtpSender
         }
 
         int payloadLength = payload.Payload.Length;
-        int maxPayload = MaxPayloadSize;
-        if (payloadLength > maxPayload)
-        {
-            throw new ArgumentException($"The payload is {payloadLength} bytes; the largest this sender takes is {maxPayload} (MaxPayloadSize).", nameof(payload));
-        }
-
+        bool video = Kind == RtpMediaKind.Video;
         lock (gate)
         {
             if (removed)
@@ -406,6 +476,12 @@ public sealed class RtpSender
             if (!negotiated || codec is null)
             {
                 throw new InvalidOperationException("Nothing is negotiated for this sender yet; apply the transport's parameters first.");
+            }
+
+            int maxPayload = MaxPayloadSizeLocked();
+            if (payloadLength > maxPayload)
+            {
+                throw new ArgumentException($"The payload is {payloadLength} bytes; the largest this sender takes is {maxPayload} (MaxPayloadSize).", nameof(payload));
             }
 
             byte payloadType = codec.PayloadType;
@@ -429,39 +505,64 @@ public sealed class RtpSender
                 payloadType = requested;
             }
 
-            if (!canSend || !encodings[0].Active || !transport.MaySend(Kind))
+            bool keyFrame = video && payload.IsKeyFrame;
+            if (!CanSendLocked)
             {
-                // Inactive, not negotiated for sending, stopped by the circuit breaker, or a non-audio sender while its cut holds (RFC 8083 section 4.3).
+                // Not negotiated for sending, inactive, no keys yet, stopped by the circuit breaker, or a non-audio sender while its cut holds (RFC 8083 section 4.3).
                 suppressed++;
-                return ValueTask.CompletedTask;
+                if (keyFrame)
+                {
+                    transport.Pacer.CutKeyFrame(keyFrames, payload.Timestamp);
+                }
+
+                return RtpSendResult.Suppressed;
             }
 
             int length = RtpWire.FixedHeaderLength + payloadLength;
-            byte[] buffer = ArrayPool<byte>.Shared.Rent(length);
+            byte[] buffer = transport.RentPayloadBuffer(Kind, length, out RtpBufferSlab? slab);
             buffer[0] = 0x80;
             buffer[1] = (byte)(payloadType | (payload.Marker ? 0x80 : 0));
             BinaryPrimitives.WriteUInt32BigEndian(buffer.AsSpan(4, 4), payload.Timestamp);
             payload.Payload.Span.CopyTo(buffer.AsSpan(RtpWire.FixedHeaderLength));
 
             queuedOrSent = true;
+            sentClockRate = codec.ClockRate;
+
+            RtpExtensionValues values = payload.Extensions;
+            values = video ? values with { AudioLevel = default } : values with { VideoOrientation = null, PlayoutDelay = null };
 
             // The sequence number and the SSRC are written when the send loop takes the packet (TryRelease).
             transport.Enqueue(new PacerItem
             {
                 Buffer = buffer,
+                Slab = slab,
                 Length = length,
                 Ssrc = ssrc,
-                Values = payload.Extensions,
+                Values = values,
                 Priority = priority,
                 Kind = Kind,
                 Transport = new RtpTransportValues { Mid = midBytes },
                 Sender = this,
                 Epoch = epoch,
-                PadsOnMedia = rtx is null
+                PadsOnMedia = rtx is null,
+                KeyFrame = keyFrame ? keyFrames : null
             });
         }
 
-        return ValueTask.CompletedTask;
+        return RtpSendResult.Queued;
+    }
+
+    /// <summary>
+    /// Removes everything of the sender that waits in the pacer: new packets, and resends on the media and RTX SSRCs. No sequence number is skipped
+    /// for them. The packet the send loop already holds still goes out. <b>The next frame sent must be a keyframe.</b>
+    /// </summary>
+    /// <returns>False, with nothing removed, while a keyframe is queued (<see cref="RtpOutgoingPayload.IsKeyFrame"/>).</returns>
+    public bool DiscardQueued()
+    {
+        lock (gate)
+        {
+            return removed || transport.DiscardFromPacer(ssrc, rtxSsrc, keyFrames);
+        }
     }
 
     /// <summary>
@@ -509,6 +610,11 @@ public sealed class RtpSender
                 octetCount += (uint)octets;
                 lastRtpTimestamp = BinaryPrimitives.ReadUInt32BigEndian(item.Buffer.AsSpan(4, 4));
                 lastSentTicks = now;
+            }
+
+            if (item.Retransmission)
+            {
+                CountResentLocked(item.Length + transport.PacketOverheadBeyondHeader(Kind, midBytes?.Length ?? 0), now);
             }
 
             return true;
@@ -576,6 +682,9 @@ public sealed class RtpSender
         }
     }
 
+    /// <summary>Gets the keyframe packets of the sender in the pacer, for tests.</summary>
+    internal int QueuedKeyFramePacketsForTesting => Volatile.Read(ref keyFrames.Queued);
+
     /// <summary>Sets the next sequence number, for tests that need to cross the rollover.</summary>
     internal void SetNextSequenceNumberForTesting(ushort next)
     {
@@ -636,12 +745,24 @@ public sealed class RtpSender
         }
     }
 
-    /// <summary>Applies the negotiated state. Returns false when the codec's clock rate changed after media was sent: the SSRC must be replaced first.</summary>
+    /// <summary>The sender's lock, which <see cref="RtpTransport.Apply"/> holds from its checks to the change, so nothing is queued between them.</summary>
+    internal object Gate => gate;
+
+    /// <summary>Whether <paramref name="next"/> needs a new SSRC: its clock rate is not the one of what was queued or sent on this one.</summary>
+    internal bool NeedsNewSsrc(RtpCodecParameters next)
+    {
+        lock (gate)
+        {
+            return queuedOrSent && next.ClockRate != sentClockRate;
+        }
+    }
+
+    /// <summary>Applies the negotiated state. The transport has checked <see cref="NeedsNewSsrc"/> while holding <see cref="Gate"/>.</summary>
     /// <param name="parameters">The negotiated state.</param>
     /// <param name="retransmission">How much the sender keeps.</param>
     /// <param name="resendOnNack">Whether the codec negotiated <c>nack</c>.</param>
     /// <param name="newRtxSsrc">An SSRC for the RTX stream, used when RTX is applied and the sender has none; the transport chose it under its lock, unique among its SSRCs.</param>
-    internal bool Apply(RtpSenderParameters parameters, RtpRetransmissionOptions retransmission, bool resendOnNack, uint newRtxSsrc)
+    internal void Apply(RtpSenderParameters parameters, RtpRetransmissionOptions retransmission, bool resendOnNack, uint newRtxSsrc)
     {
         RtpCodecParameters? next = parameters.Codec;
         next?.Validate("parameters.Codec");
@@ -652,11 +773,6 @@ public sealed class RtpSender
 
         lock (gate)
         {
-            if (queuedOrSent && codec is not null && next is not null && next.ClockRate != codec.ClockRate)
-            {
-                return false;
-            }
-
             negotiated = next is not null;
             codec = next;
             auxiliary = [.. parameters.AuxiliaryCodecs];
@@ -693,7 +809,6 @@ public sealed class RtpSender
             }
 
             lastReturned = null;
-            return true;
         }
     }
 
@@ -792,6 +907,8 @@ public sealed class RtpSender
             roundTrip = null;
             remoteReport = null;
             store?.Clear();
+            transport.Pacer.ResetKeyFrame(keyFrames);
+            Array.Clear(resentBytes);
         }
     }
 
@@ -938,16 +1055,30 @@ public sealed class RtpSender
     }
 
     /// <summary>
-    /// A picture loss indication named the sender (RFC 4585 section 6.3.1). It is counted; a video sender serves it unless one was served within
-    /// 300 ms (design section 3.7); an audio sender ignores it.
+    /// A picture loss indication named the sender (RFC 4585 section 6.3.1). It is counted. A video sender drops it while a keyframe is queued, and for
+    /// <see cref="KeyFrameCoalesceInterval"/> or one round trip, whichever is longer, after a whole keyframe left; otherwise it serves it. An audio
+    /// sender ignores it.
     /// </summary>
     internal void OnPictureLossIndication(long now)
     {
-        bool serve;
+        bool serve = false;
         lock (gate)
         {
             plis++;
-            serve = AcceptsKeyFrameRequestsLocked && ServeKeyFrameLocked(now, forced: false);
+            if (AcceptsKeyFrameRequestsLocked)
+            {
+                (bool queued, long? leftAt) = transport.Pacer.ReadKeyFrame(keyFrames);
+                TimeSpan window = transport.RoundTrip > KeyFrameCoalesceInterval ? transport.RoundTrip : KeyFrameCoalesceInterval;
+                if (queued || (leftAt is { } left && now - left < (long)(window.TotalSeconds * transport.TimestampFrequency)))
+                {
+                    coalescedKeyFrames++;
+                }
+                else
+                {
+                    servedKeyFrames++;
+                    serve = true;
+                }
+            }
         }
 
         if (serve)
@@ -957,11 +1088,11 @@ public sealed class RtpSender
     }
 
     /// <summary>
-    /// A full intra request named the sender (RFC 5104 section 4.3.1). A repetition (the sequence number of the last command) is dropped; a command
-    /// with a new sequence number is always served, even within the coalescing window: RFC 5104 section 4.3.1.2 makes it a decoder refresh point
-    /// the encoder MUST send. An audio sender ignores it.
+    /// A full intra request named the sender (RFC 5104 section 4.3.1). A repetition (the sequence number of that requester's last command) is dropped;
+    /// a command with a new sequence number is always served: RFC 5104 section 4.3.1.2 makes it a decoder refresh point the encoder MUST send. An
+    /// audio sender ignores it.
     /// </summary>
-    internal void OnFullIntraRequest(byte sequenceNumber, long now)
+    internal void OnFullIntraRequest(uint requester, byte sequenceNumber)
     {
         bool serve = false;
         lock (gate)
@@ -969,16 +1100,14 @@ public sealed class RtpSender
             firs++;
             if (AcceptsKeyFrameRequestsLocked)
             {
-                bool repetition = haveFirSequence && lastFirSequence == sequenceNumber;
-                haveFirSequence = true;
-                lastFirSequence = sequenceNumber;
-                if (repetition)
+                if (IsRepeatedCommandLocked(requester, sequenceNumber))
                 {
                     coalescedKeyFrames++;
                 }
                 else
                 {
-                    serve = ServeKeyFrameLocked(now, forced: true);
+                    servedKeyFrames++;
+                    serve = true;
                 }
             }
         }
@@ -989,23 +1118,25 @@ public sealed class RtpSender
         }
     }
 
-    private bool AcceptsKeyFrameRequestsLocked => Kind == RtpMediaKind.Video && canSend && negotiated && !removed;
-
-    /// <summary>Decides whether a key frame request is served: within 300 ms of the last one served it is coalesced, unless <paramref name="forced"/>. Under the sender's lock.</summary>
-    private bool ServeKeyFrameLocked(long now, bool forced)
+    private bool IsRepeatedCommandLocked(uint requester, byte sequenceNumber)
     {
-        long window = (long)(KeyFrameCoalesceInterval.TotalSeconds * transport.TimestampFrequency);
-        if (!forced && anyKeyFrameServed && now - lastKeyFrameServed < window)
+        for (int i = 0; i < firRequesterCount; i++)
         {
-            coalescedKeyFrames++;
-            return false;
+            if (firRequesters[i].Requester == requester)
+            {
+                bool repeated = firRequesters[i].Sequence == sequenceNumber;
+                firRequesters[i].Sequence = sequenceNumber;
+                return repeated;
+            }
         }
 
-        anyKeyFrameServed = true;
-        lastKeyFrameServed = now;
-        servedKeyFrames++;
-        return true;
+        firRequesters[firRequesterNext] = (requester, sequenceNumber);
+        firRequesterNext = (firRequesterNext + 1) % MaxFirRequesters;
+        firRequesterCount = Math.Min(firRequesterCount + 1, MaxFirRequesters);
+        return false;
     }
+
+    private bool AcceptsKeyFrameRequestsLocked => Kind == RtpMediaKind.Video && canSend && negotiated && !removed;
 
     private void RunKeyFrameRequested(int kind)
     {
@@ -1095,7 +1226,7 @@ public sealed class RtpSender
 
     private void QueueSameSsrc(ushort sequenceNumber, long now)
     {
-        byte[] buffer = ArrayPool<byte>.Shared.Rent(transport.MaxPacketSize);
+        byte[] buffer = transport.RentPayloadBuffer(Kind, transport.MaxPacketSize, out RtpBufferSlab? slab);
         store!.TakeForResend(sequenceNumber, now, buffer, out int length, out RtpExtensionValues values, out RtpHeaderExtensionMap? pinned, out RtpTransportValues transportValues);
         retransmitted++;
         transport.Enqueue(new PacerItem
@@ -1107,6 +1238,7 @@ public sealed class RtpSender
             Priority = RtpPacketPriority.Retransmission,
             Retransmission = true,
             Kind = Kind,
+            Slab = slab,
             Transport = transportValues,
             PinnedMap = pinned,
             Sender = this,
@@ -1203,7 +1335,8 @@ public sealed class RtpSender
         RtpAllocationParameters allocationParameters = Volatile.Read(ref this.allocationParameters);
         for (int i = 0; i < current.Length; i++)
         {
-            long max = current[i].MaxBitrate ?? (Kind == RtpMediaKind.Audio ? RtpAllocationParameters.DefaultAudioMaxBitrate : RtpAllocationParameters.DefaultVideoMaxBitrate);
+            long max = current[i].MaxBitrate ?? allocationParameters.MaxBitrate ??
+                (Kind == RtpMediaKind.Audio ? RtpAllocationParameters.DefaultAudioMaxBitrate : RtpAllocationParameters.DefaultVideoMaxBitrate);
             long min = Math.Min(allocationParameters.MinBitrate, max);
             ranges[i] = new EncodingRange(min, max, sending && current[i].Active);
             if (i == 0)
@@ -1321,7 +1454,7 @@ public sealed class RtpSender
         bool built = false;
         lock (gate)
         {
-            if (!removed && canSend && negotiated && codec is not null && encodings[0].Active && transport.MaySend(Kind))
+            if (CanSendLocked && codec is not null)
             {
                 built = TryBuildPaddingLocked(wantedBytes, clusterId, buffer, slab, now, out item);
             }
@@ -1339,7 +1472,7 @@ public sealed class RtpSender
     private bool TryBuildPaddingLocked(int wantedBytes, int clusterId, byte[] buffer, RtpBufferSlab slab, long now, out PacerItem item)
     {
         item = default;
-        int payloadRoom = transport.MaxPayloadSize(midBytes?.Length ?? 0);
+        int payloadRoom = transport.MaxPayloadSize(Kind, midBytes?.Length ?? 0);
         bool viaRtx = rtx is not null && rtxSsrc != 0;
         if (viaRtx && store is not null && wantedBytes > 1)
         {
@@ -1411,6 +1544,7 @@ public sealed class RtpSender
             payloadTypeToUse = codec!.PayloadType;
             packetCount++;
             queuedOrSent = true;
+            sentClockRate = codec.ClockRate;
         }
 
         int total = RtpWire.FixedHeaderLength + padding;
@@ -1425,6 +1559,8 @@ public sealed class RtpSender
         return true;
     }
 
+    // Padding carries no sender and no epoch: the send loop builds it and writes it before it takes anything else, the BYE of an SSRC that is
+    // replaced or removed meanwhile included, so on the wire it left before the change.
     private PacerItem PaddingItem(byte[] buffer, RtpBufferSlab slab, int length, uint packetSsrc, in RtpExtensionValues values, int clusterId) => new()
     {
         Buffer = buffer,

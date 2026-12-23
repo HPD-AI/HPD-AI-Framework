@@ -83,39 +83,37 @@ public sealed class KeyFrameTests
     }
 
     [Fact]
-    public async Task AStandingRequest_IsRepeatedEvery200Milliseconds_UntilAKeyFrameArrives()
+    public async Task APictureLossIndication_IsSentOnce_AndNotAgainWithin200Milliseconds()
     {
         await using TransportKit kit = Receiving(pli: true, fir: false);
         kit.Process(RepairKit.Media(100));
         Assert.True(kit.Receiver.RequestKeyFrame(RtpKeyFrameReason.DecodeFailure));
         await SendPathTests.WaitUntilAsync(() => Pli(kit).Count == 1);
 
-        var times = new List<int> { 0 };
-        int seen = 1;
-        for (int i = 1; i <= 65; i++)
+        for (int i = 0; i < 19; i++)
         {
             await RepairKit.StepAsync(kit.Time, kit.Path, TimeSpan.FromMilliseconds(10));
-            int count = Pli(kit).Count;
-            for (; seen < count; seen++)
-            {
-                times.Add(i * 10);
-            }
-
-            if (i == 45)
-            {
-                kit.Receiver.KeyFrameReceived();
-            }
         }
 
-        // Requests at 0, 200 and 400 ms; the key frame at 450 ms ends them.
-        Assert.Equal(3, times.Count);
-        Assert.InRange(times[1], 200, 250);
-        Assert.InRange(times[2], 400, 450);
-        Assert.Equal(3, kit.Receiver.Statistics.PictureLossIndicationsSent);
+        Assert.False(kit.Receiver.RequestKeyFrame(RtpKeyFrameReason.DecodeFailure));
+        kit.Receiver.KeyFrameReceived();                                    // a key frame does not lift the limit
+        Assert.False(kit.Receiver.RequestKeyFrame(RtpKeyFrameReason.DecodeFailure));
+        kit.Time.Advance(TimeSpan.FromMilliseconds(10));
+        Assert.True(kit.Receiver.RequestKeyFrame(RtpKeyFrameReason.DecodeFailure));
+        await SendPathTests.WaitUntilAsync(() => Pli(kit).Count == 2);
+
+        // Nothing repeats them: the consumer asks again when the picture still needs it (design V-S4 section 3.5).
+        for (int i = 0; i < 120; i++)
+        {
+            await RepairKit.StepAsync(kit.Time, kit.Path, TimeSpan.FromMilliseconds(100));
+        }
+
+        Assert.Equal(2, Pli(kit).Count);
+        Assert.Equal(2, kit.Receiver.Statistics.PictureLossIndicationsSent);
     }
 
     [Fact]
-    public async Task TheRepeatInterval_IsOneRoundTripWhenThatIsLonger()
+    public async Task ThePliLimit_IsOneRoundTripWhenThatIsLonger()
     {
         await using TransportKit kit = Receiving(pli: true, fir: false);
         kit.Transport.ReportIceRoundTrip(TimeSpan.FromMilliseconds(500));
@@ -123,35 +121,27 @@ public sealed class KeyFrameTests
         Assert.True(kit.Receiver.RequestKeyFrame(RtpKeyFrameReason.UnrecoveredLoss));
         await SendPathTests.WaitUntilAsync(() => Pli(kit).Count == 1);
 
-        for (int i = 0; i < 45; i++)
-        {
-            await RepairKit.StepAsync(kit.Time, kit.Path, TimeSpan.FromMilliseconds(10));
-        }
-
-        Assert.Single(Pli(kit));
-        for (int i = 0; i < 15; i++)
-        {
-            await RepairKit.StepAsync(kit.Time, kit.Path, TimeSpan.FromMilliseconds(10));
-        }
-
-        Assert.Equal(2, Pli(kit).Count);
+        kit.Time.Advance(TimeSpan.FromMilliseconds(499));
+        Assert.False(kit.Receiver.RequestKeyFrame(RtpKeyFrameReason.UnrecoveredLoss));
+        kit.Time.Advance(TimeSpan.FromMilliseconds(1));
+        Assert.True(kit.Receiver.RequestKeyFrame(RtpKeyFrameReason.UnrecoveredLoss));
+        await SendPathTests.WaitUntilAsync(() => Pli(kit).Count == 2);
     }
 
     [Fact]
-    public async Task ARequestThatIsNeverAnswered_EndsAfterTenSeconds()
+    public async Task AFullIntraRequestThatIsNeverAnswered_EndsAfterTenSeconds()
     {
-        await using TransportKit kit = Receiving(pli: true, fir: false);
+        await using TransportKit kit = Receiving(pli: false, fir: true);
         kit.Process(RepairKit.Media(100));
-        Assert.True(kit.Receiver.RequestKeyFrame(RtpKeyFrameReason.UnrecoveredLoss));
+        Assert.True(kit.Receiver.RequestDecoderRefresh());
 
         for (int i = 0; i < 120; i++)
         {
             await RepairKit.StepAsync(kit.Time, kit.Path, TimeSpan.FromMilliseconds(100));
         }
 
-        int count = Pli(kit).Count;
-        Assert.InRange(count, 45, 52);
-        Assert.Equal((false, false), kit.Transport.ReceiveFeedback.StandingKeyFrameRequests(kit.Receiver));
+        Assert.InRange(Fir(kit).Count, 45, 52);
+        Assert.False(kit.Transport.ReceiveFeedback.StandingFullIntra(kit.Receiver));
     }
 
     [Fact]
@@ -299,8 +289,12 @@ public sealed class KeyFrameTests
 
     private static async Task<(TransportKit Kit, Observer Observer, RtpSender Sender)> VideoSenderAsync(bool pli = true, bool fir = true)
     {
-        TransportKit kit = TransportKit.Create(negotiate: false);
-        RtpSender sender = kit.Transport.AddSenderForTesting(new RtpSenderInit { Kind = RtpMediaKind.Video, Ssrc = 0x77777777 });
+        // A fixed rate, far above what these tests send: no probe's padding spends the pacer's budget, so a frame leaves when it is sent and
+        // the window after it is measured from a known time.
+        TransportKit kit = TransportKit.Create(
+            negotiate: false,
+            configure: static o => o with { Congestion = new RtpCongestionOptions { FixedRate = 10_000_000 } });
+        RtpSender sender = kit.Transport.AddSender(new RtpSenderInit { Kind = RtpMediaKind.Video, Ssrc = 0x77777777 });
         var observer = new Observer();
         sender.SetObserver(observer);
         kit.Transport.Apply(new RtpTransportParameters
@@ -327,6 +321,20 @@ public sealed class KeyFrameTests
         return buffer[..written];
     }
 
+    private static async Task KeyFrameAsync(TransportKit kit, RtpSender sender, uint timestamp)
+    {
+        int before = kit.Path.Sent.Count(FakePath.IsMedia);
+        Assert.Equal(RtpSendResult.Queued, sender.Send(new RtpOutgoingPayload
+        {
+            Payload = new byte[40],
+            Timestamp = timestamp,
+            Marker = true,
+            Priority = RtpPacketPriority.Video,
+            IsKeyFrame = true
+        }));
+        await kit.Path.WaitForMediaAsync(before + 1);
+    }
+
     private static async Task<List<RtpKeyFrameRequest>> RequestsAsync(Observer observer, int count)
     {
         await SendPathTests.WaitUntilAsync(() => observer.Requests.Count >= count);
@@ -349,13 +357,17 @@ public sealed class KeyFrameTests
     }
 
     [Fact]
-    public async Task RequestsWithin300Milliseconds_AreCoalesced_AndALaterOneIsServed()
+    public async Task APliWithin300MillisecondsOfAKeyFrameLeaving_IsDropped_AndALaterOneIsServed()
     {
         (TransportKit kit, Observer observer, RtpSender sender) = await VideoSenderAsync();
         await using TransportKit _ = kit;
 
+        // Nothing was sent: there is no key frame the peer could have missed, so each indication is served.
         kit.Process(Compound(Wire.Pli(Wire.PeerSsrc, sender.Ssrc)));
         await RequestsAsync(observer, 1);
+        kit.Time.Advance(TimeSpan.FromSeconds(1));
+        await KeyFrameAsync(kit, sender, 3000);
+
         kit.Time.Advance(TimeSpan.FromMilliseconds(299));
         kit.Process(Compound(Wire.Pli(Wire.PeerSsrc, sender.Ssrc)));
         kit.Process(Compound(Wire.Pli(Wire.PeerSsrc, sender.Ssrc)));
@@ -376,17 +388,18 @@ public sealed class KeyFrameTests
         (TransportKit kit, Observer observer, RtpSender sender) = await VideoSenderAsync();
         await using TransportKit _ = kit;
 
+        await KeyFrameAsync(kit, sender, 3000);
         kit.Process(Compound(Wire.Pli(Wire.PeerSsrc, sender.Ssrc)));
-        await RequestsAsync(observer, 1);
         kit.Time.Advance(TimeSpan.FromMilliseconds(50));
+        Assert.Equal(1, sender.Statistics.KeyFrameRequestsCoalesced);
 
-        // Inside the window of the PLI, but a FIR with a new number is a decoder refresh point the encoder MUST send.
+        // Inside the window of that key frame, but a FIR with a new number is a decoder refresh point the encoder MUST send.
         kit.Process(Compound(FirOf(sender.Ssrc, 9)));
-        List<RtpKeyFrameRequest> requests = await RequestsAsync(observer, 2);
+        List<RtpKeyFrameRequest> requests = await RequestsAsync(observer, 1);
 
-        Assert.Equal(RtpKeyFrameRequestKind.FullIntraRequest, requests[1].Kind);
-        Assert.Equal(sender.Ssrc, requests[1].Ssrc);
-        Assert.Equal(0, sender.Statistics.KeyFrameRequestsCoalesced);
+        Assert.Equal(RtpKeyFrameRequestKind.FullIntraRequest, requests[0].Kind);
+        Assert.Equal(sender.Ssrc, requests[0].Ssrc);
+        Assert.Equal(1, sender.Statistics.KeyFrameRequestsCoalesced);
     }
 
     [Fact]

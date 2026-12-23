@@ -121,7 +121,7 @@ public sealed class RepairAllocationTests(ITestOutputHelper output)
         {
             for (int i = from; i < from + count; i++)
             {
-                await sender.SendAsync(new RtpOutgoingPayload { Payload = payload, Timestamp = (uint)(i * 960) });
+                sender.Send(new RtpOutgoingPayload { Payload = payload, Timestamp = (uint)(i * 960) });
                 SpinUntil(path, (2L * i) + 1);
                 time.Advance(TimeSpan.FromMilliseconds(20));
                 transport.ProcessDatagram(nacks[i], nacks[i].Length);

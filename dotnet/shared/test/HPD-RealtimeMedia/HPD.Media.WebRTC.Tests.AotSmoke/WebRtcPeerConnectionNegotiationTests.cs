@@ -356,7 +356,7 @@ public sealed class WebRtcPeerConnectionNegotiationTests
         WebRtcTransceiver local = Add(pair.Offerer);
         await pair.ConnectAsync();
         uint before = local.Sender.Ssrc;
-        await local.Sender.SendAsync(new RtpOutgoingPayload { Payload = new byte[20], Timestamp = 960 });
+        local.Sender.Send(new RtpOutgoingPayload { Payload = new byte[20], Timestamp = 960 });
 
         // The same clock keeps the SSRC; a codec at another clock rate starts a new one (RFC 3550 section 8.2: timestamps restart).
         await Pair.ExchangeAsync(pair.Offerer, pair.Answerer);

@@ -67,10 +67,6 @@ internal static partial class RtpTransportLog
         Message = "RTP transport: sending on the path failed ({Reason}); packets are dropped and counted until a send succeeds.")]
     public static partial void PathSendFailed(ILogger logger, string reason);
 
-    [LoggerMessage(EventId = 5809, EventName = "RtpTransportSendBeforeKeys", Level = LogLevel.Debug,
-        Message = "RTP transport: packets are sent before keys exist; they are dropped and counted until the first keying.")]
-    public static partial void SendBeforeKeys(ILogger logger);
-
     [LoggerMessage(EventId = 5810, EventName = "RtpTransportSenderAdded", Level = LogLevel.Debug,
         Message = "RTP transport: added a {Kind} sender with SSRC {Ssrc}.")]
     public static partial void SenderAdded(ILogger logger, RtpMediaKind kind, uint ssrc);

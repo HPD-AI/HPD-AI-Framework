@@ -140,9 +140,9 @@ public sealed partial class WebRtcPeerConnectionTests(ITestOutputHelper output)
         WebRtcTransceiver[] remote = [.. answerer.Transceivers];
 
         // Two SSRCs each way through the one SRTP association; each m-line sees only its own.
-        await first.Sender.SendAsync(Pcmu(1, new RtpAudioLevel(30, voice: true)));
-        await second.Sender.SendAsync(Pcmu(1, RtpAudioLevel.Silence));
-        await remote[1].Sender.SendAsync(Pcmu(1, RtpAudioLevel.None));
+        first.Sender.Send(Pcmu(1, new RtpAudioLevel(30, voice: true)));
+        second.Sender.Send(Pcmu(1, RtpAudioLevel.Silence));
+        remote[1].Sender.Send(Pcmu(1, RtpAudioLevel.None));
 
         using RtpIncomingPacket atFirst = await ReceiveRtpAsync(remote[0].Receiver);
         using RtpIncomingPacket atSecond = await ReceiveRtpAsync(remote[1].Receiver);
@@ -175,7 +175,7 @@ public sealed partial class WebRtcPeerConnectionTests(ITestOutputHelper output)
 
         for (ushort sequence = 10; sequence < 20; sequence++)
         {
-            await sending.Sender.SendAsync(Pcmu(sequence, RtpAudioLevel.None));
+            sending.Sender.Send(Pcmu(sequence, RtpAudioLevel.None));
         }
 
         for (int i = 0; i < 10; i++)
@@ -266,7 +266,7 @@ public sealed partial class WebRtcPeerConnectionTests(ITestOutputHelper output)
         await Task.WhenAll(offerer.WaitForConnectedAsync(), answerer.WaitForConnectedAsync()).WaitAsync(Timeout);
 
         WebRtcTransceiver remote = Assert.Single(answerer.Transceivers);
-        await local.Sender.SendAsync(Pcmu(1, RtpAudioLevel.None));
+        local.Sender.Send(Pcmu(1, RtpAudioLevel.None));
         using RtpIncomingPacket relayed = await ReceiveRtpAsync(remote.Receiver);
         Assert.All(turn.PeerSources, source => Assert.Contains(source, turn.RelayedEndPoints));
     }
@@ -725,7 +725,7 @@ public sealed partial class WebRtcPeerConnectionTests(ITestOutputHelper output)
         {
             while (await timer.WaitForNextTickAsync(cancellationToken))
             {
-                await sender.SendAsync(Pcmu(++sequence, RtpAudioLevel.Silence), cancellationToken);
+                sender.Send(Pcmu(++sequence, RtpAudioLevel.Silence));
             }
         }
         catch (OperationCanceledException)

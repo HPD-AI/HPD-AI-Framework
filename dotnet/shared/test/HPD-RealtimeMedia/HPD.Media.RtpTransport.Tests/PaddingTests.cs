@@ -37,7 +37,7 @@ public sealed class PaddingTests
         var time = new ManualTimeProvider(new DateTimeOffset(2026, 12, 20, 12, 0, 0, TimeSpan.Zero));
         var path = new FakePath();
         RtpTransport transport = RtpTransport.Create(TransportKit.Options(path, time, configure: o => o with { Congestion = new RtpCongestionOptions { CircuitBreaker = new RtpCircuitBreakerOptions { DisabledForTesting = true } } }));
-        RtpSender video = transport.AddSenderForTesting(new RtpSenderInit { Kind = RtpMediaKind.Video, Ssrc = VideoSsrc });
+        RtpSender video = transport.AddSender(new RtpSenderInit { Kind = RtpMediaKind.Video, Ssrc = VideoSsrc });
         RtpSender audio = transport.AddSender(new RtpSenderInit { Kind = RtpMediaKind.Audio, Ssrc = Wire.LocalSsrc });
         var videoCodec = new RtpCodecParameters { PayloadType = VideoPayloadType, MimeType = "video/VP8", ClockRate = 90_000, RtcpFeedback = [RtpRtcpFeedback.Nack] };
         transport.Apply(new RtpTransportParameters
@@ -51,7 +51,7 @@ public sealed class PaddingTests
         });
         for (int i = 0; i < videoPackets; i++)
         {
-            await video.SendAsync(new RtpOutgoingPayload { Payload = new byte[videoPayload], Timestamp = 3000, Priority = RtpPacketPriority.Video, Marker = i == videoPackets - 1 });
+            video.Send(new RtpOutgoingPayload { Payload = new byte[videoPayload], Timestamp = 3000, Priority = RtpPacketPriority.Video, Marker = i == videoPackets - 1 });
         }
 
         if (videoPackets > 0)

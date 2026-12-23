@@ -212,6 +212,7 @@ internal sealed class FeedbackKit : IAsyncDisposable
             RandomSource = random ?? (static () => 0.5),
             MeterFactory = meterFactory
         });
+        path.SenderIdle = () => transport.EgressIdle;
         var sink = new RecordingSink();
         if (attachSink)
         {
@@ -229,7 +230,7 @@ internal sealed class FeedbackKit : IAsyncDisposable
     {
         int before = Path.SentCount;
         int reported = Sink.SentSnapshot().Length;
-        await Sender.SendAsync(new RtpOutgoingPayload { Payload = new byte[payloadLength], Timestamp = timestamp });
+        Sender.Send(new RtpOutgoingPayload { Payload = new byte[payloadLength], Timestamp = timestamp });
         await Path.WaitForSentAsync(before + 1);
         if (SinkAttached)
         {
@@ -274,17 +275,11 @@ internal sealed class FeedbackKit : IAsyncDisposable
         Transport.ProcessDatagram(copy, copy.Length);
     }
 
-    /// <summary>Waits until the egress loop sent everything queued: the datagram count is stable.</summary>
-    public async Task SettleAsync()
-    {
-        int last;
-        do
-        {
-            last = Path.SentCount;
-            await Task.Delay(25);
-        }
-        while (Path.SentCount != last);
-    }
+    /// <summary>
+    /// Waits until the egress loop sent everything queued. What a timer or a call queued was queued before this, so the packet a test expects is
+    /// on the path when it returns.
+    /// </summary>
+    public Task SettleAsync() => Path.WaitForSenderIdleAsync();
 
     /// <summary>Gets the RTCP packets sent so far (plain), split into their packets.</summary>
     public List<byte[]> SentRtcp()

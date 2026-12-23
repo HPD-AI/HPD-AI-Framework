@@ -7,13 +7,21 @@ and nothing that belongs to one codec or one signaling protocol:
 
 - **Senders and receivers.** `RtpSender` writes the RTP header around each payload and owns the SSRC and the per-SSRC
   sequence numbers, which a packet gets when it leaves the pacer; `RtpReceiver` queues the packets routed to it as leases. The model follows W3C WebRTC (`getParameters`,
-  `setParameters`, encodings) and refuses what this release does not carry: video, simulcast, scalability modes. A sender says
+  `setParameters`, encodings) and refuses what this release does not carry: simulcast and scalability modes. A sender says
   whether it sends the audio level (`SendsAudioLevel`) and which codec it was applied with (`NegotiatedCodec`).
+- **Sending.** `RtpSender.Send` never waits. It returns `Queued`, which does not promise delivery, or `Suppressed` when
+  `CanSend` is false: no send direction, an inactive encoding, the circuit breaker, or no keys yet. A suppressed payload takes no
+  sequence number.
+- **Video senders.** Set `IsKeyFrame` on every packet of a keyframe. `DiscardQueued` removes what the sender has waiting,
+  resends included, without skipping numbers, and does nothing while a keyframe is queued; the next frame sent must then be a
+  keyframe. A PLI is dropped while a keyframe is queued and for 300 ms or one round trip after a whole one left; a FIR with a new
+  sequence number (per requester) is always served. `MaxPayloadSize` leaves room for the extensions of the sender's kind and,
+  with RTX, for the 2-byte original sequence number. `RetransmittedBitrate` is what an encoder takes from its allocation.
 - **Header extensions** (RFC 8285): one identifier space for the bundle, the one-byte form by default, the two-byte form
   only with `extmap-allow-mixed`. A registry (`RtpHeaderExtensionKind`) resolves each URI to a kind and holds the identifier
   and direction of each: the audio level (RFC 6464), the media identifier (RFC 9143 section 15), the transport-wide sequence
   number (draft-01, or `transport-wide-cc-02` when it is the only one), the absolute send time, and the RTP stream identifiers
-  (RFC 8852). An unknown URI is held and never written or read.
+  (RFC 8852), the video orientation (3GPP TS 26.114) and the playout delay. An unknown URI is held and never written or read.
 - **Congestion control** (`HPD-Media.Congestion`). With transport-wide feedback or RFC 8888 negotiated, the transport numbers
   every packet it sends, sends and reads feedback every 50 to 100 ms, and keeps a bandwidth estimate (`Bandwidth`,
   `BandwidthChanged`): a delay and loss based send-side controller with probing, a bitrate allocator that gives each sender
@@ -29,8 +37,10 @@ and nothing that belongs to one codec or one signaling protocol:
 - **Retransmission and repair.** A generic NACK (RFC 4585) is answered from a store of the plaintext packets that were sent,
   sized by time (counted from sending) and count, written and protected again on the way out, at most once per round trip each and within a budget of the target rate
   times 500 ms; with RTX negotiated the resend is an RTX packet (RFC 4588). A receiver whose codec negotiated `nack` asks for
-  what it misses (`RepairHorizon`), and PLI and FIR key frame requests have their sending and serving rules
-  (`RequestKeyFrame`, `RequestDecoderRefresh`, `KeyFrameNeeded`).
+  what it misses (`RepairHorizon`, `StopRepairBefore`, `RoundTripTime`). `RequestKeyFrame` sends one PLI, at most every 200 ms or
+  one round trip, and is not repeated; `RequestDecoderRefresh` sends a FIR that stands until `KeyFrameReceived`, for at most 10 s
+  (`KeyFrameNeeded` says when repair gave up). Video senders keep 3 s for resending; video receivers buffer 2048 packets
+  (`VideoReceiveCapacity`), audio receivers 256 (`AudioReceiveCapacity`).
 - **Demultiplexing** (RFC 9143 section 9.2): the media identifier, the SSRC table, the payload type, and a bounded hold for
   packets nothing names yet.
 - **RTCP** (RFC 3550 sections 6.2 and 6.3): randomized, reconsidered intervals; one compound for every sender and receiver

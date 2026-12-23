@@ -32,7 +32,7 @@ public sealed partial class RtpTransport
     private long pacerDropped;
     private long extensionOmitted;
     private int extensionOmittedLogged;
-    private int sendBeforeKeysLogged;
+    private RtpBufferSlab? videoSlab;
     private readonly uint[] frameSsrcs = new uint[16];
     private readonly uint[] frameTimestamps = new uint[16];
     private int frameCount;
@@ -62,6 +62,9 @@ public sealed partial class RtpTransport
         public int RtcpExpansion { get; } = rtcpExpansion;
     }
 
+    /// <summary>Gets the slab video buffers come from, or null before the first one, for tests.</summary>
+    internal RtpBufferSlab? VideoSlabForTesting => Volatile.Read(ref videoSlab);
+
     /// <summary>Gets the packets resent so far, without building the statistics snapshot.</summary>
     internal long RetransmittedCount => Interlocked.Read(ref retransmitted);
 
@@ -70,6 +73,11 @@ public sealed partial class RtpTransport
     {
         if (Volatile.Read(ref disposed) != 0 || Volatile.Read(ref rtpStopped) != 0)
         {
+            if (item.KeyFrame is { } tally)
+            {
+                pacer.CutKeyFrame(tally, BinaryPrimitives.ReadUInt32BigEndian(item.Buffer.AsSpan(4, 4)));
+            }
+
             RtpPacer.ReturnBuffer(item);
             Interlocked.Increment(ref sendDropped);
             return;
@@ -94,11 +102,19 @@ public sealed partial class RtpTransport
         signal.Set();
     }
 
-    /// <summary>Drops what the pacer holds for an ended stream (<see cref="RtpPacer.Discard"/>). The caller holds the sender's lock: sender before pacer.</summary>
-    internal void DiscardFromPacer(uint ssrc, uint otherSsrc)
+    /// <summary>
+    /// Drops what the pacer holds for a stream (<see cref="RtpPacer.Discard"/>). The caller holds the sender's lock: sender before pacer.
+    /// Returns false, with nothing dropped, when <paramref name="unlessQueued"/> says a keyframe is queued.
+    /// </summary>
+    internal bool DiscardFromPacer(uint ssrc, uint otherSsrc, KeyFrameTally? unlessQueued = null)
     {
         Span<long> bytes = stackalloc long[4];
-        int count = pacer.Discard(ssrc, otherSsrc, bytes);
+        int count = pacer.Discard(ssrc, otherSsrc, bytes, unlessQueued);
+        if (count < 0)
+        {
+            return false;
+        }
+
         for (int i = (int)RtpPacketPriority.Retransmission; i < 4; i++)
         {
             if (bytes[i] > 0)
@@ -111,6 +127,39 @@ public sealed partial class RtpTransport
         {
             Interlocked.Add(ref sendDropped, count);
         }
+
+        return true;
+    }
+
+    /// <summary>
+    /// Leases the buffer of one outgoing packet. Video comes from the transport's slab: it is rented on the caller's thread and returned on the send
+    /// loop's, which makes the shared pool allocate in bursts. More small packets queued than the slab holds fall back to the pool.
+    /// </summary>
+    internal byte[] RentPayloadBuffer(RtpMediaKind kind, int length, out RtpBufferSlab? slab)
+    {
+        if (kind == RtpMediaKind.Video)
+        {
+            // Not a method group given to LazyInitializer: that would allocate its delegate for every packet.
+            RtpBufferSlab video = Volatile.Read(ref videoSlab) ?? CreateVideoSlab();
+            byte[]? buffer = video.TryRent();
+            if (buffer is not null)
+            {
+                slab = video;
+                return buffer;
+            }
+        }
+
+        slab = null;
+        return ArrayPool<byte>.Shared.Rent(length);
+    }
+
+    // Room for a full video queue and resend queue of full-size packets, twice over for smaller ones; buffers are made only when first needed.
+    private RtpBufferSlab CreateVideoSlab()
+    {
+        var created = new RtpBufferSlab(
+            options.MaxPacketSize + 64,
+            2 * (int)(((long)options.Pacer.VideoQueueBytes + options.Pacer.RetransmissionQueueBytes) / options.MaxPacketSize) + 16);
+        return Interlocked.CompareExchange(ref videoSlab, created, null) ?? created;
     }
 
     /// <summary>Queues a plaintext RTCP packet in a leased buffer for the egress loop to protect and send.</summary>
@@ -323,13 +372,8 @@ public sealed partial class RtpTransport
                 return;
             }
 
-            KeyState? keys = Volatile.Read(ref keyState);
-            if (keys is null)
-            {
-                DropBeforeKeys();
-                return;
-            }
-
+            // Nothing is queued before the transport has keys (RtpSender.CanSend), and keys are never taken away.
+            KeyState keys = Volatile.Read(ref keyState)!;
             UseKeys(keys);
 
             if (Volatile.Read(ref rtpStopped) != 0)
@@ -559,15 +603,6 @@ public sealed partial class RtpTransport
             }
 
             return false;
-        }
-    }
-
-    private void DropBeforeKeys()
-    {
-        Interlocked.Increment(ref sendDropped);
-        if (Interlocked.Exchange(ref sendBeforeKeysLogged, 1) == 0)
-        {
-            RtpTransportLog.SendBeforeKeys(logger);
         }
     }
 

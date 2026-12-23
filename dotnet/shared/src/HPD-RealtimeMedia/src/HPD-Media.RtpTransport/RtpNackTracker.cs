@@ -155,6 +155,28 @@ internal sealed class RtpNackTracker
         return index >= 0 && entries[index].Requests > 0;
     }
 
+    /// <summary>Forgets the missing numbers before <paramref name="sequenceNumber"/>: they are no longer requested.</summary>
+    public void RemoveBefore(ushort sequenceNumber)
+    {
+        if (!initialized)
+        {
+            return;
+        }
+
+        long first = RtpDemultiplexer.Extend(highest, sequenceNumber);
+        int drop = 0;
+        while (drop < count && entries[drop].Extended < first)
+        {
+            drop++;
+        }
+
+        if (drop > 0)
+        {
+            Array.Copy(entries, drop, entries, 0, count - drop);
+            count -= drop;
+        }
+    }
+
     /// <summary>Forgets what is missing and what was seen, as for a new remote.</summary>
     public void Clear()
     {

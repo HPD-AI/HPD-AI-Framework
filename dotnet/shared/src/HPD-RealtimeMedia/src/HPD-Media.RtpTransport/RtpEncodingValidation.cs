@@ -4,22 +4,16 @@ namespace HPD.Media.RtpTransport;
 
 /// <summary>
 /// Validates sender encodings as W3C WebRTC <c>addTransceiver</c> ("addTransceiver sendEncodings validation steps") and
-/// <c>setParameters</c> say, and applies the V-S1 refusals: video, simulcast, and scalability modes.
+/// <c>setParameters</c> say, and applies the V-S1 refusals: simulcast and scalability modes.
 /// </summary>
 internal static class RtpEncodingValidation
 {
-    internal const string VideoRefusal = "video media is not supported";
     internal const string SimulcastRefusal = "simulcast is not supported";
     internal const string ScalabilityRefusal = "scalability modes are not supported";
 
-    /// <summary>Refuses video: this release carries audio only.</summary>
-    internal static void RefuseVideo(RtpMediaKind kind)
+    /// <summary>Refuses a media kind that is not defined.</summary>
+    internal static void CheckKind(RtpMediaKind kind)
     {
-        if (kind == RtpMediaKind.Video)
-        {
-            throw new NotSupportedException(VideoRefusal);
-        }
-
         if (!Enum.IsDefined(kind))
         {
             throw new ArgumentOutOfRangeException(nameof(kind), kind, "The media kind is not defined.");

@@ -112,17 +112,17 @@ public sealed class EncodingParametersTests
     }
 
     [Fact]
-    public async Task Refusal_Video_SenderAndReceiver_NotSupported()
+    public async Task VideoSendersAndReceivers_AreAccepted_AndAnUndefinedKindIsNot()
     {
         await using RtpTransport transport = NewTransport();
 
-        NotSupportedException sender = Assert.Throws<NotSupportedException>(() => transport.AddSender(new RtpSenderInit { Kind = RtpMediaKind.Video }));
-        NotSupportedException receiver = Assert.Throws<NotSupportedException>(() => transport.AddReceiver(new RtpReceiverInit { Kind = RtpMediaKind.Video }));
+        RtpSender sender = transport.AddSender(new RtpSenderInit { Kind = RtpMediaKind.Video });
+        RtpReceiver receiver = transport.AddReceiver(new RtpReceiverInit { Kind = RtpMediaKind.Video });
 
-        Assert.Equal("video media is not supported", sender.Message);
-        Assert.Equal("video media is not supported", receiver.Message);
-        Assert.Empty(transport.Senders);
-        Assert.Empty(transport.Receivers);
+        Assert.Equal(RtpMediaKind.Video, sender.Kind);
+        Assert.Equal(RtpMediaKind.Video, receiver.Kind);
+        Assert.Throws<ArgumentOutOfRangeException>(() => transport.AddSender(new RtpSenderInit { Kind = (RtpMediaKind)7 }));
+        Assert.Throws<ArgumentOutOfRangeException>(() => transport.AddReceiver(new RtpReceiverInit { Kind = (RtpMediaKind)7 }));
     }
 
     [Fact]

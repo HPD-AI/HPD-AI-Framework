@@ -1,6 +1,7 @@
 #nullable enable
 
 using System.Buffers;
+using System.Buffers.Binary;
 using HPD.Media.Congestion;
 
 namespace HPD.Media.RtpTransport;
@@ -73,8 +74,51 @@ internal struct PacerItem
     /// <summary>Whether the sender's padding goes on the media SSRC (no RTX): then a probe cluster waits while its video is inside a frame.</summary>
     public bool PadsOnMedia;
 
+    /// <summary>Whether a frame whose end was refused ended right before this packet of its lane. The pacer sets it.</summary>
+    public bool FollowsFrameEnd;
+
+    /// <summary>For a packet of a keyframe: its sender's count of them in the pacer (design V-S4 section 3.4). Null for every other packet.</summary>
+    public KeyFrameTally? KeyFrame;
+
     /// <summary>Whether the packet is new media: not a resend and not padding the transport built. Only its loss before sending leaves a gap.</summary>
     public readonly bool IsNewMedia => !Retransmission && !Generated;
+}
+
+/// <summary>
+/// The keyframe packets of one sender in the pacer, and how the newest keyframe left. The sender owns it and marks its keyframe packets with it; every field
+/// is read and written under the pacer's lock only, so the pacer never calls the sender.
+/// </summary>
+internal sealed class KeyFrameTally
+{
+    /// <summary>The keyframe packets queued now.</summary>
+    public int Queued;
+
+    /// <summary>The RTP timestamp of the newest keyframe offered.</summary>
+    public uint Timestamp;
+
+    /// <summary>Whether a keyframe was offered since the last reset.</summary>
+    public bool Offered;
+
+    /// <summary>Whether part of the newest keyframe was dropped or never queued.</summary>
+    public bool Cut;
+
+    /// <summary>Whether the count reached 0 by a release since the newest keyframe was first offered, at <see cref="LeftAt"/>.</summary>
+    public bool Left;
+
+    /// <summary>When the last packet left, in timestamp ticks.</summary>
+    public long LeftAt;
+
+    /// <summary>Notes a packet of the keyframe with <paramref name="timestamp"/>: a new timestamp is a new keyframe.</summary>
+    public void Offer(uint timestamp)
+    {
+        if (!Offered || timestamp != Timestamp)
+        {
+            Offered = true;
+            Timestamp = timestamp;
+            Cut = false;
+            Left = false;
+        }
+    }
 }
 
 /// <summary>What <see cref="RtpPacer.TryDequeue"/> decided.</summary>
@@ -130,10 +174,11 @@ internal enum PacerOutcome
 /// <para>
 /// <b>Drops leave gaps.</b> Packets are numbered when they leave, so a new media packet dropped from the queue would leave no trace: its lane remembers it, and the
 /// next packet of the lane carries one number to skip (design V-S4 section 3.2, rule 1), whether the oldest packet was dropped or the new one refused. Dropped
-/// resends and RTX packets skip nothing, and <see cref="Discard"/> and <see cref="Clear"/> end streams, so they leave nothing behind. The pacer never calls a sender.
+/// resends and RTX packets skip nothing. <see cref="Discard"/> and <see cref="Clear"/> leave nothing behind: their stream ended, or a keyframe must follow. The pacer never calls a sender.
 /// </para>
 /// <para>
-/// <b>Frames.</b> A video lane is inside a frame from a release without the marker to the next release with it; a frame whose marker was dropped ends with the next one. Padding on a media SSRC and a probe
+/// <b>Frames.</b> A video lane is inside a frame from a release without the marker until the packet with the marker is released, dropped or refused and
+/// everything queued before it has left; a discard ends the frame at once. Padding on a media SSRC and a probe
 /// cluster that would need it wait for the end of the frame (design V-S4 section 3.2, rule 2); a waiting cluster holds nothing and does not age.
 /// </para>
 /// <para>Time is the caller's: <see cref="TryDequeue"/> takes a <see cref="TimeProvider"/> timestamp, so the pacer is deterministic on fake time. Thread-safe; the lock is a leaf.</para>
@@ -236,6 +281,9 @@ internal sealed class RtpPacer
 
         /// <summary>Whether the last video packet released did not end its frame.</summary>
         public bool MidFrame { get; set; }
+
+        /// <summary>Whether the frame ends after the packet at the tail: its marker packet, newer than everything queued, was refused.</summary>
+        public bool TailEndsFrame { get; set; }
     }
 
     private sealed class ClassState
@@ -470,8 +518,10 @@ internal sealed class RtpPacer
                 lane.PadsOnMedia = item.PadsOnMedia;
             }
 
+            item.KeyFrame?.Offer(BinaryPrimitives.ReadUInt32BigEndian(item.Buffer.AsSpan(4, 4)));
             if (lane is null || item.Length > state.Limit)
             {
+                CutKeyFrameLocked(item);
                 accepted = false;
                 droppedBytes = item.Length;
                 if (lane is not null && item.IsNewMedia)
@@ -494,6 +544,13 @@ internal sealed class RtpPacer
             queued.EnqueuedAt = now;
             queued.Skip = lane.TailSkip;
             lane.TailSkip = 0;
+            queued.FollowsFrameEnd = lane.TailEndsFrame;
+            lane.TailEndsFrame = false;
+            if (queued.KeyFrame is { } tally)
+            {
+                tally.Queued++;
+            }
+
             lane.Queue.Enqueue(queued);
             lane.Bytes += item.Length;
             state.Bytes += item.Length;
@@ -525,7 +582,7 @@ internal sealed class RtpPacer
             if (audio.Count > 0)
             {
                 Lane lane = PickLane(audio, null)!;
-                item = Release(audio, lane);
+                item = Release(audio, lane, now);
                 tokens = Math.Max(tokens - item.Length, -DebtLimit());
                 return PacerOutcome.Released;
             }
@@ -571,7 +628,7 @@ internal sealed class RtpPacer
                 return PacerOutcome.Wait;
             }
 
-            item = Release(next, from);
+            item = Release(next, from, now);
             tokens -= item.Length;
             nonAudioCount--;
             nonAudioBytes -= item.Length;
@@ -639,19 +696,25 @@ internal sealed class RtpPacer
     }
 
     /// <summary>
-    /// Drops everything queued for <paramref name="ssrc"/> and <paramref name="otherSsrc"/> and forgets their lanes: their stream ended (a replaced SSRC, a
-    /// removed sender, an RTX stream that moved or went). Nothing is skipped.
+    /// Drops everything queued for <paramref name="ssrc"/> and <paramref name="otherSsrc"/>, resends included, and forgets their lanes: their stream ended
+    /// (a replaced SSRC, a removed sender, an RTX stream that moved or went), or their sender discards to send a keyframe. Nothing is skipped.
     /// </summary>
     /// <param name="ssrc">The SSRC.</param>
     /// <param name="otherSsrc">A second SSRC, or 0.</param>
     /// <param name="droppedBytes">The bytes dropped, by class.</param>
-    /// <returns>How many packets were dropped.</returns>
-    public int Discard(uint ssrc, uint otherSsrc, Span<long> droppedBytes)
+    /// <param name="unlessQueued">A sender's keyframe count: nothing is dropped while it is above 0. Null drops in any case.</param>
+    /// <returns>How many packets were dropped, or -1 when a keyframe is queued and nothing was.</returns>
+    public int Discard(uint ssrc, uint otherSsrc, Span<long> droppedBytes, KeyFrameTally? unlessQueued = null)
     {
         int count = 0;
         droppedBytes.Clear();
         lock (gate)
         {
+            if (unlessQueued is { Queued: > 0 })
+            {
+                return -1;
+            }
+
             for (int i = 0; i < ClassCount; i++)
             {
                 ClassState state = classes[i];
@@ -668,6 +731,8 @@ internal sealed class RtpPacer
                         PacerItem item = Take(state, lane);
                         droppedBytes[i] += item.Length;
                         Forget(i, item);
+                        CutKeyFrameLocked(item);
+                        LeaveKeyFrameLocked(item);
                         ReturnBuffer(item);
                         count++;
                     }
@@ -679,6 +744,52 @@ internal sealed class RtpPacer
         }
 
         return count;
+    }
+
+    /// <summary>Says whether a keyframe is queued, and when the newest one left whole, in timestamp ticks (null when it did not, or part of it was lost here).</summary>
+    public (bool Queued, long? LeftAt) ReadKeyFrame(KeyFrameTally tally)
+    {
+        lock (gate)
+        {
+            return (tally.Queued > 0, tally.Left && !tally.Cut ? tally.LeftAt : null);
+        }
+    }
+
+    /// <summary>Notes that a packet of the keyframe with <paramref name="timestamp"/> never reached the pacer: the keyframe is cut.</summary>
+    public void CutKeyFrame(KeyFrameTally tally, uint timestamp)
+    {
+        lock (gate)
+        {
+            tally.Offer(timestamp);
+            tally.Cut = true;
+        }
+    }
+
+    /// <summary>Forgets the keyframe of a stream that ended.</summary>
+    public void ResetKeyFrame(KeyFrameTally tally)
+    {
+        lock (gate)
+        {
+            tally.Offered = false;
+            tally.Cut = false;
+            tally.Left = false;
+        }
+    }
+
+    private static void CutKeyFrameLocked(in PacerItem item)
+    {
+        if (item.KeyFrame is { } tally && tally.Timestamp == BinaryPrimitives.ReadUInt32BigEndian(item.Buffer.AsSpan(4, 4)))
+        {
+            tally.Cut = true;
+        }
+    }
+
+    private static void LeaveKeyFrameLocked(in PacerItem item)
+    {
+        if (item.KeyFrame is { } tally)
+        {
+            tally.Queued--;
+        }
     }
 
     /// <summary>Says whether the video of <paramref name="ssrc"/> is inside a frame: released without its end.</summary>
@@ -759,10 +870,11 @@ internal sealed class RtpPacer
         {
             while (lane.Queue.TryDequeue(out PacerItem item))
             {
+                CutKeyFrameLocked(item);
+                LeaveKeyFrameLocked(item);
                 ReturnBuffer(item);
                 count++;
             }
-
         }
 
         state.Lanes.Clear();
@@ -800,6 +912,7 @@ internal sealed class RtpPacer
                 existing.Video = false;
                 existing.PadsOnMedia = false;
                 existing.MidFrame = false;
+                existing.TailEndsFrame = false;
                 return existing;
             }
         }
@@ -859,6 +972,15 @@ internal sealed class RtpPacer
         // What was to be skipped before the dropped packet is skipped before the one that follows it, and new media adds one for itself.
         oldest.HeadSkip = Math.Min(oldest.HeadSkip + dropped.Skip + (dropped.IsNewMedia ? 1 : 0), MaxSkip);
 
+        // It was the oldest of its lane, so everything queued before it has left: a frame that ended with it, or around it, is over.
+        if (dropped.IsNewMedia && dropped.Kind == RtpMediaKind.Video && (EndsFrame(dropped) || dropped.FollowsFrameEnd || FrameEndsBeforeNext(oldest)))
+        {
+            oldest.MidFrame = false;
+        }
+
+        CutKeyFrameLocked(dropped);
+        LeaveKeyFrameLocked(dropped);
+
         ReturnBuffer(dropped);
     }
 
@@ -876,25 +998,40 @@ internal sealed class RtpPacer
     /// <summary>Notes a new media packet that was not queued: it is newer than everything in its lane, so its gap follows the last one there.</summary>
     private static void Refused(Lane lane, in PacerItem item)
     {
+        bool endsFrame = item.Kind == RtpMediaKind.Video && EndsFrame(item);
         if (lane.Queue.Count == 0)
         {
             lane.HeadSkip = Math.Min(lane.HeadSkip + 1, MaxSkip);
+            lane.MidFrame &= !endsFrame;
         }
         else
         {
             lane.TailSkip = Math.Min(lane.TailSkip + 1, MaxSkip);
+            lane.TailEndsFrame |= endsFrame;
         }
     }
 
+    /// <summary>Whether the packet carries the RTP marker, which ends a video frame.</summary>
+    private static bool EndsFrame(in PacerItem item) => (item.Buffer[1] & 0x80) != 0;
+
+    /// <summary>Whether a refused marker ended the frame between what has left the lane and what it holds.</summary>
+    private static bool FrameEndsBeforeNext(Lane lane) => lane.Queue.TryPeek(out PacerItem next) ? next.FollowsFrameEnd : lane.TailEndsFrame;
+
     /// <summary>Takes the head of a lane to be sent: it carries the numbers to skip ahead of it.</summary>
-    private static PacerItem Release(ClassState state, Lane lane)
+    private static PacerItem Release(ClassState state, Lane lane, long now)
     {
         PacerItem item = Take(state, lane);
+        if (item.KeyFrame is { } tally && --tally.Queued == 0)
+        {
+            tally.Left = true;
+            tally.LeftAt = now;
+        }
+
         item.Skip = Math.Min(item.Skip + lane.HeadSkip, MaxSkip);
         lane.HeadSkip = 0;
         if (item.IsNewMedia && item.Kind == RtpMediaKind.Video)
         {
-            lane.MidFrame = (item.Buffer[1] & 0x80) == 0;
+            lane.MidFrame = !EndsFrame(item) && !FrameEndsBeforeNext(lane);
         }
 
         return item;

@@ -17,7 +17,8 @@ public sealed class OptionsAndLimitsTests
 
         Assert.Equal(1200, RtpTransportOptions.DefaultMaxPacketSize);
         Assert.Equal(1200, options.MaxPacketSize);
-        Assert.Equal(256, options.ReceiveCapacity);
+        Assert.Equal(256, options.AudioReceiveCapacity);
+        Assert.Equal(2048, options.VideoReceiveCapacity);
         Assert.Equal(64, options.EarlyMediaCapacity);
         Assert.Equal(TimeSpan.FromSeconds(1), options.UnknownSsrc.HoldTime);
         Assert.Equal(64, options.UnknownSsrc.MaxHeldPackets);
@@ -42,7 +43,8 @@ public sealed class OptionsAndLimitsTests
     [Fact]
     public void Options_AreValidatedUpFront()
     {
-        Assert.Throws<ArgumentOutOfRangeException>(() => (Valid() with { ReceiveCapacity = 0 }).Validate());
+        Assert.Throws<ArgumentOutOfRangeException>(() => (Valid() with { AudioReceiveCapacity = 0 }).Validate());
+        Assert.Throws<ArgumentOutOfRangeException>(() => (Valid() with { VideoReceiveCapacity = 0 }).Validate());
         Assert.Throws<ArgumentOutOfRangeException>(() => (Valid() with { EarlyMediaCapacity = -1 }).Validate());
         Assert.Throws<ArgumentOutOfRangeException>(() => (Valid() with { UnknownSsrc = new RtpUnknownSsrcOptions { HoldTime = TimeSpan.FromMinutes(2) } }).Validate());
         Assert.Throws<ArgumentOutOfRangeException>(() => (Valid() with { UnknownSsrc = new RtpUnknownSsrcOptions { MaxHeldPackets = 5000 } }).Validate());

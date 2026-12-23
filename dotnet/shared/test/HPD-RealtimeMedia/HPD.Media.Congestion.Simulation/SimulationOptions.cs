@@ -131,6 +131,9 @@ public sealed record SimulationOptions
     /// </summary>
     public TimeSpan? DropFramesAbove { get; init; }
 
+    /// <summary>Gets how long the video sender keeps packets for resending, or null for the transport's default.</summary>
+    public TimeSpan? VideoResendAge { get; init; }
+
     /// <summary>Gets the sender's pacer queue-time limit (<see cref="RtpPacerOptions.MaxQueueTime"/>), or null for the default of 2 s.</summary>
     public TimeSpan? PacerMaxQueueTime { get; init; }
 

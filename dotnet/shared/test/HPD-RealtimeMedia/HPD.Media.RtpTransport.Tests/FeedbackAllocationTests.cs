@@ -127,7 +127,7 @@ public sealed class FeedbackAllocationTests(ITestOutputHelper output)
             long target = path.Count + count;
             for (int i = 0; i < count; i++)
             {
-                await sender.SendAsync(new RtpOutgoingPayload { Payload = payload, Timestamp = timestamp += 960 });
+                sender.Send(new RtpOutgoingPayload { Payload = payload, Timestamp = timestamp += 960 });
                 if ((i & 15) == 15)
                 {
                     SpinUntilPath(path, target - count + i + 1 - 8);
@@ -259,7 +259,7 @@ public sealed class FeedbackAllocationTests(ITestOutputHelper output)
         sender.SetNextSequenceNumberForTesting(1);
         for (int i = 0; i < 40; i++)
         {
-            await sender.SendAsync(new RtpOutgoingPayload { Payload = new byte[20], Timestamp = (uint)(i * 960) });
+            sender.Send(new RtpOutgoingPayload { Payload = new byte[20], Timestamp = (uint)(i * 960) });
         }
 
         SpinUntilPath(path, 40);

@@ -56,7 +56,7 @@ public sealed partial class RtpTransport
 
     void IRtpDeliverySink.Deliver(RtpReceiver target, ReadOnlySpan<byte> packet, in RtpWireView view, in RtpReceivedExtensions extensions, DateTimeOffset arrival, bool recovered)
     {
-        var values = new RtpExtensionValues { AudioLevel = extensions.AudioLevel };
+        var values = new RtpExtensionValues { AudioLevel = extensions.AudioLevel, VideoOrientation = extensions.VideoOrientation, PlayoutDelay = extensions.PlayoutDelay };
         target.Deliver(packet, view, values, arrival, recovered);
     }
 
@@ -635,7 +635,7 @@ public sealed partial class RtpTransport
                 {
                     foreach (RtcpFullIntraRequestEntry entry in fir.Entries.Span)
                     {
-                        FindMediaSender(entry.Ssrc)?.OnFullIntraRequest(entry.SequenceNumber, now);
+                        FindMediaSender(entry.Ssrc)?.OnFullIntraRequest(fir.SenderSsrc, entry.SequenceNumber);
                     }
 
                     return;

@@ -47,7 +47,7 @@ public sealed class RetransmissionTests
         Assert.Equal(512, RtpRetransmissionOptions.AudioDefault.MaxPackets);
         Assert.Equal(TimeSpan.FromSeconds(10), RtpRetransmissionOptions.AudioDefault.MaxAge);
         Assert.Equal(2048, RtpRetransmissionOptions.VideoDefault.MaxPackets);
-        Assert.Equal(TimeSpan.FromSeconds(1), RtpRetransmissionOptions.VideoDefault.MaxAge);
+        Assert.Equal(TimeSpan.FromSeconds(3), RtpRetransmissionOptions.VideoDefault.MaxAge);
         using var store = new RtpRetransmissionStore(Audio, Frequency);
         Assert.Equal(512, store.Capacity);
     }

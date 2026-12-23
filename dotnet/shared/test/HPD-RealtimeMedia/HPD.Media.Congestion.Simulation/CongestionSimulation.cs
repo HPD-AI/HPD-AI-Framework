@@ -36,7 +36,7 @@ public readonly record struct BreakerEvent(TimeSpan At, CircuitBreakerVerdict Ve
 /// The network simulator of design section 12.2, end to end: two real <see cref="RtpTransport"/> instances on a fake clock, joined by a model of the
 /// path (a bottleneck with a drop-tail queue, delay and jitter, random and Gilbert-Elliott loss, a competing AIMD flow, capacity steps, and windows in
 /// which feedback or all RTCP is lost on the way back). The sender, <c>A</c>, has an audio sender and a synthetic 30 fps video-kind stream
-/// (<c>AddSenderForTesting</c>) that follow the transport's allocation, paced at the controller's rates, with probe clusters and padding built by the
+/// (<c>AddSender</c>) that follow the transport's allocation, paced at the controller's rates, with probe clusters and padding built by the
 /// transport; the receiver, <c>B</c>, answers with transport-cc or RFC 8888 feedback, NACKs and receiver reports of its own. Everything runs on a
 /// <see cref="TimeProvider"/> that only the simulation moves.
 /// </summary>
@@ -123,6 +123,7 @@ public sealed class CongestionSimulation : IDisposable
             LoggerFactory = options.LoggerFactory,
             Alert = alert => alerts.Enqueue(alert),
             Pacer = options.PacerMaxQueueTime is { } limit ? new RtpPacerOptions { MaxQueueTime = limit } : new RtpPacerOptions(),
+            VideoRetransmission = options.VideoResendAge is { } age ? RtpRetransmissionOptions.VideoDefault with { MaxAge = age } : RtpRetransmissionOptions.VideoDefault,
             Congestion = new RtpCongestionOptions
             {
                 FixedRate = options.FixedSendRate,
@@ -189,7 +190,7 @@ public sealed class CongestionSimulation : IDisposable
 
         if (options.Video)
         {
-            videoSender = sender.AddSenderForTesting(new RtpSenderInit
+            videoSender = sender.AddSender(new RtpSenderInit
             {
                 Kind = RtpMediaKind.Video,
                 Ssrc = VideoSsrc,
@@ -198,7 +199,7 @@ public sealed class CongestionSimulation : IDisposable
             });
             videoSender.SetObserver(videoObserver);
             senderParameters.Add(new RtpSenderParameters { Sender = videoSender, Codec = videoCodec, Mid = "1", Rtx = options.Repair ? new RtpRtxParameters(VideoRtxPayloadType) : null });
-            videoReceiver = receiver.AddReceiverForTesting(new RtpReceiverInit { Kind = RtpMediaKind.Video });
+            videoReceiver = receiver.AddReceiver(new RtpReceiverInit { Kind = RtpMediaKind.Video });
         }
 
         // The sender has a receiver of its own so that it reads the receiver's reports, as an endpoint does.
@@ -475,7 +476,7 @@ public sealed class CongestionSimulation : IDisposable
             audioTimestamp += (uint)(clockRate / 50);
             try
             {
-                audioSender!.SendAsync(new RtpOutgoingPayload { Payload = new byte[payload], Timestamp = audioTimestamp, Priority = RtpPacketPriority.Audio }).AsTask().GetAwaiter().GetResult();
+                audioSender!.Send(new RtpOutgoingPayload { Payload = new byte[payload], Timestamp = audioTimestamp, Priority = RtpPacketPriority.Audio });
             }
             catch (ObjectDisposedException)
             {
@@ -500,13 +501,13 @@ public sealed class CongestionSimulation : IDisposable
             {
                 for (int i = 0; i < packets; i++)
                 {
-                    videoSender.SendAsync(new RtpOutgoingPayload
+                    videoSender.Send(new RtpOutgoingPayload
                     {
                         Payload = new byte[each],
                         Timestamp = videoTimestamp,
                         Marker = i == packets - 1,
                         Priority = RtpPacketPriority.Video
-                    }).AsTask().GetAwaiter().GetResult();
+                    });
                 }
             }
             catch (ObjectDisposedException)

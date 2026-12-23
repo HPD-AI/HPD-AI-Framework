@@ -68,7 +68,7 @@ public sealed class WebRtcPeerConnectionSmokeTests
 
         for (int i = 0; i < 3; i++)
         {
-            await local[i].Sender.SendAsync(Payload((uint)(i + 1) * 160, (byte)(i + 1), new RtpAudioLevel((byte)(10 + i), voice: true)));
+            local[i].Sender.Send(Payload((uint)(i + 1) * 160, (byte)(i + 1), new RtpAudioLevel((byte)(10 + i), voice: true)));
         }
 
         for (int i = 0; i < 3; i++)

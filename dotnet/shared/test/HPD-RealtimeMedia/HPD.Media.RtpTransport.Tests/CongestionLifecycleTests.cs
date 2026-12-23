@@ -48,7 +48,7 @@ public sealed class CongestionLifecycleTests
         ManualTimeProvider time = NewTime();
         await using RtpTransport transport = RtpTransport.Create(TransportKit.Options(new FakePath(), time));
         RtpSender audio = transport.AddSender(new RtpSenderInit { Kind = RtpMediaKind.Audio, Ssrc = Wire.LocalSsrc });
-        RtpSender video = transport.AddSenderForTesting(new RtpSenderInit { Kind = RtpMediaKind.Video, Ssrc = Wire.LocalSsrc + 1 });
+        RtpSender video = transport.AddSender(new RtpSenderInit { Kind = RtpMediaKind.Video, Ssrc = Wire.LocalSsrc + 1 });
         Assert.Equal(2, transport.Allocator.SenderCount);
 
         // Nothing is negotiated yet: nothing is active, so nothing is asked for.

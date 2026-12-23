@@ -67,7 +67,7 @@ public sealed class ReceiverAndObservabilityTests
     [Fact]
     public async Task TheReceiveQueue_IsBounded_ByTheReceiveCapacity_AndDropsTheOldestFirst()
     {
-        await using TransportKit kit = TransportKit.Create(configure: o => o with { ReceiveCapacity = 4 });
+        await using TransportKit kit = TransportKit.Create(configure: o => o with { AudioReceiveCapacity = 4 });
 
         for (ushort seq = 1; seq <= 9; seq++)
         {
@@ -84,7 +84,7 @@ public sealed class ReceiverAndObservabilityTests
 
         Assert.Equal([6, 7, 8, 9], read);
         Assert.Equal(9, kit.Receiver.Statistics.PacketsReceived);
-        Assert.Equal(256, new RtpTransportOptions { Path = new FakePath() }.ReceiveCapacity);
+        Assert.Equal(256, new RtpTransportOptions { Path = new FakePath() }.AudioReceiveCapacity);
     }
 
     [Fact]

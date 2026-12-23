@@ -120,8 +120,8 @@ public sealed record RtpRetransmissionOptions
     /// <summary>Gets the default for audio: 10 s or 512 packets, about 10 s of 20 ms audio.</summary>
     public static RtpRetransmissionOptions AudioDefault { get; } = new() { MaxAge = TimeSpan.FromSeconds(10), MaxPackets = 512 };
 
-    /// <summary>Gets the default for video: 1 s or 2048 packets.</summary>
-    public static RtpRetransmissionOptions VideoDefault { get; } = new() { MaxAge = TimeSpan.FromSeconds(1), MaxPackets = 2048 };
+    /// <summary>Gets the default for video: 3 s or 2048 packets. Three seconds is as long as a video receiver waits for repair.</summary>
+    public static RtpRetransmissionOptions VideoDefault { get; } = new() { MaxAge = TimeSpan.FromSeconds(3), MaxPackets = 2048 };
 
     internal void Validate(string name)
     {
@@ -199,8 +199,11 @@ public sealed record RtpTransportOptions
     /// <summary>Gets how RTP of an SSRC nothing names yet is held.</summary>
     public RtpUnknownSsrcOptions UnknownSsrc { get; init; } = new();
 
-    /// <summary>Gets how many packets each receiver buffers before it drops the oldest. The default is 256.</summary>
-    public int ReceiveCapacity { get; init; } = 256;
+    /// <summary>Gets how many packets each audio receiver buffers before it drops the oldest. The default is 256.</summary>
+    public int AudioReceiveCapacity { get; init; } = 256;
+
+    /// <summary>Gets how many packets each video receiver buffers before it drops the oldest. The default is 2048: one large keyframe is hundreds of packets.</summary>
+    public int VideoReceiveCapacity { get; init; } = 2048;
 
     /// <summary>Gets how many datagrams that arrive before keying are kept and replayed. The default is 64.</summary>
     public int EarlyMediaCapacity { get; init; } = 64;
@@ -249,7 +252,8 @@ public sealed record RtpTransportOptions
         ArgumentNullException.ThrowIfNull(TimeProvider, "options.TimeProvider");
         ArgumentOutOfRangeException.ThrowIfLessThan(MaxPacketSize, 256, "options.MaxPacketSize");
         ArgumentOutOfRangeException.ThrowIfGreaterThan(MaxPacketSize, 9000, "options.MaxPacketSize");
-        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(ReceiveCapacity, "options.ReceiveCapacity");
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(AudioReceiveCapacity, "options.AudioReceiveCapacity");
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(VideoReceiveCapacity, "options.VideoReceiveCapacity");
         ArgumentOutOfRangeException.ThrowIfNegative(EarlyMediaCapacity, "options.EarlyMediaCapacity");
         if (CanonicalName is { } canonicalName && !IsValidCanonicalName(canonicalName))
         {

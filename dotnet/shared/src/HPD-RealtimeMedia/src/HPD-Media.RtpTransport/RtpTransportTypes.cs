@@ -8,15 +8,14 @@ namespace HPD.Media.RtpTransport;
 /// <summary>The kind of media an <see cref="RtpSender"/> or <see cref="RtpReceiver"/> carries.</summary>
 /// <remarks>
 /// The kind is data, not a type split: the transport, negotiation, header extensions, and feedback are written once for
-/// every kind. <see cref="Video"/> exists so the shape is final, but this release refuses video senders and receivers with
-/// <see cref="NotSupportedException"/>.
+/// every kind.
 /// </remarks>
 public enum RtpMediaKind
 {
     /// <summary>Audio.</summary>
     Audio = 0,
 
-    /// <summary>Video. Refused by <see cref="RtpTransport.AddSender"/> and <see cref="RtpTransport.AddReceiver"/> in this release.</summary>
+    /// <summary>Video.</summary>
     Video = 1
 }
 
@@ -135,12 +134,92 @@ public readonly struct RtpExtensionValues
 {
     /// <summary>Gets the audio level written into <c>urn:ietf:params:rtp-hdrext:ssrc-audio-level</c> (RFC 6464), or <see cref="RtpAudioLevel.None"/>.</summary>
     public RtpAudioLevel AudioLevel { get; init; }
+
+    /// <summary>
+    /// Gets how the picture is to be turned for display (<c>urn:3gpp:video-orientation</c>), or null to write nothing. A video sender only. A receiver
+    /// reads an absent value as no rotation.
+    /// </summary>
+    public RtpVideoOrientation? VideoOrientation { get; init; }
+
+    /// <summary>
+    /// Gets the playout delay the sender asks of the receiver (<c>http://www.webrtc.org/experiments/rtp-hdrext/playout-delay</c>), or null to write
+    /// nothing. A video sender only. It stays in force at the receiver until another one arrives.
+    /// </summary>
+    public RtpPlayoutDelay? PlayoutDelay { get; init; }
+}
+
+/// <summary>
+/// The rotation to apply to a picture for display, clockwise (3GPP TS 26.114 section 7.4.5, coordination of video orientation). On the wire it is one byte,
+/// <c>0000CFRR</c>; the camera and flip bits are written as 0 and ignored on receipt.
+/// </summary>
+public readonly record struct RtpVideoOrientation
+{
+    /// <summary>Creates the orientation.</summary>
+    /// <param name="degrees">0, 90, 180 or 270, clockwise.</param>
+    /// <exception cref="ArgumentOutOfRangeException">The angle is another one.</exception>
+    public RtpVideoOrientation(int degrees)
+    {
+        if (degrees is not (0 or 90 or 180 or 270))
+        {
+            throw new ArgumentOutOfRangeException(nameof(degrees), degrees, "The rotation must be 0, 90, 180 or 270 degrees.");
+        }
+
+        Degrees = degrees;
+    }
+
+    /// <summary>Gets the clockwise rotation in degrees.</summary>
+    public int Degrees { get; }
+
+    internal byte ToExtensionByte() => (byte)(Degrees / 90);
+
+    internal static RtpVideoOrientation FromExtensionByte(byte value) => new((value & 0x03) * 90);
+}
+
+/// <summary>
+/// The bounds a sender asks of the receiver's playout delay. On the wire they are two 12-bit numbers of 10 ms units, so each is 0 to 40950 ms and is
+/// rounded down to 10 ms.
+/// </summary>
+public readonly record struct RtpPlayoutDelay
+{
+    /// <summary>The largest delay the extension carries.</summary>
+    public static readonly TimeSpan Limit = TimeSpan.FromMilliseconds(0xFFF * 10);
+
+    /// <summary>Creates the bounds.</summary>
+    /// <param name="min">The least delay.</param>
+    /// <param name="max">The most delay, at least <paramref name="min"/>.</param>
+    /// <exception cref="ArgumentOutOfRangeException">A bound is negative or above <see cref="Limit"/>, or <paramref name="min"/> is above <paramref name="max"/>.</exception>
+    public RtpPlayoutDelay(TimeSpan min, TimeSpan max)
+    {
+        ArgumentOutOfRangeException.ThrowIfLessThan(min, TimeSpan.Zero, nameof(min));
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(max, Limit, nameof(max));
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(min, max, nameof(min));
+        Min = Truncate(min);
+        Max = Truncate(max);
+    }
+
+    /// <summary>Gets the least delay.</summary>
+    public TimeSpan Min { get; }
+
+    /// <summary>Gets the most delay.</summary>
+    public TimeSpan Max { get; }
+
+    private static TimeSpan Truncate(TimeSpan value) => TimeSpan.FromTicks(value.Ticks - (value.Ticks % (10 * TimeSpan.TicksPerMillisecond)));
+}
+
+/// <summary>What <see cref="RtpSender.Send"/> did with a payload.</summary>
+public enum RtpSendResult
+{
+    /// <summary>The packet was given to the pacer. It does not promise delivery: a full queue or a failed path can still lose it, and then the peer sees the gap.</summary>
+    Queued = 0,
+
+    /// <summary>The sender may not send now (<see cref="RtpSender.CanSend"/>): the payload was not queued and takes no sequence number.</summary>
+    Suppressed = 1
 }
 
 /// <summary>One payload a sender sends: the transport writes the RTP header around it.</summary>
 public readonly struct RtpOutgoingPayload
 {
-    /// <summary>Gets the codec payload. It is copied before <see cref="RtpSender.SendAsync"/> returns.</summary>
+    /// <summary>Gets the codec payload. It is copied before <see cref="RtpSender.Send"/> returns.</summary>
     public required ReadOnlyMemory<byte> Payload { get; init; }
 
     /// <summary>Gets the RTP timestamp, in the clock of the sender's negotiated codec.</summary>
@@ -151,6 +230,12 @@ public readonly struct RtpOutgoingPayload
 
     /// <summary>Gets the header extension values the writer puts into the packet.</summary>
     public RtpExtensionValues Extensions { get; init; }
+
+    /// <summary>
+    /// Gets a value indicating whether the packet is part of a keyframe: set it on every packet of one. While such a packet waits in the pacer, a keyframe
+    /// is queued: a picture loss indication is dropped and <see cref="RtpSender.DiscardQueued"/> does nothing.
+    /// </summary>
+    public bool IsKeyFrame { get; init; }
 
     /// <summary>Gets the packet's class. The default is <see cref="RtpPacketPriority.Audio"/>.</summary>
     public RtpPacketPriority Priority { get; init; }
@@ -187,7 +272,7 @@ public readonly record struct RtpSenderStatistics
     /// <summary>Gets the RTP timestamp of the last packet sent.</summary>
     public uint LastRtpTimestamp { get; init; }
 
-    /// <summary>Gets the packets <see cref="RtpSender.SendAsync"/> dropped because the encoding is inactive (<see cref="RtpEncodingParameters.Active"/>) or the direction does not send.</summary>
+    /// <summary>Gets the payloads <see cref="RtpSender.Send"/> suppressed because the sender could not send (<see cref="RtpSender.CanSend"/>).</summary>
     public long PacketsSuppressed { get; init; }
 
     /// <summary>Gets the packets queued for resending after generic NACKs, as RTX packets or on the media SSRC.</summary>
@@ -297,7 +382,7 @@ public readonly record struct RtpTransportStatistics
     /// <summary>Gets the SRTP and SRTCP packets that failed authentication, replay, or the context limit.</summary>
     public long RejectedSrtpPackets { get; init; }
 
-    /// <summary>Gets the packets not sent: before keys existed, after the transport ended, that failed protection, or that were discarded because their SSRC was replaced or their sender removed.</summary>
+    /// <summary>Gets the packets not sent: before keys existed, after the transport ended, that failed protection, or that were discarded (<see cref="RtpSender.DiscardQueued"/>, a replaced SSRC, a removed sender).</summary>
     public long SendDroppedPackets { get; init; }
 
     /// <summary>Gets the packets the pacer dropped because a class's queue was full; the oldest goes first.</summary>

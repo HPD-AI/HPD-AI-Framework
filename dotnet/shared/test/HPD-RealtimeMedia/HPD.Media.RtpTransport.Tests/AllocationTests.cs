@@ -98,7 +98,7 @@ public sealed class AllocationTests(ITestOutputHelper output)
             long target = path.Count + count;
             for (int i = 0; i < count; i++)
             {
-                await sender.SendAsync(new RtpOutgoingPayload
+                sender.Send(new RtpOutgoingPayload
                 {
                     Payload = payload,
                     Timestamp = timestamp += 960,
@@ -163,7 +163,7 @@ public sealed class AllocationTests(ITestOutputHelper output)
             long target = path.Count + count;
             for (int i = 0; i < count; i++)
             {
-                await sender.SendAsync(new RtpOutgoingPayload
+                sender.Send(new RtpOutgoingPayload
                 {
                     Payload = payload,
                     Timestamp = timestamp += 960,
@@ -186,6 +186,86 @@ public sealed class AllocationTests(ITestOutputHelper output)
         long allocated = GC.GetTotalAllocatedBytes(precise: true) - before;
 
         output.WriteLine($"{allocated} bytes over {Measured} packets with every extension negotiated.");
+        Assert.Equal(Warmup + Measured, path.Count);
+        Assert.True(allocated <= 16 * 1024, $"{allocated} bytes were allocated over {Measured} packets.");
+    }
+
+    [ReleaseOnlyFact]
+    public async Task SendPath_SteadyVideo_AllocatesNothingPerPacket()
+    {
+        (RtpKeying left, _) = Keys.Pair();
+        var path = new CountingPath();
+        await using RtpTransport transport = RtpTransport.Create(new RtpTransportOptions
+        {
+            Path = path,
+            ReadPath = false,
+            Keying = left,
+            TimeProvider = TimeProvider.System,
+            CanonicalName = "alloc",
+            Rtcp = new RtpRtcpOptions { Interval = TimeSpan.FromMinutes(5) },
+            Congestion = new RtpCongestionOptions { FixedRate = 1_000_000_000, CircuitBreaker = new RtpCircuitBreakerOptions { DisabledForTesting = true } },
+            // A small store: every slot has its buffer before the measurement starts.
+            VideoRetransmission = new RtpRetransmissionOptions { MaxAge = TimeSpan.FromSeconds(3), MaxPackets = 64 }
+        });
+        RtpSender sender = transport.AddSender(new RtpSenderInit { Kind = RtpMediaKind.Video, Ssrc = Wire.LocalSsrc });
+        transport.Apply(new RtpTransportParameters
+        {
+            HeaderExtensions =
+            [
+                new RtpHeaderExtension { Id = 3, Uri = RtpHeaderExtension.TransportSequenceNumberUri },
+                new RtpHeaderExtension { Id = 4, Uri = RtpHeaderExtension.MidUri },
+                new RtpHeaderExtension { Id = 6, Uri = RtpHeaderExtension.VideoOrientationUri },
+                new RtpHeaderExtension { Id = 7, Uri = RtpHeaderExtension.PlayoutDelayUri }
+            ],
+            Senders =
+            [
+                new RtpSenderParameters
+                {
+                    Sender = sender,
+                    Codec = new RtpCodecParameters { PayloadType = 96, MimeType = "video/VP8", ClockRate = 90_000, RtcpFeedback = [RtpRtcpFeedback.Nack] },
+                    Mid = "1"
+                }
+            ]
+        });
+        transport.CongestionSink = new CountingSink();       // see SendPath_SteadyAudio
+        byte[] payload = new byte[1100];
+        uint timestamp = 0;
+
+        async Task SendBurstAsync(int count)
+        {
+            long target = path.Count + count;
+            for (int i = 0; i < count; i++)
+            {
+                Assert.True(sender.Send(new RtpOutgoingPayload
+                {
+                    Payload = payload,
+                    Timestamp = timestamp += 3000,
+                    Marker = true,
+                    IsKeyFrame = (i & 63) < 8,
+                    Priority = RtpPacketPriority.Video,
+                    Extensions = new RtpExtensionValues
+                    {
+                        VideoOrientation = new RtpVideoOrientation(90),
+                        PlayoutDelay = new RtpPlayoutDelay(TimeSpan.Zero, TimeSpan.FromSeconds(1))
+                    }
+                }) == RtpSendResult.Queued);
+                if ((i & 127) == 127)      // bursts the size of a key frame
+                {
+                    SpinUntilSent(path, target - count + i + 1 - 8);
+                }
+            }
+
+            SpinUntilSent(path, target);
+        }
+
+        await SendBurstAsync(Warmup);
+        await Task.Delay(HostResultBatchSettle);
+        GC.Collect();
+        long before = GC.GetTotalAllocatedBytes(precise: true);
+        await SendBurstAsync(Measured);
+        long allocated = GC.GetTotalAllocatedBytes(precise: true) - before;
+
+        output.WriteLine($"{allocated} bytes over {Measured} video packets.");
         Assert.Equal(Warmup + Measured, path.Count);
         Assert.True(allocated <= 16 * 1024, $"{allocated} bytes were allocated over {Measured} packets.");
     }
@@ -403,7 +483,7 @@ public sealed class AllocationTests(ITestOutputHelper output)
         transport.Apply(TransportKit.Parameters(sender, receiver));
         byte[] packet = Wire.Rtp(Wire.PeerSsrc, 1, 960);
         transport.ProcessDatagram(packet, packet.Length);
-        await sender.SendAsync(new RtpOutgoingPayload { Payload = new byte[160], Timestamp = 0 });
+        sender.Send(new RtpOutgoingPayload { Payload = new byte[160], Timestamp = 0 });
 
         const int Reports = 300;
         void Report(int index)
@@ -485,7 +565,7 @@ public sealed class AllocationTests(ITestOutputHelper output)
         {
             for (int i = from; i < from + count; i++)
             {
-                await sender.SendAsync(new RtpOutgoingPayload { Payload = payload, Timestamp = (uint)(i * 960) });
+                sender.Send(new RtpOutgoingPayload { Payload = payload, Timestamp = (uint)(i * 960) });
                 SpinUntilSent(path, (2L * i) + 1);
                 time.Advance(TimeSpan.FromMilliseconds(20));
                 transport.ProcessDatagram(nacks[i], nacks[i].Length);

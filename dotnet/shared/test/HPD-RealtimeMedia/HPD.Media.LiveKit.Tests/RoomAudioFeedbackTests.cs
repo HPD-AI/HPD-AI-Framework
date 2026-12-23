@@ -45,7 +45,7 @@ public sealed partial class RoomReconnectionTests
         byte[] payload = new byte[80];
         for (int i = 0; i < 40; i++)
         {
-            await sender.SendAsync(new RtpOutgoingPayload { Payload = payload, Timestamp = (uint)(i * 960) });
+            sender.Send(new RtpOutgoingPayload { Payload = payload, Timestamp = (uint)(i * 960) });
             await Task.Delay(20);
         }
 
@@ -91,7 +91,7 @@ public sealed partial class RoomReconnectionTests
         byte[] payload = new byte[80];
         for (int i = 0; i < 40; i++)
         {
-            await sfuSender.SendAsync(new RtpOutgoingPayload { Payload = payload, Timestamp = (uint)(i * 960) });
+            sfuSender.Send(new RtpOutgoingPayload { Payload = payload, Timestamp = (uint)(i * 960) });
             await Task.Delay(20);
         }
 
@@ -149,7 +149,7 @@ public sealed partial class RoomReconnectionTests
         byte[] payload = new byte[80];
         for (int i = 0; i < 40; i++)
         {
-            await sfuSender.SendAsync(new RtpOutgoingPayload { Payload = payload, Timestamp = (uint)(i * 960) });
+            sfuSender.Send(new RtpOutgoingPayload { Payload = payload, Timestamp = (uint)(i * 960) });
             await Task.Delay(20);
         }
 

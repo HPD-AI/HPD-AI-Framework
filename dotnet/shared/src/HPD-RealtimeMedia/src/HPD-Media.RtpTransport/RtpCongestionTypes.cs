@@ -160,7 +160,7 @@ public enum RtpPriority
 /// <summary>
 /// What a sender asks of the bitrate allocator (design section 3.11). The sender's own defaults come from its kind: an audio sender enforces a
 /// minimum of 6 kbit/s and never exceeds its maximum; a video sender needs 100 kbit/s, does not enforce it, and takes surplus up to twice its maximum.
-/// The maximum is the encoding's <see cref="RtpEncodingParameters.MaxBitrate"/>.
+/// The maximum is the encoding's <see cref="RtpEncodingParameters.MaxBitrate"/>, else <see cref="MaxBitrate"/>, else the kind's default.
 /// </summary>
 public sealed record RtpAllocationParameters
 {
@@ -179,6 +179,12 @@ public sealed record RtpAllocationParameters
     /// <summary>Gets the rate the sender gets after every minimum is covered and before the rest is shared by priority, or null for <see cref="MinBitrate"/>. Video is padded up to it.</summary>
     public long? PriorityBitrate { get; init; }
 
+    /// <summary>
+    /// Gets the maximum of an encoding that sets none (<see cref="RtpEncodingParameters.MaxBitrate"/>), in bit/s, or null for the kind's default.
+    /// A video pipeline sets it from the picture size, without overwriting what the application set.
+    /// </summary>
+    public long? MaxBitrate { get; init; }
+
     /// <summary>Gets a value indicating whether the sender takes surplus above its maximum, up to twice the maximum (video: true; audio: false).</summary>
     public bool Elastic { get; init; }
 
@@ -191,6 +197,11 @@ public sealed record RtpAllocationParameters
     internal void Validate()
     {
         ArgumentOutOfRangeException.ThrowIfNegative(MinBitrate, "init.Allocation.MinBitrate");
+        if (MaxBitrate is <= 0)
+        {
+            throw new ArgumentOutOfRangeException("init.Allocation.MaxBitrate", MaxBitrate, "MaxBitrate must be above zero.");
+        }
+
         if (PriorityBitrate is < 0)
         {
             throw new ArgumentOutOfRangeException("init.Allocation.PriorityBitrate", PriorityBitrate, "PriorityBitrate must not be negative.");

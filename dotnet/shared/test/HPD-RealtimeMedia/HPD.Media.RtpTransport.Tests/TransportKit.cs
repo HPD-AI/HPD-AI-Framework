@@ -136,6 +136,7 @@ internal sealed class TransportKit : IAsyncDisposable
         path ??= new FakePath();
         CapturingLoggerFactory? capture = logs ? new CapturingLoggerFactory() : null;
         RtpTransport transport = RtpTransport.Create(Options(path, time, keying, o => configure is null ? o with { LoggerFactory = capture } : configure(o with { LoggerFactory = capture })));
+        path.SenderIdle = () => transport.EgressIdle;
         RtpSender sender = transport.AddSender(new RtpSenderInit { Kind = RtpMediaKind.Audio, Ssrc = ssrc });
         RtpReceiver receiver = transport.AddReceiver(new RtpReceiverInit { Kind = RtpMediaKind.Audio });
         var kit = new TransportKit { Time = time, Path = path, Transport = transport, Sender = sender, Receiver = receiver, Logs = capture };
@@ -166,7 +167,7 @@ internal sealed class TransportKit : IAsyncDisposable
     {
         byte[] payload = new byte[length];
         payload.AsSpan().Fill(0x5A);
-        await Sender.SendAsync(new RtpOutgoingPayload
+        Sender.Send(new RtpOutgoingPayload
         {
             Payload = payload,
             Timestamp = timestamp,

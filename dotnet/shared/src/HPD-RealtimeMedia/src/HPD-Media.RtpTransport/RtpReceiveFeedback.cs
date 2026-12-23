@@ -79,10 +79,13 @@ internal sealed partial class RtpReceiveFeedback : IDisposable
     /// <summary>The shortest interval between two NACK requests of one packet (design section 3.4): <c>max(RTT, 40 ms)</c>.</summary>
     public static readonly TimeSpan MinimumNackRetryInterval = TimeSpan.FromMilliseconds(40);
 
-    /// <summary>The interval a standing key frame request is repeated at (<c>video_receive_stream2.h:75</c>, <c>kMaxWaitForKeyFrame</c>); an RTT above it is used instead.</summary>
+    /// <summary>
+    /// The least time between two picture loss indications of one receiver, and the interval a standing full intra request is repeated at
+    /// (<c>video_receive_stream2.h:75</c>, <c>kMaxWaitForKeyFrame</c>); an RTT above it is used instead.
+    /// </summary>
     public static readonly TimeSpan KeyFrameRepeatInterval = TimeSpan.FromMilliseconds(200);
 
-    /// <summary>How long a standing key frame request is repeated before the consumer must ask again.</summary>
+    /// <summary>How long a standing full intra request is repeated before the consumer must ask again.</summary>
     public static readonly TimeSpan KeyFrameRequestLifetime = TimeSpan.FromSeconds(10);
 
     private const int MinimumTwccPacket = 28;

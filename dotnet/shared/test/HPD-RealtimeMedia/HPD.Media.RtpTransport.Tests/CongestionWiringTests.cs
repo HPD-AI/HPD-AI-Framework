@@ -253,7 +253,7 @@ public sealed class CongestionWiringTests(ITestOutputHelper output)
         long suppressed = sim.AudioSender!.Statistics.PacketsSuppressed;
 
         // The simulation's source stops with the transport; a sender given a payload anyway drops it, counted, without taking a sequence number.
-        await sim.AudioSender.SendAsync(new RtpOutgoingPayload { Payload = new byte[80], Timestamp = 1 });
+        sim.AudioSender.Send(new RtpOutgoingPayload { Payload = new byte[80], Timestamp = 1 });
         sim.RunUntil(TimeSpan.FromSeconds(50));
         Assert.Equal(sent, sim.Sender.Statistics.SentRtpPackets);
         Assert.Equal(suppressed + 1, sim.AudioSender.Statistics.PacketsSuppressed);

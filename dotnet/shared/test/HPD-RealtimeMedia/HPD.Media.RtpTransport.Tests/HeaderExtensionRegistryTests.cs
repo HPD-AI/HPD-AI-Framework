@@ -283,24 +283,24 @@ public sealed class HeaderExtensionRegistryTests
     [Fact]
     public void MaximumBlockBytes_SumsEveryKindTheTransportMayWrite()
     {
-        Assert.Equal(0, RtpHeaderExtensionMap.Empty.MaximumBlockBytes(0, 0));
+        Assert.Equal(0, RtpHeaderExtensionMap.Empty.MaximumBlockBytes(RtpMediaKind.Audio, 0, 0));
 
         // One-byte elements: 1+1 level, 1+16 mid, 1+2 sequence, 1+3 send time, 1+8 rid, 1+8 repaired rid = 44, already a word multiple, plus the 4-byte header.
         RtpHeaderExtensionMap map = Map(false, AllKinds);
-        Assert.Equal(4 + 44, map.MaximumBlockBytes(16, 8));
+        Assert.Equal(4 + 44, map.MaximumBlockBytes(RtpMediaKind.Audio, 16, 8));
 
         // Kinds with no value to write (a zero-length identifier) add nothing: 2 + 3 + 4 = 9, padded to 12.
-        Assert.Equal(4 + 12, map.MaximumBlockBytes(0, 0));
+        Assert.Equal(4 + 12, map.MaximumBlockBytes(RtpMediaKind.Audio, 0, 0));
     }
 
     [Fact]
     public void MaximumBlockBytes_CountsTheFourByteSequenceOfV02_AndSkipsKindsTheTransportDoesNotSend()
     {
         RtpHeaderExtensionMap v2 = Map(false, Ext(3, RtpHeaderExtension.TransportSequenceNumberV2Uri));
-        Assert.Equal(4 + 8, v2.MaximumBlockBytes(0));                                    // 1 + 4 = 5, padded to 8
+        Assert.Equal(4 + 8, v2.MaximumBlockBytes(RtpMediaKind.Audio, 0));                                    // 1 + 4 = 5, padded to 8
 
         RtpHeaderExtensionMap receiveOnly = Map(false, Ext(3, RtpHeaderExtension.TransportSequenceNumberV2Uri, RtpHeaderExtensionDirection.ReceiveOnly));
-        Assert.Equal(0, receiveOnly.MaximumBlockBytes(0));
+        Assert.Equal(0, receiveOnly.MaximumBlockBytes(RtpMediaKind.Audio, 0));
     }
 
     [Fact]
@@ -308,11 +308,11 @@ public sealed class HeaderExtensionRegistryTests
     {
         // Mid of 20 bytes needs the two-byte form.
         RtpHeaderExtensionMap withoutMixing = Map(false, Ext(1, RtpHeaderExtension.AudioLevelUri), Ext(4, RtpHeaderExtension.MidUri));
-        Assert.Equal(4 + 4, withoutMixing.MaximumBlockBytes(20));                         // only the level fits: 2 bytes padded to 4
+        Assert.Equal(4 + 4, withoutMixing.MaximumBlockBytes(RtpMediaKind.Audio, 20));                         // only the level fits: 2 bytes padded to 4
 
         RtpHeaderExtensionMap withMixing = Map(true, Ext(1, RtpHeaderExtension.AudioLevelUri), Ext(4, RtpHeaderExtension.MidUri));
-        Assert.Equal(4 + 28, withMixing.MaximumBlockBytes(20));                           // two-byte: (2+1) + (2+20) = 25, padded to 28
-        Assert.Equal(4 + 8, withMixing.MaximumBlockBytes(1));                             // one-byte: 2 + 2 = 4 vs two-byte 3 + 3 = 6; padded 8
+        Assert.Equal(4 + 28, withMixing.MaximumBlockBytes(RtpMediaKind.Audio, 20));                           // two-byte: (2+1) + (2+20) = 25, padded to 28
+        Assert.Equal(4 + 8, withMixing.MaximumBlockBytes(RtpMediaKind.Audio, 1));                             // one-byte: 2 + 2 = 4 vs two-byte 3 + 3 = 6; padded 8
     }
 
     [Fact]
@@ -333,7 +333,7 @@ public sealed class HeaderExtensionRegistryTests
                 };
                 byte[] packet = Write(map, new RtpExtensionValues { AudioLevel = new RtpAudioLevel(1, true) }, transport, out _);
                 int block = packet.Length - Plain().Length;
-                Assert.True(block <= map.MaximumBlockBytes(midLength, 1), $"mixed={mixed} mid={midLength}: wrote {block}, maximum {map.MaximumBlockBytes(midLength, 1)}");
+                Assert.True(block <= map.MaximumBlockBytes(RtpMediaKind.Audio, midLength, 1), $"mixed={mixed} mid={midLength}: wrote {block}, maximum {map.MaximumBlockBytes(RtpMediaKind.Audio, midLength, 1)}");
             }
         }
     }

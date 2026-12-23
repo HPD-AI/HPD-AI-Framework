@@ -120,7 +120,7 @@ internal sealed class RtpPacketLease
 /// with <see cref="ReadAsync"/>, and the last RTCP sender report of its remote sender.
 /// </summary>
 /// <remarks>
-/// Packets queue up to <see cref="RtpTransportOptions.ReceiveCapacity"/>; when the reader falls behind, the oldest is
+/// Packets queue up to <see cref="RtpTransportOptions.AudioReceiveCapacity"/> or <see cref="RtpTransportOptions.VideoReceiveCapacity"/>; when the reader falls behind, the oldest is
 /// dropped and counted. Leases come from reusable slots and pooled buffers, so a steady stream allocates nothing. One
 /// reader at a time. The receiver completes when it is removed or the transport is disposed.
 /// </remarks>
@@ -128,6 +128,7 @@ public sealed class RtpReceiver
 {
     private readonly RtpTransport transport;
     private readonly ReceiveQueue queue;
+    private readonly int capacity;
     private readonly Stack<RtpPacketLease> freeSlots = new();
     private readonly object slotGate = new();
     private Settings settings = Settings.Empty;
@@ -153,6 +154,7 @@ public sealed class RtpReceiver
         this.transport = transport;
         Kind = kind;
         queue = new ReceiveQueue(capacity);
+        this.capacity = capacity;
         keyFrameSignal = new RtpCoalescedWorkItem(RunKeyFrameNeeded);
     }
 
@@ -217,13 +219,12 @@ public sealed class RtpReceiver
     }
 
     /// <summary>
-    /// Asks the sender for a key frame with a picture loss indication (RFC 4585 section 6.3.1) and repeats it every 200 ms, or every round trip when
-    /// longer, while it stands (design section 3.7: <c>video_receive_stream2.h:75</c>). It stands until <see cref="KeyFrameReceived"/>, or for
-    /// ten seconds. A full intra request is never sent for a loss (RFC 5104 section 4.3.1.2): use <see cref="RequestDecoderRefresh"/> for a
-    /// decoder that needs a refresh point.
+    /// Asks the sender for a key frame with one picture loss indication (RFC 4585 section 6.3.1), at most every 200 ms or every round trip when
+    /// longer. It is not repeated: the consumer knows whether the picture still needs a key frame and asks again. A full intra request is never sent
+    /// for a loss (RFC 5104 section 4.3.1.2): use <see cref="RequestDecoderRefresh"/> for a decoder that needs a refresh point.
     /// </summary>
     /// <param name="reason">Why the key frame is needed. Every reason is a loss.</param>
-    /// <returns>False when nothing was asked: the peer did not negotiate <c>nack pli</c> for a codec the receiver takes, the receiver has no media source yet, or it ended.</returns>
+    /// <returns>False when nothing was sent: the last indication is too recent, the peer did not negotiate <c>nack pli</c> for a codec the receiver takes, the receiver has no media source yet, or it ended.</returns>
     public bool RequestKeyFrame(RtpKeyFrameReason reason)
     {
         if (!Enum.IsDefined(reason))
@@ -242,8 +243,26 @@ public sealed class RtpReceiver
     /// <returns>False when nothing was asked: <c>ccm fir</c> was not negotiated for a codec the receiver takes, the receiver has no media source yet, or it ended.</returns>
     public bool RequestDecoderRefresh() => transport.RequestFullIntra(this);
 
-    /// <summary>Tells the receiver that a key frame, or a decoder refresh point, arrived: the requests that stand end.</summary>
+    /// <summary>Tells the receiver that a key frame, or a decoder refresh point, arrived: a full intra request that stands ends.</summary>
     public void KeyFrameReceived() => transport.KeyFrameReceived(this);
+
+    /// <summary>
+    /// Stops asking for the missing packets of <paramref name="ssrc"/> before <paramref name="sequenceNumber"/>: what needed them is decoded or
+    /// given up. One that arrives anyway is still delivered.
+    /// </summary>
+    /// <param name="ssrc">A media SSRC of the receiver; another SSRC is ignored.</param>
+    /// <param name="sequenceNumber">The first number still wanted.</param>
+    public void StopRepairBefore(uint ssrc, ushort sequenceNumber) => transport.StopRepairBefore(this, ssrc, sequenceNumber);
+
+    /// <summary>Gets the round trip the transport measured, or null while it has no fresh measurement.</summary>
+    public TimeSpan? RoundTripTime
+    {
+        get
+        {
+            TimeSpan measured = transport.MeasuredRoundTrip;
+            return measured > TimeSpan.Zero ? measured : null;
+        }
+    }
 
     /// <summary>Gets the media kind.</summary>
     public RtpMediaKind Kind { get; }
@@ -492,7 +511,7 @@ public sealed class RtpReceiver
     {
         lock (slotGate)
         {
-            if (freeSlots.Count < 1024)
+            if (freeSlots.Count < capacity)
             {
                 freeSlots.Push(lease);
             }

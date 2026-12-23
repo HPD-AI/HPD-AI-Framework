@@ -135,7 +135,7 @@ public sealed class RtcpReportTests
         RtpSender sender = transport.AddSender(new RtpSenderInit { Kind = RtpMediaKind.Audio, Ssrc = Wire.LocalSsrc, Clock = clock });
         RtpReceiver receiver = transport.AddReceiver(new RtpReceiverInit { Kind = RtpMediaKind.Audio });
         transport.Apply(TransportKit.Parameters(sender, receiver));
-        await sender.SendAsync(new RtpOutgoingPayload { Payload = new byte[10], Timestamp = 5 });
+        sender.Send(new RtpOutgoingPayload { Payload = new byte[10], Timestamp = 5 });
         await path.WaitForSentAsync(1);                                            // a sender reports once a packet left
 
         time.Advance(TimeSpan.FromSeconds(2.2));
@@ -246,7 +246,7 @@ public sealed class RtcpReportTests
             ]
         });
         await kit.SendAsync(0);
-        await second.SendAsync(new RtpOutgoingPayload { Payload = new byte[30], Timestamp = 10 });
+        second.Send(new RtpOutgoingPayload { Payload = new byte[30], Timestamp = 10 });
         await kit.Path.WaitForSentAsync(2);                                        // a sender reports once a packet left
         kit.Process(Wire.Rtp(Wire.PeerSsrc, 1, 960));
         kit.Process(Wire.Rtp(Wire.PeerSsrc, 2, 1920));

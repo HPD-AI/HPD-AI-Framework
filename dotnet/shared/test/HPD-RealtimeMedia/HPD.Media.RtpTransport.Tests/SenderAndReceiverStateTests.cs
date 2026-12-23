@@ -221,7 +221,7 @@ public sealed class SenderAndReceiverStateTests
         {
             if (!asked)
             {
-                Task send = Task.Run(async () => await sender.SendAsync(new RtpOutgoingPayload { Payload = new byte[10], Timestamp = 1920 }));
+                Task send = Task.Run(async () => sender.Send(new RtpOutgoingPayload { Payload = new byte[10], Timestamp = 1920 }));
                 sendCompleted = send.Wait(TimeSpan.FromSeconds(3));
                 asked = true;
             }

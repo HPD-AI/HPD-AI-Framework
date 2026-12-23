@@ -8,7 +8,7 @@ namespace HPD.Media.RtpTransport;
 
 /// <summary>
 /// The repair half of the receive-feedback component (design sections 3.4 and 3.7): the NACK trackers of the remote media SSRCs, and the
-/// standing key frame requests. Everything here runs under <c>feedbackGate</c>, written from <c>receiveGate</c> and read by the repair timer
+/// standing full intra requests. Everything here runs under <c>feedbackGate</c>, written from <c>receiveGate</c> and read by the repair timer
 /// with <c>feedbackGate</c> alone.
 /// </summary>
 internal sealed partial class RtpReceiveFeedback
@@ -16,7 +16,7 @@ internal sealed partial class RtpReceiveFeedback
     /// <summary>The most media SSRCs the component tracks for NACK: the transport's source limit.</summary>
     private const int MaximumTrackers = RtpTransportLimits.MaxRemoteSources;
 
-    /// <summary>The most standing key frame requests: one per receiver.</summary>
+    /// <summary>The most key frame request states: one per receiver.</summary>
     private const int MaximumKeyFrameStates = RtpTransportLimits.MaxSendersAndReceivers;
 
     /// <summary>The most target SSRCs of FIR sequence numbers kept.</summary>
@@ -28,13 +28,10 @@ internal sealed partial class RtpReceiveFeedback
 
         public uint[] Ssrcs { get; set; } = ssrcs;
 
-        public bool PictureLoss { get; set; }
-
         public bool FullIntra { get; set; }
 
-        public long PictureLossStarted { get; set; }
-
-        public long PictureLossNext { get; set; }
+        /// <summary>When the last picture loss indication was queued, or null: it outlives the requests, to space them.</summary>
+        public long? PictureLossSentAt { get; set; }
 
         public long FullIntraStarted { get; set; }
 
@@ -62,8 +59,8 @@ internal sealed partial class RtpReceiveFeedback
         }
     }
 
-    /// <summary>Whether a picture loss indication or a full intra request stands for the receiver, for tests.</summary>
-    internal (bool PictureLoss, bool FullIntra) StandingKeyFrameRequests(RtpReceiver receiver)
+    /// <summary>Whether a full intra request stands for the receiver, for tests.</summary>
+    internal bool StandingFullIntra(RtpReceiver receiver)
     {
         lock (gate)
         {
@@ -71,11 +68,23 @@ internal sealed partial class RtpReceiveFeedback
             {
                 if (ReferenceEquals(state.Receiver, receiver))
                 {
-                    return (state.PictureLoss, state.FullIntra);
+                    return state.FullIntra;
                 }
             }
 
-            return (false, false);
+            return false;
+        }
+    }
+
+    /// <summary>Forgets the missing numbers of <paramref name="ssrc"/> before <paramref name="sequenceNumber"/>, when the SSRC is the receiver's.</summary>
+    public void StopRepairBefore(RtpReceiver receiver, uint ssrc, ushort sequenceNumber)
+    {
+        lock (gate)
+        {
+            if (trackers.TryGetValue(ssrc, out RtpNackTracker? tracker) && ReferenceEquals(tracker.Receiver, receiver))
+            {
+                tracker.RemoveBefore(sequenceNumber);
+            }
         }
     }
 
@@ -412,14 +421,15 @@ internal sealed partial class RtpReceiveFeedback
     // Key frames ---------------------------------------------------------------------------------------------------
 
     /// <summary>
-    /// Starts or refreshes a picture loss indication for a receiver's media SSRCs and repeats it every 200 ms (or one RTT, when longer) while it
-    /// stands (design section 3.7). FIR is never sent for a loss (RFC 5104 section 4.3.1.2).
+    /// Queues one picture loss indication for a receiver's media SSRCs, unless one of this receiver was queued within 200 ms or one RTT, when longer.
+    /// FIR is never sent for a loss (RFC 5104 section 4.3.1.2).
     /// </summary>
     /// <param name="receiver">The receiver that needs the key frame.</param>
     /// <param name="ssrcs">Its media SSRCs.</param>
-    /// <returns>True when the request stands (sent now, or already standing and repeated by the timer).</returns>
+    /// <returns>True when an indication was queued.</returns>
     public bool RequestPictureLoss(RtpReceiver receiver, uint[] ssrcs)
     {
+        bool sent;
         lock (gate)
         {
             if (disposed || ssrcs.Length == 0)
@@ -429,27 +439,19 @@ internal sealed partial class RtpReceiveFeedback
 
             long now = time.GetTimestamp();
             KeyFrameRequestState? state = KeyFrameStateLocked(receiver, ssrcs);
-            if (state is null)
+            if (state is null || (state.PictureLossSentAt is { } last && now - last < RepeatTicks()))
             {
                 return false;
             }
 
-            if (state.PictureLoss && now < state.PictureLossNext)
+            sent = SendPictureLossLocked(state);
+            if (sent)
             {
-                return true;
+                state.PictureLossSentAt = now;
             }
-
-            if (!state.PictureLoss)
-            {
-                state.PictureLoss = true;
-                state.PictureLossStarted = now;
-            }
-
-            SendPictureLossLocked(state);
-            state.PictureLossNext = now + RepeatTicks();
-            ArmRepairLocked(now);
-            return true;
         }
+
+        return sent;
     }
 
     /// <summary>
@@ -502,12 +504,18 @@ internal sealed partial class RtpReceiveFeedback
         }
     }
 
-    /// <summary>A decodable key frame arrived at the receiver: the standing requests end.</summary>
+    /// <summary>A decodable key frame arrived at the receiver: a standing full intra request ends.</summary>
     public void KeyFrameReceived(RtpReceiver receiver)
     {
         lock (gate)
         {
-            keyFrames.RemoveAll(state => ReferenceEquals(state.Receiver, receiver));
+            foreach (KeyFrameRequestState state in keyFrames)
+            {
+                if (ReferenceEquals(state.Receiver, receiver))
+                {
+                    state.FullIntra = false;
+                }
+            }
         }
     }
 
@@ -543,8 +551,9 @@ internal sealed partial class RtpReceiveFeedback
         return created;
     }
 
-    private void SendPictureLossLocked(KeyFrameRequestState state)
+    private bool SendPictureLossLocked(KeyFrameRequestState state)
     {
+        bool sent = false;
         uint reporter = transport.ReporterSsrc;
         foreach (uint ssrc in state.Ssrcs)
         {
@@ -553,8 +562,11 @@ internal sealed partial class RtpReceiveFeedback
                 TryEnqueueLocked(EarlyFeedbackClass.PictureLoss, keyFrameScratch.AsSpan(0, length), mergeIdentical: true))
             {
                 state.Receiver.CountPictureLossSent();
+                sent = true;
             }
         }
+
+        return sent;
     }
 
     private void SendFullIntraLocked(KeyFrameRequestState state)
@@ -578,7 +590,7 @@ internal sealed partial class RtpReceiveFeedback
 
     // Timer --------------------------------------------------------------------------------------------------------
 
-    /// <summary>Runs one repair step now, as the timer does when it fires: retries what is due and repeats standing key frame requests.</summary>
+    /// <summary>Runs one repair step now, as the timer does when it fires: retries what is due and repeats standing full intra requests.</summary>
     internal void ServiceRepair()
     {
         lock (gate)
@@ -619,34 +631,17 @@ internal sealed partial class RtpReceiveFeedback
     private void ServiceKeyFramesLocked(long now)
     {
         long lifetime = (long)(KeyFrameRequestLifetime.TotalSeconds * frequency);
-        for (int i = keyFrames.Count - 1; i >= 0; i--)
+        foreach (KeyFrameRequestState state in keyFrames)
         {
-            KeyFrameRequestState state = keyFrames[i];
-            if (state.PictureLoss && now - state.PictureLossStarted >= lifetime)
-            {
-                state.PictureLoss = false;
-            }
-
             if (state.FullIntra && now - state.FullIntraStarted >= lifetime)
             {
                 state.FullIntra = false;
-            }
-
-            if (state.PictureLoss && now >= state.PictureLossNext)
-            {
-                SendPictureLossLocked(state);
-                state.PictureLossNext = now + RepeatTicks();
             }
 
             if (state.FullIntra && now >= state.FullIntraNext)
             {
                 SendFullIntraLocked(state);
                 state.FullIntraNext = now + RepeatTicks();
-            }
-
-            if (!state.PictureLoss && !state.FullIntra)
-            {
-                keyFrames.RemoveAt(i);
             }
         }
     }
@@ -675,11 +670,6 @@ internal sealed partial class RtpReceiveFeedback
 
         foreach (KeyFrameRequestState state in keyFrames)
         {
-            if (state.PictureLoss)
-            {
-                due = Math.Min(due, state.PictureLossNext);
-            }
-
             if (state.FullIntra)
             {
                 due = Math.Min(due, state.FullIntraNext);

@@ -105,7 +105,11 @@ internal static class RepairKit
         }
     }
 
-    public static Task SettleAsync(FakePath path) => SettleAsync(() => path.SentCount);
+    public static async Task SettleAsync(FakePath path)
+    {
+        await path.WaitForSenderIdleAsync();
+        await SettleAsync(() => path.SentCount);
+    }
 
     /// <summary>Moves fake time by <paramref name="step"/> and lets the egress loop catch up.</summary>
     public static async Task StepAsync(ManualTimeProvider time, FakePath path, TimeSpan step)

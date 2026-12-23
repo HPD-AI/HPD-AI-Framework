@@ -33,8 +33,7 @@ namespace HPD.Media.RtpTransport;
 /// (<see cref="RtpTransportParameters"/>), and keys arrive as <see cref="RtpKeying"/>.
 /// </para>
 /// <para>
-/// This release carries audio. <see cref="AddSender"/> and <see cref="AddReceiver"/> refuse video with
-/// <see cref="NotSupportedException"/>, and a sender refuses more than one encoding (simulcast) and scalability modes.
+/// It carries audio and video. A sender refuses more than one encoding (simulcast) and scalability modes.
 /// </para>
 /// </remarks>
 public sealed partial class RtpTransport : IAsyncDisposable, IRtpDeliverySink
@@ -287,7 +286,7 @@ public sealed partial class RtpTransport : IAsyncDisposable, IRtpDeliverySink
     /// </summary>
     /// <param name="init">The sender's kind, SSRC, encodings, and clock.</param>
     /// <returns>The sender.</returns>
-    /// <exception cref="NotSupportedException">The kind is video (<c>"video media is not supported"</c>), the encodings are more than one (<c>"simulcast is not supported"</c>), or an encoding sets a scalability mode (<c>"scalability modes are not supported"</c>).</exception>
+    /// <exception cref="NotSupportedException">The encodings are more than one (<c>"simulcast is not supported"</c>), or an encoding sets a scalability mode (<c>"scalability modes are not supported"</c>).</exception>
     /// <exception cref="ArgumentException">A rid does not match <c>1*(alpha-numeric / "-" / "_")</c> (RFC 8851 section 10), only some encodings have a rid, a rid repeats, or the SSRC is already used.</exception>
     /// <exception cref="ArgumentOutOfRangeException">A scale is below 1.0, or a frame rate is 0 or less.</exception>
     /// <exception cref="InvalidOperationException">The transport holds <see cref="RtpTransportLimits.MaxSendersAndReceivers"/> senders.</exception>
@@ -295,22 +294,7 @@ public sealed partial class RtpTransport : IAsyncDisposable, IRtpDeliverySink
     public RtpSender AddSender(RtpSenderInit init)
     {
         ArgumentNullException.ThrowIfNull(init);
-        RtpEncodingValidation.RefuseVideo(init.Kind);
-        return AddSenderCore(init);
-    }
-
-    /// <summary>
-    /// Adds a sender of any kind, video included: the test surface of the V-S2 simulator (design section 12.2: a video-kind source through the
-    /// internal test surface). <see cref="AddSender"/> still refuses video until the stages that carry it.
-    /// </summary>
-    internal RtpSender AddSenderForTesting(RtpSenderInit init)
-    {
-        ArgumentNullException.ThrowIfNull(init);
-        return AddSenderCore(init);
-    }
-
-    private RtpSender AddSenderCore(RtpSenderInit init)
-    {
+        RtpEncodingValidation.CheckKind(init.Kind);
         RtpEncodingParameters[] encodings = RtpEncodingValidation.ValidateForNewSender(init.Kind, init.Encodings);
         lock (gate)
         {
@@ -348,28 +332,12 @@ public sealed partial class RtpTransport : IAsyncDisposable, IRtpDeliverySink
     /// <summary>Adds a receiver: the receiving half of a media section. Packets reach it once <see cref="Apply"/> names its payload types.</summary>
     /// <param name="init">The receiver's kind.</param>
     /// <returns>The receiver.</returns>
-    /// <exception cref="NotSupportedException">The kind is video (<c>"video media is not supported"</c>).</exception>
     /// <exception cref="InvalidOperationException">The transport holds <see cref="RtpTransportLimits.MaxSendersAndReceivers"/> receivers.</exception>
     /// <exception cref="ObjectDisposedException">The transport is disposed.</exception>
     public RtpReceiver AddReceiver(RtpReceiverInit init)
     {
         ArgumentNullException.ThrowIfNull(init);
-        RtpEncodingValidation.RefuseVideo(init.Kind);
-        return AddReceiverCore(init);
-    }
-
-    /// <summary>
-    /// Adds a receiver of any kind, video included: the test surface of the V-S2 simulator, the receiving end of the synthetic paced stream
-    /// (see <see cref="AddSenderForTesting"/>). <see cref="AddReceiver"/> still refuses video until the stages that carry it.
-    /// </summary>
-    internal RtpReceiver AddReceiverForTesting(RtpReceiverInit init)
-    {
-        ArgumentNullException.ThrowIfNull(init);
-        return AddReceiverCore(init);
-    }
-
-    private RtpReceiver AddReceiverCore(RtpReceiverInit init)
-    {
+        RtpEncodingValidation.CheckKind(init.Kind);
         lock (gate)
         {
             ObjectDisposedException.ThrowIf(Volatile.Read(ref closing) != 0, this);
@@ -378,7 +346,7 @@ public sealed partial class RtpTransport : IAsyncDisposable, IRtpDeliverySink
                 throw new InvalidOperationException($"The transport holds {RtpTransportLimits.MaxSendersAndReceivers} receivers, the most it takes.");
             }
 
-            var receiver = new RtpReceiver(this, init.Kind, options.ReceiveCapacity);
+            var receiver = new RtpReceiver(this, init.Kind, init.Kind == RtpMediaKind.Video ? options.VideoReceiveCapacity : options.AudioReceiveCapacity);
             receivers.Add(receiver);
             Volatile.Write(ref receiverSnapshot, [.. receivers]);
             demultiplexer.AddReceiver(receiver);
@@ -479,7 +447,12 @@ public sealed partial class RtpTransport : IAsyncDisposable, IRtpDeliverySink
             }
         }
 
-        lock (gate)
+        // The senders stay locked from the check of their clock rates to the change, so nothing is queued between the two. Only this method holds
+        // more than one sender's lock, and it does so under the transport's.
+        var locked = new List<RtpSender>(parameters.Senders.Count);
+        var ended = new List<uint>();
+        Monitor.Enter(gate);
+        try
         {
             ObjectDisposedException.ThrowIf(Volatile.Read(ref closing) != 0, this);
             foreach (RtpSenderParameters senderParameters in parameters.Senders)
@@ -497,7 +470,9 @@ public sealed partial class RtpTransport : IAsyncDisposable, IRtpDeliverySink
                 }
 
                 RtpSender.ValidateRtx(senderParameters);
-                if (sender.HasQueuedOrSent && sender.NegotiatedCodec is { } current && senderParameters.Codec is { } next && next.ClockRate != current.ClockRate)
+                Monitor.Enter(sender.Gate);
+                locked.Add(sender);
+                if (senderParameters.Codec is { } next && sender.NeedsNewSsrc(next))
                 {
                     throw new InvalidOperationException("A sender that sent media negotiates a codec with another clock rate: call ReplaceSsrc first (RFC 9429 section 5.11).");
                 }
@@ -534,8 +509,15 @@ public sealed partial class RtpTransport : IAsyncDisposable, IRtpDeliverySink
                 if (oldRtx != 0 && applying.RtxSsrc == 0 && oldRtxSent && Volatile.Read(ref closing) == 0)
                 {
                     // RTX negotiated away: its stream ends with a BYE (RFC 4588 section 6.1).
-                    scheduler.SendByeFor([oldRtx]);
+                    ended.Add(oldRtx);
                 }
+            }
+
+            // The receive path takes a receiver's or the scheduler's lock before a sender's: the senders are released before either.
+            ReleaseSenders(locked);
+            foreach (uint gone in ended)
+            {
+                scheduler.SendByeFor([gone]);
             }
 
             foreach (RtpReceiverParameters receiverParameters in parameters.Receivers)
@@ -564,6 +546,11 @@ public sealed partial class RtpTransport : IAsyncDisposable, IRtpDeliverySink
             ConfigureControllerLocked(derived);
             RtpTransportLog.ParametersApplied(logger, map.Entries.Count, parameters.Senders.Count, parameters.Receivers.Count);
         }
+        finally
+        {
+            ReleaseSenders(locked);
+            Monitor.Exit(gate);
+        }
 
         // What each sender may send changed: the allocator hears it outside the transport's lock, the controller and the breaker hear the new totals.
         foreach (RtpSenderParameters senderParameters in parameters.Senders)
@@ -572,6 +559,16 @@ public sealed partial class RtpTransport : IAsyncDisposable, IRtpDeliverySink
         }
 
         RefreshReceiveState();
+    }
+
+    private static void ReleaseSenders(List<RtpSender> locked)
+    {
+        foreach (RtpSender sender in locked)
+        {
+            Monitor.Exit(sender.Gate);
+        }
+
+        locked.Clear();
     }
 
     /// <summary>
@@ -879,13 +876,15 @@ public sealed partial class RtpTransport : IAsyncDisposable, IRtpDeliverySink
     }
 
     /// <summary>The bytes of a packet beyond its fixed header and payload: the extension block the negotiated extensions can need and the SRTP expansion.</summary>
-    internal int PacketOverheadBeyondHeader(int midLength) =>
-        ExtensionMap.MaximumBlockBytes(midLength) + (Volatile.Read(ref keyState)?.RtpExpansion ?? PendingRtpExpansionBytes);
+    internal int PacketOverheadBeyondHeader(RtpMediaKind kind, int midLength) =>
+        ExtensionMap.MaximumBlockBytes(kind, midLength) + (Volatile.Read(ref keyState)?.RtpExpansion ?? PendingRtpExpansionBytes);
 
-    internal int MaxPayloadSize(int midLength)
+    internal bool HasKeys => Volatile.Read(ref keyState) is not null;
+
+    internal int MaxPayloadSize(RtpMediaKind kind, int midLength)
     {
         int expansion = Volatile.Read(ref keyState)?.RtpExpansion ?? PendingRtpExpansionBytes;
-        int size = options.MaxPacketSize - RtpWire.FixedHeaderLength - ExtensionMap.MaximumBlockBytes(midLength) - expansion;
+        int size = options.MaxPacketSize - RtpWire.FixedHeaderLength - ExtensionMap.MaximumBlockBytes(kind, midLength) - expansion;
         return Math.Max(0, size);
     }
 

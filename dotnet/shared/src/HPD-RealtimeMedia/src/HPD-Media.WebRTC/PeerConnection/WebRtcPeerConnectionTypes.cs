@@ -261,8 +261,11 @@ public sealed record WebRtcTransportOptions
     /// <summary>Gets how RTP of SSRCs nothing names yet is held and dropped.</summary>
     public RtpUnknownSsrcOptions UnknownSsrc { get; init; } = new();
 
-    /// <summary>Gets how many received packets each receiver buffers for its reader before dropping the oldest. 256 by default.</summary>
-    public int ReceiveCapacity { get; init; } = 256;
+    /// <summary>Gets how many received packets each audio receiver buffers for its reader before dropping the oldest. 256 by default.</summary>
+    public int AudioReceiveCapacity { get; init; } = 256;
+
+    /// <summary>Gets how many received packets each video receiver buffers for its reader before dropping the oldest. 2048 by default.</summary>
+    public int VideoReceiveCapacity { get; init; } = 2048;
 
     internal void Validate()
     {
@@ -277,8 +280,10 @@ public sealed record WebRtcTransportOptions
 
         ArgumentOutOfRangeException.ThrowIfLessThan(MaxPacketSize, 256, "options.Transport.MaxPacketSize");
         ArgumentOutOfRangeException.ThrowIfGreaterThan(MaxPacketSize, 9000, "options.Transport.MaxPacketSize");
-        ArgumentOutOfRangeException.ThrowIfLessThan(ReceiveCapacity, 1, "options.Transport.ReceiveCapacity");
-        ArgumentOutOfRangeException.ThrowIfGreaterThan(ReceiveCapacity, 65536, "options.Transport.ReceiveCapacity");
+        ArgumentOutOfRangeException.ThrowIfLessThan(AudioReceiveCapacity, 1, "options.Transport.AudioReceiveCapacity");
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(AudioReceiveCapacity, 65536, "options.Transport.AudioReceiveCapacity");
+        ArgumentOutOfRangeException.ThrowIfLessThan(VideoReceiveCapacity, 1, "options.Transport.VideoReceiveCapacity");
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(VideoReceiveCapacity, 65536, "options.Transport.VideoReceiveCapacity");
     }
 }
 

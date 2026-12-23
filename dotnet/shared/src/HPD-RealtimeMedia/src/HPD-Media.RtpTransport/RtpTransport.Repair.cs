@@ -183,6 +183,14 @@ public sealed partial class RtpTransport
         return ssrcs.Length > 0 && receiveFeedback.RequestFullIntra(receiver, ssrcs);
     }
 
+    internal void StopRepairBefore(RtpReceiver receiver, uint ssrc, ushort sequenceNumber)
+    {
+        if (Volatile.Read(ref disposed) == 0)
+        {
+            receiveFeedback.StopRepairBefore(receiver, ssrc, sequenceNumber);
+        }
+    }
+
     internal void KeyFrameReceived(RtpReceiver receiver)
     {
         if (Volatile.Read(ref disposed) == 0)

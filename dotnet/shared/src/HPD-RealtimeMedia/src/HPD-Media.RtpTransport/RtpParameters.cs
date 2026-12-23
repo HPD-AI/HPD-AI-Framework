@@ -133,7 +133,7 @@ public sealed record RtpCodecParameters
 /// and the scalability extension (W3C WebRTC-SVC section 4) by name and meaning.
 /// </summary>
 /// <remarks>
-/// This release sends one encoding per sender, of audio: <see cref="ScaleResolutionDownBy"/> and <see cref="MaxFramerate"/>
+/// This release sends one encoding per sender: <see cref="ScaleResolutionDownBy"/> and <see cref="MaxFramerate"/>
 /// are video members that an audio sender drops (W3C WebRTC <c>addTransceiver</c> step "If kind is audio, remove the
 /// scaleResolutionDownBy and maxFramerate members"), and <see cref="ScalabilityMode"/> is refused with
 /// <see cref="NotSupportedException"/>.
@@ -198,7 +198,7 @@ public enum RtpHeaderExtensionDirection
 }
 
 /// <summary>
-/// A header extension the transport writes and reads. The enumeration grows additively: later stages add the video kinds.
+/// A header extension the transport writes and reads. The enumeration grows additively.
 /// </summary>
 public enum RtpHeaderExtensionKind
 {
@@ -221,12 +221,24 @@ public enum RtpHeaderExtensionKind
     Rid = 5,
 
     /// <summary>The repaired RTP stream identifier of a retransmission (RFC 8852 section 3.3, <see cref="RtpHeaderExtension.RepairedRidUri"/>).</summary>
-    RepairedRid = 6
+    RepairedRid = 6,
+
+    /// <summary>The rotation of a video picture (<see cref="RtpHeaderExtension.VideoOrientationUri"/>).</summary>
+    VideoOrientation = 7,
+
+    /// <summary>The playout delay a video sender asks for (<see cref="RtpHeaderExtension.PlayoutDelayUri"/>).</summary>
+    PlayoutDelay = 8
 }
 
 /// <summary>A negotiated RTP header extension: an identifier and a URI in the transport's one identifier space (RFC 9143 section 12).</summary>
 public sealed record RtpHeaderExtension
 {
+    /// <summary>The URI of the video orientation extension (3GPP TS 26.114 section 7.4.5).</summary>
+    public const string VideoOrientationUri = "urn:3gpp:video-orientation";
+
+    /// <summary>The URI of the playout delay extension.</summary>
+    public const string PlayoutDelayUri = "http://www.webrtc.org/experiments/rtp-hdrext/playout-delay";
+
     /// <summary>The URI of the audio level extension (RFC 6464).</summary>
     public const string AudioLevelUri = "urn:ietf:params:rtp-hdrext:ssrc-audio-level";
 

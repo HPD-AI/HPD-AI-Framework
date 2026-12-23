@@ -52,7 +52,7 @@ public sealed class SendPathTests
             await kit.SendAsync(i * 960);
         }
 
-        await second.SendAsync(new RtpOutgoingPayload { Payload = new byte[10], Timestamp = 5 });
+        second.Send(new RtpOutgoingPayload { Payload = new byte[10], Timestamp = 5 });
         IReadOnlyList<byte[]> sent = await kit.Path.WaitForSentAsync(7);
 
         ushort[] first = [.. sent.Where(p => Wire.Ssrc(p) == Wire.LocalSsrc).Select(Wire.Sequence)];
@@ -168,7 +168,7 @@ public sealed class SendPathTests
     }
 
     [Fact]
-    public async Task Send_BeforeKeysExist_DropsAndCounts_ThenSendsOnceKeyed()
+    public async Task Send_BeforeKeysExist_IsSuppressedAndCounted_ThenSendsOnceKeyed()
     {
         var path = new FakePath();
         var time = new ManualTimeProvider(DateTimeOffset.UnixEpoch);
@@ -176,16 +176,15 @@ public sealed class SendPathTests
         RtpSender sender = transport.AddSender(new RtpSenderInit { Kind = RtpMediaKind.Audio });
         transport.Apply(new RtpTransportParameters { Senders = [new RtpSenderParameters { Sender = sender, Codec = Codecs.Opus() }] });
 
-        await sender.SendAsync(new RtpOutgoingPayload { Payload = new byte[10], Timestamp = 1 });
-        await WaitUntilAsync(() => transport.Statistics.SendDroppedPackets == 1);
+        Assert.Equal(RtpSendResult.Suppressed, sender.Send(new RtpOutgoingPayload { Payload = new byte[10], Timestamp = 1 }));
         (RtpKeying keying, _) = Keys.Pair();
         await transport.UpdateKeyingAsync(keying);
-        await sender.SendAsync(new RtpOutgoingPayload { Payload = new byte[10], Timestamp = 2 });
+        Assert.Equal(RtpSendResult.Queued, sender.Send(new RtpOutgoingPayload { Payload = new byte[10], Timestamp = 2 }));
         IReadOnlyList<byte[]> sent = await path.WaitForSentAsync(1);
 
         Assert.Single(sent);
-        Assert.Equal(1, transport.Statistics.SendDroppedPackets);
-        Assert.Equal(2u, sender.Statistics.PacketCount);
+        Assert.Equal(1, sender.Statistics.PacketsSuppressed);
+        Assert.Equal(1u, sender.Statistics.PacketCount);
     }
 
     [Fact]

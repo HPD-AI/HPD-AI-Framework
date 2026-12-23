@@ -314,10 +314,10 @@ public sealed class HeaderExtensionTests
     {
         RtpHeaderExtensionMap map = Map(false, (1, RtpHeaderExtension.AudioLevelUri), (4, RtpHeaderExtension.MidUri));
 
-        Assert.Equal(0, RtpHeaderExtensionMap.Empty.MaximumBlockBytes(1));
-        Assert.Equal(4 + 4, map.MaximumBlockBytes(1));          // 2 + 2 element bytes padded to 4, plus the block header
-        Assert.Equal(4 + 20, map.MaximumBlockBytes(16));        // 2 + 17 = 19 padded to 20
-        Assert.Equal(4 + 4, Map(false, (1, RtpHeaderExtension.AudioLevelUri)).MaximumBlockBytes(5));
+        Assert.Equal(0, RtpHeaderExtensionMap.Empty.MaximumBlockBytes(RtpMediaKind.Audio, 1));
+        Assert.Equal(4 + 4, map.MaximumBlockBytes(RtpMediaKind.Audio, 1));          // 2 + 2 element bytes padded to 4, plus the block header
+        Assert.Equal(4 + 20, map.MaximumBlockBytes(RtpMediaKind.Audio, 16));        // 2 + 17 = 19 padded to 20
+        Assert.Equal(4 + 4, Map(false, (1, RtpHeaderExtension.AudioLevelUri)).MaximumBlockBytes(RtpMediaKind.Audio, 5));
     }
 }
 

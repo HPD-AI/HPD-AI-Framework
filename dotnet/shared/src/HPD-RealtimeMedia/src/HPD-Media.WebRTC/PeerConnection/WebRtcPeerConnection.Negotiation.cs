@@ -136,6 +136,17 @@ public sealed partial class WebRtcPeerConnection
         ObjectDisposedException.ThrowIf(Volatile.Read(ref disposed) != 0, this);
         ValidateDirection(init.Direction, nameof(init));
         ArgumentNullException.ThrowIfNull(init.StreamIds, nameof(init));
+        // The transport carries video; a peer connection has no video codecs, payload formats or feedback to negotiate yet (design V-S4, W9).
+        if (init.Kind == RtpMediaKind.Video)
+        {
+            throw new NotSupportedException(WebRtcPeerConnectionOptions.VideoNotSupported);
+        }
+
+        if (!Enum.IsDefined(init.Kind))
+        {
+            throw new ArgumentOutOfRangeException(nameof(init), init.Kind, "The media kind is not defined.");
+        }
+
         WebRtcTransceiver transceiver;
         lock (stateGate)
         {

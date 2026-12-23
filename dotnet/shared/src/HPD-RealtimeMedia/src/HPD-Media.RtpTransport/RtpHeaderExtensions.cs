@@ -11,7 +11,7 @@ namespace HPD.Media.RtpTransport;
 internal static class RtpHeaderExtensionRegistry
 {
     /// <summary>The number of kinds.</summary>
-    public const int KindCount = 7;
+    public const int KindCount = 9;
 
     /// <summary>The longest element data the one- and two-byte forms carry (RFC 8285 section 4.3: a length byte).</summary>
     public const int MaxElementLength = 255;
@@ -24,7 +24,9 @@ internal static class RtpHeaderExtensionRegistry
         RtpHeaderExtension.TransportSequenceNumberV2Uri,
         RtpHeaderExtension.AbsoluteSendTimeUri,
         RtpHeaderExtension.RidUri,
-        RtpHeaderExtension.RepairedRidUri
+        RtpHeaderExtension.RepairedRidUri,
+        RtpHeaderExtension.VideoOrientationUri,
+        RtpHeaderExtension.PlayoutDelayUri
     ];
 
     /// <summary>Resolves a URI to its kind (ordinal comparison); false for an extension the transport does not know.</summary>
@@ -46,6 +48,17 @@ internal static class RtpHeaderExtensionRegistry
     /// <summary>Gets the URI of a kind.</summary>
     public static string UriOf(RtpHeaderExtensionKind kind) => Uris[(int)kind];
 
+    /// <summary>
+    /// Whether a sender of <paramref name="media"/> can write the kind: the audio level belongs to audio, orientation and playout delay to video. A packet
+    /// reserves room only for what its sender can write.
+    /// </summary>
+    public static bool Writes(RtpMediaKind media, RtpHeaderExtensionKind kind) => kind switch
+    {
+        RtpHeaderExtensionKind.AudioLevel => media == RtpMediaKind.Audio,
+        RtpHeaderExtensionKind.VideoOrientation or RtpHeaderExtensionKind.PlayoutDelay => media == RtpMediaKind.Video,
+        _ => true
+    };
+
     /// <summary>The most data bytes a kind writes: the fixed sizes, or <paramref name="variableLength"/> for the identifier kinds.</summary>
     public static int WrittenLength(RtpHeaderExtensionKind kind, int variableLength) => kind switch
     {
@@ -53,6 +66,8 @@ internal static class RtpHeaderExtensionRegistry
         RtpHeaderExtensionKind.TransportSequenceNumber => 2,
         RtpHeaderExtensionKind.TransportSequenceNumberV2 => 4,
         RtpHeaderExtensionKind.AbsoluteSendTime => 3,
+        RtpHeaderExtensionKind.VideoOrientation => 1,
+        RtpHeaderExtensionKind.PlayoutDelay => 3,
         _ => variableLength
     };
 }
@@ -205,9 +220,10 @@ internal sealed class RtpHeaderExtensionMap
     }
 
     /// <summary>
-    /// Gets the most bytes the extension block of one packet can need, summed over every kind the transport may write: the
+    /// Gets the most bytes the extension block of one packet can need, summed over every kind a sender of <paramref name="media"/> may write: the
     /// four-byte block header, the elements, and padding to a word boundary.
     /// </summary>
+    /// <param name="media">The sender's kind.</param>
     /// <param name="midLength">The length of the sender's media identifier (UTF-8), or 0.</param>
     /// <param name="ridLength">The length of the sender's RTP stream identifier (ASCII), or 0. It also bounds the repaired stream identifier.</param>
     /// <remarks>
@@ -215,7 +231,7 @@ internal sealed class RtpHeaderExtensionMap
     /// 14, or a length of 0 or above 16) is left out without <c>extmap-allow-mixed</c> (RFC 8285 section 6), and moves the whole
     /// packet to the two-byte form with it (section 4.1.2). The result is the larger of the two forms.
     /// </remarks>
-    public int MaximumBlockBytes(int midLength, int ridLength = 0)
+    public int MaximumBlockBytes(RtpMediaKind media, int midLength, int ridLength = 0)
     {
         int oneByte = 0;
         int twoByte = 0;
@@ -225,7 +241,7 @@ internal sealed class RtpHeaderExtensionMap
             var kind = (RtpHeaderExtensionKind)index;
             int id = sendIds[index];
             int length = RtpHeaderExtensionRegistry.WrittenLength(kind, kind == RtpHeaderExtensionKind.Mid ? midLength : ridLength);
-            if (id == 0 || length <= 0 || length > RtpHeaderExtensionRegistry.MaxElementLength)
+            if (id == 0 || !RtpHeaderExtensionRegistry.Writes(media, kind) || length <= 0 || length > RtpHeaderExtensionRegistry.MaxElementLength)
             {
                 continue;
             }
@@ -321,6 +337,12 @@ internal ref struct RtpReceivedExtensions
     /// <summary>Whether the <c>transport-wide-cc-02</c> request asked for timing information.</summary>
     public bool FeedbackRequestWithTiming;
 
+    /// <summary>The video orientation, or null.</summary>
+    public RtpVideoOrientation? VideoOrientation;
+
+    /// <summary>The playout delay, or null (absent, or one whose minimum is above its maximum).</summary>
+    public RtpPlayoutDelay? PlayoutDelay;
+
     /// <summary>Whether <see cref="AbsoluteSendTime"/> was read.</summary>
     public bool HasAbsoluteSendTime;
 
@@ -340,7 +362,9 @@ internal static class RtpHeaderExtensionWriter
     private const int SequenceOffset = 1;
     private const int SequenceV2Offset = 3;
     private const int SendTimeOffset = 7;
-    private const int SmallBufferLength = 10;
+    private const int OrientationOffset = 10;
+    private const int PlayoutDelayOffset = 11;
+    private const int SmallBufferLength = 14;
 
     /// <summary>
     /// Copies a plaintext RTP packet that carries no header extension (<paramref name="packet"/>: header and payload) to
@@ -539,6 +563,26 @@ internal static class RtpHeaderExtensionWriter
                 small[SendTimeOffset + 1] = (byte)(transport.AbsoluteSendTime >> 8);
                 small[SendTimeOffset + 2] = (byte)transport.AbsoluteSendTime;
                 return 3;
+            case RtpHeaderExtensionKind.VideoOrientation:
+                if (values.VideoOrientation is not { } orientation)
+                {
+                    return 0;
+                }
+
+                small[OrientationOffset] = orientation.ToExtensionByte();
+                return 1;
+            case RtpHeaderExtensionKind.PlayoutDelay:
+                if (values.PlayoutDelay is not { } delay)
+                {
+                    return 0;
+                }
+
+                int min = (int)(delay.Min.TotalMilliseconds / 10);
+                int max = (int)(delay.Max.TotalMilliseconds / 10);
+                small[PlayoutDelayOffset] = (byte)(min >> 4);
+                small[PlayoutDelayOffset + 1] = (byte)((min << 4) | (max >> 8));
+                small[PlayoutDelayOffset + 2] = (byte)max;
+                return 3;
             case RtpHeaderExtensionKind.Rid:
                 return transport.Rid?.Length ?? 0;
             case RtpHeaderExtensionKind.RepairedRid:
@@ -555,6 +599,8 @@ internal static class RtpHeaderExtensionWriter
         RtpHeaderExtensionKind.TransportSequenceNumber => small.Slice(SequenceOffset, 2),
         RtpHeaderExtensionKind.TransportSequenceNumberV2 => small.Slice(SequenceV2Offset, transport.FeedbackRequestCount is > 0 and <= 0x7FFF ? 4 : 2),
         RtpHeaderExtensionKind.AbsoluteSendTime => small.Slice(SendTimeOffset, 3),
+        RtpHeaderExtensionKind.VideoOrientation => small.Slice(OrientationOffset, 1),
+        RtpHeaderExtensionKind.PlayoutDelay => small.Slice(PlayoutDelayOffset, 3),
         RtpHeaderExtensionKind.Rid => transport.Rid,
         RtpHeaderExtensionKind.RepairedRid => transport.RepairedRid,
         _ => default
@@ -719,6 +765,28 @@ internal static class RtpHeaderExtensionReader
 
                 result.HasAbsoluteSendTime = true;
                 result.AbsoluteSendTime = ((uint)data[0] << 16) | ((uint)data[1] << 8) | data[2];
+                return true;
+            case RtpHeaderExtensionKind.VideoOrientation:
+                if (data.Length != 1)
+                {
+                    return false;
+                }
+
+                result.VideoOrientation = RtpVideoOrientation.FromExtensionByte(data[0]);
+                return true;
+            case RtpHeaderExtensionKind.PlayoutDelay:
+                if (data.Length != 3)
+                {
+                    return false;
+                }
+
+                int min = (data[0] << 4) | (data[1] >> 4);
+                int max = ((data[1] & 0x0F) << 8) | data[2];
+                if (min <= max)
+                {
+                    result.PlayoutDelay = new RtpPlayoutDelay(TimeSpan.FromMilliseconds(min * 10), TimeSpan.FromMilliseconds(max * 10));
+                }
+
                 return true;
             case RtpHeaderExtensionKind.Rid:
                 result.Rid = data;
