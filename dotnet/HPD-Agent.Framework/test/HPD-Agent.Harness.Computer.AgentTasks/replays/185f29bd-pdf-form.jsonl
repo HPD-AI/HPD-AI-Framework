@@ -1,0 +1,8 @@
+# 185f29bd: text typed into a named box of a PDF form must land in that box (Evince says every box has the keyboard).
+# Right when the picture shows "John Doe" under EMPLOYEE NAME and "12345" under EMPLOYEE ID.
+{"Observe": {"action": "windows"}}
+{"Act": {"window": "w2", "steps": [{"step": "maximize"}]}}
+{"Observe": {"action": "find", "window": "w2", "role": "textbox", "text": "EMPLOYEE"}}
+{"Act": {"window": "w2", "steps": [{"step": "type", "target": "e65", "text": "John Doe"}, {"step": "type", "target": "e66", "text": "12345"}]}}
+{"Observe": {"action": "find", "window": "w2", "role": "textbox", "text": "Quality of Work"}}
+{"Capture": {"window": "w2"}}
