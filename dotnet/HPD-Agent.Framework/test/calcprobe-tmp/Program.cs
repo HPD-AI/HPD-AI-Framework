@@ -11,6 +11,10 @@ static class P
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetClassName(nint h, char[] b, int n);
     [DllImport("user32.dll")] static extern bool IsWindowVisible(nint h);
     [DllImport("oleacc.dll")] static extern int AccessibleObjectFromWindow(nint h, uint id, ref Guid iid, [MarshalAs(UnmanagedType.Interface)] out object o);
+    [DllImport("user32.dll")] static extern bool SetForegroundWindow(nint h);
+    [DllImport("user32.dll")] static extern nint GetForegroundWindow();
+    [DllImport("user32.dll")] static extern void keybd_event(byte vk, byte scan, uint flags, nuint extra);
+    [DllImport("user32.dll")] static extern nint SendMessageTimeout(nint h, uint m, nint w, nint l, uint f, uint t, out nint r);
     [DllImport("oleacc.dll")] static extern int AccessibleObjectFromPoint(System.Drawing.Point p, out IAccessible a, out object child);
     delegate bool EnumProc(nint h, nint l);
     static string Text(nint h) { var b = new char[300]; return new string(b, 0, GetWindowText(h, b, 300)); }
@@ -108,14 +112,30 @@ static class P
         Try("cell patterns", () => string.Join(' ', new[] { 10000, 10002, 10005, 10007, 10010, 10013, 10014, 10015, 10017, 10018 }.Where(p => cell.GetCurrentPattern(p) is not null)));
         Try("cell SetFocus", () => { cell.SetFocus(); return "done"; });
         Try("table selection pattern", () => Uia(table).GetCurrentPattern(10001) is not null);
-        // What selecting does.
-        Try("accSelect(focus+select) B3", () => { ((IAccessible)table.get_accChild(2 * 16384 + 2)).accSelect(3, 0); Thread.Sleep(500); return Say((IAccessible)table.get_accChild(2 * 16384 + 2)); });
-        Try("focus now", () => table.accFocus is IAccessible f ? Say(f) : table.accFocus);
-        Try("accSelect far", () => { ((IAccessible)table.get_accChild(500 * 16384 + 2)).accSelect(3, 0); Thread.Sleep(500); return Say((IAccessible)table.get_accChild(500 * 16384 + 2)); });
-        Try("B3 after", () => Say((IAccessible)table.get_accChild(2 * 16384 + 2)));
-        Try("uia focused", () => Tell(uia.GetFocusedElement()));
-        Try("default action", () => ((IAccessible)table.get_accChild(3)).get_accDefaultAction(0));
-        Try("ia2 query", () => { var sp = (IServiceProvider2)table; var svc = typeof(IAccessible).GUID; var ia2 = new Guid("E89F726E-C4F4-4c19-BB19-B647D7FA8478"); var hr = sp.QueryService(ref svc, ref ia2, out var p); return $"hr {hr:x} {p}"; });
+        // Its greeting goes first: it keeps the sheet from being used.
+        EnumWindows((h, _) => { if (IsWindowVisible(h) && Text(h).StartsWith("Welcome")) SendMessageTimeout(h, 0x10, 0, 0, 2, 2000, out nint _); return true; }, 0);
+        Thread.Sleep(1500);
+        SetForegroundWindow(top); Thread.Sleep(500);
+        Console.WriteLine($"front {Text(GetForegroundWindow())}");
+        IAccessible C(int r, int c) => (IAccessible)table.get_accChild(r * 16384 + c + 1);
+        string St(int r, int c) => $"{C(r, c).get_accName(0)}={C(r, c).get_accState(0):x}";
+        string Ia2(int r, int c) { try {
+            var sp = (IServiceProvider2)C(r, c); var svc = typeof(IAccessible).GUID; var iid = new Guid("E89F726E-C4F4-4c19-BB19-B647D7FA8478");
+            if (sp.QueryService(ref svc, ref iid, out var p) != 0) return "no ia2";
+            unsafe { int st = 0; var hr = ((delegate* unmanaged[Stdcall]<nint, int*, int>)(*(nint**)p)[28 + 7])(p, &st); return $"hr {hr:x} states {st:x}"; } } catch (Exception e) { return e.GetType().Name; } }
+        void State(string when) { Try(when, () => string.Join(' ', St(0, 0), St(2, 1), St(3, 1), St(3, 2)) + " | table focus " + (table.accFocus is IAccessible f ? Say(f) : table.accFocus) + " | sel " + (table.accSelection is IAccessible z ? Say(z) : table.accSelection) + " | uia focus " + Tell(uia.GetFocusedElement())); 
+            Try("  uia state", () => $"{Uia(C(2, 1)).GetCurrentPropertyValue(30096):x} focus {Uia(C(2, 1)).CurrentHasKeyboardFocus}"); }
+        State("before");
+        Try("accSelect 3", () => { C(2, 1).accSelect(3, 0); Thread.Sleep(700); return ""; }); State("after accSelect 3");
+        Try("SetFocus", () => { Uia(C(3, 2)).SetFocus(); Thread.Sleep(700); return ""; }); State("after SetFocus on C4");
+        Try("accSelect 1", () => { C(2, 1).accSelect(1, 0); Thread.Sleep(700); return ""; }); State("after accSelect 1");
+        Try("accSelect 2", () => { C(2, 1).accSelect(2, 0); Thread.Sleep(700); return ""; }); State("after accSelect 2");
+        Try("legacy Select on the table's cell", () => { ((IUIAutomationLegacyIAccessiblePattern)grid.GetItem(2, 1).GetCurrentPattern(10018)).Select(3); Thread.Sleep(700); return ""; }); State("after legacy");
+        void Key(byte k, bool shift) { if (shift) keybd_event(0x10, 0x2a, 0, 0); keybd_event(k, 0, 1, 0); keybd_event(k, 0, 3, 0); if (shift) keybd_event(0x10, 0x2a, 2, 0); Thread.Sleep(500); }
+        Key(0x28, false); State("after down");
+        Key(0x28, true); Key(0x27, true); State("after shift+down shift+right");
+        Try("wanted attributes", () => Ia2(2, 1));
+        Try("name box", () => { var e = root.FindFirst(TreeScope.TreeScope_Descendants, uia.CreatePropertyCondition(30003, 50003)); return Tell(e) + " text " + Tell(root.FindFirst(TreeScope.TreeScope_Descendants, uia.CreatePropertyCondition(30003, 50004))); });
         foreach (var x in Process.GetProcessesByName("soffice.bin")) x.Kill();
     }
     [ComImport, Guid("6d5140c1-7436-11ce-8034-00aa006009fa"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]

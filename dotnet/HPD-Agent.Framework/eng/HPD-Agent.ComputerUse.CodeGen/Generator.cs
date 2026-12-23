@@ -690,7 +690,7 @@ internal sealed partial class Generator(string schemaDir, string header)
         foreach (var (_, v) in roles)
             foreach (var rule in v.Get("uia").Items()) { FromConditions(rule.Get("when").Items()); FromConditions(rule.Get("unless").Items()); }
         foreach (var (_, v) in states)
-            if (v.Get("uia") is YamlMappingNode st)
+            foreach (var st in v.Get("uia") is YamlMappingNode one ? [one] : v.Get("uia").Items())
             {
                 FromConditions([st]);
                 FromConditions(st.Get("gate") is { } gate ? [gate] : []);
