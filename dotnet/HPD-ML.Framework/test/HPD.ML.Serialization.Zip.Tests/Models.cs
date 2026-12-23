@@ -29,8 +29,7 @@ internal static class Models
         var stump = new RegressionTree(1, [], [], [], [], [], [], [0.7]);
 
         var ensemble = new TreeEnsemble([Tree(0), Tree(0.1), stump, Tree(-0.1), stump, Tree(0.2)], bias: 0.05, classes);
-        return new Model(
-            new TreeEnsembleScoringTransform(ensemble, "Inputs", mode, classes),
-            new TreeEnsembleParameters(ensemble, [3, 1.5, 0]));
+        var parameters = new TreeEnsembleParameters(ensemble, [3, 1.5, 0]);
+        return new Model(new TreeEnsembleScoringTransform(parameters, "Inputs", mode, classes), parameters);
     }
 }

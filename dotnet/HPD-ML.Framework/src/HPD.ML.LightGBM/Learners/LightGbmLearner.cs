@@ -38,9 +38,9 @@ public sealed class LightGbmLearner : ILearner, IRequiresColumns
     {
         // Create a dummy ensemble to get the output schema shape
         var mode = ObjectiveToOutputMode(_options.Objective);
-        var dummyEnsemble = new TreeEnsemble([], 0, _options.NumberOfClasses ?? 1);
+        var dummy = new TreeEnsembleParameters(new TreeEnsemble([], 0, _options.NumberOfClasses ?? 1));
         var transform = new TreeEnsembleScoringTransform(
-            dummyEnsemble, _featureColumn, mode, _options.NumberOfClasses ?? 2);
+            dummy, _featureColumn, mode, _options.NumberOfClasses ?? 2);
         return transform.GetOutputSchema(inputSchema);
     }
 
@@ -126,7 +126,7 @@ public sealed class LightGbmLearner : ILearner, IRequiresColumns
             var parameters = new TreeEnsembleParameters(ensemble, importance);
             var mode = ObjectiveToOutputMode(_options.Objective);
             var transform = new TreeEnsembleScoringTransform(
-                ensemble, _featureColumn, mode, _options.NumberOfClasses ?? 2);
+                parameters, _featureColumn, mode, _options.NumberOfClasses ?? 2);
 
             _progress.OnCompleted();
             return new Model(transform, parameters);

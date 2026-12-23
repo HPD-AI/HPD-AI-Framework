@@ -150,7 +150,7 @@ public class CodecCoverageTests
             hpd.ml.tree-ensemble-parameters
             """.Split('\n', StringSplitOptions.TrimEntries),
             serializer.Parameters.Entries.Select(e => e.TypeId).Order(StringComparer.Ordinal));
-        Assert.All(serializer.Transforms.Entries, e => Assert.Equal(1, e.Version));
+        Assert.All(serializer.Transforms.Entries, e => Assert.Equal(e.TypeId == "hpd.ml.tree-ensemble-scoring" ? 2 : 1, e.Version));
         Assert.All(serializer.Parameters.Entries, e => Assert.Equal(1, e.Version));
     }
 

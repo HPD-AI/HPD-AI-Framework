@@ -6,26 +6,43 @@ internal static class LightGbmCodecs
 {
     public static void Register(ZipSerializer s)
     {
-        s.Parameters<TreeEnsembleParameters>("hpd.ml.tree-ensemble-parameters",
-            (p, w) =>
-            {
-                WriteEnsemble(w, p.Ensemble);
-                w.Write(p.FeatureImportance is not null);
-                if (p.FeatureImportance is not null)
-                    w.WriteArray(p.FeatureImportance);
-            },
-            r => new TreeEnsembleParameters(ReadEnsemble(r), r.ReadBoolean() ? r.ReadDoubleArray() : null));
+        s.RegisterParameterCodec(new ParametersCodec());
+        s.RegisterTransformCodec(new ScoringCodec());
+    }
 
-        s.Transform<TreeEnsembleScoringTransform>("hpd.ml.tree-ensemble-scoring",
-            (t, w) =>
-            {
-                WriteEnsemble(w, t.Ensemble);
-                w.Write(t.FeatureColumn);
-                w.Write((int)t.Mode);
-                w.Write(t.NumberOfClasses);
-            },
-            r => new TreeEnsembleScoringTransform(
-                ReadEnsemble(r), r.ReadString(), r.ReadEnum<TreeEnsembleScoringTransform.OutputMode>(), r.ReadInt32()));
+    private sealed class ParametersCodec : IModelCodec<TreeEnsembleParameters>
+    {
+        public string TypeId => "hpd.ml.tree-ensemble-parameters";
+        public int Version => 1;
+
+        public void Write(TreeEnsembleParameters p, ModelWriter w)
+        {
+            WriteEnsemble(w, p.Ensemble);
+            w.Write(p.FeatureImportance is not null);
+            if (p.FeatureImportance is not null)
+                w.WriteArray(p.FeatureImportance);
+        }
+
+        public TreeEnsembleParameters Read(ModelReader r)
+            => new(ReadEnsemble(r), r.ReadBoolean() ? r.ReadDoubleArray() : null);
+    }
+
+    private sealed class ScoringCodec : IModelCodec<TreeEnsembleScoringTransform>
+    {
+        public string TypeId => "hpd.ml.tree-ensemble-scoring";
+        public int Version => 2;
+
+        public void Write(TreeEnsembleScoringTransform t, ModelWriter w)
+        {
+            w.WriteParameters(t.Parameters);
+            w.Write(t.FeatureColumn);
+            w.Write((int)t.Mode);
+            w.Write(t.NumberOfClasses);
+        }
+
+        public TreeEnsembleScoringTransform Read(ModelReader r)
+            => new(r.ReadParameters<TreeEnsembleParameters>(), r.ReadString(),
+                r.ReadEnum<TreeEnsembleScoringTransform.OutputMode>(), r.ReadInt32());
     }
 
     private static void WriteEnsemble(ModelWriter w, TreeEnsemble ensemble)

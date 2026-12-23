@@ -11,23 +11,23 @@ public sealed class TreeEnsembleScoringTransform : ITransform, IRequiresColumns
 {
     public enum OutputMode { Regression, BinaryClassification, Multiclass }
 
-    private readonly TreeEnsemble _ensemble;
+    private readonly TreeEnsembleParameters _params;
     private readonly string _featureColumn;
     private readonly OutputMode _mode;
     private readonly int _numberOfClasses;
 
-    public TreeEnsemble Ensemble => _ensemble;
+    public TreeEnsembleParameters Parameters => _params;
     public string FeatureColumn => _featureColumn;
     public OutputMode Mode => _mode;
     public int NumberOfClasses => _numberOfClasses;
 
     public TreeEnsembleScoringTransform(
-        TreeEnsemble ensemble,
+        TreeEnsembleParameters parameters,
         string featureColumn,
         OutputMode mode,
         int numberOfClasses = 2)
     {
-        _ensemble = ensemble;
+        _params = parameters;
         _featureColumn = featureColumn;
         _mode = mode;
         _numberOfClasses = numberOfClasses;
@@ -78,7 +78,7 @@ public sealed class TreeEnsembleScoringTransform : ITransform, IRequiresColumns
     private DictionaryRow ScoreRow(IRow row, ISchema outputSchema)
     {
         var features = ExtractFeatures(row);
-        var rawScores = _ensemble.Score(features);
+        var rawScores = _params.Ensemble.Score(features);
 
         var values = new Dictionary<string, object>();
         foreach (var col in row.Schema.Columns)
