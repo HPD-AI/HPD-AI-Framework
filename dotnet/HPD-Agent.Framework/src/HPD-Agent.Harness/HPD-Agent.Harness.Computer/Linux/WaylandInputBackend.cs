@@ -79,7 +79,7 @@ public sealed class WaylandInputBackend : IInputBackend
         return await InputPlanner.RunAsync(Platform, kind, allowed, AvailableRoutes, r => new ValueTask<Outcome>(Task.Run(() =>
         {
             lock (_gate)
-                return r.Id == InputRouteIds.WlVirtualPointer ? Pointer(request, id, container, r.Id) : Keys(request, id, container, r.Id, allowed, deadline);
+                return r.Id == InputRouteIds.WlVirtualPointer ? Pointer(request, id, container, r.Id, allowed) : Keys(request, id, container, r.Id, allowed, deadline);
         }, cancellationToken))).ConfigureAwait(false);
     }
 
@@ -211,13 +211,14 @@ public sealed class WaylandInputBackend : IInputBackend
         PointerButton.Left => 0x110, PointerButton.Right => 0x111, PointerButton.Middle => 0x112, PointerButton.Back => 0x113, _ => 0x114, // BTN_*
     };
 
-    private Outcome Pointer(InputRequest request, WindowId target, long container, string route)
+    private Outcome Pointer(InputRequest request, WindowId target, long container, string route, Effect allowed)
     {
         if (_ledger is null) return Outcome.Refused(RefusalCode.ActionUnsupported, route, "no capture ledger: pointer input needs the capture it was planned on");
         if (SwayIpc.Layout() is not { } layout) return InputPlanner.Skip("the output layout cannot be read without compositor IPC (sway)");
         var points = request switch { ClickInput c => [c.Point], ScrollInput s => [s.Point], DragInput d => d.Path, HoverInput h => [h.Point], _ => (IReadOnlyList<ScreenPoint>)[] };
         var (mapped, refusal) = PointerPlan.Map(_ledger, points, route, w => w == target ? SwayIpc.Window(target, container)?.Content : null);
         if (refusal is not null) return refusal;
+        if (PointerPlan.Covered(mapped!, route, p => SwayIpc.Cover(container, p), (allowed & Effect.FocusSteal) == 0 ? null : () => SwayIpc.Focus(container)) is { } covered) return covered;
         void Move((double X, double Y) p) =>
             _c.Send(_pointer, W.ZwlrVirtualPointerV1.Request.MotionAbsolute, new WireWriter().Uint(Now()).Uint((uint)Math.Round(p.X - layout.X)).Uint((uint)Math.Round(p.Y - layout.Y)).Uint((uint)layout.Width).Uint((uint)layout.Height)); // motion_absolute
         void Frame() => _c.Send(_pointer, W.ZwlrVirtualPointerV1.Request.Frame, new WireWriter());

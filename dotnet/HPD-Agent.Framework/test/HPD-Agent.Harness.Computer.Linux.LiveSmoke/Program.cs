@@ -174,7 +174,7 @@ try
         Console.WriteLine($"LIVE SMOKE FAILED: {windowsFailure}");
         return 1;
     }
-    return await new SmokeRunner(SmokeOs.Linux, backend, app.Id, input, capture, windows: windows, anotherApp: () => X11WindowSystem.TryOpen()).RunAsync(record);
+    return await new SmokeRunner(SmokeOs.Linux, backend, app.Id, input, capture, windows: windows, anotherApp: () => X11WindowSystem.TryOpen(), cover: r => CoverWindow.Start(SmokeOs.Linux, r, python)).RunAsync(record);
 }
 finally
 {

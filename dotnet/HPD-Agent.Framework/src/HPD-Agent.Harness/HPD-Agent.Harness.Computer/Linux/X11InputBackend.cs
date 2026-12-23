@@ -175,7 +175,7 @@ public sealed class X11InputBackend : IInputBackend
             switch (request)
             {
                 case ClickInput or ScrollInput or DragInput or HoverInput:
-                    return Pointer(request, target, window, route);
+                    return Pointer(request, target, window, route, allowed);
                 case KeyChordInput chord:
                 {
                     var mods = new List<byte>();
@@ -227,13 +227,15 @@ public sealed class X11InputBackend : IInputBackend
         PointerButton.Left => 1, PointerButton.Middle => 2, PointerButton.Right => 3, PointerButton.Back => 8, _ => 9, // spec pointer.buttons keysym_button
     };
 
-    private Outcome Pointer(InputRequest request, WindowId target, nuint window, string route)
+    private Outcome Pointer(InputRequest request, WindowId target, nuint window, string route, Effect allowed)
     {
         if (_ledger is null) return Outcome.Refused(RefusalCode.ActionUnsupported, route, "no capture ledger: pointer input needs the capture it was planned on");
         var points = request switch { ClickInput c => [c.Point], ScrollInput s => [s.Point], DragInput d => d.Path, HoverInput h => [h.Point], _ => (IReadOnlyList<ScreenPoint>)[] };
         var (mapped, refusal) = PointerPlan.Map(_ledger, points, route, w => w == target && X11Windows.TryBounds(_display, X11Windows.Frame(_display, window), out var b) ? b : null);
         if (refusal is not null) return refusal;
-        var at = mapped![0];
+        X11Windows.TryPid(target, out var pid);
+        if (PointerPlan.Covered(mapped!, route, p => X11Windows.Cover(_display, window, pid, p), (allowed & Effect.FocusSteal) == 0 ? null : () => { Xlib.XRaiseWindow(_display, window); Xlib.XSync(_display, 0); }) is { } covered) return covered;
+        var at = mapped[0];
         switch (request)
         {
             case ClickInput c:

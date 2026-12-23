@@ -8,6 +8,19 @@ public class InputPlannerTests
     private static InputRoute[] Routes(params string[] ids) => InputRouteCatalog.All.Where(r => ids.Contains(r.Id)).ToArray();
 
     [Fact]
+    public void A_covered_point_is_refused_unless_raising_the_window_uncovers_it()
+    {
+        string? over = "the window \"Chat\"";
+        string? Cover((double X, double Y) p) => p.X > 50 ? over : null;
+        PointerPlan.Covered([(10, 10)], "r", Cover).Should().BeNull();
+        var refused = PointerPlan.Covered([(10, 10), (60, 10)], "r", Cover)!;
+        refused.Refusal.Should().Be(RefusalCode.BackgroundOccluded);
+        refused.Delivery.Should().Be(Delivery.NotDelivered);
+        refused.Hint.Should().Contain("Chat").And.Contain("60,10");
+        PointerPlan.Covered([(60, 10)], "r", Cover, () => over = null).Should().BeNull();
+    }
+
+    [Fact]
     public void A_background_route_wins_when_the_session_offers_it()
     {
         var plan = InputPlanner.Choose("windows", InputKind.Text, Effect.None, Routes("win_sendinput_unicode", "win_wm_char_edit"));

@@ -67,7 +67,7 @@ public sealed class Win32InputBackend : IInputBackend
                 return InputPlanner.Skip((allowed & Effect.FocusSteal) == 0 ? "the target is not foreground; focus_steal is not allowed" : "the window did not come to the foreground");
             return request switch
             {
-                ClickInput or ScrollInput or DragInput or HoverInput => await PointerAsync(request, route, cancellationToken).ConfigureAwait(false),
+                ClickInput or ScrollInput or DragInput or HoverInput => await PointerAsync(request, hwnd, route, cancellationToken).ConfigureAwait(false),
                 KeyChordInput c => await ChordAsync(c, route, cancellationToken).ConfigureAwait(false),
                 TextInput t => await TextAsync(t.Text, route, deadline, cancellationToken).ConfigureAwait(false),
                 _ => Outcome.Refused(RefusalCode.ActionUnsupported, route),
@@ -223,13 +223,32 @@ public sealed class Win32InputBackend : IInputBackend
 
     // ---------------------------------------------------------------- pointer
 
-    private async Task<Outcome> PointerAsync(InputRequest request, string route, CancellationToken ct)
+    /// <summary>What takes the pointer at a screen point instead of the window; null for the window itself, and for its popups when they count as it.</summary>
+    private static unsafe string? Cover(nint hwnd, (double X, double Y) at, bool popups)
+    {
+        var target = PInvoke.GetAncestor(new HWND(hwnd), GET_ANCESTOR_FLAGS.GA_ROOT);
+        // The system passes a disabled window over when it looks for the one at a point.
+        if (!PInvoke.IsWindowEnabled(target)) return "a dialog of the app that must be answered first";
+        var top = PInvoke.GetAncestor(PInvoke.WindowFromPoint(new System.Drawing.Point((int)Math.Round(at.X), (int)Math.Round(at.Y))), GET_ANCESTOR_FLAGS.GA_ROOT);
+        if (top.IsNull || top == target) return null;
+        if (popups)
+            for (var owner = PInvoke.GetWindow(top, GET_WINDOW_CMD.GW_OWNER); !owner.IsNull; owner = PInvoke.GetWindow(owner, GET_WINDOW_CMD.GW_OWNER))
+                if (owner == target) return null;
+        var text = stackalloc char[256];
+        var n = PInvoke.GetWindowText(top, text, 256);
+        return n > 0 ? $"the window \"{new string(text, 0, n)}\"" : $"a window of class {ClassOf(top)}";
+    }
+
+    private async Task<Outcome> PointerAsync(InputRequest request, nint hwnd, string route, CancellationToken ct)
     {
         if (_ledger is null) return Outcome.Refused(RefusalCode.ActionUnsupported, route, "no capture ledger: pointer input needs the capture it was planned on");
         var points = request switch { ClickInput c => [c.Point], ScrollInput s => [s.Point], DragInput d => d.Path, HoverInput h => [h.Point], _ => (IReadOnlyList<ScreenPoint>)[] };
         var (mapped, refusal) = PointerPlan.Map(_ledger, points, route, w => TryHwnd(w, out _, out var h) && PInvoke.GetWindowRect(new HWND(h), out var r) ? new Rect(r.left, r.top, r.right - r.left, r.bottom - r.top) : null);
         if (refusal is not null) return refusal;
-        var at = mapped![0];
+        // The capture of a window does not show the popups over it; one of the display does.
+        var popups = _ledger.TryGet(points[0].CaptureId, out _, out _, out _, out var captured, out _) && captured is null;
+        if (PointerPlan.Covered(mapped!, route, p => Cover(hwnd, p, popups)) is { } covered) return covered;
+        var at = mapped[0];
         switch (request)
         {
             case ClickInput c:

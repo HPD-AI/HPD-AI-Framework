@@ -87,7 +87,7 @@ internal static class Main
             await using var capture = new AxCaptureBackend();
             await using var input = new AxInputBackend(capture.Ledger);
             await using var windows = new AppKitWindowSystem();
-            return await new SmokeRunner(SmokeOs.MacOS, backend, app.Id, input, capture, windows: windows, anotherApp: () => new AppKitWindowSystem(),
+            return await new SmokeRunner(SmokeOs.MacOS, backend, app.Id, input, capture, windows: windows, anotherApp: () => new AppKitWindowSystem(), cover: r => CoverWindow.Start(SmokeOs.MacOS, r),
                 menuWatch: () => $"{AxBackend.MenuWindows(app.Id)} menu windows").RunAsync(record);
         }
         finally

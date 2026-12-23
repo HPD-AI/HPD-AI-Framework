@@ -73,7 +73,7 @@ internal static class Main
             await using var capture = new Win32CaptureBackend(rungs: rungs);
             await using var input = new Win32InputBackend(capture.Ledger);
             await using var windows = new Win32WindowSystem();
-            return await new SmokeRunner(SmokeOs.Windows, backend, app.Id, input, capture, windows: windows, anotherApp: () => new Win32WindowSystem()).RunAsync(record);
+            return await new SmokeRunner(SmokeOs.Windows, backend, app.Id, input, capture, windows: windows, anotherApp: () => new Win32WindowSystem(), cover: r => CoverWindow.Start(SmokeOs.Windows, r)).RunAsync(record);
         }
         finally
         {

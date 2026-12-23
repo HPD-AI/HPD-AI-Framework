@@ -18,7 +18,7 @@ namespace HPD.Agent.ToolHarness.Computer.LiveSmoke;
 /// </param>
 public sealed class SmokeRunner(SmokeOs os, IAccessibilityBackend backend, int fixtureProcessId, IInputBackend? input = null, ICaptureBackend? capture = null,
     bool hiddenDesktop = false, IWindowSystem? windows = null, Func<IWindowSystem?>? anotherApp = null,
-    Func<string>? menuWatch = null)
+    Func<string>? menuWatch = null, Func<Rect, System.Diagnostics.Process>? cover = null)
 {
     private readonly List<string> _failures = [];
     private ObservedTree _tree = null!;
@@ -27,6 +27,34 @@ public sealed class SmokeRunner(SmokeOs os, IAccessibilityBackend backend, int f
     {
         Console.WriteLine($"{(ok ? "  ok  " : "  FAIL")} {what}{(detail is null ? "" : "  [" + detail + "]")}");
         if (!ok) _failures.Add(what);
+    }
+
+    /// <summary>A click on a point another program's window lies over is refused, and reaches neither.</summary>
+    private async Task CoveredAsync(WindowInfo window, IInputBackend pointer, ICaptureBackend screen, Func<Rect, System.Diagnostics.Process> start)
+    {
+        const string What = "a click on a covered point is refused (background_occluded)";
+        var d = Deadline.After(TimeSpan.FromSeconds(45));
+        async Task<ObservedNode?> BoxAsync() => (await backend.ReadTreeAsync(window.Id, new TreeQuery(), d)).Nodes.FirstOrDefault(n => n.Name.Value == "Fixture checkbox" && n.Role.Role == Role.Checkbox);
+        var box = await BoxAsync();
+        var shot = await screen.CaptureAsync(new CaptureTarget(CaptureTargetKind.Window, window.Id), TimeSpan.Zero, d);
+        if (box is not { Bounds.IsKnown: true } || !shot.Ok) { Check(false, What, $"box {box?.Bounds}, capture {shot}"); return; }
+        var b = box.Bounds.Value;
+        var (u, v) = CaptureLedger.ToImage(shot.Image!, b.X + Math.Min(8, b.Width / 2), b.Y + b.Height / 2);
+        var point = new ScreenPoint(Math.Floor(u), Math.Floor(v), shot.Image!.CaptureId);
+        using var other = start(new Rect(b.X - 20, b.Y - 20, 200, b.Height + 40));
+        try
+        {
+            // A hover does no harm where the other window has not come up yet.
+            Outcome over;
+            do over = await pointer.SendAsync(new HoverInput(point), window.Id, InputRouteCatalog.Allowed("headed"), d);
+            while (over.Refusal != RefusalCode.BackgroundOccluded && !d.Expired && !other.HasExited && await Task.Delay(250).ContinueWith(_ => true));
+            var click = over.Refusal != RefusalCode.BackgroundOccluded ? over : await pointer.SendAsync(new ClickInput(point), window.Id, InputRouteCatalog.Allowed("headed"), Deadline.After(TimeSpan.FromSeconds(10)));
+            d = Deadline.After(TimeSpan.FromSeconds(10));
+            var same = (await BoxAsync())?.States.Present.Contains(State.Checked) == box.States.Present.Contains(State.Checked);
+            Check(click.Refusal == RefusalCode.BackgroundOccluded && same, What, $"{Token(click)} via {click.Route}: {click.Hint}; checkbox unchanged {same}; other program running {!other.HasExited}");
+        }
+        finally { if (!other.HasExited) other.Kill(); await other.WaitForExitAsync(); }
+        await Task.Delay(300);
     }
 
     private bool Here(SmokeOs[] on) => on.Contains(os);
@@ -319,6 +347,8 @@ public sealed class SmokeRunner(SmokeOs os, IAccessibilityBackend backend, int f
                 var got = click.Delivery == Delivery.NotDelivered ? Token(click) : now == !was ? "flips" : $"no flip ({was} -> {now})";
                 Check(got == ps.Expect, ps.What, $"{got}; {click.Effect} via {click.Route}: {click.Hint}");
             }
+
+            if (cover is not null) await CoveredAsync(window, input, capture, cover);
 
             // A hover moves the pointer and leaves it there; what it opened is observed, never proven by the move.
             var hd = Deadline.After(TimeSpan.FromSeconds(15));

@@ -84,6 +84,32 @@ internal static class SwayIpc
                 foreach (var k in kids.EnumerateArray()) Collect(k, pid, found);
     }
 
+    /// <summary>
+    /// What is drawn over a container at a layout point: a floating window over a tiled one, or a floating one raised later
+    /// (sway lists them bottom to top). Null when it is on top, or when the tree does not say. Panels and notifications are not
+    /// in the tree.
+    /// </summary>
+    public static string? Cover(long container, (double X, double Y) at)
+    {
+        if (Request(GetTree, "") is not { } json) return null;
+        using var doc = JsonDocument.Parse(json);
+        var order = new List<(long Id, string? Name)>();
+        Drawn(doc.RootElement, at, order);
+        return order.Count == 0 || order.All(o => o.Id != container) || order[^1].Id == container ? null
+            : order[^1].Name is { } name ? $"the window \"{name}\"" : "another window";
+    }
+
+    /// <summary>The visible windows at a point, bottom to top.</summary>
+    private static void Drawn(JsonElement node, (double X, double Y) at, List<(long, string?)> order)
+    {
+        if (node.TryGetProperty("pid", out _) && node.TryGetProperty("visible", out var v) && v.ValueKind == JsonValueKind.True
+            && node.TryGetProperty("rect", out var rect) && RectOf(rect) is var r && at.X >= r.X && at.Y >= r.Y && at.X < r.X + r.Width && at.Y < r.Y + r.Height)
+            order.Add((node.GetProperty("id").GetInt64(), node.TryGetProperty("name", out var name) && name.ValueKind == JsonValueKind.String ? name.GetString() : null));
+        foreach (var key in new[] { "nodes", "floating_nodes" })
+            if (node.TryGetProperty(key, out var kids))
+                foreach (var k in kids.EnumerateArray()) Drawn(k, at, order);
+    }
+
     /// <summary>The bounding box of the active outputs (the layout virtual pointers address).</summary>
     public static Rect? Layout()
     {

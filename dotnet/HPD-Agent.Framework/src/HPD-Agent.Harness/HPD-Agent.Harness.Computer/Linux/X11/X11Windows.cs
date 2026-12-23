@@ -141,6 +141,26 @@ internal static class X11Windows
         return client;
     }
 
+    /// <summary>
+    /// What takes the pointer at a root point instead of <paramref name="client"/>: the topmost window whose input region holds
+    /// it. Null for the client's own frame, for a popup of its application (a capture of the window shows it), and where no
+    /// window is.
+    /// </summary>
+    public static unsafe string? Cover(nint display, nuint client, int pid, (double X, double Y) at)
+    {
+        var root = Xlib.XDefaultRootWindow(display);
+        int x, y;
+        nuint top;
+        if (Xlib.XTranslateCoordinates(display, root, root, (int)Math.Round(at.X), (int)Math.Round(at.Y), &x, &y, &top) == 0 || top == 0 || top == Frame(display, client)) return null;
+        var attrs = stackalloc byte[Xlib.AttributesSize];
+        if (Xlib.XGetWindowAttributes(display, top, attrs) == 0) return null;
+        var pidAtom = Xlib.XInternAtom(display, "_NET_WM_PID", 1);
+        // A popup may not name its process; ids of one X client differ only in their low bits.
+        if (*(int*)(attrs + Xlib.OverrideRedirectOffset) != 0 && ((top ^ client) >> 21 == 0 || (pidAtom != 0 && WindowPid(display, top, pidAtom) == pid))) return null;
+        var title = Title(display, top) ?? Children(display, top).Select(c => Title(display, c)).FirstOrDefault(t => t is not null);
+        return title is null ? "another window" : $"the window \"{title}\"";
+    }
+
     /// <summary>The decoration around <paramref name="client"/>: its frame's rectangle minus its own.</summary>
     public static bool TryInsets(nint display, nuint client, out Rect frame, out FrameInsets insets)
     {

@@ -38,6 +38,34 @@ public static class PointerPlan
         return (mapped, null);
     }
 
+    /// <summary>
+    /// Refuses (background_occluded) a pointer step whose points another window would take: pointer events go to whatever is on
+    /// top there. The window is raised once and has a moment to come up. <paramref name="cover"/> names what takes a point
+    /// instead of the target; null when the target does, or when the system does not say.
+    /// </summary>
+    public static Outcome? Covered(IReadOnlyList<(double X, double Y)> points, string route, Func<(double X, double Y), string?> cover, Action? raise = null)
+    {
+        ArgumentNullException.ThrowIfNull(points);
+        ArgumentNullException.ThrowIfNull(cover);
+        ((double X, double Y) At, string By)? First()
+        {
+            foreach (var p in points) if (cover(p) is { } by) return (p, by);
+            return null;
+        }
+        if (First() is not { } covered) return null;
+        raise?.Invoke();
+        for (var until = DateTime.UtcNow + RaiseTime; DateTime.UtcNow < until;)
+        {
+            System.Threading.Thread.Sleep(25);
+            if (First() is not { } still) return null;
+            covered = still;
+        }
+        return Outcome.Refused(RefusalCode.BackgroundOccluded, route,
+            $"{covered.By} is on top at {covered.At.X:0.#},{covered.At.Y:0.#} and would take it; nothing sent. Close or move that, or act on the element by its ref instead of a point.");
+    }
+
+    private static readonly TimeSpan RaiseTime = TimeSpan.FromMilliseconds(500);
+
     /// <summary>The interpolated path of a drag: the given points joined linearly, one step per 16 ms.</summary>
     /// <summary>
     /// A hover's outcome: the pointer moved and stays until the next pointer input. What it opened is observed, not proven by

@@ -51,7 +51,7 @@ public sealed class AxInputBackend : IInputBackend
                             return Outcome.Refused(RefusalCode.ForegroundUnavailable, r.Id, (allowed & Effect.FocusSteal) == 0 ? "the app is not frontmost; focus_steal is not allowed" : "the app did not come to the front");
                         return request is KeyChordInput k
                             ? await ChordAsync(k, r.Id, cancellationToken).ConfigureAwait(false)
-                            : await PointerAsync(request, r.Id, cancellationToken).ConfigureAwait(false);
+                            : await PointerAsync(request, target.Value, allowed, r.Id, cancellationToken).ConfigureAwait(false);
                     case InputRouteIds.MacCgeventPid:
                     {
                         // Keys only: AppKit ignores public post-to-pid clicks (spec mac_cgevent_pid notes, live run).
@@ -97,13 +97,54 @@ public sealed class AxInputBackend : IInputBackend
         await Task.Delay(15, ct).ConfigureAwait(false);
     }
 
-    private async Task<Outcome> PointerAsync(InputRequest request, string route, CancellationToken ct, int? pid = null, uint window = 0)
+    private static void Raise(WindowId target)
+    {
+        if (AxBackend.WindowAt(target) is not { IsKnown: true } found) return;
+        using var window = found.Value!;
+        AX.AXUIElementPerformAction(window.Ptr, CF.Str("AXRaise"));
+    }
+
+    /// <summary>
+    /// What takes the pointer at a global point instead of the window, as the system's own hit test says it. Null for the
+    /// window, for what its app shows outside its windows (a menu, a sheet), and when the test does not answer.
+    /// </summary>
+    private static unsafe string? Cover(WindowId target, (double X, double Y) at)
+    {
+        if (!TryPid(target, out var pid)) return null;
+        using var system = CFRef.Own(AX.AXUIElementCreateSystemWide());
+        AX.AXUIElementSetMessagingTimeout(system.Ptr, AxCall.MessagingTimeoutSeconds);
+        nint hit;
+        if (AX.AXUIElementCopyElementAtPosition(system.Ptr, (float)at.X, (float)at.Y, &hit) != AXError.Success || hit == 0) return null;
+        // What another process draws in a window (a page) is an element of that process: its window, else its outermost holder, says whose it is.
+        var top = CFRef.Own(hit);
+        try
+        {
+            if (AxCall.Copy(top.Ptr, "AXWindow") is { IsKnown: true } holder) { top.Dispose(); top = holder.Value!; }
+            else
+                for (var up = 0; up < 60 && AxCall.Copy(top.Ptr, "AXParent") is { IsKnown: true } parent; up++) { top.Dispose(); top = parent.Value!; }
+            var asked = AxBackend.WindowAt(target);
+            if (!asked.IsKnown) return null;
+            using var window = asked.Value!;
+            int owner;
+            if (CF.CFEqual(top.Ptr, window.Ptr) != 0 || AX.AXUIElementGetPid(top.Ptr, &owner) != AXError.Success) return null;
+            using var app = AxBackend.App(owner);
+            if (owner != pid) return AxCall.CopyText(app.Ptr, "AXTitle") is { IsKnown: true, Value.Length: > 0 } name ? $"the app {name.Value}" : "another app";
+            if (AxBackend.Windows(app) is not { IsKnown: true } windows) return null;
+            var other = windows.Value!.Exists(w => CF.CFEqual(w.Ptr, top.Ptr) != 0);
+            foreach (var w in windows.Value) w.Dispose();
+            return !other ? null : AxCall.CopyText(top.Ptr, "AXTitle") is { IsKnown: true, Value.Length: > 0 } title ? $"the window \"{title.Value}\"" : "another window of the app";
+        }
+        finally { top.Dispose(); }
+    }
+
+    private async Task<Outcome> PointerAsync(InputRequest request, WindowId target, Effect allowed, string route, CancellationToken ct, int? pid = null, uint window = 0)
     {
         if (_ledger is null) return Outcome.Refused(RefusalCode.ActionUnsupported, route, "no capture ledger: pointer input needs the capture it was planned on");
         var points = request switch { ClickInput c => [c.Point], ScrollInput s => [s.Point], DragInput d => d.Path, HoverInput h => [h.Point], _ => (IReadOnlyList<ScreenPoint>)[] };
         var (mapped, refusal) = PointerPlan.Map(_ledger, points, route, WindowFrame);
         if (refusal is not null) return refusal;
-        var at = mapped![0];
+        if (PointerPlan.Covered(mapped!, route, p => Cover(target, p), (allowed & Effect.FocusSteal) == 0 ? null : () => Raise(target)) is { } covered) return covered;
+        var at = mapped[0];
         switch (request)
         {
             case ClickInput c:
