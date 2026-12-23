@@ -18,6 +18,10 @@
 <label><input type="radio" name="size" value="Large"> Large</label></p>
 <p><label>Region <select id="region"><option>North<option>South<option>West</select></label></p>
 <p><label>City <input id="city"></label></p>
+<p><label>Delivery <input id="delivery" type="date"></label>
+<label>Alarm <input id="alarm" type="time"></label>
+<button type="button" id="country" aria-haspopup="listbox" aria-expanded="false" aria-label="Country">Choose</button></p>
+<ul role="listbox" aria-label="Countries" id="countries" hidden><li role="option">Chile<li role="option">Norway</ul>
 <div role="tablist" aria-label="Views"><button role="tab" aria-selected="true">Day</button><button role="tab" aria-selected="false">Week</button></div>
 <details><summary>More</summary><p>Hidden words</p></details>
 <div id="list" tabindex="0" role="region" aria-label="Log"></div>
@@ -35,6 +39,15 @@
   document.querySelectorAll('[name=size]').forEach(r => r.onchange = e => say('size ' + e.target.value));
   document.getElementById('region').onchange = e => say('region ' + e.target.value);
   document.getElementById('city').onchange = e => say('city ' + e.target.value);
+  document.getElementById('delivery').onchange = e => say('delivery ' + e.target.value);
+  document.getElementById('alarm').onchange = e => say('alarm ' + e.target.value);
+  // A dropdown the page draws itself: its list is beside the button, only while it is open.
+  const country = document.getElementById('country'), countries = document.getElementById('countries');
+  const open = on => { countries.hidden = !on; country.setAttribute('aria-expanded', on); };
+  country.onclick = () => open(countries.hidden);
+  countries.querySelectorAll('[role=option]').forEach(o => o.onclick = () => {
+    country.setAttribute('aria-label', 'Country: ' + o.textContent.trim()); open(false); say('country ' + o.textContent.trim());
+  });
   document.querySelectorAll('[role=tab]').forEach(t => t.onclick = () => {
     document.querySelectorAll('[role=tab]').forEach(o => o.setAttribute('aria-selected', o === t));
     say('tab ' + t.textContent);

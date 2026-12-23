@@ -8,7 +8,7 @@ public sealed class ActRunnerTests
 {
     private static readonly ObserveOptions Options = new(TimeSpan.FromSeconds(5), 400);
 
-    private static async Task<(Desk Desk, ActHost Host)> StartAsync(Action<Desk>? setup = null, Func<ActSettings, ActSettings>? settings = null)
+    internal static async Task<(Desk Desk, ActHost Host)> StartAsync(Action<Desk>? setup = null, Func<ActSettings, ActSettings>? settings = null)
     {
         var desk = new Desk();
         setup?.Invoke(desk);
@@ -20,7 +20,7 @@ public sealed class ActRunnerTests
         return (desk, host);
     }
 
-    private static Task<ActResult> Run(ActHost host, string? key = null, string? window = "w1", params ActStep[] steps) =>
+    internal static Task<ActResult> Run(ActHost host, string? key = null, string? window = "w1", params ActStep[] steps) =>
         ActRunner.RunAsync(host, new ActRequest { Window = window, Steps = steps }, key, default);
 
     /// <summary>A capture backend that only keeps a ledger: pointer steps validate against it.</summary>
@@ -603,6 +603,11 @@ public sealed class ActRunnerTests
         public readonly HashSet<string> Checked = [], NoEffect = [], Gone = [], Unfocusable = [];
         /// <summary>Accepts focus and does not take it.</summary>
         public readonly HashSet<string> Ignoring = [];
+        /// <summary>"id:action" that the element has no route for.</summary>
+        public readonly HashSet<string> Refuses = [];
+        public readonly Dictionary<string, string> Ranges = [];
+        /// <summary>What typing puts into a field, when it is not added to its end.</summary>
+        public Func<string, string, string?>? OnText;
         public readonly List<string> Performed = [], Sent = [];
         public ObservedNode? Focus;
         public Func<string, string>? Transform;
@@ -657,7 +662,13 @@ public sealed class ActRunnerTests
             if (query.Root is { } root)
             {
                 var hit = root.NativeId == "cell" ? Cell : nodes.FirstOrDefault(n => n.Identity.NativeId == root.NativeId);
-                return new(hit is null ? new ObservedTree(window, [], false, TreeQuery.StaleRoot) : new ObservedTree(window, [hit], true, null));
+                if (hit is null) return new(new ObservedTree(window, [], false, TreeQuery.StaleRoot));
+                if (query.MaxNodes == 1 || hit == Cell) return new(new ObservedTree(window, [hit], true, null));
+                // The element and what is under it, numbered from it.
+                var under = new List<ObservedNode> { hit };
+                foreach (var n in nodes) if (n.Parent is { } parent && under.Any(u => u.Index == parent)) under.Add(n);
+                var at = under.Select((n, i) => (n.Index, i)).ToDictionary(x => x.Index, x => x.i);
+                return new(new ObservedTree(window, [.. under.Select((n, i) => n with { Index = i, Parent = i == 0 ? null : at[n.Parent!.Value] })], true, null));
             }
             return new(new ObservedTree(window, nodes, true, null));
         }
@@ -689,6 +700,7 @@ public sealed class ActRunnerTests
             if (id == "cell" && request.Action == AccessibleAction.Focus) Focus = Cell;
             if (SignalOnPerform) _feed.Publish(new ChangeSignal(EventKind.StructureChanged, 7, "test", DateTimeOffset.UtcNow));
             if (NoEffect.Contains(id)) return new(new Outcome(Delivery.DeliveredUnverified, ActionEffect.SuspectedNoop, "fake." + token, []));
+            if (Refuses.Contains($"{id}:{token}")) return new(Outcome.Refused(RefusalCode.ActionUnsupported, "fake." + token));
             if (request.Action == AccessibleAction.SetValue) Values[id] = request.Value ?? "";
             return new(request.Action is AccessibleAction.Press or AccessibleAction.Focus
                 ? new Outcome(Delivery.DeliveredUnverified, ActionEffect.Unverifiable, "fake." + token, [])
@@ -702,6 +714,7 @@ public sealed class ActRunnerTests
                 case TextInput t:
                     if (t.Field is null) { Sent.Add("text@"); break; }
                     if (t.Field.NativeId == "cell") { Values["editor"] = t.Text; Focus = Editor; break; }
+                    if (OnText?.Invoke(t.Field.NativeId, t.Text) is { } taken) { Values[t.Field.NativeId] = taken; Sent.Add($"text@{t.Field.NativeId}"); break; }
                     Values[t.Field.NativeId] = Values.GetValueOrDefault(t.Field.NativeId, "") + (Transform?.Invoke(t.Text) ?? t.Text);
                     Sent.Add($"text@{t.Field.NativeId}");
                     break;
@@ -722,7 +735,9 @@ public sealed class ActRunnerTests
         }
 
         public ValueTask<IReadOnlyDictionary<Property, Evidence<string>>> ReadPropertiesAsync(LiveElement element, IReadOnlyCollection<Property> properties, Deadline deadline, CancellationToken ct = default) =>
-            new(properties.ToDictionary(p => p, p => p == Property.Value && Values.TryGetValue(element.Identity.NativeId, out var v) ? Evidence<string>.Known(v) : Evidence<string>.Absent()));
+            new(properties.ToDictionary(p => p, p => p == Property.Value && Values.TryGetValue(element.Identity.NativeId, out var v) ? Evidence<string>.Known(v)
+                : p == Property.Range && Ranges.TryGetValue(element.Identity.NativeId, out var r) ? Evidence<string>.Known(r)
+                : p == Property.Name && Of(element.Identity.Window).FirstOrDefault(n => n.Identity.NativeId == element.Identity.NativeId) is { } named ? named.Name : Evidence<string>.Absent()));
 
         public ValueTask<Evidence<ObservedNode>> CellAsync(LiveElement table, TableCellAddress cell, Deadline deadline, CancellationToken ct = default) =>
             new(CellAt == (cell.Row, cell.Column) ? Evidence<ObservedNode>.Known(Cell) : Evidence<ObservedNode>.Absent("no such cell"));

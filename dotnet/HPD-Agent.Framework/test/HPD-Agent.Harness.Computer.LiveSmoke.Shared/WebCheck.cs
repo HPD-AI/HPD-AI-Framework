@@ -55,6 +55,12 @@ internal static class WebCheck
             await app.UseAsync("pressing an option of an open dropdown", "region South", new ActExpand { Find = AppCheck.Find("combobox", "Region") }, new ActPress { Find = AppCheck.Find("menuitem", "South") });
             app.Check(await app.OneAsync("combobox", "Region") is { } box && !box.States.Contains("expanded"), "the dropdown is closed again", string.Join(", ", (await app.OneAsync("combobox", "Region"))?.States ?? ["not found"]));
             app.Check((await app.OneAsync("combobox", "Region"))?.Value == "South", "a dropdown's value is its chosen option", (await app.OneAsync("combobox", "Region"))?.Value ?? "none");
+            await app.UseAsync("choosing an option by its name", "region North", new ActSelect { Find = AppCheck.Find("combobox", "Region"), Option = "North" });
+            var none = await app.Act(new ActSelect { Find = AppCheck.Find("combobox", "Region"), Option = "Nowhere" });
+            app.Check(none.Steps.FirstOrDefault()?.Error is { Code: "option_not_found" } e && e.Message.Contains("South", StringComparison.Ordinal), "an option that is not there is refused with the names", AppCheck.Show(none));
+            await app.UseAsync("choosing in a dropdown the page draws itself", "country Norway", new ActSelect { Find = new ActQuery { Name = "Country" }, Option = "Norway" });
+            await app.UseAsync("setting a date", "delivery 2027-03-14", new ActSetValue { Find = AppCheck.Find("textbox", "Delivery"), Value = "2027-03-14" });
+            await app.UseAsync("setting a time", "alarm 14:05", new ActSetValue { Find = AppCheck.Find("textbox", "Alarm"), Value = "14:05" });
             await app.UseAsync("typing into a field", "city Oslo", new ActType { Find = AppCheck.Find("textbox", "City"), Text = "Oslo" }, new ActKeys { Keys = "tab" });
             // Chrome lets nobody set a field through accessibility on Linux: the refusal has to name the way that works.
             var set = await app.Act(new ActSetValue { Find = AppCheck.Find("textbox", "City"), Value = "Rome" });

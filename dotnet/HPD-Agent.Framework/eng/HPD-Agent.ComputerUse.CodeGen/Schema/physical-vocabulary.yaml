@@ -732,6 +732,32 @@ act:
     search_ms: 700     # one walk over the directories the app can write
     source: "Measured 2026-12-22 (ledger O122 to O124): Mousepad, GNOME Text Editor, LibreOffice and Kate write the title's file 0.04 to 0.6 s after the step"
 
+  choices:
+    rules:
+      - "An option is chosen by its name on what holds it: a dropdown, a menu button that opens a list, a list. The list is opened only when the option is not in the tree while it is closed, and closed again when nothing was chosen."
+      - "A list can open outside its dropdown (a web page's own list, a popup window): only options that were not there before it opened count."
+      - "What proves the choice is the dropdown itself, showing the option. The option is usually gone by then."
+      - "A name matches exactly; without an exact match, a single one that differs only in case."
+    option_roles: [option, listitem, menuitem, radio, treeitem, tab, row, cell]
+    popup_roles: [option, listitem, menuitem, radio, treeitem]   # what a list that opened may hold; a page's other rows and tabs are not options
+    appear_ms: 1500
+    names_shown: 20
+  date_parts:
+    rules:
+      - "A date or time field made of number parts is set part by part from an ISO value (2027-03-14, 2027-03-14T14:30, 14:30, 2027-03): the parts are told apart by the range each one reports, since their labels are in the user's language and their order is the locale's."
+      - "A part takes the first kind below, in this order, that its largest value fits and that no earlier part took. month counts only in a field that has a year or a day."
+      - "Refused, nothing typed: a part that fits no kind, a value that lacks a part the field has, or date parts that are not next to each other (then month and hour cannot be told apart)."
+      - "Typed in the order year, month, day, so that a field that checks the day against the month never sees a wrong pair. Every part is read back at the end, as numbers: 03 is 3."
+    kinds:   # the largest value a part of this kind reports
+      year:     [1000, 999999]
+      day:      [28, 31]
+      hour_24:  [23, 24]
+      month:    [11, 12]
+      hour_12:  [11, 12]
+      minute:   [59, 59]
+      second:   [59, 59]
+      meridiem: [1, 2]
+
 refusals:
   policy_denied:          { meaning: "The route needs an effect the policy does not allow; nothing sent." }
   background_unavailable: { meaning: "No background route reaches this target; foreground needs approval." }
@@ -772,6 +798,7 @@ refusals:
   replay_unknown:         { meaning: "This call was seen before and its result is gone; its input may have run. Observe first." }
   no_change:              { meaning: "A settle wait saw nothing change after the previous step." }
   wait_timeout:           { meaning: "A wait's condition did not hold within its timeout; the steps after it were not sent." }
+  option_not_found:       { meaning: "The list holds no option of that name; the names it has are listed. Nothing was chosen, and a list that was opened is closed again." }
 
 # ---------------------------------------------------------------------------
 # Timing defaults (tunable; measured reasons where the reference gives one)

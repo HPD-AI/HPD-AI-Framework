@@ -121,6 +121,8 @@ internal static class ActRunner
 
         switch (step)
         {
+            case ActSelect { Option: { } named } when string.IsNullOrWhiteSpace(named):
+                return new("invalid_argument", "option is the option's name; leave it out to select the target itself.");
             case ActSetValue { Value: null }:
                 return new("invalid_argument", "setValue needs a value.");
             case ActScroll s:
@@ -492,7 +494,18 @@ internal static class ActRunner
             var (live, id, fail) = await TargetAsync(step, p, route, ct).ConfigureAwait(false);
             if (fail is not null) return fail;
             Outcome outcome;
-            if (step is ActScroll scroll)
+            var described = step is ActSelect { Option: not null } or ActSetValue ? await Choices.NodeAsync(host.A11y, id!, deadline, ct).ConfigureAwait(false) : null;
+            if (step is ActSelect { Option: { } option })
+            {
+                outcome = described is null ? Outcome.Refused(RefusalCode.StaleElement, route, "The element could not be read again; observe again.")
+                    : ChoiceRules.OptionRoles.Contains(described.Role.Role) && described.Name.ValueOr("").Trim() == option.Trim()
+                    ? await SelectItselfAsync(live!, id!, ct).ConfigureAwait(false) // the option itself was the target
+                    : await Choices.SelectAsync(host.A11y, host.Input, live!, described, option, host.Settings.Allowed, deadline, ct).ConfigureAwait(false);
+            }
+            else if (step is ActSetValue { Value: var iso } && described?.Role.Role != Role.SpinButton && DateFields.Parse(iso) is { } when
+                && await DateAsync(id!, iso, when, ct).ConfigureAwait(false) is { } dated)
+                outcome = dated;
+            else if (step is ActScroll scroll)
             {
                 outcome = null!;
                 for (var n = 0; n < scroll.Amount; n++)
@@ -506,10 +519,10 @@ internal static class ActRunner
                 var value = step is ActSetValue set ? set.Value : null;
                 outcome = await host.A11y.PerformAsync(live!, new AccessibleActionRequest(action, value), deadline, CancellationToken.None).ConfigureAwait(false);
             }
-            if (step is ActSelect && outcome.Refusal == RefusalCode.ActionUnsupported && host.Input is { } input)
-                outcome = await DropdownKeys.SelectAsync(host.A11y, input, id!, host.Settings.Allowed, deadline, ct).ConfigureAwait(false) ?? outcome;
-            if (step is ActSetValue && outcome.Refusal == RefusalCode.ActionUnsupported)
-                outcome = outcome with { Hint = $"{outcome.Hint} If it is a text field that can be edited, type into it with mode replace.".Trim() };
+            if (step is ActSelect { Option: null } && outcome.Refusal == RefusalCode.ActionUnsupported)
+                outcome = await SelectWithKeysAsync(id!, outcome, ct).ConfigureAwait(false);
+            if (step is ActSetValue wanted && described is not null && outcome.Route != DateFields.Route)
+                outcome = await SetOtherwiseAsync(live!, described, wanted.Value, outcome, ct).ConfigureAwait(false);
             if (outcome.Refusal == RefusalCode.ElementDisabled && await ReasonAsync(live!, ct).ConfigureAwait(false) is { } reason)
                 outcome = outcome with { Hint = $"The element is disabled; nothing sent. The app says about it: \"{reason}\". If that rules out what was asked, stop and say so." };
             // set_value ends the edit with the field's own gesture and proves the app took the value.
@@ -519,6 +532,87 @@ internal static class ActRunner
             // check and uncheck are composites: proven by "on" flipping.
             var proof = ActionReadback.For(action)?.Proof ?? ReadbackProof.StateFlips;
             return new(outcome, proof, _refs.Element(id!), id!.Window);
+        }
+
+        private async Task<Outcome> SelectItselfAsync(LiveElement live, ElementIdentity id, CancellationToken ct)
+        {
+            var o = await host.A11y.PerformAsync(live, new AccessibleActionRequest(AccessibleAction.Select), deadline, CancellationToken.None).ConfigureAwait(false);
+            return o.Refusal == RefusalCode.ActionUnsupported ? await SelectWithKeysAsync(id, o, ct).ConfigureAwait(false) : o;
+        }
+
+        private async Task<Outcome> SelectWithKeysAsync(ElementIdentity id, Outcome refused, CancellationToken ct)
+        {
+            if (host.Input is { } input && await DropdownKeys.SelectAsync(host.A11y, input, id, host.Settings.Allowed, deadline, ct).ConfigureAwait(false) is { } keyed) return keyed;
+            return await Choices.NodeAsync(host.A11y, id, deadline, ct).ConfigureAwait(false) is { } node && Choices.IsDropdown(node)
+                ? refused with { Hint = "This is the dropdown itself: give the option's name in option." } : refused;
+        }
+
+        /// <summary>
+        /// What a set_value that accessibility did not carry out still can be: a number typed into a number part, an option
+        /// of a dropdown. Else the refusal says which way works.
+        /// </summary>
+        private async Task<Outcome> SetOtherwiseAsync(LiveElement live, ObservedNode field, string value, Outcome set, CancellationToken ct)
+        {
+            var unsupported = set.Refusal == RefusalCode.ActionUnsupported;
+            if (field.Role.Role == Role.SpinButton && (unsupported || set.Effect == ActionEffect.SuspectedNoop) && value.Length > 0 && host.Input is not null)
+            {
+                var typed = await TypeNumberAsync(field.Identity, value).ConfigureAwait(false);
+                return typed.Effect == ActionEffect.Refused ? set with { Hint = $"{set.Hint} Typing it was refused too: {typed.Hint}".Trim() } : typed;
+            }
+            if (!unsupported) return set;
+            if (Choices.IsDropdown(field)) return await Choices.SelectAsync(host.A11y, host.Input, live, field, value, host.Settings.Allowed, deadline, ct).ConfigureAwait(false);
+            return await DateSlotsAsync(field.Identity, ct).ConfigureAwait(false) is not null
+                ? set with { Hint = $"This is a date or time field. {DateFields.Format}" }
+                : set with { Hint = $"{set.Hint} If it is a text field that can be edited, type into it with mode replace.".Trim() };
+        }
+
+        /// <summary>The parts of a date or time field; null when the element is none.</summary>
+        private async Task<List<DateFields.Slot>?> DateSlotsAsync(ElementIdentity field, CancellationToken ct)
+        {
+            var parts = new List<(ObservedNode, string?)>();
+            foreach (var node in await DateFields.PartsAsync(host.A11y, field, deadline, ct).ConfigureAwait(false))
+            {
+                if (!node.Properties.TryGetValue(Property.Range, out var range) || !range.IsKnown)
+                    range = await host.A11y.ResolveAsync(node.Identity, deadline, ct).ConfigureAwait(false) is { IsKnown: true } live
+                        ? (await host.A11y.ReadPropertiesAsync(live.Value!, [Property.Range], deadline, ct).ConfigureAwait(false))[Property.Range] : Evidence<string>.Absent();
+                parts.Add((node, range.IsKnown ? range.Value : null));
+            }
+            return DateFields.Read(parts);
+        }
+
+        /// <summary>Sets a date or time field part by part; null when the element is no such field.</summary>
+        private async Task<Outcome?> DateAsync(ElementIdentity field, string value, DateFields.When when, CancellationToken ct)
+        {
+            if (await DateSlotsAsync(field, ct).ConfigureAwait(false) is not { } slots) return null;
+            if (DateFields.Plan(slots, when, out var why) is not { } plan)
+                return Outcome.Refused(RefusalCode.ActionUnsupported, DateFields.Route, $"{value} does not fit: {why}; nothing typed. {DateFields.Format}");
+            if (host.Input is null) return Outcome.Refused(RefusalCode.ActionUnsupported, DateFields.Route, "This desktop's helper offers no input backend.");
+            return await DateFields.SetAsync(host.A11y, plan, value.Trim(), TypeNumberAsync, async part =>
+            {
+                var (_, unfocused) = await FocusedPartAsync(part).ConfigureAwait(false);
+                return unfocused ?? await host.Input.SendAsync(new KeyChordInput([], Key.Up) { Field = part }, part.Window, host.Settings.Allowed, deadline, CancellationToken.None).ConfigureAwait(false);
+            }, deadline, ct).ConfigureAwait(false);
+        }
+
+        private async Task<(LiveElement? Live, Outcome? Refused)> FocusedPartAsync(ElementIdentity part)
+        {
+            var live = await host.A11y.ResolveAsync(part, deadline, CancellationToken.None).ConfigureAwait(false);
+            if (!live.IsKnown) return (null, Outcome.Refused(RefusalCode.StaleElement, DateFields.Route, $"A part of the field could not be found again ({live.Reason})."));
+            return await FocusFirstAsync(live.Value!, part, DateFields.Route).ConfigureAwait(false) is { } unfocused ? (null, unfocused.Outcome) : (live.Value, null);
+        }
+
+        /// <summary>
+        /// Types a number into a number field. One whose text can be emptied is replaced; a part of a date can not, and
+        /// replaces its number itself as digits arrive.
+        /// </summary>
+        private async Task<Outcome> TypeNumberAsync(ElementIdentity part, string number)
+        {
+            var (live, refused) = await FocusedPartAsync(part).ConfigureAwait(false);
+            if (refused is not null) return refused;
+            var o = await TextTyping.TypeAsync(host.Input!, host.A11y, live!, part.Window, number, host.Settings.Allowed, deadline, CancellationToken.None, TypingMode.Replace).ConfigureAwait(false);
+            if (o is { Refusal: RefusalCode.ActionUnsupported, Delivery: Delivery.NotDelivered })
+                o = await TextTyping.TypeAsync(host.Input!, host.A11y, live!, part.Window, number, host.Settings.Allowed, deadline, CancellationToken.None).ConfigureAwait(false);
+            return o with { Committed = o.Committed ?? CommitState.Unproven };
         }
 
         /// <summary>What the app itself says about an element (its tooltip or description): often why it is disabled.</summary>
@@ -539,6 +633,10 @@ internal static class ActRunner
             {
                 var (l, i, fail) = await TargetAsync(step, p, "type", ct).ConfigureAwait(false);
                 if (fail is not null) return fail;
+                // A date field has no text of its own: what is typed lands in one of its parts, in the locale's order.
+                if (await Choices.NodeAsync(host.A11y, i!, deadline, ct).ConfigureAwait(false) is { Role: { Role: Role.TextBox, Variant: "date" or "time" } } && await DateSlotsAsync(i!, ct).ConfigureAwait(false) is not null)
+                    return new(DateFields.Parse(step.Text) is { } when && await DateAsync(i!, step.Text, when, ct).ConfigureAwait(false) is { } dated ? dated
+                        : Outcome.Refused(RefusalCode.ActionUnsupported, "type", $"This is a date or time field: use setValue. {DateFields.Format} Nothing typed."), ReadbackProof.ValueEquals, _refs.Element(i!), i!.Window);
                 // Input routes deliver to the focused control: the field gets focus first (nothing is sent when it has it).
                 if (await FocusFirstAsync(l!, i!, "type").ConfigureAwait(false) is { } unfocused) return unfocused;
                 (live, id) = (l!, i!);

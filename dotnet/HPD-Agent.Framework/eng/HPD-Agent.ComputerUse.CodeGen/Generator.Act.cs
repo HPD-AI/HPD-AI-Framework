@@ -118,6 +118,8 @@ internal sealed partial class Generator
         b.Append("    public const bool SettleStillChangingPasses = ").Append(wait.Str("settle_still_changing") == "passes_with_note" ? "true" : "false").AppendLine(";\n}\n");
         CommitRules(b);
         SaveRules(b, act.Map("saves")!);
+        ChoiceRules(b, act.Map("choices")!);
+        DatePartRules(b, act.Map("date_parts")!.Map("kinds")!);
         return b.ToString();
     }
 
@@ -145,6 +147,35 @@ internal sealed partial class Generator
         })
             b.Append("    /// <summary>").Append(doc).AppendLine("</summary>").Append("    public const int ").Append(Pascal(key)).Append(" = ").Append(Int(saves, key)).AppendLine(";");
         b.AppendLine("}\n");
+    }
+
+    private void ChoiceRules(StringBuilder b, YamlNode choices)
+    {
+        var roles = _a11y.Map("roles")!.Entries().Select(e => e.Key).ToHashSet(StringComparer.Ordinal);
+        string Set(string key) => string.Join(", ", choices.List(key).Select(r => roles.Contains(r) ? "Role." + Pascal(r) : throw new InvalidOperationException($"act.choices.{key}: '{r}' is not a role")));
+        b.AppendLine("/// <summary>How an option is chosen by its name (physical-vocabulary.yaml <c>act.choices</c>).</summary>");
+        b.AppendLine("public static partial class ChoiceRules\n{");
+        b.AppendLine("    /// <summary>What an element can hold as its options.</summary>");
+        b.Append("    public static readonly HashSet<Role> OptionRoles = [").Append(Set("option_roles")).AppendLine("];\n");
+        b.AppendLine("    /// <summary>What counts as an option in a list that opened outside its dropdown.</summary>");
+        b.Append("    public static readonly HashSet<Role> PopupRoles = [").Append(Set("popup_roles")).AppendLine("];\n");
+        b.AppendLine("    /// <summary>How long an opened list has to show its options, and a dropdown to show the chosen one.</summary>");
+        b.Append("    public const int AppearMs = ").Append(Int(choices, "appear_ms")).AppendLine(";");
+        b.AppendLine("    /// <summary>How many of the options are named when the wanted one is not there.</summary>");
+        b.Append("    public const int NamesShown = ").Append(Int(choices, "names_shown")).AppendLine(";\n}\n");
+    }
+
+    private static void DatePartRules(StringBuilder b, YamlNode kinds)
+    {
+        var all = kinds.Entries().ToList();
+        b.AppendLine("/// <summary>A number part of a date or time field.</summary>");
+        b.Append("public enum DatePart { ").Append(string.Join(", ", all.Select(k => Pascal(k.Key)))).AppendLine(" }\n");
+        b.AppendLine("/// <summary>The parts of a date field by the largest value each reports, tried in order (physical-vocabulary.yaml <c>act.date_parts</c>).</summary>");
+        b.AppendLine("public static partial class DatePartRules\n{");
+        b.AppendLine("    public static readonly (DatePart Part, double Least, double Most)[] Kinds =\n    [");
+        foreach (var kind in all)
+            b.Append("        (DatePart.").Append(Pascal(kind.Key)).Append(", ").Append(string.Join(", ", kinds.List(kind.Key)!)).AppendLine("),");
+        b.AppendLine("    ];\n}\n");
     }
 
     private static string Int(YamlNode n, string key) =>

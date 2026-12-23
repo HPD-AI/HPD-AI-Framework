@@ -162,7 +162,8 @@ public static class TextTyping
         var before = await ValueAsync(accessibility, field, deadline, ct).ConfigureAwait(false);
         var secure = before.IsAbsent && before.Reason == TextOperations.SecureReason;
         var cleared = false;
-        bool? opensEditor = null;
+        bool? opensEditor = null, number = null;
+        var sameNumber = false;
         if (mode == TypingMode.Replace && !(before.IsKnown && before.Value!.Length == 0))
         {
             // A cell that cannot be cleared is replaced by typing into it: the editor's whole text is compared.
@@ -191,6 +192,7 @@ public static class TextTyping
             // can be anywhere). Without a reading from before, insert can only look for the text in the value.
             inserted = !after.IsKnown ? null : mode == TypingMode.Replace ? after.Value! : before.IsKnown ? Typed(before.Value!, after.Value!) : null;
             if (after.IsKnown && Holds()) break;
+            if (sameNumber = await SameNumberAsync().ConfigureAwait(false)) break;
             if (await OpensEditorAsync().ConfigureAwait(false))
             {
                 editor = await EditorTextAsync(accessibility, field.Identity, deadline, ct).ConfigureAwait(false);
@@ -215,7 +217,11 @@ public static class TextTyping
         async ValueTask<bool> OpensEditorAsync() => opensEditor ??= await RoleOfAsync(accessibility, field.Identity, deadline, ct).ConfigureAwait(false) is { } role && TypingRules.OpensEditor.Contains(role);
         string Typed(string old, string now) => Inserted(old, now) is var plain && (kept is null || plain == text) ? plain
             : Inserted(kept, now) is var over && (over == text || now != old) ? over : "";
-        bool Holds() => inserted is null ? after.Value!.Contains(text, StringComparison.Ordinal) : inserted == text;
+        // A number field shows the number, not the digits typed: 03 is 3.
+        async ValueTask<bool> SameNumberAsync() => after.IsKnown && double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out var typed)
+            && double.TryParse(after.Value, NumberStyles.Float, CultureInfo.InvariantCulture, out var shown) && typed == shown
+            && (number ??= await RoleOfAsync(accessibility, field.Identity, deadline, ct).ConfigureAwait(false) == Role.SpinButton) == true;
+        bool Holds() => sameNumber || (inserted is null ? after.Value!.Contains(text, StringComparison.Ordinal) : inserted == text);
         if (!after.IsKnown)
             return sent with { Effect = ActionEffect.Unverifiable, Typing = TypingOutcome.Unverifiable, Hint = $"field unreadable after typing ({after.Reason})" };
         if (Holds())
@@ -225,7 +231,7 @@ public static class TextTyping
                 Effect = ActionEffect.Confirmed,
                 Typing = TypingOutcome.Confirmed,
                 Count = new PartialCount(total, total),
-                Evidence = [new EvidenceItem("field_readback", $"the field holds the {total} typed code points")],
+                Evidence = [new EvidenceItem("field_readback", sameNumber ? $"the field reads {after.Value}" : $"the field holds the {total} typed code points")],
                 Hint = null,
             };
         if (inserted is null || inserted.Length == 0)

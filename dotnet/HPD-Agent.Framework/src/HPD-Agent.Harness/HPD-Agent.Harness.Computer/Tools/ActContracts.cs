@@ -106,13 +106,18 @@ public abstract record ActElementStep : ActStep
 [Description("Makes the element unchecked; nothing is sent when it already is.")] public sealed record ActUncheck : ActElementStep;
 [Description("Expands a tree item, combobox or disclosure.")] public sealed record ActExpand : ActElementStep;
 [Description("Collapses a tree item, combobox or disclosure.")] public sealed record ActCollapse : ActElementStep;
-[Description("Selects a list item, tab, row or option.")] public sealed record ActSelect : ActElementStep;
+[Description("Selects a list item, tab, row or option; or, on the dropdown or list itself, the option you name.")]
+public sealed record ActSelect : ActElementStep
+{
+    [Description("The option's name, when the target is the dropdown or list that holds it. No need to open it first.")] public string? Option { get; init; }
+}
+
 [Description("Gives the element keyboard focus.")] public sealed record ActFocus : ActElementStep;
 [Description("Steps a slider or spin button up.")] public sealed record ActIncrement : ActElementStep;
 [Description("Steps a slider or spin button down.")] public sealed record ActDecrement : ActElementStep;
 [Description("Scrolls the element's parents until it is in view.")] public sealed record ActScrollIntoView : ActElementStep;
 
-[Description("Sets the element's value through accessibility (no typing).")]
+[Description("Sets the element's value: text, a slider, a number; a date or time field as 2027-03-14, 14:30 or 2027-03-14T14:30.")]
 public sealed record ActSetValue : ActElementStep
 {
     [Description("The value to set.")] public required string Value { get; init; }
