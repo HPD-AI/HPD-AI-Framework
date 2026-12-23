@@ -5,6 +5,7 @@ using HPD.ML.Abstractions;
 using HPD.ML.Core;
 using HPD.ML.LightGBM;
 using HPD.ML.LightGBM.Tests;
+using HPD.ML.Transforms;
 
 /// <summary>Models trained with the real LightGBM library, and how their trees are stored.</summary>
 public class LightGbmRoundTripTests
@@ -87,5 +88,43 @@ public class LightGbmRoundTripTests
 
         Assert.True(loaded.Ensemble.AveragesTrees);
         Assert.Equal(routes, loaded.Ensemble.Trees.Select(t => Assert.Single(t.MissingValues)));
+    }
+
+    /// <summary>The example of the package's README. City is a category, and Importance is not needed to predict.</summary>
+    [NativeFact]
+    public void PipelineWithACategoryAndWeights_PredictsTheSameAfterLoading()
+    {
+        string[] names = ["Paris", "Rome", "Oslo", "a city the pipeline does not know"];
+        var random = new Random(1);
+        var rows = Enumerable.Range(0, 600).Select(_ => (Age: random.Next(18, 80), Income: random.Next(20, 120), City: names[random.Next(4)])).ToArray();
+        var data = InMemoryDataHandle.FromColumns(
+            ("Age", rows.Select(r => r.Age).ToArray()),
+            ("Income", rows.Select(r => r.Income).ToArray()),
+            ("City", rows.Select(r => r.City).ToArray()),
+            ("Importance", rows.Select(r => 1f + r.Age % 2).ToArray()),
+            ("Left", rows.Select(r => r.City == "Rome" ? r.Age > 30 : r.Age > 60).ToArray()));
+
+        var cities = new Dictionary<string, int> { ["Paris"] = 0, ["Rome"] = 1, ["Oslo"] = 2 };
+        var learner = ILearner.Pipeline(
+            ITransform.ValueToKey("City", cities),
+            ITransform.Concatenate("Features", "Age", "Income", "City"),
+            ILearner.LightGbmBinaryClassification("Left", options: new LightGbmOptions
+            {
+                WeightColumn = "Importance",
+                CategoricalFeatureIndices = [2] // City
+            }));
+        var model = learner.Fit(data);
+        using var file = new MemoryStream();
+        new ZipSerializer().Save(model, SaveContent.All, new ZipFormat(), file);
+        file.Position = 0;
+        var loaded = new ZipSerializer().Load(new ZipFormat(), file);
+
+        foreach (var m in new[] { model, loaded })
+        {
+            Assert.True(m.PredictOne(("Age", 45), ("Income", 50), ("City", "Rome")).GetValue<bool>("PredictedLabel"));
+            Assert.False(m.PredictOne(("Age", 45), ("Income", 50), ("City", "Oslo")).GetValue<bool>("PredictedLabel"));
+        }
+        (string, object)[] unknown = [("Age", 45), ("Income", 50), ("City", "Lima")];
+        Assert.Equal(model.PredictOne(unknown).GetValue<float>("Score"), loaded.PredictOne(unknown).GetValue<float>("Score"));
     }
 }

@@ -12,13 +12,13 @@ internal sealed partial class NativeBooster : IDisposable
 
     private NativeBooster(SafeDatasetHandle data, SafeBoosterHandle booster) => (_data, _booster) = (data, booster);
 
-    /// <summary>Trains as LightGbmLearner does, with any extra LightGBM parameters and a weight column.</summary>
+    /// <summary>Trains as LightGbmLearner does, with any extra LightGBM parameters.</summary>
     public static NativeBooster Train(
-        IDataHandle train, LightGbmOptions options, string extraParameters = "", string? weightColumn = null)
+        IDataHandle train, LightGbmOptions options, string extraParameters = "")
     {
         string parameters = $"{options.ToParameterString()} {extraParameters}";
-        var data = DatasetBuilder.Build(train, "Features", "Label", weightColumn,
-            options.Objective == LightGbmObjective.Ranking ? "GroupId" : null, parameters);
+        var data = DatasetBuilder.Build(train, "Features", "Label", options.WeightColumn,
+            options.Objective == LightGbmObjective.Ranking ? options.GroupColumn : null, options.CategoricalFeatureIndices, parameters);
         NativeHelper.Check(LightGbmApi.BoosterCreate(data.Handle, parameters, out nint handle));
         var booster = new SafeBoosterHandle(handle);
         for (int i = 0; i < options.NumberOfIterations; i++)

@@ -33,3 +33,29 @@ var learner = ILearner.LightGbmRegression("Label", "Features", new LightGbmOptio
 var model = learner.Fit(data);
 var predictions = model.Apply(data);
 ```
+
+### Weights, groups and categories
+
+Set these in `LightGbmOptions`:
+
+| Option | Meaning |
+| --- | --- |
+| `WeightColumn` | How much each row counts. Weights are 0 or more. |
+| `GroupColumn` | Ranking only: the query a row belongs to (default `GroupId`). Rows of a group must follow each other. |
+| `CategoricalFeatureIndices` | The positions in the feature vector that hold a category code (0, 1, 2, ...) and not an amount. NaN and negative codes, such as the -1 that `ValueToKey` gives an unknown value, are missing. |
+
+```csharp
+var cities = new Dictionary<string, int> { ["Paris"] = 0, ["Rome"] = 1, ["Oslo"] = 2 };
+var learner = ILearner.Pipeline(
+    ITransform.ValueToKey("City", cities),
+    ITransform.Concatenate("Features", "Age", "Income", "City"),
+    ILearner.LightGbmBinaryClassification("Left", options: new LightGbmOptions
+    {
+        WeightColumn = "Importance",
+        CategoricalFeatureIndices = [2] // City
+    }));
+```
+
+Columns used only for training, such as weights and groups, are not needed to predict.
+
+Training cannot continue from an existing model: a `LearnerInput` with an `InitialModel` throws.

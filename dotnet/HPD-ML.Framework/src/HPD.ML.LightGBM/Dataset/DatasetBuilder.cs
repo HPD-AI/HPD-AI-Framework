@@ -16,12 +16,14 @@ internal static class DatasetBuilder
         string labelColumn,
         string? weightColumn,
         string? groupColumn,
+        IReadOnlyList<int>? categoricalFeatures,
         string parameterString,
         SafeDatasetHandle? reference = null,
         CancellationToken ct = default)
     {
         var (matrix, labels, weights, groups, nRows, nCols) =
             Materialize(data, featureColumn, labelColumn, weightColumn, groupColumn, ct);
+        CheckCategories(matrix, nCols, categoricalFeatures ?? [], featureColumn);
 
         if (reference is not null)
         {
@@ -83,6 +85,7 @@ internal static class DatasetBuilder
         var labelList = new List<float>();
         var weightList = weightColumn is not null ? new List<float>() : null;
         var groupList = groupColumn is not null ? new List<int>() : null;
+        var groups = new HashSet<object>();
 
         // Determine needed columns
         var columns = new List<string> { featureColumn, labelColumn };
@@ -110,13 +113,26 @@ internal static class DatasetBuilder
                     $"but the first row has {featureRows[0].Length}.");
 
             labelList.Add(row.GetValue<float>(labelColumn));
-            weightList?.Add(row.GetValue<float>(weightColumn!));
+
+            if (weightList is not null)
+            {
+                float weight = row.GetValue<float>(weightColumn!);
+                if (!(weight >= 0 && float.IsFinite(weight)))
+                    throw new InvalidOperationException(
+                        $"Row {weightList.Count} of the weight column '{weightColumn}' is {weight}. A weight must be 0 or more, and finite.");
+                weightList.Add(weight);
+            }
 
             if (groupList is not null)
             {
-                var group = row.GetValue<object>(groupColumn!);
-                if (lastGroup is null || !Equals(group, lastGroup))
+                var group = row.GetValue<object?>(groupColumn!) ?? throw new InvalidOperationException(
+                    $"Row {labelList.Count - 1} of the group column '{groupColumn}' has no value.");
+                if (!Equals(group, lastGroup))
                 {
+                    if (!groups.Add(group))
+                        throw new InvalidOperationException(
+                            $"The rows of group {group} in '{groupColumn}' do not follow each other: it starts again at " +
+                            $"row {labelList.Count - 1}. Sort the data by group.");
                     if (currentGroupSize > 0)
                         groupList.Add(currentGroupSize);
                     currentGroupSize = 1;
@@ -135,6 +151,8 @@ internal static class DatasetBuilder
         int nRows = featureRows.Count;
         if (nRows == 0)
             throw new InvalidOperationException("LightGBM cannot train or validate on data with no rows.");
+        if (weightList is not null && weightList.All(w => w == 0))
+            throw new InvalidOperationException($"Every weight in '{weightColumn}' is 0, so there is nothing to learn from.");
         int nCols = featureRows[0].Length;
 
         // Flatten to row-major
@@ -144,6 +162,29 @@ internal static class DatasetBuilder
 
         return (matrix, labelList.ToArray(), weightList?.ToArray(),
                 groupList?.ToArray(), nRows, nCols);
+    }
+
+    /// <summary>
+    /// LightGBM cuts fractions off, so that different values would become one category. It takes negative ones as missing.
+    /// </summary>
+    private static void CheckCategories(float[] matrix, int nCols, IReadOnlyList<int> categoricalFeatures, string featureColumn)
+    {
+        const float largest = 1 << 24; // above this, float cannot hold every whole number
+
+        foreach (int feature in categoricalFeatures)
+        {
+            if (feature < 0 || feature >= nCols)
+                throw new InvalidOperationException(
+                    $"There is no categorical feature {feature}: '{featureColumn}' has {nCols} values per row, counted from 0.");
+            for (int i = feature; i < matrix.Length; i += nCols)
+            {
+                float value = matrix[i];
+                if (!float.IsNaN(value) && !(MathF.Abs(value) <= largest && value == MathF.Truncate(value)))
+                    throw new InvalidOperationException(
+                        $"Row {i / nCols} of '{featureColumn}' has {value} for categorical feature {feature}. " +
+                        "A category must be a whole number up to 16777216, or NaN or negative if it is missing.");
+            }
+        }
     }
 
     private static void SetFloatField(SafeDatasetHandle handle, string name, float[] values)

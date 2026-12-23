@@ -30,9 +30,19 @@ public sealed class LightGbmLearner : ILearner, IRequiresColumns
     public IObservable<ProgressEvent> Progress => _progress;
 
     IEnumerable<ColumnRequirement> IRequiresColumns.RequiredColumns
-        => _options.Objective == LightGbmObjective.Ranking
-            ? [new(_featureColumn, ColumnKind.Features), new(_labelColumn, ColumnKind.Number), new("GroupId")]
-            : [new(_featureColumn, ColumnKind.Features), new(_labelColumn, ColumnKind.Number)];
+    {
+        get
+        {
+            yield return new(_featureColumn, ColumnKind.Features);
+            yield return new(_labelColumn, ColumnKind.Number);
+            if (_options.WeightColumn is { } weight)
+                yield return new(weight, ColumnKind.Number);
+            if (GroupColumn is { } group)
+                yield return new(group);
+        }
+    }
+
+    private string? GroupColumn => _options.Objective == LightGbmObjective.Ranking ? _options.GroupColumn : null;
 
     public ISchema GetOutputSchema(ISchema inputSchema)
     {
@@ -48,10 +58,15 @@ public sealed class LightGbmLearner : ILearner, IRequiresColumns
     /// Trains with the native library. With <see cref="LightGbmOptions.EarlyStoppingRounds"/> and validation
     /// data, the model is the one of the round with the best validation metric.
     /// </summary>
+    /// <exception cref="NotSupportedException">There is an InitialModel.</exception>
     public IModel Fit(LearnerInput input) => Fit(input, CancellationToken.None);
 
     private IModel Fit(LearnerInput input, CancellationToken ct)
     {
+        if (input.InitialModel is not null)
+            throw new NotSupportedException(
+                "LightGBM training cannot continue from an InitialModel. Train on all the data without one.");
+
         NativeHelper.EnsureLibraryLoads();
 
         var paramString = _options.ToParameterString();
@@ -59,9 +74,7 @@ public sealed class LightGbmLearner : ILearner, IRequiresColumns
         // ── Build native datasets ──
         using var trainDataset = DatasetBuilder.Build(
             input.TrainData, _featureColumn, _labelColumn,
-            weightColumn: null,
-            groupColumn: _options.Objective == LightGbmObjective.Ranking ? "GroupId" : null,
-            paramString,
+            _options.WeightColumn, GroupColumn, _options.CategoricalFeatureIndices, paramString,
             ct: ct);
 
         SafeDatasetHandle? validDataset = null;
@@ -69,9 +82,7 @@ public sealed class LightGbmLearner : ILearner, IRequiresColumns
         {
             validDataset = DatasetBuilder.Build(
                 input.ValidationData, _featureColumn, _labelColumn,
-                weightColumn: null,
-                groupColumn: _options.Objective == LightGbmObjective.Ranking ? "GroupId" : null,
-                paramString,
+                _options.WeightColumn, GroupColumn, _options.CategoricalFeatureIndices, paramString,
                 reference: trainDataset,
                 ct: ct);
         }

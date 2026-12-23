@@ -85,15 +85,16 @@ public class NativeParityTests
         Assert.Equal(labelOfMissing, ensemble.Score([0.1f, float.NaN, 0.3f, 7])[0], 0.1);
     }
 
-    /// <summary>LightGbmOptions cannot mark a categorical feature, but the trees and the parser support them.</summary>
     [NativeTheory]
     [InlineData(LightGbmObjective.Regression)]
     [InlineData(LightGbmObjective.Binary)]
     [InlineData(LightGbmObjective.Multiclass)]
     public void CategoricalSplits(LightGbmObjective objective)
     {
-        var ensemble = AssertParity(TrainingData.Create(objective, rows: 800), TrainingData.Options(objective),
-            "categorical_feature=3 min_data_per_group=1 cat_smooth=1 cat_l2=0");
+        var ensemble = AssertParity(TrainingData.Create(objective, rows: 800), TrainingData.Options(objective) with
+        {
+            CategoricalFeatureIndices = [3], MinDataPerCategoricalGroup = 1, CategoricalSmoothing = 1, CategoricalL2Regularization = 0
+        });
         Assert.Contains(ensemble.Trees, t => t.IsCategoricalSplit.Contains(true) && t.IsCategoricalSplit.Contains(false));
         // Bit 31 of the first word, and the second word.
         Assert.Contains(ensemble.Trees, t => t.CategoricalValues.Any(v => v?.Contains(31) == true));
@@ -124,16 +125,16 @@ public class NativeParityTests
         var data = TrainingData.Create(LightGbmObjective.Regression);
         var options = TrainingData.Options(LightGbmObjective.Regression);
         using var plain = NativeBooster.Train(data, options);
-        using var weighted = NativeBooster.Train(data, options, weightColumn: "Weight");
+        using var weighted = NativeBooster.Train(data, options with { WeightColumn = "Weight" });
 
         float[][] rows = TrainingData.Features(50, 3);
         Assert.NotEqual(plain.Predict(rows, raw: true), weighted.Predict(rows, raw: true));
         AssertParity(weighted);
     }
 
-    private static TreeEnsemble AssertParity(IDataHandle data, LightGbmOptions options, string extraParameters = "")
+    private static TreeEnsemble AssertParity(IDataHandle data, LightGbmOptions options)
     {
-        using var booster = NativeBooster.Train(data, options, extraParameters);
+        using var booster = NativeBooster.Train(data, options);
         return AssertParity(booster);
     }
 

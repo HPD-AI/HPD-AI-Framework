@@ -47,6 +47,8 @@ public class RequiredColumnsTests
         (new LightGbmLearner("Target", "Inputs"), [("Inputs", "Text"), ("Target", "Text")]),
         (new LightGbmLearner("Target", "Inputs", new LightGbmOptions { Objective = LightGbmObjective.Ranking }),
             [("Inputs", "Text"), ("Target", "Text"), ("GroupId", null)]),
+        (new LightGbmLearner("Target", "Inputs", new LightGbmOptions { Objective = LightGbmObjective.Ranking, GroupColumn = "Key", WeightColumn = "X" }),
+            [("Inputs", "Text"), ("Target", "Text"), ("Key", null), ("X", "Text")]),
         (new SsaAnomalyLearner("X"), [("X", "Text")]),
         (new SsaForecastingLearner("X"), [("X", "Text")]),
         (new ScanTransformAdapter<IidAnomalyState>(new IidSpikeDetector("X")), [("X", "Text")]),
