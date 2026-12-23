@@ -2695,13 +2695,19 @@ public sealed partial class SipInviteSession : IAsyncDisposable, ISipDialogHandl
     private async ValueTask HandleByeAsync(SipDialog target, ISipServerTransaction transaction, CancellationToken token)
     {
         SipRequest bye = transaction.Request;
-        await RespondAsync(target, transaction, 200, SipSessionRequestKind.Bye, null, token).ConfigureAwait(false);
         if (Role == SipRole.Uac && !ReferenceEquals(target, Dialog))
         {
             // BYE in one early dialog of ours ends that fork only.
+            await RespondAsync(target, transaction, 200, SipSessionRequestKind.Bye, null, token).ConfigureAwait(false);
             target.Terminate(SipDialogTerminationReason.Ended);
             return;
         }
+
+        // Recorded before the 200: once the peer has it, this session says the peer ended it (Termination), even to a
+        // local end that is asked for before the session has finished terminating.
+        var end = new SipSessionTermination(SipSessionEndCause.RemoteBye, SipSessionEndedBy.Remote) { Reason = ReasonOf(bye), Request = bye };
+        Volatile.Write(ref termination, end);
+        await RespondAsync(target, transaction, 200, SipSessionRequestKind.Bye, null, token).ConfigureAwait(false);
 
         if (Role == SipRole.Uas && !finalSent)
         {
@@ -2716,7 +2722,7 @@ public sealed partial class SipInviteSession : IAsyncDisposable, ISipDialogHandl
         }
 
         EndInviteUsage(target);
-        Terminate(new SipSessionTermination(SipSessionEndCause.RemoteBye, SipSessionEndedBy.Remote) { Reason = ReasonOf(bye), Request = bye });
+        Terminate(end);
     }
 
     private async ValueTask HandleReinviteAsync(SipDialog target, ISipServerTransaction transaction, CancellationToken token)

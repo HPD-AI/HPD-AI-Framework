@@ -336,7 +336,7 @@ public sealed partial class SipEndpoint : IAsyncDisposable, ICallDialer
         var ending = new Task[own.Length];
         for (int i = 0; i < own.Length; i++)
         {
-            ending[i] = own[i].Call.HangUpAsync(CallEnd.HostStopped).AsTask();
+            ending[i] = EndCallAsync(own[i].Call);
         }
 
         try
@@ -348,6 +348,13 @@ public sealed partial class SipEndpoint : IAsyncDisposable, ICallDialer
         {
             SipEndpointLog.CallsEndedUncleanly(logger, exception, name);
         }
+    }
+
+    // Ended, and reported by the host: a route stopped after this one then ends its calls after these have been reported.
+    private async Task EndCallAsync(SipCall call)
+    {
+        await call.HangUpAsync(CallEnd.HostStopped).ConfigureAwait(false);
+        await host.EndAsync(call.Id, CallEnd.HostStopped).ConfigureAwait(false);
     }
 
     private async Task DisposeQuietlyAsync(ValueTask disposing, string what)

@@ -497,6 +497,47 @@ public sealed class CallHostTests
         Assert.Equal(0, host.ActiveCalls);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ACallAlreadyEnding_IsReportedBeforeEndAsyncAndDisposeReturn(bool dispose)
+    {
+        using var reporting = new ManualResetEventSlim();
+        using var release = new ManualResetEventSlim();
+        var host = new CallHost(
+            (call, ct) => Task.Delay(System.Threading.Timeout.Infinite, ct),
+            new CallHostOptions
+            {
+                CallEnded = _ =>
+                {
+                    reporting.Set();
+                    release.Wait(Timeout);
+                }
+            });
+        TestCall call = await host.AdmitAsync("c1", "test", _ => Task.FromResult(new TestCall("c1")));
+        call.Connect();
+
+        // The call ends on its own: the host frees its slot at once, and the report is still under way.
+        _ = call.HangUpAsync(CallEnd.RemoteHungUp).AsTask();
+        Assert.True(reporting.Wait(Timeout));
+        Assert.Equal(0, host.ActiveCalls);
+
+        Task waiting = dispose ? host.DisposeAsync().AsTask() : host.EndAsync("c1", CallEnd.HostStopped).AsTask();
+        Assert.False(waiting.IsCompleted);
+        release.Set();
+        await waiting.WaitAsync(Timeout);
+        Assert.Equal(CallEnd.RemoteHungUp, call.End);
+        await host.DisposeAsync();
+    }
+
+    [Fact]
+    public async Task HangingUpACallTheFarSideEnded_KeepsTheFarSidesReason()
+    {
+        var call = new TestCall("c1") { FarEnd = CallEnd.RemoteHungUp };
+        await call.HangUpAsync(CallEnd.HostStopped);
+        Assert.Equal(CallEnd.RemoteHungUp, call.End);
+    }
+
     [Fact]
     public async Task EndAsync_UsesTheGivenReason_AndDisposingTheHostStopsTheRest()
     {

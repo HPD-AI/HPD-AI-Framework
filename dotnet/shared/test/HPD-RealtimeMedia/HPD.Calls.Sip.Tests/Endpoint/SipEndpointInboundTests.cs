@@ -186,6 +186,24 @@ public sealed class SipEndpointInboundTests
     }
 
     [Fact]
+    public async Task HangingUpJustAfterThePeersByeWasAnswered_KeepsRemoteHungUp()
+    {
+        await using EndpointNode callee = await EndpointNode.StartAsync("callee", configure: o => o with { Trunks = [LoopbackInbound()] });
+        await using EndpointNode caller = await EndpointNode.StartAsync("caller", configure: o => o with { Trunks = [callee.TrunkTo()] });
+        SipCall outgoing = await caller.Endpoint.PlaceCallAsync(Dial("+15552220000"));
+        SipCall incoming = await callee.NextSipCallAsync();
+        await outgoing.WaitForConnectedAsync().WithTimeout();
+        await incoming.WaitForConnectedAsync().WithTimeout();
+
+        // Returns once the callee has answered the BYE, which it does only after its session has recorded it. Its call may
+        // not have acted on that yet: ending it now, as a stopping host does, must still report the peer's hang-up.
+        await outgoing.HangUpAsync();
+        await incoming.HangUpAsync(CallEnd.HostStopped);
+
+        Assert.Equal(CallEnd.RemoteHungUp, incoming.End);
+    }
+
+    [Fact]
     public async Task CallerCancelWhileRinging_CallEndsRemoteHungUpAndTheHandlerTokenFires()
     {
         await using EndpointNode callee = await EndpointNode.StartAsync("callee", configure: o => o with

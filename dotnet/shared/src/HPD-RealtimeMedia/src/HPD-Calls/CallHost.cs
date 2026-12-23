@@ -97,6 +97,10 @@ public sealed partial class CallHost : IAsyncDisposable
     private readonly TimeProvider time;
     private readonly ConcurrentDictionary<string, Running> calls = new(StringComparer.Ordinal);
     private readonly HashSet<string> reserved = new(StringComparer.Ordinal);
+
+    // Runs that have not reported their call's end yet. A run leaves `calls` as soon as its call ends, freeing the id and the
+    // slot, and stays here until the end is logged, counted and given to CallEnded.
+    private readonly HashSet<Running> unreported = [];
     private readonly object gate = new();
     private int creating;
     private TaskCompletionSource? created;
@@ -277,20 +281,35 @@ public sealed partial class CallHost : IAsyncDisposable
         return call;
     }
 
-    /// <summary>Ends a call and waits until the host has removed it. Does nothing for an unknown id.</summary>
+    /// <summary>
+    /// Ends a call and waits until the host has removed it and reported its end (<see cref="CallHostOptions.CallEnded"/>). A
+    /// call that is already ending is waited for and keeps its reason. Does nothing for an unknown id.
+    /// </summary>
     public async ValueTask EndAsync(string id, CallEnd reason)
     {
         ArgumentNullException.ThrowIfNull(id);
         if (calls.TryGetValue(id, out Running? running))
         {
             await running.Call.HangUpAsync(reason).ConfigureAwait(false);
+        }
+        else
+        {
+            lock (gate)
+            {
+                running = unreported.FirstOrDefault(ending => string.Equals(ending.Call.Id, id, StringComparison.Ordinal));
+            }
+        }
+
+        if (running is not null)
+        {
             await running.Run.ConfigureAwait(false);
         }
     }
 
     /// <summary>
     /// Ends every call with <see cref="CallEnd.HostStopped"/>; no call is admitted afterwards. Calls still being created
-    /// are waited for and then ended the same way.
+    /// are waited for and then ended the same way. It returns once every admitted call's end has been reported, including
+    /// calls that were already ending.
     /// </summary>
     public async ValueTask DisposeAsync()
     {
@@ -314,6 +333,15 @@ public sealed partial class CallHost : IAsyncDisposable
         {
             await EndAsync(id, CallEnd.HostStopped).ConfigureAwait(false);
         }
+
+        // Calls that left `calls` on their own and are still being reported.
+        Task[] ending;
+        lock (gate)
+        {
+            ending = [.. unreported.Select(static running => running.Run)];
+        }
+
+        await Task.WhenAll(ending).ConfigureAwait(false);
     }
 
     private static Func<Call, (CallHandler, IAsyncDisposable?)> Single(CallHandler handler) =>
@@ -329,6 +357,7 @@ public sealed partial class CallHost : IAsyncDisposable
             if (admitted is not null)
             {
                 calls[id] = admitted;
+                unreported.Add(admitted);
             }
 
             creating--;
@@ -450,9 +479,19 @@ public sealed partial class CallHost : IAsyncDisposable
                 }
             }
 
-            await call.HangUpAsync(reason).ConfigureAwait(false);
-            await running.Connected.ConfigureAwait(false);
-            Ended(running);
+            try
+            {
+                await call.HangUpAsync(reason).ConfigureAwait(false);
+                await running.Connected.ConfigureAwait(false);
+                Ended(running);
+            }
+            finally
+            {
+                lock (gate)
+                {
+                    unreported.Remove(running);
+                }
+            }
 
             if (handled is null)
             {

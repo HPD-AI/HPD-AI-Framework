@@ -36,6 +36,11 @@ internal sealed class TestCall : Call
 
     public bool ClosedMedia { get; private set; }
 
+    /// <summary>Gets or sets how the far side ended the call before the call kind acted on it.</summary>
+    public CallEnd? FarEnd { get; set; }
+
+    protected override CallEnd? RemoteEnd => FarEnd;
+
     public long Dropped { get; set; }
 
     public override CallStatistics Statistics => new(null);
