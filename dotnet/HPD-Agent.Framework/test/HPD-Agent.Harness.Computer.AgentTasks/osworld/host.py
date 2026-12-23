@@ -1,0 +1,99 @@
+"""Sets up and scores one OSWorld task with OSWorld's own code: host.py <OSWorld checkout> <task.json> <socket> <cache>
+
+Runs outside the task's desktop, where the right answers are. Prints one JSON line when the task is set up; then reads one
+line, DONE or FAIL (what the agent says of the task), and prints the score as another.
+"""
+import importlib.util
+import json
+import logging
+import os
+import select
+import socket
+import sys
+import threading
+import types
+
+checkout, task_path, socket_path, cache = sys.argv[1:]
+answers, sys.stdout = sys.stdout, sys.stderr  # what the libraries print is not an answer
+logging.basicConfig(level=logging.INFO, stream=sys.stderr)
+os.chdir(checkout)
+sys.path.insert(0, checkout)
+
+
+def answer(**value):
+    print(json.dumps(value), file=answers, flush=True)
+
+
+def carry(client):
+    """One connection to the server's port, carried over its Unix socket."""
+    with client, socket.socket(socket.AF_UNIX) as server:
+        server.connect(socket_path)
+        other = {client: server, server: client}
+        while other:
+            for end in select.select(list(other), [], [])[0]:
+                data = end.recv(65536)
+                if not data:
+                    return
+                other[end].sendall(data)
+
+
+def listen():
+    listener = socket.create_server(("127.0.0.1", 0))
+
+    def accept():
+        while True:
+            threading.Thread(target=carry, args=(listener.accept()[0],), daemon=True).start()
+
+    threading.Thread(target=accept, daemon=True).start()
+    return listener.getsockname()[1]
+
+
+class Desktop:
+    """The machine OSWorld is given: the desktop that is already running. A task that needs another is a new run."""
+
+    def start_emulator(self, *_):
+        pass
+
+    def stop_emulator(self, *_):
+        pass
+
+    def get_ip_address(self, *_):
+        # Only the server is carried: tasks that drive a browser from outside need its port too.
+        return f"127.0.0.1:{port}:9222:8006:8080"
+
+    def revert_to_snapshot(self, *_):
+        raise RuntimeError("the task's setup failed; see the log above")
+
+
+def optional(name):
+    """OCR and audio analysis are very large to install and few checks use them; without them, those checks fail loudly."""
+    if importlib.util.find_spec(name) is None:
+        stand_in = types.ModuleType(name)
+
+        def missing(attribute):
+            raise ImportError(f"this task's check needs the Python package {name}, which is not installed")
+
+        stand_in.__getattr__ = missing
+        sys.modules[name] = stand_in
+
+
+optional("easyocr")
+optional("librosa")
+import desktop_env.desktop_env as osworld  # noqa: E402
+
+port = listen()
+osworld.create_vm_manager_and_provider = lambda *_, **__: (Desktop(), Desktop())
+with open(task_path) as f:
+    task = json.load(f)
+try:
+    env = osworld.DesktopEnv(provider_name="docker", path_to_vm="desktop", cache_dir=cache, require_a11y_tree=False,
+                             recording_update="off")
+    env.reset(task_config=task)
+    answer(ready=True)
+    claim = sys.stdin.readline().strip()
+    if claim:
+        env.action_history.append(claim)
+        answer(score=float(env.evaluate()))
+except Exception as e:  # the reader needs a reason, and the log has the rest
+    logging.exception("OSWorld failed")
+    answer(error=f"{type(e).__name__}: {e}")

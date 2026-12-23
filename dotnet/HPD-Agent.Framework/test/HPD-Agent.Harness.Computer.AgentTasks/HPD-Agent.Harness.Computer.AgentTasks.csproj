@@ -18,6 +18,6 @@
     <ProjectReference Include="../../../HPD-Environment.Framework/src/HPD-Environment.HostProcess/HPD-Environment.HostProcess.csproj" />
   </ItemGroup>
   <ItemGroup>
-    <None Include="apps/**" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="apps/**;osworld/**" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>

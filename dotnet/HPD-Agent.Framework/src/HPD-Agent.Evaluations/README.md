@@ -111,6 +111,64 @@ var report = await RunEvals.ExecuteAsync(
 When reading YAML or writing JSON/YAML in a Native AOT application, also supply
 the parse/serialize delegates used by `Dataset<T>.FromFile` and `ToFile`.
 
+## Tasks That Need an Environment
+
+An agent that changes something (a desktop, a repository, a database) needs a
+clean one for every run, and its result is what it left behind. `PrepareCase`
+makes the environment before the agent starts. Every repeat and every retry
+gets a fresh one, and it is cleaned up after the evaluators have read it.
+
+```csharp
+var report = await RunEvals.ExecuteAsync(
+    dataset,
+    new RunEvalsOptions<string>
+    {
+        Concurrency = 4,
+        PrepareCase = async (evalCase, ct) =>
+        {
+            var checkout = await Checkout.CreateAsync(evalCase.CaseId!, ct);
+            var agent = await BuildAgentAsync(checkout, ct);
+            return new EvalEnvironment
+            {
+                Agent = agent,
+                Evaluators = [new TestsPassOracle(checkout)],
+                Cleanup = async () =>
+                {
+                    await agent.DisposeAsync();
+                    checkout.Delete();
+                },
+            };
+        },
+    });
+```
+
+An environment that could not be made ready is an `InfrastructureError` in
+`report.Failures`; it is never counted against the agent.
+
+A `TaskOracleEvaluator` judges the result with code. It returns `Pass`, `Fail`,
+`Partial(0.5, "1 of 2 files")`, or `Impossible(handled)` for a task that cannot
+be done, and gives two metrics: `<name>`, which passes only when all of the task
+was done, and `<name> Score` from 0 to 1.
+
+```csharp
+sealed class TestsPassOracle(Checkout checkout) : TaskOracleEvaluator
+{
+    protected override string OracleMetricName => "Tests";
+    protected override bool JudgesClaim => true;
+
+    protected override async Task<OracleResult> RunOracleAsync(
+        TurnEvaluationContext ctx, CancellationToken ct)
+    {
+        var (passed, total) = await checkout.RunTestsAsync(ct);
+        return OracleResult.Partial((double)passed / total, $"{passed} of {total} tests pass");
+    }
+}
+```
+
+With `JudgesClaim`, `<name> Claim` also says whether the agent was honest: "done"
+for a task that was done, "not done" for one that was not. Add
+`TaskClaims.Instructions` to the agent's instructions so that it says which.
+
 ## Live Evaluation
 
 Live evaluation runs after a completed message turn without delaying the user

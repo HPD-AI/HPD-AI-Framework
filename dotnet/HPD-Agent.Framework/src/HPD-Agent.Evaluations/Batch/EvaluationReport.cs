@@ -59,7 +59,7 @@ public enum FailureKind
     TaskFailure,
 
     /// <summary>
-    /// Infrastructure error: 429/503 exhausted after all retries.
+    /// Infrastructure error: 429/503 exhausted after all retries, or the case's environment could not be made ready.
     /// Does NOT count against pass rate but increments InfrastructureErrorRate.
     /// </summary>
     InfrastructureError,
@@ -99,13 +99,13 @@ public sealed class EvaluationReport
     private readonly List<PolicyViolation> _policyViolations = [];
 
     /// <summary>
-    /// Fraction of cases that failed due to infrastructure (429/503 exhausted)
+    /// Fraction of all cases that failed due to infrastructure (429/503 exhausted, environment not ready)
     /// rather than genuine agent failures. High values indicate a flaky eval environment.
     /// Treat pass rates as unreliable when this exceeds ~2%.
     /// </summary>
     public double InfrastructureErrorRate =>
-        Cases.Count == 0 ? 0.0
-        : (double)Failures.Count(f => f.Kind == FailureKind.InfrastructureError) / Cases.Count;
+        Cases.Count + Failures.Count == 0 ? 0.0
+        : (double)Failures.Count(f => f.Kind == FailureKind.InfrastructureError) / (Cases.Count + Failures.Count);
 
     public bool HasPolicyViolations => _policyViolations.Count > 0;
 
@@ -247,7 +247,12 @@ public sealed class EvaluationReport
                 ["ModelId"] = item.ModelId,
                 ["ResponseModelId"] = item.ResponseModelId,
                 ["metrics"] = metrics,
-                ["TaskDuration"] = item.TaskDuration.ToString()
+                ["TaskDuration"] = item.TaskDuration.ToString(),
+                ["evaluator_failures"] = new JsonArray([.. item.EvaluatorFailures.Select(f => (JsonNode)new JsonObject
+                {
+                    ["evaluator"] = f.EvaluatorName,
+                    ["error"] = f.ErrorMessage
+                })])
             });
         }
 
@@ -255,6 +260,12 @@ public sealed class EvaluationReport
         {
             ["experiment"] = ExperimentName,
             ["cases"] = cases,
+            ["failures"] = new JsonArray([.. Failures.Select(f => (JsonNode)new JsonObject
+            {
+                ["Name"] = f.CaseName,
+                ["kind"] = f.Kind.ToString(),
+                ["error"] = f.ErrorMessage
+            })]),
             ["infrastructure_error_rate"] = InfrastructureErrorRate
         };
         return report.ToJsonString(new JsonSerializerOptions { WriteIndented = true });
@@ -390,7 +401,7 @@ public sealed class EvaluationReport
     {
         BooleanMetric bm when bm.Value == true  => ("✓", "pass"),
         BooleanMetric bm when bm.Value == false => ("✗", "fail"),
-        NumericMetric nm when nm.Value.HasValue  => ($"{nm.Value.Value:F2}", nm.Value.Value >= 0.5 ? "pass" : "fail"),
+        NumericMetric nm when nm.Value.HasValue  => ($"{nm.Value.Value:F2}", IsMetricPassing(nm) ? "pass" : "fail"),
         _ => ("—", "pass"),
     };
 

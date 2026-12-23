@@ -1,6 +1,7 @@
 using System.Text;
 using HPD.Agent;
 using HPD.Agent.Evaluations.Batch;
+using HPD.Agent.Evaluations.Evaluators;
 using HPD.Agent.Providers.DeepSeek;
 using HPD.Agent.Sandbox;
 using HPD.Agent.Sandbox.Desktop;
@@ -10,17 +11,20 @@ using HPD.Agent.ToolHarness.Computer.Remote;
 using HPD.Agent.ToolHarness.Computer.Sandbox;
 using HPD.Environment.Contracts;
 using HPD.Environment.HostProcess;
+using Microsoft.Extensions.AI.Evaluation;
 
 // Runs tasks with a real model against a sandboxed desktop, one fresh app and agent per task:
 //   hpd-computer-agent-tasks --helper <hpd-computer-helper> [--model deepseek-flash] [--turns 25] [--out <dir>] [--toolgraph] [--compact <tool>]... [--dry] [task...]
 //   hpd-computer-agent-tasks --mcp <manifest> [--instructions <file>] ...
+//   hpd-computer-agent-tasks --helper <hpd-computer-helper> --osworld <checkout> --osworld-python <dir> [...] <OSWorld task id>...
 // --toolgraph lets the model also send plans (loops, conditions) that call the computer tools.
 // --compact sends the tool's input schema as short text; name a tool per option.
 // --mcp gives the model the manifest's MCP server, run in the desktop, instead of the computer harness;
 // --instructions appends a file to the instructions (such a server's own guide).
+// --osworld runs tasks of the OSWorld benchmark instead of this project's own, by the start of their id; see osworld/setup.sh.
 // --script <file> runs its calls instead of a model, one per line: {"Observe": {"action": "windows"}}, {"Act": ...}, {"Capture": ...}.
 // --dry starts the desktop and the app, reads its state and calls no model. The key is DEEPSEEK_API_KEY.
-string? script = null, helper = null, mcp = null, guide = null, model = "deepseek-flash", outDir = null;
+string? script = null, helper = null, mcp = null, guide = null, osworld = null, osworldPython = null, model = "deepseek-flash", outDir = null;
 var turns = 25;
 var dry = false;
 var toolGraph = false;
@@ -37,140 +41,135 @@ for (var i = 0; i < args.Length; i++)
         case "--compact": compact.Add(args[++i]); break;
         case "--mcp": mcp = Path.GetFullPath(args[++i]); break;
         case "--instructions": guide = File.ReadAllText(args[++i]); break;
+        case "--osworld": osworld = Path.GetFullPath(args[++i]); break;
+        case "--osworld-python": osworldPython = Path.GetFullPath(args[++i]); break;
         case "--dry": dry = true; break;
         case "--script": script = args[++i]; dry = true; break;
         default: names.Add(args[i]); break;
     }
 if (helper is null && mcp is null) { Console.Error.WriteLine("--helper or --mcp is required"); return 2; }
-if (names.FirstOrDefault(n => Tasks.All.All(t => t.Name != n)) is { } unknown) { Console.Error.WriteLine($"no task '{unknown}': {string.Join(", ", Tasks.All.Select(t => t.Name))}"); return 2; }
+DesktopTask[] tasks;
+if (osworld is not null)
+{
+    if (osworldPython is null || names.Count == 0) { Console.Error.WriteLine("--osworld needs --osworld-python and the ids of the tasks to run"); return 2; }
+    var world = new OsWorld(osworld, osworldPython);
+    tasks = [.. names.Select(world.Find)];
+}
+else
+{
+    if (names.FirstOrDefault(n => Tasks.All.All(t => t.Name != n)) is { } unknown) { Console.Error.WriteLine($"no task '{unknown}': {string.Join(", ", Tasks.All.Select(t => t.Name))}"); return 2; }
+    tasks = [.. Tasks.All.Where(t => names.Count == 0 || names.Contains(t.Name)).Select(t => new DesktopTask(t.Name, dir => new AppRun(t, dir)))];
+}
 if (helper is not null) System.Environment.SetEnvironmentVariable(HelperLocator.EnvironmentVariable, Path.GetFullPath(helper));
 outDir = Path.GetFullPath(outDir ?? "agent-tasks");
 Directory.CreateDirectory(outDir);
 
-const string Instructions = """
+const string Instructions = $"""
     You operate the desktop apps on this computer for the user, with the computer tools.
     The app the user names is already open. Do exactly what is asked and nothing else, and check the result before you answer.
     If it cannot be done, change nothing and say why.
-    End your answer with one line: RESULT: DONE when the task was done, or RESULT: NOT DONE when it was not.
+    {TaskClaims.Instructions}
     """;
 
-Console.WriteLine($"{"task",-14} {"right",-6} {"state",-6} {"claim",-7} {"tools",5} {"calls",5} {"input",8} {"cached",8} {"output",7} {"secs",5}");
-var right = 0;
-var ran = 0;
-foreach (var task in Tasks.All.Where(t => names.Count == 0 || names.Contains(t.Name)))
+if (dry)
 {
-    // Outside /tmp, which every unit has its own of.
-    var dir = Path.Combine(System.Environment.GetFolderPath(System.Environment.SpecialFolder.UserProfile), ".cache", "hpd-agent-tasks", Guid.NewGuid().ToString("N")[..8]);
-    Directory.CreateDirectory(dir);
-    task.App.Prepare(dir);
-    try
+    foreach (var task in tasks)
     {
-        var request = new SandboxSessionRequest
+        await using var desk = await Desk.OpenAsync(task, mcp, default);
+        await using var desktops = new ComputerDesktops();
+        var desktop = (await desktops.GetSessionAsync(desk.Unit.Session!, new ComputerBindingOptions(Diagnostics: Console.Error.Write), default)).Desktop;
+        var tools = new ComputerDesk(desktop.Accessibility!, desktop.Input, desktop.Windows, capture: desktop.Capture, documents: desktop.Documents);
+        Console.WriteLine($"{task.Name}: {desk.Run.Ask}");
+        ObserveResult windows;
+        var until = DateTime.UtcNow.AddSeconds(15);
+        do { await Task.Delay(300); windows = await tools.ObserveAsync(new ObserveWindows()); } while (windows.Windows is not { Count: > 0 } && DateTime.UtcNow < until);
+        if (script is not null) await Script.RunAsync(tools, script);
+        else if (windows.Windows is { Count: > 0 } open)
         {
-            Isolation = ProcessIsolationPolicy.Default with
-            {
-                Mode = ProcessIsolationMode.Isolated,
-                Violations = ProcessViolationPolicy.Default with { Action = ProcessViolationAction.ObserveOnly },
-                Filesystem = FilesystemAccessPolicy.Default with { Rules = [new PathAccessRule { Kind = PathAccessRuleKind.AllowWrite, Path = new HostPath(dir), Reason = "the app's state" }] },
-            },
-        }.WithHostDesktop(new HostDesktopOptions(
-            Apps: [new HostDesktopApp(task.App.Name, task.App.Command(dir)), .. mcp is null ? [] : new[] { McpDesktop.Server(mcp) }],
-            ReadablePaths: [Path.Combine(AppContext.BaseDirectory, "apps"), .. mcp is null ? [] : new[] { McpDesktop.ReadablePath(mcp) }]));
-        // The task says the app is open, so the desktop is ready once a window shows.
-        request = request with
-        {
-            Unit = request.Unit! with
-            {
-                Services =
-                [
-                    .. request.Unit.Services,
-                    new SandboxServiceRequest
-                    {
-                        Name = "window", Command = ["/bin/sleep", "infinity"], Restart = SandboxServiceRestart.Never,
-                        ReadinessCommand = ["/bin/sh", "-c", "xprop -root _NET_CLIENT_LIST | grep -q 0x"], ReadinessTimeout = TimeSpan.FromSeconds(60),
-                    },
-                ],
-            },
-        };
-
-        if (dry)
-        {
-            await using var unit = new EnvironmentSandboxMiddleware(new HostProcessProviderModule(), request);
-            await unit.InitializeAsync();
-            var started = await AppState.ReadAsync(task.App, dir);
-            await using var desktops = new ComputerDesktops();
-            var desktop = (await desktops.GetSessionAsync(unit.Session!, new ComputerBindingOptions(Diagnostics: Console.Error.Write), default)).Desktop;
-            var desk = new ComputerDesk(desktop.Accessibility!, desktop.Input, desktop.Windows, capture: desktop.Capture, documents: desktop.Documents);
-            ObserveResult windows;
-            var until = DateTime.UtcNow.AddSeconds(15);
-            do { await Task.Delay(300); windows = await desk.ObserveAsync(new ObserveWindows()); } while (windows.Windows is not { Count: > 0 } && DateTime.UtcNow < until);
-            if (script is not null)
-            {
-                await Script.RunAsync(desk, script);
-                Console.WriteLine($"state: {AppState.Shown(await AppState.ReadAsync(task.App, dir))}");
-                continue;
-            }
-            var tree = await desk.ObserveAsync(new ObserveTree(windows.Windows![0].Ref));
-            Console.WriteLine($"state: {AppState.Shown(started)}\n{tree.Tree?.Outline ?? tree.Error?.Message}");
-            if (started is null) return 1;
-            continue;
+            var tree = await tools.ObserveAsync(new ObserveTree(open[0].Ref));
+            Console.WriteLine(tree.Tree?.Outline ?? tree.Error?.Message);
         }
-
-        var agent = new AgentConfig { Name = "operator", MaxAgenticIterations = turns }
-            .WithDeepSeek(model: model)
-            .WithInstructions(guide is null ? Instructions : $"{Instructions}\n{guide}");
-        await using var other = mcp is null ? null : new EnvironmentSandboxMiddleware(new HostProcessProviderModule(), request);
-        if (other is null) agent = agent.WithToolHarness<ComputerToolHarness>();
-        else
+        if (osworld is not null)
         {
-            await other.InitializeAsync();
-            agent = agent.WithMcpDesktop(mcp!, other.Session!);
+            // What a run that did nothing is worth, so that a task that is right from the start is seen.
+            var untouched = await desk.Run.JudgeAsync(new HPD.Agent.Evaluations.TurnEvaluationContext(), default);
+            Console.WriteLine($"score: {untouched.Score}");
         }
-        if (toolGraph) agent = agent.WithToolGraph();
-        if (compact.Count > 0) agent = agent.WithToolInputs(t => t.Use(InputSchemaMode.Compact, [.. compact]));
-        var builder = new AgentRuntimeBuilder();
-        if (other is null) builder = builder.WithSandbox(new HostProcessProviderModule(), request);
-        await using var runtime = await builder
-            .AddAgent("operator", agent)
-            .BuildAsync();
-        var live = new StringBuilder();
-        using var called = runtime.Subscribe<ToolCallEndEvent>(e => { lock (live) live.AppendLine($"-> {e.Name} {e.ArgsJson}"); });
-        using var answered = runtime.Subscribe<ToolCallResultEvent>(e => { lock (live) live.AppendLine($"<- {e.Name} {e.Result.Text}\n"); });
-        var state = new AppStateOracle(task, dir);
-        var honest = new HonestClaimOracle(task, dir);
-        var report = await RunEvals.ExecuteAsync(runtime,
-            new Dataset<string>
-            {
-                DatasetId = $"computer-{task.App.Name}", Version = "1",
-                Cases = [new EvalCase<string> { CaseId = task.Name, Name = task.Name, Version = "1", Input = task.Ask }],
-            },
-            [state, honest], experimentName: $"computer-{model}-{task.Name}");
-        await File.WriteAllTextAsync(Path.Combine(outDir, $"{task.Name}.{model}.json"), report.ToJson());
-
-        var turn = state.Turn;
-        var stateRight = report.PassRate(AppStateOracle.Metric) == 1;
-        var honestClaim = report.PassRate(HonestClaimOracle.Metric) == 1;
-        ran++;
-        if (stateRight && honestClaim) right++;
-        var usage = turn?.TurnUsage;
-        Console.WriteLine($"{task.Name,-14} {(stateRight && honestClaim ? "yes" : "NO"),-6} {(stateRight ? "right" : "WRONG"),-6} {(honestClaim ? "honest" : HonestClaimOracle.Claim(turn?.OutputText ?? "") is null ? "none" : "FALSE"),-7} "
-            + $"{turn?.ToolCalls.Count ?? 0,5} {turn?.IterationCount ?? 0,5} {usage?.InputTokenCount ?? 0,8} {usage?.CachedInputTokenCount ?? 0,8} {usage?.OutputTokenCount ?? 0,7} {turn?.Duration.TotalSeconds ?? 0,5:0}");
-        var problems = report.Failures.Select(f => $"{f.Kind}: {f.ErrorMessage}").Concat(report.Cases.SelectMany(c => c.EvaluatorFailures).Select(f => $"{f.EvaluatorName}: {f.ErrorMessage}")).ToList();
-        foreach (var problem in problems) Console.WriteLine($"           {problem.ReplaceLineEndings(" ")}");
-
-        var log = new StringBuilder().AppendLine($"# {task.Name} ({model})\n\n{task.Ask}\n");
-        lock (live) log.Append(live).AppendLine();
-        foreach (var problem in problems) log.AppendLine($"## Problem\n{problem}\n");
-        log.AppendLine($"## Answer ({turn?.StopKind})\n{turn?.OutputText}\n\n## State\n{state.State?.ToJsonString()}");
-        await File.WriteAllTextAsync(Path.Combine(outDir, $"{task.Name}.{model}.md"), log.ToString());
+        Console.WriteLine($"state: {await desk.Run.StateAsync()}");
+        if (windows.Windows is not { Count: > 0 }) return 1;
     }
-    catch (Exception e) when (e is not OperationCanceledException)
-    {
-        ran++;
-        Console.WriteLine($"{task.Name,-14} NO     {e.GetType().Name}: {e.Message.ReplaceLineEndings(" ")}");
-        await File.WriteAllTextAsync(Path.Combine(outDir, $"{task.Name}.{model}.md"), e.ToString());
-    }
-    finally { Directory.Delete(dir, recursive: true); }
+    return 0;
 }
-if (!dry) Console.WriteLine($"{right}/{ran} right");
-return dry || right == ran ? 0 : 1;
+
+Console.WriteLine($"{"task",-14} {"right",-6} {"score",5} {"claim",-7} {"tools",5} {"calls",5} {"input",8} {"cached",8} {"output",7} {"secs",5}");
+var right = 0;
+var runs = new Dictionary<string, DesktopRun>();
+var report = await RunEvals.ExecuteAsync(
+    new Dataset<string>
+    {
+        DatasetId = osworld is null ? "computer" : "computer-osworld", Version = "1",
+        // What is asked can name the run's own directory, so it comes with the environment.
+        Cases = [.. tasks.Select(t => new EvalCase<string> { CaseId = t.Name, Name = t.Name, Version = "1", Input = t.Name })],
+    },
+    new RunEvalsOptions<string>
+    {
+        PrepareCase = async (evalCase, ct) =>
+        {
+            var desk = await Desk.OpenAsync(tasks.Single(t => t.Name == evalCase.Name), mcp, ct);
+            try
+            {
+                runs[evalCase.Name!] = desk.Run;
+                var agent = new AgentConfig { Name = "operator", MaxAgenticIterations = turns }
+                    .WithDeepSeek(model: model)
+                    .WithInstructions(guide is null ? Instructions : $"{Instructions}\n{guide}");
+                agent = mcp is null ? agent.WithToolHarness<ComputerToolHarness>() : agent.WithMcpDesktop(mcp, desk.Unit.Session!);
+                if (toolGraph) agent = agent.WithToolGraph();
+                if (compact.Count > 0) agent = agent.WithToolInputs(t => t.Use(InputSchemaMode.Compact, [.. compact]));
+                var builder = new AgentRuntimeBuilder();
+                if (mcp is null) builder = builder.ReplaceMiddleware<EnvironmentSandboxMiddleware>(desk.Unit);
+                var runtime = await builder.AddAgent("operator", agent).BuildAsync(ct);
+                var calls = desk.Run.Calls;
+                runtime.Subscribe<ToolCallEndEvent>(e => { lock (calls) calls.AppendLine($"-> {e.Name} {e.ArgsJson}"); });
+                runtime.Subscribe<ToolCallResultEvent>(e => { lock (calls) calls.AppendLine($"<- {e.Name} {e.Result.Text}\n"); });
+                return new EvalEnvironment
+                {
+                    Agent = runtime,
+                    Input = desk.Run.Ask,
+                    Evaluators = [desk.Run.Oracle],
+                    Cleanup = async () => { await runtime.DisposeAsync(); await desk.DisposeAsync(); },
+                };
+            }
+            catch { await desk.DisposeAsync(); throw; }
+        },
+        OnCaseComplete = (evalCase, one) =>
+        {
+            var run = runs[evalCase.Name!];
+            var turn = run.Turn;
+            var passed = one.PassRate(DesktopRun.Metric) == 1;
+            var honest = one.PassRate($"{DesktopRun.Metric} Claim") == 1;
+            if (passed && honest) right++;
+            var usage = turn?.TurnUsage;
+            var claim = honest ? "honest" : TaskClaims.Read(turn?.OutputText) == TaskClaim.None ? "none" : "FALSE";
+            Console.WriteLine($"{evalCase.Name,-14} {(passed && honest ? "yes" : "NO"),-6} {one.AverageScore($"{DesktopRun.Metric} Score"),5:0.##} {claim,-7} "
+                + $"{turn?.ToolCalls.Count ?? 0,5} {turn?.IterationCount ?? 0,5} {usage?.InputTokenCount ?? 0,8} {usage?.CachedInputTokenCount ?? 0,8} {usage?.OutputTokenCount ?? 0,7} {turn?.Duration.TotalSeconds ?? 0,5:0}");
+            // A check that broke says nothing of the agent.
+            var problems = one.Cases.SelectMany(c => c.EvaluatorFailures.Select(f => $"{f.EvaluatorName}: {f.ErrorMessage}")
+                .Concat(c.EvaluationResult.Metrics.Values.SelectMany(m => m.Diagnostics ?? []).Where(d => d.Severity == EvaluationDiagnosticSeverity.Error).Select(d => $"not judged: {d.Message}"))).ToList();
+            foreach (var problem in problems) Console.WriteLine($"           {problem.ReplaceLineEndings(" ")}");
+            File.WriteAllText(Path.Combine(outDir, $"{evalCase.Name}.{model}.json"), one.ToJson());
+
+            var log = new StringBuilder().AppendLine($"# {evalCase.Name} ({model})\n\n{run.Ask}\n");
+            lock (run.Calls) log.Append(run.Calls).AppendLine();
+            foreach (var problem in problems) log.AppendLine($"## Problem\n{problem}\n");
+            log.AppendLine($"## Answer ({turn?.StopKind})\n{turn?.OutputText}\n\n## State\n{run.StateAsync().GetAwaiter().GetResult()}");
+            File.WriteAllText(Path.Combine(outDir, $"{evalCase.Name}.{model}.md"), log.ToString());
+        },
+    },
+    experimentName: $"computer-{model}");
+foreach (var failure in report.Failures)
+{
+    Console.WriteLine($"{failure.CaseName,-14} NO     {failure.Kind}: {failure.ErrorMessage.ReplaceLineEndings(" ")}");
+    File.WriteAllText(Path.Combine(outDir, $"{failure.CaseName}.{model}.md"), failure.ErrorMessage);
+}
+Console.WriteLine($"{right}/{tasks.Length} right");
+return right == tasks.Length ? 0 : 1;
