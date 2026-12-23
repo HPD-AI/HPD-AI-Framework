@@ -10,7 +10,7 @@ public class InputTests
     private static readonly NetworkOptions Short = new() { Epochs = 1, Seed = 1 };
 
     private static string Fails(ILearner learner, IDataHandle data, IDataHandle? validation = null)
-        => Assert.Throws<InvalidOperationException>(() => learner.Fit(data, validation)).Message;
+        => Assert.Throws<InvalidOperationException>(() => learner.Fit(data, validation: validation)).Message;
 
     private static string Fails(string label, FieldType type, Array values, int? classes = null)
         => Fails(
@@ -128,7 +128,7 @@ public class InputTests
         Says(Fails(Fits.Reviews(Short), good, bad), parts);
 
         var model = Fits.Reviews(Short).Fit(good);
-        Says(Assert.Throws<InvalidOperationException>(() => Made.Scores(model.Transform.Apply(Texts([word])))).Message, "'Words'", $"number {word} in row 1");
+        Says(Assert.Throws<InvalidOperationException>(() => Made.Scores(model.Apply(Texts([word])))).Message, "'Words'", $"number {word} in row 1");
         Says(Assert.Throws<InvalidOperationException>(() => model.PredictOne(("Words", new[] { 1, word }))).Message, "'Words'", $"number {word}");
     }
 
@@ -136,10 +136,10 @@ public class InputTests
     public void EmptyTexts_AreTexts_AndMissingOnesAreNot()
     {
         var model = Fits.Reviews(Short).Fit(Texts([], [1, 2], []));
-        Assert.All(Made.Scores(model.Transform.Apply(Texts([], [1]))), s => Assert.True(float.IsFinite(s)));
+        Assert.All(Made.Scores(model.Apply(Texts([], [1]))), s => Assert.True(float.IsFinite(s)));
 
         Says(Fails(Fits.Reviews(Short), Texts([1], null)), "'Words' holds null in row 2");
-        Says(Assert.Throws<InvalidOperationException>(() => Made.Scores(model.Transform.Apply(Texts([1], null)))).Message, "'Words' holds null in row 2");
+        Says(Assert.Throws<InvalidOperationException>(() => Made.Scores(model.Apply(Texts([1], null)))).Message, "'Words' holds null in row 2");
     }
 
     [Fact]

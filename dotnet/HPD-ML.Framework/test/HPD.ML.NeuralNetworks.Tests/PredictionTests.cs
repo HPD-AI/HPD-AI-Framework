@@ -14,7 +14,7 @@ public class PredictionTests
         => string.Join(" ", Made.Read<object>(data, column).Select(value =>
         {
             Array one = value is int[] words ? new[] { words } : new[] { (float[])value };
-            return Made.Bits(model.Transform.Apply(Made.Table((column, type, one))));
+            return Made.Bits(model.Apply(Made.Table((column, type, one))));
         }));
 
     [Fact]
@@ -25,7 +25,7 @@ public class PredictionTests
         foreach (var learner in new[] { Fits.Reviews(Short), ILearner.NeuralNetwork("Happy", () => new Unmasked(), options: Short, features: "Words") })
         {
             var model = learner.Fit(Made.Reviews(40, 2));
-            Assert.Equal(Alone(model, data, "Words", new(typeof(int[]))), Made.Bits(model.Transform.Apply(data)));
+            Assert.Equal(Alone(model, data, "Words", new(typeof(int[]))), Made.Bits(model.Apply(data)));
         }
     }
 
@@ -34,7 +34,7 @@ public class PredictionTests
     {
         var data = Made.Photos(300, 1);
         var model = Fits.Photos(Short).Fit(Made.Photos(40, 2));
-        Assert.Equal(Alone(model, data, "Photo", FieldType.Vector<float>(1, 12, 12)), Made.Bits(model.Transform.Apply(data)));
+        Assert.Equal(Alone(model, data, "Photo", FieldType.Vector<float>(1, 12, 12)), Made.Bits(model.Apply(data)));
     }
 
     [Fact]
@@ -42,7 +42,7 @@ public class PredictionTests
     {
         var data = Made.Rounds(300, 0, 30, 1);
         var model = ILearner.NeuralNetwork("End", () => new Repeater(), options: Short).Fit(Made.Rounds(20, 1, 3, 2));
-        Assert.Equal(Alone(model, data, "Features", FieldType.Vector<float>(2)), Made.Bits(model.Transform.Apply(data)));
+        Assert.Equal(Alone(model, data, "Features", FieldType.Vector<float>(2)), Made.Bits(model.Apply(data)));
     }
 
     [Fact]
@@ -50,7 +50,7 @@ public class PredictionTests
     {
         var data = Made.Reviews(600, 1);
         var numbered = Made.Table(("Row", FieldType.Scalar<int>(), Enumerable.Range(0, 600).ToArray()), ("Words", new(typeof(int[])), Made.Read<int[]>(data, "Words")));
-        var output = Fits.Reviews(Short).Fit(Made.Reviews(20, 2)).Transform.Apply(numbered);
+        var output = Fits.Reviews(Short).Fit(Made.Reviews(20, 2)).Apply(numbered);
 
         Assert.Equal(600, output.RowCount);
         Assert.Equal(Enumerable.Range(0, 600), Made.Read<int>(output, "Row"));
@@ -85,7 +85,7 @@ public class PredictionTests
     public void Rows_AreTakenALittleAtATime()
     {
         var source = new Endless();
-        var output = Fits.Amounts(Short).Fit(Made.Amounts(5, 1)).Transform.Apply(source.Data);
+        var output = Fits.Amounts(Short).Fit(Made.Amounts(5, 1)).Apply(source.Data);
         Assert.Equal(0, source.Taken);
         using (var cursor = output.GetCursor(["Score"]))
         {
@@ -101,7 +101,7 @@ public class PredictionTests
     [Fact]
     public void ABadRow_FailsAfterTheRowsBeforeIt()
     {
-        var output = Fits.Amounts(Short).Fit(Made.Amounts(5, 1)).Transform.Apply(new Endless(badRow: 300).Data);
+        var output = Fits.Amounts(Short).Fit(Made.Amounts(5, 1)).Apply(new Endless(badRow: 300).Data);
         using var cursor = output.GetCursor(["Score"]);
         for (int i = 1; i < 300; i++)
             Assert.True(cursor.MoveNext());
@@ -114,7 +114,7 @@ public class PredictionTests
     {
         var data = Made.Customers(30, 2);
         var model = Fits.Customers(ILearner.NeuralNetwork("Left", () => new ChurnNet(4), options: Short)).Fit(Made.Customers(40, 1));
-        float[] scores = Made.Scores(model.Transform.Apply(data));
+        float[] scores = Made.Scores(model.Apply(data));
         var ages = Made.Read<float>(data, "Age");
         var cities = Made.Read<string>(data, "City");
         Assert.Equal(scores, ages.Zip(cities, (age, city) => model.PredictOne(("Age", age), ("City", city)).GetValue<float>("Score")));
@@ -126,7 +126,7 @@ public class PredictionTests
         var (photos, reviews) = (Made.Photos(100, 1), Made.Reviews(300, 1));
         var (seeing, reading) = (Fits.Photos(Short).Fit(Made.Photos(20, 2)), Fits.Reviews(Short).Fit(Made.Reviews(20, 2)));
         // New models, so that the threads also compile at the same time.
-        string[] Predict((IModel Seeing, IModel Reading) m) => [Made.Bits(m.Seeing.Transform.Apply(photos)), Made.Bits(m.Reading.Transform.Apply(reviews))];
+        string[] Predict((IModel Seeing, IModel Reading) m) => [Made.Bits(m.Seeing.Apply(photos)), Made.Bits(m.Reading.Apply(reviews))];
         var expected = Predict((Fits.SaveAndLoad(seeing), Fits.SaveAndLoad(reading)));
 
         var answers = new string[8][];

@@ -32,7 +32,7 @@ public class EarlyStoppingTests
     {
         var learner = Learner(new() { EarlyStoppingRounds = rounds, Epochs = epochs });
         var events = Fits.Follow(learner);
-        var model = learner.Fit(Train, Check);
+        var model = learner.Fit(Train, validation: Check);
 
         Assert.Equal(WeightAfter(Math.Min(Best, epochs)), WeightOf(model), 1e-4);
         Assert.Equal(run, events.Metric("Loss").Length);
@@ -46,7 +46,7 @@ public class EarlyStoppingTests
     {
         var learner = Learner(new() { EarlyStoppingRounds = 0, Epochs = 40 });
         var events = Fits.Follow(learner);
-        Assert.Equal(WeightAfter(40), WeightOf(learner.Fit(Train, Check)), 1e-4);
+        Assert.Equal(WeightAfter(40), WeightOf(learner.Fit(Train, validation: Check)), 1e-4);
         Assert.Equal(40, events.Metric("ValidationLoss").Length);
     }
 
@@ -69,7 +69,7 @@ public class EarlyStoppingTests
         Assert.Contains("Use 0 to never stop", Assert.Throws<ArgumentOutOfRangeException>(
             () => Learner(new() { EarlyStoppingRounds = -1 })).Message);
         var empty = Made.Table(("Features", FieldType.Vector<float>(1), Array.Empty<float[]>()), ("Amount", FieldType.Scalar<float>(), Array.Empty<float>()));
-        Assert.Contains("The validation data has no rows", Assert.Throws<InvalidOperationException>(() => Learner(new()).Fit(Train, empty)).Message);
+        Assert.Contains("The validation data has no rows", Assert.Throws<InvalidOperationException>(() => Learner(new()).Fit(Train, validation: empty)).Message);
     }
 
     /// <summary>Dropout and BatchNorm tell training from predicting, and 70 rows leave a smaller last batch.</summary>
@@ -79,9 +79,9 @@ public class EarlyStoppingTests
         var check = Made.Photos(70, 2);
         var learner = Fits.Photos(new() { Epochs = 2, EarlyStoppingRounds = 0, Seed = 1 });
         var events = Fits.Follow(learner);
-        var model = learner.Fit(Made.Photos(100, 1), check);
+        var model = learner.Fit(Made.Photos(100, 1), validation: check);
 
-        double loss = Made.Scores(model.Transform.Apply(check)).Chunk(3).Zip(Made.Read<int>(check, "Kind")).Average(p => -Math.Log(p.First[p.Second]));
+        double loss = Made.Scores(model.Apply(check)).Chunk(3).Zip(Made.Read<int>(check, "Kind")).Average(p => -Math.Log(p.First[p.Second]));
         Assert.Equal(loss, events.Metric("ValidationLoss")[^1], 1e-4);
     }
 
@@ -94,7 +94,7 @@ public class EarlyStoppingTests
         var learner = ILearner.NeuralNetwork("Amount", () => new SizeOfError(),
             options: new() { Epochs = 1, BatchSize = 2, Optimizer = () => new Plain(0) });
         var events = Fits.Follow(learner);
-        learner.Fit(Train, check);
+        learner.Fit(Train, validation: check);
         Assert.Equal(14 / 3.0, Assert.Single(events.Metric("ValidationLoss")), 1e-5);
     }
 
@@ -109,7 +109,7 @@ public class EarlyStoppingTests
             ("Kind", FieldType.Scalar<int>(), Made.Read<int>(Made.Photos(40, 3), "Kind")));
         var learner = Fits.Photos(new() { Epochs = 12, EarlyStoppingRounds = 2, Seed = 3, LearningRate = 0.03f });
         var events = Fits.Follow(learner);
-        var kept = (NetworkParameters)learner.Fit(train, check).Parameters;
+        var kept = (NetworkParameters)learner.Fit(train, validation: check).Parameters;
 
         double[] losses = events.Metric("ValidationLoss");
         int best = Array.IndexOf(losses, losses.Min());
@@ -127,9 +127,9 @@ public class EarlyStoppingTests
         var strange = Made.Table(
             ("Age", FieldType.Scalar<float>(), new[] { 5000f }), ("City", FieldType.Scalar<string>(), new[] { "Oslo" }), ("Left", FieldType.Scalar<bool>(), new[] { true }));
         IModel Fit(IDataHandle? check) => Fits.Customers(ILearner.NeuralNetwork("Left", () => new CustomerNet.ChurnNet(8),
-            options: new() { Epochs = 3, Seed = 1, EarlyStoppingRounds = 0 })).Fit(train, check);
+            options: new() { Epochs = 3, Seed = 1, EarlyStoppingRounds = 0 })).Fit(train, validation: check);
 
-        Assert.Equal(Made.Bits(Fit(null).Transform.Apply(train)), Made.Bits(Fit(strange).Transform.Apply(train)));
+        Assert.Equal(Made.Bits(Fit(null).Apply(train)), Made.Bits(Fit(strange).Apply(train)));
     }
 
     // ── In a loop of your own ─────────────────────────────
@@ -173,7 +173,7 @@ public class EarlyStoppingTests
         }, new() { EarlyStoppingRounds = rounds });
         var events = Fits.Follow(learner);
 
-        Assert.Equal(WeightAfter(kept), WeightOf(learner.Fit(Train, Check)), 1e-4);
+        Assert.Equal(WeightAfter(kept), WeightOf(learner.Fit(Train, validation: Check)), 1e-4);
         Assert.Equal(run, epochs);
         Assert.Equal(run, events.Metric("ValidationLoss").Length);
     }
@@ -184,7 +184,7 @@ public class EarlyStoppingTests
         // The same loss again is not better.
         double[] losses = [5, 6, 4, 7, 3, 3, 8];
         var stop = new List<bool>();
-        OwnLoop((data, _, _) => stop.AddRange(losses.Select(data.KeepBest)), new() { EarlyStoppingRounds = 2 }).Fit(Train, Check);
+        OwnLoop((data, _, _) => stop.AddRange(losses.Select(data.KeepBest)), new() { EarlyStoppingRounds = 2 }).Fit(Train, validation: Check);
         Assert.Equal([false, false, false, false, false, false, true], stop);
     }
 
@@ -195,7 +195,7 @@ public class EarlyStoppingTests
             Assert.Contains("needs validation data", Assert.Throws<InvalidOperationException>(
                 () => OwnLoop((data, _, _) => use(data)).Fit(Train)).Message);
         Assert.Contains("no longer a number", Assert.Throws<InvalidOperationException>(
-            () => OwnLoop((data, _, _) => data.KeepBest(double.NaN)).Fit(Train, Check)).Message);
+            () => OwnLoop((data, _, _) => data.KeepBest(double.NaN)).Fit(Train, validation: Check)).Message);
         OwnLoop((data, _, _) => Assert.False(data.HasValidation)).Fit(Train);
     }
 
@@ -216,6 +216,6 @@ public class EarlyStoppingTests
             Assert.Equal(all, data.Validation(4).SelectMany(b => b.Target.Data));
             Assert.Throws<ArgumentOutOfRangeException>(() => data.Batches(0));
             Assert.Contains("only: Features", Assert.Throws<ArgumentException>(() => both[0].First["Age"]).Message);
-        }).Fit(rows, rows);
+        }).Fit(rows, validation: rows);
     }
 }

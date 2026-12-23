@@ -9,11 +9,11 @@ using HPD.ML.Transforms;
 /// <summary>The learners that many tests use, and short ways to fit and to save them.</summary>
 internal static class Fits
 {
-    public static ILearner Customers(ILearner network) => ILearner.Pipeline(
-        ILearner.MinMaxNormalize("Age"),
-        ILearner.OneHotEncode("City"),
-        ITransform.Concatenate("Features", "Age", "City"),
-        network);
+    public static ILearner Customers(ILearner network)
+        => ILearner.MinMaxNormalize("Age")
+            | ILearner.OneHotEncode("City")
+            | ITransform.Concatenate("Features", "Age", "City")
+            | network;
 
     public static ILearner Amounts(NetworkOptions options) => ILearner.NeuralNetwork("Amount", () => new ChurnNet(8), options: options);
 
@@ -22,9 +22,6 @@ internal static class Fits
 
     public static ILearner Reviews(NetworkOptions options)
         => ILearner.NeuralNetwork("Happy", () => new ReviewNet(12, 16), options: options, features: "Words");
-
-    public static IModel Fit(this ILearner learner, IDataHandle train, IDataHandle? validation, IModel? from = null)
-        => learner.Fit(new LearnerInput(train, validation, from));
 
     public static IModel SaveAndLoad(IModel model)
     {
@@ -41,7 +38,7 @@ internal static class Fits
     }
 
     public static double PartRight<T>(IModel model, IDataHandle data, string label)
-        => Made.Read<T>(data, label).Zip(Made.Read<T>(model.Transform.Apply(data), "PredictedLabel")).Average(p => p.First!.Equals(p.Second) ? 1.0 : 0);
+        => Made.Read<T>(data, label).Zip(Made.Read<T>(model.Apply(data), "PredictedLabel")).Average(p => p.First!.Equals(p.Second) ? 1.0 : 0);
 
     public static List<ProgressEvent> Follow(ILearner learner)
     {
