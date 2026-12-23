@@ -575,7 +575,7 @@ internal sealed partial class Generator(string schemaDir, string header)
 
     // ---------------------------------------------------------------- text
 
-    private static readonly string[] TextResults = ["count", "text", "range", "offset", "rect", "none"];
+    private static readonly string[] TextResults = ["count", "text", "range", "offset", "rect", "pieces", "none"];
     private static readonly (string Key, string Kind)[] TextMembers =
         [("call", "Call"), ("property", "Property"), ("parameterized_attribute", "ParameterizedAttribute"), ("write_attribute", "WriteAttribute"), ("attribute", "Attribute")];
 
@@ -627,8 +627,34 @@ internal sealed partial class Generator(string schemaDir, string header)
                 }
         b.AppendLine("    ];\n");
         b.AppendLine("    public static IEnumerable<TextRoute> For(AccessibilityPlatform platform, TextOperation operation) =>");
-        b.AppendLine("        All.Where(r => r.Platform == platform && r.Operation == operation);\n}");
+        b.AppendLine("        All.Where(r => r.Platform == platform && r.Operation == operation);\n}\n");
+        TextFormats(b);
         return b.ToString();
+    }
+
+    /// <summary>text.formats: how each platform's text attributes read in canonical terms.</summary>
+    private void TextFormats(StringBuilder b)
+    {
+        b.AppendLine("/// <summary>Per OS, the text attributes that make a canonical format (spec <c>text.formats</c>), in the order they are listed.</summary>");
+        b.AppendLine("internal static class TextFormatRules\n{");
+        b.AppendLine("    public static readonly TextFormatRule[] All =\n    [");
+        foreach (var (k, v) in _a11y.Map("text")!.Map("formats")!.Entries())
+            for (var i = 0; i < AxOs.Length; i++)
+            {
+                if (v.Get(AxOs[i]) is not { } f) continue;
+                var where = $"text.formats.{k}.{AxOs[i]}";
+                var names = f.List("attribute").ToList();
+                if (names.Count == 0) throw new InvalidOperationException($"{where} names no attribute.");
+                var value = f.Str("value");
+                if (value is not (null or "text" or "color")) throw new InvalidOperationException($"{where}: unknown value '{value}'.");
+                var sign = f.Str("sign") switch { null => 0, "below" => -1, "above" => 1, var s => throw new InvalidOperationException($"{where}: unknown sign '{s}'.") };
+                var least = f.Str("at_least");
+                if (value is null && sign == 0 && least is null && f.Get("in") is null && f.Get("not_in") is null) throw new InvalidOperationException($"{where} has no test.");
+                b.Append("        new(").Append(Q(k)).Append(", AccessibilityPlatform.").Append(PlatformName[i]).Append(", ").Append(Arr(names)).Append(", ")
+                 .Append(value is null ? "TextFormatValue.None" : "TextFormatValue." + Pascal(value)).Append(", ").Append(least ?? "null").Append(", ").Append(sign).Append(", ")
+                 .Append(Arr(f.List("in"))).Append(", ").Append(Arr(f.List("not_in"))).AppendLine("),");
+            }
+        b.AppendLine("    ];\n}");
     }
 
     /// <summary>

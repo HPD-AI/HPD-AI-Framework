@@ -102,8 +102,9 @@ public partial class ComputerToolHarness
         "Reads the apps on the desktop through accessibility; changes nothing. windows lists window refs (w1). To find a " +
         "control, prefer find (role, name, text, state) or a narrowed tree: query, interactive, root (an element ref or " +
         "\"focused\") and maxDepth keep the answer small; widen only when the target is missing. After the desktop " +
-        "changes, tree with changes: true returns only what was added, changed or removed. read, text and table read one " +
-        "element live. Refs (e12) last for the session; an element that is gone, or a ref that has aged out, is reported " +
+        "changes, tree with changes: true returns only what was added, changed or removed. read, text and table read " +
+        "elements live: name every element you need in one read. text also says how the text is formatted. An unnamed " +
+        "field shows near: the words beside it, a guess from the layout. Refs (e12) last for the session; an element that is gone, or a ref that has aged out, is reported " +
         "stale. A value that could not be read is listed under unknown, never shown as empty.")]
     public async Task<ObserveResult> Observe(
         [Description("What to read, chosen by its action.")] ObserveRequest request,
@@ -133,8 +134,9 @@ public partial class ComputerToolHarness
         "refused when focus is not shown to be in the batch's window. Put a wait after a step that opens or changes " +
         "something the next step needs. The batch stops at the first step that failed, was refused, timed out, or did " +
         "nothing where its read-back should have shown a change; ok is false then, steps say how far it got, and next " +
-        "is a read to run. retry is safe only for a step that sent nothing. changes shows what changed in the windows " +
-        "touched, against the tree last read, and the whole content of a window that opened (a dialog): its refs can be " +
+        "is a read to run. retry is safe only for a step that sent nothing. effect change_seen means the window " +
+        "changed right after the step: read changes to see whether it did what you wanted, and do not repeat it if so. " +
+        "changes shows what changed anywhere in the windows touched, formatting how text looks now, and the whole content of a window that opened (a dialog): its refs can be " +
         "used at once. A table's row is selected with select on one of its cells.")]
     public async Task<ActResult> Act(
         [Description("The window to start in and the steps.")] ActRequest request,

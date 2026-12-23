@@ -299,6 +299,8 @@ public sealed record ActResult
     public IReadOnlyList<ElementView>? Surfaces { get; init; }
     /// <summary>Per touched window, what changed against the tree last read.</summary>
     public IReadOnlyList<WindowChanges>? Changes { get; init; }
+    /// <summary>Text whose formatting changed: the element, the part, and what it has now (<c>subscript</c>, <c>not bold</c>).</summary>
+    public IReadOnlyList<FormatChange>? Formatting { get; init; }
     /// <summary>On a stop: one safe read to run next. Never an action.</summary>
     public ActNext? Next { get; init; }
     /// <summary>The stored result of this same call; nothing was sent this time.</summary>
@@ -336,6 +338,9 @@ public sealed record ActWindows(IReadOnlyList<string> Opened, IReadOnlyList<stri
 
 /// <summary>What changed in one window since its tree was last read: the outline (<c>+</c> added, <c>~</c> changed, <c>-</c> removed) and the sets. For a window the batch opened, its whole outline (baseline none).</summary>
 public sealed record WindowChanges(string Window, string Outline, TreeChanges Changes, bool Truncated);
+
+/// <summary>A part of a text that looks different after the batch, and how.</summary>
+public sealed record FormatChange(string Ref, string Text, string Now);
 
 /// <summary>A read to run next: the function and its request.</summary>
 public sealed record ActNext(string Call, ObserveRequest Request);

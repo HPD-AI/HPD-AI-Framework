@@ -229,6 +229,15 @@ public sealed class RemoteDesktopServer
                 {
                     w.NStr(a.Text).Int(a.Start).Int(a.Length).NStr(a.Route).Bool(a.Bounds.HasValue);
                     if (a.Bounds is { } b) w.Rect(b);
+                    w.Bool(a.Pieces is not null);
+                    if (a.Pieces is null) return;
+                    w.List(a.Pieces, (o2, p) =>
+                    {
+                        o2.Int(p.Start).Int(p.Length).Str(p.Text).Bool(p.Bounds.HasValue);
+                        if (p.Bounds is { } at) o2.Rect(at);
+                        o2.Bool(p.Format is not null);
+                        if (p.Format is { } format) o2.List(format, (o3, f) => o3.Str(f));
+                    });
                 });
                 break;
             }

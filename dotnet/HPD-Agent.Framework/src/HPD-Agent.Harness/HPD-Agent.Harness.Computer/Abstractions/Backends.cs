@@ -124,6 +124,13 @@ public sealed record ObservedNode(
     /// it is unknown, not absent: the presentation marks it there.
     /// </summary>
     public WalkCut? Unwalked { get; init; }
+
+    /// <summary>
+    /// For one of several fields without a name, the words beside it, or empty when there are none
+    /// (<c>projection.near_label</c>): read from the layout, so a hint,
+    /// never evidence. Set above the backends, which leave it null.
+    /// </summary>
+    public string? Near { get; init; }
 }
 
 /// <summary>Where a walk did not descend, and why.</summary>

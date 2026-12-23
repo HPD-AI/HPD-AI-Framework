@@ -80,6 +80,8 @@ internal sealed partial class Generator
         b.AppendLine("public static partial class ActRules\n{");
         b.Append("    public const int MaxSteps = ").Append(Int(limits, "max_steps")).AppendLine(";");
         b.Append("    public const int MaxBatchMs = ").Append(Int(limits, "max_batch_ms")).AppendLine(";");
+        b.AppendLine("    /// <summary>What a result shows of the changes in one window that was open before.</summary>");
+        b.Append("    public const int ChangesMaxChars = ").Append(Int(act, "changes_max_chars")).AppendLine(";");
         b.Append("    public const int MaxTextChars = ").Append(Int(limits, "max_text_chars")).AppendLine(";\n");
 
         b.AppendLine("    /// <summary>Whether a step's effect stops the batch. A suspected no-op stops only when the step's read-back proves a state change.</summary>");

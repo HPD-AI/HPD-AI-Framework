@@ -12,7 +12,7 @@
 # separate layer and are deliberately absent.
 #
 
-version: 0.4.0
+version: 0.5.0
 
 sources:
   uia:   { metadata: Microsoft.Windows.SDK.Win32Metadata 71.0.52-preview, namespace: Windows.Win32.UI.Accessibility }
@@ -1025,6 +1025,7 @@ text:
   #   property: an AT-SPI D-Bus property or UIA property; attribute / parameterized_attribute: AX;
   #   write_attribute: an AX attribute written with the target range.
   # returns: count (code points), text (a page: text, start, total), range (start, length),
+  #          pieces (parts of the text in order, each with its range and its bounds or its formatting),
   #          offset (a caret or a hit), rect (screen bounds of the target range),
   #          none (a write: proven by reading the operation named by proof).
   # Points (offset_at_point) and rects are in the backend's accessibility screen coordinates.
@@ -1088,6 +1089,34 @@ text:
       atspi: [{ interface: Text, call: ScrollSubstringTo }]
       ax:    []
       note: "Already visible is done without sending (the proof holds before). AX has no text-range scroll; selecting the range scrolls an NSTextView, which is select_range's effect. GtkEntry's ScrollSubstringTo returns false (live run)."
+    place_text:
+      returns: pieces
+      uia:   []
+      atspi: [{ interface: Text, call: GetCharacterExtents, note: "characters that follow each other on one line are one piece: a page can join separate labels without a space (Evince: POSITION HELDDEPARTMENT), and only the gap between them tells them apart" }]
+      ax:    []
+      note: "Where each part of a text is drawn, so a field without a name can be told by the words beside it (projection.near_label). Not on UIA and AX yet: there the words are elements of their own more often."
+    read_format:
+      returns: pieces
+      uia:   []
+      atspi: [{ interface: Text, call: GetAttributeRun, note: "with the defaults, so a run's own formatting is whole" }]
+      ax:    []
+      note: "Runs of equal formatting, in the terms of text.formats. Not on UIA (GetAttributeValue by TextUnit_Format) and AX (AXAttributedStringForRange) yet."
+  # What a text looks like, in canonical terms. attribute: the native names tried in order (the first that is there
+  # decides). One test per format: in / not_in (exact values), at_least (a number), sign (a leading number below or above
+  # zero, or a word), or value (the format is the value itself: text, or a colour as #rrggbb).
+  formats:
+    bold:          { atspi: { attribute: [weight, font-weight], at_least: 600, in: [bold] } }
+    italic:        { atspi: { attribute: [style, font-style], in: [italic, oblique] } }
+    underline:     { atspi: { attribute: [underline, text-underline-style], not_in: [none, "false", ""] } }
+    strikethrough: { atspi: { attribute: [strikethrough, text-line-through-style], not_in: [none, "false", ""] } }
+    subscript:     { atspi: { attribute: [vertical-align, text-position, rise], sign: below, in: [sub, subscript] } }
+    superscript:   { atspi: { attribute: [vertical-align, text-position, rise], sign: above, in: [super, superscript] } }
+    font:          { atspi: { attribute: [family-name, font-family], value: text } }
+    size:          { atspi: { attribute: [size, font-size], value: text } }
+    color:         { atspi: { attribute: [fg-color, color], value: color } }
+    highlight:     { atspi: { attribute: [bg-color, background-color], value: color } }
+    align:         { atspi: { attribute: [justification, text-align], value: text } }
+    style:         { atspi: { attribute: [paragraph-style], value: text } }
   # Not generated yet (prose; the native members are the starting point):
   planned:
     select_across_elements: { uia: "container DocumentRange spanning both (verify)", atspi: "unsupported: one object only.", ax: "unsupported" }
@@ -1307,6 +1336,18 @@ projection:
     when_states: [disabled]
     when_unnamed: true   # an actionable element without a name shows it whatever its state: it is all that says what the element is (LibreOffice's icon buttons)
     note: "Why it is disabled is often only in its tooltip. An agent shown a bare [disabled] spent its turns looking for what enables it (agent runs). Other descriptions stay out of the outline: Observe read gives them."
+  near_label:   # an unnamed field is told by the words beside it: "near", since it is read from the layout and may be wrong
+    min_fields: 2   # one alone needs no telling apart: beside a lone editor is a toolbar or a warning, not its label (census: Mousepad)
+    fields: [textbox, combobox, checkbox, radio, switch, spinbutton, slider]
+    sources: [text, heading]   # elements whose name is such words; and the text of a container that holds the field (text.operations.place_text)
+    after_roles: [checkbox, radio, switch]   # their words follow them; every other field's words are before it or above it
+    above_heights: 3      # how far above, in heights of the field; past other fields of the same column (a table's head) from the topmost of them
+    beside_heights: 12    # how far beside, in the same way along the row
+    max_text_chars: 4000
+    note: "Evince lists a form's fields as nameless text boxes. An agent asked where each one is, one call at a time, and ran out of turns (agent runs, ledger O148)."
+  one_focus:   # several elements beside each other that all say they have the keyboard: none is shown as focused, only what holds them
+    apart: 3   # siblings that claim it: two are enough. Claims in this many separate children too (shapes inside groups); two such can be a list and its row (census: Explorer)
+    note: "Evince copies its view's states onto every form field, so every form field said focused; LibreOffice Impress says it of every shape on a slide."
   clip_chars: 80
 
 # ---------------------------------------------------------------------------

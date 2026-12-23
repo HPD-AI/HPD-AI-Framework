@@ -1,174 +1,124 @@
-w1 "Applications"  walked 182 (complete)  shown 173  folded 5  omitted 4 in 4 places
+w1 "Applications"  walked 182 (complete)  shown 120  folded 5  omitted 15 in 4 places
 e1 window "Applications" (unknown: value)
   e2 scrollarea
     e3 tree "sidebar" (unknown: value)
       e4 treeitem
-        e5 cell [focused]
+        e5 cell
           e6 text "Recents"
           e7 image "clock"
       e8 treeitem
-        e9 cell [focused]
+        e9 cell
           e10 text "Shared"
           e11 image "Shared Folder"
       e12 treeitem [expanded]
-        e13 cell [focused]
+        e13 cell
           e14 text "Favorites"
       e15 treeitem [selected]
-        e16 cell [focused, selected]
+        e16 cell [selected]
           e17 text "Applications"
-      e18 treeitem
-        e19 cell [focused]
-          e20 text "Desktop"
-      e21 treeitem
-        e22 cell [focused]
-          e23 text "Documents"
-          e24 image "document"
-      e25 treeitem
-        e26 cell [focused]
-          e27 text "Downloads"
-          e28 image "Arrow Down Circle"
-      e29 treeitem [expanded]
-        e30 cell [focused]
-          e31 text "Locations"
-      e32 treeitem
-        e33 cell [focused]
-          e34 text "iCloud Drive"
-          e35 image "iCloud"
-      e36 treeitem
-        e37 cell [focused]
-          e38 text "runner"
-          e39 image "home"
-      e40 treeitem
-        e41 cell [focused]
-          e42 text "Macintosh HD"
-      e43 treeitem
-        e44 cell [focused]
-          e45 text "AirDrop"
-      e46 treeitem [offscreen]
-        e47 cell [focused, offscreen]
-          e48 text "Trash" [offscreen]
-          e49 image "trash" [offscreen]
-      e50 treeitem [expanded, offscreen]
-        e51 cell [focused, offscreen]
-          e52 text "Tags" [offscreen]
-      e53 treeitem [offscreen]
-        e54 cell [focused, offscreen]
-          e55 text "Red" [offscreen]
-          e56 image [offscreen]
-      e57 treeitem [offscreen]
-        e58 cell [focused, offscreen]
-          e59 text "Orange" [offscreen]
-          e60 image [offscreen]
-      e61 treeitem [offscreen]
-        e62 cell [focused, offscreen]
-          e63 text "Yellow" [offscreen]
-          e64 image [offscreen]
-      e65 treeitem [offscreen]
-        e66 cell [focused, offscreen]
-          e67 text "Green" [offscreen]
-          e68 image [offscreen]
-      e69 treeitem [offscreen]
-        e70 cell [focused, offscreen]
-          e71 text "Blue" [offscreen]
-          e72 image [offscreen]
-      e73 treeitem [offscreen]
-        e74 cell [focused, offscreen]
-          e75 text "Purple" [offscreen]
-          e76 image [offscreen]
-      e77 treeitem [offscreen]
-        e78 cell [focused, offscreen]
-          e79 text "Gray" [offscreen]
-          e80 image [offscreen]
-      e81 treeitem [offscreen]
-        e82 cell [focused, offscreen]
-          e83 text "All Tags…" [offscreen]
-          e84 image [offscreen]
-      e85 columnheader
-    e86 scrollbar = "0"
-      e87 handle = "0"
-      e88 button
-      e89 button
-      e90 button
-      e91 button
-  e92 splitter [disabled] = "185"
-  e93 scrollarea
-    e94 listbox "icon view" [focused]
-      e95 list [disabled]
-        e96 group [disabled]
-          e97 image "App Store"
-        e98 group [disabled]
-          e99 image "Apps"
-        e100 group [disabled]
-          e101 image "Automator"
-        e102 group [disabled]
-          e103 image "Books"
-        e104 group [disabled]
-          e105 image "Calculator"
-        e106 group [disabled]
-          e107 image "Calendar"
-        e108 group [disabled]
-          e109 image "Chess"
-        e110 group [disabled]
-          e111 image "Clock"
-        e112 group [disabled]
-          e113 image "Contacts"
-        e114 group [disabled]
-          e115 image "Dictionary"
-        e116 group [disabled]
-          e117 image "FaceTime"
-        e118 group [disabled]
-          e119 image "Find My"
-        e120 group [disabled]
-          e121 image "Firefox"
-        e122 group [disabled]
-          e123 image "Font Book"
-        e124 group [disabled]
-          e125 image "Freeform"
-        e126 group [disabled]
-          e127 image "Games"
-        e128 group [disabled]
-          e129 image "Google Chrome"
-        e130 group [disabled]
-          e131 image "Google Chrome for Testing"
-        e132 group [disabled]
-          e133 image "Home"
-        e134 group [disabled]
-          e135 image "Image Capture"
-        e136 group [disabled]
-          e137 image "iPhone Mirroring"
-        e138 group [disabled]
-          e139 image "Journal"
-        e140 group [disabled]
-          e141 image "Mail"
-        e142 group [disabled]
-          e143 image "Maps"
-    e144 scrollbar = "0"
-      e145 handle = "0"
-      e146 button
-      e147 button
-      e148 button
-      e149 button
-  e150 unknown [offscreen]
-    e151 text "72 items, 102.92 GB available" [offscreen]
-    e152 slider "resize icon" [offscreen] = "24"
-      e153 handle [offscreen] = "24"
-  e154 toolbar
-    e155 group
-      e156 group "Back/Forward"
-        e157 button "back" [disabled]
-        e158 button "forward" [disabled]
-    e159 group
-      e160 radiogroup = "element"
-        e161 radio "icon view" [checked] = "1"
-        e162 radio "list view" = "0"
-        e163 radio "column view" = "0"
-        e164 radio "gallery view" = "0"
-    e165 menubutton "Group"
-    e166 button "Share" [disabled] (app says: "Share the selected items")
-    e167 button "Edit Tags" [disabled]
-    e168 menubutton "Action"
-    e169 button "Search"
-  e170 button
-  e171 button (app says: "this button also has an action to zoom the window")
-  e172 button
-  e173 text "Applications"
+      … 3 more treeitem 5-7 [tree root=e3 from=4]
+      e18 treeitem [expanded]
+        e19 cell
+          e20 text "Locations"
+      … 5 more treeitem 9-13 [tree root=e3 from=8]
+      e21 treeitem [expanded, offscreen]
+        e22 cell [offscreen]
+          e23 text "Tags" [offscreen]
+      … 6 more treeitem 15-20 [tree root=e3 from=14]
+      e24 treeitem [offscreen]
+        e25 cell [offscreen]
+          e26 text "Gray" [offscreen]
+          e27 image [offscreen]
+      e28 treeitem [offscreen]
+        e29 cell [offscreen]
+          e30 text "All Tags…" [offscreen]
+          e31 image [offscreen]
+      e32 columnheader
+    e33 scrollbar = "0"
+      e34 handle = "0"
+      e35 button
+      e36 button
+      e37 button
+      e38 button
+  e39 splitter [disabled] = "185"
+  e40 scrollarea
+    e41 listbox "icon view" [focused]
+      e42 list [disabled]
+        e43 group [disabled]
+          e44 image "App Store"
+        e45 group [disabled]
+          e46 image "Apps"
+        e47 group [disabled]
+          e48 image "Automator"
+        e49 group [disabled]
+          e50 image "Books"
+        e51 group [disabled]
+          e52 image "Calculator"
+        e53 group [disabled]
+          e54 image "Calendar"
+        e55 group [disabled]
+          e56 image "Chess"
+        e57 group [disabled]
+          e58 image "Clock"
+        e59 group [disabled]
+          e60 image "Contacts"
+        e61 group [disabled]
+          e62 image "Dictionary"
+        e63 group [disabled]
+          e64 image "FaceTime"
+        e65 group [disabled]
+          e66 image "Find My"
+        e67 group [disabled]
+          e68 image "Firefox"
+        e69 group [disabled]
+          e70 image "Font Book"
+        e71 group [disabled]
+          e72 image "Freeform"
+        e73 group [disabled]
+          e74 image "Games"
+        e75 group [disabled]
+          e76 image "Google Chrome"
+        e77 group [disabled]
+          e78 image "Google Chrome for Testing"
+        e79 group [disabled]
+          e80 image "Home"
+        e81 group [disabled]
+          e82 image "Image Capture"
+        e83 group [disabled]
+          e84 image "iPhone Mirroring"
+        e85 group [disabled]
+          e86 image "Journal"
+        e87 group [disabled]
+          e88 image "Mail"
+        e89 group [disabled]
+          e90 image "Maps"
+    e91 scrollbar = "0"
+      e92 handle = "0"
+      e93 button
+      e94 button
+      e95 button
+      e96 button
+  e97 unknown [offscreen]
+    e98 text "72 items, 102.92 GB available" [offscreen]
+    e99 slider "resize icon" [offscreen] = "24"
+      e100 handle [offscreen] = "24"
+  e101 toolbar
+    e102 group
+      e103 group "Back/Forward"
+        e104 button "back" [disabled]
+        e105 button "forward" [disabled]
+    e106 group
+      e107 radiogroup = "element"
+        e108 radio "icon view" [checked] = "1"
+        e109 radio "list view" = "0"
+        e110 radio "column view" = "0"
+        e111 radio "gallery view" = "0"
+    e112 menubutton "Group"
+    e113 button "Share" [disabled] (app says: "Share the selected items")
+    e114 button "Edit Tags" [disabled]
+    e115 menubutton "Action"
+    e116 button "Search"
+  e117 button
+  e118 button (app says: "this button also has an action to zoom the window")
+  e119 button
+  e120 text "Applications"

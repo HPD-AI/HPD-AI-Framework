@@ -1,0 +1,144 @@
+using System.Globalization;
+
+namespace HPD.Agent.ToolHarness.Computer.Vocabulary;
+
+/// <summary>
+/// What a text looks like, in canonical terms (spec <c>text.formats</c>): <c>bold</c>, <c>subscript</c>, <c>size 24</c>. A list of
+/// them describes a run; two lists compare by their words.
+/// </summary>
+public static class TextFormats
+{
+    /// <summary>Runs read of one text at most.</summary>
+    public const int MaxRuns = 200;
+
+    /// <summary>The formats that platform's text attributes amount to.</summary>
+    public static IReadOnlyList<string> Of(AccessibilityPlatform platform, IReadOnlyDictionary<string, string> attributes)
+    {
+        ArgumentNullException.ThrowIfNull(attributes);
+        var formats = new List<string>();
+        foreach (var rule in TextFormatRules.All)
+        {
+            if (rule.Platform != platform || Array.Find(rule.Attributes, attributes.ContainsKey) is not { } name) continue;
+            var value = attributes[name].Trim();
+            if (rule.Value == TextFormatValue.None) { if (Holds(rule, value)) formats.Add(rule.Token); }
+            else if ((rule.Value == TextFormatValue.Color ? Color(value) : value) is { Length: > 0 } shown) formats.Add($"{rule.Token} {shown}");
+        }
+        return formats;
+    }
+
+    private static bool Holds(TextFormatRule rule, string value)
+    {
+        if (rule.In.Contains(value, StringComparer.OrdinalIgnoreCase)) return true;
+        if (rule.NotIn.Length > 0) return !rule.NotIn.Contains(value, StringComparer.OrdinalIgnoreCase);
+        // "-8%", "600", "3pt": the number a value starts with.
+        var digits = value.AsSpan()[..(value.AsSpan().IndexOfAnyExcept("+-.0123456789") is var i and >= 0 ? i : value.Length)];
+        if (!double.TryParse(digits, NumberStyles.Float, CultureInfo.InvariantCulture, out var number)) return false;
+        return (rule.AtLeast is { } least && number >= least) || (rule.Sign != 0 && Math.Sign(number) == rule.Sign);
+    }
+
+    /// <summary><c>255,0,0</c>, <c>rgb(255, 0, 0)</c> and GTK's 16-bit <c>65535,0,0</c> as <c>#ff0000</c>; null for none (transparent) and for what is no colour.</summary>
+    private static string? Color(string value)
+    {
+        var numbers = System.Text.RegularExpressions.Regex.Matches(value, @"\d+(\.\d+)?").Select(m => double.Parse(m.Value, CultureInfo.InvariantCulture)).ToList();
+        if (numbers.Count is not (3 or 4) || numbers is [_, _, _, 0]) return null;
+        if (numbers.Take(3).Any(n => n > 255)) for (var i = 0; i < 3; i++) numbers[i] /= 257;
+        return "#" + string.Concat(numbers.Take(3).Select(n => ((int)Math.Clamp(Math.Round(n), 0, 255)).ToString("x2", CultureInfo.InvariantCulture)));
+    }
+
+    /// <summary>
+    /// What a run has that another formatting does not, and what it lacks: <c>bold, not italic, size 24</c>. A format with a value
+    /// has only its own shown.
+    /// </summary>
+    public static string Difference(IReadOnlyList<string> of, IReadOnlyList<string> from)
+    {
+        ArgumentNullException.ThrowIfNull(of);
+        ArgumentNullException.ThrowIfNull(from);
+        static string Kind(string f) => f.IndexOf(' ', StringComparison.Ordinal) is var i and > 0 ? f[..i] : f;
+        var kinds = of.Select(Kind).ToHashSet(StringComparer.Ordinal);
+        return string.Join(", ", of.Except(from).Concat(from.Where(f => !kinds.Contains(Kind(f))).Select(f => "not " + Kind(f))));
+    }
+
+    /// <summary>
+    /// Between two readings of one text whose words stayed the same: each part whose formatting changed, and how. Empty when none
+    /// did, or when the text itself is another.
+    /// </summary>
+    public static IReadOnlyList<(string Text, string Change)> Changes(IReadOnlyList<TextPiece> before, IReadOnlyList<TextPiece> after)
+    {
+        ArgumentNullException.ThrowIfNull(before);
+        ArgumentNullException.ThrowIfNull(after);
+        var changes = new List<(string Text, string Change)>();
+        if (string.Concat(before.Select(p => p.Text)) != string.Concat(after.Select(p => p.Text))) return changes;
+        for (int a = 0, b = 0, at = before.Count > 0 ? before[0].Start : 0; a < before.Count && b < after.Count;)
+        {
+            int endA = before[a].Start + before[a].Length, endB = after[b].Start + after[b].Length, end = Math.Min(endA, endB);
+            var how = Difference(after[b].Format ?? [], before[a].Format ?? []);
+            if (how.Length > 0 && end > at)
+            {
+                var part = TextUnits.Slice(after[b].Text, at - after[b].Start, end - at);
+                if (changes is [.., var last] && last.Change == how) changes[^1] = (last.Text + part, how);
+                else changes.Add((part, how));
+            }
+            else if (end > at && changes.Count > 0) changes.Add(("", "")); // parts that are apart stay apart
+            at = end;
+            if (endA == end) a++;
+            if (endB == end) b++;
+        }
+        return changes.Where(c => c.Change.Length > 0).ToList();
+    }
+}
+
+/// <summary>
+/// Puts characters together into the pieces a reader sees: characters on one line that follow each other. A space inside a line
+/// stays in its piece; a gap wider than one and a half line heights, a step back or another line starts a new one.
+/// </summary>
+internal sealed class TextPlacer
+{
+    private readonly List<TextPiece> _pieces = [];
+    private readonly System.Text.StringBuilder _text = new();
+    private Rect _bounds;
+    private int _start, _end;
+    private bool _space;
+
+    public void Space(bool lineEnd)
+    {
+        if (lineEnd) Close();
+        else _space = true;
+    }
+
+    public void Add(int index, string character, Rect at)
+    {
+        if (at.Width <= 0 || at.Height <= 0) return; // not drawn
+        if (_text.Length > 0)
+        {
+            var right = _bounds.X + _bounds.Width;
+            var line = Math.Min(_bounds.Height, at.Height);
+            var overlap = Math.Min(_bounds.Y + _bounds.Height, at.Y + at.Height) - Math.Max(_bounds.Y, at.Y);
+            // A word joined to the one before it without a space is a label of its own when more than a letter's room is between them.
+            var gap = _space ? 1.5 * line : 0.5 * line;
+            if (overlap < line / 2 || at.X < right - line || at.X - right > gap) Close();
+        }
+        if (_text.Length == 0) (_start, _bounds) = (index, at);
+        else
+        {
+            if (_space) _text.Append(' ');
+            double x = Math.Min(_bounds.X, at.X), y = Math.Min(_bounds.Y, at.Y);
+            _bounds = new Rect(x, y, Math.Max(_bounds.X + _bounds.Width, at.X + at.Width) - x, Math.Max(_bounds.Y + _bounds.Height, at.Y + at.Height) - y);
+        }
+        _space = false;
+        _text.Append(character);
+        _end = index + 1;
+    }
+
+    public IReadOnlyList<TextPiece> Done()
+    {
+        Close();
+        return _pieces;
+    }
+
+    private void Close()
+    {
+        if (_text.Length > 0) _pieces.Add(new TextPiece(_start, _end - _start, _text.ToString(), _bounds));
+        _text.Clear();
+        _space = false;
+    }
+}

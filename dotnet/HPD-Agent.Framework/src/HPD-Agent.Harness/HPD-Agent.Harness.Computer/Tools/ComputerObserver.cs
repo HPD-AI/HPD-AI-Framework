@@ -11,7 +11,11 @@ internal sealed record ObserveDesk(IWindowSystem? Windows, Effect Allowed);
 /// <param name="Timeout">The budget of one Observe call.</param>
 /// <param name="WalkMaxNodes">Elements a read walks, whatever the view asks (D13).</param>
 /// <param name="OutlineMaxChars">The character budget of a tree's outline, kept by the structural budget (D9).</param>
-internal sealed record ObserveOptions(TimeSpan Timeout, int WalkMaxNodes = ProjectionRules.WalkMaxNodes, int OutlineMaxChars = ProjectionRules.OutlineMaxChars);
+internal sealed record ObserveOptions(TimeSpan Timeout, int WalkMaxNodes = ProjectionRules.WalkMaxNodes, int OutlineMaxChars = ProjectionRules.OutlineMaxChars)
+{
+    /// <summary>Changes stay changes however many there are: for an answer nobody asked the whole window for.</summary>
+    public bool ChangesOnly { get; init; }
+}
 
 /// <summary>
 /// The Observe actions over one desktop's accessibility backend: reads only, refs from the session's table, and every
@@ -84,7 +88,7 @@ internal static class ComputerObserver
                 await Task.Delay(100, ct).ConfigureAwait(false);
                 tree = await ReadTreeAsync(a11y, window, options.WalkMaxNodes, deadline, ct).ConfigureAwait(false);
             }
-        var nodes = LookAlikes.Mark(tree.Nodes);
+        var nodes = await NearLabels.MarkAsync(a11y, LookAlikes.OneFocus(LookAlikes.Mark(tree.Nodes)), deadline, ct).ConfigureAwait(false);
         tree = tree with { Nodes = nodes };
         state.ReadTree(request);
         // The window's root element: what window steps act through (Act; rules.window_identity).
@@ -117,9 +121,34 @@ internal static class ComputerObserver
         }
         var shape = new TreeShape(nodes, a11y.Platform);
         var (inView, depthCut) = Select(shape, root, request);
+        var whole = Track(shape, tree, state, request.Window, out var before);
 
         // ---- the baseline for changes: the view's real elements, each with its semantic parent
-        var current = new List<Seen>();
+        var viewKey = request is { Root: null, Query: null or "", Interactive: false, MaxDepth: null, From: null } ? ObserveState.WholeView(request.Window)
+            : string.Join('\u0001', request.Window, request.Root ?? "", request.Query ?? "", request.Interactive ? "i" : "",
+                request.MaxDepth?.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? "", request.From?.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? "");
+        var isWhole = viewKey == ObserveState.WholeView(request.Window);
+        var current = isWhole ? whole : View(shape, root, inView, tree);
+        var baseline = isWhole ? before : state.Baseline(viewKey);
+        if (!isWhole)
+        {
+            KeepRefs(baseline, current, state.Refs);
+            state.Remember(viewKey, current);
+        }
+        if (!request.Changes) baseline = null;
+
+        var result = baseline is null
+            ? Present(shape, root, inView, depthCut, request, tree, state, options)
+            : ChangesView(baseline, current, request, tree, state, options, () => Present(shape, root, inView, depthCut, request, tree, state, options));
+        state.Gave(result.Elements.Select(e => e.Ref));
+        return new ObserveResult { Ok = true, Tree = result };
+    }
+
+    /// <summary>The elements of a view as a baseline: what a later read of it compares with.</summary>
+    private static TreeBaseline View(TreeShape shape, int root, bool[] inView, ObservedTree tree)
+    {
+        var nodes = shape.Nodes;
+        var current = new OrderedDictionary<string, Seen>(StringComparer.Ordinal);
         for (var i = 0; i < nodes.Count; i++)
         {
             if (!inView[i] || shape.Foldable[i]) continue;
@@ -127,22 +156,69 @@ internal static class ComputerObserver
             for (var a = shape.SemanticParent(i); a is { } k; a = shape.SemanticParent(k)) ancestors.Add(nodes[k].Identity.Key);
             var underCut = false;
             for (var a = nodes[i].Parent; a is { } k && !underCut; a = nodes[k].Parent) underCut = nodes[k].Unwalked is not null;
-            current.Add(Seen.Of(nodes[i], i == root ? null : shape.SemanticParent(i) is { } sp ? nodes[sp].Identity : null, ancestors, underCut));
+            var seen = Seen.Of(nodes[i], i == root ? null : shape.SemanticParent(i) is { } sp ? nodes[sp].Identity : null, ancestors, underCut);
+            current.Add(seen.Key, seen);
         }
         // A walk that stopped early, or was cut somewhere it does not say: nothing missing from it is known gone.
         var stopped = !tree.Complete && (tree.IncompleteReason is "max_nodes" or "deadline" || !nodes.Any(n => n.Unwalked is { Deliberate: false }));
         var cuts = nodes.Where(n => n.Unwalked is not null).Select(n => n.Identity.Key).ToHashSet(StringComparer.Ordinal);
-        var viewKey = string.Join('\u0001', request.Window, request.Root ?? "", request.Query ?? "", request.Interactive ? "i" : "",
-            request.MaxDepth?.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? "", request.From?.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? "");
-        var baseline = request.Changes ? state.Baseline(viewKey) : null;
-        state.Remember(viewKey, new TreeBaseline(current.ToDictionary(e => e.Key, StringComparer.Ordinal), stopped, cuts));
-
-        var result = baseline is null
-            ? Present(shape, root, inView, depthCut, request, tree, state, options)
-            : ChangesView(baseline, current, stopped, cuts, request, tree, state, options, () => Present(shape, root, inView, depthCut, request, tree, state, options));
-        state.Gave(result.Elements.Select(e => e.Ref));
-        return new ObserveResult { Ok = true, Tree = result };
+        return new TreeBaseline(current, stopped, cuts);
     }
+
+    /// <summary>
+    /// Remembers the whole window a walk saw, whatever part of it was asked for: an action's changes are looked for everywhere,
+    /// not only where the model last looked.
+    /// </summary>
+    private static TreeBaseline Track(TreeShape shape, ObservedTree tree, ObserveState state, string window, out TreeBaseline? before)
+    {
+        var whole = View(shape, 0, Select(shape, 0, new ObserveTree(window)).InView, tree);
+        before = state.Baseline(ObserveState.WholeView(window));
+        KeepRefs(before, whole, state.Refs);
+        state.Remember(ObserveState.WholeView(window), whole);
+        return whole;
+    }
+
+    /// <summary>Remembers a window as it is, showing nothing: so that an action in a window nobody read still has something to compare with.</summary>
+    internal static async Task LookAsync(IAccessibilityBackend a11y, ObserveState state, WindowId window, ObserveOptions options, Deadline deadline, CancellationToken ct)
+    {
+        var tree = await ReadTreeAsync(a11y, window, options.WalkMaxNodes, deadline, ct).ConfigureAwait(false);
+        if (tree.Nodes.Count == 0) return;
+        tree = tree with { Nodes = LookAlikes.OneFocus(LookAlikes.Mark(tree.Nodes)) };
+        Track(new TreeShape(tree.Nodes, a11y.Platform), tree, state, state.Refs.Window(window), out _);
+    }
+
+    /// <summary>
+    /// The elements an app took away and put back as new ones (LibreOffice rebuilds its slide list after every change): by the
+    /// new one's key, the old one. Only where nothing else can be meant: the old one is known gone, and its role and name occur
+    /// once under the same parent, before and now.
+    /// </summary>
+    private static Dictionary<string, Seen> Rebuilt(TreeBaseline before, TreeBaseline now)
+    {
+        var pairs = new Dictionary<string, Seen>(StringComparer.Ordinal);
+        if (now.Elements.Keys.All(before.Elements.ContainsKey)) return pairs;
+        static (string, string, string)? Place(Seen e, Func<string, string> parent) =>
+            e.Name is { Length: > 0 } name ? (e.Ancestors.Count > 0 ? parent(e.Ancestors[0]) : "", e.Role, name) : null;
+        var was = before.Elements.Values.ToLookup(e => Place(e, k => k));
+        var children = now.Elements.Values.ToLookup(e => (e.Ancestors.FirstOrDefault() ?? "", e.Role, e.Name));
+        foreach (var e in now.Elements.Values) // parents come first, so a child of a rebuilt element finds its place
+        {
+            if (before.Elements.ContainsKey(e.Key) || Place(e, k => pairs.TryGetValue(k, out var old) ? old.Key : k) is not { } place) continue;
+            if (children[(e.Ancestors.FirstOrDefault() ?? "", e.Role, e.Name)].Count() != 1 || was[place].ToList() is not [var one]) continue;
+            if (!now.Elements.ContainsKey(one.Key) && KnownGone(one, before, now)) pairs[e.Key] = one;
+        }
+        return pairs;
+    }
+
+    /// <summary>A ref keeps naming its element when the app only rebuilt it.</summary>
+    private static void KeepRefs(TreeBaseline? before, TreeBaseline now, RefTable refs)
+    {
+        if (before is null) return;
+        foreach (var (key, old) in Rebuilt(before, now)) refs.Rebuilt(old.Identity, now.Elements[key].Identity);
+    }
+
+    /// <summary>A missing element is gone only where neither walk stopped early or was cut above it.</summary>
+    private static bool KnownGone(Seen e, TreeBaseline before, TreeBaseline now) =>
+        !now.Stopped && !before.Stopped && !e.UnderCut && !e.Ancestors.Any(a => now.Cuts.Contains(a) || before.Cuts.Contains(a));
 
     /// <summary>
     /// The view: the root's subtree, maxDepth counted in meaningful levels (wrappers do not count, D2), from skipping the
@@ -267,23 +343,28 @@ internal static class ComputerObserver
     /// counts), what was removed. A removal is claimed only where neither walk was cut above it; elsewhere it is unknown.
     /// When the changes would be most of the outline, the whole outline comes back instead, with the sets.
     /// </summary>
-    private static TreeView ChangesView(TreeBaseline baseline, List<Seen> current, bool stopped, IReadOnlySet<string> cuts, ObserveTree request,
+    private static TreeView ChangesView(TreeBaseline baseline, TreeBaseline view, ObserveTree request,
         ObservedTree tree, ObserveState state, ObserveOptions options, Func<TreeView> full)
     {
         var refs = state.Refs;
-        var now = current.ToDictionary(e => e.Key, StringComparer.Ordinal);
-        var added = current.Where(e => !baseline.Elements.ContainsKey(e.Key)).ToList();
-        var changed = current.Where(e => baseline.Elements.TryGetValue(e.Key, out var before) && !before.SameAs(e)).ToList();
-        var gone = baseline.Elements.Values.Where(b => !now.ContainsKey(b.Key)).ToList();
+        var now = view.Elements;
+        var current = now.Values;
+        // An element its app only rebuilt is the one it was.
+        var rebuilt = Rebuilt(baseline, view);
+        Seen? Before(Seen e) => baseline.Elements.GetValueOrDefault(e.Key) ?? rebuilt.GetValueOrDefault(e.Key);
+        string KeyThen(string key) => rebuilt.TryGetValue(key, out var old) ? old.Key : key;
+        var kept = rebuilt.Values.Select(e => e.Key).ToHashSet(StringComparer.Ordinal);
+        var added = current.Where(e => Before(e) is null).ToList();
+        var changed = current.Where(e => Before(e) is { } before && !before.SameAs(e, KeyThen)).ToList();
+        var gone = baseline.Elements.Values.Where(b => !now.ContainsKey(b.Key) && !kept.Contains(b.Key)).ToList();
 
         // Removals by region: not when either walk stopped early, nor under a container either walk did not read.
         var claimed = new List<Seen>();
         var unknownUnder = new HashSet<string>(StringComparer.Ordinal);
         foreach (var g in gone)
         {
-            var cutAbove = stopped || baseline.Stopped || g.UnderCut || g.Ancestors.FirstOrDefault(a => cuts.Contains(a) || baseline.Cuts.Contains(a)) is not null;
-            if (!cutAbove) { claimed.Add(g); continue; }
-            if (g.Ancestors.FirstOrDefault(a => cuts.Contains(a) && now.ContainsKey(a)) is { } container) unknownUnder.Add(container);
+            if (KnownGone(g, baseline, view)) { claimed.Add(g); continue; }
+            if (g.Ancestors.FirstOrDefault(a => view.Cuts.Contains(a) && now.ContainsKey(a)) is { } container) unknownUnder.Add(container);
         }
         var removals = gone.Count == claimed.Count ? "all" : claimed.Count > 0 ? "partial" : "none";
 
@@ -295,15 +376,26 @@ internal static class ComputerObserver
         var lines = new List<(string Text, Seen? Element, char Mark)>();
         void Add(char mark, Seen e, int indent, string suffix = "") =>
             lines.Add((new string(' ', 2 * indent) + mark + " " + Line(e.ViewAs(refs.Element(e.Identity))) + suffix, e, mark));
-        foreach (var e in addedRoots.Where(e => e.Surface)) Overview(e);
-        foreach (var e in changed.Where(e => e.Focused != baseline.Elements[e.Key].Focused)) Add('~', e, 0);
-        foreach (var e in changed.Where(e => e.Focused == baseline.Elements[e.Key].Focused)) Add('~', e, 0);
-        foreach (var e in addedRoots.Where(e => !e.Surface)) Overview(e);
-        foreach (var e in claimed) Add('-', e, 0);
+        // What is out of sight before and now (items of closed menus, controls a toolbar has no room for) is a count, and so is
+        // what only came into sight or left it, unless nothing else changed.
+        static bool Bar(string role) => role is "toolbar" or "menubar" or "menu" or "menuitem";
+        bool OutOfSight(Seen e, TreeBaseline at) => e.States.Contains("hidden") ||
+            (e.States.Contains("offscreen") && (Bar(e.Role) || e.Ancestors.Any(a => at.Elements.TryGetValue(a, out var held) && Bar(held.Role))));
+        var outOfSight = changed.Where(e => (OutOfSight(e, view) && OutOfSight(Before(e)!, baseline)) || Before(e)!.OnlySightDiffers(e, KeyThen))
+            .Concat(added.Where(e => OutOfSight(e, view))).Concat(claimed.Where(e => OutOfSight(e, baseline))).ToHashSet();
+        if (outOfSight.Count == added.Count + changed.Count + claimed.Count) outOfSight.Clear();
+        foreach (var e in addedRoots.Where(e => e.Surface && !outOfSight.Contains(e))) Overview(e);
+        int Rank(Seen e) => Before(e) is { } was && e.Focused != was.Focused ? 0 : e.Name != Before(e)!.Name || e.Value != Before(e)!.Value ? 1 : 2;
+        foreach (var e in changed.Where(e => !outOfSight.Contains(e)).OrderBy(Rank)) Add('~', e, 0, e.How(Before(e)!));
+        foreach (var e in addedRoots.Where(e => !e.Surface && !outOfSight.Contains(e))) Overview(e);
+        // What went with a removed element is part of it.
+        var claimedKeys = claimed.Select(e => e.Key).ToHashSet(StringComparer.Ordinal);
+        foreach (var e in claimed.Where(e => !outOfSight.Contains(e)).Where(e => e.Ancestors.Count == 0 || !claimedKeys.Contains(e.Ancestors[0])))
+            Add('-', e, 0, claimed.Count(c => c.Ancestors.Contains(e.Key)) is var inside and > 0 ? $" (+{inside} inside)" : "");
         void Overview(Seen root)
         {
             // The new subtree: its root, and what was added under it two levels deep; deeper parts are counted.
-            var under = added.Where(a => a.Ancestors.Contains(root.Key)).ToList();
+            var under = added.Where(a => a.Ancestors.Contains(root.Key) && !outOfSight.Contains(a)).ToList();
             static int Level(Seen a, string key) { for (var k = 0; k < a.Ancestors.Count; k++) if (a.Ancestors[k] == key) return k; return -1; }
             var deep = under.Count(a => Level(a, root.Key) >= 2);
             Add('+', root, 0, deep > 0 ? $" (+{deep} inside)" : "");
@@ -323,18 +415,20 @@ internal static class ComputerObserver
                 cut = true;
                 break;
             }
-            var view = e!.View(refs);
+            var line = e!.View(refs);
             sb.Append(text).Append('\n');
-            if (mark == '-') shownRemoved.Add(view.Ref);
-            else delivered.Add(view);
+            if (mark == '-') shownRemoved.Add(line.Ref);
+            else delivered.Add(line);
         }
+        if (outOfSight.Count > 0 && !cut) sb.Append($"… {outOfSight.Count} more changed out of sight (closed menus, hidden controls)\n");
         var sets = new TreeChanges("used", "changes", added.Select(a => refs.Element(a.Identity)).ToList(), changed.Select(c => refs.Element(c.Identity)).ToList(),
             claimed.Select(c => refs.Element(c.Identity)).ToList(), removals, unknownUnder.Select(k => refs.Element(now[k].Identity)).ToList());
 
+        var beyondFocus = added.Count + claimed.Count + changed.Count(e => !Before(e)!.OnlyFocusDiffers(e, KeyThen));
+
         // Most of the window changed: the whole outline reads better than a list of changes.
-        var whole = full();
-        if (sb.Length > whole.Outline.Length * 6 / 10)
-            return whole with { Changes = sets with { Form = "full" } };
+        if (!options.ChangesOnly && full() is var whole && sb.Length > whole.Outline.Length * 6 / 10)
+            return whole with { Changes = sets with { Form = "full" }, BeyondFocus = beyondFocus };
         return new TreeView
         {
             Window = request.Window,
@@ -342,7 +436,7 @@ internal static class ComputerObserver
             Complete = tree.Complete,
             IncompleteReason = tree.IncompleteReason,
             Walked = tree.Nodes.Count,
-            Viewed = current.Count,
+            Viewed = now.Count,
             Shown = delivered.Count,
             Folded = 0,
             Omitted = 0,
@@ -351,6 +445,7 @@ internal static class ComputerObserver
             Elements = delivered,
             Omissions = [],
             Changes = sets,
+            BeyondFocus = beyondFocus,
         };
     }
 
@@ -368,7 +463,7 @@ internal static class ComputerObserver
         ObserveTree t => "tree" + (t.Root is { } root ? " root=" + root : "") + (t.From is { } f ? $" from={f}" : "") + (t.MaxDepth is { } d ? $" maxDepth={d}" : "")
                          + (t.Fold ? "" : " fold=false") + (t.Query is { } q ? $" query=\"{q}\"" : "") + (t.Interactive ? " interactive" : ""),
         ObserveTable t => $"table {t.Ref} {t.Operation}",
-        ObserveRead rd => $"read {rd.Ref}",
+        ObserveRead rd => $"read {string.Join(' ', rd.Refs)}",
         _ => r.GetType().Name,
     };
 
@@ -376,6 +471,9 @@ internal static class ComputerObserver
     private static string ElementLine(ObservedNode n, string reference, IReadOnlyList<string> suffix)
     {
         var line = Line(ElementOf(n, reference, null));
+        // Nothing names it: the words beside it, and where it is, tell it from the others.
+        if (n.Near is { Length: > 0 }) line += $" near \"{n.Near}\"";
+        if (n.Near is not null) line += $" at {n.Bounds.Value.X:0},{n.Bounds.Value.Y:0}";
         return suffix.Count == 0 ? line : line + " " + string.Join(' ', suffix);
     }
 
@@ -383,7 +481,7 @@ internal static class ComputerObserver
     {
         if (request.Interactive && RoleInfo.Kind(n.Role.Role) != RoleKind.Interactive) return false;
         if (request.Query is not { Length: > 0 } q) return true;
-        return Contains(NonEmpty(n.Name), q) || Contains(ValueOf(n), q) || Contains(NonEmpty(n.Description), q);
+        return Contains(NonEmpty(n.Name), q) || Contains(ValueOf(n), q) || Contains(NonEmpty(n.Description), q) || Contains(n.Near, q);
     }
 
     private static async Task<ObserveResult> FindAsync(IAccessibilityBackend a11y, ObserveState observed, ObserveFind request, ObserveOptions options, Deadline deadline, CancellationToken ct)
@@ -404,10 +502,11 @@ internal static class ComputerObserver
             state = s;
         }
         var tree = await ReadTreeAsync(a11y, window, options.WalkMaxNodes, deadline, ct).ConfigureAwait(false);
-        var nodes = LookAlikes.Mark(tree.Nodes);
+        var nodes = await NearLabels.MarkAsync(a11y, LookAlikes.OneFocus(LookAlikes.Mark(tree.Nodes)), deadline, ct).ConfigureAwait(false);
         tree = tree with { Nodes = nodes };
         var limit = Math.Clamp(request.Limit, 1, MaxMatches);
         var shape = new TreeShape(nodes, a11y.Platform);
+        if (nodes.Count > 0) Track(shape, tree, observed, request.Window, out _);
         var hits = new HashSet<int>();
         var matched = new List<ElementView>();
         var total = 0;
@@ -417,7 +516,7 @@ internal static class ComputerObserver
             if (role is { } wantRole && node.Role.Role != wantRole) continue;
             if (state is { } wantState && !node.States.Present.Contains(wantState)) continue;
             if (request.Name is { Length: > 0 } name && !Contains(NonEmpty(node.Name), name)) continue;
-            if (request.Text is { Length: > 0 } text && !Contains(NonEmpty(node.Name), text) && !Contains(ValueOf(node), text) && !Contains(NonEmpty(node.Description), text)) continue;
+            if (request.Text is { Length: > 0 } text && !Contains(NonEmpty(node.Name), text) && !Contains(ValueOf(node), text) && !Contains(NonEmpty(node.Description), text) && !Contains(node.Near, text)) continue;
             if (shape.Repeats(i) && hits.Contains(node.Parent!.Value)) continue; // the element it repeats is found
             hits.Add(i);
             // Refs only for what is returned: a wide search must not push out the refs the model holds.
@@ -448,25 +547,56 @@ internal static class ComputerObserver
             properties.Add(p);
         }
         if (properties.Count == 0) properties.AddRange(DefaultProperties);
-        var (element, failure) = await ResolveAsync(a11y, refs, request.Ref, deadline, ct).ConfigureAwait(false);
-        if (failure is not null) return failure;
-        var read = await a11y.ReadPropertiesAsync(element!, properties, deadline, ct).ConfigureAwait(false);
-        var views = properties.Select(p => read.TryGetValue(p, out var e)
-            ? new PropertyView(PropertyInfo.Token(p), Kind(e.Kind), e.IsKnown ? e.Value : null, e.Reason)
-            : new PropertyView(PropertyInfo.Token(p), "unknown", null, "not read")).ToList();
-        return new ObserveResult { Ok = true, Properties = views };
+        if (request.Refs is not { Count: >= 1 and <= MaxRead }) return ObserveResult.Fail("invalid_argument", $"refs names 1 to {MaxRead} elements.");
+        var elements = new List<ElementRead>();
+        foreach (var reference in request.Refs)
+        {
+            var (element, failure) = await ResolveAsync(a11y, refs, reference, deadline, ct).ConfigureAwait(false);
+            if (failure is not null)
+            {
+                if (request.Refs.Count == 1) return failure;
+                elements.Add(new ElementRead(reference, null, failure.Error));
+                continue;
+            }
+            var read = await a11y.ReadPropertiesAsync(element!, properties, deadline, ct).ConfigureAwait(false);
+            elements.Add(new ElementRead(reference, properties.Select(p => read.TryGetValue(p, out var e)
+                ? new PropertyView(PropertyInfo.Token(p), Kind(e.Kind), e.IsKnown ? e.Value : null, e.Reason)
+                : new PropertyView(PropertyInfo.Token(p), "unknown", null, "not read")).ToList()));
+        }
+        return elements.All(e => e.Error is not null)
+            ? new ObserveResult { Ok = false, Error = elements[0].Error, Read = elements }
+            : new ObserveResult { Ok = true, Read = elements };
     }
+
+    private const int MaxRead = 100;
 
     private static async Task<ObserveResult> TextAsync(IAccessibilityBackend a11y, RefTable refs, ObserveText request, Deadline deadline, CancellationToken ct)
     {
         var (element, failure) = await ResolveAsync(a11y, refs, request.Ref, deadline, ct).ConfigureAwait(false);
         if (failure is not null) return failure;
         var page = await TextOperations.ReadAsync(a11y, element!, Math.Max(0, request.Start), TextOperations.PageSize, deadline, ct).ConfigureAwait(false);
-        if (page.IsKnown) return new ObserveResult { Ok = true, Text = new TextView(page.Value!.Text, page.Value.Start, page.Value.Total, page.Value.Next) };
+        if (page.IsKnown)
+        {
+            var view = new TextView(page.Value!.Text, page.Value.Start, page.Value.Total, page.Value.Next);
+            var format = await a11y.TextAsync(element!, TextOperation.ReadFormat, new TextTarget(view.Start, TextUnits.CodePoints(view.Text)), deadline, ct).ConfigureAwait(false);
+            return new ObserveResult { Ok = true, Text = format.IsKnown ? Formatted(view, format.Value!.Pieces ?? []) : view };
+        }
         if (page.Reason == TextOperations.SecureReason)
             return ObserveResult.Fail("secure_text", "The element is a secure field; its text is never read.");
         return ObserveResult.Fail(page.IsAbsent ? "no_text" : "text_unknown", $"The element's text could not be read ({page.Reason}).",
             page.IsAbsent ? "The element has no text interface; read its value instead." : null);
+    }
+
+    /// <summary>A page with its formatting: what most of it looks like, and the parts that differ.</summary>
+    private static TextView Formatted(TextView view, IReadOnlyList<TextPiece> runs)
+    {
+        if (runs.Count == 0) return view;
+        var most = runs.GroupBy(r => string.Join(", ", r.Format ?? [])).MaxBy(g => g.Sum(r => r.Length))!;
+        var usual = most.First().Format ?? [];
+        var parts = new List<FormattedText>();
+        foreach (var run in runs)
+            if (TextFormats.Difference(run.Format ?? [], usual) is { Length: > 0 } how && !string.IsNullOrWhiteSpace(run.Text)) parts.Add(new FormattedText(Clip(run.Text), how));
+        return view with { Format = most.Key.Length > 0 ? most.Key : null, Formatting = parts.Count > 0 ? parts : null };
     }
 
     private static async Task<ObserveResult> TableAsync(IAccessibilityBackend a11y, RefTable refs, ObserveTable request, Deadline deadline, CancellationToken ct)
@@ -628,7 +758,7 @@ internal static class ComputerObserver
         unknown.AddRange(n.States.Unknown.Select(s => "state:" + StateInfo.Token(s)).Order(StringComparer.Ordinal));
         return new ElementView(reference, RoleInfo.Token(n.Role.Role), NonEmpty(n.Name), ValueOf(n), NonEmpty(n.Description),
             n.States.Present.Select(StateInfo.Token).Order(StringComparer.Ordinal).ToList(),
-            n.Bounds.IsKnown ? View(n.Bounds.Value) : null, parent, n.Depth, unknown.Count > 0 ? unknown : null);
+            n.Bounds.IsKnown ? View(n.Bounds.Value) : null, parent, n.Depth, unknown.Count > 0 ? unknown : null) { Near = n.Near is { Length: > 0 } ? n.Near : null };
     }
 
     /// <summary>One line per element, indented by depth: <c>e12 button "Save" [focused] = "value"</c>, or <c>e13 button "Send" [disabled] (app says: "Add a recipient")</c>.</summary>
@@ -731,10 +861,46 @@ internal sealed record Seen(
     /// The same element showing the same thing: role, name, value, description, states, parent and what is unknown.
     /// Bounds and depth are left out: layout moves without the element changing.
     /// </summary>
-    public bool SameAs(Seen other) =>
+    /// <param name="keyThen">The key an ancestor had when this was seen (an app can rebuild it).</param>
+    public bool SameAs(Seen other, Func<string, string> keyThen) =>
+        SameBut(other, keyThen) && States.SequenceEqual(other.States);
+
+    /// <summary>The same but for having the keyboard focus or not.</summary>
+    public bool OnlyFocusDiffers(Seen other, Func<string, string> keyThen) =>
+        SameBut(other, keyThen) && States.Where(s => s != "focused").SequenceEqual(other.States.Where(s => s != "focused"));
+
+    /// <summary>The same but for being on screen or not.</summary>
+    public bool OnlySightDiffers(Seen other, Func<string, string> keyThen) =>
+        SameBut(other, keyThen) && States.Where(s => s is not ("hidden" or "offscreen")).SequenceEqual(other.States.Where(s => s is not ("hidden" or "offscreen")));
+
+    private bool SameBut(Seen other, Func<string, string> keyThen) =>
         Role == other.Role && Name == other.Name && Value == other.Value && Description == other.Description &&
-        (ParentIdentity is null ? "" : KeyOf(ParentIdentity)) == (other.ParentIdentity is null ? "" : KeyOf(other.ParentIdentity)) &&
-        States.SequenceEqual(other.States) && (Unknown ?? []).SequenceEqual(other.Unknown ?? []);
+        !MovedTo(other, keyThen) &&
+        (Unknown ?? []).SequenceEqual(other.Unknown ?? []);
+
+    /// <summary>
+    /// It hangs elsewhere now. A level that came or went between it and what held it (a wrapper that got a name or the
+    /// keyboard) is not a move.
+    /// </summary>
+    private bool MovedTo(Seen other, Func<string, string> keyThen)
+    {
+        if (Ancestors.Count == 0 || other.Ancestors.Count == 0) return false;
+        var then = other.Ancestors.Select(keyThen).ToList();
+        return !then.Contains(Ancestors[0]) && !Ancestors.Contains(then[0]);
+    }
+
+    /// <summary>What is different from <paramref name="before"/>: <c> (was "Slide 1 of 12"; now selected)</c>. What it is now is on its line.</summary>
+    public string How(Seen before)
+    {
+        var how = new List<string>();
+        if (Value != before.Value) how.Add(before.Value is { Length: > 0 } value ? $"was \"{ComputerObserver.Clip(value)}\"" : "had no value");
+        if (Name != before.Name && !(Value == Name && before.Value == before.Name)) how.Add(before.Name is { } name ? $"was named \"{ComputerObserver.Clip(name)}\"" : "had no name");
+        if (Description != before.Description) how.Add(before.Description is { Length: > 0 } said ? $"was described \"{ComputerObserver.Clip(said)}\"" : "had no description");
+        how.AddRange(States.Except(before.States).Select(s => "now " + s));
+        how.AddRange(before.States.Except(States).Select(s => "no longer " + s));
+        if (how.Count == 0 && (Unknown ?? []).SequenceEqual(before.Unknown ?? [])) how.Add("moved");
+        return how.Count > 0 ? $" ({string.Join("; ", how)})" : "";
+    }
 
     public static string KeyOf(ElementIdentity identity) => identity.Key;
 }

@@ -11,6 +11,7 @@ public sealed partial class AtspiBackend
         "Text.CharacterCount", "Text.GetText", "Text.GetSelection", "Text.CaretOffset",
         "Text.SetSelection", "Text.AddSelection", "Text.SetCaretOffset",
         "Text.GetBoundedRanges", "Text.GetRangeExtents", "Text.GetOffsetAtPoint", "Text.ScrollSubstringTo", "Text.GetCharacterExtents",
+        "Text.GetAttributeRun",
     };
 
     // AT-SPI Text offsets count characters, i.e. code points (spec text.units.atspi): no conversion.
@@ -68,6 +69,42 @@ public sealed partial class AtspiBackend
                     var at = await AtspiCall.Run(() => t.GetOffsetAtPointAsync((int)Math.Round(target.X), (int)Math.Round(target.Y), 0), deadline, cancellationToken).ConfigureAwait(false);
                     if (at.IsKnown && at.Value < 0) return Evidence<TextAnswer>.Absent("no character at the point");
                     return at.Map(o => new TextAnswer(Start: o));
+                }
+                case "GetCharacterExtents" when operation == TextOperation.PlaceText:
+                {
+                    var s = await AtspiCall.Run(() => t.GetTextAsync(target.Start, target.Start + target.Length), deadline, cancellationToken).ConfigureAwait(false);
+                    if (!s.IsKnown) return s.IsAbsent ? Evidence<TextAnswer>.Absent(s.Reason) : Evidence<TextAnswer>.Unknown(s.Reason);
+                    var pieces = new TextPlacer();
+                    var at = target.Start;
+                    foreach (var rune in s.Value!.EnumerateRunes())
+                    {
+                        var index = at++;
+                        if (System.Text.Rune.IsWhiteSpace(rune)) { pieces.Space(rune.Value is '\n' or '\r'); continue; }
+                        var e = await AtspiCall.Run(() => t.GetCharacterExtentsAsync(index, 0), deadline, cancellationToken).ConfigureAwait(false);
+                        if (!e.IsKnown) return e.IsAbsent ? Evidence<TextAnswer>.Absent(e.Reason) : Evidence<TextAnswer>.Unknown(e.Reason);
+                        pieces.Add(index, rune.ToString(), new Rect(e.Value.Item1, e.Value.Item2, e.Value.Item3, e.Value.Item4));
+                    }
+                    return Evidence<TextAnswer>.Known(new TextAnswer(Start: target.Start, Length: target.Length) { Pieces = pieces.Done() });
+                }
+                case "GetAttributeRun":
+                {
+                    var s = await AtspiCall.Run(() => t.GetTextAsync(target.Start, target.Start + target.Length), deadline, cancellationToken).ConfigureAwait(false);
+                    if (!s.IsKnown) return s.IsAbsent ? Evidence<TextAnswer>.Absent(s.Reason) : Evidence<TextAnswer>.Unknown(s.Reason);
+                    var runs = new List<TextPiece>();
+                    var end = target.Start + TextUnits.CodePoints(s.Value!);
+                    for (var i = target.Start; i < end;)
+                    {
+                        if (runs.Count == TextFormats.MaxRuns) return Evidence<TextAnswer>.Unknown($"more than {TextFormats.MaxRuns} runs of formatting");
+                        var index = i;
+                        var run = await AtspiCall.Run(() => t.GetAttributeRunAsync(index, true), deadline, cancellationToken).ConfigureAwait(false);
+                        if (!run.IsKnown) return run.IsAbsent ? Evidence<TextAnswer>.Absent(run.Reason) : Evidence<TextAnswer>.Unknown(run.Reason);
+                        var (attributes, _, stop) = run.Value;
+                        if (attributes.Count == 0 && i == target.Start) return Evidence<TextAnswer>.Absent("the text has no attributes");
+                        stop = Math.Clamp(stop, i + 1, end); // an app can answer a run that ends where it starts
+                        runs.Add(new TextPiece(i, stop - i, TextUnits.Slice(s.Value!, i - target.Start, stop - i), Format: TextFormats.Of(AccessibilityPlatform.Atspi, attributes)));
+                        i = stop;
+                    }
+                    return Evidence<TextAnswer>.Known(new TextAnswer(Start: target.Start, Length: target.Length) { Pieces = runs });
                 }
                 case "GetCharacterExtents":
                 {

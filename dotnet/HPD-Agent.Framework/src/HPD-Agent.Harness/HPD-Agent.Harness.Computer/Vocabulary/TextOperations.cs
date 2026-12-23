@@ -47,7 +47,14 @@ public readonly record struct TextTarget(int Start, int Length, string Substring
 /// A text operation's answer: <see cref="Text"/> for text, <see cref="Start"/>/<see cref="Length"/> for a range,
 /// <see cref="Start"/> for an offset, <see cref="Length"/> for a count, <see cref="Route"/> for a write.
 /// </summary>
-public sealed record TextAnswer(string? Text = null, int Start = 0, int Length = 0, string? Route = null, Rect? Bounds = null);
+public sealed record TextAnswer(string? Text = null, int Start = 0, int Length = 0, string? Route = null, Rect? Bounds = null)
+{
+    /// <summary>For an operation that returns pieces: the parts of the text, in order.</summary>
+    public IReadOnlyList<TextPiece>? Pieces { get; init; }
+}
+
+/// <summary>A part of a text: where it is drawn (<c>place_text</c>), or its canonical formatting (<c>read_format</c>; <see cref="TextFormats"/>).</summary>
+public sealed record TextPiece(int Start, int Length, string Text, Rect? Bounds = null, IReadOnlyList<string>? Format = null);
 
 /// <summary>A page of text (spec: at most 4000 code points, with the total and where the next page starts).</summary>
 public sealed record TextPage(string Text, int Start, int Total)

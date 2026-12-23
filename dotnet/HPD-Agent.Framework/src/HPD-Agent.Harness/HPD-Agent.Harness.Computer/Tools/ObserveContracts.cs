@@ -46,11 +46,11 @@ public sealed record ObserveFind(
     [property: Description("Most matches to return (default 20, at most 100). total counts every match among the elements read.")] int Limit = 20)
     : ObserveRequest;
 
-/// <summary>Properties of one element, read live.</summary>
+/// <summary>Properties of one or more elements, read live.</summary>
 [AIFunctionAction("read")]
 public sealed record ObserveRead(
-    [property: Description("Element ref, e.g. \"e12\".")] string Ref,
-    [property: Description("Properties to read, e.g. [\"value\", \"range\", \"url\"]. Default: name, value, description, bounds.")] IReadOnlyList<string>? Properties = null)
+    [property: Description("Element refs, e.g. [\"e12\", \"e13\"]: everything you need in one call, at most 100.")] IReadOnlyList<string> Refs,
+    [property: Description("Properties to read of each, e.g. [\"value\", \"range\", \"url\"]. Default: name, value, description, bounds.")] IReadOnlyList<string>? Properties = null)
     : ObserveRequest;
 
 /// <summary>One page of an element's text.</summary>
@@ -110,8 +110,8 @@ public sealed record ObserveResult
     /// <summary>How many elements matched in all (more than <see cref="Matches"/> when the limit cut them).</summary>
     public int? Total { get; init; }
 
-    /// <summary>The read action.</summary>
-    public IReadOnlyList<PropertyView>? Properties { get; init; }
+    /// <summary>The read action: each element asked for, in the order asked.</summary>
+    public IReadOnlyList<ElementRead>? Read { get; init; }
 
     /// <summary>The text action.</summary>
     public TextView? Text { get; init; }
@@ -151,7 +151,11 @@ public sealed record ElementView(
     RectView? Bounds,
     string? Parent,
     int Depth,
-    IReadOnlyList<string>? Unknown);
+    IReadOnlyList<string>? Unknown)
+{
+    /// <summary>For a field without a name: the words beside it, read from the layout.</summary>
+    public string? Near { get; init; }
+}
 
 /// <summary>
 /// A window's tree: an outline to read (a header, then one line per shown element: ref, role, name, states, value, and
@@ -187,6 +191,8 @@ public sealed record TreeView
     public required IReadOnlyList<OmissionView> Omissions { get; init; }
     /// <summary>With <c>changes</c>: what changed since the last read of the same view.</summary>
     public TreeChanges? Changes { get; init; }
+    /// <summary>With <c>changes</c>: how many of them are more than the keyboard focus moving.</summary>
+    internal int BeyondFocus { get; init; }
 }
 
 /// <summary>
@@ -209,6 +215,9 @@ public sealed record TreeChanges(string Baseline, string Form, IReadOnlyList<str
     internal static TreeChanges NoBaseline { get; } = new("none", "full", [], [], [], "none", []);
 }
 
+/// <summary>One element of a read: its properties, or why it could not be read.</summary>
+public sealed record ElementRead(string Ref, IReadOnlyList<PropertyView>? Properties, ComputerError? Error = null);
+
 /// <summary>A property read: <c>known</c> with its value, <c>absent</c> (the element has none) or <c>unknown</c> (the read failed).</summary>
 public sealed record PropertyView(string Name, string Kind, string? Value, string? Reason);
 
@@ -219,7 +228,16 @@ public sealed record WaitView(bool Satisfied, string? Matched, string? Window, s
 public sealed record TableRowView(int Row, IReadOnlyList<string?> Cells);
 
 /// <summary>A page of text, with the total length and where the next page starts (absent at the end).</summary>
-public sealed record TextView(string Text, int Start, int Total, int? Next);
+public sealed record TextView(string Text, int Start, int Total, int? Next)
+{
+    /// <summary>What most of the page looks like (<c>font Arial, size 12</c>); absent when the app does not say.</summary>
+    public string? Format { get; init; }
+    /// <summary>The parts that look different, and how: <c>bold</c>, <c>subscript</c>, <c>size 24</c>.</summary>
+    public IReadOnlyList<FormattedText>? Formatting { get; init; }
+}
+
+/// <summary>A part of a text and what its formatting has beyond the rest (or, after an action, what became of it).</summary>
+public sealed record FormattedText(string Text, string Format);
 
 [JsonSourceGenerationOptions(
     PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase,

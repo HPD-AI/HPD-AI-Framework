@@ -1,0 +1,246 @@
+using FluentAssertions;
+using HPD.Agent.ToolHarness.Computer.Vocabulary;
+
+namespace HPD.Agent.ToolHarness.Computer.Tests;
+
+/// <summary>What an action is said to have changed: rebuilt elements, what a value was, formatting, and changes outside the part last read.</summary>
+public sealed class WhatChangedTests
+{
+    private static readonly ObserveOptions Options = new(TimeSpan.FromSeconds(5), 400);
+
+    private static ObservedNode Slide(int index, string id, string name, params State[] states)
+    {
+        var n = ActRunnerTests.Desk.Node(index, 4, 2, Role.ListItem, name);
+        return n with { Identity = n.Identity with { NativeId = id }, States = new StateResolution(states.ToHashSet(), new HashSet<State>(), new HashSet<State>()) };
+    }
+
+    private static async Task<(ActRunnerTests.Desk Desk, ActHost Host)> SlidesAsync() => await ActRunnerTests.StartAsync(d =>
+    {
+        d.Nodes.Add(ActRunnerTests.Desk.Node(4, 0, 1, Role.List, "Slides"));
+        d.Nodes.Add(Slide(5, "a1", "Forests", State.Selected));
+        d.Nodes.Add(Slide(6, "a2", "Quiz"));
+        d.Nodes.Add(ActRunnerTests.Desk.Node(7, 0, 1, Role.Text, "Slide 1 of 12"));
+    });
+
+    private static void Rebuild(ActRunnerTests.Desk d, string status)
+    {
+        d.Nodes[5] = Slide(5, "b1", "Forests", State.Selected);
+        d.Nodes[6] = Slide(6, "b2", "Quiz");
+        d.Nodes[7] = d.Nodes[7] with { Name = Evidence<string>.Known(status) };
+    }
+
+    [Fact]
+    public async Task A_list_the_app_only_rebuilt_is_not_new_and_its_refs_still_name_its_items()
+    {
+        var (desk, host) = await SlidesAsync();
+        var (quiz, _) = (host.Observed.Refs.Element(desk.Nodes[6].Identity), 0);
+        desk.OnPerform = () => Rebuild(desk, "Slide 1 of 13");
+
+        var changes = (await ActRunnerTests.Run(host, null, "w1", new ActPress { Target = "e2" })).Changes!.Single();
+
+        changes.Outline.Should().Be("~ e8 text \"Slide 1 of 13\" (was named \"Slide 1 of 12\")\n");
+        changes.Changes.Added.Should().BeEmpty();
+        changes.Changes.Removed.Should().BeEmpty();
+        host.Observed.Refs.TryElement(quiz, out var now).Should().BeTrue();
+        now.NativeId.Should().Be("b2");
+    }
+
+    [Fact]
+    public async Task A_rebuilt_item_whose_name_is_not_its_own_is_new()
+    {
+        var (desk, host) = await ActRunnerTests.StartAsync(d =>
+        {
+            d.Nodes.Add(ActRunnerTests.Desk.Node(4, 0, 1, Role.List, "Slides"));
+            d.Nodes.Add(Slide(5, "a1", "Untitled"));
+            d.Nodes.Add(Slide(6, "a2", "Untitled"));
+        });
+        desk.OnPerform = () => { desk.Nodes[5] = Slide(5, "b1", "Untitled"); desk.Nodes[6] = Slide(6, "b2", "Untitled"); };
+
+        var changes = (await ActRunnerTests.Run(host, null, "w1", new ActPress { Target = "e2" })).Changes!.Single().Changes;
+
+        changes.Added.Should().HaveCount(2, "which of the two each one was cannot be known");
+        changes.Removed.Should().HaveCount(2);
+    }
+
+    [Fact]
+    public async Task What_changed_outside_the_part_last_read_is_reported_and_the_next_read_stays_that_part()
+    {
+        var (desk, host) = await SlidesAsync();
+        var list = host.Observed.Refs.Element(desk.Nodes[4].Identity);
+        await ComputerObserver.RunAsync(desk, host.Observed, new ObserveTree("w1", Root: list), Options, default);
+        desk.OnPerform = () => Rebuild(desk, "Slide 1 of 13");
+
+        var result = await ActRunnerTests.Run(host, null, "w1", new ActPress { Target = "e2" });
+
+        result.Changes!.Single().Outline.Should().Contain("Slide 1 of 13");
+        host.Observed.LastTree("w1")!.Root.Should().Be(list);
+    }
+
+    [Fact]
+    public async Task An_unproven_step_says_whether_the_window_changed_after_it()
+    {
+        var (desk, host) = await SlidesAsync();
+        desk.OnKey = _ => Rebuild(desk, "Slide 1 of 13");
+        desk.Focus = desk.Nodes[2];
+
+        var seen = await ActRunnerTests.Run(host, null, "w1", new ActKeys { Keys = "ctrl+m" });
+        seen.Steps[0].Effect.Should().Be("change_seen", seen.Steps[0].ToString());
+        seen.Steps[0].Retry.Should().Be("unsafe");
+
+        desk.OnKey = null;
+        var nothing = await ActRunnerTests.Run(host, null, "w1", new ActKeys { Keys = "ctrl+m" });
+        nothing.Steps[0].Effect.Should().Be("unverifiable");
+        nothing.Steps[0].Warning.Should().Contain("Nothing that can be read changed");
+        nothing.Ok.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task A_window_nobody_read_is_looked_at_before_the_first_input()
+    {
+        var (desk, host) = await SlidesAsync();
+        host = host with { Observed = new ObserveState() };
+        await ComputerObserver.RunAsync(desk, host.Observed, new ObserveWindows(), Options, default);
+        desk.OnPerform = () => Rebuild(desk, "Slide 1 of 13");
+
+        var result = await ActRunnerTests.Run(host, null, "w1", new ActPress { Find = new ActQuery { Name = "Save" } });
+
+        result.Changes!.Single().Outline.Should().Contain("(was named \"Slide 1 of 12\")");
+    }
+
+    [Fact]
+    public async Task What_changed_out_of_sight_is_a_count_unless_it_is_all_that_changed()
+    {
+        static ObservedNode Item(params State[] s) => ActRunnerTests.Desk.Node(8, 0, 1, Role.MenuItem, "Undo") with { States = new StateResolution(s.ToHashSet(), new HashSet<State>(), new HashSet<State>()) };
+        var (desk, host) = await ActRunnerTests.StartAsync(d => d.Nodes.Add(Item(State.Offscreen, State.Disabled)));
+        desk.OnPerform = () => { desk.Nodes[4] = Item(State.Offscreen); desk.Values["n3"] = "Q4 report"; };
+        (await ActRunnerTests.Run(host, null, "w1", new ActPress { Target = "e2" })).Changes!.Single().Outline
+            .Should().Be("~ e3 textbox \"Title\" = \"Q4 report\" (was \"Q3 report\")\n… 1 more changed out of sight (closed menus, hidden controls)\n");
+        desk.OnPerform = () => desk.Nodes[4] = Item(State.Offscreen, State.Disabled);
+        (await ActRunnerTests.Run(host, null, "w1", new ActPress { Target = "e2" })).Changes!.Single().Outline.Should().Contain("\"Undo\"").And.Contain("now disabled");
+    }
+
+    [Fact]
+    public async Task What_went_with_a_removed_element_is_counted_on_it()
+    {
+        var (desk, host) = await SlidesAsync();
+        desk.OnPerform = () => desk.Nodes.RemoveRange(4, 3);
+        var changes = (await ActRunnerTests.Run(host, null, "w1", new ActPress { Target = "e2" })).Changes!.Single();
+        changes.Outline.Should().Be("- e5 list \"Slides\" (+2 inside)\n");
+        changes.Changes.Removed.Should().HaveCount(3);
+    }
+
+    [Fact]
+    public async Task What_a_toolbar_has_no_room_for_is_a_count_and_a_new_level_is_not_a_move()
+    {
+        var (desk, host) = await SlidesAsync();
+        static ObservedNode Out(int i, int parent, int depth, Role role, string name) => ActRunnerTests.Desk.Node(i, parent, depth, role, name) with { States = new StateResolution(new HashSet<State> { State.Offscreen }, new HashSet<State>(), new HashSet<State>()) };
+        desk.OnPerform = () =>
+        {
+            desk.Values["n3"] = "Q4 report";
+            var n = desk.Nodes.Count;
+            desk.Nodes.Add(Out(40, 0, 1, Role.Toolbar, "Font"));
+            desk.Nodes.Add(Out(41, n, 2, Role.Button, "Bold"));
+        };
+        (await ActRunnerTests.Run(host, null, "w1", new ActPress { Target = "e2" })).Changes!.Single().Outline
+            .Should().Contain("Q4 report").And.EndWith("… 2 more changed out of sight (closed menus, hidden controls)\n").And.NotContain("Bold");
+    }
+
+    [Fact]
+    public async Task Formatting_that_changed_is_reported_by_its_words()
+    {
+        var (desk, host) = await ActRunnerTests.StartAsync();
+        desk.Runs = [new TextPiece(0, 3, "H2O", Format: ["size 12"])];
+        desk.Focus = desk.Nodes[2];
+        desk.OnPerform = () => desk.Runs = [new TextPiece(0, 1, "H", Format: ["size 12"]), new TextPiece(1, 1, "2", Format: ["subscript", "size 12"]), new TextPiece(2, 1, "O", Format: ["size 12"])];
+
+        var result = await ActRunnerTests.Run(host, null, "w1", new ActPress { Target = "e2" });
+
+        result.Formatting.Should().Equal([new FormatChange("e3", "2", "subscript"), new FormatChange("e2", "2", "subscript")], "the text with the keyboard, then those the steps aim at");
+    }
+
+    [Fact]
+    public void Only_the_formatting_that_differs_is_named()
+    {
+        TextFormats.Difference(["italic", "size 24"], ["bold", "size 12"]).Should().Be("italic, size 24, not bold");
+        TextFormats.Changes([new(0, 2, "ab", Format: ["bold"])], [new(0, 2, "ab", Format: ["bold"])]).Should().BeEmpty();
+        TextFormats.Changes([new(0, 2, "ab", Format: [])], [new(0, 2, "xy", Format: ["bold"])]).Should().BeEmpty("the text is another one");
+        TextFormats.Changes([new(0, 5, "a b c", Format: [])], [new(0, 1, "a", Format: ["bold"]), new(1, 3, " b ", Format: []), new(4, 1, "c", Format: ["bold"])])
+            .Should().Equal(("a", "bold"), ("c", "bold"));
+    }
+
+    [Fact]
+    public void Text_attributes_read_as_canonical_formats()
+    {
+        // As LibreOffice, GTK and web pages name them.
+        TextFormats.Of(AccessibilityPlatform.Atspi, new Dictionary<string, string>
+        {
+            ["weight"] = "600", ["style"] = "normal", ["underline"] = "single", ["strikethrough"] = "none", ["vertical-align"] = "-8%",
+            ["family-name"] = "Arial", ["size"] = "24", ["fg-color"] = "255,0,0", ["bg-color"] = "65535,65535,0",
+        }).Should().Equal("bold", "underline", "subscript", "font Arial", "size 24", "color #ff0000", "highlight #ffff00");
+        TextFormats.Of(AccessibilityPlatform.Atspi, new Dictionary<string, string> { ["vertical-align"] = "baseline", ["weight"] = "400", ["bg-color"] = "rgba(0, 0, 0, 0)" }).Should().BeEmpty();
+        TextFormats.Of(AccessibilityPlatform.Atspi, new Dictionary<string, string> { ["text-position"] = "super" }).Should().Equal("superscript");
+    }
+}
+
+/// <summary>Fields without a name, told apart by the words beside them.</summary>
+public sealed class NearLabelTests
+{
+    private static NearLabels.Word W(string text, double x, double y, double w = 80, double h = 18) => new(text, new Rect(x, y, w, h));
+
+    [Fact]
+    public void A_field_is_told_by_the_words_above_it_or_before_it()
+    {
+        // The head of a printed form: labels above their boxes, three to a row, with the next row's labels in between.
+        Rect name = new(824, 361, 132, 19), id = new(957, 361, 135, 19), position = new(824, 395, 132, 19);
+        Rect[] fields = [name, id, position];
+        NearLabels.Word[] words = [W("EMPLOYEE NAME", 826, 343), W("EMPLOYEE ID", 960, 343), W("POSITION HELD", 826, 381, 80, 13)];
+        NearLabels.Near(name, false, words, fields).Should().Be("EMPLOYEE NAME");
+        NearLabels.Near(id, false, words, fields).Should().Be("EMPLOYEE ID");
+        NearLabels.Near(position, false, words, fields).Should().Be("POSITION HELD");
+
+        NearLabels.Near(new(100, 50, 200, 20), false, [W("Section A", 100, 20), W("City", 40, 50, 50)], [new(100, 50, 200, 20)]).Should().Be("City");
+        NearLabels.Near(new(100, 500, 200, 20), false, [W("Far above", 100, 20)], [new(100, 500, 200, 20)]).Should().BeNull();
+    }
+
+    [Fact]
+    public void In_a_table_of_fields_it_is_the_row_and_the_column()
+    {
+        var fields = (from r in Enumerable.Range(0, 12) from c in Enumerable.Range(0, 3) select new Rect(200 + 60 * c, 100 + 20 * r, 58, 19)).ToList();
+        var words = Enumerable.Range(0, 12).Select(r => W($"Row {r}", 60, 100 + 20 * r, 100)).Concat([W("POOR", 205, 80, 40), W("FAIR", 265, 80, 40), W("GOOD", 325, 80, 40)]).ToList();
+        NearLabels.Near(fields[^1], false, words, fields).Should().Be("Row 11 / GOOD");
+        NearLabels.Near(fields[0], false, words, fields).Should().Be("Row 0 / POOR");
+    }
+
+    [Fact]
+    public void The_words_of_a_box_to_tick_follow_it() =>
+        NearLabels.Near(new(100, 50, 16, 16), true, [W("Before", 20, 50, 60), W("I agree", 122, 50)], [new(100, 50, 16, 16)]).Should().Be("I agree");
+
+    [Fact]
+    public void Characters_are_pieced_together_as_they_are_drawn()
+    {
+        var p = new TextPlacer();
+        var x = 0.0;
+        var i = 0;
+        void Put(string s, double y = 0) { foreach (var c in s) { if (c == ' ') { p.Space(false); x += 5; } else p.Add(i, c.ToString(), new Rect(x, y, 8, 12)); i++; x += 8; } }
+        Put("POSITION HELD");
+        x += 60; // the next label follows without a space
+        Put("DEPARTMENT");
+        x = 0;
+        Put("NEXT LINE", 20);
+        p.Done().Select(t => (t.Text, t.Start, t.Length)).Should().Equal(("POSITION HELD", 0, 13), ("DEPARTMENT", 13, 10), ("NEXT LINE", 23, 9));
+    }
+
+    [Fact]
+    public void When_every_field_says_it_has_the_keyboard_none_is_shown_with_it()
+    {
+        ObservedNode F(int i, int? parent, params State[] s) => ActRunnerTests.Desk.Node(i, parent, 1, Role.TextBox, "f" + i) with { States = new StateResolution(s.ToHashSet(), new HashSet<State>(), new HashSet<State>()) };
+        var nodes = LookAlikes.OneFocus([F(0, null, State.Focused), F(1, 0, State.Focused, State.Required), F(2, 0, State.Focused)]);
+        nodes.Select(n => n.States.Present.Contains(State.Focused)).Should().Equal(true, false, false);
+        nodes[1].States.Present.Should().Contain(State.Required);
+
+        // Apart from each other too; and one claim inside another is one claim.
+        LookAlikes.OneFocus([F(0, null, State.Focused), F(1, 0), F(2, 1, State.Focused), F(3, 0), F(4, 3, State.Focused), F(5, 0), F(6, 5, State.Focused)]).Select(n => n.States.Present.Contains(State.Focused)).Should().Equal(true, false, false, false, false, false, false);
+        LookAlikes.OneFocus([F(0, null), F(1, 0), F(2, 1, State.Focused), F(3, 1, State.Focused), F(4, 0, State.Focused)]).Select(n => n.States.Present.Contains(State.Focused)).Should().Equal([false, false, false, false, true], "a list that says it of every row says nothing about the field beside it");
+        LookAlikes.OneFocus([F(0, null), F(1, 0, State.Focused), F(2, 1, State.Focused)]).Select(n => n.States.Present.Contains(State.Focused)).Should().Equal(false, true, true);
+    }
+}

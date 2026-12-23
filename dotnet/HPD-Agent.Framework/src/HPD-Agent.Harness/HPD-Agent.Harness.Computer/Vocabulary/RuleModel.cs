@@ -320,6 +320,9 @@ public enum TextResult
     /// <summary>Screen bounds of the target range.</summary>
     Rect,
 
+    /// <summary>Parts of the text in order, each with its range and its bounds or its formatting (<see cref="TextPiece"/>).</summary>
+    Pieces,
+
     /// <summary>A write, proven by reading its proof operation.</summary>
     None,
 }
@@ -345,3 +348,13 @@ public enum TextMemberKind
 
 /// <summary>One generated way to run a text operation on one OS; steps are tried in order and the first that answers wins.</summary>
 public sealed record TextRoute(TextOperation Operation, AccessibilityPlatform Platform, TextMemberKind Kind, string? Owner, string Member, string? Then, bool Unproven);
+
+/// <summary>What of a text attribute is shown: whether a test holds (None), or its value as text or as a colour (#rrggbb).</summary>
+public enum TextFormatValue { None, Text, Color }
+
+/// <summary>
+/// How one OS's text attributes read as one canonical format (spec <c>text.formats</c>). The first of <see cref="Attributes"/>
+/// that is there decides, by any test that is given: a word in <see cref="In"/>, one not in <see cref="NotIn"/>, a number of at
+/// least <see cref="AtLeast"/>, or one below or above zero (<see cref="Sign"/> -1 or 1).
+/// </summary>
+public sealed record TextFormatRule(string Token, AccessibilityPlatform Platform, string[] Attributes, TextFormatValue Value, double? AtLeast, int Sign, string[] In, string[] NotIn);

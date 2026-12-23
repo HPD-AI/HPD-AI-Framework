@@ -776,7 +776,15 @@ public sealed class ActRunnerTests
             new(Evidence<IReadOnlyList<string>>.Absent());
 
         public ValueTask<Evidence<TextAnswer>> TextAsync(LiveElement element, TextOperation operation, TextTarget target, Deadline deadline, CancellationToken ct = default) =>
-            new(Evidence<TextAnswer>.Absent());
+            new(Runs is null ? Evidence<TextAnswer>.Absent() : operation switch
+            {
+                TextOperation.Length => Evidence<TextAnswer>.Known(new TextAnswer(Length: Runs.Sum(r => r.Length))),
+                TextOperation.ReadFormat => Evidence<TextAnswer>.Known(new TextAnswer { Pieces = Runs }),
+                _ => Evidence<TextAnswer>.Absent(),
+            });
+
+        /// <summary>The formatted text every element has, when a test gives one.</summary>
+        public IReadOnlyList<TextPiece>? Runs;
 
         public ValueTask DisposeAsync() => ValueTask.CompletedTask;
 

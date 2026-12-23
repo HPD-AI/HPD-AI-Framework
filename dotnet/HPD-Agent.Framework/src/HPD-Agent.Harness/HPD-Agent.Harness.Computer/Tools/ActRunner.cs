@@ -323,6 +323,10 @@ internal static class ActRunner
         /// <summary>Typed fields whose committed waits for focus to leave them, with their result's index.</summary>
         private readonly List<(int Index, Typed Field)> _pending = [];
 
+        /// <summary>Texts whose formatting is compared at the end: the one with the keyboard, and those the steps aim at.</summary>
+        private readonly List<(ElementIdentity Element, IReadOnlyList<TextPiece> Runs)> _formats = [];
+        private const int MaxFormats = 4;
+
         private void Now(WindowId window) => (_current, _assumed) = (window, false);
 
         public async Task<ActResult> RunAsync(CancellationToken ct)
@@ -334,6 +338,11 @@ internal static class ActRunner
             _feed = await host.State.FeedAsync(ct).ConfigureAwait(false);
             var before = await host.A11y.ListWindowsAsync(deadline, ct).ConfigureAwait(false);
             foreach (var w0 in before.Windows) _apps[w0.Id] = w0.App.IsKnown ? w0.App.Value : null;
+
+            // Something to compare with in a window the model has only seen a picture of, or nothing.
+            if (request.Changes && _current is { } unread && host.Observed.Baseline(ObserveState.WholeView(_refs.Window(unread))) is null)
+                await ComputerObserver.LookAsync(host.A11y, host.Observed, unread, host.Settings.Observe, deadline, ct).ConfigureAwait(false);
+            if (request.Changes) await LookAtFormatsAsync(ct).ConfigureAwait(false);
 
             var results = new List<ActStepResult>();
             var emitted = false;
@@ -394,7 +403,16 @@ internal static class ActRunner
                 foreach (var w in after.Windows.Where(w => apps.Contains(w.ProcessId))) _touched.Add(w.Id);
                 _touched.IntersectWith(open);
             }
-            var (changes, surfaces) = request.Changes ? await ChangesAsync(windows.Opened, ct).ConfigureAwait(false) : (null, null);
+            var (changes, surfaces, moved) = request.Changes ? await ChangesAsync(windows.Opened, ct).ConfigureAwait(false) : (null, null, false);
+            var formatting = emitted ? await FormattingAsync(ct).ConfigureAwait(false) : null;
+            // Nothing proves what the last input did: say at least whether anything happened after it.
+            if (request.Changes && last is { } final && results[final.Index] is { } unproven && unproven.Effect == ResultInfo.Token(ActionEffect.Unverifiable))
+            {
+                if (moved || formatting is not null || windows.Opened.Count > 0 || windows.Closed.Count > 0)
+                    results[final.Index] = unproven with { Effect = ResultInfo.Token(ActionEffect.ChangeSeen) };
+                else if (changes is not null)
+                    results[final.Index] = unproven with { Warning = $"Nothing that can be read changed after it.{(host.Capture is null ? "" : " Capture the window to see whether something did.")} {unproven.Warning}".Trim() };
+            }
             return new ActResult
             {
                 Ok = stoppedAt is null,
@@ -407,6 +425,7 @@ internal static class ActRunner
                 Windows = windows,
                 Changes = changes,
                 Surfaces = surfaces,
+                Formatting = formatting,
                 Next = stoppedAt is null ? null : Next(windows),
             };
         }
@@ -1012,25 +1031,63 @@ internal static class ActRunner
         }
 
         /// <summary>
-        /// For each touched window the model has read: the same read again, as changes against that read (Observe's
-        /// baselines), and the surfaces (menus, popovers, alerts) among what was added. A window that opened is read whole.
+        /// For each touched window seen before: what changed anywhere in it since it was last seen, whatever part of it the model
+        /// was reading, and the surfaces (menus, popovers, alerts) among what was added. A window that opened is read whole.
+        /// The last answer: whether anything but the keyboard focus changed.
         /// </summary>
-        private async Task<(IReadOnlyList<WindowChanges>?, IReadOnlyList<ElementView>?)> ChangesAsync(IReadOnlyList<string> opened, CancellationToken ct)
+        private async Task<(IReadOnlyList<WindowChanges>?, IReadOnlyList<ElementView>?, bool)> ChangesAsync(IReadOnlyList<string> opened, CancellationToken ct)
         {
             var changes = new List<WindowChanges>();
             var surfaces = new List<ElementView>();
+            var moved = false;
             foreach (var window in _touched)
             {
                 var reference = _refs.Window(window);
                 var isNew = opened.Contains(reference);
-                if ((host.Observed.LastTree(reference) ?? (isNew ? new ObserveTree(reference) : null)) is not { } last) continue;
-                var read = await ComputerObserver.RunAsync(host.A11y, host.Observed, last with { Changes = true }, host.Settings.Observe, ct).ConfigureAwait(false);
+                if (!isNew && host.Observed.Baseline(ObserveState.WholeView(reference)) is null) continue;
+                var asked = host.Observed.LastTree(reference);
+                var read = await ComputerObserver.RunAsync(host.A11y, host.Observed, new ObserveTree(reference) { Changes = true },
+                    isNew ? host.Settings.Observe : host.Settings.Observe with { ChangesOnly = true, OutlineMaxChars = Math.Min(host.Settings.Observe.OutlineMaxChars, ActRules.ChangesMaxChars) }, ct).ConfigureAwait(false);
+                if (asked is not null) host.Observed.ReadTree(asked);
                 if (read.Tree is not { Changes: { } diff } tree || (diff.Baseline != "used" && !isNew)) continue;
+                moved |= tree.BeyondFocus > 0;
                 changes.Add(new WindowChanges(reference, tree.Outline, diff, tree.Truncated));
                 var added = diff.Added.ToHashSet(StringComparer.Ordinal);
                 surfaces.AddRange(tree.Elements.Where(e => added.Contains(e.Ref) && RoleInfo.TryParse(e.Role, out var role) && RoleInfo.Kind(role) == RoleKind.Surface));
             }
-            return (changes.Count > 0 ? changes : null, surfaces.Count > 0 ? surfaces : null);
+            return (changes.Count > 0 ? changes : null, surfaces.Count > 0 ? surfaces : null, moved);
+        }
+
+        private async Task LookAtFormatsAsync(CancellationToken ct)
+        {
+            if (!NativeTextRoutes.For(host.A11y.Platform, TextOperation.ReadFormat).Any()) return;
+            var texts = new List<ElementIdentity>();
+            foreach (var p in planned)
+                if (p.Step is ActElementStep { Target: { } target } && _refs.TryElement(target, out var aimed)) texts.Add(aimed);
+            var focused = await host.A11y.FocusedAsync(deadline, ct).ConfigureAwait(false);
+            if (focused.IsKnown) texts.Insert(0, focused.Value!.Identity);
+            foreach (var text in texts.DistinctBy(t => t.Key).Take(MaxFormats))
+                if (await FormatAsync(text, ct).ConfigureAwait(false) is { } runs) _formats.Add((text, runs));
+        }
+
+        private async Task<IReadOnlyList<FormatChange>?> FormattingAsync(CancellationToken ct)
+        {
+            var changes = new List<FormatChange>();
+            foreach (var (element, before) in _formats)
+                if (await FormatAsync(element, ct).ConfigureAwait(false) is { } after)
+                    changes.AddRange(TextFormats.Changes(before, after).Select(c => new FormatChange(_refs.Element(element), ComputerObserver.Clip(c.Text), c.Change)));
+            return changes.Count > 0 ? changes : null;
+        }
+
+        /// <summary>The runs of an element's text (its first page), or null when it has none or does not say.</summary>
+        private async Task<IReadOnlyList<TextPiece>?> FormatAsync(ElementIdentity element, CancellationToken ct)
+        {
+            var live = await host.A11y.ResolveAsync(element, deadline, ct).ConfigureAwait(false);
+            if (!live.IsKnown) return null;
+            var length = await host.A11y.TextAsync(live.Value!, TextOperation.Length, default, deadline, ct).ConfigureAwait(false);
+            if (!length.IsKnown || length.Value!.Length == 0) return null;
+            var runs = await host.A11y.TextAsync(live.Value!, TextOperation.ReadFormat, new TextTarget(0, Math.Min(length.Value.Length, TextOperations.PageSize)), deadline, ct).ConfigureAwait(false);
+            return runs.IsKnown && runs.Value!.Pieces is { Count: > 0 } pieces ? pieces : null;
         }
 
         /// <summary>On a stop: one read that shows where things are. Never an action.</summary>

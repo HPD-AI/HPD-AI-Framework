@@ -42,6 +42,31 @@ internal static class LookAlikes
         return marked;
     }
 
+    /// <summary>
+    /// Several elements beside each other that all say they have the keyboard: at most one is right, and nothing says which
+    /// (<c>projection.one_focus</c>). None under what holds them keeps the state; that one, and the rest of the window, keep theirs.
+    /// </summary>
+    public static IReadOnlyList<ObservedNode> OneFocus(IReadOnlyList<ObservedNode> nodes)
+    {
+        // Of each element's children: those that claim it, and those that claim it or hold a believable claim.
+        int[] claiming = new int[nodes.Count], holding = new int[nodes.Count];
+        var disbelieved = new bool[nodes.Count];
+        bool Claims(int i) => nodes[i].States.Present.Contains(State.Focused);
+        int? ParentOf(int i) => nodes[i].Parent is { } p && p >= 0 && p < i ? p : null; // children come after their parents
+        for (var i = nodes.Count - 1; i >= 0; i--)
+        {
+            disbelieved[i] = claiming[i] >= 2 || holding[i] >= ProjectionRules.OneFocusApart;
+            if (ParentOf(i) is not { } p) continue;
+            if (Claims(i)) claiming[p]++;
+            if (Claims(i) || (!disbelieved[i] && holding[i] > 0)) holding[p]++;
+        }
+        if (!disbelieved.Contains(true)) return nodes;
+        var under = new bool[nodes.Count];
+        for (var i = 0; i < nodes.Count; i++) under[i] = ParentOf(i) is { } p && (under[p] || disbelieved[p]);
+        return nodes.Select((n, i) => under[i] && Claims(i)
+            ? n with { States = n.States with { Present = n.States.Present.Where(s => s != State.Focused).ToHashSet() } } : n).ToList();
+    }
+
     private static string Text(ObservedNode n) => n.Name.ValueOr("") ?? "";
 
     /// <summary>

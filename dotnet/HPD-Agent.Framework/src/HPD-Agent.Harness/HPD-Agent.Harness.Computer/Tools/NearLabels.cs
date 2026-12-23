@@ -1,0 +1,109 @@
+using HPD.Agent.ToolHarness.Computer.Vocabulary;
+
+namespace HPD.Agent.ToolHarness.Computer;
+
+/// <summary>
+/// Tells fields without a name apart by the words beside them (accessibility-vocabulary.yaml <c>projection.near_label</c>): a
+/// form's boxes are often nameless, and its labels are only drawn next to them. The words come from text elements, and from the
+/// text of a container that holds the field, read with where each part of it is drawn. It is read from the layout, so it is
+/// shown as <c>near</c>, never as the name, and no input is aimed by it.
+/// </summary>
+internal static class NearLabels
+{
+    /// <summary>Containers whose text is read for one tree at most.</summary>
+    private const int MaxContainers = 4;
+
+    /// <summary>The nodes, with <see cref="ObservedNode.Near"/> on the fields that needed it.</summary>
+    public static async ValueTask<IReadOnlyList<ObservedNode>> MarkAsync(IAccessibilityBackend a11y, IReadOnlyList<ObservedNode> nodes, Deadline deadline, CancellationToken ct)
+    {
+        var fields = Enumerable.Range(0, nodes.Count).Where(i => Unnamed(nodes[i])).ToList();
+        if (fields.Count < ProjectionRules.NearLabelMinFields) return nodes; // one alone needs no telling apart
+        var words = nodes.Where(n => ProjectionRules.NearLabelSources.Contains(n.Role.Role) && Drawn(n) && Has(n.Name)).Select(n => new Word(n.Name.Value!.Trim(), n.Bounds.Value)).ToList();
+        foreach (var container in fields.Select(i => TextContainer(nodes, i)).OfType<int>().Distinct().Take(MaxContainers))
+        {
+            var live = await a11y.ResolveAsync(nodes[container].Identity, deadline, ct).ConfigureAwait(false);
+            if (!live.IsKnown) continue;
+            var length = await a11y.TextAsync(live.Value!, TextOperation.Length, default, deadline, ct).ConfigureAwait(false);
+            if (!length.IsKnown || length.Value!.Length is not (> 0 and var total)) continue;
+            var placed = await a11y.TextAsync(live.Value!, TextOperation.PlaceText, new TextTarget(0, Math.Min(total, ProjectionRules.NearLabelMaxTextChars)), deadline, ct).ConfigureAwait(false);
+            if (placed.IsKnown) words.AddRange((placed.Value!.Pieces ?? []).Where(p => p.Bounds is not null).Select(p => new Word(p.Text, p.Bounds!.Value)));
+        }
+        var boxes = fields.Select(i => nodes[i].Bounds.Value).ToList();
+        var marked = nodes.ToList();
+        foreach (var i in fields)
+            marked[i] = nodes[i] with { Near = Near(nodes[i].Bounds.Value, ProjectionRules.NearLabelAfterRoles.Contains(nodes[i].Role.Role), words, boxes) ?? "" };
+        return marked;
+    }
+
+    /// <summary>A field on screen that nothing says the purpose of.</summary>
+    private static bool Unnamed(ObservedNode n) => ProjectionRules.NearLabelFields.Contains(n.Role.Role) && Drawn(n)
+        && !n.Name.IsUnknown && !Has(n.Name) && !n.Description.IsUnknown && !Has(n.Description);
+
+    private static bool Has(Evidence<string> e) => e.IsKnown && !string.IsNullOrWhiteSpace(e.Value);
+
+    private static bool Drawn(ObservedNode n) => n.Bounds.IsKnown && n.Bounds.Value is { Width: > 1, Height: > 1 } && !n.States.Present.Any(ProjectionRules.VisibilityStates.Contains);
+
+    /// <summary>The nearest element around a field that has a text of its own: a page, not another control.</summary>
+    private static int? TextContainer(IReadOnlyList<ObservedNode> nodes, int field)
+    {
+        for (var p = nodes[field].Parent; p is { } k && k >= 0; p = nodes[k].Parent)
+            if (RoleInfo.Kind(nodes[k].Role.Role) != RoleKind.Interactive && nodes[k].Properties.TryGetValue(Property.Value, out var v) && Has(v)) return k;
+        return null;
+    }
+
+    internal readonly record struct Word(string Text, Rect At);
+
+    private enum Side { Before, After, Above }
+
+    /// <summary>
+    /// The words that say what a field is. Before it (after it for a box one ticks) or above it; in a table of fields both, the
+    /// row's words and the column's.
+    /// </summary>
+    internal static string? Near(Rect field, bool after, IReadOnlyList<Word> words, IReadOnlyList<Rect> fields)
+    {
+        if (after && Look(field, Side.After, words, fields) is { Passed: false } beside) return ComputerObserver.Clip(beside.Text);
+        var before = Look(field, Side.Before, words, fields);
+        var above = Look(field, Side.Above, words, fields);
+        if (before is { } row && above is { } column)
+        {
+            var inTable = fields.Any(f => f != field && Across(f, field, Side.Before) && !Across(f, field, Side.Above)) && fields.Any(f => f != field && Across(f, field, Side.Above) && !Across(f, field, Side.Before));
+            if (inTable) return $"{ComputerObserver.Clip(row.Text)} / {ComputerObserver.Clip(column.Text)}";
+            return ComputerObserver.Clip(row.Passed && !column.Passed ? column.Text : row.Text);
+        }
+        return (before ?? above) is { } one ? ComputerObserver.Clip(one.Text) : null;
+    }
+
+    /// <summary>The first words on one side, looking past other fields of the same row or column but never past other words.</summary>
+    private static (string Text, bool Passed)? Look(Rect field, Side side, IReadOnlyList<Word> words, IReadOnlyList<Rect> fields)
+    {
+        var reach = field.Height * (side == Side.Above ? ProjectionRules.NearLabelAboveHeights : ProjectionRules.NearLabelBesideHeights);
+        var from = field;
+        for (var passed = 0; passed <= fields.Count; passed++)
+        {
+            Word? word = null;
+            foreach (var w in words) if (Across(w.At, field, side) && Gap(from, w.At, side) >= -2 && (word is null || Gap(from, w.At, side) < Gap(from, word.Value.At, side))) word = w;
+            Rect? next = null;
+            foreach (var f in fields) if (f != from && Across(f, field, side) && Gap(from, f, side) >= -2 && (next is null || Gap(from, f, side) < Gap(from, next.Value, side))) next = f;
+            if (word is { } found && (next is null || Gap(from, found.At, side) <= Gap(from, next.Value, side)))
+                return Gap(from, found.At, side) <= reach ? (found.Text, passed > 0) : null;
+            if (next is not { } other || Gap(from, other, side) > reach) return null;
+            from = other;
+        }
+        return null;
+    }
+
+    /// <summary>How far something is on that side of a field; negative when it is not on that side.</summary>
+    private static double Gap(Rect from, Rect to, Side side) => side switch
+    {
+        Side.Before => from.X - (to.X + to.Width),
+        Side.After => to.X - (from.X + from.Width),
+        _ => from.Y - (to.Y + to.Height),
+    };
+
+    /// <summary>In the same row (or, looking above, the same column): they share at least half of the smaller one's extent.</summary>
+    private static bool Across(Rect a, Rect b, Side side)
+    {
+        var (a0, a1, b0, b1) = side == Side.Above ? (a.X, a.X + a.Width, b.X, b.X + b.Width) : (a.Y, a.Y + a.Height, b.Y, b.Y + b.Height);
+        return Math.Min(a1, b1) - Math.Max(a0, b0) >= Math.Min(a1 - a0, b1 - b0) / 2;
+    }
+}

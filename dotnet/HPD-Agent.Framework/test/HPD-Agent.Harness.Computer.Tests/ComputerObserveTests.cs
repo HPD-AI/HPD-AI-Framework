@@ -107,21 +107,21 @@ public sealed class ComputerObserveTests
         await ComputerObserver.RunAsync(a11y, refs, new ObserveWindows(), Options, default);
         await ComputerObserver.RunAsync(a11y, refs, new ObserveTree("w1"), Options, default);
 
-        var read = await ComputerObserver.RunAsync(a11y, refs, new ObserveRead("e4", ["value", "placeholder"]), Options, default);
-        read.Properties.Should().BeEquivalentTo(new[]
+        var read = await ComputerObserver.RunAsync(a11y, refs, new ObserveRead(["e4"], ["value", "placeholder"]), Options, default);
+        read.Read!.Single().Properties.Should().BeEquivalentTo(new[]
         {
             new PropertyView("value", "absent", null, "secure: never read"),
             new PropertyView("placeholder", "known", "p:n4", null),
         });
         a11y.Resolved.Should().Contain("n4", "the identity is found again before reading");
 
-        (await ComputerObserver.RunAsync(a11y, refs, new ObserveRead("e3"), Options, default))
-            .Properties!.Select(p => p.Name).Should().Equal("name", "value", "description", "bounds");
+        (await ComputerObserver.RunAsync(a11y, refs, new ObserveRead(["e3"]), Options, default))
+            .Read!.Single().Properties!.Select(p => p.Name).Should().Equal("name", "value", "description", "bounds");
 
         a11y.Gone.Add("n3");
-        var stale = await ComputerObserver.RunAsync(a11y, refs, new ObserveRead("e3"), Options, default);
+        var stale = await ComputerObserver.RunAsync(a11y, refs, new ObserveRead(["e3"]), Options, default);
         stale.Error!.Code.Should().Be("stale_element");
-        (await ComputerObserver.RunAsync(a11y, refs, new ObserveRead("e3", ["colour"]), Options, default)).Error!.Code.Should().Be("invalid_argument");
+        (await ComputerObserver.RunAsync(a11y, refs, new ObserveRead(["e3"], ["colour"]), Options, default)).Error!.Code.Should().Be("invalid_argument");
     }
 
     [Fact]
@@ -273,7 +273,7 @@ public sealed class ComputerObserveTests
         second.Changes.Should().BeEquivalentTo(new TreeChanges("used", "changes", ["e6"], ["e3"], ["e4"], "all", []));
         second.Outline.Should().Be(
             "+ e6 dialog \"Saved\"\n" +
-            "~ e3 textbox \"Title\" = \"Q4 report\"\n" +
+            "~ e3 textbox \"Title\" = \"Q4 report\" (was \"Q3 report\")\n" +
             "- e4 textbox \"Password\" [secure]\n", "a surface that opened first, then what changed, removals last; a moved button is not a change");
         second.Elements.Select(e => e.Ref).Should().Equal("e6", "e3");
 
@@ -365,10 +365,10 @@ public sealed class ComputerObserveTests
         await ComputerObserver.RunAsync(a11y, state, new ObserveWindows(), Options, default);
         await ComputerObserver.RunAsync(a11y, state, new ObserveTree("w1"), Options, default);
 
-        var old = await ComputerObserver.RunAsync(a11y, state, new ObserveRead("e1"), Options, default);
+        var old = await ComputerObserver.RunAsync(a11y, state, new ObserveRead(["e1"]), Options, default);
         old.Error!.Code.Should().Be("stale_element");
         old.Error.Message.Should().Contain("expired");
-        (await ComputerObserver.RunAsync(a11y, state, new ObserveRead("e99"), Options, default)).Error!.Code.Should().Be("unknown_ref");
+        (await ComputerObserver.RunAsync(a11y, state, new ObserveRead(["e99"]), Options, default)).Error!.Code.Should().Be("unknown_ref");
     }
 
     [Fact]

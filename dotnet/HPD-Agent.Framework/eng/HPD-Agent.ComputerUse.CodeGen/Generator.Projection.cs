@@ -136,6 +136,20 @@ internal sealed partial class Generator
         b.Append("    public static readonly State[] DescribeStates = ").Append(States((p.Map("describe") ?? throw new InvalidOperationException("projection.describe is required")).Get("when_states"), "describe.when_states")).AppendLine(";");
         b.AppendLine("    /// <summary>An interactive element without a name shows its description whatever its state.</summary>");
         b.Append("    public const bool DescribeUnnamed = ").Append(p.Map("describe")!.Flag("when_unnamed") ? "true" : "false").AppendLine(";\n");
+        b.AppendLine("    /// <summary>Claims of the keyboard in this many separate children of one element: none is believed.</summary>");
+        b.Append("    public const int OneFocusApart = ").Append(Num(p.Map("one_focus")!, "apart", "one_focus")).AppendLine(";");
+        var near = p.Map("near_label")!;
+        b.AppendLine("    /// <summary>Fields without a name get words to tell them apart when a window has this many.</summary>");
+        b.Append("    public const int NearLabelMinFields = ").Append(Num(near, "min_fields", "near_label")).AppendLine(";");
+        b.AppendLine("    /// <summary>Fields that get such words when they have no name.</summary>");
+        b.Append("    public static readonly Role[] NearLabelFields = ").Append(Roles(near.Get("fields"), "near_label.fields")).AppendLine(";");
+        b.AppendLine("    /// <summary>Elements whose name can say what an unnamed field beside them is.</summary>");
+        b.Append("    public static readonly Role[] NearLabelSources = ").Append(Roles(near.Get("sources"), "near_label.sources")).AppendLine(";");
+        b.AppendLine("    /// <summary>Fields whose words follow them; every other field's are before or above it.</summary>");
+        b.Append("    public static readonly Role[] NearLabelAfterRoles = ").Append(Roles(near.Get("after_roles"), "near_label.after_roles")).AppendLine(";");
+        b.AppendLine("    /// <summary>How far a label may be, in heights of the field.</summary>");
+        b.Append("    public const int NearLabelAboveHeights = ").Append(Num(near, "above_heights", "near_label")).Append(", NearLabelBesideHeights = ").Append(Num(near, "beside_heights", "near_label")).AppendLine(";");
+        b.Append("    public const int NearLabelMaxTextChars = ").Append(Num(near, "max_text_chars", "near_label")).AppendLine(";\n");
         b.Append("    public const int ClipChars = ").Append(p.Str("clip_chars") ?? throw new InvalidOperationException("projection.clip_chars is required")).AppendLine(";\n}");
         return b.ToString();
     }

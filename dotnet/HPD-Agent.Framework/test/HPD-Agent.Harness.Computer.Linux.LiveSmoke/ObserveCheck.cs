@@ -34,8 +34,8 @@ internal static class ObserveCheck
         if (!t.Elements.Any(e => e.Ref == button.Ref)) return $"observe find: {button.Ref} is not the ref the tree gave the button";
         Console.WriteLine($"  ok   observe find: {button.Ref} (same ref as the tree), {find.Total} match(es)");
 
-        var read = await ComputerObserver.RunAsync(a11y, refs, new ObserveRead(button.Ref, ["name"]), options, default);
-        if (read.Properties is not [{ Kind: "known", Value: "Fixture button" }]) return $"observe read: {read.Error?.Message ?? string.Join(", ", read.Properties?.Select(p => $"{p.Name}={p.Kind}:{p.Value}") ?? [])}";
+        var read = await ComputerObserver.RunAsync(a11y, refs, new ObserveRead([button.Ref], ["name"]), options, default);
+        if (read.Read is not [{ Properties: [{ Kind: "known", Value: "Fixture button" }] }]) return $"observe read: {read.Error?.Message ?? string.Join(", ", read.Read?.FirstOrDefault()?.Properties?.Select(p => $"{p.Name}={p.Kind}:{p.Value}") ?? [])}";
         Console.WriteLine($"  ok   observe read: {button.Ref} resolved live, name known");
 
         var narrowed = await ComputerObserver.RunAsync(a11y, refs, new ObserveTree(window.Ref, Query: "Fixture button"), options, default);

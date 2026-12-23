@@ -57,6 +57,17 @@ internal sealed class RefTable(RefNumbers? numbers = null)
         }
     }
 
+    /// <summary>The ref of an element its app rebuilt now names the new one (unless that has a ref already).</summary>
+    public void Rebuilt(ElementIdentity was, ElementIdentity now)
+    {
+        lock (_gate)
+        {
+            if (_elementRefs.ContainsKey(Key(now)) || !_elementRefs.Remove(Key(was), out var r)) return;
+            _elementRefs[Key(now)] = r;
+            _elements[r] = now;
+        }
+    }
+
     /// <summary>
     /// The ref <see cref="Element"/> would return for <paramref name="identity"/> now, without issuing one: to measure a line
     /// that may not be shown. Never text to deliver: two elements without a ref preview as the same one.
@@ -278,6 +289,9 @@ internal sealed class ObserveState
             while (_captures.Count > capacity) _captures.RemoveAt(0);
         }
     }
+
+    /// <summary>The whole window as last seen, whatever part of it the read asked for: what Act compares with.</summary>
+    public static string WholeView(string window) => window + "\u0002";
 
     public TreeBaseline? Baseline(string view)
     {

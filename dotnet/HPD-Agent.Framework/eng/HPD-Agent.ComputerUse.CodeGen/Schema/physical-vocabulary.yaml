@@ -664,6 +664,7 @@ results:
     confirmed:      "A read-back shows the requested effect (including: it was already so)."
     partial:        "Part was delivered; the outcome says how much."
     unverifiable:   "Delivered, but nothing can confirm the effect."
+    change_seen:    "Delivered, and its window changed right after, though nothing ties the change to it. What changed says whether it was the right one."
     suspected_noop: "The readable state did not change. Not proof that nothing happened."
     refused:        "Deliberately not delivered; the refusal code says why."
   retry:
@@ -693,9 +694,10 @@ commit:
 # Sequencing, waits and resolution are hand-written; these are their contract.
 # ---------------------------------------------------------------------------
 act:
+  changes_max_chars: 4000   # what an action's result shows of a window's changes; the rest is a read away. A slide change in LibreOffice is 3000
   limits: { max_steps: 64, max_batch_ms: 60000, max_text_chars: 20000 }
   stop_rule:
-    continue_effects: [confirmed, unverifiable]
+    continue_effects: [confirmed, unverifiable, change_seen]
     stop_effects: [partial, refused]
     stop_deliveries: [delivery_uncertain]
     suspected_noop:
