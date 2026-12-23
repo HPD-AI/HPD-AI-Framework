@@ -15,7 +15,8 @@ public sealed record OnlineGradientDescentOptions
 
 /// <summary>
 /// Online gradient descent for regression with squared loss.
-/// Processes one sample at a time, supports weight averaging and warm-start.
+/// Processes one sample at a time, supports weight averaging and warm-start: an InitialModel may come from
+/// any linear regression trained on the same features, but not from Poisson, whose score is an exponential.
 /// </summary>
 public sealed class OnlineGradientDescentLearner : ILearner, IRequiresColumns
 {
@@ -48,18 +49,21 @@ public sealed class OnlineGradientDescentLearner : ILearner, IRequiresColumns
 
     public IModel Fit(LearnerInput input)
     {
+        var initial = InitialLinearModel.Get<RegressionScoringTransform>(
+            input, this, "a linear regression (and not Poisson)", scoring => !scoring.AppliesExp);
         var (features, labels, featureCount) = RegressionDataLoader.Load(
             input.TrainData, _featureColumn, _labelColumn);
+        InitialLinearModel.CheckFeatureCount(initial, featureCount, _featureColumn);
         int n = features.Count;
 
         // Initialize from initial model if provided
         double[] weights = new double[featureCount];
         double bias = 0;
-        if (input.InitialModel?.Parameters is LinearModelParameters init)
+        if (initial is not null)
         {
-            for (int j = 0; j < featureCount && j < init.FeatureCount; j++)
-                weights[j] = init.Weights[j];
-            bias = init.Bias;
+            for (int j = 0; j < featureCount; j++)
+                weights[j] = initial.Weights[j];
+            bias = initial.Bias;
         }
 
         // Averaged weights accumulators

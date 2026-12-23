@@ -9,7 +9,8 @@ using HPD.ML.Core;
 /// Updates weights when a prediction is wrong, averages weights across all iterations.
 /// The averaged weights generalize better than the final weights (voted perceptron theory).
 ///
-/// Supports online learning via InitialModel — resume training on new data.
+/// Supports online learning via InitialModel — resume training on new data. The model may come from any
+/// linear classifier trained on the same features; any other one is an error.
 /// </summary>
 public sealed class AveragedPerceptronLearner : ILearner, IRequiresColumns
 {
@@ -41,8 +42,10 @@ public sealed class AveragedPerceptronLearner : ILearner, IRequiresColumns
 
     public IModel Fit(LearnerInput input)
     {
+        var initial = InitialLinearModel.Get<LinearScoringTransform>(input, this, "a linear classifier");
         var (features, labels, featureCount) = TrainingDataLoader.Load(
             input.TrainData, _featureColumn, _labelColumn);
+        InitialLinearModel.CheckFeatureCount(initial, featureCount, _featureColumn);
         int n = features.Count;
 
         // Initialize from InitialModel if provided (online learning)
@@ -50,7 +53,7 @@ public sealed class AveragedPerceptronLearner : ILearner, IRequiresColumns
         double bias, avgBias;
         int t = 0;
 
-        if (input.InitialModel?.Parameters is LinearModelParameters initial)
+        if (initial is not null)
         {
             w = new double[featureCount];
             for (int i = 0; i < featureCount; i++)
