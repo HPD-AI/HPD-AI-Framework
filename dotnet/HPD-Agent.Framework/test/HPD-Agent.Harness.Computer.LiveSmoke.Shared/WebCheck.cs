@@ -79,7 +79,7 @@ internal static class WebCheck
             var top = await app.SaidAsync();
             app.Check(up.Ok && (top is "log at 0" or "log at 1"), "scrolling a region back up", $"{top}; {AppCheck.Show(up)}");
             await app.UseAsync("scrolling to a button far below and pressing it", "end", new ActScrollIntoView { Find = AppCheck.Find("button", "At the end") }, new ActPress { Find = AppCheck.Find("button", "At the end") });
-            if (app.Failed is not null) Console.WriteLine(await app.OutlineAsync());
+            if (app.Failed is not null) { Console.WriteLine(await app.OutlineAsync()); await NativeAsync(a11y); }
             return app.Failed;
         }
         finally
@@ -88,5 +88,22 @@ internal static class WebCheck
             try { process.Kill(entireProcessTree: true); process.WaitForExit(5000); } catch (InvalidOperationException) { }
             try { Directory.Delete(profile, recursive: true); } catch (IOException) { }
         }
+    }
+
+    /// <summary>What a failure needs besides the outline: the browser's own names for the fields, and what a scroll's read-back said.</summary>
+    private static async Task NativeAsync(IAccessibilityBackend a11y)
+    {
+        var d = Deadline.After(TimeSpan.FromSeconds(30));
+        if ((await a11y.ListWindowsAsync(d)).Windows.FirstOrDefault(w => (w.Title.ValueOr("") ?? "").Contains("Web fixture", StringComparison.Ordinal)) is not { } window) return;
+        var nodes = (await a11y.ReadTreeAsync(window.Id, new TreeQuery(), d)).Nodes;
+        foreach (var n in nodes.Where(n => n.Name.ValueOr("") is "Delivery" or "Alarm" or "Country" or "Countries" or "Norway"))
+            Console.WriteLine($"  native: \"{n.Name.ValueOr("")}\" {n.NativeRole}/{n.NativeSubrole} as {n.Role.Role}, in {(n.Parent is { } p ? nodes.FirstOrDefault(o => o.Index == p)?.NativeRole : null)}");
+        if (nodes.FirstOrDefault(n => n.Name.ValueOr("") == "Log") is not { } log) return;
+        foreach (var (action, value) in new (AccessibleAction, string?)[] { (AccessibleAction.ScrollIntoView, null), (AccessibleAction.Scroll, "down"), (AccessibleAction.Scroll, "down"), (AccessibleAction.Scroll, "up") })
+            if (await a11y.ResolveAsync(log.Identity, d) is { IsKnown: true } live)
+            {
+                var o = await a11y.PerformAsync(live.Value!, new AccessibleActionRequest(action, value), d);
+                Console.WriteLine($"  native: {action} {value}: {o.Effect} via {o.Route}; {string.Join("; ", o.Evidence.Select(e => e.Detail))} {o.Hint}");
+            }
     }
 }
