@@ -60,6 +60,7 @@ public class RequiredColumnsTests
         (new MutualInfoFeatureSelectionLearner("Target", ["X", "Key"], topK: 1), [("X", "Text"), ("Key", "Text"), ("Target", "Text")]),
         (new MissingValueDropTransform("Gaps", "Text"), [("Gaps", null), ("Text", null)]),
         (new MissingValueIndicateTransform("Gaps"), [("Gaps", null)]),
+        (new ConcatenateTransform("Joined", ["X", "Inputs"]), [("X", "Text"), ("Inputs", "Text")]),
         (new HashTransform("Text"), [("Text", null)]),
         (new TypeConvertTransform("Key", typeof(float)), [("Key", null)]),
         (new KeyToValueTransform("Key", ["a"]), [("Key", "Text")]),

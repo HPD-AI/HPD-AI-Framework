@@ -43,7 +43,7 @@ public sealed class PipelineJourneyTests : IDisposable
         ILearner.MinMaxNormalize("Age"),
         ILearner.MeanVarianceNormalize("Income"),
         ILearner.OneHotEncode("City"),
-        new JoinColumns("Age", "Income", "City"),
+        ITransform.Concatenate("Features", "Age", "Income", "City"),
         last);
 
     private static ILearner Last(string name) => name switch
@@ -70,7 +70,7 @@ public sealed class PipelineJourneyTests : IDisposable
         var income = ILearner.MeanVarianceNormalize("Income").Fit(new LearnerInput(step1));
         var step2 = income.Transform.Apply(step1);
         var city = ILearner.OneHotEncode("City").Fit(new LearnerInput(step2));
-        var join = new JoinColumns("Age", "Income", "City");
+        var join = ITransform.Concatenate("Features", "Age", "Income", "City");
         var features = TransformComposer.Compose(age.Transform, income.Transform, city.Transform, join);
         var predictor = Last(last).Fit(new LearnerInput(features.Apply(train), features.Apply(validation)));
         var byHand = Rows(TransformComposer.Compose(features, predictor.Transform).Apply(test));
@@ -135,16 +135,10 @@ public sealed class PipelineJourneyTests : IDisposable
         var model = ILearner.Pipeline(ILearner.ReplaceMissing("Age"), Pipeline(ILearner.LogisticRegression("Left"))).Fit(Csv(300, seed: 1));
         var test = Csv(100, seed: 2);
 
-        ZipSerializer NewSerializer()
-        {
-            var serializer = new ZipSerializer();
-            serializer.RegisterTransformCodec(new JoinColumns.Codec());
-            return serializer;
-        }
         using var file = new MemoryStream();
-        NewSerializer().Save(model, SaveContent.All, new ZipFormat(), file);
+        new ZipSerializer().Save(model, SaveContent.All, new ZipFormat(), file);
         file.Position = 0;
-        var loaded = NewSerializer().Load(new ZipFormat(), file);
+        var loaded = new ZipSerializer().Load(new ZipFormat(), file);
 
         Assert.Equal(Rows(model.Apply(test)), Rows(loaded.Apply(test)));
         var original = (PipelineParameters)((PipelineParameters)model.Parameters).Learners[1];

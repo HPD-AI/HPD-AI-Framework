@@ -12,7 +12,7 @@ using HPD.ML.Core;
 /// The output may be one of the inputs, which are read before it is replaced.
 /// A vector must have the same length in every row.
 /// </remarks>
-public sealed class ConcatenateTransform : ITransform
+public sealed class ConcatenateTransform : ITransform, IRequiresColumns
 {
     private readonly string _outputColumnName;
     private readonly string[] _inputColumnNames;
@@ -31,6 +31,9 @@ public sealed class ConcatenateTransform : ITransform
     }
 
     public TransformProperties Properties => new() { PreservesRowCount = true };
+
+    IEnumerable<ColumnRequirement> IRequiresColumns.RequiredColumns
+        => _inputColumnNames.Select(name => new ColumnRequirement(name, ColumnKind.Features));
 
     public ISchema GetOutputSchema(ISchema inputSchema)
     {
