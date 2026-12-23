@@ -129,8 +129,10 @@ var report = await RunEvals.ExecuteAsync(
                 if (mcp is null) builder = builder.ReplaceMiddleware<EnvironmentSandboxMiddleware>(desk.Unit);
                 var runtime = await builder.AddAgent("operator", agent).BuildAsync(ct);
                 var calls = desk.Run.Calls;
-                runtime.Subscribe<ToolCallEndEvent>(e => { lock (calls) calls.AppendLine($"-> {e.Name} {e.ArgsJson}"); });
-                runtime.Subscribe<ToolCallResultEvent>(e => { lock (calls) calls.AppendLine($"<- {e.Name} {e.Result.Text}\n"); });
+                // Seconds since the start before each line: what passes from a call to its answer is the tool's, the rest the model's.
+                var clock = System.Diagnostics.Stopwatch.StartNew();
+                runtime.Subscribe<ToolCallEndEvent>(e => { lock (calls) calls.AppendLine($"[{clock.Elapsed.TotalSeconds:0.0}]\n-> {e.Name} {e.ArgsJson}"); });
+                runtime.Subscribe<ToolCallResultEvent>(e => { lock (calls) calls.AppendLine($"[{clock.Elapsed.TotalSeconds:0.0}]\n<- {e.Name} {e.Result.Text}\n"); });
                 return new EvalEnvironment
                 {
                     Agent = runtime,

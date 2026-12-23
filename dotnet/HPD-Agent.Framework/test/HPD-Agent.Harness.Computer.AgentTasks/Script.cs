@@ -54,7 +54,7 @@ internal static partial class Script
                     default: throw new InvalidDataException($"no tool '{tool}'");
                 }
             }
-            catch (Exception e) when (e is not InvalidDataException and not JsonException) { answer = $"{e.GetType().Name}: {e.Message}"; }
+            catch (Exception e) when (e is not InvalidDataException) { answer = $"{e.GetType().Name}: {e.Message}"; }
             Console.WriteLine($"<- {clock.ElapsedMilliseconds} ms {answer.Replace("\\n", "\n").Replace("\\u0022", "\"")}\n");
         }
     }
