@@ -170,11 +170,13 @@ public class PipelineLearnerTests
     public void From_ReusesAFittedTransform_ThatIsAlsoALearner()
     {
         var both = new TransformAndLearner();
-        var first = new Spy(_ => { }) { Gives = both };
+        int fits = 0;
+        var first = new Spy(_ => fits++) { Gives = both };
         var pipeline = first | new ShiftByMax();
 
         var model = pipeline.Fit(Validation, from: pipeline.Fit(Train));
 
+        Assert.Equal(1, fits);
         Assert.Same(both, ((ComposedTransform)model.Transform).Transforms[0]);
         Assert.Equal([new Shift(0), new Shift(200)], ((PipelineParameters)model.Parameters).Learners);
     }
