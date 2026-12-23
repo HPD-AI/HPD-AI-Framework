@@ -284,7 +284,9 @@ public readonly record struct RtpJitterBufferStatistics(
 /// a transmission gap is lengthened by one frame per step, and, after 200 ms below the target with packets
 /// on hand, one stretch frame is inserted (at most one per 200 ms).</item>
 /// <item>At or above the target, a missing packet with later packets buffered is declared lost, and an
-/// empty buffer is a transmission gap (discontinuous transmission or a sender pause) that produces silence.</item>
+/// empty buffer is a transmission gap (discontinuous transmission or a sender pause) that produces silence. When
+/// the next packet shows that it was delayed instead (its timestamp continues the audio before the silence),
+/// playout goes back to it, so a stalled sender or path raises the delay instead of losing its audio.</item>
 /// <item>After 200 ms above the target by more than max(packet duration, 20 ms), one silence frame is
 /// skipped; above it by more than max(2 x packet duration, 60 ms) with no silence to skip, one packet is
 /// discarded (at most one adjustment per 200 ms).</item>
@@ -383,6 +385,9 @@ public sealed class RtpJitterBuffer
     private bool emittedAny;
     private bool pendingDiscontinuity;
     private bool inSkipRun;
+
+    // How far silence on an empty buffer moved nextPlayTs since the last packet or loss step.
+    private long gapUnits;
     private long nextSeq;
     private long nextPlayTs;
     private long baseTick;
@@ -767,10 +772,22 @@ public sealed class RtpJitterBuffer
             if (ring.Seq[index] == nextSeq)
             {
                 long delta = ring.Ts[index] - nextPlayTs;
+                if (delta < -half && -delta <= gapUnits + half &&
+                    level - UnitsToTicks(delta) <= maxDelayTicks + frameTicks)
+                {
+                    // The silence that filled its step took an empty buffer for a sender pause, but this is the
+                    // next sequence number and its timestamp says the sender never paused: it was delayed.
+                    // Playout goes back to it, which raises the delay by the wait; nothing is lost.
+                    nextPlayTs = ring.Ts[index];
+                    gapUnits = 0;
+                    continue;
+                }
+
                 if (delta < -half)
                 {
-                    // Its playout step already passed (filled by silence): drop it as late. A timestamp that
-                    // jumped backwards never gets here: Insert holds it and resynchronizes on its successor.
+                    // Its playout step already passed, and going back to it would exceed the maximum delay: drop
+                    // it as late. A timestamp that jumped backwards never gets here: Insert holds it and
+                    // resynchronizes on its successor.
                     ring.Seq[index] = EmptySlot;
                     buffered--;
                     late++;
@@ -795,6 +812,7 @@ public sealed class RtpJitterBuffer
                     RtpHeader header = ring.Header[index];
                     ReadOnlySpan<byte> payload = ring.Payload(index);
                     nextPlayTs = ring.Ts[index] + frame;
+                    gapUnits = 0;
                     ring.Seq[index] = EmptySlot;
                     buffered--;
                     nextSeq++;
@@ -877,21 +895,25 @@ public sealed class RtpJitterBuffer
                     : default;
                 nextSeq++;
                 nextPlayTs += frame;
+                gapUnits = 0;
                 outputUnits += frame;
                 concealed++;
                 item = Emit(RtpPlayoutKind.Loss, stepHeader, default, nextPayload, frame);
                 return true;
             }
 
-            // Nothing buffered and the delay is at or above target: the sender paused (DTX or a gap).
+            // Nothing buffered and the delay is at or above target: the sender paused (DTX or a gap),
+            // or its next packet is late; gapUnits lets that packet undo the guess.
             if (sustained)
             {
                 nextPlayTs += frame;
+                gapUnits += frame;
                 aboveSince = due;
                 continue;
             }
 
             nextPlayTs += frame;
+            gapUnits += frame;
             outputUnits += frame;
             silence++;
             item = Emit(RtpPlayoutKind.Silence, stepHeader, default, default, frame);
@@ -1207,6 +1229,7 @@ public sealed class RtpJitterBuffer
     {
         nextSeq = seq;
         nextPlayTs = ts;
+        gapUnits = 0;
         baseTick = dueTick;
         outputUnits = 0;
         started = false;
