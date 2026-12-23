@@ -1,0 +1,95 @@
+namespace HPD.ML.NeuralNetworks;
+
+using System.Collections.Concurrent;
+using HPD.ML.Abstractions;
+using HPD.ML.Core;
+
+/// <summary>Predicts with a trained network, many rows at a time. Several threads may use it at once.</summary>
+internal sealed class NetworkTransform : ITransform, IRequiresColumns
+{
+    private readonly ConcurrentDictionary<string, Lazy<ICompiled>> _compiled = new();
+    private readonly (Tensor Leaf, float[] Data)[] _weights;
+
+    /// <summary>Takes the numbers the network has now. Training it further does not change this transform.</summary>
+    public NetworkTransform(Module network, Signature signature, NetworkParameters? parameters = null)
+    {
+        Network = network;
+        Signature = signature;
+        Numbers = [.. network.Numbers().Select(n => (n.Name, n.Stored.Leaf, n.Stored.Data))];
+        Parameters = parameters ?? new(Numbers.Where(n => n.Data is not null).ToDictionary(n => n.Name, n => (float[])[.. n.Data!]));
+        _weights = [.. Numbers.Where(n => n is { Leaf: not null, Data: not null }).DistinctBy(n => n.Leaf).Select(n => (n.Leaf!, n.Data!))];
+    }
+
+    public Module Network { get; }
+    public Signature Signature { get; }
+    public NetworkParameters Parameters { get; }
+
+    /// <summary>Every weight and state. One that never got a shape or numbers, because nothing uses it, has null.</summary>
+    public (string Name, Tensor? Leaf, float[]? Data)[] Numbers { get; }
+
+    public TransformProperties Properties => new() { PreservesRowCount = true };
+
+    IEnumerable<ColumnRequirement> IRequiresColumns.RequiredColumns
+        => Signature.Features.Select(f => new ColumnRequirement(f.Name));
+
+    public ISchema GetOutputSchema(ISchema inputSchema)
+        => Signature.OutputSchema(inputSchema, Signature.Answer, Signature.Outputs);
+
+    public IDataHandle Apply(IDataHandle input)
+    {
+        var schema = GetOutputSchema(input.Schema);
+        return new CursorDataHandle(
+            schema,
+            columns => new NetworkCursor(
+                this,
+                schema,
+                [.. input.Schema.Columns.Select(c => c.Name)],
+                input.GetCursor([.. columns.Where(c => input.Schema.FindByName(c) is not null).Union(Signature.Features.Select(f => f.Name))])),
+            input.RowCount,
+            input.Ordering);
+    }
+
+    /// <summary>What the network gives for each of these rows: for classes, their probabilities.</summary>
+    public float[][] Predict(IReadOnlyList<float[][]> rows)
+    {
+        // Rows of one shape go together. A list of words is only filled up as far as it would be alone, because a
+        // network that does not skip the zeros gives other results with more of them.
+        var shapes = Enumerable.Range(0, rows.Count).GroupBy(row => string.Join(",",
+            rows[row].Where((_, i) => Signature.Features[i].IsWords).Select(words => Feature.FilledLength(words.Length))));
+
+        var answers = new float[rows.Count][];
+        foreach (var shape in shapes)
+        {
+            int[] together = [.. shape];
+            // In powers of two, so that there are few shapes to compile.
+            for (int at = 0, count; at < together.Length; at += count)
+            {
+                count = 1 << int.Log2(together.Length - at);
+                var part = together.AsSpan(at, count).ToArray();
+                float[] numbers = Run(Signature.Batch([.. part.Select(row => rows[row])]));
+                for (int i = 0; i < count; i++)
+                    answers[part[i]] = numbers[(i * Signature.Outputs)..((i + 1) * Signature.Outputs)];
+            }
+        }
+        return answers;
+    }
+
+    private float[] Run(Values[] inputs)
+    {
+        // Lazy, so that threads that need the same shape at once compile it once.
+        var program = _compiled.GetOrAdd(
+            string.Join(";", inputs.Select(v => string.Join(",", v.Shape))),
+            _ => new(() => Compile([.. inputs.Select(v => v.Shape)]))).Value;
+        return program.Run([.. inputs.Select(v => v.Data), .. _weights.Select(w => w.Data)])[0];
+    }
+
+    private ICompiled Compile(int[][] shapes)
+    {
+        using var recording = new Recording(training: false);
+        var (inputs, output) = Signature.Record(Network, shapes);
+        recording.Complete();
+        return Engine.Current.Compile(new(
+            [.. inputs, .. _weights.Select(w => w.Leaf)],
+            [Signature.Answer == Answer.Class ? Tensor.Softmax(output) : output]));
+    }
+}

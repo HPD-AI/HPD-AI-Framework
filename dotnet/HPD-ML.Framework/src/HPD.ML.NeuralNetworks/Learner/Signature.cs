@@ -1,0 +1,150 @@
+namespace HPD.ML.NeuralNetworks;
+
+using HPD.ML.Abstractions;
+using HPD.ML.Core;
+
+/// <summary>What the label asks for. Saved as a number, so append new ones.</summary>
+internal enum Answer
+{
+    Amount,
+    YesNo,
+    Class
+}
+
+/// <summary>What goes into a network and what comes out, which the columns decide.</summary>
+internal sealed class Signature(Feature[] features, Answer answer, int outputs)
+{
+    private int?[] _tableSizes = new int?[features.Length];
+
+    public Feature[] Features => features;
+    public Answer Answer => answer;
+
+    /// <summary>How many numbers the network must give for each row.</summary>
+    public int Outputs => outputs;
+
+    /// <summary>What a label asks for, or an error if no network can learn it.</summary>
+    public static (Answer Answer, int Outputs) Of(ISchema schema, string label, int? classes)
+    {
+        var type = Feature.Find(schema, label).Type;
+        var element = Feature.Element(type);
+        bool list = Feature.IsList(type);
+
+        if (classes is { } count)
+            return element == typeof(int) && !list
+                ? (Answer.Class, count)
+                : throw new InvalidOperationException(
+                    $"'{label}' holds {Feature.Describe(type)}, but classes are whole numbers (int) from 0. " +
+                    (element == typeof(bool) ? "Leave out 'classes' for yes/no." : "Use ValueToKey first."));
+        if (element == typeof(string))
+            throw new InvalidOperationException(
+                $"'{label}' holds text. If it is a class, use ValueToKey first and say how many classes there are.");
+        if (list ? element != typeof(float) : !Feature.IsNumber(element))
+            throw new InvalidOperationException(
+                $"'{label}' holds {Feature.Describe(type)}, but a label is a bool, a number or a float[]. Convert the column first.");
+        if (list)
+            return type.Dimensions is [> 0 and var size]
+                ? (Answer.Amount, size)
+                : throw new InvalidOperationException(
+                    $"The size of '{label}' is not declared, so it is not known what the network must give. " +
+                    "Declare it in the schema as FieldType.Vector<float>(n).");
+        return (element == typeof(bool) ? Answer.YesNo : Answer.Amount, 1);
+    }
+
+    public static ISchema OutputSchema(ISchema schema, Answer answer, int outputs)
+    {
+        var score = new Column("Score", outputs == 1 ? FieldType.Scalar<float>() : FieldType.Vector<float>(outputs));
+        Column[] more = answer switch
+        {
+            Answer.YesNo => [new("Probability", FieldType.Scalar<float>()), new("PredictedLabel", FieldType.Scalar<bool>())],
+            Answer.Class => [new("PredictedLabel", FieldType.Scalar<int>())],
+            _ => []
+        };
+        return new Schema([.. schema.Columns, score, .. more], schema.Level);
+    }
+
+    /// <summary>
+    /// Records the network once. That settles the shape of every weight, because the sizes come from the columns, and
+    /// finds what is wrong with the network before all rows are read.
+    /// </summary>
+    public void Settle(Module network)
+    {
+        using var recording = new Recording(training: false);
+        var (inputs, output) = Record(network, [.. features.Select(f => f.IsWords ? new[] { 1, 1 } : [1, .. f.Shape])]);
+        if (recording.Now.Keys.Except(network.Numbers().Select(n => n.Stored)).FirstOrDefault() is { } lost)
+            throw new InvalidOperationException(
+                $"The network uses numbers of {lost.Leaf} that would not be saved. Keep every layer, weight and state in a field of " +
+                "its class, and create none in Forward.");
+        Tensor[] others = [.. recording.Randoms.Select(r => r.Numbers), .. recording.Now.Keys.Select(s => s.Leaf!)];
+        var sizes = new Graph([.. inputs, .. others], [output]).TableSizes();
+        _tableSizes = [.. inputs.Select(x => sizes.TryGetValue(x, out int size) ? size : (int?)null)];
+        recording.Complete();
+    }
+
+    /// <summary>What the network gives for inputs of these shapes. It is called in a recording.</summary>
+    public (Tensor[] Inputs, Tensor Output) Record(Module network, IReadOnlyList<int[]> shapes)
+    {
+        Tensor[] inputs = [.. shapes.Select(s => new Tensor(Op.Input, s))];
+        int rows = shapes[0][0];
+        var output = network.Forward(Columns(inputs));
+        if (output.Sizes.SequenceEqual([rows, outputs]))
+            return (inputs, output);
+
+        if (output.Sizes is [_, > 1 and var several] && output.Sizes[0] == rows && answer == Answer.Amount && outputs == 1)
+            throw new InvalidOperationException(
+                $"The network gives {several} numbers per row, but the label is one number. If it is a class, add " +
+                $"'classes: {several}'. Otherwise end the network with Dense(1).");
+        throw new InvalidOperationException(
+            $"For {rows} row(s) the network must give {Tensor.Describe([rows, outputs])}, but it gives {output}. End it with " +
+            $"Dense({outputs}){(output.Sizes.Length == 2 ? "" : ", after Flatten if a row has more than one axis")}.");
+    }
+
+    public Columns Columns(IReadOnlyList<Tensor> inputs)
+        => new(features.Select((f, i) => (f.Name, inputs[i])).ToDictionary());
+
+    /// <summary>The numbers of each feature in a row, checked against what the network can take.</summary>
+    public float[][] Read(IRow row, long number)
+        => [.. features.Select((f, i) => f.Read(row, number, _tableSizes[i]))];
+
+    /// <summary>What the network should give for a row.</summary>
+    public float[] ReadTarget(IRow row, string label, long number)
+    {
+        var stored = row.GetValue<object?>(label);
+        switch (answer)
+        {
+            case Answer.YesNo:
+                return RowValue.TryConvert<bool>(stored, out bool yes) ? [yes ? 1 : 0] : throw Wrong("a bool");
+
+            case Answer.Class:
+                if (!RowValue.TryConvert<int>(stored, out int right))
+                    throw Wrong("a whole number");
+                if (right < 0 || right >= outputs)
+                    throw new InvalidOperationException(
+                        $"'{label}' has class {right} in row {number}, but with classes: {outputs} they go from 0 to {outputs - 1}. " +
+                        "Set 'classes' to the number of classes, and number them from 0.");
+                var target = new float[outputs];
+                target[right] = 1;
+                return target;
+
+            default:
+                float[] amounts = stored is float[] several ? several
+                    : outputs == 1 && RowValue.TryConvert<float>(stored, out float single) ? [single]
+                    : throw Wrong(outputs == 1 ? "a number" : $"a float[] of {outputs}");
+                if (amounts.Length != outputs)
+                    throw new InvalidOperationException(
+                        $"The label '{label}' has {amounts.Length} numbers in row {number}, but {outputs} are declared. Every row must have as many.");
+                if (Array.FindIndex(amounts, a => !float.IsFinite(a)) is >= 0 and var missing)
+                    throw new InvalidOperationException(
+                        $"The label '{label}' has {amounts[missing]} in row {number}, and a network cannot learn from that. " +
+                        "Drop rows without a label first.");
+                return amounts;
+        }
+
+        InvalidOperationException Wrong(string needed) => new(
+            $"The label '{label}' holds {(stored is null ? "null" : "a " + stored.GetType().Name)} in row {number}, but must be {needed}. " +
+            "Convert the column, or drop such rows first.");
+    }
+
+    /// <summary>The inputs for some rows together.</summary>
+    public Values[] Batch(IReadOnlyList<float[][]> rows)
+        => [.. features.Select((f, i) => f.Batch([.. rows.Select(r => r[i])]))];
+}
