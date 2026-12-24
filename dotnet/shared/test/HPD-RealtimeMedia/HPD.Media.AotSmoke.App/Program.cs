@@ -310,7 +310,14 @@ static void SmokeIceStunAndConnectivityAgent()
 
         Task<IDatagramPath> left = controlling.ConnectAsync().AsTask();
         Task<IDatagramPath> right = controlled.ConnectAsync().AsTask();
+
+        // A connected path answers the other side's checks while it is read.
+        using var bothConnected = new CancellationTokenSource();
+        Task leftReader = ReadPathAsync(left, bothConnected.Token);
+        Task rightReader = ReadPathAsync(right, bothConnected.Token);
         IDatagramPath[] paths = Task.WhenAll(left, right).WaitAsync(TimeSpan.FromSeconds(10)).GetAwaiter().GetResult();
+        bothConnected.Cancel();
+        Task.WhenAll(leftReader, rightReader).GetAwaiter().GetResult();
         Require(
             paths[0].RemoteEndPoint.Equals(controlledCandidate.Candidate.EndPoint),
             "ICE agents did not select the controlled host candidate.");
@@ -321,6 +328,22 @@ static void SmokeIceStunAndConnectivityAgent()
     {
         controlling.DisposeAsync().AsTask().GetAwaiter().GetResult();
         controlled.DisposeAsync().AsTask().GetAwaiter().GetResult();
+    }
+}
+
+static async Task ReadPathAsync(Task<IDatagramPath> connecting, CancellationToken stop)
+{
+    IDatagramPath path = await connecting;
+    byte[] buffer = new byte[2048];
+    try
+    {
+        while (!stop.IsCancellationRequested)
+        {
+            _ = await path.ReceiveAsync(buffer, stop);
+        }
+    }
+    catch (OperationCanceledException)
+    {
     }
 }
 

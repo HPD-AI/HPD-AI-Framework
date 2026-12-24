@@ -84,30 +84,19 @@ internal static class RoundTripScenarios
 
     public static async Task RateChange(Wire wire, ITestOutputHelper output)
     {
-        // Neither size nor frame rate gives way: what is measured is the encoder.
-        await using Call call = Call.Start(new Section { Wire = wire }, degradation: VideoDegradationPreference.MaintainBoth);
-        call.Encoding(maxBitrate: Target);
-        int index = 0;
-        for (; index < 2 * OneSecond; index++)
-        {
-            call.Frame(index);
-        }
-
-        (double before, _) = Sizes(call, ref index, OneSecond);
-        call.Encoding(maxBitrate: Target / 4);
-        (double lower, int first) = Sizes(call, ref index, OneSecond);
-        call.Encoding(maxBitrate: Target * 2);
-        (double higher, int raised) = Sizes(call, ref index, OneSecond);
+        // What one frame takes depends on its content too, so the first frame after a change is held against the same frame of a
+        // run without that change. The means are over a second.
+        (_, int[] kept, _) = await AtRates(wire, Target, Target);
+        (int[] before, int[] cut, int[] low) = await AtRates(wire, Target / 4, Target / 4);
+        (_, _, int[] raised) = await AtRates(wire, Target / 4, Target * 2);
 
         output.WriteLine(
-            $"{Name(wire)}: mean frame {before:F0} B at 500 kbit/s; at 125 kbit/s first {first} B, mean {lower:F0} B; " +
-            $"at 1000 kbit/s first {raised} B, mean {higher:F0} B.");
-        Assert.Single(call.Codecs.Encoded, static frame => frame.KeyFrame);
-        Assert.True(first < 0.7 * before, $"The first frame after the cut was {first} B against {before:F0} B before it.");
-        Assert.True(lower < 0.5 * before);
-        Assert.True(raised > 1.3 * lower, $"The first frame after the raise was {raised} B against {lower:F0} B before it.");
-        Assert.True(higher > 2 * lower);
-        AssertEveryEncodedFrameArrived(call);
+            $"{Name(wire)}: mean frame {before.Average():F0} B at 500 kbit/s; at 125 kbit/s first {cut[0]} B ({kept[0]} B without the cut), " +
+            $"mean {cut.Average():F0} B; at 1000 kbit/s first {raised[0]} B ({low[0]} B without the raise), mean {raised.Average():F0} B.");
+        Assert.True(cut[0] < 0.7 * kept[0], $"The first frame after the cut was {cut[0]} B, and {kept[0]} B without it.");
+        Assert.True(cut.Average() < 0.5 * before.Average());
+        Assert.True(raised[0] > 1.3 * low[0], $"The first frame after the raise was {raised[0]} B, and {low[0]} B without it.");
+        Assert.True(raised.Average() > 2 * cut.Average());
     }
 
     public static async Task SourceSizeChange(Wire wire)
@@ -453,17 +442,32 @@ internal static class RoundTripScenarios
     }
 
     // The mean size of the frames encoded over a stretch, where a dropped frame counts as nothing, and the size of the first.
-    private static (double Mean, int First) Sizes(Call call, ref int index, int frames)
+    // Two seconds to settle, then the frame sizes of one second at Target and of one at each of the other two rates.
+    private static async Task<(int[] Before, int[] Second, int[] Third)> AtRates(Wire wire, int second, int third)
     {
-        int from = call.Codecs.Encoded.Count;
-        for (int i = 0; i < frames; i++)
-        {
-            call.Frame(index++);
-        }
+        // Neither size nor frame rate gives way: what is measured is the encoder.
+        await using Call call = Call.Start(new Section { Wire = wire }, degradation: VideoDegradationPreference.MaintainBoth);
+        int index = 0;
+        Sizes(Target, 2 * OneSecond);
+        int[] before = Sizes(Target, OneSecond);
+        int[] after = Sizes(second, OneSecond);
+        int[] last = Sizes(third, OneSecond);
+        Assert.Single(call.Codecs.Encoded, static frame => frame.KeyFrame);
+        AssertEveryEncodedFrameArrived(call);
+        return (before, after, last);
 
-        List<EncodedRecord> made = call.Codecs.Encoded;
-        Assert.True(made.Count > from, "Nothing was encoded.");
-        return (made.Skip(from).Sum(static frame => (double)frame.Data.Length) / frames, made[from].Data.Length);
+        int[] Sizes(int rate, int frames)
+        {
+            call.Encoding(maxBitrate: rate);
+            int from = call.Codecs.Encoded.Count;
+            for (int i = 0; i < frames; i++)
+            {
+                call.Frame(index++);
+            }
+
+            Assert.True(call.Codecs.Encoded.Count > from, "Nothing was encoded.");
+            return [.. call.Codecs.Encoded.Skip(from).Select(static frame => frame.Data.Length)];
+        }
     }
 
     private static void LoseOneMediaPacket(Call call)

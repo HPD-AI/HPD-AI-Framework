@@ -113,7 +113,7 @@ public sealed class FullIceDatagramPathFactoryTests
         await offerer.AddRemoteCandidateAsync(answererRelay);
         await answerer.AddRemoteCandidateAsync(offererRelay);
 
-        IDatagramPath[] paths = await ConnectBothAsync(offerer, answerer).WaitAsync(TimeSpan.FromSeconds(20));
+        IDatagramPath[] paths = await IcePeers.ConnectBothAsync(offerer, answerer).WaitAsync(TimeSpan.FromSeconds(20));
         await using IDatagramPath offererPath = paths[0];
         await using IDatagramPath answererPath = paths[1];
 
@@ -145,54 +145,6 @@ public sealed class FullIceDatagramPathFactoryTests
         IceCandidateEvent? complete = await factory.ReadCandidateEventAsync();
         Assert.Equal(IceCandidateEventKind.LocalCandidateGatheringComplete, complete!.Value.Kind);
         return discovered.Value.Candidate;
-    }
-
-    /// <summary>Connects both sides; whichever finishes first keeps reading so the other's checks are answered.</summary>
-    private static async Task<IDatagramPath[]> ConnectBothAsync(FullIceDatagramPathFactory first, FullIceDatagramPathFactory second)
-    {
-        using var bothConnected = new CancellationTokenSource();
-        var serving = new List<Task>();
-        async Task<IDatagramPath> ConnectAsync(FullIceDatagramPathFactory factory)
-        {
-            IDatagramPath path = await factory.ConnectAsync();
-            lock (serving)
-            {
-                serving.Add(ServeAsync(path, bothConnected.Token));
-            }
-
-            return path;
-        }
-
-        try
-        {
-            return await Task.WhenAll(ConnectAsync(first), ConnectAsync(second));
-        }
-        finally
-        {
-            bothConnected.Cancel();
-            Task[] servers;
-            lock (serving)
-            {
-                servers = [.. serving];
-            }
-
-            await Task.WhenAll(servers);
-        }
-    }
-
-    private static async Task ServeAsync(IDatagramPath path, CancellationToken stop)
-    {
-        byte[] buffer = new byte[2048];
-        try
-        {
-            while (!stop.IsCancellationRequested)
-            {
-                await path.ReceiveAsync(buffer, stop);
-            }
-        }
-        catch (OperationCanceledException)
-        {
-        }
     }
 
     private static async Task<string> ExchangeAsync(IDatagramPath from, IDatagramPath to, string text)
