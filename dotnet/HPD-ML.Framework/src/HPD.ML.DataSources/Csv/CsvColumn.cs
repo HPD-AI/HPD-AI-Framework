@@ -38,10 +38,10 @@ internal static class CsvValue
 internal abstract class CsvColumn
 {
     /// <summary>Adds a field as it is in the file. False if it does not fit the type.</summary>
-    public abstract bool Add(ReadOnlySpan<char> field);
+    public abstract bool Add(ReadOnlySpan<char> field, bool isQuoted);
 
     /// <summary>Adds the value of a field that the line is too short for.</summary>
-    public bool AddMissing() => Add(default);
+    public bool AddMissing() => Add(default, isQuoted: false);
 
     /// <summary>One array with the values of all pieces, which must be of the same column.</summary>
     public abstract Array Join(CsvColumn[] pieces);
@@ -73,7 +73,7 @@ internal abstract class CsvColumn
         private readonly T _missing = MissingValue.TryRead<T>(policy, typeof(T), out var missing) ? missing : default;
         private readonly List<T> _values = [];
 
-        public override bool Add(ReadOnlySpan<char> field)
+        public override bool Add(ReadOnlySpan<char> field, bool isQuoted)
         {
             field = field.Trim();
             var value = _missing;
@@ -92,10 +92,11 @@ internal abstract class CsvColumn
         // Categories come again and again, so the last text of each kind is used again if it is the same.
         private readonly string?[] _seen = new string?[256];
 
-        public override bool Add(ReadOnlySpan<char> field)
+        public override bool Add(ReadOnlySpan<char> field, bool isQuoted)
         {
-            field = field.Trim();
-            if (field.IsEmpty)
+            if (!isQuoted)
+                field = field.Trim();
+            if (field.IsEmpty && !isQuoted)
             {
                 _values.Add(null);
                 return policy != MissingValuePolicy.Error;
@@ -114,7 +115,7 @@ internal abstract class CsvColumn
     {
         private readonly List<object?> _values = [];
 
-        public override bool Add(ReadOnlySpan<char> field)
+        public override bool Add(ReadOnlySpan<char> field, bool isQuoted)
         {
             field = field.Trim();
             object? value;

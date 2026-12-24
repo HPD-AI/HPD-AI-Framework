@@ -14,11 +14,14 @@ internal ref struct CsvFields(ReadOnlySpan<char> line, char separator, char quot
     /// <summary>The field, if it has a quote inside, which is written as two in the line. Otherwise null.</summary>
     public string? Text { get; private set; }
 
+    /// <summary>Whether the field is in quotes. If so, a text is exactly what is between them.</summary>
+    public bool IsQuoted { get; private set; }
+
     public readonly ReadOnlySpan<char> Current => Text is null ? _line.Slice(Start, Length) : Text;
 
     public bool MoveNext()
     {
-        Text = null;
+        (Text, IsQuoted) = (null, false);
         if (_next >= _line.Length)
         {
             // A separator at the end means one more empty field.
@@ -32,6 +35,7 @@ internal ref struct CsvFields(ReadOnlySpan<char> line, char separator, char quot
         if (_line[_next] == quote)
         {
             Start = ++_next;
+            IsQuoted = true;
             int close = Closing(_line[_next..], quote, out bool hasQuotes);
             Length = close;
             if (hasQuotes)

@@ -20,9 +20,9 @@ public sealed class CsvPiecesTests : IDisposable
     /// What a simple reader makes of the file: one record after another, and every field a text. Null if a quote is
     /// never closed.
     /// </summary>
-    private static List<string[]>? Lines(string text, CsvOptions options)
+    private static List<(string Text, bool IsQuoted)[]>? Lines(string text, CsvOptions options)
     {
-        var rows = new List<string[]>();
+        var rows = new List<(string Text, bool IsQuoted)[]>();
         int at = 0, skip = options.SkipRows;
         bool isHeader = true;
         while (at < text.Length && !(rows.Count >= options.MaxRows))
@@ -88,7 +88,7 @@ public sealed class CsvPiecesTests : IDisposable
     public void AnyFile_InPiecesOfAnySize_GivesTheSameAsASimpleReader()
     {
         var random = new Random(1);
-        string[] fields = ["1", " 23 ", "-4", "5000000000", "1.5", "1e3", "true", "False", "", "  ", "é", "x y", "\"a,b\"", "\"say \"\"hi\"\"\"", "\"open", "\"q\"rest", "\"\"", "#no", "\"3\"", "\"1,234\"",
+        string[] fields = ["1", " 23 ", "-4", "5000000000", "1.5", "1e3", "true", "False", "", "  ", "é", "x y", "\"a,b\"", "\"say \"\"hi\"\"\"", "\"open", "\"q\"rest", "\"\"", "#no", "\"3\"", "\"1,234\"", "\"  in  \"", "\" \"", " \"no\"",
             "\"two\nlines\"", "\"\r\n\"", "\"a\rb\"\"\n\"\",\"", "\"end\n\"\"\""];
         int broken = 0, severalLines = 0;
         string[] ends = ["\n", "\r\n", "\r"];
@@ -119,7 +119,7 @@ public sealed class CsvPiecesTests : IDisposable
             var expected = Lines(text.ToString(), options);
             if (expected is null)
                 broken++;
-            else if (expected.Any(r => r.Any(f => f.AsSpan().ContainsAny('\r', '\n'))))
+            else if (expected.Any(r => r.Any(f => f.Text.AsSpan().ContainsAny('\r', '\n'))))
                 severalLines++;
             ISchema? first = null;
             string? error = null;
@@ -149,10 +149,10 @@ public sealed class CsvPiecesTests : IDisposable
                 for (int row = 0; row < rows.Count; row++)
                     for (int column = 0; column < width; column++)
                     {
-                        string field = column < expected[row].Length ? expected[row][column].Trim() : "";
+                        (string field, bool isQuoted) = column < expected[row].Length ? expected[row][column] : ("", false);
                         if (data.Schema.Columns[column].Type.ClrType == typeof(string))
-                            Assert.Equal(field.Length == 0 ? null : field, rows[row][column]);
-                        else if (field.Length > 0 && rows[row][column] is not bool)
+                            Assert.Equal(isQuoted ? field : field.Trim() is { Length: > 0 } trimmed ? trimmed : null, rows[row][column]);
+                        else if (field.Trim().Length > 0 && rows[row][column] is not bool)
                             Assert.Equal(double.Parse(field, System.Globalization.CultureInfo.InvariantCulture), Convert.ToDouble(rows[row][column]));
                     }
             }
@@ -181,6 +181,47 @@ public sealed class CsvPiecesTests : IDisposable
             Assert.Equal(texts.Select((t, i) => new object?[] { t, i + 1 }), Rows(data));
             Assert.Equal(Rows(data), Rows(data.Materialize()));
         }
+    }
+
+    [Theory]
+    [InlineData(MissingValuePolicy.NaN)]
+    [InlineData(MissingValuePolicy.DefaultValue)]
+    public void AnyText_IsReadAgainExactlyAsItWasWritten(MissingValuePolicy policy)
+    {
+        var random = new Random(1);
+        string[] parts = [" ", "\t", "\n", "\r", "\"", ",", "#", "a", "1", "\u00a0", "é", ""];
+        var options = new CsvOptions { CommentPrefix = '#', MissingValuePolicy = policy };
+        for (int file = 0; file < 200; file++)
+        {
+            string?[] Column() => [.. Enumerable.Range(0, 20).Select(_ => random.Next(6) == 0 ? null
+                : string.Concat(Enumerable.Range(0, random.Next(5)).Select(_ => parts[random.Next(parts.Length)])))];
+            (string Name, Array Values)[] columns = [.. Enumerable.Range(0, random.Next(1, 4)).Select(i => ($" {i}", (Array)Column()))];
+            var written = InMemoryDataHandle.FromColumns(columns);
+            CsvWriter.Write(written, _path, options);
+
+            CsvText.PieceLength = random.Next(1, 100);
+            var data = CsvDataHandle.Create(_path, (Schema)written.Schema, options);
+            Assert.Equal(Rows(written), Rows(data));
+            Assert.Equal(Rows(written), Rows(data.Materialize()));
+            Assert.Equal(columns.Select(c => c.Name), CsvDataHandle.Create(_path, options).Schema.Columns.Select(c => c.Name));
+        }
+    }
+
+    [Fact]
+    public void NothingInQuotes_IsAnEmptyText_ButAMissingNumber()
+    {
+        File.WriteAllText(_path, "Text,Number\n\"\",\"\"\n,\n\" x \",\" 3 \"\n x , 4 \n");
+        var data = CsvDataHandle.Create(_path);
+        Assert.Equal([typeof(string), typeof(double)], data.Schema.Columns.Select(c => c.Type.ClrType));
+        object?[][] expected = [["", double.NaN], [null, double.NaN], [" x ", 3.0], ["x", 4.0]];
+        Assert.Equal(expected, Rows(data));
+        Assert.Equal(expected, Rows(data.Materialize()));
+
+        // Only what is really missing is refused.
+        File.WriteAllText(_path, "Text,Number\n\"\",1\n");
+        var strict = CsvDataHandle.Create(_path, new CsvOptions { MissingValuePolicy = MissingValuePolicy.Error });
+        Assert.Equal([["", 1]], Rows(strict));
+        Assert.Equal([["", 1]], Rows(strict.Materialize()));
     }
 
     [Fact]
@@ -301,6 +342,13 @@ public sealed class CsvPiecesTests : IDisposable
 
             Assert.Equal(typeof(int), data.Schema.Columns[0].Type.ClrType);
             Assert.Equal([[-1], [2]], Rows(data));
+
+            other.NumberFormat.NumberDecimalSeparator = ",";
+            var written = InMemoryDataHandle.FromColumns(("A", new[] { -1, 2 }), ("B", new[] { 1.5, -1e-300 }),
+                ("C", new[] { 0.1f, float.NaN }), ("D", new[] { 1.10m, -2m }),
+                ("E", new[] { new DateTime(2024, 5, 6, 7, 8, 9).AddTicks(1), DateTime.MaxValue }));
+            CsvWriter.Write(written, _path);
+            Assert.Equal(Rows(written), Rows(CsvDataHandle.Create(_path, (Schema)written.Schema)));
         }
         finally
         {
@@ -309,9 +357,9 @@ public sealed class CsvPiecesTests : IDisposable
     }
 
     // How a line was cut before, one character after another.
-    private static string[] Reference(string line, char separator, char quote)
+    private static (string Text, bool IsQuoted)[] Reference(string line, char separator, char quote)
     {
-        var fields = new List<string>();
+        var fields = new List<(string Text, bool IsQuoted)>();
         int i = 0;
 
         while (i < line.Length)
@@ -342,7 +390,7 @@ public sealed class CsvPiecesTests : IDisposable
                         i++;
                     }
                 }
-                fields.Add(field.ToString());
+                fields.Add((field.ToString(), true));
                 if (i < line.Length && line[i] == separator) i++;
             }
             else
@@ -350,14 +398,14 @@ public sealed class CsvPiecesTests : IDisposable
                 // Unquoted field
                 int start = i;
                 while (i < line.Length && line[i] != separator) i++;
-                fields.Add(line[start..i]);
+                fields.Add((line[start..i], false));
                 if (i < line.Length) i++; // skip separator
             }
         }
 
         // Trailing separator means one more empty field
         if (line.Length > 0 && line[^1] == separator)
-            fields.Add("");
+            fields.Add(("", false));
 
         return fields.ToArray();
     }

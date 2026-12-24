@@ -43,25 +43,28 @@ internal sealed class CsvLayout
     public int Find(string name) => _places.TryGetValue(name, out int place) ? place : -1;
 }
 
+/// <summary>A field of a row, without the quotes around it.</summary>
+internal readonly record struct CsvField(ReadOnlyMemory<char> Text, bool IsQuoted);
+
 /// <summary>
 /// A single CSV row. Parses a field as its schema type on demand.
 /// </summary>
-internal sealed class CsvRow(ISchema schema, CsvLayout layout, ReadOnlyMemory<char>[] fields, CsvOptions options) : IRow
+internal sealed class CsvRow(ISchema schema, CsvLayout layout, CsvField[] fields, CsvOptions options) : IRow
 {
-    public CsvRow(ISchema schema, ReadOnlyMemory<char>[] fields, CsvOptions options)
+    public CsvRow(ISchema schema, CsvField[] fields, CsvOptions options)
         : this(schema, new CsvLayout(schema), fields, options) { }
 
     /// <summary>The fields of a line. They are parts of it, and not copied.</summary>
-    public static ReadOnlyMemory<char>[] Split(string line, CsvOptions options)
+    public static CsvField[] Split(string line, CsvOptions options)
     {
         int count = 0;
-        var parts = new ReadOnlyMemory<char>[8];
+        var parts = new CsvField[8];
         var fields = new CsvFields(line, options.Separator, options.Quote);
         while (fields.MoveNext())
         {
             if (count == parts.Length)
                 Array.Resize(ref parts, count * 2);
-            parts[count++] = fields.Text?.AsMemory() ?? line.AsMemory(fields.Start, fields.Length);
+            parts[count++] = new(fields.Text?.AsMemory() ?? line.AsMemory(fields.Start, fields.Length), fields.IsQuoted);
         }
         return count == parts.Length ? parts : parts[..count];
     }
@@ -76,9 +79,9 @@ internal sealed class CsvRow(ISchema schema, CsvLayout layout, ReadOnlyMemory<ch
         if (TryRead<T>(index, out var value))
             return value;
 
-        if (!Field(index).IsEmpty)
+        if (!IsMissing(index))
             throw new InvalidCastException(
-                $"Column '{columnName}' holds the text '{fields[index]}' in a column of type " +
+                $"Column '{columnName}' holds the text '{fields[index].Text}' in a column of type " +
                 $"{layout.Types[index].Name}, which cannot be read as {typeof(T).Name}.");
         throw MissingValue.Unreadable<T>(options.MissingValuePolicy, columnName);
     }
@@ -91,8 +94,13 @@ internal sealed class CsvRow(ISchema schema, CsvLayout layout, ReadOnlyMemory<ch
         return false;
     }
 
-    /// <summary>A field without the spaces around it. Empty if it is missing, also because the line is too short.</summary>
-    private ReadOnlySpan<char> Field(int index) => index < fields.Length ? fields[index].Span.Trim() : default;
+    /// <summary>
+    /// Whether there is nothing in the field, or the line is too short for it. Nothing in quotes is an empty text, but no
+    /// number.
+    /// </summary>
+    private bool IsMissing(int index)
+        => index >= fields.Length
+            || (fields[index].Text.Span.IsWhiteSpace() && !(fields[index].IsQuoted && layout.Types[index] == typeof(string)));
 
     private bool TryRead<T>(int index, out T value) where T : allows ref struct
     {
@@ -101,9 +109,11 @@ internal sealed class CsvRow(ISchema schema, CsvLayout layout, ReadOnlyMemory<ch
             return false; // asked of every value that is passed on, and never in a file
 
         var type = layout.Types[index];
-        var field = Field(index);
-        if (field.IsEmpty)
+        if (IsMissing(index))
             return MissingValue.TryRead(options.MissingValuePolicy, type, out value);
+        var field = fields[index].Text.Span;
+        if (!(fields[index].IsQuoted && type == typeof(string)))
+            field = field.Trim();
         // The common case, without an object for the number.
         if (typeof(T) == typeof(double) && type == typeof(double))
             return CsvValue.Numbers.TryParse(field, out Unsafe.As<T, double>(ref value));

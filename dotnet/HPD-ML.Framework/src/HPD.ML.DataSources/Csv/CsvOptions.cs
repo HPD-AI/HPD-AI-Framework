@@ -13,6 +13,8 @@ public sealed record CsvOptions
 
     /// <summary>
     /// Quote character. A field in quotes can hold separators and line breaks, and a quote that is written as two.
+    /// A text in quotes is read exactly as it is. Without quotes, the spaces around it do not count, and nothing is a missing
+    /// value.
     /// Default: '"'.
     /// </summary>
     public char Quote { get; init; } = '"';

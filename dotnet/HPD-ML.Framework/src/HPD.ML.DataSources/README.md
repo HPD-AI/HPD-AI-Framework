@@ -30,6 +30,9 @@ Id,Comment
 She said ""never again""."
 ```
 
+A text in quotes is read exactly as it is, with the spaces around it. `""` is an empty text, and a field with nothing in
+it is a missing one. `CsvWriter` writes them that way, so texts come back as they were saved.
+
 A quote that is never closed is an error that names the row it starts in.
 
 ## Use When

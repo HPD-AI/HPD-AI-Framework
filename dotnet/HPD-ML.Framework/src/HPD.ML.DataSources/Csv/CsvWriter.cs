@@ -1,9 +1,11 @@
 namespace HPD.ML.DataSources;
 
+using System.Globalization;
 using HPD.ML.Abstractions;
 
 /// <summary>
-/// Writes any IDataHandle to a CSV file.
+/// Writes any IDataHandle to a CSV file, so that <see cref="CsvDataHandle"/> reads the same values if it has the same options.
+/// Numbers and dates are written in the same way in every country.
 /// </summary>
 public static class CsvWriter
 {
@@ -23,7 +25,7 @@ public static class CsvWriter
         {
             var row = cursor.Current;
             var fields = columns.Select(c =>
-                EscapeField(row.GetValue<object>(c.Name)?.ToString() ?? "", options));
+                Field(row.GetValue<object>(c.Name), options));
             writer.WriteLine(string.Join(options.Separator, fields));
         }
     }
@@ -44,7 +46,7 @@ public static class CsvWriter
         await foreach (var row in data.StreamRows(ct))
         {
             var fields = columns.Select(c =>
-                EscapeField(row.GetValue<object>(c.Name)?.ToString() ?? "", options));
+                Field(row.GetValue<object>(c.Name), options));
             await writer.WriteLineAsync(string.Join(options.Separator, fields));
         }
     }
@@ -56,9 +58,20 @@ public static class CsvWriter
                 $"Column '{list.Name}' holds a list in each row, which does not fit in a CSV file. Leave it out first, with ColumnSelectTransform.");
     }
 
+    /// <summary>Nothing for a missing value, and two quotes for an empty text.</summary>
+    private static string Field(object? value, CsvOptions options) => value switch
+    {
+        null => "",
+        DateTime or DateTimeOffset => EscapeField(((IFormattable)value).ToString("O", CultureInfo.InvariantCulture), options),
+        IFormattable formattable => EscapeField(formattable.ToString(null, CultureInfo.InvariantCulture), options),
+        _ => EscapeField(value.ToString() ?? "", options)
+    };
+
     private static string EscapeField(string field, CsvOptions options)
     {
-        if (field.Contains(options.Separator) || field.Contains(options.Quote) || field.AsSpan().ContainsAny('\r', '\n'))
+        bool isChangedWithoutQuotes = field.Length == 0 || char.IsWhiteSpace(field[0]) || char.IsWhiteSpace(field[^1])
+            || field[0] == options.CommentPrefix;
+        if (isChangedWithoutQuotes || field.Contains(options.Separator) || field.Contains(options.Quote) || field.AsSpan().ContainsAny('\r', '\n'))
         {
             var escaped = field.Replace(
                 options.Quote.ToString(),

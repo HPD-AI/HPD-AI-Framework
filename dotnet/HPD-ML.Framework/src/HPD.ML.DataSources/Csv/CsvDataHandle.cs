@@ -89,7 +89,7 @@ public sealed class CsvDataHandle : IDataHandle, IColumnSource
         {
             if (wanted[at] < 0)
                 continue;
-            if (!columns[wanted[at]].Add(fields.Current))
+            if (!columns[wanted[at]].Add(fields.Current, fields.IsQuoted))
                 return false;
             added++;
         }
