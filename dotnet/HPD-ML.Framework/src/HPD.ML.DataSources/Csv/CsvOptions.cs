@@ -11,7 +11,10 @@ public sealed record CsvOptions
     /// <summary>Whether the first row contains column names. Default: true.</summary>
     public bool HasHeader { get; init; } = true;
 
-    /// <summary>Quote character for escaping. Default: '"'.</summary>
+    /// <summary>
+    /// Quote character. A field in quotes can hold separators and line breaks, and a quote that is written as two.
+    /// Default: '"'.
+    /// </summary>
     public char Quote { get; init; } = '"';
 
     /// <summary>Comment prefix. Lines starting with this are skipped. Default: null.</summary>

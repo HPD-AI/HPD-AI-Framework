@@ -58,7 +58,7 @@ public static class CsvWriter
 
     private static string EscapeField(string field, CsvOptions options)
     {
-        if (field.Contains(options.Separator) || field.Contains(options.Quote) || field.Contains('\n'))
+        if (field.Contains(options.Separator) || field.Contains(options.Quote) || field.AsSpan().ContainsAny('\r', '\n'))
         {
             var escaped = field.Replace(
                 options.Quote.ToString(),

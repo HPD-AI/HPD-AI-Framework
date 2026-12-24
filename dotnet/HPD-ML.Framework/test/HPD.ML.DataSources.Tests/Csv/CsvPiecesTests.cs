@@ -16,17 +16,62 @@ public sealed class CsvPiecesTests : IDisposable
         File.Delete(_path);
     }
 
-    /// <summary>What a simple reader makes of the file: one line after another, and every field a text.</summary>
-    private static List<string[]> Lines(string text, CsvOptions options)
+    /// <summary>
+    /// What a simple reader makes of the file: one record after another, and every field a text. Null if a quote is
+    /// never closed.
+    /// </summary>
+    private static List<string[]>? Lines(string text, CsvOptions options)
     {
         var rows = new List<string[]>();
-        using var reader = new StringReader(text);
-        reader.ReadLine();
-        int skip = options.SkipRows;
-        while (reader.ReadLine() is { } line && !(rows.Count >= options.MaxRows))
-            if (!(line.Length > 0 && line[0] == options.CommentPrefix) && skip-- <= 0)
-                rows.Add(Reference(line, options.Separator, options.Quote));
+        int at = 0, skip = options.SkipRows;
+        bool isHeader = true;
+        while (at < text.Length && !(rows.Count >= options.MaxRows))
+        {
+            if (Record(text, ref at, options) is not { } record)
+                return null;
+            if (!isHeader && !(record.Length > 0 && record[0] == options.CommentPrefix) && skip-- <= 0)
+                rows.Add(Reference(record, options.Separator, options.Quote));
+            isHeader = false;
+        }
         return rows;
+    }
+
+    /// <summary>One character after another: a line break ends the record, except in quotes.</summary>
+    private static string? Record(string text, ref int at, CsvOptions options)
+    {
+        int start = at;
+        bool inQuotes = false, startsField = true, isComment = text[at] == options.CommentPrefix;
+        for (; at < text.Length; at++)
+        {
+            char c = text[at];
+            if (inQuotes)
+            {
+                if (c != options.Quote)
+                    continue;
+                if (at + 1 < text.Length && text[at + 1] == options.Quote)
+                    at++;
+                else
+                {
+                    inQuotes = false;
+                    startsField = true;
+                    if (at + 1 < text.Length && text[at + 1] == options.Separator)
+                        at++;
+                }
+            }
+            else if (c is '\r' or '\n')
+            {
+                string record = text[start..at++];
+                if (c == '\r' && at < text.Length && text[at] == '\n')
+                    at++;
+                return record;
+            }
+            else
+            {
+                inQuotes = !isComment && startsField && c == options.Quote;
+                startsField = c == options.Separator;
+            }
+        }
+        return inQuotes ? null : text[start..];
     }
 
     private static List<object?[]> Rows(IDataHandle data)
@@ -43,7 +88,9 @@ public sealed class CsvPiecesTests : IDisposable
     public void AnyFile_InPiecesOfAnySize_GivesTheSameAsASimpleReader()
     {
         var random = new Random(1);
-        string[] fields = ["1", " 23 ", "-4", "5000000000", "1.5", "1e3", "true", "False", "", "  ", "é", "x y", "\"a,b\"", "\"say \"\"hi\"\"\"", "\"open", "\"q\"rest", "\"\"", "#no", "\"3\"", "\"1,234\""];
+        string[] fields = ["1", " 23 ", "-4", "5000000000", "1.5", "1e3", "true", "False", "", "  ", "é", "x y", "\"a,b\"", "\"say \"\"hi\"\"\"", "\"open", "\"q\"rest", "\"\"", "#no", "\"3\"", "\"1,234\"",
+            "\"two\nlines\"", "\"\r\n\"", "\"a\rb\"\"\n\"\",\"", "\"end\n\"\"\""];
+        int broken = 0, severalLines = 0;
         string[] ends = ["\n", "\r\n", "\r"];
         for (int file = 0; file < 400; file++)
         {
@@ -70,10 +117,27 @@ public sealed class CsvPiecesTests : IDisposable
             };
 
             var expected = Lines(text.ToString(), options);
+            if (expected is null)
+                broken++;
+            else if (expected.Any(r => r.Any(f => f.AsSpan().ContainsAny('\r', '\n'))))
+                severalLines++;
             ISchema? first = null;
+            string? error = null;
             foreach (int length in new[] { 1, 2, 7, 64, 1 << 20 })
             {
                 CsvText.PieceLength = length;
+                if (expected is null)
+                {
+                    string message = Assert.Throws<InvalidOperationException>(() => CsvDataHandle.Create(_path, options)).Message;
+                    Assert.Contains("never closed", message);
+                    Assert.Equal(error ??= message, message);
+                    // The same if the file is not read for its schema first.
+                    var texts = CsvDataHandle.Create(_path, new SchemaBuilder().AddColumn("C0", new FieldType(typeof(string))).Build(), options);
+                    Assert.Equal(message, Assert.Throws<InvalidOperationException>(() => Rows(texts)).Message);
+                    Assert.Equal(message, Assert.Throws<InvalidOperationException>(() => texts.Materialize()).Message);
+                    continue;
+                }
+
                 var data = CsvDataHandle.Create(_path, options);
                 first ??= data.Schema;
                 Assert.Equal(first.Columns, data.Schema.Columns);
@@ -93,6 +157,52 @@ public sealed class CsvPiecesTests : IDisposable
                     }
             }
         }
+        // Enough of both kinds.
+        Assert.InRange(broken, 20, 300);
+        Assert.InRange(severalLines, 50, 300);
+    }
+
+    [Theory]
+    [InlineData("\n")]
+    [InlineData("\r\n")]
+    [InlineData("\r")]
+    public void WhatIsWritten_IsReadAgain_WithItsLineBreaks(string lineBreak)
+    {
+        string[] texts = [$"first{lineBreak}second", $"a \"quote\"{lineBreak}{lineBreak}and, more", "plain", $"x{lineBreak}#no comment"];
+        var schema = new SchemaBuilder().AddColumn("Many\nwords", new FieldType(typeof(string))).AddColumn<int>("Id").Build();
+        var written = InMemoryDataHandle.FromColumns(("Many\nwords", texts), ("Id", new[] { 1, 2, 3, 4 }));
+        CsvWriter.Write(written, _path);
+
+        foreach (int length in new[] { 1, 10, 1 << 20 })
+        {
+            CsvText.PieceLength = length;
+            var data = CsvDataHandle.Create(_path, new CsvOptions { CommentPrefix = '#' });
+            Assert.Equal(schema.Columns, data.Schema.Columns);
+            Assert.Equal(texts.Select((t, i) => new object?[] { t, i + 1 }), Rows(data));
+            Assert.Equal(Rows(data), Rows(data.Materialize()));
+        }
+    }
+
+    [Fact]
+    public void ARowLongerThanEveryBuffer_IsRead()
+    {
+        string text = string.Concat(Enumerable.Repeat("line, with a comma\n", 20_000)) + "end";
+        File.WriteAllText(_path, $"A,B\n1,\"{text}\"\n2,short\n");
+        CsvText.PieceLength = 1000;
+        var data = CsvDataHandle.Create(_path);
+
+        Assert.Equal([[1, text], [2, "short"]], Rows(data));
+        Assert.Equal([[1, text], [2, "short"]], Rows(data.Materialize()));
+    }
+
+    [Fact]
+    public void AQuoteThatIsNeverClosed_IsNamed_UnlessTheRowIsNotAskedFor()
+    {
+        File.WriteAllText(_path, "A,B\n1,x\n2,\"open\n3,y\n");
+
+        Assert.Contains("in the row that starts with '2,\"open'",
+            Assert.Throws<InvalidOperationException>(() => CsvDataHandle.Create(_path)).Message);
+        Assert.Equal([[1, "x"]], Rows(CsvDataHandle.Create(_path, new CsvOptions { MaxRows = 1 }).Materialize()));
     }
 
     [Theory]

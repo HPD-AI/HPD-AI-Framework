@@ -1,6 +1,6 @@
 namespace HPD.ML.DataSources;
 
-/// <summary>The fields of one line, one after another. The only place that knows how quotes work.</summary>
+/// <summary>The fields of one record, which <see cref="CsvRecords"/> finds, one after another</summary>
 internal ref struct CsvFields(ReadOnlySpan<char> line, char separator, char quote)
 {
     private readonly ReadOnlySpan<char> _line = line;
@@ -32,7 +32,7 @@ internal ref struct CsvFields(ReadOnlySpan<char> line, char separator, char quot
         if (_line[_next] == quote)
         {
             Start = ++_next;
-            int close = Closing(_line[_next..], out bool hasQuotes);
+            int close = Closing(_line[_next..], quote, out bool hasQuotes);
             Length = close;
             if (hasQuotes)
                 Text = _line.Slice(Start, close).ToString().Replace(new string(quote, 2), quote.ToString());
@@ -50,7 +50,7 @@ internal ref struct CsvFields(ReadOnlySpan<char> line, char separator, char quot
     }
 
     /// <summary>The place of the quote that ends the field, or the length if there is none.</summary>
-    private readonly int Closing(ReadOnlySpan<char> text, out bool hasQuotes)
+    public static int Closing(ReadOnlySpan<char> text, char quote, out bool hasQuotes)
     {
         hasQuotes = false;
         for (int at = 0; ; at += 2)

@@ -20,6 +20,18 @@ To read gaps as 0, or to refuse them, say so:
 var data = IDataHandle.LoadCsv("customers.csv", new() { MissingValuePolicy = MissingValuePolicy.Error });
 ```
 
+## Quotes in CSV files
+
+A field in quotes can hold separators and line breaks. A quote inside it is written as two:
+
+```text
+Id,Comment
+1,"Good, but slow.
+She said ""never again""."
+```
+
+A quote that is never closed is an error that names the row it starts in.
+
 ## Use When
 
 Use this package when you need this HPD ML capability.

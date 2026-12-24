@@ -4,10 +4,10 @@ using System.Runtime.CompilerServices;
 using HPD.ML.Abstractions;
 using HPD.ML.Core;
 
-/// <summary>Reads a CSV file one line at a time.</summary>
+/// <summary>Reads a CSV file one row at a time.</summary>
 internal sealed class CsvCursor(string path, Schema schema, CsvLayout layout, CsvOptions options) : IRowCursor
 {
-    private readonly StreamReader _reader = CsvText.Open(path, options, out _);
+    private readonly CsvReader _reader = new(path, options);
     private long _read;
     private CsvRow? _current;
 
@@ -16,15 +16,11 @@ internal sealed class CsvCursor(string path, Schema schema, CsvLayout layout, Cs
 
     public bool MoveNext()
     {
-        while (!(_read >= options.MaxRows) && _reader.ReadLine() is { } line)
-        {
-            if (CsvText.IsComment(line, options.CommentPrefix))
-                continue;
-            _read++;
-            _current = new CsvRow(schema, layout, CsvRow.Split(line, options), options);
-            return true;
-        }
-        return false;
+        if (_read >= options.MaxRows || _reader.ReadRow() is not { } line)
+            return false;
+        _read++;
+        _current = new CsvRow(schema, layout, CsvRow.Split(line, options), options);
+        return true;
     }
 
     public void Dispose() => _reader.Dispose();

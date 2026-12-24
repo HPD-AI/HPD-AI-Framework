@@ -9,7 +9,7 @@ using HPD.ML.Core;
 /// <summary>
 /// Lazy IDataHandle backed by a CSV file.
 /// Schema is inferred on construction, by reading the file once (see <see cref="CsvOptions.InferenceScanRows"/>).
-/// A cursor reads one line at a time, so the file need not fit in memory. <see cref="Materialize"/> and learning read
+/// A cursor reads one row at a time, so the file need not fit in memory. <see cref="Materialize"/> and learning read
 /// it on all cores.
 /// </summary>
 public sealed class CsvDataHandle : IDataHandle, IColumnSource
@@ -61,15 +61,15 @@ public sealed class CsvDataHandle : IDataHandle, IColumnSource
         for (int i = 0; i < places.Length; i++)
             wanted[places[i]] = i;
 
-        var pieces = CsvText.ReadPieces(_path, _options, _options.MaxRows, (lines, most) =>
+        var pieces = CsvText.ReadPieces(_path, _options, _options.MaxRows, (records, most) =>
         {
             var columns = Array.ConvertAll(places, at => CsvColumn.For(_layout.Types[at], _options.MissingValuePolicy));
             long rows = 0;
-            for (; rows < most && lines.MoveNext(); rows++)
+            for (; rows < most && records.MoveNext(); rows++)
             {
                 beforeEachRow?.Invoke();
-                if (!AddRow(lines.Current, columns, wanted))
-                    throw Unreadable(lines.Current, names);
+                if (!AddRow(records.Current, columns, wanted))
+                    throw Unreadable(records.Current, names);
             }
             return ((Columns: columns, Rows: rows), rows);
         });
@@ -151,13 +151,16 @@ public sealed class CsvDataHandle : IDataHandle, IColumnSource
             (false, var max) => max
         };
 
-        var pieces = CsvText.ReadPieces(path, options, most, (lines, mostRows) =>
+        var pieces = CsvText.ReadPieces(path, options, most, (records, mostRows) =>
         {
             var found = new Findings(new Type?[names.Length], new bool[names.Length]);
             long rows = 0;
-            for (; isOpen.Contains(true) && rows < mostRows && lines.MoveNext(); rows++)
+            // All rows are looked for, also if the types are known, so that a quote that is never closed is always found.
+            for (; rows < mostRows && records.MoveNext(); rows++)
             {
-                var fields = new CsvFields(lines.Current, options.Separator, options.Quote);
+                if (!isOpen.Contains(true))
+                    continue;
+                var fields = new CsvFields(records.Current, options.Separator, options.Quote);
                 for (int i = 0; i < names.Length; i++)
                 {
                     bool exists = fields.MoveNext();
@@ -187,14 +190,11 @@ public sealed class CsvDataHandle : IDataHandle, IColumnSource
 
     private static string[] Names(string path, CsvOptions options)
     {
-        using var reader = CsvText.Open(path, options, out var header);
+        using var reader = new CsvReader(path, options);
         if (options.HasHeader)
-            return ParseLine(header ?? throw new InvalidOperationException("CSV file is empty."), options.Separator, options.Quote);
+            return ParseLine(reader.Header ?? throw new InvalidOperationException("CSV file is empty."), options.Separator, options.Quote);
 
-        string? line = options.MaxRows <= 0 ? null : reader.ReadLine();
-        while (line is not null && CsvText.IsComment(line, options.CommentPrefix))
-            line = reader.ReadLine();
-        if (line is null)
+        if (options.MaxRows <= 0 || reader.ReadRow() is not { } line)
             throw new InvalidOperationException("The CSV file has no row to take its columns from.");
         return [.. ParseLine(line, options.Separator, options.Quote).Select((_, i) => $"Column{i}")];
     }
@@ -228,7 +228,7 @@ public sealed class CsvDataHandle : IDataHandle, IColumnSource
         static int Size(Type type) => type == typeof(int) ? 0 : type == typeof(long) ? 1 : type == typeof(double) ? 2 : -1;
     }
 
-    /// <summary>Parse a single CSV line respecting quotes.</summary>
+    /// <summary>Parse a single CSV record respecting quotes.</summary>
     internal static string[] ParseLine(string line, char separator, char quote)
     {
         var texts = new List<string>();
