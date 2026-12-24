@@ -168,6 +168,11 @@ try
         Console.WriteLine($"LIVE SMOKE FAILED: {toolkitFailure}");
         return 1;
     }
+    if (await ToolkitCheck.LateAsync(backend, input, windows, python, Path.Combine(Path.GetDirectoryName(Path.GetFullPath(fixture))!, "late_accessibility.py")) is { } lateFailure)
+    {
+        Console.WriteLine($"LIVE SMOKE FAILED: {lateFailure}");
+        return 1;
+    }
     if (input is not null && capture is not null
         && await WindowsCheck.RunAsync(backend, input, capture, python, Path.Combine(Path.GetDirectoryName(Path.GetFullPath(fixture))!, "gtk_windows.py")) is { } windowsFailure)
     {

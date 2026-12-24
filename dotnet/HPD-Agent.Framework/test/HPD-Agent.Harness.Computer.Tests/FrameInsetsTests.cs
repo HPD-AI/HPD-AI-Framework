@@ -39,4 +39,14 @@ public sealed class FrameInsetsTests
         Left([Shown("1", "Doc - App", a)], Declared("Doc", null)).Should().BeEmpty("it says too little to be sure, so nothing is listed twice");
         Left([Shown("1", null, b)], Declared("Doc", a), Declared("Other", b)).Should().BeEmpty();
     }
+
+    [Fact]
+    public void A_window_is_taken_for_a_declared_one_only_where_they_agree_or_are_the_only_two_left()
+    {
+        Rect a = new(0, 0, 100, 100), b = new(20, 20, 50, 30);
+        (string, string?)[] Same(DisplayWindow[] shown, params WindowInfo[] declared) => [.. AtspiBackend.Pairs([.. shown], [.. declared]).Select(p => (p.Shown.Id, p.Declared.Title.Value))];
+        Same([Shown("1", "Doc", a), Shown("2", "Other", b)], Declared("Other", a), Declared("Doc", b)).Should().BeEquivalentTo([("1", "Doc"), ("2", "Other")]);
+        Same([Shown("1", "App", a)], Declared("Doc - App", b)).Should().Equal(("1", "Doc - App"));
+        Same([Shown("1", "Splash", b), Shown("2", "App", a)], Declared("Doc - App", null)).Should().BeEmpty("it can be either");
+    }
 }

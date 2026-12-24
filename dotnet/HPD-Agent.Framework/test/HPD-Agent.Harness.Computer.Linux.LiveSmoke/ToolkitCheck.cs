@@ -95,4 +95,36 @@ internal static class ToolkitCheck
             try { app.Kill(); } catch (InvalidOperationException) { }
         }
     }
+
+    /// <summary>A window listed while its app was starting keeps its ref once the app is on the accessibility bus.</summary>
+    public static async Task<string?> LateAsync(IAccessibilityBackend a11y, IInputBackend? input, IWindowSystem? windows, string python, string fixture)
+    {
+        using var app = Process.Start(new ProcessStartInfo(python, [fixture]))!;
+        try
+        {
+            var desk = new ComputerDesk(a11y, input, windows);
+            async Task<string?> WindowAsync() => (await desk.ObserveAsync(new ObserveWindows())).Windows?.FirstOrDefault(w => w.Title == "Late window")?.Ref;
+            string? first = null;
+            for (var i = 0; i < 100 && (first = await WindowAsync()) is null; i++) await Task.Delay(50);
+            if (first is null) return "late: the window did not appear";
+            var before = (await desk.ObserveAsync(new ObserveTree(first))).Tree?.Outline ?? "";
+            if (before.Contains("Late button", StringComparison.Ordinal)) return "late: the fixture was on the bus from the start, so this proves nothing";
+            var tree = before;
+            for (var i = 0; i < 40 && !tree.Contains("Late button", StringComparison.Ordinal); i++)
+            {
+                await Task.Delay(200);
+                tree = (await desk.ObserveAsync(new ObserveTree(first))).Tree?.Outline ?? "";
+            }
+            if (!tree.Contains("button \"Late button\"", StringComparison.Ordinal)) return $"late: {first} never showed its content:\n{tree}";
+            if (await WindowAsync() is var now && now != first) return $"late: the window is listed as {now}, not as {first}";
+            var press = await desk.ActAsync(new ActRequest { Window = first, Steps = [new ActPress { Find = new() { Role = "button", Name = "Late button" } }] });
+            if (!press.Ok || press.Windows is { Opened.Count: > 0 } or { Closed.Count: > 0 }) return $"late: pressing: {press.Steps[0].Error?.Message}, opened {press.Windows?.Opened.Count}, closed {press.Windows?.Closed.Count}";
+            Console.WriteLine($"  ok   toolkit: a window listed before its app was on the accessibility bus stays {first}");
+            return null;
+        }
+        finally
+        {
+            try { app.Kill(true); } catch (InvalidOperationException) { }
+        }
+    }
 }

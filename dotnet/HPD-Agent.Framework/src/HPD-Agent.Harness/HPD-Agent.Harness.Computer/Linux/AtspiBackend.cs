@@ -109,16 +109,17 @@ public sealed partial class AtspiBackend : IAccessibilityBackend, IAccessibility
         var complete = issues.Count == 0;
         // On the display and not on the accessibility bus: listed all the same, to be captured and given pointer and keys.
         var shown = _frames?.Windows() ?? [];
+        Adopt(shown, windows);
         foreach (var w in Undeclared(shown, answering, windows, issues))
         {
-            windows.Add(new WindowInfo(EncodeWindow(w.ProcessId, ProcessStart(w.ProcessId), DisplayOnly, w.Id), w.ProcessId,
+            windows.Add(new WindowInfo(ShownAs(w), w.ProcessId,
                 w.Title is { } title ? Evidence<string>.Known(title) : Evidence<string>.Absent("no title"), Evidence<Rect>.Known(w.Bounds),
                 Evidence<bool>.Known(w.Active), windows.Find(l => l.ProcessId == w.ProcessId)?.App ?? Evidence<string>.Unknown(NotDeclared)));
             issues.Add($"\"{w.Title}\" (process {w.ProcessId}) {NotDeclared}");
         }
         foreach (var w in Unlisted(shown, answering, windows))
         {
-            windows.Add(new WindowInfo(EncodeWindow(w.ProcessId, ProcessStart(w.ProcessId), DisplayOnly, w.Id), w.ProcessId,
+            windows.Add(new WindowInfo(ShownAs(w), w.ProcessId,
                 w.Title is { } title ? Evidence<string>.Known(title) : Evidence<string>.Absent("no title"), Evidence<Rect>.Known(w.Bounds),
                 Evidence<bool>.Known(w.Active), Evidence<string>.Unknown(NoAccessibility)));
             issues.Add($"\"{w.Title}\" (process {w.ProcessId}) {NoAccessibility}");
@@ -128,9 +129,32 @@ public sealed partial class AtspiBackend : IAccessibilityBackend, IAccessibility
 
     /// <summary>In a window id, the bus of a window only the display server knows; its path is the server's id.</summary>
     private const string DisplayOnly = "display";
-    private const string NoAccessibility = "gives no accessibility information: only Capture shows its window, and pointer steps at a point or keys work in it. An app that was started before accessibility was turned on may give it after a restart";
+    private const string NoAccessibility = "gives no accessibility information: only Capture shows its window, and pointer steps at a point or keys work in it. An app that is still starting may give it in a moment, one that was started before accessibility was turned on after a restart";
 
     private const string NotDeclared = "is on the screen, but its app does not tell accessibility about it: only Capture shows it, and pointer steps at a point or keys work in it";
+
+    // A window keeps the id it was first listed under: one listed from the display while its app was starting is the same
+    // window once the app declares it, not a second one that opened while the first closed.
+    private readonly ConcurrentDictionary<string, WindowId> _shownAs = new(StringComparer.Ordinal);   // the display's id -> the id listed
+    private readonly ConcurrentDictionary<string, WindowId> _declaredAs = new(StringComparer.Ordinal); // the id listed -> what the app declares
+    private readonly ConcurrentDictionary<string, WindowId> _firstId = new(StringComparer.Ordinal);    // what the app declares -> the id listed
+
+    private WindowId ShownAs(DisplayWindow w) => _shownAs[w.Id] = new WindowId(FormattableString.Invariant($"atspi|{w.ProcessId}|{ProcessStart(w.ProcessId)}|{DisplayOnly}|{w.Id}"));
+
+    /// <summary>Windows listed from the display alone, which their app now declares, stay the ones they were.</summary>
+    private void Adopt(IReadOnlyList<DisplayWindow> shown, List<WindowInfo> windows)
+    {
+        foreach (var gone in _shownAs.Keys.Where(k => !shown.Any(w => w.Id == k)).ToList()) _shownAs.TryRemove(gone, out _);
+        if (_shownAs.IsEmpty) return;
+        foreach (var app in shown.GroupBy(w => w.ProcessId).Where(g => g.Any(w => _shownAs.ContainsKey(w.Id))).ToList())
+            foreach (var (on, declared) in Pairs([.. app], windows.Where(w => w.ProcessId == app.Key).ToList()))
+            {
+                if (!_shownAs.TryGetValue(on.Id, out var first) || declared.Id == first || _declaredAs.ContainsKey(first.Value) || _firstId.Values.Contains(declared.Id)) continue;
+                _declaredAs[first.Value] = declared.Id;
+                _firstId[declared.Id.Value] = first;
+                windows[windows.IndexOf(declared)] = declared with { Id = first };
+            }
+    }
 
     /// <summary>When a window was first seen that its app, though it answers, does not declare.</summary>
     private readonly Dictionary<string, long> _undeclaredSince = [];
@@ -156,17 +180,34 @@ public sealed partial class AtspiBackend : IAccessibilityBackend, IAccessibility
     /// <summary>What is left of an app's windows on the display once each one it declares has claimed its own: by title, then by place, then any.</summary>
     internal static List<DisplayWindow> UndeclaredOf(List<DisplayWindow> shown, List<WindowInfo> declared)
     {
-        var claims = declared.ToList();
-        void Claim(Func<DisplayWindow, WindowInfo, bool> same)
+        Claimed(shown, declared.ToList(), (_, _) => { });
+        return shown;
+    }
+
+    /// <summary>Which of an app's windows on the display is which one it declares: by title, by place, or because each is the only one left.</summary>
+    internal static List<(DisplayWindow Shown, WindowInfo Declared)> Pairs(List<DisplayWindow> shown, List<WindowInfo> declared)
+    {
+        var pairs = new List<(DisplayWindow, WindowInfo)>();
+        Claimed(shown, declared, (w, c) => pairs.Add((w, c)));
+        return pairs;
+    }
+
+    private static void Claimed(List<DisplayWindow> shown, List<WindowInfo> claims, Action<DisplayWindow, WindowInfo> pair)
+    {
+        void Claim(Func<DisplayWindow, WindowInfo, bool> same, bool sure = true)
         {
             foreach (var c in claims.ToList())
-                if (shown.Find(w => same(w, c)) is { } its) { shown.Remove(its); claims.Remove(c); }
+                if (shown.Find(w => same(w, c)) is { } its)
+                {
+                    if (sure) pair(its, c);
+                    shown.Remove(its);
+                    claims.Remove(c);
+                }
         }
         Claim((w, c) => c.Title is { IsKnown: true, Value.Length: > 0 } && c.Title.Value == w.Title && c.Bounds.IsKnown && c.Bounds.Value == w.Bounds);
         Claim((w, c) => c.Title is { IsKnown: true, Value.Length: > 0 } && c.Title.Value == w.Title);
         Claim((w, c) => c.Bounds.IsKnown && c.Bounds.Value == w.Bounds);
-        Claim((_, _) => true); // one that says neither: some window is its own, so nothing is listed twice
-        return shown;
+        Claim((_, _) => true, sure: shown.Count == 1 && claims.Count == 1); // one that says neither: some window is its own, so nothing is listed twice
     }
 
     private static IEnumerable<DisplayWindow> Unlisted(IReadOnlyList<DisplayWindow> shown, HashSet<int> answering, List<WindowInfo> listed) =>
@@ -218,7 +259,13 @@ public sealed partial class AtspiBackend : IAccessibilityBackend, IAccessibility
             return new ObservedTree(window, [], false, "not an AT-SPI window id");
         if (ProcessStart(pid) != start)
             return new ObservedTree(window, [], false, "the window's process exited or was restarted");
-        if (bus == DisplayOnly) return new ObservedTree(window, [], false, "the application " + NoAccessibility);
+        if (bus == DisplayOnly)
+        {
+            // Its app may have come up since it was listed.
+            await ListWindowsAsync(deadline, cancellationToken).ConfigureAwait(false);
+            if (!TryDecodeWindow(window, out pid, out start, out bus, out path) || bus == DisplayOnly)
+                return new ObservedTree(window, [], false, (_frames?.Windows() ?? []).Any(w => w.Id == path) ? "the application " + NoAccessibility : "the window is gone");
+        }
 
         var nodes = new List<ObservedNode>();
         string? incomplete = null;
@@ -901,13 +948,16 @@ public sealed partial class AtspiBackend : IAccessibilityBackend, IAccessibility
 
     // ---------------------------------------------------------------- identity helpers
 
-    private static WindowId EncodeWindow(int pid, long start, string bus, ObjectPath path) =>
-        new(string.Join('|', "atspi", pid.ToString(CultureInfo.InvariantCulture), start.ToString(CultureInfo.InvariantCulture), bus, path.ToString()));
+    private WindowId EncodeWindow(int pid, long start, string bus, ObjectPath path)
+    {
+        var id = string.Join('|', "atspi", pid.ToString(CultureInfo.InvariantCulture), start.ToString(CultureInfo.InvariantCulture), bus, path.ToString());
+        return _firstId.TryGetValue(id, out var first) ? first : new(id);
+    }
 
-    private static bool TryDecodeWindow(WindowId id, out int pid, out long start, out string bus, out string path)
+    private bool TryDecodeWindow(WindowId id, out int pid, out long start, out string bus, out string path)
     {
         pid = 0; start = 0; bus = path = "";
-        var p = id.Value.Split('|');
+        var p = (_declaredAs.TryGetValue(id.Value, out var declared) ? declared : id).Value.Split('|');
         return p.Length == 5 && p[0] == "atspi"
             && int.TryParse(p[1], NumberStyles.Integer, CultureInfo.InvariantCulture, out pid)
             && long.TryParse(p[2], NumberStyles.Integer, CultureInfo.InvariantCulture, out start)
