@@ -111,10 +111,8 @@ public sealed class AxInputBackend : IInputBackend
     private static unsafe string? Cover(WindowId target, (double X, double Y) at)
     {
         if (!TryPid(target, out var pid)) return null;
-        using var system = CFRef.Own(AX.AXUIElementCreateSystemWide());
-        AX.AXUIElementSetMessagingTimeout(system.Ptr, AxCall.MessagingTimeoutSeconds);
         nint hit;
-        if (AX.AXUIElementCopyElementAtPosition(system.Ptr, (float)at.X, (float)at.Y, &hit) != AXError.Success || hit == 0) return null;
+        if (AX.AXUIElementCopyElementAtPosition(AxCall.SystemWide, (float)at.X, (float)at.Y, &hit) != AXError.Success || hit == 0) return null;
         // What another process draws in a window (a page) is an element of that process: its window, else its outermost holder, says whose it is.
         var top = CFRef.Own(hit);
         try
@@ -351,8 +349,7 @@ public sealed class AxInputBackend : IInputBackend
     /// <summary>The process of the focused application, or null with what the system answered.</summary>
     private static unsafe (int? Pid, string? Why) FrontmostPid()
     {
-        using var system = CFRef.Own(AX.AXUIElementCreateSystemWide());
-        var app = AxCall.Copy(system.Ptr, "AXFocusedApplication");
+        var app = AxCall.Copy(AxCall.SystemWide, "AXFocusedApplication");
         if (!app.IsKnown) return (null, app.Reason);
         using var a = app.Value!;
         int pid;

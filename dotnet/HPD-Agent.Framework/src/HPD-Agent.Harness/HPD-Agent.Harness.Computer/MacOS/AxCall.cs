@@ -39,8 +39,16 @@ internal static class AxCall
 {
     public static readonly TimeSpan PerCall = TimeSpan.FromSeconds(3);
 
-    /// <summary>The per-application AX messaging timeout, so a hung app answers "cannot complete" instead of blocking.</summary>
+    /// <summary>The AX messaging timeout, so a hung app answers "cannot complete" instead of blocking.</summary>
     public const float MessagingTimeoutSeconds = 2f;
+
+    /// <summary>
+    /// The system-wide element. A timeout set on it holds for every element in this process; one set on an application holds
+    /// for that reference alone and not for the elements read from it (AXUIElement.h).
+    /// </summary>
+    public static readonly nint SystemWide = AX.AXUIElementCreateSystemWide();
+
+    static AxCall() => AX.AXUIElementSetMessagingTimeout(SystemWide, MessagingTimeoutSeconds);
 
     public static async Task<Evidence<T>> Run<T>(Func<Evidence<T>> call, Deadline deadline, CancellationToken ct)
     {
@@ -68,14 +76,57 @@ internal static class AxCall
         return value == 0 ? Evidence<CFRef>.Absent("no value") : Evidence<CFRef>.Known(CFRef.Own(value));
     }
 
-    /// <summary>Copies an attribute and renders it as text (see <see cref="Render"/>).</summary>
-    public static Evidence<string> CopyText(nint element, string attribute)
+    /// <summary>What <paramref name="read"/> makes of a value that is there; an absent or unknown one stays that.</summary>
+    public static Evidence<T> Then<T>(this Evidence<nint> value, Func<nint, Evidence<T>> read) => value.IsKnown ? read(value.Value) : value.Map<T>(_ => default!);
+
+    private static Evidence<T> Copy<T>(nint element, string attribute, Func<nint, Evidence<T>> read)
     {
         var v = Copy(element, attribute);
-        if (!v.IsKnown) return v.IsAbsent ? Evidence<string>.Absent(v.Reason) : Evidence<string>.Unknown(v.Reason);
-        using var r = v.Value!;
-        return Render(r.Ptr);
+        using var owned = v.Value;
+        return v.Map(r => r.Ptr).Then(read);
     }
+
+    /// <summary>Attribute names to ask for together.</summary>
+    public sealed class Names(params string[] names)
+    {
+        private nint _array;
+        public string[] All { get; } = names;
+        public nint Array => _array != 0 ? _array : _array = CF.CreateArray([.. All.Select(CF.Str)]);
+    }
+
+    /// <summary>
+    /// Asks for several attributes in one request and hands on each answer, borrowed for the call. An attribute the batch says
+    /// nothing about, or all of them when the app does not take a batch, is read by itself.
+    /// </summary>
+    public static unsafe void Batch(nint element, Names names, Action<string, Evidence<nint>> each)
+    {
+        nint values = 0;
+        var e = AX.AXUIElementCopyMultipleAttributeValues(element, names.Array, 0, &values);
+        using var owned = CFRef.Own(values);
+        var answered = e == AXError.Success && values != 0 && CF.CFArrayGetCount(values) == names.All.Length;
+        for (var i = 0; i < names.All.Length; i++)
+        {
+            var v = answered ? CF.CFArrayGetValueAtIndex(values, i) : 0;
+            // An app that did not answer in time, or an element that is gone, says the same to every single read.
+            if (e is AXError.CannotComplete or AXError.InvalidUIElement) each(names.All[i], Classify<nint>(e));
+            else if (v != 0 && v != CF.Null) each(names.All[i], ErrorIn(v) is { } failed ? Classify<nint>(failed) : Evidence<nint>.Known(v));
+            else
+            {
+                var single = Copy(element, names.All[i]);
+                using var one = single.Value;
+                each(names.All[i], single.Map(r => r.Ptr));
+            }
+        }
+    }
+
+    private static unsafe AXError? ErrorIn(nint v)
+    {
+        AXError e;
+        return CF.CFGetTypeID(v) == AX.AXValueGetTypeID() && AX.AXValueGetType(v) == AXValueType.AXError && AX.AXValueGetValue(v, AXValueType.AXError, &e) != 0 ? e : null;
+    }
+
+    /// <summary>Copies an attribute and renders it as text (see <see cref="Render"/>).</summary>
+    public static Evidence<string> CopyText(nint element, string attribute) => Copy(element, attribute, Render);
 
     public static unsafe Evidence<HashSet<string>> AttributeNames(nint element)
     {
@@ -143,34 +194,38 @@ internal static class AxCall
     private static string PropertyFormatXY(double a, double b) =>
         a.ToString("R", CultureInfo.InvariantCulture) + "," + b.ToString("R", CultureInfo.InvariantCulture);
 
-    public static unsafe Evidence<CGPoint> Point(nint element, string attribute)
+    public static Evidence<CGPoint> Point(nint element, string attribute) => Copy(element, attribute, PointOf);
+
+    public static unsafe Evidence<CGPoint> PointOf(nint v)
     {
-        var v = Copy(element, attribute);
-        if (!v.IsKnown) return v.IsAbsent ? Evidence<CGPoint>.Absent(v.Reason) : Evidence<CGPoint>.Unknown(v.Reason);
-        using var r = v.Value!;
         CGPoint p;
-        return CF.CFGetTypeID(r.Ptr) == AX.AXValueGetTypeID() && AX.AXValueGetValue(r.Ptr, AXValueType.CGPoint, &p) != 0 ? Evidence<CGPoint>.Known(p) : Evidence<CGPoint>.Unknown("not a point");
+        return CF.CFGetTypeID(v) == AX.AXValueGetTypeID() && AX.AXValueGetValue(v, AXValueType.CGPoint, &p) != 0 ? Evidence<CGPoint>.Known(p) : Evidence<CGPoint>.Unknown("not a point");
     }
 
-    public static unsafe Evidence<CFRange> Range(nint element, string attribute)
+    public static Evidence<CGSize> Size(nint element, string attribute) => Copy(element, attribute, SizeOf);
+
+    public static unsafe Evidence<CGSize> SizeOf(nint v)
     {
-        var v = Copy(element, attribute);
-        if (!v.IsKnown) return v.IsAbsent ? Evidence<CFRange>.Absent(v.Reason) : Evidence<CFRange>.Unknown(v.Reason);
-        using var r = v.Value!;
-        CFRange range;
-        return CF.CFGetTypeID(r.Ptr) == AX.AXValueGetTypeID() && AX.AXValueGetValue(r.Ptr, AXValueType.CFRange, &range) != 0 ? Evidence<CFRange>.Known(range) : Evidence<CFRange>.Unknown("not a range");
+        CGSize s;
+        return CF.CFGetTypeID(v) == AX.AXValueGetTypeID() && AX.AXValueGetValue(v, AXValueType.CGSize, &s) != 0 ? Evidence<CGSize>.Known(s) : Evidence<CGSize>.Unknown("not a size");
     }
+
+    public static Evidence<CFRange> Range(nint element, string attribute) =>
+        Copy(element, attribute, v => RangeOf(v) is { } range ? Evidence<CFRange>.Known(range) : Evidence<CFRange>.Unknown("not a range"));
 
     /// <summary>An array attribute's items, retained; a missing attribute is an empty list only when <paramref name="missingIsEmpty"/>.</summary>
     public static Evidence<List<CFRef>> Items(nint element, string attribute, bool missingIsEmpty = false)
     {
-        var v = Copy(element, attribute);
-        if (!v.IsKnown) return v.IsAbsent && missingIsEmpty ? Evidence<List<CFRef>>.Known([]) : v.IsAbsent ? Evidence<List<CFRef>>.Absent(v.Reason) : Evidence<List<CFRef>>.Unknown(v.Reason);
-        using var arr = v.Value!;
-        if (CF.CFGetTypeID(arr.Ptr) != CF.CFArrayGetTypeID()) return Evidence<List<CFRef>>.Unknown($"{attribute} is not an array");
-        var list = new List<CFRef>();
-        var n = CF.CFArrayGetCount(arr.Ptr);
-        for (nint i = 0; i < n; i++) list.Add(CFRef.Retain(CF.CFArrayGetValueAtIndex(arr.Ptr, i)));
+        var items = Copy(element, attribute, ItemsOf);
+        return items.IsAbsent && missingIsEmpty ? Evidence<List<CFRef>>.Known([]) : items;
+    }
+
+    public static Evidence<List<CFRef>> ItemsOf(nint array)
+    {
+        if (CF.CFGetTypeID(array) != CF.CFArrayGetTypeID()) return Evidence<List<CFRef>>.Unknown("not an array");
+        var n = CF.CFArrayGetCount(array);
+        var list = new List<CFRef>((int)n);
+        for (nint i = 0; i < n; i++) list.Add(CFRef.Retain(CF.CFArrayGetValueAtIndex(array, i)));
         return Evidence<List<CFRef>>.Known(list);
     }
 
@@ -232,14 +287,5 @@ internal static class AxCall
         {
             foreach (var n in numbers) if (n != 0) CF.CFRelease(n);
         }
-    }
-
-    public static unsafe Evidence<CGSize> Size(nint element, string attribute)
-    {
-        var v = Copy(element, attribute);
-        if (!v.IsKnown) return v.IsAbsent ? Evidence<CGSize>.Absent(v.Reason) : Evidence<CGSize>.Unknown(v.Reason);
-        using var r = v.Value!;
-        CGSize s;
-        return CF.CFGetTypeID(r.Ptr) == AX.AXValueGetTypeID() && AX.AXValueGetValue(r.Ptr, AXValueType.CGSize, &s) != 0 ? Evidence<CGSize>.Known(s) : Evidence<CGSize>.Unknown("not a size");
     }
 }

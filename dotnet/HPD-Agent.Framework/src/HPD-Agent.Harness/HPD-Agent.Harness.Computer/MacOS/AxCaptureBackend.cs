@@ -107,8 +107,7 @@ public sealed partial class AxCaptureBackend : ICaptureBackend
         var w = AxBackend.WindowAt(id);
         if (!w.IsKnown) return null;
         using var el = w.Value!;
-        var f = AxNodeFacts.Read(el, null);
-        return f.Bounds.IsKnown ? f.Bounds.Value : null;
+        return AxNodeFacts.BoundsOf(el) is { IsKnown: true } bounds ? bounds.Value : null;
     }
 
     /// <summary>The window-server number of the pid's normal-layer window with this frame (kCGWindowBounds is in global points too).</summary>

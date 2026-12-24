@@ -37,6 +37,7 @@ internal enum AXValueType
     CGSize = 2,
     CGRect = 3,
     CFRange = 4,
+    AXError = 5, // stands in a batch for an attribute that could not be read
 }
 
 [StructLayout(LayoutKind.Sequential)]
@@ -58,6 +59,7 @@ internal static unsafe partial class AX
     [LibraryImport(Lib)] internal static partial nint AXUIElementCreateSystemWide();
     [LibraryImport(Lib)] internal static partial nuint AXUIElementGetTypeID();
     [LibraryImport(Lib)] internal static partial AXError AXUIElementCopyAttributeValue(nint element, nint attribute, nint* value);
+    [LibraryImport(Lib)] internal static partial AXError AXUIElementCopyMultipleAttributeValues(nint element, nint attributes, uint options, nint* values);
     [LibraryImport(Lib)] internal static partial AXError AXUIElementCopyParameterizedAttributeValue(nint element, nint parameterizedAttribute, nint parameter, nint* result);
     [LibraryImport(Lib)] internal static partial AXError AXUIElementCopyAttributeNames(nint element, nint* names);
     [LibraryImport(Lib)] internal static partial AXError AXUIElementCopyActionNames(nint element, nint* names);
@@ -124,6 +126,7 @@ internal static unsafe partial class CF
 
     internal static readonly nint True = *(nint*)Export("kCFBooleanTrue");
     internal static readonly nint False = *(nint*)Export("kCFBooleanFalse");
+    internal static readonly nint Null = *(nint*)Export("kCFNull");
     internal static readonly nint RunLoopDefaultMode = *(nint*)Export("kCFRunLoopDefaultMode");
     internal static readonly nint TypeArrayCallBacks = Export("kCFTypeArrayCallBacks");
 
@@ -170,8 +173,11 @@ internal static unsafe partial class CF
 
     internal static nint CreateNumber(long l) => CFNumberCreate(0, NumberSInt64, &l);
 
-    /// <summary>A CFArray holding one CF object (caller releases).</summary>
-    internal static nint CreateArray(nint item) => CFArrayCreate(0, &item, 1, TypeArrayCallBacks);
+    /// <summary>A CFArray holding CF objects (caller releases).</summary>
+    internal static nint CreateArray(params ReadOnlySpan<nint> items)
+    {
+        fixed (nint* p = items) return CFArrayCreate(0, p, items.Length, TypeArrayCallBacks);
+    }
 }
 
 [SupportedOSPlatform("macos")]

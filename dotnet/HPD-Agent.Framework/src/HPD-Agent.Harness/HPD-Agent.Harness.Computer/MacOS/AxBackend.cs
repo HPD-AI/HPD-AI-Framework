@@ -56,12 +56,7 @@ public sealed partial class AxBackend : IAccessibilityBackend, IAccessibilityEve
         return new AxBackend();
     }
 
-    internal static CFRef App(int pid)
-    {
-        var app = CFRef.Own(AX.AXUIElementCreateApplication(pid));
-        AX.AXUIElementSetMessagingTimeout(app.Ptr, AxCall.MessagingTimeoutSeconds);
-        return app;
-    }
+    internal static CFRef App(int pid) => CFRef.Own(AX.AXUIElementCreateApplication(pid));
 
     // ---------------------------------------------------------------- windows
 
@@ -146,43 +141,39 @@ public sealed partial class AxBackend : IAccessibilityBackend, IAccessibilityEve
         return pids;
     }
 
-    internal static Evidence<List<CFRef>> Windows(CFRef app)
-    {
-        var v = AxCall.Copy(app.Ptr, "AXWindows");
-        if (!v.IsKnown) return v.IsAbsent ? Evidence<List<CFRef>>.Known([]) : Evidence<List<CFRef>>.Unknown(v.Reason);
-        using var arr = v.Value!;
-        var list = new List<CFRef>();
-        var n = CF.CFArrayGetCount(arr.Ptr);
-        for (nint i = 0; i < n; i++) list.Add(CFRef.Retain(CF.CFArrayGetValueAtIndex(arr.Ptr, i)));
-        return Evidence<List<CFRef>>.Known(list);
-    }
+    internal static Evidence<List<CFRef>> Windows(CFRef app) => AxCall.Items(app.Ptr, "AXWindows", missingIsEmpty: true);
+
+    /// <summary>How many apps are asked for their windows at the same time.</summary>
+    private const int AppsAtOnce = 8;
 
     public async ValueTask<WindowInventory> ListWindowsAsync(Deadline deadline, CancellationToken cancellationToken = default)
     {
         var owners = await AxCall.Run(() => Evidence<List<int>>.Known(WindowOwners()), deadline, cancellationToken).ConfigureAwait(false);
         if (!owners.IsKnown) return new WindowInventory([], false, [$"window server: {owners}"]);
-        var windows = new List<WindowInfo>();
-        var issues = new List<string>();
-        foreach (var pid in owners.Value!)
+        var pids = owners.Value!;
+        var found = new (List<WindowInfo> Windows, string? Issue)[pids.Count];
+        await Parallel.ForAsync(0, pids.Count, new ParallelOptions { MaxDegreeOfParallelism = AppsAtOnce, CancellationToken = cancellationToken },
+            async (i, ct) => found[i] = await WindowsOfAsync(pids[i], deadline, ct).ConfigureAwait(false)).ConfigureAwait(false);
+        var issues = found.Select(f => f.Issue).OfType<string>().ToList();
+        return new WindowInventory([.. found.SelectMany(f => f.Windows)], issues.Count == 0, issues);
+    }
+
+    internal static async Task<(List<WindowInfo> Windows, string? Issue)> WindowsOfAsync(int pid, Deadline deadline, CancellationToken cancellationToken)
+    {
+        var read = await AxCall.Run(() =>
         {
-            var read = await AxCall.Run(() =>
-            {
-                using var app = App(pid);
-                var ws = Windows(app);
-                if (!ws.IsKnown) return Evidence<List<AxNodeFacts>>.Unknown(ws.Reason);
-                return Evidence<List<AxNodeFacts>>.Known(ws.Value!.Select(w => AxNodeFacts.Read(w, null)).ToList());
-            }, deadline, cancellationToken).ConfigureAwait(false);
-            if (!read.IsKnown) { issues.Add($"pid {pid.ToString(CultureInfo.InvariantCulture)}: {read}"); continue; }
-            var start = LibC.ProcessStart(pid);
-            if (read.Value!.Count > 0) _ = WebContent.Ask(pid, start); // so its page is there when a window is read
-            // The running application's name: the application element's title (window-vocabulary.yaml queries.window_app.macos).
-            var app = await AxCall.Run(() => { using var a = App(pid); return AxCall.CopyText(a.Ptr, "AXTitle"); }, deadline, cancellationToken).ConfigureAwait(false);
-            foreach (var f in read.Value!)
-            {
-                windows.Add(new WindowInfo(EncodeWindow(pid, start, f.Token, f.Name.IsKnown ? f.Name.Value : null), pid, f.Name, f.Bounds, f.Attr("AXMain").Map(v => v == "true"), app));
-            }
-        }
-        return new WindowInventory(windows, issues.Count == 0, issues);
+            using var app = App(pid);
+            var ws = Windows(app);
+            if (!ws.IsKnown) return Evidence<List<AxNodeFacts>>.Unknown(ws.Reason);
+            return Evidence<List<AxNodeFacts>>.Known(ws.Value!.Select(AxNodeFacts.ReadWindow).ToList());
+        }, deadline, cancellationToken).ConfigureAwait(false);
+        if (!read.IsKnown) return ([], $"pid {pid.ToString(CultureInfo.InvariantCulture)}: {read}");
+        if (read.Value!.Count == 0) return ([], null);
+        var start = LibC.ProcessStart(pid);
+        _ = WebContent.Ask(pid, start); // so its page is there when a window is read
+        // The running application's name: the application element's title (window-vocabulary.yaml queries.window_app.macos).
+        var app = await AxCall.Run(() => { using var a = App(pid); return AxCall.CopyText(a.Ptr, "AXTitle"); }, deadline, cancellationToken).ConfigureAwait(false);
+        return (read.Value.ConvertAll(f => new WindowInfo(EncodeWindow(pid, start, f.Token, f.Name.IsKnown ? f.Name.Value : null), pid, f.Name, f.Bounds, f.Attr("AXMain").Map(v => v == "true"), app)), null);
     }
 
     // ---------------------------------------------------------------- tree
@@ -211,7 +202,7 @@ public sealed partial class AxBackend : IAccessibilityBackend, IAccessibilityEve
                 return new ObservedTree(window, [], false, TreeQuery.StaleRoot);
             var start0 = await AxCall.Run(() =>
             {
-                windowBounds = AxNodeFacts.Read(root.Value!, null).Bounds;
+                windowBounds = AxNodeFacts.BoundsOf(root.Value!);
                 return Locate(root.Value!, pid, subtree, null) is { } found ? Evidence<CFRef>.Known(found.Element) : Evidence<CFRef>.Absent("gone");
             }, deadline, cancellationToken).ConfigureAwait(false);
             if (!start0.IsKnown) return new ObservedTree(window, [], false, start0.IsAbsent ? TreeQuery.StaleRoot : $"root: {start0}");
@@ -224,11 +215,7 @@ public sealed partial class AxBackend : IAccessibilityBackend, IAccessibilityEve
             if (nodes.Count >= query.MaxNodes) { incomplete = "max_nodes"; break; }
             if (deadline.Expired) { incomplete = "deadline"; break; }
             var (el, parent, depth, parentRole, ix) = stack.Pop();
-            var read = await AxCall.Run(() =>
-            {
-                var f = AxNodeFacts.Read(el, parentRole);
-                return Evidence<(AxNodeFacts, Evidence<List<CFRef>>)>.Known((f, AxNodeFacts.Children(el.Ptr)));
-            }, deadline, cancellationToken).ConfigureAwait(false);
+            var read = await AxCall.Run(() => Evidence<(AxNodeFacts, Evidence<List<CFRef>>)>.Known(AxNodeFacts.ReadWithChildren(el, parentRole)), deadline, cancellationToken).ConfigureAwait(false);
             if (!read.IsKnown) { incomplete ??= $"element unreadable ({read})"; continue; }
             var (facts, kids) = read.Value;
             if (depth == 0 && query.Root is null) windowBounds = facts.Bounds;
@@ -373,7 +360,7 @@ public sealed partial class AxBackend : IAccessibilityBackend, IAccessibilityEve
         {
             var w = WindowAt(identity.Window);
             if (!w.IsKnown) return Evidence<(AxNodeFacts, CFRef, Evidence<Rect>)>.Absent(w.Reason);
-            var windowBounds = AxNodeFacts.Read(w.Value!, null).Bounds;
+            var windowBounds = AxNodeFacts.BoundsOf(w.Value!);
             var parentRole = identity.Fields.TryGetValue("parent_role", out var pr) && RoleInfo.TryParse(pr, out var role) ? role : (Role?)null;
             return Locate(w.Value!, pid, identity, parentRole) is { } facts
                 ? Evidence<(AxNodeFacts, CFRef, Evidence<Rect>)>.Known((facts, w.Value!, windowBounds))

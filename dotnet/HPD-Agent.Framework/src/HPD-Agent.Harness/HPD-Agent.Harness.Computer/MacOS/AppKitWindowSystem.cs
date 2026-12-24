@@ -100,10 +100,9 @@ public sealed class AppKitWindowSystem : IWindowSystem
             if (w.IsAbsent) return Evidence<WindowState>.Known(WindowState.Gone(w.Reason ?? "gone"));
             if (!w.IsKnown) return Evidence<WindowState>.Unknown(w.Reason);
             using var el = w.Value!;
-            var f = AxNodeFacts.Read(el, null);
             var minimized = AxCall.CopyText(el.Ptr, "AXMinimized").Map(v => v == "true");
             return Evidence<WindowState>.Known(new WindowState(Evidence.True, minimized, Evidence<bool>.Absent("macOS has no maximized state (the green button zooms)"),
-                f.Bounds, Foreground(pid, el)));
+                AxNodeFacts.BoundsOf(el), Foreground(pid, el)));
         }, deadline, cancellationToken).ConfigureAwait(false);
         if (read.IsKnown) return read.Value!;
         var u = read.Reason ?? "the app did not answer";
@@ -113,8 +112,7 @@ public sealed class AppKitWindowSystem : IWindowSystem
     /// <summary>In front: its app is the focused application and the window is that app's focused window.</summary>
     private static unsafe Evidence<bool> Foreground(int pid, CFRef window)
     {
-        using var system = CFRef.Own(AX.AXUIElementCreateSystemWide());
-        var app = AxCall.Copy(system.Ptr, "AXFocusedApplication");
+        var app = AxCall.Copy(AxCall.SystemWide, "AXFocusedApplication");
         if (!app.IsKnown) return Evidence<bool>.Unknown(app.Reason);
         using var focusedApp = app.Value!;
         int focusedPid;

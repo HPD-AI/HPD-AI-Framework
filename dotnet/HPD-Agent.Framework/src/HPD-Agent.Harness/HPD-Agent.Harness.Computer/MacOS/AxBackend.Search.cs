@@ -112,9 +112,7 @@ public sealed partial class AxBackend
     /// <summary>The focused element's facts, role and states (read while it is alive), its index path and its window.</summary>
     private static unsafe (AxNodeFacts, RoleResolution, StateResolution, string, WindowId)? Focused()
     {
-        using var system = CFRef.Own(AX.AXUIElementCreateSystemWide());
-        AX.AXUIElementSetMessagingTimeout(system.Ptr, AxCall.MessagingTimeoutSeconds);
-        var focused = AxCall.Copy(system.Ptr, "AXFocusedUIElement");
+        var focused = AxCall.Copy(AxCall.SystemWide, "AXFocusedUIElement");
         if (!focused.IsKnown) return null;
         using var el = focused.Value!;
         int pid;

@@ -33,7 +33,15 @@ public sealed partial class AxCaptureBackend
     }
 
     /// <summary>One frame of a window through ScreenCaptureKit, at the main display's backing scale.</summary>
-    private static unsafe Evidence<RawFrame> Sck(uint windowNumber, Rect frame)
+    private static Evidence<RawFrame> Sck(uint windowNumber, Rect frame)
+    {
+        // A pool thread has no autorelease pool of its own: what the system hands out here would stay for the life of the process.
+        var pool = ObjC.PoolPush();
+        try { return SckFrame(windowNumber, frame); }
+        finally { ObjC.PoolPop(pool); }
+    }
+
+    private static Evidence<RawFrame> SckFrame(uint windowNumber, Rect frame)
     {
         if (!SckAvailable) return Evidence<RawFrame>.Absent("ScreenCaptureKit's screenshot API needs macOS 14");
         Step("shareable content");
