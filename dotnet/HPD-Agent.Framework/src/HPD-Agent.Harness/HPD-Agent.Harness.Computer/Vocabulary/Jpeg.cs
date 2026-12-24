@@ -1,3 +1,6 @@
+using System.Numerics;
+using System.Runtime.InteropServices;
+
 namespace HPD.Agent.ToolHarness.Computer.Vocabulary;
 
 /// <summary>
@@ -128,24 +131,34 @@ public static class Jpeg
         return o.ToArray();
     }
 
-    private static readonly float[] Cos = Enumerable.Range(0, 64).Select(n => (float)Math.Cos((2 * (n / 8) + 1) * (n % 8) * Math.PI / 16)).ToArray();
+    /// <summary>The 8-point cosine transform, a row a sample and a column a frequency, and the same turned over.</summary>
+    private static readonly float[] Cos = Enumerable.Range(0, 64).Select(n => (float)(Math.Cos((2 * (n / 8) + 1) * (n % 8) * Math.PI / 16) * (n % 8 == 0 ? Math.Sqrt(0.125) : 0.5))).ToArray(),
+        CosTurned = Enumerable.Range(0, 64).Select(n => Cos[n % 8 * 8 + n / 8]).ToArray();
+
+    /// <summary>The product of two 8x8 matrices.</summary>
+    private static void Multiply(ReadOnlySpan<float> left, ReadOnlySpan<float> right, Span<float> product)
+    {
+        var r = MemoryMarshal.Cast<float, Vector4>(right);
+        var p = MemoryMarshal.Cast<float, Vector4>(product);
+        for (var row = 0; row < 8; row++)
+        {
+            Vector4 a = default, b = default;
+            for (var k = 0; k < 8; k++)
+            {
+                a += r[k * 2] * left[row * 8 + k];
+                b += r[k * 2 + 1] * left[row * 8 + k];
+            }
+            (p[row * 2], p[row * 2 + 1]) = (a, b);
+        }
+    }
 
     private static int Block(BitWriter bw, float[] px, byte[] q, int prevDc, Code[] dc, Code[] ac)
     {
         Span<int> zz = stackalloc int[64];
-        for (var v = 0; v < 8; v++)
-            for (var u = 0; u < 8; u++)
-            {
-                float sum = 0;
-                for (var yy = 0; yy < 8; yy++)
-                    for (var xx = 0; xx < 8; xx++)
-                        sum += px[yy * 8 + xx] * Cos[xx * 8 + u] * Cos[yy * 8 + v];
-                var cu = u == 0 ? 0.70710678f : 1f;
-                var cv = v == 0 ? 0.70710678f : 1f;
-                var coeff = 0.25f * cu * cv * sum;
-                var idx = v * 8 + u;
-                zz[Array.IndexOf(Zigzag, (byte)idx)] = (int)MathF.Round(coeff / q[idx]);
-            }
+        Span<float> half = stackalloc float[64], coeff = stackalloc float[64];
+        Multiply(CosTurned, px, half);
+        Multiply(half, Cos, coeff);
+        for (var i = 0; i < 64; i++) zz[i] = (int)MathF.Round(coeff[Zigzag[i]] / q[Zigzag[i]]);
         var diff = zz[0] - prevDc;
         Emit(bw, dc, diff, 0);
         var run = 0;
@@ -176,23 +189,16 @@ public static class Jpeg
         public void Write(Code c)
         {
             if (c.Length == 0) throw new InvalidOperationException("no Huffman code for this symbol");
-            for (var i = c.Length - 1; i >= 0; i--)
+            _buffer = (_buffer << c.Length) | c.Bits; // at most 7 bits are waiting, and a code has at most 16
+            for (_count += c.Length; _count >= 8; _count -= 8)
             {
-                _buffer = (_buffer << 1) | ((c.Bits >> i) & 1);
-                if (++_count == 8) Put();
+                var b = (byte)(_buffer >> (_count - 8));
+                s.WriteByte(b);
+                if (b == 0xFF) s.WriteByte(0); // byte stuffing
             }
         }
 
-        private void Put()
-        {
-            s.WriteByte((byte)_buffer);
-            if (_buffer == 0xFF) s.WriteByte(0); // byte stuffing
-            _buffer = 0; _count = 0;
-        }
-
-        public void Flush()
-        {
-            while (_count != 0) { _buffer = (_buffer << 1) | 1; if (++_count == 8) Put(); }
-        }
+        /// <summary>Fills the last byte with ones.</summary>
+        public void Flush() => Write(new Code(0x7F, 7));
     }
 }

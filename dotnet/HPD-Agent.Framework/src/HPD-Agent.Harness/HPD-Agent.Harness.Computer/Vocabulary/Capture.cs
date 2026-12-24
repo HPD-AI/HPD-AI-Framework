@@ -1,33 +1,55 @@
 using System.Buffers.Binary;
 using System.Globalization;
 using System.IO.Compression;
+using System.Numerics;
 using System.Runtime.InteropServices;
+using System.Runtime.Intrinsics;
 
 namespace HPD.Agent.ToolHarness.Computer.Vocabulary;
 
 /// <summary>A captured frame: 32-bit pixels (B, G, R, A in memory), row-major, no padding.</summary>
+/// <remarks>The buffer may be longer than the pixels: a grab fills it again, and scaling and cropping work inside it.</remarks>
 public sealed record RawFrame(int Width, int Height, byte[] Bgra)
 {
-    /// <summary>The smallest box with every pixel that differs from an earlier frame; null when none does, all of it when the sizes differ.</summary>
-    internal (int X0, int Y0, int X1, int Y1)? Changed(RawFrame before)
+    internal const int Tile = 32;
+    private const ulong Mix = 0xFF51AFD7ED558CCD;
+
+    /// <summary>
+    /// 64 bits for each <see cref="Tile"/> x <see cref="Tile"/> pixels, row by row, that tell what they show from what they
+    /// showed before (one changed pixel always changes them). The next grab fills the same buffer, so this is what is kept of
+    /// a frame. Not cryptographic: nobody attacks the comparison, and the system's library is large.
+    /// </summary>
+    internal ulong[] Marks()
     {
-        if (before.Width != Width || before.Height != Height) return (0, 0, Width, Height);
-        int x0 = Width, x1 = 0, y0 = -1, y1 = 0;
+        var across = (Width + Tile - 1) / Tile;
+        var marks = new ulong[across * ((Height + Tile - 1) / Tile)];
         for (var y = 0; y < Height; y++)
         {
-            ReadOnlySpan<uint> now = Row(y), then = before.Row(y);
-            var same = now.CommonPrefixLength(then);
-            if (same == Width) continue;
-            x0 = Math.Min(x0, same);
-            for (same = Width; now[same - 1] == then[same - 1];) same--;
-            x1 = Math.Max(x1, same);
-            if (y0 < 0) y0 = y;
-            y1 = y + 1;
+            var row = MemoryMarshal.Cast<byte, uint>(Bgra.AsSpan(y * Width * 4, Width * 4));
+            for (var t = 0; t < across; t++)
+            {
+                var part = row[(t * Tile)..Math.Min(Width, (t + 1) * Tile)];
+                ref var mark = ref marks[y / Tile * across + t];
+                foreach (var two in MemoryMarshal.Cast<uint, ulong>(part)) mark = BitOperations.RotateLeft((mark ^ two) * Mix, 31);
+                if (part.Length % 2 != 0) mark = BitOperations.RotateLeft((mark ^ part[^1]) * Mix, 31);
+            }
         }
-        return y0 < 0 ? null : (x0, y0, x1, y1);
+        return marks;
     }
 
-    private ReadOnlySpan<uint> Row(int y) => MemoryMarshal.Cast<byte, uint>(Bgra.AsSpan(y * Width * 4, Width * 4));
+    /// <summary>The smallest box of whole tiles with every one that shows something else than in <paramref name="before"/>, in tiles; null when none does.</summary>
+    internal (int X0, int Y0, int X1, int Y1)? Changed(ulong[] now, ulong[] before)
+    {
+        var across = (Width + Tile - 1) / Tile;
+        (int X0, int Y0, int X1, int Y1)? box = null;
+        for (var i = 0; i < now.Length; i++)
+        {
+            if (now[i] == before[i]) continue;
+            var (x, y) = (i % across, i / across);
+            box = box is { } b ? (Math.Min(b.X0, x), b.Y0, Math.Max(b.X1, x + 1), y + 1) : (x, y, x + 1, y + 1);
+        }
+        return box;
+    }
 }
 
 /// <summary>
@@ -45,8 +67,8 @@ public static class CaptureCore
 
     public const int MinSamples = 4;
 
-    /// <summary>A text caret fits in this, on a screen of high density too.</summary>
-    private const int CaretWidth = 32, CaretHeight = 64;
+    /// <summary>A text caret of up to 32 x 64 pixels lies within so many tiles, wherever it is.</summary>
+    private const int CaretAcross = 2, CaretDown = 3;
 
     /// <summary>
     /// Samples frames until they hold still or <paramref name="settle"/> (at most 3000 ms) passes; the last frame and whether it
@@ -60,6 +82,7 @@ public static class CaptureCore
         var first = grab();
         if (!first.IsKnown) return Fail<(RawFrame, bool)>(first);
         var frame = first.Value!;
+        var marks = frame.Marks();
         var same = 1;
         var since = DateTime.UtcNow;
         (int X0, int Y0, int X1, int Y1) spot = (int.MaxValue, int.MaxValue, 0, 0);
@@ -74,17 +97,19 @@ public static class CaptureCore
             var next = grab();
             if (!next.IsKnown) return Fail<(RawFrame, bool)>(next);
             samples++;
-            if (next.Value!.Changed(frame) is not { } box) same++;
+            var seen = next.Value!.Marks();
+            var resized = next.Value.Width != frame.Width || next.Value.Height != frame.Height;
+            if ((resized ? (0, 0, int.MaxValue, int.MaxValue) : next.Value.Changed(seen, marks)) is not { } box) same++;
             else
             {
                 same = 1;
                 since = DateTime.UtcNow;
                 spot = (Math.Min(spot.X0, box.X0), Math.Min(spot.Y0, box.Y0), Math.Max(spot.X1, box.X1), Math.Max(spot.Y1, box.Y1));
                 blinks++;
-                if (spot.X1 - spot.X0 > CaretWidth || spot.Y1 - spot.Y0 > CaretHeight)
+                if (spot.X1 - spot.X0 > CaretAcross || spot.Y1 - spot.Y0 > CaretDown)
                     (spot, blinks, samples, calm) = ((int.MaxValue, int.MaxValue, 0, 0), 0, 1, since);
             }
-            frame = next.Value;
+            (frame, marks) = (next.Value, seen);
         }
     }
 
@@ -104,7 +129,7 @@ public static class CaptureCore
         return true;
     }
 
-    /// <summary>The frame scaled (box filter) to fit the model image, never enlarged.</summary>
+    /// <summary>The frame scaled (box filter) to fit the model image, never enlarged. Like <see cref="Resize"/> it uses the frame up.</summary>
     public static RawFrame FitModel(RawFrame f)
     {
         ArgumentNullException.ThrowIfNull(f);
@@ -113,61 +138,60 @@ public static class CaptureCore
         return Resize(f, Math.Max(1, (int)Math.Round(f.Width * scale)), Math.Max(1, (int)Math.Round(f.Height * scale)));
     }
 
-    /// <summary>The frame scaled down to w x h with a box filter.</summary>
+    /// <summary>
+    /// The frame scaled down to w x h with a box filter, in the frame's own buffer: a pixel is written only where every
+    /// block still to be read has passed, so no second image is held. The frame given is used up.
+    /// </summary>
     public static RawFrame Resize(RawFrame f, int w, int h)
     {
         ArgumentNullException.ThrowIfNull(f);
-        var dst = new byte[w * h * 4];
+        var px = MemoryMarshal.Cast<byte, uint>(f.Bgra.AsSpan());
         for (var y = 0; y < h; y++)
         {
             var y0 = y * f.Height / h;
             var y1 = Math.Max(y0 + 1, (y + 1) * f.Height / h);
-            for (var x = 0; x < w; x++)
+            for (int x = 0, x0 = 0; x < w; x++)
             {
-                var x0 = x * f.Width / w;
-                var x1 = Math.Max(x0 + 1, (x + 1) * f.Width / w);
-                long b = 0, g = 0, r = 0, a = 0, n = 0;
+                var next = (x + 1) * f.Width / w;
+                var x1 = Math.Max(x0 + 1, next);
+                var sum = Vector128<uint>.Zero; // one lane a channel
                 for (var sy = y0; sy < y1; sy++)
-                    for (var sx = x0; sx < x1; sx++)
-                    {
-                        var i = (sy * f.Width + sx) * 4;
-                        b += f.Bgra[i]; g += f.Bgra[i + 1]; r += f.Bgra[i + 2]; a += f.Bgra[i + 3]; n++;
-                    }
-                var o = (y * w + x) * 4;
-                dst[o] = (byte)(b / n); dst[o + 1] = (byte)(g / n); dst[o + 2] = (byte)(r / n); dst[o + 3] = (byte)(a / n);
+                    foreach (var p in px[(sy * f.Width + x0)..(sy * f.Width + x1)])
+                        sum += Vector128.WidenLower(Vector128.WidenLower(Vector128.CreateScalar(p).AsByte()));
+                // A float holds these sums exactly, and a quotient short of a whole number stays short of it.
+                var mean = Vector128.ConvertToInt32(Vector128.ConvertToSingle(sum.AsInt32()) / Vector128.Create((float)((y1 - y0) * (x1 - x0))));
+                px[y * w + x] = Vector128.Narrow(Vector128.Narrow(mean.AsUInt32(), default), default).AsUInt32().ToScalar();
+                x0 = next;
             }
         }
-        return new RawFrame(w, h, dst);
+        return new RawFrame(w, h, f.Bgra);
     }
 
     /// <summary>PNG (8-bit RGB, zlib from the BCL: no native dependency, AOT-safe).</summary>
     public static byte[] Png(RawFrame f)
     {
         ArgumentNullException.ThrowIfNull(f);
-        using var raw = new MemoryStream();
-        using (var z = new ZLibStream(raw, CompressionLevel.Fastest, leaveOpen: true))
-        {
-            var row = new byte[1 + f.Width * 3];
-            for (var y = 0; y < f.Height; y++)
-            {
-                row[0] = 0; // filter: none
-                for (var x = 0; x < f.Width; x++)
-                {
-                    var i = (y * f.Width + x) * 4;
-                    row[1 + x * 3] = f.Bgra[i + 2]; row[2 + x * 3] = f.Bgra[i + 1]; row[3 + x * 3] = f.Bgra[i];
-                }
-                z.Write(row);
-            }
-        }
         using var png = new MemoryStream();
         png.Write([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A]);
         var ihdr = new byte[13];
         BinaryPrimitives.WriteInt32BigEndian(ihdr, f.Width);
         BinaryPrimitives.WriteInt32BigEndian(ihdr.AsSpan(4), f.Height);
         ihdr[8] = 8; ihdr[9] = 2; // bit depth 8, colour type RGB
-        Chunk(png, "IHDR", ihdr);
-        Chunk(png, "IDAT", raw.ToArray());
-        Chunk(png, "IEND", []);
+        Chunk(png, "IHDR"u8, s => s.Write(ihdr));
+        Chunk(png, "IDAT"u8, s =>
+        {
+            using var z = new ZLibStream(s, CompressionLevel.Fastest, leaveOpen: true);
+            var row = new byte[1 + f.Width * 3];
+            for (var y = 0; y < f.Height; y++)
+            {
+                var line = f.Bgra.AsSpan(y * f.Width * 4, f.Width * 4);
+                row[0] = 0; // filter: none
+                for (int i = 0, o = 1; i < line.Length; i += 4, o += 3)
+                    (row[o], row[o + 1], row[o + 2]) = (line[i + 2], line[i + 1], line[i]);
+                z.Write(row);
+            }
+        });
+        Chunk(png, "IEND"u8, static _ => { });
         return png.ToArray();
     }
 
@@ -240,17 +264,18 @@ public static class CaptureCore
         return pa <= pb && pa <= pc ? a : pb <= pc ? b : c;
     }
 
-    private static void Chunk(Stream s, string type, byte[] data)
+    /// <summary>A chunk whose data is written straight into the image; its length and CRC follow from what was written.</summary>
+    private static void Chunk(MemoryStream s, ReadOnlySpan<byte> type, Action<MemoryStream> data)
     {
-        Span<byte> len = stackalloc byte[4];
-        BinaryPrimitives.WriteInt32BigEndian(len, data.Length);
-        s.Write(len);
-        var t = System.Text.Encoding.ASCII.GetBytes(type);
-        s.Write(t);
-        s.Write(data);
-        var crc = ~Crc(Crc(0xFFFFFFFFu, t), data);
-        BinaryPrimitives.WriteUInt32BigEndian(len, crc);
-        s.Write(len);
+        var at = (int)s.Length;
+        s.Write(stackalloc byte[4]);
+        s.Write(type);
+        data(s);
+        var chunk = s.GetBuffer().AsSpan(at, (int)s.Length - at);
+        BinaryPrimitives.WriteInt32BigEndian(chunk, chunk.Length - 8);
+        Span<byte> crc = stackalloc byte[4];
+        BinaryPrimitives.WriteUInt32BigEndian(crc, ~Crc(0xFFFFFFFFu, chunk[4..]));
+        s.Write(crc);
     }
 
     private static readonly uint[] CrcTable = Enumerable.Range(0, 256).Select(n =>
@@ -269,7 +294,7 @@ public static class CaptureCore
 
     /// <summary>
     /// Builds the capture from a settled native frame whose pixels cover <paramref name="nativeBounds"/> (input
-    /// coordinates: desktop pixels, or macOS points), registering its transform in <paramref name="ledger"/>.
+    /// coordinates: desktop pixels, or macOS points), registering its transform in <paramref name="ledger"/>. The frame is used up.
     /// </summary>
     /// <param name="windowRect">The window's rectangle as the input backend reads it (to tell a moved window), when it differs from the pixels' bounds.</param>
     /// <param name="route">The spec route that produced the pixels.</param>
@@ -296,7 +321,7 @@ public static class CaptureCore
     /// <summary>
     /// The part of a frame covering <paramref name="crop"/> (native coordinates; the frame covers <paramref name="bounds"/>),
     /// snapped outward to whole pixels and clipped to the frame, with the native rectangle those pixels cover. Null when
-    /// nothing of the crop is inside the frame.
+    /// nothing of the crop is inside the frame. The frame given is used up.
     /// </summary>
     public static (RawFrame Frame, Rect Native)? Crop(RawFrame frame, Rect bounds, Rect crop)
     {
@@ -308,10 +333,9 @@ public static class CaptureCore
         var y1 = Math.Clamp((int)Math.Ceiling((crop.Y + crop.Height - bounds.Y) * sy), 0, frame.Height);
         if (x1 <= x0 || y1 <= y0) return null;
         int w = x1 - x0, h = y1 - y0;
-        var bgra = new byte[w * h * 4];
-        for (var y = 0; y < h; y++)
-            Buffer.BlockCopy(frame.Bgra, ((y0 + y) * frame.Width + x0) * 4, bgra, y * w * 4, w * 4);
-        return (new RawFrame(w, h, bgra), new Rect(bounds.X + x0 / sx, bounds.Y + y0 / sy, w / sx, h / sy));
+        for (var y = 0; y < h; y++) // within the frame's own buffer: a row never moves down
+            Buffer.BlockCopy(frame.Bgra, ((y0 + y) * frame.Width + x0) * 4, frame.Bgra, y * w * 4, w * 4);
+        return (new RawFrame(w, h, frame.Bgra), new Rect(bounds.X + x0 / sx, bounds.Y + y0 / sy, w / sx, h / sy));
     }
 
     /// <summary>

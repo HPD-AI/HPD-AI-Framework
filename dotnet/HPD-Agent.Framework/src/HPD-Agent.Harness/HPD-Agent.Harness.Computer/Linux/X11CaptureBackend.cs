@@ -1,3 +1,4 @@
+using System.Runtime.InteropServices;
 using HPD.Agent.ToolHarness.Computer.Linux.X11;
 using HPD.Agent.ToolHarness.Computer.Vocabulary;
 
@@ -73,7 +74,8 @@ public sealed class X11CaptureBackend : ICaptureBackend
             if (Root() is { } root) bounds = Clip(bounds, root);
             if (bounds.Width <= 0 || bounds.Height <= 0) return CaptureShot.Refused(RefusalCode.CaptureUnavailable, "the target is off screen");
         }
-        var settled = await CaptureCore.SettleAsync(() => { lock (_gate) return Grab(bounds); }, settle, deadline, cancellationToken).ConfigureAwait(false);
+        byte[]? pixels = null; // one buffer for every sample of this capture
+        var settled = await CaptureCore.SettleAsync(() => { lock (_gate) return Grab(bounds, ref pixels); }, settle, deadline, cancellationToken).ConfigureAwait(false);
         if (!settled.IsKnown) return CaptureCore.NoFrame(settled);
         if (window != 0)
             lock (_gate) // identity sandwich (spec capture.rules)
@@ -93,7 +95,7 @@ public sealed class X11CaptureBackend : ICaptureBackend
     }
 
     /// <summary>The root pixels of a rectangle as BGRA (a 32-bit TrueColor visual; others are Unknown).</summary>
-    private unsafe Evidence<RawFrame> Grab(Rect r)
+    private unsafe Evidence<RawFrame> Grab(Rect r, ref byte[]? pixels)
     {
         var image = Xlib.XGetImage(_display, Xlib.XDefaultRootWindow(_display), (int)r.X, (int)r.Y, (uint)r.Width, (uint)r.Height, ~(nuint)0, Xlib.ZPixmap);
         if (image == 0) return Evidence<RawFrame>.Unknown("XGetImage failed");
@@ -107,13 +109,14 @@ public sealed class X11CaptureBackend : ICaptureBackend
             if (bpp != 32 || red != 0xff0000 || blue != 0xff) return Evidence<RawFrame>.Unknown($"unsupported X visual ({bpp} bpp, red mask {red:X})");
             var data = *(byte**)(p + Xlib.ImageData);
             int w = (int)r.Width, h = (int)r.Height;
-            var bgra = new byte[w * h * 4];
+            pixels ??= GC.AllocateUninitializedArray<byte>(w * h * 4);
             for (var y = 0; y < h; y++)
             {
-                new ReadOnlySpan<byte>(data + y * stride, w * 4).CopyTo(bgra.AsSpan(y * w * 4));
-                for (var x = 0; x < w; x++) bgra[(y * w + x) * 4 + 3] = 255;
+                var from = new ReadOnlySpan<uint>(data + y * stride, w);
+                var to = MemoryMarshal.Cast<byte, uint>(pixels.AsSpan(y * w * 4, w * 4));
+                for (var x = 0; x < to.Length; x++) to[x] = from[x] | 0xFF000000; // the byte beside the colour is undefined
             }
-            return Evidence<RawFrame>.Known(new RawFrame(w, h, bgra));
+            return Evidence<RawFrame>.Known(new RawFrame(w, h, pixels));
         }
         finally { Xlib.XDestroyImage(image); }
     }

@@ -69,14 +69,15 @@ public sealed class WaylandCaptureBackend : ICaptureBackend
                 break;
         }
         var region = target.Kind == CaptureTargetKind.Display ? (Rect?)null : new Rect(bounds.X - layout.X, bounds.Y - layout.Y, bounds.Width, bounds.Height);
-        var settled = await CaptureCore.SettleAsync(() => { lock (_gate) return Copy(region); }, settle, deadline, cancellationToken).ConfigureAwait(false);
+        byte[]? pixels = null; // one buffer for every sample of this capture
+        var settled = await CaptureCore.SettleAsync(() => { lock (_gate) return Copy(region, ref pixels); }, settle, deadline, cancellationToken).ConfigureAwait(false);
         if (!settled.IsKnown) return CaptureCore.NoFrame(settled);
         if (container != 0 && SwayIpc.Window(target.Window!.Value, container)?.Content != bounds) return CaptureShot.Refused(RefusalCode.IdentityChanged, "the window moved during the capture; bytes discarded");
         return CaptureCore.Finish(Ledger, settled.Value, bounds, target.Window, route: InputRouteIds.WlWlrScreencopy, crop: target.Crop);
     }
 
     /// <summary>One screencopy frame of the output (or a region of it, output-relative logical coordinates).</summary>
-    private unsafe Evidence<RawFrame> Copy(Rect? region)
+    private unsafe Evidence<RawFrame> Copy(Rect? region, ref byte[]? pixels)
     {
         var frame = _c.NewId();
         if (region is { } r)
@@ -124,7 +125,8 @@ public sealed class WaylandCaptureBackend : ICaptureBackend
                     _c.Send(buffer, W.WlBuffer.Request.Destroy, new WireWriter());                                                                     // wl_buffer.destroy
                     if (!ready) return Evidence<RawFrame>.Unknown(failed ? "screencopy failed" : _c.Error ?? "no frame within 3 s");
                     int w = (int)width, h = (int)height;
-                    var bgra = new byte[w * h * 4];
+                    // The compositor may answer a later sample in another size.
+                    var bgra = pixels = pixels is { } held && held.Length == w * h * 4 ? held : GC.AllocateUninitializedArray<byte>(w * h * 4);
                     for (var y = 0; y < h; y++)
                     {
                         var src = (flags & W.ZwlrScreencopyFrameV1.Flags.YInvert) != 0 ? h - 1 - y : y;
