@@ -36,6 +36,31 @@ jobs:
     with:
       version: 0.0.0-ci.${{ github.run_number }}
 
+  umbrella:
+    name: HPD-AI umbrella build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: |
+            10.0.x
+            11.0.x
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Build the Studio assets
+        run: bash dotnet/eng/build-studio-assets.sh
+
+      - name: Build
+        run: dotnet build dotnet/HPD-AI/HPD-AI.csproj -c Release
+
   macos-suite:
     name: macOS arm64 suite and AOT smoke
     runs-on: macos-latest

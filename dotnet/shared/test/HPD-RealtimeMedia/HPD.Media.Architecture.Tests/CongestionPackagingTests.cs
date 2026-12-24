@@ -60,14 +60,14 @@ public sealed class CongestionPackagingTests
         string[] listed = [.. solution.Descendants("Project").Select(static element => ((string)element.Attribute("Path")!).Replace('\\', '/'))];
         Assert.Single(listed, path => path.EndsWith("HPD.Media.Congestion.Simulation/HPD.Media.Congestion.Simulation.csproj", StringComparison.Ordinal));
 
-        Assert.DoesNotContain("Congestion.Simulation", File.ReadAllText(Path.Combine(root, ".github", "workflows", "publish-realtime-media-nuget.yml")), StringComparison.Ordinal);
+        Assert.DoesNotContain("Congestion.Simulation", File.ReadAllText(Path.Combine(root, ".github", "workflows", "pack-realtime-media-nuget.yml")), StringComparison.Ordinal);
         Assert.DoesNotContain("Congestion.Simulation", File.ReadAllText(Path.Combine(root, "dotnet", "HPD-AI", "manifest", "components.json")), StringComparison.Ordinal);
         Assert.DoesNotContain("Congestion.Simulation", File.ReadAllText(Path.Combine(root, "dotnet", "HPD-AI", "HPD-AI.Components.props")), StringComparison.Ordinal);
     }
 
     private static string[] ReadPackedProjects(string root)
     {
-        string workflow = File.ReadAllText(Path.Combine(root, ".github", "workflows", "publish-realtime-media-nuget.yml"));
+        string workflow = File.ReadAllText(Path.Combine(root, ".github", "workflows", "pack-realtime-media-nuget.yml"));
         int start = workflow.IndexOf("PROJECTS=(", StringComparison.Ordinal);
         Assert.True(start >= 0, "The publish workflow has no PROJECTS=( array.");
         int end = workflow.IndexOf(')', start);
@@ -79,7 +79,7 @@ public sealed class CongestionPackagingTests
         DirectoryInfo? current = new(AppContext.BaseDirectory);
         while (current is not null)
         {
-            if (File.Exists(Path.Combine(current.FullName, ".github", "workflows", "publish-realtime-media-nuget.yml")) &&
+            if (File.Exists(Path.Combine(current.FullName, ".github", "workflows", "pack-realtime-media-nuget.yml")) &&
                 File.Exists(Path.Combine(current.FullName, "dotnet", "HPD-AI", "manifest", "components.json")))
             {
                 return current.FullName;
