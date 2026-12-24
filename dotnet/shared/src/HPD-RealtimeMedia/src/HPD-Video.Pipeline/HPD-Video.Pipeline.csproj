@@ -3,7 +3,7 @@
   <PropertyGroup>
     <RootNamespace>HPD.Video.Pipeline</RootNamespace>
     <AssemblyName>HPD.Video.Pipeline</AssemblyName>
-    <IsPackable>false</IsPackable>
+    <IsPackable>true</IsPackable>
     <PackageId>HPD-Video.Pipeline</PackageId>
     <Description>The video pipeline of HPD realtime media: sending and receiving the video of a negotiated section over RTP, encoding what the bitrate carries, decoding only frames whose references were decoded, and repairing a lost picture with keyframes.</Description>
     <PackageTags>hpd;video;rtp;vp8;h264;realtime-media</PackageTags>

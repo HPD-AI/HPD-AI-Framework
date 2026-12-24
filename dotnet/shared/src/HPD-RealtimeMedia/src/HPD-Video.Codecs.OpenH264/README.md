@@ -3,7 +3,12 @@
 H.264 encoding and decoding for HPD realtime media: a binding to an OpenH264 library that the application supplies, through
 unmanaged function pointers (Native AOT compatible). **This package contains no OpenH264 binary, and HPD ships none.**
 VP8 (`HPD-Video.Codecs.Vpx`) is the default video codec; H.264 is opt-in.
-The package is not published yet: it ships with `VideoPipeline` (V-S4).
+
+## Install
+
+```bash
+dotnet add package HPD-Video.Codecs.OpenH264
+```
 
 ## Licence and patents
 

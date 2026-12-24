@@ -1088,6 +1088,16 @@
       "review_status": "unreviewed"
     },
     {
+      "project": "../shared/src/HPD-RealtimeMedia/src/HPD-Media.Rtp.Video.Sdp/HPD-Media.Rtp.Video.Sdp.csproj",
+      "candidate_role": "runtime-library-candidate",
+      "review_status": "unreviewed"
+    },
+    {
+      "project": "../shared/src/HPD-RealtimeMedia/src/HPD-Media.Rtp.Video/HPD-Media.Rtp.Video.csproj",
+      "candidate_role": "runtime-library-candidate",
+      "review_status": "unreviewed"
+    },
+    {
       "project": "../shared/src/HPD-RealtimeMedia/src/HPD-Media.Rtp/HPD-Media.Rtp.csproj",
       "candidate_role": "runtime-library-candidate",
       "review_status": "unreviewed"
@@ -1139,6 +1149,36 @@
     },
     {
       "project": "../shared/src/HPD-RealtimeMedia/src/HPD-RealtimeMedia.AspNetCore/HPD-RealtimeMedia.AspNetCore.csproj",
+      "candidate_role": "runtime-library-candidate",
+      "review_status": "unreviewed"
+    },
+    {
+      "project": "../shared/src/HPD-RealtimeMedia/src/HPD-Video.Codecs.OpenH264/HPD-Video.Codecs.OpenH264.csproj",
+      "candidate_role": "runtime-library-candidate",
+      "review_status": "unreviewed"
+    },
+    {
+      "project": "../shared/src/HPD-RealtimeMedia/src/HPD-Video.Codecs.Vpx.Native/HPD-Video.Codecs.Vpx.Native.csproj",
+      "candidate_role": "runtime-library-candidate",
+      "review_status": "unreviewed"
+    },
+    {
+      "project": "../shared/src/HPD-RealtimeMedia/src/HPD-Video.Codecs.Vpx/HPD-Video.Codecs.Vpx.csproj",
+      "candidate_role": "runtime-library-candidate",
+      "review_status": "unreviewed"
+    },
+    {
+      "project": "../shared/src/HPD-RealtimeMedia/src/HPD-Video.Codecs/HPD-Video.Codecs.csproj",
+      "candidate_role": "runtime-library-candidate",
+      "review_status": "unreviewed"
+    },
+    {
+      "project": "../shared/src/HPD-RealtimeMedia/src/HPD-Video.Pipeline/HPD-Video.Pipeline.csproj",
+      "candidate_role": "runtime-library-candidate",
+      "review_status": "unreviewed"
+    },
+    {
+      "project": "../shared/src/HPD-RealtimeMedia/src/HPD-Video.Primitives/HPD-Video.Primitives.csproj",
       "candidate_role": "runtime-library-candidate",
       "review_status": "unreviewed"
     },

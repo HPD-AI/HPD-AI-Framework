@@ -12,26 +12,126 @@ that has none does not exist: no thread, no loop, no stream.
 - Receiving: it reads an `RtpReceiver`, decodes on a thread of its own, delivers to `InboundVideo` or
   `InboundSink`, and asks the peer for a keyframe by itself while the picture needs one.
 
+## Install
+
+```bash
+dotnet add package HPD-Video.Pipeline
+dotnet add package HPD-Video.Codecs.Vpx
+dotnet add package HPD-Video.Codecs.Vpx.Native
+```
+
+The pipeline takes any `IVideoCodecFactory` and brings no codec of its own. `HPD-Video.Codecs.Vpx.Native` carries
+libvpx; without it, install libvpx 1.17 or set `LibVpxOptions.LibraryPath`.
+
+## Send and receive over an RtpTransport
+
+This program runs two transports on loopback UDP. One sends a picture as VP8, the other decodes it, and tells the
+sender what arrived (transport-cc), which is what the sender's bandwidth estimate rests on.
+
 ```csharp
-RtpSender sender = transport.AddSender(new RtpSenderInit { Kind = RtpMediaKind.Video });
-RtpReceiver receiver = transport.AddReceiver(new RtpReceiverInit { Kind = RtpMediaKind.Video });
-transport.Apply(map.CreateTransportParameters(sender, receiver));
-await using VideoPipeline pipeline = VideoPipeline.Start(new VideoPipelineOptions
+using System.Net;
+using System.Net.Sockets;
+using HPD.Media.RtpTransport;
+using HPD.Media.Sdp;
+using HPD.Media.Transport;
+using HPD.Video.Codecs;
+using HPD.Video.Codecs.Vpx;
+using HPD.Video.Pipeline;
+using HPD.Video.Primitives;
+
+if (!LibVpxProviderFactory.TryCreate(new LibVpxOptions(), out LibVpxProviderFactory? library, out string? error))
 {
-    Sender = sender,
-    Receiver = receiver,
-    MediaMap = map,
-    Codecs = codecs,
-    Playout = VideoPlayout.Smoothed,   // Immediate, the default, holds nothing back.
+    throw new InvalidOperationException(error);
+}
+
+using LibVpxProviderFactory libvpx = library;
+var codecs = new VpxCodecFactory(libvpx);
+
+var left = new Socket(AddressFamily.InterNetwork, SocketType.Dgram, ProtocolType.Udp);
+var right = new Socket(AddressFamily.InterNetwork, SocketType.Dgram, ProtocolType.Udp);
+left.Bind(new IPEndPoint(IPAddress.Loopback, 0));
+right.Bind(new IPEndPoint(IPAddress.Loopback, 0));
+await using var leftPath = new UdpDatagramPath(left, (IPEndPoint)right.LocalEndPoint!);
+await using var rightPath = new UdpDatagramPath(right, (IPEndPoint)left.LocalEndPoint!);
+
+// What both sides negotiated. Both use the same list here, so it serves as the local and the remote one.
+var side = new RtpVideoMediaMapSide
+{
+    Codecs =
+    [
+        new RtpCodecParameters
+        {
+            PayloadType = 96,
+            MimeType = "video/VP8",
+            ClockRate = 90000,
+            RtcpFeedback = [RtpRtcpFeedback.Nack, RtpRtcpFeedback.PictureLossIndication, RtpRtcpFeedback.TransportCc]
+        }
+    ]
+};
+if (RtpVideoMediaMap.TryCreate(side, side, RtpVideoNegotiationRole.Offerer, SdpMediaDirection.SendRecv, mid: null,
+        mediaGeneration: 1, previous: null, out RtpVideoMediaMap? map, out string? reason) != RtpVideoMediaMapStatus.Success)
+{
+    throw new InvalidOperationException(reason);
+}
+
+await using RtpTransport sending = RtpTransport.Create(new RtpTransportOptions { Path = leftPath, Keying = RtpKeying.None });
+await using RtpTransport receiving = RtpTransport.Create(new RtpTransportOptions { Path = rightPath, Keying = RtpKeying.None });
+
+// The transport-wide sequence number that transport-cc feedback reports on.
+RtpHeaderExtension[] extensions =
+[
+    new RtpHeaderExtension { Id = 1, Uri = RtpHeaderExtension.TransportSequenceNumberUri }
+];
+
+RtpSender sender = sending.AddSender(new RtpSenderInit { Kind = RtpMediaKind.Video });
+sending.Apply(map!.CreateTransportParameters(sender, receiver: null) with { HeaderExtensions = extensions });
+RtpReceiver receiver = receiving.AddReceiver(new RtpReceiverInit { Kind = RtpMediaKind.Video });
+receiving.Apply(map.CreateTransportParameters(sender: null, receiver) with { HeaderExtensions = extensions });
+
+await using VideoPipeline send = VideoPipeline.Start(new VideoPipelineOptions { Sender = sender, MediaMap = map, Codecs = codecs });
+await using VideoPipeline receive = VideoPipeline.Start(new VideoPipelineOptions { Receiver = receiver, MediaMap = map, Codecs = codecs });
+
+// A grey 320 x 180 I420 picture. The sink copies it, so one buffer serves every write.
+var format = new VideoFrameFormat { PixelFormat = VideoPixelFormat.I420, Width = 320, Height = 180 };
+var pixels = new byte[format.ByteLength];
+pixels.AsSpan().Fill(128);
+VideoFrame picture = VideoFrame.CreateContiguous(format, pixels);
+
+using var done = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+Task camera = Task.Run(async () =>
+{
+    while (!done.IsCancellationRequested)
+    {
+        send.OutboundVideo!.TryWrite(picture);
+        await Task.Delay(33);
+    }
 });
 
-pipeline.OutboundVideo!.TryWrite(frame);
-OwnedVideoFrame? received = await pipeline.InboundVideo!.ReadAsync(cancellationToken);
+if (await receive.InboundVideo!.ReadAsync(done.Token) is { } received)
+{
+    using (received)
+    {
+        Console.WriteLine($"received {received.Frame.Format.Width}x{received.Frame.Format.Height}");
+    }
+}
+
+await Task.Delay(1000, done.Token);
+Console.WriteLine($"feedback {sending.Statistics.FeedbackPacketsReceived > 0}, {sending.Bandwidth.FeedbackMechanism}");
+Console.WriteLine($"encoded {send.Statistics.Send!.FramesEncoded}, decoded {receive.Statistics.Receive!.FramesDecoded}");
+done.Cancel();
+await camera;
 ```
+
+`RtpKeying.None` is plain RTP. A peer connection does not carry video, so the application supplies the transport's
+path and keys. One pipeline may both send and receive: set `Sender` and `Receiver`. `Playout` is
+`VideoPlayout.Immediate` by default, which holds nothing back; `VideoPlayout.Smoothed` releases frames at their pace.
+
+Calls carry no video: not browser or LiveKit calls, and not SIP calls. There is no simulcast, scalable video coding or
+receive-side bandwidth estimation.
 
 Disposing `OutboundVideo` ends sending and leaves receiving on. Disposing the pipeline ends both;
 it disposes neither the sender, the receiver nor their transport. `Statistics` has a `Send` and a
-`Receive` part, each null when the pipeline has not that direction.
+`Receive` part, each null when the pipeline does not have that direction.
 
 - `VideoPipeline`: the threads, the receive loop, playout, keyframe requests, statistics and the
   `hpd.video.*` metrics of the `HPD.RealtimeMedia` meter. Log event ids 7200-7299.

@@ -3,6 +3,12 @@
 Video codec contracts for HPD realtime media, and the H.264 bitstream helpers the codecs and payload
 formats share. The codecs themselves are in separate packages.
 
+## Install
+
+```bash
+dotnet add package HPD-Video.Codecs
+```
+
 ## Contracts
 
 - `IVideoEncoder`, `IVideoDecoder`, `IVideoCodecFactory` and `VideoCodecSet`. Operations return a
@@ -18,5 +24,3 @@ formats share. The codecs themselves are in separate packages.
 
 `H264SliceHeader.TryParse` reads `first_mb_in_slice`, the slice type and the PPS id of a slice or IDR slice. It takes
 the NAL header byte and the bytes after it, and a leading part of them is enough, such as a first FU-A fragment.
-
-The package is not published yet: it ships with `VideoPipeline` (V-S4).

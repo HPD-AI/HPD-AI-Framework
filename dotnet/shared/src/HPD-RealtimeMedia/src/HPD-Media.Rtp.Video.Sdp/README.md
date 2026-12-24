@@ -1,7 +1,13 @@
 # HPD-Media.Rtp.Video.Sdp
 
 SDP rules of the VP8 and H.264 payload formats for HPD realtime media: the formats HPD offers, how fmtp is matched and
-answered, and what a peer's fmtp limits. The package is not published yet: it ships with `VideoPipeline` (V-S4).
+answered, and what a peer's fmtp limits.
+
+## Install
+
+```bash
+dotnet add package HPD-Media.Rtp.Video.Sdp
+```
 
 ## Use
 

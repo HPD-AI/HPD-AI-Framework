@@ -4,13 +4,12 @@
     libvpx built from the pinned upstream release, one shared library per RID under
     runtimes/<rid>/native. Stage the libraries into obj/VpxPack with pack/prepare-libvpx.cs before
     building or packing; README.md has the command. Each platform stages its own RIDs (macOS stages
-    both macOS RIDs). Packing fails until every RID in VpxRequiredRuntimes is staged. The project is
-    not packable until HPD-Video.Codecs.Vpx has a consumer (design V-S3 section 2).
+    both macOS RIDs). Packing fails until every RID in VpxRequiredRuntimes is staged.
   -->
   <PropertyGroup>
     <RootNamespace>HPD.Video.Codecs.Vpx.Native</RootNamespace>
     <AssemblyName>HPD.Video.Codecs.Vpx.Native</AssemblyName>
-    <IsPackable>false</IsPackable>
+    <IsPackable>true</IsPackable>
     <PackageId>HPD-Video.Codecs.Vpx.Native</PackageId>
     <Description>libvpx 1.17.0 built from the pinned upstream source for HPD-Video.Codecs.Vpx, one shared library per runtime identifier.</Description>
     <PackageTags>hpd;video;codec;vp8;libvpx;native;realtime-media</PackageTags>

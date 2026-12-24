@@ -3,7 +3,7 @@
   <PropertyGroup>
     <RootNamespace>HPD.Video.Codecs.Vpx</RootNamespace>
     <AssemblyName>HPD.Video.Codecs.Vpx</AssemblyName>
-    <IsPackable>false</IsPackable>
+    <IsPackable>true</IsPackable>
     <PackageId>HPD-Video.Codecs.Vpx</PackageId>
     <Description>VP8 encoder and decoder over libvpx for HPD realtime media infrastructure.</Description>
     <PackageTags>hpd;video;codec;vp8;libvpx;realtime-media</PackageTags>

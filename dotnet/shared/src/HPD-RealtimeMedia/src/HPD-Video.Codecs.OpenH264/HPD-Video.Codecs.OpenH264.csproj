@@ -3,7 +3,7 @@
   <PropertyGroup>
     <RootNamespace>HPD.Video.Codecs.OpenH264</RootNamespace>
     <AssemblyName>HPD.Video.Codecs.OpenH264</AssemblyName>
-    <IsPackable>false</IsPackable>
+    <IsPackable>true</IsPackable>
     <PackageId>HPD-Video.Codecs.OpenH264</PackageId>
     <Description>H.264 encoder and decoder binding over an OpenH264 library the application supplies, for HPD realtime media infrastructure.</Description>
     <PackageTags>hpd;video;codec;h264;openh264;realtime-media</PackageTags>
