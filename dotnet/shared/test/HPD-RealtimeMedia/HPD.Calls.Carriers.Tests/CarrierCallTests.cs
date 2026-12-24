@@ -5,6 +5,7 @@ using System.Net.WebSockets;
 using HPD.Calls;
 using HPD.Audio.Codecs;
 using HPD.Audio.Primitives;
+using HPD.Media.TestSupport;
 using Xunit.Abstractions;
 
 namespace HPD.Calls.Carriers.Tests;
@@ -195,6 +196,7 @@ public sealed class CarrierCallTests(ITestOutputHelper output)
     public async Task HundredFramesWrittenAtOnce_LeaveOneFrameDurationApart()
     {
         await using CallHarness harness = await CallHarness.StartAsync();
+        await using var machine = new StallMonitor();
         IAudioSink sink = harness.Call.Audio.Outbound!;
         short[] tone = TestAudio.Tone(160 * 100);
         for (int i = 0; i < 100; i++)
@@ -214,15 +216,21 @@ public sealed class CarrierCallTests(ITestOutputHelper output)
 
         double mean = intervals.Average();
         double within = intervals.Count(interval => Math.Abs(interval - 20) <= 6) / (double)intervals.Count;
-        output.WriteLine($"Mean interval {mean:F2} ms, {within:P1} within 20 +- 6 ms, max {intervals.Max():F1} ms, min {intervals.Min():F1} ms.");
+        output.WriteLine($"Mean interval {mean:F2} ms, {within:P1} within 20 +- 6 ms, max {intervals.Max():F1} ms, min {intervals.Min():F1} ms; {machine}.");
         output.WriteLine(string.Join(" ", intervals.Select(interval => interval.ToString("F1"))));
-        Assert.InRange(mean, 19, 21);
+
+        // While the machine stands still nothing is sent; afterwards the sink makes up at most the carrier's lead.
+        Assert.InRange(mean, 19, 21 + (machine.Total.TotalMilliseconds / intervals.Count));
 
         // How far each frame lands from its slot is the OS timer's wake-up lateness (under 1 ms to a few ms on Linux, up to
         // 10 ms on a coalescing macOS VM), so the share of intervals within +-6 ms depends on the machine. The sink guarantees the
         // rate (the mean), no frames sent back to back to make up a late wake-up, and no slot missed.
-        Assert.True(intervals.Count(interval => interval < 5) <= 2, $"{intervals.Count(interval => interval < 5)} frames left back to back.");
-        Assert.True(intervals.Max() < 60, $"An interval of {intervals.Max():F1} ms.");
+        int backToBack = intervals.Count(interval => interval < 5);
+        Assert.True(backToBack <= 2 + (machine.Count * lead), $"{backToBack} frames left back to back; {machine}.");
+
+        // A frame may be late by as long as the machine stood still, and by no more.
+        double latest = 60 + machine.Longest.TotalMilliseconds;
+        Assert.True(intervals.Max() < latest, $"An interval of {intervals.Max():F1} ms; {machine}.");
         for (int i = 0; i < 100; i++)
         {
             Assert.Equal(160, harness.Peer.Length(i));
