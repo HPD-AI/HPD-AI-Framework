@@ -14,7 +14,7 @@ public sealed class RealtimeMediaDependencyDagTests
         {
             ["HPD.Buffers"] = [],
             ["HPD.Audio.Primitives"] = ["HPD.Buffers"],
-            ["HPD.Calls"] = ["HPD.Audio.Primitives", "HPD.Audio.Resampling"],
+            ["HPD.Calls"] = ["HPD.Audio.Primitives", "HPD.Audio.Resampling", "HPD.Video.Primitives"],
             ["HPD.Audio.Bridging"] = ["HPD.Calls", "HPD.Audio.Primitives", "HPD.Audio.Resampling"],
             ["HPD.Audio.Codecs"] = ["HPD.Audio.Primitives", "HPD.Buffers"],
             ["HPD.Audio.Codecs.G711"] = ["HPD.Audio.Codecs", "HPD.Audio.Primitives", "HPD.Media.Diagnostics"],
@@ -138,7 +138,10 @@ public sealed class RealtimeMediaDependencyDagTests
         AssertNoTransitiveReference(projects, "HPD.Audio.Codecs.Opus", name => name.StartsWith("HPD.Media.", StringComparison.Ordinal));
         AssertNoTransitiveReference(projects, "HPD.Audio.Resampling", name => name is not ("HPD.Audio.Primitives" or "HPD.Buffers"));
         // The call model knows no media project, no codec and no transport (design section 9, replacing the old Audio.Calls rule).
-        AssertNoTransitiveReference(projects, "HPD.Calls", name => name.StartsWith("HPD.Media.", StringComparison.Ordinal) || name.StartsWith("HPD.Audio.Codecs", StringComparison.Ordinal));
+        // Of video it knows the frames only (V-S5 design section 2.5).
+        AssertNoTransitiveReference(projects, "HPD.Calls", name =>
+            name.StartsWith("HPD.Media.", StringComparison.Ordinal) || name.StartsWith("HPD.Audio.Codecs", StringComparison.Ordinal) ||
+            name.StartsWith("HPD.Video.", StringComparison.Ordinal) && name != "HPD.Video.Primitives");
         AssertNoTransitiveReference(projects, "HPD.Calls.Carriers", name => (name.StartsWith("HPD.Media.", StringComparison.Ordinal) && name != "HPD.Media.Diagnostics") || name.StartsWith("HPD.Audio.Codecs.Opus", StringComparison.Ordinal) || name.StartsWith("HPD.Calls.Carriers.", StringComparison.Ordinal) || name is "HPD.Audio.Rtp" or "HPD.Calls.Rtp" or "HPD.Calls.WebRTC" or "HPD.Audio.Bridging");
         HashSet<string> carrierClosure = [.. GetTransitiveRealtimeReferences(projects, "HPD.Calls.Carriers"), "HPD.Calls.Carriers"];
         foreach (string provider in projects.Keys.Where(name => name.StartsWith("HPD.Calls.Carriers.", StringComparison.Ordinal)))
@@ -225,7 +228,8 @@ public sealed class RealtimeMediaDependencyDagTests
             AssertNoTransitiveReference(projects, project, name => name.StartsWith("HPD.Media.", StringComparison.Ordinal));
         }
 
-        // Audio and video never reach each other.
+        // Video never reaches audio. Audio reaches no video but the frames, which the call model it is built on carries
+        // (V-S5 design section 2.5).
         foreach (string project in projects.Keys.Where(name => name.StartsWith("HPD.Video.", StringComparison.Ordinal)))
         {
             AssertNoTransitiveReference(projects, project, name => name.StartsWith("HPD.Audio.", StringComparison.Ordinal));
@@ -233,7 +237,8 @@ public sealed class RealtimeMediaDependencyDagTests
 
         foreach (string project in projects.Keys.Where(name => name.StartsWith("HPD.Audio.", StringComparison.Ordinal)))
         {
-            AssertNoTransitiveReference(projects, project, name => name.StartsWith("HPD.Video.", StringComparison.Ordinal));
+            AssertNoTransitiveReference(projects, project, name =>
+                name.StartsWith("HPD.Video.", StringComparison.Ordinal) && name != "HPD.Video.Primitives");
         }
     }
 

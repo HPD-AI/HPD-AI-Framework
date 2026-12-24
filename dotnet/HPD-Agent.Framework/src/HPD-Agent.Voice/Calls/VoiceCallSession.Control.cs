@@ -45,7 +45,7 @@ internal sealed partial class VoiceCallSession
     public bool CanTransfer => _call is SipCall && _call.State == CallState.Connected;
 
     public bool CanBridge =>
-        _call.State == CallState.Connected && _call.Audio.CanReceive && _call.Audio.CanSend && _feature.CanDial;
+        _call.State == CallState.Connected && _call.Audio.State is { CanReceive: true, CanSend: true } && _feature.CanDial;
 
     public bool IsBridged => Volatile.Read(ref _bridge) is not null;
 
@@ -92,7 +92,7 @@ internal sealed partial class VoiceCallSession
             throw new NotSupportedException(
                 "The runtime cannot place calls, so it cannot bridge: add a SIP route with AddSipCalls, set " +
                 "VoiceOptions.Dialer, or host the calls in ASP.NET with AddVoiceCalls and a route that dials.");
-        if (!_call.Audio.CanReceive || !_call.Audio.CanSend)
+        if (_call.Audio.State is not { CanReceive: true, CanSend: true })
             throw new NotSupportedException($"Call {_call.Id} does not carry audio both ways, so it cannot be bridged.");
         if (Interlocked.CompareExchange(ref _bridging, 1, 0) != 0)
             throw new InvalidOperationException($"Call {_call.Id} is bridged already.");

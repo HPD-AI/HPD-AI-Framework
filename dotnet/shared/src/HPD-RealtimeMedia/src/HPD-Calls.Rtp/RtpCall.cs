@@ -225,6 +225,16 @@ public abstract class RtpCall : Call
     private AudioPipeline? pipeline;
     private RtpTransport? transport;
 
+    // The pipeline and transport whose counters the statistics read, kept after a detach, and the sums of those replaced:
+    // counters never go back during a call.
+    private readonly Lock counters = new();
+    private AudioPipeline? countedPipeline;
+    private RtpTransport? countedTransport;
+    private long retiredReceived;
+    private long retiredDropped;
+    private long retiredLost;
+    private long retiredRefused;
+
     /// <summary>Initializes the call.</summary>
     /// <param name="id">The call id.</param>
     /// <param name="direction">Which side placed the call.</param>
@@ -263,33 +273,54 @@ public abstract class RtpCall : Call
     public RtpTransport? Transport => Volatile.Read(ref transport);
 
     /// <inheritdoc />
-    public override CallStatistics Statistics => new(Pipeline?.RoundTripTime);
+    public override CallStatistics Statistics
+    {
+        get
+        {
+            // The estimate is a measurement only once congestion feedback has arrived; the target before is the start rate.
+            RtpBandwidthEstimate? estimate = Transport?.Bandwidth;
+            long refused;
+            lock (counters)
+            {
+                refused = retiredRefused + Refused(countedTransport);
+            }
+
+            return new CallStatistics
+            {
+                RoundTripTime = Pipeline?.RoundTripTime,
+                TargetBitrate = estimate?.TargetBitrate,
+                AvailableBitrate = estimate is { State: not BandwidthState.NoFeedback } measured ? measured.TargetBitrate : null,
+                RefusedPackets = refused
+            };
+        }
+    }
 
     /// <inheritdoc />
+    /// <remarks>The counters add up every audio pipeline of the call, including pipelines a renegotiation replaced.</remarks>
     protected override AudioStatistics ReadAudioStatistics()
     {
-        if (Pipeline is not { } running)
+        lock (counters)
         {
-            return default;
+            return new AudioStatistics
+            {
+                ReceivedPackets = retiredReceived + (countedPipeline?.ReceivedRtpPackets ?? 0),
+                DroppedPackets = retiredDropped + (countedPipeline?.DroppedRtpPackets ?? 0),
+                LostPackets = retiredLost + (countedPipeline?.LostRtpPackets ?? 0)
+            };
+        }
+    }
+
+    // Packets the transport refused before a receiver got them: failed authentication, an address latching does not take
+    // media from, no section for the payload type or SSRC.
+    private static long Refused(RtpTransport? carrying)
+    {
+        if (carrying is null)
+        {
+            return 0;
         }
 
-        // Packets the transport refused before a receiver got them (failed authentication, an address latching does not take
-        // media from, no section for the payload type or SSRC) are drops of the call's media too.
-        long dropped = running.DroppedRtpPackets;
-        long? available = null;
-        long? target = null;
-        if (Transport is { } carrying)
-        {
-            RtpTransportStatistics statistics = carrying.Statistics;
-            dropped += statistics.DroppedRtpPackets + statistics.RejectedSrtpPackets + statistics.DroppedUnknownSsrcPackets;
-
-            // The estimate is a measurement only once congestion feedback has arrived; the target before is the start rate.
-            RtpBandwidthEstimate estimate = carrying.Bandwidth;
-            target = estimate.TargetBitrate;
-            available = estimate.State == BandwidthState.NoFeedback ? null : estimate.TargetBitrate;
-        }
-
-        return new AudioStatistics(running.ReceivedRtpPackets, dropped, running.LostRtpPackets, available, target);
+        RtpTransportStatistics statistics = carrying.Statistics;
+        return statistics.DroppedRtpPackets + statistics.RejectedSrtpPackets + statistics.DroppedUnknownSsrcPackets;
     }
 
     /// <summary>Gets a value indicating whether the running pipeline can send DTMF (<see cref="AudioPipeline.CanSendDtmf"/>).</summary>
@@ -297,8 +328,8 @@ public abstract class RtpCall : Call
 
     /// <summary>
     /// Gets the sink to pass as <see cref="AudioPipelineOptions.InboundAudioSink"/>: <see cref="CallAudio.Inbound"/>'s
-    /// sink, through the in-band DTMF detector when <see cref="CallAudioOptions.DetectInBandDtmf"/> is on. Null when the
-    /// call does not receive. Read it after the audio endpoints exist.
+    /// sink, through the in-band DTMF detector when <see cref="CallAudioOptions.DetectInBandDtmf"/> is on. It takes nothing
+    /// while the call does not receive. Null before the audio endpoints exist.
     /// </summary>
     /// <remarks>
     /// The same sink serves every pipeline of the call, one pipeline at a time, including a replacement pipeline that
@@ -443,6 +474,23 @@ public abstract class RtpCall : Call
     {
         ArgumentNullException.ThrowIfNull(running);
         IAudioSink? target = AdaptOutbound(running.OutboundAudio);
+        lock (counters)
+        {
+            if (countedPipeline is { } previous && !ReferenceEquals(previous, running))
+            {
+                retiredReceived += previous.ReceivedRtpPackets;
+                retiredDropped += previous.DroppedRtpPackets;
+                retiredLost += previous.LostRtpPackets;
+            }
+
+            countedPipeline = running;
+            if (carrying is not null && !ReferenceEquals(countedTransport, carrying))
+            {
+                retiredRefused += Refused(countedTransport);
+                countedTransport = carrying;
+            }
+        }
+
         Volatile.Write(ref transport, carrying);
         Volatile.Write(ref pipeline, running);
 

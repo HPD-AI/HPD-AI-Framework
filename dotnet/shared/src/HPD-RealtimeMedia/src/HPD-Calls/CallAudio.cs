@@ -16,8 +16,13 @@ namespace HPD.Calls;
 /// <remarks>
 /// <para>
 /// Inbound audio arrives once media flows, and outbound frames are dropped until the call kind opens its outbound path: on
-/// connect, or earlier for early media the call kind starts on purpose. A direction the call does not carry
-/// (<see cref="CanReceive"/>, <see cref="CanSend"/>) has an endpoint that is completed: reads end and writes are dropped.
+/// connect, or earlier for early media the call kind starts on purpose.
+/// </para>
+/// <para>
+/// Directions come and go during a call (<see cref="State"/>, <see cref="ReadStatesAsync"/>); the endpoints stay, and end
+/// only with the call. While the call does not receive, the frames that waited are dropped and a reader waits; the first
+/// frame after it returns has <see cref="AudioFrameFlags.Discontinuity"/>. While the call does not send, what is written is
+/// dropped, and <see cref="Playback"/> stands still.
 /// </para>
 /// <para>
 /// <see cref="ReadAsync"/> reads the inbound audio until the call ends, and <see cref="PlayAsync(IAudioSource, CancellationToken)"/>
@@ -39,32 +44,38 @@ public sealed partial class CallAudio
     private volatile bool endpointsCreated;
     private volatile bool canReceive;
     private volatile bool canSend;
+    private volatile bool discontinuity;
+    private int sendStops;
+    private readonly StateBroadcast<CallAudioState> states;
 
     internal CallAudio(Call call, CallOptions options)
     {
         this.call = call;
         this.options = options;
+        states = new StateBroadcast<CallAudioState>(call, default);
     }
 
     /// <summary>
-    /// Gets decoded audio from the peer. It is a source that is already completed when the call does not receive
-    /// (<see cref="CanReceive"/>) or when <see cref="CallAudioOptions.InboundAudioSink"/> receives the frames instead.
+    /// Gets decoded audio from the peer; it ends when the call ends. It is a source that is already completed when
+    /// <see cref="CallAudioOptions.InboundAudioSink"/> receives the frames instead.
     /// </summary>
     /// <exception cref="InvalidOperationException">The call kind has not created its audio endpoints; every call kind creates them before the call is admitted.</exception>
     public IAudioSource Inbound => Volatile.Read(ref inboundSource) ?? throw NoEndpoints();
 
     /// <summary>
-    /// Gets the sink for audio to send, in the call's format (<see cref="IAudioSink.PreferredFormat"/>). When the call does
-    /// not send (<see cref="CanSend"/>) it is completed and drops what is written.
+    /// Gets the sink for audio to send, in the call's format (<see cref="IAudioSink.PreferredFormat"/>). It stays open until
+    /// the call ends; while the call does not send (<see cref="State"/>) what is written is dropped.
     /// </summary>
     /// <exception cref="InvalidOperationException">The call kind has not created its audio endpoints; every call kind creates them before the call is admitted.</exception>
     public IAudioSink Outbound => Volatile.Read(ref outbound) ?? throw NoEndpoints();
 
-    /// <summary>Gets a value indicating whether the call receives audio from the peer, as negotiated.</summary>
-    public bool CanReceive => canReceive;
+    /// <summary>Gets which audio directions run now, as negotiated; both false before the call kind creates its endpoints.</summary>
+    public CallAudioState State => states.Current;
 
-    /// <summary>Gets a value indicating whether the call sends audio to the peer, as negotiated.</summary>
-    public bool CanSend => canSend;
+    /// <summary>Reads the state, starting with the current one, until the call closes. Any number of readers may read at once.</summary>
+    /// <param name="cancellationToken">Stops reading. When it fires because the call ended, the enumeration ends without an exception.</param>
+    public IAsyncEnumerable<CallAudioState> ReadStatesAsync(CancellationToken cancellationToken = default) =>
+        states.ReadAsync(cancellationToken);
 
     /// <summary>Gets the audio counters.</summary>
     public AudioStatistics Statistics => call.ReadAudioStatisticsInternal();
@@ -162,31 +173,26 @@ public sealed partial class CallAudio
             endpointFormat = pcm;
             this.canReceive = canReceive;
             this.canSend = canSend;
-            if (canReceive && options.Audio.InboundAudioSink is { } direct)
+            if (options.Audio.InboundAudioSink is { } direct)
             {
-                Volatile.Write(ref inboundSink, direct);
+                Volatile.Write(ref inboundSink, new ReceivingSink(this, direct));
                 Volatile.Write(ref inboundSource, new CompletedAudioSource(pcm));
-            }
-            else if (canReceive)
-            {
-                inboundPipe = new BoundedAudioFramePipe(pcm, options.Audio.InboundFrameCapacity);
-                Volatile.Write(ref inboundSink, new CopyingSink(inboundPipe));
-                Volatile.Write(ref inboundSource, inboundPipe);
             }
             else
             {
-                Volatile.Write(ref inboundSource, new CompletedAudioSource(pcm));
+                inboundPipe = new BoundedAudioFramePipe(pcm, options.Audio.InboundFrameCapacity);
+                Volatile.Write(ref inboundSink, new ReceivingSink(this, new CopyingSink(inboundPipe)));
+                Volatile.Write(ref inboundSource, inboundPipe);
             }
 
-            Volatile.Write(ref outbound, new OutboundProxy(this, pcm, discard: !canSend));
+            Volatile.Write(ref outbound, new OutboundProxy(this, pcm, canSend));
             endpointsCreated = true;
+            states.Set(new CallAudioState { CanReceive = canReceive, CanSend = canSend });
         }
     }
 
-    internal void Restrict(bool canReceive, bool canSend)
+    internal void SetDirections(bool receive, bool send)
     {
-        BoundedAudioFramePipe? stopInbound = null;
-        OutboundProxy? stopOutbound = null;
         lock (endpointGate)
         {
             if (!endpointsCreated)
@@ -194,26 +200,33 @@ public sealed partial class CallAudio
                 throw new InvalidOperationException("The call's audio endpoints do not exist yet.");
             }
 
-            if (!canReceive && this.canReceive)
+            if (receive != canReceive)
             {
-                this.canReceive = false;
-                Volatile.Write(ref inboundSink, null);
-                stopInbound = inboundPipe;
+                canReceive = receive;
+                if (!receive)
+                {
+                    discontinuity = true;
+
+                    // What waited is from before the peer stopped; a waiting reader goes on waiting.
+                    while (inboundPipe?.TryRead(out _) == true)
+                    {
+                    }
+                }
             }
 
-            if (!canSend && this.canSend)
+            if (send != canSend)
             {
-                this.canSend = false;
-                stopOutbound = outbound;
+                canSend = send;
+                if (!send)
+                {
+                    Interlocked.Increment(ref sendStops);
+                }
+
+                outbound!.SetSending(send);
             }
-        }
 
-        if (stopInbound is not null)
-        {
-            _ = stopInbound.CompleteAsync().AsTask().ContinueWith(static task => _ = task.Exception, TaskScheduler.Default);
+            states.Set(new CallAudioState { CanReceive = receive, CanSend = send });
         }
-
-        stopOutbound?.Discard();
     }
 
     internal void AttachOutbound(IAudioSink? sink, IAudioPlaybackTracker? tracker) =>
@@ -234,10 +247,43 @@ public sealed partial class CallAudio
         {
             await outbound.CompleteAsync().ConfigureAwait(false);
         }
+
+        states.Complete();
     }
 
     private static InvalidOperationException NoEndpoints() =>
         new("The call kind has not created its audio endpoints; a call kind creates them before the call is admitted.");
+
+    /// <summary>Passes decoded views on while the call receives, marking the first after a time off.</summary>
+    private sealed class ReceivingSink(CallAudio owner, IAudioFrameViewSink inner) : IAudioFrameViewSink
+    {
+        public bool TryWrite(in AudioFrameView frame)
+        {
+            // Under the gate, so that no frame follows the drain of a direction that went off.
+            lock (owner.endpointGate)
+            {
+                if (!owner.canReceive)
+                {
+                    return false;
+                }
+
+                if (!owner.discontinuity)
+                {
+                    return inner.TryWrite(frame);
+                }
+
+                bool taken = inner.TryWrite(new AudioFrameView(
+                    frame.Data, frame.Format, frame.SamplesPerChannel, frame.SequenceNumber, frame.CaptureTime, frame.ObservedAt,
+                    frame.RecoveryKind, frame.Flags | AudioFrameFlags.Discontinuity));
+                if (taken)
+                {
+                    owner.discontinuity = false;
+                }
+
+                return taken;
+            }
+        }
+    }
 
     /// <summary>Copies decoded views into the call's inbound pipe.</summary>
     private sealed class CopyingSink(BoundedAudioFramePipe pipe) : IAudioFrameViewSink
@@ -276,8 +322,8 @@ public sealed partial class CallAudio
     private const int MaxCatchUpFrames = 10;
 
     /// <summary>
-    /// Reads the peer's audio (<see cref="Inbound"/>) until the call's inbound side completes: when the call ends, or at
-    /// once when the call does not receive (<see cref="CanReceive"/>). Each frame is valid until the next
+    /// Reads the peer's audio (<see cref="Inbound"/>) until the call ends; while the call does not receive
+    /// (<see cref="State"/>) it waits. Each frame is valid until the next
     /// <see cref="IAsyncEnumerator{T}.MoveNextAsync"/>. One reader at a time.
     /// </summary>
     /// <param name="cancellationToken">
@@ -358,6 +404,10 @@ public sealed partial class CallAudio
     /// by then; what was queued still plays unless cleared).
     /// </para>
     /// <para>
+    /// When the call stops sending while it plays, the playback goes on in real time, unheard. <see cref="AudioPlayback.Played"/>
+    /// counts only what was sent, so it stands still, and the result reports the same.
+    /// </para>
+    /// <para>
     /// Playback rents its buffers and allocates nothing per frame once it runs. It writes each frame from one reused
     /// buffer, so it relies on the outbound path copying a frame before <see cref="IAudioSink.WriteAsync"/> returns, as
     /// every call kind's outbound path does.
@@ -368,7 +418,7 @@ public sealed partial class CallAudio
     /// <exception cref="ArgumentNullException"><paramref name="source"/> is null.</exception>
     /// <exception cref="NotSupportedException">The source's format cannot be converted to the call's.</exception>
     /// <exception cref="CallException">
-    /// The call ended before the playback started, or the call does not send audio (<see cref="CanSend"/>); the
+    /// The call ended before the playback started, or the call does not send audio (<see cref="State"/>); the
     /// reason is <see cref="CallFailure.InvalidState"/>.
     /// </exception>
     public Task<AudioPlaybackResult> PlayAsync(IAudioSource source, CancellationToken cancellationToken = default)
@@ -388,7 +438,7 @@ public sealed partial class CallAudio
     /// <exception cref="ArgumentException"><paramref name="samples"/> does not hold whole sample frames of <paramref name="format"/>.</exception>
     /// <exception cref="NotSupportedException"><paramref name="format"/> cannot be converted to the call's.</exception>
     /// <exception cref="CallException">
-    /// The call ended before the playback started, or the call does not send audio (<see cref="CanSend"/>); the
+    /// The call ended before the playback started, or the call does not send audio (<see cref="State"/>); the
     /// reason is <see cref="CallFailure.InvalidState"/>.
     /// </exception>
     public Task<AudioPlaybackResult> PlayAsync(ReadOnlyMemory<short> samples, AudioFormat format, CancellationToken cancellationToken = default)
@@ -412,9 +462,9 @@ public sealed partial class CallAudio
             throw new CallException(CallFailure.InvalidState, "The call has ended; there is nobody to play to.");
         }
 
-        if (!CanSend)
+        if (!canSend)
         {
-            throw new CallException(CallFailure.InvalidState, "The call does not send audio (CanSend is false).");
+            throw new CallException(CallFailure.InvalidState, "The call does not send audio (State.CanSend is false).");
         }
 
         return sink;
@@ -430,6 +480,7 @@ public sealed partial class CallAudio
         CancellationToken token = run.Token;
         TimeSpan start = playback.Written;
         run.StartTicks = start.Ticks;
+        int stopsAtStart = Volatile.Read(ref sendStops);
         try
         {
             using var converter = new PlaybackConverter(output);
@@ -571,7 +622,9 @@ public sealed partial class CallAudio
                 return await ClearedAsync(run, start).ConfigureAwait(false);
             }
 
-            return new AudioPlaybackResult(TimeSpan.FromTicks(run.WrittenTicks), AudioPlaybackOutcome.Completed);
+            // All of it played, unless the call stopped sending meanwhile: then only what was sent.
+            bool allSent = canSend && stopsAtStart == Volatile.Read(ref sendStops);
+            return new AudioPlaybackResult(allSent ? TimeSpan.FromTicks(run.WrittenTicks) : PlayedSince(start, run), AudioPlaybackOutcome.Completed);
         }
         catch (OperationCanceledException) when (run.Cleared)
         {
@@ -962,78 +1015,96 @@ public sealed partial class CallAudio
     /// Queue reporting, clearing, and backpressure come from the attached sink; the playback timeline comes from the
     /// sink's tracker, or from the frames handed to a sink that tracks none.
     /// </summary>
-    private sealed class OutboundProxy(CallAudio owner, AudioFormat format, bool discard) : IClearableAudioSink
+    private sealed class OutboundProxy(CallAudio owner, AudioFormat format, bool send) : IClearableAudioSink
     {
         private readonly object attachGate = new();
+        private IAudioSink? routeSink;
+        private IAudioPlaybackTracker? routeTracker;
+        private bool sending = send;
         private IAudioSink? target;
         private ForwardedPlaybackTracker? forwarded;
         private volatile bool open;
         private volatile bool completed;
         private volatile bool disposed;
-        private volatile bool discarding = discard;
 
         public AudioFormat? PreferredFormat => format;
 
-        public AudioSinkState State => disposed ? AudioSinkState.Disposed : completed || discarding ? AudioSinkState.Completed : AudioSinkState.Open;
+        public AudioSinkState State => disposed ? AudioSinkState.Disposed : completed ? AudioSinkState.Completed : AudioSinkState.Open;
 
         public TimeSpan QueuedDuration => Volatile.Read(ref target) is IClearableAudioSink clearable ? clearable.QueuedDuration : TimeSpan.Zero;
 
+        /// <summary>Takes the call kind's sink, attached while the call sends.</summary>
         public void Attach(IAudioSink? sink, IAudioPlaybackTracker? tracker)
         {
             ForwardedPlaybackTracker? replaced;
-            IAudioPlaybackTracker? timeline;
             lock (attachGate)
             {
-                if (discarding)
-                {
-                    return;
-                }
-
-                // The same sink again keeps its timeline; a tracker given for it is checked by reference below.
-                if (ReferenceEquals(Volatile.Read(ref target), sink) && (sink is null || (tracker is null && forwarded is not null)))
-                {
-                    return;
-                }
-
-                replaced = forwarded;
-                forwarded = sink is not null && tracker is null ? new ForwardedPlaybackTracker(owner.call.Clock) : null;
-                timeline = tracker ?? forwarded;
-                Volatile.Write(ref target, sink);
-                owner.playback.Attach(timeline);
+                routeSink = sink;
+                routeTracker = tracker;
+                replaced = ApplyLocked();
             }
 
             replaced?.Dispose();
+        }
+
+        /// <summary>
+        /// Stops or restarts sending. Stopping detaches the sink and its playback timeline, and drops what it had queued:
+        /// old sound is not worth keeping. Restarting attaches both again.
+        /// </summary>
+        public void SetSending(bool value)
+        {
+            ForwardedPlaybackTracker? replaced;
+            IAudioSink? stopped = null;
+            lock (attachGate)
+            {
+                sending = value;
+                if (!value)
+                {
+                    stopped = Volatile.Read(ref target);
+                }
+
+                replaced = ApplyLocked();
+            }
+
+            replaced?.Dispose();
+            if (stopped is IClearableAudioSink clearable)
+            {
+                _ = clearable.ClearAsync().AsTask().ContinueWith(static task => _ = task.Exception, TaskScheduler.Default);
+            }
+        }
+
+        // Called with the attach gate held; returns the timeline to dispose.
+        private ForwardedPlaybackTracker? ApplyLocked()
+        {
+            IAudioSink? sink = sending ? routeSink : null;
+            IAudioPlaybackTracker? tracker = sending ? routeTracker : null;
+
+            // The same sink again keeps its timeline; a tracker given for it is checked by reference below.
+            if (ReferenceEquals(Volatile.Read(ref target), sink) && (sink is null || (tracker is null && forwarded is not null)))
+            {
+                return null;
+            }
+
+            ForwardedPlaybackTracker? replaced = forwarded;
+            forwarded = sink is not null && tracker is null ? new ForwardedPlaybackTracker(owner.call.Clock) : null;
+            Volatile.Write(ref target, sink);
+            owner.playback.Attach(tracker ?? forwarded);
+            return replaced;
         }
 
         public void Open() => open = true;
-
-        /// <summary>Stops sending for good: the call does not send, and writes are dropped from now on.</summary>
-        public void Discard()
-        {
-            ForwardedPlaybackTracker? replaced;
-            lock (attachGate)
-            {
-                discarding = true;
-                Volatile.Write(ref target, null);
-                replaced = forwarded;
-                forwarded = null;
-                owner.playback.Attach(null);
-            }
-
-            replaced?.Dispose();
-        }
 
         /// <summary>Gets the sink to forward to: the attached one once the path is open, else null.</summary>
         private IAudioSink? Forward => open ? Volatile.Read(ref target) : null;
 
         public bool TryWrite(in AudioFrame frame)
         {
-            if (completed || disposed || discarding)
+            if (completed || disposed)
             {
                 return false;
             }
 
-            // Before the path opens there is nowhere to send; real-time audio is dropped, not queued.
+            // Before the path opens, and while the call does not send, there is nowhere to send: real-time audio is dropped.
             if (Forward is not { } sink)
             {
                 return true;
@@ -1056,13 +1127,7 @@ public sealed partial class CallAudio
                 throw new InvalidOperationException("The outbound audio cannot be written because the call has ended.");
             }
 
-            if (discarding)
-            {
-                // The call does not send; the frame is dropped.
-                return ValueTask.CompletedTask;
-            }
-
-            // Before the path opens the frame is dropped; after, the attached sink applies backpressure.
+            // Before the path opens, and while the call does not send, the frame is dropped; else the attached sink applies backpressure.
             if (Forward is not { } sink)
             {
                 return ValueTask.CompletedTask;
@@ -1142,7 +1207,7 @@ public sealed partial class CallAudio
         }
     }
 
-    /// <summary>The inbound endpoint of a call that receives no audio here: already completed, so reads end at once.</summary>
+    /// <summary>The inbound endpoint of a call whose frames go to a configured sink: already completed, so reads end at once.</summary>
     private sealed class CompletedAudioSource(AudioFormat format) : IAudioSource
     {
         public AudioFormat Format => format;

@@ -51,8 +51,8 @@ public sealed class WebRtcCallTests
         await using WebRtcCall offerer = await WebRtcCall.OfferAsync(Options);
         IAudioSource inbound = offerer.Audio.Inbound;
         IAudioSink outbound = offerer.Audio.Outbound;
-        Assert.True(offerer.Audio.CanReceive);
-        Assert.True(offerer.Audio.CanSend);
+        Assert.True(offerer.Audio.State.CanReceive);
+        Assert.True(offerer.Audio.State.CanSend);
         Assert.Equal(WebRtcCall.RouteName, offerer.Route);
         Assert.Null(offerer.From);
         Assert.Null(offerer.To);

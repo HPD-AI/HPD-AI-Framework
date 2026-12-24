@@ -174,6 +174,27 @@ internal sealed partial class VoiceCallSession : ICallSessionControl
         CancellationToken callToken)
     {
         var channel = setup.Channel;
+        // The agent hears and speaks, so it needs audio both ways, which a call may not have (a video-only call). Known once
+        // connected: a call this side offered reports both until the answer.
+        try
+        {
+            await _call.WaitForConnectedAsync(callToken).ConfigureAwait(false);
+        }
+        catch (CallException)
+        {
+            return ReasonOf(_call);
+        }
+
+        var audio = _call.Audio.State;
+        if (!audio.CanReceive || !audio.CanSend)
+        {
+            _logger.LogWarning(
+                "Call {CallId} hung up: a voice agent needs audio both ways, and the call can receive: {CanReceive}, send: {CanSend}.",
+                _call.Id, audio.CanReceive, audio.CanSend);
+            await _call.HangUpAsync(CallEnd.HungUp, CancellationToken.None).ConfigureAwait(false);
+            return CallEndReason.HungUp;
+        }
+
         var pipeline = _feature.Pipeline;
         _channel = channel;
         using var control = channel.AddCapability<ICallControl>(new CallControl(_call, this));

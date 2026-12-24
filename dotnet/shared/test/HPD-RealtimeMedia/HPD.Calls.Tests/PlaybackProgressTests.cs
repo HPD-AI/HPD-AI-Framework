@@ -299,7 +299,7 @@ public sealed class PlaybackProgressTests
         WriteFrames(call, 3);
         AudioPlaybackMark mark = call.Audio.Playback.Mark();
 
-        call.Restrict(canReceive: true, canSend: false);
+        call.SetDirections(canReceive: true, canSend: false);
 
         Assert.Equal(AudioPlaybackMarkOutcome.Cleared, await mark.Reached.WaitAsync(Wait.Timeout));
         Assert.Equal(AudioPlaybackMarkOutcome.Played, await call.Audio.Playback.Mark().Reached);

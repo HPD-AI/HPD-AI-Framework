@@ -384,9 +384,9 @@ internal sealed class LiveCall : Call
 
     public RecordingAudioSink Sink { get; } = new(Pcm16k);
 
-    public override CallStatistics Statistics => new(null);
+    public override CallStatistics Statistics => default;
 
-    protected override AudioStatistics ReadAudioStatistics() => new(0, 0, 0, null, null);
+    protected override AudioStatistics ReadAudioStatistics() => default;
 
     /// <summary>Speaks (a loud tone) or stays quiet for <paramref name="duration"/>, faster than real time.</summary>
     public async Task SpeakAsync(TimeSpan duration, bool voice)
