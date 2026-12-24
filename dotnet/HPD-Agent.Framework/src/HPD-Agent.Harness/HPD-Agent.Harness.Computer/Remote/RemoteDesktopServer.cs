@@ -57,8 +57,9 @@ public sealed class RemoteDesktopServer
         finally
         {
             await stop.CancelAsync().ConfigureAwait(false);
-            try { await Task.WhenAll(running.Concat(_pumps)).ConfigureAwait(false); }
-            catch (OperationCanceledException) { }
+            foreach (var tasks in (List<Task>[])[running, _pumps]) // a request still running may start a pump
+                try { await Task.WhenAll(tasks).ConfigureAwait(false); }
+                catch (OperationCanceledException) { }
             foreach (var s in _subscriptions.Values) await s.DisposeAsync().ConfigureAwait(false);
         }
     }
