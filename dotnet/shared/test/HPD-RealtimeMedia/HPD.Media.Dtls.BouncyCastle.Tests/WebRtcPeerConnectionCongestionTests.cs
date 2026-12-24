@@ -95,6 +95,11 @@ public sealed partial class WebRtcPeerConnectionTests
         return (connection, (await connection.CreateAnswerAsync()).Sdp);
     }
 
+    // Only the lines that could name them: the CNAME and the ICE credentials are random, and now and then spell "Rtx".
+    private static bool IsRtx(string line) => Regex.IsMatch(line, "^a=(rtpmap:[0-9]+ rtx/|fmtp:.*(rtx-time|apt)=)", RegexOptions.IgnoreCase);
+
+    private static bool IsCcfb(string line) => Regex.IsMatch(line, "^a=rtcp-fb:.* ccfb");
+
     private static string[] Lines(string sdp) => sdp.Split("\r\n", StringSplitOptions.RemoveEmptyEntries);
 
     [Fact]
@@ -111,7 +116,7 @@ public sealed partial class WebRtcPeerConnectionTests
         // The connection answers -02 and abs-send-time, and RTX, but never asks for them; HPD keeps nack in its offer.
         Assert.Contains("a=rtcp-fb:111 nack", lines);
         Assert.DoesNotContain(lines, line => line.Contains(V2Uri, StringComparison.Ordinal) || line.Contains(AbsSendTimeUri, StringComparison.Ordinal));
-        Assert.DoesNotContain(lines, line => line.Contains("rtx", StringComparison.OrdinalIgnoreCase) || line.Contains("ccfb", StringComparison.Ordinal) || line.StartsWith("a=ssrc-group", StringComparison.Ordinal));
+        Assert.DoesNotContain(lines, line => IsRtx(line) || IsCcfb(line) || line.StartsWith("a=ssrc-group", StringComparison.Ordinal));
     }
 
     [Fact]
@@ -205,7 +210,7 @@ public sealed partial class WebRtcPeerConnectionTests
         await using (first)
         {
             Assert.Contains("a=rtcp-fb:111 transport-cc", Lines(answer));
-            Assert.DoesNotContain(Lines(answer), line => line.Contains("ccfb", StringComparison.Ordinal));
+            Assert.DoesNotContain(Lines(answer), IsCcfb);
         }
 
         // A connection whose first exchange settled on RFC 8888 stays with it when the re-offer adds transport-cc.
@@ -296,7 +301,7 @@ public sealed partial class WebRtcPeerConnectionTests
         await using WebRtcPeerConnection offerer = WebRtcPeerConnection.Create(CongestionOptions());
         Add(offerer);
         string[] ours = Lines((await offerer.CreateOfferAsync()).Description.Sdp);
-        Assert.DoesNotContain(ours, line => line.Contains("rtx", StringComparison.OrdinalIgnoreCase) || line.StartsWith("a=ssrc-group", StringComparison.Ordinal));
+        Assert.DoesNotContain(ours, line => IsRtx(line) || line.StartsWith("a=ssrc-group", StringComparison.Ordinal));
     }
 
     private static string[] SourceLines(string[] lines) =>

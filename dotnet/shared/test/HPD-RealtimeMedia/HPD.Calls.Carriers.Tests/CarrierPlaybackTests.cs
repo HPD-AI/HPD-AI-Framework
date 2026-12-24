@@ -6,6 +6,7 @@ using HPD.Calls;
 using HPD.Audio.Codecs;
 using HPD.Audio.Codecs.G711;
 using HPD.Audio.Primitives;
+using HPD.Media.TestSupport;
 using Xunit.Abstractions;
 
 namespace HPD.Calls.Carriers.Tests;
@@ -148,6 +149,7 @@ public sealed class CarrierPlaybackTests(ITestOutputHelper output)
         await using Harness harness = await Harness.StartAsync();
         Task<AudioPlaybackResult> playing = harness.Call.Audio.PlayAsync(TestAudio.Tone(8000 * 4), new AudioFormat { SampleFormat = AudioSampleFormat.Pcm16, SampleRate = 8000, ChannelCount = 1 });
         await Task.Delay(500);
+        await using var stalls = new StallMonitor();
         var lags = new List<double>();
         var buffered = new List<double>();
         while (!playing.IsCompleted && lags.Count < 60)
@@ -166,11 +168,13 @@ public sealed class CarrierPlaybackTests(ITestOutputHelper output)
         output.WriteLine(
             $"Lag behind the carrier over {lags.Count} samples: min {lags.Min():F1} ms, median {Percentile(0.5):F1} ms, p95 {Percentile(0.95):F1} ms, " +
             $"max {lags.Max():F1} ms; {statistics.MarksSent} marks sent for 4 s; carrier buffer {buffered.Min():F1}-{buffered.Max():F1} ms, " +
-            $"median {buffered.Order().ElementAt(buffered.Count / 2):F1} ms.");
+            $"median {buffered.Order().ElementAt(buffered.Count / 2):F1} ms; {stalls}.");
 
         // PlayAsync's 100 ms lead keeps the carrier's buffer near its playout lead (100 ms), not on a single frame.
         Assert.InRange(buffered.Order().ElementAt(buffered.Count / 2), 60, 140);
-        Assert.True(buffered.Min() >= 20, $"The carrier's buffer fell to {buffered.Min():F1} ms.");
+
+        // The carrier plays on while the machine runs nothing, so a stall takes its length out of the buffer. Nothing else may.
+        Assert.True(buffered.Min() >= 20 - stalls.Longest.TotalMilliseconds, $"The carrier's buffer fell to {buffered.Min():F1} ms; {stalls}.");
         Assert.InRange(statistics.MarksSent, 18, 30);
         Assert.Equal(new AudioPlaybackResult(TimeSpan.FromSeconds(4), AudioPlaybackOutcome.Completed), result);
         Assert.True(lags.Min() >= -5, $"Played ran {-lags.Min():F1} ms ahead of the carrier.");
