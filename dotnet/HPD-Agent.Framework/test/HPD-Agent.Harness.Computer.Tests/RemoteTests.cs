@@ -188,9 +188,10 @@ public class RemoteTests
         (await d.Accessibility!.ListWindowsAsync(deadline)).Windows.Single().App.Value.Should().Be("gedit");
 
         var root = Node().Identity;
-        await d.Accessibility.ReadTreeAsync(new WindowId("w1"), new TreeQuery(MaxNodes: 7, Root: root), deadline);
+        await d.Accessibility.ReadTreeAsync(new WindowId("w1"), new TreeQuery(MaxNodes: 7, Root: root, NativeFacts: true), deadline);
         a11y.LastQuery!.Root.Should().BeEquivalentTo(root);
         a11y.LastQuery.MaxNodes.Should().Be(7);
+        a11y.LastQuery.NativeFacts.Should().BeTrue();
 
         var found = await d.Accessibility.FindAsync(new WindowId("w1"), new ElementSearch(Roles: new HashSet<Role> { Role.Button }, Name: "ok all", Limit: 5), deadline);
         found.Route.Should().Be("native");

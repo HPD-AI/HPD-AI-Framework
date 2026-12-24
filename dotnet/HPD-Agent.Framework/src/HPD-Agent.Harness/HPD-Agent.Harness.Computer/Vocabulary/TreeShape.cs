@@ -76,6 +76,25 @@ internal sealed class TreeShape
                                 || (ProjectionRules.UnroutedActionsAreUbiquitous && !routed.Contains(a)));
     }
 
+    /// <summary>
+    /// Whether <see cref="OnlyUbiquitousActions"/> can come to be asked of an element, from what is known when it is walked:
+    /// a nameless wrapper or decoration, or one repeating the name of an element around it. A backend whose actions each
+    /// cost a call reads no others in a walk.
+    /// </summary>
+    public static bool AsksActions(Role role, Evidence<string> name, Evidence<string> description, Around? around)
+    {
+        if (name.IsUnknown) return false;
+        if (string.IsNullOrEmpty(name.Value))
+            return string.IsNullOrEmpty(description.Value) && (Array.IndexOf(ProjectionRules.FoldRoles, role) >= 0 || Array.IndexOf(ProjectionRules.DecorativeRoles, role) >= 0);
+        var echo = Array.IndexOf(ProjectionRules.EchoRoles, role) >= 0;
+        for (var a = around; a is not null; a = a.Up)
+            if ((echo || a.Role == role) && a.Name is { Length: > 0 } said && Normal(said) == Normal(name.Value)) return true;
+        return false;
+    }
+
+    /// <summary>The elements around one in a walk, nearest first.</summary>
+    internal sealed record Around(Around? Up, Role Role, string? Name);
+
     /// <summary>D5: an element repeating its parent's name: a text, or one in the parent's own role, with nothing of its own.</summary>
     public bool IsEcho(int c, int parent)
     {

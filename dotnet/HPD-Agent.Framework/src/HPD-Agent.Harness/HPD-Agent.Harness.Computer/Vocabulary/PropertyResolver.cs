@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Globalization;
 using HPD.Agent.ToolHarness.Computer.Vocabulary.Native;
 
@@ -12,6 +13,12 @@ namespace HPD.Agent.ToolHarness.Computer.Vocabulary;
 /// </summary>
 public static class PropertyResolver
 {
+    private static readonly ConcurrentDictionary<(AccessibilityPlatform, Property), PropertySource[]> ByProperty = new();
+
+    /// <summary>The generated sources of one property, picked from the table once.</summary>
+    internal static PropertySource[] Sources(AccessibilityPlatform platform, Property property) =>
+        ByProperty.GetOrAdd((platform, property), static k => [.. NativePropertySources.For(k.Item1, k.Item2)]);
+
     public static async ValueTask<Evidence<string>> ResolveAsync(
         AccessibilityPlatform platform,
         Property property,
@@ -22,8 +29,8 @@ public static class PropertyResolver
         ArgumentNullException.ThrowIfNull(facts);
         ArgumentNullException.ThrowIfNull(read);
         if (secure && PropertyInfo.NeverReadWhenSecure(property)) return Evidence<string>.Absent("secure: never read");
-        var sources = NativePropertySources.For(platform, property).ToList();
-        if (sources.Count == 0) return Evidence<string>.Absent($"{PropertyInfo.Token(property)} is not exposed on {platform}");
+        var sources = Sources(platform, property);
+        if (sources.Length == 0) return Evidence<string>.Absent($"{PropertyInfo.Token(property)} is not exposed on {platform}");
 
         string? unknown = null;
         var sawEmpty = false;

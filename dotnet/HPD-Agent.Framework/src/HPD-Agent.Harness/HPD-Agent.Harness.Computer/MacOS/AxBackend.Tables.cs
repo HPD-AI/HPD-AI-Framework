@@ -50,7 +50,7 @@ public sealed partial class AxBackend
         if (!read.IsKnown) return read.IsAbsent ? Evidence<ObservedNode>.Absent(read.Reason) : Evidence<ObservedNode>.Unknown(read.Reason);
         var (f, role, states, index) = read.Value;
         return Evidence<ObservedNode>.Known(new ObservedNode(0, null, 0, role, states, f.Name, f.Description, f.Bounds,
-            Identity(window, f, index), f.NativeRole, f.NativeSubrole, Detail(f), NoProperties));
+            Identity(window, f, index), f.NativeRole, f.NativeSubrole, Detail(f, all: false), NoProperties));
     }
 
     /// <summary>The element a cell_at step names, owned by the caller.</summary>

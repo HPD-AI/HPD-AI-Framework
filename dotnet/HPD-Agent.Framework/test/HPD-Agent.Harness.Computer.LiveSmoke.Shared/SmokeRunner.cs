@@ -84,7 +84,7 @@ public sealed class SmokeRunner(SmokeOs os, IAccessibilityBackend backend, int f
         while (true)
         {
             var sw = Stopwatch.StartNew();
-            _tree = await backend.ReadTreeAsync(window.Id, new TreeQuery(), Deadline.After(TimeSpan.FromSeconds(30)));
+            _tree = await backend.ReadTreeAsync(window.Id, new TreeQuery(NativeFacts: true), Deadline.After(TimeSpan.FromSeconds(30)));
             Console.WriteLine($"observed {_tree.Nodes.Count} nodes in {sw.ElapsedMilliseconds} ms, complete={_tree.Complete} {_tree.IncompleteReason}");
             if (_tree.Nodes.Count > 1 || waited.Elapsed > TimeSpan.FromSeconds(10)) break;
             await Task.Delay(500);

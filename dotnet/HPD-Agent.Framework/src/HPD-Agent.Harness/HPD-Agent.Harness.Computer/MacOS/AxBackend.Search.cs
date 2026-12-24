@@ -32,7 +32,7 @@ public sealed partial class AxBackend
         if (!read.IsKnown) return read.IsAbsent ? Evidence<ObservedNode>.Absent("the application has no menu bar") : Evidence<ObservedNode>.Unknown(read.Reason);
         var (f, role, states) = read.Value;
         return Evidence<ObservedNode>.Known(new ObservedNode(0, null, 0, role, states, f.Name, f.Description, f.Bounds,
-            Identity(window, f, MenuBarPath), f.NativeRole, f.NativeSubrole, Detail(f), NoProperties));
+            Identity(window, f, MenuBarPath), f.NativeRole, f.NativeSubrole, Detail(f, all: false), NoProperties));
     }
 
     /// <summary>The application's AXMenuBar (spec menus.bar.ax: from the application element).</summary>
@@ -106,7 +106,7 @@ public sealed partial class AxBackend
         if (read.Value is not { } found) return Evidence<ObservedNode>.Unknown("nothing reports focus, or its window is not known");
         var (f, role, states, path, window) = found;
         return Evidence<ObservedNode>.Known(new ObservedNode(0, null, 0, role, states, f.Name, f.Description, f.Bounds,
-            Identity(window, f, path), f.NativeRole, f.NativeSubrole, Detail(f), NoProperties));
+            Identity(window, f, path), f.NativeRole, f.NativeSubrole, Detail(f, all: false), NoProperties));
     }
 
     /// <summary>The focused element's facts, role and states (read while it is alive), its index path and its window.</summary>

@@ -22,7 +22,7 @@ public sealed partial class AtspiBackend
         {
             var member = $"{route.Owner}.{route.Member}";
             if (!HandledTextMembers.Contains(member)) return Evidence<TextAnswer>.Unknown($"text step {member} not handled by the AT-SPI backend");
-            var f = await AtspiNodeFacts.ReadAsync(_places, el.Facts.Bus, el.Facts.Path, el.Facts.ParentRole, children: false, deadline, cancellationToken).ConfigureAwait(false);
+            var f = await AtspiNodeFacts.ReadAsync(_places, el.Facts.Bus, el.Facts.Path, el.Facts.ParentRole, deadline, cancellationToken).ConfigureAwait(false);
             if (f.NativeRole is null) return Evidence<TextAnswer>.Absent("gone");
             if (SecureOrUnknown(f)) return Evidence<TextAnswer>.Absent(TextOperations.SecureReason);
             if (!f.Implements("Text")) return Evidence<TextAnswer>.Absent("no Text interface");
@@ -30,7 +30,7 @@ public sealed partial class AtspiBackend
             var space = AtspiSpace.Screen;
             if (route.Member is "GetBoundedRanges" or "GetRangeExtents" or "GetOffsetAtPoint" or "GetCharacterExtents")
             {
-                if (await _places.SpaceAsync(f.Bus, f.Path, deadline, cancellationToken).ConfigureAwait(false) is not { } known) return Evidence<TextAnswer>.Unknown("the app does not say where on the screen its text is");
+                if (await _places.SpaceAsync(f.Bus, f.Path, null, deadline, cancellationToken).ConfigureAwait(false) is not { } known) return Evidence<TextAnswer>.Unknown("the app does not say where on the screen its text is");
                 space = known;
             }
             async Task<Evidence<TextAnswer>> Run<T>(Func<Task<T>> call, Func<T, TextAnswer> map) =>

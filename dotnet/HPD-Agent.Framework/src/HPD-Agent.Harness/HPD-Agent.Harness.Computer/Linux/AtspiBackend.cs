@@ -101,7 +101,7 @@ public sealed partial class AtspiBackend : IAccessibilityBackend, IAccessibility
                 is { IsKnown: true, Value.Length: > 0 } named ? named : Evidence<string>.Absent("the application has no accessible name");
             foreach (var (wbus, wpath) in tops.Value!)
             {
-                var f = await AtspiNodeFacts.ReadAsync(_places, wbus, wpath, null, children: false, deadline, cancellationToken).ConfigureAwait(false);
+                var f = await AtspiNodeFacts.ReadAsync(_places, wbus, wpath, null, deadline, cancellationToken).ConfigureAwait(false);
                 windows.Add(new WindowInfo(EncodeWindow((int)pid.Value, start, wbus, wpath), (int)pid.Value, f.Name, f.Bounds,
                     f.States.Map(s => s.Contains("ACTIVE")), app));
             }
@@ -197,7 +197,7 @@ public sealed partial class AtspiBackend : IAccessibilityBackend, IAccessibility
                 ? _lastSeen[window] = new AccessibleWindow(it.Title, it.Bounds, it.Active, own.Count, own.Count(w => w.Title == it.Title) - 1)
                 : _lastSeen.TryGetValue(window, out var gone) ? gone with { Listed = false } : null;
         }
-        var f = await AtspiNodeFacts.ReadAsync(_places, bus, new ObjectPath(path), null, children: false, deadline, cancellationToken).ConfigureAwait(false);
+        var f = await AtspiNodeFacts.ReadAsync(_places, bus, new ObjectPath(path), null, deadline, cancellationToken).ConfigureAwait(false);
         var tops = await AtspiCall.Run(new Accessible(_a11y, bus, RootPath).GetChildrenAsync, deadline, cancellationToken).ConfigureAwait(false);
         var listed = !tops.IsKnown || tops.Value!.Any(t => t.Item1 == bus && t.Item2.ToString() == path);
         if (f.NativeRole is null || !f.Name.IsKnown || !tops.IsKnown || !listed) return _lastSeen.TryGetValue(window, out var last) ? last with { Listed = listed } : null;
@@ -207,7 +207,7 @@ public sealed partial class AtspiBackend : IAccessibilityBackend, IAccessibility
                 && (await AtspiCall.Run(new Accessible(_a11y, wbus, wpath).GetNameAsync, deadline, cancellationToken).ConfigureAwait(false)) is var name
                 && (!name.IsKnown || name.Value == f.Name.Value)) twins++; // a name that cannot be read may be the same
         return _lastSeen[window] = new AccessibleWindow(f.Name.Value, f.Bounds.IsKnown ? f.Bounds.Value : null,
-            f.States.IsKnown ? f.States.Value!.Contains("ACTIVE") : null, tops.Value!.Length, twins);
+            f.States.IsKnown ? f.States.Value.Contains("ACTIVE") : null, tops.Value!.Length, twins);
     }
 
     // ---------------------------------------------------------------- tree
@@ -222,31 +222,45 @@ public sealed partial class AtspiBackend : IAccessibilityBackend, IAccessibility
 
         var nodes = new List<ObservedNode>();
         string? incomplete = null;
-        var stack = new Stack<(string Bus, ObjectPath Path, int? Parent, int Depth, Role? ParentRole, string Index)>();
+        var stack = new Stack<Visit>();
+        string? title = null;
+        // Everything the app has in one message, where a whole window is wanted; what is not in it is asked.
+        var bulk = new Dictionary<string, AtspiItem>();
         if (query.Root is { } root)
         {
             // A subtree: the walk starts at the root element; a root that is gone is unknown, never an empty subtree.
             if (root.Window != window || !TrySplit(root.NativeId, out var rootBus, out var rootPath))
                 return new ObservedTree(window, [], false, TreeQuery.StaleRoot);
-            var probe = await AtspiNodeFacts.ReadAsync(_places, rootBus, rootPath, null, children: false, deadline, cancellationToken).ConfigureAwait(false);
-            if (probe.NativeRole is null) return new ObservedTree(window, [], false, TreeQuery.StaleRoot);
-            stack.Push((rootBus, rootPath, null, 0, RecordedParentRole(root), root.Fields.TryGetValue("index_path", out var at) ? at : "r"));
+            if (!(await AtspiCall.Run(new Accessible(_a11y, rootBus, rootPath).GetRoleAsync, deadline, cancellationToken).ConfigureAwait(false)).IsKnown) return new ObservedTree(window, [], false, TreeQuery.StaleRoot);
+            stack.Push(new(rootBus, rootPath, null, 0, null, RecordedParentRole(root), root.Fields.TryGetValue("index_path", out var at) ? at : "r"));
         }
-        else stack.Push((bus, new ObjectPath(path), null, 0, null, "0"));
+        else
+        {
+            if (query.MaxNodes >= BulkFrom && !(_bulkTooBig.TryGetValue(bus, out var since) && System.Environment.TickCount64 - since < BulkAgain))
+            {
+                var all = await AtspiCall.Run(() => AtspiBulk.ReadAsync(_a11y, bus), deadline, cancellationToken).ConfigureAwait(false);
+                if (all.IsKnown) bulk = all.Value!;
+                if (all.IsUnknown) _bulkTooBig[bus] = System.Environment.TickCount64;
+            }
+            title = bulk.TryGetValue(path, out var top) ? top.Name : (await AtspiCall.Run(new Accessible(_a11y, bus, path).GetNameAsync, deadline, cancellationToken).ConfigureAwait(false)).ValueOr(null);
+            stack.Push(new(bus, path, null, 0, null, null, "0"));
+        }
         while (stack.Count > 0)
         {
             if (nodes.Count >= query.MaxNodes) { incomplete = "max_nodes"; break; }
             if (deadline.Expired) { incomplete = "deadline"; break; }
-            var (b, p, parent, depth, parentRole, index) = stack.Pop();
-            var f = await AtspiNodeFacts.ReadAsync(_places, b, p, parentRole, children: true, deadline, cancellationToken, query.MaxManagedChildren).ConfigureAwait(false);
-            if (query.Root is null && depth == 1 && await IsDropdownPopupAsync(f, deadline, cancellationToken).ConfigureAwait(false)) continue;
-            var role = RoleResolver.Resolve(AccessibilityPlatform.Atspi, f);
-            var states = StateResolver.Resolve(AccessibilityPlatform.Atspi, role.Role, f);
-            var me = nodes.Count;
-            var props = query.Properties is { Count: > 0 } wanted
-                ? await ReadPropertiesAsync(f, wanted, deadline, cancellationToken).ConfigureAwait(false)
-                : NoProperties;
-            nodes.Add(new ObservedNode(me, parent, depth, role, states, f.Name, f.Description, f.Bounds, Identity(window, f, index), f.NativeRole, null, Detail(f), props));
+            // The next elements of the document are read together; they are taken in its order.
+            var ahead = Math.Min(InFlight, query.MaxNodes - nodes.Count);
+            foreach (var next in stack)
+            {
+                if (ahead-- == 0) break;
+                next.Reading ??= VisitAsync(next, window, query, title, next.Bus == bus ? bulk.GetValueOrDefault(next.Path.ToString()) : null, deadline, cancellationToken);
+            }
+            var visit = stack.Pop();
+            var (f, node) = await visit.Reading!.ConfigureAwait(false);
+            if (node is null) continue;
+            var (role, states, depth, me) = (node.Role, node.States, visit.Depth, nodes.Count);
+            nodes.Add(node with { Index = me });
             // A large self-managed container is not walked (lessons ledger E4); its reason says how big it is.
             if (!f.Children.IsKnown)
             {
@@ -265,10 +279,45 @@ public sealed partial class AtspiBackend : IAccessibilityBackend, IAccessibility
             }
             if (f.Children.Value!.Length == 0) continue;
             if (depth + 1 > query.MaxDepth) { incomplete ??= Unwalked(nodes, me, new WalkCut(WalkCut.MaxDepth, f.Children.Value!.Length, "the walk's depth limit")); continue; }
+            var around = new TreeShape.Around(visit.Around, role.Role, f.Name.ValueOr(null));
             for (var i = f.Children.Value.Length - 1; i >= 0; i--)
-                stack.Push((f.Children.Value[i].Bus, f.Children.Value[i].Path, me, depth + 1, role.Role, $"{index}.{i}"));
+                stack.Push(new(f.Children.Value[i].Bus, f.Children.Value[i].Path, me, depth + 1, around, role.Role, $"{visit.Index}.{i}"));
         }
+        if (bulk.Count > BulkFrom && bulk.Count > BulkMost * nodes.Count) _bulkTooBig[bus] = System.Environment.TickCount64;
         return new ObservedTree(window, nodes, incomplete is null, incomplete);
+    }
+
+    /// <summary>Elements of a walk read at the same time.</summary>
+    private const int InFlight = 16;
+
+    /// <summary>The smallest node budget worth asking an app for everything it has.</summary>
+    private const int BulkFrom = 400;
+
+    /// <summary>An app with more than this many objects for each one walked (other windows, other documents) is walked by asking each.</summary>
+    private const int BulkMost = 5;
+
+    /// <summary>When <see cref="BulkMost"/> was last exceeded in an app, or it did not answer in time; it is tried again after <see cref="BulkAgain"/>. What a walk returns is the same either way.</summary>
+    private readonly ConcurrentDictionary<string, long> _bulkTooBig = new(StringComparer.Ordinal);
+    private const long BulkAgain = 60_000;
+
+    /// <summary>An element of a walk still to be taken, and its read once that has begun.</summary>
+    private sealed record Visit(string Bus, ObjectPath Path, int? Parent, int Depth, TreeShape.Around? Around, Role? ParentRole, string Index)
+    {
+        public Task<(AtspiNodeFacts Facts, ObservedNode? Node)>? Reading { get; set; }
+    }
+
+    /// <summary>Reads one element of a walk; a null node is left out of it.</summary>
+    private async Task<(AtspiNodeFacts Facts, ObservedNode? Node)> VisitAsync(Visit v, WindowId window, TreeQuery query, string? title, AtspiItem? item, Deadline deadline, CancellationToken ct)
+    {
+        var f = await AtspiNodeFacts.WalkAsync(_places, v.Bus, v.Path, v.ParentRole, item, title, query.MaxManagedChildren, deadline, ct).ConfigureAwait(false);
+        if (query.Root is null && v.Depth == 1 && await IsDropdownPopupAsync(f, deadline, ct).ConfigureAwait(false)) return (f, null);
+        var role = RoleResolver.Resolve(AccessibilityPlatform.Atspi, f);
+        var states = StateResolver.Resolve(AccessibilityPlatform.Atspi, role.Role, f);
+        if (query.NativeFacts || TreeShape.AsksActions(role.Role, f.Name, f.Description, v.Around)) await f.ReadActionsAsync(_a11y, deadline, ct).ConfigureAwait(false);
+        var props = query.Properties is { Count: > 0 } wanted
+            ? await ReadPropertiesAsync(f, wanted, states.MayBeSecure, deadline, ct).ConfigureAwait(false)
+            : NoProperties;
+        return (f, new ObservedNode(0, v.Parent, v.Depth, role, states, f.Name, f.Description, f.Bounds, Identity(window, f, v.Index), f.NativeRole, null, Detail(f, query.NativeFacts), props));
     }
 
     /// <summary>Marks a node whose children the walk did not read, and returns the reason for the tree's.</summary>
@@ -296,6 +345,21 @@ public sealed partial class AtspiBackend : IAccessibilityBackend, IAccessibility
         return string.Join(' ', parts);
     }
 
+    /// <summary>
+    /// The whole text of an element, in one call: AT-SPI's end -1 is the end of the text (no other end past it is safe: GTK 3
+    /// crashes). An app that answers nothing to it is asked how long the text is.
+    /// </summary>
+    private async Task<Evidence<string>> WholeTextAsync(AtspiNodeFacts f, Deadline d, CancellationToken ct)
+    {
+        var text = new Text(_a11y, f.Bus, f.Path);
+        var read = await AtspiCall.Run(() => text.GetTextAsync(0, -1), d, ct).ConfigureAwait(false);
+        if (read is { IsKnown: true, Value.Length: > 0 }) return read;
+        var count = await AtspiCall.Run(text.GetCharacterCountAsync, d, ct).ConfigureAwait(false);
+        return !count.IsKnown ? Evidence<string>.Unknown(count.Reason)
+            : count.Value <= 0 ? Evidence<string>.Known("")
+            : await AtspiCall.Run(() => text.GetTextAsync(0, count.Value), d, ct).ConfigureAwait(false);
+    }
+
     private static readonly IReadOnlyDictionary<Property, Evidence<string>> NoProperties = new Dictionary<Property, Evidence<string>>();
 
     /// <summary>Native members this backend reads for a property source; a unit test checks the generated sources against it.</summary>
@@ -309,13 +373,13 @@ public sealed partial class AtspiBackend : IAccessibilityBackend, IAccessibility
     public async ValueTask<IReadOnlyDictionary<Property, Evidence<string>>> ReadPropertiesAsync(LiveElement element, IReadOnlyCollection<Property> properties, Deadline deadline, CancellationToken cancellationToken = default)
     {
         if (element is not AtspiElement el) throw new ArgumentException("Not an AT-SPI element.", nameof(element));
-        var f = await AtspiNodeFacts.ReadAsync(_places, el.Facts.Bus, el.Facts.Path, el.Facts.ParentRole, children: false, deadline, cancellationToken).ConfigureAwait(false);
+        var f = await AtspiNodeFacts.ReadAsync(_places, el.Facts.Bus, el.Facts.Path, el.Facts.ParentRole, deadline, cancellationToken).ConfigureAwait(false);
         if (f.NativeRole is null) return properties.Distinct().ToDictionary(p => p, _ => Evidence<string>.Absent("gone"));
-        return await ReadPropertiesAsync(f, properties, deadline, cancellationToken).ConfigureAwait(false);
+        return await ReadPropertiesAsync(f, properties, SecureOrUnknown(f), deadline, cancellationToken).ConfigureAwait(false);
     }
 
-    private ValueTask<IReadOnlyDictionary<Property, Evidence<string>>> ReadPropertiesAsync(AtspiNodeFacts f, IEnumerable<Property> properties, Deadline d, CancellationToken ct) =>
-        PropertyResolver.ResolveAllAsync(AccessibilityPlatform.Atspi, properties, f, secure: SecureOrUnknown(f), async source =>
+    private ValueTask<IReadOnlyDictionary<Property, Evidence<string>>> ReadPropertiesAsync(AtspiNodeFacts f, IEnumerable<Property> properties, bool secure, Deadline d, CancellationToken ct) =>
+        PropertyResolver.ResolveAllAsync(AccessibilityPlatform.Atspi, properties, f, secure, async source =>
         {
             if (source.Members.Any(m => !HandledMembers.Contains(m)))
                 return Evidence<string>.Unknown($"source {string.Join("+", source.Members)} not handled by the AT-SPI backend");
@@ -336,17 +400,18 @@ public sealed partial class AtspiBackend : IAccessibilityBackend, IAccessibility
                 }
                 case "Accessible.GetChildren": return await SelectedOptionAsync(f, d, ct).ConfigureAwait(false);
                 case "Accessible.Description": return f.Description;
-                case "Accessible.AccessibleId": return f.AccessibleId;
+                case "Accessible.AccessibleId": return await AtspiCall.Run(new Accessible(_a11y, f.Bus, f.Path).GetAccessibleIdAsync, d, ct).ConfigureAwait(false);
                 case "Accessible.HelpText": return await AtspiCall.Run(new Accessible(_a11y, f.Bus, f.Path).GetHelpTextAsync, d, ct).ConfigureAwait(false);
                 case "Accessible.GetAttributes":
-                    return f.Attributes.IsKnown
-                        ? f.Attributes.Value!.TryGetValue(source.Key ?? "", out var attr) ? Evidence<string>.Known(attr) : Evidence<string>.Absent($"no {source.Key} attribute")
-                        : Evidence<string>.Unknown(f.Attributes.Reason);
+                {
+                    var attributes = await f.AttributesAsync(_a11y, d, ct).ConfigureAwait(false);
+                    return attributes.IsKnown
+                        ? attributes.Value!.TryGetValue(source.Key ?? "", out var attr) ? Evidence<string>.Known(attr) : Evidence<string>.Absent($"no {source.Key} attribute")
+                        : Evidence<string>.Unknown(attributes.Reason);
+                }
                 case "Text.GetText":
                 {
-                    var text = new Text(_a11y, f.Bus, f.Path);
-                    var count = await AtspiCall.Run(text.GetCharacterCountAsync, d, ct).ConfigureAwait(false);
-                    var read = count.IsKnown ? await AtspiCall.Run(() => text.GetTextAsync(0, count.Value), d, ct).ConfigureAwait(false) : Evidence<string>.Unknown(count.Reason);
+                    var read = await WholeTextAsync(f, d, ct).ConfigureAwait(false);
                     // A dropdown whose text is only the place of its list does not say what is chosen; the next source does.
                     if (f.NativeRole == "COMBO_BOX" && read is { IsKnown: true, Value: { Length: > 0 } raw } && WithoutEmbeddedObjects(raw).Length == 0) return Evidence<string>.Absent("only embedded children");
                     return read.Map(WithoutEmbeddedObjects);
@@ -373,12 +438,12 @@ public sealed partial class AtspiBackend : IAccessibilityBackend, IAccessibility
     /// Raw native facts kept for diagnostics, conformance recording and the presentation's rules. A fact that could not be
     /// read has no key (unknown), never an empty list (none).
     /// </summary>
-    private static Dictionary<string, IReadOnlyList<string>> Detail(AtspiNodeFacts f)
+    private static Dictionary<string, IReadOnlyList<string>> Detail(AtspiNodeFacts f, bool all)
     {
         var d = new Dictionary<string, IReadOnlyList<string>>(StringComparer.Ordinal);
-        if (f.States.IsKnown) d["states"] = f.States.Value!.Order(StringComparer.Ordinal).ToArray();
-        if (f.Interfaces.IsKnown) d["interfaces"] = f.Interfaces.Value!.Order(StringComparer.Ordinal).ToArray();
         if (f.Actions.IsKnown) d["actions"] = f.Actions.Value!;
+        if (all && f.States.IsKnown) d["states"] = [.. f.States.Value.Names];
+        if (all && f.Interfaces.IsKnown) d["interfaces"] = [.. f.Interfaces.Value.Names];
         return d;
     }
 
@@ -392,7 +457,6 @@ public sealed partial class AtspiBackend : IAccessibilityBackend, IAccessibility
         // The parent's canonical role, so a parent-dependent rule (a tab in a tablist) resolves the same way again.
         if (f.ParentRole is { } pr) fields["parent_role"] = RoleInfo.Token(pr);
         if (f.NameIsStable && f.Name.IsKnown && !string.IsNullOrEmpty(f.Name.Value)) fields["name"] = f.Name.Value!;
-        if (f.AccessibleId.IsKnown && !string.IsNullOrEmpty(f.AccessibleId.Value)) fields["accessible_id"] = f.AccessibleId.Value!;
         return new ElementIdentity(window, $"{f.Bus}|{f.Path}", fields);
     }
 
@@ -405,7 +469,7 @@ public sealed partial class AtspiBackend : IAccessibilityBackend, IAccessibility
         if (ProcessStart(pid) != start) return Evidence<LiveElement>.Absent("stale: the window's process exited or was restarted");
         var sep = identity.NativeId.IndexOf('|');
         if (sep < 0) return Evidence<LiveElement>.Absent("not an AT-SPI element id");
-        var f = await AtspiNodeFacts.ReadAsync(_places, identity.NativeId[..sep], new ObjectPath(identity.NativeId[(sep + 1)..]), RecordedParentRole(identity), children: false, deadline, cancellationToken).ConfigureAwait(false);
+        var f = await AtspiNodeFacts.ReadAsync(_places, identity.NativeId[..sep], new ObjectPath(identity.NativeId[(sep + 1)..]), RecordedParentRole(identity), deadline, cancellationToken).ConfigureAwait(false);
         if (f.NativeRole is null)
             return f.Name.IsAbsent ? Evidence<LiveElement>.Absent("stale: the element is gone") : Evidence<LiveElement>.Unknown("the element did not answer");
         if (identity.Fields.TryGetValue("role", out var role) && role != f.NativeRole)
@@ -485,7 +549,7 @@ public sealed partial class AtspiBackend : IAccessibilityBackend, IAccessibility
             var verified = await Readback.VerifyAsync(request, stepRoute, before,
                 async c =>
                 {
-                    var now = await AtspiNodeFacts.ReadAsync(_places, el.Facts.Bus, el.Facts.Path, el.Facts.ParentRole, children: false, deadline, c).ConfigureAwait(false);
+                    var now = await AtspiNodeFacts.ReadAsync(_places, el.Facts.Bus, el.Facts.Path, el.Facts.ParentRole, deadline, c).ConfigureAwait(false);
                     return now.NativeRole is null ? Evidence<ElementSnapshot>.Absent("gone") : await SnapshotAsync(el, now, proof, stand, bar, deadline, c).ConfigureAwait(false);
                 },
                 windowGone: null, deadline, cancellationToken, rule).ConfigureAwait(false);
@@ -508,7 +572,7 @@ public sealed partial class AtspiBackend : IAccessibilityBackend, IAccessibility
         var windows = await AtspiCall.Run(new Accessible(_a11y, bus, RootPath).GetChildrenAsync, d, ct).ConfigureAwait(false);
         if (!windows.IsKnown || windows.Value!.Length < 2) return null;
         var states = await Task.WhenAll(windows.Value.Select(w => AtspiCall.Run(new Accessible(_a11y, w.Item1, w.Item2).GetStateAsync, d, ct))).ConfigureAwait(false);
-        var showing = windows.Value.Where((_, i) => states[i].IsKnown && AtspiNodeFacts.StateNames(states[i].Value!) is var s && s.Contains("MODAL") && s.Contains("SHOWING")).ToList();
+        var showing = windows.Value.Where((_, i) => states[i].IsKnown && AtspiStates.Of(states[i].Value!) is var s && s.Contains("MODAL") && s.Contains("SHOWING")).ToList();
         if (showing.Count == 0 || showing.Exists(w => w.Item2.ToString() == own)) return null;
         return (await AtspiCall.Run(new Accessible(_a11y, showing[0].Item1, showing[0].Item2).GetNameAsync, d, ct).ConfigureAwait(false)).ValueOr("");
     }
@@ -518,7 +582,7 @@ public sealed partial class AtspiBackend : IAccessibilityBackend, IAccessibility
     {
         var parent = await AtspiCall.Run(new Accessible(_a11y, f.Bus, f.Path).GetParentAsync, d, ct).ConfigureAwait(false);
         if (!parent.IsKnown || IsNull(parent.Value)) return false;
-        var p = await AtspiNodeFacts.ReadAsync(_places, parent.Value.Item1, parent.Value.Item2, null, children: false, d, ct).ConfigureAwait(false);
+        var p = await AtspiNodeFacts.ReadAsync(_places, parent.Value.Item1, parent.Value.Item2, null, d, ct).ConfigureAwait(false);
         return p.Has(state) && (offers is null || p.Implements(offers));
     }
 
@@ -613,7 +677,7 @@ public sealed partial class AtspiBackend : IAccessibilityBackend, IAccessibility
                 var index = await AtspiCall.Run(acc.GetIndexInParentAsync, d, ct).ConfigureAwait(false);
                 if (!parent.IsKnown || !index.IsKnown) return null;
                 var (pbus, ppath) = parent.Value;
-                var pf = await AtspiNodeFacts.ReadAsync(_places, pbus, ppath, null, children: false, d, ct).ConfigureAwait(false);
+                var pf = await AtspiNodeFacts.ReadAsync(_places, pbus, ppath, null, d, ct).ConfigureAwait(false);
                 if (!pf.Implements("Selection")) return null;
                 return (await ActuateAsync(pbus, (c, bus) => new Selection(c, bus, ppath).SelectChildAsync(index.Value), d, ct).ConfigureAwait(false), $"Parent.SelectChild({index.Value})");
             }
@@ -640,7 +704,7 @@ public sealed partial class AtspiBackend : IAccessibilityBackend, IAccessibility
                 return With(states, await Open(d, ct).ConfigureAwait(false), State.Expanded, State.Collapsed);
             if (Index is { } index)
                 return With(states, await AtspiCall.Run(() => new Selection(places.Connection, Bus, Path).IsChildSelectedAsync(index), d, ct).ConfigureAwait(false), State.Selected, null);
-            var popup = await AtspiNodeFacts.ReadAsync(places, Bus, Path, null, children: false, d, ct).ConfigureAwait(false);
+            var popup = await AtspiNodeFacts.ReadAsync(places, Bus, Path, null, d, ct).ConfigureAwait(false);
             return With(states, popup.States.Map(s => s.Contains("SHOWING")), State.Expanded, State.Collapsed);
         }
 
@@ -659,7 +723,7 @@ public sealed partial class AtspiBackend : IAccessibilityBackend, IAccessibility
     /// <summary>A pressed option closes its dropdown, which choosing alone does not. Only one that is known to be open is asked to close.</summary>
     private async Task<Outcome> CloseAfterChoiceAsync(AtspiElement option, (string Bus, ObjectPath Path) dropdown, Outcome chose, Deadline d, CancellationToken ct)
     {
-        var f = await AtspiNodeFacts.ReadAsync(_places, dropdown.Bus, dropdown.Path, null, children: false, d, ct).ConfigureAwait(false);
+        var f = await AtspiNodeFacts.ReadAsync(_places, dropdown.Bus, dropdown.Path, null, d, ct).ConfigureAwait(false);
         var role = RoleResolver.Resolve(AccessibilityPlatform.Atspi, f);
         var box = new AtspiElement(option.Identity with { NativeId = $"{dropdown.Bus}|{dropdown.Path}" }, f, role);
         var ladder = NativeActionRoutes.All.First(r => r.Action == AccessibleAction.Collapse && r.Platform == AccessibilityPlatform.Atspi);
@@ -696,7 +760,7 @@ public sealed partial class AtspiBackend : IAccessibilityBackend, IAccessibility
         var f = el.Facts;
         var index = await AtspiCall.Run(new Accessible(_a11y, f.Bus, f.Path).GetIndexInParentAsync, d, ct).ConfigureAwait(false);
         if (index is not { IsKnown: true, Value: >= 0 } || await AncestorAsync(el, owner, d, ct).ConfigureAwait(false) is not { } at) return null;
-        var p = await AtspiNodeFacts.ReadAsync(_places, at.Bus, at.Path, null, children: false, d, ct).ConfigureAwait(false);
+        var p = await AtspiNodeFacts.ReadAsync(_places, at.Bus, at.Path, null, d, ct).ConfigureAwait(false);
         return p.Implements("Selection") ? new(at.Bus, at.Path, index.Value) : null;
     }
 
@@ -709,7 +773,7 @@ public sealed partial class AtspiBackend : IAccessibilityBackend, IAccessibility
             var parent = await AtspiCall.Run(new Accessible(_a11y, bus, path).GetParentAsync, d, ct).ConfigureAwait(false);
             if (!parent.IsKnown || parent.Value.Item2.ToString() == NullPath) return null;
             (bus, path) = parent.Value;
-            var p = await AtspiNodeFacts.ReadAsync(_places, bus, path, null, children: false, d, ct).ConfigureAwait(false);
+            var p = await AtspiNodeFacts.ReadAsync(_places, bus, path, null, d, ct).ConfigureAwait(false);
             if (RoleResolver.Resolve(AccessibilityPlatform.Atspi, p).Role == wanted) return (bus, path);
         }
         return null;
@@ -752,7 +816,7 @@ public sealed partial class AtspiBackend : IAccessibilityBackend, IAccessibility
                     if (depth == 0 && await UnderAsync(cb, cp, 1).ConfigureAwait(false) is { } deeper) return deeper;
                     continue;
                 }
-                var f = await AtspiNodeFacts.ReadAsync(_places, cb, cp, null, children: false, d, ct).ConfigureAwait(false);
+                var f = await AtspiNodeFacts.ReadAsync(_places, cb, cp, null, d, ct).ConfigureAwait(false);
                 if (!f.Implements("Value") || !f.Bounds.IsKnown) continue;
                 // Qt gives its bars no orientation state: their shape tells.
                 var upright = f.Has("VERTICAL") || !f.Has("HORIZONTAL") && f.Bounds.Value.Height >= f.Bounds.Value.Width;
@@ -823,9 +887,7 @@ public sealed partial class AtspiBackend : IAccessibilityBackend, IAccessibility
         var text = Evidence<string>.Unknown("not read");
         if (proof == ReadbackProof.ValueEquals && !secure && f.Implements("Text"))
         {
-            var t = new Text(_a11y, f.Bus, f.Path);
-            var count = await AtspiCall.Run(t.GetCharacterCountAsync, d, ct).ConfigureAwait(false);
-            text = count.IsKnown ? await AtspiCall.Run(() => t.GetTextAsync(0, count.Value), d, ct).ConfigureAwait(false) : Evidence<string>.Unknown(count.Reason);
+            text = await WholeTextAsync(f, d, ct).ConfigureAwait(false);
         }
         return Evidence<ElementSnapshot>.Known(new ElementSnapshot(states, text, number, proof == ReadbackProof.ScrollPositionChanges ? await ScrollPositionAsync(f, bar, d, ct).ConfigureAwait(false) : Evidence<string>.Absent("not asked"), secure) { Bounds = f.Bounds });
     }

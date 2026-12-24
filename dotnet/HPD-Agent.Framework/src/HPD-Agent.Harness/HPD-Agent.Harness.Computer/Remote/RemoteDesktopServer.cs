@@ -154,7 +154,7 @@ public sealed class RemoteDesktopServer
                 var window = r.Window();
                 var (maxNodes, maxDepth, maxManaged) = (r.Int(), r.Int(), r.Int());
                 var props = r.Bool() ? r.List(x => (Property)x.Int()).ToHashSet() : null;
-                var query = new TreeQuery(maxNodes, maxDepth, maxManaged, props, r.NIdentity());
+                var query = new TreeQuery(maxNodes, maxDepth, maxManaged, props, r.NIdentity(), r.Bool());
                 var tree = await A11y.ReadTreeAsync(window, query, r.Deadline(), ct).ConfigureAwait(false);
                 o.Window(tree.Window).List(tree.Nodes, (w, n) => w.Node(n)).Bool(tree.Complete).NStr(tree.IncompleteReason);
                 break;

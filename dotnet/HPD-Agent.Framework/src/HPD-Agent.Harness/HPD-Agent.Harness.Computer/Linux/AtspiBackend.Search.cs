@@ -19,12 +19,12 @@ public sealed partial class AtspiBackend
     /// <summary>One element as an observed node, or null when it is gone.</summary>
     private async Task<ObservedNode?> NodeAsync(WindowId window, string bus, ObjectPath path, Role? parentRole, string index, IReadOnlySet<Property>? properties, Deadline d, CancellationToken ct)
     {
-        var f = await AtspiNodeFacts.ReadAsync(_places, bus, path, parentRole, children: false, d, ct).ConfigureAwait(false);
+        var f = await AtspiNodeFacts.ReadAsync(_places, bus, path, parentRole, d, ct).ConfigureAwait(false);
         if (f.NativeRole is null) return null;
         var role = RoleResolver.Resolve(AccessibilityPlatform.Atspi, f);
         var states = StateResolver.Resolve(AccessibilityPlatform.Atspi, role.Role, f);
-        var props = properties is { Count: > 0 } wanted ? await ReadPropertiesAsync(f, wanted, d, ct).ConfigureAwait(false) : NoProperties;
-        return new ObservedNode(0, null, 0, role, states, f.Name, f.Description, f.Bounds, Identity(window, f, index), f.NativeRole, null, Detail(f), props);
+        var props = properties is { Count: > 0 } wanted ? await ReadPropertiesAsync(f, wanted, states.MayBeSecure, d, ct).ConfigureAwait(false) : NoProperties;
+        return new ObservedNode(0, null, 0, role, states, f.Name, f.Description, f.Bounds, Identity(window, f, index), f.NativeRole, null, Detail(f, all: false), props);
     }
 
     private static bool TrySplit(string nativeId, out string bus, out ObjectPath path)
@@ -96,10 +96,10 @@ public sealed partial class AtspiBackend
         for (var level = 0; level < 16 && !RoleInfo.IsInteractive(node.Role.Role) && TrySplit(node.Identity.NativeId, out var bus, out var path); level++)
         {
             var a = new Accessible(_a11y, bus, path);
-            var states = (await AtspiCall.Run(a.GetStateAsync, d, ct).ConfigureAwait(false)).Map(AtspiNodeFacts.StateNames);
+            var states = (await AtspiCall.Run(a.GetStateAsync, d, ct).ConfigureAwait(false)).Map(AtspiStates.Of);
             if (!states.IsKnown) break;
             (string Bus, ObjectPath Path)? inner;
-            if (states.Value!.Contains("MANAGES_DESCENDANTS"))
+            if (states.Value.Contains("MANAGES_DESCENDANTS"))
             {
                 var selection = new Selection(_a11y, bus, path);
                 var count = await AtspiCall.Run(selection.GetNSelectedChildrenAsync, d, ct).ConfigureAwait(false);
@@ -125,17 +125,17 @@ public sealed partial class AtspiBackend
         {
             var (b, p) = stack.Pop();
             var a = new Accessible(_a11y, b, p);
-            var states = (await AtspiCall.Run(a.GetStateAsync, d, ct).ConfigureAwait(false)).Map(AtspiNodeFacts.StateNames);
-            if (!states.IsKnown || (visited > 0 && !states.Value!.Contains("SHOWING"))) continue;
-            if (visited > 0 && states.Value!.Contains("FOCUSED"))
+            var states = (await AtspiCall.Run(a.GetStateAsync, d, ct).ConfigureAwait(false)).Map(AtspiStates.Of);
+            if (!states.IsKnown || (visited > 0 && !states.Value.Contains("SHOWING"))) continue;
+            if (visited > 0 && states.Value.Contains("FOCUSED"))
             {
                 // A Qt tab bar's current tab says FOCUSED whatever holds the keyboard, and so does a sheet whose cell is being
                 // edited: anything else goes first.
                 var role = await AtspiCall.Run(a.GetRoleAsync, d, ct).ConfigureAwait(false);
-                if (!states.Value!.Contains("MANAGES_DESCENDANTS") && (!role.IsKnown || AtspiNumbers.RoleName(role.Value) != "PAGE_TAB")) return (b, p);
+                if (!states.Value.Contains("MANAGES_DESCENDANTS") && (!role.IsKnown || AtspiNumbers.RoleName(role.Value) != "PAGE_TAB")) return (b, p);
                 otherwise ??= (b, p);
             }
-            if (states.Value!.Contains("MANAGES_DESCENDANTS")) continue;
+            if (states.Value.Contains("MANAGES_DESCENDANTS")) continue;
             var children = await AtspiCall.Run(a.GetChildrenAsync, d, ct).ConfigureAwait(false);
             if (!children.IsKnown) continue;
             for (var i = children.Value!.Length - 1; i >= 0; i--) stack.Push((children.Value[i].Item1, children.Value[i].Item2));
@@ -146,7 +146,7 @@ public sealed partial class AtspiBackend
     /// <summary>The element as a node in its window, when it still reports FOCUSED.</summary>
     private async Task<ObservedNode?> FocusedNodeAsync(string bus, ObjectPath path, Deadline d, CancellationToken ct)
     {
-        var f = await AtspiNodeFacts.ReadAsync(_places, bus, path, null, children: false, d, ct).ConfigureAwait(false);
+        var f = await AtspiNodeFacts.ReadAsync(_places, bus, path, null, d, ct).ConfigureAwait(false);
         if (f.NativeRole is null || !f.Has("FOCUSED")) return null;
         var window = await WindowOfAsync(bus, path, d, ct).ConfigureAwait(false);
         return window is { } w ? await NodeAsync(w, bus, path, null, "", null, d, ct).ConfigureAwait(false) : null;

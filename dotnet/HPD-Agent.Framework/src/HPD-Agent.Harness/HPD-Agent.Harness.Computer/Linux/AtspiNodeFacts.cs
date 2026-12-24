@@ -30,75 +30,110 @@ internal sealed class AtspiNodeFacts : INativeFacts
     /// </summary>
     public bool NameIsStable { get; private set; } = true;
     public Evidence<string> Description { get; private set; } = Evidence<string>.Unknown();
-    public Evidence<string> AccessibleId { get; private set; } = Evidence<string>.Unknown();
-    public Evidence<HashSet<string>> States { get; private set; } = Evidence<HashSet<string>>.Unknown();
-    public Evidence<HashSet<string>> Interfaces { get; private set; } = Evidence<HashSet<string>>.Unknown();
-    public Evidence<string[]> Actions { get; private set; } = Evidence<string[]>.Absent();
+    public Evidence<AtspiStates> States { get; private set; } = Evidence<AtspiStates>.Unknown();
+    public Evidence<AtspiInterfaces> Interfaces { get; private set; } = Evidence<AtspiInterfaces>.Unknown();
+
+    /// <summary>The names of its actions; a walk reads them only where something asks (<see cref="ReadActionsAsync"/>).</summary>
+    public Evidence<string[]> Actions { get; private set; } = Evidence<string[]>.Unknown("not asked");
 
     /// <summary>The child count, when the walk asked for it before deciding not to enumerate a large self-managed container.</summary>
     public Evidence<int> ChildCount { get; private set; } = Evidence<int>.Unknown("not asked");
-    public Evidence<Dictionary<string, string>> Attributes { get; private set; } = Evidence<Dictionary<string, string>>.Unknown();
+    private Evidence<Dictionary<string, string>>? _attributes;
     public Evidence<Rect> Bounds { get; private set; } = Evidence<Rect>.Absent();
     public Evidence<(string Bus, ObjectPath Path)[]> Children { get; private set; } = Evidence<(string, ObjectPath)[]>.Unknown();
 
-    public bool Implements(string iface) => Interfaces.IsKnown && Interfaces.Value!.Contains(iface);
-    public bool Has(string state) => States.IsKnown && States.Value!.Contains(state);
+    public bool Implements(string iface) => Interfaces.IsKnown && Interfaces.Value.Contains(iface);
+    public bool Has(string state) => States.IsKnown && States.Value.Contains(state);
 
-    public static async Task<AtspiNodeFacts> ReadAsync(AtspiPlaces places, string bus, ObjectPath path, Role? parentRole, bool children, Deadline d, CancellationToken ct, int managedChildLimit = 0)
+    /// <summary>One object with all its rules may ask, as it is now.</summary>
+    public static async Task<AtspiNodeFacts> ReadAsync(AtspiPlaces places, string bus, ObjectPath path, Role? parentRole, Deadline d, CancellationToken ct)
+    {
+        var f = new AtspiNodeFacts(bus, path) { ParentRole = parentRole };
+        var attributes = f.AttributesAsync(places.Connection, d, ct);
+        await f.ReadOwnAsync(places.Connection, d, ct).ConfigureAwait(false);
+        await Task.WhenAll(attributes, f.ReadBoundsAsync(places, null, d, ct), f.ReadActionsAsync(places.Connection, d, ct), f.ReadNameAsync(places.Connection, d, ct)).ConfigureAwait(false);
+        return f;
+    }
+
+    /// <summary>
+    /// One object of a walk, with its children: what the rules of its role ask, and no more. What <paramref name="item"/>
+    /// already holds is not asked again.
+    /// </summary>
+    /// <param name="window">The title of the window walked, where known (<see cref="AtspiPlaces.SpaceAsync"/>).</param>
+    public static async Task<AtspiNodeFacts> WalkAsync(AtspiPlaces places, string bus, ObjectPath path, Role? parentRole, AtspiItem? item, string? window, int managedChildLimit, Deadline d, CancellationToken ct)
     {
         var f = new AtspiNodeFacts(bus, path) { ParentRole = parentRole };
         var c = places.Connection;
-        var acc = new Accessible(c, bus, path);
-        // Asked together: one round trip instead of seven. The app answers them in turn all the same.
-        var roleRead = AtspiCall.Run(acc.GetRoleAsync, d, ct);
-        var nameRead = AtspiCall.Run(acc.GetNameAsync, d, ct);
-        var descriptionRead = AtspiCall.Run(acc.GetDescriptionAsync, d, ct);
-        var idRead = AtspiCall.Run(acc.GetAccessibleIdAsync, d, ct);
-        var statesRead = AtspiCall.Run(acc.GetStateAsync, d, ct);
-        var interfacesRead = AtspiCall.Run(acc.GetInterfacesAsync, d, ct);
-        var attributesRead = AtspiCall.Run(acc.GetAttributesAsync, d, ct);
-        await Task.WhenAll(roleRead, nameRead, descriptionRead, idRead, statesRead, interfacesRead, attributesRead).ConfigureAwait(false);
-        var role = await roleRead.ConfigureAwait(false);
-        if (role.IsKnown) { f.RoleNumber = role.Value; f.NativeRole = AtspiNumbers.RoleName(role.Value); }
-        f.OwnName = f.Name = await nameRead.ConfigureAwait(false);
-        f.Description = await descriptionRead.ConfigureAwait(false);
-        f.AccessibleId = await idRead.ConfigureAwait(false);
-        f.States = (await statesRead.ConfigureAwait(false)).Map(StateNames);
-        f.Interfaces = (await interfacesRead.ConfigureAwait(false)).Map(i => i.Select(Short).ToHashSet(StringComparer.Ordinal));
-        f.Attributes = await attributesRead.ConfigureAwait(false);
-        // The next round, likewise: what depends on the interfaces and the states.
-        var boundsRead = f.Implements("Component") ? places.BoundsAsync(bus, path, d, ct) : null;
-        var ownChildren = children && Virtualization.Detect(AccessibilityPlatform.Atspi, null, f).IsFalse();
-        var childrenRead = ownChildren ? AtspiCall.Run(acc.GetChildrenAsync, d, ct) : null;
-        if (f.Implements("Action"))
-            f.Actions = await ReadActionNamesAsync(new Atspi.Bindings.Action(c, bus, path), d, ct).ConfigureAwait(false);
-        else if (f.Interfaces.IsKnown)
-            f.Actions = Evidence<string[]>.Known([]); // the interface list is known and has no Action: it has none
-        await f.NameAsync(c, d, ct).ConfigureAwait(false);
-        if (boundsRead is not null)
-            f.Bounds = await boundsRead.ConfigureAwait(false);
-        if (children && childrenRead is null)
+        if (item is null) await f.ReadOwnAsync(c, d, ct).ConfigureAwait(false);
+        else
+        {
+            f.RoleNumber = item.Role;
+            f.NativeRole = AtspiNumbers.RoleName(item.Role);
+            f.OwnName = f.Name = Evidence<string>.Known(item.Name);
+            f.Description = Evidence<string>.Known(item.Description);
+            f.States = Evidence<AtspiStates>.Known(item.States);
+            f.Interfaces = Evidence<AtspiInterfaces>.Known(item.Interfaces);
+        }
+        await Task.WhenAll(f.ReadBoundsAsync(places, window, d, ct), f.ReadChildrenAsync(c, item?.Children, managedChildLimit, d, ct), f.ReadNameAsync(c, d, ct),
+            RoleResolver.Asks(AccessibilityPlatform.Atspi, f.NativeRole, ConditionKind.ActionName) ? f.ReadActionsAsync(c, d, ct) : Task.CompletedTask,
+            RoleResolver.Asks(AccessibilityPlatform.Atspi, f.NativeRole, ConditionKind.Toolkit, ConditionKind.XmlRole) ? f.AttributesAsync(c, d, ct) : Task.CompletedTask).ConfigureAwait(false);
+        return f;
+    }
+
+    /// <summary>Asked together: one round trip instead of five. The app answers them in turn all the same.</summary>
+    private async Task ReadOwnAsync(DBusConnection c, Deadline d, CancellationToken ct)
+    {
+        var acc = new Accessible(c, Bus, Path);
+        var name = AtspiCall.Run(acc.GetNameAsync, d, ct);
+        var description = AtspiCall.Run(acc.GetDescriptionAsync, d, ct);
+        var states = AtspiCall.Run(acc.GetStateAsync, d, ct);
+        var interfaces = AtspiCall.Run(acc.GetInterfacesAsync, d, ct);
+        var role = await AtspiCall.Run(acc.GetRoleAsync, d, ct).ConfigureAwait(false);
+        if (role.IsKnown) { RoleNumber = role.Value; NativeRole = AtspiNumbers.RoleName(role.Value); }
+        OwnName = Name = await name.ConfigureAwait(false);
+        Description = await description.ConfigureAwait(false);
+        States = (await states.ConfigureAwait(false)).Map(AtspiStates.Of);
+        Interfaces = (await interfaces.ConfigureAwait(false)).Map(AtspiInterfaces.Of);
+    }
+
+    private async Task ReadBoundsAsync(AtspiPlaces places, string? window, Deadline d, CancellationToken ct)
+    {
+        if (Implements("Component")) Bounds = await places.BoundsAsync(Bus, Path, window, d, ct).ConfigureAwait(false);
+    }
+
+    private async Task ReadChildrenAsync(DBusConnection c, string?[]? known, int managedChildLimit, Deadline d, CancellationToken ct)
+    {
+        var acc = new Accessible(c, Bus, Path);
+        if (!Virtualization.Detect(AccessibilityPlatform.Atspi, null, this).IsFalse())
         {
             // Never enumerate a container that manages its descendants without asking its size first
             // (vocabulary virtualization.rules; a Calc sheet reports ~1.07 billion). Small ones are walked.
-            var count = await AtspiCall.Run(acc.GetChildCountAsync, d, ct).ConfigureAwait(false);
-            f.ChildCount = count;
-            f.Children = count.IsKnown && count.Value <= managedChildLimit
-                ? await AtspiCall.Run(acc.GetChildrenAsync, d, ct).ConfigureAwait(false)
-                : Evidence<(string, ObjectPath)[]>.Unknown(count.IsKnown ? $"manages_descendants: {count.Value} children" : "manages_descendants: child count unreadable");
+            ChildCount = await AtspiCall.Run(acc.GetChildCountAsync, d, ct).ConfigureAwait(false);
+            if (!ChildCount.IsKnown || ChildCount.Value > managedChildLimit)
+            {
+                Children = Evidence<(string, ObjectPath)[]>.Unknown(ChildCount.IsKnown ? $"manages_descendants: {ChildCount.Value} children" : "manages_descendants: child count unreadable");
+                return;
+            }
         }
-        else if (childrenRead is not null)
-            f.Children = await childrenRead.ConfigureAwait(false);
-        return f;
+        else if (known is not null)
+        {
+            Children = Evidence<(string, ObjectPath)[]>.Known(Array.ConvertAll(known, path => (Bus, new ObjectPath(path!))));
+            return;
+        }
+        Children = await AtspiCall.Run(acc.GetChildrenAsync, d, ct).ConfigureAwait(false);
     }
+
+    /// <summary>The object attributes, asked once and only where wanted.</summary>
+    public async Task<Evidence<Dictionary<string, string>>> AttributesAsync(DBusConnection c, Deadline d, CancellationToken ct) =>
+        _attributes ??= await AtspiCall.Run(new Accessible(c, Bus, Path).GetAttributesAsync, d, ct).ConfigureAwait(false);
 
     /// <summary>
     /// The name by the spec's sources (properties.name.atspi). Only an object a labelling source is for costs more calls;
     /// a label that cannot be read leaves the object's own name.
     /// </summary>
-    private async Task NameAsync(DBusConnection c, Deadline d, CancellationToken ct)
+    private async Task ReadNameAsync(DBusConnection c, Deadline d, CancellationToken ct)
     {
-        foreach (var source in NativePropertySources.For(AccessibilityPlatform.Atspi, Property.Name))
+        foreach (var source in PropertyResolver.Sources(AccessibilityPlatform.Atspi, Property.Name))
         {
             if (source.Gate is { } gate && !Condition.Evaluate(gate, this).IsTrue()) continue;
             if (source.Members[0] == "Accessible.Name")
@@ -130,42 +165,35 @@ internal sealed class AtspiNodeFacts : INativeFacts
 
     // GetActions returns *localized* names ("Click", "Umschalten"); the vocabulary matches the
     // toolkit's non-localized names ("click", "toggle"), which only GetName(i) returns.
-    private static async Task<Evidence<string[]>> ReadActionNamesAsync(Atspi.Bindings.Action action, Deadline d, CancellationToken ct)
+    public async Task ReadActionsAsync(DBusConnection c, Deadline d, CancellationToken ct)
     {
+        if (!Interfaces.IsKnown || Actions.IsKnown) return;
+        if (!Implements("Action")) { Actions = Evidence<string[]>.Known([]); return; } // the interface list is known and has no Action: it has none
+        var action = new Atspi.Bindings.Action(c, Bus, Path);
         var count = await AtspiCall.Run(action.GetNActionsAsync, d, ct).ConfigureAwait(false);
-        if (!count.IsKnown) return Evidence<string[]>.Unknown(count.Reason ?? "NActions unreadable");
-        var names = new string[count.Value];
-        for (var i = 0; i < names.Length; i++)
-        {
-            var index = i;
-            var name = await AtspiCall.Run(() => action.GetNameAsync(index), d, ct).ConfigureAwait(false);
-            if (!name.IsKnown) return Evidence<string[]>.Unknown($"action {index} name unreadable");
-            names[i] = name.Value!;
-        }
-        return Evidence<string[]>.Known(names);
+        if (!count.IsKnown) { Actions = Evidence<string[]>.Unknown(count.Reason ?? "NActions unreadable"); return; }
+        var names = await Task.WhenAll(Enumerable.Range(0, count.Value).Select(i => AtspiCall.Run(() => action.GetNameAsync(i), d, ct))).ConfigureAwait(false);
+        var lost = Array.FindIndex(names, n => !n.IsKnown);
+        Actions = lost >= 0 ? Evidence<string[]>.Unknown($"action {lost} name unreadable") : Evidence<string[]>.Known(Array.ConvertAll(names, n => n.Value!));
     }
+
+    private Evidence<Dictionary<string, string>> Attributes => _attributes ?? Evidence<Dictionary<string, string>>.Unknown("not asked");
 
     public Evidence<bool> Test(NativeCondition c) => c.Kind switch
     {
         // A state set that was read is complete: a missing bit is a known false.
-        ConditionKind.State => States.Map(s => s.Contains(c.Name)),
-        ConditionKind.Interface => Interfaces.Map(s => s.Contains(c.Name)),
-        ConditionKind.ActionName => Actions.IsAbsent ? Evidence.False : Actions.Map(a => a.Contains(c.Name, StringComparer.OrdinalIgnoreCase)),
-        ConditionKind.Toolkit => Attributes.Map(a => a.TryGetValue("toolkit", out var toolkit) && string.Equals(toolkit, c.Name, StringComparison.OrdinalIgnoreCase)),
-        ConditionKind.XmlRole => Attributes.Map(a => a.TryGetValue("xml-roles", out var roles)
-            && roles.Split(' ', StringSplitOptions.RemoveEmptyEntries).Intersect(c.Name.Split('|')).Any()),
+        ConditionKind.State => States.IsKnown ? Evidence<bool>.Known(States.Value.Contains(c.Name)) : States.Map(_ => false),
+        ConditionKind.Interface => Interfaces.IsKnown ? Evidence<bool>.Known(Interfaces.Value.Contains(c.Name)) : Interfaces.Map(_ => false),
+        ConditionKind.ActionName or ConditionKind.Toolkit or ConditionKind.XmlRole => TestAsked(c),
         _ => Evidence<bool>.Absent("not an AT-SPI condition"),
     };
 
-    /// <summary>AT-SPI state is two 32-bit words; bit n is AtspiStateType n.</summary>
-    internal static HashSet<string> StateNames(uint[] words)
+    // Apart from the states and interfaces: these allocate, and a walk tests those dozens of times per element.
+    private Evidence<bool> TestAsked(NativeCondition c) => c.Kind switch
     {
-        var names = new HashSet<string>(StringComparer.Ordinal);
-        for (var w = 0; w < words.Length; w++)
-            for (var b = 0; b < 32; b++)
-                if ((words[w] & (1u << b)) != 0 && AtspiNumbers.StateName((uint)(w * 32 + b)) is { } name) names.Add(name);
-        return names;
-    }
-
-    private static string Short(string iface) => iface.StartsWith("org.a11y.atspi.", StringComparison.Ordinal) ? iface["org.a11y.atspi.".Length..] : iface;
+        ConditionKind.ActionName => Actions.IsAbsent ? Evidence.False : Actions.Map(a => a.Contains(c.Name, StringComparer.OrdinalIgnoreCase)),
+        ConditionKind.Toolkit => Attributes.Map(a => a.TryGetValue("toolkit", out var toolkit) && string.Equals(toolkit, c.Name, StringComparison.OrdinalIgnoreCase)),
+        _ => Attributes.Map(a => a.TryGetValue("xml-roles", out var roles)
+            && roles.Split(' ', StringSplitOptions.RemoveEmptyEntries).Intersect(c.Name.Split('|')).Any()),
+    };
 }

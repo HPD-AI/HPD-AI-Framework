@@ -33,7 +33,8 @@ internal sealed class AtspiPlaces(DBusConnection connection, IWindowFrames? fram
     public async Task<string> ToolkitAsync(string bus, Deadline d, CancellationToken ct) => (await AppAsync(bus, d, ct).ConfigureAwait(false)).Name;
 
     /// <summary>How to ask this element where it is; null when nothing tells where its window is.</summary>
-    public async Task<AtspiSpace?> SpaceAsync(string bus, ObjectPath path, Deadline d, CancellationToken ct)
+    /// <param name="window">The title of its window; looked up through its parents when null.</param>
+    public async Task<AtspiSpace?> SpaceAsync(string bus, ObjectPath path, string? window, Deadline d, CancellationToken ct)
     {
         var app = await AppAsync(bus, d, ct).ConfigureAwait(false);
         if (!app.InWindow) return AtspiSpace.Screen;
@@ -43,16 +44,16 @@ internal sealed class AtspiPlaces(DBusConnection connection, IWindowFrames? fram
         var origins = seen.Origins;
         if (origins.Count > 1)
         {
-            var title = await WindowTitleAsync(bus, path, d, ct).ConfigureAwait(false);
+            var title = window ?? await WindowTitleAsync(bus, path, d, ct).ConfigureAwait(false);
             origins = [.. origins.Where(o => o.Title == title)];
         }
         return origins is [var only] ? new AtspiSpace(1, only.X, only.Y) : null;
     }
 
     /// <summary>The element's rectangle on the screen.</summary>
-    public async Task<Evidence<Rect>> BoundsAsync(string bus, ObjectPath path, Deadline d, CancellationToken ct)
+    public async Task<Evidence<Rect>> BoundsAsync(string bus, ObjectPath path, string? window, Deadline d, CancellationToken ct)
     {
-        if (await SpaceAsync(bus, path, d, ct).ConfigureAwait(false) is not { } space) return Evidence<Rect>.Unknown("the app does not say where on the screen its elements are");
+        if (await SpaceAsync(bus, path, window, d, ct).ConfigureAwait(false) is not { } space) return Evidence<Rect>.Unknown("the app does not say where on the screen its elements are");
         return (await AtspiCall.Run(() => new Component(connection, bus, path).GetExtentsAsync(space.Coordinates), d, ct).ConfigureAwait(false)).Map(space.ToScreen);
     }
 

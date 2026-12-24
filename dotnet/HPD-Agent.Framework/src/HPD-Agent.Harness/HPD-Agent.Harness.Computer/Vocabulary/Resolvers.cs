@@ -1,3 +1,5 @@
+using System.Collections.Concurrent;
+using System.Collections.Frozen;
 using HPD.Agent.ToolHarness.Computer.Vocabulary.Native;
 
 namespace HPD.Agent.ToolHarness.Computer.Vocabulary;
@@ -25,8 +27,9 @@ public static class RoleResolver
         ArgumentNullException.ThrowIfNull(facts);
         if (facts.NativeRole is not { } native) return new(Role.Unknown, null, false, false, false);
         var skippedUnknown = false;
-        foreach (var rule in Ordered(NativeRoleRules.For(platform), native, facts.NativeSubrole))
+        foreach (var rule in For(platform, native))
         {
+            if (rule.Subroles.Length > 0 && !rule.Subroles.Contains(facts.NativeSubrole, StringComparer.Ordinal)) continue;
             switch (Holds(rule, facts))
             {
                 case true: return new(rule.Role, rule.Variant, true, skippedUnknown, rule.Unproven);
@@ -36,12 +39,23 @@ public static class RoleResolver
         return new(Role.Unknown, null, false, skippedUnknown, false);
     }
 
-    private static IEnumerable<RoleRule> Ordered(RoleRule[] rules, string native, string? subrole)
+    private static readonly ConcurrentDictionary<AccessibilityPlatform, ILookup<string, RoleRule>> ByRole = new();
+
+    /// <summary>A native role's rules in the order they are tried.</summary>
+    private static IEnumerable<RoleRule> For(AccessibilityPlatform platform, string native) =>
+        ByRole.GetOrAdd(platform, static p => NativeRoleRules.For(p)
+            .OrderBy(r => r.Subroles.Length > 0 ? 0 : r.When.Length > 0 || r.Unless.Length > 0 ? 1 : 2).ToLookup(r => r.NativeRole, StringComparer.Ordinal))[native];
+
+    /// <summary>Whether a rule of this native role tests such a condition: a backend whose reads each cost a call reads only those facts.</summary>
+    internal static bool Asks(AccessibilityPlatform platform, string? native, params ReadOnlySpan<ConditionKind> kinds)
     {
-        var candidates = rules.Where(r => string.Equals(r.NativeRole, native, StringComparison.Ordinal)).ToArray();
-        foreach (var r in candidates) if (r.Subroles.Length > 0 && subrole is not null && r.Subroles.Contains(subrole, StringComparer.Ordinal)) yield return r;
-        foreach (var r in candidates) if (r.Subroles.Length == 0 && (r.When.Length > 0 || r.Unless.Length > 0)) yield return r;
-        foreach (var r in candidates) if (r.Subroles.Length == 0 && r.When.Length == 0 && r.Unless.Length == 0) yield return r;
+        if (native is null) return false;
+        foreach (var rule in For(platform, native))
+        {
+            foreach (var c in rule.When) if (kinds.Contains(c.Kind)) return true;
+            foreach (var c in rule.Unless) if (kinds.Contains(c.Kind)) return true;
+        }
+        return false;
     }
 
     /// <summary>True: the rule applies. False: it does not. Null: a <c>when</c> read was Unknown.</summary>
@@ -81,19 +95,21 @@ public sealed record StateResolution(IReadOnlySet<State> Present, IReadOnlySet<S
 /// </summary>
 public static class StateResolver
 {
+    private static readonly IReadOnlySet<State> None = FrozenSet<State>.Empty;
+
     public static StateResolution Resolve(AccessibilityPlatform platform, Role role, INativeFacts facts)
     {
         ArgumentNullException.ThrowIfNull(facts);
-        var present = new HashSet<State>(); var unknown = new HashSet<State>(); var hooks = new HashSet<State>();
+        HashSet<State>? present = null, unknown = null, hooks = null;
         foreach (var rule in NativeStateRules.For(platform))
         {
             if (rule.AppliesTo.Length > 0 && !rule.AppliesTo.Contains(role)) continue;
             if (rule.NativeRoles.Length > 0 && (facts.NativeRole is null || !rule.NativeRoles.Contains(facts.NativeRole, StringComparer.Ordinal))) continue;
             if (rule.All.Length == 0 && rule.Any.Length == 0)
             {
-                if (rule.Hook is not null) hooks.Add(rule.State);
+                if (rule.Hook is not null) (hooks ??= []).Add(rule.State);
                 // A rule that only restricts the native role (AT-SPI secure = PASSWORD_TEXT) holds by that match alone.
-                else if (rule.NativeRoles.Length > 0) present.Add(rule.State);
+                else if (rule.NativeRoles.Length > 0) (present ??= []).Add(rule.State);
                 continue;
             }
             var sawUnknown = false; var failed = false;
@@ -115,11 +131,11 @@ public static class StateResolver
                 if (!anyTrue) { if (anyUnknown) sawUnknown = true; else failed = true; }
             }
             if (failed) continue;
-            if (sawUnknown) unknown.Add(rule.State);
-            else present.Add(rule.State);
+            if (sawUnknown) (unknown ??= []).Add(rule.State);
+            else (present ??= []).Add(rule.State);
         }
-        unknown.ExceptWith(present);
-        return new(present, unknown, hooks);
+        if (present is not null) unknown?.ExceptWith(present);
+        return new(present ?? None, unknown ?? None, hooks ?? None);
     }
 }
 

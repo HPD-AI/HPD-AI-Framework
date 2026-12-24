@@ -47,7 +47,7 @@ public static class CensusRun
             {
                 await Task.Delay(3000);
                 timer.Restart();
-                tree = await backend.ReadTreeAsync(window.Id, new TreeQuery(MaxNodes: WalkMaxNodes, MaxDepth: 80, Properties: new HashSet<Property> { Property.Value }),
+                tree = await backend.ReadTreeAsync(window.Id, new TreeQuery(MaxNodes: WalkMaxNodes, MaxDepth: 80, Properties: new HashSet<Property> { Property.Value }, NativeFacts: true),
                     Deadline.After(TimeSpan.FromSeconds(180)));
                 timer.Stop();
                 if (tree.Nodes.Count == last || waited.Elapsed > TimeSpan.FromSeconds(150)) break;

@@ -182,7 +182,7 @@ public sealed partial class UiaBackend : IAccessibilityBackend, IAccessibilityEv
             var props = query.Properties is { Count: > 0 } wanted
                 ? await ReadPropertiesAsync(el, f, wanted, deadline, cancellationToken, values).ConfigureAwait(false)
                 : NoProperties;
-            nodes.Add(new ObservedNode(me, parent, depth, role, states, f.Name, f.Description, f.Bounds, Identity(window, f, index), f.NativeRole, null, Detail(f), props));
+            nodes.Add(new ObservedNode(me, parent, depth, role, states, f.Name, f.Description, f.Bounds, Identity(window, f, index), f.NativeRole, null, Detail(f, query.NativeFacts), props));
 
             deepest = Math.Max(deepest, depth);
             if (depth + 1 > query.MaxDepth) { fits = false; incomplete ??= Unwalked(nodes, me, new WalkCut(WalkCut.MaxDepth, null, "the walk's depth limit")); continue; }
@@ -255,10 +255,11 @@ public sealed partial class UiaBackend : IAccessibilityBackend, IAccessibilityEv
     /// Raw native facts kept for diagnostics, conformance recording and the presentation's rules. A fact that could not be
     /// read has no key (unknown), never an empty list (none). Values of secure fields are never read.
     /// </summary>
-    private static Dictionary<string, IReadOnlyList<string>> Detail(UiaNodeFacts f)
+    private static Dictionary<string, IReadOnlyList<string>> Detail(UiaNodeFacts f, bool all)
     {
         var d = new Dictionary<string, IReadOnlyList<string>>(StringComparer.Ordinal);
         if (f.Patterns.IsKnown) d["patterns"] = f.Patterns.Value!.Order(StringComparer.Ordinal).ToArray();
+        if (!all) return d;
         foreach (var (name, e) in f.Properties)
             d["property." + name] = [e.IsKnown ? "known" : e.IsAbsent ? "absent" : "unknown", e.Value ?? e.Reason ?? ""];
         return d;

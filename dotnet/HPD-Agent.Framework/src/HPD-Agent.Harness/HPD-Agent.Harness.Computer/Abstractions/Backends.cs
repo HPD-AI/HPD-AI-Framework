@@ -159,7 +159,11 @@ public sealed record WalkCut(string Kind, int? Children, string Detail)
 /// Walk the subtree of this element instead of the whole window; depth and node limits count from it. A root that
 /// cannot be found again gives an empty, incomplete tree with reason <see cref="TreeQuery.StaleRoot"/>: unknown, not empty.
 /// </param>
-public sealed record TreeQuery(int MaxNodes = 2000, int MaxDepth = 40, int MaxManagedChildren = VirtualizationInfo.MaxProbe, IReadOnlySet<Property>? Properties = null, ElementIdentity? Root = null)
+/// <param name="NativeFacts">
+/// Every raw native fact in <see cref="ObservedNode.NativeDetail"/> (captures and diagnostics). Without it only the actions or
+/// patterns the presentation's rules ask about, and only on the elements they ask it of.
+/// </param>
+public sealed record TreeQuery(int MaxNodes = 2000, int MaxDepth = 40, int MaxManagedChildren = VirtualizationInfo.MaxProbe, IReadOnlySet<Property>? Properties = null, ElementIdentity? Root = null, bool NativeFacts = false)
 {
     /// <summary>The incomplete reason of a tree whose root is gone.</summary>
     public const string StaleRoot = "stale_element";

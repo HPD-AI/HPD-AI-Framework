@@ -121,7 +121,7 @@ public sealed partial class UiaBackend
             if (path is not { IsKnown: true, Value: { } p }) return null;
             identity = WithPath(identity, p);
         }
-        return new ObservedNode(0, null, 0, role, states, f.Name, f.Description, f.Bounds, identity, f.NativeRole, null, Detail(f), props);
+        return new ObservedNode(0, null, 0, role, states, f.Name, f.Description, f.Bounds, identity, f.NativeRole, null, Detail(f, all: false), props);
     }
 
     private static ElementIdentity WithPath(ElementIdentity identity, string path) =>

@@ -225,7 +225,7 @@ public sealed partial class AxBackend : IAccessibilityBackend, IAccessibilityEve
                 ? await ReadPropertiesAsync(facts, wanted, deadline, cancellationToken).ConfigureAwait(false)
                 : NoProperties;
             nodes.Add(new ObservedNode(me, parent, depth, role, States(role.Role, facts, windowBounds, focus), facts.Name, facts.Description, facts.Bounds,
-                Identity(window, facts, ix), facts.NativeRole, facts.NativeSubrole, Detail(facts), props));
+                Identity(window, facts, ix), facts.NativeRole, facts.NativeSubrole, Detail(facts, query.NativeFacts), props));
 
             if (!kids.IsKnown) { incomplete ??= Unwalked(nodes, me, new WalkCut(WalkCut.Unreadable, null, $"children unreadable ({kids})")); continue; }
             var children = kids.Value!;
@@ -329,11 +329,12 @@ public sealed partial class AxBackend : IAccessibilityBackend, IAccessibilityEve
         return new StateResolution(present, unknown, s.Hooks);
     }
 
-    private static Dictionary<string, IReadOnlyList<string>> Detail(AxNodeFacts f)
+    private static Dictionary<string, IReadOnlyList<string>> Detail(AxNodeFacts f, bool all)
     {
         // A fact that could not be read has no key (unknown), never an empty list (none).
         var d = new Dictionary<string, IReadOnlyList<string>>(StringComparer.Ordinal);
         if (f.Actions.IsKnown) d["actions"] = f.Actions.Value!;
+        if (!all) return d;
         foreach (var (name, e) in f.Values.OrderBy(p => p.Key, StringComparer.Ordinal))
             d["attribute." + name] = [e.IsKnown ? "known" : e.IsAbsent ? "absent" : "unknown", e.Value ?? e.Reason ?? ""];
         return d;

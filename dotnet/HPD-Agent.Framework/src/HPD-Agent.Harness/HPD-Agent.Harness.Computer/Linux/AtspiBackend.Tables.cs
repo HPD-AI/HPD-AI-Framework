@@ -103,8 +103,8 @@ public sealed partial class AtspiBackend
         var text = await ReadCellAsync().ConfigureAwait(false);
         if (text is not { IsKnown: true, Value: "" }) return text;
         // A cell the app has let go of answers every question with nothing: that is not an empty cell.
-        var states = (await AtspiCall.Run(acc.GetStateAsync, d, ct).ConfigureAwait(false)).Map(AtspiNodeFacts.StateNames);
-        return !states.IsKnown ? Evidence<string>.Unknown(states.Reason) : states.Value!.Count == 0 || states.Value.Contains("DEFUNCT") ? Evidence<string>.Unknown("the app no longer has this cell; observe the table again") : text;
+        var states = (await AtspiCall.Run(acc.GetStateAsync, d, ct).ConfigureAwait(false)).Map(AtspiStates.Of);
+        return !states.IsKnown ? Evidence<string>.Unknown(states.Reason) : states.Value.Bits == 0 || states.Value.Contains("DEFUNCT") ? Evidence<string>.Unknown("the app no longer has this cell; observe the table again") : text;
 
         async Task<Evidence<string>> ReadCellAsync() => await TableReader.CellTextAsync(
             async () =>
