@@ -165,6 +165,11 @@ jobs:
         run: |
           choco install libreoffice-fresh -y --no-progress | tail -3
           timeout 240 "$RUNNER_TEMP/smoke-aot/HPD-Agent.Harness.Computer.Windows.LiveSmoke.exe" --calc "C:\\Program Files\\LibreOffice\\program\\soffice.exe"
+      - name: Speed of reads, searches and a key press (Native AOT; a table, never a limit)
+        if: always()
+        shell: bash
+        run: |
+          timeout 240 "$RUNNER_TEMP/smoke-aot/HPD-Agent.Harness.Computer.Windows.LiveSmoke.exe" --speed "$RUNNER_TEMP/fixture/hpd-uia-fixture.exe" "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe"
       - name: What Act says of a save in real editors, against what is written on the disk
         if: always() && contains(github.event.head_commit.message, '[save-probe]')
         run: |
@@ -292,6 +297,10 @@ jobs:
           swiftc "$SMOKE/fixtures/scroll_fixture.swift" -o "$RUNNER_TEMP/hpd-scroll-fixture"
           swiftc "$SMOKE/fixtures/acts_fixture.swift" -o "$RUNNER_TEMP/hpd-acts-fixture"
           perl -e 'alarm shift; exec @ARGV' 600 "$RUNNER_TEMP/smoke-aot/HPD-Agent.Harness.Computer.MacOS.LiveSmoke" --acts "$RUNNER_TEMP/hpd-acts-fixture" --scroll "$RUNNER_TEMP/hpd-scroll-fixture" --web Safari --web "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
+      - name: Speed of reads, searches and a key press (Native AOT; a table, never a limit)
+        if: always()
+        run: |
+          perl -e 'alarm shift; exec @ARGV' 240 "$RUNNER_TEMP/smoke-aot/HPD-Agent.Harness.Computer.MacOS.LiveSmoke" --speed "$RUNNER_TEMP/hpd-ax-fixture" "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
       - name: What Act says of a save in real editors, against what is written on the disk
         if: always() && contains(github.event.head_commit.message, '[save-probe]')
         run: |

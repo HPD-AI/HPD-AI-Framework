@@ -110,7 +110,7 @@ public sealed class AppKitWindowSystem : IWindowSystem
     }
 
     /// <summary>In front: its app is the focused application and the window is that app's focused window.</summary>
-    private static unsafe Evidence<bool> Foreground(int pid, CFRef window)
+    internal static unsafe Evidence<bool> Foreground(int pid, CFRef window)
     {
         var app = AxCall.Copy(AxCall.SystemWide, "AXFocusedApplication");
         if (!app.IsKnown) return Evidence<bool>.Unknown(app.Reason);

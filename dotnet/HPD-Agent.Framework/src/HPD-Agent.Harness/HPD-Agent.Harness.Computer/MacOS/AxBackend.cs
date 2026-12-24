@@ -164,8 +164,8 @@ public sealed partial class AxBackend : IAccessibilityBackend, IAccessibilityEve
         {
             using var app = App(pid);
             var ws = Windows(app);
-            if (!ws.IsKnown) return Evidence<List<AxNodeFacts>>.Unknown(ws.Reason);
-            return Evidence<List<AxNodeFacts>>.Known(ws.Value!.Select(AxNodeFacts.ReadWindow).ToList());
+            if (!ws.IsKnown) return Evidence<List<(AxNodeFacts Facts, Evidence<bool> InFront)>>.Unknown(ws.Reason);
+            return Evidence<List<(AxNodeFacts Facts, Evidence<bool> InFront)>>.Known(ws.Value!.ConvertAll(w => (AxNodeFacts.ReadWindow(w), AppKitWindowSystem.Foreground(pid, w))));
         }, deadline, cancellationToken).ConfigureAwait(false);
         if (!read.IsKnown) return ([], $"pid {pid.ToString(CultureInfo.InvariantCulture)}: {read}");
         if (read.Value!.Count == 0) return ([], null);
@@ -173,7 +173,7 @@ public sealed partial class AxBackend : IAccessibilityBackend, IAccessibilityEve
         _ = WebContent.Ask(pid, start); // so its page is there when a window is read
         // The running application's name: the application element's title (window-vocabulary.yaml queries.window_app.macos).
         var app = await AxCall.Run(() => { using var a = App(pid); return AxCall.CopyText(a.Ptr, "AXTitle"); }, deadline, cancellationToken).ConfigureAwait(false);
-        return (read.Value.ConvertAll(f => new WindowInfo(EncodeWindow(pid, start, f.Token, f.Name.IsKnown ? f.Name.Value : null), pid, f.Name, f.Bounds, f.Attr("AXMain").Map(v => v == "true"), app)), null);
+        return (read.Value.ConvertAll(w => new WindowInfo(EncodeWindow(pid, start, w.Facts.Token, w.Facts.Name.IsKnown ? w.Facts.Name.Value : null), pid, w.Facts.Name, w.Facts.Bounds, w.InFront, app)), null);
     }
 
     // ---------------------------------------------------------------- tree
