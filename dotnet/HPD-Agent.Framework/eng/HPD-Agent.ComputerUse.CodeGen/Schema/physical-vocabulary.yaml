@@ -712,6 +712,11 @@ act:
     max_cells: 1000   # rows or columns a block of cells spans; beyond it an app's own way (whole column, name box) is faster
     between_clicks_ms: 500   # two clicks sooner than that are a double click
     note: "Proven by the two ends: both selected, and nothing past a block's last cell (arrows skip rows the app hides, and then go too far)."
+  open_text:   # a double click that was to put the caret in a text, and only selected the box the text is in: sent once more
+    text: [paragraph, heading]   # what was double clicked
+    box: [group]                 # what is selected and has the keyboard instead; never a row or an item, which a double click opens
+    after_ms: 500                # how long the box must keep it: the app may still be at it, and presses sooner than that count as more of the same click
+    note: "LibreOffice Impress: with a text of another slide still being edited, the first double click on a slide only selects the box, whatever its pace (20 to 400 ms between the clicks: 80 of 81). A second one 300 ms later or more always opened the text (32 of 32), one after 100 ms never did (0 of 6)."
   changes_max_chars: 4000   # what an action's result shows of a window's changes; the rest is a read away. A slide change in LibreOffice is 3000
   limits: { max_steps: 64, max_batch_ms: 60000, max_text_chars: 20000 }
   stop_rule:

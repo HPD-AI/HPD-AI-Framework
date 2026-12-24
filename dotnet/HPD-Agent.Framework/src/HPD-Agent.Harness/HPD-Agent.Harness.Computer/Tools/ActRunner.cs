@@ -1069,7 +1069,32 @@ internal static class ActRunner
                 at.Add(onto);
             }
             if (Input(step, at, out var pointer) is { } bad) return Ran(Outcome.Refused(RefusalCode.ActionUnsupported, p.Kind, bad.Message));
-            return Ran(await host.Input.SendAsync(pointer!, id!.Window, host.Settings.Allowed, deadline, CancellationToken.None).ConfigureAwait(false));
+            var sent = await host.Input.SendAsync(pointer!, id!.Window, host.Settings.Allowed, deadline, CancellationToken.None).ConfigureAwait(false);
+            if (pointer is not ClickInput { Count: 2, Button: PointerButton.Left, Modifiers: null or [] } || sent.Delivery != Delivery.DeliveredUnverified || sent.Effect == ActionEffect.Partial || !await OnlyBoxAsync(id).ConfigureAwait(false)) return Ran(sent);
+            var again = await host.Input.SendAsync(pointer, id.Window, host.Settings.Allowed, deadline, CancellationToken.None).ConfigureAwait(false);
+            return again.Delivery == Delivery.NotDelivered ? Ran(sent)
+                : Ran(again) with { Note = "The first double click only selected the box the text is in, so it was sent once more." };
+        }
+
+        /// <summary>
+        /// Whether a double click on a text left the keyboard on the box around it, now selected, and not in the text
+        /// (physical-vocabulary.yaml <c>act.open_text</c>). The box must keep it: on the way into the text it has it for a moment.
+        /// </summary>
+        private async Task<bool> OnlyBoxAsync(ElementIdentity text)
+        {
+            _touched.Add(text.Window);
+            _sent = DateTimeOffset.UtcNow;
+            for (var tries = 0; !deadline.Expired; await Task.Delay(Readback.Pause(tries++), CancellationToken.None).ConfigureAwait(false))
+            {
+                var asked = DateTimeOffset.UtcNow;
+                var held = await host.A11y.FocusedAsync(deadline, CancellationToken.None).ConfigureAwait(false);
+                if (!held.IsKnown || held.Value!.Identity.Window != text.Window || held.Value.Identity.Key == text.Key || !ActRules.OpenTextBoxRoles.Contains(held.Value.Role.Role)
+                    || !held.Value.States.Present.Contains(State.Selected)) return false;
+                if (asked - _sent >= TimeSpan.FromMilliseconds(ActRules.OpenTextAfterMs))
+                    return (await host.A11y.ReadTreeAsync(text.Window, new TreeQuery(Root: held.Value.Identity), deadline, CancellationToken.None).ConfigureAwait(false))
+                        .Nodes.Any(n => n.Identity.Key == text.Key && ActRules.OpenTextRoles.Contains(n.Role.Role));
+            }
+            return false;
         }
 
         /// <summary>A point in an element's text (or a piece of it), or where the element shows, on a new capture or on the one given.</summary>

@@ -80,19 +80,26 @@ internal sealed partial class Generator
         b.AppendLine("public static partial class ActRules\n{");
         b.Append("    public const int MaxSteps = ").Append(Int(limits, "max_steps")).AppendLine(";");
         b.Append("    public const int MaxBatchMs = ").Append(Int(limits, "max_batch_ms")).AppendLine(";");
+        string Roles(string rule, string key) => "[" + string.Join(", ", act.Map(rule)!.List(key).Select(r => _a11y.Map("roles")!.Entries().Any(e => e.Key == r)
+            ? "Role." + Pascal(r) : throw new InvalidOperationException($"act.{rule}.{key}: '{r}' is not a role"))) + "]";
         var click = act.Map("focus_click")!;
         b.AppendLine("    /// <summary>Fields that are clicked to give them the keyboard when their app does not show that they have it.</summary>");
-        b.Append("    public static readonly Role[] FocusClickRoles = ").Append("[" + string.Join(", ", Yaml.Strings(click.Get("roles")!).Select(r => _a11y.Map("roles")!.Entries().Any(e => e.Key == r) ? "Role." + Pascal(r) : throw new InvalidOperationException($"act.focus_click.roles: '{r}' is not a role"))) + "]").AppendLine(";");
+        b.Append("    public static readonly Role[] FocusClickRoles = ").Append(Roles("focus_click", "roles")).AppendLine(";");
         b.Append("    public const int FocusClickWithinMs = ").Append(Int(click, "within_ms")).AppendLine(";");
         var instead = act.Map("click_instead")!;
         b.AppendLine("    /// <summary>Controls that are clicked where their toolkit runs an accessibility action without telling the app.</summary>");
-        b.Append("    public static readonly Role[] ClickInsteadRoles = [").Append(string.Join(", ", instead.List("roles").Select(r => _a11y.Map("roles")!.Entries().Any(e => e.Key == r) ? "Role." + Pascal(r) : throw new InvalidOperationException($"act.click_instead.roles: '{r}' is not a role")))).AppendLine("];");
+        b.Append("    public static readonly Role[] ClickInsteadRoles = ").Append(Roles("click_instead", "roles")).AppendLine(";");
         b.AppendLine("    /// <summary>Whether this toolkit runs the named action without telling the app: the control looks changed and nothing happens.</summary>");
         b.AppendLine("    public static bool ClicksInstead(string toolkit, string action) => (toolkit.ToLowerInvariant(), action.ToLowerInvariant()) is");
         b.Append("        ").Append(string.Join(" or ", instead.Map("toolkits")!.Entries().SelectMany(t => Yaml.Strings(t.Value).Select(a => $"(\"{t.Key.ToLowerInvariant()}\", \"{a.ToLowerInvariant()}\")")))).AppendLine(";\n");
         var range = act.Map("select_range")!;
         b.AppendLine("    /// <summary>The rows or columns a block of cells may span when it is selected with arrows.</summary>");
         b.Append("    public const int MaxRangeCells = ").Append(Int(range, "max_cells")).AppendLine(";");
+        var open = act.Map("open_text")!;
+        b.AppendLine("    /// <summary>Texts a double click opens for editing, and the boxes it can select instead.</summary>");
+        b.Append("    public static readonly Role[] OpenTextRoles = ").Append(Roles("open_text", "text")).AppendLine(";");
+        b.Append("    public static readonly Role[] OpenTextBoxRoles = ").Append(Roles("open_text", "box")).AppendLine(";");
+        b.Append("    public const int OpenTextAfterMs = ").Append(Int(open, "after_ms")).AppendLine(";");
         b.Append("    public const int BetweenClicksMs = ").Append(Int(range, "between_clicks_ms")).AppendLine(";");
         b.AppendLine("    /// <summary>What a result shows of the changes in one window that was open before.</summary>");
         b.Append("    public const int ChangesMaxChars = ").Append(Int(act, "changes_max_chars")).AppendLine(";");

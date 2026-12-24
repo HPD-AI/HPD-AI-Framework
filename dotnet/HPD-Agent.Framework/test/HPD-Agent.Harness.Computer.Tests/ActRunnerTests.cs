@@ -103,6 +103,36 @@ public sealed class ActRunnerTests
         desk.Sent.Should().HaveCount(5);
     }
 
+    [Theory]
+    [InlineData(Role.Group, Role.Paragraph, true, 2)] // the box took the click: once more opens the text
+    [InlineData(Role.Group, Role.Paragraph, false, 1)] // the text has it a moment later
+    [InlineData(Role.ListItem, Role.Paragraph, true, 1)] // a second one would open the item twice
+    [InlineData(Role.Group, Role.Text, true, 1)]
+    public async Task A_double_click_that_only_selected_the_box_around_a_text_is_sent_once_more(Role box, Role text, bool keeps, int clicks)
+    {
+        var (desk, start) = await StartAsync();
+        var host = start with { Capture = new Ledgered { Image = new Rect(0, 0, 400, 200) } };
+        ObservedNode opened;
+        lock (desk.Nodes)
+        {
+            desk.Nodes[2] = desk.Nodes[2] with { Role = desk.Nodes[2].Role with { Role = box }, States = new StateResolution(new HashSet<State> { State.Selected }, new HashSet<State>(), new HashSet<State>()) };
+            opened = desk.Nodes[3] = desk.Nodes[3] with { Parent = 2, Role = desk.Nodes[3].Role with { Role = text } };
+        }
+        var sent = 0;
+        desk.OnClick = () =>
+        {
+            desk.Focus = ++sent == 2 ? opened : desk.Nodes[2];
+            if (!keeps) _ = Task.Delay(150).ContinueWith(_ => desk.Focus = opened);
+        };
+        var step = (await Run(host, null, "w1", new ActClick { Target = "e4", Count = 2 })).Steps[0];
+        desk.Sent.Should().HaveCount(clicks);
+        (step.Warning is not null).Should().Be(clicks == 2);
+        sent = 0;
+        desk.Sent.Clear();
+        await Run(host, null, "w1", new ActClick { Target = "e4" });
+        desk.Sent.Should().ContainSingle("one click selects a box, and was asked for");
+    }
+
     [Fact]
     public async Task An_answer_says_where_the_keyboard_is_and_what_is_selected_there()
     {
