@@ -29,4 +29,13 @@ public class ListMarkTests
         TextFormats.Difference(before, after).Should().Be("not bullet/number");
         TextFormats.ListMark(2).Should().Be("bullet/number (2 characters)");
     }
+
+    [Fact]
+    public void Where_a_line_starts_compares_lines_but_is_no_change_of_formatting()
+    {
+        string[] bullet = [TextFormats.ListMark(1), "size 32", TextFormats.FromLeft(40)], plain = ["size 32", TextFormats.FromLeft(10)];
+        TextFormats.Difference(plain, bullet).Should().Be("text_from_left 10px, not bullet/number");
+        TextFormats.Changes([new TextPiece(0, 2, "ab", Format: plain)], [new TextPiece(0, 2, "ab", Format: ["size 32", TextFormats.FromLeft(8)])]).Should().BeEmpty();
+        TextFormats.Changes([new TextPiece(0, 2, "ab", Format: bullet)], [new TextPiece(0, 2, "ab", Format: plain)]).Should().Equal(("ab", "not bullet/number"));
+    }
 }

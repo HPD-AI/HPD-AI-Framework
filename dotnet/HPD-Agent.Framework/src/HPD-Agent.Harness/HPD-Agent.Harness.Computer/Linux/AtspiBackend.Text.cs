@@ -67,7 +67,7 @@ public sealed partial class AtspiBackend
                     var end = ranges.Value.Max(r => r.Item2);
                     return Evidence<TextAnswer>.Known(new TextAnswer(Start: start, Length: end - start));
                 }
-                case "GetRangeExtents" when target.Length <= 300 && await ListMarkAsync(t, f, deadline, cancellationToken).ConfigureAwait(false) is > 0 and var mark:
+                case "GetRangeExtents" when target.Length <= 300 && await FirstLetterAsync(t, f, deadline, cancellationToken).ConfigureAwait(false) is { Mark: > 0 and var mark }:
                 {
                     Rect? all = null; // letter by letter: a range that ends past the text's own length is refused
                     for (var i = target.Start; i < target.Start + target.Length; i++)
@@ -96,7 +96,7 @@ public sealed partial class AtspiBackend
                     var s = await AtspiCall.Run(() => t.GetTextAsync(target.Start, target.Start + target.Length), deadline, cancellationToken).ConfigureAwait(false);
                     if (!s.IsKnown) return s.IsAbsent ? Evidence<TextAnswer>.Absent(s.Reason) : Evidence<TextAnswer>.Unknown(s.Reason);
                     var pieces = new TextPlacer();
-                    var mark = await ListMarkAsync(t, f, deadline, cancellationToken).ConfigureAwait(false);
+                    var (mark, _) = await FirstLetterAsync(t, f, deadline, cancellationToken).ConfigureAwait(false);
                     var at = target.Start;
                     foreach (var rune in s.Value!.EnumerateRunes())
                     {
@@ -114,7 +114,10 @@ public sealed partial class AtspiBackend
                     if (!s.IsKnown) return s.IsAbsent ? Evidence<TextAnswer>.Absent(s.Reason) : Evidence<TextAnswer>.Unknown(s.Reason);
                     var runs = new List<TextPiece>();
                     var end = target.Start + TextUnits.CodePoints(s.Value!);
-                    var mark = await ListMarkAsync(t, f, deadline, cancellationToken).ConfigureAwait(false);
+                    var (mark, letter) = await FirstLetterAsync(t, f, deadline, cancellationToken).ConfigureAwait(false);
+                    var from = letter is { } x ? await FromLeftAsync(f, x, deadline, cancellationToken).ConfigureAwait(false) : null;
+                    // Of a text that starts at the left; centred, its place says nothing about an indent.
+                    IReadOnlyList<string> Look(IReadOnlyList<string> formats) => from is { } px && !formats.Any(l => l is "align center" or "align right") ? [.. formats, TextFormats.FromLeft(px)] : formats;
                     // An empty text has a formatting too: what is typed into it gets that.
                     for (var i = target.Start; i < end || (i == target.Start && target.Length == 0);)
                     {
@@ -131,14 +134,14 @@ public sealed partial class AtspiBackend
                             stop = Math.Clamp(stop, Math.Min(i + 1, end), end);
                             // Past the text's end the app answers with an empty run: how the last characters look cannot be asked.
                             var past = own.Value.Item2 >= own.Value.Item3;
-                            runs.Add(new TextPiece(i, stop - i, TextUnits.Slice(s.Value!, i - target.Start, stop - i), Format: [TextFormats.ListMark(mark), .. past ? [] : TextFormats.Of(AccessibilityPlatform.Atspi, own.Value.Item1)]));
+                            runs.Add(new TextPiece(i, stop - i, TextUnits.Slice(s.Value!, i - target.Start, stop - i), Format: Look([TextFormats.ListMark(mark), .. past ? [] : TextFormats.Of(AccessibilityPlatform.Atspi, own.Value.Item1)])));
                             if (stop == i) break;
                             i = stop;
                             continue;
                         }
                         if (attributes.Count == 0 && i == target.Start) return Evidence<TextAnswer>.Absent("the text has no attributes");
                         stop = Math.Clamp(stop, Math.Min(i + 1, end), end); // an app can answer a run that ends where it starts
-                        runs.Add(new TextPiece(i, stop - i, TextUnits.Slice(s.Value!, i - target.Start, stop - i), Format: TextFormats.Of(AccessibilityPlatform.Atspi, attributes)));
+                        runs.Add(new TextPiece(i, stop - i, TextUnits.Slice(s.Value!, i - target.Start, stop - i), Format: Look(TextFormats.Of(AccessibilityPlatform.Atspi, attributes))));
                         if (stop == i) break;
                         i = stop;
                     }
@@ -174,26 +177,36 @@ public sealed partial class AtspiBackend
     }
 
     /// <summary>
-    /// How many characters the bullet or number before a paragraph takes; 0 for none. LibreOffice's slides leave it out of the
-    /// text and say nothing of it, yet count it when asked for a character's look or place: the first answers are the mark's.
-    /// It shows in the places: the mark's characters all answer with the mark's own box, which is not as high as the line and
-    /// stands apart from the letter after it.
+    /// How many characters the bullet or number before a paragraph takes (0 for none), and where the first letter of the text
+    /// starts. LibreOffice's slides leave the mark out of the text and say nothing of it, yet count it when asked for a
+    /// character's look or place: the first answers are the mark's. It shows in the places: the mark's characters all answer
+    /// with the mark's own box, which is not as high as the line and stands apart from the letter after it.
     /// </summary>
-    private static async Task<int> ListMarkAsync(Text t, AtspiNodeFacts f, Deadline d, CancellationToken ct)
+    private static async Task<(int Mark, int? Letter)> FirstLetterAsync(Text t, AtspiNodeFacts f, Deadline d, CancellationToken ct)
     {
         const int Longest = 8; // "(viii) "
-        if (f.NativeRole != "PARAGRAPH") return 0;
+        if (f.NativeRole != "PARAGRAPH") return (0, null);
         async Task<(int X, int Y, int Width, int Height)?> BoxAsync(int i) =>
             await AtspiCall.Run(() => t.GetCharacterExtentsAsync(i, AtspiSpace.Screen.Coordinates), d, ct).ConfigureAwait(false) is { IsKnown: true, Value: var (x, y, w, h) } && w > 0 && h > 0 ? (x, y, w, h) : null;
-        if (await BoxAsync(0).ConfigureAwait(false) is not { } mark) return 0;
+        if (await BoxAsync(0).ConfigureAwait(false) is not { } first) return (0, null);
         for (var i = 1; i <= Longest; i++)
         {
-            if (await BoxAsync(i).ConfigureAwait(false) is not { } next) return 0;
-            if (next.X == mark.X && next.Width == mark.Width) continue;
-            return IsListMark(mark, next) ? i : 0;
+            if (await BoxAsync(i).ConfigureAwait(false) is not { } next) break;
+            if (next.X == first.X && next.Width == first.Width) continue;
+            if (IsListMark(first, next)) return (i, next.X > first.X ? next.X : null);
+            break;
         }
-        return 0;
+        return (0, first.X);
     }
+
+    /// <summary>
+    /// How far right of its shape's text area a slide's paragraph starts, in pixels as shown; null when at the edge or not in a
+    /// shape. The app's own left margin is 0 for every paragraph with a bullet, so lines with and without one compare only by this.
+    /// </summary>
+    private async Task<int?> FromLeftAsync(AtspiNodeFacts f, int letter, Deadline d, CancellationToken ct) =>
+        f.ParentRole == Role.Group // in a document its box takes in the page's margin
+        && await AtspiCall.Run(() => new Component(_a11y, f.Bus, f.Path).GetExtentsAsync(AtspiSpace.Screen.Coordinates), d, ct).ConfigureAwait(false) is { IsKnown: true, Value: var (x, _, width, _) }
+        && width > 0 && letter - x > 2 ? letter - x : null;
 
     /// <summary>Whether the first box is a bullet or number and the other one the letter after it: on one line, the first not as high, and the two not joined as letters are.</summary>
     internal static bool IsListMark((int X, int Y, int Width, int Height) mark, (int X, int Y, int Width, int Height) letter)

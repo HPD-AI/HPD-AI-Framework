@@ -29,6 +29,11 @@ public static class TextFormats
     /// <summary>The format of a paragraph with a bullet or a number that the app keeps out of its text: only how long it is can be told.</summary>
     internal static string ListMark(int characters) => $"bullet/number ({characters} character{(characters == 1 ? "" : "s")})";
 
+    /// <summary>The format of a paragraph whose first letter is that far right of its text area's edge, as shown on the screen.</summary>
+    internal static string FromLeft(int pixels) => $"{FromLeftToken} {pixels}px";
+
+    private const string FromLeftToken = "text_from_left";
+
     private static bool Holds(TextFormatRule rule, string value)
     {
         if (rule.In.Contains(value, StringComparer.OrdinalIgnoreCase)) return true;
@@ -84,7 +89,7 @@ public static class TextFormats
         for (int a = 0, b = 0, at = before.Count > 0 ? before[0].Start : 0; a < before.Count && b < after.Count;)
         {
             int endA = before[a].Start + before[a].Length, endB = after[b].Start + after[b].Length, end = Math.Min(endA, endB);
-            var how = Difference(after[b].Format ?? [], before[a].Format ?? []);
+            var how = Difference(Kept(after[b]), Kept(before[a]));
             if (how.Length > 0 && end > at)
             {
                 var part = TextUnits.Slice(after[b].Text, at - after[b].Start, end - at);
@@ -97,6 +102,9 @@ public static class TextFormats
             if (endB == end) b++;
         }
         return changes.Where(c => c.Change.Length > 0).ToList();
+
+        // Pixels change with the zoom too, which an opening side panel is enough for.
+        static IReadOnlyList<string> Kept(TextPiece piece) => [.. (piece.Format ?? []).Where(f => !f.StartsWith(FromLeftToken + " ", StringComparison.Ordinal))];
     }
 }
 
