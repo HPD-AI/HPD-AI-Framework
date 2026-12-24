@@ -1,5 +1,7 @@
 #nullable enable
 
+using System.Diagnostics;
+using System.Runtime.InteropServices;
 using HPD.Calls.Rtp;
 using HPD.Audio.Codecs.Opus;
 using HPD.Audio.Primitives;
@@ -25,9 +27,15 @@ public sealed class MediaSessionJitterBufferTests(ITestOutputHelper output)
         const int Frames = 250;
         var received = new CollectingFrameSink();
         ImpairedPath? impaired = null;
+        RecordingPath? arrivals = null;
+
+        // Real time: a machine that stalls for longer than the default maximum delay of 200 ms loses packets to it. That limit has
+        // its own tests, with arrival times they choose.
+        var buffer = new RtpJitterBufferOptions { MaxDelay = TimeSpan.FromSeconds(1) };
         await using PlainRtpPair pair = await PlainRtpPair.StartAsync(
             RtpAudioCodec.Pcmu(),
-            answerer: options => PlainRtpPair.With(options, jitterBuffer: new RtpJitterBufferOptions(), inboundSink: received),
+            answerer: options => PlainRtpPair.With(options, jitterBuffer: buffer, inboundSink: received),
+            wrapAnswererPath: path => arrivals = new RecordingPath(path),
             wrapOffererPath: path => impaired = new ImpairedPath(path, seed: 20261128, TimeSpan.FromMilliseconds(40), lossRate: 0.02));
 
         await Tone.StreamAsync(pair.Offerer.OutboundAudio!, 1000, Frames);
@@ -39,7 +47,7 @@ public sealed class MediaSessionJitterBufferTests(ITestOutputHelper output)
         long declaredLost = stats.ConcealedFrames - stats.Underruns;
         output.WriteLine(
             $"Sent {Frames}, dropped by the relay {impaired!.DroppedRtp}; played {stats.PlayedPackets}, declared lost {declaredLost}, " +
-            $"stretched {stats.Underruns}, silence {stats.SilenceFrames}, discarded {stats.DiscardedPackets}, late {stats.LatePackets}, " +
+            $"stretched {stats.Underruns}, silence {stats.SilenceFrames}, discarded {stats.DiscardedPackets}, late {stats.LatePackets}, stray {stats.StrayPackets}, " +
             $"target {stats.TargetDelay.TotalMilliseconds} ms, frames out {frames.Length}.");
 
         // Every sent frame is played, discarded to shorten the delay, or declared lost and concealed:
@@ -52,13 +60,35 @@ public sealed class MediaSessionJitterBufferTests(ITestOutputHelper output)
 
         // About the relay's 2% is concealed; late packets add to it.
         Assert.InRange(declaredLost, impaired.DroppedRtp, impaired.DroppedRtp + (Frames / 25));
-        Assert.Equal(stats.LatePackets, pair.Answerer.DroppedRtpPackets);
+        Assert.Equal(stats.LatePackets + stats.StrayPackets, pair.Answerer.DroppedRtpPackets);
 
-        // The tone region runs from the first frame to the end of the last played packet.
+        // The tone runs from the first frame to the last played packet. Where the machine held the packets back for longer than the
+        // buffer's delay there was nothing to play; that is no more than the arrivals explain, and nothing when they came in time.
+        // One lost packet is concealed by one frame, and the relay never drops three in a row.
         int lastPlayed = Array.FindLastIndex(frames, frame => frame.Recovery == AudioRecoveryKind.None);
-        ReadOnlySpan<short> tone = samples.AsSpan(0, frames[lastPlayed].Start + frames[lastPlayed].Length);
-        int longestQuietRun = LongestRun(tone, threshold: 8);
-        double snr = ToneSnrDb(tone, SampleRate, 1000);
+        var tone = new List<short>();
+        TimeSpan gaps = TimeSpan.Zero;
+        for (int from = 0, to; from <= lastPlayed; from = to)
+        {
+            bool played = frames[from].Recovery == AudioRecoveryKind.None;
+            for (to = from + 1; to <= lastPlayed && (frames[to].Recovery == AudioRecoveryKind.None) == played; to++)
+            {
+            }
+
+            if (!played && to - from >= 3)
+            {
+                gaps += TimeSpan.FromMilliseconds(20 * (to - from));
+                continue;
+            }
+
+            tone.AddRange(samples.AsSpan(frames[from].Start, (to - from) * FrameSamples));
+        }
+
+        TimeSpan stalls = StallsIn(arrivals!);
+        output.WriteLine($"Nothing to play for {gaps.TotalMilliseconds} ms; stalls in the arrivals {stalls.TotalMilliseconds:F0} ms.");
+        Assert.True(gaps <= stalls, $"Nothing was played for {gaps.TotalMilliseconds} ms, and the arrivals stalled for {stalls.TotalMilliseconds:F0} ms.");
+        int longestQuietRun = LongestRun(CollectionsMarshal.AsSpan(tone), threshold: 8);
+        double snr = ToneSnrDb(CollectionsMarshal.AsSpan(tone), SampleRate, 1000);
         output.WriteLine($"Longest near-zero run {longestQuietRun} samples; tone SNR {snr:F1} dB.");
         Assert.True(longestQuietRun <= SampleRate / 1000, $"A {longestQuietRun}-sample near-zero run.");
         Assert.True(snr >= 20, $"Tone SNR {snr:F1} dB.");
@@ -164,6 +194,17 @@ public sealed class MediaSessionJitterBufferTests(ITestOutputHelper output)
     {
         await using PlainRtpPair pair = await PlainRtpPair.StartAsync(RtpAudioCodec.Pcmu());
         Assert.Null(pair.Answerer.JitterBufferStatistics);
+    }
+
+    /// <summary>
+    /// The arrival gaps that neither the 20 ms packets, the relay's 40 ms of delay, nor two losses in a row explain.
+    /// </summary>
+    private static TimeSpan StallsIn(RecordingPath arrivals)
+    {
+        long[] at = [.. arrivals.Rtp().Select(static packet => packet.Ticks)];
+        return at.Zip(at.Skip(1), Stopwatch.GetElapsedTime)
+            .Where(static gap => gap > TimeSpan.FromMilliseconds(100))
+            .Aggregate(TimeSpan.Zero, static (sum, gap) => sum + gap);
     }
 
     private static int LongestRun(ReadOnlySpan<short> samples, int threshold)

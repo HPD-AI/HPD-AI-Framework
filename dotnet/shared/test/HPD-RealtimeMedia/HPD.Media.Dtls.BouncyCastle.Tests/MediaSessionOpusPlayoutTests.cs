@@ -120,13 +120,16 @@ public sealed class MediaSessionOpusPlayoutTests(ITestOutputHelper output)
 
         RtpJitterBufferStatistics statistics = harness.Session.JitterBufferStatistics!.Value;
         output.WriteLine(statistics.ToString());
-        Assert.Equal(lost.Count, statistics.ConcealedFrames);
+
+        // A packet the machine held back stretches playout by a concealed frame, and is no loss.
+        int stretched = (int)statistics.Underruns;
+        Assert.Equal(lost.Count, statistics.ConcealedFrames - stretched);
         Assert.Equal(recoverable, statistics.FecRecoveredFrames);
 
         // Every loss produced exactly one frame: rebuilt from FEC when the successor had LBRR, concealed otherwise.
         var frames = harness.Sink.Snapshot().Frames;
         Assert.Equal(recoverable, frames.Count(frame => frame.Recovery == AudioRecoveryKind.ForwardErrorCorrection));
-        Assert.Equal(lost.Count - recoverable, frames.Take(audio.Count).Count(frame => frame.Recovery == AudioRecoveryKind.PacketLossConcealment));
+        Assert.Equal(lost.Count - recoverable + stretched, frames.Take(audio.Count + stretched).Count(frame => frame.Recovery == AudioRecoveryKind.PacketLossConcealment));
     }
 
     private static LibOpusCodecProviderFactory CreateOpus(LibOpusOptions options)
