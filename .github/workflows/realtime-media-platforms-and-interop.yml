@@ -8,7 +8,7 @@ on:
   workflow_dispatch:
     inputs:
       pbx_probe:
-        description: Only repeat the Kamailio echo calls, with a capture of the RTP headers, until one has no echo
+        description: Only repeat the Kamailio calls, with a capture of the RTP headers, until one has no echo
         type: boolean
         default: false
   push:
@@ -491,14 +491,14 @@ jobs:
           while [ $SECONDS -lt 1500 ]; do
             rounds=$((rounds + 1))
             if ! dotnet test "$RM_TESTS/HPD.Calls.Sip.Tests" -c Release -f net10.0 --no-build \
-              --filter "FullyQualifiedName~OutboundCall_DigestChallenged_EchoSnr|FullyQualifiedName~IpTrunk_OutboundCalls_EchoSnr" > probe/test.log 2>&1; then
+              --filter "FullyQualifiedName~SipStackCallTests|(FullyQualifiedName~SipEndpointPbxTests&FullyQualifiedName!~Unreachable)" > probe/test.log 2>&1; then
               echo "Round $rounds failed." | tee -a "$GITHUB_STEP_SUMMARY"
               grep -E -A3 "Error Message|^ Media of" probe/test.log
               failed=1
               break
             fi
           done
-          echo "$rounds rounds of 3 echo calls." | tee -a "$GITHUB_STEP_SUMMARY"
+          echo "$rounds rounds." | tee -a "$GITHUB_STEP_SUMMARY"
           sudo pkill -INT tcpdump; sleep 2; sudo chmod -R a+r probe
           docker logs hpd-interop-asterisk > probe/asterisk.log 2>&1
           docker version > probe/docker.txt 2>&1

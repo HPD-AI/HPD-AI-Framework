@@ -70,7 +70,7 @@ internal static class PbxCalls
         SipStackMediaHandler handler = scenario.CreateMedia(media);
         SipInviteSession session = stack.Stack.CreateInvite(target.Options(transport), handler);
         scenario.Own(session);
-        var monitor = new SessionMonitor(session);
+        var monitor = new SessionMonitor(session, handler);
         SipInviteOutcome outcome = await session.InviteAsync(cancellationToken);
         scenario.Log($"INVITE {target.Target} -> {outcome.Kind} {outcome.StatusCode}");
         return new PbxCall(session, handler, monitor, outcome);
@@ -92,7 +92,7 @@ internal static class PbxCalls
                      (invite.Source.ConnectionId is null ? string.Empty : $" [{invite.Source.ConnectionId}]"));
         SipStackMediaHandler handler = scenario.CreateMedia(media);
         SipInviteSession session = scenario.Own(invite.Accept(handler));
-        var monitor = new SessionMonitor(session);
+        var monitor = new SessionMonitor(session, handler);
         await session.SendProvisionalAsync(180, cancellationToken: cancellationToken);
         if (ring is { } delay)
         {
@@ -239,7 +239,7 @@ public sealed class SipStackCallTests(ITestOutputHelper output)
         SipIncomingInvite other = await ringing;
         SipStackMediaHandler otherMedia = scenario.CreateMedia(Plain);
         SipInviteSession otherSession = scenario.Own(other.Accept(otherMedia));
-        var otherMonitor = new SessionMonitor(otherSession);
+        var otherMonitor = new SessionMonitor(otherSession, otherMedia);
         await otherSession.SendProvisionalAsync(180, cancellationToken: cancellationToken);
 
         PbxCall call = await answering;
@@ -306,7 +306,7 @@ public sealed class SipStackCallTests(ITestOutputHelper output)
         PbxCallTarget target = PbxCallTarget.For(pbx, "ring", authenticated: pbx.Kind == PbxKind.Kamailio);
         SipStackMediaHandler media = scenario.CreateMedia(Plain);
         SipInviteSession session = scenario.Own(stack.Stack.CreateInvite(target.Options(), media));
-        var monitor = new SessionMonitor(session);
+        var monitor = new SessionMonitor(session, media);
         Task<SipInviteOutcome> inviting = session.InviteAsync(cancel.Token).AsTask();
         SipSessionEvent.Provisional ringing = await monitor.WaitForAsync<SipSessionEvent.Provisional>(TimeSpan.FromSeconds(15), p => p.Response.StatusCode == 180, "180 Ringing");
         scenario.Log($"ringing ({ringing.Response.StatusCode}), cancelling");
@@ -339,7 +339,7 @@ public sealed class SipStackCallTests(ITestOutputHelper output)
             PbxCallTarget target = PbxCallTarget.For(pbx, "race", authenticated: pbx.Kind == PbxKind.Kamailio);
             SipStackMediaHandler media = scenario.CreateMedia(Plain);
             SipInviteSession session = scenario.Own(stack.Stack.CreateInvite(target.Options(), media));
-            var monitor = new SessionMonitor(session);
+            var monitor = new SessionMonitor(session, media);
             Task<SipInviteOutcome> inviting = session.InviteAsync(cancel.Token).AsTask();
             await monitor.WaitForAsync<SipSessionEvent.Provisional>(TimeSpan.FromSeconds(10), p => p.Response.StatusCode == 180, "180 Ringing");
             await Task.Delay(140 + (attempt * 20), cancel.Token);
@@ -395,7 +395,7 @@ public sealed class SipStackCallTests(ITestOutputHelper output)
             : PbxCallTarget.For(pbx, "early", authenticated: true);
         SipStackMediaHandler media = scenario.CreateMedia(Plain);
         SipInviteSession session = scenario.Own(stack.Stack.CreateInvite(target.Options(), media));
-        var monitor = new SessionMonitor(session);
+        var monitor = new SessionMonitor(session, media);
         Task<SipInviteOutcome> inviting = session.InviteAsync(cancel.Token).AsTask();
 
         // The 1000 Hz tone of the early media arrives before the 200.
@@ -566,7 +566,7 @@ public sealed class SipStackCallTests(ITestOutputHelper output)
             PbxCallTarget target = PbxCallTarget.For(pbx, "transfer");
             SipInviteSession session = scenario.Own(stack.Stack.CreateInvite(target.Options(), media));
             session.ReferHandler = (refer, _) => Accept(refer);
-            var monitor = new SessionMonitor(session);
+            var monitor = new SessionMonitor(session, media);
             SipInviteOutcome outcome = await session.InviteAsync(cancel.Token);
             Assert.Equal(SipInviteOutcomeKind.Connected, outcome.Kind);
             original = new PbxCall(session, media, monitor, outcome);
@@ -581,7 +581,7 @@ public sealed class SipStackCallTests(ITestOutputHelper output)
             SipStackMediaHandler media = scenario.CreateMedia(Plain);
             SipInviteSession session = scenario.Own(invite.Accept(media));
             session.ReferHandler = (refer, _) => Accept(refer);
-            var monitor = new SessionMonitor(session);
+            var monitor = new SessionMonitor(session, media);
             await session.AcceptAsync(cancel.Token);
             original = new PbxCall(session, media, monitor, null);
             await Task.Delay(500, cancel.Token);
