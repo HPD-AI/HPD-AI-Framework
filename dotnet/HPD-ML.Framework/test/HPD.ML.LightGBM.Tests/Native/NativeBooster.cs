@@ -18,7 +18,7 @@ internal sealed partial class NativeBooster : IDisposable
     {
         string parameters = $"{options.ToParameterString()} {extraParameters}";
         var data = DatasetBuilder.Build(train, "Features", "Label", options.WeightColumn,
-            options.Objective == LightGbmObjective.Ranking ? options.GroupColumn : null, options.CategoricalFeatureIndices, parameters);
+            options.Objective == LightGbmObjective.Ranking ? options.GroupColumn : null, options.CategoricalFeatureIndices, options.Objective, parameters);
         NativeHelper.Check(LightGbmApi.BoosterCreate(data.Handle, parameters, out nint handle));
         var booster = new SafeBoosterHandle(handle);
         for (int i = 0; i < options.NumberOfIterations; i++)

@@ -6,6 +6,7 @@ using HPD.ML.Evaluation;
 using HPD.ML.LightGBM;
 using HPD.ML.LightGBM.Tests;
 using HPD.ML.MulticlassClassification;
+using HPD.ML.NeuralNetworks;
 using HPD.ML.Transforms;
 
 /// <summary>
@@ -41,7 +42,8 @@ public class MulticlassSwapTests
     private static readonly ILearner[] Own =
     [
         ILearner.MulticlassLogisticRegression(options: new() { NumberOfClasses = 3 }),
-        ILearner.NaiveBayes(options: new() { NumberOfClasses = 3 })
+        ILearner.NaiveBayes(options: new() { NumberOfClasses = 3 }),
+        ILearner.NeuralNetwork("Label", () => new ThreeClasses(), classes: 3, options: new() { Seed = 1 })
     ];
 
     [NativeFact]
@@ -77,6 +79,31 @@ public class MulticlassSwapTests
             Assert.Equal(metrics.Current.GetValue<double>("MicroAccuracy"), right / 200.0, 1e-12);
 
             RoundTrip.AssertSame(model, RoundTrip.SaveAndLoad(model), test);
+        }
+    }
+
+    /// <summary>ValueToKey gives int, but a file or a database may hold the classes as another type of number.</summary>
+    [NativeFact]
+    public void EveryLearner_TakesClassesOfAnyNumberType()
+    {
+        int[] classes = [.. Enumerable.Range(0, 60).Select(i => i % 3)];
+        float[][] features = [.. classes.Select((c, i) => new[] { c - 1 + i % 7 * 0.01f, i % 5 * 0.1f })];
+        Array[] labels = [classes, Array.ConvertAll(classes, c => (float)c), Array.ConvertAll(classes, c => (double)c),
+            Array.ConvertAll(classes, c => (long)c), Array.ConvertAll(classes, c => (uint)c), Array.ConvertAll(classes, c => (byte)c)];
+
+        foreach (var learner in Own.Append(ILearner.LightGbmMulticlass(3)))
+        {
+            uint[][] answers = [.. labels.Select(label =>
+            {
+                var data = InMemoryDataHandle.FromColumns(("Features", features), ("Label", label));
+                using var cursor = learner.Fit(data).Apply(data).GetCursor(["PredictedLabel"]);
+                var given = new List<uint>();
+                while (cursor.MoveNext())
+                    given.Add(cursor.Current.GetValue<uint>("PredictedLabel"));
+                return given.ToArray();
+            })];
+            Assert.Equal(classes.Select(c => (uint)c), answers[0]);
+            Assert.All(answers, a => Assert.Equal(answers[0], a));
         }
     }
 

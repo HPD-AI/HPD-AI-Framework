@@ -92,7 +92,15 @@ public class MulticlassMetricsTransformTests
     }
 
     [Fact]
-    public void Apply_WithoutScoreVectors_LogLossZero()
+    public void LogLoss_NeedsTheProbabilitiesOfEveryRow_OrOfNone()
+    {
+        var error = Assert.Throws<InvalidOperationException>(() => new MulticlassMetricsTransform().Apply(TestHelper.Data(
+            ("Label", new[] { 0, 1 }), ("PredictedLabel", new[] { 0, 1 }), ("Score", new float[]?[] { [0.9f, 0.1f], null }))));
+        Assert.StartsWith("Row 1 of 'Score' has no list of probabilities", error.Message);
+    }
+
+    [Fact]
+    public void Apply_WithoutScoreVectors_LogLossIsNotAvailable()
     {
         // Pass null score arrays
         var data = TestHelper.Data(
@@ -103,7 +111,9 @@ public class MulticlassMetricsTransformTests
         var transform = new MulticlassMetricsTransform();
         var metrics = transform.Apply(data);
 
-        Assert.Equal(0.0, TestHelper.ReadMetric(metrics, "LogLoss"), 1e-10);
+        Assert.Equal(1, TestHelper.ReadMetric(metrics, "MicroAccuracy"));
+        Assert.Equal(double.NaN, TestHelper.ReadMetric(metrics, "LogLoss"));
+        Assert.Equal(double.NaN, TestHelper.ReadMetric(metrics, "LogLossReduction"));
     }
 
     [Fact]

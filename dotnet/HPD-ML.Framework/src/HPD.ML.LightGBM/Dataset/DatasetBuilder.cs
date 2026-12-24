@@ -17,6 +17,7 @@ internal static class DatasetBuilder
         string? weightColumn,
         string? groupColumn,
         IReadOnlyList<int>? categoricalFeatures,
+        LightGbmObjective objective,
         string parameterString,
         SafeDatasetHandle? reference = null,
         CancellationToken ct = default)
@@ -24,6 +25,8 @@ internal static class DatasetBuilder
         var (matrix, labels, weights, groups, nRows, nCols) =
             Materialize(data, featureColumn, labelColumn, weightColumn, groupColumn, ct);
         CheckCategories(matrix, nCols, categoricalFeatures ?? [], featureColumn);
+        if (objective == LightGbmObjective.Multiclass)
+            CheckClasses(labels, labelColumn, isTraining: reference is null);
 
         if (reference is not null)
         {
@@ -185,6 +188,22 @@ internal static class DatasetBuilder
                         "A category must be a whole number up to 16777216, or NaN or negative if it is missing.");
             }
         }
+    }
+
+    /// <summary>
+    /// LightGBM cuts fractions off, and trains on rows of a single class without a word. It reports a class outside its
+    /// range by itself.
+    /// </summary>
+    private static void CheckClasses(float[] labels, string labelColumn, bool isTraining)
+    {
+        for (int i = 0; i < labels.Length; i++)
+            if (!float.IsInteger(labels[i]))
+                throw new InvalidOperationException(FormattableString.Invariant(
+                    $"Row {i} of the label '{labelColumn}' is {labels[i]}, but a class is a whole number from 0. ") +
+                    "Use ValueToKey to number the classes, or LightGbmRegression if the label is an amount.");
+        if (isTraining && !labels.AsSpan().ContainsAnyExcept(labels[0]))
+            throw new InvalidOperationException(
+                $"Every row of the label '{labelColumn}' has class {labels[0]}. There must be rows of at least two classes to learn what tells them apart.");
     }
 
     private static void SetFloatField(SafeDatasetHandle handle, string name, float[] values)

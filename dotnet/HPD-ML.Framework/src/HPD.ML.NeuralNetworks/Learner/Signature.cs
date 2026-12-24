@@ -1,5 +1,6 @@
 namespace HPD.ML.NeuralNetworks;
 
+using System.Globalization;
 using HPD.ML.Abstractions;
 using HPD.ML.Core;
 
@@ -42,10 +43,10 @@ internal sealed class Signature(Feature[] features, Answer answer, int outputs)
         bool list = Feature.IsList(type);
 
         if (classes is { } count)
-            return element == typeof(int) && !list
+            return !list && element != typeof(bool) && Feature.IsNumber(element)
                 ? (Answer.Class, count)
                 : throw new InvalidOperationException(
-                    $"'{label}' holds {Feature.Describe(type)}, but classes are whole numbers (int) from 0. " +
+                    $"'{label}' holds {Feature.Describe(type)}, but classes are whole numbers from 0. " +
                     (element == typeof(bool) ? "Leave out 'classes' for yes/no." : "Use ValueToKey first."));
         if (element == typeof(string))
             throw new InvalidOperationException(
@@ -71,7 +72,7 @@ internal sealed class Signature(Feature[] features, Answer answer, int outputs)
         return answer switch
         {
             Answer.YesNo => [score, new("Probability", FieldType.Scalar<float>()), new("PredictedLabel", FieldType.Scalar<bool>())],
-            Answer.Class => [score, new("PredictedLabel", FieldType.Scalar<int>())],
+            Answer.Class => [score, new("PredictedLabel", FieldType.Scalar<uint>())],
             _ => [score]
         };
     }
@@ -147,7 +148,11 @@ internal sealed class Signature(Feature[] features, Answer answer, int outputs)
 
             case Answer.Class:
                 if (!RowValue.TryConvert<int>(stored, out int right))
-                    throw Wrong("a whole number");
+                    throw stored is IFormattable number
+                        ? new InvalidOperationException(
+                            $"The label '{label}' is {number.ToString(null, CultureInfo.InvariantCulture)} in {place}, but a class is a whole " +
+                            "number from 0. Use ValueToKey to number the classes, or leave out 'classes' if the label is an amount.")
+                        : Wrong("a whole number");
                 if (right < 0 || right >= outputs)
                     throw new InvalidOperationException(
                         $"'{label}' has class {right} in {place}, but with classes: {outputs} they go from 0 to {outputs - 1}. " +

@@ -166,7 +166,7 @@ internal sealed class NetworkCursor(NetworkTransform transform, ISchema schema, 
                 answers["PredictedLabel"] = Array.ConvertAll(scores, s => s > 0);
                 break;
             case Answer.Class:
-                answers["PredictedLabel"] = Array.ConvertAll(lists, s => s.IndexOf(s.Max()));
+                answers["PredictedLabel"] = Array.ConvertAll(lists, s => (uint)s.IndexOf(s.Max()));
                 break;
         }
         return answers;

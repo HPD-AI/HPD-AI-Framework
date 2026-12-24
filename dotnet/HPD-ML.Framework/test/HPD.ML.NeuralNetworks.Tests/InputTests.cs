@@ -36,6 +36,8 @@ public class InputTests
         Says(Fails("L", FieldType.Vector<double>(2), new[] { new double[2] }), "'L' holds Double[]", "float[]");
         Says(Fails("L", FieldType.Scalar<int>(), new[] { 0, 1, 2 }, 2), "'L' has class 2 in row 3", "from 0 to 1", "Set 'classes'");
         Says(Fails("L", FieldType.Scalar<int>(), new[] { 0, -1 }, 2), "class -1 in row 2");
+        Says(Fails("L", FieldType.Scalar<float>(), new[] { 0, 1.5f }, 2), "'L' is 1.5 in row 2", "a class is a whole number from 0");
+        Says(Fails("L", FieldType.Scalar<float>(), new[] { 0, float.NaN }, 2), "'L' is NaN in row 2", "a class is a whole number from 0");
         Says(Fails("L", FieldType.Scalar<float>(), new[] { 0, float.NaN }), "label 'L' has NaN in row 2", "Drop rows");
         // The values may be other than the schema says.
         Says(Fails("L", FieldType.Scalar<float>(), new object?[] { 1f, null }), "label 'L' holds null in row 2", "a number");

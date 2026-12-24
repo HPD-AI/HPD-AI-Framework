@@ -81,7 +81,7 @@ public sealed class LightGbmLearner : ILearner, IRequiresColumns
         // ── Build native datasets ──
         using var trainDataset = DatasetBuilder.Build(
             input.TrainData, _featureColumn, _labelColumn,
-            _options.WeightColumn, GroupColumn, _options.CategoricalFeatureIndices, paramString,
+            _options.WeightColumn, GroupColumn, _options.CategoricalFeatureIndices, _options.Objective, paramString,
             ct: ct);
 
         SafeDatasetHandle? validDataset = null;
@@ -89,7 +89,7 @@ public sealed class LightGbmLearner : ILearner, IRequiresColumns
         {
             validDataset = DatasetBuilder.Build(
                 input.ValidationData, _featureColumn, _labelColumn,
-                _options.WeightColumn, GroupColumn, _options.CategoricalFeatureIndices, paramString,
+                _options.WeightColumn, GroupColumn, _options.CategoricalFeatureIndices, _options.Objective, paramString,
                 reference: trainDataset,
                 ct: ct);
         }

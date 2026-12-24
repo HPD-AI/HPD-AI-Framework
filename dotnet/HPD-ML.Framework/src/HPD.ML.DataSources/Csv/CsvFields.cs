@@ -11,10 +11,10 @@ internal ref struct CsvFields(ReadOnlySpan<char> line, char separator, char quot
     public int Start { get; private set; }
     public int Length { get; private set; }
 
-    /// <summary>The field, if it has a quote inside, which is written as two in the line. Otherwise null.</summary>
+    /// <summary>The field, if it is not one piece of the line: a quote inside is written as two, or text follows the closing quote. Otherwise null.</summary>
     public string? Text { get; private set; }
 
-    /// <summary>Whether the field is in quotes. If so, a text is exactly what is between them.</summary>
+    /// <summary>Whether the field starts with a quote. If so, the spaces in a text count.</summary>
     public bool IsQuoted { get; private set; }
 
     public readonly ReadOnlySpan<char> Current => Text is null ? _line.Slice(Start, Length) : Text;
@@ -41,8 +41,15 @@ internal ref struct CsvFields(ReadOnlySpan<char> line, char separator, char quot
             if (hasQuotes)
                 Text = _line.Slice(Start, close).ToString().Replace(new string(quote, 2), quote.ToString());
             _next = Math.Min(_next + close + 1, _line.Length);
-            if (_next < _line.Length && _line[_next] == separator)
-                _next++;
+
+            // Spaces between the closing quote and the separator mean nothing. Any other text belongs to the field, as in
+            // Excel and pandas: "a"b is ab.
+            var after = _line[_next..];
+            if (after.IndexOf(separator) is >= 0 and var end)
+                after = after[..end];
+            if (!after.IsWhiteSpace())
+                Text = string.Concat(Current, after);
+            _next += after.Length + 1;
             return true;
         }
 

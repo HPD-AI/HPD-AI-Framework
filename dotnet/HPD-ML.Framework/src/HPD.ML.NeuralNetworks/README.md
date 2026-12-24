@@ -80,7 +80,7 @@ Console.WriteLine($"Leaves: {answer.GetValue<bool>("PredictedLabel")}, how likel
 | The label is | End the network with | You get |
 | --- | --- | --- |
 | `bool` | `Dense(1)` | `Score`, `Probability`, `PredictedLabel` |
-| `int`, and you say `classes: 5` | `Dense(5)` | `Score` (how likely each class is), `PredictedLabel` |
+| whole numbers from 0, and you say `classes: 5` | `Dense(5)` | `Score` (how likely each class is), `PredictedLabel` |
 | any other number | `Dense(1)` | `Score` |
 | `float[]` of 3 numbers | `Dense(3)` | `Score` (3 numbers) |
 

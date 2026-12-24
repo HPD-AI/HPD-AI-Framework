@@ -59,8 +59,8 @@ Console.WriteLine(string.Join(" ", answer.GetValue<float[]>("Score"))); // the p
 | Probabilities | good | often too sure, if features say nearly the same thing |
 | Size of the features | normalize them first, or training may end too early | does not matter |
 
-`LightGbmMulticlass` of HPD-ML-LightGBM finds more complicated rules. All three add the same columns, so you can
-try each as the last step without another change.
+`LightGbmMulticlass` of HPD-ML-LightGBM finds more complicated rules. A `NeuralNetwork` with `classes` needs far more
+examples. All of them add the same columns, so you can try each as the last step without another change.
 
 ## The label
 

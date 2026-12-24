@@ -247,6 +247,32 @@ public class NativeTrainingTests
         }
     }
 
+    /// <summary>LightGBM itself takes 1.5 as class 1, and learns nothing from one class without a word.</summary>
+    [NativeTheory]
+    [InlineData(1.5f, "Row 7 of the label 'Label' is 1.5, but a class is a whole number from 0.")]
+    [InlineData(float.NaN, "Row 7 of the label 'Label' is NaN, but a class is a whole number from 0.")]
+    public void ClassesThatAreNoWholeNumbers_Throw(float label, string expected)
+    {
+        var features = TrainingData.Features(100, 1);
+        var wrong = TrainingData.Create(features, x => x == features[7] ? label : TrainingData.Label(LightGbmObjective.Multiclass, x));
+        var right = TrainingData.Create(LightGbmObjective.Multiclass);
+        var learner = ILearner.LightGbmMulticlass(3);
+
+        Assert.StartsWith(expected, Assert.Throws<InvalidOperationException>(() => learner.Fit(new LearnerInput(wrong))).Message);
+        Assert.StartsWith(expected, Assert.Throws<InvalidOperationException>(() => learner.Fit(new LearnerInput(right, wrong))).Message);
+    }
+
+    [NativeFact]
+    public void OnlyOneClass_Throws_ButNotInValidation()
+    {
+        var one = TrainingData.Create(TrainingData.Features(100, 1), _ => 2);
+        var learner = ILearner.LightGbmMulticlass(3);
+
+        Assert.StartsWith("Every row of the label 'Label' has class 2.",
+            Assert.Throws<InvalidOperationException>(() => learner.Fit(new LearnerInput(one))).Message);
+        learner.Fit(new LearnerInput(TrainingData.Create(LightGbmObjective.Multiclass), one));
+    }
+
     [NativeFact]
     public void NoRows_Throws()
     {

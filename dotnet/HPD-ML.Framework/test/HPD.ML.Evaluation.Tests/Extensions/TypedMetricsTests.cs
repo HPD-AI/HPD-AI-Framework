@@ -78,7 +78,7 @@ public class TypedMetricsTests
         var metrics = renamed.MulticlassMetrics("L", "D", "S");
 
         Assert.Equal(0.5, metrics.MicroAccuracy);
-        Assert.True(metrics.LogLoss > 0); // zero without scores
+        Assert.True(metrics.LogLoss > 0); // NaN without scores
     }
 
     [Fact]

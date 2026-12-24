@@ -26,6 +26,12 @@ internal static class Models
     }
 }
 
+public sealed partial class ThreeClasses : Module
+{
+    private readonly Dense hidden = new(16), output = new(3);
+    public override Tensor Forward(Tensor x) => x | hidden | Tensor.Relu | output;
+}
+
 public sealed partial class SmallNetwork(int size) : Module
 {
     private readonly Dense hidden = new(size), output = new(1);

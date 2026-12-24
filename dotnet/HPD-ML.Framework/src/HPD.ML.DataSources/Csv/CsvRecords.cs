@@ -41,7 +41,7 @@ internal ref struct CsvRecords(ReadOnlySpan<char> text, CsvOptions options)
             {
                 if (text[at] == options.Quote)
                 {
-                    // After the quote that closes it, there is a separator, a line break, or the text of another field.
+                    // What comes after the quote that closes it is read like a field without quotes.
                     int close = CsvFields.Closing(text[++at..], options.Quote, out _);
                     at += close + 1;
                     if (at > text.Length || (at == text.Length && !isAll)) // it may be the first of two quotes
@@ -49,9 +49,6 @@ internal ref struct CsvRecords(ReadOnlySpan<char> text, CsvOptions options)
                         next = 0;
                         return false;
                     }
-                    if (at < text.Length && text[at] == options.Separator)
-                        at++;
-                    continue;
                 }
 
                 int end = text[at..].IndexOfAny(options.Separator, '\r', '\n');

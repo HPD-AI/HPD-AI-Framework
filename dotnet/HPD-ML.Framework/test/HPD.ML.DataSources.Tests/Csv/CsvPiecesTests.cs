@@ -53,9 +53,7 @@ public sealed class CsvPiecesTests : IDisposable
                 else
                 {
                     inQuotes = false;
-                    startsField = true;
-                    if (at + 1 < text.Length && text[at + 1] == options.Separator)
-                        at++;
+                    startsField = false;
                 }
             }
             else if (c is '\r' or '\n')
@@ -88,7 +86,7 @@ public sealed class CsvPiecesTests : IDisposable
     public void AnyFile_InPiecesOfAnySize_GivesTheSameAsASimpleReader()
     {
         var random = new Random(1);
-        string[] fields = ["1", " 23 ", "-4", "5000000000", "1.5", "1e3", "true", "False", "", "  ", "é", "x y", "\"a,b\"", "\"say \"\"hi\"\"\"", "\"open", "\"q\"rest", "\"\"", "#no", "\"3\"", "\"1,234\"", "\"  in  \"", "\" \"", " \"no\"",
+        string[] fields = ["1", " 23 ", "-4", "5000000000", "1.5", "1e3", "true", "False", "", "  ", "é", "x y", "\"a,b\"", "\"say \"\"hi\"\"\"", "\"open", "\"open", "\"q\"rest", "\"a,b\" ", "\"3\"  ", "\"q\" \"r\"", "\"\"\t", "\"say \"\"hi\"\"\"!", "\"\"", "#no", "\"3\"", "\"1,234\"", "\"  in  \"", "\" \"", " \"no\"",
             "\"two\nlines\"", "\"\r\n\"", "\"a\rb\"\"\n\"\",\"", "\"end\n\"\"\""];
         int broken = 0, severalLines = 0;
         string[] ends = ["\n", "\r\n", "\r"];
@@ -356,7 +354,7 @@ public sealed class CsvPiecesTests : IDisposable
         }
     }
 
-    // How a line was cut before, one character after another.
+    // The rules, one character after another.
     private static (string Text, bool IsQuoted)[] Reference(string line, char separator, char quote)
     {
         var fields = new List<(string Text, bool IsQuoted)>();
@@ -390,8 +388,12 @@ public sealed class CsvPiecesTests : IDisposable
                         i++;
                     }
                 }
+                int after = i;
+                while (i < line.Length && line[i] != separator) i++;
+                if (line[after..i].Trim() != "")
+                    field.Append(line, after, i - after);
                 fields.Add((field.ToString(), true));
-                if (i < line.Length && line[i] == separator) i++;
+                i++; // skip separator
             }
             else
             {
