@@ -1961,7 +1961,9 @@ static void SmokeCarrierCall()
         twilio.Send($$$"""{"event":"stop","sequenceNumber":"8","streamSid":"{{{SmokeTwilioPeer.StreamSid}}}","stop":{"accountSid":"{{{accountSid}}}","callSid":"{{{callSid}}}"}}""");
         call.WaitForEndAsync().WaitAsync(timeout.Token).GetAwaiter().GetResult();
         media.WaitAsync(timeout.Token).GetAwaiter().GetResult();
-        Require(call.End == CallEnd.RemoteHungUp && host.ActiveCalls == 0 && api.Requests.Count == 0, "Twilio's stop did not end the call as a remote hang-up without REST.");
+        Require(call.End == CallEnd.RemoteHungUp, $"Twilio's stop ended the call as {call.End}, not as a remote hang-up.");
+        Require(api.Requests.Count == 0, "Twilio's stop led to a REST request.");
+        SmokeWaitUntil(() => host.ActiveCalls == 0, timeout.Token, "The host kept the call Twilio's stop ended.");     // the host hears the end after the call reports it
     }
     finally
     {
