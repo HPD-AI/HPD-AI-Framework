@@ -1,6 +1,7 @@
 namespace HPD.ML.Serialization.Zip.Tests;
 
 using HPD.ML.Abstractions;
+using HPD.ML.AnomalyDetection;
 using HPD.ML.BinaryClassification;
 using HPD.ML.Clustering;
 using HPD.ML.Core;
@@ -37,6 +38,9 @@ public class LearnerRoundTripTests
 
         Case("KMeans", new KMeansLearner("Inputs", new KMeansOptions { NumberOfClusters = 4, Seed = 1 })),
         Case("MiniBatchKMeans", new MiniBatchKMeansLearner("Inputs", new MiniBatchKMeansOptions { NumberOfClusters = 4, Seed = 1 })),
+
+        Case("IsolationForest", new IsolationForestLearner("Inputs", new IsolationForestOptions { Seed = 1 })),
+        Case("IsolationForest, one number", new IsolationForestLearner("X", new IsolationForestOptions { ExpectedShare = 0.05, Seed = 1 })),
 
         Case("SsaSpike", new SsaAnomalyLearner("X", new SsaAnomalyOptions
         {

@@ -106,6 +106,24 @@ public class BinaryScoreProbabilityContractTests
         Assert.Contains($"'{missing}'", ex.Message);
     }
 
+    /// <summary>A model that finds odd rows has a score and a decision, but no probability.</summary>
+    [Fact]
+    public void NoProbabilityColumn_MeasuresTheRest()
+    {
+        var with = ModelOutput().BinaryMetrics();
+        var data = TestHelper.Data(
+            ("Label", Labels), ("Score", Logits), ("PredictedLabel", Logits.Select(s => s >= 0).ToArray()));
+        var without = data.BinaryMetrics(probabilityColumn: null);
+
+        Assert.True(double.IsNaN(without.LogLoss) && double.IsNaN(without.LogLossReduction));
+        Assert.Equal(
+            (with.AUC, with.Accuracy, with.F1Score, with.Precision, with.Recall, with.NegativePrecision, with.NegativeRecall),
+            (without.AUC, without.Accuracy, without.F1Score, without.Precision, without.Recall, without.NegativePrecision, without.NegativeRecall));
+
+        Assert.Contains("probabilityColumn: null", Assert.Throws<InvalidOperationException>(() => data.BinaryMetrics()).Message);
+        Assert.Throws<ArgumentException>(() => ITransform.BinaryClassificationMetrics(probabilityColumn: null, threshold: 0.5));
+    }
+
     [Theory]
     [InlineData(1.5)]
     [InlineData(-0.1)]

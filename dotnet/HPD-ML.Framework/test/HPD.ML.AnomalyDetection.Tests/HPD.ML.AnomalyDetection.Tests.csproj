@@ -23,6 +23,7 @@
   <ItemGroup>
     <ProjectReference Include="..\..\src\HPD.ML.AnomalyDetection\HPD.ML.AnomalyDetection.csproj" />
     <ProjectReference Include="..\..\src\HPD.ML.Core\HPD.ML.Core.csproj" />
+    <ProjectReference Include="..\..\src\HPD.ML.Evaluation\HPD.ML.Evaluation.csproj" />
   </ItemGroup>
 
 </Project>

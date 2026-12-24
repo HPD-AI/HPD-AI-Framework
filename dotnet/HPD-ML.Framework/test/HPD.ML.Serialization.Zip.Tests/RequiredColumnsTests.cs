@@ -1,6 +1,7 @@
 namespace HPD.ML.Serialization.Zip.Tests;
 
 using HPD.ML.Abstractions;
+using HPD.ML.AnomalyDetection;
 using HPD.ML.BinaryClassification;
 using HPD.ML.Clustering;
 using HPD.ML.Core;
@@ -46,6 +47,7 @@ public class RequiredColumnsTests
         (new PoissonRegressionLearner("Count", "Inputs"), [("Inputs", "Text"), ("Count", "Text")]),
         (new KMeansLearner("Inputs"), [("Inputs", "Text")]),
         (new MiniBatchKMeansLearner("Inputs"), [("Inputs", "Text")]),
+        (new IsolationForestLearner("Inputs"), [("Inputs", "Text")]),
         (new LightGbmLearner("Target", "Inputs"), [("Inputs", "Text"), ("Target", "Text")]),
         (new LightGbmLearner("Target", "Inputs", new LightGbmOptions { Objective = LightGbmObjective.Ranking }),
             [("Inputs", "Text"), ("Target", "Text"), ("GroupId", null)]),

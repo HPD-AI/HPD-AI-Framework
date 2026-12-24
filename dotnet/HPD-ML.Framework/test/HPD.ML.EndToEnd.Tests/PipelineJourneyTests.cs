@@ -1,6 +1,7 @@
 namespace HPD.ML.EndToEnd.Tests;
 
 using HPD.ML.Abstractions;
+using HPD.ML.AnomalyDetection;
 using HPD.ML.BinaryClassification;
 using HPD.ML.Clustering;
 using HPD.ML.Core;
@@ -54,10 +55,12 @@ public sealed class PipelineJourneyTests : IDisposable
         "Sdca" => new SdcaLearner("Left", options: new() { Seed = 1 }),
         "Regression" => new OrdinaryLeastSquaresLearner("Spend"),
         "KMeans" => new KMeansLearner(options: new() { NumberOfClusters = 3, Seed = 1 }),
+        "IsolationForest" => ILearner.IsolationForest(options: new() { ExpectedShare = 0.1, Seed = 1 }),
         _ => throw new ArgumentOutOfRangeException(nameof(name))
     };
 
-    public static TheoryData<string> LastSteps => ["LogisticRegression", "Svm", "Perceptron", "Sdca", "Regression", "KMeans"];
+    public static TheoryData<string> LastSteps
+        => ["LogisticRegression", "Svm", "Perceptron", "Sdca", "Regression", "KMeans", "IsolationForest"];
 
     [Theory]
     [MemberData(nameof(LastSteps))]
@@ -97,7 +100,7 @@ public sealed class PipelineJourneyTests : IDisposable
         string[] outputs = last switch
         {
             "Regression" => ["Score"],
-            "KMeans" => ["PredictedLabel", "Score"],
+            "KMeans" or "IsolationForest" => ["PredictedLabel", "Score"],
             _ => ["PredictedLabel", "Score", "Probability"]
         };
         var batch = Rows(model.Apply(test), outputs);

@@ -16,20 +16,21 @@ using HPD.ML.Core;
 /// threshold is given, those metrics use <c>Probability &gt;= threshold</c> and PredictedLabel is not read.</item>
 /// </list>
 /// A missing column, or a probability that is NaN or outside [0, 1], throws
-/// <see cref="InvalidOperationException"/>. No column stands in for another.
+/// <see cref="InvalidOperationException"/>. No column stands in for another. A model that gives no probability, such
+/// as one that finds odd rows, needs <c>probabilityColumn: null</c>: LogLoss and LogLossReduction are then NaN.
 /// Empty input yields zero for every metric, single-class input yields an AUC of 0.5, and a
 /// precision or recall with a zero denominator is 0.
 /// </remarks>
 public sealed class BinaryClassificationMetricsTransform : ITransform
 {
     private readonly string _labelColumn;
-    private readonly string _probabilityColumn;
+    private readonly string? _probabilityColumn;
     private readonly string _scoreColumn;
     private readonly string _predictedLabelColumn;
     private readonly double? _threshold;
 
     /// <param name="labelColumn">True label.</param>
-    /// <param name="probabilityColumn">Probability of the positive class, in [0, 1].</param>
+    /// <param name="probabilityColumn">Probability of the positive class, in [0, 1]. Null if the model gives none.</param>
     /// <param name="scoreColumn">Ranking score; higher means more likely positive.</param>
     /// <param name="predictedLabelColumn">The model's decision. Not read when <paramref name="threshold"/> is set.</param>
     /// <param name="threshold">
@@ -38,7 +39,7 @@ public sealed class BinaryClassificationMetricsTransform : ITransform
     /// </param>
     public BinaryClassificationMetricsTransform(
         string labelColumn = "Label",
-        string probabilityColumn = "Probability",
+        string? probabilityColumn = "Probability",
         string scoreColumn = "Score",
         string predictedLabelColumn = "PredictedLabel",
         double? threshold = null)
@@ -46,6 +47,8 @@ public sealed class BinaryClassificationMetricsTransform : ITransform
         if (threshold is not (null or (>= 0 and <= 1)))
             throw new ArgumentOutOfRangeException(nameof(threshold), threshold,
                 "The threshold applies to a probability and must be between 0 and 1.");
+        if (threshold is not null && probabilityColumn is null)
+            throw new ArgumentException("The threshold applies to a probability, so it needs a probability column.", nameof(threshold));
 
         _labelColumn = labelColumn;
         _probabilityColumn = probabilityColumn;
@@ -75,14 +78,17 @@ public sealed class BinaryClassificationMetricsTransform : ITransform
 
     public IDataHandle Apply(IDataHandle input)
     {
-        string[] columns = _threshold is null
-            ? [_labelColumn, _scoreColumn, _probabilityColumn, _predictedLabelColumn]
-            : [_labelColumn, _scoreColumn, _probabilityColumn];
+        List<string> columns = [_labelColumn, _scoreColumn];
+        if (_probabilityColumn is not null)
+            columns.Add(_probabilityColumn);
+        if (_threshold is null)
+            columns.Add(_predictedLabelColumn);
         foreach (var column in columns)
         {
             if (input.Schema.FindByName(column) is null)
                 throw new InvalidOperationException(
-                    $"Binary classification metrics require column '{column}', which the input does not have.");
+                    $"Binary classification metrics require column '{column}', which the input does not have." +
+                    (column == _probabilityColumn ? " If the model gives no probability, pass probabilityColumn: null." : ""));
         }
 
         var labels = new List<bool>();
@@ -96,8 +102,8 @@ public sealed class BinaryClassificationMetricsTransform : ITransform
             labels.Add(MetricHelpers.ToBool(cursor.Current, _labelColumn));
             scores.Add(cursor.Current.GetValue<double>(_scoreColumn));
 
-            double probability = cursor.Current.GetValue<double>(_probabilityColumn);
-            if (probability is not (>= 0 and <= 1))
+            double probability = _probabilityColumn is null ? double.NaN : cursor.Current.GetValue<double>(_probabilityColumn);
+            if (_probabilityColumn is not null && probability is not (>= 0 and <= 1))
                 throw new InvalidOperationException(
                     $"Column '{_probabilityColumn}' must hold probabilities between 0 and 1, but row {probabilities.Count} is {probability}.");
             probabilities.Add(probability);

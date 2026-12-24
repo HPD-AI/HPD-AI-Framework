@@ -15,6 +15,9 @@ BinaryMetrics metrics = model.Transform.Apply(test).BinaryMetrics("Left");
 Console.WriteLine($"{metrics.Accuracy} {metrics.AUC}");
 ```
 
+A model that gives no probability, such as an isolation forest, needs `probabilityColumn: null`. `LogLoss` is then NaN,
+and the other numbers are as usual.
+
 `MulticlassMetrics`, `RegressionMetrics`, `ClusteringMetrics` and `RankingMetrics` work the same way. The
 transforms behind them, such as `ITransform.BinaryClassificationMetrics("Left")`, return the same numbers as
 a one-row table, which is what `CrossValidator` takes.

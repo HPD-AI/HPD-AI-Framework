@@ -32,6 +32,7 @@ public class CodecCoverageTests
         typeof(BinaryClassification.LinearModelParameters).Assembly,
         typeof(Regression.RegressionScoringTransform).Assembly,
         typeof(Clustering.ClusteringScoringTransform).Assembly,
+        typeof(AnomalyDetection.IsolationForestParameters).Assembly,
         typeof(SsaForecaster).Assembly,
         typeof(NetworkTransform).Assembly,
         typeof(LightGBM.TreeEnsembleParameters).Assembly,
@@ -105,6 +106,7 @@ public class CodecCoverageTests
             hpd.ml.hash
             hpd.ml.iid-change-point-detector
             hpd.ml.iid-spike-detector
+            hpd.ml.isolation-forest-scoring
             hpd.ml.key-to-value
             hpd.ml.linear-scoring
             hpd.ml.load-image
@@ -137,6 +139,7 @@ public class CodecCoverageTests
             """
             hpd.ml.bin-parameters
             hpd.ml.clustering-parameters
+            hpd.ml.isolation-forest-parameters
             hpd.ml.linear-parameters
             hpd.ml.mean-variance-parameters
             hpd.ml.min-max-parameters

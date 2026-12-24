@@ -2,6 +2,7 @@ namespace HPD.ML.EndToEnd.Tests;
 
 using System.Globalization;
 using HPD.ML.Abstractions;
+using HPD.ML.AnomalyDetection;
 using HPD.ML.BinaryClassification;
 using HPD.ML.Clustering;
 using HPD.ML.Core;
@@ -49,6 +50,8 @@ public sealed class ScalarFeatureTests : IDisposable
     public static TheoryData<string, string> BinaryCases() => Cross("LogisticRegression", "Sdca", "LinearSvm", "AveragedPerceptron");
     public static TheoryData<string, string> RegressionCases() => Cross("OrdinaryLeastSquares", "Sdca", "OnlineGradientDescent", "Poisson");
     public static TheoryData<string, string> ClusteringCases() => Cross("KMeans", "MiniBatchKMeans");
+
+    public static TheoryData<string, string> AnomalyCases() => Cross("IsolationForest");
 
     private static TheoryData<string, string> Cross(params string[] learners)
     {
@@ -114,6 +117,18 @@ public sealed class ScalarFeatureTests : IDisposable
         var clusters = TestData.Column<uint>(scored, "PredictedLabel");
         Assert.Equal(2, clusters.Distinct().Count());
         Assert.Equal(1, clusters.Zip(clusters.Skip(1)).Count(p => p.First != p.Second));
+    }
+
+    [Theory]
+    [MemberData(nameof(AnomalyCases))]
+    public void AnomalyLearner_TrainsAndScores(string learner, string source)
+    {
+        Assert.Equal("IsolationForest", learner);
+        var model = ILearner.IsolationForest("X", new() { Seed = 1 }).Fit(new LearnerInput(Data(source)));
+
+        // The values are spread evenly over [0, 1), and a number of another type is read as well.
+        var test = InMemoryDataHandle.FromColumns(("X", new[] { 0.5, 30.0, -30.0 }));
+        Assert.Equal([false, true, true], TestData.Column<bool>(model.Transform.Apply(test), "PredictedLabel"));
     }
 
     [Fact]

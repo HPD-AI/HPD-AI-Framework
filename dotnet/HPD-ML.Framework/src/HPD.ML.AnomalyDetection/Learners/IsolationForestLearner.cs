@@ -1,0 +1,143 @@
+namespace HPD.ML.AnomalyDetection;
+
+using HPD.ML.Abstractions;
+using HPD.ML.Core;
+
+/// <summary>Options for <see cref="IsolationForestLearner"/>.</summary>
+public sealed record IsolationForestOptions
+{
+    /// <summary>More trees give steadier scores, and take longer in proportion.</summary>
+    public int NumberOfTrees { get; init; } = 100;
+
+    /// <summary>
+    /// The rows that each tree sees, drawn at random. All rows if there are fewer. Few are enough, and even better than
+    /// many: odd rows stand out more clearly in a small sample.
+    /// </summary>
+    public int RowsPerTree { get; init; } = 256;
+
+    /// <summary>
+    /// The share of odd rows that you expect in the training data, above 0 and at most 0.5. The threshold is then set
+    /// so that about this share of the training rows is odd. scikit-learn calls it contamination.
+    /// </summary>
+    public double? ExpectedShare { get; init; }
+
+    /// <summary>
+    /// A row is odd if its score is above this number, from 0 to 1. It is 0.5 if neither this nor
+    /// <see cref="ExpectedShare"/> is set.
+    /// </summary>
+    public double? Threshold { get; init; }
+
+    /// <summary>The same seed gives the same model for the same rows, on any number of cores.</summary>
+    public int? Seed { get; init; }
+}
+
+/// <summary>
+/// Isolation forest (Liu, Ting and Zhou, 2008). Each tree splits a few rows at random places until every row is alone.
+/// An odd row is alone after a few splits, and the score comes from how many it takes on average.
+/// </summary>
+public sealed class IsolationForestLearner : ILearner, IRequiresColumns
+{
+    private const int ProgressReports = 10;
+    private const int RowsInBlock = 512;
+
+    private readonly string _featureColumn;
+    private readonly IsolationForestOptions _options;
+    private readonly ProgressSubject _progress = new();
+
+    public IsolationForestLearner(string featureColumn = "Features", IsolationForestOptions? options = null)
+    {
+        _featureColumn = featureColumn;
+        _options = options ?? new IsolationForestOptions();
+
+        if (_options.NumberOfTrees < 1)
+            throw Impossible(nameof(_options.NumberOfTrees), _options.NumberOfTrees, "must be at least 1. 100 is usual.");
+        if (_options.RowsPerTree < 2)
+            throw Impossible(nameof(_options.RowsPerTree), _options.RowsPerTree, "must be at least 2, because one row has nothing to be compared with. 256 is usual.");
+        if (_options.ExpectedShare is not (null or (> 0 and <= 0.5)))
+            throw Impossible(nameof(_options.ExpectedShare), _options.ExpectedShare, "must be above 0 and at most 0.5. For 1 odd row in 100 it is 0.01.");
+        if (_options.Threshold is not (null or (>= 0 and <= 1)))
+            throw Impossible(nameof(_options.Threshold), _options.Threshold, "must be between 0 and 1, as the score is. 0.5 is usual.");
+        if (_options is { ExpectedShare: not null, Threshold: not null })
+            throw new ArgumentException(
+                $"Set {nameof(_options.ExpectedShare)} or {nameof(_options.Threshold)}, but not both: the share is used to compute the threshold.",
+                nameof(options));
+
+        static ArgumentOutOfRangeException Impossible(string option, object? value, string rule)
+            => new(nameof(options), value, $"{option} {rule}");
+    }
+
+    /// <summary>MetricValue is the number of trees that are done.</summary>
+    public IObservable<ProgressEvent> Progress => _progress;
+
+    IEnumerable<ColumnRequirement> IRequiresColumns.RequiredColumns
+        => [new(_featureColumn, ColumnKind.Features)];
+
+    public ISchema GetOutputSchema(ISchema inputSchema) => IsolationForestScoringTransform.OutputSchema(inputSchema);
+
+    public IModel Fit(LearnerInput input) => Fit(input, CancellationToken.None);
+
+    public Task<IModel> FitAsync(LearnerInput input, CancellationToken ct = default)
+        => Task.Run(() => Fit(input, ct), ct);
+
+    private IModel Fit(LearnerInput input, CancellationToken ct)
+    {
+        input.RefuseInitialModel(this);
+
+        var rows = FeatureRows.Read(input.TrainData, _featureColumn, ct);
+        var trees = Grow(rows, ct);
+        int rowsPerTree = Math.Min(_options.RowsPerTree, rows.Count);
+        double threshold = _options.Threshold ?? 0.5;
+        if (_options.ExpectedShare is { } share)
+            threshold = ThresholdFor(share, Scores(new(trees, rows.FeatureCount, rowsPerTree, threshold), rows, ct));
+
+        var parameters = new IsolationForestParameters(trees, rows.FeatureCount, rowsPerTree, threshold);
+        _progress.OnCompleted();
+        return new Model(new IsolationForestScoringTransform(parameters, _featureColumn), parameters);
+    }
+
+    private IsolationTree[] Grow(FeatureRows rows, CancellationToken ct)
+    {
+        // Drawn, not counted up from the seed: forests with the seeds 1 and 2 would share most of their trees.
+        var random = SeededRandom.Create(_options.Seed);
+        var trees = new IsolationTree[_options.NumberOfTrees];
+        var seeds = new int[trees.Length];
+        for (int i = 0; i < seeds.Length; i++)
+            seeds[i] = random.Next();
+
+        int step = (trees.Length + ProgressReports - 1) / ProgressReports;
+        for (int from = 0; from < trees.Length; from += step)
+        {
+            int to = Math.Min(from + step, trees.Length);
+            Parallel.For(from, to, new ParallelOptions { CancellationToken = ct },
+                i => trees[i] = IsolationTreeGrower.Grow(rows, _options.RowsPerTree, new Random(seeds[i])));
+            _progress.OnNext(new ProgressEvent { Epoch = from / step, MetricValue = to, MetricName = "Trees" });
+        }
+        return trees;
+    }
+
+    private static float[] Scores(IsolationForestParameters forest, FeatureRows rows, CancellationToken ct)
+    {
+        var scores = new float[rows.Count];
+        int blocks = (rows.Count - 1) / RowsInBlock + 1;
+        Parallel.For(0, blocks, new ParallelOptions { CancellationToken = ct }, block =>
+        {
+            int to = (int)Math.Min(rows.Count, (block + 1L) * RowsInBlock);
+            for (int i = block * RowsInBlock; i < to; i++)
+                scores[i] = forest.Score(rows[i]);
+        });
+        return scores;
+    }
+
+    /// <summary>
+    /// The score below which the other rows lie, between two scores if it has to be. For 1 in 100 of 1000 different
+    /// scores, exactly 10 are above it. Equal scores are never told apart, so there may be fewer.
+    /// </summary>
+    internal static double ThresholdFor(double share, float[] scores)
+    {
+        Array.Sort(scores);
+        double place = (1 - share) * (scores.Length - 1);
+        int below = (int)place;
+        double low = scores[below], high = scores[Math.Min(below + 1, scores.Length - 1)];
+        return low + (place - below) * (high - low);
+    }
+}

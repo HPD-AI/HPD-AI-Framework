@@ -1,6 +1,7 @@
 namespace HPD.ML.EndToEnd.Tests;
 
 using HPD.ML.Abstractions;
+using HPD.ML.AnomalyDetection;
 using HPD.ML.BinaryClassification;
 using HPD.ML.Clustering;
 using HPD.ML.Core;
@@ -36,6 +37,7 @@ public class ContinuedTrainingTests
         "LeastSquares" => new OrdinaryLeastSquaresLearner("Amount").Fit(Two),
         "Poisson" => new PoissonRegressionLearner("Amount").Fit(Two),
         "KMeans" => new KMeansLearner(options: new() { NumberOfClusters = 2, Seed = 1 }).Fit(Two),
+        "IsolationForest" => ILearner.IsolationForest().Fit(Two),
         "pipeline" => (new ColumnCopyTransform("Features", "Copy") | new AveragedPerceptronLearner()).Fit(Two),
         _ => throw new ArgumentOutOfRangeException(nameof(name))
     };
@@ -147,6 +149,7 @@ public class ContinuedTrainingTests
     [InlineData("GradientDescent", "calibrated Perceptron")]
     [InlineData("GradientDescent", "Poisson")]
     [InlineData("GradientDescent", "KMeans")]
+    [InlineData("GradientDescent", "IsolationForest")]
     public async Task AModelOfAnotherKind_IsRefusedBeforeTheDataIsRead(string learner, string initial)
     {
         var unreadable = new CursorDataHandle(Two.Schema, _ => throw new InvalidOperationException("The data was read."));

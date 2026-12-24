@@ -15,7 +15,7 @@ public static class EvaluationExtensions
         /// columns every built-in binary model emits.
         /// </summary>
         /// <param name="labelColumn">True label.</param>
-        /// <param name="probabilityColumn">Probability of the positive class, in [0, 1].</param>
+        /// <param name="probabilityColumn">Probability of the positive class, in [0, 1]. Null if the model gives none: LogLoss is then NaN.</param>
         /// <param name="scoreColumn">Ranking score; higher means more likely positive.</param>
         /// <param name="predictedLabelColumn">The model's decision. Not read when <paramref name="threshold"/> is set.</param>
         /// <param name="threshold">
@@ -24,7 +24,7 @@ public static class EvaluationExtensions
         /// </param>
         public static ITransform BinaryClassificationMetrics(
             string labelColumn = "Label",
-            string probabilityColumn = "Probability",
+            string? probabilityColumn = "Probability",
             string scoreColumn = "Score",
             string predictedLabelColumn = "PredictedLabel",
             double? threshold = null)
@@ -69,7 +69,7 @@ public static class EvaluationExtensions
         /// Evaluates the output of a binary model with <see cref="BinaryClassificationMetricsTransform"/>.
         /// </summary>
         /// <param name="labelColumn">True label.</param>
-        /// <param name="probabilityColumn">Probability of the positive class, in [0, 1].</param>
+        /// <param name="probabilityColumn">Probability of the positive class, in [0, 1]. Null if the model gives none: LogLoss is then NaN.</param>
         /// <param name="scoreColumn">Ranking score; higher means more likely positive.</param>
         /// <param name="predictedLabelColumn">The model's decision. Not read when <paramref name="threshold"/> is set.</param>
         /// <param name="threshold">
@@ -78,7 +78,7 @@ public static class EvaluationExtensions
         /// </param>
         public BinaryMetrics BinaryMetrics(
             string labelColumn = "Label",
-            string probabilityColumn = "Probability",
+            string? probabilityColumn = "Probability",
             string scoreColumn = "Score",
             string predictedLabelColumn = "PredictedLabel",
             double? threshold = null)
