@@ -193,6 +193,7 @@ public sealed class AllocationTests(ITestOutputHelper output)
     [ReleaseOnlyFact]
     public async Task SendPath_SteadyVideo_AllocatesNothingPerPacket()
     {
+        const int DeepQueue = 256;
         (RtpKeying left, _) = Keys.Pair();
         var path = new CountingPath();
         await using RtpTransport transport = RtpTransport.Create(new RtpTransportOptions
@@ -231,24 +232,26 @@ public sealed class AllocationTests(ITestOutputHelper output)
         byte[] payload = new byte[1100];
         uint timestamp = 0;
 
-        async Task SendBurstAsync(int count)
+        void Send(int i) => Assert.True(sender.Send(new RtpOutgoingPayload
+        {
+            Payload = payload,
+            Timestamp = timestamp += 3000,
+            Marker = true,
+            IsKeyFrame = (i & 63) < 8,
+            Priority = RtpPacketPriority.Video,
+            Extensions = new RtpExtensionValues
+            {
+                VideoOrientation = new RtpVideoOrientation(90),
+                PlayoutDelay = new RtpPlayoutDelay(TimeSpan.Zero, TimeSpan.FromSeconds(1))
+            }
+        }) == RtpSendResult.Queued);
+
+        void SendBurst(int count)
         {
             long target = path.Count + count;
             for (int i = 0; i < count; i++)
             {
-                Assert.True(sender.Send(new RtpOutgoingPayload
-                {
-                    Payload = payload,
-                    Timestamp = timestamp += 3000,
-                    Marker = true,
-                    IsKeyFrame = (i & 63) < 8,
-                    Priority = RtpPacketPriority.Video,
-                    Extensions = new RtpExtensionValues
-                    {
-                        VideoOrientation = new RtpVideoOrientation(90),
-                        PlayoutDelay = new RtpPlayoutDelay(TimeSpan.Zero, TimeSpan.FromSeconds(1))
-                    }
-                }) == RtpSendResult.Queued);
+                Send(i);
                 if ((i & 127) == 127)      // bursts the size of a key frame
                 {
                     SpinUntilSent(path, target - count + i + 1 - 8);
@@ -258,15 +261,25 @@ public sealed class AllocationTests(ITestOutputHelper output)
             SpinUntilSent(path, target);
         }
 
-        await SendBurstAsync(Warmup);
+        // Buffers are made as the queue first gets deeper, and how deep a burst makes it depends on the machine. So a queue
+        // comes first that takes more of them than a burst (128 and 8 still queued) and the resend store (64) together.
+        path.Hold();
+        for (int i = 0; i < DeepQueue; i++)
+        {
+            Send(i);
+        }
+
+        path.Release();
+        SpinUntilSent(path, DeepQueue);
+        SendBurst(Warmup);
         await Task.Delay(HostResultBatchSettle);
         GC.Collect();
         long before = GC.GetTotalAllocatedBytes(precise: true);
-        await SendBurstAsync(Measured);
+        SendBurst(Measured);
         long allocated = GC.GetTotalAllocatedBytes(precise: true) - before;
 
         output.WriteLine($"{allocated} bytes over {Measured} video packets.");
-        Assert.Equal(Warmup + Measured, path.Count);
+        Assert.Equal(DeepQueue + Warmup + Measured, path.Count);
         Assert.True(allocated <= 16 * 1024, $"{allocated} bytes were allocated over {Measured} packets.");
     }
 
