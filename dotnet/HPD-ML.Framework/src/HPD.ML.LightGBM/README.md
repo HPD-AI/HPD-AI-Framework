@@ -55,6 +55,9 @@ var learner = ITransform.ValueToKey("City", cities)
     });
 ```
 
+A yes/no label is a `bool`, or 1 and 0. Classes are whole numbers from 0. Any other label is an error, and so is training
+on rows that all have the same one.
+
 Columns used only for training, such as weights and groups, are not needed to predict.
 
 ### Validation and early stopping

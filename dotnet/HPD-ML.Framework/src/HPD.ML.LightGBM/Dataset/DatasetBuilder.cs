@@ -27,6 +27,8 @@ internal static class DatasetBuilder
         CheckCategories(matrix, nCols, categoricalFeatures ?? [], featureColumn);
         if (objective == LightGbmObjective.Multiclass)
             CheckClasses(labels, labelColumn, isTraining: reference is null);
+        else if (objective == LightGbmObjective.Binary)
+            CheckYesNo(labels, labelColumn, isTraining: reference is null);
 
         if (reference is not null)
         {
@@ -204,6 +206,18 @@ internal static class DatasetBuilder
         if (isTraining && !labels.AsSpan().ContainsAnyExcept(labels[0]))
             throw new InvalidOperationException(
                 $"Every row of the label '{labelColumn}' has class {labels[0]}. There must be rows of at least two classes to learn what tells them apart.");
+    }
+
+    /// <summary>LightGBM takes every number above 0 as yes, and all others and NaN as no.</summary>
+    private static void CheckYesNo(float[] labels, string labelColumn, bool isTraining)
+    {
+        if (labels.AsSpan().IndexOfAnyExcept(0, 1) is >= 0 and var wrong)
+            throw new InvalidOperationException(FormattableString.Invariant(
+                $"Row {wrong} of the label '{labelColumn}' is {labels[wrong]}, but a yes/no label is true or false, or 1 or 0. ") +
+                "Convert the column or drop such rows first. For more than two classes use LightGbmMulticlass.");
+        if (isTraining && !labels.AsSpan().ContainsAnyExcept(labels[0]))
+            throw new InvalidOperationException(
+                $"Every row of the label '{labelColumn}' is {(labels[0] == 1 ? "yes" : "no")}. There must be rows of both kinds to learn what tells them apart.");
     }
 
     private static void SetFloatField(SafeDatasetHandle handle, string name, float[] values)

@@ -273,6 +273,37 @@ public class NativeTrainingTests
         learner.Fit(new LearnerInput(TrainingData.Create(LightGbmObjective.Multiclass), one));
     }
 
+    /// <summary>LightGBM itself takes 0.5 and 2 as yes, and -1 and NaN as no.</summary>
+    [NativeTheory]
+    [InlineData(0.5f, "0.5")]
+    [InlineData(2f, "2")]
+    [InlineData(-1f, "-1")]
+    [InlineData(float.NaN, "NaN")]
+    public void YesNoLabelsOtherThan0And1_Throw(float label, string shown)
+    {
+        string expected = $"Row 7 of the label 'Label' is {shown}, but a yes/no label is true or false, or 1 or 0.";
+        var features = TrainingData.Features(100, 1);
+        var wrong = TrainingData.Create(features, x => x == features[7] ? label : TrainingData.Label(LightGbmObjective.Binary, x));
+        var learner = ILearner.LightGbmBinaryClassification();
+
+        Assert.StartsWith(expected, Assert.Throws<InvalidOperationException>(() => learner.Fit(new LearnerInput(wrong))).Message);
+        Assert.StartsWith(expected, Assert.Throws<InvalidOperationException>(
+            () => learner.Fit(new LearnerInput(TrainingData.Create(LightGbmObjective.Binary), wrong))).Message);
+    }
+
+    [NativeTheory]
+    [InlineData(1, "yes")]
+    [InlineData(0, "no")]
+    public void OnlyYesOrOnlyNo_Throws_ButNotInValidation(float label, string shown)
+    {
+        var one = TrainingData.Create(TrainingData.Features(100, 1), _ => label);
+        var learner = ILearner.LightGbmBinaryClassification();
+
+        Assert.StartsWith($"Every row of the label 'Label' is {shown}.",
+            Assert.Throws<InvalidOperationException>(() => learner.Fit(new LearnerInput(one))).Message);
+        learner.Fit(new LearnerInput(TrainingData.Create(LightGbmObjective.Binary), one));
+    }
+
     [NativeFact]
     public void NoRows_Throws()
     {
