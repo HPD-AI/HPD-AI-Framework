@@ -11,7 +11,8 @@ internal static class ActsCheck
         {
             if (await AppCheck.OpenAsync("acts", a11y, input, windows, capture, "Acts fixture") is not { } app) return "acts: the window did not appear";
             app.Check(await app.SaidAsync() == $"ready on {layout}", $"typing on {layout}", await app.SaidAsync());
-            foreach (var key in new[] { "a", "q", "z", "w", "m", ",", "1" })
+            // cmd+q is never sent, on any layout; cmd+a shows that the key of a US "a", which types "q" here, is not taken for it.
+            foreach (var key in new[] { "a", "z", "w", "m", ",", "1" })
                 await app.UseAsync($"the shortcut cmd+{key}", $"shortcut {key}", new ActKeys { Keys = $"cmd+{(key == "," ? "comma" : key)}" });
 
             var notes = AppCheck.Find("textbox", "Notes");

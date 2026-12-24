@@ -54,12 +54,12 @@ public static unsafe partial class MacKeyboardLayout
     }
 
     /// <summary>
-    /// The key whose own character is <paramref name="wanted"/>, else the one that types it with Shift. A digit is never
-    /// looked for with Shift: where digits take it, shortcuts still name the plain key.
+    /// The key whose own character is <paramref name="wanted"/>, else the one that types it with Shift. Digits too: on a French
+    /// layout the plain key of "1" types "&amp;", and a menu's cmd+1 does not answer to it (live macOS run).
     /// </summary>
     internal static (ushort Code, bool Shift)? Find(char wanted, Func<ushort, bool, char?> types)
     {
-        foreach (var shift in char.IsAsciiDigit(wanted) ? [false] : new[] { false, true })
+        foreach (var shift in new[] { false, true })
             for (ushort code = 0; code < 128; code++)
                 if (types(code, shift) == wanted) return (code, shift);
         return null;

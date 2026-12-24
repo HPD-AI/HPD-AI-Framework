@@ -19,12 +19,10 @@ public class MacKeyboardLayoutTests
     [InlineData('q', 0, false)]
     [InlineData(',', 46, false)]
     [InlineData('?', 46, true)]
+    [InlineData('1', 18, true)]
     public void A_shortcut_goes_to_the_key_that_types_its_character(char wanted, int code, bool shift) =>
         MacKeyboardLayout.Find(wanted, French).Should().Be(((ushort)code, shift));
 
-    [Theory]
-    [InlineData('1')]
-    [InlineData('z')]
-    public void A_digit_behind_shift_or_a_character_on_no_key_keeps_the_usual_key(char wanted) =>
-        MacKeyboardLayout.Find(wanted, French).Should().BeNull();
+    [Fact]
+    public void A_character_on_no_key_keeps_the_usual_key() => MacKeyboardLayout.Find('z', French).Should().BeNull();
 }
