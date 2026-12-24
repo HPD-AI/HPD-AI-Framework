@@ -45,7 +45,7 @@ internal static class CanonicalValue
                 WriteObject(text, pairs.Select(pair => (pair.Key, (object?)pair.Value)));
                 break;
             case IDictionary pairs when pairs.Keys.Cast<object>().All(key => key is string):
-                WriteObject(text, pairs.Cast<DictionaryEntry>().Select(pair => ((string)pair.Key, pair.Value)));
+                WriteObject(text, Entries(pairs));
                 break;
             case IEnumerable items:
                 text.Append('[');
@@ -92,6 +92,13 @@ internal static class CanonicalValue
                 text.Append("null");
                 break;
         }
+    }
+
+    // Only a dictionary's own enumerator gives entries: as a sequence it gives pairs of its own types.
+    private static IEnumerable<(string Key, object? Value)> Entries(IDictionary pairs)
+    {
+        foreach (DictionaryEntry entry in pairs)
+            yield return ((string)entry.Key, entry.Value);
     }
 
     private static void WriteObject(StringBuilder text, IEnumerable<(string Key, object? Value)> pairs)
