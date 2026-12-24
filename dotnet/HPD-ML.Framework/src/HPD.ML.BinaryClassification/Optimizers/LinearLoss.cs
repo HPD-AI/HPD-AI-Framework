@@ -58,9 +58,9 @@ internal sealed class LinearLoss(IReadOnlyList<double[]> features, int featureCo
         return (total, gradient);
     }
 
-    // Always four numbers at a time, so that the bits do not depend on the processor.
+    /// <summary>Always four numbers at a time, so that the bits do not depend on the processor.</summary>
     [MethodImpl(MethodImplOptions.AggressiveOptimization)]
-    private static double Dot(ReadOnlySpan<double> a, ReadOnlySpan<double> b)
+    public static double Dot(ReadOnlySpan<double> a, ReadOnlySpan<double> b)
     {
         var sum = Vector256<double>.Zero;
         ReadOnlySpan<Vector256<double>> fours = MemoryMarshal.Cast<double, Vector256<double>>(a), others = MemoryMarshal.Cast<double, Vector256<double>>(b);
@@ -73,7 +73,7 @@ internal sealed class LinearLoss(IReadOnlyList<double[]> features, int featureCo
     }
 
     [MethodImpl(MethodImplOptions.AggressiveOptimization)]
-    private static void AddScaled(ReadOnlySpan<double> x, double scale, Span<double> to)
+    public static void AddScaled(ReadOnlySpan<double> x, double scale, Span<double> to)
     {
         var fours = MemoryMarshal.Cast<double, Vector256<double>>(x);
         var sums = MemoryMarshal.Cast<double, Vector256<double>>(to[..x.Length]);

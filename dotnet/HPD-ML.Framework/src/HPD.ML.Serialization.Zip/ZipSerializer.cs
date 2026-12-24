@@ -20,6 +20,7 @@ public sealed class ZipSerializer : ISerializer
         CoreCodecs.Register(this);
         TransformsCodecs.Register(this);
         LinearCodecs.Register(this);
+        MulticlassCodecs.Register(this);
         ClusteringCodecs.Register(this);
         AnomalyDetectionCodecs.Register(this);
         TimeSeriesCodecs.Register(this);

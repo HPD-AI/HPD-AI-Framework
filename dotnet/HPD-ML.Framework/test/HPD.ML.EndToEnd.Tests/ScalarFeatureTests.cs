@@ -8,6 +8,7 @@ using HPD.ML.Clustering;
 using HPD.ML.Core;
 using HPD.ML.DataSources;
 using HPD.ML.Evaluation;
+using HPD.ML.MulticlassClassification;
 using HPD.ML.Regression;
 using HPD.ML.Transforms;
 
@@ -48,6 +49,7 @@ public sealed class ScalarFeatureTests : IDisposable
     }
 
     public static TheoryData<string, string> BinaryCases() => Cross("LogisticRegression", "Sdca", "LinearSvm", "AveragedPerceptron");
+    public static TheoryData<string, string> MulticlassCases() => Cross("MulticlassLogisticRegression", "NaiveBayes");
     public static TheoryData<string, string> RegressionCases() => Cross("OrdinaryLeastSquares", "Sdca", "OnlineGradientDescent", "Poisson");
     public static TheoryData<string, string> ClusteringCases() => Cross("KMeans", "MiniBatchKMeans");
 
@@ -81,6 +83,21 @@ public sealed class ScalarFeatureTests : IDisposable
         var actual = TestData.Column<bool>(scored, "Above");
         double accuracy = predicted.Zip(actual).Count(p => p.First == p.Second) / (double)actual.Count;
         Assert.True(accuracy >= 0.85, $"Accuracy was {accuracy:P0}.");
+    }
+
+    [Theory]
+    [MemberData(nameof(MulticlassCases))]
+    public void MulticlassLearner_TrainsAndScores(string learner, string source)
+    {
+        var data = Data(source);
+        ILearner trainer = learner == "NaiveBayes"
+            ? ILearner.NaiveBayes("Above", "X")
+            : ILearner.MulticlassLogisticRegression("Above", "X", new() { L2Regularization = 0f });
+
+        var scored = trainer.Fit(new LearnerInput(data)).Transform.Apply(data);
+
+        double accuracy = MetricOf(new MulticlassMetricsTransform("Above").Apply(scored), "MicroAccuracy");
+        Assert.True(accuracy >= 0.97, $"Accuracy was {accuracy:P0}.");
     }
 
     [Theory]

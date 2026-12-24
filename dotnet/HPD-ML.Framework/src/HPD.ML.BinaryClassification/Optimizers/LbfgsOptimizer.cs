@@ -5,9 +5,9 @@ using HPD.ML.Core;
 
 /// <summary>
 /// Limited-memory BFGS optimizer for linear models trained on a mean per-row loss.
-/// The parameter vector is the feature weights followed by the bias.
+/// The parameter vector is the feature weights followed by the bias, or by one bias for each class.
 /// Minimizes meanLoss + (L2 / rowCount) * |w|^2 / 2, which has the same minimizer as
-/// sum of losses + L2 * |w|^2 / 2. The bias is never L2-penalized.
+/// sum of losses + L2 * |w|^2 / 2. A bias is never L2-penalized.
 /// L1 is a soft threshold applied once to every parameter, bias included, after optimization.
 /// </summary>
 internal sealed class LbfgsOptimizer
@@ -17,19 +17,22 @@ internal sealed class LbfgsOptimizer
     private readonly int _maxIterations;
     private readonly double _l1Regularization;
     private readonly double _l2Regularization;
+    private readonly int _biasCount;
 
     public LbfgsOptimizer(
         int memorySize = 20,
         double tolerance = 1e-7,
         int maxIterations = 100,
         double l1Regularization = 0,
-        double l2Regularization = 1.0)
+        double l2Regularization = 1.0,
+        int biasCount = 1)
     {
         _memorySize = memorySize;
         _tolerance = tolerance;
         _maxIterations = maxIterations;
         _l1Regularization = l1Regularization;
         _l2Regularization = l2Regularization;
+        _biasCount = biasCount;
     }
 
     public double[] Minimize(
@@ -117,7 +120,7 @@ internal sealed class LbfgsOptimizer
 
         var regularizedGradient = gradient.ToArray();
         var squaredNorm = 0.0;
-        for (int i = 0; i < parameters.Length - 1; i++)
+        for (int i = 0; i < parameters.Length - _biasCount; i++)
         {
             squaredNorm += parameters[i] * parameters[i];
             regularizedGradient[i] += l2 * parameters[i];

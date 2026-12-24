@@ -33,6 +33,7 @@ public class CodecCoverageTests
         typeof(Regression.RegressionScoringTransform).Assembly,
         typeof(Clustering.ClusteringScoringTransform).Assembly,
         typeof(AnomalyDetection.IsolationForestParameters).Assembly,
+        typeof(MulticlassClassification.ClassScoringTransform).Assembly,
         typeof(SsaForecaster).Assembly,
         typeof(NetworkTransform).Assembly,
         typeof(LightGBM.TreeEnsembleParameters).Assembly,
@@ -97,6 +98,7 @@ public class CodecCoverageTests
             """
             hpd.ml.bin-normalize
             hpd.ml.calibrator
+            hpd.ml.class-scoring
             hpd.ml.clustering-scoring
             hpd.ml.column-copy
             hpd.ml.column-rename
@@ -144,7 +146,9 @@ public class CodecCoverageTests
             hpd.ml.mean-variance-parameters
             hpd.ml.min-max-parameters
             hpd.ml.missing-value-parameters
+            hpd.ml.multiclass-linear-parameters
             hpd.ml.mutual-info-parameters
+            hpd.ml.naive-bayes-parameters
             hpd.ml.neural-network-parameters
             hpd.ml.one-hot-parameters
             hpd.ml.pipeline-parameters

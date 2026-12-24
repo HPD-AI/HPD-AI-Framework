@@ -7,6 +7,7 @@ using HPD.ML.Clustering;
 using HPD.ML.Core;
 using HPD.ML.Images;
 using HPD.ML.LightGBM;
+using HPD.ML.MulticlassClassification;
 using HPD.ML.NeuralNetworks;
 using HPD.ML.Regression;
 using HPD.ML.Text;
@@ -45,6 +46,8 @@ public class RequiredColumnsTests
         (new SdcaRegressionLearner("Target", "Inputs"), [("Inputs", "Text"), ("Target", "Text")]),
         (new OnlineGradientDescentLearner("Target", "Inputs"), [("Inputs", "Text"), ("Target", "Text")]),
         (new PoissonRegressionLearner("Count", "Inputs"), [("Inputs", "Text"), ("Count", "Text")]),
+        (new MulticlassLogisticRegressionLearner("Count", "Inputs"), [("Inputs", "Text"), ("Count", "Text")]),
+        (new NaiveBayesLearner("Count", "Inputs"), [("Inputs", "Text"), ("Count", "Text")]),
         (new KMeansLearner("Inputs"), [("Inputs", "Text")]),
         (new MiniBatchKMeansLearner("Inputs"), [("Inputs", "Text")]),
         (new IsolationForestLearner("Inputs"), [("Inputs", "Text")]),

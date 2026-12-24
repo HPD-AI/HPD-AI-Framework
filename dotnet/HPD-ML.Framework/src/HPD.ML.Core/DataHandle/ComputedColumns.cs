@@ -28,6 +28,29 @@ internal abstract class ComputedColumns(params string[] reads)
     /// <summary>One column. Several threads call <paramref name="compute"/> at once, and it must not keep the row.</summary>
     public static ComputedColumns One<T>(string name, string read, Func<IRow, T> compute)
         => new ComputedColumns<T>([read], () => compute).Give(name, value => value);
+
+    /// <summary>Runs all blocks. If some fail, the error is the one that a single thread would have met first.</summary>
+    public static void InBlocks(int blocks, Action<int> run)
+    {
+        var gate = new Lock();
+        (int Block, Exception Error)? first = null;
+        Parallel.For(0, blocks, (block, state) =>
+        {
+            try
+            {
+                run(block);
+            }
+            catch (Exception error)
+            {
+                lock (gate)
+                    if (first is null || block < first.Value.Block)
+                        first = (block, error);
+                state.Break(); // which still runs all blocks before this one
+            }
+        });
+        if (first is { } failed)
+            ExceptionDispatchInfo.Throw(failed.Error);
+    }
 }
 
 /// <summary>Columns that all come from one value, such as a score and the class that it means.</summary>
@@ -98,29 +121,6 @@ internal sealed class ComputedColumns<TValue>(string[] reads, Func<Func<IRow, TV
         for (int i = 0; i < names.Length; i++)
             columns[names[i]] = stores[i].Column(Materializer.TypeOf(schema, names[i]));
         return columns;
-    }
-
-    /// <summary>Runs all blocks. If some fail, the error is the one that a single thread would have met first.</summary>
-    private static void InBlocks(int blocks, Action<int> run)
-    {
-        var gate = new Lock();
-        (int Block, Exception Error)? first = null;
-        Parallel.For(0, blocks, (block, state) =>
-        {
-            try
-            {
-                run(block);
-            }
-            catch (Exception error)
-            {
-                lock (gate)
-                    if (first is null || block < first.Value.Block)
-                        first = (block, error);
-                state.Break(); // which still runs all blocks before this one
-            }
-        });
-        if (first is { } failed)
-            ExceptionDispatchInfo.Throw(failed.Error);
     }
 
     private abstract class Output

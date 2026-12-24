@@ -7,6 +7,7 @@ using HPD.ML.Clustering;
 using HPD.ML.Core;
 using HPD.ML.DataSources;
 using HPD.ML.Evaluation;
+using HPD.ML.MulticlassClassification;
 using HPD.ML.Regression;
 using HPD.ML.Serialization.Zip;
 using HPD.ML.Transforms;
@@ -23,14 +24,14 @@ public sealed class PipelineJourneyTests : IDisposable
     {
         string[] cities = ["Paris", "Rome", "Oslo"];
         var random = new Random(seed);
-        var lines = new List<string> { "Age,Income,City,Left,Spend" };
+        var lines = new List<string> { "Age,Income,City,Left,Spend,Plan" };
         for (int i = 0; i < rows; i++)
         {
             int age = random.Next(18, 80), income = random.Next(20_000, 120_000);
             string city = cities[random.Next(3)];
             double risk = age / 80.0 - income / 120_000.0 + (city == "Oslo" ? 0.4 : 0);
             lines.Add(FormattableString.Invariant(
-                $"{age},{income},{city},{(risk + 0.3 * random.NextDouble() > 0.4 ? "True" : "False")},{income * 0.1 + age}"));
+                $"{age},{income},{city},{(risk + 0.3 * random.NextDouble() > 0.4 ? "True" : "False")},{income * 0.1 + age},{(income < 50_000 ? 0 : age < 50 ? 1 : 2)}"));
         }
         string path = Path.GetTempFileName();
         _files.Add(path);
@@ -53,6 +54,8 @@ public sealed class PipelineJourneyTests : IDisposable
         "Svm" => new LinearSvmLearner("Left", options: new() { Seed = 1 }),
         "Perceptron" => new AveragedPerceptronLearner("Left"),
         "Sdca" => new SdcaLearner("Left", options: new() { Seed = 1 }),
+        "MulticlassLogisticRegression" => ILearner.MulticlassLogisticRegression("Plan"),
+        "NaiveBayes" => ILearner.NaiveBayes("Plan"),
         "Regression" => new OrdinaryLeastSquaresLearner("Spend"),
         "KMeans" => new KMeansLearner(options: new() { NumberOfClusters = 3, Seed = 1 }),
         "IsolationForest" => ILearner.IsolationForest(options: new() { ExpectedShare = 0.1, Seed = 1 }),
@@ -60,7 +63,7 @@ public sealed class PipelineJourneyTests : IDisposable
     };
 
     public static TheoryData<string> LastSteps
-        => ["LogisticRegression", "Svm", "Perceptron", "Sdca", "Regression", "KMeans", "IsolationForest"];
+        => ["LogisticRegression", "Svm", "Perceptron", "Sdca", "MulticlassLogisticRegression", "NaiveBayes", "Regression", "KMeans", "IsolationForest"];
 
     [Theory]
     [MemberData(nameof(LastSteps))]
@@ -92,6 +95,17 @@ public sealed class PipelineJourneyTests : IDisposable
     }
 
     [Theory]
+    [InlineData("MulticlassLogisticRegression", 0.95)]
+    [InlineData("NaiveBayes", 0.8)]
+    public void Pipeline_LearnsSeveralClassesFromACsvFile(string last, double accuracy)
+    {
+        var model = Pipeline(Last(last)).Fit(Csv(1000, seed: 1));
+        var metrics = ITransform.MulticlassMetrics("Plan").Apply(model.Apply(Csv(500, seed: 2)));
+        Assert.InRange(TestData.Column<double>(metrics, "MicroAccuracy").Single(), accuracy, 1);
+        Assert.InRange(TestData.Column<double>(metrics, "LogLossReduction").Single(), 0.5, 1);
+    }
+
+    [Theory]
     [MemberData(nameof(LastSteps))]
     public void PredictOne_EqualsTheBatchResult_WithoutLabels(string last)
     {
@@ -100,7 +114,7 @@ public sealed class PipelineJourneyTests : IDisposable
         string[] outputs = last switch
         {
             "Regression" => ["Score"],
-            "KMeans" or "IsolationForest" => ["PredictedLabel", "Score"],
+            "KMeans" or "IsolationForest" or "MulticlassLogisticRegression" or "NaiveBayes" => ["PredictedLabel", "Score"],
             _ => ["PredictedLabel", "Score", "Probability"]
         };
         var batch = Rows(model.Apply(test), outputs);

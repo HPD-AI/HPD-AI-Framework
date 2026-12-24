@@ -7,6 +7,7 @@ using HPD.ML.Clustering;
 using HPD.ML.Core;
 using HPD.ML.NeuralNetworks;
 using HPD.ML.LightGBM;
+using HPD.ML.MulticlassClassification;
 using HPD.ML.Regression;
 using HPD.ML.Text;
 using HPD.ML.TimeSeries;
@@ -35,6 +36,10 @@ public class LearnerRoundTripTests
         Case("SdcaRegression", new SdcaRegressionLearner("Target", "Inputs", new SdcaRegressionOptions { Seed = 1 })),
         Case("OnlineGradientDescent", new OnlineGradientDescentLearner("Target", "Inputs")),
         Case("PoissonRegression", new PoissonRegressionLearner("Count", "Inputs")),
+
+        // Count is 1 to 7 here, so some classes have no rows.
+        Case("MulticlassLogisticRegression", new MulticlassLogisticRegressionLearner("Count", "Inputs", new() { NumberOfClasses = 9 })),
+        Case("NaiveBayes", new NaiveBayesLearner("Count", "Inputs", new() { NumberOfClasses = 9 })),
 
         Case("KMeans", new KMeansLearner("Inputs", new KMeansOptions { NumberOfClusters = 4, Seed = 1 })),
         Case("MiniBatchKMeans", new MiniBatchKMeansLearner("Inputs", new MiniBatchKMeansOptions { NumberOfClusters = 4, Seed = 1 })),
