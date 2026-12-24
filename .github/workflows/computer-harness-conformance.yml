@@ -169,7 +169,8 @@ jobs:
         if: always()
         shell: bash
         run: |
-          timeout 240 "$RUNNER_TEMP/smoke-aot/HPD-Agent.Harness.Computer.Windows.LiveSmoke.exe" --speed "$RUNNER_TEMP/fixture/hpd-uia-fixture.exe" "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe"
+          office=(); [ -e "/c/Program Files/LibreOffice/program/soffice.exe" ] && office=("C:\\Program Files\\LibreOffice\\program\\soffice.exe")
+          timeout 240 "$RUNNER_TEMP/smoke-aot/HPD-Agent.Harness.Computer.Windows.LiveSmoke.exe" --speed "$RUNNER_TEMP/fixture/hpd-uia-fixture.exe" "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe" "${office[@]}"
       - name: What Act says of a save in real editors, against what is written on the disk
         if: always() && contains(github.event.head_commit.message, '[save-probe]')
         run: |
