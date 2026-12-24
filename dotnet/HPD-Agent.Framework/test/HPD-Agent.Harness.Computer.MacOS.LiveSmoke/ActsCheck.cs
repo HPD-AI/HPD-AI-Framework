@@ -44,6 +44,10 @@ internal static class ActsCheck
             app.Check(away.Ok && listed, "an app whose only window is minimized is listed", $"listed {listed}; {AppCheck.Show(away)}");
             var back = await app.Act(new ActActivate());
             app.Check(back.Ok, "its window comes back", AppCheck.Show(back));
+            await Task.Delay(1000);
+            var open = (await app.Desk.ObserveAsync(new ObserveWindows())).Windows ?? [];
+            app.Check(open.Where(w => w.Focused == true).Select(w => w.Title).SequenceEqual(["Acts fixture"]), "the window in front is listed as the one with the keyboard, and no other is",
+                string.Join(", ", open.Select(w => $"\"{w.Title}\" focused {w.Focused?.ToString() ?? "unknown"}")));
             if (app.Failed is not null) Console.WriteLine(await app.OutlineAsync());
             return app.Failed;
         }
