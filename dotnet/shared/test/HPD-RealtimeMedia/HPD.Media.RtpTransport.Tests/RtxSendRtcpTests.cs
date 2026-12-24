@@ -206,6 +206,33 @@ public sealed class RtxSendRtcpTests
     }
 
     [Fact]
+    public async Task EveryStream_StartsInTheLowerHalfOfTheSequenceNumbers()
+    {
+        // A receiver that loses a stream's first packets takes the one it gets for rollover 0 (RFC 3711 section 3.3.1), so a
+        // stream that started just below the rollover would never authenticate. Before anything is sent, the last number is
+        // the one before the first. Sixty-four draws of each kind: from the whole range one would be too high.
+        for (int i = 0; i < 64; i++)
+        {
+            await using TransportKit applied = await CreateAsync();
+            AssertLowerHalf(applied.Sender);
+            applied.Transport.ReplaceRtxSsrc(applied.Sender);
+            AssertLowerHalf(applied.Sender);
+            applied.Sender.ReplaceSsrc();
+            AssertLowerHalf(applied.Sender);
+
+            await using TransportKit reserved = TransportKit.Create(null, negotiate: false);
+            reserved.Transport.ReserveRtxSsrc(reserved.Sender);
+            AssertLowerHalf(reserved.Sender);
+        }
+
+        static void AssertLowerHalf(RtpSender sender)
+        {
+            Assert.InRange(sender.LastSequenceNumberForTesting + 1, 1, 0x7FFF);
+            Assert.InRange(sender.LastRtxSequenceNumberForTesting + 1, 1, 0x7FFF);
+        }
+    }
+
+    [Fact]
     public async Task AReservedRtxSsrc_IsDistinct_IsKeptByAnApplyThatNegotiatesRtx_AndDroppedByOneThatDoesNot()
     {
         await using TransportKit kit = TransportKit.Create(null, negotiate: false);
