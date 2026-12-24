@@ -39,7 +39,7 @@ public sealed partial class UiaBackend
         });
     }
 
-    private Evidence<TextAnswer> TextStep(IUIAutomationElement e, TextRoute route, TextOperation operation, TextTarget target)
+    private static Evidence<TextAnswer> TextStep(IUIAutomationElement e, TextRoute route, TextOperation operation, TextTarget target)
     {
         if (route.Owner == "Value")
         {

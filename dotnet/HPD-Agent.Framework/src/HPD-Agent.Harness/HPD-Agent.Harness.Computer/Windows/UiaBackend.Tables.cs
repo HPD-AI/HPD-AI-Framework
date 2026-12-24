@@ -139,13 +139,6 @@ public sealed partial class UiaBackend
         }
     }
 
-    /// <summary>A cell of LibreOffice asked for again: one it gave before keeps the text it had then. Any other element is itself.</summary>
-    private IUIAutomationElement Again(IUIAutomationElement e) =>
-        Current(e, UIA_PROPERTY_ID.UIA_FrameworkIdPropertyId, "FrameworkId") is { IsKnown: true, Value: "VCL" }
-        && e.GetCurrentPattern(UIA_PATTERN_ID.UIA_GridItemPatternId) is IUIAutomationGridItemPattern at
-        && _walker.GetParentElement(e)?.GetCurrentPattern(UIA_PATTERN_ID.UIA_GridPatternId) is IUIAutomationGridPattern grid
-            ? grid.GetItem(at.get_CurrentRow(), at.get_CurrentColumn()) ?? e : e;
-
     /// <summary>What a cell of LibreOffice (VCL is its toolkit) holds now; null for any other element.</summary>
     private static string? BridgedText(IUIAutomationElement e) => IsBridgedCell(e) ? BridgedCell.Text(e) : null;
 

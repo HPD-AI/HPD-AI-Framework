@@ -58,12 +58,9 @@ internal static class CalcCheck
             app.Check(typed.Ok && await HoldsAsync(2, 1, "42"), "a cell is written with keys", AppCheck.Show(typed));
             var words = await app.Act(new ActType { Cell = At(5, 2), Text = "forty two", Mode = "replace" }, new ActKeys { Keys = "enter" });
             app.Check(words.Ok && await HoldsAsync(5, 2, "forty two"), "a cell is written with text", AppCheck.Show(words));
+            // Calc takes no text from outside but typing; the call that would set it only looks done.
             var set = await app.Act(new ActSetValue { Cell = At(6, 0), Value = "17" });
-            var holds = await HoldsAsync(6, 0, "17");
-            app.Check(set.Ok && holds, "a cell's value is set", $"holds it: {holds}; {AppCheck.Show(set)}");
-            var word = await app.Act(new ActSetValue { Cell = At(7, 0), Value = "word" });
-            var wordHolds = await HoldsAsync(7, 0, "word");
-            app.Check(word.Ok && wordHolds, "a cell's value is set to a word", $"holds it: {wordHolds}; {AppCheck.Show(word)}");
+            app.Check(!set.Ok && AppCheck.Show(set).Contains("mode replace") && await HoldsAsync(6, 0, "a7"), "setting a cell directly is refused, with what to do instead", AppCheck.Show(set));
             var range = await app.Act(new ActSelectRange { Cell = At(1, 1), To = new ActRangeEnd { Cell = At(4, 3) } });
             app.Check(range.Ok && range.Steps[0].Effect == "confirmed", "a block of cells is selected", AppCheck.Show(range));
             return app.Failed;

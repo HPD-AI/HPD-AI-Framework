@@ -907,7 +907,7 @@ actions:
   set_value:
     disabled: refuse
     note: "Replaces the whole value. Text insertion at the caret is physical typing (other layer)."
-    uia:   { route: [{ pattern: Value, call: SetValue, when: [{ property_equals: { ValueIsReadOnly: false } }] }, { pattern: RangeValue, call: SetValue }, { pattern: LegacyIAccessible, call: SetValue }] }
+    uia:   { route: [{ pattern: Value, call: SetValue, when: [{ property_equals: { ValueIsReadOnly: false } }] }, { pattern: RangeValue, call: SetValue }, { pattern: LegacyIAccessible, call: SetValue }], note: "LibreOffice Calc's cells (framework VCL, GridItem): refused before any call. SetValue returns done and the older interface repeats the new text, but the sheet keeps the old; IAccessible2's editable text is refused by the cell (live Windows run). Typing with mode replace, then enter, writes it. What a cell holds now, and whether it is selected, only IAccessible2 says (IAccessibleText, IAccessibleTableCell.isSelected); the older interface keeps the text the cell had when first asked for." }
     atspi: { route: [{ interface: EditableText, call: SetTextContents, when: [{ not_state: READ_ONLY }] }, { interface: Value, set_property: CurrentValue }] }
     ax:    { route: [{ set_attribute: { AXValue: "$value" }, when: [{ attribute_settable: AXValue }], focus_first: page }], note: "focus_first: in a web page the field takes the focus first. An engine puts the value in as typing, into whatever has the focus: without it the field stays as it was, and another could be written over." }
     readback: { proof: value_equals, secure: unverifiable }

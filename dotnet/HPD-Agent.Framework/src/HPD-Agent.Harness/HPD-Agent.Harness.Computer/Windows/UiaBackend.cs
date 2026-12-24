@@ -375,6 +375,10 @@ public sealed partial class UiaBackend : IAccessibilityBackend, IAccessibilityEv
         var before = Snapshot(el, el.Facts, ActionReadback.For(request.Action)?.Proof ?? ReadbackProof.None).Value!;
         if (verify is null && Readback.AlreadyDone(request, route, before) is { } done) return done;
         if (Readback.Disabled(request, AccessibilityPlatform.Uia, el.Role.Role, route, before) is { } disabled) return disabled;
+        // The call says it is done and the older interface repeats the new text, while the sheet keeps the old (live Windows run).
+        if (request.Action == AccessibleAction.SetValue
+            && await UiaCall.Run(() => IsBridgedCell(el.Element), deadline, cancellationToken).ConfigureAwait(false) is { IsKnown: true, Value: true })
+            return Outcome.Refused(RefusalCode.ActionUnsupported, route, "This spreadsheet's cells cannot be set directly; nothing was sent. Type into the cell with mode replace, then press enter.");
         foreach (var step in ladder.Steps)
         {
             var rung = Rung(el, step, request);
@@ -456,10 +460,7 @@ public sealed partial class UiaBackend : IAccessibilityBackend, IAccessibilityEv
             case ("SelectionItem", "AddToSelection"):
                 return ("AddToSelection", () => Pattern<IUIAutomationSelectionItemPattern>(e, UIA_PATTERN_ID.UIA_SelectionItemPatternId).AddToSelection());
             case ("Value", "SetValue") when request.Value is not null:
-                return ("SetValue", () =>
-                {
-                    if (!IsBridgedCell(e) || !BridgedCell.SetText(e, request.Value)) SetValue(Pattern<IUIAutomationValuePattern>(e, UIA_PATTERN_ID.UIA_ValuePatternId), request.Value);
-                });
+                return ("SetValue", () => SetValue(Pattern<IUIAutomationValuePattern>(e, UIA_PATTERN_ID.UIA_ValuePatternId), request.Value));
             case ("RangeValue", "SetValue"):
             {
                 if (request.Action is AccessibleAction.Increment or AccessibleAction.Decrement)
@@ -605,9 +606,9 @@ public sealed partial class UiaBackend : IAccessibilityBackend, IAccessibilityEv
     private const int ValueCap = 4096;
 
     /// <summary>The element's value now, whole: a native edit control is asked for its text itself once the value may be cut.</summary>
-    private Evidence<string> LiveValue(IUIAutomationElement e)
+    private static Evidence<string> LiveValue(IUIAutomationElement e)
     {
-        if (BridgedText(Again(e)) is { } text) return Evidence<string>.Known(text);
+        if (BridgedText(e) is { } text) return Evidence<string>.Known(text);
         var v = e.GetCurrentPropertyValue(UIA_PROPERTY_ID.UIA_ValueValuePropertyId);
         Evidence<string> value;
         try { value = UiaProperties.Render("ValueValue", ref v); }
