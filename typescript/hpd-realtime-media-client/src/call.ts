@@ -1,105 +1,91 @@
-// Hand-written runtime: one WebRTC audio call against WebRtcCallEndpoint. The generator copies
+// Hand-written runtime: one WebRTC call against WebRtcCallEndpoint, voice, camera and screen. The generator copies
 // this file unchanged; only the signaling operations and models are generated.
+import { CandidateTrickler } from './candidates.js';
+import { checkDtmf, playDtmf } from './dtmf.js';
+import type { WebRtcCandidate, WebRtcOfferResponse } from './generated/models.js';
 import { hangUp, sendCandidates, sendOffer, signalingPath } from './generated/services.js';
+import { RealtimeMediaError } from './http.js';
+import { Playback } from './playback.js';
+import { NegotiationQueue } from './queue.js';
+import { LocalSource, capture, constraintsFor, isStream, openDevices, stopCaptured, trackOf } from './sources.js';
+import type { Captured } from './sources.js';
+import { CallStats } from './stats.js';
+import type {
+  MediaKind,
+  MediaRequest,
+  RealtimeCallEvents,
+  RealtimeCallOptions,
+  RealtimeCallState,
+  RealtimeCallStats,
+  ReconnectPolicy,
+} from './types.js';
 
 /** How long `close()` waits for the server to confirm a hang-up. */
 const HANG_UP_WAIT_MS = 2000;
-import type { WebRtcCandidate } from './generated/models.js';
-import { RealtimeMediaError } from './http.js';
-import type { SignalingOptions } from './http.js';
-
-/** The call's state; the same names as the server's `CallState`. */
-export type RealtimeCallState = 'new' | 'connecting' | 'connected' | 'disconnected' | 'failed' | 'closed';
-
-/** When and how often to restart ICE after the connection drops. */
-export interface ReconnectPolicy {
-  /** Restarts to try per drop before the call fails. Default 3. */
-  attempts?: number;
-  /** Wait before each attempt, doubled each time. Default 500 ms. */
-  delayMs?: number;
-  /** How long `disconnected` may last before it counts as a drop. Default 2000 ms. */
-  disconnectedGraceMs?: number;
-}
-
-/** Options for {@link RealtimeCall.connect}. */
-export interface RealtimeCallOptions extends SignalingOptions {
-  /** `true` (default) asks for the microphone; constraints or a stream are used as given; `false` only receives. */
-  microphone?: boolean | MediaTrackConstraints | MediaStream;
-  /** STUN and TURN servers for the browser side. */
-  iceServers?: RTCIceServer[];
-  /** `true` (default) plays the remote audio through a hidden audio element; or pass your own element; `false` leaves it to you. */
-  playback?: boolean | HTMLAudioElement;
-  /** How long to gather candidates into the offer before sending it; later ones trickle. Default 1000 ms. */
-  gatheringTimeoutMs?: number;
-  /** Automatic ICE restart after a drop; `false` turns it off. */
-  reconnect?: ReconnectPolicy | false;
-  /** Creates the peer connection; for tests and non-browser runtimes. */
-  createPeerConnection?: (configuration: RTCConfiguration) => RTCPeerConnection;
-  /** Opens the microphone; for tests and non-browser runtimes. */
-  getUserMedia?: (constraints: MediaStreamConstraints) => Promise<MediaStream>;
-  /**
-   * `true` (default) hangs up when the page goes away (`pagehide`: the tab closes, the page navigates or reloads), so
-   * the server ends the call at once instead of when ICE consent lapses seconds later. The hang-up is sent with
-   * `keepalive` and the connection closes without waiting for the reply. `false` leaves the page lifecycle to you.
-   */
-  closeOnPageHide?: boolean;
-}
-
-/** Call quality from the browser's `getStats()`. */
-export interface RealtimeCallStats {
-  roundTripTime?: number;
-  packetsLost?: number;
-  jitter?: number;
-  packetsReceived?: number;
-  packetsSent?: number;
-  codec?: string;
-}
-
-type Events = {
-  state: RealtimeCallState;
-  track: MediaStream;
-  error: RealtimeMediaError;
-};
 
 const DefaultReconnect: Required<ReconnectPolicy> = { attempts: 3, delayMs: 500, disconnectedGraceMs: 2000 };
 
-/** The DTMF characters `RTCDTMFSender.insertDTMF` accepts: digits, `*`, `#`, A-D, and `,` for a two-second pause. */
-const DtmfTones = /^[0-9A-Da-d#*,]+$/;
+/**
+ * The order sections are first offered in. The server gives each section its role by kind and order: the first video
+ * section is the camera, the second the screen.
+ */
+const Roles: readonly MediaKind[] = ['audio', 'video', 'screen'];
+
+/** One section of the offer and the transceiver held for it. */
+interface Section {
+  transceiver: RTCRtpTransceiver;
+  /** The direction in the last offer the server answered; null until it is in one. */
+  offered: RTCRtpTransceiverDirection | null;
+  /** The answer rejected it; it cannot be revived. */
+  refused: boolean;
+}
+
+const ignore = (): void => undefined;
 
 /**
- * One audio call to a `WebRtcCallEndpoint`. It keeps the call id the server returns, trickles
- * late candidates, restarts ICE with the same id when the connection drops, and plays the remote
- * audio. Errors are {@link RealtimeMediaError}s carrying the server's reason.
+ * One call to a `WebRtcCallEndpoint`. It keeps the call id the server returns, trickles late candidates, restarts ICE
+ * with the same id when the connection drops, sends the microphone, camera and screen, and plays what the server
+ * sends. Errors are {@link RealtimeMediaError}s carrying the server's reason.
  *
  * ```ts
- * const call = await RealtimeCall.connect({ endpoint: '/offer' });
- * call.on('state', state => console.log(state));
+ * const call = await RealtimeCall.connect({ endpoint: '/offer', camera: true, receiveVideo: true, videoElement });
+ * call.on('local', ({ kind, stream }) => console.log(kind, stream ? 'on' : 'off'));
+ * await call.shareScreen();
  * await call.close();
  * ```
  */
 export class RealtimeCall {
   private readonly options: RealtimeCallOptions;
-  private readonly listeners = new Map<keyof Events, Set<(value: never) => void>>();
+  private readonly listeners = new Map<keyof RealtimeCallEvents, Set<(value: never) => void>>();
   private readonly reconnect: Required<ReconnectPolicy> | null;
-  private pc!: RTCPeerConnection;
-  private localStream: MediaStream | null = null;
-  private ownsLocalStream = false;
-  private audioElement: HTMLAudioElement | null = null;
-  private ownsAudioElement = false;
+  private readonly sources: Record<MediaKind, LocalSource> = {
+    audio: new LocalSource('audio'),
+    video: new LocalSource('video'),
+    screen: new LocalSource('screen'),
+  };
+  private readonly remote: Record<MediaKind, { track: MediaStreamTrack; stream: MediaStream } | null> = {
+    audio: null,
+    video: null,
+    screen: null,
+  };
+  private readonly playback: Playback;
+  private readonly statistics = new CallStats();
+  // The msid streams: the voice and the camera share one, which keeps them in step at the receiver; the screen has its own.
+  private callStream: MediaStream | null = null;
+  private screenStream: MediaStream | null = null;
+  private sections: Partial<Record<MediaKind, Section>> = {};
+  private pc: RTCPeerConnection | null = null;
+  private generation = 0;
   private id: string | null = null;
   private current: RealtimeCallState = 'new';
-  private pendingCandidates: WebRtcCandidate[] = [];
-  // collecting: the offer SDP has been read, so later candidates are not in it and must trickle.
-  // trickling: the answer is applied and the call id known, so queued candidates can be sent.
-  private collecting = false;
-  private trickling = false;
-  private flushing: Promise<void> = Promise.resolve();
-  private negotiating: Promise<void> | null = null;
+  private noVideo = false;
+  private noAudio = false;
+  private readonly negotiations = new NegotiationQueue(iceRestart => this.runNegotiation(iceRestart));
+  private readonly candidates = new CandidateTrickler(candidates => this.sendCandidates(candidates));
   private disconnectedTimer: ReturnType<typeof setTimeout> | null = null;
   private attemptsLeft: number;
   private closed = false;
   private closing: Promise<void> | null = null;
-  private remote: MediaStream | null = null;
   private released = false;
   private readonly onPageHide = (): void => this.closeForPageHide();
 
@@ -107,17 +93,33 @@ export class RealtimeCall {
     this.options = options;
     this.reconnect = options.reconnect === false ? null : { ...DefaultReconnect, ...options.reconnect };
     this.attemptsLeft = this.reconnect?.attempts ?? 0;
+    this.playback = new Playback(options, state => this.emit('playback', state));
+    for (const [event, handler] of Object.entries(options.on ?? {})) {
+      if (handler) {
+        this.on(event as keyof RealtimeCallEvents, handler as never);
+      }
+    }
     if (options.closeOnPageHide !== false) {
       globalThis.addEventListener?.('pagehide', this.onPageHide);
     }
   }
 
-  /** Opens the microphone (unless told not to), sends the offer, and applies the answer. */
+  /**
+   * Opens the microphone and camera asked for, sends the offer, and applies the answer.
+   *
+   * @throws {RealtimeMediaError} The server's reason when it refuses the call, `media_not_supported` when it accepts
+   * none of the sections offered, or `media_unavailable` when a device cannot be opened or nothing would be offered.
+   */
   static async connect(options: RealtimeCallOptions = {}): Promise<RealtimeCall> {
+    const microphone = options.microphone ?? true;
+    const camera = options.camera ?? false;
+    if (microphone === false && camera === false && options.receiveAudio === false && !options.receiveVideo) {
+      throw new RealtimeMediaError('media_unavailable', 'The call would offer nothing: send or receive audio or video.');
+    }
     const call = new RealtimeCall(options);
     try {
-      await call.openMicrophone();
-      await call.negotiate({ fresh: true });
+      await call.openAtConnect(microphone, camera);
+      await call.negotiations.negotiate();
       return call;
     } catch (error) {
       await call.close();
@@ -135,18 +137,48 @@ export class RealtimeCall {
     return this.current;
   }
 
-  /** The remote audio, once it arrives. */
+  /** The server's voice, while it arrives. */
   get remoteAudio(): MediaStream | null {
-    return this.remote;
+    return this.remote.audio?.stream ?? null;
+  }
+
+  /** The server's camera or avatar, while it arrives. */
+  get remoteVideo(): MediaStream | null {
+    return this.remote.video?.stream ?? null;
+  }
+
+  /** The server's screen, while it arrives. */
+  get remoteScreen(): MediaStream | null {
+    return this.remote.screen?.stream ?? null;
+  }
+
+  /** The camera being sent, for a self view. */
+  get localCamera(): MediaStream | null {
+    return this.sources.video.stream;
+  }
+
+  /** The screen being shared, for a self view. */
+  get localScreen(): MediaStream | null {
+    return this.sources.screen.stream;
+  }
+
+  /** The server rejected the audio section offered last. {@link setMicrophone} offers a new one. */
+  get audioRefused(): boolean {
+    return this.noAudio;
+  }
+
+  /** The server rejected video: {@link setCamera} and {@link shareScreen} reject. */
+  get videoRefused(): boolean {
+    return this.noVideo;
   }
 
   /** The underlying peer connection, for anything this class does not cover. */
   get peerConnection(): RTCPeerConnection {
-    return this.pc;
+    return this.pc!;
   }
 
   /** Subscribes to an event; returns the unsubscribe function. */
-  on<K extends keyof Events>(event: K, handler: (value: Events[K]) => void): () => void {
+  on<K extends keyof RealtimeCallEvents>(event: K, handler: (value: RealtimeCallEvents[K]) => void): () => void {
     let set = this.listeners.get(event);
     if (!set) {
       set = new Set();
@@ -156,12 +188,53 @@ export class RealtimeCall {
     return () => set!.delete(handler as (value: never) => void);
   }
 
+  /**
+   * Turns the camera on or off, or changes it. Off stops the camera, so its light goes out; a stream you passed is
+   * only detached. `true` opens what was used last, on the same device. The capture starts at once; the returned
+   * promise resolves when the server has the newest state.
+   *
+   * @throws {RealtimeMediaError} `media_unavailable` when the camera cannot be opened, `media_not_supported` when the
+   * server refuses video, `invalid_state` when the call is closed.
+   */
+  setCamera(camera: MediaRequest): Promise<void> {
+    return this.set('video', camera);
+  }
+
+  /**
+   * Turns the microphone on or off, or changes it, as {@link setCamera} does the camera. A call that offered no audio
+   * section, or whose audio section was refused, offers a new one.
+   */
+  setMicrophone(microphone: MediaRequest): Promise<void> {
+    return this.set('audio', microphone);
+  }
+
+  /**
+   * Shares the screen, beside the camera. Call it from a click: the browser asks what to share at once. The share ends
+   * with {@link stopScreenShare} or the browser's own control, which raises `local` with a null stream.
+   *
+   * @throws {RealtimeMediaError} `media_unavailable` when nothing was shared, `media_not_supported` when the server
+   * refuses video, `invalid_state` when the call is closed.
+   */
+  shareScreen(): Promise<void> {
+    return this.set('screen', true);
+  }
+
+  /** Stops sharing the screen. */
+  stopScreenShare(): Promise<void> {
+    return this.set('screen', false);
+  }
+
+  /** Plays every element that has the server's media. Call it from a click after a `blocked` playback event. */
+  startPlayback(): Promise<void> {
+    return this.playback.start();
+  }
+
   /** Restarts ICE now and renegotiates the same call. */
   async restart(): Promise<void> {
     if (this.closed) {
       throw new RealtimeMediaError('invalid_state', 'The call is closed.');
     }
-    await this.negotiate({ fresh: false });
+    await this.negotiations.negotiate(true);
   }
 
   /**
@@ -176,84 +249,35 @@ export class RealtimeCall {
    * @param tones Digits `0`-`9`, `*`, `#`, `A`-`D`, and `,` for a two-second pause.
    * @param durationMs How long each tone lasts, 40 to 6000 ms. Default 100.
    * @param gapMs The pause between tones, at least 30 ms. Default 70.
-   * @throws {RealtimeMediaError} `dtmf_unavailable` when the call is closed, only receives, or the browser has no
+   * @throws {RealtimeMediaError} `dtmf_unavailable` when the call is closed, does not send audio, or the browser has no
    * telephone-event to send on.
    * @throws {RangeError} When `tones` holds another character or a duration is out of range.
    */
   sendDtmf(tones: string, durationMs = 100, gapMs = 70): Promise<void> {
-    if (typeof tones !== 'string' || !DtmfTones.test(tones)) {
-      throw new RangeError('DTMF tones are 0-9, *, #, A-D, and , (a two-second pause).');
-    }
-    if (!(durationMs >= 40 && durationMs <= 6000)) {
-      throw new RangeError('A DTMF tone lasts from 40 to 6000 ms.');
-    }
-    if (!(gapMs >= 30)) {
-      throw new RangeError('The gap between DTMF tones is at least 30 ms.');
-    }
+    checkDtmf(tones, durationMs, gapMs);
     if (this.closed) {
       throw new RealtimeMediaError('dtmf_unavailable', 'The call is closed.');
     }
-    const senders = this.pc?.getSenders?.() ?? [];
-    const sender = senders.find(candidate => candidate.track?.kind === 'audio' && candidate.dtmf) ?? null;
-    const dtmf = sender?.dtmf ?? null;
-    if (!dtmf) {
-      throw new RealtimeMediaError('dtmf_unavailable', 'The call has no audio sender with DTMF; it only receives, or the browser lacks RTCDTMFSender.');
-    }
-    if (!dtmf.canInsertDTMF) {
-      throw new RealtimeMediaError('dtmf_unavailable', 'The browser cannot send DTMF on this call: telephone-event was not negotiated or the call is not sending.');
-    }
-
-    return new Promise<void>((resolve, reject) => {
-      // The sender reports each tone as it starts and an empty tone when its buffer runs out.
-      const pauses = (tones.match(/,/g) ?? []).length;
-      const expected = (tones.length - pauses) * (durationMs + gapMs) + pauses * 2000;
-      const timer = setTimeout(done, expected + 2000);
-      function done() {
-        clearTimeout(timer);
-        dtmf!.removeEventListener('tonechange', changed);
-        resolve();
-      }
-      function changed(event: Event) {
-        if ((event as RTCDTMFToneChangeEvent).tone === '') done();
-      }
-      dtmf.addEventListener('tonechange', changed);
-      try {
-        dtmf.insertDTMF(tones, durationMs, gapMs);
-      } catch (error) {
-        clearTimeout(timer);
-        dtmf.removeEventListener('tonechange', changed);
-        reject(new RealtimeMediaError('dtmf_unavailable', `The browser refused the DTMF tones: ${String(error)}`));
-      }
-    });
+    const sender = this.sources.audio.track ? this.sections.audio?.transceiver.sender : null;
+    return playDtmf(sender?.dtmf ?? null, tones, durationMs, gapMs);
   }
 
-  /** Reads round-trip time, loss, jitter, packet counts, and the codec from `getStats()`. */
-  async stats(): Promise<RealtimeCallStats> {
-    const result: RealtimeCallStats = {};
-    const reports = await this.pc.getStats();
-    reports.forEach((report: Record<string, unknown> & { type: string }) => {
-      if (report['kind'] !== undefined && report['kind'] !== 'audio') {
-        return;
-      }
-      if (report.type === 'remote-inbound-rtp' && typeof report['roundTripTime'] === 'number') {
-        result.roundTripTime = report['roundTripTime'];
-      } else if (report.type === 'inbound-rtp') {
-        if (typeof report['packetsLost'] === 'number') result.packetsLost = report['packetsLost'];
-        if (typeof report['jitter'] === 'number') result.jitter = report['jitter'];
-        if (typeof report['packetsReceived'] === 'number') result.packetsReceived = report['packetsReceived'];
-        const codec = typeof report['codecId'] === 'string' ? reports.get(report['codecId']) : undefined;
-        if (codec && typeof codec.mimeType === 'string') result.codec = codec.mimeType;
-      } else if (report.type === 'outbound-rtp' && typeof report['packetsSent'] === 'number') {
-        result.packetsSent = report['packetsSent'];
-      }
+  /**
+   * Reads round-trip time and, for the voice, the camera and the screen, what was sent and received. Sections are told
+   * apart by the transceivers this client holds. Counters are totals for the call, also across restarts.
+   */
+  stats(): Promise<RealtimeCallStats> {
+    const sections = Roles.flatMap(kind => {
+      const section = this.sections[kind];
+      return section && !section.refused ? [{ kind, transceiver: section.transceiver }] : [];
     });
-    return result;
+    return this.statistics.read(this.generation, sections);
   }
 
   /**
    * Hangs up: tells the server (a `DELETE` with the call id, sent with `keepalive` so it survives a
-   * page unload), then closes the connection, stops a microphone this call opened, and removes its
-   * audio element. The hang-up is best effort: a call the server no longer has, or a request that
+   * page unload), then closes the connection, stops the devices this call opened, empties its elements, and removes
+   * its audio element. The hang-up is best effort: a call the server no longer has, or a request that
    * cannot be sent, does not stop the close, and `close()` never rejects because of it. `close()`
    * waits at most two seconds for the server's reply. Unless `closeOnPageHide` is `false`, the page going away
    * (`pagehide`) closes the call the same way, without waiting for the reply.
@@ -265,38 +289,37 @@ export class RealtimeCall {
 
   private async runClose(): Promise<void> {
     this.closed = true;
+    this.negotiations.stop();
     this.clearDisconnectedTimer();
     await this.sendHangUp();
-    this.release();
+    this.dispose();
   }
 
   /** The page is going away: nothing after this handler is sure to run, so hang up and release now. */
   private closeForPageHide(): void {
     if (!this.closing) {
       this.closed = true;
+      this.negotiations.stop();
       this.clearDisconnectedTimer();
       void this.sendHangUp();
       this.closing = Promise.resolve();
     }
-    this.release();
+    this.dispose();
   }
 
-  private release(): void {
+  private dispose(): void {
     if (this.released) {
       return;
     }
     this.released = true;
     globalThis.removeEventListener?.('pagehide', this.onPageHide);
     this.pc?.close();
-    if (this.ownsLocalStream) {
-      this.localStream?.getTracks().forEach(track => track.stop());
+    for (const kind of Roles) {
+      this.sources[kind].generation++;
+      this.release(this.sources[kind]);
     }
-    if (this.ownsAudioElement) {
-      this.audioElement?.remove();
-    }
-    if (this.audioElement) {
-      this.audioElement.srcObject = null;
-    }
+    this.updateRemote();
+    this.playback.release();
     this.setState('closed');
   }
 
@@ -320,105 +343,444 @@ export class RealtimeCall {
     clearTimeout(timer);
   }
 
-  private async openMicrophone(): Promise<void> {
-    const microphone = this.options.microphone ?? true;
-    if (microphone === false) {
-      return;
-    }
-    if (typeof MediaStream !== 'undefined' && microphone instanceof MediaStream) {
-      this.localStream = microphone;
-      return;
-    }
-    const getUserMedia = this.options.getUserMedia ?? globalThis.navigator?.mediaDevices?.getUserMedia?.bind(globalThis.navigator.mediaDevices);
-    if (!getUserMedia) {
-      throw new RealtimeMediaError('media_unavailable', 'No microphone API is available; pass microphone: false or options.getUserMedia.');
-    }
-    try {
-      this.localStream = await getUserMedia({ audio: microphone === true ? true : (microphone as MediaTrackConstraints) });
-      this.ownsLocalStream = true;
-    } catch (error) {
-      throw new RealtimeMediaError('media_unavailable', `The microphone could not be opened: ${String(error)}`);
-    }
-  }
+  // --- what the page sends -------------------------------------------------------------------------------------
 
-  private createPeerConnection(): RTCPeerConnection {
-    const configuration: RTCConfiguration = { iceServers: this.options.iceServers ?? [] };
-    const pc = this.options.createPeerConnection?.(configuration) ?? new RTCPeerConnection(configuration);
-    if (this.localStream) {
-      for (const track of this.localStream.getAudioTracks()) {
-        pc.addTrack(track, this.localStream);
+  private async openAtConnect(microphone: MediaRequest, camera: MediaRequest): Promise<void> {
+    const wanted: [LocalSource, MediaRequest][] = [[this.sources.audio, microphone], [this.sources.video, camera]];
+    const devices: MediaStreamConstraints = {};
+    for (const [source, request] of wanted) {
+      if (request === false) {
+        continue;
       }
-    } else {
-      pc.addTransceiver('audio', { direction: 'recvonly' });
+      source.wanted = true;
+      source.last = request;
+      if (!isStream(request)) {
+        devices[source.kind === 'audio' ? 'audio' : 'video'] = constraintsFor(source, request);
+      }
     }
 
-    pc.addEventListener('icecandidate', event => this.onLocalCandidate(pc, event.candidate));
-    pc.addEventListener('connectionstatechange', () => this.onConnectionState(pc));
-    pc.addEventListener('track', event => this.onTrack(event));
-    return pc;
+    // One request for both devices, so the user is asked once.
+    const opened = devices.audio || devices.video ? await openDevices(this.options, devices) : null;
+    try {
+      for (const [source, request] of wanted) {
+        if (request !== false) {
+          this.adopt(source, trackOf(isStream(request) ? request : opened!, source.kind, !isStream(request)));
+        }
+      }
+    } catch (error) {
+      // A stream passed for one had no track: what was opened for the other must not stay on.
+      opened?.getTracks().forEach(track => track.stop());
+      throw error;
+    }
   }
 
-  // fresh: a new peer connection (first connect, or after the server lost the call); otherwise an
-  // ICE restart on the existing one with the same call id.
-  private negotiate(how: { fresh: boolean; replaceCall?: boolean }): Promise<void> {
-    if (this.negotiating) {
-      return this.negotiating;
+  private set(kind: MediaKind, request: MediaRequest): Promise<void> {
+    if (this.closed) {
+      return Promise.reject(new RealtimeMediaError('invalid_state', 'The call is closed.'));
     }
-    this.negotiating = this.runNegotiation(how).finally(() => {
-      this.negotiating = null;
+    const source = this.sources[kind];
+    if (request === false) {
+      return this.operate(source, () => this.turnOff(source));
+    }
+    if (kind !== 'audio' && this.noVideo) {
+      return Promise.reject(refusal(kind));
+    }
+    // Already on, or on its way: `true` asks for nothing new, and must not open the device twice.
+    if (request === true && source.wanted && (source.opening || source.track?.readyState === 'live') && !this.sections[kind]?.refused) {
+      return source.latest.then(() => this.negotiations.settled());
+    }
+    return this.operate(source, generation => this.turnOn(source, request, generation));
+  }
+
+  private operate(source: LocalSource, operation: (generation: number) => Promise<void>): Promise<void> {
+    const generation = ++source.generation;
+    const result = operation(generation);
+    source.latest = result;
+    source.latestGeneration = generation;
+    // The caller gets the failure; nothing else must see it as unhandled.
+    result.catch(ignore);
+    return result;
+  }
+
+  private async turnOn(source: LocalSource, request: true | MediaTrackConstraints | MediaStream, generation: number): Promise<void> {
+    const wasOn = source.track !== null;
+    source.wanted = true;
+    source.opening = true;
+    const asked = request === true ? source.last : request;
+    let captured: Captured;
+    try {
+      // Not awaited before this call: the capture must start inside the caller's click.
+      captured = await capture(this.options, source, asked);
+    } catch (error) {
+      if (source.generation !== generation) {
+        return this.overtaken(source, generation);
+      }
+      source.opening = false;
+      source.wanted = source.track !== null;
+      throw error;
+    }
+    if (source.generation !== generation || this.closed) {
+      // Turned off, or changed again, while the device opened: it must not stay live.
+      stopCaptured(captured);
+      return this.overtaken(source, generation);
+    }
+    source.opening = false;
+    if (source.kind !== 'audio' && this.noVideo) {
+      // Refused while the device opened.
+      stopCaptured(captured);
+      source.wanted = false;
+      throw refusal(source.kind);
+    }
+    source.last = asked;
+    this.adopt(source, captured);
+    this.apply(source.kind);
+    try {
+      await this.negotiations.negotiate();
+    } catch (error) {
+      if (source.generation === generation && !wasOn) {
+        source.wanted = false;
+        this.release(source);
+        this.apply(source.kind);
+      }
+      throw error;
+    }
+    if (this.sections[source.kind]?.refused && source.generation === generation) {
+      throw refusal(source.kind);
+    }
+  }
+
+  private turnOff(source: LocalSource): Promise<void> {
+    source.wanted = false;
+    source.opening = false;
+    this.release(source);
+    this.apply(source.kind);
+    return this.negotiations.negotiate();
+  }
+
+  /** A newer operation took over: the promise resolves when that one does. */
+  private overtaken(source: LocalSource, generation: number): Promise<void> {
+    return source.latestGeneration > generation ? source.latest.catch(ignore) : this.negotiations.settled();
+  }
+
+  private adopt(source: LocalSource, captured: Captured): void {
+    if (source.owned && source.track && source.track !== captured.track) {
+      source.track.stop();
+    }
+    const { track } = captured;
+    source.track = track;
+    source.owned = captured.owned;
+    source.stream = new MediaStream([track]);
+    if (captured.owned) {
+      source.deviceId = track.getSettings?.().deviceId || source.deviceId;
+    }
+    track.addEventListener('ended', () => this.onTrackEnded(source, track));
+    this.emit('local', { kind: source.kind, stream: source.stream });
+  }
+
+  /** Lets go of a source's track: stopped when the call opened it, only detached when the page passed it. */
+  private release(source: LocalSource): void {
+    if (!source.track) {
+      return;
+    }
+    if (source.owned) {
+      source.track.stop();
+    }
+    source.track = null;
+    source.stream = null;
+    this.emit('local', { kind: source.kind, stream: null });
+  }
+
+  /** The device was unplugged, or the user pressed the browser's "Stop sharing". */
+  private onTrackEnded(source: LocalSource, track: MediaStreamTrack): void {
+    if (this.closed || source.track !== track) {
+      return;
+    }
+    // A camera or microphone stays wanted, to be opened again if the call has to start over; a screen needs a click.
+    if (source.kind === 'screen') {
+      source.wanted = false;
+    }
+    this.release(source);
+    this.apply(source.kind);
+    void this.negotiations.negotiate().catch(error => this.emitError(error));
+  }
+
+  /** Before starting over after a lost call: opens again the devices of the call's own that ended meanwhile. */
+  private async reopen(): Promise<void> {
+    for (const kind of Roles) {
+      const source = this.sources[kind];
+      if (source.track?.readyState === 'ended') {
+        this.release(source);
+      }
+      if (kind === 'screen' || !source.wanted || source.opening || source.track || isStream(source.last)) {
+        continue;
+      }
+      const generation = source.generation;
+      try {
+        const captured = await capture(this.options, source, source.last);
+        if (source.generation === generation && !this.closed) {
+          this.adopt(source, captured);
+        } else {
+          stopCaptured(captured);
+        }
+      } catch (error) {
+        if (source.generation === generation) {
+          source.wanted = false;
+          this.emit('local', { kind, stream: null });
+          this.emitError(error);
+        }
+      }
+    }
+  }
+
+  // --- sections ------------------------------------------------------------------------------------------------
+
+  private directionOf(kind: MediaKind): RTCRtpTransceiverDirection {
+    const send = this.sources[kind].track !== null;
+    const receive = kind === 'audio' ? this.options.receiveAudio !== false : this.options.receiveVideo === true;
+    return send ? (receive ? 'sendrecv' : 'sendonly') : receive ? 'recvonly' : 'inactive';
+  }
+
+  // Always addTransceiver, and the reference is kept: addTrack would put a screen into the unused camera section.
+  private addSection(kind: MediaKind): Section {
+    const source = this.sources[kind];
+    const stream = kind === 'screen' ? (this.screenStream ??= new MediaStream()) : (this.callStream ??= new MediaStream());
+    const transceiver = this.pc!.addTransceiver(source.track ?? (kind === 'audio' ? 'audio' : 'video'), {
+      direction: this.directionOf(kind),
+      streams: [stream],
     });
-    return this.negotiating;
+    transceiver.receiver.track.addEventListener('unmute', () => this.updateRemote());
+    return (this.sections[kind] = { transceiver, offered: null, refused: false });
   }
 
-  private async runNegotiation(how: { fresh: boolean; replaceCall?: boolean }): Promise<void> {
-    if (how.fresh) {
-      const previous = this.pc;
-      this.pc = this.createPeerConnection();
-      previous?.close();
-    } else {
-      this.pc.restartIce();
+  /** Puts what a source sends now into its section, adding the section when it is first needed. */
+  private apply(kind: MediaKind): void {
+    if (!this.pc || this.closed) {
+      return;
     }
-    this.collecting = false;
-    this.trickling = false;
-    this.pendingCandidates = [];
+    const source = this.sources[kind];
+    let section = this.sections[kind];
+    if (!section || (section.refused && kind === 'audio')) {
+      if (!source.track) {
+        return;
+      }
+      // The screen is the second video section, so there must be a first.
+      if (kind === 'screen' && !this.sections.video) {
+        this.addSection('video');
+      }
+      section = this.addSection(kind);
+    }
+    if (section.refused) {
+      return;
+    }
+    const { transceiver } = section;
+    if (transceiver.sender.track !== source.track) {
+      void transceiver.sender.replaceTrack(source.track).catch(error => this.emitError(error));
+    }
+    transceiver.direction = this.directionOf(kind);
+  }
 
-    if (this.current === 'new' || how.fresh) {
+  private needsNegotiation(): boolean {
+    return Roles.some(kind => {
+      const section = this.sections[kind];
+      return section !== undefined && !section.refused && section.transceiver.direction !== section.offered;
+    });
+  }
+
+  /** Reads the answer: which sections the server rejected, and which of its media there are now. */
+  private readAnswer(first: boolean): void {
+    const refused: MediaKind[] = [];
+    let accepted = false;
+    for (const kind of Roles) {
+      const section = this.sections[kind];
+      if (!section || section.offered === null) {
+        continue;
+      }
+      if (section.transceiver.currentDirection !== 'stopped') {
+        accepted = true;
+        if (kind === 'audio') this.noAudio = false;
+        continue;
+      }
+      if (!section.refused) {
+        section.refused = true;
+        refused.push(kind);
+      }
+    }
+
+    if (refused.length > 0) {
+      const audio = refused.includes('audio');
+      const video = refused.some(kind => kind !== 'audio');
+      this.noAudio ||= audio;
+      this.noVideo ||= video;
+      for (const kind of refused) {
+        this.sources[kind].wanted = false;
+        this.release(this.sources[kind]);
+      }
+      if (audio) this.emitError(refusal('audio'));
+      if (video) this.emitError(refusal('video'));
+      if (first && !accepted) {
+        throw refusal(video ? 'video' : 'audio');
+      }
+    }
+
+    this.updateRemote();
+  }
+
+  /**
+   * The server's media of a role starts when the answer lets it send and the first of it arrives, and ends when a
+   * later answer takes the direction away. A server that only stops writing changes nothing: the last picture stays.
+   */
+  private updateRemote(): void {
+    const changed: MediaKind[] = [];
+    for (const kind of Roles) {
+      const section = this.sections[kind];
+      const direction = section && !section.refused && !this.closed ? section.transceiver.currentDirection : null;
+      const track = direction === 'sendrecv' || direction === 'recvonly' ? section!.transceiver.receiver.track : null;
+      const before = this.remote[kind];
+      const live = track && (before?.track === track || !track.muted) ? track : null;
+      if ((before?.track ?? null) !== live) {
+        this.remote[kind] = live ? { track: live, stream: new MediaStream([live]) } : null;
+        changed.push(kind);
+      }
+    }
+    if (changed.length === 0) {
+      return;
+    }
+    this.playback.update({
+      audio: this.remote.audio?.track ?? null,
+      video: this.remote.video?.track ?? null,
+      screen: this.remote.screen?.track ?? null,
+    });
+    for (const kind of changed) {
+      this.emit('track', { kind, stream: this.remote[kind]?.stream ?? null });
+    }
+  }
+
+  // --- negotiation ---------------------------------------------------------------------------------------------
+
+  private async runNegotiation(iceRestart: boolean): Promise<void> {
+    const first = this.pc === null;
+    if (first) {
+      this.createConnection();
+    } else if (iceRestart) {
+      this.pc!.restartIce();
+      this.candidates.reset();
+    } else if (!this.needsNegotiation()) {
+      return;
+    }
+    if (this.current === 'new') {
       this.setState('connecting');
     }
 
-    const pc = this.pc;
+    let answer = await this.exchange(first || iceRestart, {});
+    if (answer === 'unknown_call') {
+      // The server no longer has the call (it timed out or restarted): start over under the same id. The DTLS session
+      // died with it, so the connection is new, with the same sections.
+      await this.stats().catch(ignore);
+      await this.reopen();
+      if (this.closed) {
+        return;
+      }
+      this.createConnection();
+      this.setState('connecting');
+      answer = await this.exchange(true, { restart_pc: true });
+    }
+    if (typeof answer === 'string' || !answer) {
+      if (answer === 'unknown_call') {
+        throw new RealtimeMediaError('unknown_call', 'The server does not know the call it was just given.');
+      }
+      return;
+    }
+
+    const { pc, response, offered } = answer;
+    this.id = response.pc_id;
+    await pc.setRemoteDescription({ type: 'answer', sdp: response.sdp });
+    if (pc !== this.pc || this.closed) {
+      return;
+    }
+    for (const [section, direction] of offered) {
+      section.offered = direction;
+    }
+    this.readAnswer(first);
+    await this.candidates.answered();
+  }
+
+  /** Makes an offer and gets the server's answer to it; null when the call moved on meanwhile. */
+  private async exchange(
+    gather: boolean,
+    how: { restart_pc?: true },
+  ): Promise<{ pc: RTCPeerConnection; response: WebRtcOfferResponse; offered: [Section, RTCRtpTransceiverDirection][] } | 'unknown_call' | null> {
+    const pc = this.pc!;
+    // The directions this offer states: what was changed after it needs another.
+    const offered = Roles.flatMap((kind): [Section, RTCRtpTransceiverDirection][] => {
+      const section = this.sections[kind];
+      return section ? [[section, section.transceiver.direction]] : [];
+    });
     await pc.setLocalDescription(await pc.createOffer());
-    await this.gathered(pc);
+    if (gather) {
+      await this.gathered(pc);
+    }
     const sdp = pc.localDescription?.sdp;
     if (!sdp) {
       throw new RealtimeMediaError('unexpected_response', 'The browser produced no local description.');
     }
-    this.collecting = true;
+    this.candidates.offerRead();
+    // Until the answer arrives nobody knows what the server took: if the reply is lost, the next negotiation offers again.
+    for (const [section] of offered) {
+      section.offered = null;
+    }
 
-    let answer;
     try {
-      answer = await sendOffer(this.options, {
-        sdp,
-        type: 'offer',
-        pc_id: this.id,
-        ...(how.replaceCall ? { restart_pc: true } : {}),
-      });
+      const response = await sendOffer(this.options, { sdp, type: 'offer', pc_id: this.id, ...how });
+      return pc !== this.pc || this.closed ? null : { pc, response, offered };
     } catch (error) {
-      // The server no longer has the call (it timed out or restarted): start over under the same id.
-      if (!how.fresh && error instanceof RealtimeMediaError && error.reason === 'unknown_call') {
-        this.negotiating = null;
-        return this.runNegotiation({ fresh: true, replaceCall: true });
+      if (this.id && !how.restart_pc && error instanceof RealtimeMediaError && error.reason === 'unknown_call') {
+        return 'unknown_call';
       }
       throw error;
     }
+  }
 
-    if (pc !== this.pc || this.closed) {
-      return;
+  private createConnection(): void {
+    const configuration: RTCConfiguration = { iceServers: this.options.iceServers ?? [] };
+    const pc = this.options.createPeerConnection?.(configuration) ?? new RTCPeerConnection(configuration);
+    const previous = this.pc;
+    const old = this.sections;
+    this.pc = pc;
+    this.generation++;
+    this.sections = {};
+    this.candidates.reset();
+    // A new call on the server: what the lost one refused is asked again.
+    this.noAudio = false;
+    this.noVideo = false;
+
+    pc.addEventListener('icecandidate', event => {
+      if (pc === this.pc && !this.closed) {
+        this.candidates.add(event.candidate);
+      }
+    });
+    pc.addEventListener('connectionstatechange', () => this.onConnectionState(pc));
+
+    // The same sections as before, or those of the options at the start. The audio section comes first.
+    const receiveVideo = this.options.receiveVideo === true;
+    const present: Record<MediaKind, boolean> = previous
+      ? { audio: !!old.audio, video: !!old.video, screen: !!old.screen }
+      : {
+          audio: this.sources.audio.track !== null || this.options.receiveAudio !== false,
+          video: this.sources.video.track !== null || receiveVideo,
+          screen: receiveVideo,
+        };
+    for (const kind of Roles) {
+      if (present[kind]) {
+        this.addSection(kind);
+      }
     }
-    this.id = answer.pc_id;
-    await pc.setRemoteDescription({ type: 'answer', sdp: answer.sdp });
-    this.trickling = true;
-    await this.flushCandidates();
+    // A change made while the lost call was being replaced may need a section the old one did not have.
+    for (const kind of Roles) {
+      this.apply(kind);
+    }
+
+    previous?.close();
+    this.updateRemote();
   }
 
   private gathered(pc: RTCPeerConnection): Promise<void> {
@@ -439,61 +801,15 @@ export class RealtimeCall {
     });
   }
 
-  private onLocalCandidate(pc: RTCPeerConnection, candidate: RTCIceCandidate | null): void {
-    if (pc !== this.pc || this.closed) {
+  private async sendCandidates(candidates: WebRtcCandidate[]): Promise<void> {
+    if (!this.id || this.closed) {
       return;
     }
-    // Candidates gathered before the offer SDP was read are already in it.
-    if (!this.collecting) {
-      return;
+    try {
+      await sendCandidates(this.options, { pc_id: this.id, candidates });
+    } catch (error) {
+      this.emitError(error);
     }
-    this.pendingCandidates.push(
-      candidate
-        ? { candidate: candidate.candidate, sdp_mid: candidate.sdpMid ?? null, sdp_mline_index: candidate.sdpMLineIndex ?? null }
-        : { candidate: '', sdp_mid: null, sdp_mline_index: null },
-    );
-    if (this.trickling) {
-      void this.flushCandidates();
-    }
-  }
-
-  private flushCandidates(): Promise<void> {
-    this.flushing = this.flushing.then(async () => {
-      if (!this.id || this.pendingCandidates.length === 0 || this.closed) {
-        return;
-      }
-      const candidates = this.pendingCandidates;
-      this.pendingCandidates = [];
-      try {
-        await sendCandidates(this.options, { pc_id: this.id, candidates });
-      } catch (error) {
-        this.emit('error', error instanceof RealtimeMediaError ? error : new RealtimeMediaError('network', String(error)));
-      }
-    });
-    return this.flushing;
-  }
-
-  private onTrack(event: RTCTrackEvent): void {
-    const stream = event.streams[0] ?? new MediaStream([event.track]);
-    this.remote = stream;
-    const playback = this.options.playback ?? true;
-    if (playback !== false && typeof document !== 'undefined') {
-      // Chrome feeds remote WebRTC audio into Web Audio only while a media element plays it.
-      if (!this.audioElement) {
-        if (playback === true) {
-          this.audioElement = document.createElement('audio');
-          this.audioElement.autoplay = true;
-          this.audioElement.style.display = 'none';
-          document.body.appendChild(this.audioElement);
-          this.ownsAudioElement = true;
-        } else {
-          this.audioElement = playback;
-        }
-      }
-      this.audioElement.srcObject = stream;
-      void this.audioElement.play?.()?.catch(() => undefined);
-    }
-    this.emit('track', stream);
   }
 
   private onConnectionState(pc: RTCPeerConnection): void {
@@ -531,9 +847,9 @@ export class RealtimeCall {
       return;
     }
     try {
-      await this.negotiate({ fresh: false });
+      await this.negotiations.negotiate(true);
     } catch (error) {
-      this.emit('error', error instanceof RealtimeMediaError ? error : new RealtimeMediaError('network', String(error)));
+      this.emitError(error);
       await this.recover();
     }
   }
@@ -553,15 +869,23 @@ export class RealtimeCall {
     this.emit('state', state);
   }
 
-  private emit<K extends keyof Events>(event: K, value: Events[K]): void {
+  private emitError(error: unknown): void {
+    this.emit('error', error instanceof RealtimeMediaError ? error : new RealtimeMediaError('network', String(error)));
+  }
+
+  private emit<K extends keyof RealtimeCallEvents>(event: K, value: RealtimeCallEvents[K]): void {
     for (const handler of this.listeners.get(event) ?? []) {
       try {
-        (handler as (value: Events[K]) => void)(value);
+        (handler as (value: RealtimeCallEvents[K]) => void)(value);
       } catch {
         // A listener's error must not break the call.
       }
     }
   }
+}
+
+function refusal(kind: MediaKind): RealtimeMediaError {
+  return new RealtimeMediaError('media_not_supported', `The server does not accept ${kind === 'audio' ? 'audio' : 'video'} on this call.`);
 }
 
 /** The endpoint path the server maps by default. */

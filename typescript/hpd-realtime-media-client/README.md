@@ -1,19 +1,30 @@
 # @hpd/realtime-media-client
 
-Browser client for HPD realtime media audio calls. It talks to a `WebRtcCallEndpoint`
-(mapped in ASP.NET Core with `AddWebRtc` and `MapCalls`) and handles everything after
-the first offer: the call id, trickled candidates, ICE restart with the same call,
-reconnection, microphone and playback, stats, DTMF, and typed errors.
+Browser client for HPD realtime media calls: voice, camera and screen. It talks to a
+`WebRtcCallEndpoint` (mapped in ASP.NET Core with `AddWebRtc` and `MapCalls`) and handles
+everything after the first offer: the call id, trickled candidates, renegotiation, ICE restart with
+the same call, reconnection, capture, playback, statistics, DTMF, and typed errors.
 
 ```ts
 import { RealtimeCall, RealtimeMediaError } from '@hpd/realtime-media-client';
 
 try {
-  const call = await RealtimeCall.connect({ endpoint: '/offer' });
-  call.on('state', state => console.log(state)); // new, connecting, connected, disconnected, failed, closed
-  const stats = await call.stats();              // roundTripTime, packetsLost, jitter, ...
-  await call.sendDtmf('1234#');                  // RFC 4733 digits through RTCDTMFSender
-  await call.close();                            // tells the server (DELETE), then closes
+  const call = await RealtimeCall.connect({
+    endpoint: '/offer',
+    camera: true,                  // false by default
+    receiveVideo: true,            // false by default
+    videoElement,                  // plays the server's voice and camera or avatar
+    screenElement,                 // plays the server's screen
+    on: {
+      error: error => console.warn(error.reason),
+      local: ({ kind, stream }) => { if (kind === 'video') selfView.srcObject = stream; },
+      playback: state => { playButton.hidden = state !== 'blocked'; },
+    },
+  });
+  playButton.onclick = () => call.startPlayback();
+  cameraButton.onclick = () => call.setCamera(!call.localCamera);
+  shareButton.onclick = () => call.localScreen ? call.stopScreenShare() : call.shareScreen();
+  // later: await call.close();
 } catch (error) {
   if (error instanceof RealtimeMediaError && error.reason === 'busy') {
     // The server is at its call limit.
@@ -21,18 +32,114 @@ try {
 }
 ```
 
-`close()` first sends the hang-up (`DELETE` with the call id, `keepalive` so it outlives the
-page), so the server ends the call at once; the hang-up is best effort and never makes
-`close()` reject. `sendDtmf(tones, durationMs = 100, gapMs = 70)` plays digits through the
-browser's `RTCDTMFSender` as RFC 4733 telephone events, which the server reads with
-`call.Dtmf.ReadAsync`; it throws a `RealtimeMediaError` with reason `dtmf_unavailable` when the call
-is closed, only receives, or negotiated no telephone-event. The signaling operations
-(`sendOffer`, `sendCandidates`, `hangUp`) and models
-are generated from the `3.1.0` contract; `RealtimeCall` is the
-hand-written runtime.
+The server accepts video only when it enables it. Without `camera`, `receiveVideo` or a screen share
+the client offers audio only.
+
+## Options
+
+| Option | Default | |
+|---|---|---|
+| `microphone` | `true` | `true`, `getUserMedia` constraints, a `MediaStream`, or `false` |
+| `camera` | `false` | the same |
+| `receiveAudio` | `true` | `false`: no audio section unless there is a microphone, and elements play muted |
+| `receiveVideo` | `false` | receive the server's camera or avatar, and its screen |
+| `videoElement` | | plays the voice and the camera; no audio element is made, and a `playback` element is not used |
+| `screenElement` | | plays the server's screen |
+| `playback` | `true` | a hidden audio element, or your own; `false`: the client plays nothing, in no element |
+| `on` | | handlers subscribed before `connect` does anything |
+
+`receiveAudio` and `receiveVideo` are set at `connect`. `connect` rejects at once when nothing would
+be offered. `iceServers`, `headers`, `fetch`, `gatheringTimeoutMs`, `reconnect`, `closeOnPageHide`,
+`createPeerConnection`, `getUserMedia` and `getDisplayMedia` are there as well.
+
+## Turning things on and off
+
+`setCamera(value)` and `setMicrophone(value)` take what the option takes. `shareScreen()` must be
+called from a click; `stopScreenShare()` ends it, as does the browser's own "Stop sharing".
+
+- Capture starts in the call that asks for it. Negotiations run one after another, and each promise
+  resolves when the server has the newest state.
+- Off stops the track, so the camera light goes out. A stream you passed in is detached, never stopped.
+- `true` opens what was used last, on the same device.
+- If turning something on fails, its track is stopped and the promise rejects.
+- `localCamera` and `localScreen` are for a self view; `local` events (`{ kind, stream | null }`, kind
+  `audio`, `video` or `screen`) report every change, also a camera that was unplugged.
+
+## The server's media
+
+`track` events are `{ kind, stream | null }`: `audio`, `video` or `screen`. They fire when media of
+that kind first arrives, and with `null` when the server stops sending on it. A server that only
+stops writing changes nothing: the last picture stays. `remoteAudio`, `remoteVideo` and
+`remoteScreen` hold the same streams. The voice and the camera are in step because the server sends
+them as one stream; the screen is its own.
+
+A browser may refuse to play without a click. `playback` then says `blocked`; call
+`call.startPlayback()` from a click, and it says `playing`.
+
+## Refusals and restarts
+
+When the server rejects video, the call goes on as audio: the camera or screen is stopped,
+`videoRefused` is true, `error` raises `media_not_supported`, and `setCamera(true)` and
+`shareScreen()` reject with it. `audioRefused` is the same for audio, and `setMicrophone(true)` offers
+a new section. When the answer rejects everything, `connect` rejects with `media_not_supported`; a
+server that can take nothing in an offer refuses it with its own reason, such as `no_common_codec`
+for a video-only page at a server without video.
+
+A dropped connection restarts ICE on the same call. If the server has lost the call, the client
+starts over under the same id with the same sections and live tracks. A camera or microphone it
+opened that ended meanwhile is opened again; a screen is not, since sharing needs a click.
+
+## Statistics, DTMF, closing
+
+`stats()` returns `{ roundTripTime, audio, video, screen }`. `audio` has `receivedPackets`,
+`lostPackets`, `droppedPackets`, `sentPackets`, `jitter` and `codec`. `video` and `screen` each have
+`inbound` (frames, dropped frames, keyframes, freezes, size, frame rate, bitrate, codec) and
+`outbound`, with the captured `source` and an `encodings` list of one. Times are in seconds, counters
+never go back during a call, and `bitrate` is measured between two `stats()` calls.
+
+`sendDtmf(tones, durationMs = 100, gapMs = 70)` plays digits through the browser's `RTCDTMFSender` as
+RFC 4733 telephone events, which the server reads with `call.Dtmf.ReadAsync`; it throws a
+`RealtimeMediaError` with reason `dtmf_unavailable` when the call is closed, sends no audio, or
+negotiated no telephone-event. `close()` first sends the hang-up (`DELETE` with the call id,
+`keepalive` so it outlives the page), so the server ends the call at once; the hang-up is best effort
+and never makes `close()` reject.
+
+## A page with its own `RTCPeerConnection`
+
+The server tells sections apart by kind and order: the first video section is the camera, the second
+the screen. Such a page must add the camera section before the screen section, and turn a camera off
+by changing the transceiver's `direction`, not by calling `stop()`. Lip sync, and turning video off
+and on, are verified in Chromium only.
+
+## Breaking changes from 0.2.2
+
+- `track` gives `{ kind, stream }` instead of a `MediaStream`, fires when media arrives rather than
+  when the offer is answered, and also reports the end.
+- `stats()` returns `{ roundTripTime, audio, video, screen }`; `packetsLost`, `jitter`,
+  `packetsReceived`, `packetsSent` and `codec` are now in `audio` (`lostPackets`, `jitter`,
+  `receivedPackets`, `sentPackets`, `codec`).
+- `remoteAudio` is a stream of the voice's track alone, not the server's stream.
+- A `microphone` stream sends its first audio track only, and a stream without one is refused.
+- `ontrack` is no longer used: sections are offered with `addTransceiver` and read by the reference
+  kept, so a custom `createPeerConnection` must provide transceivers.
+
+## Contract
+
+The signaling operations (`sendOffer`, `sendCandidates`, `hangUp`) and models are generated from the
+`3.1.0` contract; `RealtimeCall` is the hand-written runtime.
 
 - Generator: `0.2.2`
 - IR: `1.0`
 - OpenAPI SHA-256: `sha256:a475b748fb2d735b7cdd46ddc43d59c46a2452201268edc6f594b242ea1e59ef`
 - IR SHA-256: `sha256:3519ba2e398ed0847eedde971a153be6fd0a555e726c0060b0fbc94a59eb1a0b`
 - Reasons: `offer_rejected`, `answer_rejected`, `no_common_codec`, `ice_failed`, `dtls_failed`, `renegotiation_rejected`, `invalid_state`, `unknown_call`, `busy`, `invalid_request`, `media_timeout`, `remote_busy`, `no_answer`, `declined`, `not_found`, `unreachable`, `authentication_failed`, `not_acceptable`, `connection_lost`, `media_not_supported`, `media_congested`
+
+## Tests
+
+`npm test` builds, runs the tests against a scripted peer connection, and runs the signaling fixtures.
+The page-to-page test in real Chromium is separate and needs Playwright with its Chromium, which this
+package does not depend on:
+
+```bash
+npm run build && node test/chromium.mjs
+```
