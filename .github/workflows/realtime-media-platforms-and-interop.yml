@@ -414,6 +414,8 @@ jobs:
         run: |
           set +e -uo pipefail
           mkdir -p test-logs
+          # 72 bytes a packet: the headers and no audio, so a call without media can be explained from the logs.
+          sudo tcpdump -i any -n -s 72 -C 20 -W 4 -Z root -w test-logs/pbx-rtp.pcap 'udp portrange 10000-10039 or udp portrange 10100-10139 or icmp' > test-logs/tcpdump.log 2>&1 &
           failed=0
           for pbx in asterisk freeswitch kamailio; do
             HPD_PBX=$pbx dotnet test "$RM_TESTS/HPD.Calls.Sip.Tests" -c Release -f net10.0 --no-build --filter Category=Pbx \
@@ -424,6 +426,7 @@ jobs:
             # Each failure with its message, so a flake can be diagnosed from the job log (secrets never reach test output).
             grep -E -A12 "^\s+Failed [A-Za-z]" "test-logs/pbx-$pbx.log" | grep -v -E "^\s+at " | head -80 || true
           done
+          sudo pkill -INT tcpdump; sleep 2; sudo chmod -R a+r test-logs
           exit $failed
 
       - name: Container logs
@@ -447,7 +450,7 @@ jobs:
           echo "LiveKit: ${{ steps.livekit.outcome }}, PBX: ${{ steps.pbx.outcome }}"
           exit 1
 
-  # Twice in some 30 runs a call through Kamailio had no echo: too rare for one run of the suite to show why.
+  # For a call without media that is too rare for one run of the suite to explain.
   pbx-probe:
     name: PBX echo probe (${{ matrix.part }})
     if: ${{ inputs.pbx_probe }}
