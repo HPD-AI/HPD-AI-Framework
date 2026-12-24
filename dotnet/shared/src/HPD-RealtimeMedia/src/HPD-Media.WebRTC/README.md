@@ -2,22 +2,24 @@
 
 WebRTC for HPD realtime media: the bundled peer connection, signaling, and ICE with STUN and TURN.
 
-`WebRtcPeerConnection` carries any number of audio transceivers over one ICE path, one DTLS association, and one
+`WebRtcPeerConnection` carries any number of audio and video transceivers over one ICE path, one DTLS association, and one
 `RtpTransport` (`HPD-Media.RtpTransport`; BUNDLE, rtcp-mux, Unified Plan). Each transceiver has an `RtpSender` and an
 `RtpReceiver` of that transport (`WebRtcTransceiver.Sender`, `Receiver`; `PeerConnection.Transport` is the transport), and the
 transport owns what the media needs: SSRCs and sequence numbers, the RFC 6464 audio level and MID extensions, SRTP per SSRC with
-the replay window of the kind (audio 64), the NACK resend from a plaintext store protected again at resend, the NACKs it asks
+a replay window of 1024 packets, the NACK resend from a plaintext store protected again at resend, the NACKs it asks
 for, RTX, transport-wide congestion control feedback and the bandwidth estimate it feeds (`WebRtcTransportOptions.Congestion`
 and `FeedbackMechanism`; `AvailableOutgoingBitrate`), one RTCP compound per transport, the demultiplexer (RFC 9143 section 9.2: the `sdes:mid` extension, the SSRC table, a payload type only one
 receiver takes, unknown SSRCs held for a second and replayed or dropped) and the pacer. The connection reads its ICE path and
 gives the transport the SRTP and SRTCP datagrams (`RtpTransport.ProcessDatagram`); keys arrive when DTLS completes.
 
-Codecs are capabilities (`WebRtcPeerConnectionOptions.Codecs`, `RtpCodecCapabilities`; payload types are numbered by the connection
-and stay stable) and header extensions are registered once for the connection (`HeaderExtensions`, one identifier space, kept
+Codecs are capabilities (`WebRtcPeerConnectionOptions.Codecs`, `RtpCodecCapabilities`, audio and video; a section lists the
+codecs of its direction, `CanEncode` and `CanDecode`; payload types are numbered by the connection from 96-127 then 35-63, and
+once agreed or used by the peer keep their meaning) and header extensions are registered once for the connection (`HeaderExtensions`, one identifier space, kept
 across renegotiations). `WebRtcTransceiver.SetCodecPreferences` orders or narrows a transceiver's codecs. Descriptions follow
 RFC 9429: a stopped transceiver's m-section is rejected by the next exchange and then recycled, an offered section is matched to
-a transceiver the application added, and a video section is answered with port 0 (`WebRtcRejectionReason.NoCommonCodec`; video is
-not supported). Remote descriptions are checked (RFC 9429 sections 5.10 and 5.11, RFC 9143 sections 9.1.1 and 12) before they
+a transceiver the application added (`WebRtcTransceiver.SetStreams` sets its `a=msid`), video codecs are offered with RTX
+(`a=ssrc-group:FID`), and a section with no codec in common is answered with port 0 (`WebRtcRejectionReason.NoCommonCodec`), as
+is every video section of a connection without video codecs. Remote descriptions are checked (RFC 9429 sections 5.10 and 5.11, RFC 9143 sections 9.1.1 and 12) before they
 apply. An offer carries `a=extmap-allow-mixed`; an answer carries it only when the offer did.
 
 Offers and answers (`CreateOfferAsync`, `SetRemoteAnswerAsync`, `SetRemoteOfferAsync`, `CreateAnswerAsync`) run one at a time with

@@ -35,6 +35,14 @@
   </ItemGroup>
 
   <ItemGroup>
+    <ProjectReference Include="..\..\..\src\HPD-RealtimeMedia\src\HPD-Media.Rtp.Video.Sdp\HPD-Media.Rtp.Video.Sdp.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <None Include="Vectors/*.sdp" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+  <ItemGroup>
     <Compile Include="../Shared/RelayingTurnServer.cs" Link="Shared/RelayingTurnServer.cs" />
     <Compile Include="../Shared/LoopbackStunServer.cs" Link="Shared/LoopbackStunServer.cs" />
     <Compile Include="../Shared/StallMonitor.cs" Link="Shared/StallMonitor.cs" />

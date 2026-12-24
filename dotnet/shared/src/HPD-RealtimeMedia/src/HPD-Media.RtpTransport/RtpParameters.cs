@@ -26,12 +26,12 @@ public readonly record struct RtpRtcpFeedback(string Type, string? Parameter = n
     public static RtpRtcpFeedback CongestionControlFeedback { get; } = new("ack", "ccfb");
 }
 
-/// <summary>The parameters of one negotiated codec, after W3C WebRTC <c>RTCRtpCodecParameters</c>.</summary>
-public sealed record RtpCodecParameters
+/// <summary>
+/// What a codec is, without a number for it (W3C WebRTC <c>RTCRtpCodec</c>): a codec can be chosen before any session has given it a
+/// payload type.
+/// </summary>
+public record RtpCodec
 {
-    /// <summary>Gets the RTP payload type (0-127).</summary>
-    public required byte PayloadType { get; init; }
-
     /// <summary>Gets the MIME type, such as <c>audio/opus</c>, <c>audio/PCMU</c>, or <c>audio/telephone-event</c>.</summary>
     public required string MimeType { get; init; }
 
@@ -41,8 +41,27 @@ public sealed record RtpCodecParameters
     /// <summary>Gets the number of channels, or 0 when the codec does not say.</summary>
     public int Channels { get; init; }
 
-    /// <summary>Gets the <c>a=fmtp</c> parameters, or null.</summary>
+    /// <summary>Gets the <c>a=fmtp</c> parameters (the text after the payload type), or null.</summary>
     public string? SdpFmtpLine { get; init; }
+
+    /// <summary>
+    /// Whether two describe the same codec, as W3C WebRTC matches them (<c>setParameters</c>, <c>setCodecPreferences</c>): the MIME type
+    /// without case, the clock rate, the channels (none written is one) and the fmtp text. Payload types are not compared.
+    /// </summary>
+    /// <param name="other">The other codec.</param>
+    public bool Matches(RtpCodec other) =>
+        other is not null &&
+        string.Equals(MimeType, other.MimeType, StringComparison.OrdinalIgnoreCase) &&
+        ClockRate == other.ClockRate &&
+        Math.Max(Channels, 1) == Math.Max(other.Channels, 1) &&
+        string.Equals(SdpFmtpLine ?? string.Empty, other.SdpFmtpLine ?? string.Empty, StringComparison.Ordinal);
+}
+
+/// <summary>The parameters of one negotiated codec, after W3C WebRTC <c>RTCRtpCodecParameters</c>: the codec and its payload type.</summary>
+public sealed record RtpCodecParameters : RtpCodec
+{
+    /// <summary>Gets the RTP payload type (0-127).</summary>
+    public required byte PayloadType { get; init; }
 
     /// <summary>
     /// Gets the negotiated RTCP feedback mechanisms. The transport derives every feedback loop from them in one place
@@ -120,12 +139,6 @@ public sealed record RtpCodecParameters
             throw new ArgumentException("An RTX format needs an apt parameter that names a payload type, 0 to 127 (RFC 4588 section 8.1).", name + ".SdpFmtpLine");
         }
     }
-
-    internal bool Matches(RtpCodecParameters other) =>
-        PayloadType == other.PayloadType &&
-        ClockRate == other.ClockRate &&
-        Channels == other.Channels &&
-        string.Equals(MimeType, other.MimeType, StringComparison.OrdinalIgnoreCase);
 }
 
 /// <summary>
@@ -162,7 +175,7 @@ public sealed record RtpEncodingParameters
     public string? ScalabilityMode { get; init; }
 
     /// <summary>Gets the codec the encoding is sent with, or null for the sender's negotiated codec.</summary>
-    public RtpCodecParameters? Codec { get; init; }
+    public RtpCodec? Codec { get; init; }
 
     /// <summary>
     /// Gets the SSRC of the encoding's RTX stream (RFC 4588 section 4, SSRC multiplexing), or null when the encoding has none. Read-only: the

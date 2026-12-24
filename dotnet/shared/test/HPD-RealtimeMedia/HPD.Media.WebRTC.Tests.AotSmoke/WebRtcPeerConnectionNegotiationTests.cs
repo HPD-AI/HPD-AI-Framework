@@ -301,16 +301,20 @@ public sealed class WebRtcPeerConnectionNegotiationTests
     }
 
     [Fact]
-    public async Task Video_IsRefusedByTheOptionsAndByAddTransceiver()
+    public async Task Video_NeedsVideoCodecs_InTheirOwnList()
     {
         RtpCodecCapability vp8 = new() { Kind = RtpMediaKind.Video, MimeType = "video/VP8", ClockRate = 90000 };
         WebRtcPeerConnectionOptions options = Detached() with { Codecs = new RtpCodecCapabilities { Audio = [Opus], Video = [vp8] } };
-        Assert.Throws<ArgumentException>(() => WebRtcPeerConnection.Create(options));
+        await using (WebRtcPeerConnection video = WebRtcPeerConnection.Create(options))
+        {
+            Assert.Equal(RtpMediaKind.Video, video.AddTransceiver(new WebRtcTransceiverInit { Kind = RtpMediaKind.Video }).Kind);
+        }
+
         Assert.Throws<ArgumentException>(() => WebRtcPeerConnection.Create(Detached([vp8])));
 
         await using WebRtcPeerConnection connection = WebRtcPeerConnection.Create(Detached());
         NotSupportedException refused = Assert.Throws<NotSupportedException>(() => connection.AddTransceiver(new WebRtcTransceiverInit { Kind = RtpMediaKind.Video }));
-        Assert.Contains("video media is not supported", refused.Message, StringComparison.Ordinal);
+        Assert.Contains("no codecs", refused.Message, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -382,7 +386,7 @@ public sealed class WebRtcPeerConnectionNegotiationTests
     }
 
     [Fact]
-    public async Task AudioIsProtectedWithAReplayWindowOf64_AndPacketsAreAtMost1200Bytes()
+    public async Task MediaIsProtectedWithAReplayWindowOf1024_AndPacketsAreAtMost1200Bytes()
     {
         var provider = new RecordingProtectors();
         await using Pair pair = Pair.Create(configure: options => options with { Srtp = provider });
@@ -390,7 +394,7 @@ public sealed class WebRtcPeerConnectionNegotiationTests
         await pair.ConnectAsync();
 
         Assert.NotEmpty(provider.Windows);
-        Assert.All(provider.Windows, window => Assert.Equal(64, window));
+        Assert.All(provider.Windows, window => Assert.Equal(1024, window));
         Assert.Equal(1200, pair.Offerer.Transport.MaxPacketSize);
         Assert.InRange(local.Sender.MaxPayloadSize, 1, 1200 - 12);
     }

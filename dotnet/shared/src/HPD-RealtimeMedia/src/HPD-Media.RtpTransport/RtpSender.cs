@@ -459,7 +459,7 @@ public sealed class RtpSender
                 throw new InvalidOperationException("The transaction identifier is stale: call GetParameters, change the result, and pass it to SetParameters once.");
             }
 
-            if (parameters.Codec is { } requested && (codec is null || !requested.Matches(codec)))
+            if (parameters.Codec is { } requested && (codec is null || requested.PayloadType != codec.PayloadType || !requested.Matches(codec)))
             {
                 throw new InvalidOperationException("The codec cannot be changed: it comes from negotiation.");
             }
