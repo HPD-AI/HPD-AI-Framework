@@ -16,10 +16,14 @@ internal sealed class TreeShape
     public bool[] Foldable { get; }
     public bool[] InWeb { get; }
 
+    /// <summary>Each element's key: its identity makes a new string each time it is asked.</summary>
+    public string[] Keys { get; }
+
     public TreeShape(IReadOnlyList<ObservedNode> nodes, AccessibilityPlatform platform)
     {
         Nodes = nodes;
         Platform = platform;
+        Keys = nodes.Select(n => n.Identity.Key).ToArray();
         Children = new List<int>[nodes.Count];
         Foldable = new bool[nodes.Count];
         InWeb = new bool[nodes.Count];

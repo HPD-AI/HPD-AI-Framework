@@ -1363,15 +1363,16 @@ internal static class ActRunner
         }
 
         /// <summary>
-        /// Nothing showed what the last input did. Whether to look once more: a change was heard since the reading began, or the
-        /// app had said nothing yet and does so before <see cref="LateChange"/>.
+        /// Nothing showed what the last input did. Whether to look once more: a change was heard since the reading began, or none
+        /// was heard at all and there was time for a late one since. Silence is no reason not to look: what listens to the whole
+        /// desktop does not hear all that an app says in one window.
         /// </summary>
         private async Task<bool> ChangesLateAsync(long heard, bool reacted, CancellationToken ct)
         {
-            if (!reacted && _feed!.Count == heard && _sent + LateChange - DateTimeOffset.UtcNow is var left && left > TimeSpan.Zero)
-                await _feed.NextAsync(left, ct).ConfigureAwait(false);
-            if (_feed!.Count == heard) return false;
-            await SettleAsync(ct).ConfigureAwait(false);
+            var left = _sent + LateChange - DateTimeOffset.UtcNow;
+            if (_feed!.Count == heard && (reacted || left <= TimeSpan.Zero)) return false;
+            if (_feed.Count == heard) await _feed.NextAsync(left, ct).ConfigureAwait(false);
+            if (_feed.Count != heard) await SettleAsync(ct).ConfigureAwait(false);
             return true;
         }
 

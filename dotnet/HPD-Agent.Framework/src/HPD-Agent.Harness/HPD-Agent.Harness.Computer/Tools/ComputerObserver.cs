@@ -166,10 +166,10 @@ internal static class ComputerObserver
         {
             if (!inView[i] || shape.Foldable[i]) continue;
             var ancestors = new List<string>();
-            for (var a = shape.SemanticParent(i); a is { } k; a = shape.SemanticParent(k)) ancestors.Add(nodes[k].Identity.Key);
+            for (var a = shape.SemanticParent(i); a is { } k; a = shape.SemanticParent(k)) ancestors.Add(shape.Keys[k]);
             var underCut = false;
             for (var a = nodes[i].Parent; a is { } k && !underCut; a = nodes[k].Parent) underCut = nodes[k].Unwalked is not null;
-            var seen = Seen.Of(nodes[i], i == root ? null : shape.SemanticParent(i) is { } sp ? nodes[sp].Identity : null, ancestors, underCut);
+            var seen = Seen.Of(nodes[i], shape.Keys[i], i == root ? null : shape.SemanticParent(i) is { } sp ? nodes[sp].Identity : null, ancestors, underCut);
             current.Add(seen.Key, seen);
         }
         // A walk that stopped early, or was cut somewhere it does not say: nothing missing from it is known gone.
@@ -272,7 +272,7 @@ internal static class ComputerObserver
         // Two nodes reporting one identity cannot be told apart when found again for input: the first is in the view.
         var seen = new HashSet<string>(StringComparer.Ordinal);
         for (var i = 0; i < nodes.Count; i++)
-            if (inScope[i] && !seen.Add(nodes[i].Identity.Key)) inScope[i] = false;
+            if (inScope[i] && !seen.Add(shape.Keys[i])) inScope[i] = false;
         if (request.Query is not { Length: > 0 } && !request.Interactive) return (inScope, depthCut);
 
         var keep = new bool[nodes.Count];
@@ -782,11 +782,21 @@ internal static class ComputerObserver
         if (n.Description.IsUnknown) unknown.Add("description");
         if (n.Bounds.IsUnknown) unknown.Add("bounds");
         if (n.Properties.TryGetValue(Property.Value, out var v) && v.IsUnknown) unknown.Add("value");
-        unknown.AddRange(n.States.Unknown.Select(s => "state:" + StateInfo.Token(s)).Order(StringComparer.Ordinal));
+        if (n.States.Unknown.Count > 0) unknown.AddRange(n.States.Unknown.Select(s => "state:" + StateInfo.Token(s)).Order(StringComparer.Ordinal));
         return new ElementView(reference, RoleInfo.Token(n.Role.Role), NonEmpty(n.Name), ValueOf(n), NonEmpty(n.Description),
-            n.States.Present.Select(StateInfo.Token).Order(StringComparer.Ordinal).ToList(),
+            Tokens(n.States.Present),
             n.Bounds.IsKnown ? View(n.Bounds.Value) : null, parent, n.Depth, unknown.Count > 0 ? unknown : null) { Near = n.Near is { Length: > 0 } ? n.Near : null };
     }
+
+    /// <summary>The states' tokens in order, one list for all elements in the same states: a window has few different ones.</summary>
+    private static IReadOnlyList<string> Tokens(IReadOnlySet<State> states)
+    {
+        ulong set = 0;
+        foreach (var s in states) set |= 1UL << (int)s; // fewer than 64 states
+        return StateTokens.GetOrAdd(set, _ => states.Select(StateInfo.Token).Order(StringComparer.Ordinal).ToArray());
+    }
+
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<ulong, IReadOnlyList<string>> StateTokens = [];
 
     /// <summary>One line per element, indented by depth: <c>e12 button "Save" [focused] = "value"</c>, or <c>e13 button "Send" [disabled] (app says: "Add a recipient")</c>.</summary>
     internal static string Outline(IReadOnlyList<ElementView> elements) => string.Concat(OutlineLines(elements));
@@ -868,10 +878,10 @@ internal sealed record Seen(
     /// <param name="parent">The semantic parent (the nearest ancestor that is not a wrapper): what a change of place compares.</param>
     /// <param name="ancestors">The keys of the semantic ancestors, nearest first: where a removal is claimed by region.</param>
     /// <param name="underCut">An ancestor's children were not all read in this walk.</param>
-    public static Seen Of(ObservedNode n, ElementIdentity? parent, IReadOnlyList<string> ancestors, bool underCut)
+    public static Seen Of(ObservedNode n, string key, ElementIdentity? parent, IReadOnlyList<string> ancestors, bool underCut)
     {
         var v = ComputerObserver.ElementOf(n, "", null);
-        return new Seen(KeyOf(n.Identity), n.Identity, parent, ancestors, underCut, v.Role, v.Name, v.Value, v.Description, v.States, v.Unknown, v.Bounds, n.Depth) { Near = n.Near };
+        return new Seen(key, n.Identity, parent, ancestors, underCut, v.Role, v.Name, v.Value, v.Description, v.States, v.Unknown, v.Bounds, n.Depth) { Near = n.Near };
     }
 
     /// <summary>The words beside it (<see cref="ObservedNode.Near"/>): shown, not compared.</summary>
@@ -914,7 +924,7 @@ internal sealed record Seen(
     /// </summary>
     private bool MovedTo(Seen other, Func<string, string> keyThen)
     {
-        if (Ancestors.Count == 0 || other.Ancestors.Count == 0) return false;
+        if (Ancestors.Count == 0 || other.Ancestors.Count == 0 || keyThen(other.Ancestors[0]) == Ancestors[0]) return false;
         var then = other.Ancestors.Select(keyThen).ToList();
         return !then.Contains(Ancestors[0]) && !Ancestors.Contains(then[0]);
     }

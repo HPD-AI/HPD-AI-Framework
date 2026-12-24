@@ -613,6 +613,7 @@ public sealed class ActRunnerTests
 
     [Theory]
     [InlineData(true, true)] // an app that speaks: its silence is listened to until late changes have come
+    [InlineData(true, false)] // and it is read again though nothing was heard: not all that an app says is
     [InlineData(false, false)] // one never heard: it gets that time before it is read at all
     public async Task A_change_that_comes_late_is_still_reported(bool speaks, bool tells)
     {
