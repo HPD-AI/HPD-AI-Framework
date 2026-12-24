@@ -20,6 +20,14 @@
   </ItemGroup>
 
   <ItemGroup>
+    <!-- Time that moves only when a test says so. -->
+    <Compile Include="../Shared/ManualTimeProvider.cs" Link="Shared/ManualTimeProvider.cs" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\..\src\HPD-RealtimeMedia\src\HPD-Audio.Rtp\HPD-Audio.Rtp.csproj" />
+    <ProjectReference Include="..\..\..\src\HPD-RealtimeMedia\src\HPD-Media.Srtp\HPD-Media.Srtp.csproj" />
+    <ProjectReference Include="..\..\..\src\HPD-RealtimeMedia\src\HPD-Video.Pipeline\HPD-Video.Pipeline.csproj" />
     <ProjectReference Include="..\HPD.Media.Congestion.Simulation\HPD.Media.Congestion.Simulation.csproj" />
     <ProjectReference Include="..\..\..\src\HPD-RealtimeMedia\src\HPD-Media.Rtp.Video\HPD-Media.Rtp.Video.csproj" />
     <ProjectReference Include="..\..\..\src\HPD-RealtimeMedia\src\HPD-Media.Rtp.Video.Sdp\HPD-Media.Rtp.Video.Sdp.csproj" />

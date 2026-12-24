@@ -115,9 +115,16 @@ public sealed class RtpSender
         this.encodings = encodings;
         this.clock = clock;
         repairs = new RepairSink(this);
-        extendedSequence = BinaryPrimitives.ReadUInt16BigEndian(RandomNumberGenerator.GetBytes(2));
+        extendedSequence = BeforeFirstSequenceNumber();
         keyFrameSignal = new RtpCoalescedWorkItem(RunKeyFrameRequested);
     }
+
+    /// <summary>
+    /// Draws the number before a stream's first one, which is therefore random (RFC 3550 section 5.1) and at most 0x7FFF. A
+    /// receiver takes the first packet it gets for rollover 0, so a stream that began near 0xFFFF and lost its packets up to
+    /// the rollover would never authenticate (RFC 3711 section 3.3.1). From the lower half, 32768 packets have to be lost for that.
+    /// </summary>
+    private static ushort BeforeFirstSequenceNumber() => (ushort)RandomNumberGenerator.GetInt32(0x7FFF);
 
     private const int MaxFirRequesters = 8;
 
@@ -703,6 +710,18 @@ public sealed class RtpSender
         }
     }
 
+    /// <summary>Gets the sequence number of the last RTX packet numbered, for tests.</summary>
+    internal ushort LastRtxSequenceNumberForTesting
+    {
+        get
+        {
+            lock (gate)
+            {
+                return (ushort)rtxExtendedSequence;
+            }
+        }
+    }
+
     /// <summary>Gets the keyframe packets of the sender in the pacer, for tests.</summary>
     internal int QueuedKeyFramePacketsForTesting => Volatile.Read(ref keyFrames.Queued);
 
@@ -805,7 +824,7 @@ public sealed class RtpSender
             if (rtx is not null && rtxSsrc == 0)
             {
                 Volatile.Write(ref rtxSsrc, newRtxSsrc);
-                rtxExtendedSequence = BinaryPrimitives.ReadUInt16BigEndian(RandomNumberGenerator.GetBytes(2));
+                rtxExtendedSequence = BeforeFirstSequenceNumber();
                 rtxPacketCount = 0;
                 rtxOctetCount = 0;
                 rtxLastSentTicks = 0;
@@ -844,7 +863,7 @@ public sealed class RtpSender
             if (rtxSsrc == 0)
             {
                 Volatile.Write(ref rtxSsrc, newRtxSsrc);
-                rtxExtendedSequence = BinaryPrimitives.ReadUInt16BigEndian(RandomNumberGenerator.GetBytes(2));
+                rtxExtendedSequence = BeforeFirstSequenceNumber();
                 rtxPacketCount = 0;
                 rtxOctetCount = 0;
                 rtxLastSentTicks = 0;
@@ -878,7 +897,7 @@ public sealed class RtpSender
             transport.DiscardFromPacer(rtxSsrc, 0);
             Volatile.Write(ref rtxSsrc, newRtxSsrc);
             rtxQueuedOrSent = false;
-            rtxExtendedSequence = BinaryPrimitives.ReadUInt16BigEndian(RandomNumberGenerator.GetBytes(2));
+            rtxExtendedSequence = BeforeFirstSequenceNumber();
             rtxPacketCount = 0;
             rtxOctetCount = 0;
             rtxLastSentTicks = 0;
@@ -910,7 +929,7 @@ public sealed class RtpSender
             {
                 // RFC 7160 section 4.1: a clock change of the media ends the RTX stream with it (its timestamps are the media's).
                 Volatile.Write(ref rtxSsrc, newRtxSsrc);
-                rtxExtendedSequence = BinaryPrimitives.ReadUInt16BigEndian(RandomNumberGenerator.GetBytes(2));
+                rtxExtendedSequence = BeforeFirstSequenceNumber();
                 rtxPacketCount = 0;
                 rtxOctetCount = 0;
                 rtxLastSentTicks = 0;
@@ -918,7 +937,7 @@ public sealed class RtpSender
                 UpdateEncodingRtxSsrcLocked();
             }
 
-            extendedSequence = BinaryPrimitives.ReadUInt16BigEndian(RandomNumberGenerator.GetBytes(2));
+            extendedSequence = BeforeFirstSequenceNumber();
             queuedOrSent = false;
             mediaSent = false;
             packetCount = 0;

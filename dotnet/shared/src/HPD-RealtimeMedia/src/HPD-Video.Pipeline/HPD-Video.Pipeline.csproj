@@ -15,6 +15,7 @@
   <ItemGroup>
     <InternalsVisibleTo Include="HPD.Media.Congestion.Simulation" />
     <InternalsVisibleTo Include="HPD.Video.Pipeline.Tests" />
+    <InternalsVisibleTo Include="HPD.Video.RoundTrip.Tests" />
   </ItemGroup>
 
   <ItemGroup>

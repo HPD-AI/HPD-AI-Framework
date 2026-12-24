@@ -47,7 +47,8 @@ internal static class LossHarness
         byte payloadType = h264 ? Maps.H264PayloadType : Maps.Vp8PayloadType;
         using PipelineKit kit = PipelineKit.Create(
             [h264 ? Maps.H264(shape.Mode == H264PacketizationMode.SingleNal ? 0 : 1) : Maps.Vp8()],
-            roundTrip: impairment.RoundTrip);
+            roundTrip: impairment.RoundTrip,
+            random: new Random(~seed).NextDouble);
         int baseDecoded = 0;
         // The pipeline takes a decoder that throws for a decoder that failed, so what the check found is kept here.
         Exception? wrong = null;

@@ -48,3 +48,37 @@ public sealed class OpenH264TheoryAttribute : TheoryAttribute
         }
     }
 }
+
+public sealed class LibVpxAndOpenH264TheoryAttribute : TheoryAttribute
+{
+    public LibVpxAndOpenH264TheoryAttribute()
+    {
+        Skip = Natives.Vpx is null ? Natives.VpxSkip : Natives.OpenH264 is null ? Natives.OpenH264Skip : null;
+    }
+}
+
+/// <summary>A libvpx test that measures allocations, which mean something in Release only.</summary>
+public sealed class ReleaseLibVpxFactAttribute : FactAttribute
+{
+    public ReleaseLibVpxFactAttribute()
+    {
+#if DEBUG
+        Skip = "Allocations are measured in Release.";
+#else
+        Skip = Natives.Vpx is null ? Natives.VpxSkip : null;
+#endif
+    }
+}
+
+/// <summary>An OpenH264 test that measures allocations, which mean something in Release only.</summary>
+public sealed class ReleaseOpenH264TheoryAttribute : TheoryAttribute
+{
+    public ReleaseOpenH264TheoryAttribute()
+    {
+#if DEBUG
+        Skip = "Allocations are measured in Release.";
+#else
+        Skip = Natives.OpenH264 is null ? Natives.OpenH264Skip : null;
+#endif
+    }
+}

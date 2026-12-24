@@ -1,254 +1,505 @@
 #nullable enable
 
 using HPD.Video.Codecs;
+using HPD.Video.Pipeline;
+using HPD.Video.Primitives;
 using Xunit.Abstractions;
 
 namespace HPD.Video.RoundTrip.Tests;
 
-/// <summary>The acceptance scenarios of design section 13, the same for each codec and mode.</summary>
+/// <summary>
+/// The round trips of a sending and a receiving <see cref="VideoPipeline"/> over real transports with SRTP, the same for each
+/// codec and mode.
+/// </summary>
 internal static class RoundTripScenarios
 {
-    private const long Target = 500_000;
+    private const int Target = 500_000;
     private const int OneSecond = 30;
 
-    public static async Task Quality(EncodedVideoFormat format, ITestOutputHelper output)
+    private const ushort FirstSequence = 65_500;
+
+    public static async Task Quality(Wire wire, ITestOutputHelper output)
     {
-        await using VideoPipeline pipeline = VideoPipeline.Create(format, Target);
-        long bytes = 0;
-        int emitted = 0;
-        int packets = 0;
-        double sum = 0;
-        double lowest = double.MaxValue;
-        int measured = 0;
+        await using Call call = Call.Start(new Section { Wire = wire });
+        // Just below the rollover, so that the call crosses it (RFC 3550 section 5.1).
+        call.Sender.SetNextSequenceNumberForTesting(FirstSequence);
+        call.Encoding(maxBitrate: Target);
         const int Frames = 10 * OneSecond;
         for (int i = 0; i < Frames; i++)
         {
-            Step step = pipeline.Send(i);
-            if (!step.Emitted)
-            {
-                continue;
-            }
-
-            Assert.Equal(i == 0, step.KeyFrame);
-            Assert.Equal(VideoCodecStatus.Success, step.Decoded);
-            Assert.True(step.LongestPayload <= VideoPipeline.PayloadCapacity);
-            bytes += step.Bytes;
-            packets += step.Packets;
-            emitted++;
-            if (i >= OneSecond)
-            {
-                double value = Assert.NotNull(step.Psnr);
-                sum += value;
-                lowest = Math.Min(lowest, value);
-                measured++;
-            }
+            call.Frame(i);
         }
 
-        double bitrate = bytes * 8.0 / 10;
+        List<EncodedRecord> encoded = call.Codecs.Encoded;
+        Assert.InRange(encoded.Count, Frames * 9 / 10, Frames);
+        Assert.Equal([encoded[0].Rtp], encoded.Where(static frame => frame.KeyFrame).Select(static frame => frame.Rtp));
+        AssertEveryEncodedFrameArrived(call);
+        Assert.InRange(call.Sender.LastSequenceNumberForTesting, 0, FirstSequence - 1); // The numbers rolled over on the way.
+        Assert.All(call.Delivered, static frame => Assert.Equal((640, 360), (frame.Width, frame.Height)));
+        Assert.Equal(0, call.Receiver.Statistics.PictureLossIndicationsSent);
+
+        // The datagrams, SRTP tag included, fit the packet size, so that mode 0 cut its slices to fit.
+        Assert.InRange(call.LongestPacket, 1, 1200);
+
+        double[] quality = [.. call.Delivered.Skip(OneSecond).Select(static frame => frame.Psnr)];
+        double bitrate = encoded.Sum(static frame => (long)frame.Data.Length) * 8.0 / 10;
         output.WriteLine(
-            $"{Name(format)}: {bitrate / 1000:F1} kbit/s of {Target / 1000}, luma PSNR mean {sum / measured:F2} dB, lowest {lowest:F2} dB, " +
-            $"{emitted}/{Frames} frames emitted, {packets} packets.");
-        Assert.True(lowest >= 30, $"The lowest luma PSNR after the first second was {lowest:F2} dB.");
+            $"{Name(wire)}: {bitrate / 1000:F1} kbit/s of {Target / 1000}, luma PSNR mean {quality.Average():F2} dB, lowest {quality.Min():F2} dB, " +
+            $"{encoded.Count}/{Frames} frames encoded, {call.PacketsSent} packets, longest datagram {call.LongestPacket} B.");
+        Assert.True(quality.Min() >= 30, $"The lowest luma PSNR after the first second was {quality.Min():F2} dB.");
         Assert.InRange(bitrate, Target * 0.8, Target * 1.2);
-        Assert.Equal(0, pipeline.Assembler.Dropped);
     }
 
-    public static async Task RequestedKeyFrame(EncodedVideoFormat format)
+    /// <summary>The application asks the peer, whose picture loss indication the sender serves with its next frame.</summary>
+    public static async Task PeersPictureLossIndication(Wire wire)
     {
-        await using VideoPipeline pipeline = VideoPipeline.Create(format);
+        await using Call call = Call.Start(new Section { Wire = wire });
         int index = 0;
         for (; index < OneSecond; index++)
         {
-            pipeline.Send(index);
+            call.Frame(index);
         }
 
-        for (int round = 0; round < 3; round++)
+        for (int round = 1; round <= 3; round++)
         {
-            pipeline.Encoder.RequestKeyFrame();
-            Step step = NextEmitted(pipeline, ref index);
-            Assert.True(step.KeyFrame);
-            Assert.Equal(VideoCodecStatus.Success, step.Decoded);
-            Assert.False(NextEmitted(pipeline, ref index).KeyFrame);
+            // Past the sender's window for an indication that crossed the last keyframe (RFC 4585, design section 3.4).
+            for (int i = 0; i < 12; i++)
+            {
+                call.Frame(index++);
+            }
+
+            call.Receiving.RequestKeyFrame();
+            call.Pump();
+            call.Frame(index++);
+            Assert.True(call.Codecs.Encoded[^1].KeyFrame);
+            Assert.Equal(call.Codecs.Encoded[^1].Rtp, call.Delivered[^1].Rtp);
+            call.Frame(index++);
+            Assert.False(call.Codecs.Encoded[^1].KeyFrame);
+            Assert.Equal(round, call.Receiver.Statistics.PictureLossIndicationsSent);
+            Assert.Equal(round, call.Sender.Statistics.KeyFrameRequestsServed);
         }
+
+        AssertEveryEncodedFrameArrived(call);
     }
 
-    public static async Task RateChange(EncodedVideoFormat format, ITestOutputHelper output)
+    public static async Task RateChange(Wire wire, ITestOutputHelper output)
     {
-        await using VideoPipeline pipeline = VideoPipeline.Create(format, Target);
+        // Neither size nor frame rate gives way: what is measured is the encoder.
+        await using Call call = Call.Start(new Section { Wire = wire }, degradation: VideoDegradationPreference.MaintainBoth);
+        call.Encoding(maxBitrate: Target);
         int index = 0;
         for (; index < 2 * OneSecond; index++)
         {
-            pipeline.Send(index);
+            call.Frame(index);
         }
 
-        double before = MeanSize(pipeline, ref index, OneSecond);
-        pipeline.Encoder.SetRates(VideoEncoderRates.SingleLayer(Target / 4, 30));
-        Step cut = NextEmitted(pipeline, ref index);
-        int first = cut.Bytes;
-        double lower = MeanSize(pipeline, ref index, OneSecond);
-        pipeline.Encoder.SetRates(VideoEncoderRates.SingleLayer(Target * 2, 30));
-        Step rise = NextEmitted(pipeline, ref index);
-        int raised = rise.Bytes;
-        double higher = MeanSize(pipeline, ref index, OneSecond);
+        (double before, _) = Sizes(call, ref index, OneSecond);
+        call.Encoding(maxBitrate: Target / 4);
+        (double lower, int first) = Sizes(call, ref index, OneSecond);
+        call.Encoding(maxBitrate: Target * 2);
+        (double higher, int raised) = Sizes(call, ref index, OneSecond);
 
         output.WriteLine(
-            $"{Name(format)}: mean frame {before:F0} B at 500 kbit/s; at 125 kbit/s first {first} B, mean {lower:F0} B; " +
+            $"{Name(wire)}: mean frame {before:F0} B at 500 kbit/s; at 125 kbit/s first {first} B, mean {lower:F0} B; " +
             $"at 1000 kbit/s first {raised} B, mean {higher:F0} B.");
-        Assert.False(cut.KeyFrame);
-        Assert.False(rise.KeyFrame);
+        Assert.Single(call.Codecs.Encoded, static frame => frame.KeyFrame);
         Assert.True(first < 0.7 * before, $"The first frame after the cut was {first} B against {before:F0} B before it.");
         Assert.True(lower < 0.5 * before);
         Assert.True(raised > 1.3 * lower, $"The first frame after the raise was {raised} B against {lower:F0} B before it.");
         Assert.True(higher > 2 * lower);
+        AssertEveryEncodedFrameArrived(call);
     }
 
-    public static async Task ResolutionChange(EncodedVideoFormat format)
+    public static async Task SourceSizeChange(Wire wire)
     {
-        await using VideoPipeline pipeline = VideoPipeline.Create(format);
+        await using Call call = Call.Start(new Section { Wire = wire });
         int index = 0;
         for (; index < OneSecond; index++)
         {
-            pipeline.Send(index);
+            call.Frame(index);
         }
 
         foreach ((int width, int height) in new[] { (320, 240), (640, 480) })
         {
-            pipeline.Resize(width, height);
-            Step step = NextEmitted(pipeline, ref index);
-            Assert.True(step.KeyFrame);
-            Assert.Equal(width, step.Width);
-            Assert.Equal(VideoCodecStatus.Success, step.Decoded);
-
-            // The sink compares the decoded size with the source's.
-            Assert.NotNull(step.Psnr);
-            Assert.False(NextEmitted(pipeline, ref index).KeyFrame);
+            call.SourceSize(width, height);
+            call.Frame(index++);
+            EncodedRecord changed = call.Codecs.Encoded[^1];
+            Assert.True(changed.KeyFrame);
+            Assert.Equal((width, height), (changed.Width, changed.Height));
+            Delivered delivered = call.Delivered[^1];
+            Assert.Equal(changed.Rtp, delivered.Rtp);
+            Assert.Equal((width, height), (delivered.Width, delivered.Height));
+            Assert.True(delivered.Psnr >= 30, $"{delivered.Psnr:F2} dB at {width}x{height}.");
+            call.Frame(index++);
+            Assert.False(call.Codecs.Encoded[^1].KeyFrame);
         }
+
+        AssertEveryEncodedFrameArrived(call);
     }
 
-    public static void BeyondPeerLimits(EncodedVideoFormat format, VideoEncoderLimits tooSmall, VideoEncoderLimits enough)
+    public static async Task ScaleResolutionDownBy(Wire wire)
     {
-        using var pool = new HPD.Video.Primitives.RecyclingVideoFramePool();
-        IVideoCodecFactory factory = VideoPipeline.LoadFactory(format, pool, out IDisposable library);
-        using (library)
-        {
-            VideoEncoderConfiguration refused = VideoPipeline.Configuration(format) with { PeerLimits = tooSmall };
-            Assert.False(factory.TryCreateEncoder(format, refused, out _, out string? reason));
-            Assert.Contains("peer", reason, StringComparison.Ordinal);
-
-            VideoEncoderConfiguration accepted = VideoPipeline.Configuration(format) with { PeerLimits = enough };
-            Assert.True(factory.TryCreateEncoder(format, accepted, out IVideoEncoder? encoder, out reason), reason);
-            Assert.Equal(VideoCodecStatus.UnsupportedConfiguration, encoder.Configure(refused));
-            encoder.DisposeAsync().AsTask().GetAwaiter().GetResult();
-        }
-    }
-
-    /// <summary>
-    /// Loses one packet of a delta frame, and expects the delta frames after it to need a keyframe until one arrives.
-    /// </summary>
-    /// <param name="format">The codec.</param>
-    /// <param name="losses">
-    /// How many losses the decoder may take without noticing. H.264 numbers its reference pictures, so it notices the first. VP8
-    /// numbers nothing in its bitstream: libvpx fails only when the stale probabilities make it run out of data, and otherwise
-    /// decodes a wrong picture as a success. A receiver finds such a loss from the PictureID and sequence numbers.
-    /// </param>
-    /// <param name="output">The test's output.</param>
-    public static async Task LossInsideAFrame(EncodedVideoFormat format, int losses, ITestOutputHelper output)
-    {
-        await using VideoPipeline pipeline = VideoPipeline.Create(format);
+        await using Call call = Call.Start(new Section { Wire = wire });
+        call.Encoding(scaleDownBy: 2);
         int index = 0;
         for (; index < OneSecond; index++)
         {
-            pipeline.Send(index);
+            call.Frame(index);
         }
 
-        int unnoticed = 0;
-        while (LoseAPacket(pipeline, ref index) == VideoCodecStatus.Success)
+        Assert.All(call.Delivered, static frame => Assert.Equal((320, 180), (frame.Width, frame.Height)));
+        AssertIsScaled(call, call.Codecs.Encoded[^1], index - 1);
+
+        // And in the middle of the stream, each way, with a keyframe.
+        foreach ((double? scale, int width, int height) in new (double?, int, int)[] { (null, 640, 360), (2, 320, 180) })
         {
-            Assert.True(++unnoticed < losses, $"The decoder took {unnoticed} losses without noticing.");
-            pipeline.Encoder.RequestKeyFrame();
-            Assert.Equal(VideoCodecStatus.Success, NextEmitted(pipeline, ref index).Decoded);
+            call.Encoding(scaleDownBy: scale);
+            call.Frame(index++);
+            Assert.True(call.Codecs.Encoded[^1].KeyFrame);
+            Assert.Equal((width, height), (call.Delivered[^1].Width, call.Delivered[^1].Height));
         }
 
-        for (int i = 0; i < 10; i++)
+        Assert.All(call.Delivered, static frame => Assert.True(frame.Psnr >= 30, $"{frame.Psnr:F2} dB."));
+        AssertEveryEncodedFrameArrived(call);
+    }
+
+    /// <summary>With the extension the rotation travels beside the pixels; without it the pixels are turned (RFC 7742 section 4).</summary>
+    public static async Task Rotation(Wire wire, bool extension)
+    {
+        await using Call call = Call.Start(new Section { Wire = wire, Orientation = extension });
+        call.Rotation = VideoRotation.Clockwise90;
+        int index = 0;
+        for (; index < OneSecond; index++)
         {
-            Step step = NextEmitted(pipeline, ref index);
-            Assert.True(step.Assembled);
-            Assert.False(step.KeyFrame);
-            Assert.Equal(VideoCodecStatus.NeedsKeyFrame, step.Decoded);
+            call.Frame(index);
         }
 
-        pipeline.Encoder.RequestKeyFrame();
-        Step key = NextEmitted(pipeline, ref index);
-        Assert.True(key.KeyFrame);
-        Assert.Equal(VideoCodecStatus.Success, key.Decoded);
-        double lowest = key.Psnr!.Value;
-        for (int i = 0; i < OneSecond; i++)
+        (int width, int height) = extension ? (640, 360) : (360, 640);
+        VideoRotation told = extension ? VideoRotation.Clockwise90 : VideoRotation.None;
+        Assert.All(call.Delivered, frame => Assert.Equal((width, height, told), (frame.Width, frame.Height, frame.Rotation)));
+        AssertGivenPixels(call, index - 1, extension ? VideoRotation.None : VideoRotation.Clockwise90);
+
+        // Upright again: with the extension only the value changes, without it the size does.
+        call.Rotation = VideoRotation.None;
+        call.Frame(index++);
+        Assert.Equal(!extension, call.Codecs.Encoded[^1].KeyFrame);
+        Assert.Equal((640, 360, VideoRotation.None), (call.Delivered[^1].Width, call.Delivered[^1].Height, call.Delivered[^1].Rotation));
+        AssertGivenPixels(call, index - 1, VideoRotation.None);
+
+        Assert.All(call.Delivered, static frame => Assert.True(frame.Psnr >= 30, $"{frame.Psnr:F2} dB."));
+        AssertEveryEncodedFrameArrived(call);
+    }
+
+    /// <summary>A lost packet is repaired by NACK and RTX (RFC 4588): every frame arrives, in order, and no keyframe is asked for.</summary>
+    public static async Task LossRepaired(Wire wire, ITestOutputHelper output)
+    {
+        await using Call call = Call.Start(new Section { Wire = wire });
+        int index = 0;
+        for (; index < OneSecond; index++)
         {
-            Step step = NextEmitted(pipeline, ref index);
-            Assert.Equal(VideoCodecStatus.Success, step.Decoded);
-            lowest = Math.Min(lowest, step.Psnr!.Value);
+            call.Frame(index);
+        }
+
+        LoseOneMediaPacket(call);
+        for (; index < 3 * OneSecond; index++)
+        {
+            call.Frame(index);
+        }
+
+        call.Run(500);
+        output.WriteLine($"{Name(wire)}: {call.Lost} packet lost, {call.RepairsSent} repairs sent.");
+        Assert.Equal(1, call.Lost);
+        Assert.True(call.RepairsSent >= 1);
+        Assert.Equal(0, call.Receiver.Statistics.PictureLossIndicationsSent);
+        Assert.Single(call.Codecs.Encoded, static frame => frame.KeyFrame);
+        AssertEveryEncodedFrameArrived(call);
+        Assert.All(call.Delivered, static frame => Assert.True(frame.Psnr >= 30, $"{frame.Psnr:F2} dB."));
+    }
+
+    /// <summary>Random loss of media and repairs: nearly everything arrives, and never a wrong picture.</summary>
+    public static async Task RandomLoss(Wire wire, ITestOutputHelper output)
+    {
+        await using Call call = Call.Start(new Section { Wire = wire });
+        var random = new Random(7);
+        call.Lose = _ => random.NextDouble() < 0.05;
+        int index = 0;
+        for (; index < 10 * OneSecond; index++)
+        {
+            call.Frame(index);
+        }
+
+        call.Lose = null;
+        for (; index < 11 * OneSecond; index++)
+        {
+            call.Frame(index);
+        }
+
+        double lowest = call.Delivered.Min(static frame => frame.Psnr);
+        output.WriteLine(
+            $"{Name(wire)}: {call.Lost} of {call.PacketsSent} packets lost, {call.Delivered.Count} of {call.Codecs.Encoded.Count} frames delivered, " +
+            $"{call.Receiver.Statistics.PictureLossIndicationsSent} PLIs, lowest luma PSNR {lowest:F2} dB.");
+        Assert.True(call.Lost >= 10);
+        Assert.InRange(call.Delivered.Count, call.Codecs.Encoded.Count * 95 / 100, call.Codecs.Encoded.Count);
+        Assert.True(lowest >= 30);
+        Assert.Equal(call.Codecs.Encoded[^1].Rtp, call.Delivered[^1].Rtp);
+    }
+
+    /// <summary>
+    /// A loss that nothing repairs, without NACK or with every repair lost as well: nothing after it reaches the decoder, the
+    /// pipeline asks, and the keyframe brings the picture back.
+    /// </summary>
+    public static async Task LossUnrepaired(Wire wire, bool nack, ITestOutputHelper output)
+    {
+        await using Call call = Call.Start(new Section { Wire = wire, Nack = nack, Rtx = nack });
+        int index = 0;
+        for (; index < OneSecond; index++)
+        {
+            call.Frame(index);
+        }
+
+        // The packet, and whatever repair of it is sent.
+        ushort lost = 0;
+        bool armed = true;
+        call.Lose = packet =>
+        {
+            if (armed && packet.PayloadType == call.Section.PayloadType)
+            {
+                armed = false;
+                lost = packet.Sequence;
+                return true;
+            }
+
+            return packet.PayloadType == call.Section.RtxPayloadType;
+        };
+        for (; index < 3 * OneSecond; index++)
+        {
+            call.Frame(index);
+        }
+
+        List<EncodedRecord> encoded = call.Codecs.Encoded;
+        int gap = OneSecond;
+        int recovered = encoded.FindIndex(gap + 1, static frame => frame.KeyFrame);
+        Assert.True(recovered > gap, "No keyframe followed the loss.");
+
+        // From the lost frame to the recovering keyframe the decoder is given nothing.
+        HashSet<uint> broken = [.. encoded.Skip(gap).Take(recovered - gap).Select(static frame => frame.Rtp)];
+        Assert.DoesNotContain(call.Codecs.Decodes, frame => broken.Contains(frame.Rtp));
+        Assert.All(call.Codecs.Decodes, static frame => Assert.Equal(VideoCodecStatus.Success, frame.Status));
+        Assert.DoesNotContain(call.Delivered, frame => broken.Contains(frame.Rtp));
+        Assert.Equal(
+            encoded.Skip(recovered).Select(static frame => frame.Rtp),
+            call.Delivered.Select(static frame => frame.Rtp).SkipWhile(rtp => rtp != encoded[recovered].Rtp));
+        Delivered first = call.Delivered.Single(frame => frame.Rtp == encoded[recovered].Rtp);
+        Assert.True(first.Discontinuity);
+        Assert.All(call.Delivered, static frame => Assert.True(frame.Psnr >= 30, $"{frame.Psnr:F2} dB."));
+        Assert.InRange(call.Receiver.Statistics.PictureLossIndicationsSent, 1, 3);
+        if (nack)
+        {
+            Assert.True(call.RepairsSent >= 1, $"Packet {lost} was never resent.");
         }
 
         output.WriteLine(
-            $"{Name(format)}: {unnoticed} losses unnoticed, then 10 delta frames needed a keyframe; " +
-            $"lowest luma PSNR from the recovering keyframe on {lowest:F2} dB.");
-        Assert.True(lowest >= 30);
+            $"{Name(wire)} {(nack ? "with every repair lost" : "without NACK")}: recovered {recovered - gap} frames after the lost one, " +
+            $"{call.Receiver.Statistics.PictureLossIndicationsSent} PLI.");
+        Assert.InRange(recovered - gap, 1, OneSecond);
     }
 
-    // Loses a packet of the next delta frame that has several, and returns what the delta frame after it decodes as.
-    private static VideoCodecStatus LoseAPacket(VideoPipeline pipeline, ref int index)
+    /// <summary>The first keyframe is lost whole: no delta frame reaches the decoder before the keyframe that is asked for.</summary>
+    public static async Task FirstKeyFrameLost(Wire wire)
     {
-        for (int tries = 0; tries < 3 * OneSecond; tries++)
+        await using Call call = Call.Start(new Section { Wire = wire, Nack = false, Rtx = false });
+        call.Lose = packet => packet.Timestamp == call.Codecs.Encoded[0].Rtp;
+        int index = 0;
+        for (; index < 2 * OneSecond; index++)
         {
-            Step lost = pipeline.Send(index++, losePacket: 0);
-            if (lost.Packets > 1)
-            {
-                Assert.False(lost.KeyFrame);
-                Assert.False(lost.Assembled);
-                Step next = NextEmitted(pipeline, ref index);
-                Assert.True(next.Assembled);
-                Assert.False(next.KeyFrame);
-                return next.Decoded!.Value;
-            }
-
-            if (lost.Emitted)
-            {
-                // A frame of one packet was lost whole instead; start again from a keyframe.
-                pipeline.Encoder.RequestKeyFrame();
-                NextEmitted(pipeline, ref index);
-            }
+            call.Frame(index);
         }
 
-        Assert.Fail("No delta frame took two packets.");
-        return default;
+        Assert.True(call.Lost >= 1);
+        Assert.NotEmpty(call.Codecs.Decodes);
+        Assert.True(call.Codecs.Decodes[0].KeyFrame, "A delta frame was decoded before any keyframe.");
+        Assert.All(call.Codecs.Decodes, static frame => Assert.Equal(VideoCodecStatus.Success, frame.Status));
+        Assert.True(call.Receiver.Statistics.PictureLossIndicationsSent >= 1);
+        Assert.Equal(call.Codecs.Encoded[^1].Rtp, call.Delivered[^1].Rtp);
+        Assert.All(call.Delivered, static frame => Assert.True(frame.Psnr >= 30, $"{frame.Psnr:F2} dB."));
     }
 
-    public static Step NextEmitted(VideoPipeline pipeline, ref int index)
+    /// <summary>The sender keeps to what the receiving side declared (RFC 7741 section 6.1, RFC 6184 section 8.1).</summary>
+    public static async Task PeersLimits(Wire wire, ITestOutputHelper output)
     {
-        for (int tries = 0; tries < OneSecond; tries++)
+        (string fmtp, int macroblocks) = wire == Wire.Vp8 ? ("max-fs=300;max-fr=30", 300) : ("profile-level-id=42e00d", 396);
+        await using Call call = Call.Start(new Section { Wire = wire, ReceiverFmtp = fmtp });
+        for (int i = 0; i < OneSecond; i++)
         {
-            Step step = pipeline.Send(index++);
-            if (step.Emitted)
-            {
-                return step;
-            }
+            call.Frame(i);
         }
 
-        Assert.Fail("The encoder emitted nothing for a second.");
-        return default;
+        Delivered last = call.Delivered[^1];
+        output.WriteLine($"{Name(wire)}: {last.Width}x{last.Height} under a limit of {macroblocks} macroblocks.");
+        Assert.All(call.Delivered, frame =>
+        {
+            Assert.InRange((frame.Width + 15) / 16 * ((frame.Height + 15) / 16), macroblocks / 2, macroblocks);
+            Assert.True(frame.Psnr >= 30, $"{frame.Psnr:F2} dB.");
+        });
+        AssertEveryEncodedFrameArrived(call);
     }
 
-    private static double MeanSize(VideoPipeline pipeline, ref int index, int frames)
+    /// <summary>A renegotiation from VP8 to H.264, taken with <see cref="VideoPipeline.Update"/> in the middle of the stream.</summary>
+    public static async Task Vp8ToH264(Wire h264)
     {
-        long bytes = 0;
+        Call call = Call.Start(new Section { Wire = Wire.Vp8 }, also: h264);
+        await using (call)
+        {
+            int index = 0;
+            for (; index < OneSecond; index++)
+            {
+                call.Frame(index);
+            }
+
+            int vp8 = call.Codecs.Encoded.Count;
+            call.Renegotiate(new Section { Wire = h264 });
+            for (; index < 2 * OneSecond; index++)
+            {
+                call.Frame(index);
+            }
+
+            List<EncodedRecord> encoded = call.Codecs.Encoded;
+            Assert.All(encoded.Take(vp8), static frame => Assert.Equal(VideoEncoding.Vp8, frame.Encoding));
+            Assert.All(encoded.Skip(vp8), static frame => Assert.Equal(VideoEncoding.H264, frame.Encoding));
+            Assert.InRange(encoded.Count - vp8, OneSecond - 2, OneSecond);
+            Assert.True(encoded[vp8].KeyFrame);
+            AssertEveryEncodedFrameArrived(call);
+            Delivered first = call.Delivered[vp8];
+            Assert.Equal((VideoEncoding.H264, true), (first.Encoding, first.Discontinuity));
+            Assert.Single(call.Delivered, static frame => frame.Discontinuity);
+            Assert.All(call.Delivered, static frame => Assert.True(frame.Psnr >= 30, $"{frame.Psnr:F2} dB."));
+            Assert.Equal((2, 2), (call.Codecs.EncodersCreated, call.Codecs.DecodersCreated));
+            Assert.Equal((1, 1), (call.Codecs.EncodersDisposed, call.Codecs.DecodersDisposed));
+        }
+
+        Assert.Equal((2, 2), (call.Codecs.EncodersDisposed, call.Codecs.DecodersDisposed));
+    }
+
+    /// <summary>A codec refuses a configuration beyond the limits it is given, and takes one within them.</summary>
+    public static async Task CodecRefusesBeyondPeerLimits(EncodedVideoFormat format, VideoEncoderLimits tooSmall, VideoEncoderLimits enough)
+    {
+        using var codecs = new RealCodecs(format.Encoding == VideoEncoding.Vp8, format.Encoding == VideoEncoding.H264);
+        var configuration = new VideoEncoderConfiguration
+        {
+            Format = format,
+            Width = 640,
+            Height = 360,
+            MaxFrameRate = 30,
+            MaxEncodedUnitSize = format.H264 is { Mode: H264PacketizationMode.SingleNal } ? 1172 : null,
+        };
+        Assert.False(codecs.TryCreateEncoder(format, configuration with { PeerLimits = tooSmall }, out _, out string? reason));
+        Assert.Contains("peer", reason, StringComparison.Ordinal);
+        Assert.True(codecs.TryCreateEncoder(format, configuration with { PeerLimits = enough }, out IVideoEncoder? encoder, out reason), reason);
+        Assert.Equal(VideoCodecStatus.UnsupportedConfiguration, encoder.Configure(configuration with { PeerLimits = tooSmall }));
+        await encoder.DisposeAsync();
+    }
+
+    public static string Name(Wire wire) => wire == Wire.Vp8 ? "VP8" : wire == Wire.H264Mode0 ? "H.264 mode 0" : "H.264 mode 1";
+
+    /// <summary>
+    /// Every frame the encoder made was decoded and delivered, once and in order, and the decoder was given what the encoder
+    /// made: the same bytes for VP8, the same NAL units for H.264 (RFC 6184 section 5 carries the units, not the start codes).
+    /// </summary>
+    private static void AssertEveryEncodedFrameArrived(Call call)
+    {
+        List<EncodedRecord> encoded = call.Codecs.Encoded;
+        Assert.Equal(encoded.Select(static frame => frame.Rtp), call.Delivered.Select(static frame => frame.Rtp));
+        Assert.Equal(encoded.Count, call.Codecs.Decodes.Count);
+        for (int i = 0; i < encoded.Count; i++)
+        {
+            (EncodedRecord made, DecodedRecord given) = (encoded[i], call.Codecs.Decodes[i]);
+            Assert.Equal(VideoCodecStatus.Success, given.Status);
+            Assert.Equal((made.Rtp, made.KeyFrame), (given.Rtp, given.KeyFrame));
+            if (made.Encoding == VideoEncoding.Vp8)
+            {
+                Assert.True(made.Data.AsSpan().SequenceEqual(given.Data), $"Frame {i} changed on the way.");
+            }
+            else
+            {
+                Assert.Equal(Units(made.Data), Units(given.Data));
+            }
+        }
+    }
+
+    // The NAL units of an Annex B stream, each without its start code.
+    private static string[] Units(byte[] data)
+    {
+        var units = new List<string>();
+        int start = -1;
+        for (int i = 0; i + 2 < data.Length; i++)
+        {
+            if (data[i] != 0 || data[i + 1] != 0 || data[i + 2] != 1)
+            {
+                continue;
+            }
+
+            if (start >= 0)
+            {
+                units.Add(Convert.ToHexString(data.AsSpan(start, i - start)).TrimEnd('0'));
+            }
+
+            start = i + 3;
+            i += 2;
+        }
+
+        Assert.True(start >= 0, "No start code.");
+        units.Add(Convert.ToHexString(data.AsSpan(start)).TrimEnd('0'));
+        return [.. units];
+    }
+
+    // The mean size of the frames encoded over a stretch, where a dropped frame counts as nothing, and the size of the first.
+    private static (double Mean, int First) Sizes(Call call, ref int index, int frames)
+    {
+        int from = call.Codecs.Encoded.Count;
         for (int i = 0; i < frames; i++)
         {
-            bytes += pipeline.Send(index++).Bytes; // A dropped frame counts as nothing sent.
+            call.Frame(index++);
         }
 
-        return (double)bytes / frames;
+        List<EncodedRecord> made = call.Codecs.Encoded;
+        Assert.True(made.Count > from, "Nothing was encoded.");
+        return (made.Skip(from).Sum(static frame => (double)frame.Data.Length) / frames, made[from].Data.Length);
     }
 
-    public static string Name(EncodedVideoFormat format) =>
-        format.H264 is { } h264 ? $"H.264 mode {(int)h264.Mode}" : "VP8";
+    private static void LoseOneMediaPacket(Call call)
+    {
+        bool armed = true;
+        call.Lose = packet =>
+        {
+            bool lose = armed && packet.PayloadType == call.Section.PayloadType;
+            armed &= !lose;
+            return lose;
+        };
+    }
+
+    private static void AssertIsScaled(Call call, EncodedRecord made, int index)
+    {
+        var format = new VideoFrameFormat { PixelFormat = VideoPixelFormat.I420, Width = made.InputWidth, Height = made.InputHeight };
+        VideoFrame scaled = VideoFrame.CreateContiguous(format, new byte[format.ByteLength]);
+        VideoFrameTransform.Scale(new VideoFrameView(call.Picture(index)), scaled);
+        Assert.True(scaled.Y.Data.Span[..made.InputLuma.Length].SequenceEqual(made.InputLuma), "The encoder was not given the scaled source.");
+    }
+
+    private static void AssertGivenPixels(Call call, int index, VideoRotation turned)
+    {
+        EncodedRecord made = call.Codecs.Encoded[^1];
+        var format = new VideoFrameFormat { PixelFormat = VideoPixelFormat.I420, Width = made.InputWidth, Height = made.InputHeight };
+        VideoFrame expected = VideoFrame.CreateContiguous(format, new byte[format.ByteLength]);
+        VideoFrame source = call.Picture(index);
+        if (turned == VideoRotation.None)
+        {
+            VideoFrameTransform.Scale(new VideoFrameView(source), expected);
+        }
+        else
+        {
+            VideoFrameTransform.Rotate(new VideoFrameView(source), turned, expected);
+        }
+
+        Assert.True(expected.Y.Data.Span[..made.InputLuma.Length].SequenceEqual(made.InputLuma), "The encoder was not given the expected pixels.");
+    }
 }

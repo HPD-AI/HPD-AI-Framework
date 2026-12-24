@@ -67,19 +67,18 @@ internal static class TestPattern
         };
     }
 
-    public static double LumaPsnr(in VideoFrame expected, in VideoFrame actual)
+    /// <summary>The luma PSNR of a picture against a packed luma plane of the same size.</summary>
+    public static double LumaPsnr(ReadOnlySpan<byte> expected, int width, int height, in VideoFrame actual)
     {
-        // Not Assert.Equal, which allocates and would be counted by the allocation gate.
-        if (expected.Format.Width != actual.Format.Width || expected.Format.Height != actual.Format.Height)
+        if (width != actual.Format.Width || height != actual.Format.Height)
         {
-            throw new InvalidOperationException($"A {actual.Format.Width}x{actual.Format.Height} frame for a source of another size.");
+            throw new InvalidOperationException($"A {actual.Format.Width}x{actual.Format.Height} frame for a source of {width}x{height}.");
         }
 
-        int width = expected.Format.Width;
         long sum = 0;
-        for (int row = 0; row < expected.Format.Height; row++)
+        for (int row = 0; row < height; row++)
         {
-            ReadOnlySpan<byte> first = expected.Y.Data.Span.Slice(row * expected.Y.Stride, width);
+            ReadOnlySpan<byte> first = expected.Slice(row * width, width);
             ReadOnlySpan<byte> second = actual.Y.Data.Span.Slice(row * actual.Y.Stride, width);
             for (int column = 0; column < width; column++)
             {
@@ -88,7 +87,7 @@ internal static class TestPattern
             }
         }
 
-        double mse = (double)sum / (width * expected.Format.Height);
+        double mse = (double)sum / (width * height);
         return mse == 0 ? 100 : 10 * Math.Log10(255.0 * 255.0 / mse);
     }
 

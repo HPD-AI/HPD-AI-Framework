@@ -196,6 +196,8 @@ jobs:
       VPX_TESTS: dotnet/shared/test/HPD-RealtimeMedia/HPD.Video.Codecs.Vpx.Tests
       OPENH264_TESTS: dotnet/shared/test/HPD-RealtimeMedia/HPD.Video.Codecs.OpenH264.Tests
       ROUNDTRIP_TESTS: dotnet/shared/test/HPD-RealtimeMedia/HPD.Video.RoundTrip.Tests
+      PIPELINE_TESTS: dotnet/shared/test/HPD-RealtimeMedia/HPD.Video.Pipeline.Tests
+      PRIMITIVES_TESTS: dotnet/shared/test/HPD-RealtimeMedia/HPD.Video.Primitives.Tests
       AOT_SMOKE: dotnet/shared/test/HPD-RealtimeMedia/HPD.Media.AotSmoke.App
     steps:
       - uses: actions/checkout@v4
@@ -259,11 +261,18 @@ jobs:
           make -j"$(getconf _NPROCESSORS_ONLN)" BUILDTYPE=Release libraries SHLDFLAGS="$shldflags" > "$R/make.log" 2>&1 || { tail -50 "$R/make.log"; exit 1; }
           ls -la libopenh264*
 
-      - name: Codec and round-trip tests against the built libraries
+      - name: Turn off timer coalescing (macOS)
+        if: runner.os == 'macOS'
+        # As in the suite job: the real-time test and the smoke run calls, whose timers the runner's background QoS would batch.
+        run: sudo sysctl -w kern.timer.coalescing_enabled=0
+
+      # The round-trip tests run the pipeline over real transports, with audio beside video in real time; the primitives'
+      # hold the scaler to its time on this runner.
+      - name: Codec, pipeline and round-trip tests against the built libraries
         shell: bash
         run: |
           export HPD_LIBVPX_PATH="$GITHUB_WORKSPACE/$VPX_NATIVE/obj/VpxPack/runtimes/${{ matrix.rid }}/native/${{ matrix.lib }}"
-          projects="$VPX_TESTS $ROUNDTRIP_TESTS"
+          projects="$VPX_TESTS $ROUNDTRIP_TESTS $PIPELINE_TESTS $PRIMITIVES_TESTS"
           if [ "$RUNNER_OS" != "Windows" ]; then
             export HPD_OPENH264_PATH="$RUNNER_TEMP/openh264/src/${{ matrix.openh264 }}"
             projects="$projects $OPENH264_TESTS"
@@ -279,11 +288,6 @@ jobs:
               [ -z "$skipped" ] || { echo "::error::native tests were skipped: a library did not load"; echo "$skipped"; exit 1; }
             done
           done
-
-      - name: Turn off timer coalescing (macOS)
-        if: matrix.aot && runner.os == 'macOS'
-        # As in the suite job: the smoke runs calls, whose timers the runner's background QoS would batch.
-        run: sudo sysctl -w kern.timer.coalescing_enabled=0
 
       # The smoke covers every stack, and the WebRTC and LiveKit calls need Opus: stage libopus as the suite job does.
       - name: Build libopus (AOT smoke)
@@ -301,7 +305,7 @@ jobs:
           dotnet publish "$AOT_SMOKE" -c Release -r ${{ matrix.rid }} -f net10.0 -p:PublishAot=true -o aot 2>&1 | tee video-aot.log
           if grep -E "warning (IL|AOT)[0-9]+" video-aot.log; then echo "::error::AOT warnings"; exit 1; fi
           ./aot/HPD.Media.AotSmoke.App 2>&1 | tee video-aot-run.log
-          grep -q "^VP8 smoke: " video-aot-run.log || { echo "::error::the VP8 smoke did not run"; exit 1; }
+          grep -q "^VP8 pipeline smoke: " video-aot-run.log || { echo "::error::the VP8 pipeline smoke did not run"; exit 1; }
           grep -q "^libopus smoke: " video-aot-run.log || { echo "::error::the libopus smoke did not run"; exit 1; }
 
       - name: Upload
