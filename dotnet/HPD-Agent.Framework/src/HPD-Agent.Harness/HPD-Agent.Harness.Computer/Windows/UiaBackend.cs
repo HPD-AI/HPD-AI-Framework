@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Runtime.InteropServices;
+using System.Runtime.InteropServices.Marshalling;
 using System.Runtime.Versioning;
 using HPD.Agent.ToolHarness.Computer.Vocabulary;
 using HPD.Agent.ToolHarness.Computer.Vocabulary.Native;
@@ -54,8 +55,21 @@ public sealed partial class UiaBackend : IAccessibilityBackend, IAccessibilityEv
         _automation = automation;
         _walker = automation.get_ControlViewWalker();
         _cache = UiaProperties.CreateCacheRequest(automation);
-        _idOnly = automation.CreateCacheRequest();
-        _idOnly.AddProperty(UIA_PROPERTY_ID.UIA_RuntimeIdPropertyId);
+        _withChildren = UiaProperties.CreateCacheRequest(automation, TreeScope.TreeScope_Element | TreeScope.TreeScope_Children);
+        _below = UiaProperties.CreateCacheRequest(automation, TreeScope.TreeScope_Subtree);
+        IUIAutomationCacheRequest Only(TreeScope scope, params UIA_PROPERTY_ID[] ids)
+        {
+            var request = automation.CreateCacheRequest();
+            foreach (var id in ids) request.AddProperty(id);
+            request.put_TreeScope(scope);
+            return request;
+        }
+        _idOnly = Only(TreeScope.TreeScope_Element, UIA_PROPERTY_ID.UIA_RuntimeIdPropertyId);
+        _idsBelow = Only(TreeScope.TreeScope_Subtree, UIA_PROPERTY_ID.UIA_RuntimeIdPropertyId);
+        _values = Only(TreeScope.TreeScope_Element, UIA_PROPERTY_ID.UIA_RuntimeIdPropertyId, UIA_PROPERTY_ID.UIA_ValueValuePropertyId);
+        IUIAutomationCondition Says(UIA_PROPERTY_ID id, bool value) => automation.CreatePropertyCondition(id, ComVariant.Create(value));
+        _hasOpenValue = automation.CreateAndCondition(automation.get_ControlViewCondition(),
+            automation.CreateAndCondition(Says(UIA_PROPERTY_ID.UIA_IsPasswordPropertyId, false), Says(UIA_PROPERTY_ID.UIA_IsValuePatternAvailablePropertyId, true)));
     }
 
     public AccessibilityPlatform Platform => AccessibilityPlatform.Uia;
@@ -147,30 +161,38 @@ public sealed partial class UiaBackend : IAccessibilityBackend, IAccessibilityEv
         var rootIndex = query.Root is { } q && q.Fields.TryGetValue("index_path", out var ri) ? ri : "0";
         Role? rootParentRole = query.Root is { } qr && qr.Fields.TryGetValue("parent_role", out var prt) && RoleInfo.TryParse(prt, out var prr) ? prr : null;
 
+        var whole = await AtOnceAsync(window, rootRead.Value!, query, deadline, cancellationToken).ConfigureAwait(false);
+        var values = whole is not null && query.Properties?.Contains(Property.Value) == true
+            ? (await UiaCall.Run(() => ValuesBelow(whole), deadline, cancellationToken).ConfigureAwait(false)).Value : null;
+
         var nodes = new List<ObservedNode>();
         string? incomplete = null;
+        var (fits, deepest) = (true, 0);
         var stack = new Stack<(IUIAutomationElement El, int? Parent, int Depth, Role? ParentRole, string Index)>();
-        stack.Push((rootRead.Value!, null, 0, rootParentRole, rootIndex));
+        stack.Push((whole ?? rootRead.Value!, null, 0, rootParentRole, rootIndex));
         while (stack.Count > 0)
         {
-            if (nodes.Count >= query.MaxNodes) { incomplete = "max_nodes"; break; }
-            if (deadline.Expired) { incomplete = "deadline"; break; }
+            if (nodes.Count >= query.MaxNodes) { incomplete = "max_nodes"; fits = false; break; }
+            if (deadline.Expired) { incomplete = "deadline"; fits = false; break; }
             var (el, parent, depth, parentRole, index) = stack.Pop();
             var f = UiaNodeFacts.FromCache(el, parentRole);
             var role = RoleOf(f);
             var states = States(role.Role, f);
             var me = nodes.Count;
             var props = query.Properties is { Count: > 0 } wanted
-                ? await ReadPropertiesAsync(el, f, wanted, deadline, cancellationToken).ConfigureAwait(false)
+                ? await ReadPropertiesAsync(el, f, wanted, deadline, cancellationToken, values).ConfigureAwait(false)
                 : NoProperties;
             nodes.Add(new ObservedNode(me, parent, depth, role, states, f.Name, f.Description, f.Bounds, Identity(window, f, index), f.NativeRole, null, Detail(f), props));
 
-            if (depth + 1 > query.MaxDepth) { incomplete ??= Unwalked(nodes, me, new WalkCut(WalkCut.MaxDepth, null, "the walk's depth limit")); continue; }
+            deepest = Math.Max(deepest, depth);
+            if (depth + 1 > query.MaxDepth) { fits = false; incomplete ??= Unwalked(nodes, me, new WalkCut(WalkCut.MaxDepth, null, "the walk's depth limit")); continue; }
             // A virtualizing container lists only realized items: what is missing is unknown, not absent (lessons ledger E4).
             var virtualized = !Virtualization.Detect(AccessibilityPlatform.Uia, role.Role, f).IsFalse();
             // Read one past the limit to tell "exactly at the limit" from "more"; never overflow (int.MaxValue + 1 read nothing).
             var limit = virtualized ? query.MaxManagedChildren : query.MaxNodes;
-            var kids = await UiaCall.Run(() => Children(el, ChildReadLimit(limit)), deadline, cancellationToken).ConfigureAwait(false);
+            var listsAll = !virtualized && Array.IndexOf(VirtualizationInfo.Collections, role.Role) < 0 && !f.Is("FrameworkId", "VCL");
+            var kids = await ChildrenAsync(el, whole is not null, listsAll, ChildReadLimit(limit), deadline, cancellationToken).ConfigureAwait(false);
+            fits &= kids.IsKnown && kids.Value!.Count <= limit && !MayHoldMore(role.Role, f, kids.Value.Count);
             if (!kids.IsKnown) { incomplete ??= Unwalked(nodes, me, new WalkCut(WalkCut.Unreadable, null, $"children unreadable ({kids})")); continue; }
             // A closed menu: its child count, not its items (projection.closed_menus.walk_skip); never the walk's root.
             if (ProjectionRules.WalkSkips(role.Role, states, root: me == 0, parent: nodes[me].Parent is { } up ? nodes[up].Role.Role : null))
@@ -183,6 +205,11 @@ public sealed partial class UiaBackend : IAccessibilityBackend, IAccessibilityEv
             var children = kids.Value!.Count > limit ? kids.Value.GetRange(0, limit) : kids.Value;
             for (var i = children.Count - 1; i >= 0; i--)
                 stack.Push((children[i], me, depth + 1, role.Role, $"{index}.{i.ToString(CultureInfo.InvariantCulture)}"));
+        }
+        if (query.Root is null && !(_extents.TryGetValue(window, out var last) && last == TooMuch))
+        {
+            if (fits) _extents[window] = (nodes.Count, deepest);
+            else _extents.TryRemove(window, out _);
         }
         return new ObservedTree(window, nodes, incomplete is null, incomplete);
     }
@@ -232,7 +259,7 @@ public sealed partial class UiaBackend : IAccessibilityBackend, IAccessibilityEv
     {
         var d = new Dictionary<string, IReadOnlyList<string>>(StringComparer.Ordinal);
         if (f.Patterns.IsKnown) d["patterns"] = f.Patterns.Value!.Order(StringComparer.Ordinal).ToArray();
-        foreach (var (name, e) in f.Properties.OrderBy(p => p.Key, StringComparer.Ordinal))
+        foreach (var (name, e) in f.Properties)
             d["property." + name] = [e.IsKnown ? "known" : e.IsAbsent ? "absent" : "unknown", e.Value ?? e.Reason ?? ""];
         return d;
     }
@@ -267,7 +294,7 @@ public sealed partial class UiaBackend : IAccessibilityBackend, IAccessibilityEv
     internal static bool Handles(PropertySource s) =>
         s.Kind == PropertySourceKind.Property && (s.Decode is null or "heading_level") && s.Members.All(m => UiaProperties.NotCached.Contains(m) || UiaProperties.Read.Any(r => r.Name == m));
 
-    private ValueTask<IReadOnlyDictionary<Property, Evidence<string>>> ReadPropertiesAsync(IUIAutomationElement el, UiaNodeFacts f, IEnumerable<Property> properties, Deadline deadline, CancellationToken ct) =>
+    private ValueTask<IReadOnlyDictionary<Property, Evidence<string>>> ReadPropertiesAsync(IUIAutomationElement el, UiaNodeFacts f, IEnumerable<Property> properties, Deadline deadline, CancellationToken ct, Dictionary<string, Evidence<string>>? values = null) =>
         PropertyResolver.ResolveAllAsync(AccessibilityPlatform.Uia, properties, f, SecureOrUnknown(f), async source =>
         {
             if (!Handles(source)) return Evidence<string>.Unknown($"source {string.Join("+", source.Members)} not handled by the UIA backend");
@@ -279,8 +306,10 @@ public sealed partial class UiaBackend : IAccessibilityBackend, IAccessibilityEv
                 return lo.IsKnown && hi.IsKnown ? Evidence<string>.Known(PropertyFormat.Range(lo.Value, hi.Value)) : Evidence<string>.Unknown("range unreadable");
             }
             if (member == "BoundingRectangle") return f.Bounds.Map(PropertyFormat.Rect);
-            if (member == "ValueValue") // live, never cached; the resolver has already refused a secure element
+            if (member == "ValueValue") // never cached with the rest; the resolver has already refused a secure element
             {
+                // One read with the window; a text that may be cut is asked for by itself.
+                if (values is not null && f.RuntimeId is { IsKnown: true, Value: { } id } && values.TryGetValue(id, out var held) && !(held.Value?.Length >= ValueCap)) return held;
                 var got = await UiaCall.Run(() => LiveValue(el, f), deadline, ct).ConfigureAwait(false);
                 return got.IsKnown ? got.Value : got.IsAbsent ? Evidence<string>.Absent(got.Reason) : Evidence<string>.Unknown(got.Reason);
             }

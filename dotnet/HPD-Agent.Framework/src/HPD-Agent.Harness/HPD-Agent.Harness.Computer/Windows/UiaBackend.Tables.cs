@@ -147,12 +147,11 @@ public sealed partial class UiaBackend
         (facts?.Prop("FrameworkId") is { IsUnknown: false } read ? read : Current(e, UIA_PROPERTY_ID.UIA_FrameworkIdPropertyId, "FrameworkId")) is { IsKnown: true, Value: "VCL" }
         && e.GetCurrentPattern(UIA_PATTERN_ID.UIA_GridItemPatternId) is not null;
 
-    private static List<IUIAutomationElement> Items(IUIAutomationElementArray? array)
+    private static List<IUIAutomationElement> Items(IUIAutomationElementArray? array, int max = int.MaxValue)
     {
-        var list = new List<IUIAutomationElement>();
-        if (array is null) return list;
-        var n = array.get_Length();
-        for (var i = 0; i < n; i++) list.Add(array.GetElement(i));
+        var n = Math.Min(array?.get_Length() ?? 0, max);
+        var list = new List<IUIAutomationElement>(n);
+        for (var i = 0; i < n; i++) list.Add(array!.GetElement(i));
         return list;
     }
 

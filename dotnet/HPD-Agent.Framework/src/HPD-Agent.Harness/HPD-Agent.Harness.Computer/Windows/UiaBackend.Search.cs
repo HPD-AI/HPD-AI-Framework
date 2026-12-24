@@ -54,23 +54,28 @@ public sealed partial class UiaBackend
         if (!found.IsKnown) return await ElementSearchRunner.WalkAsync(this, window, search, deadline, cancellationToken).ConfigureAwait(false);
 
         var nodes = new List<ObservedNode>();
-        var elements = new Dictionary<ElementIdentity, IUIAutomationElement>(ReferenceEqualityComparer.Instance);
+        var elements = new Dictionary<ElementIdentity, (IUIAutomationElement El, UiaNodeFacts Facts)>(ReferenceEqualityComparer.Instance);
         string? incomplete = found.Value!.Count > search.MaxNodes ? "max_nodes" : null;
         foreach (var el in found.Value.Take(search.MaxNodes))
         {
             if (deadline.Expired) { incomplete = "deadline"; break; }
             var f = UiaNodeFacts.FromCache(el, null);
-            // Only candidates that pass the cheap filters pay for an index path.
-            var node = await NodeAsync(window, hwnd, el, f, search.Properties, needPath: false, deadline, cancellationToken).ConfigureAwait(false);
+            // Only the matches that are kept pay for their properties and an index path.
+            var node = await NodeAsync(window, hwnd, el, f, null, needPath: false, deadline, cancellationToken).ConfigureAwait(false);
             if (node is null || !ElementSearchRunner.Matches(node, search)) continue;
             nodes.Add(node);
-            elements[node.Identity] = el;
+            elements[node.Identity] = (el, f);
         }
         var result = ElementSearchRunner.Select(window, nodes, search, incomplete is null, incomplete, "native");
         var withPaths = new List<ObservedNode>(result.Matches.Count);
-        foreach (var m in result.Matches)
+        // For a few matches it is quicker to count each one's place.
+        var places = result.Matches.Count > 4 ? await PlacesAsync(window, hwnd, deadline, cancellationToken).ConfigureAwait(false) : [];
+        foreach (var kept in result.Matches)
         {
-            var path = await UiaCall.Run(() => IndexPathOf(hwnd, elements[m.Identity]), deadline, cancellationToken).ConfigureAwait(false);
+            var (el, f) = elements[kept.Identity];
+            var m = search.Properties is { Count: > 0 } wanted ? kept with { Properties = await ReadPropertiesAsync(el, f, wanted, deadline, cancellationToken).ConfigureAwait(false) } : kept;
+            var path = f.RuntimeId is { IsKnown: true, Value: { } id } && places.TryGetValue(id, out var place) && place is not null
+                ? Evidence<string?>.Known(place) : await UiaCall.Run(() => IndexPathOf(hwnd, el), deadline, cancellationToken).ConfigureAwait(false);
             withPaths.Add(path is { IsKnown: true, Value: { } p } ? m with { Identity = WithPath(m.Identity, p) } : m);
         }
         return result with { Matches = withPaths };

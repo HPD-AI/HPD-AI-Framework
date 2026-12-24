@@ -81,15 +81,15 @@ internal static class UiaProperties
     internal static readonly HashSet<string> NoDefault = new(StringComparer.Ordinal)
         { "IsDataValidForForm", "IsRequiredForForm", "HeadingLevel", "IsDialog", "FullDescription", "HelpText" };
 
-    /// <summary>One cache request with every property above, for the element only, with full references.</summary>
-    public static IUIAutomationCacheRequest CreateCacheRequest(IUIAutomation automation)
+    /// <summary>One cache request with every property above, with full references.</summary>
+    public static IUIAutomationCacheRequest CreateCacheRequest(IUIAutomation automation, TreeScope scope = TreeScope.TreeScope_Element)
     {
         var cache = automation.CreateCacheRequest();
         foreach (var (_, id) in Read) cache.AddProperty(id);
         foreach (var (_, id) in Patterns) cache.AddProperty(id);
         cache.AddProperty(UIA_PROPERTY_ID.UIA_RuntimeIdPropertyId);
         cache.AddProperty(UIA_PROPERTY_ID.UIA_BoundingRectanglePropertyId);
-        cache.put_TreeScope(TreeScope.TreeScope_Element);
+        cache.put_TreeScope(scope);
         cache.put_AutomationElementMode(AutomationElementMode.AutomationElementMode_Full);
         return cache;
     }
@@ -114,7 +114,11 @@ internal static class UiaProperties
     };
 
     /// <summary>The control type name as the rules use it (<c>UIA_ButtonControlTypeId</c> -> <c>Button</c>).</summary>
-    public static string ControlTypeName(int id)
+    public static string ControlTypeName(int id) => ControlTypes.GetOrAdd(id, NameOf);
+
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<int, string> ControlTypes = new();
+
+    private static string NameOf(int id)
     {
         var name = ((UIA_CONTROLTYPE_ID)id).ToString();
         return name.StartsWith("UIA_", StringComparison.Ordinal) && name.EndsWith("ControlTypeId", StringComparison.Ordinal)
@@ -130,9 +134,20 @@ internal static class UiaProperties
 [SupportedOSPlatform("windows10.0")]
 internal sealed class UiaNodeFacts : INativeFacts
 {
-    private readonly Dictionary<string, Evidence<string>> _props;
+    /// <summary>Where each property read stands in <see cref="_props"/>, and what it says on an element without its pattern.</summary>
+    private static readonly (string? Owner, Evidence<string> Without, bool NoDefault)[] About = [.. UiaProperties.Read.Select(p =>
+        (UiaProperties.OwnerPattern(p.Name), Evidence<string>.Absent($"no {UiaProperties.OwnerPattern(p.Name)} pattern"), UiaProperties.NoDefault.Contains(p.Name)))];
+    private static readonly Dictionary<string, int> At = UiaProperties.Read.Select((p, i) => (p.Name, i)).ToDictionary(p => p.Name, p => p.i, StringComparer.Ordinal);
+
+    /// <summary>The pattern sets met so far: elements of a kind have the same.</summary>
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<ulong, Evidence<HashSet<string>>> PatternSets = new();
+
+    private readonly Evidence<string>[] _props;
 
     internal UiaNodeFacts(Dictionary<string, Evidence<string>> props, Evidence<HashSet<string>> patterns, Evidence<string> runtimeId, Evidence<Rect> bounds, Role? parentRole)
+        : this([.. UiaProperties.Read.Select(p => props.TryGetValue(p.Name, out var e) ? e : NotRead)], patterns, runtimeId, bounds, parentRole) { }
+
+    private UiaNodeFacts(Evidence<string>[] props, Evidence<HashSet<string>> patterns, Evidence<string> runtimeId, Evidence<Rect> bounds, Role? parentRole)
     {
         _props = props;
         Patterns = patterns;
@@ -154,9 +169,11 @@ internal sealed class UiaNodeFacts : INativeFacts
     public Evidence<string> Name => Prop("Name");
     public Evidence<string> Description => Prop("FullDescription") is { IsKnown: true, Value.Length: > 0 } d ? d : Prop("HelpText");
     public Evidence<string> AutomationId => Prop("AutomationId");
-    public IReadOnlyDictionary<string, Evidence<string>> Properties => _props;
+    /// <summary>Every property read, by name in ordinal order.</summary>
+    public IEnumerable<(string Name, Evidence<string> Value)> Properties => UiaProperties.Read.Select((p, i) => (p.Name, _props[i]));
 
-    public Evidence<string> Prop(string name) => _props.TryGetValue(name, out var e) ? e : Evidence<string>.Unknown("not read by this backend");
+    private static Evidence<string> NotRead => Evidence<string>.Unknown("not read by this backend");
+    public Evidence<string> Prop(string name) => At.TryGetValue(name, out var i) ? _props[i] : NotRead;
     public bool Has(string pattern) => Patterns.IsKnown && Patterns.Value!.Contains(pattern);
     public bool Is(string property, string value) => Prop(property) is { IsKnown: true } e && string.Equals(e.Value, value, StringComparison.OrdinalIgnoreCase);
     public Evidence<double> Number(string property) => Prop(property) is { IsKnown: true } e
@@ -176,35 +193,34 @@ internal sealed class UiaNodeFacts : INativeFacts
     /// <summary>Reads every cached value of an element built with <see cref="UiaProperties.CreateCacheRequest"/>. Runs in-process.</summary>
     public static UiaNodeFacts FromCache(IUIAutomationElement el, Role? parentRole)
     {
-        Evidence<HashSet<string>> patterns;
-        var set = new HashSet<string>(StringComparer.Ordinal);
+        ulong has = 0;
         string? failed = null;
-        foreach (var (pattern, id) in UiaProperties.Patterns)
+        for (var i = 0; i < UiaProperties.Patterns.Length; i++)
         {
-            var e = Cached(el, id, v => UiaProperties.Render(pattern, ref v));
-            if (e.IsKnown && e.Value == "true") set.Add(pattern);
+            var (pattern, id) = UiaProperties.Patterns[i];
+            var e = Cached(el, id, pattern);
+            if (e.IsKnown && e.Value == "true") has |= 1UL << i;
             else if (e.IsUnknown) failed ??= $"Is{pattern}PatternAvailable: {e.Reason}";
         }
-        patterns = failed is null ? Evidence<HashSet<string>>.Known(set) : Evidence<HashSet<string>>.Unknown(failed);
+        var known = PatternSets.GetOrAdd(has, static bits => Evidence<HashSet<string>>.Known(UiaProperties.Patterns.Where((_, i) => (bits >> i & 1) != 0).Select(p => p.Name).ToHashSet(StringComparer.Ordinal)));
+        var set = known.Value!;
+        var patterns = failed is null ? known : Evidence<HashSet<string>>.Unknown(failed);
 
-        var props = new Dictionary<string, Evidence<string>>(StringComparer.Ordinal);
-        foreach (var (name, id) in UiaProperties.Read)
+        var props = new Evidence<string>[UiaProperties.Read.Length];
+        for (var i = 0; i < props.Length; i++)
         {
-            if (UiaProperties.OwnerPattern(name) is { } owner && !(patterns.IsKnown && set.Contains(owner)))
-            {
-                props[name] = patterns.IsKnown ? Evidence<string>.Absent($"no {owner} pattern") : Evidence<string>.Unknown(patterns.Reason);
-                continue;
-            }
-            props[name] = Cached(el, id, v => UiaProperties.Render(name, ref v), ignoreDefault: UiaProperties.NoDefault.Contains(name));
+            var (owner, without, noDefault) = About[i];
+            if (owner is not null && !(patterns.IsKnown && set.Contains(owner))) props[i] = patterns.IsKnown ? without : Evidence<string>.Unknown(patterns.Reason);
+            else props[i] = Cached(el, UiaProperties.Read[i].Id, UiaProperties.Read[i].Name, noDefault);
         }
 
         // A cell with no selection of its own to ask: it is selected when the cursor is on it, or when its table interface says so.
-        if (set.Contains("GridItem") && !set.Contains("SelectionItem") && set.Contains("LegacyIAccessible") && props["FrameworkId"].Value != "WinForm"
-            && props["LegacyIAccessibleState"] is { IsKnown: true } said && long.TryParse(said.Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var state))
+        if (set.Contains("GridItem") && !set.Contains("SelectionItem") && set.Contains("LegacyIAccessible") && props[At["FrameworkId"]].Value != "WinForm"
+            && props[At["LegacyIAccessibleState"]] is { IsKnown: true } said && long.TryParse(said.Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var state))
         {
             const long Selected = 0x2, Focused = 0x4; // STATE_SYSTEM_SELECTED, STATE_SYSTEM_FOCUSED (oleacc.h)
             if ((state & Selected) == 0 && ((state & Focused) != 0 || BridgedCell.Selected(el) is true))
-                props["LegacyIAccessibleState"] = Evidence<string>.Known((state | Selected).ToString(CultureInfo.InvariantCulture));
+                props[At["LegacyIAccessibleState"]] = Evidence<string>.Known((state | Selected).ToString(CultureInfo.InvariantCulture));
         }
 
         Evidence<Rect> bounds;
@@ -219,15 +235,18 @@ internal sealed class UiaNodeFacts : INativeFacts
         return new UiaNodeFacts(props, patterns, CachedRuntimeId(el), bounds, parentRole);
     }
 
-    public static Evidence<string> CachedRuntimeId(IUIAutomationElement el) => Cached(el, UIA_PROPERTY_ID.UIA_RuntimeIdPropertyId, RuntimeIdString);
+    public static Evidence<string> CachedRuntimeId(IUIAutomationElement el) => Cached(el, UIA_PROPERTY_ID.UIA_RuntimeIdPropertyId, null);
 
-    private static Evidence<string> Cached(IUIAutomationElement el, UIA_PROPERTY_ID id, Func<ComVariant, Evidence<string>> render, bool ignoreDefault = false)
+    /// <summary>The value, of an element read by a request that asks for it.</summary>
+    public static Evidence<string> CachedValue(IUIAutomationElement el) => Cached(el, UIA_PROPERTY_ID.UIA_ValueValuePropertyId, "ValueValue");
+
+    private static Evidence<string> Cached(IUIAutomationElement el, UIA_PROPERTY_ID id, string? name, bool ignoreDefault = false)
     {
         ComVariant v = default;
         try
         {
             v = ignoreDefault ? el.GetCachedPropertyValueEx(id, true) : el.GetCachedPropertyValue(id);
-            return render(v);
+            return name is null ? RuntimeIdString(v) : UiaProperties.Render(name, ref v);
         }
         catch (Exception e)
         {

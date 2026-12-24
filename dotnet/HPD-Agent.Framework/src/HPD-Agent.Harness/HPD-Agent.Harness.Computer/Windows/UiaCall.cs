@@ -36,6 +36,13 @@ internal static class UiaCall
         }
     }
 
+    /// <summary>A call that stays in this process: a cached answer.</summary>
+    public static Evidence<T> Now<T>(Func<T> call)
+    {
+        try { return Evidence<T>.Known(call()); }
+        catch (Exception e) { return Classify<T>(e.HResult); }
+    }
+
     /// <summary>How an HRESULT reads as evidence comes from the spec (errors.uia); unlisted is Unknown.</summary>
     internal static Evidence<T> Classify<T>(int hresult) =>
         Evidence.FromNativeError<T>(NativeErrors.Uia(unchecked((uint)hresult)), $"HRESULT 0x{unchecked((uint)hresult):X8}");
