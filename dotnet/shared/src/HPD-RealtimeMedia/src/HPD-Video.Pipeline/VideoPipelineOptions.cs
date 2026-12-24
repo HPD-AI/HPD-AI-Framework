@@ -38,13 +38,24 @@ public sealed record VideoPlayout
 }
 
 /// <summary>
-/// Configures a <see cref="VideoPipeline"/>: the video concerns of one video section. What belongs to the transport (the
+/// Configures a <see cref="VideoPipeline"/>: the video concerns of one video section. At least one of <see cref="Sender"/>
+/// and <see cref="Receiver"/> is needed; a direction without its own is not there. What belongs to the transport (the
 /// path, keying, SSRCs, RTCP and repair) is configured on the <see cref="RtpTransport"/>.
 /// </summary>
 public sealed class VideoPipelineOptions
 {
     /// <summary>
-    /// Gets the receiver the pipeline reads video from. It needs the codecs of <see cref="MediaMap"/> negotiated
+    /// Gets the sender the pipeline sends video on, or null to send none. It needs the send format of <see cref="MediaMap"/>
+    /// negotiated (<see cref="RtpTransport.Apply"/>). The pipeline sets its clock, its observer and its allocation
+    /// parameters, and does not remove it from its transport.
+    /// </summary>
+    public RtpSender? Sender { get; init; }
+
+    /// <summary>Gets how the pipeline sends; not read when <see cref="Sender"/> is null.</summary>
+    public VideoSendOptions Send { get; init; } = new();
+
+    /// <summary>
+    /// Gets the receiver the pipeline reads video from, or null to receive none. It needs the codecs of <see cref="MediaMap"/> negotiated
     /// (<see cref="RtpTransport.Apply"/>). The pipeline is its only reader, sets its
     /// <see cref="RtpReceiver.RepairHorizon"/>, and does not remove it from its transport.
     /// </summary>
@@ -53,7 +64,7 @@ public sealed class VideoPipelineOptions
     /// <summary>Gets the negotiated video media map.</summary>
     public required RtpVideoMediaMap MediaMap { get; init; }
 
-    /// <summary>Gets the codec factory that creates the decoders.</summary>
+    /// <summary>Gets the codec factory that creates the encoders and the decoders.</summary>
     public required IVideoCodecFactory Codecs { get; init; }
 
     /// <summary>
@@ -88,19 +99,36 @@ public sealed class VideoPipelineOptions
     {
         ArgumentNullException.ThrowIfNull(MediaMap, "options.MediaMap");
         ArgumentNullException.ThrowIfNull(Codecs, "options.Codecs");
-        ArgumentNullException.ThrowIfNull(Playout, "options.Playout");
         ArgumentNullException.ThrowIfNull(TimeProvider, "options.TimeProvider");
-        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(InboundFrameCapacity, "options.InboundFrameCapacity");
-        ArgumentOutOfRangeException.ThrowIfLessThan(Playout.MinDelay, TimeSpan.Zero, "options.Playout.MinDelay");
-        ArgumentOutOfRangeException.ThrowIfLessThan(Playout.MaxDelay, Playout.MinDelay, "options.Playout.MaxDelay");
+        if (Sender is null && Receiver is null)
+        {
+            throw new ArgumentException("The pipeline needs a sender, a receiver or both.", "options.Sender");
+        }
+
+        if (Sender is not null)
+        {
+            if (Sender.Kind != RtpMediaKind.Video)
+            {
+                throw new ArgumentException("A video pipeline sends on a video sender.", "options.Sender");
+            }
+
+            ArgumentNullException.ThrowIfNull(Send, "options.Send");
+            Send.Validate();
+        }
+
         if (Receiver is null)
         {
-            throw new ArgumentException("The pipeline needs a receiver.", "options.Receiver");
+            return;
         }
 
         if (Receiver.Kind != RtpMediaKind.Video)
         {
             throw new ArgumentException("A video pipeline reads a video receiver.", "options.Receiver");
         }
+
+        ArgumentNullException.ThrowIfNull(Playout, "options.Playout");
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(InboundFrameCapacity, "options.InboundFrameCapacity");
+        ArgumentOutOfRangeException.ThrowIfLessThan(Playout.MinDelay, TimeSpan.Zero, "options.Playout.MinDelay");
+        ArgumentOutOfRangeException.ThrowIfLessThan(Playout.MaxDelay, Playout.MinDelay, "options.Playout.MaxDelay");
     }
 }

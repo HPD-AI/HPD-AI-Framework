@@ -12,7 +12,7 @@ namespace HPD.Video.Pipeline.Tests;
 public sealed class PipelineTests
 {
     private static long Requests(PipelineKit kit, VideoKeyFrameRequestReason reason) =>
-        kit.Pipeline.Statistics.GetKeyFrameRequests(reason);
+        kit.Pipeline.Statistics.Receive!.GetKeyFrameRequests(reason);
 
     private static void OnKeyFrames(PipelineKit kit, VideoCodecStatus status) =>
         kit.Decoder.OnDecode = (_, key, _) => key ? status : VideoCodecStatus.Success;
@@ -138,7 +138,7 @@ public sealed class PipelineTests
         Assert.InRange(peer.Requests[1] - peer.Requests[0], 199, 202);
         Assert.Equal(1, kit.Logs.Count(7204));
         Assert.Equal(1, kit.Logs.Count(7205));
-        Assert.Equal(2, kit.Pipeline.Statistics.KeyFramesDecoded);
+        Assert.Equal(2, kit.Pipeline.Statistics.Receive!.KeyFramesDecoded);
     }
 
     [Fact]
@@ -214,7 +214,7 @@ public sealed class PipelineTests
         peer.RunUntil(31_000);
 
         Assert.True(kit.PictureLossIndications > asked);
-        Assert.True(kit.Pipeline.Statistics.KeyFramesDecoded > 0);
+        Assert.True(kit.Pipeline.Statistics.Receive!.KeyFramesDecoded > 0);
         Assert.Equal(1, kit.Logs.Count(7205));
     }
 
@@ -234,7 +234,7 @@ public sealed class PipelineTests
         // A decodable one ends it, and the interval starts over.
         kit.Decoder.OnDecode = null;
         peer.RunUntil(135_000);
-        Assert.True(kit.Pipeline.Statistics.KeyFramesDecoded > 0);
+        Assert.True(kit.Pipeline.Statistics.Receive!.KeyFramesDecoded > 0);
     }
 
     [Fact]
@@ -261,7 +261,7 @@ public sealed class PipelineTests
 
         Assert.Empty(peer.Requests);
         Assert.Equal(1, kit.Logs.Count(7206));
-        Assert.Equal(0, kit.Pipeline.Statistics.KeyFrameRequests);
+        Assert.Equal(0, kit.Pipeline.Statistics.Receive!.KeyFrameRequests);
     }
 
     [Fact]
@@ -311,14 +311,17 @@ public sealed class PipelineTests
     [Fact]
     public void RepairThatTheTransportGivesUpIsAskedForAKeyFrame()
     {
-        using PipelineKit kit = PipelineKit.Create();
+        // The transport says it from the thread pool, which could be before the pipeline has seen the packet after the
+        // jump, and that packet's own reason would then be the newer one. So a handler ahead of the pipeline's holds it.
+        using var seen = new ManualResetEventSlim();
+        using var told = new ManualResetEventSlim();
+        using PipelineKit kit = PipelineKit.Create(configure: kit => kit.Receiver.KeyFrameNeeded += _ => seen.Wait(TimeSpan.FromSeconds(20)));
         var peer = new Vp8Peer(kit) { Answers = false };
         peer.RunUntil(100);
-        // The transport says it from the thread pool. The pipeline subscribed first, so it was told by the time this is.
-        using var told = new ManualResetEventSlim();
-        kit.Receiver.KeyFrameNeeded += _ => told.Set();
+        kit.Receiver.KeyFrameNeeded += _ => told.Set();         // after the pipeline's
         peer.NextSequence += 20_000;
         peer.RunUntil(200);
+        seen.Set();
         Assert.True(told.Wait(TimeSpan.FromSeconds(20)), "The transport did not give up.");
 
         // The jump empties the buffer too, which is asked for at once; the next request carries the newest reason, and goes
@@ -336,7 +339,7 @@ public sealed class PipelineTests
         peer.RunUntil(200);
         OnKeyFrames(kit, VideoCodecStatus.InvalidInput);
         peer.RunUntil(1000);
-        Assert.Equal(1, kit.Decoder.Calls - kit.Pipeline.Statistics.FramesDecoded);
+        Assert.Equal(1, kit.Decoder.Calls - kit.Pipeline.Statistics.Receive!.FramesDecoded);
         long asked = kit.Receiver.Statistics.NacksSent;
         Assert.True(asked > 0);
         peer.RunUntil(2500);
@@ -373,7 +376,7 @@ public sealed class PipelineTests
         long asked = kit.Receiver.Statistics.NacksSent;
         kit.RunUntil(2500);
 
-        Assert.Equal(2, kit.Pipeline.Statistics.FramesDecoded);
+        Assert.Equal(2, kit.Pipeline.Statistics.Receive!.FramesDecoded);
         Assert.Equal(asked, kit.Receiver.Statistics.NacksSent);
     }
 
@@ -402,7 +405,7 @@ public sealed class PipelineTests
         using PipelineKit kit = PipelineKit.Create(roundTrip: 100);
         var peer = new Vp8Peer(kit) { Delay = 50, Lost = static sequence => sequence == 1003 };
         peer.RunUntil(1000);
-        Assert.Equal(2, kit.Pipeline.Statistics.KeyFramesDecoded);
+        Assert.Equal(2, kit.Pipeline.Statistics.Receive!.KeyFramesDecoded);
         long asked = kit.Receiver.Statistics.NacksSent;
         Assert.True(asked > 0);
         peer.RunUntil(3000);
@@ -501,7 +504,7 @@ public sealed class PipelineTests
         double p95 = off[(int)(off.Length * 0.95)];
         Assert.True(p95 <= 10, $"Delivery intervals are {p95:F1} ms off at the 95th percentile.");
         Assert.True(kit.Sink.Count >= peer.Sent - 40, $"{kit.Sink.Count} of {peer.Sent}.");
-        VideoPipelineStatistics statistics = kit.Pipeline.Statistics;
+        VideoReceiveStatistics statistics = kit.Pipeline.Statistics.Receive!;
         Assert.InRange((statistics.JitterBufferTargetDelay / statistics.JitterBufferEmittedCount).TotalMilliseconds, 50, 110);
     }
 
@@ -522,7 +525,7 @@ public sealed class PipelineTests
         peer.RunUntil(held + 3000);
         peer.RunUntil(held + 4000, sending: false);
 
-        VideoPipelineStatistics statistics = kit.Pipeline.Statistics;
+        VideoReceiveStatistics statistics = kit.Pipeline.Statistics.Receive!;
         Assert.Equal(statistics.FramesReceived, statistics.FramesDecoded);
         Assert.InRange(statistics.FramesDecoded - statistics.FramesRendered, 10, 30);
         Assert.True(kit.Sink.Count > rendered + 40);
@@ -587,7 +590,7 @@ public sealed class PipelineTests
         var peer = new Vp8Peer(kit);
         peer.RunUntil(1000);
 
-        VideoPipelineStatistics statistics = kit.Pipeline.Statistics;
+        VideoReceiveStatistics statistics = kit.Pipeline.Statistics.Receive!;
         Assert.Equal(peer.Sent, statistics.FramesDecoded);
         Assert.Equal(1, statistics.FramesRendered);
         Assert.Equal(peer.Sent - 1, statistics.FramesDropped);
@@ -611,7 +614,7 @@ public sealed class PipelineTests
         Assert.Equal(peer.Sent - 3, kit.Sink.Count);
         Assert.Equal(1, kit.Logs.Count(7211));
         Assert.DoesNotContain(kit.Logs.Entries, static entry => entry.Message.Contains("secret"));
-        Assert.Equal(3, kit.Pipeline.Statistics.FramesDropped);
+        Assert.Equal(3, kit.Pipeline.Statistics.Receive!.FramesDropped);
         Assert.Empty(peer.Requests);
     }
 
@@ -702,7 +705,7 @@ public sealed class PipelineTests
         peer.RunUntil(1500);
 
         Assert.Equal(1, Requests(kit, VideoKeyFrameRequestReason.StreamStart));
-        Assert.True(kit.Pipeline.Statistics.FramesDecoded > 0);
+        Assert.True(kit.Pipeline.Statistics.Receive!.FramesDecoded > 0);
     }
 
     [Theory]
@@ -806,7 +809,7 @@ public sealed class PipelineTests
         peer.RunUntil(3000);
         peer.RunUntil(3100, sending: false);
 
-        VideoPipelineStatistics statistics = kit.Pipeline.Statistics;
+        VideoReceiveStatistics statistics = kit.Pipeline.Statistics.Receive!;
         Assert.Equal(peer.Sent, statistics.FramesReceived);
         Assert.Equal(peer.Sent, statistics.FramesDecoded);
         Assert.Equal(peer.Sent, statistics.FramesRendered);

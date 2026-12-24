@@ -55,24 +55,24 @@ public sealed record VideoSendOptions
     {
         if (!(MaxFrameRate > 0) || double.IsPositiveInfinity(MaxFrameRate))
         {
-            throw new ArgumentOutOfRangeException("options.MaxFrameRate", MaxFrameRate, "The frame rate must be a number above zero.");
+            throw new ArgumentOutOfRangeException("options.Send.MaxFrameRate", MaxFrameRate, "The frame rate must be a number above zero.");
         }
 
         if (!Enum.IsDefined(ContentHint))
         {
-            throw new ArgumentOutOfRangeException("options.ContentHint", ContentHint, "The content hint is not defined.");
+            throw new ArgumentOutOfRangeException("options.Send.ContentHint", ContentHint, "The content hint is not defined.");
         }
 
         if (Degradation is { } degradation && !Enum.IsDefined(degradation))
         {
-            throw new ArgumentOutOfRangeException("options.Degradation", degradation, "The degradation preference is not defined.");
+            throw new ArgumentOutOfRangeException("options.Send.Degradation", degradation, "The degradation preference is not defined.");
         }
 
         if (KeyFrameInterval is <= 0)
         {
-            throw new ArgumentOutOfRangeException("options.KeyFrameInterval", KeyFrameInterval, "The keyframe interval must be above zero.");
+            throw new ArgumentOutOfRangeException("options.Send.KeyFrameInterval", KeyFrameInterval, "The keyframe interval must be above zero.");
         }
 
-        ArgumentOutOfRangeException.ThrowIfLessThanOrEqual(MaxSendQueue, TimeSpan.Zero, "options.MaxSendQueue");
+        ArgumentOutOfRangeException.ThrowIfLessThanOrEqual(MaxSendQueue, TimeSpan.Zero, "options.Send.MaxSendQueue");
     }
 }

@@ -303,7 +303,7 @@ internal sealed class PipelineKit : IDisposable
         while (true)
         {
             long now = Time.GetTimestamp();
-            woken |= Pipeline.TakeWake();
+            woken |= Pipeline.TakeReceiveWake();
             long at = Math.Max(woken ? now : due, busyUntil);
             if (at > target)
             {
@@ -321,7 +321,7 @@ internal sealed class PipelineKit : IDisposable
             MoveTo(at);
             woken = false;
             int calls = Decoder.Calls;
-            due = Pipeline.Receive.Step() ?? long.MaxValue;
+            due = Pipeline.Receive!.Step() ?? long.MaxValue;
             DrainRtcp();
             if (Decoder.Calls != calls)
             {
@@ -366,7 +366,7 @@ internal sealed class PipelineKit : IDisposable
         ValueTask<RtpIncomingPacket?> read = Receiver.ReadAsync();
         Assert.True(read.IsCompleted, "The receiver did not take the packet.");
         using RtpIncomingPacket packet = read.Result!.Value;
-        Pipeline.Receive.OnPacket(packet);
+        Pipeline.Receive!.OnPacket(packet);
     }
 
     /// <summary>Writes one RTP packet into a datagram and returns its length.</summary>

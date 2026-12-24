@@ -70,6 +70,9 @@ internal sealed class VideoCaptureClock
         return true;
     }
 
+    /// <summary>Gets a value indicating whether a timestamp was given to a frame yet.</summary>
+    public bool HasSent => sent;
+
     /// <summary>The timestamp of a source frame sent for the first time.</summary>
     public uint Assign(TimeSpan capture, long now)
     {

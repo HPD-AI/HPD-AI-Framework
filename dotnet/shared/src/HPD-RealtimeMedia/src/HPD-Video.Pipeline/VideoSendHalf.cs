@@ -11,19 +11,23 @@ namespace HPD.Video.Pipeline;
 
 /// <summary>
 /// The sending half of a video pipeline (design section 6): the newest frame wins, it is scaled to what the bitrate carries,
-/// encoded and packetised into the sender. <see cref="Step"/> does the work on the thread that calls it; the sink, the sender's
-/// callbacks and <see cref="Update"/> may be called from any thread. The lock is held only for state, never while encoding or
-/// calling the transport.
+/// encoded and packetised into the sender. <see cref="Step"/> does the work on the thread that calls it; the writes, the
+/// sender's callbacks and <see cref="Update"/> may be called from any thread. The state's lock is never held while encoding
+/// or calling the transport; a second lock is held over each <see cref="RtpSender.Send"/>, so that none follows
+/// <see cref="Stop"/>.
 /// </summary>
-internal sealed partial class VideoSendHalf : IVideoSink, IVideoPipelineStep, IRtpSenderClock, IRtpSenderObserver
+internal sealed partial class VideoSendHalf : IVideoFrameSink, IOwnedVideoFrameSink, IVideoPipelineStep, IRtpSenderClock, IRtpSenderObserver
 {
     private readonly Lock gate = new();
+    private readonly Lock sending = new();
     private readonly RtpSender sender;
     private readonly IVideoCodecFactory codecs;
     private readonly VideoSendOptions options;
     private readonly TimeProvider time;
     private readonly ILogger logger;
     private readonly Action wake;
+    private readonly VideoPipelineMetrics metrics;
+    private readonly bool stepped;
     private readonly Func<EncodedVideoFormat, IRtpVideoPacketizer> packetizers;
     private readonly long startedAt;
     private readonly VideoCaptureClock clock;
@@ -48,9 +52,10 @@ internal sealed partial class VideoSendHalf : IVideoSink, IVideoPipelineStep, IR
 
     private RtpVideoMediaMap? pendingMap;
     private RtpVideoMediaMap map;
-    private bool closed;
-    private bool stepping;
-    private TaskCompletionSource? stopped;
+    // Set under both locks, so either one is enough to read it.
+    private volatile bool closed;
+    private bool released;
+    private volatile bool stepping;
 
     public VideoSendHalf(
         RtpSender sender,
@@ -59,7 +64,9 @@ internal sealed partial class VideoSendHalf : IVideoSink, IVideoPipelineStep, IR
         VideoSendOptions options,
         TimeProvider time,
         ILogger logger,
+        VideoPipelineMetrics metrics,
         Action wake,
+        bool stepped,
         Func<EncodedVideoFormat, IRtpVideoPacketizer>? packetizers = null)
     {
         ArgumentNullException.ThrowIfNull(sender);
@@ -68,6 +75,7 @@ internal sealed partial class VideoSendHalf : IVideoSink, IVideoPipelineStep, IR
         ArgumentNullException.ThrowIfNull(options);
         ArgumentNullException.ThrowIfNull(time);
         ArgumentNullException.ThrowIfNull(logger);
+        ArgumentNullException.ThrowIfNull(metrics);
         ArgumentNullException.ThrowIfNull(wake);
         options.Validate();
         if (sender.Kind != RtpMediaKind.Video)
@@ -82,6 +90,8 @@ internal sealed partial class VideoSendHalf : IVideoSink, IVideoPipelineStep, IR
         this.time = time;
         this.logger = logger;
         this.wake = wake;
+        this.metrics = metrics;
+        this.stepped = stepped;
         this.packetizers = packetizers ?? CreatePacketizer;
         startedAt = time.GetTimestamp();
         clock = new VideoCaptureClock(time, unchecked((uint)RandomNumberGenerator.GetInt32(int.MinValue, int.MaxValue)));
@@ -92,6 +102,12 @@ internal sealed partial class VideoSendHalf : IVideoSink, IVideoPipelineStep, IR
         sender.SetClock(this);
         sender.SetObserver(this);
     }
+
+    /// <summary>Gets a value indicating whether <see cref="Step"/> is running.</summary>
+    public bool IsStepping => stepping;
+
+    /// <summary>Gets a value indicating whether <see cref="Stop"/> was called.</summary>
+    public bool IsStopped => closed;
 
     /// <summary>Gets a value indicating whether the allocator gave the sender nothing: rendering is wasted work.</summary>
     public bool IsSendPaused => sender.Allocation is { Paused: true };
@@ -104,11 +120,9 @@ internal sealed partial class VideoSendHalf : IVideoSink, IVideoPipelineStep, IR
             long now = time.GetTimestamp();
             lock (gate)
             {
-                VideoSendStatistics current = statistics with
-                {
-                    QualityLimitationReason = limitation,
-                };
-                return AddLimitationTime(current, limitation, time.GetElapsedTime(limitationSince, now));
+                VideoSendStatistics current = statistics with { QualityLimitationReason = limitation };
+                AddLimitationTime(current, limitation, time.GetElapsedTime(limitationSince, now));
+                return current;
             }
         }
     }
@@ -208,6 +222,7 @@ internal sealed partial class VideoSendHalf : IVideoSink, IVideoPipelineStep, IR
             KeyFrameRequestsReceived++;
         }
 
+        metrics.KeyFrameRequestReceived(request.Kind == RtpKeyFrameRequestKind.FullIntraRequest);
         wake();
     }
 
@@ -216,37 +231,57 @@ internal sealed partial class VideoSendHalf : IVideoSink, IVideoPipelineStep, IR
     /// <summary>Gets the keyframe requests the sender has passed on.</summary>
     internal long KeyFrameRequestsReceived { get; private set; }
 
-    /// <summary>Ends sending: later writes are refused, and the encoder and the frames are released once no step runs.</summary>
-    public async ValueTask DisposeAsync()
+    /// <summary>
+    /// Ends sending, for good: later writes are refused, the sender has no observer and no clock of this any more, and no
+    /// <see cref="RtpSender.Send"/> follows the return. It may be called from any thread, more than once.
+    /// </summary>
+    public void Stop()
     {
-        Task wait = Task.CompletedTask;
+        lock (sending)
+        {
+            lock (gate)
+            {
+                if (closed)
+                {
+                    return;
+                }
+
+                closed = true;
+            }
+
+            sender.SetObserver(null);
+            sender.SetClock(null);
+        }
+    }
+
+    /// <summary>
+    /// Releases the frames and the encoder. It runs on the stepping thread after its last step, or where no step can run any
+    /// more, after <see cref="Stop"/>.
+    /// </summary>
+    public void Close()
+    {
+        OwnedVideoFrame? waiting;
+        long captured;
+        long sent;
         lock (gate)
         {
-            if (closed)
+            if (released)
             {
                 return;
             }
 
-            closed = true;
-            if (stepping)
-            {
-                stopped = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-                wait = stopped.Task;
-            }
+            released = true;
+            waiting = kept;
+            kept = null;
+            captured = statistics.FramesCaptured;
+            sent = statistics.FramesSent;
         }
 
-        sender.SetObserver(null);
-        sender.SetClock(null);
-        await wait.ConfigureAwait(false);
-        kept?.Dispose();
-        kept = null;
+        waiting?.Dispose();
         preparer.Dispose();
         copies.Dispose();
-        if (encoder is { } last)
-        {
-            encoder = null;
-            await last.DisposeAsync().ConfigureAwait(false);
-        }
+        VideoPipelineLog.SendStopped(logger, captured, sent);
+        ReleaseEncoder();
     }
 
     private static IRtpVideoPacketizer CreatePacketizer(EncodedVideoFormat format) => format.Encoding == VideoEncoding.Vp8
@@ -265,6 +300,7 @@ internal sealed partial class VideoSendHalf : IVideoSink, IVideoPipelineStep, IR
     private bool Accept(in OwnedVideoFrame frame)
     {
         OwnedVideoFrame? dropped;
+        bool skipped = false;
         long now = time.GetTimestamp();
         TimeSpan capture = frame.Frame.CaptureTime ?? time.GetElapsedTime(startedAt, now);
         lock (gate)
@@ -274,10 +310,11 @@ internal sealed partial class VideoSendHalf : IVideoSink, IVideoPipelineStep, IR
                 return false;
             }
 
-            statistics = statistics with { FramesCaptured = statistics.FramesCaptured + 1 };
+            statistics.FramesCaptured++;
             if (!clock.TryAccept(capture, now, out bool restarted))
             {
-                statistics = statistics with { FramesSkippedTimestamp = statistics.FramesSkippedTimestamp + 1 };
+                statistics.FramesSkippedTimestamp++;
+                skipped = true;
                 dropped = frame;
             }
             else
@@ -294,9 +331,15 @@ internal sealed partial class VideoSendHalf : IVideoSink, IVideoPipelineStep, IR
                 dropped = kept;
                 if (fresh && kept is not null)
                 {
-                    statistics = paused
-                        ? statistics with { FramesSkippedPaused = statistics.FramesSkippedPaused + 1 }
-                        : statistics with { FramesSkippedReplaced = statistics.FramesSkippedReplaced + 1 };
+                    skipped = true;
+                    if (paused)
+                    {
+                        statistics.FramesSkippedPaused++;
+                    }
+                    else
+                    {
+                        statistics.FramesSkippedReplaced++;
+                    }
                 }
 
                 kept = frame;
@@ -306,6 +349,12 @@ internal sealed partial class VideoSendHalf : IVideoSink, IVideoPipelineStep, IR
                 admitted = false;
                 sourceAt = now;
             }
+        }
+
+        metrics.FrameCaptured();
+        if (skipped)
+        {
+            metrics.SendDropped();
         }
 
         dropped?.Dispose();

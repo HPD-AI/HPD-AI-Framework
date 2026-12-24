@@ -94,7 +94,7 @@ internal sealed class VideoReceiveHalf : IVideoPipelineStep
     private long emitted;
     private int width;
     private int height;
-    private readonly long[] requests = new long[VideoPipelineStatistics.ReasonCount];
+    private readonly long[] requests = new long[VideoReceiveStatistics.ReasonCount];
     private readonly long[] frameDurations = new long[FreezeFrames];
     private long frameDurationSum;
     private long frameDurationCount;
@@ -412,11 +412,11 @@ internal sealed class VideoReceiveHalf : IVideoPipelineStep
         wake();
     }
 
-    public VideoPipelineStatistics Statistics()
+    public VideoReceiveStatistics Statistics()
     {
         lock (gate)
         {
-            return new VideoPipelineStatistics
+            return new VideoReceiveStatistics
             {
                 FramesReceived = framesReceived,
                 FramesDecoded = framesDecoded,

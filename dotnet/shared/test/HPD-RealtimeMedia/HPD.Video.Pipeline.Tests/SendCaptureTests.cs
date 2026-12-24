@@ -295,7 +295,8 @@ public sealed class SendCaptureTests
         Assert.Throws<ObjectDisposedException>(() => _ = first.Lease.Memory);
         Assert.Equal(11, rig.Codecs.Inputs[0].FirstSample);
 
-        await rig.Half.DisposeAsync();
+        rig.Half.Stop();
+        rig.Half.Close();
         Assert.Throws<ObjectDisposedException>(() => _ = second.Lease.Memory);
         OwnedVideoFrame third = pool.Rent(format);
         Assert.False(rig.Half.TryWrite(third));

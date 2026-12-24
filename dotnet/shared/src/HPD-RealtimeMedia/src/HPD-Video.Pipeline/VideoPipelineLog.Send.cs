@@ -32,6 +32,17 @@ internal static partial class VideoPipelineLog
         Message = "A {Width}x{Height} video frame is too small to encode; such frames are dropped.")]
     public static partial void SourceTooSmall(ILogger logger, int width, int height);
 
+    [LoggerMessage(EventId = 7258, EventName = "VideoSendStarted", Level = LogLevel.Debug, Message = "Video sending started.")]
+    public static partial void SendStarted(ILogger logger);
+
+    [LoggerMessage(EventId = 7259, EventName = "VideoSendStopped", Level = LogLevel.Debug,
+        Message = "Video sending stopped: {FramesCaptured} frames written, {FramesSent} sent.")]
+    public static partial void SendStopped(ILogger logger, long framesCaptured, long framesSent);
+
+    [LoggerMessage(EventId = 7260, EventName = "VideoSendFailed", Level = LogLevel.Error,
+        Message = "Video pipeline: sending failed with {ExceptionType}.")]
+    public static partial void SendFailed(ILogger logger, string exceptionType);
+
     [LoggerMessage(EventId = 7256, EventName = "VideoFrameNotSent", Level = LogLevel.Debug,
         Message = "An encoded video frame was not sent whole; a keyframe follows.")]
     public static partial void FrameNotSent(ILogger logger);

@@ -5,7 +5,7 @@
     <AssemblyName>HPD.Video.Pipeline</AssemblyName>
     <IsPackable>false</IsPackable>
     <PackageId>HPD-Video.Pipeline</PackageId>
-    <Description>The video pipeline of HPD realtime media: receiving the video of a negotiated section from RTP, decoding only frames whose references were decoded, and asking for keyframes while the picture needs one.</Description>
+    <Description>The video pipeline of HPD realtime media: sending and receiving the video of a negotiated section over RTP, encoding what the bitrate carries, decoding only frames whose references were decoded, and repairing a lost picture with keyframes.</Description>
     <PackageTags>hpd;video;rtp;vp8;h264;realtime-media</PackageTags>
     <IsAotCompatible>true</IsAotCompatible>
     <EnableTrimAnalyzer>true</EnableTrimAnalyzer>

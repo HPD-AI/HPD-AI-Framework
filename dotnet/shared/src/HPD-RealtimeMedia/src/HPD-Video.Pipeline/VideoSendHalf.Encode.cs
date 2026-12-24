@@ -34,7 +34,7 @@ internal sealed partial class VideoSendHalf : IEncodedVideoFrameSink
     private uint frameTimestamp;
     private TimeSpan? encodeTime;
 
-    private VideoSendStatistics statistics;
+    private readonly VideoSendStatistics statistics = new();
     private VideoQualityLimitationReason limitation;
     private long limitationSince;
 
@@ -52,18 +52,20 @@ internal sealed partial class VideoSendHalf : IEncodedVideoFrameSink
             return;
         }
 
-        if (next.SendFormat != map.SendFormat)
+        bool changed = next.SendFormat != map.SendFormat;
+        map = next;
+        refused = null;
+        if (changed)
         {
-            ReleaseEncoder();
             packetizer = packetizers(next.SendFormat);
             lock (gate)
             {
                 broken = true;
             }
-        }
 
-        map = next;
-        refused = null;
+            // Last, so that an encoder that throws as it goes leaves the new map in force.
+            ReleaseEncoder();
+        }
     }
 
     private void ReleaseEncoder()
@@ -216,16 +218,16 @@ internal sealed partial class VideoSendHalf : IEncodedVideoFrameSink
         uint timestamp;
         lock (gate)
         {
-            timestamp = first || attemptedAt is null ? clock.Assign(capture, now) : clock.AssignRepeat(now);
+            timestamp = first || !clock.HasSent ? clock.Assign(capture, now) : clock.AssignRepeat(now);
         }
 
         double planned = Math.Min(measured, target);
         if (rate != givenBitrate || Math.Abs(planned - givenFrameRate) >= 1)
         {
-            givenBitrate = rate;
-            givenFrameRate = planned;
             layerBitrates[0] = rate;
             encoder!.SetRates(new VideoEncoderRates(layerBitrates, planned));
+            givenBitrate = rate;
+            givenFrameRate = planned;
         }
 
         if (needed)
@@ -286,15 +288,12 @@ internal sealed partial class VideoSendHalf : IEncodedVideoFrameSink
             : VideoQualityLimitationReason.None;
         lock (gate)
         {
-            statistics = statistics with
-            {
-                FrameWidth = wanted.Width,
-                FrameHeight = wanted.Height,
-                TargetBitrate = rate,
-            };
+            statistics.FrameWidth = wanted.Width;
+            statistics.FrameHeight = wanted.Height;
+            statistics.TargetBitrate = rate;
             if (reason != limitation)
             {
-                statistics = AddLimitationTime(statistics, limitation, time.GetElapsedTime(limitationSince, now));
+                AddLimitationTime(statistics, limitation, time.GetElapsedTime(limitationSince, now));
                 limitation = reason;
                 limitationSince = now;
             }
@@ -307,8 +306,10 @@ internal sealed partial class VideoSendHalf : IEncodedVideoFrameSink
     {
         lock (gate)
         {
-            statistics = statistics with { FramesSkippedEncoder = statistics.FramesSkippedEncoder + 1 };
+            statistics.FramesSkippedEncoder++;
         }
+
+        metrics.SendDropped();
 
         return outcome;
     }
@@ -382,18 +383,17 @@ internal sealed partial class VideoSendHalf : IEncodedVideoFrameSink
         long targetBitrate;
         lock (gate)
         {
-            statistics = statistics with
-            {
-                FramesEncoded = statistics.FramesEncoded + 1,
-                KeyFramesEncoded = statistics.KeyFramesEncoded + (key ? 1 : 0),
-                TotalEncodeTime = statistics.TotalEncodeTime + took,
-            };
+            statistics.FramesEncoded++;
+            statistics.KeyFramesEncoded += key ? 1 : 0;
+            statistics.TotalEncodeTime += took;
 
             // A delta of a broken stream refers to something the peer does not have.
             unusable = broken && !key;
             targetBitrate = givenBitrate;
         }
 
+        metrics.FrameEncoded();
+        metrics.Encode(took);
         bool whole = !unusable && TrySend(frame);
         lock (gate)
         {
@@ -404,11 +404,8 @@ internal sealed partial class VideoSendHalf : IEncodedVideoFrameSink
             else
             {
                 bool huge = frame.Data.Length >= 2.5 * targetBitrate / 8 / givenFrameRate;
-                statistics = statistics with
-                {
-                    FramesSent = statistics.FramesSent + 1,
-                    HugeFramesSent = statistics.HugeFramesSent + (huge ? 1 : 0),
-                };
+                statistics.FramesSent++;
+                statistics.HugeFramesSent += huge ? 1 : 0;
 
                 // A queued keyframe answers every request that came while it was encoded.
                 if (key)
@@ -420,8 +417,13 @@ internal sealed partial class VideoSendHalf : IEncodedVideoFrameSink
             }
         }
 
-        if (!whole)
+        if (whole)
         {
+            metrics.FrameSent();
+        }
+        else
+        {
+            metrics.SendDropped();
             VideoPipelineLog.FrameNotSent(logger);
         }
 
@@ -468,9 +470,12 @@ internal sealed partial class VideoSendHalf : IEncodedVideoFrameSink
             };
             try
             {
-                if (sender.Send(packet) != RtpSendResult.Queued)
+                lock (sending)
                 {
-                    return false;
+                    if (closed || sender.Send(packet) != RtpSendResult.Queued)
+                    {
+                        return false;
+                    }
                 }
             }
             catch (Exception exception) when (exception is ArgumentException or InvalidOperationException)
@@ -483,13 +488,24 @@ internal sealed partial class VideoSendHalf : IEncodedVideoFrameSink
         return true;
     }
 
-    private static VideoSendStatistics AddLimitationTime(VideoSendStatistics current, VideoQualityLimitationReason reason, TimeSpan duration) => reason switch
+    private static void AddLimitationTime(VideoSendStatistics into, VideoQualityLimitationReason reason, TimeSpan duration)
     {
-        VideoQualityLimitationReason.Bandwidth => current with { QualityLimitationBandwidthDuration = current.QualityLimitationBandwidthDuration + duration },
-        VideoQualityLimitationReason.Cpu => current with { QualityLimitationCpuDuration = current.QualityLimitationCpuDuration + duration },
-        VideoQualityLimitationReason.Other => current with { QualityLimitationOtherDuration = current.QualityLimitationOtherDuration + duration },
-        _ => current with { QualityLimitationNoneDuration = current.QualityLimitationNoneDuration + duration },
-    };
+        switch (reason)
+        {
+            case VideoQualityLimitationReason.Bandwidth:
+                into.QualityLimitationBandwidthDuration += duration;
+                break;
+            case VideoQualityLimitationReason.Cpu:
+                into.QualityLimitationCpuDuration += duration;
+                break;
+            case VideoQualityLimitationReason.Other:
+                into.QualityLimitationOtherDuration += duration;
+                break;
+            default:
+                into.QualityLimitationNoneDuration += duration;
+                break;
+        }
+    }
 
     private readonly record struct EncoderSetting(
         EncodedVideoFormat Format,

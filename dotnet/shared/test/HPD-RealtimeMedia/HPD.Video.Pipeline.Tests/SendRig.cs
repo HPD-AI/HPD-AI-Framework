@@ -141,7 +141,7 @@ internal sealed class SendRig : IAsyncDisposable
             new HookedPacketizer(
                 format.Encoding == VideoEncoding.Vp8 ? new Vp8RtpPacketizer(0) : new H264RtpPacketizer(format.H264!.Value.Mode),
                 before);
-        rig.Half = new VideoSendHalf(rig.Sender, Map(options), options.Factory ?? rig.Codecs, options.Send, rig.Time, NullLogger.Instance, () => Volatile.Write(ref rig.woken, 1), packetizers);
+        rig.Half = new VideoSendHalf(rig.Sender, Map(options), options.Factory ?? rig.Codecs, options.Send, rig.Time, NullLogger.Instance, VideoPipelineMetrics.Get(null), () => Volatile.Write(ref rig.woken, 1), true, packetizers);
         await rig.RunAsync(50);
         return rig;
     }
@@ -354,7 +354,8 @@ internal sealed class SendRig : IAsyncDisposable
 
     public async ValueTask DisposeAsync()
     {
-        await Half.DisposeAsync();
+        Half.Stop();
+        Half.Close();
         await Transport.DisposeAsync();
     }
 

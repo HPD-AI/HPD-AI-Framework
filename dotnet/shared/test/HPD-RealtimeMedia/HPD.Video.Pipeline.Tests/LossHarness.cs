@@ -161,7 +161,7 @@ internal static class LossHarness
                     keyFrames.Remove(whole.Id);
                 }
 
-                if (kit.Pipeline.Receive.Assembler is { } assembler)
+                if (kit.Pipeline.Receive!.Assembler is { } assembler)
                 {
                     Assert.True(assembler.WaitingFrames <= VideoFrameAssembler.MaxWaitingFrames);
                     Assert.True(assembler.BufferedBytes <= VideoFrameAssembler.MaxWaitingBytes);

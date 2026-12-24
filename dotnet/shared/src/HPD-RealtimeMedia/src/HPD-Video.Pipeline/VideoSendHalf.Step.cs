@@ -46,14 +46,13 @@ internal sealed partial class VideoSendHalf
         }
         finally
         {
-            TaskCompletionSource? end;
-            lock (gate)
-            {
-                stepping = false;
-                end = stopped;
-            }
+            stepping = false;
 
-            end?.SetResult();
+            // Without a thread nobody else closes a half that was stopped from its own step.
+            if (closed && stepped)
+            {
+                Close();
+            }
         }
     }
 
@@ -110,17 +109,20 @@ internal sealed partial class VideoSendHalf
                 return now + Ticks(PausedPoll);
             }
 
-            long due = DueLocked(now);
-            if (due > now)
+            long next = DueLocked(now);
+            if (next > now)
             {
-                return due;
+                return next;
             }
         }
 
         TimeSpan queued = sender.QueuedDuration;
-        OwnedVideoFrame frame;
-        TimeSpan capture;
-        bool first;
+        OwnedVideoFrame frame = default;
+        TimeSpan capture = default;
+        bool first = false;
+        bool taken = false;
+        bool skipped = false;
+        long due;
         lock (gate)
         {
             if (kept is not { } waiting)
@@ -134,7 +136,8 @@ internal sealed partial class VideoSendHalf
                 if (fresh)
                 {
                     fresh = false;
-                    statistics = statistics with { FramesSkippedQueue = statistics.FramesSkippedQueue + 1 };
+                    statistics.FramesSkippedQueue++;
+                    skipped = true;
                     repeatAt = now + Ticks(FirstRepeatAfter);
                 }
                 else
@@ -142,34 +145,47 @@ internal sealed partial class VideoSendHalf
                     // Only the repeat waits: a new frame or a keyframe does not.
                     repeatAt = now + Ticks(Longer(queued - options.MaxSendQueue, QueuedKeyFramePoll));
                 }
-
-                return DueLocked(now);
             }
-
-            if (fresh && !admitted && !TakeAtFrameRateLocked(keptCapture))
+            else if (fresh && !admitted && !TakeAtFrameRateLocked(keptCapture))
             {
                 fresh = false;
-                statistics = statistics with { FramesSkippedFrameRate = statistics.FramesSkippedFrameRate + 1 };
+                statistics.FramesSkippedFrameRate++;
+                skipped = true;
                 repeatAt = now + Ticks(FirstRepeatAfter);
-                return DueLocked(now);
+            }
+            else
+            {
+                admitted = true;
+                frame = waiting;
+                capture = keptCapture;
+                first = fresh;
+                kept = null;
+                fresh = false;
+                taken = true;
             }
 
-            admitted = true;
-            frame = waiting;
-            capture = keptCapture;
-            first = fresh;
-            kept = null;
-            fresh = false;
+            due = DueLocked(now);
         }
 
-        Outcome outcome = Outcome.Unusable;
+        if (!taken)
+        {
+            if (skipped)
+            {
+                metrics.SendDropped();
+            }
+
+            return due;
+        }
+
+        // What stays when the encoding throws, from a call of the application's or of the transport.
+        Outcome outcome = Outcome.Failed;
         try
         {
             outcome = Encode(frame.Frame, first, capture, allocation!.Value, now);
         }
         finally
         {
-            Return(frame, first, outcome);
+            Return(frame, first, outcome, now);
         }
 
         lock (gate)
@@ -200,11 +216,19 @@ internal sealed partial class VideoSendHalf
     }
 
     // A newer frame may have come meanwhile; it takes the place of this one.
-    private void Return(in OwnedVideoFrame frame, bool first, Outcome outcome)
+    private void Return(in OwnedVideoFrame frame, bool first, Outcome outcome, long now)
     {
         bool keep;
         lock (gate)
         {
+            // The peer may have part of it: a keyframe follows, made from this frame if no new one comes.
+            if (outcome == Outcome.Failed)
+            {
+                broken = true;
+                attemptedAt = now;
+                repeatAt = now + Ticks(NextRepeatAfter);
+            }
+
             keep = outcome != Outcome.Unusable && kept is null && !closed;
             if (keep)
             {
@@ -258,5 +282,8 @@ internal sealed partial class VideoSendHalf
 
         /// <summary>The frame cannot be encoded and is not kept.</summary>
         Unusable,
+
+        /// <summary>The step threw; the frame stays.</summary>
+        Failed,
     }
 }

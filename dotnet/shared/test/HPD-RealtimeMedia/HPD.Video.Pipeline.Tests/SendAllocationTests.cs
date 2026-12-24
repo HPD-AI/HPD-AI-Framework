@@ -21,10 +21,10 @@ public sealed class SendAllocationTests(ITestOutputHelper output)
     private static readonly TimeSpan HostResultBatchSettle = TimeSpan.FromSeconds(2);
 
     /// <summary>An encoder that allocates nothing: a keyframe of many packets every half a second or so, small frames between.</summary>
-    private sealed class Encoder : IVideoEncoder, IVideoCodecFactory
+    internal sealed class Encoder(int keySize = 40_000, int deltaSize = 1_500) : IVideoEncoder, IVideoCodecFactory
     {
-        private readonly byte[] key = TestCodec.Vp8(1, [], keyFrame: true, 40_000);
-        private readonly byte[] delta = TestCodec.Vp8(2, [1], keyFrame: false, 1_500);
+        private readonly byte[] key = TestCodec.Vp8(1, [], keyFrame: true, keySize);
+        private readonly byte[] delta = TestCodec.Vp8(2, [1], keyFrame: false, deltaSize);
         private VideoEncoderConfiguration configuration;
         private int count;
 
