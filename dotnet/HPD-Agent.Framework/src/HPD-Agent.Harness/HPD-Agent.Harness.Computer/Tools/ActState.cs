@@ -32,12 +32,20 @@ internal sealed class ActState
     /// </summary>
     public WindowId? Clicked { get; set; }
 
+    /// <summary>The cell editor text was last typed into: a step on another cell ends that edit first.</summary>
+    public CellEdit? Editing { get; set; }
+
     /// <summary>A save its app asked something about, until it is answered.</summary>
     public SaveQuestion? SaveAsked { get; set; }
 
     /// <summary>Called with each app Act opened: it stops with the session.</summary>
     public Action<IProcessInvocationHandle>? Opened { get; init; }
 }
+
+/// <param name="Cell">The cell that is edited.</param>
+/// <param name="At">Its place, when it was named by one: a table can hand out a cell under a new identity.</param>
+/// <param name="Editor">What holds the text until the edit ends.</param>
+internal sealed record CellEdit(ElementIdentity Cell, ActCell? At, ElementIdentity Editor);
 
 /// <param name="Before">The windows that were there before it asked: the question is in one that was not.</param>
 /// <param name="Within">Or in this one, when the question is a part of the document's window.</param>

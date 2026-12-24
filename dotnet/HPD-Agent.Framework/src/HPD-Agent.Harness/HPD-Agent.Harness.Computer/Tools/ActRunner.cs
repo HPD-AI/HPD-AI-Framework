@@ -445,7 +445,7 @@ internal static class ActRunner
             }
 
             // The app is still at work when an input returns: its dialog comes or goes a moment later.
-            emitted |= _clickedField;
+            emitted |= _clickedField | _endedEdit;
             var reacted = emitted && await SettleAsync(ct).ConfigureAwait(false);
             if (_current is { } ended && !_assumed) host.Observed.WorkedIn = _refs.Window(ended);
             ActWindows windows;
@@ -658,6 +658,7 @@ internal static class ActRunner
             var route = AccessibleActionInfo.Token(action);
             var (live, id, fail) = await TargetAsync(step, p, route, ct).ConfigureAwait(false);
             if (fail is not null) return fail;
+            if (await EndOtherEditAsync(step, id!, route).ConfigureAwait(false) is { } editing) return editing;
             Outcome outcome;
             var described = step is ActSelect { Option: not null } or ActSetValue ? await Choices.NodeAsync(host.A11y, id!, deadline, ct).ConfigureAwait(false) : null;
             if (step is ActSelect { Option: { } option })
@@ -846,7 +847,9 @@ internal static class ActRunner
                     return new(DateFields.Parse(step.Text) is { } when && await DateAsync(i!, step.Text, when, ct).ConfigureAwait(false) is { } dated ? dated
                         : Outcome.Refused(RefusalCode.ActionUnsupported, "type", $"This is a date or time field: use setValue. {DateFields.Format} Nothing typed."), ReadbackProof.ValueEquals, _refs.Element(i!), i!.Window);
                 // Input routes deliver to the focused control: the field gets focus first (nothing is sent when it has it).
+                if (await EndOtherEditAsync(step, i!, "type").ConfigureAwait(false) is { } editing) return editing;
                 if (await FocusFirstAsync(l!, i!, "type").ConfigureAwait(false) is { } unfocused) return unfocused;
+                if (await OtherEditorAsync(i!, "type").ConfigureAwait(false) is { } other) return other;
                 (live, id) = (l!, i!);
             }
             else
@@ -869,9 +872,12 @@ internal static class ActRunner
             if (o.Delivery == Delivery.NotDelivered) return new(o, ReadbackProof.ValueEquals, _refs.Element(id), id.Window);
             // Typed text is keystrokes: nothing ends the edit. Committed is decided when focus is seen to leave the field.
             o = o with { Committed = o.Committed ?? CommitState.Unproven };
+            var inEditor = o.Evidence.Any(e => e.Kind == TextTyping.EditorReadback);
+            if (inEditor && await host.A11y.FocusedAsync(deadline, CancellationToken.None).ConfigureAwait(false) is { IsKnown: true, Value.Identity: var editor } && editor.Key != id.Key)
+                host.State.Editing = new(id, step.Cell, editor);
             Typed? typed = null;
             if (o.Typing == TypingOutcome.Confirmed && await Commits.ValueAsync(host.A11y, live, deadline, ct).ConfigureAwait(false) is { IsKnown: true } after)
-                typed = new(id, after.Value!, InEditor: o.Evidence.Any(e => e.Kind == TextTyping.EditorReadback));
+                typed = new(id, after.Value!, InEditor: inEditor);
             return new(o, ReadbackProof.ValueEquals, _refs.Element(id), id.Window) { Typed = typed };
         }
 
@@ -906,7 +912,9 @@ internal static class ActRunner
                 // Keys for a named element: it gets focus first (nothing is sent when it has it already).
                 var (live, id, fail) = await TargetAsync(step, p, "keys", ct).ConfigureAwait(false);
                 if (fail is not null) return fail;
+                if (await EndOtherEditAsync(step, id!, "keys").ConfigureAwait(false) is { } editing) return editing;
                 if (await FocusFirstAsync(live!, id!, "keys").ConfigureAwait(false) is { } unfocused) return unfocused;
+                if (await OtherEditorAsync(id!, "keys").ConfigureAwait(false) is { } other) return other;
                 chord = chord with { Field = id };
                 (window, target) = (id!.Window, _refs.Element(id));
             }
@@ -1361,6 +1369,78 @@ internal static class ActRunner
                     Target: element, Window: id.Window);
             }
         }
+
+        /// <summary>The text that had the keyboard before a step on a cell, when it is not known to be that cell's own editor.</summary>
+        private ElementIdentity? _otherEditor;
+
+        /// <summary>
+        /// Before a step on a cell: an edit this session left open in another cell is ended, its text kept (physical-vocabulary.yaml
+        /// <c>text.cell_editor</c>). An open formula does not give the keyboard up when another cell is given focus: what is typed
+        /// for that cell would go on in the formula. Refused when the edit does not end; null when nothing stands in the way.
+        /// </summary>
+        private async Task<StepRun?> EndOtherEditAsync(ActElementStep step, ElementIdentity id, string route)
+        {
+            _otherEditor = null;
+            if (step is not (ActType or ActKeys) && host.State.Editing is null) return null;
+            var held = await host.A11y.FocusedAsync(deadline, CancellationToken.None).ConfigureAwait(false);
+            if (!held.IsKnown) return null;
+            var editor = held.Value!.Identity;
+            var edit = host.State.Editing;
+            if (edit is not null && edit.Editor.Key != editor.Key) edit = host.State.Editing = null; // it ended meanwhile
+            if (editor.IsWindowOnly || editor.Window != id.Window || editor.Key == id.Key || TypingRules.OpensEditor.Contains(held.Value.Role.Role)) return null;
+            if (await Choices.NodeAsync(host.A11y, id, deadline, CancellationToken.None).ConfigureAwait(false) is not { Role.Role: Role.Cell }) return null;
+            if (edit is null)
+            {
+                _otherEditor = editor;
+                return null;
+            }
+            // Its own editor: input goes on in it, but a replace means the cell's whole content, which the first key replaces in a cell that is not being edited.
+            var own = edit.Cell.Key == id.Key || (step.Cell is { } at && at == edit.At);
+            if (own && step is not ActType { Mode: "replace" }) return null;
+
+            var (key, times) = own ? (TypingRules.DropEditKey, TypingRules.DropEditTimes) : (TypingRules.EndEditKey, 1);
+            for (var n = 0; n < times; n++)
+            {
+                var sent = await host.Input!.SendAsync(new KeyChordInput([], key) { Field = editor }, id.Window, host.Settings.Allowed, deadline, CancellationToken.None).ConfigureAwait(false);
+                if (sent.Delivery == Delivery.NotDelivered) return new(sent, Target: _refs.Element(id), Window: id.Window);
+                _endedEdit = true;
+                _touched.Add(id.Window);
+                var after = await LeavesAsync(editor, Readback.Window / times).ConfigureAwait(false);
+                if (!after.IsKnown || after.Value!.Identity.Key == editor.Key) continue;
+                if (after.Value.Identity.Window != id.Window) break; // the app asks something in another window
+                host.State.Editing = null;
+                return null;
+            }
+            return new(Outcome.Refused(RefusalCode.FocusUnproven, route,
+                $"{_refs.Element(edit.Cell)} was still being edited, and {KeyInfo.Token(key)} did not end it (the app may not take its text, or asks something about it); nothing sent for {_refs.Element(id)}. Correct the text, or press escape to drop it."),
+                Target: _refs.Element(id), Window: id.Window);
+        }
+
+        /// <summary>After a cell was given focus: refused when the text that had the keyboard before still has it, for what is typed would land there.</summary>
+        private async Task<StepRun?> OtherEditorAsync(ElementIdentity id, string route)
+        {
+            if (_otherEditor is not { } editor) return null;
+            _otherEditor = null;
+            var held = await LeavesAsync(editor, Readback.Window / 2).ConfigureAwait(false);
+            if (!held.IsKnown || held.Value!.Identity.Key != editor.Key || await KeyboardFocus.HoldsAsync(host.A11y, id, editor, deadline).ConfigureAwait(false)) return null;
+            return new(Outcome.Refused(RefusalCode.FocusUnproven, route,
+                $"{_refs.Element(editor)} {RoleInfo.Token(held.Value.Role.Role)} keeps the keyboard: a cell is being edited there; nothing sent. Press enter to keep that edit or escape to drop it, or type without a target to go on in it."),
+                Target: _refs.Element(id), Window: id.Window);
+        }
+
+        /// <summary>What has the keyboard once it left an element, or when the time for that is over.</summary>
+        private async Task<Evidence<ObservedNode>> LeavesAsync(ElementIdentity from, TimeSpan within)
+        {
+            var tries = 0;
+            for (var until = DateTimeOffset.UtcNow + within; ; await Task.Delay(Readback.Pause(tries++), CancellationToken.None).ConfigureAwait(false))
+            {
+                var held = await host.A11y.FocusedAsync(deadline, CancellationToken.None).ConfigureAwait(false);
+                if ((held.IsKnown && held.Value!.Identity.Key != from.Key) || DateTimeOffset.UtcNow >= until || deadline.Expired) return held;
+            }
+        }
+
+        /// <summary>A cell's edit was ended for a step on a cell: input was sent, whatever became of the step.</summary>
+        private bool _endedEdit;
 
         /// <summary>A field was clicked for its keyboard: input was sent, whatever became of the step.</summary>
         private bool _clickedField;

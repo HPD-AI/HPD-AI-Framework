@@ -226,7 +226,7 @@ public static class TextTyping
                 Typing = whole ? TypingOutcome.Confirmed : TypingOutcome.Contradicted,
                 Count = whole ? new PartialCount(total, total) : null,
                 Evidence = [new EvidenceItem(EditorReadback, whole ? $"the cell's editor holds the {total} typed code points" : $"the cell's editor shows \"{TextUnits.Slice(editor, 0, 200)}\"")],
-                Hint = whole ? "The text is in the cell's open editor: enter or tab keeps it, escape drops it." : "The cell's editor shows other text than typed. Do not retype; escape drops the edit.",
+                Hint = whole ? "The text is in the cell's open editor: enter, tab or a step on another cell keeps it, escape drops it." : "The cell's editor shows other text than typed. Do not retype; escape drops the edit.",
             };
         }
         async ValueTask<bool> OpensEditorAsync() => opensEditor ??= await RoleOfAsync(accessibility, field.Identity, deadline, ct).ConfigureAwait(false) is { } role && TypingRules.OpensEditor.Contains(role);

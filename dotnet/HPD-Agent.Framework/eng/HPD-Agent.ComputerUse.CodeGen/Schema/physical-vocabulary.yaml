@@ -163,6 +163,10 @@ text:
     replace: "The field's whole content becomes the text: select all (or set_value when the field takes it), then type. The read-back compares the whole value."
   cell_editor:
     roles: [cell, table, grid]   # typing into one of these opens an editor over the cell, which takes the keyboard
+    end_key: enter   # ends the edit and keeps the text: sent to an editor the session typed in, before a step acts on another cell
+    drop_key: { key: escape, times: 2 }   # before a replace in the cell being edited: its text goes anyway, and the end key moves on to another cell (Calc live: the new text landed one row down). Twice: the first can close a tip
+    other_editor: "A step that types into a cell while another text keeps the keyboard, one the session did not type in, is refused: the text would land there. Nothing says whose editor it is, so it is not ended either."
+    other_source: "LibreOffice Calc live: an open formula keeps the keyboard when another cell is given focus (the next cell is taken as a part of the formula), so formulas for several cells all went into the first, each confirmed (O185). Plain text is kept and the keyboard moves."
     note: "The read-back follows the focus into the editor: the cell itself shows the text only once the edit ends (enter or tab keeps it, escape drops it). Replace needs no clearing when the cell cannot be cleared: the first key replaces a cell's content, and the editor's whole text is compared."
   outcomes:
     confirmed:    "The field holds the typed text."
@@ -679,7 +683,7 @@ commit:
     - "set_value ends the edit with the field's own end-of-edit gesture, then reads the value back after settle_ms: committed when it held, not_committed when the app put its own value back. Without a gesture, committed is unproven."
     - "No gesture is sent where one can do harm: inside web content (a document ancestor) or in a browser's own field, a key can open or accept a suggestion, so the value is written alone and unproven. A field whose ancestors could not all be read is not proven outside web content: unproven."
     - "A gesture ladder is tried in order: an action the platform does not route is skipped; a key needs keyboard focus, which the field is given first."
-    - "Typed text is keystrokes: nothing is sent after it. Its committed is decided when focus is seen to leave the field later in the batch: committed if the value held, not_committed if it changed. Otherwise unproven."
+    - "Typed text is keystrokes: nothing is sent after it, but for a cell's open editor when a later step acts on another cell (text.cell_editor.end_key). Its committed is decided when focus is seen to leave the field later in the batch: committed if the value held, not_committed if it changed. Otherwise unproven."
     - "A secure field is never read back: unproven."
   settle_ms: 120
   no_gesture_inside: [document]

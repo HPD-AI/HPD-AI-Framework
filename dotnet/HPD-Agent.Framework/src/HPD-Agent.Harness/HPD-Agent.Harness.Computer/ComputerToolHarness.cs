@@ -137,7 +137,8 @@ public partial class ComputerToolHarness
     [Description(
         "Acts on the desktop's apps: 1 to 64 steps run in order, each read back to prove what it did. Steps aim at " +
         "elements by ref (target: \"e12\" from Observe) or by a live query (find: role, name, text, state, nth), which " +
-        "waits up to 3 s for the element to appear. Prefer element steps (press, check, select, setValue, type with a " +
+        "waits up to 3 s for the element to appear. Send the steps you already know together in one call (fill the fields and press " +
+        "OK, a key several times, text for several cells); end the call where the next step depends on what this one shows. Prefer element steps (press, check, select, setValue, type with a " +
         "target) over keys: they need no focus. keys and type without a target go to the focused element and are " +
         "refused when focus is not shown to be in the batch's window. Put a wait after a step that opens or changes " +
         "something the next step needs. The batch stops at the first step that failed, was refused, timed out, or did " +

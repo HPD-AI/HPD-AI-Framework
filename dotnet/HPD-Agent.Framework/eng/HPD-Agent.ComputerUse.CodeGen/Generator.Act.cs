@@ -223,7 +223,14 @@ internal sealed partial class Generator
         b.AppendLine("/// <summary>How typed text is read back (physical-vocabulary.yaml <c>text</c>).</summary>");
         b.AppendLine("public static partial class TypingRules\n{");
         b.AppendLine("    /// <summary>Typing into one of these opens an editor over the cell, which takes the keyboard and holds the text until the edit ends.</summary>");
-        b.Append("    public static readonly Role[] OpensEditor = [").Append(string.Join(", ", editor.Select(Role))).AppendLine("];\n}\n");
+        b.Append("    public static readonly Role[] OpensEditor = [").Append(string.Join(", ", editor.Select(Role))).AppendLine("];");
+        b.AppendLine("    /// <summary>Ends a cell's edit and keeps the text: sent to an editor the session typed in, before a step acts on another cell.</summary>");
+        b.Append("    public const Key EndEditKey = Key.").Append(Pascal(_phys.Map("text")!.Get("cell_editor")!.Str("end_key") ?? throw new InvalidOperationException("physical-vocabulary.yaml needs text.cell_editor.end_key"))).AppendLine(";");
+        var drop = _phys.Map("text")!.Get("cell_editor")!.Map("drop_key") ?? throw new InvalidOperationException("physical-vocabulary.yaml needs text.cell_editor.drop_key");
+        b.AppendLine("    /// <summary>Ends a cell's edit and drops the text, the cell staying where the keyboard is: before a replace in the cell that is being edited.</summary>");
+        b.Append("    public const Key DropEditKey = Key.").Append(Pascal(drop.Str("key")!)).AppendLine(";");
+        b.AppendLine("    /// <summary>How often it is sent at most while the editor stays open: the first can close something over it.</summary>");
+        b.Append("    public const int DropEditTimes = ").Append(drop.Str("times")).AppendLine(";\n}\n");
         b.AppendLine("/// <summary>One step of an end-of-edit gesture: an accessibility action, or a key sent to the focused field.</summary>");
         b.AppendLine("public readonly record struct CommitStep(AccessibleAction? Action, Key? Key);\n");
         b.AppendLine("/// <summary>The gesture that ends an edit of these roles (and variant), tried in order; empty: the field has none.</summary>");

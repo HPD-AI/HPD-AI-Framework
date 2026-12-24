@@ -247,6 +247,71 @@ public sealed class ActRunnerTests
         missing.Steps[0].Error!.Message.Should().Contain("row 99, column 1");
     }
 
+    private static ActCell At(int column) => new() { Table = "e2", Row = 13, Column = column };
+
+    [Theory]
+    [InlineData("=SUM(B2:B11)", "keys:enter@editor")] // an open formula keeps the keyboard, so its edit is ended first
+    [InlineData("Total", "keys:enter@editor")]
+    public async Task Text_for_several_cells_goes_into_each_of_them(string first, string ended)
+    {
+        var (desk, host) = await StartAsync(d => { d.CellAt = (13, 1); d.NextCell = (13, 2); d.Values["cell"] = d.Values["next"] = ""; });
+
+        var r = await Run(host, null, "w1", new ActType { Cell = At(1), Text = first }, new ActType { Cell = At(2), Text = "=SUM(C2:C11)" }, new ActKeys { Keys = "Return" });
+
+        r.Ok.Should().BeTrue(r.Error?.Message);
+        (desk.Values["cell"], desk.Values["next"]).Should().Be((first, "=SUM(C2:C11)"));
+        desk.Sent.Should().Contain(ended);
+        r.Steps[0].Committed.Should().Be("committed");
+        r.Steps[1].Committed.Should().Be("committed");
+    }
+
+    [Fact]
+    public async Task An_edit_left_open_by_an_earlier_call_is_ended_for_another_cell_and_goes_on_in_its_own()
+    {
+        var (desk, host) = await StartAsync(d => { d.CellAt = (13, 1); d.NextCell = (13, 2); d.Values["cell"] = d.Values["next"] = ""; });
+        await Run(host, null, "w1", new ActType { Cell = At(1), Text = "=1" });
+
+        (await Run(host, null, "w1", new ActType { Cell = At(1), Text = "+2" })).Ok.Should().BeTrue();
+        desk.Values["editor"].Should().Be("=1+2", "it is this cell's own editor");
+        desk.Sent.Should().NotContain("keys:enter@editor");
+
+        (await Run(host, null, "w1", new ActType { Cell = At(1), Text = "=1+2", Mode = "replace" })).Steps[0].Typing!.Outcome.Should().Be("confirmed");
+        desk.Sent.Should().Contain("keys:escape@editor", "the old text goes, and enter would move on to another cell").And.NotContain("keys:enter@editor");
+        desk.Values["editor"].Should().Be("=1+2");
+
+        (await Run(host, null, "w1", new ActSetValue { Cell = At(2), Value = "7" })).Ok.Should().BeTrue();
+        (desk.Values["cell"], desk.Values["next"]).Should().Be(("=1+2", "7"));
+    }
+
+    [Fact]
+    public async Task Nothing_is_typed_for_a_cell_while_another_edit_does_not_end()
+    {
+        var (desk, host) = await StartAsync(d => { d.CellAt = (13, 1); d.NextCell = (13, 2); d.KeepsEditing = true; d.Values["cell"] = d.Values["next"] = ""; });
+
+        var r = await Run(host, null, "w1", new ActType { Cell = At(1), Text = "=SUM(" }, new ActType { Cell = At(2), Text = "2" });
+
+        r.Ok.Should().BeFalse();
+        r.Completed.Should().Be(1);
+        r.Steps[1].Error!.Code.Should().Be("focus_unproven");
+        r.Steps[1].Error!.Message.Should().Contain("still being edited");
+        desk.Values["editor"].Should().Be("=SUM(");
+    }
+
+    [Fact]
+    public async Task An_editor_the_session_did_not_type_in_is_not_ended_and_nothing_is_typed_past_it()
+    {
+        var (desk, host) = await StartAsync(d => { d.CellAt = (13, 1); d.NextCell = (13, 2); d.Values["next"] = ""; });
+        desk.OpenEditor("=A1");
+
+        var r = await Run(host, null, "w1", new ActType { Cell = At(2), Text = "2" });
+
+        r.Ok.Should().BeFalse();
+        r.Steps[0].Error!.Code.Should().Be("focus_unproven");
+        r.Steps[0].Error!.Message.Should().Contain("keeps the keyboard");
+        desk.Values["editor"].Should().Be("=A1");
+        desk.Sent.Should().BeEmpty();
+    }
+
     [Fact]
     public async Task Steps_run_in_order_and_an_already_so_step_continues()
     {
@@ -882,10 +947,17 @@ public sealed class ActRunnerTests
         /// <summary>The one cell of a table. Typing into it opens an editor, whose text the cell takes on Return.</summary>
         public (int Row, int Column)? CellAt;
         private static readonly ObservedNode Cell = Node(0, null, 0, Role.Cell, "") with { Identity = new ElementIdentity(Main, "cell", new Dictionary<string, string>()) };
+        /// <summary>A second cell. An open formula keeps the keyboard when it is given focus; plain text is kept and the keyboard moves.</summary>
+        public (int Row, int Column)? NextCell;
+        /// <summary>The app does not take what is in the editor: Return leaves it open.</summary>
+        public bool KeepsEditing;
+        private string _edited = "cell";
+        private static readonly ObservedNode Next = Node(0, null, 0, Role.Cell, "") with { Identity = new ElementIdentity(Main, "next", new Dictionary<string, string>()) };
         private static readonly ObservedNode Editor = Node(0, null, 0, Role.TextBox, "") with { Identity = new ElementIdentity(Main, "editor", new Dictionary<string, string>()) };
         private volatile bool _otherOpen;
         private readonly ChangeFeed _feed = new();
 
+        public void OpenEditor(string text) => (Values["editor"], Focus) = (text, Editor);
         public void OpenOther() => _otherOpen = true;
         /// <summary>The other window takes the front, as a dialog does, and the app says something changed.</summary>
         public void OpenInFront()
@@ -945,9 +1017,9 @@ public sealed class ActRunnerTests
             {
                 if (Sheet is { } sheet && root.NativeId.StartsWith("at:", StringComparison.Ordinal))
                     return new(new ObservedTree(window, [sheet.Cell(int.Parse(root.NativeId.Split(':')[1]), int.Parse(root.NativeId.Split(':')[2]))], true, null));
-                var hit = root.NativeId == "cell" ? Cell : nodes.FirstOrDefault(n => n.Identity.NativeId == root.NativeId);
+                var hit = root.NativeId == "cell" ? Cell : root.NativeId == "next" ? Next : root.NativeId == "editor" ? Editor : nodes.FirstOrDefault(n => n.Identity.NativeId == root.NativeId);
                 if (hit is null) return new(new ObservedTree(window, [], false, TreeQuery.StaleRoot));
-                if (query.MaxNodes == 1 || hit == Cell) return new(new ObservedTree(window, [hit], true, null));
+                if (query.MaxNodes == 1 || hit == Cell || hit == Next || hit == Editor) return new(new ObservedTree(window, [hit], true, null));
                 // The element and what is under it, numbered from it.
                 var under = new List<ObservedNode> { hit };
                 foreach (var n in nodes) if (n.Parent is { } parent && under.Any(u => u.Index == parent)) under.Add(n);
@@ -983,13 +1055,17 @@ public sealed class ActRunnerTests
             if (Sheet is { } grid && request.Action == AccessibleAction.Select && id.Split(':') is ["at", var r, var c]) grid.Start = grid.End = (int.Parse(r), int.Parse(c));
             // Focus follows a focus action and a press, as it does in an app.
             if (request.Action is AccessibleAction.Focus or AccessibleAction.Press) Focus = Of(element.Identity.Window).FirstOrDefault(n => n.Identity.NativeId == id) ?? Focus;
-            if (id == "cell" && request.Action == AccessibleAction.Focus) Focus = Cell;
+            if (id is "cell" or "next" && request.Action == AccessibleAction.Focus && !(Focus == Editor && Values["editor"].StartsWith('=')))
+            {
+                if (Focus == Editor) Values[_edited] = Values["editor"];
+                Focus = id == "cell" ? Cell : Next;
+            }
             if (SignalOnPerform) _feed.Publish(new ChangeSignal(EventKind.StructureChanged, 7, "test", DateTimeOffset.UtcNow));
             if (NoEffect.Contains(id)) return new(new Outcome(Delivery.DeliveredUnverified, ActionEffect.SuspectedNoop, "fake." + token, []));
             if (Unheard.Contains(id)) return new(Outcome.Refused(RefusalCode.NeedsClick, "fake." + token));
             if (Refuses.Contains($"{id}:{token}")) return new(Outcome.Refused(RefusalCode.ActionUnsupported, "fake." + token));
             if (request.Action == AccessibleAction.SetValue) Values[id] = request.Value ?? "";
-            return new(request.Action is AccessibleAction.Press or AccessibleAction.Focus
+            return new(request.Action is AccessibleAction.Press || (request.Action == AccessibleAction.Focus && NextCell is null) // a sheet with several cells says that focus moved, whatever its editor does
                 ? new Outcome(Delivery.DeliveredUnverified, ActionEffect.Unverifiable, "fake." + token, [])
                 : new Outcome(Delivery.DeliveredVerified, ActionEffect.Confirmed, "fake." + token, [new("state_readback", token)]));
         }
@@ -1005,7 +1081,13 @@ public sealed class ActRunnerTests
             {
                 case TextInput t:
                     if (t.Field is null) { Sent.Add("text@"); break; }
-                    if (t.Field.NativeId == "cell") { Values["editor"] = t.Text; Focus = Editor; break; }
+                    if (t.Field.NativeId is "cell" or "next")
+                    {
+                        // Keys go where the keyboard is, whatever they are meant for.
+                        if (Focus == Editor) { Values["editor"] += t.Text; break; }
+                        (_edited, Values["editor"], Focus) = (t.Field.NativeId, t.Text, Editor);
+                        break;
+                    }
                     if (OnText?.Invoke(t.Field.NativeId, t.Text) is { } taken) { Values[t.Field.NativeId] = taken; Sent.Add($"text@{t.Field.NativeId}"); break; }
                     Values[t.Field.NativeId] = Values.GetValueOrDefault(t.Field.NativeId, "") + (Transform?.Invoke(t.Text) ?? t.Text);
                     Sent.Add($"text@{t.Field.NativeId}");
@@ -1029,7 +1111,8 @@ public sealed class ActRunnerTests
                     Sent.Add($"keys:{KeyInfo.Token(k.Key)}@{k.Field?.NativeId}");
                     OnKey?.Invoke(KeyInfo.Token(k.Key));
                     if (k.Key == Key.Tab) Focus = null;
-                    if (k.Key == Key.Enter && Focus == Editor) { Values["cell"] = Values["editor"]; Focus = Of(Main)[0]; }
+                    if (k.Key == Key.Escape && Focus == Editor) Focus = _edited == "cell" ? Cell : Next;
+                    if (k.Key == Key.Enter && Focus == Editor && !KeepsEditing) { Values[_edited] = Values["editor"]; Focus = Of(Main)[0]; }
                     break;
             }
             return new(new Outcome(Delivery.DeliveredUnverified, ActionEffect.Unverifiable, "fake.input", []));
@@ -1042,7 +1125,7 @@ public sealed class ActRunnerTests
                 : p == Property.Name && Of(element.Identity.Window).FirstOrDefault(n => n.Identity.NativeId == element.Identity.NativeId) is { } named ? named.Name : Evidence<string>.Absent()));
 
         public ValueTask<Evidence<ObservedNode>> CellAsync(LiveElement table, TableCellAddress cell, Deadline deadline, CancellationToken ct = default) =>
-            new(Sheet is { } s ? Evidence<ObservedNode>.Known(s.Cell(cell.Row, cell.Column)) : CellAt == (cell.Row, cell.Column) ? Evidence<ObservedNode>.Known(Cell) : Evidence<ObservedNode>.Absent("no such cell"));
+            new(Sheet is { } s ? Evidence<ObservedNode>.Known(s.Cell(cell.Row, cell.Column)) : CellAt == (cell.Row, cell.Column) ? Evidence<ObservedNode>.Known(Cell) : NextCell == (cell.Row, cell.Column) ? Evidence<ObservedNode>.Known(Next) : Evidence<ObservedNode>.Absent("no such cell"));
 
         public ValueTask<Evidence<IReadOnlyList<string>>> ReadTableAsync(LiveElement table, TableOperation operation, TableCellAddress cell, Deadline deadline, CancellationToken ct = default) =>
             new(operation == TableOperation.CellAt && CellAt == (cell.Row, cell.Column) ? Evidence<IReadOnlyList<string>>.Known([Values.GetValueOrDefault("cell", "")]) : Evidence<IReadOnlyList<string>>.Absent());
