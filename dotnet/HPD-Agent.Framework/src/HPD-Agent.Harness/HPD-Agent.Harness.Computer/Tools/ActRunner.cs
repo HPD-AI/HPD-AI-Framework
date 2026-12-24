@@ -850,7 +850,7 @@ internal static class ActRunner
                         return new(Outcome.Refused(RefusalCode.FocusUnproven, "type", "The app does not say what has the keyboard, so what replace would overwrite cannot be read. Nothing sent."));
                     // An app or a field without accessibility: the text goes where the keyboard is, and nothing can read it back.
                     var sent = await host.Input.SendAsync(new TextInput(step.Text), focused.Window, host.Settings.Allowed, deadline, CancellationToken.None).ConfigureAwait(false);
-                    return new(sent, ReadbackProof.None, null, focused.Window, Note: "The app does not say what has the keyboard, so what arrived is not read back: capture the window to see it.");
+                    return new(sent, ReadbackProof.None, null, focused.Window, Note: "The app does not say what has the keyboard, so what arrived is not read back: observe the window to check.");
                 }
                 var resolved = await host.A11y.ResolveAsync(focused, deadline, ct).ConfigureAwait(false);
                 if (!resolved.IsKnown) return new(Outcome.Refused(RefusalCode.FocusUnproven, "type", $"The focused element could not be found again ({resolved.Reason})."));
@@ -1012,11 +1012,11 @@ internal static class ActRunner
             return (a, b, over) switch
             {
                 (true, true, not true) => new Outcome(Delivery.DeliveredVerified, ActionEffect.Confirmed, Route, [new EvidenceItem("selection_readback", $"both ends are selected: {ends}")]),
-                (null, _, _) or (_, null, _) => new Outcome(Delivery.DeliveredUnverified, ActionEffect.Unverifiable, Route, [], Hint: "The app does not say what is selected: capture the window to see it."),
+                (null, _, _) or (_, null, _) => new Outcome(Delivery.DeliveredUnverified, ActionEffect.Unverifiable, Route, [], Hint: "The app does not say what is selected."),
                 (_, _, true) => new Outcome(Delivery.DeliveredVerified, ActionEffect.Partial, Route, [new EvidenceItem("selection_readback", "the selection goes past the last cell")],
                     Hint: "More than the range is selected, as when rows in it are hidden. Check what is hidden before using the selection."),
                 _ => new Outcome(Delivery.DeliveredUnverified, ActionEffect.SuspectedNoop, Route, [new EvidenceItem("selection_readback", $"first {(a is true ? "" : "not ")}selected, last {(b is true ? "" : "not ")}selected")],
-                    Hint: "The range is not selected as asked; capture the window to see what is."),
+                    Hint: "The range is not selected as asked; observe to see what is."),
             };
         }
 
@@ -1305,14 +1305,14 @@ internal static class ActRunner
                 var element = _refs.Element(id);
                 if (doubted)
                     return new(Outcome.Refused(RefusalCode.FocusUnproven, route,
-                        $"{element} says it has the keyboard, and so do the fields beside it, so nothing shows where text would land; nothing typed. Click it (Capture its window), then type without a target."),
+                        $"{element} says it has the keyboard, and so do the fields beside it, so nothing shows where text would land; nothing typed. Click it, then type without a target."),
                         Target: element, Window: id.Window);
                 var why = focus.Refusal == RefusalCode.ActionUnsupported ? $"{element} cannot be given keyboard focus" : $"The app did not move the keyboard to {element}";
                 var where = held.IsKnown
                     ? $"the keyboard is in {_refs.Element(held.Value!.Identity)} {RoleInfo.Token(held.Value.Role.Role)}{(held.Value.Name is { IsKnown: true, Value.Length: > 0 } n ? $" \"{n.Value}\"" : "")}"
                     : "it does not say what has it";
                 return new(Outcome.Refused(RefusalCode.FocusUnproven, route,
-                    $"{why}, and {where}; nothing sent. Click it first (Capture its window), or use an action it offers (showMenu, press)."),
+                    $"{why}, and {where}; nothing sent. Click it first, or use an action it offers (showMenu, press)."),
                     Target: element, Window: id.Window);
             }
         }

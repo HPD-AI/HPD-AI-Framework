@@ -22,6 +22,7 @@ using Microsoft.Extensions.AI.Evaluation;
 // --mcp gives the model the manifest's MCP server, run in the desktop, instead of the computer harness;
 // --instructions appends a file to the instructions (such a server's own guide).
 // --osworld runs tasks of the OSWorld benchmark instead of this project's own, by the start of their id; see osworld/setup.sh.
+// --tool <name> gives the agent only this function of the harness; one per option (Observe, Act, Capture; all by default).
 // --awareness <off|windows|full> tells the agent what changed on its desktop without being asked.
 // --endpoint <url> sends the model's calls there instead: a stand-in that costs nothing.
 // --script <file> runs its calls instead of a model, one per line: {"Observe": {"action": "windows"}}, {"Act": ...}, {"Capture": ...}.
@@ -33,6 +34,7 @@ var awareness = DesktopAwareness.Off;
 var toolGraph = false;
 var names = new List<string>();
 var compact = new List<string>();
+var only = new List<string>();
 for (var i = 0; i < args.Length; i++)
     switch (args[i])
     {
@@ -42,6 +44,7 @@ for (var i = 0; i < args.Length; i++)
         case "--out": outDir = args[++i]; break;
         case "--toolgraph": toolGraph = true; break;
         case "--compact": compact.Add(args[++i]); break;
+        case "--tool": only.Add(args[++i]); break;
         case "--mcp": mcp = Path.GetFullPath(args[++i]); break;
         case "--instructions": guide = File.ReadAllText(args[++i]); break;
         case "--osworld": osworld = Path.GetFullPath(args[++i]); break;
@@ -128,6 +131,7 @@ var report = await RunEvals.ExecuteAsync(
                     .WithDeepSeek(model: model, endpoint: endpoint)
                     .WithInstructions(guide is null ? Instructions : $"{Instructions}\n{guide}");
                 agent = mcp is null ? agent.WithToolHarness<ComputerToolHarness>(o => o.Configure(new ComputerHarnessConfig { DesktopAwareness = awareness })) : agent.WithMcpDesktop(mcp, desk.Unit.Session!);
+                foreach (var function in only) agent = agent.WithTool<ComputerToolHarness>(function);
                 if (toolGraph) agent = agent.WithToolGraph();
                 if (compact.Count > 0) agent = agent.WithToolInputs(t => t.Use(InputSchemaMode.Compact, [.. compact]));
                 var builder = new AgentRuntimeBuilder();

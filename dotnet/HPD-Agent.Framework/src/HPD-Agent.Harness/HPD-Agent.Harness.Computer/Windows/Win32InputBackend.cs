@@ -219,7 +219,7 @@ public sealed class Win32InputBackend : IInputBackend
                     PInvoke.PostMessage(child, up, 0, lp);
                     if (i + 1 < c.Count) await Task.Delay(20, ct).ConfigureAwait(false);
                 }
-                return new Outcome(Delivery.DeliveredUnverified, ActionEffect.Unverifiable, route, [], Hint: $"posted a click to {childClass} at {cx},{cy}{(hidden ? ", which another window covers: some apps drop such a click" : "")}; read the target or capture again");
+                return new Outcome(Delivery.DeliveredUnverified, ActionEffect.Unverifiable, route, [], Hint: $"posted a click to {childClass} at {cx},{cy}{(hidden ? ", which another window covers: some apps drop such a click" : "")}; read the target");
             }
             default:
                 return InputPlanner.Skip("posted messages carry keys and clicks, not scrolls or drags");
