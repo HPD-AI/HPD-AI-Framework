@@ -127,7 +127,8 @@ public enum ForegroundEffect
 }
 
 /// <param name="SelectsIn">On an option of an element of this role the action chooses it, and closes the list (spec <c>selects_in</c>).</param>
-internal sealed record ActionRoute(AccessibleAction Action, AccessibilityPlatform Platform, ActionStep[] Steps, ForegroundEffect Foreground, Role? SelectsIn = null);
+/// <param name="FocusFirst">An element of this role is given the keyboard before the call (spec <c>focus_first</c>).</param>
+internal sealed record ActionRoute(AccessibleAction Action, AccessibilityPlatform Platform, ActionStep[] Steps, ForegroundEffect Foreground, Role? SelectsIn = null, Role? FocusFirst = null);
 
 /// <summary>How an action's effect is proven after re-reading the element (spec <c>actions.*.readback.proof</c>).</summary>
 public enum ReadbackProof

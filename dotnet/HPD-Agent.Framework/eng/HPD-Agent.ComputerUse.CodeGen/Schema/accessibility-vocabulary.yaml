@@ -866,6 +866,7 @@ actions:
     atspi:
       route: [{ interface: Action, call: DoAction, action_name: [click, press, activate, jump, open, select, switch, check, uncheck, toggle] }, { interface: Action, call: DoAction, action_name: [doDefault], only_role: button }, { interface: Action, call: DoAction, action_name: [doDefault], only_role: menubutton }, { interface: Action, call: DoAction, action_name: [doDefault], only_role: link }, { interface: Action, call: DoAction, action_name: [doDefault], only_role: tab }, { interface: Action, call: DoAction, action_name: [ShowMenu], only_role: menuitem }, { interface: Action, call: DoAction, action_name: [ShowMenu], only_role: menu }]
       selects_in: combobox   # pressing a dropdown's option is choosing it: the option's own action only highlights it (Chrome live, agent task run)
+      focus_first: cell   # an app can act on its list's current row, not on the pressed one: pressing alone closed the list and chose nothing (LibreOffice's dropdown lists, live)
       note: "Browsers name an element's one default action after what it does (Chrome and Firefox live: a checkbox offers only check or uncheck, a tab switch, an option select, a dropdown open); doDefault is Chrome's name for an unnamed one. Chrome puts it on plain text and containers too, so it presses only what is pressable; clickAncestor is likewise on anything inside something clickable and is no press of its own. Action names are compared without regard to case: Qt says Press and Toggle, and its menus open only by ShowMenu."
     ax:
       route: [{ action: AXPress }]

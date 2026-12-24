@@ -209,6 +209,7 @@ public sealed class ActRunnerTests
         desk.Values["cell"].Should().Be("1");
         r.Steps[0].Typing!.Outcome.Should().Be("confirmed");
         r.Steps[0].Committed.Should().Be("committed", "the cell read 10 while its editor was open");
+        r.Steps[0].Cell.Should().Be("13,1 \"10\"", "what the cell held shows whether it was the right one");
 
         var missing = await Run(host, null, "w1", new ActFocus { Cell = new ActCell { Table = "e2", Row = 99, Column = 1 } });
         missing.Ok.Should().BeFalse();
@@ -1014,7 +1015,7 @@ public sealed class ActRunnerTests
             new(Sheet is { } s ? Evidence<ObservedNode>.Known(s.Cell(cell.Row, cell.Column)) : CellAt == (cell.Row, cell.Column) ? Evidence<ObservedNode>.Known(Cell) : Evidence<ObservedNode>.Absent("no such cell"));
 
         public ValueTask<Evidence<IReadOnlyList<string>>> ReadTableAsync(LiveElement table, TableOperation operation, TableCellAddress cell, Deadline deadline, CancellationToken ct = default) =>
-            new(Evidence<IReadOnlyList<string>>.Absent());
+            new(operation == TableOperation.CellAt && CellAt == (cell.Row, cell.Column) ? Evidence<IReadOnlyList<string>>.Known([Values.GetValueOrDefault("cell", "")]) : Evidence<IReadOnlyList<string>>.Absent());
 
         public ValueTask<Evidence<TextAnswer>> TextAsync(LiveElement element, TextOperation operation, TextTarget target, Deadline deadline, CancellationToken ct = default) =>
             new(Carets is not null && Values.TryGetValue(element.Identity.NativeId, out var text) ? Evidence<TextAnswer>.Known(CaretAnswer(text, operation, target)) : Runs is null ? Evidence<TextAnswer>.Absent() : operation switch

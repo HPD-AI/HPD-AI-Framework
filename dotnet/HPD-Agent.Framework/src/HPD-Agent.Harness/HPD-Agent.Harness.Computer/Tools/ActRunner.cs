@@ -404,6 +404,7 @@ internal static class ActRunner
                 ct.ThrowIfCancellationRequested();
                 var p = planned[i];
                 StepRun run;
+                _cell = null;
                 // The windows as they are before a step that saves: its mark for unsaved changes may have come with this batch.
                 var saves = host.Documents is not null && Saves.IsSave(Os(host.A11y.Platform), p.Step, p.Chord, Label(p.Step));
                 var answers = !saves && host.Documents is not null && host.State.SaveAsked is not null && Saves.IsAnswer(p.Step, p.Chord);
@@ -1219,6 +1220,9 @@ internal static class ActRunner
             return new(new Outcome(Delivery.NotDelivered, ActionEffect.Confirmed, "wait", [new("wait", r.Detail)]), ReadbackProof.None, null, r.Window, r.Matched, r.Note);
         }
 
+        /// <summary>The cell the running step names, with its text.</summary>
+        private string? _cell;
+
         /// <summary>
         /// The element a step names, found again live by identity (never by label or position): a ref, or a query searched
         /// now, waiting for it to appear. The current window moves to the element's.
@@ -1242,6 +1246,8 @@ internal static class ActRunner
                 if (!cell.IsKnown)
                     return (null, null, new(Outcome.Refused(RefusalCode.StaleElement, route, $"{at.Table} has no cell at row {at.Row}, column {at.Column} that could be read ({cell.Reason})."), Target: at.Table, Window: tableId.Window));
                 identity = cell.Value!.Identity;
+                var held = await host.A11y.ReadTableAsync(table.Value!, TableOperation.CellAt, new TableCellAddress(at.Row, at.Column), deadline, ct).ConfigureAwait(false);
+                if (held.IsKnown) _cell = $"{at.Row},{at.Column} {(held.Value is [{ Length: > 0 } text, ..] ? $"\"{ComputerObserver.Clip(text)}\"" : "(empty)")}";
             }
             else
             {
@@ -1473,6 +1479,7 @@ internal static class ActRunner
                 Index = index,
                 Step = kind,
                 Target = run.Target,
+                Cell = _cell,
                 Window = run.Window is { } w ? _refs.Window(w) : null,
                 Delivery = ResultInfo.Token(o.Delivery),
                 Effect = ResultInfo.Token(o.Effect),

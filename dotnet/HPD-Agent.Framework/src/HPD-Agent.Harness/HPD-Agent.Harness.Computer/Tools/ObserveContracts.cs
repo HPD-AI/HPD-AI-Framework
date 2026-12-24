@@ -56,7 +56,7 @@ public sealed record ObserveRead(
 /// <summary>One page of an element's text.</summary>
 [AIFunctionAction("text")]
 public sealed record ObserveText(
-    [property: Description("Element ref of a text field or document.")] string Ref,
+    [property: Description("Element ref of a text field, or of a document: then all its paragraphs, one line each. Shows how the text looks too.")] string Ref,
     [property: Description("Code-point offset to start at; the result gives the next one when there is more.")] int Start = 0)
     : ObserveRequest;
 
@@ -120,12 +120,12 @@ public sealed record ObserveResult
     /// <summary>The table action: the cells or headers read.</summary>
     public IReadOnlyList<string>? Cells { get; init; }
 
-    /// <summary>For <c>table</c> cells: the block's rows, without the empty ones and without the empty cells a row ends in.</summary>
+    /// <summary>For <c>table</c> cells: the block's rows, without the empty cells a row ends in and without long runs of empty rows.</summary>
     public IReadOnlyList<TableRowView>? Rows { get; init; }
 
-    /// <summary>For <c>table</c> cells with formatting: what most cells look like, and the cells that differ (as "row,column").</summary>
+    /// <summary>For <c>table</c> cells with formatting: what most cells look like, and the cells that differ, each with its text.</summary>
     public string? Format { get; init; }
-    public IReadOnlyList<FormattedText>? Formatting { get; init; }
+    public IReadOnlyList<FormattedParts>? Formatting { get; init; }
 
     /// <summary>For <c>table</c> cells: what the block does not show (empty rows left out, the table's end, a cell that could not be read).</summary>
     public string? Note { get; init; }
@@ -247,12 +247,12 @@ public sealed record TextView(string Text, int Start, int Total, int? Next)
 {
     /// <summary>What most of the page looks like (<c>font Arial, size 12</c>); absent when the app does not say.</summary>
     public string? Format { get; init; }
-    /// <summary>The parts that look different, and how: <c>bold</c>, <c>subscript</c>, <c>size 24</c>.</summary>
-    public IReadOnlyList<FormattedText>? Formatting { get; init; }
+    /// <summary>How the rest looks (<c>bold</c>, <c>subscript</c>, <c>size 24</c>), each with the parts that look so.</summary>
+    public IReadOnlyList<FormattedParts>? Formatting { get; init; }
 }
 
-/// <summary>A part of a text and what its formatting has beyond the rest (or, after an action, what became of it).</summary>
-public sealed record FormattedText(string Text, string Format);
+/// <summary>What a formatting has beyond the usual one, and the parts of the text (or the cells, as <c>row,column "text"</c>) that have it, in order.</summary>
+public sealed record FormattedParts(string Format, IReadOnlyList<string> Parts);
 
 [JsonSourceGenerationOptions(
     PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase,

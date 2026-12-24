@@ -18,17 +18,27 @@ internal static class Choices
 
     public static async Task<Outcome> SelectAsync(IAccessibilityBackend a11y, IInputBackend? input, LiveElement live, ObservedNode holder, string wanted, Effect allowed, Deadline deadline, CancellationToken ct)
     {
+        // The button drawn in a hidden dropdown's place opens the list; the field beside it, if there is one, shows the choice.
+        var stand = await StandIns.ForAsync(a11y, holder, deadline, ct).ConfigureAwait(false);
+        if (stand is not null && stand.Button.Identity.Key != holder.Identity.Key)
+        {
+            var button = await a11y.ResolveAsync(stand.Button.Identity, deadline, ct).ConfigureAwait(false);
+            if (!button.IsKnown) return Outcome.Refused(RefusalCode.StaleElement, Route, $"The button that opens the list could not be found again ({button.Reason}).");
+            (live, holder) = (button.Value!, stand.Button);
+        }
+        var shower = stand is null ? holder : stand.Field;
         var id = holder.Identity;
         wanted = wanted.Trim();
         if (holder.States.Present.Contains(State.Disabled)) return Outcome.Refused(RefusalCode.ElementDisabled, Route);
-        var dropdown = IsDropdown(holder);
-        var before = await ShownAsync(a11y, holder, deadline, ct).ConfigureAwait(false);
+        var dropdown = stand is not null || IsDropdown(holder);
+        var before = await ShownAsync(a11y, shower, deadline, ct).ConfigureAwait(false);
         if (dropdown && before.Any(s => s == wanted))
             return new Outcome(Delivery.NotDelivered, ActionEffect.Confirmed, Route, [new("value_readback", $"already {wanted}")]);
 
         var rows = await RowsAsync(a11y, id.Window, id, ChoiceRules.OptionRoles, deadline, ct).ConfigureAwait(false);
         var option = Pick(rows, wanted, out var several);
         var opened = false;
+        WindowId? popup = null;
         if (option is null && !several && dropdown)
         {
             // Only what appears once the list is open counts where it is not under the dropdown itself.
@@ -45,7 +55,11 @@ internal static class Choices
                 // A list that was open before the step is found by what is in the window, without a "before" to compare with.
                 seen.AddRange((await RowsAsync(a11y, id.Window, null, ChoiceRules.PopupRoles, deadline, ct).ConfigureAwait(false)).Where(r => !opened || !there.Contains(r.Identity.Key)));
                 foreach (var w in (await a11y.ListWindowsAsync(deadline, ct).ConfigureAwait(false)).Windows)
-                    if (!windows.Contains(w.Id)) seen.AddRange(await RowsAsync(a11y, w.Id, null, ChoiceRules.PopupRoles, deadline, ct).ConfigureAwait(false));
+                    if (!windows.Contains(w.Id) && await RowsAsync(a11y, w.Id, null, ChoiceRules.OptionRoles, deadline, ct).ConfigureAwait(false) is { Count: > 0 } own)
+                    {
+                        popup = w.Id;
+                        seen.AddRange(own);
+                    }
                 rows = [.. seen.DistinctBy(r => r.Identity.Key)];
                 option = Pick(rows, wanted, out several);
                 return option is not null || several;
@@ -53,7 +67,7 @@ internal static class Choices
         }
         if (option is null)
         {
-            if (opened) await CloseAsync(a11y, input, id, allowed, deadline, ct).ConfigureAwait(false);
+            if (opened) await CloseAsync(a11y, input, id, popup, allowed, deadline, ct).ConfigureAwait(false);
             if (several) return Outcome.Refused(RefusalCode.AmbiguousTarget, Route, $"It has several options named \"{wanted}\"; nothing chosen. Select one by its own ref.");
             var names = rows.Select(NameOf).Where(n => n.Length > 0).Distinct().ToList();
             return Outcome.Refused(RefusalCode.OptionNotFound, Route, names.Count == 0
@@ -62,19 +76,29 @@ internal static class Choices
         }
 
         var name = NameOf(option);
-        var chosen = await ChooseAsync(a11y, input, option, allowed, deadline, ct).ConfigureAwait(false);
+        var inPopup = option.Identity.Window == popup;
+        if (inPopup && option.States.Present.Contains(State.Selected))
+        {
+            await CloseAsync(a11y, input, id, popup, allowed, deadline, ct).ConfigureAwait(false);
+            return new Outcome(Delivery.DeliveredVerified, ActionEffect.Confirmed, Route, [new("state_readback", $"already {name}; its list was opened to see that, and closed")]);
+        }
+        var chosen = await ChooseAsync(a11y, input, option, inPopup, allowed, deadline, ct).ConfigureAwait(false);
         if (chosen.Delivery is Delivery.NotDelivered or Delivery.DeliveryUncertain && chosen.Effect != ActionEffect.Confirmed)
         {
-            if (opened && chosen.Delivery == Delivery.NotDelivered) await CloseAsync(a11y, input, id, allowed, deadline, ct).ConfigureAwait(false);
+            if (opened && chosen.Delivery == Delivery.NotDelivered) await CloseAsync(a11y, input, id, popup, allowed, deadline, ct).ConfigureAwait(false);
             return chosen;
         }
         if (!dropdown) return chosen;
+
+        // Nothing shows the choice while the list is closed.
+        if (inPopup && shower is null)
+            return await ReopenAsync(a11y, input, live, id, popup!.Value, name, chosen, allowed, deadline, ct).ConfigureAwait(false);
 
         IReadOnlyList<string> now = [];
         // A label of its own may only contain the option ("City: Lisbon"): it proves the choice when it did not before.
         async Task<bool> ShowsAsync() => await UntilAsync(async () =>
         {
-            now = await ShownAsync(a11y, holder, deadline, ct).ConfigureAwait(false);
+            now = await ShownAsync(a11y, shower, deadline, ct).ConfigureAwait(false);
             return now.Contains(name) || now.Any(s => s.Contains(name, StringComparison.Ordinal)) && !before.Any(s => s.Contains(name, StringComparison.Ordinal));
         }, deadline, ct).ConfigureAwait(false);
         var shows = await ShowsAsync().ConfigureAwait(false);
@@ -90,7 +114,7 @@ internal static class Choices
             }
         }
         if (await NodeAsync(a11y, id, deadline, ct).ConfigureAwait(false) is { } after && after.States.Present.Contains(State.Expanded) && !holder.States.Present.Contains(State.Expanded))
-            await CloseAsync(a11y, input, id, allowed, deadline, ct).ConfigureAwait(false);
+            await CloseAsync(a11y, input, id, popup, allowed, deadline, ct).ConfigureAwait(false);
         if (shows)
             return chosen with { Delivery = Delivery.DeliveredVerified, Effect = ActionEffect.Confirmed, Evidence = [new("value_readback", $"it shows \"{TextUnits.Slice(now.First(s => s.Contains(name, StringComparison.Ordinal)), 0, 200)}\"")], Hint = null };
         if (now.Count == 0) return chosen;
@@ -118,10 +142,13 @@ internal static class Choices
         return null;
     }
 
-    private static async Task<Outcome> ChooseAsync(IAccessibilityBackend a11y, IInputBackend? input, ObservedNode option, Effect allowed, Deadline deadline, CancellationToken ct)
+    private static async Task<Outcome> ChooseAsync(IAccessibilityBackend a11y, IInputBackend? input, ObservedNode option, bool inPopup, Effect allowed, Deadline deadline, CancellationToken ct)
     {
         var live = await a11y.ResolveAsync(option.Identity, deadline, ct).ConfigureAwait(false);
         if (!live.IsKnown) return Outcome.Refused(RefusalCode.StaleElement, Route, $"The option could not be found again ({live.Reason}).");
+        // In a list of its own window a cell or row that is only marked selected is not the choice yet.
+        if (inPopup && option.Role.Role is Role.Cell or Role.Row)
+            return await a11y.PerformAsync(live.Value!, new AccessibleActionRequest(AccessibleAction.Press), deadline, CancellationToken.None).ConfigureAwait(false);
         var selected = await a11y.PerformAsync(live.Value!, new AccessibleActionRequest(AccessibleAction.Select), deadline, CancellationToken.None).ConfigureAwait(false);
         if (selected.Refusal != RefusalCode.ActionUnsupported) return selected;
         if (input is not null && await DropdownKeys.SelectAsync(a11y, input, option.Identity, allowed, deadline, ct).ConfigureAwait(false) is { } keyed) return keyed;
@@ -137,8 +164,47 @@ internal static class Choices
         return o.Effect == ActionEffect.Refused || o.Delivery == Delivery.DeliveryUncertain ? o with { Route = $"{Route}/{o.Route}" } : null;
     }
 
-    private static async Task CloseAsync(IAccessibilityBackend a11y, IInputBackend? input, ElementIdentity id, Effect allowed, Deadline deadline, CancellationToken ct)
+    /// <summary>Opens the list once more to read which option it has selected, and closes it.</summary>
+    private static async Task<Outcome> ReopenAsync(IAccessibilityBackend a11y, IInputBackend? input, LiveElement live, ElementIdentity id, WindowId first, string name, Outcome chosen, Effect allowed, Deadline deadline, CancellationToken ct)
     {
+        const string Unproven = "it was pressed in the list, and what is chosen shows only while the list is open";
+        // A list still on its way out is not the one opened next.
+        HashSet<WindowId> windows = [];
+        string? selected = null;
+        WindowId? popup = null;
+        async Task<HashSet<WindowId>> ListAsync() => [.. (await a11y.ListWindowsAsync(deadline, ct).ConfigureAwait(false)).Windows.Select(w => w.Id)];
+        if (chosen.Effect == ActionEffect.Refused) return chosen;
+        await UntilAsync(async () => !(windows = await ListAsync().ConfigureAwait(false)).Contains(first), deadline, ct).ConfigureAwait(false);
+        if (input is null || await OpenAsync(a11y, live, deadline).ConfigureAwait(false) is not null)
+            return chosen with { Effect = ActionEffect.Unverifiable, Hint = $"\"{name}\" is not proven: {Unproven}." };
+        await UntilAsync(async () =>
+        {
+            foreach (var w in await ListAsync().ConfigureAwait(false))
+                if (!windows.Contains(w) && await RowsAsync(a11y, w, null, ChoiceRules.OptionRoles, deadline, ct).ConfigureAwait(false) is { Count: > 0 } rows)
+                {
+                    popup = w;
+                    selected = rows.FirstOrDefault(r => r.States.Present.Contains(State.Selected)) is { } row ? NameOf(row) : null;
+                }
+            return selected is not null;
+        }, deadline, ct).ConfigureAwait(false);
+        await CloseAsync(a11y, input, id, popup, allowed, deadline, ct).ConfigureAwait(false);
+        return selected == name ? chosen with { Delivery = Delivery.DeliveredVerified, Effect = ActionEffect.Confirmed, Evidence = [new("state_readback", $"\"{name}\" is the selected one when the list is opened again")], Hint = null }
+            : selected is null ? chosen with { Effect = ActionEffect.Unverifiable, Hint = $"\"{name}\" is not proven: {Unproven}." }
+            : chosen with { Effect = ActionEffect.SuspectedNoop, Evidence = [new("state_readback", $"\"{selected}\" is the selected one when the list is opened again")], Hint = $"\"{name}\" was pressed in the list and not taken." };
+    }
+
+    private static async Task CloseAsync(IAccessibilityBackend a11y, IInputBackend? input, ElementIdentity id, WindowId? popup, Effect allowed, Deadline deadline, CancellationToken ct)
+    {
+        if (popup is { } own)
+        {
+            // Only while the list is there: Escape without it would close the dialog it belongs to.
+            if (input is not null && (await a11y.ListWindowsAsync(deadline, ct).ConfigureAwait(false)).Windows.Any(w => w.Id == own))
+            {
+                await input.SendAsync(new KeyChordInput([], Key.Escape), own, allowed, deadline, CancellationToken.None).ConfigureAwait(false);
+                await UntilAsync(async () => !(await a11y.ListWindowsAsync(deadline, ct).ConfigureAwait(false)).Windows.Any(w => w.Id == own), deadline, ct).ConfigureAwait(false);
+            }
+            return;
+        }
         var live = await a11y.ResolveAsync(id, deadline, ct).ConfigureAwait(false);
         if (!live.IsKnown) return;
         var o = await a11y.PerformAsync(live.Value!, new AccessibleActionRequest(AccessibleAction.Collapse), deadline, CancellationToken.None).ConfigureAwait(false);
@@ -157,8 +223,9 @@ internal static class Choices
     /// What the element shows: its value and its name. A button that took the option as its label no longer answers to the
     /// label it was seen with: then it is what stands where it stood, with its role.
     /// </summary>
-    private static async Task<IReadOnlyList<string>> ShownAsync(IAccessibilityBackend a11y, ObservedNode holder, Deadline deadline, CancellationToken ct)
+    private static async Task<IReadOnlyList<string>> ShownAsync(IAccessibilityBackend a11y, ObservedNode? holder, Deadline deadline, CancellationToken ct)
     {
+        if (holder is null) return [];
         var id = holder.Identity;
         var live = await a11y.ResolveAsync(id, deadline, ct).ConfigureAwait(false);
         if (!live.IsKnown)

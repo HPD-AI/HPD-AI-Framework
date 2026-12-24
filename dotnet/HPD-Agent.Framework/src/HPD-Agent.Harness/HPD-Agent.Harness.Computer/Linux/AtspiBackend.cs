@@ -574,6 +574,9 @@ public sealed partial class AtspiBackend : IAccessibilityBackend, IAccessibility
         if (Readback.Disabled(request, AccessibilityPlatform.Atspi, el.Role.Role, route, before) is { } disabled) return disabled;
         if (await OpenDialogAsync(el, request.Action, deadline, cancellationToken).ConfigureAwait(false) is { } dialog)
             return Readback.DialogOpen(route, dialog);
+        // What a click does too. Whether the app took it does not matter: most act on the pressed element itself.
+        if (ladder.FocusFirst == el.Role.Role && el.Facts.Implements("Component"))
+            _ = await ActuateAsync(el.Facts.Bus, (c, bus) => new Component(c, bus, el.Facts.Path).GrabFocusAsync(), deadline, cancellationToken).ConfigureAwait(false);
 
         string? declined = null;
         foreach (var step in ladder.Steps)

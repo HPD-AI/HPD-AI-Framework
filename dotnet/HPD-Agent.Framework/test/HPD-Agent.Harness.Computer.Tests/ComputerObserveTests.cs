@@ -157,10 +157,40 @@ public sealed class ComputerObserveTests
         await ComputerObserver.RunAsync(a11y, refs, new ObserveTree("w1"), Options, default);
 
         var block = await ComputerObserver.RunAsync(a11y, refs, new ObserveTable("e1", "cells", 2), Options, default);
-        block.Rows!.Select(r => $"{r.Row}: {string.Join('|', r.Cells)}").Should().Equal("2: 2,0|2,1", "4: 4,0|4,1", "5: 5,0|5,1");
-        block.Note.Should().Be("the table ends at row 5; act on a cell with cell, e.g. {\"table\":\"e1\",\"row\":2,\"column\":0}; empty rows left out: 1");
+        block.Rows!.Select(r => $"{r.Row}: {string.Join('|', r.Cells)}").Should().Equal(["2: 2,0|2,1", "3: ", "4: 4,0|4,1", "5: 5,0|5,1"], "a row missing without a word is counted over");
+        block.Note.Should().Be("the table ends at row 5; act on a cell with cell, e.g. {\"table\":\"e1\",\"row\":2,\"column\":0}");
         (await ComputerObserver.RunAsync(a11y, refs, new ObserveTable("e1", "cells", 9), Options, default)).Error!.Code.Should().Be("no_table");
         (await ComputerObserver.RunAsync(a11y, refs, new ObserveTable("e1", "cells", Rows: 100, Columns: 50), Options, default)).Error!.Code.Should().Be("invalid_argument");
+    }
+
+    [Fact]
+    public async Task A_document_without_a_text_of_its_own_is_read_through_its_paragraphs()
+    {
+        var (desk, host) = await ActRunnerTests.StartAsync(d =>
+        {
+            d.Carets = [];
+            d.Nodes.AddRange([
+                ActRunnerTests.Desk.Node(4, 0, 1, Role.Document, "Letter"),
+                ActRunnerTests.Desk.Node(5, 4, 2, Role.Heading, ""),
+                ActRunnerTests.Desk.Node(6, 4, 2, Role.ListItem, ""),
+                ActRunnerTests.Desk.Node(7, 6, 3, Role.Paragraph, ""),
+                ActRunnerTests.Desk.Node(8, 4, 2, Role.Button, "Not text"),
+                ActRunnerTests.Desk.Node(9, 4, 2, Role.Paragraph, ""),
+            ]);
+            (d.Values["n6"], d.Values["n7"], d.Values["n8"], d.Values["n10"]) = ("Title", "• the item", "the item", new string('x', 4500));
+        });
+        var read = await ComputerObserver.RunAsync(desk, host.Observed, new ObserveText("e5"), Options, default);
+        read.Ok.Should().BeTrue(read.Error?.Message);
+        read.Text!.Text.Should().StartWith("Title\nthe item\nxxx").And.HaveLength(4000);
+        (read.Text.Total, read.Text.Next).Should().Be((4515, 4000));
+        read.Text.Format.Should().Contain("bold");
+        read.Note.Should().StartWith("the 3 paragraphs");
+
+        var rest = await ComputerObserver.RunAsync(desk, host.Observed, new ObserveText("e5", 4000), Options, default);
+        rest.Text!.Text.Should().Be(new string('x', 515));
+        rest.Text.Next.Should().BeNull();
+        (await ComputerObserver.RunAsync(desk, host.Observed, new ObserveText("e5", 5), Options, default)).Text!.Text.Should().StartWith("\nthe item\nx", "a page can start at a line's end");
+        (await ComputerObserver.RunAsync(desk, host.Observed, new ObserveText("e2"), Options, default)).Ok.Should().BeFalse("a button has no paragraphs");
     }
 
     [Theory]

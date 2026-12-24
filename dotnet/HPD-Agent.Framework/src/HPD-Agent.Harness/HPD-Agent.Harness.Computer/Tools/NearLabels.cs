@@ -16,8 +16,18 @@ internal static class NearLabels
     /// <summary>The nodes, with <see cref="ObservedNode.Near"/> on the fields that needed it.</summary>
     public static async ValueTask<IReadOnlyList<ObservedNode>> MarkAsync(IAccessibilityBackend a11y, IReadOnlyList<ObservedNode> nodes, Deadline deadline, CancellationToken ct)
     {
+        // A button drawn in a dropdown's place says nothing of what it is; the hidden dropdown's name does.
+        var stands = StandIns.Of(nodes).Where(s => !Has(s.Button.Name)).ToList();
+        if (stands.Count > 0)
+        {
+            var named = nodes.ToList();
+            foreach (var s in stands)
+                if (named.FindIndex(n => ReferenceEquals(n, s.Button)) is >= 0 and var at)
+                    named[at] = s.Button with { Near = Has(s.Dropdown.Name) ? s.Dropdown.Name.Value!.Trim() : "", States = s.Button.States with { Present = s.Button.States.Present.Append(State.HasPopup).ToHashSet() } };
+            nodes = named;
+        }
         var fields = Enumerable.Range(0, nodes.Count).Where(i => Unnamed(nodes[i])).ToList();
-        if (fields.Count < ProjectionRules.NearLabelMinFields) return nodes; // one alone needs no telling apart
+        if (fields.Count < ProjectionRules.NearLabelMinFields && stands.Count == 0) return nodes; // one alone needs no telling apart
         var words = nodes.Where(n => ProjectionRules.NearLabelSources.Contains(n.Role.Role) && Drawn(n) && Has(n.Name)).Select(n => new Word(n.Name.Value!.Trim(), n.Bounds.Value)).ToList();
         foreach (var container in fields.Select(i => TextContainer(nodes, i)).OfType<int>().Distinct().Take(MaxContainers))
         {
@@ -36,7 +46,7 @@ internal static class NearLabels
     }
 
     /// <summary>A field on screen that nothing says the purpose of.</summary>
-    private static bool Unnamed(ObservedNode n) => ProjectionRules.NearLabelFields.Contains(n.Role.Role) && Drawn(n)
+    private static bool Unnamed(ObservedNode n) => (ProjectionRules.NearLabelFields.Contains(n.Role.Role) || n.Near is "") && Drawn(n)
         && !n.Name.IsUnknown && !Has(n.Name) && !n.Description.IsUnknown && !Has(n.Description);
 
     private static bool Has(Evidence<string> e) => e.IsKnown && !string.IsNullOrWhiteSpace(e.Value);

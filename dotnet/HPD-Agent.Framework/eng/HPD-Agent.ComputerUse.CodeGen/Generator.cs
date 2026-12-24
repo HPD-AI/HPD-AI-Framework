@@ -224,7 +224,7 @@ internal sealed partial class Generator(string schemaDir, string header)
                 var steps = blk.Get("route").Items().Select(Step).ToList();
                 var fg = blk.Str("foreground") switch { "yes" => "Yes", "may" => "May", _ => "No" };
                 b.Append("        new(AccessibleAction.").Append(Pascal(action)).Append(", AccessibilityPlatform.").Append(PlatformName[i])
-                 .Append(", [").Append(string.Join(", ", steps)).Append("], ForegroundEffect.").Append(fg).Append(blk.Str("selects_in") is { } within ? ", SelectsIn: Role." + Pascal(within) : "").AppendLine("),");
+                 .Append(", [").Append(string.Join(", ", steps)).Append("], ForegroundEffect.").Append(fg).Append(blk.Str("selects_in") is { } within ? ", SelectsIn: Role." + Pascal(within) : "").Append(blk.Str("focus_first") is { } keyboard ? ", FocusFirst: Role." + Pascal(keyboard) : "").AppendLine("),");
             }
         b.AppendLine("    ];\n}");
         return b.ToString();

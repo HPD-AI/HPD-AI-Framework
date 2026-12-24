@@ -255,6 +255,93 @@ public class FormFieldTests
         Choices.Pick([Desk.Node(0, null, 0, Role.Option, "a"), Desk.Node(1, null, 0, Role.Option, "A")], "A", out several)!.Index.Should().Be(1);
     }
 
+    /// <summary>A hidden dropdown (n6) with the button (n7) that stands for it, and its list in a window of its own.</summary>
+    private static Task<(Desk Desk, ActHost Host)> HiddenDropdownDesk(bool field, bool takes = true)
+    {
+        void Fill(Desk desk)
+        {
+            var chosen = "Full screen";
+            void List() => desk.OtherNodes.AddRange(new[] { "Full screen", "Windowed", "Disabled" }.Select((name, i) =>
+            {
+                var row = Desk.Node(i + 2, 1, 2, Role.Cell, name, Desk.Other);
+                return name == chosen ? row with { States = row.States with { Present = new HashSet<State> { State.Selected } } } : row;
+            }));
+            var hidden = Desk.Node(5, 4, 2, Role.ComboBox, "Console:");
+            desk.Nodes.AddRange([Desk.Node(4, 0, 1, Role.Group, ""), hidden with { States = hidden.States with { Present = new HashSet<State> { State.Hidden } } }, Desk.Node(6, 4, 2, Role.Button, "")]);
+            if (field) { desk.Nodes.Add(Desk.Node(7, 4, 2, Role.TextBox, "")); desk.Values["n8"] = chosen; }
+            desk.Refuses.UnionWith(["n7:expand", "n7:collapse"]);
+            desk.OtherNodes.Clear();
+            desk.OnPerform = () =>
+            {
+                if (desk.Performed[^1] == "n7:press")
+                {
+                    desk.OtherNodes.Clear();
+                    desk.OtherNodes.AddRange([Desk.Node(0, null, 0, Role.Window, "", Desk.Other), Desk.Node(1, 0, 1, Role.Table, "", Desk.Other)]);
+                    List();
+                    desk.OpenOther();
+                }
+                if (desk.Performed[^1].StartsWith('o') && desk.Performed[^1].EndsWith(":press", StringComparison.Ordinal))
+                {
+                    if (takes) chosen = desk.OtherNodes[desk.Performed[^1][1] - '1'].Name.Value!;
+                    if (field) desk.Values["n8"] = chosen;
+                    desk.CloseOther();
+                }
+            };
+            desk.OnKey = key => { if (key == "escape") desk.CloseOther(); };
+        }
+        return ActRunnerTests.StartAsync(Fill);
+    }
+
+    [Theory]
+    [InlineData("combobox", "Console:")]
+    [InlineData("button", "")]
+    public async Task A_list_in_a_window_of_its_own_is_opened_again_to_prove_the_choice(string role, string name)
+    {
+        var (desk, host) = await HiddenDropdownDesk(field: false);
+        var outline = (await ComputerObserver.RunAsync(desk, host.Observed, new ObserveTree("w1"), new ObserveOptions(TimeSpan.FromSeconds(5), 400), default)).Tree!.Outline;
+        var button = outline.Split('\n').Single(l => l.Contains("Console:", StringComparison.Ordinal)).Trim().Split(' ')[0];
+        var aim = role == "button" ? new ActSelect { Target = button, Option = "Disabled" } : new ActSelect { Find = new ActQuery { Role = role, Name = name }, Option = "Disabled" };
+        var picked = await ActRunnerTests.Run(host, null, "w1", aim);
+        picked.Steps[0].Effect.Should().Be("confirmed", picked.Steps[0].Error?.Message ?? picked.Steps[0].Warning);
+        picked.Steps[0].Evidence![0].Detail.Should().Contain("Disabled");
+        desk.Performed.Where(p => p.EndsWith(":press", StringComparison.Ordinal)).Should().Equal("n7:press", "o5:press", "n7:press");
+        desk.Sent.Should().Equal("keys:escape@");
+
+        var again = await ActRunnerTests.Run(host, null, "w1", new ActSelect { Find = new ActQuery { Role = "combobox", Name = "Console:" }, Option = "Disabled" });
+        again.Steps[0].Effect.Should().Be("confirmed");
+        again.Steps[0].Evidence![0].Detail.Should().StartWith("already Disabled");
+    }
+
+    [Fact]
+    public async Task A_choice_the_opened_list_does_not_show_was_not_taken()
+    {
+        var (_, host) = await HiddenDropdownDesk(field: false, takes: false);
+        var picked = await ActRunnerTests.Run(host, null, "w1", new ActSelect { Find = new ActQuery { Role = "combobox", Name = "Console:" }, Option = "Disabled" });
+        picked.Steps[0].Effect.Should().Be("suspected_noop");
+        picked.Steps[0].Evidence![0].Detail.Should().Contain("Full screen");
+    }
+
+    [Fact]
+    public async Task The_field_beside_the_button_shows_the_choice()
+    {
+        var (desk, host) = await HiddenDropdownDesk(field: true);
+        var picked = await ActRunnerTests.Run(host, null, "w1", new ActSelect { Find = new ActQuery { Role = "combobox", Name = "Console:" }, Option = "Windowed" });
+        picked.Steps[0].Effect.Should().Be("confirmed");
+        desk.Values["n8"].Should().Be("Windowed");
+        desk.Performed.Count(p => p == "n7:press").Should().Be(1, "it need not be opened again");
+        var missing = await ActRunnerTests.Run(host, null, "w1", new ActSelect { Find = new ActQuery { Role = "combobox", Name = "Console:" }, Option = "Huge" });
+        missing.Steps[0].Error!.Message.Should().Contain("\"Windowed\"");
+        desk.Sent.Should().Equal("keys:escape@");
+    }
+
+    [Fact]
+    public async Task The_button_in_a_hidden_dropdowns_place_is_shown_with_its_name()
+    {
+        var (desk, host) = await HiddenDropdownDesk(field: false);
+        (await ComputerObserver.RunAsync(desk, host.Observed, new ObserveTree("w1"), new ObserveOptions(TimeSpan.FromSeconds(5), 400), default)).Tree!.Outline
+            .Should().MatchRegex("button .*near \"?Console:").And.Contain(StateInfo.Token(State.HasPopup));
+    }
+
     /// <summary>n5 is the date field; n6, n7, n8 its month, day and year, which take digits only from the keyboard.</summary>
     private static Task<(Desk Desk, ActHost Host)> DateDesk()
     {

@@ -17,6 +17,9 @@ public sealed record NowView
     /// <summary>What the selected text looks like, or the text at the cursor: <c>bold, font Arial, size 12, align left</c>.</summary>
     public string? Format { get; init; }
 
+    /// <summary>The text of a cell that has the focus, which stands in <see cref="Focus"/>.</summary>
+    internal string? CellText { get; init; }
+
     public override string ToString() => string.Join("; ", new[] { Focus is null ? null : "focus " + Focus, Selected is null ? null : "selected " + Selected, Cursor is null ? null : "cursor " + Cursor, Format }.OfType<string>());
 }
 
@@ -37,7 +40,8 @@ internal static class NowReader
             now = await TextAsync(a11y, live.Value!, node, whole, deadline, ct).ConfigureAwait(false);
         var states = view.States.Where(s => s is "selected" or "checked" or "unchecked" or "pressed" or "expanded" or "collapsed" or "readonly" or "invalid").ToList();
         // The words of a text are in what is selected or around the cursor.
-        var value = now.Cursor is null && now.Selected is null && view.Value is { Length: > 0 } v && v != view.Name ? $" = \"{ComputerObserver.Clip(v)}\"" : "";
+        var value = now.Cursor is null && now.Selected is null && view.Value is { Length: > 0 } v && v != view.Name ? $" = \"{ComputerObserver.Clip(v)}\""
+            : now.CellText is { Length: > 0 } held && held != view.Name ? $" = \"{ComputerObserver.Clip(held)}\"" : "";
         return now with
         {
             Focus = $"{view.Ref} {view.Role}{(view.Name is { } name ? $" \"{ComputerObserver.Clip(name)}\"" : "")}{(states.Count > 0 ? $" [{string.Join(", ", states)}]" : "")}{value}",
@@ -52,7 +56,12 @@ internal static class NowReader
         var now = new NowView();
         ValueTask<Evidence<TextAnswer>> Ask(TextOperation what, int start = 0, int count = 0) => a11y.TextAsync(element, what, new TextTarget(start, count), deadline, ct);
         if (await Ask(TextOperation.Length).ConfigureAwait(false) is not { IsKnown: true, Value.Length: var length }) return now;
-        if (node.Role.Role == Role.Cell) return now with { Format = await LookAsync(0, Math.Min(1, length)).ConfigureAwait(false) }; // not being edited, it has no cursor
+        if (node.Role.Role == Role.Cell) // not being edited, it has no cursor
+            return now with
+            {
+                Format = await LookAsync(0, Math.Min(1, length)).ConfigureAwait(false),
+                CellText = length > 0 ? (await Ask(TextOperation.ReadRange, 0, Math.Min(length, ProjectionRules.ClipChars + 1)).ConfigureAwait(false)).ValueOr(null!)?.Text : null,
+            };
         if (await Ask(TextOperation.ReadSelection).ConfigureAwait(false) is not { IsKnown: true, Value: { Start: >= 0 } at } || at.Start > length) return now;
         var (start, count) = (at.Start, Math.Min(at.Length, length - at.Start));
         if (count > 0)

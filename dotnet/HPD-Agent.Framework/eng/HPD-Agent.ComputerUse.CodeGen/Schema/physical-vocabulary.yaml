@@ -763,12 +763,13 @@ act:
   choices:
     rules:
       - "An option is chosen by its name on what holds it: a dropdown, a menu button that opens a list, a list. The list is opened only when the option is not in the tree while it is closed, and closed again when nothing was chosen."
-      - "A list can open outside its dropdown (a web page's own list, a popup window): only options that were not there before it opened count."
-      - "What proves the choice is the dropdown itself, showing the option. The option is usually gone by then."
+      - "A list can open outside its dropdown (a web page's own list, a popup window): only options that were not there before it opened count. In a window of its own the list is all there is, so its rows and cells are options too."
+      - "A dropdown can be hidden behind a button drawn in its place: the hidden one has the name, the button opens the list. The hidden dropdown, the button and the field beside it are one control."
+      - "What proves the choice is the dropdown itself, showing the option. The option is usually gone by then. Where nothing shows the choice while the list is closed, the list is opened once more, its selected row read, and closed again."
       - "When the dropdown looks as before and the option is still there, the option is pressed: a page's own list can take the selection without telling the page (Firefox)."
       - "A name matches exactly; without an exact match, a single one that differs only in case. A list's own mark before the name (Firefox: \"• Norway\") is not part of it."
     option_roles: [option, listitem, menuitem, radio, treeitem, tab, row, cell]
-    popup_roles: [option, listitem, menuitem, radio, treeitem]   # what a list that opened may hold; a page's other rows and tabs are not options
+    popup_roles: [option, listitem, menuitem, radio, treeitem]   # what a list that opened in the same window may hold; a page's other rows and tabs are not options
     appear_ms: 1500
     names_shown: 20
     list_marks: ["•", "◦", "▪", "‣", "○", "■"]

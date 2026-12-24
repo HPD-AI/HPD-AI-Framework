@@ -345,6 +345,8 @@ public sealed record ActStepResult
     public required string Step { get; init; }
     /// <summary>The element ref acted on (a query's match gets one).</summary>
     public string? Target { get; init; }
+    /// <summary>For a step on a table's cell: its row, column and the text it had, so that a wrong cell shows.</summary>
+    public string? Cell { get; init; }
     /// <summary>The window ref acted in, or a wait's matched window.</summary>
     public string? Window { get; init; }
     /// <summary>How the input was sent, for code: <see cref="Effect"/> and <see cref="Error"/> say what came of it.</summary>

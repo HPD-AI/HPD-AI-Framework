@@ -639,6 +639,21 @@ internal static class ComputerObserver
         }
         if (page.Reason == TextOperations.SecureReason)
             return ObserveResult.Fail("secure_text", "The element is a secure field; its text is never read.");
+        if (page.IsAbsent)
+        {
+            var whole = await DocumentText.ReadAsync(a11y, element!, Math.Max(0, request.Start), deadline, ct).ConfigureAwait(false);
+            if (whole.IsUnknown) return ObserveResult.Fail("text_unknown", $"The text of the paragraphs in it could not be read ({whole.Reason}).");
+            if (whole.IsKnown)
+            {
+                var (all, runs, lines) = whole.Value;
+                return new ObserveResult
+                {
+                    Ok = true,
+                    Text = Formatted(new TextView(all.Text, all.Start, all.Total, all.Next), runs),
+                    Note = $"the {lines} paragraphs in it, one line each; an app may leave out pages that are far out of view",
+                };
+            }
+        }
         return ObserveResult.Fail(page.IsAbsent ? "no_text" : "text_unknown", $"The element's text could not be read ({page.Reason}).",
             page.IsAbsent ? "The element has no text interface; read its value instead." : null);
     }
@@ -649,9 +664,8 @@ internal static class ComputerObserver
         if (runs.Count == 0) return view;
         var most = runs.GroupBy(r => string.Join(", ", r.Format ?? [])).MaxBy(g => g.Sum(r => r.Length))!;
         var usual = most.First().Format ?? [];
-        var parts = new List<FormattedText>();
-        foreach (var run in runs)
-            if (TextFormats.Difference(run.Format ?? [], usual) is { Length: > 0 } how && !string.IsNullOrWhiteSpace(run.Text)) parts.Add(new FormattedText(Clip(run.Text), how));
+        var parts = runs.Where(r => !string.IsNullOrWhiteSpace(r.Text)).Select(r => (How: TextFormats.Difference(r.Format ?? [], usual), Text: Clip(r.Text)))
+            .Where(r => r.How.Length > 0).GroupBy(r => r.How, StringComparer.Ordinal).Select(g => new FormattedParts(g.Key, [.. g.Select(r => r.Text)])).ToList();
         return view with { Format = most.Key.Length > 0 ? most.Key : null, Formatting = parts.Count > 0 ? parts : null };
     }
 
@@ -689,7 +703,8 @@ internal static class ComputerObserver
         var read = new List<TableRowView>();
         var notes = new List<string>();
         string? unread = null;
-        var empty = 0;
+        var blank = new List<int>(); // empty rows since the last one with something in it
+        var left = new List<string>();
         if (request.Formatting && rows * columns > MaxLooks) return ObserveResult.Fail("invalid_argument", $"With formatting a block is at most {MaxLooks} cells.");
         if (request.Formatting && !NativeTextRoutes.For(a11y.Platform, TextOperation.ReadFormat).Any()) notes.Add("how cells look cannot be read on this system yet");
         var looks = new List<TextPiece>();
@@ -710,21 +725,31 @@ internal static class ComputerObserver
                 }
                 if (!cell.IsKnown) unread ??= cell.Reason ?? "unknown";
                 cells.Add(cell.IsKnown ? string.Join(' ', cell.Value!) : null);
-                if (request.Formatting && await LookOfAsync(a11y, element!, new TableCellAddress(row0 + r, column0 + c), deadline, ct).ConfigureAwait(false) is { } look)
-                    looks.Add(new TextPiece(0, 1, $"{row0 + r},{column0 + c}", Format: look));
+                if (request.Formatting && await LookOfAsync(a11y, element!, new TableCellAddress(row0 + r, column0 + c), deadline, ct).ConfigureAwait(false) is { } look
+                    // Of a cell with nothing in it only the fill can be seen.
+                    && (cells[^1] is { Length: > 0 } || look.Any(f => f.StartsWith("highlight", StringComparison.Ordinal))))
+                    looks.Add(new TextPiece(0, 1, $"{row0 + r},{column0 + c}{(cells[^1] is { Length: > 0 } said ? $" \"{said}\"" : "")}", Format: look));
             }
             if (r >= rows) break;
             while (cells.Count > 0 && cells[^1] is "") cells.RemoveAt(cells.Count - 1);
-            if (cells.Count == 0) empty++;
-            else read.Add(new TableRowView(row0 + r, cells));
+            if (cells.Count == 0) { blank.Add(row0 + r); continue; }
+            // A row that is missing without a word is counted over: a few empty ones are shown, a long run is told.
+            if (blank.Count <= EmptyRowsShown) read.AddRange(blank.Select(b => new TableRowView(b, [])));
+            else left.Add($"{blank[0]} to {blank[^1]}");
+            blank.Clear();
+            read.Add(new TableRowView(row0 + r, cells));
         }
-        if (read.Count > 0 && read.All(r => r.Cells.All(c => c is null))) return ObserveResult.Fail("table_unknown", $"The cells could not be read ({unread}).");
+        if (blank.Count > 0) left.Add(blank.Count == 1 ? $"{blank[0]}" : $"{blank[0]} to {blank[^1]}");
+        if (read.Count > 0 && read.All(r => r.Cells.Count > 0 && r.Cells.All(c => c is null))) return ObserveResult.Fail("table_unknown", $"The cells could not be read ({unread}).");
         if (read.Count > 0) notes.Add($"act on a cell with cell, e.g. {{\"table\":\"{request.Ref}\",\"row\":{read[0].Row},\"column\":{column0}}}");
-        if (empty > 0) notes.Add($"empty rows left out: {empty}");
+        if (left.Count > 0) notes.Add($"empty rows, not shown: {string.Join(", ", left)}");
         if (unread is not null) notes.Add($"null cells could not be read ({unread})");
         var shown = Formatted(new TextView("", 0, 0, null), looks);
         return new ObserveResult { Ok = true, Rows = read, Format = shown.Format, Formatting = shown.Formatting, Note = notes.Count > 0 ? string.Join("; ", notes) : null };
     }
+
+    /// <summary>The longest run of empty rows between others that is shown row by row.</summary>
+    private const int EmptyRowsShown = 3;
 
     /// <summary>Cells whose look one read tells at most: each is several reads.</summary>
     private const int MaxLooks = 200;
