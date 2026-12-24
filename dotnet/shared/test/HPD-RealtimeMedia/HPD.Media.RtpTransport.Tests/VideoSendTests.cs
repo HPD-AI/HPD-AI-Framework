@@ -383,7 +383,6 @@ public sealed class VideoSendTests
         var opus = new RtpTransportParameters { Senders = [new RtpSenderParameters { Sender = kit.Sender, Codec = Codecs.Opus() }] };
         var pcmu = new RtpTransportParameters { Senders = [new RtpSenderParameters { Sender = kit.Sender, Codec = Codecs.Pcmu() }] };
         var payload = new byte[10];
-        int replaced = 0;
         for (int round = 0; round < 3000; round++)
         {
             kit.Sender.ReplaceSsrc();
@@ -398,16 +397,25 @@ public sealed class VideoSendTests
             });
             sending.Start();
             start.SignalAndWait();
+
+            // The scheduler may let the change win every race, so in some rounds the packet is there first for certain.
+            bool packetFirst = round % 10 == 0;
+            if (packetFirst)
+            {
+                sending.Join();
+            }
+
             kit.Transport.Apply(pcmu);
             sending.Join();
 
             // What is on this SSRC, if anything, is of the new clock: a packet that came first stayed on the old one.
             Assert.Equal(8000, kit.Sender.NegotiatedCodec!.ClockRate);
             Assert.False(kit.Sender.NeedsNewSsrc(Codecs.Pcmu()));
-            replaced += kit.Sender.Ssrc != before ? 1 : 0;
+            if (packetFirst)
+            {
+                Assert.NotEqual(before, kit.Sender.Ssrc);
+            }
         }
-
-        Assert.True(replaced > 0);
     }
 
     // Sizes ------------------------------------------------------------------------------------------------------
