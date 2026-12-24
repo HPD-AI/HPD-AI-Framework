@@ -50,7 +50,7 @@ public sealed record ObserveFind(
 [AIFunctionAction("read")]
 public sealed record ObserveRead(
     [property: Description("Element refs, e.g. [\"e12\", \"e13\"]: everything you need in one call, at most 100.")] IReadOnlyList<string> Refs,
-    [property: Description("Properties to read of each, e.g. [\"value\", \"range\", \"url\"]. Default: name, value, description, bounds.")] IReadOnlyList<string>? Properties = null)
+    [property: Description("Properties to read of each, e.g. [\"value\", \"states\", \"range\", \"url\"]. Default: name, value, description, bounds.")] IReadOnlyList<string>? Properties = null)
     : ObserveRequest;
 
 /// <summary>One page of an element's text.</summary>
@@ -68,7 +68,8 @@ public sealed record ObserveTable(
     [property: Description("0-based row; required for cell_at, the block's first row for cells (default 0).")] int? Row = null,
     [property: Description("0-based column; required for cell_at, the block's first column for cells (default 0).")] int? Column = null,
     [property: Description("Rows in the block, for cells: 1 to 100, default 20.")] int? Rows = null,
-    [property: Description("Columns in the block, for cells: 1 to 50, default 10. At most 1000 cells in all.")] int? Columns = null)
+    [property: Description("Columns in the block, for cells: 1 to 50, default 10. At most 1000 cells in all.")] int? Columns = null,
+    [property: Description("For cells: also how they look (fill colour as highlight, bold, align, ...), at most 200 cells.")] bool Formatting = false)
     : ObserveRequest;
 
 /// <summary>Waits, reading only, until a condition holds on two reads in a row (the same conditions as Act's wait step).</summary>
@@ -122,6 +123,10 @@ public sealed record ObserveResult
     /// <summary>For <c>table</c> cells: the block's rows, without the empty ones and without the empty cells a row ends in.</summary>
     public IReadOnlyList<TableRowView>? Rows { get; init; }
 
+    /// <summary>For <c>table</c> cells with formatting: what most cells look like, and the cells that differ (as "row,column").</summary>
+    public string? Format { get; init; }
+    public IReadOnlyList<FormattedText>? Formatting { get; init; }
+
     /// <summary>For <c>table</c> cells: what the block does not show (empty rows left out, the table's end, a cell that could not be read).</summary>
     public string? Note { get; init; }
 
@@ -160,9 +165,9 @@ public sealed record ElementView(
 /// <summary>
 /// A window's tree: an outline to read (a header, then one line per shown element: ref, role, name, states, value, and
 /// markers such as <c>(closed: 12 items)</c>; marker lines <c>… 294 more listitem [tree root=e20 from=3]</c> stand for
-/// elements not shown) and the shown elements as structured rows, stored aside (a content reference) when tool outputs
-/// are offloaded. Every omission is in <see cref="Omissions"/> with the read that shows it. With <c>changes</c>, the
-/// outline and rows hold only what changed: <c>+</c> added, <c>~</c> changed, <c>-</c> removed.
+/// elements not shown). Every omission is in <see cref="Omissions"/> with the read that shows it. With <c>changes</c>, the
+/// outline and rows hold only what changed: <c>+</c> added, <c>~</c> changed, <c>-</c> removed. The counts, the rows and
+/// the omissions are for the program that holds this object; the model gets the outline, which says the same.
 /// </summary>
 public sealed record TreeView
 {
@@ -172,23 +177,23 @@ public sealed record TreeView
     /// <summary>False when the walk was cut short; elements it did not reach are unknown, not absent.</summary>
     public required bool Complete { get; init; }
     public string? IncompleteReason { get; init; }
-    /// <summary>Elements the walk read.</summary>
-    public required int Walked { get; init; }
+    /// <summary>Elements the walk read. This and the counts below are in the outline's first line.</summary>
+    [JsonIgnore] public int Walked { get; init; }
     /// <summary>Elements the root and filters selected (what changes compares).</summary>
-    public required int Viewed { get; init; }
+    [JsonIgnore] public int Viewed { get; init; }
     /// <summary>Element lines in the outline and rows.</summary>
-    public required int Shown { get; init; }
+    [JsonIgnore] public int Shown { get; init; }
     /// <summary>Wrappers with nothing of their own, folded away (their children shown one level up).</summary>
-    public required int Folded { get; init; }
+    [JsonIgnore] public int Folded { get; init; }
     /// <summary>Elements the outline stands for without a line (summaries, closed menus, echo text, budget trims).</summary>
-    public required int Omitted { get; init; }
+    [JsonIgnore] public int Omitted { get; init; }
     /// <summary>True only when the character budget trimmed something.</summary>
     public required bool Truncated { get; init; }
     public required string Outline { get; init; }
-    [Offload]
-    public required IReadOnlyList<ElementView> Elements { get; init; }
-    /// <summary>Each omission: what it hid, where, and the read that shows it.</summary>
-    public required IReadOnlyList<OmissionView> Omissions { get; init; }
+    /// <summary>The outline's elements as rows, for code (a middleware, a host): the model reads the outline, and a plan uses find.</summary>
+    [JsonIgnore] public IReadOnlyList<ElementView> Elements { get; init; } = [];
+    /// <summary>Each omission, for code: what it hid, where, and the read that shows it. The outline's markers say the same.</summary>
+    [JsonIgnore] public IReadOnlyList<OmissionView> Omissions { get; init; } = [];
     /// <summary>With <c>changes</c>: what changed since the last read of the same view.</summary>
     public TreeChanges? Changes { get; init; }
     /// <summary>With <c>changes</c>: how many of them are more than the keyboard focus moving.</summary>
@@ -209,17 +214,27 @@ public sealed record OmissionView(string Kind, string At, int Count, string Deta
 /// neither read was cut above it: <see cref="Removals"/> is <c>all</c>, <c>partial</c> (what is under
 /// <see cref="UnknownUnder"/> is unknown) or <c>none</c> (a walk stopped early: a missing element proves nothing).
 /// </summary>
-public sealed record TreeChanges(string Baseline, string Form, IReadOnlyList<string> Added, IReadOnlyList<string> Changed, IReadOnlyList<string> Removed,
-    string Removals, IReadOnlyList<string> UnknownUnder)
+public sealed record TreeChanges(string Baseline, string Form)
 {
-    internal static TreeChanges NoBaseline { get; } = new("none", "full", [], [], [], "none", []);
+    // The sets are for code: the outline says the same to the model.
+    [JsonIgnore] public IReadOnlyList<string> Added { get; init; } = [];
+    [JsonIgnore] public IReadOnlyList<string> Changed { get; init; } = [];
+    [JsonIgnore] public IReadOnlyList<string> Removed { get; init; } = [];
+    [JsonIgnore] public string Removals { get; init; } = "none";
+    [JsonIgnore] public IReadOnlyList<string> UnknownUnder { get; init; } = [];
+
+    internal static TreeChanges NoBaseline { get; } = new("none", "full");
 }
 
-/// <summary>One element of a read: its properties, or why it could not be read.</summary>
-public sealed record ElementRead(string Ref, IReadOnlyList<PropertyView>? Properties, ComputerError? Error = null);
-
-/// <summary>A property read: <c>known</c> with its value, <c>absent</c> (the element has none) or <c>unknown</c> (the read failed).</summary>
-public sealed record PropertyView(string Name, string Kind, string? Value, string? Reason);
+/// <summary>
+/// One element of a read: the values read by property, the properties asked for that it does not have (<see cref="None"/>) and
+/// those that could not be read, with why (<see cref="Unknown"/>); or why the element itself could not be read.
+/// </summary>
+public sealed record ElementRead(string Ref, IReadOnlyDictionary<string, string>? Values, ComputerError? Error = null)
+{
+    public IReadOnlyDictionary<string, string>? None { get; init; }
+    public IReadOnlyDictionary<string, string>? Unknown { get; init; }
+}
 
 /// <summary>How a wait ended: satisfied or not (a timeout, or a settle that saw nothing change), with the ref of what matched.</summary>
 public sealed record WaitView(bool Satisfied, string? Matched, string? Window, string Detail, int ElapsedMs, string? Note);

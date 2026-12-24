@@ -107,11 +107,11 @@ internal static class ActRunner
         ParsedQuery? query = null;
         if (step is ActElementStep element)
         {
-            var optional = step is ActType or ActKeys or ActMenu;
+            var optional = step is ActType or ActKeys or ActMenu or ActClick or ActScrollAt or ActDrag or ActHover;
             if (new object?[] { element.Target, element.Find, element.Cell }.Count(x => x is not null) > 1) return new("invalid_argument", "Give one of target, find and cell.");
             if (!element.IsAimed() && !optional) return new("invalid_argument", "This step needs a target (an element ref), find (a query) or cell (a table's cell).");
             if (element.Cell is { } at && (at.Row < 0 || at.Column < 0)) return new("invalid_argument", "Rows and columns are 0-based and cannot be negative.");
-            foreach (var r in new[] { element.Target ?? element.Cell?.Table, (element as ActSelectRange)?.To?.Target })
+            foreach (var r in new[] { element.Target ?? element.Cell?.Table, (element as ActSelectRange)?.To?.Target, (element as ActDrag)?.To?.Target ?? (element as ActDrag)?.To?.Cell?.Table })
             {
                 if (r is null) continue;
                 var found = refs.LookUp(r, out _);
@@ -174,7 +174,9 @@ internal static class ActRunner
                 break;
             case ActClick or ActScrollAt or ActDrag or ActHover:
             {
-                if (PlanPointer(host, step, out var pointer) is { } bad) return bad;
+                InputRequest? pointer = null;
+                var aimed = ((ActElementStep)step).IsAimed();
+                if ((aimed ? CheckAimed(host, step) : PlanPointer(host, step, out pointer)) is { } bad) return bad;
                 planned = new(step, kind, query, Pointer: pointer);
                 return null;
             }
@@ -210,15 +212,16 @@ internal static class ActRunner
         if (host.Capture is null)
             return new(RefusalInfo.Token(RefusalCode.CaptureRequired), "A pointer step needs a point from a capture, and this desktop has no capture backend.",
                 "Use an element step (press, select, scroll, ...) with a ref or a query instead.");
-        var points = step switch
+        IReadOnlyList<ActPoint?> given = step switch
         {
             ActClick c => [c.At],
             ActScrollAt s => [s.At],
             ActHover h => [h.At],
             ActDrag d => d.Path ?? [],
-            _ => (IReadOnlyList<ActPoint>)[],
+            _ => [],
         };
-        if (points.Count == 0 || points.Any(p => p is null)) return new("invalid_argument", "A pointer step needs a point: at: {capture, x, y}.");
+        var points = given.OfType<ActPoint>().ToList();
+        if (points.Count == 0 || points.Count != given.Count) return new("invalid_argument", "This step needs an element (target, find or cell), or a point of a capture: at: {capture, x, y}.");
         if (step is ActDrag && points.Count < 2) return new("invalid_argument", "drag needs a path of at least 2 points.");
         var id = points[0].Capture;
         if (points.Any(p => p.Capture != id)) return new("invalid_argument", "All points of a step name one capture.", "Plan a drag on one capture.");
@@ -226,7 +229,28 @@ internal static class ActRunner
             return new(RefusalInfo.Token(RefusalCode.CaptureExpired), $"capture {id} is unknown here (expired, or from an earlier computer helper).", "Capture again and plan the point on the new capture.");
         if (points.FirstOrDefault(p => p.X < 0 || p.Y < 0 || p.X >= width || p.Y >= height) is { } outside)
             return new("invalid_argument", $"The point {outside.X},{outside.Y} is outside the {width}x{height} image of {id}; points are never clamped.");
-        var at = points.Select(p => new ScreenPoint(p.X, p.Y, id)).ToList();
+        return Input(step, [.. points.Select(p => new ScreenPoint(p.X, p.Y, id))], out pointer);
+    }
+
+    /// <summary>A pointer step at an element: its shape, checked before anything is sent; where the element is comes when the step runs.</summary>
+    private static ComputerError? CheckAimed(ActHost host, ActStep step)
+    {
+        if (host.Capture is null)
+            return new(RefusalInfo.Token(RefusalCode.CaptureUnavailable), "This desktop has no capture backend to place the pointer with.", "Use press, select, scroll or another step that needs no pointer.");
+        if (step is ActClick { At: not null } or ActScrollAt { At: not null } or ActHover { At: not null } or ActDrag { Path: not null })
+            return new("invalid_argument", "Give an element or a point of a capture, not both.");
+        if (step is ActClick { Text: { } words } && string.IsNullOrWhiteSpace(words)) return new("invalid_argument", "text is the words to click; leave it out for the element's middle.");
+        if (step is ActDrag drag && drag.To is not ({ Target: not null, Cell: null, Dx: 0, Dy: 0 } or { Target: null, Cell: not null, Dx: 0, Dy: 0 } or { Target: null, Cell: null } and not { Dx: 0, Dy: 0 }))
+            return new("invalid_argument", "drag needs to with one of: a target, a cell, or a distance (dx, dy).");
+        if (step is ActDrag { To.Cell: { } end } && (end.Row < 0 || end.Column < 0)) return new("invalid_argument", "Rows and columns are 0-based and cannot be negative.");
+        var anywhere = new ScreenPoint(0, 0, "");
+        return Input(step, [anywhere, anywhere], out _);
+    }
+
+    /// <summary>A pointer step as input at these points of a capture.</summary>
+    private static ComputerError? Input(ActStep step, IReadOnlyList<ScreenPoint> at, out InputRequest? pointer)
+    {
+        pointer = null;
         switch (step)
         {
             case ActClick c:
@@ -463,8 +487,11 @@ internal static class ActRunner
                 if (moved || formatting is not null || windows.Opened.Count > 0 || windows.Closed.Count > 0)
                     results[final.Index] = unproven with { Effect = ResultInfo.Token(ActionEffect.ChangeSeen) };
                 else if (changes is not null)
-                    results[final.Index] = unproven with { Warning = $"Nothing that can be read changed after it. It may still have happened (some apps show it only after the next input), and sending it again could do it twice{(host.Capture is null ? "" : ": Capture the window first")}. {unproven.Warning}".Trim() };
+                    results[final.Index] = unproven with { Warning = $"Nothing that can be read changed after it. It may still have happened (some apps show it only after the next input), and sending it again could do it twice: see now, or read the element. {unproven.Warning}".Trim() };
             }
+            // The batch is done, so an app that does not answer this in time costs only the line.
+            var now = request.Changes ? await NowReader.ReadAsync(host.A11y, host.Observed, Deadline.After(TimeSpan.FromSeconds(1)), ct).ConfigureAwait(false) : null;
+            if (now is not null) host.Observed.Told.Now = now.ToString();
             return new ActResult
             {
                 Ok = stoppedAt is null,
@@ -478,6 +505,7 @@ internal static class ActRunner
                 Changes = changes,
                 Surfaces = surfaces,
                 Formatting = formatting,
+                Now = now,
                 Next = stoppedAt is null || results[^1].Error?.Code == RefusalInfo.Token(RefusalCode.UserMessage) ? null : Next(windows),
             };
         }
@@ -491,6 +519,8 @@ internal static class ActRunner
         private DateTimeOffset _sent;
         /// <summary>The window that stopped the batch: opened, for the model, whenever that was.</summary>
         private WindowId? _unknown;
+        /// <summary>The last capture made to place the pointer.</summary>
+        private CapturedImage? _shot;
 
         /// <summary>
         /// Before a step (physical-vocabulary.yaml <c>act.guard</c>): why it is not sent, or null. The user's message comes
@@ -542,7 +572,7 @@ internal static class ActRunner
             {
                 case ActType t: return await TypeAsync(t, p, ct).ConfigureAwait(false);
                 case ActKeys k: return await KeysAsync(k, p, ct).ConfigureAwait(false);
-                case ActClick or ActScrollAt or ActDrag or ActHover: return await PointerAsync(p).ConfigureAwait(false);
+                case ActClick or ActScrollAt or ActDrag or ActHover: return await (p.Pointer is null ? AimedPointerAsync((ActElementStep)p.Step, p, ct) : PointerAsync(p)).ConfigureAwait(false);
                 case ActSelectText s:
                 {
                     var (live, id, fail) = await TargetAsync(s, p, "selectText", ct).ConfigureAwait(false);
@@ -646,6 +676,19 @@ internal static class ActRunner
                 outcome = await host.A11y.PerformAsync(live!, new AccessibleActionRequest(action, value), deadline, CancellationToken.None).ConfigureAwait(false);
             }
             if (outcome.Refusal == RefusalCode.NeedsClick) outcome = await ClickInsteadAsync(id!, action, outcome).ConfigureAwait(false);
+            // What the element has no accessibility action for, done as a person does it.
+            if (outcome.Refusal == RefusalCode.ActionUnsupported && host.Input is { } input)
+            {
+                if (step is ActPress && host.Capture is not null)
+                {
+                    var (point, _) = await PointAsync(live!, null, Spot.Middle, ct).ConfigureAwait(false);
+                    if (point is not null) outcome = await input.SendAsync(new ClickInput(point), id!.Window, host.Settings.Allowed, deadline, CancellationToken.None).ConfigureAwait(false);
+                }
+                else if (step is ActCancel)
+                    outcome = await input.SendAsync(new KeyChordInput([], Key.Escape) { Field = id }, id!.Window, host.Settings.Allowed, deadline, CancellationToken.None).ConfigureAwait(false);
+                else if (step is ActSelect { Option: null } && await Choices.NodeAsync(host.A11y, id!, deadline, ct).ConfigureAwait(false) is { Role.Role: Role.Radio })
+                    outcome = await host.A11y.PerformAsync(live!, new AccessibleActionRequest(AccessibleAction.Check), deadline, CancellationToken.None).ConfigureAwait(false);
+            }
             if (step is ActSelect { Option: null } && outcome.Refusal == RefusalCode.ActionUnsupported)
                 outcome = await SelectWithKeysAsync(id!, outcome, ct).ConfigureAwait(false);
             if (step is ActSetValue wanted && described is not null && outcome.Route != DateFields.Route)
@@ -921,7 +964,7 @@ internal static class ActRunner
             foreach (var (which, text, atEnd, held) in new[] { (live!, step.Text, false, false), (last!, step.To.Text, true, true) })
             {
                 await host.A11y.PerformAsync(which, new AccessibleActionRequest(AccessibleAction.ScrollIntoView), deadline, CancellationToken.None).ConfigureAwait(false);
-                var (point, refused) = await EdgeAsync(which, text, atEnd, ct).ConfigureAwait(false);
+                var (point, refused) = await PointAsync(which, text, atEnd ? Spot.End : Spot.Start, ct).ConfigureAwait(false);
                 if (refused is not null) return Ran(refused);
                 var o = await host.Input.SendAsync(new ClickInput(point!, Modifiers: held ? [Modifier.Shift] : null), id.Window, host.Settings.Allowed, deadline, CancellationToken.None).ConfigureAwait(false);
                 if (o.Delivery != Delivery.DeliveredUnverified || o.Effect == ActionEffect.Partial) return Ran(o);
@@ -971,51 +1014,155 @@ internal static class ActRunner
                 (true, true, not true) => new Outcome(Delivery.DeliveredVerified, ActionEffect.Confirmed, Route, [new EvidenceItem("selection_readback", $"both ends are selected: {ends}")]),
                 (null, _, _) or (_, null, _) => new Outcome(Delivery.DeliveredUnverified, ActionEffect.Unverifiable, Route, [], Hint: "The app does not say what is selected: capture the window to see it."),
                 (_, _, true) => new Outcome(Delivery.DeliveredVerified, ActionEffect.Partial, Route, [new EvidenceItem("selection_readback", "the selection goes past the last cell")],
-                    Hint: "More than the range is selected, as when rows in it are hidden. Capture the window to see it before using the selection."),
+                    Hint: "More than the range is selected, as when rows in it are hidden. Check what is hidden before using the selection."),
                 _ => new Outcome(Delivery.DeliveredUnverified, ActionEffect.SuspectedNoop, Route, [new EvidenceItem("selection_readback", $"first {(a is true ? "" : "not ")}selected, last {(b is true ? "" : "not ")}selected")],
                     Hint: "The range is not selected as asked; capture the window to see what is."),
             };
         }
 
-        /// <summary>A point of a new capture at the start or end of an element's text (or of a piece of it), or in the middle of one without text.</summary>
-        private async Task<(ScreenPoint? Point, Outcome? Refused)> EdgeAsync(LiveElement element, string? text, bool atEnd, CancellationToken ct)
+        private enum Spot { Start, Middle, End }
+
+        /// <summary>
+        /// A pointer step at an element, as a person aims: it is brought into view first, and the point is one where the element
+        /// shows, not one that something beside it covers.
+        /// </summary>
+        private async Task<StepRun> AimedPointerAsync(ActElementStep step, Planned p, CancellationToken ct)
+        {
+            if (host.Input is null) return new(Outcome.Refused(RefusalCode.ActionUnsupported, p.Kind, "This desktop's helper offers no input backend."));
+            var (live, id, fail) = await TargetAsync(step, p, p.Kind, ct).ConfigureAwait(false);
+            if (fail is not null) return fail;
+            StepRun Ran(Outcome o) => new(o, ReadbackProof.None, _refs.Element(id!), id!.Window);
+
+            LiveElement? drop = null;
+            if (step is ActDrag { To: { } to } && (to.Target is not null || to.Cell is not null))
+            {
+                var (last, end, lost) = await TargetAsync(new ActSelect { Target = to.Target, Cell = to.Cell }, p, p.Kind, ct).ConfigureAwait(false);
+                if (lost is not null) return lost;
+                if (end!.Window != id!.Window) return Ran(Outcome.Refused(RefusalCode.WindowChanged, p.Kind, "The two elements are in different windows; nothing sent."));
+                drop = last;
+            }
+            var (start, refused) = await PointAsync(live!, (step as ActClick)?.Text, Spot.Middle, ct).ConfigureAwait(false);
+            if (refused is not null) return Ran(refused);
+            List<ScreenPoint> at = [start!];
+            if (drop is not null)
+            {
+                var (onto, unseen) = await PointAsync(drop, null, Spot.Middle, ct, start!.CaptureId).ConfigureAwait(false);
+                if (unseen is not null) return Ran(unseen);
+                at.Add(onto!);
+            }
+            else if (step is ActDrag { To: { } by })
+            {
+                // The distance is in the desktop's units, as an element's bounds are; the image may be scaled.
+                var image = _shot!;
+                var onto = start! with { X = start!.X + by.Dx * image.Width / image.NativeBounds.Width, Y = start.Y + by.Dy * image.Height / image.NativeBounds.Height };
+                if (onto.X < 0 || onto.Y < 0 || onto.X >= image.Width || onto.Y >= image.Height)
+                    return Ran(Outcome.Refused(RefusalCode.ActionUnsupported, p.Kind, $"{by.Dx},{by.Dy} from {_refs.Element(id!)} is outside its window; nothing sent."));
+                at.Add(onto);
+            }
+            if (Input(step, at, out var pointer) is { } bad) return Ran(Outcome.Refused(RefusalCode.ActionUnsupported, p.Kind, bad.Message));
+            return Ran(await host.Input.SendAsync(pointer!, id!.Window, host.Settings.Allowed, deadline, CancellationToken.None).ConfigureAwait(false));
+        }
+
+        /// <summary>A point in an element's text (or a piece of it), or where the element shows, on a new capture or on the one given.</summary>
+        private async Task<(ScreenPoint? Point, Outcome? Refused)> PointAsync(LiveElement element, string? text, Spot spot, CancellationToken ct, string? on = null)
         {
             const string Route = "pointer";
+            var id = element.Identity;
             Rect? box = null;
-            var middle = false;
+            var whole = false;
             if (text is { Length: > 0 })
             {
+                await host.A11y.PerformAsync(element, new AccessibleActionRequest(AccessibleAction.ScrollIntoView), deadline, CancellationToken.None).ConfigureAwait(false);
                 var piece = await TextOperations.BoundsAsync(host.A11y, element, text, deadline, ct).ConfigureAwait(false);
                 if (!piece.IsKnown || piece.Value!.Bounds is null)
                     return (null, Outcome.Refused(piece.Reason == "text_ambiguous" ? RefusalCode.TextAmbiguous : piece.Reason == "text_not_found" ? RefusalCode.TextNotFound : RefusalCode.ActionUnsupported, Route,
                         $"Where \"{ComputerObserver.Clip(text)}\" is drawn could not be read ({piece.Reason}); nothing more sent."));
                 box = piece.Value.Bounds;
             }
-            else
+            else if (spot != Spot.Middle)
             {
                 var length = await host.A11y.TextAsync(element, TextOperation.Length, default, deadline, ct).ConfigureAwait(false);
-                if (length is { IsKnown: true, Value.Length: > 0 and var n } && await Choices.NodeAsync(host.A11y, element.Identity, deadline, ct).ConfigureAwait(false) is { } node && !ChoiceRules.OptionRoles.Contains(node.Role.Role))
+                if (length is { IsKnown: true, Value.Length: > 0 and var n } && await Choices.NodeAsync(host.A11y, id, deadline, ct).ConfigureAwait(false) is { } node && !ChoiceRules.OptionRoles.Contains(node.Role.Role))
                 {
-                    var letter = await host.A11y.TextAsync(element, TextOperation.RangeBounds, new TextTarget(atEnd ? n - 1 : 0, 1), deadline, ct).ConfigureAwait(false);
+                    var letter = await host.A11y.TextAsync(element, TextOperation.RangeBounds, new TextTarget(spot == Spot.End ? n - 1 : 0, 1), deadline, ct).ConfigureAwait(false);
                     box = letter.IsKnown ? letter.Value!.Bounds : null;
                 }
-                if (box is null)
-                {
-                    middle = true;
-                    box = await Choices.NodeAsync(host.A11y, element.Identity, deadline, ct).ConfigureAwait(false) is { Bounds: { IsKnown: true } bounds } ? bounds.Value : null;
-                }
             }
-            if (box is not { Width: > 0, Height: > 0 } r)
-                return (null, Outcome.Refused(RefusalCode.ActionUnsupported, Route, $"{_refs.Element(element.Identity)} does not say where it is; nothing more sent."));
+            (double X, double Y)? free = null;
+            if (box is null)
+            {
+                whole = true;
+                var shown = await ShownAsync(id).ConfigureAwait(false);
+                // Not once the other end of a drag has its place: scrolling would move that.
+                if (shown.Point is null && on is null)
+                {
+                    await host.A11y.PerformAsync(element, new AccessibleActionRequest(AccessibleAction.ScrollIntoView), deadline, CancellationToken.None).ConfigureAwait(false);
+                    shown = await ShownAsync(id).ConfigureAwait(false);
+                }
+                if (shown.Point is null) return (null, Outcome.Refused(RefusalCode.ActionUnsupported, Route, $"{_refs.Element(id)} {shown.Why}; nothing more sent."));
+                free = shown.Point;
+            }
+            else if (box is not { Width: > 0, Height: > 0 })
+                return (null, Outcome.Refused(RefusalCode.ActionUnsupported, Route, $"{_refs.Element(id)} does not say where it is; nothing more sent."));
             // Just inside the letter's outer edge: the caret goes to the nearer side of the letter clicked.
-            double x = middle ? r.X + r.Width / 2 : atEnd ? r.X + r.Width - Math.Min(1, r.Width / 4) : r.X + Math.Min(1, r.Width / 4), y = r.Y + r.Height / 2;
-            var shot = await host.Capture!.CaptureAsync(new CaptureTarget(CaptureTargetKind.Window, element.Identity.Window), TimeSpan.Zero, deadline, CancellationToken.None).ConfigureAwait(false);
-            if (shot.Image is not { } image) return (null, Outcome.Refused(RefusalCode.CaptureUnavailable, Route, "The window could not be captured to place the pointer in it."));
+            var (x, y) = whole ? free!.Value : box!.Value is var r ? (spot switch
+            {
+                Spot.Start => r.X + Math.Min(1, r.Width / 4),
+                Spot.End => r.X + r.Width - Math.Min(1, r.Width / 4),
+                _ => r.X + r.Width / 2,
+            }, r.Y + r.Height / 2) : default;
+            if (await OnCaptureAsync(id.Window, x, y, on).ConfigureAwait(false) is { } point) return (point, null);
+            return (null, Outcome.Refused(RefusalCode.CaptureUnavailable, Route, $"{_refs.Element(id)} is not in view in its window, or the window could not be captured to place the pointer in it; nothing more sent."));
+        }
+
+        /// <summary>A desktop point as a point of a capture of the window: a new one, or the one given.</summary>
+        private async Task<ScreenPoint?> OnCaptureAsync(WindowId window, double x, double y, string? on = null)
+        {
+            if (on is not null && _shot?.CaptureId != on) return null;
+            if (on is null)
+                _shot = (await host.Capture!.CaptureAsync(new CaptureTarget(CaptureTargetKind.Window, window), TimeSpan.Zero, deadline, CancellationToken.None).ConfigureAwait(false)).Image;
+            if (_shot is not { } image) return null;
             var native = image.NativeBounds;
-            if (x < native.X || y < native.Y || x >= native.X + native.Width || y >= native.Y + native.Height)
-                return (null, Outcome.Refused(RefusalCode.ActionUnsupported, Route, $"{_refs.Element(element.Identity)} is not in view in its window; scroll it into view first."));
+            if (x < native.X || y < native.Y || x >= native.X + native.Width || y >= native.Y + native.Height) return null;
             var (u, v) = CaptureLedger.ToImage(image, x, y);
-            return (new ScreenPoint(u, v, image.CaptureId), null);
+            return new ScreenPoint(u, v, image.CaptureId);
+        }
+
+        /// <summary>
+        /// A desktop point where an element shows: in the part of it that its window and the areas it scrolls in leave visible,
+        /// the middle if nothing beside it is there too, else a point that only it claims.
+        /// </summary>
+        private async Task<((double X, double Y)? Point, string Why)> ShownAsync(ElementIdentity id)
+        {
+            var nodes = (await host.A11y.ReadTreeAsync(id.Window, new TreeQuery(), deadline, CancellationToken.None).ConfigureAwait(false)).Nodes;
+            var at = Enumerable.Range(0, nodes.Count).FirstOrDefault(i => nodes[i].Identity.Key == id.Key, -1);
+            // A table's cells are not all in the tree.
+            var own = at >= 0 ? nodes[at] : await Choices.NodeAsync(host.A11y, id, deadline, CancellationToken.None).ConfigureAwait(false);
+            if (own is null || !own.Bounds.IsKnown || own.Bounds.Value is not { Width: > 0, Height: > 0 } box) return (null, "does not say where it is");
+            for (int? p = at >= 0 ? own.Parent : null; p is { } k && k >= 0; p = nodes[k].Parent)
+            {
+                if (nodes[k].Role.Role != Role.ScrollArea && nodes[k].Parent is >= 0 || !Shown(nodes[k])) continue;
+                var c = nodes[k].Bounds.Value;
+                double left = Math.Max(box.X, c.X), top = Math.Max(box.Y, c.Y), right = Math.Min(box.X + box.Width, c.X + c.Width), bottom = Math.Min(box.Y + box.Height, c.Y + c.Height);
+                if (right - left < 1 || bottom - top < 1) return (null, "is not in view and could not be scrolled into it");
+                box = new Rect(left, top, right - left, bottom - top);
+            }
+            var middle = (box.X + box.Width / 2, box.Y + box.Height / 2);
+            if (at < 0) return (middle, "");
+            foreach (var (u, v) in new[] { (.5, .5), (.25, .5), (.75, .5), (.5, .25), (.5, .75), (.1, .5), (.9, .5) })
+                if ((box.X + box.Width * u, box.Y + box.Height * v) is var spot && !Shared(nodes, at, spot.Item1, spot.Item2)) return (spot, "");
+            return (middle, "");
+        }
+
+        private static bool Shown(ObservedNode n) => n.Bounds.IsKnown && n.Bounds.Value is { Width: > 1, Height: > 1 } && !n.States.Present.Any(ProjectionRules.VisibilityStates.Contains);
+
+        /// <summary>Whether something that neither holds the element nor is in it is said to be at the point too.</summary>
+        private static bool Shared(IReadOnlyList<ObservedNode> nodes, int at, double x, double y)
+        {
+            bool Under(int i, int above) { for (int? p = nodes[i].Parent; p is { } k && k >= 0; p = nodes[k].Parent) if (k == above) return true; return false; }
+            for (var i = 0; i < nodes.Count; i++)
+                if (i != at && Shown(nodes[i]) && nodes[i].Bounds.Value is var b && x >= b.X && x < b.X + b.Width && y >= b.Y && y < b.Y + b.Height && !Under(at, i) && !Under(i, at)) return true;
+            return false;
         }
 
         /// <summary>The menu walk: the current window's menu bar, or the context menu of the step's target.</summary>
@@ -1217,18 +1364,8 @@ internal static class ActRunner
             if (at < 0 || !roles.Contains(nodes[at].Role.Role) || !Shown(nodes[at])) return null;
             var box = nodes[at].Bounds.Value;
             double x = box.X + box.Width / 2, y = box.Y + box.Height / 2;
-            bool Under(int i, int above) { for (int? p = nodes[i].Parent; p is { } k && k >= 0; p = nodes[k].Parent) if (k == above) return true; return false; }
-            for (var i = 0; i < nodes.Count; i++)
-                if (i != at && Shown(nodes[i]) && nodes[i].Bounds.Value is var b && x >= b.X && x < b.X + b.Width && y >= b.Y && y < b.Y + b.Height && !Under(at, i) && !Under(i, at)) return null;
-
-            var shot = await host.Capture.CaptureAsync(new CaptureTarget(CaptureTargetKind.Window, id.Window), TimeSpan.Zero, deadline, CancellationToken.None).ConfigureAwait(false);
-            if (shot.Image is not { } image) return null;
-            var native = image.NativeBounds;
-            if (x < native.X || y < native.Y || x >= native.X + native.Width || y >= native.Y + native.Height) return null;
-            var (u, v) = CaptureLedger.ToImage(image, x, y);
-            return await host.Input.SendAsync(new ClickInput(new ScreenPoint(u, v, image.CaptureId)), id.Window, host.Settings.Allowed, deadline, CancellationToken.None).ConfigureAwait(false);
-
-            static bool Shown(ObservedNode n) => n.Bounds.IsKnown && n.Bounds.Value is { Width: > 1, Height: > 1 } && !n.States.Present.Any(ProjectionRules.VisibilityStates.Contains);
+            if (Shared(nodes, at, x, y) || await OnCaptureAsync(id.Window, x, y).ConfigureAwait(false) is not { } point) return null;
+            return await host.Input.SendAsync(new ClickInput(point), id.Window, host.Settings.Allowed, deadline, CancellationToken.None).ConfigureAwait(false);
         }
 
         /// <summary>
@@ -1339,7 +1476,7 @@ internal static class ActRunner
                 Window = run.Window is { } w ? _refs.Window(w) : null,
                 Delivery = ResultInfo.Token(o.Delivery),
                 Effect = ResultInfo.Token(o.Effect),
-                Retry = ResultInfo.Token(o.Retry),
+                Retry = error is null ? null : ResultInfo.Token(o.Retry),
                 Route = o.Route,
                 Evidence = o.Evidence.Count > 0 ? o.Evidence.Select(e => new EvidenceView(e.Kind, e.Detail)).ToList() : null,
                 Typing = o.Typing is { } t ? new TypingView(ResultInfo.Token(t), o.Count?.Arrived, o.Count?.Of) : null,

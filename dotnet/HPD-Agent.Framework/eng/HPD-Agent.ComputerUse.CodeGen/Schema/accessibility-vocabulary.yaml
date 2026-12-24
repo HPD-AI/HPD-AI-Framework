@@ -1104,10 +1104,11 @@ text:
       uia:   []
       atspi: [{ interface: Text, call: GetAttributeRun, note: "with the defaults, so a run's own formatting is whole" }]
       ax:    []
-      note: "Runs of equal formatting, in the terms of text.formats. Not on UIA (GetAttributeValue by TextUnit_Format) and AX (AXAttributedStringForRange) yet."
+      note: "Runs of equal formatting, in the terms of text.formats. An empty text gives one run of no length: the look of what is typed next. Not on UIA (GetAttributeValue by TextUnit_Format) and AX (AXAttributedStringForRange) yet."
   # What a text looks like, in canonical terms. attribute: the native names tried in order (the first that is there
   # decides). One test per format: in / not_in (exact values), at_least (a number), sign (a leading number below or above
-  # zero, or a word), or value (the format is the value itself: text, or a colour as #rrggbb).
+  # zero, or a word), or value (the format is the value itself: text, or a colour as #rrggbb). With value, not_in is what is
+  # not worth saying: how a text is when nobody set anything.
   formats:
     bold:          { atspi: { attribute: [weight, font-weight], at_least: 600, in: [bold] } }
     italic:        { atspi: { attribute: [style, font-style], in: [italic, oblique] } }
@@ -1118,9 +1119,15 @@ text:
     font:          { atspi: { attribute: [family-name, font-family], value: text } }
     size:          { atspi: { attribute: [size, font-size], value: text } }
     color:         { atspi: { attribute: [fg-color, color], value: color } }
-    highlight:     { atspi: { attribute: [bg-color, background-color], value: color } }
+    highlight:     { atspi: { attribute: [bg-color, background-color], not_in: ["255,255,255"], value: color } }
     align:         { atspi: { attribute: [justification, text-align], value: text } }
     style:         { atspi: { attribute: [paragraph-style], value: text } }
+    indent:        { atspi: { attribute: [left-margin], not_in: ["0", 0mm, 0cm, 0in, 0pt, 0px, ""], value: text } }
+    first_line:    { atspi: { attribute: [indent], not_in: ["0", 0mm, 0cm, 0in, 0pt, 0px, ""], value: text } }
+    right_indent:  { atspi: { attribute: [right-margin], not_in: ["0", 0mm, 0cm, 0in, 0pt, 0px, ""], value: text } }
+    line_spacing:  { atspi: { attribute: [line-height], not_in: ["1", 100%, normal, ""], value: text } }
+    space_before:  { atspi: { attribute: [pixels-above-lines], not_in: ["0", 0mm, 0cm, 0in, 0pt, 0px, ""], value: text } }
+    space_after:   { atspi: { attribute: [pixels-below-lines], not_in: ["0", 0mm, 0cm, 0in, 0pt, 0px, ""], value: text } }
   # Not generated yet (prose; the native members are the starting point):
   planned:
     select_across_elements: { uia: "container DocumentRange spanning both (verify)", atspi: "unsupported: one object only.", ax: "unsupported" }

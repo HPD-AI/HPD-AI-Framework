@@ -21,7 +21,7 @@ public static class TextFormats
             if (rule.Platform != platform || Array.Find(rule.Attributes, attributes.ContainsKey) is not { } name) continue;
             var value = attributes[name].Trim();
             if (rule.Value == TextFormatValue.None) { if (Holds(rule, value)) formats.Add(rule.Token); }
-            else if ((rule.Value == TextFormatValue.Color ? Color(value) : value) is { Length: > 0 } shown) formats.Add($"{rule.Token} {shown}");
+            else if (!rule.NotIn.Contains(value, StringComparer.OrdinalIgnoreCase) && (rule.Value == TextFormatValue.Color ? Color(value) : value) is { Length: > 0 } shown) formats.Add($"{rule.Token} {shown}");
         }
         return formats;
     }
@@ -56,6 +56,16 @@ public static class TextFormats
         static string Kind(string f) => f.IndexOf(' ', StringComparison.Ordinal) is var i and > 0 ? f[..i] : f;
         var kinds = of.Select(Kind).ToHashSet(StringComparer.Ordinal);
         return string.Join(", ", of.Except(from).Concat(from.Where(f => !kinds.Contains(Kind(f))).Select(f => "not " + Kind(f))));
+    }
+
+    /// <summary>What all of these formattings have, and the kinds they differ in: <c>bold, font Arial, mixed size</c>.</summary>
+    public static string Common(IReadOnlyList<IReadOnlyList<string>> of)
+    {
+        ArgumentNullException.ThrowIfNull(of);
+        static string Kind(string f) => f.IndexOf(' ', StringComparison.Ordinal) is var i and > 0 ? f[..i] : f;
+        var all = of.SelectMany(f => f).Distinct(StringComparer.Ordinal).ToList();
+        var shared = all.Where(f => of.All(o => o.Contains(f))).ToList();
+        return string.Join(", ", shared.Concat(all.Except(shared).Select(f => "mixed " + Kind(f)).Distinct(StringComparer.Ordinal)));
     }
 
     /// <summary>

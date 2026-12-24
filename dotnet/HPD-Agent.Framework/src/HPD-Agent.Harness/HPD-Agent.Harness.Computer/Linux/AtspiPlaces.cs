@@ -54,7 +54,9 @@ internal sealed class AtspiPlaces(DBusConnection connection, IWindowFrames? fram
     public async Task<Evidence<Rect>> BoundsAsync(string bus, ObjectPath path, string? window, Deadline d, CancellationToken ct)
     {
         if (await SpaceAsync(bus, path, window, d, ct).ConfigureAwait(false) is not { } space) return Evidence<Rect>.Unknown("the app does not say where on the screen its elements are");
-        return (await AtspiCall.Run(() => new Component(connection, bus, path).GetExtentsAsync(space.Coordinates), d, ct).ConfigureAwait(false)).Map(space.ToScreen);
+        var extents = await AtspiCall.Run(() => new Component(connection, bus, path).GetExtentsAsync(space.Coordinates), d, ct).ConfigureAwait(false);
+        // What is not drawn is placed at the smallest number there is.
+        return extents is { IsKnown: true, Value: (int.MinValue, _, _, _) or (_, int.MinValue, _, _) } ? Evidence<Rect>.Absent("not on the screen") : extents.Map(space.ToScreen);
     }
 
     private async Task<(string Name, bool InWindow, int Pid)> AppAsync(string bus, Deadline d, CancellationToken ct)

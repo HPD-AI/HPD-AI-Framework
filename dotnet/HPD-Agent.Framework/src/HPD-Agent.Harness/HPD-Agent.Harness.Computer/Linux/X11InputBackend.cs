@@ -331,7 +331,7 @@ public sealed class X11InputBackend : IInputBackend
     }
 
     private static Outcome Delivered(string route, string what) =>
-        new(Delivery.DeliveredUnverified, ActionEffect.Unverifiable, route, [], Hint: $"{what}; pointer input has no generic proof: read the target or capture again");
+        new(Delivery.DeliveredUnverified, ActionEffect.Unverifiable, route, [], Hint: $"{what}; pointer input has no generic proof: read the target");
 
     private static Outcome Partial(string route, int sent, string text, string why) =>
         new(Delivery.DeliveredUnverified, ActionEffect.Partial, route, [], RefusalCode.TextDropped, $"{sent} of {TextUnits.CodePoints(text)} code points sent ({why})");

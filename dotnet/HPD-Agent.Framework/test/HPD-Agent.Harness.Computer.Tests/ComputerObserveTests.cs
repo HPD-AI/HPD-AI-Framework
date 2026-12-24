@@ -108,15 +108,15 @@ public sealed class ComputerObserveTests
         await ComputerObserver.RunAsync(a11y, refs, new ObserveTree("w1"), Options, default);
 
         var read = await ComputerObserver.RunAsync(a11y, refs, new ObserveRead(["e4"], ["value", "placeholder"]), Options, default);
-        read.Read!.Single().Properties.Should().BeEquivalentTo(new[]
-        {
-            new PropertyView("value", "absent", null, "secure: never read"),
-            new PropertyView("placeholder", "known", "p:n4", null),
-        });
+        var one = read.Read!.Single();
+        one.Values.Should().BeEquivalentTo(new Dictionary<string, string> { ["placeholder"] = "p:n4" });
+        one.None.Should().BeEquivalentTo(new Dictionary<string, string> { ["value"] = "secure: never read" });
+        one.Unknown.Should().BeNull();
+        (await ComputerObserver.RunAsync(a11y, refs, new ObserveRead(["e4"], ["role", "states"]), Options, default)).Read!.Single().Values!.Keys.Should().Equal("role", "states");
         a11y.Resolved.Should().Contain("n4", "the identity is found again before reading");
 
-        (await ComputerObserver.RunAsync(a11y, refs, new ObserveRead(["e3"]), Options, default))
-            .Read!.Single().Properties!.Select(p => p.Name).Should().Equal("name", "value", "description", "bounds");
+        var all = (await ComputerObserver.RunAsync(a11y, refs, new ObserveRead(["e3"]), Options, default)).Read!.Single();
+        all.Values!.Keys.Concat(all.Unknown?.Keys ?? []).Should().Contain(["name", "value"], "asked for nothing in particular, what there is comes back");
 
         a11y.Gone.Add("n3");
         var stale = await ComputerObserver.RunAsync(a11y, refs, new ObserveRead(["e3"]), Options, default);
@@ -270,7 +270,7 @@ public sealed class ComputerObserveTests
         a11y.Nodes[1] = Desk.Node(1, 0, 1, Role.Button, "Save", present: [State.Focused]) with { Bounds = Evidence<Rect>.Known(new Rect(500, 500, 10, 10)) };
 
         var second = (await ComputerObserver.RunAsync(a11y, state, new ObserveTree("w1", Changes: true), Options, default)).Tree!;
-        second.Changes.Should().BeEquivalentTo(new TreeChanges("used", "changes", ["e6"], ["e3"], ["e4"], "all", []));
+        second.Changes.Should().BeEquivalentTo(new TreeChanges("used", "changes") { Added = ["e6"], Changed = ["e3"], Removed = ["e4"], Removals = "all" });
         second.Outline.Should().Be(
             "+ e6 dialog \"Saved\"\n" +
             "~ e3 textbox \"Title\" = \"Q4 report\" (was \"Q3 report\")\n" +

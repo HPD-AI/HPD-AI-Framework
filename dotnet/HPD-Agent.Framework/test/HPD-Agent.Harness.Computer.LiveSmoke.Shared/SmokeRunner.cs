@@ -535,7 +535,7 @@ public sealed class SmokeRunner(SmokeOs os, IAccessibilityBackend backend, int f
             var typed = batch.Steps.ElementAtOrDefault(3);
             Check(typed?.Typing?.Outcome == "confirmed" && typed.Typing.Arrived == 8, "act: replace typing is confirmed by the field", $"{typed?.Typing}");
             var value = await desk.ObserveAsync(new ObserveRead([typed?.Target ?? ""], ["value"]));
-            Check(value.Read?.FirstOrDefault()?.Properties?.FirstOrDefault()?.Value == "act text", "act: the field holds only the typed text", value.Read?.FirstOrDefault()?.Properties?.FirstOrDefault()?.Value);
+            Check(value.Read?.FirstOrDefault()?.Values?.GetValueOrDefault("value") == "act text", "act: the field holds only the typed text", value.Read?.FirstOrDefault()?.Values?.GetValueOrDefault("value"));
         }
         Check(batch.Changes is { Count: > 0 } && batch.Changes[0].Changes.Changed.Count > 0, "act: changes against the tree last read",
             batch.Changes is { Count: > 0 } c ? $"{c[0].Changes.Changed.Count} changed, {c[0].Changes.Added.Count} added" : "none");

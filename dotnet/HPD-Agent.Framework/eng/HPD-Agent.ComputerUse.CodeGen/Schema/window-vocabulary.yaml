@@ -283,6 +283,8 @@ queries:
           note: "AT-SPI has no 'get focus' call; screen readers follow focus events. The accessibility layer's focus_changed subscription (from the helper's start) keeps the last focused element, checked against its FOCUSED state before it is returned." }
       - { route: atspi_focus_search, atspi_member: [Accessible.GetState, Accessible.GetChildren],
           note: "When nothing was tracked: walk what is showing in the active window for the FOCUSED state. Not Collection.GetMatches: it also visits every cell of a spreadsheet, and the app is frozen meanwhile." }
+      - { route: atspi_focus_descendant, atspi_member: [Selection.NSelectedChildren, Selection.GetSelectedChild],
+          note: "What has the focus manages its own descendants (a sheet, a big list): its one selected child, or else the child its last object:active-descendant-changed named. A sheet's cursor cell, and the end of a range, count as no selection there." }
     linux_wayland: *atspi_focus
     macos:
       - { route: ax_focused, ax_attr: AXFocusedUIElement, ax_function: AXUIElementCreateSystemWide, requires: [tcc_accessibility] }

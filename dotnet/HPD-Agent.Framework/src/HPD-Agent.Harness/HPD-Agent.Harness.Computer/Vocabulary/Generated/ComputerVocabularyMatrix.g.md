@@ -172,7 +172,7 @@ Routes per window system; `✗` is unsupported (`os` or `compositor`).
 | `open` | desktop_service | desktop_service | desktop_service | desktop_service |
 | `foreground` | win32_foreground_window | ewmh_active_window_read, x11_input_focus | wlr_state_activated, plasma_state_active*, atspi_window_activate | appkit_frontmost |
 | `window_app` | win32_process_image | atspi_application_name, x11_wm_class | atspi_application_name, wlr_app_id | appkit_running_application |
-| `focused_element` | uia_focused, win32_gui_thread | atspi_focus_tracked, atspi_focus_search | atspi_focus_tracked, atspi_focus_search | ax_focused |
+| `focused_element` | uia_focused, win32_gui_thread | atspi_focus_tracked, atspi_focus_search, atspi_focus_descendant | atspi_focus_tracked, atspi_focus_search, atspi_focus_descendant | ax_focused |
 | `clipboard_read_text` | win32_clipboard_read | x11_selection_read | data_control_read, portal_clipboard_read, ✗ os | appkit_pasteboard_read* |
 | `clipboard_write_text` | win32_clipboard_write | x11_selection_own | data_control_write, portal_clipboard_write | appkit_pasteboard_write |
 | `hover` | win_sendinput, win_postmessage* | x11_xtest | wl_virtual_pointer, libei_portal | mac_cgevent_hid |

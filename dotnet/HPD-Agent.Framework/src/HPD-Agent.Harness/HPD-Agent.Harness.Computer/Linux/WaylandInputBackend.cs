@@ -280,7 +280,7 @@ public sealed class WaylandInputBackend : IInputBackend
 
     private Outcome Delivered(string route, string what) =>
         _c.Roundtrip(TimeSpan.FromSeconds(2))
-            ? new Outcome(Delivery.DeliveredUnverified, ActionEffect.Unverifiable, route, [], Hint: $"{what}; pointer input has no generic proof: read the target or capture again")
+            ? new Outcome(Delivery.DeliveredUnverified, ActionEffect.Unverifiable, route, [], Hint: $"{what}; pointer input has no generic proof: read the target")
             : Outcome.Refused(RefusalCode.InputBusy, route, _c.Error ?? "the compositor did not answer");
 
     public ValueTask DisposeAsync()

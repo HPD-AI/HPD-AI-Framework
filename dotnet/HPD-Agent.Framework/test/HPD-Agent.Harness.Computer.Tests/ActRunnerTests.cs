@@ -88,6 +88,63 @@ public sealed class ActRunnerTests
     }
 
     [Fact]
+    public async Task A_pointer_step_at_an_element_finds_its_own_point_and_needs_no_picture()
+    {
+        var (desk, start) = await StartAsync();
+        (await Run(start, null, "w1", new ActClick { Target = "e4" })).Error!.Code.Should().Be("capture_unavailable");
+        var host = start with { Capture = new Ledgered { Image = new Rect(0, 0, 400, 200) } };
+        var r = await Run(host, null, "w1", new ActClick { Target = "e4", Count = 2 }, new ActHover { Find = new ActQuery { Name = "Draft" } }, new ActScrollAt { Target = "e4", Dy = 2 },
+            new ActDrag { Target = "e4", To = new ActDragEnd { Dx = 20 } }, new ActDrag { Target = "e4", To = new ActDragEnd { Target = "e2" } });
+        r.Ok.Should().BeTrue(string.Join("; ", r.Steps.Select(s => s.Error?.Message ?? s.Effect)));
+        r.Steps[0].Target.Should().Be("e4");
+        desk.Sent.Should().HaveCount(5);
+        desk.Sent[0].Should().StartWith("click:17.25,2.25/");
+        (await Run(host, null, "w1", new ActDrag { Target = "e4", To = new ActDragEnd { Dx = 5000 } })).Steps[0].Error!.Message.Should().Contain("outside its window");
+        desk.Sent.Should().HaveCount(5);
+    }
+
+    [Fact]
+    public async Task An_answer_says_where_the_keyboard_is_and_what_is_selected_there()
+    {
+        var (desk, host) = await StartAsync();
+        desk.Carets = [4];
+        desk.Values["n3"] = "Dear Anna";
+        var now = (await Run(host, null, "w1", new ActFocus { Target = "e3" })).Now!;
+        now.Cursor.Should().Be("\"Dear| Anna\"", now.ToString());
+        now.Focus.Should().StartWith("e3 ").And.NotContain("Dear Anna", "the words are around the cursor already");
+        now.Format.Should().Be("bold, size 12");
+        desk.SelectedLength = 5;
+        now = (await Run(host, null, "w1", new ActFocus { Target = "e3" })).Now!;
+        (now.Selected, now.Cursor).Should().Be(("\" Anna\"", null));
+    }
+
+    [Fact]
+    public async Task The_model_reads_no_bookkeeping()
+    {
+        var (_, host) = await StartAsync();
+        var json = System.Text.Json.JsonSerializer.Serialize(await Run(host, null, "w1", new ActSetValue { Target = "e3", Value = "Q4" }), ComputerToolHarnessJsonContext.Default.ActResult);
+        foreach (var word in new[] { "\"added\"", "\"route\"", "\"delivery\"", "\"retry\"", "\"omissions\"", "\"surfaces\"" }) json.Should().NotContain(word);
+        json.Should().Contain("\"outline\"").And.Contain("\"effect\"");
+    }
+
+    [Fact]
+    public async Task A_pointer_step_names_one_place_to_aim_at()
+    {
+        var (desk, start) = await StartAsync();
+        var host = start with { Capture = new Ledgered { Image = new Rect(0, 0, 400, 200) } };
+        var point = new ActPoint { Capture = host.Capture!.Ledger.Register(200, 100, new Rect(0, 0, 400, 200), Desk.Main), X = 1, Y = 1 };
+        foreach (ActStep bad in new ActStep[]
+        {
+            new ActClick(), new ActClick { Target = "e4", At = point }, new ActClick { Target = "e4", Count = 4 }, new ActClick { Target = "e4", Text = " " },
+            new ActScrollAt { Target = "e4" }, new ActDrag { Target = "e4" }, new ActDrag { Target = "e4", To = new ActDragEnd() },
+            new ActDrag { Target = "e4", To = new ActDragEnd { Target = "e2", Dx = 5 } }, new ActDrag { Target = "e4", To = new ActDragEnd { Dx = 1 }, Path = [point, point] },
+        })
+            (await Run(host, null, "w1", bad)).Error!.Code.Should().Be("invalid_argument", bad.ToString());
+        (await Run(host, null, "w1", new ActDrag { Target = "e4", To = new ActDragEnd { Target = "e99" } })).Error!.Code.Should().Be("unknown_ref");
+        desk.Sent.Should().BeEmpty();
+    }
+
+    [Fact]
     public async Task A_capture_is_stale_once_an_earlier_step_proved_a_change_in_its_window()
     {
         var (desk, host, id) = await StartWithCaptureAsync();
@@ -171,9 +228,9 @@ public sealed class ActRunnerTests
         result.InputEmitted.Should().BeTrue();
         result.Steps[0].Delivery.Should().Be("not_delivered");
         result.Steps[0].Effect.Should().Be("confirmed");
-        result.Steps[0].Retry.Should().Be("safe");
+        result.Steps[0].Retry.Should().BeNull("nothing went wrong");
         result.Steps[1].Effect.Should().Be("unverifiable");
-        result.Steps[1].Retry.Should().Be("unsafe");
+        result.Steps[1].Retry.Should().BeNull();
         result.Steps[1].Target.Should().Be("e2");
         desk.Performed.Should().Equal(["n2:press"], "nothing is sent for a box that is already checked");
         result.Next.Should().BeNull();
@@ -651,9 +708,9 @@ public sealed class ActRunnerTests
             return desk.FocusAsked - before;
         }
 
-        (await AskedAsync()).Should().Be(1);
+        (await AskedAsync()).Should().Be(2, "once before the first step, once for the answer");
         desk.OnList = () => { desk.Stir(); return false; };
-        (await AskedAsync()).Should().BeGreaterThan(1, "the focus may have moved since it was read");
+        (await AskedAsync()).Should().BeGreaterThan(2, "the focus may have moved since it was read");
     }
 
     [Fact]
@@ -929,6 +986,9 @@ public sealed class ActRunnerTests
                 case DragInput d:
                     Sent.Add($"drag:{d.Path.Count}@{target?.Value}");
                     break;
+                case HoverInput or ScrollInput:
+                    Sent.Add($"{request.GetType().Name}@{target?.Value}");
+                    break;
                 case KeyChordInput { Modifiers: [Modifier.Shift] } k when Sheet is { } sheet:
                     Sent.Add($"shift+{KeyInfo.Token(k.Key)}x{k.Taps}");
                     var by = k.Taps + (sheet.HiddenRow ? 1 : 0);
@@ -964,6 +1024,8 @@ public sealed class ActRunnerTests
                 _ => Evidence<TextAnswer>.Absent(),
             });
 
+        public int SelectedLength;
+
         private TextAnswer CaretAnswer(string text, TextOperation operation, TextTarget target)
         {
             if (operation == TextOperation.SetCaret) Carets!.Add(target.Start);
@@ -971,6 +1033,8 @@ public sealed class ActRunnerTests
             {
                 TextOperation.Length => new(Length: text.Length),
                 TextOperation.ReadRange => new(text.Substring(target.Start, target.Length)),
+                TextOperation.ReadSelection => new(Start: Carets!.LastOrDefault(), Length: SelectedLength),
+                TextOperation.ReadFormat => new() { Pieces = [new TextPiece(target.Start, target.Length, "", Format: ["bold", "size 12"])] },
                 _ => new(Start: Carets!.LastOrDefault(), Route: "fake"),
             };
         }
@@ -1004,7 +1068,7 @@ public sealed class ActRunnerTests
 
         internal static ObservedNode Node(int index, int? parent, int depth, Role role, string name, WindowId? window = null) =>
             new(index, parent, depth, new RoleResolution(role, null, true, false, false), States([]),
-                Evidence<string>.Known(name), Evidence<string>.Absent(), Evidence<Rect>.Known(new Rect(index * 10, 0, 10, 10)),
+                Evidence<string>.Known(name), Evidence<string>.Absent(), Evidence<Rect>.Known(index == 0 ? new Rect(0, 0, 400, 200) : new Rect(index * 10, 0, 10, 10)),
                 new ElementIdentity(window ?? Main, (window == Other ? "o" : "n") + (index + 1), new Dictionary<string, string>()),
                 null, null, new Dictionary<string, IReadOnlyList<string>>(), new Dictionary<Property, Evidence<string>>());
     }

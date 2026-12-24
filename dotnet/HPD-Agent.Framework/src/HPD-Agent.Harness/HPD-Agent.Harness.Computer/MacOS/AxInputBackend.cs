@@ -248,7 +248,7 @@ public sealed class AxInputBackend : IInputBackend
     private static Rect? WindowFrame(WindowId id) => AxCaptureBackend.Frame(id);
 
     private static Outcome Delivered(string route, string what) =>
-        new(Delivery.DeliveredUnverified, ActionEffect.Unverifiable, route, [], Hint: $"{what}; pointer input has no generic proof: read the target or capture again");
+        new(Delivery.DeliveredUnverified, ActionEffect.Unverifiable, route, [], Hint: $"{what}; pointer input has no generic proof: read the target");
 
     private static async Task<Outcome> ChordAsync(KeyChordInput chord, string route, CancellationToken ct, int? pid = null)
     {

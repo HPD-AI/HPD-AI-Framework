@@ -15,6 +15,9 @@ internal sealed class ToldRecord
     private readonly OrderedDictionary<string, WindowTold> _windows = new(StringComparer.Ordinal);
     private readonly object _gate = new();
 
+    /// <summary>Where the keyboard was, and what was selected there, as last said.</summary>
+    public string? Now { get; set; }
+
     /// <summary>Windows remembered; past this the one read longest ago is forgotten (its next read has nothing to compare with).</summary>
     public int WindowCapacity { get; init; } = 64;
 

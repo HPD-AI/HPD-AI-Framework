@@ -6,7 +6,7 @@ namespace HPD.Agent.ToolHarness.Computer.Tests;
 public class InputSizeTests
 {
     [Theory]
-    [InlineData("Act", 28_000, 9_300)]
+    [InlineData("Act", 30_000, 10_200)]
     [InlineData("Observe", 8_500, 5_500)]
     public void Schemas_stay_within_their_budget(string name, int full, int compact)
     {

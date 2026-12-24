@@ -110,7 +110,8 @@ public partial class ComputerToolHarness
         "control, prefer find (role, name, text, state) or a narrowed tree: query, interactive, root (an element ref or " +
         "\"focused\") and maxDepth keep the answer small; widen only when the target is missing. After the desktop " +
         "changes, tree with changes: true returns only what was added, changed or removed. read, text and table read " +
-        "elements live: name every element you need in one read. text also says how the text is formatted. An unnamed " +
+        "elements live: name every element you need in one read. text also says how the text is formatted, table with " +
+        "formatting how cells look (fill colours too). An unnamed " +
         "field shows near: the words beside it, a guess from the layout. Refs (e12) last for the session; an element that is gone, or a ref that has aged out, is reported " +
         "stale. A value that could not be read is listed under unknown, never shown as empty.")]
     public async Task<ObserveResult> Observe(
@@ -145,7 +146,9 @@ public partial class ComputerToolHarness
         "sent a message (user_message). retry is safe only for a step that sent nothing. effect change_seen means the window " +
         "changed right after the step: read changes to see whether it did what you wanted, and do not repeat it if so. " +
         "changes shows what changed anywhere in the windows touched, formatting how text looks now, and the whole content of a window that opened (a dialog): its refs can be " +
-        "used at once. A table's row is selected with select on one of its cells.")]
+        "used at once. now says how things stand once the batch is done, changed or not: what has the keyboard, what is " +
+        "selected or the words around the cursor (|), and what the text there looks like. Read those before observing again. " +
+        "click, drag, hover and scrollAt aim at a ref like every step; no picture is needed. A table's row is selected with select on one of its cells.")]
     public async Task<ActResult> Act(
         [Description("The window to start in and the steps.")] ActRequest request,
         FunctionExecutionContext context = null!,
@@ -178,8 +181,9 @@ public partial class ComputerToolHarness
     [AIFunction(ReadOnly = true, InvocationModePolicy = AgentInvocationModePolicy.SynchronousOnly)]
     [Description(
         "Takes a screenshot of a window (w1), an element (e12), the primary display, or a zoom into part of an earlier " +
-        "capture; changes nothing. Prefer Observe: use Capture when the question is visual or the tree lacks the control. " +
-        "Every image has a capture id. Act's pointer steps name it with a point in that image's pixels " +
+        "capture; changes nothing. Observe and Act's answers already tell what is there, what changed, what is selected and how " +
+        "text looks: Capture is for what only a picture shows, a drawing, a photo, a chart, or a window that gives no accessibility information. " +
+        "Every image has a capture id. For what has no ref, Act's pointer steps name it with a point in that image's pixels " +
         "(at: {capture, x, y}); the harness maps it to the screen. A zoom is a capture of its own: click in its pixels " +
         "with its id. A capture whose window moved since is refused as layout_changed when used; capture again.")]
     public async Task<IReadOnlyList<AIContent>> Capture(

@@ -211,20 +211,21 @@ internal static class ComputerObserver
     /// <summary>
     /// The elements an app took away and put back as new ones (LibreOffice rebuilds its slide list after every change): by the
     /// new one's key, the old one. Only where nothing else can be meant: the old one is known gone, and its role and name occur
-    /// once under the same parent, before and now.
+    /// once under the same parent, before and now. One without a name is known by its place on the screen and what it holds.
     /// </summary>
     private static Dictionary<string, Seen> Rebuilt(TreeBaseline before, TreeBaseline now)
     {
         var pairs = new Dictionary<string, Seen>(StringComparer.Ordinal);
         if (now.Elements.Keys.All(before.Elements.ContainsKey)) return pairs;
+        static string? Known(Seen e) => e.Name is { Length: > 0 } name ? name : e.Bounds is { Width: > 0, Height: > 0 } at ? $"\0{at}\0{e.Value}\0{e.Description}" : null;
         static (string, string, string)? Place(Seen e, Func<string, string> parent) =>
-            e.Name is { Length: > 0 } name ? (e.Ancestors.Count > 0 ? parent(e.Ancestors[0]) : "", e.Role, name) : null;
+            Known(e) is { } known ? (e.Ancestors.Count > 0 ? parent(e.Ancestors[0]) : "", e.Role, known) : null;
         var was = before.Elements.Values.ToLookup(e => Place(e, k => k));
-        var children = now.Elements.Values.ToLookup(e => (e.Ancestors.FirstOrDefault() ?? "", e.Role, e.Name));
+        var children = now.Elements.Values.ToLookup(e => (e.Ancestors.FirstOrDefault() ?? "", e.Role, Known(e)));
         foreach (var e in now.Elements.Values) // parents come first, so a child of a rebuilt element finds its place
         {
             if (before.Elements.ContainsKey(e.Key) || Place(e, k => pairs.TryGetValue(k, out var old) ? old.Key : k) is not { } place) continue;
-            if (children[(e.Ancestors.FirstOrDefault() ?? "", e.Role, e.Name)].Count() != 1 || was[place].ToList() is not [var one]) continue;
+            if (children[(e.Ancestors.FirstOrDefault() ?? "", e.Role, Known(e))].Count() != 1 || was[place].ToList() is not [var one]) continue;
             if (!now.Elements.ContainsKey(one.Key) && KnownGone(one, before, now)) pairs[e.Key] = one;
         }
         return pairs;
@@ -404,14 +405,25 @@ internal static class ComputerObserver
             (e.States.Contains("offscreen") && (Bar(e.Role) || e.Ancestors.Any(a => at.Elements.TryGetValue(a, out var held) && Bar(held.Role))));
         var outOfSight = changed.Where(e => (OutOfSight(e, view) && OutOfSight(Before(e)!, baseline)) || Before(e)!.OnlySightDiffers(e, KeyThen))
             .Concat(added.Where(e => OutOfSight(e, view))).Concat(claimed.Where(e => OutOfSight(e, baseline))).ToHashSet();
+        // A menu, panel or page that opened: nothing in it was in sight before, and now something is. Its items were there all along.
+        static bool InSight(Seen e) => !e.States.Contains("hidden") && !e.States.Contains("offscreen");
+        var seenBefore = baseline.Elements.Values.Where(InSight).Select(e => e.Ancestors.FirstOrDefault()).OfType<string>().ToHashSet(StringComparer.Ordinal);
+        var opened = changed.Where(e => InSight(e) && !InSight(Before(e)!) && e.Ancestors.Count > 0 && !seenBefore.Contains(KeyThen(e.Ancestors[0]))).ToList();
+        outOfSight.ExceptWith(opened);
         // An action opens and closes menus on its way: only what can be seen tells that it did something.
         var beyondFocus = added.Concat(claimed).Concat(changed.Where(e => !Before(e)!.OnlyFocusDiffers(e, KeyThen))).Count(e => !outOfSight.Contains(e));
         if (outOfSight.Count == added.Count + changed.Count + claimed.Count) outOfSight.Clear();
         bool Muted(Seen e) => options.Muted is { Count: > 0 } muted && muted.Contains(refs.Preview(e.Identity));
         foreach (var e in addedRoots.Where(e => e.Surface && !outOfSight.Contains(e))) Overview(e);
         int Rank(Seen e) => Before(e) is { } was && e.Focused != was.Focused ? 0 : e.Name != Before(e)!.Name || e.Value != Before(e)!.Value ? 1 : 2;
-        foreach (var e in changed.Where(e => !outOfSight.Contains(e) && !Muted(e)).OrderBy(Rank)) Add('~', e, 0, e.How(Before(e)!));
+        var openedNow = opened.Where(e => Before(e)!.OnlySightDiffers(e, KeyThen)).ToHashSet();
+        foreach (var e in changed.Where(e => !outOfSight.Contains(e) && !openedNow.Contains(e) && !Muted(e)).OrderBy(Rank)) Add('~', e, 0, e.How(Before(e)!));
         foreach (var e in addedRoots.Where(e => !e.Surface && !outOfSight.Contains(e))) Overview(e);
+        foreach (var group in openedNow.GroupBy(e => e.Ancestors[0]))
+        {
+            if (now.TryGetValue(group.Key, out var holder) && !openedNow.Contains(holder)) lines.Add(($"in sight now, in {Line(holder.ViewAs(refs.Element(holder.Identity)))}:", holder, '~'));
+            foreach (var e in group) lines.Add(("  " + Line(e.ViewAs(refs.Element(e.Identity))) + Beside(e.Near, e.Bounds), e, '~'));
+        }
         // What went with a removed element is part of it.
         var claimedKeys = claimed.Select(e => e.Key).ToHashSet(StringComparer.Ordinal);
         foreach (var e in claimed.Where(e => !outOfSight.Contains(e)).Where(e => e.Ancestors.Count == 0 || !claimedKeys.Contains(e.Ancestors[0])))
@@ -444,9 +456,13 @@ internal static class ComputerObserver
             if (mark == '-') shownRemoved.Add(line.Ref);
             else delivered.Add(line);
         }
+        if (unknownUnder.Count > 0) sb.Append($"… what is gone under {string.Join(", ", unknownUnder.Select(k => refs.Element(now[k].Identity)))} is unknown: not all of it was read\n");
         if (outOfSight.Count > 0 && !cut) sb.Append($"… {outOfSight.Count} more changed out of sight (closed menus, hidden controls)\n");
-        var sets = new TreeChanges("used", "changes", added.Select(a => refs.Element(a.Identity)).ToList(), changed.Select(c => refs.Element(c.Identity)).ToList(),
-            claimed.Select(c => refs.Element(c.Identity)).ToList(), removals, unknownUnder.Select(k => refs.Element(now[k].Identity)).ToList());
+        var sets = new TreeChanges("used", "changes")
+        {
+            Added = added.Select(a => refs.Element(a.Identity)).ToList(), Changed = changed.Select(c => refs.Element(c.Identity)).ToList(),
+            Removed = claimed.Select(c => refs.Element(c.Identity)).ToList(), Removals = removals, UnknownUnder = unknownUnder.Select(k => refs.Element(now[k].Identity)).ToList(),
+        };
 
         // Most of the window changed: the whole outline reads better than a list of changes.
         if (!options.ChangesOnly && full() is var whole && sb.Length > whole.Outline.Length * 6 / 10)
@@ -566,13 +582,16 @@ internal static class ComputerObserver
     private static async Task<ObserveResult> ReadAsync(IAccessibilityBackend a11y, RefTable refs, ObserveRead request, Deadline deadline, CancellationToken ct)
     {
         var properties = new List<Property>();
+        bool states = false, role = false;
         foreach (var token in request.Properties ?? [])
         {
-            if (!PropertyInfo.TryParse(token, out var p))
-                return ObserveResult.Fail("invalid_argument", $"'{token}' is not a property.", "Properties: " + string.Join(", ", PropertyInfo.All.Select(PropertyInfo.Token)));
-            properties.Add(p);
+            if (token is "states" or "state") states = true;
+            else if (token is "role") role = true;
+            else if (PropertyInfo.TryParse(token, out var p)) properties.Add(p);
+            else return ObserveResult.Fail("invalid_argument", $"'{token}' is not a property.", "Properties: role, states, " + string.Join(", ", PropertyInfo.All.Select(PropertyInfo.Token)));
         }
-        if (properties.Count == 0) properties.AddRange(DefaultProperties);
+        var asked = properties.Count > 0 || states || role;
+        if (!asked) properties.AddRange(DefaultProperties);
         if (request.Refs is not { Count: >= 1 and <= MaxRead }) return ObserveResult.Fail("invalid_argument", $"refs names 1 to {MaxRead} elements.");
         var elements = new List<ElementRead>();
         foreach (var reference in request.Refs)
@@ -585,9 +604,20 @@ internal static class ComputerObserver
                 continue;
             }
             var read = await a11y.ReadPropertiesAsync(element!, properties, deadline, ct).ConfigureAwait(false);
-            elements.Add(new ElementRead(reference, properties.Select(p => read.TryGetValue(p, out var e)
-                ? new PropertyView(PropertyInfo.Token(p), Kind(e.Kind), e.IsKnown ? e.Value : null, e.Reason)
-                : new PropertyView(PropertyInfo.Token(p), "unknown", null, "not read")).ToList()));
+            var (values, none, unknown) = (new Dictionary<string, string>(), new Dictionary<string, string>(), new Dictionary<string, string>());
+            if ((states || role) && await Choices.NodeAsync(a11y, element!.Identity, deadline, ct).ConfigureAwait(false) is var node)
+            {
+                if (role) (node is null ? unknown : values)["role"] = node is null ? "not read" : RoleInfo.Token(node.Role.Role);
+                if (states) (node is null ? unknown : values)["states"] = node is null ? "not read" : string.Join(", ", Tokens(node.States.Present));
+            }
+            foreach (var p in properties)
+            {
+                var e = read.TryGetValue(p, out var known) ? known : Evidence<string>.Unknown("not read");
+                if (e.IsKnown) values[PropertyInfo.Token(p)] = e.Value ?? "";
+                else if (e.IsUnknown) unknown[PropertyInfo.Token(p)] = e.Reason ?? "not read";
+                else if (asked || e.Reason == TextOperations.SecureReason) none[PropertyInfo.Token(p)] = e.Reason ?? "the element has none";
+            }
+            elements.Add(new ElementRead(reference, values) { None = none.Count > 0 ? none : null, Unknown = unknown.Count > 0 ? unknown : null });
         }
         return elements.All(e => e.Error is not null)
             ? new ObserveResult { Ok = false, Error = elements[0].Error, Read = elements }
@@ -660,6 +690,9 @@ internal static class ComputerObserver
         var notes = new List<string>();
         string? unread = null;
         var empty = 0;
+        if (request.Formatting && rows * columns > MaxLooks) return ObserveResult.Fail("invalid_argument", $"With formatting a block is at most {MaxLooks} cells.");
+        if (request.Formatting && !NativeTextRoutes.For(a11y.Platform, TextOperation.ReadFormat).Any()) notes.Add("how cells look cannot be read on this system yet");
+        var looks = new List<TextPiece>();
         for (var r = 0; r < rows; r++)
         {
             if (deadline.Expired) { notes.Add($"time ran out before row {row0 + r}"); break; }
@@ -677,6 +710,8 @@ internal static class ComputerObserver
                 }
                 if (!cell.IsKnown) unread ??= cell.Reason ?? "unknown";
                 cells.Add(cell.IsKnown ? string.Join(' ', cell.Value!) : null);
+                if (request.Formatting && await LookOfAsync(a11y, element!, new TableCellAddress(row0 + r, column0 + c), deadline, ct).ConfigureAwait(false) is { } look)
+                    looks.Add(new TextPiece(0, 1, $"{row0 + r},{column0 + c}", Format: look));
             }
             if (r >= rows) break;
             while (cells.Count > 0 && cells[^1] is "") cells.RemoveAt(cells.Count - 1);
@@ -687,7 +722,21 @@ internal static class ComputerObserver
         if (read.Count > 0) notes.Add($"act on a cell with cell, e.g. {{\"table\":\"{request.Ref}\",\"row\":{read[0].Row},\"column\":{column0}}}");
         if (empty > 0) notes.Add($"empty rows left out: {empty}");
         if (unread is not null) notes.Add($"null cells could not be read ({unread})");
-        return new ObserveResult { Ok = true, Rows = read, Note = notes.Count > 0 ? string.Join("; ", notes) : null };
+        var shown = Formatted(new TextView("", 0, 0, null), looks);
+        return new ObserveResult { Ok = true, Rows = read, Format = shown.Format, Formatting = shown.Formatting, Note = notes.Count > 0 ? string.Join("; ", notes) : null };
+    }
+
+    /// <summary>Cells whose look one read tells at most: each is several reads.</summary>
+    private const int MaxLooks = 200;
+
+    private static async Task<IReadOnlyList<string>?> LookOfAsync(IAccessibilityBackend a11y, LiveElement table, TableCellAddress at, Deadline deadline, CancellationToken ct)
+    {
+        if (!NativeTextRoutes.For(a11y.Platform, TextOperation.ReadFormat).Any()) return null;
+        if (await a11y.CellAsync(table, at, deadline, ct).ConfigureAwait(false) is not { IsKnown: true, Value: { } cell }) return null;
+        if (await a11y.ResolveAsync(cell.Identity, deadline, ct).ConfigureAwait(false) is not { IsKnown: true, Value: { } live }) return null;
+        var length = await a11y.TextAsync(live, TextOperation.Length, default, deadline, ct).ConfigureAwait(false);
+        var run = await a11y.TextAsync(live, TextOperation.ReadFormat, new TextTarget(0, length.IsKnown ? Math.Min(1, length.Value!.Length) : 0), deadline, ct).ConfigureAwait(false);
+        return run is { IsKnown: true, Value.Pieces: [var first, ..] } ? first.Format : null;
     }
 
     /// <summary>
@@ -845,13 +894,6 @@ internal static class ComputerObserver
         s = s.Replace('\n', ' ').Replace('\r', ' ');
         return TextUnits.CodePoints(s) <= ProjectionRules.ClipChars ? s : TextUnits.Slice(s, 0, ProjectionRules.ClipChars - 1) + "…";
     }
-
-    private static string Kind(EvidenceKind kind) => kind switch
-    {
-        EvidenceKind.Known => "known",
-        EvidenceKind.Absent => "absent",
-        _ => "unknown",
-    };
 
     internal static RectView View(Rect r) => new(Math.Round(r.X, 1), Math.Round(r.Y, 1), Math.Round(r.Width, 1), Math.Round(r.Height, 1));
 }

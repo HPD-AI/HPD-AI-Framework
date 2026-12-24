@@ -80,6 +80,14 @@ internal static class DesktopNotes
                 if (note.Lines < 2 || note.Chars < 200) break;
                 if (open.ContainsKey(w.Id) && IsDue(state, w, null)) await ChangesAsync(a11y, state, w, options, watch, note, ct).ConfigureAwait(false);
             }
+
+        // ---- where the keyboard is: the user may have gone somewhere else. Only in an app this conversation works in.
+        if (level == DesktopAwareness.Full && note.Lines > 0
+            && await NowReader.ReadAsync(a11y, state, Deadline.After(options.Timeout), ct, w => windows.Windows.FirstOrDefault(i => i.Id == w) is { } at && WorksIn(state, at)).ConfigureAwait(false) is { } here
+            && here.ToString() is var stands && stands != told.Now)
+        {
+            if (told.Now is null || note.Add("= now " + stands)) told.Now = stands;
+        }
         return note.ToString();
     }
 

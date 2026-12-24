@@ -185,37 +185,48 @@ public sealed record ActPoint
     [Description("In that image's pixels, from its top edge.")] public required double Y { get; init; }
 }
 
-[Description("Clicks at a point of a capture, for what has no element ref; press an element instead.")]
-public sealed record ActClick : ActStep
+[Description("Clicks an element with the pointer: a double or right click, a click with a key held, on words in a text, or what press does not do. Without a ref: a point of a capture.")]
+public sealed record ActClick : ActElementStep
 {
-    public required ActPoint At { get; init; }
+    [Description("Words in the element to click, instead of its middle; they must occur once.")] public string? Text { get; init; }
+    [Description("A point instead of an element.")] public ActPoint? At { get; init; }
     [Description("left (default), right, middle, back or forward.")] public string? Button { get; init; }
-    [Description("1 to 3 (default 1).")] public int Count { get; init; } = 1;
+    [Description("1 to 3 (default 1): 2 opens an item or selects a word, 3 selects a line.")] public int Count { get; init; } = 1;
     [Description("Modifiers held during the click, e.g. [\"shift\"].")] public IReadOnlyList<string>? Modifiers { get; init; }
 }
 
-[Description("Scrolls with the wheel at a point of a capture.")]
-public sealed record ActScrollAt : ActStep
+[Description("Scrolls with the wheel over an element or a point of a capture.")]
+public sealed record ActScrollAt : ActElementStep
 {
-    public required ActPoint At { get; init; }
+    [Description("A point instead of an element.")] public ActPoint? At { get; init; }
     [Description("Horizontal notches (at most 50 either way).")] public int Dx { get; init; } = 0;
     [Description("Vertical notches, positive down (at most 50 either way).")] public int Dy { get; init; } = 0;
     [Description("Modifiers held while scrolling, e.g. [\"ctrl\"] to zoom.")] public IReadOnlyList<string>? Modifiers { get; init; }
 }
 
-[Description("Drags along points of one capture.")]
-public sealed record ActDrag : ActStep
+/// <summary>Where a drag from an element ends: on another element, or this far away.</summary>
+public sealed record ActDragEnd
 {
-    [Description("2 or more points of one capture, from the press to the release.")] public required IReadOnlyList<ActPoint> Path { get; init; }
+    [Description("Element ref to drop on.")] public string? Target { get; init; }
+    [Description("A table's cell to drop on.")] public ActCell? Cell { get; init; }
+    [Description("Without an element: pixels to the right (negative: left).")] public int Dx { get; init; } = 0;
+    [Description("Without an element: pixels down (negative: up).")] public int Dy { get; init; } = 0;
+}
+
+[Description("Drags an element onto another or by a distance (target and to), or along points of one capture (path).")]
+public sealed record ActDrag : ActElementStep
+{
+    [Description("Where it is dropped, in the same window.")] public ActDragEnd? To { get; init; }
+    [Description("Instead of target and to: 2 or more points of one capture, from the press to the release.")] public IReadOnlyList<ActPoint>? Path { get; init; }
     [Description("left (default), right, middle, back or forward.")] public string? Button { get; init; }
     [Description("How long the drag takes (default 300 ms).")] public int? DurationMs { get; init; }
     [Description("Modifiers held from the press to the release, e.g. [\"ctrl\"] to copy.")] public IReadOnlyList<string>? Modifiers { get; init; }
 }
 
-[Description("Moves the pointer to a point of a capture and leaves it there.")]
-public sealed record ActHover : ActStep
+[Description("Moves the pointer over an element or a point of a capture and leaves it there.")]
+public sealed record ActHover : ActElementStep
 {
-    public required ActPoint At { get; init; }
+    [Description("A point instead of an element.")] public ActPoint? At { get; init; }
 }
 
 /// <summary>A step aimed at a window.</summary>
@@ -313,19 +324,21 @@ public sealed record ActResult
     /// <summary>Why the batch did not run (validation, no session, the lock): nothing was sent.</summary>
     public ComputerError? Error { get; init; }
     public ActWindows? Windows { get; init; }
-    /// <summary>Menus, popovers, sheets and alerts that appeared inside the touched windows.</summary>
-    public IReadOnlyList<ElementView>? Surfaces { get; init; }
+    /// <summary>Menus, popovers, sheets and alerts that appeared inside the touched windows, for code: they are in <see cref="Changes"/> too.</summary>
+    [JsonIgnore] public IReadOnlyList<ElementView>? Surfaces { get; init; }
     /// <summary>Per touched window, what changed against the tree last read.</summary>
     public IReadOnlyList<WindowChanges>? Changes { get; init; }
     /// <summary>Text whose formatting changed: the element, the part, and what it has now (<c>subscript</c>, <c>not bold</c>).</summary>
     public IReadOnlyList<FormatChange>? Formatting { get; init; }
+    /// <summary>How things stand where the keyboard is, once the batch is done.</summary>
+    public NowView? Now { get; init; }
     /// <summary>On a stop: one safe read to run next. Never an action.</summary>
     public ActNext? Next { get; init; }
     /// <summary>The stored result of this same call; nothing was sent this time.</summary>
     public bool? Replayed { get; init; }
 }
 
-/// <summary>How one step ended. <c>retry</c> is <c>safe</c> only when nothing was sent.</summary>
+/// <summary>How one step ended. <c>Retry</c> is <c>safe</c> only when nothing was sent.</summary>
 public sealed record ActStepResult
 {
     public required int Index { get; init; }
@@ -334,10 +347,13 @@ public sealed record ActStepResult
     public string? Target { get; init; }
     /// <summary>The window ref acted in, or a wait's matched window.</summary>
     public string? Window { get; init; }
-    public required string Delivery { get; init; }
+    /// <summary>How the input was sent, for code: <see cref="Effect"/> and <see cref="Error"/> say what came of it.</summary>
+    [JsonIgnore] public string Delivery { get; init; } = "";
     public required string Effect { get; init; }
-    public required string Retry { get; init; }
-    public string? Route { get; init; }
+    /// <summary>For a step with an error.</summary>
+    public string? Retry { get; init; }
+    /// <summary>The native route taken, for code.</summary>
+    [JsonIgnore] public string? Route { get; init; }
     public IReadOnlyList<EvidenceView>? Evidence { get; init; }
     public TypingView? Typing { get; init; }
     public string? Committed { get; init; }
@@ -355,7 +371,7 @@ public sealed record TypingView(string Outcome, int? Arrived, int? Of);
 public sealed record ActWindows(IReadOnlyList<string> Opened, IReadOnlyList<string> Closed, string? Focused, bool ClosedKnown);
 
 /// <summary>What changed in one window since its tree was last read: the outline (<c>+</c> added, <c>~</c> changed, <c>-</c> removed) and the sets. For a window the batch opened, its whole outline (baseline none).</summary>
-public sealed record WindowChanges(string Window, string Outline, TreeChanges Changes, bool Truncated);
+public sealed record WindowChanges(string Window, string Outline, [property: JsonIgnore] TreeChanges Changes, bool Truncated);
 
 /// <summary>A part of a text that looks different after the batch, and how.</summary>
 public sealed record FormatChange(string Ref, string Text, string Now);

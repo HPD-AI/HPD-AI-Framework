@@ -97,7 +97,8 @@ public sealed partial class AtspiBackend
                     if (!s.IsKnown) return s.IsAbsent ? Evidence<TextAnswer>.Absent(s.Reason) : Evidence<TextAnswer>.Unknown(s.Reason);
                     var runs = new List<TextPiece>();
                     var end = target.Start + TextUnits.CodePoints(s.Value!);
-                    for (var i = target.Start; i < end;)
+                    // An empty text has a formatting too: what is typed into it gets that.
+                    for (var i = target.Start; i < end || (i == target.Start && target.Length == 0);)
                     {
                         if (runs.Count == TextFormats.MaxRuns) return Evidence<TextAnswer>.Unknown($"more than {TextFormats.MaxRuns} runs of formatting");
                         var index = i;
@@ -105,8 +106,9 @@ public sealed partial class AtspiBackend
                         if (!run.IsKnown) return run.IsAbsent ? Evidence<TextAnswer>.Absent(run.Reason) : Evidence<TextAnswer>.Unknown(run.Reason);
                         var (attributes, _, stop) = run.Value;
                         if (attributes.Count == 0 && i == target.Start) return Evidence<TextAnswer>.Absent("the text has no attributes");
-                        stop = Math.Clamp(stop, i + 1, end); // an app can answer a run that ends where it starts
+                        stop = Math.Clamp(stop, Math.Min(i + 1, end), end); // an app can answer a run that ends where it starts
                         runs.Add(new TextPiece(i, stop - i, TextUnits.Slice(s.Value!, i - target.Start, stop - i), Format: TextFormats.Of(AccessibilityPlatform.Atspi, attributes)));
+                        if (stop == i) break;
                         i = stop;
                     }
                     return Evidence<TextAnswer>.Known(new TextAnswer(Start: target.Start, Length: target.Length) { Pieces = runs });

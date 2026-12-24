@@ -128,9 +128,9 @@ public sealed partial class AtspiBackend : IAccessibilityBackend, IAccessibility
 
     /// <summary>In a window id, the bus of a window only the display server knows; its path is the server's id.</summary>
     private const string DisplayOnly = "display";
-    private const string NoAccessibility = "gives no accessibility information: use Capture on its window, then pointer steps or keys. An app that was started before accessibility was turned on may give it after a restart";
+    private const string NoAccessibility = "gives no accessibility information: only Capture shows its window, and pointer steps at a point or keys work in it. An app that was started before accessibility was turned on may give it after a restart";
 
-    private const string NotDeclared = "is on the screen, but its app does not tell accessibility about it: use Capture on it, then pointer steps or keys";
+    private const string NotDeclared = "is on the screen, but its app does not tell accessibility about it: only Capture shows it, and pointer steps at a point or keys work in it";
 
     /// <summary>When a window was first seen that its app, though it answers, does not declare.</summary>
     private readonly Dictionary<string, long> _undeclaredSince = [];

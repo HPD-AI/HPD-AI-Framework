@@ -63,6 +63,29 @@ public sealed class WhatChangedTests
     }
 
     [Fact]
+    public async Task Rebuilt_controls_without_a_name_are_the_ones_at_the_same_place()
+    {
+        var (desk, host) = await ActRunnerTests.StartAsync(d =>
+        {
+            d.Nodes.Add(ActRunnerTests.Desk.Node(4, 0, 1, Role.Group, ""));
+            d.Nodes.Add(ActRunnerTests.Desk.Node(5, 4, 2, Role.Button, ""));
+            d.Nodes.Add(ActRunnerTests.Desk.Node(6, 0, 1, Role.Button, ""));
+        });
+        static ObservedNode New(ObservedNode n, string id, Rect at) => n with { Identity = n.Identity with { NativeId = id }, Bounds = Evidence<Rect>.Known(at) };
+        desk.OnPerform = () =>
+        {
+            desk.Nodes[4] = New(desk.Nodes[4], "b1", desk.Nodes[4].Bounds.Value);
+            desk.Nodes[5] = New(desk.Nodes[5], "b2", desk.Nodes[5].Bounds.Value);
+            desk.Nodes[6] = New(desk.Nodes[6], "b3", new Rect(200, 0, 10, 10));
+        };
+
+        var changes = (await ActRunnerTests.Run(host, null, "w1", new ActPress { Target = "e2" })).Changes!.Single().Changes;
+
+        changes.Added.Should().ContainSingle("only the one somewhere else can be another control");
+        changes.Removed.Should().ContainSingle();
+    }
+
+    [Fact]
     public async Task What_changed_outside_the_part_last_read_is_reported_and_the_next_read_stays_that_part()
     {
         var (desk, host) = await SlidesAsync();
@@ -85,7 +108,7 @@ public sealed class WhatChangedTests
 
         var seen = await ActRunnerTests.Run(host, null, "w1", new ActKeys { Keys = "ctrl+m" });
         seen.Steps[0].Effect.Should().Be("change_seen", seen.Steps[0].ToString());
-        seen.Steps[0].Retry.Should().Be("unsafe");
+        seen.Steps[0].Retry.Should().BeNull("it did not fail");
 
         desk.OnKey = null;
         var nothing = await ActRunnerTests.Run(host, null, "w1", new ActKeys { Keys = "ctrl+m" });

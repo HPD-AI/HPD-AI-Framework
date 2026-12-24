@@ -50,6 +50,8 @@ public sealed partial class AtspiBackend
     private readonly object _focusGate = new();
     private Task? _focusTracking;
     private (string Bus, string Path)? _lastFocused;
+    /// <summary>The descendant a container that manages its own (a sheet, a big list) last said is the active one.</summary>
+    private (string Bus, string Path, string Child)? _lastActive;
 
     /// <summary>
     /// The focused element. AT-SPI has no "what has focus" query (window-vocabulary.yaml queries.focused_element): the last
@@ -89,7 +91,8 @@ public sealed partial class AtspiBackend
 
     /// <summary>
     /// Where the keyboard is inside a container that says FOCUSED: toolkits mark the panel, the table in it and the editor over
-    /// its cell all at once. The innermost holds it; for a table that manages its cells, its one selected cell.
+    /// its cell all at once. The innermost holds it; for a table that manages its cells, its one selected cell, or else the one it
+    /// last named as active: a sheet's cursor cell, or the end of the range being selected, counts as no selection.
     /// </summary>
     private async Task<ObservedNode> InnermostAsync(ObservedNode node, Deadline d, CancellationToken ct)
     {
@@ -104,7 +107,10 @@ public sealed partial class AtspiBackend
                 var selection = new Selection(_a11y, bus, path);
                 var count = await AtspiCall.Run(selection.GetNSelectedChildrenAsync, d, ct).ConfigureAwait(false);
                 var cell = count is { IsKnown: true, Value: 1 } ? await AtspiCall.Run(() => selection.GetSelectedChildAsync(0), d, ct).ConfigureAwait(false) : default;
-                inner = cell.IsKnown && !IsNull(cell.Value) ? (cell.Value.Item1, cell.Value.Item2) : null;
+                (string Bus, string Path, string Child)? active;
+                lock (_focusGate) active = _lastActive;
+                inner = cell.IsKnown && !IsNull(cell.Value) ? (cell.Value.Item1, cell.Value.Item2)
+                    : active is { } named && (named.Bus, named.Path) == (bus, path.ToString()) ? (named.Bus, new ObjectPath(named.Child)) : null;
             }
             else inner = await FocusedUnderAsync(bus, path, d, ct).ConfigureAwait(false);
             if (inner is not { } i || await NodeAsync(node.Identity.Window, i.Bus, i.Path, node.Role.Role, "", null, d, ct).ConfigureAwait(false) is not { } next || next.Identity.Key == node.Identity.Key) break;
@@ -191,6 +197,25 @@ public sealed partial class AtspiBackend
                 {
                     if (!n.HasValue || !n.Value.Gained || n.Value.Sender.Length == 0) return;
                     lock (_focusGate) _lastFocused = (n.Value.Sender, n.Value.Path);
+                },
+                emitOnCapturedContext: false, ObserverFlags.None).AsTask().WaitAsync(deadline.Remaining).ConfigureAwait(false);
+
+            await AtspiCall.Run(async () => { await registry.RegisterEventAsync("object:active-descendant-changed", [], "").ConfigureAwait(false); return true; }, deadline, default).ConfigureAwait(false);
+            _ = await _a11y.AddMatchAsync(new MatchRule { Type = MessageType.Signal, Interface = "org.a11y.atspi.Event.Object", Member = "ActiveDescendantChanged" },
+                static (Message m, object? _) =>
+                {
+                    var r = m.GetBodyReader();
+                    r.ReadString(); // detail
+                    r.ReadInt32();  // the child's index, which overflows in a sheet
+                    r.ReadInt32();
+                    var child = r.ReadVariantValue();
+                    return (Sender: m.SenderAsString ?? "", Path: m.PathAsString ?? "",
+                        Child: child.Type == VariantValueType.Struct && child.Count == 2 ? child.GetItem(1).GetObjectPathAsString() : "");
+                },
+                (Notification<(string Sender, string Path, string Child)> n) =>
+                {
+                    if (!n.HasValue || n.Value.Child.Length == 0) return;
+                    lock (_focusGate) _lastActive = n.Value;
                 },
                 emitOnCapturedContext: false, ObserverFlags.None).AsTask().WaitAsync(deadline.Remaining).ConfigureAwait(false);
         }

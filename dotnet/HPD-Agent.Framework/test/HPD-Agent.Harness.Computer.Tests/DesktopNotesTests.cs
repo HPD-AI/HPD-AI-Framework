@@ -230,6 +230,19 @@ public sealed class DesktopNotesTests
     }
 
     [Fact]
+    public async Task Where_the_keyboard_went_is_told_once()
+    {
+        var (desk, state, host) = await StartAsync(d => d.Carets = [4]);
+        await ActRunnerTests.Run(host, null, "w1", new ActFocus { Target = "e3" });
+        state.Told.Now.Should().StartWith("focus e3 ", "the action's answer said it");
+        (await Note(desk, state))?.Should().NotContain("= now");
+
+        desk.Focus = desk.Nodes.First(n => n.Identity.NativeId == "n2");
+        (await Note(desk, state)).Should().Contain("= now focus e2 button");
+        (await Note(desk, state))?.Should().NotContain("= now");
+    }
+
+    [Fact]
     public async Task The_feed_knows_whose_change_it_was_and_what_was_said()
     {
         var feed = new ChangeFeed();
