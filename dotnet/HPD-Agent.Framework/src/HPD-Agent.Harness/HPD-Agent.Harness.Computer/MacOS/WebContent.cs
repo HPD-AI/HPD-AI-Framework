@@ -7,8 +7,8 @@ namespace HPD.Agent.ToolHarness.Computer.MacOS;
 
 /// <summary>
 /// Apps built on a browser engine give out their page only once an assistive client asks, and then take seconds to build it.
-/// Asked once per process, as soon as the app is seen, so the page is usually there when its window is first read; a read
-/// that comes sooner waits. Other apps are never asked: AppKit apps change how they behave for the rest of their run.
+/// Asked for each process as soon as the app is seen, and again while no page shows (an app that has just started can miss
+/// it), so the page is usually there when its window is first read; a read that comes sooner waits. Other apps are never asked: AppKit apps change how they behave for the rest of their run.
 /// </summary>
 [SupportedOSPlatform("macos")]
 internal static class WebContent
@@ -16,8 +16,11 @@ internal static class WebContent
     /// <summary>The engine turns everything on this long after it was asked, and starts counting again when asked again.</summary>
     private static readonly TimeSpan Settles = TimeSpan.FromMilliseconds(2200);
 
+    /// <summary>When it is asked again: later than it settles, or it would start counting anew each time.</summary>
+    private static readonly TimeSpan Again = TimeSpan.FromMilliseconds(3000);
+
     /// <summary>The longest wait for a page: a window without one never shows any.</summary>
-    private static readonly TimeSpan Longest = TimeSpan.FromSeconds(6);
+    private static readonly TimeSpan Longest = TimeSpan.FromSeconds(9);
 
     private static readonly ConcurrentDictionary<(int Pid, long Start), Lazy<Task>> Asked = new();
 
@@ -28,20 +31,27 @@ internal static class WebContent
     {
         using var app = AxBackend.App(pid);
         var settles = TimeSpan.Zero;
-        if (AxCall.Settable(app.Ptr, "AXManualAccessibility") is { IsKnown: true, Value: true }) Set(app, "AXManualAccessibility");
+        var attribute = "AXManualAccessibility";
+        if (AxCall.Settable(app.Ptr, attribute) is { IsKnown: true, Value: true }) Set(app, attribute);
         else if (HasRenderer(pid))
         {
-            if (AxCall.CopyText(app.Ptr, "AXEnhancedUserInterface") is not { IsKnown: true, Value: "true" })
+            attribute = "AXEnhancedUserInterface";
+            if (AxCall.CopyText(app.Ptr, attribute) is not { IsKnown: true, Value: "true" })
             {
                 // The answer is not looked at: the engine says "not implemented" and does it.
-                Set(app, "AXEnhancedUserInterface");
+                Set(app, attribute);
                 settles = Settles;
             }
         }
         else return;
 
         var clock = Stopwatch.StartNew();
-        while (clock.Elapsed < settles || (clock.Elapsed < Longest && !HasPage(app))) await Task.Delay(100).ConfigureAwait(false);
+        var next = Again;
+        while (clock.Elapsed < settles || (clock.Elapsed < Longest && !HasPage(app)))
+        {
+            if (clock.Elapsed >= next && next < Longest) { Set(app, attribute); next += Again; }
+            await Task.Delay(100).ConfigureAwait(false);
+        }
     }
 
     private static void Set(CFRef app, string attribute) => AX.AXUIElementSetAttributeValue(app.Ptr, CF.Str(attribute), CF.True);

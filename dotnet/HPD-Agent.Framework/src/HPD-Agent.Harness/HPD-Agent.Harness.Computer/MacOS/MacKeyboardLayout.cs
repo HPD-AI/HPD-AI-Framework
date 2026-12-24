@@ -55,14 +55,21 @@ public static unsafe partial class MacKeyboardLayout
 
     /// <summary>
     /// The key whose own character is <paramref name="wanted"/>, else the one that types it with Shift. Digits too: on a French
-    /// layout the plain key of "1" types "&amp;", and a menu's cmd+1 does not answer to it (live macOS run).
+    /// layout the plain key of "1" types "&amp;", and a menu's cmd+1 does not answer to it, nor to the keypad's 1 (live macOS runs).
     /// </summary>
     internal static (ushort Code, bool Shift)? Find(char wanted, Func<ushort, bool, char?> types)
     {
         foreach (var shift in new[] { false, true })
             for (ushort code = 0; code < 128; code++)
-                if (types(code, shift) == wanted) return (code, shift);
+                if (!Keypad.Keys.Contains(code) && types(code, shift) == wanted) return (code, shift);
         return null;
+    }
+
+    /// <summary>The keypad types digits and signs without Shift on every layout, but is not the key a shortcut names. 0x47 and 0x51 are its Clear and "=", which no key here is named for.</summary>
+    private static class Keypad
+    {
+        public static readonly HashSet<ushort> Keys =
+            [0x47, 0x51, .. Enum.GetValues<Key>().Where(k => k.ToString().StartsWith("Kp", StringComparison.Ordinal)).Select(NativeKeyCodes.MacVirtualKey).OfType<ushort>()];
     }
 
     private sealed class Reading(char wanted, bool command)

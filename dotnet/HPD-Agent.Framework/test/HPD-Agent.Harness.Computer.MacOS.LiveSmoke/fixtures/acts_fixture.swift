@@ -99,6 +99,13 @@ let ending = DispatchSource.makeSignalSource(signal: SIGTERM, queue: .main)
 ending.setEventHandler { if let before { TISSelectInputSource(before) }; exit(0) }
 ending.resume()
 
+// In the run's log only: which key arrived, for a shortcut that is not taken.
+NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
+    print("  fixture: key \(event.keyCode) \"\(event.charactersIgnoringModifiers ?? "")\" flags \(event.modifierFlags.intersection(.deviceIndependentFlagsMask).rawValue)")
+    fflush(stdout)
+    return event
+}
+
 window.contentView = stack
 window.makeKeyAndOrderFront(nil)
 window.makeFirstResponder(text)
