@@ -42,50 +42,13 @@ public sealed class LinearScoringTransform : ITransform, IRequiresColumns
     }
 
     public IDataHandle Apply(IDataHandle input)
-    {
-        var outputSchema = GetOutputSchema(input.Schema);
-
-        return new CursorDataHandle(
-            outputSchema,
-            columns => new MappedCursor(
-                input.GetCursor(columns.Append(_featureColumn).Distinct()),
-                row =>
-                {
-                    var features = ExtractFeatures(row);
-                    int d = _params.FeatureCount;
-
-                    // w·x + b
-                    double score = _params.Bias;
-                    for (int i = 0; i < d; i++)
-                        score += _params.Weights[i] * features[i];
-
-                    // Sigmoid
-                    double probability = 1.0 / (1.0 + Math.Exp(-score));
-
-                    var values = new Dictionary<string, object>();
-                    foreach (var col in input.Schema.Columns)
-                        values[col.Name] = LateValue.Of(row, col.Name)!;
-                    values["Score"] = (float)score;
-                    values["Probability"] = (float)probability;
-                    values["PredictedLabel"] = probability >= _threshold;
-
-                    return new DictionaryRow(outputSchema, values);
-                }),
-            input.RowCount,
-            input.Ordering);
-    }
-
-    private double[] ExtractFeatures(IRow row)
-    {
-        if (row.TryGetValue<float[]>(_featureColumn, out var vector))
-        {
-            var values = new double[vector.Length];
-            for (int i = 0; i < vector.Length; i++)
-                values[i] = vector[i];
-            return values;
-        }
-
-        var scalar = row.GetValue<float>(_featureColumn);
-        return [scalar];
-    }
+        => new ColumnsDataHandle(input, GetOutputSchema(input.Schema),
+            new ComputedColumns<(double Score, double Probability)>([_featureColumn], () => row =>
+            {
+                double score = _params.Score(row, _featureColumn);
+                return (score, 1.0 / (1.0 + Math.Exp(-score)));
+            })
+            .Give("Score", s => (float)s.Score)
+            .Give("Probability", s => (float)s.Probability)
+            .Give("PredictedLabel", s => s.Probability >= _threshold));
 }

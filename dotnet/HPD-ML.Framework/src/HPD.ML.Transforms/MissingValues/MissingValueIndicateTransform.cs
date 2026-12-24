@@ -33,25 +33,6 @@ public sealed class MissingValueIndicateTransform : ITransform, IRequiresColumns
     }
 
     public IDataHandle Apply(IDataHandle input)
-    {
-        var outputSchema = GetOutputSchema(input.Schema);
-
-        return new CursorDataHandle(
-            outputSchema,
-            columns => new MappedCursor(
-                input.GetCursor(columns.Append(_columnName).Distinct()),
-                row =>
-                {
-                    var values = new Dictionary<string, object>();
-                    foreach (var col in input.Schema.Columns)
-                        values[col.Name] = LateValue.Of(row, col.Name)!;
-
-                    var val = row.GetValue<object>(_columnName);
-                    values[_indicatorColumnName] = MissingValueReplaceTransform.IsMissing(val);
-
-                    return new DictionaryRow(outputSchema, values);
-                }),
-            input.RowCount,
-            input.Ordering);
-    }
+        => new ColumnsDataHandle(input, GetOutputSchema(input.Schema), ComputedColumns.One(_indicatorColumnName, _columnName,
+            row => MissingValueReplaceTransform.IsMissing(row.GetValue<object>(_columnName))));
 }

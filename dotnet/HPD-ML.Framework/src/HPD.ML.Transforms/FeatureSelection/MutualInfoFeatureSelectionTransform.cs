@@ -37,25 +37,7 @@ public sealed class MutualInfoFeatureSelectionTransform : ITransform, IRequiresC
         return new Schema(columns, inputSchema.Level);
     }
 
-    public IDataHandle Apply(IDataHandle input)
-    {
-        var outputSchema = GetOutputSchema(input.Schema);
-        var keepSet = new HashSet<string>(_selectedColumns) { _labelColumn };
-
-        return new CursorDataHandle(
-            outputSchema,
-            columns => new MappedCursor(
-                input.GetCursor(columns.Union(keepSet)),
-                row =>
-                {
-                    var values = new Dictionary<string, object>();
-                    foreach (var col in outputSchema.Columns)
-                        values[col.Name] = LateValue.Of(row, col.Name)!;
-                    return new DictionaryRow(outputSchema, values);
-                }),
-            input.RowCount,
-            input.Ordering);
-    }
+    public IDataHandle Apply(IDataHandle input) => new ColumnsDataHandle(input, GetOutputSchema(input.Schema));
 }
 
 /// <summary>

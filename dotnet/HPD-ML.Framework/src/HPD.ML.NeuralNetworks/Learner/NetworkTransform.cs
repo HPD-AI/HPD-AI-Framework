@@ -41,17 +41,28 @@ internal sealed class NetworkTransform : ITransform, IRequiresColumns
     }
 
     public IDataHandle Apply(IDataHandle input)
+        => new ColumnsDataHandle(input, GetOutputSchema(input.Schema), new Answers(this));
+
+    /// <summary>The columns that the network adds.</summary>
+    private sealed class Answers(NetworkTransform transform) : ComputedColumns([.. transform.Signature.Features.Select(f => f.Name)])
     {
-        var schema = GetOutputSchema(input.Schema);
-        return new CursorDataHandle(
-            schema,
-            columns => new NetworkCursor(
-                this,
-                schema,
-                [.. input.Schema.Columns.Select(c => c.Name)],
-                input.GetCursor([.. columns.Where(c => input.Schema.FindByName(c) is not null).Union(Signature.Features.Select(f => f.Name))])),
-            input.RowCount,
-            input.Ordering);
+        public override IReadOnlyCollection<string> Names { get; } = transform.Signature.Answer switch
+        {
+            Answer.YesNo => ["Score", "Probability", "PredictedLabel"],
+            Answer.Class => ["Score", "PredictedLabel"],
+            _ => ["Score"]
+        };
+
+        public override IRowCursor Cursor(IRowCursor input, ISchema schema, Dictionary<string, string> kept, string[] names)
+            => new NetworkCursor(transform, schema, [.. kept.Keys.Union(Reads)], input);
+
+        public override Dictionary<string, Array> Fill(
+            InMemoryDataHandle input, ISchema schema, string[] names, Action? beforeEachRow)
+        {
+            using var cursor = new NetworkCursor(transform, schema, [], input.GetCursor(Reads));
+            var answers = Materializer.ReadRows(cursor, schema, names, beforeEachRow);
+            return names.ToDictionary(name => name, answers.Column);
+        }
     }
 
     /// <summary>

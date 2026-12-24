@@ -73,69 +73,29 @@ public sealed class TreeEnsembleScoringTransform : ITransform, IRequiresColumns
     }
 
     public IDataHandle Apply(IDataHandle input)
-    {
-        var outputSchema = GetOutputSchema(input.Schema);
-
-        return new CursorDataHandle(
-            outputSchema,
-            columns => new MappedCursor(
-                input.GetCursor(columns.Append(_featureColumn).Distinct()),
-                row => ScoreRow(row, outputSchema)),
-            input.RowCount,
-            input.Ordering);
-    }
-
-    private DictionaryRow ScoreRow(IRow row, ISchema outputSchema)
-    {
-        var features = ExtractFeatures(row);
-        var rawScores = _params.Ensemble.Score(features);
-
-        var values = new Dictionary<string, object>();
-        foreach (var col in row.Schema.Columns)
-            values[col.Name] = LateValue.Of(row, col.Name)!;
-
-        switch (_mode)
+        => new ColumnsDataHandle(input, GetOutputSchema(input.Schema), _mode switch
         {
-            case OutputMode.BinaryClassification:
-            {
-                float rawScore = (float)rawScores[0];
-                float probability = Sigmoid(rawScores[0]);
-                values["Score"] = rawScore;
-                values["Probability"] = probability;
-                values["PredictedLabel"] = probability >= 0.5f;
-                break;
-            }
-            case OutputMode.Multiclass:
-            {
-                float[] probs = Softmax(rawScores);
-                values["Score"] = probs;
-                // Find argmax
-                uint predicted = 0;
-                float max = probs[0];
-                for (int c = 1; c < probs.Length; c++)
-                {
-                    if (probs[c] > max)
-                    {
-                        max = probs[c];
-                        predicted = (uint)c;
-                    }
-                }
-                values["PredictedLabel"] = predicted;
-                break;
-            }
-            case OutputMode.LogLinkRegression:
-            {
-                values["Score"] = (float)Math.Exp(rawScores[0]);
-                break;
-            }
-            default: // Regression, Ranking
-            {
-                values["Score"] = (float)rawScores[0];
-                break;
-            }
-        }
+            OutputMode.BinaryClassification => Scores(raw => (Score: (float)raw[0], Probability: Sigmoid(raw[0])))
+                .Give("Score", s => s.Score)
+                .Give("Probability", s => s.Probability)
+                .Give("PredictedLabel", s => s.Probability >= 0.5f),
+            OutputMode.Multiclass => Scores(Softmax)
+                .Give("Score", probabilities => probabilities)
+                .Give("PredictedLabel", probabilities => (uint)Largest(probabilities)),
+            OutputMode.LogLinkRegression => Scores(raw => (float)Math.Exp(raw[0])).Give("Score", s => s),
+            _ => Scores(raw => (float)raw[0]).Give("Score", s => s) // Regression, Ranking
+        });
 
-        return new DictionaryRow(outputSchema, values);
+    private ComputedColumns<T> Scores<T>(Func<double[], T> from)
+        => new([_featureColumn], () => row => from(_params.Ensemble.Score(ExtractFeatures(row))));
+
+    private static int Largest(float[] values)
+    {
+        int largest = 0;
+        for (int i = 1; i < values.Length; i++)
+            if (values[i] > values[largest])
+                largest = i;
+        return largest;
     }
 
     private ReadOnlySpan<float> ExtractFeatures(IRow row)

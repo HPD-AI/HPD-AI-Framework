@@ -11,6 +11,7 @@ public class JsonOptionsTests
         Assert.Null(options.PropertyMapping);
         Assert.Null(options.TypeHints);
         Assert.Equal(0, options.InferenceScanRows);
+        Assert.Equal(MissingValuePolicy.NaN, options.MissingValuePolicy);
         Assert.Equal(1, options.MaxFlattenDepth);
         Assert.Equal(System.Text.Encoding.UTF8, options.Encoding);
     }

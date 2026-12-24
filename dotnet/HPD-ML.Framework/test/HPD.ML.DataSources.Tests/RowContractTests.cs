@@ -33,7 +33,8 @@ public sealed class CsvRowContractTests : RowContractTests
     public void MissingField_KeepsTheColumnType(string? field)
     {
         var schema = new SchemaBuilder().AddColumn<int>(ReadCase.Column).Build();
-        var row = new CsvRow(schema, field is null ? [] : [field], new CsvOptions());
+        var row = new CsvRow(schema, field is null ? [] : [field],
+            new CsvOptions { MissingValuePolicy = MissingValuePolicy.DefaultValue });
 
         Assert.Equal(0f, row.GetValue<float>(ReadCase.Column));
         Assert.Equal(0, row.GetValue<object>(ReadCase.Column));

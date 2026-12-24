@@ -85,7 +85,8 @@ public sealed class CsvInferenceTests : IDisposable
     [Fact]
     public void Blanks_DoNotDecideAType()
     {
-        var data = Load("A,B,C,D,E\n,  ,,,\n1,2.5,true,,x\n,,,,\n2,3,false,,y\n3");
+        var data = Load("A,B,C,D,E\n,  ,,,\n1,2.5,true,,x\n,,,,\n2,3,false,,y\n3",
+            new CsvOptions { MissingValuePolicy = MissingValuePolicy.DefaultValue });
 
         Assert.Equal([typeof(int), typeof(double), typeof(bool), typeof(string), typeof(string)],
             data.Schema.Columns.Select(c => c.Type.ClrType));

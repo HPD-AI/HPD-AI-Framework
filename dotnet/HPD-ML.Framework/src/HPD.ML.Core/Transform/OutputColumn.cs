@@ -12,8 +12,4 @@ internal static class OutputColumn
                 ? [.. schema.Columns, added]
                 : [.. schema.Columns.Select(c => c.Name == added.Name ? added : c)],
             schema.Level);
-
-    /// <summary>The columns to ask of the step before, when these are asked for and this one is read.</summary>
-    public static IEnumerable<string> Needed(ISchema input, IEnumerable<string> asked, string read)
-        => asked.Where(c => input.FindByName(c) is not null).Append(read).Distinct().ToArray();
 }

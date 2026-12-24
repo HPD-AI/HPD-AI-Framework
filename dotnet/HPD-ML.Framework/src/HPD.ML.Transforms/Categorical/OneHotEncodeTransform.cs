@@ -51,36 +51,13 @@ public sealed class OneHotEncodeTransform : ITransform, IRequiresColumns
     }
 
     public IDataHandle Apply(IDataHandle input)
-    {
-        var outputSchema = GetOutputSchema(input.Schema);
-
-        return new CursorDataHandle(
-            outputSchema,
-            columns => new MappedCursor(
-                input.GetCursor(columns.Append(_columnName).Distinct()),
-                row =>
-                {
-                    var values = new Dictionary<string, object>();
-                    foreach (var col in outputSchema.Columns)
-                    {
-                        if (col.Name == _outputColumnName)
-                        {
-                            var raw = row.GetValue<object>(_columnName)?.ToString() ?? "";
-                            var vector = new float[_categoryCount];
-                            if (_keyMapping.TryGetValue(raw, out int idx))
-                                vector[idx] = 1f;
-                            values[_outputColumnName] = vector;
-                        }
-                        else
-                        {
-                            values[col.Name] = LateValue.Of(row, col.Name)!;
-                        }
-                    }
-                    return new DictionaryRow(outputSchema, values);
-                }),
-            input.RowCount,
-            input.Ordering);
-    }
+        => new ColumnsDataHandle(input, GetOutputSchema(input.Schema), ComputedColumns.One(_outputColumnName, _columnName, row =>
+        {
+            var vector = new float[_categoryCount];
+            if (_keyMapping.TryGetValue(row.GetValue<object>(_columnName)?.ToString() ?? "", out int category))
+                vector[category] = 1f;
+            return vector;
+        }));
 }
 
 /// <summary>

@@ -40,11 +40,12 @@ internal static class ColumnNormalizer
         var output = outputColumnName ?? columnName;
         bool isVector = IsVector(source.Type);
 
-        object Normalize(IRow row)
-        {
-            if (!isVector && length == 1)
-                return normalize(0, row.GetValue<float>(columnName));
+        if (!isVector && length == 1)
+            return new ColumnsDataHandle(input, outputSchema, ComputedColumns.One(
+                output, columnName, row => normalize(0, row.GetValue<float>(columnName))));
 
+        return new ColumnsDataHandle(input, outputSchema, ComputedColumns.One(output, columnName, row =>
+        {
             var values = isVector ? row.GetValue<float[]>(columnName) : [row.GetValue<float>(columnName)];
             if (values.Length != length)
                 throw new InvalidOperationException(
@@ -53,15 +54,7 @@ internal static class ColumnNormalizer
             for (int i = 0; i < length; i++)
                 normalized[i] = normalize(i, values[i]);
             return normalized;
-        }
-
-        return new CursorDataHandle(
-            outputSchema,
-            columns => new MappedCursor(
-                input.GetCursor(columns.Where(c => c != output).Append(columnName).Distinct()),
-                row => new ReplacedColumnRow(row, outputSchema, output, Normalize(row))),
-            input.RowCount,
-            input.Ordering);
+        }));
     }
 
     /// <summary>

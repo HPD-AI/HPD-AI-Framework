@@ -141,7 +141,7 @@ internal sealed class NetworkCursor(NetworkTransform transform, ISchema schema, 
     /// <summary>The row as it is now, because a cursor may use its row again for the next one.</summary>
     private IRow Copy(IRow row)
     {
-        if (row is Row or PredictedRow)
+        if (row is PredictedRow || ColumnsRow.Stays(row))
             return row; // these never change
         var values = new Dictionary<string, object>();
         foreach (string column in columns)

@@ -38,31 +38,11 @@ public sealed class CalibratorTransform : ITransform, IRequiresColumns
     public ISchema GetOutputSchema(ISchema inputSchema) => inputSchema;
 
     public IDataHandle Apply(IDataHandle input)
-    {
-        return new CursorDataHandle(
-            input.Schema,
-            columns => new MappedCursor(
-                input.GetCursor(columns),
-                row =>
-                {
-                    float score = row.GetValue<float>(_scoreColumn);
-                    float calibrated = (float)(1.0 / (1.0 + Math.Exp(_a * score + _b)));
-
-                    var values = new Dictionary<string, object>();
-                    foreach (var col in input.Schema.Columns)
-                    {
-                        values[col.Name] = col.Name switch
-                        {
-                            "Probability" => calibrated,
-                            "PredictedLabel" => calibrated >= _threshold,
-                            _ => LateValue.Of(row, col.Name)!
-                        };
-                    }
-                    return new DictionaryRow(input.Schema, values);
-                }),
-            input.RowCount,
-            input.Ordering);
-    }
+        => new ColumnsDataHandle(input, input.Schema,
+            new ComputedColumns<float>([_scoreColumn], () => row =>
+                (float)(1.0 / (1.0 + Math.Exp(_a * row.GetValue<float>(_scoreColumn) + _b))))
+            .Give("Probability", calibrated => calibrated)
+            .Give("PredictedLabel", calibrated => calibrated >= _threshold));
 
     /// <summary>
     /// Fit Platt scaling parameters from scores and labels, using Newton's method with backtracking

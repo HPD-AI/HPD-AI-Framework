@@ -38,14 +38,5 @@ public sealed class ColumnSelectTransform : ITransform, IRequiresColumns
         return new Schema(filtered, inputSchema.Level);
     }
 
-    public IDataHandle Apply(IDataHandle input)
-    {
-        var outputSchema = GetOutputSchema(input.Schema);
-        var selectedNames = outputSchema.Columns.Select(c => c.Name).ToArray();
-        return new CursorDataHandle(
-            outputSchema,
-            _ => input.GetCursor(selectedNames),
-            input.RowCount,
-            input.Ordering);
-    }
+    public IDataHandle Apply(IDataHandle input) => new ColumnsDataHandle(input, GetOutputSchema(input.Schema));
 }

@@ -1,5 +1,6 @@
 namespace HPD.ML.Transforms;
 
+using System.Numerics;
 using HPD.ML.Abstractions;
 using HPD.ML.Core;
 
@@ -29,26 +30,28 @@ public sealed class MissingValueReplaceTransform : ITransform, IRequiresColumns
 
     public IDataHandle Apply(IDataHandle input)
     {
-        return new CursorDataHandle(
-            input.Schema,
-            columns => new MappedCursor(
-                input.GetCursor(columns),
-                row =>
-                {
-                    var values = new Dictionary<string, object>();
-                    foreach (var col in input.Schema.Columns)
-                    {
-                        var val = LateValue.Of(row, col.Name)!;
-                        if (col.Name == _columnName && IsMissing(val))
-                            values[col.Name] = _replacement.Value;
-                        else
-                            values[col.Name] = val;
-                    }
-                    return new DictionaryRow(input.Schema, values);
-                }),
-            input.RowCount,
-            input.Ordering);
+        // The learner always gives a float. In a column of doubles it is stored as one, like the values around it.
+        var type = input.Schema.FindByName(_columnName)?.Type;
+        var value = type is { IsVector: false } && type.ClrType == typeof(double) && _replacement.Value is float number
+            ? (double)number
+            : _replacement.Value;
+        return new ColumnsDataHandle(input, input.Schema, (type?.IsVector, value) switch
+        {
+            (false, float f) when type!.ClrType == typeof(float) => Numbers(f),
+            (false, double d) when type!.ClrType == typeof(double) => Numbers(d),
+            _ => ComputedColumns.One(_columnName, _columnName, row => Replaced(row, value))
+        });
     }
+
+    private object? Replaced(IRow row, object value)
+        => LateValue.Of(row, _columnName) is var stored && IsMissing(stored) ? value : stored;
+
+    /// <summary>The same for a column of plain numbers.</summary>
+    private ComputedColumns Numbers<T>(T value) where T : struct, IFloatingPoint<T>
+        => ComputedColumns.One(_columnName, _columnName, row
+            => row.TryGetValue<T>(_columnName, out var stored)
+                ? T.IsNaN(stored) ? value : stored
+                : IsMissing(row.GetValue<object>(_columnName)) ? value : row.GetValue<T>(_columnName));
 
     internal static bool IsMissing(object? value)
         => value is null

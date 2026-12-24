@@ -28,14 +28,6 @@ public sealed class LoadImageTransform : ITransform, IRequiresColumns
         => OutputColumn.AddTo(inputSchema, new Column(Output, FieldType.Vector<float>(3, Height, Width)));
 
     public IDataHandle Apply(IDataHandle input)
-    {
-        var schema = GetOutputSchema(input.Schema);
-        return new CursorDataHandle(
-            schema,
-            columns => new MappedCursor(
-                input.GetCursor(OutputColumn.Needed(input.Schema, columns, Column)),
-                row => new ReplacedColumnRow(row, schema, Output, new Photo(LateValue.Of(row, Column), Width, Height))),
-            input.RowCount,
-            input.Ordering);
-    }
+        => new ColumnsDataHandle(input, GetOutputSchema(input.Schema), ComputedColumns.One<object?>(
+            Output, Column, row => new Photo(LateValue.Of(row, Column), Width, Height)));
 }

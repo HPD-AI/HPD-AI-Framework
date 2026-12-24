@@ -77,14 +77,6 @@ internal static class TextColumn
         => OutputColumn.AddTo(input, new Column(output, FieldType.Scalar<int[]>()));
 
     public static IDataHandle Apply(IDataHandle input, string column, string output, Func<string?, int[]> read)
-    {
-        var schema = OutputSchema(input.Schema, output);
-        return new CursorDataHandle(
-            schema,
-            columns => new MappedCursor(
-                input.GetCursor(OutputColumn.Needed(input.Schema, columns, column)),
-                row => new ReplacedColumnRow(row, schema, output, read(row.GetValue<string?>(column)))),
-            input.RowCount,
-            input.Ordering);
-    }
+        => new ColumnsDataHandle(input, OutputSchema(input.Schema, output), ComputedColumns.One(
+            output, column, row => read(row.GetValue<string?>(column))));
 }

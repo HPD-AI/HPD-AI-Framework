@@ -42,47 +42,9 @@ public sealed class RegressionScoringTransform : ITransform, IRequiresColumns
     }
 
     public IDataHandle Apply(IDataHandle input)
-    {
-        var outputSchema = GetOutputSchema(input.Schema);
-
-        return new CursorDataHandle(
-            outputSchema,
-            columns => new MappedCursor(
-                input.GetCursor(columns.Append(_featureColumn).Distinct()),
-                row =>
-                {
-                    var features = ExtractFeatures(row);
-                    int d = _params.FeatureCount;
-
-                    // w·x + b
-                    double score = _params.Bias;
-                    for (int i = 0; i < d; i++)
-                        score += _params.Weights[i] * features[i];
-
-                    float output = _applyExp ? (float)Math.Exp(score) : (float)score;
-
-                    var values = new Dictionary<string, object>();
-                    foreach (var col in input.Schema.Columns)
-                        values[col.Name] = LateValue.Of(row, col.Name)!;
-                    values["Score"] = output;
-
-                    return new DictionaryRow(outputSchema, values);
-                }),
-            input.RowCount,
-            input.Ordering);
-    }
-
-    private double[] ExtractFeatures(IRow row)
-    {
-        if (row.TryGetValue<float[]>(_featureColumn, out var vector))
+        => new ColumnsDataHandle(input, GetOutputSchema(input.Schema), ComputedColumns.One("Score", _featureColumn, row =>
         {
-            var values = new double[vector.Length];
-            for (int i = 0; i < vector.Length; i++)
-                values[i] = vector[i];
-            return values;
-        }
-
-        var scalar = row.GetValue<float>(_featureColumn);
-        return [scalar];
-    }
+            double score = _params.Score(row, _featureColumn);
+            return (float)(_applyExp ? Math.Exp(score) : score);
+        }));
 }

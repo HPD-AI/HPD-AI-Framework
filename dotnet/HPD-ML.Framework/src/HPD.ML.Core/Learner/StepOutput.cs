@@ -8,7 +8,7 @@ using HPD.ML.Abstractions;
 /// The lazy output of pipeline steps, kept in memory from the first read on. Unlike
 /// <see cref="CachedDataHandle"/>, reading can be cancelled, and the source is let go once read.
 /// </summary>
-internal sealed class StepOutput(IDataHandle source, Action throwIfCancelled) : IDataHandle
+internal sealed class StepOutput(IDataHandle source, Action throwIfCancelled) : IDataHandle, IRowsElsewhere
 {
     private readonly object _lock = new();
     private IDataHandle? _source = source; // dropped after the read, so that it does not keep earlier rows alive
@@ -16,6 +16,8 @@ internal sealed class StepOutput(IDataHandle source, Action throwIfCancelled) : 
 
     /// <summary>This handle if it has been read, and otherwise the source, which then needs no copy.</summary>
     public IDataHandle ReadOrSource => _source ?? this;
+
+    IDataHandle IRowsElsewhere.Rows => Rows;
 
     public ISchema Schema { get; } = source.Schema;
     public OrderingPolicy Ordering { get; } = source.Ordering;

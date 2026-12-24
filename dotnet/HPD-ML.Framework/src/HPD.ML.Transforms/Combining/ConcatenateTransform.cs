@@ -52,20 +52,11 @@ public sealed class ConcatenateTransform : ITransform, IRequiresColumns
     }
 
     public IDataHandle Apply(IDataHandle input)
-    {
-        var outputSchema = GetOutputSchema(input.Schema);
-        return new CursorDataHandle(
-            outputSchema,
-            columns =>
-            {
-                var parts = Parts(input.Schema);
-                return new MappedCursor(
-                    input.GetCursor(columns.Where(c => c != _outputColumnName).Concat(_inputColumnNames).Distinct()),
-                    row => new ReplacedColumnRow(row, outputSchema, _outputColumnName, Join(row, parts)));
-            },
-            input.RowCount,
-            input.Ordering);
-    }
+        => new ColumnsDataHandle(input, GetOutputSchema(input.Schema), new ComputedColumns<float[]>(_inputColumnNames, () =>
+        {
+            var parts = Parts(input.Schema);
+            return row => Join(row, parts);
+        }).Give(_outputColumnName, joined => joined));
 
     /// <summary>One input. Its length is null until a row tells, if the schema does not.</summary>
     private record struct Part(string Name, bool IsVector, int? Length);
@@ -94,7 +85,7 @@ public sealed class ConcatenateTransform : ITransform, IRequiresColumns
     private static bool IsNumberOrBool(Type type)
         => !type.IsEnum && Type.GetTypeCode(type) is TypeCode.Boolean or (>= TypeCode.SByte and <= TypeCode.Decimal);
 
-    /// <summary>Joins one row, and keeps in <paramref name="parts"/> the lengths later rows must have.</summary>
+    /// <summary>Joins one row, and keeps in <paramref name="parts"/> the lengths that the first row gives to all others.</summary>
     private float[] Join(IRow row, Part[] parts)
     {
         var vectors = new float[]?[parts.Length];

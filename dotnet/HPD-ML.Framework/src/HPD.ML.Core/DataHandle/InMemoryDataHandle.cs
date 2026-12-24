@@ -21,6 +21,14 @@ public sealed class InMemoryDataHandle : IDataHandle
         _rowCount = columns.Values.FirstOrDefault()?.LongLength ?? 0;
     }
 
+    /// <summary>The row count is given, because there may be rows without any column.</summary>
+    internal InMemoryDataHandle(Schema schema, Dictionary<string, Array> columns, long rowCount)
+    {
+        Schema = schema;
+        _columns = columns;
+        _rowCount = rowCount;
+    }
+
     public ISchema Schema { get; }
     public long? RowCount => _rowCount;
     public OrderingPolicy Ordering => OrderingPolicy.StrictlyOrdered;
@@ -34,6 +42,13 @@ public sealed class InMemoryDataHandle : IDataHandle
         => new ArrayRowCursor(Schema, _columns, columnsNeeded.ToArray(), _rowCount);
 
     public IDataHandle Materialize() => this;
+
+    internal Array Column(string name) => _columns.TryGetValue(name, out var column) ? column : throw RowValue.MissingColumn(name);
+    internal Row Row(long index) => new(Schema, _columns, index);
+
+    /// <summary>Only these columns, with the same arrays.</summary>
+    internal InMemoryDataHandle Share(IReadOnlyList<string> names)
+        => new((Schema)Schema, names.ToDictionary(name => name, Column), _rowCount);
 
     public async IAsyncEnumerable<IRow> StreamRows(
         [EnumeratorCancellation] CancellationToken ct = default)

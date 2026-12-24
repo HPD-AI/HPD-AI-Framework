@@ -14,7 +14,7 @@ public class CsvOptionsTests
         Assert.Equal(System.Text.Encoding.UTF8, options.Encoding);
         Assert.Null(options.TypeHints);
         Assert.Equal(0, options.InferenceScanRows);
-        Assert.Equal(MissingValuePolicy.DefaultValue, options.MissingValuePolicy);
+        Assert.Equal(MissingValuePolicy.NaN, options.MissingValuePolicy);
         Assert.Equal(0, options.SkipRows);
         Assert.Null(options.MaxRows);
     }

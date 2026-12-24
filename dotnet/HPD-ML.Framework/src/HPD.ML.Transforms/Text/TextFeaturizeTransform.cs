@@ -136,40 +136,19 @@ public sealed class TextFeaturizeTransform : ITransform, IRequiresColumns
     }
 
     public IDataHandle Apply(IDataHandle input)
-    {
-        var outputSchema = GetOutputSchema(input.Schema);
+        => new ColumnsDataHandle(input, GetOutputSchema(input.Schema), ComputedColumns.One(_outputColumnName, _columnName, row =>
+        {
+            var counts = new Dictionary<string, int>();
+            var tokens = TextFeaturizeLearner.Tokenize(row.GetValue<string>(_columnName) ?? "", _options);
+            foreach (var term in TextFeaturizeLearner.ExtractNgrams(tokens, _options))
+                counts[term] = counts.GetValueOrDefault(term) + 1;
 
-        return new CursorDataHandle(
-            outputSchema,
-            columns => new MappedCursor(
-                input.GetCursor(columns.Append(_columnName).Distinct()),
-                row =>
-                {
-                    var text = row.GetValue<string>(_columnName) ?? "";
-                    var tokens = TextFeaturizeLearner.Tokenize(text, _options);
-                    var ngrams = TextFeaturizeLearner.ExtractNgrams(tokens, _options).ToArray();
-
-                    var tf = new Dictionary<string, int>();
-                    foreach (var ng in ngrams)
-                        tf[ng] = tf.GetValueOrDefault(ng) + 1;
-
-                    var vector = new float[_featureIndex.Count];
-                    foreach (var (term, count) in tf)
-                    {
-                        if (_featureIndex.TryGetValue(term, out int idx))
-                            vector[idx] = (float)(count * _idfWeights[idx]);
-                    }
-
-                    var values = new Dictionary<string, object>();
-                    foreach (var col in input.Schema.Columns)
-                        values[col.Name] = LateValue.Of(row, col.Name)!;
-                    values[_outputColumnName] = vector;
-
-                    return new DictionaryRow(outputSchema, values);
-                }),
-            input.RowCount,
-            input.Ordering);
-    }
+            var vector = new float[_featureIndex.Count];
+            foreach (var (term, count) in counts)
+                if (_featureIndex.TryGetValue(term, out int index))
+                    vector[index] = (float)(count * _idfWeights[index]);
+            return vector;
+        }));
 }
 
 public sealed record TextFeaturizeOptions

@@ -8,7 +8,7 @@ using HPD.ML.Abstractions;
 public sealed class Row : IRow
 {
     private readonly Dictionary<string, Array> _columns;
-    private readonly long _rowIndex;
+    private long _rowIndex;
 
     public Row(ISchema schema, Dictionary<string, Array> columns, long rowIndex)
     {
@@ -18,6 +18,9 @@ public sealed class Row : IRow
     }
 
     public ISchema Schema { get; }
+
+    /// <summary>Makes it another row. Only for code that lets nobody keep it.</summary>
+    internal void MoveTo(long rowIndex) => _rowIndex = rowIndex;
 
     public T GetValue<T>(string columnName) where T : allows ref struct
     {

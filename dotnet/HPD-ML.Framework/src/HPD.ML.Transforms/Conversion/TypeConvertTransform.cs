@@ -37,31 +37,6 @@ public sealed class TypeConvertTransform : ITransform, IRequiresColumns
     }
 
     public IDataHandle Apply(IDataHandle input)
-    {
-        var outputSchema = GetOutputSchema(input.Schema);
-
-        return new CursorDataHandle(
-            outputSchema,
-            columns => new MappedCursor(
-                input.GetCursor(columns),
-                row =>
-                {
-                    var values = new Dictionary<string, object>();
-                    foreach (var col in outputSchema.Columns)
-                    {
-                        if (col.Name == _columnName)
-                        {
-                            var raw = row.GetValue<object>(_columnName);
-                            values[_columnName] = Convert.ChangeType(raw!, _targetType);
-                        }
-                        else
-                        {
-                            values[col.Name] = LateValue.Of(row, col.Name)!;
-                        }
-                    }
-                    return new DictionaryRow(outputSchema, values);
-                }),
-            input.RowCount,
-            input.Ordering);
-    }
+        => new ColumnsDataHandle(input, GetOutputSchema(input.Schema), ComputedColumns.One<object?>(_columnName, _columnName,
+            row => Convert.ChangeType(row.GetValue<object>(_columnName)!, _targetType)));
 }

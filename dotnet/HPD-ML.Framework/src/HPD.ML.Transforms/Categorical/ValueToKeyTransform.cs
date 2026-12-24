@@ -47,32 +47,6 @@ public sealed class ValueToKeyTransform : ITransform, IRequiresColumns
     }
 
     public IDataHandle Apply(IDataHandle input)
-    {
-        var outputSchema = GetOutputSchema(input.Schema);
-        var outCol = _outputColumnName ?? _columnName;
-
-        return new CursorDataHandle(
-            outputSchema,
-            columns => new MappedCursor(
-                input.GetCursor(columns.Append(_columnName).Distinct()),
-                row =>
-                {
-                    var values = new Dictionary<string, object>();
-                    foreach (var col in outputSchema.Columns)
-                    {
-                        if (col.Name == outCol)
-                        {
-                            var raw = row.GetValue<object>(_columnName)?.ToString() ?? "";
-                            values[outCol] = _mapping.TryGetValue(raw, out int key) ? key : -1;
-                        }
-                        else
-                        {
-                            values[col.Name] = LateValue.Of(row, col.Name)!;
-                        }
-                    }
-                    return new DictionaryRow(outputSchema, values);
-                }),
-            input.RowCount,
-            input.Ordering);
-    }
+        => new ColumnsDataHandle(input, GetOutputSchema(input.Schema), ComputedColumns.One(_outputColumnName ?? _columnName, _columnName,
+            row => _mapping.TryGetValue(row.GetValue<object>(_columnName)?.ToString() ?? "", out int key) ? key : -1));
 }

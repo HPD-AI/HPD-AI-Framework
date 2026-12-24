@@ -33,9 +33,10 @@ public sealed record CsvOptions
     public int InferenceScanRows { get; init; }
 
     /// <summary>
-    /// How to handle missing/empty values.
+    /// How to read a blank field. Default: NaN for numbers, so that a gap is not mistaken for a real 0, and steps such as
+    /// ReplaceMissing find it.
     /// </summary>
-    public MissingValuePolicy MissingValuePolicy { get; init; } = MissingValuePolicy.DefaultValue;
+    public MissingValuePolicy MissingValuePolicy { get; init; } = MissingValuePolicy.NaN;
 
     /// <summary>Number of rows to skip from the start (after header). Default: 0.</summary>
     public int SkipRows { get; init; }

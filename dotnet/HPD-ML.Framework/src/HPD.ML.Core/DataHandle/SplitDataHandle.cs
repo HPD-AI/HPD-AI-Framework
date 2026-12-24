@@ -94,33 +94,10 @@ internal sealed class IndexedDataHandle : IDataHandle
 
     public IDataHandle Materialize()
     {
-        // Build a sorted order for sequential cursor scan, then scatter to output positions.
-        var sortedOrder = Enumerable.Range(0, _indices.Length)
-            .OrderBy(i => _indices[i])
-            .ToArray();
-
-        var columns = new Dictionary<string, Array>();
-        foreach (var col in Schema.Columns)
-        {
-            var values = new object?[_indices.Length];
-            using var cursor = _source.GetCursor([col.Name]);
-            int srcRow = 0;
-            int scanIdx = 0;
-
-            while (cursor.MoveNext() && scanIdx < sortedOrder.Length)
-            {
-                int outputPos = sortedOrder[scanIdx];
-                if (srcRow == _indices[outputPos])
-                {
-                    values[outputPos] = LateValue.Of(cursor.Current, col.Name);
-                    scanIdx++;
-                }
-                srcRow++;
-            }
-
-            columns[col.Name] = Materializer.ToArray(col.Type, values);
-        }
-        return Materializer.Create(_source.Schema, columns);
+        var rows = Materializer.Read(_source);
+        var columns = Schema.Columns.Select(c => c.Name).Distinct().ToDictionary(
+            name => name, name => Materializer.Pick(Materializer.TypeOf(Schema, name), rows.Column(name), _indices));
+        return Materializer.Create(Schema, columns, _indices.Length);
     }
 
     public async IAsyncEnumerable<IRow> StreamRows(
