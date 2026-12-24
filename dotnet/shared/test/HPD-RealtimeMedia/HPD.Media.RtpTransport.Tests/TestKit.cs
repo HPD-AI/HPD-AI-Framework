@@ -171,6 +171,7 @@ internal sealed class LatchingFakePath : FakePath, ILatchingDatagramPath
 internal sealed class CountingPath : IDatagramPath
 {
     private long count;
+    private volatile TaskCompletionSource? held;
 
     public IPEndPoint LocalEndPoint { get; } = new(IPAddress.Loopback, 10001);
 
@@ -189,7 +190,17 @@ internal sealed class CountingPath : IDatagramPath
     public ValueTask SendAsync(ReadOnlyMemory<byte> payload, CancellationToken cancellationToken = default)
     {
         Interlocked.Increment(ref count);
-        return ValueTask.CompletedTask;
+        return held is { } hold ? new ValueTask(hold.Task) : ValueTask.CompletedTask;
+    }
+
+    /// <summary>Makes the next send wait until <see cref="Release"/>, so that what is sent meanwhile queues.</summary>
+    public void Hold() => held = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+
+    public void Release()
+    {
+        TaskCompletionSource? hold = held;
+        held = null;
+        hold?.SetResult();
     }
 
     public ValueTask DisposeAsync() => ValueTask.CompletedTask;
