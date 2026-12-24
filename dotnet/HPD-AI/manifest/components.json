@@ -746,7 +746,8 @@
       "project": "../HPD-ML.Framework/src/HPD.ML.Recommendation/HPD.ML.Recommendation.csproj",
       "candidate_role": "runtime-library-candidate",
       "review_status": "unreviewed"
-    },    {
+    },
+    {
       "project": "../HPD-ML.Framework/src/HPD.ML.Regression/HPD.ML.Regression.csproj",
       "candidate_role": "runtime-library-candidate",
       "review_status": "unreviewed"
