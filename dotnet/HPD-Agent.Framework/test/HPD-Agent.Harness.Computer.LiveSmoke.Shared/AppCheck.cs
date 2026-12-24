@@ -17,9 +17,11 @@ internal sealed class AppCheck(string kind, ComputerDesk desk, string window)
     public static async Task<AppCheck?> OpenAsync(string kind, IAccessibilityBackend a11y, IInputBackend? input, IWindowSystem? windows, ICaptureBackend? capture, string title)
     {
         var desk = new ComputerDesk(a11y, input, windows, TimeSpan.FromSeconds(15), InputRouteCatalog.Allowed("headed"), capture);
+        ObserveResult? seen = null;
         for (var i = 0; i < 240; i++, await Task.Delay(250))
-            if ((await desk.ObserveAsync(new ObserveWindows())).Windows?.FirstOrDefault(x => x.Title?.Contains(title, StringComparison.Ordinal) == true)?.Ref is { } w)
+            if ((seen = await desk.ObserveAsync(new ObserveWindows())).Windows?.FirstOrDefault(x => x.Title?.Contains(title, StringComparison.Ordinal) == true)?.Ref is { } w)
                 return new AppCheck(kind, desk, w);
+        Console.WriteLine($"  {kind}: no window \"{title}\"; listed: {string.Join(", ", seen?.Windows?.Select(w => $"\"{w.Title}\" ({w.ProcessId})") ?? [])}; {string.Join("; ", seen?.Issues ?? [])} {seen?.Error?.Message}");
         return null;
     }
 
@@ -60,7 +62,18 @@ internal sealed class AppCheck(string kind, ComputerDesk desk, string window)
     public async Task ConfirmAsync(string what, ActStep step)
     {
         var r = await Act(step);
-        Check(r.Ok && r.Steps[0].Effect == "confirmed", what, Show(r));
+        var ok = r.Ok && r.Steps[0].Effect == "confirmed";
+        var target = r.Steps.FirstOrDefault()?.Target;
+        // Whether it came late or never came.
+        async Task<string> StatesAsync() => target is null ? "" : (await desk.ObserveAsync(new ObserveRead([target], ["states"]))).Read?.FirstOrDefault()?.Values?.GetValueOrDefault("states") ?? "none";
+        var after = "";
+        if (!ok)
+        {
+            after = $"; states now: {await StatesAsync()}";
+            await Task.Delay(3000);
+            after += $"; 3 s later: {await StatesAsync()}";
+        }
+        Check(ok, what, Show(r) + after);
     }
 
     /// <summary>The step runs, is confirmed, and the app's word changes to one that starts with <paramref name="said"/>.</summary>
