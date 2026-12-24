@@ -611,6 +611,50 @@ public sealed class ActRunnerTests
         result.Changes!.Select(c => c.Window).Should().Contain("w2");
     }
 
+    [Theory]
+    [InlineData(true, true)] // an app that speaks: its silence is listened to until late changes have come
+    [InlineData(false, false)] // one never heard: it gets that time before it is read at all
+    public async Task A_change_that_comes_late_is_still_reported(bool speaks, bool tells)
+    {
+        var (desk, host) = await StartAsync();
+        if (speaks) { await host.Observed.Picture.FeedAsync(default); desk.Stir(); }
+        desk.OnPerform = () => _ = Task.Run(async () => { await Task.Delay(220); desk.Values["n3"] = "Saved"; if (tells) desk.Stir(); });
+
+        var result = await Run(host, null, "w1", new ActPress { Target = "e2" });
+
+        result.Changes!.Single().Outline.Should().Contain("~ e3");
+        result.Steps[0].Effect.Should().Be("change_seen");
+    }
+
+    [Fact]
+    public async Task An_app_that_reacted_is_read_once_though_nothing_shows()
+    {
+        var (desk, host) = await StartAsync();
+        desk.SignalOnPerform = true;
+        var trees = desk.TreesRead;
+
+        var result = await Run(host, null, "w1", new ActPress { Target = "e2" });
+
+        (desk.TreesRead - trees).Should().Be(1);
+        result.Steps[0].Warning.Should().StartWith("Nothing that can be read changed");
+    }
+
+    [Fact]
+    public async Task What_has_the_keyboard_is_asked_once_for_the_first_step_unless_something_was_heard()
+    {
+        var (desk, host) = await StartAsync(d => { d.Runs = [new TextPiece(0, 3, "H2O", Format: ["size 12"])]; d.Focus = d.Nodes[2]; });
+        async Task<int> AskedAsync()
+        {
+            var before = desk.FocusAsked;
+            (await Run(host, null, "w1", new ActKeys { Keys = "down" })).Ok.Should().BeTrue();
+            return desk.FocusAsked - before;
+        }
+
+        (await AskedAsync()).Should().Be(1);
+        desk.OnList = () => { desk.Stir(); return false; };
+        (await AskedAsync()).Should().BeGreaterThan(1, "the focus may have moved since it was read");
+    }
+
     [Fact]
     public async Task Closing_a_dialog_shows_what_changed_in_its_apps_other_window_though_nothing_has_focus()
     {
@@ -827,8 +871,9 @@ public sealed class ActRunnerTests
         public ValueTask<SearchResult> FindAsync(WindowId window, ElementSearch search, Deadline deadline, CancellationToken ct = default) =>
             ElementSearchRunner.WalkAsync(this, window, search, deadline, ct);
 
+        public int FocusAsked;
         public ValueTask<Evidence<ObservedNode>> FocusedAsync(Deadline deadline, CancellationToken ct = default) =>
-            new(Focus is { } f ? Evidence<ObservedNode>.Known(f) : Evidence<ObservedNode>.Unknown("no focus event yet"));
+            new(++FocusAsked > 0 && Focus is { } f ? Evidence<ObservedNode>.Known(f) : Evidence<ObservedNode>.Unknown("no focus event yet"));
 
         public ValueTask<Evidence<ObservedNode>> MenuBarAsync(WindowId window, Deadline deadline, CancellationToken ct = default) => new(Evidence<ObservedNode>.Absent());
 

@@ -32,8 +32,9 @@ public static class Readback
     /// <summary>How long the element is re-read after an action before the effect is judged absent.</summary>
     public static readonly TimeSpan Window = TimeSpan.FromSeconds(1);
 
-    /// <summary>Delay between re-reads.</summary>
-    public static readonly TimeSpan Poll = TimeSpan.FromMilliseconds(50);
+    /// <summary>Delay before the next re-read: most effects show within a few ms, and one that does not is not asked for often.</summary>
+    /// <param name="tries">How often it was re-read already.</param>
+    public static TimeSpan Pause(int tries) => TimeSpan.FromMilliseconds(tries < 4 ? 5 << tries : 50);
 
     /// <summary>
     /// Whether the element is "on" for a flip rule: true when any listed state is present, null when
@@ -196,6 +197,7 @@ public static class Readback
 
         var until = DateTimeOffset.UtcNow + (window ?? Window);
         Evidence<EvidenceItem> last;
+        var tries = 0;
         while (true)
         {
             if (rule.Proof == ReadbackProof.WindowAbsent)
@@ -214,7 +216,7 @@ public static class Readback
             }
             if (last.IsKnown) return new Outcome(Delivery.DeliveredVerified, ActionEffect.Confirmed, route, [last.Value!]);
             if (DateTimeOffset.UtcNow >= until || deadline.Expired) break;
-            await Task.Delay(Poll, cancellationToken).ConfigureAwait(false);
+            await Task.Delay(Pause(tries++), cancellationToken).ConfigureAwait(false);
         }
         return last.IsAbsent
             ? new Outcome(Delivery.DeliveredUnverified, ActionEffect.SuspectedNoop, route, [new("readback", last.Reason ?? "unchanged")],

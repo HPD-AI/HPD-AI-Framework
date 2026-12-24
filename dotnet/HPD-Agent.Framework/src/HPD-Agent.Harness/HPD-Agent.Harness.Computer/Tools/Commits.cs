@@ -130,7 +130,8 @@ internal static class Commits
     {
         var live = await a11y.ResolveAsync(cell, deadline, ct).ConfigureAwait(false);
         if (!live.IsKnown) return null;
-        for (var until = DateTimeOffset.UtcNow + TimeSpan.FromMilliseconds(CommitRules.SettleMs); ; await Task.Delay(Readback.Poll, ct).ConfigureAwait(false))
+        var tries = 0;
+        for (var until = DateTimeOffset.UtcNow + TimeSpan.FromMilliseconds(CommitRules.SettleMs); ; await Task.Delay(Readback.Pause(tries++), ct).ConfigureAwait(false))
         {
             var now = await ValueAsync(a11y, live.Value!, deadline, ct).ConfigureAwait(false);
             if (now.IsKnown && !Same(now.Value!, before)) return CommitState.Committed;

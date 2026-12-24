@@ -1,14 +1,33 @@
 using System.Buffers.Binary;
 using System.Globalization;
 using System.IO.Compression;
-using System.Security.Cryptography;
+using System.Runtime.InteropServices;
 
 namespace HPD.Agent.ToolHarness.Computer.Vocabulary;
 
 /// <summary>A captured frame: 32-bit pixels (B, G, R, A in memory), row-major, no padding.</summary>
 public sealed record RawFrame(int Width, int Height, byte[] Bgra)
 {
-    public byte[] Hash() => SHA256.HashData(Bgra);
+    /// <summary>The smallest box with every pixel that differs from an earlier frame; null when none does, all of it when the sizes differ.</summary>
+    internal (int X0, int Y0, int X1, int Y1)? Changed(RawFrame before)
+    {
+        if (before.Width != Width || before.Height != Height) return (0, 0, Width, Height);
+        int x0 = Width, x1 = 0, y0 = -1, y1 = 0;
+        for (var y = 0; y < Height; y++)
+        {
+            ReadOnlySpan<uint> now = Row(y), then = before.Row(y);
+            var same = now.CommonPrefixLength(then);
+            if (same == Width) continue;
+            x0 = Math.Min(x0, same);
+            for (same = Width; now[same - 1] == then[same - 1];) same--;
+            x1 = Math.Max(x1, same);
+            if (y0 < 0) y0 = y;
+            y1 = y + 1;
+        }
+        return y0 < 0 ? null : (x0, y0, x1, y1);
+    }
+
+    private ReadOnlySpan<uint> Row(int y) => MemoryMarshal.Cast<byte, uint>(Bgra.AsSpan(y * Width * 4, Width * 4));
 }
 
 /// <summary>
@@ -26,7 +45,14 @@ public static class CaptureCore
 
     public const int MinSamples = 4;
 
-    /// <summary>Samples frames until they hold still or <paramref name="settle"/> (at most 3000 ms) passes; the last frame and whether it was quiet.</summary>
+    /// <summary>A text caret fits in this, on a screen of high density too.</summary>
+    private const int CaretWidth = 32, CaretHeight = 64;
+
+    /// <summary>
+    /// Samples frames until they hold still or <paramref name="settle"/> (at most 3000 ms) passes; the last frame and whether it
+    /// was quiet. A caret that fades in and out never holds still: when for as long as stillness takes nothing changed but one
+    /// spot of a caret's size, and that more than once, waiting longer brings nothing. The frame is then not quiet.
+    /// </summary>
     public static async ValueTask<Evidence<(RawFrame Frame, bool Quiescent)>> SettleAsync(Func<Evidence<RawFrame>> grab, TimeSpan settle, Deadline deadline, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(grab);
@@ -34,19 +60,30 @@ public static class CaptureCore
         var first = grab();
         if (!first.IsKnown) return Fail<(RawFrame, bool)>(first);
         var frame = first.Value!;
-        var hash = frame.Hash();
         var same = 1;
         var since = DateTime.UtcNow;
+        (int X0, int Y0, int X1, int Y1) spot = (int.MaxValue, int.MaxValue, 0, 0);
+        var (blinks, samples, calm) = (0, 1, since);
         while (true)
         {
-            if (same >= MinSamples && DateTime.UtcNow - since >= MinSpan) return Evidence<(RawFrame, bool)>.Known((frame, true));
-            if (DateTime.UtcNow >= until || deadline.Expired || settle <= TimeSpan.Zero) return Evidence<(RawFrame, bool)>.Known((frame, settle <= TimeSpan.Zero ? false : same >= MinSamples));
+            var now = DateTime.UtcNow;
+            if (same >= MinSamples && now - since >= MinSpan) return Evidence<(RawFrame, bool)>.Known((frame, true));
+            if (now >= until || deadline.Expired || settle <= TimeSpan.Zero) return Evidence<(RawFrame, bool)>.Known((frame, settle <= TimeSpan.Zero ? false : same >= MinSamples));
+            if (blinks > 1 && samples >= MinSamples && now - calm >= MinSpan) return Evidence<(RawFrame, bool)>.Known((frame, false));
             await Task.Delay(Poll, ct).ConfigureAwait(false);
             var next = grab();
             if (!next.IsKnown) return Fail<(RawFrame, bool)>(next);
-            var h = next.Value!.Hash();
-            if (h.AsSpan().SequenceEqual(hash) && next.Value.Width == frame.Width && next.Value.Height == frame.Height) same++;
-            else { same = 1; since = DateTime.UtcNow; hash = h; }
+            samples++;
+            if (next.Value!.Changed(frame) is not { } box) same++;
+            else
+            {
+                same = 1;
+                since = DateTime.UtcNow;
+                spot = (Math.Min(spot.X0, box.X0), Math.Min(spot.Y0, box.Y0), Math.Max(spot.X1, box.X1), Math.Max(spot.Y1, box.Y1));
+                blinks++;
+                if (spot.X1 - spot.X0 > CaretWidth || spot.Y1 - spot.Y0 > CaretHeight)
+                    (spot, blinks, samples, calm) = ((int.MaxValue, int.MaxValue, 0, 0), 0, 1, since);
+            }
             frame = next.Value;
         }
     }

@@ -198,7 +198,8 @@ public static class TextTyping
         Evidence<string> after;
         string? inserted;
         string? editor = null;
-        for (var until = DateTimeOffset.UtcNow + Readback.Window; ; await Task.Delay(Readback.Poll, ct).ConfigureAwait(false))
+        var tries = 0;
+        for (var until = DateTimeOffset.UtcNow + Readback.Window; ; await Task.Delay(Readback.Pause(tries++), ct).ConfigureAwait(false))
         {
             after = await ValueAsync(accessibility, field, deadline, ct).ConfigureAwait(false);
             if (after.IsKnown) after = Evidence<string>.Known(TextUnits.Lines(after.Value!));

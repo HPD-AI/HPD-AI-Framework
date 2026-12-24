@@ -325,9 +325,12 @@ internal static class ActRunner
     {
         /// <summary>
         /// After the last input, before reading what the batch did: how long the app has to start changing, how long it must
-        /// then be quiet, and the most that is waited for an app that never is.
+        /// then be quiet, and the most that is waited for an app that never is. Within one reaction apps report their changes at
+        /// most about 55 ms apart, rarely 90: the reading begins after Quiet and counts when StillQuiet passes in silence too.
+        /// LateChange counts from the last input, for one that nothing showed an effect of: menus with an animation come after
+        /// up to 330 ms, and some apps bring their toolbars up to date on a timer of 300 ms.
         /// </summary>
-        private static readonly TimeSpan FirstChange = TimeSpan.FromMilliseconds(150), Quiet = TimeSpan.FromMilliseconds(100), SettleLimit = TimeSpan.FromMilliseconds(600);
+        private static readonly TimeSpan FirstChange = TimeSpan.FromMilliseconds(150), Quiet = TimeSpan.FromMilliseconds(75), StillQuiet = TimeSpan.FromMilliseconds(25), SettleLimit = TimeSpan.FromMilliseconds(600), LateChange = TimeSpan.FromMilliseconds(350);
 
         private readonly RefTable _refs = host.Observed.Refs;
         private readonly HashSet<WindowId> _touched = [];
@@ -355,7 +358,10 @@ internal static class ActRunner
             // Started before the first input, so a settle wait sees the changes that input causes.
             _feed = await host.Observed.Picture.FeedAsync(ct).ConfigureAwait(false);
             _heard = _feed?.Count ?? 0;
+            // Nothing is sent yet, so the two reads do not wait for each other.
+            var formats = request.Changes ? LookAtFormatsAsync(ct) : Task.CompletedTask;
             var before = await host.A11y.ListWindowsAsync(deadline, ct).ConfigureAwait(false);
+            await formats.ConfigureAwait(false);
             foreach (var w0 in before.Windows) _apps[w0.Id] = w0.App.IsKnown ? w0.App.Value : null;
             _looked = before;
             if (host.Observed.Told.Open is null) host.Observed.Told.SeeAll(before);
@@ -363,7 +369,6 @@ internal static class ActRunner
             // Something to compare with in a window the model has only seen a picture of, or nothing.
             if (request.Changes && _current is { } unread && host.Observed.Told.Whole(_refs.Window(unread)) is null)
                 await ComputerObserver.LookAsync(host.A11y, host.Observed, unread, host.Settings.Observe, deadline, ct).ConfigureAwait(false);
-            if (request.Changes) await LookAtFormatsAsync(ct).ConfigureAwait(false);
 
             var results = new List<ActStepResult>();
             var emitted = false;
@@ -387,9 +392,11 @@ internal static class ActRunner
                 if (run.Window is { } w) { _touched.Add(w); }
                 var o = run.Outcome;
                 if (run.Window is { } changed && o.Delivery != Delivery.NotDelivered && o.Effect == ActionEffect.Confirmed) _changed.Add(changed);
+                _focus = null; // known for the first step only
                 if (o.Delivery != Delivery.NotDelivered)
                 {
                     emitted = true;
+                    _sent = DateTimeOffset.UtcNow;
                     host.State.LastInput = sentAt;
                     // Keys and text stay where a click put the keyboard; anything else may move it.
                     if (p.Step is ActClick) host.State.Clicked = run.Window;
@@ -411,22 +418,44 @@ internal static class ActRunner
 
             // The app is still at work when an input returns: its dialog comes or goes a moment later.
             emitted |= _clickedField;
-            if (emitted) await SettleAsync(ct).ConfigureAwait(false);
-            var after = await host.A11y.ListWindowsAsync(deadline.Expired ? Deadline.After(TimeSpan.FromSeconds(2)) : deadline, ct).ConfigureAwait(false);
-            if (_pending.Count > 0) await ResolveCommitsAsync(results, ct).ConfigureAwait(false);
-            var windows = Windows(before, after);
-            if (!saved && last is { } step && windows.Closed.Count > 0) await AnsweredAsync(results, step.Index, step.SentAt, before, after, ct).ConfigureAwait(false);
+            var reacted = emitted && await SettleAsync(ct).ConfigureAwait(false);
             if (_current is { } ended && !_assumed) host.Observed.WorkedIn = _refs.Window(ended);
-            // What answering a dialog did shows in its app's other windows (those the model has read), whichever has focus.
-            if (windows.Closed.Count > 0)
+            ActWindows windows;
+            WindowInventory after;
+            IReadOnlyList<WindowChanges>? changes;
+            IReadOnlyList<ElementView>? surfaces;
+            IReadOnlyList<FormatChange>? formatting;
+            bool moved;
+            for (var again = false; ; again = true)
             {
-                var open = after.Windows.Select(w => w.Id).ToHashSet();
-                var apps = before.Windows.Where(w => !open.Contains(w.Id)).Select(w => w.ProcessId).ToHashSet();
-                foreach (var w in after.Windows.Where(w => apps.Contains(w.ProcessId))) _touched.Add(w.Id);
-                _touched.IntersectWith(open);
+                if (_pending.Count > 0) await ResolveCommitsAsync(results, ct).ConfigureAwait(false);
+                var heard = _feed?.Count;
+                var still = emitted ? _feed?.NextAsync(StillQuiet, ct) : null;
+                // Read while the windows are listed: in most calls no window opens or closes.
+                var ahead = request.Changes ? ReadAhead(ct) : [];
+                var runs = emitted ? Task.WhenAll(_formats.Select(f => FormatAsync(f.Element, ct))) : null;
+                after = await host.A11y.ListWindowsAsync(deadline.Expired ? Deadline.After(TimeSpan.FromSeconds(2)) : deadline, ct).ConfigureAwait(false);
+                if (still is not null && !again)
+                {
+                    await still.ConfigureAwait(false);
+                    if (reacted && _feed!.Count != heard && _feed.LastChange - _sent < SettleLimit) { await SettleAsync(ct).ConfigureAwait(false); continue; }
+                }
+                windows = Windows(before, after);
+                // What answering a dialog did shows in its app's other windows (those the model has read), whichever has focus.
+                if (windows.Closed.Count > 0)
+                {
+                    var open = after.Windows.Select(w => w.Id).ToHashSet();
+                    var apps = before.Windows.Where(w => !open.Contains(w.Id)).Select(w => w.ProcessId).ToHashSet();
+                    foreach (var w in after.Windows.Where(w => apps.Contains(w.ProcessId))) _touched.Add(w.Id);
+                    _touched.IntersectWith(open);
+                }
+                (changes, surfaces, moved) = request.Changes ? await ChangesAsync(windows.Opened, ahead, ct).ConfigureAwait(false) : (null, null, false);
+                formatting = runs is null ? null : Formatting(await runs.ConfigureAwait(false));
+                var shown = changes is null || formatting is not null || windows.Opened.Count > 0 || windows.Closed.Count > 0
+                    || changes.Any(c => c.Changes is { } d && d.Added.Count + d.Changed.Count + d.Removed.Count > 0);
+                if (again || !emitted || shown || heard is not { } count || !await ChangesLateAsync(count, reacted, ct).ConfigureAwait(false)) break;
             }
-            var (changes, surfaces, moved) = request.Changes ? await ChangesAsync(windows.Opened, ct).ConfigureAwait(false) : (null, null, false);
-            var formatting = emitted ? await FormattingAsync(ct).ConfigureAwait(false) : null;
+            if (!saved && last is { } step && windows.Closed.Count > 0) await AnsweredAsync(results, step.Index, step.SentAt, before, after, ct).ConfigureAwait(false);
             // Nothing proves what the last input did: say at least whether anything happened after it.
             if (request.Changes && last is { } final && results[final.Index] is { } unproven && unproven.Effect == ResultInfo.Token(ActionEffect.Unverifiable))
             {
@@ -455,6 +484,10 @@ internal static class ActRunner
         /// <summary>The windows as last looked at, and how much had been heard of the desktop by then.</summary>
         private WindowInventory? _looked;
         private long _heard;
+        /// <summary>What had the keyboard before the first step, and how much had been heard when that was asked.</summary>
+        private (Evidence<ObservedNode> On, long Heard)? _focus;
+        /// <summary>When the last input had been sent.</summary>
+        private DateTimeOffset _sent;
         /// <summary>The window that stopped the batch: opened, for the model, whenever that was.</summary>
         private WindowId? _unknown;
 
@@ -861,8 +894,9 @@ internal static class ActRunner
                     var ended = await host.Input.SendAsync(new KeyChordInput([], from.Row > 0 ? Key.Up : Key.Down) { Field = id }, id.Window, host.Settings.Allowed, deadline, CancellationToken.None).ConfigureAwait(false);
                     if (ended.Delivery != Delivery.DeliveredUnverified) return Ran(ended);
                     // The key arrives after an accessibility call made now, which would find the cell still selected and do nothing.
+                    var tries = 0;
                     for (var until = DateTimeOffset.UtcNow + Readback.Window; await SelectedAsync(id).ConfigureAwait(false) is true && DateTimeOffset.UtcNow < until && !deadline.Expired;)
-                        await Task.Delay(Readback.Poll, CancellationToken.None).ConfigureAwait(false);
+                        await Task.Delay(Readback.Pause(tries++), CancellationToken.None).ConfigureAwait(false);
                     var again = await LookAlikes.ResolveAsync(host.A11y, id, deadline, CancellationToken.None).ConfigureAwait(false);
                     if (!again.IsKnown) return Ran(Outcome.Refused(RefusalCode.StaleElement, "select"));
                     live = again.Value;
@@ -922,7 +956,8 @@ internal static class ActRunner
         {
             const string Route = "readback";
             bool? a = null, b = null, over = null;
-            for (var until = DateTimeOffset.UtcNow + Readback.Window; ; await Task.Delay(Readback.Poll, CancellationToken.None).ConfigureAwait(false))
+            var tries = 0;
+            for (var until = DateTimeOffset.UtcNow + Readback.Window; ; await Task.Delay(Readback.Pause(tries++), CancellationToken.None).ConfigureAwait(false))
             {
                 a = await start().ConfigureAwait(false);
                 b = await end().ConfigureAwait(false);
@@ -1207,8 +1242,9 @@ internal static class ActRunner
             if (clicked.Delivery == Delivery.NotDelivered || clicked.Effect == ActionEffect.Refused) return clicked;
             _touched.Add(id.Window);
             var after = before;
+            var tries = 0;
             for (var until = DateTimeOffset.UtcNow + Readback.Window; before is not null && (after = await OnAsync().ConfigureAwait(false)) == before && DateTimeOffset.UtcNow < until && !deadline.Expired;)
-                await Task.Delay(Readback.Poll, CancellationToken.None).ConfigureAwait(false);
+                await Task.Delay(Readback.Pause(tries++), CancellationToken.None).ConfigureAwait(false);
             clicked = clicked with { Route = $"{refused.Route}:{clicked.Route}" };
             return before is null || after is null ? clicked
                 : after != before ? clicked with { Delivery = Delivery.DeliveredVerified, Effect = ActionEffect.Confirmed, Evidence = [new("state_readback", $"{(before.Value ? "on" : "off")} -> {(after.Value ? "on" : "off")}")] }
@@ -1226,7 +1262,8 @@ internal static class ActRunner
         {
             if (_current is not { } current)
                 return (null, new(Outcome.Refused(RefusalCode.FocusUnproven, route, "The batch has no current window; start it in one, or give the step a target.")));
-            var focused = await host.A11y.FocusedAsync(deadline, ct).ConfigureAwait(false);
+            // Read for the formats a moment ago, and nothing was heard of any app since.
+            var focused = _focus is { } read && read.Heard == _feed?.Count ? read.On : await host.A11y.FocusedAsync(deadline, ct).ConfigureAwait(false);
             if (!focused.IsKnown && host.State.Clicked == current
                 && (await host.A11y.ListWindowsAsync(deadline, ct).ConfigureAwait(false)).Windows.FirstOrDefault(w => w.Id == current) is { } clicked && clicked.Focused.IsTrue())
                 return (new ElementIdentity(current, current.Value, new Dictionary<string, string>()), null);
@@ -1312,11 +1349,30 @@ internal static class ActRunner
             };
         }
 
-        private async Task SettleAsync(CancellationToken ct)
+        /// <summary>
+        /// Waits until the app is done with the last input; false when nothing was heard of it. The silence of an app that was
+        /// never heard says nothing, so it gets all the time a late change takes.
+        /// </summary>
+        private async Task<bool> SettleAsync(CancellationToken ct)
         {
-            if (_feed is null) { await Task.Delay(FirstChange, ct).ConfigureAwait(false); return; }
-            if (await _feed.SettleAsync(host.State.LastInput, Deadline.After(FirstChange), Quiet, ct).ConfigureAwait(false) == SettleResult.StillChanging)
-                await _feed.SettleAsync(host.State.LastInput, Deadline.After(SettleLimit), Quiet, ct).ConfigureAwait(false);
+            if (_feed is null) { await Task.Delay(LateChange, ct).ConfigureAwait(false); return false; }
+            var speaks = _looked!.Windows.Any(w => _touched.Contains(w.Id) && _feed.LastFrom(w.ProcessId) is not null);
+            var heard = await _feed.SettleAsync(host.State.LastInput, Deadline.After(speaks ? FirstChange : LateChange), Quiet, ct).ConfigureAwait(false);
+            if (heard == SettleResult.StillChanging) await _feed.SettleAsync(host.State.LastInput, Deadline.After(SettleLimit), Quiet, ct).ConfigureAwait(false);
+            return heard != SettleResult.NoChange;
+        }
+
+        /// <summary>
+        /// Nothing showed what the last input did. Whether to look once more: a change was heard since the reading began, or the
+        /// app had said nothing yet and does so before <see cref="LateChange"/>.
+        /// </summary>
+        private async Task<bool> ChangesLateAsync(long heard, bool reacted, CancellationToken ct)
+        {
+            if (!reacted && _feed!.Count == heard && _sent + LateChange - DateTimeOffset.UtcNow is var left && left > TimeSpan.Zero)
+                await _feed.NextAsync(left, ct).ConfigureAwait(false);
+            if (_feed!.Count == heard) return false;
+            await SettleAsync(ct).ConfigureAwait(false);
+            return true;
         }
 
         private ActWindows Windows(WindowInventory before, WindowInventory after)
@@ -1342,7 +1398,8 @@ internal static class ActRunner
         /// was reading, and the surfaces (menus, popovers, alerts) among what was added. A window that opened is read whole.
         /// The last answer: whether anything but the keyboard focus changed.
         /// </summary>
-        private async Task<(IReadOnlyList<WindowChanges>?, IReadOnlyList<ElementView>?, bool)> ChangesAsync(IReadOnlyList<string> opened, CancellationToken ct)
+        /// <param name="ahead">Windows whose reading has begun.</param>
+        private async Task<(IReadOnlyList<WindowChanges>?, IReadOnlyList<ElementView>?, bool)> ChangesAsync(IReadOnlyList<string> opened, Dictionary<WindowId, (Task<ObservedTree> Tree, DateTimeOffset At)> ahead, CancellationToken ct)
         {
             var changes = new List<WindowChanges>();
             var surfaces = new List<ElementView>();
@@ -1353,8 +1410,9 @@ internal static class ActRunner
                 var isNew = opened.Contains(reference);
                 if (!isNew && host.Observed.Told.Whole(reference) is null) continue;
                 var asked = host.Observed.Told.LastAsked(reference);
-                var read = await ComputerObserver.RunAsync(host.A11y, host.Observed, new ObserveTree(reference) { Changes = true },
-                    isNew ? host.Settings.Observe : host.Settings.Observe with { ChangesOnly = true, OutlineMaxChars = Math.Min(host.Settings.Observe.OutlineMaxChars, ActRules.ChangesMaxChars) }, ct).ConfigureAwait(false);
+                var options = isNew ? host.Settings.Observe : host.Settings.Observe with { ChangesOnly = true, OutlineMaxChars = Math.Min(host.Settings.Observe.OutlineMaxChars, ActRules.ChangesMaxChars) };
+                if (ahead.TryGetValue(window, out var begun)) options = options with { Ready = (await begun.Tree.ConfigureAwait(false), begun.At) };
+                var read = await ComputerObserver.RunAsync(host.A11y, host.Observed, new ObserveTree(reference) { Changes = true }, options, ct).ConfigureAwait(false);
                 if (asked is not null) host.Observed.Told.Asked(asked);
                 if (read.Tree is not { Changes: { } diff } tree || (diff.Baseline != "used" && !isNew)) continue;
                 moved |= tree.BeyondFocus > 0;
@@ -1365,23 +1423,34 @@ internal static class ActRunner
             return (changes.Count > 0 ? changes : null, surfaces.Count > 0 ? surfaces : null, moved);
         }
 
+        /// <summary>Begins to read the windows touched so far that there is something to compare with of.</summary>
+        private Dictionary<WindowId, (Task<ObservedTree> Tree, DateTimeOffset At)> ReadAhead(CancellationToken ct) =>
+            _touched.Where(w => host.Observed.Told.Whole(_refs.Window(w)) is not null).ToDictionary(w => w,
+                w => (ComputerObserver.ReadTreeAsync(host.A11y, w, host.Settings.Observe.WalkMaxNodes, Deadline.After(host.Settings.Observe.Timeout), ct).AsTask(), DateTimeOffset.UtcNow));
+
         private async Task LookAtFormatsAsync(CancellationToken ct)
         {
             if (!NativeTextRoutes.For(host.A11y.Platform, TextOperation.ReadFormat).Any()) return;
             var texts = new List<ElementIdentity>();
             foreach (var p in planned)
                 if (p.Step is ActElementStep { Target: { } target } && _refs.TryElement(target, out var aimed)) texts.Add(aimed);
+            var heard = _feed?.Count;
             var focused = await host.A11y.FocusedAsync(deadline, ct).ConfigureAwait(false);
-            if (focused.IsKnown) texts.Insert(0, focused.Value!.Identity);
+            if (focused.IsKnown)
+            {
+                texts.Insert(0, focused.Value!.Identity);
+                if (heard is { } count) _focus = (focused, count);
+            }
             foreach (var text in texts.DistinctBy(t => t.Key).Take(MaxFormats))
                 if (await FormatAsync(text, ct).ConfigureAwait(false) is { } runs) _formats.Add((text, runs));
         }
 
-        private async Task<IReadOnlyList<FormatChange>?> FormattingAsync(CancellationToken ct)
+        /// <param name="now">The runs of <see cref="_formats"/> as they are now.</param>
+        private List<FormatChange>? Formatting(IReadOnlyList<TextPiece>?[] now)
         {
             var changes = new List<FormatChange>();
-            foreach (var (element, before) in _formats)
-                if (await FormatAsync(element, ct).ConfigureAwait(false) is { } after)
+            foreach (var ((element, before), read) in _formats.Zip(now))
+                if (read is { } after)
                     changes.AddRange(TextFormats.Changes(before, after).Select(c => new FormatChange(_refs.Element(element), ComputerObserver.Clip(c.Text), c.Change)));
             return changes.Count > 0 ? changes : null;
         }

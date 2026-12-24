@@ -86,6 +86,50 @@ public class CaptureTests
         var moving = await CaptureCore.SettleAsync(() => Evidence<RawFrame>.Known(Solid(8, 8, n++, 9, 9)), TimeSpan.FromMilliseconds(500), Deadline.After(TimeSpan.FromSeconds(5)), default);
         moving.Value.Quiescent.Should().BeFalse();
     }
+
+    [Theory]
+    [InlineData(20, 1, 300)] // a caret that fades: still is never reached, and no longer waited for
+    [InlineData(20, 100, 1500)] // two places far apart are no caret
+    public async Task A_picture_where_only_a_caret_changes_is_taken_soon_and_is_not_called_still(int height, int apart, int atLeast)
+    {
+        byte n = 0;
+        var started = DateTime.UtcNow;
+        var shot = await CaptureCore.SettleAsync(() =>
+        {
+            var frame = Solid(200, 200, 9, 9, 9);
+            for (var y = 0; y < height; y++) frame.Bgra[((y + 50) * 200 + (n % 2 == 0 ? 50 : 50 + apart)) * 4] = n;
+            n++;
+            return Evidence<RawFrame>.Known(frame);
+        }, TimeSpan.FromMilliseconds(1500), Deadline.After(TimeSpan.FromSeconds(5)), default);
+        shot.Value.Quiescent.Should().BeFalse();
+        var took = (DateTime.UtcNow - started).TotalMilliseconds;
+        took.Should().BeInRange(atLeast, atLeast + 1100);
+    }
+
+    [Fact]
+    public async Task A_change_in_one_spot_that_ends_is_waited_out()
+    {
+        var n = 0;
+        var shot = await CaptureCore.SettleAsync(() =>
+        {
+            var frame = Solid(100, 100, 9, 9, 9);
+            frame.Bgra[0] = (byte)(n++ >= 2 ? 1 : 9);
+            return Evidence<RawFrame>.Known(frame);
+        }, TimeSpan.FromSeconds(2), Deadline.After(TimeSpan.FromSeconds(5)), default);
+        shot.Value.Quiescent.Should().BeTrue();
+        shot.Value.Frame.Bgra[0].Should().Be(1);
+    }
+
+    [Fact]
+    public void The_changed_box_holds_every_pixel_that_differs()
+    {
+        var (a, b) = (Solid(50, 40, 1, 2, 3), Solid(50, 40, 1, 2, 3));
+        b.Changed(a).Should().BeNull();
+        b.Bgra[(7 * 50 + 11) * 4 + 1] = 99;
+        b.Bgra[(30 * 50 + 4) * 4] = 99;
+        b.Changed(a).Should().Be((4, 7, 12, 31));
+        Solid(50, 41, 1, 2, 3).Changed(a).Should().Be((0, 0, 50, 41));
+    }
 }
 
 /// <summary>Pointer planning: mapping through the ledger, the layout check, drag interpolation.</summary>
