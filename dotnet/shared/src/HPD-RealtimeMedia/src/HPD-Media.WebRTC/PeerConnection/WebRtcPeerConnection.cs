@@ -20,9 +20,9 @@ namespace HPD.Media.WebRTC;
 using RtpTransport = HPD.Media.RtpTransport.RtpTransport;
 
 /// <summary>
-/// A bundled WebRTC peer connection for audio: one ICE path, one DTLS association, one <see cref="RtpTransport"/> that
-/// protects and sends the RTP of every transceiver with SRTP, and any number of audio transceivers, each with the
-/// <see cref="RtpSender"/> and <see cref="RtpReceiver"/> an audio pipeline runs on (RFC 8829 JSEP, RFC 8843 BUNDLE,
+/// A bundled WebRTC peer connection for audio and video: one ICE path, one DTLS association, one <see cref="RtpTransport"/> that
+/// protects and sends the RTP of every transceiver with SRTP, and any number of audio and video transceivers, each with the
+/// <see cref="RtpSender"/> and <see cref="RtpReceiver"/> a media pipeline runs on (RFC 8829 JSEP, RFC 8843 BUNDLE,
 /// RFC 5764 DTLS-SRTP).
 /// </summary>
 /// <remarks>
@@ -61,8 +61,11 @@ public sealed partial class WebRtcPeerConnection : IAsyncDisposable
     private const int DrainBufferBytes = 2048;
     private const int EventCapacity = 256;
 
-    /// <summary>The SRTP anti-replay window of audio, in packets (RFC 3711 section 3.3.2 sets 64 as the minimum).</summary>
-    internal const int AudioReplayWindowSize = 64;
+    /// <summary>
+    /// The SRTP anti-replay window of every stream, in packets (RFC 3711 section 3.3.2 sets 64 as the minimum, which a video key frame of a
+    /// few hundred packets outruns when the network reorders it).
+    /// </summary>
+    internal const int SrtpReplayWindowSize = 1024;
     private const int DtlsViewCapacity = 64;
 
     // SCTP bursts a congestion window of records; the view holds them while the DTLS reader catches up.
@@ -137,7 +140,7 @@ public sealed partial class WebRtcPeerConnection : IAsyncDisposable
             RemoteAnswerValidator = (offered, answer) => Accepts(WebRtcDescriptionValidator.ValidateAnswer(offered, answer))
         });
         extensionRegistry = new WebRtcExtensionRegistry(options.HeaderExtensions, offerSequenceNumber: options.Transport.FeedbackMechanism == WebRtcFeedbackMechanism.TransportCc);
-        codecTable = new WebRtcCodecTable(options.Codecs.Audio, options.Transport.FeedbackMechanism);
+        codecTable = new WebRtcCodecTable([.. options.Codecs.Audio, .. options.Codecs.Video], options.Transport.FeedbackMechanism, options.FormatRules);
 
         // The transport sends on whatever path ICE selected: until ICE selects one it holds a path that refuses to send, and keys
         // arrive with DTLS (RtpKeying.Srtp), so what is sent before then is dropped and counted, as before.
@@ -875,7 +878,7 @@ public sealed partial class WebRtcPeerConnection : IAsyncDisposable
         IPacketProtectorFactory factory;
         try
         {
-            factory = options.Srtp.Create(new WebRtcSrtpKeySchedule().Derive(result), AudioReplayWindowSize);
+            factory = options.Srtp.Create(new WebRtcSrtpKeySchedule().Derive(result), SrtpReplayWindowSize);
         }
         catch (Exception ex)
         {
