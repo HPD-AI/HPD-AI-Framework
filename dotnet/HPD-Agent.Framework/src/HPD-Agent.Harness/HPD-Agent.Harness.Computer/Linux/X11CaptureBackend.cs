@@ -15,6 +15,7 @@ public sealed class X11CaptureBackend : ICaptureBackend
     private readonly object _gate = new();
     private readonly nint _display;
     private bool _disposed;
+    private byte[]? _pixels;
 
     static X11CaptureBackend() => Xlib.XInitThreads();
 
@@ -74,7 +75,7 @@ public sealed class X11CaptureBackend : ICaptureBackend
             if (Root() is { } root) bounds = Clip(bounds, root);
             if (bounds.Width <= 0 || bounds.Height <= 0) return CaptureShot.Refused(RefusalCode.CaptureUnavailable, "the target is off screen");
         }
-        byte[]? pixels = null; // one buffer for every sample of this capture
+        var pixels = Interlocked.Exchange(ref _pixels, null); // one buffer for every sample, kept for the next capture
         var settled = await CaptureCore.SettleAsync(() => { lock (_gate) return Grab(bounds, ref pixels); }, settle, deadline, cancellationToken).ConfigureAwait(false);
         if (!settled.IsKnown) return CaptureCore.NoFrame(settled);
         if (window != 0)
@@ -82,7 +83,9 @@ public sealed class X11CaptureBackend : ICaptureBackend
                 if (!X11Windows.Candidates(_display, target.Window!.Value).Any(c => c.Id == window && c.Visible)
                     || !X11Windows.TryBounds(_display, X11Windows.Frame(_display, window), out var after) || Clip(after, Root() ?? after) != bounds)
                     return CaptureShot.Refused(RefusalCode.IdentityChanged, "the window changed during the capture; bytes discarded");
-        return CaptureCore.Finish(Ledger, settled.Value, bounds, target.Window, route: InputRouteIds.X11Getimage, crop: target.Crop);
+        var shot = CaptureCore.Finish(Ledger, settled.Value, bounds, target.Window, route: InputRouteIds.X11Getimage, crop: target.Crop);
+        _pixels = pixels;
+        return shot;
     }
 
     private Rect? Root() => X11Windows.TryBounds(_display, Xlib.XDefaultRootWindow(_display), out var r) ? r : null;
@@ -94,31 +97,40 @@ public sealed class X11CaptureBackend : ICaptureBackend
         return new Rect(x, y, Math.Min(a.X + a.Width, b.X + b.Width) - x, Math.Min(a.Y + a.Height, b.Y + b.Height) - y);
     }
 
-    /// <summary>The root pixels of a rectangle as BGRA (a 32-bit TrueColor visual; others are Unknown).</summary>
+    /// <summary>
+    /// The root pixels of a rectangle as BGRA (a 32-bit TrueColor visual; others are Unknown), read into <paramref name="pixels"/>
+    /// a band at a time: the X libraries hold a request's pixels twice, and a whole screen's would stay with the allocator.
+    /// </summary>
     private unsafe Evidence<RawFrame> Grab(Rect r, ref byte[]? pixels)
     {
-        var image = Xlib.XGetImage(_display, Xlib.XDefaultRootWindow(_display), (int)r.X, (int)r.Y, (uint)r.Width, (uint)r.Height, ~(nuint)0, Xlib.ZPixmap);
-        if (image == 0) return Evidence<RawFrame>.Unknown("XGetImage failed");
-        try
+        const int Band = 64;
+        int w = (int)r.Width, h = (int)r.Height;
+        if (pixels is null || pixels.Length < w * h * 4) pixels = GC.AllocateUninitializedArray<byte>(w * h * 4);
+        var to = MemoryMarshal.Cast<byte, uint>(pixels.AsSpan(0, w * h * 4));
+        for (var top = 0; top < h; top += Band)
         {
-            var p = (byte*)image;
-            var bpp = *(int*)(p + Xlib.ImageBitsPerPixel);
-            var stride = *(int*)(p + Xlib.ImageBytesPerLine);
-            var red = *(nuint*)(p + Xlib.ImageRedMask);
-            var blue = *(nuint*)(p + Xlib.ImageBlueMask);
-            if (bpp != 32 || red != 0xff0000 || blue != 0xff) return Evidence<RawFrame>.Unknown($"unsupported X visual ({bpp} bpp, red mask {red:X})");
-            var data = *(byte**)(p + Xlib.ImageData);
-            int w = (int)r.Width, h = (int)r.Height;
-            pixels ??= GC.AllocateUninitializedArray<byte>(w * h * 4);
-            for (var y = 0; y < h; y++)
+            var rows = Math.Min(Band, h - top);
+            var image = Xlib.XGetImage(_display, Xlib.XDefaultRootWindow(_display), (int)r.X, (int)r.Y + top, (uint)w, (uint)rows, ~(nuint)0, Xlib.ZPixmap);
+            if (image == 0) return Evidence<RawFrame>.Unknown("XGetImage failed");
+            try
             {
-                var from = new ReadOnlySpan<uint>(data + y * stride, w);
-                var to = MemoryMarshal.Cast<byte, uint>(pixels.AsSpan(y * w * 4, w * 4));
-                for (var x = 0; x < to.Length; x++) to[x] = from[x] | 0xFF000000; // the byte beside the colour is undefined
+                var p = (byte*)image;
+                var bpp = *(int*)(p + Xlib.ImageBitsPerPixel);
+                var stride = *(int*)(p + Xlib.ImageBytesPerLine);
+                var red = *(nuint*)(p + Xlib.ImageRedMask);
+                var blue = *(nuint*)(p + Xlib.ImageBlueMask);
+                if (bpp != 32 || red != 0xff0000 || blue != 0xff) return Evidence<RawFrame>.Unknown($"unsupported X visual ({bpp} bpp, red mask {red:X})");
+                var data = *(byte**)(p + Xlib.ImageData);
+                for (var y = 0; y < rows; y++)
+                {
+                    var from = new ReadOnlySpan<uint>(data + y * stride, w);
+                    var row = to.Slice((top + y) * w, w);
+                    for (var x = 0; x < row.Length; x++) row[x] = from[x] | 0xFF000000; // the byte beside the colour is undefined
+                }
             }
-            return Evidence<RawFrame>.Known(new RawFrame(w, h, pixels));
+            finally { Xlib.XDestroyImage(image); }
         }
-        finally { Xlib.XDestroyImage(image); }
+        return Evidence<RawFrame>.Known(new RawFrame(w, h, pixels));
     }
 
     public ValueTask DisposeAsync()

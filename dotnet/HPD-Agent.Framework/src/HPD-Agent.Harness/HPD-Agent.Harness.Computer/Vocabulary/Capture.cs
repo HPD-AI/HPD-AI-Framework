@@ -394,7 +394,7 @@ public sealed class CaptureLedger
     /// restarts (a fresh ledger) can never mint an id an earlier one gave out. An id the model still holds from the
     /// earlier helper is unknown here (capture_expired), never mapped through a different capture.
     /// </summary>
-    public string Generation { get; } = Convert.ToHexStringLower(System.Security.Cryptography.RandomNumberGenerator.GetBytes(3));
+    public string Generation { get; } = Guid.NewGuid().ToString("N")[..6];
 
     public int Capacity { get; init; } = 64;
 

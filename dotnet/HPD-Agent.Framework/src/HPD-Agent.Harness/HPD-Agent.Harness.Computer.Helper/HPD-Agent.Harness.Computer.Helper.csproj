@@ -28,8 +28,17 @@
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <DisableRuntimeMarshalling>true</DisableRuntimeMarshalling>
     <CsWin32RunAsBuildTask>true</CsWin32RunAsBuildTask>
+    <!-- A small heap is collected in a millisecond or two: no thread that collects in the background. -->
+    <ConcurrentGarbageCollection>false</ConcurrentGarbageCollection>
     <Harness>../HPD-Agent.Harness.Computer</Harness>
   </PropertyGroup>
+
+  <ItemGroup>
+    <!-- Bytes allocated before a collection. By default it follows the processor's cache, so on a server each read left 15 MB more. -->
+    <RuntimeHostConfigurationOption Include="System.GC.Gen0MaxBudget" Value="2097152" />
+    <!-- Large blocks (pictures) are packed together, so that what they leave behind goes back to the system. -->
+    <RuntimeHostConfigurationOption Include="System.GC.ConserveMemory" Value="5" />
+  </ItemGroup>
 
   <ItemGroup>
     <Compile Include="$(Harness)/Abstractions/**/*.cs;$(Harness)/Vocabulary/**/*.cs;$(Harness)/Remote/**/*.cs;$(Harness)/Linux/**/*.cs;$(Harness)/Windows/**/*.cs;$(Harness)/MacOS/**/*.cs"
