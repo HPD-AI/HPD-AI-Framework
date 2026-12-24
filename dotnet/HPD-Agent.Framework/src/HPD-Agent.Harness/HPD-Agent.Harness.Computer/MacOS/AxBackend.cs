@@ -104,7 +104,7 @@ public sealed partial class AxBackend : IAccessibilityBackend, IAccessibilityEve
     }
 
     /// <summary>Process ids that own an on-screen window in the normal layer (CGWindowList).</summary>
-    private static List<int> WindowOwners()
+    internal static List<int> WindowOwners()
     {
         var pids = WindowOwners(CG.OnScreenOnly);
         // An app with every window minimized or hidden has none on screen. So have the many processes that keep a window

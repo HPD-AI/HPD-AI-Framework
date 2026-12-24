@@ -61,6 +61,17 @@ internal static class Main
             Console.WriteLine(failed is null ? "APP SMOKE OK" : $"APP SMOKE FAILED: {failed}");
             return failed is null ? 0 : 1;
         }
+        // What the calls cost, as a table (SpeedCheck).
+        //   hpd-computer-windows-smoke --speed <hpd-uia-fixture.exe> <chrome.exe> [<soffice.exe>]
+        if (args is ["--speed", var speedFixture, var speedBrowser, .. var office])
+        {
+            await using var a11y = await UiaBackend.ConnectAsync(Deadline.After(TimeSpan.FromSeconds(10)));
+            await using var screen = new Win32CaptureBackend();
+            await using var keys = new Win32InputBackend(screen.Ledger);
+            var failed = await SpeedCheck.RunAsync(a11y, keys, speedFixture, speedBrowser, office.FirstOrDefault());
+            Console.WriteLine(failed is null ? "SPEED DONE" : $"SPEED FAILED: {failed}");
+            return failed is null ? 0 : 1;
+        }
         string? fixture = null, record = null, hostDesktop = null, sessionAccount = null;
         for (var i = 0; i < args.Length; i++)
             switch (args[i])

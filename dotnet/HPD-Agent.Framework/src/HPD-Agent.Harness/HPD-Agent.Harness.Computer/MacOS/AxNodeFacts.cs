@@ -48,7 +48,7 @@ internal sealed class AxNodeFacts : INativeFacts
     private static readonly AxCall.Names Frame = new("AXPosition", "AXSize");
     private static readonly AxCall.Names WindowNames = new([.. Frame.All, "AXRole", "AXSubrole", "AXTitle", "AXDescription"]);
     private static readonly AxCall.Names Names = new([.. Frame.All, .. Attributes.Where(a => a != "AXValue")]);
-    private static readonly AxCall.Names NamesAndChildren = new([.. Names.All, "AXChildren"]);
+    internal static readonly AxCall.Names NamesAndChildren = new([.. Names.All, "AXChildren"]);
 
     private readonly Dictionary<string, Evidence<string>> _attrs;
     private readonly Dictionary<string, Evidence<bool>> _settable = new(StringComparer.Ordinal);
@@ -130,7 +130,7 @@ internal sealed class AxNodeFacts : INativeFacts
     /// <summary>An element's frame alone.</summary>
     public static Evidence<Rect> BoundsOf(CFRef element) => Ask(element.Ptr, Frame).Bounds;
 
-    private static (Dictionary<string, Evidence<string>> Attributes, Evidence<Rect> Bounds, Evidence<List<CFRef>> Children) Ask(nint element, AxCall.Names names)
+    internal static (Dictionary<string, Evidence<string>> Attributes, Evidence<Rect> Bounds, Evidence<List<CFRef>> Children) Ask(nint element, AxCall.Names names)
     {
         var attrs = new Dictionary<string, Evidence<string>>(names.All.Length, StringComparer.Ordinal);
         Evidence<CGPoint> pos = default;

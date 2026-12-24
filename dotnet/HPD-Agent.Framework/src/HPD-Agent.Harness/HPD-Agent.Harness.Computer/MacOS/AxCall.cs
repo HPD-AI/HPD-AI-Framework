@@ -119,7 +119,7 @@ internal static class AxCall
         }
     }
 
-    private static unsafe AXError? ErrorIn(nint v)
+    internal static unsafe AXError? ErrorIn(nint v)
     {
         AXError e;
         return CF.CFGetTypeID(v) == AX.AXValueGetTypeID() && AX.AXValueGetType(v) == AXValueType.AXError && AX.AXValueGetValue(v, AXValueType.AXError, &e) != 0 ? e : null;

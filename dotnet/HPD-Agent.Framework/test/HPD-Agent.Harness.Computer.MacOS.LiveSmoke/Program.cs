@@ -40,6 +40,17 @@ internal static class Main
             await using var system = new AppKitWindowSystem();
             return await SaveProbe.RunAsync(a11y, keys, system, screen, editor, new MacDocuments(), DocumentFacts.Of) == 0 ? 0 : 1;
         }
+        // What the calls cost, as a table, and whether a batch says what single reads say (SpeedCheck).
+        //   hpd-computer-macos-smoke --speed <hpd-ax-fixture> <browser>
+        if (args is ["--speed", var speedFixture, var speedBrowser])
+        {
+            await using var a11y = AxBackend.Connect();
+            await using var screen = new AxCaptureBackend();
+            await using var keys = new AxInputBackend(screen.Ledger);
+            var failed = await SpeedCheck.RunAsync(a11y, keys, speedFixture, speedBrowser);
+            Console.WriteLine(failed is null ? "SPEED DONE" : $"SPEED FAILED: {failed}");
+            return failed is null ? 0 : 1;
+        }
         string? fixture = null, record = null, hostHelper = null, account = null, outside = null;
         string[]? remote = null;
         for (var i = 0; i < args.Length && remote is null; i++)
