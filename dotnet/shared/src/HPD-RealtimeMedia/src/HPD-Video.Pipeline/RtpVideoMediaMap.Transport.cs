@@ -62,6 +62,22 @@ public sealed partial class RtpVideoMediaMap
         return new RtpTransportParameters { RtcpMux = rtcpMux, Senders = senders, Receivers = receivers };
     }
 
+    // Whether both sides list nack pli for a payload type this side receives (RFC 4585 section 6.3.1).
+    internal bool NegotiatesPictureLoss(byte payloadType)
+    {
+        foreach (Entry ours in local)
+        {
+            if (ours.Codec.PayloadType == payloadType)
+            {
+                return Find([.. remote], ours) is { } peer &&
+                    Lists(ours.Codec, RtpRtcpFeedback.PictureLossIndication) &&
+                    Lists(peer.Codec, RtpRtcpFeedback.PictureLossIndication);
+            }
+        }
+
+        return false;
+    }
+
     private static RtpRtcpFeedback[] CommonFeedback(Entry ours, Entry peer) =>
         [.. UsedFeedback.Where(wanted => Lists(ours.Codec, wanted) && Lists(peer.Codec, wanted))];
 

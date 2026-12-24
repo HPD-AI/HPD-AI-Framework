@@ -1,0 +1,72 @@
+#nullable enable
+
+using System.Buffers.Binary;
+
+namespace HPD.Video.Pipeline.Tests;
+
+/// <summary>Skips in Debug: the compiler's own allocations there are not the code's.</summary>
+internal sealed class ReleaseOnlyFactAttribute : FactAttribute
+{
+    public ReleaseOnlyFactAttribute()
+    {
+#if DEBUG
+        Skip = "Allocations are measured in Release.";
+#endif
+    }
+}
+
+[CollectionDefinition(nameof(AllocationCollection), DisableParallelization = true)]
+public sealed class AllocationCollection;
+
+/// <summary>Design section 7: nothing is allocated per packet or per frame, from the datagram to the sink.</summary>
+[Collection(nameof(AllocationCollection))]
+public sealed class AllocationTests
+{
+    [ReleaseOnlyFact]
+    public void TheSteadyReceiveHalfAllocatesNothing()
+    {
+        using PipelineKit kit = PipelineKit.Create(roundTrip: 40);
+        kit.Sink.Records = false;
+        byte[] keyFrame = Vp8Peer.Payload(1, true, TestCodec.Vp8(1, [], true, 1100));
+        byte[] delta = Vp8Peer.Payload(1, true, TestCodec.Vp8(2, [], false, 1100));
+        byte[] rest = Vp8Peer.Payload(1, false, new byte[1100]);
+        long sequence = 0;
+        int frame = 0;
+
+        // Thirty frames a second; every thirtieth a keyframe of forty packets, the others of three.
+        void Frames(int count)
+        {
+            for (int end = frame + count; frame < end; frame++)
+            {
+                bool key = frame % 30 == 0;
+                int size = key ? 40 : 3;
+                for (int i = 0; i < size; i++)
+                {
+                    byte[] payload = i > 0 ? rest : key ? keyFrame : delta;
+
+                    // The 15-bit PictureID of the descriptor.
+                    BinaryPrimitives.WriteUInt16BigEndian(payload.AsSpan(2), (ushort)(0x8000 | (frame + 1)));
+                    kit.Deliver((frame * Vp8Peer.Interval) + (i * 0.1), sequence++, (uint)frame * 3000, i == size - 1, payload);
+                }
+            }
+        }
+
+        Frames(900);
+        Assert.Equal(900, kit.Sink.Count);
+
+        // The runtime allocates a little of its own now and then, when it compiles a method again. So several windows are
+        // measured: one that allocated nothing shows that no packet and no frame does.
+        long[] windows = new long[5];
+        for (int window = 0; window < windows.Length; window++)
+        {
+            long before = GC.GetAllocatedBytesForCurrentThread();
+            Frames(300);
+            windows[window] = GC.GetAllocatedBytesForCurrentThread() - before;
+        }
+
+        Assert.Equal(2400, kit.Sink.Count);
+        string measured = $"Bytes allocated in windows of 300 frames and 1270 packets: {string.Join(", ", windows)}.";
+        Assert.True(windows.Contains(0), measured);
+        Assert.True(windows.Sum() < 8 * 1024, measured);
+    }
+}

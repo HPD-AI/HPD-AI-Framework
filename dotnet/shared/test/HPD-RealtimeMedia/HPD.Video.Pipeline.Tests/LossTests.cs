@@ -100,9 +100,12 @@ public sealed class LossTests(ITestOutputHelper output)
         long decoded = 0;
         long baseSent = 0;
         long baseDecoded = 0;
-        for (int seed = 0; seed < Seeds(2); seed++)
+        long requests = 0;
+        int seeds = Seeds(4);
+        for (int seed = 0; seed < seeds; seed++)
         {
-            RunResult result = LossHarness.Run(Shapes[name], new Impairment { Loss = 0.02, Repair = 1, RoundTrip = 50 }, seed);
+            RunResult result = LossHarness.Run(Shapes[name], new Impairment { Loss = 0.02, Repair = 1, Retries = 5, RoundTrip = 50 }, seed);
+            requests += result.Requests;
             sent += result.Sent;
             decoded += result.Decoded;
             baseSent += result.BaseSent;
@@ -111,7 +114,10 @@ public sealed class LossTests(ITestOutputHelper output)
 
         double share = (double)decoded / sent;
         double baseShare = (double)baseDecoded / baseSent;
-        output.WriteLine($"{name}: {share:P2}, base {baseShare:P2}");
+        output.WriteLine($"{name}: {share:P2}, base {baseShare:P2}, {requests} requests in {seeds / 2.0} minutes");
+
+        // Repair without a keyframe (design section 10): at most one indication a minute. A run is half a minute.
+        Assert.True(requests <= (seeds + 1) / 2, $"{name}: {requests} requests in {seeds / 2.0} minutes.");
 
         // Design section 10. An upper-layer frame that the next base frame overtakes is skipped by design (section 5.2).
         Assert.True(baseShare >= 0.95, $"{name}: {baseShare:P2} of the base frames decoded.");

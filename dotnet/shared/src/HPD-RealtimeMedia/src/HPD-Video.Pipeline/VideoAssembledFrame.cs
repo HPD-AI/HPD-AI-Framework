@@ -1,12 +1,10 @@
 #nullable enable
 
+using HPD.Media.RtpTransport;
 using HPD.Video.Codecs;
 using HPD.Video.Primitives;
 
 namespace HPD.Video.Pipeline;
-
-/// <summary>The delay from capture to display a sender asks for (the playout-delay header extension).</summary>
-internal readonly record struct VideoPlayoutDelay(TimeSpan Minimum, TimeSpan Maximum);
 
 /// <summary>One RTP packet of a video stream, as the assembler takes it. The payload is copied before the call returns.</summary>
 internal readonly ref struct VideoRtpPacket
@@ -25,9 +23,9 @@ internal readonly ref struct VideoRtpPacket
     /// <summary>Gets a value indicating whether the packet carries no media: the transport skipped it, or it is padding.</summary>
     public bool Skipped { get; init; }
 
-    public VideoRotation? Rotation { get; init; }
+    public RtpVideoOrientation? Orientation { get; init; }
 
-    public VideoPlayoutDelay? PlayoutDelay { get; init; }
+    public RtpPlayoutDelay? PlayoutDelay { get; init; }
 }
 
 /// <summary>A set of small numbers, 0 to 255, without an allocation.</summary>
@@ -86,7 +84,7 @@ internal sealed class VideoAssembledFrame
     public VideoRotation Rotation { get; set; }
 
     /// <summary>Gets the playout delay of the first packet.</summary>
-    public VideoPlayoutDelay? PlayoutDelay { get; set; }
+    public RtpPlayoutDelay? PlayoutDelay { get; set; }
 
     /// <summary>Gets the width the frame says, or zero.</summary>
     public int Width { get; set; }

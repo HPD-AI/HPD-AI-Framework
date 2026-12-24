@@ -2,7 +2,24 @@
 
 The video pipeline of HPD realtime media, one per video m-line.
 
-This release holds its receiving foundations; the pipeline type that drives them is not in it yet.
+`VideoPipeline` receives: it reads an `RtpReceiver`, decodes on a thread of its own, delivers to
+`InboundVideo` or `InboundSink`, and asks the peer for a keyframe by itself while the picture needs
+one. It does not send yet.
+
+```csharp
+RtpReceiver receiver = transport.AddReceiver(new RtpReceiverInit { Kind = RtpMediaKind.Video });
+transport.Apply(map.CreateTransportParameters(null, receiver));
+await using VideoPipeline pipeline = VideoPipeline.Start(new VideoPipelineOptions
+{
+    Receiver = receiver,
+    MediaMap = map,
+    Codecs = codecs,
+    Playout = VideoPlayout.Smoothed,   // Immediate, the default, holds nothing back.
+});
+```
+
+- `VideoPipeline`: the receive loop, the decode thread, playout, keyframe requests, statistics and
+  the `hpd.video.*` metrics of the `HPD.RealtimeMedia` meter. Log event ids 7200-7299.
 
 - `RtpVideoMediaMap`: what both sides negotiated, as the formats to receive, the format to send, the
   limits of the peer, the H.264 parameter sets, and the parameters of the RTP transport.

@@ -1,6 +1,7 @@
 #nullable enable
 
 using HPD.Media.Rtp.Video;
+using HPD.Media.RtpTransport;
 using HPD.Video.Codecs;
 using HPD.Video.Primitives;
 
@@ -119,6 +120,60 @@ internal sealed class VideoFrameAssembler
 
     public int SlotCount => slots.Length;
 
+    /// <summary>Gets the whole frames that were put together.</summary>
+    public long CompletedFrames { get; private set; }
+
+    /// <summary>Gets the keyframes that arrived and were dropped because they cannot be decoded.</summary>
+    public long UndecodableKeyFrames { get; private set; }
+
+    /// <summary>Gets a number that grows when a newer keyframe begins to arrive.</summary>
+    public long KeyFramesBegun { get; private set; }
+
+    /// <summary>Gets the width the newest keyframe's first packets say, or zero.</summary>
+    public int NewestKeyFrameWidth { get; private set; }
+
+    /// <summary>Gets the height the newest keyframe's first packets say, or zero.</summary>
+    public int NewestKeyFrameHeight { get; private set; }
+
+    /// <summary>Whether a packet with this timestamp belongs to the newest keyframe that began to arrive.</summary>
+    public bool IsOfNewestKeyFrame(uint timestamp) => hasKeyStart && timestamp == keyTimestamp;
+
+    /// <summary>Gets a waiting frame; they are in sequence order.</summary>
+    public VideoAssembledFrame WaitingFrame(int index) => waiting[index];
+
+    /// <summary>Whether a keyframe waits because the stored parameter sets may not be the current ones.</summary>
+    public bool IsAwaitingParameterSets
+    {
+        get
+        {
+            for (int i = 0; i < waiting.Count; i++)
+            {
+                if (waiting[i].HeldForSets)
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+    }
+
+    /// <summary>Whether nothing but padding lies between two sequence numbers.</summary>
+    public bool Follows(long lastSequenceNumber, long firstSequenceNumber) =>
+        history.OnlyPaddingBetween(lastSequenceNumber, firstSequenceNumber);
+
+    /// <summary>Drops every delta frame that waits.</summary>
+    public void DiscardDeltaFrames()
+    {
+        for (int i = waiting.Count - 1; i >= 0; i--)
+        {
+            if (!waiting[i].IsKeyFrame)
+            {
+                Drop(i);
+            }
+        }
+    }
+
     /// <summary>Returns the reasons for a keyframe that arose since the last call.</summary>
     public VideoKeyFrameNeeds TakeKeyFrameNeeds()
     {
@@ -233,11 +288,19 @@ internal sealed class VideoFrameAssembler
                 hasKeyStart = true;
                 keyTimestamp = packet.Timestamp;
                 keyStart = sequence;
+                KeyFramesBegun++;
+                NewestKeyFrameWidth = 0;
+                NewestKeyFrameHeight = 0;
             }
             else if (packet.Timestamp == keyTimestamp)
             {
                 keyStart = Math.Min(keyStart, sequence);
             }
+        }
+
+        if (hasKeyStart && packet.Timestamp == keyTimestamp)
+        {
+            ReadKeyFrameSize(info);
         }
 
         slot = new Slot
@@ -248,7 +311,7 @@ internal sealed class VideoFrameAssembler
             Marker = packet.Marker,
             Late = late,
             Arrival = packet.Arrival,
-            Rotation = packet.Rotation,
+            Orientation = packet.Orientation,
             PlayoutDelay = packet.PlayoutDelay,
             PictureId = counters.PictureId,
             Tl0PicIdx = counters.Tl0PicIdx,
@@ -309,6 +372,11 @@ internal sealed class VideoFrameAssembler
             if (unknown >= 0)
             {
                 // Dropped whole. Nothing that refers to it passes the reference rules, so no barrier is needed.
+                if (waiting[unknown].IsKeyFrame)
+                {
+                    UndecodableKeyFrames++;
+                }
+
                 Drop(unknown);
                 needs |= VideoKeyFrameNeeds.UnknownParameterSet;
                 continue;
@@ -643,6 +711,55 @@ internal sealed class VideoFrameAssembler
         Build(first, last, afterGap);
     }
 
+    // VP8 says its size in the first packet of a keyframe, and H.264 in the SPS in front of one.
+    private void ReadKeyFrameSize(in RtpVideoPacketInfo info)
+    {
+        if (info.Vp8 is not null)
+        {
+            if (info.IsKeyFrameStart)
+            {
+                NewestKeyFrameWidth = info.Width;
+                NewestKeyFrameHeight = info.Height;
+            }
+
+            return;
+        }
+
+        if (!info.HasSps || info.IsFragment)
+        {
+            return;
+        }
+
+        foreach (H264RtpNalUnit unit in info.EnumerateNalUnits())
+        {
+            if (unit.Type == H264NalUnitType.Sps && unit.Data.Length < H264ParameterSetStore.MaxSetBytes)
+            {
+                ReadSequenceSetSize(unit);
+            }
+        }
+    }
+
+    private void ReadSequenceSetSize(H264RtpNalUnit unit)
+    {
+        Span<byte> whole = stackalloc byte[unit.Data.Length + 1];
+        whole[0] = unit.Header;
+        unit.Data.CopyTo(whole[1..]);
+        if (H264Sps.TryParse(whole, out H264Sps set))
+        {
+            NewestKeyFrameWidth = set.Width;
+            NewestKeyFrameHeight = set.Height;
+        }
+    }
+
+    // A frame of the newest keyframe's timestamp that is given up is a keyframe that arrived and cannot be decoded.
+    private void CountUndecodableKeyFrame(uint timestamp)
+    {
+        if (IsOfNewestKeyFrame(timestamp))
+        {
+            UndecodableKeyFrames++;
+        }
+    }
+
     private void DropPackets(long first, long last)
     {
         for (long at = first; at <= last; at++)
@@ -701,6 +818,7 @@ internal sealed class VideoFrameAssembler
             // After a gap this may be the tail of a frame whose head is still on its way.
             if (!afterGap)
             {
+                CountUndecodableKeyFrame(slots[Find(last)].Timestamp);
                 DropPackets(first, last);
                 Break(VideoKeyFrameNeeds.BrokenFrame, last);
             }
@@ -713,7 +831,7 @@ internal sealed class VideoFrameAssembler
         frame.FirstSequenceNumber = first;
         frame.LastSequenceNumber = last;
         frame.Timestamp = slots[Find(last)].Timestamp;
-        frame.Rotation = slots[Find(last)].Rotation ?? VideoRotation.None;
+        frame.Rotation = (VideoRotation)(slots[Find(last)].Orientation?.Degrees ?? 0);
         frame.PlayoutDelay = slots[Find(first)].PlayoutDelay;
         frame.ExtendedPictureId = slots[Find(first)].PictureId;
         frame.ExtendedTl0PicIdx = slots[Find(first)].Tl0PicIdx;
@@ -760,6 +878,7 @@ internal sealed class VideoFrameAssembler
             // Not proven, or not readable. After a gap the packets stay: repair may still bring what is missing.
             if (!afterGap)
             {
+                CountUndecodableKeyFrame(frame.Timestamp);
                 DropPackets(first, last);
                 Break(VideoKeyFrameNeeds.BrokenFrame, last);
             }
@@ -787,6 +906,7 @@ internal sealed class VideoFrameAssembler
         }
 
         waiting.Insert(place, frame);
+        CompletedFrames++;
         bufferedBytes += frame.Length;
     }
 
@@ -1107,7 +1227,7 @@ internal sealed class VideoFrameAssembler
         public long PictureId;
         public long Tl0PicIdx;
         public DateTimeOffset Arrival;
-        public VideoRotation? Rotation;
-        public VideoPlayoutDelay? PlayoutDelay;
+        public RtpVideoOrientation? Orientation;
+        public RtpPlayoutDelay? PlayoutDelay;
     }
 }

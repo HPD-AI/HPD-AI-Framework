@@ -166,7 +166,11 @@ internal sealed class CheckingDecoder
         byte[] data = new byte[frame.DataLength];
         Assert.True(frame.TryWriteData(data, out int written));
         Assert.Equal(data.Length, written);
+        return Decode(data, frame.IsKeyFrame, frame.Width);
+    }
 
+    public int Decode(byte[] data, bool isKeyFrame, int width)
+    {
         int id;
         int[] references;
         if (encoding == VideoEncoding.Vp8)
@@ -188,7 +192,7 @@ internal sealed class CheckingDecoder
 
         TestFrame original = sent[id];
         Assert.True(id > LastId, $"Frame {id} is not newer than {LastId}.");
-        Assert.Equal(original.IsKeyFrame, frame.IsKeyFrame);
+        Assert.Equal(original.IsKeyFrame, isKeyFrame);
         foreach (int reference in references)
         {
             Assert.True(decoded.Contains(reference), $"Frame {id} refers to {reference}, which was not decoded.");
@@ -197,7 +201,7 @@ internal sealed class CheckingDecoder
         if (original.IsKeyFrame)
         {
             decoded.Clear();
-            Assert.Equal(encoding == VideoEncoding.H264 ? original.Width : 320, frame.Width);
+            Assert.Equal(encoding == VideoEncoding.H264 ? original.Width : 320, width);
         }
 
         decoded.Add(id);

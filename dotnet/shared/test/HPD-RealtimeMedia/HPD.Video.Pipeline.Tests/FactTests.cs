@@ -1,5 +1,6 @@
 #nullable enable
 
+using HPD.Media.RtpTransport;
 using HPD.Video.Primitives;
 
 namespace HPD.Video.Pipeline.Tests;
@@ -990,9 +991,9 @@ public sealed class FactTests
     public void AFrameKeepsItsNumbersArrivalsExtensionsAndWhetherItWasReordered()
     {
         var feed = Feed.Vp8();
-        var delay = new VideoPlayoutDelay(TimeSpan.Zero, TimeSpan.FromSeconds(1));
-        feed.Packet(11, 7, true, Feed.Vp8Payload(pictureId: 5, start: false), at: 20, rotation: VideoRotation.Clockwise90);
-        feed.Packet(10, 7, false, Key(5), at: 30, rotation: VideoRotation.Clockwise180, delay: delay);
+        var delay = new RtpPlayoutDelay(TimeSpan.Zero, TimeSpan.FromSeconds(1));
+        feed.Packet(11, 7, true, Feed.Vp8Payload(pictureId: 5, start: false), at: 20, orientation: new RtpVideoOrientation(90));
+        feed.Packet(10, 7, false, Key(5), at: 30, orientation: new RtpVideoOrientation(180), delay: delay);
 
         Assert.True(feed.Assembler.TryTakeDecodable(out VideoAssembledFrame frame));
         Assert.Equal((10L, 11L, 7u, 2), (frame.FirstSequenceNumber, frame.LastSequenceNumber, frame.Timestamp, frame.PacketCount));

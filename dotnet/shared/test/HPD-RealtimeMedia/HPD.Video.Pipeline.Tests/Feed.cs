@@ -1,6 +1,7 @@
 #nullable enable
 
 using HPD.Media.Rtp.Video;
+using HPD.Media.RtpTransport;
 using HPD.Video.Codecs;
 using HPD.Video.Primitives;
 
@@ -24,7 +25,7 @@ internal sealed class Feed
 
     public VideoKeyFrameNeeds Needs() => Assembler.TakeKeyFrameNeeds();
 
-    public void Packet(long sequence, uint timestamp, bool marker, byte[] payload, int at = 0, VideoRotation? rotation = null, VideoPlayoutDelay? delay = null) =>
+    public void Packet(long sequence, uint timestamp, bool marker, byte[] payload, int at = 0, RtpVideoOrientation? orientation = null, RtpPlayoutDelay? delay = null) =>
         Assembler.Insert(new VideoRtpPacket
         {
             SequenceNumber = sequence,
@@ -32,7 +33,7 @@ internal sealed class Feed
             Marker = marker,
             Payload = payload,
             Arrival = DateTimeOffset.UnixEpoch.AddMilliseconds(at),
-            Rotation = rotation,
+            Orientation = orientation,
             PlayoutDelay = delay,
         });
 

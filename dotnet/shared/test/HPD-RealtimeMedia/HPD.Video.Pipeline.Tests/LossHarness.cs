@@ -20,13 +20,19 @@ internal sealed record Impairment
     /// <summary>The chance that a lost packet is sent again, a round trip later.</summary>
     public double Repair { get; init; }
 
+    /// <summary>How often a lost packet may be sent again, a round trip apart, for three seconds as NACK goes on.</summary>
+    public int Retries { get; init; } = 1;
+
     public double RoundTrip { get; init; } = 50;
 }
 
 /// <summary>Frames sent and decoded, and of those the base layer's: all of them, without temporal layers.</summary>
 internal readonly record struct RunResult(int Sent, int Decoded, int Requests, int Bursts, int BaseSent, int BaseDecoded);
 
-/// <summary>A sender, a bad network and the receiving parts, on fake time. It depends on the seed alone.</summary>
+/// <summary>
+/// A sender, a bad network and the whole receive half behind a real transport, on fake time: the pipeline asks for
+/// keyframes itself, over a path with a round trip that loses its requests too. It depends on the seed alone.
+/// </summary>
 internal static class LossHarness
 {
     private const double FrameInterval = 1000.0 / 30;
@@ -36,32 +42,45 @@ internal static class LossHarness
     {
         var random = new Random(seed);
         var sender = new TestSender(shape, random);
-        var assembler = new VideoFrameAssembler(TestSender.Format(shape));
         var decoder = new CheckingDecoder(shape.Encoding, sender.Frames);
+        bool h264 = shape.Encoding == VideoEncoding.H264;
+        byte payloadType = h264 ? Maps.H264PayloadType : Maps.Vp8PayloadType;
+        using PipelineKit kit = PipelineKit.Create(
+            [h264 ? Maps.H264(shape.Mode == H264PacketizationMode.SingleNal ? 0 : 1) : Maps.Vp8()],
+            roundTrip: impairment.RoundTrip);
+        int baseDecoded = 0;
+        // The pipeline takes a decoder that throws for a decoder that failed, so what the check found is kept here.
+        Exception? wrong = null;
+        kit.Decoder.OnDecode = (data, isKeyFrame, width) =>
+        {
+            try
+            {
+                int id = decoder.Decode(data.ToArray(), isKeyFrame, width);
+                baseDecoded += sender.Frames[id].TemporalId == 0 ? 1 : 0;
+                return VideoCodecStatus.Success;
+            }
+            catch (Exception exception)
+            {
+                wrong ??= exception;
+                throw;
+            }
+        };
         var network = new PriorityQueue<SentPacket, (double, long)>();
         var keyFrames = new Dictionary<int, HashSet<long>>();
         var arrived = new Dictionary<int, HashSet<long>>();
-        var start = DateTimeOffset.UnixEpoch;
         long order = 0;
         int sent = 0;
         int baseSent = 0;
-        int baseDecoded = 0;
-        int requests = 0;
+        long requests = 0;
         int bursts = 0;
         double burstEnd = -1;
         double requestAt = double.PositiveInfinity;
-        double nextPli = 0;
-        double blockedSince = -1;
-        long blocked = 0;
-        double lastDecodedAt = 0;
-        bool needed = false;
         int lastSentId = -1;
         double end = seconds * 1000;
         // The last seconds are clean: whatever happened before, the picture must be back.
         double clean = end - 4000;
         double nextFrame = 0;
         long highest = long.MinValue;
-        Span<long> blocking = stackalloc long[64];
         double now = 0;
         try
         {
@@ -71,6 +90,7 @@ internal static class LossHarness
                 if (nextFrame < end && (!more || nextFrame <= head.Time))
                 {
                     now = nextFrame;
+                    Run(now);
                     nextFrame += FrameInterval;
                     if (requestAt <= now)
                     {
@@ -113,16 +133,15 @@ internal static class LossHarness
                 }
 
                 now = head.Time;
+                Run(now);
                 SentPacket next = network.Dequeue();
                 highest = Math.Max(highest, next.Sequence);
-                assembler.Insert(new VideoRtpPacket
+                kit.Deliver(now, next.Sequence, next.Timestamp, next.Marker, next.Payload, payloadType: payloadType);
+                Observe(now);
+                if (wrong is not null)
                 {
-                    SequenceNumber = next.Sequence,
-                    Timestamp = next.Timestamp,
-                    Marker = next.Marker,
-                    Payload = next.Payload,
-                    Arrival = start + TimeSpan.FromMilliseconds(now),
-                });
+                    throw wrong;
+                }
                 if (next.Frame is { IsKeyFrame: true } key && highest - next.Sequence < VideoFrameAssembler.MaxSlots)
                 {
                     if (!arrived.TryGetValue(key.Id, out HashSet<long>? have))
@@ -131,20 +150,6 @@ internal static class LossHarness
                     }
 
                     have.Add(next.Sequence);
-                }
-
-                while (assembler.TryTakeDecodable(out VideoAssembledFrame taken))
-                {
-                    int id = decoder.Decode(taken);
-                    baseDecoded += sender.Frames[id].TemporalId == 0 ? 1 : 0;
-                    lastDecodedAt = now;
-                    if (taken.IsKeyFrame)
-                    {
-                        needed = false;
-                    }
-
-                    assembler.Tracker.Decoded(taken);
-                    assembler.Recycle(taken);
                 }
 
                 // It must also decode: a keyframe that arrived whole is decoded, unless a later frame already was.
@@ -156,34 +161,14 @@ internal static class LossHarness
                     keyFrames.Remove(whole.Id);
                 }
 
-                // The requester of the design, in short: at once for a reason, after a wait for missing packets, and when
-                // nothing is decoded for a while.
-                bool reason = assembler.TakeKeyFrameNeeds() != VideoKeyFrameNeeds.None;
-                if (assembler.CopyBlockingSequenceNumbers(blocking) == 0)
+                if (kit.Pipeline.Receive.Assembler is { } assembler)
                 {
-                    blockedSince = -1;
+                    Assert.True(assembler.WaitingFrames <= VideoFrameAssembler.MaxWaitingFrames);
+                    Assert.True(assembler.BufferedBytes <= VideoFrameAssembler.MaxWaitingBytes);
                 }
-                else if (blockedSince < 0 || blocking[0] != blocked)
-                {
-                    // The wait is for one packet: another one that is missing starts another wait.
-                    blocked = blocking[0];
-                    blockedSince = now;
-                }
-
-                reason |= blockedSince >= 0 && now - blockedSince > Math.Clamp(3 * impairment.RoundTrip, 100, 1000);
-                reason |= now - lastDecodedAt > 1000;
-                needed |= reason;
-                if (needed && now >= nextPli)
-                {
-                    requests++;
-                    nextPli = now + Math.Max(200, impairment.RoundTrip);
-                    requestAt = Math.Min(requestAt, now + impairment.RoundTrip / 2);
-                }
-
-                Assert.True(assembler.WaitingFrames <= VideoFrameAssembler.MaxWaitingFrames);
-                Assert.True(assembler.BufferedBytes <= VideoFrameAssembler.MaxWaitingBytes);
             }
 
+            Run(end + 1000);
             Assert.True(shape.SetsOnChange || lastSentId - decoder.LastId <= 8, $"Stuck: the last frame sent is {lastSentId}, the last decoded {decoder.LastId}.");
         }
         catch (Exception exception)
@@ -191,7 +176,35 @@ internal static class LossHarness
             throw new InvalidOperationException($"Seed {seed}, {shape}, {impairment}, at {now:F0} ms: {exception.Message}", exception);
         }
 
-        return new RunResult(sent, decoder.Count, requests, bursts, baseSent, baseDecoded);
+        return new RunResult(sent, decoder.Count, (int)requests, bursts, baseSent, baseDecoded);
+
+        // The decode thread up to a time, and what it asked for meanwhile.
+        void Run(double time)
+        {
+            kit.RunUntil(time);
+            Observe(time);
+            if (wrong is not null)
+            {
+                throw wrong;
+            }
+        }
+
+        void Observe(double time)
+        {
+            long asked = kit.PictureLossIndications;
+            if (asked == requests)
+            {
+                return;
+            }
+
+            requests = asked;
+
+            // The request is lost as often as a packet is; else it reaches the sender half a round trip later.
+            if (time >= clean || (time >= burstEnd && random.NextDouble() >= impairment.Loss))
+            {
+                requestAt = Math.Min(requestAt, time + impairment.RoundTrip / 2);
+            }
+        }
 
         void Send(SentPacket packet, double at)
         {
@@ -206,9 +219,14 @@ internal static class LossHarness
             {
                 // NACK-like repair: the packet comes a round trip later, unless that is lost too.
                 double again = arrival + impairment.RoundTrip + 10 + random.Next(40);
-                if (random.NextDouble() >= impairment.Repair || again < burstEnd || random.NextDouble() < impairment.Loss)
+                int attempt = 1;
+                while (random.NextDouble() >= impairment.Repair || again < burstEnd || random.NextDouble() < impairment.Loss)
                 {
-                    return;
+                    again += Math.Max(impairment.RoundTrip, 20) + 10;
+                    if (++attempt > impairment.Retries || again - arrival > 3000)
+                    {
+                        return;
+                    }
                 }
 
                 arrival = again;
