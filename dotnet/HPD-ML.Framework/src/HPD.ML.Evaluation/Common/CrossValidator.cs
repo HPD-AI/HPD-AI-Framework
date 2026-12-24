@@ -145,20 +145,12 @@ public sealed record CrossValidationResult(
     /// <exception cref="InvalidOperationException">The metric is NaN in every fold.</exception>
     public IModel BestModel(string metricName, MetricGoal? goal = null)
     {
-        ArgumentException.ThrowIfNullOrEmpty(metricName);
         IModel? best = null;
         double bestValue = double.NaN;
         foreach (var fold in Folds)
         {
-            using var cursor = fold.Metrics.Schema.FindByName(metricName) is null ? null : fold.Metrics.GetCursor([metricName]);
-            if (cursor is null || !cursor.MoveNext() || !cursor.Current.TryGetValue<double>(metricName, out double value))
-                throw new ArgumentException(
-                    $"Fold {fold.FoldIndex} has no metric '{metricName}'. It has: {string.Join(", ", fold.Metrics.Schema.Columns.Select(c => c.Name))}.",
-                    nameof(metricName));
-
-            goal ??= MetricGoals.Find(metricName) ?? throw new ArgumentException(
-                $"It is not known whether a higher or a lower '{metricName}' is better. Say it, as in BestModel(\"{metricName}\", MetricGoal.Minimize).",
-                nameof(goal));
+            double value = MetricHelpers.ReadMetric(fold.Metrics, metricName);
+            goal = MetricGoals.Of(metricName, goal);
             if (double.IsNaN(value))
                 continue;
             if (best is null || (goal == MetricGoal.Minimize ? value < bestValue : value > bestValue))

@@ -11,6 +11,12 @@ public enum MetricGoal
 
 internal static class MetricGoals
 {
+    /// <summary>The goal that the user gave, or else the one that the library knows.</summary>
+    public static MetricGoal Of(string metricName, MetricGoal? goal)
+        => goal ?? Find(metricName) ?? throw new ArgumentException(
+            $"It is not known whether a higher or a lower '{metricName}' is better. Say it with the argument goal, as in goal: MetricGoal.Minimize.",
+            nameof(goal));
+
     /// <summary>The goal of a metric that this library computes, or null for any other name.</summary>
     public static MetricGoal? Find(string metricName) => metricName switch
     {

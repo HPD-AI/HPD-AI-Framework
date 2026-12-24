@@ -67,7 +67,7 @@ public sealed class ShuffledRowTests : BoxedRowContractTests
         var result = PermutationFeatureImportance.Compute(
             new ScalarModel(), data, new RegressionMetricsTransform(), "RSquared", ["X"], permutations: 2, seed: 42);
 
-        Assert.True(TestHelper.ReadMetric(result, "MetricDrop") > 0.5);
+        Assert.True(TestHelper.ReadMetric(result, "Importance") > 0.5);
     }
 
     /// <summary>Score = 2·X, reading X as float the way the built-in scoring transforms do.</summary>

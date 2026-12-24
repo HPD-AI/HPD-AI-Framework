@@ -5,11 +5,27 @@ using HPD.ML.Abstractions;
 using HPD.ML.Core;
 
 /// <summary>
-/// Computes permutation feature importance by shuffling each feature column
-/// and measuring the impact on a metric.
+/// Tells which columns a model relies on: shuffles one column at a time, and measures how much worse a metric gets.
 /// </summary>
 public static class PermutationFeatureImportance
 {
+    /// <summary>
+    /// One row for each column, with "FeatureName", "Importance" and "ImportanceStdDev". The importance is how much worse
+    /// the metric gets on average, in its own units. So higher is more important, for an error such as "RMSE" too. It is
+    /// about 0 for a column that the model does not need, and can be a little below. It is NaN if the metric is.
+    /// </summary>
+    /// <param name="model">The model, with the steps that prepare the columns.</param>
+    /// <param name="data">Rows with labels, best ones that the model was not trained on.</param>
+    /// <param name="metricsTransform">Computes the metrics, such as <c>ITransform.RegressionMetrics("Price")</c>.</param>
+    /// <param name="metricName">A column of the metrics.</param>
+    /// <param name="featureColumns">The columns to shuffle. A vector is shuffled as a whole.</param>
+    /// <param name="permutations">How often each column is shuffled. More gives a steadier answer and takes longer.</param>
+    /// <param name="seed">The same seed gives the same answer.</param>
+    /// <param name="goal">Which way the metric is better. Only needed for one that is not from this library.</param>
+    /// <param name="ct">Stops between two shuffles.</param>
+    /// <exception cref="ArgumentException">
+    /// There is no such metric or column, or it is not known which way the metric is better.
+    /// </exception>
     public static IDataHandle Compute(
         IModel model,
         IDataHandle data,
@@ -17,47 +33,58 @@ public static class PermutationFeatureImportance
         string metricName,
         IReadOnlyList<string> featureColumns,
         int permutations = 5,
-        int? seed = null)
+        int? seed = null,
+        MetricGoal? goal = null,
+        CancellationToken ct = default)
     {
+        ArgumentOutOfRangeException.ThrowIfLessThan(permutations, 1);
+        foreach (var column in featureColumns)
+            if (data.Schema.FindByName(column) is null)
+                throw new ArgumentException(
+                    $"There is no column '{column}' to shuffle. The data has: {string.Join(", ", data.Schema.Columns.Select(c => c.Name))}.",
+                    nameof(featureColumns));
+
         // Baseline metric
         var baselinePredictions = model.Transform.Apply(data);
         var baselineMetrics = metricsTransform.Apply(baselinePredictions);
         double baselineScore = MetricHelpers.ReadMetric(baselineMetrics, metricName);
+        double worse = MetricGoals.Of(metricName, goal) == MetricGoal.Minimize ? 1 : -1;
 
         var featureNames = new List<string>();
-        var metricDrops = new List<double>();
-        var metricDropStdDevs = new List<double>();
+        var importances = new List<double>();
+        var stdDevs = new List<double>();
 
         // Materialize data once for efficient column access
         var materialized = data.Materialize();
 
         foreach (var featureCol in featureColumns)
         {
-            var drops = new List<double>();
+            var losses = new List<double>();
 
             for (int p = 0; p < permutations; p++)
             {
+                ct.ThrowIfCancellationRequested();
                 int permSeed = seed.HasValue ? seed.Value + p : Random.Shared.Next();
 
                 var shuffled = new ShuffledColumnDataHandle(materialized, featureCol, permSeed);
                 var predictions = model.Transform.Apply(shuffled);
                 var metrics = metricsTransform.Apply(predictions);
                 double score = MetricHelpers.ReadMetric(metrics, metricName);
-                drops.Add(baselineScore - score);
+                losses.Add(worse * (score - baselineScore));
             }
 
             featureNames.Add(featureCol);
-            double mean = drops.Average();
-            metricDrops.Add(mean);
-            metricDropStdDevs.Add(drops.Count > 1
-                ? Math.Sqrt(drops.Average(d => (d - mean) * (d - mean)))
+            double mean = losses.Average();
+            importances.Add(mean);
+            stdDevs.Add(losses.Count > 1
+                ? Math.Sqrt(losses.Average(d => (d - mean) * (d - mean)))
                 : 0);
         }
 
         return InMemoryDataHandle.FromColumns(
             ("FeatureName", featureNames.ToArray()),
-            ("MetricDrop", metricDrops.ToArray()),
-            ("MetricDropStdDev", metricDropStdDevs.ToArray()));
+            ("Importance", importances.ToArray()),
+            ("ImportanceStdDev", stdDevs.ToArray()));
     }
 }
 
