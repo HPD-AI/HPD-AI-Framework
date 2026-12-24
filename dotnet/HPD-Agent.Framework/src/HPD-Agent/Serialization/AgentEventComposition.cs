@@ -23,6 +23,8 @@ internal static class AgentEventWireFormat
 
     internal static void Validate(JsonElement root, string surface)
     {
+        if (root.ValueKind != JsonValueKind.Object)
+            throw new JsonException($"Agent {surface} envelope must be an object.");
         if (!root.TryGetProperty("version", out var version) ||
             version.ValueKind != JsonValueKind.String ||
             !StringComparer.Ordinal.Equals(version.GetString(), Version))
