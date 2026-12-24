@@ -313,7 +313,7 @@ jobs:
             for tfm in net10.0 net11.0; do
               log="video-tests-$(basename "$project")-$tfm.log"
               dotnet test "$project" -c Release -f $tfm 2>&1 | tee "$log" | grep -E "Passed!|Failed!|^\s+Failed |Skipped [A-Z]" || true
-              grep -q "Passed!" "$log" || exit 1
+              grep -q "Passed!" "$log" || { grep -E -A20 "^\s+Failed " "$log"; exit 1; }
               # Only Windows, which has no OpenH264, skips anything, and only its H.264 tests.
               skipped=$(grep "Skipped [A-Z]" "$log" || true)
               if [ "$RUNNER_OS" = "Windows" ]; then skipped=$(printf '%s' "$skipped" | grep -v "H264" || true); fi

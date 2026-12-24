@@ -376,6 +376,7 @@ internal sealed class Call : IAsyncDisposable
         {
             Require(round < 100, "The two sides never come to rest.");
             bool worked = false;
+            Settle();
             if (Sending.TakeSendWake() || sendDue <= Time.GetTimestamp())
             {
                 sendDue = Sending.Send!.Step();
@@ -432,11 +433,12 @@ internal sealed class Call : IAsyncDisposable
         }
     }
 
-    // The transports send from loops on the thread pool.
+    // The transports send from loops on the thread pool, and tell the sending pipeline its allocation there. Whether the first picture
+    // was sent hung on that, and every later one was then a picture off.
     private void Settle()
     {
         long from = Environment.TickCount64;
-        while (!SenderTransport.EgressIdle || SenderTransport.FeedbackBuffersOutstanding != 0 ||
+        while (!SenderTransport.AllocationsDelivered || !SenderTransport.EgressIdle || SenderTransport.FeedbackBuffersOutstanding != 0 ||
             !ReceiverTransport.EgressIdle || ReceiverTransport.FeedbackBuffersOutstanding != 0)
         {
             Require(Environment.TickCount64 - from < 20_000, "A send loop did not go idle.");

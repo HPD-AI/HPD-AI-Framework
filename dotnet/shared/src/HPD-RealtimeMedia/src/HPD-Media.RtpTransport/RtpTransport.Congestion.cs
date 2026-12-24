@@ -150,6 +150,9 @@ public sealed partial class RtpTransport
     /// </summary>
     internal bool EgressIdle => signal.IsWaiting;
 
+    /// <summary>Gets a value indicating whether every observer has heard its sender's latest allocation, for tests on fake time.</summary>
+    internal bool AllocationsDelivered => allocationSignal.IsIdle;
+
     /// <summary>Holds the parked egress loop: what is queued from here to <see cref="ReleaseEgress"/> is there all at once when it wakes (the network simulator).</summary>
     internal void HoldEgress() => signal.Hold();
 

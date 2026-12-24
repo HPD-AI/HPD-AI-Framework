@@ -55,6 +55,9 @@ internal sealed class RtpCoalescedWorkItem : IThreadPoolWorkItem
         }
     }
 
+    /// <summary>Gets a value indicating whether nothing raised is waiting to run or running.</summary>
+    public bool IsIdle => Volatile.Read(ref pending) == 0 && Volatile.Read(ref queued) == 0;
+
     /// <summary>Stops the item: a raise after this, and one still queued, do nothing.</summary>
     public void Stop() => Volatile.Write(ref stopped, 1);
 
