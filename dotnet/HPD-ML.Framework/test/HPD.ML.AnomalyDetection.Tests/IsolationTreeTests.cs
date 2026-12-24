@@ -77,6 +77,20 @@ public class IsolationTreeTests
         }
     }
 
+    /// <summary>The walk has no bounds checks, so it must stay in the table whatever the numbers are.</summary>
+    [Theory]
+    [InlineData(3)]
+    [InlineData(16)]
+    public void Score_OfNaN_IsThatOfAVerySmallNumber(int trees)
+    {
+        var rows = TestHelper.Cloud(300, 2, seed: 1);
+        var forest = TestHelper.Table(rows).Fit(new() { NumberOfTrees = trees, Seed = 1 }).Forest();
+
+        Assert.Equal(forest.Score([float.NegativeInfinity, float.NegativeInfinity]), forest.Score([float.NaN, float.NaN]));
+        foreach (var row in rows)
+            Assert.Equal(forest.Score([float.NegativeInfinity, row[1]]), forest.Score([float.NaN, row[1]]));
+    }
+
     [Fact]
     public void AGrownTree_IsFullUpToItsHeight()
     {

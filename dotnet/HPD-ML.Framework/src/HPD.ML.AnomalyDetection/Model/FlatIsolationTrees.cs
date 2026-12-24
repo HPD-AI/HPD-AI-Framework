@@ -103,6 +103,7 @@ internal sealed class FlatIsolationTrees
     private static int Next(ref Node nodes, ref float row, int at)
     {
         ref var node = ref Unsafe.Add(ref nodes, (nint)(uint)at);
-        return node.Left + (Unsafe.Add(ref row, (nint)(uint)node.Feature) <= node.Threshold ? 0 : 1);
+        // Asked this way round, a NaN goes left as well. To the right, it would walk out of the table from a leaf.
+        return node.Left + (Unsafe.Add(ref row, (nint)(uint)node.Feature) > node.Threshold ? 1 : 0);
     }
 }

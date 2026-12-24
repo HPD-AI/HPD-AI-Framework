@@ -45,7 +45,8 @@ public sealed class IsolationForestParameters : ILearnedParameters
 
     /// <summary>
     /// How odd a row is, from 0 to 1. A row that takes as many splits as is usual gets 0.5. The features must be
-    /// <see cref="FeatureCount"/> numbers without NaN.
+    /// <see cref="FeatureCount"/> numbers. A NaN counts as a very small one, and <see cref="IsolationForestScoringTransform"/>
+    /// refuses it.
     /// </summary>
     public float Score(ReadOnlySpan<float> features)
     {
