@@ -456,7 +456,10 @@ public sealed partial class UiaBackend : IAccessibilityBackend, IAccessibilityEv
             case ("SelectionItem", "AddToSelection"):
                 return ("AddToSelection", () => Pattern<IUIAutomationSelectionItemPattern>(e, UIA_PATTERN_ID.UIA_SelectionItemPatternId).AddToSelection());
             case ("Value", "SetValue") when request.Value is not null:
-                return ("SetValue", () => SetValue(Pattern<IUIAutomationValuePattern>(e, UIA_PATTERN_ID.UIA_ValuePatternId), request.Value));
+                return ("SetValue", () =>
+                {
+                    if (!IsBridgedCell(e) || !BridgedCell.SetText(e, request.Value)) SetValue(Pattern<IUIAutomationValuePattern>(e, UIA_PATTERN_ID.UIA_ValuePatternId), request.Value);
+                });
             case ("RangeValue", "SetValue"):
             {
                 if (request.Action is AccessibleAction.Increment or AccessibleAction.Decrement)

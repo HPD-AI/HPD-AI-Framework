@@ -30,6 +30,16 @@ internal static partial class BridgedCell
             finally { Marshal.FreeBSTR(text); }
         });
 
+    /// <summary>Replaces the cell's text; false when the cell does not take it. The bridge's own SetValue only looks done: the older interface repeats the new text while the sheet keeps the old (live Windows run).</summary>
+    public static bool SetText(IUIAutomationElement cell, string value) =>
+        Ask<IEditableText, bool>(cell, c =>
+        {
+            const int ToTheEnd = -1; // IA2_TEXT_OFFSET_LENGTH
+            var text = Marshal.StringToBSTR(value);
+            try { return c.ReplaceText(0, ToTheEnd, in text) == 0; }
+            finally { Marshal.FreeBSTR(text); }
+        });
+
     private static TResult? Ask<TInterface, TResult>(IUIAutomationElement cell, Func<TInterface, TResult> ask) where TInterface : class
     {
         try
@@ -80,5 +90,17 @@ internal static partial class BridgedCell
         [PreserveSig] int OffsetAtPoint(int x, int y, int coordinates, out int offset);
         [PreserveSig] int Selection(int index, out int start, out int end);
         [PreserveSig] int Text(int start, int end, out nint text);
+    }
+
+    /// <summary>IAccessibleEditableText, up to the member asked for, in the order of its declaration.</summary>
+    [GeneratedComInterface, Guid("A59AA09A-7011-4B65-939D-32B1FB5547E3")]
+    internal partial interface IEditableText
+    {
+        [PreserveSig] int CopyText(int start, int end);
+        [PreserveSig] int DeleteText(int start, int end);
+        [PreserveSig] int InsertText(int offset, in nint text);
+        [PreserveSig] int CutText(int start, int end);
+        [PreserveSig] int PasteText(int offset);
+        [PreserveSig] int ReplaceText(int start, int end, in nint text);
     }
 }
