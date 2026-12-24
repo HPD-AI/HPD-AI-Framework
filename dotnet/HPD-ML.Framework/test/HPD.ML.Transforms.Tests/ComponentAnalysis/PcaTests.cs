@@ -487,4 +487,71 @@ public class PcaTests
             return false;
         }
     }
+
+    /// <summary>
+    /// Most directions have next to no variance here, so that much of the matrix is rounding errors. The search for
+    /// eigenvalues once never ended on some of these tables. It takes a few hundred columns to see that.
+    /// </summary>
+    [Theory]
+    [InlineData("one value per row")]
+    [InlineData("columns twice")]
+    [InlineData("three directions")]
+    [InlineData("very different sizes")]
+    public void WideDataWithFewDirections_IsSolved(string kind)
+    {
+        var random = new Random(1);
+        for (int table = 0; table < 8; table++)
+        {
+            int length = random.Next(190, 330), count = length + random.Next(1, 200);
+            var directions = Enumerable.Range(0, 3).Select(_ => Enumerable.Range(0, length).Select(_ => random.NextDouble() - 0.5).ToArray()).ToArray();
+            var sizes = Enumerable.Range(0, length).Select(_ => Math.Pow(10, random.Next(-12, 13))).ToArray();
+            var rows = Enumerable.Range(0, count).Select(_ =>
+            {
+                int place = random.Next(length);
+                double[] along = [random.NextDouble(), random.NextDouble(), random.NextDouble()];
+                var row = new float[length];
+                for (int i = 0; i < length; i++)
+                    row[i] = (float)(kind switch
+                    {
+                        "one value per row" => i == place ? 1 : 0,
+                        "columns twice" => i % 2 == 1 ? row[i - 1] : random.NextDouble(),
+                        "three directions" => directions[0][i] * along[0] + directions[1][i] * along[1] + directions[2][i] * along[2],
+                        _ => random.NextDouble() * sizes[i]
+                    });
+                return row;
+            }).ToArray();
+
+            var pca = (PcaParameters)new PcaLearner("F", new() { Components = length })
+                .Fit(new LearnerInput(InMemoryDataHandle.FromColumns(("F", rows)))).Parameters;
+
+            // Each component is an eigenvector: the covariance only makes it longer, by its variance.
+            var centered = rows.Select(r => r.Select((v, i) => v - pca.Mean[i]).ToArray()).ToArray();
+            for (int c = 0; c < length; c++)
+            {
+                var component = pca.Components[c];
+                var moved = new double[length];
+                foreach (var row in centered)
+                {
+                    double along = Dot(row, component) / (count - 1);
+                    for (int i = 0; i < length; i++)
+                        moved[i] += along * row[i];
+                }
+                double error = 0, angle = 0;
+                for (int i = 0; i < length; i++)
+                    error = Math.Max(error, Math.Abs(moved[i] - pca.ExplainedVariance[c] * component[i]));
+                for (int other = c; other < length; other++)
+                    angle = Math.Max(angle, Math.Abs(Dot(component, pca.Components[other]) - (c == other ? 1 : 0)));
+                Assert.InRange(error / pca.ExplainedVariance[0], 0, 1e-12);
+                Assert.InRange(angle, 0, 1e-12);
+            }
+        }
+
+        static double Dot(double[] a, double[] b)
+        {
+            double sum = 0;
+            for (int i = 0; i < a.Length; i++)
+                sum += a[i] * b[i];
+            return sum;
+        }
+    }
 }

@@ -193,6 +193,11 @@ internal sealed class SymmetricMatrix(int size)
     {
         var turns = new List<(int Row, double Cos, double Sin)>();
         int many = Math.Max(1024, 16 * size);
+        // The reduction left rounding errors of about this size everywhere. Where the diagonal itself is no more than that,
+        // as with columns that say the same, a number beside it is never small next to its neighbours.
+        double noise = 0;
+        for (int i = 0; i < size; i++)
+            noise = Math.Max(noise, Epsilon * (Math.Abs(diagonal[i]) + Math.Abs(beside[i])));
 
         for (int l = 0; l < size; l++)
         {
@@ -200,7 +205,7 @@ internal sealed class SymmetricMatrix(int size)
             {
                 int m = l;
                 for (; m < size - 1; m++)
-                    if (Math.Abs(beside[m]) <= Epsilon * (Math.Abs(diagonal[m]) + Math.Abs(diagonal[m + 1])))
+                    if (Math.Abs(beside[m]) <= noise)
                         break;
                 if (m == l)
                     break;
