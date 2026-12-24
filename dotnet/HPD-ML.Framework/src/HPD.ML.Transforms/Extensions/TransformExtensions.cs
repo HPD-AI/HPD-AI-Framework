@@ -65,6 +65,15 @@ public static class TransformExtensions
             string columnName, int numBins = 10, string? outputColumn = null)
             => new BinNormalizeLearner(columnName, numBins, outputColumn);
 
+        // ── Component Analysis Learners ────────────────────────
+        /// <summary>
+        /// Principal component analysis: many numbers of a float[] column become fewer ones that keep most of how the
+        /// rows differ. The values should be on one scale first, as after MeanVarianceNormalize.
+        /// </summary>
+        public static ILearner Pca(
+            string columnName = "Features", PcaOptions? options = null, string? outputColumn = null)
+            => new PcaLearner(columnName, options, outputColumn);
+
         // ── Categorical Learners ───────────────────────────────
         public static ILearner OneHotEncode(
             string columnName, int maxCategories = 1000, string? outputColumn = null)

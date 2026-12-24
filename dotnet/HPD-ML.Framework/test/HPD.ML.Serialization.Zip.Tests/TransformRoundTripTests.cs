@@ -14,6 +14,7 @@ public class TransformRoundTripTests
     private static readonly IDataHandle Table = Data.Table(120, seed: 3);
     private static readonly Dictionary<string, int> Colours = new() { ["blue"] = 0, ["red"] = 2, ["green"] = 1 };
     private static readonly LinearModelParameters Linear = new([0.5, -1.25, 1.0 / 3], 0.1);
+    private static readonly PcaParameters Components = new([0.1, -2, 1.0 / 3], [[0.6, 0, 0.8], [0.8, 0, -0.6]], [1.0 / 7, 0.01], [0.9, 0.06]);
     private static readonly SsaModelParameters Ssa = SsaParameters();
 
     private static readonly (string Name, ITransform Transform)[] Cases =
@@ -34,6 +35,8 @@ public class TransformRoundTripTests
         ("MeanVariance", new MeanVarianceNormalizeTransform("X", [0.1], [1.0 / 3], "Out")),
         ("MeanVariance, NaN", new MeanVarianceNormalizeTransform("X", [0], [double.NaN])),
         ("Bin", new BinNormalizeTransform("X", [[-5f, 0.1f, 5f]], "Out")),
+        ("Pca", new PcaTransform("Inputs", Components, whiten: true, "Few")),
+        ("Pca, in place", new PcaTransform("Inputs", Components)),
         ("ReplaceMissing", new MissingValueReplaceTransform("Gaps", ReplacementValue.Constant(-0.1f))),
         ("IndicateMissing", new MissingValueIndicateTransform("Gaps", "WasMissing")),
         ("IndicateMissing, default name", new MissingValueIndicateTransform("Gaps")),
@@ -218,6 +221,11 @@ public class TransformRoundTripTests
         Assert.Equal<float[]>([[0.1f, 2f], []], Parameters(new BinParameters([[0.1f, 2f], []])).Edges);
         Assert.Equal(Colours, Parameters(new OneHotParameters(Colours)).KeyMapping);
         Assert.Equal(0.1, Parameters(new MutualInfoParameters(new Dictionary<string, double> { ["x"] = 0.1 })).FeatureScores["x"]);
+        var components = Parameters(Components);
+        Assert.Equal(Components.Mean, components.Mean);
+        Assert.Equal<double[]>(Components.Components, components.Components);
+        Assert.Equal(Components.ExplainedVariance, components.ExplainedVariance);
+        Assert.Equal(Components.ExplainedVarianceRatio, components.ExplainedVarianceRatio);
         var text = Parameters(new TextFeaturizeParameters(Colours, [0.1, 0.2, 0.3]));
         Assert.Equal(Colours, text.FeatureIndex);
         Assert.Equal([0.1, 0.2, 0.3], text.IdfWeights);

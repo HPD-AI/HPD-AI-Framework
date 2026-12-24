@@ -64,6 +64,7 @@ public class RequiredColumnsTests
         (new MinMaxNormalizeLearner("X"), [("X", "Text")]),
         (new MeanVarianceNormalizeLearner("X"), [("X", "Text")]),
         (new BinNormalizeLearner("X"), [("X", "Text")]),
+        (new PcaLearner("Inputs"), [("Inputs", "Text")]),
         (new OneHotEncodeLearner("Colour"), [("Colour", null)]),
         (new MissingValueReplaceLearner("Gaps"), [("Gaps", "Text")]),
         (new TextFeaturizeLearner("Text"), [("Text", "X")]),

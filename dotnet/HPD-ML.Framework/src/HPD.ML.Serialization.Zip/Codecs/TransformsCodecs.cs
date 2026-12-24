@@ -43,6 +43,29 @@ internal static class TransformsCodecs
             (t, w) => { w.Write(t.ColumnName); WriteEdges(w, t.BinEdges); w.WriteOptional(t.OutputColumnName); },
             r => new BinNormalizeTransform(r.ReadString(), ReadEdges(r), r.ReadOptionalString()));
 
+        // ── Component analysis ─────────────────────────────────
+        s.Parameters<PcaParameters>("hpd.ml.pca-parameters",
+            (p, w) =>
+            {
+                w.WriteArray(p.Mean);
+                w.Write(p.Components.Length);
+                foreach (var component in p.Components)
+                    w.WriteArray(component);
+                w.WriteArray(p.ExplainedVariance);
+                w.WriteArray(p.ExplainedVarianceRatio);
+            },
+            r =>
+            {
+                var mean = r.ReadDoubleArray();
+                var components = new double[r.ReadCount(sizeof(int))][];
+                for (int i = 0; i < components.Length; i++)
+                    components[i] = r.ReadDoubleArray();
+                return new PcaParameters(mean, components, r.ReadDoubleArray(), r.ReadDoubleArray());
+            });
+        s.Transform<PcaTransform>("hpd.ml.pca",
+            (t, w) => { w.Write(t.ColumnName); w.WriteParameters(t.Parameters); w.Write(t.Whiten); w.WriteOptional(t.OutputColumnName); },
+            r => new PcaTransform(r.ReadString(), r.ReadParameters<PcaParameters>(), r.ReadBoolean(), r.ReadOptionalString()));
+
         // ── Missing values ─────────────────────────────────────
         s.Transform<MissingValueReplaceTransform>("hpd.ml.missing-value-replace",
             (t, w) => { w.Write(t.ColumnName); w.WriteScalar(t.Replacement.Value); },

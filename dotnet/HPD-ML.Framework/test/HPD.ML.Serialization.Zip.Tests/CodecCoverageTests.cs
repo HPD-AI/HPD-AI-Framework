@@ -120,6 +120,7 @@ public class CodecCoverageTests
             hpd.ml.mutual-info-feature-selection
             hpd.ml.neural-network
             hpd.ml.one-hot-encode
+            hpd.ml.pca
             hpd.ml.regression-scoring
             hpd.ml.scan-adapter.iid-anomaly
             hpd.ml.scan-adapter.spectral-residual
@@ -151,6 +152,7 @@ public class CodecCoverageTests
             hpd.ml.naive-bayes-parameters
             hpd.ml.neural-network-parameters
             hpd.ml.one-hot-parameters
+            hpd.ml.pca-parameters
             hpd.ml.pipeline-parameters
             hpd.ml.ssa-parameters
             hpd.ml.text-featurize-parameters
