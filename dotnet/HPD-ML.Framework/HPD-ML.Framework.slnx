@@ -29,6 +29,7 @@
   <Folder Name="/Providers/">
     <Project Path="src/HPD.ML.LightGBM/HPD.ML.LightGBM.csproj" />
     <Project Path="src/HPD.ML.DataSources/HPD.ML.DataSources.csproj" />
+    <Project Path="src/HPD.ML.DataSources.SourceGenerator/HPD.ML.DataSources.SourceGenerator.csproj" />
   </Folder>
   <Folder Name="/Specialized/">
     <Project Path="src/HPD.ML.Evaluation/HPD.ML.Evaluation.csproj" />
@@ -54,6 +55,7 @@
     <Project Path="test/HPD.ML.Text.Tests/HPD.ML.Text.Tests.csproj" />
     <Project Path="test/HPD.ML.Transforms.Tests/HPD.ML.Transforms.Tests.csproj" />
     <Project Path="test/HPD.ML.DataSources.Tests/HPD.ML.DataSources.Tests.csproj" />
+    <Project Path="test/HPD.ML.DataSources.SourceGenerator.Tests/HPD.ML.DataSources.SourceGenerator.Tests.csproj" />
     <Project Path="test/HPD.ML.Serialization.Zip.Tests/HPD.ML.Serialization.Zip.Tests.csproj" />
     <Project Path="test/HPD.ML.Evaluation.Tests/HPD.ML.Evaluation.Tests.csproj" />
     <Project Path="test/HPD.ML.Tuning.Tests/HPD.ML.Tuning.Tests.csproj" />

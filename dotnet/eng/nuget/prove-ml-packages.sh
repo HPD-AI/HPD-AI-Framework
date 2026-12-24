@@ -273,6 +273,26 @@ EOF
     check "$framework as native code, photos and texts" "native/$framework/TrainGallery/TrainGallery" "native/$framework/LoadGallery/LoadGallery"
   fi
 
+  # The columns of a file are known when the program is built, and known again after the file changed.
+  rm -rf Columns
+  project Columns Exe "$framework" "$(package HPD-ML-DataSources)"
+  echo 'Size,Price' > Columns/houses.csv
+  cat > Columns/Program.cs <<'EOF'
+using HPD.ML.DataSources;
+
+Console.WriteLine(House.Price);
+
+[CsvColumns("houses.csv")]
+static partial class House;
+EOF
+  "$CONSUMER_SDK" build Columns -c Release -v:q -nologo
+  [[ "$($(run Columns))" == "Price" ]] || { echo "FAILED: $framework: [CsvColumns]"; exit 1; }
+  echo 'Size,Cost' > Columns/houses.csv
+  if "$CONSUMER_SDK" build Columns -c Release -v:q -nologo > columns.txt 2>&1 || ! grep -q "'House' does not contain a definition for 'Price'" columns.txt; then
+    echo "FAILED: $framework: a column that is gone still compiles"; cat columns.txt; exit 1
+  fi
+  echo "OK: $framework: columns are checked when a program is built"
+
   # readme <short name of the package> <other packages>: its examples are one program: first all usings, then the statements, then the classes.
   readme() {
     local name="$1" references=""

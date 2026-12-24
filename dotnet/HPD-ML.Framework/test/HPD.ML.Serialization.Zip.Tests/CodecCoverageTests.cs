@@ -59,7 +59,7 @@ public class CodecCoverageTests
 
         var projects = Directory.GetFiles(Path.Combine(directory.FullName, "src"), "*.csproj", SearchOption.AllDirectories)
             .Select(p => Path.GetFileNameWithoutExtension(p))
-            .Where(p => p is not "HPD.ML.Studio" and not "HPD.ML.NeuralNetworks.SourceGenerator"); // an application; runs in the compiler
+            .Where(p => p is not "HPD.ML.Studio" and not "HPD.ML.NeuralNetworks.SourceGenerator" and not "HPD.ML.DataSources.SourceGenerator"); // an application; the others run in the compiler
         Assert.Equal(projects.Order(), Libraries.Select(a => a.GetName().Name).Order());
     }
 
