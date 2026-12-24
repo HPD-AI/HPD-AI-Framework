@@ -9,6 +9,7 @@ name: Computer harness conformance
 #                      (computer-harness-conformance.yml); they check out that repository
 #                      and run only when the workflow is started by hand (macOS minutes cost 10x).
 #   framework-macos    AX backend live smoke (JIT and Native AOT) on the AppKit fixture
+#                      and, through the tools, other apps: AppKit on a French keyboard, Safari and Chrome
 #                      A push whose commit message contains [macos] also runs framework-macos, with
 #                      Linux and Windows, so one commit is checked on all three.
 #                      A push whose commit message contains [save-probe] also checks what Act says of a
