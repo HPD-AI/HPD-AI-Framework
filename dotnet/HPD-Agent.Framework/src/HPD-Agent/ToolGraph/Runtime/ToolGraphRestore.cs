@@ -37,29 +37,30 @@ internal static class ToolGraphRestore
             var key = Join(outerKey, indexes);
             var result = ResultOf(settled);
 
-            if (result is { kind: "skipped" } skipped && Enum.TryParse<SkipReason>(skipped.reason, out var reason))
-                runtime.Skips.Restore(nodeId, reason, skipped.upstream);
+            if (result is NodeExecutionResult.Skipped skipped)
+                runtime.Skips.Restore(nodeId, skipped.Reason, skipped.Dependency);
+            var outputs = (result as NodeExecutionResult.Success)?.PortOutputs.GetValueOrDefault(0);
 
             if (!runtime.Nodes.TryGetValue(nodeId, out var node))
                 continue;
             switch (node.HandlerName)
             {
                 case ToolGraphKinds.Fallback:
-                    RestoreFallback(runtime, settled, node, key, result);
+                    RestoreFallback(runtime, settled, node, key, outputs);
                     continue;
                 case ToolGraphKinds.Call or ToolGraphKinds.Data or ToolGraphKinds.Value or ToolGraphKinds.Group:
                     break;
                 default:
                     // A map is the each step itself: its list, its items' steps below. Choose, branch, join and the repeat wrapper hold no result.
                     if (node.Type == NodeKindConfig.Map && mapLevel)
-                        RestoreEach(runtime, settled, node, outerKey, result);
+                        RestoreEach(runtime, settled, node, outerKey, outputs);
                     continue;
             }
 
             var items = new RestoredItems(key);
             switch (settled.Outcome)
             {
-                case GraphNodeOutcome.Succeeded when result?.outputs is { } outputs:
+                case GraphNodeOutcome.Succeeded when outputs is not null:
                     RestoreSuccess(runtime, nodeId, key, node.HandlerName == ToolGraphKinds.Group, outputs);
                     break;
                 case GraphNodeOutcome.Failed:
@@ -75,12 +76,13 @@ internal static class ToolGraphRestore
     }
 
     // A step that succeeded: its result, or for a continue step the error it settled with; a repeated step's verdict on until.
-    private static void RestoreSuccess(ToolGraphRuntime runtime, string nodeId, string key, bool group, JsonElement outputs)
+    private static void RestoreSuccess(ToolGraphRuntime runtime, string nodeId, string key, bool group, IReadOnlyDictionary<string, object> outputs)
     {
         var items = new RestoredItems(key).Items;
-        var hasOutput = outputs.ValueKind == JsonValueKind.Object && outputs.TryGetProperty(ToolGraphKinds.OutputKey, out _);
-        if (outputs.ValueKind == JsonValueKind.Object && !hasOutput && outputs.TryGetProperty(ToolGraphHandler.ErrorKey, out var error))
+        var hasOutput = outputs.TryGetValue(ToolGraphKinds.OutputKey, out var output);
+        if (!hasOutput && outputs.TryGetValue(ToolGraphHandler.ErrorKey, out var failure))
         {
+            var error = ToolGraphJson.ToElement(failure);
             var code = error.TryGetProperty("code", out var c) ? c.GetString() ?? "error" : "error";
             var message = error.TryGetProperty("message", out var m) ? m.GetString() ?? "" : "";
             var written = ToolGraphJson.ToElement(new Dictionary<string, object?> { [ToolGraphHandler.ErrorKey] = error.Clone() });
@@ -88,64 +90,47 @@ internal static class ToolGraphRestore
                 new ToolGraphStepRecord(code == "effect_unknown" ? ToolGraphStatus.EffectUnknown : ToolGraphStatus.Failed, code, message));
             return;
         }
-        JsonElement? value = !group && hasOutput ? outputs.GetProperty(ToolGraphKinds.OutputKey).Clone() : null;
+        JsonElement? value = !group && hasOutput ? ToolGraphJson.ToElement(output) : null;
         runtime.State.Record(nodeId, items, value, new ToolGraphStepRecord(ToolGraphStatus.Succeeded));
-        if (outputs.ValueKind == JsonValueKind.Object && outputs.TryGetProperty(ToolGraphKinds.DoneKey, out var done) && done.ValueKind is JsonValueKind.True or JsonValueKind.False)
-            runtime.State.MarkUntil(nodeId, items, done.GetBoolean());
+        if (outputs.GetValueOrDefault(ToolGraphKinds.DoneKey) is bool done)
+            runtime.State.MarkUntil(nodeId, items, done);
     }
 
     // The recovery node settled: its result is the step's, and the failure it recovered from stays in the record.
-    private static void RestoreFallback(ToolGraphRuntime runtime, NodeSettledEntry settled, NodeConfig node, string key, ParsedResult? result)
+    private static void RestoreFallback(ToolGraphRuntime runtime, NodeSettledEntry settled, NodeConfig node, string key, IReadOnlyDictionary<string, object>? outputs)
     {
-        if (settled.Outcome != GraphNodeOutcome.Succeeded || result?.outputs is not { } outputs || node.Config is not { } config ||
+        if (settled.Outcome != GraphNodeOutcome.Succeeded || outputs is null || node.Config is not { } config ||
             !config.TryGetProperty("step", out var step) || step.GetString() is not { } primary)
             return;
         var items = new RestoredItems(key).Items;
         var failed = runtime.State.RecordOf(primary, items);
         var original = new ToolGraphErrorInfo(failed?.Code ?? "error", failed?.Message ?? "The step failed.");
-        if (!outputs.TryGetProperty(ToolGraphKinds.OutputKey, out var value))
+        if (!outputs.TryGetValue(ToolGraphKinds.OutputKey, out var value))
             return;
-        runtime.State.Amend(primary, items, value.Clone(), new ToolGraphStepRecord(ToolGraphStatus.Succeeded, Recovered: original));
-        if (outputs.TryGetProperty(ToolGraphKinds.DoneKey, out var done) && done.ValueKind is JsonValueKind.True or JsonValueKind.False)
-            runtime.State.MarkUntil(primary, items, done.GetBoolean());
+        runtime.State.Amend(primary, items, ToolGraphJson.ToElement(value), new ToolGraphStepRecord(ToolGraphStatus.Succeeded, Recovered: original));
+        if (outputs.GetValueOrDefault(ToolGraphKinds.DoneKey) is bool done)
+            runtime.State.MarkUntil(primary, items, done);
     }
 
     // An each that settled: only how many items it ran over matters from here on (what later steps read is each item's slot).
-    private static void RestoreEach(ToolGraphRuntime runtime, NodeSettledEntry settled, NodeConfig node, string outerKey, ParsedResult? result)
+    private static void RestoreEach(ToolGraphRuntime runtime, NodeSettledEntry settled, NodeConfig node, string outerKey, IReadOnlyDictionary<string, object>? outputs)
     {
-        if (settled.Outcome != GraphNodeOutcome.Succeeded || result?.outputs is not { } outputs ||
-            !outputs.TryGetProperty(ToolGraphKinds.ResultsKey, out var results) || results.ValueKind != JsonValueKind.Array ||
+        if (settled.Outcome != GraphNodeOutcome.Succeeded ||
+            outputs?.GetValueOrDefault(ToolGraphKinds.ResultsKey) is not System.Collections.ICollection results ||
             node.Config is not { } config || !config.TryGetProperty("as", out var name))
             return;
-        var list = ToolGraphJson.ToElement(new List<object?>(Enumerable.Repeat<object?>(null, results.GetArrayLength())));
+        var list = ToolGraphJson.ToElement(new List<object?>(Enumerable.Repeat<object?>(null, results.Count)));
         runtime.State.Eaches[outerKey + "|" + settled.NodePath] = new EachRun(list, name.GetString()!);
     }
 
-    private sealed record ParsedResult(string kind, JsonElement? outputs, string? reason, string? upstream);
-
-    // The node's result as the settle's commit wrote it: success outputs (port 0), or why it was skipped.
-    private static ParsedResult? ResultOf(NodeSettledEntry settled)
+    // The node's result as the settle's commit holds it, read by the journal: how a value is written is its own affair.
+    private static NodeExecutionResult? ResultOf(NodeSettledEntry settled)
     {
         foreach (var write in settled.Commit.Writes)
         {
-            if (write.Kind != GraphChannelWriteKind.Set || write.Value is null || !write.Channel.StartsWith("node_result:", StringComparison.Ordinal))
-                continue;
-            JsonElement json;
-            try
-            {
-                json = write.Value.ToJson();
-            }
-            catch (InvalidOperationException)
-            {
-                continue;
-            }
-            if (json.ValueKind != JsonValueKind.Object || !json.TryGetProperty("$nodeResult", out var result) || !result.TryGetProperty("kind", out var kind))
-                continue;
-            JsonElement? outputs = result.TryGetProperty("ports", out var ports) && ports.TryGetProperty("0", out var zero) ? zero.Clone() : null;
-            return new ParsedResult(kind.GetString() ?? "",
-                outputs,
-                result.TryGetProperty("reason", out var reason) ? reason.GetString() : null,
-                result.TryGetProperty("upstream", out var upstream) ? upstream.GetString() : null);
+            if (write.Kind == GraphChannelWriteKind.Set && write.Channel.StartsWith("node_result:", StringComparison.Ordinal) &&
+                write.Value?.ToObject() is NodeExecutionResult result)
+                return result;
         }
         return null;
     }
