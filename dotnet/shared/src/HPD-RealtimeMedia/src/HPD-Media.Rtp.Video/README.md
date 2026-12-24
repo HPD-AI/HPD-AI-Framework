@@ -1,8 +1,13 @@
 # HPD-Media.Rtp.Video
 
 The RTP payload formats of VP8 (RFC 7741) and H.264 (RFC 6184, packetization modes 0 and 1) for HPD realtime media:
-packetisers, and depacketisers that report the facts of each packet. The package is not published yet: it ships with
-`VideoPipeline` (V-S4).
+packetisers, and depacketisers that report the facts of each packet.
+
+## Install
+
+```bash
+dotnet add package HPD-Media.Rtp.Video
+```
 
 ## Use
 

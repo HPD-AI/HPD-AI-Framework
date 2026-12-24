@@ -3,7 +3,7 @@
   <PropertyGroup>
     <RootNamespace>HPD.Video.Primitives</RootNamespace>
     <AssemblyName>HPD.Video.Primitives</AssemblyName>
-    <IsPackable>false</IsPackable>
+    <IsPackable>true</IsPackable>
     <PackageId>HPD-Video.Primitives</PackageId>
     <Description>Decoded video frames, pixel formats, a recycling frame pool and frame sink contracts for HPD realtime media infrastructure.</Description>
     <PackageTags>hpd;video;primitives;realtime-media</PackageTags>

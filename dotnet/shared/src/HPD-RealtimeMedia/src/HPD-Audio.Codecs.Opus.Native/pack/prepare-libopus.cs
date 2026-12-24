@@ -210,15 +210,31 @@ static async Task<string> DownloadAsync(string url, string destination, string e
     if (!File.Exists(destination) || await Sha256Async(destination) != expectedSha256)
     {
         Directory.CreateDirectory(Path.GetDirectoryName(destination)!);
-        using var http = new HttpClient();
-        http.DefaultRequestHeaders.UserAgent.ParseAdd("HPD-RealtimeMedia-OpusPack/1.0");
-        await using Stream input = await http.GetStreamAsync(url);
-        await using FileStream output = File.Create(destination);
-        await input.CopyToAsync(output);
+        await File.WriteAllBytesAsync(destination, await FetchAsync(url));
     }
 
     string digest = await Sha256Async(destination);
     return digest == expectedSha256 ? destination : throw new InvalidOperationException($"SHA-256 mismatch for '{url}': {digest}.");
+}
+
+// Three tries for a transport error: a connection that failed or dropped, or a timeout. An HTTP status is an answer and is
+// not retried, and the caller checks the digest of what arrived.
+static async Task<byte[]> FetchAsync(string url)
+{
+    using var http = new HttpClient();
+    http.DefaultRequestHeaders.UserAgent.ParseAdd("HPD-RealtimeMedia-OpusPack/1.0");
+    for (int attempt = 1; ; attempt++)
+    {
+        try
+        {
+            return await http.GetByteArrayAsync(url);
+        }
+        catch (Exception ex) when (attempt < 3 && ex is HttpRequestException { StatusCode: null } or IOException or TaskCanceledException)
+        {
+            Console.Error.WriteLine($"Downloading '{url}' failed (try {attempt} of 3): {ex.Message}");
+            await Task.Delay(TimeSpan.FromSeconds(2 * attempt));
+        }
+    }
 }
 
 static string Extract(string archive, string destination)

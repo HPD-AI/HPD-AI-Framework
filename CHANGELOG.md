@@ -4,6 +4,26 @@ All notable changes to the HPD AI Framework are documented in this file.
 
 ## Unreleased
 
+### Highlights
+
+- HPD-RealtimeMedia sends and receives video over an `RtpTransport` with `VideoPipeline` (`HPD-Video.Pipeline`): VP8 by default, H.264 with an OpenH264 library the application supplies. Browser, LiveKit and SIP calls do not carry video yet, and there is no simulcast, scalable video coding or receive-side bandwidth estimation.
+- The video packages are packable: `HPD-Video.Primitives`, `HPD-Video.Codecs`, `HPD-Video.Codecs.Vpx`, `HPD-Video.Codecs.Vpx.Native`, `HPD-Video.Codecs.OpenH264`, `HPD-Video.Pipeline`, `HPD-Media.Rtp.Video` and `HPD-Media.Rtp.Video.Sdp`. `HPD-Video.Codecs.OpenH264` ships no binary.
+
+### Breaking changes
+
+- **`RtpSender.SendAsync` is `Send`.** It never waits and returns `RtpSendResult.Queued` or `Suppressed`; `CanSend` says which to expect.
+- **Packets are numbered when they leave the pacer**, not when they are queued, and `RtpSenderStatistics.PacketCount` counts what left.
+- **`ReceiveCapacity` is `AudioReceiveCapacity` (256) and `VideoReceiveCapacity` (2048)** on `RtpTransportOptions` and `WebRtcTransportOptions`.
+- **`RtpReceiver.RequestKeyFrame` sends one PLI**, at most every 200 ms or round trip, and no longer repeats it. A sender drops a PLI while a keyframe is queued and for 300 ms or a round trip after one left, and always serves a new FIR.
+- **Receiver reports, RTCP bandwidth and the circuit breaker.** A packet that RTX recovered no longer counts as received, so it no longer lowers the loss in receiver reports. RTCP bandwidth follows the received media rate too. The circuit breaker judges the current send rate. One loss lowers the bandwidth target once.
+- **Video senders and receivers are accepted by `RtpTransport`**; peer connections and calls still refuse video. The video retransmission store keeps packets 3 s (was 1 s).
+
+### Fixes
+
+- **A stream could stay silent** when its first sequence number was near 65,535 and its first packets were lost: the peer could then never decrypt it. Streams now start in the lower half.
+- **A key frame request named the RTX stream too**, which could delay the real one.
+- **A call that was closed the moment it failed** could report `InvalidState` from `WaitForConnectedAsync` instead of why it failed.
+
 ## HPD-Agent 0.9.9 - 2026-12-19
 
 HPD-Agent 0.9.9 is a pre-1.0 release. It changes the public API, the run wire format, the generated TypeScript client, and the HPD-Graph condition and reference syntax. None of the removals and renames below has an alias, shim, compatibility reader, or migration.

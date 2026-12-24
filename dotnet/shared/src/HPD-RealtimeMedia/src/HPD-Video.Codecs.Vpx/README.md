@@ -2,7 +2,12 @@
 
 VP8 encoding and decoding for HPD realtime media, through a binding to libvpx 1.17 loaded at run time
 (unmanaged function pointers, Native AOT compatible). VP8 is the default video codec.
-The package is not published yet: it ships with `VideoPipeline` (V-S4).
+
+## Install
+
+```bash
+dotnet add package HPD-Video.Codecs.Vpx
+```
 
 ## Use
 

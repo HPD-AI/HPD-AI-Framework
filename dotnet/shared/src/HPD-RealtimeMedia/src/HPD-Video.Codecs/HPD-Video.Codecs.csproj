@@ -3,7 +3,7 @@
   <PropertyGroup>
     <RootNamespace>HPD.Video.Codecs</RootNamespace>
     <AssemblyName>HPD.Video.Codecs</AssemblyName>
-    <IsPackable>false</IsPackable>
+    <IsPackable>true</IsPackable>
     <PackageId>HPD-Video.Codecs</PackageId>
     <Description>Realtime video codec contracts, encoded frames, encoder limits and H.264 bitstream helpers for HPD media infrastructure.</Description>
     <PackageTags>hpd;video;codecs;h264;realtime-media</PackageTags>

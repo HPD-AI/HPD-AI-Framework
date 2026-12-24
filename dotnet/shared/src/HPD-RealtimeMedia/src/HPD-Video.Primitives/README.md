@@ -4,6 +4,12 @@ Decoded video frames for HPD realtime media: the I420 and NV12 pixel formats, pl
 frames with their leases, a recycling frame pool, sources and sinks, a bounded frame pipe, and scaling, conversion
 and rotation.
 
+## Install
+
+```bash
+dotnet add package HPD-Video.Primitives
+```
+
 ## Frames and ownership
 
 - `VideoFrame` and `VideoFrameView` describe planes and their strides. Odd sizes are valid; chroma is rounded up.
@@ -27,5 +33,3 @@ owned frame stays the caller's.
 destination sample is the average of the source area it covers, so enlarging repeats samples and blends only those on
 an edge. `VideoFrameTransform.Rotate` turns a frame 0, 90, 180 or 270 degrees clockwise. Both write into a frame the
 caller provides, write samples only, and allocate nothing in steady state.
-
-The package is not published yet: it ships with `VideoPipeline` (V-S4).
