@@ -5,6 +5,8 @@ using HPD.ML.Core;
 
 /// <summary>
 /// Computes multiclass classification metrics including micro/macro accuracy and log-loss.
+/// Classes are numbered from 0, and place i of the score vector is the probability of class i, whichever classes the
+/// measured rows have.
 /// </summary>
 public sealed class MulticlassMetricsTransform : ITransform
 {
@@ -84,7 +86,7 @@ public sealed class MulticlassMetricsTransform : ITransform
             : 0;
 
         // Compute log-loss from score vectors if available
-        double logLoss = ComputeLogLoss(labels, scoreVectors, classLabels);
+        double logLoss = ComputeLogLoss(labels, scoreVectors);
         double baselineLogLoss = ComputeBaselineLogLoss(labels, classLabels);
         double logLossReduction = baselineLogLoss > 0 ? 1.0 - logLoss / baselineLogLoss : 0;
 
@@ -95,24 +97,22 @@ public sealed class MulticlassMetricsTransform : ITransform
             ("LogLossReduction", new[] { logLossReduction }));
     }
 
-    private static double ComputeLogLoss(List<int> labels, List<float[]?> scoreVectors, List<int> classLabels)
+    private static double ComputeLogLoss(List<int> labels, List<float[]?> scoreVectors)
     {
         if (scoreVectors.All(s => s is null))
             return 0;
-
-        var classIndex = new Dictionary<int, int>();
-        for (int i = 0; i < classLabels.Count; i++)
-            classIndex[classLabels[i]] = i;
 
         double total = 0;
         int count = 0;
         for (int i = 0; i < labels.Count; i++)
         {
-            var sv = scoreVectors[i];
-            if (sv is null || !classIndex.TryGetValue(labels[i], out var idx) || idx >= sv.Length)
+            if (scoreVectors[i] is not { } probabilities)
                 continue;
 
-            double p = Math.Clamp(sv[idx], 1e-15f, 1 - 1e-15f);
+            // A class that the model does not know is one that it gives no chance. Leaving the row out would hide a mistake.
+            int label = labels[i];
+            float probability = label >= 0 && label < probabilities.Length ? probabilities[label] : 0;
+            double p = Math.Clamp(probability, 1e-15f, 1 - 1e-15f);
             total += -Math.Log(p);
             count++;
         }

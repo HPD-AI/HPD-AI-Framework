@@ -66,6 +66,32 @@ public class MulticlassMetricsTransformTests
     }
 
     [Fact]
+    public void LogLoss_IsRight_IfAClassHasNoRows()
+    {
+        // log_loss of scikit-learn, with labels=[0, 1, 2], gives 0.4715646.
+        var metrics = new MulticlassMetricsTransform().Apply(TestHelper.MulticlassData(
+            labels: [1, 2, 2],
+            predicted: [1, 2, 1],
+            scores: [[0.05f, 0.9f, 0.05f], [0.05f, 0.05f, 0.9f], [0.2f, 0.5f, 0.3f]]));
+
+        double logLoss = TestHelper.ReadMetric(metrics, "LogLoss");
+        Assert.Equal(-(2 * Math.Log(0.9) + Math.Log(0.3)) / 3, logLoss, 1e-6);
+        double usual = -(Math.Log(1 / 3.0) + 2 * Math.Log(2 / 3.0)) / 3; // of always giving the share of each class
+        Assert.Equal(1 - logLoss / usual, TestHelper.ReadMetric(metrics, "LogLossReduction"), 1e-6);
+    }
+
+    [Theory]
+    [InlineData(2)]
+    [InlineData(-1)] // what ValueToKey gives for a value that it does not know
+    public void LogLoss_CountsAClassThatTheModelDoesNotKnow_AsAMistake(int unknown)
+    {
+        var metrics = new MulticlassMetricsTransform().Apply(TestHelper.MulticlassData(
+            labels: [0, unknown], predicted: [0, 1], scores: [[0.9f, 0.1f], [0.1f, 0.9f]]));
+
+        Assert.Equal(-(Math.Log(0.9) + Math.Log(1e-15)) / 2, TestHelper.ReadMetric(metrics, "LogLoss"), 1e-5);
+    }
+
+    [Fact]
     public void Apply_WithoutScoreVectors_LogLossZero()
     {
         // Pass null score arrays
