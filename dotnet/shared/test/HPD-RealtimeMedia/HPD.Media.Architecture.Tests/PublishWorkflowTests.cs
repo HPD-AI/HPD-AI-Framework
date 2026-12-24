@@ -6,7 +6,7 @@ using System.Xml.Linq;
 namespace HPD.Media.Architecture.Tests;
 
 /// <summary>
-/// The NuGet publish workflow packs an explicit project list. These tests keep that list equal to the
+/// The NuGet pack workflow, which the publish workflow calls, packs an explicit project list. These tests keep that list equal to the
 /// packable projects under <c>src/</c>, so a new or removed project cannot drift out of the published set.
 /// </summary>
 public sealed partial class PublishWorkflowTests
@@ -123,7 +123,7 @@ public sealed partial class PublishWorkflowTests
         XDocument project = XDocument.Load(Path.Combine(repositoryRoot.FullName, SourcePrefix, package, package + ".csproj"));
         string[] required = project.Descendants(property).Single().Value.Split(';');
 
-        string workflow = File.ReadAllText(Path.Combine(repositoryRoot.FullName, ".github", "workflows", "publish-realtime-media-nuget.yml"));
+        string workflow = File.ReadAllText(Path.Combine(repositoryRoot.FullName, ".github", "workflows", "pack-realtime-media-nuget.yml"));
         int start = workflow.IndexOf($"\n  {job}:", StringComparison.Ordinal);
         Assert.True(start >= 0, $"The publish workflow has no {job} job.");
         Match next = Regex.Match(workflow[(start + 1)..], @"\n  [a-z][a-z-]*:\r?\n");
@@ -153,11 +153,25 @@ public sealed partial class PublishWorkflowTests
         Assert.Contains(SourcePrefix + "HPD-Calls.LiveKit/HPD-Calls.LiveKit.csproj", ReadPackedProjects());
 
         // The generator is a build tool: it emits checked-in code and never ships.
-        string workflow = File.ReadAllText(Path.Combine(repositoryRoot.FullName, ".github", "workflows", "publish-realtime-media-nuget.yml"));
+        string workflow = File.ReadAllText(Path.Combine(repositoryRoot.FullName, ".github", "workflows", "pack-realtime-media-nuget.yml"));
         Assert.DoesNotContain("ProtobufGenerator", workflow, StringComparison.Ordinal);
         XDocument generator = XDocument.Load(Path.Combine(
             repositoryRoot.FullName, "dotnet", "shared", "src", "HPD-RealtimeMedia", "tools", "HPD-RealtimeMedia.ProtobufGenerator", "HPD-RealtimeMedia.ProtobufGenerator.csproj"));
         Assert.Equal("false", generator.Descendants("IsPackable").Single().Value.Trim(), ignoreCase: true);
+    }
+
+    [Fact]
+    public void PackWorkflow_CannotPublish_AndThePublishWorkflowPushesWhatItPacked()
+    {
+        string workflows = Path.Combine(FindRepositoryRoot().FullName, ".github", "workflows");
+        string pack = File.ReadAllText(Path.Combine(workflows, "pack-realtime-media-nuget.yml"));
+        Assert.DoesNotContain("nuget push", pack, StringComparison.Ordinal);
+        Assert.DoesNotContain("secrets", pack, StringComparison.Ordinal);
+
+        string publish = File.ReadAllText(Path.Combine(workflows, "publish-realtime-media-nuget.yml"));
+        Assert.Contains("uses: ./.github/workflows/pack-realtime-media-nuget.yml", publish, StringComparison.Ordinal);
+        Assert.DoesNotContain("dotnet pack", publish, StringComparison.Ordinal);
+        Assert.Matches(@"\n  publish:\r?\n(?s:.*?)needs: \[[^\]]*\bpack\b[^\]]*\]", publish);
     }
 
     [Fact]
@@ -175,7 +189,7 @@ public sealed partial class PublishWorkflowTests
 
     private static string[] ReadPackedProjects()
     {
-        string workflow = File.ReadAllText(Path.Combine(FindRepositoryRoot().FullName, ".github", "workflows", "publish-realtime-media-nuget.yml"));
+        string workflow = File.ReadAllText(Path.Combine(FindRepositoryRoot().FullName, ".github", "workflows", "pack-realtime-media-nuget.yml"));
 
         int start = workflow.IndexOf("PROJECTS=(", StringComparison.Ordinal);
         Assert.True(start >= 0, "The publish workflow has no PROJECTS=( array.");
@@ -234,7 +248,7 @@ public sealed partial class PublishWorkflowTests
         DirectoryInfo? current = new(AppContext.BaseDirectory);
         while (current is not null)
         {
-            if (File.Exists(Path.Combine(current.FullName, ".github", "workflows", "publish-realtime-media-nuget.yml")) &&
+            if (File.Exists(Path.Combine(current.FullName, ".github", "workflows", "pack-realtime-media-nuget.yml")) &&
                 Directory.Exists(Path.Combine(current.FullName, SourcePrefix)))
             {
                 return current;
@@ -243,7 +257,7 @@ public sealed partial class PublishWorkflowTests
             current = current.Parent;
         }
 
-        throw new DirectoryNotFoundException("Could not locate the repository root holding .github/workflows/publish-realtime-media-nuget.yml.");
+        throw new DirectoryNotFoundException("Could not locate the repository root holding .github/workflows/pack-realtime-media-nuget.yml.");
     }
 
     private sealed record SourceProject(

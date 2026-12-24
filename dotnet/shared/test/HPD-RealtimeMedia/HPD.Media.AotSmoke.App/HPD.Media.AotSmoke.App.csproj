@@ -41,6 +41,13 @@
     <ProjectReference Include="..\..\..\src\HPD-RealtimeMedia\src\HPD-Video.Pipeline\HPD-Video.Pipeline.csproj" />
   </ItemGroup>
 
+  <!-- As a consumer: the packages of this version, and the native ones, in place of the projects. -->
+  <ItemGroup Condition="'$(HpdPackagesVersion)' != ''">
+    <PackageReference Include="@(ProjectReference->'%(Filename)')" Version="$(HpdPackagesVersion)" />
+    <PackageReference Include="HPD-Audio.Codecs.Opus.Native;HPD-Video.Codecs.Vpx.Native" Version="$(HpdPackagesVersion)" />
+    <ProjectReference Remove="@(ProjectReference)" />
+  </ItemGroup>
+
   <ItemGroup>
     <!-- The TURN over TCP and TLS smoke relays through the test TURN server. -->
     <Compile Include="../Shared/RelayingTurnServer.cs" Link="Shared/RelayingTurnServer.cs" />

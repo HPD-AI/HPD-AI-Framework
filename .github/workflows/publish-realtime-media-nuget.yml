@@ -52,126 +52,6 @@ jobs:
 
           echo "version=$VERSION" >> $GITHUB_OUTPUT
 
-  stage-libopus:
-    needs: check-published
-    if: needs.check-published.outputs.complete != 'true'
-    # HPD-Audio.Codecs.Opus.Native packs one libopus per RID, and each RID builds on its own platform.
-    strategy:
-      fail-fast: true
-      matrix:
-        include:
-          - { runner: macos-latest, name: osx, rids: "--rid osx-arm64 --rid osx-x64" }
-          - { runner: ubuntu-24.04, name: linux-x64, rids: "--rid linux-x64" }
-          - { runner: ubuntu-24.04-arm, name: linux-arm64, rids: "--rid linux-arm64" }
-          - { runner: windows-2025, name: win-x64, rids: "--rid win-x64" }
-    runs-on: ${{ matrix.runner }}
-    timeout-minutes: 20
-    permissions:
-      contents: read
-    defaults:
-      run:
-        working-directory: dotnet/shared/src/HPD-RealtimeMedia/src/HPD-Audio.Codecs.Opus.Native
-
-    steps:
-      - uses: actions/checkout@v4
-
-      - name: Setup .NET
-        uses: actions/setup-dotnet@v5
-        with:
-          dotnet-version: |
-            10.0.x
-            11.0.x
-
-      - name: Build libopus
-        if: runner.os != 'Windows'
-        run: dotnet run --file pack/prepare-libopus.cs -- --output-root obj/OpusPack ${{ matrix.rids }}
-
-      - name: Build libopus (MSVC)
-        if: runner.os == 'Windows'
-        shell: pwsh
-        run: |
-          $ErrorActionPreference = 'Stop'
-          $vs = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
-          if (-not $vs) { throw 'Visual Studio with the x64 C++ tools was not found.' }
-          cmd /c "`"$vs\VC\Auxiliary\Build\vcvars64.bat`" && dotnet run --file pack/prepare-libopus.cs -- --output-root obj/OpusPack ${{ matrix.rids }}"
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
-
-      - name: Upload staged libopus
-        uses: actions/upload-artifact@v4
-        with:
-          name: libopus-${{ matrix.name }}
-          if-no-files-found: error
-          path: |
-            dotnet/shared/src/HPD-RealtimeMedia/src/HPD-Audio.Codecs.Opus.Native/obj/OpusPack/runtimes/
-            dotnet/shared/src/HPD-RealtimeMedia/src/HPD-Audio.Codecs.Opus.Native/obj/OpusPack/libopus-manifest.json
-            dotnet/shared/src/HPD-RealtimeMedia/src/HPD-Audio.Codecs.Opus.Native/obj/OpusPack/opus-COPYING.txt
-
-  stage-libvpx:
-    needs: check-published
-    if: needs.check-published.outputs.complete != 'true'
-    # HPD-Video.Codecs.Vpx.Native packs one libvpx per RID. Each RID builds on its own platform; macOS builds both of its
-    # RIDs, of which the arm64 runner cannot load osx-x64 to check it. x64 RIDs need nasm, and Apple's is too old.
-    strategy:
-      fail-fast: true
-      matrix:
-        include:
-          - { runner: macos-latest, name: osx, rids: "--rid osx-arm64 --rid osx-x64" }
-          - { runner: ubuntu-24.04, name: linux-x64, rids: "--rid linux-x64" }
-          - { runner: ubuntu-24.04-arm, name: linux-arm64, rids: "--rid linux-arm64" }
-          - { runner: windows-2025, name: win-x64, rids: "--rid win-x64" }
-    runs-on: ${{ matrix.runner }}
-    timeout-minutes: 60
-    permissions:
-      contents: read
-    defaults:
-      run:
-        working-directory: dotnet/shared/src/HPD-RealtimeMedia/src/HPD-Video.Codecs.Vpx.Native
-
-    steps:
-      - uses: actions/checkout@v4
-
-      - name: Setup .NET
-        uses: actions/setup-dotnet@v5
-        with:
-          dotnet-version: |
-            10.0.x
-            11.0.x
-
-      - name: Tools (macOS)
-        if: runner.os == 'macOS'
-        run: brew install nasm
-
-      - name: Tools (Linux x64)
-        if: matrix.name == 'linux-x64'
-        run: sudo apt-get update && sudo apt-get install -y nasm
-
-      - name: Build libvpx
-        if: runner.os != 'Windows'
-        run: dotnet run --file pack/prepare-libvpx.cs -- --output-root obj/VpxPack ${{ matrix.rids }}
-
-      - name: Build libvpx (MSVC)
-        if: runner.os == 'Windows'
-        shell: cmd
-        run: |
-          choco install nasm -y
-          C:\msys64\usr\bin\bash.exe -lc "pacman -S --noconfirm --needed make perl diffutils"
-          for /f "usebackq delims=" %%i in (`"%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe" -latest -property installationPath`) do set "VSDIR=%%i"
-          call "%VSDIR%\VC\Auxiliary\Build\vcvars64.bat"
-          set "PATH=C:\Program Files\NASM;%PATH%"
-          dotnet run --file pack/prepare-libvpx.cs -- --output-root obj/VpxPack ${{ matrix.rids }}
-
-      - name: Upload staged libvpx
-        uses: actions/upload-artifact@v4
-        with:
-          name: libvpx-${{ matrix.name }}
-          if-no-files-found: error
-          path: |
-            dotnet/shared/src/HPD-RealtimeMedia/src/HPD-Video.Codecs.Vpx.Native/obj/VpxPack/runtimes/
-            dotnet/shared/src/HPD-RealtimeMedia/src/HPD-Video.Codecs.Vpx.Native/obj/VpxPack/libvpx-manifest.json
-            dotnet/shared/src/HPD-RealtimeMedia/src/HPD-Video.Codecs.Vpx.Native/obj/VpxPack/libvpx-LICENSE.txt
-            dotnet/shared/src/HPD-RealtimeMedia/src/HPD-Video.Codecs.Vpx.Native/obj/VpxPack/libvpx-PATENTS.txt
-            dotnet/shared/src/HPD-RealtimeMedia/src/HPD-Video.Codecs.Vpx.Native/obj/VpxPack/libvpx-AUTHORS.txt
-
   check-published:
     runs-on: ubuntu-latest
     needs: determine-version
@@ -185,9 +65,16 @@ jobs:
           PACKAGE_VERSION: ${{ needs.determine-version.outputs.version }}
         run: python3 dotnet/eng/nuget/check-published-packages.py realtime-media "$PACKAGE_VERSION"
 
+  pack:
+    needs: [determine-version, check-published]
+    if: needs.check-published.outputs.complete != 'true'
+    uses: ./.github/workflows/pack-realtime-media-nuget.yml
+    with:
+      version: ${{ needs.determine-version.outputs.version }}
+
   publish:
     runs-on: ubuntu-latest
-    needs: [determine-version, check-published, stage-libopus, stage-libvpx]
+    needs: [determine-version, check-published, pack]
     if: needs.check-published.outputs.complete != 'true'
     timeout-minutes: 60
     permissions:
@@ -195,141 +82,16 @@ jobs:
       id-token: write
 
     steps:
-      - uses: actions/checkout@v4
-
       - name: Setup .NET
         uses: actions/setup-dotnet@v5
         with:
-          dotnet-version: |
-            10.0.x
-            11.0.x
+          dotnet-version: 10.0.x
 
-      - name: Download staged libopus
+      - name: Download the packages
         uses: actions/download-artifact@v4
-        with:
-          pattern: libopus-*
-          path: ${{ runner.temp }}/libopus
-
-      - name: Merge staged libopus
-        shell: bash
-        run: |
-          set -euo pipefail
-          OPUS_PACK=dotnet/shared/src/HPD-RealtimeMedia/src/HPD-Audio.Codecs.Opus.Native/obj/OpusPack
-          mkdir -p "$OPUS_PACK/runtimes"
-          for STAGED in "$RUNNER_TEMP"/libopus/*/; do
-            cp -R "${STAGED}runtimes/." "$OPUS_PACK/runtimes/"
-            cp "${STAGED}opus-COPYING.txt" "$OPUS_PACK/opus-COPYING.txt"
-          done
-          jq -s 'if (map(.version) | unique | length) != 1 then error("staged libopus versions differ") else . end
-                 | reduce .[] as $m ({}; . * $m)
-                 | .runtimes |= (to_entries | sort_by(.key) | from_entries)' \
-            "$RUNNER_TEMP"/libopus/*/libopus-manifest.json > "$OPUS_PACK/libopus-manifest.json"
-          cat "$OPUS_PACK/libopus-manifest.json"
-
-      - name: Download staged libvpx
-        uses: actions/download-artifact@v4
-        with:
-          pattern: libvpx-*
-          path: ${{ runner.temp }}/libvpx
-
-      - name: Merge staged libvpx
-        shell: bash
-        run: |
-          set -euo pipefail
-          VPX_PACK=dotnet/shared/src/HPD-RealtimeMedia/src/HPD-Video.Codecs.Vpx.Native/obj/VpxPack
-          mkdir -p "$VPX_PACK/runtimes"
-          for STAGED in "$RUNNER_TEMP"/libvpx/*/; do
-            cp -R "${STAGED}runtimes/." "$VPX_PACK/runtimes/"
-            cp "${STAGED}libvpx-LICENSE.txt" "${STAGED}libvpx-PATENTS.txt" "${STAGED}libvpx-AUTHORS.txt" "$VPX_PACK/"
-          done
-          jq -s 'if (map([.version, .source, .sourceSha256, .configuration]) | unique | length) != 1 then error("staged libvpx builds differ in version, source or configuration") else . end
-                 | reduce .[] as $m ({}; . * $m)
-                 | .runtimes |= (to_entries | sort_by(.key) | from_entries)' \
-            "$RUNNER_TEMP"/libvpx/*/libvpx-manifest.json > "$VPX_PACK/libvpx-manifest.json"
-          cat "$VPX_PACK/libvpx-manifest.json"
-
-      - name: Pack HPD-RealtimeMedia packages
-        run: |
-          mkdir -p ./nupkg-realtime-media
-
-          # Every project under src/, dependencies first. PublishWorkflowTests keeps this list
-          # equal to the packable projects in src/.
-          PROJECTS=(
-            "dotnet/shared/src/HPD-RealtimeMedia/src/HPD-Buffers/HPD-Buffers.csproj"
-            "dotnet/shared/src/HPD-RealtimeMedia/src/HPD-Video.Primitives/HPD-Video.Primitives.csproj"
-            "dotnet/shared/src/HPD-RealtimeMedia/src/HPD-Video.Codecs/HPD-Video.Codecs.csproj"
-            "dotnet/shared/src/HPD-RealtimeMedia/src/HPD-Video.Codecs.Vpx/HPD-Video.Codecs.Vpx.csproj"
-            "dotnet/shared/src/HPD-RealtimeMedia/src/HPD-Video.Codecs.Vpx.Native/HPD-Video.Codecs.Vpx.Native.csproj"
-            "dotnet/shared/src/HPD-RealtimeMedia/src/HPD-Video.Codecs.OpenH264/HPD-Video.Codecs.OpenH264.csproj"
-            "dotnet/shared/src/HPD-RealtimeMedia/src/HPD-Media.Diagnostics/HPD-Media.Diagnostics.csproj"
-            "dotnet/shared/src/HPD-RealtimeMedia/src/HPD-Media.Congestion/HPD-Media.Congestion.csproj"
-            "dotnet/shared/src/HPD-RealtimeMedia/src/HPD-Audio.Primitives/HPD-Audio.Primitives.csproj"
-            "dotnet/shared/src/HPD-RealtimeMedia/src/HPD-Audio.Resampling/HPD-Audio.Resampling.csproj"
-            "dotnet/shared/src/HPD-RealtimeMedia/src/HPD-Calls/HPD-Calls.csproj"
-            "dotnet/shared/src/HPD-RealtimeMedia/src/HPD-Audio.Bridging/HPD-Audio.Bridging.csproj"
-            "dotnet/shared/src/HPD-RealtimeMedia/src/HPD-Audio.VoiceActivity/HPD-Audio.VoiceActivity.csproj"
-            "dotnet/shared/src/HPD-RealtimeMedia/src/HPD-Audio.VoiceActivity.Silero/HPD-Audio.VoiceActivity.Silero.csproj"
-            "dotnet/shared/src/HPD-RealtimeMedia/src/HPD-Audio.TurnDetection/HPD-Audio.TurnDetection.csproj"
-            "dotnet/shared/src/HPD-RealtimeMedia/src/HPD-Audio.TurnDetection.SmartTurn/HPD-Audio.TurnDetection.SmartTurn.csproj"
-            "dotnet/shared/src/HPD-RealtimeMedia/src/HPD-Audio.Codecs/HPD-Audio.Codecs.csproj"
-            "dotnet/shared/src/HPD-RealtimeMedia/src/HPD-Audio.Codecs.G711/HPD-Audio.Codecs.G711.csproj"
-            "dotnet/shared/src/HPD-RealtimeMedia/src/HPD-Audio.Codecs.Opus/HPD-Audio.Codecs.Opus.csproj"
-            "dotnet/shared/src/HPD-RealtimeMedia/src/HPD-Audio.Codecs.Opus.Native/HPD-Audio.Codecs.Opus.Native.csproj"
-            "dotnet/shared/src/HPD-RealtimeMedia/src/HPD-Calls.Carriers/HPD-Calls.Carriers.csproj"
-            "dotnet/shared/src/HPD-RealtimeMedia/src/HPD-Calls.Carriers.Twilio/HPD-Calls.Carriers.Twilio.csproj"
-            "dotnet/shared/src/HPD-RealtimeMedia/src/HPD-Media.Sdp/HPD-Media.Sdp.csproj"
-            "dotnet/shared/src/HPD-RealtimeMedia/src/HPD-Media.Rtp.Video.Sdp/HPD-Media.Rtp.Video.Sdp.csproj"
-            "dotnet/shared/src/HPD-RealtimeMedia/src/HPD-Media.Transport/HPD-Media.Transport.csproj"
-            "dotnet/shared/src/HPD-RealtimeMedia/src/HPD-Media.Stun/HPD-Media.Stun.csproj"
-            "dotnet/shared/src/HPD-RealtimeMedia/src/HPD-Media.Rtp/HPD-Media.Rtp.csproj"
-            "dotnet/shared/src/HPD-RealtimeMedia/src/HPD-Media.Rtp.Video/HPD-Media.Rtp.Video.csproj"
-            "dotnet/shared/src/HPD-RealtimeMedia/src/HPD-Media.Rtcp/HPD-Media.Rtcp.csproj"
-            "dotnet/shared/src/HPD-RealtimeMedia/src/HPD-Media.Rtcp.Feedback/HPD-Media.Rtcp.Feedback.csproj"
-            "dotnet/shared/src/HPD-RealtimeMedia/src/HPD-Media.Rtcp.Twcc/HPD-Media.Rtcp.Twcc.csproj"
-            "dotnet/shared/src/HPD-RealtimeMedia/src/HPD-Media.Rtp.Audio/HPD-Media.Rtp.Audio.csproj"
-            "dotnet/shared/src/HPD-RealtimeMedia/src/HPD-Media.Rtp.Audio.Sdp/HPD-Media.Rtp.Audio.Sdp.csproj"
-            "dotnet/shared/src/HPD-RealtimeMedia/src/HPD-Media.Rtp.Repair/HPD-Media.Rtp.Repair.csproj"
-            "dotnet/shared/src/HPD-RealtimeMedia/src/HPD-Media.Srtp/HPD-Media.Srtp.csproj"
-            "dotnet/shared/src/HPD-RealtimeMedia/src/HPD-Media.RtpTransport/HPD-Media.RtpTransport.csproj"
-            "dotnet/shared/src/HPD-RealtimeMedia/src/HPD-Video.Pipeline/HPD-Video.Pipeline.csproj"
-            "dotnet/shared/src/HPD-RealtimeMedia/src/HPD-Media.Sdes/HPD-Media.Sdes.csproj"
-            "dotnet/shared/src/HPD-RealtimeMedia/src/HPD-Media.Sip/HPD-Media.Sip.csproj"
-            "dotnet/shared/src/HPD-RealtimeMedia/src/HPD-Media.Sctp/HPD-Media.Sctp.csproj"
-            "dotnet/shared/src/HPD-RealtimeMedia/src/HPD-Media.WebRTC/HPD-Media.WebRTC.csproj"
-            "dotnet/shared/src/HPD-RealtimeMedia/src/HPD-Media.LiveKit/HPD-Media.LiveKit.csproj"
-            "dotnet/shared/src/HPD-RealtimeMedia/src/HPD-Media.Dtls.BouncyCastle/HPD-Media.Dtls.BouncyCastle.csproj"
-            "dotnet/shared/src/HPD-RealtimeMedia/src/HPD-Audio.Rtp/HPD-Audio.Rtp.csproj"
-            "dotnet/shared/src/HPD-RealtimeMedia/src/HPD-Calls.Rtp/HPD-Calls.Rtp.csproj"
-            "dotnet/shared/src/HPD-RealtimeMedia/src/HPD-Calls.Sip/HPD-Calls.Sip.csproj"
-            "dotnet/shared/src/HPD-RealtimeMedia/src/HPD-Calls.WebRTC/HPD-Calls.WebRTC.csproj"
-            "dotnet/shared/src/HPD-RealtimeMedia/src/HPD-Calls.LiveKit/HPD-Calls.LiveKit.csproj"
-            "dotnet/shared/src/HPD-RealtimeMedia/src/HPD-RealtimeMedia/HPD-RealtimeMedia.csproj"
-            "dotnet/shared/src/HPD-RealtimeMedia/src/HPD-RealtimeMedia.Hosting/HPD-RealtimeMedia.Hosting.csproj"
-            "dotnet/shared/src/HPD-RealtimeMedia/src/HPD-RealtimeMedia.AspNetCore/HPD-RealtimeMedia.AspNetCore.csproj"
-          )
-
-          VERSION_PREFIX="${{ needs.determine-version.outputs.version_prefix }}"
-          VERSION_SUFFIX="${{ needs.determine-version.outputs.version_suffix }}"
-
-          dotnet/eng/nuget/validate-package-identities.sh "${PROJECTS[@]}"
-
-          for PROJECT in "${PROJECTS[@]}"; do
-            echo "Packing $PROJECT..."
-            if [ -n "$VERSION_SUFFIX" ]; then
-              dotnet pack "$PROJECT" -c Release -o ./nupkg-realtime-media \
-                -p:VersionPrefix="$VERSION_PREFIX" \
-                -p:VersionSuffix="$VERSION_SUFFIX"
-            else
-              dotnet pack "$PROJECT" -c Release -o ./nupkg-realtime-media \
-                -p:VersionPrefix="$VERSION_PREFIX"
-            fi
-          done
-
-      - name: Upload HPD-RealtimeMedia packages as artifacts
-        uses: actions/upload-artifact@v4
         with:
           name: realtime-media-nuget-packages
-          path: ./nupkg-realtime-media/*.nupkg
+          path: ./nupkg-realtime-media
 
       - name: Push HPD-RealtimeMedia packages to NuGet
         env:

@@ -760,16 +760,15 @@ static void SmokeLibOpus()
 
 static void SmokeVp8Pipeline()
 {
+    // The native package's library, unless HPD_LIBVPX_PATH names another.
     string? path = Environment.GetEnvironmentVariable("HPD_LIBVPX_PATH");
-    if (string.IsNullOrEmpty(path))
+    if (!LibVpxProviderFactory.TryCreate(new LibVpxOptions { LibraryPath = string.IsNullOrEmpty(path) ? null : path }, out LibVpxProviderFactory? library, out string? error))
     {
-        Console.WriteLine("VP8 pipeline smoke skipped: HPD_LIBVPX_PATH is not set.");
+        Require(string.IsNullOrEmpty(path), $"libvpx did not load from HPD_LIBVPX_PATH: {error}");
+        Console.WriteLine($"VP8 pipeline smoke skipped: {error}");
         return;
     }
 
-    Require(
-        LibVpxProviderFactory.TryCreate(new LibVpxOptions { LibraryPath = path }, out LibVpxProviderFactory? library, out string? error),
-        $"libvpx did not load from HPD_LIBVPX_PATH: {error}");
     using (library)
     {
         string result = SmokeVp8PipelineAsync(new VpxCodecFactory(library!)).GetAwaiter().GetResult();

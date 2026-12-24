@@ -13,6 +13,7 @@ on:
       - 'dotnet/shared/src/HPD-RealtimeMedia/**'
       - 'dotnet/shared/test/HPD-RealtimeMedia/**'
       - '.github/workflows/realtime-media-platforms-and-interop.yml'
+      - '.github/workflows/pack-realtime-media-nuget.yml'
 
 concurrency:
   group: realtime-media-platforms-${{ github.ref }}
@@ -29,6 +30,12 @@ env:
   OPUS_NATIVE: dotnet/shared/src/HPD-RealtimeMedia/src/HPD-Audio.Codecs.Opus.Native
 
 jobs:
+  packages:
+    name: Packages
+    uses: ./.github/workflows/pack-realtime-media-nuget.yml
+    with:
+      version: 0.0.0-ci.${{ github.run_number }}
+
   macos-suite:
     name: macOS arm64 suite and AOT smoke
     runs-on: macos-latest
