@@ -19,7 +19,7 @@ public static class CoverWindow
             SmokeOs.MacOS => new ProcessStartInfo("osascript", ["-l", "JavaScript", "-e",
                 "ObjC.import('Cocoa'); var a = $.NSApplication.sharedApplication; a.setActivationPolicy(1); var top = $.NSScreen.screens.objectAtIndex(0).frame.size.height; " +
                 $"var w = $.NSPanel.alloc.initWithContentRectStyleMaskBackingDefer($.NSMakeRect({x}, top - {y} - {h}, {w}, {h}), 129, 2, false); " +
-                "w.title = 'Cover'; w.level = 25; w.hidesOnDeactivate = false; w.orderFrontRegardless; a.run;"]),
+                "w.title = 'Cover'; w.level = 25; w.hidesOnDeactivate = false; w.orderFrontRegardless; $.NSRunLoop.currentRunLoop.run;"]), // not a.run: it makes this the app in front, which then does not give way
             _ => new ProcessStartInfo(python, ["-c",
                 "import gi; gi.require_version('Gtk', '3.0'); from gi.repository import Gtk; w = Gtk.Window(type=Gtk.WindowType.POPUP, title='Cover'); " +
                 $"w.set_default_size({w}, {h}); w.move({x}, {y}); w.show_all(); Gtk.main()"]),
