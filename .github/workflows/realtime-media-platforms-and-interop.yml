@@ -11,6 +11,10 @@ on:
         description: Only repeat the Kamailio calls, with a capture of the RTP headers, until one has no echo
         type: boolean
         default: false
+      pbx_delay_ms:
+        description: With pbx_probe, the milliseconds that packets take from the runner to the PBXs
+        type: number
+        default: 0
   push:
     branches:
       - 'hpd/realtime-media-**'
@@ -479,6 +483,15 @@ jobs:
           ./make-certs.sh
           docker compose up -d
           sleep 20
+
+      - name: Delay the packets to the PBXs
+        if: inputs.pbx_delay_ms > 0
+        env:
+          DELAY: ${{ inputs.pbx_delay_ms }}
+        run: |
+          bridge=$(ip -o -4 addr show | awk '$4 ~ /^172\.29\.250\.1\// { print $2 }')
+          sudo tc qdisc add dev "$bridge" root netem delay "${DELAY}ms"
+          ping -c 3 172.29.250.10
 
       - name: Repeat the echo calls
         shell: bash
