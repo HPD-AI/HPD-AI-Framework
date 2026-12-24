@@ -134,7 +134,7 @@ public static class Readback
                 if (after.Text.IsKnown)
                     return after.Text.Value == requested
                         ? Proven("value_readback", $"value equals the requested {requested.Length} characters")
-                        : Evidence<EvidenceItem>.Absent("value differs");
+                        : Evidence<EvidenceItem>.Absent($"value differs: it holds {after.Text.Value.Length} characters, \"{after.Text.Value[..Math.Min(40, after.Text.Value.Length)]}\"");
                 return Evidence<EvidenceItem>.Unknown("value unreadable");
             }
             case ReadbackProof.ValueIncreases or ReadbackProof.ValueDecreases:
