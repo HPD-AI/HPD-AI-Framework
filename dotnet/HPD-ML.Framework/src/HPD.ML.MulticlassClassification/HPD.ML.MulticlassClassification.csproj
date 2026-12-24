@@ -1,0 +1,21 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <PackageId>HPD-ML-MulticlassClassification</PackageId>
+    <TargetFrameworks>net10.0;net11.0</TargetFrameworks>
+    <LangVersion>preview</LangVersion>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <NoWarn>$(NoWarn);SYSLIB5001</NoWarn>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="HPD.ML.MulticlassClassification.Tests" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="../HPD.ML.Core/HPD.ML.Core.csproj" />
+    <ProjectReference Include="../HPD.ML.BinaryClassification/HPD.ML.BinaryClassification.csproj" />
+  </ItemGroup>
+
+</Project>

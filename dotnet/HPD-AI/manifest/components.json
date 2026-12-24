@@ -693,6 +693,11 @@
       "review_status": "unreviewed"
     },
     {
+      "project": "../HPD-ML.Framework/src/HPD.ML.AnomalyDetection/HPD.ML.AnomalyDetection.csproj",
+      "candidate_role": "runtime-library-candidate",
+      "review_status": "unreviewed"
+    },
+    {
       "project": "../HPD-ML.Framework/src/HPD.ML.BinaryClassification/HPD.ML.BinaryClassification.csproj",
       "candidate_role": "runtime-library-candidate",
       "review_status": "unreviewed"
@@ -724,6 +729,11 @@
     },
     {
       "project": "../HPD-ML.Framework/src/HPD.ML.LightGBM/HPD.ML.LightGBM.csproj",
+      "candidate_role": "runtime-library-candidate",
+      "review_status": "unreviewed"
+    },
+    {
+      "project": "../HPD-ML.Framework/src/HPD.ML.MulticlassClassification/HPD.ML.MulticlassClassification.csproj",
       "candidate_role": "runtime-library-candidate",
       "review_status": "unreviewed"
     },
