@@ -61,14 +61,25 @@ public sealed class ThreadTests
             Transport.ProcessDatagram(datagram, length, null);
         }
 
-        public async Task SendUntilAsync(Func<bool> done)
+        /// <summary>
+        /// Sends a keyframe and then deltas, and a keyframe for every request, as a sender does: a machine that stalls the pipeline's
+        /// threads for longer than its buffer lasts costs it the first one.
+        /// </summary>
+        public async Task SendUntilAsync(Func<bool> done, bool key = true)
         {
-            bool key = true;
-            for (long from = Environment.TickCount64; !done(); key = false)
+            long answered = Receiver.Statistics.PictureLossIndicationsSent;
+            for (long from = Environment.TickCount64; !done();)
             {
-                Assert.True(Environment.TickCount64 - from < 20_000, "It did not happen.");
+                if (Environment.TickCount64 - from >= 20_000)
+                {
+                    Assert.Fail($"It did not happen. {Pipeline.Statistics.Receive} {Receiver.Statistics} {string.Join(" | ", Logs.Entries)}");
+                }
+
                 Frame(key);
                 await Task.Delay(5);
+                long asked = Receiver.Statistics.PictureLossIndicationsSent;
+                key = asked != answered;
+                answered = asked;
             }
         }
 
@@ -129,6 +140,31 @@ public sealed class ThreadTests
 
         await live.Pipeline.DisposeAsync();
         await reader.WaitAsync(TimeSpan.FromSeconds(20));
+    }
+
+    [Fact]
+    public async Task ABurstThatOverflowsTheBuffer_IsRecoveredFromByAKeyFrame()
+    {
+        RecordingSink sink = Sink();
+        await using var live = new Live(sink);
+        using var held = new ManualResetEventSlim();
+        live.Decoder.OnDecode = (_, _, _) =>
+        {
+            held.Wait(TimeSpan.FromSeconds(20));
+            return VideoCodecStatus.Success;
+        };
+        live.Frame(true);
+        await WaitAsync(() => Volatile.Read(ref live.Decoder.Calls) == 1);
+        for (int i = 0; i < 2 * VideoFrameAssembler.MaxWaitingFrames; i++)
+        {
+            live.Frame(false);
+        }
+
+        await WaitAsync(() => live.Pipeline.Statistics.Receive!.FramesDropped > 0);
+        held.Set();
+        await live.SendUntilAsync(() => live.Pipeline.Statistics.Receive!.KeyFramesDecoded >= 2, key: false);
+        int delivered = sink.Count;
+        await live.SendUntilAsync(() => sink.Count >= delivered + 5, key: false);
     }
 
     [Fact]
