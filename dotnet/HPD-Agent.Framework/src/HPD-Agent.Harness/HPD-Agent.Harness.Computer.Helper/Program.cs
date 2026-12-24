@@ -14,6 +14,9 @@ if (args is ["--check-permissions" or "--request-permissions"])
     if (!OperatingSystem.IsMacOS()) { Console.WriteLine("permissions: macOS only"); return 2; }
     return Permissions(args[0] == "--request-permissions");
 }
+// A window is read in thousands of small bus messages: each is taken on the thread that received it, instead of waking
+// another. The runtime reads this before its first socket. Nothing here blocks while it waits for an answer.
+if (OperatingSystem.IsLinux()) Environment.SetEnvironmentVariable("DOTNET_SYSTEM_NET_SOCKETS_INLINE_COMPLETIONS", "1");
 // macOS answers some questions (the keyboard layout) on the main thread only, so that thread is left free for them.
 return OperatingSystem.IsMacOS() ? MacKeyboardLayout.Serve(Task.Run(ServeAsync)) : await ServeAsync();
 
