@@ -22,6 +22,7 @@ public sealed class RemoteDesktopServer
     private readonly Dictionary<long, LiveElement> _handles = [];
     private readonly Queue<long> _handleOrder = new();
     private readonly Dictionary<uint, IChangeSubscription> _subscriptions = [];
+    private readonly List<Task> _pumps = [];
     private long _nextHandle;
     private uint _nextSubscription;
 
@@ -40,7 +41,6 @@ public sealed class RemoteDesktopServer
         ArgumentNullException.ThrowIfNull(input);
         ArgumentNullException.ThrowIfNull(output);
         using var stop = CancellationTokenSource.CreateLinkedTokenSource(ct);
-        var pump = PumpEventsAsync(output, stop.Token);
         var running = new List<Task>();
         try
         {
@@ -57,41 +57,40 @@ public sealed class RemoteDesktopServer
         finally
         {
             await stop.CancelAsync().ConfigureAwait(false);
-            try { await Task.WhenAll(running.Append(pump)).ConfigureAwait(false); }
+            try { await Task.WhenAll(running.Concat(_pumps)).ConfigureAwait(false); }
             catch (OperationCanceledException) { }
             foreach (var s in _subscriptions.Values) await s.DisposeAsync().ConfigureAwait(false);
         }
     }
 
-    private async Task HandleAsync(Stream output, uint id, Op op, byte[] payload, CancellationToken ct)
+    private async Task HandleAsync(Stream output, uint id, Op op, WireIn payload, CancellationToken ct)
     {
-        byte[] reply;
+        WireOut reply;
         try
         {
-            var body = await DispatchAsync(op, new WireIn(payload), ct).ConfigureAwait(false);
-            reply = [0, .. body];
+            reply = await DispatchAsync(output, op, payload, ct).ConfigureAwait(false);
         }
         catch (Exception e) when (e is not OperationCanceledException)
         {
-            reply = [1, .. new WireOut().Str($"{e.GetType().Name}: {e.Message}").ToArray()];
+            reply = new WireOut().Byte(1).Str($"{e.GetType().Name}: {e.Message}");
         }
         await Frames.WriteAsync(output, _writeGate, FrameKind.Response, id, op, reply, ct).ConfigureAwait(false);
     }
 
-    private async Task<byte[]> DispatchAsync(Op op, WireIn r, CancellationToken ct)
+    private async Task<WireOut> DispatchAsync(Stream output, Op op, WireIn r, CancellationToken ct)
     {
-        var o = new WireOut();
+        var o = new WireOut().Byte(0);
         switch (op)
         {
             case Op.Hello:
                 o.Int((int)Frames.Version).Bool(_a11y is not null).Bool(_input is not null).Bool(_capture is not null);
                 o.Int(_a11y is null ? -1 : (int)_a11y.Platform);
-                o.List(_a11y?.Capabilities.Actions.ToArray() ?? [], (w, a) => w.Int((int)a));
-                o.List(_a11y?.Capabilities.Notes.ToArray() ?? [], (w, n) => w.Str(n));
-                o.List(_input?.AvailableRoutes.Select(x => x.Id).ToArray() ?? [], (w, x) => w.Str(x));
-                o.List(_capture?.AvailableRoutes.Select(x => x.Id).ToArray() ?? [], (w, x) => w.Str(x));
+                o.List(_a11y?.Capabilities.Actions, (w, a) => w.Int((int)a));
+                o.List(_a11y?.Capabilities.Notes, (w, n) => w.Str(n));
+                o.List(_input?.AvailableRoutes, (w, x) => w.Str(x.Id));
+                o.List(_capture?.AvailableRoutes, (w, x) => w.Str(x.Id));
                 o.Bool(_a11y is IAccessibilityEvents);
-                o.Bool(_windows is not null).Int((int)(_windows?.System ?? 0)).List(_windows?.Requirements.ToArray() ?? [], (w, x) => w.Str(x));
+                o.Bool(_windows is not null).Int((int)(_windows?.System ?? 0)).List(_windows?.Requirements, (w, x) => w.Str(x));
                 o.Bool(_documents is not null);
                 break;
             case Op.DocumentsWritten:
@@ -207,7 +206,7 @@ public sealed class RemoteDesktopServer
                 var cell = new TableCellAddress(r.Int(), r.Int());
                 var deadline = r.Deadline();
                 var result = el.IsKnown ? await A11y.ReadTableAsync(el.Value!, operation, cell, deadline, ct).ConfigureAwait(false) : Fail<IReadOnlyList<string>>(el);
-                o.Ev(result, (w, l) => w.List(l.ToArray(), (w2, s) => w2.Str(s)));
+                o.Ev(result, (w, l) => w.List(l, (w2, s) => w2.Str(s)));
                 break;
             }
             case Op.Cell:
@@ -248,8 +247,14 @@ public sealed class RemoteDesktopServer
                 var kinds = r.List(x => (EventKind)x.Int()).ToHashSet();
                 var sub = await events.SubscribeAsync(window, kinds, r.Deadline(), ct).ConfigureAwait(false);
                 uint subId;
-                lock (_gate) { subId = ++_nextSubscription; _subscriptions[subId] = sub; }
-                o.Int((int)subId).List(sub.Listening.ToArray(), (w, k) => w.Int((int)k));
+                lock (_gate)
+                {
+                    subId = ++_nextSubscription;
+                    _subscriptions[subId] = sub;
+                    _pumps.RemoveAll(t => t.IsCompleted);
+                    _pumps.Add(PumpEventsAsync(output, subId, sub.Feed, ct));
+                }
+                o.Int((int)subId).List(sub.Listening, (w, k) => w.Int((int)k));
                 break;
             }
             case Op.Unsubscribe:
@@ -298,7 +303,7 @@ public sealed class RemoteDesktopServer
             default:
                 throw new NotSupportedException($"unknown operation {op}");
         }
-        return o.ToArray();
+        return o;
     }
 
     private IAccessibilityBackend A11y => _a11y ?? throw new NotSupportedException("no accessibility backend");
@@ -333,22 +338,21 @@ public sealed class RemoteDesktopServer
     private static Evidence<T> Fail<T>(Evidence<LiveElement> el) =>
         el.IsAbsent ? Evidence<T>.Absent(el.Reason) : Evidence<T>.Unknown(el.Reason);
 
-    /// <summary>Pushes every subscription's signals as event frames, every 25 ms.</summary>
-    private async Task PumpEventsAsync(Stream output, CancellationToken ct)
+    /// <summary>Pushes a subscription's signals as event frames when they come, together those of the same 5 ms, until it is ended.</summary>
+    private async Task PumpEventsAsync(Stream output, uint id, ChangeFeed feed, CancellationToken ct)
     {
-        while (!ct.IsCancellationRequested)
+        while (true)
         {
-            try { await Task.Delay(25, ct).ConfigureAwait(false); }
-            catch (OperationCanceledException) { return; }
-            KeyValuePair<uint, IChangeSubscription>[] subs;
-            lock (_gate) subs = [.. _subscriptions];
-            foreach (var (id, sub) in subs)
+            var next = feed.NextAsync(TimeSpan.FromSeconds(1), ct); // before the drain, so a signal in between is not slept through
+            var signals = feed.Drain(out var overflowed);
+            lock (_gate) if (!_subscriptions.ContainsKey(id)) return;
+            if (signals.Count > 0 || overflowed)
             {
-                var signals = sub.Feed.Drain(out var overflowed);
-                if (signals.Count == 0 && !overflowed) continue;
-                var payload = new WireOut().Bool(overflowed).List(signals.ToArray(), (w, s) => w.Int((int)s.Kind).NInt(s.ProcessId).Str(s.Native).Str(s.Text ?? "")).ToArray();
+                var payload = new WireOut().Bool(overflowed).List(signals, (w, s) => w.Int((int)s.Kind).NInt(s.ProcessId).Str(s.Native).Str(s.Text ?? ""));
                 await Frames.WriteAsync(output, _writeGate, FrameKind.Event, id, Op.Subscribe, payload, ct).ConfigureAwait(false);
+                await Task.Delay(5, ct).ConfigureAwait(false);
             }
+            await next.ConfigureAwait(false);
         }
     }
 }

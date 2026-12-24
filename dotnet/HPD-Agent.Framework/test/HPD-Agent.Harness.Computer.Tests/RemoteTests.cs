@@ -9,7 +9,7 @@ public class RemoteTests
 {
     internal sealed class FakeElement(ElementIdentity id) : LiveElement(id);
 
-    internal sealed class FakeA11y : IAccessibilityBackend
+    internal class FakeA11y : IAccessibilityBackend
     {
         public int Resolves;
         public AccessibilityPlatform Platform => AccessibilityPlatform.Atspi;
@@ -99,11 +99,11 @@ public class RemoteTests
         new Dictionary<string, IReadOnlyList<string>> { ["states"] = ["PRESSED"] }, new Dictionary<Property, Evidence<string>> { [Property.Name] = Evidence<string>.Known("OK") });
 
     /// <summary>A connected client and a running server over two in-memory pipes.</summary>
-    internal static async Task<(RemoteDesktop Desktop, Pipe ToServer, Task Server, FakeA11y A11y)> ConnectAsync()
+    internal static async Task<(RemoteDesktop Desktop, Pipe ToServer, Task Server, FakeA11y A11y)> ConnectAsync(FakeA11y? backend = null)
     {
         var toServer = new Pipe();
         var toClient = new Pipe();
-        var a11y = new FakeA11y();
+        var a11y = backend ?? new FakeA11y();
         var server = Task.Run(() => new RemoteDesktopServer(a11y, null, new FakeCapture(), documents: new FakeDocuments()).RunAsync(toServer.Reader.AsStream(), toClient.Writer.AsStream()));
         var desktop = await RemoteDesktop.ConnectAsync(toClient.Reader.AsStream(), toServer.Writer.AsStream(), Deadline.After(TimeSpan.FromSeconds(5)));
         return (desktop, toServer, server, a11y);
@@ -177,6 +177,35 @@ public class RemoteTests
         o.Effect.Should().Be(ActionEffect.Unverifiable);
         o.Refusal.Should().Be(RefusalCode.DeliveryUncertain);
         o.Retry.Should().Be(RetrySafety.Unsafe);
+    }
+
+    private sealed class FakeEvents : FakeA11y, IAccessibilityEvents, IChangeSubscription
+    {
+        public ChangeFeed Feed { get; } = new();
+        public IReadOnlySet<EventKind> Listening { get; } = new HashSet<EventKind> { EventKind.StructureChanged };
+
+        /// <summary>Signals at once, so the first may be on its way before the answer to the subscription.</summary>
+        public ValueTask<IChangeSubscription> SubscribeAsync(WindowId? window, IReadOnlySet<EventKind> kinds, Deadline deadline, CancellationToken cancellationToken = default)
+        {
+            Say("first");
+            return new(this);
+        }
+
+        public void Say(string native) => Feed.Publish(new ChangeSignal(EventKind.StructureChanged, 7, native, DateTimeOffset.UtcNow));
+    }
+
+    [Fact]
+    public async Task Every_signal_of_a_subscription_arrives_from_the_first_to_the_last()
+    {
+        var events = new FakeEvents();
+        var (d, _, _, _) = await ConnectAsync(events);
+        await using var _d = d;
+        var sub = await ((IAccessibilityEvents)d.Accessibility!).SubscribeAsync(null, events.Listening, Deadline.After(TimeSpan.FromSeconds(5)));
+        for (var i = 0; i < 50; i++) { events.Say($"{i}"); if (i % 10 == 0) await Task.Delay(2); }
+        var heard = new List<string>();
+        for (var until = Deadline.After(TimeSpan.FromSeconds(5)); heard.Count < 51 && !until.Expired;) { heard.AddRange(sub.Feed.Drain(out _).Select(s => s.Native)); await Task.Delay(5); }
+        heard.Should().Equal(Enumerable.Range(0, 50).Select(i => $"{i}").Prepend("first"));
+        await sub.DisposeAsync();
     }
 
     [Fact]

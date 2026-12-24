@@ -44,6 +44,25 @@ public class WireContractTests
             """);
     }
 
+    /// <summary>A set of states is sent as the bits of a 64-bit number.</summary>
+    [Fact]
+    public void Every_state_has_a_bit() => Assert.All(Enum.GetValues<State>(), s => Assert.InRange((int)s, 0, 63));
+
+    [Fact]
+    public void Numbers_and_repeated_strings_come_back()
+    {
+        int[] numbers = [0, 1, 127, 128, 300, int.MaxValue, -1, int.MinValue];
+        string[] strings = ["", "role", "é✓", "role", "", new('x', 5000)];
+        var r = new WireIn(new WireOut().List(numbers, (o, n) => o.Int(n)).List(strings, (o, s) => o.Str(s)).NStr(null).NStr("role").Bytes([1, 2]).Bool(true).ToArray());
+        Assert.Equal(numbers, r.List(x => x.Int()));
+        Assert.Equal(strings, r.List(x => x.Str()));
+        Assert.Null(r.NStr());
+        Assert.Equal("role", r.NStr());
+        Assert.Equal([1, 2], r.Bytes().ToArray());
+        Assert.True(r.Bool());
+        Assert.Throws<EndOfStreamException>(() => r.Byte());
+    }
+
     private static string Here([CallerFilePath] string path = "") => path;
 
     [Fact]
@@ -62,7 +81,7 @@ public class WireContractTests
         Pipe toHelper = new(), toAgent = new();
         var connect = RemoteDesktop.ConnectAsync(toAgent.Reader.AsStream(), toHelper.Writer.AsStream(), Deadline.After(TimeSpan.FromSeconds(5)));
         var hello = (await Frames.ReadAsync(toHelper.Reader.AsStream(), default))!.Value;
-        var old = new WireOut().Byte(0).Int((int)Frames.Version - 1).ToArray();
+        var old = new WireOut().Byte(0).Int((int)Frames.Version - 1);
         await Frames.WriteAsync(toAgent.Writer.AsStream(), new SemaphoreSlim(1, 1), FrameKind.Response, hello.Id, hello.Op, old, default);
         var refused = await Assert.ThrowsAsync<IOException>(async () => await connect);
         Assert.Contains($"helper protocol {Frames.Version - 1}, expected {Frames.Version}", refused.Message);

@@ -26,7 +26,7 @@ public sealed class RemoteDesktop : IAsyncDisposable
     private readonly Process? _process;
     private readonly IAsyncDisposable? _owner;
     private readonly SemaphoreSlim _writeGate = new(1, 1);
-    private readonly ConcurrentDictionary<uint, TaskCompletionSource<(bool Ok, byte[] Body)>> _pending = new();
+    private readonly ConcurrentDictionary<uint, TaskCompletionSource<WireIn>> _pending = new();
     private readonly ConcurrentDictionary<uint, ChangeFeed> _feeds = new();
     private readonly CancellationTokenSource _stop = new();
     private readonly Task _reader;
@@ -79,7 +79,7 @@ public sealed class RemoteDesktop : IAsyncDisposable
 
     private static async Task<RemoteDesktop> HelloAsync(RemoteDesktop d, Deadline deadline, CancellationToken ct)
     {
-        var reply = await d.CallAsync(Op.Hello, [], deadline, ct).ConfigureAwait(false);
+        var reply = await d.CallAsync(Op.Hello, new WireOut(), deadline, ct).ConfigureAwait(false);
         if (reply is null) { await d.DisposeAsync().ConfigureAwait(false); throw new IOException($"the helper did not answer hello ({d.Closed})"); }
         var r = reply;
         var version = (uint)r.Int();
@@ -107,21 +107,19 @@ public sealed class RemoteDesktop : IAsyncDisposable
     private static List<InputRoute> Routes(List<string> ids) => InputRouteCatalog.All.Where(r => ids.Contains(r.Id)).ToList();
 
     /// <summary>One request; null when the helper did not answer in time or the connection ended. A helper-side error throws.</summary>
-    internal async Task<WireIn?> CallAsync(Op op, byte[] payload, Deadline deadline, CancellationToken ct)
+    internal async Task<WireIn?> CallAsync(Op op, WireOut payload, Deadline deadline, CancellationToken ct)
     {
         if (Closed is not null) return null;
         var id = Interlocked.Increment(ref _nextId);
-        var tcs = new TaskCompletionSource<(bool, byte[])>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var tcs = new TaskCompletionSource<WireIn>(TaskCreationOptions.RunContinuationsAsynchronously);
         _pending[id] = tcs;
         try
         {
             await Frames.WriteAsync(_write, _writeGate, FrameKind.Request, id, op, payload, ct).ConfigureAwait(false);
-            var wait = deadline.Remaining + Grace;
-            var done = await Task.WhenAny(tcs.Task, Task.Delay(wait, ct)).ConfigureAwait(false);
-            if (done != tcs.Task) return null;
-            var (ok, body) = await tcs.Task.ConfigureAwait(false);
-            if (!ok) throw new RemoteDesktopException(new WireIn(body).Str());
-            return new WireIn(body);
+            WireIn reply;
+            try { reply = await tcs.Task.WaitAsync(deadline.Remaining + Grace, ct).ConfigureAwait(false); }
+            catch (Exception e) when (e is TimeoutException or OperationCanceledException) { return null; }
+            return reply.Byte() == 0 ? reply : throw new RemoteDesktopException(reply.Str());
         }
         catch (Exception e) when (e is IOException or ObjectDisposedException or InvalidOperationException)
         {
@@ -132,7 +130,8 @@ public sealed class RemoteDesktop : IAsyncDisposable
         finally { _pending.TryRemove(id, out _); }
     }
 
-    internal void Listen(uint subscription, ChangeFeed feed) => _feeds[subscription] = feed;
+    /// <summary>A subscription's feed. Its first signals may come before the answer that names it, so either makes it.</summary>
+    internal ChangeFeed Feed(uint subscription) => _feeds.GetOrAdd(subscription, static _ => new ChangeFeed());
 
     internal void Unlisten(uint subscription) => _feeds.TryRemove(subscription, out _);
 
@@ -144,12 +143,12 @@ public sealed class RemoteDesktop : IAsyncDisposable
             {
                 var frame = await Frames.ReadAsync(_read, _stop.Token).ConfigureAwait(false);
                 if (frame is null) { Closed ??= (_read as IHelperOutput)?.Ending ?? "the helper closed the connection"; break; }
-                var (kind, id, _, payload) = frame.Value;
+                var (kind, id, _, r) = frame.Value;
                 if (kind == FrameKind.Response && _pending.TryRemove(id, out var tcs))
-                    tcs.TrySetResult((payload.Length > 0 && payload[0] == 0, payload.Length > 0 ? payload[1..] : []));
-                else if (kind == FrameKind.Event && _feeds.TryGetValue(id, out var feed))
+                    tcs.TrySetResult(r);
+                else if (kind == FrameKind.Event)
                 {
-                    var r = new WireIn(payload);
+                    var feed = Feed(id);
                     var overflowed = r.Bool();
                     // Stamped on arrival: a guest's clock is not this one, and settle compares against now.
                     foreach (var s in r.List(x => new ChangeSignal((EventKind)x.Int(), x.NInt(), x.Str(), DateTimeOffset.UtcNow) { Text = x.Str() is { Length: > 0 } text ? text : null })) feed.Publish(s);
@@ -162,7 +161,7 @@ public sealed class RemoteDesktop : IAsyncDisposable
             Closed ??= e.Message;
         }
         Closed ??= "the helper connection ended";
-        foreach (var t in _pending.Values) t.TrySetResult((false, new WireOut().Str(Closed).ToArray()));
+        foreach (var t in _pending.Values) t.TrySetResult(new WireIn(new WireOut().Byte(1).Str(Closed).ToArray()));
     }
 
     public async ValueTask DisposeAsync()
@@ -196,7 +195,7 @@ internal class RemoteAccessibilityBackend(RemoteDesktop d, AccessibilityPlatform
 
     public async ValueTask<WindowInventory> ListWindowsAsync(Deadline deadline, CancellationToken ct = default)
     {
-        var r = await Desktop.CallAsync(Op.ListWindows, new WireOut().Deadline(deadline).ToArray(), deadline, ct).ConfigureAwait(false);
+        var r = await Desktop.CallAsync(Op.ListWindows, new WireOut().Deadline(deadline), deadline, ct).ConfigureAwait(false);
         if (r is null) return new WindowInventory([], false, [NoAnswer]);
         var windows = r.List(x => new WindowInfo(x.Window(), x.Int(), x.Ev(y => y.Str()), x.Ev(y => y.Rect()), x.Ev(y => y.Bool()), x.Ev(y => y.Str())));
         return new WindowInventory(windows, r.Bool(), r.List(x => x.Str()));
@@ -205,34 +204,34 @@ internal class RemoteAccessibilityBackend(RemoteDesktop d, AccessibilityPlatform
     public async ValueTask<ObservedTree> ReadTreeAsync(WindowId window, TreeQuery query, Deadline deadline, CancellationToken ct = default)
     {
         var o = new WireOut().Window(window).Int(query.MaxNodes).Int(query.MaxDepth).Int(query.MaxManagedChildren).Bool(query.Properties is not null);
-        if (query.Properties is { } props) o.List(props.ToArray(), (w, p) => w.Int((int)p));
+        if (query.Properties is { } props) o.List(props, (w, p) => w.Int((int)p));
         o.NIdentity(query.Root).Bool(query.NativeFacts);
-        var r = await Desktop.CallAsync(Op.ReadTree, o.Deadline(deadline).ToArray(), deadline, ct).ConfigureAwait(false);
+        var r = await Desktop.CallAsync(Op.ReadTree, o.Deadline(deadline), deadline, ct).ConfigureAwait(false);
         if (r is null) return new ObservedTree(window, [], false, NoAnswer);
         return new ObservedTree(r.Window(), r.List(x => x.Node()), r.Bool(), r.NStr());
     }
 
     public async ValueTask<SearchResult> FindAsync(WindowId window, ElementSearch search, Deadline deadline, CancellationToken ct = default)
     {
-        var r = await Desktop.CallAsync(Op.Find, new WireOut().Window(window).Search(search).Deadline(deadline).ToArray(), deadline, ct).ConfigureAwait(false);
+        var r = await Desktop.CallAsync(Op.Find, new WireOut().Window(window).Search(search).Deadline(deadline), deadline, ct).ConfigureAwait(false);
         return r?.SearchResult() ?? new SearchResult(window, [], 0, false, NoAnswer, "remote");
     }
 
     public async ValueTask<Evidence<ObservedNode>> FocusedAsync(Deadline deadline, CancellationToken ct = default)
     {
-        var r = await Desktop.CallAsync(Op.Focused, new WireOut().Deadline(deadline).ToArray(), deadline, ct).ConfigureAwait(false);
+        var r = await Desktop.CallAsync(Op.Focused, new WireOut().Deadline(deadline), deadline, ct).ConfigureAwait(false);
         return r?.Ev(x => x.Node()) ?? Evidence<ObservedNode>.Unknown(NoAnswer);
     }
 
     public async ValueTask<Evidence<ObservedNode>> MenuBarAsync(WindowId window, Deadline deadline, CancellationToken ct = default)
     {
-        var r = await Desktop.CallAsync(Op.MenuBar, new WireOut().Window(window).Deadline(deadline).ToArray(), deadline, ct).ConfigureAwait(false);
+        var r = await Desktop.CallAsync(Op.MenuBar, new WireOut().Window(window).Deadline(deadline), deadline, ct).ConfigureAwait(false);
         return r?.Ev(x => x.Node()) ?? Evidence<ObservedNode>.Unknown(NoAnswer);
     }
 
     public async ValueTask<Evidence<LiveElement>> ResolveAsync(ElementIdentity identity, Deadline deadline, CancellationToken ct = default)
     {
-        var r = await Desktop.CallAsync(Op.Resolve, new WireOut().Identity(identity).Deadline(deadline).ToArray(), deadline, ct).ConfigureAwait(false);
+        var r = await Desktop.CallAsync(Op.Resolve, new WireOut().Identity(identity).Deadline(deadline), deadline, ct).ConfigureAwait(false);
         if (r is null) return Evidence<LiveElement>.Unknown(NoAnswer);
         return r.Ev<LiveElement>(x =>
         {
@@ -247,7 +246,7 @@ internal class RemoteAccessibilityBackend(RemoteDesktop d, AccessibilityPlatform
     public async ValueTask<Outcome> PerformAsync(LiveElement element, AccessibleActionRequest request, Deadline deadline, CancellationToken ct = default)
     {
         var o = Element(element).Int((int)request.Action).NStr(request.Value).Deadline(deadline);
-        var r = await Desktop.CallAsync(Op.Perform, o.ToArray(), deadline, ct).ConfigureAwait(false);
+        var r = await Desktop.CallAsync(Op.Perform, o, deadline, ct).ConfigureAwait(false);
         // Sent but unanswered: the action may have happened. Uncertain, never "not delivered" and never "delivered".
         return r?.Outcome() ?? Outcome.Uncertain("remote.perform", NoAnswer);
     }
@@ -255,27 +254,27 @@ internal class RemoteAccessibilityBackend(RemoteDesktop d, AccessibilityPlatform
     public async ValueTask<IReadOnlyDictionary<Property, Evidence<string>>> ReadPropertiesAsync(LiveElement element, IReadOnlyCollection<Property> properties, Deadline deadline, CancellationToken ct = default)
     {
         var o = Element(element).List(properties, (w, p) => w.Int((int)p)).Deadline(deadline);
-        var r = await Desktop.CallAsync(Op.ReadProperties, o.ToArray(), deadline, ct).ConfigureAwait(false);
+        var r = await Desktop.CallAsync(Op.ReadProperties, o, deadline, ct).ConfigureAwait(false);
         return r?.Properties() ?? properties.Distinct().ToDictionary(p => p, _ => Evidence<string>.Unknown(NoAnswer));
     }
 
     public async ValueTask<Evidence<IReadOnlyList<string>>> ReadTableAsync(LiveElement table, TableOperation operation, TableCellAddress cell, Deadline deadline, CancellationToken ct = default)
     {
         var o = Element(table).Int((int)operation).Int(cell.Row).Int(cell.Column).Deadline(deadline);
-        var r = await Desktop.CallAsync(Op.ReadTable, o.ToArray(), deadline, ct).ConfigureAwait(false);
+        var r = await Desktop.CallAsync(Op.ReadTable, o, deadline, ct).ConfigureAwait(false);
         return r?.Ev<IReadOnlyList<string>>(x => x.List(y => y.Str())) ?? Evidence<IReadOnlyList<string>>.Unknown(NoAnswer);
     }
 
     public async ValueTask<Evidence<ObservedNode>> CellAsync(LiveElement table, TableCellAddress cell, Deadline deadline, CancellationToken ct = default)
     {
-        var r = await Desktop.CallAsync(Op.Cell, Element(table).Int(cell.Row).Int(cell.Column).Deadline(deadline).ToArray(), deadline, ct).ConfigureAwait(false);
+        var r = await Desktop.CallAsync(Op.Cell, Element(table).Int(cell.Row).Int(cell.Column).Deadline(deadline), deadline, ct).ConfigureAwait(false);
         return r?.Ev(x => x.Node()) ?? Evidence<ObservedNode>.Unknown(NoAnswer);
     }
 
     public async ValueTask<Evidence<TextAnswer>> TextAsync(LiveElement element, TextOperation operation, TextTarget target, Deadline deadline, CancellationToken ct = default)
     {
         var o = Element(element).Int((int)operation).Int(target.Start).Int(target.Length).NStr(target.Substring).Double(target.X).Double(target.Y).Deadline(deadline);
-        var r = await Desktop.CallAsync(Op.Text, o.ToArray(), deadline, ct).ConfigureAwait(false);
+        var r = await Desktop.CallAsync(Op.Text, o, deadline, ct).ConfigureAwait(false);
         return r?.Ev(x =>
         {
             var text = x.NStr();
@@ -297,25 +296,23 @@ internal sealed class RemoteAccessibilityEventsBackend(RemoteDesktop d, Accessib
 {
     public async ValueTask<IChangeSubscription> SubscribeAsync(WindowId? window, IReadOnlySet<EventKind> kinds, Deadline deadline, CancellationToken ct = default)
     {
-        var o = new WireOut().NWindow(window).List(kinds.ToArray(), (w, k) => w.Int((int)k)).Deadline(deadline);
-        var r = await Desktop.CallAsync(Op.Subscribe, o.ToArray(), deadline, ct).ConfigureAwait(false)
+        var o = new WireOut().NWindow(window).List(kinds, (w, k) => w.Int((int)k)).Deadline(deadline);
+        var r = await Desktop.CallAsync(Op.Subscribe, o, deadline, ct).ConfigureAwait(false)
             ?? throw new RemoteDesktopException("the computer helper did not answer the subscription");
         var id = (uint)r.Int();
-        var sub = new RemoteSubscription(Desktop, id, r.List(x => (EventKind)x.Int()).ToHashSet());
-        Desktop.Listen(id, sub.Feed);
-        return sub;
+        return new RemoteSubscription(Desktop, id, r.List(x => (EventKind)x.Int()).ToHashSet());
     }
 
     private sealed class RemoteSubscription(RemoteDesktop d, uint id, IReadOnlySet<EventKind> listening) : IChangeSubscription
     {
-        public ChangeFeed Feed { get; } = new();
+        public ChangeFeed Feed { get; } = d.Feed(id);
 
         public IReadOnlySet<EventKind> Listening { get; } = listening;
 
         public async ValueTask DisposeAsync()
         {
+            await d.CallAsync(Op.Unsubscribe, new WireOut().Int((int)id), Deadline.After(TimeSpan.FromSeconds(2)), default).ConfigureAwait(false);
             d.Unlisten(id);
-            await d.CallAsync(Op.Unsubscribe, new WireOut().Int((int)id).ToArray(), Deadline.After(TimeSpan.FromSeconds(2)), default).ConfigureAwait(false);
         }
     }
 }
@@ -327,13 +324,13 @@ internal sealed class RemoteInputBackend(RemoteDesktop d, IReadOnlyList<InputRou
     public async ValueTask<Outcome> SendAsync(InputRequest request, WindowId? target, Effect allowed, Deadline deadline, CancellationToken ct = default)
     {
         var o = new WireOut().Input(request).NWindow(target).Int((int)allowed).Deadline(deadline);
-        var r = await d.CallAsync(Op.SendInput, o.ToArray(), deadline, ct).ConfigureAwait(false);
+        var r = await d.CallAsync(Op.SendInput, o, deadline, ct).ConfigureAwait(false);
         return r?.Outcome() ?? Outcome.Uncertain("remote.input", "the computer helper did not answer");
     }
 
     public async ValueTask<Evidence<bool>> ReachesAsync(ElementIdentity field, Deadline deadline, CancellationToken ct = default)
     {
-        var r = await d.CallAsync(Op.Reaches, new WireOut().Identity(field).Deadline(deadline).ToArray(), deadline, ct).ConfigureAwait(false);
+        var r = await d.CallAsync(Op.Reaches, new WireOut().Identity(field).Deadline(deadline), deadline, ct).ConfigureAwait(false);
         return r?.Ev(x => x.Bool()) ?? Evidence<bool>.Unknown("the computer helper did not answer");
     }
 
@@ -354,7 +351,7 @@ internal sealed class RemoteCaptureBackend(RemoteDesktop d, IReadOnlyList<InputR
         o.NStr(target.DisplayId).Bool(target.Crop.HasValue);
         if (target.Crop is { } crop) o.Rect(crop);
         o.Ms(settle).Deadline(deadline);
-        var r = await d.CallAsync(Op.Capture, o.ToArray(), deadline, ct).ConfigureAwait(false);
+        var r = await d.CallAsync(Op.Capture, o, deadline, ct).ConfigureAwait(false);
         if (r is null) return CaptureShot.Refused(RefusalCode.CaptureUnavailable, "the computer helper did not answer");
         if (!r.Bool()) return CaptureShot.Refused((RefusalCode)r.Int(), r.NStr());
         var c = new CapturedImage(r.Str(), r.Str(), r.Bytes(), r.Int(), r.Int(), r.Rect(), r.Double(), r.Double(), r.Bool(), r.NStr());
@@ -372,7 +369,7 @@ internal sealed class RemoteDocumentFiles(RemoteDesktop d) : IDocumentFiles
     public async ValueTask<DocumentWrites> WrittenAsync(int processId, IReadOnlyList<string> titles, TimeSpan since, Deadline deadline, CancellationToken ct = default)
     {
         var o = new WireOut().Int(processId).List(titles, (w, t) => w.Str(t)).Ms(since).Deadline(deadline);
-        var r = await d.CallAsync(Op.DocumentsWritten, o.ToArray(), deadline, ct).ConfigureAwait(false);
+        var r = await d.CallAsync(Op.DocumentsWritten, o, deadline, ct).ConfigureAwait(false);
         return r is null ? new([], false, "the computer helper did not answer") : new(r.List(x => new DocumentWrite(x.Str(), x.Ms())), r.Bool(), r.NStr(), r.Bool());
     }
 }
@@ -386,7 +383,7 @@ internal sealed class RemoteWindowSystem(RemoteDesktop d, WindowSystem system, I
     {
         var o = new WireOut().Str(route).Window(window).Int((int)request.Operation).Bool(request.Placement.HasValue);
         if (request.Placement is { } p) o.Rect(p);
-        var r = await d.CallAsync(Op.WindowRun, o.Deadline(deadline).ToArray(), deadline, ct).ConfigureAwait(false);
+        var r = await d.CallAsync(Op.WindowRun, o.Deadline(deadline), deadline, ct).ConfigureAwait(false);
         if (r is null) return WindowAttempt.Uncertain("the computer helper did not answer");
         var kind = (WindowAttemptKind)r.Int();
         var detail = r.NStr();
@@ -396,7 +393,7 @@ internal sealed class RemoteWindowSystem(RemoteDesktop d, WindowSystem system, I
 
     public async ValueTask<ClipboardRead> ReadClipboardAsync(string route, Deadline deadline, CancellationToken ct = default)
     {
-        var r = await d.CallAsync(Op.ClipboardRead, new WireOut().Str(route).Deadline(deadline).ToArray(), deadline, ct).ConfigureAwait(false);
+        var r = await d.CallAsync(Op.ClipboardRead, new WireOut().Str(route).Deadline(deadline), deadline, ct).ConfigureAwait(false);
         if (r is null) return ClipboardRead.Not(WindowAttempt.Uncertain("the computer helper did not answer"));
         var attempt = Attempt(r);
         return new ClipboardRead(attempt, r.Ev(x => x.Str()), r.Ev(x => x.Long()));
@@ -404,7 +401,7 @@ internal sealed class RemoteWindowSystem(RemoteDesktop d, WindowSystem system, I
 
     public async ValueTask<WindowAttempt> WriteClipboardAsync(string route, string text, Deadline deadline, CancellationToken ct = default)
     {
-        var r = await d.CallAsync(Op.ClipboardWrite, new WireOut().Str(route).Str(text).Deadline(deadline).ToArray(), deadline, ct).ConfigureAwait(false);
+        var r = await d.CallAsync(Op.ClipboardWrite, new WireOut().Str(route).Str(text).Deadline(deadline), deadline, ct).ConfigureAwait(false);
         return r is null ? WindowAttempt.Uncertain("the computer helper did not answer") : Attempt(r);
     }
 
@@ -418,7 +415,7 @@ internal sealed class RemoteWindowSystem(RemoteDesktop d, WindowSystem system, I
 
     public async ValueTask<WindowState> ReadAsync(WindowId window, Deadline deadline, CancellationToken ct = default)
     {
-        var r = await d.CallAsync(Op.WindowRead, new WireOut().Window(window).Deadline(deadline).ToArray(), deadline, ct).ConfigureAwait(false);
+        var r = await d.CallAsync(Op.WindowRead, new WireOut().Window(window).Deadline(deadline), deadline, ct).ConfigureAwait(false);
         if (r is null)
         {
             var u = "the computer helper did not answer";

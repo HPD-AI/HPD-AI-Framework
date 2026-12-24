@@ -1,4 +1,4 @@
-version = 17
+version = 18
 AccessibilityPlatform.Uia = 0
 AccessibilityPlatform.Atspi = 1
 AccessibilityPlatform.Ax = 2

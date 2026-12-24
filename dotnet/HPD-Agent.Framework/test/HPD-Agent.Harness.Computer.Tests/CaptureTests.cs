@@ -85,6 +85,31 @@ public class CaptureTests
         byte n = 0;
         var moving = await CaptureCore.SettleAsync(() => Evidence<RawFrame>.Known(Solid(8, 8, n++, 9, 9)), TimeSpan.FromMilliseconds(500), Deadline.After(TimeSpan.FromSeconds(5)), default);
         moving.Value.Quiescent.Should().BeFalse();
+        var one = Solid(8, 8, 0, 9, 9); // a backend fills one buffer again for every sample
+        var refilled = await CaptureCore.SettleAsync(() => { one.Bgra[0]++; return Evidence<RawFrame>.Known(one); }, TimeSpan.FromMilliseconds(500), Deadline.After(TimeSpan.FromSeconds(5)), default);
+        refilled.Value.Quiescent.Should().BeFalse();
+    }
+
+    /// <summary>Scaling works inside the frame's own buffer, so every size is checked against the plain mean of each block.</summary>
+    [Theory]
+    [InlineData(1280, 1024, 960, 768), InlineData(97, 61, 96, 60), InlineData(50, 40, 7, 3), InlineData(33, 9, 33, 4), InlineData(5, 5, 1, 1)]
+    public void Scaling_gives_the_mean_of_each_block(int width, int height, int w, int h)
+    {
+        var px = new byte[width * height * 4];
+        new Random(3).NextBytes(px);
+        var expected = new byte[w * h * 4];
+        for (var y = 0; y < h; y++)
+            for (var x = 0; x < w; x++)
+                for (var c = 0; c < 4; c++)
+                {
+                    int sum = 0, n = 0;
+                    for (var sy = y * height / h; sy < Math.Max(y * height / h + 1, (y + 1) * height / h); sy++)
+                        for (var sx = x * width / w; sx < Math.Max(x * width / w + 1, (x + 1) * width / w); sx++, n++) sum += px[(sy * width + sx) * 4 + c];
+                    expected[(y * w + x) * 4 + c] = (byte)(sum / n);
+                }
+        var scaled = CaptureCore.Resize(new RawFrame(width, height, px), w, h);
+        (scaled.Width, scaled.Height).Should().Be((w, h));
+        scaled.Bgra.AsSpan(0, expected.Length).SequenceEqual(expected).Should().BeTrue();
     }
 
     [Theory]
