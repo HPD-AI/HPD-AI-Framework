@@ -1103,7 +1103,7 @@ text:
     read_format:
       returns: pieces
       uia:   []
-      atspi: [{ interface: Text, call: GetAttributeRun, note: "with the defaults, so a run's own formatting is whole" }]
+      atspi: [{ interface: Text, call: GetAttributeRun, note: "with the defaults, so a run's own formatting is whole. A slide's paragraph in LibreOffice counts its bullet or number, which its text leaves out: the look and the place asked at n are those of character n less the mark's length, while a run's ends count the text alone (live, O180). The mark is told by its place: its characters share one box, lower than the line and apart from the first letter" }]
       ax:    []
       note: "Runs of equal formatting, in the terms of text.formats. An empty text gives one run of no length: the look of what is typed next. Not on UIA (GetAttributeValue by TextUnit_Format) and AX (AXAttributedStringForRange) yet."
   # What a text looks like, in canonical terms. attribute: the native names tried in order (the first that is there

@@ -26,6 +26,9 @@ public static class TextFormats
         return formats;
     }
 
+    /// <summary>The format of a paragraph with a bullet or a number that the app keeps out of its text: only how long it is can be told.</summary>
+    internal static string ListMark(int characters) => $"bullet/number ({characters} character{(characters == 1 ? "" : "s")})";
+
     private static bool Holds(TextFormatRule rule, string value)
     {
         if (rule.In.Contains(value, StringComparer.OrdinalIgnoreCase)) return true;

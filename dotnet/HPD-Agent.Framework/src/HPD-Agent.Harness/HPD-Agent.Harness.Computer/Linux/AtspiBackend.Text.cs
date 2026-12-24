@@ -67,6 +67,22 @@ public sealed partial class AtspiBackend
                     var end = ranges.Value.Max(r => r.Item2);
                     return Evidence<TextAnswer>.Known(new TextAnswer(Start: start, Length: end - start));
                 }
+                case "GetRangeExtents" when target.Length <= 300 && await ListMarkAsync(t, f, deadline, cancellationToken).ConfigureAwait(false) is > 0 and var mark:
+                {
+                    Rect? all = null; // letter by letter: a range that ends past the text's own length is refused
+                    for (var i = target.Start; i < target.Start + target.Length; i++)
+                    {
+                        var index = i + mark;
+                        var e = await AtspiCall.Run(() => t.GetCharacterExtentsAsync(index, space.Coordinates), deadline, cancellationToken).ConfigureAwait(false);
+                        if (!e.IsKnown) return e.IsAbsent ? Evidence<TextAnswer>.Absent(e.Reason) : Evidence<TextAnswer>.Unknown(e.Reason);
+                        if (e.Value is not { Item3: > 0, Item4: > 0 }) continue;
+                        var box = space.ToScreen(e.Value);
+                        if (all is not { } so) { all = box; continue; }
+                        double x = Math.Min(so.X, box.X), y = Math.Min(so.Y, box.Y);
+                        all = new Rect(x, y, Math.Max(so.X + so.Width, box.X + box.Width) - x, Math.Max(so.Y + so.Height, box.Y + box.Height) - y);
+                    }
+                    return all is null ? Evidence<TextAnswer>.Unknown("the app gives these letters no place") : Evidence<TextAnswer>.Known(new TextAnswer(Start: target.Start, Length: target.Length, Bounds: all));
+                }
                 case "GetRangeExtents":
                     return await Run(() => t.GetRangeExtentsAsync(target.Start, target.Start + target.Length, space.Coordinates), e => new TextAnswer(Start: target.Start, Length: target.Length, Bounds: space.ToScreen(e))).ConfigureAwait(false);
                 case "GetOffsetAtPoint":
@@ -80,12 +96,13 @@ public sealed partial class AtspiBackend
                     var s = await AtspiCall.Run(() => t.GetTextAsync(target.Start, target.Start + target.Length), deadline, cancellationToken).ConfigureAwait(false);
                     if (!s.IsKnown) return s.IsAbsent ? Evidence<TextAnswer>.Absent(s.Reason) : Evidence<TextAnswer>.Unknown(s.Reason);
                     var pieces = new TextPlacer();
+                    var mark = await ListMarkAsync(t, f, deadline, cancellationToken).ConfigureAwait(false);
                     var at = target.Start;
                     foreach (var rune in s.Value!.EnumerateRunes())
                     {
                         var index = at++;
                         if (System.Text.Rune.IsWhiteSpace(rune)) { pieces.Space(rune.Value is '\n' or '\r'); continue; }
-                        var e = await AtspiCall.Run(() => t.GetCharacterExtentsAsync(index, space.Coordinates), deadline, cancellationToken).ConfigureAwait(false);
+                        var e = await AtspiCall.Run(() => t.GetCharacterExtentsAsync(index + mark, space.Coordinates), deadline, cancellationToken).ConfigureAwait(false);
                         if (!e.IsKnown) return e.IsAbsent ? Evidence<TextAnswer>.Absent(e.Reason) : Evidence<TextAnswer>.Unknown(e.Reason);
                         pieces.Add(index, rune.ToString(), space.ToScreen(e.Value));
                     }
@@ -97,6 +114,7 @@ public sealed partial class AtspiBackend
                     if (!s.IsKnown) return s.IsAbsent ? Evidence<TextAnswer>.Absent(s.Reason) : Evidence<TextAnswer>.Unknown(s.Reason);
                     var runs = new List<TextPiece>();
                     var end = target.Start + TextUnits.CodePoints(s.Value!);
+                    var mark = await ListMarkAsync(t, f, deadline, cancellationToken).ConfigureAwait(false);
                     // An empty text has a formatting too: what is typed into it gets that.
                     for (var i = target.Start; i < end || (i == target.Start && target.Length == 0);)
                     {
@@ -105,6 +123,19 @@ public sealed partial class AtspiBackend
                         var run = await AtspiCall.Run(() => t.GetAttributeRunAsync(index, true), deadline, cancellationToken).ConfigureAwait(false);
                         if (!run.IsKnown) return run.IsAbsent ? Evidence<TextAnswer>.Absent(run.Reason) : Evidence<TextAnswer>.Unknown(run.Reason);
                         var (attributes, _, stop) = run.Value;
+                        if (mark > 0)
+                        {
+                            // The run's ends count the text alone, its look is that of the character the mark pushed there.
+                            var own = await AtspiCall.Run(() => t.GetAttributeRunAsync(index + mark, true), deadline, cancellationToken).ConfigureAwait(false);
+                            if (!own.IsKnown) return own.IsAbsent ? Evidence<TextAnswer>.Absent(own.Reason) : Evidence<TextAnswer>.Unknown(own.Reason);
+                            stop = Math.Clamp(stop, Math.Min(i + 1, end), end);
+                            // Past the text's end the app answers with an empty run: how the last characters look cannot be asked.
+                            var past = own.Value.Item2 >= own.Value.Item3;
+                            runs.Add(new TextPiece(i, stop - i, TextUnits.Slice(s.Value!, i - target.Start, stop - i), Format: [TextFormats.ListMark(mark), .. past ? [] : TextFormats.Of(AccessibilityPlatform.Atspi, own.Value.Item1)]));
+                            if (stop == i) break;
+                            i = stop;
+                            continue;
+                        }
                         if (attributes.Count == 0 && i == target.Start) return Evidence<TextAnswer>.Absent("the text has no attributes");
                         stop = Math.Clamp(stop, Math.Min(i + 1, end), end); // an app can answer a run that ends where it starts
                         runs.Add(new TextPiece(i, stop - i, TextUnits.Slice(s.Value!, i - target.Start, stop - i), Format: TextFormats.Of(AccessibilityPlatform.Atspi, attributes)));
@@ -140,5 +171,35 @@ public sealed partial class AtspiBackend
                 return ok.Value ? Evidence<TextAnswer>.Known(new TextAnswer(Route: name)) : Evidence<TextAnswer>.Absent($"{name} returned false");
             }
         });
+    }
+
+    /// <summary>
+    /// How many characters the bullet or number before a paragraph takes; 0 for none. LibreOffice's slides leave it out of the
+    /// text and say nothing of it, yet count it when asked for a character's look or place: the first answers are the mark's.
+    /// It shows in the places: the mark's characters all answer with the mark's own box, which is not as high as the line and
+    /// stands apart from the letter after it.
+    /// </summary>
+    private static async Task<int> ListMarkAsync(Text t, AtspiNodeFacts f, Deadline d, CancellationToken ct)
+    {
+        const int Longest = 8; // "(viii) "
+        if (f.NativeRole != "PARAGRAPH") return 0;
+        async Task<(int X, int Y, int Width, int Height)?> BoxAsync(int i) =>
+            await AtspiCall.Run(() => t.GetCharacterExtentsAsync(i, AtspiSpace.Screen.Coordinates), d, ct).ConfigureAwait(false) is { IsKnown: true, Value: var (x, y, w, h) } && w > 0 && h > 0 ? (x, y, w, h) : null;
+        if (await BoxAsync(0).ConfigureAwait(false) is not { } mark) return 0;
+        for (var i = 1; i <= Longest; i++)
+        {
+            if (await BoxAsync(i).ConfigureAwait(false) is not { } next) return 0;
+            if (next.X == mark.X && next.Width == mark.Width) continue;
+            return IsListMark(mark, next) ? i : 0;
+        }
+        return 0;
+    }
+
+    /// <summary>Whether the first box is a bullet or number and the other one the letter after it: on one line, the first not as high, and the two not joined as letters are.</summary>
+    internal static bool IsListMark((int X, int Y, int Width, int Height) mark, (int X, int Y, int Width, int Height) letter)
+    {
+        var line = letter.Height;
+        var apart = Math.Max(letter.X - (mark.X + mark.Width), mark.X - (letter.X + letter.Width)); // before it, or after it in a right-to-left text; below 0 they overlap
+        return mark.Y < letter.Y + line && letter.Y < mark.Y + line && mark.Height < line && Math.Abs(apart) > line / 10;
     }
 }
