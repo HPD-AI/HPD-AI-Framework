@@ -28,9 +28,9 @@ internal static class NowReader
 {
     private const int Around = 30, MaxItems = 5, MaxNeighbours = 20;
 
-    public static async Task<NowView?> ReadAsync(IAccessibilityBackend a11y, ObserveState state, Deadline deadline, CancellationToken ct, Func<WindowId, bool>? may = null)
+    public static async Task<NowView?> ReadAsync(IAccessibilityBackend a11y, ObserveState state, Deadline deadline, CancellationToken ct, Func<WindowId, bool>? may = null, Evidence<ObservedNode>? on = null)
     {
-        var focused = await a11y.FocusedAsync(deadline, ct).ConfigureAwait(false);
+        var focused = on ?? await a11y.FocusedAsync(deadline, ct).ConfigureAwait(false);
         if (!focused.IsKnown || focused.Value is not { } node || may?.Invoke(node.Identity.Window) == false) return null;
         var refs = state.Refs;
         var view = ComputerObserver.ElementOf(node, refs.Element(node.Identity), null);

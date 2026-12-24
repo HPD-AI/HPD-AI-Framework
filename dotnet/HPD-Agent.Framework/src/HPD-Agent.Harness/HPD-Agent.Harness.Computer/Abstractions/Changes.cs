@@ -126,7 +126,8 @@ public sealed class ChangeFeed
     /// (default <see cref="EventInfo.SettleQuiet"/>). A repaint or a signal is never proof of readiness;
     /// this only ends a wait early (spec events.rules).
     /// </summary>
-    public async Task<SettleResult> SettleAsync(DateTimeOffset since, Deadline deadline, TimeSpan? quiet = null, CancellationToken cancellationToken = default)
+    /// <param name="busyUntil">Quiet counts from here at the earliest: a change heard while input was still being sent says nothing of what its end does.</param>
+    public async Task<SettleResult> SettleAsync(DateTimeOffset since, Deadline deadline, TimeSpan? quiet = null, CancellationToken cancellationToken = default, DateTimeOffset? busyUntil = null)
     {
         var q = quiet ?? EventInfo.SettleQuiet;
         while (true)
@@ -137,7 +138,7 @@ public sealed class ChangeFeed
             var now = DateTimeOffset.UtcNow;
             if (last is { } l && l >= since)
             {
-                var quietFor = now - l;
+                var quietFor = now - (busyUntil is { } b && b > l ? b : l);
                 if (quietFor >= q) return SettleResult.Settled;
                 if (deadline.Expired) return SettleResult.StillChanging;
                 var wait = q - quietFor < deadline.Remaining ? q - quietFor : deadline.Remaining;

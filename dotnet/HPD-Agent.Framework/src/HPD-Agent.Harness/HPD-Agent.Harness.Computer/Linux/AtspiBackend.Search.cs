@@ -126,12 +126,20 @@ public sealed partial class AtspiBackend
     private async Task<(string Bus, ObjectPath Path)?> FocusedUnderAsync(string bus, ObjectPath window, Deadline d, CancellationToken ct)
     {
         (string, ObjectPath)? otherwise = null;
-        var stack = new Stack<(string Bus, ObjectPath Path)>([(bus, window)]);
+        var stack = new Stack<Look>([new(bus, window)]);
         for (var visited = 0; stack.Count > 0 && visited < 5000 && !d.Expired; visited++)
         {
-            var (b, p) = stack.Pop();
+            // The next elements are asked together and taken in the document's order.
+            var ahead = InFlight;
+            foreach (var next in stack)
+            {
+                if (ahead-- == 0) break;
+                next.Reading ??= AtspiCall.Run(new Accessible(_a11y, next.Bus, next.Path).GetStateAsync, d, ct);
+            }
+            var look = stack.Pop();
+            var (b, p) = (look.Bus, look.Path);
             var a = new Accessible(_a11y, b, p);
-            var states = (await AtspiCall.Run(a.GetStateAsync, d, ct).ConfigureAwait(false)).Map(AtspiStates.Of);
+            var states = (await look.Reading!.ConfigureAwait(false)).Map(AtspiStates.Of);
             if (!states.IsKnown || (visited > 0 && !states.Value.Contains("SHOWING"))) continue;
             if (visited > 0 && states.Value.Contains("FOCUSED"))
             {
@@ -144,9 +152,15 @@ public sealed partial class AtspiBackend
             if (states.Value.Contains("MANAGES_DESCENDANTS")) continue;
             var children = await AtspiCall.Run(a.GetChildrenAsync, d, ct).ConfigureAwait(false);
             if (!children.IsKnown) continue;
-            for (var i = children.Value!.Length - 1; i >= 0; i--) stack.Push((children.Value[i].Item1, children.Value[i].Item2));
+            for (var i = children.Value!.Length - 1; i >= 0; i--) stack.Push(new(children.Value[i].Item1, children.Value[i].Item2));
         }
         return otherwise;
+    }
+
+    /// <summary>An element of that search still to be looked at, and its states once they are asked for.</summary>
+    private sealed record Look(string Bus, ObjectPath Path)
+    {
+        public Task<Evidence<uint[]>>? Reading { get; set; }
     }
 
     /// <summary>The element as a node in its window, when it still reports FOCUSED.</summary>

@@ -384,6 +384,8 @@ internal static class ActRunner
             _heard = _feed?.Count ?? 0;
             // Nothing is sent yet, so the two reads do not wait for each other.
             var formats = request.Changes ? LookAtFormatsAsync(ct) : Task.CompletedTask;
+            if (planned is [{ Step: ActClick { Target: { } first, Text: null or "" } }, ..] && _refs.TryElement(first, out var aim))
+                _around = (aim.Window, host.A11y.ReadTreeAsync(aim.Window, new TreeQuery(), deadline, CancellationToken.None).AsTask());
             var before = await host.A11y.ListWindowsAsync(deadline, ct).ConfigureAwait(false);
             await formats.ConfigureAwait(false);
             foreach (var w0 in before.Windows) _apps[w0.Id] = w0.App.IsKnown ? w0.App.Value : null;
@@ -417,7 +419,7 @@ internal static class ActRunner
                 if (run.Window is { } w) { _touched.Add(w); }
                 var o = run.Outcome;
                 if (run.Window is { } changed && o.Delivery != Delivery.NotDelivered && o.Effect == ActionEffect.Confirmed) _changed.Add(changed);
-                _focus = null; // known for the first step only
+                (_focus, _around) = (null, null); // known for the first step only
                 if (o.Delivery != Delivery.NotDelivered)
                 {
                     emitted = true;
@@ -452,6 +454,7 @@ internal static class ActRunner
             IReadOnlyList<ElementView>? surfaces;
             IReadOnlyList<FormatChange>? formatting;
             bool moved;
+            (Task<Evidence<ObservedNode>> On, long Heard)? keyboard = null;
             for (var again = false; ; again = true)
             {
                 if (_pending.Count > 0) await ResolveCommitsAsync(results, ct).ConfigureAwait(false);
@@ -459,6 +462,7 @@ internal static class ActRunner
                 var still = emitted ? _feed?.NextAsync(StillQuiet, ct) : null;
                 // Read while the windows are listed: in most calls no window opens or closes.
                 var ahead = request.Changes ? ReadAhead(ct) : [];
+                keyboard = request.Changes && heard is { } by ? (host.A11y.FocusedAsync(Deadline.After(TimeSpan.FromSeconds(1)), ct).AsTask(), by) : null;
                 var runs = emitted ? Task.WhenAll(_formats.Select(f => FormatAsync(f.Element, ct))) : null;
                 after = await host.A11y.ListWindowsAsync(deadline.Expired ? Deadline.After(TimeSpan.FromSeconds(2)) : deadline, ct).ConfigureAwait(false);
                 if (still is not null && !again)
@@ -491,7 +495,9 @@ internal static class ActRunner
                     results[final.Index] = unproven with { Warning = $"Nothing that can be read changed after it. It may still have happened (some apps show it only after the next input), and sending it again could do it twice: see now, or read the element. {unproven.Warning}".Trim() };
             }
             // The batch is done, so an app that does not answer this in time costs only the line.
-            var now = request.Changes ? await NowReader.ReadAsync(host.A11y, host.Observed, Deadline.After(TimeSpan.FromSeconds(1)), ct).ConfigureAwait(false) : null;
+            var on = keyboard is { } asked ? await asked.On.ConfigureAwait(false) : default(Evidence<ObservedNode>?);
+            if (on is { IsKnown: false } || keyboard?.Heard != _feed?.Count) on = null; // it may have moved since
+            var now = request.Changes ? await NowReader.ReadAsync(host.A11y, host.Observed, Deadline.After(TimeSpan.FromSeconds(1)), ct, on: on).ConfigureAwait(false) : null;
             if (now is not null) host.Observed.Told.Now = now.ToString();
             return new ActResult
             {
@@ -516,6 +522,8 @@ internal static class ActRunner
         private long _heard;
         /// <summary>What had the keyboard before the first step, and how much had been heard when that was asked.</summary>
         private (Evidence<ObservedNode> On, long Heard)? _focus;
+        /// <summary>The window the first step clicks in, read while the rest is prepared.</summary>
+        private (WindowId Window, Task<ObservedTree> Tree)? _around;
         /// <summary>When the last input had been sent.</summary>
         private DateTimeOffset _sent;
         /// <summary>The window that stopped the batch: opened, for the model, whenever that was.</summary>
@@ -1071,6 +1079,8 @@ internal static class ActRunner
             var id = element.Identity;
             Rect? box = null;
             var whole = false;
+            // Of the picture only where the window stands is used, so it is taken while the place in it is looked for.
+            var picture = on is null ? ShootAsync(id.Window) : null;
             if (text is { Length: > 0 })
             {
                 await host.A11y.PerformAsync(element, new AccessibleActionRequest(AccessibleAction.ScrollIntoView), deadline, CancellationToken.None).ConfigureAwait(false);
@@ -1112,16 +1122,18 @@ internal static class ActRunner
                 Spot.End => r.X + r.Width - Math.Min(1, r.Width / 4),
                 _ => r.X + r.Width / 2,
             }, r.Y + r.Height / 2) : default;
-            if (await OnCaptureAsync(id.Window, x, y, on).ConfigureAwait(false) is { } point) return (point, null);
+            if (await OnCaptureAsync(x, y, on, picture).ConfigureAwait(false) is { } point) return (point, null);
             return (null, Outcome.Refused(RefusalCode.CaptureUnavailable, Route, $"{_refs.Element(id)} is not in view in its window, or the window could not be captured to place the pointer in it; nothing more sent."));
         }
 
-        /// <summary>A desktop point as a point of a capture of the window: a new one, or the one given.</summary>
-        private async Task<ScreenPoint?> OnCaptureAsync(WindowId window, double x, double y, string? on = null)
+        private async Task<CapturedImage?> ShootAsync(WindowId window) =>
+            (await host.Capture!.CaptureAsync(new CaptureTarget(CaptureTargetKind.Window, window), TimeSpan.Zero, deadline, CancellationToken.None).ConfigureAwait(false)).Image;
+
+        /// <summary>A desktop point as a point of a capture of its window: the picture being taken, or the last one, when it is the one named.</summary>
+        private async Task<ScreenPoint?> OnCaptureAsync(double x, double y, string? on, Task<CapturedImage?>? picture)
         {
             if (on is not null && _shot?.CaptureId != on) return null;
-            if (on is null)
-                _shot = (await host.Capture!.CaptureAsync(new CaptureTarget(CaptureTargetKind.Window, window), TimeSpan.Zero, deadline, CancellationToken.None).ConfigureAwait(false)).Image;
+            if (picture is not null) _shot = await picture.ConfigureAwait(false);
             if (_shot is not { } image) return null;
             var native = image.NativeBounds;
             if (x < native.X || y < native.Y || x >= native.X + native.Width || y >= native.Y + native.Height) return null;
@@ -1135,7 +1147,9 @@ internal static class ActRunner
         /// </summary>
         private async Task<((double X, double Y)? Point, string Why)> ShownAsync(ElementIdentity id)
         {
-            var nodes = (await host.A11y.ReadTreeAsync(id.Window, new TreeQuery(), deadline, CancellationToken.None).ConfigureAwait(false)).Nodes;
+            var begun = _around is { } around && around.Window == id.Window ? around.Tree : null;
+            _around = null; // once: what is asked again was scrolled
+            var nodes = (await (begun ?? host.A11y.ReadTreeAsync(id.Window, new TreeQuery(), deadline, CancellationToken.None).AsTask()).ConfigureAwait(false)).Nodes;
             var at = Enumerable.Range(0, nodes.Count).FirstOrDefault(i => nodes[i].Identity.Key == id.Key, -1);
             // A table's cells are not all in the tree.
             var own = at >= 0 ? nodes[at] : await Choices.NodeAsync(host.A11y, id, deadline, CancellationToken.None).ConfigureAwait(false);
@@ -1370,7 +1384,7 @@ internal static class ActRunner
             if (at < 0 || !roles.Contains(nodes[at].Role.Role) || !Shown(nodes[at])) return null;
             var box = nodes[at].Bounds.Value;
             double x = box.X + box.Width / 2, y = box.Y + box.Height / 2;
-            if (Shared(nodes, at, x, y) || await OnCaptureAsync(id.Window, x, y).ConfigureAwait(false) is not { } point) return null;
+            if (Shared(nodes, at, x, y) || await OnCaptureAsync(x, y, null, ShootAsync(id.Window)).ConfigureAwait(false) is not { } point) return null;
             return await host.Input.SendAsync(new ClickInput(point), id.Window, host.Settings.Allowed, deadline, CancellationToken.None).ConfigureAwait(false);
         }
 
@@ -1502,8 +1516,8 @@ internal static class ActRunner
         {
             if (_feed is null) { await Task.Delay(LateChange, ct).ConfigureAwait(false); return false; }
             var speaks = _looked!.Windows.Any(w => _touched.Contains(w.Id) && _feed.LastFrom(w.ProcessId) is not null);
-            var heard = await _feed.SettleAsync(host.State.LastInput, Deadline.After(speaks ? FirstChange : LateChange), Quiet, ct).ConfigureAwait(false);
-            if (heard == SettleResult.StillChanging) await _feed.SettleAsync(host.State.LastInput, Deadline.After(SettleLimit), Quiet, ct).ConfigureAwait(false);
+            var heard = await _feed.SettleAsync(host.State.LastInput, Deadline.After(speaks ? FirstChange : LateChange), Quiet, ct, _sent).ConfigureAwait(false);
+            if (heard == SettleResult.StillChanging) await _feed.SettleAsync(host.State.LastInput, Deadline.After(SettleLimit), Quiet, ct, _sent).ConfigureAwait(false);
             return heard != SettleResult.NoChange;
         }
 

@@ -33,6 +33,7 @@ public sealed partial class AtspiBackend
             var answer = await AtspiCall.Run(() => _daemon.GetConnectionUnixProcessIDAsync(s), Deadline.After(TimeSpan.FromSeconds(2)), default).ConfigureAwait(false);
             return answer.IsKnown ? (int?)answer.Value : null;
         }));
+        var births = new Births();
         var registry = new Registry(_a11y, RegistryBus, RegistryPath);
         var registered = new List<string>();
         var matches = new List<IDisposable>();
@@ -58,10 +59,10 @@ public sealed partial class AtspiBackend
                 var rule = new MatchRule { Type = MessageType.Signal, Interface = iface, Member = member, Sender = appBus };
                 var kindsForSignal = forKinds.ToArray();
                 var match = await _a11y.AddMatchAsync(rule,
-                    member == "Announcement" ? ReadAnnouncement : static (Message m, object? _) => (m.SenderAsString ?? "", null),
+                    member == "Announcement" ? ReadAnnouncement : (Message m, object? _) => births.Is(m) ? ("", null) : (m.SenderAsString ?? "", null),
                     (Notification<(string Sender, string? Text)> n) =>
                     {
-                        if (!n.HasValue) return; // completion or a reader error: not a change
+                        if (!n.HasValue || n.Value.Sender.Length == 0) return; // completion, a reader error or a birth: not a change
                         var now = DateTimeOffset.UtcNow;
                         var (sender, text) = n.Value;
                         var process = ProcessOf(sender);
@@ -83,6 +84,34 @@ public sealed partial class AtspiBackend
             throw;
         }
         return new Subscription(feed, listening, matches, registered, registry, appBus);
+    }
+
+    /// <summary>
+    /// Tells the signals of an accessible object that comes to be. Some toolkits make theirs when a reader first asks for them,
+    /// and each then says that it is not defunct and what its properties are: heard as changes, a window's own reading would
+    /// seem to change it. What is new on the screen is told by its parent as well.
+    /// </summary>
+    internal sealed class Births
+    {
+        private (string Sender, string Path) _last;
+
+        // Signals come one after another, in the order the app sent them.
+        public bool Is(Message m)
+        {
+            if (m.MemberAsString is not { } member || m.SenderAsString is not { } sender || m.PathAsString is not { } path) return false;
+            if (member != "StateChanged") return Follows(sender, path, member);
+            var body = m.GetBodyReader();
+            return Is(sender, path, body.ReadString(), body.ReadInt32());
+        }
+
+        internal bool Is(string sender, string path, string state, int on)
+        {
+            if (state != "defunct" || on != 0) return false;
+            _last = (sender, path);
+            return true;
+        }
+
+        internal bool Follows(string sender, string path, string member) => member == "PropertyChange" && _last == (sender, path);
     }
 
     /// <summary>An announcement's text is the signal's value (<c>detail, detail1, detail2, value, ...</c>).</summary>

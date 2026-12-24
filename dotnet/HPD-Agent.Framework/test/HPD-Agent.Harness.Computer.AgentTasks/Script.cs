@@ -6,7 +6,8 @@ namespace HPD.Agent.ToolHarness.Computer.AgentTasks;
 
 /// <summary>
 /// Runs written calls against the desktop, to repeat without a model what a model did. In a call, <c>@window:Budget</c> is the
-/// ref of the window whose title contains it, and <c>@capture</c> the last capture's id.
+/// ref of the window whose title contains it, <c>@element:paragraph = 'Main idea'</c> that of the first element whose line in
+/// the answers so far contains it, with double quotes for the single ones (refs differ from run to run), and <c>@capture</c> the last capture's id.
 /// Captures are saved beside the script.
 /// </summary>
 internal static partial class Script
@@ -16,10 +17,17 @@ internal static partial class Script
     [GeneratedRegex("@window:([^\"]*)")]
     private static partial Regex Window();
 
+    [GeneratedRegex("@element:([^\"]*)")]
+    private static partial Regex Element();
+
+    [GeneratedRegex(@"\be\d+\b")]
+    private static partial Regex Ref();
+
     public static async Task RunAsync(ComputerDesk desk, string path)
     {
         var capture = "";
         var shots = 0;
+        var lines = new List<string>();
         foreach (var line in (await File.ReadAllLinesAsync(path)).Where(l => l.Trim() is { Length: > 0 } t && t[0] != '#'))
         {
             var call = line.Replace("@capture", capture);
@@ -33,6 +41,7 @@ internal static partial class Script
                 }
                 call = Window().Replace(call, found ?? "no-such-window");
             }
+            call = Element().Replace(call, m => lines.FirstOrDefault(l => l.Contains(m.Groups[1].Value.Replace('\'', '"'), StringComparison.Ordinal) && Ref().IsMatch(l)) is { } shown ? Ref().Match(shown).Value : "no-such-element");
             Console.WriteLine($"-> {call}");
             using var document = JsonDocument.Parse(call);
             var (tool, request) = document.RootElement.EnumerateObject().Select(p => (p.Name, p.Value)).First();
@@ -57,7 +66,9 @@ internal static partial class Script
                 }
             }
             catch (Exception e) when (e is not InvalidDataException) { answer = $"{e.GetType().Name}: {e.Message}"; }
-            Console.WriteLine($"<- {clock.ElapsedMilliseconds} ms {answer.Replace("\\n", "\n").Replace("\\u0022", "\"")}\n");
+            var readable = answer.Replace("\\n", "\n").Replace("\\u0022", "\"");
+            lines.AddRange(readable.Split('\n'));
+            Console.WriteLine($"<- {clock.ElapsedMilliseconds} ms {readable}\n");
         }
     }
 }

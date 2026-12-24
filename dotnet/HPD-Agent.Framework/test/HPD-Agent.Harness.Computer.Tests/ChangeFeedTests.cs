@@ -49,6 +49,30 @@ public class ChangeFeedTests
     }
 
     [Fact]
+    public async Task Quiet_counts_from_when_the_input_was_all_sent()
+    {
+        var feed = new ChangeFeed();
+        var began = DateTimeOffset.UtcNow - TimeSpan.FromMilliseconds(200);
+        feed.Publish(Signal(began + TimeSpan.FromMilliseconds(20))); // what the first of two clicks did
+        var sent = DateTimeOffset.UtcNow;
+        (await feed.SettleAsync(began, Deadline.After(TimeSpan.FromSeconds(3)), TimeSpan.FromMilliseconds(100), busyUntil: sent)).Should().Be(SettleResult.Settled);
+        (DateTimeOffset.UtcNow - sent).Should().BeGreaterThanOrEqualTo(TimeSpan.FromMilliseconds(95));
+    }
+
+    [Fact]
+    public void An_object_made_because_a_reader_asked_is_no_change()
+    {
+        var births = new AtspiBackend.Births();
+        births.Is(":1.5", "/a/9", "defunct", 0).Should().BeTrue("it says that it exists");
+        births.Follows(":1.5", "/a/9", "PropertyChange").Should().BeTrue("and what its properties are");
+        births.Follows(":1.5", "/a/1", "ChildrenChanged").Should().BeFalse("its parent tells what is new on the screen");
+        births.Follows(":1.5", "/a/1", "PropertyChange").Should().BeFalse();
+        births.Follows(":1.6", "/a/9", "PropertyChange").Should().BeFalse("another app's object");
+        births.Is(":1.5", "/a/9", "defunct", 1).Should().BeFalse("it is gone");
+        births.Is(":1.5", "/a/9", "showing", 1).Should().BeFalse();
+    }
+
+    [Fact]
     public async Task Changes_that_never_stop_are_still_changing()
     {
         var feed = new ChangeFeed();
