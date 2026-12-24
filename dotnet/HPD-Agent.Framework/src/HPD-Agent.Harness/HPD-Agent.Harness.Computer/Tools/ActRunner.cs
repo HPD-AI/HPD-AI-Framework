@@ -445,7 +445,7 @@ internal static class ActRunner
             }
 
             // The app is still at work when an input returns: its dialog comes or goes a moment later.
-            emitted |= _clickedField | _endedEdit;
+            emitted |= _clickedField | _sentBefore;
             var reacted = emitted && await SettleAsync(ct).ConfigureAwait(false);
             if (_current is { } ended && !_assumed) host.Observed.WorkedIn = _refs.Window(ended);
             ActWindows windows;
@@ -1050,6 +1050,7 @@ internal static class ActRunner
             if (fail is not null) return fail;
             StepRun Ran(Outcome o) => new(o, ReadbackProof.None, _refs.Element(id!), id!.Window);
 
+            if (step is ActClick or ActDrag && await EndOtherEditAsync(step, id!, p.Kind).ConfigureAwait(false) is { } editing) return editing;
             LiveElement? drop = null;
             if (step is ActDrag { To: { } to } && (to.Target is not null || to.Cell is not null))
             {
@@ -1105,8 +1106,29 @@ internal static class ActRunner
             return false;
         }
 
-        /// <summary>A point in an element's text (or a piece of it), or where the element shows, on a new capture or on the one given.</summary>
+        /// <summary>
+        /// A point in an element's text (or a piece of it), or where the element shows, on a new capture or on the one given.
+        /// Found once more with the pointer there, the first time in a window: until then an app may not know its own place
+        /// (physical-vocabulary.yaml <c>act.arrive_first</c>).
+        /// </summary>
         private async Task<(ScreenPoint? Point, Outcome? Refused)> PointAsync(LiveElement element, string? text, Spot spot, CancellationToken ct, string? on = null)
+        {
+            var found = await FindPointAsync(element, text, spot, ct, on).ConfigureAwait(false);
+            return on is null && found.Point is { } point && await ArriveAsync(point, element.Identity.Window).ConfigureAwait(false)
+                ? await FindPointAsync(element, text, spot, ct).ConfigureAwait(false) : found;
+        }
+
+        /// <summary>Brings the pointer to a point of the last capture, the first time in its window where the window now stands. True when it went: places are read again.</summary>
+        private async Task<bool> ArriveAsync(ScreenPoint point, WindowId window)
+        {
+            if (!ActRules.ArrivesFirst(host.A11y.Platform) || _shot is not { } shot || (host.State.Entered.TryGetValue(window, out var stood) && stood == shot.NativeBounds)) return false;
+            var arrived = await host.Input!.SendAsync(new HoverInput(point), window, host.Settings.Allowed, deadline, CancellationToken.None).ConfigureAwait(false);
+            if (arrived.Delivery == Delivery.NotDelivered) return false;
+            host.State.Entered[window] = shot.NativeBounds;
+            return _sentBefore = true;
+        }
+
+        private async Task<(ScreenPoint? Point, Outcome? Refused)> FindPointAsync(LiveElement element, string? text, Spot spot, CancellationToken ct, string? on = null)
         {
             const string Route = "pointer";
             var id = element.Identity;
@@ -1403,7 +1425,7 @@ internal static class ActRunner
             {
                 var sent = await host.Input!.SendAsync(new KeyChordInput([], key) { Field = editor }, id.Window, host.Settings.Allowed, deadline, CancellationToken.None).ConfigureAwait(false);
                 if (sent.Delivery == Delivery.NotDelivered) return new(sent, Target: _refs.Element(id), Window: id.Window);
-                _endedEdit = true;
+                _sentBefore = true;
                 _touched.Add(id.Window);
                 var after = await LeavesAsync(editor, Readback.Window / times).ConfigureAwait(false);
                 if (!after.IsKnown || after.Value!.Identity.Key == editor.Key) continue;
@@ -1439,8 +1461,8 @@ internal static class ActRunner
             }
         }
 
-        /// <summary>A cell's edit was ended for a step on a cell: input was sent, whatever became of the step.</summary>
-        private bool _endedEdit;
+        /// <summary>A cell's edit was ended for a step on another, or the pointer was brought into the window: input was sent, whatever became of the step.</summary>
+        private bool _sentBefore;
 
         /// <summary>A field was clicked for its keyboard: input was sent, whatever became of the step.</summary>
         private bool _clickedField;
@@ -1490,6 +1512,7 @@ internal static class ActRunner
             var box = nodes[at].Bounds.Value;
             double x = box.X + box.Width / 2, y = box.Y + box.Height / 2;
             if (Shared(nodes, at, x, y) || await OnCaptureAsync(x, y, null, ShootAsync(id.Window)).ConfigureAwait(false) is not { } point) return null;
+            if (await ArriveAsync(point, id.Window).ConfigureAwait(false)) return await ClickInItAsync(id, roles).ConfigureAwait(false);
             return await host.Input.SendAsync(new ClickInput(point), id.Window, host.Settings.Allowed, deadline, CancellationToken.None).ConfigureAwait(false);
         }
 

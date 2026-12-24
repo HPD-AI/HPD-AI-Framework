@@ -32,6 +32,9 @@ internal sealed class ActState
     /// </summary>
     public WindowId? Clicked { get; set; }
 
+    /// <summary>Where each window stood when the pointer was last brought into it (physical-vocabulary.yaml <c>act.arrive_first</c>).</summary>
+    public Dictionary<WindowId, Rect> Entered { get; } = [];
+
     /// <summary>The cell editor text was last typed into: a step on another cell ends that edit first.</summary>
     public CellEdit? Editing { get; set; }
 

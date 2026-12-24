@@ -81,7 +81,7 @@ public sealed class ActRunnerTests
         var r = await Run(host, null, "w1", new ActCheck { Target = "e4" });
         r.Ok.Should().BeTrue(r.Error?.Message);
         r.Steps[0].Effect.Should().Be("confirmed");
-        desk.Sent.Should().ContainSingle().Which.Should().StartWith("click:17.25,2.25/");
+        desk.Sent.Should().HaveCount(2, "the pointer arrives, then clicks").And.Subject.Last().Should().StartWith("click:17.25,2.25/");
 
         desk.OnClick = null;
         (await Run(host, null, "w1", new ActToggle { Target = "e4" })).Steps[0].Effect.Should().Be("suspected_noop", "the click turned nothing over");
@@ -97,10 +97,40 @@ public sealed class ActRunnerTests
             new ActDrag { Target = "e4", To = new ActDragEnd { Dx = 20 } }, new ActDrag { Target = "e4", To = new ActDragEnd { Target = "e2" } });
         r.Ok.Should().BeTrue(string.Join("; ", r.Steps.Select(s => s.Error?.Message ?? s.Effect)));
         r.Steps[0].Target.Should().Be("e4");
-        desk.Sent.Should().HaveCount(5);
-        desk.Sent[0].Should().StartWith("click:17.25,2.25/");
+        desk.Sent.Should().HaveCount(6, "the pointer is brought into the window once");
+        desk.Sent[0].Should().Be($"HoverInput@{Desk.Main.Value}");
+        desk.Sent[1].Should().StartWith("click:17.25,2.25/");
         (await Run(host, null, "w1", new ActDrag { Target = "e4", To = new ActDragEnd { Dx = 5000 } })).Steps[0].Error!.Message.Should().Contain("outside its window");
-        desk.Sent.Should().HaveCount(5);
+        desk.Sent.Should().HaveCount(6);
+    }
+
+    [Fact]
+    public async Task An_app_that_learns_where_it_is_from_the_pointer_is_clicked_where_it_really_is()
+    {
+        var (desk, start) = await StartAsync();
+        var host = start with { Capture = new Ledgered { Image = new Rect(0, 0, 400, 200) } };
+        desk.OnHover = () => { lock (desk.Nodes) desk.Nodes[3] = desk.Nodes[3] with { Bounds = Evidence<Rect>.Known(desk.Nodes[3].Bounds.Value with { Y = desk.Nodes[3].Bounds.Value.Y + 25 }) }; desk.OnHover = null; };
+        (await Run(host, null, "w1", new ActClick { Target = "e4" })).Ok.Should().BeTrue();
+        desk.Sent[1].Should().StartWith("click:17.25,14.75/", "25 px down, in an image half as high");
+        await Run(host, null, "w1", new ActClick { Target = "e4" });
+        desk.Sent.Should().HaveCount(3, "it knows its place from then on");
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_click_on_another_cell_ends_an_open_formula_first(bool refuses)
+    {
+        var (desk, start) = await StartAsync(d => { d.CellAt = (13, 1); d.NextCell = (13, 2); d.KeepsEditing = refuses; d.Values["cell"] = d.Values["next"] = ""; });
+        var host = start with { Capture = new Ledgered { Image = new Rect(0, 0, 400, 200) } };
+
+        var r = await Run(host, null, "w1", new ActType { Cell = At(1), Text = "=SUM(B2:B11)" }, new ActClick { Cell = At(2) });
+
+        desk.Sent.Should().Contain("keys:enter@editor");
+        r.Ok.Should().Be(!refuses, r.Error?.Message);
+        desk.Sent.Any(s => s.StartsWith("click:", StringComparison.Ordinal)).Should().Be(!refuses);
+        if (refuses) r.Steps[1].Error!.Message.Should().Contain("still being edited");
+        else desk.Values["cell"].Should().Be("=SUM(B2:B11)");
     }
 
     [Theory]
@@ -125,7 +155,7 @@ public sealed class ActRunnerTests
             if (!keeps) _ = Task.Delay(150).ContinueWith(_ => desk.Focus = opened);
         };
         var step = (await Run(host, null, "w1", new ActClick { Target = "e4", Count = 2 })).Steps[0];
-        desk.Sent.Should().HaveCount(clicks);
+        desk.Sent.Count(s => s.StartsWith("click:", StringComparison.Ordinal)).Should().Be(clicks);
         (step.Warning is not null).Should().Be(clicks == 2);
         sent = 0;
         desk.Sent.Clear();
@@ -838,6 +868,18 @@ public sealed class ActRunnerTests
         result.Changes.Should().BeNull();
     }
 
+    [Theory]
+    [InlineData("=SUM(B2:B11)", false)]
+    [InlineData("Total", true)]
+    public async Task Cells_that_an_open_formula_hides_are_not_called_empty(string open, bool ok)
+    {
+        var (desk, host) = await StartAsync(d => { d.CellAt = (0, 0); d.Values["cell"] = ""; });
+        desk.OpenEditor(open);
+        var r = await ComputerObserver.RunAsync(desk, host.Observed, new ObserveTable("e2", "cells", Rows: 1, Columns: 1), Options, default, host.State);
+        r.Ok.Should().Be(ok);
+        if (!ok) r.Error!.Message.Should().Contain("a formula is being edited");
+    }
+
     [Fact]
     public async Task Observe_wait_reads_only_and_says_whether_it_was_satisfied()
     {
@@ -938,7 +980,7 @@ public sealed class ActRunnerTests
         public readonly List<string> Performed = [], Sent = [];
         public ObservedNode? Focus;
         public Func<string, string>? Transform;
-        public Action? OnPerform, OnClick;
+        public Action? OnPerform, OnClick, OnHover;
         public Func<bool>? OnList;
         public bool SignalOnPerform;
         public string App = "Editor", MainTitle = "Report - Editor";
@@ -1101,6 +1143,7 @@ public sealed class ActRunnerTests
                     break;
                 case HoverInput or ScrollInput:
                     Sent.Add($"{request.GetType().Name}@{target?.Value}");
+                    if (request is HoverInput) OnHover?.Invoke();
                     break;
                 case KeyChordInput { Modifiers: [Modifier.Shift] } k when Sheet is { } sheet:
                     Sent.Add($"shift+{KeyInfo.Token(k.Key)}x{k.Taps}");

@@ -155,7 +155,7 @@ public sealed partial class AtspiBackend
 
     /// <summary>
     /// The first element under a window that says FOCUSED, among those showing: closed menus and other pages cannot have the
-    /// keyboard. A container that manages its descendants is asked itself, never its children.
+    /// keyboard. A container that manages its descendants is asked itself, never its children, but for a text document.
     /// </summary>
     private async Task<(string Bus, ObjectPath Path)?> FocusedUnderAsync(string bus, ObjectPath window, Deadline d, CancellationToken ct)
     {
@@ -183,7 +183,10 @@ public sealed partial class AtspiBackend
                 if (!states.Value.Contains("MANAGES_DESCENDANTS") && (!role.IsKnown || AtspiNumbers.RoleName(role.Value) != "PAGE_TAB")) return (b, p);
                 otherwise ??= (b, p);
             }
-            if (states.Value.Contains("MANAGES_DESCENDANTS")) continue;
+            // A text document manages its paragraphs too, and hands out only the ones on screen. After a jump to another page
+            // LibreOffice Writer does not say that focus moved, though the paragraph says it has it.
+            if (states.Value.Contains("MANAGES_DESCENDANTS")
+                && (await AtspiCall.Run(a.GetRoleAsync, d, ct).ConfigureAwait(false) is not { IsKnown: true, Value: var kind } || AtspiNumbers.RoleName(kind) != "DOCUMENT_TEXT")) continue;
             var children = await AtspiCall.Run(a.GetChildrenAsync, d, ct).ConfigureAwait(false);
             if (!children.IsKnown) continue;
             for (var i = children.Value!.Length - 1; i >= 0; i--) stack.Push(new(children.Value[i].Item1, children.Value[i].Item2));

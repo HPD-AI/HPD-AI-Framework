@@ -742,10 +742,24 @@ internal static class ComputerObserver
         if (blank.Count > 0) left.Add(blank.Count == 1 ? $"{blank[0]}" : $"{blank[0]} to {blank[^1]}");
         if (read.Count > 0 && read.All(r => r.Cells.Count > 0 && r.Cells.All(c => c is null))) return ObserveResult.Fail("table_unknown", $"The cells could not be read ({unread}).");
         if (read.Count > 0) notes.Add($"act on a cell with cell, e.g. {{\"table\":\"{request.Ref}\",\"row\":{read[0].Row},\"column\":{column0}}}");
+        if (read.Count == 0 && await OpenFormulaAsync(a11y, element!.Identity.Window, deadline, ct).ConfigureAwait(false) is { } formula)
+            return ObserveResult.Fail("table_unknown", $"The cells could not be read: a formula is being edited ({refs.Element(formula)}), and until that ends the app shows every cell as empty.",
+                "End the edit first (keys Return keeps it, Escape drops it), then read the cells again.");
         if (left.Count > 0) notes.Add($"empty rows, not shown: {string.Join(", ", left)}");
         if (unread is not null) notes.Add($"null cells could not be read ({unread})");
         var shown = Formatted(new TextView("", 0, 0, null), looks);
         return new ObserveResult { Ok = true, Rows = read, Format = shown.Format, Formatting = shown.Formatting, Note = notes.Count > 0 ? string.Join("; ", notes) : null };
+    }
+
+    /// <summary>
+    /// The text that has the keyboard in this window, when it is a formula: with one open, a spreadsheet can hand out all of its
+    /// cells without their text (LibreOffice Calc does).
+    /// </summary>
+    private static async Task<ElementIdentity?> OpenFormulaAsync(IAccessibilityBackend a11y, WindowId window, Deadline deadline, CancellationToken ct)
+    {
+        if (await a11y.FocusedAsync(deadline, ct).ConfigureAwait(false) is not { IsKnown: true, Value.Identity: var editor } || editor.Window != window || editor.IsWindowOnly) return null;
+        if (await a11y.ResolveAsync(editor, deadline, ct).ConfigureAwait(false) is not { IsKnown: true, Value: { } live }) return null;
+        return await Commits.ValueAsync(a11y, live, deadline, ct).ConfigureAwait(false) is { IsKnown: true, Value: { } text } && text.StartsWith('=') ? editor : null;
     }
 
     /// <summary>The longest run of empty rows between others that is shown row by row.</summary>

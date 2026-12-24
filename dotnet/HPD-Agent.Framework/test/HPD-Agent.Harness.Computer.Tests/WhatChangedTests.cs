@@ -202,13 +202,13 @@ public sealed class WhatChangedTests
         var (desk, host) = await FormAsync();
         var typed = await ActRunnerTests.Run(host, null, "w1", new ActType { Target = "e2", Text = "John" });
         typed.Ok.Should().BeTrue(typed.ToString());
-        desk.Sent.Should().HaveCount(2).And.HaveElementAt(1, "text@n2");
+        desk.Sent.Should().HaveCount(3, "the pointer arrives, clicks, and the text follows").And.HaveElementAt(2, "text@n2");
         // An app that needs a while to take its claim back.
         (desk, host) = await FormAsync();
         var react = desk.OnClick!;
         desk.OnClick = () => _ = Task.Delay(600).ContinueWith(_ => react());
         (await ActRunnerTests.Run(host, null, "w1", new ActType { Target = "e2", Text = "John" })).Ok.Should().BeTrue();
-        desk.Sent[0].Should().StartWith("click:40,25/", "the middle of the box, as an image point");
+        desk.Sent[1].Should().StartWith("click:40,25/", "the middle of the box, as an image point");
     }
 
     [Fact]
@@ -226,7 +226,7 @@ public sealed class WhatChangedTests
         var unmoved = await ActRunnerTests.Run(host, null, "w1", new ActType { Target = "e2", Text = "John" });
         unmoved.Steps[0].Error!.Code.Should().Be("focus_unproven");
         unmoved.InputEmitted.Should().BeTrue("the click was sent");
-        desk.Sent.Should().ContainSingle().Which.Should().StartWith("click:");
+        desk.Sent.Where(s => !s.StartsWith("Hover", StringComparison.Ordinal)).Should().ContainSingle().Which.Should().StartWith("click:");
     }
 
     [Fact]

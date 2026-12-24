@@ -100,6 +100,9 @@ internal sealed partial class Generator
         b.Append("    public static readonly Role[] OpenTextRoles = ").Append(Roles("open_text", "text")).AppendLine(";");
         b.Append("    public static readonly Role[] OpenTextBoxRoles = ").Append(Roles("open_text", "box")).AppendLine(";");
         b.Append("    public const int OpenTextAfterMs = ").Append(Int(open, "after_ms")).AppendLine(";");
+        b.AppendLine("    /// <summary>Whether apps here may only know where they are once the pointer is in their window: it goes there, and the place is read again, before the first press.</summary>");
+        b.Append("    public static bool ArrivesFirst(AccessibilityPlatform platform) => ")
+         .Append(string.Join(" || ", act.Map("arrive_first")!.List("platforms").Select(p => "platform == AccessibilityPlatform." + Pascal(p)))).AppendLine(";");
         b.Append("    public const int BetweenClicksMs = ").Append(Int(range, "between_clicks_ms")).AppendLine(";");
         b.AppendLine("    /// <summary>What a result shows of the changes in one window that was open before.</summary>");
         b.Append("    public const int ChangesMaxChars = ").Append(Int(act, "changes_max_chars")).AppendLine(";");
