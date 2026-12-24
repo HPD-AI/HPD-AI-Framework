@@ -34,6 +34,7 @@ public class CodecCoverageTests
         typeof(Clustering.ClusteringScoringTransform).Assembly,
         typeof(AnomalyDetection.IsolationForestParameters).Assembly,
         typeof(MulticlassClassification.ClassScoringTransform).Assembly,
+        typeof(Recommendation.RecommendationParameters).Assembly,
         typeof(SsaForecaster).Assembly,
         typeof(NetworkTransform).Assembly,
         typeof(LightGBM.TreeEnsembleParameters).Assembly,
@@ -121,6 +122,7 @@ public class CodecCoverageTests
             hpd.ml.neural-network
             hpd.ml.one-hot-encode
             hpd.ml.pca
+            hpd.ml.recommendation-scoring
             hpd.ml.regression-scoring
             hpd.ml.scan-adapter.iid-anomaly
             hpd.ml.scan-adapter.spectral-residual
@@ -142,8 +144,10 @@ public class CodecCoverageTests
             """
             hpd.ml.bin-parameters
             hpd.ml.clustering-parameters
+            hpd.ml.implicit-matrix-factorization-parameters
             hpd.ml.isolation-forest-parameters
             hpd.ml.linear-parameters
+            hpd.ml.matrix-factorization-parameters
             hpd.ml.mean-variance-parameters
             hpd.ml.min-max-parameters
             hpd.ml.missing-value-parameters

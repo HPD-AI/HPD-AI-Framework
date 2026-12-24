@@ -8,6 +8,7 @@ using HPD.ML.Core;
 using HPD.ML.NeuralNetworks;
 using HPD.ML.LightGBM;
 using HPD.ML.MulticlassClassification;
+using HPD.ML.Recommendation;
 using HPD.ML.Regression;
 using HPD.ML.Text;
 using HPD.ML.TimeSeries;
@@ -46,6 +47,11 @@ public class LearnerRoundTripTests
 
         Case("IsolationForest", new IsolationForestLearner("Inputs", new IsolationForestOptions { Seed = 1 })),
         Case("IsolationForest, one number", new IsolationForestLearner("X", new IsolationForestOptions { ExpectedShare = 0.05, Seed = 1 })),
+
+        // Colours as users and keys as items, and the other way round.
+        Case("MatrixFactorization", new MatrixFactorizationLearner("Colour", "Key", "Target", new() { Seed = 1 })),
+        Case("ImplicitMatrixFactorization", new ImplicitMatrixFactorizationLearner("Key", "Colour", "Count", new() { Seed = 1 })),
+        Case("ImplicitMatrixFactorization, no amounts", new ImplicitMatrixFactorizationLearner("Text", "Colour", null, new() { Seed = 1 })),
 
         Case("SsaSpike", new SsaAnomalyLearner("X", new SsaAnomalyOptions
         {

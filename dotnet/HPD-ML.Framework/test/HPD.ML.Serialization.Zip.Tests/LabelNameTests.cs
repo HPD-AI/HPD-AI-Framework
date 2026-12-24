@@ -5,6 +5,7 @@ using HPD.ML.BinaryClassification;
 using HPD.ML.Core;
 using HPD.ML.LightGBM;
 using HPD.ML.MulticlassClassification;
+using HPD.ML.Recommendation;
 using HPD.ML.Regression;
 
 /// <summary>
@@ -25,6 +26,8 @@ public class LabelNameTests
         ["PoissonRegression"] = label => new PoissonRegressionLearner(label, "Inputs"),
         ["MulticlassLogisticRegression"] = label => new MulticlassLogisticRegressionLearner(label, "Inputs"),
         ["NaiveBayes"] = label => new NaiveBayesLearner(label, "Inputs"),
+        ["MatrixFactorization"] = label => new MatrixFactorizationLearner("Who", "What", label),
+        ["ImplicitMatrixFactorization"] = label => new ImplicitMatrixFactorizationLearner("Who", "What", label),
         ["LightGbm, regression"] = label => new LightGbmLearner(label, "Inputs"),
         ["LightGbm, yes or no"] = label => new LightGbmLearner(label, "Inputs", new() { Objective = LightGbmObjective.Binary }),
         ["LightGbm, classes"] = label => new LightGbmLearner(label, "Inputs", new() { Objective = LightGbmObjective.Multiclass, NumberOfClasses = 3 }),
@@ -36,7 +39,7 @@ public class LabelNameTests
     public void EveryLearnerOfThesePackagesIsChecked()
         => Assert.Equal(
             CodecCoverageTests.Implementations<ILearner>()
-                .Where(t => t.Namespace is "HPD.ML.BinaryClassification" or "HPD.ML.Regression" or "HPD.ML.LightGBM" or "HPD.ML.MulticlassClassification")
+                .Where(t => t.Namespace is "HPD.ML.BinaryClassification" or "HPD.ML.Regression" or "HPD.ML.LightGBM" or "HPD.ML.MulticlassClassification" or "HPD.ML.Recommendation")
                 .Select(t => t.Name).Order(),
             Learners.Values.Select(create => create("Y").GetType().Name).Distinct().Order());
 

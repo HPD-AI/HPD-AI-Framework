@@ -9,6 +9,7 @@ using HPD.ML.Images;
 using HPD.ML.LightGBM;
 using HPD.ML.MulticlassClassification;
 using HPD.ML.NeuralNetworks;
+using HPD.ML.Recommendation;
 using HPD.ML.Regression;
 using HPD.ML.Text;
 using HPD.ML.TimeSeries;
@@ -51,6 +52,9 @@ public class RequiredColumnsTests
         (new KMeansLearner("Inputs"), [("Inputs", "Text")]),
         (new MiniBatchKMeansLearner("Inputs"), [("Inputs", "Text")]),
         (new IsolationForestLearner("Inputs"), [("Inputs", "Text")]),
+        (new MatrixFactorizationLearner("Colour", "Key", "Target"), [("Colour", "X"), ("Key", "X"), ("Target", "Text")]),
+        (new ImplicitMatrixFactorizationLearner("Colour", "Key"), [("Colour", "Inputs"), ("Key", "IsPositive")]),
+        (new ImplicitMatrixFactorizationLearner("Colour", "Key", "Count"), [("Colour", "X"), ("Key", "X"), ("Count", "Text")]),
         (new LightGbmLearner("Target", "Inputs"), [("Inputs", "Text"), ("Target", "Text")]),
         (new LightGbmLearner("Target", "Inputs", new LightGbmOptions { Objective = LightGbmObjective.Ranking }),
             [("Inputs", "Text"), ("Target", "Text"), ("GroupId", null)]),
