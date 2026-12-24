@@ -283,7 +283,8 @@ public sealed partial class AtspiBackend : IAccessibilityBackend, IAccessibility
         }
         else
         {
-            if (query.MaxNodes >= BulkFrom && !(_bulkTooBig.TryGetValue(bus, out var since) && System.Environment.TickCount64 - since < BulkAgain))
+            if (query.MaxNodes >= BulkFrom && !(_bulkTooBig.TryGetValue(bus, out var since) && System.Environment.TickCount64 - since < BulkAgain)
+                && await _places.ToolkitAsync(bus, deadline, cancellationToken).ConfigureAwait(false) != BulkCrashes)
             {
                 var all = await AtspiCall.Run(() => AtspiBulk.ReadAsync(_a11y, bus), deadline, cancellationToken).ConfigureAwait(false);
                 if (all.IsKnown) bulk = all.Value!;
@@ -342,6 +343,12 @@ public sealed partial class AtspiBackend : IAccessibilityBackend, IAccessibility
 
     /// <summary>An app with more than this many objects for each one walked (other windows, other documents) is walked by asking each.</summary>
     private const int BulkMost = 5;
+
+    /// <summary>
+    /// The toolkit (GTK 2) that is never asked for everything it has. The answer also covers menus that outlived the dialog
+    /// they belonged to, and asking such a menu for its parent reads freed memory: the app crashes. A walk does not reach them.
+    /// </summary>
+    private const string BulkCrashes = "GAIL";
 
     /// <summary>When <see cref="BulkMost"/> was last exceeded in an app, or it did not answer in time; it is tried again after <see cref="BulkAgain"/>. What a walk returns is the same either way.</summary>
     private readonly ConcurrentDictionary<string, long> _bulkTooBig = new(StringComparer.Ordinal);

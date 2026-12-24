@@ -80,7 +80,25 @@ def optional(name):
 
 optional("easyocr")
 optional("librosa")
+import desktop_env.controllers.setup as setup  # noqa: E402
 import desktop_env.desktop_env as osworld  # noqa: E402
+
+
+class Ready:
+    """
+    requests, for OSWorld's setup steps. Before each it asks whether the guest is up by reading the terminal, which asks
+    every open app for all its accessible objects; that crashes GTK 2 apps in which a dialog was used (GIMP). The answer is
+    not looked at, so another page is asked. A check that needs the terminal's text still reads it, by another way.
+    """
+
+    def __getattr__(self, name):
+        return getattr(requests, name)
+
+    def get(self, url, **options):
+        return requests.get(url.removesuffix("/terminal") + "/platform" if url.endswith("/terminal") else url, **options)
+
+
+requests, setup.requests = setup.requests, Ready()
 
 port = listen()
 osworld.create_vm_manager_and_provider = lambda *_, **__: (Desktop(), Desktop())
