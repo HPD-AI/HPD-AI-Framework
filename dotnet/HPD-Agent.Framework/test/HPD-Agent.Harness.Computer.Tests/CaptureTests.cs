@@ -146,14 +146,14 @@ public class CaptureTests
     }
 
     [Fact]
-    public void The_changed_box_holds_every_pixel_that_differs()
+    public void The_changed_box_holds_every_tile_with_a_pixel_that_differs()
     {
-        var (a, b) = (Solid(50, 40, 1, 2, 3), Solid(50, 40, 1, 2, 3));
-        b.Changed(a).Should().BeNull();
-        b.Bgra[(7 * 50 + 11) * 4 + 1] = 99;
-        b.Bgra[(30 * 50 + 4) * 4] = 99;
-        b.Changed(a).Should().Be((4, 7, 12, 31));
-        Solid(50, 41, 1, 2, 3).Changed(a).Should().Be((0, 0, 50, 41));
+        var (a, b) = (Solid(101, 70, 1, 2, 3), Solid(101, 70, 1, 2, 3));
+        b.Changed(b.Marks(), a.Marks()).Should().BeNull();
+        b.Bgra[(33 * 101 + 100) * 4] = 9; // the last, single pixel of a row
+        b.Changed(b.Marks(), a.Marks()).Should().Be((3, 1, 4, 2));
+        b.Bgra[(69 * 101 + 31) * 4 + 1] = 9;
+        b.Changed(b.Marks(), a.Marks()).Should().Be((0, 1, 4, 3));
     }
 }
 
