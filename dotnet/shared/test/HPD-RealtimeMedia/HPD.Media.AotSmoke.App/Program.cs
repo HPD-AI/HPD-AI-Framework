@@ -36,6 +36,7 @@ using HPD.Media.WebRTC;
 using HPD.RealtimeMedia;
 using HPD.Video.Codecs;
 using HPD.Video.Codecs.Vpx;
+using HPD.Video.Pipeline;
 using HPD.Video.Primitives;
 
 const string BrowserAudioOffer = """
@@ -78,7 +79,7 @@ SmokeSrtpAndKeySchedule();
 SmokeSrtpMatchesLibsrtp();
 SmokeDtlsSrtpHandshake();
 SmokeLibOpus();
-SmokeVp8EncodeDecode();
+SmokeVp8Pipeline();
 SmokeBundledPeerConnection();
 SmokeTurnStreamRelays();
 SmokePlainMediaSessions();
@@ -734,13 +735,12 @@ static void SmokeLibOpus()
     }
 }
 
-static void SmokeVp8EncodeDecode()
+static void SmokeVp8Pipeline()
 {
-    // Only when HPD_LIBVPX_PATH names a libvpx 1.17: not every runner builds one.
     string? path = Environment.GetEnvironmentVariable("HPD_LIBVPX_PATH");
     if (string.IsNullOrEmpty(path))
     {
-        Console.WriteLine("VP8 smoke skipped: HPD_LIBVPX_PATH is not set.");
+        Console.WriteLine("VP8 pipeline smoke skipped: HPD_LIBVPX_PATH is not set.");
         return;
     }
 
@@ -749,65 +749,94 @@ static void SmokeVp8EncodeDecode()
         $"libvpx did not load from HPD_LIBVPX_PATH: {error}");
     using (library)
     {
-        Console.WriteLine($"VP8 smoke: {library!.Implementation}");
-        const int Width = 320;
-        const int Height = 240;
-        var format = new EncodedVideoFormat { Encoding = VideoEncoding.Vp8 };
-        var codecs = new VpxCodecFactory(library);
-        var configuration = new VideoEncoderConfiguration { Format = format, Width = Width, Height = Height, MaxFrameRate = 30 };
-        Require(codecs.TryCreateEncoder(format, configuration, out IVideoEncoder? encoder, out string? reason), $"No VP8 encoder: {reason}");
-        Require(codecs.TryCreateDecoder(format, out IVideoDecoder? decoder, out reason), $"No VP8 decoder: {reason}");
+        string result = SmokeVp8PipelineAsync(new VpxCodecFactory(library!)).GetAwaiter().GetResult();
+        Console.WriteLine($"VP8 pipeline smoke: {library!.Implementation}, {result}");
+    }
+}
 
-        var frameFormat = new VideoFrameFormat { PixelFormat = VideoPixelFormat.I420, Width = Width, Height = Height };
-        VideoFrame source = VideoFrame.CreateContiguous(frameFormat, new byte[frameFormat.ByteLength]);
-        RtpVideoPayloadFormat payloads = RtpVideoPayloadFormats.Create(format);
-        var limits = new RtpVideoPayloadLimits { MaxPayloadLength = 1188 };
-        var packet = new byte[limits.MaxPayloadLength];
-        var sink = new SmokeVideoSink();
-        for (int index = 0; index < 10; index++)
+// A picture goes through a sending VideoPipeline, an SRTP transport, another one and a receiving VideoPipeline.
+static async Task<string> SmokeVp8PipelineAsync(IVideoCodecFactory codecs)
+{
+    const int Width = 320;
+    const int Height = 240;
+    const int Frames = 10;
+    var side = new RtpVideoMediaMapSide
+    {
+        Codecs =
+        [
+            new RtpCodecParameters
+            {
+                PayloadType = 96,
+                MimeType = "video/VP8",
+                ClockRate = 90000,
+                RtcpFeedback = [RtpRtcpFeedback.PictureLossIndication, RtpRtcpFeedback.Nack]
+            }
+        ]
+    };
+    RtpVideoMediaMap Map(bool offerer)
+    {
+        RtpVideoMediaMapStatus status = RtpVideoMediaMap.TryCreate(
+            side,
+            side,
+            offerer ? RtpVideoNegotiationRole.Offerer : RtpVideoNegotiationRole.Answerer,
+            offerer ? SdpMediaDirection.SendOnly : SdpMediaDirection.RecvOnly,
+            "v",
+            1,
+            null,
+            out RtpVideoMediaMap? map,
+            out string? refusal);
+        Require(status == RtpVideoMediaMapStatus.Success, $"The VP8 media map was refused: {refusal}");
+        return map!;
+    }
+
+    RtpKeying Keying(byte outbound, byte inbound) => RtpKeying.Sdes(
+        new SrtpProtectionMaterial
         {
-            for (int i = 0; i < source.Y.Data.Length; i++)
-            {
-                source.Y.Data.Span[i] = (byte)((i % Width) + (i / Width) + (index * 4));
-            }
+            Profile = SrtpProtectionProfile.Aes128CmHmacSha1_80,
+            OutboundMasterKey = Enumerable.Repeat(outbound, 16).ToArray(),
+            OutboundMasterSalt = new byte[14],
+            InboundMasterKey = Enumerable.Repeat(inbound, 16).ToArray(),
+            InboundMasterSalt = new byte[14]
+        },
+        new SrtpPacketProtectionOptions());
 
-            source.U.Data.Span.Fill(128);
-            source.V.Data.Span.Fill(128);
-            sink.Length = 0;
-            Require(encoder!.Encode(source, sink) == VideoCodecStatus.Success && sink.Length > 0, "VP8 did not encode a frame.");
-            Require(sink.Frame.IsKeyFrame == (index == 0), "Only the first VP8 frame is a keyframe.");
+    (IDatagramPath left, IDatagramPath right) = SmokeInMemoryDatagramPath.CreatePair();
+    await using RtpTransport sendingTransport = RtpTransport.Create(new RtpTransportOptions { Path = left, Keying = Keying(1, 2) });
+    await using RtpTransport receivingTransport = RtpTransport.Create(new RtpTransportOptions { Path = right, Keying = Keying(2, 1) });
+    RtpSender sender = sendingTransport.AddSender(new RtpSenderInit { Kind = RtpMediaKind.Video });
+    RtpReceiver receiver = receivingTransport.AddReceiver(new RtpReceiverInit { Kind = RtpMediaKind.Video });
+    RtpVideoMediaMap sendingMap = Map(offerer: true);
+    RtpVideoMediaMap receivingMap = Map(offerer: false);
+    sendingTransport.Apply(sendingMap.CreateTransportParameters(sender, null));
+    receivingTransport.Apply(receivingMap.CreateTransportParameters(null, receiver));
 
-            Require(payloads.Packetizer.Begin(sink.Frame, limits) == VideoCodecStatus.Success, "The VP8 frame was not packetised.");
-            int assembled = 0;
-            bool keyFrame = false;
-            bool ended = false;
-            while (payloads.Packetizer.TryNext(packet, out int length, out bool marker))
-            {
-                ended = marker;
-                Require(
-                    payloads.Depacketizer.TryParse(packet.AsSpan(0, length), marker, out RtpVideoPacketInfo info) &&
-                    info.TryWriteFrameData(sink.Received.AsSpan(assembled), out int written),
-                    "A VP8 payload was not read.");
-                keyFrame |= info.IsKeyFrameStart;
-                assembled += info.FrameDataLength;
-            }
+    var sink = new SmokePipelineSink();
+    await using VideoPipeline sending = VideoPipeline.Start(new VideoPipelineOptions { Sender = sender, MediaMap = sendingMap, Codecs = codecs });
+    await using VideoPipeline receiving = VideoPipeline.Start(new VideoPipelineOptions
+    {
+        Receiver = receiver,
+        MediaMap = receivingMap,
+        Codecs = codecs,
+        InboundSink = sink
+    });
 
-            Require(ended && assembled == sink.Length && keyFrame == (index == 0), "The VP8 frame did not survive its packets.");
-            var received = new EncodedVideoFrame
-            {
-                Format = format,
-                Data = sink.Received.AsMemory(0, assembled),
-                IsKeyFrame = keyFrame,
-                Width = 0,
-                Height = 0
-            };
-            Require(decoder!.Decode(received, sink) == VideoCodecStatus.Success, "VP8 did not decode a frame.");
-            Require(sink.Decoded == index + 1 && sink.DecodedWidth == Width && sink.DecodedHeight == Height, "VP8 decoded another size.");
+    var format = new VideoFrameFormat { PixelFormat = VideoPixelFormat.I420, Width = Width, Height = Height };
+    VideoFrame source = VideoFrame.CreateContiguous(format, new byte[format.ByteLength]);
+    source.U.Data.Span.Fill(128);
+    source.V.Data.Span.Fill(128);
+    for (int index = 0; index < Frames; index++)
+    {
+        for (int i = 0; i < source.Y.Data.Length; i++)
+        {
+            source.Y.Data.Span[i] = (byte)((i % Width) + (i / Width) + (index * 4));
         }
 
-        encoder!.DisposeAsync().AsTask().GetAwaiter().GetResult();
-        decoder!.DisposeAsync().AsTask().GetAwaiter().GetResult();
+        Require(sending.OutboundVideo!.TryWrite(source), "The pipeline did not take a frame.");
+        await sink.Arrived.WaitAsync(TimeSpan.FromSeconds(10));
     }
+
+    Require(sink.Width == Width && sink.Height == Height, "VP8 decoded another size.");
+    return $"{Frames} frames sent and received at {sink.Width}x{sink.Height}.";
 }
 
 static void SmokeDtlsSrtpHandshake()
@@ -2573,47 +2602,19 @@ internal sealed class SmokeSrtpProvider : IWebRtcPacketProtectorFactoryProvider
         new SrtpPacketProtectorFactoryBuilder().Create(material, new SrtpPacketProtectionOptions());
 }
 
-file sealed class SmokeVideoSink : IEncodedVideoFrameSink, IVideoFrameSink
+file sealed class SmokePipelineSink : IOwnedVideoFrameSink
 {
-    private readonly byte[] encoded = new byte[1 << 20];
+    public SemaphoreSlim Arrived { get; } = new(0);
 
-    public byte[] Received { get; } = new byte[1 << 20];
+    public int Width { get; private set; }
 
-    public EncodedVideoFrame Frame { get; private set; }
+    public int Height { get; private set; }
 
-    public int Length { get; set; }
-
-    public int Decoded { get; private set; }
-
-    public int DecodedWidth { get; private set; }
-
-    public int DecodedHeight { get; private set; }
-
-    public bool TryWrite(in EncodedVideoFrame frame)
+    public bool TryWrite(in OwnedVideoFrame frame)
     {
-        frame.Data.Span.CopyTo(encoded);
-        Length = frame.Data.Length;
-        Frame = new EncodedVideoFrame
-        {
-            Format = frame.Format,
-            Data = encoded.AsMemory(0, Length),
-            IsKeyFrame = frame.IsKeyFrame,
-            Width = frame.Width,
-            Height = frame.Height,
-            CodecInfo = frame.CodecInfo
-        };
-        return true;
-    }
-
-    public void FrameDropped(uint rtpTimestamp)
-    {
-    }
-
-    public bool TryWrite(in VideoFrame frame)
-    {
-        Decoded++;
-        DecodedWidth = frame.Format.Width;
-        DecodedHeight = frame.Format.Height;
+        Width = frame.Frame.Format.Width;
+        Height = frame.Frame.Format.Height;
+        Arrived.Release();
         return true;
     }
 }

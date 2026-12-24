@@ -38,6 +38,7 @@
     <ProjectReference Include="..\..\..\src\HPD-RealtimeMedia\src\HPD-RealtimeMedia.Hosting\HPD-RealtimeMedia.Hosting.csproj" />
     <ProjectReference Include="..\..\..\src\HPD-RealtimeMedia\src\HPD-Media.Rtp.Video\HPD-Media.Rtp.Video.csproj" />
     <ProjectReference Include="..\..\..\src\HPD-RealtimeMedia\src\HPD-Video.Codecs.Vpx\HPD-Video.Codecs.Vpx.csproj" />
+    <ProjectReference Include="..\..\..\src\HPD-RealtimeMedia\src\HPD-Video.Pipeline\HPD-Video.Pipeline.csproj" />
   </ItemGroup>
 
   <ItemGroup>

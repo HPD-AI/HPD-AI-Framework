@@ -11,63 +11,109 @@ public sealed class H264RoundTripTests(ITestOutputHelper output)
     [OpenH264Theory]
     [InlineData(H264PacketizationMode.SingleNal)]
     [InlineData(H264PacketizationMode.NonInterleaved)]
-    public Task ThePatternArrivesAtQualityAndAtTheTargetRate(H264PacketizationMode mode) =>
-        RoundTripScenarios.Quality(VideoPipeline.H264Format(mode), output);
+    public Task H264_ThePatternArrivesAtQualityAndAtTheTargetRate(H264PacketizationMode mode) =>
+        RoundTripScenarios.Quality(Of(mode), output);
 
     [OpenH264Theory]
     [InlineData(H264PacketizationMode.SingleNal)]
     [InlineData(H264PacketizationMode.NonInterleaved)]
-    public Task ARequestedKeyFrameIsTheNextEmittedFrame(H264PacketizationMode mode) =>
-        RoundTripScenarios.RequestedKeyFrame(VideoPipeline.H264Format(mode));
+    public Task H264_APeersPictureLossIndication_IsAnsweredByTheNextFrame(H264PacketizationMode mode) =>
+        RoundTripScenarios.PeersPictureLossIndication(Of(mode));
 
     [OpenH264Theory]
     [InlineData(H264PacketizationMode.SingleNal)]
     [InlineData(H264PacketizationMode.NonInterleaved)]
-    public Task ARateChangeTakesEffectWithinOneFrame(H264PacketizationMode mode) =>
-        RoundTripScenarios.RateChange(VideoPipeline.H264Format(mode), output);
+    public Task H264_ARateChangeTakesEffectWithinOneFrame(H264PacketizationMode mode) =>
+        RoundTripScenarios.RateChange(Of(mode), output);
 
     [OpenH264Theory]
     [InlineData(H264PacketizationMode.SingleNal)]
     [InlineData(H264PacketizationMode.NonInterleaved)]
-    public Task AResolutionChangeGivesAKeyFrameAtTheNewSize(H264PacketizationMode mode) =>
-        RoundTripScenarios.ResolutionChange(VideoPipeline.H264Format(mode));
+    public Task H264_ASourceSizeChange_GivesAKeyFrameAtTheNewSize(H264PacketizationMode mode) =>
+        RoundTripScenarios.SourceSizeChange(Of(mode));
 
     [OpenH264Theory]
     [InlineData(H264PacketizationMode.SingleNal)]
     [InlineData(H264PacketizationMode.NonInterleaved)]
-    public void AConfigurationBeyondThePeersLimitsIsRefused(H264PacketizationMode mode)
+    public Task H264_ScaleResolutionDownBy_SendsTheSmallerPicture(H264PacketizationMode mode) =>
+        RoundTripScenarios.ScaleResolutionDownBy(Of(mode));
+
+    [OpenH264Theory]
+    [InlineData(H264PacketizationMode.SingleNal)]
+    [InlineData(H264PacketizationMode.NonInterleaved)]
+    public Task H264_ALostPacket_IsRepairedByNackAndRtx(H264PacketizationMode mode) =>
+        RoundTripScenarios.LossRepaired(Of(mode), output);
+
+    [OpenH264Theory]
+    [InlineData(H264PacketizationMode.SingleNal)]
+    [InlineData(H264PacketizationMode.NonInterleaved)]
+    public Task H264_RandomLoss_IsRepaired_AndNeverShowsAWrongPicture(H264PacketizationMode mode) =>
+        RoundTripScenarios.RandomLoss(Of(mode), output);
+
+    [OpenH264Theory]
+    [InlineData(H264PacketizationMode.SingleNal)]
+    [InlineData(H264PacketizationMode.NonInterleaved)]
+    public Task H264_ALostFirstKeyFrame_HoldsEveryDeltaUntilAKeyFrameArrives(H264PacketizationMode mode) =>
+        RoundTripScenarios.FirstKeyFrameLost(Of(mode));
+
+    [OpenH264Theory]
+    [InlineData(H264PacketizationMode.SingleNal)]
+    [InlineData(H264PacketizationMode.NonInterleaved)]
+    public Task H264_ThePeersLimits_AreKept(H264PacketizationMode mode) =>
+        RoundTripScenarios.PeersLimits(Of(mode), output);
+
+    [OpenH264Theory]
+    [InlineData(H264PacketizationMode.SingleNal)]
+    [InlineData(H264PacketizationMode.NonInterleaved)]
+    public Task H264_ARotation_TravelsBesideThePixels_WithTheExtension(H264PacketizationMode mode) =>
+        RoundTripScenarios.Rotation(Of(mode), extension: true);
+
+    [OpenH264Theory]
+    [InlineData(H264PacketizationMode.SingleNal)]
+    [InlineData(H264PacketizationMode.NonInterleaved)]
+    public Task H264_ARotation_TurnsThePixels_WithoutTheExtension(H264PacketizationMode mode) =>
+        RoundTripScenarios.Rotation(Of(mode), extension: false);
+
+    [OpenH264Theory]
+    [InlineData(H264PacketizationMode.SingleNal)]
+    [InlineData(H264PacketizationMode.NonInterleaved)]
+    public Task H264_ALossWithoutNack_IsRecoveredByAKeyFrame(H264PacketizationMode mode) =>
+        RoundTripScenarios.LossUnrepaired(Of(mode), nack: false, output);
+
+    [OpenH264Theory]
+    [InlineData(H264PacketizationMode.SingleNal)]
+    [InlineData(H264PacketizationMode.NonInterleaved)]
+    public Task H264_ALossWhoseRepairsAreLost_IsRecoveredByAKeyFrame(H264PacketizationMode mode) =>
+        RoundTripScenarios.LossUnrepaired(Of(mode), nack: true, output);
+
+    [OpenH264Theory]
+    [InlineData(H264PacketizationMode.SingleNal)]
+    [InlineData(H264PacketizationMode.NonInterleaved)]
+    public Task H264_ACodecRefusesAConfigurationBeyondThePeersLimits(H264PacketizationMode mode)
     {
         string fmtp = $"profile-level-id=42e01f;packetization-mode={(int)mode};level-asymmetry-allowed=1";
         Assert.True(VideoSdpParameters.TryReadH264EncoderLimits(fmtp + ";max-fs=1200", fmtp, out VideoEncoderLimits enough));
         const string Small = "profile-level-id=42e00a;level-asymmetry-allowed=1"; // Level 1: 99 macroblocks.
         Assert.True(VideoSdpParameters.TryReadH264EncoderLimits(Small, fmtp, out VideoEncoderLimits tooSmall));
-        RoundTripScenarios.BeyondPeerLimits(VideoPipeline.H264Format(mode), tooSmall, enough);
+        var format = new EncodedVideoFormat
+        {
+            Encoding = VideoEncoding.H264,
+            H264 = new H264Parameters
+            {
+                Profile = H264Profile.ConstrainedBaseline,
+                Level = H264Level.Level3_1,
+                Mode = mode,
+                LevelAsymmetryAllowed = true,
+            },
+        };
+        return RoundTripScenarios.CodecRefusesBeyondPeerLimits(format, tooSmall, enough);
     }
 
-    [OpenH264Theory]
+    [LibVpxAndOpenH264Theory]
     [InlineData(H264PacketizationMode.SingleNal)]
     [InlineData(H264PacketizationMode.NonInterleaved)]
-    public async Task DeltaFramesBeforeTheFirstIdrNeedAKeyFrame(H264PacketizationMode mode)
-    {
-        await using VideoPipeline pipeline = VideoPipeline.Create(VideoPipeline.H264Format(mode));
-        int index = 0;
+    public Task H264_ARenegotiationFromVp8_GoesOnWithAKeyFrame(H264PacketizationMode mode) =>
+        RoundTripScenarios.Vp8ToH264(Of(mode));
 
-        // The IDR is lost, so the decoder's first frames are P frames. The assembler also gives up the frame after the gap, whose
-        // first packet it cannot vouch for.
-        Assert.True(pipeline.Send(index++, deliver: false).KeyFrame);
-        Assert.False(RoundTripScenarios.NextEmitted(pipeline, ref index).Assembled);
-        for (int i = 0; i < 10; i++)
-        {
-            Step step = RoundTripScenarios.NextEmitted(pipeline, ref index);
-            Assert.False(step.KeyFrame);
-            Assert.True(step.Assembled);
-            Assert.Equal(VideoCodecStatus.NeedsKeyFrame, step.Decoded);
-        }
-
-        pipeline.Encoder.RequestKeyFrame();
-        Step key = RoundTripScenarios.NextEmitted(pipeline, ref index);
-        Assert.True(key.KeyFrame);
-        Assert.Equal(VideoCodecStatus.Success, key.Decoded);
-        Assert.Equal(VideoCodecStatus.Success, RoundTripScenarios.NextEmitted(pipeline, ref index).Decoded);
-    }
+    private static Wire Of(H264PacketizationMode mode) => mode == H264PacketizationMode.SingleNal ? Wire.H264Mode0 : Wire.H264Mode1;
 }
