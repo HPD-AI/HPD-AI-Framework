@@ -54,7 +54,7 @@ public sealed partial class UiaBackend
         if (!found.IsKnown) return await ElementSearchRunner.WalkAsync(this, window, search, deadline, cancellationToken).ConfigureAwait(false);
 
         var nodes = new List<ObservedNode>();
-        var unnumbered = new Dictionary<ElementIdentity, IUIAutomationElement>(ReferenceEqualityComparer.Instance);
+        var elements = new Dictionary<ElementIdentity, IUIAutomationElement>(ReferenceEqualityComparer.Instance);
         string? incomplete = found.Value!.Count > search.MaxNodes ? "max_nodes" : null;
         foreach (var el in found.Value.Take(search.MaxNodes))
         {
@@ -64,13 +64,13 @@ public sealed partial class UiaBackend
             var node = await NodeAsync(window, hwnd, el, f, search.Properties, needPath: false, deadline, cancellationToken).ConfigureAwait(false);
             if (node is null || !ElementSearchRunner.Matches(node, search)) continue;
             nodes.Add(node);
-            if (node.Identity.NativeId.Length == 0) unnumbered[node.Identity] = el;
+            elements[node.Identity] = el;
         }
         var result = ElementSearchRunner.Select(window, nodes, search, incomplete is null, incomplete, "native");
         var withPaths = new List<ObservedNode>(result.Matches.Count);
         foreach (var m in result.Matches)
         {
-            var path = await UiaCall.Run(() => unnumbered.TryGetValue(m.Identity, out var el) ? IndexPathOf(hwnd, el) : IndexPath(hwnd, m.Identity), deadline, cancellationToken).ConfigureAwait(false);
+            var path = await UiaCall.Run(() => IndexPathOf(hwnd, elements[m.Identity]), deadline, cancellationToken).ConfigureAwait(false);
             withPaths.Add(path is { IsKnown: true, Value: { } p } ? m with { Identity = WithPath(m.Identity, p) } : m);
         }
         return result with { Matches = withPaths };
@@ -126,23 +126,16 @@ public sealed partial class UiaBackend
     private IUIAutomationElement? RootElement(WindowId window, nint hwnd, ElementIdentity root) =>
         root.Window == window ? Locate(hwnd, root) : null;
 
-    /// <summary>The index path of a search result, found again by its runtime id among the control view's children.</summary>
-    private string? IndexPath(nint hwnd, ElementIdentity identity)
-    {
-        var el = FindByRuntimeId(hwnd, identity.NativeId);
-        return el is null ? null : IndexPathOf(hwnd, el);
-    }
-
     private IUIAutomationElement? FindByRuntimeId(nint hwnd, string runtimeId)
     {
         if (runtimeId.Length == 0) return null;
         var window = _automation.ElementFromHandle(new HWND(hwnd));
-        var all = window.FindAllBuildCache(TreeScope.TreeScope_Descendants, _automation.get_ControlViewCondition(), _cache);
+        var all = window.FindAllBuildCache(TreeScope.TreeScope_Descendants, _automation.get_ControlViewCondition(), _idOnly);
         var n = all?.get_Length() ?? 0;
         for (var i = 0; i < n; i++)
         {
             var e = all!.GetElement(i);
-            if (UiaNodeFacts.FromCache(e, null).RuntimeId is { IsKnown: true } id && id.Value == runtimeId) return e;
+            if (UiaNodeFacts.CachedRuntimeId(e) is { IsKnown: true } id && id.Value == runtimeId) return e.BuildUpdatedCache(_cache);
         }
         return null;
     }

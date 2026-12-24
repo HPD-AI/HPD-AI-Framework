@@ -140,10 +140,11 @@ public sealed partial class UiaBackend
     }
 
     /// <summary>What a cell of LibreOffice (VCL is its toolkit) holds now; null for any other element.</summary>
-    private static string? BridgedText(IUIAutomationElement e) => IsBridgedCell(e) ? BridgedCell.Text(e) : null;
+    private static string? BridgedText(IUIAutomationElement e, UiaNodeFacts? facts = null) => IsBridgedCell(e, facts) ? BridgedCell.Text(e) : null;
 
-    private static bool IsBridgedCell(IUIAutomationElement e) =>
-        Current(e, UIA_PROPERTY_ID.UIA_FrameworkIdPropertyId, "FrameworkId") is { IsKnown: true, Value: "VCL" }
+    /// <summary>The toolkit of an element does not change: the facts already read say it, and only without them is it asked.</summary>
+    private static bool IsBridgedCell(IUIAutomationElement e, UiaNodeFacts? facts) =>
+        (facts?.Prop("FrameworkId") is { IsUnknown: false } read ? read : Current(e, UIA_PROPERTY_ID.UIA_FrameworkIdPropertyId, "FrameworkId")) is { IsKnown: true, Value: "VCL" }
         && e.GetCurrentPattern(UIA_PATTERN_ID.UIA_GridItemPatternId) is not null;
 
     private static List<IUIAutomationElement> Items(IUIAutomationElementArray? array)

@@ -22,7 +22,7 @@ internal static class UiaProperties
     /// <summary>Properties the backend itself needs beyond what the generated tables name.</summary>
     private static readonly string[] BackendProperties =
     [
-        "ControlType", "LocalizedControlType", "FrameworkId", "NativeWindowHandle", "IsKeyboardFocusable",
+        "ControlType", "FrameworkId", "NativeWindowHandle",
         "RangeValueSmallChange", "ScrollVerticalScrollPercent", "ScrollHorizontalScrollPercent", "LegacyIAccessibleState",
     ];
 
@@ -207,7 +207,6 @@ internal sealed class UiaNodeFacts : INativeFacts
                 props["LegacyIAccessibleState"] = Evidence<string>.Known((state | Selected).ToString(CultureInfo.InvariantCulture));
         }
 
-        var runtimeId = Cached(el, UIA_PROPERTY_ID.UIA_RuntimeIdPropertyId, RuntimeIdString);
         Evidence<Rect> bounds;
         try
         {
@@ -217,8 +216,10 @@ internal sealed class UiaNodeFacts : INativeFacts
                 : Evidence<Rect>.Known(new Rect(r.left, r.top, r.right - r.left, r.bottom - r.top));
         }
         catch (Exception e) { bounds = UiaCall.Classify<Rect>(e.HResult); }
-        return new UiaNodeFacts(props, patterns, runtimeId, bounds, parentRole);
+        return new UiaNodeFacts(props, patterns, CachedRuntimeId(el), bounds, parentRole);
     }
+
+    public static Evidence<string> CachedRuntimeId(IUIAutomationElement el) => Cached(el, UIA_PROPERTY_ID.UIA_RuntimeIdPropertyId, RuntimeIdString);
 
     private static Evidence<string> Cached(IUIAutomationElement el, UIA_PROPERTY_ID id, Func<ComVariant, Evidence<string>> render, bool ignoreDefault = false)
     {

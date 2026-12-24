@@ -47,12 +47,15 @@ public sealed partial class UiaBackend : IAccessibilityBackend, IAccessibilityEv
     private readonly IUIAutomation2 _automation;
     private readonly IUIAutomationTreeWalker _walker;
     private readonly IUIAutomationCacheRequest _cache;
+    private readonly IUIAutomationCacheRequest _idOnly;
 
     private UiaBackend(IUIAutomation2 automation)
     {
         _automation = automation;
         _walker = automation.get_ControlViewWalker();
         _cache = UiaProperties.CreateCacheRequest(automation);
+        _idOnly = automation.CreateCacheRequest();
+        _idOnly.AddProperty(UIA_PROPERTY_ID.UIA_RuntimeIdPropertyId);
     }
 
     public AccessibilityPlatform Platform => AccessibilityPlatform.Uia;
@@ -278,7 +281,7 @@ public sealed partial class UiaBackend : IAccessibilityBackend, IAccessibilityEv
             if (member == "BoundingRectangle") return f.Bounds.Map(PropertyFormat.Rect);
             if (member == "ValueValue") // live, never cached; the resolver has already refused a secure element
             {
-                var got = await UiaCall.Run(() => LiveValue(el), deadline, ct).ConfigureAwait(false);
+                var got = await UiaCall.Run(() => LiveValue(el, f), deadline, ct).ConfigureAwait(false);
                 return got.IsKnown ? got.Value : got.IsAbsent ? Evidence<string>.Absent(got.Reason) : Evidence<string>.Unknown(got.Reason);
             }
             var e = f.Prop(member);
@@ -322,7 +325,7 @@ public sealed partial class UiaBackend : IAccessibilityBackend, IAccessibilityEv
         var path = identity.Fields.GetValueOrDefault("index_path");
         var at = path is null ? null : Walk(hwnd, path);
         if (identity.NativeId.Length == 0) return at;
-        if (at is not null && UiaNodeFacts.FromCache(at, null).RuntimeId is { IsKnown: true } id && id.Value == identity.NativeId) return at;
+        if (at is not null && UiaNodeFacts.CachedRuntimeId(at) is { IsKnown: true } id && id.Value == identity.NativeId) return at;
         return FindByRuntimeId(hwnd, identity.NativeId) ?? (identity.Fields.ContainsKey(ElementIdentity.Unique) || path == "0" || path!.Contains('c', StringComparison.Ordinal) ? at : null);
     }
 
@@ -377,7 +380,7 @@ public sealed partial class UiaBackend : IAccessibilityBackend, IAccessibilityEv
         if (Readback.Disabled(request, AccessibilityPlatform.Uia, el.Role.Role, route, before) is { } disabled) return disabled;
         // The call says it is done and the older interface repeats the new text, while the sheet keeps the old (live Windows run).
         if (request.Action == AccessibleAction.SetValue
-            && await UiaCall.Run(() => IsBridgedCell(el.Element), deadline, cancellationToken).ConfigureAwait(false) is { IsKnown: true, Value: true })
+            && await UiaCall.Run(() => IsBridgedCell(el.Element, el.Facts), deadline, cancellationToken).ConfigureAwait(false) is { IsKnown: true, Value: true })
             return Outcome.Refused(RefusalCode.ActionUnsupported, route, "This spreadsheet's cells cannot be set directly; nothing was sent. Type into the cell with mode replace, then press enter.");
         foreach (var step in ladder.Steps)
         {
@@ -597,7 +600,7 @@ public sealed partial class UiaBackend : IAccessibilityBackend, IAccessibilityEv
 
     private async Task<Evidence<ElementSnapshot>> SnapshotWithValueAsync(UiaElement el, UiaNodeFacts f, Deadline d, CancellationToken ct)
     {
-        var got = await UiaCall.Run(() => LiveValue(el.Element), d, ct).ConfigureAwait(false);
+        var got = await UiaCall.Run(() => LiveValue(el.Element, f), d, ct).ConfigureAwait(false);
         var text = got.IsKnown ? got.Value : got.IsAbsent ? Evidence<string>.Absent(got.Reason) : Evidence<string>.Unknown(got.Reason);
         return Evidence<ElementSnapshot>.Known(Snapshot(el, f, ReadbackProof.ValueEquals).Value! with { Text = text });
     }
@@ -606,9 +609,9 @@ public sealed partial class UiaBackend : IAccessibilityBackend, IAccessibilityEv
     private const int ValueCap = 4096;
 
     /// <summary>The element's value now, whole: a native edit control is asked for its text itself once the value may be cut.</summary>
-    private static Evidence<string> LiveValue(IUIAutomationElement e)
+    private static Evidence<string> LiveValue(IUIAutomationElement e, UiaNodeFacts? facts = null)
     {
-        if (BridgedText(e) is { } text) return Evidence<string>.Known(text);
+        if (BridgedText(e, facts) is { } text) return Evidence<string>.Known(text);
         var v = e.GetCurrentPropertyValue(UIA_PROPERTY_ID.UIA_ValueValuePropertyId);
         Evidence<string> value;
         try { value = UiaProperties.Render("ValueValue", ref v); }
