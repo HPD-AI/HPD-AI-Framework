@@ -30,7 +30,14 @@ internal static class ToolkitCheck
             void Ok(string what) => Console.WriteLine($"  ok   toolkit: {what}");
 
             if (await WindowAsync("Toolkit fixture") is not { } main) return "toolkit: the fixture window did not appear";
+            // The display lists a window before its app is on the accessibility bus.
             var tree = await TreeAsync(main);
+            for (var i = 0; i < 20 && !tree.Contains("textbox", StringComparison.Ordinal); i++)
+            {
+                await Task.Delay(250);
+                main = await WindowAsync("Toolkit fixture") ?? main;
+                tree = await TreeAsync(main);
+            }
             if (!tree.Contains("textbox \"City\"", StringComparison.Ordinal)) return $"toolkit: the field is not named by its label:\n{tree}";
             if (!tree.Contains("combobox \"Plan\"", StringComparison.Ordinal) || !tree.Contains("\"Free\"", StringComparison.Ordinal)) return $"toolkit: the dropdown is not named by its label, with its choice as value:\n{tree}";
             Ok("a field and a dropdown are named by their linked labels");
@@ -61,6 +68,10 @@ internal static class ToolkitCheck
             Ok("the step that opens a dialog shows what it holds");
             // GTK names a message dialog by its kind, whatever its title.
             if (await WindowAsync("Question") is not { } dialog) return $"toolkit: the dialog run by the button's handler is not listed; press was {Show(ask)}";
+            // The handler still runs the dialog, and the app must go on answering after a key.
+            var tab = await Act(dialog, new ActActivate(), new ActKeys { Keys = "Tab" });
+            if (!tab.Ok || await WindowAsync("Question") is null || !(await TreeAsync(dialog)).Contains("button \"Accept\"", StringComparison.Ordinal)) return $"toolkit: a key in a dialog a press opened: {Show(tab)}";
+            Ok("keys work in a dialog run inside a button's handler");
             var accept = await Act(dialog, new ActPress { Find = Find("button", "Accept") });
             if (accept.Changes?.Any(c => c.Window == main && c.Outline.Contains("Answer: accepted", StringComparison.Ordinal)) != true)
                 return $"toolkit: answering the dialog does not show what it changed behind it: {string.Join("\n", (accept.Changes ?? []).Select(c => c.Window + ": " + c.Outline))}";

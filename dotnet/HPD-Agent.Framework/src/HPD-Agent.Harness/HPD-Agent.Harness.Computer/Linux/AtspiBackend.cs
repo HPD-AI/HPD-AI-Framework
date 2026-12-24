@@ -569,12 +569,19 @@ public sealed partial class AtspiBackend : IAccessibilityBackend, IAccessibility
     {
         if (action is AccessibleAction.Scroll or AccessibleAction.ScrollIntoView or AccessibleAction.MoveWindow or AccessibleAction.ResizeWindow) return null;
         if (!TryDecodeWindow(el.Identity.Window, out _, out _, out var bus, out var own) || bus == DisplayOnly) return null;
-        var windows = await AtspiCall.Run(new Accessible(_a11y, bus, RootPath).GetChildrenAsync, d, ct).ConfigureAwait(false);
-        if (!windows.IsKnown || windows.Value!.Length < 2) return null;
-        var states = await Task.WhenAll(windows.Value.Select(w => AtspiCall.Run(new Accessible(_a11y, w.Item1, w.Item2).GetStateAsync, d, ct))).ConfigureAwait(false);
-        var showing = windows.Value.Where((_, i) => states[i].IsKnown && AtspiStates.Of(states[i].Value!) is var s && s.Contains("MODAL") && s.Contains("SHOWING")).ToList();
+        if (await ModalAsync(bus, d, ct).ConfigureAwait(false) is not { } showing) return null;
         if (showing.Count == 0 || showing.Exists(w => w.Item2.ToString() == own)) return null;
         return (await AtspiCall.Run(new Accessible(_a11y, showing[0].Item1, showing[0].Item2).GetNameAsync, d, ct).ConfigureAwait(false)).ValueOr("");
+    }
+
+    /// <summary>The app's dialogs that keep the rest of it from taking input and show now; null when it does not say.</summary>
+    private async Task<List<(string, ObjectPath)>?> ModalAsync(string bus, Deadline d, CancellationToken ct)
+    {
+        var windows = await AtspiCall.Run(new Accessible(_a11y, bus, RootPath).GetChildrenAsync, d, ct).ConfigureAwait(false);
+        if (!windows.IsKnown) return null;
+        if (windows.Value!.Length < 2) return [];
+        var states = await Task.WhenAll(windows.Value.Select(w => AtspiCall.Run(new Accessible(_a11y, w.Item1, w.Item2).GetStateAsync, d, ct))).ConfigureAwait(false);
+        return [.. windows.Value.Where((_, i) => states[i].IsKnown && AtspiStates.Of(states[i].Value!) is var s && s.Contains("MODAL") && s.Contains("SHOWING"))];
     }
 
     /// <summary>Whether the element's parent has this native state and offers this interface, if one is asked for. False when it cannot be read.</summary>
@@ -927,6 +934,12 @@ public sealed partial class AtspiBackend : IAccessibilityBackend, IAccessibility
 
     public ValueTask DisposeAsync()
     {
+        foreach (var kept in _kept.Values)
+        {
+            DBusConnection[] all;
+            lock (kept) all = [.. kept];
+            foreach (var c in all) c.Dispose();
+        }
         _a11y.Dispose();
         _session.Dispose();
         return ValueTask.CompletedTask;

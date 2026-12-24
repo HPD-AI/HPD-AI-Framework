@@ -11,6 +11,11 @@ namespace HPD.Agent.ToolHarness.Computer.Linux;
 /// accessibility bus the whole app goes silent, dialog included, until a person closes it. The app's bridge also listens
 /// on an address of its own (<c>Application.GetApplicationBusAddress</c>), and connections do not block each other: each
 /// such call gets a connection of its own, and the bus stays free to read the dialog and answer it.
+/// <para>
+/// That connection stays open after the call. The bridge answers before it runs the handler, so an answer does not say
+/// that the handler has returned, and while it has not, anything arriving on the connection, its closing too, waits for
+/// it: at the next key the bridge serves all its connections before it goes on, and the app waits for itself for good.
+/// </para>
 /// </summary>
 public sealed partial class AtspiBackend
 {
@@ -26,17 +31,41 @@ public sealed partial class AtspiBackend
     {
         var direct = await DirectAsync(bus, d, ct).ConfigureAwait(false);
         if (direct is null) return await AtspiCall.Run(() => call(_a11y, bus), d, ct).ConfigureAwait(false);
-        Task<T>? running = null;
-        try
+        try { return await AtspiCall.Run(() => call(direct, null!), d, ct).ConfigureAwait(false); }
+        finally { await KeepAsync(bus, direct, d).ConfigureAwait(false); }
+    }
+
+    /// <summary>How many used connections an app keeps before those it is surely done with are closed.</summary>
+    private const int KeptConnections = 32;
+
+    /// <summary>The connections actions went by, by the app's bus name.</summary>
+    private readonly ConcurrentDictionary<string, List<DBusConnection>> _kept = new(StringComparer.Ordinal);
+
+    /// <summary>Keeps a used connection open, and closes the earlier ones when there are many and no dialog holds a handler.</summary>
+    private async Task KeepAsync(string bus, DBusConnection used, Deadline d)
+    {
+        var kept = _kept.GetOrAdd(bus, _ => []);
+        // The app's end closes its side: then nothing is left to keep.
+        _ = used.DisconnectedAsync().ContinueWith(_ =>
         {
-            return await AtspiCall.Run(() => running = call(direct, null!), d, ct).ConfigureAwait(false);
-        }
-        finally
+            used.Dispose();
+            lock (kept) kept.Remove(used);
+        }, CancellationToken.None, TaskContinuationOptions.None, TaskScheduler.Default);
+        lock (kept)
         {
-            // A call still inside the app's handler keeps its connection until the handler returns.
-            if (running is { IsCompleted: false }) _ = running.ContinueWith((t, c) => { _ = t.Exception; ((DBusConnection)c!).Dispose(); }, direct, CancellationToken.None, TaskContinuationOptions.None, TaskScheduler.Default);
-            else direct.Dispose();
+            kept.Add(used);
+            if (kept.Count <= KeptConnections) return;
         }
+        // A dialog that is not known to be gone may still be running inside the handler of any of them.
+        if (await ModalAsync(bus, d, CancellationToken.None).ConfigureAwait(false) is not { Count: 0 }) return;
+        List<DBusConnection> done;
+        lock (kept)
+        {
+            // The newest may have opened a dialog that does not show yet.
+            done = kept.Count > 1 ? kept.GetRange(0, kept.Count - 1) : [];
+            kept.RemoveRange(0, done.Count);
+        }
+        foreach (var c in done) c.Dispose();
     }
 
     private async Task<DBusConnection?> DirectAsync(string bus, Deadline d, CancellationToken ct)
