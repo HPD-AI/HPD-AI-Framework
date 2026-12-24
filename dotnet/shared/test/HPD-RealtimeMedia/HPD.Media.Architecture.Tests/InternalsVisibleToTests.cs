@@ -51,12 +51,12 @@ public sealed partial class InternalsVisibleToTests
     }
 
     [Fact]
-    public void RtpTransport_ExposesInternalsOnlyToItsTestsAndTheSimulator()
+    public void RtpTransport_ExposesInternalsOnlyToItsTestsTheVideoPipelinesAndTheSimulator()
     {
         DirectoryInfo repository = FindRepositoryRoot();
         string project = Path.Combine(repository.FullName, LibraryRoot, "src", "HPD-Media.RtpTransport");
         string[] targets = [.. EnumerateGrants(project).Select(static grant => grant.Target).Order(StringComparer.Ordinal)];
-        Assert.Equal(["HPD.Media.Congestion.Simulation", "HPD.Media.RtpTransport.Tests"], targets);
+        Assert.Equal(["HPD.Media.Congestion.Simulation", "HPD.Media.RtpTransport.Tests", "HPD.Video.Pipeline.Tests"], targets);
     }
 
     [Fact]

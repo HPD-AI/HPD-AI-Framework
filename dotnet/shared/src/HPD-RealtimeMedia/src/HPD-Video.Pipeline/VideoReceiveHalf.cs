@@ -250,6 +250,7 @@ internal sealed class VideoReceiveHalf : IVideoPipelineStep
     // Called with the lock held.
     private InboundStream Begin(uint ssrc, RtpVideoReceiveFormat format, bool restarted)
     {
+        Leave();
         var next = new InboundStream(ssrc, format);
         stream = next;
         candidate = 0;
@@ -262,6 +263,21 @@ internal sealed class VideoReceiveHalf : IVideoPipelineStep
         VideoPipelineLog.StreamStarted(logger, format.Format.Encoding, ssrc, format.PayloadType);
         return next;
     }
+
+    // The frames that wait in a stream that is left are never delivered. Called with the lock held.
+    private void Leave()
+    {
+        if (stream is { Assembler.WaitingFrames: > 0 and int waiting })
+        {
+            Drop(waiting);
+        }
+
+        stream = null;
+    }
+
+    // Whether a frame is of the stream as it is now: the sender may have changed, or started again, while the frame was
+    // decoded or held. Such a frame says nothing about what follows. Called with the lock held.
+    private bool IsCurrent(InboundStream of, int epoch) => ReferenceEquals(stream, of) && of.Assembler.Tracker.Epoch == epoch;
 
     private static bool SameFormat(RtpVideoReceiveFormat a, RtpVideoReceiveFormat b)
     {
@@ -384,7 +400,7 @@ internal sealed class VideoReceiveHalf : IVideoPipelineStep
                 else
                 {
                     // The next packet starts a new stream under the new map.
-                    stream = null;
+                    Leave();
                     requester.Reset();
                     discontinuity = true;
                 }
@@ -469,10 +485,11 @@ internal sealed class VideoReceiveHalf : IVideoPipelineStep
             }
 
             current = active;
-            if (pending is not null && !ReferenceEquals(pendingStream, current))
+            if (pending is not null && !IsCurrent(pendingStream!, pending.Epoch))
             {
                 pendingStream!.Assembler.Recycle(pending);
                 pending = null;
+                Drop(1);
             }
 
             VideoFrameAssembler assembler = current.Assembler;
@@ -718,6 +735,8 @@ internal sealed class VideoReceiveHalf : IVideoPipelineStep
         DateTimeOffset lastArrival = frame.LastArrival;
         VideoRotation rotation = frame.Rotation;
         uint timestamp = frame.Timestamp;
+        int epoch = frame.Epoch;
+        bool live;
         TimeSpan now = Now();
         lock (gate)
         {
@@ -727,12 +746,12 @@ internal sealed class VideoReceiveHalf : IVideoPipelineStep
             jitterDelay += held > TimeSpan.Zero ? held : TimeSpan.Zero;
             jitterTarget += clock.CurrentDelay;
             clock.ObserveDecode(took);
-            bool live = ReferenceEquals(stream, current);
+            live = IsCurrent(current, epoch);
             VideoFrameAssembler assembler = current.Assembler;
             if (decoded)
             {
                 // A keyframe that skips over frames is a jump.
-                if (keyFrame && assembler.Tracker.LastDecodedSequenceNumber is { } previous &&
+                if (live && keyFrame && assembler.Tracker.LastDecodedSequenceNumber is { } previous &&
                     !assembler.Follows(previous, frame.FirstSequenceNumber))
                 {
                     discontinuity = true;
@@ -796,7 +815,11 @@ internal sealed class VideoReceiveHalf : IVideoPipelineStep
         }
 
         decoderThrowLogged = false;
-        receiver.StopRepairBefore(current.Ssrc, (ushort)(lastSequence + 1));
+        if (live)
+        {
+            receiver.StopRepairBefore(current.Ssrc, (ushort)(lastSequence + 1));
+        }
+
         if (picture.Lease is null)
         {
             if (status == VideoCodecStatus.SinkBackpressure)
@@ -810,11 +833,12 @@ internal sealed class VideoReceiveHalf : IVideoPipelineStep
             return;
         }
 
-        Deliver(current, picture, timestamp, captureTime, lastArrival, rotation);
+        Deliver(current, epoch, picture, timestamp, captureTime, lastArrival, rotation);
     }
 
     private void Deliver(
         InboundStream current,
+        int epoch,
         OwnedVideoFrame picture,
         uint timestamp,
         TimeSpan captureTime,
@@ -836,7 +860,7 @@ internal sealed class VideoReceiveHalf : IVideoPipelineStep
             skip = clock.IsSmoothed && renderedAt is { } last && now - last < MaxDeliveryGap &&
                 current.Assembler.WaitingFrames > 0 &&
                 clock.PlayoutTime(current.RtpTime(current.Assembler.WaitingFrame(0).Timestamp), now) <= now;
-            first = discontinuity && !skip;
+            first = discontinuity && !skip && IsCurrent(current, epoch);
             if (first)
             {
                 discontinuity = false;

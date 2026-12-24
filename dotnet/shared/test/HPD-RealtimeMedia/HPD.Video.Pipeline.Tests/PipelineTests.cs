@@ -705,6 +705,44 @@ public sealed class PipelineTests
         Assert.True(kit.Pipeline.Statistics.FramesDecoded > 0);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AFrameDecodedWhileTheSenderStartsAgainSaysNothingAboutTheNewStream(bool newSource)
+    {
+        using PipelineKit kit = PipelineKit.Create();
+        uint ssrc = newSource ? 7u : Maps.Ssrc;
+        kit.Deliver(10, 30_000, 900_000, true, Vp8Peer.Payload(1, true, TestCodec.Vp8(1, [], true, 40)));
+        int calls = 0;
+        kit.Decoder.OnDecode = (_, _, _) =>
+        {
+            if (++calls == 1)
+            {
+                // Three packets of the new numbering, all delta frames, while the old keyframe is decoded.
+                if (newSource)
+                {
+                    kit.Time.Advance(TimeSpan.FromMilliseconds(300));
+                }
+
+                for (int i = 0; i < 3; i++)
+                {
+                    kit.Arrive(100 + i, 2_000_000 + (uint)(i * 3000), true, Vp8Peer.Payload(50 + i, true, TestCodec.Vp8(50 + i, [], false, 40)), ssrc);
+                }
+            }
+
+            return VideoCodecStatus.Success;
+        };
+        kit.Deliver(20, 30_001, 903_000, true, Vp8Peer.Payload(2, true, TestCodec.Vp8(2, [], true, 40)));
+        kit.RunUntil(kit.Now + 60);
+
+        Assert.Equal(1, Requests(kit, VideoKeyFrameRequestReason.StreamStart));
+
+        kit.Deliver(kit.Now + 1, 103, 2_009_000, true, Vp8Peer.Payload(53, true, TestCodec.Vp8(53, [], true, 40)), ssrc);
+        Assert.Equal(
+            [VideoFrameFlags.None, VideoFrameFlags.None, VideoFrameFlags.Discontinuity],
+            kit.Sink.Frames.Select(static frame => frame.Frame.Flags));
+    }
+
     [Fact]
     public void AnUpdateThatKeepsTheFormatKeepsTheStreamAndOneThatDoesNotStartsAgain()
     {

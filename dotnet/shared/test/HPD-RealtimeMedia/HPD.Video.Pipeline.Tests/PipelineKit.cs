@@ -4,7 +4,6 @@ using System.Buffers.Binary;
 using System.Collections.Concurrent;
 using System.Diagnostics.CodeAnalysis;
 using System.Net;
-using System.Reflection;
 using HPD.Media.RtpTransport;
 using HPD.Media.Sdp;
 using HPD.Media.Tests.Shared;
@@ -214,14 +213,8 @@ internal sealed class PipelineKit : IDisposable
     private long reportedAt = long.MinValue;
     private bool woken;
 
-    private readonly Func<int> feedbackOutstanding;
-
     private PipelineKit(RtpTransport transport, RtpReceiver receiver, ManualTimeProvider time)
     {
-        // Not visible to this assembly; the architecture tests keep the transport's friends to its own tests.
-        feedbackOutstanding = typeof(RtpTransport)
-            .GetProperty("FeedbackBuffersOutstanding", BindingFlags.Instance | BindingFlags.NonPublic)!
-            .GetMethod!.CreateDelegate<Func<int>>(transport);
         Transport = transport;
         Receiver = receiver;
         Time = time;
@@ -352,6 +345,21 @@ internal sealed class PipelineKit : IDisposable
         (int Min, int Max)? playoutDelay = null)
     {
         RunUntil(at);
+        Arrive(sequence, timestamp, marker, payload, ssrc, payloadType, orientation, playoutDelay);
+        RunUntilTimestamp(Time.GetTimestamp());
+    }
+
+    /// <summary>One packet arrives now, and the decode thread does not get to run: it may be in a decoder's call.</summary>
+    public void Arrive(
+        long sequence,
+        uint timestamp,
+        bool marker,
+        ReadOnlySpan<byte> payload,
+        uint ssrc = Maps.Ssrc,
+        byte payloadType = Maps.Vp8PayloadType,
+        byte? orientation = null,
+        (int Min, int Max)? playoutDelay = null)
+    {
         int length = Write(datagram, sequence, timestamp, marker, payload, ssrc, payloadType, orientation, playoutDelay);
         Transport.ProcessDatagram(datagram, length, null);
         DrainRtcp();
@@ -359,7 +367,6 @@ internal sealed class PipelineKit : IDisposable
         Assert.True(read.IsCompleted, "The receiver did not take the packet.");
         using RtpIncomingPacket packet = read.Result!.Value;
         Pipeline.Receive.OnPacket(packet);
-        RunUntilTimestamp(Time.GetTimestamp());
     }
 
     /// <summary>Writes one RTP packet into a datagram and returns its length.</summary>
@@ -430,7 +437,7 @@ internal sealed class PipelineKit : IDisposable
     private void DrainRtcp()
     {
         // Yielding, not sleeping: there are thousands of these in a run.
-        for (long from = Environment.TickCount64; feedbackOutstanding() != 0; Thread.Yield())
+        for (long from = Environment.TickCount64; Transport.FeedbackBuffersOutstanding != 0; Thread.Yield())
         {
             Assert.True(Environment.TickCount64 - from < 10_000, "Feedback was not sent.");
         }

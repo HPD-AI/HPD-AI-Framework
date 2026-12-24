@@ -1,5 +1,6 @@
 #nullable enable
 
+using System.Diagnostics;
 using HPD.Media.TestSupport;
 using HPD.Media.RtpTransport;
 using HPD.Calls.Rtp;
@@ -112,11 +113,16 @@ public sealed class MediaSessionInboundTests(ITestOutputHelper output)
         List<byte[]> ulaw = InboundKit.EncodeTone(RtpAudioCodec.Pcmu().Factory, pcmu, 440, 100);
         List<byte[]> alaw = InboundKit.EncodeTone(RtpAudioCodec.Pcma().Factory, pcmaBinding.EncodedFormat, 440, 100);
 
+        TimeSpan longestSendGap = TimeSpan.Zero;
         using (var pacer = new InboundKit.Pacer())
         {
+            long sent = Stopwatch.GetTimestamp();
             for (int frame = 0; frame < 100; frame++)
             {
                 await pacer.NextAsync();
+                TimeSpan gap = Stopwatch.GetElapsedTime(sent);
+                longestSendGap = gap > longestSendGap ? gap : longestSendGap;
+                sent = Stopwatch.GetTimestamp();
                 harness.Peer.SendAudio(frame < 50 ? (byte)0 : (byte)8, frame < 50 ? ulaw[frame] : alaw[frame], 160, marker: frame == 0);
             }
         }
@@ -126,7 +132,10 @@ public sealed class MediaSessionInboundTests(ITestOutputHelper output)
         Assert.Equal(100, harness.Session.ReceivedRtpPackets);
         Assert.Equal(0, harness.Session.DroppedRtpPackets);
         (short[] samples, var frames) = harness.Sink.Snapshot();
-        Assert.True(frames.Skip(1).All(frame => (frame.Flags & AudioFrameFlags.Discontinuity) == 0), "The codec switch was a discontinuity.");
+        int[] discontinuities = [.. Enumerable.Range(1, frames.Length - 1).Where(i => (frames[i].Flags & AudioFrameFlags.Discontinuity) != 0)];
+        Assert.True(
+            discontinuities.Length == 0,
+            $"Discontinuities at frames {string.Join(", ", discontinuities)} of {frames.Length}; longest gap between packets sent {longestSendGap.TotalMilliseconds:F0} ms; {harness.Session.JitterBufferStatistics}.");
         if (jitterBuffer)
         {
             RtpJitterBufferStatistics statistics = harness.Session.JitterBufferStatistics!.Value;
