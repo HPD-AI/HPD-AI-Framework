@@ -157,14 +157,15 @@ internal sealed class CallAudioPlayer(Call call, Action<AudioFrame>? played = nu
         return call.Audio.ClearAsync(cancellationToken);
     }
 
-    // Starts the call's playback, after the pause when paused. The check and the start are one step under the lock, so a
-    // pause either sees the playback running (and the call pauses it) or holds it here.
+    // Starts the call's playback, after the pause when paused and once the call sends. The check and the start are one step
+    // under the lock, so a pause either sees the playback running (and the call pauses it) or holds it here.
     private async Task<AudioPlaybackResult> StartAsync(BoundedAudioFramePipe pipe, CancellationToken cancellationToken)
     {
         while (true)
         {
             Task<bool> unpaused;
             Task<AudioPlaybackResult>? playing = null;
+            var waitsForSend = false;
             lock (_gate)
             {
                 if (_held)
@@ -172,21 +173,47 @@ internal sealed class CallAudioPlayer(Call call, Action<AudioFrame>? played = nu
                 if (!_paused)
                 {
                     _startedAt = call.Audio.Playback.Played;
-                    _running = true;
-                    playing = call.Audio.PlayAsync(played is null ? pipe : new TappedSource(pipe, played), cancellationToken);
+                    try
+                    {
+                        playing = call.Audio.PlayAsync(played is null ? pipe : new TappedSource(pipe, played), cancellationToken);
+                        _running = true;
+                    }
+                    catch (CallException) when (!call.Audio.State.CanSend && call.End is null)
+                    {
+                        // The call stopped sending for a while: the speech waits for it, as it waits out a pause.
+                        waitsForSend = true;
+                    }
                 }
                 unpaused = _unpaused.Task;
             }
             if (playing is not null)
                 return await playing.ConfigureAwait(false);
             var ended = call.WaitForEndAsync(cancellationToken);
-            if (await Task.WhenAny(unpaused, ended).ConfigureAwait(false) == ended)
+            using var waiting = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            var sends = waitsForSend ? SendsAsync(waiting.Token) : null;
+            var first = sends is null
+                ? await Task.WhenAny(unpaused, ended).ConfigureAwait(false)
+                : await Task.WhenAny(unpaused, ended, sends).ConfigureAwait(false);
+            await waiting.CancelAsync().ConfigureAwait(false);
+            cancellationToken.ThrowIfCancellationRequested();
+            // The states of an ended call end too, so either task may be the one that saw the end.
+            if (first == ended || call.End is not null)
             {
                 await ended.ConfigureAwait(false); // throws when cancelled
                 return new AudioPlaybackResult(TimeSpan.Zero, AudioPlaybackOutcome.CallEnded);
             }
-            if (!await unpaused.ConfigureAwait(false))
+            if (first == unpaused && !await unpaused.ConfigureAwait(false))
                 return new AudioPlaybackResult(TimeSpan.Zero, AudioPlaybackOutcome.Cleared);
+        }
+    }
+
+    // Completes once the call sends audio, or ends.
+    private async Task SendsAsync(CancellationToken cancellationToken)
+    {
+        await foreach (var state in call.Audio.ReadStatesAsync(cancellationToken).ConfigureAwait(false))
+        {
+            if (state.CanSend)
+                return;
         }
     }
 

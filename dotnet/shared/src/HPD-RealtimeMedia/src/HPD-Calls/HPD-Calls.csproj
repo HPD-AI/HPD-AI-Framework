@@ -5,7 +5,7 @@
     <AssemblyName>HPD.Calls</AssemblyName>
     <IsPackable>true</IsPackable>
     <PackageId>HPD-Calls</PackageId>
-    <Description>The call model shared by every HPD realtime media call kind: Call (identity, states, failures, audio, playback progress, DTMF), CallHost, which runs one handler per call, ICallHandler, ICallDialer, PhoneNumber, and the shared logging, metrics and tracing.</Description>
+    <Description>The call model shared by every HPD realtime media call kind: Call (identity, states, failures, audio, video, playback progress, DTMF), CallHost, which runs one handler per call, ICallHandler, ICallDialer, PhoneNumber, and the shared logging, metrics and tracing.</Description>
     <PackageTags>hpd;audio;calls;realtime-media</PackageTags>
     <IsAotCompatible>true</IsAotCompatible>
     <EnableTrimAnalyzer>true</EnableTrimAnalyzer>
@@ -15,6 +15,7 @@
   <ItemGroup>
     <ProjectReference Include="..\HPD-Audio.Primitives\HPD-Audio.Primitives.csproj" />
     <ProjectReference Include="..\HPD-Audio.Resampling\HPD-Audio.Resampling.csproj" />
+    <ProjectReference Include="..\HPD-Video.Primitives\HPD-Video.Primitives.csproj" />
   </ItemGroup>
 
   <ItemGroup>

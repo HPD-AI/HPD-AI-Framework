@@ -197,7 +197,7 @@ public sealed class WebRtcCall : RtpCall
     /// <see cref="CallAudio.Inbound"/> and <see cref="CallAudio.Outbound"/> exist from the offer on, in the format
     /// of the first available codec. The answer can only narrow what was offered: a different codec is converted at the
     /// call's edge, and an answer that sends or receives in one direction only completes the other direction's endpoint
-    /// (<see cref="CallAudio.CanSend"/>, <see cref="CallAudio.CanReceive"/>).
+    /// (<see cref="CallAudio.State"/>).
     /// <para>
     /// WebRTC signaling carries no identity: pass this side as <paramref name="from"/> and the peer being called as
     /// <paramref name="to"/> when the application knows them. Both are fixed for the life of the call.
@@ -342,6 +342,7 @@ public sealed class WebRtcCall : RtpCall
                 throw new CallException(CallFailure.RenegotiationRejected, "The offer changes the sending codec, which needs a new call.");
             }
 
+            SetAudioDirections(next.CanReceive, next.CanSend);
             LocalDescription = answer.Sdp;
             WebRtcLog.Renegotiated(logger, Id, next.CanReceive, next.CanSend);
             return answer.Sdp;
@@ -539,8 +540,8 @@ public sealed class WebRtcCall : RtpCall
             }
             else
             {
-                // The offer path created the endpoints at offer time; the answer narrows the directions.
-                RestrictAudioDirections(created.CanReceive, created.CanSend);
+                // The offer path created the endpoints at offer time; the answer says which directions run.
+                SetAudioDirections(created.CanReceive, created.CanSend);
             }
         }
 

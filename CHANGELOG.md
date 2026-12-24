@@ -17,6 +17,11 @@ All notable changes to the HPD AI Framework are documented in this file.
 - **`RtpReceiver.RequestKeyFrame` sends one PLI**, at most every 200 ms or round trip, and no longer repeats it. A sender drops a PLI while a keyframe is queued and for 300 ms or a round trip after one left, and always serves a new FIR.
 - **Receiver reports, RTCP bandwidth and the circuit breaker.** A packet that RTX recovered no longer counts as received, so it no longer lowers the loss in receiver reports. RTCP bandwidth follows the received media rate too. The circuit breaker judges the current send rate. One loss lowers the bandwidth target once.
 - **Video senders and receivers are accepted by `RtpTransport`**; peer connections and calls still refuse video. The video retransmission store keeps packets 3 s (was 1 s).
+- **`Call.Video` and `Call.Screen` (`CallVideo`)** are on every call. No route carries video yet, so `IsSupported` is false.
+- **`CallAudio.CanReceive` and `CanSend` are `CallAudio.State`** with `ReadStatesAsync`: a direction can go off and come back. Audio endpoints are completed only when the call ends. While a direction is off, a reader waits and writes are dropped.
+- **Bandwidth and refused packets are on `CallStatistics`** (`AvailableBitrate`, `TargetBitrate`, `RefusedPackets`), no longer on `AudioStatistics`, whose `DroppedPackets` counts audio only. Both records have named properties instead of positional parameters.
+- **`Call.RestrictAudioDirections` is `SetAudioDirections`** for call kinds, and goes both ways.
+- **A voice agent hangs up a call without audio both ways** once it connects. A direction that goes off later is waited for, as an audio bridge does.
 
 ### Fixes
 

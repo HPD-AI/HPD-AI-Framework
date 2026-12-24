@@ -95,9 +95,6 @@ public sealed partial class SipCall : RtpCall
     private readonly ILogger logger;
     private volatile bool dialTimedOut;
     private volatile bool incomingTransferAccepted;
-    private long retiredReceived;
-    private long retiredDropped;
-    private long retiredLost;
 
     private SipCall(
         string id,
@@ -160,19 +157,6 @@ public sealed partial class SipCall : RtpCall
     /// <c>D</c> codes) are in <see cref="SipSessionTermination.Response"/>.
     /// </summary>
     public SipSessionTermination? Termination => session.Termination;
-
-    /// <inheritdoc />
-    /// <remarks>The audio counters add up every audio pipeline of the call, including pipelines a renegotiation replaced.</remarks>
-    protected override AudioStatistics ReadAudioStatistics()
-    {
-        AudioStatistics current = base.ReadAudioStatistics();
-        return new AudioStatistics(
-            current.ReceivedPackets + Interlocked.Read(ref retiredReceived),
-            current.DroppedPackets + Interlocked.Read(ref retiredDropped),
-            current.LostPackets + Interlocked.Read(ref retiredLost),
-            current.AvailableBitrate,
-            current.TargetBitrate);
-    }
 
     /// <summary>Reads <see cref="Progress"/>, starting with the current value, until the call closes. Any number of readers may read at once.</summary>
     public IAsyncEnumerable<SipCallProgress> ReadProgressAsync(CancellationToken cancellationToken = default) =>
@@ -1280,15 +1264,9 @@ public sealed partial class SipCall : RtpCall
     // Session plumbing for the description handler
     // ---------------------------------------------------------------------------------------------------------------
 
-    /// <summary>Attaches a pipeline and its transport to the audio endpoints, counting a replaced pipeline's packets; keeps outbound gated while on hold.</summary>
+    /// <summary>Attaches a pipeline and its transport to the audio endpoints; keeps outbound gated while on hold.</summary>
     private void AttachMedia(AudioPipeline running, RtpTransport carrying)
     {
-        AudioPipeline? previous = Pipeline;
-        if (previous is not null && !ReferenceEquals(previous, running))
-        {
-            RetirePipeline(previous);
-        }
-
         SetPipeline(running, carrying);
         if (IsOnHold)
         {
@@ -1296,21 +1274,8 @@ public sealed partial class SipCall : RtpCall
         }
     }
 
-    /// <summary>Detaches the pipeline, counting its packets.</summary>
-    private void DetachMedia()
-    {
-        if (DetachPipeline() is { } previous)
-        {
-            RetirePipeline(previous);
-        }
-    }
-
-    private void RetirePipeline(AudioPipeline previous)
-    {
-        Interlocked.Add(ref retiredReceived, previous.ReceivedRtpPackets);
-        Interlocked.Add(ref retiredDropped, previous.DroppedRtpPackets);
-        Interlocked.Add(ref retiredLost, previous.LostRtpPackets);
-    }
+    /// <summary>Detaches the pipeline.</summary>
+    private void DetachMedia() => DetachPipeline();
 
     /// <summary>Applies this side's hold to the outbound audio: dropped while held, the pipeline's idle fill keeps RTP flowing.</summary>
     private void ApplyOutboundHold(bool held)

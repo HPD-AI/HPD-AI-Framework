@@ -209,14 +209,18 @@ public sealed partial class CarrierCall : Call
     }
 
     /// <summary>Gets the call counters: a carrier reports no round-trip time.</summary>
-    public override CallStatistics Statistics => new(null);
+    public override CallStatistics Statistics => default;
 
     /// <summary>
     /// Gets the audio counters: media messages received, messages dropped, and no lost packets, because the media travels
     /// over a reliable connection.
     /// </summary>
     protected override AudioStatistics ReadAudioStatistics() =>
-        new(Interlocked.Read(ref mediaMessagesReceived), Interlocked.Read(ref droppedMessages), 0, AvailableBitrate: null, TargetBitrate: null);
+        new()
+        {
+            ReceivedPackets = Interlocked.Read(ref mediaMessagesReceived),
+            DroppedPackets = Interlocked.Read(ref droppedMessages)
+        };
 
     /// <summary>Gets the carrier-specific media counters.</summary>
     public CarrierCallStatistics CarrierStatistics
