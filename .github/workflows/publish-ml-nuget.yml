@@ -74,6 +74,7 @@ jobs:
             "dotnet/HPD-ML.Framework/src/HPD.ML.Clustering/HPD.ML.Clustering.csproj"
             "dotnet/HPD-ML.Framework/src/HPD.ML.MulticlassClassification/HPD.ML.MulticlassClassification.csproj"
             "dotnet/HPD-ML.Framework/src/HPD.ML.AnomalyDetection/HPD.ML.AnomalyDetection.csproj"
+            "dotnet/HPD-ML.Framework/src/HPD.ML.Recommendation/HPD.ML.Recommendation.csproj"
             "dotnet/HPD-ML.Framework/src/HPD.ML.DataSources/HPD.ML.DataSources.csproj"
             "dotnet/HPD-ML.Framework/src/HPD.ML.Evaluation/HPD.ML.Evaluation.csproj"
             "dotnet/HPD-ML.Framework/src/HPD.ML.Images/HPD.ML.Images.csproj"

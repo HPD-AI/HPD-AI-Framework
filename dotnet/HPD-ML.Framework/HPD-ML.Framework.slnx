@@ -19,6 +19,7 @@
     <Project Path="src/HPD.ML.Clustering/HPD.ML.Clustering.csproj" />
     <Project Path="src/HPD.ML.MulticlassClassification/HPD.ML.MulticlassClassification.csproj" />
     <Project Path="src/HPD.ML.AnomalyDetection/HPD.ML.AnomalyDetection.csproj" />
+    <Project Path="src/HPD.ML.Recommendation/HPD.ML.Recommendation.csproj" />
     <Project Path="src/HPD.ML.BinaryClassification/HPD.ML.BinaryClassification.csproj" />
     <Project Path="src/HPD.ML.Regression/HPD.ML.Regression.csproj" />
     <Project Path="src/HPD.ML.TimeSeries/HPD.ML.TimeSeries.csproj" />
@@ -40,6 +41,7 @@
     <Project Path="test/HPD.ML.Clustering.Tests/HPD.ML.Clustering.Tests.csproj" />
     <Project Path="test/HPD.ML.MulticlassClassification.Tests/HPD.ML.MulticlassClassification.Tests.csproj" />
     <Project Path="test/HPD.ML.AnomalyDetection.Tests/HPD.ML.AnomalyDetection.Tests.csproj" />
+    <Project Path="test/HPD.ML.Recommendation.Tests/HPD.ML.Recommendation.Tests.csproj" />
     <Project Path="test/HPD.ML.BinaryClassification.Tests/HPD.ML.BinaryClassification.Tests.csproj" />
     <Project Path="test/HPD.ML.Regression.Tests/HPD.ML.Regression.Tests.csproj" />
     <Project Path="test/HPD.ML.TimeSeries.Tests/HPD.ML.TimeSeries.Tests.csproj" />

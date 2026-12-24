@@ -20,6 +20,7 @@
     <InternalsVisibleTo Include="HPD.ML.Clustering" />
     <InternalsVisibleTo Include="HPD.ML.MulticlassClassification" />
     <InternalsVisibleTo Include="HPD.ML.AnomalyDetection" />
+    <InternalsVisibleTo Include="HPD.ML.Recommendation" />
     <InternalsVisibleTo Include="HPD.ML.DataSources" />
     <InternalsVisibleTo Include="HPD.ML.DataSources.Tests" />
     <InternalsVisibleTo Include="HPD.ML.BinaryClassification" />

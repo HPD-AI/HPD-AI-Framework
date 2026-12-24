@@ -25,6 +25,7 @@
     <ProjectReference Include="..\..\src\HPD.ML.Clustering\HPD.ML.Clustering.csproj" />
     <ProjectReference Include="..\..\src\HPD.ML.MulticlassClassification\HPD.ML.MulticlassClassification.csproj" />
     <ProjectReference Include="..\..\src\HPD.ML.AnomalyDetection\HPD.ML.AnomalyDetection.csproj" />
+    <ProjectReference Include="..\..\src\HPD.ML.Recommendation\HPD.ML.Recommendation.csproj" />
     <ProjectReference Include="..\..\src\HPD.ML.Core\HPD.ML.Core.csproj" />
     <ProjectReference Include="..\..\src\HPD.ML.DataSources\HPD.ML.DataSources.csproj" />
     <ProjectReference Include="..\..\src\HPD.ML.Evaluation\HPD.ML.Evaluation.csproj" />
