@@ -95,6 +95,9 @@ public sealed record SimulationOptions
     /// <summary>Gets the drop-tail queue of the bottleneck, as the time it takes to drain at the starting capacity.</summary>
     public TimeSpan QueueLimit { get; init; } = TimeSpan.FromMilliseconds(200);
 
+    /// <summary>Gets a value indicating whether the queue holds <see cref="QueueLimit"/> at whatever the capacity is, not the bytes that are that long at the start.</summary>
+    public bool QueueLimitFollowsCapacity { get; init; }
+
     /// <summary>Gets the one-way propagation delay, forward and reverse each. 25 ms gives a 50 ms round trip.</summary>
     public TimeSpan OneWayDelay { get; init; } = TimeSpan.FromMilliseconds(25);
 

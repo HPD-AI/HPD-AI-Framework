@@ -262,7 +262,7 @@ public abstract partial class Call : IAsyncDisposable
     private readonly TaskCompletionSource ended = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private readonly CancellationTokenSource endedSource = new();
     private CallState current = CallState.New;
-    private CallFailure? failure;
+    private CallException? failure;
     private CallEnd? end;
     private Task? closing;
 
@@ -351,7 +351,7 @@ public abstract partial class Call : IAsyncDisposable
         {
             lock (gate)
             {
-                return failure;
+                return failure?.Reason;
             }
         }
     }
@@ -577,14 +577,15 @@ public abstract partial class Call : IAsyncDisposable
     /// <summary>Records a failure, moves to <see cref="CallState.Failed"/>, and fails <see cref="WaitForConnectedAsync"/>.</summary>
     protected void Fail(CallFailure reason, string message)
     {
+        CallException recorded;
         lock (gate)
         {
-            failure ??= reason;
+            recorded = failure ??= new CallException(reason, message);
             end ??= CallEnd.Failed;
         }
 
         Transition(CallState.Failed);
-        connected.TrySetException(new CallException(reason, message));
+        connected.TrySetException(recorded);
         _ = connected.Task.Exception;
     }
 
@@ -685,7 +686,14 @@ public abstract partial class Call : IAsyncDisposable
             // call does not wait for that reader, which may never come back for the rest.
             await Audio.CompleteAsync().ConfigureAwait(false);
 
-            connected.TrySetException(new CallException(CallFailure.InvalidState, "The call was closed before it connected."));
+            // A call that failed can be closed before Fail has told the waiters why.
+            CallException? failed;
+            lock (gate)
+            {
+                failed = failure;
+            }
+
+            connected.TrySetException(failed ?? new CallException(CallFailure.InvalidState, "The call was closed before it connected."));
             _ = connected.Task.Exception;
             Transition(CallState.Closed);
         }

@@ -32,6 +32,8 @@ internal sealed class RtpRtcpTiming
     private readonly bool reduced;
     private readonly long configuredBandwidth;
     private double rtcpBytesPerSecond;
+    private long targetBitrate;
+    private long receivedBitrate;
 
     private long tp;
     private long tn;
@@ -61,15 +63,32 @@ internal sealed class RtpRtcpTiming
     }
 
     /// <summary>
-    /// Gets the session bandwidth in bits per second the RTCP bandwidth is 5% of: the configured one, or the current target rate when
-    /// that is higher (design section 3.8).
+    /// Gets the session bandwidth in bits per second the RTCP bandwidth is 5% of: the configured one, or the current target rate or the
+    /// received rate when that is higher (design section 3.8).
     /// </summary>
     public long SessionBandwidth => (long)(rtcpBytesPerSecond * 8.0 / RtcpBandwidthFraction);
 
     /// <summary>Raises the session bandwidth to <paramref name="bitsPerSecond"/> when that exceeds the configured one; a lower value restores the configured one.</summary>
     /// <param name="bitsPerSecond">The current target rate, or 0 for none.</param>
-    public void SetSessionBandwidth(long bitsPerSecond) =>
-        rtcpBytesPerSecond = Math.Max(configuredBandwidth, bitsPerSecond) * RtcpBandwidthFraction / 8.0;
+    public void SetSessionBandwidth(long bitsPerSecond)
+    {
+        targetBitrate = bitsPerSecond;
+        UpdateBandwidth();
+    }
+
+    /// <summary>
+    /// Raises the session bandwidth to the rate of the media received when that exceeds the configured one and the target: an endpoint that mostly
+    /// receives has no target that says how large its session is, and its feedback is a share of what it is feedback about.
+    /// </summary>
+    /// <param name="bitsPerSecond">The received media rate.</param>
+    public void SetReceivedBandwidth(long bitsPerSecond)
+    {
+        receivedBitrate = bitsPerSecond;
+        UpdateBandwidth();
+    }
+
+    private void UpdateBandwidth() =>
+        rtcpBytesPerSecond = Math.Max(configuredBandwidth, Math.Max(targetBitrate, receivedBitrate)) * RtcpBandwidthFraction / 8.0;
 
     /// <summary>Gets the time the next report is due, in timestamp ticks.</summary>
     public long NextDue => tn;

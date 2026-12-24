@@ -150,6 +150,12 @@ public sealed partial class RtpTransport
     /// </summary>
     internal bool EgressIdle => signal.IsWaiting;
 
+    /// <summary>Holds the parked egress loop: what is queued from here to <see cref="ReleaseEgress"/> is there all at once when it wakes (the network simulator).</summary>
+    internal void HoldEgress() => signal.Hold();
+
+    /// <summary>Lets the egress loop run again after <see cref="HoldEgress"/>.</summary>
+    internal void ReleaseEgress() => signal.Release();
+
     /// <summary>Gets the probe packets sent so far (the packets of probe clusters, among the padding packets), for tests.</summary>
     internal long ProbePacketsSent => Interlocked.Read(ref probePacketsSent);
 

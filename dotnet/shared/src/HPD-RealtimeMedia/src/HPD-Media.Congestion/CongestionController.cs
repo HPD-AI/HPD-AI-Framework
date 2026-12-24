@@ -697,9 +697,11 @@ public sealed class CongestionController
         }
     }
 
+    // The last second of loss, without what a decrease has already answered: one burst cuts once, as one report does for libwebrtc's estimator, instead
+    // of on every feedback for as long as it stays in the window.
     private void AddLossSample(long time, long lostBytes, long totalBytes, long lostPackets, long totalPackets)
     {
-        while (lossCount > 0 && (time - lossWindow[lossHead].Time > LossWindowMicroseconds || lossCount == LossWindowCapacity))
+        while (lossCount > 0 && (time - lossWindow[lossHead].Time > LossWindowMicroseconds || lossCount == LossWindowCapacity || lossWindow[lossHead].Time <= loss.TimeLastDecrease))
         {
             ref LossSample old = ref lossWindow[lossHead];
             lossWindowLostBytes -= old.LostBytes;

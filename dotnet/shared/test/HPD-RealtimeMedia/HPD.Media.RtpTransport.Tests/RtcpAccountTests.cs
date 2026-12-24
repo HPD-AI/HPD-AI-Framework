@@ -126,6 +126,24 @@ public sealed class RtcpAccountTests
         Assert.Equal(1_000_000, timing.SessionBandwidth);
     }
 
+    // What an endpoint mostly receives says how large its session is: with the RTCP bandwidth of the configured 200 kbit/s, or of its own low target,
+    // its repair requests and its congestion feedback wait for slots that are made for a session twelve times smaller.
+    [Fact]
+    public void TheSessionBandwidthRisesToTheReceivedRate_BesideTheTargetRate()
+    {
+        RtpRtcpTiming timing = Timing(bandwidth: 1_000_000);
+
+        timing.SetReceivedBandwidth(2_400_000);
+        Assert.Equal(2_400_000, timing.SessionBandwidth);
+        timing.SetSessionBandwidth(300_000);
+        Assert.Equal(2_400_000, timing.SessionBandwidth);
+        timing.SetSessionBandwidth(4_000_000);
+        Assert.Equal(4_000_000, timing.SessionBandwidth);
+        timing.SetReceivedBandwidth(0);
+        timing.SetSessionBandwidth(0);
+        Assert.Equal(1_000_000, timing.SessionBandwidth);
+    }
+
     [Fact]
     public void ALongIdleSpell_RestartsTheTimerInsteadOfCountingEveryMissedExpiry()
     {
@@ -391,6 +409,22 @@ public sealed class RtcpAccountTests
         await kit.SettleAsync();
 
         Assert.True(kit.Transport.RtcpAccount.AverageSize > before);
+    }
+
+    [Fact]
+    public async Task TheRtcpBandwidthRisesWithTheReceivedRate_WithNoCongestionFeedbackNegotiated()
+    {
+        await using TransportKit kit = TransportKit.Create(negotiate: false);
+        kit.Transport.Apply(TransportKit.Parameters(kit.Sender, kit.Receiver, nack: true));
+
+        // 1,212 bytes every 4 ms: 2.4 Mbit/s for a second and a half.
+        for (ushort sequence = 0; sequence < 375; sequence++)
+        {
+            kit.Process(Wire.Rtp(Wire.PeerSsrc, sequence, sequence * 192u, 111, 1200, false, 1));
+            kit.Time.Advance(TimeSpan.FromMilliseconds(4));
+        }
+
+        Assert.InRange(kit.Transport.RtcpAccount.SessionBandwidth, 2_300_000, 2_600_000);
     }
 
     [Fact]

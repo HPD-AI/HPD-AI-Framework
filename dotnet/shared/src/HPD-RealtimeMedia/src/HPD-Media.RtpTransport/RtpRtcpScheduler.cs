@@ -169,24 +169,20 @@ internal sealed class RtpRtcpScheduler : IDisposable
     }
 
     /// <summary>
-    /// Observes a packet of a remote SSRC that RTX recovered (RFC 4588 section 4, RFC 3550 section 6.4.1): it counts for the loss accounting, so the
-    /// cumulative loss may fall (RFC 3550 permits it), and never for the interarrival jitter, because its arrival is not the original's.
+    /// Notes that RTX recovered a packet of a remote SSRC (RFC 4588 section 4): the source is alive. The packet does not count in its reception report
+    /// (libwebrtc <c>rtp_video_stream_receiver2.cc</c>), so the sender sees the loss that retransmission answers (RFC 4588 section 7); the RTX stream has
+    /// a report block of its own.
     /// </summary>
     /// <param name="ssrc">The media SSRC.</param>
-    /// <param name="sequenceNumber">The recovered packet's sequence number.</param>
-    public void OnRecoveredPacket(uint ssrc, ushort sequenceNumber)
+    public void OnRecoveredPacket(uint ssrc)
     {
         long now = time.GetTimestamp();
         lock (gate)
         {
-            RemoteSource? source = GetOrAddLocked(ssrc, now);
-            if (source is null)
+            if (GetOrAddLocked(ssrc, now) is { } source)
             {
-                return;
+                source.LastHeard = now;
             }
-
-            source.LastHeard = now;
-            source.Reporter.OnRecoveredPacket(ssrc, sequenceNumber);
         }
     }
 

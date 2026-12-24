@@ -16,7 +16,7 @@ namespace HPD.Media.RtpTransport;
 /// while <c>allow_early</c> holds; an early packet sets it false, moves <c>tn</c> to <c>tp + 2 * T_rr</c> and sets it again when the AVPF timer
 /// next expires; what arrives while it is false waits for that expiry (stored, never dropped, section 3.5.2 step 3a). <c>T_rr</c> is the AVPF
 /// timer's interval: the RFC 3550 interval with a minimum of 0 (sections 3.5.1 and 3.5.3), which the RTCP bandwidth (5% of the larger of
-/// the session bandwidth and the target rate) and the average packet size set. The regular reports keep their own clock, the RFC 3550
+/// the session bandwidth, the target rate and the received rate) and the average packet size set. The regular reports keep their own clock, the RFC 3550
 /// timer with <see cref="RtpRtcpOptions.Interval"/> as the minimum interval between them (the role of <c>T_rr_interval</c>, never above 5 s,
 /// RFC 8083 section 4.1); <c>trr-int</c> is not negotiated.
 /// </para>
@@ -196,6 +196,15 @@ internal sealed class RtpRtcpAccount
         lock (gate)
         {
             timing.SetSessionBandwidth(bitsPerSecond);
+        }
+    }
+
+    /// <summary>Raises the session bandwidth to the rate of the received media; a lower value restores the configured one and the target.</summary>
+    public void SetReceivedBitrate(long bitsPerSecond)
+    {
+        lock (gate)
+        {
+            timing.SetReceivedBandwidth(bitsPerSecond);
         }
     }
 

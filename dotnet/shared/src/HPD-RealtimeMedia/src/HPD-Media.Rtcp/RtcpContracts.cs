@@ -1146,7 +1146,8 @@ public interface IRtcpReceptionReporter
 /// RFC 3550 appendix A.1: the source is valid after two packets in sequence (the first of them is a probation packet
 /// and is not counted), and a receiver report exists only for a valid source. A packet up to 3000 ahead of the
 /// highest sequence number (MAX_DROPOUT) advances it, counting a wrap as a new cycle; a packet up to 100 behind it
-/// (MAX_MISORDER) is a reordered packet and is counted. A packet further away is not counted, and is remembered as the
+/// (MAX_MISORDER) is a reordered packet and is counted, and so is one further behind, up to 4096, whose number was skipped
+/// and has not arrived: a late original or a resend. Any other packet further away is not counted, and is remembered as the
 /// possible first packet of a restarted sequence space. When the next packet continues it, the sender restarted its
 /// sequence numbers without changing its SSRC (a sender process restart, a media server switching sources), and the
 /// statistics restart as RFC 3550 prescribes: the continuing packet becomes the base sequence number, and the cycle
@@ -1174,7 +1175,10 @@ public sealed class RtcpReceptionReporter : IRtcpReceptionReporter
     private const int MaxMisorder = 100;
     private const int MinSequential = 2;
     private const int NoBadSequence = SequenceModulus + 1;
-    private const int BitmapSpan = 64;
+
+    // How far behind the highest sequence number a missing packet is still known for late rather than taken for a restart: some 15 s of video at
+    // 2.5 Mbit/s, past every resend store.
+    private const int HistorySpan = 4096;
 
     private readonly RealtimeMediaTelemetryEmitters telemetry;
     private readonly bool hasTelemetry;
@@ -1187,7 +1191,8 @@ public sealed class RtcpReceptionReporter : IRtcpReceptionReporter
     private ushort baseSequenceNumber;
     private ushort maxSequenceNumber;
     private uint sequenceCycles;
-    private ulong receivedSequenceBitmap;
+    // One bit for each of the last HistorySpan sequence numbers, by the number modulo HistorySpan: set when it was received.
+    private readonly ulong[] received = new ulong[HistorySpan / 64];
     private uint packetsReceived;
     private uint expectedAtLastReport;
     private uint receivedAtLastReport;
@@ -1393,8 +1398,21 @@ public sealed class RtcpReceptionReporter : IRtcpReceptionReporter
                 sequenceCycles += SequenceModulus;
             }
 
-            receivedSequenceBitmap = delta >= BitmapSpan ? 1 : (receivedSequenceBitmap << delta) | 1;
+            for (int skipped = 1; skipped < delta; skipped++)
+            {
+                int at = unchecked((ushort)(maxSequenceNumber + skipped)) % HistorySpan;
+                received[at >> 6] &= ~(1UL << at);
+            }
+
+            MarkReceived(sequenceNumber);
             maxSequenceNumber = sequenceNumber;
+        }
+        else if (delta <= SequenceModulus - MaxMisorder && IsMissing(sequenceNumber))
+        {
+            // Far behind, but a number that was skipped and never arrived: a late original or a plain resend (RFC 4585), which at a video packet
+            // rate comes more than MAX_MISORDER late. It counts, and it is not the start of a restarted sequence space: A.1 would take two of them
+            // with consecutive numbers, however far apart they arrive, for a restart.
+            MarkReceived(sequenceNumber);
         }
         else if (delta <= SequenceModulus - MaxMisorder)
         {
@@ -1419,58 +1437,16 @@ public sealed class RtcpReceptionReporter : IRtcpReceptionReporter
         }
         else
         {
-            // A reordered packet up to MAX_MISORDER behind the highest; a duplicate of a recent one is not counted.
-            int age = SequenceModulus - delta;
-            if (age < BitmapSpan)
-            {
-                ulong mask = 1UL << age;
-                if ((receivedSequenceBitmap & mask) != 0)
-                {
-                    return;
-                }
-
-                receivedSequenceBitmap |= mask;
-            }
-        }
-
-        Count(transit, updatesJitter);
-    }
-
-    /// <summary>
-    /// Observes a lost packet that a retransmission or repair recovered (RFC 4588 section 4). It counts as received, so the loss may fall
-    /// (RFC 3550 section 6.4.1 permits it), and it is never a jitter sample. It is late by definition, by more than MAX_MISORDER when a
-    /// repeated request at a video packet rate brought it, so it is never taken for a jump or for the start of a restarted sequence space:
-    /// behind the highest sequence number, however far within half the space, it only counts.
-    /// </summary>
-    /// <param name="ssrc">The media SSRC.</param>
-    /// <param name="sequenceNumber">The recovered packet's sequence number. The caller passes each one once.</param>
-    public void OnRecoveredPacket(uint ssrc, ushort sequenceNumber)
-    {
-        if (!hasSource || probation != 0 || ssrc != remoteSsrc)
-        {
-            return;
-        }
-
-        if ((short)(sequenceNumber - maxSequenceNumber) > 0)
-        {
-            // Ahead of everything received: it advances the highest like any packet.
-            OnRtpPacket(ssrc, sequenceNumber, 0, 0, updatesJitter: false);
-            return;
-        }
-
-        int age = (ushort)(maxSequenceNumber - sequenceNumber);
-        if (age < BitmapSpan)
-        {
-            ulong mask = 1UL << age;
-            if ((receivedSequenceBitmap & mask) != 0)
+            // A reordered packet up to MAX_MISORDER behind the highest; a duplicate is not counted.
+            if (WasReceived(sequenceNumber))
             {
                 return;
             }
 
-            receivedSequenceBitmap |= mask;
+            MarkReceived(sequenceNumber);
         }
 
-        packetsReceived++;
+        Count(transit, updatesJitter);
     }
 
     /// <summary>
@@ -1494,7 +1470,27 @@ public sealed class RtcpReceptionReporter : IRtcpReceptionReporter
         packetsReceived = 0;
         expectedAtLastReport = 0;
         receivedAtLastReport = 0;
-        receivedSequenceBitmap = 1;
+        Array.Clear(received);
+        MarkReceived(sequenceNumber);
+    }
+
+    private bool WasReceived(ushort sequenceNumber)
+    {
+        int at = sequenceNumber % HistorySpan;
+        return (received[at >> 6] & (1UL << at)) != 0;
+    }
+
+    private void MarkReceived(ushort sequenceNumber)
+    {
+        int at = sequenceNumber % HistorySpan;
+        received[at >> 6] |= 1UL << at;
+    }
+
+    // A number of the current sequence space, behind the highest and recent enough to be remembered, that was not received.
+    private bool IsMissing(ushort sequenceNumber)
+    {
+        int age = (ushort)(maxSequenceNumber - sequenceNumber);
+        return age < HistorySpan && age < sequenceCycles + maxSequenceNumber - baseSequenceNumber && !WasReceived(sequenceNumber);
     }
 
     /// <summary>Counts a valid packet and, for a jitter sample, updates the interarrival jitter (RFC 3550 section 6.4.1).</summary>

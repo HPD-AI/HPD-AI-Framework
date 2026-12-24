@@ -48,14 +48,14 @@ public sealed class KeyFrameTests
         return Codecs.Opus(nack: false) with { RtcpFeedback = feedback };
     }
 
-    private static TransportKit Receiving(bool pli, bool fir)
+    private static TransportKit Receiving(bool pli, bool fir, uint? rtxSsrc = null)
     {
         TransportKit kit = TransportKit.Create(negotiate: false);
         kit.Transport.Apply(new RtpTransportParameters
         {
             HeaderExtensions = Codecs.Standard(),
             Senders = [new RtpSenderParameters { Sender = kit.Sender, Codec = Codecs.Opus(), Mid = "0" }],
-            Receivers = [new RtpReceiverParameters { Receiver = kit.Receiver, Codecs = [WithFeedback(pli, fir)], Mid = "0", RemoteSources = [new RtpRemoteSource(Wire.PeerSsrc)] }]
+            Receivers = [new RtpReceiverParameters { Receiver = kit.Receiver, Codecs = [WithFeedback(pli, fir), .. rtxSsrc is null ? Array.Empty<RtpCodecParameters>() : [RepairKit.RtxCodec()]], Mid = "0", RemoteSources = [new RtpRemoteSource(Wire.PeerSsrc, rtxSsrc)] }]
         });
         return kit;
     }
@@ -63,6 +63,30 @@ public sealed class KeyFrameTests
     private static List<RtcpItem> Pli(TransportKit kit) => RepairKit.Feedback(kit.Path.Sent, 206, 1);
 
     private static List<RtcpItem> Fir(TransportKit kit) => RepairKit.Feedback(kit.Path.Sent, 206, 4);
+
+    // The early packet has room in time for one indication: one that named the RTX stream, whose SSRC is random, could take it.
+    [Theory]
+    [InlineData(0x00000001u)]
+    [InlineData(0xFFFFFFFEu)]
+    public async Task APictureLossIndication_NamesTheMediaStream_NotItsRtxStream(uint rtxSsrc)
+    {
+        await using TransportKit kit = Receiving(pli: true, fir: false, rtxSsrc);
+        kit.Process(RepairKit.Media(100));
+        kit.Process(RepairKit.Media(102));
+
+        // The RTX stream reports too: an empty receiver report and the SDES MID item that binds its SSRC to the section (RFC 9143 section 15.1).
+        kit.Process(Convert.FromHexString($"80C90001{rtxSsrc:X8}81CA0002{rtxSsrc:X8}0F013000"));
+        kit.Process(RepairKit.Rtx(101, 7000, 101 * 960u, [.. Enumerable.Repeat((byte)1, 20)], rtxSsrc: rtxSsrc));
+
+        Assert.True(kit.Receiver.RequestKeyFrame(RtpKeyFrameReason.UnrecoveredLoss));
+        for (int i = 0; i < 300; i++)
+        {
+            await RepairKit.StepAsync(kit.Time, kit.Path, TimeSpan.FromMilliseconds(10));
+        }
+
+        Assert.Equal([Wire.PeerSsrc], Pli(kit).Select(static p => p.MediaSsrc));
+        Assert.Equal(1, kit.Receiver.Statistics.PictureLossIndicationsSent);
+    }
 
     [Fact]
     public async Task RequestKeyFrame_SendsAPictureLossIndication_AtOnce()

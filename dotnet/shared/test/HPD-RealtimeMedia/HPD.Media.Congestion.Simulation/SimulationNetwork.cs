@@ -9,16 +9,18 @@ internal sealed class Link
 {
     private readonly CapacityStep[] steps;
     private readonly long initialCapacity;
-    private readonly long limitBytes;
+    private readonly TimeSpan limit;
+    private readonly bool limitFollowsCapacity;
     private readonly Queue<(long Departure, int Size)> queue = new();
     private long queuedBytes;
     private long busyUntil;
 
-    public Link(long capacity, IReadOnlyList<CapacityStep> capacitySteps, TimeSpan queueLimit)
+    public Link(long capacity, IReadOnlyList<CapacityStep> capacitySteps, TimeSpan queueLimit, bool queueLimitFollowsCapacity)
     {
         initialCapacity = capacity;
         steps = [.. capacitySteps];
-        limitBytes = (long)(capacity / 8.0 * queueLimit.TotalSeconds);
+        limit = queueLimit;
+        limitFollowsCapacity = queueLimitFollowsCapacity;
     }
 
     /// <summary>Gets the time the simulation started, in microseconds; capacity steps count from it.</summary>
@@ -45,6 +47,7 @@ internal sealed class Link
             queuedBytes -= queue.Dequeue().Size;
         }
 
+        long limitBytes = (long)((limitFollowsCapacity ? CapacityAt(nowUs) : initialCapacity) / 8.0 * limit.TotalSeconds);
         if (queuedBytes + size > limitBytes)
         {
             departure = 0;

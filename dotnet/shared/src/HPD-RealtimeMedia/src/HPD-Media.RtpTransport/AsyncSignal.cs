@@ -20,6 +20,7 @@ internal sealed class AsyncSignal : IValueTaskSource, IThreadPoolWorkItem
     private ManualResetValueTaskSourceCore<bool> core = new() { RunContinuationsAsynchronously = false };
     private bool signaled;
     private bool waiting;
+    private bool held;
 
     /// <summary>Gets a value indicating whether the waiter is parked: it waits and no wake-up is pending, so it has nothing to do until the next <see cref="Set"/>.</summary>
     public bool IsWaiting
@@ -56,7 +57,7 @@ internal sealed class AsyncSignal : IValueTaskSource, IThreadPoolWorkItem
         bool wake = false;
         lock (gate)
         {
-            if (waiting)
+            if (waiting && !held)
             {
                 waiting = false;
                 wake = true;
@@ -64,6 +65,39 @@ internal sealed class AsyncSignal : IValueTaskSource, IThreadPoolWorkItem
             else
             {
                 signaled = true;
+            }
+        }
+
+        if (wake)
+        {
+            ThreadPool.UnsafeQueueUserWorkItem(this, preferLocal: false);
+        }
+    }
+
+    /// <summary>
+    /// Keeps a parked waiter parked: wake-ups stay pending until <see cref="Release"/>. For the network simulator, which holds the egress loop while one
+    /// moment of fake time queues its packets, so that the loop sees them all, whatever the pool threads do.
+    /// </summary>
+    public void Hold()
+    {
+        lock (gate)
+        {
+            held = true;
+        }
+    }
+
+    /// <summary>Ends a <see cref="Hold"/> and delivers a pending wake-up.</summary>
+    public void Release()
+    {
+        bool wake = false;
+        lock (gate)
+        {
+            held = false;
+            if (waiting && signaled)
+            {
+                waiting = false;
+                signaled = false;
+                wake = true;
             }
         }
 

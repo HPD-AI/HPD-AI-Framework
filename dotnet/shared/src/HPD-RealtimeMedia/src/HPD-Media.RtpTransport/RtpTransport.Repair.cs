@@ -155,9 +155,16 @@ public sealed partial class RtpTransport
 
     // Key frame requests ----------------------------------------------------------------------------------------
 
+    // A key frame is asked of media streams only. An RTX stream routes to the same receiver but has no key frames of its own (RFC 4588 section 4), and
+    // an indication that names it would take the one early packet that the media stream's indication needs.
     private uint[] MediaSsrcsOf(RtpReceiver receiver)
     {
         uint[] all = demultiplexer.GetSsrcs(receiver);
+        lock (receiveGate)
+        {
+            all = Array.FindAll(all, ssrc => !IsRtxSsrcLocked(ssrc));
+        }
+
         return all.Length <= RtpReceiveFeedback.MaximumKeyFrameTargets ? all : all[..RtpReceiveFeedback.MaximumKeyFrameTargets];
     }
 
@@ -284,8 +291,7 @@ public sealed partial class RtpTransport
             return;
         }
 
-        // RFC 3550 section 6.4.1: a recovered packet is late by definition. It changes the loss count (which may fall) and never the jitter.
-        scheduler.OnRecoveredPacket(mediaSsrc, restoredSequence);
+        scheduler.OnRecoveredPacket(mediaSsrc);
         RtpReceivedExtensions extensions = RtpHeaderExtensionReader.Read(ExtensionMap, media, restored);
         RtpRouteOutcome outcome = demultiplexer.RouteRtp(media, restored, extensions, time.GetUtcNow(), recovered: true, out _);
         if (outcome is RtpRouteOutcome.DiscardedNotForDecoding or RtpRouteOutcome.DiscardedNotReceiving)

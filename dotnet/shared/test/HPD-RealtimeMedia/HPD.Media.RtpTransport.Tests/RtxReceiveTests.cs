@@ -7,7 +7,7 @@ namespace HPD.Media.RtpTransport.Tests;
 
 /// <summary>
 /// RTX on the receive side (design section 3.6, RFC 4588 sections 4, 5.3 and 6, RFC 9143 section 9.2): the unwrap before the demultiplexer, the three
-/// associations, padding-only packets, duplicates, and what a recovered packet does to the statistics.
+/// associations, padding-only packets, duplicates, and what a recovered packet does to the statistics (none of the media stream's reception report).
 /// </summary>
 public sealed class RtxReceiveTests
 {
@@ -87,7 +87,7 @@ public sealed class RtxReceiveTests
     }
 
     [Fact]
-    public async Task ARecoveredPacket_DoesNotFeedTheInterarrivalJitter_AndTheLossCountFalls()
+    public async Task ARecoveredPacket_DoesNotFeedTheInterarrivalJitter_AndStaysLostInTheReport()
     {
         // RFC 3550 section 6.4.1: a recovered packet's arrival is not the original's. 20 ms of 48 kHz audio is 960 units, arrivals are exactly 20 ms apart,
         // so the jitter is 0; an RTX packet 500 ms late would add about 24,000 units / 16 each if it counted.
@@ -111,7 +111,7 @@ public sealed class RtxReceiveTests
         RtcpReceptionReportBlock media = ReportBlock(kit, Wire.PeerSsrc);
         RtcpReceptionReportBlock rtx = ReportBlock(kit, RepairKit.RtxPeerSsrc);
         Assert.Equal(0u, media.InterarrivalJitter);
-        Assert.Equal(0, media.CumulativePacketsLost);          // the lost 104 was recovered: the count fell back (RFC 3550 section 6.4.1)
+        Assert.Equal(1, media.CumulativePacketsLost);          // 104 was lost on the path, and RTX recovering it does not hide that (RFC 4588 section 7)
         Assert.Equal(0u, rtx.InterarrivalJitter);              // RFC 4588 section 4: the RTX stream's jitter says nothing about the network
     }
 

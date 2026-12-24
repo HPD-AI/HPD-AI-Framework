@@ -71,6 +71,13 @@ public sealed class SimulatedWithoutTransportCcTests(ITestOutputHelper output)
     public void At5PercentLossWithoutTransportCc_Vp8MeetsTheSameBars_AndTheDiscardedQueuesCutNoRate() =>
         SimulatedLoss.Run(output, h264: false, static options => Without(SimulatedLoss.Path(options)), (call, failures, seed) =>
         {
+            // The minute itself discards nothing: nothing queues. So that the check below has discards to judge, the sender is then given what
+            // makes it discard: a delta far larger than the pacer sends at once, and a key frame asked for while most of it waits.
+            call.Codecs.FillNextDeltaTo = 200_000;
+            call.RunUntil(TimeSpan.FromSeconds(60.1));
+            call.Simulation.ReceivingPipeline!.RequestKeyFrame();
+            call.RunUntil(TimeSpan.FromSeconds(65));
+
             long highest = 0;
             CallSample? fell = null;
             foreach (CallSample sample in call.Samples)

@@ -73,6 +73,9 @@ internal sealed class LossBasedEstimator
 
     public bool IsRttAboveLimit => CorrectedRtt() > RttLimit;
 
+    /// <summary>Gets when the target was last cut, or a time before any sample. What was reported up to then has had its cut.</summary>
+    public long TimeLastDecrease => timeLastDecrease;
+
     /// <summary>Gets the lowest target over the last second.</summary>
     public long StableTarget => historyCount == 0 ? currentTarget : minHistory[historyHead].Bitrate;
 

@@ -363,13 +363,19 @@ internal sealed partial class RtpReceiveFeedback : IDisposable
     {
         lock (gate)
         {
-            if (!generate || disposed)
+            if (disposed)
+            {
+                return;
+            }
+
+            // Counted whether or not congestion feedback is generated: the RTCP bandwidth of repair requests depends on it.
+            CountReceivedLocked(arrivalTicks, wireSize);
+            if (!generate)
             {
                 return;
             }
 
             lastMediaSsrc = ssrc;
-            CountReceivedLocked(arrivalTicks, wireSize);
             ArrivalRecordResult result;
             if (useCcfb)
             {
@@ -734,6 +740,7 @@ internal sealed partial class RtpReceiveFeedback : IDisposable
         if (elapsed >= frequency)
         {
             rxBitsPerSecond = (long)(rxWindowBytes * 8.0 * frequency / elapsed);
+            account.SetReceivedBitrate(rxBitsPerSecond);
             rxWindowStart = arrivalTicks;
             rxWindowBytes = 0;
         }

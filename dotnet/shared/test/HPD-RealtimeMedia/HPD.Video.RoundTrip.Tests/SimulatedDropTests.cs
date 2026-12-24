@@ -11,45 +11,45 @@ public sealed class SimulatedDropTests(ITestOutputHelper output)
     private static readonly TimeSpan Drop = TimeSpan.FromSeconds(20);
     private static readonly TimeSpan End = TimeSpan.FromSeconds(32);
 
-    private static SimulationOptions Path(SimulationOptions options) => options with
-    {
-        CapacityBitsPerSecond = 2_500_000,
-        CapacitySteps = [new CapacityStep(Drop, 400_000)],
-    };
+    // The sender learns of the drop 0.5 s to 0.8 s after it, from the feedback of packets that waited in the queue, and its lower rate shows a queue later. Until
+    // then the full queue drops audio with the video.
+    private static readonly TimeSpan AudioSettled = Drop + TimeSpan.FromSeconds(2);
+    private const int MostAudioLost = 15; // Of the 100 packets of those 2 s.
 
+    /// <summary>The bottleneck holds 300 ms, at whatever its rate is.</summary>
     [LibVpxFact]
-    public void ADropTo400Kilobits_Vp8DrainsTheQueueAndKeeps10FramesASecond_AndAudioIsUnharmed()
+    public void ADropTo400Kilobits_DrainsTheQueueIn3Seconds_KeepsTheVideoMoving_AndSparesTheAudio() =>
+        Run(queueFollowsCapacity: true, settledAfter: TimeSpan.FromSeconds(3));
+
+    /// <summary>
+    /// The bottleneck holds 93,750 bytes, which were 300 ms and become 1.9 s. When the sender learns of the drop, 1.8 s are queued: with no video sent at all the
+    /// queue would be under 150 ms no sooner than 2.2 s to 2.5 s after the drop.
+    /// </summary>
+    [LibVpxFact]
+    public void ADropTo400Kilobits_BehindADeepQueue_DrainsItIn5Seconds_AndTheVideoComesBack() =>
+        Run(queueFollowsCapacity: false, settledAfter: TimeSpan.FromSeconds(5));
+
+    private void Run(bool queueFollowsCapacity, TimeSpan settledAfter)
     {
-        TimeSpan settled = Drop + TimeSpan.FromSeconds(3);
-        TimeSpan audioSettled = Drop + TimeSpan.FromSeconds(1.5);
+        TimeSpan settled = Drop + settledAfter;
         var failures = new List<string>();
         foreach (int seed in SimulatedCall.Seeds)
         {
-            using var call = new SimulatedCall(seed, Path);
+            using var call = new SimulatedCall(seed, options => options with
+            {
+                CapacityBitsPerSecond = 2_500_000,
+                CapacitySteps = [new CapacityStep(Drop, 400_000)],
+                QueueLimitFollowsCapacity = queueFollowsCapacity,
+            });
             call.RunUntil(End);
             CongestionSimulation simulation = call.Simulation;
-
-            // The same run with the synthetic source of V-S2, for what the drop costs audio before the controller has seen it.
-            using var synthetic = new CongestionSimulation(Path(new SimulationOptions
-            {
-                Seed = seed,
-                Jitter = TimeSpan.FromMilliseconds(2),
-                Repair = true,
-                QueueLimit = TimeSpan.FromMilliseconds(300),
-                DropFramesAbove = TimeSpan.FromMilliseconds(250),
-                VideoMinBitrate = 30_000,
-                VideoMaxBitrate = 2_500_000,
-            }));
-            synthetic.RunUntil(End);
 
             double queue = simulation.Samples.Where(sample => sample.At >= settled).Max(static sample => sample.QueueDelay.TotalMilliseconds);
             TimeSpan lastOver = simulation.Samples.Where(static sample => sample.QueueDelay >= TimeSpan.FromMilliseconds(150) && sample.At >= Drop).Select(static sample => sample.At - Drop).DefaultIfEmpty().Max();
             int fewest = call.FewestFramesInASecond(settled);
-            int audioBefore = AudioLosses(simulation, TimeSpan.Zero, audioSettled);
-            int audioAfter = AudioLosses(simulation, audioSettled, End);
-            int syntheticBefore = AudioLosses(synthetic, TimeSpan.Zero, audioSettled);
-            double syntheticQueue = synthetic.Samples.Where(sample => sample.At >= settled).Max(static sample => sample.QueueDelay.TotalMilliseconds);
-            output.WriteLine($"seed {seed}: from 3 s after the drop, queue at most {queue:F0} ms (synthetic {syntheticQueue:F0} ms), last at 150 ms or more {lastOver.TotalSeconds:F2} s after the drop; fewest frames in a second {fewest}; audio lost in the first 1.5 s and before {audioBefore} (synthetic {syntheticBefore}), after {audioAfter}");
+            int audioBefore = AudioLosses(simulation, TimeSpan.Zero, AudioSettled);
+            int audioAfter = AudioLosses(simulation, AudioSettled, End);
+            output.WriteLine($"seed {seed}: last at 150 ms or more {lastOver.TotalSeconds:F2} s after the drop; from {settledAfter.TotalSeconds:F0} s after it, queue at most {queue:F0} ms and at least {fewest} frames in a second; audio lost {audioBefore} up to 2 s after the drop, {audioAfter} later");
             output.WriteLine("  s: target kbit/s, queue ms, pacer ms, frames: " + string.Join("; ", Enumerable.Range(20, 12).Select(second =>
             {
                 CallSample sample = call.Samples[(second * 100) + 99];
@@ -59,7 +59,7 @@ public sealed class SimulatedDropTests(ITestOutputHelper output)
 
             if (queue >= 150)
             {
-                failures.Add($"seed {seed}: queue {queue:F0} ms from 3 s after the drop (bar: under 150 ms)");
+                failures.Add($"seed {seed}: queue {queue:F0} ms from {settledAfter.TotalSeconds:F0} s after the drop (bar: under 150 ms)");
             }
 
             if (fewest < 10)
@@ -67,9 +67,9 @@ public sealed class SimulatedDropTests(ITestOutputHelper output)
                 failures.Add($"seed {seed}: {fewest} frames in a second (bar: at least 10)");
             }
 
-            if (audioAfter > 0 || audioBefore > syntheticBefore)
+            if (audioBefore > MostAudioLost || audioAfter > 0)
             {
-                failures.Add($"seed {seed}: audio lost {audioBefore} before 1.5 s (synthetic {syntheticBefore}), {audioAfter} after");
+                failures.Add($"seed {seed}: audio lost {audioBefore} up to 2 s after the drop (bar: at most {MostAudioLost}), {audioAfter} later (bar: 0)");
             }
         }
 

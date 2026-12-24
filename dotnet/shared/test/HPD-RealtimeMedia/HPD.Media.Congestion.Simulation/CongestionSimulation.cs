@@ -134,7 +134,7 @@ public sealed class CongestionSimulation : IDisposable
         random = new Random(options.Seed);
         clock.MoveTo(TimeSpan.FromSeconds(1).Ticks);
         start = Now;
-        link = new Link(options.CapacityBitsPerSecond, options.CapacitySteps, options.QueueLimit) { Origin = start };
+        link = new Link(options.CapacityBitsPerSecond, options.CapacitySteps, options.QueueLimit, options.QueueLimitFollowsCapacity) { Origin = start };
 
         var transportRandom = new Random(unchecked((options.Seed * 7919) + 13));
         var receiverRandom = new Random(unchecked((options.Seed * 104729) + 29));
@@ -424,15 +424,25 @@ public sealed class CongestionSimulation : IDisposable
 
             // One callback at a time, and the egress loops parked after each: what a transport does at one fake instant then does not depend on
             // whether its pool thread ran before or after the next thing the simulation does (a rate change, a packet queued).
-            while (clock.FireOneDue())
+            while (true)
             {
+                Hold();
+                bool fired = clock.FireOneDue();
+                Release();
+                if (!fired)
+                {
+                    break;
+                }
+
                 Step();
             }
 
             while (events.TryPeek(out _, out (long Time, long Order) due) && due.Time * 10 <= clock.GetTimestamp())
             {
                 events.TryDequeue(out Action? action, out _);
+                Hold();
                 action!();
+                Release();
                 Step();
             }
         }
@@ -465,10 +475,14 @@ public sealed class CongestionSimulation : IDisposable
             }
 
             long now = clock.GetTimestamp();
+            Hold();
             sendDue = sendingPipeline.Send!.Step();
+            Release();
             Settle();
             Collect();
+            Hold();
             receiveDue = receivingPipeline.Receive!.Step();
+            Release();
             Settle();
             Collect();
             if (!(sendDue <= now) && !(receiveDue <= now))
@@ -496,6 +510,20 @@ public sealed class CongestionSimulation : IDisposable
     internal void Schedule(long timeUs, Action action) => events.Enqueue(action, (timeUs, order++));
 
     // ---- time --------------------------------------------------------------------------------------------------------------
+
+    // One action of the simulation at a time: the egress loops stay parked while it queues what it queues, and then see all of it. A loop that woke at
+    // the first packet would send it before a more urgent one that the same action queues second, and the path's losses would fall on other packets.
+    private void Hold()
+    {
+        sender.HoldEgress();
+        receiver.HoldEgress();
+    }
+
+    private void Release()
+    {
+        sender.ReleaseEgress();
+        receiver.ReleaseEgress();
+    }
 
     /// <summary>Waits until both egress loops are parked: nothing either transport has queued could be sent at this fake time.</summary>
     private void Settle()

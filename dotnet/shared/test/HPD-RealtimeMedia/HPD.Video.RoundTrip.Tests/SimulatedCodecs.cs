@@ -2,8 +2,6 @@
 
 using System.Diagnostics.CodeAnalysis;
 using HPD.Video.Codecs;
-using HPD.Video.Codecs.OpenH264;
-using HPD.Video.Codecs.Vpx;
 using HPD.Video.Primitives;
 
 namespace HPD.Video.RoundTrip.Tests;
@@ -11,28 +9,10 @@ namespace HPD.Video.RoundTrip.Tests;
 /// <summary>A frame the sending side's encoder made.</summary>
 internal readonly record struct EncodedSize(TimeSpan At, int Bytes, bool IsKeyFrame, int Width);
 
-/// <summary>The native codec of one simulated call, with the pictures it decodes into and the sizes of the frames it encodes.</summary>
-internal sealed class SimulatedCodecs : IVideoCodecFactory, IDisposable
+/// <summary>The native codecs of one simulated call, with the sizes of the frames they encode.</summary>
+internal sealed class SimulatedCodecs(bool h264) : IVideoCodecFactory, IDisposable
 {
-    private readonly RecyclingVideoFramePool pool = new();
-    private readonly IDisposable library;
-    private readonly IVideoCodecFactory native;
-
-    public SimulatedCodecs(bool h264)
-    {
-        if (h264)
-        {
-            Assert.True(
-                OpenH264CodecFactory.TryCreate(new OpenH264Options { LibraryPath = Natives.OpenH264, FramePool = pool }, out OpenH264CodecFactory? factory, out string? failure),
-                failure);
-            (native, library) = (factory, factory);
-        }
-        else
-        {
-            Assert.True(LibVpxProviderFactory.TryCreate(new LibVpxOptions { LibraryPath = Natives.Vpx }, out LibVpxProviderFactory? providers, out string? error), error);
-            (native, library) = (new VpxCodecFactory(providers, new VpxCodecOptions { FramePool = pool }), providers);
-        }
-    }
+    private readonly RealCodecs real = new(needVp8: !h264, needH264: h264);
 
     /// <summary>Gets or sets the simulation's time, which stamps <see cref="Encoded"/>.</summary>
     public Func<TimeSpan> Now { get; set; } = static () => TimeSpan.Zero;
@@ -45,11 +25,11 @@ internal sealed class SimulatedCodecs : IVideoCodecFactory, IDisposable
     /// </summary>
     public int FillNextDeltaTo { get; set; }
 
-    public IReadOnlyList<VideoCodecCapability> Capabilities => native.Capabilities;
+    public IReadOnlyList<VideoCodecCapability> Capabilities => real.Capabilities;
 
     public bool TryCreateEncoder(in EncodedVideoFormat format, in VideoEncoderConfiguration configuration, [NotNullWhen(true)] out IVideoEncoder? encoder, [NotNullWhen(false)] out string? reason)
     {
-        if (!native.TryCreateEncoder(format, configuration, out IVideoEncoder? made, out reason))
+        if (!real.TryCreateEncoder(format, configuration, out IVideoEncoder? made, out reason))
         {
             encoder = null;
             return false;
@@ -60,12 +40,11 @@ internal sealed class SimulatedCodecs : IVideoCodecFactory, IDisposable
     }
 
     public bool TryCreateDecoder(in EncodedVideoFormat format, [NotNullWhen(true)] out IVideoDecoder? decoder, [NotNullWhen(false)] out string? reason) =>
-        native.TryCreateDecoder(format, out decoder, out reason);
+        real.TryCreateDecoder(format, out decoder, out reason);
 
     public void Dispose()
     {
-        library.Dispose();
-        pool.Dispose();
+        real.Dispose();
     }
 
     private sealed class Measured(SimulatedCodecs owner, IVideoEncoder inner) : IVideoEncoder, IEncodedVideoFrameSink

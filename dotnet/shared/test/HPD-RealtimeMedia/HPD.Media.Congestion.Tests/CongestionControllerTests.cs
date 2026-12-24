@@ -249,6 +249,24 @@ public sealed class CongestionControllerTests
     }
 
     [Fact]
+    public void OneBurstOfLoss_CutsTheTargetOnce_ThoughItStaysInTheLossWindowForASecond()
+    {
+        var rig = new ControllerRig(new CongestionControllerOptions { StartBitrate = 1_000_000 });
+        rig.SteadyRound(30);
+        long before = rig.Controller.State.TargetBitrate;
+        rig.SteadyRound(30, lose: static number => number % 2 == 0);
+        long cut = rig.Controller.State.TargetBitrate;
+        Assert.True(cut < before, $"the burst did not cut: {before} to {cut}");
+
+        // Three clean rounds of 320 ms, more than the 300 ms and a round trip between cuts: beside them the burst alone would still be over 10%.
+        for (int round = 0; round < 3; round++)
+        {
+            rig.SteadyRound(30);
+            Assert.True(rig.Controller.State.TargetBitrate >= cut, $"round {round}: cut again, {cut} to {rig.Controller.State.TargetBitrate}");
+        }
+    }
+
+    [Fact]
     public void SsrcAndRtpSequenceMatching_FindsPacketsWithoutTheTransportSequence()
     {
         var rig = new ControllerRig(new CongestionControllerOptions { Matching = CongestionPacketMatching.SsrcAndRtpSequence });

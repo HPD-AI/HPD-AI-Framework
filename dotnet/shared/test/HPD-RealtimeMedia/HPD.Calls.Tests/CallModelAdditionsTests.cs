@@ -10,6 +10,27 @@ public sealed class CallModelAdditionsTests
 {
     private static readonly DateTimeOffset T0 = new(2026, 11, 30, 12, 0, 0, TimeSpan.Zero);
 
+    /// <summary>
+    /// A host closes a call as soon as it has failed. Whoever waits for the connection still learns why it failed, not that the call was closed.
+    /// </summary>
+    [Fact]
+    public async Task ACallClosedTheMomentItFails_StillSaysWhyItFailed()
+    {
+        for (int run = 0; run < 5000; run++)
+        {
+            var call = new TestCall("call");
+            Task closer = Task.Run(async () =>
+            {
+                SpinWait.SpinUntil(() => call.State == CallState.Failed);
+                await call.DisposeAsync();
+            });
+            call.FailWith(CallFailure.Declined);
+            CallException failure = await Assert.ThrowsAsync<CallException>(() => call.WaitForConnectedAsync());
+            Assert.Equal(CallFailure.Declined, failure.Reason);
+            await closer;
+        }
+    }
+
     [Fact]
     public void ConnectionLost_HasItsWireName_AndMetricName()
     {
