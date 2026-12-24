@@ -58,12 +58,13 @@ public sealed class PipelineJourneyTests : IDisposable
         "NaiveBayes" => ILearner.NaiveBayes("Plan"),
         "Regression" => new OrdinaryLeastSquaresLearner("Spend"),
         "KMeans" => new KMeansLearner(options: new() { NumberOfClusters = 3, Seed = 1 }),
+        "Dbscan" => ILearner.Dbscan(0.25),
         "IsolationForest" => ILearner.IsolationForest(options: new() { ExpectedShare = 0.1, Seed = 1 }),
         _ => throw new ArgumentOutOfRangeException(nameof(name))
     };
 
     public static TheoryData<string> LastSteps
-        => ["LogisticRegression", "Svm", "Perceptron", "Sdca", "MulticlassLogisticRegression", "NaiveBayes", "Regression", "KMeans", "IsolationForest"];
+        => ["LogisticRegression", "Svm", "Perceptron", "Sdca", "MulticlassLogisticRegression", "NaiveBayes", "Regression", "KMeans", "Dbscan", "IsolationForest"];
 
     [Theory]
     [MemberData(nameof(LastSteps))]
@@ -114,6 +115,7 @@ public sealed class PipelineJourneyTests : IDisposable
         string[] outputs = last switch
         {
             "Regression" => ["Score"],
+            "Dbscan" => ["PredictedLabel"],
             "KMeans" or "IsolationForest" or "MulticlassLogisticRegression" or "NaiveBayes" => ["PredictedLabel", "Score"],
             _ => ["PredictedLabel", "Score", "Probability"]
         };

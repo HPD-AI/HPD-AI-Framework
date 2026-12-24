@@ -51,6 +51,7 @@ public class RequiredColumnsTests
         (new NaiveBayesLearner("Count", "Inputs"), [("Inputs", "Text"), ("Count", "Text")]),
         (new KMeansLearner("Inputs"), [("Inputs", "Text")]),
         (new MiniBatchKMeansLearner("Inputs"), [("Inputs", "Text")]),
+        (new DbscanLearner(1, "Inputs"), [("Inputs", "Text")]),
         (new IsolationForestLearner("Inputs"), [("Inputs", "Text")]),
         (new MatrixFactorizationLearner("Colour", "Key", "Target"), [("Colour", "X"), ("Key", "X"), ("Target", "Text")]),
         (new ImplicitMatrixFactorizationLearner("Colour", "Key"), [("Colour", "Inputs"), ("Key", "IsPositive")]),

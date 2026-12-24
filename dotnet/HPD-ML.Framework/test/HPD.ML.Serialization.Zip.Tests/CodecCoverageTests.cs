@@ -106,6 +106,7 @@ public class CodecCoverageTests
             hpd.ml.column-select
             hpd.ml.composed
             hpd.ml.concatenate
+            hpd.ml.dbscan-scoring
             hpd.ml.hash
             hpd.ml.iid-change-point-detector
             hpd.ml.iid-spike-detector
@@ -144,6 +145,7 @@ public class CodecCoverageTests
             """
             hpd.ml.bin-parameters
             hpd.ml.clustering-parameters
+            hpd.ml.dbscan-parameters
             hpd.ml.implicit-matrix-factorization-parameters
             hpd.ml.isolation-forest-parameters
             hpd.ml.linear-parameters

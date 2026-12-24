@@ -137,6 +137,19 @@ public sealed class ScalarFeatureTests : IDisposable
     }
 
     [Theory]
+    [InlineData("float")]
+    [InlineData("double")]
+    [InlineData("csv")]
+    public void Dbscan_TrainsAndScores(string source)
+    {
+        var model = ILearner.Dbscan(0.012, "X").Fit(new LearnerInput(Data(source)));
+
+        // The values are 0.005 apart, and the last dense place is at 0.985. A number of another type is read as well.
+        var test = InMemoryDataHandle.FromColumns(("X", new[] { 0.5, 0.9965, 0.998, -30.0 }));
+        Assert.Equal([1u, 1u, 0u, 0u], TestData.Column<uint>(model.Transform.Apply(test), "PredictedLabel"));
+    }
+
+    [Theory]
     [MemberData(nameof(AnomalyCases))]
     public void AnomalyLearner_TrainsAndScores(string learner, string source)
     {

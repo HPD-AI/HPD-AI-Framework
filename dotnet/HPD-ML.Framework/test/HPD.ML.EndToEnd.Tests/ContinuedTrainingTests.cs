@@ -37,6 +37,7 @@ public class ContinuedTrainingTests
         "LeastSquares" => new OrdinaryLeastSquaresLearner("Amount").Fit(Two),
         "Poisson" => new PoissonRegressionLearner("Amount").Fit(Two),
         "KMeans" => new KMeansLearner(options: new() { NumberOfClusters = 2, Seed = 1 }).Fit(Two),
+        "Dbscan" => ILearner.Dbscan(1).Fit(Two),
         "IsolationForest" => ILearner.IsolationForest().Fit(Two),
         "pipeline" => (new ColumnCopyTransform("Features", "Copy") | new AveragedPerceptronLearner()).Fit(Two),
         _ => throw new ArgumentOutOfRangeException(nameof(name))
@@ -149,6 +150,7 @@ public class ContinuedTrainingTests
     [InlineData("GradientDescent", "calibrated Perceptron")]
     [InlineData("GradientDescent", "Poisson")]
     [InlineData("GradientDescent", "KMeans")]
+    [InlineData("GradientDescent", "Dbscan")]
     [InlineData("GradientDescent", "IsolationForest")]
     public async Task AModelOfAnotherKind_IsRefusedBeforeTheDataIsRead(string learner, string initial)
     {

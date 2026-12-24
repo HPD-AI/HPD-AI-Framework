@@ -45,6 +45,10 @@ public class LearnerRoundTripTests
         Case("KMeans", new KMeansLearner("Inputs", new KMeansOptions { NumberOfClusters = 4, Seed = 1 })),
         Case("MiniBatchKMeans", new MiniBatchKMeansLearner("Inputs", new MiniBatchKMeansOptions { NumberOfClusters = 4, Seed = 1 })),
 
+        Case("Dbscan", new DbscanLearner(0.9, "Inputs", new DbscanOptions { MinimumNeighbors = 4 })),
+        Case("Dbscan, one number", new DbscanLearner(0.02, "X")),
+        Case("Dbscan, only noise", new DbscanLearner(1e-9, "Inputs")),
+
         Case("IsolationForest", new IsolationForestLearner("Inputs", new IsolationForestOptions { Seed = 1 })),
         Case("IsolationForest, one number", new IsolationForestLearner("X", new IsolationForestOptions { ExpectedShare = 0.05, Seed = 1 })),
 

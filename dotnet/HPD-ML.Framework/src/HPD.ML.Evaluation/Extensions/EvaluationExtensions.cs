@@ -54,8 +54,9 @@ public static class EvaluationExtensions
             string labelColumn = "Label",
             string predictedLabelColumn = "PredictedLabel",
             string scoreColumn = "Score",
-            string featuresColumn = "Features")
-            => new ClusteringMetricsTransform(labelColumn, predictedLabelColumn, scoreColumn, featuresColumn);
+            string featuresColumn = "Features",
+            int? noiseLabel = null)
+            => new ClusteringMetricsTransform(labelColumn, predictedLabelColumn, scoreColumn, featuresColumn, noiseLabel);
 
         public static ITransform ConfusionMatrix(
             string labelColumn = "Label",
@@ -112,8 +113,9 @@ public static class EvaluationExtensions
             string labelColumn = "Label",
             string predictedLabelColumn = "PredictedLabel",
             string scoreColumn = "Score",
-            string featuresColumn = "Features")
+            string featuresColumn = "Features",
+            int? noiseLabel = null)
             => new(ITransform.ClusteringMetrics(
-                labelColumn, predictedLabelColumn, scoreColumn, featuresColumn).Apply(data));
+                labelColumn, predictedLabelColumn, scoreColumn, featuresColumn, noiseLabel).Apply(data));
     }
 }
