@@ -134,20 +134,37 @@ public sealed record CrossValidationResult(
     IReadOnlyList<CrossValidationFold> Folds,
     IDataHandle AggregateMetrics)
 {
-    public IModel BestModel(string metricName = "Accuracy")
+    /// <summary>
+    /// The model of the fold with the best value of a metric: the lowest for an error such as "RMSE" or "LogLoss", and
+    /// the highest for one such as "Accuracy". Folds where the metric is NaN are left out, and of equal ones the first
+    /// wins. The model has seen only the training rows of its fold.
+    /// </summary>
+    /// <param name="metricName">A column of the metrics.</param>
+    /// <param name="goal">Which way is better. Only needed for a metric that is not from this library.</param>
+    /// <exception cref="ArgumentException">There is no such metric, or it is not known which way it is better.</exception>
+    /// <exception cref="InvalidOperationException">The metric is NaN in every fold.</exception>
+    public IModel BestModel(string metricName, MetricGoal? goal = null)
     {
-        double bestScore = double.MinValue;
+        ArgumentException.ThrowIfNullOrEmpty(metricName);
         IModel? best = null;
-
+        double bestValue = double.NaN;
         foreach (var fold in Folds)
         {
-            using var cursor = fold.Metrics.GetCursor([metricName]);
-            if (cursor.MoveNext() && cursor.Current.TryGetValue<double>(metricName, out var score))
-            {
-                if (score > bestScore) { bestScore = score; best = fold.Model; }
-            }
-        }
+            using var cursor = fold.Metrics.Schema.FindByName(metricName) is null ? null : fold.Metrics.GetCursor([metricName]);
+            if (cursor is null || !cursor.MoveNext() || !cursor.Current.TryGetValue<double>(metricName, out double value))
+                throw new ArgumentException(
+                    $"Fold {fold.FoldIndex} has no metric '{metricName}'. It has: {string.Join(", ", fold.Metrics.Schema.Columns.Select(c => c.Name))}.",
+                    nameof(metricName));
 
-        return best ?? Folds[0].Model;
+            goal ??= MetricGoals.Find(metricName) ?? throw new ArgumentException(
+                $"It is not known whether a higher or a lower '{metricName}' is better. Say it, as in BestModel(\"{metricName}\", MetricGoal.Minimize).",
+                nameof(goal));
+            if (double.IsNaN(value))
+                continue;
+            if (best is null || (goal == MetricGoal.Minimize ? value < bestValue : value > bestValue))
+                (best, bestValue) = (fold.Model, value);
+        }
+        return best ?? throw new InvalidOperationException(
+            $"'{metricName}' is NaN in every fold, so no model is the best by it. Choose another metric.");
     }
 }
