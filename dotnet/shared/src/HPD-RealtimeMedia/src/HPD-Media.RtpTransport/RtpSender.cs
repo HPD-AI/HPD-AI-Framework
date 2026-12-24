@@ -797,7 +797,7 @@ public sealed class RtpSender
         }
     }
 
-    /// <summary>Applies the negotiated state. The transport has checked <see cref="NeedsNewSsrc"/> while holding <see cref="Gate"/>.</summary>
+    /// <summary>Applies the negotiated state. The transport has moved the sender to a new SSRC when it <see cref="NeedsNewSsrc"/>, while holding <see cref="Gate"/>.</summary>
     /// <param name="parameters">The negotiated state.</param>
     /// <param name="retransmission">How much the sender keeps.</param>
     /// <param name="resendOnNack">Whether the codec negotiated <c>nack</c>.</param>

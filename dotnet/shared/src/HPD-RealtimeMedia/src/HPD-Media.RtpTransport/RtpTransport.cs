@@ -422,10 +422,11 @@ public sealed partial class RtpTransport : IAsyncDisposable, IRtpDeliverySink
     /// Applies the negotiated state: the header extension map, the senders' codecs and media identifiers, the receivers' payload
     /// types and SSRCs, RTCP multiplexing and reduced-size RTCP. It takes effect from the next packet and never restarts
     /// the transport: SSRCs, sequence numbers, and SRTP state carry on. A renegotiation applies the whole state again.
+    /// One change does start a new stream: a sender that queued or sent media and gets a codec with another clock rate moves to a
+    /// new SSRC, as with <see cref="RtpSender.ReplaceSsrc"/> (RFC 9429 section 5.11, RFC 7160 section 4.1). Signaling that names the SSRC is the caller's to update.
     /// </summary>
     /// <param name="parameters">The negotiated state.</param>
     /// <exception cref="ArgumentException">A sender or receiver does not belong to this transport, an extension identifier or URI repeats, or RTCP is not multiplexed and the transport has no RTCP path.</exception>
-    /// <exception cref="InvalidOperationException">A sender that already sent media negotiates a codec with another clock rate; call <see cref="RtpSender.ReplaceSsrc"/> first (RFC 9429 section 5.11, RFC 7160 section 4.1).</exception>
     /// <exception cref="ObjectDisposedException">The transport is disposed.</exception>
     public void Apply(RtpTransportParameters parameters)
     {
@@ -451,6 +452,7 @@ public sealed partial class RtpTransport : IAsyncDisposable, IRtpDeliverySink
         // more than one sender's lock, and it does so under the transport's.
         var locked = new List<RtpSender>(parameters.Senders.Count);
         var ended = new List<uint>();
+        var replaced = new List<(uint Old, uint New)>();
         Monitor.Enter(gate);
         try
         {
@@ -472,10 +474,6 @@ public sealed partial class RtpTransport : IAsyncDisposable, IRtpDeliverySink
                 RtpSender.ValidateRtx(senderParameters);
                 Monitor.Enter(sender.Gate);
                 locked.Add(sender);
-                if (senderParameters.Codec is { } next && sender.NeedsNewSsrc(next))
-                {
-                    throw new InvalidOperationException("A sender that sent media negotiates a codec with another clock rate: call ReplaceSsrc first (RFC 9429 section 5.11).");
-                }
             }
 
             foreach (RtpReceiverParameters receiverParameters in parameters.Receivers)
@@ -499,6 +497,15 @@ public sealed partial class RtpTransport : IAsyncDisposable, IRtpDeliverySink
             foreach (RtpSenderParameters senderParameters in parameters.Senders)
             {
                 RtpSender applying = senderParameters.Sender;
+
+                // Decided here, with the sender locked: a packet queued just before the change would outrun a check the caller makes.
+                if (senderParameters.Codec is { } next && applying.NeedsNewSsrc(next))
+                {
+                    uint old = applying.Ssrc;
+                    SwitchSsrcLocked(applying, NewSsrcLocked(), ended);
+                    replaced.Add((old, applying.Ssrc));
+                }
+
                 RtpRetransmissionOptions retransmission = applying.Kind == RtpMediaKind.Audio ? options.AudioRetransmission : options.VideoRetransmission;
 
                 // An RTX stream gets its SSRC here, under the transport's lock, unique among every SSRC of the transport (RFC 4588 section 4).
@@ -515,9 +522,9 @@ public sealed partial class RtpTransport : IAsyncDisposable, IRtpDeliverySink
 
             // The receive path takes a receiver's or the scheduler's lock before a sender's: the senders are released before either.
             ReleaseSenders(locked);
-            foreach (uint gone in ended)
+            if (ended.Count != 0 && Volatile.Read(ref closing) == 0)
             {
-                scheduler.SendByeFor([gone]);
+                scheduler.SendByeFor([.. ended]);
             }
 
             foreach (RtpReceiverParameters receiverParameters in parameters.Receivers)
@@ -550,6 +557,11 @@ public sealed partial class RtpTransport : IAsyncDisposable, IRtpDeliverySink
         {
             ReleaseSenders(locked);
             Monitor.Exit(gate);
+        }
+
+        foreach ((uint old, uint next) in replaced)
+        {
+            RtpTransportLog.SsrcReplaced(logger, old, next);
         }
 
         // What each sender may send changed: the allocator hears it outside the transport's lock, the controller and the breaker hear the new totals.
@@ -940,21 +952,39 @@ public sealed partial class RtpTransport : IAsyncDisposable, IRtpDeliverySink
                 return old;
             }
 
-            bool sent = sender.HasQueuedOrSent;
-            uint oldRtx = sender.RtxSsrc;
-            bool rtxSent = sender.RtxHasQueuedOrSent;
-            uint newRtx = oldRtx == 0 ? 0 : NewSsrcLocked(next);
-            sender.SwitchSsrc(next, newRtx);
-            Volatile.Write(ref senderSnapshot, [.. senders]);
-            if ((sent || rtxSent) && Volatile.Read(ref closing) == 0)
+            var ended = new List<uint>();
+            SwitchSsrcLocked(sender, next, ended);
+            if (ended.Count != 0 && Volatile.Read(ref closing) == 0)
             {
-                // RFC 4588 section 6.1: both streams of an encoding end with a BYE.
-                scheduler.SendByeFor(rtxSent ? [old, oldRtx] : [old]);
+                scheduler.SendByeFor([.. ended]);
             }
         }
 
         RtpTransportLog.SsrcReplaced(logger, old, next);
         return next;
+    }
+
+    /// <summary>
+    /// Moves a sender, and its RTX stream when it has one, to new SSRCs. Under the transport's lock. Adds the SSRCs that need a BYE to
+    /// <paramref name="ended"/>: both streams of an encoding end with one (RFC 4588 section 6.1).
+    /// </summary>
+    private void SwitchSsrcLocked(RtpSender sender, uint next, List<uint> ended)
+    {
+        uint old = sender.Ssrc;
+        uint oldRtx = sender.RtxSsrc;
+        bool sent = sender.HasQueuedOrSent;
+        bool rtxSent = sender.RtxHasQueuedOrSent;
+        sender.SwitchSsrc(next, oldRtx == 0 ? 0 : NewSsrcLocked(next));
+        Volatile.Write(ref senderSnapshot, [.. senders]);
+        if (sent || rtxSent)
+        {
+            ended.Add(old);
+        }
+
+        if (rtxSent)
+        {
+            ended.Add(oldRtx);
+        }
     }
 
     private void Start()

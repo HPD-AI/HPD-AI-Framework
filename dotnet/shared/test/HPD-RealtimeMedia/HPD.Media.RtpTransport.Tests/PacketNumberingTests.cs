@@ -414,7 +414,7 @@ public sealed class PacketNumberingTests
     }
 
     [Fact]
-    public async Task AQueuedPacketAlone_IsEnoughForAByeAndForANewClockRateToNeedANewSsrc()
+    public async Task AQueuedPacketAlone_IsEnoughForAByeAndForANewClockRateToGetANewSsrc()
     {
         var gate = new TaskCompletionSource();
         var path = new FakePath { SendGate = gate.Task };
@@ -429,8 +429,8 @@ public sealed class PacketNumberingTests
         Send(second, 1);                                                     // queued, never numbered
 
         Assert.Equal(0u, second.Statistics.PacketCount);
-        Assert.Throws<InvalidOperationException>(() => kit.Transport.Apply(new RtpTransportParameters { Senders = [new RtpSenderParameters { Sender = second, Codec = Codecs.Pcmu() }] }));
-        kit.Transport.RemoveSender(second);
+        kit.Transport.Apply(new RtpTransportParameters { Senders = [new RtpSenderParameters { Sender = second, Codec = Codecs.Pcmu() }] });
+        Assert.NotEqual(SecondSsrc, second.Ssrc);
         gate.SetResult();
         await path.WaitForSentAsync(2);
         await FakePath.SettleAsync();

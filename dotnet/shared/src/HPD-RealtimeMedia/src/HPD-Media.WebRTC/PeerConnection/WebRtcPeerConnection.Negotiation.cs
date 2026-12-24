@@ -1622,17 +1622,6 @@ public sealed partial class WebRtcPeerConnection
             }
 
             reducedSize &= negotiated.LocalSection.RtcpReducedSize && negotiated.RemoteSection.RtcpReducedSize;
-            if (negotiated.Codec is { } codec)
-            {
-                // RFC 9429 section 5.11 and RFC 7160 section 4.1: a sender that sent media moves to a new SSRC when its clock rate changes.
-                if (transceiver.SentClockRate is { } previous && previous != codec.ClockRate && sender.Statistics.PacketCount > 0)
-                {
-                    sender.ReplaceSsrc();
-                }
-
-                transceiver.SentClockRate = codec.ClockRate;
-            }
-
             senders.Add(new RtpSenderParameters
             {
                 Sender = sender,

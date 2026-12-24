@@ -682,9 +682,6 @@ public sealed class WebRtcTransceiver
     /// <summary>Gets a value indicating whether a description named the transceiver's m-section: one this side offered, or the peer's section it is bound to (RFC 9429 section 5.2.2).</summary>
     internal bool Associated { get; set; }
 
-    /// <summary>Gets the RTP clock rate of the codec the sender last sent with, to tell a change that needs a new SSRC.</summary>
-    internal int? SentClockRate { get; set; }
-
     /// <summary>
     /// Gets a value indicating whether the pending remote offer's m-line for this transceiver can be accepted: its DTLS
     /// setup is usable and it shares a codec with the connection's codecs.

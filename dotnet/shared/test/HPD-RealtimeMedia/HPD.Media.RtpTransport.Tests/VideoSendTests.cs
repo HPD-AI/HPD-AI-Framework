@@ -363,32 +363,32 @@ public sealed class VideoSendTests
     }
 
     [Fact]
-    public async Task AClockRate_AfterTheCodecWasNegotiatedAway_StillNeedsANewSsrc()
+    public async Task AClockRate_AfterTheCodecWasNegotiatedAway_StillGetsANewSsrc()
     {
         await using TransportKit kit = TransportKit.Create(RtpKeying.None);
         await kit.SendAsync(0);
         kit.Transport.Apply(new RtpTransportParameters { Senders = [new RtpSenderParameters { Sender = kit.Sender, Codec = null }] });
-        var other = new RtpTransportParameters { Senders = [new RtpSenderParameters { Sender = kit.Sender, Codec = Codecs.Pcmu() }] };
+        Assert.Equal(Wire.LocalSsrc, kit.Sender.Ssrc);
 
-        Assert.Throws<InvalidOperationException>(() => kit.Transport.Apply(other));
+        kit.Transport.Apply(new RtpTransportParameters { Senders = [new RtpSenderParameters { Sender = kit.Sender, Codec = Codecs.Pcmu() }] });
 
-        kit.Sender.ReplaceSsrc();
-        kit.Transport.Apply(other);
+        Assert.NotEqual(Wire.LocalSsrc, kit.Sender.Ssrc);
         Assert.Equal(8000, kit.Sender.NegotiatedCodec!.ClockRate);
     }
 
     [Fact]
-    public async Task NothingIsQueuedBetweenApplysCheckOfTheClockRateAndItsChange()
+    public async Task APacketQueuedWhileTheClockRateChanges_NeverFailsTheApply_NorSharesAnSsrcWithTheOtherClock()
     {
         await using TransportKit kit = TransportKit.Create(RtpKeying.None);
         var opus = new RtpTransportParameters { Senders = [new RtpSenderParameters { Sender = kit.Sender, Codec = Codecs.Opus() }] };
         var pcmu = new RtpTransportParameters { Senders = [new RtpSenderParameters { Sender = kit.Sender, Codec = Codecs.Pcmu() }] };
         var payload = new byte[10];
-        int applied = 0;
+        int replaced = 0;
         for (int round = 0; round < 3000; round++)
         {
             kit.Sender.ReplaceSsrc();
             kit.Transport.Apply(opus);
+            uint before = kit.Sender.Ssrc;
             using var start = new Barrier(2);
             var sending = new Thread(() =>
             {
@@ -398,24 +398,16 @@ public sealed class VideoSendTests
             });
             sending.Start();
             start.SignalAndWait();
-            try
-            {
-                kit.Transport.Apply(pcmu);
-                applied++;
-                sending.Join();
+            kit.Transport.Apply(pcmu);
+            sending.Join();
 
-                // The change was taken, so what is on this SSRC, if anything, is of the new clock.
-                Assert.Equal(8000, kit.Sender.NegotiatedCodec!.ClockRate);
-                Assert.False(kit.Sender.NeedsNewSsrc(Codecs.Pcmu()));
-            }
-            catch (InvalidOperationException)
-            {
-                sending.Join();
-                Assert.Equal(48000, kit.Sender.NegotiatedCodec!.ClockRate);
-            }
+            // What is on this SSRC, if anything, is of the new clock: a packet that came first stayed on the old one.
+            Assert.Equal(8000, kit.Sender.NegotiatedCodec!.ClockRate);
+            Assert.False(kit.Sender.NeedsNewSsrc(Codecs.Pcmu()));
+            replaced += kit.Sender.Ssrc != before ? 1 : 0;
         }
 
-        Assert.True(applied > 0);
+        Assert.True(replaced > 0);
     }
 
     // Sizes ------------------------------------------------------------------------------------------------------

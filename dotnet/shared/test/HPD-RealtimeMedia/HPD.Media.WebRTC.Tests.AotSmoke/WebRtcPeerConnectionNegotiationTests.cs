@@ -362,7 +362,20 @@ public sealed class WebRtcPeerConnectionNegotiationTests
         await Pair.ExchangeAsync(pair.Offerer, pair.Answerer);
         Assert.Equal(before, local.Sender.Ssrc);
         local.SetCodecPreferences([Pcmu]);
+
+        // Audio goes on during the exchange: a packet that is still queued when the answer is applied counts too.
+        using var stop = new CancellationTokenSource();
+        Task sending = Task.Run(() =>
+        {
+            for (uint timestamp = 1920; !stop.IsCancellationRequested; timestamp += 960)
+            {
+                local.Sender.Send(new RtpOutgoingPayload { Payload = new byte[20], Timestamp = timestamp });
+                Thread.SpinWait(200);
+            }
+        });
         await Pair.ExchangeAsync(pair.Offerer, pair.Answerer);
+        await stop.CancelAsync();
+        await sending;
 
         Assert.NotEqual(before, local.Sender.Ssrc);
         Assert.Equal(8000, local.Sender.NegotiatedCodec!.ClockRate);

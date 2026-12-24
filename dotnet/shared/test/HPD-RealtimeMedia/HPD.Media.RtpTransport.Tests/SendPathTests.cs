@@ -253,27 +253,37 @@ public sealed class SendPathTests
     }
 
     [Fact]
-    public async Task ReplaceSsrc_RefusesAnSsrcAnotherSenderUses_AndApplyRefusesAClockRateChangeAfterSending()
+    public async Task ReplaceSsrc_RefusesAnSsrcAnotherSenderUses()
     {
         await using TransportKit kit = TransportKit.Create();
         RtpSender other = kit.Transport.AddSender(new RtpSenderInit { Kind = RtpMediaKind.Audio, Ssrc = 0x55555555 });
 
         Assert.Throws<ArgumentException>(() => other.ReplaceSsrc(Wire.LocalSsrc));
         Assert.Throws<ArgumentException>(() => kit.Transport.AddSender(new RtpSenderInit { Kind = RtpMediaKind.Audio, Ssrc = Wire.LocalSsrc }));
+    }
 
+    [Fact]
+    public async Task Apply_OfAnotherClockRateAfterSending_StartsANewStream_AndTheOldOneEndsWithABye()
+    {
+        await using TransportKit kit = TransportKit.Create();
+        var pcmu = new RtpTransportParameters { Senders = [new RtpSenderParameters { Sender = kit.Sender, Codec = Codecs.Pcmu() }] };
         await kit.SendAsync(0);
-        InvalidOperationException error = Assert.Throws<InvalidOperationException>(() => kit.Transport.Apply(new RtpTransportParameters
-        {
-            Senders = [new RtpSenderParameters { Sender = kit.Sender, Codec = Codecs.Pcmu() }]
-        }));
-        Assert.Contains("ReplaceSsrc", error.Message);
+        await kit.Path.WaitForSentAsync(1);
 
-        kit.Sender.ReplaceSsrc();
-        kit.Transport.Apply(new RtpTransportParameters
-        {
-            Senders = [new RtpSenderParameters { Sender = kit.Sender, Codec = Codecs.Pcmu() }]
-        });
+        kit.Transport.Apply(pcmu);
+        uint replacement = kit.Sender.Ssrc;
+        await kit.SendAsync(160);
+        IReadOnlyList<byte[]> sent = await kit.Path.WaitForSentAsync(3);
+
+        Assert.NotEqual(Wire.LocalSsrc, replacement);
         Assert.Equal(0, kit.Sender.GetParameters().Codec!.PayloadType);
+        Assert.Equal(1u, kit.Sender.Statistics.PacketCount);
+        Assert.Equal(replacement, Wire.Ssrc(sent.Last(static p => !Wire.IsRtcp(p))));
+        Assert.Contains(sent, p => Wire.IsRtcp(p) && ContainsByeFor(p, Wire.LocalSsrc));
+
+        // The same clock rate again keeps the stream.
+        kit.Transport.Apply(pcmu);
+        Assert.Equal(replacement, kit.Sender.Ssrc);
     }
 
     [Fact]
