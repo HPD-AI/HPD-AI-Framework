@@ -253,7 +253,8 @@ internal sealed class PipelineKit : IDisposable
         IReadOnlyList<RtpCodecParameters>? codecs = null,
         VideoPlayout? playout = null,
         double roundTrip = 0,
-        Action<PipelineKit>? configure = null)
+        Action<PipelineKit>? configure = null,
+        Func<double>? random = null)
     {
         var time = new ManualTimeProvider(new DateTimeOffset(2026, 12, 19, 12, 0, 0, TimeSpan.Zero));
         RtpVideoMediaMap map = Maps.Create(codecs ?? [Maps.Vp8()]);
@@ -264,6 +265,7 @@ internal sealed class PipelineKit : IDisposable
             Keying = RtpKeying.None,
             TimeProvider = time,
             CanonicalName = "hpd-video-test",
+            RandomSource = random ?? (static () => 0.5),
         });
         RtpReceiver receiver = transport.AddReceiver(new RtpReceiverInit { Kind = RtpMediaKind.Video });
         transport.Apply(map.CreateTransportParameters(null, receiver) with
@@ -433,11 +435,12 @@ internal sealed class PipelineKit : IDisposable
     }
 
     // The transport sends its feedback from a loop on the thread pool, which fake time outruns: the buffers for it would run
-    // out, and requests be refused, only because the test is fast. So the test waits until each is sent.
+    // out, and requests be refused, only because the test is fast. So the test waits until each is sent and the loop is idle:
+    // a loop still at work reads a clock that has moved on, and the run would depend on more than its seed.
     private void DrainRtcp()
     {
         // Yielding, not sleeping: there are thousands of these in a run.
-        for (long from = Environment.TickCount64; Transport.FeedbackBuffersOutstanding != 0; Thread.Yield())
+        for (long from = Environment.TickCount64; !Transport.EgressIdle || Transport.FeedbackBuffersOutstanding != 0; Thread.Yield())
         {
             Assert.True(Environment.TickCount64 - from < 10_000, "Feedback was not sent.");
         }
