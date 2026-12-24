@@ -75,13 +75,21 @@ public static class CaptureCore
     /// was quiet. A caret that fades in and out never holds still: when for as long as stillness takes nothing changed but one
     /// spot of a caret's size, and that more than once, waiting longer brings nothing. The frame is then not quiet.
     /// </summary>
-    public static async ValueTask<Evidence<(RawFrame Frame, bool Quiescent)>> SettleAsync(Func<Evidence<RawFrame>> grab, TimeSpan settle, Deadline deadline, CancellationToken ct)
+    public static ValueTask<Evidence<(RawFrame Frame, bool Quiescent)>> SettleAsync(Func<Evidence<RawFrame>> grab, TimeSpan settle, Deadline deadline, CancellationToken ct) =>
+        SettleAsync(grab, settle, deadline, null, ct);
+
+    /// <param name="still">
+    /// Whether nothing was drawn there for <see cref="MinSpan"/> until now, where the display system can prove it: a frame read
+    /// before the question was then still long enough, and needs no other to compare it with.
+    /// </param>
+    internal static async ValueTask<Evidence<(RawFrame Frame, bool Quiescent)>> SettleAsync(Func<Evidence<RawFrame>> grab, TimeSpan settle, Deadline deadline, Func<bool>? still, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(grab);
         var until = DateTime.UtcNow + (settle > MaxSettle ? MaxSettle : settle);
         var first = grab();
         if (!first.IsKnown) return Fail<(RawFrame, bool)>(first);
         var frame = first.Value!;
+        if (settle > TimeSpan.Zero && still?.Invoke() == true) return Evidence<(RawFrame, bool)>.Known((frame, true));
         var marks = frame.Marks();
         var same = 1;
         var since = DateTime.UtcNow;
@@ -96,6 +104,7 @@ public static class CaptureCore
             await Task.Delay(Poll, ct).ConfigureAwait(false);
             var next = grab();
             if (!next.IsKnown) return Fail<(RawFrame, bool)>(next);
+            if (still?.Invoke() == true) return Evidence<(RawFrame, bool)>.Known((next.Value!, true));
             samples++;
             var seen = next.Value!.Marks();
             var resized = next.Value.Width != frame.Width || next.Value.Height != frame.Height;

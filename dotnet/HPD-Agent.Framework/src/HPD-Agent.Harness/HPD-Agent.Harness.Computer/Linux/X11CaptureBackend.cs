@@ -16,6 +16,7 @@ public sealed class X11CaptureBackend : ICaptureBackend
     private readonly nint _display;
     private bool _disposed;
     private byte[]? _pixels;
+    private readonly X11Damage? _damage = X11Damage.TryStart();
 
     static X11CaptureBackend() => Xlib.XInitThreads();
 
@@ -76,7 +77,7 @@ public sealed class X11CaptureBackend : ICaptureBackend
             if (bounds.Width <= 0 || bounds.Height <= 0) return CaptureShot.Refused(RefusalCode.CaptureUnavailable, "the target is off screen");
         }
         var pixels = Interlocked.Exchange(ref _pixels, null); // one buffer for every sample, kept for the next capture
-        var settled = await CaptureCore.SettleAsync(() => { lock (_gate) return Grab(bounds, ref pixels); }, settle, deadline, cancellationToken).ConfigureAwait(false);
+        var settled = await CaptureCore.SettleAsync(() => { lock (_gate) return Grab(bounds, ref pixels); }, settle, deadline, _damage is { } damage ? () => damage.Still(bounds) : null, cancellationToken).ConfigureAwait(false);
         if (!settled.IsKnown) return CaptureCore.NoFrame(settled);
         if (window != 0)
             lock (_gate) // identity sandwich (spec capture.rules)
@@ -135,6 +136,7 @@ public sealed class X11CaptureBackend : ICaptureBackend
 
     public ValueTask DisposeAsync()
     {
+        _damage?.Dispose();
         lock (_gate)
         {
             if (!_disposed) { _disposed = true; Xlib.XCloseDisplay(_display); }

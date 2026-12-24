@@ -240,6 +240,9 @@ internal sealed class ObserveState
 
     private string? _worked;
 
+    /// <summary>When this conversation last sent input. A window read soon after may still be about to change, and not say so.</summary>
+    public DateTimeOffset ActedAt { get; set; }
+
     /// <summary>The window last read, captured or acted in: where a batch that names no window starts.</summary>
     public string? WorkedIn
     {

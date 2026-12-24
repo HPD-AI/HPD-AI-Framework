@@ -94,6 +94,8 @@ internal static class DesktopNotes
         if (!state.Refs.Knows(window.Id) || state.Told.Whole(state.Refs.Window(window.Id)) is not { } seen) return false;
         var read = ready > seen.ReadAt ? ready.Value : seen.ReadAt;
         if (DateTimeOffset.UtcNow - read < EventInfo.ReadGap) return false;
+        // Some apps bring a toolbar up to date well after the input and say nothing of it: one more look, once that has passed.
+        if (state.WorkedIn == state.Refs.Window(window.Id) && read >= state.ActedAt && read - state.ActedAt < EventInfo.ReadGap) return true;
         // An app never heard may be one that says nothing.
         return state.Picture.Feed?.LastFrom(window.ProcessId) is not { } last || last > read;
     }

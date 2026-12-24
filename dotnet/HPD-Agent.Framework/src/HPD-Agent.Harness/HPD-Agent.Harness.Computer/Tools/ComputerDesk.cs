@@ -50,7 +50,7 @@ public sealed class ComputerDesk
 
     /// <summary>Takes one capture, as the tool does; the image is in <see cref="CaptureResult.Image"/>.</summary>
     public Task<CaptureResult> CaptureAsync(CaptureRequest request, CancellationToken cancellationToken = default) =>
-        ComputerCapturer.RunAsync(_a11y, _capture, _observed, request, _options.Timeout, cancellationToken);
+        ComputerCapturer.RunAsync(_a11y, _capture, _observed, request, _options.Timeout, cancellationToken, _act.LastInput);
 
     /// <summary>
     /// What changed on the desktop since this desk last showed it, as an agent is told unasked; null when nothing did, and the

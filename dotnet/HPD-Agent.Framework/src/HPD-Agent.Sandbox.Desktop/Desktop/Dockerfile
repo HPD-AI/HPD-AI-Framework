@@ -13,7 +13,7 @@ RUN apt-get update \
       xvfb xauth x11-utils x11-xkb-utils xkb-data \
       dbus dbus-x11 at-spi2-core \
       openbox \
-      libx11-6 libxres1 libxtst6 fonts-dejavu-core \
+      libx11-6 libxdamage1 libxres1 libxtst6 fonts-dejavu-core \
  && rm -rf /var/lib/apt/lists/*
 # The base image's uid 1000 account is replaced by the agent account.
 RUN if id ubuntu >/dev/null 2>&1; then userdel --remove ubuntu; fi

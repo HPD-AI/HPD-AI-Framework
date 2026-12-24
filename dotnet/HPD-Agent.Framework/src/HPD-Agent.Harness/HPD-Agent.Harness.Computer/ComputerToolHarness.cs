@@ -198,7 +198,7 @@ public partial class ComputerToolHarness
         var (session, observed, _, error) = await SessionAsync(context, settings, cancellationToken).ConfigureAwait(false);
         var result = session is null
             ? new CaptureResult { Ok = false, Error = error }
-            : await ComputerCapturer.RunAsync(session.Desktop.Accessibility, session.Desktop.Capture, observed!, request, settings.ObserveTimeout, cancellationToken).ConfigureAwait(false);
+            : await ComputerCapturer.RunAsync(session.Desktop.Accessibility, session.Desktop.Capture, observed!, request, settings.ObserveTimeout, cancellationToken, session.Act.LastInput).ConfigureAwait(false);
         // The image is stored (the thread keeps a reference) and given to the provider at each request; only the newest
         // few screenshots are sent (ToolOutputSettings.MaxModelMedia).
         return await ContentAsync(result, image => context.Outputs.OffloadAsync(image, cancellationToken)).ConfigureAwait(false);

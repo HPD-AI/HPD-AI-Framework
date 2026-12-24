@@ -90,6 +90,40 @@ public class CaptureTests
         refilled.Value.Quiescent.Should().BeFalse();
     }
 
+    [Fact]
+    public async Task A_frame_proven_still_is_taken_at_once_and_one_that_becomes_still_as_soon_as_it_is()
+    {
+        async Task<(int Grabs, bool Quiescent)> TakeAsync(TimeSpan settle, params bool[] still)
+        {
+            var (grabs, asked) = (0, 0);
+            var shot = await CaptureCore.SettleAsync(() => { grabs++; return Evidence<RawFrame>.Known(Solid(8, 8, 9, 9, 9)); }, settle, Deadline.After(TimeSpan.FromSeconds(5)), () => still[Math.Min(asked++, still.Length - 1)], default);
+            return (grabs, shot.Value.Quiescent);
+        }
+
+        (await TakeAsync(TimeSpan.FromSeconds(1), true)).Should().Be((1, true));
+        (await TakeAsync(TimeSpan.FromSeconds(1), false, true)).Should().Be((2, true));
+        (await TakeAsync(TimeSpan.Zero, true)).Should().Be((1, false), "stillness was not asked for");
+    }
+
+    [Fact]
+    public void An_area_is_still_when_nothing_was_drawn_in_it_for_long_enough()
+    {
+        var drawn = new Linux.DrawnAreas(TimeSpan.FromMilliseconds(300));
+        var start = System.Diagnostics.Stopwatch.GetTimestamp();
+        long At(int ms) => start + ms * System.Diagnostics.Stopwatch.Frequency / 1000;
+        var window = new Rect(100, 100, 50, 50);
+
+        drawn.Still(window, At(100)).Should().BeFalse("what came before the listening began is not known");
+        drawn.Add(new Rect(0, 0, 100, 500), At(1000)); // beside it, up to its edge
+        drawn.Still(window, At(1001)).Should().BeTrue();
+        drawn.Add(new Rect(149, 149, 1, 1), At(1100));
+        drawn.Still(window, At(1300)).Should().BeFalse();
+        drawn.Still(window, At(1401)).Should().BeTrue();
+        for (var i = 0; i <= Linux.DrawnAreas.Kept; i++) drawn.Add(new Rect(0, 0, 1, 1), At(2000));
+        drawn.Still(window, At(2100)).Should().BeFalse("more was drawn than is kept");
+        drawn.Still(window, At(2301)).Should().BeTrue();
+    }
+
     /// <summary>Scaling works inside the frame's own buffer, so every size is checked against the plain mean of each block.</summary>
     [Theory]
     [InlineData(1280, 1024, 960, 768), InlineData(97, 61, 96, 60), InlineData(50, 40, 7, 3), InlineData(33, 9, 33, 4), InlineData(5, 5, 1, 1)]

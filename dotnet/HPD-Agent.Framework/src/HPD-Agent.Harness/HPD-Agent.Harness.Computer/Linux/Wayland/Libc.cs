@@ -8,7 +8,7 @@ internal static unsafe partial class Libc
 {
     private const string Lib = "libc";
 
-    public const int AfUnix = 1, SockStream = 1, SockCloexec = 0x80000, SolSocket = 1, ScmRights = 1;
+    public const int AfUnix = 1, SockStream = 1, SockCloexec = 0x80000, OCloexec = 0x80000, SolSocket = 1, ScmRights = 1;
     public const int ProtRead = 1, ProtWrite = 2, MapShared = 1, MfdCloexec = 1, MsgDontwait = 0x40, PollIn = 1;
     public const int Eagain = 11, Eintr = 4;
 

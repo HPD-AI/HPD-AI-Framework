@@ -398,6 +398,7 @@ internal static class ActRunner
                     emitted = true;
                     _sent = DateTimeOffset.UtcNow;
                     host.State.LastInput = sentAt;
+                    host.Observed.ActedAt = _sent;
                     // Keys and text stay where a click put the keyboard; anything else may move it.
                     if (p.Step is ActClick) host.State.Clicked = run.Window;
                     else if (p.Step is not (ActKeys or ActType) || run.Target is not null) host.State.Clicked = null;

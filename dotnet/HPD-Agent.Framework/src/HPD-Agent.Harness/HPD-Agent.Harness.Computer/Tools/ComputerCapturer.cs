@@ -15,7 +15,7 @@ internal static class ComputerCapturer
     /// <summary>The smallest zoom box side, in the parent image's pixels.</summary>
     public const int MinZoomSide = 8;
 
-    public static async Task<CaptureResult> RunAsync(IAccessibilityBackend? a11y, ICaptureBackend? capture, ObserveState state, CaptureRequest request, TimeSpan timeout, CancellationToken ct)
+    public static async Task<CaptureResult> RunAsync(IAccessibilityBackend? a11y, ICaptureBackend? capture, ObserveState state, CaptureRequest request, TimeSpan timeout, CancellationToken ct, DateTimeOffset? lastInput = null)
     {
         ArgumentNullException.ThrowIfNull(state);
         ArgumentNullException.ThrowIfNull(request);
@@ -85,6 +85,9 @@ internal static class ComputerCapturer
             parentWindowRect = window is not null ? windowRect : null;
         }
 
+        // An app that has not begun to answer the last input looks as still as one that is done with it.
+        if (settle > TimeSpan.Zero && lastInput + CaptureCore.MinSpan - DateTimeOffset.UtcNow is { } left && left > TimeSpan.Zero)
+            await Task.Delay(left < settle ? left : settle, ct).ConfigureAwait(false);
         var shot = await capture.CaptureAsync(target, settle, deadline, ct).ConfigureAwait(false);
         if (!shot.Ok) return Refused(shot.Refusal!.Value, shot.Detail);
         var image = shot.Image!;

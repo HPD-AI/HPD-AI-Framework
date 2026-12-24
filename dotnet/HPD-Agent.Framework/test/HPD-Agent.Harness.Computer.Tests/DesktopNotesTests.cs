@@ -132,6 +132,21 @@ public sealed class DesktopNotesTests
     }
 
     [Fact]
+    public async Task What_an_action_changed_late_and_in_silence_is_told_and_looked_for_once()
+    {
+        var (desk, state, host) = await StartAsync();
+        (await ActRunnerTests.Run(host, null, "w1", new ActPress { Target = "e2" })).Ok.Should().BeTrue();
+        desk.Values["n3"] = "Saved"; // nothing says so
+        await LaterAsync();
+
+        (await Note(desk, state)).Should().Contain("Saved");
+        var read = desk.TreesRead;
+        await LaterAsync();
+        (await Note(desk, state)).Should().BeNull();
+        desk.TreesRead.Should().Be(read);
+    }
+
+    [Fact]
     public async Task Two_conversations_on_one_desktop_each_hear_of_a_change_once()
     {
         var (desk, memory) = (new ActRunnerTests.Desk(), new DesktopMemory());
