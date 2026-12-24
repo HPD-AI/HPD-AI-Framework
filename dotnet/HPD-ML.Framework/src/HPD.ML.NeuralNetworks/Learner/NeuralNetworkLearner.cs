@@ -49,17 +49,12 @@ internal sealed class NeuralNetworkLearner : ILearner, IRequiresColumns
         return Signature.OutputSchema(inputSchema, answer, outputs);
     }
 
-    public IModel Fit(LearnerInput input) => FitAndReport(input, CancellationToken.None);
-
-    public Task<IModel> FitAsync(LearnerInput input, CancellationToken ct = default)
-        => Task.Run(() => FitAndReport(input, ct), ct);
-
-    private IModel FitAndReport(LearnerInput input, CancellationToken ct)
+    public IModel Fit(LearnerInput input, CancellationToken ct = default)
     {
         IModel model;
         try
         {
-            model = Fit(input, ct);
+            model = Train(input, ct);
         }
         catch (Exception error)
         {
@@ -70,20 +65,14 @@ internal sealed class NeuralNetworkLearner : ILearner, IRequiresColumns
         return model;
     }
 
-    private Model Fit(LearnerInput input, CancellationToken ct)
+    private Model Train(LearnerInput input, CancellationToken ct)
     {
         if (_options.EarlyStoppingRounds > 0 && input.ValidationData is null)
             throw new InvalidOperationException(
                 $"EarlyStoppingRounds is {_options.EarlyStoppingRounds}, but there is no validation data to decide when to stop. " +
                 "Give some to Fit, or leave EarlyStoppingRounds out.");
 
-        void ThrowIfCancelled()
-        {
-            ct.ThrowIfCancellationRequested();
-            input.Environment?.CancellationToken.ThrowIfCancellationRequested();
-        }
-
-        ThrowIfCancelled();
+        ct.ThrowIfCancellationRequested();
         var signature = SignatureOf(input.TrainData);
         var network = _create() ?? throw new InvalidOperationException("The function that creates the network gave null. Write () => new MyNetwork().");
         if (network.Numbers().Any(n => n.Stored.Data is not null))
@@ -92,9 +81,9 @@ internal sealed class NeuralNetworkLearner : ILearner, IRequiresColumns
                 "To go on from an earlier model, use Fit(data, from: model).");
         signature.Settle(network);
 
-        var rows = new RowTable(input.TrainData, _label, signature, "training", checkSize: _train is null, ThrowIfCancelled);
+        var rows = new RowTable(input.TrainData, _label, signature, "training", checkSize: _train is null, ct.ThrowIfCancellationRequested);
         var validation = input.ValidationData is { } data
-            ? new RowTable(data, _label, signature, "validation", checkSize: false, ThrowIfCancelled)
+            ? new RowTable(data, _label, signature, "validation", checkSize: false, ct.ThrowIfCancellationRequested)
             : null;
 
         int seed = _options.Seed ?? input.Environment?.Seed ?? Random.Shared.Next();
@@ -111,12 +100,12 @@ internal sealed class NeuralNetworkLearner : ILearner, IRequiresColumns
                 "unscaled. Continue it without 'train:', or fit without 'from:'.");
 
         var training = new TrainingData(
-            rows, validation, network, _options.EarlyStoppingRounds ?? UsualEarlyStoppingRounds, seed, _progress.OnNext, ThrowIfCancelled);
+            rows, validation, network, _options.EarlyStoppingRounds ?? UsualEarlyStoppingRounds, seed, _progress.OnNext, ct.ThrowIfCancellationRequested);
         if (_train is not null)
             _train(network, training);
         else
             Train(network, training, signature, seed, continued: input.InitialModel is not null);
-        ThrowIfCancelled();
+        ct.ThrowIfCancellationRequested();
         training.RestoreBest();
 
         foreach (var (name, stored) in network.Numbers())

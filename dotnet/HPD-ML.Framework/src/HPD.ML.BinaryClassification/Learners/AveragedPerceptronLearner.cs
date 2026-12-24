@@ -40,12 +40,12 @@ public sealed class AveragedPerceptronLearner : ILearner, IRequiresColumns
                 _featureColumn)
             .GetOutputSchema(inputSchema);
 
-    public IModel Fit(LearnerInput input)
+    public IModel Fit(LearnerInput input, CancellationToken ct = default)
     {
         input.RefuseLabelNamedLikeOutput(this, _labelColumn);
         var initial = InitialLinearModel.Get<LinearScoringTransform>(input, this, "a linear classifier");
         var (features, labels, featureCount) = TrainingDataLoader.Load(
-            input.TrainData, _featureColumn, _labelColumn);
+            input.TrainData, _featureColumn, _labelColumn, ct);
         InitialLinearModel.CheckFeatureCount(initial, featureCount, _featureColumn);
         int n = features.Count;
 
@@ -77,6 +77,7 @@ public sealed class AveragedPerceptronLearner : ILearner, IRequiresColumns
 
             for (int i = 0; i < n; i++)
             {
+                ct.ThrowIfCancellationRequested();
                 t++;
                 double y = labels[i] ? 1.0 : -1.0;
 
@@ -133,6 +134,7 @@ public sealed class AveragedPerceptronLearner : ILearner, IRequiresColumns
 
         if (input.ValidationData is not null)
         {
+            ct.ThrowIfCancellationRequested();
             var scored = transform.Apply(input.ValidationData);
             var calibrator = CalibratorTransform.Fit(scored, _labelColumn);
             transform = TransformComposer.Compose(transform, calibrator);
@@ -141,9 +143,6 @@ public sealed class AveragedPerceptronLearner : ILearner, IRequiresColumns
         _progress.OnCompleted();
         return new Model(transform, parameters);
     }
-
-    public Task<IModel> FitAsync(LearnerInput input, CancellationToken ct = default)
-        => Task.Run(() => Fit(input), ct);
 }
 
 public sealed record AveragedPerceptronOptions

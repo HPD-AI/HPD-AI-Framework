@@ -41,21 +41,14 @@ public sealed class NaiveBayesLearner : ILearner, IRequiresColumns
     public ISchema GetOutputSchema(ISchema inputSchema)
         => ClassScoringTransform.OutputSchema(inputSchema, _options.NumberOfClasses);
 
-    public IModel Fit(LearnerInput input) => Fit(input, CancellationToken.None);
-
-    private IModel Fit(LearnerInput input, CancellationToken ct)
+    public IModel Fit(LearnerInput input, CancellationToken ct = default)
     {
         input.RefuseInitialModel(this);
         input.RefuseLabelNamedLikeOutput(this, _labelColumn);
 
-        void CheckCancelled()
-        {
-            ct.ThrowIfCancellationRequested();
-            input.Environment?.CancellationToken.ThrowIfCancellationRequested();
-        }
-        var rows = ClassRows.Load(input.TrainData, _featureColumn, _labelColumn, _options.NumberOfClasses, CheckCancelled);
+        var rows = ClassRows.Load(input.TrainData, _featureColumn, _labelColumn, _options.NumberOfClasses, ct.ThrowIfCancellationRequested);
         int features = rows.FeatureCount;
-        var inClasses = Measure(rows, CheckCancelled);
+        var inClasses = Measure(rows, ct.ThrowIfCancellationRequested);
 
         // The rows of all classes together say how large a variance is in this data.
         var together = new Spread(1, features);
@@ -88,9 +81,6 @@ public sealed class NaiveBayesLearner : ILearner, IRequiresColumns
         _progress.OnCompleted();
         return new Model(new ClassScoringTransform(parameters, _featureColumn), parameters);
     }
-
-    public Task<IModel> FitAsync(LearnerInput input, CancellationToken ct = default)
-        => Task.Run(() => Fit(input, ct), ct);
 
     private static Spread Measure(ClassRows rows, Action checkCancelled)
     {

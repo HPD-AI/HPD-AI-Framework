@@ -47,13 +47,13 @@ public sealed class OnlineGradientDescentLearner : ILearner, IRequiresColumns
         return new Schema(columns, inputSchema.Level);
     }
 
-    public IModel Fit(LearnerInput input)
+    public IModel Fit(LearnerInput input, CancellationToken ct = default)
     {
         input.RefuseLabelNamedLikeOutput(this, _labelColumn);
         var initial = InitialLinearModel.Get<RegressionScoringTransform>(
             input, this, "a linear regression (and not Poisson)", scoring => !scoring.AppliesExp);
         var (features, labels, featureCount) = RegressionDataLoader.Load(
-            input.TrainData, _featureColumn, _labelColumn);
+            input.TrainData, _featureColumn, _labelColumn, ct);
         InitialLinearModel.CheckFeatureCount(initial, featureCount, _featureColumn);
         int n = features.Count;
 
@@ -78,6 +78,7 @@ public sealed class OnlineGradientDescentLearner : ILearner, IRequiresColumns
 
             for (int i = 0; i < n; i++)
             {
+                ct.ThrowIfCancellationRequested();
                 // Learning rate with optional decay
                 double lr = _options.DecreaseLearningRate
                     ? _options.LearningRate / (1.0 + pass * n + i)
@@ -135,7 +136,4 @@ public sealed class OnlineGradientDescentLearner : ILearner, IRequiresColumns
         _progress.OnCompleted();
         return new Model(transform, parameters);
     }
-
-    public Task<IModel> FitAsync(LearnerInput input, CancellationToken ct = default)
-        => Task.Run(() => Fit(input), ct);
 }

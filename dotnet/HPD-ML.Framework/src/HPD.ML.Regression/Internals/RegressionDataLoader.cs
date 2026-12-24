@@ -10,7 +10,7 @@ using HPD.ML.Abstractions;
 internal static class RegressionDataLoader
 {
     public static (List<double[]> Features, List<double> Labels, int FeatureCount) Load(
-        IDataHandle data, string featureColumn, string labelColumn)
+        IDataHandle data, string featureColumn, string labelColumn, CancellationToken ct)
     {
         var features = new List<double[]>();
         var labels = new List<double>();
@@ -19,6 +19,7 @@ internal static class RegressionDataLoader
         using var cursor = data.GetCursor([featureColumn, labelColumn]);
         while (cursor.MoveNext())
         {
+            ct.ThrowIfCancellationRequested();
             var row = cursor.Current;
             labels.Add(row.GetValue<double>(labelColumn));
 

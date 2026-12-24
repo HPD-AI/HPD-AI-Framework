@@ -228,7 +228,7 @@ public class LearnerTests
     [InlineData(false, false)]
     [InlineData(true, true)]
     [InlineData(false, true)]
-    public async Task Cancelling_StopsBeforeTheNextStep(bool throughTheCall, bool ownLoop)
+    public async Task Cancelling_StopsBeforeTheNextStep(bool background, bool ownLoop)
     {
         using var source = new CancellationTokenSource();
         int batches = 0;
@@ -246,15 +246,14 @@ public class LearnerTests
                 source.Cancel();
         });
         learner.Progress.Subscribe(observer);
-        var input = new LearnerInput(data, Environment: throughTheCall ? null : new DefaultExecutionEnvironment(cancellationToken: source.Token));
 
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => learner.FitAsync(input, throughTheCall ? source.Token : default));
+        if (background)
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => learner.FitAsync(data, ct: source.Token));
+        else
+            Assert.ThrowsAny<OperationCanceledException>(() => learner.Fit(data, ct: source.Token));
         Assert.Equal(3, batches);
         Assert.Equal(["OperationCanceledException"], observer.Ends);
     }
-
-    private static LearnerInput Cancelled(IDataHandle data, CancellationTokenSource source)
-        => new(data, Environment: new DefaultExecutionEnvironment(cancellationToken: source.Token));
 
     [Fact]
     public void Cancelling_WorksBeforeTheFirstRow_WhileReading_AndAfterYourOwnLoop()
@@ -274,14 +273,14 @@ public class LearnerTests
         }, train: train);
 
         // The tenth is read, and no more.
-        Assert.Throws<OperationCanceledException>(() => Learner().Fit(Cancelled(data, source)));
+        Assert.Throws<OperationCanceledException>(() => Learner().Fit(data, ct: source.Token));
         Assert.Equal((10, 1), (read, created));
 
-        Assert.Throws<OperationCanceledException>(() => Learner().Fit(Cancelled(data, source)));
+        Assert.Throws<OperationCanceledException>(() => Learner().Fit(data, ct: source.Token));
         Assert.Equal((10, 1), (read, created));
 
         using var late = new CancellationTokenSource();
-        Assert.Throws<OperationCanceledException>(() => Learner((_, _) => late.Cancel()).Fit(Cancelled(rows, late)));
+        Assert.Throws<OperationCanceledException>(() => Learner((_, _) => late.Cancel()).Fit(rows, ct: late.Token));
     }
 
     private sealed class Counting(IRowCursor inner, Action onRow) : IRowCursor

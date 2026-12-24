@@ -43,13 +43,13 @@ public sealed class SdcaLearner : ILearner, IRequiresColumns
                 _featureColumn)
             .GetOutputSchema(inputSchema);
 
-    public IModel Fit(LearnerInput input)
+    public IModel Fit(LearnerInput input, CancellationToken ct = default)
     {
         input.RefuseInitialModel(this);
         input.RefuseLabelNamedLikeOutput(this, _labelColumn);
 
         var (features, labels, featureCount) = TrainingDataLoader.Load(
-            input.TrainData, _featureColumn, _labelColumn);
+            input.TrainData, _featureColumn, _labelColumn, ct);
         int n = features.Count;
         double lambda = _options.L2Regularization;
         // The primal weights are α/(λn): without regularization there is no dual to ascend.
@@ -86,6 +86,7 @@ public sealed class SdcaLearner : ILearner, IRequiresColumns
 
             foreach (int i in order)
             {
+                ct.ThrowIfCancellationRequested();
                 var x = features[i];
                 double y = labels[i] ? 1.0 : -1.0;
 
@@ -165,9 +166,6 @@ public sealed class SdcaLearner : ILearner, IRequiresColumns
 
     private static double Entropy(double a)
         => a is <= 0 or >= 1 ? 0 : -a * Math.Log(a) - (1.0 - a) * Math.Log(1.0 - a);
-
-    public Task<IModel> FitAsync(LearnerInput input, CancellationToken ct = default)
-        => Task.Run(() => Fit(input), ct);
 }
 
 public sealed record SdcaOptions

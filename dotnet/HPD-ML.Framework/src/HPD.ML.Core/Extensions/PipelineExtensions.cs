@@ -70,13 +70,19 @@ public static class PipelineExtensions
         /// A model of the same learner to train further, on new data. A learner that cannot do this throws a
         /// <see cref="NotSupportedException"/>. <see cref="PipelineExtensions"/> says what a pipeline does.
         /// </param>
-        public IModel Fit(IDataHandle data, IDataHandle? validation = null, IModel? from = null)
-            => learner.Fit(new LearnerInput(data, validation, from));
+        /// <param name="ct">Stops the training with an <see cref="OperationCanceledException"/>.</param>
+        public IModel Fit(IDataHandle data, IDataHandle? validation = null, IModel? from = null, CancellationToken ct = default)
+            => learner.Fit(new LearnerInput(data, validation, from), ct);
 
-        /// <inheritdoc cref="extension(ILearner).Fit(IDataHandle, IDataHandle?, IModel?)"/>
+        /// <summary>Fits in the background, on the thread pool.</summary>
+        /// <inheritdoc cref="extension(ILearner).Fit(IDataHandle, IDataHandle?, IModel?, CancellationToken)" path="/param"/>
         public Task<IModel> FitAsync(
             IDataHandle data, IDataHandle? validation = null, IModel? from = null, CancellationToken ct = default)
             => learner.FitAsync(new LearnerInput(data, validation, from), ct);
+
+        /// <summary>Fits in the background, on the thread pool.</summary>
+        public Task<IModel> FitAsync(LearnerInput input, CancellationToken ct = default)
+            => Task.Run(() => learner.Fit(input, ct), ct);
     }
 
     extension(IModel model)

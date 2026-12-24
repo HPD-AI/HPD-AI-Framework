@@ -50,12 +50,12 @@ public sealed class KMeansLearner : ILearner, IRequiresColumns
                 _featureColumn)
             .GetOutputSchema(inputSchema);
 
-    public IModel Fit(LearnerInput input)
+    public IModel Fit(LearnerInput input, CancellationToken ct = default)
     {
         input.RefuseInitialModel(this);
 
         var rng = SeededRandom.Create(_options.Seed);
-        var (data, dim) = ClusteringDataLoader.Load(input.TrainData, _featureColumn);
+        var (data, dim) = ClusteringDataLoader.Load(input.TrainData, _featureColumn, ct);
         int n = data.Length;
         int k = _options.NumberOfClusters;
 
@@ -65,9 +65,9 @@ public sealed class KMeansLearner : ILearner, IRequiresColumns
         // Initialize centroids
         float[] centroids = _options.Initialization switch
         {
-            KMeansInitialization.KMeansPlusPlus => KMeansPlusPlusInit.Initialize(data, k, dim, rng),
+            KMeansInitialization.KMeansPlusPlus => KMeansPlusPlusInit.Initialize(data, k, dim, rng, ct),
             KMeansInitialization.Random => RandomInit.Initialize(data, k, dim, rng),
-            _ => KMeansParallelInit.Initialize(data, k, dim, rng)
+            _ => KMeansParallelInit.Initialize(data, k, dim, rng, ct)
         };
 
         // Lloyd's iterations
@@ -82,6 +82,7 @@ public sealed class KMeansLearner : ILearner, IRequiresColumns
 
             for (int i = 0; i < n; i++)
             {
+                ct.ThrowIfCancellationRequested();
                 int bestK = 0;
                 float bestDist = float.MaxValue;
                 for (int c = 0; c < k; c++)
@@ -144,7 +145,4 @@ public sealed class KMeansLearner : ILearner, IRequiresColumns
         _progress.OnCompleted();
         return new Model(transform, parameters);
     }
-
-    public Task<IModel> FitAsync(LearnerInput input, CancellationToken ct = default)
-        => Task.Run(() => Fit(input), ct);
 }

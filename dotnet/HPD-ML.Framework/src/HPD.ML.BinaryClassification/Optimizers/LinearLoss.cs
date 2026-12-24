@@ -3,6 +3,7 @@ namespace HPD.ML.BinaryClassification;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Runtime.Intrinsics;
+using HPD.ML.Core;
 
 /// <summary>
 /// The mean loss of a linear model over all rows, and how it changes with each weight and with the bias. It is worked
@@ -12,7 +13,9 @@ using System.Runtime.Intrinsics;
 /// <param name="features">The features of each row.</param>
 /// <param name="featureCount">How many a row has.</param>
 /// <param name="lossOf">For a row and its score, the loss and how much it changes with the score.</param>
-internal sealed class LinearLoss(IReadOnlyList<double[]> features, int featureCount, Func<int, double, (double Loss, double Slope)> lossOf)
+/// <param name="ct">Looked at before each block.</param>
+internal sealed class LinearLoss(
+    IReadOnlyList<double[]> features, int featureCount, Func<int, double, (double Loss, double Slope)> lossOf, CancellationToken ct)
 {
     private const int LeastRows = 1024;
     private const int MostBlocks = 64; // each has a gradient of its own
@@ -25,7 +28,7 @@ internal sealed class LinearLoss(IReadOnlyList<double[]> features, int featureCo
         if (blocks.Length == 1)
             blocks[0] = Block(parameters, 0, rows);
         else
-            Parallel.For(0, blocks.Length, b => blocks[b] = Block(parameters, b * size, Math.Min(rows, (b + 1) * size)));
+            ComputedColumns.InBlocks(blocks.Length, b => blocks[b] = Block(parameters, b * size, Math.Min(rows, (b + 1) * size)));
 
         double loss = 0;
         var gradient = new double[featureCount + 1];
@@ -44,6 +47,7 @@ internal sealed class LinearLoss(IReadOnlyList<double[]> features, int featureCo
     [MethodImpl(MethodImplOptions.AggressiveOptimization)]
     private (double, double[]) Block(double[] parameters, int first, int end)
     {
+        ct.ThrowIfCancellationRequested();
         double total = 0;
         var gradient = new double[featureCount + 1];
         var weights = parameters.AsSpan(0, featureCount);

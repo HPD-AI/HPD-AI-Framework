@@ -34,7 +34,7 @@ public sealed class TextFeaturizeLearner : ILearner, IRequiresColumns
         return new Schema(columns, inputSchema.Level);
     }
 
-    public IModel Fit(LearnerInput input)
+    public IModel Fit(LearnerInput input, CancellationToken ct = default)
     {
         input.RefuseInitialModel(this);
 
@@ -44,6 +44,7 @@ public sealed class TextFeaturizeLearner : ILearner, IRequiresColumns
         using var cursor = input.TrainData.GetCursor([_columnName]);
         while (cursor.MoveNext())
         {
+            ct.ThrowIfCancellationRequested();
             var text = cursor.Current.GetValue<string>(_columnName) ?? "";
             var tokens = Tokenize(text, _options);
             var ngrams = ExtractNgrams(tokens, _options);
@@ -69,9 +70,6 @@ public sealed class TextFeaturizeLearner : ILearner, IRequiresColumns
 
         return new Model(transform, new TextFeaturizeParameters(featureIndex, idfWeights));
     }
-
-    public Task<IModel> FitAsync(LearnerInput input, CancellationToken ct = default)
-        => Task.FromResult(Fit(input));
 
     internal static string[] Tokenize(string text, TextFeaturizeOptions options)
     {

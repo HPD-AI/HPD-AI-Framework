@@ -35,15 +35,6 @@ public class DefaultExecutionEnvironmentTests
     }
 
     [Fact]
-    public void CancellationToken_IsPreserved()
-    {
-        using var cts = new CancellationTokenSource();
-        var env = new DefaultExecutionEnvironment(cancellationToken: cts.Token);
-
-        Assert.Equal(cts.Token, env.CancellationToken);
-    }
-
-    [Fact]
     public void CreateProgress_WithoutCoordinator_ReturnsProgress()
     {
         var env = new DefaultExecutionEnvironment();

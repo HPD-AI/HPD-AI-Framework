@@ -255,7 +255,7 @@ public class MatrixFactorizationLearnerTests
     {
         var table = TestHelper.Table(TestHelper.Planted(100, 60, 2, 0.3, 0.5, seed: 8));
         var learner = Learner(new() { Iterations = 1_000_000, ConvergenceTolerance = 0, Seed = 1 });
-        CancellationTokenSource source = new(), environment = new();
+        CancellationTokenSource source = new(), another = new();
         using (learner.Progress.Subscribe(new Watcher(_ => source.Cancel())))
         {
             var task = learner.FitAsync(table, ct: source.Token);
@@ -263,9 +263,8 @@ public class MatrixFactorizationLearnerTests
             Assert.True(task.IsCanceled);
         }
 
-        learner.Progress.Subscribe(new Watcher(_ => environment.Cancel()));
-        var input = new LearnerInput(table, Environment: new DefaultExecutionEnvironment(cancellationToken: environment.Token));
-        Assert.ThrowsAny<OperationCanceledException>(() => learner.Fit(input));
+        learner.Progress.Subscribe(new Watcher(_ => another.Cancel()));
+        Assert.ThrowsAny<OperationCanceledException>(() => learner.Fit(table, ct: another.Token));
     }
 
     [Theory]

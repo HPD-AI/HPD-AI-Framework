@@ -39,20 +39,12 @@ internal sealed class PipelineLearner : ILearner
 
     public ISchema GetOutputSchema(ISchema inputSchema) => CheckSteps(inputSchema, "input data");
 
-    public IModel Fit(LearnerInput input)
-        // Nothing is awaited here that has not already completed.
-        => FitAndReport(input, async: false, CancellationToken.None).GetAwaiter().GetResult();
-
-    // On the thread pool, because many learners' FitAsync does its work before it returns.
-    public Task<IModel> FitAsync(LearnerInput input, CancellationToken ct = default)
-        => Task.Run(() => FitAndReport(input, async: true, ct));
-
-    private async Task<IModel> FitAndReport(LearnerInput input, bool async, CancellationToken ct)
+    public IModel Fit(LearnerInput input, CancellationToken ct = default)
     {
         IModel model;
         try
         {
-            model = await FitSteps(input, async, ct).ConfigureAwait(false);
+            model = FitSteps(input, ct);
         }
         catch (Exception error)
         {
@@ -63,18 +55,12 @@ internal sealed class PipelineLearner : ILearner
         return model;
     }
 
-    private async Task<IModel> FitSteps(LearnerInput input, bool async, CancellationToken ct)
+    private Model FitSteps(LearnerInput input, CancellationToken ct)
     {
         var old = input.InitialModel is null ? null : FittedSteps(input.InitialModel);
         CheckSteps(input.TrainData.Schema, "training data");
         if (input.ValidationData is not null)
             CheckSteps(input.ValidationData.Schema, "validation data");
-
-        void ThrowIfCancelled()
-        {
-            ct.ThrowIfCancellationRequested();
-            input.Environment?.CancellationToken.ThrowIfCancellationRequested();
-        }
 
         var train = input.TrainData;
         var validation = input.ValidationData;
@@ -83,7 +69,7 @@ internal sealed class PipelineLearner : ILearner
 
         for (int i = 0; i < _steps.Length; i++)
         {
-            ThrowIfCancelled();
+            ct.ThrowIfCancellationRequested();
             // Again, because a learner's exact output columns can depend on the data (feature selection).
             CheckStep(_steps[i], train.Schema, "training data", i + 1);
 
@@ -102,17 +88,15 @@ internal sealed class PipelineLearner : ILearner
             {
                 // The caller's own data is passed on as it is; the output of earlier steps is kept once read,
                 // so that these steps do not run again for every pass and for every later step.
-                var trainRows = i == 0 ? null : new StepOutput(train, ThrowIfCancelled);
-                var validationRows = i == 0 || validation is null ? null : new StepOutput(validation, ThrowIfCancelled);
+                var trainRows = i == 0 ? null : new StepOutput(train, ct);
+                var validationRows = i == 0 || validation is null ? null : new StepOutput(validation, ct);
                 var stepInput = new LearnerInput(
                     trainRows ?? train, validationRows ?? validation,
                     old is null ? null : new Model(old[i].Transform, old[i].Parameters!), input.Environment);
 
                 IModel fitted;
                 using (learner.Progress.Subscribe(new Forwarder(_progress)))
-                    fitted = async
-                        ? await learner.FitAsync(stepInput, ct).ConfigureAwait(false)
-                        : learner.Fit(stepInput);
+                    fitted = learner.Fit(stepInput, ct);
 
                 train = trainRows?.ReadOrSource ?? train;
                 validation = validationRows?.ReadOrSource ?? validation;
@@ -127,7 +111,7 @@ internal sealed class PipelineLearner : ILearner
             }
         }
 
-        ThrowIfCancelled();
+        ct.ThrowIfCancellationRequested();
         return new Model(new ComposedTransform([.. transforms]), new PipelineParameters(parameters));
     }
 

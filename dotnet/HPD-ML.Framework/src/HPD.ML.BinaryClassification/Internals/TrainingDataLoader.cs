@@ -11,7 +11,7 @@ using HPD.ML.Core;
 internal static class TrainingDataLoader
 {
     public static (List<double[]> Features, List<bool> Labels, int FeatureCount) Load(
-        IDataHandle data, string featureColumn, string labelColumn)
+        IDataHandle data, string featureColumn, string labelColumn, CancellationToken ct)
     {
         var features = new List<double[]>();
         var labels = new List<bool>();
@@ -20,6 +20,7 @@ internal static class TrainingDataLoader
         using var cursor = data.GetCursor([featureColumn, labelColumn]);
         while (cursor.MoveNext())
         {
+            ct.ThrowIfCancellationRequested();
             var row = cursor.Current;
             labels.Add(YesNo.Read(row, labels.Count, labelColumn));
 

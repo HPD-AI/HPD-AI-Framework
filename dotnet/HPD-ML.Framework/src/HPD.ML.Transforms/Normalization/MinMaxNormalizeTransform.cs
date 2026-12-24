@@ -99,12 +99,12 @@ public sealed class MinMaxNormalizeLearner : ILearner, IRequiresColumns
         => new MinMaxNormalizeTransform(_columnName, [0], [1], _scaleMin, _scaleMax, _outputColumnName)
             .GetOutputSchema(inputSchema);
 
-    public IModel Fit(LearnerInput input)
+    public IModel Fit(LearnerInput input, CancellationToken ct = default)
     {
         input.RefuseInitialModel(this);
 
         float[]? min = null, max = null;
-        foreach (var values in ColumnNormalizer.ReadTrainingRows(input.TrainData, _columnName))
+        foreach (var values in ColumnNormalizer.ReadTrainingRows(input.TrainData, _columnName, ct))
         {
             if (min is null || max is null)
             {
@@ -129,9 +129,6 @@ public sealed class MinMaxNormalizeLearner : ILearner, IRequiresColumns
 
         return new Model(transform, new NormalizationParameters(min, max!));
     }
-
-    public Task<IModel> FitAsync(LearnerInput input, CancellationToken ct = default)
-        => Task.FromResult(Fit(input));
 }
 
 /// <summary>One value per element of the column; a scalar column has one.</summary>

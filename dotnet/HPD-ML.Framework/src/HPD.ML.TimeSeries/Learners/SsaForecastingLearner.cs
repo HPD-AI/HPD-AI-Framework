@@ -46,17 +46,18 @@ public sealed class SsaForecastingLearner : ILearner, IRequiresColumns
         return inputSchema.MergeHorizontal(extra, ConflictPolicy.LastWriterWins);
     }
 
-    public IModel Fit(LearnerInput input)
+    public IModel Fit(LearnerInput input, CancellationToken ct = default)
     {
         input.RefuseInitialModel(this);
 
-        var series = SsaTrainer.MaterializeSeries(input.TrainData, _inputColumn);
+        var series = SsaTrainer.MaterializeSeries(input.TrainData, _inputColumn, ct);
         var ssaParams = SsaTrainer.Train(
             series,
             _options.WindowSize,
             _options.SeriesLength,
             _options.Rank,
-            _options.RankSelection);
+            _options.RankSelection,
+            ct);
 
         var forecaster = new SsaForecaster(
             ssaParams, _inputColumn, _options.Horizon, _options.ConfidenceLevel);
@@ -64,7 +65,4 @@ public sealed class SsaForecastingLearner : ILearner, IRequiresColumns
         _progress.OnCompleted();
         return new Model(new ScanTransformAdapter<SsaForecastState>(forecaster), ssaParams);
     }
-
-    public Task<IModel> FitAsync(LearnerInput input, CancellationToken ct = default)
-        => Task.Run(() => Fit(input), ct);
 }

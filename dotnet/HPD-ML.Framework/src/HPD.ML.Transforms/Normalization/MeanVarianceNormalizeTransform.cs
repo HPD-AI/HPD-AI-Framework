@@ -74,13 +74,13 @@ public sealed class MeanVarianceNormalizeLearner : ILearner, IRequiresColumns
     public ISchema GetOutputSchema(ISchema inputSchema)
         => ColumnNormalizer.GetOutputSchema(inputSchema, _columnName, _outputColumnName);
 
-    public IModel Fit(LearnerInput input)
+    public IModel Fit(LearnerInput input, CancellationToken ct = default)
     {
         input.RefuseInitialModel(this);
 
         double[]? mean = null, squares = null; // squares: the sum of squared distances to the mean
         long[]? count = null;
-        foreach (var values in ColumnNormalizer.ReadTrainingRows(input.TrainData, _columnName))
+        foreach (var values in ColumnNormalizer.ReadTrainingRows(input.TrainData, _columnName, ct))
         {
             mean ??= new double[values.Length];
             squares ??= new double[values.Length];
@@ -103,9 +103,6 @@ public sealed class MeanVarianceNormalizeLearner : ILearner, IRequiresColumns
 
         return new Model(transform, new MeanVarianceParameters(mean!, stdDev));
     }
-
-    public Task<IModel> FitAsync(LearnerInput input, CancellationToken ct = default)
-        => Task.FromResult(Fit(input));
 }
 
 /// <summary>One value per element of the column; a scalar column has one.</summary>

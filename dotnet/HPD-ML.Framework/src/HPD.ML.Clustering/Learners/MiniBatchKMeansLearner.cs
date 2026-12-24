@@ -41,12 +41,12 @@ public sealed class MiniBatchKMeansLearner : ILearner, IRequiresColumns
                 _featureColumn)
             .GetOutputSchema(inputSchema);
 
-    public IModel Fit(LearnerInput input)
+    public IModel Fit(LearnerInput input, CancellationToken ct = default)
     {
         input.RefuseInitialModel(this);
 
         var rng = SeededRandom.Create(_options.Seed);
-        var (data, dim) = ClusteringDataLoader.Load(input.TrainData, _featureColumn);
+        var (data, dim) = ClusteringDataLoader.Load(input.TrainData, _featureColumn, ct);
         int n = data.Length;
         int k = _options.NumberOfClusters;
         int batchSize = Math.Min(_options.BatchSize, n);
@@ -57,9 +57,9 @@ public sealed class MiniBatchKMeansLearner : ILearner, IRequiresColumns
         // Initialize centroids
         float[] centroids = _options.Initialization switch
         {
-            KMeansInitialization.KMeansPlusPlus => KMeansPlusPlusInit.Initialize(data, k, dim, rng),
+            KMeansInitialization.KMeansPlusPlus => KMeansPlusPlusInit.Initialize(data, k, dim, rng, ct),
             KMeansInitialization.Random => RandomInit.Initialize(data, k, dim, rng),
-            _ => KMeansParallelInit.Initialize(data, k, dim, rng)
+            _ => KMeansParallelInit.Initialize(data, k, dim, rng, ct)
         };
 
         var centroidCounts = new long[k];
@@ -78,6 +78,7 @@ public sealed class MiniBatchKMeansLearner : ILearner, IRequiresColumns
 
             for (int b = 0; b < batchSize; b++)
             {
+                ct.ThrowIfCancellationRequested();
                 int idx = batch[b];
                 int bestK = 0;
                 float bestDist = float.MaxValue;
@@ -128,7 +129,4 @@ public sealed class MiniBatchKMeansLearner : ILearner, IRequiresColumns
         _progress.OnCompleted();
         return new Model(transform, parameters);
     }
-
-    public Task<IModel> FitAsync(LearnerInput input, CancellationToken ct = default)
-        => Task.Run(() => Fit(input), ct);
 }

@@ -24,7 +24,7 @@ public class LearnerRoundTripTests
     private static readonly IDataHandle Validation = Data.Table(80, seed: 2);
     private static readonly IDataHandle Test = Data.Table(120, seed: 3);
 
-    private static readonly (string Name, Type Learner, Func<IModel> Fit)[] Cases =
+    private static readonly (string Name, Type Learner, Func<IModel> Fit, ILearner? Trains)[] Cases =
     [
         Case("LogisticRegression", new LogisticRegressionLearner("IsPositive", "Inputs")),
         Case("Sdca", new SdcaLearner("IsPositive", "Inputs", new SdcaOptions { Seed = 1 })),
@@ -96,17 +96,61 @@ public class LearnerRoundTripTests
             | new OneHotEncodeLearner("Colour")
             | new LinearSvmLearner("IsPositive", "Inputs", new LinearSvmOptions { Seed = 1 }), Validation),
 
-        ("NeuralNetwork", typeof(NeuralNetworkLearner), Models.NeuralNetwork),
+        ("NeuralNetwork", typeof(NeuralNetworkLearner), Models.NeuralNetwork, null),
         // Training needs a native library that a test machine may not have.
-        ("LightGbm regression, hand-made", typeof(LightGbmLearner), () => Models.Trees(TreeEnsembleScoringTransform.OutputMode.Regression, 1)),
-        ("LightGbm binary, hand-made", typeof(LightGbmLearner), () => Models.Trees(TreeEnsembleScoringTransform.OutputMode.BinaryClassification, 1)),
-        ("LightGbm multiclass, hand-made", typeof(LightGbmLearner), () => Models.Trees(TreeEnsembleScoringTransform.OutputMode.Multiclass, 3)),
+        ("LightGbm regression, hand-made", typeof(LightGbmLearner), () => Models.Trees(TreeEnsembleScoringTransform.OutputMode.Regression, 1), null),
+        ("LightGbm binary, hand-made", typeof(LightGbmLearner), () => Models.Trees(TreeEnsembleScoringTransform.OutputMode.BinaryClassification, 1), null),
+        ("LightGbm multiclass, hand-made", typeof(LightGbmLearner), () => Models.Trees(TreeEnsembleScoringTransform.OutputMode.Multiclass, 3), null),
     ];
 
-    private static (string, Type, Func<IModel>) Case(string name, ILearner learner, IDataHandle? validation = null)
-        => (name, learner.GetType(), () => learner.Fit(new LearnerInput(Train, validation)));
+    private static (string, Type, Func<IModel>, ILearner?) Case(string name, ILearner learner, IDataHandle? validation = null)
+        => (name, learner.GetType(), () => learner.Fit(new LearnerInput(Train, validation)), learner);
 
     public static TheoryData<string> CaseNames => [.. Cases.Select(c => c.Name)];
+
+    /// <summary>The packages of LightGBM and neural networks have such tests of their own.</summary>
+    [Theory]
+    [MemberData(nameof(CaseNames))]
+    public void Cancelling_StopsALearnerWhileItReads_AndBetweenPasses(string name)
+    {
+        if (Cases.Single(c => c.Name == name).Trains is not { } learner)
+            return;
+
+        int read = 0;
+        using var whileReading = new CancellationTokenSource();
+        var rows = new CursorDataHandle(Train.Schema, columns => new Counting(Train.GetCursor(columns), () =>
+        {
+            if (++read == 10)
+                whileReading.Cancel();
+        }));
+        Assert.ThrowsAny<OperationCanceledException>(() => learner.Fit(rows, ct: whileReading.Token));
+        Assert.Equal(10, read);
+
+        int passes = 0;
+        using (learner.Progress.Subscribe(new Watcher(() => passes++)))
+            learner.Fit(Train);
+        if (passes < 2)
+            return;
+        int stoppedAfter = 0;
+        using var whileTraining = new CancellationTokenSource();
+        using (learner.Progress.Subscribe(new Watcher(() => { stoppedAfter++; whileTraining.Cancel(); })))
+            Assert.ThrowsAny<OperationCanceledException>(() => learner.Fit(Train, ct: whileTraining.Token));
+        Assert.Equal(1, stoppedAfter);
+    }
+
+    private sealed class Counting(IRowCursor inner, Action onRow) : IRowCursor
+    {
+        public IRow Current => inner.Current;
+        public bool MoveNext() { onRow(); return inner.MoveNext(); }
+        public void Dispose() => inner.Dispose();
+    }
+
+    private sealed class Watcher(Action onNext) : IObserver<ProgressEvent>
+    {
+        public void OnNext(ProgressEvent value) => onNext();
+        public void OnError(Exception error) { }
+        public void OnCompleted() { }
+    }
 
     /// <summary>A pipeline inside a learner of your own is one step, so its parameters are nested.</summary>
     [Fact]
@@ -138,8 +182,7 @@ public class LearnerRoundTripTests
     {
         public IObservable<ProgressEvent> Progress => inner.Progress;
         public ISchema GetOutputSchema(ISchema inputSchema) => inner.GetOutputSchema(inputSchema);
-        public IModel Fit(LearnerInput input) => inner.Fit(input);
-        public Task<IModel> FitAsync(LearnerInput input, CancellationToken ct = default) => inner.FitAsync(input, ct);
+        public IModel Fit(LearnerInput input, CancellationToken ct = default) => inner.Fit(input, ct);
     }
 
     [Theory]

@@ -39,13 +39,13 @@ public sealed class LinearSvmLearner : ILearner, IRequiresColumns
                 _featureColumn)
             .GetOutputSchema(inputSchema);
 
-    public IModel Fit(LearnerInput input)
+    public IModel Fit(LearnerInput input, CancellationToken ct = default)
     {
         input.RefuseInitialModel(this);
         input.RefuseLabelNamedLikeOutput(this, _labelColumn);
 
         var (features, labels, featureCount) = TrainingDataLoader.Load(
-            input.TrainData, _featureColumn, _labelColumn);
+            input.TrainData, _featureColumn, _labelColumn, ct);
         int n = features.Count;
 
         var w = new double[featureCount];
@@ -64,6 +64,7 @@ public sealed class LinearSvmLearner : ILearner, IRequiresColumns
 
             foreach (int i in order)
             {
+                ct.ThrowIfCancellationRequested();
                 t++;
                 double eta = 1.0 / (lambda * t); // learning rate = 1/(λt)
                 double y = labels[i] ? 1.0 : -1.0;
@@ -124,6 +125,7 @@ public sealed class LinearSvmLearner : ILearner, IRequiresColumns
 
         if (input.ValidationData is not null)
         {
+            ct.ThrowIfCancellationRequested();
             var scored = transform.Apply(input.ValidationData);
             var calibrator = CalibratorTransform.Fit(scored, _labelColumn);
             transform = TransformComposer.Compose(transform, calibrator);
@@ -132,9 +134,6 @@ public sealed class LinearSvmLearner : ILearner, IRequiresColumns
         _progress.OnCompleted();
         return new Model(transform, parameters);
     }
-
-    public Task<IModel> FitAsync(LearnerInput input, CancellationToken ct = default)
-        => Task.Run(() => Fit(input), ct);
 }
 
 public sealed record LinearSvmOptions

@@ -70,18 +70,10 @@ public sealed class MatrixFactorizationLearner : ILearner, IRequiresColumns
     /// With validation data, training also stops once the error on it has not gone down for a few rounds, and gives the
     /// round with the lowest error.
     /// </summary>
-    public IModel Fit(LearnerInput input) => Fit(input, CancellationToken.None);
-
-    public Task<IModel> FitAsync(LearnerInput input, CancellationToken ct = default)
-        => Task.Run(() => Fit(input, ct), ct);
-
-    private IModel Fit(LearnerInput input, CancellationToken ct)
+    public IModel Fit(LearnerInput input, CancellationToken ct = default)
     {
         input.RefuseInitialModel(this);
         input.RefuseLabelNamedLikeOutput(this, _ratingColumn);
-        using var either = input.Environment is { CancellationToken: { CanBeCanceled: true } other }
-            ? CancellationTokenSource.CreateLinkedTokenSource(ct, other) : null;
-        ct = either?.Token ?? ct;
 
         var (rows, ratings) = Read(input.TrainData, "training", ct);
         var (userIds, userPlaces) = IdList.Collect(rows, _userColumn);

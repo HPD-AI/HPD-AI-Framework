@@ -28,7 +28,7 @@ public class LinearLossTests
                 gradient[j] += off * (j < size ? features[i][j] : 1) / rows;
         }
 
-        var found = new LinearLoss(features, size, (row, score) => ((score - labels[row]) * (score - labels[row]) / 2, score - labels[row])).At(parameters);
+        var found = new LinearLoss(features, size, (row, score) => ((score - labels[row]) * (score - labels[row]) / 2, score - labels[row]), default).At(parameters);
 
         Assert.Equal(loss, found.Loss, 1e-10);
         Assert.Equal(size + 1, found.Gradient.Length);
@@ -40,7 +40,7 @@ public class LinearLossTests
     public void At_DoesNotDependOnTheNumberOfCores()
     {
         var (features, labels, parameters) = Made(20_000, 7);
-        var loss = new LinearLoss(features, 7, (row, score) => (Math.Abs(score - labels[row]), Math.Sign(score - labels[row]) * 0.1));
+        var loss = new LinearLoss(features, 7, (row, score) => (Math.Abs(score - labels[row]), Math.Sign(score - labels[row]) * 0.1), default);
         var one = new ConcurrentExclusiveSchedulerPair(TaskScheduler.Default, maxConcurrencyLevel: 1).ConcurrentScheduler;
         var alone = Task.Factory.StartNew(() => loss.At(parameters), default, TaskCreationOptions.None, one).GetAwaiter().GetResult();
 

@@ -8,7 +8,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 
 /// <summary>
 /// Default IExecutionEnvironment backed by HPD-Events.
-/// Provides logging, deterministic RNG, cancellation, and progress routing.
+/// Provides logging, deterministic RNG and progress routing.
 /// </summary>
 public sealed class DefaultExecutionEnvironment : IExecutionEnvironment
 {
@@ -17,14 +17,12 @@ public sealed class DefaultExecutionEnvironment : IExecutionEnvironment
     public DefaultExecutionEnvironment(
         ILogger? logger = null,
         int? seed = null,
-        CancellationToken cancellationToken = default,
         TaskScheduler? scheduler = null,
         DevicePreference? defaultDevicePreference = null,
         IEventCoordinator? coordinator = null)
     {
         Logger = logger ?? NullLogger.Instance;
         Seed = seed;
-        CancellationToken = cancellationToken;
         Scheduler = scheduler;
         DefaultDevicePreference = defaultDevicePreference ?? new DevicePreference(null);
         _coordinator = coordinator;
@@ -32,7 +30,6 @@ public sealed class DefaultExecutionEnvironment : IExecutionEnvironment
 
     public ILogger Logger { get; }
     public int? Seed { get; }
-    public CancellationToken CancellationToken { get; }
     public TaskScheduler? Scheduler { get; }
     public DevicePreference DefaultDevicePreference { get; }
 
@@ -59,7 +56,6 @@ public sealed class DefaultExecutionEnvironment : IExecutionEnvironment
         return new DefaultExecutionEnvironment(
             logger ?? Logger,
             seed ?? (Seed.HasValue ? Seed.Value + 1 : null),
-            CancellationToken,
             Scheduler,
             DefaultDevicePreference,
             childCoordinator);

@@ -73,7 +73,7 @@ public sealed class MutualInfoFeatureSelectionLearner : ILearner, IRequiresColum
         => new MutualInfoFeatureSelectionTransform(_labelColumn, _featureColumns)
             .GetOutputSchema(inputSchema);
 
-    public IModel Fit(LearnerInput input)
+    public IModel Fit(LearnerInput input, CancellationToken ct = default)
     {
         input.RefuseInitialModel(this);
 
@@ -84,6 +84,7 @@ public sealed class MutualInfoFeatureSelectionLearner : ILearner, IRequiresColum
         using var cursor = input.TrainData.GetCursor([.. _featureColumns, _labelColumn]);
         while (cursor.MoveNext())
         {
+            ct.ThrowIfCancellationRequested();
             foreach (var col in _featureColumns)
                 featureValues[col].Add(cursor.Current.GetValue<float>(col));
             labelValues.Add(cursor.Current.GetValue<float>(_labelColumn));
@@ -103,6 +104,7 @@ public sealed class MutualInfoFeatureSelectionLearner : ILearner, IRequiresColum
         var scores = new Dictionary<string, double>();
         foreach (var col in _featureColumns)
         {
+            ct.ThrowIfCancellationRequested();
             var featureBins = Discretize(featureValues[col], _numBins);
             scores[col] = ComputeMutualInformation(featureBins, labelBins, n);
         }
@@ -121,9 +123,6 @@ public sealed class MutualInfoFeatureSelectionLearner : ILearner, IRequiresColum
         var result = new MutualInfoFeatureSelectionTransform(_labelColumn, selected);
         return new Model(result, new MutualInfoParameters(selectedScores));
     }
-
-    public Task<IModel> FitAsync(LearnerInput input, CancellationToken ct = default)
-        => Task.FromResult(Fit(input));
 
     internal static int[] Discretize(List<float> values, int numBins)
     {

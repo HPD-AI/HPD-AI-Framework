@@ -38,13 +38,13 @@ public sealed class LogisticRegressionLearner : ILearner, IRequiresColumns
                 _featureColumn)
             .GetOutputSchema(inputSchema);
 
-    public IModel Fit(LearnerInput input)
+    public IModel Fit(LearnerInput input, CancellationToken ct = default)
     {
         input.RefuseInitialModel(this);
         input.RefuseLabelNamedLikeOutput(this, _labelColumn);
 
         var (features, labels, featureCount) = TrainingDataLoader.Load(
-            input.TrainData, _featureColumn, _labelColumn);
+            input.TrainData, _featureColumn, _labelColumn, ct);
         int n = features.Count;
 
         var loss = new LinearLoss(features, featureCount, (row, logit) =>
@@ -53,7 +53,7 @@ public sealed class LogisticRegressionLearner : ILearner, IRequiresColumns
             double small = Math.Exp(-Math.Abs(logit)), probability = logit >= 0 ? 1 / (1 + small) : small / (1 + small);
             bool wrong = labels[row] == (logit < 0);
             return (Math.Log(1 + small) + (wrong ? Math.Abs(logit) : 0), probability - (labels[row] ? 1 : 0));
-        });
+        }, ct);
 
         var initial = new double[featureCount + 1];
 
@@ -74,9 +74,6 @@ public sealed class LogisticRegressionLearner : ILearner, IRequiresColumns
 
         return new Model(transform, parameters);
     }
-
-    public Task<IModel> FitAsync(LearnerInput input, CancellationToken ct = default)
-        => Task.Run(() => Fit(input), ct);
 }
 
 public sealed record LogisticRegressionOptions

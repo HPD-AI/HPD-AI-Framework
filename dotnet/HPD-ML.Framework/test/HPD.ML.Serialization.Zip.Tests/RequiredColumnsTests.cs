@@ -156,12 +156,11 @@ public class RequiredColumnsTests
         public bool WasFitted { get; private set; }
         public IObservable<ProgressEvent> Progress => new ProgressSubject();
         public ISchema GetOutputSchema(ISchema inputSchema) => inputSchema;
-        public IModel Fit(LearnerInput input)
+        public IModel Fit(LearnerInput input, CancellationToken ct = default)
         {
             WasFitted = true;
             throw new InvalidOperationException("Fitted.");
         }
-        public Task<IModel> FitAsync(LearnerInput input, CancellationToken ct = default) => Task.FromResult(Fit(input));
     }
 
     private sealed class Retype(string name, IFieldType type) : ITransform

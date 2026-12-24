@@ -43,20 +43,13 @@ public sealed class MulticlassLogisticRegressionLearner : ILearner, IRequiresCol
     public ISchema GetOutputSchema(ISchema inputSchema)
         => ClassScoringTransform.OutputSchema(inputSchema, _options.NumberOfClasses);
 
-    public IModel Fit(LearnerInput input) => Fit(input, CancellationToken.None);
-
-    private IModel Fit(LearnerInput input, CancellationToken ct)
+    public IModel Fit(LearnerInput input, CancellationToken ct = default)
     {
         input.RefuseInitialModel(this);
         input.RefuseLabelNamedLikeOutput(this, _labelColumn);
 
-        void CheckCancelled()
-        {
-            ct.ThrowIfCancellationRequested();
-            input.Environment?.CancellationToken.ThrowIfCancellationRequested();
-        }
-        var rows = ClassRows.Load(input.TrainData, _featureColumn, _labelColumn, _options.NumberOfClasses, CheckCancelled);
-        var loss = new SoftmaxLoss(rows, CheckCancelled);
+        var rows = ClassRows.Load(input.TrainData, _featureColumn, _labelColumn, _options.NumberOfClasses, ct.ThrowIfCancellationRequested);
+        var loss = new SoftmaxLoss(rows, ct.ThrowIfCancellationRequested);
 
         // Two classes share the work: each gets half of the weight w that LogisticRegression would give to one, and so
         // half of the penalty |w|². With this the two learners, and scikit-learn, agree.
@@ -81,9 +74,6 @@ public sealed class MulticlassLogisticRegressionLearner : ILearner, IRequiresCol
         _progress.OnCompleted();
         return new Model(new ClassScoringTransform(parameters, _featureColumn), parameters);
     }
-
-    public Task<IModel> FitAsync(LearnerInput input, CancellationToken ct = default)
-        => Task.Run(() => Fit(input, ct), ct);
 }
 
 public sealed record MulticlassLogisticRegressionOptions

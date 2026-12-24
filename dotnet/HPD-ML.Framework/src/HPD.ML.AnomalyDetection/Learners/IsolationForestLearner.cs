@@ -74,12 +74,7 @@ public sealed class IsolationForestLearner : ILearner, IRequiresColumns
 
     public ISchema GetOutputSchema(ISchema inputSchema) => IsolationForestScoringTransform.OutputSchema(inputSchema);
 
-    public IModel Fit(LearnerInput input) => Fit(input, CancellationToken.None);
-
-    public Task<IModel> FitAsync(LearnerInput input, CancellationToken ct = default)
-        => Task.Run(() => Fit(input, ct), ct);
-
-    private IModel Fit(LearnerInput input, CancellationToken ct)
+    public IModel Fit(LearnerInput input, CancellationToken ct = default)
     {
         input.RefuseInitialModel(this);
 

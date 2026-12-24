@@ -88,12 +88,12 @@ public sealed class BinNormalizeLearner : ILearner, IRequiresColumns
     public ISchema GetOutputSchema(ISchema inputSchema)
         => ColumnNormalizer.GetOutputSchema(inputSchema, _columnName, _outputColumnName);
 
-    public IModel Fit(LearnerInput input)
+    public IModel Fit(LearnerInput input, CancellationToken ct = default)
     {
         input.RefuseInitialModel(this);
 
         List<float>[]? sorted = null;
-        foreach (var values in ColumnNormalizer.ReadTrainingRows(input.TrainData, _columnName))
+        foreach (var values in ColumnNormalizer.ReadTrainingRows(input.TrainData, _columnName, ct))
         {
             sorted ??= [.. values.Select(_ => new List<float>())];
             for (int i = 0; i < values.Length; i++)
@@ -102,6 +102,7 @@ public sealed class BinNormalizeLearner : ILearner, IRequiresColumns
 
         var edges = Array.ConvertAll(sorted!, values =>
         {
+            ct.ThrowIfCancellationRequested();
             values.Sort();
             var quantiles = new float[_numBins - 1];
             for (int i = 0; i < quantiles.Length && values.Count > 0; i++)
@@ -115,9 +116,6 @@ public sealed class BinNormalizeLearner : ILearner, IRequiresColumns
         var transform = new BinNormalizeTransform(_columnName, edges, _outputColumnName);
         return new Model(transform, new BinParameters(edges));
     }
-
-    public Task<IModel> FitAsync(LearnerInput input, CancellationToken ct = default)
-        => Task.FromResult(Fit(input));
 }
 
 /// <summary>The bin edges of each element of the column; a scalar column has one list.</summary>

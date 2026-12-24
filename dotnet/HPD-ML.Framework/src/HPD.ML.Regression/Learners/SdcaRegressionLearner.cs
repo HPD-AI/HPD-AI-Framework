@@ -57,13 +57,13 @@ public sealed class SdcaRegressionLearner : ILearner, IRequiresColumns
         return new Schema(columns, inputSchema.Level);
     }
 
-    public IModel Fit(LearnerInput input)
+    public IModel Fit(LearnerInput input, CancellationToken ct = default)
     {
         input.RefuseInitialModel(this);
         input.RefuseLabelNamedLikeOutput(this, _labelColumn);
 
         var (features, labels, dim) = RegressionDataLoader.Load(
-            input.TrainData, _featureColumn, _labelColumn);
+            input.TrainData, _featureColumn, _labelColumn, ct);
         int n = features.Count;
 
         double lambda = _options.L2Regularization;
@@ -99,6 +99,7 @@ public sealed class SdcaRegressionLearner : ILearner, IRequiresColumns
 
             foreach (int i in perm)
             {
+                ct.ThrowIfCancellationRequested();
                 double deltaAlpha = (Residual(i) - alpha[i]) / curvature[i];
                 alpha[i] += deltaAlpha;
 
@@ -138,7 +139,4 @@ public sealed class SdcaRegressionLearner : ILearner, IRequiresColumns
         _progress.OnCompleted();
         return new Model(transform, parameters);
     }
-
-    public Task<IModel> FitAsync(LearnerInput input, CancellationToken ct = default)
-        => Task.Run(() => Fit(input), ct);
 }

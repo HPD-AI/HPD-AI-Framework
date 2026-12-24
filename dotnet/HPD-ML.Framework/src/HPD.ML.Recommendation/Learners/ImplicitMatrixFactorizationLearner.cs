@@ -74,19 +74,11 @@ public sealed class ImplicitMatrixFactorizationLearner : ILearner, IRequiresColu
     /// Validation data is not used: the loss on it says little about how good the lists of items are. The README shows
     /// how to measure those.
     /// </summary>
-    public IModel Fit(LearnerInput input) => Fit(input, CancellationToken.None);
-
-    public Task<IModel> FitAsync(LearnerInput input, CancellationToken ct = default)
-        => Task.Run(() => Fit(input, ct), ct);
-
-    private IModel Fit(LearnerInput input, CancellationToken ct)
+    public IModel Fit(LearnerInput input, CancellationToken ct = default)
     {
         input.RefuseInitialModel(this);
         if (_amountColumn is not null)
             input.RefuseLabelNamedLikeOutput(this, _amountColumn);
-        using var either = input.Environment is { CancellationToken: { CanBeCanceled: true } other }
-            ? CancellationTokenSource.CreateLinkedTokenSource(ct, other) : null;
-        ct = either?.Token ?? ct;
 
         var rows = TrainingRows.Read(input.TrainData, Columns, "training", ct);
         var (amounts, none) = Amounts(rows);

@@ -15,38 +15,6 @@ public static class CrossValidator
         ITransform metricsTransform,
         int folds = 5,
         int? seed = null,
-        ITransform? featurePipeline = null)
-    {
-        var splits = data.Folds(folds, seed);
-        var foldResults = new List<CrossValidationFold>(folds);
-
-        for (int f = 0; f < folds; f++)
-        {
-            var (trainFold, testFold) = splits[f];
-
-            if (featurePipeline is not null)
-            {
-                trainFold = featurePipeline.Apply(trainFold);
-                testFold = featurePipeline.Apply(testFold);
-            }
-
-            var model = learner.Fit(new LearnerInput(trainFold));
-            var predictions = model.Transform.Apply(testFold);
-            var metrics = metricsTransform.Apply(predictions);
-
-            foldResults.Add(new CrossValidationFold(f, model, metrics));
-        }
-
-        var aggregate = AggregateFoldMetrics(foldResults);
-        return new CrossValidationResult(foldResults, aggregate);
-    }
-
-    public static async Task<CrossValidationResult> EvaluateAsync(
-        IDataHandle data,
-        ILearner learner,
-        ITransform metricsTransform,
-        int folds = 5,
-        int? seed = null,
         ITransform? featurePipeline = null,
         CancellationToken ct = default)
     {
@@ -64,7 +32,7 @@ public static class CrossValidator
                 testFold = featurePipeline.Apply(testFold);
             }
 
-            var model = await learner.FitAsync(new LearnerInput(trainFold), ct);
+            var model = learner.Fit(new LearnerInput(trainFold), ct);
             var predictions = model.Transform.Apply(testFold);
             var metrics = metricsTransform.Apply(predictions);
 
@@ -74,6 +42,17 @@ public static class CrossValidator
         var aggregate = AggregateFoldMetrics(foldResults);
         return new CrossValidationResult(foldResults, aggregate);
     }
+
+    /// <summary>Does it in the background, on the thread pool.</summary>
+    public static Task<CrossValidationResult> EvaluateAsync(
+        IDataHandle data,
+        ILearner learner,
+        ITransform metricsTransform,
+        int folds = 5,
+        int? seed = null,
+        ITransform? featurePipeline = null,
+        CancellationToken ct = default)
+        => Task.Run(() => Evaluate(data, learner, metricsTransform, folds, seed, featurePipeline, ct), ct);
 
     private static IDataHandle AggregateFoldMetrics(List<CrossValidationFold> folds)
     {

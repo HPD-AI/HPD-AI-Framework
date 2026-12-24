@@ -52,17 +52,18 @@ public sealed class SsaAnomalyLearner : ILearner, IRequiresColumns
         return inputSchema.MergeHorizontal(extra, ConflictPolicy.LastWriterWins);
     }
 
-    public IModel Fit(LearnerInput input)
+    public IModel Fit(LearnerInput input, CancellationToken ct = default)
     {
         input.RefuseInitialModel(this);
 
-        var series = SsaTrainer.MaterializeSeries(input.TrainData, _inputColumn);
+        var series = SsaTrainer.MaterializeSeries(input.TrainData, _inputColumn, ct);
         var ssaParams = SsaTrainer.Train(
             series,
             _options.WindowSize,
             _options.SeriesLength,
             _options.Rank,
-            _options.RankSelection);
+            _options.RankSelection,
+            ct);
 
         IScanTransform<SsaAnomalyState> transform = _options.IsChangePoint
             ? new SsaChangePointDetector(
@@ -85,7 +86,4 @@ public sealed class SsaAnomalyLearner : ILearner, IRequiresColumns
         _progress.OnCompleted();
         return new Model(new ScanTransformAdapter<SsaAnomalyState>(transform), ssaParams);
     }
-
-    public Task<IModel> FitAsync(LearnerInput input, CancellationToken ct = default)
-        => Task.Run(() => Fit(input), ct);
 }

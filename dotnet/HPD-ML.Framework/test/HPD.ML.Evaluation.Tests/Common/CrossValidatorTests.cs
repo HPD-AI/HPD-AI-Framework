@@ -14,7 +14,7 @@ public class CrossValidatorTests
         public ISchema GetOutputSchema(ISchema inputSchema) =>
             new SchemaBuilder().AddColumn<double>("Score").Build();
 
-        public IModel Fit(LearnerInput input)
+        public IModel Fit(LearnerInput input, CancellationToken ct = default)
         {
             // Compute mean of Label column
             double sum = 0;
@@ -31,9 +31,6 @@ public class CrossValidatorTests
             _progress.OnCompleted();
             return new Model(transform, new EmptyParameters());
         }
-
-        public Task<IModel> FitAsync(LearnerInput input, CancellationToken ct = default)
-            => Task.Run(() => Fit(input), ct);
     }
 
     private sealed class EmptyParameters : ILearnedParameters;

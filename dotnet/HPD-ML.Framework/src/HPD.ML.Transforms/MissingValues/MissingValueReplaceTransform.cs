@@ -89,7 +89,7 @@ public sealed class MissingValueReplaceLearner : ILearner, IRequiresColumns
 
     public ISchema GetOutputSchema(ISchema inputSchema) => inputSchema;
 
-    public IModel Fit(LearnerInput input)
+    public IModel Fit(LearnerInput input, CancellationToken ct = default)
     {
         input.RefuseInitialModel(this);
 
@@ -97,6 +97,7 @@ public sealed class MissingValueReplaceLearner : ILearner, IRequiresColumns
         using var cursor = input.TrainData.GetCursor([_columnName]);
         while (cursor.MoveNext())
         {
+            ct.ThrowIfCancellationRequested();
             var val = cursor.Current.GetValue<object>(_columnName);
             if (val is float f && !float.IsNaN(f)) values.Add(f);
             else if (val is double d && !double.IsNaN(d)) values.Add((float)d);
@@ -114,9 +115,6 @@ public sealed class MissingValueReplaceLearner : ILearner, IRequiresColumns
         var transform = new MissingValueReplaceTransform(_columnName, ReplacementValue.Constant(replacement));
         return new Model(transform, new MissingValueParameters(replacement));
     }
-
-    public Task<IModel> FitAsync(LearnerInput input, CancellationToken ct = default)
-        => Task.FromResult(Fit(input));
 
     private static float Median(List<float> vals)
     {

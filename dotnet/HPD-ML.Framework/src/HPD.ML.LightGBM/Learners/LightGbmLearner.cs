@@ -60,9 +60,7 @@ public sealed class LightGbmLearner : ILearner, IRequiresColumns
     /// </summary>
     /// <exception cref="NotSupportedException">There is an InitialModel.</exception>
     /// <exception cref="InvalidOperationException">EarlyStoppingRounds is negative, or above 0 without validation data.</exception>
-    public IModel Fit(LearnerInput input) => Fit(input, CancellationToken.None);
-
-    private IModel Fit(LearnerInput input, CancellationToken ct)
+    public IModel Fit(LearnerInput input, CancellationToken ct = default)
     {
         input.RefuseInitialModel(this);
         input.RefuseLabelNamedLikeOutput(this, _labelColumn);
@@ -167,9 +165,6 @@ public sealed class LightGbmLearner : ILearner, IRequiresColumns
             validDataset?.Dispose();
         }
     }
-
-    public Task<IModel> FitAsync(LearnerInput input, CancellationToken ct = default)
-        => Task.Run(() => Fit(input, ct), ct);
 
     /// <summary>The first iterations of the booster as managed trees. 0 means all of them.</summary>
     private static TreeEnsembleParameters Export(SafeBoosterHandle booster, int iterations = 0)

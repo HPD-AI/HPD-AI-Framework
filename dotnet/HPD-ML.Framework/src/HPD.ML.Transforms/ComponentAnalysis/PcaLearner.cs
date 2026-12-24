@@ -62,36 +62,23 @@ public sealed class PcaLearner : ILearner, IRequiresColumns
     public ISchema GetOutputSchema(ISchema inputSchema)
         => PcaTransform.GetOutputSchema(inputSchema, _columnName, _outputColumnName, _options.Components);
 
-    public IModel Fit(LearnerInput input) => FitAndReport(input, CancellationToken.None);
-
-    public Task<IModel> FitAsync(LearnerInput input, CancellationToken ct = default)
-        => Task.Run(() => FitAndReport(input, ct), ct);
-
-    private IModel FitAndReport(LearnerInput input, CancellationToken ct)
+    public IModel Fit(LearnerInput input, CancellationToken ct = default)
     {
         IModel model;
-        var environment = input.Environment?.CancellationToken ?? CancellationToken.None;
-        using var either = CancellationTokenSource.CreateLinkedTokenSource(ct, environment);
         try
         {
-            model = Fit(input, either.Token);
+            model = Train(input, ct);
         }
         catch (Exception error)
         {
             _progress.OnError(error);
-            if (error is OperationCanceledException)
-            {
-                // With the caller's own token, or its task would count as failed and not as cancelled.
-                ct.ThrowIfCancellationRequested();
-                environment.ThrowIfCancellationRequested();
-            }
             throw;
         }
         _progress.OnCompleted();
         return model;
     }
 
-    private Model Fit(LearnerInput input, CancellationToken ct)
+    private Model Train(LearnerInput input, CancellationToken ct)
     {
         input.RefuseInitialModel(this);
         GetOutputSchema(input.TrainData.Schema); // fails if the column is absent or too short

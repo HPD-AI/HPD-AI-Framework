@@ -53,13 +53,13 @@ public sealed class OrdinaryLeastSquaresLearner : ILearner, IRequiresColumns
         return new Schema(columns, inputSchema.Level);
     }
 
-    public IModel Fit(LearnerInput input)
+    public IModel Fit(LearnerInput input, CancellationToken ct = default)
     {
         input.RefuseInitialModel(this);
         input.RefuseLabelNamedLikeOutput(this, _labelColumn);
 
         var (features, labels, featureCount) = RegressionDataLoader.Load(
-            input.TrainData, _featureColumn, _labelColumn);
+            input.TrainData, _featureColumn, _labelColumn, ct);
         int n = features.Count;
         int d = featureCount;
 
@@ -67,7 +67,7 @@ public sealed class OrdinaryLeastSquaresLearner : ILearner, IRequiresColumns
         {
             var diff = score - labels[row];
             return (0.5 * diff * diff, diff);
-        });
+        }, ct);
 
         var optimizer = new LbfgsOptimizer(
             memorySize: _options.MemorySize,
@@ -88,7 +88,4 @@ public sealed class OrdinaryLeastSquaresLearner : ILearner, IRequiresColumns
         _progress.OnCompleted();
         return new Model(transform, parameters);
     }
-
-    public Task<IModel> FitAsync(LearnerInput input, CancellationToken ct = default)
-        => Task.Run(() => Fit(input), ct);
 }

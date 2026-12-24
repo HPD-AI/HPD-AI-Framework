@@ -61,7 +61,7 @@ internal static class ColumnNormalizer
     /// The column of every training row, as vectors of one length. An array is only valid until the next one.
     /// </summary>
     /// <exception cref="InvalidOperationException">There are no rows, or their lengths differ.</exception>
-    public static IEnumerable<float[]> ReadTrainingRows(IDataHandle data, string columnName)
+    public static IEnumerable<float[]> ReadTrainingRows(IDataHandle data, string columnName, CancellationToken ct)
     {
         bool isVector = data.Schema.FindByName(columnName) is { } column && IsVector(column.Type);
         int length = -1;
@@ -70,6 +70,7 @@ internal static class ColumnNormalizer
         using var cursor = data.GetCursor([columnName]);
         while (cursor.MoveNext())
         {
+            ct.ThrowIfCancellationRequested();
             var values = single;
             if (isVector)
                 values = cursor.Current.GetValue<float[]>(columnName);

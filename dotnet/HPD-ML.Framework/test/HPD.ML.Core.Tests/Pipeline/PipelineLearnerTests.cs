@@ -504,14 +504,13 @@ public class PipelineLearnerTests
     }
 
     [Fact]
-    public void Cancellation_OfTheEnvironment_StopsAPlainFit()
+    public void Cancellation_StopsAPlainFit()
     {
         using var cancel = new CancellationTokenSource();
-        var environment = new DefaultExecutionEnvironment(cancellationToken: cancel.Token);
         var next = new ShiftByMax();
 
         Assert.ThrowsAny<OperationCanceledException>(() => (new Spy(_ => cancel.Cancel()) | next)
-            .Fit(new LearnerInput(Train, Environment: environment)));
+            .Fit(Train, ct: cancel.Token));
         Assert.Empty(next.SeenTrain);
     }
 
@@ -540,7 +539,7 @@ public class PipelineLearnerTests
         public IEnumerable<ColumnRequirement> RequiredColumns => [new("X", ColumnKind.Number)];
         public ISchema GetOutputSchema(ISchema inputSchema) => inputSchema;
 
-        public IModel Fit(LearnerInput input)
+        public IModel Fit(LearnerInput input, CancellationToken ct = default)
         {
             float[] train = [];
             for (int i = 0; i < passes; i++)
@@ -556,8 +555,6 @@ public class PipelineLearnerTests
             _progress.OnCompleted();
             return new Model(PipelineLearnerTests.Add(train.Max()), new Shift(train.Max()));
         }
-
-        public Task<IModel> FitAsync(LearnerInput input, CancellationToken ct = default) => Task.FromResult(Fit(input));
 
         public IDisposable Subscribe(IObserver<ProgressEvent> observer)
         {
@@ -576,12 +573,11 @@ public class PipelineLearnerTests
         public ITransform Gives { get; init; } = PipelineLearnerTests.Add(0);
         public virtual IObservable<ProgressEvent> Progress { get; } = new ProgressSubject();
         public ISchema GetOutputSchema(ISchema inputSchema) => inputSchema;
-        public IModel Fit(LearnerInput input)
+        public IModel Fit(LearnerInput input, CancellationToken ct = default)
         {
             onFit(input);
             return new Model(Gives, new Shift(0));
         }
-        public Task<IModel> FitAsync(LearnerInput input, CancellationToken ct = default) => Task.Run(() => Fit(input));
     }
 
     private sealed class TransformAndLearner() : Spy(_ => throw new InvalidOperationException("Fitted again.")), ITransform
@@ -600,11 +596,11 @@ public class PipelineLearnerTests
         public TaskCompletionSource Started { get; } = new();
         public IObservable<ProgressEvent> Progress => new ProgressSubject();
         public ISchema GetOutputSchema(ISchema inputSchema) => inputSchema;
-        public IModel Fit(LearnerInput input) => throw new InvalidOperationException("FitAsync must be used.");
-        public async Task<IModel> FitAsync(LearnerInput input, CancellationToken ct = default)
+        public IModel Fit(LearnerInput input, CancellationToken ct = default)
         {
             Started.SetResult();
-            await Task.Delay(Timeout.Infinite, ct);
+            ct.WaitHandle.WaitOne();
+            ct.ThrowIfCancellationRequested();
             throw new InvalidOperationException("Not reached.");
         }
     }

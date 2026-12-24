@@ -1,6 +1,7 @@
 namespace HPD.ML.BinaryClassification.Tests;
 
 using HPD.ML.Abstractions;
+using HPD.ML.Core;
 
 public class AveragedPerceptronTests
 {

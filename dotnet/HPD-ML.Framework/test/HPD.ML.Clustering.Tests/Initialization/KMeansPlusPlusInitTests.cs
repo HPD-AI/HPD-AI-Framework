@@ -6,7 +6,7 @@ public class KMeansPlusPlusInitTests
     public void Initialize_ReturnsKCentroids()
     {
         var data = TestHelper.MaterializeFeatures(30, k: 3);
-        var centroids = KMeansPlusPlusInit.Initialize(data, 5, 2, new Random(42));
+        var centroids = KMeansPlusPlusInit.Initialize(data, 5, 2, new Random(42), default);
         Assert.Equal(5 * 2, centroids.Length);
     }
 
@@ -14,7 +14,7 @@ public class KMeansPlusPlusInitTests
     public void Initialize_FirstCentroidIsDataPoint()
     {
         var data = TestHelper.MaterializeFeatures(20, k: 2);
-        var centroids = KMeansPlusPlusInit.Initialize(data, 3, 2, new Random(42));
+        var centroids = KMeansPlusPlusInit.Initialize(data, 3, 2, new Random(42), default);
 
         float cx = centroids[0], cy = centroids[1];
         bool found = data.Any(p => Math.Abs(p[0] - cx) < 1e-6 && Math.Abs(p[1] - cy) < 1e-6);
@@ -26,7 +26,7 @@ public class KMeansPlusPlusInitTests
     {
         // 3 tight clusters far apart
         var data = TestHelper.MaterializeFeatures(30, k: 3, radius: 20f, spread: 0.5f);
-        var centroids = KMeansPlusPlusInit.Initialize(data, 3, 2, new Random(42));
+        var centroids = KMeansPlusPlusInit.Initialize(data, 3, 2, new Random(42), default);
 
         // All 3 centroids should be far from each other (at least radius apart)
         for (int i = 0; i < 3; i++)
@@ -43,8 +43,8 @@ public class KMeansPlusPlusInitTests
     public void Initialize_Deterministic()
     {
         var data = TestHelper.MaterializeFeatures(30, k: 3);
-        var c1 = KMeansPlusPlusInit.Initialize(data, 5, 2, new Random(42));
-        var c2 = KMeansPlusPlusInit.Initialize(data, 5, 2, new Random(42));
+        var c1 = KMeansPlusPlusInit.Initialize(data, 5, 2, new Random(42), default);
+        var c2 = KMeansPlusPlusInit.Initialize(data, 5, 2, new Random(42), default);
         Assert.Equal(c1, c2);
     }
 }

@@ -25,11 +25,7 @@ public sealed class WordsLearner : ILearner, IRequiresColumns
 
     public ISchema GetOutputSchema(ISchema inputSchema) => TextColumn.OutputSchema(inputSchema, _output);
 
-    public IModel Fit(LearnerInput input) => Fit(input, CancellationToken.None);
-
-    public Task<IModel> FitAsync(LearnerInput input, CancellationToken ct = default) => Task.Run(() => Fit(input, ct), ct);
-
-    private IModel Fit(LearnerInput input, CancellationToken ct)
+    public IModel Fit(LearnerInput input, CancellationToken ct = default)
     {
         input.RefuseInitialModel(this);
         var counts = new Dictionary<string, long>(StringComparer.Ordinal);
@@ -38,7 +34,6 @@ public sealed class WordsLearner : ILearner, IRequiresColumns
             while (cursor.MoveNext())
             {
                 ct.ThrowIfCancellationRequested();
-                input.Environment?.CancellationToken.ThrowIfCancellationRequested();
                 foreach (var word in WordList.In(cursor.Current.GetValue<string?>(_column)))
                     lookup[word.Span] = lookup.TryGetValue(word.Span, out long count) ? count + 1 : 1;
             }

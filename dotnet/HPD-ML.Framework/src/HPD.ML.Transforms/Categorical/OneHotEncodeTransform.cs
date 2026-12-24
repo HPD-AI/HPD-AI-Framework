@@ -88,7 +88,7 @@ public sealed class OneHotEncodeLearner : ILearner, IRequiresColumns
         => new OneHotEncodeTransform(_columnName, new Dictionary<string, int>(), _outputColumnName)
             .GetOutputSchema(inputSchema);
 
-    public IModel Fit(LearnerInput input)
+    public IModel Fit(LearnerInput input, CancellationToken ct = default)
     {
         input.RefuseInitialModel(this);
 
@@ -96,6 +96,7 @@ public sealed class OneHotEncodeLearner : ILearner, IRequiresColumns
         using var cursor = input.TrainData.GetCursor([_columnName]);
         while (cursor.MoveNext())
         {
+            ct.ThrowIfCancellationRequested();
             var val = cursor.Current.GetValue<object>(_columnName)?.ToString() ?? "";
             if (!mapping.ContainsKey(val) && mapping.Count < _maxCategories)
                 mapping[val] = mapping.Count;
@@ -104,9 +105,6 @@ public sealed class OneHotEncodeLearner : ILearner, IRequiresColumns
         var transform = new OneHotEncodeTransform(_columnName, mapping, _outputColumnName);
         return new Model(transform, new OneHotParameters(mapping));
     }
-
-    public Task<IModel> FitAsync(LearnerInput input, CancellationToken ct = default)
-        => Task.FromResult(Fit(input));
 }
 
 public sealed record OneHotParameters(

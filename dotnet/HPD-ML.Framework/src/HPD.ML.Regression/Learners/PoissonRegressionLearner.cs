@@ -54,13 +54,13 @@ public sealed class PoissonRegressionLearner : ILearner, IRequiresColumns
         return new Schema(columns, inputSchema.Level);
     }
 
-    public IModel Fit(LearnerInput input)
+    public IModel Fit(LearnerInput input, CancellationToken ct = default)
     {
         input.RefuseInitialModel(this);
         input.RefuseLabelNamedLikeOutput(this, _labelColumn);
 
         var (features, labels, featureCount) = RegressionDataLoader.Load(
-            input.TrainData, _featureColumn, _labelColumn);
+            input.TrainData, _featureColumn, _labelColumn, ct);
         int n = features.Count;
         int d = featureCount;
 
@@ -76,7 +76,7 @@ public sealed class PoissonRegressionLearner : ILearner, IRequiresColumns
         {
             var rate = Math.Exp(Math.Clamp(score, -50.0, 50.0));
             return (rate - labels[row] * score, rate - labels[row]);
-        });
+        }, ct);
 
         var optimizer = new LbfgsOptimizer(
             memorySize: _options.MemorySize,
@@ -98,7 +98,4 @@ public sealed class PoissonRegressionLearner : ILearner, IRequiresColumns
         _progress.OnCompleted();
         return new Model(transform, parameters);
     }
-
-    public Task<IModel> FitAsync(LearnerInput input, CancellationToken ct = default)
-        => Task.Run(() => Fit(input), ct);
 }

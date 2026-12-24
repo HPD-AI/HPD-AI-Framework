@@ -8,7 +8,7 @@ using HPD.ML.Abstractions;
 /// The lazy output of pipeline steps, kept in memory from the first read on. Unlike
 /// <see cref="CachedDataHandle"/>, reading can be cancelled, and the source is let go once read.
 /// </summary>
-internal sealed class StepOutput(IDataHandle source, Action throwIfCancelled) : IDataHandle, IRowsElsewhere
+internal sealed class StepOutput(IDataHandle source, CancellationToken ct) : IDataHandle, IRowsElsewhere
 {
     private readonly object _lock = new();
     private IDataHandle? _source = source; // dropped after the read, so that it does not keep earlier rows alive
@@ -45,7 +45,7 @@ internal sealed class StepOutput(IDataHandle source, Action throwIfCancelled) : 
             {
                 if (_rows is null)
                 {
-                    _rows = Materializer.Read(_source!, throwIfCancelled);
+                    _rows = Materializer.Read(_source!, ct.ThrowIfCancellationRequested);
                     _source = null;
                 }
                 return _rows;
