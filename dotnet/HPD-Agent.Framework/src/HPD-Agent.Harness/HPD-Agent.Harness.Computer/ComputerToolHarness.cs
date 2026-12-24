@@ -148,9 +148,6 @@ public partial class ComputerToolHarness
         "changes shows what changed anywhere in the windows touched, formatting how text looks now, and the whole content of a window that opened (a dialog): its refs can be " +
         "used at once. now says how things stand once the batch is done, changed or not: what has the keyboard, what is " +
         "selected or the words around the cursor (|), and what the text there looks like. Read those before observing again. " +
-        "When unsure which control or value is right and the step can be undone, try the likeliest, read changes and now, and undo it " +
-        "(ctrl+z, cmd+z on a Mac) if it was wrong: that takes fewer calls than looking further first. Not for what cannot be " +
-        "undone: sending, deleting files, overwriting, paying. " +
         "click, drag, hover and scrollAt aim at a ref like every step; no picture is needed. A table's row is selected with select on one of its cells.")]
     public async Task<ActResult> Act(
         [Description("The window to start in and the steps.")] ActRequest request,
