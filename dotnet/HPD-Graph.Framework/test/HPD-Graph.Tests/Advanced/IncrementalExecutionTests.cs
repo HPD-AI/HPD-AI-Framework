@@ -197,6 +197,7 @@ public class IncrementalExecutionTests
                 ["node2"] = "fingerprint2"
             },
             GraphHash = "graph_hash_123",
+            InputHash = "inputs",
             Timestamp = DateTimeOffset.UtcNow,
             ExecutionId = "exec_1"
         };
@@ -236,6 +237,7 @@ public class IncrementalExecutionTests
         {
             NodeFingerprints = new Dictionary<string, string> { ["node1"] = "v1" },
             GraphHash = "hash1",
+            InputHash = "inputs",
             Timestamp = DateTimeOffset.UtcNow.AddMinutes(-10),
             ExecutionId = "exec_1"
         };
@@ -244,6 +246,7 @@ public class IncrementalExecutionTests
         {
             NodeFingerprints = new Dictionary<string, string> { ["node1"] = "v2" },
             GraphHash = "hash2",
+            InputHash = "inputs",
             Timestamp = DateTimeOffset.UtcNow,
             ExecutionId = "exec_2"
         };
@@ -272,6 +275,7 @@ public class IncrementalExecutionTests
             {
                 NodeFingerprints = new Dictionary<string, string>(),
                 GraphHash = $"hash{i}",
+                InputHash = "inputs",
                 Timestamp = DateTimeOffset.UtcNow.AddMinutes(-10 + i),
                 ExecutionId = $"exec_{i}"
             });

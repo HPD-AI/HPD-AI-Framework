@@ -15,10 +15,14 @@ public sealed record GraphSnapshot
     public required Dictionary<string, string> NodeFingerprints { get; init; }
 
     /// <summary>
-    /// Global graph hash (graph structure + config).
-    /// If this changes, entire graph must re-execute.
+    /// Hash of the graph's whole definition: its nodes with their settings, nested graphs, and edges.
     /// </summary>
     public required string GraphHash { get; init; }
+
+    /// <summary>
+    /// Hash of the inputs the graph was given.
+    /// </summary>
+    public required string InputHash { get; init; }
 
     /// <summary>
     /// Timestamp of snapshot creation.

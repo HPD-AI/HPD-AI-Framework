@@ -6,14 +6,20 @@ namespace HPD.Graph.Base;
 public static class HPDBaseGraphBuilderExtensions
 {
     /// <summary>
-    /// Installs Graph's execution journals (<see cref="BaseGraphJournalStore"/>), and the atomic operation that
-    /// schedules the continuation of a suspended graph activation.
+    /// Installs what Graph keeps in HPD.Base: execution journals (<see cref="BaseGraphJournalStore"/>), cached node
+    /// results (<see cref="BaseNodeCacheStore"/>), artifact versions (<see cref="BaseArtifactRegistry"/>), snapshots for
+    /// incremental runs (<see cref="BaseGraphSnapshotStore"/>), and the atomic operation that schedules the
+    /// continuation of a suspended graph activation.
     /// </summary>
     public static HPDBaseBuilder AddGraphPersistence(this HPDBaseBuilder builder)
     {
         ArgumentNullException.ThrowIfNull(builder);
         return builder
             .AddCollection(BaseGraphJournalRecord.Collection)
+            .AddCollection(BaseNodeResultRecord.Collection)
+            .AddCollection(BaseArtifactRecord.Collection)
+            .AddCollection(BaseArtifactVersionRecord.Collection)
+            .AddCollection(BaseGraphSnapshotRecord.Collection)
             .AddCollection(BaseGraphContinuationRecord.Collection)
             .AddModuleMutation(BaseGraphContinuationMutation.Definition, BaseGraphContinuationMutation.Identity);
     }

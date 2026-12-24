@@ -26,8 +26,8 @@ public class AffectedNodeDetector : IAffectedNodeDetector
     {
         var affectedNodes = new HashSet<string>();
 
-        // If no previous snapshot, all nodes are affected
-        if (previousSnapshot == null)
+        // Without a previous snapshot, or with other inputs, all nodes are affected
+        if (previousSnapshot == null || previousSnapshot.InputHash != GraphDefinitionHash.OfInputs(currentInputs))
         {
             foreach (var node in currentGraph.Nodes)
             {
@@ -40,12 +40,11 @@ public class AffectedNodeDetector : IAffectedNodeDetector
             return affectedNodes;
         }
 
-        // Fast path: if the graph structure hasn't changed, inputs are empty, and no nodes
+        // Fast path: if nothing in the graph's definition or its inputs has changed, and no nodes
         // have partitions (which can change independently), all fingerprints are deterministic
-        // from graph identity alone — skip per-node recomputation entirely.
-        var currentGraphHash = currentGraph.Id + currentGraph.Version;
+        // from the definition alone — skip per-node recomputation entirely.
+        var currentGraphHash = GraphDefinitionHash.Of(currentGraph);
         if (previousSnapshot.GraphHash == currentGraphHash
-            && currentInputs.GetAll().Count == 0
             && !currentGraph.Nodes.Any(n => n.Partitions != null)
             && currentGraph.Nodes
                 .Where(n => n.Type != Graph.Abstractions.Graph.NodeType.Start
@@ -90,10 +89,10 @@ public class AffectedNodeDetector : IAffectedNodeDetector
 
                 // Compute fingerprint for this node (including partition hash if applicable)
                 var fingerprint = _fingerprintCalculator.Compute(
-                    nodeId,
+                    node,
                     currentInputs, // In real implementation, would get node-specific inputs
                     nodeUpstreamHashes,
-                    previousSnapshot.GraphHash,
+                    GraphDefinitionHash.Scope(currentGraph),
                     currentPartitionHash);
 
                 currentFingerprints[nodeId] = fingerprint;
