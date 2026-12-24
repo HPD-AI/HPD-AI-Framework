@@ -11,6 +11,7 @@
   <ItemGroup>
     <ProjectReference Include="..\..\..\src\HPD-RealtimeMedia\src\HPD-Media.Congestion\HPD-Media.Congestion.csproj" />
     <ProjectReference Include="..\..\..\src\HPD-RealtimeMedia\src\HPD-Media.RtpTransport\HPD-Media.RtpTransport.csproj" />
+    <ProjectReference Include="..\..\..\src\HPD-RealtimeMedia\src\HPD-Video.Pipeline\HPD-Video.Pipeline.csproj" />
   </ItemGroup>
 
 </Project>

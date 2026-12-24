@@ -186,7 +186,7 @@ internal sealed class RtpRtcpScheduler : IDisposable
             }
 
             source.LastHeard = now;
-            source.Reporter.OnRtpPacket(ssrc, sequenceNumber, 0, 0, false);
+            source.Reporter.OnRecoveredPacket(ssrc, sequenceNumber);
         }
     }
 

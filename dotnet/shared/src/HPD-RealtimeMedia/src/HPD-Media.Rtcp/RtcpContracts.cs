@@ -1437,6 +1437,43 @@ public sealed class RtcpReceptionReporter : IRtcpReceptionReporter
     }
 
     /// <summary>
+    /// Observes a lost packet that a retransmission or repair recovered (RFC 4588 section 4). It counts as received, so the loss may fall
+    /// (RFC 3550 section 6.4.1 permits it), and it is never a jitter sample. It is late by definition, by more than MAX_MISORDER when a
+    /// repeated request at a video packet rate brought it, so it is never taken for a jump or for the start of a restarted sequence space:
+    /// behind the highest sequence number, however far within half the space, it only counts.
+    /// </summary>
+    /// <param name="ssrc">The media SSRC.</param>
+    /// <param name="sequenceNumber">The recovered packet's sequence number. The caller passes each one once.</param>
+    public void OnRecoveredPacket(uint ssrc, ushort sequenceNumber)
+    {
+        if (!hasSource || probation != 0 || ssrc != remoteSsrc)
+        {
+            return;
+        }
+
+        if ((short)(sequenceNumber - maxSequenceNumber) > 0)
+        {
+            // Ahead of everything received: it advances the highest like any packet.
+            OnRtpPacket(ssrc, sequenceNumber, 0, 0, updatesJitter: false);
+            return;
+        }
+
+        int age = (ushort)(maxSequenceNumber - sequenceNumber);
+        if (age < BitmapSpan)
+        {
+            ulong mask = 1UL << age;
+            if ((receivedSequenceBitmap & mask) != 0)
+            {
+                return;
+            }
+
+            receivedSequenceBitmap |= mask;
+        }
+
+        packetsReceived++;
+    }
+
+    /// <summary>
     /// Starts the interarrival jitter afresh: the estimate returns to zero and the next jitter sample is the transit
     /// reference, as when the sender's media clock rate changes (transits in different clocks are not comparable). The
     /// sequence and loss statistics are unchanged.

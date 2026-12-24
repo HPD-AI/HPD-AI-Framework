@@ -2,6 +2,8 @@
 
 using HPD.Media.Congestion;
 using HPD.Media.RtpTransport;
+using HPD.Media.Sdp;
+using HPD.Video.Pipeline;
 using SimTransport = HPD.Media.RtpTransport.RtpTransport;
 
 namespace HPD.Media.Congestion.Simulation;
@@ -27,6 +29,12 @@ public readonly record struct SimulationSample(
     long VideoBitrate,
     double LossFraction);
 
+/// <summary>An RTP packet of the sender that the path did not carry.</summary>
+/// <param name="At">The time since the start of the run at which it entered the path.</param>
+/// <param name="Ssrc">Its SSRC.</param>
+/// <param name="QueueDrop">True when the bottleneck queue dropped it, false for random or burst loss.</param>
+public readonly record struct SimulationLoss(TimeSpan At, uint Ssrc, bool QueueDrop);
+
 /// <summary>A verdict of the circuit breaker, with the time it was returned.</summary>
 /// <param name="At">The time since the start of the run.</param>
 /// <param name="Verdict">The verdict.</param>
@@ -38,7 +46,8 @@ public readonly record struct BreakerEvent(TimeSpan At, CircuitBreakerVerdict Ve
 /// which feedback or all RTCP is lost on the way back). The sender, <c>A</c>, has an audio sender and a synthetic 30 fps video-kind stream
 /// (<c>AddSender</c>) that follow the transport's allocation, paced at the controller's rates, with probe clusters and padding built by the
 /// transport; the receiver, <c>B</c>, answers with transport-cc or RFC 8888 feedback, NACKs and receiver reports of its own. Everything runs on a
-/// <see cref="TimeProvider"/> that only the simulation moves.
+/// <see cref="TimeProvider"/> that only the simulation moves. With <see cref="SimulationOptions.VideoPipelines"/> the video stream is that of a real
+/// <see cref="VideoPipeline"/> at each end, in stepped mode, in place of the synthetic one.
 /// </summary>
 /// <remarks>
 /// <para>
@@ -46,6 +55,11 @@ public readonly record struct BreakerEvent(TimeSpan At, CircuitBreakerVerdict Ve
 /// ticking), lets the egress loops of both transports finish what that moment made them do (it waits until they are parked, on whatever pool thread they
 /// run), and only then takes the datagrams they sent. A packet therefore leaves at exactly the fake time its pacer released it at, whatever the speed of the
 /// machine, and a run depends only on the seed.
+/// </para>
+/// <para>
+/// <b>Pipelines.</b> Both halves are stepped after everything that happens and at the times their steps ask for, so no wake-up from a pool thread
+/// decides when they work, and a keyframe request the transport hands over on the pool is waited for. What is left to chance is the codec's own:
+/// a multithreaded encoder need not produce the same bytes twice, and the RTP timestamp offset is random (it changes no decision).
 /// </para>
 /// <para>
 /// <b>No packets are kept.</b> Datagrams are plain RTP (no SRTP): the transports are the real ones, their keying is not under test here.
@@ -81,6 +95,13 @@ public sealed class CongestionSimulation : IDisposable
     private readonly RtpSender? videoSender;
     private readonly AllocationObserver audioObserver = new();
     private readonly AllocationObserver videoObserver = new();
+    private readonly VideoPipeline? sendingPipeline;
+    private readonly VideoPipeline? receivingPipeline;
+    private readonly RtpReceiver? videoInbound;
+    private readonly List<SimulationLoss> losses = [];
+    private long? sendDue;
+    private long? receiveDue;
+    private int sourceIndex;
     private readonly System.Collections.Concurrent.ConcurrentQueue<RtpTransportAlert> alerts = new();
     private readonly List<(TimeSpan At, byte[] Datagram)> sentDatagrams = [];
     private readonly long audioMaxBitrate;
@@ -104,6 +125,12 @@ public sealed class CongestionSimulation : IDisposable
     public CongestionSimulation(SimulationOptions options)
     {
         this.options = options;
+        SimulatedVideoPipelines? pipelines = options.VideoPipelines;
+        if (pipelines is not null && !options.Video)
+        {
+            throw new ArgumentException("Video pipelines need the video stream.", nameof(options));
+        }
+
         random = new Random(options.Seed);
         clock.MoveTo(TimeSpan.FromSeconds(1).Ticks);
         start = Now;
@@ -148,7 +175,7 @@ public sealed class CongestionSimulation : IDisposable
         {
             if (options.Feedback == SimulatedFeedback.None)
             {
-                return [];
+                return options.Repair ? [RtpRtcpFeedback.Nack] : [];
             }
 
             return options.Repair ? [RtpRtcpFeedback.Nack, token] : [token];
@@ -188,18 +215,40 @@ public sealed class CongestionSimulation : IDisposable
             receiverParameters.Add(new RtpReceiverParameters { Receiver = audioReceiver, Codecs = [audioCodec], Mid = "0", RemoteSources = [new RtpRemoteSource(AudioSsrc)] });
         }
 
+        RtpVideoMediaMap? sendingMap = null;
+        RtpVideoMediaMap? receivingMap = null;
         if (options.Video)
         {
             videoSender = sender.AddSender(new RtpSenderInit
             {
                 Kind = RtpMediaKind.Video,
                 Ssrc = VideoSsrc,
-                Encodings = [new RtpEncodingParameters { MaxBitrate = (int)options.VideoMaxBitrate, Priority = RtpPriority.Low }],
-                Allocation = new RtpAllocationParameters { MinBitrate = options.VideoMinBitrate, PriorityBitrate = options.VideoMinBitrate, EnforceMinimum = false, Elastic = true }
+
+                // A pipeline sets the sender's allocation itself, and its encoding has no maximum of its own, so the maximum follows the picture.
+                Encodings = [new RtpEncodingParameters { MaxBitrate = pipelines is null ? (int)options.VideoMaxBitrate : null, Priority = RtpPriority.Low }],
+                Allocation = pipelines is null
+                    ? new RtpAllocationParameters { MinBitrate = options.VideoMinBitrate, PriorityBitrate = options.VideoMinBitrate, EnforceMinimum = false, Elastic = true }
+                    : null
             });
-            videoSender.SetObserver(videoObserver);
-            senderParameters.Add(new RtpSenderParameters { Sender = videoSender, Codec = videoCodec, Mid = "1", Rtx = options.Repair ? new RtpRtxParameters(VideoRtxPayloadType) : null });
             videoReceiver = receiver.AddReceiver(new RtpReceiverInit { Kind = RtpMediaKind.Video });
+            if (pipelines is null)
+            {
+                videoSender.SetObserver(videoObserver);
+                senderParameters.Add(new RtpSenderParameters { Sender = videoSender, Codec = videoCodec, Mid = "1", Rtx = options.Repair ? new RtpRtxParameters(VideoRtxPayloadType) : null });
+            }
+            else
+            {
+                RtpCodecParameters negotiated = videoCodec with
+                {
+                    MimeType = pipelines.MimeType,
+                    SdpFmtpLine = pipelines.FmtpLine,
+                    RtcpFeedback = [.. Feedback(mechanism), RtpRtcpFeedback.PictureLossIndication]
+                };
+                RtpVideoMediaMapSide side = new() { Codecs = options.Repair ? [negotiated, rtxCodec] : [negotiated] };
+                sendingMap = Negotiate(side, RtpVideoNegotiationRole.Offerer, SdpMediaDirection.SendOnly);
+                receivingMap = Negotiate(side, RtpVideoNegotiationRole.Answerer, SdpMediaDirection.RecvOnly);
+                senderParameters.Add(sendingMap.CreateTransportParameters(videoSender, null).Senders[0] with { Mid = "1" });
+            }
         }
 
         // The sender has a receiver of its own so that it reads the receiver's reports, as an endpoint does.
@@ -214,10 +263,39 @@ public sealed class CongestionSimulation : IDisposable
         if (videoReceiver is not null && videoSender is not null)
         {
             uint rtxSsrc = videoSender.GetParameters().Encodings[0].RtxSsrc ?? 0;
-            receiverParameters.Add(new RtpReceiverParameters { Receiver = videoReceiver, Codecs = [videoCodec, rtxCodec], Mid = "1", RemoteSources = [new RtpRemoteSource(VideoSsrc, rtxSsrc)] });
+            RtpReceiverParameters video = receivingMap is null
+                ? new RtpReceiverParameters { Receiver = videoReceiver, Codecs = [videoCodec, rtxCodec] }
+                : receivingMap.CreateTransportParameters(null, videoReceiver).Receivers[0];
+            receiverParameters.Add(video with { Mid = "1", RemoteSources = [new RtpRemoteSource(VideoSsrc, rtxSsrc)] });
         }
 
         receiver.Apply(new RtpTransportParameters { HeaderExtensions = extensions, Receivers = receiverParameters });
+
+        if (pipelines is not null)
+        {
+            videoInbound = videoReceiver;
+            sendingPipeline = VideoPipeline.Start(new VideoPipelineOptions
+            {
+                Sender = videoSender,
+                MediaMap = sendingMap!,
+                Codecs = pipelines.Codecs,
+                TimeProvider = clock,
+                LoggerFactory = options.LoggerFactory,
+                MeterFactory = options.MeterFactory,
+                Stepped = true
+            });
+            receivingPipeline = VideoPipeline.Start(new VideoPipelineOptions
+            {
+                Receiver = videoReceiver,
+                MediaMap = receivingMap!,
+                Codecs = pipelines.Codecs,
+                InboundSink = pipelines.Sink,
+                TimeProvider = clock,
+                LoggerFactory = options.LoggerFactory,
+                MeterFactory = options.MeterFactory,
+                Stepped = true
+            });
+        }
 
         if (options.CompetingFlow)
         {
@@ -232,7 +310,7 @@ public sealed class CongestionSimulation : IDisposable
 
         if (videoSender is not null)
         {
-            Schedule(begin, VideoTick);
+            Schedule(begin, pipelines is null ? VideoTick : SourceTick);
         }
 
         Schedule(begin, SampleTick);
@@ -251,8 +329,17 @@ public sealed class CongestionSimulation : IDisposable
     /// <summary>Gets the sending transport's audio sender, or null.</summary>
     public RtpSender? AudioSender => audioSender;
 
-    /// <summary>Gets the sending transport's synthetic video-kind sender, or null.</summary>
+    /// <summary>Gets the sending transport's video sender, or null.</summary>
     public RtpSender? VideoSender => videoSender;
+
+    /// <summary>Gets the pipeline that sends on <see cref="VideoSender"/>, or null without <see cref="SimulationOptions.VideoPipelines"/>.</summary>
+    public VideoPipeline? SendingPipeline => sendingPipeline;
+
+    /// <summary>Gets the pipeline that receives the video, or null without <see cref="SimulationOptions.VideoPipelines"/>.</summary>
+    public VideoPipeline? ReceivingPipeline => receivingPipeline;
+
+    /// <summary>Gets the sender's RTP packets the path dropped or lost, in the order they entered it.</summary>
+    public IReadOnlyList<SimulationLoss> Losses => losses;
 
     /// <summary>Gets the congestion controller of the sending transport.</summary>
     public CongestionController Controller => sender.Controller!;
@@ -323,12 +410,17 @@ public sealed class CongestionSimulation : IDisposable
             long nextEvent = events.TryPeek(out _, out (long Time, long Order) head) ? head.Time * 10 : long.MaxValue;
             long nextTimer = clock.NextDue ?? long.MaxValue;
             long next = Math.Min(nextEvent, nextTimer);
+            next = Math.Min(next, Math.Min(sendDue ?? long.MaxValue, receiveDue ?? long.MaxValue));
             if (next > endTicks)
             {
                 break;
             }
 
             clock.MoveTo(next);
+            if (sendDue <= next || receiveDue <= next)
+            {
+                Step();
+            }
 
             // One callback at a time, and the egress loops parked after each: what a transport does at one fake instant then does not depend on
             // whether its pool thread ran before or after the next thing the simulation does (a rate change, a packet queued).
@@ -353,7 +445,37 @@ public sealed class CongestionSimulation : IDisposable
     {
         Settle();
         Collect();
+        StepPipelines();
         PollBreaker();
+    }
+
+    // Every step a half says is due now is run, with what it queued on its way before the next.
+    private void StepPipelines()
+    {
+        if (sendingPipeline is null || receivingPipeline is null)
+        {
+            return;
+        }
+
+        for (int round = 0; ; round++)
+        {
+            if (round == 1000)
+            {
+                throw new InvalidOperationException("A pipeline step is due again and again at one instant.");
+            }
+
+            long now = clock.GetTimestamp();
+            sendDue = sendingPipeline.Send!.Step();
+            Settle();
+            Collect();
+            receiveDue = receivingPipeline.Receive!.Step();
+            Settle();
+            Collect();
+            if (!(sendDue <= now) && !(receiveDue <= now))
+            {
+                return;
+            }
+        }
     }
 
     /// <inheritdoc />
@@ -365,6 +487,8 @@ public sealed class CongestionSimulation : IDisposable
         }
 
         disposed = true;
+        sendingPipeline?.DisposeAsync().AsTask().GetAwaiter().GetResult();
+        receivingPipeline?.DisposeAsync().AsTask().GetAwaiter().GetResult();
         sender.DisposeAsync().AsTask().GetAwaiter().GetResult();
         receiver.DisposeAsync().AsTask().GetAwaiter().GetResult();
     }
@@ -520,6 +644,18 @@ public sealed class CongestionSimulation : IDisposable
         Schedule(start + (videoFrameIndex * 1_000_000 / 30), VideoTick);
     }
 
+    private void SourceTick()
+    {
+        options.VideoPipelines!.Source(sendingPipeline!.OutboundVideo!, sourceIndex++);
+        Schedule(start + (sourceIndex * 1_000_000L / 30), SourceTick);
+    }
+
+    private static RtpVideoMediaMap Negotiate(RtpVideoMediaMapSide side, RtpVideoNegotiationRole role, SdpMediaDirection direction)
+    {
+        RtpVideoMediaMapStatus status = RtpVideoMediaMap.TryCreate(side, side, role, direction, "1", 1, null, out RtpVideoMediaMap? map, out string? reason);
+        return status == RtpVideoMediaMapStatus.Success ? map! : throw new ArgumentException($"The video codec cannot be negotiated: {status}, {reason}", "options");
+    }
+
     // ---- the path ----------------------------------------------------------------------------------------------------------
 
     private static bool IsRtcp(byte[] datagram) => datagram.Length >= 2 && datagram[1] is >= 192 and <= 223;
@@ -533,6 +669,7 @@ public sealed class CongestionSimulation : IDisposable
             if (!IsRtcp(datagram))
             {
                 mediaQueueDrops++;
+                losses.Add(new SimulationLoss(Elapsed, Ssrc(datagram), QueueDrop: true));
             }
 
             return;
@@ -541,6 +678,7 @@ public sealed class CongestionSimulation : IDisposable
         if (!IsRtcp(datagram) && LossDecision())
         {
             mediaPathLosses++;
+            losses.Add(new SimulationLoss(Elapsed, Ssrc(datagram), QueueDrop: false));
             return;
         }
 
@@ -552,6 +690,7 @@ public sealed class CongestionSimulation : IDisposable
         {
             deliveredBytes += size;
             receiver.ProcessDatagram(datagram, datagram.Length);
+            DeliverVideo();
         });
     }
 
@@ -565,8 +704,60 @@ public sealed class CongestionSimulation : IDisposable
         long deliver = Now + OneWayDelayUs + Jitter();
         deliver = Math.Max(deliver, reverseOrderUs);
         reverseOrderUs = deliver;
-        Schedule(deliver, () => sender.ProcessDatagram(datagram, datagram.Length));
+        Schedule(deliver, () =>
+        {
+            sender.ProcessDatagram(datagram, datagram.Length);
+            if (sendingPipeline is not null)
+            {
+                AwaitKeyFrameRequests();
+            }
+        });
     }
+
+    // The receive loop's part of the pipeline, on this thread: what the datagram put into the receiver's queue. A read with a canceled token takes a
+    // queued packet and otherwise fails at once.
+    private void DeliverVideo()
+    {
+        if (videoInbound is null)
+        {
+            return;
+        }
+
+        while (true)
+        {
+            ValueTask<RtpIncomingPacket?> read = videoInbound.ReadAsync(new CancellationToken(canceled: true));
+            if (!read.IsCompletedSuccessfully)
+            {
+                _ = read.AsTask().Exception;
+                return;
+            }
+
+            if (read.Result is not { } next)
+            {
+                return;
+            }
+
+            using RtpIncomingPacket packet = next;
+            receivingPipeline!.Receive!.OnPacket(packet);
+        }
+    }
+
+    // The sender hands a served request to its observer on the pool; the step that follows has to know of it.
+    private void AwaitKeyFrameRequests()
+    {
+        long started = Environment.TickCount64;
+        while (sendingPipeline!.Send!.KeyFrameRequestsReceived < videoSender!.Statistics.KeyFrameRequestsServed)
+        {
+            Thread.Yield();
+            if (Environment.TickCount64 - started > 20_000)
+            {
+                throw new TimeoutException("A keyframe request did not reach the sending pipeline.");
+            }
+        }
+    }
+
+    private static uint Ssrc(byte[] datagram) =>
+        datagram.Length >= 12 ? System.Buffers.Binary.BinaryPrimitives.ReadUInt32BigEndian(datagram.AsSpan(8, 4)) : 0;
 
     private long Jitter() => options.Jitter > TimeSpan.Zero ? (long)(random.NextDouble() * options.Jitter.TotalMilliseconds * 1000) : 0;
 

@@ -2,6 +2,8 @@
 
 using HPD.Media.Congestion;
 using HPD.Media.RtpTransport;
+using HPD.Video.Codecs;
+using HPD.Video.Primitives;
 
 namespace HPD.Media.Congestion.Simulation;
 
@@ -27,8 +29,42 @@ public enum SimulatedFeedback
     /// <summary>RFC 8888: packets named by SSRC and RTP sequence.</summary>
     CongestionControlFeedback,
 
-    /// <summary>No congestion feedback and no repair: what V-S1 negotiated. Audio packets are then byte for byte V-S1's.</summary>
+    /// <summary>No congestion feedback. Without <see cref="SimulationOptions.Repair"/> this is what V-S1 negotiated, and audio packets are byte for byte V-S1's.</summary>
     None,
+}
+
+/// <summary>
+/// The video stream carried by real <c>VideoPipeline</c>s instead of the synthetic source: the sender encodes what <see cref="Source"/> writes,
+/// the receiver decodes into <see cref="Sink"/>. Both are stepped on the simulation's clock, on the thread that runs it, so encoding and decoding
+/// take no simulated time. The simulation knows no codec: it takes <see cref="Codecs"/>.
+/// </summary>
+/// <remarks>
+/// The video stream is negotiated as a peer would (<c>RtpVideoMediaMap</c>): <c>nack pli</c> always; <c>nack</c> and RTX when
+/// <see cref="SimulationOptions.Repair"/> is set; transport-cc when <see cref="SimulationOptions.Feedback"/> says so. The pipeline sets the
+/// sender's allocation itself, so the synthetic source's rates and frame dropping are not read.
+/// </remarks>
+public sealed record SimulatedVideoPipelines
+{
+    /// <summary>Gets the codec factory of both ends. The caller keeps it and disposes it after the simulation.</summary>
+    public required IVideoCodecFactory Codecs { get; init; }
+
+    /// <summary>Gets the codec's name, for example <c>video/VP8</c>.</summary>
+    public string MimeType { get; init; } = "video/VP8";
+
+    /// <summary>Gets the codec's fmtp line, or null.</summary>
+    public string? FmtpLine { get; init; }
+
+    /// <summary>
+    /// Gets the source: called at every frame time with the sending pipeline's input and the frame's index at 30 frames per second. It stamps
+    /// the capture time, and writes nothing when the source is still.
+    /// </summary>
+    public required Action<IVideoSink, int> Source { get; init; }
+
+    /// <summary>
+    /// Gets where the receiving pipeline delivers, on the simulation's thread. An exception it throws is caught by the pipeline, so a test
+    /// records and asserts afterwards.
+    /// </summary>
+    public required IOwnedVideoFrameSink Sink { get; init; }
 }
 
 /// <summary>A change of the bottleneck capacity at a time.</summary>
@@ -83,8 +119,11 @@ public sealed record SimulationOptions
     /// <summary>Gets the audio the sender sends.</summary>
     public SimulatedAudio Audio { get; init; } = SimulatedAudio.Opus;
 
-    /// <summary>Gets a value indicating whether the sender sends the synthetic 30 fps stream.</summary>
+    /// <summary>Gets a value indicating whether the sender sends a video stream: the synthetic 30 fps one, or that of <see cref="VideoPipelines"/>.</summary>
     public bool Video { get; init; } = true;
+
+    /// <summary>Gets the real pipelines that carry the video stream, or null for the synthetic source. <see cref="Video"/> must be true.</summary>
+    public SimulatedVideoPipelines? VideoPipelines { get; init; }
 
     /// <summary>Gets the video minimum in bit/s.</summary>
     public long VideoMinBitrate { get; init; } = 150_000;
