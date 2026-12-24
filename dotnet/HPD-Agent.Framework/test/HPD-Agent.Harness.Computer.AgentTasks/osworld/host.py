@@ -82,6 +82,7 @@ optional("easyocr")
 optional("librosa")
 import desktop_env.controllers.setup as setup  # noqa: E402
 import desktop_env.desktop_env as osworld  # noqa: E402
+from urllib3.util import Retry  # noqa: E402
 
 
 class Ready:
@@ -99,6 +100,17 @@ class Ready:
 
 
 requests, setup.requests = setup.requests, Ready()
+
+
+class Patient(requests.adapters.HTTPAdapter):
+    """The host of OSWorld's files turns away many downloads in a row; a right answer that cannot be had is no score."""
+
+    def __init__(self, *args, **options):
+        waits = Retry(total=6, connect=0, read=0, status_forcelist=[429], backoff_factor=4, raise_on_status=False)
+        super().__init__(*args, **{**options, "max_retries": waits})
+
+
+requests.sessions.HTTPAdapter = Patient
 
 port = listen()
 osworld.create_vm_manager_and_provider = lambda *_, **__: (Desktop(), Desktop())
