@@ -6,6 +6,11 @@ name: HPD-RealtimeMedia platforms and interop
 
 on:
   workflow_dispatch:
+    inputs:
+      pbx_probe:
+        description: Only repeat the Kamailio echo calls, with a capture of the RTP headers, until one has no echo
+        type: boolean
+        default: false
   push:
     branches:
       - 'hpd/realtime-media-**'
@@ -32,12 +37,14 @@ env:
 jobs:
   packages:
     name: Packages
+    if: ${{ !inputs.pbx_probe }}
     uses: ./.github/workflows/pack-realtime-media-nuget.yml
     with:
       version: 0.0.0-ci.${{ github.run_number }}
 
   umbrella:
     name: HPD-AI umbrella build
+    if: ${{ !inputs.pbx_probe }}
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
@@ -63,6 +70,7 @@ jobs:
 
   macos-suite:
     name: macOS arm64 suite and AOT smoke
+    if: ${{ !inputs.pbx_probe }}
     runs-on: macos-latest
     timeout-minutes: 240
     steps:
@@ -158,6 +166,7 @@ jobs:
 
   chrome-interop:
     name: Chrome interop (${{ matrix.os }})
+    if: ${{ !inputs.pbx_probe }}
     strategy:
       fail-fast: false
       matrix:
@@ -213,6 +222,7 @@ jobs:
 
   video-natives:
     name: Video natives (${{ matrix.rid }})
+    if: ${{ !inputs.pbx_probe }}
     strategy:
       fail-fast: false
       matrix:
@@ -353,6 +363,7 @@ jobs:
 
   linux-interop:
     name: Linux Docker interop (LiveKit, PBX)
+    if: ${{ !inputs.pbx_probe }}
     runs-on: ubuntu-24.04
     timeout-minutes: 180
     steps:
@@ -435,3 +446,67 @@ jobs:
         run: |
           echo "LiveKit: ${{ steps.livekit.outcome }}, PBX: ${{ steps.pbx.outcome }}"
           exit 1
+
+  # Twice in some 30 runs a call through Kamailio had no echo: too rare for one run of the suite to show why.
+  pbx-probe:
+    name: PBX echo probe (${{ matrix.part }})
+    if: ${{ inputs.pbx_probe }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3, 4, 5, 6, 7, 8]
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: |
+            10.0.x
+            11.0.x
+
+      - name: Build
+        run: dotnet build "$RM_TESTS/HPD.Calls.Sip.Tests" -c Release -f net10.0
+
+      - name: Start the PBXs
+        working-directory: ${{ env.RM_TESTS }}/HPD.Calls.Sip.Tests/Interop/pbx
+        run: |
+          ./make-certs.sh
+          docker compose up -d
+          sleep 20
+
+      - name: Repeat the echo calls
+        shell: bash
+        env:
+          HPD_PBX: kamailio
+          HPD_PBX_EXPECT_NAT: '0'
+        run: |
+          set +e -uo pipefail
+          mkdir -p probe
+          # 72 bytes a packet: the headers and no audio.
+          sudo tcpdump -i any -n -s 72 -C 20 -W 3 -Z root -w probe/rtp.pcap 'udp portrange 10000-10039 or icmp' > probe/tcpdump.log 2>&1 &
+          rounds=0
+          while [ $SECONDS -lt 1500 ]; do
+            rounds=$((rounds + 1))
+            if ! dotnet test "$RM_TESTS/HPD.Calls.Sip.Tests" -c Release -f net10.0 --no-build \
+              --filter "FullyQualifiedName~OutboundCall_DigestChallenged_EchoSnr|FullyQualifiedName~IpTrunk_OutboundCalls_EchoSnr" > probe/test.log 2>&1; then
+              echo "Round $rounds failed." | tee -a "$GITHUB_STEP_SUMMARY"
+              grep -E -A3 "Error Message|^ Media of" probe/test.log
+              failed=1
+              break
+            fi
+          done
+          echo "$rounds rounds of 3 echo calls." | tee -a "$GITHUB_STEP_SUMMARY"
+          sudo pkill -INT tcpdump; sleep 2; sudo chmod -R a+r probe
+          docker logs hpd-interop-asterisk > probe/asterisk.log 2>&1
+          docker version > probe/docker.txt 2>&1
+          exit ${failed:-0}
+
+      - name: Upload the capture
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: pbx-probe-${{ matrix.part }}
+          path: probe/
