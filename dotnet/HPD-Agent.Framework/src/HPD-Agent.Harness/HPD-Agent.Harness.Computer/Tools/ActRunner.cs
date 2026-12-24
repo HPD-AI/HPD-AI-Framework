@@ -1086,22 +1086,25 @@ internal static class ActRunner
         }
 
         /// <summary>
-        /// Whether a double click on a text left the keyboard on the box around it, now selected, and not in the text
+        /// Whether a double click on a text, or on the box it is in, left the keyboard on that box, now selected, and not in the text
         /// (physical-vocabulary.yaml <c>act.open_text</c>). The box must keep it: on the way into the text it has it for a moment.
         /// </summary>
-        private async Task<bool> OnlyBoxAsync(ElementIdentity text)
+        private async Task<bool> OnlyBoxAsync(ElementIdentity aimed)
         {
-            _touched.Add(text.Window);
+            _touched.Add(aimed.Window);
             _sent = DateTimeOffset.UtcNow;
             for (var tries = 0; !deadline.Expired; await Task.Delay(Readback.Pause(tries++), CancellationToken.None).ConfigureAwait(false))
             {
                 var asked = DateTimeOffset.UtcNow;
                 var held = await host.A11y.FocusedAsync(deadline, CancellationToken.None).ConfigureAwait(false);
-                if (!held.IsKnown || held.Value!.Identity.Window != text.Window || held.Value.Identity.Key == text.Key || !ActRules.OpenTextBoxRoles.Contains(held.Value.Role.Role)
-                    || !held.Value.States.Present.Contains(State.Selected)) return false;
-                if (asked - _sent >= TimeSpan.FromMilliseconds(ActRules.OpenTextAfterMs))
-                    return (await host.A11y.ReadTreeAsync(text.Window, new TreeQuery(Root: held.Value.Identity), deadline, CancellationToken.None).ConfigureAwait(false))
-                        .Nodes.Any(n => n.Identity.Key == text.Key && ActRules.OpenTextRoles.Contains(n.Role.Role));
+                if (!held.IsKnown || held.Value!.Identity.Window != aimed.Window) return false;
+                var on = held.Value;
+                var late = asked - _sent >= TimeSpan.FromMilliseconds(ActRules.OpenTextAfterMs);
+                if (on.Role.Role == Role.Document && !late) continue; // on the way from one to the other the document itself has it
+                if (!ActRules.OpenTextBoxRoles.Contains(on.Role.Role) || !on.States.Present.Contains(State.Selected)) return false;
+                if (late)
+                    return (await host.A11y.ReadTreeAsync(aimed.Window, new TreeQuery(Root: on.Identity), deadline, CancellationToken.None).ConfigureAwait(false))
+                        .Nodes.Any(n => (n.Identity.Key == aimed.Key || on.Identity.Key == aimed.Key) && ActRules.OpenTextRoles.Contains(n.Role.Role));
             }
             return false;
         }

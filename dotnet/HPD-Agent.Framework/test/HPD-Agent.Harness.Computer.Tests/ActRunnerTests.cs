@@ -163,6 +163,25 @@ public sealed class ActRunnerTests
         desk.Sent.Should().ContainSingle("one click selects a box, and was asked for");
     }
 
+    [Theory]
+    [InlineData(Role.Paragraph, 2)]
+    [InlineData(Role.Image, 1)] // no text in it to open
+    public async Task A_double_click_aimed_at_the_box_itself_opens_its_text_too(Role inside, int clicks)
+    {
+        var (desk, start) = await StartAsync();
+        var host = start with { Capture = new Ledgered { Image = new Rect(0, 0, 400, 200) } };
+        ObservedNode text;
+        lock (desk.Nodes)
+        {
+            desk.Nodes[2] = desk.Nodes[2] with { Role = desk.Nodes[2].Role with { Role = Role.Group }, States = new StateResolution(new HashSet<State> { State.Selected }, new HashSet<State>(), new HashSet<State>()) };
+            text = desk.Nodes[3] = desk.Nodes[3] with { Parent = 2, Role = desk.Nodes[3].Role with { Role = inside } };
+        }
+        var sent = 0;
+        desk.OnClick = () => desk.Focus = ++sent == 2 ? text : desk.Nodes[2];
+        (await Run(host, null, "w1", new ActClick { Target = "e3", Count = 2 })).Ok.Should().BeTrue();
+        sent.Should().Be(clicks);
+    }
+
     [Fact]
     public async Task An_answer_says_where_the_keyboard_is_and_what_is_selected_there()
     {
