@@ -11,6 +11,12 @@ internal abstract class ComputedColumns(params string[] reads)
 
     public abstract IReadOnlyCollection<string> Names { get; }
 
+    /// <summary>
+    /// The same columns for one pass over the rows, in which <see cref="Fill"/> may be called for one part of them after
+    /// another. Null if they can only be computed for all rows, or by the cursor.
+    /// </summary>
+    public virtual ComputedColumns? InParts() => null;
+
     /// <summary>Computes some of them for one row after another.</summary>
     /// <param name="kept">The other columns, with their names in the input.</param>
     public abstract IRowCursor Cursor(IRowCursor input, ISchema schema, Dictionary<string, string> kept, string[] names);
@@ -33,7 +39,7 @@ internal abstract class ComputedColumns(params string[] reads)
 internal sealed class ComputedColumns<TValue>(string[] reads, Func<Func<IRow, TValue>> start) : ComputedColumns(reads)
 {
     private const int RowsInBlock = 512;
-    private readonly Dictionary<string, Output> _outputs = [];
+    private Dictionary<string, Output> _outputs = [];
 
     public override IReadOnlyCollection<string> Names => _outputs.Keys;
 
@@ -42,6 +48,12 @@ internal sealed class ComputedColumns<TValue>(string[] reads, Func<Func<IRow, TV
     {
         _outputs.Add(name, new Output<T>(from));
         return this;
+    }
+
+    public override ComputedColumns InParts()
+    {
+        var compute = start();
+        return new ComputedColumns<TValue>(Reads, () => compute) { _outputs = _outputs };
     }
 
     public override IRowCursor Cursor(IRowCursor input, ISchema schema, Dictionary<string, string> kept, string[] names)

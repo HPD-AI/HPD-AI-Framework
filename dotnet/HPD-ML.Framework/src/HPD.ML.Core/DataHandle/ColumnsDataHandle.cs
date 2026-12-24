@@ -15,7 +15,7 @@ using HPD.ML.Abstractions;
 /// <param name="renamed">The input's name of a column that has another name here.</param>
 internal sealed class ColumnsDataHandle(
     IDataHandle input, ISchema schema, ComputedColumns? computed = null,
-    IReadOnlyDictionary<string, string>? renamed = null) : IDataHandle
+    IReadOnlyDictionary<string, string>? renamed = null) : IDataHandle, IColumnSource
 {
     /// <summary>For every column that is not computed, its name in the input.</summary>
     private readonly Dictionary<string, string> _kept = schema.Columns
@@ -27,10 +27,46 @@ internal sealed class ColumnsDataHandle(
     public OrderingPolicy Ordering => input.Ordering;
     public MaterializationCapabilities Capabilities => MaterializationCapabilities.CursorOnly;
 
-    /// <summary>Row by row, so that the first rows are there at once and the data need not fit in memory.</summary>
+    /// <summary>
+    /// Row by row, so that the first rows are there at once and the data need not fit in memory. If the data is in
+    /// memory, some rows are computed ahead, on all cores.
+    /// </summary>
     public IRowCursor GetCursor(IEnumerable<string> columnsNeeded)
     {
         string[] asked = [.. columnsNeeded.Distinct()];
+        return ToCompute(asked).Length > 0 && InParts() is { } parts
+            ? new AheadCursor(parts, [.. asked.Where(name => schema.FindByName(name) is not null)])
+            : OneByOne(asked);
+    }
+
+    /// <summary>This handle for one pass over its rows part by part, or null if that is not possible.</summary>
+    private ColumnsDataHandle? InParts()
+    {
+        var rows = InMemory(input);
+        var columns = computed?.InParts();
+        return rows is null || (columns is null && computed is not null) ? null : new(rows, schema, columns, renamed);
+
+        static IDataHandle? InMemory(IDataHandle handle) => handle switch
+        {
+            InMemoryDataHandle => handle,
+            ColumnsDataHandle columns => columns.InParts(),
+            IRowsElsewhere elsewhere => InMemory(elsewhere.Rows),
+            _ => null
+        };
+    }
+
+    /// <summary>Some rows of a handle that <see cref="InParts"/> gave, with what these columns need.</summary>
+    public ColumnsDataHandle Part(IReadOnlyList<string> names, long from, int count)
+    {
+        string[] needed = FromInput(names, ToCompute(names));
+        return new(input is ColumnsDataHandle columns
+            ? columns.Part(needed, from, count)
+            : ((InMemoryDataHandle)input).Part(needed, from, count), schema, computed, renamed);
+    }
+
+    /// <summary>Computes each row when it is asked for.</summary>
+    public IRowCursor OneByOne(string[] asked)
+    {
         string[] compute = ToCompute(asked);
         var source = input.GetCursor(FromInput(asked, compute));
         return compute.Length > 0

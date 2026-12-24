@@ -14,7 +14,7 @@ public sealed class CsvRowContractTests : RowContractTests
     private static IRow Read(string field, Type columnType, CsvOptions? options = null)
     {
         var schema = new SchemaBuilder().AddColumn(ReadCase.Column, new FieldType(columnType)).Build();
-        return new CsvRow(schema, [field], options ?? new CsvOptions());
+        return new CsvRow(schema, [field.AsMemory()], options ?? new CsvOptions());
     }
 
     [Fact]
@@ -33,7 +33,7 @@ public sealed class CsvRowContractTests : RowContractTests
     public void MissingField_KeepsTheColumnType(string? field)
     {
         var schema = new SchemaBuilder().AddColumn<int>(ReadCase.Column).Build();
-        var row = new CsvRow(schema, field is null ? [] : [field],
+        var row = new CsvRow(schema, field is null ? [] : [field.AsMemory()],
             new CsvOptions { MissingValuePolicy = MissingValuePolicy.DefaultValue });
 
         Assert.Equal(0f, row.GetValue<float>(ReadCase.Column));
@@ -58,7 +58,7 @@ public sealed class CsvRowContractTests : RowContractTests
     public void MissingField_ErrorPolicy_ThrowsOnlyFromGetValue(string? field)
     {
         var schema = new SchemaBuilder().AddColumn<int>(ReadCase.Column).Build();
-        var row = new CsvRow(schema, field is null ? [] : [field],
+        var row = new CsvRow(schema, field is null ? [] : [field.AsMemory()],
             new CsvOptions { MissingValuePolicy = MissingValuePolicy.Error });
 
         Assert.False(row.TryGetValue<int>(ReadCase.Column, out _));

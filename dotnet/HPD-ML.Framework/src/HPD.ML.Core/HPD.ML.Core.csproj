@@ -18,6 +18,8 @@
     <InternalsVisibleTo Include="HPD.ML.Regression" />
     <InternalsVisibleTo Include="HPD.ML.LightGBM" />
     <InternalsVisibleTo Include="HPD.ML.Clustering" />
+    <InternalsVisibleTo Include="HPD.ML.DataSources" />
+    <InternalsVisibleTo Include="HPD.ML.DataSources.Tests" />
     <InternalsVisibleTo Include="HPD.ML.BinaryClassification" />
   </ItemGroup>
 

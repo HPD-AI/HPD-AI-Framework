@@ -8,6 +8,9 @@ namespace HPD.ML.LightGBM;
 /// </summary>
 public sealed class TreeEnsemble
 {
+    // Made when it is needed, because a model may also be loaded only to look at it.
+    private readonly Lazy<FlatTrees> _flat;
+
     public IReadOnlyList<RegressionTree> Trees { get; }
     public double Bias { get; }
     public int NumberOfClasses { get; }
@@ -19,6 +22,7 @@ public sealed class TreeEnsemble
         Bias = bias;
         NumberOfClasses = numberOfClasses;
         AveragesTrees = averagesTrees;
+        _flat = new(() => new FlatTrees(Trees));
     }
 
     /// <summary>
@@ -29,8 +33,7 @@ public sealed class TreeEnsemble
     {
         // Trees are interleaved: [class0_tree0, class1_tree0, ..., class0_tree1, ...]
         var scores = new double[Math.Max(NumberOfClasses, 1)];
-        for (int i = 0; i < Trees.Count; i++)
-            scores[i % scores.Length] += Trees[i].Predict(features);
+        _flat.Value.AddTo(scores, features);
 
         int iterations = Trees.Count / scores.Length;
         for (int c = 0; c < scores.Length; c++)

@@ -46,6 +46,16 @@ public sealed class InMemoryDataHandle : IDataHandle
     internal Array Column(string name) => _columns.TryGetValue(name, out var column) ? column : throw RowValue.MissingColumn(name);
     internal Row Row(long index) => new(Schema, _columns, index);
 
+    /// <summary>A copy of some rows.</summary>
+    internal InMemoryDataHandle Part(IReadOnlyList<string> names, long from, int count)
+        => new((Schema)Schema, names.ToDictionary(name => name, name =>
+        {
+            var all = Column(name);
+            var part = Array.CreateInstance(all.GetType().GetElementType()!, count);
+            Array.Copy(all, from, part, 0, count);
+            return part;
+        }), count);
+
     /// <summary>Only these columns, with the same arrays.</summary>
     internal InMemoryDataHandle Share(IReadOnlyList<string> names)
         => new((Schema)Schema, names.ToDictionary(name => name, Column), _rowCount);

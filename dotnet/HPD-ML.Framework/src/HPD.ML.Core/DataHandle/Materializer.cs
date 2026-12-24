@@ -8,6 +8,16 @@ internal interface IRowsElsewhere
     IDataHandle Rows { get; }
 }
 
+/// <summary>A handle that can give whole columns faster than row by row.</summary>
+internal interface IColumnSource
+{
+    /// <summary>
+    /// All rows of some columns, with the values that a cursor gives. <paramref name="beforeEachRow"/> may be called by
+    /// several threads at once.
+    /// </summary>
+    InMemoryDataHandle Read(IReadOnlyList<string> names, Action? beforeEachRow);
+}
+
 /// <summary>
 /// The one way to put rows into column arrays. Every value stays exactly what the source gives. Columns that are in
 /// memory already are shared, not copied.
@@ -23,7 +33,7 @@ internal static class Materializer
         => source switch
         {
             InMemoryDataHandle rows => rows.Share(names),
-            ColumnsDataHandle columns => columns.Read(names, beforeEachRow),
+            IColumnSource columns => columns.Read(names, beforeEachRow),
             IRowsElsewhere elsewhere => Read(elsewhere.Rows, names, beforeEachRow),
             _ => ReadRows(source, names, beforeEachRow)
         };

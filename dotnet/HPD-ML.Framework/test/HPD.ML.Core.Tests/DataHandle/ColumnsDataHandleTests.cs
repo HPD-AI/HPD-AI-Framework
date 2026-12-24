@@ -202,4 +202,71 @@ public class ColumnsDataHandleTests
         Assert.False(row.TryGetValue<int>("Id", out _));
         Assert.Throws<KeyNotFoundException>(() => row.GetValue<int>("Id"));
     }
+
+    // ── A cursor over data in memory computes some rows ahead ──
+
+    [Fact]
+    public void ACursor_ComputesOnlyAFewRowsAhead()
+    {
+        int computed = 0;
+        var data = Add(Table(), "New", "Id", row => { Interlocked.Increment(ref computed); return row.GetValue<int>("Id"); });
+        using var cursor = data.GetCursor(["New"]);
+        for (int read = 1; read <= Rows; read++)
+        {
+            Assert.True(cursor.MoveNext());
+            Assert.Equal(read - 1, cursor.Current.GetValue<int>("New"));
+            Assert.InRange(computed, read, Math.Max(64, read * 5 / 4 + 64));
+        }
+        Assert.False(cursor.MoveNext());
+        Assert.Equal(Rows, computed);
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    [InlineData(700)]
+    public void ACursor_GivesTheRowsBeforeTheOneThatFails(int wrong)
+    {
+        var data = Add(Twice(Table()), "New", "Twice", row => row.GetValue<int>("Twice") is var twice && twice >= 2 * wrong
+            ? throw new InvalidOperationException($"row {twice / 2}")
+            : twice);
+        using var cursor = data.GetCursor(["New"]);
+        for (int row = 0; row < wrong; row++)
+        {
+            Assert.True(cursor.MoveNext());
+            Assert.Equal(2 * row, cursor.Current.GetValue<int>("New"));
+        }
+        Assert.Equal($"row {wrong}", Assert.Throws<InvalidOperationException>(() => cursor.MoveNext()).Message);
+    }
+
+    [Fact]
+    public void WhatTheFirstRowSays_HoldsForTheWholePass_AndNotForTheNext()
+    {
+        int starts = 0;
+        var data = new ColumnsDataHandle(Table(),
+            OutputColumn.AddTo(Table().Schema, new Column("First", FieldType.Scalar<int>())),
+            new ComputedColumns<int>(["Id"], () =>
+            {
+                starts++;
+                int? first = null;
+                return row => first ??= row.GetValue<int>("Id");
+            }).Give("First", value => value));
+
+        Assert.All(TestHelpers.CollectIntColumn(data, "First"), value => Assert.Equal(0, value));
+        Assert.All(TestHelpers.CollectIntColumn(data, "First"), value => Assert.Equal(0, value));
+        Assert.Equal(2, starts);
+    }
+
+    [Fact]
+    public void ARowFromACursor_CanBeKept_AndHasAllThatWasAskedFor()
+    {
+        var rows = new List<IRow>();
+        using var cursor = Twice(Table()).GetCursor(["Twice", "Text", "Unknown"]);
+        while (cursor.MoveNext())
+            rows.Add(cursor.Current);
+
+        Assert.Equal(Ids.Select(i => 2 * i), rows.Select(r => r.GetValue<int>("Twice")));
+        Assert.Equal(Texts, rows.Select(r => r.GetValue<string>("Text")));
+        Assert.Throws<KeyNotFoundException>(() => rows[0].GetValue<int>("Unknown"));
+    }
 }
