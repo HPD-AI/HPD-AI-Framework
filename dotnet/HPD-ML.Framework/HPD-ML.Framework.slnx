@@ -32,6 +32,7 @@
   </Folder>
   <Folder Name="/Specialized/">
     <Project Path="src/HPD.ML.Evaluation/HPD.ML.Evaluation.csproj" />
+    <Project Path="src/HPD.ML.Tuning/HPD.ML.Tuning.csproj" />
   </Folder>
   <Folder Name="/Studio/">
     <Project Path="src/HPD.ML.Studio/HPD.ML.Studio.csproj" />
@@ -55,6 +56,7 @@
     <Project Path="test/HPD.ML.DataSources.Tests/HPD.ML.DataSources.Tests.csproj" />
     <Project Path="test/HPD.ML.Serialization.Zip.Tests/HPD.ML.Serialization.Zip.Tests.csproj" />
     <Project Path="test/HPD.ML.Evaluation.Tests/HPD.ML.Evaluation.Tests.csproj" />
+    <Project Path="test/HPD.ML.Tuning.Tests/HPD.ML.Tuning.Tests.csproj" />
     <Project Path="test/HPD.ML.LightGBM.Tests/HPD.ML.LightGBM.Tests.csproj" />
     <Project Path="test/HPD.ML.EndToEnd.Tests/HPD.ML.EndToEnd.Tests.csproj" />
   </Folder>

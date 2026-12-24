@@ -77,6 +77,7 @@ jobs:
             "dotnet/HPD-ML.Framework/src/HPD.ML.Recommendation/HPD.ML.Recommendation.csproj"
             "dotnet/HPD-ML.Framework/src/HPD.ML.DataSources/HPD.ML.DataSources.csproj"
             "dotnet/HPD-ML.Framework/src/HPD.ML.Evaluation/HPD.ML.Evaluation.csproj"
+            "dotnet/HPD-ML.Framework/src/HPD.ML.Tuning/HPD.ML.Tuning.csproj"
             "dotnet/HPD-ML.Framework/src/HPD.ML.Images/HPD.ML.Images.csproj"
             "dotnet/HPD-ML.Framework/src/HPD.ML.LightGBM/HPD.ML.LightGBM.csproj"
             "dotnet/HPD-ML.Framework/src/HPD.ML.Regression/HPD.ML.Regression.csproj"

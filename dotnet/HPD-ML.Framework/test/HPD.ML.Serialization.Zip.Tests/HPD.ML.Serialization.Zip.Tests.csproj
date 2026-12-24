@@ -33,6 +33,7 @@
     <ProjectReference Include="..\..\src\HPD.ML.Text\HPD.ML.Text.csproj" />
     <ProjectReference Include="..\..\src\HPD.ML.DataSources\HPD.ML.DataSources.csproj" />
     <ProjectReference Include="..\..\src\HPD.ML.Evaluation\HPD.ML.Evaluation.csproj" />
+    <ProjectReference Include="..\..\src\HPD.ML.Tuning\HPD.ML.Tuning.csproj" />
   </ItemGroup>
 
 </Project>

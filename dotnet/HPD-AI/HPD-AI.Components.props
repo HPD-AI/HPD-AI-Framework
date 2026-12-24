@@ -617,6 +617,10 @@
       <HpdCandidateRole>runtime-library-candidate</HpdCandidateRole>
       <HpdReviewStatus>unreviewed</HpdReviewStatus>
     </HpdFrameworkComponent>
+    <HpdFrameworkComponent Include="../HPD-ML.Framework/src/HPD.ML.Tuning/HPD.ML.Tuning.csproj">
+      <HpdCandidateRole>runtime-library-candidate</HpdCandidateRole>
+      <HpdReviewStatus>unreviewed</HpdReviewStatus>
+    </HpdFrameworkComponent>
     <HpdFrameworkComponent Include="../HPD-ML.Framework/src/HPD.ML.Transforms/HPD.ML.Transforms.csproj">
       <HpdCandidateRole>runtime-library-candidate</HpdCandidateRole>
       <HpdReviewStatus>unreviewed</HpdReviewStatus>

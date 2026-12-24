@@ -25,6 +25,7 @@
     <InternalsVisibleTo Include="HPD.ML.DataSources.Tests" />
     <InternalsVisibleTo Include="HPD.ML.BinaryClassification" />
     <InternalsVisibleTo Include="HPD.ML.Evaluation" />
+    <InternalsVisibleTo Include="HPD.ML.Tuning" />
   </ItemGroup>
 
   <ItemGroup>
