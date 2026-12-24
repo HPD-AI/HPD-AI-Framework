@@ -22,8 +22,8 @@ internal static class ActsCheck
             var more = await app.Act(new ActType { Find = notes, Text = " and more" });
             var text = (await app.OneAsync("textbox", "Notes"))?.Value;
             app.Check(more.Ok && text == "first line\nsecond line and more", "typing goes on at its end", $"{text}; {AppCheck.Show(more)}");
-            var range = await app.Act(new ActSelectRange { Find = notes, Text = "line", To = new ActRangeEnd { Target = (await app.OneAsync("textbox", "Notes"))?.Ref, Text = "second" } });
-            Console.WriteLine($"  (a range within a text: {AppCheck.Show(range)})");
+            var range = await app.Act(new ActSelectRange { Find = notes, Text = "first", To = new ActRangeEnd { Target = (await app.OneAsync("textbox", "Notes"))?.Ref, Text = "second" } });
+            app.Check(range.Ok && range.Steps[0].Effect == "confirmed", "a range within a text is selected", AppCheck.Show(range));
 
             var named = await app.Act(new ActSetValue { Find = AppCheck.Find("textbox", "Name"), Value = "other.txt" });
             app.Check(!named.Ok && (await app.OneAsync("textbox", "Name"))?.Value == "report.txt", "a file's name is not written as text", $"{(await app.OneAsync("textbox", "Name"))?.Value}; {AppCheck.Show(named)}");
