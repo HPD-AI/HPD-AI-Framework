@@ -13,20 +13,6 @@ public class MetricHelpersTests
     }
 
     [Fact]
-    public void ToBool_FromBool_ReturnsValue()
-    {
-        Assert.True(MetricHelpers.ToBool(MakeRow("x", true), "x"));
-        Assert.False(MetricHelpers.ToBool(MakeRow("x", false), "x"));
-    }
-
-    [Fact]
-    public void ToBool_FromFloat_UsesThreshold()
-    {
-        Assert.True(MetricHelpers.ToBool(MakeRow("x", 0.9f), "x"));
-        Assert.False(MetricHelpers.ToBool(MakeRow("x", 0.1f), "x"));
-    }
-
-    [Fact]
     public void ToDouble_FromFloat_Converts()
     {
         double result = MakeRow("x", 3.14f).GetValue<double>("x");

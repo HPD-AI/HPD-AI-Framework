@@ -2,6 +2,7 @@ namespace HPD.ML.LightGBM;
 
 using System.Runtime.InteropServices;
 using HPD.ML.Abstractions;
+using HPD.ML.Core;
 using HPD.ML.LightGBM.Native;
 
 /// <summary>
@@ -212,12 +213,9 @@ internal static class DatasetBuilder
     private static void CheckYesNo(float[] labels, string labelColumn, bool isTraining)
     {
         if (labels.AsSpan().IndexOfAnyExcept(0, 1) is >= 0 and var wrong)
-            throw new InvalidOperationException(FormattableString.Invariant(
-                $"Row {wrong} of the label '{labelColumn}' is {labels[wrong]}, but a yes/no label is true or false, or 1 or 0. ") +
-                "Convert the column or drop such rows first. For more than two classes use LightGbmMulticlass.");
+            throw YesNo.Wrong(wrong, labelColumn, labels[wrong]);
         if (isTraining && !labels.AsSpan().ContainsAnyExcept(labels[0]))
-            throw new InvalidOperationException(
-                $"Every row of the label '{labelColumn}' is {(labels[0] == 1 ? "yes" : "no")}. There must be rows of both kinds to learn what tells them apart.");
+            throw YesNo.OnlyOneKind(labels[0] == 1, labelColumn);
     }
 
     private static void SetFloatField(SafeDatasetHandle handle, string name, float[] values)

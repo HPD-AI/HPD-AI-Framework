@@ -110,6 +110,20 @@ public class BinaryClassificationMetricsTransformTests
     }
 
     [Fact]
+    public void LabelsAndPredictions_AreOnlyYesOrNo()
+    {
+        static double Accuracy(Array labels, Array predictions) => TestHelper.ReadMetric(new BinaryClassificationMetricsTransform().Apply(TestHelper.Data(
+            ("Label", labels), ("PredictedLabel", predictions), ("Score", new[] { 1f, -1 }), ("Probability", new[] { 0.7f, 0.3f }))), "Accuracy");
+        bool[] right = [true, false];
+
+        Assert.Equal(1, Accuracy(new[] { 1f, 0 }, new[] { 1, 0 }));
+        // -1 once counted as yes, and 0.4 and NaN as no.
+        Assert.StartsWith("Row 1 of 'Label' is -1,", Assert.Throws<InvalidOperationException>(() => Accuracy(new[] { 1, -1 }, right)).Message);
+        Assert.StartsWith("Row 1 of 'Label' is NaN,", Assert.Throws<InvalidOperationException>(() => Accuracy(new[] { 1, float.NaN }, right)).Message);
+        Assert.StartsWith("Row 1 of 'PredictedLabel' is 0.4,", Assert.Throws<InvalidOperationException>(() => Accuracy(right, new[] { 1, 0.4 })).Message);
+    }
+
+    [Fact]
     public void Apply_AllPositiveLabels_HandlesEdgeCase()
     {
         var data = TestHelper.BinaryData(

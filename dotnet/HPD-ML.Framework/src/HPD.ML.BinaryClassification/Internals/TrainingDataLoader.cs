@@ -1,6 +1,8 @@
 namespace HPD.ML.BinaryClassification;
 
+using System.Runtime.InteropServices;
 using HPD.ML.Abstractions;
+using HPD.ML.Core;
 
 /// <summary>
 /// Shared helper for loading training data from IDataHandle into arrays
@@ -19,7 +21,7 @@ internal static class TrainingDataLoader
         while (cursor.MoveNext())
         {
             var row = cursor.Current;
-            labels.Add(Convert.ToBoolean(row.GetValue<object>(labelColumn)));
+            labels.Add(YesNo.Read(row, labels.Count, labelColumn));
 
             if (row.TryGetValue<float[]>(featureColumn, out var vector))
             {
@@ -37,6 +39,7 @@ internal static class TrainingDataLoader
             }
         }
 
+        YesNo.CheckBothKinds(CollectionsMarshal.AsSpan(labels), labelColumn);
         return (features, labels, featureCount);
     }
 }

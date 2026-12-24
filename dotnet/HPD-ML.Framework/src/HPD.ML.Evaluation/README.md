@@ -15,6 +15,8 @@ BinaryMetrics metrics = model.Transform.Apply(test).BinaryMetrics("Left");
 Console.WriteLine($"{metrics.Accuracy} {metrics.AUC}");
 ```
 
+The label is true or false, or 1 or 0. Any other value is an error that names the row.
+
 A model that gives no probability, such as an isolation forest, needs `probabilityColumn: null`. `LogLoss` is then NaN,
 and the other numbers are as usual.
 

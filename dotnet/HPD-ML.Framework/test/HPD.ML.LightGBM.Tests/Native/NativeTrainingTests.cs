@@ -281,7 +281,7 @@ public class NativeTrainingTests
     [InlineData(float.NaN, "NaN")]
     public void YesNoLabelsOtherThan0And1_Throw(float label, string shown)
     {
-        string expected = $"Row 7 of the label 'Label' is {shown}, but a yes/no label is true or false, or 1 or 0.";
+        string expected = $"Row 7 of 'Label' is {shown}, but yes or no is true or false, or 1 or 0.";
         var features = TrainingData.Features(100, 1);
         var wrong = TrainingData.Create(features, x => x == features[7] ? label : TrainingData.Label(LightGbmObjective.Binary, x));
         var learner = ILearner.LightGbmBinaryClassification();

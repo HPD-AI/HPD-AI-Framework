@@ -18,6 +18,7 @@ using HPD.ML.Core;
 /// A missing column, or a probability that is NaN or outside [0, 1], throws
 /// <see cref="InvalidOperationException"/>. No column stands in for another. A model that gives no probability, such
 /// as one that finds odd rows, needs <c>probabilityColumn: null</c>: LogLoss and LogLossReduction are then NaN.
+/// Label and PredictedLabel are true or false, or 1 or 0. Any other value is an error that names the row.
 /// Empty input yields zero for every metric, single-class input yields an AUC of 0.5, and a
 /// precision or recall with a zero denominator is 0.
 /// </remarks>
@@ -99,7 +100,7 @@ public sealed class BinaryClassificationMetricsTransform : ITransform
         using var cursor = input.GetCursor(columns);
         while (cursor.MoveNext())
         {
-            labels.Add(MetricHelpers.ToBool(cursor.Current, _labelColumn));
+            labels.Add(YesNo.Read(cursor.Current, labels.Count, _labelColumn));
             scores.Add(cursor.Current.GetValue<double>(_scoreColumn));
 
             double probability = _probabilityColumn is null ? double.NaN : cursor.Current.GetValue<double>(_probabilityColumn);
@@ -110,7 +111,7 @@ public sealed class BinaryClassificationMetricsTransform : ITransform
 
             predictions.Add(_threshold is { } threshold
                 ? probability >= threshold
-                : MetricHelpers.ToBool(cursor.Current, _predictedLabelColumn));
+                : YesNo.Read(cursor.Current, predictions.Count, _predictedLabelColumn));
         }
 
         int n = labels.Count;

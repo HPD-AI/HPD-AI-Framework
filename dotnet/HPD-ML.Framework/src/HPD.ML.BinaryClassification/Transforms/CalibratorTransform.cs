@@ -58,7 +58,7 @@ public sealed class CalibratorTransform : ITransform, IRequiresColumns
         while (cursor.MoveNext())
         {
             scores.Add(cursor.Current.GetValue<float>("Score"));
-            labels.Add(Convert.ToBoolean(cursor.Current.GetValue<object>(labelColumn)));
+            labels.Add(YesNo.Read(cursor.Current, labels.Count, labelColumn));
         }
 
         int n = scores.Count;

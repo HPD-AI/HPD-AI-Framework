@@ -149,19 +149,6 @@ public class SdcaCorrectnessTests
             -1e-12, tolerance);
     }
 
-    [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public void SingleClass_IsFiniteAndPredictsThatClass(bool label)
-    {
-        var (x, _) = UnitSquare(20, seed: 5);
-        var data = Handle((x, Enumerable.Repeat(label, 20).ToArray()));
-        var model = new SdcaLearner(options: new SdcaOptions { Seed = 3 }).Fit(new LearnerInput(data));
-
-        Assert.All(TestHelper.CollectFloat(model.Transform.Apply(data), "Score"), s => Assert.True(float.IsFinite(s)));
-        Assert.Equal(1.0, TestHelper.Accuracy(model.Transform.Apply(data)));
-    }
-
     [Fact]
     public void LargeFeatureValues_StayFiniteAndOrdered()
     {
