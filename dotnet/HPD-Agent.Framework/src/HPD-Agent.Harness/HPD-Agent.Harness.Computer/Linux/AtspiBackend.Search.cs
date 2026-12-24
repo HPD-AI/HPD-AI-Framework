@@ -50,6 +50,9 @@ public sealed partial class AtspiBackend
     private readonly object _focusGate = new();
     private Task? _focusTracking;
     private (string Bus, string Path)? _lastFocused;
+    /// <summary>What gained focus of late, the latest last: see <see cref="CursorTextAsync"/>.</summary>
+    private readonly Queue<(string Bus, string Path)> _recentlyFocused = new();
+    private const int Recent = 12;
     /// <summary>The descendant a container that manages its own (a sheet, a big list) last said is the active one.</summary>
     private (string Bus, string Path, string Child)? _lastActive;
 
@@ -116,7 +119,38 @@ public sealed partial class AtspiBackend
             if (inner is not { } i || await NodeAsync(node.Identity.Window, i.Bus, i.Path, node.Role.Role, "", null, d, ct).ConfigureAwait(false) is not { } next || next.Identity.Key == node.Identity.Key) break;
             node = next;
         }
-        return node;
+        return node.Role.Role == Role.Document && TrySplit(node.Identity.NativeId, out var app, out _) && await CursorTextAsync(app, d, ct).ConfigureAwait(false) is { } text
+            && await NodeAsync(node.Identity.Window, app, text, Role.Group, "", null, d, ct).ConfigureAwait(false) is { } cursor ? cursor : node;
+    }
+
+    /// <summary>
+    /// The paragraph the cursor is in, where the app says only that its document has the keyboard. LibreOffice's slides do so
+    /// once a panel beside the slide was used: the text is still being edited and takes the keys, but no longer says FOCUSED.
+    /// It does keep its cursor, and the paragraphs without one answer -1. Looked for beside the paragraph that last had focus.
+    /// </summary>
+    private async Task<ObjectPath?> CursorTextAsync(string bus, Deadline d, CancellationToken ct)
+    {
+        const int Most = 100;
+        (string Bus, string Path)[] recent;
+        lock (_focusGate) recent = [.. _recentlyFocused.Reverse().Distinct()];
+        foreach (var (_, last) in recent.Where(e => e.Bus == bus))
+        {
+            var a = new Accessible(_a11y, bus, new ObjectPath(last));
+            if (!await ParagraphAsync(a).ConfigureAwait(false)) continue;
+            var parent = await AtspiCall.Run(a.GetParentAsync, d, ct).ConfigureAwait(false);
+            if (!parent.IsKnown || IsNull(parent.Value)) return null;
+            var children = await AtspiCall.Run(new Accessible(_a11y, bus, parent.Value.Item2).GetChildrenAsync, d, ct).ConfigureAwait(false);
+            if (!children.IsKnown) return null;
+            foreach (var (_, path) in children.Value!.Take(Most).OrderByDescending(c => c.Item2.ToString() == last))
+            {
+                var caret = await AtspiCall.Run(new Text(_a11y, bus, path).GetCaretOffsetAsync, d, ct).ConfigureAwait(false);
+                if (caret is { IsKnown: true, Value: >= 0 } && await ParagraphAsync(new Accessible(_a11y, bus, path)).ConfigureAwait(false)) return path;
+            }
+            return null;
+        }
+        return null;
+
+        async Task<bool> ParagraphAsync(Accessible a) => await AtspiCall.Run(a.GetRoleAsync, d, ct).ConfigureAwait(false) is { IsKnown: true, Value: var role } && AtspiNumbers.RoleName(role) == "PARAGRAPH";
     }
 
     /// <summary>
@@ -210,7 +244,12 @@ public sealed partial class AtspiBackend
                 (Notification<(string Sender, string Path, bool Gained)> n) =>
                 {
                     if (!n.HasValue || !n.Value.Gained || n.Value.Sender.Length == 0) return;
-                    lock (_focusGate) _lastFocused = (n.Value.Sender, n.Value.Path);
+                    lock (_focusGate)
+                    {
+                        _lastFocused = (n.Value.Sender, n.Value.Path);
+                        if (_recentlyFocused.Count == Recent) _recentlyFocused.Dequeue();
+                        _recentlyFocused.Enqueue(_lastFocused.Value);
+                    }
                 },
                 emitOnCapturedContext: false, ObserverFlags.None).AsTask().WaitAsync(deadline.Remaining).ConfigureAwait(false);
 

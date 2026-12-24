@@ -116,6 +116,9 @@ public sealed partial class AtspiBackend
                     var end = target.Start + TextUnits.CodePoints(s.Value!);
                     var (mark, letter) = await FirstLetterAsync(t, f, deadline, cancellationToken).ConfigureAwait(false);
                     var from = letter is { } x ? await FromLeftAsync(f, x, deadline, cancellationToken).ConfigureAwait(false) : null;
+                    var fresh = await FreshLookAsync(t, f, target.Start, mark, deadline, cancellationToken).ConfigureAwait(false);
+                    if (!fresh) from = null;
+                    Dictionary<string, string> Known(Dictionary<string, string> said) => fresh ? said : said.Where(a => !OfParagraph.Contains(a.Key)).ToDictionary();
                     // Of a text that starts at the left; centred, its place says nothing about an indent.
                     IReadOnlyList<string> Look(IReadOnlyList<string> formats) => from is { } px && !formats.Any(l => l is "align center" or "align right") ? [.. formats, TextFormats.FromLeft(px)] : formats;
                     // An empty text has a formatting too: what is typed into it gets that.
@@ -134,14 +137,14 @@ public sealed partial class AtspiBackend
                             stop = Math.Clamp(stop, Math.Min(i + 1, end), end);
                             // Past the text's end the app answers with an empty run: how the last characters look cannot be asked.
                             var past = own.Value.Item2 >= own.Value.Item3;
-                            runs.Add(new TextPiece(i, stop - i, TextUnits.Slice(s.Value!, i - target.Start, stop - i), Format: Look([TextFormats.ListMark(mark), .. past ? [] : TextFormats.Of(AccessibilityPlatform.Atspi, own.Value.Item1)])));
+                            runs.Add(new TextPiece(i, stop - i, TextUnits.Slice(s.Value!, i - target.Start, stop - i), Format: Look([TextFormats.ListMark(mark), .. past ? [] : TextFormats.Of(AccessibilityPlatform.Atspi, Known(own.Value.Item1))])));
                             if (stop == i) break;
                             i = stop;
                             continue;
                         }
                         if (attributes.Count == 0 && i == target.Start) return Evidence<TextAnswer>.Absent("the text has no attributes");
                         stop = Math.Clamp(stop, Math.Min(i + 1, end), end); // an app can answer a run that ends where it starts
-                        runs.Add(new TextPiece(i, stop - i, TextUnits.Slice(s.Value!, i - target.Start, stop - i), Format: Look(TextFormats.Of(AccessibilityPlatform.Atspi, attributes))));
+                        runs.Add(new TextPiece(i, stop - i, TextUnits.Slice(s.Value!, i - target.Start, stop - i), Format: Look(TextFormats.Of(AccessibilityPlatform.Atspi, Known(attributes)))));
                         if (stop == i) break;
                         i = stop;
                     }
@@ -198,6 +201,33 @@ public sealed partial class AtspiBackend
         }
         return (0, first.X);
     }
+
+    /// <summary>The attributes a paragraph has as a whole.</summary>
+    private static readonly HashSet<string> OfParagraph = new(StringComparer.Ordinal)
+        { "justification", "line-height", "indent", "left-margin", "right-margin", "pixels-above-lines", "pixels-below-lines", "writing-mode" };
+
+    /// <summary>
+    /// Has a shape's paragraph forget how it looked. While its text is edited, LibreOffice keeps the last answer for one range of
+    /// letters and one paragraph, also after a change to them, and gives it again to the same question. Asking for another
+    /// paragraph of the shape makes it forget both, asking for another letter only the first. False when what is said of the
+    /// paragraph as a whole can be old: it is the only one, and being edited.
+    /// </summary>
+    private async Task<bool> FreshLookAsync(Text t, AtspiNodeFacts f, int start, int mark, Deadline d, CancellationToken ct)
+    {
+        if (f.NativeRole != "PARAGRAPH" || f.ParentRole is { } known && known != Role.Group) return true;
+        var self = new Accessible(_a11y, f.Bus, f.Path);
+        if (await AtspiCall.Run(self.GetParentAsync, d, ct).ConfigureAwait(false) is { IsKnown: true, Value: var (bus, parent) } && bus == f.Bus
+            && await AtspiCall.Run(new Accessible(_a11y, bus, parent).GetChildrenAsync, d, ct).ConfigureAwait(false) is { IsKnown: true, Value: { } all }
+            && all.FirstOrDefault(c => c.Item2.ToString() != f.Path.ToString()) is { Item1.Length: > 0 } other
+            && await AtspiCall.Run(() => new Text(_a11y, other.Item1, other.Item2).GetAttributeRunAsync(0, true), d, ct).ConfigureAwait(false) is { IsKnown: true }) return true;
+        if (await AtspiCall.Run(t.GetCharacterCountAsync, d, ct).ConfigureAwait(false) is { IsKnown: true, Value: var count } && OtherLetter(start, mark, count) is { } letter)
+            await AtspiCall.Run(() => t.GetAttributeRunAsync(letter, true), d, ct).ConfigureAwait(false);
+        return await AtspiCall.Run(t.GetCaretOffsetAsync, d, ct).ConfigureAwait(false) is not { IsKnown: true, Value: >= 0 };
+    }
+
+    /// <summary>A letter of the text that is neither of the two about to be asked for, or null in a text too short to have one.</summary>
+    internal static int? OtherLetter(int start, int mark, int count) =>
+        new[] { start + 1, start + 2, start - 1, start - 2 }.Where(i => i >= 0 && i < count && i != start + mark).Select(i => (int?)i).FirstOrDefault();
 
     /// <summary>
     /// How far right of its shape's text area a slide's paragraph starts, in pixels as shown; null when at the edge or not in a

@@ -20,6 +20,16 @@ public class ListMarkTests
     public void Told_by_its_place(int x, int y, int w, int h, int nx, int ny, int nw, int nh, bool mark) =>
         AtspiBackend.IsListMark((x, y, w, h), (nx, ny, nw, nh)).Should().Be(mark);
 
+    [Theory] // asked first, it has the app forget what it last said of the letters asked for next
+    [InlineData(0, 0, 245, 1)]
+    [InlineData(0, 1, 245, 2)]     // letter 1 is the first after the bullet
+    [InlineData(244, 0, 245, 243)] // the last one
+    [InlineData(245, 0, 245, 244)] // the cursor after it
+    [InlineData(0, 0, 1, null)]
+    [InlineData(0, 0, 0, null)]
+    public void Another_letter_is_one_the_text_has(int start, int mark, int count, int? other) =>
+        AtspiBackend.OtherLetter(start, mark, count).Should().Be(other);
+
     [Fact]
     public void Adding_a_bullet_reads_as_that_alone()
     {
