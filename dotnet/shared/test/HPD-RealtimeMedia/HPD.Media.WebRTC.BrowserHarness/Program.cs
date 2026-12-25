@@ -134,6 +134,7 @@ if (sipBridge is not null)
 }
 
 WebApplication app = builder.Build();
+Stalls.Watch();
 sipBridge?.Attach(app.Services.GetRequiredService<SipEndpoint>());
 
 // The browser side: the built client, straight from the TypeScript package.
@@ -158,6 +159,7 @@ app.MapPost("/net", (double? loss, int? delayMs, int? kbps, int? seed) =>
     return Results.Json(shaped.Settings, videoJson);
 });
 app.MapGet("/net/status", (string id) => shaped.Status(id) is { } status ? Results.Json(status, videoJson) : Results.NotFound());
+app.MapGet("/stalls", (double from) => Results.Json(Stalls.Since(from), videoJson));
 app.MapOpenApi();
 
 // HPD as offerer, outside the client's scope: the page answers by hand.

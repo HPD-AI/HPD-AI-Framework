@@ -26,6 +26,7 @@ internal sealed class Link(LinkSettings settings, int direction)
     // Chrome's Opus is payload type 111. The RTP header is not encrypted, and silence makes far smaller packets than a beep, so
     // this says when the sound left the browser whatever HPD makes of it: [arrival (Unix ms), RTP timestamp, length].
     private readonly List<double[]> opus = [];
+    private readonly List<double> queueDroppedAt = [];
     private long busyUntil;
     private long order;
     private long offered, offeredBytes, lossDropped, queueDropped, delivered, deliveredBytes;
@@ -79,6 +80,7 @@ internal sealed class Link(LinkSettings settings, int direction)
                 if (start - now > Ticks(LinkSettings.QueueMs / 1000.0))
                 {
                     queueDropped++;
+                    queueDroppedAt.Add(Math.Round((now - origin) / (double)Stopwatch.Frequency, 2));
                     return;
                 }
 
@@ -147,6 +149,7 @@ internal sealed class Link(LinkSettings settings, int direction)
                 offeredBytes,
                 lossDropped,
                 queueDropped,
+                queueDroppedAtSeconds = queueDroppedAt.ToArray(),
                 delivered,
                 deliveredBytes,
                 latestDeliveryMs = Math.Round(latest, 1),

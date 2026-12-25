@@ -246,7 +246,11 @@ jobs:
       - name: Chrome video acceptance (V-S5 design 8)
         if: ${{ !cancelled() }}
         timeout-minutes: 15
-        run: PLAYWRIGHT_DIR="$RUNNER_TEMP/pw" node "$HARNESS/ci/chrome-video.mjs" --channel chrome --out "$RUNNER_TEMP/chrome-video"
+        # On the Mac, at the priority of a program in use: see the script.
+        run: |
+          foreground=(); if [ "$RUNNER_OS" = "macOS" ]; then foreground=("$HARNESS/ci/mac-foreground.sh"); fi
+          export PLAYWRIGHT_DIR="$RUNNER_TEMP/pw"
+          ${foreground[@]+"${foreground[@]}"} node "$HARNESS/ci/chrome-video.mjs" --channel chrome --out "$RUNNER_TEMP/chrome-video"
 
       - name: Upload results
         if: always()

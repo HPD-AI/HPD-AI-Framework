@@ -296,7 +296,7 @@ async function narrowPath() {
           maxKbpsWithoutIpAndUdpHeaders: Math.max(...withoutHeaders) },
         settled.length >= 15 && mean < 500 && link.queueDropped === 0);
       note(`kbpsPerSecond, ${name}`, perSecond.join(' '));
-      note(`relay, ${name}`, { queueDropped: link.queueDropped, offered: link.offered, latestDeliveryMs: link.latestDeliveryMs });
+      note(`relay, ${name}`, { queueDropped: link.queueDropped, queueDroppedAtSeconds: link.queueDroppedAtSeconds, offered: link.offered, latestDeliveryMs: link.latestDeliveryMs });
     }
     const rate = (from, to, type, bytes, header, index) => round((rtp(to, type, 'video', index)[bytes] + (rtp(to, type, 'video', index)[header] ?? 0)
       - rtp(from, type, 'video', index)[bytes] - (rtp(from, type, 'video', index)[header] ?? 0)) * 8 / span / 1000, 1);
@@ -612,6 +612,11 @@ async function run(id, title, path) {
     bar('the path ran', 'no error', { error: String(error.message ?? error).slice(0, 400) }, false);
   }
   clearTimeout(look);
+  // When HPD's process and the relay in it stood still for more than 50 ms: [seconds into the path, ms].
+  if (harness) {
+    const stalls = await (await fetch(`${base}/stalls?from=${started}`)).json().catch(() => null);
+    note('stalls of the HPD process', stalls?.map(([at, ms]) => [round((at - started) / 1000, 1), ms]) ?? null);
+  }
   current.seconds = round((Date.now() - started) / 1000, 0);
   current.load = loadSince(before);
   current.load.busiest = busiest;
