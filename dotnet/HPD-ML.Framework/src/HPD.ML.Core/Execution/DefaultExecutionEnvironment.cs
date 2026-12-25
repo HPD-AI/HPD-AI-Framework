@@ -46,12 +46,8 @@ public sealed class DefaultExecutionEnvironment : IExecutionEnvironment
         ILogger? logger = null,
         int? seed = null)
     {
-        IEventCoordinator? childCoordinator = null;
-        if (_coordinator is not null)
-        {
-            childCoordinator = new EventCoordinator();
-            childCoordinator.SetParent(_coordinator);
-        }
+        // The child is the same owner as this one, so whoever listens here hears it too.
+        var childCoordinator = _coordinator?.CreateChild(EventChildOwnership.InheritOwner);
 
         return new DefaultExecutionEnvironment(
             logger ?? Logger,
