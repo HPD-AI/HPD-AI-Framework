@@ -578,7 +578,9 @@ public sealed partial class AtspiBackend : IAccessibilityBackend, IAccessibility
         double? valueBefore = el.Facts.Implements("Value") ? before.Number.ValueOr(double.NaN) : null;
         // A holder can say FOCUSED while the keyboard is elsewhere (physical-vocabulary.yaml text.field_in): it is always asked again.
         var claims = request.Action == AccessibleAction.Focus && TypingRules.FieldHolders.Contains(el.Role.Role);
-        if (verify is null && !claims && Readback.AlreadyDone(request, route, before) is { } done) return done;
+        // One of several selected is not yet the one selected.
+        var among = ladder.Steps.Any(s => s.ClearsSelection && s.AppliesTo(el.Role.Role, el.Facts)) ? await SelectedAmongAsync(el.Facts, deadline, cancellationToken).ConfigureAwait(false) : null;
+        if (verify is null && !claims && among is null && Readback.AlreadyDone(request, route, before) is { } done) return done;
         if (bar is not null && Math.Clamp(bar.Value + bar.Page, bar.Minimum, bar.Maximum) == bar.Value)
             return new Outcome(Delivery.NotDelivered, ActionEffect.Confirmed, route, [new EvidenceItem("scroll_readback", $"already as far {request.Value} as it goes")]);
         ScrollEdge? edge = null;
@@ -603,6 +605,8 @@ public sealed partial class AtspiBackend : IAccessibilityBackend, IAccessibility
                 && await _places.ToolkitAsync(el.Facts.Bus, deadline, cancellationToken).ConfigureAwait(false) is { } toolkit
                 && (ActRules.SpaceInsteadNativeRoles.Contains(el.Facts.NativeRole) ? ActRules.SpacesInstead(toolkit, named) : ActRules.ClicksInstead(toolkit, named)))
                 return Outcome.Refused(RefusalCode.NeedsClick, route);
+            if (step.ClearsSelection && among is { } block)
+                _ = await ActuateAsync(block.Bus, (c, bus) => new Selection(c, bus, block.Path).ClearSelectionAsync(), deadline, cancellationToken).ConfigureAwait(false);
             var attempt = await TryStepAsync(el, step, stand, bar, edge, request, valueBefore, deadline, cancellationToken).ConfigureAwait(false);
             if (attempt is null) continue; // this rung does not apply to this element
             var (delivered, how) = attempt.Value;
@@ -652,6 +656,11 @@ public sealed partial class AtspiBackend : IAccessibilityBackend, IAccessibility
         var states = await Task.WhenAll(windows.Value.Select(w => AtspiCall.Run(new Accessible(_a11y, w.Item1, w.Item2).GetStateAsync, d, ct))).ConfigureAwait(false);
         return [.. windows.Value.Where((_, i) => states[i].IsKnown && AtspiStates.Of(states[i].Value!) is var s && s.Contains("MODAL") && s.Contains("SHOWING"))];
     }
+
+    /// <summary>The parent, when it has several children selected.</summary>
+    private async Task<(string Bus, ObjectPath Path)?> SelectedAmongAsync(AtspiNodeFacts f, Deadline d, CancellationToken ct) =>
+        await AtspiCall.Run(new Accessible(_a11y, f.Bus, f.Path).GetParentAsync, d, ct).ConfigureAwait(false) is { IsKnown: true, Value: var parent } && !IsNull(parent)
+        && await AtspiCall.Run(new Selection(_a11y, parent.Item1, parent.Item2).GetNSelectedChildrenAsync, d, ct).ConfigureAwait(false) is { IsKnown: true, Value: > 1 } ? parent : null;
 
     /// <summary>Whether the element's parent has this native state and offers this interface, if one is asked for. False when it cannot be read.</summary>
     private async Task<bool> ParentHasAsync(AtspiNodeFacts f, string state, string? offers, Deadline d, CancellationToken ct)

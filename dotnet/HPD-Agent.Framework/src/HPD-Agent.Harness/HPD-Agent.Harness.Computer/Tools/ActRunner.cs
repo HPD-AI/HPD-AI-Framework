@@ -1094,12 +1094,18 @@ internal static class ActRunner
                 if (chose is { Effect: ActionEffect.Confirmed, Delivery: Delivery.NotDelivered })
                 {
                     // Already selected, perhaps inside a larger selection, which arrows with Shift would stretch: an arrow without it ends that one.
-                    var ended = await host.Input.SendAsync(new KeyChordInput([], from.Row > 0 ? Key.Up : Key.Down) { Field = id }, id.Window, host.Settings.Allowed, deadline, CancellationToken.None).ConfigureAwait(false);
-                    if (ended.Delivery != Delivery.DeliveredUnverified) return Ran(ended);
-                    // The key arrives after an accessibility call made now, which would find the cell still selected and do nothing.
-                    var tries = 0;
-                    for (var until = DateTimeOffset.UtcNow + Readback.Window; await SelectedAsync(id).ConfigureAwait(false) is true && DateTimeOffset.UtcNow < until && !deadline.Expired;)
-                        await Task.Delay(Readback.Pause(tries++), CancellationToken.None).ConfigureAwait(false);
+                    // It moves the cell with the keyboard, which can be any of the selection: at the sheet's edge a key does nothing, so the other way next.
+                    foreach (var key in (Key[])[Key.Down, Key.Up])
+                    {
+                        var ended = await host.Input.SendAsync(new KeyChordInput([], key) { Field = id }, id.Window, host.Settings.Allowed, deadline, CancellationToken.None).ConfigureAwait(false);
+                        if (ended.Delivery != Delivery.DeliveredUnverified) return Ran(ended);
+                        // The key arrives after an accessibility call made now, which would find the cell still selected and do nothing.
+                        var tries = 0;
+                        bool? still;
+                        for (var until = DateTimeOffset.UtcNow + Readback.Window; (still = await SelectedAsync(id).ConfigureAwait(false)) is true && DateTimeOffset.UtcNow < until && !deadline.Expired;)
+                            await Task.Delay(Readback.Pause(tries++), CancellationToken.None).ConfigureAwait(false);
+                        if (still is not true) break;
+                    }
                     var again = await LookAlikes.ResolveAsync(host.A11y, id, deadline, CancellationToken.None).ConfigureAwait(false);
                     if (!again.IsKnown) return Ran(Outcome.Refused(RefusalCode.StaleElement, "select"));
                     live = again.Value;

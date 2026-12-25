@@ -702,6 +702,8 @@ internal static class ComputerObserver
         if (failure is not null) return failure;
         var (at, named, wrong) = await PlaceAsync(a11y, element!, request, null, deadline, ct).ConfigureAwait(false);
         if (wrong is not null) return wrong;
+        if (operation == TableOperation.SelectedBlock && await BlockLook.SelectedAsync(a11y, element!, deadline, ct).ConfigureAwait(false) is { } block)
+            return new ObserveResult { Ok = true, Cells = [BlockLook.Name(block.First, block.Last, block.Named)] };
         var cells = await a11y.ReadTableAsync(element!, operation, at, deadline, ct).ConfigureAwait(false);
         return cells.IsKnown
             ? new ObserveResult { Ok = true, Cells = named && operation is TableOperation.VisibleRows or TableOperation.SelectedRows ? AsNamed(cells.Value!) : cells.Value }
@@ -758,7 +760,7 @@ internal static class ComputerObserver
         string? unread = null;
         var blank = new List<int>(); // empty rows since the last one with something in it
         var left = new List<string>();
-        if (request.Formatting && rows * columns > MaxLooks) return ObserveResult.Fail("invalid_argument", $"With formatting a block is at most {MaxLooks} cells.");
+        if (request.Formatting && rows * columns > BlockLook.MaxCells) return ObserveResult.Fail("invalid_argument", $"With formatting a block is at most {BlockLook.MaxCells} cells.");
         if (request.Formatting && !NativeTextRoutes.For(a11y.Platform, TextOperation.ReadFormat).Any()) notes.Add("how cells look cannot be read on this system yet");
         var looks = new List<TextPiece>();
         for (var r = 0; r < rows; r++)
@@ -778,9 +780,9 @@ internal static class ComputerObserver
                 }
                 if (!cell.IsKnown) unread ??= cell.Reason ?? "unknown";
                 cells.Add(cell.IsKnown ? string.Join(' ', cell.Value!) : null);
-                if (request.Formatting && await LookOfAsync(a11y, element!, new TableCellAddress(row0 + r, column0 + c), deadline, ct).ConfigureAwait(false) is { } look
-                    // Of a cell with nothing in it only the fill can be seen.
-                    && (cells[^1] is { Length: > 0 } || look.Any(f => f.StartsWith("highlight", StringComparison.Ordinal))))
+                if (request.Formatting && await BlockLook.OfCellAsync(a11y, element!, new TableCellAddress(row0 + r, column0 + c), deadline, ct).ConfigureAwait(false) is { Look: var look }
+                    // Of a cell with nothing in it only the fill and the lines can be seen.
+                    && (cells[^1] is { Length: > 0 } || look.Any(f => TextFormats.ShowsWhenEmpty(f) && f != "borders none")))
                     looks.Add(new TextPiece(0, 1, $"{CellNames.Say(new(row0 + r, column0 + c), named)}{(cells[^1] is { Length: > 0 } said ? $" \"{said}\"" : "")}", Format: look));
             }
             if (r >= rows) break;
@@ -817,19 +819,6 @@ internal static class ComputerObserver
 
     /// <summary>The longest run of empty rows between others that is shown row by row.</summary>
     private const int EmptyRowsShown = 3;
-
-    /// <summary>Cells whose look one read tells at most: each is several reads.</summary>
-    private const int MaxLooks = 200;
-
-    private static async Task<IReadOnlyList<string>?> LookOfAsync(IAccessibilityBackend a11y, LiveElement table, TableCellAddress at, Deadline deadline, CancellationToken ct)
-    {
-        if (!NativeTextRoutes.For(a11y.Platform, TextOperation.ReadFormat).Any()) return null;
-        if (await a11y.CellAsync(table, at, deadline, ct).ConfigureAwait(false) is not { IsKnown: true, Value: { } cell }) return null;
-        if (await a11y.ResolveAsync(cell.Identity, deadline, ct).ConfigureAwait(false) is not { IsKnown: true, Value: { } live }) return null;
-        var length = await a11y.TextAsync(live, TextOperation.Length, default, deadline, ct).ConfigureAwait(false);
-        var run = await a11y.TextAsync(live, TextOperation.ReadFormat, new TextTarget(0, length.IsKnown ? Math.Min(1, length.Value!.Length) : 0), deadline, ct).ConfigureAwait(false);
-        return run is { IsKnown: true, Value.Pieces: [var first, ..] } ? first.Format : null;
-    }
 
     /// <summary>
     /// A wait that only reads: no input lock, safe to replay. Its own budget is the wait's timeout, not ObserveTimeout. A

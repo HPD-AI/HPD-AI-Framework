@@ -29,7 +29,7 @@ public sealed record NowView
 /// <summary>Reads a <see cref="NowView"/>: a few short reads of the focused element.</summary>
 internal static class NowReader
 {
-    private const int Around = 30, MaxItems = 5, MaxNeighbours = 20;
+    private const int Around = 30, MaxItems = 5, MaxNeighbours = 20, MaxTables = 3;
 
     public static async Task<NowView?> ReadAsync(IAccessibilityBackend a11y, ObserveState state, Deadline deadline, CancellationToken ct, Func<WindowId, bool>? may = null, Evidence<ObservedNode>? on = null)
     {
@@ -41,6 +41,7 @@ internal static class NowReader
         var whole = state.Told.Whole(refs.Window(node.Identity.Window));
         if (Holds(node) && await LookAlikes.ResolveAsync(a11y, node.Identity, deadline, ct).ConfigureAwait(false) is { IsKnown: true } live)
             now = await TextAsync(a11y, live.Value!, node, whole, deadline, ct).ConfigureAwait(false);
+        if (node.Role.Role is Role.Cell or Role.Table or Role.Grid) now = await BlockAsync(a11y, now, node, whole, refs, deadline, ct).ConfigureAwait(false);
         var states = view.States.Where(s => s is "selected" or "checked" or "unchecked" or "pressed" or "expanded" or "collapsed" or "readonly" or "invalid").ToList();
         // The words of a text are in what is selected or around the cursor.
         var value = now.Cursor is null && now.Selected is null && view.Value is { Length: > 0 } v && v != view.Name ? $" = \"{ComputerObserver.Clip(v)}\""
@@ -51,6 +52,27 @@ internal static class NowReader
             Focus = $"{view.Ref} {view.Role}{(view.Name is { } name ? $" \"{ComputerObserver.Clip(name)}\"" : "")}{(states.Count > 0 ? $" [{string.Join(", ", states)}]" : "")}{value}",
             Selected = now.Selected ?? Items(node, whole, refs),
         };
+    }
+
+    /// <summary>With a block of cells selected: which, and what its cells look like, instead of the look of the one with the keyboard.</summary>
+    private static async Task<NowView> BlockAsync(IAccessibilityBackend a11y, NowView now, ObservedNode node, TreeBaseline? whole, RefTable refs, Deadline deadline, CancellationToken ct)
+    {
+        foreach (var table in whole?.Elements.Values.Where(e => e.Role is "table" or "grid" && !e.States.Contains("hidden")).Take(MaxTables) ?? [])
+        {
+            if (await a11y.ResolveAsync(table.Identity, deadline, ct).ConfigureAwait(false) is not { IsKnown: true, Value: { } live }) continue;
+            if (await BlockLook.SelectedAsync(a11y, live, deadline, ct).ConfigureAwait(false) is not { } block) continue;
+            // Another table's selection stays while this cell has the keyboard.
+            if (node.Role.Role == Role.Cell && CellNames.TryParse(node.Name.ValueOr(null!), out var at)
+                && (at.Row < block.First.Row || at.Row > block.Last.Row || at.Column < block.First.Column || at.Column > block.Last.Column)) continue;
+            var cells = (long)(block.Last.Row - block.First.Row + 1) * (block.Last.Column - block.First.Column + 1);
+            var look = cells > BlockLook.MaxCells ? null : await BlockLook.ReadAsync(a11y, live, block.First, block.Last, block.Named, deadline, ct).ConfigureAwait(false);
+            return now with
+            {
+                Selected = $"cells {BlockLook.Name(block.First, block.Last, block.Named)} of {refs.Element(table.Identity)}",
+                Format = look ?? (now.Format is { } one ? $"{one} (the cell with the focus only)" : null),
+            };
+        }
+        return now;
     }
 
     private static bool Holds(ObservedNode n) => n.Role.Role is Role.TextBox or Role.ComboBox or Role.SpinButton or Role.Document or Role.Paragraph or Role.Heading or Role.Cell && !n.States.Present.Contains(State.Secure);

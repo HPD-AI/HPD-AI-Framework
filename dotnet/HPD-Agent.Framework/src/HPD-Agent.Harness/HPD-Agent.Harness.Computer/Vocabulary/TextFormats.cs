@@ -40,6 +40,35 @@ public static class TextFormats
 
     private const string FromLeftToken = "text_from_left";
 
+    /// <summary>
+    /// The lines around a cell (spec <c>tables.borders</c>), sides alike together: <c>borders left right 0.05pt / top 0.75pt</c>,
+    /// or <c>borders none</c>. Null when the attributes say nothing of lines.
+    /// </summary>
+    internal static string? Borders(IReadOnlyDictionary<string, string> attributes)
+    {
+        ArgumentNullException.ThrowIfNull(attributes);
+        if (!AtspiCellBorders.Sides.Any(s => attributes.ContainsKey(s.Attribute))) return null;
+        var lines = AtspiCellBorders.Sides.Select(s => (s.Side, Line: Line(attributes.GetValueOrDefault(s.Attribute) ?? ""))).Where(s => s.Line is not null)
+            .GroupBy(s => s.Line, StringComparer.Ordinal).Select(g => $"{string.Join(' ', g.Select(s => s.Side))} {g.Key}").ToList();
+        return $"{BordersToken} {(lines.Count == 0 ? "none" : string.Join(" / ", lines))}";
+
+        static string? Line(string value)
+        {
+            var parts = value.Split(',', StringSplitOptions.RemoveEmptyEntries).Select(p => p.Split('=', 2)).Where(p => p.Length == 2).ToDictionary(p => p[0].Trim(), p => p[1].Trim(), StringComparer.Ordinal);
+            double Of(string key) => parts.TryGetValue(key, out var said) && double.TryParse(said, NumberStyles.Float, CultureInfo.InvariantCulture, out var n) ? n : 0;
+            var (outer, inner) = (Of(AtspiCellBorders.Width), Of(AtspiCellBorders.Inner));
+            if (outer + inner <= 0) return null;
+            var points = Math.Max(0.05, Math.Round((outer + inner) * 72 / 2540 * 20) / 20); // the steps apps offer
+            var color = (int)Of(AtspiCellBorders.Color) & 0xffffff;
+            return string.Create(CultureInfo.InvariantCulture, $"{points:0.##}pt{(inner > 0 ? " double" : "")}{(color != 0 ? $" #{color:x6}" : "")}");
+        }
+    }
+
+    private const string BordersToken = "borders", HighlightToken = "highlight";
+
+    /// <summary>Whether a format is seen of a cell or text with nothing in it.</summary>
+    internal static bool ShowsWhenEmpty(string format) => Kind(format) is BordersToken or HighlightToken;
+
     private static string Kind(string format) => format.IndexOf(' ', StringComparison.Ordinal) is var i and > 0 ? format[..i] : format;
 
     private static bool Holds(TextFormatRule rule, string value)

@@ -123,7 +123,9 @@ public sealed partial class AtspiBackend
                     if (!fresh || blank) from = null;
                     Dictionary<string, string> Known(Dictionary<string, string> said) => fresh ? said : said.Where(a => !OfParagraph.Contains(a.Key)).ToDictionary();
                     // Of a text that starts at the left; centred, its place says nothing about an indent.
-                    IReadOnlyList<string> Look(IReadOnlyList<string> formats) => [.. list is null ? (string[])[] : [list], .. formats,
+                    var borders = f.NativeRole == "TABLE_CELL" && await f.AttributesAsync(_a11y, deadline, cancellationToken).ConfigureAwait(false) is { IsKnown: true, Value: { } cell }
+                        ? TextFormats.Borders(cell) : null;
+                    IReadOnlyList<string> Look(IReadOnlyList<string> formats) => [.. list is null ? (string[])[] : [list], .. formats, .. borders is null ? (string[])[] : [borders],
                         .. from is { } px && !formats.Any(l => l is "align center" or "align right") ? (string[])[TextFormats.FromLeft(px)] : []];
                     // An empty text has a formatting too: what is typed into it gets that.
                     for (var i = target.Start; i < end || (i == target.Start && target.Length == 0);)

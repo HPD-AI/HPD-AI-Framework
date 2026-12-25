@@ -21,14 +21,15 @@ public static class TableReader
             return Evidence<IReadOnlyList<string>>.Absent($"{token}: row and column are 0-based");
         var routes = NativeTableRoutes.For(platform, operation).ToList();
         if (routes.Count == 0) return Evidence<IReadOnlyList<string>>.Absent($"{token} is not exposed on {platform}");
-        string? unknown = null;
+        string? unknown = null, absent = null;
         foreach (var route in routes)
         {
             var e = await step(route).ConfigureAwait(false);
             if (e.IsKnown) return e;
             if (e.IsUnknown) unknown ??= e.Reason ?? "unreadable";
+            else absent ??= e.Reason;
         }
-        return unknown is not null ? Evidence<IReadOnlyList<string>>.Unknown(unknown) : Evidence<IReadOnlyList<string>>.Absent($"{token}: no step answered");
+        return unknown is not null ? Evidence<IReadOnlyList<string>>.Unknown(unknown) : Evidence<IReadOnlyList<string>>.Absent($"{token}: {absent ?? "no step answered"}");
     }
 
     /// <summary>

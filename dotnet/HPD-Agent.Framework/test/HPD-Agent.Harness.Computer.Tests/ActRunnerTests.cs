@@ -1116,6 +1116,21 @@ public sealed class ActRunnerTests
         desk.Sent.Should().Equal("shift+upx3");
     }
 
+    [Theory]
+    [InlineData(0, "keys:down")] // from row 0 no key goes up
+    [InlineData(Desk.Grid.LastRow, "keys:down,keys:up")]
+    public async Task A_block_inside_the_selected_one_is_selected_anew(int keyboardRow, string ended)
+    {
+        var (desk, host) = await StartAsync();
+        var (first, last) = keyboardRow == 0 ? (0, 9) : (keyboardRow, keyboardRow - 9);
+        desk.Sheet = new() { Start = (first, 0), End = (last, 4) };
+        var (from, to) = (Math.Min(first, last) + 2, Math.Min(first, last) + 3);
+        var r = await Run(host, null, "w1", Block(from, 0, to, 1));
+        r.Ok.Should().BeTrue(r.Error?.Message);
+        (desk.Sheet.Start, desk.Sheet.End).Should().Be(((from, 0), (to, 1)));
+        string.Join(',', desk.Sent.Where(s => s.StartsWith("keys:", StringComparison.Ordinal)).Select(s => s.Split('@')[0])).Should().Be(ended);
+    }
+
     [Fact]
     public async Task A_spreadsheets_cells_go_by_their_own_names_and_no_others()
     {
@@ -1327,6 +1342,8 @@ public sealed class ActRunnerTests
             if (request.Action == AccessibleAction.Focus && Ignoring.Contains(id)) return new(new Outcome(Delivery.DeliveredUnverified, ActionEffect.SuspectedNoop, "fake.focus", []));
             Performed.Add($"{id}:{token}");
             OnPerform?.Invoke();
+            if (Sheet is { Mute: false } held && held.Start != held.End && request.Action == AccessibleAction.Select && id.Split(':') is ["at", var hr, var hc] && held.Holds(int.Parse(hr), int.Parse(hc)))
+                return new(new Outcome(Delivery.NotDelivered, ActionEffect.Confirmed, "fake.select", [new("state_readback", "already selected")]));
             if (Sheet is { } grid && request.Action == AccessibleAction.Select && id.Split(':') is ["at", var r, var c]) grid.Start = grid.End = (int.Parse(r), int.Parse(c));
             // Focus follows a focus action and a press, as it does in an app.
             if (request.Action is AccessibleAction.Focus or AccessibleAction.Press) Focus = Of(element.Identity.Window).FirstOrDefault(n => n.Identity.NativeId == id) ?? Focus;
@@ -1387,6 +1404,11 @@ public sealed class ActRunnerTests
                     var by = k.Taps + (sheet.HiddenRow ? 1 : 0);
                     sheet.End = k.Key switch { Key.Down => (sheet.End.Row + by, sheet.End.Column), Key.Up => (sheet.End.Row - by, sheet.End.Column), Key.Right => (sheet.End.Row, sheet.End.Column + by), _ => (sheet.End.Row, sheet.End.Column - by) };
                     break;
+                case KeyChordInput { Modifiers.Count: 0, Key: Key.Up or Key.Down } k when Sheet is { } sheet:
+                    Sent.Add($"keys:{KeyInfo.Token(k.Key)}@{k.Field?.NativeId}");
+                    var row = Math.Clamp(sheet.Start.Row + (k.Key == Key.Down ? 1 : -1), 0, Grid.LastRow);
+                    if (row != sheet.Start.Row) sheet.Start = sheet.End = (row, sheet.Start.Column);
+                    break;
                 case KeyChordInput k:
                     Sent.Add($"keys:{KeyInfo.Token(k.Key)}@{k.Field?.NativeId}");
                     OnKey?.Invoke(KeyInfo.Token(k.Key));
@@ -1444,9 +1466,12 @@ public sealed class ActRunnerTests
             public bool Mute;
             /// <summary>The cells call themselves A1, B2.</summary>
             public bool Named;
+            public const int LastRow = 99;
+            public bool Holds(int row, int column) =>
+                row >= Math.Min(Start.Row, End.Row) && row <= Math.Max(Start.Row, End.Row) && column >= Math.Min(Start.Column, End.Column) && column <= Math.Max(Start.Column, End.Column);
             public ObservedNode Cell(int row, int column)
             {
-                var on = row >= Math.Min(Start.Row, End.Row) && row <= Math.Max(Start.Row, End.Row) && column >= Math.Min(Start.Column, End.Column) && column <= Math.Max(Start.Column, End.Column);
+                var on = Holds(row, column);
                 return Node(0, null, 0, Role.Cell, Named ? CellNames.Of(new(row, column)) : "") with
                 {
                     Identity = new ElementIdentity(Main, $"at:{row}:{column}", new Dictionary<string, string>()),

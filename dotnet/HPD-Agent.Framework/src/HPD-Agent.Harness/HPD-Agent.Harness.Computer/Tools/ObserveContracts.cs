@@ -64,7 +64,7 @@ public sealed record ObserveText(
 [AIFunctionAction("table")]
 public sealed record ObserveTable(
     [property: Description("Element ref of a table or grid.")] string Ref,
-    [property: Description("cells (the text of a block of cells), cell_at, column_headers, row_headers, visible_rows or selected_rows (row numbers only).")] string Operation,
+    [property: Description("cells (the text of a block of cells), cell_at, column_headers, row_headers, visible_rows, selected_rows or selected_block (row numbers only).")] string Operation,
     [property: Description("The cell for cell_at, the block's first for cells: its own name in a spreadsheet, e.g. \"A12\"; in any other table \"row,column\" from 0, e.g. \"3,1\".")] string? At = null,
     [property: Description("Rows in the block, for cells: 1 to 100, default 20.")] int? Rows = null,
     [property: Description("Columns in the block, for cells: 1 to 50, default 10. At most 1000 cells in all.")] int? Columns = null,

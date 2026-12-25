@@ -47,7 +47,7 @@ internal static class Frames
 {
     public const int MaxFrame = 64 * 1024 * 1024;
     /// <summary>Both sides must have the same. Raise it with any change to the layout or to an enum that is sent (WireContractTests).</summary>
-    public const uint Version = 22;
+    public const uint Version = 23;
 
     /// <summary>The bytes before the payload, which a <see cref="WireOut"/> leaves free at its start.</summary>
     public const int Head = 4 + 1 + 4 + 2;

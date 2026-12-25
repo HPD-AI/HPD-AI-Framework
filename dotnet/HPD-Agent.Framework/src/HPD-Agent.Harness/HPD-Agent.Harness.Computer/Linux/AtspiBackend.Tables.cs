@@ -9,7 +9,7 @@ public sealed partial class AtspiBackend
     /// <summary>Table steps this backend runs; a unit test checks the generated routes against it.</summary>
     internal static readonly HashSet<string> HandledTableCalls = new(StringComparer.Ordinal)
     {
-        "Table.GetAccessibleAt", "Table.GetColumnHeader", "Table.GetRowHeader", "Table.GetSelectedRows", "Component.GetAccessibleAtPoint",
+        "Table.GetAccessibleAt", "Table.GetColumnHeader", "Table.GetRowHeader", "Table.GetSelectedRows", "Selection.GetSelectedChild", "Component.GetAccessibleAtPoint",
     };
 
     public ValueTask<Evidence<IReadOnlyList<string>>> ReadTableAsync(LiveElement table, TableOperation operation, TableCellAddress cell, Deadline deadline, CancellationToken cancellationToken = default)
@@ -72,6 +72,34 @@ public sealed partial class AtspiBackend
                 case "GetSelectedRows":
                     return (await AtspiCall.Run(t.GetSelectedRowsAsync, deadline, cancellationToken).ConfigureAwait(false))
                         .Map(rows => (IReadOnlyList<string>)rows.Order().Select(r => PropertyFormat.Integer(r)).ToArray());
+                case "GetSelectedChild":
+                {
+                    if (!el.Facts.Implements("Selection")) return Evidence<IReadOnlyList<string>>.Absent("not a Selection");
+                    var selection = new Selection(_a11y, bus, path);
+                    var n = await AtspiCall.Run(selection.GetNSelectedChildrenAsync, deadline, cancellationToken).ConfigureAwait(false);
+                    if (!n.IsKnown) return Fail(n);
+                    if (n.Value < 2) return Evidence<IReadOnlyList<string>>.Absent("no block of cells is selected");
+                    if (await PlaceAsync(0).ConfigureAwait(false) is not { } first || await PlaceAsync(n.Value - 1).ConfigureAwait(false) is not { } last)
+                        return Evidence<IReadOnlyList<string>>.Unknown("the selected cells do not say where they are");
+                    // Cells here and there have corners too, but fewer cells than the block between them.
+                    if (last.Row < first.Row || last.Column < first.Column || (long)(last.Row - first.Row + 1) * (last.Column - first.Column + 1) != n.Value)
+                        return Evidence<IReadOnlyList<string>>.Absent("the selected cells are no single block");
+                    return Evidence<IReadOnlyList<string>>.Known([.. new[] { first.Row, first.Column, last.Row, last.Column }.Select(i => PropertyFormat.Integer(i))]);
+
+                    async Task<TableCellAddress?> PlaceAsync(int i)
+                    {
+                        var child = await AtspiCall.Run(() => selection.GetSelectedChildAsync(i), deadline, cancellationToken).ConfigureAwait(false);
+                        if (!child.IsKnown || IsNull(child.Value)) return null;
+                        var acc = new Accessible(_a11y, child.Value.Item1, child.Value.Item2);
+                        // A sheet's cells say it in their name; their index is past what a whole number holds.
+                        if (await AtspiCall.Run(acc.GetNameAsync, deadline, cancellationToken).ConfigureAwait(false) is { IsKnown: true } name && CellNames.TryParse(name.Value, out var at)) return at;
+                        var index = await AtspiCall.Run(acc.GetIndexInParentAsync, deadline, cancellationToken).ConfigureAwait(false);
+                        if (!index.IsKnown || index.Value < 0) return null;
+                        var row = await AtspiCall.Run(() => t.GetRowAtIndexAsync(index.Value), deadline, cancellationToken).ConfigureAwait(false);
+                        var column = await AtspiCall.Run(() => t.GetColumnAtIndexAsync(index.Value), deadline, cancellationToken).ConfigureAwait(false);
+                        return row is { IsKnown: true, Value: >= 0 } && column is { IsKnown: true, Value: >= 0 } ? new(row.Value, column.Value) : null;
+                    }
+                }
                 default:
                     return Evidence<IReadOnlyList<string>>.Unknown($"{call} not handled");
             }

@@ -551,6 +551,12 @@ internal sealed partial class Generator(string schemaDir, string header)
         b.AppendLine("    ];\n");
         b.AppendLine("    public static IEnumerable<TableRoute> For(AccessibilityPlatform platform, TableOperation operation) =>");
         b.AppendLine("        All.Where(r => r.Platform == platform && r.Operation == operation);\n}");
+        var borders = _a11y.Map("tables")!.Map("borders")?.Map("atspi") ?? throw new InvalidOperationException("tables.borders.atspi is required.");
+        string Border(string key) => Q(borders.Str(key) ?? throw new InvalidOperationException($"tables.borders.atspi.{key} is required."));
+        b.AppendLine("\n/// <summary>The attributes of a cell that say what lines are around it (spec <c>tables.borders</c>).</summary>");
+        b.AppendLine("internal static class AtspiCellBorders\n{");
+        b.Append("    public static readonly (string Side, string Attribute)[] Sides = [").Append(string.Join(", ", new[] { "left", "right", "top", "bottom" }.Select(s => $"({Q(s)}, {Border(s)})"))).AppendLine("];");
+        b.Append("    public const string Width = ").Append(Border("width")).Append(", Inner = ").Append(Border("inner")).Append(", Color = ").Append(Border("color")).AppendLine(";\n}");
         return b.ToString();
     }
 
@@ -786,7 +792,8 @@ internal sealed partial class Generator(string schemaDir, string header)
         var toolkit = s.Str("parent_toolkit") is { } tk ? ", ParentToolkit: " + Q(tk) : "";
         var readsBack = s.Str("reads_back") is { } rb ? ", ReadsBack: State." + Pascal(rb) : "";
         var parentState = s.Str("parent_state") is { } ps ? ", ParentState: " + Q(ps) + (s.Str("parent_offers") is { } po ? ", ParentOffers: " + Q(po) : "") : "";
-        return $"new({Q(mech)}, {Q(target)}, {(s.Str("call") is { } call ? Q(call) : "null")}, {Arr(args)}, {(s.Flag("verify") ? "true" : "false")}, {(child is null ? "null" : Q(child))}, {onlyRole}, {onlyNative}, {when}{owner}{repeat}{focus}{toolkit}{parentState}{readsBack})";
+        var clears = s.Flag("clears_selection") ? ", ClearsSelection: true" : "";
+        return $"new({Q(mech)}, {Q(target)}, {(s.Str("call") is { } call ? Q(call) : "null")}, {Arr(args)}, {(s.Flag("verify") ? "true" : "false")}, {(child is null ? "null" : Q(child))}, {onlyRole}, {onlyNative}, {when}{owner}{repeat}{focus}{toolkit}{parentState}{readsBack}{clears})";
     }
 
     private string AtspiNumbers()

@@ -15,7 +15,9 @@ public class TableTests
     [Fact]
     public void Every_operation_has_steps_on_every_os()
     {
-        foreach (var op in TableOperationInfo.All)
+        // What it is read for, the look of its cells, only AT-SPI tells.
+        NativeTableRoutes.All.Where(r => r.Operation == TableOperation.SelectedBlock).Select(r => r.Platform).Should().Equal(AccessibilityPlatform.Atspi);
+        foreach (var op in TableOperationInfo.All.Where(o => o != TableOperation.SelectedBlock))
             foreach (var os in new[] { AccessibilityPlatform.Uia, AccessibilityPlatform.Atspi, AccessibilityPlatform.Ax })
                 NativeTableRoutes.For(os, op).Should().NotBeEmpty($"{TableOperationInfo.Token(op)} on {os}");
         TableOperationInfo.Returns(TableOperation.CellAt).Should().Be(TableResult.Text);

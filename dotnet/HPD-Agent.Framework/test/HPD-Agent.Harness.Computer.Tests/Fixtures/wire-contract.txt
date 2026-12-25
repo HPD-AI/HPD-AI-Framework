@@ -1,4 +1,4 @@
-version = 22
+version = 23
 AccessibilityPlatform.Uia = 0
 AccessibilityPlatform.Atspi = 1
 AccessibilityPlatform.Ax = 2
@@ -389,6 +389,7 @@ TableOperation.ColumnHeaders = 1
 TableOperation.RowHeaders = 2
 TableOperation.VisibleRows = 3
 TableOperation.SelectedRows = 4
+TableOperation.SelectedBlock = 5
 TextOperation.Length = 0
 TextOperation.ReadRange = 1
 TextOperation.ReadSelection = 2

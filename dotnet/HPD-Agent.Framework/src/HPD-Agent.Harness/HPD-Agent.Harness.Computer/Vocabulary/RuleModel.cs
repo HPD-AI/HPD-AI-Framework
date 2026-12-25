@@ -109,7 +109,8 @@ internal sealed record StepRepeat(int EveryMs, int ForMs);
 /// <param name="ParentState">AT-SPI: the step applies only to an element whose parent has this native state (spec <c>parent_state</c>).</param>
 /// <param name="ParentOffers">AT-SPI: with <paramref name="ParentState"/>, the interface the parent must also offer (spec <c>parent_offers</c>).</param>
 /// <param name="ReadsBack">The state that proves this step, where it is not the action's own (spec <c>reads_back</c>).</param>
-internal sealed record ActionStep(string Mechanism, string Target, string? Call, string[] Arguments, bool Unproven, string? Child = null, Role? OnlyRole = null, string? OnlyNativeRole = null, NativeCondition[]? When = null, Role? Owner = null, StepRepeat? Repeat = null, bool FocusFirstInPage = false, string? ParentToolkit = null, string? ParentState = null, string? ParentOffers = null, State? ReadsBack = null)
+/// <param name="ClearsSelection">AT-SPI: what the parent has selected is cleared first, as this step alone would leave it (spec <c>clears_selection</c>).</param>
+internal sealed record ActionStep(string Mechanism, string Target, string? Call, string[] Arguments, bool Unproven, string? Child = null, Role? OnlyRole = null, string? OnlyNativeRole = null, NativeCondition[]? When = null, Role? Owner = null, StepRepeat? Repeat = null, bool FocusFirstInPage = false, string? ParentToolkit = null, string? ParentState = null, string? ParentOffers = null, State? ReadsBack = null, bool ClearsSelection = false)
 {
     /// <summary>
     /// Whether the step's limits and preconditions allow it on this element. A precondition that cannot be
