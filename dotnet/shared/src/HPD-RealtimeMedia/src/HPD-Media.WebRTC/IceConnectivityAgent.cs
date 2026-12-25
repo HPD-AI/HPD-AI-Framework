@@ -1169,11 +1169,11 @@ internal sealed class IceConnectivityAgent
     /// Reads the TCP connection of the path still in use (a restart while an ICE-TCP pair is selected) and hands it all:
     /// the new generation's checks run on new connections, and the old one carries the old pair's media and consent.
     /// </summary>
-    private static async Task ReceivePreviousTcpAsync(IceSelectedPairPath previous, IceTcpConnection connection, CancellationToken cancellationToken)
+    internal static async Task ReceivePreviousTcpAsync(IceSelectedPairPath previous, IceTcpConnection connection, CancellationToken cancellationToken)
     {
         await Task.Yield();
         byte[] buffer = new byte[2048];
-        while (!cancellationToken.IsCancellationRequested)
+        while (true)
         {
             int received;
             try
@@ -1182,6 +1182,8 @@ internal sealed class IceConnectivityAgent
             }
             catch (OperationCanceledException)
             {
+                // Thrown only once nothing is queued: what arrived before the run ended is still handed over, since the
+                // path of the new pair never reads this connection.
                 return;
             }
 
