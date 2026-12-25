@@ -90,7 +90,7 @@ public sealed partial record ComputerHarnessConfig
 /// model: one result shape each, refs that last for the session, and evidence kept on every value.
 /// </remarks>
 [ToolHarnessAgentResource(typeof(ComputerDesktops))]
-[Collapse("Contains tools for seeing and driving the apps on the sandbox's desktop.", SystemPrompt = ComputerToolHarnessPrompts.SystemPrompt)]
+[Collapse("Contains tools for seeing and driving the apps on the sandbox's desktop.", SystemPrompt = ComputerToolHarnessPrompts.SystemPrompt, Middlewares = [typeof(ComputerViewMiddleware)])]
 public partial class ComputerToolHarness
 {
     private readonly IConfig<ComputerHarnessConfig> _config;
@@ -136,7 +136,7 @@ public partial class ComputerToolHarness
     [AIFunction(InvocationModePolicy = AgentInvocationModePolicy.SynchronousOnly)]
     [Description(
         "Acts on the desktop's apps: 1 to 64 steps run in order, each read back to prove what it did. Steps aim at " +
-        "elements by ref (target: \"e12\" from Observe) or by a live query (find: role, name, text, state, nth), which " +
+        "elements by ref (target: \"e12\") or by a live query (find: role, name, text, state, nth), which " +
         "waits up to 3 s for the element to appear. Prefer element steps (press, check, select, setValue, type with a " +
         "target) over keys: they need no focus. keys and type without a target go to the focused element and are " +
         "refused when focus is not shown to be in the batch's window. Put a wait after a step that opens or changes " +
@@ -147,7 +147,7 @@ public partial class ComputerToolHarness
         "changed right after the step: read changes to see whether it did what you wanted, and do not repeat it if so. " +
         "changes shows what changed anywhere in the windows touched, formatting how text looks now, and the whole content of a window that opened (a dialog): its refs can be " +
         "used at once. now says how things stand once the batch is done, changed or not: what has the keyboard, what is " +
-        "selected or the words around the cursor (|), and what the text there looks like. Read those before observing again. " +
+        "selected or the words around the cursor (|), and what the text there looks like. Read those before looking again. " +
         "click, drag, hover and scrollAt aim at a ref like every step; no picture is needed. A table's row is selected with select on one of its cells.")]
     public async Task<ActResult> Act(
         [Description("The window to start in and the steps.")] ActRequest request,
@@ -157,6 +157,7 @@ public partial class ComputerToolHarness
         ArgumentNullException.ThrowIfNull(request);
         ArgumentNullException.ThrowIfNull(context);
         var settings = _config.For(context);
+        var automatic = _config.Middleware<ComputerViewConfig>(context, ComputerViewMiddleware.Identity).Automatic;
         var total = request.Steps?.Count ?? 0;
         var (allowed, invalid) = settings.Effects();
         if (invalid is not null)
@@ -169,10 +170,20 @@ public partial class ComputerToolHarness
                 Error = error ?? new ComputerError("no_accessibility", "The desktop's helper offers no accessibility backend."),
             };
         var host = new ActHost(a11y, session.Desktop.Input, session.Desktop.Windows, observed!, session.Act,
-            new ActSettings(allowed, settings.Apps, (command, ct) => SandboxDesktopProcesses.StartAppAsync(sandbox!, command, cancellationToken: ct), settings.ToObserveOptions()),
+            new ActSettings(allowed, settings.Apps, (command, ct) => SandboxDesktopProcesses.StartAppAsync(sandbox!, command, cancellationToken: ct), settings.ToObserveOptions() with { Automatic = automatic }) { View = await ViewAsync().ConfigureAwait(false) },
             session.Desktop.Capture, session.Desktop.Documents, () => context.UserInputWaiting);
         var replayKey = string.IsNullOrEmpty(context.CallId) ? null : $"{context.ThreadId}\u0001{context.CallId}";
-        return await ActRunner.RunAsync(host, request, replayKey, cancellationToken).ConfigureAwait(false);
+        var result = await ActRunner.RunAsync(host, request, replayKey, cancellationToken).ConfigureAwait(false);
+        if (automatic)
+            context.ResultMetadata.Set(ComputerViewMiddleware.Parts, await ComputerViewMiddleware.ContentAsync(result, image => context.Outputs.OffloadAsync(image, cancellationToken)).ConfigureAwait(false));
+        return result;
+
+        async ValueTask<ViewSettings?> ViewAsync()
+        {
+            if (!automatic) return null;
+            var model = await context.GetModelAsync(HPD.Agent.Providers.ProviderClientFamily.Chat, cancellationToken: cancellationToken).ConfigureAwait(false);
+            return new ViewSettings(WithoutImages(model?.Key.ModelName, model?.Capabilities?.InputModalities) is null);
+        }
     }
 
     /// <summary>Takes a screenshot: a window, an element, the display, or a zoom into an earlier capture. Changes nothing.</summary>

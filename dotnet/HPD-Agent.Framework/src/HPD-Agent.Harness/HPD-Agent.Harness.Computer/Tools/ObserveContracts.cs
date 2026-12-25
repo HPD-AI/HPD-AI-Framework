@@ -198,6 +198,9 @@ public sealed record TreeView
     public TreeChanges? Changes { get; init; }
     /// <summary>With <c>changes</c>: how many of them are more than the keyboard focus moving.</summary>
     internal int BeyondFocus { get; init; }
+
+    /// <summary>In an answer of changes: the keys of what came or has other words now.</summary>
+    internal IReadOnlyList<string> Worked { get; init; } = [];
 }
 
 /// <summary>

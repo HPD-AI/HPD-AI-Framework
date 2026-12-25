@@ -355,6 +355,7 @@ internal sealed class RemoteCaptureBackend(RemoteDesktop d, IReadOnlyList<InputR
         if (r is null) return CaptureShot.Refused(RefusalCode.CaptureUnavailable, "the computer helper did not answer");
         if (!r.Bool()) return CaptureShot.Refused((RefusalCode)r.Int(), r.NStr());
         var c = new CapturedImage(r.Str(), r.Str(), r.Bytes(), r.Int(), r.Int(), r.Rect(), r.Double(), r.Double(), r.Bool(), r.NStr());
+        c = c with { Changed = r.Bool() ? r.List(x => x.Rect()) : null };
         var window = r.NWindow();
         var windowRect = r.Rect();
         Ledger.Adopt(c.CaptureId, c.Width, c.Height, c.NativeBounds, window, windowRect);

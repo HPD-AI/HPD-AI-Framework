@@ -131,6 +131,7 @@ internal sealed partial class Generator
             b.Append("    public const int Priority").Append(Pascal(k)).Append(" = ").Append(Num(priority, k, "budget.priority")).AppendLine(";");
         b.Append("    public static readonly TrimGuard[] NeverTrim = [").Append(string.Join(", ", budget.List("never_trim").Select(t =>
             TrimGuards.Contains(t) ? "TrimGuard." + Pascal(t) : throw new InvalidOperationException($"projection.budget.never_trim: '{t}' is not a guard")))).AppendLine("];\n");
+        AutomaticView(b, p.Map("automatic_view") ?? throw new InvalidOperationException("projection.automatic_view is required"), Roles, Num);
         b.Append("    public const int WalkMaxNodes = ").Append(Num(p.Map("walk")!, "max_nodes", "walk")).AppendLine(";");
         b.AppendLine("    /// <summary>An element in one of these states shows its description on its line, unless that repeats its name.</summary>");
         b.Append("    public static readonly State[] DescribeStates = ").Append(States((p.Map("describe") ?? throw new InvalidOperationException("projection.describe is required")).Get("when_states"), "describe.when_states")).AppendLine(";");
@@ -156,5 +157,51 @@ internal sealed partial class Generator
         b.Append("    public const int QueryTextMax = ").Append(Num(words, "max", "query_text")).AppendLine(";\n");
         b.Append("    public const int ClipChars = ").Append(p.Str("clip_chars") ?? throw new InvalidOperationException("projection.clip_chars is required")).AppendLine(";\n}");
         return b.ToString();
+    }
+
+    private static readonly string[] PictureSigns = ["window_closed", "point", "scroll", "unread", "changed", "window_opened"];
+
+    /// <summary>projection <c>automatic_view</c>: what an action's answer shows without being asked.</summary>
+    private static void AutomaticView(StringBuilder b, YamlMappingNode auto, Func<YamlNode?, string, string> roles, Func<YamlMappingNode, string, string, int> num)
+    {
+        const string at = "automatic_view";
+        var picture = auto.Map("picture") ?? throw new InvalidOperationException("projection.automatic_view.picture is required");
+        string Signs(string key) => "[" + string.Join(", ", picture.List(key).Select(t => PictureSigns.Contains(t)
+            ? "PictureSign." + Pascal(t) : throw new InvalidOperationException($"projection.automatic_view.picture.{key}: '{t}' is not one of {string.Join(", ", PictureSigns)}"))) + "]";
+        void Number(string name, YamlMappingNode of, string key, string says)
+        {
+            b.Append("    /// <summary>").Append(says).AppendLine("</summary>");
+            b.Append("    public const int ").Append(name).Append(" = ").Append(num(of, key, at)).AppendLine(";");
+        }
+        b.AppendLine("    /// <summary>What can be a reason for an action's answer to bring a picture, or not to.</summary>");
+        b.Append("    public enum PictureSign { ").Append(string.Join(", ", PictureSigns.Select(Pascal))).AppendLine(" }");
+        b.AppendLine("    /// <summary>The places an element can belong to, and what the rest of a window is told in lines of.</summary>");
+        b.Append("    public static readonly Role[] ViewAreas = ").Append(roles(auto.Get("areas"), at + ".areas")).AppendLine(";");
+        b.AppendLine("    /// <summary>Worked in, these are shown with the areas in them.</summary>");
+        b.Append("    public static readonly Role[] ViewWholeAreas = ").Append(roles(auto.Get("whole_areas"), at + ".whole_areas")).AppendLine(";");
+        Number("ViewAreaMinLines", auto, "area_min_lines", "A smaller area is shown with the one around it.");
+        Number("ViewAround", auto, "around", "Items of a long run shown on each side of one worked on.");
+        var priority = auto.Map("priority")!;
+        Number("PriorityAt", priority, "at", "What was acted on, changed, or has the keyboard.");
+        Number("PriorityNear", priority, "near", "What is in the same area, less one for each step away.");
+        Number("PriorityBefore", priority, "before", "What was worked on earlier.");
+        Number("ViewMaxChars", auto, "max_chars", "The window worked in.");
+        var text = auto.Map("text_chars")!;
+        Number("ViewTextCharsAt", text, "at", "How much of a text that was worked on is shown, in place of <see cref=\"ClipChars\"/>.");
+        Number("ViewTextCharsNear", text, "near", "The same for one beside it.");
+        Number("ViewNamesChars", auto, "names_chars", "The names of what an area told in a line holds.");
+        Number("ViewBeforeKept", auto, "before_kept", "Elements worked on earlier that are still shown.");
+        Number("ViewOtherWindowChars", auto, "other_window_chars", "Each window worked in before.");
+        Number("ViewOtherWindows", auto, "other_windows", "Windows worked in before that are shown.");
+        var table = auto.Map("table")!;
+        Number("ViewTableRows", table, "rows", "Rows read around the cell worked on.");
+        Number("ViewTableColumns", table, "columns", "Columns read around the cell worked on.");
+        Number("ViewTableAbove", table, "above", "Rows of those above it, once it is too far down to read from the top.");
+        b.Append("    public static readonly PictureSign[] PictureAfter = ").Append(Signs("after")).Append(", PictureNeverWhen = ").Append(Signs("never_when")).AppendLine(";");
+        Number("PictureChangedTiles", picture, "changed_tiles", "Parts of the picture that look different, away from every change that was told.");
+        Number("PictureCanvasTiles", picture, "canvas_tiles", "The same where a drawing fills much of the window.");
+        b.Append("    public static readonly Role[] CanvasRoles = ").Append(roles(picture.Get("canvas_roles"), at + ".picture.canvas_roles")).AppendLine(";");
+        Number("CanvasShare", picture, "canvas_share", "How much of its window such a drawing fills, in percent.");
+        b.AppendLine();
     }
 }

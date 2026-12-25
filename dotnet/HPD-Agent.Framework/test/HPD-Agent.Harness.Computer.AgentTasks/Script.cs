@@ -62,7 +62,17 @@ internal static partial class Script
                 switch (tool)
                 {
                     case "Observe": answer = JsonSerializer.Serialize(await desk.ObserveAsync(request.Deserialize<ObserveRequest>(Json)!), Json); break;
-                    case "Act": answer = JsonSerializer.Serialize(await desk.ActAsync(request.Deserialize<ActRequest>(Json)!), Json); break;
+                    case "Act":
+                        var acted = await desk.ActAsync(request.Deserialize<ActRequest>(Json)!);
+                        if (acted.Picture is { Capture: { } shot } with) { capture = shot.Id; await File.WriteAllBytesAsync($"{path}.{++shots}.png", with.Image.ToArray()); }
+                        answer = $"{JsonSerializer.Serialize(acted with { View = null }, Json)}\n{acted.View}";
+                        break;
+                    // The first look of automatic views: {"Open": "both"}.
+                    case "Open":
+                        var opening = await desk.OpenAsync(Enum.Parse<OpeningView>(request.GetString()!, ignoreCase: true));
+                        capture = opening.Picture?.Capture?.Id ?? capture;
+                        answer = opening.Text;
+                        break;
                     case "Capture":
                         var taken = await desk.CaptureAsync(request.Deserialize<CaptureRequest>(Json)!);
                         capture = taken.Capture?.Id ?? capture;

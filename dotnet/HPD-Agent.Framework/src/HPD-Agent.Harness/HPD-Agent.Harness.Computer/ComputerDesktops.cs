@@ -34,6 +34,7 @@ public sealed record ComputerBindingOptions(
 /// reach it with <c>context.GetAgentResource&lt;ComputerDesktops&gt;()</c> and the run's sandbox with
 /// <c>context.RuntimeCapabilities.TryGet&lt;ISandboxSession&gt;(...)</c>.
 /// </remarks>
+[ToolHarnessAgentResource(typeof(ComputerDesktops))]
 public sealed class ComputerDesktops : IAgentMiddleware, IAsyncDisposable
 {
     private readonly Func<ISandboxSession, ComputerBindingOptions, CancellationToken, Task<RemoteDesktop>> _start;

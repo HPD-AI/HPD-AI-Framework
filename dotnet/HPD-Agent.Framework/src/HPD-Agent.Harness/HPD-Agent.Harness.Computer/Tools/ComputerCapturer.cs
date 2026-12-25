@@ -100,6 +100,7 @@ internal static class ComputerCapturer
         {
             Ok = true,
             Image = image.Bytes,
+            Shot = image,
             Capture = new CaptureView(image.CaptureId, of, parent, image.Width, image.Height, image.MediaType, image.Quiescent, image.Route,
                 DateTimeOffset.UtcNow, new CaptureNative(new RectView(b.X, b.Y, b.Width, b.Height), image.ScaleX, image.ScaleY)),
         };

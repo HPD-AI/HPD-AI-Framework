@@ -1354,6 +1354,27 @@ projection:
     chunk: 10
     priority: { plain: 10, named: 25, actionable: 40, given_ref: 55, state: 65 }
     never_trim: [root, focused_path, state, surface, landmark, disambiguator]
+  automatic_view:   # what an action's answer shows without being asked, ranked by what the action did (Proposal/AutomaticView.Proposal.md)
+    areas: [dialog, alertdialog, sheet, popover, menu, menubar, toolbar, tablist, tabpanel, list, listbox, tree, table, grid, document, webarea, form, radiogroup]   # the place an element belongs to, and what the rest of a window is told in lines of
+    whole_areas: [dialog, alertdialog, sheet, popover, menu, document, webarea, form]   # worked in, these are shown with the areas in them; any other without
+    area_min_lines: 30        # a smaller area is shown with the one around it
+    around: 40                # items of a long run shown on each side of one worked on
+    priority: { at: 90, near: 70, before: 50 }   # above every priority of the budget; near falls by one for each step away
+    max_chars: 7000           # the window worked in
+    text_chars: { at: 2000, near: 400 }   # what is worked on, and what is beside it
+    names_chars: 100          # the names of what an area told in a line holds
+    before_kept: 6            # elements worked on earlier that are still shown
+    other_window_chars: 700   # each window worked in before, as it was last read
+    other_windows: 3
+    table: { rows: 40, columns: 12, above: 10 }   # cells read around the one worked on: from the top while it is near it
+    picture:                  # when the answer brings a screenshot of the window too
+      after: [window_closed, point, scroll, unread, changed]
+      changed_tiles: 40       # parts of 32 x 32 pixels that look different, away from every change that was told
+      canvas_tiles: 1         # the same where a drawing fills much of the window
+      canvas_roles: [unknown, image, group]   # with nothing in it and no words, it is such a drawing
+      canvas_share: 25        # percent of the window
+      never_when: [window_opened]   # what opened is told whole
+    note: "355 of 748 calls of 28 agent runs only looked, 171 of them right after an action; these signs were there before 61 of 86 pictures asked for after an action (ledger O208)."
   walk:   # D13: what a read walks, whatever the view asks
     max_nodes: 2000
   describe:   # an element in one of these states shows its description on its line, unless that repeats its name

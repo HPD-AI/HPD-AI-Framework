@@ -238,6 +238,9 @@ internal sealed class ObserveState
     /// <summary>What this conversation knows of it.</summary>
     public ToldRecord Told { get; } = new();
 
+    /// <summary>Where it worked, for answers that show the desktop by themselves.</summary>
+    public WorkRecord Work { get; } = new();
+
     private string? _worked;
 
     /// <summary>When this conversation last sent input. A window read soon after may still be about to change, and not say so.</summary>

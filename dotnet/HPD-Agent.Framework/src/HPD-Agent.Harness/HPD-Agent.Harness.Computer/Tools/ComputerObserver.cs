@@ -24,6 +24,15 @@ internal sealed record ObserveOptions(TimeSpan Timeout, int WalkMaxNodes = Proje
 
     /// <summary>The window as it was read a moment ago, to use instead of reading it.</summary>
     public (ObservedTree Tree, DateTimeOffset At)? Ready { get; init; }
+
+    /// <summary>For an answer that shows the window by itself (<see cref="AutomaticView"/>): it names no reads, since none are offered.</summary>
+    public bool Automatic { get; init; }
+
+    /// <summary>What was worked on, which decides what of the window is shown; null shows all of it alike.</summary>
+    public ViewFocus? Focus { get; init; }
+
+    /// <summary>Is given the tree that was read.</summary>
+    public Action<ObservedTree>? Read { get; init; }
 }
 
 /// <summary>
@@ -101,6 +110,7 @@ internal static class ComputerObserver
                 await Task.Delay(100, ct).ConfigureAwait(false);
                 tree = await ReadTreeAsync(a11y, window, options.WalkMaxNodes, deadline, ct).ConfigureAwait(false);
             }
+        options.Read?.Invoke(tree);
         var nodes = await NearLabels.MarkAsync(a11y, Believed(tree.Nodes, state, window), deadline, ct).ConfigureAwait(false);
         tree = tree with { Nodes = nodes };
         state.Told.Asked(request);
@@ -301,7 +311,8 @@ internal static class ComputerObserver
     {
         var refs = state.Refs;
         var nodes = shape.Nodes;
-        var projection = new TreeProjection(shape, root, inView, depthCut, request, request.Window, refs.Preview, state.RecentlyGiven);
+        var projection = new TreeProjection(shape, root, inView, depthCut, request, request.Window, refs.Preview, state.RecentlyGiven, options.Focus, options.Automatic);
+        string Next(Omission o, string at) => options.Automatic ? "" : Call(o.Next(at), refs);
         // A walk stopped by its budget or deadline: everything after the stop is unknown, said at the end.
         if (!tree.Complete && tree.IncompleteReason is "max_nodes" or "deadline")
         {
@@ -313,8 +324,8 @@ internal static class ComputerObserver
         // Measured with the refs the lines would get; refs are issued only for the lines delivered.
         int LineLength(TreeProjection.Item item, int depth) =>
             2 * depth + 1 + (item.IsMarker
-                ? TreeProjection.MarkerText(item.Marker!, Call(item.Marker!.Next(refs.Preview(nodes[item.Marker.At].Identity)), refs)).Length
-                : ElementLine(nodes[item.Node], refs.Preview(nodes[item.Node].Identity), item.Suffix).Length);
+                ? TreeProjection.MarkerText(item.Marker!, Next(item.Marker!, refs.Preview(nodes[item.Marker!.At].Identity))).Length
+                : ElementLine(nodes[item.Node], refs.Preview(nodes[item.Node].Identity), item.Suffix, projection.TextChars(item.Node)).Length);
         projection.Budget(options.OutlineMaxChars, LineLength);
 
         var sb = new StringBuilder();
@@ -325,12 +336,12 @@ internal static class ComputerObserver
             if (item.IsMarker)
             {
                 var o = item.Marker!;
-                sb.Append(TreeProjection.MarkerText(o, Call(o.Next(refs.Element(nodes[o.At].Identity)), refs))).Append('\n');
+                sb.Append(TreeProjection.MarkerText(o, Next(o, refs.Element(nodes[o.At].Identity)))).Append('\n');
                 continue;
             }
             var n = nodes[item.Node];
             var reference = refs.Element(n.Identity);
-            sb.Append(ElementLine(n, reference, item.Suffix)).Append('\n');
+            sb.Append(ElementLine(n, reference, item.Suffix, projection.TextChars(item.Node))).Append('\n');
             delivered.Add(ElementOf(n, reference, parent is { } p ? refs.Element(nodes[p].Identity) : null) with { Depth = depth });
         }
         var omissions = projection.Omissions.Select(o =>
@@ -340,8 +351,10 @@ internal static class ComputerObserver
         }).ToList();
         var omitted = projection.Omissions.Where(o => o.Kind is not ("virtualized" or "not_walked" or "walk_stopped")).Sum(o => o.Count);
         var viewed = inView.Count(v => v);
-        var header = $"{request.Window} \"{Clip(nodes[0].Name.ValueOr("") ?? "")}\"  walked {nodes.Count} ({(tree.Complete ? "complete" : "incomplete: " + tree.IncompleteReason)})  " +
-                     $"shown {delivered.Count}  folded {projection.Folded}  omitted {omitted} in {omissions.Count(o => o.Count > 0)} places\n";
+        var title = $"{request.Window} \"{Clip(nodes[0].Name.ValueOr("") ?? "")}\"";
+        var header = options.Automatic ? title + (tree.Complete || tree.IncompleteReason?.StartsWith("virtualized", StringComparison.Ordinal) == true ? "" : $"  incomplete: {tree.IncompleteReason}") + "\n"
+            : $"{title}  walked {nodes.Count} ({(tree.Complete ? "complete" : "incomplete: " + tree.IncompleteReason)})  " +
+              $"shown {delivered.Count}  folded {projection.Folded}  omitted {omitted} in {omissions.Count(o => o.Count > 0)} places\n";
         return new TreeView
         {
             Window = request.Window,
@@ -451,7 +464,7 @@ internal static class ComputerObserver
             if ((sb.Length + text.Length + 1 > options.OutlineMaxChars && sb.Length > 0) || delivered.Count + shownRemoved.Count >= options.MaxLines)
             {
                 var rest = lines.Count - delivered.Count - shownRemoved.Count;
-                sb.Append($"… {rest} more changes not shown (over the budget) [{Call(request with { Changes = false }, refs)}]\n");
+                sb.Append($"… {rest} more changes not shown (over the budget){(options.Automatic ? "" : $" [{Call(request with { Changes = false }, refs)}]")}\n");
                 cut = true;
                 break;
             }
@@ -488,6 +501,9 @@ internal static class ComputerObserver
             Omissions = [],
             Changes = sets,
             BeyondFocus = beyondFocus,
+            // What came or was given other words; not every control that an app turns on or off beside it.
+            Worked = [.. addedRoots.Concat(openedNow).Concat(changed.Where(e => Rank(e) == 1)).Where(e => !outOfSight.Contains(e) && e.Role is not ("toolbar" or "menubar")
+                && !e.Ancestors.Any(a => now.TryGetValue(a, out var held) && held.Role == "toolbar")).Select(e => e.Key).Distinct()],
         };
     }
 
@@ -514,9 +530,9 @@ internal static class ComputerObserver
         near is null ? "" : (near.Length > 0 ? $" near \"{near}\"" : "") + (at is null ? "" : $" at {at.X:0},{at.Y:0}");
 
     /// <summary>One element line with its markers: <c>e12 button "Save" [focused] = "value" (closed: 12 items)</c>.</summary>
-    private static string ElementLine(ObservedNode n, string reference, IReadOnlyList<string> suffix)
+    private static string ElementLine(ObservedNode n, string reference, IReadOnlyList<string> suffix, int chars = ProjectionRules.ClipChars)
     {
-        var line = Line(ElementOf(n, reference, null));
+        var line = Line(ElementOf(n, reference, null), chars);
         // Nothing names it: the words beside it, and where it is, tell it from the others.
         line += Beside(n.Near, n.Near is null ? null : new RectView(n.Bounds.Value.X, n.Bounds.Value.Y, n.Bounds.Value.Width, n.Bounds.Value.Height));
         return suffix.Count == 0 ? line : line + " " + string.Join(' ', suffix);
@@ -698,7 +714,7 @@ internal static class ComputerObserver
     /// A block of a table's cells as text. A row or column past the table's end stops it; a cell that cannot be read is
     /// null, never empty text.
     /// </summary>
-    private static async Task<ObserveResult> CellsAsync(IAccessibilityBackend a11y, RefTable refs, ObserveTable request, Deadline deadline, CancellationToken ct)
+    internal static async Task<ObserveResult> CellsAsync(IAccessibilityBackend a11y, RefTable refs, ObserveTable request, Deadline deadline, CancellationToken ct)
     {
         int row0 = request.Row ?? 0, column0 = request.Column ?? 0, rows = request.Rows ?? 20, columns = request.Columns ?? 10;
         if (row0 < 0 || column0 < 0) return ObserveResult.Fail("invalid_argument", "Rows and columns are 0-based and cannot be negative.");
@@ -906,12 +922,12 @@ internal static class ComputerObserver
     private static bool Describes(ElementView e) => e.States.Any(DescribeStates.Contains)
         || (ProjectionRules.DescribeUnnamed && e.Name is null && RoleInfo.TryParse(e.Role, out var role) && RoleInfo.Kind(role) == RoleKind.Interactive);
 
-    private static string Line(ElementView e)
+    internal static string Line(ElementView e, int chars = ProjectionRules.ClipChars)
     {
         var sb = new StringBuilder().Append(e.Ref).Append(' ').Append(e.Role);
-        if (e.Name is { } name) sb.Append(" \"").Append(Clip(name)).Append('"');
+        if (e.Name is { } name) sb.Append(" \"").Append(Clip(name, chars)).Append('"');
         if (e.States.Count > 0) sb.Append(" [").Append(string.Join(", ", e.States)).Append(']');
-        if (e.Value is { Length: > 0 } value && value != e.Name) sb.Append(" = \"").Append(Clip(value)).Append('"');
+        if (e.Value is { Length: > 0 } value && value != e.Name) sb.Append(" = \"").Append(Clip(value, chars)).Append('"');
         if (e.Description is { Length: > 0 } says && says != e.Name && Describes(e)) sb.Append(" (app says: \"").Append(Clip(says)).Append("\")");
         if (e.Unknown is { Count: > 0 } unknown) sb.Append(" (unknown: ").Append(string.Join(", ", unknown)).Append(')');
         return sb.ToString();
@@ -934,10 +950,10 @@ internal static class ComputerObserver
     private static bool Contains(string? haystack, string needle) =>
         haystack is not null && haystack.Contains(needle, StringComparison.OrdinalIgnoreCase);
 
-    internal static string Clip(string s)
+    internal static string Clip(string s, int chars = ProjectionRules.ClipChars)
     {
         s = s.Replace('\n', ' ').Replace('\r', ' ');
-        return TextUnits.CodePoints(s) <= ProjectionRules.ClipChars ? s : TextUnits.Slice(s, 0, ProjectionRules.ClipChars - 1) + "…";
+        return TextUnits.CodePoints(s) <= chars ? s : TextUnits.Slice(s, 0, chars - 1) + "…";
     }
 
     internal static RectView View(Rect r) => new(Math.Round(r.X, 1), Math.Round(r.Y, 1), Math.Round(r.Width, 1), Math.Round(r.Height, 1));

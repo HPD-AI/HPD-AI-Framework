@@ -36,6 +36,9 @@ internal sealed class TreeProjection
     private readonly ObserveTree _request;
     private readonly Func<ElementIdentity, string> _preview;
     private readonly Func<string, bool> _recentlyGiven;
+    /// <summary>In an answer that shows the window by itself: what each element is worth there (0: only the area it is in is told); null elsewhere.</summary>
+    private readonly int[]? _rank;
+    private readonly bool _automatic;
     private readonly HashSet<int> _disambiguators = [];
     public readonly List<Omission> Omissions = [];
     public int Folded { get; private set; }
@@ -43,7 +46,7 @@ internal sealed class TreeProjection
     public Item Root { get; }
 
     public TreeProjection(TreeShape shape, int root, bool[] inView, int[] depthCut, ObserveTree request, string windowRef,
-        Func<ElementIdentity, string> preview, Func<string, bool> recentlyGiven)
+        Func<ElementIdentity, string> preview, Func<string, bool> recentlyGiven, ViewFocus? focus = null, bool automatic = false)
     {
         _shape = shape;
         _root = root;
@@ -54,8 +57,11 @@ internal sealed class TreeProjection
         _windowRef = windowRef;
         _preview = preview;
         _recentlyGiven = recentlyGiven;
+        _automatic = automatic;
+        _rank = focus is null ? null : ViewFocus.Rank(shape, root, inView, focus);
         if (_fold) MarkDisambiguators();
         Root = Build(root);
+        if (_rank is not null) Shorten(Root);
     }
 
     private ObservedNode N(int i) => _shape.Nodes[i];
@@ -81,7 +87,7 @@ internal sealed class TreeProjection
             var table = virtualized && n.Role.Role is Role.Table or Role.Grid;
             var count = cut.Children is { } c ? $"{c} children, " : "";
             // Without refs of their own the cells look unreachable: say how they are read and named.
-            item.Suffix.Add(table ? "(cells not walked: read them with Observe table, act on one with cell {table, row, column})"
+            item.Suffix.Add(table ? (_automatic ? "(act on a cell with cell {table, row, column}, counted from 0)" : "(cells not walked: read them with Observe table, act on one with cell {table, row, column})")
                 : virtualized ? $"(not walked: {count}{cut.Detail})" : $"(children not read: {count}{cut.Detail})");
             // A virtualized table is read a block of cells at a time; anything else by walking it again from there.
             Func<string, ObserveRequest> next = table
@@ -138,9 +144,11 @@ internal sealed class TreeProjection
             if (_fold && length >= ProjectionRules.RunMin && (ProjectionRules.RunRoles.Contains(role) || ProjectionRules.RunCollections.Contains(N(i).Role.Role)))
             {
                 var hidden = new List<(int Node, int Index)>();
+                var worked = _rank is null ? [] : Enumerable.Range(s, length).Where(r => Best(shown[r].Node) >= ProjectionRules.PriorityAt).ToList();
                 for (var r = s; r < e; r++)
                 {
-                    var keep = r - s < ProjectionRules.RunHead || e - r <= ProjectionRules.RunTail || Matters(shown[r].Node);
+                    var keep = r - s < ProjectionRules.RunHead || e - r <= ProjectionRules.RunTail || Matters(shown[r].Node)
+                        || (_rank is not null && Best(shown[r].Node) > 0 && (worked.Count == 0 ? r - s : worked.Min(w => Math.Abs(w - r))) <= ProjectionRules.ViewAround);
                     if (keep)
                     {
                         Flush(item, hidden, i, role);
@@ -292,7 +300,7 @@ internal sealed class TreeProjection
 
     /// <summary>An item a run never hides: it holds a state (other than being offscreen) or a ref the model was given lately.</summary>
     private bool Matters(int i) =>
-        N(i).States.Present.Any(TreeShape.OwnState) || _recentlyGiven(Ref(i)) || SubtreeMatters(i);
+        N(i).States.Present.Any(TreeShape.OwnState) || (!_automatic && _recentlyGiven(Ref(i))) || SubtreeMatters(i);
 
     private bool SubtreeMatters(int i) => _shape.Children[i].Any(c => N(c).States.Present.Contains(State.Focused) || SubtreeMatters(c));
 
@@ -339,6 +347,52 @@ internal sealed class TreeProjection
 
     public bool IsDisambiguator(int i) => _disambiguators.Contains(i);
 
+    // ------------------------------------------------------------------ the areas not worked in
+
+    /// <summary>What the element, or the best of what is in it, is worth to a view shown unasked.</summary>
+    private int Best(int i) => Math.Max(_rank![i], _shape.Children[i].Select(Best).DefaultIfEmpty(0).Max());
+
+    /// <summary>How much of an element's text is shown: most of the one worked on, more than usual beside it.</summary>
+    public int TextChars(int i) => !_automatic ? ProjectionRules.ClipChars
+        : _rank is null ? ProjectionRules.ViewTextCharsNear
+        : _rank[i] >= ProjectionRules.PriorityAt ? ProjectionRules.ViewTextCharsAt
+        : _rank[i] > ProjectionRules.PriorityBefore ? ProjectionRules.ViewTextCharsNear : ProjectionRules.ClipChars;
+
+    /// <summary>
+    /// Tells every area without anything worked on in a line, with the names of what it holds; of one where only something
+    /// earlier was worked on, that element too. Its parts can be acted on by those names.
+    /// </summary>
+    private void Shorten(Item item)
+    {
+        foreach (var child in item.Children)
+        {
+            if (child.IsMarker || child.Children.Count == 0) continue;
+            var best = BestOf(child);
+            if (best > ProjectionRules.PriorityBefore) { Shorten(child); continue; }
+            var area = ProjectionRules.ViewAreas.Contains(N(child.Node).Role.Role);
+            if (best == 0 && !area && HoldsArea(child)) { Shorten(child); continue; }
+            var kept = child.Children.Where(c => !c.IsMarker && BestOf(c) > 0).ToList();
+            var left = child.Children.Except(kept).ToList();
+            var names = left.SelectMany(Shown).Select(c => (Name: N(c.Node).Name.ValueOr(null!), On: N(c.Node).States.Present.Contains(State.Selected)))
+                .Where(c => !string.IsNullOrEmpty(c.Name)).OrderByDescending(c => c.On).Select(c => c.On ? c.Name + " [selected]" : c.Name);
+            var count = left.Sum(Count);
+            if (count > 0) child.Suffix.Add($"({count}{(kept.Count > 0 ? " more" : "")} inside{(ComputerObserver.Clip(string.Join(", ", names), ProjectionRules.ViewNamesChars) is { Length: > 0 } named ? ": " + named : "")})");
+            child.Children = kept;
+            Shorten(child);
+        }
+        // What was left out below an area is told by its line.
+        if (item == Root)
+        {
+            var shown = Shown(Root).Select(i => i.Node).ToHashSet();
+            Omissions.RemoveAll(o => !shown.Contains(o.At));
+        }
+    }
+
+    private int BestOf(Item item) => item.IsMarker ? 0 : Math.Max(_rank![item.Node], item.Children.Select(BestOf).DefaultIfEmpty(0).Max());
+
+    private bool HoldsArea(Item item) => item.Children.Any(c => !c.IsMarker && (ProjectionRules.ViewAreas.Contains(N(c.Node).Role.Role) || HoldsArea(c)));
+
+    private static IEnumerable<Item> Shown(Item item) => item.IsMarker ? [] : item.Children.SelectMany(Shown).Prepend(item);
 
     // ------------------------------------------------------------------ the structural budget (D9, D10)
 
@@ -411,8 +465,9 @@ internal sealed class TreeProjection
     {
         if (item.IsMarker) return 0;
         var n = N(item.Node);
-        var own = n.States.Present.Any(TreeShape.OwnState) ? ProjectionRules.PriorityState
-            : _recentlyGiven(Ref(item.Node)) ? ProjectionRules.PriorityGivenRef
+        var own = _rank?[item.Node] is > 0 and var rank ? rank
+            : n.States.Present.Any(TreeShape.OwnState) ? ProjectionRules.PriorityState
+            : !_automatic && _recentlyGiven(Ref(item.Node)) ? ProjectionRules.PriorityGivenRef
             : RoleInfo.Kind(n.Role.Role) == RoleKind.Interactive ? ProjectionRules.PriorityActionable
             : n.Name.IsKnown && !string.IsNullOrEmpty(n.Name.Value) ? ProjectionRules.PriorityNamed
             : ProjectionRules.PriorityPlain;
@@ -441,7 +496,7 @@ internal sealed class TreeProjection
     }
 
     /// <summary>A marker line, with the read that shows what it stands for: <c>… 294 more listitem 4-297 [tree root=e20 from=3]</c>.</summary>
-    public static string MarkerText(Omission o, string next) => o.Kind switch
+    public static string MarkerText(Omission o, string next) => next.Length == 0 ? MarkerText(o, "\0").Replace(" [\0]", "", StringComparison.Ordinal) : o.Kind switch
     {
         "run" => $"… {o.Count} more {o.Detail} [{next}]",
         "budget" => $"… {o.Count} more not shown ({o.Detail}) [{next}]",

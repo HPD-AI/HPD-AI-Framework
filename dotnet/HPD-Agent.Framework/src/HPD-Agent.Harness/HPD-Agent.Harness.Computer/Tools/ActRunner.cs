@@ -24,7 +24,13 @@ internal sealed record ActSettings(
 
     public TimeSpan AppearWait { get; init; } = TimeSpan.FromMilliseconds(ActRules.QueryAppearWaitMs);
     public TimeSpan BatchLimit { get; init; } = TimeSpan.FromMilliseconds(ActRules.MaxBatchMs);
+
+    /// <summary>Answers show the desktop by themselves; null when the model has tools to look with.</summary>
+    public ViewSettings? View { get; init; }
 }
+
+/// <param name="Pictures">Whether a view may bring a picture: the model takes images.</param>
+internal sealed record ViewSettings(bool Pictures);
 
 /// <summary>
 /// The Act batch runner (Act.Proposal.md sections 3 to 6): validates the whole batch before anything is sent, takes the
@@ -40,7 +46,7 @@ internal static class ActRunner
         ArgumentNullException.ThrowIfNull(request);
         var steps = request.Steps ?? [];
         if (Validate(host, request, out var planned) is { } invalid)
-            return NotRun(steps.Count, invalid.Error, invalid.Index);
+            return await RefusedAsync(host, NotRun(steps.Count, invalid.Error, invalid.Index), ct).ConfigureAwait(false);
 
         var deadline = Deadline.After(host.Settings.BatchLimit);
         if (!await host.State.Input.WaitAsync(deadline.Remaining, ct).ConfigureAwait(false))
@@ -53,8 +59,8 @@ internal static class ActRunner
                 {
                     case ReplayLookup.Stored: return stored! with { Replayed = true };
                     case ReplayLookup.Evicted:
-                        return NotRun(steps.Count, new(RefusalInfo.Token(ActRules.ReplayAfterEviction),
-                            "This call ran before and its result is no longer kept; its input may have run.", "Observe before acting again."), null) with { InputEmitted = false };
+                        return await RefusedAsync(host, NotRun(steps.Count, new(RefusalInfo.Token(ActRules.ReplayAfterEviction),
+                            "This call ran before and its result is no longer kept; its input may have run.", "Observe before acting again."), null) with { InputEmitted = false }, ct).ConfigureAwait(false);
                 }
             }
             var result = await new Batch(host, request, planned, deadline).RunAsync(ct).ConfigureAwait(false);
@@ -65,6 +71,25 @@ internal static class ActRunner
         {
             host.State.Input.Release();
         }
+    }
+
+    /// <summary>A batch that did not run, with what the desktop looks like where the answer shows it: its advice to look is of no use then.</summary>
+    private static async Task<ActResult> RefusedAsync(ActHost host, ActResult result, CancellationToken ct)
+    {
+        if (host.Settings.View is null) return result;
+        var deadline = Deadline.After(host.Settings.Observe.Timeout);
+        var windows = await host.A11y.ListWindowsAsync(deadline, ct).ConfigureAwait(false);
+        var window = host.Observed.WorkedIn is { } worked && host.Observed.Refs.TryWindow(worked, out var id) && windows.Windows.Any(w => w.Id == id) ? id
+            : (windows.Windows.FirstOrDefault(w => w.Focused.IsTrue()) ?? windows.Windows.FirstOrDefault())?.Id;
+        var (text, _) = await AutomaticView.ComposeAsync(host.A11y, host.Observed, new ViewAfter(window, []), windows, host.Settings.Observe, deadline, ct).ConfigureAwait(false);
+        return WithoutReads(result) with { View = text };
+    }
+
+    /// <summary>The result without advice to call the tools that a model with automatic views does not have.</summary>
+    private static ActResult WithoutReads(ActResult r)
+    {
+        return r with { Error = Plain(r.Error), Next = null, Steps = [.. r.Steps.Select(s => s with { Warning = AutomaticView.WithoutReads(s.Warning), Error = Plain(s.Error) })] };
+        static ComputerError? Plain(ComputerError? e) => e is null ? null : e with { Message = AutomaticView.WithoutReads(e.Message) ?? e.Message, Hint = AutomaticView.WithoutReads(e.Hint) };
     }
 
     // ------------------------------------------------------------------ validation
@@ -418,6 +443,7 @@ internal static class ActRunner
                 else
                     run = await GuardAsync(p, ct).ConfigureAwait(false) ?? await StepAsync(p, ct).ConfigureAwait(false);
                 if (run.Window is { } w) { _touched.Add(w); }
+                Worked(p.Step, run);
                 var o = run.Outcome;
                 if (run.Window is { } changed && o.Delivery != Delivery.NotDelivered && o.Effect == ActionEffect.Confirmed) _changed.Add(changed);
                 (_focus, _around) = (null, null); // known for the first step only
@@ -504,7 +530,7 @@ internal static class ActRunner
                 else if (changes is not null)
                     results[final.Index] = unproven with { Warning = $"Nothing that can be read changed after it. It may still have happened (some apps show it only after the next input), and sending it again could do it twice: see now, or read the element. {unproven.Warning}".Trim() };
             }
-            return new ActResult
+            var result = new ActResult
             {
                 Ok = stoppedAt is null,
                 Completed = stoppedAt ?? results.Count,
@@ -520,7 +546,53 @@ internal static class ActRunner
                 Now = now,
                 Next = stoppedAt is null || results[^1].Error?.Code == RefusalInfo.Token(RefusalCode.UserMessage) ? null : Next(windows),
             };
+            return host.Settings.View is { } view ? await ShowAsync(result, view, after, now, ct).ConfigureAwait(false) : result;
         }
+
+        // ------------------------------------------------------------------ what the answer shows by itself
+
+        /// <summary>Keys of the elements worked on, and the last cell.</summary>
+        private readonly HashSet<string> _worked = new(StringComparer.Ordinal);
+        private (string Table, int Row, int Column)? _place;
+        private readonly HashSet<ProjectionRules.PictureSign> _signs = [];
+        /// <summary>Where on the screen the changes are that the answer tells.</summary>
+        private readonly List<Rect> _told = [];
+        /// <summary>The windows as the changes were read from them, and whether the answer has all of them.</summary>
+        private readonly Dictionary<WindowId, (ObservedTree Tree, DateTimeOffset At, bool Whole)> _trees = [];
+
+        private void Worked(ActStep step, StepRun run)
+        {
+            if (host.Settings.View is null) return;
+            if (step is ActElementStep { Cell: { } cell }) _place = (cell.Table, cell.Row, cell.Column);
+            foreach (var reference in new[] { run.Target, (step as ActElementStep)?.Cell?.Table, (step as ActDrag)?.To?.Target })
+                if (_refs.TryElement(reference, out var id)) _worked.Add(id.Key);
+            if (step is ActScroll or ActScrollAt) _signs.Add(ProjectionRules.PictureSign.Scroll);
+            if (step is ActClick { At: not null } or ActDrag { Path: not null } or ActHover { At: not null }) _signs.Add(ProjectionRules.PictureSign.Point);
+        }
+
+        private async Task<ActResult> ShowAsync(ActResult result, ViewSettings view, WindowInventory after, NowView? now, CancellationToken ct)
+        {
+            var limit = Deadline.After(host.Settings.Observe.Timeout);
+            var window = (after.Windows.FirstOrDefault(w => w.Focused.IsTrue()) ?? after.Windows.FirstOrDefault(w => w.Id == _current) ?? after.Windows.FirstOrDefault())?.Id;
+            if (now is not null && _refs.TryElement(now.On.Ref, out var on)) _worked.Add(on.Key);
+            // The picture of the window is taken each time: the next is compared with it.
+            var shooting = view.Pictures && host.Capture is not null && window is { } w
+                ? ComputerCapturer.RunAsync(host.A11y, host.Capture, host.Observed, new CaptureRequest { Window = _refs.Window(w), SettleMs = PictureSettleMs }, host.Settings.Observe.Timeout, ct, host.State.LastInput) : null;
+            var ready = window is { } front && _trees.TryGetValue(front, out var read) ? read : default;
+            var (text, tree) = await AutomaticView.ComposeAsync(host.A11y, host.Observed,
+                new ViewAfter(window, _worked, _place, ready.Tree is null ? null : (ready.Tree, ready.At), ready.Whole), after, host.Settings.Observe, limit, ct).ConfigureAwait(false);
+            result = WithoutReads(result) with { View = text };
+            if (window is { } shown) host.Observed.WorkedIn = _refs.Window(shown);
+            if (shooting is null || await shooting.ConfigureAwait(false) is not { Ok: true, Shot: { } shot, Capture: { } capture } picture || !_emitted) return result;
+            if (result.Windows is { Closed.Count: > 0 }) _signs.Add(ProjectionRules.PictureSign.WindowClosed);
+            if (result.Windows is { Opened.Count: > 0 }) _signs.Add(ProjectionRules.PictureSign.WindowOpened);
+            if (tree is not null && AutomaticView.Unread(tree)) _signs.Add(ProjectionRules.PictureSign.Unread);
+            return AutomaticView.NeedsPicture(_signs, shot, tree, _told)
+                ? result with { Picture = picture, Screenshot = $"{capture.Id} of {capture.Of.Window}, {capture.Width}x{capture.Height}" } : result;
+        }
+
+        /// <summary>The batch has settled already: this is for what is still being drawn.</summary>
+        private const int PictureSettleMs = 200;
 
         /// <summary>The windows as last looked at, and how much had been heard of the desktop by then.</summary>
         private WindowInventory? _looked;
@@ -1776,10 +1848,20 @@ internal static class ActRunner
                 var asked = host.Observed.Told.LastAsked(reference);
                 var options = isNew ? host.Settings.Observe : host.Settings.Observe with { ChangesOnly = true, OutlineMaxChars = Math.Min(host.Settings.Observe.OutlineMaxChars, ActRules.ChangesMaxChars) };
                 if (ahead.TryGetValue(window, out var begun)) options = options with { Ready = (await begun.Tree.ConfigureAwait(false), begun.At) };
+                ObservedTree? walked = null;
+                var walkedAt = options.Ready?.At ?? DateTimeOffset.UtcNow;
+                if (host.Settings.View is not null) options = options with { Read = t => walked = t };
                 var read = await ComputerObserver.RunAsync(host.A11y, host.Observed, new ObserveTree(reference) { Changes = true }, options, ct).ConfigureAwait(false);
                 if (asked is not null) host.Observed.Told.Asked(asked);
                 if (read.Tree is not { Changes: { } diff } tree || (diff.Baseline != "used" && !isNew)) continue;
                 moved |= tree.BeyondFocus > 0;
+                if (walked is not null)
+                {
+                    _trees[window] = (walked, walkedAt, diff.Form == "full");
+                    if (diff.Form == "full") host.Observed.Work.SawWhole(reference);
+                    _worked.UnionWith(tree.Worked);
+                    _told.AddRange(tree.Elements.Select(e => e.Bounds).OfType<RectView>().Select(b => new Rect(b.X, b.Y, b.Width, b.Height)));
+                }
                 changes.Add(new WindowChanges(reference, tree.Outline, diff, tree.Truncated));
                 var added = diff.Added.ToHashSet(StringComparer.Ordinal);
                 surfaces.AddRange(tree.Elements.Where(e => added.Contains(e.Ref) && RoleInfo.TryParse(e.Role, out var role) && RoleInfo.Kind(role) == RoleKind.Surface));

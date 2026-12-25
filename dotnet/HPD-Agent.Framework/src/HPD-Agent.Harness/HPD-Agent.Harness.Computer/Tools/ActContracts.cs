@@ -16,7 +16,7 @@ public sealed record ActRequest
     [Description("1 to 64 steps, run in order. The batch stops at a step that failed, was refused, timed out, or did nothing where its read-back should have shown a change.")]
     public required IReadOnlyList<ActStep> Steps { get; init; }
 
-    [Description("Return what changed in each window the batch touched, against the tree last read with Observe (default true). False skips the extra reads.")]
+    [Description("Return what changed in each window the batch touched, against how it was last seen (default true). False skips the extra reads.")]
     public bool Changes { get; init; } = true;
 }
 
@@ -80,14 +80,14 @@ public sealed record ActQuery
 public sealed record ActCell
 {
     [Description("Element ref of the table or grid, e.g. \"e33\".")] public required string Table { get; init; }
-    [Description("0-based row, as Observe table counts it (a spreadsheet's row 14 is 13).")] public required int Row { get; init; }
+    [Description("0-based row (a spreadsheet's row 14 is 13).")] public required int Row { get; init; }
     [Description("0-based column (a spreadsheet's column B is 1).")] public required int Column { get; init; }
 }
 
 /// <summary>A step aimed at one element: a ref from Observe, a live query, or a table's cell.</summary>
 public abstract record ActElementStep : ActStep
 {
-    [Description("Element ref from Observe, e.g. \"e12\".")]
+    [Description("Element ref, e.g. \"e12\".")]
     public string? Target { get; init; }
     [Description("A live query instead of a ref.")]
     public ActQuery? Find { get; init; }
@@ -332,6 +332,14 @@ public sealed record ActResult
     public IReadOnlyList<FormatChange>? Formatting { get; init; }
     /// <summary>How things stand where the keyboard is, once the batch is done.</summary>
     public NowView? Now { get; init; }
+    /// <summary>
+    /// With automatic views: where the batch left things, without being asked. The window worked in, ranked by what was worked
+    /// on, the cells around that, the windows worked in before in short, and the names of the others.
+    /// </summary>
+    public string? View { get; init; }
+    /// <summary>The picture that comes with it, when text does not say enough: its capture id, window and size.</summary>
+    public string? Screenshot { get; init; }
+    [JsonIgnore] public CaptureResult? Picture { get; init; }
     /// <summary>On a stop: one safe read to run next. Never an action.</summary>
     public ActNext? Next { get; init; }
     /// <summary>The stored result of this same call; nothing was sent this time.</summary>

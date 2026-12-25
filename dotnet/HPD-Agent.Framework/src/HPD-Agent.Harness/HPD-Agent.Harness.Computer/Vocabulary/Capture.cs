@@ -321,10 +321,11 @@ public static class CaptureCore
             (frame, nativeBounds) = cut.Value;
         }
         if (IsBlack(frame)) return CaptureShot.Refused(RefusalCode.CaptureBlank, "a uniformly black frame (a permission denial or an undrawn window), not an image");
+        var changed = ledger.Compare(frame, nativeBounds, window);
         var (image, media, bytes) = Encode(FitModel(frame));
         var id = ledger.Register(image.Width, image.Height, nativeBounds, window, windowRect);
         return CaptureShot.Taken(new CapturedImage(id, media, bytes, image.Width, image.Height, nativeBounds,
-            nativeBounds.Width / image.Width, nativeBounds.Height / image.Height, quiet, route));
+            nativeBounds.Width / image.Width, nativeBounds.Height / image.Height, quiet, route) { Changed = changed });
     }
 
     /// <summary>
@@ -406,6 +407,34 @@ public sealed class CaptureLedger
     public string Generation { get; } = Guid.NewGuid().ToString("N")[..6];
 
     public int Capacity { get; init; } = 64;
+
+    private const int Looks = 8;
+    private readonly OrderedDictionary<(WindowId?, Rect), (int Width, int Height, ulong[] Marks)> _looks = [];
+
+    /// <summary>
+    /// The parts of a frame that differ from the last one of the same window (or display) at the same place, which it takes the
+    /// place of; null when there was none.
+    /// </summary>
+    internal IReadOnlyList<Rect>? Compare(RawFrame frame, Rect native, WindowId? window)
+    {
+        var marks = frame.Marks();
+        (int Width, int Height, ulong[] Marks) last;
+        bool known;
+        lock (_gate)
+        {
+            known = _looks.Remove((window, native), out last);
+            _looks.Add((window, native), (frame.Width, frame.Height, marks));
+            while (_looks.Count > Looks) _looks.RemoveAt(0);
+        }
+        if (!known || last.Width != frame.Width || last.Height != frame.Height) return null;
+        var across = (frame.Width + RawFrame.Tile - 1) / RawFrame.Tile;
+        double sx = native.Width / frame.Width, sy = native.Height / frame.Height;
+        var changed = new List<Rect>();
+        for (var i = 0; i < marks.Length; i++)
+            if (marks[i] != last.Marks[i])
+                changed.Add(new Rect(native.X + i % across * RawFrame.Tile * sx, native.Y + i / across * RawFrame.Tile * sy, RawFrame.Tile * sx, RawFrame.Tile * sy));
+        return changed;
+    }
 
     /// <param name="windowRect">The window's rectangle when the capture was taken (default: <paramref name="native"/>), compared to tell a moved window.</param>
     public string Register(int width, int height, Rect native, WindowId? window, Rect? windowRect = null)

@@ -40,6 +40,9 @@ public sealed record CaptureResult
     [JsonIgnore]
     public ReadOnlyMemory<byte> Image { get; init; }
 
+    /// <summary>The capture as the backend gave it.</summary>
+    internal CapturedImage? Shot { get; init; }
+
     internal static CaptureResult Fail(string code, string message, string? hint = null) =>
         new() { Ok = false, Error = new ComputerError(code, message, hint) };
 }

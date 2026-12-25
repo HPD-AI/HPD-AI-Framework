@@ -354,7 +354,14 @@ public sealed record CaptureTarget(CaptureTargetKind Kind, WindowId? Window = nu
 /// A capture and the transform from its pixels to native input coordinates. Its
 /// <see cref="CaptureId"/> is what coordinate input names (lessons ledger P8).
 /// </summary>
-public sealed record CapturedImage(string CaptureId, string MediaType, ReadOnlyMemory<byte> Bytes, int Width, int Height, Rect NativeBounds, double ScaleX, double ScaleY, bool Quiescent, string? Route = null);
+public sealed record CapturedImage(string CaptureId, string MediaType, ReadOnlyMemory<byte> Bytes, int Width, int Height, Rect NativeBounds, double ScaleX, double ScaleY, bool Quiescent, string? Route = null)
+{
+    /// <summary>
+    /// The parts that look different from the last capture of the same window or display at the same place, in native
+    /// coordinates; null when there was none to compare with.
+    /// </summary>
+    public IReadOnlyList<Rect>? Changed { get; init; }
+}
 
 /// <summary>
 /// A capture's answer: the image, or why there is none as a refusal token (spec refusals: capture_blank,

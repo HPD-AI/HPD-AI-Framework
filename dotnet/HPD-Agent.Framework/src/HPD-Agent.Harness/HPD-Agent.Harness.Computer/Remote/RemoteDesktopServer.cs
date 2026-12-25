@@ -294,7 +294,8 @@ public sealed class RemoteDesktopServer
                 if (shot.Image is { } c)
                 {
                     o.Str(c.CaptureId).Str(c.MediaType).Bytes(c.Bytes.Span).Int(c.Width).Int(c.Height).Rect(c.NativeBounds)
-                     .Double(c.ScaleX).Double(c.ScaleY).Bool(c.Quiescent).NStr(c.Route);
+                     .Double(c.ScaleX).Double(c.ScaleY).Bool(c.Quiescent).NStr(c.Route).Bool(c.Changed is not null);
+                    if (c.Changed is { } changed) o.List(changed, (w, x) => w.Rect(x));
                     // The ledger entry, so the agent side can mirror it (the window rect may differ from the pixels' bounds).
                     var has = _capture.Ledger.TryGet(c.CaptureId, out _, out _, out _, out var window, out var windowRect);
                     o.NWindow(has ? window : null).Rect(has ? windowRect : c.NativeBounds);

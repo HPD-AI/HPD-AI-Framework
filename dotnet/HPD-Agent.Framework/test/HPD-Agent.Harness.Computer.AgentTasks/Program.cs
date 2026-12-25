@@ -24,6 +24,8 @@ using Microsoft.Extensions.AI.Evaluation;
 // --osworld runs tasks of the OSWorld benchmark instead of this project's own, by the start of their id; see osworld/setup.sh.
 // --tool <name> gives the agent only this function of the harness; one per option (Observe, Act, Capture; all by default).
 // --awareness <off|windows|full> tells the agent what changed on its desktop without being asked.
+// --automatic lets Act's answers show the desktop by themselves (use it with --tool Act); --opening <text|picture|both|none>
+// is what the first look has then.
 // --reasoning <none|low|medium|high|extrahigh> sets how much the model thinks before a call; it does not think by default.
 // --endpoint <url> sends the model's calls there instead: a stand-in that costs nothing.
 // --script <file> runs its calls instead of a model, one per line: {"Observe": {"action": "windows"}}, {"Act": ...}, {"Capture": ...}.
@@ -32,6 +34,7 @@ string? endpoint = null, script = null, helper = null, mcp = null, guide = null,
 var turns = 25;
 var dry = false;
 var awareness = DesktopAwareness.Off;
+var view = new ComputerViewConfig();
 var reasoning = HPD.Agent.ReasoningEffort.None;
 var toolGraph = false;
 var names = new List<string>();
@@ -51,6 +54,8 @@ for (var i = 0; i < args.Length; i++)
         case "--instructions": guide = File.ReadAllText(args[++i]); break;
         case "--osworld": osworld = Path.GetFullPath(args[++i]); break;
         case "--osworld-python": osworldPython = Path.GetFullPath(args[++i]); break;
+        case "--automatic": view = view with { Automatic = true }; break;
+        case "--opening": view = view with { Opening = Enum.Parse<OpeningView>(args[++i], ignoreCase: true) }; break;
         case "--awareness": awareness = Enum.Parse<DesktopAwareness>(args[++i], ignoreCase: true); break;
         case "--reasoning": reasoning = Enum.Parse<HPD.Agent.ReasoningEffort>(args[++i], ignoreCase: true); break;
         case "--endpoint": endpoint = args[++i]; break;
@@ -89,7 +94,7 @@ if (dry)
         await using var desk = await Desk.OpenAsync(task, mcp, default);
         await using var desktops = new ComputerDesktops();
         var desktop = (await desktops.GetSessionAsync(desk.Unit.Session!, new ComputerBindingOptions(Diagnostics: Console.Error.Write), default)).Desktop;
-        var tools = new ComputerDesk(desktop.Accessibility!, desktop.Input, desktop.Windows, capture: desktop.Capture, documents: desktop.Documents);
+        var tools = new ComputerDesk(desktop.Accessibility!, desktop.Input, desktop.Windows, capture: desktop.Capture, documents: desktop.Documents, automaticView: view.Automatic);
         Console.WriteLine($"{task.Name}: {desk.Run.Ask}");
         ObserveResult windows;
         var until = DateTime.UtcNow.AddSeconds(15);
@@ -134,7 +139,7 @@ var report = await RunEvals.ExecuteAsync(
                     .WithDeepSeek(model: model, endpoint: endpoint)
                     .WithReasoning(reasoning)
                     .WithInstructions(guide is null ? Instructions : $"{Instructions}\n{guide}");
-                agent = mcp is null ? agent.WithToolHarness<ComputerToolHarness>(o => o.Configure(new ComputerHarnessConfig { DesktopAwareness = awareness })) : agent.WithMcpDesktop(mcp, desk.Unit.Session!);
+                agent = mcp is null ? agent.WithToolHarness<ComputerToolHarness>(o => o.Configure(new ComputerHarnessConfig { DesktopAwareness = awareness }).ConfigureMiddleware<ComputerViewMiddleware>(view)) : agent.WithMcpDesktop(mcp, desk.Unit.Session!);
                 foreach (var function in only) agent = agent.WithTool<ComputerToolHarness>(function);
                 if (toolGraph) agent = agent.WithToolGraph();
                 if (compact.Count > 0) agent = agent.WithToolInputs(t => t.Use(InputSchemaMode.Compact, [.. compact]));
