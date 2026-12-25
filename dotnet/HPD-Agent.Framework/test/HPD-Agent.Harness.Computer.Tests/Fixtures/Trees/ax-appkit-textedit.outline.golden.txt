@@ -38,8 +38,8 @@ e1 window "report.rtf"
   e37 combobox "line spacing" = "1.0"
   e38 checkbox "highlight" = "0"
   e39 menubutton "highlight color"
-  e40 button
+  e40 button at 87,39
   e41 button (app says: "this button also has an action to zoom the window")
-  e42 button
+  e42 button at 110,39
   e43 menubutton "document actions" [disabled]
   e44 image "report.rtf"

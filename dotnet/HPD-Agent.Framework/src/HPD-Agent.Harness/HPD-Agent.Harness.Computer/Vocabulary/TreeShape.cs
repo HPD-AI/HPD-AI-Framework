@@ -99,6 +99,27 @@ internal sealed class TreeShape
     /// <summary>The elements around one in a walk, nearest first.</summary>
     internal sealed record Around(Around? Up, Role Role, string? Name);
 
+    /// <summary>
+    /// A walk whose parts were read in another order, in the order of the tree: each element before what it holds, and that
+    /// before what comes after it.
+    /// </summary>
+    public static List<ObservedNode> InOrder(IReadOnlyList<ObservedNode> nodes)
+    {
+        var kids = new List<int>?[nodes.Count];
+        var todo = new Stack<int>();
+        for (var i = nodes.Count - 1; i >= 0; i--)
+            if (nodes[i].Parent is { } p) (kids[p] ??= []).Add(i); // last first, as the stack wants them
+            else todo.Push(i);
+        var (ordered, at) = (new List<ObservedNode>(nodes.Count), new int[nodes.Count]);
+        while (todo.TryPop(out var i))
+        {
+            at[i] = ordered.Count;
+            ordered.Add(nodes[i] with { Index = at[i], Parent = nodes[i].Parent is { } p ? at[p] : null });
+            foreach (var k in kids[i] ?? []) todo.Push(k);
+        }
+        return ordered;
+    }
+
     /// <summary>D5: an element repeating its parent's name: a text, or one in the parent's own role, with nothing of its own.</summary>
     public bool IsEcho(int c, int parent)
     {

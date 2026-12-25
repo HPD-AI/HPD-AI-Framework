@@ -234,6 +234,17 @@ public sealed partial class AtspiBackend : IAccessibilityBackend, IAccessibility
             // The same title under another process id: a sandboxed app, whose id differs inside and outside.
             && !listed.Any(l => l.Title.IsKnown && l.Title.Value is { Length: > 0 } t && t == w.Title)).ToList();
 
+    /// <summary>An app shows its window before it declares it (GTK 4: some 0.7 s): how long a first look waits, and until what age an app is still starting.</summary>
+    private const int StartWaitMs = 2500, StartingMs = 10_000;
+
+    private readonly ConcurrentDictionary<string, byte> _waitedFor = new(StringComparer.Ordinal);
+
+    private bool StillStarting(WindowId window, long started) =>
+        !_waitedFor.ContainsKey(window.Value) && !_declaredAs.ContainsKey(window.Value)
+        && (_frames?.Windows() ?? []).Any(w => _shownAs.TryGetValue(w.Id, out var id) && id == window)
+        // The kernel counts a start in hundredths of a second since boot; of a process in a container it says nothing here.
+        && (started <= 0 || System.Environment.TickCount64 - (started * 10) < StartingMs);
+
     /// <summary>A window only the display server knows, as one element: what keys without a target go to.</summary>
     private static ObservedNode DisplayNode(WindowInfo w)
     {
@@ -284,6 +295,13 @@ public sealed partial class AtspiBackend : IAccessibilityBackend, IAccessibility
             // Its app may have come up since it was listed.
             var listed = await ListWindowsAsync(deadline, cancellationToken).ConfigureAwait(false);
             if (listed.Windows.Any(w => w.Id == window && w.Silent)) return new ObservedTree(window, [], false, "the application " + Silent);
+            // Its first look waits for an app that has only just started; one without accessibility is waited for once.
+            for (var clock = System.Diagnostics.Stopwatch.StartNew(); StillStarting(window, start) && clock.ElapsedMilliseconds < StartWaitMs && deadline.Remaining > TimeSpan.FromSeconds(1);)
+            {
+                await Task.Delay(100, cancellationToken).ConfigureAwait(false);
+                await ListWindowsAsync(deadline, cancellationToken).ConfigureAwait(false);
+            }
+            _waitedFor.TryAdd(window.Value, 0);
             if (!TryDecodeWindow(window, out pid, out start, out bus, out path) || bus == DisplayOnly)
                 return new ObservedTree(window, [], false, (_frames?.Windows() ?? []).Any(w => w.Id == path) ? "the application " + NoAccessibility : "the window is gone");
         }
@@ -294,6 +312,8 @@ public sealed partial class AtspiBackend : IAccessibilityBackend, IAccessibility
         var nodes = new List<ObservedNode>();
         string? incomplete = null;
         var stack = new Stack<Visit>();
+        var last = new Queue<List<Visit>>(); // what closed tabs hold, for the end
+        var late = false;
         string? title = null;
         if (query.Root is { } root)
         {
@@ -309,8 +329,13 @@ public sealed partial class AtspiBackend : IAccessibilityBackend, IAccessibility
             if (_silent.ContainsKey(bus)) return new ObservedTree(window, [], false, "the application " + Silent);
             stack.Push(new(bus, path, null, 0, null, null, "0"));
         }
-        while (stack.Count > 0)
+        while (stack.Count > 0 || last.Count > 0)
         {
+            if (stack.Count == 0)
+            {
+                late = true;
+                foreach (var next in last.Dequeue()) stack.Push(next);
+            }
             if (nodes.Count >= query.MaxNodes) { incomplete = "max_nodes"; break; }
             if (deadline.Expired) { incomplete = "deadline"; break; }
             // The next elements of the document are read together; they are taken in its order.
@@ -345,9 +370,19 @@ public sealed partial class AtspiBackend : IAccessibilityBackend, IAccessibility
             if (f.Children.Value!.Length == 0) continue;
             if (depth + 1 > query.MaxDepth) { incomplete ??= Unwalked(nodes, me, new WalkCut(WalkCut.MaxDepth, f.Children.Value!.Length, "the walk's depth limit")); continue; }
             var around = new TreeShape.Around(visit.Around, role.Role, f.Name.ValueOr(null));
+            var held = me > 0 && ProjectionRules.WalksLast(role.Role, states) ? new List<Visit>() : null;
             for (var i = f.Children.Value.Length - 1; i >= 0; i--)
-                stack.Push(new(f.Children.Value[i].Bus, f.Children.Value[i].Path, me, depth + 1, around, role.Role, $"{visit.Index}.{i}"));
+            {
+                var child = new Visit(f.Children.Value[i].Bus, f.Children.Value[i].Path, me, depth + 1, around, role.Role, $"{visit.Index}.{i}");
+                if (held is null) stack.Push(child);
+                else held.Add(child);
+            }
+            if (held is not null) last.Enqueue(held);
         }
+        // The one the limit fell on may have been begun or not; of the others nothing was read.
+        foreach (var unread in last)
+            if (unread is [{ Parent: { } tab }, ..]) Unwalked(nodes, tab, new WalkCut(WalkCut.ClosedTab, unread.Count, "a tab that is not open"));
+        if (late) nodes = TreeShape.InOrder(nodes);
         return new ObservedTree(window, nodes, incomplete is null, incomplete);
     }
 

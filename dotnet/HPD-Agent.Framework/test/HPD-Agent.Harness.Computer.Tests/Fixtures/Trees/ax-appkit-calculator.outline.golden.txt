@@ -26,6 +26,6 @@ e1 window "Calculator"
   e25 toolbar
     e26 button "Show Sidebar"
     e27 button "Mode"
-  e28 button
-  e29 button [disabled]
-  e30 button
+  e28 button at 80,372
+  e29 button [disabled] at 126,372
+  e30 button at 103,372

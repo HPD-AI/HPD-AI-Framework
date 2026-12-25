@@ -1330,6 +1330,30 @@ public sealed class ActRunnerTests
     }
 
     [Theory]
+    [InlineData("Save", null, true)]
+    [InlineData("Save", "text", true)]
+    [InlineData("Sav", null, false)]
+    public async Task A_control_is_meant_before_a_text_that_says_its_name(string name, string? role, bool one)
+    {
+        var (desk, host) = await StartAsync(d => d.Nodes.Add(Desk.Node(4, 0, 1, Role.Text, "save")));
+        (await Run(host, null, "w1", new ActPress { Find = new ActQuery { Name = name, Role = role } })).Ok.Should().Be(one);
+        if (one) desk.Performed.Should().Equal(role is null ? "n2:press" : "n5:press");
+        (await Run(host, null, "w1", new ActPress { Find = new ActQuery { Name = name, Nth = 1 } })).Ok.Should().BeTrue("a place in the list counts them all");
+        desk.Performed[^1].Should().Be("n5:press");
+    }
+
+    [Fact]
+    public void What_was_walked_last_goes_back_to_its_place()
+    {
+        ObservedNode[] walked = [Desk.Node(0, 0, 0, Role.Window, "w") with { Parent = null }, Desk.Node(1, 0, 1, Role.Tab, "one"), Desk.Node(2, 0, 1, Role.Tab, "two"),
+            Desk.Node(3, 2, 2, Role.Button, "in two"), Desk.Node(4, 0, 1, Role.Button, "OK"), Desk.Node(5, 1, 2, Role.Group, "in one"), Desk.Node(6, 5, 3, Role.Button, "deep"), Desk.Node(7, 1, 2, Role.Button, "last in one")];
+        var ordered = TreeShape.InOrder(walked);
+        ordered.Select(n => n.Name.Value).Should().Equal("w", "one", "in one", "deep", "last in one", "two", "in two", "OK");
+        ordered.Select(n => n.Parent).Should().Equal(null, 0, 1, 2, 1, 0, 5, 0);
+        ordered.Select(n => n.Index).Should().Equal(Enumerable.Range(0, 8));
+    }
+
+    [Theory]
     [InlineData(null, false, true)]
     [InlineData(State.Focused, false, true)]
     [InlineData(null, true, false)]

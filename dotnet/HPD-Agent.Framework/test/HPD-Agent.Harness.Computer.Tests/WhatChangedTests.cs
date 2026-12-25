@@ -144,6 +144,19 @@ public sealed class WhatChangedTests
         alone.Steps[^1].Effect.Should().NotBe("change_seen", "nobody can see it");
     }
 
+    [Theory]
+    [InlineData(State.Checked, "change_seen")]
+    [InlineData(State.Selected, "unverifiable")]
+    public async Task An_item_of_a_closed_menu_that_was_turned_on_by_its_own_step_is_a_change_seen(State after, string effect)
+    {
+        static ObservedNode Item(params State[] s) => ActRunnerTests.Desk.Node(4, 0, 1, Role.MenuItem, "Show Grid") with { States = ActRunnerTests.Desk.States([State.Offscreen, .. s]) };
+        var (desk, host) = await ActRunnerTests.StartAsync(d => d.Nodes.Add(Item()));
+        desk.OnPerform = () => desk.Nodes[^1] = Item(after);
+        var step = (await ActRunnerTests.Run(host, null, "w1", new ActPress { Find = new ActQuery { Name = "Show Grid" } })).Steps[0];
+        step.Effect.Should().Be(effect);
+        (step.Warning is null).Should().Be(effect == "change_seen");
+    }
+
     [Fact]
     public async Task What_went_with_a_removed_element_is_counted_on_it()
     {
@@ -269,6 +282,29 @@ public sealed class WhatChangedTests
 /// <summary>Fields without a name, told apart by the words beside them.</summary>
 public sealed class NearLabelTests
 {
+    [Fact]
+    public async Task A_control_nothing_says_a_word_of_is_shown_with_its_place()
+    {
+        static ObservedNode At(int i, int parent, Role role, string name) => ActRunnerTests.Desk.Node(i, parent, parent + 1, role, name) with { Bounds = Evidence<Rect>.Known(new Rect(40 * i, 20, 30, 30)) };
+        ObservedNode[] nodes = [At(0, 0, Role.Window, "Paint") with { Parent = null }, At(1, 0, Role.Button, ""), At(2, 0, Role.Button, ""), At(3, 2, Role.Text, "Crop"), At(4, 0, Role.Button, "OK"),
+            At(5, 0, Role.Button, "") with { Description = Evidence<string>.Known("Undo") }, At(6, 0, Role.Button, "") with { States = ActRunnerTests.Desk.States([State.Offscreen]) }];
+        (await NearLabels.MarkAsync(new ActRunnerTests.Desk(), nodes, Deadline.After(TimeSpan.FromSeconds(5)), CancellationToken.None))
+            .Select(n => n.Near).Should().Equal(null, "", null, null, null, null, null);
+    }
+
+    [Fact]
+    public async Task Places_are_in_the_pixels_of_the_picture_beside_the_answer()
+    {
+        ObservedNode[] nodes = [ActRunnerTests.Desk.Node(1, 0, 1, Role.Button, "") with { Near = "", Bounds = Evidence<Rect>.Known(new Rect(300, 200, 40, 20)) }, ActRunnerTests.Desk.Node(2, 0, 1, Role.Button, "OK")];
+        async Task<string?> At(Task<CapturedImage?>? picture) => (await NearLabels.PlaceAsync(nodes, picture))[0].Place;
+        var half = new CapturedImage("cap-1", "image/png", default, 400, 300, new Rect(200, 100, 800, 600), 2, 2, true);
+        (await At(Task.FromResult<CapturedImage?>(half))).Should().Be("60,55", "its middle, of a window at 200,100 shown at half its size");
+        (await At(Task.FromResult<CapturedImage?>(half with { NativeBounds = new Rect(900, 100, 800, 600) }))).Should().BeNull("it is not on it");
+        (await At(Task.FromResult<CapturedImage?>(null))).Should().BeNull("a place on a picture nobody has says nothing");
+        (await At(null)).Should().Be("300,200");
+        (await NearLabels.PlaceAsync(nodes, null))[1].Place.Should().BeNull();
+    }
+
     private static NearLabels.Word W(string text, double x, double y, double w = 80, double h = 18) => new(text, new Rect(x, y, w, h));
 
     [Fact]

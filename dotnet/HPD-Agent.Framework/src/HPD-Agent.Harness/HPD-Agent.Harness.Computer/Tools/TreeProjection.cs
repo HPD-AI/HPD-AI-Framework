@@ -87,7 +87,7 @@ internal sealed class TreeProjection
             var table = virtualized && n.Role.Role is Role.Table or Role.Grid;
             var count = cut.Children is { } c ? $"{c} children, " : "";
             // Without refs of their own the cells look unreachable: say how they are read and named.
-            item.Suffix.Add(table ? (_automatic ? "(act on a cell with cell {table, at})" : "(cells not walked: read them with Observe table, act on one with cell {table, at})")
+            item.Suffix.Add(cut.Kind == WalkCut.ClosedTab ? $"(not the open tab: {cut.Children} inside, not read)" : table ? (_automatic ? "(act on a cell with cell {table, at})" : "(cells not walked: read them with Observe table, act on one with cell {table, at})")
                 : virtualized ? $"(not walked: {count}{cut.Detail})" : $"(children not read: {count}{cut.Detail})");
             // A virtualized table is read a block of cells at a time; anything else by walking it again from there.
             Func<string, ObserveRequest> next = table

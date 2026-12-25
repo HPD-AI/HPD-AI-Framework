@@ -120,6 +120,10 @@ internal sealed partial class Generator
         b.AppendLine("    /// <summary>What such an element holds, all of it in one of these states, is one line while another beside it is the open one.</summary>");
         b.Append("    public static readonly Role[] ClosedTabRoles = ").Append(Roles(tabs.Get("roles"), "closed_tabs.roles")).AppendLine(";");
         b.Append("    public static readonly State[] ClosedTabInside = ").Append(States(tabs.Get("inside_states"), "closed_tabs.inside_states")).Append(", ClosedTabOpen = ").Append(States(tabs.Get("open_state"), "closed_tabs.open_state")).AppendLine(";\n");
+        b.AppendLine("    /// <summary>What a tab that is not the open one holds is walked after everything else: the walk's limit then leaves out what the window does not show.</summary>");
+        b.Append("    public static bool WalksLast(Role role, StateResolution states) => ").Append(tabs.Flag("walk_last") ? "Array.IndexOf(ClosedTabRoles, role) >= 0 && !Array.Exists(ClosedTabOpen, states.Present.Contains)" : "false").AppendLine(";\n");
+        b.AppendLine("    /// <summary>A name that is exactly one control's and one of these elements' too is the control's.</summary>");
+        b.Append("    public static readonly Role[] SearchYields = ").Append(Roles(_a11y.Map("search")!.Get("yields"), "search.yields")).AppendLine(";\n");
         b.Append("    public static readonly Role[] EchoRoles = ").Append(Roles(p.Map("echo")!.Get("roles"), "echo.roles")).AppendLine(";");
         b.AppendLine("    /// <summary>A button in one of these that repeats its name is the same control.</summary>");
         b.Append("    public static readonly Role[] EchoButtonIn = ").Append(Roles(p.Map("echo")!.Get("button_in"), "echo.button_in")).AppendLine(";");
@@ -153,6 +157,8 @@ internal sealed partial class Generator
         b.AppendLine("    /// <summary>Elements whose name can say what an unnamed field beside them is.</summary>");
         b.Append("    public static readonly Role[] NearLabelSources = ").Append(Roles(near.Get("sources"), "near_label.sources")).AppendLine(";");
         b.AppendLine("    /// <summary>Fields whose words follow them; every other field's are before or above it.</summary>");
+        b.AppendLine("    /// <summary>Without a word of their own or in them these are told apart by where they are.</summary>");
+        b.Append("    public static readonly Role[] NearLabelPlaceOnly = ").Append(Roles(near.Get("place_only"), "near_label.place_only")).AppendLine(";");
         b.Append("    public static readonly Role[] NearLabelAfterRoles = ").Append(Roles(near.Get("after_roles"), "near_label.after_roles")).AppendLine(";");
         var row = near.Map("row")!;
         b.AppendLine("    /// <summary>What holds the parts of a row beside each other, and the parts whose name says what a box in the row is.</summary>");

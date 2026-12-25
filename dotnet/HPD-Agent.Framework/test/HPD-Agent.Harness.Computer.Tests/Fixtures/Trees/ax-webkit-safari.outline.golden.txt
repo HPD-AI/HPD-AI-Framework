@@ -97,6 +97,6 @@ e1 window "HPD census page"
     e95 button "Share"
     e96 button "New Tab"
     e97 button "Tab Overview"
-  e98 button
+  e98 button at 18,49
   e99 button (app says: "this button also has an action to zoom the window")
-  e100 button
+  e100 button at 41,49

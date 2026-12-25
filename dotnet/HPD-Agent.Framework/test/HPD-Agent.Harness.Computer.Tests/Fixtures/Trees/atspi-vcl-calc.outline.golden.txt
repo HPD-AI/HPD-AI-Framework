@@ -38,19 +38,19 @@ e1 window "Untitled 1 — LibreOffice Calc"
             e37 button "Menu" (closed: 9 items)
             e38 toolbar "Properties"
               e39 group
-                e40 button
+                e40 button at 1234,169
             e41 toolbar "Styles"
               e42 group
-                e43 button
+                e43 button at 1234,211
             e44 toolbar "Gallery"
               e45 group
-                e46 button
+                e46 button at 1234,253
             e47 toolbar "Navigator"
               e48 group
-                e49 button
+                e49 button at 1234,295
             e50 toolbar "Functions"
               e51 group
-                e52 button
+                e52 button at 1234,337
             e53 image [offscreen]
         e54 toolbar "Formula Tool Bar"
           e55 group = "0"

@@ -1268,7 +1268,9 @@ search:
     - "Search runs inside the app where the OS offers it, and in the helper over a walk where it does not; the agent never receives the elements that did not match."
     - "Name and text filters are case-insensitive contains, and exact when asked; an exact match ranks before a contains match."
     - "An element without a name is found by its description, after every element whose name matches: it is what the agent is shown of it."
+    - "A name asked for without a role that is exactly the name of one control and of plain text too (yields) is the control: its tooltip can be left in the tree after it closed, and a caption beside it says the same (GTK 4, ledger O226)."
     - "A search over a cut-short walk reports its total as a lower bound."
+  yields: [text]
   native:
     uia:   { method: [IUIAutomationElement.FindAllBuildCache, IUIAutomation.CreatePropertyCondition, IUIAutomation.CreateAndCondition], matches: [role, name, state], note: "control type and Name as property conditions; text and value filters run on the results" }
     atspi: { route: [], note: "The helper filters a walk. Collection.GetMatches is not used: the toolkit's side visits every descendant and cannot be told to skip a container that manages its own, so one call over a spreadsheet window visits a billion cells and freezes the app for half a minute (live run: Calc)." }
@@ -1356,6 +1358,7 @@ projection:
     roles: [tab]
     open_state: selected
     inside_states: [offscreen, hidden]   # all of it; what shows although the tab is not open (a close button) keeps the tab as it is
+    walk_last: true   # what the walk limit leaves out is what a closed tab holds, never what the window shows: GIMP's Preferences has 37 pages with 2,229 elements, 107 of them in sight (ledger O226)
     note: "GTK 3 keeps the pages of a dialog inside its tabs, all built: LibreOffice's Fields dialog lists five closed pages, some 200 controls, before the open one (ledger O222). Read one with tree root=<ref>."
   echo:   # D5: a leaf that repeats its parent's name: a text leaf, a leaf in its parent's own role, or the button a menu button is made of
     roles: [text]
@@ -1407,6 +1410,7 @@ projection:
     min_fields: 2   # one alone needs no telling apart: beside a lone editor is a toolbar or a warning, not its label (census: Mousepad)
     fields: [textbox, combobox, checkbox, radio, switch, spinbutton, slider]
     sources: [text, heading]   # elements whose name is such words; and the text of a container that holds the field (text.operations.place_text)
+    place_only: [button, menubutton, link]   # with no word of their own or in them, only where they are: a picture says the rest, and the words beside a button are another control's (GIMP's toolbox, ledger O226)
     after_roles: [checkbox, radio, switch]   # their words follow them; every other field's words are before it or above it
     row:   # a box in a list is told by the words of its row, which are cells beside it and not words drawn there; one box is enough
       in: [table, grid, tree, list, listbox, row, listitem, treeitem]

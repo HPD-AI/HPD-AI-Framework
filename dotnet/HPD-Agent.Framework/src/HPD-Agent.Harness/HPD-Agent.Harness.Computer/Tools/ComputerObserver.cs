@@ -32,6 +32,9 @@ internal sealed record ObserveOptions(TimeSpan Timeout, int WalkMaxNodes = Proje
     /// <summary>What was worked on, which decides what of the window is shown; null shows all of it alike.</summary>
     public ViewFocus? Focus { get; init; }
 
+    /// <summary>The picture that is made for the same answer: places are shown in its pixels, or not at all without one. Null gives them on the screen.</summary>
+    public Task<CapturedImage?>? Picture { get; init; }
+
     /// <summary>Is given the tree that was read.</summary>
     public Action<ObservedTree>? Read { get; init; }
 }
@@ -112,7 +115,7 @@ internal static class ComputerObserver
                 tree = await ReadTreeAsync(a11y, window, options.WalkMaxNodes, deadline, ct).ConfigureAwait(false);
             }
         options.Read?.Invoke(tree);
-        var nodes = await NearLabels.MarkAsync(a11y, Believed(tree.Nodes, state, window), deadline, ct).ConfigureAwait(false);
+        var nodes = await NearLabels.PlaceAsync(await NearLabels.MarkAsync(a11y, Believed(tree.Nodes, state, window), deadline, ct).ConfigureAwait(false), options.Picture).ConfigureAwait(false);
         tree = tree with { Nodes = nodes };
         state.Told.Asked(request);
         state.WorkedIn = request.Window;
@@ -415,7 +418,7 @@ internal static class ComputerObserver
         // every new element. (Every change is listed by ref in the sets below, so none is issued in vain.)
         var lines = new List<(string Text, Seen? Element, char Mark)>();
         void Add(char mark, Seen e, int indent, string suffix = "") =>
-            lines.Add((new string(' ', 2 * indent) + mark + " " + Line(e.ViewAs(refs.Element(e.Identity))) + Beside(e.Near, e.Bounds) + suffix, e, mark));
+            lines.Add((new string(' ', 2 * indent) + mark + " " + Line(e.ViewAs(refs.Element(e.Identity))) + Beside(e.Near, e.Place) + suffix, e, mark));
         // What is out of sight before and now (items of closed menus, controls a toolbar has no room for) is a count, and so is
         // what only came into sight or left it, unless nothing else changed.
         static bool Bar(string role) => role is "toolbar" or "menubar" or "menu" or "menuitem";
@@ -430,6 +433,7 @@ internal static class ComputerObserver
         outOfSight.ExceptWith(opened);
         // An action opens and closes menus on its way: only what can be seen tells that it did something.
         var beyondFocus = added.Concat(claimed).Concat(changed.Where(e => !Before(e)!.OnlyFocusDiffers(e, KeyThen))).Count(e => !outOfSight.Contains(e));
+        var turned = changed.Where(e => outOfSight.Contains(e) && e.Turned(Before(e)!)).Select(e => refs.Element(e.Identity)).ToList();
         if (outOfSight.Count == added.Count + changed.Count + claimed.Count) outOfSight.Clear();
         bool Muted(Seen e) => options.Muted is { Count: > 0 } muted && muted.Contains(refs.Preview(e.Identity));
         foreach (var e in addedRoots.Where(e => e.Surface && !outOfSight.Contains(e))) Overview(e);
@@ -440,7 +444,7 @@ internal static class ComputerObserver
         foreach (var group in openedNow.GroupBy(e => e.Ancestors[0]))
         {
             if (now.TryGetValue(group.Key, out var holder) && !openedNow.Contains(holder)) lines.Add(($"in sight now, in {Line(holder.ViewAs(refs.Element(holder.Identity)))}:", holder, '~'));
-            foreach (var e in group) lines.Add(("  " + Line(e.ViewAs(refs.Element(e.Identity))) + Beside(e.Near, e.Bounds), e, '~'));
+            foreach (var e in group) lines.Add(("  " + Line(e.ViewAs(refs.Element(e.Identity))) + Beside(e.Near, e.Place), e, '~'));
         }
         // What went with a removed element is part of it.
         var claimedKeys = claimed.Select(e => e.Key).ToHashSet(StringComparer.Ordinal);
@@ -484,7 +488,7 @@ internal static class ComputerObserver
 
         // Most of the window changed: the whole outline reads better than a list of changes.
         if (!options.ChangesOnly && full() is var whole && sb.Length > whole.Outline.Length * 6 / 10)
-            return whole with { Changes = sets with { Form = "full" }, BeyondFocus = beyondFocus };
+            return whole with { Changes = sets with { Form = "full" }, BeyondFocus = beyondFocus, TurnedOutOfSight = turned };
         return new TreeView
         {
             Window = request.Window,
@@ -502,6 +506,7 @@ internal static class ComputerObserver
             Omissions = [],
             Changes = sets,
             BeyondFocus = beyondFocus,
+            TurnedOutOfSight = turned,
             // What came or was given other words; not every control that an app turns on or off beside it.
             Worked = [.. addedRoots.Concat(openedNow).Concat(changed.Where(e => Rank(e) == 1)).Where(e => !outOfSight.Contains(e) && e.Role is not ("toolbar" or "menubar")
                 && !e.Ancestors.Any(a => now.TryGetValue(a, out var held) && held.Role == "toolbar")).Select(e => e.Key).Distinct()],
@@ -527,15 +532,15 @@ internal static class ComputerObserver
     };
 
     /// <summary>What tells an unnamed field from the others: <c> near "City" at 40,120</c>.</summary>
-    private static string Beside(string? near, RectView? at) =>
-        near is null ? "" : (near.Length > 0 ? $" near \"{near}\"" : "") + (at is null ? "" : $" at {at.X:0},{at.Y:0}");
+    private static string Beside(string? near, string? place) =>
+        near is null ? "" : (near.Length > 0 ? $" near \"{near}\"" : "") + (place is null ? "" : " at " + place);
 
     /// <summary>One element line with its markers: <c>e12 button "Save" [focused] = "value" (closed: 12 items)</c>.</summary>
     private static string ElementLine(ObservedNode n, string reference, IReadOnlyList<string> suffix, int chars = ProjectionRules.ClipChars)
     {
         var line = Line(ElementOf(n, reference, null), chars);
         // Nothing names it: the words beside it, and where it is, tell it from the others.
-        line += Beside(n.Near, n.Near is null || !n.Bounds.IsKnown ? null : new RectView(n.Bounds.Value.X, n.Bounds.Value.Y, n.Bounds.Value.Width, n.Bounds.Value.Height));
+        line += Beside(n.Near, n.Place);
         return suffix.Count == 0 ? line : line + " " + string.Join(' ', suffix);
     }
 
@@ -565,7 +570,7 @@ internal static class ComputerObserver
         }
         var readAt = DateTimeOffset.UtcNow;
         var tree = await ReadTreeAsync(a11y, window, options.WalkMaxNodes, deadline, ct).ConfigureAwait(false);
-        var nodes = await NearLabels.MarkAsync(a11y, Believed(tree.Nodes, observed, window), deadline, ct).ConfigureAwait(false);
+        var nodes = await NearLabels.PlaceAsync(await NearLabels.MarkAsync(a11y, Believed(tree.Nodes, observed, window), deadline, ct).ConfigureAwait(false), options.Picture).ConfigureAwait(false);
         tree = tree with { Nodes = nodes };
         var limit = Math.Clamp(request.Limit, 1, MaxMatches);
         var shape = new TreeShape(nodes, a11y.Platform);
@@ -1004,11 +1009,14 @@ internal sealed record Seen(
     public static Seen Of(ObservedNode n, string key, ElementIdentity? parent, IReadOnlyList<string> ancestors, bool underCut)
     {
         var v = ComputerObserver.ElementOf(n, "", null);
-        return new Seen(key, n.Identity, parent, ancestors, underCut, v.Role, v.Name, v.Value, v.Description, v.States, v.Unknown, v.Bounds, n.Depth) { Near = n.Near };
+        return new Seen(key, n.Identity, parent, ancestors, underCut, v.Role, v.Name, v.Value, v.Description, v.States, v.Unknown, v.Bounds, n.Depth) { Near = n.Near, Place = n.Place };
     }
 
     /// <summary>The words beside it (<see cref="ObservedNode.Near"/>): shown, not compared.</summary>
     public string? Near { get; init; }
+
+    /// <summary>Where it is (<see cref="ObservedNode.Place"/>): shown, not compared.</summary>
+    public string? Place { get; init; }
 
     public bool Focused => States.Contains("focused");
 
@@ -1035,6 +1043,10 @@ internal sealed record Seen(
     /// <summary>The same but for being on screen or not.</summary>
     public bool OnlySightDiffers(Seen other, Func<string, string> keyThen) =>
         SameBut(other, keyThen) && States.Where(s => s is not ("hidden" or "offscreen")).SequenceEqual(other.States.Where(s => s is not ("hidden" or "offscreen")));
+
+    /// <summary>It is ticked, pressed or named otherwise: what activating it does to it, and opening a menu around it does not.</summary>
+    public bool Turned(Seen other) => Name != other.Name || Value != other.Value ||
+        !States.Where(s => s is "checked" or "mixed" or "pressed").SequenceEqual(other.States.Where(s => s is "checked" or "mixed" or "pressed"));
 
     private bool SameBut(Seen other, Func<string, string> keyThen) =>
         Role == other.Role && Name == other.Name && Value == other.Value && Description == other.Description &&

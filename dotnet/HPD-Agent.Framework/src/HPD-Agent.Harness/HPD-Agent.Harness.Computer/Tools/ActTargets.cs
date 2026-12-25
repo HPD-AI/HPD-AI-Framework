@@ -69,7 +69,11 @@ internal static class ActTargets
         if (query.Text is { } text)
             matches = matches.Where(n => Contains(n.Name, text) || Contains(Value(n), text) || Contains(n.Description, text)).ToList();
         if (query.Name is { } name && matches.Any(n => IsExact(n, name)))
+        {
             matches = matches.Where(n => IsExact(n, name)).ToList();
+            // A control and its tooltip or caption say the same: the control is meant, unless a role or a place in the list was given.
+            if (query is { Role: null, Nth: null } && matches.Where(n => !ProjectionRules.SearchYields.Contains(n.Role.Role)).Take(2).ToList() is [var control]) matches = [control];
+        }
         ObservedNode? node = query.Nth is { } nth
             ? nth < matches.Count ? matches[nth] : null
             : matches.Count == 1 ? matches[0] : null;

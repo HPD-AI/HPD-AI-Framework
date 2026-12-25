@@ -132,6 +132,9 @@ public sealed record ObservedNode(
     /// never evidence. Set above the backends, which leave it null.
     /// </summary>
     public string? Near { get; init; }
+
+    /// <summary>Where one with <see cref="Near"/> is, as it is shown: pixels of the picture beside the answer, or of the screen.</summary>
+    public string? Place { get; init; }
 }
 
 /// <summary>Where a walk did not descend, and why.</summary>
@@ -143,7 +146,7 @@ public sealed record ObservedNode(
 /// <param name="Children">How many children it has, when the walk read the count.</param>
 public sealed record WalkCut(string Kind, int? Children, string Detail)
 {
-    public const string ClosedMenu = "closed_menu", Virtualized = "virtualized", Unreadable = "unreadable", MaxDepth = "max_depth";
+    public const string ClosedMenu = "closed_menu", Virtualized = "virtualized", Unreadable = "unreadable", MaxDepth = "max_depth", ClosedTab = "closed_tab";
 
     /// <summary>A deliberate skip, not something the walk failed to reach: the tree stays complete.</summary>
     public bool Deliberate => Kind == ClosedMenu;

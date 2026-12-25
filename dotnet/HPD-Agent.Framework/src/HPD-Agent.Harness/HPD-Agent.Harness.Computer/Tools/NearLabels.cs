@@ -26,7 +26,7 @@ internal static class NearLabels
                     named[at] = s.Button with { Near = Has(s.Dropdown.Name) ? s.Dropdown.Name.Value!.Trim() : "", States = s.Button.States with { Present = s.Button.States.Present.Append(State.HasPopup).ToHashSet() } };
             nodes = named;
         }
-        nodes = WithRowWords(nodes);
+        nodes = WithPlaces(WithRowWords(nodes));
         var fields = Enumerable.Range(0, nodes.Count).Where(i => Unnamed(nodes[i])).ToList();
         if (fields.Count < ProjectionRules.NearLabelMinFields && stands.Count == 0) return nodes; // one alone needs no telling apart
         var words = nodes.Where(n => ProjectionRules.NearLabelSources.Contains(n.Role.Role) && Drawn(n) && Has(n.Name)).Select(n => new Word(n.Name.Value!.Trim(), n.Bounds.Value)).ToList();
@@ -45,6 +45,47 @@ internal static class NearLabels
             marked[i] = nodes[i] with { Near = Near(nodes[i].Bounds.Value, ProjectionRules.NearLabelAfterRoles.Contains(nodes[i].Role.Role), words, boxes) ?? "" };
         return marked;
     }
+
+    /// <summary>
+    /// The nodes, with where each marked one is: the middle of it in the pixels of the picture made for the same answer, which
+    /// the model has beside the text, or its corner on the screen when none is made.
+    /// </summary>
+    public static async ValueTask<IReadOnlyList<ObservedNode>> PlaceAsync(IReadOnlyList<ObservedNode> nodes, Task<CapturedImage?>? picture)
+    {
+        if (!nodes.Any(n => n.Near is not null && n.Bounds.IsKnown)) return nodes;
+        var shot = picture is null ? null : await picture.ConfigureAwait(false);
+        string? At(Rect r)
+        {
+            if (picture is null) return FormattableString.Invariant($"{r.X:0},{r.Y:0}");
+            if (shot is null) return null;
+            var (x, y) = CaptureLedger.ToImage(shot, r.X + r.Width / 2, r.Y + r.Height / 2);
+            return x < 0 || y < 0 || x >= shot.Width || y >= shot.Height ? null : FormattableString.Invariant($"{x:0},{y:0}");
+        }
+        return [.. nodes.Select(n => n.Near is null || !n.Bounds.IsKnown ? n : n with { Place = At(n.Bounds.Value) })];
+    }
+
+    /// <summary>The nodes, with every control marked that no word says anything of: shown with where it is, it can be found on a picture.</summary>
+    private static IReadOnlyList<ObservedNode> WithPlaces(IReadOnlyList<ObservedNode> nodes)
+    {
+        HashSet<int>? said = null;
+        List<ObservedNode>? marked = null;
+        for (var i = 0; i < nodes.Count; i++)
+        {
+            var n = nodes[i];
+            if (n.Near is not null || !ProjectionRules.NearLabelPlaceOnly.Contains(n.Role.Role) || !Drawn(n) || !Wordless(n)) continue;
+            if (said is null)
+            {
+                said = [];
+                for (var k = 0; k < nodes.Count; k++)
+                    if (!Wordless(nodes[k]))
+                        for (var up = nodes[k].Parent; up is { } p && p >= 0 && said.Add(p); up = nodes[p].Parent) { }
+            }
+            if (!said.Contains(i)) (marked ??= [.. nodes])[i] = n with { Near = "" };
+        }
+        return marked ?? nodes;
+    }
+
+    private static bool Wordless(ObservedNode n) => !n.Name.IsUnknown && !Has(n.Name) && !n.Description.IsUnknown && !Has(n.Description);
 
     /// <summary>The nodes, with the words of its row on every nameless box in a list.</summary>
     private static IReadOnlyList<ObservedNode> WithRowWords(IReadOnlyList<ObservedNode> nodes)
@@ -93,8 +134,7 @@ internal static class NearLabels
     }
 
     /// <summary>A field on screen that nothing says the purpose of.</summary>
-    private static bool Unnamed(ObservedNode n) => n.Near is null or "" && (ProjectionRules.NearLabelFields.Contains(n.Role.Role) || n.Near is "") && Drawn(n)
-        && !n.Name.IsUnknown && !Has(n.Name) && !n.Description.IsUnknown && !Has(n.Description);
+    private static bool Unnamed(ObservedNode n) => n.Near is null or "" && (ProjectionRules.NearLabelFields.Contains(n.Role.Role) || (n.Near is "" && n.States.Present.Contains(State.HasPopup))) && Drawn(n) && Wordless(n);
 
     private static bool Has(Evidence<string> e) => e.IsKnown && !string.IsNullOrWhiteSpace(e.Value);
 

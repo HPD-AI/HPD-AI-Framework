@@ -200,6 +200,9 @@ public sealed record TreeView
     /// <summary>With <c>changes</c>: how many of them are more than the keyboard focus moving.</summary>
     internal int BeyondFocus { get; init; }
 
+    /// <summary>With <c>changes</c>: refs of what is ticked, pressed or named otherwise now, where nobody can see it (an item of a closed menu).</summary>
+    internal IReadOnlyList<string> TurnedOutOfSight { get; init; } = [];
+
     /// <summary>In an answer of changes: the keys of what came or has other words now.</summary>
     internal IReadOnlyList<string> Worked { get; init; } = [];
 }

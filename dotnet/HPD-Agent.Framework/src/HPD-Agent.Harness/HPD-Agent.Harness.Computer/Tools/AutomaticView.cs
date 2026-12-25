@@ -172,6 +172,13 @@ internal static partial class AutomaticView
         return (text.ToString(), tree);
     }
 
+    /// <summary>The picture itself, or null when none could be made.</summary>
+    internal static async Task<CapturedImage?> ShotOf(Task<CaptureResult> shooting)
+    {
+        try { return await shooting.ConfigureAwait(false) is { Ok: true, Shot: { } shot } ? shot : null; }
+        catch (Exception e) when (e is not OutOfMemoryException) { return null; } // who made it is told by its own task
+    }
+
     /// <summary>The first look: every window, all of the one in front, and a picture (of that window, or of the screen when there are several).</summary>
     public static async Task<(string Text, CaptureResult? Picture)> OpenAsync(IAccessibilityBackend a11y, ICaptureBackend? capture, ObserveState state, OpeningView opening, ObserveOptions options, CancellationToken ct)
     {
@@ -184,6 +191,7 @@ internal static partial class AutomaticView
         var reference = state.Refs.Window(front.Id);
         var shooting = opening == OpeningView.Text || capture is null ? null : ComputerCapturer.RunAsync(a11y, capture, state,
             windows.Windows.Count == 1 ? new CaptureRequest { Window = reference } : new CaptureRequest { Display = "primary" }, options.Timeout, ct);
+        if (shooting is not null) options = options with { Picture = ShotOf(shooting) };
         string text;
         if (opening == OpeningView.Picture)
         {

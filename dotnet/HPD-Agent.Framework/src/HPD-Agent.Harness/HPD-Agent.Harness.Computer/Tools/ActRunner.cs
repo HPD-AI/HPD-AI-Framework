@@ -84,9 +84,13 @@ internal static class ActRunner
         var windows = await host.A11y.ListWindowsAsync(deadline, ct).ConfigureAwait(false);
         var window = host.Observed.WorkedIn is { } worked && host.Observed.Refs.TryWindow(worked, out var id) && windows.Windows.Any(w => w.Id == id) ? id
             : (windows.Windows.FirstOrDefault(w => w.Focused.IsTrue()) ?? windows.Windows.FirstOrDefault())?.Id;
-        var (text, _) = await AutomaticView.ComposeAsync(host.A11y, host.Observed, new ViewAfter(window, []), windows, host.Settings.Observe, deadline, ct).ConfigureAwait(false);
+        var (text, _) = await AutomaticView.ComposeAsync(host.A11y, host.Observed, new ViewAfter(window, []), windows, Unpictured(host), deadline, ct).ConfigureAwait(false);
         return WithoutReads(result) with { View = text };
     }
+
+    /// <summary>For a read that no picture comes with: where they do come, a place would be taken for one on them.</summary>
+    private static ObserveOptions Unpictured(ActHost host) =>
+        host.Settings.View is { Pictures: true } ? host.Settings.Observe with { Picture = Task.FromResult<CapturedImage?>(null) } : host.Settings.Observe;
 
     /// <summary>The result without advice to call the tools that a model with automatic views does not have.</summary>
     private static ActResult WithoutReads(ActResult r)
@@ -537,7 +541,8 @@ internal static class ActRunner
             {
                 // Of a window whose app does not answer only the window itself is known to have the keyboard, which is no change.
                 var hung = after.Windows.Any(w => w.Silent && w.Focused.IsTrue());
-                if (moved || formatting is not null || windows.Opened.Count > 0 || windows.Closed.Count > 0 || (now is not null && told is not null && now.ToString() != told && !hung))
+                // An item of a menu that closed again tells by itself that it was turned on or off.
+                if (moved || (unproven.Target is { } itself && _turned.Contains(itself)) || formatting is not null || windows.Opened.Count > 0 || windows.Closed.Count > 0 || (now is not null && told is not null && now.ToString() != told && !hung))
                     results[final.Index] = unproven with { Effect = ResultInfo.Token(ActionEffect.ChangeSeen) };
                 else if (planned[final.Index].Step is ActClick { Count: 1 } && now?.On is (var at, true) && at == unproven.Target)
                     results[final.Index] = unproven with { Warning = $"It has the keyboard, as it had before the click. {unproven.Warning}".Trim() };
@@ -594,7 +599,7 @@ internal static class ActRunner
                 ? ComputerCapturer.RunAsync(host.A11y, host.Capture, host.Observed, new CaptureRequest { Window = _refs.Window(w), SettleMs = PictureSettleMs }, host.Settings.Observe.Timeout, ct, host.State.LastInput) : null;
             var ready = window is { } front && _trees.TryGetValue(front, out var read) ? read : default;
             var (text, tree) = await AutomaticView.ComposeAsync(host.A11y, host.Observed,
-                new ViewAfter(window, _worked, _place, ready.Tree is null ? null : (ready.Tree, ready.At), ready.Whole), after, host.Settings.Observe, limit, ct).ConfigureAwait(false);
+                new ViewAfter(window, _worked, _place, ready.Tree is null ? null : (ready.Tree, ready.At), ready.Whole), after, shooting is null ? host.Settings.Observe : host.Settings.Observe with { Picture = AutomaticView.ShotOf(shooting) }, limit, ct).ConfigureAwait(false);
             result = WithoutReads(result) with { View = text };
             if (window is { } shown) host.Observed.WorkedIn = _refs.Window(shown);
             if (shooting is null || await shooting.ConfigureAwait(false) is not { Ok: true, Shot: { } shot, Capture: { } capture } picture || !_emitted) return result;
@@ -2100,11 +2105,12 @@ internal static class ActRunner
                 if (ahead.TryGetValue(window, out var begun)) options = options with { Ready = (await begun.Tree.ConfigureAwait(false), begun.At) };
                 ObservedTree? walked = null;
                 var walkedAt = options.Ready?.At ?? DateTimeOffset.UtcNow;
-                if (host.Settings.View is not null) options = options with { Read = t => walked = t };
+                if (host.Settings.View is not null) options = options with { Read = t => walked = t, Picture = Unpictured(host).Picture };
                 var read = await ComputerObserver.RunAsync(host.A11y, host.Observed, new ObserveTree(reference) { Changes = true }, options, ct).ConfigureAwait(false);
                 if (asked is not null) host.Observed.Told.Asked(asked);
                 if (read.Tree is not { Changes: { } diff } tree || (diff.Baseline != "used" && !isNew)) continue;
                 moved |= tree.BeyondFocus > 0;
+                _turned.UnionWith(tree.TurnedOutOfSight);
                 if (walked is not null)
                 {
                     _trees[window] = (walked, walkedAt, diff.Form == "full");
@@ -2118,6 +2124,9 @@ internal static class ActRunner
             }
             return (changes.Count > 0 ? changes : null, surfaces.Count > 0 ? surfaces : null, moved);
         }
+
+        /// <summary>What was turned on or off, or renamed, where nobody can see it.</summary>
+        private readonly HashSet<string> _turned = new(StringComparer.Ordinal);
 
         /// <summary>Begins to read the windows touched so far that there is something to compare with of.</summary>
         private Dictionary<WindowId, (Task<ObservedTree> Tree, DateTimeOffset At)> ReadAhead(CancellationToken ct) =>

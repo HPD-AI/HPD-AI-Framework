@@ -38,7 +38,7 @@ e1 window "Applications" (unknown: value)
       e34 handle = "0"
       e35 button
       e36 button
-      e37 button
+      e37 button at 223,347
       e38 button
   e39 splitter [disabled] = "185"
   e40 scrollarea
@@ -96,7 +96,7 @@ e1 window "Applications" (unknown: value)
       e92 handle = "0"
       e93 button
       e94 button
-      e95 button
+      e95 button at 958,255
       e96 button
   e97 unknown [offscreen]
     e98 text "72 items, 102.92 GB available" [offscreen]
@@ -118,7 +118,7 @@ e1 window "Applications" (unknown: value)
     e114 button "Edit Tags" [disabled]
     e115 menubutton "Action"
     e116 button "Search"
-  e117 button
+  e117 button at 70,110
   e118 button (app says: "this button also has an action to zoom the window")
-  e119 button
+  e119 button at 93,110
   e120 text "Applications"
