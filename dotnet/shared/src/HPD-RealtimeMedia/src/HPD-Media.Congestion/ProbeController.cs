@@ -275,8 +275,8 @@ internal sealed class ProbeController
         // The start probes came to nothing: the pacer was held up and discarded them, or they or their feedback were lost. Without
         // another the estimate climbs from the start rate by some percent a second, however fast the path is. libwebrtc repeats
         // them until media is allocated (probe_controller.cc, TimeForNextRepeatedInitialProbe); HPD's first ones wait for media, so
-        // here they are repeated until one gives a result.
-        if (atTime < repeatStartProbesUntil && estimatedBitrate < maxTotalAllocatedBitrate &&
+        // here they are repeated until one gives a result. Only transport-wide feedback can give one: without it a repeat is just load.
+        if (feedbackSeen && atTime < repeatStartProbesUntil && estimatedBitrate < maxTotalAllocatedBitrate &&
             atTime >= timeLastProbingInitiated + MaxWaitingTimeForProbingResult)
         {
             Span<long> repeated = stackalloc long[1];

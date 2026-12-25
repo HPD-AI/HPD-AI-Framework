@@ -105,6 +105,10 @@ jobs:
           dotnet build "$RM_SOLUTION" -c Release 2>&1 | tee build.log
           grep -E "Warning\(s\)|Error\(s\)" build.log | tail -2
 
+      - name: Turn off Spotlight indexing
+        # Spotlight indexes the checkout and the build output while the tests run: up to 1.3 of the runner's 3 processors.
+        run: sudo mdutil -a -i off
+
       - name: Turn off timer coalescing
         # The runner service runs at background QoS, where macOS batches timer wake-ups by up to 100 ms
         # (kern.timer_coalesce_bg_ns_max); the timer probe measured 20 ms timers firing a median 70-97 ms late. A media
@@ -214,6 +218,11 @@ jobs:
         run: |
           if [ "$RUNNER_OS" = "macOS" ]; then brew install nasm; else sudo apt-get update && sudo apt-get install -y nasm; fi
           dotnet run --file pack/prepare-libvpx.cs -- --output-root obj/VpxPack --rid ${{ matrix.rid }}
+
+      - name: Turn off Spotlight indexing (macOS)
+        if: runner.os == 'macOS'
+        # Spotlight indexes the checkout and the build output while the tests run: up to 1.3 of the runner's 3 processors.
+        run: sudo mdutil -a -i off
 
       - name: Turn off timer coalescing (macOS)
         if: runner.os == 'macOS'
@@ -330,6 +339,11 @@ jobs:
           cd "$R/src"
           make -j"$(getconf _NPROCESSORS_ONLN)" BUILDTYPE=Release libraries SHLDFLAGS="$shldflags" > "$R/make.log" 2>&1 || { tail -50 "$R/make.log"; exit 1; }
           ls -la libopenh264*
+
+      - name: Turn off Spotlight indexing (macOS)
+        if: runner.os == 'macOS'
+        # Spotlight indexes the checkout and the build output while the tests run: up to 1.3 of the runner's 3 processors.
+        run: sudo mdutil -a -i off
 
       - name: Turn off timer coalescing (macOS)
         if: runner.os == 'macOS'

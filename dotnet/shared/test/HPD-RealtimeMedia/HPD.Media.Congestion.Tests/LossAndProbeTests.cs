@@ -298,6 +298,18 @@ public sealed class ProbeControllerTests
     }
 
     [Fact]
+    public void StartProbesWithoutAnyFeedback_AreNotAskedForAgain()
+    {
+        ProbeController controller = Started();
+        ProbeClusterConfig[] output = Buffer();
+        controller.OnMaxTotalAllocatedBitrate(8_000_000, Second, output);
+        for (long now = Second; now < 20 * Second; now += 25_000)
+        {
+            Assert.Equal(0, controller.Process(now, false, output));
+        }
+    }
+
+    [Fact]
     public void StartProbesWithAResult_AreNotAskedForAgain_HoweverLowItIs()
     {
         ProbeController controller = Started();
