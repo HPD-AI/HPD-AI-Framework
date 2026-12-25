@@ -33,6 +33,27 @@ public sealed class MenuWalkTests
         result.Steps[0].Route.Should().Contain("File>Recent>Report.txt");
     }
 
+    [Theory]
+    [InlineData("File", "Recent", "Report.txt")]
+    [InlineData("Recent", "Report.txt")]
+    public async Task A_menu_that_is_the_target_may_be_named_in_the_path_too(params string[] path)
+    {
+        var (desk, host) = await StartAsync();
+        var result = await ActRunner.RunAsync(host, new ActRequest { Window = "w1", Steps = [new ActMenu { Find = new ActQuery { Name = "File" }, Path = path }], Changes = false }, null, default);
+
+        result.Ok.Should().BeTrue(result.Error?.Message ?? result.Steps[0].Error?.Message);
+        desk.Performed.Should().Equal("File:show_menu", "Recent:press", "Report.txt:press");
+    }
+
+    [Fact]
+    public async Task A_label_that_is_neither_in_the_target_nor_its_own_is_refused()
+    {
+        var (_, host) = await StartAsync();
+        var result = await ActRunner.RunAsync(host, new ActRequest { Window = "w1", Steps = [new ActMenu { Find = new ActQuery { Name = "File" }, Path = ["Edit", "Recent"] }], Changes = false }, null, default);
+
+        result.Steps[0].Error!.Code.Should().Be("menu_item_not_found");
+    }
+
     [Fact]
     public async Task Labels_match_exactly_first_then_without_ellipsis_mnemonics_and_shortcuts()
     {
@@ -301,7 +322,7 @@ public sealed class MenuWalkTests
         {
             var id = element.Identity.NativeId;
             Performed.Add($"{id}:{AccessibleActionInfo.Token(request.Action)}");
-            if (request.Action is AccessibleAction.Expand || (request.Action == AccessibleAction.Press && All.First(a => a.Id == id).Role == Role.Menu)) _open.Add(id);
+            if (request.Action is AccessibleAction.Expand or AccessibleAction.ShowMenu || (request.Action == AccessibleAction.Press && All.First(a => a.Id == id).Role == Role.Menu)) _open.Add(id);
             if (request.Action is AccessibleAction.Collapse or AccessibleAction.Cancel && !CancelDoesNothing) _open.Remove(id);
             if (request.Action == AccessibleAction.Cancel)
                 return new(new Outcome(Vanishes ? Delivery.NotDelivered : Delivery.DeliveredVerified, _open.Contains(id) ? ActionEffect.SuspectedNoop : ActionEffect.Confirmed, "fake.cancel", []));

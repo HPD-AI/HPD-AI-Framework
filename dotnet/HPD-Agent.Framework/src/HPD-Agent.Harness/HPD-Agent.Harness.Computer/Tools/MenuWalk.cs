@@ -45,6 +45,7 @@ internal static class MenuWalk
 
         // The first level: the menu bar's items, or the context menu the target opens.
         Level level;
+        string? own = null;
         if (target is null)
         {
             var bar = await a11y.MenuBarAsync(window, deadline, ct).ConfigureAwait(false);
@@ -60,6 +61,9 @@ internal static class MenuWalk
             if (shown.Delivery == Delivery.NotDelivered || shown.Delivery == Delivery.DeliveryUncertain)
                 return new(shown with { Route = $"{route}/{shown.Route}" }, target.Identity, shown.Delivery == Delivery.DeliveryUncertain);
             opened.Add(target.Identity);
+            // A menu named by the target and again by the path is one level, not two.
+            if (path.Count > 1 && await Choices.NodeAsync(a11y, target.Identity, deadline, ct).ConfigureAwait(false) is { Name.IsKnown: true } node && NativeMenus.ItemRoles.Contains(node.Role.Role) && Match([node], path[0]).Count > 0)
+                own = path[0];
             level = new Level(target.Identity, NativeMenus.LevelDepth, Popups: true);
         }
 
@@ -67,7 +71,8 @@ internal static class MenuWalk
         {
             var label = path[i];
             var last = i == path.Count - 1;
-            var (match, items, failure) = await FindAsync(a11y, level, label, pid, known, appear, feed, deadline, ct).ConfigureAwait(false);
+            var (match, items, failure) = await FindAsync(a11y, level, label, i == 0 && own is not null, pid, known, appear, feed, deadline, ct).ConfigureAwait(false);
+            if (match is null && failure is null) continue; // the target itself: the next label is in the menu already open
             if (failure is { } code)
             {
                 var present = items.Select(n => n.Name.ValueOr("") ?? "").Where(n => n.Length > 0).Distinct().ToList();
@@ -117,16 +122,18 @@ internal static class MenuWalk
     /// <summary>
     /// The level's items, waiting for the label to appear (an opened menu fills in after the open returns): exact names
     /// first, then names normalized (ellipsis, mnemonics, a tab and its shortcut). Several matches are ambiguous, a disabled
-    /// match is refused; both say so without acting.
+    /// match is refused; both say so without acting. Neither a match nor a failure: the label is the opened menu's own and
+    /// no item in it has the same one.
     /// </summary>
     private static async Task<(ObservedNode? Match, IReadOnlyList<ObservedNode> Items, RefusalCode? Failure)> FindAsync(
-        IAccessibilityBackend a11y, Level level, string label, int? pid, HashSet<WindowId> known, TimeSpan appear, ChangeFeed? feed, Deadline deadline, CancellationToken ct)
+        IAccessibilityBackend a11y, Level level, string label, bool own, int? pid, HashSet<WindowId> known, TimeSpan appear, ChangeFeed? feed, Deadline deadline, CancellationToken ct)
     {
         var until = DateTimeOffset.UtcNow + (appear < deadline.Remaining ? appear : deadline.Remaining);
         while (true)
         {
             var items = await ItemsAsync(a11y, level, pid, known, deadline, ct).ConfigureAwait(false);
             var matches = Match(items, label);
+            if (own && matches.Count == 0 && items.Count > 0) return (null, items, null);
             if (matches.Count > 0 || DateTimeOffset.UtcNow >= until)
             {
                 if (matches.Count == 0) return (null, items, RefusalCode.MenuItemNotFound);
@@ -260,7 +267,7 @@ internal static class MenuWalk
         var level = new Level(bar.Value!.Identity, 1, Popups: false);
         for (var i = 0; ; i++)
         {
-            var (match, items, failure) = await FindAsync(a11y, level, path[i], null, [], TimeSpan.Zero, null, deadline, ct).ConfigureAwait(false);
+            var (match, items, failure) = await FindAsync(a11y, level, path[i], false, null, [], TimeSpan.Zero, null, deadline, ct).ConfigureAwait(false);
             if (failure == RefusalCode.MenuItemAmbiguous)
                 return new(Outcome.Refused(RefusalCode.MenuItemAmbiguous, route, $"Several items at level {i + 1} match \"{path[i]}\". Items there: {string.Join(", ", items.Select(n => $"\"{n.Name.Value}\"").Distinct())}. Nothing was opened."), null, false);
             if (failure is not null) return null;

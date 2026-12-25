@@ -104,6 +104,25 @@ public sealed class ActRunnerTests
         desk.Sent.Should().HaveCount(6);
     }
 
+    [Theory]
+    [InlineData(Role.Button, 1, null, true)]
+    [InlineData(Role.Button, 2, null, false)]        // a double click is not a press
+    [InlineData(Role.Button, 1, "right", false)]
+    [InlineData(Role.Paragraph, 1, null, false)]     // nothing to press
+    public async Task A_click_on_a_control_that_shows_nowhere_presses_it(Role role, int count, string? button, bool pressed)
+    {
+        var (desk, start) = await StartAsync(d => d.Nodes.Add(ActRunnerTests.Desk.Node(4, 0, 1, role, "Menu") with { Bounds = Evidence<Rect>.Absent("no place") }));
+        var host = start with { Capture = new Ledgered { Image = new Rect(0, 0, 400, 200) } };
+
+        var r = await Run(host, null, "w1", new ActClick { Target = "e5", Count = count, Button = button });
+
+        r.Ok.Should().Be(pressed, r.Steps[0].Error?.Message);
+        desk.Performed.Contains("n5:press").Should().Be(pressed);
+        if (pressed) r.Steps[0].Warning.Should().Contain("not on the screen");
+        else r.Steps[0].Error!.Message.Should().Contain("does not say where it is");
+        desk.Sent.Should().BeEmpty();
+    }
+
     [Fact]
     public async Task An_app_that_learns_where_it_is_from_the_pointer_is_clicked_where_it_really_is()
     {

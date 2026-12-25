@@ -94,6 +94,8 @@ internal sealed partial class Generator
         b.AppendLine("    /// <summary>Whether this toolkit runs the named action without telling the app: the control looks changed and nothing happens.</summary>");
         b.AppendLine("    public static bool ClicksInstead(string toolkit, string action) => (toolkit.ToLowerInvariant(), action.ToLowerInvariant()) is");
         b.Append("        ").Append(string.Join(" or ", instead.Map("toolkits")!.Entries().SelectMany(t => Yaml.Strings(t.Value).Select(a => $"(\"{t.Key.ToLowerInvariant()}\", \"{a.ToLowerInvariant()}\")")))).AppendLine(";\n");
+        b.AppendLine("    /// <summary>Controls that are pressed when they are clicked but show nowhere.</summary>");
+        b.Append("    public static readonly Role[] PressUnseenRoles = ").Append(Roles("press_unseen", "roles")).AppendLine(";");
         var range = act.Map("select_range")!;
         b.AppendLine("    /// <summary>The rows or columns a block of cells may span when it is selected with arrows.</summary>");
         b.Append("    public const int MaxRangeCells = ").Append(Int(range, "max_cells")).AppendLine(";");

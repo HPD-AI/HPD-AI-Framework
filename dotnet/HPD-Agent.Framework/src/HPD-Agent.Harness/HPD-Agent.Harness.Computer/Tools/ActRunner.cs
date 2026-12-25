@@ -692,7 +692,7 @@ internal static class ActRunner
             {
                 if (step is ActPress && host.Capture is not null)
                 {
-                    var (point, _) = await PointAsync(live!, null, Spot.Middle, ct).ConfigureAwait(false);
+                    var (point, _, _) = await PointAsync(live!, null, Spot.Middle, ct).ConfigureAwait(false);
                     if (point is not null) outcome = await input.SendAsync(new ClickInput(point), id!.Window, host.Settings.Allowed, deadline, CancellationToken.None).ConfigureAwait(false);
                 }
                 else if (step is ActCancel)
@@ -982,7 +982,7 @@ internal static class ActRunner
             foreach (var (which, text, atEnd, held) in new[] { (live!, step.Text, false, false), (last!, step.To.Text, true, true) })
             {
                 await host.A11y.PerformAsync(which, new AccessibleActionRequest(AccessibleAction.ScrollIntoView), deadline, CancellationToken.None).ConfigureAwait(false);
-                var (point, refused) = await PointAsync(which, text, atEnd ? Spot.End : Spot.Start, ct).ConfigureAwait(false);
+                var (point, refused, _) = await PointAsync(which, text, atEnd ? Spot.End : Spot.Start, ct).ConfigureAwait(false);
                 if (refused is not null) return Ran(refused);
                 var o = await host.Input.SendAsync(new ClickInput(point!, Modifiers: held ? [Modifier.Shift] : null), id.Window, host.Settings.Allowed, deadline, CancellationToken.None).ConfigureAwait(false);
                 if (o.Delivery != Delivery.DeliveredUnverified || o.Effect == ActionEffect.Partial) return Ran(o);
@@ -1060,12 +1060,13 @@ internal static class ActRunner
                 if (end!.Window != id!.Window) return Ran(Outcome.Refused(RefusalCode.WindowChanged, p.Kind, "The two elements are in different windows; nothing sent."));
                 drop = last;
             }
-            var (start, refused) = await PointAsync(live!, (step as ActClick)?.Text, Spot.Middle, ct).ConfigureAwait(false);
+            var (start, refused, nowhere) = await PointAsync(live!, (step as ActClick)?.Text, Spot.Middle, ct).ConfigureAwait(false);
+            if (nowhere && await PressUnseenAsync(step, p, id!, ct).ConfigureAwait(false) is { } pressed) return pressed;
             if (refused is not null) return Ran(refused);
             List<ScreenPoint> at = [start!];
             if (drop is not null)
             {
-                var (onto, unseen) = await PointAsync(drop, null, Spot.Middle, ct, start!.CaptureId).ConfigureAwait(false);
+                var (onto, unseen, _) = await PointAsync(drop, null, Spot.Middle, ct, start!.CaptureId).ConfigureAwait(false);
                 if (unseen is not null) return Ran(unseen);
                 at.Add(onto!);
             }
@@ -1085,6 +1086,23 @@ internal static class ActRunner
             return again.Delivery == Delivery.NotDelivered ? Ran(sent)
                 : Ran(again) with { Note = "The first double click only selected the box the text is in, so it was sent once more." };
         }
+
+        /// <summary>
+        /// A plain click on a control that shows nowhere, done as its press (physical-vocabulary.yaml <c>act.press_unseen</c>).
+        /// Null for any other step or element, and when it has no press either.
+        /// </summary>
+        private async Task<StepRun?> PressUnseenAsync(ActElementStep step, Planned p, ElementIdentity id, CancellationToken ct)
+        {
+            if (step is not ActClick { Text: null or "" } || p.Pointer is not null || !PlainClick((ActClick)step)) return null;
+            if (await Choices.NodeAsync(host.A11y, id, deadline, ct).ConfigureAwait(false) is not { } node || !ActRules.PressUnseenRoles.Contains(node.Role.Role)) return null;
+            var press = new ActPress { Target = _refs.Element(id) };
+            var run = await SemanticAsync(press, p with { Step = press, Query = null, Action = AccessibleAction.Press }, ct).ConfigureAwait(false);
+            return run.Outcome.Refusal == RefusalCode.ActionUnsupported ? null
+                : run with { Note = $"It is not on the screen, so it was pressed through accessibility instead of clicked. {run.Note}".Trim() };
+        }
+
+        private static bool PlainClick(ActClick click) =>
+            click is { Count: 1, Modifiers: null or [] } && (click.Button is null || click.Button.Trim().Equals("left", StringComparison.OrdinalIgnoreCase));
 
         /// <summary>
         /// Whether a double click on a text, or on the box it is in, left the keyboard on that box, now selected, and not in the text
@@ -1115,7 +1133,7 @@ internal static class ActRunner
         /// Found once more with the pointer there, the first time in a window: until then an app may not know its own place
         /// (physical-vocabulary.yaml <c>act.arrive_first</c>).
         /// </summary>
-        private async Task<(ScreenPoint? Point, Outcome? Refused)> PointAsync(LiveElement element, string? text, Spot spot, CancellationToken ct, string? on = null)
+        private async Task<(ScreenPoint? Point, Outcome? Refused, bool Nowhere)> PointAsync(LiveElement element, string? text, Spot spot, CancellationToken ct, string? on = null)
         {
             var found = await FindPointAsync(element, text, spot, ct, on).ConfigureAwait(false);
             return on is null && found.Point is { } point && await ArriveAsync(point, element.Identity.Window).ConfigureAwait(false)
@@ -1132,7 +1150,7 @@ internal static class ActRunner
             return _sentBefore = true;
         }
 
-        private async Task<(ScreenPoint? Point, Outcome? Refused)> FindPointAsync(LiveElement element, string? text, Spot spot, CancellationToken ct, string? on = null)
+        private async Task<(ScreenPoint? Point, Outcome? Refused, bool Nowhere)> FindPointAsync(LiveElement element, string? text, Spot spot, CancellationToken ct, string? on = null)
         {
             const string Route = "pointer";
             var id = element.Identity;
@@ -1146,7 +1164,7 @@ internal static class ActRunner
                 var piece = await TextOperations.BoundsAsync(host.A11y, element, text, deadline, ct).ConfigureAwait(false);
                 if (!piece.IsKnown || piece.Value!.Bounds is null)
                     return (null, Outcome.Refused(piece.Reason == "text_ambiguous" ? RefusalCode.TextAmbiguous : piece.Reason == "text_not_found" ? RefusalCode.TextNotFound : RefusalCode.ActionUnsupported, Route,
-                        $"Where \"{ComputerObserver.Clip(text)}\" is drawn could not be read ({piece.Reason}); nothing more sent."));
+                        $"Where \"{ComputerObserver.Clip(text)}\" is drawn could not be read ({piece.Reason}); nothing more sent."), false);
                 box = piece.Value.Bounds;
             }
             else if (spot != Spot.Middle)
@@ -1169,11 +1187,11 @@ internal static class ActRunner
                     await host.A11y.PerformAsync(element, new AccessibleActionRequest(AccessibleAction.ScrollIntoView), deadline, CancellationToken.None).ConfigureAwait(false);
                     shown = await ShownAsync(id).ConfigureAwait(false);
                 }
-                if (shown.Point is null) return (null, Outcome.Refused(RefusalCode.ActionUnsupported, Route, $"{_refs.Element(id)} {shown.Why}; nothing more sent."));
+                if (shown.Point is null) return (null, Outcome.Refused(RefusalCode.ActionUnsupported, Route, $"{_refs.Element(id)} {shown.Why}; nothing more sent."), true);
                 free = shown.Point;
             }
             else if (box is not { Width: > 0, Height: > 0 })
-                return (null, Outcome.Refused(RefusalCode.ActionUnsupported, Route, $"{_refs.Element(id)} does not say where it is; nothing more sent."));
+                return (null, Outcome.Refused(RefusalCode.ActionUnsupported, Route, $"{_refs.Element(id)} does not say where it is; nothing more sent."), false);
             // Just inside the letter's outer edge: the caret goes to the nearer side of the letter clicked.
             var (x, y) = whole ? free!.Value : box!.Value is var r ? (spot switch
             {
@@ -1181,8 +1199,8 @@ internal static class ActRunner
                 Spot.End => r.X + r.Width - Math.Min(1, r.Width / 4),
                 _ => r.X + r.Width / 2,
             }, r.Y + r.Height / 2) : default;
-            if (await OnCaptureAsync(x, y, on, picture).ConfigureAwait(false) is { } point) return (point, null);
-            return (null, Outcome.Refused(RefusalCode.CaptureUnavailable, Route, $"{_refs.Element(id)} is not in view in its window, or the window could not be captured to place the pointer in it; nothing more sent."));
+            if (await OnCaptureAsync(x, y, on, picture).ConfigureAwait(false) is { } point) return (point, null, false);
+            return (null, Outcome.Refused(RefusalCode.CaptureUnavailable, Route, $"{_refs.Element(id)} is not in view in its window, or the window could not be captured to place the pointer in it; nothing more sent."), false);
         }
 
         private async Task<CapturedImage?> ShootAsync(WindowId window) =>

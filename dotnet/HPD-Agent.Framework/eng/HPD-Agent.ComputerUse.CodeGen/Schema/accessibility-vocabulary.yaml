@@ -1266,6 +1266,7 @@ menus:
     - "A menu opened within settle_ms of another's close can vanish by itself while the app goes on tracking it, taking the next click (live run: lost after gaps of 126 to 250 ms, never after 300 ms or more). So a close ends only settle_ms after the menu left the screen, and a menu that was gone before the walk closed it may still be open."
     - "Activating an item in an opened menu can leave the menu open: the app goes on tracking it and takes the next click for itself, and opening another menu then leaves the app tracking with no menu on screen, every later click lost (live run). So menus opened for an item are closed after it ran, too."
     - "With a target, the walk starts in the menu the element's show_menu opens (a context menu), not the menu bar."
+    - "A target that is itself a menu may be named first in the path (target File, path File, New): that label is the target, unless an item inside it has the same one."
   item_roles: [menuitem, menu]
   level_depth: 2   # an opened item's items sit at most two levels below it (item -> menu -> items on AT-SPI and AX; item -> items on UIA)
   activate_window:
