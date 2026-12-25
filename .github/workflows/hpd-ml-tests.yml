@@ -9,6 +9,7 @@ on:
       - '.github/workflows/hpd-ml-tests.yml'
       - 'dotnet/HPD-ML.Framework/**'
       - 'dotnet/shared/src/HPD-Events/**'
+      - 'dotnet/HPD-AI.Platform/**'
       - 'dotnet/Directory.Build.*'
       - 'dotnet/Directory.Packages.props'
   push:
@@ -17,6 +18,7 @@ on:
       - '.github/workflows/hpd-ml-tests.yml'
       - 'dotnet/HPD-ML.Framework/**'
       - 'dotnet/shared/src/HPD-Events/**'
+      - 'dotnet/HPD-AI.Platform/**'
       - 'dotnet/Directory.Build.*'
       - 'dotnet/Directory.Packages.props'
 
