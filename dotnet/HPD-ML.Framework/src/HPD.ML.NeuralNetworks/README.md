@@ -317,6 +317,7 @@ Matrix multiplication would then run about a hundred times slower. So this packa
 Such an application needs an Intel or AMD processor with AVX2 and FMA: most from 2013 on, though some low-end ones came later without them.
 On a processor without them it does not start. An `IlcInstructionSet` of your own is left as it is, but with one below `x86-64-v3`
 the multiplication is slow again. Arm processors and ordinary .NET applications are not affected.
+An ordinary application on an x86 processor without FMA runs, but its matrix multiplication is slow too.
 
 ## What it cannot do yet
 
