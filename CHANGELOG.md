@@ -39,6 +39,7 @@ All notable changes to the HPD AI Framework are documented in this file.
 
 - **Lip sync.** Sender reports no longer step with the host's wall clock, the video's report line no longer moves, and a pause in unscheduled audio is carried in its RTP timestamp.
 - **Most of a browser's congestion feedback was refused.** Chrome pads a transport-cc packet whose length is not a multiple of four and sets RTCP's padding bit, which the reader took for a malformed packet. The bandwidth estimate of a browser call stayed near its start, or was halved for want of feedback.
+- **A padded last RTCP packet was refused** by the readers of reports, names, NACK, PLI, FIR, REMB and RFC 8888 feedback. RFC 3550 allows it. `RtcpPacketReader.TryRemovePadding` is new.
 - **The first bandwidth probes wait for the first media.** They were asked for as soon as a video sender existed, and lost, because nothing could carry them.
 - **The circuit breaker could pause the video for 13 s and more after a sudden drop of the path**, about 10 s after it, although the sender had cut its rate and lost nothing any more. The newest receiver report must now show the overload too.
 - **SIP calls' received audio has a `CaptureTime`** on the call's one timeline.

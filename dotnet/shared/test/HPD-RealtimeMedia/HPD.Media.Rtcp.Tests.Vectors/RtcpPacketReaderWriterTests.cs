@@ -247,8 +247,45 @@ public sealed class RtcpPacketReaderWriterTests
         Assert.Equal(RtcpPacketStatus.InvalidPacket, status);
     }
 
+    // RFC 3550 section 6.4.1: the last packet of a compound may end in padding, whose last byte is its count.
+    [Theory]
+    [InlineData(4)]
+    [InlineData(8)]
+    public void EveryReader_LeavesThePaddingOut(byte count)
+    {
+        byte[] Padded(byte[] packet)
+        {
+            byte[] padded = [.. packet, .. new byte[count]];
+            padded[0] |= 0x20;
+            padded[3] = (byte)((padded.Length / 4) - 1);
+            padded[^1] = count;
+            return padded;
+        }
+
+        byte[] block = [1, 2, 3, 4, 7, 0, 0, 9, 0, 0, 0, 5, 0, 0, 0, 6, 0, 0, 0, 7, 0, 0, 0, 8];
+        byte[] sender = [0x81, 0xC8, 0x00, 0x0C, 1, 2, 3, 4, 0, 0, 0, 1, 0, 0, 0, 2, 0, 0, 0, 3, 0, 0, 0, 4, 0, 0, 0, 5, .. block];
+        var reports = new RtcpReceptionReportBlock[1];
+        Assert.Equal(RtcpPacketStatus.Success, RtcpPacketReader.TryParseSenderReport(Padded(sender), reports, out RtcpSenderReport senderReport));
+        Assert.Equal((5u, 9), (senderReport.SenderOctetCount, Assert.Single(senderReport.Reports.ToArray()).CumulativePacketsLost));
+
+        byte[] receiver = [0x81, 0xC9, 0x00, 0x07, 1, 2, 3, 4, .. block];
+        Assert.Equal(RtcpPacketStatus.Success, RtcpPacketReader.TryParseReceiverReport(Padded(receiver), reports, out RtcpReceiverReport receiverReport));
+        Assert.Equal(8u, Assert.Single(receiverReport.Reports.ToArray()).DelaySinceLastSenderReport);
+
+        byte[] names = [0x81, 0xCA, 0x00, 0x03, 1, 2, 3, 4, 1, 4, (byte)'t', (byte)'e', (byte)'s', (byte)'t', 0, 0];
+        Assert.Equal(RtcpPacketStatus.Success, RtcpPacketReader.TryReadSourceDescription(Padded(names), out _));
+        Assert.Equal(RtcpPacketStatus.Success, RtcpPacketReader.TryParseSourceDescription(Padded(names), new RtcpSdesChunk[1], new RtcpSdesItem[1], out RtcpSourceDescription description));
+        Assert.Equal("test"u8.ToArray(), description.Chunks.Span[0].Items.Span[0].Utf8Value.ToArray());
+
+        // The transport walks the chunks of a compound's packet directly.
+        var chunks = new RtcpSdesChunkEnumerator(Padded(names));
+        Assert.True(chunks.MoveNext());
+        Assert.False(chunks.MoveNext());
+        Assert.True(chunks.IsComplete);
+    }
+
     [Fact]
-    public void TryParseSenderReport_RejectsPaddingBit()
+    public void TryParseSenderReport_RejectsAPaddingCountThatDoesNotFit()
     {
         ReadOnlySpan<byte> packet =
         [
@@ -356,7 +393,7 @@ public sealed class RtcpPacketReaderWriterTests
     }
 
     [Fact]
-    public void TryParseReceiverReport_RejectsPaddingBit()
+    public void TryParseReceiverReport_RejectsAPaddingCountThatDoesNotFit()
     {
         ReadOnlySpan<byte> packet =
         [
@@ -635,7 +672,7 @@ public sealed class RtcpPacketReaderWriterTests
     }
 
     [Fact]
-    public void TryReadSourceDescription_RejectsPaddingBit()
+    public void TryReadSourceDescription_RejectsAPaddingCountThatDoesNotFit()
     {
         ReadOnlySpan<byte> packet =
         [
@@ -652,7 +689,7 @@ public sealed class RtcpPacketReaderWriterTests
     }
 
     [Fact]
-    public void TryParseSourceDescription_RejectsPaddingBit()
+    public void TryParseSourceDescription_RejectsAPaddingCountThatDoesNotFit()
     {
         ReadOnlySpan<byte> packet =
         [
