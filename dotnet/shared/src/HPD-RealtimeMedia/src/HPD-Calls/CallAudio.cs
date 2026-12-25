@@ -5,6 +5,7 @@ using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using HPD.Audio.Primitives;
 using HPD.Audio.Resampling;
+using HPD.Video.Primitives;
 
 namespace HPD.Calls;
 
@@ -151,6 +152,8 @@ public sealed partial class CallAudio
     /// </remarks>
     /// <returns>True when a pause by <see cref="PauseAsync"/> was in effect and has ended.</returns>
     public bool Resume() => playback.Resume(PlaybackPauseOwners.Application);
+
+    internal bool IsForwarding => Volatile.Read(ref outbound) is { IsForwarding: true };
 
     internal AudioFormat? EndpointFormat => endpointsCreated ? endpointFormat : null;
 
@@ -426,7 +429,42 @@ public sealed partial class CallAudio
     {
         ArgumentNullException.ThrowIfNull(source);
         IAudioSink sink = PreparePlayback();
-        return PlayCoreAsync(sink, source, default, default, cancellationToken);
+        return PlayCoreAsync(sink, source, default, default, null, cancellationToken);
+    }
+
+    // Call.PlayAsync: the same run, with a picture that follows it.
+    internal Task<AudioPlaybackResult> PlayWithVideoAsync(IAudioSource audio, IVideoSource video, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(audio);
+        ArgumentNullException.ThrowIfNull(video);
+        IAudioSink sink = PreparePlayback(orVideo: true);
+        return PlayWithPictureAsync(sink, audio, PicturePlayback.Open(call, video), cancellationToken);
+    }
+
+    private async Task<AudioPlaybackResult> PlayWithPictureAsync(IAudioSink sink, IAudioSource audio, PicturePlayback picture, CancellationToken cancellationToken)
+    {
+        AudioPlaybackResult result;
+        try
+        {
+            result = await PlayCoreAsync(sink, audio, default, default, picture, cancellationToken).ConfigureAwait(false);
+        }
+        catch
+        {
+            try
+            {
+                await picture.FinishAsync(completed: false).ConfigureAwait(false);
+            }
+            catch (Exception)
+            {
+                // The audio's failure is the one to report.
+            }
+
+            throw;
+        }
+
+        // A failure of the video source surfaces here, once the voice has played.
+        await picture.FinishAsync(result.Outcome == AudioPlaybackOutcome.Completed).ConfigureAwait(false);
+        return result;
     }
 
     /// <summary>
@@ -451,11 +489,11 @@ public sealed partial class CallAudio
 
         IAudioSink sink = PreparePlayback();
         PlaybackConverter.Validate(format, sink.PreferredFormat!.Value);
-        return PlayCoreAsync(sink, null, samples, format, cancellationToken);
+        return PlayCoreAsync(sink, null, samples, format, null, cancellationToken);
     }
 
 
-    private IAudioSink PreparePlayback()
+    private IAudioSink PreparePlayback(bool orVideo = false)
     {
         IAudioSink sink = Outbound;
         if (IsEnded)
@@ -464,9 +502,11 @@ public sealed partial class CallAudio
         }
 
         // The published state, so that a caller that reads State after a refusal sees why, or that the direction is back.
-        if (!State.CanSend)
+        if (!State.CanSend && !(orVideo && call.Video.State.CanSend))
         {
-            throw new CallException(CallFailure.InvalidState, "The call does not send audio (State.CanSend is false).");
+            throw new CallException(CallFailure.InvalidState, orVideo
+                ? "The call sends neither audio nor video (Audio.State.CanSend and Video.State.CanSend are false)."
+                : "The call does not send audio (State.CanSend is false).");
         }
 
         return sink;
@@ -474,15 +514,16 @@ public sealed partial class CallAudio
 
     private bool IsEnded => call.IsEnding || call.State is CallState.Failed or CallState.Closed;
 
-    private async Task<AudioPlaybackResult> PlayCoreAsync(IAudioSink sink, IAudioSource? source, ReadOnlyMemory<short> samples, AudioFormat samplesFormat, CancellationToken cancellationToken)
+    private async Task<AudioPlaybackResult> PlayCoreAsync(IAudioSink sink, IAudioSource? source, ReadOnlyMemory<short> samples, AudioFormat samplesFormat, PicturePlayback? picture, CancellationToken cancellationToken)
     {
         AudioFormat output = sink.PreferredFormat!.Value;
         TimeProvider clock = call.Clock;
-        AudioPlayback.PlaybackRun run = playback.BeginRun(cancellationToken, call.EndedToken);
+        AudioPlayback.PlaybackRun run = playback.BeginRun(cancellationToken, call.EndedToken, clock);
         CancellationToken token = run.Token;
         TimeSpan start = playback.Written;
         run.StartTicks = start.Ticks;
         int stopsAtStart = Volatile.Read(ref sendStops);
+        picture?.Start(run);
         try
         {
             using var converter = new PlaybackConverter(output);
@@ -548,6 +589,10 @@ public sealed partial class CallAudio
                     try
                     {
                         await sink.FlushAsync(run.WakeToken).ConfigureAwait(false);
+                        if (picture is not null)
+                        {
+                            await picture.DrainAsync(run.WakeToken).ConfigureAwait(false);
+                        }
                     }
                     catch (OperationCanceledException) when (!token.IsCancellationRequested)
                     {
@@ -606,6 +651,7 @@ public sealed partial class CallAudio
                     // Counted before the write ends, so a pause waiting for it holds this frame too.
                     await sink.WriteAsync(converter.TakeFrame(), token).ConfigureAwait(false);
                     run.AddWritten(PlayFrameDuration);
+                    picture?.Written(run.WrittenTicks);
                 }
                 finally
                 {
@@ -1095,6 +1141,9 @@ public sealed partial class CallAudio
         }
 
         public void Open() => open = true;
+
+        /// <summary>Gets a value indicating whether written frames go to a sink; false while they are dropped.</summary>
+        public bool IsForwarding => Forward is not null;
 
         /// <summary>Gets the sink to forward to: the attached one once the path is open, else null.</summary>
         private IAudioSink? Forward => open ? Volatile.Read(ref target) : null;
