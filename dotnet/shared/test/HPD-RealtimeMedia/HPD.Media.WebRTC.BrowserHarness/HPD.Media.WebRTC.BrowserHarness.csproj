@@ -11,6 +11,8 @@
   <ItemGroup>
     <EmbeddedResource Include="index.html" LogicalName="index.html" />
     <EmbeddedResource Include="video.html" LogicalName="video.html" />
+    <EmbeddedResource Include="video-source.js" LogicalName="video-source.js" />
+    <EmbeddedResource Include="video-watch.js" LogicalName="video-watch.js" />
   </ItemGroup>
 
   <ItemGroup>
