@@ -254,6 +254,28 @@ public sealed class ProbeControllerTests
     }
 
     [Fact]
+    public void WhileNothingCanCarryAProbe_NoneIsAskedFor_AndTheFirstOnesWait()
+    {
+        ProbeController controller = Started();
+        ProbeClusterConfig[] output = Buffer();
+        Assert.Equal(0, controller.SetCanProbe(false, 0, output));
+        Assert.Equal(0, controller.OnMaxTotalAllocatedBitrate(8_000_000, Second, output));
+        Assert.Equal(0, controller.ClustersIssued);
+
+        // The first media, however late, starts them, once.
+        Assert.Equal(2, controller.SetCanProbe(true, 9 * Second, output));
+        Assert.Equal(900_000, output[0].TargetBitrate);
+        Assert.Equal(1_800_000, output[1].TargetBitrate);
+        Assert.True(controller.WaitingForResult);
+        Assert.Equal(0, controller.SetCanProbe(true, 9 * Second, output));
+
+        controller.Process(11 * Second, true, output);
+        controller.SetCanProbe(false, 11 * Second, output);
+        Assert.Equal(0, controller.OnMaxTotalAllocatedBitrate(9_000_000, 11 * Second, output));
+        Assert.Equal(0, controller.SetCanProbe(true, 12 * Second, output));
+    }
+
+    [Fact]
     public void Cluster_HasAtLeastFivePackets_FifteenMilliseconds_AndTwoMillisecondsBetweenPackets()
     {
         ProbeController controller = Started();

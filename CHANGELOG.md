@@ -6,7 +6,8 @@ All notable changes to the HPD AI Framework are documented in this file.
 
 ### Highlights
 
-- HPD-RealtimeMedia sends and receives video over an `RtpTransport` with `VideoPipeline` (`HPD-Video.Pipeline`): VP8 by default, H.264 with an OpenH264 library the application supplies. Browser, LiveKit and SIP calls do not carry video yet, and there is no simulcast, scalable video coding or receive-side bandwidth estimation.
+- HPD-RealtimeMedia sends and receives video over an `RtpTransport` with `VideoPipeline` (`HPD-Video.Pipeline`): VP8 by default, H.264 with an OpenH264 library the application supplies. There is no simulcast, scalable video coding or receive-side bandwidth estimation.
+- **Browser calls carry video**: a camera (`call.Video`) and a screen share (`call.Screen`), both ways, VP8, off by default. Turn it on with `RealtimeMediaDefaults.WebRtc with { Video = RealtimeMediaDefaults.Video }` or, for an ASP.NET Core route, `WebRtc:Video:Enabled` (with `MaxFrameRate` and `MaxBitrate`). A call may be video only, gain or lose audio, camera and screen by renegotiation, and renegotiate before it connects. LiveKit and SIP calls do not carry video yet.
 - The video packages are packable: `HPD-Video.Primitives`, `HPD-Video.Codecs`, `HPD-Video.Codecs.Vpx`, `HPD-Video.Codecs.Vpx.Native`, `HPD-Video.Codecs.OpenH264`, `HPD-Video.Pipeline`, `HPD-Media.Rtp.Video` and `HPD-Media.Rtp.Video.Sdp`. `HPD-Video.Codecs.OpenH264` ships no binary.
 
 ### Breaking changes
@@ -21,8 +22,13 @@ All notable changes to the HPD AI Framework are documented in this file.
 - **`ReceiveCapacity` is `AudioReceiveCapacity` (256) and `VideoReceiveCapacity` (2048)** on `RtpTransportOptions` and `WebRtcTransportOptions`.
 - **`RtpReceiver.RequestKeyFrame` sends one PLI**, at most every 200 ms or round trip, and no longer repeats it. A sender drops a PLI while a keyframe is queued and for 300 ms or a round trip after one left, and always serves a new FIR.
 - **Receiver reports, RTCP bandwidth and the circuit breaker.** A packet that RTX recovered no longer counts as received, so it no longer lowers the loss in receiver reports. RTCP bandwidth follows the received media rate too. The circuit breaker judges the current send rate. One loss lowers the bandwidth target once.
-- **Video senders and receivers are accepted by `RtpTransport`**; peer connections and calls still refuse video. The video retransmission store keeps packets 3 s (was 1 s).
-- **`Call.Video` and `Call.Screen` (`CallVideo`)** are on every call. No route carries video yet, so `IsSupported` is false.
+- **Video senders and receivers are accepted by `RtpTransport`**, peer connections carry video, and WebRTC calls do when given `WebRtcCallOptions.Video`. The video retransmission store keeps packets 3 s (was 1 s).
+- **`Call.Video` and `Call.Screen` (`CallVideo`)** are on every call. `IsSupported` is true on a WebRTC call configured for video, and false elsewhere.
+- **`HPD-RealtimeMedia` references `HPD-Video.Codecs.Vpx` and `HPD-Video.Codecs.Vpx.Native`**, so an application that installs it also ships libvpx. libvpx loads only when a call asks for video.
+- **`WebRtcCall.RenegotiateAsync` works from the first exchange**, not only once connected. `WebRtcCall.OfferAsync` throws `ArgumentException` when the options offer neither audio (`OfferAudio`) nor video.
+- **`RtpCall.SetPipeline` takes only the pipeline**; the transport is set with `SetTransport`, and a call without audio has a transport and no pipeline.
+- **`VideoSendOptions.ContentHint` is nullable**: null is the source's own default (`Detail` for `Call.Screen`).
+- **A transport sends no padding or probes until a video sender has sent media**, so a video section without frames has no packet of any kind.
 - **`CallAudio.CanReceive` and `CanSend` are `CallAudio.State`** with `ReadStatesAsync`: a direction can go off and come back. Audio endpoints are completed only when the call ends. While a direction is off, a reader waits and writes are dropped.
 - **Bandwidth and refused packets are on `CallStatistics`** (`AvailableBitrate`, `TargetBitrate`, `RefusedPackets`), no longer on `AudioStatistics`, whose `DroppedPackets` counts audio only. Both records have named properties instead of positional parameters.
 - **`Call.RestrictAudioDirections` is `SetAudioDirections`** for call kinds, and goes both ways.
@@ -31,6 +37,10 @@ All notable changes to the HPD AI Framework are documented in this file.
 ### Fixes
 
 - **Lip sync.** Sender reports no longer step with the host's wall clock, the video's report line no longer moves, and a pause in unscheduled audio is carried in its RTP timestamp.
+- **Most of a browser's congestion feedback was refused.** Chrome pads a transport-cc packet whose length is not a multiple of four and sets RTCP's padding bit, which the reader took for a malformed packet. The bandwidth estimate of a browser call stayed near its start, or was halved for want of feedback.
+- **The first bandwidth probes wait for the first media.** They were asked for as soon as a video sender existed, and lost, because nothing could carry them.
+- **SIP calls' received audio has a `CaptureTime`** on the call's one timeline.
+- **A video that was off for a while** no longer counts the pause as a freeze.
 - **Audio lost its `CaptureTime`** when the pipeline, the call or a regrouping resampler copied it.
 - **A stream could stay silent** when its first sequence number was near 65,535 and its first packets were lost: the peer could then never decrypt it. Streams now start in the lower half.
 - **A key frame request named the RTX stream too**, which could delay the real one.

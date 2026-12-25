@@ -1,0 +1,233 @@
+#nullable enable
+
+using System.Net;
+using HPD.Audio.Codecs;
+using HPD.Audio.Primitives;
+using HPD.Audio.Rtp;
+using HPD.Calls.Rtp;
+using HPD.Calls.WebRTC;
+using HPD.Media.Rtp.Audio.Sdp;
+using HPD.Media.Rtp.Video.Sdp;
+using HPD.Media.RtpTransport;
+using HPD.Media.Sdp;
+using HPD.Media.Srtp;
+using HPD.Media.Transport;
+using HPD.Media.WebRTC;
+using HPD.Video.Pipeline;
+using HPD.Video.Primitives;
+using Xunit;
+
+namespace HPD.Media.Dtls.BouncyCastle.Tests;
+
+/// <summary>
+/// The other end of a call as a browser is: a peer connection that offers, again and again, sections it adds, stops and turns,
+/// with media pipelines on them. A <see cref="WebRtcCall"/> offers only once, so this is what renegotiates one.
+/// </summary>
+internal sealed class BrowserPeer : IAsyncDisposable
+{
+    private static readonly TimeSpan Timeout = TimeSpan.FromSeconds(30);
+
+    private readonly List<IAsyncDisposable> running = [];
+    private bool called;
+
+    public BrowserPeer(RtpCodecCapability[]? audio = null)
+    {
+        Connection = WebRtcPeerConnection.Create(new WebRtcPeerConnectionOptions
+        {
+            Dtls = BouncyCastleDtlsSrtpHandshake.ForCalls(),
+            Srtp = new Protectors(),
+            FormatRules = AudioSdpFormatRules.Default.With(VideoSdpFormatRules.Default),
+            Codecs = new RtpCodecCapabilities { Audio = audio ?? [Pcmu], Video = [Vp8, H264] },
+            BindAddress = IPAddress.Loopback
+        });
+    }
+
+    public static RtpCodecCapability Pcmu { get; } =
+        new() { Kind = RtpMediaKind.Audio, MimeType = "audio/PCMU", ClockRate = 8000, PayloadType = 0 };
+
+    public static RtpCodecCapability Opus { get; } =
+        new() { Kind = RtpMediaKind.Audio, MimeType = "audio/opus", ClockRate = 48000, Channels = 2, PayloadType = 111 };
+
+    public static RtpCodecCapability Vp8 { get; } = Video("video/VP8", null);
+
+    public static RtpCodecCapability H264 { get; } =
+        Video("video/H264", "level-asymmetry-allowed=1;packetization-mode=1;profile-level-id=42e01f");
+
+    public WebRtcPeerConnection Connection { get; }
+
+    public FakeVideoCodecs Codecs { get; } = new();
+
+    public WebRtcCall Call { get; private set; } = null!;
+
+    public string Answer { get; private set; } = string.Empty;
+
+    public WebRtcTransceiver AddAudio() =>
+        Connection.AddTransceiver(new WebRtcTransceiverInit { Kind = RtpMediaKind.Audio, Direction = SdpMediaDirection.SendRecv });
+
+    public WebRtcTransceiver AddVideo() =>
+        Connection.AddTransceiver(new WebRtcTransceiverInit { Kind = RtpMediaKind.Video, Direction = SdpMediaDirection.SendRecv });
+
+    /// <summary>Offers to the call: the first time as a new call, afterwards as a renegotiation.</summary>
+    public async Task<WebRtcCall> OfferAsync(WebRtcCallOptions? options = null)
+    {
+        await Connection.WaitForGatheringCompleteAsync().WaitAsync(Timeout);
+        WebRtcLocalOffer offer = await Connection.CreateOfferAsync();
+        if (!called)
+        {
+            Call = await WebRtcCall.AnswerAsync(offer.Description.Sdp, options!);
+            Answer = Call.LocalDescription;
+            called = true;
+        }
+        else
+        {
+            Answer = await Call.RenegotiateAsync(offer.Description.Sdp).WaitAsync(Timeout);
+        }
+
+        Assert.Equal(WebRtcSessionStatus.Success, await Connection.SetRemoteAnswerAsync(Answer, offer.OfferId));
+        return Call;
+    }
+
+    public Task ConnectedAsync() => Task.WhenAll(Connection.WaitForConnectedAsync(), Call.WaitForConnectedAsync()).WaitAsync(Timeout);
+
+    /// <summary>The direction the answer gave a section, or null when it refused the section.</summary>
+    public string? Answered(WebRtcTransceiver transceiver)
+    {
+        foreach (string section in Answer.Split("\r\nm=").Skip(1))
+        {
+            if (section.Contains($"\r\na=mid:{transceiver.Mid}\r\n", StringComparison.Ordinal))
+            {
+                return section.Split(' ')[1] == "0"
+                    ? null
+                    : new[] { "sendrecv", "sendonly", "recvonly", "inactive" }.First(word => section.Contains($"\r\na={word}\r\n", StringComparison.Ordinal));
+            }
+        }
+
+        throw new InvalidOperationException($"The answer has no section {transceiver.Mid}.");
+    }
+
+    public VideoPipeline SendVideo(WebRtcTransceiver transceiver)
+    {
+        VideoPipeline pipeline = VideoPipeline.Start(new VideoPipelineOptions
+        {
+            Sender = transceiver.Sender,
+            MediaMap = VideoMap(transceiver),
+            Codecs = Codecs
+        });
+        running.Add(pipeline);
+        return pipeline;
+    }
+
+    public Received ReceiveVideo(WebRtcTransceiver transceiver)
+    {
+        var received = new Received();
+        running.Add(VideoPipeline.Start(new VideoPipelineOptions
+        {
+            Receiver = transceiver.Receiver,
+            MediaMap = VideoMap(transceiver),
+            Codecs = Codecs,
+            InboundSink = received
+        }));
+        return received;
+    }
+
+    public AudioPipeline StartAudio(WebRtcTransceiver transceiver, IAudioFrameViewSink sink)
+    {
+        WebRtcTransceiverNegotiation negotiated = transceiver.Negotiation!;
+        Assert.Equal(RtpAudioMediaMapStatus.Success, RtpAudioMediaMap.TryCreate(
+            RtpAudioMediaMapSide.FromSdp(negotiated.LocalSection),
+            RtpAudioMediaMapSide.FromSdp(negotiated.RemoteSection),
+            RtpAudioNegotiationRole.Offerer,
+            negotiated.Direction,
+            transceiver.Mid,
+            negotiated.Generation,
+            null,
+            out RtpAudioMediaMap? map));
+        AudioPipeline pipeline = AudioPipeline.Start(new AudioPipelineOptions
+        {
+            Sender = transceiver.Sender,
+            Receivers = [transceiver.Receiver],
+            MediaMap = map!,
+            Codecs = RtpAudioCodec.Combine([RtpAudioCodec.Pcmu()]),
+            InboundAudioSink = sink
+        });
+        running.Add(pipeline);
+        return pipeline;
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        foreach (IAsyncDisposable pipeline in running)
+        {
+            await pipeline.DisposeAsync();
+        }
+
+        await Connection.DisposeAsync();
+        if (Call is not null)
+        {
+            await Call.DisposeAsync();
+        }
+    }
+
+    private sealed class Protectors : IWebRtcPacketProtectorFactoryProvider
+    {
+        public IPacketProtectorFactory Create(SrtpProtectionMaterial material, int replayWindowSize) =>
+            new SrtpPacketProtectorFactoryBuilder().Create(material, new SrtpPacketProtectionOptions { ReplayWindowSize = replayWindowSize });
+    }
+
+    private static RtpVideoMediaMap VideoMap(WebRtcTransceiver transceiver)
+    {
+        WebRtcTransceiverNegotiation negotiated = transceiver.Negotiation!;
+        Assert.Equal(RtpVideoMediaMapStatus.Success, RtpVideoMediaMap.TryCreate(
+            RtpVideoMediaMapSide.FromSdp(negotiated.LocalSection),
+            RtpVideoMediaMapSide.FromSdp(negotiated.RemoteSection),
+            RtpVideoNegotiationRole.Offerer,
+            negotiated.Direction,
+            transceiver.Mid,
+            negotiated.Generation,
+            null,
+            out RtpVideoMediaMap? map,
+            out _));
+        return map!;
+    }
+
+    private static RtpCodecCapability Video(string mimeType, string? fmtp) => new()
+    {
+        Kind = RtpMediaKind.Video,
+        MimeType = mimeType,
+        ClockRate = 90000,
+        SdpFmtpLine = fmtp,
+        CanEncode = true,
+        CanDecode = true,
+        RtcpFeedback = [RtpRtcpFeedback.Nack, RtpRtcpFeedback.PictureLossIndication, RtpRtcpFeedback.FullIntraRequest, RtpRtcpFeedback.TransportCc]
+    };
+
+    /// <summary>The pictures the peer decoded, by their marks.</summary>
+    internal sealed class Received : IOwnedVideoFrameSink
+    {
+        private readonly List<byte> marks = [];
+
+        public bool TryWrite(in OwnedVideoFrame frame)
+        {
+            using (frame)
+            {
+                lock (marks)
+                {
+                    marks.Add(frame.Frame.Y.Data.Span[0]);
+                }
+            }
+
+            return true;
+        }
+
+        public byte[] Marks
+        {
+            get
+            {
+                lock (marks)
+                {
+                    return [.. marks];
+                }
+            }
+        }
+    }
+}

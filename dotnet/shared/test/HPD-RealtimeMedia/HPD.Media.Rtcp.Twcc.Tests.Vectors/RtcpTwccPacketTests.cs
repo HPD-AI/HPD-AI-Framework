@@ -247,24 +247,58 @@ public sealed class RtcpTwccPacketTests
         Assert.Equal(RtcpPacketStatus.InvalidPacket, status);
     }
 
-    [Fact]
-    public void TryParse_RejectsPaddingBit()
+    /// <summary>
+    /// A browser fills the last word with RTCP padding: the P bit is set and the last byte counts the bytes to leave out, itself
+    /// included. Every delta is read, and no padding as one.
+    /// </summary>
+    [Theory]
+    [InlineData(1, 1)]
+    [InlineData(4, 2)]
+    [InlineData(3, 3)]
+    [InlineData(17, 1)]
+    public void TryRead_LeavesOutRtcpPadding(int packets, int padding)
     {
-        ReadOnlySpan<byte> packet =
-        [
-            0xAF, 0xCD, 0x00, 0x05,
-            0x01, 0x02, 0x03, 0x04,
-            0x05, 0x06, 0x07, 0x08,
-            0x10, 0x00, 0x00, 0x01,
-            0x00, 0x01, 0x02, 0x03,
-            0x20, 0x01,
-            0x04, 0x00
-        ];
-        RtcpTwccPacketStatus[] statuses = new RtcpTwccPacketStatus[1];
+        byte[] packet = Padded(packets, padding, (byte)padding);
 
-        RtcpPacketStatus status = RtcpTwccPacketReader.TryParse(packet, statuses, out _);
+        Assert.Equal(RtcpPacketStatus.Success, RtcpTwccPacketReader.TryRead(packet, out RtcpTwccFeedbackView view));
 
-        Assert.Equal(RtcpPacketStatus.InvalidPacket, status);
+        Assert.Equal(packets, view.PacketStatusCount);
+        int read = 0;
+        foreach (RtcpTwccPacketStatus status in view)
+        {
+            Assert.Equal(RtcpTwccPacketStatusSymbol.SmallDelta, status.Symbol);
+            Assert.Equal(++read, status.Delta250Microseconds);
+        }
+
+        Assert.Equal(packets, read);
+    }
+
+    /// <summary>A padding count of none, one that takes a delta, and one longer than the packet.</summary>
+    [Theory]
+    [InlineData(0)]
+    [InlineData(3)]
+    [InlineData(255)]
+    public void TryRead_RejectsRtcpPaddingThatDoesNotFit(byte count) =>
+        Assert.Equal(RtcpPacketStatus.InvalidPacket, RtcpTwccPacketReader.TryRead(Padded(4, 2, count), out _));
+
+    // One run of small deltas 1, 2, 3 and so on, then the padding.
+    private static byte[] Padded(int packets, int padding, byte count)
+    {
+        byte[] packet = new byte[22 + packets + padding];
+        packet[0] = 0xAF;
+        packet[1] = 0xCD;
+        packet[3] = (byte)((packet.Length / 4) - 1);
+        packet[13] = 0x10;
+        packet[15] = (byte)packets;
+        packet[20] = 0x20;
+        packet[21] = (byte)packets;
+        for (int i = 0; i < packets; i++)
+        {
+            packet[22 + i] = (byte)(i + 1);
+        }
+
+        packet[^1] = count;
+        return packet;
     }
 
     [Fact]

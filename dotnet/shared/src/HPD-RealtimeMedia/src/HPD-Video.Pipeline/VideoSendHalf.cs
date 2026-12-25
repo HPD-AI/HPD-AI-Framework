@@ -29,6 +29,8 @@ internal sealed partial class VideoSendHalf : IVideoFrameSink, IOwnedVideoFrameS
     private readonly TimeProvider time;
     private readonly ILogger logger;
     private readonly Action wake;
+    private readonly Action? pausedChanged;
+    private readonly Action? failed;
     private readonly VideoPipelineMetrics metrics;
     private readonly bool stepped;
     private readonly Func<EncodedVideoFormat, IRtpVideoPacketizer> packetizers;
@@ -38,6 +40,7 @@ internal sealed partial class VideoSendHalf : IVideoFrameSink, IOwnedVideoFrameS
 
     // The one waiting frame, which is also the frame kept for a still source. It is fresh until it was taken for the first time.
     private OwnedVideoFrame? kept;
+    private int allocationPaused;
     private long keptRtp;
     private TimeSpan keptPace;
     private bool fresh;
@@ -75,7 +78,9 @@ internal sealed partial class VideoSendHalf : IVideoFrameSink, IOwnedVideoFrameS
         VideoPipelineMetrics metrics,
         Action wake,
         bool stepped,
-        Func<EncodedVideoFormat, IRtpVideoPacketizer>? packetizers = null)
+        Func<EncodedVideoFormat, IRtpVideoPacketizer>? packetizers = null,
+        Action? pausedChanged = null,
+        Action? failed = null)
     {
         ArgumentNullException.ThrowIfNull(sender);
         ArgumentNullException.ThrowIfNull(map);
@@ -98,6 +103,8 @@ internal sealed partial class VideoSendHalf : IVideoFrameSink, IOwnedVideoFrameS
         this.time = time;
         this.logger = logger;
         this.wake = wake;
+        this.pausedChanged = pausedChanged;
+        this.failed = failed;
         this.metrics = metrics;
         this.stepped = stepped;
         this.packetizers = packetizers ?? CreatePacketizer;
@@ -234,7 +241,26 @@ internal sealed partial class VideoSendHalf : IVideoFrameSink, IOwnedVideoFrameS
         wake();
     }
 
-    void IRtpSenderObserver.BitrateAllocated(in RtpSenderAllocation allocation) => wake();
+    void IRtpSenderObserver.BitrateAllocated(in RtpSenderAllocation allocation)
+    {
+        wake();
+        int now = allocation.Paused ? 1 : 0;
+        if (Interlocked.Exchange(ref allocationPaused, now) != now)
+        {
+            pausedChanged?.Invoke();
+        }
+    }
+
+    /// <summary>Makes the next frame encoded a keyframe: the frame that is written next, or else the one that is kept.</summary>
+    public void ForceKeyFrame()
+    {
+        lock (gate)
+        {
+            forced = true;
+        }
+
+        wake();
+    }
 
     /// <summary>Gets the keyframe requests the sender has passed on.</summary>
     internal long KeyFrameRequestsReceived { get; private set; }

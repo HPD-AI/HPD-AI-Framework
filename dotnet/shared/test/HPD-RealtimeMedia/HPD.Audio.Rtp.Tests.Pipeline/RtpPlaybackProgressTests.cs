@@ -403,7 +403,11 @@ public sealed class RtpPlaybackProgressTests
             : base("rtp-playback", CallDirection.Outbound, new CallIdentity("test"), new PlaybackOptions()) =>
             CreateAudioEndpoints(Pcm8k, canReceive: true, canSend: true);
 
-        public void Attach(MediaSession session) => SetPipeline(session.Pipeline, session.Transport);
+        public void Attach(MediaSession session)
+        {
+            SetTransport(session.Transport);
+            SetPipeline(session.Pipeline);
+        }
 
         public void Open() => OpenOutbound();
 

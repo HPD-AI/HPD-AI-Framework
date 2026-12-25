@@ -191,11 +191,6 @@ public static class RtcpTwccPacketReader
             return RtcpPacketStatus.InvalidPacket;
         }
 
-        if ((packet[0] & 0x20) != 0)
-        {
-            return RtcpPacketStatus.InvalidPacket;
-        }
-
         if ((packet[0] & 0x1F) != TwccFeedbackMessageType || packet[1] != (byte)RtcpPacketType.TransportFeedback)
         {
             return RtcpPacketStatus.UnsupportedPacketType;
@@ -205,6 +200,19 @@ public static class RtcpTwccPacketReader
         if (encodedLength != packet.Length)
         {
             return RtcpPacketStatus.InvalidPacket;
+        }
+
+        if ((packet[0] & 0x20) != 0)
+        {
+            // Browsers fill the last word with RTCP padding (RFC 3550 section 6.4.1): the P bit and, in the last byte, how many
+            // bytes to leave out. Their count is 1 to 3, not the multiple of four the RFC asks for.
+            int padding = packet[^1];
+            if (padding == 0 || padding > packet.Length - FeedbackHeaderLength)
+            {
+                return RtcpPacketStatus.InvalidPacket;
+            }
+
+            packet = packet[..^padding];
         }
 
         int packetStatusCount = BinaryPrimitives.ReadUInt16BigEndian(packet.Slice(14, 2));

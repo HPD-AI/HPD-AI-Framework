@@ -133,7 +133,11 @@ public sealed class RtpPlaybackAllocationTests(ITestOutputHelper output)
             : base("rtp-alloc", CallDirection.Outbound, new CallIdentity("test"), new PlaybackOptions()) =>
             CreateAudioEndpoints(Pcm8k, canReceive: false, canSend: true);
 
-        public void Attach(MediaSession session) => SetPipeline(session.Pipeline, session.Transport);
+        public void Attach(MediaSession session)
+        {
+            SetTransport(session.Transport);
+            SetPipeline(session.Pipeline);
+        }
 
         public void Open() => OpenOutbound();
 

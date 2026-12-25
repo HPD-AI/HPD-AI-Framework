@@ -325,6 +325,20 @@ public sealed class CongestionController
     }
 
     /// <summary>
+    /// Says whether the caller has anything that can carry a probe: a sender that pads and has sent media. True until it is
+    /// told otherwise. While it is false no probe is asked for, and the first ones, which find the rate a call starts at, wait
+    /// for it.
+    /// </summary>
+    /// <param name="canProbe">Whether a probe cluster asked for now would be sent.</param>
+    public void SetCanProbe(bool canProbe)
+    {
+        lock (gate)
+        {
+            CommitProbes(probes.SetCanProbe(canProbe, lastNow, ProbeScratch()));
+        }
+    }
+
+    /// <summary>
     /// Advances the controller to <paramref name="nowTicks"/>: applies the time-driven rules (loss evaluation, feedback loss, probe
     /// timeouts) and returns the target, the pacing and padding rates and any new probe clusters. The transport calls it every 25 ms.
     /// </summary>

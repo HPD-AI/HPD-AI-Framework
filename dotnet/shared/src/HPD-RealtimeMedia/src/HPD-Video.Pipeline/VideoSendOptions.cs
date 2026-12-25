@@ -30,8 +30,12 @@ public sealed record VideoSendOptions
     /// <summary>Gets the most frames a second the encoder is given; frames beyond it are dropped before it.</summary>
     public double MaxFrameRate { get; init; } = 30;
 
-    /// <summary>Gets what the video shows, which tunes the encoder and chooses the default <see cref="Degradation"/>.</summary>
-    public VideoContentHint ContentHint { get; init; } = VideoContentHint.Motion;
+    /// <summary>
+    /// Gets what the video shows, which tunes the encoder and chooses the default <see cref="Degradation"/>, or null for the
+    /// default of what is sent: <see cref="VideoContentHint.Motion"/> for a pipeline and for a call's camera,
+    /// <see cref="VideoContentHint.Detail"/> for a call's screen.
+    /// </summary>
+    public VideoContentHint? ContentHint { get; init; }
 
     /// <summary>Gets what gives way when the bitrate is low, or null to choose by <see cref="ContentHint"/>.</summary>
     public VideoDegradationPreference? Degradation { get; init; }
@@ -48,8 +52,10 @@ public sealed record VideoSendOptions
     /// <summary>Gets the most queued video the pipeline encodes behind: while the pacer holds more, frames are skipped.</summary>
     public TimeSpan MaxSendQueue { get; init; } = TimeSpan.FromMilliseconds(250);
 
+    internal VideoContentHint EffectiveContentHint => ContentHint ?? VideoContentHint.Motion;
+
     internal VideoDegradationPreference EffectiveDegradation => Degradation ??
-        (ContentHint == VideoContentHint.Motion ? VideoDegradationPreference.MaintainFrameRate : VideoDegradationPreference.MaintainResolution);
+        (EffectiveContentHint == VideoContentHint.Motion ? VideoDegradationPreference.MaintainFrameRate : VideoDegradationPreference.MaintainResolution);
 
     internal void Validate()
     {
@@ -58,7 +64,7 @@ public sealed record VideoSendOptions
             throw new ArgumentOutOfRangeException("options.Send.MaxFrameRate", MaxFrameRate, "The frame rate must be a number above zero.");
         }
 
-        if (!Enum.IsDefined(ContentHint))
+        if (ContentHint is { } hint && !Enum.IsDefined(hint))
         {
             throw new ArgumentOutOfRangeException("options.Send.ContentHint", ContentHint, "The content hint is not defined.");
         }

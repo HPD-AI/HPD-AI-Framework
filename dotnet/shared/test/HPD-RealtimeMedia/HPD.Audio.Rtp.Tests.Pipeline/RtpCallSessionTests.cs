@@ -118,6 +118,10 @@ public sealed class RtpCallSessionTests
         Assert.Same(pair.Call.Pipeline, call.Detach());
         Assert.Null(call.Pipeline);
         Assert.Null(call.Detach());
+
+        // The transport is the call's with or without audio: its figures stay until it is taken away.
+        Assert.NotNull(call.Statistics.TargetBitrate);
+        call.ReleaseTransport();
         Assert.Equal(default, call.Statistics);
 
         // The 25 frames written above each left as one packet before the write returned, but the peer may still be
@@ -529,9 +533,15 @@ public sealed class RtpCallSessionTests
 
         public IAudioFrameViewSink? SessionSink => PipelineInboundAudioSink;
 
-        public void Attach(MediaSession session) => SetPipeline(session.Pipeline, session.Transport);
+        public void Attach(MediaSession session)
+        {
+            SetTransport(session.Transport);
+            SetPipeline(session.Pipeline);
+        }
 
         public AudioPipeline? Detach() => DetachPipeline();
+
+        public void ReleaseTransport() => SetTransport(null);
 
         public void Open() => OpenOutbound();
 

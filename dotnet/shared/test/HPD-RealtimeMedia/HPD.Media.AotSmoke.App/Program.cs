@@ -95,6 +95,7 @@ SmokeComfortNoise();
 SmokeResampler();
 DetectorSmoke.Run();
 SmokeWebRtcCall();
+SmokeWebRtcVideoCall();
 SmokeRfc4733Calls();
 SmokeCarrierCall();
 HostingSmoke.Run();
@@ -1745,6 +1746,54 @@ static RtpAudioMediaMap CreateSmokeMediaMap(RtpAudioCodec codec)
     return map!;
 }
 
+
+// A video call as a consumer makes it: the defaults' video, two calls over loopback, a picture there and back.
+static void SmokeWebRtcVideoCall()
+{
+    WebRtcCallOptions options = RealtimeMediaDefaults.WebRtc with
+    {
+        BindAddress = IPAddress.Loopback,
+        Video = RealtimeMediaDefaults.Video
+    };
+    if (options.Video!.Codecs.Capabilities.Count == 0)
+    {
+        Require(string.IsNullOrEmpty(Environment.GetEnvironmentVariable("HPD_LIBVPX_PATH")), "libvpx did not load from HPD_LIBVPX_PATH.");
+        Console.WriteLine("WebRTC video call smoke skipped: libvpx is not available.");
+        return;
+    }
+
+    SmokeWebRtcVideoCallAsync(options).GetAwaiter().GetResult();
+    Console.WriteLine("WebRTC video call smoke: VP8 there and back.");
+}
+
+static async Task SmokeWebRtcVideoCallAsync(WebRtcCallOptions options)
+{
+    using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+    await using WebRtcCall offerer = await WebRtcCall.OfferAsync(options, cancellationToken: timeout.Token);
+    await using WebRtcCall answerer = await WebRtcCall.AnswerAsync(offerer.LocalDescription, options, cancellationToken: timeout.Token);
+    await offerer.AcceptAnswerAsync(answerer.LocalDescription, timeout.Token);
+    await Task.WhenAll(offerer.WaitForConnectedAsync(timeout.Token), answerer.WaitForConnectedAsync(timeout.Token));
+
+    var format = new VideoFrameFormat { PixelFormat = VideoPixelFormat.I420, Width = 320, Height = 240 };
+    byte[] data = new byte[format.ByteLength];
+    data.AsSpan().Fill(128);
+    VideoFrame picture = VideoFrame.CreateContiguous(format, data);
+    foreach ((WebRtcCall from, WebRtcCall to) in new[] { (offerer, answerer), (answerer, offerer) })
+    {
+        await using IAsyncEnumerator<OwnedVideoFrame> received = to.Video.ReadAsync(timeout.Token).GetAsyncEnumerator(timeout.Token);
+        Task<bool> arrived = received.MoveNextAsync().AsTask();
+        using var tick = new PeriodicTimer(TimeSpan.FromMilliseconds(40));
+        while (!arrived.IsCompleted)
+        {
+            from.Video.Outbound.TryWrite(picture);
+            await tick.WaitForNextTickAsync(timeout.Token);
+        }
+
+        Require(await arrived, "The video call ended before a picture arrived.");
+        using OwnedVideoFrame frame = received.Current;
+        Require(frame.Frame.Format.Width == 320 && frame.Frame.Format.Height == 240, "The video call changed the picture size.");
+    }
+}
 
 static void SmokeWebRtcCall()
 {

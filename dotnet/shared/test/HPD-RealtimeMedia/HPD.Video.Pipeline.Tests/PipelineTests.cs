@@ -816,6 +816,25 @@ public sealed class PipelineTests
         Assert.Equal(VideoFrameFlags.Discontinuity, kit.Sink.Frames[delivered].Frame.Flags);
     }
 
+    [Fact]
+    public void TheTimeReceivingWasOffIsNotAFreeze()
+    {
+        using PipelineKit kit = PipelineKit.Create();
+        var peer = new Vp8Peer(kit);
+        peer.RunUntil(1000);
+
+        kit.Pipeline.Update(Maps.Create([Maps.Vp8()], SdpMediaDirection.Inactive));
+        peer.RunUntil(3000, sending: false);
+        kit.Pipeline.Update(Maps.Create([Maps.Vp8()]));
+        int delivered = kit.Sink.Count;
+        peer.RunUntil(4000);
+
+        Assert.True(kit.Sink.Count > delivered + 20);
+        VideoReceiveStatistics statistics = kit.Pipeline.Statistics.Receive!;
+        Assert.Equal(0, statistics.FreezeCount);
+        Assert.Equal(TimeSpan.Zero, statistics.TotalFreezesDuration);
+    }
+
     // Statistics and metrics.
 
     [Fact]

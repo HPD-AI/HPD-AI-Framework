@@ -68,6 +68,8 @@ internal sealed partial class VideoSendHalf : IEncodedVideoFrameSink
         }
     }
 
+    private bool configured;
+
     private void ReleaseEncoder()
     {
         if (encoder is { } last)
@@ -334,7 +336,7 @@ internal sealed partial class VideoSendHalf : IEncodedVideoFrameSink
             Width = wanted.Width,
             Height = wanted.Height,
             MaxFrameRate = wanted.FrameRate,
-            ContentHint = options.ContentHint,
+            ContentHint = options.EffectiveContentHint,
             KeyFrameInterval = options.KeyFrameInterval,
             MaxEncodedUnitSize = wanted.Unit,
             PeerLimits = wanted.Limits,
@@ -358,9 +360,16 @@ internal sealed partial class VideoSendHalf : IEncodedVideoFrameSink
         {
             refused = wanted;
             VideoPipelineLog.EncoderRefused(logger, wanted.Width, wanted.Height, reason ?? string.Empty);
+            if (!configured)
+            {
+                // Not one encoder was ever made: this side cannot send the format at all.
+                failed?.Invoke();
+            }
+
             return false;
         }
 
+        configured = true;
         setting = wanted;
         givenBitrate = 0;
         lock (gate)

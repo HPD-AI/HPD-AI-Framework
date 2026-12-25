@@ -55,7 +55,8 @@ public sealed class VideoPipeline : IAsyncDisposable
         if (options.Sender is not null)
         {
             Send = new VideoSendHalf(
-                options.Sender, map, options.Codecs, options.Send, options.TimeProvider, logger, metrics, WakeEncoder, options.Stepped);
+                options.Sender, map, options.Codecs, options.Send, options.TimeProvider, logger, metrics, WakeEncoder, options.Stepped,
+                pausedChanged: options.SendPausedChanged, failed: options.SendFailed);
             outbound = new OutboundSink(this, Send);
         }
     }
@@ -107,6 +108,15 @@ public sealed class VideoPipeline : IAsyncDisposable
     internal VideoReceiveHalf? Receive { get; }
 
     internal VideoSendHalf? Send { get; }
+
+    /// <summary>Checks how a pipeline would send, for a caller that takes the options before it can start one.</summary>
+    /// <param name="options">The options.</param>
+    /// <exception cref="ArgumentException">An option is invalid; the message names it.</exception>
+    public static void Validate(VideoSendOptions options)
+    {
+        ArgumentNullException.ThrowIfNull(options);
+        options.Validate();
+    }
 
     /// <summary>Starts the pipeline.</summary>
     /// <param name="options">The options; they are validated up front.</param>
@@ -169,6 +179,22 @@ public sealed class VideoPipeline : IAsyncDisposable
         }
 
         Receive.Need(VideoKeyFrameRequestReason.Application);
+    }
+
+    /// <summary>
+    /// Makes the next frame sent a keyframe, for an application whose viewer starts anew: the frame written next, or else the
+    /// newest one that is kept.
+    /// </summary>
+    /// <exception cref="InvalidOperationException">The pipeline does not send.</exception>
+    public void ForceKeyFrame()
+    {
+        ObjectDisposedException.ThrowIf(Volatile.Read(ref disposed) != 0, this);
+        if (Send is null)
+        {
+            throw new InvalidOperationException("The pipeline does not send, so it makes no keyframes.");
+        }
+
+        Send.ForceKeyFrame();
     }
 
     /// <summary>
@@ -277,7 +303,7 @@ public sealed class VideoPipeline : IAsyncDisposable
                 throw;
             }
 
-            receiveLoop = Task.Run(() => ReceiveAsync(receiving, stop.Token));
+            receiveLoop = Task.Run(() => ReceiveAsync(receiving, options.ReceiveFailed, stop.Token));
         }
 
         if (Send is { } sendHalf)
@@ -348,7 +374,7 @@ public sealed class VideoPipeline : IAsyncDisposable
         return fromEncoder ? ValueTask.CompletedTask : new ValueTask(encoding.Ended);
     }
 
-    private async Task ReceiveAsync(VideoReceiveHalf receiving, CancellationToken cancellationToken)
+    private async Task ReceiveAsync(VideoReceiveHalf receiving, Action? failed, CancellationToken cancellationToken)
     {
         try
         {
@@ -371,6 +397,7 @@ public sealed class VideoPipeline : IAsyncDisposable
         catch (Exception exception)
         {
             VideoPipelineLog.ReceiveFailed(logger, exception.GetType().Name);
+            failed?.Invoke();
         }
     }
 
