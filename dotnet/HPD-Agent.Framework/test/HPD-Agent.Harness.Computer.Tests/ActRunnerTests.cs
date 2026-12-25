@@ -1128,6 +1128,8 @@ public sealed class ActRunnerTests
         public void Say(string text, int process = 7) => _feed.Publish(new ChangeSignal(EventKind.Announcement, process, "fake", DateTimeOffset.UtcNow) { Text = text });
         /// <summary>The app says something changed, without saying what.</summary>
         public void Stir(int process = 7) => _feed.Publish(new ChangeSignal(EventKind.PropertyChanged, process, "fake", DateTimeOffset.UtcNow));
+        /// <summary>No window is open at all.</summary>
+        public bool Empty { get; set; }
         public void ToFront(bool other) => _otherFront = other;
         public int TreesRead;
         private volatile bool _otherFront;
@@ -1147,6 +1149,7 @@ public sealed class ActRunnerTests
         {
             AppName = App;
             Listed++;
+            if (Empty) return new(new WindowInventory([], true, []));
             var front = _otherOpen && _otherFront;
             var windows = new List<WindowInfo> { Window(Main, MainTitle) with { Focused = front ? Evidence.False : Evidence.True } };
             if (_otherOpen || OnList?.Invoke() == true)

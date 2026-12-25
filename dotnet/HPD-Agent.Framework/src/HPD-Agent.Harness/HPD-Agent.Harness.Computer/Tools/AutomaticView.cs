@@ -133,6 +133,7 @@ internal static partial class AutomaticView
     /// <summary>The view, and the tree it was made from (null when there is no window).</summary>
     public static async Task<(string Text, ObservedTree? Tree)> ComposeAsync(IAccessibilityBackend a11y, ObserveState state, ViewAfter after, WindowInventory windows, ObserveOptions options, Deadline deadline, CancellationToken ct)
     {
+        if (windows.Windows.Count == 0) return (NothingOpen, null);
         var refs = state.Refs;
         var text = new StringBuilder();
         ObservedTree? tree = null;
@@ -173,7 +174,7 @@ internal static partial class AutomaticView
         var deadline = Deadline.After(options.Timeout);
         var windows = await a11y.ListWindowsAsync(deadline, ct).ConfigureAwait(false);
         state.Told.SeeAll(windows);
-        if (windows.Windows.Count == 0) return ("No window is open yet.", null);
+        if (windows.Windows.Count == 0) return (NothingOpen, null);
         var front = windows.Windows.FirstOrDefault(w => w.Focused.IsTrue()) ?? windows.Windows[0];
         var reference = state.Refs.Window(front.Id);
         var shooting = opening == OpeningView.Text || capture is null ? null : ComputerCapturer.RunAsync(a11y, capture, state,
@@ -191,6 +192,9 @@ internal static partial class AutomaticView
         if (picture is { Ok: true, Capture: { } c }) text += $"screenshot: {c.Id} of {c.Of.Window ?? "the screen"}, {c.Width}x{c.Height}\n";
         return (text, picture);
     }
+
+    /// <summary>Said outright, or a model keeps guessing at titles of windows that are not there.</summary>
+    private const string NothingOpen = "No window is open on this desktop: that is all there is to see. One that opens later is shown in the next answer.\n";
 
     private static string Title(WindowInfo w) => ComputerObserver.Clip(w.Title.ValueOr("") ?? "");
 

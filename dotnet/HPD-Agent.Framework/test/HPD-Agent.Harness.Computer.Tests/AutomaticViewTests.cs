@@ -74,6 +74,17 @@ public class AutomaticViewTests
     }
 
     [Fact]
+    public async Task An_empty_desktop_is_said_outright()
+    {
+        var (desk, host) = await AutomaticAsync();
+        desk.Empty = true;
+        (await AutomaticView.OpenAsync(desk, null, host.Observed, OpeningView.Both, host.Settings.Observe, default)).Text.Should().StartWith("No window is open");
+        var result = await Run(host, null, null, new ActKeys { Keys = "escape" });
+        result.Ok.Should().BeFalse();
+        result.View.Should().StartWith("No window is open");
+    }
+
+    [Fact]
     public async Task The_model_gets_the_view_as_text_beside_the_result()
     {
         var (desk, host) = await AutomaticAsync(Office);
