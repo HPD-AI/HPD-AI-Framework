@@ -593,6 +593,8 @@ public sealed class CongestionController
 
         if (probeBitrate.HasValue)
         {
+            probes.OnProbeResult();
+
             // The pinned libwebrtc defines LinkCapacityEstimator::OnProbeRate but never calls it; HPD wires it on purpose (design section 4.2).
             delay.RateControl.LinkCapacity.OnProbeRate(probeBitrate.Value);
         }

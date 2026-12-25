@@ -29,6 +29,9 @@ internal sealed class ProbeController
     private const double FirstExponentialProbeScale = 3.0;
     private const double SecondExponentialProbeScale = 6.0;
     private const double FurtherExponentialProbeScale = 2.0;
+
+    // How long the start probes are asked for again while none has given a result: repeated_initial_probing_time_period.
+    private const long RepeatedInitialProbingPeriod = 5_000_000;
     private const double FurtherProbeThreshold = 0.7;
     private const long AlrProbingInterval = 5_000_000;
     private const double AlrProbeScale = 2.0;
@@ -52,6 +55,7 @@ internal sealed class ProbeController
     private long maxTotalAllocatedBitrate;
     private double minBitrateToProbeFurther = double.PositiveInfinity;
     private long timeLastProbingInitiated;
+    private long repeatStartProbesUntil = -1;
     private long alrStartTime = -1;
     private long alrEndTime = -1;
     private long timeOfLastLargeDrop;
@@ -101,6 +105,7 @@ internal sealed class ProbeController
         state = State.Init;
         minBitrateToProbeFurther = double.PositiveInfinity;
         timeLastProbingInitiated = atTime;
+        repeatStartProbesUntil = -1;
         estimatedBitrate = 0;
         startBitrate = 0;
         maxBitrate = DefaultMaxProbingBitrate;
@@ -249,7 +254,12 @@ internal sealed class ProbeController
         return 0;
     }
 
-    /// <summary>Time-driven part: results time out after 1 s; the optional periodic ALR probe.</summary>
+    /// <summary>A cluster gave a result, whatever its rate: the start probes need no repeating.</summary>
+    public void OnProbeResult() => repeatStartProbesUntil = -1;
+
+    /// <summary>
+    /// Time-driven part: results time out after 1 s; start probes without any result are repeated; the optional periodic ALR probe.
+    /// </summary>
     public int Process(long atTime, bool feedbackSeen, Span<ProbeClusterConfig> output)
     {
         if (atTime - timeLastProbingInitiated > MaxWaitingTimeForProbingResult && state == State.WaitingForProbingResult)
@@ -260,6 +270,18 @@ internal sealed class ProbeController
         if (estimatedBitrate == 0 || state != State.ProbingComplete)
         {
             return 0;
+        }
+
+        // The start probes came to nothing: the pacer was held up and discarded them, or they or their feedback were lost. Without
+        // another the estimate climbs from the start rate by some percent a second, however fast the path is. libwebrtc repeats
+        // them until media is allocated (probe_controller.cc, TimeForNextRepeatedInitialProbe); HPD's first ones wait for media, so
+        // here they are repeated until one gives a result.
+        if (atTime < repeatStartProbesUntil && estimatedBitrate < maxTotalAllocatedBitrate &&
+            atTime >= timeLastProbingInitiated + MaxWaitingTimeForProbingResult)
+        {
+            Span<long> repeated = stackalloc long[1];
+            repeated[0] = (long)(FirstExponentialProbeScale * estimatedBitrate);
+            return InitiateProbing(atTime, repeated, true, output);
         }
 
         // Periodic ALR probing is opt-in (probe_controller.cc:171,441) and, like libwebrtc, waits for the first feedback
@@ -280,6 +302,7 @@ internal sealed class ProbeController
         Span<long> rates = stackalloc long[2];
         rates[0] = (long)(FirstExponentialProbeScale * startBitrate);
         rates[1] = (long)(SecondExponentialProbeScale * startBitrate);
+        repeatStartProbesUntil = atTime + RepeatedInitialProbingPeriod;
         return InitiateProbing(atTime, rates, true, output);
     }
 

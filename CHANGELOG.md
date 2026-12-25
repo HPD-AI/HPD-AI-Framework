@@ -46,6 +46,8 @@ All notable changes to the HPD AI Framework are documented in this file.
 - **The first bandwidth probes wait for the first media.** They were asked for as soon as a video sender existed, and lost, because nothing could carry them.
 - **On a narrow network the browser gave the camera more than the shared screen.** The TypeScript client now ranks what it sends as the server does: the voice, then the screen, then the camera.
 - **The circuit breaker could pause the video for 13 s and more after a sudden drop of the path**, about 10 s after it, although the sender had cut its rate and lost nothing any more. The newest receiver report must now show the overload too.
+- **A video call could start small and stay small.** The start probes, which find the rate a call begins at, were asked for once; when the machine was held up at that moment, or they were lost, the estimate climbed from 300 kbit/s by a few percent a second. They are repeated, once a second for five seconds, until one gives a result.
+- **An ICE restart over ICE-TCP could lose packets the old connection had already received**, when the restart ended before they were read.
 - **SIP calls' received audio has a `CaptureTime`** on the call's one timeline.
 - **A video that was off for a while** no longer counts the pause as a freeze.
 - **Audio lost its `CaptureTime`** when the pipeline, the call or a regrouping resampler copied it.

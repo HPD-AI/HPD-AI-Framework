@@ -276,6 +276,42 @@ public sealed class ProbeControllerTests
     }
 
     [Fact]
+    public void StartProbesWithoutAResult_AreAskedForAgainEverySecond_ForFiveSeconds()
+    {
+        ProbeController controller = Started();
+        ProbeClusterConfig[] output = Buffer();
+        Assert.Equal(2, controller.OnMaxTotalAllocatedBitrate(8_000_000, Second, output));
+
+        var asked = new List<(long At, long Rate)>();
+        for (long now = Second; now < 20 * Second; now += 25_000)
+        {
+            if (controller.Process(now, true, output) > 0)
+            {
+                asked.Add((now, output[0].TargetBitrate));
+            }
+        }
+
+        Assert.InRange(asked.Count, 3, 4);
+        Assert.All(asked, probe => Assert.Equal(900_000, probe.Rate));
+        Assert.All(asked.Zip(asked.Skip(1)), pair => Assert.InRange(pair.Second.At - pair.First.At, Second, Second + 50_000));
+        Assert.True(asked[^1].At < 6 * Second);
+    }
+
+    [Fact]
+    public void StartProbesWithAResult_AreNotAskedForAgain_HoweverLowItIs()
+    {
+        ProbeController controller = Started();
+        ProbeClusterConfig[] output = Buffer();
+        controller.OnMaxTotalAllocatedBitrate(8_000_000, Second, output);
+        controller.OnProbeResult();
+        Assert.Equal(0, controller.SetEstimatedBitrate(310_000, BandwidthLimitedCause.DelayBased, Second + 200_000, output));
+        for (long now = Second; now < 20 * Second; now += 25_000)
+        {
+            Assert.Equal(0, controller.Process(now, true, output));
+        }
+    }
+
+    [Fact]
     public void Cluster_HasAtLeastFivePackets_FifteenMilliseconds_AndTwoMillisecondsBetweenPackets()
     {
         ProbeController controller = Started();
@@ -333,6 +369,7 @@ public sealed class ProbeControllerTests
     {
         ProbeController controller = Started();
         controller.OnMaxTotalAllocatedBitrate(8_000_000, Second, Buffer());
+        controller.OnProbeResult();
         controller.Process(2 * Second, true, Buffer());
         Assert.True(controller.WaitingForResult);
         controller.Process(2 * Second + 1, true, Buffer());
@@ -358,6 +395,7 @@ public sealed class ProbeControllerTests
     {
         ProbeController controller = Started();
         controller.OnMaxTotalAllocatedBitrate(4_000_000, Second, output);
+        controller.OnProbeResult();
         controller.SetEstimatedBitrate(estimate, BandwidthLimitedCause.DelayBased, Second, output);
         controller.Process(3 * Second, true, output);
         Assert.False(controller.WaitingForResult);
@@ -468,6 +506,7 @@ public sealed class ProbeControllerTests
 
         ProbeController on = Started(periodicAlr: true);
         on.OnMaxTotalAllocatedBitrate(4_000_000, Second, output);
+        on.OnProbeResult();
         on.SetEstimatedBitrate(1_000_000, BandwidthLimitedCause.DelayBased, Second, output);
         on.Process(3 * Second, true, output);
         on.SetAlrStartTime(3 * Second);
