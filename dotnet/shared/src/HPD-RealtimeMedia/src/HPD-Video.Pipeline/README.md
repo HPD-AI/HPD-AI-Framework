@@ -11,6 +11,9 @@ that has none does not exist: no thread, no loop, no stream.
   bitrate allocator gave the video nothing.
 - Receiving: it reads an `RtpReceiver`, decodes on a thread of its own, delivers to `InboundVideo` or
   `InboundSink`, and asks the peer for a keyframe by itself while the picture needs one.
+- Times: the timestamps sent keep the spacing of the source's `CaptureTime`, held near the line the sender reports give, so no
+  capture time (missing, repeated or going back) drops a frame. A received frame's `CaptureTime` is time since the call connected,
+  by the sender's clock, when the pipeline has the call's `VideoPipelineOptions.CaptureTimeline`, and null otherwise.
 
 ## Install
 

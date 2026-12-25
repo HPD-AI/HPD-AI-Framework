@@ -13,5 +13,15 @@ internal sealed class ReleaseOnlyFactAttribute : FactAttribute
     }
 }
 
+internal sealed class ReleaseOnlyTheoryAttribute : TheoryAttribute
+{
+    public ReleaseOnlyTheoryAttribute()
+    {
+#if DEBUG
+        Skip = "Allocations are measured in Release.";
+#endif
+    }
+}
+
 [CollectionDefinition(nameof(AllocationCollection), DisableParallelization = true)]
 public sealed class AllocationCollection;

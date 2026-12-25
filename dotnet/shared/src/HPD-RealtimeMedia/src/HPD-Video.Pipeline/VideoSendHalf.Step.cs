@@ -118,7 +118,7 @@ internal sealed partial class VideoSendHalf
 
         TimeSpan queued = sender.QueuedDuration;
         OwnedVideoFrame frame = default;
-        TimeSpan capture = default;
+        long rtp = 0;
         bool first = false;
         bool taken = false;
         bool skipped = false;
@@ -146,7 +146,7 @@ internal sealed partial class VideoSendHalf
                     repeatAt = now + Ticks(Longer(queued - options.MaxSendQueue, QueuedKeyFramePoll));
                 }
             }
-            else if (fresh && !admitted && !TakeAtFrameRateLocked(keptCapture))
+            else if (fresh && !admitted && !TakeAtFrameRateLocked(keptPace))
             {
                 fresh = false;
                 statistics.FramesSkippedFrameRate++;
@@ -157,7 +157,7 @@ internal sealed partial class VideoSendHalf
             {
                 admitted = true;
                 frame = waiting;
-                capture = keptCapture;
+                rtp = keptRtp;
                 first = fresh;
                 kept = null;
                 fresh = false;
@@ -181,7 +181,7 @@ internal sealed partial class VideoSendHalf
         Outcome outcome = Outcome.Failed;
         try
         {
-            outcome = Encode(frame.Frame, first, capture, allocation!.Value, now);
+            outcome = Encode(frame.Frame, first, rtp, allocation!.Value, now);
         }
         finally
         {
@@ -260,12 +260,6 @@ internal sealed partial class VideoSendHalf
 
         takenCapture = capture;
         return true;
-    }
-
-    private void ResetPaceLocked()
-    {
-        frameDue = null;
-        takenCapture = null;
     }
 
     private static TimeSpan Longer(TimeSpan left, TimeSpan right) => left > right ? left : right;

@@ -3,106 +3,110 @@
 namespace HPD.Video.Pipeline;
 
 /// <summary>
-/// The RTP timeline of the video sent (design section 6.1): a random offset plus the capture time at 90 kHz, started again
-/// when the source's clock and ours part, and strictly rising. Not safe for concurrent use.
+/// The RTP timeline of the video sent. It has two parts that are kept apart (design V-S5 section 5.1). The <em>line</em>, which
+/// sender reports are written from, is RTP time against the machine's monotonic clock: a random offset plus the time since the
+/// first frame, at 90 kHz. It is fixed with the first frame and never moves, since a receiver fits a line through several reports
+/// and reads a correction as another clock rate (RFC 3550 section 6.4.1). Only the <em>frame timestamps</em> follow the source:
+/// they keep the spacing of its capture times and are held near the line. Not safe for concurrent use.
 /// </summary>
 internal sealed class VideoCaptureClock
 {
     public const int ClockRate = 90_000;
 
-    // A source whose capture time has moved this much against the clock has restarted.
-    private static readonly TimeSpan RestartDrift = TimeSpan.FromSeconds(1);
+    // A frame whose source timestamp is further from the line than this is not corrected: the source is mapped anew.
+    private const long MaxErrorUnits = ClockRate / 10;
+
+    // The part of the time since the last frame that is taken out of the error with each frame: 2 percent, which removes
+    // 100 ms in about 5 s of video and is far more than any clock drifts.
+    private const long SlewDivisor = 50;
 
     private readonly TimeProvider time;
-    private long offset;
-    private TimeSpan originCapture;
+
+    // Above 2^32, so a capture time before the origin does not take the unwrapped value below zero.
+    private readonly long offset;
     private long originTicks;
-    private DateTimeOffset originWall;
-    private TimeSpan lastCapture;
     private bool started;
 
-    // The last timestamp given to a frame that was sent, unwrapped, and when.
+    // The source's mapping: the capture time that goes with a timestamp.
+    private bool mapped;
+    private TimeSpan sourceOrigin;
+    private long sourceRtp;
+    private long lastLine;
+
+    // The last timestamp given to a frame that was sent, unwrapped.
     private long lastRtp;
-    private long lastRtpTicks;
     private bool sent;
 
+    /// <summary>Creates the clock.</summary>
+    /// <param name="time">The clock of the transport that sends: reports ask with its timestamps.</param>
+    /// <param name="randomOffset">The random part of the first timestamp (RFC 3550 section 5.1).</param>
     public VideoCaptureClock(TimeProvider time, uint randomOffset)
     {
         this.time = time;
-
-        // Above 2^32, so a capture time before the origin does not take the unwrapped value below zero.
         offset = (1L << 32) + randomOffset;
-    }
-
-    /// <summary>
-    /// Takes the capture time of a source frame written at <paramref name="now"/>. False when the frame is not later than
-    /// the last one and the source has not restarted: it is dropped.
-    /// </summary>
-    public bool TryAccept(TimeSpan capture, long now, out bool restarted)
-    {
-        restarted = false;
-        if (!started)
-        {
-            Start(capture, now);
-            return true;
-        }
-
-        TimeSpan drift = capture - originCapture - time.GetElapsedTime(originTicks, now);
-        if (drift.Duration() > RestartDrift)
-        {
-            // The next timestamp is the last one plus the elapsed clock time.
-            long next = sent ? lastRtp + Math.Max(1, ToRtp(time.GetElapsedTime(lastRtpTicks, now))) : offset + ToRtp(capture);
-            offset = next - ToRtp(capture);
-            originCapture = capture;
-            originTicks = now;
-            originWall = time.GetUtcNow();
-            lastCapture = capture;
-            restarted = true;
-            return true;
-        }
-
-        if (capture <= lastCapture)
-        {
-            return false;
-        }
-
-        lastCapture = capture;
-        return true;
     }
 
     /// <summary>Gets a value indicating whether a timestamp was given to a frame yet.</summary>
     public bool HasSent => sent;
 
-    /// <summary>The timestamp of a source frame sent for the first time.</summary>
-    public uint Assign(TimeSpan capture, long now)
+    /// <summary>
+    /// Gives a source frame written now its timestamp, unwrapped. A frame without a capture time was captured now. Every frame
+    /// gets one, whatever its capture time does.
+    /// </summary>
+    public long Map(TimeSpan? capture)
     {
-        long rtp = offset + ToRtp(capture);
-        return Commit(sent ? Math.Max(rtp, lastRtp + 1) : rtp, now);
+        long now = time.GetTimestamp();
+        if (!started)
+        {
+            started = true;
+            originTicks = now;
+        }
+
+        long line = Line(now);
+        if (capture is not { } captured)
+        {
+            mapped = false;
+            lastLine = line;
+            return line;
+        }
+
+        long target = mapped ? sourceRtp + ToRtp(captured - sourceOrigin) : line;
+        long error = line - target;
+        if (!mapped || Math.Abs(error) > MaxErrorUnits)
+        {
+            // The source starts, or starts again, at the line's present.
+            mapped = true;
+            sourceOrigin = captured;
+            sourceRtp = line;
+            lastLine = line;
+            return line;
+        }
+
+        long step = Math.Max(1, (line - lastLine) / SlewDivisor);
+        long correction = Math.Clamp(error, -step, step);
+        sourceRtp += correction;
+        lastLine = line;
+        return target + correction;
     }
 
-    /// <summary>The timestamp of a frame sent again: the last one plus the time since.</summary>
-    public uint AssignRepeat(long now) => Commit(lastRtp + Math.Max(1, ToRtp(time.GetElapsedTime(lastRtpTicks, now))), now);
+    /// <summary>The timestamp of a source frame sent for the first time: its own, at least one tick after the last.</summary>
+    public uint Assign(long rtp) => Commit(sent ? Math.Max(rtp, lastRtp + 1) : rtp);
 
-    /// <summary>The timestamp of the instant <paramref name="at"/>, for a sender report.</summary>
-    public bool TryGetRtpTimestamp(DateTimeOffset at, out uint rtpTimestamp)
+    /// <summary>The timestamp of a frame sent again, which shows what the source shows now: the line's present.</summary>
+    public uint AssignRepeat() => Assign(Line(time.GetTimestamp()));
+
+    /// <summary>The timestamp of the line at <paramref name="timestamp"/>, for a sender report.</summary>
+    public bool TryGetRtpTimestamp(long timestamp, out uint rtpTimestamp)
     {
-        rtpTimestamp = started ? unchecked((uint)(offset + ToRtp(originCapture + (at - originWall)))) : 0;
+        rtpTimestamp = started ? unchecked((uint)Line(timestamp)) : 0;
         return started;
     }
 
-    private void Start(TimeSpan capture, long now)
-    {
-        started = true;
-        originCapture = capture;
-        originTicks = now;
-        originWall = time.GetUtcNow();
-        lastCapture = capture;
-    }
+    private long Line(long timestamp) => offset + ToRtp(time.GetElapsedTime(originTicks, timestamp));
 
-    private uint Commit(long rtp, long now)
+    private uint Commit(long rtp)
     {
         lastRtp = rtp;
-        lastRtpTicks = now;
         sent = true;
         return unchecked((uint)rtp);
     }

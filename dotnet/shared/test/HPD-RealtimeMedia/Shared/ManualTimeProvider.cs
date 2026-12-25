@@ -42,6 +42,9 @@ internal sealed class ManualTimeProvider : TimeProvider
         return timer;
     }
 
+    /// <summary>Sets the wall clock forward or back, as a host's clock correction does: timestamps and timers do not move.</summary>
+    public void StepWallClock(TimeSpan by) => now += by;
+
     public void Advance(TimeSpan by)
     {
         long target = elapsedTicks + by.Ticks;

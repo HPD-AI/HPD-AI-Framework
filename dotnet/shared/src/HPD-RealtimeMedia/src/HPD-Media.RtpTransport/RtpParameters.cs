@@ -451,20 +451,28 @@ public sealed record RtpTransportParameters
 }
 
 /// <summary>
-/// Maps wall-clock time to the RTP timestamp of a sender, so an RTCP sender report's NTP and RTP timestamps correspond to
-/// the same instant (RFC 3550 section 6.4.1). The audio pipeline supplies it from its send schedule.
+/// Maps the machine's monotonic clock to the RTP timestamp of a sender, so an RTCP sender report's NTP and RTP timestamps
+/// correspond to the same instant (RFC 3550 section 6.4.1). The audio pipeline supplies it from its send schedule, the video
+/// pipeline from its fixed line.
 /// </summary>
 /// <remarks>
+/// <para>
+/// The instant is a <see cref="TimeProvider.GetTimestamp"/> value of the transport's clock (<see cref="RtpSender.TimeProvider"/>),
+/// never a wall-clock time: only the transport's RTCP scheduler turns it into NTP, from one anchor it took when it was made, so
+/// a step of the host's clock does not move one sender's reports against another's.
+/// </para>
+/// <para>
 /// The transport asks from its RTCP timer, outside every lock of the sender, so an implementation may take the lock it holds
 /// while it sends through the sender.
+/// </para>
 /// </remarks>
 public interface IRtpSenderClock
 {
-    /// <summary>Gets the RTP timestamp that corresponds to the wall-clock instant <paramref name="at"/>.</summary>
-    /// <param name="at">The instant the report is written.</param>
+    /// <summary>Gets the RTP timestamp that corresponds to the instant <paramref name="timestamp"/>.</summary>
+    /// <param name="timestamp">The instant the report is written, a timestamp of <see cref="RtpSender.TimeProvider"/>.</param>
     /// <param name="rtpTimestamp">The RTP timestamp, in the clock of the sender's codec.</param>
     /// <returns>False when the sender has no timeline yet; the transport then extrapolates from the last packet sent.</returns>
-    bool TryGetRtpTimestamp(DateTimeOffset at, out uint rtpTimestamp);
+    bool TryGetRtpTimestamp(long timestamp, out uint rtpTimestamp);
 }
 
 /// <summary>

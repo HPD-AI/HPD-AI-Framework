@@ -48,8 +48,13 @@ and nothing that belongs to one codec or one signaling protocol:
   early feedback (RFC 5506) with a fall back to compound packets, RFC 3611 RRTR and DLRR on receive-only legs; BYE for every
   SSRC when the transport ends. A sender's report takes
   its RTP timestamp from the clock its owner gives it (`RtpSender.SetClock`, `IRtpSenderClock`), which the transport asks
-  outside every lock of the sender. A receiver's `Statistics.PacketsLost` counts the losses of the sources it received, and
+  outside every lock of the sender, with a timestamp of its `TimeProvider` (`RtpSender.TimeProvider`). Only the scheduler turns
+  that instant into NTP time, from one anchor taken when the transport was made, so a corrected host clock does not move the
+  reports. `RtpRtcpOptions.ReducedMinimum` lets every stream report within its first second. A receiver's `Statistics.PacketsLost` counts the losses of the sources it received, and
   keeps counting what it had when its sources go (BYE, removal, disposal).
+- **Capture times.** `RtpCaptureTimeline`, one object per call, maps what the call receives onto time since it connected, by
+  the sender's clock, from the sender reports of each stream (`RtpReceiver.TryGetRemoteSenderReport`); a reset of the sender's
+  clock is taken when two reports agree on it.
 - **SRTP keying and latching.** DTLS-SRTP keys from a peer connection, SDES keys from signaling, or none; rekeying with a
   grace period; symmetric-RTP latching and a media timeout for SIP.
 

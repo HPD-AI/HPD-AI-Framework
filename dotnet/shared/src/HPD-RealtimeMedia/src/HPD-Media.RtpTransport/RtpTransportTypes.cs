@@ -255,7 +255,17 @@ public readonly struct RtpOutgoingPayload
 /// <param name="PacketCount">The sender's packet count.</param>
 /// <param name="OctetCount">The sender's payload octet count.</param>
 /// <param name="ReceivedAt">When the report arrived, by the transport's <see cref="TimeProvider"/>.</param>
-public readonly record struct RtpRemoteSenderReport(uint Ssrc, ulong NtpTimestamp, uint RtpTimestamp, uint PacketCount, uint OctetCount, DateTimeOffset ReceivedAt);
+public readonly record struct RtpRemoteSenderReport(uint Ssrc, ulong NtpTimestamp, uint RtpTimestamp, uint PacketCount, uint OctetCount, DateTimeOffset ReceivedAt)
+{
+    /// <summary>
+    /// Gets the CNAME the sender's SDES gives the SSRC (RFC 3550 section 6.5.1), or empty when none was heard. The bytes do not
+    /// change.
+    /// </summary>
+    public ReadOnlyMemory<byte> CanonicalName { get; init; }
+
+    /// <summary>Gets when the report arrived, as a monotonic timestamp of the transport's <see cref="TimeProvider"/>.</summary>
+    public long ArrivalTimestamp { get; init; }
+}
 
 /// <summary>Statistics of one <see cref="RtpSender"/>.</summary>
 public readonly record struct RtpSenderStatistics

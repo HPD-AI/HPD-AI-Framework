@@ -208,6 +208,64 @@ public sealed class BitrateAllocatorTests
         Assert.Equal(500_000, result[0].Bitrate);
     }
 
+    // Design V-S5 section 4.5: a camera that runs and a screen that starts later, with too little for both.
+    [Fact]
+    public void LowRate_APausedSenderOfAHigherPriorityComesBeforeARunningLowerOne()
+    {
+        var allocator = new BitrateAllocator();
+        allocator.Register(Video(100_000, priority: AllocationPriority.Low));
+        Assert.Equal(150_000, Allocate(allocator, 150_000)[0].Bitrate);
+
+        allocator.Register(Video(120_000, priority: AllocationPriority.Medium));
+        EncodingAllocation[] result = Allocate(allocator, 180_000);
+
+        Assert.True(result[0].Paused);
+        Assert.Equal(180_000, result[1].Bitrate);
+    }
+
+    [Fact]
+    public void LowRate_WhatAHigherPriorityCannotResumeWith_GoesToALowerOne_AndItIsAskedFirstAgain()
+    {
+        var allocator = new BitrateAllocator();
+        allocator.Register(Video(100_000, priority: AllocationPriority.Low));
+        allocator.Register(Video(500_000, priority: AllocationPriority.High));
+
+        EncodingAllocation[] result = Allocate(allocator, 200_000);
+        Assert.Equal(200_000, result[0].Bitrate);
+        Assert.True(result[1].Paused);
+
+        result = Allocate(allocator, 580_000);
+        Assert.True(result[0].Paused);
+        Assert.Equal(580_000, result[1].Bitrate);
+    }
+
+    [Fact]
+    public void LowRate_WithinOnePriority_TheRunningOneKeepsItsPlace()
+    {
+        var allocator = new BitrateAllocator();
+        allocator.Register(Video(100_000));
+        Assert.Equal(150_000, Allocate(allocator, 150_000)[0].Bitrate);
+        allocator.Register(Video(100_000));
+
+        EncodingAllocation[] result = Allocate(allocator, 150_000);
+
+        Assert.Equal(150_000, result[0].Bitrate);
+        Assert.True(result[1].Paused);
+    }
+
+    [Fact]
+    public void LowRate_AnEnforcedMinimumStands_WhateverThePriority()
+    {
+        var allocator = new BitrateAllocator();
+        allocator.Register(Video(100_000, priority: AllocationPriority.High));
+        allocator.Register(Audio(min: 6_000, max: 32_000) with { Priority = AllocationPriority.VeryLow });
+
+        EncodingAllocation[] result = Allocate(allocator, 50_000);
+
+        Assert.True(result[0].Paused);
+        Assert.True(result[1].Bitrate >= 6_000);
+    }
+
     private static BitrateAllocator ThreeLayers(bool elastic = false)
     {
         var allocator = new BitrateAllocator();

@@ -144,19 +144,63 @@ public sealed class RtcpReportTests
         List<Packet> report = Parse(path.Sent.First(Wire.IsRtcp));
         Assert.Equal(RtcpPacketStatus.Success, RtcpPacketReader.TryParseSenderReport(report[0].Bytes, out RtcpSenderReport sr));
         Assert.Equal(123456u, sr.RtpTimestamp);
-        Assert.InRange((clock.LastAsked - new DateTimeOffset(2026, 12, 19, 12, 0, 0, TimeSpan.Zero)).TotalSeconds, 2.0, 2.1);
+        // The instant is a timestamp of the transport's clock, here 2 s after it started; never a wall-clock time.
+        Assert.InRange(time.GetElapsedTime(0, clock.LastAsked).TotalSeconds, 2.0, 2.1);
     }
 
     private sealed class FixedClock(uint timestamp) : IRtpSenderClock
     {
-        public DateTimeOffset LastAsked { get; private set; }
+        public long LastAsked { get; private set; }
 
-        public bool TryGetRtpTimestamp(DateTimeOffset at, out uint rtpTimestamp)
+        public bool TryGetRtpTimestamp(long at, out uint rtpTimestamp)
         {
             LastAsked = at;
             rtpTimestamp = timestamp;
             return true;
         }
+    }
+
+    // Design V-S5 section 5.1: with the reduced minimum of RFC 3550 section 6.2 every stream reports within its first second,
+    // one that starts long after the transport too.
+    [Fact]
+    public async Task WithTheReducedMinimum_EveryStreamIsReportedWithinItsFirstSecond_ALaterOneToo()
+    {
+        const uint Later = 0x2B2B2B2B;
+        // No peer answers here, so the RTCP timeout of RFC 8083 (which keeps its own 5 s minimum) is switched off.
+        await using TransportKit kit = TransportKit.Create(configure: o => o with
+        {
+            Rtcp = new RtpRtcpOptions { ReducedMinimum = true },
+            Congestion = new RtpCongestionOptions { CircuitBreaker = new RtpCircuitBreakerOptions { DisabledForTesting = true } },
+        });
+
+        // Advances in steps until a sender report of an SSRC left, and says how long it took.
+        async Task<double> ReportedWithinAsync(uint ssrc)
+        {
+            int from = kit.Path.Sent.Count();
+            for (double waited = 0.05; waited <= 1.0001; waited += 0.05)
+            {
+                kit.Time.Advance(TimeSpan.FromSeconds(0.05));
+                await SendPathTests.WaitUntilAsync(() => kit.Transport.EgressIdle);
+                if (kit.Path.Sent.Skip(from).Where(Wire.IsRtcp).SelectMany(Parse).Any(p => p.Type == 200 && p.FirstSsrc == ssrc))
+                {
+                    return waited;
+                }
+            }
+
+            return double.PositiveInfinity;
+        }
+
+        await kit.SendAsync(0);
+        Assert.InRange(await ReportedWithinAsync(Wire.LocalSsrc), 0, 1.0001);
+
+        kit.Time.Advance(TimeSpan.FromSeconds(30));
+        RtpSender second = kit.Transport.AddSender(new RtpSenderInit { Kind = RtpMediaKind.Audio, Ssrc = Later });
+        RtpTransportParameters parameters = TransportKit.Parameters(kit.Sender, kit.Receiver);
+        kit.Transport.Apply(parameters with { Senders = [.. parameters.Senders, parameters.Senders[0] with { Sender = second, Mid = "1" }] });
+        second.Send(new RtpOutgoingPayload { Payload = new byte[10], Timestamp = 0 });
+        await SendPathTests.WaitUntilAsync(() => kit.Transport.Statistics.SentRtpPackets == 2);
+
+        Assert.InRange(await ReportedWithinAsync(Later), 0, 1.0001);
     }
 
     [Fact]

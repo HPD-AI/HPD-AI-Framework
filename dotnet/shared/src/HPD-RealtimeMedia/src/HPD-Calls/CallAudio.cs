@@ -295,6 +295,7 @@ public sealed partial class CallAudio
             SamplesPerChannel = frame.SamplesPerChannel,
             RecoveryKind = frame.RecoveryKind,
             Flags = frame.Flags,
+            CaptureTime = frame.CaptureTime,
             ObservedAt = DateTimeOffset.UtcNow
         });
     }

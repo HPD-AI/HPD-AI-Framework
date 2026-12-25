@@ -21,6 +21,8 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\..\src\HPD-RealtimeMedia\src\HPD-Video.Pipeline\HPD-Video.Pipeline.csproj" />
+    <!-- The lip sync test sends audio beside the video, with the calls' codec list. -->
+    <ProjectReference Include="..\..\..\src\HPD-RealtimeMedia\src\HPD-Calls.Rtp\HPD-Calls.Rtp.csproj" />
   </ItemGroup>
 
   <ItemGroup>
