@@ -267,6 +267,8 @@ public sealed partial class AtspiBackend : IAccessibilityBackend, IAccessibility
                 return new ObservedTree(window, [], false, (_frames?.Windows() ?? []).Any(w => w.Id == path) ? "the application " + NoAccessibility : "the window is gone");
         }
 
+        if (query is { Flow: true, Root: not null }) return await FlowAsync(await ReadTreeAsync(window, query with { Flow = false }, deadline, cancellationToken).ConfigureAwait(false), query, deadline, cancellationToken).ConfigureAwait(false);
+
         var nodes = new List<ObservedNode>();
         string? incomplete = null;
         var stack = new Stack<Visit>();

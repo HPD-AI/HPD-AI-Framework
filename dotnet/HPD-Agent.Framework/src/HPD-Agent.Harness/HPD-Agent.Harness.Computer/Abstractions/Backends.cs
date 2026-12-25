@@ -163,7 +163,11 @@ public sealed record WalkCut(string Kind, int? Children, string Detail)
 /// Every raw native fact in <see cref="ObservedNode.NativeDetail"/> (captures and diagnostics). Without it only the actions or
 /// patterns the presentation's rules ask about, and only on the elements they ask it of.
 /// </param>
-public sealed record TreeQuery(int MaxNodes = 2000, int MaxDepth = 40, int MaxManagedChildren = VirtualizationInfo.MaxProbe, IReadOnlySet<Property>? Properties = null, ElementIdentity? Root = null, bool NativeFacts = false)
+/// <param name="Flow">
+/// The text of the document <paramref name="Root"/>, whole: its paragraphs in reading order right under it, those out of view
+/// included, where the app hands out only the ones on the screen (spec <c>text.flow</c>). Incomplete when they cannot be had.
+/// </param>
+public sealed record TreeQuery(int MaxNodes = 2000, int MaxDepth = 40, int MaxManagedChildren = VirtualizationInfo.MaxProbe, IReadOnlySet<Property>? Properties = null, ElementIdentity? Root = null, bool NativeFacts = false, bool Flow = false)
 {
     /// <summary>The incomplete reason of a tree whose root is gone.</summary>
     public const string StaleRoot = "stale_element";

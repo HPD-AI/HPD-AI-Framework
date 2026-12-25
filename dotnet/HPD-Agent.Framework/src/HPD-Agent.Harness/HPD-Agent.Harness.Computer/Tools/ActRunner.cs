@@ -358,6 +358,8 @@ internal static class ActRunner
 
         private readonly RefTable _refs = host.Observed.Refs;
         private readonly HashSet<WindowId> _touched = [];
+        /// <summary>Whether a step of this batch sent input.</summary>
+        private bool _emitted;
         /// <summary>Windows where a step of this batch proved a change: captures of them taken before the batch are stale.</summary>
         private readonly HashSet<WindowId> _changed = [];
         private WindowId? _current;
@@ -397,7 +399,6 @@ internal static class ActRunner
                 await ComputerObserver.LookAsync(host.A11y, host.Observed, unread, host.Settings.Observe, deadline, ct).ConfigureAwait(false);
 
             var results = new List<ActStepResult>();
-            var emitted = false;
             int? stoppedAt = null;
             (int Index, DateTimeOffset SentAt)? last = null;
             var saved = false;
@@ -422,7 +423,7 @@ internal static class ActRunner
                 (_focus, _around) = (null, null); // known for the first step only
                 if (o.Delivery != Delivery.NotDelivered)
                 {
-                    emitted = true;
+                    _emitted = true;
                     _sent = DateTimeOffset.UtcNow;
                     host.State.LastInput = sentAt;
                     host.Observed.ActedAt = _sent;
@@ -445,8 +446,8 @@ internal static class ActRunner
             }
 
             // The app is still at work when an input returns: its dialog comes or goes a moment later.
-            emitted |= _clickedField | _sentBefore;
-            var reacted = emitted && await SettleAsync(ct).ConfigureAwait(false);
+            _emitted |= _clickedField | _sentBefore;
+            var reacted = _emitted && await SettleAsync(ct).ConfigureAwait(false);
             if (_current is { } ended && !_assumed) host.Observed.WorkedIn = _refs.Window(ended);
             ActWindows windows;
             WindowInventory after;
@@ -459,11 +460,11 @@ internal static class ActRunner
             {
                 if (_pending.Count > 0) await ResolveCommitsAsync(results, ct).ConfigureAwait(false);
                 var heard = _feed?.Count;
-                var still = emitted ? _feed?.NextAsync(StillQuiet, ct) : null;
+                var still = _emitted ? _feed?.NextAsync(StillQuiet, ct) : null;
                 // Read while the windows are listed: in most calls no window opens or closes.
                 var ahead = request.Changes ? ReadAhead(ct) : [];
                 keyboard = request.Changes && heard is { } by ? (host.A11y.FocusedAsync(Deadline.After(TimeSpan.FromSeconds(1)), ct).AsTask(), by) : null;
-                var runs = emitted ? Task.WhenAll(_formats.Select(f => FormatAsync(f.Element, ct))) : null;
+                var runs = _emitted ? Task.WhenAll(_formats.Select(f => FormatAsync(f.Element, ct))) : null;
                 after = await host.A11y.ListWindowsAsync(deadline.Expired ? Deadline.After(TimeSpan.FromSeconds(2)) : deadline, ct).ConfigureAwait(false);
                 if (still is not null && !again)
                 {
@@ -483,7 +484,7 @@ internal static class ActRunner
                 formatting = runs is null ? null : Formatting(await runs.ConfigureAwait(false));
                 var shown = changes is null || formatting is not null || windows.Opened.Count > 0 || windows.Closed.Count > 0
                     || changes.Any(c => c.Changes is { } d && d.Added.Count + d.Changed.Count + d.Removed.Count > 0);
-                if (again || !emitted || shown || heard is not { } count || !await ChangesLateAsync(count, reacted, ct).ConfigureAwait(false)) break;
+                if (again || !_emitted || shown || heard is not { } count || !await ChangesLateAsync(count, reacted, ct).ConfigureAwait(false)) break;
             }
             if (!saved && last is { } step && windows.Closed.Count > 0) await AnsweredAsync(results, step.Index, step.SentAt, before, after, ct).ConfigureAwait(false);
             // Nothing proves what the last input did: say at least whether anything happened after it.
@@ -506,7 +507,7 @@ internal static class ActRunner
                 Total = planned.Count,
                 StoppedAt = stoppedAt,
                 NotAttempted = planned.Count - results.Count,
-                InputEmitted = emitted,
+                InputEmitted = _emitted,
                 Steps = results,
                 Windows = windows,
                 Changes = changes,
@@ -1556,6 +1557,13 @@ internal static class ActRunner
             if (!focused.IsKnown && host.State.Clicked == current
                 && (await host.A11y.ListWindowsAsync(deadline, ct).ConfigureAwait(false)).Windows.FirstOrDefault(w => w.Id == current) is { } clicked && clicked.Focused.IsTrue())
                 return (new ElementIdentity(current, current.Value, new Dictionary<string, string>()), null);
+            // A step before this one may still be moving it (physical-vocabulary.yaml act.focus_moving).
+            var clock = Stopwatch.StartNew();
+            for (var tries = 0; !focused.IsKnown && _emitted && clock.ElapsedMilliseconds < ActRules.FocusMovingWithinMs && !deadline.Expired; tries++)
+            {
+                await Task.Delay(Readback.Pause(tries), ct).ConfigureAwait(false);
+                focused = await host.A11y.FocusedAsync(deadline, ct).ConfigureAwait(false);
+            }
             if (!focused.IsKnown)
                 return (null, new(Outcome.Refused(RefusalCode.FocusUnproven, route, $"Keyboard focus could not be read ({focused.Reason}); nothing sent. Give the step a target (the element the input is for).")));
             var id = focused.Value!.Identity;

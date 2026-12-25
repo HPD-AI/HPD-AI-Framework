@@ -638,7 +638,25 @@ internal sealed partial class Generator(string schemaDir, string header)
         b.AppendLine("    public static IEnumerable<TextRoute> For(AccessibilityPlatform platform, TextOperation operation) =>");
         b.AppendLine("        All.Where(r => r.Platform == platform && r.Operation == operation);\n}\n");
         TextFormats(b);
+        TextFlow(b);
         return b.ToString();
+    }
+
+    /// <summary>text.flow: how a document's text goes on past what is on the screen.</summary>
+    private void TextFlow(StringBuilder b)
+    {
+        var flow = _a11y.Map("text")!.Map("flow") ?? throw new InvalidOperationException("text.flow is required.");
+        var known = _a11y.Map("roles")!.Entries().Select(e => e.Key).ToHashSet(StringComparer.Ordinal);
+        string Need(YamlNode n, string key) => n.Str(key) ?? throw new InvalidOperationException($"text.flow.{key} is required.");
+        b.AppendLine("\n/// <summary>A document's text past what is on the screen (spec <c>text.flow</c>).</summary>");
+        b.AppendLine("internal static class TextFlowRules\n{");
+        b.AppendLine("    /// <summary>The parts of a document's text, one line each.</summary>");
+        b.Append("    public static readonly Role[] Roles = [").Append(string.Join(", ", flow.List("roles").Select(r => known.Contains(r) ? "Role." + Pascal(r) : throw new InvalidOperationException($"text.flow.roles: '{r}' is not a role")))).AppendLine("];");
+        b.Append("    public const int MaxParts = ").Append(Need(flow, "max_parts")).AppendLine(";");
+        b.AppendLine("    /// <summary>So many parts beside each other, out of view and without text, were not read rather than empty.</summary>");
+        b.Append("    public const int BlankRun = ").Append(Need(flow, "blank_run")).AppendLine(";");
+        b.AppendLine("    /// <summary>The relations to the part before and the part after.</summary>");
+        b.Append("    public const string AtspiBack = ").Append(Q(Need(flow.Map("atspi")!, "back"))).Append(", AtspiOn = ").Append(Q(Need(flow.Map("atspi")!, "on"))).AppendLine(";\n}");
     }
 
     /// <summary>text.formats: how each platform's text attributes read in canonical terms.</summary>

@@ -332,6 +332,20 @@ public sealed class ActRunnerTests
         (desk.Values["cell"], desk.Values["next"]).Should().Be(("=1+2", "7"));
     }
 
+    [Theory]
+    [InlineData(3, true)]
+    [InlineData(int.MaxValue, false)]
+    public async Task Typing_waits_for_the_field_a_shortcut_opens(int looks, bool typed)
+    {
+        var (desk, host) = await StartAsync();
+        (desk.Focus, desk.FocusMovesFor) = (desk.Nodes[1], looks);
+
+        var r = await Run(host, null, "w1", new ActKeys { Keys = "ctrl+f" }, new ActType { Text = "word" });
+
+        r.Completed.Should().Be(typed ? 2 : 1, r.Steps[^1].Error?.Message);
+        if (!typed) r.Steps[1].Error!.Code.Should().Be("focus_unproven");
+    }
+
     [Fact]
     public async Task Nothing_is_typed_for_a_cell_while_another_edit_does_not_end()
     {
@@ -1094,8 +1108,11 @@ public sealed class ActRunnerTests
             ElementSearchRunner.WalkAsync(this, window, search, deadline, ct);
 
         public int FocusAsked;
+        /// <summary>So many looks after the first input, nothing says that it has the keyboard.</summary>
+        internal int FocusMovesFor;
+
         public ValueTask<Evidence<ObservedNode>> FocusedAsync(Deadline deadline, CancellationToken ct = default) =>
-            new(++FocusAsked > 0 && Focus is { } f ? Evidence<ObservedNode>.Known(f) : Evidence<ObservedNode>.Unknown("no focus event yet"));
+            new(++FocusAsked > 0 && (Sent.Count == 0 || FocusMovesFor-- <= 0) && Focus is { } f ? Evidence<ObservedNode>.Known(f) : Evidence<ObservedNode>.Unknown("no focus event yet"));
 
         public ValueTask<Evidence<ObservedNode>> MenuBarAsync(WindowId window, Deadline deadline, CancellationToken ct = default) => new(Evidence<ObservedNode>.Absent());
 
@@ -1240,7 +1257,7 @@ public sealed class ActRunnerTests
 
         public ValueTask DisposeAsync() => ValueTask.CompletedTask;
 
-        private static StateResolution States(State[] present) => new(new HashSet<State>(present), new HashSet<State>(), new HashSet<State>());
+        internal static StateResolution States(State[] present) => new(new HashSet<State>(present), new HashSet<State>(), new HashSet<State>());
 
         internal static ObservedNode Node(int index, int? parent, int depth, Role role, string name, WindowId? window = null) =>
             new(index, parent, depth, new RoleResolution(role, null, true, false, false), States([]),

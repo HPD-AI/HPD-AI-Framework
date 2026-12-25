@@ -645,12 +645,14 @@ internal static class ComputerObserver
             if (whole.IsUnknown) return ObserveResult.Fail("text_unknown", $"The text of the paragraphs in it could not be read ({whole.Reason}).");
             if (whole.IsKnown)
             {
-                var (all, runs, lines) = whole.Value;
+                var (all, runs, lines, notRead, missing) = whole.Value!;
                 return new ObserveResult
                 {
                     Ok = true,
                     Text = Formatted(new TextView(all.Text, all.Start, all.Total, all.Next), runs),
-                    Note = $"the {lines} paragraphs in it, one line each; an app may leave out pages that are far out of view",
+                    Note = $"the {lines} paragraphs in it, one line each"
+                        + (missing is null ? ", those out of view included" : $"; more may be missing ({missing})")
+                        + (notRead > 0 ? $"; {notRead} of them gave no text and may have one" : ""),
                 };
             }
         }

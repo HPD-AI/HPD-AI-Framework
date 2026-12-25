@@ -49,7 +49,9 @@ public sealed partial class AtspiBackend
 
     private readonly object _focusGate = new();
     private Task? _focusTracking;
-    private (string Bus, string Path)? _lastFocused;
+    /// <summary>What a FOCUSED state last named, and what a focus signal last named: a field in a toolbar may send only that one.</summary>
+    private (string Bus, string Path)? _lastFocused, _lastAnnounced;
+    private bool _announcedLast;
     /// <summary>What gained focus of late, the latest last: see <see cref="CursorTextAsync"/>.</summary>
     private readonly Queue<(string Bus, string Path)> _recentlyFocused = new();
     private const int Recent = 12;
@@ -58,7 +60,7 @@ public sealed partial class AtspiBackend
 
     /// <summary>
     /// The focused element. AT-SPI has no "what has focus" query (window-vocabulary.yaml queries.focused_element): the last
-    /// element a focus event named is kept from the connection on, and checked against its FOCUSED state before it is returned;
+    /// element a focus event (spec events.kinds.focus_changed) named is kept from the connection on, and checked against its FOCUSED state before it is returned;
     /// with nothing tracked what the active window shows is searched for the FOCUSED state.
     /// </summary>
     public async ValueTask<Evidence<ObservedNode>> FocusedAsync(Deadline deadline, CancellationToken cancellationToken = default)
@@ -67,15 +69,20 @@ public sealed partial class AtspiBackend
         lock (_focusGate) tracking = _focusTracking ??= TrackFocusAsync(deadline);
         await tracking.WaitAsync(deadline.Remaining, cancellationToken).ConfigureAwait(false);
 
-        (string Bus, string Path)? tracked;
-        lock (_focusGate) tracked = _lastFocused;
-        // The keyboard is in a window accessibility does not know: what an accessible app last said is not the answer.
+        ((string Bus, string Path)? At, bool Announced)[] tracked;
+        lock (_focusGate) tracked = _announcedLast ? [(_lastAnnounced, true), (_lastFocused, false)] : [(_lastFocused, false), (_lastAnnounced, true)];
         var front = _frames?.Windows().FirstOrDefault(w => w.Active);
-        if (front is not null && tracked is { } last
-            && await AtspiCall.Run(() => _daemon.GetConnectionUnixProcessIDAsync(last.Bus), deadline, cancellationToken).ConfigureAwait(false) is { IsKnown: true } owner
-            && owner.Value != front.ProcessId) tracked = null;
-        if (tracked is { } t && await FocusedNodeAsync(t.Bus, new ObjectPath(t.Path), deadline, cancellationToken).ConfigureAwait(false) is { } node)
-            return Evidence<ObservedNode>.Known(await InnermostAsync(node, deadline, cancellationToken).ConfigureAwait(false));
+        foreach (var (at, announced) in tracked)
+        {
+            if (at is not { } t) continue;
+            // The keyboard is in a window accessibility does not know: what an accessible app last said is not the answer.
+            if (front is not null && await AtspiCall.Run(() => _daemon.GetConnectionUnixProcessIDAsync(t.Bus), deadline, cancellationToken).ConfigureAwait(false) is { IsKnown: true } owner
+                && owner.Value != front.ProcessId) continue;
+            if (await FocusedNodeAsync(t.Bus, new ObjectPath(t.Path), deadline, cancellationToken).ConfigureAwait(false) is not { } node) continue;
+            // The signal is also sent for the panels around: only a control that takes input is meant by it.
+            if (announced && !RoleInfo.IsInteractive(node.Role.Role)) continue;
+            return Evidence<ObservedNode>.Known(await InnermostAsync(await EditedAsync(node, deadline, cancellationToken).ConfigureAwait(false), deadline, cancellationToken).ConfigureAwait(false));
+        }
 
         var windows = await ListWindowsAsync(deadline, cancellationToken).ConfigureAwait(false);
         var active = windows.Windows.Where(w => w.Focused.IsTrue()).ToList();
@@ -200,6 +207,27 @@ public sealed partial class AtspiBackend
         public Task<Evidence<uint[]>>? Reading { get; set; }
     }
 
+    /// <summary>
+    /// The object around a paragraph whose editing ended: LibreOffice's slides leave FOCUSED on every paragraph that was edited,
+    /// but only the one being edited has a cursor. The object around it, a table or a box, is selected then and has the keyboard.
+    /// </summary>
+    private async Task<ObservedNode> EditedAsync(ObservedNode node, Deadline d, CancellationToken ct)
+    {
+        const int Around = 4;
+        if (node.NativeRole != "PARAGRAPH" || !TrySplit(node.Identity.NativeId, out var bus, out var path)) return node;
+        if (await AtspiCall.Run(new Text(_a11y, bus, path).GetCaretOffsetAsync, d, ct).ConfigureAwait(false) is not { IsKnown: true, Value: < 0 }) return node;
+        for (var i = 0; i < Around; i++)
+        {
+            var parent = await AtspiCall.Run(new Accessible(_a11y, bus, path).GetParentAsync, d, ct).ConfigureAwait(false);
+            if (!parent.IsKnown || IsNull(parent.Value)) break;
+            path = parent.Value.Item2;
+            var states = (await AtspiCall.Run(new Accessible(_a11y, bus, path).GetStateAsync, d, ct).ConfigureAwait(false)).Map(AtspiStates.Of);
+            if (states.IsKnown && states.Value.Contains("SELECTED"))
+                return await NodeAsync(node.Identity.Window, bus, path, null, "", null, d, ct).ConfigureAwait(false) ?? node;
+        }
+        return node;
+    }
+
     /// <summary>The element as a node in its window, when it still reports FOCUSED.</summary>
     private async Task<ObservedNode?> FocusedNodeAsync(string bus, ObjectPath path, Deadline d, CancellationToken ct)
     {
@@ -209,23 +237,41 @@ public sealed partial class AtspiBackend
         return window is { } w ? await NodeAsync(w, bus, path, null, "", null, d, ct).ConfigureAwait(false) : null;
     }
 
-    /// <summary>The top-level window an element is in: its ancestor whose parent is the application.</summary>
+    /// <summary>
+    /// The top-level window an element is in: its ancestor that the application lists. LibreOffice makes two objects of a
+    /// window, and the elements lead up to the one it does not list, the window without its menu bar: the listed one is then the
+    /// only one with its role and title that it lies in.
+    /// </summary>
     private async Task<WindowId?> WindowOfAsync(string bus, ObjectPath path, Deadline d, CancellationToken ct)
     {
         var pid = await AtspiCall.Run(() => _daemon.GetConnectionUnixProcessIDAsync(bus), d, ct).ConfigureAwait(false);
-        if (!pid.IsKnown) return null;
+        var tops = await AtspiCall.Run(new Accessible(_a11y, bus, RootPath).GetChildrenAsync, d, ct).ConfigureAwait(false);
+        if (!pid.IsKnown || !tops.IsKnown) return null;
+        var listed = tops.Value!.Where(t => t.Item1 == bus).Select(t => t.Item2).ToList();
         var current = path;
         for (var i = 0; i < 64; i++)
         {
+            if (listed.Any(t => t.ToString() == current.ToString())) return Window(current);
             var parent = await AtspiCall.Run(new Accessible(_a11y, bus, current).GetParentAsync, d, ct).ConfigureAwait(false);
-            if (!parent.IsKnown) return null;
-            var (_, parentPath) = parent.Value;
-            if (parentPath.ToString() == RootPath)
-                return EncodeWindow((int)pid.Value, ProcessStart((int)pid.Value), bus, current);
-            if (parentPath.ToString() is "/" or "/org/a11y/atspi/null") return null;
-            current = parentPath;
+            if (!parent.IsKnown || parent.Value.Item2.ToString() == RootPath) return null;
+            if (IsNull(parent.Value)) break;
+            current = parent.Value.Item2;
         }
-        return null;
+        var top = await LookAsync(current).ConfigureAwait(false);
+        if (top is not { } own) return null;
+        var looks = await Task.WhenAll(listed.Select(LookAsync)).ConfigureAwait(false);
+        var alike = listed.Where((_, i) => looks[i] is { } l && (l.Role, l.Title) == (own.Role, own.Title) && Within(own.Bounds, l.Bounds)).ToList();
+        return alike.Count == 1 ? Window(alike[0]) : null;
+
+        WindowId Window(ObjectPath found) => EncodeWindow((int)pid.Value, ProcessStart((int)pid.Value), bus, found);
+
+        static bool Within(Rect a, Rect b) => a.X >= b.X && a.Y >= b.Y && a.X + a.Width <= b.X + b.Width && a.Y + a.Height <= b.Y + b.Height;
+
+        async Task<(string Role, string Title, Rect Bounds)?> LookAsync(ObjectPath window)
+        {
+            var f = await AtspiNodeFacts.ReadAsync(_places, bus, window, null, d, ct).ConfigureAwait(false);
+            return f is { NativeRole: { } role, Name: { IsKnown: true, Value: { } name }, Bounds.IsKnown: true } ? (role, name, f.Bounds.Value) : null;
+        }
     }
 
     // Registers for focus events once, and keeps the last element that gained focus.
@@ -234,27 +280,35 @@ public sealed partial class AtspiBackend
         try
         {
             var registry = new Registry(_a11y, RegistryBus, RegistryPath);
-            await AtspiCall.Run(async () => { await registry.RegisterEventAsync("object:state-changed:focused", [], "").ConfigureAwait(false); return true; }, deadline, default).ConfigureAwait(false);
-            var rule = new MatchRule { Type = MessageType.Signal, Interface = "org.a11y.atspi.Event.Object", Member = "StateChanged", Arg0 = "focused" };
-            _ = await _a11y.AddMatchAsync(rule,
-                static (Message m, object? _) =>
-                {
-                    var r = m.GetBodyReader();
-                    r.ReadString();          // detail: "focused"
-                    var gained = r.ReadInt32(); // detail1: 1 gained, 0 lost
-                    return (Sender: m.SenderAsString ?? "", Path: m.PathAsString ?? "", Gained: gained == 1);
-                },
-                (Notification<(string Sender, string Path, bool Gained)> n) =>
-                {
-                    if (!n.HasValue || !n.Value.Gained || n.Value.Sender.Length == 0) return;
-                    lock (_focusGate)
+            foreach (var native in EventInfo.Sources(AccessibilityPlatform.Atspi, EventKind.FocusChanged).Where(e => e.Mechanism == EventMechanism.AtspiSignal).SelectMany(e => e.Names))
+            {
+                if (EventInfo.AtspiSignal(native) is not { } signal) continue;
+                // A state's signal says which state in its first argument: only this one is asked for.
+                var state = signal.Member == "StateChanged" ? "focused" : null;
+                await AtspiCall.Run(async () => { await registry.RegisterEventAsync(state is null ? signal.Registration : $"{signal.Registration}:{state}", [], "").ConfigureAwait(false); return true; }, deadline, default).ConfigureAwait(false);
+                var rule = new MatchRule { Type = MessageType.Signal, Interface = signal.Interface, Member = signal.Member, Arg0 = state };
+                _ = await _a11y.AddMatchAsync(rule,
+                    (Message m, object? _) =>
                     {
-                        _lastFocused = (n.Value.Sender, n.Value.Path);
-                        if (_recentlyFocused.Count == Recent) _recentlyFocused.Dequeue();
-                        _recentlyFocused.Enqueue(_lastFocused.Value);
-                    }
-                },
-                emitOnCapturedContext: false, ObserverFlags.None).AsTask().WaitAsync(deadline.Remaining).ConfigureAwait(false);
+                        var r = m.GetBodyReader();
+                        r.ReadString();          // detail: the state
+                        var on = r.ReadInt32();  // detail1: 1 gained, 0 lost; a focus signal is only sent for a gain and has no use for it
+                        return (Sender: m.SenderAsString ?? "", Path: m.PathAsString ?? "", Gained: state is null || on == 1);
+                    },
+                    (Notification<(string Sender, string Path, bool Gained)> n) =>
+                    {
+                        if (!n.HasValue || !n.Value.Gained || n.Value.Sender.Length == 0) return;
+                        lock (_focusGate)
+                        {
+                            _announcedLast = state is null;
+                            if (state is null) { _lastAnnounced = (n.Value.Sender, n.Value.Path); return; }
+                            _lastFocused = (n.Value.Sender, n.Value.Path);
+                            if (_recentlyFocused.Count == Recent) _recentlyFocused.Dequeue();
+                            _recentlyFocused.Enqueue(_lastFocused.Value);
+                        }
+                    },
+                    emitOnCapturedContext: false, ObserverFlags.None).AsTask().WaitAsync(deadline.Remaining).ConfigureAwait(false);
+            }
 
             await AtspiCall.Run(async () => { await registry.RegisterEventAsync("object:active-descendant-changed", [], "").ConfigureAwait(false); return true; }, deadline, default).ConfigureAwait(false);
             _ = await _a11y.AddMatchAsync(new MatchRule { Type = MessageType.Signal, Interface = "org.a11y.atspi.Event.Object", Member = "ActiveDescendantChanged" },

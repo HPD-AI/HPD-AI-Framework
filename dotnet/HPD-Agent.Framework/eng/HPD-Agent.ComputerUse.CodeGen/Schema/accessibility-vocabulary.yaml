@@ -1106,6 +1106,13 @@ text:
       atspi: [{ interface: Text, call: GetAttributeRun, note: "with the defaults, so a run's own formatting is whole. A slide's paragraph in LibreOffice counts its bullet or number, which its text leaves out: the look and the place asked at n are those of character n less the mark's length, while a run's ends count the text alone (live, O180). The mark is told by its place: its characters share one box, lower than the line and apart from the first letter. A paragraph with a mark says left-margin 0 however far in it is, one without says it right: where the first letter is, from the paragraph's own box, compares both (O181)" }]
       ax:    []
       note: "Runs of equal formatting, in the terms of text.formats. An empty text gives one run of no length: the look of what is typed next. Not on UIA (GetAttributeValue by TextUnit_Format) and AX (AXAttributedStringForRange) yet."
+  # A document that hands out only the paragraphs on the screen, and links each to the one before and after it.
+  flow:
+    roles: [paragraph, heading, text, listitem]   # the parts of a document's text, one line each
+    atspi: { back: FLOWS_FROM, on: FLOWS_TO }      # the relation to the previous part, and to the next
+    max_parts: 5000
+    blank_run: 8   # so many parts beside each other, out of view and without text, are said to be not read rather than empty
+    note: "LibreOffice Writer keeps the text of a few hundred paragraphs ready: in a longer document the others say that they have none, exactly as an empty one does (live probe: 388 of 727). The links include the paragraphs in tables, not headers and footers."
   # What a text looks like, in canonical terms. attribute: the native names tried in order (the first that is there
   # decides). One test per format: in / not_in (exact values), at_least (a number), sign (a leading number below or above
   # zero, or a word), or value (the format is the value itself: text, or a colour as #rrggbb). With value, not_in is what is

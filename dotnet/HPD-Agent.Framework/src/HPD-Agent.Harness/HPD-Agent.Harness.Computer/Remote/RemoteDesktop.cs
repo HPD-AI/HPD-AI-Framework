@@ -205,7 +205,7 @@ internal class RemoteAccessibilityBackend(RemoteDesktop d, AccessibilityPlatform
     {
         var o = new WireOut().Window(window).Int(query.MaxNodes).Int(query.MaxDepth).Int(query.MaxManagedChildren).Bool(query.Properties is not null);
         if (query.Properties is { } props) o.List(props, (w, p) => w.Int((int)p));
-        o.NIdentity(query.Root).Bool(query.NativeFacts);
+        o.NIdentity(query.Root).Bool(query.NativeFacts).Bool(query.Flow);
         var r = await Desktop.CallAsync(Op.ReadTree, o.Deadline(deadline), deadline, ct).ConfigureAwait(false);
         if (r is null) return new ObservedTree(window, [], false, NoAnswer);
         return new ObservedTree(r.Window(), r.List(x => x.Node()), r.Bool(), r.NStr());

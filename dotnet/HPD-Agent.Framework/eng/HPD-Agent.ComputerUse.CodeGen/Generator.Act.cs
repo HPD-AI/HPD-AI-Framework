@@ -86,6 +86,8 @@ internal sealed partial class Generator
         b.AppendLine("    /// <summary>Fields that are clicked to give them the keyboard when their app does not show that they have it.</summary>");
         b.Append("    public static readonly Role[] FocusClickRoles = ").Append(Roles("focus_click", "roles")).AppendLine(";");
         b.Append("    public const int FocusClickWithinMs = ").Append(Int(click, "within_ms")).AppendLine(";");
+        b.AppendLine("    /// <summary>How long nothing may say it is focused after a step that sent input, while the app hands the keyboard over.</summary>");
+        b.Append("    public const int FocusMovingWithinMs = ").Append(Int(act.Map("focus_moving")!, "within_ms")).AppendLine(";");
         var instead = act.Map("click_instead")!;
         b.AppendLine("    /// <summary>Controls that are clicked where their toolkit runs an accessibility action without telling the app.</summary>");
         b.Append("    public static readonly Role[] ClickInsteadRoles = ").Append(Roles("click_instead", "roles")).AppendLine(";");

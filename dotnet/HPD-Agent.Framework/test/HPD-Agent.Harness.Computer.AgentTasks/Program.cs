@@ -24,6 +24,7 @@ using Microsoft.Extensions.AI.Evaluation;
 // --osworld runs tasks of the OSWorld benchmark instead of this project's own, by the start of their id; see osworld/setup.sh.
 // --tool <name> gives the agent only this function of the harness; one per option (Observe, Act, Capture; all by default).
 // --awareness <off|windows|full> tells the agent what changed on its desktop without being asked.
+// --reasoning <none|low|medium|high|extrahigh> sets how much the model thinks before a call; it does not think by default.
 // --endpoint <url> sends the model's calls there instead: a stand-in that costs nothing.
 // --script <file> runs its calls instead of a model, one per line: {"Observe": {"action": "windows"}}, {"Act": ...}, {"Capture": ...}.
 // --dry starts the desktop and the app, reads its state and calls no model. The key is DEEPSEEK_API_KEY.
@@ -31,6 +32,7 @@ string? endpoint = null, script = null, helper = null, mcp = null, guide = null,
 var turns = 25;
 var dry = false;
 var awareness = DesktopAwareness.Off;
+var reasoning = HPD.Agent.ReasoningEffort.None;
 var toolGraph = false;
 var names = new List<string>();
 var compact = new List<string>();
@@ -50,6 +52,7 @@ for (var i = 0; i < args.Length; i++)
         case "--osworld": osworld = Path.GetFullPath(args[++i]); break;
         case "--osworld-python": osworldPython = Path.GetFullPath(args[++i]); break;
         case "--awareness": awareness = Enum.Parse<DesktopAwareness>(args[++i], ignoreCase: true); break;
+        case "--reasoning": reasoning = Enum.Parse<HPD.Agent.ReasoningEffort>(args[++i], ignoreCase: true); break;
         case "--endpoint": endpoint = args[++i]; break;
         case "--dry": dry = true; break;
         case "--script": script = args[++i]; dry = true; break;
@@ -129,6 +132,7 @@ var report = await RunEvals.ExecuteAsync(
                 runs[evalCase.Name!] = desk.Run;
                 var agent = new AgentConfig { Name = "operator", MaxAgenticIterations = turns }
                     .WithDeepSeek(model: model, endpoint: endpoint)
+                    .WithReasoning(reasoning)
                     .WithInstructions(guide is null ? Instructions : $"{Instructions}\n{guide}");
                 agent = mcp is null ? agent.WithToolHarness<ComputerToolHarness>(o => o.Configure(new ComputerHarnessConfig { DesktopAwareness = awareness })) : agent.WithMcpDesktop(mcp, desk.Unit.Session!);
                 foreach (var function in only) agent = agent.WithTool<ComputerToolHarness>(function);

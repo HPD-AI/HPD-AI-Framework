@@ -194,6 +194,39 @@ public sealed class ComputerObserveTests
     }
 
     [Theory]
+    [InlineData(TextFlowRules.BlankRun, true, true)]
+    [InlineData(TextFlowRules.BlankRun - 1, true, false)] // a few empty lines are what they seem
+    [InlineData(TextFlowRules.BlankRun, false, false)]    // in view an app has the text it shows
+    public async Task Many_blank_paragraphs_out_of_view_are_said_to_be_not_read(int blank, bool outOfView, bool said)
+    {
+        var (desk, host) = await ActRunnerTests.StartAsync(d =>
+        {
+            d.Carets = [];
+            d.Nodes.Add(ActRunnerTests.Desk.Node(4, 0, 1, Role.Document, "Letter"));
+            for (var i = 0; i < blank + 2; i++)
+            {
+                var node = ActRunnerTests.Desk.Node(5 + i, 4, 2, Role.Paragraph, "");
+                var empty = i > 0 && i <= blank;
+                d.Nodes.Add(empty && outOfView ? node with { States = ActRunnerTests.Desk.States([State.Offscreen]) } : node);
+                d.Values[node.Identity.NativeId] = empty ? "" : i == 0 ? "first" : "last";
+            }
+        });
+        var read = await ComputerObserver.RunAsync(desk, host.Observed, new ObserveText("e5"), Options, default);
+        read.Ok.Should().BeTrue(read.Error?.Message);
+        if (said)
+        {
+            read.Text!.Text.Should().StartWith($"first\n[paragraphs 2 to {blank + 1} gave no text").And.EndWith("]\nlast");
+            read.Text.Total.Should().Be(read.Text.Text.Length);
+            read.Note.Should().Contain($"{blank} of them gave no text");
+        }
+        else
+        {
+            read.Text!.Text.Should().Be("first" + new string('\n', blank + 1) + "last");
+            read.Note.Should().NotContain("gave no text");
+        }
+    }
+
+    [Theory]
     [InlineData("", "E14", "")]          // an empty cell a spreadsheet names by its address
     [InlineData("", "January", "January")]
     [InlineData(null, "E14", "E14")]     // no value to read: the name is all there is

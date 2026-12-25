@@ -708,6 +708,9 @@ act:
     roles: [textbox, spinbutton]   # a click only places the caret there; it would press or toggle anything else
     within_ms: 2000   # how long the app has to take the claim back; a busy one needs more than a moment
     note: "Evince: every form box says it is focused until one is clicked, then none does; text sent on that claim scrolled the page (O148)."
+  focus_moving:   # keys or text without a target, right after a step that sent input: nothing may say it is focused while the app hands the keyboard over
+    within_ms: 1000
+    note: "LibreOffice's find bar: after ctrl+f no element says FOCUSED until the bar is built, so typing in the same call was refused (O197)."
   click_instead:   # controls whose accessibility action changes how they look without telling the app: clicked with the pointer
     toolkits: { Qt: [toggle] }
     roles: [checkbox, radio, switch, button, menubutton]
