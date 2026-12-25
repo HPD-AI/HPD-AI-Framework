@@ -452,7 +452,7 @@ internal static class ThreadProjector
                     case ClientTools.BinaryContent stored when IsStored(stored):
                         // Stored media: the session's content id, materialized for the provider at each request.
                         parts.Add(new Middleware.StoredContentReferenceContent(
-                            ContentAddress.Create(ContentScope.Create(sessionId), stored.Id!), stored.MimeType, stored.Filename));
+                            ContentAddress.Create(ContentScope.Create(sessionId), stored.Id!), stored.MimeType, stored.Filename) { KeepNewest = stored.KeepNewest });
                         break;
                     case ClientTools.BinaryContent { Data: not null } binary
                         when binary.MimeType.StartsWith("image/", StringComparison.OrdinalIgnoreCase):

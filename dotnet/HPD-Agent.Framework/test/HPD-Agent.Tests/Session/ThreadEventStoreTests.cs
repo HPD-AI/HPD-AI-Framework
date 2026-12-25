@@ -197,7 +197,7 @@ public class ThreadEventStoreTests : AgentTestBase
         var thread = new Thread("session-1", "main");
         var address = ContentAddress.Create(ContentScope.Create("session-1"), "content-42");
         var normalized = new NormalizedToolResult(
-            [new NormalizedAIContentPart(new TextContent("{}")), new NormalizedAIContentPart(new HPD.Agent.Middleware.StoredContentReferenceContent(address, "image/png", "cap-1"))],
+            [new NormalizedAIContentPart(new TextContent("{}")), new NormalizedAIContentPart(new HPD.Agent.Middleware.StoredContentReferenceContent(address, "image/png", "cap-1") { KeepNewest = 10 })],
             null);
         var payload = normalized.ToPayload();
         var binary = Assert.Single(payload.Content!.OfType<HPD.Agent.ClientTools.BinaryContent>());
@@ -217,6 +217,7 @@ public class ThreadEventStoreTests : AgentTestBase
         Assert.Equal(address.ContentId, stored.Address.ContentId);
         Assert.Equal("session-1", stored.Address.Scope.Value);
         Assert.Equal(("image/png", "cap-1"), (stored.MediaType, stored.Name));
+        Assert.Equal(10, stored.KeepNewest);
     }
 
     [Theory]

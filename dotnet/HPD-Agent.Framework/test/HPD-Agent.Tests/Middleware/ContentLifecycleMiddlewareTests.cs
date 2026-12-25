@@ -512,6 +512,24 @@ public class ContentLifecycleMaterializationTests
     }
 
     [Theory]
+    [InlineData(null, null, null, 3)]   // nobody asks: the default
+    [InlineData(null, null, 10, 10)]    // a tool asks
+    [InlineData(null, null, 2, 3)]      // never less than the default
+    [InlineData(5, null, 10, 5)]        // the agent's own number is final
+    [InlineData(3, null, 10, 3)]        // also when it is the default's
+    [InlineData(null, 4, 10, 4)]        // and a run's
+    public async Task The_media_window_is_what_is_set_else_the_most_a_tool_asks_for(int? agent, int? run, int? asked, int window)
+    {
+        static ToolOutputSettings? Set(int? n) => n is { } max ? new ToolOutputSettings { MaxModelMedia = max } : null;
+        var outputs = new FunctionContentOutputs(new InMemoryContentStore(), "test-session", "main", "call-1", "Capture");
+        async Task<ChatMessage> Shot(int? keep) => new(ChatRole.Tool, [new FunctionResultContent("call-1", new List<AIContent> { await outputs.OffloadAsync(new DataContent(new byte[] { 1 }, "image/png"), keep) })]);
+        ChatMessage[] messages = [await Shot(asked), await Shot(null), await Shot(asked is null ? null : 1)];
+        var settings = ToolOutputResolution.Resolve(Set(agent), run is null ? null : new AgentRunConfig { ToolOutputs = Set(run)! });
+        Assert.Equal(window, ContentLifecycleMiddleware.Window(settings, messages));
+        await Assert.ThrowsAsync<ArgumentOutOfRangeException>(async () => await outputs.OffloadAsync(new DataContent(new byte[] { 1 }, "image/png"), 0));
+    }
+
+    [Theory]
     [InlineData(1, 3, 1)]
     [InlineData(3, 3, 3)]
     [InlineData(4, 3, 4)]
@@ -635,7 +653,7 @@ public class ContentLifecycleMaterializationTests
                 "version-1",
                 "abcdef"),
             "application/pdf",
-            "report.pdf");
+            "report.pdf") { KeepNewest = 10 };
         var message = new ChatMessage(ChatRole.User, [content])
         {
             MessageId = "message-1",
@@ -653,6 +671,7 @@ public class ContentLifecycleMaterializationTests
         Assert.Equal("version-1", stored.Address.Version);
         Assert.Equal("application/pdf", stored.MediaType);
         Assert.Equal("report.pdf", stored.Name);
+        Assert.Equal(10, stored.KeepNewest);
         Assert.Equal("message-1", restored.MessageId);
         Assert.Equal("user", restored.AuthorName);
     }

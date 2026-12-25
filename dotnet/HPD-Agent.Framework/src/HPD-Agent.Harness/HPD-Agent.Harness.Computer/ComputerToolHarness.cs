@@ -57,11 +57,21 @@ public sealed partial record ComputerHarnessConfig
     /// </summary>
     public partial DesktopAwareness DesktopAwareness { get; init; } = DesktopAwareness.Off;
 
+    /// <summary>
+    /// How many screenshots stay in what the model is sent: from this many up to twice as many less one, then the oldest are
+    /// left out in one step. Each such step changes old messages, and the provider reads all after them anew at the full price;
+    /// a low number does that often, a high one makes long tasks longer to read. The default keeps every request, the first look included, at 20
+    /// pictures at most, as some providers take no more. <see cref="ToolOutputSettings.MaxModelMedia"/>, set on the agent or the run, overrides it.
+    /// </summary>
+    public partial int KeepScreenshots { get; init; } = 10;
+
     /// <summary>The effects input may have, or why the settings name none.</summary>
     internal (Vocabulary.Effect Allowed, ComputerError? Error) Effects()
     {
         if (!Vocabulary.InputRouteCatalog.Policies.Contains(Interaction))
             return (Vocabulary.Effect.None, new ComputerError("invalid_settings", $"computer.interaction '{Interaction}' is not a policy.", "Policies: " + string.Join(", ", Vocabulary.InputRouteCatalog.Policies) + "."));
+        if (KeepScreenshots <= 0)
+            return (Vocabulary.Effect.None, new ComputerError("invalid_settings", $"computer.keepScreenshots is {KeepScreenshots}.", "It must be positive."));
         var allowed = Vocabulary.InputRouteCatalog.Allowed(Interaction);
         foreach (var name in AllowEffects.IsDefault ? [] : AllowEffects)
         {
@@ -175,7 +185,7 @@ public partial class ComputerToolHarness
         var replayKey = string.IsNullOrEmpty(context.CallId) ? null : $"{context.ThreadId}\u0001{context.CallId}";
         var result = await ActRunner.RunAsync(host, request, replayKey, cancellationToken).ConfigureAwait(false);
         if (automatic)
-            context.ResultMetadata.Set(ComputerViewMiddleware.Parts, await ComputerViewMiddleware.ContentAsync(result, image => context.Outputs.OffloadAsync(image, cancellationToken)).ConfigureAwait(false));
+            context.ResultMetadata.Set(ComputerViewMiddleware.Parts, await ComputerViewMiddleware.ContentAsync(result, image => context.Outputs.OffloadAsync(image, settings.KeepScreenshots, cancellationToken)).ConfigureAwait(false));
         return result;
 
         async ValueTask<ViewSettings?> ViewAsync()
@@ -210,13 +220,15 @@ public partial class ComputerToolHarness
         if (WithoutImages(model?.Key.ModelName, model?.Capabilities?.InputModalities) is { } blind)
             return await ContentAsync(blind, static image => new ValueTask<AIContent>(image)).ConfigureAwait(false);
         var settings = _config.For(context);
+        if (settings.Effects().Error is { } invalid)
+            return await ContentAsync(new CaptureResult { Ok = false, Error = invalid }, static image => new ValueTask<AIContent>(image)).ConfigureAwait(false);
         var (session, observed, _, error) = await SessionAsync(context, settings, cancellationToken).ConfigureAwait(false);
         var result = session is null
             ? new CaptureResult { Ok = false, Error = error }
             : await ComputerCapturer.RunAsync(session.Desktop.Accessibility, session.Desktop.Capture, observed!, request, settings.ObserveTimeout, cancellationToken, session.Act.LastInput).ConfigureAwait(false);
         // The image is stored (the thread keeps a reference) and given to the provider at each request; only the newest
-        // few screenshots are sent (ToolOutputSettings.MaxModelMedia).
-        return await ContentAsync(result, image => context.Outputs.OffloadAsync(image, cancellationToken)).ConfigureAwait(false);
+        // few screenshots are sent (KeepScreenshots, ToolOutputSettings.MaxModelMedia).
+        return await ContentAsync(result, image => context.Outputs.OffloadAsync(image, settings.KeepScreenshots, cancellationToken)).ConfigureAwait(false);
     }
 
     /// <summary>The refusal for a model known not to take images (images_unsupported); null when it does, or when nothing says.</summary>

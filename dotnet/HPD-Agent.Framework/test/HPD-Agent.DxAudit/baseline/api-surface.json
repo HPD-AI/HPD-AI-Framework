@@ -2,10 +2,10 @@
   "TypeCount": 1563,
   "MethodCount": 6156,
   "ConstructorCount": 1022,
-  "PropertyCount": 5533,
+  "PropertyCount": 5535,
   "FieldCount": 1074,
   "EventCount": 1,
-  "Fingerprint": "46b02d4acfa77c14bd526d540e410aab76395c5560b24097adbd50e48ffff5d8",
+  "Fingerprint": "53436379156ab2ae20b5e129927a8e0800dd1aed4cf8ecd5e8591a62151a2db9",
   "Types": [
     {
       "FullName": "AIDescriptionAttribute",
@@ -7351,6 +7351,7 @@
         "System.String[]System.String[]virtual System.Boolean Equals(System.String[]HPD.Agent.ClientTools.BinaryContent? other)"
       ],
       "Properties": [
+        "System.String[]System.Nullable\u003CSystem.Int32\u003E? KeepNewest { get; init; }",
         "System.String[]System.String MimeType { get; init; }",
         "System.String[]System.String Type { get; }",
         "System.String[]System.String? Data { get; init; }",
@@ -12288,7 +12289,7 @@
       ],
       "Methods": [
         "System.String[]System.String[]HPD.Agent.ContentCapturePart CreatePart(System.String[]System.String name,System.String[]System.String mediaType,System.String[]HPD.Agent.ContentSensitivity sensitivity = Internal)",
-        "System.String[]System.String[]System.Threading.Tasks.ValueTask\u003CMicrosoft.Extensions.AI.AIContent\u003E OffloadAsync(System.String[]Microsoft.Extensions.AI.DataContent content,System.String[]System.Threading.CancellationToken cancellationToken = null)"
+        "System.String[]System.String[]System.Threading.Tasks.ValueTask\u003CMicrosoft.Extensions.AI.AIContent\u003E OffloadAsync(System.String[]Microsoft.Extensions.AI.DataContent content,System.String[]System.Nullable\u003CSystem.Int32\u003E? keepNewest = null,System.String[]System.Threading.CancellationToken cancellationToken = null)"
       ],
       "Properties": [],
       "Fields": [],
@@ -18540,6 +18541,7 @@
       "Methods": [],
       "Properties": [
         "System.String[]HPD.Agent.ContentAddress Address { get; }",
+        "System.String[]System.Nullable\u003CSystem.Int32\u003E? KeepNewest { get; init; }",
         "System.String[]System.String MediaType { get; }",
         "System.String[]System.String? Name { get; }"
       ],

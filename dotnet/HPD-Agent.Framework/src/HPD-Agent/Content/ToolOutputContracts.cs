@@ -120,7 +120,8 @@ public sealed partial record ToolOutputSettings
     /// <summary>
     /// Gets how many stored media from tool results (<see cref="FunctionContentOutputs.OffloadAsync"/>) are sent to the model:
     /// the newest ones, from this many up to twice as many less one, so the set sent changes in steps and the provider's
-    /// prompt cache holds. Older ones are sent as a one-line note naming their content id. Default 3.
+    /// prompt cache holds. Older ones are sent as a one-line note naming their content id. Default 3, or more when a tool
+    /// that works from pictures asks for it (<see cref="FunctionContentOutputs.OffloadAsync"/>); a number set here is final.
     /// </summary>
     [RunConfig(Combine.Replace)] public partial int MaxModelMedia { get; init; } = 3;
     /// <summary>
@@ -285,12 +286,19 @@ public sealed class FunctionContentOutputs
     /// the content is returned unchanged and travels inline, as before.
     /// </summary>
     /// <param name="content">The media to store.</param>
+    /// <param name="keepNewest">
+    /// How many media to keep in the requests, for a tool that makes many: each time old ones are left out, the provider reads
+    /// the conversation after them anew. Null asks for nothing. The largest number asked for in a thread counts, and only
+    /// where neither the agent nor the run sets <see cref="ToolOutputSettings.MaxModelMedia"/>.
+    /// </param>
     /// <param name="cancellationToken">Cancels the write.</param>
     public async ValueTask<Microsoft.Extensions.AI.AIContent> OffloadAsync(
         Microsoft.Extensions.AI.DataContent content,
+        int? keepNewest = null,
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(content);
+        if (keepNewest is <= 0) throw new ArgumentOutOfRangeException(nameof(keepNewest), keepNewest, "Must be positive.");
         if (_store is null || string.IsNullOrWhiteSpace(_sessionId) || string.IsNullOrWhiteSpace(_threadId) || content.Data.Length == 0)
             return content;
         var mediaType = content.MediaType ?? "application/octet-stream";
@@ -303,7 +311,7 @@ public sealed class FunctionContentOutputs
             new ContentMetadata { ContentType = mediaType, Name = content.Name, Origin = ContentSource.Agent, Tags = tags },
             new ContentWriteOptions { Mode = ContentWriteMode.Create },
             cancellationToken).ConfigureAwait(false);
-        return new Middleware.StoredContentReferenceContent(info.Address, mediaType, content.Name);
+        return new Middleware.StoredContentReferenceContent(info.Address, mediaType, content.Name) { KeepNewest = keepNewest };
     }
 
     /// <summary>Creates one named buffered or streamed output part.</summary>

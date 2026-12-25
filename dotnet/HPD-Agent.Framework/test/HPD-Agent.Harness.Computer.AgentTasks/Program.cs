@@ -135,12 +135,7 @@ var report = await RunEvals.ExecuteAsync(
             try
             {
                 runs[evalCase.Name!] = desk.Run;
-                var agent = new AgentConfig
-                {
-                    Name = "operator", MaxAgenticIterations = turns,
-                    // Taking an old picture out of a tool's result changes a message the model has read: everything after it is then read, and paid, anew.
-                    ToolOutputs = new() { MaxModelMedia = Math.Max(turns, 1) },
-                }
+                var agent = new AgentConfig { Name = "operator", MaxAgenticIterations = turns }
                     .WithDeepSeek(model: model, endpoint: endpoint)
                     .WithReasoning(reasoning)
                     .WithInstructions(guide is null ? Instructions : $"{Instructions}\n{guide}");

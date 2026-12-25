@@ -356,6 +356,7 @@ internal sealed class EvalTurnCapture
             },
             StoredContentReferenceContent stored => new StoredContentReferenceContent(stored.Address, stored.MediaType, stored.Name)
             {
+                KeepNewest = stored.KeepNewest,
                 AdditionalProperties = stored.AdditionalProperties is null ? null : CloneProperties(stored.AdditionalProperties)
             },
             FunctionCallContent call => new FunctionCallContent(

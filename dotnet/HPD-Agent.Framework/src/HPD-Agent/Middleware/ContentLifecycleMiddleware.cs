@@ -21,6 +21,12 @@ public sealed class StoredContentReferenceContent : AIContent
     public string MediaType { get; }
     /// <summary>Gets the optional filename.</summary>
     public string? Name { get; }
+    /// <summary>
+    /// Gets how many stored media the tool that made this one asks to have kept in the requests
+    /// (<see cref="FunctionContentOutputs.OffloadAsync"/>); null when it asks for nothing.
+    /// </summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public int? KeepNewest { get; init; }
 }
 
 /// <summary>Owns attachment upload and provider-boundary content materialization.</summary>
@@ -59,7 +65,7 @@ public sealed class ContentLifecycleMiddleware : IAgentMiddleware
         if (_store is null || context.Session is null) return;
         // Stored media in tool results (FunctionContentOutputs.OffloadAsync), oldest first: only the newest are sent.
         var media = context.Messages.Sum(static m => m.Contents.Sum(static c => c is FunctionResultContent f ? StoredIn(f).Count() : 0));
-        var keep = Kept(media, ToolOutputResolution.Resolve(context.AgentConfig?.ToolOutputs, context.RunConfig).MaxModelMedia);
+        var keep = Kept(media, Window(ToolOutputResolution.Resolve(context.AgentConfig?.ToolOutputs, context.RunConfig), context.Messages));
         var seen = 0;
         for (var messageIndex = 0; messageIndex < context.Messages.Count; messageIndex++)
         {
@@ -102,6 +108,21 @@ public sealed class ContentLifecycleMiddleware : IAgentMiddleware
 
     private static IEnumerable<StoredContentReferenceContent> StoredIn(FunctionResultContent result) =>
         result.Result is IEnumerable<AIContent> parts ? parts.OfType<StoredContentReferenceContent>() : [];
+
+    /// <summary>
+    /// The window of stored media: what the agent or the run set; when neither did, the most any tool asked for, and never
+    /// less than the default. The most, not the latest: a window that shrank would change old messages.
+    /// </summary>
+    internal static int Window(ToolOutputSettings settings, IEnumerable<ChatMessage> messages)
+    {
+        var window = settings.MaxModelMedia;
+        if (Settings.IsSet(settings, "maxModelMedia")) return window;
+        foreach (var message in messages)
+            foreach (var content in message.Contents)
+                if (content is FunctionResultContent result)
+                    foreach (var stored in StoredIn(result)) window = Math.Max(window, stored.KeepNewest ?? 0);
+        return window;
+    }
 
     /// <summary>
     /// How many of <paramref name="total"/> stored media to send: all up to <paramref name="window"/>, then between

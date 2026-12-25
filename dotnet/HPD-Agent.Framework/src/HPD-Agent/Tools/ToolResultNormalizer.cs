@@ -218,7 +218,7 @@ internal sealed record NormalizedToolResult(
         if (content is Middleware.StoredContentReferenceContent stored)
         {
             // Stored media (FunctionContentOutputs.OffloadAsync): the journal keeps the session's content id, never the bytes.
-            var binary = new ClientTools.BinaryContent(stored.MediaType, Id: stored.Address.ContentId, Filename: stored.Name);
+            var binary = new ClientTools.BinaryContent(stored.MediaType, Id: stored.Address.ContentId, Filename: stored.Name) { KeepNewest = stored.KeepNewest };
             return new ToolResultPayload(
                 Text: stored.Name ?? stored.MediaType,
                 Content: [binary],
