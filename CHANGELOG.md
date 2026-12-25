@@ -48,6 +48,7 @@ All notable changes to the HPD AI Framework are documented in this file.
 - **The circuit breaker could pause the video for 13 s and more after a sudden drop of the path**, about 10 s after it, although the sender had cut its rate and lost nothing any more. The newest receiver report must now show the overload too.
 - **A video call could start small and stay small.** The start probes, which find the rate a call begins at, were asked for once; when the machine was held up at that moment, or they were lost, the estimate climbed from 300 kbit/s by a few percent a second. They are repeated, once a second for five seconds, until one gives a result.
 - **Video sent to an HPD endpoint could shrink to 320×180 on a good network.** Congestion feedback, due every 50 to 100 ms, came up to two seconds apart, and a sender halves its rate after one second without it. The timer was put off by each packet that arrived, and the interval grew with the number of the peer's streams.
+- **Loss on one small stream could cut the rate of the whole call**, with peers that give no congestion feedback. Each block of a receiver report was judged alone; now a report is judged as a whole.
 - **An ICE restart over ICE-TCP could lose packets the old connection had already received**, when the restart ended before they were read.
 - **SIP calls' received audio has a `CaptureTime`** on the call's one timeline.
 - **A video that was off for a while** no longer counts the pause as a freeze.

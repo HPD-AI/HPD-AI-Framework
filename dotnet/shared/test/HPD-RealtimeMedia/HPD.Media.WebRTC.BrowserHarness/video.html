@@ -188,7 +188,7 @@
             'packetsLost', 'bytesReceived', 'headerBytesReceived', 'bytesSent', 'headerBytesSent', 'retransmittedBytesSent',
             'estimatedPlayoutTimestamp', 'framesEncoded', 'framesSent', 'keyFramesEncoded', 'packetsSent', 'targetBitrate',
             'qualityLimitationReason', 'pliCount', 'firCount', 'nackCount', 'concealedSamples', 'silentConcealedSamples',
-            'concealmentEvents', 'totalSamplesReceived']
+            'concealmentEvents', 'totalSamplesReceived', 'jitterBufferDelay', 'jitterBufferEmittedCount']
             .map(name => [name, r[name]]).filter(([, value]) => value !== undefined)
             .concat([['codec', codecs.get(r.codecId)]])));
         }

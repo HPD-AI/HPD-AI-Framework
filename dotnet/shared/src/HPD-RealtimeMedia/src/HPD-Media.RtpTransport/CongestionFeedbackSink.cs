@@ -81,16 +81,16 @@ internal readonly struct FeedbackObservation
     public long ArrivalTicks { get; init; }
 }
 
-/// <summary>A summary of the loss one reception report block states since the previous block about the same SSRC.</summary>
+/// <summary>A summary of the loss one report states, over all its blocks, each since the previous block about the same SSRC.</summary>
 internal readonly struct LossObservation
 {
     /// <summary>Gets the time the report arrived.</summary>
     public required long ReceiveTicks { get; init; }
 
-    /// <summary>Gets the packets lost since the previous block, never negative.</summary>
+    /// <summary>Gets the packets lost since the previous blocks, never negative.</summary>
     public required int LostPackets { get; init; }
 
-    /// <summary>Gets the packets expected since the previous block.</summary>
+    /// <summary>Gets the packets expected since the previous blocks.</summary>
     public required int ExpectedPackets { get; init; }
 }
 
@@ -145,7 +145,7 @@ internal interface ICongestionFeedbackSink
     /// <param name="feedbackTicks">When the report arrived.</param>
     void OnCongestionFeedback(ReadOnlySpan<FeedbackObservation> observations, ObservationMatching matching, long feedbackTicks);
 
-    /// <summary>A reception report block gave a loss summary for a stream the transport sends.</summary>
+    /// <summary>A report gave a loss summary for the streams the transport sends.</summary>
     /// <param name="report">The summary.</param>
     void OnLossReport(in LossObservation report);
 

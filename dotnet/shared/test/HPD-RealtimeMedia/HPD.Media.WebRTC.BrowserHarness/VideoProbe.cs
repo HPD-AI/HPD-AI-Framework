@@ -7,6 +7,7 @@ using System.Collections.Concurrent;
 using HPD.Audio.Primitives;
 using HPD.Calls;
 using HPD.Calls.WebRTC;
+using HPD.Media.RtpTransport;
 using HPD.Video.Primitives;
 
 /// <summary>The video calls of the harness, by call id.</summary>
@@ -125,7 +126,13 @@ internal sealed class VideoProbe(WebRtcCall call)
                 audioLost = call.Audio.Statistics.LostPackets,
                 roundTripMs = call.Statistics.RoundTripTime?.TotalMilliseconds,
                 bandwidth = call.PeerConnection.Transport.Bandwidth,
-                padding = call.PeerConnection.Transport.Statistics.PaddingPacketsSent
+                padding = call.PeerConnection.Transport.Statistics.PaddingPacketsSent,
+                // What the browser itself says of its times: [SSRC, NTP time (Unix ms), RTP timestamp] of the latest report of each stream.
+                senderReports = call.PeerConnection.Transport.Receivers
+                    .Select(static receiver => receiver.RemoteSenderReport)
+                    .OfType<RtpRemoteSenderReport>()
+                    .Select(static report => new[] { report.Ssrc, (report.NtpTimestamp / 4294967296.0 * 1000) - 2208988800000d, report.RtpTimestamp })
+                    .ToArray()
             };
         }
     }
@@ -367,7 +374,7 @@ internal sealed class VideoProbe(WebRtcCall call)
 
     private sealed class Received(int expected)
     {
-        // [arrival (Unix ms), number, PSNR, width, CaptureTime (ms), flash, source]
+        // [arrival (Unix ms), number, PSNR, width, CaptureTime (ms), flash, source, RTP timestamp]
         private readonly List<object?[]> pictures = [];
         private int wrongSource;
         private int height;
@@ -378,7 +385,7 @@ internal sealed class VideoProbe(WebRtcCall call)
             height = frame.Format.Height;
             pictures.Add(
             [
-                now, number, psnr, frame.Format.Width, frame.CaptureTime?.TotalMilliseconds, Source.Flash(frame) ? 1 : 0, source
+                now, number, psnr, frame.Format.Width, frame.CaptureTime?.TotalMilliseconds, Source.Flash(frame) ? 1 : 0, source, frame.RtpTimestamp
             ]);
         }
 

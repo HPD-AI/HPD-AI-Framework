@@ -310,6 +310,30 @@ public sealed class FeedbackInTests
         Assert.Equal((Wire.LocalSsrc, (byte)13, 7, 1100u, 1, false), (block.Ssrc, block.FractionLost, block.CumulativeLost, block.ExtendedHighestSequence, block.BlocksInReport, block.FromSenderReport));
     }
 
+    // 1 of 100 and 6 of 59 lost, as chance gives on a path that loses 5%. By stream the second is over the 10% that cuts the rate.
+    [Fact]
+    public async Task TheBlocksOfOneReportAreOneLossSummary_SoThatNoSmallStreamDecidesAlone()
+    {
+        const uint second = 0x5151;
+        await using FeedbackKit kit = FeedbackKit.Create();
+        kit.Transport.AddSender(new RtpSenderInit { Kind = RtpMediaKind.Audio, Ssrc = second });
+        byte[] baseline = Wire.ReceiverReport(Wire.PeerSsrc, Wire.Block(Wire.LocalSsrc, highest: 1000), Wire.Block(second, highest: 500));
+        kit.Transport.ProcessDatagram(baseline, baseline.Length);
+        kit.Time.Advance(TimeSpan.FromSeconds(1));
+
+        byte[] report = Wire.ReceiverReport(Wire.PeerSsrc, Lost(Wire.LocalSsrc, 1, 1100), Lost(second, 6, 559));
+        kit.Transport.ProcessDatagram(report, report.Length);
+
+        LossObservation loss = Assert.Single(kit.Sink.Losses);
+        Assert.Equal((7, 159), (loss.LostPackets, loss.ExpectedPackets));
+
+        static RtcpReceptionReportBlock Lost(uint ssrc, int lost, uint highest) => new()
+        {
+            Ssrc = ssrc, FractionLost = 0, CumulativePacketsLost = lost, ExtendedHighestSequenceNumberReceived = highest,
+            InterarrivalJitter = 0, LastSenderReport = 0, DelaySinceLastSenderReport = 0
+        };
+    }
+
     [Fact]
     public async Task ASenderReportsBlocksAreFlaggedAsFromASenderReport()
     {
