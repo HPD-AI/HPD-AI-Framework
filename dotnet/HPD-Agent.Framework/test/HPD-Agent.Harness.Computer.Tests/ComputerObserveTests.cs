@@ -144,9 +144,25 @@ public sealed class ComputerObserveTests
         var text = await ComputerObserver.RunAsync(a11y, refs, new ObserveText("e3"), Options, default);
         text.Text.Should().Be(new TextView("Q3 report", 0, 9, null));
 
-        var cell = await ComputerObserver.RunAsync(a11y, refs, new ObserveTable("e1", "cell_at", 2, 1), Options, default);
+        var cell = await ComputerObserver.RunAsync(a11y, refs, new ObserveTable("e1", "cell_at", "2,1"), Options, default);
         cell.Cells.Should().Equal("2,1");
         (await ComputerObserver.RunAsync(a11y, refs, new ObserveTable("e1", "everything"), Options, default)).Error!.Code.Should().Be("invalid_argument");
+    }
+
+    [Fact]
+    public async Task A_spreadsheets_block_is_asked_and_answered_in_its_own_names()
+    {
+        var (a11y, refs) = (new Desk { CellsNamed = true }, new ObserveState());
+        await ComputerObserver.RunAsync(a11y, refs, new ObserveWindows(), Options, default);
+        await ComputerObserver.RunAsync(a11y, refs, new ObserveTree("w1"), Options, default);
+
+        var block = await ComputerObserver.RunAsync(a11y, refs, new ObserveTable("e1", "cells", At: "B3"), Options, default);
+        block.Rows!.Select(r => $"{r.Row}: {string.Join('|', r.Cells)}").Should().Equal("3: 2,1", "4: ", "5: 4,1", "6: 5,1");
+        block.Note.Should().Contain("the table ends at row 6").And.Contain("start at column B").And.Contain("\"at\":\"B3\"");
+        (await ComputerObserver.RunAsync(a11y, refs, new ObserveTable("e1", "cells"), Options, default)).Ok.Should().BeTrue("the start is the same in both ways");
+        (await ComputerObserver.RunAsync(a11y, refs, new ObserveTable("e1", "cell_at", At: "B5"), Options, default)).Cells.Should().Equal("4,1");
+        (await ComputerObserver.RunAsync(a11y, refs, new ObserveTable("e1", "cell_at", "4,1"), Options, default)).Error!.Message.Should().Contain("B5");
+        (await ComputerObserver.RunAsync(a11y, refs, new ObserveTable("e1", "cells", At: "five"), Options, default)).Error!.Code.Should().Be("invalid_argument");
     }
 
     [Fact]
@@ -156,10 +172,10 @@ public sealed class ComputerObserveTests
         await ComputerObserver.RunAsync(a11y, refs, new ObserveWindows(), Options, default);
         await ComputerObserver.RunAsync(a11y, refs, new ObserveTree("w1"), Options, default);
 
-        var block = await ComputerObserver.RunAsync(a11y, refs, new ObserveTable("e1", "cells", 2), Options, default);
+        var block = await ComputerObserver.RunAsync(a11y, refs, new ObserveTable("e1", "cells", "2,0"), Options, default);
         block.Rows!.Select(r => $"{r.Row}: {string.Join('|', r.Cells)}").Should().Equal(["2: 2,0|2,1", "3: ", "4: 4,0|4,1", "5: 5,0|5,1"], "a row missing without a word is counted over");
-        block.Note.Should().Be("the table ends at row 5; act on a cell with cell, e.g. {\"table\":\"e1\",\"row\":2,\"column\":0}");
-        (await ComputerObserver.RunAsync(a11y, refs, new ObserveTable("e1", "cells", 9), Options, default)).Error!.Code.Should().Be("no_table");
+        block.Note.Should().Be("the table ends at row 5; act on a cell with cell, e.g. {\"table\":\"e1\",\"at\":\"2,0\"}");
+        (await ComputerObserver.RunAsync(a11y, refs, new ObserveTable("e1", "cells", "9,0"), Options, default)).Error!.Code.Should().Be("no_table");
         (await ComputerObserver.RunAsync(a11y, refs, new ObserveTable("e1", "cells", Rows: 100, Columns: 50), Options, default)).Error!.Code.Should().Be("invalid_argument");
     }
 
@@ -606,7 +622,11 @@ public sealed class ComputerObserveTests
                 ? Evidence<string>.Absent("secure: never read")
                 : Evidence<string>.Known(p == Property.Placeholder ? "p:" + element.Identity.NativeId : "v")));
 
-        public ValueTask<Evidence<ObservedNode>> CellAsync(LiveElement table, TableCellAddress cell, Deadline deadline, CancellationToken ct = default) => new(Evidence<ObservedNode>.Absent());
+        public ValueTask<Evidence<ObservedNode>> CellAsync(LiveElement table, TableCellAddress cell, Deadline deadline, CancellationToken ct = default) =>
+            new(CellsNamed ? Evidence<ObservedNode>.Known(Node(0, null, 0, Role.Cell, CellNames.Of(cell))) : Evidence<ObservedNode>.Absent());
+
+        /// <summary>The table's cells call themselves A1, B2.</summary>
+        public bool CellsNamed;
 
         public ValueTask<Evidence<IReadOnlyList<string>>> ReadTableAsync(LiveElement table, TableOperation operation, TableCellAddress cell, Deadline deadline, CancellationToken ct = default) =>
             // Six rows by three columns; row 3 and the last column are empty.

@@ -1,3 +1,4 @@
+using HPD.Agent.ToolHarness.Computer.Vocabulary;
 using System.ComponentModel;
 using System.Text.Json.Serialization;
 
@@ -80,8 +81,10 @@ public sealed record ActQuery
 public sealed record ActCell
 {
     [Description("Element ref of the table or grid, e.g. \"e33\".")] public required string Table { get; init; }
-    [Description("0-based row (a spreadsheet's row 14 is 13).")] public required int Row { get; init; }
-    [Description("0-based column (a spreadsheet's column B is 1).")] public required int Column { get; init; }
+    [Description("The cell's own name in a spreadsheet, e.g. \"A12\"; in any other table \"row,column\" from 0, e.g. \"3,1\".")] public required string At { get; init; }
+
+    /// <summary>The place <see cref="At"/> says; checked before the batch.</summary>
+    [JsonIgnore] internal TableCellAddress Place => CellNames.TryParsePlace(At, out var at, out _) ? at : new(-1, -1);
 }
 
 /// <summary>A step aimed at one element: a ref from Observe, a live query, or a table's cell.</summary>

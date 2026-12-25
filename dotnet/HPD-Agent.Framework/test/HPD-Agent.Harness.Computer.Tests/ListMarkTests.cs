@@ -57,4 +57,13 @@ public class ListMarkTests
         TextFormats.Changes([new TextPiece(0, 2, "ab", Format: plain)], [new TextPiece(0, 2, "ab", Format: ["size 32", TextFormats.FromLeft(8)])]).Should().BeEmpty();
         TextFormats.Changes([new TextPiece(0, 2, "ab", Format: bullet)], [new TextPiece(0, 2, "ab", Format: plain)]).Should().Equal(("ab", "not bullet/number"));
     }
+
+    [Fact]
+    public void Losing_a_bullet_is_said_and_one_nobody_can_see_is_no_change()
+    {
+        IReadOnlyList<TextPiece> Of(string mark) => [new TextPiece(0, 2, "ab", Format: [mark, "size 32"])];
+        TextFormats.Changes(Of(TextFormats.ListMark(1)), Of(TextFormats.NoListMark)).Should().Equal(("ab", "bullet/number none"));
+        TextFormats.Changes(Of(TextFormats.NoListMark), Of(TextFormats.ListMark(1))).Should().Equal(("ab", "bullet/number (1 character)"));
+        TextFormats.Changes([new TextPiece(0, 0, "", Format: [TextFormats.UnknownListMark])], [new TextPiece(0, 0, "", Format: [])]).Should().BeEmpty();
+    }
 }

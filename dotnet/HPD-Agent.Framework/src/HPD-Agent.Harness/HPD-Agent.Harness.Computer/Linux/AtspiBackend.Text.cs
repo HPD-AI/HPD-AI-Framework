@@ -117,10 +117,14 @@ public sealed partial class AtspiBackend
                     var (mark, letter) = await FirstLetterAsync(t, f, deadline, cancellationToken).ConfigureAwait(false);
                     var from = letter is { } x ? await FromLeftAsync(f, x, deadline, cancellationToken).ConfigureAwait(false) : null;
                     var fresh = await FreshLookAsync(t, f, target.Start, mark, deadline, cancellationToken).ConfigureAwait(false);
-                    if (!fresh) from = null;
+                    // Only the paragraphs of a shape keep a mark out of their text; an empty one gives the place of its caret, with or without a mark.
+                    var blank = end == target.Start;
+                    var list = mark > 0 ? TextFormats.ListMark(mark) : from is null ? null : blank ? TextFormats.UnknownListMark : TextFormats.NoListMark;
+                    if (!fresh || blank) from = null;
                     Dictionary<string, string> Known(Dictionary<string, string> said) => fresh ? said : said.Where(a => !OfParagraph.Contains(a.Key)).ToDictionary();
                     // Of a text that starts at the left; centred, its place says nothing about an indent.
-                    IReadOnlyList<string> Look(IReadOnlyList<string> formats) => from is { } px && !formats.Any(l => l is "align center" or "align right") ? [.. formats, TextFormats.FromLeft(px)] : formats;
+                    IReadOnlyList<string> Look(IReadOnlyList<string> formats) => [.. list is null ? (string[])[] : [list], .. formats,
+                        .. from is { } px && !formats.Any(l => l is "align center" or "align right") ? (string[])[TextFormats.FromLeft(px)] : []];
                     // An empty text has a formatting too: what is typed into it gets that.
                     for (var i = target.Start; i < end || (i == target.Start && target.Length == 0);)
                     {
@@ -137,7 +141,7 @@ public sealed partial class AtspiBackend
                             stop = Math.Clamp(stop, Math.Min(i + 1, end), end);
                             // Past the text's end the app answers with an empty run: how the last characters look cannot be asked.
                             var past = own.Value.Item2 >= own.Value.Item3;
-                            runs.Add(new TextPiece(i, stop - i, TextUnits.Slice(s.Value!, i - target.Start, stop - i), Format: Look([TextFormats.ListMark(mark), .. past ? [] : TextFormats.Of(AccessibilityPlatform.Atspi, Known(own.Value.Item1))])) { ParagraphUnknown = !fresh });
+                            runs.Add(new TextPiece(i, stop - i, TextUnits.Slice(s.Value!, i - target.Start, stop - i), Format: Look(past ? [] : TextFormats.Of(AccessibilityPlatform.Atspi, Known(own.Value.Item1)))) { ParagraphUnknown = !fresh });
                             if (stop == i) break;
                             i = stop;
                             continue;
@@ -183,7 +187,8 @@ public sealed partial class AtspiBackend
     /// How many characters the bullet or number before a paragraph takes (0 for none), and where the first letter of the text
     /// starts. LibreOffice's slides leave the mark out of the text and say nothing of it, yet count it when asked for a
     /// character's look or place: the first answers are the mark's. It shows in the places: the mark's characters all answer
-    /// with the mark's own box, which is not as high as the line and stands apart from the letter after it.
+    /// with the mark's own box, which is not as high as the line and stands apart from the letter after it. Without a mark and
+    /// without a place for the letter, there may be one: the first box is low, but joined to the next as a small letter is.
     /// </summary>
     private static async Task<(int Mark, int? Letter)> FirstLetterAsync(Text t, AtspiNodeFacts f, Deadline d, CancellationToken ct)
     {
@@ -194,12 +199,13 @@ public sealed partial class AtspiBackend
         if (await BoxAsync(0).ConfigureAwait(false) is not { } first) return (0, null);
         for (var i = 1; i <= Longest; i++)
         {
-            if (await BoxAsync(i).ConfigureAwait(false) is not { } next) break;
+            if (await BoxAsync(i).ConfigureAwait(false) is not { } next) return (0, first.X);
             if (next.X == first.X && next.Width == first.Width) continue;
-            if (IsListMark(first, next)) return (i, next.X > first.X ? next.X : null);
-            break;
+            // Letters never share a box: what does is a number, however close the text is to it.
+            if (IsListMark(first, next) || (i > 1 && first.Height < next.Height)) return (i, next.X > first.X ? next.X : null);
+            return (0, first.Height < next.Height ? null : first.X);
         }
-        return (0, first.X);
+        return (0, null);
     }
 
     /// <summary>The attributes a paragraph has as a whole.</summary>
@@ -236,7 +242,7 @@ public sealed partial class AtspiBackend
     private async Task<int?> FromLeftAsync(AtspiNodeFacts f, int letter, Deadline d, CancellationToken ct) =>
         (f.ParentRole ?? await ParentRoleAsync(f, d, ct).ConfigureAwait(false)) == Role.Group // in a document its box takes in the page's margin
         && await AtspiCall.Run(() => new Component(_a11y, f.Bus, f.Path).GetExtentsAsync(AtspiSpace.Screen.Coordinates), d, ct).ConfigureAwait(false) is { IsKnown: true, Value: var (x, _, width, _) }
-        && width > 0 && letter - x > 2 ? letter - x : null;
+        && width > 0 ? Math.Abs(letter - x) <= 2 ? 0 : letter - x : null;
 
     /// <summary>What a paragraph found by the keyboard is in: nobody walked down to it.</summary>
     private async Task<Role?> ParentRoleAsync(AtspiNodeFacts f, Deadline d, CancellationToken ct) =>

@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Diagnostics;
 using System.Text;
 using HPD.Agent.ToolHarness.Computer.Vocabulary;
@@ -696,15 +697,42 @@ internal static class ComputerObserver
         if (request.Operation == TableCells) return await CellsAsync(a11y, refs, request, deadline, ct).ConfigureAwait(false);
         if (!TableOperationInfo.TryParse(request.Operation, out var operation))
             return ObserveResult.Fail("invalid_argument", $"'{request.Operation}' is not a table operation.", "Operations: cells, " + string.Join(", ", TableOperationInfo.All.Select(TableOperationInfo.Token)));
-        if (operation == TableOperation.CellAt && (request.Row is not { } row || request.Column is not { } column))
-            return ObserveResult.Fail("invalid_argument", "cell_at needs a row and a column (0-based).");
-        if (request.Row is < 0 || request.Column is < 0) return ObserveResult.Fail("invalid_argument", "Rows and columns are 0-based and cannot be negative.");
+        if (operation == TableOperation.CellAt && request.At is null) return ObserveResult.Fail("invalid_argument", "cell_at needs at: the cell.");
         var (element, failure) = await ResolveAsync(a11y, refs, request.Ref, deadline, ct).ConfigureAwait(false);
         if (failure is not null) return failure;
-        var cells = await a11y.ReadTableAsync(element!, operation, new TableCellAddress(request.Row ?? 0, request.Column ?? 0), deadline, ct).ConfigureAwait(false);
+        var (at, named, wrong) = await PlaceAsync(a11y, element!, request, null, deadline, ct).ConfigureAwait(false);
+        if (wrong is not null) return wrong;
+        var cells = await a11y.ReadTableAsync(element!, operation, at, deadline, ct).ConfigureAwait(false);
         return cells.IsKnown
-            ? new ObserveResult { Ok = true, Cells = cells.Value }
+            ? new ObserveResult { Ok = true, Cells = named && operation is TableOperation.VisibleRows or TableOperation.SelectedRows ? AsNamed(cells.Value!) : cells.Value }
             : ObserveResult.Fail(cells.IsAbsent ? "no_table" : "table_unknown", $"The table could not be read ({cells.Reason}).");
+    }
+
+    /// <summary>Row numbers as the sheet has them.</summary>
+    private static IReadOnlyList<string> AsNamed(IReadOnlyList<string> rows) =>
+        [.. rows.Select(r => int.TryParse(r, NumberStyles.None, CultureInfo.InvariantCulture, out var n) ? (n + 1).ToString(CultureInfo.InvariantCulture) : r)];
+
+    /// <summary>
+    /// The cell a table request starts at, and whether the table names its cells (A12). Such a table takes names only, and any other
+    /// numbers only: a sheet's row 12 and the row counted 12 are different ones, and nothing would show the mistake.
+    /// </summary>
+    private static async Task<(TableCellAddress At, bool Named, ObserveResult? Fail)> PlaceAsync(IAccessibilityBackend a11y, LiveElement table, ObserveTable request, TableCellAddress? ours, Deadline deadline, CancellationToken ct)
+    {
+        var (at, byName) = (ours ?? default, false);
+        if (request.At is { } said && !CellNames.TryParsePlace(said, out at, out byName)) return (at, false, ObserveResult.Fail("invalid_argument", NoPlace(said)));
+        var cell = await a11y.CellAsync(table, at, deadline, ct).ConfigureAwait(false);
+        var fail = request.At is not null && MisnamedCell(request.Ref, byName, at, cell) is { } wrong ? ObserveResult.Fail(wrong.Code, wrong.Message, wrong.Hint) : null;
+        return (at, cell.IsKnown && CellNames.Holds(cell.Value!, at), fail);
+    }
+
+    internal static string NoPlace(string? said) => $"'{said}' is not a cell: a spreadsheet's go by their own name, e.g. \"A12\", any other table's by \"row,column\" from 0, e.g. \"3,1\".";
+
+    /// <summary>Why this table's cell cannot be given in this way, by its name or by numbers; null when it can, or when there is no such cell.</summary>
+    internal static ComputerError? MisnamedCell(string table, bool byName, TableCellAddress at, Evidence<ObservedNode> cell)
+    {
+        if (!cell.IsKnown || CellNames.Holds(cell.Value!, at) == byName) return null;
+        return byName ? new("invalid_argument", $"The cells of {table} have no names like {CellNames.Of(at)}.", "Give row and column, both counted from 0, e.g. \"3,1\".")
+            : new("invalid_argument", $"The cells of {table} have names: row {at.Row}, column {at.Column} counted from 0 is {CellNames.Of(at)}.", $"Give the one you mean by its name, e.g. \"{CellNames.Of(at)}\".");
     }
 
     /// <summary>The table operation this layer adds to the platform's: a block of cells, read one by one through cell_at.</summary>
@@ -714,14 +742,17 @@ internal static class ComputerObserver
     /// A block of a table's cells as text. A row or column past the table's end stops it; a cell that cannot be read is
     /// null, never empty text.
     /// </summary>
-    internal static async Task<ObserveResult> CellsAsync(IAccessibilityBackend a11y, RefTable refs, ObserveTable request, Deadline deadline, CancellationToken ct)
+    /// <param name="ours">Where the block starts, when it is not the model that says it.</param>
+    internal static async Task<ObserveResult> CellsAsync(IAccessibilityBackend a11y, RefTable refs, ObserveTable request, Deadline deadline, CancellationToken ct, TableCellAddress? ours = null)
     {
-        int row0 = request.Row ?? 0, column0 = request.Column ?? 0, rows = request.Rows ?? 20, columns = request.Columns ?? 10;
-        if (row0 < 0 || column0 < 0) return ObserveResult.Fail("invalid_argument", "Rows and columns are 0-based and cannot be negative.");
+        int rows = request.Rows ?? 20, columns = request.Columns ?? 10;
         if (rows is < 1 or > 100 || columns is < 1 or > 50 || rows * columns > 1000)
             return ObserveResult.Fail("invalid_argument", "A block is 1 to 100 rows by 1 to 50 columns, at most 1000 cells.");
         var (element, failure) = await ResolveAsync(a11y, refs, request.Ref, deadline, ct).ConfigureAwait(false);
         if (failure is not null) return failure;
+        var ((row0, column0), named, wrong) = await PlaceAsync(a11y, element!, request, ours, deadline, ct).ConfigureAwait(false);
+        if (wrong is not null) return wrong;
+        var first = row0 + (named ? 1 : 0); // the number the answer gives the block's first row
         var read = new List<TableRowView>();
         var notes = new List<string>();
         string? unread = null;
@@ -732,7 +763,7 @@ internal static class ComputerObserver
         var looks = new List<TextPiece>();
         for (var r = 0; r < rows; r++)
         {
-            if (deadline.Expired) { notes.Add($"time ran out before row {row0 + r}"); break; }
+            if (deadline.Expired) { notes.Add($"time ran out before row {first + r}"); break; }
             var cells = new List<string?>();
             for (var c = 0; c < columns; c++)
             {
@@ -740,8 +771,8 @@ internal static class ComputerObserver
                 if (cell.IsAbsent)
                 {
                     if (c > 0) { columns = c; break; } // the table's last column
-                    if (r == 0) return ObserveResult.Fail("no_table", $"No cell at row {row0}, column {column0} ({cell.Reason}).");
-                    notes.Add($"the table ends at row {row0 + r - 1}");
+                    if (r == 0) return ObserveResult.Fail("no_table", $"There is no cell {request.At ?? CellNames.Say(new(row0, column0), named)} ({cell.Reason}).");
+                    notes.Add($"the table ends at row {first + r - 1}");
                     r = rows;
                     break;
                 }
@@ -750,27 +781,27 @@ internal static class ComputerObserver
                 if (request.Formatting && await LookOfAsync(a11y, element!, new TableCellAddress(row0 + r, column0 + c), deadline, ct).ConfigureAwait(false) is { } look
                     // Of a cell with nothing in it only the fill can be seen.
                     && (cells[^1] is { Length: > 0 } || look.Any(f => f.StartsWith("highlight", StringComparison.Ordinal))))
-                    looks.Add(new TextPiece(0, 1, $"{row0 + r},{column0 + c}{(cells[^1] is { Length: > 0 } said ? $" \"{said}\"" : "")}", Format: look));
+                    looks.Add(new TextPiece(0, 1, $"{CellNames.Say(new(row0 + r, column0 + c), named)}{(cells[^1] is { Length: > 0 } said ? $" \"{said}\"" : "")}", Format: look));
             }
             if (r >= rows) break;
             while (cells.Count > 0 && cells[^1] is "") cells.RemoveAt(cells.Count - 1);
-            if (cells.Count == 0) { blank.Add(row0 + r); continue; }
+            if (cells.Count == 0) { blank.Add(first + r); continue; }
             // A row that is missing without a word is counted over: a few empty ones are shown, a long run is told.
             if (blank.Count <= EmptyRowsShown) read.AddRange(blank.Select(b => new TableRowView(b, [])));
             else left.Add($"{blank[0]} to {blank[^1]}");
             blank.Clear();
-            read.Add(new TableRowView(row0 + r, cells));
+            read.Add(new TableRowView(first + r, cells));
         }
         if (blank.Count > 0) left.Add(blank.Count == 1 ? $"{blank[0]}" : $"{blank[0]} to {blank[^1]}");
         if (read.Count > 0 && read.All(r => r.Cells.Count > 0 && r.Cells.All(c => c is null))) return ObserveResult.Fail("table_unknown", $"The cells could not be read ({unread}).");
-        if (read.Count > 0) notes.Add($"act on a cell with cell, e.g. {{\"table\":\"{request.Ref}\",\"row\":{read[0].Row},\"column\":{column0}}}");
+        if (read.Count > 0) notes.Add($"{(named ? $"rows are numbered as the sheet has them and start at column {CellNames.Column(column0)}; " : "")}act on a cell with cell, e.g. {{\"table\":\"{request.Ref}\",\"at\":\"{CellNames.Say(new(read[0].Row - first + row0, column0), named)}\"}}");
         if (read.Count == 0 && await OpenFormulaAsync(a11y, element!.Identity.Window, deadline, ct).ConfigureAwait(false) is { } formula)
             return ObserveResult.Fail("table_unknown", $"The cells could not be read: a formula is being edited ({refs.Element(formula)}), and until that ends the app shows every cell as empty.",
                 "End the edit first (keys Return keeps it, Escape drops it), then read the cells again.");
         if (left.Count > 0) notes.Add($"empty rows, not shown: {string.Join(", ", left)}");
         if (unread is not null) notes.Add($"null cells could not be read ({unread})");
         var shown = Formatted(new TextView("", 0, 0, null), looks);
-        return new ObserveResult { Ok = true, Rows = read, Format = shown.Format, Formatting = shown.Formatting, Note = notes.Count > 0 ? string.Join("; ", notes) : null };
+        return new ObserveResult { Ok = true, Rows = read, Named = named, Format = shown.Format, Formatting = shown.Formatting, Note = notes.Count > 0 ? string.Join("; ", notes) : null };
     }
 
     /// <summary>

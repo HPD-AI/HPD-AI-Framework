@@ -116,7 +116,7 @@ internal sealed class WorkRecord
 /// <param name="Cell">The table and place of the last cell acted on.</param>
 /// <param name="Ready">That window as it was just read.</param>
 /// <param name="Told">Its whole outline is in the answer already.</param>
-internal sealed record ViewAfter(WindowId? Window, IReadOnlyCollection<string> At, (string Table, int Row, int Column)? Cell = null, (ObservedTree Tree, DateTimeOffset At)? Ready = null, bool Told = false);
+internal sealed record ViewAfter(WindowId? Window, IReadOnlyCollection<string> At, (string Table, TableCellAddress At)? Cell = null, (ObservedTree Tree, DateTimeOffset At)? Ready = null, bool Told = false);
 
 /// <summary>
 /// What an answer shows of the desktop without being asked: the window worked in, ranked by what was worked on; the cells
@@ -225,23 +225,26 @@ internal static partial class AutomaticView
     }
 
     /// <summary>The cells around the one worked on, where that is a table whose cells the tree does not have; null elsewhere.</summary>
-    private static async Task<string?> CellsAsync(IAccessibilityBackend a11y, RefTable refs, ObservedTree tree, HashSet<string> at, (string Table, int Row, int Column)? cell, Deadline deadline, CancellationToken ct)
+    private static async Task<string?> CellsAsync(IAccessibilityBackend a11y, RefTable refs, ObservedTree tree, HashSet<string> at, (string Table, TableCellAddress At)? cell, Deadline deadline, CancellationToken ct)
     {
         var tables = tree.Nodes.Where(n => n.Role.Role is Role.Table or Role.Grid && n.Unwalked is { Kind: WalkCut.Virtualized } && !n.States.Present.Contains(State.Offscreen) && !n.States.Present.Contains(State.Hidden)).ToList();
         // The one acted on, the one worked in, or the only one there is.
         var table = tables.FirstOrDefault(t => cell is { } c && refs.Element(t.Identity) == c.Table) ?? tables.FirstOrDefault(t => at.Contains(t.Identity.Key)) ?? (tables is [var only] ? only : null);
         if (table is null) return null;
         var reference = refs.Element(table.Identity);
-        var (row, column) = cell is { } on && on.Table == reference ? (on.Row, on.Column) : (0, 0);
+        var (row, column) = cell is { } on && on.Table == reference ? on.At : default;
         var row0 = row < ProjectionRules.ViewTableRows ? 0 : row - ProjectionRules.ViewTableAbove;
         var column0 = column < ProjectionRules.ViewTableColumns ? 0 : column - ProjectionRules.ViewTableColumns / 2;
-        var read = await ComputerObserver.CellsAsync(a11y, refs, new ObserveTable(reference, ComputerObserver.TableCells) { Row = row0, Column = column0, Rows = ProjectionRules.ViewTableRows, Columns = ProjectionRules.ViewTableColumns }, deadline, ct).ConfigureAwait(false);
+        var read = await ComputerObserver.CellsAsync(a11y, refs, new ObserveTable(reference, ComputerObserver.TableCells) { Rows = ProjectionRules.ViewTableRows, Columns = ProjectionRules.ViewTableColumns }, deadline, ct, new(row0, column0)).ConfigureAwait(false);
         if (read.Rows is not { } rows) return read.Error is { Code: "table_unknown" } e ? $"cells of {reference}: {e.Message}\n" : null;
-        var text = new StringBuilder($"cells of {reference} from column {column0.ToString(CultureInfo.InvariantCulture)}, as row: text | text (rows and columns count from 0)\n");
+        var first = read.Named ? 1 : 0;
+        var text = new StringBuilder(read.Named
+            ? $"cells of {reference} by the sheet's own names (act on one with cell {{\"table\":\"{reference}\",\"at\":\"{CellNames.Of(new(row0, column0))}\"}})\n  row: {string.Join(" | ", Enumerable.Range(column0, Math.Max(1, rows.Select(r => r.Cells.Count).DefaultIfEmpty().Max())).Select(CellNames.Column))}\n"
+            : $"cells of {reference} from column {column0.ToString(CultureInfo.InvariantCulture)}, as row: text | text (counted from 0; act on one with cell {{\"table\":\"{reference}\",\"at\":\"row,column\"}})\n");
         foreach (var r in rows) text.Append("  ").Append(r.Row).Append(": ").AppendJoin(" | ", r.Cells.Select(c => c is null ? "?" : ComputerObserver.Clip(c))).Append('\n');
         if (rows.Count == 0) text.Append("  all empty\n");
-        else if (rows[^1].Row == row0 + ProjectionRules.ViewTableRows - 1) text.Append(CultureInfo.InvariantCulture, $"  … rows from {rows[^1].Row + 1} on not shown\n");
-        if (rows.Any(r => r.Cells.Count == ProjectionRules.ViewTableColumns)) text.Append(CultureInfo.InvariantCulture, $"  … columns from {column0 + ProjectionRules.ViewTableColumns} on not shown\n");
+        else if (rows[^1].Row == row0 + first + ProjectionRules.ViewTableRows - 1) text.Append(CultureInfo.InvariantCulture, $"  … rows from {rows[^1].Row + 1} on not shown\n");
+        if (rows.Any(r => r.Cells.Count == ProjectionRules.ViewTableColumns)) text.Append(CultureInfo.InvariantCulture, $"  … columns from {(read.Named ? CellNames.Column(column0 + ProjectionRules.ViewTableColumns) : $"{column0 + ProjectionRules.ViewTableColumns}")} on not shown\n");
         return text.ToString();
     }
 

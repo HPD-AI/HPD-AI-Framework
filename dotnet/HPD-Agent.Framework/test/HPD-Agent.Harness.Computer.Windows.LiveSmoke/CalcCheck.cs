@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using HPD.Agent.ToolHarness.Computer;
+using HPD.Agent.ToolHarness.Computer.Vocabulary;
 
 /// <summary>
 /// A spreadsheet in LibreOffice through the tools' own code. Its cells are no pattern of UI Automation and its sheet counts
@@ -40,19 +41,19 @@ internal static class CalcCheck
                 clock.Restart();
                 var r = await app.Desk.ObserveAsync(what);
                 var text = $"{r.Error?.Message}{string.Join(' ', r.Cells ?? [])}{string.Join(" / ", (r.Rows ?? []).Select(x => $"{x.Row}: {string.Join(',', x.Cells)}"))}";
-                Console.WriteLine($"  ({what.Operation} {what.Row},{what.Column} in {clock.ElapsedMilliseconds} ms: {text})");
+                Console.WriteLine($"  ({what.Operation} {what.At} in {clock.ElapsedMilliseconds} ms: {text})");
                 return text;
             }
-            app.Check((await ReadAsync(new ObserveTable(sheet.Ref, "cells", 0, 0, 5, 5))).Contains("e5", StringComparison.Ordinal), "a block of cells is read", "see above");
-            app.Check((await ReadAsync(new ObserveTable(sheet.Ref, "cell_at", 54, 1))).Contains("b55", StringComparison.Ordinal), "a cell further down is read", "see above");
+            app.Check((await ReadAsync(new ObserveTable(sheet.Ref, "cells", Rows: 5, Columns: 5))).Contains("e5", StringComparison.Ordinal), "a block of cells is read", "see above");
+            app.Check((await ReadAsync(new ObserveTable(sheet.Ref, "cell_at", At: "B55"))).Contains("b55", StringComparison.Ordinal), "a cell further down is read", "see above");
 
-            ActCell At(int row, int column) => new() { Table = sheet.Ref, Row = row, Column = column };
+            ActCell At(int row, int column) => new() { Table = sheet.Ref, At = CellNames.Of(new(row, column)) };
             var typed = await app.Act(new ActSelect { Cell = At(2, 1) }, new ActKeys { Keys = "delete" }, new ActKeys { Keys = "4" }, new ActKeys { Keys = "2" }, new ActKeys { Keys = "enter" });
             async Task<bool> HoldsAsync(int row, int column, string text)
             {
                 for (var i = 0; i < 6; i++, await Task.Delay(500))
-                    if ((await ReadAsync(new ObserveTable(sheet!.Ref, "cell_at", row, column))) == text) return true;
-                await ReadAsync(new ObserveTable(sheet!.Ref, "cells", 0, 0, 8, 4));
+                    if ((await ReadAsync(new ObserveTable(sheet!.Ref, "cell_at", At: CellNames.Of(new(row, column))))) == text) return true;
+                await ReadAsync(new ObserveTable(sheet!.Ref, "cells", Rows: 8, Columns: 4));
                 return false;
             }
             app.Check(typed.Ok && await HoldsAsync(2, 1, "42"), "a cell is written with keys", AppCheck.Show(typed));

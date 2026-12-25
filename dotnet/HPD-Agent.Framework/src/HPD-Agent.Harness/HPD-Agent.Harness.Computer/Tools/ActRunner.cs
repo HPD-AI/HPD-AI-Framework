@@ -137,7 +137,8 @@ internal static class ActRunner
             var optional = step is ActType or ActKeys or ActMenu or ActClick or ActScrollAt or ActDrag or ActHover;
             if (new object?[] { element.Target, element.Find, element.Cell }.Count(x => x is not null) > 1) return new("invalid_argument", "Give one of target, find and cell.");
             if (!element.IsAimed() && !optional) return new("invalid_argument", "This step needs a target (an element ref), find (a query) or cell (a table's cell).");
-            if (element.Cell is { } at && (at.Row < 0 || at.Column < 0)) return new("invalid_argument", "Rows and columns are 0-based and cannot be negative.");
+            foreach (var cell in new[] { element.Cell, (element as ActSelectRange)?.To?.Cell, (element as ActDrag)?.To?.Cell })
+                if (cell is not null && !CellNames.TryParsePlace(cell.At, out _, out _)) return new("invalid_argument", ComputerObserver.NoPlace(cell.At));
             foreach (var r in new[] { element.Target ?? element.Cell?.Table, (element as ActSelectRange)?.To?.Target, (element as ActDrag)?.To?.Target ?? (element as ActDrag)?.To?.Cell?.Table })
             {
                 if (r is null) continue;
@@ -187,11 +188,9 @@ internal static class ActRunner
                 return new("invalid_argument", "selectRange needs to with the last element: a target or a cell.");
             case ActSelectRange { To.Cell: { } last, Cell: var first } when first is null || first.Table != last.Table:
                 return new("invalid_argument", "to.cell ends a range that starts at a cell of the same table.");
-            case ActSelectRange { To.Cell: { } last } when last.Row < 0 || last.Column < 0:
-                return new("invalid_argument", "Rows and columns are 0-based and cannot be negative.");
             case ActSelectRange { To.Cell: null, Cell: not null }:
                 return new("invalid_argument", "A range that starts at a cell ends at a cell: give to.cell.");
-            case ActSelectRange { To.Cell: { } last, Cell: { } first } when Math.Abs(last.Row - first.Row) > ActRules.MaxRangeCells || Math.Abs(last.Column - first.Column) > ActRules.MaxRangeCells:
+            case ActSelectRange { To.Cell: { } last, Cell: { } first } when Math.Abs(last.Place.Row - first.Place.Row) > ActRules.MaxRangeCells || Math.Abs(last.Place.Column - first.Place.Column) > ActRules.MaxRangeCells:
                 return new("invalid_argument", $"A range spans at most {ActRules.MaxRangeCells} rows or columns here.", "For whole columns or the whole sheet use the app's own shortcut or name box.");
             case ActSetCaret { Offset: < 0 }:
                 return new("invalid_argument", "offset cannot be negative.");
@@ -276,7 +275,6 @@ internal static class ActRunner
         if (step is ActClick { Text: { } words } && string.IsNullOrWhiteSpace(words)) return new("invalid_argument", "text is the words to click; leave it out for the element's middle.");
         if (step is ActDrag drag && drag.To is not ({ Target: not null, Cell: null, Dx: 0, Dy: 0 } or { Target: null, Cell: not null, Dx: 0, Dy: 0 } or { Target: null, Cell: null } and not { Dx: 0, Dy: 0 }))
             return new("invalid_argument", "drag needs to with one of: a target, a cell, or a distance (dx, dy).");
-        if (step is ActDrag { To.Cell: { } end } && (end.Row < 0 || end.Column < 0)) return new("invalid_argument", "Rows and columns are 0-based and cannot be negative.");
         var anywhere = new ScreenPoint(0, 0, "");
         return Input(step, [anywhere, anywhere], out _);
     }
@@ -567,7 +565,7 @@ internal static class ActRunner
 
         /// <summary>Keys of the elements worked on, and the last cell.</summary>
         private readonly HashSet<string> _worked = new(StringComparer.Ordinal);
-        private (string Table, int Row, int Column)? _place;
+        private (string Table, TableCellAddress At)? _place;
         private readonly HashSet<ProjectionRules.PictureSign> _signs = [];
         /// <summary>Where on the screen the changes are that the answer tells.</summary>
         private readonly List<Rect> _told = [];
@@ -577,7 +575,7 @@ internal static class ActRunner
         private void Worked(ActStep step, StepRun run)
         {
             if (host.Settings.View is null) return;
-            if (step is ActElementStep { Cell: { } cell }) _place = (cell.Table, cell.Row, cell.Column);
+            if (step is ActElementStep { Cell: { } cell }) _place = (cell.Table, cell.Place);
             foreach (var reference in new[] { run.Target, (step as ActElementStep)?.Cell?.Table, (step as ActDrag)?.To?.Target })
                 if (_refs.TryElement(reference, out var id)) _worked.Add(id.Key);
             if (step is ActScroll or ActScrollAt) _signs.Add(ProjectionRules.PictureSign.Scroll);
@@ -1089,7 +1087,7 @@ internal static class ActRunner
             if (end!.Window != id!.Window) return new(Outcome.Refused(RefusalCode.WindowChanged, Route, "The two elements are in different windows; nothing sent."), Target: element, Window: id.Window);
             StepRun Ran(Outcome o) => new(o with { Route = $"{Route}/{o.Route}" }, ReadbackProof.StatePresent, element, id.Window);
 
-            if (step is { Cell: { } from, To.Cell: { } to })
+            if (step is { Cell: { Place: var from }, To.Cell: { Place: var to } })
             {
                 var select = new AccessibleActionRequest(AccessibleAction.Select);
                 var chose = await host.A11y.PerformAsync(live!, select, deadline, CancellationToken.None).ConfigureAwait(false);
@@ -1134,11 +1132,11 @@ internal static class ActRunner
             }
             return Ran(await ProveRangeAsync(id, end, () => HasSelectionAsync(id), () => HasSelectionAsync(end), () => Task.FromResult<bool?>(false)).ConfigureAwait(false));
 
-            async Task<ElementIdentity?> CellIdAsync(ActCell at)
+            async Task<ElementIdentity?> CellIdAsync(TableCellAddress at)
             {
-                if (at.Row < 0 || at.Column < 0 || _refs.LookUp(at.Table, out var tableId) != RefLookup.Found) return null;
+                if (at.Row < 0 || at.Column < 0 || _refs.LookUp(step.Cell!.Table, out var tableId) != RefLookup.Found) return null;
                 var table = await LookAlikes.ResolveAsync(host.A11y, tableId, deadline, CancellationToken.None).ConfigureAwait(false);
-                return table.IsKnown && await host.A11y.CellAsync(table.Value!, new TableCellAddress(at.Row, at.Column), deadline, CancellationToken.None).ConfigureAwait(false) is { IsKnown: true } cell ? cell.Value!.Identity : null;
+                return table.IsKnown && await host.A11y.CellAsync(table.Value!, at, deadline, CancellationToken.None).ConfigureAwait(false) is { IsKnown: true } cell ? cell.Value!.Identity : null;
             }
         }
 
@@ -1481,12 +1479,15 @@ internal static class ActRunner
                 var table = await LookAlikes.ResolveAsync(host.A11y, tableId, deadline, ct).ConfigureAwait(false);
                 if (!table.IsKnown)
                     return (null, null, new(Outcome.Refused(RefusalCode.StaleElement, route, $"The table could not be found again ({table.Reason}). Observe again."), Target: at.Table, Window: tableId.Window));
-                var cell = await host.A11y.CellAsync(table.Value!, new TableCellAddress(at.Row, at.Column), deadline, ct).ConfigureAwait(false);
+                CellNames.TryParsePlace(at.At, out var place, out var byName);
+                var cell = await host.A11y.CellAsync(table.Value!, place, deadline, ct).ConfigureAwait(false);
                 if (!cell.IsKnown)
-                    return (null, null, new(Outcome.Refused(RefusalCode.StaleElement, route, $"{at.Table} has no cell at row {at.Row}, column {at.Column} that could be read ({cell.Reason})."), Target: at.Table, Window: tableId.Window));
+                    return (null, null, new(Outcome.Refused(RefusalCode.StaleElement, route, $"{at.Table} has no cell {at.At} that could be read ({cell.Reason})."), Target: at.Table, Window: tableId.Window));
+                if (ComputerObserver.MisnamedCell(at.Table, byName, place, cell) is { } wrong)
+                    return (null, null, new(Outcome.Refused(RefusalCode.ActionUnsupported, route, wrong.Hint), Target: at.Table, Window: tableId.Window, Error: wrong));
                 identity = cell.Value!.Identity;
-                var held = await host.A11y.ReadTableAsync(table.Value!, TableOperation.CellAt, new TableCellAddress(at.Row, at.Column), deadline, ct).ConfigureAwait(false);
-                if (held.IsKnown) _cell = $"{at.Row},{at.Column} {(held.Value is [{ Length: > 0 } text, ..] ? $"\"{ComputerObserver.Clip(text)}\"" : "(empty)")}";
+                var held = await host.A11y.ReadTableAsync(table.Value!, TableOperation.CellAt, place, deadline, ct).ConfigureAwait(false);
+                if (held.IsKnown) _cell = $"{CellNames.Say(place, byName)} {(held.Value is [{ Length: > 0 } text, ..] ? $"\"{ComputerObserver.Clip(text)}\"" : "(empty)")}";
             }
             else
             {
@@ -1672,7 +1673,7 @@ internal static class ActRunner
                 return null;
             }
             // Its own editor: input goes on in it, but a replace means the cell's whole content, which the first key replaces in a cell that is not being edited.
-            var own = edit.Cell.Key == id.Key || (step.Cell is { } at && at == edit.At);
+            var own = edit.Cell.Key == id.Key || (step.Cell is { } at && edit.At is { } was && (at.Table, at.Place) == (was.Table, was.Place));
             if (own && step is not ActType { Mode: "replace" }) return null;
 
             var (key, times) = own ? (TypingRules.DropEditKey, TypingRules.DropEditTimes) : (TypingRules.EndEditKey, 1);

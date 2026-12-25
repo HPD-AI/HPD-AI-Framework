@@ -29,6 +29,12 @@ public static class TextFormats
     /// <summary>The format of a paragraph with a bullet or a number that the app keeps out of its text: only how long it is can be told.</summary>
     internal static string ListMark(int characters) => $"bullet/number ({characters} character{(characters == 1 ? "" : "s")})";
 
+    /// <summary>The format of a paragraph seen to have none.</summary>
+    internal const string NoListMark = "bullet/number none";
+
+    /// <summary>The format of a paragraph without text, of which the app says nothing of a bullet or number.</summary>
+    internal const string UnknownListMark = "bullet/number unknown until there is text";
+
     /// <summary>The format of a paragraph whose first letter is that far right of its text area's edge, as shown on the screen.</summary>
     internal static string FromLeft(int pixels) => $"{FromLeftToken} {pixels}px";
 
@@ -106,7 +112,7 @@ public static class TextFormats
         return changes.Where(c => c.Change.Length > 0).ToList();
 
         // Pixels change with the zoom too, which an opening side panel is enough for.
-        IReadOnlyList<string> Kept(TextPiece piece) => [.. (piece.Format ?? []).Where(f => Kind(f) is var kind && kind != FromLeftToken && (!half || !TextFormatRules.OfParagraph.Contains(kind)))];
+        IReadOnlyList<string> Kept(TextPiece piece) => [.. (piece.Format ?? []).Where(f => Kind(f) is var kind && kind != FromLeftToken && f != UnknownListMark && (!half || !TextFormatRules.OfParagraph.Contains(kind)))];
     }
 }
 

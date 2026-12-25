@@ -300,9 +300,9 @@ public sealed class ActRunnerTests
         desk.Performed.Should().BeEmpty("validation runs before the first input");
 
         (await Run(host, null, "w1", new ActKeys { Keys = "alt+f4" })).Error!.Code.Should().Be("blocked_combo");
-        (await Run(host, null, "w1", new ActFocus { Target = "e2", Cell = new ActCell { Table = "e2", Row = 0, Column = 0 } })).Error!.Code.Should().Be("invalid_argument");
-        (await Run(host, null, "w1", new ActFocus { Cell = new ActCell { Table = "e2", Row = -1, Column = 0 } })).Error!.Code.Should().Be("invalid_argument");
-        (await Run(host, null, "w1", new ActFocus { Cell = new ActCell { Table = "e99", Row = 0, Column = 0 } })).Error!.Code.Should().Be("unknown_ref");
+        (await Run(host, null, "w1", new ActFocus { Target = "e2", Cell = new ActCell { Table = "e2", At = "0,0" } })).Error!.Code.Should().Be("invalid_argument");
+        (await Run(host, null, "w1", new ActFocus { Cell = new ActCell { Table = "e2", At = "-1,0" } })).Error!.Code.Should().Be("invalid_argument");
+        (await Run(host, null, "w1", new ActFocus { Cell = new ActCell { Table = "e99", At = "0,0" } })).Error!.Code.Should().Be("unknown_ref");
         (await Run(host, null, "w1", new ActPress { Target = "e99" })).Error!.Code.Should().Be("unknown_ref");
         (await Run(host, null, "w1", new ActClick { At = new ActPoint { Capture = "c1", X = 1, Y = 1 } })).Error!.Code.Should().Be("capture_required");
         (await Run(host, null, "w1", new ActOpen { App = "bash" })).Error!.Code.Should().Be("app_not_declared");
@@ -329,7 +329,7 @@ public sealed class ActRunnerTests
         var (desk, host) = await StartAsync(d => { d.CellAt = (13, 1); d.Values["cell"] = "10"; });
 
         var r = await Run(host, null, "w1",
-            new ActType { Cell = new ActCell { Table = "e2", Row = 13, Column = 1 }, Text = "1" },
+            new ActType { Cell = new ActCell { Table = "e2", At = "13,1" }, Text = "1" },
             new ActKeys { Keys = "Return" });
 
         r.Ok.Should().BeTrue(r.Error?.Message);
@@ -339,13 +339,13 @@ public sealed class ActRunnerTests
         r.Steps[0].Committed.Should().Be("committed", "the cell read 10 while its editor was open");
         r.Steps[0].Cell.Should().Be("13,1 \"10\"", "what the cell held shows whether it was the right one");
 
-        var missing = await Run(host, null, "w1", new ActFocus { Cell = new ActCell { Table = "e2", Row = 99, Column = 1 } });
+        var missing = await Run(host, null, "w1", new ActFocus { Cell = new ActCell { Table = "e2", At = "99,1" } });
         missing.Ok.Should().BeFalse();
         missing.InputEmitted.Should().BeFalse();
-        missing.Steps[0].Error!.Message.Should().Contain("row 99, column 1");
+        missing.Steps[0].Error!.Message.Should().Contain("99,1");
     }
 
-    private static ActCell At(int column) => new() { Table = "e2", Row = 13, Column = column };
+    private static ActCell At(int column) => new() { Table = "e2", At = $"13,{column}" };
 
     [Theory]
     [InlineData("=SUM(B2:B11)", "keys:enter@editor")] // an open formula keeps the keyboard, so its edit is ended first
@@ -1084,8 +1084,8 @@ public sealed class ActRunnerTests
 
     private static ActSelectRange Block(int row, int column, int toRow, int toColumn) => new()
     {
-        Cell = new ActCell { Table = "e2", Row = row, Column = column },
-        To = new ActRangeEnd { Cell = new ActCell { Table = "e2", Row = toRow, Column = toColumn } },
+        Cell = new ActCell { Table = "e2", At = $"{row},{column}" },
+        To = new ActRangeEnd { Cell = new ActCell { Table = "e2", At = $"{toRow},{toColumn}" } },
     };
 
     [Fact]
@@ -1104,6 +1104,31 @@ public sealed class ActRunnerTests
     }
 
     [Fact]
+    public async Task A_spreadsheets_cells_go_by_their_own_names_and_no_others()
+    {
+        ActCell Named(string name) => new() { Table = "e2", At = name };
+        var (desk, host) = await StartAsync();
+        desk.Sheet = new() { Named = true };
+        var r = await Run(host, null, "w1", new ActSelectRange { Cell = Named("D2"), To = new ActRangeEnd { Cell = Named("e29") } });
+        r.Ok.Should().BeTrue(r.Error?.Message);
+        (r.Steps[0].Effect, desk.Sheet.Start, desk.Sheet.End).Should().Be(("confirmed", (1, 3), (28, 4)));
+
+        desk.Sent.Clear();
+        var counted = await Run(host, null, "w1", new ActSelect { Cell = new ActCell { Table = "e2", At = "12,0" } });
+        (counted.Ok, counted.InputEmitted).Should().Be((false, false));
+        $"{counted.Steps[0].Error!.Message} {counted.Steps[0].Error!.Hint}".Should().Contain("A13", "row 12 is most often meant as the sheet's own");
+
+        desk.Sheet = new();
+        var unnamed = await Run(host, null, "w1", new ActSelect { Cell = Named("A13") });
+        (unnamed.Ok, unnamed.InputEmitted).Should().Be((false, false));
+        unnamed.Steps[0].Error!.Hint.Should().Contain("counted from 0");
+
+        foreach (var wrong in new[] { Named("12"), Named("Total"), Named("A0"), Named("1,"), Named("1,2,3"), Named("-1,0"), Named("") })
+            (await Run(host, null, "w1", new ActSelect { Cell = wrong })).Error!.Code.Should().Be("invalid_argument");
+        desk.Sent.Should().BeEmpty();
+    }
+
+    [Fact]
     public async Task A_block_that_went_too_far_stops_the_batch_and_one_nobody_can_read_says_so()
     {
         var (desk, host) = await StartAsync();
@@ -1119,7 +1144,7 @@ public sealed class ActRunnerTests
     public async Task A_range_needs_two_ends_that_go_together()
     {
         var (desk, host) = await StartAsync();
-        var cell = new ActCell { Table = "e2", Row = 0, Column = 0 };
+        var cell = new ActCell { Table = "e2", At = "0,0" };
         (await Run(host, null, "w1", new ActSelectRange { Target = "e2", To = new ActRangeEnd() })).Error!.Code.Should().Be("invalid_argument");
         (await Run(host, null, "w1", new ActSelectRange { Target = "e2", To = new ActRangeEnd { Cell = cell } })).Error!.Code.Should().Be("invalid_argument");
         (await Run(host, null, "w1", new ActSelectRange { Cell = cell, To = new ActRangeEnd { Target = "e2" } })).Error!.Code.Should().Be("invalid_argument");
@@ -1404,10 +1429,12 @@ public sealed class ActRunnerTests
             /// <summary>An arrow down or up passes one row the app hides.</summary>
             public bool HiddenRow;
             public bool Mute;
+            /// <summary>The cells call themselves A1, B2.</summary>
+            public bool Named;
             public ObservedNode Cell(int row, int column)
             {
                 var on = row >= Math.Min(Start.Row, End.Row) && row <= Math.Max(Start.Row, End.Row) && column >= Math.Min(Start.Column, End.Column) && column <= Math.Max(Start.Column, End.Column);
-                return Node(0, null, 0, Role.Cell, "") with
+                return Node(0, null, 0, Role.Cell, Named ? CellNames.Of(new(row, column)) : "") with
                 {
                     Identity = new ElementIdentity(Main, $"at:{row}:{column}", new Dictionary<string, string>()),
                     States = Mute ? new StateResolution(new HashSet<State>(), new HashSet<State> { State.Selected }, new HashSet<State>()) : States(on ? [State.Selected] : []),

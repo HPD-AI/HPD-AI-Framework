@@ -1107,7 +1107,7 @@ text:
     read_format:
       returns: pieces
       uia:   []
-      atspi: [{ interface: Text, call: GetAttributeRun, note: "with the defaults, so a run's own formatting is whole. A slide's paragraph in LibreOffice counts its bullet or number, which its text leaves out: the look and the place asked at n are those of character n less the mark's length, while a run's ends count the text alone (live, O180). The mark is told by its place: its characters share one box, lower than the line and apart from the first letter. A paragraph with a mark says left-margin 0 however far in it is, one without says it right: where the first letter is, from the paragraph's own box, compares both (O181)" }]
+      atspi: [{ interface: Text, call: GetAttributeRun, note: "with the defaults, so a run's own formatting is whole. A slide's paragraph in LibreOffice counts its bullet or number, which its text leaves out: the look and the place asked at n are those of character n less the mark's length, while a run's ends count the text alone (live, O180). The mark is told by its place: its characters share one box, lower than the line and apart from the first letter. A paragraph with a mark says left-margin 0 however far in it is, one without says it right: where the first letter is, from the paragraph's own box, compares both (O181). Of such a paragraph both are always said, also bullet/number none and a distance of 0: what is left out when it goes away hides the change (O216). An empty paragraph gives its caret's place with or without a mark, so its mark is unknown and no distance is said" }]
       ax:    []
       note: "Runs of equal formatting, in the terms of text.formats. An empty text gives one run of no length: the look of what is typed next. Not on UIA (GetAttributeValue by TextUnit_Format) and AX (AXAttributedStringForRange) yet."
   # A document that hands out only the paragraphs on the screen, and links each to the one before and after it.
@@ -1152,6 +1152,7 @@ tables:
   rules:
     - "A cell's identity includes its text: a ref goes stale after its own write or a row move. Re-find the cell by row/column."
     - "Never enumerate a container that manages its descendants (see virtualization). Address cells by row/column."
+    - "cell_names: a table whose cells call themselves by column letters and a row number from 1 (A12) is a spreadsheet, whatever the app: its cells are given, shown and answered by that name, and numbers counted from 0 are refused there. Every other table's cells are counted from 0 and have no names. One table, one way of counting: with both, row 12 was the wrong row and nothing showed it (O215)."
     - "Spreadsheet cells are named by A1 address; the tree shows `cell \"A1\" = value`."
     - "Some spreadsheets expose neither Grid nor Table (LibreOffice through IAccessible2 on Windows). Reach visible cells by hit-testing the viewport, one probe per cell, bounded."
   # Cell position, spans and headers are properties (see properties: row_index, column_index).

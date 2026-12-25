@@ -65,8 +65,7 @@ public sealed record ObserveText(
 public sealed record ObserveTable(
     [property: Description("Element ref of a table or grid.")] string Ref,
     [property: Description("cells (the text of a block of cells), cell_at, column_headers, row_headers, visible_rows or selected_rows (row numbers only).")] string Operation,
-    [property: Description("0-based row; required for cell_at, the block's first row for cells (default 0).")] int? Row = null,
-    [property: Description("0-based column; required for cell_at, the block's first column for cells (default 0).")] int? Column = null,
+    [property: Description("The cell for cell_at, the block's first for cells: its own name in a spreadsheet, e.g. \"A12\"; in any other table \"row,column\" from 0, e.g. \"3,1\".")] string? At = null,
     [property: Description("Rows in the block, for cells: 1 to 100, default 20.")] int? Rows = null,
     [property: Description("Columns in the block, for cells: 1 to 50, default 10. At most 1000 cells in all.")] int? Columns = null,
     [property: Description("For cells: also how they look (fill colour as highlight, bold, align, ...), at most 200 cells.")] bool Formatting = false)
@@ -122,6 +121,8 @@ public sealed record ObserveResult
 
     /// <summary>For <c>table</c> cells: the block's rows, without the empty cells a row ends in and without long runs of empty rows.</summary>
     public IReadOnlyList<TableRowView>? Rows { get; init; }
+    /// <summary>The table names its cells (A12): the numbers of <see cref="Rows"/> are the sheet's own, from 1.</summary>
+    [System.Text.Json.Serialization.JsonIgnore] public bool Named { get; init; }
 
     /// <summary>For <c>table</c> cells with formatting: what most cells look like, and the cells that differ, each with its text.</summary>
     public string? Format { get; init; }
@@ -242,7 +243,7 @@ public sealed record ElementRead(string Ref, IReadOnlyDictionary<string, string>
 /// <summary>How a wait ended: satisfied or not (a timeout, or a settle that saw nothing change), with the ref of what matched.</summary>
 public sealed record WaitView(bool Satisfied, string? Matched, string? Window, string Detail, int ElapsedMs, string? Note);
 
-/// <summary>One row of a table block: its 0-based number and its cells' text from the block's first column on (null: could not be read).</summary>
+/// <summary>One row of a table block: its number (0-based, or a spreadsheet's own) and its cells' text from the block's first column on (null: could not be read).</summary>
 public sealed record TableRowView(int Row, IReadOnlyList<string?> Cells);
 
 /// <summary>A page of text, with the total length and where the next page starts (absent at the end).</summary>
