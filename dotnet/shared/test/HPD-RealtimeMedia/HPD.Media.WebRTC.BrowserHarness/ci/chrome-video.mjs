@@ -108,7 +108,7 @@ async function open() {
   const call = {
     page, messages, pcId: null,
     server: { camera: [], screen: [], windows: [], beeps: [], status: null },
-    shown: { video: [], screen: [], windows: [], beeps: [], events: [], written: {} },
+    shown: { video: [], screen: [], windows: [], beeps: [], own: { flashes: [], beeps: [] }, events: [], written: {} },
     run: (name, ...args) => page.evaluate(([n, a]) => window.harness[n](...a), [name, args]),
     async connect(options) {
       const connected = await call.run('connect', options);
@@ -134,6 +134,7 @@ async function open() {
       p.windows.push(...shown.windows);
       p.events = shown.events;
       p.beeps = shown.beeps;
+      p.own = shown.own;
       p.written = shown.written;
       return call;
     },
@@ -210,7 +211,11 @@ async function clean() {
       bar(`frames decoded of encoded, ${name}`, '>= 95 %', { ...frames, percent: round(100 * frames.decoded / frames.encoded, 2) }, frames.decoded >= 0.95 * frames.encoded);
     }
     bar('no freeze, HPD to Chrome', 'freezeCount 0', freezes.chrome, freezes.chrome.count === 0);
-    bar('no freeze, Chrome to HPD', 'FreezeCount 0', freezes.hpd, freezes.hpd.count === 0);
+    // A gap between pictures that were also captured that far apart was in what Chrome sent, as on a machine short of CPU.
+    const gaps = call.server.camera.slice(1).map((p, i) => [call.server.camera[i], p]).filter(([a, b]) => b[0] - a[0] > 150)
+      .map(([a, b]) => ({ arrivalMs: round(b[0] - a[0], 0), captureMs: a[4] === null || b[4] === null ? null : round(b[4] - a[4], 0), numbers: [a[1], b[1]] }));
+    const captured = gaps.filter(g => g.captureMs > 150).length;
+    bar('no freeze, Chrome to HPD', 'FreezeCount 0, but for gaps Chrome captured', { ...freezes.hpd, gapsCaptured: captured, gaps }, freezes.hpd.count <= captured);
     for (const [name, pictures] of [['HPD to Chrome', call.shown.video], ['Chrome to HPD', call.server.camera]]) {
       const psnr = psnrOf(pictures);
       const after5 = psnrOf(pictures.filter(p => p[0] >= pictures[0][0] + 5000));
@@ -457,8 +462,16 @@ async function lipSync() {
       const nearest = call.server.beeps.reduce((best, b) => best === null || Math.abs(f[4] - b[0]) < Math.abs(f[4] - best) ? b[0] : best, null);
       return nearest !== null && Math.abs(f[4] - nearest) < 500 ? [f[0], f[4] - nearest] : null;
     }).filter(Boolean);
+    // The page's own flash and beep may be out of step already, when its sound graph runs late: that part is not the call's.
+    const own = call.shown.own.flashes.map(f => {
+      const nearest = call.shown.own.beeps.reduce((best, b) => best === null || Math.abs(f - b) < Math.abs(f - best) ? b : best, null);
+      return nearest !== null && Math.abs(f - nearest) < 500 ? [f, f - nearest] : null;
+    }).filter(Boolean);
     for (const { name, from, to } of phases) {
-      for (const [direction, measured, least] of [['HPD to Chrome (estimatedPlayoutTimestamp)', playout, 20], ['Chrome to HPD (CaptureTime of flash and beep)', offsets, 4]]) {
+      const source = median(own.filter(([at]) => at >= from && at < to).map(([, value]) => value));
+      note(`the page's own flash minus its beep ${name}`, { medianMs: round(source, 0) });
+      for (const measure of offsets) if (measure[0] >= from && measure[0] < to) measure[1] -= source ?? 0;
+      for (const [direction, measured, least] of [['HPD to Chrome (estimatedPlayoutTimestamp)', playout, 20], ['Chrome to HPD (CaptureTime of flash and beep, less the page\'s own)', offsets, 4]]) {
         const values = measured.filter(([at]) => at >= from && at < to).map(([, value]) => value);
         const result = { samples: values.length, medianMs: round(median(values), 0), medianAbsoluteMs: round(median(values.map(Math.abs)), 0),
           minMs: values.length ? round(Math.min(...values), 0) : null, maxMs: values.length ? round(Math.max(...values), 0) : null };
@@ -596,6 +609,7 @@ try {
   if (!existsSync(harnessDll)) throw new Error(`harness not built: ${harnessDll}`);
   await run('shaper', 'the relay, without WebRTC', async () => {
     const test = spawnSync('dotnet', [harnessDll, '--shaper-test'], { encoding: 'utf8', timeout: 90000 });
+    if (!test.stdout.trim()) throw new Error(`the shaper test wrote nothing (${test.error?.message ?? `exit ${test.status}`}): ${test.stderr.slice(-300)}`);
     const report = JSON.parse(test.stdout.trim().split('\n').at(-1));
     for (const check of report.checks) bar(check.name, 'rate 500 +/- 10 kbit/s; delay as stated +/- 5 ms (30 ms with a full queue); loss 5 +/- 0.5 %', check.measured, check.pass);
   });

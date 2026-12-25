@@ -155,6 +155,7 @@ internal sealed class Relay : IDisposable
     private readonly object gate = new();
     private readonly Socket front;
     private readonly Dictionary<EndPoint, Socket> upstream = [];
+    private readonly List<Thread> receiving = [];
     private readonly Link up;
     private readonly Link down;
     private IPEndPoint server;
@@ -185,7 +186,16 @@ internal sealed class Relay : IDisposable
         return socket;
     }
 
-    private static void Start(ThreadStart loop) => new Thread(loop) { IsBackground = true, Name = "relay" }.Start();
+    private void Start(ThreadStart loop)
+    {
+        var thread = new Thread(loop) { IsBackground = true, Name = "relay" };
+        lock (gate)
+        {
+            receiving.Add(thread);
+        }
+
+        thread.Start();
+    }
 
     private Socket Upstream(EndPoint client)
     {
@@ -212,6 +222,12 @@ internal sealed class Relay : IDisposable
         {
             try
             {
+                // Closing a UDP socket does not end a receive that waits on it on every system (macOS), so none waits for long.
+                if (!socket.Poll(100_000, SelectMode.SelectRead))
+                {
+                    continue;
+                }
+
                 EndPoint from = any;
                 int length = socket.ReceiveFrom(buffer, ref from);
                 forward(buffer, length, from);
@@ -229,6 +245,17 @@ internal sealed class Relay : IDisposable
     public void Dispose()
     {
         disposed = true;
+        Thread[] threads;
+        lock (gate)
+        {
+            threads = [.. receiving];
+        }
+
+        foreach (Thread thread in threads)
+        {
+            thread.Join();
+        }
+
         front.Dispose();
         lock (gate)
         {
