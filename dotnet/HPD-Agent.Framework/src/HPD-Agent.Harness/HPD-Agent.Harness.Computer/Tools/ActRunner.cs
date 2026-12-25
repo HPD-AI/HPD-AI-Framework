@@ -772,7 +772,14 @@ internal static class ActRunner
                 var value = step is ActSetValue set ? set.Value : null;
                 outcome = await host.A11y.PerformAsync(live!, new AccessibleActionRequest(action, value), deadline, CancellationToken.None).ConfigureAwait(false);
             }
-            if (outcome.Refusal == RefusalCode.NeedsClick) outcome = await ClickInsteadAsync(id!, action, outcome).ConfigureAwait(false);
+            if (outcome.Refusal == RefusalCode.NeedsClick) outcome = await ClickInsteadAsync(live!, id!, action, outcome).ConfigureAwait(false);
+            // The words of a row were named: what is ticked is the row's box.
+            if (outcome.Refusal == RefusalCode.ActionUnsupported && step is ActToggle or ActCheck or ActUncheck && await RowBoxAsync(id!, ct).ConfigureAwait(false) is { } box)
+            {
+                ActElementStep on = step switch { ActToggle => new ActToggle { Target = box }, ActCheck => new ActCheck { Target = box }, _ => new ActUncheck { Target = box } };
+                var run = await SemanticAsync(on, p with { Step = on, Query = null }, ct).ConfigureAwait(false);
+                return run with { Note = $"Done on the box of this row. {run.Note}".Trim() };
+            }
             // The element itself does not say it has the keyboard: it gave it to the field in it.
             if (step is ActFocus && outcome.Effect == ActionEffect.SuspectedNoop && await FieldInAsync(id!, wait: false).ConfigureAwait(false) is { } within)
                 (outcome, id) = (outcome with { Delivery = Delivery.DeliveredVerified, Effect = ActionEffect.Confirmed, Evidence = [new("state_readback", "the field in it has the keyboard")], Hint = null }, within);
@@ -1668,14 +1675,36 @@ internal static class ActRunner
         }
 
         /// <summary>
-        /// A press, toggle, check or uncheck the app would not hear through accessibility (physical-vocabulary.yaml
-        /// <c>act.click_instead</c>): a click, then whether the control turned over.
+        /// Gives an element the keyboard and presses space. Null when the element itself does not show that it has it: the
+        /// space would go to another one.
         /// </summary>
-        private async Task<Outcome> ClickInsteadAsync(ElementIdentity id, AccessibleAction action, Outcome refused)
+        private async Task<Outcome?> SpaceOnItAsync(LiveElement live, ElementIdentity id, Outcome refused)
+        {
+            if (host.Input is null) return null;
+            if (await FocusFirstAsync(live, id, refused.Route).ConfigureAwait(false) is { } unfocused) return unfocused.Outcome;
+            if (await Choices.NodeAsync(host.A11y, id, deadline, CancellationToken.None).ConfigureAwait(false) is not { } node || !node.States.Present.Contains(State.Focused)) return null;
+            return await host.Input.SendAsync(new KeyChordInput([], Key.Space) { Field = id }, id.Window, host.Settings.Allowed, deadline, CancellationToken.None).ConfigureAwait(false);
+        }
+
+        /// <summary>The ref of the one box in the row this element is a part of; null when there is none, or several.</summary>
+        private async Task<string?> RowBoxAsync(ElementIdentity id, CancellationToken ct)
+        {
+            var nodes = (await host.A11y.ReadTreeAsync(id.Window, new TreeQuery(), deadline, ct).ConfigureAwait(false)).Nodes;
+            var at = Enumerable.Range(0, nodes.Count).FirstOrDefault(i => nodes[i].Identity.Key == id.Key, -1);
+            return at >= 0 && NearLabels.RowOf(nodes, at).Where(i => nodes[i].Role.Role == Role.Checkbox).Take(2).ToList() is [var box] ? _refs.Element(nodes[box].Identity) : null;
+        }
+
+        /// <summary>
+        /// A press, toggle, check or uncheck the app would not hear through accessibility (physical-vocabulary.yaml
+        /// <c>act.click_instead</c>, <c>act.space_instead</c>): a click or a space, then whether the control turned over.
+        /// </summary>
+        private async Task<Outcome> ClickInsteadAsync(LiveElement live, ElementIdentity id, AccessibleAction action, Outcome refused)
         {
             async Task<bool?> OnAsync() => await Choices.NodeAsync(host.A11y, id, deadline, CancellationToken.None).ConfigureAwait(false) is { } node ? Readback.IsOn(node.States, Readback.OnStates) : null;
-            var before = await OnAsync().ConfigureAwait(false);
-            if (await ClickInItAsync(id, ActRules.ClickInsteadRoles).ConfigureAwait(false) is not { } clicked) return refused;
+            var seen = await Choices.NodeAsync(host.A11y, id, deadline, CancellationToken.None).ConfigureAwait(false);
+            var before = seen is null ? null : Readback.IsOn(seen.States, Readback.OnStates);
+            var byKey = ActRules.SpaceInsteadNativeRoles.Contains(seen?.NativeRole);
+            if ((byKey ? await SpaceOnItAsync(live, id, refused).ConfigureAwait(false) : await ClickInItAsync(id, ActRules.ClickInsteadRoles).ConfigureAwait(false)) is not { } clicked) return refused;
             if (clicked.Delivery == Delivery.NotDelivered || clicked.Effect == ActionEffect.Refused) return clicked;
             _touched.Add(id.Window);
             var after = before;

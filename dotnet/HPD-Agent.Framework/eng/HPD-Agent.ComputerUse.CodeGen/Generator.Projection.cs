@@ -148,6 +148,9 @@ internal sealed partial class Generator
         b.Append("    public static readonly Role[] NearLabelSources = ").Append(Roles(near.Get("sources"), "near_label.sources")).AppendLine(";");
         b.AppendLine("    /// <summary>Fields whose words follow them; every other field's are before or above it.</summary>");
         b.Append("    public static readonly Role[] NearLabelAfterRoles = ").Append(Roles(near.Get("after_roles"), "near_label.after_roles")).AppendLine(";");
+        var row = near.Map("row")!;
+        b.AppendLine("    /// <summary>What holds the parts of a row beside each other, and the parts whose name says what a box in the row is.</summary>");
+        b.Append("    public static readonly Role[] NearLabelRowIn = ").Append(Roles(row.Get("in"), "near_label.row.in")).Append(", NearLabelRowWords = ").Append(Roles(row.Get("words"), "near_label.row.words")).AppendLine(";");
         b.AppendLine("    /// <summary>How far a label may be, in heights of the field.</summary>");
         b.Append("    public const int NearLabelAboveHeights = ").Append(Num(near, "above_heights", "near_label")).Append(", NearLabelBesideHeights = ").Append(Num(near, "beside_heights", "near_label")).AppendLine(";");
         b.Append("    public const int NearLabelMaxTextChars = ").Append(Num(near, "max_text_chars", "near_label")).AppendLine(";\n");

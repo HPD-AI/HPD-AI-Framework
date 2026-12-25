@@ -1,3 +1,5 @@
+using HPD.Agent.ToolHarness.Computer.Vocabulary.Native;
+
 namespace HPD.Agent.ToolHarness.Computer.Vocabulary;
 
 /// <summary>
@@ -8,6 +10,8 @@ namespace HPD.Agent.ToolHarness.Computer.Vocabulary;
 /// </summary>
 public static class CompositeAction
 {
+    private static readonly HashSet<Role> CanBeOn = [.. Enum.GetValues<AccessibilityPlatform>().SelectMany(p => NativeStateRules.For(p)).Where(r => Readback.OnStates.Contains(r.State)).SelectMany(r => r.AppliesTo)];
+
     /// <param name="perform">Performs one plain step and verifies it with the given read-back rule.</param>
     public static async Task<Outcome> RunAsync(
         CompositeRule rule,
@@ -20,6 +24,9 @@ public static class CompositeAction
         ArgumentNullException.ThrowIfNull(rule);
         ArgumentNullException.ThrowIfNull(states);
         ArgumentNullException.ThrowIfNull(perform);
+        // What is never on is not "already off".
+        if (!rule.WantOn && !CanBeOn.Contains(role))
+            return Outcome.Refused(RefusalCode.ActionUnsupported, route, $"A {RoleInfo.Token(role)} is nothing that is checked.");
         if (Readback.IsOn(states, Readback.OnStates) is { } now && now == rule.WantOn)
             return new Outcome(Delivery.NotDelivered, ActionEffect.Confirmed, route, [new("state_readback", rule.WantOn ? "already checked" : "already unchecked")]);
 

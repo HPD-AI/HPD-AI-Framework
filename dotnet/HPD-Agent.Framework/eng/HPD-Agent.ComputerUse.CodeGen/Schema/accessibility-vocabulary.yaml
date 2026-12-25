@@ -102,7 +102,9 @@ roles:
   checkbox:
     kind: interactive
     uia:   [{ control_type: CheckBox }]
-    atspi: [{ role: CHECK_BOX }]
+    atspi:
+      - { role: CHECK_BOX }
+      - { role: TABLE_CELL, when: [{ interface: Action }, { action_name: toggle }], unless: [{ interface: Text }, { interface: Image }], note: "A box in a list: GTK 3 reports the part of a row that is ticked as a cell without a name, whose first action is 'toggle' (probe). Words and icons are told apart by their interfaces, so their actions are not read." }
     ax:    [{ role: AXCheckBox }]
 
   radio:
@@ -1386,6 +1388,10 @@ projection:
     fields: [textbox, combobox, checkbox, radio, switch, spinbutton, slider]
     sources: [text, heading]   # elements whose name is such words; and the text of a container that holds the field (text.operations.place_text)
     after_roles: [checkbox, radio, switch]   # their words follow them; every other field's words are before it or above it
+    row:   # a box in a list is told by the words of its row, which are cells beside it and not words drawn there; one box is enough
+      in: [table, grid, tree, list, listbox, row, listitem, treeitem]
+      words: [cell, text]
+      note: "GTK 3 lists each part of a row as a cell of its own: 33 formats to tick were 33 blank cells between their names (LibreOffice Writer, find and replace; ledger O211). A toggle, check or uncheck of the words is done on the row's one box."
     above_heights: 3      # how far above, in heights of the field; past other fields of the same column (a table's head) from the topmost of them
     beside_heights: 12    # how far beside, in the same way along the row
     max_text_chars: 4000

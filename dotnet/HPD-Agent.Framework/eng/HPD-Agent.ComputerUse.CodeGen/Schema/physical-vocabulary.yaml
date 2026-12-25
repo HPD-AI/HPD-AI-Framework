@@ -724,6 +724,10 @@ act:
     toolkits: { Qt: [toggle] }
     roles: [checkbox, radio, switch, button, menubutton]
     note: "Qt runs toggle as setChecked: toggled is emitted, clicked is not. VLC live: Random and Loop looked on, and its own status said shuffle false and loop None until they were clicked. A cell's toggle sets its model's value, as a click does, and stays."
+  space_instead:   # the same, for controls that are ticked with the keyboard: focus, then space, then its state is read back
+    toolkits: { gtk: [toggle] }
+    native_roles: [TABLE_CELL]
+    note: "GTK 3 answers yes to toggle on a box in a list and opens the row instead (row-activated); the box stays as it was. Space ticks the box of the focused cell, in a plain list and in LibreOffice (live probes, ledger O211). A click has no sure place: LibreOffice reports such a cell with no width."
   press_unseen:   # controls that do one thing when clicked: a click on one that shows nowhere (a toolbar too narrow for it) runs its press instead
     roles: [button, menubutton, link, menuitem, tab, checkbox, radio, switch]
     note: "Only one plain left click on the control itself; words in it, a double click, other buttons and held keys need a place. LibreOffice Impress: the arrow beside Font Color has no position while the toolbar is cut off, and its press opens the colours all the same (O198)."

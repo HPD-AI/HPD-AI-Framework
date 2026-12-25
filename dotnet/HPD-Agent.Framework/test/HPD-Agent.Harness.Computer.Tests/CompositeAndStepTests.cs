@@ -13,6 +13,16 @@ public class CompositeAndStepTests
     private static Outcome NotHere(string route) => Outcome.Refused(RefusalCode.ActionUnsupported, route);
 
     [Fact]
+    public async Task What_is_never_checked_is_not_already_unchecked()
+    {
+        var none = new StateResolution(new HashSet<State>(), new HashSet<State>(), new HashSet<State>());
+        async Task<Outcome> Uncheck(Role role) => await CompositeAction.RunAsync(ActionReadback.Composite(AccessibleAction.Uncheck)!, role, none, "test", (_, _, _) => throw new InvalidOperationException("nothing is sent"));
+        (await Uncheck(Role.Cell)).Refusal.Should().Be(RefusalCode.ActionUnsupported);
+        (await Uncheck(Role.Checkbox)).Effect.Should().Be(ActionEffect.Confirmed);
+        (await Uncheck(Role.Button)).Effect.Should().Be(ActionEffect.Confirmed, "a toggle button that is up");
+    }
+
+    [Fact]
     public async Task Check_on_a_checked_element_sends_nothing()
     {
         var sent = new List<AccessibleAction>();

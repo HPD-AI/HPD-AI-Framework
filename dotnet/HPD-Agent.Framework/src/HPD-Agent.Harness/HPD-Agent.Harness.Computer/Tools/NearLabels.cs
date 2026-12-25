@@ -26,6 +26,7 @@ internal static class NearLabels
                     named[at] = s.Button with { Near = Has(s.Dropdown.Name) ? s.Dropdown.Name.Value!.Trim() : "", States = s.Button.States with { Present = s.Button.States.Present.Append(State.HasPopup).ToHashSet() } };
             nodes = named;
         }
+        nodes = WithRowWords(nodes);
         var fields = Enumerable.Range(0, nodes.Count).Where(i => Unnamed(nodes[i])).ToList();
         if (fields.Count < ProjectionRules.NearLabelMinFields && stands.Count == 0) return nodes; // one alone needs no telling apart
         var words = nodes.Where(n => ProjectionRules.NearLabelSources.Contains(n.Role.Role) && Drawn(n) && Has(n.Name)).Select(n => new Word(n.Name.Value!.Trim(), n.Bounds.Value)).ToList();
@@ -45,8 +46,54 @@ internal static class NearLabels
         return marked;
     }
 
+    /// <summary>The nodes, with the words of its row on every nameless box in a list.</summary>
+    private static IReadOnlyList<ObservedNode> WithRowWords(IReadOnlyList<ObservedNode> nodes)
+    {
+        List<ObservedNode>? marked = null;
+        for (var i = 0; i < nodes.Count; i++)
+        {
+            var n = nodes[i];
+            if (!ProjectionRules.NearLabelAfterRoles.Contains(n.Role.Role) || n.Near is not null || n.Name.IsUnknown || Has(n.Name) || Has(n.Description)) continue;
+            // The first words after it, else those before it.
+            var said = RowOf(nodes, i).Where(j => ProjectionRules.NearLabelRowWords.Contains(nodes[j].Role.Role) && Has(nodes[j].Name)).ToList();
+            if (said.Count > 0) (marked ??= [.. nodes])[i] = n with { Near = ComputerObserver.Clip(nodes[said.Find(j => j > i) is > 0 and var after ? after : said[^1]].Name.Value!.Trim()) };
+        }
+        return marked ?? nodes;
+    }
+
+    /// <summary>
+    /// The other parts of the row an element is in, in the order of the tree: what its row holds, or, in a list that holds the
+    /// parts of all its rows itself, those drawn at the same height. A row scrolled out of view is drawn nowhere: where the
+    /// list's rows begin with a box, it goes from its box to the next.
+    /// </summary>
+    internal static IEnumerable<int> RowOf(IReadOnlyList<ObservedNode> nodes, int at)
+    {
+        if (nodes[at].Parent is not { } parent || parent < 0 || !ProjectionRules.NearLabelRowIn.Contains(nodes[parent].Role.Role)) return [];
+        var row = new List<int>();
+        var whole = nodes[parent].Role.Role is Role.Row or Role.ListItem or Role.TreeItem;
+        var drawn = nodes[at].Bounds.IsKnown;
+        bool Box(int i) => ProjectionRules.NearLabelAfterRoles.Contains(nodes[i].Role.Role);
+        if (!whole && !drawn)
+        {
+            var first = parent + 1;
+            while (first < at && (nodes[first].Parent != parent || !(Box(first) || ProjectionRules.NearLabelRowWords.Contains(nodes[first].Role.Role)))) first++;
+            if (!Box(first)) return [];
+        }
+        foreach (var way in (ReadOnlySpan<int>)[-1, 1])
+            for (var i = at + way; i > parent && i < nodes.Count && nodes[i].Depth >= nodes[at].Depth; i += way)
+            {
+                if (nodes[i].Parent != parent) continue; // in one of the parts
+                if (!whole && (nodes[i].Bounds.IsKnown != drawn || (drawn && !Across(nodes[i].Bounds.Value, nodes[at].Bounds.Value, Side.After)))) break;
+                if (!whole && !drawn && (way > 0 ? Box(i) : Box(at))) break;
+                row.Add(i);
+                if (!whole && !drawn && Box(i)) break;
+            }
+        row.Sort();
+        return row;
+    }
+
     /// <summary>A field on screen that nothing says the purpose of.</summary>
-    private static bool Unnamed(ObservedNode n) => (ProjectionRules.NearLabelFields.Contains(n.Role.Role) || n.Near is "") && Drawn(n)
+    private static bool Unnamed(ObservedNode n) => n.Near is null or "" && (ProjectionRules.NearLabelFields.Contains(n.Role.Role) || n.Near is "") && Drawn(n)
         && !n.Name.IsUnknown && !Has(n.Name) && !n.Description.IsUnknown && !Has(n.Description);
 
     private static bool Has(Evidence<string> e) => e.IsKnown && !string.IsNullOrWhiteSpace(e.Value);

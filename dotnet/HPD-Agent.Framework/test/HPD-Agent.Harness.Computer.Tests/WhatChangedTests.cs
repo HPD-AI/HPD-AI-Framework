@@ -296,6 +296,26 @@ public sealed class NearLabelTests
     }
 
     [Fact]
+    public async Task A_box_in_a_list_is_told_by_the_words_of_its_row()
+    {
+        ObservedNode Part(int i, Role role, string name, double x, double y) => ActRunnerTests.Desk.Node(i, 1, 2, role, name) with { Bounds = Evidence<Rect>.Known(new Rect(x, y, role == Role.Checkbox ? 0 : 200, 20)) };
+        ObservedNode[] nodes = [ActRunnerTests.Desk.Node(0, null, 0, Role.Window, "Attributes"), ActRunnerTests.Desk.Node(1, 0, 1, Role.Grid, ""),
+            Part(2, Role.Checkbox, "", 30, 10), Part(3, Role.Cell, "Alignment", 34, 10), Part(4, Role.Checkbox, "", 30, 33), Part(5, Role.Cell, "Blinking", 34, 33),
+            Part(6, Role.Cell, "Last", 30, 56), Part(7, Role.Checkbox, "", 240, 56), Part(8, Role.Checkbox, "", 30, 79)];
+        var marked = await NearLabels.MarkAsync(new ActRunnerTests.Desk(), nodes, Deadline.After(TimeSpan.FromSeconds(5)), CancellationToken.None);
+        marked.Where(n => n.Role.Role == Role.Checkbox).Select(n => n.Near).Should().Equal("Alignment", "Blinking", "Last", null);
+        NearLabels.RowOf(nodes, 5).Should().Equal(4);
+
+        // Scrolled out of view, a row has no place.
+        ObservedNode[] unseen = [.. nodes[..6].Select(n => n with { Bounds = Evidence<Rect>.Absent() })];
+        (await NearLabels.MarkAsync(new ActRunnerTests.Desk(), unseen, Deadline.After(TimeSpan.FromSeconds(5)), CancellationToken.None))
+            .Where(n => n.Role.Role == Role.Checkbox).Select(n => n.Near).Should().Equal("Alignment", "Blinking");
+        NearLabels.RowOf(unseen, 5).Should().Equal(4);
+        ObservedNode[] last = [.. unseen[..2], unseen[3] with { Index = 2 }, unseen[2] with { Index = 3 }, unseen[5] with { Index = 4 }];
+        NearLabels.RowOf(last, 3).Should().BeEmpty("the box may stand at the end of its row");
+    }
+
+    [Fact]
     public void The_words_of_a_box_to_tick_follow_it() =>
         NearLabels.Near(new(100, 50, 16, 16), true, [W("Before", 20, 50, 60), W("I agree", 122, 50)], [new(100, 50, 16, 16)]).Should().Be("I agree");
 

@@ -7,7 +7,7 @@ Generated from the pinned vocabularies. A count is the number of native rules or
 | Role | Kind | UIA | AT-SPI | AX |
 |---|---|---|---|---|
 | `button` | interactive | 1 | 4 | 8* |
-| `checkbox` | interactive | 1 | 1 | 1 |
+| `checkbox` | interactive | 1 | 2 | 1 |
 | `radio` | interactive | 1 | 1 | 1 |
 | `switch` | interactive | 1* | 2 | 2 |
 | `link` | interactive | 1 | 2 | 1* |

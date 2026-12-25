@@ -94,6 +94,12 @@ internal sealed partial class Generator
         b.AppendLine("    /// <summary>Whether this toolkit runs the named action without telling the app: the control looks changed and nothing happens.</summary>");
         b.AppendLine("    public static bool ClicksInstead(string toolkit, string action) => (toolkit.ToLowerInvariant(), action.ToLowerInvariant()) is");
         b.Append("        ").Append(string.Join(" or ", instead.Map("toolkits")!.Entries().SelectMany(t => Yaml.Strings(t.Value).Select(a => $"(\"{t.Key.ToLowerInvariant()}\", \"{a.ToLowerInvariant()}\")")))).AppendLine(";\n");
+        var space = act.Map("space_instead")!;
+        b.AppendLine("    /// <summary>Native roles of controls that get the keyboard and a space where their toolkit runs another action than the one named.</summary>");
+        b.Append("    public static readonly string[] SpaceInsteadNativeRoles = [").Append(string.Join(", ", space.List("native_roles").Select(r => $"\"{r}\""))).AppendLine("];");
+        b.AppendLine("    /// <summary>Whether this toolkit does something else than the named action says on such a control.</summary>");
+        b.AppendLine("    public static bool SpacesInstead(string toolkit, string action) => (toolkit.ToLowerInvariant(), action.ToLowerInvariant()) is");
+        b.Append("        ").Append(string.Join(" or ", space.Map("toolkits")!.Entries().SelectMany(t => Yaml.Strings(t.Value).Select(a => $"(\"{t.Key.ToLowerInvariant()}\", \"{a.ToLowerInvariant()}\")")))).AppendLine(";\n");
         b.AppendLine("    /// <summary>Controls that are pressed when they are clicked but show nowhere.</summary>");
         b.Append("    public static readonly Role[] PressUnseenRoles = ").Append(Roles("press_unseen", "roles")).AppendLine(";");
         var range = act.Map("select_range")!;

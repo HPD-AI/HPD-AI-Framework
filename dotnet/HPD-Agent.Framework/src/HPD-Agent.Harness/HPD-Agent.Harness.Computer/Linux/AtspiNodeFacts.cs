@@ -75,8 +75,8 @@ internal sealed class AtspiNodeFacts : INativeFacts
             f.Interfaces = Evidence<AtspiInterfaces>.Known(item.Interfaces);
         }
         await Task.WhenAll(f.ReadBoundsAsync(places, window, d, ct), f.ReadChildrenAsync(c, item?.Children, managedChildLimit, d, ct), f.ReadNameAsync(c, d, ct),
-            RoleResolver.Asks(AccessibilityPlatform.Atspi, f.NativeRole, ConditionKind.ActionName) ? f.ReadActionsAsync(c, d, ct) : Task.CompletedTask,
-            RoleResolver.Asks(AccessibilityPlatform.Atspi, f.NativeRole, ConditionKind.Toolkit, ConditionKind.XmlRole) ? f.AttributesAsync(c, d, ct) : Task.CompletedTask).ConfigureAwait(false);
+            RoleResolver.Asks(AccessibilityPlatform.Atspi, f, ConditionKind.ActionName) ? f.ReadActionsAsync(c, d, ct) : Task.CompletedTask,
+            RoleResolver.Asks(AccessibilityPlatform.Atspi, f, ConditionKind.Toolkit, ConditionKind.XmlRole) ? f.AttributesAsync(c, d, ct) : Task.CompletedTask).ConfigureAwait(false);
         return f;
     }
 

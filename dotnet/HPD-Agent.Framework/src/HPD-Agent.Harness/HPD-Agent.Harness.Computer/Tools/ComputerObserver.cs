@@ -534,7 +534,7 @@ internal static class ComputerObserver
     {
         var line = Line(ElementOf(n, reference, null), chars);
         // Nothing names it: the words beside it, and where it is, tell it from the others.
-        line += Beside(n.Near, n.Near is null ? null : new RectView(n.Bounds.Value.X, n.Bounds.Value.Y, n.Bounds.Value.Width, n.Bounds.Value.Height));
+        line += Beside(n.Near, n.Near is null || !n.Bounds.IsKnown ? null : new RectView(n.Bounds.Value.X, n.Bounds.Value.Y, n.Bounds.Value.Width, n.Bounds.Value.Height));
         return suffix.Count == 0 ? line : line + " " + string.Join(' ', suffix);
     }
 

@@ -88,6 +88,35 @@ public sealed class ActRunnerTests
         (await Run(host, null, "w1", new ActToggle { Target = "e4" })).Steps[0].Effect.Should().Be("suspected_noop", "the click turned nothing over");
     }
 
+    [Theory]
+    [InlineData(true, true)]
+    [InlineData(false, true)]   // the words of the row were named
+    [InlineData(true, false)]   // the list keeps the keyboard elsewhere
+    public async Task A_box_in_a_list_is_ticked_with_the_keyboard(bool box, bool focused)
+    {
+        var (desk, start) = await StartAsync();
+        var n = desk.Nodes.Count;
+        ObservedNode Part(int i, Role role, string name, double y) => Desk.Node(n + i, n, 2, role, name) with { Bounds = Evidence<Rect>.Known(new Rect(role == Role.Checkbox ? 30 : 34, y, role == Role.Checkbox ? 0 : 200, 20)), NativeRole = "TABLE_CELL" };
+        lock (desk.Nodes)
+            desk.Nodes.AddRange([Desk.Node(n, 0, 1, Role.Grid, "Attributes"), Part(1, Role.Checkbox, "", 40), Part(2, Role.Cell, "Font", 40),
+                Part(3, Role.Checkbox, "", 60) with { States = Desk.States(focused ? [State.Focused] : []) }, Part(4, Role.Cell, "Font posture", 60)]);
+        var tick = $"n{n + 4}";
+        desk.Unheard.Add(tick);
+        foreach (var kind in new[] { "toggle", "check", "uncheck" }) desk.Refuses.Add($"n{n + 5}:{kind}");
+        desk.OnKey = key => { if (key == "space" && !desk.Checked.Remove(tick)) desk.Checked.Add(tick); };
+        var r = await Run(start, null, "w1", new ActCheck { Find = box ? new ActQuery { Role = "checkbox", Nth = 2 } : new ActQuery { Name = "Font posture" } });
+        if (!focused)
+        {
+            r.Steps[0].Error!.Code.Should().Be("needs_click");
+            desk.Sent.Should().BeEmpty("the space would tick another box");
+            return;
+        }
+        r.Ok.Should().BeTrue(r.Error?.Message);
+        r.Steps[0].Effect.Should().Be("confirmed");
+        desk.Sent.Should().Equal($"keys:space@{tick}");
+        desk.Checked.Should().Contain(tick);
+    }
+
     [Fact]
     public async Task A_pointer_step_at_an_element_finds_its_own_point_and_needs_no_picture()
     {
@@ -1268,7 +1297,7 @@ public sealed class ActRunnerTests
             }
             if (SignalOnPerform) _feed.Publish(new ChangeSignal(EventKind.StructureChanged, 7, "test", DateTimeOffset.UtcNow));
             if (NoEffect.Contains(id)) return new(new Outcome(Delivery.DeliveredUnverified, ActionEffect.SuspectedNoop, "fake." + token, []));
-            if (Unheard.Contains(id)) return new(Outcome.Refused(RefusalCode.NeedsClick, "fake." + token));
+            if (Unheard.Contains(id) && request.Action != AccessibleAction.Focus) return new(Outcome.Refused(RefusalCode.NeedsClick, "fake." + token));
             if (Refuses.Contains($"{id}:{token}")) return new(Outcome.Refused(RefusalCode.ActionUnsupported, "fake." + token));
             if (request.Action == AccessibleAction.SetValue) Values[id] = request.Value ?? "";
             return new(request.Action is AccessibleAction.Press || (request.Action == AccessibleAction.Focus && NextCell is null) // a sheet with several cells says that focus moved, whatever its editor does

@@ -596,7 +596,9 @@ public sealed partial class AtspiBackend : IAccessibilityBackend, IAccessibility
         foreach (var step in ladder.Steps)
         {
             if (step is { Mechanism: "interface", Target: "Action" } && step.AppliesTo(el.Role.Role, el.Facts) && NamedAction(el.Facts, step.Arguments) is { } named
-                && ActRules.ClickInsteadRoles.Contains(el.Role.Role) && ActRules.ClicksInstead(await _places.ToolkitAsync(el.Facts.Bus, deadline, cancellationToken).ConfigureAwait(false), named))
+                && (ActRules.ClickInsteadRoles.Contains(el.Role.Role) || ActRules.SpaceInsteadNativeRoles.Contains(el.Facts.NativeRole))
+                && await _places.ToolkitAsync(el.Facts.Bus, deadline, cancellationToken).ConfigureAwait(false) is { } toolkit
+                && (ActRules.SpaceInsteadNativeRoles.Contains(el.Facts.NativeRole) ? ActRules.SpacesInstead(toolkit, named) : ActRules.ClicksInstead(toolkit, named)))
                 return Outcome.Refused(RefusalCode.NeedsClick, route);
             var attempt = await TryStepAsync(el, step, stand, bar, edge, request, valueBefore, deadline, cancellationToken).ConfigureAwait(false);
             if (attempt is null) continue; // this rung does not apply to this element

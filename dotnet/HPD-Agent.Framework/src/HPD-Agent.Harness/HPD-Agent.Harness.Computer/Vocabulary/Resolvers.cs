@@ -47,13 +47,20 @@ public static class RoleResolver
             .OrderBy(r => r.Subroles.Length > 0 ? 0 : r.When.Length > 0 || r.Unless.Length > 0 ? 1 : 2).ToLookup(r => r.NativeRole, StringComparer.Ordinal))[native];
 
     /// <summary>Whether a rule of this native role tests such a condition: a backend whose reads each cost a call reads only those facts.</summary>
-    internal static bool Asks(AccessibilityPlatform platform, string? native, params ReadOnlySpan<ConditionKind> kinds)
+    /// <remarks>A rule that what is known already rules out asks nothing.</remarks>
+    internal static bool Asks(AccessibilityPlatform platform, INativeFacts facts, params ReadOnlySpan<ConditionKind> kinds)
     {
-        if (native is null) return false;
+        if (facts.NativeRole is not { } native) return false;
         foreach (var rule in For(platform, native))
         {
-            foreach (var c in rule.When) if (kinds.Contains(c.Kind)) return true;
-            foreach (var c in rule.Unless) if (kinds.Contains(c.Kind)) return true;
+            var (asks, open) = (false, true);
+            foreach (var c in rule.When)
+                if (kinds.Contains(c.Kind)) asks = true;
+                else if (Condition.Evaluate(c, facts) is { IsUnknown: false } known && !known.IsTrue()) open = false;
+            foreach (var c in rule.Unless)
+                if (kinds.Contains(c.Kind)) asks = true;
+                else if (Condition.Evaluate(c, facts).IsTrue()) open = false;
+            if (asks && open) return true;
         }
         return false;
     }

@@ -15,6 +15,20 @@ public class ResolverTests
     }
 
     [Fact]
+    public void A_blank_cell_that_toggles_is_a_box_and_only_a_blank_one_is_asked_for_its_actions()
+    {
+        static FakeFacts Cell(params string[] has) => new FakeFacts("TABLE_CELL").With("Action").With(has);
+        static bool Asks(FakeFacts f) => RoleResolver.Asks(AccessibilityPlatform.Atspi, f, ConditionKind.ActionName);
+        RoleResolver.Resolve(AccessibilityPlatform.Atspi, Cell("toggle")).Role.Should().Be(Role.Checkbox);
+        RoleResolver.Resolve(AccessibilityPlatform.Atspi, Cell("Text")).Role.Should().Be(Role.Cell);
+        RoleResolver.Resolve(AccessibilityPlatform.Atspi, Cell()).Role.Should().Be(Role.Cell);
+        Asks(Cell()).Should().BeTrue();
+        Asks(Cell("Text")).Should().BeFalse("a sheet's cells are words, and each question costs a call");
+        Asks(Cell("Image")).Should().BeFalse();
+        Asks(new FakeFacts("TABLE_CELL")).Should().BeFalse();
+    }
+
+    [Fact]
     public void A_tab_that_cannot_be_selected_is_selected_when_it_is_the_focused_one()
     {
         StateResolver.Resolve(AccessibilityPlatform.Atspi, Role.Tab, new FakeFacts("PAGE_TAB").With("FOCUSED")).Present.Should().Contain(State.Selected);
