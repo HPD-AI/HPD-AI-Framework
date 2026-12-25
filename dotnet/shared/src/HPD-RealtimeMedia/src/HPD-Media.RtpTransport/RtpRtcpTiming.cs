@@ -249,12 +249,23 @@ internal sealed class RtpRtcpTiming
     /// <summary>The calculated interval of RFC 3550 section 6.3.1, in seconds.</summary>
     /// <param name="randomize">Whether the interval is randomized (steps 4 and 5).</param>
     /// <param name="forTimeout">Whether it is the timeout basis.</param>
-    /// <param name="avpf">Whether the minimum interval is 0, as RFC 4585 sections 3.5.1 and 3.5.3 set it for the AVPF timer.</param>
+    /// <param name="avpf">Whether it is the AVPF timer's: the minimum interval is 0 (RFC 4585 sections 3.5.1 and 3.5.3), and the members are the two ends of the path.</param>
     internal double CalculatedInterval(bool randomize, bool forTimeout, bool avpf = false)
     {
         double senderBandwidth = rtcpBytesPerSecond * SenderBandwidthFraction;
         double receiverBandwidth = rtcpBytesPerSecond - senderBandwidth;
         bool receiverOnly = forTimeout;
+        int members = this.members;
+        int senders = this.senders;
+        if (avpf)
+        {
+            // Early feedback is the endpoint's: one timer and one packet for all its streams, on a path with one other end. Counted by SSRC, a
+            // peer with sound, a camera, a screen and their repair streams makes six members, and the feedback of a call came 400 ms apart.
+            int remoteSenders = senders - (weSent ? 1 : 0);
+            members = Math.Min(members, 2);
+            senders = Math.Min((weSent ? 1 : 0) + (remoteSenders > 0 ? 1 : 0), members);
+        }
+
         double c;
         double n;
         if (senders <= members * SenderBandwidthFraction)

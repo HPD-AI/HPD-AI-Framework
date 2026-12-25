@@ -21,6 +21,9 @@ internal sealed class ManualTimeProvider : TimeProvider
     /// <summary>Gets a value indicating whether timers fire; false leaves only the per-packet checks.</summary>
     public bool TimersFire { get; }
 
+    /// <summary>Gets how much later than asked every timer fires, as the timers of a real system do.</summary>
+    public TimeSpan TimerLateness { get; init; }
+
     /// <summary>Gets the number of timers created.</summary>
     public int TimersCreated { get; private set; }
 
@@ -92,7 +95,7 @@ internal sealed class ManualTimeProvider : TimeProvider
                 return true;
             }
 
-            Due = owner.elapsedTicks + dueTime.Ticks;
+            Due = owner.elapsedTicks + dueTime.Ticks + owner.TimerLateness.Ticks;
             this.period = period == Timeout.InfiniteTimeSpan ? 0 : period.Ticks;
             return true;
         }

@@ -688,8 +688,9 @@ internal sealed partial class RtpReceiveFeedback
         }
 
         due = Math.Max(due, now + 1);
-        if (due == repairDue)
+        if (due >= repairDue)
         {
+            // Never later than it is set, as in ArmLocked.
             return;
         }
 
