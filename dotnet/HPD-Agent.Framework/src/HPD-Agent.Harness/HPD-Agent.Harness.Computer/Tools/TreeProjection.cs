@@ -115,6 +115,13 @@ internal sealed class TreeProjection
             return item;
         }
 
+        if (_fold && i != _root && ClosedTab(i) is { } page)
+        {
+            item.Suffix.Add($"(not the open tab: {page} inside)");
+            Omissions.Add(new Omission("closed_tab", i, page, "a tab that is not open", r => new ObserveTree(_windowRef, Root: r)));
+            return item;
+        }
+
         // The semantic children in view (wrappers flattened when folding), keeping each one's index for paging.
         var kids = _fold ? _shape.SemanticChildren(i, c => _inView[c], Wrapper) : _shape.Children[i].Where(c => _inView[c]).ToList();
         if (_fold) Folded += CountFoldedBetween(i);
@@ -275,6 +282,25 @@ internal sealed class TreeProjection
         }
         Walk(i);
         return focused || inside == 0 ? null : inside;
+    }
+
+    /// <summary>
+    /// A tab whose page does not show while another tab of its list is open, as the number of elements in the page; null when it
+    /// is no such tab, or something in it shows or has the focus.
+    /// </summary>
+    private int? ClosedTab(int i)
+    {
+        static bool Open(ObservedNode n) => ProjectionRules.ClosedTabOpen.Any(n.States.Present.Contains);
+        if (!ProjectionRules.ClosedTabRoles.Contains(N(i).Role.Role) || Open(N(i)) || N(i).Parent is not { } list
+            || !_shape.Children[list].Any(t => ProjectionRules.ClosedTabRoles.Contains(N(t).Role.Role) && Open(N(t)))) return null;
+        var inside = 0;
+        bool Closed(int c) => _shape.Children[c].All(g =>
+        {
+            if (N(g).States.Present.Contains(State.Focused) || !ProjectionRules.ClosedTabInside.Any(N(g).States.Present.Contains)) return false;
+            if (_inView[g]) inside++;
+            return Closed(g);
+        });
+        return Closed(i) && inside > 0 ? inside : null;
     }
 
     /// <summary>An echo with nothing under it but echoes and decoration: GTK's grid nests a whole named cell in each cell. Null when it is not one.</summary>

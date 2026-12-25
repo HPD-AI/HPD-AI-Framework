@@ -95,7 +95,8 @@ public interface INativeFacts
 
 internal sealed record RoleRule(string NativeRole, string[] Subroles, NativeCondition[] When, NativeCondition[] Unless, Role Role, string? Variant, bool Unproven);
 
-internal sealed record StateRule(State State, NativeCondition[] All, NativeCondition[] Any, string[] NativeRoles, Role[] AppliesTo, string? Hook, bool Unproven);
+/// <param name="Unsaid">All holding, the element does not tell this state at all: it is unknown when the rule does not make it present.</param>
+internal sealed record StateRule(State State, NativeCondition[] All, NativeCondition[] Any, string[] NativeRoles, Role[] AppliesTo, string? Hook, bool Unproven, NativeCondition[]? Unsaid = null);
 
 /// <summary>A set_attribute step sent again every <paramref name="EveryMs"/> until its state reads back, for at most <paramref name="ForMs"/> (spec <c>repeat</c>).</summary>
 internal sealed record StepRepeat(int EveryMs, int ForMs);

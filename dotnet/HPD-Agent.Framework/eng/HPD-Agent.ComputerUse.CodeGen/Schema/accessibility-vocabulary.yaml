@@ -589,7 +589,7 @@ states:
     uia:
       - { gate: { pattern: Toggle }, property_equals: { ToggleToggleState: "On" } }
       - { gate: { pattern: SelectionItem }, property_true: SelectionItemIsSelected, applies_to: [radio], note: "a radio button reports selection, not toggle state (WinForms live run)" }
-    atspi: { state: CHECKED, note: "TOGGLE_BUTTON reports CHECKED, mapped to pressed (see pressed)" }
+    atspi: { state: CHECKED, unsaid: { applies_to_roles: [CHECK_BOX], without_interface: Action }, note: "TOGGLE_BUTTON reports CHECKED, mapped to pressed (see pressed). unsaid: a box that can not be ticked through accessibility does not say that it is ticked either, so the state is unknown and not off (LibreOffice: the lines of the border picture; ledger O222)" }
     ax:    { attribute_equals: { AXValue: 1 } }
   indeterminate:
     aliases: [mixed]
@@ -937,7 +937,7 @@ actions:
     readback: { proof: value_decreases }
   scroll:
     uia:   { route: [{ pattern: Scroll, call: Scroll }, { pattern: Scroll, call: SetScrollPercent }] }
-    atspi: { route: [{ interface: Action, call: DoAction, action_by_direction: { up: scrollUp, down: scrollDown, left: scrollLeft, right: scrollRight } }, { child_role: scrollbar, interface: Value, set_property: CurrentValue }, { interface: Component, call: ScrollTo }], note: "Chrome offers the actions on whatever scrolls; other toolkits show the scroll bar of the direction, moved by the element's visible size. Firefox has neither: the first part not wholly in view that way is brought to the opposite edge." }
+    atspi: { route: [{ interface: Action, call: DoAction, action_by_direction: { up: scrollUp, down: scrollDown, left: scrollLeft, right: scrollRight } }, { child_role: scrollbar, interface: Value, set_property: CurrentValue }, { interface: Component, call: ScrollTo }], note: "Chrome offers the actions on whatever scrolls; other toolkits show the scroll bar of the direction, moved by the element's visible size. A bar can stand beside the element's containers instead of in them, and count in units of its own: a first small move tells how many go into a pixel (LibreOffice Writer: twips; ledger O222). Firefox has neither: the first part not wholly in view that way is brought to the opposite edge." }
     ax:    { route: [{ child_role: scrollbar, set_attribute: { AXValue: "$position" } }, { child_role: scrollbar, action: AXIncrement, action_by_direction: { up: AXDecrement, down: AXIncrement, left: AXDecrement, right: AXIncrement } }, { action: AXScrollToVisible }], verify: true, note: "The bar is the area's AXVerticalScrollBar or AXHorizontalScrollBar, its value 0 to 1 over what does not fit; the content's place proves the move. A web region has no bar: a part about one page away is revealed. AXScrollDownByPage and its kin are not used: apps answer them with errors and some move the other way." }
     readback: { proof: scroll_position_changes, note: "unchanged at a boundary is a no-op, not a failure" }
   scroll_into_view:
@@ -1351,6 +1351,11 @@ projection:
     roles: [document, webarea]
     when_states: [offscreen, hidden]
     note: "Census: Firefox's first run opens its privacy notice in a background tab, 520 of 924 nodes, every one offscreen; it pushed the census page itself over the character budget. Read it with tree root=<ref>."
+  closed_tabs:   # what a tab holds while another tab of its list is the open one: a line with the count, never its controls
+    roles: [tab]
+    open_state: selected
+    inside_states: [offscreen, hidden]   # all of it; what shows although the tab is not open (a close button) keeps the tab as it is
+    note: "GTK 3 keeps the pages of a dialog inside its tabs, all built: LibreOffice's Fields dialog lists five closed pages, some 200 controls, before the open one (ledger O222). Read one with tree root=<ref>."
   echo:   # D5: a leaf that repeats its parent's name: a text leaf, or a leaf in its parent's own role
     roles: [text]
     same_role_as_parent: true
@@ -1383,7 +1388,7 @@ projection:
     other_windows: 3
     table: { rows: 40, columns: 12, above: 10 }   # cells read around the one worked on: from the top while it is near it
     picture:                  # when the answer brings a screenshot of the window too
-      after: [window_closed, point, scroll, unread, changed]
+      after: [window_closed, point, scroll, unread, unsaid, changed]   # unsaid: a control was turned over, or could not be, whose state the app does not tell
       changed_tiles: 40       # parts of 32 x 32 pixels that look different, away from every change that was told
       canvas_tiles: 1         # the same where a drawing fills much of the window
       canvas_roles: [unknown, image, group]   # with nothing in it and no words, it is such a drawing

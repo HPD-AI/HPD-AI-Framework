@@ -817,6 +817,15 @@ internal static class ActRunner
                 outcome = await host.A11y.PerformAsync(live!, new AccessibleActionRequest(action, value), deadline, CancellationToken.None).ConfigureAwait(false);
             }
             if (outcome.Refusal == RefusalCode.NeedsClick) outcome = await ClickInsteadAsync(live!, id!, action, outcome).ConfigureAwait(false);
+            // A box that can not be turned over through accessibility and does not say whether it is on.
+            if (outcome.Refusal == RefusalCode.ActionUnsupported && step is ActPress or ActToggle or ActCheck or ActUncheck
+                && await Choices.NodeAsync(host.A11y, id!, deadline, ct).ConfigureAwait(false) is { Role.Role: Role.Checkbox } untold && untold.States.Unknown.Contains(State.Checked))
+            {
+                _signs.Add(ProjectionRules.PictureSign.Unsaid);
+                return new(step is ActCheck or ActUncheck
+                    ? outcome with { Hint = "The app does not say whether this box is on, so it can not be made on or off; nothing sent. Toggle it, and see in a picture what it became." }
+                    : await ClickBoxAsync(id!, outcome).ConfigureAwait(false), ReadbackProof.None, _refs.Element(id!), id!.Window);
+            }
             // The words of a row were named: what is ticked is the row's box.
             if (outcome.Refusal == RefusalCode.ActionUnsupported && step is ActToggle or ActCheck or ActUncheck && await RowBoxAsync(id!, ct).ConfigureAwait(false) is { } box)
             {
@@ -827,6 +836,18 @@ internal static class ActRunner
             // The element itself does not say it has the keyboard: it gave it to the field in it.
             if (step is ActFocus && outcome.Effect == ActionEffect.SuspectedNoop && await FieldInAsync(id!, wait: false).ConfigureAwait(false) is { } within)
                 (outcome, id) = (outcome with { Delivery = Delivery.DeliveredVerified, Effect = ActionEffect.Confirmed, Evidence = [new("state_readback", "the field in it has the keyboard")], Hint = null }, within);
+            if (step is ActConfirm && outcome.Refusal == RefusalCode.ActionUnsupported)
+            {
+                if (await Choices.NodeAsync(host.A11y, id!, deadline, ct).ConfigureAwait(false) is { } confirmed && ActRules.ConfirmPressRoles.Contains(confirmed.Role.Role))
+                {
+                    var press = new ActPress { Target = _refs.Element(id!) };
+                    return await SemanticAsync(press, p with { Step = press, Action = AccessibleAction.Press, Query = null }, ct).ConfigureAwait(false);
+                }
+                if (host.Input is { } keyboard)
+                    return await FocusFirstAsync(live!, id!, route).ConfigureAwait(false)
+                        ?? new(await keyboard.SendAsync(new KeyChordInput([], Key.Enter) { Field = id }, id!.Window, host.Settings.Allowed, deadline, CancellationToken.None).ConfigureAwait(false),
+                            ReadbackProof.None, _refs.Element(id!), id!.Window);
+            }
             // What the element has no accessibility action for, done as a person does it.
             if (outcome.Refusal == RefusalCode.ActionUnsupported && host.Input is { } input)
             {
@@ -1792,6 +1813,36 @@ internal static class ActRunner
             if (await FocusFirstAsync(live, id, refused.Route).ConfigureAwait(false) is { } unfocused) return unfocused.Outcome;
             if (await Choices.NodeAsync(host.A11y, id, deadline, CancellationToken.None).ConfigureAwait(false) is not { } node || !node.States.Present.Contains(State.Focused)) return null;
             return await host.Input.SendAsync(new KeyChordInput([], Key.Space) { Field = id }, id.Window, host.Settings.Allowed, deadline, CancellationToken.None).ConfigureAwait(false);
+        }
+
+        /// <summary>
+        /// Turns over a box that has no action and no state with a click (physical-vocabulary.yaml <c>act.crossed_boxes</c>). The
+        /// box that then has the focus is the one that was hit.
+        /// </summary>
+        private async Task<Outcome> ClickBoxAsync(ElementIdentity id, Outcome refused)
+        {
+            refused = refused with { Hint = "The app offers no way to turn this box over, and its place is not certain. Click it in a picture." };
+            if (host.Input is null || host.Capture is null) return refused;
+            async Task<(ObservedNode Box, List<ObservedNode> Group, ObservedNode Around)?> LookAsync()
+            {
+                var nodes = (await host.A11y.ReadTreeAsync(id.Window, new TreeQuery(), deadline, CancellationToken.None).ConfigureAwait(false)).Nodes;
+                return nodes.FirstOrDefault(n => n.Identity.Key == id.Key) is { Parent: { } parent } box
+                    ? (box, nodes.Where(n => n.Parent == parent && n.Role.Role == box.Role.Role && n.Bounds.IsKnown).ToList(), nodes[parent]) : null;
+            }
+            if (await LookAsync().ConfigureAwait(false) is not ({ } box, { } group, { } around) || !Shown(box) || !around.Bounds.IsKnown
+                || CrossedBoxes.PointIn(box.Bounds.Value, [.. group.Where(n => n.Identity.Key != id.Key).Select(n => n.Bounds.Value)], around.Bounds.Value) is not var (x, y)
+                || await OnCaptureAsync(x, y, null, ShootAsync(id.Window)).ConfigureAwait(false) is not { } point) return refused;
+            if (await ArriveAsync(id.Window).ConfigureAwait(false)) return await ClickBoxAsync(id, refused).ConfigureAwait(false);
+            var clicked = await host.Input.SendAsync(new ClickInput(point), id.Window, host.Settings.Allowed, deadline, CancellationToken.None).ConfigureAwait(false);
+            if (clicked.Delivery == Delivery.NotDelivered || clicked.Effect == ActionEffect.Refused) return clicked;
+            _touched.Add(id.Window);
+            clicked = clicked with { Route = $"{refused.Route}:{clicked.Route}", Hint = "The app does not say what this box became: see it in a picture." };
+            ObservedNode? hit = null;
+            var tries = 0;
+            for (var until = DateTimeOffset.UtcNow + Readback.Window; hit?.Identity.Key != id.Key && DateTimeOffset.UtcNow < until && !deadline.Expired; await Task.Delay(Readback.Pause(tries++), CancellationToken.None).ConfigureAwait(false))
+                hit = (await LookAsync().ConfigureAwait(false))?.Group.FirstOrDefault(n => n.States.Present.Contains(State.Focused));
+            return hit is null || hit.Identity.Key == id.Key ? clicked
+                : clicked with { Effect = ActionEffect.Partial, Evidence = [new("focus", $"the click went to {_refs.Element(hit.Identity)} \"{hit.Name.ValueOr("")}\"")], Hint = $"{_refs.Element(hit.Identity)} may have been turned over instead: see it in a picture." };
         }
 
         /// <summary>The ref of the one box in the row this element is a part of; null when there is none, or several.</summary>

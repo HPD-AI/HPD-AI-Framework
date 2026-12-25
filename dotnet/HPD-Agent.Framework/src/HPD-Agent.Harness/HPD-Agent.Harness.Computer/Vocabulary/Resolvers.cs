@@ -137,6 +137,7 @@ public static class StateResolver
                 }
                 if (!anyTrue) { if (anyUnknown) sawUnknown = true; else failed = true; }
             }
+            if (failed && rule.Unsaid is { } untold && Array.TrueForAll(untold, c => Condition.Evaluate(c, facts).IsTrue())) (failed, sawUnknown) = (false, true);
             if (failed) continue;
             if (sawUnknown) (unknown ??= []).Add(rule.State);
             else (present ??= []).Add(rule.State);

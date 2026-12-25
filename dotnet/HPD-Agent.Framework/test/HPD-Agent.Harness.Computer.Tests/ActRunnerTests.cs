@@ -1117,6 +1117,73 @@ public sealed class ActRunnerTests
     }
 
     [Theory]
+    [InlineData("e2", "n2:press", null)]
+    [InlineData("e3", null, "keys:enter@n3")]
+    public async Task Confirm_without_a_confirm_action_presses_a_button_and_sends_enter_to_anything_else(string target, string? performed, string? sent)
+    {
+        var (desk, host) = await StartAsync();
+        var r = await Run(host, null, "w1", new ActConfirm { Target = target });
+        r.Ok.Should().BeTrue(r.Error?.Message);
+        if (performed is not null) desk.Performed.Should().Contain(performed);
+        desk.Sent.Should().Equal(sent is null ? [] : new[] { sent });
+    }
+
+    /// <summary>The four lines around a square: boxes without an action or a state, drawn in the middle of a wider picture and said to be at its corner.</summary>
+    private static void Lines(Desk desk, int hit)
+    {
+        (string Name, Rect At)[] lines = [("Left", new(5, 5, 20, 110)), ("Right", new(95, 5, 20, 110)), ("Top", new(5, 5, 110, 20)), ("Bottom", new(5, 95, 110, 20))];
+        desk.Nodes.Add(Desk.Node(4, 0, 1, Role.Group, "Lines") with { Bounds = Evidence<Rect>.Known(new Rect(0, 0, 200, 120)) });
+        void Show(int focused)
+        {
+            for (var i = 0; i < lines.Length; i++)
+                desk.Nodes[5 + i] = Desk.Node(5 + i, 4, 2, Role.Checkbox, lines[i].Name) with
+                {
+                    Bounds = Evidence<Rect>.Known(lines[i].At),
+                    States = new(i == focused ? new HashSet<State> { State.Focused } : [], new HashSet<State> { State.Checked }, new HashSet<State>()),
+                };
+        }
+        desk.Nodes.AddRange(Enumerable.Range(5, 4).Select(i => Desk.Node(i, 4, 2, Role.Checkbox, "")));
+        Show(-1);
+        foreach (var id in new[] { "n6", "n7", "n8", "n9" }) foreach (var a in new[] { "toggle", "check", "press" }) desk.Refuses.Add($"{id}:{a}");
+        desk.OnClick = () => Show(hit);
+    }
+
+    [Theory]
+    [InlineData(1, true)]
+    [InlineData(0, false)]
+    public async Task A_box_without_an_action_or_a_state_is_clicked_where_it_is_drawn_and_the_one_that_was_hit_is_told(int hit, bool ok)
+    {
+        var (desk, host) = await StartAsync(d => Lines(d, hit));
+        host = host with { Capture = new Ledgered { Image = new Rect(0, 0, 400, 200) } };
+        var r = await Run(host, null, "w1", new ActToggle { Target = "e7" });
+        r.Ok.Should().Be(ok, r.Error?.Message);
+        desk.Sent.Where(s => s.StartsWith("click", StringComparison.Ordinal)).Should().ContainSingle().Which.Should().StartWith("click:72.25,29.75/", "40 pixels further than it says, in a picture of half the size");
+        desk.Performed.Should().NotContain(p => p.EndsWith(":focus"), "the picture turns a line on when it gets the keyboard");
+        r.Steps[0].Effect.Should().Be(ok ? "unverifiable" : "partial");
+        if (!ok) (r.Steps[0].Error!.Message + r.Steps[0].Error!.Hint).Should().Contain("e6");
+    }
+
+    [Fact]
+    public void A_line_is_clicked_where_no_other_one_crosses_it()
+    {
+        Rect picture = new(0, 0, 120, 120), across = new(5, 50, 110, 20), down = new(50, 5, 20, 110), whole = new(5, 5, 110, 110);
+        CrossedBoxes.PointIn(across, [down], picture)!.Value.Should().Match<(double X, double Y)>(p => p.Y == 60 && (p.X < 44 || p.X > 76));
+        CrossedBoxes.PointIn(across, [down, whole], picture).Should().NotBeNull("a diagonal's place is the whole square");
+        CrossedBoxes.PointIn(whole, [whole], picture).Should().BeNull("two diagonals say the same place");
+        CrossedBoxes.PointIn(new Rect(10, 10, 20, 20), [new Rect(10, 40, 20, 20)], new Rect(0, 0, 500, 500)).Should().Be((20.0, 20.0), "boxes in a column are where they say");
+    }
+
+    [Fact]
+    public async Task A_box_that_does_not_say_whether_it_is_on_is_not_checked()
+    {
+        var (desk, host) = await StartAsync(d => Lines(d, 1));
+        var r = await Run(host, null, "w1", new ActCheck { Target = "e7" });
+        (r.Ok, r.InputEmitted, r.Steps[0].Error!.Code).Should().Be((false, false, "action_unsupported"));
+        (r.Steps[0].Error!.Message + r.Steps[0].Error!.Hint).Should().Contain("Toggle it");
+        desk.Sent.Should().BeEmpty();
+    }
+
+    [Theory]
     [InlineData(2, 2, true)]
     [InlineData(2, 3, false)]
     [InlineData(1, 2, false)]

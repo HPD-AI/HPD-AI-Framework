@@ -1,4 +1,4 @@
-w1 "HPD A11y Fixture"  walked 45 (complete)  shown 34  folded 3  omitted 7 in 2 places
+w1 "HPD A11y Fixture"  walked 45 (complete)  shown 33  folded 3  omitted 8 in 3 places
 e1 window "HPD A11y Fixture"
   e2 menubar
     e3 menu "File" (closed: 4 items)
@@ -29,7 +29,6 @@ e1 window "HPD A11y Fixture"
   e28 tablist "Fixture tabs"
     e29 tab "Tab one" [selected]
       e30 text "First page"
-    e31 tab "Tab two"
-      e32 text "Second page" [offscreen]
-  e33 text "Fixture static text"
-  e34 text "Fixture status: ready"
+    e31 tab "Tab two" (not the open tab: 1 inside)
+  e32 text "Fixture static text"
+  e33 text "Fixture status: ready"

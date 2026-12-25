@@ -32,6 +32,16 @@ public class ResolverTests
     }
 
     [Fact]
+    public void A_box_without_an_action_does_not_say_whether_it_is_on()
+    {
+        StateResolution Of(string role, params string[] has) => StateResolver.Resolve(AccessibilityPlatform.Atspi, role == "RADIO_BUTTON" ? Role.Radio : Role.Checkbox, new FakeFacts(role).With(has));
+        Of("CHECK_BOX").Unknown.Should().Contain(State.Checked);
+        Of("CHECK_BOX", "Action").Unknown.Should().NotContain(State.Checked);
+        Of("CHECK_BOX", "CHECKED").Present.Should().Contain(State.Checked);
+        Of("RADIO_BUTTON").Unknown.Should().NotContain(State.Checked);
+    }
+
+    [Fact]
     public void A_tab_that_cannot_be_selected_is_selected_when_it_is_the_focused_one()
     {
         StateResolver.Resolve(AccessibilityPlatform.Atspi, Role.Tab, new FakeFacts("PAGE_TAB").With("FOCUSED")).Present.Should().Contain(State.Selected);

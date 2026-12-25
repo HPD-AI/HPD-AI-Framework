@@ -327,6 +327,32 @@ public sealed class ComputerObserveTests
             .Tree!.Outline.Should().NotContain("Status", "static text is not a control");
     }
 
+    [Theory]
+    [InlineData(null, false)]
+    [InlineData(State.Focused, true)] // the keyboard is in the page
+    [InlineData(State.Selected, true)] // no tab is told to be closed when this one is open too
+    public async Task What_a_tab_that_is_not_open_holds_is_one_line(State? also, bool shown)
+    {
+        var (a11y, state) = (new Desk(), new ObserveState());
+        a11y.Nodes.AddRange([
+            Desk.Node(5, 0, 1, Role.TabList, "Pages"),
+            Desk.Node(6, 5, 2, Role.Tab, "Font", present: also == State.Selected ? [State.Selected] : []),
+            Desk.Node(7, 6, 3, Role.Button, "Bold", present: also == State.Focused ? [State.Offscreen, State.Focused] : [State.Offscreen]),
+            Desk.Node(8, 6, 3, Role.Button, "Italic", present: [State.Offscreen]),
+            Desk.Node(9, 5, 2, Role.Tab, "Borders", present: [State.Selected]),
+            Desk.Node(10, 9, 3, Role.Button, "Left line"),
+            Desk.Node(11, 5, 2, Role.Tab, "Web page"),
+            Desk.Node(12, 11, 3, Role.Button, "Close"),
+        ]);
+        await ComputerObserver.RunAsync(a11y, state, new ObserveWindows(), Options, default);
+        var tree = (await ComputerObserver.RunAsync(a11y, state, new ObserveTree("w1"), Options, default)).Tree!;
+
+        tree.Outline.Should().Contain("Left line").And.Contain("Close", "a button that shows on a closed tab stays");
+        if (shown) { tree.Outline.Should().Contain("Italic"); return; }
+        tree.Outline.Should().NotContain("Italic").And.Contain("not the open tab: 2 inside");
+        tree.Omissions.Should().ContainSingle(o => o.Kind == "closed_tab").Which.Count.Should().Be(2);
+    }
+
     [Fact]
     public async Task Over_its_budget_the_outline_trims_the_lowest_priority_runs_and_says_how_to_see_them()
     {

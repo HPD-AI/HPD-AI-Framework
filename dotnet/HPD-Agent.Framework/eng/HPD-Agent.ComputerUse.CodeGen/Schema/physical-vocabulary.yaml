@@ -729,6 +729,12 @@ act:
     toolkits: { gtk: [toggle] }
     native_roles: [TABLE_CELL]
     note: "GTK 3 answers yes to toggle on a box in a list and opens the row instead (row-activated); the box stays as it was. Space ticks the box of the focused cell, in a plain list and in LibreOffice (live probes, ledger O211). A click has no sure place: LibreOffice reports such a cell with no width."
+  crossed_boxes:   # boxes that cross each other are lines of a picture, drawn in the middle of what holds them: one is clicked there, where no other crosses it
+    clear: 6   # pixels between the click and the next line
+    note: "LibreOffice's border picture (table, cell and paragraph borders): boxes without an action or a state, whose places are told from the picture's corner although they are drawn in its middle, 31 pixels further. The keyboard is no way in: the picture turns its first line on when it gets the keyboard (Tab too), and says so nowhere. After a click the box that was hit has the focus, which proves which one it was (live probes, ledger O222). check and uncheck are refused there: what it turned to can only be seen."
+  confirm_instead:   # confirm where the system has no such action
+    press_roles: [button, menubutton, menuitem, link]   # pressed; any other element gets the keyboard and enter
+    note: "Only macOS has a confirm action. A dialog's OK was confirmed in two of three runs of one task and refused each time (ledger O221)."
   press_unseen:   # controls that do one thing when clicked: a click on one that shows nowhere (a toolbar too narrow for it) runs its press instead
     roles: [button, menubutton, link, menuitem, tab, checkbox, radio, switch]
     note: "Only one plain left click on the control itself; words in it, a double click, other buttons and held keys need a place. LibreOffice Impress: the arrow beside Font Color has no position while the toolbar is cut off, and its press opens the colours all the same (O198)."

@@ -100,6 +100,10 @@ internal sealed partial class Generator
         b.AppendLine("    /// <summary>Whether this toolkit does something else than the named action says on such a control.</summary>");
         b.AppendLine("    public static bool SpacesInstead(string toolkit, string action) => (toolkit.ToLowerInvariant(), action.ToLowerInvariant()) is");
         b.Append("        ").Append(string.Join(" or ", space.Map("toolkits")!.Entries().SelectMany(t => Yaml.Strings(t.Value).Select(a => $"(\"{t.Key.ToLowerInvariant()}\", \"{a.ToLowerInvariant()}\")")))).AppendLine(";\n");
+        b.AppendLine("    /// <summary>Pixels between a click on one of several boxes that cross each other and the next one.</summary>");
+        b.Append("    public const int CrossedBoxClear = ").Append(Int(act.Map("crossed_boxes")!, "clear")).AppendLine(";");
+        b.AppendLine("    /// <summary>What is pressed when it is to be confirmed; anything else is given enter.</summary>");
+        b.Append("    public static readonly Role[] ConfirmPressRoles = ").Append(Roles("confirm_instead", "press_roles")).AppendLine(";\n");
         b.AppendLine("    /// <summary>Controls that are pressed when they are clicked but show nowhere.</summary>");
         b.Append("    public static readonly Role[] PressUnseenRoles = ").Append(Roles("press_unseen", "roles")).AppendLine(";");
         var range = act.Map("select_range")!;

@@ -167,7 +167,7 @@ internal sealed partial class Generator(string schemaDir, string header)
             foreach (var (state, v) in states)
             foreach (var src in v.Get(os) is YamlSequenceNode rows ? rows.Children.OfType<YamlMappingNode>() : v.Get(os) is YamlMappingNode one ? [one] : [])
             {
-                var all = new List<string>(); var any = new List<string>(); var natives = new List<string>(); var hooks = new List<string>();
+                var all = new List<string>(); var any = new List<string>(); var natives = new List<string>(); var hooks = new List<string>(); var unsaid = new List<string>();
                 foreach (var (k, val) in src.Entries())
                 {
                     switch (k)
@@ -188,6 +188,12 @@ internal sealed partial class Generator(string schemaDir, string header)
                         case "not_settable": all.Add(Cond("AttributeSettable", Scalar(val), null, true)); break;
                         case "listed": all.Add(Cond("AttributeListed", Scalar(val))); break;
                         case "settable": all.Add(Cond("AttributeSettable", Scalar(val))); break;
+                        // Known not to be told: every one of these holding makes the state unknown, not absent.
+                        case "unsaid":
+                            unsaid.AddRange(Yaml.Strings(val.Get("applies_to_roles")).Select(r => Cond("NativeRole", r)));
+                            unsaid.AddRange(Yaml.Strings(val.Get("without_interface")).Select(n => Cond("Interface", n, null, true)));
+                            if (unsaid.Count != 2) throw new InvalidOperationException($"states.{state}.{os}.unsaid: needs one native role and one interface.");
+                            break;
                         case "computed": case "also": hooks.Add(Scalar(val)); break;
                     }
                 }
@@ -201,7 +207,8 @@ internal sealed partial class Generator(string schemaDir, string header)
                 var appliesTo = (rowRoles.Count > 0 ? rowRoles : stateRoles).Select(r => "Role." + Pascal(r));
                 b.Append("        new(State.").Append(Pascal(state)).Append(", ").Append(CondArr(all)).Append(", ").Append(CondArr(any)).Append(", ")
                  .Append(Arr(natives)).Append(", [").Append(string.Join(", ", appliesTo)).Append("], ")
-                 .Append(hooks.Count > 0 ? Q(string.Join("; ", hooks)) : "null").Append(", ").Append(src.Flag("verify") ? "true" : "false").AppendLine("),");
+                 .Append(hooks.Count > 0 ? Q(string.Join("; ", hooks)) : "null").Append(", ").Append(src.Flag("verify") ? "true" : "false")
+                 .Append(unsaid.Count > 0 ? $", Unsaid: {CondArr(unsaid)}" : "").AppendLine("),");
             }
             b.AppendLine("    ];\n");
         }

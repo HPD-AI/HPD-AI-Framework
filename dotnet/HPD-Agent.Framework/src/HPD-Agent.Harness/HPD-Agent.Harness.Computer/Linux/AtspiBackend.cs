@@ -683,7 +683,7 @@ public sealed partial class AtspiBackend : IAccessibilityBackend, IAccessibility
         {
             // A step on a child must never run on the element itself: here, scrolling through the scroll bar.
             if (bar is null) return null;
-            var moved = Math.Clamp(bar.Value + bar.Page, bar.Minimum, bar.Maximum);
+            var moved = Math.Clamp(bar.Value + (bar.Measured ? await PageAsync(el.Facts, bar, d, ct).ConfigureAwait(false) : bar.Page), bar.Minimum, bar.Maximum);
             return (await ActuateAsync(bar.Bus, async (c, bus) => { await new AtspiValue(c, bus, bar.Path).SetCurrentValueAsync(moved).ConfigureAwait(false); return true; }, d, ct).ConfigureAwait(false),
                 $"scrollbar.CurrentValue={moved.ToString(CultureInfo.InvariantCulture)}");
         }
@@ -864,8 +864,9 @@ public sealed partial class AtspiBackend : IAccessibilityBackend, IAccessibility
         return null;
     }
 
-    /// <summary>The scroll bar that moves an element in one direction. <paramref name="Page"/> is signed: what one page adds to the value.</summary>
-    private sealed record ScrollBar(string Bus, ObjectPath Path, double Value, double Minimum, double Maximum, double Page);
+    /// <summary>The scroll bar that moves an element in one direction. <paramref name="Page"/> is signed: what one page adds to the value.
+    /// <paramref name="Measured"/>: the bar may count in other units than pixels, so what a first move does is measured.</summary>
+    private sealed record ScrollBar(string Bus, ObjectPath Path, double Value, double Minimum, double Maximum, double Page, bool Vertical, bool Measured = false);
 
     /// <summary>
     /// The scroll bar of a direction: under the element or the nearest container around it (a GTK list scrolls through the
@@ -884,7 +885,39 @@ public sealed partial class AtspiBackend : IAccessibilityBackend, IAccessibility
             if (!parent.IsKnown || parent.Value.Item2.ToString() == NullPath) return null;
             (bus, path) = parent.Value;
         }
-        return null;
+        return el.Facts.Bounds.IsKnown ? await BesideAsync(el.Facts.Bounds.Value).ConfigureAwait(false) : null;
+
+        // A bar that runs along the element, in containers of its own as thin as it is (LibreOffice Writer: a scroll pane beside the document's).
+        async Task<ScrollBar?> BesideAsync(Rect view)
+        {
+            const int Thin = 40, Deep = 5;
+            (bus, path) = (el.Facts.Bus, el.Facts.Path);
+            for (var up = 0; up < 5; up++)
+            {
+                var parent = await AtspiCall.Run(new Accessible(_a11y, bus, path).GetParentAsync, d, ct).ConfigureAwait(false);
+                if (!parent.IsKnown || parent.Value.Item2.ToString() == NullPath) return null;
+                (bus, path) = parent.Value;
+                if (await AlongAsync(bus, path, 0).ConfigureAwait(false) is { } found) return found;
+            }
+            return null;
+
+            async Task<ScrollBar?> AlongAsync(string b, ObjectPath p, int depth)
+            {
+                var children = await AtspiCall.Run(new Accessible(_a11y, b, p).GetChildrenAsync, d, ct).ConfigureAwait(false);
+                if (children is not { IsKnown: true, Value.Length: <= 16 }) return null;
+                foreach (var (cb, cp) in children.Value!)
+                {
+                    var at = await AtspiCall.Run(() => new Component(_a11y, cb, cp).GetExtentsAsync(0), d, ct).ConfigureAwait(false);
+                    if (!at.IsKnown) continue;
+                    var (x, y, w, h) = at.Value;
+                    if (vertical ? w is < 1 or > Thin || Math.Min(y + h, view.Y + view.Height) - Math.Max(y, view.Y) < view.Height / 2 || x + w < view.X || x > view.X + view.Width + Thin
+                        : h is < 1 or > Thin || Math.Min(x + w, view.X + view.Width) - Math.Max(x, view.X) < view.Width / 2 || y + h < view.Y || y > view.Y + view.Height + Thin) continue;
+                    if (await BarAsync(cb, cp).ConfigureAwait(false) is { } bar) return bar with { Measured = true };
+                    if (depth < Deep && await AlongAsync(cb, cp, depth + 1).ConfigureAwait(false) is { } deeper) return deeper;
+                }
+                return null;
+            }
+        }
 
         async Task<ScrollBar?> UnderAsync(string b, ObjectPath p, int depth)
         {
@@ -901,21 +934,57 @@ public sealed partial class AtspiBackend : IAccessibilityBackend, IAccessibility
                     if (depth == 0 && await UnderAsync(cb, cp, 1).ConfigureAwait(false) is { } deeper) return deeper;
                     continue;
                 }
-                var f = await AtspiNodeFacts.ReadAsync(_places, cb, cp, null, d, ct).ConfigureAwait(false);
-                if (!f.Implements("Value") || !f.Bounds.IsKnown) continue;
-                // Qt gives its bars no orientation state: their shape tells.
-                var upright = f.Has("VERTICAL") || !f.Has("HORIZONTAL") && f.Bounds.Value.Height >= f.Bounds.Value.Width;
-                if (upright != vertical) continue;
-                var v = new AtspiValue(_a11y, cb, cp);
-                var now = await AtspiCall.Run(v.GetCurrentValueAsync, d, ct).ConfigureAwait(false);
-                var min = await AtspiCall.Run(v.GetMinimumValueAsync, d, ct).ConfigureAwait(false);
-                var max = await AtspiCall.Run(v.GetMaximumValueAsync, d, ct).ConfigureAwait(false);
-                if (!now.IsKnown || !min.IsKnown || !max.IsKnown || max.Value <= min.Value) continue;
-                var page = Math.Max(1, (vertical ? f.Bounds.Value.Height : f.Bounds.Value.Width) * 0.9);
-                return new(cb, cp, now.Value, min.Value, max.Value, direction is "down" or "right" ? page : -page);
+                if (await BarAsync(cb, cp).ConfigureAwait(false) is { } bar) return bar;
             }
             return null;
         }
+
+        async Task<ScrollBar?> BarAsync(string cb, ObjectPath cp)
+        {
+            var f = await AtspiNodeFacts.ReadAsync(_places, cb, cp, null, d, ct).ConfigureAwait(false);
+            if (f.NativeRole != "SCROLL_BAR" || !f.Implements("Value") || !f.Bounds.IsKnown) return null;
+            // Qt gives its bars no orientation state: their shape tells.
+            var upright = f.Has("VERTICAL") || !f.Has("HORIZONTAL") && f.Bounds.Value.Height >= f.Bounds.Value.Width;
+            if (upright != vertical) return null;
+            var v = new AtspiValue(_a11y, cb, cp);
+            var now = await AtspiCall.Run(v.GetCurrentValueAsync, d, ct).ConfigureAwait(false);
+            var min = await AtspiCall.Run(v.GetMinimumValueAsync, d, ct).ConfigureAwait(false);
+            var max = await AtspiCall.Run(v.GetMaximumValueAsync, d, ct).ConfigureAwait(false);
+            if (!now.IsKnown || !min.IsKnown || !max.IsKnown || max.Value <= min.Value) return null;
+            var page = Math.Max(1, (vertical ? f.Bounds.Value.Height : f.Bounds.Value.Width) * 0.9);
+            return new(cb, cp, now.Value, min.Value, max.Value, direction is "down" or "right" ? page : -page, vertical);
+        }
+    }
+
+    /// <summary>
+    /// What a page adds to the value of a bar that may not count in pixels: it is moved by as many units as a page has pixels, and
+    /// how far a part that is in view went says what a unit is. As many as a page has pixels when nothing tells.
+    /// </summary>
+    private async Task<double> PageAsync(AtspiNodeFacts f, ScrollBar bar, Deadline d, CancellationToken ct)
+    {
+        if (!f.Bounds.IsKnown) return bar.Page;
+        var view = f.Bounds.Value;
+        var children = await AtspiCall.Run(new Accessible(_a11y, f.Bus, f.Path).GetChildrenAsync, d, ct).ConfigureAwait(false);
+        if (children is not { IsKnown: true, Value.Length: > 0 and <= 1000 }) return bar.Page;
+        async Task<int?> PlaceAsync((string Bus, ObjectPath Path) part) =>
+            await AtspiCall.Run(() => new Component(_a11y, part.Bus, part.Path).GetExtentsAsync(0), d, ct).ConfigureAwait(false) is { IsKnown: true, Value: var e } && e.Item3 > 1 && e.Item4 > 1
+                && (bar.Vertical ? e.Item2 < view.Y + view.Height && e.Item2 + e.Item4 > view.Y : e.Item1 < view.X + view.Width && e.Item1 + e.Item3 > view.X) ? bar.Vertical ? e.Item2 : e.Item1 : null;
+        // The part that stays in view longest: the last one going on, the first one going back.
+        foreach (var part in bar.Page > 0 ? children.Value!.Reverse() : children.Value!)
+        {
+            if (await PlaceAsync(part).ConfigureAwait(false) is not { } before) continue;
+            var step = Math.Clamp(bar.Value + bar.Page, bar.Minimum, bar.Maximum) - bar.Value;
+            _ = await ActuateAsync(bar.Bus, async (c, bus) => { await new AtspiValue(c, bus, bar.Path).SetCurrentValueAsync(bar.Value + step).ConfigureAwait(false); return true; }, d, ct).ConfigureAwait(false);
+            for (var tries = 0; tries < 5; tries++)
+            {
+                // Out of view: it went as far as a page, or further.
+                if (await PlaceAsync(part).ConfigureAwait(false) is not { } after) return bar.Page;
+                if (after != before) return Math.Abs(step / (after - before)) is > 1.5 and var units ? bar.Page * units : bar.Page;
+                await Task.Delay(Readback.Pause(tries), ct).ConfigureAwait(false);
+            }
+            return bar.Page;
+        }
+        return bar.Page;
     }
 
     /// <summary>Where an element is scrolled to: its scroll bar's value, else where its first child stands.</summary>

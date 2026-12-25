@@ -116,6 +116,10 @@ internal sealed partial class Generator
         b.AppendLine("    /// <summary>A document out of view outside the focused path is one line (a background tab).</summary>");
         b.Append("    public static readonly Role[] HiddenDocumentRoles = ").Append(Roles(hidden.Get("roles"), "hidden_documents.roles")).AppendLine(";");
         b.Append("    public static readonly State[] HiddenDocumentStates = ").Append(States(hidden.Get("when_states"), "hidden_documents.when_states")).AppendLine(";\n");
+        var tabs = p.Map("closed_tabs") ?? throw new InvalidOperationException("projection.closed_tabs is required");
+        b.AppendLine("    /// <summary>What such an element holds, all of it in one of these states, is one line while another beside it is the open one.</summary>");
+        b.Append("    public static readonly Role[] ClosedTabRoles = ").Append(Roles(tabs.Get("roles"), "closed_tabs.roles")).AppendLine(";");
+        b.Append("    public static readonly State[] ClosedTabInside = ").Append(States(tabs.Get("inside_states"), "closed_tabs.inside_states")).Append(", ClosedTabOpen = ").Append(States(tabs.Get("open_state"), "closed_tabs.open_state")).AppendLine(";\n");
         b.Append("    public static readonly Role[] EchoRoles = ").Append(Roles(p.Map("echo")!.Get("roles"), "echo.roles")).AppendLine(";");
         b.AppendLine("    /// <summary>A leaf in its parent's own role repeating the parent's name is an echo too.</summary>");
         b.Append("    public const bool EchoSameRoleAsParent = ").Append(p.Map("echo")!.Flag("same_role_as_parent") ? "true" : "false").AppendLine(";\n");
@@ -162,7 +166,7 @@ internal sealed partial class Generator
         return b.ToString();
     }
 
-    private static readonly string[] PictureSigns = ["window_closed", "point", "scroll", "unread", "changed", "window_opened"];
+    private static readonly string[] PictureSigns = ["window_closed", "point", "scroll", "unread", "unsaid", "changed", "window_opened"];
 
     /// <summary>projection <c>automatic_view</c>: what an action's answer shows without being asked.</summary>
     private static void AutomaticView(StringBuilder b, YamlMappingNode auto, Func<YamlNode?, string, string> roles, Func<YamlMappingNode, string, string, int> num)
