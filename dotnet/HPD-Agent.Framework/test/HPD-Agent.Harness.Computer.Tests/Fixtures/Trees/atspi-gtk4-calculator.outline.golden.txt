@@ -1,4 +1,4 @@
-w1 "Calculator"  walked 98 (complete)  shown 37  folded 36  omitted 25 in 25 places
+w1 "Calculator"  walked 98 (complete)  shown 35  folded 33  omitted 27 in 26 places
 e1 window "Calculator"
   e2 listbox
   e3 textbox [focused, haspopup]
@@ -30,9 +30,7 @@ e1 window "Calculator"
   e29 button "Undo" [disabled]
     e30 text "Undo"
   e31 menubutton "Basic" [haspopup]
-    e32 button "Basic"
-  e33 menubutton "Main Menu" [haspopup]
-    e34 button "Main Menu"
-  e35 button "Minimize"
-  e36 button "Maximize"
-  e37 button "Close"
+  e32 menubutton "Main Menu" [haspopup]
+  e33 button "Minimize"
+  e34 button "Maximize"
+  e35 button "Close"

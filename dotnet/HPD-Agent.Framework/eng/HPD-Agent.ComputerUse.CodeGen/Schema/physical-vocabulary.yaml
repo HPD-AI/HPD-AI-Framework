@@ -716,8 +716,12 @@ commit:
 act:
   focus_click:   # keys for a field whose app does not show that it has the keyboard: click the field, as a person would
     roles: [textbox, spinbutton]   # a click only places the caret there; it would press or toggle anything else
+    selected_roles: [cell, listitem, treeitem]   # an item that is selected already: a click on it only brings the keyboard
     within_ms: 2000   # how long the app has to take the claim back; a busy one needs more than a moment
     note: "Evince: every form box says it is focused until one is clicked, then none does; text sent on that claim scrolled the page (O148)."
+  selected_item:   # keys without a target, right after a step that selected an item: they are for that item
+    when: "The keyboard is in the same window and neither in the item nor in what holds it, and no other item beside it is selected. The item is then given the keyboard, by focus or by focus_click. Where that fails the keys go where the keyboard is, and the result says so."
+    note: "GTK 4 takes a selection through accessibility and leaves the keyboard where it was, and has no way to give it: in Files the rename key after a select went nowhere, in silence (O224)."
   focus_moving:   # keys or text without a target, right after a step that sent input: nothing may say it is focused while the app hands the keyboard over
     within_ms: 1000
     note: "LibreOffice's find bar: after ctrl+f no element says FOCUSED until the bar is built, so typing in the same call was refused (O197)."
@@ -732,6 +736,17 @@ act:
   crossed_boxes:   # boxes that cross each other are lines of a picture, drawn in the middle of what holds them: one is clicked there, where no other crosses it
     clear: 6   # pixels between the click and the next line
     note: "LibreOffice's border picture (table, cell and paragraph borders): boxes without an action or a state, whose places are told from the picture's corner although they are drawn in its middle, 31 pixels further. The keyboard is no way in: the picture turns its first line on when it gets the keyboard (Tab too), and says so nowhere. After a click the box that was hit has the focus, which proves which one it was (live probes, ledger O222). check and uncheck are refused there: what it turned to can only be seen."
+  show_menu_instead:   # an element whose app offers no action for its menu
+    press_roles: [menubutton]   # its menu is what a press opens; any other element gets a right click
+    menu_depth: 30   # a menu that opened inside the window, not as one of its own: how deep under it its items sit (GTK 4: 13)
+    note: "GTK 4 has no menu action at all; its menus are part of the window's own tree (O224)."
+  text_keys:   # the caret or a selection in a text whose app refuses both through accessibility and does say where they are
+    max_keys: 1000   # arrows it may take to get there
+    rules:
+      - "Up and down by the number of line ends between, then left and right by the characters between. After each move the caret is read, and the next one starts from what it says: a wrapped line takes several."
+      - "A move that comes no nearer ends it: the step is partial, says where the caret is, and stops the batch."
+      - "A selection goes from its start to its end with Shift held. What was selected before is given up first."
+    note: "GTK 4.14 answers NotSupported to SetCaretOffset, SetSelection and every letter's place, and reports caret and selection truly (O224)."
   confirm_instead:   # confirm where the system has no such action
     press_roles: [button, menubutton, menuitem, link]   # pressed; any other element gets the keyboard and enter
     note: "Only macOS has a confirm action. A dialog's OK was confirmed in two of three runs of one task and refused each time (ledger O221)."

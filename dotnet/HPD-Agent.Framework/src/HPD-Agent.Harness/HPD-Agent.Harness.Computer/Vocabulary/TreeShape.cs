@@ -103,14 +103,20 @@ internal sealed class TreeShape
     public bool IsEcho(int c, int parent)
     {
         var n = Nodes[c];
-        var role = ProjectionRules.EchoRoles.Contains(n.Role.Role) || (ProjectionRules.EchoSameRoleAsParent && n.Role.Role == Nodes[parent].Role.Role);
-        return role && n.Name.IsKnown && Nodes[parent].Name.IsKnown
-               && Normal(n.Name.Value) is { Length: > 0 } a && a == Normal(Nodes[parent].Name.Value)
-               && n.States.Present.Count == 0 && n.States.Unknown.Count == 0 && OnlyUbiquitousActions(c);
+        if (n.States.Present.Count > 0 || !SameName(c, parent)) return false;
+        return IsButtonOf(c, parent) || ((ProjectionRules.EchoRoles.Contains(n.Role.Role) || SameRole(c, parent)) && n.States.Unknown.Count == 0 && OnlyUbiquitousActions(c));
     }
 
-    /// <summary>An element in its parent's own role that only repeats it: a search that finds the parent does not find it too.</summary>
-    public bool Repeats(int c) => Nodes[c].Parent is { } p && p >= 0 && p < Nodes.Count && Nodes[p].Role.Role == Nodes[c].Role.Role && IsEcho(c, p);
+    /// <summary>An element that is its parent again and only repeats it: a search that finds the parent does not find it too.</summary>
+    public bool Repeats(int c) => Nodes[c].Parent is { } p && p >= 0 && p < Nodes.Count && (IsButtonOf(c, p) || (SameRole(c, p) && IsEcho(c, p)));
+
+    /// <summary>The button a menu button is made of. It does the work, so it has actions, and it can be focused or pressed, and is still nothing of its own.</summary>
+    private bool IsButtonOf(int c, int parent) => Nodes[c].Role.Role == Role.Button && ProjectionRules.EchoButtonIn.Contains(Nodes[parent].Role.Role) && SameName(c, parent);
+
+    private bool SameName(int c, int parent) =>
+        Nodes[c].Name.IsKnown && Nodes[parent].Name.IsKnown && Normal(Nodes[c].Name.Value) is { Length: > 0 } a && a == Normal(Nodes[parent].Name.Value);
+
+    private bool SameRole(int c, int parent) => ProjectionRules.EchoSameRoleAsParent && Nodes[c].Role.Role == Nodes[parent].Role.Role;
 
     /// <summary>The nearest ancestor that is not a wrapper: what an element's parent is for changes and rows.</summary>
     public int? SemanticParent(int i)

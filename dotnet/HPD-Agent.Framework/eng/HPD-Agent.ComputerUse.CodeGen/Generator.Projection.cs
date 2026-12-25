@@ -121,6 +121,8 @@ internal sealed partial class Generator
         b.Append("    public static readonly Role[] ClosedTabRoles = ").Append(Roles(tabs.Get("roles"), "closed_tabs.roles")).AppendLine(";");
         b.Append("    public static readonly State[] ClosedTabInside = ").Append(States(tabs.Get("inside_states"), "closed_tabs.inside_states")).Append(", ClosedTabOpen = ").Append(States(tabs.Get("open_state"), "closed_tabs.open_state")).AppendLine(";\n");
         b.Append("    public static readonly Role[] EchoRoles = ").Append(Roles(p.Map("echo")!.Get("roles"), "echo.roles")).AppendLine(";");
+        b.AppendLine("    /// <summary>A button in one of these that repeats its name is the same control.</summary>");
+        b.Append("    public static readonly Role[] EchoButtonIn = ").Append(Roles(p.Map("echo")!.Get("button_in"), "echo.button_in")).AppendLine(";");
         b.AppendLine("    /// <summary>A leaf in its parent's own role repeating the parent's name is an echo too.</summary>");
         b.Append("    public const bool EchoSameRoleAsParent = ").Append(p.Map("echo")!.Flag("same_role_as_parent") ? "true" : "false").AppendLine(";\n");
         b.Append("    public static readonly Role[] RunRoles = ").Append(Roles(runs.Get("roles"), "runs.roles")).AppendLine(";");

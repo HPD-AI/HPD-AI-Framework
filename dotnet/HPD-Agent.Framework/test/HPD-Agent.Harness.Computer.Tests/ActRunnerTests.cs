@@ -1261,6 +1261,130 @@ public sealed class ActRunnerTests
         (await Run(host, null, "w1", Block(1, 1, 4, 1))).Steps[0].Effect.Should().Be("unverifiable");
     }
 
+    [Theory]
+    [InlineData("one\ntwo wanted three", int.MaxValue)]
+    [InlineData("a line that is far longer than the screen is wide\nand another such line\nthen wanted at last", 7)]
+    [InlineData("\U0001F600 e\u0301\nwanted \U0001F600", int.MaxValue)]
+    [InlineData("wanted\nand more\nbelow", 5)]
+    public async Task Text_an_app_does_not_let_be_selected_is_selected_with_arrow_keys(string text, int wrap)
+    {
+        var (desk, host) = await StartAsync();
+        desk.Values["n3"] = text;
+        var start = TextUnits.CodePointIndex(text, text.IndexOf("wanted", StringComparison.Ordinal));
+        foreach (var from in new[] { 0, TextUnits.CodePoints(text) })
+        {
+            desk.Pen = new() { Anchor = from, Caret = from, Wrap = wrap };
+            var r = await Run(host, null, "w1", new ActSelectText { Target = "e3", Text = "wanted" });
+            r.Steps[0].Effect.Should().Be("confirmed", r.Steps[0].Error?.Message);
+            (desk.Pen.Anchor, desk.Pen.Caret).Should().Be((start, start + 6));
+
+            // The caret goes elsewhere from there: the selection is given up first.
+            var put = await Run(host, null, "w1", new ActSetCaret { Target = "e3", Offset = start + 2 });
+            put.Steps[0].Effect.Should().Be("confirmed", put.Steps[0].Error?.Message);
+            (desk.Pen.Anchor, desk.Pen.Caret).Should().Be((start + 2, start + 2));
+        }
+        desk.Sent.Clear();
+        (await Run(host, null, "w1", new ActSetCaret { Target = "e3", Offset = start + 2 })).InputEmitted.Should().BeFalse("it is there");
+        desk.Sent.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task A_caret_that_arrow_keys_do_not_bring_there_stops_the_batch_and_one_too_far_is_never_begun()
+    {
+        var (desk, host) = await StartAsync();
+        desk.Values["n3"] = "0123456789";
+        desk.Pen = new() { Stuck = 4 };
+        var r = await Run(host, null, "w1", new ActSetCaret { Target = "e3", Offset = 8 }, new ActType { Text = "x" });
+        (r.Ok, r.NotAttempted, r.Steps[0].Effect).Should().Be((false, 1, "partial"));
+        r.Steps[0].Error!.Message.Should().Contain("caret at 4");
+
+        desk.Values["n3"] = new string('x', ActRules.TextKeysMax + 1);
+        desk.Pen = new();
+        desk.Sent.Clear();
+        var far = await Run(host, null, "w1", new ActSetCaret { Target = "e3", Offset = ActRules.TextKeysMax + 1 });
+        far.Steps[0].Error!.Code.Should().Be("action_unsupported");
+        desk.Sent.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task A_menu_the_app_has_no_action_for_is_opened_with_a_right_click_and_a_menu_buttons_with_a_press()
+    {
+        var (desk, start) = await StartAsync();
+        var host = start with { Capture = new Ledgered { Image = new Rect(0, 0, 400, 200) } };
+        desk.Refuses.UnionWith(["n2:show_menu", "n3:show_menu"]);
+        desk.Nodes[1] = Desk.Node(1, 0, 1, Role.ListItem, "notes.txt");
+        desk.Nodes[2] = Desk.Node(2, 0, 1, Role.MenuButton, "Main menu");
+        (await Run(host, null, "w1", new ActShowMenu { Target = "e2" })).Ok.Should().BeTrue();
+        desk.Button.Should().Be(PointerButton.Right);
+
+        desk.Button = null;
+        desk.Performed.Clear();
+        (await Run(host, null, "w1", new ActShowMenu { Target = "e3" })).Ok.Should().BeTrue();
+        desk.Performed.Should().Contain("n3:press");
+        desk.Button.Should().BeNull();
+
+        // Its press has to be a click too.
+        desk.Refuses.Add("n3:press");
+        (await Run(host, null, "w1", new ActShowMenu { Target = "e3" })).Ok.Should().BeTrue();
+        desk.Button.Should().Be(PointerButton.Left);
+    }
+
+    [Theory]
+    [InlineData(null, false, true)]
+    [InlineData(State.Focused, false, true)]
+    [InlineData(null, true, false)]
+    public async Task The_button_in_a_menu_button_is_no_second_match(State? state, bool other, bool one)
+    {
+        var (desk, host) = await StartAsync();
+        desk.Nodes[1] = Desk.Node(1, 0, 1, Role.MenuButton, "Main menu");
+        desk.Nodes.Add(Desk.Node(4, 1, 2, Role.Button, other ? "Main menu options" : "Main menu") with { States = Desk.States(state is { } s ? [s] : []) });
+        (await Run(host, null, "w1", new ActPress { Find = new ActQuery { Name = other ? "menu" : "Main menu" } })).Ok.Should().Be(one);
+        (await Run(host, null, "w1", new ActPress { Find = new ActQuery { Name = "Main menu", Role = "button" } })).Ok.Should().BeTrue("its role was asked for");
+    }
+
+    [Fact]
+    public async Task A_menu_opened_by_hand_is_the_one_that_was_not_in_the_window_before()
+    {
+        var (desk, start) = await StartAsync();
+        var host = start with { Capture = new Ledgered { Image = new Rect(0, 0, 400, 200) } };
+        desk.Refuses.Add("n2:show_menu");
+        desk.Nodes[1] = Desk.Node(1, 0, 1, Role.ListItem, "notes.txt");
+        desk.Nodes.Add(Desk.Node(4, 0, 1, Role.Menu, ""));
+        desk.Nodes.Add(Desk.Node(5, 4, 2, Role.MenuItem, "Rename…"));
+        desk.OnClick = () => desk.Nodes.AddRange([Desk.Node(6, 0, 1, Role.Menu, ""), Desk.Node(7, 6, 2, Role.Group, ""), Desk.Node(8, 7, 3, Role.MenuItem, "Rename…")]);
+        var r = await Run(host, null, "w1", new ActMenu { Target = "e2", Path = ["Rename"] });
+        r.Ok.Should().BeTrue(r.Steps[0].Error?.Message);
+        desk.Performed.Should().Contain("n9:press").And.NotContain("n6:press");
+    }
+
+    [Fact]
+    public async Task Keys_right_after_a_select_go_to_the_selected_item_when_the_keyboard_is_elsewhere()
+    {
+        async Task<Desk> After(Action<Desk>? change, params ActStep[] steps)
+        {
+            var (desk, start) = await StartAsync();
+        var host = start with { Capture = new Ledgered { Image = new Rect(0, 0, 400, 200) } };
+            ObservedNode Item(int i, string name, params State[] states) => Desk.Node(i, 4, 2, Role.ListItem, name) with { States = Desk.States(states) };
+            desk.Nodes.Add(Desk.Node(4, 0, 1, Role.List, "Files"));
+            desk.Nodes.AddRange([Item(5, "a.txt", State.Selected), Item(6, "b.txt")]);
+            desk.Unfocusable.Add("n6");
+            desk.Focus = desk.Nodes[1];
+            desk.OnClick = () => desk.Focus = desk.Nodes[5];
+            change?.Invoke(desk);
+            (await Run(host, null, "w1", steps)).Steps[0].Effect.Should().Be("confirmed");
+            return desk;
+        }
+        ActSelect select = new() { Find = new ActQuery { Name = "a.txt" } };
+        ActKeys keys = new() { Keys = "f2" };
+        (await After(null, select, keys)).Sent.Should().EndWith("keys:f2@n6").And.ContainSingle(s => s.StartsWith("click:", StringComparison.Ordinal));
+        // The list has it: its own keys work on what is selected.
+        (await After(d => d.Focus = d.Nodes[4], select, keys)).Sent.Should().Equal("keys:f2@n5");
+        // A click would leave one of several.
+        (await After(d => d.Nodes[6] = d.Nodes[6] with { States = Desk.States([State.Selected]) }, select, keys)).Sent.Should().Equal("keys:f2@n2");
+        // Another step came between.
+        (await After(null, select, new ActPress { Target = "e2" }, keys)).Sent.Should().Equal("keys:f2@n2");
+    }
+
     [Fact]
     public async Task A_range_needs_two_ends_that_go_together()
     {
@@ -1481,6 +1605,7 @@ public sealed class ActRunnerTests
                     Sent.Add($"text@{t.Field.NativeId}");
                     break;
                 case ClickInput c:
+                    Button = c.Button;
                     Sent.Add($"click:{c.Point.X},{c.Point.Y}/{c.Point.CaptureId}@{target?.Value}");
                     OnClick?.Invoke();
                     break;
@@ -1494,6 +1619,9 @@ public sealed class ActRunnerTests
                         Hovered = hover.Point;
                         OnHover?.Invoke();
                     }
+                    break;
+                case KeyChordInput k when Pen is { } pen && pen.Moves(k, Values[k.Field!.NativeId]):
+                    Sent.Add($"{(k.Modifiers.Count > 0 ? "shift+" : "")}{KeyInfo.Token(k.Key)}x{k.Taps}");
                     break;
                 case KeyChordInput { Modifiers: [Modifier.Shift] } k when Sheet is { } sheet:
                     Sent.Add($"shift+{KeyInfo.Token(k.Key)}x{k.Taps}");
@@ -1529,7 +1657,7 @@ public sealed class ActRunnerTests
             new(operation == TableOperation.CellAt && CellAt == (cell.Row, cell.Column) ? Evidence<IReadOnlyList<string>>.Known([Values.GetValueOrDefault("cell", "")]) : Evidence<IReadOnlyList<string>>.Absent());
 
         public ValueTask<Evidence<TextAnswer>> TextAsync(LiveElement element, TextOperation operation, TextTarget target, Deadline deadline, CancellationToken ct = default) =>
-            new(Carets is not null && Values.TryGetValue(element.Identity.NativeId, out var text) ? Evidence<TextAnswer>.Known(CaretAnswer(text, operation, target)) : Runs is null ? Evidence<TextAnswer>.Absent() : operation switch
+            new(Pen is not null && Values.TryGetValue(element.Identity.NativeId, out var written) ? Pen.Answer(written, operation, target) : Carets is not null && Values.TryGetValue(element.Identity.NativeId, out var text) ? Evidence<TextAnswer>.Known(CaretAnswer(text, operation, target)) : Runs is null ? Evidence<TextAnswer>.Absent() : operation switch
             {
                 TextOperation.Length => Evidence<TextAnswer>.Known(new TextAnswer(Length: Runs.Sum(r => r.Length))),
                 TextOperation.ReadFormat => Evidence<TextAnswer>.Known(new TextAnswer { Pieces = Runs }),
@@ -1548,6 +1676,60 @@ public sealed class ActRunnerTests
                 TextOperation.ReadSelection => new(Start: Carets!.LastOrDefault(), Length: SelectedLength),
                 TextOperation.ReadFormat => new() { Pieces = [new TextPiece(target.Start, target.Length, "", Format: ["bold", "size 12"])] },
                 _ => new(Start: Carets!.LastOrDefault(), Route: "fake"),
+            };
+        }
+
+        public PointerButton? Button;
+
+        /// <summary>A text whose app says where its caret and selection are and lets only keys move them.</summary>
+        public Typewriter? Pen;
+
+        internal sealed class Typewriter
+        {
+            /// <summary>In code points, as the app counts them.</summary>
+            public int Anchor, Caret;
+            /// <summary>A line longer than this goes on in the next one on the screen.</summary>
+            public int Wrap = int.MaxValue;
+            /// <summary>The caret goes no further than here.</summary>
+            public int Stuck = int.MaxValue;
+
+            public bool Moves(KeyChordInput k, string text)
+            {
+                if (k.Key is not (Key.Left or Key.Right or Key.Up or Key.Down)) return false;
+                var held = k.Modifiers.Count > 0;
+                for (var i = 0; i < k.Taps; i++)
+                {
+                    if (!held && Anchor != Caret) { Caret = Anchor = k.Key is Key.Left or Key.Up ? Math.Min(Anchor, Caret) : Math.Max(Anchor, Caret); continue; }
+                    var next = Next(k.Key, text);
+                    if (next <= Stuck) Caret = next;
+                    if (!held) Anchor = Caret;
+                }
+                return true;
+            }
+
+            private int Next(Key key, string text)
+            {
+                // Where each letter starts: a letter can be several code points, and the caret never stands inside one.
+                var stops = System.Globalization.StringInfo.ParseCombiningCharacters(text).Select(u => TextUnits.CodePointIndex(text, u)).Append(TextUnits.CodePoints(text)).ToList();
+                var at = stops.IndexOf(Caret);
+                if (key is Key.Left or Key.Right) return stops[Math.Clamp(at + (key == Key.Right ? 1 : -1), 0, stops.Count - 1)];
+                List<int> rows = [0];
+                for (var i = 1; i < stops.Count; i++)
+                    if (text[TextUnits.Utf16Index(text, stops[i - 1])] == '\n' || i - rows[^1] >= Wrap) rows.Add(i);
+                var row = rows.FindLastIndex(r => r <= at);
+                var to = row + (key == Key.Down ? 1 : -1);
+                if (to < 0 || to >= rows.Count) return Caret;
+                var last = to + 1 < rows.Count ? rows[to + 1] - 1 : stops.Count - 1;
+                return stops[Math.Min(rows[to] + at - rows[row], last)];
+            }
+
+            public Evidence<TextAnswer> Answer(string text, TextOperation operation, TextTarget target) => operation switch
+            {
+                TextOperation.Length => Evidence<TextAnswer>.Known(new TextAnswer(Length: TextUnits.CodePoints(text))),
+                TextOperation.ReadRange => Evidence<TextAnswer>.Known(new TextAnswer(TextUnits.Slice(text, target.Start, target.Length))),
+                TextOperation.ReadCaret => Evidence<TextAnswer>.Known(new TextAnswer(Start: Caret)),
+                TextOperation.ReadSelection when Anchor != Caret => Evidence<TextAnswer>.Known(new TextAnswer(Start: Math.Min(Anchor, Caret), Length: Math.Abs(Anchor - Caret))),
+                _ => Evidence<TextAnswer>.Absent("not supported"),
             };
         }
 

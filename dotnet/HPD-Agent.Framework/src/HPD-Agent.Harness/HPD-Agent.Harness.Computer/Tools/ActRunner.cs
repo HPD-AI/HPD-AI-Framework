@@ -706,16 +706,19 @@ internal static class ActRunner
 
         private async Task<StepRun> StepAsync(Planned p, CancellationToken ct)
         {
+            var selected = host.State.Selected;
+            if (p.Step is not ActWait) host.State.Selected = null;
             switch (p.Step)
             {
                 case ActType t: return await TypeAsync(t, p, ct).ConfigureAwait(false);
-                case ActKeys k: return await KeysAsync(k, p, ct).ConfigureAwait(false);
+                case ActKeys k: return await KeysAsync(k, p, selected, ct).ConfigureAwait(false);
                 case ActClick or ActScrollAt or ActDrag or ActHover: return await (p.Pointer is null ? AimedPointerAsync((ActElementStep)p.Step, p, ct) : PointerAsync(p)).ConfigureAwait(false);
                 case ActSelectText s:
                 {
                     var (live, id, fail) = await TargetAsync(s, p, "selectText", ct).ConfigureAwait(false);
                     if (fail is not null) return fail;
                     var o = await TextOperations.SelectAsync(host.A11y, live!, s.Text, deadline, CancellationToken.None).ConfigureAwait(false);
+                    if (o.Refusal == RefusalCode.ActionUnsupported) o = await TextByKeysAsync(live!, id!, s.Text, 0, o).ConfigureAwait(false);
                     return new(o, ReadbackProof.None, _refs.Element(id!), id!.Window);
                 }
                 case ActSelectRange s: return await RangeAsync(s, p, ct).ConfigureAwait(false);
@@ -724,6 +727,7 @@ internal static class ActRunner
                     var (live, id, fail) = await TargetAsync(s, p, "setCaret", ct).ConfigureAwait(false);
                     if (fail is not null) return fail;
                     var o = await TextOperations.SetCaretAsync(host.A11y, live!, s.Offset, deadline, CancellationToken.None).ConfigureAwait(false);
+                    if (o.Refusal == RefusalCode.ActionUnsupported) o = await TextByKeysAsync(live!, id!, null, s.Offset, o).ConfigureAwait(false);
                     return new(o, ReadbackProof.None, _refs.Element(id!), id!.Window);
                 }
                 case ActMenu menu: return await MenuAsync(menu, p, ct).ConfigureAwait(false);
@@ -739,6 +743,49 @@ internal static class ActRunner
                 default:
                     return new(Outcome.Refused(RefusalCode.ActionUnsupported, p.Kind, $"{p.Kind} is not a step this harness runs."));
             }
+        }
+
+        /// <summary>Text the app did not let be selected, or a caret it did not let be put, reached with arrow keys; as refused when that is no way either.</summary>
+        private async Task<Outcome> TextByKeysAsync(LiveElement live, ElementIdentity id, string? piece, int offset, Outcome refused)
+        {
+            if (host.Input is null || !(await host.A11y.TextAsync(live, TextOperation.ReadCaret, default, deadline, CancellationToken.None).ConfigureAwait(false)).IsKnown) return refused;
+            var all = await TextOperations.ReadAllAsync(host.A11y, live, deadline, CancellationToken.None).ConfigureAwait(false);
+            if (!all.IsKnown) return refused;
+            var (start, length) = piece is null ? (offset, 0) : (TextUnits.CodePointIndex(all.Value!, all.Value!.IndexOf(piece, StringComparison.Ordinal)), TextUnits.CodePoints(piece));
+            if (await FocusFirstAsync(live, id, refused.Route).ConfigureAwait(false) is { } unfocused) return unfocused.Outcome;
+            return await new TextKeys(host.A11y, host.Input, live, all.Value!, host.Settings.Allowed, deadline).RunAsync(start, length).ConfigureAwait(false)
+                ?? refused with { Hint = $"{refused.Hint} It is too far for arrow keys; click near it first.".Trim() };
+        }
+
+        /// <summary>An element's menu, opened as a person does where its app has no action for it (physical-vocabulary.yaml <c>act.show_menu_instead</c>).</summary>
+        private async Task<Outcome> ShowMenuByHandAsync(LiveElement live, ElementIdentity id, Outcome refused, CancellationToken ct)
+        {
+            if (await Choices.NodeAsync(host.A11y, id, deadline, ct).ConfigureAwait(false) is not { } node || node.States.Present.Contains(State.Disabled)) return refused;
+            var press = ActRules.ShowMenuPressRoles.Contains(node.Role.Role);
+            if (press && await host.A11y.PerformAsync(live, new AccessibleActionRequest(AccessibleAction.Press), deadline, CancellationToken.None).ConfigureAwait(false) is { Refusal: not RefusalCode.ActionUnsupported } pressed) return pressed;
+            if (host.Input is null || host.Capture is null) return refused;
+            var (point, nowhere, _) = await PointAsync(live, null, Spot.Middle, ct).ConfigureAwait(false);
+            return point is null ? nowhere! : await host.Input.SendAsync(new ClickInput(point, press ? PointerButton.Left : PointerButton.Right), id.Window, host.Settings.Allowed, deadline, CancellationToken.None).ConfigureAwait(false);
+        }
+
+        /// <summary>
+        /// Gives the item the last step selected the keyboard, for keys that name no element (physical-vocabulary.yaml
+        /// <c>act.selected_item</c>). What the result says when that failed; null when the keys go where they are meant.
+        /// </summary>
+        private async Task<string?> ToSelectedAsync(ElementIdentity item, WindowId window, CancellationToken ct)
+        {
+            if (item.Window != window || await Choices.NodeAsync(host.A11y, item, deadline, ct).ConfigureAwait(false) is not { } node
+                || !ActRules.FocusClickSelectedRoles.Contains(node.Role.Role) || !node.States.Present.Contains(State.Selected) || node.States.Present.Contains(State.Focused)) return null;
+            var held = await host.A11y.FocusedAsync(deadline, ct).ConfigureAwait(false);
+            if (!held.IsKnown || held.Value!.Identity is not { IsWindowOnly: false } on || on.Window != window || on.Key == item.Key) return null;
+            var nodes = (await host.A11y.ReadTreeAsync(window, new TreeQuery(), deadline, ct).ConfigureAwait(false)).Nodes;
+            int Find(ElementIdentity id) => Enumerable.Range(0, nodes.Count).FirstOrDefault(i => nodes[i].Identity.Key == id.Key, -1);
+            bool Under(int i, int above) { for (int? p = i; p is { } k && k >= 0; p = nodes[k].Parent) if (k == above) return true; return false; }
+            // What is not in the walk cannot be shown to be elsewhere; and of several selected items a click would leave one.
+            if (Find(item) is not (>= 0 and var at) || Find(on) is not (>= 0 and var has) || Under(at, has) || Under(has, at)
+                || nodes.Any(n => n.Parent == nodes[at].Parent && n.Index != at && n.States.Present.Contains(State.Selected))) return null;
+            return await host.A11y.ResolveAsync(item, deadline, ct).ConfigureAwait(false) is { IsKnown: true } live && await FocusFirstAsync(live.Value!, item, "keys").ConfigureAwait(false) is null
+                ? null : $"The keyboard is not in the selected {_refs.Element(item)}: the keys went to {_refs.Element(on)}.";
         }
 
         /// <summary>The label a step names its button or menu item by, or the one its ref was issued with.</summary>
@@ -846,6 +893,7 @@ internal static class ActRunner
                         ?? new(await keyboard.SendAsync(new KeyChordInput([], Key.Enter) { Field = id }, id!.Window, host.Settings.Allowed, deadline, CancellationToken.None).ConfigureAwait(false),
                             ReadbackProof.None, _refs.Element(id!), id!.Window);
             }
+            if (step is ActShowMenu && outcome.Refusal == RefusalCode.ActionUnsupported) outcome = await ShowMenuByHandAsync(live!, id!, outcome, ct).ConfigureAwait(false);
             // What the element has no accessibility action for, done as a person does it.
             if (outcome.Refusal == RefusalCode.ActionUnsupported && host.Input is { } input)
             {
@@ -869,6 +917,7 @@ internal static class ActRunner
             if (step is ActSetValue setValue && outcome.Committed is null)
                 outcome = await Commits.AfterSetValueAsync(host.A11y, host.Input, live!, setValue.Value, outcome,
                     host.Settings.Allowed, deadline, ct).ConfigureAwait(false);
+            if (step is ActSelect { Option: null } && outcome.Effect == ActionEffect.Confirmed) host.State.Selected = id;
             // check and uncheck are composites: proven by "on" flipping.
             var proof = ActionReadback.For(action)?.Proof ?? ReadbackProof.StateFlips;
             return new(outcome, proof, _refs.Element(id!), id!.Window);
@@ -1066,12 +1115,12 @@ internal static class ActRunner
             return new(o, ReadbackProof.None, null, window);
         }
 
-        private async Task<StepRun> KeysAsync(ActKeys step, Planned p, CancellationToken ct)
+        private async Task<StepRun> KeysAsync(ActKeys step, Planned p, ElementIdentity? selected, CancellationToken ct)
         {
             if (host.Input is null) return new(Outcome.Refused(RefusalCode.ActionUnsupported, "keys", "This desktop's helper offers no input backend."));
             var chord = p.Chord!;
             WindowId window;
-            string? target = null;
+            string? target = null, note = null;
             if (step.IsAimed())
             {
                 // Keys for a named element: it gets focus first (nothing is sent when it has it already).
@@ -1085,13 +1134,14 @@ internal static class ActRunner
             }
             else
             {
+                if (selected is not null && _current is { } current) note = await ToSelectedAsync(selected, current, ct).ConfigureAwait(false);
                 var (focused, fail) = await FocusedInCurrentAsync("keys", step.Window is not null, ct).ConfigureAwait(false);
                 if (fail is not null) return fail;
                 chord = chord with { Field = focused };
                 window = focused!.Window;
             }
             var o = await host.Input.SendAsync(chord, window, host.Settings.Allowed, deadline, CancellationToken.None).ConfigureAwait(false);
-            return new(o, ReadbackProof.None, target, window);
+            return new(o, ReadbackProof.None, target, window, Note: note);
         }
 
         /// <summary>
@@ -1446,7 +1496,7 @@ internal static class ActRunner
             else if (_current is { } c) window = c;
             else return new(Outcome.Refused(RefusalCode.WindowChanged, "menu", "The batch has no current window; start it in one, or give the step a target."));
             var r = await MenuWalk.RunAsync(host.A11y, host.Input, host.Windows, System(), window, step.Path, target, host.Settings.Allowed,
-                host.Settings.AppearWait, _feed, deadline, ct).ConfigureAwait(false);
+                host.Settings.AppearWait, _feed, deadline, ct, target is null ? null : refused => ShowMenuByHandAsync(target, target.Identity, refused, ct)).ConfigureAwait(false);
             return new(r.Outcome, ReadbackProof.None, r.Item is { } item ? _refs.Element(item) : null, window,
                 Note: r.MayBeOpen ? "A menu may still be open: observe, and send escape before other input." : null);
         }
@@ -1763,13 +1813,13 @@ internal static class ActRunner
         }
 
         /// <summary>
-        /// Clicks a text field to give it the keyboard (physical-vocabulary.yaml <c>act.focus_click</c>), where the click can only
+        /// Clicks a text field, or an item that is selected already, to give it the keyboard (physical-vocabulary.yaml <c>act.focus_click</c>), where the click can only
         /// land in it: it is on screen, in its window, and nothing beside it claims the same place (an app that does not say where
         /// things are puts them all in one). True when nothing speaks against the keyboard being there afterwards.
         /// </summary>
         private async Task<bool> ClickFieldAsync(ElementIdentity id)
         {
-            if (await ClickInItAsync(id, ActRules.FocusClickRoles).ConfigureAwait(false) is not { } clicked || clicked.Delivery == Delivery.NotDelivered || clicked.Effect == ActionEffect.Refused) return false;
+            if (await ClickInItAsync(id, ActRules.FocusClickRoles, ActRules.FocusClickSelectedRoles).ConfigureAwait(false) is not { } clicked || clicked.Delivery == Delivery.NotDelivered || clicked.Effect == ActionEffect.Refused) return false;
             _touched.Add(id.Window);
             _clickedField = true;
             for (var clock = Stopwatch.StartNew(); ;)
@@ -1785,19 +1835,19 @@ internal static class ActRunner
         }
 
         /// <summary>
-        /// Clicks the middle of an element with one of these roles, where the click can only land in it: it is on screen, in its
+        /// Clicks the middle of an element with one of these roles, or a selected one with one of the others, where the click can only land in it: it is on screen, in its
         /// window, and nothing beside it claims the same place. Null when that does not hold.
         /// </summary>
-        private async Task<Outcome?> ClickInItAsync(ElementIdentity id, IReadOnlyList<Role> roles)
+        private async Task<Outcome?> ClickInItAsync(ElementIdentity id, IReadOnlyList<Role> roles, IReadOnlyList<Role>? selected = null)
         {
             if (host.Input is null || host.Capture is null) return null;
             var nodes = (await host.A11y.ReadTreeAsync(id.Window, new TreeQuery(), deadline, CancellationToken.None).ConfigureAwait(false)).Nodes;
             var at = Enumerable.Range(0, nodes.Count).FirstOrDefault(i => nodes[i].Identity.Key == id.Key, -1);
-            if (at < 0 || !roles.Contains(nodes[at].Role.Role) || !Shown(nodes[at])) return null;
+            if (at < 0 || !(roles.Contains(nodes[at].Role.Role) || (selected?.Contains(nodes[at].Role.Role) == true && nodes[at].States.Present.Contains(State.Selected))) || !Shown(nodes[at])) return null;
             var box = nodes[at].Bounds.Value;
             double x = box.X + box.Width / 2, y = box.Y + box.Height / 2;
             if (Shared(nodes, at, x, y) || await OnCaptureAsync(x, y, null, ShootAsync(id.Window)).ConfigureAwait(false) is not { } point) return null;
-            if (await ArriveAsync(id.Window).ConfigureAwait(false)) return await ClickInItAsync(id, roles).ConfigureAwait(false);
+            if (await ArriveAsync(id.Window).ConfigureAwait(false)) return await ClickInItAsync(id, roles, selected).ConfigureAwait(false);
             return await host.Input.SendAsync(new ClickInput(point), id.Window, host.Settings.Allowed, deadline, CancellationToken.None).ConfigureAwait(false);
         }
 

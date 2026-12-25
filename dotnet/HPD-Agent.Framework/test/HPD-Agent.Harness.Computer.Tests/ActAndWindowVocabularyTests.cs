@@ -91,6 +91,19 @@ public class ElementSearchRunnerTests
     }
 
     [Fact]
+    public void An_element_without_a_name_is_found_by_its_description_after_every_named_one()
+    {
+        var said = Evidence<string>.Known("Brightness");
+        var nodes = new[]
+        {
+            N("", Role.SpinButton) with { Description = said }, N("Contrast", Role.SpinButton) with { Description = said },
+            N(null, Role.SpinButton) with { Description = said }, N("Brightness and more", Role.Text),
+        };
+        ElementSearchRunner.Select(new WindowId("w"), nodes, new ElementSearch(Name: "brightness"), true, null, "walk")
+            .Matches.Select(m => m.Role.Role).Should().Equal(Role.Text, Role.SpinButton);
+    }
+
+    [Fact]
     public void Exact_search_and_states_must_all_hold()
     {
         var nodes = new[] { N("Save", Role.Button, State.Disabled), N("save", Role.Button), N("Save all", Role.Button) };

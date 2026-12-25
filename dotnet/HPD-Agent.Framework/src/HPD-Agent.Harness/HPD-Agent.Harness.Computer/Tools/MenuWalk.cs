@@ -18,7 +18,7 @@ internal static class MenuWalk
     public static async Task<MenuWalkResult> RunAsync(
         IAccessibilityBackend a11y, IInputBackend? input, IWindowSystem? windows, WindowSystem system,
         WindowId window, IReadOnlyList<string> path, LiveElement? target, Effect allowed, TimeSpan appear, ChangeFeed? feed,
-        Deadline deadline, CancellationToken ct)
+        Deadline deadline, CancellationToken ct, Func<Outcome, Task<Outcome>>? otherwise = null)
     {
         var platform = a11y.Platform;
         var route = $"menu:{AccessibilityPlatformToken(platform)}";
@@ -58,6 +58,12 @@ internal static class MenuWalk
         else
         {
             var shown = await a11y.PerformAsync(target, new AccessibleActionRequest(AccessibleAction.ShowMenu), deadline, CancellationToken.None).ConfigureAwait(false);
+            HashSet<string>? menus = null;
+            if (shown.Refusal == RefusalCode.ActionUnsupported && otherwise is not null)
+            {
+                menus = [.. (await MenusAsync(a11y, window, deadline, ct).ConfigureAwait(false)).Select(m => m.Key)];
+                shown = await otherwise(shown).ConfigureAwait(false);
+            }
             if (shown.Delivery == Delivery.NotDelivered || shown.Delivery == Delivery.DeliveryUncertain)
                 return new(shown with { Route = $"{route}/{shown.Route}" }, target.Identity, shown.Delivery == Delivery.DeliveryUncertain);
             opened.Add(target.Identity);
@@ -65,6 +71,14 @@ internal static class MenuWalk
             if (path.Count > 1 && await Choices.NodeAsync(a11y, target.Identity, deadline, ct).ConfigureAwait(false) is { Name.IsKnown: true } node && NativeMenus.ItemRoles.Contains(node.Role.Role) && Match([node], path[0]).Count > 0)
                 own = path[0];
             level = new Level(target.Identity, NativeMenus.LevelDepth, Popups: true);
+            // Opened by hand it can be a part of the window, nowhere near the element: it is the menu that was not there before.
+            for (var until = DateTimeOffset.UtcNow + (appear < deadline.Remaining ? appear : deadline.Remaining); menus is not null && DateTimeOffset.UtcNow < until; await ActTargets.Pause(feed, ct).ConfigureAwait(false))
+            {
+                if ((await MenusAsync(a11y, window, deadline, ct).ConfigureAwait(false)).FirstOrDefault(m => !menus.Contains(m.Key)) is { } menu)
+                    level = new Level(menu, ActRules.ShownMenuDepth, Popups: false);
+                else if (!(await a11y.ListWindowsAsync(deadline, ct).ConfigureAwait(false)).Windows.Any(w => w.ProcessId == pid && !known.Contains(w.Id))) continue;
+                break;
+            }
         }
 
         for (var i = 0; i < path.Count; i++)
@@ -115,6 +129,10 @@ internal static class MenuWalk
         }
         return new(Outcome.Refused(RefusalCode.MenuItemNotFound, route, "The menu path is empty."), null, false);
     }
+
+    /// <summary>The menus a window's own tree shows, outermost first; a closed one can be there and hidden.</summary>
+    private static async Task<IEnumerable<ElementIdentity>> MenusAsync(IAccessibilityBackend a11y, WindowId window, Deadline deadline, CancellationToken ct) =>
+        (await a11y.ReadTreeAsync(window, new TreeQuery(), deadline, ct).ConfigureAwait(false)).Nodes.Where(n => n.Role.Role == Role.Menu && !ProjectionRules.HiddenStates.Any(n.States.Present.Contains)).Select(n => n.Identity);
 
     /// <summary>A level to search: under this element, to this depth; and, for an opened item, in menus that opened as windows.</summary>
     private sealed record Level(ElementIdentity Root, int Depth, bool Popups);

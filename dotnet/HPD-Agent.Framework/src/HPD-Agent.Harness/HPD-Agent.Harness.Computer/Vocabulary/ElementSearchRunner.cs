@@ -20,11 +20,11 @@ public static class ElementSearchRunner
         return Select(window, nodes, search, tree.Complete, tree.IncompleteReason, "walk");
     }
 
-    /// <summary>Filters candidates, ranks exact name matches first (stable otherwise), and keeps <see cref="ElementSearch.Limit"/>.</summary>
+    /// <summary>Filters candidates, ranks exact name matches first, elements found by their description last (stable otherwise), and keeps <see cref="ElementSearch.Limit"/>.</summary>
     public static SearchResult Select(WindowId window, IEnumerable<ObservedNode> candidates, ElementSearch search, bool complete, string? incompleteReason, string route)
     {
         var matches = candidates.Where(n => Matches(n, search)).ToList();
-        var ranked = matches.Select((n, i) => (n, i)).OrderBy(x => IsExact(x.n, search) ? 0 : 1).ThenBy(x => x.i).Select(x => x.n);
+        var ranked = matches.Select((n, i) => (n, i)).OrderBy(x => search.Name is not { Length: > 0 } ? 0 : Name(x.n) is null ? 2 : IsExact(x.n, search) ? 0 : 1).ThenBy(x => x.i).Select(x => x.n);
         var kept = ranked.Take(Math.Max(0, search.Limit)).Select((n, i) => n with { Index = i, Parent = null }).ToList();
         return new SearchResult(window, kept, matches.Count, complete, incompleteReason, route);
     }
@@ -36,7 +36,7 @@ public static class ElementSearchRunner
         if (search.States is { Count: > 0 } states && !states.All(node.States.Present.Contains)) return false;
         if (search.Name is { Length: > 0 } name)
         {
-            if (!node.Name.IsKnown || node.Name.Value is not { } actual) return false;
+            if (Label(node) is not { } actual) return false;
             return search.NameExact
                 ? string.Equals(actual.Trim(), name.Trim(), StringComparison.OrdinalIgnoreCase)
                 : actual.Contains(name, StringComparison.OrdinalIgnoreCase);
@@ -44,7 +44,13 @@ public static class ElementSearchRunner
         return true;
     }
 
+    /// <summary>What an element is found by when a name is asked for: its name, or its description when it is known to have none.</summary>
+    public static string? Label(ObservedNode node) =>
+        Name(node) ?? (!node.Name.IsUnknown && node.Description is { IsKnown: true, Value: { } said } && !string.IsNullOrWhiteSpace(said) ? said : null);
+
+    private static string? Name(ObservedNode node) => node.Name is { IsKnown: true, Value: { } name } && !string.IsNullOrWhiteSpace(name) ? name : null;
+
     private static bool IsExact(ObservedNode node, ElementSearch search) =>
-        search.Name is { Length: > 0 } name && node.Name.IsKnown &&
-        string.Equals(node.Name.Value?.Trim(), name.Trim(), StringComparison.OrdinalIgnoreCase);
+        search.Name is { Length: > 0 } name &&
+        string.Equals(Label(node)?.Trim(), name.Trim(), StringComparison.OrdinalIgnoreCase);
 }

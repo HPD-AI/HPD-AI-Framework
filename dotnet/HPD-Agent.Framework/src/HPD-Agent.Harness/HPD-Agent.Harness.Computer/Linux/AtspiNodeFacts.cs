@@ -142,8 +142,19 @@ internal sealed class AtspiNodeFacts : INativeFacts
         foreach (var (kind, targets) in set.Value!)
             if (kind == number)
                 foreach (var (bus, path) in targets)
-                    if (await AtspiCall.Run(new Accessible(c, bus, path).GetNameAsync, d, ct).ConfigureAwait(false) is { IsKnown: true, Value.Length: > 0 } name) names.Add(name.Value!);
+                    if (await LabelTextAsync(c, bus, path, d, ct).ConfigureAwait(false) is { Length: > 0 } name) names.Add(name);
         return names.Count > 0 ? Evidence<string>.Known(string.Join(' ', names)) : Evidence<string>.Absent($"no {relation}");
+    }
+
+    /// <summary>What a label says: its name, or its text where it has none. The length is asked first: a text is never read to an end nobody named.</summary>
+    private static async Task<string?> LabelTextAsync(DBusConnection c, string bus, ObjectPath path, Deadline d, CancellationToken ct)
+    {
+        const int Longest = 300;
+        if (await AtspiCall.Run(new Accessible(c, bus, path).GetNameAsync, d, ct).ConfigureAwait(false) is not { IsKnown: true, Value: { } name }) return null;
+        if (name.Length > 0) return name;
+        var text = new Text(c, bus, path);
+        return await AtspiCall.Run(text.GetCharacterCountAsync, d, ct).ConfigureAwait(false) is { IsKnown: true, Value: > 0 and var count }
+            ? (await AtspiCall.Run(() => text.GetTextAsync(0, Math.Min(count, Longest)), d, ct).ConfigureAwait(false)).ValueOr("")?.Trim() : null;
     }
 
     // GetActions returns *localized* names ("Click", "Umschalten"); the vocabulary matches the

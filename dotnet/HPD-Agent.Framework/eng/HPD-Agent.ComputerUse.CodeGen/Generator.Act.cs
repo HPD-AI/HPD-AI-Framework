@@ -85,6 +85,8 @@ internal sealed partial class Generator
         var click = act.Map("focus_click")!;
         b.AppendLine("    /// <summary>Fields that are clicked to give them the keyboard when their app does not show that they have it.</summary>");
         b.Append("    public static readonly Role[] FocusClickRoles = ").Append(Roles("focus_click", "roles")).AppendLine(";");
+        b.AppendLine("    /// <summary>Items that are clicked for the same reason once they are selected.</summary>");
+        b.Append("    public static readonly Role[] FocusClickSelectedRoles = ").Append(Roles("focus_click", "selected_roles")).AppendLine(";");
         b.Append("    public const int FocusClickWithinMs = ").Append(Int(click, "within_ms")).AppendLine(";");
         b.AppendLine("    /// <summary>How long nothing may say it is focused after a step that sent input, while the app hands the keyboard over.</summary>");
         b.Append("    public const int FocusMovingWithinMs = ").Append(Int(act.Map("focus_moving")!, "within_ms")).AppendLine(";");
@@ -102,6 +104,12 @@ internal sealed partial class Generator
         b.Append("        ").Append(string.Join(" or ", space.Map("toolkits")!.Entries().SelectMany(t => Yaml.Strings(t.Value).Select(a => $"(\"{t.Key.ToLowerInvariant()}\", \"{a.ToLowerInvariant()}\")")))).AppendLine(";\n");
         b.AppendLine("    /// <summary>Pixels between a click on one of several boxes that cross each other and the next one.</summary>");
         b.Append("    public const int CrossedBoxClear = ").Append(Int(act.Map("crossed_boxes")!, "clear")).AppendLine(";");
+        b.AppendLine("    /// <summary>What is pressed where its menu is asked for and the app has no action for that; anything else is right-clicked.</summary>");
+        b.Append("    public static readonly Role[] ShowMenuPressRoles = ").Append(Roles("show_menu_instead", "press_roles")).AppendLine(";");
+        b.AppendLine("    /// <summary>How deep under a menu that opened inside its window the items sit.</summary>");
+        b.Append("    public const int ShownMenuDepth = ").Append(Int(act.Map("show_menu_instead")!, "menu_depth")).AppendLine(";");
+        b.AppendLine("    /// <summary>The arrow keys it may take to put a caret or a selection in its place.</summary>");
+        b.Append("    public const int TextKeysMax = ").Append(Int(act.Map("text_keys")!, "max_keys")).AppendLine(";");
         b.AppendLine("    /// <summary>What is pressed when it is to be confirmed; anything else is given enter.</summary>");
         b.Append("    public static readonly Role[] ConfirmPressRoles = ").Append(Roles("confirm_instead", "press_roles")).AppendLine(";\n");
         b.AppendLine("    /// <summary>Controls that are pressed when they are clicked but show nowhere.</summary>");

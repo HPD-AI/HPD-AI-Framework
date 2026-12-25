@@ -96,7 +96,7 @@ internal static class ActTargets
     {
         if (match.Ambiguous)
         {
-            var shown = match.Candidates.Take(CandidatesShown).Select(n => $"{refs.Element(n.Identity)} {RoleInfo.Token(n.Role.Role)} \"{(n.Name.IsKnown ? n.Name.Value : "?")}\"");
+            var shown = match.Candidates.Take(CandidatesShown).Select(n => $"{refs.Element(n.Identity)} {RoleInfo.Token(n.Role.Role)} \"{ElementSearchRunner.Label(n) ?? (n.Name.IsUnknown ? "?" : "")}\"");
             return new("ambiguous_target", $"{match.Candidates.Count} elements match ({query.Describe()}): {string.Join("; ", shown)}.",
                 "Name one by its ref, or add nth (0-based) to the query.");
         }

@@ -1,15 +1,12 @@
-w1 "New Document (Draft) - Text Editor"  walked 63 (complete)  shown 14  folded 48  omitted 1 in 1 places
+w1 "New Document (Draft) - Text Editor"  walked 63 (complete)  shown 11  folded 44  omitted 4 in 3 places
 e1 window "New Document (Draft) - Text Editor"
   e2 group "New Document"
     e3 textbox [focused, haspopup]
   e4 menubutton "Open" [haspopup]
-    e5 button "Open"
-  e6 button "New tab"
-  e7 text "New Document"
-  e8 menubutton "View" [haspopup]
-    e9 button "View"
-  e10 menubutton "Main menu" [haspopup]
-    e11 button "Main menu"
-  e12 button "Minimize"
-  e13 button "Maximize"
-  e14 button "Close"
+  e5 button "New tab"
+  e6 text "New Document"
+  e7 menubutton "View" [haspopup]
+  e8 menubutton "Main menu" [haspopup]
+  e9 button "Minimize"
+  e10 button "Maximize"
+  e11 button "Close"

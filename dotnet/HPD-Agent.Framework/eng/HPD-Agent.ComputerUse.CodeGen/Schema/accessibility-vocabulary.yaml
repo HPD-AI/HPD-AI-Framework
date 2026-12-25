@@ -704,7 +704,7 @@ properties:
     atspi:
       - { method: Accessible.GetRelationSet, key: LABELLED_BY, gate: { native_role: COMBO_BOX }, note: "a GTK dropdown's own name is its chosen option, which is its value and changes; its label is its name" }
       - { property: Accessible.Name }
-      - { method: Accessible.GetRelationSet, key: LABELLED_BY, gate: { state: FOCUSABLE }, note: "GTK names no field, it only links the label (agent task run: a form of unnamed textboxes)" }
+      - { method: Accessible.GetRelationSet, key: LABELLED_BY, gate: { state: FOCUSABLE }, note: "GTK names no field, it only links the label (agent task run: a form of unnamed textboxes). A label without a name says it with its text (GTK 4: every menu item, O224)" }
     ax:    [{ attribute: AXTitle }, { attribute: AXDescription }, { attribute: AXValue, gate: { native_role: AXStaticText }, note: "a label's text is its name (live AX run)" }]
   description:
     type: text
@@ -1267,6 +1267,7 @@ search:
   rules:
     - "Search runs inside the app where the OS offers it, and in the helper over a walk where it does not; the agent never receives the elements that did not match."
     - "Name and text filters are case-insensitive contains, and exact when asked; an exact match ranks before a contains match."
+    - "An element without a name is found by its description, after every element whose name matches: it is what the agent is shown of it."
     - "A search over a cut-short walk reports its total as a lower bound."
   native:
     uia:   { method: [IUIAutomationElement.FindAllBuildCache, IUIAutomation.CreatePropertyCondition, IUIAutomation.CreateAndCondition], matches: [role, name, state], note: "control type and Name as property conditions; text and value filters run on the results" }
@@ -1284,7 +1285,7 @@ menus:
     - "A failed walk closes what it opened, innermost first, and says whether a menu may still be open. Where close names closed_when_no_layer, only the outermost menu is closed (its submenus end with it) and the proof is that the app has no window at that layer: the element's own state is not one (live run: an item read as not selected while its menu stayed on screen for three seconds)."
     - "A menu opened within settle_ms of another's close can vanish by itself while the app goes on tracking it, taking the next click (live run: lost after gaps of 126 to 250 ms, never after 300 ms or more). So a close ends only settle_ms after the menu left the screen, and a menu that was gone before the walk closed it may still be open."
     - "Activating an item in an opened menu can leave the menu open: the app goes on tracking it and takes the next click for itself, and opening another menu then leaves the app tracking with no menu on screen, every later click lost (live run). So menus opened for an item are closed after it ran, too."
-    - "With a target, the walk starts in the menu the element's show_menu opens (a context menu), not the menu bar."
+    - "With a target, the walk starts in the menu the element's show_menu opens (a context menu), not the menu bar. Without such an action it is opened as a person does (physical-vocabulary.yaml act.show_menu_instead)."
     - "A target that is itself a menu may be named first in the path (target File, path File, New): that label is the target, unless an item inside it has the same one."
   item_roles: [menuitem, menu]
   level_depth: 2   # an opened item's items sit at most two levels below it (item -> menu -> items on AT-SPI and AX; item -> items on UIA)
@@ -1356,9 +1357,10 @@ projection:
     open_state: selected
     inside_states: [offscreen, hidden]   # all of it; what shows although the tab is not open (a close button) keeps the tab as it is
     note: "GTK 3 keeps the pages of a dialog inside its tabs, all built: LibreOffice's Fields dialog lists five closed pages, some 200 controls, before the open one (ledger O222). Read one with tree root=<ref>."
-  echo:   # D5: a leaf that repeats its parent's name: a text leaf, or a leaf in its parent's own role
+  echo:   # D5: a leaf that repeats its parent's name: a text leaf, a leaf in its parent's own role, or the button a menu button is made of
     roles: [text]
     same_role_as_parent: true
+    button_in: [menubutton]   # GTK 4: a menu button holds the button that does the work; found by name they are one, not two (O224)
     equals: parent_name
     note: "Census: GTK4 Files nests a cell named like each list cell (cell \"GConf\" > cell \"GConf\"); GTK3 tabs hold a label repeating the tab."
   runs:   # D6: a long run of one collection role shows its head and tail
