@@ -9,6 +9,7 @@ All notable changes to the HPD AI Framework are documented in this file.
 - HPD-RealtimeMedia sends and receives video over an `RtpTransport` with `VideoPipeline` (`HPD-Video.Pipeline`): VP8 by default, H.264 with an OpenH264 library the application supplies. There is no simulcast, scalable video coding or receive-side bandwidth estimation.
 - **Browser calls carry video**: a camera (`call.Video`) and a screen share (`call.Screen`), both ways, VP8, off by default. Turn it on with `RealtimeMediaDefaults.WebRtc with { Video = RealtimeMediaDefaults.Video }` or, for an ASP.NET Core route, `WebRtc:Video:Enabled` (with `MaxFrameRate` and `MaxBitrate`). A call may be video only, gain or lose audio, camera and screen by renegotiation, and renegotiate before it connects. LiveKit and SIP calls do not carry video yet.
 - **An avatar's voice and picture play in step** with `call.PlayAsync(audio, video)`: each frame's `CaptureTime` counts from the first audio sample of that playback, and the frame leaves when its sample does. `BoundedVideoFramePipe.WriteAsync` waits for room, for a renderer faster than real time.
+- **The TypeScript client** (`@hpd/realtime-media-client`) captures and plays camera and screen: `camera`, `receiveVideo`, `videoElement`, `screenElement`, `setCamera`, `setMicrophone`, `shareScreen` and `startPlayback`.
 - The video packages are packable: `HPD-Video.Primitives`, `HPD-Video.Codecs`, `HPD-Video.Codecs.Vpx`, `HPD-Video.Codecs.Vpx.Native`, `HPD-Video.Codecs.OpenH264`, `HPD-Video.Pipeline`, `HPD-Media.Rtp.Video` and `HPD-Media.Rtp.Video.Sdp`. `HPD-Video.Codecs.OpenH264` ships no binary.
 
 ### Breaking changes
@@ -33,6 +34,8 @@ All notable changes to the HPD AI Framework are documented in this file.
 - **`CallAudio.CanReceive` and `CanSend` are `CallAudio.State`** with `ReadStatesAsync`: a direction can go off and come back. Audio endpoints are completed only when the call ends. While a direction is off, a reader waits and writes are dropped.
 - **Bandwidth and refused packets are on `CallStatistics`** (`AvailableBitrate`, `TargetBitrate`, `RefusedPackets`), no longer on `AudioStatistics`, whose `DroppedPackets` counts audio only. Both records have named properties instead of positional parameters.
 - **`Call.RestrictAudioDirections` is `SetAudioDirections`** for call kinds, and goes both ways.
+- **TypeScript client.** `track` gives `{ kind, stream }` instead of a `MediaStream`, fires when media arrives, and also reports the end. `stats()` returns `{ roundTripTime, audio, video, screen }`; `packetsLost`, `packetsReceived`, `packetsSent`, `jitter` and `codec` moved into `audio` (`lostPackets`, `receivedPackets`, `sentPackets`). `remoteAudio` holds the voice's track alone. A custom `createPeerConnection` must provide transceivers.
+- **`RtpCodecParameters` and `RtpCodecCapability` derive from the new `RtpCodec`**, and `RtpEncodingParameters.Codec` is an `RtpCodec`.
 - **A voice agent hangs up a call without audio both ways** once it connects. A direction that goes off later is waited for, as an audio bridge does.
 
 ### Fixes

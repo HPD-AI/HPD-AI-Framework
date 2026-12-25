@@ -5,8 +5,8 @@ The call model shared by every HPD realtime media call kind: `Call`, `CallState`
 signaling admitted it. Every call says who it is between and how it arrived: `From` and `To`
 (`CallParty`: an E.164 number, a URI, a display name, or an application user id) and `Route`
 (`webrtc`, a carrier name, `sip:<trunk>`, or `sip`). `Direction` (`CallDirection`) says which
-side placed the call. `Media` (`CallMediaKinds`) says what the call carries: every route of this
-version carries `Audio`, and a dial request for a kind the route does not carry is refused with
+side placed the call. `Media` (`CallMediaKinds`) says what the call carries: every call dialed by
+a route of this version carries `Audio` only, and a dial request for a kind the route does not carry is refused with
 `CallFailure.MediaNotSupported`. `Audio` (`CallAudio`) holds the call's audio and `Dtmf` (`CallDtmf`)
 its DTMF (`Dtmf.ReadAsync`, `Dtmf.SendAsync` when `Dtmf.CanSend`, with `DtmfDigit`, `DtmfEvent`, and
 `DtmfDigits`). A call can drop outbound audio written but not yet played (`Audio.ClearAsync`,

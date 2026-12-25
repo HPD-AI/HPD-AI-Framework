@@ -4,7 +4,8 @@ HPD-RealtimeMedia is a realtime audio call stack for .NET with no native WebRTC 
 It answers and places browser calls over WebRTC (ICE with STUN and TURN, DTLS-SRTP, RTP and RTCP,
 SDP offer/answer, ICE restart), phone calls through a carrier's media streams (Twilio), and SIP
 calls from trunks, PBXs, and softphones, and hands your code PCM frames in and out. One handler
-runs every call, whatever route it arrives on. The layers below the call (codecs, RTP, RTCP, SRTP,
+runs every call, whatever route it arrives on. Browser calls can also carry a camera and a shared
+screen as VP8 (`call.Video`, `call.Screen`), off by default; phone and LiveKit calls carry no video. The layers below the call (codecs, RTP, RTCP, SRTP,
 SDP, ICE, SIP signaling) are separate packages you can use on their own. Everything is Native
 AOT-compatible.
 

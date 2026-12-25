@@ -32,9 +32,10 @@ a key expiry is left to the call kind that negotiates keys, which overrides `OnT
 when the call passes `TransportAlertHandler` as the `Alert` of a transport it creates, as a SIP call does; a `WebRtcCall`
 gets the same failure from its peer connection's `CircuitBreakerStopped` event, and a LiveKit room rejoins.
 `CallDtmf.SendAsync` goes to `AudioPipeline.SendDtmfAsync`, received RFC 4733 digits are published once each, and
-`CallOptions.Audio.DetectInBandDtmf` adds an in-band detector on the inbound audio. Audio statistics add the transport's drops
-(failed authentication, unexpected sources, unknown SSRCs) to the pipeline's, and report the transport's target bitrate and,
-once congestion feedback has arrived, its available bitrate.
+`CallOptions.Audio.DetectInBandDtmf` adds an in-band detector on the inbound audio. `Audio.Statistics` counts the pipeline's
+audio packets. What the transport refuses (failed authentication, unexpected sources, unknown SSRCs) is
+`Call.Statistics.RefusedPackets`, beside the transport's target bitrate and, once congestion feedback has arrived, its
+available bitrate.
 
 ## Install
 
