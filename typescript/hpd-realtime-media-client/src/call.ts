@@ -547,6 +547,8 @@ export class RealtimeCall {
     const transceiver = this.pc!.addTransceiver(source.track ?? (kind === 'audio' ? 'audio' : 'video'), {
       direction: this.directionOf(kind),
       streams: [stream],
+      // As the server ranks them: when the network is narrow, the voice first, then the screen, then the camera.
+      sendEncodings: [{ priority: kind === 'audio' ? 'high' : kind === 'screen' ? 'medium' : 'low' }],
     });
     transceiver.receiver.track.addEventListener('unmute', () => this.updateRemote());
     return (this.sections[kind] = { transceiver, offered: null, refused: false });

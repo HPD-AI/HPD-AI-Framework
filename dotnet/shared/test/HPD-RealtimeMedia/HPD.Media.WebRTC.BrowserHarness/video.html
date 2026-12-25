@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <title>HPD video call</title>
-  <style>video, canvas { width: 320px; background: #000 }</style>
+  <style>video { width: 320px; background: #000 }</style>
 </head>
 <body>
   <p>A video call with HPD through the TypeScript client. <code>ci/chrome-video.mjs</code> drives it; open it and call
@@ -13,88 +13,141 @@
   <script type="module">
     import { RealtimeCall } from '/client/index.js';
 
-    // The pictures: 20 large blocks in a row, 4 bits saying which video, 16 the frame number.
+    import { WIDTH, HEIGHT, render } from '/video/source.js';
+
     const PAGE_CAMERA = 1, PAGE_SCREEN = 2;
+
+    const now = () => performance.timeOrigin + performance.now();
+
+    // The page's sound: a 440 Hz tone, or a 100 ms beep of 1000 Hz with each flash of the camera.
+    let audio = null;
+    function sound(frequency, gain) {
+      audio ??= new AudioContext({ sampleRate: 48000 });
+      const oscillator = new OscillatorNode(audio, { frequency });
+      const volume = new GainNode(audio, { gain });
+      const destination = new MediaStreamAudioDestinationNode(audio);
+      oscillator.connect(volume).connect(destination);
+      oscillator.start();
+      return { stream: destination.stream, volume };
+    }
+    let beep = null;
+
     // A source that is stopped and made again goes on counting, so that a number going back is a fault.
     const numbers = {};
     function pattern(source) {
       const canvas = document.createElement('canvas');
-      canvas.width = 640;
-      canvas.height = 480;
+      canvas.width = WIDTH;
+      canvas.height = HEIGHT;
       const context = canvas.getContext('2d');
+      const image = context.createImageData(WIDTH, HEIGHT);
+      const pixels = new Uint32Array(image.data.buffer);
+      const luma = new Uint8Array(WIDTH * HEIGHT);
+      const stream = canvas.captureStream(0);
+      const track = stream.getVideoTracks()[0];
+      let timer, running = true;
+      const start = performance.now();
+      let drawn = 0;
       const draw = () => {
-        const bits = (source << 16) | ((numbers[source] = (numbers[source] ?? 0) + 1) & 0xffff);
-        context.fillStyle = '#777';
-        context.fillRect(0, 0, 640, 480);
-        for (let block = 0; block < 20; block++) {
-          context.fillStyle = bits & (1 << (19 - block)) ? '#fff' : '#000';
-          context.fillRect(block * 32, 0, 32, 120);
+        const number = numbers[source] = (numbers[source] ?? 0) + 1;
+        render(luma, source, number);
+        for (let i = 0; i < pixels.length; i++) pixels[i] = 0xff000000 | (luma[i] * 0x10101);
+        context.putImageData(image, 0, 0);
+        track.requestFrame();
+        if (source === PAGE_CAMERA && beep && number % 30 === 0) {
+          beep.volume.gain.setValueAtTime(0.5, audio.currentTime);
+          beep.volume.gain.setValueAtTime(0, audio.currentTime + 0.1);
         }
+        // Thirty a second by the clock; a picture that is late is not made up for.
+        drawn = Math.max(drawn + 1, Math.floor((performance.now() - start) * 30 / 1000) + 1);
+        if (running) timer = setTimeout(draw, Math.max(0, start + drawn * 1000 / 30 - performance.now()));
       };
       draw();
-      const timer = setInterval(draw, 1000 / 30);
-      const stream = canvas.captureStream(30);
-      return { stream, written: () => numbers[source], stop: () => clearInterval(timer) };
+      return { stream, written: () => numbers[source], stop: () => { running = false; clearTimeout(timer); } };
     }
 
-    // What an element shows, frame by frame.
-    function watch(element) {
-      const canvas = document.createElement('canvas');
-      canvas.width = 640;
-      canvas.height = 480;
-      const context = canvas.getContext('2d', { willReadFrequently: true });
-      const seen = { frames: 0, distinct: new Set(), backwards: 0, last: -1, sources: {}, width: 0, height: 0 };
-      const next = () => element.requestVideoFrameCallback(() => {
-        context.drawImage(element, 0, 0, 640, 480);
-        let bits = 0;
-        for (let block = 0; block < 20; block++) {
-          bits = (bits << 1) | (context.getImageData(block * 32 + 16, 60, 1, 1).data[1] > 128 ? 1 : 0);
-        }
-        const source = bits >> 16, number = bits & 0xffff;
-        seen.frames++;
-        seen.sources[source] = (seen.sources[source] ?? 0) + 1;
-        if (number < seen.last) seen.backwards++;
-        seen.last = number;
-        seen.distinct.add(source * 65536 + number);
-        seen.width = element.videoWidth;
-        seen.height = element.videoHeight;
-        next();
-      });
-      next();
-      return () => ({ ...seen, distinct: seen.distinct.size });
-    }
+    // What the server sends, read from the tracks by video-watch.js on its own thread, so that reading does not hold up what the
+    // page draws. Every picture: [arrival, number, PSNR, width, source, flash]; the sound: [arrival, SNR of 600 Hz, amplitude].
+    const pictures = { video: [], screen: [] };
+    const windows = [], beeps = [];
+    const watcher = new Worker('/video/watch.js', { type: 'module' });
+    watcher.onmessage = ({ data }) => {
+      if (data.error) events.push(`error reading ${data.kind}: ${data.error}`);
+      else (data.kind === 'audio' ? windows : data.kind === 'beep' ? beeps : pictures[data.kind]).push(data.record);
+    };
 
     const remote = document.getElementById('remote');
     const screen = document.getElementById('screen');
-    const shown = { video: watch(remote), screen: watch(screen) };
     const events = [];
-    let call = null, camera = null, share = null;
+    const watched = new Set();
+    let call = null, camera = null, share = null, sharp = false;
+
+    function onTrack(e) {
+      events.push(`track ${e.kind}${e.stream ? '' : ' null'}`);
+      const track = e.stream?.getTracks()[0];
+      if (!track || watched.has(track)) return;
+      watched.add(track);
+      const { readable } = new MediaStreamTrackProcessor({ track });
+      watcher.postMessage({ kind: e.kind, readable }, [readable]);
+    }
+
+    // Chrome takes over 20 s to reach 720p by itself; the paths that compare pictures keep the size.
+    async function keepSize() {
+      if (!sharp) return;
+      for (const sender of call.peerConnection.getSenders()) {
+        if (sender.track?.kind !== 'video') continue;
+        const parameters = sender.getParameters();
+        parameters.degradationPreference = 'maintain-resolution';
+        await sender.setParameters(parameters);
+      }
+    }
 
     window.harness = {
-      events,
-      async connect({ endpoint = '/video/offer', camera: withCamera = false, ...options } = {}) {
+      // microphone: 'tone' (default), 'beep' or false.
+      async connect({ endpoint = '/video/offer', camera: withCamera = false, microphone = 'tone', maintainResolution = false, ...options } = {}) {
+        sharp = maintainResolution;
         if (withCamera) camera = pattern(PAGE_CAMERA);
+        let voice = false;
+        if (microphone === 'beep') voice = (beep = sound(1000, 0)).stream;
+        else if (microphone) voice = sound(440, 0.25).stream;
         call = await RealtimeCall.connect({
           endpoint,
           receiveVideo: true,
           videoElement: remote,
           screenElement: screen,
+          microphone: voice,
           camera: camera ? camera.stream : false,
           getDisplayMedia: async () => (share = pattern(PAGE_SCREEN)).stream,
           on: {
             state: value => events.push(`state ${value}`),
-            track: e => events.push(`track ${e.kind}${e.stream ? '' : ' null'}`),
+            track: onTrack,
             error: e => events.push(`error ${e.reason}`),
           },
           ...options,
         });
+        await keepSize();
         return { pcId: call.pcId, videoRefused: call.videoRefused, audioRefused: call.audioRefused };
       },
-      cameraOff: () => call.setCamera(false),
-      cameraOn: () => { camera?.stop(); camera = pattern(PAGE_CAMERA); return call.setCamera(camera.stream); },
-      shareScreen: () => call.shareScreen(),
-      stopScreenShare: () => call.stopScreenShare(),
-      microphoneOn: () => call.setMicrophone(true),
+      async cameraOff() {
+        await call.setCamera(false);
+        camera?.stop();
+      },
+      async cameraOn() {
+        camera?.stop();
+        camera = pattern(PAGE_CAMERA);
+        await call.setCamera(camera.stream);
+        await keepSize();
+      },
+      async shareScreen() {
+        await call.shareScreen();
+        await keepSize();
+      },
+      microphoneOn: () => call.setMicrophone(sound(440, 0.25).stream),
+      // An audio section the client does not know of; the next negotiation offers it.
+      addSecondAudio: () => {
+        call.peerConnection.addTransceiver(sound(1500, 0.25).stream.getAudioTracks()[0], { direction: 'sendonly' });
+      },
+      // No more pictures are drawn, so that what is on the way arrives and the counters can be compared.
+      stopDrawing: () => { camera?.stop(); share?.stop(); },
       // Whether the server's ICE credentials changed, which is what a restart is; the values stay in the page.
       restartWithCamera: async on => {
         const ufrag = () => call.peerConnection.remoteDescription.sdp.match(/a=ice-ufrag:(\S+)/)[1];
@@ -104,28 +157,35 @@
         return ufrag() !== before;
       },
       close: () => call.close(),
-      play: () => call.startPlayback(),
+      // The sections of the server's answer: lines that carry no credentials.
       sdp: () => call.peerConnection.remoteDescription.sdp.split('\r\n')
         .filter(line => /^(m=|a=(mid|sendrecv|sendonly|recvonly|inactive|msid|group))/.test(line)),
-      shown: () => ({ video: shown.video(), screen: shown.screen() }),
+      // Everything after what was read before.
+      status: (video = 0, screenFrom = 0, audioFrom = 0) => ({
+        pictures: { video: pictures.video.slice(video), screen: pictures.screen.slice(screenFrom) },
+        windows: windows.slice(audioFrom),
+        beeps,
+        written: { camera: camera?.written(), screen: share?.written() },
+        events,
+      }),
       async report() {
         const report = await call.peerConnection.getStats();
         const rows = [];
         const codecs = new Map([...report.values()].filter(r => r.type === 'codec').map(r => [r.id, r.mimeType]));
+        let availableOutgoingBitrate;
         for (const r of report.values()) {
+          if (r.type === 'candidate-pair' && r.nominated && r.availableOutgoingBitrate) availableOutgoingBitrate = r.availableOutgoingBitrate;
           if (r.type !== 'inbound-rtp' && r.type !== 'outbound-rtp') continue;
-          const pick = name => r[name];
           rows.push(Object.fromEntries(['type', 'kind', 'mid', 'ssrc', 'framesDecoded', 'framesDropped', 'keyFramesDecoded',
             'freezeCount', 'totalFreezesDuration', 'frameWidth', 'frameHeight', 'framesPerSecond', 'packetsReceived',
-            'packetsLost', 'estimatedPlayoutTimestamp', 'framesEncoded', 'framesSent', 'keyFramesEncoded', 'packetsSent',
-            'pliCount', 'firCount', 'nackCount', 'jitterBufferDelay', 'jitterBufferEmittedCount', 'totalSamplesReceived', 'timestamp']
-            .map(name => [name, pick(name)]).filter(([, value]) => value !== undefined)
+            'packetsLost', 'bytesReceived', 'headerBytesReceived', 'bytesSent', 'headerBytesSent', 'retransmittedBytesSent',
+            'estimatedPlayoutTimestamp', 'framesEncoded', 'framesSent', 'keyFramesEncoded', 'packetsSent', 'targetBitrate',
+            'qualityLimitationReason', 'pliCount', 'firCount', 'nackCount', 'concealedSamples', 'silentConcealedSamples',
+            'concealmentEvents', 'totalSamplesReceived']
+            .map(name => [name, r[name]]).filter(([, value]) => value !== undefined)
             .concat([['codec', codecs.get(r.codecId)]])));
         }
-        return { rows, state: call.state, connection: call.peerConnection.connectionState,
-          transceivers: call.peerConnection.getTransceivers().map(t => ({ mid: t.mid, kind: t.receiver.track.kind,
-            direction: t.direction, current: t.currentDirection })),
-          written: { camera: camera?.written(), screen: share?.written() } };
+        return { rows, availableOutgoingBitrate, state: call.state };
       },
     };
     window.ready = true;

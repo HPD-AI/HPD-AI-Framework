@@ -219,7 +219,7 @@ public static class RtcpFeedbackPacketReader
     {
         view = default;
         if (!TryReadFeedbackHeader(
-            packet,
+            ref packet,
             expectedPacketType: null,
             expectedFeedbackMessageType: null,
             out RtcpPacketType packetType,
@@ -255,7 +255,7 @@ public static class RtcpFeedbackPacketReader
     {
         entries = default;
         if (!TryReadFeedbackHeader(
-            packet,
+            ref packet,
             RtcpPacketType.TransportFeedback,
             GenericNackFormat,
             out _,
@@ -322,7 +322,7 @@ public static class RtcpFeedbackPacketReader
     {
         pictureLossIndication = default;
         if (!TryReadFeedbackHeader(
-            packet,
+            ref packet,
             RtcpPacketType.PayloadFeedback,
             PictureLossIndicationFormat,
             out _,
@@ -356,7 +356,7 @@ public static class RtcpFeedbackPacketReader
     {
         fullIntraRequest = default;
         if (!TryReadFeedbackHeader(
-            packet,
+            ref packet,
             RtcpPacketType.PayloadFeedback,
             FullIntraRequestFormat,
             out _,
@@ -413,7 +413,7 @@ public static class RtcpFeedbackPacketReader
     {
         receiverEstimatedMaximumBitrate = default;
         if (!TryReadFeedbackHeader(
-            packet,
+            ref packet,
             RtcpPacketType.PayloadFeedback,
             ApplicationLayerFeedbackFormat,
             out _,
@@ -472,7 +472,7 @@ public static class RtcpFeedbackPacketReader
     }
 
     private static bool TryReadFeedbackHeader(
-        ReadOnlySpan<byte> packet,
+        ref ReadOnlySpan<byte> packet,
         RtcpPacketType? expectedPacketType,
         byte? expectedFeedbackMessageType,
         out RtcpPacketType packetType,
@@ -485,11 +485,6 @@ public static class RtcpFeedbackPacketReader
         senderSsrc = 0;
         mediaSsrc = 0;
         if (packet.Length < FeedbackFixedLength || (packet[0] >> 6) != RtcpVersion)
-        {
-            return false;
-        }
-
-        if ((packet[0] & 0x20) != 0)
         {
             return false;
         }
@@ -508,8 +503,7 @@ public static class RtcpFeedbackPacketReader
             return false;
         }
 
-        int encodedLength = (BinaryPrimitives.ReadUInt16BigEndian(packet.Slice(2, 2)) + 1) * 4;
-        if (encodedLength != packet.Length)
+        if (!RtcpPacketReader.TryRemovePadding(ref packet) || packet.Length < FeedbackFixedLength)
         {
             return false;
         }

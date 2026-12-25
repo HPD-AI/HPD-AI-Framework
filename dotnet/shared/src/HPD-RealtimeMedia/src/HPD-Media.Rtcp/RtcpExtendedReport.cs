@@ -74,23 +74,12 @@ public static class RtcpExtendedReportReader
             return RtcpPacketStatus.UnsupportedPacketType;
         }
 
-        if ((BinaryPrimitives.ReadUInt16BigEndian(packet.Slice(2, 2)) + 1) * 4 != packet.Length)
+        if (!RtcpPacketReader.TryRemovePadding(ref packet) || packet.Length < HeaderLength)
         {
             return RtcpPacketStatus.InvalidPacket;
         }
 
         int end = packet.Length;
-        if ((packet[0] & 0x20) != 0)
-        {
-            int padding = packet[^1];
-            if (padding == 0 || padding > packet.Length - HeaderLength)
-            {
-                return RtcpPacketStatus.InvalidPacket;
-            }
-
-            end -= padding;
-        }
-
         uint senderSsrc = BinaryPrimitives.ReadUInt32BigEndian(packet.Slice(4, 4));
         bool hasReference = false;
         ulong reference = 0;

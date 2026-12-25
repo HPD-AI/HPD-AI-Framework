@@ -214,7 +214,7 @@ public static class RtcpCongestionControlFeedbackReader
             return RtcpPacketStatus.UnsupportedPacketType;
         }
 
-        if ((packet[0] & 0x20) != 0 || (BinaryPrimitives.ReadUInt16BigEndian(packet.Slice(2, 2)) + 1) * 4 != packet.Length)
+        if (!RtcpPacketReader.TryRemovePadding(ref packet) || packet.Length < HeaderLength + TimestampLength)
         {
             return RtcpPacketStatus.InvalidPacket;
         }
