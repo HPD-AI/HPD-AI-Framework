@@ -242,12 +242,6 @@ public partial class GraphOrchestrator<TContext>
         var executionStartTime = DateTimeOffset.UtcNow;
         if (_partitionSnapshotCache.Count > 0)
             _partitionSnapshotCache.Clear();
-        if (_artifactIndex != null)
-        {
-            _artifactIndex.BuildIndex(context.Graph);
-            context.Log("Orchestrator",
-                $"Built artifact index: {_artifactIndex.ArtifactCount} artifacts declared", LogLevel.Debug);
-        }
 
         var run = new GraphRun
         {
@@ -285,7 +279,7 @@ public partial class GraphOrchestrator<TContext>
 
             // An execution whose every node was unchanged keeps the snapshot it was compared with.
             if (passes > 0)
-                await SaveSnapshotAsync(context, deadline.Token).ConfigureAwait(false);
+                await SaveSnapshotAsync(context, unchanged, deadline.Token).ConfigureAwait(false);
             var ended = await journal.AppendAsync(
                 new ExecutionEndedEntry { Status = GraphExecutionStatus.Succeeded }, CancellationToken.None).ConfigureAwait(false);
             run.Ended = true;
@@ -363,7 +357,7 @@ public partial class GraphOrchestrator<TContext>
     /// <summary>The nodes incremental execution finds unchanged since the last snapshot, or null to run every node.</summary>
     private async Task<IReadOnlyList<string>?> ComputeUnchangedNodesAsync(TContext context, CancellationToken cancellationToken)
     {
-        if (_affectedNodeDetector == null || _snapshotStore == null)
+        if (_affectedNodeDetector == null || _snapshotStore == null || CachingOf(context) is { Materializing: true })
             return null;
         try
         {
@@ -373,9 +367,10 @@ public partial class GraphOrchestrator<TContext>
                 previousSnapshot, context.Graph, GetCurrentInputs(context), _serviceProvider, cancellationToken)
                 .ConfigureAwait(false);
             var executable = GetExecutableNodeIds(context.Graph);
+            affected = WithWhatTheyNeed(context.Graph, affected);
             if (previousSnapshot == null)
             {
-                context.Log("Orchestrator", $"No previous snapshot found - executing all {affected.Count} nodes",
+                context.Log("Orchestrator", $"No previous snapshot found - executing all {executable.Count} nodes",
                     LogLevel.Information);
             }
             else
@@ -383,7 +378,7 @@ public partial class GraphOrchestrator<TContext>
                 var skipped = executable.Count(id => !affected.Contains(id));
                 var percent = executable.Count > 0 ? skipped * 100.0 / executable.Count : 0;
                 context.Log("Orchestrator",
-                    $"Incremental execution: {affected.Count} affected nodes, {skipped} cached ({percent:F1}% skip rate)",
+                    $"Incremental execution: {executable.Count - skipped} affected nodes, {skipped} unchanged ({percent:F1}% skip rate)",
                     LogLevel.Information);
             }
 
@@ -396,6 +391,43 @@ public partial class GraphOrchestrator<TContext>
                 LogLevel.Warning, exception: ex);
             return null;
         }
+    }
+
+    /// <summary>
+    /// The nodes to run when <paramref name="affected"/> changed. A snapshot cannot tell whether what a handler reads
+    /// outside the graph changed, so such a node runs too, and everything after it. And as a skipped node gives no
+    /// outputs, so does everything that a node that runs depends on; the cache settles those that did not change.
+    /// </summary>
+    private HashSet<string> WithWhatTheyNeed(Abstractions.Graph.Graph graph, IEnumerable<string> affected)
+    {
+        var links = graph.Edges.Select(edge => (edge.From, edge.To))
+            .Concat(Abstractions.Artifacts.ArtifactDependencies.Of(graph)
+                .Select(dependency => (From: dependency.Producer, To: dependency.Requirer)))
+            .ToList();
+        var after = Closure(
+            affected.Concat(graph.Nodes.Where(ReadsOutsideData).Select(node => node.Id)),
+            links.ToLookup(link => link.From, link => link.To, StringComparer.Ordinal));
+        return Closure(after, links.ToLookup(link => link.To, link => link.From, StringComparer.Ordinal));
+
+        static HashSet<string> Closure(IEnumerable<string> from, ILookup<string, string> next)
+        {
+            var found = new HashSet<string>(from, StringComparer.Ordinal);
+            var pending = new Queue<string>(found);
+            while (pending.TryDequeue(out var id))
+            {
+                foreach (var other in next[id])
+                {
+                    if (found.Add(other))
+                        pending.Enqueue(other);
+                }
+            }
+            return found;
+        }
+
+        // A graph found by reference may have changed without this one changing, so it is looked into as well.
+        bool ReadsOutsideData(Node node) =>
+            node.SubGraphRef is not null || node.MapProcessorGraphRef is not null || DataVersionOf(node) is not null ||
+            Caching.GraphDefinitionHash.NestedGraphs(node).Any(inner => inner.Nodes.Any(ReadsOutsideData));
     }
 
     /// <summary>
@@ -774,7 +806,7 @@ public partial class GraphOrchestrator<TContext>
                 if (nodeRun.RecordedSuspension is { Reason: GraphSuspensionReasons.External } external &&
                     nodeRun.RecordedAnswer is { } answer)
                 {
-                    SettleAnswered(copy, node, external, answer);
+                    await SettleAnsweredAsync(copy, node, external, answer);
                 }
                 else if (nodeRun.RecordedSuspension is { Reason: GraphSuspensionReasons.External, Deadline: { } due } waiting &&
                          due <= DateTimeOffset.UtcNow)
@@ -821,7 +853,7 @@ public partial class GraphOrchestrator<TContext>
     }
 
     // An external suspension answered while the execution was stopped: the answer is the node's result.
-    private void SettleAnswered(TContext copy, Node node, NodeSuspendedEntry suspension, SuspensionAnsweredEntry answered)
+    private async Task SettleAnsweredAsync(TContext copy, Node node, NodeSuspendedEntry suspension, SuspensionAnsweredEntry answered)
     {
         copy.SetCurrentNode(node.Id);
         copy.IncrementNodeExecutionCount(node.Id);
@@ -836,7 +868,7 @@ public partial class GraphOrchestrator<TContext>
 
             var outputs = answered.Answer.Outputs?.ToDictionary(
                 pair => pair.Key, pair => pair.Value.ToObject()!, StringComparer.Ordinal) ?? new Dictionary<string, object>();
-            HandleSuccess(copy, node, NodeExecutionResult.Success.Single(outputs, TimeSpan.Zero, new NodeExecutionMetadata()));
+            await HandleSuccessAsync(copy, node, NodeExecutionResult.Success.Single(outputs, TimeSpan.Zero, new NodeExecutionMetadata()));
         }
         finally
         {

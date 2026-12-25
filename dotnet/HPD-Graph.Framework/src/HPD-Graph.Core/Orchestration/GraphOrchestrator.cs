@@ -48,7 +48,8 @@ public partial class GraphOrchestrator<TContext> : IGraphOrchestrator<TContext>
     // Default suspension options for nodes that don't specify their own
 
     // Artifact index for O(1) producer lookups (built at graph initialization)
-    private readonly ArtifactIndex? _artifactIndex;
+    // Which node produces which artifact, once for each graph.
+    private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<Abstractions.Graph.Graph, ArtifactIndex> ArtifactIndexes = new();
 
     // Graph registry for multi-graph scenarios
     // Enables stateless orchestration with explicit graph references
@@ -135,9 +136,14 @@ public partial class GraphOrchestrator<TContext> : IGraphOrchestrator<TContext>
             ?? serviceProvider.GetService(typeof(Abstractions.Execution.IGraphReadySetExecutor)) as Abstractions.Execution.IGraphReadySetExecutor
             ?? DefaultGraphReadySetExecutor.Instance;
 
-        // Build artifact index if registry is provided
-        _artifactIndex = artifactRegistry != null ? new ArtifactIndex() : null;
     }
+
+    private static ArtifactIndex ArtifactIndexOf(Abstractions.Graph.Graph graph) => ArtifactIndexes.GetValue(graph, static value =>
+    {
+        var index = new ArtifactIndex();
+        index.BuildIndex(value);
+        return index;
+    });
 
     #region Back-Edge Evaluation
 
@@ -610,9 +616,10 @@ public partial class GraphOrchestrator<TContext> : IGraphOrchestrator<TContext>
     /// <summary>
     /// Saves snapshot for incremental execution if snapshot store is configured.
     /// </summary>
-    private async Task SaveSnapshotAsync(TContext context, CancellationToken cancellationToken)
+    private async Task SaveSnapshotAsync(TContext context, IReadOnlyList<string>? unchanged, CancellationToken cancellationToken)
     {
-        if (_snapshotStore == null)
+        // What a materialization ran is a part of the graph, and does not say what the whole of it last did.
+        if (_snapshotStore == null || CachingOf(context) is { Materializing: true })
             return;
 
         try
@@ -625,10 +632,23 @@ public partial class GraphOrchestrator<TContext> : IGraphOrchestrator<TContext>
                     kvp => kvp.Value
                 );
 
+            // A node that was left alone is still what the previous snapshot says it was.
+            var fingerprints = context.InternalCurrentFingerprints.ToDictionary(kvp => kvp.Key, kvp => kvp.Value);
+            if (unchanged is { Count: > 0 } &&
+                await _snapshotStore.GetLatestSnapshotAsync(context.Graph.Id, cancellationToken) is { } previous)
+            {
+                foreach (var nodeId in unchanged)
+                {
+                    if (previous.NodeFingerprints.TryGetValue(nodeId, out var fingerprint))
+                        fingerprints.TryAdd(nodeId, fingerprint);
+                }
+            }
+
             var snapshot = new GraphSnapshot
             {
-                NodeFingerprints = context.InternalCurrentFingerprints.ToDictionary(kvp => kvp.Key, kvp => kvp.Value),
-                GraphHash = context.Graph.Id + context.Graph.Version,
+                NodeFingerprints = fingerprints,
+                InputHash = Caching.GraphDefinitionHash.OfInputs(GetCurrentInputs(context)),
+                GraphHash = Caching.GraphDefinitionHash.Of(context.Graph),
                 Timestamp = DateTimeOffset.UtcNow,
                 ExecutionId = context.ExecutionId,
                 PartitionSnapshots = partitionSnapshots
@@ -874,48 +894,29 @@ public partial class GraphOrchestrator<TContext> : IGraphOrchestrator<TContext>
             // Prepare inputs from upstream nodes
             var inputs = PrepareInputs(context, node);
 
-            // Compute fingerprint if fingerprint calculator is available (for caching OR artifacts)
-            string? fingerprint = null;
+            // The fingerprint names this work: the cache keeps its result under it, and an artifact is versioned by it.
             if (_fingerprintCalculator != null)
             {
-                // Compute fingerprint for this node
-                var upstreamHashes = GetUpstreamFingerprints(context, node);
-                var globalHash = context.Graph.Id + context.Graph.Version; // Simple global hash
-                fingerprint = _fingerprintCalculator.Compute(node.Id, inputs, upstreamHashes, globalHash);
-
-                // Store for downstream nodes and artifact versioning
+                var fingerprint = _fingerprintCalculator.Compute(
+                    node, FingerprintedInputs(context, inputs),
+                    await GetFingerprintedSourcesAsync(context, node), FingerprintScope(context),
+                    partition: context.CurrentPartition,
+                    dataVersion: await ReadDataVersionAsync(context, node, inputs, cancellationToken));
                 context.InternalCurrentFingerprints[node.Id] = fingerprint;
-                // Try to get from cache if cache store is available
-                // A node that needs approval runs again rather than reusing outputs nobody has approved.
-                if (_cacheStore != null && node.Approval is null)
+
+                if (await FindCachedAsync(context, node, fingerprint, cancellationToken) is { } cached)
                 {
-                    var cached = await _cacheStore.GetAsync(fingerprint, cancellationToken);
-                    if (cached != null)
-                    {
-                        context.Log("Orchestrator", $"Cache HIT for node {node.Id} (fingerprint: {fingerprint[..8]}...)",
-                            LogLevel.Debug, nodeId: node.Id);
-
-                        // Create success result from cache
-                        var cachedResult = NodeExecutionResult.Success.Single(
-                            output: cached.Outputs,
-                            duration: cached.Duration,
-                            metadata: new NodeExecutionMetadata
-                            {
-                                AttemptNumber = 1,
-                                CustomMetrics = new Dictionary<string, object>
-                                {
-                                    ["CacheHit"] = true,
-                                    ["Fingerprint"] = fingerprint
-                                }
-                            }
-                        );
-
-                        HandleSuccess(context, node, cachedResult);
-                        return; // Skip execution entirely
-                    }
-
-                    context.Log("Orchestrator", $"Cache MISS for node {node.Id} (fingerprint: {fingerprint[..8]}...)",
-                        LogLevel.Debug, nodeId: node.Id);
+                    // The metrics it reported when it ran, and that they are from then.
+                    var metrics = cached.Metadata is { } recorded
+                        ? new Dictionary<string, object>(recorded)
+                        : new Dictionary<string, object>();
+                    metrics[CacheHitMetric] = true;
+                    metrics[FingerprintMetric] = fingerprint;
+                    await HandleSuccessAsync(context, node, NodeExecutionResult.Success.Single(
+                        output: cached.Outputs,
+                        duration: cached.Duration,
+                        metadata: new NodeExecutionMetadata { AttemptNumber = 1, CustomMetrics = metrics }));
+                    return; // Skip execution entirely
                 }
             }
 
@@ -937,7 +938,7 @@ public partial class GraphOrchestrator<TContext> : IGraphOrchestrator<TContext>
             switch (result)
             {
                 case NodeExecutionResult.Success success:
-                    HandleSuccess(context, node, success);
+                    await HandleSuccessAsync(context, node, success);
                     break;
 
                 case NodeExecutionResult.Failure failure:
@@ -1276,7 +1277,7 @@ public partial class GraphOrchestrator<TContext> : IGraphOrchestrator<TContext>
                 if (result is NodeExecutionResult.Success accepted)
                 {
                     var recovered = accepted with { Recovery = new RecoveryProvenance(recovery.ExecutionId, target.Id, attempt) };
-                    HandleSuccess(context, primary, recovered);
+                    await HandleSuccessAsync(context, primary, recovered);
                     context.AddTag($"node_state:{primary.Id}", NodeState.Recovered.ToString());
                     EmitRecovery(context, recovery, "recovered");
                     return;
@@ -1692,10 +1693,14 @@ public partial class GraphOrchestrator<TContext> : IGraphOrchestrator<TContext>
         return errors;
     }
 
-    private void HandleSuccess(TContext context, Node node, NodeExecutionResult.Success success)
+    private async Task HandleSuccessAsync(TContext context, Node node, NodeExecutionResult.Success success)
     {
+        // A fallback's result is not what the node's own work gives, so nothing may take it for that.
+        if (success.Recovery is not null && _fingerprintCalculator is not null)
+            context.InternalCurrentFingerprints[node.Id] = $"recovered-{Guid.NewGuid():N}";
+
         NodeRunOf(context)?.Settle(Abstractions.Journal.GraphNodeOutcome.Succeeded);
-        var isCacheHit = success.Metadata?.CustomMetrics?.ContainsKey("CacheHit") == true;
+        var isCacheHit = success.Metadata?.CustomMetrics?.ContainsKey(CacheHitMetric) == true;
 
         context.Log("Orchestrator",
             $"Node {node.Id} completed successfully in {success.Duration.TotalMilliseconds:F2}ms{(isCacheHit ? " (from cache)" : "")}",
@@ -1738,68 +1743,9 @@ public partial class GraphOrchestrator<TContext> : IGraphOrchestrator<TContext>
         var outputHash = ComputeOutputHash(port0Outputs, excludeFields, algorithm);
         context.InternalOutputHashes[node.Id] = outputHash;
 
-        // Cache the result if caching is enabled and this wasn't a cache hit
-        if (!isCacheHit && _cacheStore != null && context.InternalCurrentFingerprints.TryGetValue(node.Id, out var fingerprint))
-        {
-            var cachedResult = new CachedNodeResult
-            {
-                Outputs = port0Outputs,
-                CachedAt = DateTimeOffset.UtcNow,
-                Duration = success.Duration,
-                Metadata = success.Metadata.CustomMetrics != null
-                    ? new Dictionary<string, object>(success.Metadata.CustomMetrics)
-                    : null
-            };
-
-            _ = CacheResultAsync(context, node.Id, fingerprint, cachedResult);
-        }
-
-        // Register artifact if node produces one (Phase 1: Data Orchestration Primitives)
-        if (node.ProducesArtifact != null && _artifactRegistry != null)
-        {
-            var version = context.InternalCurrentFingerprints.TryGetValue(node.Id, out var fp) ? fp : Guid.NewGuid().ToString();
-
-            // Collect input artifact versions for lineage tracking
-            var inputVersions = GetInputArtifactVersions(context, node);
-
-            // Phase 5: Prefix artifact key with current namespace (if any)
-            var qualifiedPath = context.CurrentNamespace != null && context.CurrentNamespace.Count > 0
-                ? context.CurrentNamespace.Concat(node.ProducesArtifact.Path).ToList()
-                : node.ProducesArtifact.Path;
-
-            // Determine artifact key with partition (if current context has partition)
-            var artifactKey = context.CurrentPartition != null
-                ? new ArtifactKey { Path = qualifiedPath, Partition = context.CurrentPartition }
-                : new ArtifactKey { Path = qualifiedPath, Partition = node.ProducesArtifact.Partition };
-
-            var metadata = new ArtifactMetadata
-            {
-                CreatedAt = DateTimeOffset.UtcNow,
-                InputVersions = inputVersions,
-                ProducedByNodeId = node.Id,
-                ExecutionId = context.ExecutionId,
-                CustomMetadata = success.Metadata?.CustomMetrics != null
-                    ? new Dictionary<string, object>(success.Metadata.CustomMetrics)
-                    : null
-            };
-
-            // Register artifact synchronously to ensure it's available for MaterializeAsync
-            // (MaterializeAsync depends on artifacts being registered to resolve producers)
-            try
-            {
-                _artifactRegistry.RegisterAsync(artifactKey, version, metadata).GetAwaiter().GetResult();
-
-                context.Log("Orchestrator",
-                    $"Registered artifact {artifactKey} version {version.Substring(0, Math.Min(8, version.Length))}",
-                    LogLevel.Debug, nodeId: node.Id);
-            }
-            catch (Exception ex)
-            {
-                context.Log("Orchestrator",
-                    $"Failed to register artifact {artifactKey} for node {node.Id}: {ex.Message}",
-                    LogLevel.Warning, nodeId: node.Id);
-            }
-        }
+        if (!isCacheHit)
+            await CacheResultAsync(context, node, success, port0Outputs);
+        await RegisterArtifactAsync(context, node, success, isCacheHit);
 
         // Mark node as complete
         context.MarkNodeComplete(node.Id);
@@ -2021,20 +1967,162 @@ public partial class GraphOrchestrator<TContext> : IGraphOrchestrator<TContext>
             : DateTimeOffset.UtcNow + wait;
     }
 
-    private async Task CacheResultAsync(
-        TContext context,
-        string nodeId,
-        string fingerprint,
-        CachedNodeResult result)
+    private const string CacheHitMetric = "CacheHit";
+    private const string FingerprintMetric = "Fingerprint";
+
+    private static Context.CacheScope? CachingOf(IGraphContext context) => (context as Context.GraphContext)?.Caching;
+
+    // The graph a node's fingerprint belongs to. A graph run inside another also belongs to the node it runs in, and
+    // the part of a graph that is run to make an artifact is still that graph.
+    private static string FingerprintScope(IGraphContext context) =>
+        CachingOf(context)?.Graph ?? Caching.GraphDefinitionHash.Scope(context.Graph);
+
+    private static Context.CacheScope InnerCaching(TContext outer, Node container, Abstractions.Graph.Graph inner) => new(
+        $"{FingerprintScope(outer)}/{container.Id}/{Caching.GraphDefinitionHash.Scope(inner)}",
+        CachingOf(outer)?.Materializing == true,
+        CachingOf(outer)?.Ignored == true);
+
+    // One partition of a node is that node's work, whether the graph runs all of them or one is asked for. What comes
+    // before the node is in the graph around it.
+    private Context.CacheScope PartitionCaching(TContext outer, string nodeId) => new(
+        FingerprintScope(outer),
+        CachingOf(outer)?.Materializing == true,
+        CachingOf(outer)?.Ignored == true,
+        outer.Graph.GetNode(nodeId) is { } node ? GetUpstreamFingerprints(outer, node) : null);
+
+    // What a node's fingerprint is made from. The position of a partition among those run is left out: it moves when
+    // partitions are added, and the partition itself is in the fingerprint.
+    private static HandlerInputs FingerprintedInputs(TContext context, HandlerInputs inputs)
     {
+        if (context is not Context.GraphContext { PartitionOf: not null })
+            return inputs;
+        var kept = new HandlerInputs { RenderedTemplate = inputs.RenderedTemplate };
+        foreach (var (name, value) in inputs.GetAll())
+        {
+            if (name is not ("item" or "index"))
+                kept.Add(name, value);
+        }
+        return kept;
+    }
+
+    /// <summary>The handler of a node that reports the version of the data it reads, or null.</summary>
+    private IGraphNodeDataVersion<TContext>? DataVersionOf(Node node)
+    {
+        if (!string.IsNullOrWhiteSpace(node.HandlerName) && _handlerRegistry?.GetInvoker(node.HandlerName) is { } invoker)
+        {
+            return invoker as IGraphNodeDataVersion<TContext>
+                ?? _serviceProvider.GetService(invoker.HandlerType) as IGraphNodeDataVersion<TContext>;
+        }
+
+        return ResolveHandler(node) as IGraphNodeDataVersion<TContext>;
+    }
+
+    private async ValueTask<string?> ReadDataVersionAsync(
+        TContext context, Node node, HandlerInputs inputs, CancellationToken cancellationToken)
+    {
+        if (DataVersionOf(node) is not { } data)
+            return null;
+        return await data.GetDataVersionAsync(context, inputs, cancellationToken)
+            ?? throw new InvalidOperationException(
+                $"The handler '{node.HandlerName}' of node '{node.Id}' reported no data version. Return a text that " +
+                "changes when the data does.");
+    }
+
+    private async Task<CachedNodeResult?> FindCachedAsync(
+        TContext context, Node node, string fingerprint, CancellationToken cancellationToken)
+    {
+        // A node that needs approval asks again each time the graph runs. Asking for an artifact does not run the graph
+        // again: what is kept was approved when it was made.
+        if (_cacheStore == null || CachingOf(context) is { Ignored: true } ||
+            node.Approval is not null && CachingOf(context) is not { Materializing: true })
+            return null;
+        CachedNodeResult? cached;
         try
         {
-            await _cacheStore!.SetAsync(fingerprint, result).ConfigureAwait(false);
+            cached = await _cacheStore.GetAsync(fingerprint, cancellationToken);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            context.Log("Orchestrator", $"Failed to read the cached result of node {node.Id}, so it runs: {ex.Message}",
+                LogLevel.Warning, nodeId: node.Id, exception: ex);
+            return null;
+        }
+
+        context.Log("Orchestrator",
+            $"Cache {(cached is null ? "MISS" : "HIT")} for node {node.Id} (fingerprint: {fingerprint[..Math.Min(8, fingerprint.Length)]}...)",
+            LogLevel.Debug, nodeId: node.Id);
+        return cached;
+    }
+
+    private async Task CacheResultAsync(
+        TContext context, Node node, NodeExecutionResult.Success success, Dictionary<string, object> outputs)
+    {
+        // Only what the node itself returned, and all of it: not what a fallback returned in its place, and not a
+        // result on other ports, which a cached result does not hold.
+        if (_cacheStore == null || success.Recovery is not null || success.PortOutputs.Any(port => port.Key != 0) ||
+            !context.InternalCurrentFingerprints.TryGetValue(node.Id, out var fingerprint))
+            return;
+        try
+        {
+            await _cacheStore.SetAsync(fingerprint, new CachedNodeResult
+            {
+                Outputs = outputs,
+                CachedAt = DateTimeOffset.UtcNow,
+                Duration = success.Duration,
+                Metadata = success.Metadata?.CustomMetrics != null
+                    ? new Dictionary<string, object>(success.Metadata.CustomMetrics)
+                    : null
+            }).ConfigureAwait(false);
         }
         catch (Exception ex)
         {
-            context.Log("Orchestrator", $"Failed to cache result for node {nodeId}: {ex.Message}",
-                LogLevel.Warning, nodeId: nodeId);
+            context.Log("Orchestrator", $"Failed to cache result for node {node.Id}: {ex.Message}",
+                LogLevel.Warning, nodeId: node.Id);
+        }
+    }
+
+    /// <summary>Registers the version of the artifact the node produced, when it produces one.</summary>
+    private async Task RegisterArtifactAsync(
+        TContext context, Node node, NodeExecutionResult.Success success, bool isCacheHit)
+    {
+        if (node.ProducesArtifact == null || _artifactRegistry == null)
+            return;
+        var version = context.InternalCurrentFingerprints.TryGetValue(node.Id, out var fingerprint)
+            ? fingerprint
+            : Guid.NewGuid().ToString();
+        var artifactKey = new ArtifactKey
+        {
+            Path = context.CurrentNamespace is { Count: > 0 } space
+                ? space.Concat(node.ProducesArtifact.Path).ToList()
+                : node.ProducesArtifact.Path,
+            Partition = context.CurrentPartition ?? node.ProducesArtifact.Partition
+        };
+        try
+        {
+            // A version that comes from the cache was made earlier: it is the latest again, with the record it had.
+            var metadata = isCacheHit
+                ? await _artifactRegistry.GetMetadataAsync(artifactKey, version).ConfigureAwait(false)
+                : null;
+            metadata ??= new ArtifactMetadata
+            {
+                CreatedAt = DateTimeOffset.UtcNow,
+                InputVersions = await GetInputArtifactVersionsAsync(context, node).ConfigureAwait(false),
+                ProducedByNodeId = node.Id,
+                ExecutionId = context.ExecutionId,
+                CustomMetadata = success.Metadata?.CustomMetrics?
+                    .Where(metric => metric.Key is not (CacheHitMetric or FingerprintMetric))
+                    .ToDictionary(metric => metric.Key, metric => metric.Value)
+            };
+            await _artifactRegistry.RegisterAsync(artifactKey, version, metadata).ConfigureAwait(false);
+            context.Log("Orchestrator",
+                $"Registered artifact {artifactKey} version {version.Substring(0, Math.Min(8, version.Length))}",
+                LogLevel.Debug, nodeId: node.Id);
+        }
+        catch (Exception ex)
+        {
+            context.Log("Orchestrator",
+                $"Failed to register artifact {artifactKey} for node {node.Id}: {ex.Message}",
+                LogLevel.Warning, nodeId: node.Id);
         }
     }
 
@@ -2263,7 +2351,7 @@ public partial class GraphOrchestrator<TContext> : IGraphOrchestrator<TContext>
         switch (result)
         {
             case NodeExecutionResult.Success success:
-                HandleSuccess(context, node, success);
+                await HandleSuccessAsync(context, node, success);
                 return true; // Continue to next node
 
             case NodeExecutionResult.Failure failure:
@@ -2746,6 +2834,7 @@ public partial class GraphOrchestrator<TContext> : IGraphOrchestrator<TContext>
                 EventCoordinator = context.EventCoordinator
             };
 
+            subGraphContextWithGraph.Caching = InnerCaching(context, node, subGraph);
             CopyGraphInputs(context, subGraphContextWithGraph);
 
             // Pass inputs to sub-graph via channels
@@ -3291,6 +3380,9 @@ public partial class GraphOrchestrator<TContext> : IGraphOrchestrator<TContext>
                                     EventCoordinator = context.EventCoordinator
                                 };
 
+                                mapContextWithGraph.Caching = item is IPartitionMapItem
+                                    ? PartitionCaching(context, processorGraph.Nodes.Single(inner => inner.Type == NodeType.Handler).Id)
+                                    : InnerCaching(context, node, processorGraph);
                                 CopyGraphInputs(context, mapContextWithGraph);
                                 if (item is IPartitionMapItem)
                                     mapContextWithGraph.PartitionOf = (context as Context.GraphContext)?.PartitionOf ?? context.Graph;
@@ -3550,21 +3642,44 @@ public partial class GraphOrchestrator<TContext> : IGraphOrchestrator<TContext>
     }
 
     /// <summary>
-    /// Get fingerprints from all upstream nodes (for hierarchical hashing).
+    /// Fingerprints of the nodes a node depends on, by an edge or by an artifact it requires.
     /// </summary>
-    private Dictionary<string, string> GetUpstreamFingerprints(TContext context, Node node)
+    private static Dictionary<string, string> GetUpstreamFingerprints(TContext context, Node node)
     {
-        var upstreamHashes = new Dictionary<string, string>();
-
-        foreach (var edge in context.Graph.GetIncomingEdges(node.Id))
+        var fingerprints = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (var source in context.Graph.GetIncomingEdges(node.Id).Select(edge => edge.From)
+                     .Concat(Abstractions.Artifacts.ArtifactDependencies.Of(context.Graph)
+                         .Where(dependency => dependency.Requirer == node.Id)
+                         .Select(dependency => dependency.Producer)))
         {
-            if (context.InternalCurrentFingerprints.TryGetValue(edge.From, out var upstreamHash))
-            {
-                upstreamHashes[edge.From] = upstreamHash;
-            }
+            if (FingerprintOf(context, source) is { } fingerprint)
+                fingerprints[source] = fingerprint;
         }
 
-        return upstreamHashes;
+        return fingerprints;
+    }
+
+    private static string? FingerprintOf(TContext context, string nodeId) =>
+        context.InternalCurrentFingerprints.TryGetValue(nodeId, out var fingerprint)
+            ? fingerprint
+            : CachingOf(context)?.Upstream?.GetValueOrDefault(nodeId);
+
+    // The nodes before a node, and for a partition the versions of the artifacts' partitions it depends on, which it
+    // reads by itself.
+    private async Task<Dictionary<string, string>> GetFingerprintedSourcesAsync(TContext context, Node node)
+    {
+        var sources = GetUpstreamFingerprints(context, node);
+        foreach (var (id, fingerprint) in CachingOf(context)?.Upstream ?? new Dictionary<string, string>())
+            sources.TryAdd(id, fingerprint);
+        if (context.CurrentPartition is null)
+            return sources;
+        foreach (var (key, version) in await GetInputArtifactVersionsAsync(context, node))
+        {
+            if (key.Partition is not null)
+                sources[$"artifact:{key}"] = version;
+        }
+
+        return sources;
     }
 
     /// <summary>
@@ -3572,15 +3687,14 @@ public partial class GraphOrchestrator<TContext> : IGraphOrchestrator<TContext>
     /// Collects artifact versions from upstream nodes that declare ProducesArtifact.
     /// Used to build lineage: what artifacts were inputs to produce this artifact?
     /// </summary>
-    private Dictionary<ArtifactKey, string> GetInputArtifactVersions(TContext context, Node node)
+    private async Task<Dictionary<ArtifactKey, string>> GetInputArtifactVersionsAsync(TContext context, Node node)
     {
         var inputVersions = new Dictionary<ArtifactKey, string>();
 
-        if (_artifactIndex == null)
-            return inputVersions;
-
         // One partition of a partitioned node runs in a graph of its own; its inputs are those of the graph it is in.
         var graph = (context as Context.GraphContext)?.PartitionOf ?? context.Graph;
+
+        var index = ArtifactIndexOf(graph);
 
         // Strategy 1: Collect from explicit RequiresArtifacts declarations
         if (node.RequiresArtifacts != null)
@@ -3588,13 +3702,13 @@ public partial class GraphOrchestrator<TContext> : IGraphOrchestrator<TContext>
             foreach (var requiredArtifact in node.RequiresArtifacts)
             {
                 // Find which node produced this artifact
-                var producers = _artifactIndex.GetProducers(requiredArtifact);
+                var producers = index.GetProducers(requiredArtifact);
                 foreach (var producerNodeId in producers)
                 {
-                    if (AddPartitionedInputs(context, node, graph.GetNode(producerNodeId), requiredArtifact, inputVersions))
+                    if (await AddPartitionedInputsAsync(context, node, graph.GetNode(producerNodeId), requiredArtifact, inputVersions))
                         break;
                     // Get the version (fingerprint) for this producer
-                    if (context.InternalCurrentFingerprints.TryGetValue(producerNodeId, out var version))
+                    if (FingerprintOf(context, producerNodeId) is { } version)
                     {
                         inputVersions[requiredArtifact] = version;
                         break; // Take first producer (Phase 1: single producer only)
@@ -3609,9 +3723,9 @@ public partial class GraphOrchestrator<TContext> : IGraphOrchestrator<TContext>
             var upstreamNode = graph.Nodes.FirstOrDefault(n => n.Id == edge.From);
             if (upstreamNode?.ProducesArtifact != null)
             {
-                if (AddPartitionedInputs(context, node, upstreamNode, upstreamNode.ProducesArtifact, inputVersions))
+                if (await AddPartitionedInputsAsync(context, node, upstreamNode, upstreamNode.ProducesArtifact, inputVersions))
                     continue;
-                if (context.InternalCurrentFingerprints.TryGetValue(edge.From, out var version))
+                if (FingerprintOf(context, edge.From) is { } version)
                 {
                     // Only add if not already present (RequiresArtifacts takes precedence)
                     if (!inputVersions.ContainsKey(upstreamNode.ProducesArtifact))
@@ -3631,7 +3745,7 @@ public partial class GraphOrchestrator<TContext> : IGraphOrchestrator<TContext>
     /// each with the version registered for it. False when the producer is not partitioned or nothing is running a
     /// partition.
     /// </summary>
-    private bool AddPartitionedInputs(TContext context, Node node, Node? producer, ArtifactKey artifact, Dictionary<ArtifactKey, string> inputVersions)
+    private async Task<bool> AddPartitionedInputsAsync(TContext context, Node node, Node? producer, ArtifactKey artifact, Dictionary<ArtifactKey, string> inputVersions)
     {
         if (producer?.Partitions is null || context.CurrentPartition is not { } partition || _artifactRegistry is null)
             return false;
@@ -3639,7 +3753,7 @@ public partial class GraphOrchestrator<TContext> : IGraphOrchestrator<TContext>
         foreach (var input in inputs)
         {
             var key = new ArtifactKey { Path = artifact.Path, Partition = input };
-            var version = _artifactRegistry.GetLatestVersionAsync(key, input).GetAwaiter().GetResult();
+            var version = await _artifactRegistry.GetLatestVersionAsync(key, input).ConfigureAwait(false);
             if (version is not null && !inputVersions.ContainsKey(key))
                 inputVersions[key] = version;
         }
@@ -3647,12 +3761,12 @@ public partial class GraphOrchestrator<TContext> : IGraphOrchestrator<TContext>
     }
 
     /// <summary>
-    /// The partitions each node the materialized node depends on runs for <paramref name="partition"/>: the node
-    /// runs that partition; a node it depends on (by edge or required artifact) runs the partitions its dependent's
+    /// The partitions each node the materialized nodes depend on runs for <paramref name="partition"/>: those nodes
+    /// run that partition; a node they depend on (by edge or required artifact) runs the partitions its dependent's
     /// <see cref="Node.PartitionDependencies"/> maps the dependent's partitions to, else the same partitions.
     /// </summary>
     internal static IReadOnlyDictionary<string, Context.PartitionPlanEntry> PlanPartitions(
-        Abstractions.Graph.Graph graph, string target, PartitionKey partition)
+        Abstractions.Graph.Graph graph, IReadOnlyCollection<string> targets, PartitionKey partition)
     {
         var back = graph.GetBackEdges().Select(edge => (edge.SourceNodeId, edge.TargetNodeId)).ToHashSet();
         var upstream = graph.Edges
@@ -3662,9 +3776,11 @@ public partial class GraphOrchestrator<TContext> : IGraphOrchestrator<TContext>
             .GroupBy(edge => edge.To, StringComparer.Ordinal)
             .ToDictionary(group => group.Key, group => group.Select(edge => edge.From).Distinct(StringComparer.Ordinal).ToList(), StringComparer.Ordinal);
 
-        var keys = new Dictionary<string, List<PartitionKey>>(StringComparer.Ordinal) { [target] = [partition] };
+        var keys = new Dictionary<string, List<PartitionKey>>(StringComparer.Ordinal);
+        foreach (var target in targets)
+            keys[target] = [partition];
         var mapped = new HashSet<string>(StringComparer.Ordinal);
-        var pending = new Queue<string>([target]);
+        var pending = new Queue<string>(targets);
         while (pending.TryDequeue(out var id))
         {
             var node = graph.GetNode(id);
@@ -3758,299 +3874,159 @@ public partial class GraphOrchestrator<TContext> : IGraphOrchestrator<TContext>
         if (_artifactRegistry == null)
             throw new InvalidOperationException("Artifact registry is required for demand-driven execution. Provide IArtifactRegistry in constructor.");
 
-        if (_artifactIndex == null)
-            throw new InvalidOperationException("Artifact index is required for demand-driven execution.");
-
         options ??= new MaterializationOptions();
 
-        // Apply partition to artifact key if provided
-        var fullArtifactKey = partition != null
-            ? new ArtifactKey { Path = artifactKey.Path, Partition = partition }
-            : artifactKey;
-
-        // Build artifact index from graph
-        _artifactIndex.BuildIndex(graph);
-
-        // 1. Acquire distributed lock (prevent concurrent materialization)
-        await using var lockHandle = options.WaitForLock
-            ? await _artifactRegistry.TryAcquireMaterializationLockAsync(
-                fullArtifactKey, partition, options.LockTimeout, cancellationToken)
-            : await _artifactRegistry.TryAcquireMaterializationLockAsync(
-                fullArtifactKey, partition, TimeSpan.Zero, cancellationToken);
-
-        if (lockHandle == null)
-            throw new InvalidOperationException(
-                $"Failed to acquire lock for artifact {fullArtifactKey}. " +
-                $"Another process may be materializing this artifact.");
-
-        // 2. Resolve producing node via artifact index
-        var producingNodeIds = _artifactIndex.GetProducers(artifactKey);
-        if (producingNodeIds.Count == 0)
-            throw new InvalidOperationException(
-                $"No node produces artifact {artifactKey}. " +
-                $"Ensure the graph contains a node with ProducesArtifact = {artifactKey}.");
-
-        // For now, use first producer (multi-producer resolution will be added later)
-        var producingNodeId = producingNodeIds.First();
-
-        // 3. Check if artifact exists with current version
-        if (!options.ForceRecompute)
-        {
-            var latestVersion = await _artifactRegistry.GetLatestVersionAsync(fullArtifactKey, partition, cancellationToken);
-
-            if (latestVersion != null && _fingerprintCalculator != null && _cacheStore != null)
-            {
-                // Try to load from cache
-                var cacheResult = await _cacheStore.GetAsync(latestVersion, cancellationToken);
-                if (cacheResult != null)
-                {
-                    // Found cached artifact
-                    var metadata = await _artifactRegistry.GetMetadataAsync(fullArtifactKey, latestVersion, cancellationToken);
-                    if (metadata != null)
-                    {
-                        // Extract value from cache result
-                        var value = cacheResult.Outputs.Values.FirstOrDefault();
-                        if (value is T typedValue)
-                        {
-                            return new Artifact<T>
-                            {
-                                Key = fullArtifactKey,
-                                Version = latestVersion,
-                                Value = typedValue,
-                                CreatedAt = metadata.CreatedAt,
-                                InputVersions = metadata.InputVersions,
-                                ProducedByNodeId = metadata.ProducedByNodeId,
-                                ExecutionId = metadata.ExecutionId
-                            };
-                        }
-                    }
-                }
-            }
-        }
-
-        // 4. Build minimal subgraph using AffectedNodeDetector (if available)
-        Abstractions.Graph.Graph minimalGraph;
-        HashSet<string>? affectedNodes = null;
-
-        if (_affectedNodeDetector != null && _snapshotStore != null && !options.ForceRecompute)
-        {
-            // Load previous snapshot to compute affected nodes
-            var previousSnapshot = await _snapshotStore.GetLatestSnapshotAsync(graph.Id, cancellationToken);
-
-            // Create empty inputs for now (TODO: Extract from context if needed)
-            var currentInputs = new Abstractions.Handlers.HandlerInputs();
-
-            // Compute which nodes are affected (need re-execution)
-            affectedNodes = await _affectedNodeDetector.GetAffectedNodesAsync(
-                previousSnapshot, graph, currentInputs, _serviceProvider, cancellationToken);
-
-            // Build minimal subgraph containing only affected nodes + the producing node
-            if (!affectedNodes.Contains(producingNodeId))
-            {
-                affectedNodes.Add(producingNodeId);
-            }
-
-            minimalGraph = BuildMinimalSubgraph(graph, affectedNodes, producingNodeId);
-            // Use a unique ID so ExecuteAcyclicAsync's own incremental detection
-            // doesn't find the existing snapshot and fast-exit (we already handled incrementality above).
-            minimalGraph = minimalGraph with { Id = $"{graph.Id}-mat-{Guid.NewGuid():N}" };
-        }
-        else
-        {
-            // No incremental execution (ForceRecompute or no detector/store).
-            // Use a snapshot-exempt copy so ExecuteAcyclicAsync's incremental detection
-            // doesn't fire and skip nodes that must be re-executed.
-            minimalGraph = graph with { Id = $"{graph.Id}-force-{Guid.NewGuid():N}" };
-        }
-
-        // 5. Create context and execute
-        var executionId = $"materialize-{fullArtifactKey.Path.Last()}-{Guid.NewGuid():N}";
-
-        // We need to create a GraphContext to execute - use the GraphContext constructor
-        var context = new Context.GraphContext(executionId, minimalGraph, _serviceProvider);
-
-        // Set CurrentPartition if a specific partition was requested
-        // This ensures partitioned nodes only execute for the requested partition
-        if (partition != null)
-        {
-            context.SetCurrentPartition(partition);
-            context.SetPartitionPlan(PlanPartitions(minimalGraph, producingNodeId, partition));
-        }
-
-        // Execute the graph
-        await ExecuteAsync(context as TContext ?? throw new InvalidOperationException("Failed to cast context"), cancellationToken);
-
-        // 6. Get version from fingerprint (computed during execution)
-        var version = _fingerprintCalculator != null
-            ? context.InternalCurrentFingerprints.GetValueOrDefault(producingNodeId, Guid.NewGuid().ToString("N"))
-            : Guid.NewGuid().ToString("N");
-
-        // 7. Extract artifact value directly from context channels (not cache, to avoid race conditions)
-        // The cache write is fire-and-forget, so we retrieve from the execution context instead
-        var port0ChannelName = NodeOutputChannelName(producingNodeId);
-        T typedArtifactValue;
-
-        if (context.Channels.ChannelNames.Contains(port0ChannelName))
-        {
-            var channel = context.Channels[port0ChannelName];
-            var port0Outputs = channel.Get<Dictionary<string, object>>();
-            if (port0Outputs != null && port0Outputs.Count > 0)
-            {
-                var artifactValue = port0Outputs.Values.FirstOrDefault();
-                if (artifactValue is not T value)
-                {
-                    throw new InvalidOperationException(
-                        $"Node {producingNodeId} produced value of type {artifactValue?.GetType().Name ?? "null"}, expected {typeof(T).Name}");
-                }
-                typedArtifactValue = value;
-            }
-            else
-            {
-                throw new InvalidOperationException(
-                    $"Node {producingNodeId} did not produce any output.");
-            }
-        }
-        else
+        var made = (await MaterializeAsync(graph, [artifactKey], partition, options, cancellationToken))[0];
+        if (made.Value is not T value)
         {
             throw new InvalidOperationException(
-                $"Node {producingNodeId} did not execute or produce output. Channel {port0ChannelName} not found.");
-        }
-
-        // 8. Extract input artifact versions for lineage tracking
-        var producingNode = graph.Nodes.FirstOrDefault(n => n.Id == producingNodeId);
-        var inputVersions = producingNode != null && context is TContext typedContext
-            ? GetInputArtifactVersions(typedContext, producingNode)
-            : new Dictionary<ArtifactKey, string>();
-
-        // 9. Register artifact in registry
-        var artifactMetadata = new ArtifactMetadata
-        {
-            CreatedAt = DateTimeOffset.UtcNow,
-            InputVersions = inputVersions,
-            ProducedByNodeId = producingNodeId,
-            ExecutionId = executionId
-        };
-
-        await _artifactRegistry.RegisterAsync(fullArtifactKey, version, artifactMetadata, cancellationToken);
-
-        // 10. Save snapshot for future incremental execution (if snapshot store is available)
-        if (_snapshotStore != null)
-        {
-            var snapshot = new Abstractions.Caching.GraphSnapshot
-            {
-                ExecutionId = executionId,
-                Timestamp = DateTimeOffset.UtcNow,
-                NodeFingerprints = context.InternalCurrentFingerprints.ToDictionary(kvp => kvp.Key, kvp => kvp.Value),
-                GraphHash = ComputeGraphHash(graph)
-            };
-            await _snapshotStore.SaveSnapshotAsync(graph.Id, snapshot, cancellationToken);
+                $"Node {made.NodeId} produced value of type {made.Value?.GetType().Name ?? "null"}, expected {typeof(T).Name}");
         }
 
         return new Artifact<T>
         {
-            Key = fullArtifactKey,
-            Version = version,
-            Value = typedArtifactValue,
-            CreatedAt = artifactMetadata.CreatedAt,
-            InputVersions = artifactMetadata.InputVersions,
-            ProducedByNodeId = producingNodeId,
-            ExecutionId = executionId
+            Key = made.Key,
+            Version = made.Version,
+            Value = value,
+            CreatedAt = made.Metadata.CreatedAt,
+            InputVersions = made.Metadata.InputVersions,
+            ProducedByNodeId = made.NodeId,
+            ExecutionId = made.Metadata.ExecutionId,
+            Metadata = made.Metadata.CustomMetadata
         };
     }
 
+    private sealed record Materialized(
+        ArtifactKey Requested, ArtifactKey Key, object? Value, string Version, ArtifactMetadata Metadata, string NodeId);
+
     /// <summary>
-    /// Compute a hash of the graph structure for snapshot validation.
-    /// Uses the built-in ComputeStructureHash() method from Graph class.
+    /// Runs the nodes the artifacts need, once each. With a cache and fingerprints, a node whose settings, inputs and
+    /// data are what they were settles from the cache; that is how an artifact is found to be up to date.
     /// </summary>
-    private string ComputeGraphHash(Abstractions.Graph.Graph graph)
+    private async Task<IReadOnlyList<Materialized>> MaterializeAsync(
+        Abstractions.Graph.Graph graph,
+        IReadOnlyList<ArtifactKey> artifactKeys,
+        PartitionKey? partition,
+        MaterializationOptions options,
+        CancellationToken cancellationToken)
     {
-        return graph.Id + graph.Version;
+        // For now, use first producer (multi-producer resolution will be added later)
+        var index = ArtifactIndexOf(graph);
+        var wanted = artifactKeys.Distinct().Select(key => (
+            Requested: key,
+            Key: partition != null ? new ArtifactKey { Path = key.Path, Partition = partition } : key,
+            NodeId: index.GetProducers(key).FirstOrDefault() ?? throw new InvalidOperationException(
+                $"No node produces artifact {key}. " +
+                $"Ensure the graph contains a node with ProducesArtifact = {key}."))).ToList();
+
+        // Locked in one order, so that two calls that need the same artifacts never wait for each other.
+        var locks = new List<IAsyncDisposable>();
+        try
+        {
+            foreach (var (_, key, _) in wanted.OrderBy(item => item.Key.ToString(), StringComparer.Ordinal))
+            {
+                locks.Add(await _artifactRegistry!.TryAcquireMaterializationLockAsync(
+                    key, partition, options.WaitForLock ? options.LockTimeout : TimeSpan.Zero, cancellationToken)
+                    ?? throw new InvalidOperationException(
+                        $"Failed to acquire lock for artifact {key}. Another process may be materializing this artifact."));
+            }
+
+            var targets = wanted.Select(item => item.NodeId).Distinct(StringComparer.Ordinal).ToList();
+            var minimalGraph = BuildMinimalSubgraph(graph, targets);
+            var executionId = targets.Count == 1
+                ? $"materialize-{wanted[0].Key.Path[^1]}-{Guid.NewGuid():N}"
+                : $"materialize-many-{Guid.NewGuid():N}";
+            var context = new Context.GraphContext(executionId, minimalGraph, _serviceProvider)
+            {
+                Caching = new Context.CacheScope(
+                    Caching.GraphDefinitionHash.Scope(graph), Materializing: true, Ignored: options.ForceRecompute)
+            };
+            if (partition != null)
+            {
+                context.SetCurrentPartition(partition);
+                context.SetPartitionPlan(PlanPartitions(minimalGraph, targets, partition));
+            }
+
+            var executing = context as TContext
+                ?? throw new InvalidOperationException($"Context must be of type {typeof(TContext).Name}");
+            await ExecuteAsync(executing, cancellationToken);
+
+            var made = new List<Materialized>();
+            foreach (var (requested, key, nodeId) in wanted)
+            {
+                var channel = NodeOutputChannelName(nodeId);
+                if (!context.Channels.Contains(channel))
+                {
+                    throw new InvalidOperationException(
+                        $"Node {nodeId} did not execute or produce output. Channel {channel} not found.");
+                }
+                if (context.Channels[channel].Get<Dictionary<string, object>>() is not { Count: > 0 } outputs)
+                    throw new InvalidOperationException($"Node {nodeId} did not produce any output.");
+
+                var (version, metadata) = await RegisteredAsync(executing, graph.GetNode(nodeId)!, key, partition, cancellationToken);
+                made.Add(new Materialized(requested, key, outputs.Values.First(), version, metadata, nodeId));
+            }
+
+            return made;
+        }
+        finally
+        {
+            for (var held = locks.Count - 1; held >= 0; held--)
+                await locks[held].DisposeAsync();
+        }
     }
 
-    /// <summary>
-    /// Build a minimal subgraph containing only the necessary nodes to materialize a target artifact.
-    /// Includes the target node and all its transitive dependencies (backward traversal).
-    /// </summary>
-    /// <param name="graph">Full graph</param>
-    /// <param name="affectedNodes">Set of nodes that need re-execution (from AffectedNodeDetector)</param>
-    /// <param name="targetNodeId">Target node that produces the artifact</param>
-    /// <returns>Minimal subgraph</returns>
-    private Abstractions.Graph.Graph BuildMinimalSubgraph(
-        Abstractions.Graph.Graph graph,
-        HashSet<string> affectedNodes,
-        string targetNodeId)
+    // The node registered its artifact when it settled. One that did not, as a node that ran all its partitions for a
+    // request that named none, is registered here.
+    private async Task<(string Version, ArtifactMetadata Metadata)> RegisteredAsync(
+        TContext context, Node node, ArtifactKey key, PartitionKey? partition, CancellationToken cancellationToken)
     {
-        // Build dependency graph (reverse edges for backward traversal)
-        var dependencies = new Dictionary<string, HashSet<string>>();
-        foreach (var edge in graph.Edges)
+        var fingerprint = context.InternalCurrentFingerprints.GetValueOrDefault(node.Id);
+        var latest = await _artifactRegistry!.GetLatestVersionAsync(key, partition, cancellationToken);
+        if (latest != null && await _artifactRegistry.GetMetadataAsync(key, latest, cancellationToken) is { } registered &&
+            (latest == fingerprint || registered.ExecutionId?.StartsWith(context.ExecutionId, StringComparison.Ordinal) == true))
+            return (latest, registered);
+
+        var version = fingerprint ?? Guid.NewGuid().ToString("N");
+        var metadata = new ArtifactMetadata
         {
-            if (!dependencies.ContainsKey(edge.To))
+            CreatedAt = DateTimeOffset.UtcNow,
+            InputVersions = await GetInputArtifactVersionsAsync(context, node),
+            ProducedByNodeId = node.Id,
+            ExecutionId = context.ExecutionId
+        };
+        await _artifactRegistry.RegisterAsync(key, version, metadata, cancellationToken);
+        return (version, metadata);
+    }
+
+    /// <summary>The part of a graph that the target nodes need: themselves and everything they depend on.</summary>
+    private static Abstractions.Graph.Graph BuildMinimalSubgraph(Abstractions.Graph.Graph graph, IReadOnlyCollection<string> targets)
+    {
+        // A node that requires an artifact needs the nodes that produce it, as it does the sources of its edges.
+        var dependencies = graph.Edges.Select(edge => (Needs: edge.From, Node: edge.To))
+            .Concat(Abstractions.Artifacts.ArtifactDependencies.Of(graph)
+                .Select(dependency => (Needs: dependency.Producer, Node: dependency.Requirer)))
+            .ToLookup(pair => pair.Node, pair => pair.Needs, StringComparer.Ordinal);
+        var needed = new HashSet<string>(targets, StringComparer.Ordinal) { graph.EntryNodeId, graph.ExitNodeId };
+        var pending = new Queue<string>(targets);
+        while (pending.TryDequeue(out var id))
+        {
+            foreach (var source in dependencies[id])
             {
-                dependencies[edge.To] = new HashSet<string>();
+                if (needed.Add(source))
+                    pending.Enqueue(source);
             }
-            dependencies[edge.To].Add(edge.From);
+
+            // A node that takes over when this one fails is not reached by an edge.
+            if (graph.GetNode(id)?.ErrorPolicy?.FallbackNodeId is { } fallback && needed.Add(fallback))
+                pending.Enqueue(fallback);
         }
 
-        // A node that requires an artifact needs the nodes that produce it.
-        foreach (var dependency in Abstractions.Artifacts.ArtifactDependencies.Of(graph))
+        return graph with
         {
-            if (!dependencies.TryGetValue(dependency.Requirer, out var producers))
-                dependencies[dependency.Requirer] = producers = new HashSet<string>();
-            producers.Add(dependency.Producer);
-        }
-
-        // Backward traversal from target node to collect all necessary nodes
-        var necessaryNodes = new HashSet<string>();
-        var queue = new Queue<string>();
-        queue.Enqueue(targetNodeId);
-        necessaryNodes.Add(targetNodeId);
-
-        // Always include start and end nodes
-        necessaryNodes.Add(graph.EntryNodeId);
-        necessaryNodes.Add(graph.ExitNodeId);
-
-        while (queue.Count > 0)
-        {
-            var nodeId = queue.Dequeue();
-
-            // Add all dependencies of this node
-            if (dependencies.TryGetValue(nodeId, out var deps))
-            {
-                foreach (var depNodeId in deps)
-                {
-                    // Only include if it's affected or if we haven't seen it yet
-                    if (necessaryNodes.Add(depNodeId))
-                    {
-                        queue.Enqueue(depNodeId);
-                    }
-                }
-            }
-        }
-
-        // Filter nodes and edges to only include necessary ones
-        var filteredNodes = graph.Nodes
-            .Where(n => necessaryNodes.Contains(n.Id))
-            .ToList();
-
-        var filteredEdges = graph.Edges
-            .Where(e => necessaryNodes.Contains(e.From) && necessaryNodes.Contains(e.To))
-            .ToList();
-
-        // Create minimal subgraph
-        return new Abstractions.Graph.Graph
-        {
-            Id = $"{graph.Id}-minimal-{targetNodeId}",
-            Name = $"{graph.Name} (Minimal for {targetNodeId})",
-            Version = graph.Version,
-            Nodes = filteredNodes,
-            Edges = filteredEdges,
-            EntryNodeId = graph.EntryNodeId,
-            ExitNodeId = graph.ExitNodeId,
-            Metadata = graph.Metadata,
-            MaxIterations = graph.MaxIterations,
-            IterationOptions = graph.IterationOptions,
-            ExecutionTimeout = graph.ExecutionTimeout,
-            CloningPolicy = graph.CloningPolicy
+            Id = $"{graph.Id}-materialize",
+            Nodes = graph.Nodes.Where(node => needed.Contains(node.Id)).ToList(),
+            Edges = graph.Edges.Where(edge => needed.Contains(edge.From) && needed.Contains(edge.To)).ToList()
         };
     }
 
@@ -4117,252 +4093,15 @@ public partial class GraphOrchestrator<TContext> : IGraphOrchestrator<TContext>
         if (_artifactRegistry == null)
             throw new InvalidOperationException("Artifact registry is required for demand-driven execution. Provide IArtifactRegistry in constructor.");
 
-        if (_artifactIndex == null)
-            throw new InvalidOperationException("Artifact index is required for demand-driven execution.");
-
         var artifactList = artifactKeys.ToList();
         if (artifactList.Count == 0)
             return new Dictionary<ArtifactKey, object>();
 
-        options ??= new MaterializationOptions();
-
-        // Build artifact index from graph
-        _artifactIndex.BuildIndex(graph);
-
-        // Strategy: Build a unified minimal subgraph that produces ALL requested artifacts,
-        // then execute once. This automatically deduplicates shared upstream dependencies.
-
-        // 1. Resolve producing nodes for all artifacts
-        var artifactToProducerMap = new Dictionary<ArtifactKey, string>();
-        var allProducingNodeIds = new HashSet<string>();
-
-        foreach (var artifactKey in artifactList)
-        {
-            var producingNodeIds = _artifactIndex.GetProducers(artifactKey);
-            if (producingNodeIds.Count == 0)
-                throw new InvalidOperationException($"No node produces artifact {artifactKey}");
-
-            // Use first producer (multi-producer resolution can be enhanced later)
-            var producingNodeId = producingNodeIds.First();
-            artifactToProducerMap[artifactKey] = producingNodeId;
-            allProducingNodeIds.Add(producingNodeId);
-        }
-
-        // 2. Acquire locks for all artifacts (prevents concurrent materialization)
-        // CRITICAL: Sort artifacts to ensure deterministic lock ordering and prevent deadlocks
-        // When multiple concurrent requests need overlapping artifacts, they must acquire locks
-        // in the same order to avoid circular wait conditions.
-        var sortedArtifactList = artifactList
-            .OrderBy(a => a.ToString(), StringComparer.Ordinal)
-            .ToList();
-
-        var lockHandles = new List<IAsyncDisposable>();
-        try
-        {
-            foreach (var artifactKey in sortedArtifactList)
-            {
-                var fullArtifactKey = partition != null
-                    ? new ArtifactKey { Path = artifactKey.Path, Partition = partition }
-                    : artifactKey;
-
-                var lockHandle = options.WaitForLock
-                    ? await _artifactRegistry.TryAcquireMaterializationLockAsync(
-                        fullArtifactKey, partition, options.LockTimeout, cancellationToken)
-                    : await _artifactRegistry.TryAcquireMaterializationLockAsync(
-                        fullArtifactKey, partition, TimeSpan.Zero, cancellationToken);
-
-                if (lockHandle == null)
-                    throw new InvalidOperationException(
-                        $"Failed to acquire lock for artifact {fullArtifactKey}. " +
-                        $"Another process may be materializing this artifact.");
-
-                lockHandles.Add(lockHandle);
-            }
-
-            // 3. Build unified minimal subgraph containing all necessary producing nodes
-            // Use backward traversal to collect all dependencies for ALL target nodes
-            var allNecessaryNodes = new HashSet<string>();
-
-            // Build dependency graph (reverse edges for backward traversal)
-            var dependencies = new Dictionary<string, HashSet<string>>();
-            foreach (var edge in graph.Edges)
-            {
-                if (!dependencies.ContainsKey(edge.To))
-                {
-                    dependencies[edge.To] = new HashSet<string>();
-                }
-                dependencies[edge.To].Add(edge.From);
-            }
-
-            // Always include start and end nodes
-            allNecessaryNodes.Add(graph.EntryNodeId);
-            allNecessaryNodes.Add(graph.ExitNodeId);
-
-            // Backward traversal from ALL producing nodes (deduplication happens naturally)
-            var queue = new Queue<string>();
-            foreach (var producingNodeId in allProducingNodeIds)
-            {
-                if (allNecessaryNodes.Add(producingNodeId))
-                {
-                    queue.Enqueue(producingNodeId);
-                }
-            }
-
-            while (queue.Count > 0)
-            {
-                var nodeId = queue.Dequeue();
-
-                // Add all dependencies of this node
-                if (dependencies.TryGetValue(nodeId, out var deps))
-                {
-                    foreach (var depNodeId in deps)
-                    {
-                        if (allNecessaryNodes.Add(depNodeId))
-                        {
-                            queue.Enqueue(depNodeId);
-                        }
-                    }
-                }
-            }
-
-            // 4. Build minimal subgraph with affected nodes (incremental execution)
-            HashSet<string>? affectedNodes = null;
-
-            if (_affectedNodeDetector != null && _snapshotStore != null && !options.ForceRecompute)
-            {
-                // Load previous snapshot to compute affected nodes
-                var previousSnapshot = await _snapshotStore.GetLatestSnapshotAsync(graph.Id, cancellationToken);
-
-                // Create empty inputs for now
-                var currentInputs = new Abstractions.Handlers.HandlerInputs();
-
-                // Compute which nodes are affected (need re-execution)
-                affectedNodes = await _affectedNodeDetector.GetAffectedNodesAsync(
-                    previousSnapshot, graph, currentInputs, _serviceProvider, cancellationToken);
-
-                // Only prune if there are actually dirty nodes to filter by.
-                // When affectedNodes is non-empty, intersect to limit execution scope.
-                // When empty (nothing changed), keep the full dependency graph — producing nodes
-                // and their upstream dependencies must still execute to emit output channels.
-                if (affectedNodes.Count > 0)
-                {
-                    // Always keep producing nodes and start/end
-                    foreach (var pid in allProducingNodeIds) affectedNodes.Add(pid);
-                    affectedNodes.Add(graph.EntryNodeId);
-                    affectedNodes.Add(graph.ExitNodeId);
-                    allNecessaryNodes.IntersectWith(affectedNodes);
-                }
-            }
-
-            // Filter nodes and edges to only include necessary ones
-            var filteredNodes = graph.Nodes
-                .Where(n => allNecessaryNodes.Contains(n.Id))
-                .ToList();
-
-            var filteredEdges = graph.Edges
-                .Where(e => allNecessaryNodes.Contains(e.From) && allNecessaryNodes.Contains(e.To))
-                .ToList();
-
-            // Create minimal subgraph
-            var minimalGraph = new Abstractions.Graph.Graph
-            {
-                Id = $"{graph.Id}-mat-many-{Guid.NewGuid():N}",
-                Name = $"{graph.Name} (Minimal for {artifactList.Count} artifacts)",
-                Version = graph.Version,
-                Nodes = filteredNodes,
-                Edges = filteredEdges,
-                EntryNodeId = graph.EntryNodeId,
-                ExitNodeId = graph.ExitNodeId,
-                Metadata = graph.Metadata,
-                MaxIterations = graph.MaxIterations,
-                IterationOptions = graph.IterationOptions,
-                ExecutionTimeout = graph.ExecutionTimeout,
-                CloningPolicy = graph.CloningPolicy
-            };
-
-            // 5. Execute minimal subgraph
-            var executionId = $"materialize-many-{Guid.NewGuid():N}";
-            var context = new Context.GraphContext(executionId, minimalGraph, _serviceProvider);
-
-            // Cast to TContext and execute
-            if (context is not TContext executionContext)
-                throw new InvalidOperationException($"Context must be of type {typeof(TContext).Name}");
-
-            await ExecuteAsync(executionContext, cancellationToken);
-
-            // 6. Extract artifacts from execution results and register them
-            var results = new Dictionary<ArtifactKey, object>();
-
-            foreach (var artifactKey in artifactList)
-            {
-                var producingNodeId = artifactToProducerMap[artifactKey];
-                var producingNode = graph.Nodes.FirstOrDefault(n => n.Id == producingNodeId);
-
-                if (producingNode == null)
-                    throw new InvalidOperationException($"Producing node {producingNodeId} not found in graph");
-
-                // Extract value from context outputs
-                var outputKey = NodeOutputChannelName(producingNodeId);
-                if (!executionContext.Channels.Contains(outputKey))
-                    throw new InvalidOperationException($"Node {producingNodeId} did not produce output");
-
-                var outputChannel = executionContext.Channels[outputKey];
-                var outputs = outputChannel.Get<Dictionary<string, object>>();
-                var value = outputs.Values.FirstOrDefault()
-                    ?? throw new InvalidOperationException($"Node {producingNodeId} produced empty output");
-
-                results[artifactKey] = value;
-
-                // 7. Get fingerprint from execution (populated during ExecuteAsync)
-                var fingerprint = context.InternalCurrentFingerprints.TryGetValue(producingNodeId, out var fp)
-                    ? fp
-                    : Guid.NewGuid().ToString("N");
-
-                // 8. Extract input artifact versions for lineage tracking
-                var inputVersions = GetInputArtifactVersions(executionContext, producingNode);
-
-                // 9. Register artifact in registry
-                var metadata = new ArtifactMetadata
-                {
-                    CreatedAt = DateTimeOffset.UtcNow,
-                    InputVersions = inputVersions,
-                    ProducedByNodeId = producingNodeId,
-                    ExecutionId = executionId
-                };
-
-                var fullArtifactKey = partition != null
-                    ? new ArtifactKey { Path = artifactKey.Path, Partition = partition }
-                    : artifactKey;
-
-                await _artifactRegistry.RegisterAsync(fullArtifactKey, fingerprint, metadata, cancellationToken);
-            }
-
-            // 10. Save snapshot for future incremental execution
-            if (_snapshotStore != null)
-            {
-                // Use fingerprints from the execution context (same object, but accessed via TContext)
-                var fingerprints = executionContext.InternalCurrentFingerprints.ToDictionary(kvp => kvp.Key, kvp => kvp.Value);
-                var snapshot = new Abstractions.Caching.GraphSnapshot
-                {
-                    ExecutionId = executionId,
-                    Timestamp = DateTimeOffset.UtcNow,
-                    GraphHash = graph.Id + graph.Version,
-                    NodeFingerprints = fingerprints
-                };
-
-                await _snapshotStore.SaveSnapshotAsync(graph.Id, snapshot, cancellationToken);
-            }
-
-            return results;
-        }
-        finally
-        {
-            // Release all locks
-            foreach (var lockHandle in lockHandles)
-            {
-                await lockHandle.DisposeAsync();
-            }
-        }
+        var made = await MaterializeAsync(
+            graph, artifactList, partition, options ?? new MaterializationOptions(), cancellationToken);
+        return made.ToDictionary(
+            item => item.Requested,
+            item => item.Value ?? throw new InvalidOperationException($"Node {item.NodeId} produced empty output"));
     }
 
     /// <summary>
@@ -4418,9 +4157,6 @@ public partial class GraphOrchestrator<TContext> : IGraphOrchestrator<TContext>
         if (_artifactRegistry == null)
             throw new InvalidOperationException("Artifact registry is required for demand-driven execution. Provide IArtifactRegistry in constructor.");
 
-        if (_artifactIndex == null)
-            throw new InvalidOperationException("Artifact index is required for demand-driven execution.");
-
         options ??= new BackfillOptions();
 
         var partitionList = partitions.ToList();
@@ -4429,14 +4165,13 @@ public partial class GraphOrchestrator<TContext> : IGraphOrchestrator<TContext>
 
         var startTime = DateTimeOffset.UtcNow;
 
-        // Build artifact index from graph
-        _artifactIndex.BuildIndex(graph);
-
-        // Filter partitions based on SkipExisting option
+        // With a cache, every partition is checked: one that is up to date settles from it. Without one there is
+        // nothing to compare, and a partition that exists is left as it is.
+        var checksPartitions = _cacheStore != null && _fingerprintCalculator != null;
         var partitionsToProcess = new List<PartitionKey>();
         var partitionsSkipped = 0;
 
-        if (options.SkipExisting)
+        if (options.SkipExisting && !checksPartitions)
         {
             foreach (var partition in partitionList)
             {
@@ -4496,7 +4231,8 @@ public partial class GraphOrchestrator<TContext> : IGraphOrchestrator<TContext>
         var completedCount = 0;
         var totalCount = partitionsToProcess.Count;
         var successfulCount = 0;
-        var failedPartitions = new List<(PartitionKey Partition, Exception Error)>();
+        var upToDateCount = 0;
+        var failedPartitions = new ConcurrentQueue<(PartitionKey Partition, Exception Error)>();
 
         // Start processing partitions in parallel
         foreach (var partition in partitionsToProcess)
@@ -4507,6 +4243,10 @@ public partial class GraphOrchestrator<TContext> : IGraphOrchestrator<TContext>
                 var partitionStartTime = DateTimeOffset.UtcNow;
                 try
                 {
+                    var existing = options.SkipExisting
+                        ? await _artifactRegistry.GetLatestVersionAsync(artifactKey, partition, cancellationToken)
+                        : null;
+
                     // Materialize the artifact for this partition
                     var artifact = await MaterializeAsync<T>(graph, artifactKey, partition,
                         new MaterializationOptions { ForceRecompute = !options.SkipExisting },
@@ -4514,7 +4254,8 @@ public partial class GraphOrchestrator<TContext> : IGraphOrchestrator<TContext>
 
                     // Track progress
                     var completed = Interlocked.Increment(ref completedCount);
-                    Interlocked.Increment(ref successfulCount);
+                    var upToDate = existing == artifact.Version;
+                    Interlocked.Increment(ref upToDate ? ref upToDateCount : ref successfulCount);
 
                     // Emit completion event with artifact
                     if (options.EmitProgressEvents)
@@ -4528,6 +4269,7 @@ public partial class GraphOrchestrator<TContext> : IGraphOrchestrator<TContext>
                             TotalCount = totalCount,
                             Duration = DateTimeOffset.UtcNow - partitionStartTime,
                             Success = true,
+                            UpToDate = upToDate,
                             Artifact = artifact // Include the artifact in the event
                         };
                         await eventChannel.Writer.WriteAsync(completionEvent, cancellationToken);
@@ -4535,7 +4277,7 @@ public partial class GraphOrchestrator<TContext> : IGraphOrchestrator<TContext>
                 }
                 catch (Exception ex)
                 {
-                    failedPartitions.Add((partition, ex));
+                    failedPartitions.Enqueue((partition, ex));
 
                     // Track progress even on failure
                     var completed = Interlocked.Increment(ref completedCount);
@@ -4561,7 +4303,7 @@ public partial class GraphOrchestrator<TContext> : IGraphOrchestrator<TContext>
                     if (options.FailFast)
                     {
                         // Close the channel and stop processing
-                        eventChannel.Writer.Complete(ex);
+                        eventChannel.Writer.TryComplete(ex);
                         throw;
                     }
                 }
@@ -4580,11 +4322,11 @@ public partial class GraphOrchestrator<TContext> : IGraphOrchestrator<TContext>
             try
             {
                 await Task.WhenAll(processingTasks);
-                eventChannel.Writer.Complete();
+                eventChannel.Writer.TryComplete();
             }
             catch (Exception ex)
             {
-                eventChannel.Writer.Complete(ex);
+                eventChannel.Writer.TryComplete(ex);
             }
         }, cancellationToken);
 
@@ -4603,7 +4345,7 @@ public partial class GraphOrchestrator<TContext> : IGraphOrchestrator<TContext>
                 Duration = DateTimeOffset.UtcNow - startTime,
                 SuccessfulPartitions = successfulCount,
                 FailedPartitions = failedPartitions.Count,
-                SkippedPartitions = partitionsSkipped
+                SkippedPartitions = partitionsSkipped + upToDateCount
             };
         }
 

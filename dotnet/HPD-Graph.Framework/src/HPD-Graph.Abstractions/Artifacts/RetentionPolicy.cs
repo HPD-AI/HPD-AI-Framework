@@ -3,7 +3,7 @@ namespace HPD.Graph.Abstractions.Artifacts;
 /// <summary>
 /// Defines retention rules for artifact versions.
 /// Prevents unbounded growth of artifact registry in production.
-/// Can combine multiple retention criteria (all must be satisfied).
+/// A version that meets any of its rules is kept, and so is the latest version, whatever the rules say.
 /// </summary>
 public record RetentionPolicy
 {
@@ -49,8 +49,7 @@ public record RetentionPolicy
     }
 
     /// <summary>
-    /// Factory: Combine multiple retention criteria (AND logic).
-    /// A version is kept if it satisfies ALL criteria.
+    /// Factory: Keep the last N versions, and any others newer than the duration.
     /// </summary>
     public static RetentionPolicy Combine(int keepLastN, TimeSpan keepNewerThan)
     {
@@ -64,6 +63,29 @@ public record RetentionPolicy
             KeepLastN = keepLastN,
             KeepNewerThan = keepNewerThan
         };
+    }
+
+    /// <summary>
+    /// The versions of one artifact that this policy no longer keeps.
+    /// </summary>
+    /// <param name="versions">The artifact's versions.</param>
+    /// <param name="latest">The latest version, which is always kept. It need not be the newest: undoing a change makes
+    /// an older version the latest again.</param>
+    /// <param name="now">The time ages are counted from.</param>
+    public IReadOnlyList<string> SelectExpired(
+        IReadOnlyDictionary<string, ArtifactMetadata> versions, string? latest, DateTimeOffset now)
+    {
+        ArgumentNullException.ThrowIfNull(versions);
+        return versions
+            .OrderByDescending(pair => pair.Key == latest)
+            .ThenByDescending(pair => pair.Value.CreatedAt)
+            .ThenBy(pair => pair.Key, StringComparer.Ordinal)
+            .Where((pair, position) => pair.Key != latest &&
+                !(position < KeepLastN) &&
+                !(now - pair.Value.CreatedAt < KeepNewerThan) &&
+                KeepIf?.Invoke(pair.Value) != true)
+            .Select(pair => pair.Key)
+            .ToList();
     }
 
     /// <summary>

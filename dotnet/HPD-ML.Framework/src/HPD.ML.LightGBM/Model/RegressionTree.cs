@@ -1,6 +1,21 @@
 namespace HPD.ML.LightGBM;
 
 /// <summary>
+/// Where a numerical split sends missing values. NaN is always missing or compared as 0;
+/// it never takes part in the comparison with the threshold.
+/// </summary>
+public enum MissingValueRoute
+{
+    /// <summary>Nothing is missing. NaN is compared as 0.</summary>
+    NaNAsZero,
+    NaNLeft,
+    NaNRight,
+    /// <summary>Zero counts as missing too.</summary>
+    ZeroAndNaNLeft,
+    ZeroAndNaNRight
+}
+
+/// <summary>
 /// A single decision tree. Immutable after construction.
 /// Nodes are stored in arrays for cache-friendly traversal.
 /// </summary>
@@ -29,6 +44,9 @@ public sealed class RegressionTree
     /// <summary>Category membership bitsets for categorical splits. Null for numerical splits.</summary>
     public HashSet<int>?[] CategoricalValues { get; }
 
+    /// <summary>Where each numerical split sends missing values. Not used by categorical splits, which send NaN right.</summary>
+    public MissingValueRoute[] MissingValues { get; }
+
     // ── Leaf arrays (length = NumLeaves) ──
 
     /// <summary>Predicted value at each leaf.</summary>
@@ -42,6 +60,7 @@ public sealed class RegressionTree
         int[] rightChild,
         bool[] isCategoricalSplit,
         HashSet<int>?[] categoricalValues,
+        MissingValueRoute[] missingValues,
         double[] leafValues)
     {
         NumLeaves = numLeaves;
@@ -51,6 +70,7 @@ public sealed class RegressionTree
         RightChild = rightChild;
         IsCategoricalSplit = isCategoricalSplit;
         CategoricalValues = categoricalValues;
+        MissingValues = missingValues;
         LeafValues = leafValues;
     }
 
@@ -70,13 +90,28 @@ public sealed class RegressionTree
 
             bool goLeft;
             if (IsCategoricalSplit[node])
-                goLeft = CategoricalValues[node]?.Contains((int)featureVal) ?? false;
+                goLeft = !float.IsNaN(featureVal) && CategoricalValues[node]!.Contains((int)featureVal);
             else
-                goLeft = featureVal <= Thresholds[node];
+                goLeft = GoesLeft(featureVal, Thresholds[node], MissingValues[node]);
 
             node = goLeft ? LeftChild[node] : RightChild[node];
         }
 
         return LeafValues[~node];
+    }
+
+    private static bool GoesLeft(float value, double threshold, MissingValueRoute missing)
+    {
+        bool isNaN = float.IsNaN(value);
+        // LightGBM treats values this close to 0 as 0, and has thresholds just beside it.
+        bool isZeroOrNaN = !(MathF.Abs(value) > 1e-35f);
+        return missing switch
+        {
+            MissingValueRoute.NaNLeft when isNaN => true,
+            MissingValueRoute.NaNRight when isNaN => false,
+            MissingValueRoute.ZeroAndNaNLeft when isZeroOrNaN => true,
+            MissingValueRoute.ZeroAndNaNRight when isZeroOrNaN => false,
+            _ => (isZeroOrNaN ? 0 : value) <= threshold
+        };
     }
 }

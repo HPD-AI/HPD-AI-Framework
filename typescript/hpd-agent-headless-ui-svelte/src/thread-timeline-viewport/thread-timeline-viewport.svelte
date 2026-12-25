@@ -366,6 +366,7 @@
     if (part.type === 'tool') return [part.id, part.type, part.tool.callId, part.tool.status].join(':');
     if (part.type === 'tool-group') return [part.id, part.type, part.group.id, part.group.status].join(':');
     if (part.type === 'warning') return [part.id, part.type, part.message].join(':');
+    if (part.type === 'extension') return [part.id, part.type].join(':');
     return [part.id, part.type, part.label].join(':');
   }
 </script>

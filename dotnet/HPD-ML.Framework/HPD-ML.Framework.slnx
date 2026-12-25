@@ -10,24 +10,30 @@
     <Project Path="src/HPD.ML.Abstractions/HPD.ML.Abstractions.csproj" />
   </Folder>
   <Folder Name="/Transforms/">
+    <Project Path="src/HPD.ML.Images/HPD.ML.Images.csproj" />
+    <Project Path="src/HPD.ML.Text/HPD.ML.Text.csproj" />
     <Project Path="src/HPD.ML.Transforms/HPD.ML.Transforms.csproj" />
     <Project Path="src/HPD.ML.Serialization.Zip/HPD.ML.Serialization.Zip.csproj" />
   </Folder>
   <Folder Name="/Algorithms/">
     <Project Path="src/HPD.ML.Clustering/HPD.ML.Clustering.csproj" />
+    <Project Path="src/HPD.ML.MulticlassClassification/HPD.ML.MulticlassClassification.csproj" />
+    <Project Path="src/HPD.ML.AnomalyDetection/HPD.ML.AnomalyDetection.csproj" />
+    <Project Path="src/HPD.ML.Recommendation/HPD.ML.Recommendation.csproj" />
     <Project Path="src/HPD.ML.BinaryClassification/HPD.ML.BinaryClassification.csproj" />
     <Project Path="src/HPD.ML.Regression/HPD.ML.Regression.csproj" />
     <Project Path="src/HPD.ML.TimeSeries/HPD.ML.TimeSeries.csproj" />
-    <Project Path="src/HPD.ML.DeepLearning/HPD.ML.DeepLearning.csproj" />
-    <Project Path="src/HPD.ML.Backends.Abstractions/HPD.ML.Backends.Abstractions.csproj" />
-    <Project Path="src/HPD.ML.Backends/HPD.ML.Backends.csproj" />
+    <Project Path="src/HPD.ML.NeuralNetworks/HPD.ML.NeuralNetworks.csproj" />
+    <Project Path="src/HPD.ML.NeuralNetworks.SourceGenerator/HPD.ML.NeuralNetworks.SourceGenerator.csproj" />
   </Folder>
   <Folder Name="/Providers/">
     <Project Path="src/HPD.ML.LightGBM/HPD.ML.LightGBM.csproj" />
     <Project Path="src/HPD.ML.DataSources/HPD.ML.DataSources.csproj" />
+    <Project Path="src/HPD.ML.DataSources.SourceGenerator/HPD.ML.DataSources.SourceGenerator.csproj" />
   </Folder>
   <Folder Name="/Specialized/">
     <Project Path="src/HPD.ML.Evaluation/HPD.ML.Evaluation.csproj" />
+    <Project Path="src/HPD.ML.Tuning/HPD.ML.Tuning.csproj" />
   </Folder>
   <Folder Name="/Studio/">
     <Project Path="src/HPD.ML.Studio/HPD.ML.Studio.csproj" />
@@ -35,15 +41,25 @@
   <Folder Name="/Tests/">
     <Project Path="test/HPD.ML.Core.Tests/HPD.ML.Core.Tests.csproj" />
     <Project Path="test/HPD.ML.Clustering.Tests/HPD.ML.Clustering.Tests.csproj" />
+    <Project Path="test/HPD.ML.MulticlassClassification.Tests/HPD.ML.MulticlassClassification.Tests.csproj" />
+    <Project Path="test/HPD.ML.AnomalyDetection.Tests/HPD.ML.AnomalyDetection.Tests.csproj" />
+    <Project Path="test/HPD.ML.Recommendation.Tests/HPD.ML.Recommendation.Tests.csproj" />
     <Project Path="test/HPD.ML.BinaryClassification.Tests/HPD.ML.BinaryClassification.Tests.csproj" />
     <Project Path="test/HPD.ML.Regression.Tests/HPD.ML.Regression.Tests.csproj" />
     <Project Path="test/HPD.ML.TimeSeries.Tests/HPD.ML.TimeSeries.Tests.csproj" />
-    <Project Path="test/HPD.ML.DeepLearning.Tests/HPD.ML.DeepLearning.Tests.csproj" />
-    <Project Path="test/HPD.ML.Backends.Tests/HPD.ML.Backends.Tests.csproj" />
+    <Project Path="test/HPD.ML.NeuralNetworks.Outside/HPD.ML.NeuralNetworks.Outside.csproj" />
+    <Project Path="test/HPD.ML.NeuralNetworks.SecondProgram/HPD.ML.NeuralNetworks.SecondProgram.csproj" />
+    <Project Path="test/HPD.ML.NeuralNetworks.Tests/HPD.ML.NeuralNetworks.Tests.csproj" />
+    <Project Path="test/HPD.ML.NeuralNetworks.SourceGenerator.Tests/HPD.ML.NeuralNetworks.SourceGenerator.Tests.csproj" />
+    <Project Path="test/HPD.ML.Images.Tests/HPD.ML.Images.Tests.csproj" />
+    <Project Path="test/HPD.ML.Text.Tests/HPD.ML.Text.Tests.csproj" />
     <Project Path="test/HPD.ML.Transforms.Tests/HPD.ML.Transforms.Tests.csproj" />
     <Project Path="test/HPD.ML.DataSources.Tests/HPD.ML.DataSources.Tests.csproj" />
+    <Project Path="test/HPD.ML.DataSources.SourceGenerator.Tests/HPD.ML.DataSources.SourceGenerator.Tests.csproj" />
     <Project Path="test/HPD.ML.Serialization.Zip.Tests/HPD.ML.Serialization.Zip.Tests.csproj" />
     <Project Path="test/HPD.ML.Evaluation.Tests/HPD.ML.Evaluation.Tests.csproj" />
+    <Project Path="test/HPD.ML.Tuning.Tests/HPD.ML.Tuning.Tests.csproj" />
     <Project Path="test/HPD.ML.LightGBM.Tests/HPD.ML.LightGBM.Tests.csproj" />
+    <Project Path="test/HPD.ML.EndToEnd.Tests/HPD.ML.EndToEnd.Tests.csproj" />
   </Folder>
 </Solution>

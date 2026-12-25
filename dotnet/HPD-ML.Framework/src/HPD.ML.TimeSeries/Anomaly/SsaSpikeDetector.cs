@@ -7,7 +7,7 @@ using HPD.ML.Core;
 /// IScanTransform for SSA-based spike detection.
 /// Each observation: predict → score → p-value → alert.
 /// </summary>
-public sealed class SsaSpikeDetector : IScanTransform<SsaAnomalyState>
+public sealed class SsaSpikeDetector : IScanTransform<SsaAnomalyState>, IRequiresColumns
 {
     private readonly SsaModelParameters _params;
     private readonly string _inputColumn;
@@ -17,6 +17,15 @@ public sealed class SsaSpikeDetector : IScanTransform<SsaAnomalyState>
     private readonly AnomalySide _side;
     private readonly MartingaleType _martingale;
     private readonly int _scoreWindowSize;
+
+    public SsaModelParameters Parameters => _params;
+    public string InputColumn => _inputColumn;
+    public ErrorFunction ErrorFunction => _errorFunction;
+    public AlertingMode Alerting => _alerting;
+    public double Threshold => _threshold;
+    public AnomalySide Side => _side;
+    public MartingaleType Martingale => _martingale;
+    public int ScoreWindowSize => _scoreWindowSize;
 
     public SsaSpikeDetector(
         SsaModelParameters parameters,
@@ -44,6 +53,9 @@ public sealed class SsaSpikeDetector : IScanTransform<SsaAnomalyState>
         RequiresOrdering = true,
         PreservesRowCount = true
     };
+
+    IEnumerable<ColumnRequirement> IRequiresColumns.RequiredColumns
+        => [new(_inputColumn, ColumnKind.Number)];
 
     public ISchema GetOutputSchema(ISchema inputSchema)
     {
@@ -132,7 +144,7 @@ public sealed class SsaSpikeDetector : IScanTransform<SsaAnomalyState>
         var schema = GetOutputSchema(input.Schema);
         var values = new Dictionary<string, object>();
         foreach (var col in input.Schema.Columns)
-            values[col.Name] = input.GetValue<object>(col.Name);
+            values[col.Name] = LateValue.Of(input, col.Name)!;
         values["Alert"] = alert;
         values["RawScore"] = rawScore;
         values["PValue"] = pValue;

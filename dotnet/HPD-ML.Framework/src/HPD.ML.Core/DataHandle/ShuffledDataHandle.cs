@@ -7,7 +7,7 @@ using HPD.ML.Abstractions;
 /// <summary>
 /// Randomized row ordering. Materializes on first access (must know all rows to shuffle).
 /// </summary>
-public sealed class ShuffledDataHandle : IDataHandle
+public sealed class ShuffledDataHandle : IDataHandle, IRowsElsewhere
 {
     private readonly IDataHandle _source;
     private readonly int? _seed;
@@ -19,6 +19,8 @@ public sealed class ShuffledDataHandle : IDataHandle
         _seed = seed;
         _shuffled = new Lazy<IDataHandle>(() => Shuffle());
     }
+
+    IDataHandle IRowsElsewhere.Rows => _shuffled.Value;
 
     public ISchema Schema => _source.Schema;
     public long? RowCount => _source.RowCount;

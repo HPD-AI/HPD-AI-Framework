@@ -8,7 +8,7 @@ using HPD.ML.Core;
 /// Same scoring as spike detection but with martingale-based alerting
 /// and martingale reset on alert (cooldown).
 /// </summary>
-public sealed class SsaChangePointDetector : IScanTransform<SsaAnomalyState>
+public sealed class SsaChangePointDetector : IScanTransform<SsaAnomalyState>, IRequiresColumns
 {
     private readonly SsaModelParameters _params;
     private readonly string _inputColumn;
@@ -18,6 +18,15 @@ public sealed class SsaChangePointDetector : IScanTransform<SsaAnomalyState>
     private readonly AnomalySide _side;
     private readonly MartingaleType _martingale;
     private readonly int _scoreWindowSize;
+
+    public SsaModelParameters Parameters => _params;
+    public string InputColumn => _inputColumn;
+    public ErrorFunction ErrorFunction => _errorFunction;
+    public AlertingMode Alerting => _alerting;
+    public double Threshold => _threshold;
+    public AnomalySide Side => _side;
+    public MartingaleType Martingale => _martingale;
+    public int ScoreWindowSize => _scoreWindowSize;
 
     public SsaChangePointDetector(
         SsaModelParameters parameters,
@@ -45,6 +54,9 @@ public sealed class SsaChangePointDetector : IScanTransform<SsaAnomalyState>
         RequiresOrdering = true,
         PreservesRowCount = true
     };
+
+    IEnumerable<ColumnRequirement> IRequiresColumns.RequiredColumns
+        => [new(_inputColumn, ColumnKind.Number)];
 
     public ISchema GetOutputSchema(ISchema inputSchema)
     {
@@ -102,7 +114,7 @@ public sealed class SsaChangePointDetector : IScanTransform<SsaAnomalyState>
         var schema = GetOutputSchema(input.Schema);
         var values = new Dictionary<string, object>();
         foreach (var col in input.Schema.Columns)
-            values[col.Name] = input.GetValue<object>(col.Name);
+            values[col.Name] = LateValue.Of(input, col.Name)!;
         values["Alert"] = alert;
         values["RawScore"] = rawScore;
         values["PValue"] = pValue;

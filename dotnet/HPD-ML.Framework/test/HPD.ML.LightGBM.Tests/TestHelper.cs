@@ -33,6 +33,7 @@ internal static class TestHelper
             rightChild: [~1],  // leaf 1
             isCategoricalSplit: [false],
             categoricalValues: [null],
+            missingValues: [MissingValueRoute.NaNAsZero],
             leafValues: [leftValue, rightValue]);
     }
 
@@ -47,6 +48,7 @@ internal static class TestHelper
             rightChild: [],
             isCategoricalSplit: [],
             categoricalValues: [],
+            missingValues: [],
             leafValues: [value]);
     }
 

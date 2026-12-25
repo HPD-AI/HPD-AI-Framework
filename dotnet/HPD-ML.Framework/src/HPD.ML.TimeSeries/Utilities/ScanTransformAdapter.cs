@@ -10,13 +10,18 @@ namespace HPD.ML.TimeSeries;
 /// Adapts an IScanTransform&lt;TState&gt; into an ITransform by managing state internally.
 /// The DataHandle returned by Apply() processes rows sequentially, maintaining state.
 /// </summary>
-public sealed class ScanTransformAdapter<TState> : ITransform
+public sealed class ScanTransformAdapter<TState> : ITransform, IRequiresColumns
 {
     private readonly IScanTransform<TState> _scan;
+
+    public IScanTransform<TState> Scan => _scan;
 
     public ScanTransformAdapter(IScanTransform<TState> scan) => _scan = scan;
 
     public TransformProperties Properties => _scan.Properties;
+
+    IEnumerable<ColumnRequirement> IRequiresColumns.RequiredColumns
+        => (_scan as IRequiresColumns)?.RequiredColumns ?? [];
 
     public ISchema GetOutputSchema(ISchema inputSchema) => _scan.GetOutputSchema(inputSchema);
 
@@ -44,31 +49,7 @@ internal sealed class ScanDataHandle<TState> : IDataHandle
         => new ScanCursor<TState>(_scan, _input.GetCursor(columnsNeeded));
 
     public IDataHandle Materialize()
-    {
-        var allColumns = Schema.Columns.Select(c => c.Name).ToArray();
-        var columns = new Dictionary<string, List<object>>();
-        foreach (var col in Schema.Columns)
-            columns[col.Name] = [];
-
-        using var cursor = GetCursor(allColumns);
-        while (cursor.MoveNext())
-        {
-            foreach (var col in Schema.Columns)
-                columns[col.Name].Add(cursor.Current.GetValue<object>(col.Name));
-        }
-
-        var arrays = new Dictionary<string, Array>();
-        foreach (var col in Schema.Columns)
-        {
-            var list = columns[col.Name];
-            var array = Array.CreateInstance(col.Type.ClrType, list.Count);
-            for (int i = 0; i < list.Count; i++)
-                array.SetValue(list[i], i);
-            arrays[col.Name] = array;
-        }
-
-        return new InMemoryDataHandle((Schema)Schema, arrays);
-    }
+        => new CursorDataHandle(Schema, GetCursor, RowCount, Ordering).Materialize();
 
     public async IAsyncEnumerable<IRow> StreamRows(
         [EnumeratorCancellation] CancellationToken ct = default)

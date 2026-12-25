@@ -1,0 +1,317 @@
+# HPD-ML-NeuralNetworks
+
+Your own neural networks, as an ordinary step of an HPD ML pipeline.
+
+A neural network learns from examples. You show it rows with the right answer, such as customers of whom you know whether they left,
+and it changes its own numbers, the *weights*, until its answers come close. Then you ask it about new rows.
+
+```bash
+dotnet add package HPD-ML-NeuralNetworks
+dotnet add package HPD-ML-DataSources        # reads files
+dotnet add package HPD-ML-Transforms         # prepares columns
+dotnet add package HPD-ML-Serialization-Zip  # saves models
+```
+
+You need the .NET 10 SDK or later. There is nothing else to install or to set up.
+
+**For now this package is for small tables.** It computes on all cores of the processor, but not yet on a graphics card. That comes later, and
+your networks will not have to change for it. See [what it cannot do yet](#what-it-cannot-do-yet).
+
+## The ordinary way
+
+Say that `customers.csv` starts like this:
+
+```text
+Age,City,Left
+42,Paris,true
+31,Rome,false
+```
+
+First the network. A layer turns the numbers of a row into other numbers, and `|` means "then":
+
+```csharp
+using HPD.ML.Abstractions;
+using HPD.ML.Core;
+using HPD.ML.DataSources;
+using HPD.ML.NeuralNetworks;
+using HPD.ML.Serialization.Zip;
+using HPD.ML.Transforms;
+using static HPD.ML.NeuralNetworks.Tensor;
+
+public partial class ChurnNet : Module
+{
+    readonly Dense hidden = new(16), output = new(1);
+
+    public override Tensor Forward(Tensor x) => x | hidden | Relu | output;
+}
+```
+
+- `Dense(16)` gives 16 new numbers per row, each a weighted sum of all numbers that come in.
+- `Relu` replaces everything below 0 by 0. Without such a step in between, several layers can do no more than one.
+- The last layer gives one number, because there is one question: did this customer leave?
+- The class is `partial`, so that the build can find its layers and write the code that saves them.
+- You never say how many numbers come in. That follows from the data.
+
+Then the pipeline:
+
+```csharp
+var data = IDataHandle.LoadCsv("customers.csv");
+var (train, check) = data.Split(0.2, seed: 1);
+
+var model = (ILearner.MinMaxNormalize("Age")
+    | ILearner.OneHotEncode("City")
+    | ITransform.Concatenate("Features", "Age", "City")
+    | ILearner.NeuralNetwork("Left", () => new ChurnNet()))
+    .Fit(train, validation: check);
+
+var answer = model.PredictOne(("Age", 42f), ("City", "Paris"));
+Console.WriteLine($"Leaves: {answer.GetValue<bool>("PredictedLabel")}, how likely: {answer.GetValue<float>("Probability"):P0}");
+```
+
+- `MinMaxNormalize` brings `Age` to between 0 and 1. A network starts with small random weights and changes them in small steps, so it
+  learns well from numbers near 1 and badly from numbers like 45,000. Use `MinMaxNormalize` or `MeanVarianceNormalize` on every column of
+  numbers. If you forget it, training tells you about values above 1,000, but 80 beside 0.5 is not good either.
+- `Split` keeps a fifth of the rows apart. The network does not learn from them. They show whether it also does well on rows it has
+  not seen. Training stops when that no longer gets better, and the best weights are kept.
+- Always write `() => new ChurnNet()`. Every fit needs a new network, or it would remember what it learned before.
+
+### What the label decides
+
+| The label is | End the network with | You get |
+| --- | --- | --- |
+| `bool` | `Dense(1)` | `Score`, `Probability`, `PredictedLabel` |
+| whole numbers from 0, and you say `classes: 5` | `Dense(5)` | `Score` (how likely each class is), `PredictedLabel` |
+| any other number | `Dense(1)` | `Score` |
+| `float[]` of 3 numbers | `Dense(3)` | `Score` (3 numbers) |
+
+End the network with the plain `Dense`:
+
+- For yes/no and for classes, do not add `Sigmoid` or `Softmax`. They turn scores into probabilities, and that is done for you.
+- For amounts, do not add `Relu` or anything else that cannot go below 0. Learn a price in euros as it is: the average and the spread of
+  the prices are learned from the training rows, and the network works in between, where 0 is the average price. `Score` is in euros again.
+
+An `int` without `classes` is an amount, also if it is only ever 0 or 1. Use a `bool` for yes/no.
+
+### Settings of the training
+
+```csharp
+var options = new NetworkOptions { Epochs = 100, LearningRate = 0.005f, Seed = 1 };
+var priced = ILearner.NeuralNetwork("Price", () => new ChurnNet(), options: options);
+```
+
+An *epoch* goes through all rows once. The *learning rate* is the size of the steps: too large and training breaks down, too small and
+it takes long. The same `Seed` and data give the same model.
+
+### Several columns
+
+Give `Forward` a parameter for each column. The parameter `photo` reads the column `Photo`:
+
+```csharp
+public partial class HouseNet : Module
+{
+    readonly Dense look = new(16), know = new(16), output = new(1);
+
+    public Tensor Forward(Tensor photo, Tensor facts) => Look(photo | Flatten) + Know(facts) | Relu | output;
+}
+```
+
+```csharp
+var houses = ILearner.NeuralNetwork("Price", () => new HouseNet(), features: ["Photo", "Facts"]);
+```
+
+`Look(...)` is written by the build, for the layer in the field `look`. Use it where a network branches and `|` is not enough.
+
+### Photos and texts
+
+Each has a package of its own, with a complete example:
+
+| | The step | The column that the network reads |
+| --- | --- | --- |
+| [HPD-ML-Images](https://www.nuget.org/packages/HPD-ML-Images) | `ITransform.LoadImage("File", width: 64, height: 64)` | Red, green and blue × height × width, for `Conv2D` |
+| [HPD-ML-Text](https://www.nuget.org/packages/HPD-ML-Text) | `ILearner.Words("Review", max: 10_000)` | An `int[]` with the numbers of the words, for `Embedding` |
+
+`RandomFlip` is a layer that mirrors half of the photos while the network trains, and does nothing when it predicts.
+
+## A layer of your own
+
+A layer is a `Module` too. Put numbers that training improves in a `Weight`. Put numbers that the layer keeps by itself, such as an
+average, in a `State`. The parameters after the class name are its settings:
+
+```csharp
+public partial class Residual(int size) : Module
+{
+    readonly Dense inner = new(size), back = new(size);
+    readonly Weight amount = new(Start.Zeros);
+
+    public override Tensor Forward(Tensor x) => x + (x | inner | Relu | back) * amount.Of(size);
+}
+
+public partial class DeepNet(int size, int depth) : Module
+{
+    readonly Dense start = new(size), output = new(1);
+    readonly Residual[] middle = [.. Enumerable.Range(0, depth).Select(_ => new Residual(size))];
+
+    public override Tensor Forward(Tensor x)
+    {
+        x |= start;
+        foreach (var layer in middle) x |= layer;
+        return x | output;
+    }
+}
+```
+
+`amount.Of(size)` says how many numbers there are. Layers and weights are found in fields and properties, in arrays, lists and
+dictionaries of them, and in base classes.
+
+## Another way to learn
+
+The *loss* says how wrong an answer is. Training makes it smaller. Override `Loss` to count mistakes differently, or `TrainStep` to
+change what happens with them:
+
+```csharp
+public partial class CarefulNet : Module
+{
+    readonly Dense hidden = new(16), output = new(1);
+
+    public override Tensor Forward(Tensor x) => x | hidden | Relu | output;
+
+    // Missing a customer who leaves is three times as bad as a false alarm.
+    protected override Tensor Loss(Tensor predicted, Tensor target)
+        => Mean((Softplus(predicted) - predicted * target) * (1f + target * 2f));
+
+    protected override Tensor TrainStep(Columns x, Tensor target, Trainer trainer)
+    {
+        var loss = trainer.LossOf(this, Forward(x), target);
+        trainer.Update(Gradients.Of(loss).Clip(0.05f)); // no single batch may change much
+        return loss;
+    }
+}
+```
+
+A *gradient* says for every weight which way makes the loss larger. An *optimizer* turns gradients into new weights. The ordinary one is
+`Adam`. Your own takes one method:
+
+```csharp
+public class Slowing(float rate) : Optimizer
+{
+    // memory.Count is 1 at the first update, then 2, and so on. So the steps get smaller.
+    protected override Tensor Next(Tensor weight, Tensor gradient, Memory memory)
+        => weight - gradient * rate / (1f + memory.Count * 0.01f);
+}
+```
+
+```csharp
+var slowing = new NetworkOptions { Optimizer = () => new Slowing(0.1f) };
+```
+
+For amounts, a `Loss` of your own gets both the prediction and the target in the units of the label, such as euros. In a
+`TrainStep`, both are scaled, so that 0 is the average, and `trainer.LossOf` turns them into euros for your `Loss`.
+
+## Full control
+
+A `Step` is something you do again and again. Inside it you write everything yourself:
+
+```csharp
+var network = new DeepNet(size: 8, depth: 2);
+var rule = new Adam(0.01f);
+
+var step = new Step(x =>
+{
+    Tensor rows = x[0], answers = x[1], strength = x[2];
+    var predicted = rows | network;
+    var loss = Losses.Amount(predicted, answers) + Mean(predicted * predicted) * strength;
+    rule.Update(Gradients.Of(loss, network));
+    return [loss];
+});
+
+Values rows = new([1, 2, 3, 4, 5, 6, 7, 8], 4, 2), answers = new([3, 7, 11, 15], 4, 1); // 4 rows of 2 numbers, and of 1
+float strength = 0.1f;
+for (int i = 0; i < 100; i++)
+{
+    float loss = step.Run(rows, answers, strength)[0];
+    if (i % 20 == 0) Console.WriteLine($"{i}: {loss:F3}");
+    strength *= 0.95f;
+}
+```
+
+There are two kinds of values. Mixing them up is the most common mistake:
+
+| | |
+| --- | --- |
+| `Tensor` | Inside a step or a network. It describes a computation and holds no numbers. `if` does not work on it. Use `Where` and `While`. |
+| `Values` | Goes into `Run` and comes out. Real numbers, on which ordinary C# works. |
+
+**The code in a step runs once.** It is recorded, and only the recording runs again. So a variable that changes later, like `strength`
+here, has to go through `Run`. Read directly inside the step, it would stay 0.1 forever. The build warns about the usual form of this
+mistake (`HPDNN006`): a loop that both runs the step and changes the variable. It does not look into other methods.
+
+With `train:` your own loop takes the place of the ordinary one in a pipeline:
+
+```csharp
+var own = ILearner.NeuralNetwork("Left", () => new ChurnNet(), train: (net, table) =>
+{
+    var adam = new Adam();
+    var learn = new Step(x =>
+    {
+        var loss = Losses.YesNo(x[0] | net, x[1]);
+        adam.Update(Gradients.Of(loss));
+        return [loss];
+    });
+    for (int epoch = 0; epoch < 50; epoch++)
+        foreach (var batch in table.Batches(32))
+            learn.Run(batch["Features"], batch.Target);
+});
+```
+
+Your own loop gets everything as it is: amounts are not scaled for it.
+
+A `Step` starts new weights from the seed 0, unless you give it another: `new Step(..., seed: 7)`. So two equal networks start equal. If
+you train several networks to combine their answers, give each step its own seed.
+
+## Saving
+
+```csharp
+model.Save("churn.hpdml");
+var again = IModel.Load("churn.hpdml");
+```
+
+The file holds the whole pipeline: the settings and weights of the network, and what the steps before it have learned. The program that
+loads it needs a reference to the project with your network. It does not have to mention the network anywhere.
+
+If you change the layers or the settings of a network, its old files no longer fit. Loading then says so. Train again.
+
+Only the settings after the class name and the weights are saved, not other values of the class. The build refuses a value that can be
+set later and that the network computes with (`HPDNN011`). It cannot see everything: when a method changes what is *inside* an array or
+another object, or a base class from another project changes its own fields, the loaded model does not have that change. Keep numbers
+that change in a `State`.
+
+## Messages while building
+
+| | What is wrong | What to do |
+| --- | --- | --- |
+| `HPDNN001` | The network is not `partial` | Write `partial class` |
+| `HPDNN002` | A setting cannot be saved | Use only numbers, text and true/false after the class name. Create layers in fields |
+| `HPDNN003` | A setting is in another place, such as `public int Size { get; set; }` | Write it after the class name: `partial class Net(int size) : Module` |
+| `HPDNN004` | The class is generic, `file`, or inside another class | Make it an ordinary class |
+| `HPDNN005` | There is no `Forward` | Write `public override Tensor Forward(Tensor x)`, or one with a parameter for each column |
+| `HPDNN006` | A warning: a loop runs a step and changes a variable that the step reads. The step only sees the first value | Give the variable to `Run` |
+| `HPDNN007` | The type of a field says that it holds layers, but not where, such as `Lazy<Dense>`, a set, or a class of yours that is not a `Module` | Use fields, arrays, lists and dictionaries, or make that class a `Module` |
+| `HPDNN008` | A layer is `static` | Remove `static` |
+| `HPDNN009` | A layer is created while the network computes, so its weights would be lost | Create it in a field |
+| `HPDNN010` | `Mean(x)` could be your layer `mean` or the function | Write `mean.Forward(x)` or `Tensor.Mean(x)` |
+| `HPDNN011` | The network computes with a value that can be set after it is created. A loaded model would not have it | Make it `readonly`, and let a setting after the class name decide |
+
+Some layers only show up while the program runs. For a list of layers in a field of type `object`, training in a pipeline and `network.Save`
+stop with an error. For a layer inside an object of yours that you only know by its interface or base type, or one that a function has
+captured, only training in a pipeline does. **With a loop of your own, `network.Save` does not notice those**, and the loaded network starts
+there with new random weights. So keep layers in fields of their own.
+
+The build cannot see that a network gives the wrong number of answers, because sizes come from the data. You hear about that when training
+starts.
+
+## What it cannot do yet
+
+- **Use a graphics card.** It uses all cores of the processor, which is enough for tables and small photos, but not for large networks.
+- **Learn a very large vocabulary quickly.** Every training step goes through the whole table of an `Embedding`, also for words that are not
+  in the batch. A table with a million words costs that time and memory in each step. Keep the words that occur often.
+- **Start from an existing model** from another library.

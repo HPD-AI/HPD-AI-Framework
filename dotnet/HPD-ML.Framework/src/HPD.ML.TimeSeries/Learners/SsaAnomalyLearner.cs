@@ -22,7 +22,7 @@ public sealed record SsaAnomalyOptions
 /// Trains an SSA model for anomaly detection (spike or change point).
 /// Fit() computes SVD of the trajectory matrix from training data.
 /// </summary>
-public sealed class SsaAnomalyLearner : ILearner
+public sealed class SsaAnomalyLearner : ILearner, IRequiresColumns
 {
     private readonly string _inputColumn;
     private readonly SsaAnomalyOptions _options;
@@ -38,6 +38,9 @@ public sealed class SsaAnomalyLearner : ILearner
 
     public IObservable<ProgressEvent> Progress => _progress;
 
+    IEnumerable<ColumnRequirement> IRequiresColumns.RequiredColumns
+        => [new(_inputColumn, ColumnKind.Number)];
+
     public ISchema GetOutputSchema(ISchema inputSchema)
     {
         var extra = new Schema([
@@ -49,15 +52,18 @@ public sealed class SsaAnomalyLearner : ILearner
         return inputSchema.MergeHorizontal(extra, ConflictPolicy.LastWriterWins);
     }
 
-    public IModel Fit(LearnerInput input)
+    public IModel Fit(LearnerInput input, CancellationToken ct = default)
     {
-        var series = SsaTrainer.MaterializeSeries(input.TrainData, _inputColumn);
+        input.RefuseInitialModel(this);
+
+        var series = SsaTrainer.MaterializeSeries(input.TrainData, _inputColumn, ct);
         var ssaParams = SsaTrainer.Train(
             series,
             _options.WindowSize,
             _options.SeriesLength,
             _options.Rank,
-            _options.RankSelection);
+            _options.RankSelection,
+            ct);
 
         IScanTransform<SsaAnomalyState> transform = _options.IsChangePoint
             ? new SsaChangePointDetector(
@@ -80,7 +86,4 @@ public sealed class SsaAnomalyLearner : ILearner
         _progress.OnCompleted();
         return new Model(new ScanTransformAdapter<SsaAnomalyState>(transform), ssaParams);
     }
-
-    public Task<IModel> FitAsync(LearnerInput input, CancellationToken ct = default)
-        => Task.Run(() => Fit(input), ct);
 }

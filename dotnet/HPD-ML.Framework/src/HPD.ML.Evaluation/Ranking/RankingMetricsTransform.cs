@@ -40,19 +40,15 @@ public sealed class RankingMetricsTransform : ITransform
 
     public IDataHandle Apply(IDataHandle input)
     {
-        var groups = new Dictionary<string, List<(double Label, double Score)>>();
+        var groups = new Dictionary<object, List<(double Label, double Score)>>();
 
         using var cursor = input.GetCursor([_labelColumn, _scoreColumn, _groupColumn]);
         while (cursor.MoveNext())
         {
-            string group;
-            if (cursor.Current.TryGetValue<string>(_groupColumn, out var gs))
-                group = gs;
-            else
-                group = MetricHelpers.ToInt(cursor.Current, _groupColumn).ToString();
-
-            var label = MetricHelpers.ToDouble(cursor.Current, _labelColumn);
-            var score = MetricHelpers.ToDouble(cursor.Current, _scoreColumn);
+            // A group id is only compared, so its type does not matter
+            var group = cursor.Current.GetValue<object>(_groupColumn) ?? "";
+            var label = cursor.Current.GetValue<double>(_labelColumn);
+            var score = cursor.Current.GetValue<double>(_scoreColumn);
 
             if (!groups.ContainsKey(group)) groups[group] = [];
             groups[group].Add((label, score));

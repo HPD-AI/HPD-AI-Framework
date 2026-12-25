@@ -6,7 +6,7 @@ namespace HPD.ML.Clustering;
 /// </summary>
 internal static class KMeansPlusPlusInit
 {
-    internal static float[] Initialize(float[][] data, int k, int dim, Random rng)
+    internal static float[] Initialize(float[][] data, int k, int dim, Random rng, CancellationToken ct)
     {
         int n = data.Length;
         var centroids = new float[k * dim];
@@ -26,6 +26,7 @@ internal static class KMeansPlusPlusInit
             double totalWeight = 0;
             for (int i = 0; i < n; i++)
             {
+                ct.ThrowIfCancellationRequested();
                 float dist = DistanceHelper.DistanceSquared(data[i], centroids, prevOffset, dim);
                 if (dist < minDistSq[i])
                     minDistSq[i] = dist;

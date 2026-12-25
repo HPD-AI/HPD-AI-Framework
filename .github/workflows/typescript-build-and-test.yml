@@ -5,6 +5,7 @@ on:
   pull_request:
     paths:
       - 'typescript/hpd-agent-*/**'
+      - 'typescript/hpd-realtime-media-client/**'
       - 'dotnet/HPD-Agent.Framework/src/**'
       - 'dotnet/HPD-Agent.Framework/eng/check-typescript-sdk.sh'
       - 'dotnet/HPD-Agent.Framework/test/HPD-Agent.AspNetCore.OpenApi.Tests/**'
@@ -37,6 +38,13 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
+
+      # The SDK's voice entry point builds against this sibling package, a file: dependency.
+      - name: Realtime media client build
+        working-directory: typescript/hpd-realtime-media-client
+        run: |
+          npm ci
+          npm run build
 
       - name: SDK build and lifecycle tests
         working-directory: typescript/hpd-agent-client

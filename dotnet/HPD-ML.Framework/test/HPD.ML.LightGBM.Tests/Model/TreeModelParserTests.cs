@@ -143,6 +143,44 @@ public class TreeModelParserTests
     }
 
     [Fact]
+    public void Parse_CategoricalSplits_FindTheirBitsetsByThreshold()
+    {
+        // Node 0 uses bitset 1, which has two words: categories 31 and 32. Node 1 uses bitset 0: category 0.
+        var model = SingleTreeModel(
+            threshold: "1 0", decisionType: "1 1", catThreshold: "1 2147483648 1", catBoundaries: "0 1 3");
+
+        var tree = TreeModelParser.Parse(model).Trees[0];
+
+        Assert.Equal([31, 32], tree.CategoricalValues[0]!.Order());
+        Assert.Equal([0], tree.CategoricalValues[1]!);
+    }
+
+    [Theory]
+    [InlineData(0, MissingValueRoute.NaNAsZero)]
+    [InlineData(2, MissingValueRoute.NaNAsZero)]
+    [InlineData(4, MissingValueRoute.ZeroAndNaNRight)]
+    [InlineData(6, MissingValueRoute.ZeroAndNaNLeft)]
+    [InlineData(8, MissingValueRoute.NaNRight)]
+    [InlineData(10, MissingValueRoute.NaNLeft)]
+    public void Parse_DecisionType_GivesTheMissingValueRoute(int decisionType, MissingValueRoute expected)
+    {
+        var tree = TreeModelParser.Parse(SingleTreeModel(decisionType: $"{decisionType} 0")).Trees[0];
+        Assert.Equal([expected, MissingValueRoute.NaNAsZero], tree.MissingValues);
+        Assert.Equal([false, false], tree.IsCategoricalSplit);
+    }
+
+    [Fact]
+    public void Parse_InfiniteThreshold()
+        => Assert.Equal([double.PositiveInfinity, double.NegativeInfinity],
+            TreeModelParser.Parse(SingleTreeModel(threshold: "inf -inf")).Trees[0].Thresholds);
+
+    [Theory]
+    [InlineData(null, false)]
+    [InlineData("average_output", true)]
+    public void Parse_AverageOutput(string? header, bool expected)
+        => Assert.Equal(expected, TreeModelParser.Parse(SingleTreeModel(header: header)).AveragesTrees);
+
+    [Fact]
     public void Parse_EndOfTrees_StopsProcessing()
     {
         var model = string.Join('\n',

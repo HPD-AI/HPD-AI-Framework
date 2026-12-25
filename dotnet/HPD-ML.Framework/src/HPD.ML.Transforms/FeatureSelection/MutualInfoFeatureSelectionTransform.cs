@@ -9,10 +9,13 @@ using HPD.ML.Core;
 /// MI(X,Y) = Σ p(x,y) * log(p(x,y) / (p(x) * p(y)))
 /// Discretizes continuous features into bins before computing MI.
 /// </summary>
-public sealed class MutualInfoFeatureSelectionTransform : ITransform
+public sealed class MutualInfoFeatureSelectionTransform : ITransform, IRequiresColumns
 {
     private readonly string _labelColumn;
     private readonly IReadOnlyList<string> _selectedColumns;
+
+    public string LabelColumn => _labelColumn;
+    public IReadOnlyList<string> SelectedColumns => _selectedColumns;
 
     public MutualInfoFeatureSelectionTransform(
         string labelColumn,
@@ -24,6 +27,9 @@ public sealed class MutualInfoFeatureSelectionTransform : ITransform
 
     public TransformProperties Properties => new() { PreservesRowCount = true };
 
+    IEnumerable<ColumnRequirement> IRequiresColumns.RequiredColumns
+        => _selectedColumns.Select(name => new ColumnRequirement(name));
+
     public ISchema GetOutputSchema(ISchema inputSchema)
     {
         var keep = new HashSet<string>(_selectedColumns) { _labelColumn };
@@ -31,32 +37,14 @@ public sealed class MutualInfoFeatureSelectionTransform : ITransform
         return new Schema(columns, inputSchema.Level);
     }
 
-    public IDataHandle Apply(IDataHandle input)
-    {
-        var outputSchema = GetOutputSchema(input.Schema);
-        var keepSet = new HashSet<string>(_selectedColumns) { _labelColumn };
-
-        return new CursorDataHandle(
-            outputSchema,
-            columns => new MappedCursor(
-                input.GetCursor(columns.Union(keepSet)),
-                row =>
-                {
-                    var values = new Dictionary<string, object>();
-                    foreach (var col in outputSchema.Columns)
-                        values[col.Name] = row.GetValue<object>(col.Name);
-                    return new DictionaryRow(outputSchema, values);
-                }),
-            input.RowCount,
-            input.Ordering);
-    }
+    public IDataHandle Apply(IDataHandle input) => new ColumnsDataHandle(input, GetOutputSchema(input.Schema));
 }
 
 /// <summary>
 /// Fits a MutualInfoFeatureSelectionTransform by computing mutual information
 /// between each feature column and the label, then selecting top-K.
 /// </summary>
-public sealed class MutualInfoFeatureSelectionLearner : ILearner
+public sealed class MutualInfoFeatureSelectionLearner : ILearner, IRequiresColumns
 {
     private readonly string _labelColumn;
     private readonly string[] _featureColumns;
@@ -77,12 +65,18 @@ public sealed class MutualInfoFeatureSelectionLearner : ILearner
 
     public IObservable<ProgressEvent> Progress => new ProgressSubject();
 
+    IEnumerable<ColumnRequirement> IRequiresColumns.RequiredColumns
+        => _featureColumns.Append(_labelColumn).Select(name => new ColumnRequirement(name, ColumnKind.Number));
+
     public ISchema GetOutputSchema(ISchema inputSchema)
-        => new MutualInfoFeatureSelectionTransform(_labelColumn, _featureColumns.Take(_topK).ToList())
+        // Which features are kept depends on the data, so every candidate is still possible here.
+        => new MutualInfoFeatureSelectionTransform(_labelColumn, _featureColumns)
             .GetOutputSchema(inputSchema);
 
-    public IModel Fit(LearnerInput input)
+    public IModel Fit(LearnerInput input, CancellationToken ct = default)
     {
+        input.RefuseInitialModel(this);
+
         // Collect all feature + label values
         var featureValues = _featureColumns.ToDictionary(c => c, _ => new List<float>());
         var labelValues = new List<float>();
@@ -90,9 +84,10 @@ public sealed class MutualInfoFeatureSelectionLearner : ILearner
         using var cursor = input.TrainData.GetCursor([.. _featureColumns, _labelColumn]);
         while (cursor.MoveNext())
         {
+            ct.ThrowIfCancellationRequested();
             foreach (var col in _featureColumns)
-                featureValues[col].Add(ToFloat(cursor.Current.GetValue<object>(col)));
-            labelValues.Add(ToFloat(cursor.Current.GetValue<object>(_labelColumn)));
+                featureValues[col].Add(cursor.Current.GetValue<float>(col));
+            labelValues.Add(cursor.Current.GetValue<float>(_labelColumn));
         }
 
         int n = labelValues.Count;
@@ -109,6 +104,7 @@ public sealed class MutualInfoFeatureSelectionLearner : ILearner
         var scores = new Dictionary<string, double>();
         foreach (var col in _featureColumns)
         {
+            ct.ThrowIfCancellationRequested();
             var featureBins = Discretize(featureValues[col], _numBins);
             scores[col] = ComputeMutualInformation(featureBins, labelBins, n);
         }
@@ -127,18 +123,6 @@ public sealed class MutualInfoFeatureSelectionLearner : ILearner
         var result = new MutualInfoFeatureSelectionTransform(_labelColumn, selected);
         return new Model(result, new MutualInfoParameters(selectedScores));
     }
-
-    public Task<IModel> FitAsync(LearnerInput input, CancellationToken ct = default)
-        => Task.FromResult(Fit(input));
-
-    private static float ToFloat(object? val) => val switch
-    {
-        float f => f,
-        double d => (float)d,
-        int i => i,
-        long l => l,
-        _ => 0f
-    };
 
     internal static int[] Discretize(List<float> values, int numBins)
     {

@@ -7,180 +7,113 @@ using HPD.ML.Abstractions;
 using HPD.ML.Core;
 
 /// <summary>
-/// Saves and loads IModel as ZIP archives.
+/// Saves and loads IModel as ZIP archives. HPD.ML's own transforms and learned parameters work as they are;
+/// register a codec for each type of your own.
 /// </summary>
 public sealed class ZipSerializer : ISerializer
 {
-    private readonly ParameterWriterRegistry _parameterWriters = new();
-    private readonly JsonSerializerOptions _jsonOptions;
+    internal CodecRegistry<ITransform> Transforms { get; } = new("transform", nameof(RegisterTransformCodec));
+    internal CodecRegistry<ILearnedParameters> Parameters { get; } = new("parameters", nameof(RegisterParameterCodec));
 
     public ZipSerializer()
     {
-        _parameterWriters.Register(new NeuralNetworkParameterWriter());
-
-        _jsonOptions = new JsonSerializerOptions
-        {
-            WriteIndented = true,
-            TypeInfoResolver = System.Text.Json.Serialization.Metadata.JsonTypeInfoResolver.Combine(
-                SerializerJsonContext.Default,
-                new System.Text.Json.Serialization.Metadata.DefaultJsonTypeInfoResolver()),
-            PropertyNamingPolicy = JsonNamingPolicy.CamelCase
-        };
+        CoreCodecs.Register(this);
+        TransformsCodecs.Register(this);
+        LinearCodecs.Register(this);
+        MulticlassCodecs.Register(this);
+        ClusteringCodecs.Register(this);
+        AnomalyDetectionCodecs.Register(this);
+        RecommendationCodecs.Register(this);
+        TimeSeriesCodecs.Register(this);
+        NeuralNetworkCodecs.Register(this);
+        LightGbmCodecs.Register(this);
+        PackageCodecs.Register(this);
     }
 
-    /// <summary>Register a custom parameter writer for a learned parameters type.</summary>
-    public void RegisterParameterWriter<TParams>(IParameterWriter<TParams> writer)
-        where TParams : ILearnedParameters
-    {
-        _parameterWriters.Register(writer);
-    }
+    /// <summary>Registers a codec for a transform type. Throws if its id or type already has one.</summary>
+    public void RegisterTransformCodec<T>(IModelCodec<T> codec) where T : class, ITransform
+        => Transforms.Register(codec);
+
+    /// <summary>Registers a codec for a learned parameters type. Throws if its id or type already has one.</summary>
+    public void RegisterParameterCodec<T>(IModelCodec<T> codec) where T : class, ILearnedParameters
+        => Parameters.Register(codec);
 
     public void Save(SaveRequest request)
     {
+        CheckFormat(request.Format);
+        if (!request.Format.SupportsContent(request.Content))
+            throw new ArgumentException(
+                $"Format '{request.Format.FormatId}' cannot save content '{request.Content}'.", nameof(request));
+
+        // Everything is encoded in memory first, so that a failure leaves the destination untouched.
+        var components = new ArchiveWriter(Transforms, Parameters);
+        int? transform = request.Content.HasFlag(SaveContent.PipelineTopology)
+            ? components.Add(request.Model.Transform) : null;
+        int? parameters = request.Content.HasFlag(SaveContent.LearnedParameters)
+            ? components.Add(request.Model.Parameters) : null;
+
         using var zipStream = new MemoryStream();
         using (var archive = new ZipArchive(zipStream, ZipArchiveMode.Create, leaveOpen: true))
         {
-            var pipeline = new List<TransformEntry>();
-            string? parameterType = null;
-            bool hasInferenceState = false;
-
-            // ── Learned Parameters ─────────────────────────────────
-            if (request.Content.HasFlag(SaveContent.LearnedParameters))
-            {
-                var parameters = request.Model.Parameters;
-                parameterType = parameters.GetType().Name;
-
-                var writer = _parameterWriters.GetWriter(parameters);
-                if (writer is not null)
+            using (var stream = archive.CreateEntry("manifest.json").Open())
+                JsonSerializer.Serialize(stream, new Manifest
                 {
-                    var weightsEntry = archive.CreateEntry("parameters/weights.bin");
-                    using (var stream = weightsEntry.Open())
-                        writer.WriteWeights(parameters, stream);
+                    FormatId = ZipFormat.Id,
+                    FormatVersion = ZipFormat.Version,
+                    SavedAtUtc = DateTime.UtcNow,
+                    Transform = transform,
+                    Parameters = parameters,
+                    Components = components.Components
+                }, ManifestJsonContext.Default.Manifest);
 
-                    var metadataEntry = archive.CreateEntry("parameters/metadata.json");
-                    using (var stream = metadataEntry.Open())
-                        writer.WriteMetadata(parameters, stream, _jsonOptions);
-                }
-                else
-                {
-                    // Fallback: serialize as JSON using runtime type
-                    var fallbackEntry = archive.CreateEntry("parameters/parameters.json");
-                    using var stream = fallbackEntry.Open();
-                    JsonSerializer.Serialize(stream, parameters, parameters.GetType(), _jsonOptions);
-                }
-            }
-
-            // ── Pipeline Topology ──────────────────────────────────
-            if (request.Content.HasFlag(SaveContent.PipelineTopology))
+            for (int i = 0; i < components.Payloads.Count; i++)
             {
-                var topologyEntry = archive.CreateEntry("topology/pipeline.json");
-                using (var stream = topologyEntry.Open())
-                    TopologyWriter.Write(request.Model.Transform, stream, pipeline, _jsonOptions);
-
-                var schemaEntry = archive.CreateEntry("topology/schema.json");
-                using (var stream = schemaEntry.Open())
-                    SchemaWriter.Write(request.Model.Transform, stream, _jsonOptions);
+                using var stream = archive.CreateEntry(Manifest.EntryName(i)).Open();
+                components.Payloads[i].WriteTo(stream);
             }
-
-            // ── Inference State ────────────────────────────────────
-            if (request.Content.HasFlag(SaveContent.InferenceState) && request.InferenceState is not null)
-            {
-                hasInferenceState = true;
-                var stateEntry = archive.CreateEntry("state/state.bin");
-                using var stream = stateEntry.Open();
-                var json = JsonSerializer.SerializeToUtf8Bytes(request.InferenceState, request.InferenceState.GetType());
-                stream.Write(json);
-            }
-
-            // ── Manifest (written last, but uses collected data) ──
-            var manifest = new Manifest
-            {
-                Content = request.Content,
-                SavedAtUtc = DateTime.UtcNow,
-                ParameterType = parameterType,
-                Pipeline = pipeline.Count > 0 ? pipeline : null,
-                HasInferenceState = hasInferenceState
-            };
-
-            var manifestEntry = archive.CreateEntry("manifest.json");
-            using (var stream = manifestEntry.Open())
-                JsonSerializer.Serialize(stream, manifest, _jsonOptions);
         }
 
-        // Copy ZIP bytes to destination
-        zipStream.Position = 0;
-        var bytes = zipStream.GetBuffer().AsSpan(0, (int)zipStream.Length);
-        var dest = request.Destination.GetSpan(bytes.Length);
-        bytes.CopyTo(dest);
-        request.Destination.Advance(bytes.Length);
+        request.Destination.Write(zipStream.GetBuffer().AsSpan(0, (int)zipStream.Length));
     }
 
     public IModel Load(LoadRequest request)
+        => Read<IModel>(request, archive => new Model(RootTransform(archive), RootParameters(archive)));
+
+    public ITransform LoadTransform(LoadRequest request) => Read(request, RootTransform);
+
+    public ILearnedParameters LoadParameters(LoadRequest request) => Read(request, RootParameters);
+
+    private T Read<T>(LoadRequest request, Func<ArchiveReader, T> read)
     {
-        using var memoryStream = new MemoryStream(request.Source.ToArray());
-        using var archive = new ZipArchive(memoryStream, ZipArchiveMode.Read);
-
-        // Read manifest
-        var manifestEntry = archive.GetEntry("manifest.json")
-            ?? throw new InvalidOperationException("ZIP archive missing manifest.json");
-        Manifest manifest;
-        using (var stream = manifestEntry.Open())
-            manifest = JsonSerializer.Deserialize<Manifest>(stream, _jsonOptions)
-                ?? throw new InvalidOperationException("Failed to deserialize manifest.");
-
-        if (manifest.FormatId != "hpd-ml-zip-v1")
-            throw new InvalidOperationException(
-                $"Unsupported format: {manifest.FormatId}. Expected hpd-ml-zip-v1.");
-
-        // ── Load Parameters ────────────────────────────────────
-        ILearnedParameters parameters;
-        if (manifest.Content.HasFlag(SaveContent.LearnedParameters) && manifest.ParameterType is not null)
+        CheckFormat(request.Format);
+        ZipArchive archive;
+        try
         {
-            var writer = _parameterWriters.GetWriterByTypeName(manifest.ParameterType);
-            if (writer is not null)
-            {
-                using var weightsStream = archive.GetEntry("parameters/weights.bin")!.Open();
-                using var metadataStream = archive.GetEntry("parameters/metadata.json")!.Open();
-                parameters = writer.ReadModel(weightsStream, metadataStream, _jsonOptions);
-            }
-            else
-            {
-                // No registered writer — check for JSON fallback
-                var fallbackEntry = archive.GetEntry("parameters/parameters.json")
-                    ?? throw new InvalidOperationException(
-                        $"No parameter writer registered for '{manifest.ParameterType}' " +
-                        "and no parameters/parameters.json fallback found.");
-
-                // Without a registered writer, we can't deserialize the JSON back
-                // to a concrete type. The caller must register the appropriate writer.
-                throw new InvalidOperationException(
-                    $"No parameter writer registered for '{manifest.ParameterType}'. " +
-                    "Register a writer via RegisterParameterWriter before loading.");
-            }
+            archive = new ZipArchive(new MemoryStream(request.Source.ToArray()), ZipArchiveMode.Read);
         }
-        else
+        catch (InvalidDataException ex)
         {
-            parameters = EmptyParameters.Instance;
+            throw new InvalidOperationException($"The data is not a ZIP archive: {ex.Message}", ex);
         }
 
-        // ── Load Pipeline ──────────────────────────────────────
-        ITransform transform;
-        if (manifest.Content.HasFlag(SaveContent.PipelineTopology) && manifest.Pipeline is not null)
-        {
-            using var stream = archive.GetEntry("topology/pipeline.json")!.Open();
-            transform = TopologyWriter.Read(stream, manifest.Pipeline, _jsonOptions);
-        }
-        else
-        {
-            transform = new IdentityTransform();
-        }
-
-        return new Model(transform, parameters);
+        using (archive)
+            return read(new ArchiveReader(archive, Transforms, Parameters));
     }
-}
 
-/// <summary>Sentinel for models loaded without parameters.</summary>
-internal sealed class EmptyParameters : ILearnedParameters
-{
-    public static readonly EmptyParameters Instance = new();
+    private static ITransform RootTransform(ArchiveReader archive)
+        => archive.ReadTransform(archive.Manifest.Transform ?? throw new InvalidOperationException(
+            $"The archive was saved without the model's transform, so it cannot predict. " +
+            $"Save it with {nameof(SaveContent)}.{nameof(SaveContent.All)}, or read what it holds with {nameof(LoadParameters)}."));
+
+    private static ILearnedParameters RootParameters(ArchiveReader archive)
+        => archive.ReadParameters(archive.Manifest.Parameters ?? throw new InvalidOperationException(
+            $"The archive was saved without the model's learned parameters. " +
+            $"Save it with {nameof(SaveContent)}.{nameof(SaveContent.All)}, or read what it holds with {nameof(LoadTransform)}."));
+
+    private static void CheckFormat(ISerializationFormat format)
+    {
+        if (format.FormatId != ZipFormat.Id)
+            throw new ArgumentException(
+                $"{nameof(ZipSerializer)} handles format '{ZipFormat.Id}', not '{format.FormatId}'.", nameof(format));
+    }
 }

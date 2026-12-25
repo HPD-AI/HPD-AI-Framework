@@ -9,9 +9,15 @@ namespace HPD.ML.Abstractions;
 public interface ILearner
 {
     ISchema GetOutputSchema(ISchema inputSchema);
-    IModel Fit(LearnerInput input);
-    Task<IModel> FitAsync(LearnerInput input, CancellationToken ct = default);
 
-    /// <summary>Observable training progress. Subscribe before calling Fit/FitAsync.</summary>
+    /// <summary>Trains, and returns when it is done. FitAsync, for every learner, does this in the background.</summary>
+    /// <param name="input">The rows to learn from, and what else training may use.</param>
+    /// <param name="ct">
+    /// Stops the training. A learner looks at it all the time: while it reads rows and in each pass over them, not only
+    /// between passes. It then throws an <see cref="OperationCanceledException"/>.
+    /// </param>
+    IModel Fit(LearnerInput input, CancellationToken ct = default);
+
+    /// <summary>Observable training progress. Subscribe before calling Fit.</summary>
     IObservable<ProgressEvent> Progress { get; }
 }

@@ -5,7 +5,7 @@ using HPD.ML.Core;
 
 /// <summary>
 /// Cross-validation as a composition: split → fit → evaluate → aggregate.
-/// Not a special API — just a helper that uses DataHandleSplitter + ILearner + metrics transforms.
+/// Not a special API — just a helper that uses data.Folds + ILearner + metrics transforms.
 /// </summary>
 public static class CrossValidator
 {
@@ -15,42 +15,10 @@ public static class CrossValidator
         ITransform metricsTransform,
         int folds = 5,
         int? seed = null,
-        ITransform? featurePipeline = null)
-    {
-        var splits = DataHandleSplitter.CrossValidationSplit(data, folds, seed);
-        var foldResults = new List<CrossValidationFold>(folds);
-
-        for (int f = 0; f < folds; f++)
-        {
-            var (trainFold, testFold) = splits[f];
-
-            if (featurePipeline is not null)
-            {
-                trainFold = featurePipeline.Apply(trainFold);
-                testFold = featurePipeline.Apply(testFold);
-            }
-
-            var model = learner.Fit(new LearnerInput(trainFold));
-            var predictions = model.Transform.Apply(testFold);
-            var metrics = metricsTransform.Apply(predictions);
-
-            foldResults.Add(new CrossValidationFold(f, model, metrics));
-        }
-
-        var aggregate = AggregateFoldMetrics(foldResults);
-        return new CrossValidationResult(foldResults, aggregate);
-    }
-
-    public static async Task<CrossValidationResult> EvaluateAsync(
-        IDataHandle data,
-        ILearner learner,
-        ITransform metricsTransform,
-        int folds = 5,
-        int? seed = null,
         ITransform? featurePipeline = null,
         CancellationToken ct = default)
     {
-        var splits = DataHandleSplitter.CrossValidationSplit(data, folds, seed);
+        var splits = data.Folds(folds, seed);
         var foldResults = new List<CrossValidationFold>(folds);
 
         for (int f = 0; f < folds; f++)
@@ -64,7 +32,7 @@ public static class CrossValidator
                 testFold = featurePipeline.Apply(testFold);
             }
 
-            var model = await learner.FitAsync(new LearnerInput(trainFold), ct);
+            var model = learner.Fit(new LearnerInput(trainFold), ct);
             var predictions = model.Transform.Apply(testFold);
             var metrics = metricsTransform.Apply(predictions);
 
@@ -74,6 +42,17 @@ public static class CrossValidator
         var aggregate = AggregateFoldMetrics(foldResults);
         return new CrossValidationResult(foldResults, aggregate);
     }
+
+    /// <summary>Does it in the background, on the thread pool.</summary>
+    public static Task<CrossValidationResult> EvaluateAsync(
+        IDataHandle data,
+        ILearner learner,
+        ITransform metricsTransform,
+        int folds = 5,
+        int? seed = null,
+        ITransform? featurePipeline = null,
+        CancellationToken ct = default)
+        => Task.Run(() => Evaluate(data, learner, metricsTransform, folds, seed, featurePipeline, ct), ct);
 
     private static IDataHandle AggregateFoldMetrics(List<CrossValidationFold> folds)
     {
@@ -134,20 +113,29 @@ public sealed record CrossValidationResult(
     IReadOnlyList<CrossValidationFold> Folds,
     IDataHandle AggregateMetrics)
 {
-    public IModel BestModel(string metricName = "Accuracy")
+    /// <summary>
+    /// The model of the fold with the best value of a metric: the lowest for an error such as "RMSE" or "LogLoss", and
+    /// the highest for one such as "Accuracy". Folds where the metric is NaN are left out, and of equal ones the first
+    /// wins. The model has seen only the training rows of its fold.
+    /// </summary>
+    /// <param name="metricName">A column of the metrics.</param>
+    /// <param name="goal">Which way is better. Only needed for a metric that is not from this library.</param>
+    /// <exception cref="ArgumentException">There is no such metric, or it is not known which way it is better.</exception>
+    /// <exception cref="InvalidOperationException">The metric is NaN in every fold.</exception>
+    public IModel BestModel(string metricName, MetricGoal? goal = null)
     {
-        double bestScore = double.MinValue;
         IModel? best = null;
-
+        double bestValue = double.NaN;
         foreach (var fold in Folds)
         {
-            using var cursor = fold.Metrics.GetCursor([metricName]);
-            if (cursor.MoveNext() && cursor.Current.TryGetValue<double>(metricName, out var score))
-            {
-                if (score > bestScore) { bestScore = score; best = fold.Model; }
-            }
+            double value = MetricHelpers.ReadMetric(fold.Metrics, metricName);
+            goal = MetricGoals.Of(metricName, goal);
+            if (double.IsNaN(value))
+                continue;
+            if (best is null || (goal == MetricGoal.Minimize ? value < bestValue : value > bestValue))
+                (best, bestValue) = (fold.Model, value);
         }
-
-        return best ?? Folds[0].Model;
+        return best ?? throw new InvalidOperationException(
+            $"'{metricName}' is NaN in every fold, so no model is the best by it. Choose another metric.");
     }
 }

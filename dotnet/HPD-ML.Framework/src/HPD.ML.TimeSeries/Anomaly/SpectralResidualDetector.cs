@@ -10,13 +10,19 @@ using HPD.ML.Core;
 /// No training needed — computes FFT spectral residual on each window.
 /// Window size must be a power of 2.
 /// </summary>
-public sealed class SpectralResidualDetector : IScanTransform<SpectralResidualState>
+public sealed class SpectralResidualDetector : IScanTransform<SpectralResidualState>, IRequiresColumns
 {
     private readonly string _inputColumn;
     private readonly int _windowSize;
     private readonly int _spectralAveragingWindow;
     private readonly int _saliencyAveragingWindow;
     private readonly double _threshold;
+
+    public string InputColumn => _inputColumn;
+    public int WindowSize => _windowSize;
+    public int SpectralAveragingWindow => _spectralAveragingWindow;
+    public int SaliencyAveragingWindow => _saliencyAveragingWindow;
+    public double Threshold => _threshold;
 
     public SpectralResidualDetector(
         string inputColumn = "Value",
@@ -39,6 +45,9 @@ public sealed class SpectralResidualDetector : IScanTransform<SpectralResidualSt
         RequiresOrdering = true,
         PreservesRowCount = true
     };
+
+    IEnumerable<ColumnRequirement> IRequiresColumns.RequiredColumns
+        => [new(_inputColumn, ColumnKind.Number)];
 
     public ISchema GetOutputSchema(ISchema inputSchema)
     {
@@ -136,7 +145,7 @@ public sealed class SpectralResidualDetector : IScanTransform<SpectralResidualSt
         var schema = GetOutputSchema(input.Schema);
         var values = new Dictionary<string, object>();
         foreach (var col in input.Schema.Columns)
-            values[col.Name] = input.GetValue<object>(col.Name);
+            values[col.Name] = LateValue.Of(input, col.Name)!;
         values["Alert"] = alert;
         values["RawScore"] = score;
         values["Magnitude"] = magnitude;

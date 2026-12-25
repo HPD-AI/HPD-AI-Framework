@@ -15,6 +15,12 @@
   </ItemGroup>
 
   <ItemGroup>
+    <!-- The native library for win-x64, linux-x64 and osx-x64. Its build targets do not flow to consumers on purpose:
+         they reject every other architecture, where scoring a trained model still works. -->
+    <PackageReference Include="LightGBM" Version="4.7.0" />
+  </ItemGroup>
+
+  <ItemGroup>
     <ProjectReference Include="../HPD.ML.Core/HPD.ML.Core.csproj" />
   </ItemGroup>
 

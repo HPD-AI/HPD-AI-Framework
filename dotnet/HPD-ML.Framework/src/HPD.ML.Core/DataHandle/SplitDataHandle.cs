@@ -5,70 +5,68 @@ using System.Numerics.Tensors;
 using System.Runtime.CompilerServices;
 using HPD.ML.Abstractions;
 
-/// <summary>
-/// Train/test splitting and cross-validation splitting.
-/// Returns views over the same underlying data — no copies.
-/// </summary>
-public static class DataHandleSplitter
+/// <summary>Splits rows at random. The parts are views of the same data, not copies, and keep its row order.</summary>
+public static class SplitExtensions
 {
-    public static (IDataHandle Train, IDataHandle Test) TrainTestSplit(
-        IDataHandle source,
-        double testFraction = 0.2,
-        int? seed = null)
+    extension(IDataHandle data)
     {
-        var materialized = source.Materialize();
-        var rowCount = (int)(materialized.RowCount
-            ?? throw new InvalidOperationException("Cannot split data with unknown row count."));
-
-        var rng = seed.HasValue ? new Random(seed.Value) : Random.Shared;
-        var indices = Enumerable.Range(0, rowCount).ToArray();
-        rng.Shuffle(indices);
-
-        int testCount = (int)(rowCount * testFraction);
-        var testIndices = indices[..testCount];
-        var trainIndices = indices[testCount..];
-
-        Array.Sort(trainIndices);
-        Array.Sort(testIndices);
-
-        return (
-            new IndexedDataHandle(materialized, trainIndices),
-            new IndexedDataHandle(materialized, testIndices));
-    }
-
-    public static IReadOnlyList<(IDataHandle Train, IDataHandle Test)> CrossValidationSplit(
-        IDataHandle source,
-        int folds = 5,
-        int? seed = null)
-    {
-        var materialized = source.Materialize();
-        var rowCount = (int)(materialized.RowCount
-            ?? throw new InvalidOperationException("Cannot split data with unknown row count."));
-
-        var rng = seed.HasValue ? new Random(seed.Value) : Random.Shared;
-        var indices = Enumerable.Range(0, rowCount).ToArray();
-        rng.Shuffle(indices);
-
-        int foldSize = rowCount / folds;
-        var results = new List<(IDataHandle, IDataHandle)>(folds);
-
-        for (int f = 0; f < folds; f++)
+        /// <summary>Splits into training and test data.</summary>
+        /// <param name="testFraction">The part of the rows that goes to Test, rounded down. 0 or 1 leaves one side empty.</param>
+        /// <param name="seed">The same seed gives the same split. Default: another split every time.</param>
+        /// <exception cref="ArgumentOutOfRangeException">The fraction is not from 0 to 1.</exception>
+        /// <exception cref="InvalidOperationException">There are too few rows to give both sides one.</exception>
+        public (IDataHandle Train, IDataHandle Test) Split(double testFraction = 0.2, int? seed = null)
         {
-            int testStart = f * foldSize;
-            int testEnd = (f == folds - 1) ? rowCount : testStart + foldSize;
+            if (!(testFraction is >= 0 and <= 1))
+                throw new ArgumentOutOfRangeException(nameof(testFraction), testFraction,
+                    "The test fraction must be from 0 to 1, such as 0.2 for a fifth of the rows.");
 
-            var testIndices = indices[testStart..testEnd];
-            var trainIndices = indices[..testStart].Concat(indices[testEnd..]).ToArray();
+            var (rows, order) = Shuffled(data, seed);
+            // Rounded first, because 0.29 * 100 is 28.999999999999996.
+            int testCount = (int)Math.Floor(Math.Round(order.Length * testFraction, 6));
+            if (testFraction is > 0 and < 1 && (testCount == 0 || testCount == order.Length))
+                throw new InvalidOperationException(FormattableString.Invariant(
+                    $"{order.Length} rows are too few to split with a test fraction of {testFraction}: one side would be empty. Use more rows or another fraction."));
 
-            Array.Sort(trainIndices);
-            Array.Sort(testIndices);
-
-            results.Add((
-                new IndexedDataHandle(materialized, trainIndices),
-                new IndexedDataHandle(materialized, testIndices)));
+            return (View(rows, order[testCount..]), View(rows, order[..testCount]));
         }
 
-        return results;
+        /// <summary>Splits for cross-validation: every row is in the Test data of exactly one fold,
+        /// and their sizes differ by at most one row.</summary>
+        /// <param name="count">How many folds, at least 2 and at most one per row.</param>
+        /// <param name="seed">The same seed gives the same folds. Default: other folds every time.</param>
+        /// <exception cref="ArgumentOutOfRangeException">There are fewer than 2 folds, or more than rows.</exception>
+        public IReadOnlyList<(IDataHandle Train, IDataHandle Test)> Folds(int count = 5, int? seed = null)
+        {
+            var (rows, order) = Shuffled(data, seed);
+            if (count < 2 || count > order.Length)
+                throw new ArgumentOutOfRangeException(nameof(count), count,
+                    $"The number of folds must be at least 2 and at most the number of rows, which is {order.Length}.");
+
+            var folds = new (IDataHandle, IDataHandle)[count];
+            for (int f = 0; f < count; f++)
+            {
+                int start = (int)((long)f * order.Length / count);
+                int end = (int)((f + 1L) * order.Length / count);
+                folds[f] = (View(rows, [.. order[..start], .. order[end..]]), View(rows, order[start..end]));
+            }
+            return folds;
+        }
+    }
+
+    private static (IDataHandle Rows, int[] Order) Shuffled(IDataHandle data, int? seed)
+    {
+        var rows = data.Materialize();
+        var order = Enumerable.Range(0, (int)(rows.RowCount
+            ?? throw new InvalidOperationException("Cannot split data with unknown row count."))).ToArray();
+        (seed.HasValue ? new Random(seed.Value) : Random.Shared).Shuffle(order);
+        return (rows, order);
+    }
+
+    private static IndexedDataHandle View(IDataHandle rows, int[] indices)
+    {
+        Array.Sort(indices);
+        return new IndexedDataHandle(rows, indices);
     }
 }
 
@@ -96,33 +94,10 @@ internal sealed class IndexedDataHandle : IDataHandle
 
     public IDataHandle Materialize()
     {
-        // Build a sorted order for sequential cursor scan, then scatter to output positions.
-        var sortedOrder = Enumerable.Range(0, _indices.Length)
-            .OrderBy(i => _indices[i])
-            .ToArray();
-
-        var columns = new Dictionary<string, Array>();
-        foreach (var col in Schema.Columns)
-        {
-            var array = Array.CreateInstance(col.Type.ClrType, _indices.Length);
-            using var cursor = _source.GetCursor([col.Name]);
-            int srcRow = 0;
-            int scanIdx = 0;
-
-            while (cursor.MoveNext() && scanIdx < sortedOrder.Length)
-            {
-                int outputPos = sortedOrder[scanIdx];
-                if (srcRow == _indices[outputPos])
-                {
-                    array.SetValue(cursor.Current.GetValue<object>(col.Name), outputPos);
-                    scanIdx++;
-                }
-                srcRow++;
-            }
-
-            columns[col.Name] = array;
-        }
-        return new InMemoryDataHandle((Schema)_source.Schema, columns);
+        var rows = Materializer.Read(_source);
+        var columns = Schema.Columns.Select(c => c.Name).Distinct().ToDictionary(
+            name => name, name => Materializer.Pick(Materializer.TypeOf(Schema, name), rows.Column(name), _indices));
+        return Materializer.Create(Schema, columns, _indices.Length);
     }
 
     public async IAsyncEnumerable<IRow> StreamRows(

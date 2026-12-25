@@ -41,7 +41,7 @@ public class PipelineTests
     public void Pipeline_Split_TrainTransform_Score()
     {
         var source = TestHelpers.CreateSimpleHandle(100);
-        var (train, test) = DataHandleSplitter.TrainTestSplit(source, testFraction: 0.2, seed: 42);
+        var (train, test) = source.Split(0.2, seed: 42);
 
         // Apply a transform only to the test set
         var transform = ColumnSelectTransform.Keep("Id");

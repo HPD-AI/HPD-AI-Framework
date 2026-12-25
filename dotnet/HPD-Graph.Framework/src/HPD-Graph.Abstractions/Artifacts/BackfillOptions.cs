@@ -13,8 +13,10 @@ public record BackfillOptions
     public int MaxParallelPartitions { get; init; } = 10;
 
     /// <summary>
-    /// Skip partitions that are already materialized with the current version.
-    /// Default: true (skip up-to-date partitions).
+    /// Leave partitions that are up to date as they are; false makes every partition again.
+    /// With a node cache and fingerprints, a partition is up to date while the settings, inputs and data behind it are
+    /// the same. Without them there is nothing to compare, and a partition that exists counts as up to date.
+    /// Default: true.
     /// </summary>
     public bool SkipExisting { get; init; } = true;
 

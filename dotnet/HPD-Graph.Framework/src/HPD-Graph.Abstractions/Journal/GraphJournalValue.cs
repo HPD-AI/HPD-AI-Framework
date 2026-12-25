@@ -11,8 +11,8 @@ namespace HPD.Graph.Abstractions.Journal;
 /// JSON, or a reference to content the store keeps apart when the value is large.
 /// </summary>
 /// <remarks>
-/// Values are written with <see cref="GraphJsonValue"/>: primitives, enums, arrays, dictionaries with string keys,
-/// <see cref="JsonElement"/>, and node results. A value of any other type cannot be written by a durable store, and
+/// Values are written with <see cref="TypedValue"/>: primitives, enums, arrays, dictionaries with string keys,
+/// <see cref="JsonElement"/>, and node results. They are read back as the types they had; an enum as its name. A value of any other type cannot be written by a durable store, and
 /// the append that carries it fails the execution.
 /// </remarks>
 [JsonConverter(typeof(GraphJournalValueConverter))]
@@ -55,8 +55,8 @@ public sealed class GraphJournalValue
     public bool IsLive => _live;
 
     /// <summary>
-    /// The value as the execution uses it. A live value is returned as it is; one read from JSON is rebuilt as
-    /// primitives, lists, dictionaries and node results.
+    /// The value as the execution uses it. A live value is returned as it is; one read from JSON is rebuilt with
+    /// the types it was written with.
     /// </summary>
     public object? ToObject()
     {
@@ -128,7 +128,7 @@ public sealed class GraphJournalValue
     {
         if (value is not NodeExecutionResult result)
         {
-            GraphJsonValue.Write(writer, value);
+            TypedValue.Write(writer, value, exactOnly: false);
             return;
         }
 
@@ -145,7 +145,7 @@ public sealed class GraphJournalValue
                 foreach (var (port, outputs) in success.PortOutputs.OrderBy(pair => pair.Key))
                 {
                     writer.WritePropertyName(port.ToString(CultureInfo.InvariantCulture));
-                    GraphJsonValue.Write(writer, outputs);
+                    TypedValue.Write(writer, outputs, exactOnly: false);
                 }
                 writer.WriteEndObject();
                 if (success.Recovery is { } recovery)
@@ -198,7 +198,7 @@ public sealed class GraphJournalValue
             element.TryGetProperty(ResultProperty, out var result) &&
             element.EnumerateObject().Count() == 1)
             return ReadResult(result);
-        return GraphJsonValue.ToObject(element);
+        return TypedValue.Read(element);
     }
 
     private static NodeExecutionResult ReadResult(JsonElement result)
@@ -217,7 +217,7 @@ public sealed class GraphJournalValue
                     foreach (var port in written.EnumerateObject())
                     {
                         ports[int.Parse(port.Name, CultureInfo.InvariantCulture)] =
-                            GraphJsonValue.ToObject(port.Value) as Dictionary<string, object> ?? new();
+                            TypedValue.Read(port.Value) as Dictionary<string, object> ?? new();
                     }
                 }
 

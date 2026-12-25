@@ -5,6 +5,8 @@ using HPD.ML.Core;
 
 /// <summary>
 /// Computes multiclass classification metrics including micro/macro accuracy and log-loss.
+/// Classes are numbered from 0, and place i of the score vector is the probability of class i, whichever classes the
+/// measured rows have. Without a score vector in any row, LogLoss and LogLossReduction are NaN.
 /// </summary>
 public sealed class MulticlassMetricsTransform : ITransform
 {
@@ -43,27 +45,17 @@ public sealed class MulticlassMetricsTransform : ITransform
         using var cursor = input.GetCursor([_labelColumn, _predictedLabelColumn, _scoreColumn]);
         while (cursor.MoveNext())
         {
-            labels.Add(MetricHelpers.ToInt(cursor.Current, _labelColumn));
-            predictions.Add(MetricHelpers.ToInt(cursor.Current, _predictedLabelColumn));
+            labels.Add(cursor.Current.GetValue<int>(_labelColumn));
+            predictions.Add(cursor.Current.GetValue<int>(_predictedLabelColumn));
 
-            try
-            {
-                if (cursor.Current.TryGetValue<float[]>(_scoreColumn, out var sv))
-                    scoreVectors.Add(sv);
-                else
-                    scoreVectors.Add(null);
-            }
-            catch
-            {
-                scoreVectors.Add(null);
-            }
+            scoreVectors.Add(cursor.Current.TryGetValue<float[]>(_scoreColumn, out var scores) ? scores : null);
         }
 
         int n = labels.Count;
         if (n == 0)
             return InMemoryDataHandle.FromColumns(
                 ("MicroAccuracy", new double[] { 0 }), ("MacroAccuracy", new double[] { 0 }),
-                ("LogLoss", new double[] { 0 }), ("LogLossReduction", new double[] { 0 }));
+                ("LogLoss", new[] { double.NaN }), ("LogLossReduction", new[] { double.NaN }));
 
         int correct = 0;
         var classLabels = labels.Union(predictions).Distinct().Order().ToList();
@@ -94,9 +86,10 @@ public sealed class MulticlassMetricsTransform : ITransform
             : 0;
 
         // Compute log-loss from score vectors if available
-        double logLoss = ComputeLogLoss(labels, scoreVectors, classLabels);
+        double logLoss = ComputeLogLoss(labels, scoreVectors);
         double baselineLogLoss = ComputeBaselineLogLoss(labels, classLabels);
-        double logLossReduction = baselineLogLoss > 0 ? 1.0 - logLoss / baselineLogLoss : 0;
+        double logLossReduction = double.IsNaN(logLoss) ? double.NaN
+            : baselineLogLoss > 0 ? 1.0 - logLoss / baselineLogLoss : 0;
 
         return InMemoryDataHandle.FromColumns(
             ("MicroAccuracy", new[] { microAccuracy }),
@@ -105,29 +98,26 @@ public sealed class MulticlassMetricsTransform : ITransform
             ("LogLossReduction", new[] { logLossReduction }));
     }
 
-    private static double ComputeLogLoss(List<int> labels, List<float[]?> scoreVectors, List<int> classLabels)
+    private double ComputeLogLoss(List<int> labels, List<float[]?> scoreVectors)
     {
         if (scoreVectors.All(s => s is null))
-            return 0;
-
-        var classIndex = new Dictionary<int, int>();
-        for (int i = 0; i < classLabels.Count; i++)
-            classIndex[classLabels[i]] = i;
+            return double.NaN;
 
         double total = 0;
-        int count = 0;
         for (int i = 0; i < labels.Count; i++)
         {
-            var sv = scoreVectors[i];
-            if (sv is null || !classIndex.TryGetValue(labels[i], out var idx) || idx >= sv.Length)
-                continue;
+            if (scoreVectors[i] is not { } probabilities)
+                throw new InvalidOperationException(
+                    $"Row {i} of '{_scoreColumn}' has no list of probabilities, but other rows do. LogLoss needs one for every row.");
 
-            double p = Math.Clamp(sv[idx], 1e-15f, 1 - 1e-15f);
+            // A class that the model does not know is one that it gives no chance. Leaving the row out would hide a mistake.
+            int label = labels[i];
+            float probability = label >= 0 && label < probabilities.Length ? probabilities[label] : 0;
+            double p = Math.Clamp(probability, 1e-15f, 1 - 1e-15f);
             total += -Math.Log(p);
-            count++;
         }
 
-        return count > 0 ? total / count : 0;
+        return total / labels.Count;
     }
 
     private static double ComputeBaselineLogLoss(List<int> labels, List<int> classLabels)

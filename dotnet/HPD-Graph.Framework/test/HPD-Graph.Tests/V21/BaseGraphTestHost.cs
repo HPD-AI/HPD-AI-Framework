@@ -1,11 +1,14 @@
 using FluentAssertions;
 using HPD.Base;
+using HPD.Base.Sqlite;
 using HPD.Graph.Base;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace HPD.Graph.Tests.V21;
 
-/// <summary>An in-memory HPD.Base application with Graph's persistence installed, and an allow-all policy.</summary>
+/// <summary>
+/// An HPD.Base application with Graph's persistence installed, in memory or in a SQLite file, and an allow-all policy.
+/// </summary>
 internal static class BaseGraphTestHost
 {
     internal static readonly PrincipalContext System = new()
@@ -15,10 +18,13 @@ internal static class BaseGraphTestHost
         SubjectId = "graph-test",
     };
 
+    private const string SqliteStoreId = "sqlite";
+
     internal static async Task<ServiceProvider> CreateAsync(
         Action<IServiceCollection>? services = null,
         Action<HPDBaseBuilder>? configure = null,
-        TimeProvider? time = null)
+        TimeProvider? time = null,
+        string? sqlite = null)
     {
         var collection = new ServiceCollection();
         collection.AddLogging();
@@ -51,8 +57,26 @@ internal static class BaseGraphTestHost
             }
             builder.AddGraphPersistence();
             configure?.Invoke(builder);
+            if (sqlite is not null)
+            {
+                builder.ConfigureSchema(options => options.PlanProtectionKey = Enumerable.Repeat((byte)7, 32).ToArray());
+                builder.UseStore(SqliteStore.Configure(options =>
+                {
+                    options.StoreId = SqliteStoreId;
+                    options.DataSource = sqlite;
+                }));
+            }
         });
         ServiceProvider provider = collection.BuildServiceProvider();
+        if (sqlite is not null)
+        {
+            // A new file has no tables yet; one that has them needs nothing.
+            var schemas = provider.GetRequiredService<IBaseSchemaManager>();
+            var plan = await schemas.PlanAsync(new BaseSchemaPlanRequest { StoreId = SqliteStoreId });
+            plan.IsSuccess().Should().BeTrue(plan.Error?.Code + ":" + plan.Error?.Message);
+            var applied = await schemas.ApplyAsync(new BaseSchemaApplyRequest { ProtectedArtifact = plan.Value!.ProtectedArtifact });
+            applied.IsSuccess().Should().BeTrue(applied.Error?.Code + ":" + applied.Error?.Message);
+        }
         OperationResult<BaseApplicationReadiness> initialized =
             await provider.GetRequiredService<IHPDBaseApplication>().InitializeAsync();
         initialized.IsSuccess().Should().BeTrue(initialized.Error?.Code + ":" + initialized.Error?.Message);

@@ -7,7 +7,11 @@ using HPD.ML.Abstractions;
 /// </summary>
 public sealed class ZipFormat : ISerializationFormat
 {
-    public string FormatId => "hpd-ml-zip-v1";
+    internal const string Id = "hpd-ml-zip";
+    internal const int Version = 2;
 
-    public bool SupportsContent(SaveContent content) => true;
+    public string FormatId => Id;
+
+    public bool SupportsContent(SaveContent content)
+        => content != 0 && (content & ~SaveContent.All) == 0;
 }

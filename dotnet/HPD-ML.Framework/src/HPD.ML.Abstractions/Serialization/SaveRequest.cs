@@ -6,5 +6,4 @@ public sealed record SaveRequest(
     IModel Model,
     SaveContent Content,
     ISerializationFormat Format,
-    IBufferWriter<byte> Destination,
-    object? InferenceState = null);
+    IBufferWriter<byte> Destination);

@@ -27,11 +27,10 @@ public sealed class PortOutputs
     }
 
     /// <summary>
-    /// Add output to a specific port (anonymous object overload).
-    /// Uses source-generated JSON serialization for conversion (fast + AOT-compatible).
+    /// Add output to a specific port, from any dictionary with string keys or a JSON object.
     /// </summary>
     /// <param name="portNumber">Port number (0-indexed)</param>
-    /// <param name="output">Anonymous object to convert to dictionary</param>
+    /// <param name="output">The dictionary; it is copied</param>
     /// <returns>This builder for chaining</returns>
     public PortOutputs Add(int portNumber, object output)
     {
@@ -47,16 +46,13 @@ public sealed class PortOutputs
 
     private static Dictionary<string, object> ObjectToDictionary(object obj)
     {
-        var element = GraphJsonValue.ToJsonElement(obj, "port output");
-        if (element.ValueKind != JsonValueKind.Object)
-        {
-            throw new InvalidOperationException("Port output must be a graph JSON object.");
-        }
+        if (obj is JsonElement { ValueKind: JsonValueKind.Object } element)
+            obj = GraphJsonValue.ToObject(element)!;
+        if (GraphJsonValue.TryGetPairs(obj, out var pairs))
+            return pairs.ToDictionary(pair => pair.Key, pair => TypedValue.Copy(pair.Value, $"port output.{pair.Key}")!, StringComparer.Ordinal);
 
-        return element.EnumerateObject()
-            .ToDictionary(
-                property => property.Name,
-                property => GraphJsonValue.ToObject(property.Value)!,
-                StringComparer.Ordinal);
+        // Not a dictionary: a type that is no graph value is refused with that reason.
+        TypedValue.Copy(obj, "port output");
+        throw new InvalidOperationException("Port output must be a graph JSON object.");
     }
 }

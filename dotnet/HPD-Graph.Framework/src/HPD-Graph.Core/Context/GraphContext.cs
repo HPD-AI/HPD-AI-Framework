@@ -297,6 +297,7 @@ public class GraphContext : IGraphContext
         copy._currentPartition = _currentPartition;
         copy._partitionPlan = _partitionPlan;
         copy.PartitionOf = PartitionOf;
+        copy.Caching = Caching;
         copy._currentNamespace = _currentNamespace;
         copy._internalConsumedOutputs = _internalConsumedOutputs;
         copy.LastUpdatedAt = DateTimeOffset.UtcNow;
@@ -589,6 +590,9 @@ public class GraphContext : IGraphContext
     /// </summary>
     internal HPD.Graph.Abstractions.Graph.Graph? PartitionOf { get; set; }
 
+    /// <summary>How this graph's nodes use the cache, when it is not a graph run by itself.</summary>
+    internal CacheScope? Caching { get; set; }
+
     /// <summary>
     /// Internal setter called by SubGraph execution.
     /// Sets the current namespace for hierarchical artifact resolution (Phase 5).
@@ -627,6 +631,17 @@ internal sealed record CapturedCommit(
     IReadOnlyDictionary<string, Exception> Failures,
     IReadOnlyList<GraphLogEntry> Logs,
     IReadOnlySet<string> WrittenChannels);
+
+/// <summary>How the nodes of a graph that runs for another graph, or to make an artifact, use the cache.</summary>
+/// <param name="Graph">The graph their fingerprints belong to.</param>
+/// <param name="Materializing">The graph runs to make an artifact.</param>
+/// <param name="Ignored">Every node runs, whatever the cache holds.</param>
+/// <param name="Upstream">Fingerprints of the nodes before this graph's one node, when it runs a partition of it.</param>
+internal sealed record CacheScope(
+    string Graph,
+    bool Materializing = false,
+    bool Ignored = false,
+    IReadOnlyDictionary<string, string>? Upstream = null);
 
 /// <summary>
 /// The partitions a node runs when a partition is materialized. <paramref name="Mapped"/> keys came from a
