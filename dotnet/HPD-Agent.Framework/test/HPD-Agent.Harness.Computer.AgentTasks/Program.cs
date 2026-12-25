@@ -24,7 +24,7 @@ using Microsoft.Extensions.AI.Evaluation;
 // --osworld runs tasks of the OSWorld benchmark instead of this project's own, by the start of their id; see osworld/setup.sh.
 // --tool <name> gives the agent only this function of the harness; one per option (Observe, Act, Capture; all by default).
 // --awareness <off|windows|full> tells the agent what changed on its desktop without being asked.
-// --automatic lets Act's answers show the desktop by themselves (use it with --tool Act); --opening <text|picture|both|none>
+// --automatic gives the agent Act alone, whose answers show the desktop by themselves; --opening <text|picture|both|none>
 // is what the first look has then.
 // --reasoning <none|low|medium|high|extrahigh> sets how much the model thinks before a call; it does not think by default.
 // --endpoint <url> sends the model's calls there instead: a stand-in that costs nothing.
@@ -139,7 +139,10 @@ var report = await RunEvals.ExecuteAsync(
                     .WithDeepSeek(model: model, endpoint: endpoint)
                     .WithReasoning(reasoning)
                     .WithInstructions(guide is null ? Instructions : $"{Instructions}\n{guide}");
-                agent = mcp is null ? agent.WithToolHarness<ComputerToolHarness>(o => o.Configure(new ComputerHarnessConfig { DesktopAwareness = awareness }).ConfigureMiddleware<ComputerViewMiddleware>(view)) : agent.WithMcpDesktop(mcp, desk.Unit.Session!);
+                var settings = new ComputerHarnessConfig { DesktopAwareness = awareness };
+                agent = mcp is not null ? agent.WithMcpDesktop(mcp, desk.Unit.Session!)
+                    : view.Automatic ? agent.WithAutomaticComputer(settings, view.Opening)
+                    : agent.WithToolHarness<ComputerToolHarness>(o => o.Configure(settings));
                 foreach (var function in only) agent = agent.WithTool<ComputerToolHarness>(function);
                 if (toolGraph) agent = agent.WithToolGraph();
                 if (compact.Count > 0) agent = agent.WithToolInputs(t => t.Use(InputSchemaMode.Compact, [.. compact]));

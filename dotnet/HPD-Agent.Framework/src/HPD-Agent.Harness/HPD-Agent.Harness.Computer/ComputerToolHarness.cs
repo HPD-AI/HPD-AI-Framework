@@ -90,7 +90,8 @@ public sealed partial record ComputerHarnessConfig
 
 /// <summary>
 /// The computer harness: the agent sees and drives the apps on its sandbox's desktop. Registering it is the whole
-/// setup on the agent side (<c>config.WithToolHarness&lt;ComputerToolHarness&gt;()</c>); the desktop is part of the
+/// setup on the agent side (<c>config.WithToolHarness&lt;ComputerToolHarness&gt;()</c>, or <c>config.WithAutomaticComputer()</c>
+/// for Act alone with views that come by themselves); the desktop is part of the
 /// sandbox request (<c>WithSandbox(...)</c> with <see cref="HPD.Agent.Sandbox.Desktop.SandboxDesktop"/>), the way the
 /// coding harness's workspace is.
 /// </summary>

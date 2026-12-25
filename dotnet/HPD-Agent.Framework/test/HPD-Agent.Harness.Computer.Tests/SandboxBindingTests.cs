@@ -16,6 +16,33 @@ namespace HPD.Agent.ToolHarness.Computer.Tests;
 public sealed class SandboxBindingTests
 {
     [Fact]
+    public async Task One_call_gives_the_agent_Act_alone_with_automatic_views_and_it_is_saved_with_the_definition()
+    {
+        static AgentConfig New() => new() { Name = "computer" };
+        static string Json(AgentConfig c) => System.Text.Json.JsonSerializer.Serialize(c.ToolHarnesses.Should().ContainSingle().Subject);
+        static AgentConfig ByHand(ComputerHarnessConfig? settings, OpeningView opening) => New().WithToolHarness<ComputerToolHarness>(o =>
+        {
+            if (settings is not null) o.Configure(settings);
+            o.ConfigureMiddleware<ComputerViewMiddleware>(new ComputerViewConfig { Automatic = true, Opening = opening });
+        }).WithTool<ComputerToolHarness>("Act");
+
+        var few = new ComputerHarnessConfig { KeepScreenshots = 4 };
+        var own = new ComputerHarnessConfig { HelperPath = "/x/helper" };
+        Json(New().WithAutomaticComputer()).Should().Be(Json(ByHand(null, OpeningView.Both)));
+        Json(New().WithAutomaticComputer(few, OpeningView.Text)).Should().Be(Json(ByHand(few, OpeningView.Text)));
+        Json(New().WithAutomaticComputer(own)).Should().Be(Json(ByHand(own, OpeningView.None)), "the first look cannot use a helper named by path");
+        Json(New().WithToolHarness<ComputerToolHarness>(o => o.Configure(few)).WithAutomaticComputer()).Should().Be(Json(ByHand(few, OpeningView.Both)), "settings given before are kept");
+
+        var saved = System.Text.Json.JsonSerializer.Deserialize<ToolHarnessReference>(Json(New().WithAutomaticComputer(few)))!;
+        saved.Functions.Should().Equal("Act");
+        saved.Config!.Value.GetRawText().Should().Contain("automatic").And.Contain("keepScreenshots");
+
+        await using var runtime = await new AgentRuntimeBuilder().BuildAsync();
+        var agent = New(); agent.ToolHarnesses.Add(saved);
+        new AgentInstanceBuilder(agent, runtime, "computer", sourceDirectory: null).ResolveConfigToolHarnesses();
+    }
+
+    [Fact]
     public async Task Registering_the_harness_is_all_it_takes_to_get_its_desktop_resource()
     {
         await using var runtime = await new AgentRuntimeBuilder().BuildAsync();

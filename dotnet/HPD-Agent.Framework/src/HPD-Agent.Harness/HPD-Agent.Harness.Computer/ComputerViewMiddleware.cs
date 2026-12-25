@@ -28,8 +28,8 @@ public sealed partial record ComputerViewConfig
 {
     /// <summary>
     /// Whether Act's answers show the desktop by themselves: where the agent is working in full, the rest in short, and a
-    /// screenshot when text does not say enough. For an agent that is given Act alone (<c>WithTool&lt;ComputerToolHarness&gt;("Act")</c>):
-    /// it then needs no tool to look with.
+    /// screenshot when text does not say enough. For an agent that is given Act alone, as it then needs no
+    /// tool to look with; <see cref="AgentConfigComputerExtensions.WithAutomaticComputer"/> sets both.
     /// </summary>
     public partial bool Automatic { get; init; } = false;
 
