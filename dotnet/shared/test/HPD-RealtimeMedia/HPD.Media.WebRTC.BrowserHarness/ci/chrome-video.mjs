@@ -107,7 +107,7 @@ async function open() {
   await page.waitForFunction(() => window.ready);
   const call = {
     page, messages, pcId: null,
-    server: { camera: [], screen: [], windows: [], beeps: [], status: null },
+    server: { camera: [], screen: [], windows: [], beeps: [], bandwidth: [], status: null },
     shown: { video: [], screen: [], windows: [], beeps: [], own: { flashes: [], beeps: [] }, events: [], written: {} },
     run: (name, ...args) => page.evaluate(([n, a]) => window.harness[n](...a), [name, args]),
     async connect(options) {
@@ -127,6 +127,8 @@ async function open() {
       s.screen.push(...s.status.screen.pictures);
       s.windows.push(...s.status.audio.windows);
       s.beeps.push(...s.status.audio.beeps);
+      const { targetBitrate, limit, lossFraction, state } = s.status.bandwidth ?? {};
+      s.bandwidth.push([round((Date.now() - (call.connectedAt ?? Date.now())) / 1000, 1), round(targetBitrate / 1000), limit, round(lossFraction, 2), state]);
       const p = call.shown;
       const shown = await call.run('status', p.video.length, p.screen.length, p.windows.length);
       p.video.push(...shown.pictures.video);
@@ -430,7 +432,7 @@ async function lipSync() {
   await network();
   const call = await open();
   try {
-    await call.connect({ camera: true, microphone: 'beep' });
+    await call.connect({ endpoint: '/shaped/video/offer', camera: true, microphone: 'beep' });
     await call.control('camera', 1);
     // Outbound: what Chrome says it plays of each, sound minus picture, by the sender's clock.
     const playout = [];
@@ -462,16 +464,23 @@ async function lipSync() {
       const nearest = call.server.beeps.reduce((best, b) => best === null || Math.abs(f[4] - b[0]) < Math.abs(f[4] - best) ? b[0] : best, null);
       return nearest !== null && Math.abs(f[4] - nearest) < 500 ? [f[0], f[4] - nearest] : null;
     }).filter(Boolean);
-    // The page's own flash and beep may be out of step already, when its sound graph runs late: that part is not the call's.
-    const own = call.shown.own.flashes.map(f => {
-      const nearest = call.shown.own.beeps.reduce((best, b) => best === null || Math.abs(f - b) < Math.abs(f - best) ? b : best, null);
+    // What was out of step before HPD had it: the picture when it was drawn against the beep as it left the sound graph, and
+    // as it left Chrome. An overloaded Chrome holds sound back before it encodes it, and its sender reports give sound the time
+    // it is sent, a picture the time it was drawn (libwebrtc's RTCPSender::SetLastRtpTime), so no receiver can tell.
+    const net = await (await fetch(`${base}/net/status?id=${call.pcId}`)).json();
+    const quiet = median(net.up.opus.map(([, , length]) => length));
+    const beepsSent = net.up.opus.filter(([, , length], i, all) => length > 2 * quiet && i >= 15 && all.slice(i - 15, i).every(p => p[2] <= 2 * quiet)).map(([at]) => at);
+    const drawnMinus = beeps => call.shown.own.flashes.map(f => {
+      const nearest = beeps.reduce((best, b) => best === null || Math.abs(f - b) < Math.abs(f - best) ? b : best, null);
       return nearest !== null && Math.abs(f - nearest) < 500 ? [f, f - nearest] : null;
     }).filter(Boolean);
+    const made = drawnMinus(call.shown.own.beeps), sent = drawnMinus(beepsSent);
     for (const { name, from, to } of phases) {
-      const source = median(own.filter(([at]) => at >= from && at < to).map(([, value]) => value));
-      note(`the page's own flash minus its beep ${name}`, { medianMs: round(source, 0) });
+      const during = values => median(values.filter(([at]) => at >= from && at < to).map(([, value]) => value));
+      const source = during(sent);
+      note(`flash drawn minus beep ${name}`, { fromTheSoundGraphMs: round(during(made), 0), leavingChromeMs: round(source, 0), byHpdMs: round(during(offsets), 0) });
       for (const measure of offsets) if (measure[0] >= from && measure[0] < to) measure[1] -= source ?? 0;
-      for (const [direction, measured, least] of [['HPD to Chrome (estimatedPlayoutTimestamp)', playout, 20], ['Chrome to HPD (CaptureTime of flash and beep, less the page\'s own)', offsets, 4]]) {
+      for (const [direction, measured, least] of [['HPD to Chrome (estimatedPlayoutTimestamp)', playout, 20], ['Chrome to HPD (CaptureTime of flash and beep, less what Chrome sent them apart)', offsets, 4]]) {
         const values = measured.filter(([at]) => at >= from && at < to).map(([, value]) => value);
         const result = { samples: values.length, medianMs: round(median(values), 0), medianAbsoluteMs: round(median(values.map(Math.abs)), 0),
           minMs: values.length ? round(Math.min(...values), 0) : null, maxMs: values.length ? round(Math.max(...values), 0) : null };
@@ -518,6 +527,7 @@ async function avatar() {
       bar(`an avatar's sound minus picture ${name}`, 'median offset <= 80 ms', result, values.length >= 6 && result.medianAbsoluteMs <= 80);
     }
     bar('the avatar stands still while the voice is paused', 'one picture', { pictures: [...new Set(paused)].length }, new Set(paused).size <= 1);
+    note('the estimate', call.server.bandwidth.filter((_, i) => i % 2 === 0));
     note('avatar', { secondsWatched: round((Date.now() - started) / 1000), pictures: pictures.length, beeps: call.shown.beeps.length, sent: call.server.status.camera.sent });
   } finally {
     await call.close();
