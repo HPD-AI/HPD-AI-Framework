@@ -9,7 +9,7 @@
 // GITHUB_STEP_SUMMARY. The harness must be built with libvpx staged (HPD-Video.Codecs.Vpx.Native) and the client built (dist/).
 // The address is this machine's first LAN IPv4 address unless given: HPD, the relay and the browser must reach each other.
 
-import { spawn, spawnSync } from 'node:child_process';
+import { execFile, spawn } from 'node:child_process';
 import { createRequire } from 'node:module';
 import { createServer } from 'node:net';
 import { appendFileSync, existsSync, mkdirSync, writeFileSync } from 'node:fs';
@@ -601,13 +601,20 @@ async function run(id, title, path) {
   paths.push(current);
   const before = cpuTimes();
   const started = Date.now();
+  // Which programs the processor went to 5 s in, for reading a miss: it may be none of ours.
+  let busiest = null;
+  const look = setTimeout(() => execFile('ps', process.platform === 'darwin' ? ['-Aro', 'pcpu=,comm='] : ['-Ao', 'pcpu=,comm=', '--sort=-pcpu'], (error, lines) => {
+    busiest = error ? String(error.message) : lines.split('\n').slice(0, 8).map(line => line.trim().replace(/ +.*\//, ' ')).join(', ');
+  }), 5000);
   try {
     await path();
   } catch (error) {
     bar('the path ran', 'no error', { error: String(error.message ?? error).slice(0, 400) }, false);
   }
+  clearTimeout(look);
   current.seconds = round((Date.now() - started) / 1000, 0);
   current.load = loadSince(before);
+  current.load.busiest = busiest;
   console.log(`      ${id}  load ${JSON.stringify(current.load)}, ${current.seconds} s`);
 }
 
@@ -618,8 +625,8 @@ let fatal = null;
 try {
   if (!existsSync(harnessDll)) throw new Error(`harness not built: ${harnessDll}`);
   await run('shaper', 'the relay, without WebRTC', async () => {
-    const test = spawnSync('dotnet', [harnessDll, '--shaper-test'], { encoding: 'utf8', timeout: 90000 });
-    if (!test.stdout.trim()) throw new Error(`the shaper test wrote nothing (${test.error?.message ?? `exit ${test.status}`}): ${test.stderr.slice(-300)}`);
+    const test = await new Promise(done => execFile('dotnet', [harnessDll, '--shaper-test'], { timeout: 90000 }, (error, stdout, stderr) => done({ error, stdout, stderr })));
+    if (!test.stdout.trim()) throw new Error(`the shaper test wrote nothing (${test.error?.message ?? 'exit 0'}): ${test.stderr.slice(-300)}`);
     const report = JSON.parse(test.stdout.trim().split('\n').at(-1));
     for (const check of report.checks) bar(check.name, 'rate 500 +/- 10 kbit/s; delay as stated +/- 5 ms (30 ms with a full queue); loss 5 +/- 0.5 %', check.measured, check.pass);
   });
