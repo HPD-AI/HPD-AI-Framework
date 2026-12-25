@@ -203,6 +203,7 @@ async function clean() {
     await call.during(1500);
     const end = await call.report();
     const server = call.server.status;
+    note('the estimate', call.server.bandwidth.filter((_, i) => i % 2 === 0));
     note('sourceCost', {
       chromeSentKbps: round((outbound(late, 'video').bytesSent - outbound(early, 'video').bytesSent) * 8 / seconds / 1000, 0),
       hpdSentKbps: round((inbound(late, 'video').bytesReceived - inbound(early, 'video').bytesReceived) * 8 / seconds / 1000, 0),
@@ -253,6 +254,7 @@ async function randomLoss() {
       bar(`time frozen, ${name}`, '< 5 %', { frozenSeconds: round(frozen, 2), ofSeconds: round(span(pictures), 1), percent: round(100 * frozen / span(pictures), 2), freezes: count },
         pictures.length > 100 && frozen < 0.05 * span(pictures));
     }
+    note('the estimate', call.server.bandwidth.filter((_, i) => i % 2 === 0));
     note('hpdEstimate', server.bandwidth);
     note('hpdEncoding', server.camera.sent);
     note('frames', { chromeEncoded: outbound(report, 'video').framesEncoded, hpdDecoded: server.camera.inbound.frames, hpdEncoded: server.camera.sent.frames,
