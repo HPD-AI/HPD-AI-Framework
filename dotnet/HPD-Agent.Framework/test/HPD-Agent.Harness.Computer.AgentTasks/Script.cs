@@ -8,6 +8,8 @@ namespace HPD.Agent.ToolHarness.Computer.AgentTasks;
 /// Runs written calls against the desktop, to repeat without a model what a model did. In a call, <c>@window:Budget</c> is the
 /// ref of the window whose title contains it, <c>@element:paragraph = 'Main idea'</c> that of the first element whose line in
 /// the answers so far contains it, with double quotes for the single ones (refs differ from run to run), and <c>@capture</c> the last capture's id.
+/// <c>{"Was": [["e12", "button \"OK\""]]}</c> after a call says which refs its answer gave when it was recorded, in order: the
+/// calls that follow keep the recorded refs, and each is taken as the one the same element has now.
 /// Captures are saved beside the script.
 /// </summary>
 internal static partial class Script
@@ -28,6 +30,8 @@ internal static partial class Script
         var capture = "";
         var shots = 0;
         var lines = new List<string>();
+        var now = new Dictionary<string, string>();
+        string[] last = [];
         foreach (var line in (await File.ReadAllLinesAsync(path)).Where(l => l.Trim() is { Length: > 0 } t && t[0] != '#'))
         {
             var call = line.Replace("@capture", capture);
@@ -42,6 +46,12 @@ internal static partial class Script
                 call = Window().Replace(call, found ?? "no-such-window");
             }
             call = Element().Replace(call, m => lines.FirstOrDefault(l => l.Contains(m.Groups[1].Value.Replace('\'', '"'), StringComparison.Ordinal) && Ref().IsMatch(l)) is { } shown ? Ref().Match(shown).Value : "no-such-element");
+            if (call.StartsWith("{\"Was\"", StringComparison.Ordinal))
+            {
+                Align(call, last, now);
+                continue;
+            }
+            call = Ref().Replace(call, m => now.GetValueOrDefault(m.Value, m.Value));
             Console.WriteLine($"-> {call}");
             using var document = JsonDocument.Parse(call);
             var (tool, request) = document.RootElement.EnumerateObject().Select(p => (p.Name, p.Value)).First();
@@ -67,8 +77,26 @@ internal static partial class Script
             }
             catch (Exception e) when (e is not InvalidDataException) { answer = $"{e.GetType().Name}: {e.Message}"; }
             var readable = answer.Replace("\\n", "\n").Replace("\\u0022", "\"");
-            lines.AddRange(readable.Split('\n'));
+            last = readable.Split('\n');
+            lines.AddRange(last);
             Console.WriteLine($"<- {clock.ElapsedMilliseconds} ms {readable}\n");
+        }
+    }
+
+    /// <summary>Pairs recorded refs with those of the answer just given: the next line that names the same element.</summary>
+    private static void Align(string call, string[] answer, Dictionary<string, string> now)
+    {
+        using var document = JsonDocument.Parse(call);
+        var from = 0;
+        foreach (var pair in document.RootElement.GetProperty("Was").EnumerateArray())
+        {
+            var (was, label) = (pair[0].GetString()!, pair[1].GetString()!);
+            for (var i = from; i < answer.Length; i++)
+            {
+                if (Ref().Match(answer[i]) is not { Success: true } found || !answer[i][(found.Index + found.Length)..].TrimStart().StartsWith(label, StringComparison.Ordinal)) continue;
+                (now[was], from) = (found.Value, i + 1);
+                break;
+            }
         }
     }
 }
