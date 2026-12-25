@@ -161,6 +161,7 @@ internal sealed class CallAudioPlayer(Call call, Action<AudioFrame>? played = nu
     // under the lock, so a pause either sees the playback running (and the call pauses it) or holds it here.
     private async Task<AudioPlaybackResult> StartAsync(BoundedAudioFramePipe pipe, CancellationToken cancellationToken)
     {
+        var refusedWhileSending = false;
         while (true)
         {
             Task<bool> unpaused;
@@ -178,10 +179,13 @@ internal sealed class CallAudioPlayer(Call call, Action<AudioFrame>? played = nu
                         playing = call.Audio.PlayAsync(played is null ? pipe : new TappedSource(pipe, played), cancellationToken);
                         _running = true;
                     }
-                    catch (CallException) when (!call.Audio.State.CanSend && call.End is null)
+                    catch (CallException) when (call.End is null && (!call.Audio.State.CanSend || !refusedWhileSending))
                     {
-                        // The call stopped sending for a while: the speech waits for it, as it waits out a pause.
+                        // The call stopped sending for a while: the speech waits for it, as it waits out a pause. When it sends
+                        // again by now, that came just after the refusal and the next try plays. A second refusal of a call that
+                        // sends is another matter (the call is ending), and is thrown.
                         waitsForSend = true;
+                        refusedWhileSending = call.Audio.State.CanSend;
                     }
                 }
                 unpaused = _unpaused.Task;

@@ -462,7 +462,8 @@ public sealed partial class CallAudio
             throw new CallException(CallFailure.InvalidState, "The call has ended; there is nobody to play to.");
         }
 
-        if (!canSend)
+        // The published state, so that a caller that reads State after a refusal sees why, or that the direction is back.
+        if (!State.CanSend)
         {
             throw new CallException(CallFailure.InvalidState, "The call does not send audio (State.CanSend is false).");
         }

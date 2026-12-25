@@ -27,6 +27,27 @@ public sealed class CallDirectionTests
     }
 
     [Fact]
+    public async Task APlayback_StartedAsTheCallSendsAgain_IsNeverRefused()
+    {
+        await using var call = new FakeCall(Caller);
+        for (var i = 0; i < 300; i++)
+        {
+            var player = new CallAudioPlayer(call);
+            call.SetDirections(canReceive: true, canSend: false);
+            using var together = new Barrier(2);
+            var back = Task.Run(() =>
+            {
+                together.SignalAndWait();
+                call.SetDirections(canReceive: true, canSend: true);
+            });
+            together.SignalAndWait();
+            var result = await player.PlayAsync(OneFrame(), default).WaitAsync(Wait);
+            Assert.Equal(AudioPlaybackOutcome.Completed, result.Outcome);
+            await back;
+        }
+    }
+
+    [Fact]
     public async Task APlayback_WaitsWhileTheCallDoesNotSend_AndPlaysOnceItDoes()
     {
         await using var call = new FakeCall(Caller);
