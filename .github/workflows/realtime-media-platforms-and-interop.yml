@@ -132,6 +132,12 @@ jobs:
 
       - name: Test every project (Release, net11.0 and net10.0)
         shell: bash
+        env:
+          # A test host once ended without a word. The runtime writes the stacks of a crash as JSON; no memory dump, which could
+          # hold keys.
+          DOTNET_DbgEnableMiniDump: 1
+          DOTNET_EnableCrashReportOnly: 1
+          DOTNET_DbgMiniDumpName: ${{ github.workspace }}/test-logs/crash.%e.%p
         run: |
           # GitHub runs bash with -e; a failing project must not end the loop.
           set +e -uo pipefail
@@ -161,6 +167,10 @@ jobs:
           echo "## macOS arm64 suite" >> "$GITHUB_STEP_SUMMARY"
           sed 's/^/    /' summary.txt >> "$GITHUB_STEP_SUMMARY"
           exit $failed
+
+      - name: Collect the system's crash reports
+        if: failure()
+        run: cp -R "$HOME/Library/Logs/DiagnosticReports" test-logs/diagnostic-reports 2>/dev/null || true
 
       - name: Native AOT smoke (osx-arm64)
         if: always()
