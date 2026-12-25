@@ -684,6 +684,11 @@ public sealed class RtcpCircuitBreaker
             // the path when the loss and the round-trip time after it arrive, and would stop a sender that has long cut its rate.
             sendRate = stream.Sent.BytesPerSecond(lastNow);
             tripped = sendRate > CircuitBreakerFormulas.CongestionFactor * throughput;
+
+            // The newest report must say so by itself too. The window reaches back to a drop of the path for some 10 s, with its loss and the
+            // round-trip time of its full queue; alone it would stop a sender that has cut its rate and has lost nothing since.
+            tripped = tripped && fractions[0] > 0 &&
+                sendRate > CircuitBreakerFormulas.CongestionFactor * CircuitBreakerFormulas.ThroughputBytesPerSecond(smoothedPacketSize, roundTripSeconds, fractions[0]);
         }
 
         if (!tripped)

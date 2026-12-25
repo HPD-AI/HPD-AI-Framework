@@ -27,6 +27,10 @@ namespace HPD.Calls;
 /// <c>if (!call.Video.Outbound.TryWrite(frame)) frame.Dispose();</c>
 /// </para>
 /// <para>
+/// While <see cref="Call.PlayAsync"/> plays a picture on <see cref="Call.Video"/>, a write to <see cref="Outbound"/> is taken
+/// and dropped, so an idle animation may keep writing; it shows again when the playback ends.
+/// </para>
+/// <para>
 /// Disposing <see cref="Inbound"/> or <see cref="Outbound"/> does nothing: the call owns them, and disposes the frames nobody
 /// read when it closes.
 /// </para>
@@ -56,6 +60,9 @@ public sealed class CallVideo
     private long retiredInboxDrops;
     private long framesWritten;
     private long framesDiscarded;
+
+    // Runs of Call.PlayAsync that play now; while there is one, the application's own writes are taken and dropped.
+    private int playing;
     private int lastWidth;
     private int lastHeight;
 
@@ -366,6 +373,51 @@ public sealed class CallVideo
 
     private bool IsOver => !IsSupported || completed || sendFailed || call.CurrentState is CallState.Failed or CallState.Closed;
 
+    internal void BeginPlayback()
+    {
+        lock (gate)
+        {
+            playing++;
+        }
+    }
+
+    internal void EndPlayback()
+    {
+        lock (gate)
+        {
+            playing--;
+        }
+    }
+
+    // A frame of a playback's picture: it takes the frame and disposes it unless the sending end does.
+    internal void WritePlayback(in OwnedVideoFrame frame, PicturePlayback run)
+    {
+        if (!frame.Frame.TryValidate(out string? reason))
+        {
+            frame.Dispose();
+            throw new ArgumentException(reason, nameof(frame));
+        }
+
+        lock (gate)
+        {
+            // Asked under the gate, so that a frame of a run that was cut off cannot follow one of the next run.
+            if (!run.Stopped && !IsOver)
+            {
+                if (!State.CanSend)
+                {
+                    Wrote(frame.Frame);
+                    framesDiscarded++;
+                }
+                else if (SendLocked(frame))
+                {
+                    return;
+                }
+            }
+        }
+
+        frame.Dispose();
+    }
+
     private bool Write(in VideoFrame frame)
     {
         if (!frame.TryValidate(out string? reason))
@@ -378,6 +430,13 @@ public sealed class CallVideo
             if (IsOver)
             {
                 return false;
+            }
+
+            if (playing > 0)
+            {
+                Wrote(frame);
+                framesDiscarded++;
+                return true;
             }
 
             if (State.CanSend && sender is not null && sender.TryWrite(frame))
@@ -413,19 +472,34 @@ public sealed class CallVideo
                 return false;
             }
 
-            VideoFrame written = frame.Frame;
-            if (State.CanSend && sender is not null && sender.TryWrite(frame))
+            if (playing == 0)
             {
-                DiscardKeptLocked();
-            }
-            else if (!kept!.TryWrite(frame))
-            {
-                return false;
+                return SendLocked(frame);
             }
 
-            Wrote(written);
-            return true;
+            Wrote(frame.Frame);
+            framesDiscarded++;
         }
+
+        frame.Dispose();
+        return true;
+    }
+
+    // Gives the frame to the sending end, or keeps it as the newest; false leaves it with the caller.
+    private bool SendLocked(in OwnedVideoFrame frame)
+    {
+        VideoFrame written = frame.Frame;
+        if (State.CanSend && sender is not null && sender.TryWrite(frame))
+        {
+            DiscardKeptLocked();
+        }
+        else if (!kept!.TryWrite(frame))
+        {
+            return false;
+        }
+
+        Wrote(written);
+        return true;
     }
 
     private void Wrote(in VideoFrame frame)

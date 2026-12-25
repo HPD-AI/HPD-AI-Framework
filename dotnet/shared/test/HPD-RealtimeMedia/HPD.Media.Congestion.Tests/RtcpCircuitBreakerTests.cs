@@ -465,6 +465,27 @@ public sealed class RtcpCircuitBreakerTests
         Assert.Equal(expected, rig.Block(Video, 102, 3000, rttSeconds: 0.8).Action);
     }
 
+    [Theory]
+    [InlineData(20, CircuitBreakerAction.None)]
+    [InlineData(0, CircuitBreakerAction.None)]
+    [InlineData(200, CircuitBreakerAction.ReduceRate)]
+    public void Congestion_AfterADropOfThePath_TheNewestReportMustSayItToo(byte newest, CircuitBreakerAction expected)
+    {
+        // The report after the drop has 78% loss and the round-trip time of a queue of 2 s. The sender is at 100 kbit/s, in packets of 300 B, 5 s later:
+        // over the three reports that is still above ten times X (72 kbit/s, or less), which a path that has settled must not be judged by.
+        var rig = new Rig();
+        rig.Breaker.SetMinimumSendRate(1000);
+        const double Before = 2_500_000 / 8.0;
+        rig.Send(TimeSpan.FromSeconds(5), Video, 1000, Before);
+        rig.Block(Video, 0, 1000, rttSeconds: 0.1);
+        Reports(rig, Before, 2, out _, fraction: 0);
+
+        rig.Send(TimeSpan.FromSeconds(5), Video, 300, 100_000 / 8.0);
+        Assert.Equal(CircuitBreakerAction.None, rig.Block(Video, 200, 3000, rttSeconds: 2).Action);
+        rig.Send(TimeSpan.FromSeconds(5), Video, 300, 100_000 / 8.0);
+        Assert.Equal(expected, rig.Block(Video, newest, 3200, rttSeconds: 1.9).Action);
+    }
+
     [Fact]
     public void Congestion_WithATenfoldCutPossible_CutsThenStopsAfterAnotherInterval()
     {

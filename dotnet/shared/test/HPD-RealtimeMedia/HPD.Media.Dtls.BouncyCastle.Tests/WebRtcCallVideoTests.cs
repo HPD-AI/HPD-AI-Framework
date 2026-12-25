@@ -1,6 +1,8 @@
 #nullable enable
 
 using System.Net;
+using System.Runtime.InteropServices;
+using HPD.Audio.Primitives;
 using HPD.Media.Rtp;
 using HPD.Video.Pipeline;
 using HPD.Media.RtpTransport;
@@ -238,6 +240,186 @@ public sealed class WebRtcCallVideoTests
         }
 
         Assert.Contains(0L, windows);
+    }
+
+    /// <summary>
+    /// A voice with its picture (<see cref="Call.PlayAsync"/>): a burst of sound and the frame that belongs to it arrive with
+    /// capture times at most 40 ms apart (V-S5 design section 8).
+    /// </summary>
+    [Fact]
+    public async Task APlayedVoiceAndItsPicture_ArriveInStepByCaptureTime()
+    {
+        await using WebRtcCall offerer = await WebRtcCall.OfferAsync(Options(new FakeVideoCodecs()));
+        await using WebRtcCall answerer = await WebRtcCall.AnswerAsync(offerer.LocalDescription, Options(new FakeVideoCodecs()));
+        await offerer.AcceptAnswerAsync(answerer.LocalDescription);
+        await Task.WhenAll(offerer.WaitForConnectedAsync(), answerer.WaitForConnectedAsync()).WaitAsync(Timeout);
+
+        var heard = new List<TimeSpan>();
+        var seen = new Dictionary<byte, TimeSpan>();
+        using var stop = new CancellationTokenSource(Timeout);
+        Task hearing = Task.Run(async () =>
+        {
+            bool loud = false;
+            await foreach (AudioFrame frame in answerer.Audio.ReadAsync(stop.Token))
+            {
+                bool now = MemoryMarshal.Cast<byte, short>(frame.Data.Span).ContainsAnyExceptInRange((short)-4000, (short)4000);
+                if (now && !loud && frame.CaptureTime is { } at)
+                {
+                    heard.Add(at);
+                    if (heard.Count == Voice.Bursts)
+                    {
+                        return;
+                    }
+                }
+
+                loud = now;
+            }
+        });
+        Task seeing = Task.Run(async () =>
+        {
+            await foreach (OwnedVideoFrame frame in answerer.Video.ReadAsync(stop.Token))
+            {
+                using (frame)
+                {
+                    if (frame.Frame.CaptureTime is { } at)
+                    {
+                        seen.TryAdd(frame.Frame.Y.Data.Span[0], at);
+                        if (seen.ContainsKey(Voice.MarkOfBurst(Voice.Bursts - 1)))
+                        {
+                            return;
+                        }
+                    }
+                }
+            }
+        });
+
+        await using var voice = new Voice();
+        await using var picture = new Avatar();
+        AudioPlaybackResult result = await offerer.PlayAsync(voice, picture).WaitAsync(Timeout);
+        Assert.Equal(AudioPlaybackOutcome.Completed, result.Outcome);
+        await Task.WhenAll(hearing, seeing).WaitAsync(Timeout);
+
+        Assert.Equal(Voice.Bursts, heard.Count);
+        for (int burst = 0; burst < Voice.Bursts; burst++)
+        {
+            TimeSpan picturedAt = seen[Voice.MarkOfBurst(burst)];
+            Assert.True(
+                (picturedAt - heard[burst]).Duration() <= TimeSpan.FromMilliseconds(40),
+                $"Burst {burst}: sound at {heard[burst]}, picture at {picturedAt}.");
+        }
+    }
+
+    /// <summary>A call with video only plays an avatar by the machine's clock: every picture in its time, and nothing heard.</summary>
+    [Fact]
+    public async Task APlayedVoiceAndItsPicture_InAVideoOnlyCall_ShowsThePictureInItsTime()
+    {
+        await using WebRtcCall offerer = await WebRtcCall.OfferAsync(Options(new FakeVideoCodecs()) with { OfferAudio = false });
+        await using WebRtcCall answerer = await WebRtcCall.AnswerAsync(offerer.LocalDescription, Options(new FakeVideoCodecs()));
+        await offerer.AcceptAnswerAsync(answerer.LocalDescription);
+        await Task.WhenAll(offerer.WaitForConnectedAsync(), answerer.WaitForConnectedAsync()).WaitAsync(Timeout);
+        Assert.False(offerer.Audio.State.CanSend);
+
+        var marks = new HashSet<byte>();
+        using var stop = new CancellationTokenSource(Timeout);
+        Task seeing = Task.Run(async () =>
+        {
+            await foreach (OwnedVideoFrame frame in answerer.Video.ReadAsync(stop.Token))
+            {
+                using (frame)
+                {
+                    marks.Add(frame.Frame.Y.Data.Span[0]);
+                    if (marks.Contains(40))
+                    {
+                        return;
+                    }
+                }
+            }
+        });
+
+        await using var voice = new Voice();
+        await using var picture = new Avatar();
+        var elapsed = System.Diagnostics.Stopwatch.StartNew();
+        AudioPlaybackResult result = await offerer.PlayAsync(voice, picture).WaitAsync(Timeout);
+        Assert.Equal(AudioPlaybackOutcome.Completed, result.Outcome);
+        Assert.Equal(TimeSpan.Zero, result.Played);
+
+        // Four seconds of voice, which nobody hears, still take four seconds.
+        Assert.True(elapsed.Elapsed >= TimeSpan.FromSeconds(3.9), $"{elapsed.Elapsed}");
+        await seeing.WaitAsync(Timeout);
+        Assert.True(marks.Count >= 20, $"{marks.Count} of 40 pictures arrived.");
+    }
+
+    // Four seconds of 20 ms frames, silent but for a 100 ms burst at 2, 2.5 and 3 s: by then the sender reports of both streams
+    // (RTCP every 200 ms) have long tied their timestamps to one clock.
+    private sealed class Voice : IAudioSource
+    {
+        public const int Bursts = 3;
+
+        private readonly byte[] frame = new byte[320];
+        private int read;
+
+        /// <summary>The mark of the picture whose capture time is the burst's: pictures come every 100 ms, marked from 1.</summary>
+        public static byte MarkOfBurst(int burst) => (byte)(21 + (burst * 5));
+
+        public AudioFormat Format => new() { SampleFormat = AudioSampleFormat.Pcm16, SampleRate = 8000, ChannelCount = 1 };
+
+        public bool CanChangeFormat => false;
+
+        public AudioSourceState State => AudioSourceState.Open;
+
+        public bool TryRead(out AudioFrame next)
+        {
+            next = default;
+            return false;
+        }
+
+        public ValueTask<AudioReadResult> ReadAsync(CancellationToken cancellationToken = default)
+        {
+            if (read == 200)
+            {
+                return new(new AudioReadResult { HasFrame = false });
+            }
+
+            bool loud = read is >= 100 and < 175 && read % 25 < 5;
+            MemoryMarshal.Cast<byte, short>(frame.AsSpan()).Fill(loud ? (short)16000 : (short)0);
+            read++;
+            return new(new AudioReadResult { HasFrame = true, Frame = new AudioFrame { Data = frame, Format = Format, SamplesPerChannel = 160 } });
+        }
+
+        public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+    }
+
+    // Forty pictures, 100 ms apart, ready at once.
+    private sealed class Avatar : IVideoSource
+    {
+        private readonly RecyclingVideoFramePool pool = new();
+        private int read;
+
+        public ValueTask<OwnedVideoFrame?> ReadAsync(CancellationToken cancellationToken = default)
+        {
+            if (read == 40)
+            {
+                return new((OwnedVideoFrame?)null);
+            }
+
+            var format = new VideoFrameFormat { PixelFormat = VideoPixelFormat.I420, Width = 320, Height = 240 };
+            OwnedVideoFrame picture = pool.Rent(format);
+            VideoFrame frame = picture.Frame;
+            frame.Y.Data.Span.Fill((byte)(read + 1));
+            var timed = new OwnedVideoFrame
+            {
+                Frame = frame with { CaptureTime = TimeSpan.FromMilliseconds(100 * read) },
+                Lease = picture.Lease
+            };
+            read++;
+            return new(timed);
+        }
+
+        public ValueTask DisposeAsync()
+        {
+            pool.Dispose();
+            return ValueTask.CompletedTask;
+        }
     }
 
     private static bool Released(FakeVideoCodecs codecs) =>
