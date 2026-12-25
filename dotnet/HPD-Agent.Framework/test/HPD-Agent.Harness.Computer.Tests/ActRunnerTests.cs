@@ -477,6 +477,46 @@ public sealed class ActRunnerTests
     }
 
     [Fact]
+    public async Task Pressing_a_key_is_the_keys_step_whichever_way_it_is_written()
+    {
+        var (desk, host) = await StartAsync(d => d.Focus = d.Nodes[3]);
+        var result = await Run(host, null, "w1", new ActPress { Keys = "enter" });
+        result.Steps.Should().ContainSingle().Which.Step.Should().Be("keys");
+        desk.Sent.Should().ContainSingle().Which.Should().ContainEquivalentOf("enter");
+        (await Run(host, null, "w1", new ActPress { Keys = "nokey" })).Error!.Code.Should().NotBeNull();
+        (await Run(host, null, "w1", new ActPress())).Error!.Code.Should().Be("invalid_argument");
+    }
+
+    [Fact]
+    public async Task A_step_can_name_its_window_and_one_that_disagrees_with_its_ref_is_refused()
+    {
+        var (desk, host) = await StartAsync();
+        desk.OpenInFront();
+        await ComputerObserver.RunAsync(desk, host.Observed, new ObserveWindows(), host.Settings.Observe, default);
+        desk.Focus = desk.OtherNodes[1];
+        (await Run(host, null, "w1", new ActKeys { Keys = "escape" })).Ok.Should().BeFalse("the keyboard is in w2");
+        desk.Sent.Should().BeEmpty();
+        (await Run(host, null, "w1", new ActKeys { Keys = "escape", Window = "w2" })).Steps[0].Window.Should().Be("w2");
+        desk.Sent.Should().ContainSingle();
+
+        var button = host.Observed.Refs.Element(desk.Nodes[1].Identity);
+        (await Run(host, null, "w1", new ActPress { Target = button, Window = "w2" })).Error!.Message.Should().Contain("is in w1, not in w2");
+        (await Run(host, null, "w1", new ActKeys { Keys = "escape", Window = "w9" })).Error!.Code.Should().Be("unknown_ref");
+    }
+
+    [Fact]
+    public async Task A_wait_takes_its_time_limit_in_either_place()
+    {
+        var (_, host) = await StartAsync();
+        var never = new WaitCondition { Window = new WaitWindow { TitleContains = "never there" }, TimeoutMs = 60 };
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        (await Run(host, null, "w1", new ActWait { Until = never })).Steps[0].Error!.Message.Should().Contain("60 ms");
+        clock.ElapsedMilliseconds.Should().BeLessThan(3000);
+        (await Run(host, null, "w1", new ActWait { Until = never, TimeoutMs = 70 })).Error!.Code.Should().Be("invalid_argument");
+        (await Run(host, null, "w1", new ActWait { Until = never with { TimeoutMs = 0 } })).Error!.Code.Should().Be("invalid_argument");
+    }
+
+    [Fact]
     public async Task Keys_without_a_target_need_focus_shown_in_the_current_window()
     {
         var (desk, host) = await StartAsync();

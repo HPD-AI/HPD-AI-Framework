@@ -115,6 +115,8 @@ internal static class ActRunner
         {
             var step = steps[i];
             if (step is null) return new(i, new("invalid_argument", $"Step {i} is empty."));
+            // Pressing a key is the keys step, whichever way it was written.
+            if (step is ActPress { Keys: { } pressed } press) step = new ActKeys { Keys = pressed, Target = press.Target, Find = press.Find, Cell = press.Cell, Window = press.Window };
             var kind = KindOf(step);
             if (Check(host, step, kind, os, ref text, out var p) is { } error)
                 return new(i, error with { Message = $"Step {i} ({kind}): {error.Message}" });
@@ -142,6 +144,13 @@ internal static class ActRunner
                 var found = refs.LookUp(r, out _);
                 if (found == RefLookup.Unknown) return new("unknown_ref", $"'{r}' is not an element ref of this session.", "Use a ref from Observe tree or find, e.g. \"e12\".");
                 if (found == RefLookup.Expired) return new("stale_element", RefTable.ExpiredMessage(r), "Observe again for a current ref.");
+            }
+            if (element is ActFreeStep { Window: { } own })
+            {
+                if (!refs.TryWindow(own, out var named)) return new("unknown_ref", $"'{own}' is not a window ref of this session.", "Use a window ref from Observe windows, e.g. \"w1\".");
+                if ((element.Target ?? element.Cell?.Table) is { } aimed && refs.TryElement(aimed, out var there) && there.Window != named)
+                    return new("invalid_argument", $"{aimed} is in {refs.Window(there.Window)}, not in {own}.", "Leave window out: a ref knows its window.");
+                if (element.Find is { Window: { } searched } && searched != own) return new("invalid_argument", $"window is {own} and find.window is {searched}: give one.");
             }
             if (element.Find is { } f && ActTargets.Parse(f, refs, out query) is { } bad) return bad;
         }
@@ -433,6 +442,7 @@ internal static class ActRunner
                 var p = planned[i];
                 StepRun run;
                 _cell = null;
+                if (p.Step is ActFreeStep { Window: { } own } && _refs.TryWindow(own, out var ownId)) Now(ownId);
                 // The windows as they are before a step that saves: its mark for unsaved changes may have come with this batch.
                 var saves = host.Documents is not null && Saves.IsSave(Os(host.A11y.Platform), p.Step, p.Chord, Label(p.Step));
                 var answers = !saves && host.Documents is not null && host.State.SaveAsked is not null && Saves.IsAnswer(p.Step, p.Chord);
@@ -1391,7 +1401,7 @@ internal static class ActRunner
 
         private async Task<StepRun> WaitAsync(ActWait wait, CancellationToken ct)
         {
-            var timeout = WaitEngine.Timeout(wait.TimeoutMs);
+            var timeout = WaitEngine.Timeout(wait.Until, wait.TimeoutMs);
             var r = await WaitEngine.RunAsync(host.A11y, _refs, wait.Until, _current, host.State.LastInput, _feed, timeout, deadline, ct).ConfigureAwait(false);
             if (!r.Satisfied)
                 return new(Outcome.Refused(r.Refusal ?? RefusalCode.WaitTimeout, "wait", r.Note ?? r.Detail));

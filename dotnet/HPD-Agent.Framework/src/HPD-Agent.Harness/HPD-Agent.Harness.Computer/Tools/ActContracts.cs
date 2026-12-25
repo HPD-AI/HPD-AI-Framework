@@ -13,7 +13,7 @@ public sealed record ActRequest
     [Description("Window ref the batch starts in (e.g. \"w1\"). Steps without a target (keys, type without target) go to it and queries search it. Omit to start in the window you last read, captured or acted in.")]
     public string? Window { get; init; }
 
-    [Description("1 to 64 steps, run in order. The batch stops at a step that failed, was refused, timed out, or did nothing where its read-back should have shown a change.")]
+    [Description("1 to 64 steps, run in order.")]
     public required IReadOnlyList<ActStep> Steps { get; init; }
 
     [Description("Return what changed in each window the batch touched, against how it was last seen (default true). False skips the extra reads.")]
@@ -70,7 +70,7 @@ public sealed record ActQuery
     public string? Text { get; init; }
     [Description("A state the element must have: focused, checked, selected, expanded, disabled, ...")]
     public string? State { get; init; }
-    [Description("Which match, 0-based, when several match. Without it several matches are refused as ambiguous_target, with the candidates.")]
+    [Description("Which match, 0-based. Without it several matches are refused, with the candidates.")]
     public int? Nth { get; init; }
     [Description("Window ref to search; default the batch's current window.")]
     public string? Window { get; init; }
@@ -98,7 +98,19 @@ public abstract record ActElementStep : ActStep
     internal bool IsAimed() => Target is not null || Find is not null || Cell is not null;
 }
 
-[Description("Presses (invokes) the element.")] public sealed record ActPress : ActElementStep;
+/// <summary>A step that can go without an element: then it is for a window.</summary>
+public abstract record ActFreeStep : ActElementStep
+{
+    [Description("Window ref, when no element is given; default the batch's current window.")]
+    public string? Window { get; init; }
+}
+
+[Description("Presses (invokes) the element, or with keys a key.")]
+public sealed record ActPress : ActFreeStep
+{
+    [Description("Keys to press, as in the keys step.")] public string? Keys { get; init; }
+}
+
 [Description("Opens the element's context menu; for a menu, the menu itself.")] public sealed record ActShowMenu : ActElementStep;
 [Description("The element's default (OK) action.")] public sealed record ActConfirm : ActElementStep;
 [Description("The element's cancel action.")] public sealed record ActCancel : ActElementStep;
@@ -110,7 +122,7 @@ public abstract record ActElementStep : ActStep
 [Description("Selects a list item, tab, row or option; or, on the dropdown or list itself, the option you name.")]
 public sealed record ActSelect : ActElementStep
 {
-    [Description("The option's name, when the target is the dropdown or list that holds it. No need to open it first.")] public string? Option { get; init; }
+    [Description("The option's name, when the target is the dropdown or list that holds it.")] public string? Option { get; init; }
 }
 
 [Description("Gives the element keyboard focus.")] public sealed record ActFocus : ActElementStep;
@@ -132,7 +144,7 @@ public sealed record ActScroll : ActElementStep
 }
 
 [Description("Types text, read back from the field.")]
-public sealed record ActType : ActElementStep
+public sealed record ActType : ActFreeStep
 {
     [Description("The text to type.")] public required string Text { get; init; }
     [Description("insert (at the caret; default) or replace (the field's whole content).")] public string? Mode { get; init; }
@@ -166,13 +178,13 @@ public sealed record ActSetCaret : ActElementStep
 }
 
 [Description("Sends one key chord, e.g. \"ctrl+s\", \"enter\", \"primary+shift+z\" (primary is Command on macOS, Ctrl elsewhere).")]
-public sealed record ActKeys : ActElementStep
+public sealed record ActKeys : ActFreeStep
 {
     [Description("The chord: modifiers and one key joined by +.")] public required string Keys { get; init; }
 }
 
-[Description("Runs a menu command by its labels, e.g. [\"File\", \"Export\", \"PDF…\"]: the current window's menu bar, or with a target the element's context menu. Labels match exactly, then ignoring a trailing ellipsis, mnemonics and shortcuts. A missing, ambiguous or disabled label activates nothing and closes the menus.")]
-public sealed record ActMenu : ActElementStep
+[Description("Runs a menu command by its labels, e.g. [\"File\", \"Export\", \"PDF…\"]: the current window's menu bar, or with a target the element's context menu. An ellipsis at the end may be left out. A missing, ambiguous or disabled label runs nothing.")]
+public sealed record ActMenu : ActFreeStep
 {
     [Description("1 to 8 labels, from the menu bar (or the context menu) down.")] public required IReadOnlyList<string> Path { get; init; }
 }
@@ -266,7 +278,7 @@ public sealed record ActSetClipboard : ActStep
 public sealed record ActWait : ActStep
 {
     [Description("The condition: exactly one of window, element, ref, text or settle.")] public required WaitCondition Until { get; init; }
-    [Description("How long to wait (default 5000, at most 60000; the whole call's 60 s bound all waits together).")] public int? TimeoutMs { get; init; }
+    [Description("How long to wait (default 5000; the whole call has 60 s).")] public int? TimeoutMs { get; init; }
 }
 
 /// <summary>What a wait waits for: exactly one condition.</summary>
@@ -276,7 +288,8 @@ public sealed record WaitCondition
     [Description("An element matching the query exists (or, with gone, no longer does).")] public WaitElement? Element { get; init; }
     [Description("An element has (or lacks) a state, or its value contains text.")] public WaitRef? Ref { get; init; }
     [Description("The window shows this text in some element's name, value or description (or no longer does).")] public WaitText? Text { get; init; }
-    [Description("The UI changed after the previous step and then stayed quiet for 400 ms. Fails when nothing changed.")] public bool Settle { get; init; } = false;
+    [Description("The UI changed after the previous step, then stayed quiet for 400 ms. Fails when nothing changed.")] public bool Settle { get; init; } = false;
+    [Description("As beside until.")] public int? TimeoutMs { get; init; }
 }
 
 public sealed record WaitWindow
@@ -294,7 +307,7 @@ public sealed record WaitElement
 public sealed record WaitRef
 {
     [Description("Element ref, e.g. \"e12\".")] public required string Ref { get; init; }
-    [Description("A state the element must have (or lack, with absent): checked, expanded, enabled-looking states like disabled, focused, ...")] public string? State { get; init; }
+    [Description("A state the element must have (or lack, with absent): checked, expanded, disabled, focused, ...")] public string? State { get; init; }
     [Description("Wait for the state to be absent instead.")] public bool Absent { get; init; } = false;
     [Description("Text the element's value contains.")] public string? ValueContains { get; init; }
 }

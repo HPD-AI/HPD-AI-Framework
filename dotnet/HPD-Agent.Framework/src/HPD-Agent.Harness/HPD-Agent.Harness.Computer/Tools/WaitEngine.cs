@@ -20,7 +20,8 @@ internal static class WaitEngine
         if (until is null) return new("invalid_argument", "wait needs an until condition: one of window, element, ref, text, or settle: true to wait for changes to stop.");
         var given = (until.Window is not null ? 1 : 0) + (until.Element is not null ? 1 : 0) + (until.Ref is not null ? 1 : 0) + (until.Text is not null ? 1 : 0) + (until.Settle ? 1 : 0);
         if (given != 1) return new("invalid_argument", $"until needs exactly one of window, element, ref, text or settle ({given} given).");
-        if (timeoutMs is < 1 or > ActRules.WaitMaxTimeoutMs) return new("invalid_argument", $"timeoutMs must be 1 to {ActRules.WaitMaxTimeoutMs}.");
+        if (timeoutMs is not null && until.TimeoutMs is not null && timeoutMs != until.TimeoutMs) return new("invalid_argument", "timeoutMs is given twice, with different values.");
+        if ((timeoutMs ?? until.TimeoutMs) is < 1 or > ActRules.WaitMaxTimeoutMs) return new("invalid_argument", $"timeoutMs must be 1 to {ActRules.WaitMaxTimeoutMs}.");
         if (until.Window is { TitleContains: not { Length: > 0 } }) return new("invalid_argument", "window needs titleContains.");
         if (until.Text is { Contains: not { Length: > 0 } }) return new("invalid_argument", "text needs contains.");
         if (until.Element is { } element && ActTargets.Parse(element.Find, refs, out _) is { } bad) return bad;
@@ -35,7 +36,7 @@ internal static class WaitEngine
         return null;
     }
 
-    public static TimeSpan Timeout(int? timeoutMs) => TimeSpan.FromMilliseconds(timeoutMs ?? ActRules.WaitDefaultTimeoutMs);
+    public static TimeSpan Timeout(WaitCondition until, int? timeoutMs) => TimeSpan.FromMilliseconds(timeoutMs ?? until.TimeoutMs ?? ActRules.WaitDefaultTimeoutMs);
 
     /// <param name="window">The window text and element conditions read: the batch's current window, or Observe's.</param>
     /// <param name="baseline">When the input a settle wait follows was sent: changes since then count.</param>

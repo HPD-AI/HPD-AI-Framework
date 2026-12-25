@@ -815,7 +815,7 @@ internal static class ComputerObserver
             window = id;
         }
         var feed = await state.Picture.FeedAsync(ct).ConfigureAwait(false);
-        var timeout = WaitEngine.Timeout(request.TimeoutMs);
+        var timeout = WaitEngine.Timeout(request.Until, request.TimeoutMs);
         var started = DateTimeOffset.UtcNow;
         var r = await WaitEngine.RunAsync(a11y, refs, request.Until, window, act?.LastInput ?? started, feed, timeout, Deadline.After(timeout), ct).ConfigureAwait(false);
         if (!r.Satisfied && r.Refusal is not (RefusalCode.WaitTimeout or RefusalCode.NoChange))
