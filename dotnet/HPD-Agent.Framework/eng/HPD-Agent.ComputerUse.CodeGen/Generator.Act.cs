@@ -239,6 +239,8 @@ internal sealed partial class Generator
         b.AppendLine("public static partial class TypingRules\n{");
         b.AppendLine("    /// <summary>Typing into one of these opens an editor over the cell, which takes the keyboard and holds the text until the edit ends.</summary>");
         b.Append("    public static readonly Role[] OpensEditor = [").Append(string.Join(", ", editor.Select(Role))).AppendLine("];");
+        b.AppendLine("    /// <summary>What a text can be that keeps the keyboard when another cell is given it (<c>text.cell_editor.editors</c>).</summary>");
+        b.Append("    public static readonly Role[] Editors = [").Append(string.Join(", ", _phys.Map("text")!.Get("cell_editor")!.List("editors").Select(Role))).AppendLine("];");
         var within = _phys.Map("text")!.Map("field_in") ?? throw new InvalidOperationException("physical-vocabulary.yaml needs text.field_in");
         b.AppendLine("    /// <summary>Without text of its own, one of these can pass the keyboard to a field that lies in it (<c>text.field_in</c>).</summary>");
         b.Append("    public static readonly Role[] FieldHolders = [").Append(string.Join(", ", within.List("holders").Select(Role))).AppendLine("];");

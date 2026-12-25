@@ -1669,7 +1669,7 @@ internal static class ActRunner
             if (await Choices.NodeAsync(host.A11y, id, deadline, CancellationToken.None).ConfigureAwait(false) is not { Role.Role: Role.Cell }) return null;
             if (edit is null)
             {
-                _otherEditor = editor;
+                if (TypingRules.Editors.Contains(held.Value.Role.Role)) _otherEditor = editor;
                 return null;
             }
             // Its own editor: input goes on in it, but a replace means the cell's whole content, which the first key replaces in a cell that is not being edited.

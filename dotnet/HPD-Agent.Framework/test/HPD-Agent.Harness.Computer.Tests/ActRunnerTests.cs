@@ -424,6 +424,19 @@ public sealed class ActRunnerTests
         desk.Sent.Should().BeEmpty();
     }
 
+    [Theory]
+    [InlineData(Role.Window)]
+    [InlineData(Role.Button)]
+    public async Task What_is_no_text_is_no_open_edit_when_it_keeps_the_keyboard(Role role)
+    {
+        var (desk, host) = await StartAsync(d => { d.CellAt = (13, 1); d.NextCell = (13, 2); d.Values["next"] = ""; });
+        desk.OpenEditor("=A1", role);
+
+        var r = await Run(host, null, "w1", new ActFocus { Cell = At(1) }, new ActType { Cell = At(2), Text = "2" });
+
+        r.Steps.Should().NotContain(s => s.Error != null && s.Error.Message.Contains("being edited"));
+    }
+
     [Fact]
     public async Task Steps_run_in_order_and_an_already_so_step_continues()
     {
@@ -1211,7 +1224,7 @@ public sealed class ActRunnerTests
         private volatile bool _otherOpen;
         private readonly ChangeFeed _feed = new();
 
-        public void OpenEditor(string text) => (Values["editor"], Focus) = (text, Editor);
+        public void OpenEditor(string text, Role role = Role.TextBox) => (Values["editor"], Focus) = (text, Editor with { Role = Editor.Role with { Role = role } });
         public void OpenOther() => _otherOpen = true;
         /// <summary>The other window takes the front, as a dialog does, and the app says something changed.</summary>
         public void OpenInFront()

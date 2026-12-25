@@ -1165,6 +1165,7 @@ internal sealed partial class Generator(string schemaDir, string header)
                     case "attribute_equals": list.AddRange(v.Entries().Select(e => Cond("AttributeEquals", e.Key, Scalar(e.Value)))); break;
                     case "parent_role": list.Add(Cond("ParentRole", Scalar(v))); break;
                     case "action_name": list.Add(Cond("ActionName", Scalar(v))); break;
+                    case "named": list.Add(Cond("Named", "")); break;
                     case "native_role": list.Add(Cond("NativeRole", Scalar(v))); break;
                     case "not_native_role": list.Add(Cond("NativeRole", Scalar(v), null, true)); break;
                     case "note": case "verify": break;

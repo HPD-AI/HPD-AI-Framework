@@ -16,6 +16,7 @@ internal sealed class FakeFacts(string? nativeRole, string? subrole = null, Role
     public HashSet<string> True { get; } = new(StringComparer.Ordinal);
     public Dictionary<string, string> Values { get; } = new(StringComparer.Ordinal);
     public HashSet<string> Unknown { get; } = new(StringComparer.Ordinal);
+    public bool Named { get; init; }
     public bool UnknownByDefault { get; init; }
 
     public FakeFacts With(params string[] names) { foreach (var n in names) True.Add(n); return this; }
@@ -27,6 +28,7 @@ internal sealed class FakeFacts(string? nativeRole, string? subrole = null, Role
         if (Unknown.Contains(c.Name)) return Evidence<bool>.Unknown("test");
         return c.Kind switch
         {
+            ConditionKind.Named => Evidence<bool>.Known(Named),
             ConditionKind.PropertyEquals or ConditionKind.AttributeEquals =>
                 Values.TryGetValue(c.Name, out var v) ? Evidence<bool>.Known(string.Equals(v, c.Value, StringComparison.OrdinalIgnoreCase))
                 : UnknownByDefault ? Evidence<bool>.Unknown() : Evidence<bool>.Absent(),

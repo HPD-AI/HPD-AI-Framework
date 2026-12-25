@@ -25,6 +25,9 @@ public class ResolverTests
         Asks(Cell()).Should().BeTrue();
         Asks(Cell("Text")).Should().BeFalse("a sheet's cells are words, and each question costs a call");
         Asks(Cell("Image")).Should().BeFalse();
+        var words = new FakeFacts("TABLE_CELL") { Named = true }.With("Action", "toggle");
+        RoleResolver.Resolve(AccessibilityPlatform.Atspi, words).Role.Should().Be(Role.Cell, "Qt offers toggle on every cell of a table");
+        Asks(words).Should().BeFalse();
         Asks(new FakeFacts("TABLE_CELL")).Should().BeFalse();
     }
 

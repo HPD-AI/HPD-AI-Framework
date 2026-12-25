@@ -64,6 +64,9 @@ public enum ConditionKind
     /// <summary>AT-SPI: the Action interface offers an action named Name (e.g. GTK 3's switch offers <c>toggle</c>).</summary>
     ActionName,
 
+    /// <summary>AT-SPI: the element has a name of its own.</summary>
+    Named,
+
     /// <summary>The element's native role is Name. Evaluated by the resolver from <see cref="INativeFacts.NativeRole"/>.</summary>
     NativeRole,
 }

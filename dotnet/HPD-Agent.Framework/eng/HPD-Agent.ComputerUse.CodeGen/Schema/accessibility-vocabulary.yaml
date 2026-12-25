@@ -61,6 +61,7 @@ rules:
 #   atspi: state: <STATE>              interface: <org.a11y.atspi.X short name>
 #          xml_role: [<aria token>...]  (object attribute "xml-roles")
 #          action_name: <name>          (an Action interface action, e.g. "toggle")
+#          named: true                  (the element has a name of its own)
 #          not_state: <STATE>           (AT-SPI, the state is absent)
 #          toolkit: <name>              (object attribute "toolkit": GTK 3 says "gtk"; browsers say nothing)
 #   ax:    subrole: <AXSubrole>        attribute_settable: <AXAttribute>
@@ -104,7 +105,7 @@ roles:
     uia:   [{ control_type: CheckBox }]
     atspi:
       - { role: CHECK_BOX }
-      - { role: TABLE_CELL, when: [{ interface: Action }, { action_name: toggle }], unless: [{ interface: Text }, { interface: Image }], note: "A box in a list: GTK 3 reports the part of a row that is ticked as a cell without a name, whose first action is 'toggle' (probe). Words and icons are told apart by their interfaces, so their actions are not read." }
+      - { role: TABLE_CELL, when: [{ interface: Action }, { action_name: toggle }], unless: [{ interface: Text }, { interface: Image }, { named: true }], note: "A box in a list: GTK 3 reports the part of a row that is ticked as a cell without a name, whose first action is 'toggle' (probe). Qt offers 'toggle' on every cell of a table, by default on those that show no box too: a cell with words stays a cell (O216). Words and icons are told apart by their interfaces, so their actions are not read." }
     ax:    [{ role: AXCheckBox }]
 
   radio:
