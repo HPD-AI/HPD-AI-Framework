@@ -137,14 +137,14 @@ public sealed partial class AtspiBackend
                             stop = Math.Clamp(stop, Math.Min(i + 1, end), end);
                             // Past the text's end the app answers with an empty run: how the last characters look cannot be asked.
                             var past = own.Value.Item2 >= own.Value.Item3;
-                            runs.Add(new TextPiece(i, stop - i, TextUnits.Slice(s.Value!, i - target.Start, stop - i), Format: Look([TextFormats.ListMark(mark), .. past ? [] : TextFormats.Of(AccessibilityPlatform.Atspi, Known(own.Value.Item1))])));
+                            runs.Add(new TextPiece(i, stop - i, TextUnits.Slice(s.Value!, i - target.Start, stop - i), Format: Look([TextFormats.ListMark(mark), .. past ? [] : TextFormats.Of(AccessibilityPlatform.Atspi, Known(own.Value.Item1))])) { ParagraphUnknown = !fresh });
                             if (stop == i) break;
                             i = stop;
                             continue;
                         }
                         if (attributes.Count == 0 && i == target.Start) return Evidence<TextAnswer>.Absent("the text has no attributes");
                         stop = Math.Clamp(stop, Math.Min(i + 1, end), end); // an app can answer a run that ends where it starts
-                        runs.Add(new TextPiece(i, stop - i, TextUnits.Slice(s.Value!, i - target.Start, stop - i), Format: Look(TextFormats.Of(AccessibilityPlatform.Atspi, Known(attributes)))));
+                        runs.Add(new TextPiece(i, stop - i, TextUnits.Slice(s.Value!, i - target.Start, stop - i), Format: Look(TextFormats.Of(AccessibilityPlatform.Atspi, Known(attributes)))) { ParagraphUnknown = !fresh });
                         if (stop == i) break;
                         i = stop;
                     }
@@ -234,9 +234,15 @@ public sealed partial class AtspiBackend
     /// shape. The app's own left margin is 0 for every paragraph with a bullet, so lines with and without one compare only by this.
     /// </summary>
     private async Task<int?> FromLeftAsync(AtspiNodeFacts f, int letter, Deadline d, CancellationToken ct) =>
-        f.ParentRole == Role.Group // in a document its box takes in the page's margin
+        (f.ParentRole ?? await ParentRoleAsync(f, d, ct).ConfigureAwait(false)) == Role.Group // in a document its box takes in the page's margin
         && await AtspiCall.Run(() => new Component(_a11y, f.Bus, f.Path).GetExtentsAsync(AtspiSpace.Screen.Coordinates), d, ct).ConfigureAwait(false) is { IsKnown: true, Value: var (x, _, width, _) }
         && width > 0 && letter - x > 2 ? letter - x : null;
+
+    /// <summary>What a paragraph found by the keyboard is in: nobody walked down to it.</summary>
+    private async Task<Role?> ParentRoleAsync(AtspiNodeFacts f, Deadline d, CancellationToken ct) =>
+        await AtspiCall.Run(new Accessible(_a11y, f.Bus, f.Path).GetParentAsync, d, ct).ConfigureAwait(false) is { IsKnown: true, Value: var (bus, path) }
+        && await AtspiNodeFacts.ReadAsync(_places, bus, path, null, d, ct).ConfigureAwait(false) is { NativeRole: not null } parent
+            ? RoleResolver.Resolve(AccessibilityPlatform.Atspi, parent).Role : null;
 
     /// <summary>Whether the first box is a bullet or number and the other one the letter after it: on one line, the first not as high, and the two not joined as letters are.</summary>
     internal static bool IsListMark((int X, int Y, int Width, int Height) mark, (int X, int Y, int Width, int Height) letter)

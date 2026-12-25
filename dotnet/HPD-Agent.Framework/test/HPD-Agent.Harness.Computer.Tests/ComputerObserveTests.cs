@@ -288,6 +288,18 @@ public sealed class ComputerObserveTests
     }
 
     [Fact]
+    public async Task A_box_found_by_its_name_shows_the_words_in_it()
+    {
+        var (a11y, state) = (new Desk(), new ObserveState());
+        a11y.Nodes.Add(Desk.Node(5, 0, 1, Role.Group, "Shape 1"));
+        a11y.Nodes.Add(Desk.Node(6, 5, 2, Role.Paragraph, "Target audience"));
+        a11y.Nodes.Add(Desk.Node(7, 5, 2, Role.Button, "Rotate"));
+        await ComputerObserver.RunAsync(a11y, state, new ObserveWindows(), Options, default);
+        (await ComputerObserver.RunAsync(a11y, state, new ObserveTree("w1", Query: "Shape 1"), Options, default))
+            .Tree!.Outline.Should().Contain("Target audience").And.NotContain("Rotate");
+    }
+
+    [Fact]
     public async Task Interactive_keeps_the_controls_with_their_ancestors()
     {
         var (a11y, state) = (new Desk(), new ObserveState());

@@ -433,7 +433,7 @@ internal static class ActRunner
                     last = (i, sentAt);
                     if (unsaved is not null && run.Window is { } document && o.Refusal is null && (saves || Asks(unsaved, document)))
                     {
-                        run = await SavedAsync(run, unsaved, document, sentAt, p.Step is ActPress or ActConfirm, ct).ConfigureAwait(false);
+                        run = await SavedAsync(run, unsaved, document, sentAt, p.Step is ActPress or ActClick or ActConfirm, ct).ConfigureAwait(false);
                         o = run.Outcome;
                         saved = o.Effect == ActionEffect.Confirmed;
                     }
@@ -487,19 +487,23 @@ internal static class ActRunner
                 if (again || !_emitted || shown || heard is not { } count || !await ChangesLateAsync(count, reacted, ct).ConfigureAwait(false)) break;
             }
             if (!saved && last is { } step && windows.Closed.Count > 0) await AnsweredAsync(results, step.Index, step.SentAt, before, after, ct).ConfigureAwait(false);
-            // Nothing proves what the last input did: say at least whether anything happened after it.
-            if (request.Changes && last is { } final && results[final.Index] is { } unproven && unproven.Effect == ResultInfo.Token(ActionEffect.Unverifiable))
-            {
-                if (moved || formatting is not null || windows.Opened.Count > 0 || windows.Closed.Count > 0)
-                    results[final.Index] = unproven with { Effect = ResultInfo.Token(ActionEffect.ChangeSeen) };
-                else if (changes is not null)
-                    results[final.Index] = unproven with { Warning = $"Nothing that can be read changed after it. It may still have happened (some apps show it only after the next input), and sending it again could do it twice: see now, or read the element. {unproven.Warning}".Trim() };
-            }
             // The batch is done, so an app that does not answer this in time costs only the line.
             var on = keyboard is { } asked ? await asked.On.ConfigureAwait(false) : default(Evidence<ObservedNode>?);
             if (on is { IsKnown: false } || keyboard?.Heard != _feed?.Count) on = null; // it may have moved since
             var now = request.Changes ? await NowReader.ReadAsync(host.A11y, host.Observed, Deadline.After(TimeSpan.FromSeconds(1)), ct, on: on).ConfigureAwait(false) : null;
+            var told = host.Observed.Told.Now;
             if (now is not null) host.Observed.Told.Now = now.ToString();
+            // Nothing proves what the last input did: say at least whether anything happened after it. The keyboard's place and a
+            // cursor in a text are not in the tree: that they are others than the model was told is something that happened too.
+            if (request.Changes && last is { } final && results[final.Index] is { } unproven && unproven.Effect == ResultInfo.Token(ActionEffect.Unverifiable))
+            {
+                if (moved || formatting is not null || windows.Opened.Count > 0 || windows.Closed.Count > 0 || (now is not null && told is not null && now.ToString() != told))
+                    results[final.Index] = unproven with { Effect = ResultInfo.Token(ActionEffect.ChangeSeen) };
+                else if (planned[final.Index].Step is ActClick { Count: 1 } && now?.On is (var at, true) && at == unproven.Target)
+                    results[final.Index] = unproven with { Warning = $"It has the keyboard, as it had before the click. {unproven.Warning}".Trim() };
+                else if (changes is not null)
+                    results[final.Index] = unproven with { Warning = $"Nothing that can be read changed after it. It may still have happened (some apps show it only after the next input), and sending it again could do it twice: see now, or read the element. {unproven.Warning}".Trim() };
+            }
             return new ActResult
             {
                 Ok = stoppedAt is null,

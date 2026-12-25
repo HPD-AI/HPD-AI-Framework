@@ -81,6 +81,9 @@ public static class PropertyResolver
 /// <summary>The invariant text forms of property types (spec <c>properties.*.type</c>).</summary>
 public static class PropertyFormat
 {
+    /// <summary>Whether an app wrote that number: memory nobody wrote reads as one too small to be meant.</summary>
+    public static bool IsNumber(double value) => double.IsFinite(value) && !double.IsSubnormal(value);
+
     public static string Number(double value) => value.ToString("R", CultureInfo.InvariantCulture);
 
     public static string Integer(long value) => value.ToString(CultureInfo.InvariantCulture);

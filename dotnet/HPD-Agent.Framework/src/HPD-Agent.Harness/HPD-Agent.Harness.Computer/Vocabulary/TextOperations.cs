@@ -61,7 +61,11 @@ public sealed record TextAnswer(string? Text = null, int Start = 0, int Length =
 }
 
 /// <summary>A part of a text: where it is drawn (<c>place_text</c>), or its canonical formatting (<c>read_format</c>; <see cref="TextFormats"/>).</summary>
-public sealed record TextPiece(int Start, int Length, string Text, Rect? Bounds = null, IReadOnlyList<string>? Format = null);
+public sealed record TextPiece(int Start, int Length, string Text, Rect? Bounds = null, IReadOnlyList<string>? Format = null)
+{
+    /// <summary>The formatting leaves out what the paragraph has as a whole (<c>text.formats</c>, <c>of: paragraph</c>): the app's answer may be old.</summary>
+    public bool ParagraphUnknown { get; init; }
+}
 
 /// <summary>A page of text (spec: at most 4000 code points, with the total and where the next page starts).</summary>
 public sealed record TextPage(string Text, int Start, int Total)

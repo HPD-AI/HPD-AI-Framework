@@ -681,6 +681,8 @@ results:
 commit:
   rules:
     - "set_value ends the edit with the field's own end-of-edit gesture, then reads the value back after settle_ms: committed when it held, not_committed when the app put its own value back. Without a gesture, committed is unproven."
+    - "A field writes a value its own way: the same number with a unit or another sign for it (14 as 14 pt, 0.5\" as 0.5″), or rounded to the decimals it shows (0.375 as 0.38), is the value kept. What the field shows is said."
+    - "A value that did not hold is set once more: an app that is still filling its fields for a new selection writes over the first one (LibreOffice's size box, ledger O204). When that does not hold either, the step is not confirmed but suspected_noop, and its error says what the field shows: a value that was there for a moment is no proof."
     - "No gesture is sent where one can do harm: inside web content (a document ancestor) or in a browser's own field, a key can open or accept a suggestion, so the value is written alone and unproven. A field whose ancestors could not all be read is not proven outside web content: unproven."
     - "A gesture ladder is tried in order: an action the platform does not route is skipped; a key needs keyboard focus, which the field is given first."
     - "Typed text is keystrokes: nothing is sent after it, but for a cell's open editor when a later step acts on another cell (text.cell_editor.end_key). Its committed is decided when focus is seen to leave the field later in the batch: committed if the value held, not_committed if it changed. Otherwise unproven."
@@ -762,6 +764,7 @@ act:
   saves:
     rules:
       - "After a step that saves, the file the window's title names is looked for where the app can write, and when it was written after the step the step is confirmed (file_written). No app rule is needed: the name in the title is the file's."
+      - "A click on the save button counts like a press of it."
       - "What is reported is that the file was written after the step. A write says nothing about an earlier edit, and an app that saves by itself writes the same way."
       - "No write proves nothing: an app may skip a save with nothing new, and a title may not name its file. The step then stays unverifiable, and its warning says what was looked at."
       - "A title's unsaved mark proves a save only when it is seen to go away; a title without one proves nothing."

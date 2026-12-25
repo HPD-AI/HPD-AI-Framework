@@ -693,6 +693,8 @@ properties:
   #   count:    the attribute is an array; the property is its length
   # type: text | number | integer | rect (x,y,w,h) | range (min..max) | url
   # secure: never_read = never read for an element with state secure.
+  # A number that is infinite, not a number or below the smallest normal one is none: LibreOffice's size fields answer with
+  # memory nobody wrote (6.9e-310) while nothing is selected.
   name:
     type: text
     uia:   [{ property: Name }]
@@ -1117,6 +1119,8 @@ text:
   # decides). One test per format: in / not_in (exact values), at_least (a number), sign (a leading number below or above
   # zero, or a word), or value (the format is the value itself: text, or a colour as #rrggbb). With value, not_in is what is
   # not worth saying: how a text is when nobody set anything.
+  # of: paragraph = the paragraph has it as a whole, not a run of its letters. An app can say nothing of the paragraph for a
+  # while (LibreOffice's slides, while its text is edited): what one reading says and the other does not is then no change.
   formats:
     bold:          { atspi: { attribute: [weight, font-weight], at_least: 600, in: [bold] } }
     italic:        { atspi: { attribute: [style, font-style], in: [italic, oblique] } }
@@ -1128,14 +1132,14 @@ text:
     size:          { atspi: { attribute: [size, font-size], value: text } }
     color:         { atspi: { attribute: [fg-color, color], value: color } }
     highlight:     { atspi: { attribute: [bg-color, background-color], not_in: ["255,255,255"], value: color } }
-    align:         { atspi: { attribute: [justification, text-align], value: text } }
+    align:         { of: paragraph, atspi: { attribute: [justification, text-align], value: text } }
     style:         { atspi: { attribute: [paragraph-style], value: text } }
-    indent:        { atspi: { attribute: [left-margin], not_in: ["0", 0mm, 0cm, 0in, 0pt, 0px, ""], value: text } }
-    first_line:    { atspi: { attribute: [indent], not_in: ["0", 0mm, 0cm, 0in, 0pt, 0px, ""], value: text } }
-    right_indent:  { atspi: { attribute: [right-margin], not_in: ["0", 0mm, 0cm, 0in, 0pt, 0px, ""], value: text } }
-    line_spacing:  { atspi: { attribute: [line-height], not_in: ["1", 100%, normal, ""], value: text } }
-    space_before:  { atspi: { attribute: [pixels-above-lines], not_in: ["0", 0mm, 0cm, 0in, 0pt, 0px, ""], value: text } }
-    space_after:   { atspi: { attribute: [pixels-below-lines], not_in: ["0", 0mm, 0cm, 0in, 0pt, 0px, ""], value: text } }
+    indent:        { of: paragraph, atspi: { attribute: [left-margin], not_in: ["0", 0mm, 0cm, 0in, 0pt, 0px, ""], value: text } }
+    first_line:    { of: paragraph, atspi: { attribute: [indent], not_in: ["0", 0mm, 0cm, 0in, 0pt, 0px, ""], value: text } }
+    right_indent:  { of: paragraph, atspi: { attribute: [right-margin], not_in: ["0", 0mm, 0cm, 0in, 0pt, 0px, ""], value: text } }
+    line_spacing:  { of: paragraph, atspi: { attribute: [line-height], not_in: ["1", 100%, normal, ""], value: text } }
+    space_before:  { of: paragraph, atspi: { attribute: [pixels-above-lines], not_in: ["0", 0mm, 0cm, 0in, 0pt, 0px, ""], value: text } }
+    space_after:   { of: paragraph, atspi: { attribute: [pixels-below-lines], not_in: ["0", 0mm, 0cm, 0in, 0pt, 0px, ""], value: text } }
   # Not generated yet (prose; the native members are the starting point):
   planned:
     select_across_elements: { uia: "container DocumentRange spanning both (verify)", atspi: "unsupported: one object only.", ax: "unsupported" }
@@ -1368,6 +1372,11 @@ projection:
   one_focus:   # several elements beside each other that all say they have the keyboard: none is shown as focused, only what holds them
     apart: 3   # siblings that claim it: two are enough. Claims in this many separate children too (shapes inside groups); two such can be a list and its row (census: Explorer)
     note: "Evince copies its view's states onto every form field, so every form field said focused; LibreOffice Impress says it of every shape on a slide."
+  query_text:   # a query that finds one of these by its name shows the words right in it too: a slide's box is asked for by its name to read it
+    in: [group, listitem]
+    roles: [paragraph, heading, text]
+    max: 20
+    note: "Asked for a box by its name, the answer was its name: the agent went on clicking to see its text (agent runs, ledger O204)."
   clip_chars: 80
 
 # ---------------------------------------------------------------------------

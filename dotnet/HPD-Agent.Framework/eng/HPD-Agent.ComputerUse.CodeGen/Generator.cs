@@ -664,6 +664,9 @@ internal sealed partial class Generator(string schemaDir, string header)
     {
         b.AppendLine("/// <summary>Per OS, the text attributes that make a canonical format (spec <c>text.formats</c>), in the order they are listed.</summary>");
         b.AppendLine("internal static class TextFormatRules\n{");
+        var paragraph = _a11y.Map("text")!.Map("formats")!.Entries().Where(e => (e.Value as YamlMappingNode)?.Str("of") is { } of && (of == "paragraph" ? true : throw new InvalidOperationException($"text.formats.{e.Key}.of: unknown '{of}'."))).Select(e => e.Key).ToList();
+        b.AppendLine("    /// <summary>The formats a paragraph has as a whole, not a run of its letters.</summary>");
+        b.Append("    public static readonly string[] OfParagraph = ").Append(Arr(paragraph)).AppendLine(";\n");
         b.AppendLine("    public static readonly TextFormatRule[] All =\n    [");
         foreach (var (k, v) in _a11y.Map("text")!.Map("formats")!.Entries())
             for (var i = 0; i < AxOs.Length; i++)

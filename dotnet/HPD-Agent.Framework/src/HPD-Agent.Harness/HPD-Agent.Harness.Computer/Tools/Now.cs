@@ -17,6 +17,9 @@ public sealed record NowView
     /// <summary>What the selected text looks like, or the text at the cursor: <c>bold, font Arial, size 12, align left</c>.</summary>
     public string? Format { get; init; }
 
+    /// <summary>The ref in <see cref="Focus"/>, and whether it is what a click only puts the cursor in: a text or a cell.</summary>
+    internal (string Ref, bool TakesCursor) On { get; init; }
+
     /// <summary>The text of a cell that has the focus, which stands in <see cref="Focus"/>.</summary>
     internal string? CellText { get; init; }
 
@@ -44,6 +47,7 @@ internal static class NowReader
             : now.CellText is { Length: > 0 } held && held != view.Name ? $" = \"{ComputerObserver.Clip(held)}\"" : "";
         return now with
         {
+            On = (view.Ref, Holds(node)),
             Focus = $"{view.Ref} {view.Role}{(view.Name is { } name ? $" \"{ComputerObserver.Clip(name)}\"" : "")}{(states.Count > 0 ? $" [{string.Join(", ", states)}]" : "")}{value}",
             Selected = now.Selected ?? Items(node, whole, refs),
         };

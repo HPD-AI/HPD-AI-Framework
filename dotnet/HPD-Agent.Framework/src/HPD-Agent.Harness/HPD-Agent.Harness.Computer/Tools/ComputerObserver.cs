@@ -282,6 +282,10 @@ internal static class ComputerObserver
         {
             if (!inScope[i] || !Matches(nodes[i], request)) continue;
             for (int? a = i; a is { } ai && ai >= 0 && ai < nodes.Count && inScope[ai] && !keep[ai]; a = nodes[ai].Parent) keep[ai] = true;
+            if (request.Interactive || !ProjectionRules.QueryTextIn.Contains(nodes[i].Role.Role)) continue;
+            var words = 0;
+            for (var k = i + 1; k < nodes.Count && nodes[k].Depth > nodes[i].Depth && words < ProjectionRules.QueryTextMax; k++)
+                if (inScope[k] && nodes[k].Parent == i && ProjectionRules.QueryTextRoles.Contains(nodes[k].Role.Role)) { keep[k] = true; words++; }
         }
         return (keep, depthCut);
     }

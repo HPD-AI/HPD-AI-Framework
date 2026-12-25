@@ -24,7 +24,7 @@ internal static class Saves
     {
         ActKeys => chord is not null && SaveRules.Chords.Any(c => c.Key == chord.Key && Same(os, c, chord)),
         ActMenu menu => Says(menu.Path[^1]),
-        ActPress or ActConfirm or ActSelect => Says(label),
+        ActPress or ActClick or ActConfirm or ActSelect => Says(label),
         _ => false,
     };
 

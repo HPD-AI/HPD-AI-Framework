@@ -282,7 +282,7 @@ internal class RemoteAccessibilityBackend(RemoteDesktop d, AccessibilityPlatform
             var length = x.Int();
             var route = x.NStr();
             Rect? bounds = x.Bool() ? x.Rect() : null;
-            var pieces = x.Bool() ? x.List(p => new TextPiece(p.Int(), p.Int(), p.Str(), p.Bool() ? p.Rect() : null, p.Bool() ? p.List(f => f.Str()) : null)) : null;
+            var pieces = x.Bool() ? x.List(p => new TextPiece(p.Int(), p.Int(), p.Str(), p.Bool() ? p.Rect() : null, p.Bool() ? p.List(f => f.Str()) : null) { ParagraphUnknown = p.Bool() }) : null;
             return new TextAnswer(text, start, length, route, bounds) { Pieces = pieces };
         }) ?? Evidence<TextAnswer>.Unknown(NoAnswer);
     }

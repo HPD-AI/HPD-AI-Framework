@@ -41,6 +41,15 @@ public class ListMarkTests
     }
 
     [Fact]
+    public void What_an_app_did_not_say_of_the_paragraph_is_no_change()
+    {
+        TextPiece[] editing = [new(0, 2, "ab", Format: ["size 70"]) { ParagraphUnknown = true }], after = [new(0, 2, "ab", Format: ["size 60", "align center"])];
+        TextFormats.Changes(editing, after).Should().Equal(("ab", "size 60"));
+        TextFormats.Changes(after, editing).Should().Equal(("ab", "size 70"));
+        TextFormats.Changes([editing[0] with { ParagraphUnknown = false }], after).Should().Equal(("ab", "size 60, align center"));
+    }
+
+    [Fact]
     public void Where_a_line_starts_compares_lines_but_is_no_change_of_formatting()
     {
         string[] bullet = [TextFormats.ListMark(1), "size 32", TextFormats.FromLeft(40)], plain = ["size 32", TextFormats.FromLeft(10)];

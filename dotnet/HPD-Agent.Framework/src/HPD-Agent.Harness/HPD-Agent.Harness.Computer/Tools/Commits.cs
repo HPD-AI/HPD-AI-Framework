@@ -13,7 +13,7 @@ internal static class Commits
 {
     /// <summary>Ends the edit a set_value started and proves whether the value held. <paramref name="set"/> is the set_value's own outcome.</summary>
     public static async Task<Outcome> AfterSetValueAsync(IAccessibilityBackend a11y, IInputBackend? input, LiveElement field, string requested, Outcome set,
-        string? app, Effect allowed, Deadline deadline, CancellationToken ct)
+        string? app, Effect allowed, Deadline deadline, CancellationToken ct, bool again = false)
     {
         // Nothing sent (already so, or refused): there is no edit to end.
         if (set.Delivery == Delivery.NotDelivered || set.Effect != ActionEffect.Confirmed) return set;
@@ -67,16 +67,20 @@ internal static class Commits
         if (used == KeyInfo.Token(Key.Tab) && now.Value!.Contains('\t', StringComparison.Ordinal) && !requested.Contains('\t', StringComparison.Ordinal))
         {
             // Tab was text here, and may have replaced what was set.
-            var again = await a11y.PerformAsync(field, new AccessibleActionRequest(AccessibleAction.SetValue, requested), deadline, CancellationToken.None).ConfigureAwait(false);
-            if (again.Effect == ActionEffect.Confirmed) return Unproven(set, "the field takes a tab as text, so there is no key that ends its edit; the value was set once more");
+            var back = await a11y.PerformAsync(field, new AccessibleActionRequest(AccessibleAction.SetValue, requested), deadline, CancellationToken.None).ConfigureAwait(false);
+            if (back.Effect == ActionEffect.Confirmed) return Unproven(set, "the field takes a tab as text, so there is no key that ends its edit; the value was set once more");
         }
-        return Same(now.Value!, requested)
-            ? set with { Route = route, Committed = CommitState.Committed, Evidence = [.. set.Evidence, new("commit_readback", $"the value held after {used}")] }
-            : set with
+        if (Kept(now.Value!, requested))
+            return set with { Route = route, Committed = CommitState.Committed, Evidence = [.. set.Evidence, new("commit_readback", Same(now.Value!, requested) ? $"the value held after {used}" : $"after {used} the field shows it as \"{now.Value}\"")] };
+        // An app still filling its fields for a new selection writes over what was set: the second time it is done with that.
+        if (!again && await a11y.PerformAsync(field, new AccessibleActionRequest(AccessibleAction.SetValue, requested), deadline, CancellationToken.None).ConfigureAwait(false) is { Effect: ActionEffect.Confirmed } once
+            && once.Delivery != Delivery.NotDelivered)
+            return await AfterSetValueAsync(a11y, input, field, requested, once, app, allowed, deadline, ct, again: true).ConfigureAwait(false);
+        return set with
             {
-                Route = route, Committed = CommitState.NotCommitted,
+                Route = route, Committed = CommitState.NotCommitted, Effect = ActionEffect.SuspectedNoop,
                 Evidence = [.. set.Evidence, new("commit_readback", $"after {used} the field shows \"{TextUnits.Slice(now.Value!, 0, 200)}\"")],
-                Hint = $"The app did not keep the value: after {used} the field shows something else. Read it, then type the value or pick it from the field's own list.",
+                Hint = $"The app did not keep the value: after {used} the field shows \"{TextUnits.Slice(now.Value!, 0, 200)}\". Type the value or pick it from the field's own list.",
             };
     }
 
@@ -103,7 +107,7 @@ internal static class Commits
         var route = $"{set.Route}+commit:{typed}";
         return !now.IsKnown ? Unproven(set with { Route = route }, $"the text could not be read after {typed} ({now.Reason})")
             : Same(now.Value!, requested) ? set with { Route = route, Committed = CommitState.Committed, Evidence = [.. set.Evidence, new("commit_readback", $"the app took {typed} as an edit and the text is as set")] }
-            : set with { Route = route, Committed = CommitState.NotCommitted, Evidence = [.. set.Evidence, new("commit_readback", $"after {typed} the field shows \"{TextUnits.Slice(now.Value!, 0, 200)}\"")], Hint = "The text is not as it was set. Read it and correct it by typing." };
+            : set with { Route = route, Committed = CommitState.NotCommitted, Effect = ActionEffect.Partial, Evidence = [.. set.Evidence, new("commit_readback", $"after {typed} the field shows \"{TextUnits.Slice(now.Value!, 0, 200)}\"")], Hint = "The text is not as it was set. Read it and correct it by typing." };
     }
 
     private static async Task<bool> HasKeyboardAsync(IAccessibilityBackend a11y, IInputBackend input, ElementIdentity id, Deadline deadline, CancellationToken ct)
@@ -119,7 +123,7 @@ internal static class Commits
         var live = await a11y.ResolveAsync(field, deadline, ct).ConfigureAwait(false);
         if (!live.IsKnown) return null;
         var now = await ValueAsync(a11y, live.Value!, deadline, ct).ConfigureAwait(false);
-        return now.IsKnown ? Same(now.Value!, expected) ? CommitState.Committed : CommitState.NotCommitted : null;
+        return now.IsKnown ? Kept(now.Value!, expected) ? CommitState.Committed : CommitState.NotCommitted : null;
     }
 
     /// <summary>
@@ -167,4 +171,24 @@ internal static class Commits
         double.TryParse(actual, NumberStyles.Float, CultureInfo.InvariantCulture, out var a) && double.TryParse(wanted, NumberStyles.Float, CultureInfo.InvariantCulture, out var w)
             ? Math.Abs(a - w) < 1e-9
             : actual == wanted;
+
+    /// <summary>The value as the field writes it: with its unit or another sign for the one given, or rounded to the decimals it shows.</summary>
+    internal static bool Kept(string shown, string wanted)
+    {
+        if (Same(shown, wanted)) return true;
+        if (Measure(shown) is not { } s || Measure(wanted) is not { } w) return false;
+        if (w.Unit.Length > 0 && s.Unit != w.Unit) return false;
+        var rounded = Math.Abs(s.Number - w.Number) <= 0.5 * Math.Pow(10, -s.Decimals) + 1e-9;
+        return rounded && (s.Number != 0 || w.Number == 0); // 0 for 0.4 is as well a field that went back to nothing
+    }
+
+    private static (double Number, int Decimals, string Unit)? Measure(string value)
+    {
+        var text = value.Trim();
+        var end = text.AsSpan().IndexOfAnyExcept("+-.0123456789") is var i and >= 0 ? i : text.Length;
+        if (!double.TryParse(text.AsSpan(0, end), NumberStyles.Float, CultureInfo.InvariantCulture, out var number)) return null;
+        var unit = text[end..].Trim().ToLowerInvariant().Replace("''", "\"", StringComparison.Ordinal).Replace('″', '"').Replace('”', '"').Replace('′', '\'').Replace('’', '\'');
+        if (unit.Any(char.IsDigit)) return null; // a date, a time, a sentence
+        return (number, text.AsSpan(0, end).IndexOf('.') is var dot and >= 0 ? end - dot - 1 : 0, unit);
+    }
 }

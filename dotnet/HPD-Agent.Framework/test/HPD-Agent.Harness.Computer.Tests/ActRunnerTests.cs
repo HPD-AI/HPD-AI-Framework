@@ -875,6 +875,48 @@ public sealed class ActRunnerTests
         result.Steps[0].Warning.Should().StartWith("Nothing that can be read changed");
     }
 
+    [Theory]
+    [InlineData("14 pt", "14", true)]
+    [InlineData("0.54″", "0.54\"", true)]
+    [InlineData("0.38″", "0.375\"", true)]
+    [InlineData("50%", "50", true)]
+    [InlineData("70 pt", "60 pt", false)]
+    [InlineData("14 mm", "14 pt", false)]
+    [InlineData("0", "0.4", false)]
+    [InlineData("C059", "Times New Roman", false)]
+    [InlineData("14 May 2026", "14", false)]
+    [InlineData("", "14", false)]
+    public void A_field_writes_a_value_its_own_way(string shown, string wanted, bool kept) => Commits.Kept(shown, wanted).Should().Be(kept);
+
+    [Theory]
+    [InlineData(1, true)] // the app was still filling its fields
+    [InlineData(int.MaxValue, false)]
+    public async Task A_value_the_app_wrote_over_is_set_once_more_and_never_called_confirmed_when_it_is_gone(int times, bool holds)
+    {
+        var (desk, host) = await StartAsync();
+        desk.OnKey = key => { if (key == "tab" && times-- > 0) desk.Values["n3"] = "70 pt"; };
+        var result = await Run(host, null, "w1", new ActSetValue { Target = "e3", Value = "60 pt" });
+        (result.Ok, result.Steps[0].Effect, result.Steps[0].Committed).Should().Be(holds ? (true, "confirmed", "committed") : (false, "suspected_noop", "not_committed"));
+        if (!holds) result.Steps[0].Error!.Message.Should().Contain("70 pt");
+    }
+
+    [Fact]
+    public async Task A_cursor_that_moved_is_something_that_changed()
+    {
+        var (desk, host) = await StartAsync();
+        desk.Carets = [4];
+        desk.Values["n3"] = "Dear Anna";
+        desk.Focus = desk.Nodes[2];
+        await Run(host, null, "w1", new ActKeys { Keys = "end" });
+
+        desk.OnKey = key => { if (key == "home") desk.Carets.Add(0); };
+        var moved = await Run(host, null, "w1", new ActKeys { Keys = "home" });
+        (moved.Now!.Cursor, moved.Steps[0].Effect, moved.Steps[0].Warning).Should().Be(("\"|Dear Anna\"", "change_seen", null));
+
+        var again = await Run(host, null, "w1", new ActKeys { Keys = "home" });
+        again.Steps[0].Effect.Should().Be("unverifiable", "the cursor was there already");
+    }
+
     [Fact]
     public async Task What_has_the_keyboard_is_asked_once_for_the_first_step_unless_something_was_heard()
     {

@@ -150,6 +150,10 @@ internal sealed partial class Generator
         b.AppendLine("    /// <summary>How far a label may be, in heights of the field.</summary>");
         b.Append("    public const int NearLabelAboveHeights = ").Append(Num(near, "above_heights", "near_label")).Append(", NearLabelBesideHeights = ").Append(Num(near, "beside_heights", "near_label")).AppendLine(";");
         b.Append("    public const int NearLabelMaxTextChars = ").Append(Num(near, "max_text_chars", "near_label")).AppendLine(";\n");
+        var words = p.Map("query_text") ?? throw new InvalidOperationException("projection.query_text is required");
+        b.AppendLine("    /// <summary>What a query finds in these roles is shown with the words right in it, in these, at most so many.</summary>");
+        b.Append("    public static readonly Role[] QueryTextIn = ").Append(Roles(words.Get("in"), "query_text.in")).Append(", QueryTextRoles = ").Append(Roles(words.Get("roles"), "query_text.roles")).AppendLine(";");
+        b.Append("    public const int QueryTextMax = ").Append(Num(words, "max", "query_text")).AppendLine(";\n");
         b.Append("    public const int ClipChars = ").Append(p.Str("clip_chars") ?? throw new InvalidOperationException("projection.clip_chars is required")).AppendLine(";\n}");
         return b.ToString();
     }

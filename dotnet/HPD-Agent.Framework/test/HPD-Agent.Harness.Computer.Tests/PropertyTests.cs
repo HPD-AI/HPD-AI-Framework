@@ -98,4 +98,11 @@ public class PropertyTests
         UiaProperties.UnresolvedProperties.Should().BeEmpty();
         UiaProperties.UnresolvedPatterns.Should().BeEmpty();
     }
+
+    [Theory]
+    [InlineData(0, true)]
+    [InlineData(-0.5, true)]
+    [InlineData(6.89984963091613E-310, false)] // memory the app never wrote
+    [InlineData(double.NaN, false)]
+    public void A_number_the_app_never_wrote_is_none(double value, bool number) => PropertyFormat.IsNumber(value).Should().Be(number);
 }

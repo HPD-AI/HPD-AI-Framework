@@ -34,6 +34,8 @@ public static class TextFormats
 
     private const string FromLeftToken = "text_from_left";
 
+    private static string Kind(string format) => format.IndexOf(' ', StringComparison.Ordinal) is var i and > 0 ? format[..i] : format;
+
     private static bool Holds(TextFormatRule rule, string value)
     {
         if (rule.In.Contains(value, StringComparer.OrdinalIgnoreCase)) return true;
@@ -61,7 +63,6 @@ public static class TextFormats
     {
         ArgumentNullException.ThrowIfNull(of);
         ArgumentNullException.ThrowIfNull(from);
-        static string Kind(string f) => f.IndexOf(' ', StringComparison.Ordinal) is var i and > 0 ? f[..i] : f;
         var kinds = of.Select(Kind).ToHashSet(StringComparer.Ordinal);
         return string.Join(", ", of.Except(from).Concat(from.Where(f => !kinds.Contains(Kind(f))).Select(f => "not " + Kind(f))));
     }
@@ -70,7 +71,6 @@ public static class TextFormats
     public static string Common(IReadOnlyList<IReadOnlyList<string>> of)
     {
         ArgumentNullException.ThrowIfNull(of);
-        static string Kind(string f) => f.IndexOf(' ', StringComparison.Ordinal) is var i and > 0 ? f[..i] : f;
         var all = of.SelectMany(f => f).Distinct(StringComparer.Ordinal).ToList();
         var shared = all.Where(f => of.All(o => o.Contains(f))).ToList();
         return string.Join(", ", shared.Concat(all.Except(shared).Select(f => "mixed " + Kind(f)).Distinct(StringComparer.Ordinal)));
@@ -86,6 +86,8 @@ public static class TextFormats
         ArgumentNullException.ThrowIfNull(after);
         var changes = new List<(string Text, string Change)>();
         if (string.Concat(before.Select(p => p.Text)) != string.Concat(after.Select(p => p.Text))) return changes;
+        // What only one of the readings says is no change.
+        var half = before.Concat(after).Any(p => p.ParagraphUnknown);
         for (int a = 0, b = 0, at = before.Count > 0 ? before[0].Start : 0; a < before.Count && b < after.Count;)
         {
             int endA = before[a].Start + before[a].Length, endB = after[b].Start + after[b].Length, end = Math.Min(endA, endB);
@@ -104,7 +106,7 @@ public static class TextFormats
         return changes.Where(c => c.Change.Length > 0).ToList();
 
         // Pixels change with the zoom too, which an opening side panel is enough for.
-        static IReadOnlyList<string> Kept(TextPiece piece) => [.. (piece.Format ?? []).Where(f => !f.StartsWith(FromLeftToken + " ", StringComparison.Ordinal))];
+        IReadOnlyList<string> Kept(TextPiece piece) => [.. (piece.Format ?? []).Where(f => Kind(f) is var kind && kind != FromLeftToken && (!half || !TextFormatRules.OfParagraph.Contains(kind)))];
     }
 }
 

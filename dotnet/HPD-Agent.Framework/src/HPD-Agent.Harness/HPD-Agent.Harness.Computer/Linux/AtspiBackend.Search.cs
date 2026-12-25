@@ -187,6 +187,7 @@ public sealed partial class AtspiBackend
                 // A Qt tab bar's current tab says FOCUSED whatever holds the keyboard, and so does a sheet whose cell is being
                 // edited: anything else goes first.
                 var role = await AtspiCall.Run(a.GetRoleAsync, d, ct).ConfigureAwait(false);
+                if (role.IsKnown && AtspiNumbers.RoleName(role.Value) == "PARAGRAPH" && !await IsEditedAsync(b, p, d, ct).ConfigureAwait(false)) continue;
                 if (!states.Value.Contains("MANAGES_DESCENDANTS") && (!role.IsKnown || AtspiNumbers.RoleName(role.Value) != "PAGE_TAB")) return (b, p);
                 otherwise ??= (b, p);
             }
@@ -207,25 +208,33 @@ public sealed partial class AtspiBackend
         public Task<Evidence<uint[]>>? Reading { get; set; }
     }
 
+    /// <summary>Whether a paragraph has the cursor. One whose cursor cannot be read is taken to: only -1 says that it has none.</summary>
+    private async Task<bool> IsEditedAsync(string bus, ObjectPath path, Deadline d, CancellationToken ct) =>
+        await AtspiCall.Run(new Text(_a11y, bus, path).GetCaretOffsetAsync, d, ct).ConfigureAwait(false) is not { IsKnown: true, Value: < 0 };
+
     /// <summary>
     /// The object around a paragraph whose editing ended: LibreOffice's slides leave FOCUSED on every paragraph that was edited,
-    /// but only the one being edited has a cursor. The object around it, a table or a box, is selected then and has the keyboard.
+    /// but only the one being edited has a cursor. The object around it, a table or a box, is selected then and has the keyboard;
+    /// with none selected the document has it.
     /// </summary>
     private async Task<ObservedNode> EditedAsync(ObservedNode node, Deadline d, CancellationToken ct)
     {
         const int Around = 4;
         if (node.NativeRole != "PARAGRAPH" || !TrySplit(node.Identity.NativeId, out var bus, out var path)) return node;
-        if (await AtspiCall.Run(new Text(_a11y, bus, path).GetCaretOffsetAsync, d, ct).ConfigureAwait(false) is not { IsKnown: true, Value: < 0 }) return node;
+        if (await IsEditedAsync(bus, path, d, ct).ConfigureAwait(false)) return node;
+        ObjectPath? document = null;
         for (var i = 0; i < Around; i++)
         {
             var parent = await AtspiCall.Run(new Accessible(_a11y, bus, path).GetParentAsync, d, ct).ConfigureAwait(false);
             if (!parent.IsKnown || IsNull(parent.Value)) break;
             path = parent.Value.Item2;
             var states = (await AtspiCall.Run(new Accessible(_a11y, bus, path).GetStateAsync, d, ct).ConfigureAwait(false)).Map(AtspiStates.Of);
-            if (states.IsKnown && states.Value.Contains("SELECTED"))
+            if (!states.IsKnown) break;
+            if (states.Value.Contains("SELECTED"))
                 return await NodeAsync(node.Identity.Window, bus, path, null, "", null, d, ct).ConfigureAwait(false) ?? node;
+            if (document is null && states.Value.Contains("FOCUSED")) document = path;
         }
-        return node;
+        return document is { } around ? await NodeAsync(node.Identity.Window, bus, around, null, "", null, d, ct).ConfigureAwait(false) ?? node : node;
     }
 
     /// <summary>The element as a node in its window, when it still reports FOCUSED.</summary>

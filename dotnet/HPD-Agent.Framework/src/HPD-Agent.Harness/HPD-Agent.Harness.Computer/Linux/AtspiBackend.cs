@@ -440,7 +440,6 @@ public sealed partial class AtspiBackend : IAccessibilityBackend, IAccessibility
             if (source.Members.Any(m => !HandledMembers.Contains(m)))
                 return Evidence<string>.Unknown($"source {string.Join("+", source.Members)} not handled by the AT-SPI backend");
             var value = new AtspiValue(_a11y, f.Bus, f.Path);
-            async Task<Evidence<string>> Number(Func<Task<double>> get) => (await AtspiCall.Run(get, d, ct).ConfigureAwait(false)).Map(PropertyFormat.Number);
             switch (source.Members[0])
             {
                 case "Accessible.Name":
@@ -472,7 +471,7 @@ public sealed partial class AtspiBackend : IAccessibilityBackend, IAccessibility
                     if (f.NativeRole == "COMBO_BOX" && read is { IsKnown: true, Value: { Length: > 0 } raw } && WithoutEmbeddedObjects(raw).Length == 0) return Evidence<string>.Absent("only embedded children");
                     return read.Map(WithoutEmbeddedObjects);
                 }
-                case "Value.CurrentValue": return await Number(value.GetCurrentValueAsync).ConfigureAwait(false);
+                case "Value.CurrentValue": return (await NumberOfAsync(f, d, ct).ConfigureAwait(false)).Map(PropertyFormat.Number);
                 case "Value.MinimumValue":
                 {
                     var lo = await AtspiCall.Run(value.GetMinimumValueAsync, d, ct).ConfigureAwait(false);
@@ -489,6 +488,10 @@ public sealed partial class AtspiBackend : IAccessibilityBackend, IAccessibility
                 default: return Evidence<string>.Unknown($"{source.Members[0]} not handled");
             }
         });
+
+    private async Task<Evidence<double>> NumberOfAsync(AtspiNodeFacts f, Deadline d, CancellationToken ct) =>
+        await AtspiCall.Run(new AtspiValue(_a11y, f.Bus, f.Path).GetCurrentValueAsync, d, ct).ConfigureAwait(false) is var said && said.IsKnown && !PropertyFormat.IsNumber(said.Value)
+            ? Evidence<double>.Absent("the app wrote no number") : said;
 
     /// <summary>
     /// Raw native facts kept for diagnostics, conformance recording and the presentation's rules. A fact that could not be
@@ -948,7 +951,7 @@ public sealed partial class AtspiBackend : IAccessibilityBackend, IAccessibility
         if (stand is not null) states = await stand.ApplyAsync(_places, states, d, ct).ConfigureAwait(false);
         var secure = states.MayBeSecure;
         var number = f.Implements("Value")
-            ? await AtspiCall.Run(new AtspiValue(_a11y, f.Bus, f.Path).GetCurrentValueAsync, d, ct).ConfigureAwait(false)
+            ? await NumberOfAsync(f, d, ct).ConfigureAwait(false)
             : Evidence<double>.Absent("no Value interface");
         var text = Evidence<string>.Unknown("not read");
         if (proof == ReadbackProof.ValueEquals && !secure && f.Implements("Text"))

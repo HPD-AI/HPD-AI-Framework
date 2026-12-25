@@ -237,6 +237,7 @@ public sealed class RemoteDesktopServer
                         if (p.Bounds is { } at) o2.Rect(at);
                         o2.Bool(p.Format is not null);
                         if (p.Format is { } format) o2.List(format, (o3, f) => o3.Str(f));
+                        o2.Bool(p.ParagraphUnknown);
                     });
                 });
                 break;

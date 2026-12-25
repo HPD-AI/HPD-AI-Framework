@@ -117,6 +117,13 @@ public sealed class SavesTests : IDisposable
         LinuxDocuments.Roots(mounts.Replace("35 30 0:6 / /data ro", "35 30 0:6 / /root rw"), "/root").In.Should().Equal("/root", "/root/my work", "/tmp");
     }
 
+    [Fact]
+    public void A_click_on_the_save_button_saves_like_a_press_of_it()
+    {
+        Saves.IsSave("linux", new ActClick { Target = "e1" }, null, "Save").Should().BeTrue();
+        Saves.IsSave("linux", new ActClick { Target = "e1" }, null, "Cancel").Should().BeFalse();
+    }
+
     [Theory]
     [InlineData("*Untitled 1 - Mousepad", true)]
     [InlineData("probe-notes.txt *", true)]
