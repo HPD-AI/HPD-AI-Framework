@@ -98,9 +98,11 @@ public sealed class MediaSessionJitterBufferTests(ITestOutputHelper output)
     public async Task Pcmu_FirstFrameAfterTheRemoteStreamRestartsIsADiscontinuity()
     {
         var received = new CollectingFrameSink();
+        RecordingPath? arrivals = null;
         await using PlainRtpPair pair = await PlainRtpPair.StartAsync(
             RtpAudioCodec.Pcmu(),
-            answerer: options => PlainRtpPair.With(options, jitterBuffer: new RtpJitterBufferOptions(), inboundSink: received));
+            answerer: options => PlainRtpPair.With(options, jitterBuffer: LongBuffer, inboundSink: received),
+            wrapAnswererPath: path => arrivals = new RecordingPath(path));
 
         await Tone.StreamAsync(pair.Offerer.OutboundAudio!, 1000, 20);
 
@@ -113,15 +115,17 @@ public sealed class MediaSessionJitterBufferTests(ITestOutputHelper output)
         var frames = received.Snapshot().Frames;
         Assert.Equal(AudioFrameFlags.None, frames[0].Flags & AudioFrameFlags.Discontinuity);
         Assert.Equal(AudioFrameFlags.Discontinuity, frames[before].Flags & AudioFrameFlags.Discontinuity);
-        Assert.Equal(1, frames.Count(frame => (frame.Flags & AudioFrameFlags.Discontinuity) != 0));
+        Assert.InRange(frames.Count(frame => (frame.Flags & AudioFrameFlags.Discontinuity) != 0), 1, GapsIn(arrivals!));
     }
 
     [Fact]
     public async Task InboundAudio_CopiesTheDiscontinuityFlagIntoTheReaderFrames()
     {
+        RecordingPath? arrivals = null;
         await using PlainRtpPair pair = await PlainRtpPair.StartAsync(
             RtpAudioCodec.Pcmu(),
-            answerer: options => PlainRtpPair.With(options, jitterBuffer: new RtpJitterBufferOptions()));
+            answerer: options => PlainRtpPair.With(options, jitterBuffer: LongBuffer),
+            wrapAnswererPath: path => arrivals = new RecordingPath(path));
         IAudioSource inbound = pair.Answerer.InboundAudio!;
         var flags = new List<AudioFrameFlags>();
         using var reading = new CancellationTokenSource();
@@ -157,7 +161,7 @@ public sealed class MediaSessionJitterBufferTests(ITestOutputHelper output)
 
         lock (flags)
         {
-            Assert.Equal(1, flags.Count(flag => (flag & AudioFrameFlags.Discontinuity) != 0));
+            Assert.InRange(flags.Count(flag => (flag & AudioFrameFlags.Discontinuity) != 0), 1, GapsIn(arrivals!));
         }
     }
 
@@ -205,6 +209,19 @@ public sealed class MediaSessionJitterBufferTests(ITestOutputHelper output)
         return at.Zip(at.Skip(1), Stopwatch.GetElapsedTime)
             .Where(static gap => gap > TimeSpan.FromMilliseconds(100))
             .Aggregate(TimeSpan.Zero, static (sum, gap) => sum + gap);
+    }
+
+    // Real time: with the default maximum delay of 200 ms a machine that stalls makes the buffer jump ahead, which has its own tests.
+    private static RtpJitterBufferOptions LongBuffer => new() { MaxDelay = TimeSpan.FromSeconds(1) };
+
+    /// <summary>
+    /// The times the 20 ms packets stopped coming: the pause the test makes, and any the machine adds. Playout may start again
+    /// after each, and says so once.
+    /// </summary>
+    private static int GapsIn(RecordingPath arrivals)
+    {
+        long[] at = [.. arrivals.Rtp().Select(static packet => packet.Ticks)];
+        return at.Zip(at.Skip(1), Stopwatch.GetElapsedTime).Count(static gap => gap > TimeSpan.FromMilliseconds(100));
     }
 
     private static int LongestRun(ReadOnlySpan<short> samples, int threshold)
