@@ -455,7 +455,7 @@ public sealed class KeyFrameTests
         sender.SetObserver(new BlockingObserver(observer, gate));
 
         kit.Process(Compound(Wire.Pli(Wire.PeerSsrc, sender.Ssrc)));
-        await Task.Delay(50);                                   // the observer is entered and blocked on its first call
+        await RequestsAsync(observer, 1);                       // the observer is entered and blocked on its first call
         kit.Time.Advance(TimeSpan.FromSeconds(1));
         kit.Process(Compound(Wire.Pli(Wire.PeerSsrc, sender.Ssrc)));
         kit.Process(Compound(FirOf(sender.Ssrc, 3)));

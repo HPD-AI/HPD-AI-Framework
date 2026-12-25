@@ -80,7 +80,7 @@ public sealed class SimulatedDropTests(ITestOutputHelper output)
         simulation.Losses.Count(loss => loss.Ssrc == CongestionSimulation.AudioSsrc && loss.At >= from && loss.At < to);
 
     /// <summary>A camera that comes on 3 s after the call connected: the start probes wait for it, and find the path within its first second.</summary>
-    [Fact]
+    [LibVpxFact]
     public void ACameraThatStartsLate_IsProbedWhenItStarts_NotBefore()
     {
         using var call = new SimulatedCall(1, options =>
