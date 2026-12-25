@@ -79,6 +79,13 @@ internal static class WebCheck
             var top = await app.SaidAsync();
             app.Check(up.Ok && (top is "log at 0" or "log at 1"), "scrolling a region back up", $"{top}; {AppCheck.Show(up)}");
             await app.UseAsync("scrolling to a button far below and pressing it", "end", new ActScrollIntoView { Find = AppCheck.Find("button", "At the end") }, new ActPress { Find = AppCheck.Find("button", "At the end") });
+            // A browser's own field, beside the page: a key that ends the edit there could open a suggestion.
+            if (!safari)
+            {
+                var bar = await app.Act(new ActSetValue { Find = firefox ? AppCheck.Find("combobox", "Search with Google or enter address") : AppCheck.Find("textbox", "Address and search bar"), Value = "hpd" });
+                Console.WriteLine($"  (address bar: {AppCheck.Show(bar)} {bar.Steps.FirstOrDefault()?.Route} {bar.Steps.FirstOrDefault()?.Committed})");
+                app.Check(bar.Steps.FirstOrDefault() is { } step && step.Route?.Contains("+commit", StringComparison.Ordinal) != true && step.Committed is (null or "unproven"), "no key ends an edit in the address bar", AppCheck.Show(bar));
+            }
             if (app.Failed is not null) { Console.WriteLine(await app.OutlineAsync()); await NativeAsync(a11y); }
             return app.Failed;
         }

@@ -265,10 +265,10 @@ internal sealed partial class Generator
         b.AppendLine("/// <summary>How set_value ends an edit and proves the app took the value (physical-vocabulary.yaml <c>commit</c>).</summary>");
         b.AppendLine("public static partial class CommitRules\n{");
         b.Append("    public const int SettleMs = ").Append(Int(commit, "settle_ms")).AppendLine(";\n");
-        b.AppendLine("    /// <summary>A field under one of these roles is web content: no gesture is sent there.</summary>");
+        b.AppendLine("    /// <summary>A field under one of these roles gets no gesture (a key can accept a suggestion there).</summary>");
         b.Append("    public static readonly Role[] NoGestureInside = [").Append(string.Join(", ", commit.List("no_gesture_inside").Select(Role))).AppendLine("];\n");
-        b.AppendLine("    /// <summary>Apps whose own fields get no gesture (a key can accept a suggestion there), matched against the window's app name.</summary>");
-        b.Append("    public static readonly string[] BrowserApps = ").Append(Arr(commit.List("browser_apps"))).AppendLine(";\n");
+        b.AppendLine("    /// <summary>With one of these anywhere in its window, a field gets no gesture either: a page's field, or a browser's address bar beside it.</summary>");
+        b.Append("    public static readonly Role[] NoGestureBeside = [").Append(string.Join(", ", commit.List("no_gesture_beside").Select(Role))).AppendLine("];\n");
         var nudge = commit.Map("nudge") ?? throw new InvalidOperationException("physical-vocabulary.yaml needs commit.nudge");
         b.AppendLine("    /// <summary>Keys that type and take back, after a set_value the app's own editing did not hear of.</summary>");
         b.Append("    public static readonly Key[] Nudge = [").Append(string.Join(", ", nudge.List("keys").Select(k => keys.TryGetValue(k, out var member) ? "Key." + member : throw new InvalidOperationException($"commit: '{k}' is not a key")))).AppendLine("];\n");

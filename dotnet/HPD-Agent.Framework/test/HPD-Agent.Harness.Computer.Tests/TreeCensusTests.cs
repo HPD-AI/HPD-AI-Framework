@@ -56,6 +56,26 @@ public sealed class TreeCensusTests(ITestOutputHelper output)
         }
     }
 
+    /// <summary>What tells a browser is the page in its window, not its name: of the captured apps only the browsers have one.</summary>
+    [Theory]
+    [MemberData(nameof(Captures))]
+    public void Only_a_window_with_a_web_page_keeps_its_fields_from_an_end_of_edit_key(string file)
+    {
+        var nodes = TreeCapture.Load(Path.Combine(AppContext.BaseDirectory, "Fixtures", "Trees", file)).Tree.Nodes.Select(Today).ToList();
+        var browser = file.Contains("chromium", StringComparison.Ordinal) || file.Contains("gecko", StringComparison.Ordinal) || file.Contains("webkit", StringComparison.Ordinal);
+        Commits.ByWebPage(nodes, 0).Should().Be(browser);
+
+        // The Windows captures are older than the rule for their page: the role is told again from the facts saved with it.
+        static ObservedNode Today(ObservedNode n)
+        {
+            if (n.NativeRole != "Document") return n;
+            var facts = new FakeFacts(n.NativeRole).With([.. n.NativeDetail["patterns"]]);
+            foreach (var (name, read) in n.NativeDetail)
+                if (name.StartsWith("property.", StringComparison.Ordinal) && read[0] == "known") facts.WithValue(name["property.".Length..], read[1]);
+            return n with { Role = RoleResolver.Resolve(AccessibilityPlatform.Uia, facts) };
+        }
+    }
+
     [Theory]
     [MemberData(nameof(Captures))]
     public async Task What_holds_a_state_is_shown_or_inside_an_omission(string file)

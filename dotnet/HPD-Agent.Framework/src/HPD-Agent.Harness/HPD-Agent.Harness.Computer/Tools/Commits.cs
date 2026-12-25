@@ -6,14 +6,14 @@ namespace HPD.Agent.ToolHarness.Computer;
 /// <summary>
 /// Whether the app took a value (physical-vocabulary.yaml <c>commit</c>). set_value ends the
 /// edit with the field's own end-of-edit gesture from the generated <see cref="CommitRules"/> and reads the value back;
-/// typed text is keystrokes and is judged later, when focus is seen to leave the field. A field in web content or a
-/// browser gets no gesture (a key there can accept a suggestion) and stays unproven.
+/// typed text is keystrokes and is judged later, when focus is seen to leave the field. A field in a window that shows
+/// a web page gets no gesture (a key there can accept a suggestion) and stays unproven.
 /// </summary>
 internal static class Commits
 {
     /// <summary>Ends the edit a set_value started and proves whether the value held. <paramref name="set"/> is the set_value's own outcome.</summary>
     public static async Task<Outcome> AfterSetValueAsync(IAccessibilityBackend a11y, IInputBackend? input, LiveElement field, string requested, Outcome set,
-        string? app, Effect allowed, Deadline deadline, CancellationToken ct, bool again = false)
+        Effect allowed, Deadline deadline, CancellationToken ct, bool again = false)
     {
         // Nothing sent (already so, or refused): there is no edit to end.
         if (set.Delivery == Delivery.NotDelivered || set.Effect != ActionEffect.Confirmed) return set;
@@ -25,10 +25,10 @@ internal static class Commits
         // A value of several lines is in a field of several lines, whether its app says so or not.
         var variant = place.Node.Role is { Role: Role.TextBox, Variant: null } && requested.Contains('\n', StringComparison.Ordinal) ? "multiline" : place.Node.Role.Variant;
         if (CommitRules.For(place.Node.Role.Role, variant) is not { } rule) return set; // a slider, a checkbox: no edit to end
-        if (place.InWebContent)
-            return Unproven(set, "the field is web content: an end-of-edit key there can accept a suggestion, so none was sent");
-        if (app is { } name && CommitRules.BrowserApps.Any(b => name.Contains(b, StringComparison.OrdinalIgnoreCase)))
-            return Unproven(set, $"a field of {name}, a browser: an end-of-edit key there can accept a suggestion, so none was sent");
+        if (place.ByWebPage)
+            return Unproven(set, "the field is in a document or in a window with a web page: an end-of-edit key there can accept a suggestion, so none was sent");
+        if (place.Stopped is { } stopped)
+            return Unproven(set, $"the window was not read to its end ({stopped}), so it can hold a web page: no end-of-edit key was sent");
         if (CommitRules.Nudges(a11y.Platform, place.Node.Role.Role, variant))
             return input is null ? Unproven(set, "no key can be sent here to have the app notice the text") : await NudgeAsync(a11y, input, field, requested, set, allowed, deadline, ct).ConfigureAwait(false);
         if (rule.Gesture.Length == 0) return Unproven(set, rule.Reason);
@@ -75,7 +75,7 @@ internal static class Commits
         // An app still filling its fields for a new selection writes over what was set: the second time it is done with that.
         if (!again && await a11y.PerformAsync(field, new AccessibleActionRequest(AccessibleAction.SetValue, requested), deadline, CancellationToken.None).ConfigureAwait(false) is { Effect: ActionEffect.Confirmed } once
             && once.Delivery != Delivery.NotDelivered)
-            return await AfterSetValueAsync(a11y, input, field, requested, once, app, allowed, deadline, ct, again: true).ConfigureAwait(false);
+            return await AfterSetValueAsync(a11y, input, field, requested, once, allowed, deadline, ct, again: true).ConfigureAwait(false);
         return set with
             {
                 Route = route, Committed = CommitState.NotCommitted, Effect = ActionEffect.SuspectedNoop,
@@ -146,9 +146,9 @@ internal static class Commits
     public static async Task<Evidence<string>> ValueAsync(IAccessibilityBackend a11y, LiveElement field, Deadline deadline, CancellationToken ct) =>
         (await a11y.ReadPropertiesAsync(field, [Property.Value], deadline, ct).ConfigureAwait(false)).TryGetValue(Property.Value, out var v) ? v : Evidence<string>.Unknown("not read");
 
-    private sealed record Place(ObservedNode Node, bool InWebContent);
+    private sealed record Place(ObservedNode Node, bool ByWebPage, string? Stopped);
 
-    /// <summary>The field in its window's walk, and whether any ancestor is web content. Null when the walk did not reach it.</summary>
+    /// <summary>The field in its window's walk, and whether a key there could reach a web page's or an address bar's suggestions. Null when the walk did not reach it.</summary>
     private static async Task<Place?> LocateAsync(IAccessibilityBackend a11y, ElementIdentity id, Deadline deadline, CancellationToken ct)
     {
         var tree = await a11y.ReadTreeAsync(id.Window, new TreeQuery(MaxNodes: ProjectionRules.WalkMaxNodes), deadline, ct).ConfigureAwait(false);
@@ -157,10 +157,15 @@ internal static class Commits
         for (var i = 0; i < tree.Nodes.Count; i++)
             if (tree.Nodes[i].Identity.Key == key) { index = i; break; }
         if (index < 0) return null;
-        var web = false;
-        for (var p = tree.Nodes[index].Parent; p is { } k && k >= 0 && k < tree.Nodes.Count; p = tree.Nodes[k].Parent)
-            if (CommitRules.NoGestureInside.Contains(tree.Nodes[k].Role.Role)) { web = true; break; }
-        return new Place(tree.Nodes[index], web);
+        return new Place(tree.Nodes[index], ByWebPage(tree.Nodes, index), !tree.Complete && tree.IncompleteReason is "max_nodes" or "deadline" ? tree.IncompleteReason : null);
+    }
+
+    internal static bool ByWebPage(IReadOnlyList<ObservedNode> nodes, int index)
+    {
+        if (nodes.Any(n => CommitRules.NoGestureBeside.Contains(n.Role.Role))) return true;
+        for (var p = nodes[index].Parent; p is { } k && k >= 0 && k < nodes.Count; p = nodes[k].Parent)
+            if (CommitRules.NoGestureInside.Contains(nodes[k].Role.Role)) return true;
+        return false;
     }
 
     private static Outcome Unproven(Outcome set, string why) =>

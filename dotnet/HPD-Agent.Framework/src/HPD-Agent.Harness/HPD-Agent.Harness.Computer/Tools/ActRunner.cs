@@ -402,7 +402,6 @@ internal static class ActRunner
         /// <summary>No step or request named the current window yet: it is the one last worked in.</summary>
         private bool _assumed;
         private ChangeFeed? _feed;
-        private readonly Dictionary<WindowId, string?> _apps = [];
         /// <summary>Typed fields whose committed waits for focus to leave them, with their result's index.</summary>
         private readonly List<(int Index, Typed Field)> _pending = [];
 
@@ -426,7 +425,6 @@ internal static class ActRunner
                 _around = (aim.Window, host.A11y.ReadTreeAsync(aim.Window, new TreeQuery(), deadline, CancellationToken.None).AsTask());
             var before = await host.A11y.ListWindowsAsync(deadline, ct).ConfigureAwait(false);
             await formats.ConfigureAwait(false);
-            foreach (var w0 in before.Windows) _apps[w0.Id] = w0.App.IsKnown ? w0.App.Value : null;
             _looked = before;
             _before = before.Windows.Select(w => w.Id).ToHashSet();
             foreach (var w0 in before.Windows) _seen[w0.Id] = w0;
@@ -869,7 +867,7 @@ internal static class ActRunner
                 outcome = outcome with { Hint = $"The element is disabled; nothing sent. The app says about it: \"{reason}\". If that rules out what was asked, stop and say so." };
             // set_value ends the edit with the field's own gesture and proves the app took the value.
             if (step is ActSetValue setValue && outcome.Committed is null)
-                outcome = await Commits.AfterSetValueAsync(host.A11y, host.Input, live!, setValue.Value, outcome, await AppAsync(id!.Window, ct).ConfigureAwait(false),
+                outcome = await Commits.AfterSetValueAsync(host.A11y, host.Input, live!, setValue.Value, outcome,
                     host.Settings.Allowed, deadline, ct).ConfigureAwait(false);
             // check and uncheck are composites: proven by "on" flipping.
             var proof = ActionReadback.For(action)?.Proof ?? ReadbackProof.StateFlips;
@@ -1944,13 +1942,6 @@ internal static class ActRunner
                         : results[index].Warning,
                 };
             }
-        }
-
-        private async Task<string?> AppAsync(WindowId window, CancellationToken ct)
-        {
-            if (_apps.TryGetValue(window, out var app)) return app;
-            foreach (var w in (await host.A11y.ListWindowsAsync(deadline, ct).ConfigureAwait(false)).Windows) _apps[w.Id] = w.App.IsKnown ? w.App.Value : null;
-            return _apps.GetValueOrDefault(window);
         }
 
         private WindowSystem System() => host.Windows?.System ?? host.A11y.Platform switch

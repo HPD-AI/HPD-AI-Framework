@@ -789,25 +789,33 @@ public sealed class ActRunnerTests
     }
 
     [Fact]
-    public async Task No_end_of_edit_key_goes_to_web_content_a_browser_or_a_value_that_needs_none()
+    public async Task No_end_of_edit_key_goes_to_a_window_with_a_web_page_or_a_value_that_needs_none()
     {
         var (desk, host) = await StartAsync(d =>
         {
-            d.Nodes.Add(Desk.Node(4, 0, 1, Role.Document, "Page"));
+            d.Nodes.Add(Desk.Node(4, 0, 1, Role.WebArea, "Page"));
             d.Nodes.Add(Desk.Node(5, 4, 2, Role.TextBox, "Search the web"));
         });
         await ComputerObserver.RunAsync(desk, host.Observed, new ObserveTree("w1"), Options, default);
 
         var web = await Run(host, null, "w1", new ActSetValue { Find = new ActQuery { Name = "Search the web" }, Value = "hpd" });
         web.Steps[0].Committed.Should().Be("unproven");
-        web.Steps[0].Evidence!.Last().Detail.Should().Contain("web content");
+        web.Steps[0].Evidence!.Last().Detail.Should().Contain("web page");
 
-        desk.App = "Google Chrome";
         var browser = await Run(host, null, "w1", new ActSetValue { Target = "e3", Value = "x" });
         browser.Steps[0].Committed.Should().Be("unproven");
-        desk.Sent.Should().BeEmpty("no key is sent to web content or a browser's own field");
+        desk.Sent.Should().BeEmpty("no key is sent to a page's field or to the address bar beside it");
 
-        desk.App = "Editor";
+        desk.Nodes[4] = Desk.Node(4, 0, 1, Role.Document, "Page");
+        (await Run(host, null, "w1", new ActSetValue { Find = new ActQuery { Name = "Search the web" }, Value = "more" })).Steps[0].Committed.Should().Be("unproven", "the field is in a document");
+        desk.App = "Archive Manager"; // a name says nothing
+        (await Run(host, null, "w1", new ActSetValue { Target = "e3", Value = "y" })).Steps[0].Committed.Should().Be("committed", "a document beside the field is no web page");
+
+        desk.Sent.Clear();
+        desk.Stopped = "max_nodes";
+        (await Run(host, null, "w1", new ActSetValue { Target = "e3", Value = "z" })).Steps[0].Committed.Should().Be("unproven", "a page can be in what was not read");
+        desk.Sent.Should().BeEmpty();
+        desk.Stopped = null;
         (await Run(host, null, "w1", new ActCheck { Target = "e4" })).Steps[0].Committed.Should().BeNull("a checkbox has no edit to end");
     }
 
@@ -1398,8 +1406,11 @@ public sealed class ActRunnerTests
                 var at = under.Select((n, i) => (n.Index, i)).ToDictionary(x => x.Index, x => x.i);
                 return new(new ObservedTree(window, [.. under.Select((n, i) => n with { Index = i, Parent = i == 0 ? null : at[n.Parent!.Value] })], true, null));
             }
-            return new(new ObservedTree(window, nodes, true, null));
+            return new(new ObservedTree(window, nodes, Stopped is null, Stopped));
         }
+
+        /// <summary>Why a window's walk ends before its end; null: it does not.</summary>
+        public string? Stopped { get; set; }
 
         public ValueTask<SearchResult> FindAsync(WindowId window, ElementSearch search, Deadline deadline, CancellationToken ct = default) =>
             ElementSearchRunner.WalkAsync(this, window, search, deadline, ct);

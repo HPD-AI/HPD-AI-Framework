@@ -691,13 +691,13 @@ commit:
     - "set_value ends the edit with the field's own end-of-edit gesture, then reads the value back after settle_ms: committed when it held, not_committed when the app put its own value back. Without a gesture, committed is unproven."
     - "A field writes a value its own way: the same number with a unit or another sign for it (14 as 14 pt, 0.5\" as 0.5″), or rounded to the decimals it shows (0.375 as 0.38), is the value kept. What the field shows is said."
     - "A value that did not hold is set once more: an app that is still filling its fields for a new selection writes over the first one (LibreOffice's size box, ledger O204). When that does not hold either, the step is not confirmed but suspected_noop, and its error says what the field shows: a value that was there for a moment is no proof."
-    - "No gesture is sent where one can do harm: inside web content (a document ancestor) or in a browser's own field, a key can open or accept a suggestion, so the value is written alone and unproven. A field whose ancestors could not all be read is not proven outside web content: unproven."
+    - "No gesture is sent where one can do harm: inside a document, or anywhere in a window that shows a web page (its fields, and a browser's own address bar beside it), a key can open or accept a suggestion, so the value is written alone and unproven. A field that is not found in its window, or whose window was not read to the end without a page being seen, is not proven to be outside of these: unproven."
     - "A gesture ladder is tried in order: an action the platform does not route is skipped; a key needs keyboard focus, which the field is given first."
     - "Typed text is keystrokes: nothing is sent after it, but for a cell's open editor when a later step acts on another cell (text.cell_editor.end_key). Its committed is decided when focus is seen to leave the field later in the batch: committed if the value held, not_committed if it changed. Otherwise unproven."
     - "A secure field is never read back: unproven."
   settle_ms: 120
   no_gesture_inside: [document]
-  browser_apps: [chrome, chromium, google-chrome, msedge, firefox, safari, brave, opera, vivaldi, arc]
+  no_gesture_beside: [webarea]   # anywhere in the field's window, a tab in the background included: what a browser is told by, and not by its name (census: Chrome, Edge, Firefox and Safari have one, no other app does; ledger O223)
   nudge:   # text set through accessibility that the app's own editing does not hear of: one net-zero edit by keys, before the first word so nothing is corrected
     platforms: [ax]
     roles: [textbox]
