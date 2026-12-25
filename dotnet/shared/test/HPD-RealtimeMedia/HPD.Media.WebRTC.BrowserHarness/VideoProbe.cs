@@ -1,5 +1,6 @@
-// The video call of the harness: it writes a numbered camera and a numbered screen and a 600 Hz tone, reads what the browser
-// sends on call.Video, call.Screen and call.Audio, and reports what it saw at /video/status.
+// The video call of the harness: it plays a 600 Hz tone, writes a numbered camera and screen when told to, reads what the
+// browser sends on call.Video, call.Screen and call.Audio, and reports every picture and every window of sound at
+// /video/status. ci/chrome-video.mjs drives it through /video/control.
 
 using System.Buffers.Binary;
 using System.Collections.Concurrent;
@@ -8,83 +9,67 @@ using HPD.Calls;
 using HPD.Calls.WebRTC;
 using HPD.Video.Primitives;
 
-/// <summary>The pictures of the harness and its pages: 20 large blocks in a row, 4 bits saying which video, 16 the frame number.</summary>
-internal static class Blocks
-{
-    public const int PageCamera = 1;
-    public const int PageScreen = 2;
-    public const int ServerCamera = 3;
-    public const int ServerScreen = 4;
-
-    public static void Write(Span<byte> luma, int width, int height, int source, int number)
-    {
-        int bits = (source << 16) | (number & 0xFFFF);
-        for (int y = 0; y < height / 4; y++)
-        {
-            for (int block = 0; block < 20; block++)
-            {
-                int from = block * width / 20;
-                luma.Slice((y * width) + from, ((block + 1) * width / 20) - from)
-                    .Fill((bits & (1 << (19 - block))) != 0 ? (byte)235 : (byte)16);
-            }
-        }
-    }
-
-    public static (int Source, int Number) Read(in VideoFrame frame)
-    {
-        ReadOnlySpan<byte> luma = frame.Y.Data.Span;
-        int width = frame.Format.Width;
-        int row = frame.Format.Height / 8 * frame.Y.Stride;
-        int bits = 0;
-        for (int block = 0; block < 20; block++)
-        {
-            bits = (bits << 1) | (luma[row + (((2 * block) + 1) * width / 40)] > 128 ? 1 : 0);
-        }
-
-        return (bits >> 16, bits & 0xFFFF);
-    }
-}
-
 /// <summary>The video calls of the harness, by call id.</summary>
 internal sealed class VideoCalls
 {
-    private readonly ConcurrentDictionary<string, VideoProbe> calls = new();
+    private readonly ConcurrentDictionary<string, TaskCompletionSource<VideoProbe>> calls = new();
 
     public Task RunAsync(WebRtcCall call, CancellationToken cancellationToken)
     {
         var probe = new VideoProbe(call);
-        calls[call.Id] = probe;
+        Entry(call.Id).TrySetResult(probe);
         return probe.RunAsync(cancellationToken);
     }
 
-    public object? Status(string id) => calls.TryGetValue(id, out VideoProbe? probe) ? probe.Status() : null;
+    /// <summary>
+    /// The call's probe. A browser's call reaches its handler once it is connected, which is after the page has its answer, so
+    /// this waits for it.
+    /// </summary>
+    public async Task<VideoProbe?> FindAsync(string id)
+    {
+        try
+        {
+            return await Entry(id).Task.WaitAsync(TimeSpan.FromSeconds(20));
+        }
+        catch (TimeoutException)
+        {
+            return null;
+        }
+    }
+
+    private TaskCompletionSource<VideoProbe> Entry(string id) => calls.GetOrAdd(id, _ => new(TaskCreationOptions.RunContinuationsAsynchronously));
 }
 
 internal sealed class VideoProbe(WebRtcCall call)
 {
+    private const int SoundRate = 48000;
+
     private readonly object gate = new();
-    private readonly Received camera = new(Blocks.PageCamera);
-    private readonly Received screen = new(Blocks.PageScreen);
+    private readonly Received camera = new(Source.PageCamera);
+    private readonly Received screen = new(Source.PageScreen);
     private readonly Heard voice = new();
-    private readonly System.Diagnostics.Stopwatch connected = new();
+    private readonly Tone tone = new();
+    private volatile bool writeCamera;
+    private volatile bool writeScreen;
     private int cameraWritten;
     private int screenWritten;
     private string? error;
+
+    private static double Now => DateTimeOffset.UtcNow.Ticks / (double)TimeSpan.TicksPerMillisecond - 62135596800000d;
 
     public async Task RunAsync(CancellationToken cancellationToken)
     {
         try
         {
             await call.WaitForConnectedAsync(cancellationToken);
-            connected.Start();
             using var ended = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
             Task[] work =
             [
                 ReadVideoAsync(call.Video, camera, ended.Token),
                 ReadVideoAsync(call.Screen, screen, ended.Token),
                 ReadAudioAsync(ended.Token),
-                WriteVideoAsync(ended.Token),
-                WriteToneAsync(ended.Token)
+                Task.Run(() => WriteVideoAsync(ended.Token), CancellationToken.None),
+                PlayToneAsync(ended.Token)
             ];
             await call.WaitForEndAsync(cancellationToken);
             await ended.CancelAsync();
@@ -99,20 +84,38 @@ internal sealed class VideoProbe(WebRtcCall call)
         }
     }
 
-    public object Status()
+    public async Task<object> ControlAsync(string command, int value)
+    {
+        switch (command)
+        {
+            case "camera": writeCamera = value != 0; break;
+            case "screen": writeScreen = value != 0; break;
+            case "pause": return new { paused = (await call.Audio.PauseAsync()).Paused };
+            case "resume": return new { resumed = call.Audio.Resume() };
+            case "clear": return new { discardedMs = (await call.Audio.ClearAsync()).Discarded.TotalMilliseconds };
+            case "underrun": tone.Stall(TimeSpan.FromMilliseconds(value)); break;
+            default: throw new ArgumentException($"Unknown command {command}.");
+        }
+
+        return new { done = command };
+    }
+
+    /// <summary>The counters, and every picture, window of sound and beep after the ones already read.</summary>
+    public object Status(int cameraSince, int screenSince, int windowSince, int beepSince)
     {
         lock (gate)
         {
             return new
             {
                 state = call.State.ToString(),
+                failure = call.Failure?.ToString(),
                 media = call.Media.ToString(),
                 error,
                 cameraWritten,
                 screenWritten,
-                camera = camera.Status(call.Video),
-                screen = screen.Status(call.Screen),
-                audio = voice.Status(call.Audio.State),
+                camera = camera.Status(call.Video, cameraSince),
+                screen = screen.Status(call.Screen, screenSince),
+                audio = voice.Status(call.Audio.State, windowSince, beepSince),
                 audioLost = call.Audio.Statistics.LostPackets,
                 roundTripMs = call.Statistics.RoundTripTime?.TotalMilliseconds,
                 bandwidth = call.PeerConnection.Transport.Bandwidth,
@@ -123,6 +126,7 @@ internal sealed class VideoProbe(WebRtcCall call)
 
     private async Task ReadVideoAsync(CallVideo video, Received received, CancellationToken cancellationToken)
     {
+        byte[] expected = new byte[Source.Width * Source.Height];
         try
         {
             await foreach (OwnedVideoFrame owned in video.ReadAsync(cancellationToken))
@@ -130,10 +134,12 @@ internal sealed class VideoProbe(WebRtcCall call)
                 using (owned)
                 {
                     VideoFrame frame = owned.Frame;
-                    (int source, int number) = Blocks.Read(frame);
+                    double now = Now;
+                    (int source, int number) = Source.Read(frame);
+                    double? psnr = Source.Psnr(frame, expected);
                     lock (gate)
                     {
-                        received.Add(source, number, frame, connected.Elapsed);
+                        received.Add(source, number, frame, now, psnr);
                     }
                 }
             }
@@ -151,7 +157,7 @@ internal sealed class VideoProbe(WebRtcCall call)
             {
                 lock (gate)
                 {
-                    voice.Add(frame.CaptureTime, connected.Elapsed);
+                    voice.Add(frame, Now);
                 }
             }
         }
@@ -160,23 +166,40 @@ internal sealed class VideoProbe(WebRtcCall call)
         }
     }
 
-    // Both pictures at 30 frames a second, whether or not the browser takes them.
+    // Both pictures at 30 frames a second of the source's own clock, whether or not the browser takes them.
     private async Task WriteVideoAsync(CancellationToken cancellationToken)
     {
-        var format = new VideoFrameFormat { PixelFormat = VideoPixelFormat.I420, Width = 640, Height = 480 };
+        var format = new VideoFrameFormat { PixelFormat = VideoPixelFormat.I420, Width = Source.Width, Height = Source.Height };
         byte[] cameraPixels = new byte[format.ByteLength];
         byte[] screenPixels = new byte[format.ByteLength];
         cameraPixels.AsSpan().Fill(128);
         screenPixels.AsSpan().Fill(128);
-        using var timer = new PeriodicTimer(TimeSpan.FromSeconds(1.0 / 30));
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        long last = -1;
+        using var timer = new PeriodicTimer(TimeSpan.FromMilliseconds(5));
         try
         {
             while (await timer.WaitForNextTickAsync(cancellationToken))
             {
-                Blocks.Write(cameraPixels, format.Width, format.Height, Blocks.ServerCamera, ++cameraWritten);
-                call.Video.Outbound.TryWrite(VideoFrame.CreateContiguous(format, cameraPixels));
-                Blocks.Write(screenPixels, format.Width, format.Height, Blocks.ServerScreen, ++screenWritten);
-                call.Screen.Outbound.TryWrite(VideoFrame.CreateContiguous(format, screenPixels));
+                long due = (long)(clock.Elapsed.TotalSeconds * 30);
+                if (due == last)
+                {
+                    continue;
+                }
+
+                last = due;
+                TimeSpan capture = TimeSpan.FromSeconds(due / 30.0);
+                if (writeCamera)
+                {
+                    Source.Render(cameraPixels, Source.ServerCamera, ++cameraWritten);
+                    call.Video.Outbound.TryWrite(VideoFrame.CreateContiguous(format, cameraPixels) with { CaptureTime = capture });
+                }
+
+                if (writeScreen)
+                {
+                    Source.Render(screenPixels, Source.ServerScreen, ++screenWritten);
+                    call.Screen.Outbound.TryWrite(VideoFrame.CreateContiguous(format, screenPixels) with { CaptureTime = capture });
+                }
             }
         }
         catch (OperationCanceledException)
@@ -184,122 +207,104 @@ internal sealed class VideoProbe(WebRtcCall call)
         }
     }
 
-    private async Task WriteToneAsync(CancellationToken cancellationToken)
+    // The voice: a playback, so that pause and clear act on it. A clear ends it, and the next one goes on.
+    private async Task PlayToneAsync(CancellationToken cancellationToken)
     {
-        IAudioSink sink = call.Audio.Outbound;
-        AudioFormat format = sink.PreferredFormat!.Value;
-        int samples = format.SampleRate / 50;
-        byte[] pcm = new byte[samples * format.ChannelCount * 2];
-        long position = 0;
-        using var timer = new PeriodicTimer(TimeSpan.FromMilliseconds(20));
         try
         {
-            while (await timer.WaitForNextTickAsync(cancellationToken))
+            while (!cancellationToken.IsCancellationRequested)
             {
-                for (int i = 0; i < samples; i++, position++)
+                await foreach (CallAudioState state in call.Audio.ReadStatesAsync(cancellationToken))
                 {
-                    short value = (short)(Math.Sin(2 * Math.PI * 600 * position / format.SampleRate) * 8000);
-                    for (int channel = 0; channel < format.ChannelCount; channel++)
+                    if (state.CanSend)
                     {
-                        BinaryPrimitives.WriteInt16LittleEndian(pcm.AsSpan(((i * format.ChannelCount) + channel) * 2), value);
+                        break;
                     }
                 }
 
-                sink.TryWrite(new AudioFrame { Data = pcm, Format = format, SamplesPerChannel = samples });
+                await call.Audio.PlayAsync(tone, cancellationToken);
             }
         }
         catch (OperationCanceledException)
         {
         }
+        catch (CallException) when (call.State is CallState.Closed or CallState.Failed)
+        {
+        }
     }
 
-    // CaptureTime against the time of arrival on the same clock: how long before its arrival a frame says it was captured.
-    private sealed class Ages
+    /// <summary>A 600 Hz tone, 20 ms at a read, which can be told to deliver nothing for a while.</summary>
+    private sealed class Tone : IAudioSource
     {
-        private readonly List<double> recent = [];
-        private int without;
-        private double? firstAtMs;
+        private long position;
+        private long stallTicks;
 
-        public void Add(TimeSpan? captureTime, TimeSpan now)
+        public AudioFormat Format { get; } = new()
         {
-            if (captureTime is not { } captured)
+            SampleRate = SoundRate,
+            ChannelCount = 1,
+            SampleFormat = AudioSampleFormat.Pcm16
+        };
+
+        public bool CanChangeFormat => false;
+
+        public AudioSourceState State => AudioSourceState.Open;
+
+        public void Stall(TimeSpan duration) => Interlocked.Exchange(ref stallTicks, duration.Ticks);
+
+        public async ValueTask<AudioReadResult> ReadAsync(CancellationToken cancellationToken = default)
+        {
+            long stall = Interlocked.Exchange(ref stallTicks, 0);
+            if (stall > 0)
             {
-                without++;
-                return;
+                await Task.Delay(TimeSpan.FromTicks(stall), cancellationToken);
             }
 
-            firstAtMs ??= now.TotalMilliseconds;
-            recent.Add((now - captured).TotalMilliseconds);
-            if (recent.Count > 200)
+            byte[] pcm = new byte[SoundRate / 50 * 2];
+            for (int i = 0; i < SoundRate / 50; i++, position++)
             {
-                recent.RemoveAt(0);
+                BinaryPrimitives.WriteInt16LittleEndian(pcm.AsSpan(i * 2), (short)(Math.Sin(2 * Math.PI * 600 * position / SoundRate) * 8000));
             }
+
+            return new AudioReadResult { HasFrame = true, Frame = new AudioFrame { Data = pcm, Format = Format, SamplesPerChannel = SoundRate / 50 } };
         }
 
-        public object Status()
+        public bool TryRead(out AudioFrame frame)
         {
-            double[] sorted = [.. recent.Order()];
-            return new
-            {
-                framesWithoutCaptureTime = without,
-                firstCaptureTimeAtMs = firstAtMs,
-                medianAgeMs = sorted.Length == 0 ? (double?)null : sorted[sorted.Length / 2]
-            };
+            frame = default;
+            return false;
         }
+
+        public ValueTask DisposeAsync() => ValueTask.CompletedTask;
     }
 
     private sealed class Received(int expected)
     {
-        private readonly Ages ages = new();
-        private readonly HashSet<int> numbers = [];
-        private int frames;
+        // [arrival (Unix ms), number, PSNR, width, CaptureTime (ms), flash, source]
+        private readonly List<object?[]> pictures = [];
         private int wrongSource;
-        private int backwards;
-        private int discontinuities;
-        private int last = -1;
-        private int first = -1;
-        private int width;
         private int height;
-        private int lastSource;
 
-        public void Add(int source, int number, in VideoFrame frame, TimeSpan now)
+        public void Add(int source, int number, in VideoFrame frame, double now, double? psnr)
         {
-            frames++;
-            lastSource = source;
-            if (source != expected)
-            {
-                wrongSource++;
-            }
-            else
-            {
-                backwards += number < last ? 1 : 0;
-                first = first < 0 ? number : first;
-                last = number;
-                numbers.Add(number);
-            }
-
-            discontinuities += (frame.Flags & VideoFrameFlags.Discontinuity) != 0 ? 1 : 0;
-            (width, height) = (frame.Format.Width, frame.Format.Height);
-            ages.Add(frame.CaptureTime, now);
+            wrongSource += source != expected ? 1 : 0;
+            height = frame.Format.Height;
+            pictures.Add(
+            [
+                now, number, psnr, frame.Format.Width, frame.CaptureTime?.TotalMilliseconds, Source.Flash(frame) ? 1 : 0, source
+            ]);
         }
 
-        public object Status(CallVideo video)
+        public object Status(CallVideo video, int since)
         {
             VideoStatistics statistics = video.Statistics;
             return new
             {
                 state = video.State,
-                frames,
-                distinct = numbers.Count,
-                first,
-                last,
-                backwards,
+                frames = pictures.Count,
                 wrongSource,
-                lastSource,
-                discontinuities,
-                width,
                 height,
-                capture = ages.Status(),
+                pictures = pictures.Skip(since).ToArray(),
                 inbound = statistics.Inbound,
                 written = statistics.Outbound.Source,
                 sent = statistics.Outbound.Encodings[0]
@@ -307,17 +312,90 @@ internal sealed class VideoProbe(WebRtcCall call)
         }
     }
 
+    /// <summary>
+    /// What arrives on call.Audio: the SNR of the page's 440 Hz tone over 200 ms windows (100 ms apart), how much of 1500 Hz is
+    /// in each (the tone of a second audio section, which must never be there), the start of each beep on the call's timeline,
+    /// and how much of that timeline no frame covers.
+    /// </summary>
     private sealed class Heard
     {
-        private readonly Ages ages = new();
+        private readonly List<short> window = [];
+        // [arrival (Unix ms), SNR of 440 Hz, amplitude of 440 Hz, amplitude of 1500 Hz]
+        private readonly List<double[]> windows = [];
+        // [CaptureTime (ms), arrival (Unix ms)]
+        private readonly List<double[]> beeps = [];
         private int frames;
+        private int framesWithoutCaptureTime;
+        private double? nextCaptureMs;
+        private double missingMs;
+        private double? lastArrivalMs;
+        private double longestArrivalGapMs;
+        private int quiet;
+        private int rate = SoundRate;
 
-        public void Add(TimeSpan? captureTime, TimeSpan now)
+        public void Add(in AudioFrame frame, double now)
         {
             frames++;
-            ages.Add(captureTime, now);
+            longestArrivalGapMs = lastArrivalMs is { } before ? Math.Max(longestArrivalGapMs, now - before) : 0;
+            lastArrivalMs = now;
+            rate = frame.Format.SampleRate;
+            double? captureMs = frame.CaptureTime?.TotalMilliseconds;
+            if (captureMs is { } captured)
+            {
+                if (nextCaptureMs is { } due && captured - due > 30)
+                {
+                    missingMs += captured - due;
+                }
+
+                nextCaptureMs = captured + frame.Duration.TotalMilliseconds;
+            }
+            else
+            {
+                framesWithoutCaptureTime++;
+            }
+
+            ReadOnlySpan<byte> data = frame.Data.Span;
+            int stride = frame.Format.ChannelCount * 2;
+            for (int offset = 0, index = 0; offset < data.Length; offset += stride, index++)
+            {
+                short sample = BinaryPrimitives.ReadInt16LittleEndian(data[offset..]);
+                window.Add(sample);
+                if (Math.Abs((int)sample) > 4000)
+                {
+                    // A beep starts after at least 300 ms without one.
+                    if (quiet > rate * 3 / 10 && captureMs is { } start)
+                    {
+                        beeps.Add([start + (index * 1000.0 / rate), now]);
+                    }
+
+                    quiet = 0;
+                }
+                else
+                {
+                    quiet++;
+                }
+            }
+
+            while (window.Count >= rate / 5)
+            {
+                short[] samples = [.. window.Take(rate / 5)];
+                window.RemoveRange(0, rate / 10);
+                (double snr, double amplitude) = SipBridge.SineSnr(samples, rate, 440);
+                (_, double other) = SipBridge.SineSnr(samples, rate, 1500);
+                // A window of digital silence has no ratio; JSON has no infinity.
+                windows.Add([now, double.IsFinite(snr) ? Math.Round(snr, 2) : -99, Math.Round(amplitude), Math.Round(other)]);
+            }
         }
 
-        public object Status(CallAudioState state) => new { state, frames, capture = ages.Status() };
+        public object Status(CallAudioState state, int windowSince, int beepSince) => new
+        {
+            state,
+            frames,
+            framesWithoutCaptureTime,
+            missingMs,
+            longestArrivalGapMs,
+            windows = windows.Skip(windowSince).ToArray(),
+            beeps = beeps.Skip(beepSince).ToArray()
+        };
     }
 }

@@ -1,17 +1,19 @@
 #!/usr/bin/env node
-// Video between HPD and a browser: starts the BrowserHarness, loads /video (the built TypeScript client) in Chromium, runs
-// the scenarios below against /video/offer, and writes what both ends measured to chrome-video.json in the output directory.
-// It reports numbers and judges only that media arrived where it should, on the right member; it exits 1 when that fails.
+// The acceptance run of browser video (V-S5 design 8): starts the BrowserHarness, drives /video (the built TypeScript client)
+// in the browser through the nine paths, each with its bar, and writes every number, passed or not, to chrome-video.json and
+// chrome-video.md in the output directory. Exits 1 when a bar is missed. See README.md beside this file for the paths.
 //
-//   node chrome-video.mjs [--channel chrome] [--libopus PATH] [--out DIR] [--address 127.0.0.1] [--seconds 10]
+//   node chrome-video.mjs [--channel chrome] [--libopus PATH] [--out DIR] [--address A] [--paths shaper,1,2,...]
 //
-// Environment: HPD_LIBOPUS_PATH, CHROME_CHANNEL, PLAYWRIGHT_DIR, HARNESS_DLL, INTEROP_OUT, as chrome-interop.mjs reads them.
-// The harness must be built with libvpx staged (HPD-Video.Codecs.Vpx.Native) and the client built (dist/).
+// Environment: HPD_LIBOPUS_PATH, CHROME_CHANNEL, PLAYWRIGHT_DIR, HARNESS_DLL, INTEROP_OUT, as chrome-interop.mjs reads them;
+// GITHUB_STEP_SUMMARY. The harness must be built with libvpx staged (HPD-Video.Codecs.Vpx.Native) and the client built (dist/).
+// The address is this machine's first LAN IPv4 address unless given: HPD, the relay and the browser must reach each other.
 
-import { spawn } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { createRequire } from 'node:module';
 import { createServer } from 'node:net';
-import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdirSync, writeFileSync } from 'node:fs';
+import { cpus, loadavg, networkInterfaces } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -23,8 +25,9 @@ const option = (name, env, fallback) => {
 const channel = option('channel', 'CHROME_CHANNEL', undefined);
 const libopus = option('libopus', 'HPD_LIBOPUS_PATH', undefined);
 const outDir = resolve(option('out', 'INTEROP_OUT', join(here, 'out')));
-const address = option('address', undefined, '127.0.0.1');
-const seconds = Number(option('seconds', undefined, '10'));
+const lan = Object.values(networkInterfaces()).flat().find(i => i.family === 'IPv4' && !i.internal)?.address;
+const address = option('address', undefined, lan ?? '127.0.0.1');
+const only = option('paths', undefined, undefined)?.split(',');
 const harnessDll = option('harness-dll', 'HARNESS_DLL', join(here, '..', 'bin', 'Release', 'net10.0', 'HPD.Media.WebRTC.BrowserHarness.dll'));
 
 function loadPlaywright() {
@@ -35,16 +38,39 @@ function loadPlaywright() {
 }
 
 const sleep = ms => new Promise(r => setTimeout(r, ms));
+const round = (v, d = 1) => (typeof v === 'number' && Number.isFinite(v)) ? Math.round(v * 10 ** d) / 10 ** d : v ?? null;
+const median = values => { const s = [...values].sort((a, b) => a - b); return s.length ? s[s.length >> 1] : null; };
 const freePort = () => new Promise((res, rej) => {
   const s = createServer();
   s.once('error', rej);
   s.listen(0, '127.0.0.1', () => { const { port } = s.address(); s.close(() => res(port)); });
 });
 
+// ---- results ----
+const paths = [];
+let current = null;
+/** A number against its bar. */
+function bar(name, limit, measured, pass) {
+  current.bars.push({ name, bar: limit, measured, pass: !!pass });
+  console.log(`${pass ? 'PASS' : 'MISS'}  ${current.id}  ${name}: ${JSON.stringify(measured)}  (bar: ${limit})`);
+}
+/** A number without a bar. */
+function note(name, value) {
+  current.numbers[name] = value;
+  console.log(`      ${current.id}  ${name}: ${JSON.stringify(value)}`);
+}
+
+// ---- the machine ----
+const cpuTimes = () => cpus().reduce((sum, c) => ({ idle: sum.idle + c.times.idle, all: sum.all + Object.values(c.times).reduce((a, b) => a + b, 0) }), { idle: 0, all: 0 });
+function loadSince(before) {
+  const after = cpuTimes();
+  return { cpus: cpus().length, loadAverage1m: round(loadavg()[0], 2), busyPercent: round(100 * (1 - (after.idle - before.idle) / Math.max(1, after.all - before.all)), 0) };
+}
+
+// ---- the harness process ----
 let harness = null;
 const harnessLog = [];
 async function startHarness(port) {
-  if (!existsSync(harnessDll)) throw new Error(`harness not built: ${harnessDll}`);
   const args = [harnessDll, '--port', String(port), '--address', address];
   if (libopus) args.push('--libopus', libopus);
   harness = spawn('dotnet', args, { stdio: ['ignore', 'pipe', 'pipe'], cwd: dirname(harnessDll) });
@@ -60,200 +86,504 @@ async function startHarness(port) {
 }
 process.on('exit', () => { try { harness?.kill('SIGKILL'); } catch { /* gone */ } });
 
-const results = {};
-const failures = [];
-const expect = (scenario, what, ok) => { if (!ok) failures.push(`${scenario}: ${what}`); };
+let base;
+let browser;
+const post = async url => {
+  const response = await fetch(base + url, { method: 'POST' });
+  if (!response.ok) throw new Error(`POST ${url}: ${response.status}`);
+  return response.json();
+};
+const network = (settings = {}) => post(`/net?${new URLSearchParams(settings)}`);
+
+/** A page, and everything both ends have measured of its call, collected as it comes. */
+async function open() {
+  const context = await browser.newContext();
+  await context.grantPermissions(['microphone'], { origin: base });
+  const page = await context.newPage();
+  const messages = [];
+  page.on('console', m => messages.push(m.text()));
+  page.on('pageerror', e => messages.push('pageerror ' + e.message));
+  await page.goto(`${base}/video`);
+  await page.waitForFunction(() => window.ready);
+  const call = {
+    page, messages, pcId: null,
+    server: { camera: [], screen: [], windows: [], beeps: [], status: null },
+    shown: { video: [], screen: [], windows: [], events: [], written: {} },
+    run: (name, ...args) => page.evaluate(([n, a]) => window.harness[n](...a), [name, args]),
+    async connect(options) {
+      const connected = await call.run('connect', options);
+      call.pcId = connected.pcId;
+      call.connectedAt = Date.now();
+      return connected;
+    },
+    control: (command, value = 0) => post(`/video/control?id=${call.pcId}&command=${command}&value=${value}`),
+    async collect() {
+      const s = call.server;
+      const response = await fetch(`${base}/video/status?id=${call.pcId}&camera=${s.camera.length}&screen=${s.screen.length}&windows=${s.windows.length}&beeps=${s.beeps.length}`);
+      if (!response.ok) throw new Error(`status: ${response.status}`);
+      s.status = await response.json();
+      if (s.status.error) throw new Error(`the harness's call failed: ${s.status.error}`);
+      s.camera.push(...s.status.camera.pictures);
+      s.screen.push(...s.status.screen.pictures);
+      s.windows.push(...s.status.audio.windows);
+      s.beeps.push(...s.status.audio.beeps);
+      const p = call.shown;
+      const shown = await call.run('status', p.video.length, p.screen.length, p.windows.length);
+      p.video.push(...shown.pictures.video);
+      p.screen.push(...shown.pictures.screen);
+      p.windows.push(...shown.windows);
+      p.events = shown.events;
+      p.written = shown.written;
+      return call;
+    },
+    /** Waits, collecting on the way. */
+    async during(ms, step = 500, each) {
+      const end = Date.now() + ms;
+      while (Date.now() < end) {
+        await sleep(Math.min(step, Math.max(0, end - Date.now())));
+        await call.collect();
+        if (each) await each();
+      }
+    },
+    report: () => call.run('report'),
+    close: async () => { await call.run('close').catch(() => {}); await context.close(); },
+  };
+  return call;
+}
+
+const rtp = (report, type, kind, index = 0) => report.rows.filter(r => r.type === type && r.kind === kind).sort((a, b) => Number(a.mid) - Number(b.mid))[index] ?? {};
+const inbound = (report, kind, index) => rtp(report, 'inbound-rtp', kind, index);
+const outbound = (report, kind, index) => rtp(report, 'outbound-rtp', kind, index);
+
+// server pictures: [at, number, psnr, width, captureMs, flash, source]; page pictures: [at, number, psnr, width, source].
+const psnrOf = pictures => {
+  const all = pictures.map(p => p[2]).filter(v => v !== null).sort((a, b) => a - b);
+  return { pictures: pictures.length, compared: all.length, otherSize: pictures.length - all.length, min: all[0] ?? null, p5: all[Math.floor(all.length / 20)] ?? null, median: median(all) };
+};
+/** The median SNR of the windows in which the tone is there at more than half its largest amplitude. */
+function snrOf(windows, amplitudeAt, snrAt, from = 0, to = Infinity) {
+  const chosen = windows.filter(w => w[0] >= from && w[0] < to);
+  const loudest = Math.max(0, ...chosen.map(w => w[amplitudeAt]));
+  const present = chosen.filter(w => w[amplitudeAt] > loudest / 2 && w[amplitudeAt] > 100);
+  return { medianDb: round(median(present.map(w => w[snrAt])) ?? null), windows: chosen.length, withTone: present.length };
+}
+const serverSnr = (call, from, to) => snrOf(call.server.windows, 2, 1, from, to);
+const pageSnr = (call, from, to) => snrOf(call.shown.windows, 2, 1, from, to);
+/** The answer's sections of a kind: rejected (port 0), or the direction the server states. */
+const sectionsOf = (lines, kind) => lines.join('\n').split(/\n(?=m=)/).filter(s => s.startsWith(`m=${kind}`))
+  .map(s => s.split(' ')[1] === '0' ? 'rejected' : s.match(/^a=(sendrecv|sendonly|recvonly|inactive)$/m)?.[1] ?? 'sendrecv');
+const longestGap = times => times.slice(1).reduce((most, t, i) => Math.max(most, t - times[i]), 0);
+
+// ---- the paths ----
+
+async function clean() {
+  await network();
+  const call = await open();
+  try {
+    await call.connect({ endpoint: '/video/sharp/offer', camera: true, maintainResolution: true });
+    await call.control('camera', 1);
+    await call.during(8000);
+    const early = await call.report();
+    const earlyAt = Date.now();
+    await call.during(12000);
+    const late = await call.report();
+    const seconds = (Date.now() - earlyAt) / 1000;
+    const bandwidth = call.server.status.bandwidth;
+    // Freezes are counted while both sources run: a source that stops is sent again once a second, which counts as frozen.
+    const freezes = { chrome: { count: inbound(late, 'video').freezeCount, seconds: inbound(late, 'video').totalFreezesDuration },
+      hpd: { count: call.server.status.camera.inbound.freezeCount, duration: call.server.status.camera.inbound.totalFreezesDuration } };
+    // Stop both cameras, and let what is on the way arrive, so that decoded and encoded are of the same pictures.
+    await call.run('stopDrawing');
+    await call.control('camera', 0);
+    await call.during(1500);
+    const end = await call.report();
+    const server = call.server.status;
+    note('sourceCost', {
+      chromeSentKbps: round((outbound(late, 'video').bytesSent - outbound(early, 'video').bytesSent) * 8 / seconds / 1000, 0),
+      hpdSentKbps: round((inbound(late, 'video').bytesReceived - inbound(early, 'video').bytesReceived) * 8 / seconds / 1000, 0),
+      chromeFramesDrawn: call.shown.written.camera, hpdFramesWritten: server.cameraWritten,
+    });
+    const toPage = { decoded: inbound(end, 'video').framesDecoded, encoded: server.camera.sent.frames };
+    const toHpd = { decoded: server.camera.inbound.frames, encoded: outbound(end, 'video').framesEncoded };
+    for (const [name, frames] of [['HPD to Chrome', toPage], ['Chrome to HPD', toHpd]]) {
+      bar(`frames decoded of encoded, ${name}`, '>= 95 %', { ...frames, percent: round(100 * frames.decoded / frames.encoded, 2) }, frames.decoded >= 0.95 * frames.encoded);
+    }
+    bar('no freeze, HPD to Chrome', 'freezeCount 0', freezes.chrome, freezes.chrome.count === 0);
+    bar('no freeze, Chrome to HPD', 'FreezeCount 0', freezes.hpd, freezes.hpd.count === 0);
+    for (const [name, pictures] of [['HPD to Chrome', call.shown.video], ['Chrome to HPD', call.server.camera]]) {
+      const psnr = psnrOf(pictures);
+      const after5 = psnrOf(pictures.filter(p => p[0] >= pictures[0][0] + 5000));
+      bar(`PSNR of every picture, ${name}`, '>= 30 dB, all 1280x720', { ...psnr, after5sMin: after5.min }, psnr.compared > 100 && psnr.otherSize === 0 && psnr.min >= 30);
+    }
+    bar('the estimate leaves its 300 kbit/s start', '> 1 Mbit/s', { hpdTargetBitrate: bandwidth.targetBitrate, limit: bandwidth.limit }, bandwidth.targetBitrate > 1_000_000);
+    note('chromeAvailableOutgoingBitrate', late.availableOutgoingBitrate);
+    note('toneSnr', { pageHearsHpd: pageSnr(call), hpdHearsPage: serverSnr(call) });
+  } finally {
+    await call.close();
+  }
+}
+
+async function randomLoss() {
+  await network({ loss: 0.05, seed: 7 });
+  const call = await open();
+  try {
+    await call.connect({ endpoint: '/shaped/video/sharp/offer', camera: true, maintainResolution: true });
+    await call.control('camera', 1);
+    await call.during(25000);
+    const report = await call.report();
+    const server = call.server.status;
+    const net = await (await fetch(`${base}/net/status?id=${call.pcId}`)).json();
+    note('relay', Object.fromEntries(['up', 'down'].map(d => [d, { offered: net[d].offered, dropped: net[d].lossDropped, percent: round(100 * net[d].lossDropped / net[d].offered, 2) }])));
+    const span = pictures => (pictures.at(-1)?.[0] - pictures[0]?.[0]) / 1000;
+    const directions = [
+      ['HPD to Chrome', call.shown.video, inbound(report, 'video').totalFreezesDuration, inbound(report, 'video').freezeCount],
+      ['Chrome to HPD', call.server.camera, seconds(server.camera.inbound.totalFreezesDuration), server.camera.inbound.freezeCount]];
+    for (const [name, pictures, frozen, count] of directions) {
+      const psnr = psnrOf(pictures);
+      bar(`no wrong picture, ${name}`, 'every picture >= 20 dB', psnr, psnr.compared > 100 && psnr.otherSize === 0 && psnr.min >= 20);
+      bar(`time frozen, ${name}`, '< 5 %', { frozenSeconds: round(frozen, 2), ofSeconds: round(span(pictures), 1), percent: round(100 * frozen / span(pictures), 2), freezes: count },
+        pictures.length > 100 && frozen < 0.05 * span(pictures));
+    }
+    note('hpdEstimate', server.bandwidth);
+    note('hpdEncoding', server.camera.sent);
+    note('frames', { chromeEncoded: outbound(report, 'video').framesEncoded, hpdDecoded: server.camera.inbound.frames, hpdEncoded: server.camera.sent.frames,
+      chromeDecoded: inbound(report, 'video').framesDecoded, chromeNacks: inbound(report, 'video').nackCount, chromePlis: inbound(report, 'video').pliCount });
+  } finally {
+    await call.close();
+  }
+}
+
+/** A TimeSpan as the harness's JSON writes it, "hh:mm:ss.fffffff", in seconds. */
+const seconds = span => span.split(':').reduce((total, part) => total * 60 + Number(part), 0);
+
+async function narrowPath() {
+  await network({ delayMs: 100, kbps: 500, seed: 11 });
+  const call = await open();
+  try {
+    await call.connect({ endpoint: '/shaped/video/offer', camera: true });
+    await call.run('shareScreen');
+    await call.control('camera', 1);
+    await call.control('screen', 1);
+    await call.during(15000 - (Date.now() - call.connectedAt));
+    const early = await call.report();
+    const earlyAt = Date.now();
+    await call.during(25000);
+    const late = await call.report();
+    const span = (Date.now() - earlyAt) / 1000;
+    const net = await (await fetch(`${base}/net/status?id=${call.pcId}`)).json();
+    for (const [name, link] of [['Chrome to HPD', net.up], ['HPD to Chrome', net.down]]) {
+      // IP bytes offered to the link, in whole seconds from the first datagram.
+      const perSecond = [];
+      for (let i = 0; i + 10 <= link.offeredPer100Ms.length; i += 10) {
+        perSecond.push(round(link.offeredPer100Ms.slice(i, i + 10).reduce((a, b) => a + b, 0) * 8 / 1000, 0));
+      }
+      const settled = perSecond.slice(15);
+      // For reading a miss: the same seconds without the 28 bytes of IPv4 and UDP header a datagram, which a sender's estimate does not count.
+      const withoutHeaders = settled.map((v, i) => v - round(link.packetsPer100Ms.slice((i + 15) * 10, (i + 16) * 10).reduce((a, b) => a + b, 0) * 28 * 8 / 1000, 0));
+      bar(`send rate from 15 s, ${name}`, 'every second < 500 kbit/s of IP bytes',
+        { maxKbps: Math.max(...settled), meanKbps: round(settled.reduce((a, b) => a + b, 0) / settled.length, 0), secondsAtOrOver: settled.filter(v => v >= 500).length, seconds: settled.length,
+          maxKbpsWithoutIpAndUdpHeaders: Math.max(...withoutHeaders) },
+        settled.length >= 15 && settled.every(v => v < 500));
+      note(`kbpsPerSecond, ${name}`, perSecond.join(' '));
+      note(`relay, ${name}`, { queueDropped: link.queueDropped, offered: link.offered, latestDeliveryMs: link.latestDeliveryMs });
+    }
+    const rate = (from, to, type, bytes, header, index) => round((rtp(to, type, 'video', index)[bytes] + (rtp(to, type, 'video', index)[header] ?? 0)
+      - rtp(from, type, 'video', index)[bytes] - (rtp(from, type, 'video', index)[header] ?? 0)) * 8 / span / 1000, 1);
+    for (const [name, type, bytes, header] of [['Chrome to HPD', 'outbound-rtp', 'bytesSent', 'headerBytesSent'], ['HPD to Chrome', 'inbound-rtp', 'bytesReceived', 'headerBytesReceived']]) {
+      const rates = { cameraKbps: rate(early, late, type, bytes, header, 0), screenKbps: rate(early, late, type, bytes, header, 1) };
+      bar(`the screen gets at least the camera's rate, ${name}`, 'screen >= camera, from 15 s', rates, rates.screenKbps >= rates.cameraKbps && rates.screenKbps > 0);
+    }
+    const pageHears = pageSnr(call), hpdHears = serverSnr(call);
+    bar('audio SNR median, HPD to Chrome', '>= 30 dB', { ...pageHears, from15s: pageSnr(call, call.connectedAt + 15000).medianDb }, pageHears.medianDb >= 30);
+    bar('audio SNR median, Chrome to HPD', '>= 30 dB', { ...hpdHears, from15s: serverSnr(call, call.connectedAt + 15000).medianDb }, hpdHears.medianDb >= 30);
+    note('pictures', { hpdCameraFrames: call.server.camera.length, hpdScreenFrames: call.server.screen.length, pageCameraFrames: call.shown.video.length, pageScreenFrames: call.shown.screen.length,
+      chromeQuality: [0, 1].map(i => `${outbound(late, 'video', i).frameWidth}x${outbound(late, 'video', i).frameHeight} ${outbound(late, 'video', i).qualityLimitationReason}`),
+      hpdSizes: [call.server.status.camera.sent, call.server.status.screen.sent].map(s => `${s.width}x${s.height} ${s.qualityLimitation}`) });
+  } finally {
+    await call.close();
+  }
+}
+
+async function offAndOn() {
+  await network();
+  const call = await open();
+  try {
+    await call.connect({ camera: true });
+    await call.control('camera', 1);
+    await call.during(6000);
+    const before = await call.report();
+    const missing = call.server.status.audio.missingMs, lost = call.server.status.audioLost;
+    const back = { 'Chrome to HPD': [], 'HPD to Chrome': [] };
+    const stale = [];
+    for (let cycle = 0; cycle < 5; cycle++) {
+      await call.run('cameraOff');
+      await call.control('camera', 0);
+      await call.during(2500);
+      // Back is a picture made after the camera was turned on again: its number is above every one made before.
+      const before = { page: call.shown.written.camera, server: call.server.status.cameraWritten };
+      const at = Date.now();
+      await Promise.all([call.run('cameraOn'), call.control('camera', 1)]);
+      let toHpd, toPage;
+      for (; Date.now() - at < 6000 && !(toHpd && toPage); await sleep(100)) {
+        await call.collect();
+        toHpd = call.server.camera.find(p => p[1] > before.page);
+        toPage = call.shown.video.find(p => p[1] > before.server);
+      }
+      back['Chrome to HPD'].push(toHpd ? round(toHpd[0] - at, 0) : null);
+      back['HPD to Chrome'].push(toPage ? round(toPage[0] - at, 0) : null);
+      // For the report: whether anything arrived while the camera was off.
+      stale.push(call.shown.video.filter(p => p[0] > at - 1000 && p[0] < at).map(p => p[1] - before.server));
+      await call.during(1500);
+    }
+    const after = await call.report();
+    note('pageCameraPicturesInTheSecondBeforeEachCameraOn (number minus last written)', stale);
+    for (const [name, times] of Object.entries(back)) {
+      bar(`picture back after camera on, five times, ${name}`, 'each <= 2000 ms', { ms: times }, times.every(t => t !== null && t <= 2000));
+    }
+    const concealed = {
+      concealedSamples: inbound(after, 'audio').concealedSamples - inbound(before, 'audio').concealedSamples,
+      silentConcealedSamples: inbound(after, 'audio').silentConcealedSamples - inbound(before, 'audio').silentConcealedSamples,
+      concealmentEvents: inbound(after, 'audio').concealmentEvents - inbound(before, 'audio').concealmentEvents,
+    };
+    bar('no audio gap, HPD to Chrome', 'concealedSamples 0', concealed, concealed.concealedSamples === 0);
+    const server = { missingMs: round(call.server.status.audio.missingMs - missing), lostPackets: call.server.status.audioLost - lost, longestArrivalGapMs: round(call.server.status.audio.longestArrivalGapMs) };
+    bar('no audio gap, Chrome to HPD', 'no time without a frame on the call timeline, no packet lost', server, server.missingMs === 0 && server.lostPackets === 0);
+  } finally {
+    await call.close();
+  }
+}
+
+async function cameraAndScreen() {
+  await network();
+  for (const order of ['camera first', 'screen first']) {
+    const call = await open();
+    try {
+      await call.connect({ endpoint: '/video/sharp/offer', maintainResolution: true });
+      const camera = async () => { await call.run('cameraOn'); await call.control('camera', 1); };
+      const screen = async () => { await call.run('shareScreen'); await call.control('screen', 1); };
+      const [first, second] = order === 'camera first' ? [camera, screen] : [screen, camera];
+      await first();
+      await call.during(3000);
+      // The second audio section goes out with the negotiation the second video starts.
+      await call.run('addSecondAudio');
+      await second();
+      await call.during(8000);
+      const of = (pictures, at) => pictures.reduce((counts, p) => (counts[p[at]] = (counts[p[at]] ?? 0) + 1, counts), {});
+      const right = [
+        ['call.Video has the page camera', call.server.camera, 6, 1], ['call.Screen has the page screen', call.server.screen, 6, 2],
+        ['the video element has the server camera', call.shown.video, 4, 3], ['the screen element has the server screen', call.shown.screen, 4, 4]];
+      for (const [name, pictures, at, source] of right) {
+        const sources = of(pictures, at);
+        bar(`${name}, ${order}`, `more than 30 pictures, all of video ${source}`, { sources }, pictures.length > 30 && Object.keys(sources).join() === String(source));
+      }
+      const loudest = Math.max(0, ...call.server.windows.map(w => w[3]));
+      const voice = median(call.server.windows.map(w => w[2]));
+      bar(`a second audio section never reaches call.Audio, ${order}`, '1500 Hz in no window above 1 % of the 440 Hz amplitude',
+        { loudest1500: loudest, median440: voice, audioSections: sectionsOf(await call.run('sdp'), 'audio') },
+        voice > 1000 && loudest < voice / 100);
+    } finally {
+      await call.close();
+    }
+  }
+}
+
+async function iceRestart() {
+  await network();
+  const call = await open();
+  try {
+    await call.connect({ endpoint: '/video/sharp/offer', camera: true, maintainResolution: true });
+    await call.control('camera', 1);
+    await call.during(5000);
+    for (const [name, on] of [['camera off', false], ['camera on', true]]) {
+      const counts = { server: call.server.camera.length, page: call.shown.video.length, voice: call.server.status.audio.frames };
+      const at = Date.now();
+      const restarted = await call.run('restartWithCamera', on);
+      await call.during(6000, 200);
+      bar(`ICE restarted, ${name}`, 'new ICE credentials', { restarted }, restarted);
+      const times = call.shown.video.filter(p => p[0] >= at - 500).map(p => p[0]);
+      const gap = { longestMs: round(longestGap(times), 0), lastPictureAfterMs: round(times.at(-1) - at, 0) };
+      bar(`picture back after the restart, ${name}, HPD to Chrome`, 'no gap over 2000 ms', gap, times.length > 30 && gap.longestMs <= 2000 && gap.lastPictureAfterMs > 5000);
+      if (on) {
+        const first = call.server.camera[counts.server];
+        bar(`picture back after the restart, ${name}, Chrome to HPD`, '<= 2000 ms', { ms: first ? round(first[0] - at, 0) : null }, first && first[0] - at <= 2000);
+      }
+      bar(`the voice still arrives, ${name}`, 'frames go on', { framesIn6s: call.server.status.audio.frames - counts.voice }, call.server.status.audio.frames - counts.voice > 200);
+    }
+    const failures = call.shown.events.filter(e => e === 'state failed' || e.startsWith('error'));
+    bar('no failure', 'no failed state and no error at either end', { page: failures, server: call.server.status.state, failure: call.server.status.failure },
+      failures.length === 0 && call.server.status.state === 'Connected' && !call.server.status.failure);
+  } finally {
+    await call.close();
+  }
+}
+
+async function lipSync() {
+  await network();
+  const call = await open();
+  try {
+    await call.connect({ camera: true, microphone: 'beep' });
+    await call.control('camera', 1);
+    // Outbound: what Chrome says it plays of each, sound minus picture, by the sender's clock.
+    const playout = [];
+    const sample = async () => {
+      const report = await call.report();
+      const audio = inbound(report, 'audio').estimatedPlayoutTimestamp, video = inbound(report, 'video').estimatedPlayoutTimestamp;
+      if (audio !== undefined && video !== undefined) playout.push([Date.now(), audio - video]);
+    };
+    const phases = [];
+    const phase = async (name, ms) => {
+      const from = Date.now();
+      await call.during(ms, 200, sample);
+      phases.push({ name, from, to: Date.now() });
+    };
+    await call.during(15000 - (Date.now() - call.connectedAt), 200, sample);
+    await phase('from 15 s', 10000);
+    note('pause', await call.control('pause'));
+    await call.during(3000, 200, sample);
+    note('resume', await call.control('resume'));
+    await phase('after a pause', 8000);
+    await call.control('underrun', 3000);
+    await call.during(3000, 200, sample);
+    await phase('after an underrun', 8000);
+    note('clear', await call.control('clear'));
+    await phase('after a clear', 8000);
+    // Inbound: the first picture of each flash against the beep nearest to it, by CaptureTime.
+    const flashes = call.server.camera.filter((p, i, all) => p[5] === 1 && all[i - 1]?.[5] === 0 && p[4] !== null);
+    const offsets = flashes.map(f => {
+      const nearest = call.server.beeps.reduce((best, b) => best === null || Math.abs(f[4] - b[0]) < Math.abs(f[4] - best) ? b[0] : best, null);
+      return nearest !== null && Math.abs(f[4] - nearest) < 500 ? [f[0], f[4] - nearest] : null;
+    }).filter(Boolean);
+    for (const { name, from, to } of phases) {
+      for (const [direction, measured, least] of [['HPD to Chrome (estimatedPlayoutTimestamp)', playout, 20], ['Chrome to HPD (CaptureTime of flash and beep)', offsets, 4]]) {
+        const values = measured.filter(([at]) => at >= from && at < to).map(([, value]) => value);
+        const result = { samples: values.length, medianMs: round(median(values), 0), medianAbsoluteMs: round(median(values.map(Math.abs)), 0),
+          minMs: values.length ? round(Math.min(...values), 0) : null, maxMs: values.length ? round(Math.max(...values), 0) : null };
+        bar(`lip sync ${name}, ${direction}`, 'median offset <= 80 ms', result, values.length >= least && result.medianAbsoluteMs <= 80);
+      }
+    }
+  } finally {
+    await call.close();
+  }
+}
+
+async function serverWithoutVideo() {
+  const call = await open();
+  try {
+    const connected = await call.connect({ endpoint: '/offer', camera: true });
+    await sleep(6000);
+    const report = await call.report();
+    const status = await (await fetch(`${base}/status`)).json();
+    await call.run('status').then(shown => { call.shown.windows = shown.windows; });
+    const measured = { videoRefused: connected.videoRefused, audioRefused: connected.audioRefused, serverState: status.state,
+      pageAudioPackets: inbound(report, 'audio').packetsReceived, serverAudioPackets: status.receivedRtpPackets,
+      pageHearsDb: pageSnr(call).medianDb, serverHearsDb: status.inboundSnrDb };
+    bar('the call connects as audio', 'video refused, audio both ways', measured,
+      connected.videoRefused && !connected.audioRefused && status.state === 'Connected' && measured.pageAudioPackets > 100 && measured.serverAudioPackets > 100);
+  } finally {
+    await call.close();
+  }
+}
+
+async function videoOnly() {
+  await network();
+  for (const receiveAudio of [false, true]) {
+    const name = receiveAudio ? 'microphone: false' : 'microphone: false, receiveAudio: false';
+    const call = await open();
+    try {
+      await call.connect({ camera: true, microphone: false, receiveAudio });
+      await call.control('camera', 1);
+      await call.during(6000);
+      const sections = (await call.run('sdp')).filter(l => l.startsWith('m=')).map(l => l.split(' ')[0]);
+      if (!receiveAudio) {
+        bar(`connects without audio and shows the picture, ${name}`, 'no audio section; more than 30 pictures both ways',
+          { sections, page: call.shown.video.length, server: call.server.camera.length }, !sections.includes('m=audio') && call.shown.video.length > 30 && call.server.camera.length > 30);
+      } else {
+        const heard = pageSnr(call);
+        note(`page hears before its microphone, ${name}`, heard);
+      }
+      // What had frozen before the microphone came, so that a freeze can be placed before or after it.
+      const freezesBefore = inbound(await call.report(), 'video').freezeCount;
+      const at = Date.now();
+      await call.run('microphoneOn');
+      await call.during(8000);
+      const hpd = serverSnr(call, at + 1000);
+      bar(`the server hears the page once the microphone is on, ${name}`, 'SNR >= 30 dB', hpd, hpd.medianDb >= 30);
+      if (receiveAudio) {
+        const page = pageSnr(call, at + 1000);
+        bar(`the page hears the server, ${name}`, 'SNR >= 30 dB', page, page.medianDb >= 30);
+      }
+      const report = await call.report();
+      const freezes = { chrome: inbound(report, 'video').freezeCount, chromeBeforeTheMicrophone: freezesBefore, hpd: call.server.status.camera.inbound.freezeCount,
+        longestPageGapMsAroundTheMicrophone: round(longestGap(call.shown.video.filter(p => p[0] >= at - 1000 && p[0] < at + 3000).map(p => p[0])), 0) };
+      bar(`the picture never freezes, ${name}`, 'freezeCount 0 at both ends', freezes, freezes.chrome === 0 && freezes.hpd === 0);
+    } finally {
+      await call.close();
+    }
+  }
+}
+
+const all = [
+  ['1', 'clean', clean], ['2', '5 % random loss', randomLoss], ['3', '100 ms and 500 kbit/s', narrowPath], ['4', 'camera off and on', offAndOn],
+  ['5', 'camera and screen', cameraAndScreen], ['6', 'ICE restart', iceRestart], ['7', 'lip sync', lipSync], ['8', 'a server without video', serverWithoutVideo],
+  ['9', 'video only, then the microphone', videoOnly]];
+
+async function run(id, title, path) {
+  if (only && !only.includes(id)) return;
+  current = { id, title, bars: [], numbers: {} };
+  paths.push(current);
+  const before = cpuTimes();
+  const started = Date.now();
+  try {
+    await path();
+  } catch (error) {
+    bar('the path ran', 'no error', { error: String(error.message ?? error).slice(0, 400) }, false);
+  }
+  current.seconds = round((Date.now() - started) / 1000, 0);
+  current.load = loadSince(before);
+  console.log(`      ${id}  load ${JSON.stringify(current.load)}, ${current.seconds} s`);
+}
 
 mkdirSync(outDir, { recursive: true });
-const port = await freePort();
-const base = `http://localhost:${port}`;
-let browser;
+const started = Date.now();
+let version = null;
+let fatal = null;
 try {
+  if (!existsSync(harnessDll)) throw new Error(`harness not built: ${harnessDll}`);
+  await run('shaper', 'the relay, without WebRTC', async () => {
+    const test = spawnSync('dotnet', [harnessDll, '--shaper-test'], { encoding: 'utf8', timeout: 90000 });
+    const report = JSON.parse(test.stdout.trim().split('\n').at(-1));
+    for (const check of report.checks) bar(check.name, 'rate 500 +/- 10 kbit/s; delay as stated +/- 5 ms (30 ms with a full queue); loss 5 +/- 0.5 %', check.measured, check.pass);
+  });
+  const port = await freePort();
+  base = `http://localhost:${port}`;
   await startHarness(port);
   const { chromium } = loadPlaywright();
   browser = await chromium.launch({
     channel, args: ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream', '--autoplay-policy=no-user-gesture-required'],
   });
-  results.browser = browser.version();
-
-  const server = async pcId => (await fetch(`${base}/video/status?id=${pcId}`)).json();
-  async function open() {
-    const context = await browser.newContext();
-    await context.grantPermissions(['microphone'], { origin: base });
-    const page = await context.newPage();
-    const console_ = [];
-    page.on('console', m => console_.push(m.text()));
-    page.on('pageerror', e => console_.push('pageerror ' + e.message));
-    await page.goto(`${base}/video`);
-    await page.waitForFunction(() => window.ready);
-    return {
-      page, console: console_,
-      run: (name, ...args) => page.evaluate(([n, a]) => window.harness[n](...a), [name, args]),
-      close: async () => { await page.evaluate(() => window.harness.close()).catch(() => {}); await context.close(); },
-    };
-  }
-  async function until(what, check, ms = 15000) {
-    const end = Date.now() + ms;
-    for (;;) {
-      const value = await check();
-      if (value) return value;
-      if (Date.now() > end) return null;
-      await sleep(100);
-    }
-  }
-  const snapshot = async (p, pcId) => ({ server: await server(pcId), page: await p.run('report'), shown: await p.run('shown') });
-  const inbound = (report, kind, mid) => report.rows.find(r => r.type === 'inbound-rtp' && r.kind === kind && (mid === undefined || r.mid === mid));
-  const outbound = (report, kind, mid) => report.rows.find(r => r.type === 'outbound-rtp' && r.kind === kind && (mid === undefined || r.mid === mid));
-
-  // 1 and 5: the camera both ways beside the voice, and lip sync.
-  async function cameraBothWays() {
-    const p = await open();
-    try {
-      const started = Date.now();
-      const connected = await p.run('connect', { camera: true });
-      // Lip sync out: when the browser first states what it plays of each stream, and how far apart.
-      const playout = [];
-      const appeared = {};
-      while (Date.now() - started < seconds * 1000) {
-        const report = await p.run('report');
-        const audio = inbound(report, 'audio'), video = inbound(report, 'video', '1');
-        const at = Date.now() - started;
-        if (audio?.estimatedPlayoutTimestamp !== undefined) appeared.audioMs ??= at;
-        if (video?.estimatedPlayoutTimestamp !== undefined) appeared.videoMs ??= at;
-        if (audio?.estimatedPlayoutTimestamp !== undefined && video?.estimatedPlayoutTimestamp !== undefined) {
-          playout.push(Math.round(audio.estimatedPlayoutTimestamp - video.estimatedPlayoutTimestamp));
-        }
-        await sleep(250);
-      }
-      const first = await snapshot(p, connected.pcId);
-      await sleep(5000);
-      const later = await snapshot(p, connected.pcId);
-      const sorted = [...playout].sort((a, b) => a - b);
-      results.camera = {
-        connected, seconds: (Date.now() - started) / 1000,
-        sdp: await p.run('sdp'),
-        frameRates: {
-          serverReceived: (later.server.camera.frames - first.server.camera.frames) / 5,
-          serverWrote: (later.server.cameraWritten - first.server.cameraWritten) / 5,
-          pageShown: (later.shown.video.frames - first.shown.video.frames) / 5,
-          pageDecoded: (inbound(later.page, 'video', '1').framesDecoded - inbound(first.page, 'video', '1').framesDecoded) / 5,
-          pageEncoded: (outbound(later.page, 'video', '1').framesEncoded - outbound(first.page, 'video', '1').framesEncoded) / 5,
-        },
-        ...later,
-        lipSyncOut: { ...appeared, samples: playout.length, medianAudioMinusVideoMs: sorted[sorted.length >> 1], minMs: sorted[0], maxMs: sorted.at(-1) },
-        lipSyncIn: { audio: later.server.audio.capture, video: later.server.camera.capture },
-        events: await p.page.evaluate(() => window.harness.events),
-        console: p.console,
-      };
-      expect('camera', 'server received the page camera', later.server.camera.distinct > 30 && later.server.camera.wrongSource === 0);
-      // Loopback has room for far more: an estimate that stays at its start (300 kbit/s) means the page's feedback is not read.
-      expect('camera', 'the estimate found the path', later.server.bandwidth.targetBitrate > 1_000_000);
-      expect('camera', 'page showed the server camera', (later.shown.video.sources[3] ?? 0) > 30 && Object.keys(later.shown.video.sources).length === 1);
-      expect('camera', 'page showed the server screen', (later.shown.screen.sources[4] ?? 0) > 30 && Object.keys(later.shown.screen.sources).length === 1);
-
-      // 2: off, on again, then the screen beside it.
-      await p.run('cameraOff');
-      await sleep(3000);
-      const off = await snapshot(p, connected.pcId);
-      await sleep(1000);
-      const stillOff = await snapshot(p, connected.pcId);
-      await p.run('cameraOn');
-      const resumed = await until('camera again', async () => (await server(connected.pcId)).camera.frames > stillOff.server.camera.frames + 30);
-      const on = await snapshot(p, connected.pcId);
-      await p.run('shareScreen');
-      const shared = await until('screen', async () => (await server(connected.pcId)).screen.frames > 30);
-      await sleep(3000);
-      const both = await snapshot(p, connected.pcId);
-      results.offOn = { off, stillOff, on, sdp: await p.run('sdp') };
-      results.screen = { both, console: p.console, events: await p.page.evaluate(() => window.harness.events) };
-      expect('off', 'nothing arrives while the camera is off', stillOff.server.camera.frames === off.server.camera.frames);
-      expect('off', 'the camera comes back', !!resumed);
-      expect('screen', 'the screen is on call.Screen and the camera on call.Video', !!shared && both.server.screen.wrongSource === 0 &&
-        both.server.camera.wrongSource === 0 && both.server.camera.frames > on.server.camera.frames + 30);
-    } finally {
-      await p.close();
-    }
-  }
-
-  // 3: receiveVideo against a server without video.
-  async function serverWithoutVideo() {
-    const p = await open();
-    try {
-      const connected = await p.run('connect', { endpoint: '/offer', camera: true });
-      await sleep(5000);
-      const report = await p.run('report');
-      const status = await (await fetch(`${base}/status`)).json();
-      results.withoutVideo = { connected, sdp: await p.run('sdp'), page: report, serverStatus: status,
-        events: await p.page.evaluate(() => window.harness.events), console: p.console };
-      expect('without video', 'video refused and audio flows', connected.videoRefused && !connected.audioRefused && inbound(report, 'audio')?.packetsReceived > 100);
-    } finally {
-      await p.close();
-    }
-  }
-
-  // 4: video only, then the microphone.
-  async function videoOnly() {
-    const p = await open();
-    try {
-      const connected = await p.run('connect', { camera: true, microphone: false, receiveAudio: false });
-      await sleep(5000);
-      const before = await snapshot(p, connected.pcId);
-      const sdpBefore = await p.run('sdp');
-      await p.run('microphoneOn');
-      const heard = await until('voice', async () => (await server(connected.pcId)).audio.frames > 100);
-      await sleep(2000);
-      const after = await snapshot(p, connected.pcId);
-      results.videoOnly = { connected, before, sdpBefore, after, sdpAfter: await p.run('sdp'),
-        events: await p.page.evaluate(() => window.harness.events), console: p.console };
-      expect('video only', 'video both ways without audio', before.server.camera.frames > 30 && (before.shown.video.sources[3] ?? 0) > 30);
-      expect('video only', 'the voice arrives once the microphone is on', !!heard);
-    } finally {
-      await p.close();
-    }
-  }
-
-  // 6: an ICE restart that also changes the camera, off and then on.
-  async function restart() {
-    const p = await open();
-    try {
-      const connected = await p.run('connect', { camera: true });
-      await sleep(4000);
-      const steps = { before: await snapshot(p, connected.pcId) };
-      for (const [name, on] of [['restartOff', false], ['restartOn', true]]) {
-        const restarted = await p.run('restartWithCamera', on);
-        expect(name, 'ICE restarted', restarted);
-        await sleep(4000);
-        const first = await snapshot(p, connected.pcId);
-        await sleep(2000);
-        steps[name] = { restarted, first, later: await snapshot(p, connected.pcId) };
-        const s = steps[name];
-        expect(name, 'the server voice and camera still arrive at the page',
-          inbound(s.later.page, 'audio').packetsReceived > inbound(s.first.page, 'audio').packetsReceived &&
-          s.later.shown.video.frames > s.first.shown.video.frames + 20);
-        expect(name, 'the page camera is as asked', (s.later.server.camera.frames > s.first.server.camera.frames + 20) === on);
-        expect(name, 'the page voice still arrives', s.later.server.audio.frames > s.first.server.audio.frames + 20);
-      }
-      results.restart = { ...steps, events: await p.page.evaluate(() => window.harness.events), console: p.console };
-    } finally {
-      await p.close();
-    }
-  }
-
-  for (const [name, scenario] of [['camera', cameraBothWays], ['withoutVideo', serverWithoutVideo], ['videoOnly', videoOnly], ['restart', restart]]) {
-    try {
-      await scenario();
-    } catch (error) {
-      failures.push(`${name}: ${error.message}`);
-    }
-  }
+  version = `${channel ?? 'chromium'} ${browser.version()}`;
+  for (const [id, title, path] of all) await run(id, title, path);
 } catch (error) {
-  failures.push(String(error.message ?? error));
+  fatal = String(error.message ?? error);
+  console.log('ERROR ' + (error?.stack ?? error));
 } finally {
-  await browser?.close();
+  await browser?.close().catch(() => {});
   harness?.kill('SIGTERM');
 }
 
-results.failures = failures;
-writeFileSync(join(outDir, 'chrome-video.json'), JSON.stringify(results, null, 1));
-console.log(failures.length === 0 ? `ok; numbers in ${join(outDir, 'chrome-video.json')}` : `failed:\n${failures.join('\n')}`);
-process.exit(failures.length === 0 ? 0 : 1);
+const bars = paths.flatMap(p => p.bars);
+const missed = bars.filter(b => !b.pass).length;
+const summary = { when: new Date().toISOString(), browser: version, address, seconds: round((Date.now() - started) / 1000, 0), fatal,
+  passed: bars.length - missed, missed, paths, harnessLogTail: fatal ? harnessLog.slice(-20) : undefined };
+writeFileSync(join(outDir, 'chrome-video.json'), JSON.stringify(summary, null, 1));
+const cell = value => JSON.stringify(value).replace(/\|/g, '/');
+const markdown = [`## Chrome video acceptance (${version ?? 'no browser'}): ${summary.passed} bars passed, ${missed} missed, ${summary.seconds} s`,
+  ...paths.flatMap(p => ['', `### Path ${p.id}: ${p.title} (load ${p.load?.loadAverage1m}, CPU ${p.load?.busyPercent} % of ${p.load?.cpus}, ${p.seconds} s)`, '',
+    '| what | bar | measured | result |', '|---|---|---|---|',
+    ...p.bars.map(b => `| ${b.name} | ${b.bar} | \`${cell(b.measured)}\` | ${b.pass ? 'pass' : '**MISS**'} |`),
+    ...Object.entries(p.numbers).map(([name, value]) => `| ${name} | | \`${cell(value)}\` | |`)]),
+  ...(fatal ? ['', `**Run error:** ${fatal}`] : [])].join('\n');
+writeFileSync(join(outDir, 'chrome-video.md'), markdown + '\n');
+if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, markdown + '\n');
+console.log(`\n${summary.passed} bars passed, ${missed} missed${fatal ? ', run error' : ''}; ${summary.seconds} s; summary in ${outDir}`);
+process.exit(missed > 0 || fatal || bars.length === 0 ? 1 : 0);

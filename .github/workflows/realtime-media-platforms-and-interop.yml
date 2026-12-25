@@ -232,12 +232,21 @@ jobs:
           google-chrome --version 2>/dev/null || "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" --version || true
           PLAYWRIGHT_DIR="$RUNNER_TEMP/pw" node "$HARNESS/ci/chrome-interop.mjs" --channel chrome --out "$RUNNER_TEMP/chrome-interop"
 
+      # Browser video, both directions, on the libvpx staged above (the harness's build output carries it). Runs even when
+      # the interop checks fail, so both report.
+      - name: Chrome video acceptance (V-S5 design 8)
+        if: ${{ !cancelled() }}
+        timeout-minutes: 10
+        run: PLAYWRIGHT_DIR="$RUNNER_TEMP/pw" node "$HARNESS/ci/chrome-video.mjs" --channel chrome --out "$RUNNER_TEMP/chrome-video"
+
       - name: Upload results
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: chrome-interop-${{ matrix.rid }}
-          path: ${{ runner.temp }}/chrome-interop
+          path: |
+            ${{ runner.temp }}/chrome-interop
+            ${{ runner.temp }}/chrome-video
 
   video-natives:
     name: Video natives (${{ matrix.rid }})
