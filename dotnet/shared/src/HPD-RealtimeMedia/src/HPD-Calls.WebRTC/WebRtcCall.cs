@@ -369,9 +369,8 @@ public sealed class WebRtcCall : RtpCall
             {
                 result = await connection.SetRemoteOfferAsync(offerSdp, linked.Token).ConfigureAwait(false);
             }
-            catch (Exception ex) when (ex is ObjectDisposedException || (ex is OperationCanceledException && ending.IsCancellationRequested && !cancellationToken.IsCancellationRequested))
+            catch (ObjectDisposedException)
             {
-                // The call ended while the offer waited for an ICE restart still running.
                 throw new CallException(CallFailure.InvalidState, "The call ended or the ICE restart could not begin.");
             }
 
@@ -408,6 +407,11 @@ public sealed class WebRtcCall : RtpCall
             CallAudioState state = Audio.State;
             WebRtcLog.Renegotiated(logger, Id, state.CanReceive, state.CanSend);
             return answer.Sdp;
+        }
+        catch (OperationCanceledException) when (ending.IsCancellationRequested && !cancellationToken.IsCancellationRequested)
+        {
+            // The call ended while the offer waited for an ICE restart still running, or was being answered.
+            throw new CallException(CallFailure.InvalidState, "The call ended.");
         }
         finally
         {

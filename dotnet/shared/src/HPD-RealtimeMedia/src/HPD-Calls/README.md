@@ -64,6 +64,22 @@ frames to send at any time before the call ends: while the call cannot send it k
 it, as a keyframe, once it can. `RequestKeyFrame` asks the sender for a keyframe, and `Statistics`
 (`VideoStatistics`) reports both directions.
 
+## A voice with its picture
+
+`call.PlayAsync(audio, video)` plays a voice to `Audio` and its picture, such as an avatar's, to `Video`, in step.
+A frame's `CaptureTime` counts from the first audio sample of that call to `PlayAsync`, so every utterance starts
+at zero; the frame leaves when that sample does, stamped with the time it leaves. "Leaves" is as
+`Audio.Playback.Accuracy` says: on RTP (`Sent`) it is when the packet goes to the network. A path that only counts
+audio as played once handed over, or confirms it late, gives an estimate, and the lips are off by what it queues
+or lags.
+
+A call that cannot send video plays the audio and disposes the frames in step; one that sends video but no audio
+plays the picture by the machine's clock and reports nothing played. A late frame is skipped when a newer one that
+is due already waits. The audio never waits for the video. Clear, cancellation and the call's end stop both, and a
+pause holds both. While it runs, writes to `Video.Outbound` are taken and dropped. Every frame read is disposed;
+neither source is. Play one at a time. A renderer faster than real time writes to a `BoundedVideoFramePipe` with
+`WriteAsync`.
+
 ## Install
 
 ```bash

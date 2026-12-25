@@ -406,9 +406,9 @@ public sealed class AudioPlayback
     }
 
     /// <summary>Registers a playback so a clear stops it; <paramref name="ended"/> and <paramref name="cancellationToken"/> stop it too.</summary>
-    internal PlaybackRun BeginRun(CancellationToken cancellationToken, CancellationToken ended)
+    internal PlaybackRun BeginRun(CancellationToken cancellationToken, CancellationToken ended, TimeProvider clock)
     {
-        var run = new PlaybackRun(cancellationToken, ended);
+        var run = new PlaybackRun(cancellationToken, ended, clock);
         lock (gate)
         {
             runs.Add(run);
@@ -860,9 +860,13 @@ public sealed class AudioPlayback
         private long heldTicks;
         private long writtenTicks;
         private long pauses;
+        private readonly TimeProvider clock;
+        private long pausedSince;
+        private TimeSpan pausedBefore;
 
-        public PlaybackRun(CancellationToken cancellationToken, CancellationToken ended)
+        public PlaybackRun(CancellationToken cancellationToken, CancellationToken ended, TimeProvider clock)
         {
+            this.clock = clock;
             stop = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, ended);
             wake = CancellationTokenSource.CreateLinkedTokenSource(stop.Token);
         }
@@ -901,6 +905,18 @@ public sealed class AudioPlayback
 
         /// <summary>Gets how many times the playback has paused; the playback waits out each, even one already resumed.</summary>
         public long Pauses => Interlocked.Read(ref pauses);
+
+        /// <summary>Gets how long the playback has been paused in all, on the call's clock.</summary>
+        public TimeSpan PausedTime
+        {
+            get
+            {
+                lock (pauseGate)
+                {
+                    return paused ? pausedBefore + clock.GetElapsedTime(pausedSince) : pausedBefore;
+                }
+            }
+        }
 
         /// <summary>Gets a value indicating whether a clear stopped the playback.</summary>
         public bool Cleared => Volatile.Read(ref cut) is not null;
@@ -958,6 +974,7 @@ public sealed class AudioPlayback
                 if (!paused)
                 {
                     paused = true;
+                    pausedSince = clock.GetTimestamp();
                     Interlocked.Increment(ref pauses);
                     resumed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
                     interrupt = wake;
@@ -1027,6 +1044,7 @@ public sealed class AudioPlayback
                 }
 
                 paused = false;
+                pausedBefore += clock.GetElapsedTime(pausedSince);
                 retiredWakes.Add(wake);
                 wake = CancellationTokenSource.CreateLinkedTokenSource(stop.Token);
                 go = resumed;

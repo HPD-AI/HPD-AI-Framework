@@ -8,6 +8,7 @@ All notable changes to the HPD AI Framework are documented in this file.
 
 - HPD-RealtimeMedia sends and receives video over an `RtpTransport` with `VideoPipeline` (`HPD-Video.Pipeline`): VP8 by default, H.264 with an OpenH264 library the application supplies. There is no simulcast, scalable video coding or receive-side bandwidth estimation.
 - **Browser calls carry video**: a camera (`call.Video`) and a screen share (`call.Screen`), both ways, VP8, off by default. Turn it on with `RealtimeMediaDefaults.WebRtc with { Video = RealtimeMediaDefaults.Video }` or, for an ASP.NET Core route, `WebRtc:Video:Enabled` (with `MaxFrameRate` and `MaxBitrate`). A call may be video only, gain or lose audio, camera and screen by renegotiation, and renegotiate before it connects. LiveKit and SIP calls do not carry video yet.
+- **An avatar's voice and picture play in step** with `call.PlayAsync(audio, video)`: each frame's `CaptureTime` counts from the first audio sample of that playback, and the frame leaves when its sample does. `BoundedVideoFramePipe.WriteAsync` waits for room, for a renderer faster than real time.
 - The video packages are packable: `HPD-Video.Primitives`, `HPD-Video.Codecs`, `HPD-Video.Codecs.Vpx`, `HPD-Video.Codecs.Vpx.Native`, `HPD-Video.Codecs.OpenH264`, `HPD-Video.Pipeline`, `HPD-Media.Rtp.Video` and `HPD-Media.Rtp.Video.Sdp`. `HPD-Video.Codecs.OpenH264` ships no binary.
 
 ### Breaking changes
@@ -44,6 +45,7 @@ All notable changes to the HPD AI Framework are documented in this file.
 - **Audio lost its `CaptureTime`** when the pipeline, the call or a regrouping resampler copied it.
 - **A stream could stay silent** when its first sequence number was near 65,535 and its first packets were lost: the peer could then never decrypt it. Streams now start in the lower half.
 - **A key frame request named the RTX stream too**, which could delay the real one.
+- **`WebRtcCall.RenegotiateAsync` threw `OperationCanceledException`** when the call ended while it answered. It throws `CallException` with `InvalidState`.
 - **A call that was closed the moment it failed** could report `InvalidState` from `WaitForConnectedAsync` instead of why it failed.
 
 ## HPD-Agent 0.9.9 - 2026-12-19

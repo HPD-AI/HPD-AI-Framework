@@ -5,6 +5,7 @@ using System.Runtime.CompilerServices;
 using System.Text.Json.Serialization;
 using System.Threading.Channels;
 using HPD.Audio.Primitives;
+using HPD.Video.Primitives;
 
 namespace HPD.Calls;
 
@@ -350,6 +351,57 @@ public abstract partial class Call : IAsyncDisposable
 
     /// <summary>Gets the screen-share video of the call. Never null; <see cref="CallVideo.IsSupported"/> says whether the route carries it.</summary>
     public CallVideo Screen { get; }
+
+    /// <summary>
+    /// Plays a voice and its picture, such as an avatar's, in step: <paramref name="audio"/> to <see cref="Audio"/> as
+    /// <see cref="CallAudio.PlayAsync(IAudioSource, CancellationToken)"/> plays it, and the frames of
+    /// <paramref name="video"/> to <see cref="Video"/>, each as the audio it belongs to leaves.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// A frame's <see cref="VideoFrame.CaptureTime"/> counts from the first audio sample of this call to the method, so every
+    /// utterance starts at zero. The frame leaves when that sample does, and its <see cref="VideoFrame.CaptureTime"/> is then
+    /// set to the time it leaves, on the machine's monotonic clock. Frames are taken from the source in order as their time
+    /// comes; of several that are already due and waiting, only the newest is sent. A later frame without a capture time is
+    /// skipped. The audio never waits for the video.
+    /// </para>
+    /// <para>
+    /// When a sample leaves is what the call's <see cref="AudioPlayback.Accuracy"/> says. With
+    /// <see cref="AudioPlaybackAccuracy.Sent"/> on RTP (WebRTC) it is when its packet goes to the network, and the receiver
+    /// gets voice and picture together. A path that only counts audio as played once it is handed over, or that confirms it
+    /// late, gives an estimate: the picture then runs ahead of the voice by what that path still queues, or behind it by what
+    /// the confirmation lags.
+    /// </para>
+    /// <list type="bullet">
+    /// <item>A call that cannot send video (no video on its route, or nobody watching): the audio plays and the frames are
+    /// read in step and disposed.</item>
+    /// <item>A call that cannot send audio but can send video: the picture plays by the machine's clock, the audio is read in
+    /// step and dropped, and the result reports that nothing was sent. The same while the outbound path is not open yet.</item>
+    /// <item>Video that ends first leaves the last picture; audio that ends first ends the playback, and later frames are not
+    /// sent.</item>
+    /// <item><see cref="CallAudio.ClearAsync"/>, cancellation and the call's end stop both.
+    /// <see cref="CallAudio.PauseAsync"/> holds the picture until <see cref="CallAudio.Resume"/>.</item>
+    /// <item>Writes to <see cref="CallVideo.Outbound"/> of <see cref="Video"/> are taken and dropped meanwhile.</item>
+    /// </list>
+    /// <para>
+    /// Every frame read is disposed exactly once; neither source is disposed. The end of the playback cancels the pending
+    /// video read and waits up to 100 ms for it. A source that ignores the token is left with that read pending, and a frame
+    /// it yields later is disposed. <see cref="IVideoSource.ReadAsync"/> must not block the calling thread: the first read is
+    /// made on it. A failure of the video source is thrown once the audio has played. Two playbacks at once are as two of
+    /// <see cref="CallAudio.PlayAsync(IAudioSource, CancellationToken)"/>: their audio and frames interleave, so play one at
+    /// a time.
+    /// </para>
+    /// </remarks>
+    /// <param name="audio">The voice.</param>
+    /// <param name="video">The picture; its frames are read, and disposed, by the playback.</param>
+    /// <param name="cancellationToken">Stops both, with <see cref="AudioPlaybackOutcome.Canceled"/>.</param>
+    /// <returns>How far the audio got.</returns>
+    /// <exception cref="ArgumentException">The first frame has no capture time. No audio was queued when the frame was there at the start; the
+    /// audio never waits for one that comes later, and has then played.</exception>
+    /// <exception cref="NotSupportedException">The audio's format cannot be converted to the call's.</exception>
+    /// <exception cref="CallException">The call has ended, or sends neither audio nor video.</exception>
+    public Task<AudioPlaybackResult> PlayAsync(IAudioSource audio, IVideoSource video, CancellationToken cancellationToken = default) =>
+        Audio.PlayWithVideoAsync(audio, video, cancellationToken);
 
     /// <summary>Gets the DTMF of the call: the digits the peer presses and the digits this side sends. Never null.</summary>
     public CallDtmf Dtmf { get; }

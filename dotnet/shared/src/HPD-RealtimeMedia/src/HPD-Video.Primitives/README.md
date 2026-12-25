@@ -20,12 +20,17 @@ dotnet add package HPD-Video.Primitives
 ## Sources and sinks
 
 `IVideoSource.ReadAsync` gives the next frame, which the caller disposes, or null at the end. `IVideoSink` takes
-borrowed and owned frames and never makes a writer wait.
+borrowed and owned frames; its `TryWrite` never makes a writer wait.
 
 `BoundedVideoFramePipe` is both, for any number of writers and one reader. A full pipe drops its oldest frame and counts
 it (`DroppedFrameCount`). An owned frame passes through without a copy; a borrowed one is copied into a pooled frame.
 `Complete` ends the stream after the queued frames; `DisposeAsync` returns the unread ones to their pools. A refused
 owned frame stays the caller's.
+
+`WriteAsync` waits for room instead of dropping, for a producer faster than its reader. It takes an owned frame: true means
+the pipe has it; false (completed or disposed first) and `OperationCanceledException` leave it with the caller. Waiting
+writers are served in order. `TryWrite` into a full pipe does not wait behind them: it drops the oldest queued frame and
+takes its place.
 
 ## Transforms
 
