@@ -236,7 +236,7 @@ jobs:
       # the interop checks fail, so both report.
       - name: Chrome video acceptance (V-S5 design 8)
         if: ${{ !cancelled() }}
-        timeout-minutes: 10
+        timeout-minutes: 15
         run: PLAYWRIGHT_DIR="$RUNNER_TEMP/pw" node "$HARNESS/ci/chrome-video.mjs" --channel chrome --out "$RUNNER_TEMP/chrome-video"
 
       - name: Upload results

@@ -65,12 +65,12 @@ rate, delay and loss with plain datagrams; the run starts with it.
 | path | what runs | bars |
 |---|---|---|
 | 1 clean | camera both ways beside the voice, both ends keeping the size, about 20 s | in each direction: 95 % of the encoded frames decoded; no freeze; every picture 1280x720 and at least 30 dB. HPD's estimate over 1 Mbit/s |
-| 2 loss | 5 % random loss, camera both ways, 25 s | every picture at least 20 dB; frozen under 5 % of the time (`totalFreezesDuration` over first to last picture) |
-| 3 narrow | 100 ms and 500 kbit/s each way; camera, screen and voice, 40 s | from 15 s every second's IP bytes offered to each link under 500 kbit/s; the screen's rate at least the camera's; median tone SNR at least 30 dB |
+| 2 loss | 5 % random loss, camera both ways, 25 s | every picture at least 27 dB (one whose noise field is wrong has 25.6 dB, one whose field is a picture old 20); frozen under 5 % of the time (`totalFreezesDuration` over first to last picture) |
+| 3 narrow | 100 ms and 500 kbit/s each way; camera, screen and voice, 40 s | from 15 s the IP bytes offered to each link under 500 kbit/s on average, and its queue never full; the screen's rate at least the camera's; median tone SNR at least 30 dB |
 | 4 off and on | the camera off and on five times, at both ends | a picture made after the camera came on within 2 s; no `concealedSamples` in the page; no gap in the call timeline and no packet lost in HPD |
 | 5 camera and screen | both ways, camera first and screen first; then an audio section the client does not know of, with a 1500 Hz tone | each video on its own member or element; no 1500 Hz on `call.Audio` |
 | 6 ICE restart | with the camera going off, then on | new ICE credentials; no gap over 2 s; no failed state or error |
-| 7 lip sync | from 15 s, after `PauseAsync`, after a source underrun and after `ClearAsync` | median offset at most 80 ms: out by Chrome's `estimatedPlayoutTimestamp`, in by the `CaptureTime` of the page's flash and beep |
+| 7 lip sync | from 15 s, after `PauseAsync`, after a source underrun and after `ClearAsync` | median offset at most 80 ms: out by Chrome's `estimatedPlayoutTimestamp`, in by the `CaptureTime` of the page's flash and beep. The same for an avatar (`call.PlayAsync(audio, video)`), before and after a pause, by its flash and beep as they leave the page's tracks |
 | 8 no video | the client with a camera against `/offer` | video refused, audio both ways |
 | 9 video only | `microphone: false, receiveAudio: false`, and `microphone: false`, then the microphone on | connects and shows the picture; SNR at least 30 dB afterwards; no freeze |
 

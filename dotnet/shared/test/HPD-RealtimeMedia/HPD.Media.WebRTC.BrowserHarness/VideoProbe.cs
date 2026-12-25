@@ -52,6 +52,7 @@ internal sealed class VideoProbe(WebRtcCall call)
     private volatile bool writeCamera;
     private volatile bool writeScreen;
     private int cameraWritten;
+    private int avatarSeconds;
     private int screenWritten;
     private string? error;
 
@@ -93,6 +94,11 @@ internal sealed class VideoProbe(WebRtcCall call)
             case "pause": return new { paused = (await call.Audio.PauseAsync()).Paused };
             case "resume": return new { resumed = call.Audio.Resume() };
             case "clear": return new { discardedMs = (await call.Audio.ClearAsync()).Discarded.TotalMilliseconds };
+            case "avatar":
+                // A clear ends the tone, and the avatar plays next.
+                Volatile.Write(ref avatarSeconds, value);
+                await call.Audio.ClearAsync();
+                break;
             case "underrun": tone.Stall(TimeSpan.FromMilliseconds(value)); break;
             default: throw new ArgumentException($"Unknown command {command}.");
         }
@@ -222,7 +228,15 @@ internal sealed class VideoProbe(WebRtcCall call)
                     }
                 }
 
-                await call.Audio.PlayAsync(tone, cancellationToken);
+                int avatar = Interlocked.Exchange(ref avatarSeconds, 0);
+                if (avatar > 0)
+                {
+                    await call.PlayAsync(new Beeps(avatar), new Avatar(avatar), cancellationToken);
+                }
+                else
+                {
+                    await call.Audio.PlayAsync(tone, cancellationToken);
+                }
             }
         }
         catch (OperationCanceledException)
@@ -276,6 +290,79 @@ internal sealed class VideoProbe(WebRtcCall call)
         }
 
         public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+    }
+
+    /// <summary>The avatar's voice: silence, and 100 ms of 600 Hz with each flash of <see cref="Avatar"/>'s pictures.</summary>
+    private sealed class Beeps(int seconds) : IAudioSource
+    {
+        private int position;
+
+        public AudioFormat Format { get; } = new()
+        {
+            SampleRate = SoundRate,
+            ChannelCount = 1,
+            SampleFormat = AudioSampleFormat.Pcm16
+        };
+
+        public bool CanChangeFormat => false;
+
+        public AudioSourceState State => position < seconds * SoundRate ? AudioSourceState.Open : AudioSourceState.Completed;
+
+        public ValueTask<AudioReadResult> ReadAsync(CancellationToken cancellationToken = default) =>
+            new(TryRead(out AudioFrame frame) ? new AudioReadResult { HasFrame = true, Frame = frame } : default);
+
+        public bool TryRead(out AudioFrame frame)
+        {
+            frame = default;
+            if (position >= seconds * SoundRate)
+            {
+                return false;
+            }
+
+            byte[] pcm = new byte[SoundRate / 50 * 2];
+            for (int i = 0; i < SoundRate / 50; i++, position++)
+            {
+                // Picture n is at (n - 1) / 30 s, and every thirtieth begins a flash.
+                bool beep = position >= SoundRate * 29 / 30 && (position + (SoundRate / 30)) % SoundRate < SoundRate / 10;
+                BinaryPrimitives.WriteInt16LittleEndian(pcm.AsSpan(i * 2), beep ? (short)(Math.Sin(2 * Math.PI * 600 * position / SoundRate) * 8000) : (short)0);
+            }
+
+            frame = new AudioFrame { Data = pcm, Format = Format, SamplesPerChannel = SoundRate / 50 };
+            return true;
+        }
+
+        public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+    }
+
+    /// <summary>The avatar's pictures, as fast as they are read: <c>call.PlayAsync</c> gives each its time.</summary>
+    private sealed class Avatar(int seconds) : IVideoSource
+    {
+        private readonly VideoFrameFormat format = new() { PixelFormat = VideoPixelFormat.I420, Width = Source.Width, Height = Source.Height };
+        private readonly RecyclingVideoFramePool pool = new();
+        private int number;
+
+        public ValueTask<OwnedVideoFrame?> ReadAsync(CancellationToken cancellationToken = default) => new(Task.Run(Next, cancellationToken));
+
+        private OwnedVideoFrame? Next()
+        {
+            if (number >= seconds * 30)
+            {
+                return null;
+            }
+
+            OwnedVideoFrame picture = pool.Rent(format);
+            VideoFrame frame = picture.Frame;
+            Source.Render(frame.Y.Data.Span, Source.ServerCamera, ++number);
+            frame.U.Data.Span.Fill(128);
+            frame.V.Data.Span.Fill(128);
+            return new OwnedVideoFrame { Frame = frame with { CaptureTime = TimeSpan.FromSeconds((number - 1) / 30.0) }, Lease = picture.Lease };
+        }
+
+        public ValueTask DisposeAsync()
+        {
+            pool.Dispose();
+            return ValueTask.CompletedTask;
+        }
     }
 
     private sealed class Received(int expected)

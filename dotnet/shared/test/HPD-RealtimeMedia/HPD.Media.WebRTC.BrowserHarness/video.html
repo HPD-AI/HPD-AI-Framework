@@ -66,13 +66,13 @@
     }
 
     // What the server sends, read from the tracks by video-watch.js on its own thread, so that reading does not hold up what the
-    // page draws. Every picture: [arrival, number, PSNR, width, source]; the sound: [arrival, SNR of 600 Hz, amplitude].
+    // page draws. Every picture: [arrival, number, PSNR, width, source, flash]; the sound: [arrival, SNR of 600 Hz, amplitude].
     const pictures = { video: [], screen: [] };
-    const windows = [];
+    const windows = [], beeps = [];
     const watcher = new Worker('/video/watch.js', { type: 'module' });
     watcher.onmessage = ({ data }) => {
       if (data.error) events.push(`error reading ${data.kind}: ${data.error}`);
-      else (data.kind === 'audio' ? windows : pictures[data.kind]).push(data.record);
+      else (data.kind === 'audio' ? windows : data.kind === 'beep' ? beeps : pictures[data.kind]).push(data.record);
     };
 
     const remote = document.getElementById('remote');
@@ -164,6 +164,7 @@
       status: (video = 0, screenFrom = 0, audioFrom = 0) => ({
         pictures: { video: pictures.video.slice(video), screen: pictures.screen.slice(screenFrom) },
         windows: windows.slice(audioFrom),
+        beeps,
         written: { camera: camera?.written(), screen: share?.written() },
         events,
       }),

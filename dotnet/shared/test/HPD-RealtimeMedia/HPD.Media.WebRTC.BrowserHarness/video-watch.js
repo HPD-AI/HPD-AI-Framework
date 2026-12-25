@@ -47,7 +47,7 @@ async function read(readable, take) {
   }
 }
 
-// [arrival, number, PSNR, width, source]
+// [arrival, number, PSNR, width, source, flash]
 function watchVideo(kind, readable) {
   const expected = new Uint8Array(WIDTH * HEIGHT);
   let buffer = new Uint8Array(0);
@@ -84,18 +84,25 @@ function watchVideo(kind, readable) {
       }
       psnr = sum === 0 ? 99 : Math.round(1000 * Math.log10(255 * 255 * count / sum)) / 100;
     }
-    postMessage({ kind, record: [at, number, psnr, width, source] });
+    const flash = sample((width * 1088 / WIDTH) | 0, (height * 450 / HEIGHT) | 0) > 128 ? 1 : 0;
+    postMessage({ kind, record: [at, number, psnr, width, source, flash] });
   });
 }
 
-// 200 ms windows 100 ms apart: [arrival, SNR of 600 Hz, amplitude].
+// 200 ms windows 100 ms apart: [arrival, SNR of 600 Hz, amplitude]; and when each sound that follows 300 ms of quiet begins.
 function watchAudio(readable) {
-  let held = [];
+  let held = [], quiet = 0;
   return read(readable, data => {
+    const at = now();
     const samples = new Float32Array(data.numberOfFrames);
     data.copyTo(samples, { planeIndex: 0, format: 'f32-planar' });
-    for (const s of samples) held.push(s);
     const rate = data.sampleRate;
+    samples.forEach((s, i) => {
+      held.push(s);
+      if (Math.abs(s) <= 0.1) { quiet++; return; }
+      if (quiet > rate * 0.3) postMessage({ kind: 'beep', record: at - (samples.length - i) * 1000 / rate });
+      quiet = 0;
+    });
     while (held.length >= rate / 5) {
       const { snr, amplitude } = fit(held.slice(0, rate / 5), rate, 600);
       held = held.slice(rate / 10);

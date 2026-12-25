@@ -83,6 +83,12 @@ test('shareScreen on an audio call adds the camera section inactive, then the sc
   assert.equal(devices.tracks[1].contentHint, 'detail');
 });
 
+test('the voice is ranked before the screen, and the screen before the camera, as the server ranks them', async () => {
+  const call = await RealtimeCall.connect(options(answeringServer(), { receiveVideo: true }));
+  await call.shareScreen();
+  assert.deepEqual(transceivers().map(t => t.init.sendEncodings), [[{ priority: 'high' }], [{ priority: 'low' }], [{ priority: 'medium' }]]);
+});
+
 test('camera then screen, and screen then camera, end with the camera first and the screen second', async () => {
   for (const order of [['setCamera', 'shareScreen'], ['shareScreen', 'setCamera']]) {
     devices = fakeDevices();

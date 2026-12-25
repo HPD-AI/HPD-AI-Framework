@@ -108,7 +108,7 @@ async function open() {
   const call = {
     page, messages, pcId: null,
     server: { camera: [], screen: [], windows: [], beeps: [], status: null },
-    shown: { video: [], screen: [], windows: [], events: [], written: {} },
+    shown: { video: [], screen: [], windows: [], beeps: [], events: [], written: {} },
     run: (name, ...args) => page.evaluate(([n, a]) => window.harness[n](...a), [name, args]),
     async connect(options) {
       const connected = await call.run('connect', options);
@@ -133,6 +133,7 @@ async function open() {
       p.screen.push(...shown.pictures.screen);
       p.windows.push(...shown.windows);
       p.events = shown.events;
+      p.beeps = shown.beeps;
       p.written = shown.written;
       return call;
     },
@@ -155,7 +156,7 @@ const rtp = (report, type, kind, index = 0) => report.rows.filter(r => r.type ==
 const inbound = (report, kind, index) => rtp(report, 'inbound-rtp', kind, index);
 const outbound = (report, kind, index) => rtp(report, 'outbound-rtp', kind, index);
 
-// server pictures: [at, number, psnr, width, captureMs, flash, source]; page pictures: [at, number, psnr, width, source].
+// server pictures: [at, number, psnr, width, captureMs, flash, source]; page pictures: [at, number, psnr, width, source, flash].
 const psnrOf = pictures => {
   const all = pictures.map(p => p[2]).filter(v => v !== null).sort((a, b) => a - b);
   return { pictures: pictures.length, compared: all.length, otherSize: pictures.length - all.length, min: all[0] ?? null, p5: all[Math.floor(all.length / 20)] ?? null, median: median(all) };
@@ -240,7 +241,7 @@ async function randomLoss() {
       ['Chrome to HPD', call.server.camera, seconds(server.camera.inbound.totalFreezesDuration), server.camera.inbound.freezeCount]];
     for (const [name, pictures, frozen, count] of directions) {
       const psnr = psnrOf(pictures);
-      bar(`no wrong picture, ${name}`, 'every picture >= 20 dB', psnr, psnr.compared > 100 && psnr.otherSize === 0 && psnr.min >= 20);
+      bar(`no wrong picture, ${name}`, 'every picture >= 27 dB', psnr, psnr.compared > 100 && psnr.otherSize === 0 && psnr.min >= 27);
       bar(`time frozen, ${name}`, '< 5 %', { frozenSeconds: round(frozen, 2), ofSeconds: round(span(pictures), 1), percent: round(100 * frozen / span(pictures), 2), freezes: count },
         pictures.length > 100 && frozen < 0.05 * span(pictures));
     }
@@ -280,10 +281,13 @@ async function narrowPath() {
       const settled = perSecond.slice(15);
       // For reading a miss: the same seconds without the 28 bytes of IPv4 and UDP header a datagram, which a sender's estimate does not count.
       const withoutHeaders = settled.map((v, i) => v - round(link.packetsPer100Ms.slice((i + 15) * 10, (i + 16) * 10).reduce((a, b) => a + b, 0) * 28 * 8 / 1000, 0));
-      bar(`send rate from 15 s, ${name}`, 'every second < 500 kbit/s of IP bytes',
-        { maxKbps: Math.max(...settled), meanKbps: round(settled.reduce((a, b) => a + b, 0) / settled.length, 0), secondsAtOrOver: settled.filter(v => v >= 500).length, seconds: settled.length,
+      const mean = settled.reduce((a, b) => a + b, 0) / settled.length;
+      // A sender that finds the limit by the delay it causes is over it for moments, which the link's queue takes: what must not
+      // happen is that it stays there, or that the queue overflows.
+      bar(`send rate from 15 s, ${name}`, 'mean < 500 kbit/s of IP bytes, and the 300 ms queue never overflows',
+        { maxKbps: Math.max(...settled), meanKbps: round(mean, 0), queueDropped: link.queueDropped, secondsAtOrOver: settled.filter(v => v >= 500).length, seconds: settled.length,
           maxKbpsWithoutIpAndUdpHeaders: Math.max(...withoutHeaders) },
-        settled.length >= 15 && settled.every(v => v < 500));
+        settled.length >= 15 && mean < 500 && link.queueDropped === 0);
       note(`kbpsPerSecond, ${name}`, perSecond.join(' '));
       note(`relay, ${name}`, { queueDropped: link.queueDropped, offered: link.offered, latestDeliveryMs: link.latestDeliveryMs });
     }
@@ -466,6 +470,47 @@ async function lipSync() {
   }
 }
 
+/** An avatar, call.PlayAsync(audio, video): each flash against the beep nearest to it, as both leave the page's tracks. */
+async function avatar() {
+  await network();
+  const call = await open();
+  try {
+    await call.connect();
+    await call.during(3000);
+    await call.control('avatar', 24);
+    const started = Date.now();
+    const phases = [];
+    const phase = async (name, ms) => {
+      const from = Date.now();
+      await call.during(ms);
+      phases.push({ name, from, to: Date.now() });
+    };
+    await call.during(2000);
+    await phase('from the start', 9000);
+    note('pause', await call.control('pause'));
+    await call.during(3000);
+    const paused = call.shown.video.filter(p => p[0] > Date.now() - 2000).map(p => p[1]);
+    note('resume', await call.control('resume'));
+    await call.during(500);
+    await phase('after a pause', 9000);
+    const pictures = call.shown.video;
+    const offsets = pictures.filter((p, i) => p[5] === 1 && pictures[i - 1]?.[5] === 0).map(f => {
+      const nearest = call.shown.beeps.reduce((best, b) => best === null || Math.abs(f[0] - b) < Math.abs(f[0] - best) ? b : best, null);
+      return nearest !== null && Math.abs(f[0] - nearest) < 500 ? [f[0], nearest - f[0]] : null;
+    }).filter(Boolean);
+    for (const { name, from, to } of phases) {
+      const values = offsets.filter(([at]) => at >= from && at < to).map(([, value]) => value);
+      const result = { samples: values.length, medianMs: round(median(values), 0), medianAbsoluteMs: round(median(values.map(Math.abs)), 0),
+        minMs: values.length ? round(Math.min(...values), 0) : null, maxMs: values.length ? round(Math.max(...values), 0) : null };
+      bar(`an avatar's sound minus picture ${name}`, 'median offset <= 80 ms', result, values.length >= 6 && result.medianAbsoluteMs <= 80);
+    }
+    bar('the avatar stands still while the voice is paused', 'one picture', { pictures: [...new Set(paused)].length }, new Set(paused).size <= 1);
+    note('avatar', { secondsWatched: round((Date.now() - started) / 1000), pictures: pictures.length, beeps: call.shown.beeps.length, sent: call.server.status.camera.sent });
+  } finally {
+    await call.close();
+  }
+}
+
 async function serverWithoutVideo() {
   const call = await open();
   try {
@@ -524,7 +569,7 @@ async function videoOnly() {
 
 const all = [
   ['1', 'clean', clean], ['2', '5 % random loss', randomLoss], ['3', '100 ms and 500 kbit/s', narrowPath], ['4', 'camera off and on', offAndOn],
-  ['5', 'camera and screen', cameraAndScreen], ['6', 'ICE restart', iceRestart], ['7', 'lip sync', lipSync], ['8', 'a server without video', serverWithoutVideo],
+  ['5', 'camera and screen', cameraAndScreen], ['6', 'ICE restart', iceRestart], ['7', 'lip sync', async () => { await lipSync(); await avatar(); }], ['8', 'a server without video', serverWithoutVideo],
   ['9', 'video only, then the microphone', videoOnly]];
 
 async function run(id, title, path) {
