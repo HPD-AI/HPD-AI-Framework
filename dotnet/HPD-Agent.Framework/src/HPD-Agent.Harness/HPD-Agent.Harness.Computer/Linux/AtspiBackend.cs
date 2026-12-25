@@ -573,7 +573,9 @@ public sealed partial class AtspiBackend : IAccessibilityBackend, IAccessibility
         var bar = request.Action == AccessibleAction.Scroll ? await ScrollBarAsync(el, request.Value, deadline, cancellationToken).ConfigureAwait(false) : null;
         var before = (await SnapshotAsync(el, el.Facts, proof, stand, bar, deadline, cancellationToken).ConfigureAwait(false)).Value!;
         double? valueBefore = el.Facts.Implements("Value") ? before.Number.ValueOr(double.NaN) : null;
-        if (verify is null && Readback.AlreadyDone(request, route, before) is { } done) return done;
+        // A holder can say FOCUSED while the keyboard is elsewhere (physical-vocabulary.yaml text.field_in): it is always asked again.
+        var claims = request.Action == AccessibleAction.Focus && TypingRules.FieldHolders.Contains(el.Role.Role);
+        if (verify is null && !claims && Readback.AlreadyDone(request, route, before) is { } done) return done;
         if (bar is not null && Math.Clamp(bar.Value + bar.Page, bar.Minimum, bar.Maximum) == bar.Value)
             return new Outcome(Delivery.NotDelivered, ActionEffect.Confirmed, route, [new EvidenceItem("scroll_readback", $"already as far {request.Value} as it goes")]);
         ScrollEdge? edge = null;

@@ -102,7 +102,8 @@ public sealed partial class AtspiBackend
     /// <summary>
     /// Where the keyboard is inside a container that says FOCUSED: toolkits mark the panel, the table in it and the editor over
     /// its cell all at once. The innermost holds it; for a table that manages its cells, its one selected cell, or else the one it
-    /// last named as active: a sheet's cursor cell, or the end of the range being selected, counts as no selection.
+    /// last named as active: a sheet's cursor cell, or the end of the range being selected, counts as no selection. Of several
+    /// selected ones that do not hold the one last named, the first.
     /// </summary>
     private async Task<ObservedNode> InnermostAsync(ObservedNode node, Deadline d, CancellationToken ct)
     {
@@ -121,8 +122,13 @@ public sealed partial class AtspiBackend
                 lock (_focusGate) active = _lastActive;
                 inner = cell.IsKnown && !IsNull(cell.Value) ? (cell.Value.Item1, cell.Value.Item2)
                     : active is { } named && (named.Bus, named.Path) == (bus, path.ToString()) ? (named.Bus, new ObjectPath(named.Child)) : null;
+                // Several are selected, and the one named is none of them: it was left by a jump (a range typed into the box for it).
+                if (count is { IsKnown: true, Value: > 1 }
+                    && !(inner is { } last && (await AtspiCall.Run(new Accessible(_a11y, last.Bus, last.Path).GetStateAsync, d, ct).ConfigureAwait(false)).Map(AtspiStates.Of) is { IsKnown: true, Value: var of } && of.Contains("SELECTED"))
+                    && await AtspiCall.Run(() => selection.GetSelectedChildAsync(0), d, ct).ConfigureAwait(false) is { IsKnown: true } first && !IsNull(first.Value))
+                    inner = (first.Value.Item1, first.Value.Item2);
             }
-            else inner = await FocusedUnderAsync(bus, path, d, ct).ConfigureAwait(false);
+            else inner = await FocusedUnderAsync(bus, path, d, ct, inFocused: states.Value.Contains("FOCUSED")).ConfigureAwait(false);
             if (inner is not { } i || await NodeAsync(node.Identity.Window, i.Bus, i.Path, node.Role.Role, "", null, d, ct).ConfigureAwait(false) is not { } next || next.Identity.Key == node.Identity.Key) break;
             node = next;
         }
@@ -164,7 +170,8 @@ public sealed partial class AtspiBackend
     /// The first element under a window that says FOCUSED, among those showing: closed menus and other pages cannot have the
     /// keyboard. A container that manages its descendants is asked itself, never its children, but for a text document.
     /// </summary>
-    private async Task<(string Bus, ObjectPath Path)?> FocusedUnderAsync(string bus, ObjectPath window, Deadline d, CancellationToken ct)
+    /// <param name="inFocused">The search starts at an element that says FOCUSED itself, as the document around a table does.</param>
+    private async Task<(string Bus, ObjectPath Path)?> FocusedUnderAsync(string bus, ObjectPath window, Deadline d, CancellationToken ct, bool inFocused = false)
     {
         (string, ObjectPath)? otherwise = null;
         var stack = new Stack<Look>([new(bus, window)]);
@@ -188,6 +195,7 @@ public sealed partial class AtspiBackend
                 // edited: anything else goes first.
                 var role = await AtspiCall.Run(a.GetRoleAsync, d, ct).ConfigureAwait(false);
                 if (role.IsKnown && AtspiNumbers.RoleName(role.Value) == "PARAGRAPH" && !await IsEditedAsync(b, p, d, ct).ConfigureAwait(false)) continue;
+                if (inFocused && role.IsKnown && AtspiNumbers.RoleName(role.Value) == "TABLE_CELL" && !states.Value.Contains("SELECTED") && !await CellIsEditedAsync(b, p, d, ct).ConfigureAwait(false)) continue;
                 if (!states.Value.Contains("MANAGES_DESCENDANTS") && (!role.IsKnown || AtspiNumbers.RoleName(role.Value) != "PAGE_TAB")) return (b, p);
                 otherwise ??= (b, p);
             }
@@ -213,15 +221,35 @@ public sealed partial class AtspiBackend
         await AtspiCall.Run(new Text(_a11y, bus, path).GetCaretOffsetAsync, d, ct).ConfigureAwait(false) is not { IsKnown: true, Value: < 0 };
 
     /// <summary>
-    /// The object around a paragraph whose editing ended: LibreOffice's slides leave FOCUSED on every paragraph that was edited,
+    /// Whether a paragraph in a table's cell has the cursor. LibreOffice's slides say FOCUSED of the first cell of a table nobody
+    /// used, and of every cell that was edited. A cell without paragraphs is taken at its word.
+    /// </summary>
+    private async Task<bool> CellIsEditedAsync(string bus, ObjectPath cell, Deadline d, CancellationToken ct)
+    {
+        const int Most = 20;
+        var children = await AtspiCall.Run(new Accessible(_a11y, bus, cell).GetChildrenAsync, d, ct).ConfigureAwait(false);
+        if (!children.IsKnown) return true;
+        var paragraphs = 0;
+        foreach (var (b, p) in children.Value!.Take(Most))
+        {
+            if (await AtspiCall.Run(new Accessible(_a11y, b, p).GetRoleAsync, d, ct).ConfigureAwait(false) is not { IsKnown: true, Value: var role } || AtspiNumbers.RoleName(role) != "PARAGRAPH") continue;
+            paragraphs++;
+            if (await IsEditedAsync(b, p, d, ct).ConfigureAwait(false)) return true;
+        }
+        return paragraphs == 0;
+    }
+
+    /// <summary>
+    /// The object around a paragraph or a table's cell whose editing ended: LibreOffice's slides leave FOCUSED on every paragraph that was edited,
     /// but only the one being edited has a cursor. The object around it, a table or a box, is selected then and has the keyboard;
     /// with none selected the document has it.
     /// </summary>
     private async Task<ObservedNode> EditedAsync(ObservedNode node, Deadline d, CancellationToken ct)
     {
         const int Around = 4;
-        if (node.NativeRole != "PARAGRAPH" || !TrySplit(node.Identity.NativeId, out var bus, out var path)) return node;
-        if (await IsEditedAsync(bus, path, d, ct).ConfigureAwait(false)) return node;
+        if (node.NativeRole is not ("PARAGRAPH" or "TABLE_CELL") || !TrySplit(node.Identity.NativeId, out var bus, out var path)) return node;
+        if (node.NativeRole == "PARAGRAPH" ? await IsEditedAsync(bus, path, d, ct).ConfigureAwait(false)
+            : node.States.Present.Contains(State.Selected) || await CellIsEditedAsync(bus, path, d, ct).ConfigureAwait(false)) return node;
         ObjectPath? document = null;
         for (var i = 0; i < Around; i++)
         {
@@ -249,7 +277,8 @@ public sealed partial class AtspiBackend
     /// <summary>
     /// The top-level window an element is in: its ancestor that the application lists. LibreOffice makes two objects of a
     /// window, and the elements lead up to the one it does not list, the window without its menu bar: the listed one is then the
-    /// only one with its role and title that it lies in.
+    /// only one with its role and title. Where they are decides only between several: until the pointer was in the window they
+    /// may be some pixels off.
     /// </summary>
     private async Task<WindowId?> WindowOfAsync(string bus, ObjectPath path, Deadline d, CancellationToken ct)
     {
@@ -269,7 +298,8 @@ public sealed partial class AtspiBackend
         var top = await LookAsync(current).ConfigureAwait(false);
         if (top is not { } own) return null;
         var looks = await Task.WhenAll(listed.Select(LookAsync)).ConfigureAwait(false);
-        var alike = listed.Where((_, i) => looks[i] is { } l && (l.Role, l.Title) == (own.Role, own.Title) && Within(own.Bounds, l.Bounds)).ToList();
+        var alike = listed.Where((_, i) => looks[i] is { } l && (l.Role, l.Title) == (own.Role, own.Title)).ToList();
+        if (alike.Count > 1) alike = [.. alike.Where(t => looks[listed.IndexOf(t)] is { } l && Within(own.Bounds, l.Bounds))];
         return alike.Count == 1 ? Window(alike[0]) : null;
 
         WindowId Window(ObjectPath found) => EncodeWindow((int)pid.Value, ProcessStart((int)pid.Value), bus, found);

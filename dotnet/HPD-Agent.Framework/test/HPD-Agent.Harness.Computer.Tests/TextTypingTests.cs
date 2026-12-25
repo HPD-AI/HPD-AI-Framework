@@ -10,6 +10,7 @@ public class TextTypingTests
         public string Value = value;
         public Func<string, string>? Transform; // what the app makes of typed text (autocorrect, a dropped tail)
         public bool SetValueWorks = true;
+        public string? WhenEmptied; // what the app puts there itself when it is emptied
         public int LateReads; // readings after typing that still show the old value, as an app that updates late
         public string? Editor; // an open cell editor's text: typing goes there and the field shows it only once it closes
         public bool IsCell;
@@ -43,6 +44,7 @@ public class TextTypingTests
             if (request.Action != AccessibleAction.SetValue || !SetValueWorks) return new(Outcome.Refused(RefusalCode.ActionUnsupported, "fake"));
             Sets++;
             Value = request.Value ?? "";
+            if (WhenEmptied is not null) { Value = WhenEmptied; return new(new Outcome(Delivery.DeliveredUnverified, ActionEffect.SuspectedNoop, "fake.set_value", [])); }
             return new(new Outcome(Delivery.DeliveredVerified, ActionEffect.Confirmed, "fake.set_value", [new("readback", "set")]));
         }
 
@@ -64,8 +66,21 @@ public class TextTypingTests
 
         public ValueTask<Evidence<IReadOnlyList<string>>> ReadTableAsync(LiveElement table, TableOperation operation, TableCellAddress cell, Deadline deadline, CancellationToken ct = default) => throw new NotSupportedException();
         public ValueTask<Evidence<TextAnswer>> TextAsync(LiveElement element, TextOperation operation, TextTarget target, Deadline deadline, CancellationToken ct = default) =>
-            new(operation == TextOperation.ReadSelection && Selected is { } s ? Evidence<TextAnswer>.Known(new TextAnswer(Start: s.Start, Length: s.Length)) : Evidence<TextAnswer>.Absent("no text interface"));
+            operation == TextOperation.SelectRange && WhenEmptied is not null ? Select(target) : new(operation == TextOperation.ReadSelection && Selected is { } s ? Evidence<TextAnswer>.Known(new TextAnswer(Start: s.Start, Length: s.Length)) : Evidence<TextAnswer>.Absent("no text interface"));
+        private ValueTask<Evidence<TextAnswer>> Select(TextTarget target)
+        {
+            Selected = (target.Start, target.Length);
+            return new(Evidence<TextAnswer>.Known(new TextAnswer(Start: target.Start, Length: target.Length)));
+        }
         public ValueTask DisposeAsync() => default;
+    }
+
+    [Fact]
+    public async Task A_replace_takes_all_of_what_the_app_put_into_the_emptied_field()
+    {
+        var f = new Field("A1") { WhenEmptied = "Manage names" };
+        (await Type(f, "B5:B6", TypingMode.Replace)).Effect.Should().Be(ActionEffect.Confirmed);
+        f.Value.Should().Be("B5:B6");
     }
 
     private static ValueTask<Outcome> Type(Field f, string text, TypingMode mode = TypingMode.Insert) =>

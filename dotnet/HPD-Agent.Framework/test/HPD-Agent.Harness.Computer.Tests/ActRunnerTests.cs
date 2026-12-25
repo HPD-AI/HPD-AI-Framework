@@ -82,6 +82,7 @@ public sealed class ActRunnerTests
         r.Ok.Should().BeTrue(r.Error?.Message);
         r.Steps[0].Effect.Should().Be("confirmed");
         desk.Sent.Should().HaveCount(2, "the pointer arrives, then clicks").And.Subject.Last().Should().StartWith("click:17.25,2.25/");
+        (desk.Hovered!.X, desk.Hovered.Y).Should().Be((100, 50), "it comes into the window at the middle");
 
         desk.OnClick = null;
         (await Run(host, null, "w1", new ActToggle { Target = "e4" })).Steps[0].Effect.Should().Be("suspected_noop", "the click turned nothing over");
@@ -583,6 +584,28 @@ public sealed class ActRunnerTests
         (await Run(host, null, "w1", new ActKeys { Keys = "enter" })).Steps[0].Error!.Code.Should().Be("focus_unproven", "the step may have moved it");
     }
 
+    [Theory]
+    [InlineData(10, true)]   // the field lies in the box
+    [InlineData(70, false)]  // a field elsewhere has the keyboard
+    public async Task Text_for_a_box_goes_to_the_field_in_it_that_took_the_keyboard(int at, bool inside)
+    {
+        var (desk, host) = await StartAsync(d => d.Nodes.Add(Desk.Node(4, 0, 1, Role.Group, "") with { Bounds = Evidence<Rect>.Known(new Rect(0, 0, 60, 20)) }));
+        // The app does not list the field: only the keyboard shows it, a moment later.
+        var field = Desk.Node(9, 0, 1, Role.TextBox, "") with { Bounds = Evidence<Rect>.Known(new Rect(at, 2, 20, 10)) };
+        desk.Values["n10"] = "A1";
+        desk.OnPerform = () => _ = Task.Delay(40).ContinueWith(_ => desk.Focus = field);
+        var typed = await Run(host, null, "w1", new ActType { Target = "e5", Text = "B5:B6", Mode = "replace" });
+        desk.Values["n10"].Should().Be(inside ? "B5:B6" : "A1", typed.ToString());
+        if (!inside) return;
+        typed.Steps[0].Effect.Should().Be("confirmed");
+        typed.Now!.Focus.Should().Contain("textbox");
+
+        // The box says it has the keyboard: it is given it again, and the field takes the text.
+        desk.Focus = desk.Nodes[4];
+        (await Run(host, null, "w1", new ActType { Text = "C1", Mode = "replace" })).Ok.Should().BeTrue();
+        desk.Values["n10"].Should().Be("C1");
+    }
+
     [Fact]
     public async Task An_app_without_accessibility_still_gets_text_and_nothing_claims_it_arrived()
     {
@@ -1073,6 +1096,7 @@ public sealed class ActRunnerTests
         public Func<string, string, string?>? OnText;
         public readonly List<string> Performed = [], Sent = [];
         public ObservedNode? Focus;
+        public ScreenPoint? Hovered;
         public Func<string, string>? Transform;
         public Action? OnPerform, OnClick, OnHover;
         public Func<bool>? OnList;
@@ -1240,7 +1264,11 @@ public sealed class ActRunnerTests
                     break;
                 case HoverInput or ScrollInput:
                     Sent.Add($"{request.GetType().Name}@{target?.Value}");
-                    if (request is HoverInput) OnHover?.Invoke();
+                    if (request is HoverInput hover)
+                    {
+                        Hovered = hover.Point;
+                        OnHover?.Invoke();
+                    }
                     break;
                 case KeyChordInput { Modifiers: [Modifier.Shift] } k when Sheet is { } sheet:
                     Sent.Add($"shift+{KeyInfo.Token(k.Key)}x{k.Taps}");

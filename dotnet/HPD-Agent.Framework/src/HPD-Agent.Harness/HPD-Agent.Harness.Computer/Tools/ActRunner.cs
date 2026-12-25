@@ -691,6 +691,9 @@ internal static class ActRunner
                 outcome = await host.A11y.PerformAsync(live!, new AccessibleActionRequest(action, value), deadline, CancellationToken.None).ConfigureAwait(false);
             }
             if (outcome.Refusal == RefusalCode.NeedsClick) outcome = await ClickInsteadAsync(id!, action, outcome).ConfigureAwait(false);
+            // The element itself does not say it has the keyboard: it gave it to the field in it.
+            if (step is ActFocus && outcome.Effect == ActionEffect.SuspectedNoop && await FieldInAsync(id!, wait: false).ConfigureAwait(false) is { } within)
+                (outcome, id) = (outcome with { Delivery = Delivery.DeliveredVerified, Effect = ActionEffect.Confirmed, Evidence = [new("state_readback", "the field in it has the keyboard")], Hint = null }, within);
             // What the element has no accessibility action for, done as a person does it.
             if (outcome.Refusal == RefusalCode.ActionUnsupported && host.Input is { } input)
             {
@@ -855,7 +858,7 @@ internal static class ActRunner
                 if (await EndOtherEditAsync(step, i!, "type").ConfigureAwait(false) is { } editing) return editing;
                 if (await FocusFirstAsync(l!, i!, "type").ConfigureAwait(false) is { } unfocused) return unfocused;
                 if (await OtherEditorAsync(i!, "type").ConfigureAwait(false) is { } other) return other;
-                (live, id) = (l!, i!);
+                (live, id) = await TextOwnerAsync(l!, i!, ct).ConfigureAwait(false);
             }
             else
             {
@@ -872,6 +875,11 @@ internal static class ActRunner
                 var resolved = await host.A11y.ResolveAsync(focused, deadline, ct).ConfigureAwait(false);
                 if (!resolved.IsKnown) return new(Outcome.Refused(RefusalCode.FocusUnproven, "type", $"The focused element could not be found again ({resolved.Reason})."));
                 (live, id) = (resolved.Value!, focused);
+                if (await Choices.NodeAsync(host.A11y, id, deadline, ct).ConfigureAwait(false) is { } on && TypingRules.FieldHolders.Contains(on.Role.Role))
+                {
+                    if (await FocusFirstAsync(live, id, "type").ConfigureAwait(false) is { } unfocused) return unfocused;
+                    (live, id) = await TextOwnerAsync(live, id, ct).ConfigureAwait(false);
+                }
             }
             var o = await TextTyping.TypeAsync(host.Input, host.A11y, live, id.Window, step.Text, host.Settings.Allowed, deadline, CancellationToken.None, p.Mode).ConfigureAwait(false);
             if (o.Delivery == Delivery.NotDelivered) return new(o, ReadbackProof.ValueEquals, _refs.Element(id), id.Window);
@@ -1134,21 +1142,26 @@ internal static class ActRunner
 
         /// <summary>
         /// A point in an element's text (or a piece of it), or where the element shows, on a new capture or on the one given.
-        /// Found once more with the pointer there, the first time in a window: until then an app may not know its own place
+        /// Found once more with the pointer in the window, the first time in it: until then an app may not know its own place
         /// (physical-vocabulary.yaml <c>act.arrive_first</c>).
         /// </summary>
         private async Task<(ScreenPoint? Point, Outcome? Refused, bool Nowhere)> PointAsync(LiveElement element, string? text, Spot spot, CancellationToken ct, string? on = null)
         {
             var found = await FindPointAsync(element, text, spot, ct, on).ConfigureAwait(false);
-            return on is null && found.Point is { } point && await ArriveAsync(point, element.Identity.Window).ConfigureAwait(false)
+            return on is null && found.Point is not null && await ArriveAsync(element.Identity.Window).ConfigureAwait(false)
                 ? await FindPointAsync(element, text, spot, ct).ConfigureAwait(false) : found;
         }
 
-        /// <summary>Brings the pointer to a point of the last capture, the first time in its window where the window now stands. True when it went: places are read again.</summary>
-        private async Task<bool> ArriveAsync(ScreenPoint point, WindowId window)
+        /// <summary>
+        /// Brings the pointer into a window, the first time where the window now stands. True when it went: places are read again.
+        /// It goes to the middle: at the edges it can come in over a control that is a window of its own to the app, and the app is not told.
+        /// </summary>
+        private async Task<bool> ArriveAsync(WindowId window)
         {
-            if (!ActRules.ArrivesFirst(host.A11y.Platform) || _shot is not { } shot || (host.State.Entered.TryGetValue(window, out var stood) && stood == shot.NativeBounds)) return false;
-            var arrived = await host.Input!.SendAsync(new HoverInput(point), window, host.Settings.Allowed, deadline, CancellationToken.None).ConfigureAwait(false);
+            if (!ActRules.ArrivesFirst(host.A11y.Platform) || host.Input is null || host.Capture is null) return false;
+            if (_shot is null || host.Capture.Ledger.WindowOf(_shot.CaptureId) is { } other && other != window) _shot = await ShootAsync(window).ConfigureAwait(false);
+            if (_shot is not { } shot || (host.State.Entered.TryGetValue(window, out var stood) && stood == shot.NativeBounds)) return false;
+            var arrived = await host.Input.SendAsync(new HoverInput(new ScreenPoint(shot.Width / 2.0, shot.Height / 2.0, shot.CaptureId)), window, host.Settings.Allowed, deadline, CancellationToken.None).ConfigureAwait(false);
             if (arrived.Delivery == Delivery.NotDelivered) return false;
             host.State.Entered[window] = shot.NativeBounds;
             return _sentBefore = true;
@@ -1400,7 +1413,8 @@ internal static class ActRunner
                 // The element, something in it (a cell's editor), or what holds it (a sheet) may be what reports the keyboard.
                 var held = await host.A11y.FocusedAsync(deadline, CancellationToken.None).ConfigureAwait(false);
                 if (!doubted && held.IsKnown && (held.Value!.Identity.IsWindowOnly || held.Value.Identity.Key == id.Key
-                    || await KeyboardFocus.HoldsAsync(host.A11y, id, held.Value.Identity, deadline).ConfigureAwait(false) || await KeyboardFocus.HoldsAsync(host.A11y, held.Value.Identity, id, deadline).ConfigureAwait(false))) return null;
+                    || await KeyboardFocus.HoldsAsync(host.A11y, id, held.Value.Identity, deadline).ConfigureAwait(false) || await KeyboardFocus.HoldsAsync(host.A11y, held.Value.Identity, id, deadline).ConfigureAwait(false)
+                    || await FieldInAsync(id, wait: false).ConfigureAwait(false) is not null)) return null;
                 if (!doubted && !held.IsKnown && focus.Effect != ActionEffect.SuspectedNoop) return null;
                 if (await ClickFieldAsync(id).ConfigureAwait(false)) return null;
                 var element = _refs.Element(id);
@@ -1415,6 +1429,35 @@ internal static class ActRunner
                 return new(Outcome.Refused(RefusalCode.FocusUnproven, route,
                     $"{why}, and {where}; nothing sent. Click it first, or use an action it offers (showMenu, press)."),
                     Target: element, Window: id.Window);
+            }
+        }
+
+        /// <summary>What takes the text typed into an element that was given the keyboard: itself, or the field in it.</summary>
+        private async Task<(LiveElement Live, ElementIdentity Id)> TextOwnerAsync(LiveElement live, ElementIdentity id, CancellationToken ct) =>
+            await FieldInAsync(id, wait: true).ConfigureAwait(false) is { } field && await host.A11y.ResolveAsync(field, deadline, ct).ConfigureAwait(false) is { IsKnown: true } within
+                ? (within.Value!, field) : (live, id);
+
+        /// <summary>
+        /// The field a holder without text of its own passed the keyboard to (physical-vocabulary.yaml <c>text.field_in</c>): one that
+        /// lies in it, though the app does not list it there. Null when the element is no such holder or kept the keyboard.
+        /// </summary>
+        private async Task<ElementIdentity?> FieldInAsync(ElementIdentity id, bool wait)
+        {
+            async Task<Rect?> HolderAsync() => await Choices.NodeAsync(host.A11y, id, deadline, CancellationToken.None).ConfigureAwait(false) is { Bounds: { IsKnown: true, Value: var box } } node
+                && TypingRules.FieldHolders.Contains(node.Role.Role) ? box : null;
+            if (await HolderAsync().ConfigureAwait(false) is not { } around) return null;
+            var clock = Stopwatch.StartNew();
+            for (var tries = 0; ; await Task.Delay(Readback.Pause(tries++), CancellationToken.None).ConfigureAwait(false))
+            {
+                var held = await host.A11y.FocusedAsync(deadline, CancellationToken.None).ConfigureAwait(false);
+                if (held is { IsKnown: true, Value: { Bounds: { IsKnown: true, Value: var box } } field } && field.Identity.Window == id.Window && field.Identity.Key != id.Key && TypingRules.FieldRoles.Contains(field.Role.Role))
+                {
+                    double x = box.X + box.Width / 2, y = box.Y + box.Height / 2;
+                    if (x >= around.X && x < around.X + around.Width && y >= around.Y && y < around.Y + around.Height) return field.Identity;
+                    // The two can be told places that do not fit together until the pointer was in the window (act.arrive_first).
+                    if (await ArriveAsync(id.Window).ConfigureAwait(false) && await HolderAsync().ConfigureAwait(false) is { } now) { around = now; continue; }
+                }
+                if (!wait || clock.ElapsedMilliseconds >= TypingRules.FieldInWithinMs || deadline.Expired) return null;
             }
         }
 
@@ -1538,7 +1581,7 @@ internal static class ActRunner
             var box = nodes[at].Bounds.Value;
             double x = box.X + box.Width / 2, y = box.Y + box.Height / 2;
             if (Shared(nodes, at, x, y) || await OnCaptureAsync(x, y, null, ShootAsync(id.Window)).ConfigureAwait(false) is not { } point) return null;
-            if (await ArriveAsync(point, id.Window).ConfigureAwait(false)) return await ClickInItAsync(id, roles).ConfigureAwait(false);
+            if (await ArriveAsync(id.Window).ConfigureAwait(false)) return await ClickInItAsync(id, roles).ConfigureAwait(false);
             return await host.Input.SendAsync(new ClickInput(point), id.Window, host.Settings.Allowed, deadline, CancellationToken.None).ConfigureAwait(false);
         }
 

@@ -231,6 +231,12 @@ internal sealed partial class Generator
         b.AppendLine("public static partial class TypingRules\n{");
         b.AppendLine("    /// <summary>Typing into one of these opens an editor over the cell, which takes the keyboard and holds the text until the edit ends.</summary>");
         b.Append("    public static readonly Role[] OpensEditor = [").Append(string.Join(", ", editor.Select(Role))).AppendLine("];");
+        var within = _phys.Map("text")!.Map("field_in") ?? throw new InvalidOperationException("physical-vocabulary.yaml needs text.field_in");
+        b.AppendLine("    /// <summary>Without text of its own, one of these can pass the keyboard to a field that lies in it (<c>text.field_in</c>).</summary>");
+        b.Append("    public static readonly Role[] FieldHolders = [").Append(string.Join(", ", within.List("holders").Select(Role))).AppendLine("];");
+        b.Append("    public static readonly Role[] FieldRoles = [").Append(string.Join(", ", within.List("fields").Select(Role))).AppendLine("];");
+        b.AppendLine("    /// <summary>How long that field may take to say it has the keyboard.</summary>");
+        b.Append("    public const int FieldInWithinMs = ").Append(Int(within, "within_ms")).AppendLine(";");
         b.AppendLine("    /// <summary>Ends a cell's edit and keeps the text: sent to an editor the session typed in, before a step acts on another cell.</summary>");
         b.Append("    public const Key EndEditKey = Key.").Append(Pascal(_phys.Map("text")!.Get("cell_editor")!.Str("end_key") ?? throw new InvalidOperationException("physical-vocabulary.yaml needs text.cell_editor.end_key"))).AppendLine(";");
         var drop = _phys.Map("text")!.Get("cell_editor")!.Map("drop_key") ?? throw new InvalidOperationException("physical-vocabulary.yaml needs text.cell_editor.drop_key");

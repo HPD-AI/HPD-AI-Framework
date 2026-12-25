@@ -280,11 +280,11 @@ queries:
           note: "For windows UIA does not reach: the focused HWND of the foreground thread, mapped to an element through IUIAutomation.ElementFromHandle.", uia_method: IUIAutomation.ElementFromHandle }
     linux_x11: &atspi_focus
       - { route: atspi_focus_tracked, atspi_member: Accessible.GetState,
-          note: "AT-SPI has no 'get focus' call; screen readers follow focus events. The signals of events.kinds.focus_changed are followed from the helper's start and name the focused element, checked against its FOCUSED state before it is returned. A field in a toolbar may send only Focus:Focus, and may not be among its parent's children. A paragraph without a cursor (caret -1) in a selected object keeps saying FOCUSED after its editing ended: the object has the keyboard." }
+          note: "AT-SPI has no 'get focus' call; screen readers follow focus events. The signals of events.kinds.focus_changed are followed from the helper's start and name the focused element, checked against its FOCUSED state before it is returned. A field in a toolbar may send only Focus:Focus, and may not be among its parent's children. A paragraph without a cursor (caret -1) in a selected object keeps saying FOCUSED after its editing ended: the object has the keyboard. So does a table's cell in a focused document that is neither selected nor being edited: LibreOffice Impress says it of the first cell of a table nobody used (O206)." }
       - { route: atspi_focus_search, atspi_member: [Accessible.GetState, Accessible.GetChildren],
           note: "When nothing was tracked: walk what is showing in the active window for the FOCUSED state. Not Collection.GetMatches: it also visits every cell of a spreadsheet, and the app is frozen meanwhile." }
       - { route: atspi_focus_descendant, atspi_member: [Selection.NSelectedChildren, Selection.GetSelectedChild],
-          note: "What has the focus manages its own descendants (a sheet, a big list): its one selected child, or else the child its last object:active-descendant-changed named. A sheet's cursor cell, and the end of a range, count as no selection there." }
+          note: "What has the focus manages its own descendants (a sheet, a big list): its one selected child, or else the child its last object:active-descendant-changed named. A sheet's cursor cell, and the end of a range, count as no selection there. When several are selected and the named one is not among them, the first of them: a range typed into Calc's box names no new cell (O206)." }
     linux_wayland: *atspi_focus
     macos:
       - { route: ax_focused, ax_attr: AXFocusedUIElement, ax_function: AXUIElementCreateSystemWide, requires: [tcc_accessibility] }

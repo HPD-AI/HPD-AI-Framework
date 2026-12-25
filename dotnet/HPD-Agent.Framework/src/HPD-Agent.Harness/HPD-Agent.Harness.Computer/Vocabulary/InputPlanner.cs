@@ -317,6 +317,8 @@ public static class TextTyping
         if (set.Effect == ActionEffect.Confirmed) return null;
         // A secure field's set_value cannot be read back: delivered is as much as there is.
         if (set.Delivery != Delivery.NotDelivered && before.IsAbsent && before.Reason == TextOperations.SecureReason) return null;
+        // A field can answer being emptied with a text of its own (a box that takes the first of its list): what it holds now is selected.
+        if (set.Delivery != Delivery.NotDelivered) before = await ValueAsync(a11y, field, d, ct).ConfigureAwait(false);
         if (before.IsKnown)
         {
             var all = TextUnits.CodePoints(before.Value!);

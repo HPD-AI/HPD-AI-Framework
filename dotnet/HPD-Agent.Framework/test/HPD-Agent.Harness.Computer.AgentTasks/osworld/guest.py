@@ -32,6 +32,12 @@ with open(os.path.join(profile, "registrymodifications.xcu"), "w") as f:
 with open(os.path.join(home, ".config/mimeapps.list"), "w") as f:
     f.write("[Default Applications]\napplication/pdf=org.gnome.Evince.desktop\n")  # otherwise GIMP
 
+# OSWorld reads the browser's settings where Google Chrome keeps them. Another build of it has its own directory's name.
+os.makedirs(os.path.join(home, ".config/google-chrome"), exist_ok=True)
+for name in ("google-chrome-for-testing", "chromium"):
+    if not os.path.lexists(os.path.join(home, ".config", name)):
+        os.symlink("google-chrome", os.path.join(home, ".config", name))
+
 sys.path.insert(0, os.path.join(checkout, "desktop_env", "server"))
 from main import app  # noqa: E402
 
