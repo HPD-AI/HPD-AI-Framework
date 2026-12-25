@@ -23,6 +23,9 @@ internal sealed class Link(LinkSettings settings, int direction)
     private readonly long origin = Stopwatch.GetTimestamp();
     private readonly List<long> offeredBuckets = [];
     private readonly List<long> packetBuckets = [];
+    // Chrome's Opus is payload type 111. The RTP header is not encrypted, and silence makes far smaller packets than a beep, so
+    // this says when the sound left the browser whatever HPD makes of it: [arrival (Unix ms), RTP timestamp, length].
+    private readonly List<double[]> opus = [];
     private long busyUntil;
     private long order;
     private long offered, offeredBytes, lossDropped, queueDropped, delivered, deliveredBytes;
@@ -47,6 +50,11 @@ internal sealed class Link(LinkSettings settings, int direction)
         {
             long now = Stopwatch.GetTimestamp();
             int bytes = packet.Length + LinkSettings.HeaderBytes;
+            if (packet.Length > 12 && packet[0] >> 6 == 2 && (packet[1] & 0x7f) == 111)
+            {
+                opus.Add([(DateTime.UtcNow - DateTime.UnixEpoch).TotalMilliseconds, BinaryPrimitives.ReadUInt32BigEndian(packet[4..]), packet.Length]);
+            }
+
             offered++;
             offeredBytes += bytes;
             int bucket = (int)((now - origin) * 10 / Stopwatch.Frequency);
@@ -142,6 +150,7 @@ internal sealed class Link(LinkSettings settings, int direction)
                 delivered,
                 deliveredBytes,
                 latestDeliveryMs = Math.Round(latest, 1),
+                opus = opus.ToArray(),
                 offeredPer100Ms = offeredBuckets.ToArray(),
                 packetsPer100Ms = packetBuckets.ToArray()
             };
