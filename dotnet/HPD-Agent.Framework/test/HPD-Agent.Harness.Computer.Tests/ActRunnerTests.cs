@@ -1117,6 +1117,24 @@ public sealed class ActRunnerTests
     }
 
     [Theory]
+    [InlineData(2, 2, true)]
+    [InlineData(2, 3, false)]
+    [InlineData(1, 2, false)]
+    [InlineData(64, 64, true)]
+    [InlineData(64, 65, false)]
+    [InlineData(100, 65, true)]
+    public async Task A_call_has_as_many_steps_as_the_host_allows(int most, int given, bool runs)
+    {
+        var (desk, host) = await StartAsync();
+        host = host with { Settings = host.Settings with { MaxSteps = most } };
+        var r = await Run(host, null, "w1", [.. Enumerable.Range(0, given).Select(_ => new ActCancel { Target = "e2" })]);
+        if (runs) { (r.Error?.Code).Should().NotBe("invalid_argument"); return; }
+        (r.Ok, r.InputEmitted, r.Error!.Code).Should().Be((false, false, "invalid_argument"));
+        r.Error.Message.Should().Contain(most == 1 ? "takes 1 step (" : $"1 to {most} steps");
+        desk.Sent.Should().BeEmpty();
+    }
+
+    [Theory]
     [InlineData(0, "keys:down")] // from row 0 no key goes up
     [InlineData(Desk.Grid.LastRow, "keys:down,keys:up")]
     public async Task A_block_inside_the_selected_one_is_selected_anew(int keyboardRow, string ended)

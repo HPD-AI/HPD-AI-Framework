@@ -31,6 +31,12 @@ public sealed partial record ComputerHarnessConfig
     public partial int OutlineMaxChars { get; init; } = Vocabulary.ProjectionRules.OutlineMaxChars;
 
     /// <summary>
+    /// How many steps one Act call may have. A longer call is refused before anything is sent, and the refusal names this number.
+    /// A low one has the agent look at what it did more often; 1 is one step a call. However many there are, a call ends after a minute.
+    /// </summary>
+    public partial int MaxStepsPerAct { get; init; } = Vocabulary.ActRules.MaxSteps;
+
+    /// <summary>
     /// The apps the agent may open on the desktop, by name (Act's open). Only these start; the model names one and
     /// never supplies a command. Empty: open is refused (app_not_declared).
     /// </summary>
@@ -82,6 +88,8 @@ public sealed partial record ComputerHarnessConfig
             return (Vocabulary.Effect.None, new ComputerError("invalid_settings", $"computer.interaction '{Interaction}' is not a policy.", "Policies: " + string.Join(", ", Vocabulary.InputRouteCatalog.Policies) + "."));
         if (KeepScreenshots <= 0)
             return (Vocabulary.Effect.None, new ComputerError("invalid_settings", $"computer.keepScreenshots is {KeepScreenshots}.", "It must be positive."));
+        if (MaxStepsPerAct <= 0)
+            return (Vocabulary.Effect.None, new ComputerError("invalid_settings", $"computer.maxStepsPerAct is {MaxStepsPerAct}.", "It must be positive."));
         var allowed = Vocabulary.InputRouteCatalog.Allowed(Interaction);
         foreach (var name in AllowEffects.IsDefault ? [] : AllowEffects)
         {
@@ -169,7 +177,7 @@ public partial class ComputerToolHarness
     // replayed by the runtime: a repeat of the same call returns its stored result from the session's replay store instead.
     [AIFunction(InvocationModePolicy = AgentInvocationModePolicy.SynchronousOnly)]
     [Description(
-        "Acts on the desktop's apps: 1 to 64 steps run in order, each read back to prove what it did. Steps aim at " +
+        "Acts on the desktop's apps: steps run in order, each read back to prove what it did. Steps aim at " +
         "elements by ref (target: \"e12\") or by a live query (find: role, name, text, state, nth), which " +
         "waits up to 3 s for the element to appear, also in a dialog a step before it opened: open, fill in and close one " +
         "in a single call. Prefer element steps (press, check, select, setValue, type with a " +
@@ -205,7 +213,7 @@ public partial class ComputerToolHarness
                 Error = error ?? new ComputerError("no_accessibility", "The desktop's helper offers no accessibility backend."),
             };
         var host = new ActHost(a11y, session.Desktop.Input, session.Desktop.Windows, observed!, session.Act,
-            new ActSettings(allowed, settings.Apps, (command, ct) => SandboxDesktopProcesses.StartAppAsync(sandbox!, command, cancellationToken: ct), settings.ToObserveOptions()) { View = await ViewAsync().ConfigureAwait(false) },
+            new ActSettings(allowed, settings.Apps, (command, ct) => SandboxDesktopProcesses.StartAppAsync(sandbox!, command, cancellationToken: ct), settings.ToObserveOptions()) { MaxSteps = settings.MaxStepsPerAct, View = await ViewAsync().ConfigureAwait(false) },
             session.Desktop.Capture, session.Desktop.Documents, () => context.UserInputWaiting);
         var replayKey = string.IsNullOrEmpty(context.CallId) ? null : $"{context.ThreadId}\u0001{context.CallId}";
         var result = await ActRunner.RunAsync(host, request, replayKey, cancellationToken).ConfigureAwait(false);

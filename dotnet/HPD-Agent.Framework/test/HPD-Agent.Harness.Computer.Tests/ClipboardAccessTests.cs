@@ -17,6 +17,8 @@ public sealed class ClipboardAccessTests
 
         new ComputerHarnessConfig { AllowEffects = ["clipboard_read"] }.Effects().Allowed.Should().HaveFlag(Effect.ClipboardRead);
         new ComputerHarnessConfig { KeepScreenshots = 0 }.Effects().Error!.Code.Should().Be("invalid_settings");
+        new ComputerHarnessConfig { MaxStepsPerAct = 0 }.Effects().Error!.Code.Should().Be("invalid_settings");
+        new ComputerHarnessConfig().MaxStepsPerAct.Should().Be(64);
         new ComputerHarnessConfig { Interaction = "headless" }.Effects().Allowed.Should().Be(Effect.None);
         new ComputerHarnessConfig { Interaction = "loud" }.Effects().Error!.Code.Should().Be("invalid_settings");
         new ComputerHarnessConfig { AllowEffects = ["clipboard_eat"] }.Effects().Error!.Message.Should().Contain("clipboard_eat");

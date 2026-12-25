@@ -14,7 +14,7 @@ public sealed record ActRequest
     [Description("Window ref the batch starts in (e.g. \"w1\"). Steps without a target (keys, type without target) go to it and queries search it. Omit to start in the window you last read, captured or acted in.")]
     public string? Window { get; init; }
 
-    [Description("1 to 64 steps, run in order.")]
+    [Description("One or more steps, run in order.")]
     public required IReadOnlyList<ActStep> Steps { get; init; }
 
     [Description("Return what changed in each window the batch touched, against how it was last seen (default true). False skips the extra reads.")]

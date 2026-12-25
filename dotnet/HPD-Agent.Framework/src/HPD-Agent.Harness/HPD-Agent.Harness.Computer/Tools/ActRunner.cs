@@ -25,6 +25,9 @@ internal sealed record ActSettings(
     public TimeSpan AppearWait { get; init; } = TimeSpan.FromMilliseconds(ActRules.QueryAppearWaitMs);
     public TimeSpan BatchLimit { get; init; } = TimeSpan.FromMilliseconds(ActRules.MaxBatchMs);
 
+    /// <summary>Steps one batch may have.</summary>
+    public int MaxSteps { get; init; } = ActRules.MaxSteps;
+
     /// <summary>Answers show the desktop by themselves; null when the model has tools to look with.</summary>
     public ViewSettings? View { get; init; }
 }
@@ -105,8 +108,9 @@ internal static class ActRunner
         planned = [];
         var refs = host.Observed.Refs;
         var steps = request.Steps ?? [];
-        if (steps.Count is < 1 or > ActRules.MaxSteps)
-            return new(null, new("invalid_argument", $"A batch has 1 to {ActRules.MaxSteps} steps ({steps.Count} given)."));
+        var most = host.Settings.MaxSteps;
+        if (steps.Count < 1 || steps.Count > most)
+            return new(null, new("invalid_argument", $"One call takes {(most == 1 ? "1 step" : $"1 to {most} steps")} ({steps.Count} given); nothing was sent.", steps.Count > most ? "Send the first of them, then the rest in calls of their own." : null));
         if (request.Window is { } w && !refs.TryWindow(w, out _))
             return new(null, new("unknown_ref", $"'{w}' is not a window ref of this session.", "Use a window ref from Observe windows, e.g. \"w1\"."));
         var text = 0;
