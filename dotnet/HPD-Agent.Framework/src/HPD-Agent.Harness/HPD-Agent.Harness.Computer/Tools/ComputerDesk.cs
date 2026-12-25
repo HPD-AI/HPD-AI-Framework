@@ -26,7 +26,7 @@ public sealed class ComputerDesk
     /// <param name="allowed">The effects input may have: default the spec's default policy (headed).</param>
     /// <param name="capture">The desktop's capture backend, for Capture and Act's pointer steps (share its ledger with <paramref name="input"/>).</param>
     /// <param name="documents">The files the desktop's apps save, so Act can say that a save wrote one.</param>
-    /// <param name="automaticView">Act's answers show the desktop by themselves (<see cref="ActResult.View"/>), as <see cref="ComputerViewConfig.Automatic"/> does.</param>
+    /// <param name="automaticView">Act's answers show the desktop by themselves (<see cref="ActResult.View"/>), as <see cref="ComputerHarnessConfig.AutomaticView"/> does.</param>
     public ComputerDesk(IAccessibilityBackend accessibility, IInputBackend? input = null, IWindowSystem? windows = null, TimeSpan? observeTimeout = null, Effect? allowed = null,
         ICaptureBackend? capture = null, IDocumentFiles? documents = null, bool automaticView = false)
     {

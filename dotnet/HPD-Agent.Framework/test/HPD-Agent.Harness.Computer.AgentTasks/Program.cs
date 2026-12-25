@@ -34,7 +34,7 @@ string? endpoint = null, script = null, helper = null, mcp = null, guide = null,
 var turns = 25;
 var dry = false;
 var awareness = DesktopAwareness.Off;
-var view = new ComputerViewConfig();
+var settings = new ComputerHarnessConfig();
 var reasoning = HPD.Agent.ReasoningEffort.None;
 var toolGraph = false;
 var names = new List<string>();
@@ -54,8 +54,8 @@ for (var i = 0; i < args.Length; i++)
         case "--instructions": guide = File.ReadAllText(args[++i]); break;
         case "--osworld": osworld = Path.GetFullPath(args[++i]); break;
         case "--osworld-python": osworldPython = Path.GetFullPath(args[++i]); break;
-        case "--automatic": view = view with { Automatic = true }; break;
-        case "--opening": view = view with { Opening = Enum.Parse<OpeningView>(args[++i], ignoreCase: true) }; break;
+        case "--automatic": settings = settings with { AutomaticView = true }; break;
+        case "--opening": settings = settings with { Opening = Enum.Parse<OpeningView>(args[++i], ignoreCase: true) }; break;
         case "--awareness": awareness = Enum.Parse<DesktopAwareness>(args[++i], ignoreCase: true); break;
         case "--reasoning": reasoning = Enum.Parse<HPD.Agent.ReasoningEffort>(args[++i], ignoreCase: true); break;
         case "--endpoint": endpoint = args[++i]; break;
@@ -94,7 +94,7 @@ if (dry)
         await using var desk = await Desk.OpenAsync(task, mcp, default);
         await using var desktops = new ComputerDesktops();
         var desktop = (await desktops.GetSessionAsync(desk.Unit.Session!, new ComputerBindingOptions(Diagnostics: Console.Error.Write), default)).Desktop;
-        var tools = new ComputerDesk(desktop.Accessibility!, desktop.Input, desktop.Windows, capture: desktop.Capture, documents: desktop.Documents, automaticView: view.Automatic);
+        var tools = new ComputerDesk(desktop.Accessibility!, desktop.Input, desktop.Windows, capture: desktop.Capture, documents: desktop.Documents, automaticView: settings.AutomaticView);
         Console.WriteLine($"{task.Name}: {desk.Run.Ask}");
         ObserveResult windows;
         var until = DateTime.UtcNow.AddSeconds(15);
@@ -139,10 +139,7 @@ var report = await RunEvals.ExecuteAsync(
                     .WithDeepSeek(model: model, endpoint: endpoint)
                     .WithReasoning(reasoning)
                     .WithInstructions(guide is null ? Instructions : $"{Instructions}\n{guide}");
-                var settings = new ComputerHarnessConfig { DesktopAwareness = awareness };
-                agent = mcp is not null ? agent.WithMcpDesktop(mcp, desk.Unit.Session!)
-                    : view.Automatic ? agent.WithAutomaticComputer(settings, view.Opening)
-                    : agent.WithToolHarness<ComputerToolHarness>(o => o.Configure(settings));
+                agent = mcp is null ? agent.WithToolHarness<ComputerToolHarness>(o => o.Configure(settings with { DesktopAwareness = awareness })) : agent.WithMcpDesktop(mcp, desk.Unit.Session!);
                 foreach (var function in only) agent = agent.WithTool<ComputerToolHarness>(function);
                 if (toolGraph) agent = agent.WithToolGraph();
                 if (compact.Count > 0) agent = agent.WithToolInputs(t => t.Use(InputSchemaMode.Compact, [.. compact]));

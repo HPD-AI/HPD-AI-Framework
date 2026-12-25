@@ -89,7 +89,7 @@ public class AutomaticViewTests
     {
         var (desk, host) = await AutomaticAsync(Office);
         var result = await Run(host, null, "w1", new ActPress { Target = Ref(host, desk, 2) });
-        var parts = await ComputerViewMiddleware.ContentAsync(result with { Picture = new CaptureResult { Ok = false } }, image => new(image));
+        var parts = await ComputerView.ContentAsync(result with { Picture = new CaptureResult { Ok = false } }, image => new(image));
         var text = parts.Should().ContainSingle().Which.Should().BeOfType<Microsoft.Extensions.AI.TextContent>().Subject.Text;
         text.Should().StartWith("{\"ok\":true").And.Contain($"\n{result.View}").And.NotContain("\\u00").And.NotContain("\"view\"");
     }

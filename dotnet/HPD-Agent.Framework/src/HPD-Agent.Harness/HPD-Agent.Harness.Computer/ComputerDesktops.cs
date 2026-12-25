@@ -63,6 +63,7 @@ public sealed class ComputerDesktops : IAgentMiddleware, IAsyncDisposable
     public async Task BeforeIterationAsync(BeforeIterationContext context, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(context);
+        if (context.Options?.Tools is { } tools) HideLooking(tools, context.AgentConfig);
         if (context.GetMiddlewareState<ComputerRefState>() is { } saved) _numbers.Past(saved.Windows, saved.Elements);
         Seen(context.Messages);
         var now = new ComputerRefState { Windows = _numbers.Windows, Elements = _numbers.Elements };
@@ -73,12 +74,26 @@ public sealed class ComputerDesktops : IAgentMiddleware, IAsyncDisposable
     }
 
     /// <summary>
+    /// With automatic views the agent looks by acting: Observe and Capture are left out of what the model is offered, unless
+    /// the definition names the functions it wants.
+    /// </summary>
+    internal static void HideLooking(IList<Microsoft.Extensions.AI.AITool> tools, AgentConfig? config)
+    {
+        if (ComputerHarnessConfig.Reference(config) is not { Functions: null } || ComputerHarnessConfig.In(config) is not { AutomaticView: true }) return;
+        for (var i = tools.Count - 1; i >= 0; i--)
+            if (tools[i] is { Name: nameof(ComputerToolHarness.Observe) or nameof(ComputerToolHarness.Capture) } tool
+                && tool.AdditionalProperties.TryGetValue("ToolHarnessName", out var owner) && owner is nameof(ComputerToolHarness))
+                tools.RemoveAt(i);
+    }
+
+    /// <summary>
     /// Tells the model what changed on the desktop since it was last shown it. Here, and not before the next model call: what a
     /// call is given is collected before those hooks run. Not after the model's last answer either: it would start it again.
     /// </summary>
     public async Task AfterIterationAsync(AfterIterationContext context, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(context);
+        await ComputerView.OpenAsync(this, context, cancellationToken).ConfigureAwait(false);
         if (Listening(context) is not var (a11y, conversation)) return;
         var watch = conversation.Watch;
         conversation.Watch = null;
@@ -91,6 +106,14 @@ public sealed class ComputerDesktops : IAgentMiddleware, IAsyncDisposable
         if (note is not null)
             await context.NotifyAsync(AgentNotificationSource.ForHarness("computer", "desktop"), new ToolResultPayload(Text: note),
                 new AgentNotificationDelivery { WhenIdle = AgentNotificationWhenIdle.NextTurn }).ConfigureAwait(false);
+    }
+
+    /// <summary>Puts the picture an Act answer brings beside its text.</summary>
+    public Task AfterFunctionAsync(AfterFunctionContext context, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(context);
+        if (context.Exception is null && context.ResultMetadata.TryGet<IReadOnlyList<Microsoft.Extensions.AI.AIContent>>(ComputerView.Parts, out var parts)) context.Result = parts;
+        return Task.CompletedTask;
     }
 
     /// <summary>The desktop and this conversation's record of it, when the conversation has used it and is to hear of its changes.</summary>

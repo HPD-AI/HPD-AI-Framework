@@ -65,6 +65,16 @@ public sealed partial record ComputerHarnessConfig
     /// </summary>
     public partial int KeepScreenshots { get; init; } = 10;
 
+    /// <summary>
+    /// Whether the desktop is shown without being asked for. The agent is then given Act alone: each answer shows where it is
+    /// working in full, the rest in short, and a screenshot when text does not say enough. Functions named with
+    /// <c>WithTool&lt;ComputerToolHarness&gt;(...)</c> are given as named.
+    /// </summary>
+    public partial bool AutomaticView { get; init; } = false;
+
+    /// <summary>With <see cref="AutomaticView"/>: what the agent is shown once it has opened the computer tools.</summary>
+    public partial OpeningView Opening { get; init; } = OpeningView.Both;
+
     /// <summary>The effects input may have, or why the settings name none.</summary>
     internal (Vocabulary.Effect Allowed, ComputerError? Error) Effects()
     {
@@ -85,13 +95,26 @@ public sealed partial record ComputerHarnessConfig
     /// <summary>The binding options these settings describe.</summary>
     public ComputerBindingOptions ToBindingOptions() => new(HelperPath, StartTimeout);
 
-    internal ObserveOptions ToObserveOptions() => new(ObserveTimeout, TreeWalkMaxNodes, OutlineMaxChars);
+    internal ObserveOptions ToObserveOptions() => new(ObserveTimeout, TreeWalkMaxNodes, OutlineMaxChars) { Automatic = AutomaticView };
+
+    /// <summary>
+    /// The harness's settings in an agent's definition, for <see cref="ComputerDesktops"/>, which is handed none. They are
+    /// all of it: no member can be changed for a run. Null when the definition does not have the harness.
+    /// </summary>
+    internal static ComputerHarnessConfig? In(AgentConfig? config) =>
+        Reference(config) is not { } reference ? null
+        : reference.Config is { } json ? Settings.FromJson<ComputerHarnessConfig>(json, "computer") : new ComputerHarnessConfig();
+
+    /// <summary>The harness's entry in an agent's definition.</summary>
+    internal static ToolHarnessReference? Reference(AgentConfig? config) => config?.ToolHarnesses.FirstOrDefault(r => r.Name == Identity);
+
+    private static readonly string Identity =
+        $"{typeof(ComputerToolHarness).Assembly.GetName().Name}:{typeof(ComputerToolHarness).Namespace}:{nameof(ComputerToolHarness)}";
 }
 
 /// <summary>
 /// The computer harness: the agent sees and drives the apps on its sandbox's desktop. Registering it is the whole
-/// setup on the agent side (<c>config.WithToolHarness&lt;ComputerToolHarness&gt;()</c>, or <c>config.WithAutomaticComputer()</c>
-/// for Act alone with views that come by themselves); the desktop is part of the
+/// setup on the agent side (<c>config.WithToolHarness&lt;ComputerToolHarness&gt;()</c>); the desktop is part of the
 /// sandbox request (<c>WithSandbox(...)</c> with <see cref="HPD.Agent.Sandbox.Desktop.SandboxDesktop"/>), the way the
 /// coding harness's workspace is.
 /// </summary>
@@ -101,7 +124,7 @@ public sealed partial record ComputerHarnessConfig
 /// model: one result shape each, refs that last for the session, and evidence kept on every value.
 /// </remarks>
 [ToolHarnessAgentResource(typeof(ComputerDesktops))]
-[Collapse("Contains tools for seeing and driving the apps on the sandbox's desktop.", SystemPrompt = ComputerToolHarnessPrompts.SystemPrompt, Middlewares = [typeof(ComputerViewMiddleware)])]
+[Collapse("Contains tools for seeing and driving the apps on the sandbox's desktop.", SystemPrompt = ComputerToolHarnessPrompts.SystemPrompt)]
 public partial class ComputerToolHarness
 {
     private readonly IConfig<ComputerHarnessConfig> _config;
@@ -168,7 +191,7 @@ public partial class ComputerToolHarness
         ArgumentNullException.ThrowIfNull(request);
         ArgumentNullException.ThrowIfNull(context);
         var settings = _config.For(context);
-        var automatic = _config.Middleware<ComputerViewConfig>(context, ComputerViewMiddleware.Identity).Automatic;
+        var automatic = settings.AutomaticView;
         var total = request.Steps?.Count ?? 0;
         var (allowed, invalid) = settings.Effects();
         if (invalid is not null)
@@ -181,12 +204,12 @@ public partial class ComputerToolHarness
                 Error = error ?? new ComputerError("no_accessibility", "The desktop's helper offers no accessibility backend."),
             };
         var host = new ActHost(a11y, session.Desktop.Input, session.Desktop.Windows, observed!, session.Act,
-            new ActSettings(allowed, settings.Apps, (command, ct) => SandboxDesktopProcesses.StartAppAsync(sandbox!, command, cancellationToken: ct), settings.ToObserveOptions() with { Automatic = automatic }) { View = await ViewAsync().ConfigureAwait(false) },
+            new ActSettings(allowed, settings.Apps, (command, ct) => SandboxDesktopProcesses.StartAppAsync(sandbox!, command, cancellationToken: ct), settings.ToObserveOptions()) { View = await ViewAsync().ConfigureAwait(false) },
             session.Desktop.Capture, session.Desktop.Documents, () => context.UserInputWaiting);
         var replayKey = string.IsNullOrEmpty(context.CallId) ? null : $"{context.ThreadId}\u0001{context.CallId}";
         var result = await ActRunner.RunAsync(host, request, replayKey, cancellationToken).ConfigureAwait(false);
         if (automatic)
-            context.ResultMetadata.Set(ComputerViewMiddleware.Parts, await ComputerViewMiddleware.ContentAsync(result, image => context.Outputs.OffloadAsync(image, settings.KeepScreenshots, cancellationToken)).ConfigureAwait(false));
+            context.ResultMetadata.Set(ComputerView.Parts, await ComputerView.ContentAsync(result, image => context.Outputs.OffloadAsync(image, settings.KeepScreenshots, cancellationToken)).ConfigureAwait(false));
         return result;
 
         async ValueTask<ViewSettings?> ViewAsync()

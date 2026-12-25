@@ -16,30 +16,30 @@ namespace HPD.Agent.ToolHarness.Computer.Tests;
 public sealed class SandboxBindingTests
 {
     [Fact]
-    public async Task One_call_gives_the_agent_Act_alone_with_automatic_views_and_it_is_saved_with_the_definition()
+    public void AutomaticView_offers_Act_alone_and_the_first_look_reads_the_settings_from_the_definition()
     {
-        static AgentConfig New() => new() { Name = "computer" };
-        static string Json(AgentConfig c) => System.Text.Json.JsonSerializer.Serialize(c.ToolHarnesses.Should().ContainSingle().Subject);
-        static AgentConfig ByHand(ComputerHarnessConfig? settings, OpeningView opening) => New().WithToolHarness<ComputerToolHarness>(o =>
+        static AgentConfig With(ComputerHarnessConfig settings) => new AgentConfig { Name = "computer" }.WithToolHarness<ComputerToolHarness>(o => o.Configure(settings));
+        static string[] Offered(AgentConfig? config)
         {
-            if (settings is not null) o.Configure(settings);
-            o.ConfigureMiddleware<ComputerViewMiddleware>(new ComputerViewConfig { Automatic = true, Opening = opening });
-        }).WithTool<ComputerToolHarness>("Act");
+            static Microsoft.Extensions.AI.AITool Tool(string name, string harness) => HPDAIFunctionFactory.Create((_, _, _) => Task.FromResult<object?>(null),
+                new HPDAIFunctionFactoryOptions { Name = name, AdditionalProperties = new() { ["ToolHarnessName"] = harness } });
+            List<Microsoft.Extensions.AI.AITool> tools = [Tool("Observe", "ComputerToolHarness"), Tool("Act", "ComputerToolHarness"), Tool("Capture", "ComputerToolHarness"), Tool("Capture", "Camera")];
+            ComputerDesktops.HideLooking(tools, config);
+            return [.. tools.Select(t => $"{t.AdditionalProperties["ToolHarnessName"]}.{t.Name}")];
+        }
 
-        var few = new ComputerHarnessConfig { KeepScreenshots = 4 };
-        var own = new ComputerHarnessConfig { HelperPath = "/x/helper" };
-        Json(New().WithAutomaticComputer()).Should().Be(Json(ByHand(null, OpeningView.Both)));
-        Json(New().WithAutomaticComputer(few, OpeningView.Text)).Should().Be(Json(ByHand(few, OpeningView.Text)));
-        Json(New().WithAutomaticComputer(own)).Should().Be(Json(ByHand(own, OpeningView.None)), "the first look cannot use a helper named by path");
-        Json(New().WithToolHarness<ComputerToolHarness>(o => o.Configure(few)).WithAutomaticComputer()).Should().Be(Json(ByHand(few, OpeningView.Both)), "settings given before are kept");
+        string[] all = ["ComputerToolHarness.Observe", "ComputerToolHarness.Act", "ComputerToolHarness.Capture", "Camera.Capture"];
+        var automatic = new ComputerHarnessConfig { AutomaticView = true, Opening = OpeningView.Text, HelperPath = "/x/helper" };
+        Offered(With(automatic)).Should().Equal("ComputerToolHarness.Act", "Camera.Capture");
+        Offered(With(automatic).WithTool<ComputerToolHarness>("Act").WithTool<ComputerToolHarness>("Capture")).Should().Equal(all, "what the definition names is not taken away");
+        Offered(With(new ComputerHarnessConfig())).Should().Equal(all);
+        Offered(new AgentConfig { Name = "none" }).Should().Equal(all);
 
-        var saved = System.Text.Json.JsonSerializer.Deserialize<ToolHarnessReference>(Json(New().WithAutomaticComputer(few)))!;
-        saved.Functions.Should().Equal("Act");
-        saved.Config!.Value.GetRawText().Should().Contain("automatic").And.Contain("keepScreenshots");
-
-        await using var runtime = await new AgentRuntimeBuilder().BuildAsync();
-        var agent = New(); agent.ToolHarnesses.Add(saved);
-        new AgentInstanceBuilder(agent, runtime, "computer", sourceDirectory: null).ResolveConfigToolHarnesses();
+        ComputerHarnessConfig.In(With(automatic)).Should().Be(automatic);
+        ComputerHarnessConfig.In(new AgentConfig { Name = "plain" }.WithToolHarness<ComputerToolHarness>()).Should().Be(new ComputerHarnessConfig());
+        ComputerHarnessConfig.In(new AgentConfig { Name = "none" }).Should().BeNull();
+        Settings.Describe<ComputerHarnessConfig>().Should().NotBeNull();
+        ComputerHarnessConfig.Members.Should().NotContain(m => m.RunSettable, "the first look reads the definition, so a run must not be able to say otherwise");
     }
 
     [Fact]
