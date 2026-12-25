@@ -341,6 +341,9 @@ public sealed class RtpReceiver
         Interlocked.Add(ref nackRequests, requests);
     }
 
+    // For tests: every packet the reader is given, the skipped ones too, counted before the datagram's processing returns.
+    internal long PacketsQueued => queue.Enqueued;
+
     internal void CountPictureLossSent() => Interlocked.Increment(ref pictureLossSent);
 
     internal void CountFullIntraSent() => Interlocked.Increment(ref fullIntraSent);
@@ -561,10 +564,13 @@ public sealed class RtpReceiver
         private bool waiting;
         private bool completed;
         private long dropped;
+        private long enqueued;
 
         public ReceiveQueue(int capacity) => ring = new RtpPacketLease?[capacity];
 
         public long Dropped => Interlocked.Read(ref dropped);
+
+        public long Enqueued => Interlocked.Read(ref enqueued);
 
         public bool IsCompleted
         {
@@ -599,6 +605,7 @@ public sealed class RtpReceiver
 
                 ring[(head + count) % ring.Length] = lease;
                 count++;
+                enqueued++;
                 if (waiting)
                 {
                     waiting = false;

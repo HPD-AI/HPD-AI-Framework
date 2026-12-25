@@ -109,6 +109,13 @@ function analyse(stream) {
   }, 250);
 }
 
+// The server's voice, once its first media arrived.
+function remoteVoice() {
+  return call.remoteAudio ? Promise.resolve(call.remoteAudio) : new Promise(resolve => {
+    call.on('track', event => { if (event.kind === 'audio' && event.stream) resolve(event.stream); });
+  });
+}
+
 async function startBrowserOffers() {
   state.mode = 'browser offers'; state.phase = 'starting'; render();
   await setUpAudio();
@@ -118,7 +125,7 @@ async function startBrowserOffers() {
   state.connection = call.state;
   call.on('state', s => { state.connection = s; render(); });
   call.on('error', fail);
-  if (call.remoteAudio) analyse(call.remoteAudio); else call.on('track', analyse);
+  remoteVoice().then(analyse);
   state.pcId = call.pcId;
   state.phase = 'answer applied';
   document.getElementById('restart').disabled = false;
@@ -239,7 +246,7 @@ function toneSnr(samples, rate, hz) {
 // measurement the SIP scenario uses, plus the packet counters the browser saw meanwhile.
 window.hpdHarness = {
   async measureTone(hz, durationMs) {
-    const remote = call ? (call.remoteAudio ?? await new Promise(resolve => call.on('track', resolve))) : remoteStream;
+    const remote = call ? await remoteVoice() : remoteStream;
     const tap = await startRawCapture(remote);
     tap.take();
     const lostBefore = await inboundLost();
@@ -269,7 +276,7 @@ async function runSipBridgeScenario() {
   const result = { phase: 'starting the browser call' };
   state.sip = result; render();
   if (!call) await startBrowserOffers();
-  const remote = call.remoteAudio ?? await new Promise(resolve => call.on('track', resolve));
+  const remote = await remoteVoice();
   const tap = await startRawCapture(remote);
 
   // 1. HPD dials the PBX and bridges; wait for the SIP leg.

@@ -206,7 +206,6 @@ internal sealed class Call : IAsyncDisposable
     public const double FrameMilliseconds = 1000.0 / 30;
 
     private const uint SenderSsrc = 0x1111;
-    private const int NoPacketAfterMilliseconds = 100;
 
     private readonly byte[] datagram = new byte[1600];
     private readonly QueuePath[] paths = [new(), new()];
@@ -474,6 +473,7 @@ internal sealed class Call : IAsyncDisposable
                 }
             }
 
+            long queued = Receiver.PacketsQueued;
             to.ProcessDatagram(datagram, length, null);
             if (from == 1)
             {
@@ -488,23 +488,25 @@ internal sealed class Call : IAsyncDisposable
                 continue;
             }
 
-            Read();
+            Read(queued);
         }
 
         return any;
     }
 
-    // What the receive loop does. The transport completes a waiting read on the thread pool, so it is waited for. A datagram
-    // that gives the receiver no packet (padding, a second copy) leaves the read waiting, which the bound ends.
-    private void Read()
+    // What the receive loop does. The transport queues a packet before ProcessDatagram returns, and completes a waiting read on the
+    // thread pool, so it is waited for, however long the machine takes. A datagram that gives the receiver no packet (padding, a
+    // second copy, RTCP) is told by the receiver's count.
+    private void Read(long queuedBefore)
     {
+        if (Receiver.PacketsQueued == queuedBefore)
+        {
+            return;
+        }
+
         for (long from = Environment.TickCount64; !read.IsCompleted; Thread.Yield())
         {
-            if (Environment.TickCount64 - from >= NoPacketAfterMilliseconds)
-            {
-                ReadsWithoutPacket++;
-                return;
-            }
+            Require(Environment.TickCount64 - from < 20_000, "A packet did not reach the reader.");
         }
 
         do
@@ -518,9 +520,6 @@ internal sealed class Call : IAsyncDisposable
         }
         while (read.IsCompleted);
     }
-
-    /// <summary>Gets the datagrams after which the receiver had no packet.</summary>
-    public int ReadsWithoutPacket { get; private set; }
 
     private void Take(in OwnedVideoFrame frame)
     {
