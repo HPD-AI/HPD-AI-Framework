@@ -309,6 +309,15 @@ there with new random weights. So keep layers in fields of their own.
 The build cannot see that a network gives the wrong number of answers, because sizes come from the data. You hear about that when training
 starts.
 
+## Ahead-of-time publishing
+
+With `PublishAot`, the instructions of the processor are chosen when you build, and .NET by default chooses those of an old x86 processor.
+Matrix multiplication would then run about a hundred times slower. So this package sets `IlcInstructionSet` to `x86-64-v3` for x64 applications.
+
+Such an application needs an Intel or AMD processor with AVX2 and FMA: most from 2013 on, though some low-end ones came later without them.
+On a processor without them it does not start. An `IlcInstructionSet` of your own is left as it is, but with one below `x86-64-v3`
+the multiplication is slow again. Arm processors and ordinary .NET applications are not affected.
+
 ## What it cannot do yet
 
 - **Use a graphics card.** It uses all cores of the processor, which is enough for tables and small photos, but not for large networks.

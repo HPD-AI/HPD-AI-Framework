@@ -151,10 +151,8 @@ internal sealed class Product : IParts
             {
                 float weight = left[(m * _rows + r) * _inner + k];
                 var line = right.Slice((m * _inner + k) * _columns, _columns);
-                // Rounded as the panels round. See Panels.
-                if (Panels.RoundsTwice)
-                    TensorPrimitives.MultiplyAdd(line, weight, row, row);
-                else if (_columns >= 8) // Short lines are not worth the call.
+                // Short lines are not worth the call.
+                if (_columns >= 8)
                     TensorPrimitives.FusedMultiplyAdd(line, weight, row, row);
                 else
                     for (int c = 0; c < line.Length; c++) row[c] = MathF.FusedMultiplyAdd(weight, line[c], row[c]);

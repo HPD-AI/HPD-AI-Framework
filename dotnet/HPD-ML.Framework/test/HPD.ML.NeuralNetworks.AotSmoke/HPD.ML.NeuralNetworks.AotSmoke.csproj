@@ -14,4 +14,7 @@
     <ProjectReference Include="..\..\src\HPD.ML.NeuralNetworks\HPD.ML.NeuralNetworks.csproj" />
   </ItemGroup>
 
+  <!-- An installed package brings this by itself; a reference to the project does not. -->
+  <Import Project="..\..\src\HPD.ML.NeuralNetworks\buildTransitive\HPD-ML-NeuralNetworks.targets" />
+
 </Project>
