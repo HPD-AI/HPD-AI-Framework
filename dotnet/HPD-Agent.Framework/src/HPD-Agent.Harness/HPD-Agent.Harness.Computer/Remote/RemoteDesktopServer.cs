@@ -145,7 +145,7 @@ public sealed class RemoteDesktopServer
             case Op.ListWindows:
             {
                 var inv = await A11y.ListWindowsAsync(r.Deadline(), ct).ConfigureAwait(false);
-                o.List(inv.Windows, (w, x) => w.Window(x.Id).Int(x.ProcessId).Ev(x.Title, (w2, v) => w2.Str(v)).Ev(x.Bounds, (w2, v) => w2.Rect(v)).Ev(x.Focused, (w2, v) => w2.Bool(v)).Ev(x.App, (w2, v) => w2.Str(v)));
+                o.List(inv.Windows, (w, x) => w.Window(x.Id).Int(x.ProcessId).Ev(x.Title, (w2, v) => w2.Str(v)).Ev(x.Bounds, (w2, v) => w2.Rect(v)).Ev(x.Focused, (w2, v) => w2.Bool(v)).Ev(x.App, (w2, v) => w2.Str(v)).Bool(x.Silent));
                 o.Bool(inv.Complete).List(inv.Issues, (w, s) => w.Str(s));
                 break;
             }

@@ -74,6 +74,35 @@ public class AutomaticViewTests
     }
 
     [Fact]
+    public async Task An_app_that_stops_answering_is_said_in_every_answer_until_it_answers()
+    {
+        var (desk, host) = await AutomaticAsync(Office);
+        var tool = Ref(host, desk, 2);
+        (await Run(host, null, "w1", new ActPress { Target = tool })).Windows!.NotAnswering.Should().BeNull();
+
+        desk.Hung = true;
+        for (var i = 0; i < 2; i++)
+        {
+            var hung = await Run(host, null, "w1", new ActPress { Target = tool });
+            hung.Windows!.NotAnswering.Should().StartWith("w1: the app has stopped answering").And.Contain("stays saved");
+            hung.View.Should().Contain("w1 \"Report - Editor\" cannot be read").And.NotContain("as last shown").And.NotContain("Tool 3");
+        }
+
+        desk.Hung = false;
+        var back = await Run(host, null, "w1", new ActPress { Target = tool });
+        back.Windows!.NotAnswering.Should().BeNull();
+        back.View.Should().NotContain("cannot be read");
+    }
+
+    [Fact]
+    public async Task An_app_that_stops_answering_is_said_without_the_view_too()
+    {
+        var (desk, host) = await StartAsync(Office);
+        desk.Hung = true;
+        (await Run(host, null, "w1", new ActPress { Target = Ref(host, desk, 2) })).Windows!.NotAnswering.Should().StartWith("w1: ");
+    }
+
+    [Fact]
     public async Task An_empty_desktop_is_said_outright()
     {
         var (desk, host) = await AutomaticAsync();

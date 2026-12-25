@@ -89,26 +89,38 @@ public sealed partial class AtspiBackend : IAccessibilityBackend, IAccessibility
         var windows = new List<WindowInfo>();
         var issues = new List<string>();
         var answering = new HashSet<int>();
+        var (answered, silent) = (new List<(string Bus, List<WindowInfo> Windows)>(), new List<(string Bus, int Pid)>());
         foreach (var (bus, path) in apps.Value!)
         {
             var pid = await AtspiCall.Run(() => _daemon.GetConnectionUnixProcessIDAsync(bus), deadline, cancellationToken).ConfigureAwait(false);
-            var tops = await AtspiCall.Run(new Accessible(_a11y, bus, path).GetChildrenAsync, deadline, cancellationToken).ConfigureAwait(false);
+            var tops = await AnswersAsync(bus, deadline, cancellationToken).ConfigureAwait(false)
+                ? await AskAsync(bus, new Accessible(_a11y, bus, path).GetChildrenAsync, deadline, cancellationToken).ConfigureAwait(false) : default;
+            if (pid.IsKnown && _silent.ContainsKey(bus)) { silent.Add((bus, (int)pid.Value)); continue; }
             if (!pid.IsKnown || !tops.IsKnown) { issues.Add($"{bus}: pid {pid}, windows {tops}"); continue; }
             answering.Add((int)pid.Value);
             var start = ProcessStart((int)pid.Value);
             // The application's accessible names the app (window-vocabulary.yaml queries.window_app, linux).
             var app = (await AtspiCall.Run(new Accessible(_a11y, bus, path).GetNameAsync, deadline, cancellationToken).ConfigureAwait(false))
                 is { IsKnown: true, Value.Length: > 0 } named ? named : Evidence<string>.Absent("the application has no accessible name");
+            var from = windows.Count;
             foreach (var (wbus, wpath) in tops.Value!)
             {
                 var f = await AtspiNodeFacts.ReadAsync(_places, wbus, wpath, null, deadline, cancellationToken).ConfigureAwait(false);
                 windows.Add(new WindowInfo(EncodeWindow((int)pid.Value, start, wbus, wpath), (int)pid.Value, f.Name, f.Bounds,
                     f.States.Map(s => s.Contains("ACTIVE")), app));
             }
+            answered.Add((bus, windows[from..]));
         }
-        var complete = issues.Count == 0;
         // On the display and not on the accessibility bus: listed all the same, to be captured and given pointer and keys.
         var shown = _frames?.Windows() ?? [];
+        Remember(answered, shown);
+        var kept = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var (bus, pid) in silent)
+        {
+            windows.AddRange(LastDeclared(bus, shown, kept));
+            issues.Add($"{windows.Find(w => w.ProcessId == pid)?.App.ValueOr(null) ?? "an app"} (process {pid}) {Silent}");
+        }
+        var complete = issues.Count == 0;
         Adopt(shown, windows);
         foreach (var w in Undeclared(shown, answering, windows, issues))
         {
@@ -117,8 +129,15 @@ public sealed partial class AtspiBackend : IAccessibilityBackend, IAccessibility
                 Evidence<bool>.Known(w.Active), windows.Find(l => l.ProcessId == w.ProcessId)?.App ?? Evidence<string>.Unknown(NotDeclared)));
             issues.Add($"\"{w.Title}\" (process {w.ProcessId}) {NotDeclared}");
         }
-        foreach (var w in Unlisted(shown, answering, windows))
+        foreach (var w in Unlisted(shown, answering, windows).Where(w => !kept.Contains(w.Id)))
         {
+            // Another window of an app that declared some and is silent now: a crashed one's last words, say.
+            if (silent.Exists(s => s.Pid == w.ProcessId))
+            {
+                windows.Add(OnDisplay(new WindowInfo(ShownAs(w), w.ProcessId, Evidence<string>.Absent("no title"), default, default,
+                    windows.Find(l => l.ProcessId == w.ProcessId)?.App ?? Evidence<string>.Unknown(Silent)), w));
+                continue;
+            }
             windows.Add(new WindowInfo(ShownAs(w), w.ProcessId,
                 w.Title is { } title ? Evidence<string>.Known(title) : Evidence<string>.Absent("no title"), Evidence<Rect>.Known(w.Bounds),
                 Evidence<bool>.Known(w.Active), Evidence<string>.Unknown(NoAccessibility)));
@@ -238,6 +257,7 @@ public sealed partial class AtspiBackend : IAccessibilityBackend, IAccessibility
                 ? _lastSeen[window] = new AccessibleWindow(it.Title, it.Bounds, it.Active, own.Count, own.Count(w => w.Title == it.Title) - 1)
                 : _lastSeen.TryGetValue(window, out var gone) ? gone with { Listed = false } : null;
         }
+        if (!await AnswersAsync(bus, deadline, cancellationToken).ConfigureAwait(false)) return SilentWindow(window, bus);
         var f = await AtspiNodeFacts.ReadAsync(_places, bus, new ObjectPath(path), null, deadline, cancellationToken).ConfigureAwait(false);
         var tops = await AtspiCall.Run(new Accessible(_a11y, bus, RootPath).GetChildrenAsync, deadline, cancellationToken).ConfigureAwait(false);
         var listed = !tops.IsKnown || tops.Value!.Any(t => t.Item1 == bus && t.Item2.ToString() == path);
@@ -262,19 +282,19 @@ public sealed partial class AtspiBackend : IAccessibilityBackend, IAccessibility
         if (bus == DisplayOnly)
         {
             // Its app may have come up since it was listed.
-            await ListWindowsAsync(deadline, cancellationToken).ConfigureAwait(false);
+            var listed = await ListWindowsAsync(deadline, cancellationToken).ConfigureAwait(false);
+            if (listed.Windows.Any(w => w.Id == window && w.Silent)) return new ObservedTree(window, [], false, "the application " + Silent);
             if (!TryDecodeWindow(window, out pid, out start, out bus, out path) || bus == DisplayOnly)
                 return new ObservedTree(window, [], false, (_frames?.Windows() ?? []).Any(w => w.Id == path) ? "the application " + NoAccessibility : "the window is gone");
         }
 
+        if (!await AnswersAsync(bus, deadline, cancellationToken).ConfigureAwait(false)) return new ObservedTree(window, [], false, "the application " + Silent);
         if (query is { Flow: true, Root: not null }) return await FlowAsync(await ReadTreeAsync(window, query with { Flow = false }, deadline, cancellationToken).ConfigureAwait(false), query, deadline, cancellationToken).ConfigureAwait(false);
 
         var nodes = new List<ObservedNode>();
         string? incomplete = null;
         var stack = new Stack<Visit>();
         string? title = null;
-        // Everything the app has in one message, where a whole window is wanted; what is not in it is asked.
-        var bulk = new Dictionary<string, AtspiItem>();
         if (query.Root is { } root)
         {
             // A subtree: the walk starts at the root element; a root that is gone is unknown, never an empty subtree.
@@ -285,14 +305,8 @@ public sealed partial class AtspiBackend : IAccessibilityBackend, IAccessibility
         }
         else
         {
-            if (query.MaxNodes >= BulkFrom && !(_bulkTooBig.TryGetValue(bus, out var since) && System.Environment.TickCount64 - since < BulkAgain)
-                && await _places.ToolkitAsync(bus, deadline, cancellationToken).ConfigureAwait(false) != BulkCrashes)
-            {
-                var all = await AtspiCall.Run(() => AtspiBulk.ReadAsync(_a11y, bus), deadline, cancellationToken).ConfigureAwait(false);
-                if (all.IsKnown) bulk = all.Value!;
-                if (all.IsUnknown) _bulkTooBig[bus] = System.Environment.TickCount64;
-            }
-            title = bulk.TryGetValue(path, out var top) ? top.Name : (await AtspiCall.Run(new Accessible(_a11y, bus, path).GetNameAsync, deadline, cancellationToken).ConfigureAwait(false)).ValueOr(null);
+            title = (await AskAsync(bus, new Accessible(_a11y, bus, path).GetNameAsync, deadline, cancellationToken).ConfigureAwait(false)).ValueOr(null);
+            if (_silent.ContainsKey(bus)) return new ObservedTree(window, [], false, "the application " + Silent);
             stack.Push(new(bus, path, null, 0, null, null, "0"));
         }
         while (stack.Count > 0)
@@ -304,10 +318,11 @@ public sealed partial class AtspiBackend : IAccessibilityBackend, IAccessibility
             foreach (var next in stack)
             {
                 if (ahead-- == 0) break;
-                next.Reading ??= VisitAsync(next, window, query, title, next.Bus == bus ? bulk.GetValueOrDefault(next.Path.ToString()) : null, deadline, cancellationToken);
+                next.Reading ??= VisitAsync(next, window, query, title, deadline, cancellationToken);
             }
             var visit = stack.Pop();
             var (f, node) = await visit.Reading!.ConfigureAwait(false);
+            if (!await AnswersAsync(bus, deadline, cancellationToken).ConfigureAwait(false)) return new ObservedTree(window, [], false, "the application " + Silent);
             if (node is null) continue;
             var (role, states, depth, me) = (node.Role, node.States, visit.Depth, nodes.Count);
             nodes.Add(node with { Index = me });
@@ -333,28 +348,15 @@ public sealed partial class AtspiBackend : IAccessibilityBackend, IAccessibility
             for (var i = f.Children.Value.Length - 1; i >= 0; i--)
                 stack.Push(new(f.Children.Value[i].Bus, f.Children.Value[i].Path, me, depth + 1, around, role.Role, $"{visit.Index}.{i}"));
         }
-        if (bulk.Count > BulkFrom && bulk.Count > BulkMost * nodes.Count) _bulkTooBig[bus] = System.Environment.TickCount64;
         return new ObservedTree(window, nodes, incomplete is null, incomplete);
     }
 
-    /// <summary>Elements of a walk read at the same time.</summary>
-    private const int InFlight = 16;
-
-    /// <summary>The smallest node budget worth asking an app for everything it has.</summary>
-    private const int BulkFrom = 400;
-
-    /// <summary>An app with more than this many objects for each one walked (other windows, other documents) is walked by asking each.</summary>
-    private const int BulkMost = 5;
-
     /// <summary>
-    /// The toolkit (GTK 2) that is never asked for everything it has. The answer also covers menus that outlived the dialog
-    /// they belonged to, and asking such a menu for its parent reads freed memory: the app crashes. A walk does not reach them.
+    /// Elements of a walk read at the same time. Each is asked: org.a11y.atspi.Cache.GetItems gives all an application has in one
+    /// message, but it goes through a list that keeps elements which are gone, and an app crashes on them (GTK 2 on a menu whose
+    /// dialog closed, GTK 3 on what a dialog had in it).
     /// </summary>
-    private const string BulkCrashes = "GAIL";
-
-    /// <summary>When <see cref="BulkMost"/> was last exceeded in an app, or it did not answer in time; it is tried again after <see cref="BulkAgain"/>. What a walk returns is the same either way.</summary>
-    private readonly ConcurrentDictionary<string, long> _bulkTooBig = new(StringComparer.Ordinal);
-    private const long BulkAgain = 60_000;
+    private const int InFlight = 16;
 
     /// <summary>An element of a walk still to be taken, and its read once that has begun.</summary>
     private sealed record Visit(string Bus, ObjectPath Path, int? Parent, int Depth, TreeShape.Around? Around, Role? ParentRole, string Index)
@@ -363,9 +365,9 @@ public sealed partial class AtspiBackend : IAccessibilityBackend, IAccessibility
     }
 
     /// <summary>Reads one element of a walk; a null node is left out of it.</summary>
-    private async Task<(AtspiNodeFacts Facts, ObservedNode? Node)> VisitAsync(Visit v, WindowId window, TreeQuery query, string? title, AtspiItem? item, Deadline deadline, CancellationToken ct)
+    private async Task<(AtspiNodeFacts Facts, ObservedNode? Node)> VisitAsync(Visit v, WindowId window, TreeQuery query, string? title, Deadline deadline, CancellationToken ct)
     {
-        var f = await AtspiNodeFacts.WalkAsync(_places, v.Bus, v.Path, v.ParentRole, item, title, query.MaxManagedChildren, deadline, ct).ConfigureAwait(false);
+        var f = await AtspiNodeFacts.WalkAsync(_places, v.Bus, v.Path, v.ParentRole, title, query.MaxManagedChildren, deadline, ct).ConfigureAwait(false);
         if (query.Root is null && v.Depth == 1 && await IsDropdownPopupAsync(f, deadline, ct).ConfigureAwait(false)) return (f, null);
         var role = RoleResolver.Resolve(AccessibilityPlatform.Atspi, f);
         var states = StateResolver.Resolve(AccessibilityPlatform.Atspi, role.Role, f);
@@ -528,6 +530,7 @@ public sealed partial class AtspiBackend : IAccessibilityBackend, IAccessibility
         if (ProcessStart(pid) != start) return Evidence<LiveElement>.Absent("stale: the window's process exited or was restarted");
         var sep = identity.NativeId.IndexOf('|');
         if (sep < 0) return Evidence<LiveElement>.Absent("not an AT-SPI element id");
+        if (!await AnswersAsync(bus, deadline, cancellationToken).ConfigureAwait(false)) return Evidence<LiveElement>.Unknown("the application " + Silent);
         var f = await AtspiNodeFacts.ReadAsync(_places, identity.NativeId[..sep], new ObjectPath(identity.NativeId[(sep + 1)..]), RecordedParentRole(identity), deadline, cancellationToken).ConfigureAwait(false);
         if (f.NativeRole is null)
             return f.Name.IsAbsent ? Evidence<LiveElement>.Absent("stale: the element is gone") : Evidence<LiveElement>.Unknown("the element did not answer");

@@ -1197,6 +1197,8 @@ public sealed class ActRunnerTests
         public void Say(string text, int process = 7) => _feed.Publish(new ChangeSignal(EventKind.Announcement, process, "fake", DateTimeOffset.UtcNow) { Text = text });
         /// <summary>The app says something changed, without saying what.</summary>
         public void Stir(int process = 7) => _feed.Publish(new ChangeSignal(EventKind.PropertyChanged, process, "fake", DateTimeOffset.UtcNow));
+        /// <summary>The app does not answer: its windows are there, and nothing in them is.</summary>
+        public volatile bool Hung;
         /// <summary>No window is open at all.</summary>
         public bool Empty { get; set; }
         public void ToFront(bool other) => _otherFront = other;
@@ -1223,7 +1225,7 @@ public sealed class ActRunnerTests
             var windows = new List<WindowInfo> { Window(Main, MainTitle) with { Focused = front ? Evidence.False : Evidence.True } };
             if (_otherOpen || OnList?.Invoke() == true)
                 windows.Add(Window(Other, "Export PDF") with { ProcessId = OtherProcess, App = Evidence<string>.Known(OtherProcess == 7 ? App : OtherApp), Focused = front ? Evidence.True : Evidence.False });
-            return new(new WindowInventory(windows, true, []));
+            return new(new WindowInventory(windows.ConvertAll(w => w with { Silent = Hung }), !Hung, []));
         }
 
         private static WindowInfo Window(WindowId id, string title) =>

@@ -55,26 +55,14 @@ internal sealed class AtspiNodeFacts : INativeFacts
         return f;
     }
 
-    /// <summary>
-    /// One object of a walk, with its children: what the rules of its role ask, and no more. What <paramref name="item"/>
-    /// already holds is not asked again.
-    /// </summary>
+    /// <summary>One object of a walk, with its children: what the rules of its role ask, and no more.</summary>
     /// <param name="window">The title of the window walked, where known (<see cref="AtspiPlaces.SpaceAsync"/>).</param>
-    public static async Task<AtspiNodeFacts> WalkAsync(AtspiPlaces places, string bus, ObjectPath path, Role? parentRole, AtspiItem? item, string? window, int managedChildLimit, Deadline d, CancellationToken ct)
+    public static async Task<AtspiNodeFacts> WalkAsync(AtspiPlaces places, string bus, ObjectPath path, Role? parentRole, string? window, int managedChildLimit, Deadline d, CancellationToken ct)
     {
         var f = new AtspiNodeFacts(bus, path) { ParentRole = parentRole };
         var c = places.Connection;
-        if (item is null) await f.ReadOwnAsync(c, d, ct).ConfigureAwait(false);
-        else
-        {
-            f.RoleNumber = item.Role;
-            f.NativeRole = AtspiNumbers.RoleName(item.Role);
-            f.OwnName = f.Name = Evidence<string>.Known(item.Name);
-            f.Description = Evidence<string>.Known(item.Description);
-            f.States = Evidence<AtspiStates>.Known(item.States);
-            f.Interfaces = Evidence<AtspiInterfaces>.Known(item.Interfaces);
-        }
-        await Task.WhenAll(f.ReadBoundsAsync(places, window, d, ct), f.ReadChildrenAsync(c, item?.Children, managedChildLimit, d, ct), f.ReadNameAsync(c, d, ct),
+        await f.ReadOwnAsync(c, d, ct).ConfigureAwait(false);
+        await Task.WhenAll(f.ReadBoundsAsync(places, window, d, ct), f.ReadChildrenAsync(c, managedChildLimit, d, ct), f.ReadNameAsync(c, d, ct),
             RoleResolver.Asks(AccessibilityPlatform.Atspi, f, ConditionKind.ActionName) ? f.ReadActionsAsync(c, d, ct) : Task.CompletedTask,
             RoleResolver.Asks(AccessibilityPlatform.Atspi, f, ConditionKind.Toolkit, ConditionKind.XmlRole) ? f.AttributesAsync(c, d, ct) : Task.CompletedTask).ConfigureAwait(false);
         return f;
@@ -101,7 +89,7 @@ internal sealed class AtspiNodeFacts : INativeFacts
         if (Implements("Component")) Bounds = await places.BoundsAsync(Bus, Path, window, d, ct).ConfigureAwait(false);
     }
 
-    private async Task ReadChildrenAsync(DBusConnection c, string?[]? known, int managedChildLimit, Deadline d, CancellationToken ct)
+    private async Task ReadChildrenAsync(DBusConnection c, int managedChildLimit, Deadline d, CancellationToken ct)
     {
         var acc = new Accessible(c, Bus, Path);
         if (!Virtualization.Detect(AccessibilityPlatform.Atspi, null, this).IsFalse())
@@ -114,11 +102,6 @@ internal sealed class AtspiNodeFacts : INativeFacts
                 Children = Evidence<(string, ObjectPath)[]>.Unknown(ChildCount.IsKnown ? $"manages_descendants: {ChildCount.Value} children" : "manages_descendants: child count unreadable");
                 return;
             }
-        }
-        else if (known is not null)
-        {
-            Children = Evidence<(string, ObjectPath)[]>.Known(Array.ConvertAll(known, path => (Bus, new ObjectPath(path!))));
-            return;
         }
         Children = await AtspiCall.Run(acc.GetChildrenAsync, d, ct).ConfigureAwait(false);
     }

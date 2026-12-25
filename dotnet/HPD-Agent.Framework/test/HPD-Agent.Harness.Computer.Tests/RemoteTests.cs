@@ -16,7 +16,7 @@ public class RemoteTests
         public BackendCapabilities Capabilities { get; } = new(new HashSet<AccessibleAction> { AccessibleAction.Press }, new HashSet<string> { "fake" });
 
         public ValueTask<WindowInventory> ListWindowsAsync(Deadline deadline, CancellationToken ct = default) =>
-            new(new WindowInventory([new WindowInfo(new WindowId("w1"), 42, Evidence<string>.Known("Title"), Evidence<Rect>.Unknown("busy"), Evidence.True, Evidence<string>.Known("gedit"))], true, []));
+            new(new WindowInventory([new WindowInfo(new WindowId("w1"), 42, Evidence<string>.Known("Title"), Evidence<Rect>.Unknown("busy"), Evidence.True, Evidence<string>.Known("gedit"), Silent: true)], true, []));
 
         public TreeQuery? LastQuery;
 
@@ -118,6 +118,7 @@ public class RemoteTests
         d.Accessibility!.Capabilities.Notes.Should().Contain("fake");
         var inv = await d.Accessibility.ListWindowsAsync(Deadline.After(TimeSpan.FromSeconds(5)));
         inv.Windows.Should().ContainSingle().Which.Bounds.Reason.Should().Be("busy");
+        inv.Windows[0].Silent.Should().BeTrue();
         var tree = await d.Accessibility.ReadTreeAsync(new WindowId("w1"), new TreeQuery(), Deadline.After(TimeSpan.FromSeconds(5)));
         var node = tree.Nodes.Single();
         node.Should().BeEquivalentTo(Node(), o => o.ComparingByMembers<ObservedNode>().ComparingByMembers<StateResolution>());

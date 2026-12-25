@@ -108,7 +108,8 @@ public sealed partial class UiaBackend : IAccessibilityBackend, IAccessibilityEv
         nint foreground; unsafe { foreground = (nint)PInvoke.GetForegroundWindow().Value; }
         var windows = new List<WindowInfo>();
         foreach (var (hwnd, pid, title, bounds) in tops.Value!)
-            windows.Add(new WindowInfo(EncodeWindow(pid, ProcessStart(pid), hwnd), pid, Evidence<string>.Known(title), bounds, Evidence<bool>.Known(hwnd == foreground), ProcessName(pid)));
+            windows.Add(new WindowInfo(EncodeWindow(pid, ProcessStart(pid), hwnd), pid, Evidence<string>.Known(title), bounds, Evidence<bool>.Known(hwnd == foreground), ProcessName(pid),
+                PInvoke.IsHungAppWindow(new HWND(hwnd))));
         return new WindowInventory(windows, true, []);
     }
 

@@ -197,7 +197,7 @@ internal class RemoteAccessibilityBackend(RemoteDesktop d, AccessibilityPlatform
     {
         var r = await Desktop.CallAsync(Op.ListWindows, new WireOut().Deadline(deadline), deadline, ct).ConfigureAwait(false);
         if (r is null) return new WindowInventory([], false, [NoAnswer]);
-        var windows = r.List(x => new WindowInfo(x.Window(), x.Int(), x.Ev(y => y.Str()), x.Ev(y => y.Rect()), x.Ev(y => y.Bool()), x.Ev(y => y.Str())));
+        var windows = r.List(x => new WindowInfo(x.Window(), x.Int(), x.Ev(y => y.Str()), x.Ev(y => y.Rect()), x.Ev(y => y.Bool()), x.Ev(y => y.Str()), x.Bool()));
         return new WindowInventory(windows, r.Bool(), r.List(x => x.Str()));
     }
 

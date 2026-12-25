@@ -533,7 +533,9 @@ internal static class ActRunner
             // cursor in a text are not in the tree: that they are others than the model was told is something that happened too.
             if (request.Changes && last is { } final && results[final.Index] is { } unproven && unproven.Effect == ResultInfo.Token(ActionEffect.Unverifiable))
             {
-                if (moved || formatting is not null || windows.Opened.Count > 0 || windows.Closed.Count > 0 || (now is not null && told is not null && now.ToString() != told))
+                // Of a window whose app does not answer only the window itself is known to have the keyboard, which is no change.
+                var hung = after.Windows.Any(w => w.Silent && w.Focused.IsTrue());
+                if (moved || formatting is not null || windows.Opened.Count > 0 || windows.Closed.Count > 0 || (now is not null && told is not null && now.ToString() != told && !hung))
                     results[final.Index] = unproven with { Effect = ResultInfo.Token(ActionEffect.ChangeSeen) };
                 else if (planned[final.Index].Step is ActClick { Count: 1 } && now?.On is (var at, true) && at == unproven.Target)
                     results[final.Index] = unproven with { Warning = $"It has the keyboard, as it had before the click. {unproven.Warning}".Trim() };
@@ -1850,6 +1852,9 @@ internal static class ActRunner
             return true;
         }
 
+        private const string NotAnswering = ": the app has stopped answering. It is busy, frozen or has crashed. Nothing in its windows can be read, and input to them may do nothing: " +
+            "wait once in case it is busy, and do not keep trying. What it had saved (file_written) stays saved: if nothing else was left to do, the work is done.";
+
         private ActWindows Windows(WindowInventory before, WindowInventory after)
         {
             var was = before.Windows.Select(w => w.Id).ToHashSet();
@@ -1865,7 +1870,8 @@ internal static class ActRunner
             foreach (var w in after.Windows.Where(w => !was.Contains(w.Id) || w.Id == _unknown)) told.SeeOpened(w);
             if (closedKnown) foreach (var w in before.Windows.Where(w => !now.Contains(w.Id))) told.SeeClosed(w.Id);
             told.SeeFront(after);
-            return new ActWindows(opened, closed, focused is null ? null : _refs.Window(focused.Id), closedKnown);
+            var silent = after.Windows.Where(w => w.Silent).Select(w => _refs.Window(w.Id)).ToList();
+            return new ActWindows(opened, closed, focused is null ? null : _refs.Window(focused.Id), closedKnown, silent.Count == 0 ? null : string.Join(", ", silent) + NotAnswering);
         }
 
         /// <summary>

@@ -78,6 +78,7 @@ public sealed partial class AtspiBackend
             // The keyboard is in a window accessibility does not know: what an accessible app last said is not the answer.
             if (front is not null && await AtspiCall.Run(() => _daemon.GetConnectionUnixProcessIDAsync(t.Bus), deadline, cancellationToken).ConfigureAwait(false) is { IsKnown: true } owner
                 && owner.Value != front.ProcessId) continue;
+            if (!await AnswersAsync(t.Bus, deadline, cancellationToken).ConfigureAwait(false)) continue;
             if (await FocusedNodeAsync(t.Bus, new ObjectPath(t.Path), deadline, cancellationToken).ConfigureAwait(false) is not { } node) continue;
             // The signal is also sent for the panels around: only a control that takes input is meant by it.
             if (announced && !RoleInfo.IsInteractive(node.Role.Role)) continue;
@@ -91,7 +92,7 @@ public sealed partial class AtspiBackend
         foreach (var w in active)
         {
             if (!TryDecodeWindow(w.Id, out _, out _, out var bus, out var path)) continue;
-            if (bus == DisplayOnly) return Evidence<ObservedNode>.Known(DisplayNode(w));
+            if (bus == DisplayOnly || w.Silent) return Evidence<ObservedNode>.Known(DisplayNode(w));
             if (await FocusedUnderAsync(bus, new ObjectPath(path), deadline, cancellationToken).ConfigureAwait(false) is { } found
                 && await NodeAsync(w.Id, found.Bus, found.Path, null, "", null, deadline, cancellationToken).ConfigureAwait(false) is { } focused)
                 return Evidence<ObservedNode>.Known(await InnermostAsync(focused, deadline, cancellationToken).ConfigureAwait(false));

@@ -60,7 +60,8 @@ public readonly record struct WindowId(string Value);
 public readonly record struct Rect(double X, double Y, double Width, double Height);
 
 /// <param name="App">The application's name (the process image on Windows, the accessible application on Linux, the running application on macOS).</param>
-public sealed record WindowInfo(WindowId Id, int ProcessId, Evidence<string> Title, Evidence<Rect> Bounds, Evidence<bool> Focused, Evidence<string> App);
+/// <param name="Silent">Its application has stopped answering: the window is there, and nothing in it can be read. Not found out on macOS, where the windows of such an application are missing.</param>
+public sealed record WindowInfo(WindowId Id, int ProcessId, Evidence<string> Title, Evidence<Rect> Bounds, Evidence<bool> Focused, Evidence<string> App, bool Silent = false);
 
 /// <summary>
 /// The windows found. When an application does not answer, its windows are missing and

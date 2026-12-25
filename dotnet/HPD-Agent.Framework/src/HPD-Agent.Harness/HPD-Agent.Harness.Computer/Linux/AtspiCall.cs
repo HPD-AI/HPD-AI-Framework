@@ -14,6 +14,14 @@ internal static class AtspiCall
     /// <summary>Upper bound for a single call, inside any longer deadline.</summary>
     public static readonly TimeSpan PerCall = TimeSpan.FromSeconds(3);
 
+    /// <summary>The reason of an unknown that was not answered in time.</summary>
+    public const string TimedOut = "timeout";
+
+    private static long _timeouts;
+
+    /// <summary>How many calls, to any app, were waited for the whole of <see cref="PerCall"/> in vain. When it grows, an app may have stopped answering.</summary>
+    public static long Timeouts => Volatile.Read(ref _timeouts);
+
     public static async Task<Evidence<T>> Run<T>(Func<Task<T>> call, Deadline deadline, CancellationToken ct)
     {
         var budget = deadline.Remaining < PerCall ? deadline.Remaining : PerCall;
@@ -29,7 +37,8 @@ internal static class AtspiCall
         }
         catch (TimeoutException)
         {
-            return Evidence<T>.Unknown("timeout");
+            if (budget == PerCall) Interlocked.Increment(ref _timeouts);
+            return Evidence<T>.Unknown(TimedOut);
         }
         catch (DBusConnectionClosedException)
         {

@@ -179,6 +179,11 @@ try
         Console.WriteLine($"LIVE SMOKE FAILED: {windowsFailure}");
         return 1;
     }
+    if (await SilentCheck.RunAsync(backend, python, Path.Combine(Path.GetDirectoryName(Path.GetFullPath(fixture))!, "gtk_windows.py")) is { } silentFailure)
+    {
+        Console.WriteLine($"LIVE SMOKE FAILED: {silentFailure}");
+        return 1;
+    }
     return await new SmokeRunner(SmokeOs.Linux, backend, app.Id, input, capture, windows: windows, anotherApp: () => X11WindowSystem.TryOpen(), 
         // Without a window manager raising a window puts it over everything, so nothing stays on top of it.
         cover: openbox ? r => CoverWindow.Start(SmokeOs.Linux, r, python) : null).RunAsync(record);

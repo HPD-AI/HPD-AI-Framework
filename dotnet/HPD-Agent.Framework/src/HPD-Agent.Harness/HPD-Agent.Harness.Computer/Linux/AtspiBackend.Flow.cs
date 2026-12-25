@@ -44,7 +44,7 @@ public sealed partial class AtspiBackend
         var number = 0;
         foreach (var some in parts.Chunk(InFlight))
         {
-            var read = await Task.WhenAll(some.Select(p => VisitAsync(new Visit(p.Bus, p.Path, 0, 1, null, seen.Nodes[0].Role.Role, $"flow.{number++}"), seen.Window, query, null, null, d, ct))).ConfigureAwait(false);
+            var read = await Task.WhenAll(some.Select(p => VisitAsync(new Visit(p.Bus, p.Path, 0, 1, null, seen.Nodes[0].Role.Role, $"flow.{number++}"), seen.Window, query, null, d, ct))).ConfigureAwait(false);
             foreach (var (_, node) in read)
                 if (node is not null) nodes.Add(node with { Index = nodes.Count });
         }

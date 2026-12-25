@@ -391,7 +391,8 @@ public sealed record EvidenceView(string Kind, string Detail);
 /// <summary>What a typing read-back found; <c>arrived</c> and <c>of</c> count code points.</summary>
 public sealed record TypingView(string Outcome, int? Arrived, int? Of);
 
-public sealed record ActWindows(IReadOnlyList<string> Opened, IReadOnlyList<string> Closed, string? Focused, bool ClosedKnown);
+/// <param name="NotAnswering">The windows whose app has stopped answering, and what that means. Said each time while it lasts.</param>
+public sealed record ActWindows(IReadOnlyList<string> Opened, IReadOnlyList<string> Closed, string? Focused, bool ClosedKnown, string? NotAnswering = null);
 
 /// <summary>What changed in one window since its tree was last read: the outline (<c>+</c> added, <c>~</c> changed, <c>-</c> removed) and the sets. For a window the batch opened, its whole outline (baseline none).</summary>
 public sealed record WindowChanges(string Window, string Outline, [property: JsonIgnore] TreeChanges Changes, bool Truncated);

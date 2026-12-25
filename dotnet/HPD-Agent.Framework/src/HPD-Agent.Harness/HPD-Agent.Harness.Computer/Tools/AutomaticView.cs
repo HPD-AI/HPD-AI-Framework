@@ -138,7 +138,12 @@ internal static partial class AutomaticView
         var text = new StringBuilder();
         ObservedTree? tree = null;
         string? current = null;
-        if (after.Window is { } window)
+        if (windows.Windows.FirstOrDefault(w => w.Id == after.Window) is { Silent: true } silent)
+        {
+            current = refs.Window(silent.Id);
+            text.Append($"{current} \"{Title(silent)}\" cannot be read: its app does not answer\n");
+        }
+        else if (after.Window is { } window)
         {
             current = refs.Window(window);
             var worked = state.Work.In(current);
