@@ -455,6 +455,7 @@ public sealed class MediaSessionTransportTests(ITestOutputHelper output)
             Path = path,
             Keying = RtpKeying.None,
             MediaMap = holdMap,
+            SenderUpFront = true,    // the resume sends, which needs the pipeline to have its sender
             Codecs = RtpAudioCodec.Pcmu().Factory,
             Inactivity = new RtpInactivityOptions(),
             TimeProvider = clock,

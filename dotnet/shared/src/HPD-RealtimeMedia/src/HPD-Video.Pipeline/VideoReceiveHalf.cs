@@ -43,6 +43,7 @@ internal sealed class VideoReceiveHalf : IVideoPipelineStep
     private readonly IVideoCodecFactory codecs;
     private readonly IOwnedVideoFrameSink sink;
     private readonly TimeProvider time;
+    private readonly RtpCaptureTimeline? captureTimeline;
     private readonly ILogger logger;
     private readonly VideoPipelineMetrics metrics;
     private readonly Action wake;
@@ -106,6 +107,7 @@ internal sealed class VideoReceiveHalf : IVideoPipelineStep
         codecs = options.Codecs;
         map = options.MediaMap;
         time = options.TimeProvider;
+        captureTimeline = options.CaptureTimeline;
         stepped = options.Stepped;
         this.sink = sink;
         this.logger = logger;
@@ -188,6 +190,12 @@ internal sealed class VideoReceiveHalf : IVideoPipelineStep
                 sequence = current.ExtendSequence(packet.Header.SequenceNumber);
             }
 
+            if (captureTimeline is not null && receiver.TryGetRemoteSenderReport(ssrc, out RtpRemoteSenderReport report))
+            {
+                // Design V-S5 section 5.3: each stream maps with its latest reports.
+                (current.Capture ??= captureTimeline.CreateStream()).Observe(report, (int)ClockRate);
+            }
+
             current.LastPacketAt = now;
             current.HasMedia |= media;
             current.ObserveTimestamp(packet.Header.Timestamp);
@@ -250,8 +258,10 @@ internal sealed class VideoReceiveHalf : IVideoPipelineStep
     // Called with the lock held.
     private InboundStream Begin(uint ssrc, RtpVideoReceiveFormat format, bool restarted)
     {
+        // Another format under the same SSRC is the same stream on the call's timeline; a new SSRC starts without a time.
+        RtpCaptureStream? capture = stream is { } left && left.Ssrc == ssrc ? left.Capture : null;
         Leave();
-        var next = new InboundStream(ssrc, format);
+        var next = new InboundStream(ssrc, format) { Capture = capture };
         stream = next;
         candidate = 0;
         candidatePackets = 0;
@@ -691,8 +701,16 @@ internal sealed class VideoReceiveHalf : IVideoPipelineStep
             data = scratch.AsMemory(0, written);
         }
 
-        long rtpTime = current.Extend(frame.Timestamp) - current.OriginTimestamp;
-        TimeSpan captureTime = TimeSpan.FromTicks(Math.Max(0, rtpTime) * TimeSpan.TicksPerSecond / ClockRate);
+        bool moved = false;
+        TimeSpan? captureTime = current.Capture?.Map(frame.Timestamp, (int)ClockRate, out moved);
+        if (moved)
+        {
+            lock (gate)
+            {
+                discontinuity = true;
+            }
+        }
+
         Vp8RtpDescriptor? vp8 = frame.Vp8;
         var encoded = new EncodedVideoFrame
         {
@@ -841,7 +859,7 @@ internal sealed class VideoReceiveHalf : IVideoPipelineStep
         int epoch,
         OwnedVideoFrame picture,
         uint timestamp,
-        TimeSpan captureTime,
+        TimeSpan? captureTime,
         DateTimeOffset observedAt,
         VideoRotation rotation)
     {
@@ -1133,9 +1151,10 @@ internal sealed class VideoReceiveHalf : IVideoPipelineStep
 
         public VideoFrameAssembler Assembler { get; }
 
-        public long HighestSequence { get; private set; }
+        // The stream's place on the call's timeline, once a sender report arrived.
+        public RtpCaptureStream? Capture { get; set; }
 
-        public long OriginTimestamp { get; private set; }
+        public long HighestSequence { get; private set; }
 
         public TimeSpan LastPacketAt { get; set; }
 
@@ -1167,7 +1186,7 @@ internal sealed class VideoReceiveHalf : IVideoPipelineStep
             if (!hasTimestamp)
             {
                 hasTimestamp = true;
-                newestTimestamp = OriginTimestamp = Base + timestamp;
+                newestTimestamp = Base + timestamp;
                 return;
             }
 
@@ -1183,7 +1202,8 @@ internal sealed class VideoReceiveHalf : IVideoPipelineStep
         public void Restart(long sequence, uint timestamp)
         {
             HighestSequence = sequence;
-            newestTimestamp = OriginTimestamp = Base + timestamp;
+            newestTimestamp = Base + timestamp;
+            Capture?.Restart();
         }
     }
 

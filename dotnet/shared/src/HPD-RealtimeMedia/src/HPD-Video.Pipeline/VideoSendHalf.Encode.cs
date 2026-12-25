@@ -89,7 +89,7 @@ internal sealed partial class VideoSendHalf : IEncodedVideoFrameSink
         MaxBitrate = maximum,
     });
 
-    private Outcome Encode(in VideoFrame source, bool first, TimeSpan capture, RtpSenderAllocation allocation, long now)
+    private Outcome Encode(in VideoFrame source, bool first, long rtp, RtpSenderAllocation allocation, long now)
     {
         RtpEncodingParameters encoding = sender.CurrentEncoding;
         VideoEncoderLimits limits = map.PeerLimits;
@@ -218,7 +218,7 @@ internal sealed partial class VideoSendHalf : IEncodedVideoFrameSink
         uint timestamp;
         lock (gate)
         {
-            timestamp = first || !clock.HasSent ? clock.Assign(capture, now) : clock.AssignRepeat(now);
+            timestamp = first || !clock.HasSent ? clock.Assign(rtp) : clock.AssignRepeat();
         }
 
         double planned = Math.Min(measured, target);

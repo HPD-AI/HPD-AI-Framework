@@ -224,6 +224,30 @@ internal sealed class PipelineKit : IDisposable
 
     public ManualTimeProvider Time { get; }
 
+    /// <summary>Gets the call's inbound timeline, for a kit made with one; the call connected when the kit was made.</summary>
+    public RtpCaptureTimeline? Timeline { get; private set; }
+
+    /// <summary>A sender report of the peer arrives now, with its CNAME (RFC 3550 sections 6.4.1 and 6.5.1).</summary>
+    public void SenderReport(double senderSeconds, uint rtpTimestamp, uint ssrc = Maps.Ssrc)
+    {
+        byte[] compound = new byte[44];
+        compound[0] = 0x80;
+        compound[1] = 200;
+        BinaryPrimitives.WriteUInt16BigEndian(compound.AsSpan(2), 6);
+        BinaryPrimitives.WriteUInt32BigEndian(compound.AsSpan(4), ssrc);
+        BinaryPrimitives.WriteUInt64BigEndian(compound.AsSpan(8), (ulong)(senderSeconds * 4_294_967_296d));
+        BinaryPrimitives.WriteUInt32BigEndian(compound.AsSpan(16), rtpTimestamp);
+        compound[28] = 0x81;
+        compound[29] = 202;
+        BinaryPrimitives.WriteUInt16BigEndian(compound.AsSpan(30), 3);
+        BinaryPrimitives.WriteUInt32BigEndian(compound.AsSpan(32), ssrc);
+        compound[36] = 1;
+        compound[37] = 4;
+        "peer"u8.CopyTo(compound.AsSpan(38));
+        Transport.ProcessDatagram(compound, compound.Length, null);
+        DrainRtcp();
+    }
+
     public RtpTransport Transport { get; }
 
     public RtpReceiver Receiver { get; }
@@ -254,7 +278,8 @@ internal sealed class PipelineKit : IDisposable
         VideoPlayout? playout = null,
         double roundTrip = 0,
         Action<PipelineKit>? configure = null,
-        Func<double>? random = null)
+        Func<double>? random = null,
+        bool timeline = false)
     {
         var time = new ManualTimeProvider(new DateTimeOffset(2026, 12, 19, 12, 0, 0, TimeSpan.Zero));
         RtpVideoMediaMap map = Maps.Create(codecs ?? [Maps.Vp8()]);
@@ -278,8 +303,11 @@ internal sealed class PipelineKit : IDisposable
         });
         var kit = new PipelineKit(transport, receiver, time) { RoundTrip = TimeSpan.FromMilliseconds(roundTrip) };
         configure?.Invoke(kit);
+        kit.Timeline = timeline ? new RtpCaptureTimeline(time) : null;
+        kit.Timeline?.Connected();
         kit.Pipeline = VideoPipeline.Start(new VideoPipelineOptions
         {
+            CaptureTimeline = kit.Timeline,
             Receiver = receiver,
             MediaMap = map,
             Codecs = kit.Codecs,

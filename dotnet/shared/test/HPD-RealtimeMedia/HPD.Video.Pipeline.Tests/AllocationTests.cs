@@ -8,10 +8,13 @@ namespace HPD.Video.Pipeline.Tests;
 [Collection(nameof(AllocationCollection))]
 public sealed class AllocationTests
 {
-    [ReleaseOnlyFact]
-    public void TheSteadyReceiveHalfAllocatesNothing()
+    // The second row maps every frame onto a call's timeline (design section 5.3).
+    [ReleaseOnlyTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void TheSteadyReceiveHalfAllocatesNothing(bool timeline)
     {
-        using PipelineKit kit = PipelineKit.Create(roundTrip: 40);
+        using PipelineKit kit = PipelineKit.Create(roundTrip: 40, timeline: timeline);
         kit.Sink.Records = false;
         byte[] keyFrame = Vp8Peer.Payload(1, true, TestCodec.Vp8(1, [], true, 1100));
         byte[] delta = Vp8Peer.Payload(1, true, TestCodec.Vp8(2, [], false, 1100));
@@ -33,6 +36,11 @@ public sealed class AllocationTests
                     // The 15-bit PictureID of the descriptor.
                     BinaryPrimitives.WriteUInt16BigEndian(payload.AsSpan(2), (ushort)(0x8000 | (frame + 1)));
                     kit.Deliver((frame * Vp8Peer.Interval) + (i * 0.1), sequence++, (uint)frame * 3000, i == size - 1, payload);
+                }
+
+                if (timeline && frame == 0)
+                {
+                    kit.SenderReport(500, 0);
                 }
             }
         }

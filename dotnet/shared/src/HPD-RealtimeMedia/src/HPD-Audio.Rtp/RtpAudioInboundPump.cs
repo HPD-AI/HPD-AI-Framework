@@ -140,7 +140,12 @@ internal sealed class RtpAudioInboundPump
     /// Decodes one accepted clear-text packet into the sink at once (no jitter buffer), its duration taken from
     /// the timestamp delta to the previous packet or its payload type's packet time.
     /// </summary>
-    internal RtpAudioInboundStatus DecodeAccepted(in RtpHeader header, ReadOnlySpan<byte> payload, in RtpAudioFormatBinding binding)
+    internal RtpAudioInboundStatus DecodeAccepted(
+        in RtpHeader header,
+        ReadOnlySpan<byte> payload,
+        in RtpAudioFormatBinding binding,
+        TimeSpan? captureTime = null,
+        AudioFrameFlags flags = AudioFrameFlags.None)
     {
         if (formatMap.Version != formatMapVersion)
         {
@@ -154,7 +159,7 @@ internal sealed class RtpAudioInboundPump
             return RtpAudioInboundStatus.InvalidRtpPacket;
         }
 
-        RtpAudioInboundStatus status = DecodeCore(DecodeMode.Primary, payload, binding.EncodedFormat, duration, header.Timestamp, header.SequenceNumber, sink);
+        RtpAudioInboundStatus status = DecodeFlagged(DecodeMode.Primary, payload, binding.EncodedFormat, duration, header.Timestamp, header.SequenceNumber, flags, captureTime);
         if (status != RtpAudioInboundStatus.Success)
         {
             return status;
@@ -231,8 +236,9 @@ internal sealed class RtpAudioInboundPump
         in RtpHeader header,
         in RtpAudioFormatBinding binding,
         TimeSpan duration,
-        AudioFrameFlags flags = AudioFrameFlags.None) =>
-        DecodeFlagged(DecodeMode.Primary, payload, binding.EncodedFormat, duration, header.Timestamp, header.SequenceNumber, flags);
+        AudioFrameFlags flags = AudioFrameFlags.None,
+        TimeSpan? captureTime = null) =>
+        DecodeFlagged(DecodeMode.Primary, payload, binding.EncodedFormat, duration, header.Timestamp, header.SequenceNumber, flags, captureTime);
 
     /// <summary>
     /// Decodes one payload into a sink that keeps nothing, so a stateful decoder stays in step with a
@@ -252,7 +258,8 @@ internal sealed class RtpAudioInboundPump
         TimeSpan duration,
         ReadOnlySpan<byte> nextPayload,
         AudioFrameFlags flags,
-        out bool recoveredFromFec)
+        out bool recoveredFromFec,
+        TimeSpan? captureTime = null)
     {
         recoveredFromFec = false;
         AudioDecoderCapabilities capabilities = decoder.Capabilities;
@@ -260,7 +267,7 @@ internal sealed class RtpAudioInboundPump
             (capabilities & AudioDecoderCapabilities.ForwardErrorCorrection) != 0 &&
             IsInBandFecNegotiated(binding.EncodedFormat))
         {
-            RtpAudioInboundStatus fec = DecodeFlagged(DecodeMode.RecoverPreviousFromFec, nextPayload, binding.EncodedFormat, duration, null, null, flags);
+            RtpAudioInboundStatus fec = DecodeFlagged(DecodeMode.RecoverPreviousFromFec, nextPayload, binding.EncodedFormat, duration, null, null, flags, captureTime);
             if (fec == RtpAudioInboundStatus.Success)
             {
                 recoveredFromFec = true;
@@ -275,10 +282,10 @@ internal sealed class RtpAudioInboundPump
 
         if ((capabilities & AudioDecoderCapabilities.ConcealLoss) != 0)
         {
-            return DecodeFlagged(DecodeMode.ConcealLoss, ReadOnlySpan<byte>.Empty, binding.EncodedFormat, duration, null, null, flags);
+            return DecodeFlagged(DecodeMode.ConcealLoss, ReadOnlySpan<byte>.Empty, binding.EncodedFormat, duration, null, null, flags, captureTime);
         }
 
-        return WriteSilence(duration, flags);
+        return WriteSilence(duration, flags, captureTime);
     }
 
     /// <summary>
@@ -286,18 +293,18 @@ internal sealed class RtpAudioInboundPump
     /// one (it fades to silence, so a real pause still ends silent while a packet held up mid-speech
     /// does not click), else silence.
     /// </summary>
-    internal RtpAudioInboundStatus PlayGap(in RtpAudioFormatBinding binding, TimeSpan duration, AudioFrameFlags flags)
+    internal RtpAudioInboundStatus PlayGap(in RtpAudioFormatBinding binding, TimeSpan duration, AudioFrameFlags flags, TimeSpan? captureTime = null)
     {
         if ((decoder.Capabilities & AudioDecoderCapabilities.ConcealLoss) != 0)
         {
-            return DecodeFlagged(DecodeMode.ConcealLoss, ReadOnlySpan<byte>.Empty, binding.EncodedFormat, duration, null, null, flags);
+            return DecodeFlagged(DecodeMode.ConcealLoss, ReadOnlySpan<byte>.Empty, binding.EncodedFormat, duration, null, null, flags, captureTime);
         }
 
-        return WriteSilence(duration, flags);
+        return WriteSilence(duration, flags, captureTime);
     }
 
     /// <summary>Writes <paramref name="duration"/> of digital silence in the decoder's output format.</summary>
-    internal RtpAudioInboundStatus WriteSilence(TimeSpan duration, AudioFrameFlags flags = AudioFrameFlags.None)
+    internal RtpAudioInboundStatus WriteSilence(TimeSpan duration, AudioFrameFlags flags = AudioFrameFlags.None, TimeSpan? captureTime = null)
     {
         AudioFormat format = decoder.OutputFormat;
         int samples = (int)Math.Round(duration.TotalSeconds * format.SampleRate);
@@ -312,7 +319,7 @@ internal sealed class RtpAudioInboundPump
             silence = new byte[bytes];
         }
 
-        var frame = new AudioFrameView(silence.AsSpan(0, bytes), format, samples, flags: flags);
+        var frame = new AudioFrameView(silence.AsSpan(0, bytes), format, samples, captureTime: captureTime, flags: flags);
         return sink.TryWrite(frame) ? RtpAudioInboundStatus.Success : RtpAudioInboundStatus.SinkBackpressure;
     }
 
@@ -323,14 +330,16 @@ internal sealed class RtpAudioInboundPump
         TimeSpan duration,
         uint? timestamp,
         ushort? sequenceNumber,
-        AudioFrameFlags flags)
+        AudioFrameFlags flags,
+        TimeSpan? captureTime)
     {
-        if (flags == AudioFrameFlags.None)
+        if (flags == AudioFrameFlags.None && captureTime is null)
         {
             return DecodeCore(mode, payload, format, duration, timestamp, sequenceNumber, sink);
         }
 
         flaggingSink.Flags = flags;
+        flaggingSink.CaptureTime = captureTime;
         try
         {
             return DecodeCore(mode, payload, format, duration, timestamp, sequenceNumber, flaggingSink);
@@ -338,6 +347,7 @@ internal sealed class RtpAudioInboundPump
         finally
         {
             flaggingSink.Flags = AudioFrameFlags.None;
+            flaggingSink.CaptureTime = null;
         }
     }
 
@@ -413,21 +423,34 @@ internal sealed class RtpAudioInboundPump
             outputFormat.ChannelCount == encodedFormat.ChannelCount;
     }
 
-    /// <summary>Adds frame flags, such as a discontinuity, to every frame it forwards.</summary>
+    /// <summary>
+    /// Adds frame flags, such as a discontinuity, and the capture time to every frame it forwards. A payload decoded into several
+    /// frames gives each the time of its own first sample.
+    /// </summary>
     private sealed class FlaggingSink(IAudioFrameViewSink inner) : IAudioFrameViewSink
     {
         public AudioFrameFlags Flags { get; set; }
 
-        public bool TryWrite(in AudioFrameView frame) =>
-            inner.TryWrite(new AudioFrameView(
+        public TimeSpan? CaptureTime { get; set; }
+
+        public bool TryWrite(in AudioFrameView frame)
+        {
+            TimeSpan? captureTime = CaptureTime ?? frame.CaptureTime;
+            if (CaptureTime is { } first)
+            {
+                CaptureTime = first + frame.Duration;
+            }
+
+            return inner.TryWrite(new AudioFrameView(
                 frame.Data,
                 frame.Format,
                 frame.SamplesPerChannel,
                 frame.SequenceNumber,
-                frame.CaptureTime,
+                captureTime,
                 frame.ObservedAt,
                 frame.RecoveryKind,
                 frame.Flags | Flags));
+        }
     }
 
     /// <summary>Accepts and drops every frame.</summary>

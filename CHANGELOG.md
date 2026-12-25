@@ -11,6 +11,11 @@ All notable changes to the HPD AI Framework are documented in this file.
 
 ### Breaking changes
 
+- **`IRtpSenderClock.TryGetRtpTimestamp` takes a `TimeProvider` timestamp**, not a `DateTimeOffset`; only the RTCP scheduler turns it into NTP time, from one anchor. Sender clocks read `RtpSender.TimeProvider`.
+- **A received video frame's `CaptureTime`** is no longer time since the stream started: it is time since the call connected, by the sender's clock, with `VideoPipelineOptions.CaptureTimeline`, and null without it. Audio frames have it with `AudioPipelineOptions.CaptureTimeline`.
+- **Sent video timestamps** keep the spacing of the source's `CaptureTime` near the sender report line; a capture time that does not rise no longer drops the frame, and `VideoSendStatistics.FramesSkippedTimestamp` is gone.
+- **The bitrate allocator, below the minimums**, serves every sender of a higher `RtpPriority`, running or paused, before any of a lower one.
+- **`AudioPipeline.InboundAudio` and `OutboundAudio`** appear with the first media map that receives or sends, so a pipeline can widen; `UpdateMediaMap` accepts a map that opens a direction when the pipeline was given its sender and receivers.
 - **`RtpSender.SendAsync` is `Send`.** It never waits and returns `RtpSendResult.Queued` or `Suppressed`; `CanSend` says which to expect.
 - **Packets are numbered when they leave the pacer**, not when they are queued, and `RtpSenderStatistics.PacketCount` counts what left.
 - **`ReceiveCapacity` is `AudioReceiveCapacity` (256) and `VideoReceiveCapacity` (2048)** on `RtpTransportOptions` and `WebRtcTransportOptions`.
@@ -25,6 +30,8 @@ All notable changes to the HPD AI Framework are documented in this file.
 
 ### Fixes
 
+- **Lip sync.** Sender reports no longer step with the host's wall clock, the video's report line no longer moves, and a pause in unscheduled audio is carried in its RTP timestamp.
+- **Audio lost its `CaptureTime`** when the pipeline, the call or a regrouping resampler copied it.
 - **A stream could stay silent** when its first sequence number was near 65,535 and its first packets were lost: the peer could then never decrypt it. Streams now start in the lower half.
 - **A key frame request named the RTX stream too**, which could delay the real one.
 - **A call that was closed the moment it failed** could report `InvalidState` from `WaitForConnectedAsync` instead of why it failed.

@@ -48,9 +48,6 @@ public sealed record VideoSendStatistics
     /// <summary>Gets the frames skipped to hold the frame rate.</summary>
     public long FramesSkippedFrameRate { get; internal set; }
 
-    /// <summary>Gets the frames dropped because their capture time was not later than the last one's.</summary>
-    public long FramesSkippedTimestamp { get; internal set; }
-
     /// <summary>
     /// Gets the frames the encoder did not produce: it dropped them to hold its rate, it failed, or the frame is too small to
     /// encode.

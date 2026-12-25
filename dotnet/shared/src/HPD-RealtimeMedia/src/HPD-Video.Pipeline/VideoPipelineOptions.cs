@@ -80,6 +80,13 @@ public sealed class VideoPipelineOptions
     /// <summary>Gets when received frames are delivered. The default is <see cref="VideoPlayout.Immediate"/>.</summary>
     public VideoPlayout Playout { get; init; } = VideoPlayout.Immediate;
 
+    /// <summary>
+    /// Gets the timeline of what the call receives, or null for none. It is one object for every audio and video pipeline of one
+    /// call. With it, a received frame's <see cref="VideoFrame.CaptureTime"/> is when it was captured, as time since the call
+    /// connected, null until a sender report of its stream arrived; without it, it is null.
+    /// </summary>
+    public RtpCaptureTimeline? CaptureTimeline { get; init; }
+
     /// <summary>Gets the clock of the pipeline. The default is <see cref="TimeProvider.System"/>.</summary>
     public TimeProvider TimeProvider { get; init; } = TimeProvider.System;
 

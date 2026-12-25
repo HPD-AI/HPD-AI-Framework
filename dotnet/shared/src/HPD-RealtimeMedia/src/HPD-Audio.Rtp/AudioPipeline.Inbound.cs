@@ -61,7 +61,7 @@ public sealed partial class AudioPipeline
                         return;
                     }
 
-                    HandlePacketLocked(packet);
+                    HandlePacketLocked(receiver, packet);
                 }
             }
         }
@@ -71,7 +71,7 @@ public sealed partial class AudioPipeline
     /// Handles one inbound RTP packet the transport authenticated, counted for the reception reports, and routed to a receiver:
     /// classified by payload type and routed to the decoder, the event receiver, or the comfort-noise generator.
     /// </summary>
-    private void HandlePacketLocked(in RtpIncomingPacket packet)
+    private void HandlePacketLocked(RtpReceiver receiver, in RtpIncomingPacket packet)
     {
         RtpHeader header = packet.Header;
         if (packet.IsSkipped)
@@ -110,6 +110,7 @@ public sealed partial class AudioPipeline
         switch (kind)
         {
             case RtpPayloadKind.Audio:
+                ObserveCaptureLocked(receiver, stream, map, header);
                 HandleAudioLocked(stream, map, header, payload);
                 break;
             case RtpPayloadKind.TelephoneEvent:
@@ -144,6 +145,7 @@ public sealed partial class AudioPipeline
             }
             else if (inserted == RtpJitterBufferInsertResult.Resynchronized)
             {
+                stream.Capture?.Restart();
                 ReportResyncLocked(buffer);
             }
 
@@ -158,7 +160,8 @@ public sealed partial class AudioPipeline
             stream.Active = entry;
         }
 
-        if (entry.Pump.DecodeAccepted(header, payload, binding) == RtpAudioInboundStatus.Success)
+        TimeSpan? captureTime = CaptureTimeLocked(stream, header.Timestamp, ClockRate(binding), out AudioFrameFlags flags);
+        if (entry.Pump.DecodeAccepted(header, payload, binding, captureTime, flags) == RtpAudioInboundStatus.Success)
         {
             Interlocked.Increment(ref receivedRtpPackets);
         }
@@ -211,6 +214,25 @@ public sealed partial class AudioPipeline
         }
 
         MarkSkippedLocked(header);
+    }
+
+    /// <summary>Hands the call's timeline the latest sender report of the stream (design V-S5 section 5.3).</summary>
+    private void ObserveCaptureLocked(RtpReceiver receiver, InboundSource stream, RtpAudioMediaMap map, in RtpHeader header)
+    {
+        if (options.CaptureTimeline is { } timeline &&
+            map.ReceiveFormats.TryGetFormat(header.PayloadType, out RtpAudioFormatBinding binding) &&
+            receiver.TryGetRemoteSenderReport(header.Ssrc, out RtpRemoteSenderReport report))
+        {
+            (stream.Capture ??= timeline.CreateStream()).Observe(report, ClockRate(binding));
+        }
+    }
+
+    private static TimeSpan? CaptureTimeLocked(InboundSource stream, uint timestamp, int clockRate, out AudioFrameFlags flags)
+    {
+        bool moved = false;
+        TimeSpan? captureTime = stream.Capture?.Map(timestamp, clockRate, out moved);
+        flags = moved ? AudioFrameFlags.Discontinuity : AudioFrameFlags.None;
+        return captureTime;
     }
 
     /// <summary>Tells the jitter buffer that a sequence number carried no audio, so playout steps over it without a loss.</summary>
@@ -324,9 +346,20 @@ public sealed partial class AudioPipeline
         }
     }
 
-    /// <summary>Applies a renegotiated receive map: decoders of codecs it keeps carry on; a dropped codec restarts the stream.</summary>
+    /// <summary>
+    /// Applies a renegotiated receive map: the first that receives makes the receiving half; one that stops receiving ends the
+    /// stream being played; else decoders of codecs it keeps carry on, and a dropped codec restarts the stream.
+    /// </summary>
     private void ApplyReceiveMapLocked(RtpAudioMediaMap map)
     {
+        if (!map.CanReceive)
+        {
+            // Nothing is played from a stream that stopped: its open event is reported, and it starts afresh when it returns.
+            SwitchCurrentSourceLocked(null);
+            return;
+        }
+
+        StartReceivingLocked();
         bool activeKept = true;
         foreach (InboundSource? stream in sources)
         {
@@ -513,8 +546,9 @@ public sealed partial class AudioPipeline
                     stream.ComfortNoise?.Reset();
                 }
 
-                AudioFrameFlags packetFlags = TakeFlags(item.IsDiscontinuity);
-                if (entry.Pump.Decode(item.Payload, item.Header, binding, duration, packetFlags) != RtpAudioInboundStatus.Success)
+                TimeSpan? packetTime = CaptureTimeLocked(stream, item.Header.Timestamp, ClockRate(binding), out AudioFrameFlags jumped);
+                AudioFrameFlags packetFlags = TakeFlags(item.IsDiscontinuity) | jumped;
+                if (entry.Pump.Decode(item.Payload, item.Header, binding, duration, packetFlags, packetTime) != RtpAudioInboundStatus.Success)
                 {
                     Interlocked.Increment(ref droppedRtpPackets);
                 }
@@ -522,10 +556,12 @@ public sealed partial class AudioPipeline
                 continue;
             }
 
-            AudioFrameFlags flags = TakeFlags(item.IsDiscontinuity);
+            // A step without a packet has the playout timestamp of the step: it is the time of the audio that stands in for it.
+            TimeSpan? stepTime = CaptureTimeLocked(stream, item.Header.Timestamp, buffer.ClockRate, out AudioFrameFlags moved);
+            AudioFrameFlags flags = TakeFlags(item.IsDiscontinuity) | moved;
             if (item.Kind == RtpPlayoutKind.Silence && stream.ComfortNoiseActive && stream.ComfortNoise is { } noise)
             {
-                RenderComfortNoiseLocked(noise, duration, flags);
+                RenderComfortNoiseLocked(noise, duration, flags, stepTime);
                 continue;
             }
 
@@ -537,14 +573,14 @@ public sealed partial class AudioPipeline
 
             if (item.Kind == RtpPlayoutKind.Loss)
             {
-                if (last.Pump.Conceal(gapBinding, duration, item.NextPayload, flags, out bool recovered) == RtpAudioInboundStatus.Success && recovered)
+                if (last.Pump.Conceal(gapBinding, duration, item.NextPayload, flags, out bool recovered, stepTime) == RtpAudioInboundStatus.Success && recovered)
                 {
                     buffer.ReportFecRecovered();
                 }
             }
             else
             {
-                _ = last.Pump.PlayGap(gapBinding, duration, flags);
+                _ = last.Pump.PlayGap(gapBinding, duration, flags, stepTime);
             }
         }
 
@@ -559,7 +595,7 @@ public sealed partial class AudioPipeline
     }
 
     /// <summary>Writes <paramref name="duration"/> of comfort noise in the decoded format (RFC 3389, during a transmission gap).</summary>
-    private void RenderComfortNoiseLocked(ComfortNoiseGenerator noise, TimeSpan duration, AudioFrameFlags flags)
+    private void RenderComfortNoiseLocked(ComfortNoiseGenerator noise, TimeSpan duration, AudioFrameFlags flags, TimeSpan? captureTime)
     {
         int samples = (int)Math.Round(duration.TotalSeconds * inboundFormat.SampleRate);
         if (samples <= 0)
@@ -581,7 +617,7 @@ public sealed partial class AudioPipeline
             BinaryPrimitives.ReverseEndianness(pcm, pcm);
         }
 
-        if (!inboundSink!.TryWrite(new AudioFrameView(data, inboundFormat, samples, flags: flags)))
+        if (!inboundSink!.TryWrite(new AudioFrameView(data, inboundFormat, samples, captureTime: captureTime, flags: flags)))
         {
             Interlocked.Increment(ref droppedRtpPackets);
         }
@@ -609,6 +645,9 @@ public sealed partial class AudioPipeline
     private sealed class InboundSource : IDisposable
     {
         public uint Ssrc { get; set; }
+
+        /// <summary>Gets or sets the stream's place on the call's timeline, once a sender report arrived.</summary>
+        public RtpCaptureStream? Capture { get; set; }
 
         public RtpTelephoneEventReceiver? Events { get; set; }
 

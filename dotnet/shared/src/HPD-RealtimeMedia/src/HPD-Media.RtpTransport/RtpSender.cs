@@ -152,6 +152,11 @@ public sealed class RtpSender
     public RtpMediaKind Kind { get; }
 
     /// <summary>
+    /// Gets the clock of the sender's transport. The instants <see cref="IRtpSenderClock"/> is asked about are its timestamps.
+    /// </summary>
+    public TimeProvider TimeProvider => transport.Time;
+
+    /// <summary>
     /// Gets what the bitrate allocator gave the sender last (design section 4.7), or null before the transport made its first allocation. The share
     /// is a rate for each encoding, or a pause; the sender's owner follows it (<see cref="IRtpSenderObserver.BitrateAllocated"/>).
     /// </summary>
@@ -972,13 +977,12 @@ public sealed class RtpSender
         }
     }
 
-    /// <summary>Gets what a sender report needs: the packet and octet counts, and the RTP timestamp that corresponds to <paramref name="now"/>.</summary>
+    /// <summary>Gets what a sender report needs: the packet and octet counts, and the RTP timestamp that corresponds to <paramref name="nowTicks"/>.</summary>
     /// <param name="nowTicks">The time, in <see cref="TimeProvider"/> timestamp ticks.</param>
-    /// <param name="now">The wall-clock time of the report.</param>
     /// <param name="sentSinceTicks">The time after which a packet counts as recent sending (RFC 3550 section 6.3.8).</param>
     /// <param name="info">The report's sender information.</param>
     /// <returns>False when the sender has sent nothing recently, so it reports as a receiver.</returns>
-    internal bool TryGetSenderReport(long nowTicks, DateTimeOffset now, long sentSinceTicks, out SenderReportInfo info)
+    internal bool TryGetSenderReport(long nowTicks, long sentSinceTicks, out SenderReportInfo info)
     {
         info = default;
         IRtpSenderClock? timeline = Volatile.Read(ref clock);
@@ -1004,7 +1008,7 @@ public sealed class RtpSender
         // The clock is the audio timeline's, which takes its own lock while it sends through this sender: it is asked outside
         // the sender's lock so the two never wait for each other.
         uint rtp;
-        if (timeline is null || !timeline.TryGetRtpTimestamp(now, out rtp))
+        if (timeline is null || !timeline.TryGetRtpTimestamp(nowTicks, out rtp))
         {
             // RFC 3550 section 6.4.1: the RTP timestamp corresponds to the NTP time of the report; extrapolate from the last packet.
             double elapsed = transport.ElapsedSeconds(lastSent, nowTicks);
@@ -1017,9 +1021,9 @@ public sealed class RtpSender
 
     /// <summary>
     /// Gets what a sender report of the RTX stream needs (RFC 4588 section 6.1: the RTX stream is an independent sender in the same session): its packet
-    /// and octet counts, and the RTP timestamp that corresponds to <paramref name="now"/> on the media's timeline, which the RTX timestamps follow.
+    /// and octet counts, and the RTP timestamp that corresponds to <paramref name="nowTicks"/> on the media's timeline, which the RTX timestamps follow.
     /// </summary>
-    internal bool TryGetRtxSenderReport(long nowTicks, DateTimeOffset now, long sentSinceTicks, out SenderReportInfo info)
+    internal bool TryGetRtxSenderReport(long nowTicks, long sentSinceTicks, out SenderReportInfo info)
     {
         info = default;
         IRtpSenderClock? timeline = Volatile.Read(ref clock);
@@ -1045,7 +1049,7 @@ public sealed class RtpSender
         }
 
         uint rtp;
-        if (timeline is null || !timeline.TryGetRtpTimestamp(now, out rtp))
+        if (timeline is null || !timeline.TryGetRtpTimestamp(nowTicks, out rtp))
         {
             double elapsed = transport.ElapsedSeconds(lastSent, nowTicks);
             rtp = unchecked(lastRtp + (uint)(long)(elapsed * clockRate));

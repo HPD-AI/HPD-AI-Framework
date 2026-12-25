@@ -1,7 +1,6 @@
 #nullable enable
 
 using System.Buffers.Binary;
-using System.Diagnostics;
 using System.Threading.Tasks.Sources;
 using HPD.Calls;
 using HPD.Audio.Codecs;
@@ -20,8 +19,6 @@ public sealed partial class AudioPipeline
     private sealed partial class OutboundAudioSink
     {
         private static readonly TimeSpan IdleTickerPeriod = TimeSpan.FromMilliseconds(100);
-        private static readonly long ComfortNoiseRefreshTicks = StopwatchTicks(TimeSpan.FromSeconds(1));
-        private static readonly long LevelWindowTicks = StopwatchTicks(TimeSpan.FromSeconds(1));
         private static readonly TimeSpan MinInBandGap = TimeSpan.FromMilliseconds(40);
 
         private readonly RtpDtmfOptions dtmf;
@@ -121,7 +118,7 @@ public sealed partial class AudioPipeline
                     EnqueueToneLocked(request);
                 }
 
-                long now = Stopwatch.GetTimestamp();
+                long now = time.GetTimestamp();
                 if (paced)
                 {
                     SendDueLocked(now, inline: false);
@@ -130,7 +127,7 @@ public sealed partial class AudioPipeline
                 {
                     EnsureTickerLocked();
                     ServiceUnpacedLocked(now);
-                    SetTickerPeriodLocked(NextTickLocked(Stopwatch.GetTimestamp(), PacerPeriod));
+                    SetTickerPeriodLocked(NextTickLocked(time.GetTimestamp(), PacerPeriod));
                 }
 
                 return done;
@@ -202,12 +199,12 @@ public sealed partial class AudioPipeline
             bool progressed = false;
             while (eventStarted)
             {
-                if (now < eventNextDue - DueToleranceTicks)
+                if (now < eventNextDue - dueToleranceTicks)
                 {
                     break;
                 }
 
-                if (now - eventNextDue > CatchUpTicks)
+                if (now - eventNextDue > catchUpTicks)
                 {
                     eventNextDue = now;
                 }
@@ -230,7 +227,7 @@ public sealed partial class AudioPipeline
             bool audioIdle;
             if (paced)
             {
-                audioIdle = !hasSent || idle || (queueCount == 0 && now - nextDue > IdleTicks);
+                audioIdle = !hasSent || idle || (queueCount == 0 && now - nextDue > idleTicks);
                 if (audioIdle && hasSent)
                 {
                     jump = UnitsSince(nextDue, now);
@@ -238,7 +235,7 @@ public sealed partial class AudioPipeline
             }
             else
             {
-                audioIdle = !unpacedHasSent || now - unpacedNextDue > IdleTicks;
+                audioIdle = !unpacedHasSent || now - unpacedNextDue > idleTicks;
                 if (audioIdle && unpacedHasSent)
                 {
                     jump = UnitsSince(unpacedNextDue, now);
@@ -268,7 +265,7 @@ public sealed partial class AudioPipeline
             if (eventSuppress)
             {
                 pump.NextTimestamp = eventStartTimestamp;
-                eventNextDue = paced && !audioIdle ? Math.Max(nextDue, now - CatchUpTicks) : now;
+                eventNextDue = paced && !audioIdle ? Math.Max(nextDue, now - catchUpTicks) : now;
                 if (paced)
                 {
                     hasSent = true;
@@ -438,7 +435,7 @@ public sealed partial class AudioPipeline
             if (ended == DtmfPath.Rfc4733)
             {
                 // The next digit follows after the gap (in-band tones carry their gap in the generator).
-                gapUntil = eventNextDue - slotTicks + StopwatchTicks(dtmf.InterDigitGap);
+                gapUntil = eventNextDue - slotTicks + Ticks(dtmf.InterDigitGap);
                 if (pendingDigit is { Path: DtmfPath.Rfc4733, Begun: true } finished)
                 {
                     // The call returns after the last end packet.
@@ -505,7 +502,7 @@ public sealed partial class AudioPipeline
                     }
                 }
             }
-            else if (idleFill == RtpIdleFill.ComfortNoise && (!unpacedHasSent || now - unpacedNextDue > IdleTicks))
+            else if (idleFill == RtpIdleFill.ComfortNoise && (!unpacedHasSent || now - unpacedNextDue > idleTicks))
             {
                 _ = SendComfortNoiseIfDueLocked(now, ref unpacedNextDue, ref unpacedHasSent);
             }
@@ -541,7 +538,7 @@ public sealed partial class AudioPipeline
             _ = pump.WriteEventPacket(payloadType, payload[..length], timestamp, marker: false, timestamp);
 
             lastSentTimestamp = now;
-            nextComfortNoise = comfortNoiseActive && now - nextComfortNoise < CatchUpTicks ? nextComfortNoise + ComfortNoiseRefreshTicks : now + ComfortNoiseRefreshTicks;
+            nextComfortNoise = comfortNoiseActive && now - nextComfortNoise < catchUpTicks ? nextComfortNoise + comfortNoiseRefreshTicks : now + comfortNoiseRefreshTicks;
             comfortNoiseActive = true;
             return true;
         }
@@ -554,8 +551,8 @@ public sealed partial class AudioPipeline
                 return;
             }
 
-            long now = Stopwatch.GetTimestamp();
-            if (now - levelWindowStart > LevelWindowTicks)
+            long now = time.GetTimestamp();
+            if (now - levelWindowStart > levelWindowTicks)
             {
                 previousQuietestRms = quietestRms;
                 quietestRms = double.MaxValue;
@@ -598,8 +595,7 @@ public sealed partial class AudioPipeline
             }
 
             tickerPeriod = PacerPeriod;
-            ticker = new PeriodicTimer(PacerPeriod);
-            tickerLoop = TickerLoopAsync(ticker);
+            ticker = time.CreateTimer(static state => ((OutboundAudioSink)state!).OnTick(), this, PacerPeriod, PacerPeriod);
         }
 
         private void SetTickerPeriodLocked(TimeSpan period)
@@ -607,14 +603,13 @@ public sealed partial class AudioPipeline
             if (ticker is not null && period != tickerPeriod)
             {
                 tickerPeriod = period;
-                ticker.Period = period;
+                ticker.Change(period, period);
             }
         }
 
-        private async Task TickerLoopAsync(PeriodicTimer timer)
+        private void OnTick()
         {
-            // No token: disposing the timer ends the wait, which keeps the wait allocation-free.
-            while (await timer.WaitForNextTickAsync().ConfigureAwait(false))
+            try
             {
                 lock (gate)
                 {
@@ -623,11 +618,15 @@ public sealed partial class AudioPipeline
                         return;
                     }
 
-                    long now = Stopwatch.GetTimestamp();
+                    long now = time.GetTimestamp();
                     ServiceUnpacedLocked(now);
                     bool busy = eventStarted || pendingDigit is not null || (IdleFillActiveLocked() && sending) || playbackActive;
-                    SetTickerPeriodLocked(NextTickLocked(Stopwatch.GetTimestamp(), busy ? PacerPeriod : IdleTickerPeriod));
+                    SetTickerPeriodLocked(NextTickLocked(time.GetTimestamp(), busy ? PacerPeriod : IdleTickerPeriod));
                 }
+            }
+            catch (Exception exception)
+            {
+                PacingFailed(exception);
             }
         }
 

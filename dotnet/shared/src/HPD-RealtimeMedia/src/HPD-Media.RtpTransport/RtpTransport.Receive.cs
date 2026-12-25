@@ -529,8 +529,17 @@ public sealed partial class RtpTransport
                     if (RtcpPacketReader.TryParseSenderReport(packet, rtcpBlocks, out RtcpSenderReport sr) == RtcpPacketStatus.Success)
                     {
                         scheduler.OnSenderReport(sr);
-                        demultiplexer.FindRemote(sr.SenderSsrc)?.OnSenderReport(new RtpRemoteSenderReport(
-                            sr.SenderSsrc, sr.NtpTimestamp, sr.RtpTimestamp, sr.SenderPacketCount, sr.SenderOctetCount, time.GetUtcNow()));
+                        if (demultiplexer.FindRemote(sr.SenderSsrc) is { } reported)
+                        {
+                            // The compound's SDES follows its sender report: the name is noted first, so the two are seen together.
+                            NoteCompoundCnameLocked(compound, sr.SenderSsrc);
+                            reported.OnSenderReport(new RtpRemoteSenderReport(
+                                sr.SenderSsrc, sr.NtpTimestamp, sr.RtpTimestamp, sr.SenderPacketCount, sr.SenderOctetCount, time.GetUtcNow())
+                            {
+                                CanonicalName = cnames.GetValueOrDefault(sr.SenderSsrc),
+                                ArrivalTimestamp = now,
+                            });
+                        }
                         ApplyReportBlocks(sr.Reports.Span, now, fromSenderReport: true);
                     }
 
@@ -561,6 +570,36 @@ public sealed partial class RtpTransport
                 default:
                     Interlocked.Increment(ref unknownRtcp);
                     break;
+            }
+        }
+    }
+
+    private void NoteCompoundCnameLocked(ReadOnlySpan<byte> compound, uint ssrc)
+    {
+        if (RtcpPacketReader.TryReadCompound(compound, out RtcpCompoundPacketEnumerator packets) != RtcpPacketStatus.Success)
+        {
+            return;
+        }
+
+        while (packets.MoveNext())
+        {
+            if ((byte)packets.Current.PacketType != 202)
+            {
+                continue;
+            }
+
+            var chunks = new RtcpSdesChunkEnumerator(packets.Current.Packet);
+            while (chunks.MoveNext())
+            {
+                RtcpSdesChunkView chunk = chunks.Current;
+                RtcpSdesItemEnumerator items = chunk.GetItems();
+                while (chunk.Ssrc == ssrc && items.MoveNext())
+                {
+                    if (items.Current.Type == 1)
+                    {
+                        NoteCnameLocked(ssrc, items.Current.Utf8Value);
+                    }
+                }
             }
         }
     }
