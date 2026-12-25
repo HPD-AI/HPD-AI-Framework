@@ -12,7 +12,7 @@ namespace HPD.Calls.WebRTC;
 /// </summary>
 /// <remarks>
 /// <para>
-/// <b>Event ids.</b> WebRTC owns the event id range 5000-5199, the audio pipeline 5200-5399, and the RTP transport 5800-5899; no other package uses them:
+/// <b>Event ids.</b> WebRTC owns the event id range 5000-5199, the audio pipeline 5200-5399, the RTP transport 5800-5899, and the video pipeline 7200-7299; no other package uses them:
 /// </para>
 /// <list type="table">
 /// <listheader><term>Ids</term><description>Area</description></listheader>
@@ -21,6 +21,7 @@ namespace HPD.Calls.WebRTC;
 /// <item><term>5150-5199</term><description>ICE candidate gathering (<c>HPD.Media.WebRTC.FullIceDatagramPathFactory</c>).</description></item>
 /// <item><term>5200-5399</term><description>Audio pipelines (<c>HPD.Audio.Rtp.AudioPipeline</c>).</description></item>
 /// <item><term>5800-5899</term><description>RTP transports (<c>HPD.Media.RtpTransport.*</c>).</description></item>
+/// <item><term>7200-7299</term><description>Video pipelines (<c>HPD.Video.Pipeline.VideoPipeline</c>).</description></item>
 /// </list>
 /// <para>
 /// <b>Levels.</b> Information reports a call restarted by its client and the endpoint stopping; Warning reports a failed
@@ -121,7 +122,7 @@ internal static partial class WebRtcLog
     public static partial void MediaCongested(ILogger logger, string callId);
 
     [LoggerMessage(EventId = 5059, EventName = "WebRtcIceRestartStarted", Level = LogLevel.Information,
-        Message = "WebRTC call {CallId}: the peer restarted ICE; audio stays on the old path until the new one connects.")]
+        Message = "WebRTC call {CallId}: the peer restarted ICE; media stays on the old path until the new one connects.")]
     public static partial void IceRestartStarted(ILogger logger, string callId);
 
     [LoggerMessage(EventId = 5060, EventName = "WebRtcIceRestartCompleted", Level = LogLevel.Debug,

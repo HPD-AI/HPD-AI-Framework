@@ -5,8 +5,8 @@
     <AssemblyName>HPD.Calls.Rtp</AssemblyName>
     <IsPackable>true</IsPackable>
     <PackageId>HPD-Calls.Rtp</PackageId>
-    <Description>The RTP call base of HPD realtime media: RtpCall holds the RTP transport and audio pipeline of a call, with its codec set (RtpAudioCodec), media options, DTMF, and audio endpoint conversion. WebRTC, SIP, and LiveKit calls build on it.</Description>
-    <PackageTags>hpd;calls;rtp;audio;realtime-media</PackageTags>
+    <Description>The RTP call base of HPD realtime media: RtpCall holds the RTP transport and audio pipeline of a call, with its codec set (RtpAudioCodec), media options, DTMF, audio endpoint conversion, and the joining of a call's video to its video pipelines. WebRTC, SIP, and LiveKit calls build on it.</Description>
+    <PackageTags>hpd;calls;rtp;audio;video;realtime-media</PackageTags>
     <IsAotCompatible>true</IsAotCompatible>
     <EnableTrimAnalyzer>true</EnableTrimAnalyzer>
     <EnableSingleFileAnalyzer>true</EnableSingleFileAnalyzer>
@@ -28,6 +28,9 @@
     <ProjectReference Include="..\HPD-Media.RtpTransport\HPD-Media.RtpTransport.csproj" />
     <ProjectReference Include="..\HPD-Media.Sdp\HPD-Media.Sdp.csproj" />
     <ProjectReference Include="..\HPD-Media.Transport\HPD-Media.Transport.csproj" />
+    <ProjectReference Include="..\HPD-Video.Codecs\HPD-Video.Codecs.csproj" />
+    <ProjectReference Include="..\HPD-Video.Pipeline\HPD-Video.Pipeline.csproj" />
+    <ProjectReference Include="..\HPD-Video.Primitives\HPD-Video.Primitives.csproj" />
   </ItemGroup>
 
   <ItemGroup>

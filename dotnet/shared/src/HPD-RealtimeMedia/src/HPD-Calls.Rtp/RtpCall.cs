@@ -133,7 +133,7 @@ public sealed record RtpAudioCodec
     }
 }
 
-/// <summary>Options every call kind that carries audio over RTP shares.</summary>
+/// <summary>Options every call kind that carries media over RTP shares.</summary>
 public abstract record RtpCallOptions : CallOptions
 {
     /// <summary>Gets the codecs to offer or accept, in preference order. PCMU by default.</summary>
@@ -186,7 +186,7 @@ public abstract record RtpCallOptions : CallOptions
     public AudioResamplerQuality ResamplerQuality { get; init; } = AudioResamplerQuality.Standard;
 }
 
-/// <summary>A call whose audio runs on an <see cref="AudioPipeline"/>.</summary>
+/// <summary>A call whose media runs over RTP: audio on an <see cref="AudioPipeline"/>, and video, when the call kind carries it, on <see cref="RtpVideoChannel"/>s.</summary>
 /// <remarks>
 /// <para>
 /// A call kind passes <see cref="TelephoneEventHandler"/>, <see cref="PipelineInboundAudioSink"/>, and
@@ -224,6 +224,7 @@ public abstract class RtpCall : Call
     private IAudioFrameViewSink? pipelineInboundSink;
     private AudioPipeline? pipeline;
     private RtpTransport? transport;
+    private RtpCaptureTimeline? captureTimeline;
 
     // The pipeline and transport whose counters the statistics read, kept after a detach, and the sums of those replaced:
     // counters never go back during a call.
@@ -263,12 +264,20 @@ public abstract class RtpCall : Call
     /// <summary>Gets the handler for <see cref="RtpTransportOptions.Alert"/>; it calls <see cref="OnTransportAlert"/>.</summary>
     protected Action<RtpTransportAlert> TransportAlertHandler { get; }
 
-    /// <summary>Gets the running audio pipeline once connected, for anything the call does not expose.</summary>
+    /// <summary>
+    /// Gets the one timeline of what the call receives (<see cref="AudioPipelineOptions.CaptureTimeline"/>): every audio and
+    /// video pipeline of the call has it, so that the capture times of what they deliver are on one clock. The call kind calls
+    /// <see cref="RtpCaptureTimeline.Connected"/> when the call connects.
+    /// </summary>
+    protected RtpCaptureTimeline CaptureTimeline =>
+        LazyInitializer.EnsureInitialized(ref captureTimeline, () => new RtpCaptureTimeline(TimeProvider));
+
+    /// <summary>Gets the running audio pipeline once connected, or null when the call runs none, for anything the call does not expose.</summary>
     public AudioPipeline? Pipeline => Volatile.Read(ref pipeline);
 
     /// <summary>
-    /// Gets the RTP transport the pipeline runs on, or null when the pipeline's sender and receivers belong to a transport
-    /// the call does not own (a LiveKit room's).
+    /// Gets the RTP transport the call's media runs on (<see cref="SetTransport"/>), or null before it has one, and when its
+    /// senders and receivers belong to a transport the call does not own (a LiveKit room's).
     /// </summary>
     public RtpTransport? Transport => Volatile.Read(ref transport);
 
@@ -287,12 +296,29 @@ public abstract class RtpCall : Call
 
             return new CallStatistics
             {
-                RoundTripTime = Pipeline?.RoundTripTime,
+                RoundTripTime = Pipeline?.RoundTripTime ?? MeasuredRoundTrip(Transport),
                 TargetBitrate = estimate?.TargetBitrate,
                 AvailableBitrate = estimate is { State: not BandwidthState.NoFeedback } measured ? measured.TargetBitrate : null,
                 RefusedPackets = refused
             };
         }
+    }
+
+    // The round trip is the transport's, measured by whatever it sends: a call without audio has no audio pipeline to ask.
+    private static TimeSpan? MeasuredRoundTrip(RtpTransport? carrying)
+    {
+        if (carrying is not null)
+        {
+            foreach (RtpSender sender in carrying.Senders)
+            {
+                if (sender.Statistics.RoundTripTime is { } measured)
+                {
+                    return measured;
+                }
+            }
+        }
+
+        return null;
     }
 
     /// <inheritdoc />
@@ -458,6 +484,25 @@ public abstract class RtpCall : Call
     }
 
     /// <summary>
+    /// Sets the RTP transport the call's media runs on, which <see cref="Transport"/> returns and whose statistics are the
+    /// call's (<see cref="Call.Statistics"/>), or null once the call has none. What was counted on a transport it replaces stays.
+    /// </summary>
+    /// <param name="carrying">The transport, or null. A transport the call does not own is not given.</param>
+    protected void SetTransport(RtpTransport? carrying)
+    {
+        lock (counters)
+        {
+            if (carrying is not null && !ReferenceEquals(countedTransport, carrying))
+            {
+                retiredRefused += Refused(countedTransport);
+                countedTransport = carrying;
+            }
+        }
+
+        Volatile.Write(ref transport, carrying);
+    }
+
+    /// <summary>
     /// Sets the running pipeline and sends <see cref="CallAudio.Outbound"/> to it once the outbound path is open
     /// (<see cref="Call.OpenOutbound"/>). Call it again with a replacement pipeline to re-attach the same audio
     /// endpoints to it; they are never recreated. When the pipeline encodes at another rate or channel count than the
@@ -465,12 +510,8 @@ public abstract class RtpCall : Call
     /// (<see cref="AudioPlaybackAccuracy.Sent"/>); a replacement pipeline continues the timeline from what had been sent.
     /// </summary>
     /// <param name="running">The pipeline; it sends mono or stereo at a rate the resampler supports.</param>
-    /// <param name="carrying">
-    /// The transport the pipeline's sender and receivers belong to, which <see cref="Transport"/> returns and whose statistics
-    /// count in <see cref="Call.Audio"/>'s; null when the call does not own it.
-    /// </param>
     /// <exception cref="ArgumentException">The pipeline sends a channel count or a rate the call's endpoints cannot be converted to.</exception>
-    protected void SetPipeline(AudioPipeline running, RtpTransport? carrying = null)
+    protected void SetPipeline(AudioPipeline running)
     {
         ArgumentNullException.ThrowIfNull(running);
         IAudioSink? target = AdaptOutbound(running.OutboundAudio);
@@ -484,14 +525,8 @@ public abstract class RtpCall : Call
             }
 
             countedPipeline = running;
-            if (carrying is not null && !ReferenceEquals(countedTransport, carrying))
-            {
-                retiredRefused += Refused(countedTransport);
-                countedTransport = carrying;
-            }
         }
 
-        Volatile.Write(ref transport, carrying);
         Volatile.Write(ref pipeline, running);
 
         // The pipeline's sink tracks playback even when a conversion wraps it.
@@ -507,7 +542,6 @@ public abstract class RtpCall : Call
     protected AudioPipeline? DetachPipeline()
     {
         AttachOutbound(null);
-        Volatile.Write(ref transport, null);
         return Interlocked.Exchange(ref pipeline, null);
     }
 

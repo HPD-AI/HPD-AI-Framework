@@ -25,7 +25,7 @@ public sealed class RealtimeMediaDependencyDagTests
             // The audio pipeline: decoders, jitter buffer, DTMF and send scheduling on the senders and receivers of an RTP transport.
             ["HPD.Audio.Rtp"] = ["HPD.Calls", "HPD.Audio.Codecs", "HPD.Audio.Codecs.G711", "HPD.Audio.Primitives", "HPD.Audio.Resampling", "HPD.Media.Rtcp", "HPD.Media.Rtp.Audio", "HPD.Media.Rtp.Audio.Sdp", "HPD.Media.RtpTransport", "HPD.Media.Sdp"],
             // The RTP call: the base of every call whose audio runs on an audio pipeline (SIP, WebRTC and LiveKit calls).
-            ["HPD.Calls.Rtp"] = ["HPD.Calls", "HPD.Audio.Codecs", "HPD.Audio.Codecs.G711", "HPD.Audio.Primitives", "HPD.Audio.Resampling", "HPD.Audio.Rtp", "HPD.Media.Rtp", "HPD.Media.Rtp.Audio", "HPD.Media.RtpTransport", "HPD.Media.Sdp", "HPD.Media.Transport"],
+            ["HPD.Calls.Rtp"] = ["HPD.Calls", "HPD.Audio.Codecs", "HPD.Audio.Codecs.G711", "HPD.Audio.Primitives", "HPD.Audio.Resampling", "HPD.Audio.Rtp", "HPD.Media.Rtp", "HPD.Media.Rtp.Audio", "HPD.Media.RtpTransport", "HPD.Media.Sdp", "HPD.Media.Transport", "HPD.Video.Codecs", "HPD.Video.Pipeline", "HPD.Video.Primitives"],
             ["HPD.Calls.Sip"] = ["HPD.Calls", "HPD.Audio.Primitives", "HPD.Audio.Rtp", "HPD.Calls.Rtp", "HPD.Media.Rtp.Audio", "HPD.Media.RtpTransport", "HPD.Media.Sdes", "HPD.Media.Sdp", "HPD.Media.Sip", "HPD.Media.Srtp", "HPD.Media.Transport"],
             // LiveKit calls: rooms and calls on the room client, audio pipelines on its transceivers; codecs and DTLS come through options.
             ["HPD.Calls.LiveKit"] = ["HPD.Calls", "HPD.Audio.Codecs", "HPD.Audio.Primitives", "HPD.Audio.Rtp", "HPD.Calls.Rtp", "HPD.Media.LiveKit", "HPD.Media.Rtp.Audio", "HPD.Media.Rtp.Audio.Sdp", "HPD.Media.RtpTransport", "HPD.Media.Sdp", "HPD.Media.Srtp", "HPD.Media.Transport", "HPD.Media.WebRTC"],
@@ -35,8 +35,8 @@ public sealed class RealtimeMediaDependencyDagTests
             ["HPD.Audio.VoiceActivity.Silero"] = ["HPD.Audio.VoiceActivity"],
             ["HPD.Audio.TurnDetection"] = [],
             ["HPD.Audio.TurnDetection.SmartTurn"] = ["HPD.Audio.TurnDetection"],
-            ["HPD.Calls.WebRTC"] = ["HPD.Calls", "HPD.Audio.Primitives", "HPD.Audio.Rtp", "HPD.Calls.Rtp", "HPD.Media.Rtp.Audio", "HPD.Media.RtpTransport", "HPD.Media.Sdp", "HPD.Media.Srtp", "HPD.Media.Transport", "HPD.Media.WebRTC"],
-            ["HPD.RealtimeMedia"] = ["HPD.Audio.Bridging", "HPD.Calls.Carriers", "HPD.Calls.Carriers.Twilio", "HPD.Audio.Codecs.Opus", "HPD.Audio.Codecs.Opus.Native", "HPD.Calls.LiveKit", "HPD.Calls.Sip", "HPD.Calls.WebRTC", "HPD.Media.Dtls.BouncyCastle"],
+            ["HPD.Calls.WebRTC"] = ["HPD.Calls", "HPD.Audio.Primitives", "HPD.Audio.Rtp", "HPD.Calls.Rtp", "HPD.Media.Rtp.Audio", "HPD.Media.RtpTransport", "HPD.Media.Sdp", "HPD.Media.Srtp", "HPD.Media.Transport", "HPD.Media.WebRTC", "HPD.Media.Rtp.Video.Sdp", "HPD.Video.Codecs", "HPD.Video.Pipeline"],
+            ["HPD.RealtimeMedia"] = ["HPD.Audio.Bridging", "HPD.Calls.Carriers", "HPD.Calls.Carriers.Twilio", "HPD.Audio.Codecs.Opus", "HPD.Audio.Codecs.Opus.Native", "HPD.Calls.LiveKit", "HPD.Calls.Sip", "HPD.Calls.WebRTC", "HPD.Media.Dtls.BouncyCastle", "HPD.Video.Codecs.Vpx", "HPD.Video.Codecs.Vpx.Native"],
             ["HPD.Audio.Codecs.Opus.Native"] = [],
             ["HPD.RealtimeMedia.Hosting"] = ["HPD.Calls", "HPD.Calls.LiveKit", "HPD.Calls.Sip", "HPD.RealtimeMedia"],
             ["HPD.RealtimeMedia.AspNetCore"] = ["HPD.Calls", "HPD.Calls.Carriers", "HPD.Calls.Sip", "HPD.Calls.WebRTC", "HPD.RealtimeMedia", "HPD.RealtimeMedia.Hosting"],
@@ -199,10 +199,22 @@ public sealed class RealtimeMediaDependencyDagTests
             AssertNoTransitiveReference(projects, project, name => name.StartsWith("HPD.Video.", StringComparison.Ordinal));
         }
 
-        // Nothing references the native package: its libraries are staged by path.
-        foreach (string project in projects.Keys)
+        // Only the umbrella, and what is built on it, brings a video codec backend or its native package (V-S5 design sections 2.5
+        // and 4.1): every route takes codecs through their contracts.
+        Assert.Contains("HPD.Video.Codecs.Vpx.Native", GetTransitiveRealtimeReferences(projects, "HPD.RealtimeMedia"));
+        foreach (string project in projects.Keys.Where(name =>
+                     !name.StartsWith("HPD.RealtimeMedia", StringComparison.Ordinal) && !name.StartsWith("HPD.Video.Codecs.", StringComparison.Ordinal)))
         {
-            AssertNoTransitiveReference(projects, project, name => name == "HPD.Video.Codecs.Vpx.Native");
+            AssertNoTransitiveReference(projects, project, name => name.StartsWith("HPD.Video.Codecs.", StringComparison.Ordinal));
+        }
+
+        // A route that is not built on the RTP call carries frames at most; SIP is built on it, and names no video type.
+        foreach (string project in projects.Keys.Where(name =>
+                     name.StartsWith("HPD.Calls", StringComparison.Ordinal) && name != "HPD.Calls.Rtp" &&
+                     !GetTransitiveRealtimeReferences(projects, name).Contains("HPD.Calls.Rtp")))
+        {
+            AssertNoTransitiveReference(projects, project, name =>
+                name.StartsWith("HPD.Video.", StringComparison.Ordinal) && name != "HPD.Video.Primitives");
         }
 
         // The payload formats and their SDP rules reach the codec contracts and their own side of RTP or SDP: no codec backend,
@@ -240,6 +252,20 @@ public sealed class RealtimeMediaDependencyDagTests
             AssertNoTransitiveReference(projects, project, name =>
                 name.StartsWith("HPD.Video.", StringComparison.Ordinal) && name != "HPD.Video.Primitives");
         }
+    }
+
+    [Fact]
+    public void TheSipRoute_NamesNoVideoType()
+    {
+        // SIP is audio only. It reaches the video contracts through the RTP call it is built on, and uses none of them.
+        string[] found = [.. new[] { "HPD-Calls.Sip", "HPD-Media.Sip" }
+            .SelectMany(project => Directory.EnumerateFiles(Path.Combine(FindSourceRoot().FullName, project), "*.cs", SearchOption.AllDirectories))
+            .Where(path => !path.Contains($"{Path.DirectorySeparatorChar}obj{Path.DirectorySeparatorChar}", StringComparison.Ordinal) &&
+                           !path.Contains($"{Path.DirectorySeparatorChar}bin{Path.DirectorySeparatorChar}", StringComparison.Ordinal))
+            .Where(path => System.Text.RegularExpressions.Regex.IsMatch(File.ReadAllText(path), @"HPD\.Video|\b(RtpVideo|CallVideo|Video(Pipeline|Frame|Codec|Send|Playout))\w*"))
+            .Select(path => Path.GetFileName(path))];
+
+        Assert.Empty(found);
     }
 
     [Fact]

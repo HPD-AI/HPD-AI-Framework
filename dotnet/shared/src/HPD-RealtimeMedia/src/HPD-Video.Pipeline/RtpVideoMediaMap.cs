@@ -35,7 +35,7 @@ public enum RtpVideoNegotiationRole
 }
 
 /// <summary>What one side of a video section lists.</summary>
-public sealed record RtpVideoMediaMapSide
+public sealed partial record RtpVideoMediaMapSide
 {
     /// <summary>Gets the codecs in the side's order, with their fmtp lines and feedback, RTX formats included.</summary>
     public required IReadOnlyList<RtpCodecParameters> Codecs { get; init; }

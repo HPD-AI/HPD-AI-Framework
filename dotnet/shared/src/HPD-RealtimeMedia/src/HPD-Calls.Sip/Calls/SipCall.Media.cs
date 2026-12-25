@@ -175,7 +175,8 @@ public sealed partial class SipCall
             handlers = new SipRtpMediaHandlers
             {
                 TelephoneEventReceived = call.OnRfc4733,
-                Alert = call.TransportAlertHandler
+                Alert = call.TransportAlertHandler,
+                CaptureTimeline = call.CaptureTimeline
             };
         }
 

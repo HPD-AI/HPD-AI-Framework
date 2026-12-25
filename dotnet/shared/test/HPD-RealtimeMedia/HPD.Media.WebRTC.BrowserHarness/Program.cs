@@ -86,17 +86,23 @@ string codec = opus?.Version ?? RealtimeMediaDefaults.OpusVersion ?? "PCMU";
 SipBridge? sipBridge = sipPeer is null ? null : new SipBridge(address, sipPeer, sipExtension, recording);
 WebRtcCall? offered = null;
 
+// Calls of /video/offer carry video (libvpx from the bundled package); every other route's calls are audio only.
+var videoCalls = new VideoCalls();
+WebRtcCallOptions videoOptions = options with { Video = RealtimeMediaDefaults.Video };
+
 WebApplicationBuilder builder = WebApplication.CreateSlimBuilder(args);
 builder.WebHost.UseUrls($"http://localhost:{port}");
 ICallsBuilder audioCalls = builder.Services
     .AddCalls((call, ct) => call switch
     {
+        WebRtcCall browser when browser.Video.IsSupported => videoCalls.RunAsync(browser, ct),
         WebRtcCall browser when sipBridge is not null => sipBridge.RunAsync(browser, ct),
         WebRtcCall browser => RunProbe(browser, ct),
         _ => Task.Delay(Timeout.Infinite, ct)
     })
     // The whole server side of a browser call, at /offer (in the OpenAPI document) and, AES-GCM only, at /gcm/offer.
     .AddWebRtc(webrtc => webrtc with { OpenApi = true, Calls = options })
+    .AddWebRtc(webrtc => webrtc with { Pattern = "/video/offer", Calls = videoOptions })
     .AddWebRtc(webrtc => webrtc with { Pattern = "/gcm/offer", Calls = options with { SrtpProfiles = [SrtpProtectionProfile.AeadAes128Gcm] } });
 if (sipBridge is not null)
 {
@@ -111,6 +117,10 @@ string client = Path.Combine(FindRepository(), "typescript", "hpd-realtime-media
 app.UseStaticFiles(new StaticFileOptions { FileProvider = new PhysicalFileProvider(client), RequestPath = "/client" });
 app.MapGet("/", () => Results.Stream(Assembly.GetExecutingAssembly().GetManifestResourceStream("index.html")!, "text/html; charset=utf-8"));
 app.MapCalls();
+app.MapGet("/video", () => Results.Stream(Assembly.GetExecutingAssembly().GetManifestResourceStream("video.html")!, "text/html; charset=utf-8"));
+app.MapGet("/video/status", (string id) => videoCalls.Status(id) is { } status
+    ? Results.Json(status, new JsonSerializerOptions(JsonSerializerDefaults.Web) { Converters = { new System.Text.Json.Serialization.JsonStringEnumConverter() } })
+    : Results.NotFound());
 app.MapOpenApi();
 
 // HPD as offerer, outside the client's scope: the page answers by hand.

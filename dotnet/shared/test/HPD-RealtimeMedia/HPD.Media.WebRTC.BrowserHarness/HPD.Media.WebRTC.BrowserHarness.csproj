@@ -10,6 +10,7 @@
 
   <ItemGroup>
     <EmbeddedResource Include="index.html" LogicalName="index.html" />
+    <EmbeddedResource Include="video.html" LogicalName="video.html" />
   </ItemGroup>
 
   <ItemGroup>

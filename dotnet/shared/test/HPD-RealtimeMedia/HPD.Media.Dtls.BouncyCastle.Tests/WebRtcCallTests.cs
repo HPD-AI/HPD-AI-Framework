@@ -196,7 +196,7 @@ public sealed class WebRtcCallTests
     }
 
     [Fact]
-    public async Task RenegotiateAsync_RefusesBeforeTheCallIsConnected()
+    public async Task RenegotiateAsync_RefusesBeforeTheFirstExchange()
     {
         await using WebRtcCall offerer = await WebRtcCall.OfferAsync(Options);
         var failure = await Assert.ThrowsAsync<CallException>(() => offerer.RenegotiateAsync(offerer.LocalDescription));

@@ -87,6 +87,26 @@ public sealed class VideoPipelineOptions
     /// </summary>
     public RtpCaptureTimeline? CaptureTimeline { get; init; }
 
+    /// <summary>
+    /// Gets what is called when <see cref="VideoPipeline.IsSendPaused"/> may have changed, or null. It runs on a thread of the
+    /// transport's, holding no lock of the pipeline's, and must not block.
+    /// </summary>
+    public Action? SendPausedChanged { get; init; }
+
+    /// <summary>
+    /// Gets what is called when receiving cannot go on: no decoder for what the peer sends was ever made, or the receiver
+    /// could not be read any more. Null for none. It runs on a thread of the pipeline's, holding no lock of the pipeline's,
+    /// and must not block; disposing the pipeline from it does not wait.
+    /// </summary>
+    public Action? ReceiveFailed { get; init; }
+
+    /// <summary>
+    /// Gets what is called when sending cannot go on: no encoder was ever made for the frames written. Null for none. It runs
+    /// on the encode thread, holding no lock of the pipeline's, and must not block; disposing the pipeline from it does not
+    /// wait.
+    /// </summary>
+    public Action? SendFailed { get; init; }
+
     /// <summary>Gets the clock of the pipeline. The default is <see cref="TimeProvider.System"/>.</summary>
     public TimeProvider TimeProvider { get; init; } = TimeProvider.System;
 

@@ -1,5 +1,7 @@
 #nullable enable
 
+using HPD.Video.Codecs;
+
 namespace HPD.Video.Pipeline;
 
 /// <summary>Why the peer was asked for a keyframe.</summary>
@@ -91,6 +93,9 @@ public sealed record VideoReceiveStatistics
 
     /// <summary>Gets the frames released to the decoder.</summary>
     public long JitterBufferEmittedCount { get; init; }
+
+    /// <summary>Gets the encoding of the stream received now, or null before one.</summary>
+    public VideoEncoding? Encoding { get; init; }
 
     /// <summary>Gets the width of the last decoded picture.</summary>
     public int FrameWidth { get; init; }

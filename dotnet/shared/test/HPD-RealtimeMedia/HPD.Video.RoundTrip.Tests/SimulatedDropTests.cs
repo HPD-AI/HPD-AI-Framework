@@ -78,4 +78,35 @@ public sealed class SimulatedDropTests(ITestOutputHelper output)
 
     private static int AudioLosses(CongestionSimulation simulation, TimeSpan from, TimeSpan to) =>
         simulation.Losses.Count(loss => loss.Ssrc == CongestionSimulation.AudioSsrc && loss.At >= from && loss.At < to);
+
+    /// <summary>A camera that comes on 3 s after the call connected: the start probes wait for it, and find the path within its first second.</summary>
+    [Fact]
+    public void ACameraThatStartsLate_IsProbedWhenItStarts_NotBefore()
+    {
+        using var call = new SimulatedCall(1, options =>
+        {
+            SimulatedVideoPipelines video = options.VideoPipelines!;
+            return options with
+            {
+                VideoPipelines = video with
+                {
+                    Source = (input, index) =>
+                    {
+                        if (index >= 90)
+                        {
+                            video.Source(input, index);
+                        }
+                    }
+                }
+            };
+        });
+
+        call.RunUntil(TimeSpan.FromSeconds(2.9));
+        Assert.Equal(0, call.Simulation.Sender.Statistics.PaddingPacketsSent);
+        Assert.Equal(0, call.Simulation.Controller.State.ProbeClustersIssued);
+
+        call.RunUntil(TimeSpan.FromSeconds(4));
+        Assert.True(call.Simulation.ProbePacketsSent > 5);
+        Assert.True(call.Simulation.Sender.Bandwidth.TargetBitrate > 1_000_000, $"{call.Simulation.Sender.Bandwidth.TargetBitrate}");
+    }
 }

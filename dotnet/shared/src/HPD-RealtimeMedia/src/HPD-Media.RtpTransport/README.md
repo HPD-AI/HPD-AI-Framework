@@ -32,8 +32,8 @@ and nothing that belongs to one codec or one signaling protocol:
   Retransmissions, video, and padding go through a leaky bucket at the estimate's rate, in that order, round-robin by SSRC,
   each queue bounded by bytes; `MaxQueueTime` bounds how long the queue may take to drain. A media packet dropped from a
   full queue leaves a gap in its stream's numbers, so the peer sees the loss; a replaced SSRC or a removed sender discards
-  what it has queued. Without RTX, padding and probes go on the media SSRC only between frames. A transport with audio senders
-  only sends no padding or probes.
+  what it has queued. A video sender carries padding and probes only once it has sent media, so the first probes wait for its
+  first frame; without RTX they go on the media SSRC, between frames. A transport with audio senders only sends none.
 - **Retransmission and repair.** A generic NACK (RFC 4585) is answered from a store of the plaintext packets that were sent,
   sized by time (counted from sending) and count, written and protected again on the way out, at most once per round trip each and within a budget of the target rate
   times 500 ms; with RTX negotiated the resend is an RTX packet (RFC 4588). A receiver whose codec negotiated `nack` asks for

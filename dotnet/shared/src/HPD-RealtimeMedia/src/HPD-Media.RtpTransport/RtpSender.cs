@@ -1473,7 +1473,10 @@ public sealed class RtpSender
     /// Builds the packet that fills a padding or probe request (design sections 3.5 and 5.3), asking for the sender's own state under its own lock, which the
     /// egress loop calls after it left the pacer's: first payload padding, a recent stored packet sent again as RTX, at least 50 bytes and at most three times the
     /// request; then a padding-only packet (the P bit, at most 255 bytes of padding and no payload) on the RTX SSRC, or without RTX on the media SSRC.
-    /// An audio sender never pads (design R8), and nothing goes on the media SSRC inside a frame.
+    /// An audio sender never pads (design R8), and nothing goes on the media SSRC inside a frame. A sender that has not sent
+    /// media yet pads nothing either, probes and RTX included (design V-S5 section 4.2, as libwebrtc's RTPSender does): a video
+    /// section without frames puts no packet on the wire, which the peer's browser could otherwise take for a stream that
+    /// started and hold the audio of the same stream back for.
     /// </summary>
     /// <param name="wantedBytes">The size the pacer asks for, as an RTP packet before extensions and protection.</param>
     /// <param name="clusterId">The probe cluster the packet belongs to, or 0 for plain padding.</param>
@@ -1498,7 +1501,7 @@ public sealed class RtpSender
         bool built = false;
         lock (gate)
         {
-            if (CanSendLocked && codec is not null)
+            if (CanSendLocked && codec is not null && queuedOrSent)
             {
                 built = TryBuildPaddingLocked(wantedBytes, clusterId, buffer, slab, now, out item);
             }

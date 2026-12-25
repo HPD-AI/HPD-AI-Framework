@@ -56,7 +56,8 @@ same digit also arrives out-of-band (RFC 4733 or the carrier's events) within 20
 ## Video
 
 `Video` (the camera) and `Screen` (a shared screen) are each a `CallVideo`, never null. `IsSupported` says
-whether the call's route and configuration carry it; no route does yet. `State` (`CallVideoState`:
+whether the call's route and configuration carry it: a WebRTC call given `WebRtcCallOptions.Video` does;
+LiveKit and SIP calls do not yet. `State` (`CallVideoState`:
 `CanReceive`, `CanSend`, `IsReceivePaused`, `IsSendPaused`) and `ReadStatesAsync` follow what can go through.
 `ReadAsync` and `Inbound` give the decoded frames to one reader, which disposes each frame. `Outbound` takes
 frames to send at any time before the call ends: while the call cannot send it keeps only the newest and sends

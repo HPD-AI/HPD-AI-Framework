@@ -1005,6 +1005,7 @@ public sealed partial class SipCall : RtpCall
 
         StopRinging();
         progress.Set(SipCallProgress.None);
+        CaptureTimeline.Connected();
         OpenOutbound();
         SetConnected();
         if (callOptions.MaxCallDuration is { } limit)
@@ -1267,7 +1268,8 @@ public sealed partial class SipCall : RtpCall
     /// <summary>Attaches a pipeline and its transport to the audio endpoints; keeps outbound gated while on hold.</summary>
     private void AttachMedia(AudioPipeline running, RtpTransport carrying)
     {
-        SetPipeline(running, carrying);
+        SetTransport(carrying);
+        SetPipeline(running);
         if (IsOnHold)
         {
             AttachOutbound(null);
@@ -1275,7 +1277,11 @@ public sealed partial class SipCall : RtpCall
     }
 
     /// <summary>Detaches the pipeline.</summary>
-    private void DetachMedia() => DetachPipeline();
+    private void DetachMedia()
+    {
+        DetachPipeline();
+        SetTransport(null);
+    }
 
     /// <summary>Applies this side's hold to the outbound audio: dropped while held, the pipeline's idle fill keeps RTP flowing.</summary>
     private void ApplyOutboundHold(bool held)
@@ -1286,7 +1292,7 @@ public sealed partial class SipCall : RtpCall
         }
         else if (Pipeline is { } running)
         {
-            SetPipeline(running, Transport);
+            SetPipeline(running);
         }
     }
 

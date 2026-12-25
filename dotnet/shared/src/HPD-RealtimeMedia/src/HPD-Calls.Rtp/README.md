@@ -3,7 +3,10 @@
 The RTP call base of HPD realtime media. `RtpCall` is the base of every call whose audio runs on an `AudioPipeline`
 (`HPD-Audio.Rtp`) over an `RtpTransport` (`HPD-Media.RtpTransport`): SIP, WebRTC and LiveKit calls derive from it.
 
-A call's audio endpoints outlive its pipelines: `SetPipeline` attaches a running pipeline (and the transport it runs on) to the
+`SetTransport` gives the call the transport its media runs on, with or without audio, and `CaptureTimeline` is the
+one timeline every pipeline of the call maps received `CaptureTime` onto.
+
+A call's audio endpoints outlive its pipelines: `SetPipeline` attaches a running pipeline to the
 endpoints, and a replacement pipeline re-attaches to the same ones. A pipeline that decodes or encodes at another rate or channel
 count than the endpoints (a codec switch from 16 kHz to 8 kHz, or stereo Opus on a mono call) is converted at the call's edge:
 resampled, and mixed between mono and stereo (stereo is averaged to mono, mono is copied to both channels), so the endpoint format
@@ -12,6 +15,16 @@ never changes during a call. `DetachPipeline` leaves the endpoints with no pipel
 `RtpAudioCodec` is the codec set of a call: its payload mapping, SDP form, and factory, with `Pcmu`, `Pcma`, `L16` and `Opus` and
 `RtpAudioCodec.Combine` for the factory a pipeline takes. `RtpCallOptions` holds the call's media options: send scheduling
 (`Scheduling`), jitter buffer, packet time, idle fill, DTMF, and the resampler quality.
+
+## Video
+
+`RtpVideoOptions` is how a call carries video: the codec factory, how the camera (`Send`) and the screen
+(`ScreenSend`) are sent, playout, how many decoded frames wait for a reader, and the most both are encoded at
+together. `RtpVideoChannel` joins one `CallVideo` to the `VideoPipeline` of each direction: receiving starts with
+the first negotiation that allows it, sending with the first frame written while the call can send, and a pipeline
+that fails ends its direction only. `RtpVideoBudget` shares `MaxBitrate` between the screen and the camera, two to
+one. Audio is sent ahead of the screen and the screen ahead of the camera. The package brings no codec: the call
+kind or the application supplies the factory.
 
 `RtpCall` handles the transport's alerts (`TransportAlertHandler`): a media timeout fails the call with
 `CallFailure.MediaTimeout`; the circuit breaker's stop (`RtpTransportAlert.CircuitBreaker`) fails it with `CallFailure.MediaCongested`;

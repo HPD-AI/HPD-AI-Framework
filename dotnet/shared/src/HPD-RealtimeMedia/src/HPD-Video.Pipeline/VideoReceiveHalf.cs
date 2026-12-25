@@ -63,6 +63,8 @@ internal sealed class VideoReceiveHalf : IVideoPipelineStep
     private bool closed;
 
     // The decode thread's alone, except for the frame's identity, which the lock guards.
+    private readonly Action? failed;
+    private bool decoderMade;
     private IVideoDecoder? decoder;
     private EncodedVideoFormat decoderFormat;
     private VideoAssembledFrame? pending;
@@ -105,6 +107,7 @@ internal sealed class VideoReceiveHalf : IVideoPipelineStep
     {
         receiver = options.Receiver!;
         codecs = options.Codecs;
+        failed = options.ReceiveFailed;
         map = options.MediaMap;
         time = options.TimeProvider;
         captureTimeline = options.CaptureTimeline;
@@ -399,6 +402,16 @@ internal sealed class VideoReceiveHalf : IVideoPipelineStep
     {
         lock (gate)
         {
+            if (map.CanReceive != next.CanReceive)
+            {
+                // Time the peer sent nothing because it was told not to is no freeze (design V-S5 section 2.2): the measure
+                // starts again with the first picture after it.
+                renderedAt = null;
+                frameDurationSum = 0;
+                frameDurationCount = 0;
+                Array.Clear(frameDurations);
+            }
+
             map = next;
             if (stream is { } current)
             {
@@ -442,6 +455,7 @@ internal sealed class VideoReceiveHalf : IVideoPipelineStep
                 JitterBufferDelay = jitterDelay,
                 JitterBufferTargetDelay = jitterTarget,
                 JitterBufferEmittedCount = emitted,
+                Encoding = stream?.Format.Format.Encoding,
                 FrameWidth = width,
                 FrameHeight = height,
                 KeyFrameRequestCounts = [.. requests],
@@ -606,6 +620,7 @@ internal sealed class VideoReceiveHalf : IVideoPipelineStep
             {
                 decoder = created;
                 decoderFormat = format;
+                decoderMade = true;
                 return;
             }
         }
@@ -621,6 +636,10 @@ internal sealed class VideoReceiveHalf : IVideoPipelineStep
         }
 
         VideoPipelineLog.NoDecoder(logger, format.Encoding, reason);
+        if (!decoderMade)
+        {
+            failed?.Invoke();
+        }
     }
 
     private void DisposeDecoder()

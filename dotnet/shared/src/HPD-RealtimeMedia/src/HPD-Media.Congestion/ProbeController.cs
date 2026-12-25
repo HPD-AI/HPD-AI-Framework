@@ -58,6 +58,7 @@ internal sealed class ProbeController
     private long bitrateBeforeLastLargeDrop;
     private long lastBweDropProbingTime;
     private int nextClusterId = 1;
+    private bool canProbe = true;
 
     private enum State : byte
     {
@@ -82,6 +83,17 @@ internal sealed class ProbeController
     public bool WaitingForResult => state == State.WaitingForProbingResult;
 
     public long ClustersIssued { get; private set; }
+
+    /// <summary>
+    /// Says whether anything can carry a probe now. The first probes wait for it (libwebrtc's <c>BitrateProber</c> holds them
+    /// until the first packet of media large enough); a later one that finds nothing to carry it is not asked for.
+    /// </summary>
+    public int SetCanProbe(bool value, long atTime, Span<ProbeClusterConfig> output)
+    {
+        bool began = value && !canProbe;
+        canProbe = value;
+        return began && state == State.Init ? OnMaxTotalAllocatedBitrate(maxTotalAllocatedBitrate, atTime, output) : 0;
+    }
 
     public void Reset(long atTime)
     {
@@ -143,7 +155,7 @@ internal sealed class ProbeController
         if (state == State.Init)
         {
             maxTotalAllocatedBitrate = maxAllocated;
-            if (startBitrate > 0 && maxAllocated > startBitrate)
+            if (canProbe && startBitrate > 0 && maxAllocated > startBitrate)
             {
                 return InitiateExponentialProbing(atTime, output);
             }
@@ -289,7 +301,7 @@ internal sealed class ProbeController
         }
 
         // probe_controller.cc:567-585: no probe while the limit is loss, a recent delay increase or an RTT back-off.
-        if (limitedCause != BandwidthLimitedCause.DelayBased)
+        if (!canProbe || limitedCause != BandwidthLimitedCause.DelayBased)
         {
             return 0;
         }

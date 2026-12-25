@@ -27,6 +27,12 @@ public sealed record SipRtpMediaHandlers
 
     /// <summary>Gets the callback for changes of the remote address media is sent to (see <see cref="RtpTransportOptions.RemoteChanged"/>).</summary>
     public Action<RtpRemoteChange>? RemoteChanged { get; init; }
+
+    /// <summary>
+    /// Gets the call's timeline of what it receives (<see cref="AudioPipelineOptions.CaptureTimeline"/>), or null for none: the
+    /// same one for every pipeline this session runs.
+    /// </summary>
+    public RtpCaptureTimeline? CaptureTimeline { get; init; }
 }
 
 /// <summary>
@@ -366,6 +372,7 @@ public sealed class SipRtpMedia : IAsyncDisposable
                 SendPacketTime = media.SendPacketTime,
                 IdleFill = options.IdleFill,
                 TelephoneEventReceived = handlers?.TelephoneEventReceived,
+                CaptureTimeline = handlers?.CaptureTimeline,
                 TimeProvider = options.TimeProvider
             });
         }

@@ -91,6 +91,14 @@ jobs:
         working-directory: ${{ env.OPUS_NATIVE }}
         run: dotnet run --file pack/prepare-libopus.cs -- --output-root obj/OpusPack --rid osx-arm64
 
+      # The umbrella references HPD-Video.Codecs.Vpx.Native, which bundles the library staged here into what builds on it:
+      # the AOT smoke's video call runs on it.
+      - name: Build libvpx
+        working-directory: dotnet/shared/src/HPD-RealtimeMedia/src/HPD-Video.Codecs.Vpx.Native
+        run: |
+          brew install nasm
+          dotnet run --file pack/prepare-libvpx.cs -- --output-root obj/VpxPack --rid osx-arm64
+
       - name: Build (Release)
         run: |
           echo "HPD_LIBOPUS_PATH=$GITHUB_WORKSPACE/$OPUS_NATIVE/obj/OpusPack/runtimes/osx-arm64/native/libopus.dylib" >> "$GITHUB_ENV"
@@ -199,6 +207,13 @@ jobs:
       - name: Build libopus
         working-directory: ${{ env.OPUS_NATIVE }}
         run: dotnet run --file pack/prepare-libopus.cs -- --output-root obj/OpusPack --rid ${{ matrix.rid }}
+
+      # The harness answers video calls with the umbrella's video defaults, on the library staged here.
+      - name: Build libvpx
+        working-directory: dotnet/shared/src/HPD-RealtimeMedia/src/HPD-Video.Codecs.Vpx.Native
+        run: |
+          if [ "$RUNNER_OS" = "macOS" ]; then brew install nasm; else sudo apt-get update && sudo apt-get install -y nasm; fi
+          dotnet run --file pack/prepare-libvpx.cs -- --output-root obj/VpxPack --rid ${{ matrix.rid }}
 
       - name: Turn off timer coalescing (macOS)
         if: runner.os == 'macOS'
