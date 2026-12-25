@@ -90,7 +90,7 @@ function watchVideo(kind, readable) {
 }
 
 // 200 ms windows 100 ms apart: [arrival, SNR of 600 Hz, amplitude]; and when each sound that follows 300 ms of quiet begins.
-function watchAudio(readable) {
+function watchAudio(readable, beepsOnly) {
   let held = [], quiet = 0;
   return read(readable, data => {
     const at = now();
@@ -100,9 +100,13 @@ function watchAudio(readable) {
     samples.forEach((s, i) => {
       held.push(s);
       if (Math.abs(s) <= 0.1) { quiet++; return; }
-      if (quiet > rate * 0.3) postMessage({ kind: 'beep', record: at - (samples.length - i) * 1000 / rate });
+      if (quiet > rate * 0.3) postMessage({ kind: beepsOnly ? 'ownBeep' : 'beep', record: at - (samples.length - i) * 1000 / rate });
       quiet = 0;
     });
+    if (beepsOnly) {
+      held = [];
+      return;
+    }
     while (held.length >= rate / 5) {
       const { snr, amplitude } = fit(held.slice(0, rate / 5), rate, 600);
       held = held.slice(rate / 10);
@@ -112,5 +116,5 @@ function watchAudio(readable) {
 }
 
 onmessage = ({ data: { kind, readable } }) => {
-  (kind === 'audio' ? watchAudio(readable) : watchVideo(kind, readable)).catch(error => postMessage({ kind, error: String(error) }));
+  (kind === 'audio' || kind === 'ownAudio' ? watchAudio(readable, kind === 'ownAudio') : watchVideo(kind, readable)).catch(error => postMessage({ kind, error: String(error) }));
 };

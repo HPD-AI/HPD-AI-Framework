@@ -585,7 +585,8 @@ public sealed class RoomConnectionTests
     public async Task AStunServerThatNeverAnswers_DelaysNeitherTheOfferNorTheChecks()
     {
         // The server hands out a STUN server that drops every request, as a network that blocks public STUN does. Gathering
-        // waits for it until its timeout (30 s here, so a wait could not hide); the offer, the checks, and media do not.
+        // waits for it until its timeout; the offer, the checks, and media do not. The timeout is 30 s here, so that a wait is told
+        // from a slow machine: 5 s is far more than either takes and far less than a wait.
         using var silent = new System.Net.Sockets.Socket(System.Net.Sockets.AddressFamily.InterNetwork, System.Net.Sockets.SocketType.Dgram, System.Net.Sockets.ProtocolType.Udp);
         silent.Bind(new System.Net.IPEndPoint(System.Net.IPAddress.Loopback, 0));
         JoinResponse join = FakeRoom.Join();
@@ -605,8 +606,8 @@ public sealed class RoomConnectionTests
         TimeSpan connected = clock.Elapsed;
 
         Assert.False(harness.Room.Peer.WaitForGatheringCompleteAsync().IsCompleted, "Gathering completed although the STUN server never answered.");
-        Assert.True(offered - joined < TimeSpan.FromMilliseconds(500), $"The offer went out {(offered - joined).TotalMilliseconds:F0} ms after the join.");
-        Assert.True(connected - joined < TimeSpan.FromSeconds(1), $"Media connected {(connected - joined).TotalMilliseconds:F0} ms after the join.");
+        Assert.True(offered - joined < TimeSpan.FromSeconds(5), $"The offer went out {(offered - joined).TotalMilliseconds:F0} ms after the join.");
+        Assert.True(connected - joined < TimeSpan.FromSeconds(5), $"Media connected {(connected - joined).TotalMilliseconds:F0} ms after the join.");
     }
 
     [Fact]

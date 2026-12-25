@@ -53,6 +53,7 @@
         for (let i = 0; i < pixels.length; i++) pixels[i] = 0xff000000 | (luma[i] * 0x10101);
         context.putImageData(image, 0, 0);
         track.requestFrame();
+        if (source === PAGE_CAMERA && number % 30 === 0) own.flashes.push(now());
         if (source === PAGE_CAMERA && beep && number % 30 === 0) {
           beep.volume.gain.setValueAtTime(0.5, audio.currentTime);
           beep.volume.gain.setValueAtTime(0, audio.currentTime + 0.1);
@@ -69,10 +70,12 @@
     // page draws. Every picture: [arrival, number, PSNR, width, source, flash]; the sound: [arrival, SNR of 600 Hz, amplitude].
     const pictures = { video: [], screen: [] };
     const windows = [], beeps = [];
+    // The page's own flashes, when drawn, and beeps, as they leave the sound graph: what the source itself is out of step.
+    const own = { flashes: [], beeps: [] };
     const watcher = new Worker('/video/watch.js', { type: 'module' });
     watcher.onmessage = ({ data }) => {
       if (data.error) events.push(`error reading ${data.kind}: ${data.error}`);
-      else (data.kind === 'audio' ? windows : data.kind === 'beep' ? beeps : pictures[data.kind]).push(data.record);
+      else (data.kind === 'audio' ? windows : data.kind === 'beep' ? beeps : data.kind === 'ownBeep' ? own.beeps : pictures[data.kind]).push(data.record);
     };
 
     const remote = document.getElementById('remote');
@@ -107,8 +110,11 @@
         sharp = maintainResolution;
         if (withCamera) camera = pattern(PAGE_CAMERA);
         let voice = false;
-        if (microphone === 'beep') voice = (beep = sound(1000, 0)).stream;
-        else if (microphone) voice = sound(440, 0.25).stream;
+        if (microphone === 'beep') {
+          voice = (beep = sound(1000, 0)).stream;
+          const { readable } = new MediaStreamTrackProcessor({ track: voice.getAudioTracks()[0].clone() });
+          watcher.postMessage({ kind: 'ownAudio', readable }, [readable]);
+        } else if (microphone) voice = sound(440, 0.25).stream;
         call = await RealtimeCall.connect({
           endpoint,
           receiveVideo: true,
@@ -165,6 +171,7 @@
         pictures: { video: pictures.video.slice(video), screen: pictures.screen.slice(screenFrom) },
         windows: windows.slice(audioFrom),
         beeps,
+        own,
         written: { camera: camera?.written(), screen: share?.written() },
         events,
       }),
