@@ -426,6 +426,8 @@ internal static class ActRunner
             await formats.ConfigureAwait(false);
             foreach (var w0 in before.Windows) _apps[w0.Id] = w0.App.IsKnown ? w0.App.Value : null;
             _looked = before;
+            _before = before.Windows.Select(w => w.Id).ToHashSet();
+            foreach (var w0 in before.Windows) _seen[w0.Id] = w0;
             if (host.Observed.Told.Open is null) host.Observed.Told.SeeAll(before);
 
             // Something to compare with in a window the model has only seen a picture of, or nothing.
@@ -615,6 +617,9 @@ internal static class ActRunner
         private (WindowId Window, Task<ObservedTree> Tree)? _around;
         /// <summary>When the last input had been sent.</summary>
         private DateTimeOffset _sent;
+        /// <summary>The windows that were open when the batch began, and every window as last listed, closed ones too.</summary>
+        private HashSet<WindowId> _before = [];
+        private readonly Dictionary<WindowId, WindowInfo> _seen = [];
         /// <summary>The window that stopped the batch: opened, for the model, whenever that was.</summary>
         private WindowId? _unknown;
         /// <summary>The last capture made to place the pointer.</summary>
@@ -629,20 +634,55 @@ internal static class ActRunner
             if (host.UserWaiting?.Invoke() == true)
                 return new(Outcome.Refused(RefusalCode.UserMessage, p.Kind, "The user sent a message while this ran; nothing of this step was sent. It comes with this result: read it before going on."));
             if (ActRules.PassesNewWindow(p.Kind) || AimedInto(p) is not { } aimed) return null;
-            // Counted before the look: what comes while it lasts is looked at before the next step.
-            var heard = _feed?.Count;
-            if (_looked is null || heard is null || heard != _heard)
-                _looked = await host.A11y.ListWindowsAsync(deadline, ct).ConfigureAwait(false);
-            _heard = heard ?? 0;
-            if (_looked.Windows.FirstOrDefault(w => w.Id == aimed) is not { } own) return null;
-            var front = _looked.Windows.FirstOrDefault(w => w.Focused.IsTrue() && w.Id != aimed && !_refs.Knows(w.Id)
-                && (w.ProcessId == own.ProcessId || (w.App.IsKnown && own.App.IsKnown && w.App.Value == own.App.Value)));
-            if (front is null) return null;
+            var looked = await LookedAsync(ct).ConfigureAwait(false);
+            if (looked.Windows.All(w => w.Id != aimed))
+            {
+                if (NamesNoWindow(p) && Behind(aimed, looked) is { } behind) Now(behind);
+                return null;
+            }
+            if (Unknown(aimed, looked) is not { } front || (SearchesAnywhere(p) && OpenedHere(front.Id))) return null;
             _unknown = front.Id;
             return new(Outcome.Refused(RefusalCode.WindowOpened, p.Kind,
                 $"{_refs.Window(front.Id)} \"{(front.Title.IsKnown ? ComputerObserver.Clip(front.Title.Value ?? "") : "")}\" opened in front of {_refs.Window(aimed)}, which this step is for; nothing of it was sent. " +
                 "Deal with that window first, or send the step again to go on without it."), Window: front.Id);
         }
+
+        /// <summary>The windows as they are now, listed again only when something was heard since the last look.</summary>
+        private async Task<WindowInventory> LookedAsync(CancellationToken ct)
+        {
+            // Counted before the look: what comes while it lasts is looked at before the next step.
+            var heard = _feed?.Count;
+            if (_looked is null || heard is null || heard != _heard)
+            {
+                _looked = await host.A11y.ListWindowsAsync(deadline, ct).ConfigureAwait(false);
+                foreach (var w in _looked.Windows) _seen[w.Id] = w;
+            }
+            _heard = heard ?? 0;
+            return _looked;
+        }
+
+        /// <summary>A window in front that no result named yet, of the app of <paramref name="window"/>.</summary>
+        private WindowInfo? Unknown(WindowId window, WindowInventory looked) =>
+            looked.Windows.FirstOrDefault(w => w.Focused.IsTrue() && w.Id != window && !_refs.Knows(w.Id) && SameApp(w, window));
+
+        private bool SameApp(WindowInfo w, WindowId window) => _seen.TryGetValue(window, out var own)
+            && (w.ProcessId == own.ProcessId || (w.App.IsKnown && own.App.IsKnown && w.App.Value == own.App.Value));
+
+        private bool OpenedHere(WindowId window) => _emitted && !_before.Contains(window);
+
+        /// <summary>Where a batch goes on whose window closed (physical-vocabulary.yaml <c>act.closed_window</c>); null while the window is there.</summary>
+        private WindowId? Behind(WindowId closed, WindowInventory looked) => looked.Complete && looked.Windows.All(w => w.Id != closed)
+            ? looked.Windows.FirstOrDefault(w => w.Focused.IsTrue() && _refs.Knows(w.Id) && SameApp(w, closed))?.Id : null;
+
+        /// <summary>Whether a step goes to the batch's current window, whichever that is. A window step is not one: what it closes is never another window.</summary>
+        private static bool NamesNoWindow(Planned p) => p.Pointer is null && p.Step switch
+        {
+            ActFreeStep { Window: not null } or ActElementStep { Target: not null } or ActElementStep { Cell: not null } => false,
+            ActElementStep => p.Query?.WindowRef is null,
+            _ => false,
+        };
+
+        private static bool SearchesAnywhere(Planned p) => p.Query is not null && NamesNoWindow(p);
 
         /// <summary>The window a step is for, as far as its shape says; null when it names none.</summary>
         private WindowId? AimedInto(Planned p) => p.Step switch
@@ -953,7 +993,7 @@ internal static class ActRunner
             }
             else
             {
-                var (focused, fail) = await FocusedInCurrentAsync("type", ct).ConfigureAwait(false);
+                var (focused, fail) = await FocusedInCurrentAsync("type", step.Window is not null, ct).ConfigureAwait(false);
                 if (fail is not null) return fail;
                 if (focused!.IsWindowOnly)
                 {
@@ -1024,7 +1064,7 @@ internal static class ActRunner
             }
             else
             {
-                var (focused, fail) = await FocusedInCurrentAsync("keys", ct).ConfigureAwait(false);
+                var (focused, fail) = await FocusedInCurrentAsync("keys", step.Window is not null, ct).ConfigureAwait(false);
                 if (fail is not null) return fail;
                 chord = chord with { Field = focused };
                 window = focused!.Window;
@@ -1455,7 +1495,13 @@ internal static class ActRunner
                 if (q.WindowRef is { } wr) _refs.TryWindow(wr, out window);
                 else if (_current is { } c) window = c;
                 else return (null, null, new(Outcome.Refused(RefusalCode.WindowChanged, route, "A query needs a window: start the batch in one, or give the query a window.")));
-                var match = await ActTargets.ResolveAsync(host.A11y, window, q, host.Settings.AppearWait, _feed, deadline, ct).ConfigureAwait(false);
+                QueryMatch match;
+                if (SearchesAnywhere(p))
+                {
+                    (window, match, var stopped) = await SearchAnywhereAsync(window, q, route, ct).ConfigureAwait(false);
+                    if (stopped is not null) return (null, null, stopped);
+                }
+                else match = await ActTargets.ResolveAsync(host.A11y, window, q, host.Settings.AppearWait, _feed, deadline, ct).ConfigureAwait(false);
                 if (match.Node is null)
                 {
                     var error = ActTargets.Failure(match, q, _refs, host.Settings.AppearWait);
@@ -1470,6 +1516,55 @@ internal static class ActRunner
                     Target: _refs.Element(identity), Window: identity.Window));
             Now(identity.Window);
             return (live.Value, identity, null);
+        }
+
+        /// <summary>
+        /// A query that names no window, waited for in the current one and in a window that a step of this batch opened in front
+        /// of it (physical-vocabulary.yaml <c>act.query_target.new_window</c>). What only the new window has is what the batch
+        /// opened it for; anything that could be meant for the window behind stops the batch.
+        /// </summary>
+        private async Task<(WindowId Window, QueryMatch Match, StepRun? Stopped)> SearchAnywhereAsync(WindowId window, ParsedQuery query, string route, CancellationToken ct)
+        {
+            var until = DateTimeOffset.UtcNow + (host.Settings.AppearWait < deadline.Remaining ? host.Settings.AppearWait : deadline.Remaining);
+            Task<QueryMatch> In(WindowId w) => ActTargets.SearchAsync(host.A11y, w, query, deadline, ct);
+            bool Exact(QueryMatch m) => query.Name is { } name && m.Candidates.Any(n => ActTargets.IsExact(n, name));
+            static bool Shown(QueryMatch m) => m.Candidates.Any(n => !n.States.Present.Contains(State.Hidden));
+            Stopwatch? opened = null;
+            while (true)
+            {
+                var late = DateTimeOffset.UtcNow >= until;
+                var looked = await LookedAsync(ct).ConfigureAwait(false);
+                window = Behind(window, looked) ?? window;
+                if (Unknown(window, looked) is { } front && OpenedHere(front.Id))
+                {
+                    opened ??= Stopwatch.StartNew();
+                    var there = await In(front.Id).ConfigureAwait(false);
+                    if (there.Candidates.Count > 0 || late || opened.ElapsedMilliseconds >= ActRules.NewWindowFillMs)
+                    {
+                        var behind = await In(window).ConfigureAwait(false);
+                        if (there.Candidates.Count > 0 && (behind.Candidates.Count == 0 || (Exact(there) && !Exact(behind)) || (Shown(there) && !Shown(behind)))) return (front.Id, there, null);
+                        if (behind.Candidates.Count > 0 || late) return (window, behind, Stop(front, there, behind));
+                    }
+                }
+                else
+                {
+                    var match = await In(window).ConfigureAwait(false);
+                    if (match.Node is not null || match.Ambiguous || late) return (window, match, null);
+                }
+                await ActTargets.Pause(_feed, ct).ConfigureAwait(false);
+            }
+
+            StepRun Stop(WindowInfo front, QueryMatch there, QueryMatch behind)
+            {
+                _unknown = front.Id;
+                var (now, old) = (_refs.Window(front.Id), _refs.Window(window));
+                string First(QueryMatch m) => _refs.Element(m.Candidates[0].Identity);
+                return new(Outcome.Refused(RefusalCode.WindowOpened, route,
+                    $"{now} \"{(front.Title.IsKnown ? ComputerObserver.Clip(front.Title.Value ?? "") : "")}\" opened in front of {old}. " + (
+                        there.Candidates.Count > 0 ? $"Both have a match ({query.Describe()}): {First(there)} in {now}, {First(behind)} in {old}; nothing of this step was sent. Name one by its ref."
+                        : behind.Candidates.Count > 0 ? $"The match ({query.Describe()}) is behind it: {First(behind)} in {old}; nothing of this step was sent. Deal with {now} first, or name the ref to go on without it."
+                        : $"Neither has a match ({query.Describe()}); nothing of this step was sent. See what {now} shows.")), Window: front.Id);
+            }
         }
 
         /// <summary>
@@ -1723,10 +1818,11 @@ internal static class ActRunner
         /// <summary>
         /// For keys and text without a target: keyboard focus must be shown to be in the current window. Focus in another
         /// window (a dialog that opened) is window_changed, and focus that cannot be read is focus_unproven: input would land
-        /// where nothing proves it should. After a click into the window it goes where the click put it: then the window itself
+        /// where nothing proves it should. A step that named no window follows the keyboard when the current window has closed.
+        /// After a click into the window it goes where the click put it: then the window itself
         /// is the answer.
         /// </summary>
-        private async Task<(ElementIdentity? Id, StepRun? Fail)> FocusedInCurrentAsync(string route, CancellationToken ct)
+        private async Task<(ElementIdentity? Id, StepRun? Fail)> FocusedInCurrentAsync(string route, bool named, CancellationToken ct)
         {
             if (_current is not { } current)
                 return (null, new(Outcome.Refused(RefusalCode.FocusUnproven, route, "The batch has no current window; start it in one, or give the step a target.")));
@@ -1745,6 +1841,12 @@ internal static class ActRunner
             if (!focused.IsKnown)
                 return (null, new(Outcome.Refused(RefusalCode.FocusUnproven, route, $"Keyboard focus could not be read ({focused.Reason}); nothing sent. Give the step a target (the element the input is for).")));
             var id = focused.Value!.Identity;
+            // The window closed after the last look, and the keyboard went back to the one behind it.
+            if (id.Window != current && !named)
+            {
+                _looked = null;
+                if (Behind(current, await LookedAsync(ct).ConfigureAwait(false)) == id.Window) { Now(id.Window); return (id, null); }
+            }
             if (id.Window != current)
                 return (null, new(Outcome.Refused(RefusalCode.WindowChanged, route,
                     $"Keyboard focus is in {_refs.Window(id.Window)}, not {_refs.Window(current)}; nothing sent. Activate the window the input is for, or target an element in it."), Window: id.Window));

@@ -109,7 +109,7 @@ internal static class ActTargets
 
     internal static string? Value(ObservedNode n) => n.Properties.TryGetValue(Property.Value, out var v) && v.IsKnown ? v.Value : null;
 
-    private static bool IsExact(ObservedNode n, string name) =>
+    internal static bool IsExact(ObservedNode n, string name) =>
         n.Name.IsKnown && string.Equals(n.Name.Value?.Trim(), name.Trim(), StringComparison.OrdinalIgnoreCase);
 
     private static bool Contains(Evidence<string> e, string needle) => e.IsKnown && Contains(e.Value, needle);

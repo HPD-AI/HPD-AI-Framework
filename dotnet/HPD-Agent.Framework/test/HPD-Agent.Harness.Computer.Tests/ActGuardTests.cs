@@ -66,6 +66,120 @@ public sealed class ActGuardTests
         result.Ok.Should().BeTrue(result.Steps[^1].ToString());
     }
 
+    private static ActPress Find(string name) => new() { Find = new ActQuery { Name = name } };
+
+    [Fact]
+    public async Task A_find_follows_into_the_window_the_batch_opened_and_the_batch_goes_on_there()
+    {
+        var (desk, host) = await ActRunnerTests.StartAsync();
+        desk.OnPerform = () => { if (desk.Performed.Count == 1) desk.OpenInFront(); };
+
+        var result = await Run(host, new ActPress { Target = "e2" }, Find("Format: PDF"), Find("Format: PDF"));
+
+        result.Ok.Should().BeTrue(result.Steps[^1].ToString());
+        result.Steps.Skip(1).Should().OnlyContain(s => s.Window == "w2");
+        result.Windows!.Opened.Should().Equal("w2");
+        result.Changes!.Single(c => c.Window == "w2").Outline.Should().Contain("Format: PDF");
+    }
+
+    [Fact]
+    public async Task A_find_whose_match_is_behind_the_new_window_sends_nothing()
+    {
+        var (desk, host) = await ActRunnerTests.StartAsync();
+        desk.OnPerform = desk.OpenInFront;
+
+        var result = await Run(host, new ActPress { Target = "e2" }, Find("Save"));
+
+        var stopped = result.Steps[1];
+        (stopped.Error!.Code, stopped.Retry, stopped.Window).Should().Be(("window_opened", "safe", "w2"));
+        stopped.Error.Message.Should().Contain("is behind it: e");
+        desk.Performed.Should().ContainSingle();
+    }
+
+    [Fact]
+    public async Task A_find_that_matches_in_both_windows_sends_nothing_and_names_both()
+    {
+        var (desk, host) = await ActRunnerTests.StartAsync();
+        desk.OtherNodes.Add(ActRunnerTests.Desk.Node(2, 0, 1, Role.Button, "Save", window: ActRunnerTests.Desk.Other));
+        desk.OnPerform = desk.OpenInFront;
+
+        var result = await Run(host, new ActPress { Target = "e2" }, Find("Save"));
+
+        result.Steps[1].Error!.Code.Should().Be("window_opened");
+        result.Steps[1].Error!.Message.Should().Contain("Both have a match").And.Contain("in w2").And.Contain("in w1");
+        desk.Performed.Should().ContainSingle();
+    }
+
+    [Theory]
+    [InlineData(State.Hidden, true)]
+    [InlineData(State.Offscreen, false)]
+    public async Task A_match_behind_that_the_app_does_not_show_does_not_count(State behind, bool follows)
+    {
+        var (desk, host) = await ActRunnerTests.StartAsync();
+        desk.OtherNodes.Add(ActRunnerTests.Desk.Node(2, 0, 1, Role.Button, "Save", window: ActRunnerTests.Desk.Other));
+        lock (desk.Nodes) desk.Nodes[1] = desk.Nodes[1] with { States = ActRunnerTests.Desk.States([behind]) };
+        desk.OnPerform = () => { if (desk.Performed.Count == 1) desk.OpenInFront(); };
+
+        var result = await Run(host, new ActPress { Target = "e2" }, Find("Save"));
+
+        result.Ok.Should().Be(follows);
+        result.Steps[1].Window.Should().Be("w2");
+        desk.Performed.Should().HaveCount(follows ? 2 : 1);
+    }
+
+    [Fact]
+    public async Task A_find_that_matches_nowhere_stops_on_the_new_window_and_shows_it()
+    {
+        var (desk, host) = await ActRunnerTests.StartAsync();
+        desk.OnPerform = desk.OpenInFront;
+
+        var result = await Run(host, new ActPress { Target = "e2" }, Find("Nowhere"));
+
+        result.Steps[1].Error!.Code.Should().Be("window_opened");
+        result.Steps[1].Error!.Message.Should().Contain("Neither has a match");
+        result.Changes!.Single(c => c.Window == "w2").Outline.Should().Contain("Format: PDF");
+    }
+
+    [Fact]
+    public async Task A_find_does_not_follow_into_a_window_that_opened_before_the_batch()
+    {
+        var (desk, host) = await ActRunnerTests.StartAsync();
+        desk.OpenInFront();
+
+        var result = await Run(host, Find("Format: PDF"));
+
+        (result.StoppedAt, result.InputEmitted).Should().Be((0, false));
+        result.Steps[0].Error!.Code.Should().Be("window_opened");
+    }
+
+    [Fact]
+    public async Task A_find_that_names_its_window_stays_in_it()
+    {
+        var (desk, host) = await ActRunnerTests.StartAsync();
+        desk.OnPerform = desk.OpenInFront;
+
+        var result = await Run(host, new ActPress { Target = "e2" }, new ActPress { Find = new ActQuery { Name = "Format: PDF", Window = "w1" } });
+
+        result.Steps[1].Error!.Code.Should().Be("window_opened");
+        desk.Performed.Should().ContainSingle();
+    }
+
+    [Fact]
+    public async Task When_the_dialog_closes_the_batch_goes_on_in_the_window_behind_it()
+    {
+        var (desk, host) = await ActRunnerTests.StartAsync();
+        desk.OnPerform = () =>
+        {
+            if (desk.Performed.Count == 1) desk.OpenInFront();
+            else { desk.CloseOther(); desk.Stir(); }
+        };
+
+        var result = await Run(host, new ActPress { Target = "e2" }, Find("Format: PDF"), Find("Save"));
+
+        result.Ok.Should().BeTrue(result.Steps[^1].ToString());
+        result.Steps.Select(s => s.Window).Should().Equal("w1", "w2", "w1");
+    }
+
     [Fact]
     public async Task Another_apps_window_stops_nothing()
     {

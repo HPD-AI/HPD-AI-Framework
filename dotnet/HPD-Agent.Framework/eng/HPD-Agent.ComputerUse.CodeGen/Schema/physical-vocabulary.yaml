@@ -759,11 +759,25 @@ act:
     rules:
       - "window_opened: a window the agent was never told of is in front, it belongs to the app the step is for, and the step does not aim into it. Told once, it stops nothing again."
       - "user_message: the user sent a message to the running turn. It reaches the model with this result."
+      - "A find that names no window is not stopped by a window the batch itself opened: it looks there too (query_target.new_window)."
       - "Another app's window stops nothing. A step already sent is never cut in half."
       - "The windows are listed again only when something was heard since the last look, or when the desktop has no events. A window that opens after the look is seen before the next step."
     window_passes: [wait, open, setClipboard]   # they send the app nothing
   replay: { keep_ms: 600000, key: function_call_id, after_eviction: replay_unknown }
-  query_target: { appear_wait_ms: 3000, max_appear_wait_ms: 10000, exact_name_first: true }
+  query_target:
+    appear_wait_ms: 3000
+    max_appear_wait_ms: 10000
+    exact_name_first: true
+    new_window:   # a find that names no window, after a step of the batch opened a window of the same app, in front, that no result named yet
+      only_there: "the step runs there, and the batch goes on in that window"
+      exact_there: "an exact name there beats one behind that only contains it"
+      hidden_behind: "one behind it that is hidden does not count against one that is not: apps keep buttons they do not show (Calc: Cancel beside the formula). Scrolled out of sight is not hidden"
+      both_or_only_behind: "window_opened, nothing sent: a window that opened unasked never gets a step meant for the one behind it"
+      neither: "window_opened once the wait is over: the result shows the new window"
+      fill_ms: 500   # how long a new window without a match has to fill before a match behind it stops the batch
+      note: "Before this every such find was refused, though it waits for what the batch's own step is opening. After a window opened the next call went into it in 33 of 319 Act calls (O215)."
+  closed_window:   # the batch's current window closed, for a step that names none
+    then: "the batch goes on in the window of its app that is in front, when the model knows it; else the step is refused as before"
   wait:
     default_timeout_ms: 5000
     max_timeout_ms: 60000

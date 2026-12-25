@@ -171,10 +171,11 @@ public partial class ComputerToolHarness
     [Description(
         "Acts on the desktop's apps: 1 to 64 steps run in order, each read back to prove what it did. Steps aim at " +
         "elements by ref (target: \"e12\") or by a live query (find: role, name, text, state, nth), which " +
-        "waits up to 3 s for the element to appear. Prefer element steps (press, check, select, setValue, type with a " +
+        "waits up to 3 s for the element to appear, also in a dialog a step before it opened: open, fill in and close one " +
+        "in a single call. Prefer element steps (press, check, select, setValue, type with a " +
         "target) over keys: they need no focus. keys and type without a target go to the focused element and are " +
-        "refused when focus is not shown to be in the batch's window. Put a wait after a step that opens or changes " +
-        "something the next step needs. The batch stops at the first step that failed, was refused, timed out, or did " +
+        "refused when focus is not shown to be in the batch's window. Put a wait after a step that changes " +
+        "something the next step needs and does not find. The batch stops at the first step that failed, was refused, timed out, or did " +
         "nothing where its read-back should have shown a change; ok is false then, steps say how far it got, and next " +
         "is a read to run. It also stops before a step when a new window of its app opened in front (window_opened) or the user " +
         "sent a message (user_message). retry is safe only for a step that sent nothing. effect change_seen means the window " +

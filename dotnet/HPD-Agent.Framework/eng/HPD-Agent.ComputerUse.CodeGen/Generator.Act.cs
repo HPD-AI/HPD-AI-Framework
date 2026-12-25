@@ -144,6 +144,8 @@ internal sealed partial class Generator
         b.AppendLine("    /// <summary>A query target waits this long for its element to appear.</summary>");
         b.Append("    public const int QueryAppearWaitMs = ").Append(Int(query, "appear_wait_ms")).AppendLine(";");
         b.Append("    public const int QueryMaxAppearWaitMs = ").Append(Int(query, "max_appear_wait_ms")).AppendLine(";");
+        b.AppendLine("    /// <summary>A window that a step of the batch opened has this long to show a match before one in the window behind it stops the batch.</summary>");
+        b.Append("    public const int NewWindowFillMs = ").Append(Int(query.Map("new_window")!, "fill_ms")).AppendLine(";");
         b.Append("    public const bool QueryExactNameFirst = ").Append(query.Flag("exact_name_first") ? "true" : "false").AppendLine(";\n");
 
         b.Append("    public const int WaitDefaultTimeoutMs = ").Append(Int(wait, "default_timeout_ms")).AppendLine(";");
