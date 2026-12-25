@@ -1,8 +1,8 @@
 """Runs OSWorld's own guest server inside the task's desktop: guest.py <OSWorld checkout> <socket>
 
 The desktop has no network, so the server listens on a Unix socket in the task's directory. What OSWorld's virtual
-machine has set up is set up here: LibreOffice starts without its first-run windows and saves Office files without asking
-whether to keep their format (OSWorld's checks save with Ctrl+S alone).
+machine has set up is set up here: LibreOffice and the browser start without their first-run windows, and LibreOffice saves
+Office files without asking whether to keep their format (OSWorld's checks save with Ctrl+S alone).
 """
 import os
 import subprocess
@@ -34,6 +34,7 @@ with open(os.path.join(home, ".config/mimeapps.list"), "w") as f:
 
 # OSWorld reads the browser's settings where Google Chrome keeps them. Another build of it has its own directory's name.
 os.makedirs(os.path.join(home, ".config/google-chrome"), exist_ok=True)
+open(os.path.join(home, ".config/google-chrome", "First Run"), "a").close()  # there the browser was used before: no welcome pages
 for name in ("google-chrome-for-testing", "chromium"):
     if not os.path.lexists(os.path.join(home, ".config", name)):
         os.symlink("google-chrome", os.path.join(home, ".config", name))
