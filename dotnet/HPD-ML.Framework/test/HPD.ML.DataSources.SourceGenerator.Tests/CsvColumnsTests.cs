@@ -165,7 +165,8 @@ public sealed class CsvColumnsTests : IDisposable
         using (var file = File.Create(Path.Combine(_folder, "houses.csv")))
         {
             file.Write("Size,Price\n"u8);
-            file.SetLength(1L << 36); // takes no room on the disk
+            // Too long to be read into memory whole. Not longer: on Windows it takes that much room on the disk.
+            file.SetLength(1L << 31);
         }
         Assert.Equal(2, Good(House).Count);
     }
