@@ -102,6 +102,41 @@ var priced = ILearner.NeuralNetwork("Price", () => new ChurnNet(), options: opti
 An *epoch* goes through all rows once. The *learning rate* is the size of the steps: too large and training breaks down, too small and
 it takes long. The same `Seed` and data give the same model.
 
+### Stopping and going on
+
+A long training can be stopped: the computer restarts, or you press Ctrl+C. Name a folder, and the run is saved as it goes:
+
+```csharp
+var saved = new NetworkOptions { Epochs = 200, Seed = 1, Checkpoints = new("runs/churn") { EveryMinutes = 5 } };
+var resumable = ILearner.NeuralNetwork("Left", () => new ChurnNet(), options: saved).Fit(train);
+```
+
+Run the same program again and it goes on from the last checkpoint. It ends with the same weights, to the last bit, as a run
+that was never stopped, on the same machine. A finished run gives its model again without training. To train again, delete the
+folder or name another one. Each run needs a folder of its own.
+
+- A checkpoint is from one run. Another network, other settings, columns, batch size, learning rate, optimizer, seed, `from:`
+  model, training rows or validation rows are an error that says what changed. Without a `Seed`, the run goes on with the one it
+  started with.
+- You may ask for more `Epochs`, and it trains the further ones. A run that stopped early stays stopped. Fewer epochs than were
+  already trained are an error.
+- **Not checked:** the code of your network (beyond the names and sizes of its weights), the code of your own loop, and the
+  settings of an optimizer of your own.
+- Photos are read once more at the start, to recognize them.
+- A checkpoint is written beside the old one and renamed into place, and the one before it is kept. A damaged checkpoint gives
+  way to the one before.
+- The progress events carry `Checkpoint`: the model that the run would give if it stopped there. It is the network alone,
+  without the steps before it in a pipeline. After a restart, earlier epochs are not reported again.
+
+With a loop of your own, checkpoints are written between epochs only. What a checkpoint holds is the network, what optimizers
+keep in their `memory`, and the best weights. So:
+
+- Loop with `foreach (var epoch in data.Epochs(n))`, once, and change weights only inside it.
+- Train only the network you were given. A second network would not be saved, so it is refused.
+- Give each weight one optimizer.
+- A variable that your loop carries from one epoch to the next is not saved, and nothing notices. Compute it from
+  `epoch.Number`, such as `var rate = 0.01f / (1 + epoch.Number)`.
+
 ### Several columns
 
 Give `Forward` a parameter for each column. The parameter `photo` reads the column `Photo`:
@@ -257,13 +292,17 @@ var own = ILearner.NeuralNetwork("Left", () => new ChurnNet(), train: (net, tabl
         adam.Update(Gradients.Of(loss));
         return [loss];
     });
-    for (int epoch = 0; epoch < 50; epoch++)
-        foreach (var batch in table.Batches(32))
+    foreach (var epoch in table.Epochs(50))
+        foreach (var batch in epoch.Batches(32))
             learn.Run(batch["Features"], batch.Target);
 });
 ```
 
-Your own loop gets everything as it is: amounts are not scaled for it.
+Your own loop gets everything as it is: amounts are not scaled for it. `epoch.Report` tells followers of the progress the
+loss, and `epoch.KeepBest` remembers the best weights and says when to stop.
+
+Random numbers, such as those of `Dropout`, are computed from the seed and from how often the step has run (inside
+`data.Epochs`, from the epoch and how often it has run in it), so a run can be repeated.
 
 A `Step` starts new weights from the seed 0, unless you give it another: `new Step(..., seed: 7)`. So two equal networks start equal. If
 you train several networks to combine their answers, give each step its own seed.
@@ -284,6 +323,9 @@ Only the settings after the class name and the weights are saved, not other valu
 set later and that the network computes with (`HPDNN011`). It cannot see everything: when a method changes what is *inside* an array or
 another object, or a base class from another project changes its own fields, the loaded model does not have that change. Keep numbers
 that change in a `State`.
+
+With a loop of your own, save the network with `network.Save(path)`. A file that is there is replaced only when the new one is
+complete.
 
 ## Messages while building
 

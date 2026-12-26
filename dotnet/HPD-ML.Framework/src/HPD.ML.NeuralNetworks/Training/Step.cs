@@ -8,6 +8,8 @@ using System.Globalization;
 /// </summary>
 /// <remarks>
 /// Run a step from one thread at a time: two at once are an error. Several steps may use one network at once, as long as none of them changes it.
+/// Random numbers are computed from the seed and from how often the step has run; inside the loop of a fit, from the epoch
+/// and how often it has run in it.
 /// </remarks>
 /// <param name="body">Takes the inputs of Run, and gives what Run gives back.</param>
 /// <param name="training">False to predict: layers such as <see cref="Dropout"/> then do nothing.</param>
@@ -21,7 +23,9 @@ public sealed class Step(Func<Tensor[], Tensor[]> body, bool training = true, in
     private static readonly Lock OneRecording = new();
 
     private readonly List<Recorded> _recorded = [];
-    private readonly Random _random = new(seed);
+    private readonly Random _random = new(seed); // for first weights only
+    private object? _scope; // the epoch of a fit whose runs are counted
+    private long _runs;
     private int _running;
 
     /// <summary>
@@ -69,8 +73,15 @@ public sealed class Step(Func<Tensor[], Tensor[]> body, bool training = true, in
         // The arrays for random numbers and those of the weights stay from run to run. What the step gives is new each time.
         for (int i = 0; i < inputs.Length; i++)
             step.Inputs[i] = inputs[i].Data;
+        var run = TrainingData.Running ?? Array.Find(step.Used, s => s.Run is not null)?.Run;
+        if (run?.Checkpointing == true && step.Changed.Length > 0)
+            run.CheckChanged(step.Changed);
+        if (run?.Scope != _scope)
+            (_scope, _runs) = (run?.Scope, 0);
+        // Which run this is: the epoch of the fit, if there is one, and how many runs came before in it.
+        ulong number = ((ulong)(run?.RandomEpoch ?? 0) << 32) + (ulong)_runs;
         for (int i = 0; i < step.Randoms.Length; i++)
-            Draw(step.Inputs[inputs.Length + i], step.Randoms[i].Normal);
+            Draw(step.Inputs[inputs.Length + i], step.Randoms[i].Normal, SeededRandom.Draw(seed, number, (ulong)i));
         for (int i = 0; i < step.Used.Length; i++)
             step.Inputs[inputs.Length + step.Randoms.Length + i] = step.Used[i].Data!;
         for (int i = 0; i < step.Shapes.Length; i++)
@@ -79,6 +90,7 @@ public sealed class Step(Func<Tensor[], Tensor[]> body, bool training = true, in
             step.Outputs[step.Shapes.Length + i] = step.Changed[i].Next();
 
         step.Program.Run(step.Inputs, step.Outputs);
+        _runs++;
         foreach (var changed in step.Changed)
             changed.TakeNext();
 
@@ -138,12 +150,13 @@ public sealed class Step(Func<Tensor[], Tensor[]> body, bool training = true, in
             : throw new InvalidOperationException("The step gives null. Return the tensors you want to have, or [] if there are none.");
     }
 
-    private void Draw(float[] numbers, bool normal)
+    /// <summary>Goes on as if it had run this many times in the epoch that is running.</summary>
+    internal void Resume(TrainingData run, int runs) => (_scope, _runs) = (run.Scope, runs);
+
+    private static void Draw(float[] numbers, bool normal, ulong draw)
     {
         for (int i = 0; i < numbers.Length; i++)
-            numbers[i] = normal
-                ? MathF.Sqrt(-2 * MathF.Log(1 - _random.NextSingle())) * MathF.Cos(MathF.Tau * _random.NextSingle())
-                : _random.NextSingle();
+            numbers[i] = normal ? SeededRandom.Normal(draw, (ulong)i) : SeededRandom.Uniform(draw, (ulong)i);
     }
 
     private static void Print(string name, int[] shape, float[] numbers)

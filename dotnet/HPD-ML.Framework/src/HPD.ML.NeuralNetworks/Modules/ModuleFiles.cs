@@ -1,6 +1,5 @@
 namespace HPD.ML.NeuralNetworks;
 
-using System.Security.Cryptography;
 using System.Text;
 
 /// <summary>
@@ -12,39 +11,35 @@ public static class ModuleFiles
 
     extension(Module network)
     {
-        /// <summary>Saves the network: its settings and all its numbers.</summary>
+        /// <summary>
+        /// Saves the network: its settings and all its numbers. A file that is there is replaced only when the new one
+        /// is complete.
+        /// </summary>
         public void Save(string path)
         {
-            // Asked for first, so that a network that cannot be saved does not leave an empty file.
+            // Asked for first, so that a network that cannot be saved does not touch the file.
             var (options, numbers) = (network.Options(), network.Numbers());
-            using var file = File.Create(path);
-            using var writer = new BinaryWriter(file, Encoding.UTF8);
-            writer.Write(Format);
-            long start = file.Position;
-            writer.Write(new byte[SHA256.HashSizeInBytes]);
-            writer.Write(network.GetType().FullName!);
-            writer.Write(options.Length);
-            writer.Write(options);
-            writer.Write(numbers.Count);
-            foreach (var (name, stored) in numbers)
+            string full = Path.GetFullPath(path);
+            CheckedFile.Write(full, $"{full}.{Guid.NewGuid():N}.tmp", Format, writer =>
             {
-                writer.Write(name);
-                int[] shape = stored.Leaf?.Sizes ?? [];
-                writer.Write(stored.Data is not null);
-                if (stored.Data is not { } data)
-                    continue;
-                writer.Write(shape.Length);
-                foreach (int size in shape)
-                    writer.Write(size);
-                foreach (float number in data)
-                    writer.Write(number);
-            }
-
-            writer.Flush();
-            file.Position = start + SHA256.HashSizeInBytes;
-            byte[] check = SHA256.HashData(file);
-            file.Position = start;
-            writer.Write(check);
+                writer.Write(network.GetType().FullName!);
+                writer.Write(options.Length);
+                writer.Write(options);
+                writer.Write(numbers.Count);
+                foreach (var (name, stored) in numbers)
+                {
+                    writer.Write(name);
+                    int[] shape = stored.Leaf?.Sizes ?? [];
+                    writer.Write(stored.Data is not null);
+                    if (stored.Data is not { } data)
+                        continue;
+                    writer.Write(shape.Length);
+                    foreach (int size in shape)
+                        writer.Write(size);
+                    foreach (float number in data)
+                        writer.Write(number);
+                }
+            });
         }
     }
 
@@ -61,18 +56,11 @@ public static class ModuleFiles
 
     private static T Read<T>(BinaryReader reader, string path) where T : Module
     {
-        // Compared as bytes: a file of another kind may not even start with text.
-        byte[] format = [(byte)Format.Length, .. Encoding.UTF8.GetBytes(Format)];
-        if (!reader.ReadBytes(format.Length).SequenceEqual(format))
+        if (!CheckedFile.IsOfFormat(reader, Format))
             throw new InvalidDataException(
                 $"'{path}' is not a network saved with network.Save. A whole model is loaded with IModel.Load.");
-
-        // Checked before anything is read: a wrong size could ask for all memory.
-        byte[] check = reader.ReadBytes(SHA256.HashSizeInBytes);
-        long start = reader.BaseStream.Position;
-        if (!check.SequenceEqual(SHA256.HashData(reader.BaseStream)))
+        if (!CheckedFile.IsWhole(reader))
             throw new InvalidDataException($"'{path}' is damaged: it does not hold what was saved. Copy it again, or save the network again.");
-        reader.BaseStream.Position = start;
 
         string type = reader.ReadString();
         var created = ModuleTypes.Create(type, reader.ReadBytes(reader.ReadInt32()));

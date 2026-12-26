@@ -85,8 +85,8 @@ public class LearnerTests
                 rule.Update(Gradients.Of(loss));
                 return [loss];
             });
-            for (int epoch = 0; epoch < 40; epoch++)
-                foreach (var batch in data.Batches(32))
+            foreach (var epoch in data.Epochs(40))
+                foreach (var batch in epoch.Batches(32))
                     learn.Run(batch["Features"], batch.Target);
         }).Fit(Made.Rounds(200, 1, 5, 1));
         var longer = Made.Rounds(50, 9, 30, 2);
@@ -120,8 +120,8 @@ public class LearnerTests
                 rule.Update(Gradients.Of(loss));
                 return [loss];
             }, seed: 5);
-            for (int epoch = 0; epoch < 2; epoch++)
-                foreach (var batch in rows.Batches(32))
+            foreach (var epoch in rows.Epochs(2))
+                foreach (var batch in epoch.Batches(32))
                     step.Run(batch["Photo"], batch.Target);
         }, features: "Photo").Fit(data);
 
@@ -235,9 +235,10 @@ public class LearnerTests
         var data = Made.Amounts(40, 1);
         var learner = ILearner.NeuralNetwork("Amount", () => new ChurnNet(4), options: new() { Epochs = 1000 }, train: !ownLoop ? null : (network, rows) =>
         {
-            foreach (var _ in rows.Batches(1))
-                if (++batches == 3)
-                    source.Cancel();
+            foreach (var epoch in rows.Epochs(1))
+                foreach (var _ in epoch.Batches(1))
+                    if (++batches == 3)
+                        source.Cancel();
         });
         var observer = new Observer(e =>
         {

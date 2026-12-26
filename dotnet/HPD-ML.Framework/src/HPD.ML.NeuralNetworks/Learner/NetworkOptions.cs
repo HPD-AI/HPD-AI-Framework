@@ -28,8 +28,14 @@ public sealed record NetworkOptions
     /// <summary>Another way to change the weights than <see cref="Adam"/>.</summary>
     public Func<Optimizer>? Optimizer { get; init; }
 
+    /// <summary>
+    /// Saves the run as it goes, so that a fit that was stopped goes on when it is run again. Null saves nothing.
+    /// </summary>
+    public Checkpoints? Checkpoints { get; init; }
+
     internal void Check()
     {
+        Checkpoints?.Check();
         ArgumentOutOfRangeException.ThrowIfLessThan(Epochs, 1);
         ArgumentOutOfRangeException.ThrowIfLessThan(BatchSize, 1);
         if (EarlyStoppingRounds < 0)

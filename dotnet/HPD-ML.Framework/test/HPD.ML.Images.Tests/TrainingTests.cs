@@ -114,10 +114,11 @@ public sealed class TrainingTests : IDisposable
             ILearner.NeuralNetwork("Price", () => new FlatNet(), features: ["Photo"], train: (net, table) =>
             {
                 Assert.Equal(0, reads.Sum()); // only checked
-                for (int epoch = 0; epoch < 3; epoch++)
+                foreach (var each in table.Epochs(3))
                 {
+                    int epoch = each.Number;
                     int before = reads.Sum(), seen = 0;
-                    foreach (var batch in table.Batches(2))
+                    foreach (var batch in each.Batches(2))
                     {
                         seen += batch.Rows;
                         Assert.Equal(epoch > 0 && perRow == 1 ? before : before + seen, reads.Sum());
@@ -136,6 +137,27 @@ public sealed class TrainingTests : IDisposable
             Interlocked.Increment(ref reads[row]);
             return new float[] { row, 1, 2, 3 };
         }
+    }
+
+    [Theory]
+    [InlineData(long.MaxValue)]
+    [InlineData(0L)]
+    public void Checkpoints_KnowTheNumbersOfThePhotos_NotOnlyTheirNames(long kept)
+    {
+        RowTable.MostKept = kept;
+        SaveLines("a", 6, seed: 1);
+        var photos = IDataHandle.LoadImageFolder(Path.Combine(_folder.Path, "a"), out var classes);
+        var checkpoints = new Checkpoints(Path.Combine(_folder.Path, "run")) { EveryMinutes = 0 };
+        List<float> Train() =>
+            [.. Answers((ITransform.LoadImage("File", width: 16, height: 16)
+                    | ILearner.NeuralNetwork("Class", () => new LineNet(2), classes: 2, features: ["Photo"],
+                        options: new() { Epochs = 2, Seed = 1, Checkpoints = checkpoints })
+                    | ITransform.KeyToValue("PredictedLabel", classes)).Fit(photos), photos).SelectMany(a => a.Score)];
+        var first = Train();
+        Assert.Equal(first, Train());
+
+        File.Copy(Path.Combine(_folder.Path, "a/lying/00.png"), Path.Combine(_folder.Path, "a/lying/01.png"), overwrite: true);
+        Assert.Contains("the training rows changed", Assert.Throws<InvalidOperationException>(() => Train()).Message);
     }
 
     [Fact]

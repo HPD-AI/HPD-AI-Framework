@@ -6,13 +6,24 @@ using HPD.ML.Abstractions;
 /// <remarks>Every batch, Report and KeepBest first checks whether the fit was cancelled.</remarks>
 public sealed class TrainingData
 {
+    private static readonly AsyncLocal<TrainingData?> Ambient = new();
+
     private readonly RowTable _rows;
     private readonly RowTable? _validation;
-    private readonly Module _network;
     private readonly int _patience;
-    private readonly Random _random;
+    private readonly int _seed;
     private readonly Action<ProgressEvent> _report;
     private readonly Action _throwIfCancelled;
+    private readonly (string Name, Stored Stored)[] _numbers;
+    private readonly Dictionary<Stored, string> _names = [];
+
+    // What the optimizers remember about the weights, and what a checkpoint held that none has asked for yet.
+    private readonly Dictionary<string, (string Optimizer, Optimizer.Memory Memory)> _memory = [];
+    private readonly Dictionary<string, (string Optimizer, List<Saved> Saved)> _remembered = [];
+    private CheckpointRun? _checkpoints;
+    private Epoch? _current;
+    private int _epochs; // how many calls of Epochs gave, for the random numbers
+    private bool _asked;
 
     private double _bestLoss = double.PositiveInfinity;
     private int _roundsWithoutBetter;
@@ -24,9 +35,11 @@ public sealed class TrainingData
     {
         _rows = rows;
         _validation = validation;
-        _network = network;
+        _numbers = [.. network.Numbers()];
+        foreach (var (name, stored) in _numbers)
+            _names.TryAdd(stored, name);
         _patience = patience;
-        _random = new(seed);
+        _seed = seed;
         _report = report;
         _throwIfCancelled = throwIfCancelled;
     }
@@ -37,40 +50,106 @@ public sealed class TrainingData
     /// <summary>Whether the fit was given validation data.</summary>
     public bool HasValidation => _validation is not null;
 
-    /// <summary>All rows to train on once, in a new random order each time. The last batch may be smaller.</summary>
-    public IEnumerable<Batch> Batches(int size) => Batches(size, reuse: false);
+    /// <summary>
+    /// The epochs to train. Loop over it with <c>foreach</c>. With <see cref="NetworkOptions.Checkpoints"/>, it starts
+    /// where the checkpoint was, checkpoints are written between two epochs, and your loop may only change weights
+    /// inside it.
+    /// </summary>
+    /// <param name="count">How many epochs there are in all, also those from before a checkpoint.</param>
+    public IEnumerable<Epoch> Epochs(int count)
+    {
+        ArgumentOutOfRangeException.ThrowIfLessThan(count, 1);
+        if (_checkpoints is not null && _asked)
+            throw new InvalidOperationException(
+                "With Checkpoints, a training loop may call data.Epochs only once, because a checkpoint remembers one place in one " +
+                "loop. Put the phases into one loop and choose by epoch.Number.");
+        _asked = true;
+        if (_checkpoints is not null)
+            CheckEpochs(count);
+        return Loop(count);
+    }
 
     /// <summary>All validation rows once, in their own order. The last batch may be smaller.</summary>
     /// <exception cref="InvalidOperationException">There is no validation data.</exception>
     public IEnumerable<Batch> Validation(int size) => Validation(size, reuse: false);
 
-    /// <param name="size">How many rows in a batch.</param>
-    /// <param name="reuse">Whether a batch may use the arrays of an earlier one. Not for the loops of others, who may keep it.</param>
-    internal IEnumerable<Batch> Batches(int size, bool reuse)
-    {
-        ArgumentOutOfRangeException.ThrowIfLessThan(size, 1);
-        int[] order = [.. Enumerable.Range(0, _rows.Count)];
-        _random.Shuffle(order);
-        return Batches(_rows, order, size, reuse);
-    }
-
     internal IEnumerable<Batch> Validation(int size, bool reuse)
     {
         ArgumentOutOfRangeException.ThrowIfLessThan(size, 1);
         var validation = NeedValidation(nameof(Validation));
-        return Batches(validation, [.. Enumerable.Range(0, validation.Count)], size, reuse);
+        return Batches(validation, [.. Enumerable.Range(0, validation.Count)], size, reuse, 0);
     }
 
-    /// <summary>
-    /// Call it after every epoch with the validation loss. It remembers the best weights, and the fit ends with them.
-    /// Call it before the first epoch too if you continue with <c>from:</c>, so that the old weights may stay the best.
-    /// If <see cref="NetworkOptions.EarlyStoppingRounds"/> is 0, it does nothing.
-    /// </summary>
-    /// <returns>True when it is time to stop, because the loss has not improved for that many calls.</returns>
-    /// <exception cref="InvalidOperationException">There is no validation data, or the loss is not a number.</exception>
-    public bool KeepBest(double loss)
+    // ── Where the run is ─────────────────────────────
+
+    /// <summary>The fit whose training loop is running, in this thread or one that it started.</summary>
+    internal static TrainingData? Running
+    {
+        get => Ambient.Value;
+        set => Ambient.Value = value;
+    }
+
+    /// <summary>A new object whenever an epoch starts or ends: steps then count their runs from 0 again.</summary>
+    internal object Scope { get; private set; } = new();
+
+    /// <summary>The epoch that steps draw random numbers for: 1 for the first one, and 0 outside epochs.</summary>
+    internal int RandomEpoch => _current is null ? 0 : _current.Ordinal + 1;
+
+    /// <summary>The next epoch, or the one that is running.</summary>
+    internal int NextEpoch { get; private set; }
+
+    /// <summary>How many batches of it are done, in the ordinary loop, and their loss.</summary>
+    internal (int Batches, double Sum, int Rows) Done { get; set; }
+
+    /// <summary>Whether the run has stopped early.</summary>
+    internal bool Stopped { get; private set; }
+
+    internal bool Checkpointing => _checkpoints is not null;
+
+    internal Epoch Begin(int number)
+    {
+        _current = new(this, number, _epochs++);
+        Scope = new();
+        return _current;
+    }
+
+    /// <summary>The epoch is over: the next one is next, and nothing of it is done.</summary>
+    internal void End(bool stop)
+    {
+        NextEpoch = _current!.Number + 1;
+        Done = default;
+        Stopped = stop;
+        _current = null;
+        Scope = new();
+    }
+
+    /// <summary>Ends an epoch that a loop left without asking for the next one.</summary>
+    internal void Leave()
+    {
+        if (_current is not null)
+            End(stop: true);
+    }
+
+    internal void SaveIfDue() => _checkpoints?.SaveIfDue();
+
+    internal void NeedCurrent(Epoch epoch)
     {
         _throwIfCancelled();
+        if (epoch != _current)
+            throw new InvalidOperationException(
+                $"Epoch {epoch.Number} is over. Use an epoch only inside its round of 'foreach (var epoch in data.Epochs(...))', " +
+                "and do not collect the epochs in a list first.");
+    }
+
+    internal IEnumerable<Batch> Shuffled(int epoch, int pass, int size, bool reuse, int skip)
+    {
+        int[] order = [.. Enumerable.Range(0, _rows.Count)];
+        SeededRandom.Shuffle(order, SeededRandom.Draw(_seed, (ulong)epoch, (ulong)pass));
+        return Batches(_rows, order, size, reuse, skip);
+    }
+
+    internal bool KeepBest(double loss)
+    {
         NeedValidation(nameof(KeepBest));
         if (!double.IsFinite(loss))
             throw new InvalidOperationException(
@@ -82,19 +161,14 @@ public sealed class TrainingData
         {
             _bestLoss = loss;
             _roundsWithoutBetter = 0;
-            _best = [.. _network.Numbers().Where(n => n.Stored.Data is not null).Select(n => (n.Stored, n.Stored.Keep()!))];
+            _best = [.. _numbers.Where(n => n.Stored.Data is not null).Select(n => (n.Stored, n.Stored.Keep()!))];
             return false;
         }
         return ++_roundsWithoutBetter >= _patience;
     }
 
-    /// <summary>Tells everyone who follows the progress how it goes.</summary>
-    /// <param name="epoch">Counted from 0.</param>
-    /// <param name="loss">The training loss.</param>
-    /// <param name="validationLoss">The loss on the validation data, if there is any.</param>
-    public void Report(int epoch, double loss, double? validationLoss = null)
+    internal void Report(int epoch, double loss, double? validationLoss)
     {
-        _throwIfCancelled();
         _report(new ProgressEvent { Epoch = epoch, MetricName = "Loss", MetricValue = loss });
         if (validationLoss is not null)
             _report(new ProgressEvent { Epoch = epoch, MetricName = "ValidationLoss", MetricValue = validationLoss });
@@ -107,9 +181,174 @@ public sealed class TrainingData
             stored.Restore(data);
     }
 
-    private IEnumerable<Batch> Batches(RowTable rows, int[] order, int size, bool reuse)
+    // ── Checkpoints ─────────────────────────────
+
+    /// <summary>From here on, checkpoints are written, and only what they hold may change.</summary>
+    internal void Attach(CheckpointRun checkpoints)
     {
-        for (int at = 0; at < order.Length; at += size)
+        _checkpoints = checkpoints;
+        foreach (var (_, stored) in _numbers)
+            stored.Run = this;
+    }
+
+    internal void Detach()
+    {
+        foreach (var (_, stored) in _numbers)
+            if (stored.Run == this)
+                stored.Run = null;
+    }
+
+    /// <summary>An optimizer starts to remember something about a weight of the network.</summary>
+    internal void Adopt(Weight weight, Optimizer.Memory memory, string optimizer)
+    {
+        if (!_names.TryGetValue(weight, out var name))
+            return;
+        if (_memory.TryGetValue(name, out var other) && other.Memory != memory)
+            throw new InvalidOperationException(
+                $"Two optimizers change '{name}'. With Checkpoints, each weight must have one optimizer, or it could not be told " +
+                "which numbers belong to which.");
+        if (_remembered.TryGetValue(name, out var saved))
+        {
+            if (saved.Optimizer != optimizer)
+                throw new InvalidOperationException(
+                    $"The checkpoint is from another run: '{name}' was changed by {saved.Optimizer}, and now by {optimizer}. " +
+                    "Change that back to go on, or delete the folder of the checkpoints to train from the start.");
+            _remembered.Remove(name);
+            foreach (var one in saved.Saved)
+                memory.Restore(one.Name, one.Shape, one.Data);
+        }
+        _memory[name] = (optimizer, memory);
+    }
+
+    /// <summary>Called before a step that changes something: throws if a checkpoint would not hold it.</summary>
+    internal void CheckChanged(Stored[] changed)
+    {
+        if (_current is null)
+            throw new InvalidOperationException(
+                "With Checkpoints, a training loop may change weights only inside 'foreach (var epoch in data.Epochs(...))', because " +
+                "a run that goes on from a checkpoint would do anything before or after it a second time.");
+        foreach (var stored in changed)
+            if (!stored.IsMemory && stored.Run != this)
+                throw new InvalidOperationException(
+                    $"With Checkpoints, a training loop may change only the network it was given and what optimizers remember, but " +
+                    $"this step changes other numbers of {stored.Leaf}. They would not be saved. Make them part of the network, or " +
+                    "leave out Checkpoints.");
+    }
+
+    /// <summary>Everything that changes during the run.</summary>
+    internal void Write(BinaryWriter writer)
+    {
+        writer.Write(NextEpoch);
+        writer.Write(Done.Batches);
+        writer.Write(Done.Sum);
+        writer.Write(Done.Rows);
+        writer.Write(Stopped);
+
+        writer.Write(_numbers.Length);
+        foreach (var (name, stored) in _numbers)
+            new Saved(name, stored.Data is null ? [] : stored.Leaf!.Sizes, stored.Data ?? []).Write(writer);
+
+        writer.Write(_bestLoss);
+        writer.Write(_roundsWithoutBetter);
+        writer.Write(_best.Length);
+        foreach (var (stored, data) in _best)
+            new Saved(_names[stored], stored.Leaf!.Sizes, data).Write(writer);
+
+        var memory = _memory
+            .Select(m => (Weight: m.Key, m.Value.Optimizer, Saved: m.Value.Memory.Save()))
+            .Concat(_remembered.Select(r => (Weight: r.Key, r.Value.Optimizer, r.Value.Saved)))
+            .OrderBy(m => m.Weight, StringComparer.Ordinal).ToList();
+        writer.Write(memory.Count);
+        foreach (var (weight, optimizer, saved) in memory)
+        {
+            writer.Write(weight);
+            writer.Write(optimizer);
+            writer.Write(saved.Count);
+            foreach (var one in saved)
+                one.Write(writer);
+        }
+    }
+
+    /// <summary>Takes what <see cref="Write"/> wrote, for a network with the same weights.</summary>
+    internal void Read(BinaryReader reader)
+    {
+        NextEpoch = reader.ReadInt32();
+        Done = (reader.ReadInt32(), reader.ReadDouble(), reader.ReadInt32());
+        Stopped = reader.ReadBoolean();
+        _epochs = NextEpoch; // with checkpoints there is one loop, so the two counts are the same
+
+        var byName = _numbers.ToDictionary(n => n.Name, n => n.Stored);
+        for (int i = reader.ReadInt32(); i > 0; i--)
+        {
+            var saved = Saved.Read(reader);
+            if (saved.Data.Length > 0)
+                byName[saved.Name].Load(saved.Name, saved.Shape, saved.Data);
+        }
+
+        _bestLoss = reader.ReadDouble();
+        _roundsWithoutBetter = reader.ReadInt32();
+        _best = new (Stored, float[])[reader.ReadInt32()];
+        for (int i = 0; i < _best.Length; i++)
+        {
+            var saved = Saved.Read(reader);
+            _best[i] = (byName[saved.Name], saved.Data);
+        }
+
+        for (int i = reader.ReadInt32(); i > 0; i--)
+        {
+            string weight = reader.ReadString(), optimizer = reader.ReadString();
+            var saved = new List<Saved>();
+            for (int k = reader.ReadInt32(); k > 0; k--)
+                saved.Add(Saved.Read(reader));
+            _remembered[weight] = (optimizer, saved);
+        }
+    }
+
+    /// <summary>The numbers that the fit would end with if it stopped here.</summary>
+    internal IEnumerable<(string Name, int[] Shape, float[] Data)> Result()
+    {
+        var best = _best.ToDictionary(b => b.Stored, b => b.Data);
+        foreach (var (name, stored) in _numbers)
+            if (stored.Data is { } data)
+                yield return (name, stored.Leaf!.Sizes, [.. best.GetValueOrDefault(stored, data)]);
+    }
+
+    // ── Inside ─────────────────────────────
+
+    private IEnumerable<Epoch> Loop(int count)
+    {
+        for (int number = _checkpoints is null ? 0 : NextEpoch; number < count && !(_checkpoints is not null && Stopped); number++)
+        {
+            _throwIfCancelled();
+            var epoch = Begin(number);
+            bool left = true;
+            try
+            {
+                yield return epoch;
+                left = false;
+            }
+            finally
+            {
+                if (_current == epoch)
+                    End(stop: left);
+            }
+            SaveIfDue();
+        }
+    }
+
+    /// <summary>Fewer epochs than a checkpoint has trained cannot be given back.</summary>
+    internal void CheckEpochs(int count)
+    {
+        int started = Done.Batches > 0 ? NextEpoch + 1 : NextEpoch;
+        if (count < started)
+            throw new InvalidOperationException(
+                $"The checkpoint is from a run that has trained {started} epochs, but now there are only {count}. Ask for at least " +
+                $"{started}, or delete the folder of the checkpoints to train again.");
+    }
+
+    private IEnumerable<Batch> Batches(RowTable rows, int[] order, int size, bool reuse, int skip)
+    {
+        for (int at = skip * size; at < order.Length; at += size)
         {
             _throwIfCancelled();
             yield return rows.Batch(new(order, at, Math.Min(size, order.Length - at)), reuse);

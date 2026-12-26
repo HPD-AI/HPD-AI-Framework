@@ -21,6 +21,12 @@ public abstract class Stored
 
     private protected Stored(Start start) => _start = start;
 
+    /// <summary>The fit with checkpoints that trains the network these are part of.</summary>
+    internal TrainingData? Run { get; set; }
+
+    /// <summary>Whether an optimizer remembers these.</summary>
+    internal bool IsMemory { get; init; }
+
     /// <summary>Stands for the numbers in a recorded step, or null while the shape is not known.</summary>
     internal Tensor? Leaf { get; private set; }
 
