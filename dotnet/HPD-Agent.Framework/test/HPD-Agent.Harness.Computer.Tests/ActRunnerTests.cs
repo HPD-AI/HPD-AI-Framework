@@ -973,6 +973,38 @@ public sealed class ActRunnerTests
     }
 
     [Fact]
+    public async Task Settle_before_any_input_passes_once_the_desktop_is_quiet()
+    {
+        var (_, host) = await StartAsync();
+        var r = await Run(host, null, "w1", new ActWait { Until = new WaitCondition { Settle = true }, TimeoutMs = 5000 });
+        r.Ok.Should().BeTrue(r.Steps[0].Error?.Message);
+        r.Steps[0].Warning.Should().Contain("Nothing was sent before");
+    }
+
+    [Fact]
+    public async Task A_refusal_on_an_empty_desktop_says_that_no_window_is_open()
+    {
+        var (desk, host) = await StartAsync();
+        async Task<ComputerError> Error(string? window, ActStep step)
+        {
+            var r = await Run(host, null, window, step);
+            r.Ok.Should().BeFalse();
+            return (r.Error ?? r.Steps[0].Error)!;
+        }
+        ActStep text = new ActWait { Until = new WaitCondition { Text = new WaitText { Contains = "x" } }, TimeoutMs = 200 };
+        host.Observed.WorkedIn = null;
+        (await Error(null, text)).Message.Should().Contain("Name the window", "one is open");
+        desk.Empty = true;
+        foreach (var asks in new[] { await Error(null, text), await Error(null, new ActFocus { Find = new ActQuery { Role = "button" } }), await Error(null, new ActKeys { Keys = "escape" }), await Error("w9", text) })
+        {
+            asks.Message.Should().Be("No window is open on this desktop: there is nothing to act on.");
+            asks.Hint.Should().Be("The host declared no apps to open.");
+        }
+        (await Error(null, new ActOpen { App = "Files" })).Message.Should().Contain("'Files' is not an app the host declared. No window is open");
+        (await Error(null, new ActWait { Until = new WaitCondition { Window = new WaitWindow { TitleContains = "photo" } }, TimeoutMs = 200 })).Message.Should().StartWith("Not satisfied after").And.EndWith("No window is open on this desktop.");
+    }
+
+    [Fact]
     public async Task Settle_needs_a_change_after_the_previous_step()
     {
         var (desk, host) = await StartAsync();

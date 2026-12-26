@@ -108,6 +108,11 @@ internal sealed partial class Generator
         b.Append("    public static readonly Role[] ShowMenuPressRoles = ").Append(Roles("show_menu_instead", "press_roles")).AppendLine(";");
         b.AppendLine("    /// <summary>How deep under a menu that opened inside its window the items sit.</summary>");
         b.Append("    public const int ShownMenuDepth = ").Append(Int(act.Map("show_menu_instead")!, "menu_depth")).AppendLine(";");
+        string Codes(string key) => "[" + string.Join(", ", act.Map("nothing_open")!.List(key).Select(c => $"\"{c}\"")) + "]";
+        b.AppendLine("    /// <summary>Refusals that ask for a window, a ref or a picture: on a desktop without a window that is said instead.</summary>");
+        b.Append("    public static readonly string[] NothingOpenInstead = ").Append(Codes("instead")).AppendLine(";");
+        b.AppendLine("    /// <summary>Refusals beside which it is said.</summary>");
+        b.Append("    public static readonly string[] NothingOpenBesides = ").Append(Codes("besides")).AppendLine(";");
         var wheel = act.Map("scroll_instead")!;
         b.AppendLine("    /// <summary>What scrolls: any other element is scrolled by the nearest of these around it.</summary>");
         b.Append("    public static readonly Role[] ScrollHolderRoles = ").Append(Roles("scroll_instead", "holders")).AppendLine(";");

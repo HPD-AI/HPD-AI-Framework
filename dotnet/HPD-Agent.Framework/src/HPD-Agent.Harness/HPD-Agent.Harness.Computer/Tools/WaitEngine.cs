@@ -139,7 +139,11 @@ internal static class WaitEngine
         if (feed is null)
             return new(false, null, null, "no change events", RefusalCode.ActionUnsupported,
                 "This desktop sends no change events, so settling cannot be seen; wait for a window, element, ref or text instead.");
-        var result = await feed.SettleAsync(baseline, deadline, TimeSpan.FromMilliseconds(ActRules.WaitSettleQuietMs), ct).ConfigureAwait(false);
+        var quiet = TimeSpan.FromMilliseconds(ActRules.WaitSettleQuietMs);
+        if (baseline == DateTimeOffset.MinValue // nothing was sent yet, so nothing can have been left undone
+            && await feed.SettleAsync(baseline, Deadline.After(quiet < deadline.Remaining ? quiet : deadline.Remaining), quiet, ct).ConfigureAwait(false) != SettleResult.StillChanging)
+            return new(true, null, null, $"quiet for {ActRules.WaitSettleQuietMs} ms", Note: "Nothing was sent before this wait, and nothing is changing.");
+        var result = await feed.SettleAsync(baseline, deadline, quiet, ct).ConfigureAwait(false);
         return result switch
         {
             SettleResult.Settled => new(true, null, null, $"changed, then quiet for {ActRules.WaitSettleQuietMs} ms"),

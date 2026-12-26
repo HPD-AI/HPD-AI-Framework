@@ -67,7 +67,7 @@ internal static class ActRunner
                             "This call ran before and its result is no longer kept; its input may have run.", "Observe before acting again."), null) with { InputEmitted = false }, ct).ConfigureAwait(false);
                 }
             }
-            var result = await new Batch(host, request, planned, deadline).RunAsync(ct).ConfigureAwait(false);
+            var result = await NothingOpenAsync(host, await new Batch(host, request, planned, deadline).RunAsync(ct).ConfigureAwait(false), null, ct).ConfigureAwait(false);
             if (replayKey is not null) host.State.Replay.Keep(replayKey, result);
             return result;
         }
@@ -80,13 +80,32 @@ internal static class ActRunner
     /// <summary>A batch that did not run, with what the desktop looks like where the answer shows it: its advice to look is of no use then.</summary>
     private static async Task<ActResult> RefusedAsync(ActHost host, ActResult result, CancellationToken ct)
     {
-        if (host.Settings.View is null) return result;
+        if (host.Settings.View is null) return await NothingOpenAsync(host, result, null, ct).ConfigureAwait(false);
         var deadline = Deadline.After(host.Settings.Observe.Timeout);
         var windows = await host.A11y.ListWindowsAsync(deadline, ct).ConfigureAwait(false);
         var window = host.Observed.WorkedIn is { } worked && host.Observed.Refs.TryWindow(worked, out var id) && windows.Windows.Any(w => w.Id == id) ? id
             : (windows.Windows.FirstOrDefault(w => w.Focused.IsTrue()) ?? windows.Windows.FirstOrDefault())?.Id;
         var (text, _) = await AutomaticView.ComposeAsync(host.A11y, host.Observed, new ViewAfter(window, []), windows, Unpictured(host), deadline, ct).ConfigureAwait(false);
-        return WithoutReads(result) with { View = text };
+        return WithoutReads(await NothingOpenAsync(host, result, windows, ct).ConfigureAwait(false)) with { View = text };
+    }
+
+    /// <summary>
+    /// The result with its refusals saying that no window is open, where that is so: asking for a window or a ref there is none
+    /// of sends a model guessing (physical-vocabulary.yaml <c>act.nothing_open</c>).
+    /// </summary>
+    private static async Task<ActResult> NothingOpenAsync(ActHost host, ActResult result, WindowInventory? windows, CancellationToken ct)
+    {
+        static bool Instead(ComputerError? e) => e is not null && ActRules.NothingOpenInstead.Contains(e.Code);
+        static bool Besides(ComputerError? e) => e is not null && ActRules.NothingOpenBesides.Contains(e.Code);
+        if (result.Ok || !result.Steps.Select(s => s.Error).Append(result.Error).Any(e => Instead(e) || Besides(e))) return result;
+        windows ??= await host.A11y.ListWindowsAsync(Deadline.After(host.Settings.Observe.Timeout), ct).ConfigureAwait(false);
+        if (windows is not { Complete: true, Windows.Count: 0 }) return result;
+        const string None = "No window is open on this desktop";
+        var apps = host.Settings.Apps;
+        var open = apps.Count == 0 ? "The host declared no apps to open." : $"Apps that can be opened: {string.Join(", ", apps.Select(a => a.Name))}.";
+        ComputerError? Say(ComputerError? e) => Instead(e) ? e! with { Message = $"{None}: there is nothing to act on.", Hint = open }
+            : Besides(e) ? e! with { Message = $"{e.Message} {None}." } : e;
+        return result with { Error = Say(result.Error), Steps = [.. result.Steps.Select(s => s with { Error = Say(s.Error) })] };
     }
 
     /// <summary>For a read that no picture comes with: where they do come, a place would be taken for one on them.</summary>

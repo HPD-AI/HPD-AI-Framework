@@ -766,6 +766,10 @@ act:
     press_roles: [menubutton]   # its menu is what a press opens; any other element gets a right click
     menu_depth: 30   # a menu that opened inside the window, not as one of its own: how deep under it its items sit (GTK 4: 13)
     note: "GTK 4 has no menu action at all; its menus are part of the window's own tree (O224)."
+  nothing_open:   # a refusal on a desktop that shows no window says so
+    instead: [window_changed, focus_unproven, unknown_ref, stale_element, capture_expired]   # they ask for a window, a ref or a picture there is none of
+    besides: [wait_timeout, no_change, app_not_declared]   # what they say still holds
+    note: "Said only when the window listing is complete and empty. Before, such a refusal asked to name a window (O237: 23 of 30 refused steps in 12 tasks were on two empty desktops)."
   scroll_instead:   # scroll on an element whose app has no scrolling for it
     holders: [document, scrollarea, listbox, list, table, grid, tree]   # any other element: the nearest of these around it is scrolled, and the result says so
     never_over: [spinbutton, slider, combobox, tablist]   # what the wheel changes instead of scrolling: not sent where one of these is
@@ -849,6 +853,7 @@ act:
     baseline: previous_step_sent
     settle_quiet_ms: 400
     settle_no_change: fails
+    settle_nothing_sent: "before the session's first input nothing can have been left undone: the wait passes once the desktop is quiet, with a note"
     settle_still_changing: passes_with_note
   saves:
     rules:
