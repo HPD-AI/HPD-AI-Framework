@@ -28,7 +28,7 @@ permissions:
 jobs:
   test:
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 45
+    timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
@@ -54,6 +54,15 @@ jobs:
           python3 -m venv "$RUNNER_TEMP/mkl"
           "$RUNNER_TEMP/mkl/bin/pip" install mkl==2026.3.0
           echo "HPD_ML_MKL=$RUNNER_TEMP/mkl/lib" >> "$GITHUB_ENV"
+      # XLA's PJRT plugin for the CPU, as Google's machine learning account publishes it on PyPI, for the tests of the PJRT
+      # package, which show as skipped without it. It proves nothing about GPUs. It is only used here, never shipped.
+      - name: PJRT CPU plugin
+        if: runner.os == 'Linux' && runner.arch == 'X64'
+        run: |
+          echo "xla-cpu-pjrt==0.0.1 --hash=sha256:55837b6b7b47daa717f2d9a5a03563ea0ceaa338d06a81a1e2d3f060d960decc" > "$RUNNER_TEMP/pjrt.txt"
+          python3 -m venv "$RUNNER_TEMP/pjrt"
+          "$RUNNER_TEMP/pjrt/bin/pip" install --no-deps --require-hashes -r "$RUNNER_TEMP/pjrt.txt"
+          echo "HPD_ML_PJRT=$(echo "$RUNNER_TEMP"/pjrt/lib/python*/site-packages/xla_plugins/xla_cpu_pjrt/xla_cpu_pjrt.so)" >> "$GITHUB_ENV"
       - name: Build
         run: dotnet build HPD-ML.Framework.slnx -c Release
       # One test project at a time (-m:1). LightGBM's threads spin while they wait, so two test processes that train

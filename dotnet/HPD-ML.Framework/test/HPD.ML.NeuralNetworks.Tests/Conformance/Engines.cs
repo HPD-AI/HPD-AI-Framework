@@ -14,11 +14,15 @@ using Xunit.Sdk;
 /// <param name="OwnDistance">
 /// The same, but from its own numbers when a row is computed among others, or with another number of cores.
 /// </param>
+/// <param name="FlushesSubnormals">
+/// Whether it takes numbers below the smallest normal float for 0, and gives 0 for them, as XLA does on the CPU.
+/// <see cref="ConformanceTests.SpecialNumbers"/> then tries the smallest normal ones in their place.
+/// </param>
 /// <param name="Missing">
 /// Why it cannot run here, such as "no NVIDIA GPU", or null if it can. Its tests are then reported as skipped.
 /// </param>
 internal sealed record EngineUnderTest(
-    string Name, Func<IEngine> Make, Func<IEngine> Against, float Distance, Func<string?>? Missing = null, float OwnDistance = 0);
+    string Name, Func<IEngine> Make, Func<IEngine> Against, float Distance, Func<string?>? Missing = null, float OwnDistance = 0, bool FlushesSubnormals = false);
 
 internal static class Engines
 {
@@ -30,6 +34,10 @@ internal static class Engines
         // its own order, which depends on the sizes of a call, and so on how it is divided. So a row alone is not the same
         // bits as among others, and after a few matrix products that difference grows.
         new("mkl", () => new CpuEngine([new Mkl.MklKernel(0), .. Kernels.All]), () => new CpuEngine(), 1e-5f, MklTests.Missing, OwnDistance: 2e-4f),
+#elif HPD_ML_PJRT
+        // XLA adds up in its own order, and has its own Exp and its like. It runs on the device of the plugin that
+        // HPD_ML_PJRT names: only a plugin for the CPU has been tried.
+        new("pjrt", () => new Pjrt.PjrtEngine(cache: new Pjrt.ProgramCache(null)), () => new CpuEngine(), 1e-5f, PjrtTests.Missing, OwnDistance: 1e-5f, FlushesSubnormals: true),
 #else
         // It adds floats up in another way than the plain one does. So its own bits are held in Bits.txt.
         new("built-in", () => new CpuEngine(), () => new PlainEngine(), 1e-5f),

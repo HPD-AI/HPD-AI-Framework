@@ -43,9 +43,10 @@ public class ConformanceTests
     public void SpecialNumbers(string engine)
     {
         var under = Engines.Named(engine);
+        float smallest = under.FlushesSubnormals ? 1.17549435e-38f : float.Epsilon;
         float[] special =
         [
-            float.NaN, float.PositiveInfinity, float.NegativeInfinity, 0f, -0f, 1, -1, float.Epsilon, -float.Epsilon,
+            float.NaN, float.PositiveInfinity, float.NegativeInfinity, 0f, -0f, 1, -1, smallest, -smallest,
             float.MaxValue, float.MinValue, 1e30f, -1e-30f, 89, -104
         ];
         // Every pair of them, and then some, so that the length fits no vector.

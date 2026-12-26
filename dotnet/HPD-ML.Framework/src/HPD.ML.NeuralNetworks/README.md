@@ -459,6 +459,7 @@ complete.
 | `HPDNN009` | A layer is created while the network computes, so its weights would be lost | Create it in a field |
 | `HPDNN010` | `Mean(x)` could be your layer `mean` or the function | Write `mean.Forward(x)` or `Tensor.Mean(x)` |
 | `HPDNN011` | The network computes with a value that can be set after it is created. A loaded model would not have it | Make it `readonly`, and let a setting after the class name decide |
+| `HPDNN012` | Two engine packages are referenced, `-Pjrt` and `-Mlx` | Remove one of them |
 
 Some layers only show up while the program runs. For a list of layers in a field of type `object`, training in a pipeline and `network.Save`
 stop with an error. For a layer inside an object of yours that you only know by its interface or base type, or one that a function has
@@ -481,6 +482,8 @@ An ordinary application on an x86 processor without FMA runs, but its matrix mul
 ## What it cannot do yet
 
 - **Use a graphics card.** It uses all cores of the processor, which is enough for tables and small photos, but not for large networks.
+  The package [`HPD-ML-NeuralNetworks-Pjrt`](../HPD.ML.NeuralNetworks.Pjrt/README.md) is made for NVIDIA cards, but has not yet run on
+  one, so it is not a promise.
 - **Learn a very large vocabulary as if every row counted.** An ordinary training step goes through the whole table of an
   `Embedding`, so a table with a million words costs that time and memory in each. [`OnlyUsedRows`](#large-tables) avoids it, with other
   results.

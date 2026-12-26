@@ -90,3 +90,34 @@ public class ProjectTests
         Assert.Contains(seen, t => t.Name == "Holder");
     }
 }
+
+/// <summary>What is written for the engine packages that a project references.</summary>
+public class EnginePackageTests
+{
+    private static (string Written, string[] Errors) With(params string[] packages)
+    {
+        var references = packages.Select(name => Build.Named("HPD.ML.NeuralNetworks." + name, ["public class Here;"])).ToArray();
+        var compilation = Build.Compile("App", ["public class App;"], references: [.. references.Select(r => Microsoft.CodeAnalysis.MetadataReference.CreateFromImage(r.Emit()))]);
+        var driver = Microsoft.CodeAnalysis.CSharp.CSharpGeneratorDriver.Create(new EnginePackageGenerator())
+            .RunGenerators(compilation).GetRunResult();
+        return (string.Join("\n", driver.GeneratedTrees), [.. driver.Diagnostics.Select(d => d.Id)]);
+    }
+
+    [Fact]
+    public void EachReferencedPackage_IsInstalled()
+    {
+        var (written, errors) = With("Mkl", "Pjrt");
+        Assert.Empty(errors);
+        Assert.Contains("Mkl.MklPackage.Install();", written);
+        Assert.Contains("Pjrt.PjrtPackage.Install();", written);
+        Assert.Empty(With().Written);
+    }
+
+    [Fact]
+    public void TwoEngines_AreABuildError()
+    {
+        var (written, errors) = With("Pjrt", "Mlx");
+        Assert.Equal(["HPDNN012"], errors);
+        Assert.Empty(written);
+    }
+}

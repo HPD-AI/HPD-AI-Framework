@@ -84,5 +84,18 @@ internal sealed class Held(int count)
 
 internal static class Engine
 {
-    public static IEngine Current { get; } = new CpuEngine();
+    private static readonly IEngine BuiltIn = new CpuEngine();
+    private static IEngine _current = BuiltIn;
+
+    /// <summary>The built-in engine, or that of the engine package that is installed.</summary>
+    public static IEngine Current => Volatile.Read(ref _current);
+
+    /// <summary>Takes the place of the built-in engine. One program has one: of another type it is refused.</summary>
+    public static void Install(IEngine engine)
+    {
+        var before = Interlocked.CompareExchange(ref _current, engine, BuiltIn);
+        if (before != BuiltIn && before.GetType() != engine.GetType())
+            throw new InvalidOperationException(
+                $"Two engine packages are installed, with {before.GetType().Name} and {engine.GetType().Name}. Keep one of them.");
+    }
 }
