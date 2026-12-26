@@ -1,0 +1,9 @@
+<Project>
+  <!-- Copies the desktop's start script from the package to Desktop/hpd-desktop next to the app, where SandboxDesktop.HostScriptPath looks. -->
+  <ItemGroup>
+    <None Include="$(MSBuildThisFileDirectory)../desktop/hpd-desktop"
+          Link="Desktop/hpd-desktop"
+          CopyToOutputDirectory="PreserveNewest"
+          Visible="false" />
+  </ItemGroup>
+</Project>

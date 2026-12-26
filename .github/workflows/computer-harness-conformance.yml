@@ -121,6 +121,8 @@ jobs:
               --host-desktop "$RUNNER_TEMP/helper-aot/hpd-computer-helper" \
               --fixture "$PWD/test/HPD-Agent.Harness.Computer.Linux.LiveSmoke/fixtures/gtk_fixture.py" --python /usr/bin/python3 $wm
           done
+      - name: From its packages, in an app outside the repository (built and published; nothing is uploaded)
+        run: test/HPD-Agent.Harness.Computer.PackageSmoke/run.sh "$RUNNER_TEMP/helper-aot/hpd-computer-helper"
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: atspi-dump, path: "${{ runner.temp }}/atspi-dump.json", if-no-files-found: ignore }

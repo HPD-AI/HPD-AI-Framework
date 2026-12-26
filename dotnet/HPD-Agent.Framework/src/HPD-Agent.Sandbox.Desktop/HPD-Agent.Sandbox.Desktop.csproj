@@ -22,8 +22,11 @@
   </ItemGroup>
 
   <ItemGroup>
-    <!-- The desktop parts, run by a Host Process desktop unit from next to the assembly (containers carry their own copy). -->
-    <None Include="Desktop/hpd-desktop" CopyToOutputDirectory="PreserveNewest" Pack="true" PackagePath="contentFiles/any/any/Desktop/hpd-desktop" />
+    <!-- The desktop parts, run by a Host Process desktop unit from next to the assembly (containers carry their own copy).
+         Projects that reference this one get the script copied; package consumers, also indirect ones, through
+         buildTransitive (content files reach neither the output nor an indirect consumer). -->
+    <None Include="Desktop/hpd-desktop" CopyToOutputDirectory="PreserveNewest" Pack="true" PackagePath="desktop/" />
+    <None Include="buildTransitive/HPD-Agent.Sandbox.Desktop.targets" Pack="true" PackagePath="buildTransitive/" />
   </ItemGroup>
 
   <ItemGroup>

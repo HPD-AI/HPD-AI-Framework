@@ -338,6 +338,9 @@ jobs:
         -- --output-root
         dotnet/HPD-Environment.Framework/src/HPD-Environment.Search.Ripgrep/obj/RipgrepPack
 
+    - name: Build the computer harness helper
+      run: bash dotnet/HPD-Agent.Framework/eng/build-computer-helper.sh linux-x64
+
     - name: Build graph source generator for packing
       run: >-
         dotnet build

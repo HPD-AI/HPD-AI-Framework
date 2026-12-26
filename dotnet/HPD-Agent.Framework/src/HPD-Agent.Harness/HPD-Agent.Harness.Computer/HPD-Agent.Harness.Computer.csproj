@@ -54,17 +54,21 @@
   </ItemGroup>
 
   <!--
-    The helper travels with the package when a release has built it: helpers/<rid>/hpd-computer-helper[.exe]
-    (Native AOT, one per runtime) is packed as runtimes/<rid>/native/, which NuGet copies next to the app, where
-    HelperLocator looks. Without the folder the package carries none, and the helper is named or found elsewhere.
+    The helper travels with the package: helpers/<rid>/native/hpd-computer-helper[.exe] (Native AOT, one per runtime;
+    built by eng/build-computer-helper.sh) is packed under runtimes/, which NuGet copies next to the app, where
+    HelperLocator looks. Without a helper the harness cannot start on a host desktop, so a package without any is not made.
   -->
   <PropertyGroup>
     <HelperBinariesDirectory Condition="'$(HelperBinariesDirectory)' == ''">$(MSBuildThisFileDirectory)helpers</HelperBinariesDirectory>
   </PropertyGroup>
-  <ItemGroup Condition="Exists('$(HelperBinariesDirectory)')">
-    <None Include="$(HelperBinariesDirectory)/**/hpd-computer-helper;$(HelperBinariesDirectory)/**/hpd-computer-helper.exe"
-          Pack="true" PackagePath="runtimes/%(RecursiveDir)native/" Visible="false" />
+  <ItemGroup>
+    <!-- Laid out as in the package: pack adds what the ** matched, <rid>/native/, to the package path. -->
+    <HelperBinary Include="$(HelperBinariesDirectory)/**/hpd-computer-helper;$(HelperBinariesDirectory)/**/hpd-computer-helper.exe" />
+    <None Include="@(HelperBinary)" Pack="true" PackagePath="runtimes/" Visible="false" />
   </ItemGroup>
+  <Target Name="RequireHelper" BeforeTargets="GenerateNuspec" Condition="'@(HelperBinary)' == ''">
+    <Error Text="No hpd-computer-helper under $(HelperBinariesDirectory). Run eng/build-computer-helper.sh for each runtime before packing HPD-Agent.ToolHarness.Computer." />
+  </Target>
 
   <ItemGroup>
     <!-- Public is what an app that registers the harness uses: the harness, its settings, and its functions' requests and

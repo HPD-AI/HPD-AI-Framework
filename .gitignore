@@ -92,3 +92,6 @@ HPDOS/backend/.hpdos/**/*.sqlite-wal
 # Real Twilio call settings (credentials)
 **/twilio-real-call.env
 __pycache__/
+
+# The computer harness's helper binaries, built for a package (eng/build-computer-helper.sh)
+dotnet/HPD-Agent.Framework/src/HPD-Agent.Harness/HPD-Agent.Harness.Computer/helpers/
