@@ -95,6 +95,19 @@ public class OperationTests
     }
 
     [Theory]
+    [InlineData(3)] // shorter than a vector
+    [InlineData(20)]
+    public void Pad_KeepsTheSignOfZero(int length)
+    {
+        var x = new Tensor(Op.Input, [2, length]);
+        float[] zeros = [.. Enumerable.Repeat(-0f, 2 * length)];
+        float[] padded = Run(Tensor.Pad(x, 1, 1, 0), (x, zeros));
+        Assert.Equal(
+            Enumerable.Range(0, padded.Length).Select(i => i % (length + 1) == 0 ? 0 : int.MinValue),
+            padded.Select(BitConverter.SingleToInt32Bits));
+    }
+
+    [Theory]
     [InlineData(1, 5, 1)]
     [InlineData(3, 4, 1)]
     [InlineData(3, 4, 2)]
