@@ -7,9 +7,10 @@ using System.Buffers;
 /// after another, each on as many cores as it is worth. <see cref="PlainKernel"/> says what every operation means, and
 /// other kernels and engines are checked against it.
 /// </summary>
-internal sealed class CpuEngine : IEngine
+/// <param name="kernels">The kernels to choose from, or null for <see cref="Kernels.InUse"/>.</param>
+internal sealed class CpuEngine(IKernel[]? kernels = null) : IEngine
 {
-    public ICompiled Compile(Graph graph) => new Compiled(graph);
+    public ICompiled Compile(Graph graph) => new Compiled(graph, kernels);
 
     public IHeldValue Hold(ElementType type, int length)
         => type == ElementType.Float32
@@ -17,12 +18,12 @@ internal sealed class CpuEngine : IEngine
             : throw new NotSupportedException($"The built-in engine does not hold {type} numbers yet.");
 
     // What depends on the numbers of the frozen weights, or on which they are, waits until they are known.
-    private sealed class Compiled(Graph graph) : ICompiled
+    private sealed class Compiled(Graph graph, IKernel[]? kernels) : ICompiled
     {
         public Graph Graph => graph;
         public IPrepared Prepare(Weights frozen)
         {
-            var program = new Program(graph, frozen);
+            var program = new Program(graph, frozen, kernels);
             if (Environment.GetEnvironmentVariable(Kernels.Show) == "1")
                 foreach (var (node, kernel) in program.Kernels)
                     Console.WriteLine($"HPD-ML: {node.Op} {node} with the {kernel} kernel");
@@ -53,7 +54,7 @@ internal sealed class CpuEngine : IEngine
         private readonly int _size;          // how large the block is
         private readonly Held _noHeld = new(0);
 
-        public Program(Graph graph, Weights frozen)
+        public Program(Graph graph, Weights frozen, IKernel[]? among)
         {
             Graph = graph;
             var steps = graph.Steps;
@@ -89,12 +90,12 @@ internal sealed class CpuEngine : IEngine
                 bool changes = _inputs[i].Any(x => _fixed[x] is null);
                 if (steps[i].Loop is { } loop)
                 {
-                    _loops[i] = new(new(loop.Going, Weights.None), new(loop.Body, Weights.None));
+                    _loops[i] = new(new(loop.Going, Weights.None, among), new(loop.Body, Weights.None, among));
                     changes = true;
                 }
                 else if (steps[i].Op != Op.Reshape)
                 {
-                    var kernel = NeuralNetworks.Kernels.For(steps[i]);
+                    var kernel = NeuralNetworks.Kernels.For(steps[i], among);
                     // A weight that will not change is laid out for the kernel once.
                     int ready = changes ? kernel.Prepares(steps[i]) : -1;
                     if (ready >= 0 && !constant.Contains(steps[i].Inputs[ready]))
@@ -115,7 +116,7 @@ internal sealed class CpuEngine : IEngine
                 else
                     _fixed[i] = Fixed(i);
             }
-            _work = [.. Chain.Find(work, steps, _inputs)];
+            _work = [.. Chain.Find(work, steps, _inputs, among)];
             Kernels = [.. _work.SelectMany(w => w.Chain?.Taken ?? w.Steps.Where(i => takes[i].Has).Select(i => (steps[i], takes[i].Kernel)))
                 .Concat(_loops.OfType<LoopProgram>().SelectMany(l => l.Kernels))];
 

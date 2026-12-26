@@ -21,7 +21,7 @@ internal sealed class Chain : IParts
     private readonly int _rows, _atOnce, _parts;
     private readonly long _own; // how much scratch each part has
 
-    private Chain(IReadOnlyList<Tensor> steps, int[] places, int[][] inputs)
+    private Chain(IReadOnlyList<Tensor> steps, int[] places, int[][] inputs, IKernel[]? among = null)
     {
         _rows = steps[0].Sizes[0];
         _atOnce = (int)Math.Clamp(NumbersAtOnce / (steps.Sum(s => (long)s.Length) / _rows), 1, _rows);
@@ -31,7 +31,7 @@ internal sealed class Chain : IParts
         {
             var divided = Divides(s.Item)!;
             Tensor most = Few(s.Item, divided, _atOnce);
-            var kernel = Kernels.For(most);
+            var kernel = Kernels.For(most, among);
             return new Link(
                 places[s.Index], s.Item.Length / _rows, inputs[s.Index], [.. s.Item.Inputs.Zip(divided, (x, d) => d ? x.Length / _rows : 0)],
                 s.Item, kernel.Name, kernel.Plan(most, mostTiles: 1, prepared: false), kernel.Plan(Few(s.Item, divided, rest), mostTiles: 1, prepared: false));
@@ -56,7 +56,7 @@ internal sealed class Chain : IParts
     /// Puts the steps in an order with chains, where every step still comes after its inputs. A chain comes out with its
     /// steps, and any other step alone.
     /// </summary>
-    public static List<(int[] Steps, Chain? Chain)> Find(IReadOnlyList<int> work, Tensor[] steps, int[][] inputs)
+    public static List<(int[] Steps, Chain? Chain)> Find(IReadOnlyList<int> work, Tensor[] steps, int[][] inputs, IKernel[]? among = null)
     {
         var order = new List<(int[], Chain?)>();
         var waiting = work.ToHashSet(); // for their turn
@@ -73,7 +73,7 @@ internal sealed class Chain : IParts
                 {
                     foreach (int step in before)
                         order.Add(([step], null));
-                    order.Add(([.. chain], new([.. chain.Select(s => steps[s])], [.. chain], [.. chain.Select(s => inputs[s])])));
+                    order.Add(([.. chain], new([.. chain.Select(s => steps[s])], [.. chain], [.. chain.Select(s => inputs[s])], among)));
                     waiting.ExceptWith(before);
                     waiting.ExceptWith(chain);
                     continue;

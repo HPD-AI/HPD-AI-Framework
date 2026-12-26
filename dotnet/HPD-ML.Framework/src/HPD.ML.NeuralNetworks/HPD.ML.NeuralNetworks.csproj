@@ -11,6 +11,8 @@
 
   <ItemGroup>
     <InternalsVisibleTo Include="HPD.ML.NeuralNetworks.Tests" />
+    <InternalsVisibleTo Include="HPD.ML.NeuralNetworks.Mkl" />
+    <InternalsVisibleTo Include="HPD.ML.NeuralNetworks.Mkl.Tests" />
     <InternalsVisibleTo Include="HPD.ML.Images.Tests" />
     <InternalsVisibleTo Include="HPD.ML.Serialization.Zip" />
     <InternalsVisibleTo Include="HPD.ML.Serialization.Zip.Tests" />

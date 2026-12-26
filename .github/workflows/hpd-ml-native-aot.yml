@@ -13,6 +13,8 @@ on:
       - 'dotnet/HPD-ML.Framework/src/HPD.ML.Core/**'
       - 'dotnet/HPD-ML.Framework/src/HPD.ML.Abstractions/**'
       - 'dotnet/HPD-ML.Framework/test/HPD.ML.NeuralNetworks.AotSmoke/**'
+      - 'dotnet/HPD-ML.Framework/src/HPD.ML.NeuralNetworks.Mkl/**'
+      - 'dotnet/HPD-ML.Framework/test/HPD.ML.NeuralNetworks.Mkl.AotSmoke/**'
       - 'dotnet/shared/src/HPD-Events/**'
       - 'dotnet/Directory.Build.*'
       - 'dotnet/Directory.Packages.props'
@@ -25,6 +27,8 @@ on:
       - 'dotnet/HPD-ML.Framework/src/HPD.ML.Core/**'
       - 'dotnet/HPD-ML.Framework/src/HPD.ML.Abstractions/**'
       - 'dotnet/HPD-ML.Framework/test/HPD.ML.NeuralNetworks.AotSmoke/**'
+      - 'dotnet/HPD-ML.Framework/src/HPD.ML.NeuralNetworks.Mkl/**'
+      - 'dotnet/HPD-ML.Framework/test/HPD.ML.NeuralNetworks.Mkl.AotSmoke/**'
       - 'dotnet/shared/src/HPD-Events/**'
       - 'dotnet/Directory.Build.*'
       - 'dotnet/Directory.Packages.props'
@@ -63,3 +67,21 @@ jobs:
       - name: Run Native AOT smoke
         shell: bash
         run: dotnet/HPD-ML.Framework/test/HPD.ML.NeuralNetworks.AotSmoke/bin/Release/${{ matrix.framework }}/${{ matrix.rid }}/publish/HPD.ML.NeuralNetworks.AotSmoke
+      # The same for an application with the MKL package, which finds Intel's library.
+      - name: Intel MKL
+        if: runner.os == 'Linux'
+        run: |
+          python3 -m venv "$RUNNER_TEMP/mkl"
+          "$RUNNER_TEMP/mkl/bin/pip" install mkl==2026.3.0
+          echo "HPD_ML_MKL=$RUNNER_TEMP/mkl/lib" >> "$GITHUB_ENV"
+      - name: Publish Native AOT smoke with MKL
+        run: >-
+          dotnet publish
+          dotnet/HPD-ML.Framework/test/HPD.ML.NeuralNetworks.Mkl.AotSmoke/HPD.ML.NeuralNetworks.Mkl.AotSmoke.csproj
+          -c Release
+          -f ${{ matrix.framework }}
+          -r ${{ matrix.rid }}
+          --self-contained true
+      - name: Run Native AOT smoke with MKL
+        shell: bash
+        run: dotnet/HPD-ML.Framework/test/HPD.ML.NeuralNetworks.Mkl.AotSmoke/bin/Release/${{ matrix.framework }}/${{ matrix.rid }}/publish/HPD.ML.NeuralNetworks.Mkl.AotSmoke

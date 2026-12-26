@@ -7,7 +7,7 @@ using System.Runtime.Intrinsics.X86;
 
 /// <summary>
 /// One way to do some operations. It may keep weights in any layout it likes: what it prepares is read by it alone.
-/// The built-in engine takes the first kernel of <see cref="Kernels.All"/> that accepts, and the plain one is last.
+/// The built-in engine takes the first kernel of <see cref="Kernels.InUse"/> that accepts, and the plain one is last.
 /// </summary>
 internal interface IKernel
 {
@@ -114,8 +114,22 @@ internal static class Kernels
     /// <summary>The first that accepts is taken. An ordinary list, so that it works ahead of time without reflection.</summary>
     public static readonly IKernel[] All = [new TernaryKernel(), new PanelKernel(), new FilterGradientKernel(), new PoolKernel(), new PlainKernel()];
 
-    public static IKernel For(Tensor node)
-        => Array.Find(All, k => k.Accepts(node, Processor.Here))
+    private static IKernel[] _inUse = All;
+
+    /// <summary>Those of the engine packages that are installed, and then <see cref="All"/>.</summary>
+    public static IKernel[] InUse => Volatile.Read(ref _inUse);
+
+    /// <summary>Puts the kernel of an installed package before the built-in ones. Once for each type of kernel.</summary>
+    public static void Install(IKernel kernel)
+    {
+        lock (All)
+            if (!Array.Exists(_inUse, k => k.GetType() == kernel.GetType()))
+                Volatile.Write(ref _inUse, [kernel, .. _inUse]);
+    }
+
+    /// <param name="among">The kernels to choose from, or null for those <see cref="InUse"/>.</param>
+    public static IKernel For(Tensor node, IKernel[]? among = null)
+        => Array.Find(among ?? InUse, k => k.Accepts(node, Processor.Here))
             ?? throw new NotSupportedException($"The built-in engine has no kernel for {node.Op} of {node.Type} numbers.");
 
     /// <summary>Whether a node and its inputs are all float, which is all that the first kernels take.</summary>

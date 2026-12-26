@@ -27,7 +27,7 @@ public class CoreCountTests
                     var results = tested.Prepared(graph).Run(numbers);
                     one ??= results;
                     for (int i = 0; i < one.Length; i++)
-                        Near.Check(one[i], results[i], 0, $"{made.Name}, {cores} cores, output {i}");
+                        Near.Check(one[i], results[i], Engines.Named(engine).OwnDistance, $"{made.Name}, {cores} cores, output {i}");
                 }
             }
         }

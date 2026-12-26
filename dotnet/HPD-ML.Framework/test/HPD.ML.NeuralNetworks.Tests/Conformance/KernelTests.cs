@@ -3,13 +3,23 @@ namespace HPD.ML.NeuralNetworks.Tests.Conformance;
 /// <summary>
 /// Every kernel, one level below <see cref="IEngine"/>: on each operation of the cases that it accepts, it gives the
 /// bits of the plain kernel, on any number of tiles, and writes nothing outside its output, its scratch and what it
-/// prepares. A new kernel gets all of it from its place in <see cref="Kernels.All"/>.
+/// prepares. A new kernel gets all of it from its place in <see cref="Kernels.All"/>. The kernel of a native package
+/// is held to a stated distance instead, in the tests of that package.
 /// </summary>
 public class KernelTests
 {
+    private static readonly (IKernel Kernel, float Distance)[] Tested =
+    [
+        .. Kernels.All.Select(k => (k, 0f)),
+#if HPD_ML_MKL
+        // Without the library this suite has nothing of it to run, and MklTests shows as skipped.
+        .. MklTests.Missing() is null ? new (IKernel, float)[] { (new Mkl.MklKernel(0), 1e-5f) } : [],
+#endif
+    ];
+
     public static TheoryData<string> OperationNames => [.. Engines.Operations.Select(o => o.ToString())];
 
-    public static TheoryData<string> KernelNames => [.. Kernels.All.Select(k => k.Name)];
+    public static TheoryData<string> KernelNames => [.. Tested.Select(k => k.Kernel.Name)];
 
     private static readonly PlainKernel Plain = (PlainKernel)Kernels.All[^1];
 
@@ -24,7 +34,7 @@ public class KernelTests
     {
         var steps = Engines.Operations.SelectMany(Cases.Every).SelectMany(c => c.WithGradients.Steps).Where(s => s.Inputs.Length > 0)
             .Concat(TernaryTests.Steps).ToArray();
-        Assert.All(Kernels.All, kernel => Assert.Contains(steps, s => kernel.Accepts(s, Processor.Here)));
+        Assert.All(Tested, k => Assert.Contains(steps, s => k.Kernel.Accepts(s, Processor.Here)));
     }
 
     [Theory]
@@ -80,23 +90,32 @@ public class KernelTests
     private static void Check(Tensor step, float[][] inputs, string name, bool ordinary)
     {
         var expected = Call(Plain, step, inputs, mostTiles: 1, prepare: false, inPlace: -1, addTo: null, $"{name}: {step.Op} of {step}, plain");
-        foreach (var kernel in Kernels.All.Where(k => k.Accepts(step, Processor.Here)))
+        foreach (var (kernel, distance) in Tested.Where(k => k.Kernel.Accepts(step, Processor.Here)))
         {
             string where = $"{name}: {step.Op} of {step} with {kernel.Name}";
             var plan = kernel.Plan(step, 1, prepared: false);
+            // Another order of adding up may overflow to infinity where the plain one gets NaN, or the other way
+            // around. So for a kernel of a package, on the worst numbers, not being finite is all one.
+            void Same(float[] wanted, float[] got, string at)
+            {
+                if (distance > 0 && !ordinary)
+                    (wanted, got) = ([.. wanted.Select(Finite)], [.. got.Select(Finite)]);
+                Near.Check(wanted, got, distance, at);
+                static float Finite(float x) => float.IsFinite(x) ? x : float.NaN;
+            }
             foreach (int tiles in new[] { 1, 2, 7, 64 })
-                Near.Check(expected, Call(kernel, step, inputs, tiles, false, -1, null, $"{where}, {tiles} tiles"), 0, $"{where}, {tiles} tiles");
+                Same(expected, Call(kernel, step, inputs, tiles, false, -1, null, $"{where}, {tiles} tiles"), $"{where}, {tiles} tiles");
             if (kernel.Prepares(step) >= 0)
                 foreach (int tiles in new[] { 1, 7 })
-                    Near.Check(expected, Call(kernel, step, inputs, tiles, true, -1, null, where + ", prepared"), 0, where + ", prepared");
+                    Same(expected, Call(kernel, step, inputs, tiles, true, -1, null, where + ", prepared"), where + ", prepared");
             for (int i = 0; i < step.Inputs.Length; i++)
                 if (plan.WritesOver(i) && step.Inputs[i].Length == step.Length)
                     foreach (int tiles in new[] { 1, 7 })
-                        Near.Check(expected, Call(kernel, step, inputs, tiles, false, i, null, $"{where}, over input {i}"), 0, $"{where}, over input {i}");
+                        Same(expected, Call(kernel, step, inputs, tiles, false, i, null, $"{where}, over input {i}"), $"{where}, over input {i}");
             if (plan.Adds)
             {
                 // Into zeros it gives the sum itself, to the bit.
-                Near.Check(expected, Call(kernel, step, inputs, 7, false, -1, new float[step.Length], where + ", adding"), 0, where + ", adding to zeros");
+                Same(expected, Call(kernel, step, inputs, 7, false, -1, new float[step.Length], where + ", adding"), where + ", adding to zeros");
                 // Into an output that holds something already, which must still be there afterwards.
                 if (ordinary)
                 {
