@@ -17,6 +17,12 @@ internal interface IKernel
     /// <summary>Whether it does this operation, with these element types, shapes and instructions.</summary>
     bool Accepts(Tensor node, Processor processor);
 
+    /// <summary>
+    /// Whether it gives the same bits as the built-in kernels. One that does not is not used inside a loop, where the small
+    /// differences of every round would add up.
+    /// </summary>
+    bool SameBits => true;
+
     /// <summary>Which input it can prepare when that one is a frozen weight, or -1.</summary>
     int Prepares(Tensor node) => -1;
 

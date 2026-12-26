@@ -90,7 +90,8 @@ internal sealed class CpuEngine(IKernel[]? kernels = null) : IEngine
                 bool changes = _inputs[i].Any(x => _fixed[x] is null);
                 if (steps[i].Loop is { } loop)
                 {
-                    _loops[i] = new(new(loop.Going, Weights.None, among), new(loop.Body, Weights.None, among));
+                    IKernel[] inLoop = [.. (among ?? NeuralNetworks.Kernels.InUse).Where(k => k.SameBits)];
+                    _loops[i] = new(new(loop.Going, Weights.None, inLoop), new(loop.Body, Weights.None, inLoop));
                     changes = true;
                 }
                 else if (steps[i].Op != Op.Reshape)

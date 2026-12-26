@@ -38,3 +38,5 @@ Written by `RecordedTests` from what the engine did with every case in `Cases.cs
 | While | yes | yes |
 | Put | yes | yes |
 | FirstAt | yes | none |
+| Round | yes | none |
+| ByteMatMul | yes | none |

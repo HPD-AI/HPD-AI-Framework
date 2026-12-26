@@ -5,7 +5,7 @@ using HPD.ML.NeuralNetworks.Mkl.Native;
 /// <summary>
 /// The float matrix product by Intel oneMKL, into memory the engine planned. MKL adds up in another order than the
 /// built-in kernels, and may do so differently on another processor or number of cores, so its results are close to
-/// theirs but not the same bits.
+/// theirs but not the same bits. So it is not used inside a loop.
 /// </summary>
 /// <param name="least">Below this many multiplications for each matrix the built-in kernel is taken.</param>
 internal sealed class MklKernel(long least = MklKernel.LeastWork) : IKernel
@@ -14,6 +14,8 @@ internal sealed class MklKernel(long least = MklKernel.LeastWork) : IKernel
     public const long LeastWork = 4000;
 
     public string Name => "mkl";
+
+    public bool SameBits => false;
 
     public bool Accepts(Tensor node, Processor processor)
     {
