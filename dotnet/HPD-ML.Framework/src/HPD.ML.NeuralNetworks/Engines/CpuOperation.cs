@@ -271,8 +271,10 @@ internal sealed class CpuOperation : IParts
             var sheet = new Sheet(at, other, axes[^2], axes[^1]);
             if (_tensor.Op == Op.Max)
                 MaxLines(from, to, sheet);
-            else if (_tensor.Op is Op.Sum or Op.Pad)
+            else if (_tensor.Op == Op.Sum)
                 AddLines(from, to, sheet);
+            else if (_tensor.Op == Op.Pad)
+                PutLines(from, to, sheet);
             else
                 CopyLines(from, to, sheet);
 
@@ -330,6 +332,24 @@ internal sealed class CpuOperation : IParts
             else
                 for (int i = 0; i < line.Length; i++)
                     line[i] = source[other + i * s.Step];
+        }
+    }
+
+    /// <summary>
+    /// The other way around from <see cref="CopyLines"/>: each line goes to its place in the other tensor. Not by adding it
+    /// to the zeros there, which would turn -0 into 0.
+    /// </summary>
+    private static void PutLines(ReadOnlySpan<float> source, Span<float> target, Sheet s)
+    {
+        for (int r = 0; r < s.Lines.Size; r++)
+        {
+            var line = source.Slice(s.At + r * s.Lines.At, s.Count);
+            int other = s.Other + r * s.Lines.Step;
+            if (s.Step == 1 && s.Count >= Long)
+                line.CopyTo(target[other..]);
+            else
+                for (int i = 0; i < line.Length; i++)
+                    target[other + i * s.Step] = line[i];
         }
     }
 
