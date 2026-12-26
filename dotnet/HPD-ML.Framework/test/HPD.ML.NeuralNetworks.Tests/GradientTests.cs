@@ -59,6 +59,8 @@ public class GradientTests
         [Op.Take] = new(x => Take(x[0], Ids), Around0(3, 2)),
         [Op.AddAt] = new(x => new(Op.AddAt, [3, 2], [x[0], Ids]), Around0(3, 2, 2)),
         [Op.Select] = new(x => Where(x[0], x[1], x[2]), Apart(2, 3), Around0(2, 3), Around0(3)),
+        // The second input is the values, and the position is a fixed number: it has no gradient.
+        [Op.Put] = new(x => new(Op.Put, [3, 5], [x[0], x[1], 2f], [1]), Around0(3, 5), Around0(3, 2)),
         [Op.While] = new(
             x => While([x[0]], _ => 1f, s => [Tanh(MatMul(s[0], x[1])) + x[2]], max: 3)[0], Around0(2, 3), Around0(3, 3), Around0(3)),
     };
@@ -70,7 +72,7 @@ public class GradientTests
     [Fact]
     public void EveryOperation_HasACase_ThatUsesIt()
     {
-        Assert.Equal(31, Operations.Length);
+        Assert.Equal(32, Operations.Length);
         Assert.Equal(Operations, Cases.Keys.Order());
         Assert.All(Cases, c =>
         {
@@ -117,7 +119,7 @@ public class GradientTests
         var result = loss(x);
         var gradients = Gradients.Core(result, [.. x]);
 
-        var program = Engine.Current.Compile(new(x, [result, rounds?.Invoke(x) ?? 0f, .. x.Select(v => gradients.GetValueOrDefault(v) ?? Fill(0, v.Sizes))]));
+        var program = Engine.Current.Prepared(new(x, [result, rounds?.Invoke(x) ?? 0f, .. x.Select(v => gradients.GetValueOrDefault(v) ?? Fill(0, v.Sizes))]));
         float[][] numbers = [.. at.Select(a => (float[])[.. a.Numbers])];
         float[][] computed = program.Run(numbers)[2..];
         float largest = computed.Max(g => g.Max(MathF.Abs));
@@ -184,7 +186,7 @@ public class GradientTests
         (int[], float[])[] at = [Around0(3, 4), Around0(4, 4), Around0(4)];
 
         Tensor[] x = [.. at.Select(a => new Tensor(Op.Weight, a.Item1))];
-        float ran = Engine.Current.Compile(new(x, [Loop(x)[2]])).Run([.. at.Select(a => a.Item2)])[0][0];
+        float ran = Engine.Current.Prepared(new(x, [Loop(x)[2]])).Run([.. at.Select(a => a.Item2)])[0][0];
         Assert.InRange(ran, 3, 39);
 
         CheckSlopes(Loss, at, v => Loop(v)[2], mostSkipped: 8);

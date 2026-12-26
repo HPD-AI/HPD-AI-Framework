@@ -12,7 +12,16 @@ using System.Numerics.Tensors;
 /// reads only its own images. The groups depend on the sizes alone, so the bits do not depend on the number of cores.
 /// Next to an image there are zeros, so a result that is infinite gives NaN there.
 /// </remarks>
-internal sealed class FilterGradient : IParts
+internal sealed class FilterGradientKernel : IKernel
+{
+    public string Name => "float filter gradient";
+
+    public bool Accepts(Tensor node, Processor processor) => node.Op == Op.ConvWeight && Kernels.IsFloat(node);
+
+    public IKernelPlan Plan(Tensor node, int mostTiles, bool prepared) => new FilterGradientPlan(node, mostTiles);
+}
+
+internal sealed class FilterGradientPlan : IKernelPlan
 {
     private const long LeastWork = 250_000;
 
@@ -26,11 +35,12 @@ internal sealed class FilterGradient : IParts
     private readonly int _panels, _bundles;                   // of the filters, and of the weights
     private readonly int _wideHeight, _wideWidth;             // of an image with the zeros next to it
     private readonly int _step, _down;                        // the stride, from place to place and from line to line
+    private readonly long _scratch;
     private readonly int[] _starts;                           // the first pixel that each weight meets, for whole bundles
     private readonly int _parts, _sums, _own, _image;         // how much scratch the sums of a group take, a part, and an image in it
     private readonly int _bundle = Panels.Rows * Panels.Width + Cores.Apart; // and a bundle in the sums
 
-    public FilterGradient(Tensor tensor)
+    public FilterGradientPlan(Tensor tensor, int mostTiles)
     {
         int[] images = tensor.Inputs[0].Sizes, result = tensor.Inputs[1].Sizes, filters = tensor.Sizes;
         (_images, _channels, _height, _width) = (images[0], images[1], images[2], images[3]);
@@ -47,10 +57,10 @@ internal sealed class FilterGradient : IParts
         long image = _padding > 0 ? _channels * wideHeight * wideWidth : 0;
         long own = image + (long)Panels.Width * _across + Cores.Apart, sums = (long)_panels * _bundles * _bundle;
         // By the numbers of the filters, because how large the sums are depends on the processor.
-        _groups = _images >= MostGroups / 2 && (long)tensor.Length * MostGroups <= MostSums ? Math.Min(MostGroups, _images) : 1;
+        _groups = Groups(_images, tensor.Length);
         long work = (long)_images * _lines * _across * tensor.Length;
-        _parts = (int)Math.Clamp(work / LeastWork, 1, Math.Min(_groups > 1 ? _groups : _panels * _bundles, Cores.Count * 2));
-        Scratch = _groups * sums + _parts * own;
+        _parts = (int)Math.Clamp(work / LeastWork, 1, Math.Min(_groups > 1 ? _groups : _panels * _bundles, mostTiles));
+        _scratch = _groups * sums + _parts * own;
         (_sums, _own, _image, _wideHeight, _wideWidth) = ((int)sums, (int)own, (int)image, (int)wideHeight, (int)wideWidth);
 
         // A bundle that is not full does its first weight again, and nobody reads what comes of it.
@@ -58,18 +68,21 @@ internal sealed class FilterGradient : IParts
             .Select(w => (w / filterWidth / filterHeight * _wideHeight + w / filterWidth % filterHeight) * _wideWidth + w % filterWidth)];
     }
 
-    /// <summary>How much room it needs to work in.</summary>
-    public long Scratch { get; }
+    /// <summary>In how many groups the images are added up, for this many weights in all filters.</summary>
+    public static int Groups(int images, int weights)
+        => images >= MostGroups / 2 && (long)weights * MostGroups <= MostSums ? Math.Min(MostGroups, images) : 1;
 
-    public void Compute(in Places places)
+    public KernelSizes Sizes => new(0, _scratch * sizeof(float), _parts);
+
+    public void Setup(in KernelCall call) => call.Scratch.AsSpan(0, _groups * _sums).Clear();
+
+    public void Finish(in KernelCall call)
     {
-        var sums = places.Scratch.AsSpan(0, _groups * _sums);
-        sums.Clear();
-        Cores.Run(this, _parts, places);
+        var sums = call.Scratch.AsSpan(0, _groups * _sums);
         for (int g = 1; g < _groups; g++)
             TensorPrimitives.Add(sums[.._sums], sums.Slice(g * _sums, _sums), sums[.._sums]);
 
-        var result = places.Result.AsSpan();
+        var result = call.Output.Floats.AsSpan();
         for (int f = 0; f < _filters; f++)
         {
             int column = f / Panels.Width * _bundles * _bundle + f % Panels.Width;
@@ -79,23 +92,23 @@ internal sealed class FilterGradient : IParts
     }
 
     /// <summary>All sums of some groups, or some sums of the only group.</summary>
-    void IParts.Do(in Places places, int part)
+    public void Run(in KernelCall call, int part)
     {
         int bundles = _panels * _bundles, groups = _groups;
         var (first, end) = _groups > 1 ? (0, bundles) : (Share(bundles, part), Share(bundles, part + 1));
         var (group, endGroup) = _groups > 1 ? (Share(groups, part), Share(groups, part + 1)) : (0, 1);
-        var own = places.Scratch.AsSpan(_groups * _sums + part * _own, _own - Cores.Apart);
+        var own = call.Scratch.AsSpan(_groups * _sums + part * _own, _own - Cores.Apart);
         for (; group < endGroup; group++)
         for (int i = (int)((long)_images * group / _groups); i < (int)((long)_images * (group + 1) / _groups); i++)
         {
             int pixels = _channels * _height * _width, numbers = _filters * _lines * _across;
-            ReadOnlySpan<float> image = places.A.AsSpan(i * pixels, pixels);
+            ReadOnlySpan<float> image = call.A.Floats.AsSpan(i * pixels, pixels);
             if (_padding > 0)
             {
                 Widen(image, own[.._image]);
                 image = own[.._image];
             }
-            AddImage(image, places.B.AsSpan(i * numbers, numbers), own[_image..], places.Scratch.AsSpan(group * _sums, _sums), first, end);
+            AddImage(image, call.B.Floats.AsSpan(i * numbers, numbers), own[_image..], call.Scratch.AsSpan(group * _sums, _sums), first, end);
         }
 
         int Share(int all, int p) => (int)((long)all * p / _parts);

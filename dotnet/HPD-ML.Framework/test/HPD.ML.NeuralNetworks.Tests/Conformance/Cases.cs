@@ -96,6 +96,9 @@ internal static class Cases
 
     private static Leaf Shared(params int[] sizes) => new(sizes);
 
+    /// <summary>One whole number from 0 to below this.</summary>
+    private static Leaf Position(int places) => new([1], Kind.Lines, Slope: false, Lines: places);
+
     private static Variant Alone(string name, int[] rows, Func<int, Use> at) => new(name, rows, at, true);
 
     private static Variant Together(string name, int[] rows, Func<int, Use> at) => new(name, rows, at, false);
@@ -280,6 +283,15 @@ internal static class Cases
             .. EachWidth("Select", (r, w) => Of(x => Where(x[0], x[1], x[2]), Rows(r, w) with { Slope = false }, Rows(r, w), Rows(r, w))),
             .. EachWidth("Select a number or", (r, w) => Of(x => Where(x[0], 0.5f, x[1]), Rows(r, w) with { Slope = false }, Rows(r, w))),
             .. EachWidth("Select or a number", (r, w) => Of(x => Where(x[0], x[1], -0.5f), Rows(r, w) with { Slope = false }, Rows(r, w)))
+        ],
+        [Op.Put] =
+        [
+            .. Widths.Select(w => Alone($"Put into rows of {w + 3}", Few, r => Of(
+                x => Put(x[0], x[1], 1, x[2]), Rows(r, w + 3), Rows(r, w), Position(4)))),
+            Alone("Put inside", Few, r => Of(x => Put(x[0], x[1], 1, x[2]), Rows(r, 5, 9), Rows(r, 1, 9), Position(5))),
+            Alone("Put at the last axis", Few, r => Of(x => Put(x[0], x[1], -1, x[2]), Rows(r, 3, 11), Rows(r, 3, 11), Position(1))),
+            Alone("Put large rows", [7], r => Of(x => Put(x[0], x[1], 1, x[2]), Rows(r, 3, 20_001), Rows(r, 1, 20_001), Position(3))),
+            Together("Put rows", [3, 13], r => Of(x => Put(x[0], x[1], 0, x[2]), Shared(r, 17), Shared(2, 17), Position(2)))
         ],
         [Op.While] =
         [

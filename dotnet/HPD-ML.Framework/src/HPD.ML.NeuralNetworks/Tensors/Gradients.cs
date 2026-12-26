@@ -205,6 +205,23 @@ public sealed class Gradients
             case Op.AddAt:
                 add(a, () => Tensor.Take(g, b));
                 break;
+            case Op.Put:
+            {
+                // With the axis in front, the written places are some rows: their gradient belongs to the values, and the
+                // rest to the target. Which rows depends on the position, so it is Take and AddAt that find them.
+                Tensor values = t.Inputs[1], at = t.Inputs[2];
+                int axis = t.Args[0], length = values.Sizes[axis];
+                int[] front = [axis, .. Enumerable.Range(0, t.Sizes.Length).Where(d => d != axis)];
+                int[] home = [.. Enumerable.Range(0, front.Length).OrderBy(d => front[d])];
+                int rows = t.Sizes[axis], width = t.Length / rows;
+                Tensor Turned() => Tensor.Reshape(Tensor.Permute(g, front), rows, width);
+                Tensor Places() => Tensor.Reshape(Tensor.Range(length) + Tensor.Reshape(at, 1), length);
+                Tensor Returned(Tensor x, Tensor like) => Tensor.Permute(Tensor.Reshape(x, [.. front.Select(d => like.Sizes[d])]), home);
+                add(values, () => Returned(Tensor.Take(Turned(), Places()), values));
+                add(a, () => Returned(
+                    Turned() * (1f - new Tensor(Op.AddAt, [rows, width], [Tensor.Fill(1, length, width), Places()])), a));
+                break;
+            }
             case Op.Select:
                 add(t.Inputs[1], () => Tensor.Where(a, g, 0f));
                 add(b, () => Tensor.Where(a, 0f, g));

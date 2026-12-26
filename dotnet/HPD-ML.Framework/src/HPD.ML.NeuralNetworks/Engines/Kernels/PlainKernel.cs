@@ -5,44 +5,54 @@ using System.Numerics.Tensors;
 using System.Runtime.Intrinsics;
 
 /// <summary>
-/// One operation, prepared to run many times. This class says what every operation means, one row after another. A
-/// number never depends on where it is or on how many there are, so a row gives the same bits alone and among others.
-/// That is why numbers are added up in order. Exp and its like use MathF, because the vector forms are less exact: they
-/// round differently at the end of a list, and Exp(0) is not 1.
+/// What every operation means, one row after another, in plain C#. It accepts everything, and every faster kernel must
+/// give its bits. A number never depends on where it is or on how many there are, so a row gives the same bits alone and
+/// among others. That is why numbers are added up in order. Exp and its like use MathF, because the vector forms are less
+/// exact: they round differently at the end of a list, and Exp(0) is not 1.
 /// </summary>
-internal sealed class CpuOperation : IParts
+internal sealed class PlainKernel : IKernel
+{
+    public string Name => "plain";
+
+    public bool Accepts(Tensor node, Processor processor) => Kernels.IsFloat(node);
+
+    public IKernelPlan Plan(Tensor node, int mostTiles, bool prepared) => new PlainPlan(node, mostTiles);
+
+    /// <summary>Whether the result may take the place of an input of the same length: each number only needs those at its own place.</summary>
+    public static bool IsInPlace(Op op) => op is Op.Add or Op.Subtract or Op.Multiply or Op.Divide or Op.Scale
+        or Op.Exp or Op.Log or Op.Sqrt or Op.Sigmoid or Op.Tanh or Op.Relu or Op.IsPositive or Op.Select;
+
+    /// <summary>The one number that all of these are, if that is known.</summary>
+    public static float? Same(Tensor x) => x.Op switch
+    {
+        Op.Fill => x.Value,
+        Op.Broadcast or Op.Reshape => Same(x.Inputs[0]),
+        _ => null
+    };
+}
+
+internal sealed class PlainPlan : IKernelPlan
 {
     private readonly Tensor _tensor;
     private readonly Axis[] _axes = []; // for the operations that Walk, and at least two
     private readonly int _start;
     private readonly int _shared = -1; // the axis that the parts divide
-    private readonly Product? _product;
-    private readonly FilterGradient? _filterGradient;
-    private readonly Pool? _pool;
     private readonly float?[] _same = []; // for a Select, the one number that all of the first or the second are
     private readonly int _parts = 1; // for all cores together
 
     // Below this many simple steps, telling another core costs more than it saves.
     private const long LeastWork = 50_000;
 
-    /// <param name="alone">Whether one core does all of it, because the others do the same for other rows.</param>
-    public CpuOperation(Tensor tensor, bool alone = false)
+    public PlainPlan(Tensor tensor, int mostTiles)
     {
-        int mostParts = alone ? 1 : Cores.Count * 2;
         _tensor = tensor;
-        if (Product.Does(tensor.Op))
-            _product = new(tensor, mostParts);
-        else if (tensor.Op == Op.ConvWeight)
-            _filterGradient = new(tensor);
-        else if (Pool.Does(tensor.Op))
-            _pool = new(tensor, mostParts);
-        if (tensor.Inputs.Length == 0 || _product is not null || _filterGradient is not null || _pool is not null)
+        if (tensor.Inputs.Length == 0 || PlainMatrices.Does(tensor.Op) || tensor.Op is Op.MaxPool or Op.MaxPoolBack or Op.Put)
             return;
         int[] sizes = tensor.Sizes, from = tensor.Inputs[0].Sizes, args = tensor.Args;
         switch (tensor.Op)
         {
             case Op.Select:
-                _same = [Same(tensor.Inputs[1]), Same(tensor.Inputs[2])];
+                _same = [PlainKernel.Same(tensor.Inputs[1]), PlainKernel.Same(tensor.Inputs[2])];
                 break;
             case Op.Sum or Op.Max:
                 _axes = Axes(from, StepsOf(sizes, from));
@@ -65,76 +75,77 @@ internal sealed class CpuOperation : IParts
         }
 
         // Parts must not write the same number, so they cannot divide an axis that is summed away. The others can be.
-        int most = WorksInPlace ? mostParts : 1;
+        int most = PlainKernel.IsInPlace(tensor.Op) ? mostTiles : 1;
         for (int d = 0; d < _axes.Length; d++)
-            if ((_axes[d].Step != 0 || tensor.Op is not (Op.Sum or Op.Max)) && _axes[d].Size > most && most < mostParts)
-                (_shared, most) = (d, Math.Min(_axes[d].Size, mostParts));
+            if ((_axes[d].Step != 0 || tensor.Op is not (Op.Sum or Op.Max)) && _axes[d].Size > most && most < mostTiles)
+                (_shared, most) = (d, Math.Min(_axes[d].Size, mostTiles));
         _parts = (int)Math.Clamp(Math.Max(tensor.Length, tensor.Inputs[0].Length) * Effort / LeastWork, 1, most);
     }
 
-    /// <summary>Whether the result may take the place of an input of the same length: each number only needs those at its own place.</summary>
-    public bool WorksInPlace => IsInPlace(_tensor.Op);
+    public KernelSizes Sizes => new(0, 0, _parts);
 
-    /// <inheritdoc cref="WorksInPlace"/>
-    public static bool IsInPlace(Op op) => op is Op.Add or Op.Subtract or Op.Multiply or Op.Divide or Op.Scale
-        or Op.Exp or Op.Log or Op.Sqrt or Op.Sigmoid or Op.Tanh or Op.Relu or Op.IsPositive or Op.Select;
+    public bool Adds => PlainMatrices.Does(_tensor.Op) && _tensor.Op != Op.ConvWeight;
 
-    /// <summary>Whether it needs the numbers of this input. It does not if they are all the same and it knows which.</summary>
+    public bool WritesOver(int input) => PlainKernel.IsInPlace(_tensor.Op) || (_tensor.Op == Op.Put && input == 0);
+
+    /// <summary>It does not need an input of a Select if its numbers are all the same and it knows which.</summary>
     public bool Reads(int input) => _tensor.Op != Op.Select || input == 0 || _same[input - 1] is null;
-
-    /// <summary>The one number that all of these are, if that is known.</summary>
-    public static float? Same(Tensor x) => x.Op switch
-    {
-        Op.Fill => x.Value,
-        Op.Broadcast or Op.Reshape => Same(x.Inputs[0]),
-        _ => null
-    };
 
     /// <summary>How many simple steps each number takes, roughly.</summary>
     private long Effort => _tensor.Op is Op.Exp or Op.Log or Op.Sigmoid or Op.Tanh ? 20 : _axes.Length > 0 ? 2 : 1;
 
-    /// <summary>How much room it needs to work in.</summary>
-    public long Scratch => _product?.Scratch ?? _filterGradient?.Scratch ?? _pool?.Scratch ?? 0;
-
-    public void Compute(in Places places)
+    public void Setup(in KernelCall call)
     {
-        if (_product is not null)
-            _product.Compute(places);
-        else if (_filterGradient is not null)
-            _filterGradient.Compute(places);
-        else if (_pool is not null)
-            _pool.Compute(places);
-        else
-        {
-            // What is not written below must be 0, or lower than everything.
-            if (_tensor.Op is Op.Sum or Op.Pad or Op.AddAt)
-                places.Result.AsSpan().Clear();
-            else if (_tensor.Op == Op.Max)
-                places.Result.AsSpan().Fill(float.NegativeInfinity);
-            Cores.Run(this, _parts, places);
-        }
+        // What is not written by the parts must be 0, or lower than everything.
+        if (_tensor.Op is Op.Sum or Op.Pad or Op.AddAt)
+            call.Output.Floats.AsSpan().Clear();
+        else if (_tensor.Op == Op.Max)
+            call.Output.Floats.AsSpan().Fill(float.NegativeInfinity);
     }
 
     /// <summary>One part of the result. The parts share nothing, so it makes no difference how many there are.</summary>
-    void IParts.Do(in Places places, int part)
+    public void Run(in KernelCall call, int part)
     {
-        if (_axes.Length > 0)
+        ArraySegment<float> a = call.A.Floats, result = call.Output.Floats;
+        if (PlainMatrices.Does(_tensor.Op))
+            PlainMatrices.Compute(_tensor, a, call.B.Floats, result, call.Add);
+        else if (_tensor.Op is Op.MaxPool or Op.MaxPoolBack)
+            PlainPools.Compute(_tensor, a, call.B.Floats, call.C.Floats, result);
+        else if (_tensor.Op == Op.Put)
+            Put(a, call.B.Floats, call.C.Floats[0], result);
+        else if (_axes.Length > 0)
+            Walk(a, result, part);
+        else if (_parts == 1)
+            Compute(a, call.B.Floats, call.C.Floats, result);
+        else
         {
-            Walk(places.A, places.Result, part);
-            return;
-        }
-        if (_parts == 1)
-        {
-            Compute(places.A, places.B, places.C, places.Result);
-            return;
+            // In steps of 64, so that two cores never write to the same line of memory.
+            int length = result.Count, first = At(part), count = At(part + 1) - first;
+            Compute(Part(a, first, count), Part(call.B.Floats, first, count), Part(call.C.Floats, first, count), Part(result, first, count));
+
+            int At(int part) => part == _parts ? length : (int)((long)length * part / _parts) & ~63;
         }
 
-        // In steps of 64, so that two cores never write to the same line of memory.
-        int length = places.Result.Count, first = At(part), count = At(part + 1) - first;
-        Compute(Part(places.A), Part(places.B), Part(places.C), Part(places.Result));
+        static Span<float> Part(ArraySegment<float> all, int first, int count) => all.Array is null ? default : all.AsSpan(first, count);
+    }
 
-        int At(int part) => part == _parts ? length : (int)((long)length * part / _parts) & ~63;
-        Span<float> Part(ArraySegment<float> all) => all.Array is null ? default : all.AsSpan(first, count);
+    /// <summary>The target with a slice replaced. The target itself may be the output, and then only the slice is written.</summary>
+    private void Put(ArraySegment<float> target, ArraySegment<float> values, float at, ArraySegment<float> result)
+    {
+        int axis = _tensor.Args[0], size = _tensor.Sizes[axis], length = _tensor.Inputs[1].Sizes[axis];
+        // Checked before anything is written.
+        if (!(at >= 0 && at <= size - length && at == MathF.Floor(at)))
+            throw new ArgumentOutOfRangeException(
+                null, $"{length} places from {at} on do not fit into the {size} of {_tensor}. Start at a whole number from 0 to {size - length}.");
+
+        if (target.Array != result.Array || target.Offset != result.Offset)
+            target.AsSpan().CopyTo(result);
+        int inner = 1;
+        for (int d = axis + 1; d < _tensor.Sizes.Length; d++)
+            inner *= _tensor.Sizes[d];
+        int outer = _tensor.Length / (size * inner);
+        for (int i = 0; i < outer; i++)
+            values.AsSpan(i * length * inner, length * inner).CopyTo(result.AsSpan((i * size + (int)at) * inner));
     }
 
     private void Compute(ReadOnlySpan<float> a, ReadOnlySpan<float> b, ReadOnlySpan<float> c, Span<float> o)
@@ -472,7 +483,8 @@ internal sealed class CpuOperation : IParts
             o[i] = x[i] < 0 ? 0 : x[i];
     }
 
-    private static int LineOf(float id, int lines)
+    /// <summary>The line of a table that a number names.</summary>
+    public static int LineOf(float id, int lines)
         => Tensor.IsLine(id, lines)
             ? (int)id
             : throw new ArgumentOutOfRangeException(

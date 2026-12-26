@@ -63,9 +63,9 @@ public class MemoryTests
 
             var known = inputs.Zip(numbers).ToDictionary(p => p.First, p => p.Second);
             foreach (var tensor in new Graph(inputs, outputs).Steps.Where(t => !known.ContainsKey(t)))
-                known[tensor] = Engine.Current.Compile(new([.. tensor.Inputs.Distinct()], [tensor])).Run([.. tensor.Inputs.Distinct().Select(x => known[x])])[0];
+                known[tensor] = Engine.Current.Prepared(new([.. tensor.Inputs.Distinct()], [tensor])).Run([.. tensor.Inputs.Distinct().Select(x => known[x])])[0];
 
-            var program = Engine.Current.Compile(new(inputs, outputs));
+            var program = Engine.Current.Prepared(new(inputs, outputs));
             for (int run = 0; run < 2; run++)
                 Assert.Equal(outputs.Select(o => known[o]), program.Run(numbers));
             Assert.Equal(before, numbers);

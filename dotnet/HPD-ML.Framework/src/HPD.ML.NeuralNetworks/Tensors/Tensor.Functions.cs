@@ -293,6 +293,19 @@ public sealed partial class Tensor
         return Unpack(Loop.Run(Pack(start, 0f), max, Going, Round));
     }
 
+    /// <summary>The target with a slice along one axis replaced by these values, from a position on. See <see cref="Cache.Write"/>.</summary>
+    internal static Tensor Put(Tensor target, Tensor values, int axis, Tensor at)
+    {
+        axis = Axis(target, axis);
+        if (at.Length != 1)
+            throw new ArgumentException($"The position is one number, not {at}.");
+        if (values.Sizes.Length != target.Sizes.Length
+            || Enumerable.Range(0, target.Sizes.Length).Any(d => d == axis ? values.Sizes[d] > target.Sizes[d] : values.Sizes[d] != target.Sizes[d]))
+            throw new ArgumentException(
+                $"{values} cannot be written into {target} along axis {axis}. All other sizes must be the same, and that one not larger.");
+        return new(Op.Put, target.Sizes, [target, values, at], [axis]);
+    }
+
     /// <summary>The numbers of value, but with your own gradient for x.</summary>
     /// <param name="gradient">Takes the gradient of the loss for value, and gives the one for x.</param>
     public static Tensor WithGradient(Tensor value, Tensor x, Func<Tensor, Tensor> gradient)

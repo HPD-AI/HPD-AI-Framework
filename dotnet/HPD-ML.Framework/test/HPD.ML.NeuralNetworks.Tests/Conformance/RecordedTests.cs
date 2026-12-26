@@ -34,7 +34,21 @@ public class RecordedTests
         var table = new StringBuilder();
         table.Append($"# What the {engine} engine supports\n\n");
         table.Append("Written by `RecordedTests` from what the engine did with every case in `Cases.cs`. Do not edit it by hand.\n");
-        table.Append("There are no kernels yet, so there is no table of kernels.\n\n");
+        if (under.Name == "built-in")
+        {
+            table.Append("\n## Its kernels\n\nThe first of them that accepts an operation is taken.\n\n");
+            table.Append("| Kernel | Operations | Element types |\n|---|---|---|\n");
+            var steps = Engines.Operations.SelectMany(Cases.Every).SelectMany(c => c.WithGradients.Steps).Where(s => s.Inputs.Length > 0).ToArray();
+            foreach (var kernel in Kernels.All)
+            {
+                var takes = steps.Where(s => kernel.Accepts(s, Processor.Here)).ToArray();
+                string ops = string.Join(", ", takes.Select(s => s.Op).Distinct().Order());
+                table.Append($"| {kernel.Name} | {(kernel is PlainKernel ? "all, and it says what they mean" : ops)} | {string.Join(", ", takes.Select(s => s.Type).Distinct())} |\n");
+            }
+            table.Append("\n## Its operations\n\n");
+        }
+        else
+            table.Append('\n');
         table.Append("| Operation | Computes | Gradient |\n|---|---|---|\n");
         var program = under.Make();
         foreach (var op in Engines.Operations)
@@ -52,7 +66,7 @@ public class RecordedTests
         {
             try
             {
-                engine.Compile(graph).Run(made.Numbers());
+                engine.Prepared(graph).Run(made.Numbers());
                 return true;
             }
             catch (NotSupportedException)
@@ -78,7 +92,7 @@ public class RecordedTests
             var graph = made.WithGradients;
             if (UsesTheCLibrary(graph))
                 continue;
-            var outputs = engine.Compile(graph).Run(made.Numbers());
+            var outputs = engine.Prepared(graph).Run(made.Numbers());
             using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
             foreach (var output in outputs)
                 hash.AppendData(MemoryMarshal.AsBytes(output.AsSpan()));

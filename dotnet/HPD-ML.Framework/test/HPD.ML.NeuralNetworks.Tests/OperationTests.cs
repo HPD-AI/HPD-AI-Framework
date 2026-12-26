@@ -6,7 +6,7 @@ public class OperationTests
     private static readonly Random Random = new(3);
 
     private static float[] Run(Tensor output, params (Tensor Leaf, float[] Numbers)[] inputs)
-        => Engine.Current.Compile(new([.. inputs.Select(i => i.Leaf)], [output])).Run([.. inputs.Select(i => i.Numbers)])[0];
+        => Engine.Current.Prepared(new([.. inputs.Select(i => i.Leaf)], [output])).Run([.. inputs.Select(i => i.Numbers)])[0];
 
     private static (Tensor Leaf, float[] Numbers) Leaf(params int[] sizes)
         => (new(Op.Input, sizes), Made.Numbers(Random, Tensor.Count(sizes)));
@@ -204,7 +204,7 @@ public class OperationTests
         var sum = x + 1f;
         var fixedNumbers = Tensor.Constant([5, 6], 2);
         var never = Tensor.While([x], _ => 0f, s => s, max: 3)[0];
-        var program = Engine.Current.Compile(new([x], [x, Tensor.Reshape(x, 2, 1), sum, Tensor.Reshape(sum, 1, 2), fixedNumbers, never]));
+        var program = Engine.Current.Prepared(new([x], [x, Tensor.Reshape(x, 2, 1), sum, Tensor.Reshape(sum, 1, 2), fixedNumbers, never]));
         float[] input = [1, 2];
 
         var first = program.Run([input]);

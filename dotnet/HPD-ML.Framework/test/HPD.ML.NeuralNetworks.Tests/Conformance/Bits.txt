@@ -533,3 +533,24 @@ Select | Select or a number of 60001, 1 rows | D68B43FB68F2691E
 Select | Select or a number of 259, 257 rows | 84F95E5300391128
 While | While as long as needed, 1 rows | D6F3132B7D2D5B3B
 While | While as long as needed, 5 rows | 44A5048C081428CA
+Put | Put into rows of 4, 1 rows | 7A2D904F9F8E907D
+Put | Put into rows of 4, 3 rows | 84D4A06E8D35FB8E
+Put | Put into rows of 4, 13 rows | FBE52907A7790E9E
+Put | Put into rows of 10, 1 rows | 031F0F30F38600B6
+Put | Put into rows of 10, 3 rows | 08A2A9985C6ED302
+Put | Put into rows of 10, 13 rows | 2D29CE399C5755AB
+Put | Put into rows of 20, 1 rows | C28AD3AF70718024
+Put | Put into rows of 20, 3 rows | D522B21E88075466
+Put | Put into rows of 20, 13 rows | 4E510F80DE1EC6DC
+Put | Put into rows of 36, 1 rows | E84A66CE1119B9E6
+Put | Put into rows of 36, 3 rows | ACDED5D6AC4C4075
+Put | Put into rows of 36, 13 rows | 7D8F06946697868E
+Put | Put inside, 1 rows | 9375006EA1D8CE25
+Put | Put inside, 3 rows | 7AAD501352675F7F
+Put | Put inside, 13 rows | D254012B855A8344
+Put | Put at the last axis, 1 rows | A1FDAA7D86176F48
+Put | Put at the last axis, 3 rows | 29C39E12E287F880
+Put | Put at the last axis, 13 rows | E7D153E98A8394D7
+Put | Put large rows, 7 rows | 8FBB8998267759FF
+Put | Put rows, 3 rows | 8CC2CA608357A8DF
+Put | Put rows, 13 rows | D05EFF86DDF675DD

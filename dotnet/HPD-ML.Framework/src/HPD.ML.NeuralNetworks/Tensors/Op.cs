@@ -2,7 +2,7 @@ namespace HPD.ML.NeuralNetworks;
 
 /// <summary>
 /// The operations an engine must know, after the two that only stand for numbers from outside.
-/// <see cref="CpuEngine"/> defines what each one means.
+/// <see cref="PlainKernel"/> defines what each one means.
 /// </summary>
 internal enum Op
 {
@@ -10,5 +10,8 @@ internal enum Op
     Fill, Constant, Add, Subtract, Multiply, Divide, Scale, Exp, Log, Sqrt, Sigmoid, Tanh, Relu, IsPositive,
     Sum, Max, Broadcast, Reshape, Permute, Slice, Pad,
     MatMul, Conv, ConvInput, ConvWeight, MaxPool, MaxPoolBack, Take, AddAt,
-    Select, While
+    Select, While,
+
+    /// <summary>A copy with a slice along one axis replaced, from a position that may depend on the numbers.</summary>
+    Put
 }

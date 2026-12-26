@@ -7,8 +7,9 @@ using HPD.ML.Core;
 /// <summary>Predicts with a trained network, many rows at a time. Several threads may use it at once.</summary>
 internal sealed class NetworkTransform : ITransform, IRequiresColumns
 {
-    private readonly ConcurrentDictionary<string, Lazy<ICompiled>> _compiled = new();
-    private readonly (Tensor Leaf, float[] Data)[] _weights;
+    private readonly ConcurrentDictionary<string, Lazy<IPrepared>> _compiled = new();
+    private readonly Tensor[] _leaves;
+    private readonly Weights _weights = new(); // frozen, and what kernels prepared of them
 
     /// <summary>Takes the numbers the network has now. Training it further does not change this transform.</summary>
     public NetworkTransform(Module network, Signature signature, NetworkParameters? parameters = null)
@@ -18,7 +19,10 @@ internal sealed class NetworkTransform : ITransform, IRequiresColumns
         Numbers = [.. network.Numbers().Select(n => (n.Name, n.Stored.Leaf, n.Stored.Keep()))];
         Parameters = parameters ?? new(
             Numbers.Where(n => n.Data is not null).ToDictionary(n => n.Name, IReadOnlyList<float> (n) => Array.AsReadOnly(n.Data!)).AsReadOnly());
-        _weights = [.. Numbers.Where(n => n is { Leaf: not null, Data: not null }).Select(n => (n.Leaf!, n.Data!))];
+        var frozen = Numbers.Where(n => n is { Leaf: not null, Data: not null }).ToArray();
+        _leaves = [.. frozen.Select(n => n.Leaf!).Distinct()];
+        foreach (var (_, leaf, data) in frozen)
+            _weights.Add(leaf!, data!);
     }
 
     public Module Network { get; }
@@ -101,16 +105,22 @@ internal sealed class NetworkTransform : ITransform, IRequiresColumns
         var program = _compiled.GetOrAdd(
             string.Join(";", inputs.Select(v => string.Join(",", v.Shape))),
             _ => new(() => Compile([.. inputs.Select(v => v.Shape)]))).Value;
-        return program.Run([.. inputs.Select(v => v.Data), .. _weights.Select(w => w.Data)])[0];
+        float[][] outputs = [.. program.Graph.Outputs.Select(o => new float[o.Length])];
+        // All weights are frozen, so nothing is held, and threads can share the place for it.
+        program.Run([.. inputs.Select(v => v.Data)], program.Hold(), outputs);
+        return outputs[0];
     }
 
-    private ICompiled Compile(int[][] shapes)
+    private IPrepared Compile(int[][] shapes)
     {
         using var recording = new Recording(training: false);
         var (inputs, output) = Signature.Record(Network, shapes);
         recording.Complete();
-        return Engine.Current.Compile(new(
-            [.. inputs, .. _weights.Select(w => w.Leaf)],
-            [Signature.Answer == Answer.Class ? Tensor.Softmax(output) : Signature.Scaling?.ToLabel(output) ?? output]));
+        var answer = Signature.Answer == Answer.Class ? Tensor.Softmax(output) : Signature.Scaling?.ToLabel(output) ?? output;
+        // Every row is predicted as if nothing had been read before: what caches held at first is a frozen 0.
+        Tensor[] caches = [.. recording.Caches.Values.Select(c => c.Leaf)];
+        foreach (var cache in caches)
+            _weights.Add(cache, new float[cache.Length]);
+        return Engine.Current.Compile(new(inputs, [answer], [.. _leaves, .. caches])).Prepare(_weights);
     }
 }

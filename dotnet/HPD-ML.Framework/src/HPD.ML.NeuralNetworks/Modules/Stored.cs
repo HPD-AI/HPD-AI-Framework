@@ -16,8 +16,6 @@ public enum Start
 public abstract class Stored
 {
     private readonly Start _start;
-    private float[]? _next; // where the next numbers go
-    private float[]? _kept; // the array that something else holds too
 
     private protected Stored(Start start) => _start = start;
 
@@ -30,24 +28,25 @@ public abstract class Stored
     /// <summary>Stands for the numbers in a recorded step, or null while the shape is not known.</summary>
     internal Tensor? Leaf { get; private set; }
 
-    /// <summary>The numbers now. Training writes over this array later, so use <see cref="Keep"/> to hold on to it.</summary>
-    internal float[]? Data { get; private set; }
+    /// <summary>The numbers, as the engine holds them. Null until there are some.</summary>
+    internal IHeldValue? Value { get; private set; }
+
+    /// <summary>
+    /// The numbers now, to look at. Training may write over this array later, so use <see cref="Keep"/> to hold on to it.
+    /// </summary>
+    internal float[]? Data => Value?.Read(keep: false).Floats();
 
     /// <summary>The numbers, in an array that is never changed from here on.</summary>
-    internal float[]? Keep()
-    {
-        _next = null;
-        return _kept = Data;
-    }
+    internal float[]? Keep() => Value?.Read(keep: true).Floats();
 
     /// <summary>Goes back to numbers from <see cref="Keep"/>.</summary>
-    internal void Restore(float[] kept) => _kept = Data = kept;
+    internal void Restore(float[] kept) => Hold(kept);
 
-    /// <summary>An array for new numbers. They only count after <see cref="TakeNext"/>.</summary>
-    internal float[] Next() => _next ??= new float[Leaf!.Length];
-
-    /// <summary>The numbers in Next are the numbers from here on. The old array is used for the ones after them.</summary>
-    internal void TakeNext() => (Data, _next) = (_next, Data == _kept ? null : Data);
+    private void Hold(float[] numbers)
+    {
+        Value ??= Engine.Current.Hold(Leaf!.Type, numbers.Length);
+        Value.Write(StoredWeight.Of(numbers));
+    }
 
     /// <summary>The numbers in this shape, which must be the same every time.</summary>
     /// <exception cref="InvalidOperationException">No step is being recorded: a wrong call must not decide the shape.</exception>
@@ -83,7 +82,7 @@ public abstract class Stored
                 Start.Ones => 1,
                 _ => (random.NextSingle() * 2 - 1) * limit
             };
-        Data = data;
+        Hold(data);
     }
 
     /// <summary>Takes numbers that were saved under this name.</summary>
@@ -96,12 +95,12 @@ public abstract class Stored
         if (!Leaf.Sizes.SequenceEqual(shape))
             throw new InvalidDataException(
                 $"'{name}' is {Leaf} now, but was saved as {Tensor.Describe(shape)}. Change the network back, or train it again.");
-        Data = data;
+        Hold(data);
     }
 
     internal void ForgetShape()
     {
-        if (Data is null)
+        if (Value is null)
             Leaf = null;
     }
 }

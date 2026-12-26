@@ -6,26 +6,74 @@ namespace HPD.ML.NeuralNetworks.Tests.Conformance;
 /// </summary>
 internal sealed class PlainEngine : IEngine
 {
-    public ICompiled Compile(Graph graph) => new Program(graph);
+    public ICompiled Compile(Graph graph) => new Program(graph, Weights.None);
 
-    private sealed class Program(Graph graph) : ICompiled
+    public IHeldValue Hold(ElementType type, int length) => new Value(type, length);
+
+    private sealed class Value(ElementType type, int length) : IHeldValue
+    {
+        public float[] Numbers { get; } = new float[length];
+        public ElementType Type => type;
+        public int Length => length;
+        public void Write(StoredWeight numbers) => numbers.Floats().CopyTo(Numbers, 0);
+        public StoredWeight Read(bool keep) => StoredWeight.Of([.. Numbers]);
+    }
+
+    private sealed class Program(Graph graph, Weights frozen) : ICompiled, IPrepared
     {
         public Graph Graph { get; } = graph;
 
-        public void Run(IReadOnlyList<float[]> inputs, float[][] outputs)
+        public IReadOnlyList<(Tensor Node, string Kernel)> Kernels => [];
+
+        public IPrepared Prepare(Weights weights) => new Program(Graph, weights);
+
+        public Held Hold() => new(Graph.Weights.Length);
+
+        public void Dispose() { }
+
+        public void Run(IReadOnlyList<float[]> inputs, Held held, float[][] outputs)
         {
-            var values = Evaluate(Graph, inputs);
-            for (int i = 0; i < outputs.Length; i++)
-                values[Graph.Outputs[i]].CopyTo(outputs[i], 0);
+            float[] Given(Tensor weight, int i) => frozen.TryGet(weight, out var stored) ? stored.Floats() : ((Value)held[i]!).Numbers;
+            Tensor[] leaves = [.. Graph.Inputs, .. Graph.Weights];
+            float[][] numbers = [.. inputs, .. Graph.Weights.Select(Given)];
+            Dictionary<Tensor, float[]> values;
+            try
+            {
+                values = Evaluate(Graph, leaves, numbers);
+                // Everything is known to be right before anything held changes.
+                var updates = Graph.Updates.Select(u => (
+                    u.Weight,
+                    Numbers: (float[])[.. values[u.Value]],
+                    Rows: u.Rows is { } rows ? values[rows].Select(r => Line(r, Graph.Weights[u.Weight].Sizes[0])).ToArray() : null)).ToArray();
+                for (int i = 0; i < outputs.Length; i++)
+                    values[Graph.Outputs[i]].CopyTo(outputs[i], 0);
+                foreach (var (weight, after, rows) in updates)
+                {
+                    var target = ((Value)held[weight]!).Numbers;
+                    if (rows is null)
+                        after.CopyTo(target, 0);
+                    else
+                        for (int r = 0, width = target.Length / Graph.Weights[weight].Sizes[0]; r < rows.Length; r++)
+                            after.AsSpan(r * width, width).CopyTo(target.AsSpan(rows[r] * width));
+                }
+            }
+            catch
+            {
+                foreach (var update in Graph.Updates.Where(u => u.InPlace))
+                    Array.Clear(((Value)held[update.Weight]!).Numbers);
+                throw;
+            }
         }
     }
 
     /// <summary>The numbers of every step.</summary>
-    public static Dictionary<Tensor, float[]> Evaluate(Graph graph, IReadOnlyList<float[]> inputs)
+    public static Dictionary<Tensor, float[]> Evaluate(Graph graph, IReadOnlyList<float[]> inputs) => Evaluate(graph, graph.Inputs, inputs);
+
+    private static Dictionary<Tensor, float[]> Evaluate(Graph graph, IReadOnlyList<Tensor> leaves, IReadOnlyList<float[]> inputs)
     {
         var values = new Dictionary<Tensor, float[]>();
-        for (int i = 0; i < graph.Inputs.Length; i++)
-            values[graph.Inputs[i]] = inputs[i];
+        for (int i = 0; i < leaves.Count; i++)
+            values[leaves[i]] = inputs[i];
         foreach (var step in graph.Steps)
             if (!values.ContainsKey(step))
                 values[step] = One(step, [.. step.Inputs.Select(x => values[x])]);
@@ -162,6 +210,23 @@ internal sealed class PlainEngine : IEngine
                         o[line * columns + c] += x[0][i * columns + c];
                 }
                 return o;
+            }
+
+            case Op.Put:
+            {
+                int axis = args[0], length = t.Inputs[1].Sizes[axis];
+                float at = x[2][0];
+                if (!(at >= 0 && at <= sizes[axis] - length && at == MathF.Floor(at)))
+                    throw new ArgumentOutOfRangeException(nameof(at), at, $"{length} places do not fit there.");
+                return Each(i =>
+                {
+                    int[] index = IndexOf(sizes, i);
+                    int place = index[axis] - (int)at;
+                    if (place < 0 || place >= length)
+                        return x[0][i];
+                    index[axis] = place;
+                    return x[1][At(t.Inputs[1].Sizes, index)];
+                });
             }
 
             case Op.While:

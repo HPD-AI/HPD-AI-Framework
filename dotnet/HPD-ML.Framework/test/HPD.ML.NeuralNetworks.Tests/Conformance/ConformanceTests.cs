@@ -29,8 +29,8 @@ public class ConformanceTests
         {
             var graph = made.WithGradients;
             var numbers = made.Numbers();
-            var expected = reference.Compile(graph).Run(numbers);
-            var actual = RunIntoNaN(tested.Compile(graph), numbers);
+            var expected = reference.Prepared(graph).Run(numbers);
+            var actual = RunIntoNaN(tested.Prepared(graph), numbers);
             for (int i = 0; i < expected.Length; i++)
                 Near.Check(expected[i], actual[i], Distance(under, reference, i == 0 && IsExact(op)), $"{made.Name}, output {i}");
         }
@@ -65,8 +65,8 @@ public class ConformanceTests
         float[][] numbers = [a, b, a[..images.Length], b[..images.Length]];
 
         var reference = under.Against();
-        var expected = reference.Compile(graph).Run(numbers);
-        var actual = RunIntoNaN(under.Make().Compile(graph), numbers);
+        var expected = reference.Prepared(graph).Run(numbers);
+        var actual = RunIntoNaN(under.Make().Prepared(graph), numbers);
         for (int i = 0; i < expected.Length; i++)
             Near.Check(expected[i], actual[i], Distance(under, reference, true), $"output {i}, {outputs[i].Op}");
     }
@@ -86,8 +86,8 @@ public class ConformanceTests
             Built many = new(variant, variant.Rows.Max()), one = new(variant, 1);
             var numbers = many.Numbers();
             var graph = many.WithGradients;
-            var together = tested.Compile(graph).Run(numbers);
-            var alone = tested.Compile(one.WithGradients);
+            var together = tested.Prepared(graph).Run(numbers);
+            var alone = tested.Prepared(one.WithGradients);
             bool[] perRow = many.PerRow(graph);
             // The first, the last, and one in the middle. All of a few.
             foreach (int row in many.Rows <= 13 ? Enumerable.Range(0, many.Rows) : [0, many.Rows / 2, many.Rows - 1])
@@ -112,8 +112,8 @@ public class ConformanceTests
         var made = new Built(Deep, 37);
         var one = new Built(Deep, 1);
         var numbers = made.Numbers();
-        var together = tested.Compile(made.Forward).Run(numbers)[0];
-        var alone = tested.Compile(one.Forward);
+        var together = tested.Prepared(made.Forward).Run(numbers)[0];
+        var alone = tested.Prepared(one.Forward);
         int length = together.Length / 37;
         for (int row = 0; row < 37; row++)
             Near.Check(
@@ -138,7 +138,7 @@ public class ConformanceTests
         var tested = Engines.Named(engine).Make();
         foreach (var made in Cases.Every(Enum.Parse<Op>(operation)))
         {
-            var program = tested.Compile(made.WithGradients);
+            var program = tested.Prepared(made.WithGradients);
             float[][] first = made.Numbers(1), second = made.Numbers(2);
             float[][] kept = [.. first.Select(n => n.ToArray())];
             var before = program.Run(first);
@@ -147,7 +147,7 @@ public class ConformanceTests
             for (int i = 0; i < before.Length; i++)
                 Near.Check(before[i], after[i], 0, $"{made.Name}, output {i}");
             // Nothing of the run between may be left.
-            var fresh = tested.Compile(made.WithGradients).Run(second);
+            var fresh = tested.Prepared(made.WithGradients).Run(second);
             for (int i = 0; i < between.Length; i++)
                 Near.Check(fresh[i], between[i], 0, $"{made.Name}, second numbers, output {i}");
             for (int i = 0; i < first.Length; i++)
@@ -165,7 +165,7 @@ public class ConformanceTests
         // The last of the operation's cases are its largest, which are shared between cores.
         foreach (var made in Cases.Every(Enum.Parse<Op>(operation)).TakeLast(3))
         {
-            var program = tested.Compile(made.WithGradients);
+            var program = tested.Prepared(made.WithGradients);
             float[][][] numbers = [made.Numbers(1), made.Numbers(2)];
             var expected = numbers.Select(n => program.Run(n)).ToArray();
             using var start = new Barrier(2);
@@ -178,7 +178,7 @@ public class ConformanceTests
                     start.SignalAndWait();
                     for (int run = 0; run < 20; run++)
                     {
-                        program.Run(numbers[who], outputs);
+                        program.Run(numbers[who], program.Hold(), outputs);
                         for (int i = 0; i < outputs.Length; i++)
                             Near.Check(expected[who][i], outputs[i], 0, $"{made.Name}, caller {who}, run {run}, output {i}");
                     }
@@ -220,7 +220,7 @@ public class ConformanceTests
             float[] bad = [.. good];
             bad[1500] = 5;
 
-            var program = tested.Compile(graph);
+            var program = tested.Prepared(graph);
             var expected = program.Run([lines, good, numbers]);
             for (int again = 0; again < 3; again++)
             {
@@ -279,10 +279,10 @@ public class ConformanceTests
     internal static bool IsExact(Op op) => op is not (Op.Sum or Op.MatMul or Op.Conv or Op.ConvInput or Op.ConvWeight or Op.While);
 
     /// <summary>Runs into outputs full of NaN, so that a number that is not written shows.</summary>
-    internal static float[][] RunIntoNaN(ICompiled program, float[][] inputs)
+    internal static float[][] RunIntoNaN(IPrepared program, float[][] inputs)
     {
         float[][] outputs = [.. program.Graph.Outputs.Select(o => Enumerable.Repeat(float.NaN, o.Length).ToArray())];
-        program.Run(inputs, outputs);
+        program.Run(inputs, program.Hold(), outputs);
         return outputs;
     }
 }

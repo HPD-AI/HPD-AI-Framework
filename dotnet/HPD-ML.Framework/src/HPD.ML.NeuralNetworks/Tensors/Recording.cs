@@ -25,6 +25,9 @@ internal sealed class Recording : IDisposable
     public List<(Tensor Numbers, bool Normal)> Randoms { get; } = [];
     public List<(string Name, Tensor Value)> Prints { get; } = [];
 
+    /// <summary>What each cache holds at this point of the step, in the order of first use. Leaf is what it held before.</summary>
+    public Dictionary<Cache, (Tensor Leaf, Tensor Now)> Caches { get; } = [];
+
     /// <summary>What each stored value holds at this point of the step, in the order of first use.</summary>
     public Dictionary<Stored, Tensor> Now { get; } = [];
 

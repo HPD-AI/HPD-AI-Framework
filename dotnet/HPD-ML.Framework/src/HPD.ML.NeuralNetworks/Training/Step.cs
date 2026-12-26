@@ -24,19 +24,40 @@ public sealed class Step(Func<Tensor[], Tensor[]> body, bool training = true, in
 
     private readonly List<Recorded> _recorded = [];
     private readonly Random _random = new(seed); // for first weights only
+    private readonly Dictionary<Cache, (Tensor Shape, IHeldValue Value)> _caches = []; // this step's own
     private object? _scope; // the epoch of a fit whose runs are counted
     private long _runs;
     private int _running;
+
+    /// <summary>Forgets what its caches hold, such as to start a new text. All their numbers are 0 again.</summary>
+    public void ClearCaches()
+    {
+        Enter();
+        try
+        {
+            foreach (var (shape, value) in _caches.Values)
+                value.Write(StoredWeight.Of(new float[shape.Length]));
+        }
+        finally
+        {
+            Volatile.Write(ref _running, 0);
+        }
+    }
+
+    private void Enter()
+    {
+        // Its arrays are used again by the next run, so two at once would mix up their numbers.
+        if (Interlocked.Exchange(ref _running, 1) == 1)
+            throw new InvalidOperationException(
+                "This step is already running, in another thread or because it runs itself. Create one step for each thread.");
+    }
 
     /// <summary>
     /// Runs it with these numbers, which the body gets in the same order. When it is done, weights and states hold what the step gave them.
     /// </summary>
     public Values[] Run(params Values[] inputs)
     {
-        // Its arrays are used again by the next run, so two at once would mix up their numbers.
-        if (Interlocked.Exchange(ref _running, 1) == 1)
-            throw new InvalidOperationException(
-                "This step is already running, in another thread or because it runs itself. Create one step for each thread.");
+        Enter();
         try
         {
             var step = _recorded.Find(r => r.Fits(inputs));
@@ -51,7 +72,6 @@ public sealed class Step(Func<Tensor[], Tensor[]> body, bool training = true, in
             {
                 // Only the arrays for random numbers belong to the step. It must not keep the others in memory.
                 step.Inputs.AsSpan(0, inputs.Length).Clear();
-                step.Inputs.AsSpan(inputs.Length + step.Randoms.Length).Clear();
                 step.Outputs.AsSpan().Clear();
             }
         }
@@ -83,16 +103,12 @@ public sealed class Step(Func<Tensor[], Tensor[]> body, bool training = true, in
         for (int i = 0; i < step.Randoms.Length; i++)
             Draw(step.Inputs[inputs.Length + i], step.Randoms[i].Normal, SeededRandom.Draw(seed, number, (ulong)i));
         for (int i = 0; i < step.Used.Length; i++)
-            step.Inputs[inputs.Length + step.Randoms.Length + i] = step.Used[i].Data!;
+            step.Held[i] = step.Used[i].Value;
         for (int i = 0; i < step.Shapes.Length; i++)
             step.Outputs[i] = new float[Tensor.Count(step.Shapes[i])];
-        for (int i = 0; i < step.Changed.Length; i++)
-            step.Outputs[step.Shapes.Length + i] = step.Changed[i].Next();
 
-        step.Program.Run(step.Inputs, step.Outputs);
+        step.Program.Run(step.Inputs, step.Held, step.Outputs);
         _runs++;
-        foreach (var changed in step.Changed)
-            changed.TakeNext();
 
         // First what the body gives, then what it prints.
         int given = step.Shapes.Length - step.Prints.Length;
@@ -110,24 +126,48 @@ public sealed class Step(Func<Tensor[], Tensor[]> body, bool training = true, in
         Tensor[] x = [.. inputs.Select(v => new Tensor(Op.Input, [.. v.Shape]))];
         Tensor[] outputs = [.. Body(x), .. recording.Prints.Select(p => p.Value)];
         Stored[] used = [.. recording.Now.Keys];
-        Stored[] changed = [.. used.Where(s => recording.Now[s] != s.Leaf)];
-        var graph = new Graph(
-            [.. x, .. recording.Randoms.Select(r => r.Numbers), .. used.Select(s => s.Leaf!)],
-            [.. outputs, .. changed.Select(s => recording.Now[s])]);
-        var program = Engine.Current.Compile(graph);
+        var caches = recording.Caches.ToArray();
+        foreach (var (cache, (leaf, _)) in caches)
+            if (_caches.TryGetValue(cache, out var held) && !held.Shape.Sizes.SequenceEqual(leaf.Sizes))
+                throw new InvalidOperationException(
+                    $"A cache of this step holds {held.Shape}, and now would be {leaf}. Give it the same shape in every run.");
+
+        // What it reads and what lasts: the weights and states, and then the caches.
+        Tensor[] weights = [.. used.Select(s => s.Leaf!), .. caches.Select(c => c.Value.Leaf)];
+        int[] changed = [.. used.Index().Where(s => recording.Now[s.Item] != s.Item.Leaf).Select(s => s.Index)];
+        Update[] updates =
+        [
+            .. changed.Select(i => new Update(i, recording.Now[used[i]])),
+            .. caches.Index().Where(c => c.Item.Value.Now != c.Item.Value.Leaf)
+                .Select(c => new Update(used.Length + c.Index, c.Item.Value.Now, InPlace: true))
+        ];
+        var graph = new Graph([.. x, .. recording.Randoms.Select(r => r.Numbers)], outputs, weights, updates);
+        var program = Engine.Current.Compile(graph).Prepare(Weights.None);
         var tableSizes = graph.TableSizes();
 
-        foreach (var stored in used.Where(s => s.Data is null))
+        foreach (var stored in used.Where(s => s.Value is null))
             stored.Initialize(_random);
+        var bound = program.Hold();
+        foreach (var (i, (cache, (leaf, _))) in caches.Index())
+        {
+            if (!_caches.TryGetValue(cache, out var held))
+            {
+                held = (leaf, Engine.Current.Hold(leaf.Type, leaf.Length));
+                held.Value.Write(StoredWeight.Of(new float[leaf.Length]));
+                _caches[cache] = held;
+            }
+            bound[used.Length + i] = held.Value;
+        }
         recording.Complete();
         return new(
             [.. inputs.Select(v => v.Shape.ToArray())],
             program,
-            [.. x.Select(_ => Array.Empty<float>()), .. recording.Randoms.Select(r => new float[r.Numbers.Length]), .. used.Select(_ => Array.Empty<float>())],
-            new float[outputs.Length + changed.Length][],
+            bound,
+            [.. x.Select(_ => Array.Empty<float>()), .. recording.Randoms.Select(r => new float[r.Numbers.Length])],
+            new float[outputs.Length][],
             [.. recording.Randoms],
             used,
-            changed,
+            [.. changed.Select(i => used[i])],
             [.. recording.Prints.Select(p => p.Name)],
             [.. outputs.Select(o => o.Sizes)],
             [.. x.Index().Where(i => tableSizes.ContainsKey(i.Item)).Select(i => (i.Index, tableSizes[i.Item]))]);
@@ -170,8 +210,9 @@ public sealed class Step(Func<Tensor[], Tensor[]> body, bool training = true, in
 
     /// <param name="For">The shapes of the inputs that it was recorded for.</param>
     /// <param name="Program">What was recorded.</param>
-    /// <param name="Inputs">Its arrays: what Run gets, the random numbers, and the weights and states.</param>
-    /// <param name="Outputs">Its arrays: what Run gives, what it prints, and the new weights and states.</param>
+    /// <param name="Held">What lasts from run to run: the weights and states in the order of Used, then the caches.</param>
+    /// <param name="Inputs">Its arrays: what Run gets, and the random numbers.</param>
+    /// <param name="Outputs">Its arrays: what Run gives and what it prints.</param>
     /// <param name="Randoms">Which random numbers it needs.</param>
     /// <param name="Used">The weights and states that it reads.</param>
     /// <param name="Changed">Those that it changes.</param>
@@ -180,7 +221,8 @@ public sealed class Step(Func<Tensor[], Tensor[]> body, bool training = true, in
     /// <param name="TableSizes">The inputs that pick lines of a table, and how many lines that has.</param>
     private sealed record Recorded(
         int[][] For,
-        ICompiled Program,
+        IPrepared Program,
+        Held Held,
         float[][] Inputs,
         float[][] Outputs,
         (Tensor Numbers, bool Normal)[] Randoms,

@@ -1,7 +1,19 @@
 # What the built-in engine supports
 
 Written by `RecordedTests` from what the engine did with every case in `Cases.cs`. Do not edit it by hand.
-There are no kernels yet, so there is no table of kernels.
+
+## Its kernels
+
+The first of them that accepts an operation is taken.
+
+| Kernel | Operations | Element types |
+|---|---|---|
+| float panels | MatMul, Conv, ConvInput | Float32 |
+| float filter gradient | ConvWeight | Float32 |
+| pooling | MaxPool, MaxPoolBack | Float32 |
+| plain | all, and it says what they mean | Float32 |
+
+## Its operations
 
 | Operation | Computes | Gradient |
 |---|---|---|
@@ -36,3 +48,4 @@ There are no kernels yet, so there is no table of kernels.
 | AddAt | yes | yes |
 | Select | yes | yes |
 | While | yes | yes |
+| Put | yes | yes |

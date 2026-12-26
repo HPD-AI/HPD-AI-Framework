@@ -24,7 +24,7 @@ public class CoreCountTests
                 foreach (int cores in new[] { 1, 2, 3, 7, 64 })
                 {
                     Cores.Count = cores;
-                    var results = tested.Compile(graph).Run(numbers);
+                    var results = tested.Prepared(graph).Run(numbers);
                     one ??= results;
                     for (int i = 0; i < one.Length; i++)
                         Near.Check(one[i], results[i], 0, $"{made.Name}, {cores} cores, output {i}");
