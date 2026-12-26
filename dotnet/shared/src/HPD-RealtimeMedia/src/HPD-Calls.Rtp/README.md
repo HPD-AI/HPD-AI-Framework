@@ -23,7 +23,9 @@ never changes during a call. `DetachPipeline` leaves the endpoints with no pipel
 together. `RtpVideoChannel` joins one `CallVideo` to the `VideoPipeline` of each direction: receiving starts with
 the first negotiation that allows it, sending with the first frame written while the call can send, and a pipeline
 that fails ends its direction only. `RtpVideoBudget` shares `MaxBitrate` between the screen and the camera, two to
-one. Audio is sent ahead of the screen and the screen ahead of the camera. The package brings no codec: the call
+one. `Receive`, `ScreenReceive` and `UnreadTimeout` say what is wanted of
+the peer's video and when an unread one is paused; a call kind that can ask its peer for less passes `RtpVideoChannel`
+an `askPeer` callback, which is given each new `VideoReceiveWanted`. Audio is sent ahead of the screen and the screen ahead of the camera. The package brings no codec: the call
 kind or the application supplies the factory.
 
 `RtpCall` handles the transport's alerts (`TransportAlertHandler`): a media timeout fails the call with

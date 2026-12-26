@@ -124,8 +124,11 @@ internal sealed partial class VideoSendHalf : IVideoFrameSink, IOwnedVideoFrameS
     /// <summary>Gets a value indicating whether <see cref="Stop"/> was called.</summary>
     public bool IsStopped => closed;
 
-    /// <summary>Gets a value indicating whether the allocator gave the sender nothing: rendering is wasted work.</summary>
-    public bool IsSendPaused => sender.Allocation is { Paused: true };
+    /// <summary>
+    /// Gets a value indicating whether the allocator gave the sender nothing although its encoding is wanted: rendering is
+    /// wasted work. An encoding that was turned off gets nothing too, and says nothing about the link.
+    /// </summary>
+    public bool IsSendPaused => sender.Allocation is { Paused: true } && sender.CurrentEncoding.Active;
 
     /// <summary>Gets the statistics of the sending side.</summary>
     public VideoSendStatistics Statistics
@@ -244,7 +247,7 @@ internal sealed partial class VideoSendHalf : IVideoFrameSink, IOwnedVideoFrameS
     void IRtpSenderObserver.BitrateAllocated(in RtpSenderAllocation allocation)
     {
         wake();
-        int now = allocation.Paused ? 1 : 0;
+        int now = allocation.Paused && sender.CurrentEncoding.Active ? 1 : 0;
         if (Interlocked.Exchange(ref allocationPaused, now) != now)
         {
             pausedChanged?.Invoke();

@@ -4,6 +4,7 @@ using HPD.Media.RtpTransport;
 using HPD.Video.Codecs;
 using HPD.Video.Pipeline;
 using Microsoft.Extensions.Logging;
+using System.Threading.Channels;
 
 namespace HPD.Calls.Rtp;
 
@@ -30,6 +31,11 @@ public enum RtpVideoRole
 /// <see cref="CallVideo.Statistics"/>. A pipeline that fails ends that direction for good, and neither ends the call nor
 /// touches its audio.
 /// </para>
+/// <para>
+/// What the application wants to receive (<see cref="CallVideoRoute.ReceiveWanted"/>) is followed by one loop, so that the
+/// newest value is the one in force: a paused or unread video is not decoded and no keyframes are asked for, and frames above
+/// its frame rate are dropped after decoding. A call kind that can ask the peer for less gives the channel the way to.
+/// </para>
 /// <para>All members may be called from any thread; <see cref="UpdateAsync"/> and disposal one at a time.</para>
 /// </remarks>
 public sealed class RtpVideoChannel : IAsyncDisposable
@@ -52,7 +58,8 @@ public sealed class RtpVideoChannel : IAsyncDisposable
     private readonly List<Counted> counted = [];
     private VideoStatistics retired = new() { Outbound = new VideoOutboundStatistics { Encodings = [] } };
     private Meter inboundBytes;
-    private Meter outboundBytes;
+    // One for each encoding, by its rid; the one without a rid is there from the start.
+    private readonly List<EncodingMeter> outboundBytes = [new(null)];
     private Meter sourceFrames;
     private Meter decodedFrames;
 
@@ -68,6 +75,10 @@ public sealed class RtpVideoChannel : IAsyncDisposable
     private TaskCompletionSource changed = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private Task sendLoop = Task.CompletedTask;
     private Task retiring = Task.CompletedTask;
+    private readonly Channel<bool> wantedChanged = Channel.CreateBounded<bool>(
+        new BoundedChannelOptions(1) { SingleReader = true, FullMode = BoundedChannelFullMode.DropWrite });
+    private readonly Action<VideoReceiveWanted>? askPeer;
+    private readonly Task followLoop;
 
     /// <summary>Initializes the channel of one video of a call.</summary>
     /// <param name="route">The video's route, from <see cref="Call.SupportVideo"/>.</param>
@@ -77,6 +88,11 @@ public sealed class RtpVideoChannel : IAsyncDisposable
     /// <param name="captureTimeline">The timeline of what the call receives, the one its audio has too.</param>
     /// <param name="time">The clock of the pipelines.</param>
     /// <param name="loggerFactory">The factory of the pipelines' loggers, or null.</param>
+    /// <param name="askPeer">
+    /// Tells the other side what is wanted now, for a call kind whose signaling can say it; null otherwise. It is called from
+    /// one loop, first with the value at the start and then with each newer one, never with an older one after a newer one. It
+    /// must not block or throw.
+    /// </param>
     public RtpVideoChannel(
         CallVideoRoute route,
         RtpVideoOptions options,
@@ -84,7 +100,8 @@ public sealed class RtpVideoChannel : IAsyncDisposable
         RtpVideoBudget budget,
         RtpCaptureTimeline captureTimeline,
         TimeProvider time,
-        ILoggerFactory? loggerFactory = null)
+        ILoggerFactory? loggerFactory = null,
+        Action<VideoReceiveWanted>? askPeer = null)
     {
         ArgumentNullException.ThrowIfNull(route);
         ArgumentNullException.ThrowIfNull(options);
@@ -102,6 +119,16 @@ public sealed class RtpVideoChannel : IAsyncDisposable
             ? options.Send
             : options.ScreenSend with { ContentHint = options.ScreenSend.ContentHint ?? VideoContentHint.Detail };
         route.SetStatisticsSource(ReadStatistics);
+        this.askPeer = askPeer;
+        route.SetReceiveOptions(
+            role == RtpVideoRole.Camera ? options.Receive : options.ScreenReceive,
+            options.UnreadTimeout,
+            loggerFactory?.CreateLogger("HPD.Calls.CallVideo"));
+        route.AttachReceiveWanted(() => wantedChanged.Writer.TryWrite(true));
+
+        // Once as it attaches, whatever changed before.
+        wantedChanged.Writer.TryWrite(true);
+        followLoop = Task.Run(FollowReceiveWantedAsync);
     }
 
     /// <summary>
@@ -187,10 +214,39 @@ public sealed class RtpVideoChannel : IAsyncDisposable
             disposing = retiring;
         }
 
+        route.AttachReceiveWanted(null);
+        wantedChanged.Writer.TryComplete();
+        await followLoop.ConfigureAwait(false);
         await stop.CancelAsync().ConfigureAwait(false);
         await loop.ConfigureAwait(false);
         await disposing.ConfigureAwait(false);
         stop.Dispose();
+    }
+
+    private async Task FollowReceiveWantedAsync()
+    {
+        VideoReceiveWanted? asked = null;
+        await foreach (bool _ in wantedChanged.Reader.ReadAllAsync().ConfigureAwait(false))
+        {
+            VideoReceiveWanted wanted;
+            lock (gate)
+            {
+                if (disposed)
+                {
+                    return;
+                }
+
+                // The newest value, whatever was signalled: the sink first changes with a pause, and the pipeline is told of it.
+                wanted = route.ReceiveWanted;
+                receiving?.Pipeline.SetReceiving(wanted.IsPaused, wanted.Request.MaxFrameRate, route.InboundSink);
+            }
+
+            if (asked != wanted)
+            {
+                asked = wanted;
+                askPeer?.Invoke(wanted);
+            }
+        }
     }
 
     // What the state is now, and the receiving pipeline it needs. Called with the gate held.
@@ -222,18 +278,24 @@ public sealed class RtpVideoChannel : IAsyncDisposable
 
     private void PublishLocked()
     {
+        bool canReceive = map is { CanReceive: true } && receiver is not null && !receiveFailed;
         bool canSend = map is { CanSend: true } && sender is not null && !sendFailed;
-        route.SetState(new CallVideoState
+
+        // A direction that goes off is said first, so that no state between the two is seen.
+        if (!canSend)
         {
-            CanReceive = map is { CanReceive: true } && receiver is not null && !receiveFailed,
-            CanSend = canSend,
-            IsSendPaused = !running || (sending?.Pipeline.IsSendPaused ?? false),
-        });
+            route.SetDirections(canReceive, canSend);
+        }
+
+        route.SetSendPaused(VideoPause.Bandwidth, sending?.Pipeline.IsSendPaused ?? false);
+        route.SetSendPaused(VideoPause.Off, !running);
+        route.SetDirections(canReceive, canSend);
     }
 
     private void StartReceivingLocked()
     {
         var next = new Counted(receiver, null);
+        VideoReceiveWanted wanted = route.ReceiveWanted;
         VideoPipeline pipeline;
         try
         {
@@ -243,6 +305,8 @@ public sealed class RtpVideoChannel : IAsyncDisposable
                 MediaMap = map!,
                 Codecs = options.Codecs,
                 InboundSink = route.InboundSink,
+                ReceivePaused = wanted.IsPaused,
+                MaxDeliveredFrameRate = wanted.Request.MaxFrameRate,
                 Playout = options.Playout,
                 CaptureTimeline = captureTimeline,
                 ReceiveFailed = () => _ = Task.Run(() => Fail(next, sendingSide: false)),
@@ -422,9 +486,7 @@ public sealed class RtpVideoChannel : IAsyncDisposable
 
             long now = time.GetTimestamp();
             VideoInboundStatistics inbound = total.Inbound;
-            VideoEncodingStatistics? encoding = total.Outbound.Encodings.Count > 0 ? total.Outbound.Encodings[0] : null;
             long bytesReceived = 0;
-            long octetsSent = 0;
             long decoded = 0;
             long captured = 0;
             foreach (Counted one in counted)
@@ -433,11 +495,39 @@ public sealed class RtpVideoChannel : IAsyncDisposable
                 decoded += statistics.Receive?.FramesDecoded ?? 0;
                 captured += statistics.Send?.FramesCaptured ?? 0;
                 bytesReceived += one.Receiver?.Statistics.BytesReceived ?? 0;
-                octetsSent += one.Sender?.Statistics.OctetCount ?? 0;
             }
 
             double? incoming = inboundBytes.Sample(bytesReceived, now, time);
-            double? outgoing = outboundBytes.Sample(octetsSent, now, time);
+            var encodings = new List<VideoEncodingStatistics>(total.Outbound.Encodings.Count);
+            foreach (VideoEncodingStatistics encoding in total.Outbound.Encodings)
+            {
+                if (!outboundBytes.Exists(meter => meter.Rid == encoding.Rid))
+                {
+                    outboundBytes.Add(new EncodingMeter(encoding.Rid));
+                }
+
+                encodings.Add(encoding with { Bitrate = null });
+            }
+
+            foreach (EncodingMeter meter in outboundBytes)
+            {
+                long octetsSent = 0;
+                foreach (Counted one in counted)
+                {
+                    if (one.Sender is { } sent && sent.CurrentEncoding.Rid == meter.Rid)
+                    {
+                        octetsSent += sent.Statistics.OctetCount;
+                    }
+                }
+
+                double? outgoing = meter.Bytes.Sample(octetsSent, now, time);
+                int at = encodings.FindIndex(encoding => encoding.Rid == meter.Rid);
+                if (at >= 0 && encodings[at].Active && outgoing is { } leaving)
+                {
+                    encodings[at] = encodings[at] with { Bitrate = (long)(leaving * 8) };
+                }
+            }
+
             return total with
             {
                 Inbound = inbound with
@@ -448,9 +538,7 @@ public sealed class RtpVideoChannel : IAsyncDisposable
                 Outbound = new VideoOutboundStatistics
                 {
                     Source = total.Outbound.Source with { FrameRate = sourceFrames.Sample(captured, now, time) ?? 0 },
-                    Encodings = encoding is null
-                        ? []
-                        : [encoding with { Bitrate = encoding.Active && outgoing is { } leaving ? (long)(leaving * 8) : null }],
+                    Encodings = encodings,
                 },
             };
         }
@@ -480,6 +568,7 @@ public sealed class RtpVideoChannel : IAsyncDisposable
 
         if (statistics.Send is { } outbound)
         {
+            // The pipeline sends one encoding of its sender.
             result = result with
             {
                 Outbound = new VideoOutboundStatistics
@@ -493,8 +582,9 @@ public sealed class RtpVideoChannel : IAsyncDisposable
                     [
                         new VideoEncodingStatistics
                         {
-                            Ssrc = one.Sender!.Ssrc,
-                            Active = one.Pipeline.MediaMap.CanSend && !one.Pipeline.IsSendPaused,
+                            Rid = one.Sender!.CurrentEncoding.Rid,
+                            Ssrc = one.Sender.Ssrc,
+                            Active = one.Pipeline.MediaMap.CanSend && !one.Pipeline.IsSendPaused && one.Sender.CurrentEncoding.Active,
                             Codec = MimeType(one.Pipeline.MediaMap.SendFormat.Encoding),
                             Frames = outbound.FramesEncoded,
                             KeyFrames = outbound.KeyFramesEncoded,
@@ -522,18 +612,26 @@ public sealed class RtpVideoChannel : IAsyncDisposable
         VideoInboundStatistics before = total.Inbound;
         VideoInboundStatistics now = next.Inbound;
         VideoInboundStatistics moment = now.Width != 0 || now.Codec is not null ? now : before;
-        VideoEncodingStatistics? earlier = total.Outbound.Encodings.Count > 0 ? total.Outbound.Encodings[0] : null;
-        VideoEncodingStatistics? later = next.Outbound.Encodings.Count > 0 ? next.Outbound.Encodings[0] : null;
-        VideoEncodingStatistics? encoding = later ?? earlier;
-        if (encoding is not null)
+        var encodings = new List<VideoEncodingStatistics>(total.Outbound.Encodings);
+        foreach (VideoEncodingStatistics later in next.Outbound.Encodings)
         {
-            encoding = encoding with
+            int at = encodings.FindIndex(earlier => earlier.Rid == later.Rid);
+            if (at < 0)
             {
-                Active = live && encoding.Active,
-                Frames = (earlier?.Frames ?? 0) + (later?.Frames ?? 0),
-                KeyFrames = (earlier?.KeyFrames ?? 0) + (later?.KeyFrames ?? 0),
-                QualityLimitation = live ? encoding.QualityLimitation : VideoQualityLimitation.None,
-            };
+                encodings.Add(later);
+            }
+            else
+            {
+                encodings[at] = later with { Frames = encodings[at].Frames + later.Frames, KeyFrames = encodings[at].KeyFrames + later.KeyFrames };
+            }
+        }
+
+        if (!live)
+        {
+            for (int i = 0; i < encodings.Count; i++)
+            {
+                encodings[i] = encodings[i] with { Active = false, QualityLimitation = VideoQualityLimitation.None };
+            }
         }
 
         return new VideoStatistics
@@ -552,7 +650,7 @@ public sealed class RtpVideoChannel : IAsyncDisposable
             Outbound = new VideoOutboundStatistics
             {
                 Source = new VideoSourceStatistics { SkippedFrames = total.Outbound.Source.SkippedFrames + next.Outbound.Source.SkippedFrames },
-                Encodings = encoding is null ? [] : [encoding],
+                Encodings = encodings,
             },
         };
     }
@@ -572,6 +670,13 @@ public sealed class RtpVideoChannel : IAsyncDisposable
         public RtpReceiver? Receiver { get; } = receiver;
 
         public RtpSender? Sender { get; } = sender;
+    }
+
+    private sealed class EncodingMeter(string? rid)
+    {
+        public string? Rid { get; } = rid;
+
+        public Meter Bytes;
     }
 
     // A count's rate over at least a second, measured when the statistics are read.

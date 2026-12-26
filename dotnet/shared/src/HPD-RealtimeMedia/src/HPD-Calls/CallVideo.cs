@@ -2,6 +2,7 @@
 
 using System.Runtime.CompilerServices;
 using HPD.Video.Primitives;
+using Microsoft.Extensions.Logging;
 
 namespace HPD.Calls;
 
@@ -19,6 +20,13 @@ namespace HPD.Calls;
 /// <para>
 /// While <see cref="CallVideoState.CanReceive"/> is false the frames that waited are disposed and a reader waits. The first
 /// frame after it returns has <see cref="VideoFrameFlags.Discontinuity"/>.
+/// </para>
+/// <para>
+/// Video that nobody reads is not asked for: until the first read, and after no read for the call's unread timeout, the other
+/// side is told to send nothing and nothing is decoded (<see cref="VideoPause.NotRead"/>). A pending read counts as reading,
+/// however long it waits. The same holds while <see cref="ReceiveRequest"/> is paused. Each such pause disposes the frames
+/// that waited, and the next frame has <see cref="VideoFrameFlags.Discontinuity"/>. The first picture then takes a request, a
+/// keyframe and a round trip; a read started early, with no unread timeout, avoids it.
 /// </para>
 /// <para>
 /// A write is taken whether or not the peer is receiving. While it is not (or while nothing sends yet) only the newest
@@ -63,13 +71,38 @@ public sealed class CallVideo
 
     // Runs of Call.PlayAsync that play now; while there is one, the application's own writes are taken and dropped.
     private int playing;
+
+    // What is received: the directions negotiated, the wish, who reads, and the server's hold. A pause of this side (the wish
+    // or nobody reading) starts a generation: the sink of the one before takes nothing any more.
+    private bool directionReceive;
+    private bool directionSend;
+    private VideoReceiveRequest request = VideoReceiveRequest.Full;
+    private bool requestSet;
+    private bool unread = true;
+    private bool reading;
+    private long lastReadEnded;
+    private TimeSpan? unreadTimeout = TimeSpan.FromSeconds(60);
+    private ITimer? unreadTimer;
+    private bool unreadTimerArmed;
+    private int generation;
+    private Receiving? inboundSink;
+    private Action? wantedChanged;
+    private ILogger? logger;
+    private bool ignoredLogged;
+    private bool receiveHeld;
+
+    // The reasons of each owner on the sending side.
+    private bool sendOff;
+    private bool sendRequested;
+    private bool sendNotWatched;
+    private bool sendBandwidth;
     private int lastWidth;
     private int lastHeight;
 
     internal CallVideo(Call call)
     {
         this.call = call;
-        states = new StateBroadcast<CallVideoState>(call, new CallVideoState { IsSendPaused = true }, completed: true);
+        states = new StateBroadcast<CallVideoState>(call, new CallVideoState { ReceivePause = VideoPause.Off, SendPause = VideoPause.Off }, completed: true);
         source = new Source(this);
         sink = new Sink(this);
     }
@@ -79,6 +112,42 @@ public sealed class CallVideo
 
     /// <summary>Gets which directions run now.</summary>
     public CallVideoState State => states.Current;
+
+    /// <summary>
+    /// Gets or sets what the application wants to receive. It may be set at any time, before there is a picture too, and the
+    /// newest value wins. Setting a paused one empties what waits to be read.
+    /// </summary>
+    public VideoReceiveRequest ReceiveRequest
+    {
+        get
+        {
+            lock (gate)
+            {
+                return request;
+            }
+        }
+
+        set
+        {
+            ArgumentNullException.ThrowIfNull(value);
+            Action? changed;
+            bool log;
+            VideoReceiveRequest bounded = value.Bounded();
+            lock (gate)
+            {
+                requestSet = true;
+                log = LogIgnoredLocked(value, bounded);
+                changed = WantLocked(bounded, unread);
+            }
+
+            if (log)
+            {
+                CallVideoLog.RequestValueIgnored(logger!, call.Id);
+            }
+
+            changed?.Invoke();
+        }
+    }
 
     /// <summary>
     /// Gets the peer's frames. Each is the reader's to dispose. It has one reader, shared with <see cref="ReadAsync"/>: a
@@ -173,7 +242,7 @@ public sealed class CallVideo
     {
         lock (gate)
         {
-            if (!State.CanReceive)
+            if (!State.CanReceive || IsPausedHere)
             {
                 return;
             }
@@ -209,7 +278,7 @@ public sealed class CallVideo
         return new CallVideoRoute(this);
     }
 
-    internal void SetState(CallVideoState next)
+    internal void SetDirections(bool canReceive, bool canSend)
     {
         lock (gate)
         {
@@ -218,27 +287,17 @@ public sealed class CallVideo
                 return;
             }
 
-            bool canReceive = next.CanReceive && !receiveFailed;
-            bool canSend = next.CanSend && !sendFailed;
-            var applied = new CallVideoState
-            {
-                CanReceive = canReceive,
-                CanSend = canSend,
-                IsReceivePaused = canReceive && next.IsReceivePaused,
-                IsSendPaused = !canSend || next.IsSendPaused
-            };
+            directionReceive = canReceive;
+            directionSend = canSend;
             CallVideoState previous = State;
             if (previous.CanReceive && !canReceive && !receiveFailed)
             {
                 // What waited is from before the camera went off. A reader waiting on the old pipe moves to the new one.
-                Inbox old = inbox!;
-                retiredInboxDrops += old.Pipe.DroppedFrameCount;
-                inbox = new Inbox(new BoundedVideoFramePipe(capacity), discontinuity: true);
-                Dispose(old.Pipe);
+                EmptyInboxLocked();
             }
 
-            states.Set(applied);
-            if (!previous.CanSend && canSend)
+            PublishLocked();
+            if (!previous.CanSend && State.CanSend)
             {
                 StartForwardingLocked();
             }
@@ -247,12 +306,253 @@ public sealed class CallVideo
         }
     }
 
-    internal bool Receive(in OwnedVideoFrame frame)
+    internal void SetReceivePaused(VideoPause reason, bool paused)
+    {
+        if (reason != VideoPause.Bandwidth)
+        {
+            throw new ArgumentOutOfRangeException(nameof(reason), reason, "A call kind holds the received picture for Bandwidth only.");
+        }
+
+        lock (gate)
+        {
+            receiveHeld = paused;
+            PublishLocked();
+        }
+    }
+
+    internal void SetSendPaused(VideoPause reason, bool paused)
     {
         lock (gate)
         {
-            return State.CanReceive && !completed && inbox!.Pipe.TryWrite(frame);
+            switch (reason)
+            {
+                case VideoPause.Off:
+                    sendOff = paused;
+                    break;
+                case VideoPause.Requested:
+                    sendRequested = paused;
+                    break;
+                case VideoPause.NotWatched:
+                    sendNotWatched = paused;
+                    break;
+                case VideoPause.Bandwidth:
+                    sendBandwidth = paused;
+                    break;
+                default:
+                    throw new ArgumentOutOfRangeException(nameof(reason), reason, "The reason is none of the sending side's.");
+            }
+
+            PublishLocked();
         }
+    }
+
+    internal void SetReceiveOptions(VideoReceiveRequest first, TimeSpan? timeout, ILogger? log)
+    {
+        ArgumentNullException.ThrowIfNull(first);
+        if (timeout is { } wait && wait <= TimeSpan.Zero)
+        {
+            throw new ArgumentOutOfRangeException(nameof(timeout), timeout, "The unread timeout must be above zero, or null for never.");
+        }
+
+        Action? changed = null;
+        bool logIt = false;
+        lock (gate)
+        {
+            logger = log;
+            unreadTimeout = timeout;
+            if (!requestSet)
+            {
+                VideoReceiveRequest bounded = first.Bounded();
+                logIt = LogIgnoredLocked(first, bounded);
+                changed = WantLocked(bounded, unread);
+            }
+        }
+
+        if (logIt)
+        {
+            CallVideoLog.RequestValueIgnored(logger!, call.Id);
+        }
+
+        changed?.Invoke();
+    }
+
+    internal VideoReceiveWanted ReceiveWanted
+    {
+        get
+        {
+            lock (gate)
+            {
+                return new VideoReceiveWanted(request, !unread);
+            }
+        }
+    }
+
+    internal void AttachReceiveWanted(Action? changed)
+    {
+        lock (gate)
+        {
+            wantedChanged = changed;
+        }
+    }
+
+    internal IOwnedVideoFrameSink InboundSink
+    {
+        get
+        {
+            lock (gate)
+            {
+                return inboundSink ??= new Receiving(this, generation);
+            }
+        }
+    }
+
+    private bool Receive(in OwnedVideoFrame frame, int of)
+    {
+        lock (gate)
+        {
+            return of == generation && !IsPausedHere && State.CanReceive && !completed && inbox!.Pipe.TryWrite(frame);
+        }
+    }
+
+    private bool IsPausedHere => request.IsPaused || unread;
+
+    // Called with the gate held. The call kind is told after the lock is released, without a value, so that no older one can
+    // arrive last.
+    private Action? WantLocked(VideoReceiveRequest nextRequest, bool nextUnread)
+    {
+        if (request.Equals(nextRequest) && unread == nextUnread)
+        {
+            return null;
+        }
+
+        bool wasPaused = IsPausedHere;
+        request = nextRequest;
+        unread = nextUnread;
+        if (!wasPaused && IsPausedHere)
+        {
+            generation++;
+            inboundSink = null;
+            if (IsSupported && !completed && !receiveFailed)
+            {
+                EmptyInboxLocked();
+            }
+        }
+
+        PublishLocked();
+        return wantedChanged;
+    }
+
+    private void EmptyInboxLocked()
+    {
+        Inbox old = inbox!;
+        retiredInboxDrops += old.Pipe.DroppedFrameCount;
+        inbox = new Inbox(new BoundedVideoFramePipe(capacity), discontinuity: true);
+        Dispose(old.Pipe);
+    }
+
+    private bool LogIgnoredLocked(VideoReceiveRequest asked, VideoReceiveRequest bounded)
+    {
+        if (ReferenceEquals(asked, bounded) || ignoredLogged || logger is null)
+        {
+            return false;
+        }
+
+        ignoredLogged = true;
+        return true;
+    }
+
+    // Each owner sets its own reasons; the state shows the first in the order of VideoPause.
+    private void PublishLocked()
+    {
+        bool canReceive = directionReceive && !receiveFailed;
+        bool canSend = directionSend && !sendFailed;
+        states.Set(new CallVideoState
+        {
+            CanReceive = canReceive,
+            CanSend = canSend,
+            ReceivePause = !canReceive ? VideoPause.Off
+                : request.IsPaused ? VideoPause.Requested
+                : unread ? VideoPause.NotRead
+                : receiveHeld ? VideoPause.Bandwidth
+                : VideoPause.None,
+            SendPause = !canSend || sendOff ? VideoPause.Off
+                : sendRequested ? VideoPause.Requested
+                : sendNotWatched ? VideoPause.NotWatched
+                : sendBandwidth ? VideoPause.Bandwidth
+                : VideoPause.None
+        });
+    }
+
+    private void BeginRead()
+    {
+        Action? changed = null;
+        lock (gate)
+        {
+            if (!IsSupported || completed)
+            {
+                return;
+            }
+
+            // The timeout ran out and its timer has not fired yet: the pause happened all the same, and nothing from before it
+            // is read.
+            if (!unread && unreadTimeout is { } timeout && call.Clock.GetElapsedTime(lastReadEnded) >= timeout)
+            {
+                changed = WantLocked(request, nextUnread: true);
+            }
+
+            reading = true;
+            changed = WantLocked(request, nextUnread: false) ?? changed;
+        }
+
+        changed?.Invoke();
+    }
+
+    private void EndRead()
+    {
+        lock (gate)
+        {
+            reading = false;
+            if (!IsSupported || completed || unreadTimeout is not { } timeout)
+            {
+                return;
+            }
+
+            lastReadEnded = call.Clock.GetTimestamp();
+
+            // One timer for the whole call, armed only when it is not: nothing is allocated for a frame.
+            if (!unreadTimerArmed)
+            {
+                unreadTimerArmed = true;
+                unreadTimer ??= call.Clock.CreateTimer(
+                    static state => ((CallVideo)state!).CheckUnread(), this, Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
+                unreadTimer.Change(timeout, Timeout.InfiniteTimeSpan);
+            }
+        }
+    }
+
+    private void CheckUnread()
+    {
+        Action? changed;
+        lock (gate)
+        {
+            unreadTimerArmed = false;
+            if (completed || reading || unreadTimeout is not { } timeout)
+            {
+                return;
+            }
+
+            TimeSpan left = timeout - call.Clock.GetElapsedTime(lastReadEnded);
+            if (left > TimeSpan.Zero)
+            {
+                unreadTimerArmed = true;
+                unreadTimer!.Change(left > TimeSpan.FromMilliseconds(1) ? left : TimeSpan.FromMilliseconds(1), Timeout.InfiniteTimeSpan);
+                return;
+            }
+
+            changed = WantLocked(request, nextUnread: true);
+        }
+
+        changed?.Invoke();
     }
 
     internal void AttachReceiver(Action? requestKeyFrame)
@@ -311,7 +611,7 @@ public sealed class CallVideo
             receiveFailed = true;
             askKeyFrame = null;
             Dispose(inbox!.Pipe);
-            states.Set(State with { CanReceive = false, IsReceivePaused = false });
+            PublishLocked();
         }
     }
 
@@ -326,7 +626,7 @@ public sealed class CallVideo
 
             sendFailed = true;
             EndSendingLocked();
-            states.Set(State with { CanSend = false, IsSendPaused = true });
+            PublishLocked();
         }
     }
 
@@ -355,6 +655,8 @@ public sealed class CallVideo
 
             completed = true;
             askKeyFrame = null;
+            wantedChanged = null;
+            unreadTimer?.Dispose();
             if (IsSupported)
             {
                 Dispose(inbox!.Pipe);
@@ -583,6 +885,20 @@ public sealed class CallVideo
     [AsyncMethodBuilder(typeof(PoolingAsyncValueTaskMethodBuilder<>))]
     private async ValueTask<OwnedVideoFrame?> NextAsync(CancellationToken cancellationToken)
     {
+        BeginRead();
+        try
+        {
+            return await TakeAsync(cancellationToken).ConfigureAwait(false);
+        }
+        finally
+        {
+            EndRead();
+        }
+    }
+
+    [AsyncMethodBuilder(typeof(PoolingAsyncValueTaskMethodBuilder<>))]
+    private async ValueTask<OwnedVideoFrame?> TakeAsync(CancellationToken cancellationToken)
+    {
         while (true)
         {
             Inbox? current;
@@ -652,6 +968,12 @@ public sealed class CallVideo
         }
 
         public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+    }
+
+    // The sink of one generation: once this side has paused, it takes nothing more.
+    private sealed class Receiving(CallVideo owner, int generation) : IOwnedVideoFrameSink
+    {
+        public bool TryWrite(in OwnedVideoFrame frame) => owner.Receive(frame, generation);
     }
 
     private sealed class Sink(CallVideo owner) : IVideoSink

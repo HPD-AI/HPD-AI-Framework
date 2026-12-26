@@ -629,7 +629,7 @@ public abstract partial class Call : IAsyncDisposable
     /// <summary>
     /// Enables one video of the call (<see cref="Video"/> or <see cref="Screen"/>) for a route that carries it and an
     /// application that asked for it, from the call kind's constructor or factory. Both directions are off until
-    /// <see cref="CallVideoRoute.SetState"/> says otherwise.
+    /// <see cref="CallVideoRoute.SetDirections"/> says otherwise.
     /// </summary>
     /// <param name="video">This call's <see cref="Video"/> or <see cref="Screen"/>.</param>
     /// <param name="inboundFrameCapacity">How many received frames wait for the reader before the oldest is dropped.</param>

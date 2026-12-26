@@ -194,6 +194,9 @@ public sealed class SendCaptureTests
         Assert.Equal(sent, rig.Codecs.Inputs.Count);
         Assert.Equal(1, rig.Half.Statistics.FramesSkippedPaused);
 
+        // An encoding that was turned off gets nothing, and that says nothing about the link (design V-S6 section 2.2).
+        Assert.False(rig.Half.IsSendPaused);
+
         rig.Active(true);
         await rig.RunAsync(200);
 

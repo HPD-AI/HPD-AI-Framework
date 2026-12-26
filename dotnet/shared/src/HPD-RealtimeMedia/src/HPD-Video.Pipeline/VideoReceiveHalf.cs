@@ -41,7 +41,6 @@ internal sealed class VideoReceiveHalf : IVideoPipelineStep
     private readonly Lock gate = new();
     private readonly RtpReceiver receiver;
     private readonly IVideoCodecFactory codecs;
-    private readonly IOwnedVideoFrameSink sink;
     private readonly TimeProvider time;
     private readonly RtpCaptureTimeline? captureTimeline;
     private readonly ILogger logger;
@@ -55,6 +54,14 @@ internal sealed class VideoReceiveHalf : IVideoPipelineStep
     private readonly DecodedPicture output = new();
 
     private RtpVideoMediaMap map;
+
+    // What the application wants now. A pause forgets the stream; frames of it that are still in work go nowhere, uncounted.
+    private IOwnedVideoFrameSink sink;
+    private bool paused;
+    private bool resumed;
+    private double? maxFrameRate;
+    private TimeSpan? frameDue;
+    private VideoEncoding? leftEncoding;
     private InboundStream? stream;
     private uint candidate;
     private int candidatePackets;
@@ -113,6 +120,8 @@ internal sealed class VideoReceiveHalf : IVideoPipelineStep
         captureTimeline = options.CaptureTimeline;
         stepped = options.Stepped;
         this.sink = sink;
+        paused = options.ReceivePaused;
+        maxFrameRate = options.MaxDeliveredFrameRate;
         this.logger = logger;
         this.metrics = metrics;
         this.wake = wake;
@@ -156,7 +165,7 @@ internal sealed class VideoReceiveHalf : IVideoPipelineStep
         TimeSpan now = Now();
         lock (gate)
         {
-            if (stopped || !map.CanReceive)
+            if (stopped || paused || !map.CanReceive)
             {
                 return;
             }
@@ -265,6 +274,7 @@ internal sealed class VideoReceiveHalf : IVideoPipelineStep
         RtpCaptureStream? capture = stream is { } left && left.Ssrc == ssrc ? left.Capture : null;
         Leave();
         var next = new InboundStream(ssrc, format) { Capture = capture };
+        frameDue = null;
         stream = next;
         candidate = 0;
         candidatePackets = 0;
@@ -398,6 +408,64 @@ internal sealed class VideoReceiveHalf : IVideoPipelineStep
         wake();
     }
 
+    /// <summary>See <see cref="VideoPipeline.SetReceiving"/>.</summary>
+    public void SetReceiving(bool pause, double? frameRate, IOwnedVideoFrameSink? nextSink)
+    {
+        lock (gate)
+        {
+            // A new sink says that this side paused since the last call, though it may have resumed again.
+            bool replaced = nextSink is not null && !ReferenceEquals(nextSink, sink);
+            bool wasPaused = paused;
+            if ((pause && !wasPaused) || replaced)
+            {
+                ForgetStream();
+            }
+
+            if (frameRate != maxFrameRate)
+            {
+                frameDue = null;
+                ResetFreezeMeasure();
+            }
+
+            resumed = !pause && (resumed || wasPaused || replaced);
+            paused = pause;
+            maxFrameRate = frameRate;
+            sink = nextSink ?? sink;
+        }
+
+        wake();
+    }
+
+    // A pause of this side is no loss: nothing of the stream is counted as dropped, asked for or measured across it. Called
+    // with the lock held.
+    private void ForgetStream()
+    {
+        if (stream is { } current)
+        {
+            current.Forgotten = true;
+            leftEncoding = current.Format.Format.Encoding;
+            stream = null;
+            discontinuity = true;
+        }
+
+        candidate = 0;
+        candidatePackets = 0;
+        requester.Reset();
+        clock.Reset();
+        behindSince = null;
+        frameDue = null;
+        ResetFreezeMeasure();
+    }
+
+    // Called with the lock held.
+    private void ResetFreezeMeasure()
+    {
+        renderedAt = null;
+        frameDurationSum = 0;
+        frameDurationCount = 0;
+        Array.Clear(frameDurations);
+    }
+
     public void Update(RtpVideoMediaMap next)
     {
         lock (gate)
@@ -406,10 +474,7 @@ internal sealed class VideoReceiveHalf : IVideoPipelineStep
             {
                 // Time the peer sent nothing because it was told not to is no freeze (design V-S5 section 2.2): the measure
                 // starts again with the first picture after it.
-                renderedAt = null;
-                frameDurationSum = 0;
-                frameDurationCount = 0;
-                Array.Clear(frameDurations);
+                ResetFreezeMeasure();
             }
 
             map = next;
@@ -455,7 +520,7 @@ internal sealed class VideoReceiveHalf : IVideoPipelineStep
                 JitterBufferDelay = jitterDelay,
                 JitterBufferTargetDelay = jitterTarget,
                 JitterBufferEmittedCount = emitted,
-                Encoding = stream?.Format.Format.Encoding,
+                Encoding = stream?.Format.Format.Encoding ?? (paused ? leftEncoding : null),
                 FrameWidth = width,
                 FrameHeight = height,
                 KeyFrameRequestCounts = [.. requests],
@@ -492,7 +557,24 @@ internal sealed class VideoReceiveHalf : IVideoPipelineStep
 
     private long? StepOnce()
     {
+        bool ask;
+        lock (gate)
+        {
+            if (paused)
+            {
+                return null;
+            }
+
+            ask = resumed;
+            resumed = false;
+        }
+
         // Calls to the transport are made outside the lock, here and below.
+        if (ask)
+        {
+            AskAtResume();
+        }
+
         TimeSpan? roundTrip = receiver.RoundTripTime;
         PrepareDecoder();
 
@@ -513,7 +595,7 @@ internal sealed class VideoReceiveHalf : IVideoPipelineStep
             {
                 pendingStream!.Assembler.Recycle(pending);
                 pending = null;
-                Drop(1);
+                Drop(pendingStream.Forgotten ? 0 : 1);
             }
 
             VideoFrameAssembler assembler = current.Assembler;
@@ -887,6 +969,7 @@ internal sealed class VideoReceiveHalf : IVideoPipelineStep
         bool first;
         TimeSpan now = Now();
         VideoFrameFormat format = picture.Frame.Format;
+        IOwnedVideoFrameSink? target;
         lock (gate)
         {
             sizeChanged = format.Width != width || format.Height != height;
@@ -897,13 +980,21 @@ internal sealed class VideoReceiveHalf : IVideoPipelineStep
             skip = clock.IsSmoothed && renderedAt is { } last && now - last < MaxDeliveryGap &&
                 current.Assembler.WaitingFrames > 0 &&
                 clock.PlayoutTime(current.RtpTime(current.Assembler.WaitingFrame(0).Timestamp), now) <= now;
+            target = current.Forgotten || paused ? null : sink;
+
+            // The first picture after a gap is shown whatever its time.
+            if (target is not null && !skip && maxFrameRate is { } rate)
+            {
+                skip = !TakeAtFrameRate(current.RtpTime(timestamp), rate, always: discontinuity);
+            }
+
             first = discontinuity && !skip && IsCurrent(current, epoch);
             if (first)
             {
                 discontinuity = false;
             }
 
-            if (skip)
+            if (skip && target is not null)
             {
                 Drop(1);
             }
@@ -914,7 +1005,7 @@ internal sealed class VideoReceiveHalf : IVideoPipelineStep
             VideoPipelineLog.SizeChanged(logger, format.Width, format.Height);
         }
 
-        if (skip || stopped)
+        if (target is null || skip || stopped)
         {
             picture.Dispose();
             return;
@@ -936,7 +1027,7 @@ internal sealed class VideoReceiveHalf : IVideoPipelineStep
         bool taken = false;
         try
         {
-            taken = sink.TryWrite(delivered);
+            taken = target.TryWrite(delivered);
             if (taken)
             {
                 sinkThrowLogged = false;
@@ -958,7 +1049,11 @@ internal sealed class VideoReceiveHalf : IVideoPipelineStep
 
         lock (gate)
         {
-            if (taken)
+            if (current.Forgotten)
+            {
+                // This side paused as it was handed over.
+            }
+            else if (taken)
             {
                 Rendered(now);
             }
@@ -970,6 +1065,21 @@ internal sealed class VideoReceiveHalf : IVideoPipelineStep
                 discontinuity |= first;
             }
         }
+    }
+
+    // Whether a frame of this time is shown when at most so many a second are wanted: the pace of the source's own clock,
+    // held on average, with a quarter of an interval for its jitter. Called with the lock held.
+    private bool TakeAtFrameRate(TimeSpan at, double rate, bool always)
+    {
+        TimeSpan interval = TimeSpan.FromSeconds(1 / rate);
+        if (frameDue is { } due && !always && at + (interval / 4) < due && due - at <= 2 * interval)
+        {
+            return false;
+        }
+
+        // A source that fell behind, or whose clock jumped, starts its pace again.
+        frameDue = (frameDue is { } planned && (at - planned).Duration() < interval ? planned : at) + interval;
+        return true;
     }
 
     // W3C's inter-frame delays and freezes, over delivered frames. Called with the lock held.
@@ -1001,6 +1111,24 @@ internal sealed class VideoReceiveHalf : IVideoPipelineStep
         }
 
         renderedAt = now;
+    }
+
+    // The picture is wanted again: the sender is asked at once, without waiting for a packet of it. A sender that sent nothing
+    // yet is asked when its first packets need it.
+    private void AskAtResume()
+    {
+        if (!receiver.RequestKeyFrame(RtpKeyFrameReason.UnrecoveredLoss))
+        {
+            return;
+        }
+
+        lock (gate)
+        {
+            requester.Sent(Now());
+            requests[(int)VideoKeyFrameRequestReason.StreamStart]++;
+        }
+
+        metrics.KeyFrameRequested(VideoKeyFrameRequestReason.StreamStart);
     }
 
     // Design section 5.5: sends the indication that is due, and returns when to look again.
@@ -1180,6 +1308,9 @@ internal sealed class VideoReceiveHalf : IVideoPipelineStep
         public bool HasMedia { get; set; }
 
         public bool NoDecoder { get; set; }
+
+        /// <summary>Gets or sets whether this side paused since the stream was received.</summary>
+        public bool Forgotten { get; set; }
 
         public long Completed { get; set; }
 

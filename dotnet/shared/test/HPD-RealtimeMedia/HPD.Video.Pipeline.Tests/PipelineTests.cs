@@ -835,6 +835,107 @@ public sealed class PipelineTests
         Assert.Equal(TimeSpan.Zero, statistics.TotalFreezesDuration);
     }
 
+    // A pause of this side (design V-S6 section 2.1).
+
+    [Fact]
+    public void APauseOfAMinuteDecodesNothing_AsksForNothing_AndIsNoFreezeAndNoDrop()
+    {
+        using PipelineKit kit = PipelineKit.Create(roundTrip: 40);
+        var peer = new Vp8Peer(kit);
+        peer.RunUntil(1000);
+        kit.Pipeline.SetReceiving(true);
+        long decoded = kit.Decoder.Calls;
+        long asked = kit.PictureLossIndications;
+        VideoReceiveStatistics before = kit.Pipeline.Statistics.Receive!;
+
+        // The peer goes on sending, with a hole in what it sends: nothing is made of either.
+        peer.Lost = static sequence => sequence % 100 == 0;
+        kit.Pipeline.RequestKeyFrame();
+        peer.RunUntil(61_000);
+
+        Assert.Equal(decoded, kit.Decoder.Calls);
+        Assert.Equal(asked, kit.PictureLossIndications);
+        VideoReceiveStatistics paused = kit.Pipeline.Statistics.Receive!;
+        Assert.Equal(before.FramesDropped, paused.FramesDropped);
+        Assert.Equal(before.FramesReceived, paused.FramesReceived);
+        Assert.Equal(before.KeyFrameRequests, paused.KeyFrameRequests);
+        Assert.Equal(VideoEncoding.Vp8, paused.Encoding);
+
+        // Resumed, a keyframe is asked for at once, before a packet or a timer.
+        peer.Lost = null;
+        int delivered = kit.Sink.Count;
+        kit.Pipeline.SetReceiving(false);
+        kit.RunUntil(kit.Now);
+        Assert.Equal(asked + 1, kit.PictureLossIndications);
+        peer.RunUntil(62_000);
+
+        Assert.InRange(kit.Sink.Count - delivered, 20, 30);
+        Assert.Equal(VideoFrameFlags.Discontinuity, kit.Sink.Frames[delivered].Frame.Flags);
+        VideoReceiveStatistics after = kit.Pipeline.Statistics.Receive!;
+        Assert.Equal(0, after.FreezeCount);
+
+        // This peer went on sending, so a delta frame or two may arrive ahead of the keyframe and be dropped.
+        Assert.InRange(after.FramesDropped - before.FramesDropped, 0, 2);
+    }
+
+    [Fact]
+    public void WhatArrivedBeforeAPauseIsNeverDelivered_AndANewSinkSaysThereWasOne()
+    {
+        using PipelineKit kit = PipelineKit.Create();
+        var peer = new Vp8Peer(kit);
+        peer.RunUntil(500);
+        peer.RunUntil(600, sending: false);
+        var later = new RecordingSink(kit.Time);
+        int delivered = kit.Sink.Count;
+
+        // A frame that could be decoded waits; this side pauses and resumes before the pipeline hears of it.
+        kit.Arrive(peer.NextSequence, peer.Timestamp, true, Vp8Peer.Payload(peer.PictureId, true, TestCodec.Vp8(99, [], false, 40)));
+        kit.Pipeline.SetReceiving(false, null, later);
+        kit.RunUntil(700);
+
+        Assert.Equal(delivered, kit.Sink.Count);
+        Assert.Equal(0, later.Count);
+        Assert.Equal(0, kit.Pipeline.Statistics.Receive!.FramesDropped);
+    }
+
+    [Fact]
+    public void APipelineThatStartsPausedDecodesNothingUntilItResumes()
+    {
+        using PipelineKit kit = PipelineKit.Create();
+        kit.Pipeline.SetReceiving(true);
+        var peer = new Vp8Peer(kit);
+        peer.RunUntil(2000);
+        Assert.Equal(0, kit.Decoder.Calls);
+        Assert.Equal(0, kit.PictureLossIndications);
+
+        kit.Pipeline.SetReceiving(false);
+        peer.RunUntil(3000);
+        Assert.InRange(kit.Sink.Count, 20, 30);
+    }
+
+    [Theory]
+    [InlineData(15.0, 15)]
+    [InlineData(10.0, 10)]
+    [InlineData(20.0, 20)]
+    [InlineData(1.0, 1)]
+    [InlineData(60.0, 30)]
+    [InlineData(null, 30)]
+    public void FramesAboveTheRateAskedForAreDroppedAfterDecoding(double? rate, int perSecond)
+    {
+        using PipelineKit kit = PipelineKit.Create();
+        var peer = new Vp8Peer(kit);
+        peer.RunUntil(1000);
+        kit.Pipeline.SetReceiving(false, rate);
+        peer.RunUntil(2000);
+        int delivered = kit.Sink.Count;
+        long decoded = kit.Decoder.Calls;
+        peer.RunUntil(12_000);
+
+        Assert.InRange(kit.Sink.Count - delivered, (perSecond * 10) - 1, (perSecond * 10) + 1);
+        Assert.InRange(kit.Decoder.Calls - decoded, 299, 301);
+        Assert.Equal(0, kit.Pipeline.Statistics.Receive!.FreezeCount);
+    }
+
     // Statistics and metrics.
 
     [Fact]
