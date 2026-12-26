@@ -33,7 +33,7 @@ public sealed record RtpJitterBufferOptions
     public bool Adaptive { get; init; } = true;
 
     /// <summary>
-    /// Gets how long the buffer keeps producing playout steps after the last packet arrived.
+    /// Gets how long the buffer keeps producing playout steps after the last packet arrived. What it holds then still plays.
     /// After this, <see cref="RtpJitterBuffer.TryDequeue"/> returns false and the next packet
     /// restarts buffering. The default is 500 ms.
     /// </summary>
@@ -722,7 +722,8 @@ public sealed class RtpJitterBuffer
             return false;
         }
 
-        if (nowTimestamp - lastArrival > idleTicks)
+        // Not while audio is held: a receiver that stood still comes here before the packets that arrived meanwhile are inserted.
+        if (buffered == 0 && nowTimestamp - lastArrival > idleTicks)
         {
             paused = true;
             ClearRing();

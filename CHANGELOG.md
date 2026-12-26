@@ -62,6 +62,7 @@ All notable changes to the HPD AI Framework are documented in this file.
 - **A key frame request named the RTX stream too**, which could delay the real one.
 - **`WebRtcCall.RenegotiateAsync` threw `OperationCanceledException`** when the call ended while it answered. It throws `CallException` with `InvalidState`.
 - **A call that was closed the moment it failed** could report `InvalidState` from `WaitForConnectedAsync` instead of why it failed.
+- **A process that stood still for more than half a second lost the received audio it held.** The jitter buffer took the stream for idle (`IdleTimeout`) and dropped its packets, in no counter. It now plays them, and goes idle once it is empty.
 
 ## HPD-Agent 0.9.9 - 2026-12-19
 
