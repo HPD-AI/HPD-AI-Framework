@@ -172,12 +172,6 @@ jobs:
         run: |
           office=(); [ -e "/c/Program Files/LibreOffice/program/soffice.exe" ] && office=("C:\\Program Files\\LibreOffice\\program\\soffice.exe")
           timeout 240 "$RUNNER_TEMP/smoke-aot/HPD-Agent.Harness.Computer.Windows.LiveSmoke.exe" --speed "$RUNNER_TEMP/fixture/hpd-uia-fixture.exe" "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe" "${office[@]}"
-      - name: How fast text may be sent, app by app (Native AOT)
-        if: always() && contains(github.event.head_commit.message, '[pace]')
-        run: |
-          choco install notepadplusplus -y --no-progress | tail -3
-          powershell -NoProfile -Command "Get-AppxPackage *Notepad* | Select-Object Name, Version; (Get-Item C:\\Windows\\System32\\notepad.exe).VersionInfo.FileVersion"
-          timeout 900 "$RUNNER_TEMP/smoke-aot/HPD-Agent.Harness.Computer.Windows.LiveSmoke.exe" --pace "$RUNNER_TEMP/fixture/hpd-uia-fixture.exe" "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe" "C:\\Windows\\System32\\notepad.exe" "C:\\Program Files\\Notepad++\\notepad++.exe"
       - name: What Act says of a save in real editors, against what is written on the disk
         if: always() && contains(github.event.head_commit.message, '[save-probe]')
         run: |
@@ -190,6 +184,30 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: uia-dump, path: "${{ runner.temp }}/uia-dump.json", if-no-files-found: ignore }
+
+  framework-windows-pace:
+    name: Framework (Windows, how fast text may be sent)
+    # Only for a push whose commit message contains [pace]: a measurement, with editors installed for it.
+    if: contains(github.event.head_commit.message, '[pace]')
+    timeout-minutes: 30
+    runs-on: windows-latest
+    defaults: { run: { working-directory: dotnet/HPD-Agent.Framework, shell: bash } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: |
+            10.0.x
+            11.0.x
+      - name: Build
+        run: |
+          dotnet publish test/HPD-Agent.Harness.Computer.Windows.Fixture -c Release -o "$RUNNER_TEMP/fixture"
+          dotnet publish test/HPD-Agent.Harness.Computer.Windows.LiveSmoke -c Release -r win-x64 -p:PublishAot=true -o "$RUNNER_TEMP/smoke-aot"
+      - name: How fast text may be sent, app by app (Native AOT)
+        run: |
+          choco install notepadplusplus -y --no-progress | tail -3
+          powershell -NoProfile -Command "Get-AppxPackage *Notepad* | Select-Object Name, Version; (Get-Item C:\\Windows\\System32\\notepad.exe).VersionInfo.FileVersion"
+          timeout 900 "$RUNNER_TEMP/smoke-aot/HPD-Agent.Harness.Computer.Windows.LiveSmoke.exe" --pace "$RUNNER_TEMP/fixture/hpd-uia-fixture.exe" "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe" "C:\\Windows\\System32\\notepad.exe" "C:\\Program Files\\Notepad++\\notepad++.exe"
 
   framework-windows-session:
     name: Windows agent session (an agent account's own Remote Desktop session)

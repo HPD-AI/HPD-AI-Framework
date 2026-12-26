@@ -18,7 +18,7 @@ internal static partial class PaceCheck
     private const string Line = "The Quick \u201cbrown\u201d fox \u2013 \u0142\u014d\u00df \u0416\u0438 \u4e2d\u6587 \ud83d\ude00 (12%) jumps\u2026 ";
 
     /// <summary>One app's field: how its text is read, whole, when it may be there.</summary>
-    private sealed record Field(string Name, WindowId Window, string Text, Func<Task<string?>> ReadAsync, Func<Task> ClearAsync);
+    private sealed record Field(string Name, WindowId Window, string Text, Func<Task<string?>> ReadAsync, Action Clear, bool Slow = false);
 
     public static async Task<string?> RunAsync(IAccessibilityBackend a11y, IInputBackend input, IWindowSystem windows, ICaptureBackend capture, string fixture, string browser, string[] editors)
     {
@@ -29,7 +29,7 @@ internal static partial class PaceCheck
         {
             await TimerAsync();
             Start(fixture, "--acts");
-            await FieldsAsync("Acts fixture", "Notes", "Rich");
+            await FieldsAsync("Acts fixture", "Notes");
             Stop();
 
             var page = Path.Combine(place, "pace.html");
@@ -96,7 +96,7 @@ internal static partial class PaceCheck
                 await PaceAsync(new Field($"{title}, {name}", field.Window, name is "City" ? Line[..^1] : Line, async () =>
                     await a11y.ResolveAsync(field, Soon()) is { IsKnown: true } live
                         ? (await a11y.ReadPropertiesAsync(live.Value!, [Property.Value], Soon()))[Property.Value].Value : null,
-                    async () => { Press(0x41, control: true); Press(0x2e); await Task.Delay(150); }));
+                    () => { Press(0x41, control: true); Press(0x2e); }, Slow: name is "Notes"));
             }
         }
 
@@ -118,12 +118,13 @@ internal static partial class PaceCheck
             var outline = await app.OutlineAsync();
             Console.WriteLine(outline.Length > 900 ? outline[..900] : outline);
             Console.WriteLine($"  the window with the keyboard is a {FocusClass()}");
+            // Saved now and then only: a save is work too, and waits behind the text.
+            var saved = Stopwatch.StartNew();
             await PaceAsync(new Field(Path.GetFileName(editor), window, Line, async () =>
             {
-                Press(0x53, control: true);
-                await Task.Delay(100);
+                if (saved.ElapsedMilliseconds > 700) { Press(0x53, control: true); saved.Restart(); await Task.Delay(100); }
                 try { return await File.ReadAllTextAsync(file); } catch (IOException) { return null; }
-            }, async () => { Press(0x41, control: true); Press(0x2e); Press(0x53, control: true); await Task.Delay(400); }));
+            }, () => { Press(0x41, control: true); Press(0x2e); }));
             Stop();
         }
 
@@ -134,16 +135,17 @@ internal static partial class PaceCheck
             foreach (var (way, times, characters, send) in new (string, int, int, Func<string, Task>)[]
             {
                 ("the backend", 1, 500, async t => { var sent = await input.SendAsync(new TextInput(t), field.Window, InputRouteCatalog.Allowed("headed"), Deadline.After(TimeSpan.FromSeconds(60))); if (sent.Refusal is not null) Console.WriteLine($"    {sent.Refusal} {sent.Hint}"); }),
-                ("each event alone, no pause", 3, 1500, t => { foreach (var e in Events(t)) SendInput(1, [e], InputSize); return Task.CompletedTask; }),
-                ("16 characters at once, no pause", 3, 1500, t => { foreach (var c in Events(t).Chunk(32)) SendInput((uint)c.Length, c, InputSize); return Task.CompletedTask; }),
-                ("all at once", 3, 1500, t => { var all = Events(t).ToArray(); SendInput((uint)all.Length, all, InputSize); return Task.CompletedTask; }),
-                ("each event alone, no pause", 1, 6000, t => { foreach (var e in Events(t)) SendInput(1, [e], InputSize); return Task.CompletedTask; }),
-                ("16 characters at once, no pause", 1, 6000, t => { foreach (var c in Events(t).Chunk(32)) SendInput((uint)c.Length, c, InputSize); return Task.CompletedTask; }),
-                ("all at once", 1, 6000, t => { var all = Events(t).ToArray(); SendInput((uint)all.Length, all, InputSize); return Task.CompletedTask; }),
+                ("all at once", 1, 1500, t => { Send([.. Events(t)]); return Task.CompletedTask; }),
+                ("groups, read by the text's own key", 2, 1500, t => ReadAsync(t, 0xe7)),
+                ("groups, read by a key of no meaning", 2, 1500, t => ReadAsync(t, 0xe8)),
+                ("groups, read by the text's own key", 1, 6000, t => ReadAsync(t, 0xe7)),
+                ("groups, read by a key of no meaning", 1, 6000, t => ReadAsync(t, 0xe8)),
             })
                 for (var i = 0; i < times; i++)
                 {
-                    await field.ClearAsync();
+                    if (field.Slow && characters > 1500) continue;
+                    field.Clear();
+                    for (var until = Soon(); await field.ReadAsync() is not ("" or "\n" or "\r\n") && !until.Expired;) await Task.Delay(50);
                     var part = text[..Math.Min(characters, text.Length)];
                     if (char.IsHighSurrogate(part[^1])) part = part[..^1];
                     var clock = Stopwatch.StartNew();
@@ -151,7 +153,7 @@ internal static partial class PaceCheck
                     var gone = clock.ElapsedMilliseconds;
                     string? held = null;
                     var (seen, changed) = ("", clock.ElapsedMilliseconds);
-                    while (clock.ElapsedMilliseconds - changed < 2500 && clock.ElapsedMilliseconds < 60_000)
+                    while (clock.ElapsedMilliseconds - changed < 6000 && clock.ElapsedMilliseconds < 60_000)
                     {
                         held = await field.ReadAsync();
                         if (Same(held, part)) break;
@@ -193,15 +195,58 @@ internal static partial class PaceCheck
     {
         var events = new List<Input> { new() { Type = 1, Key = key }, new() { Type = 1, Key = key, Flags = 2 } };
         if (control) { events.Insert(0, new() { Type = 1, Key = 0x11 }); events.Add(new() { Type = 1, Key = 0x11, Flags = 2 }); }
-        SendInput((uint)events.Count, [.. events], InputSize);
+        Send([.. events]);
+    }
+
+    private static void Send(Input[] events)
+    {
+        if (SendInput((uint)events.Length, events, InputSize) is var sent && sent != events.Length) Console.WriteLine($"    (SendInput took {sent} of {events.Length} events)");
+    }
+
+    /// <summary>
+    /// Groups of events, each only after the app has read the one before it: a thread that shares the app's input state sees a
+    /// key's toggle change when the app takes its message, not when it was sent. That key is the one text comes as, whose
+    /// toggle changes with every unit of an odd group, or one without a meaning, sent behind each group.
+    /// </summary>
+    private static Task ReadAsync(string text, int key) => Task.Factory.StartNew(() =>
+    {
+        const int Group = 101;
+        var target = GetWindowThreadProcessId(Focused().Focus, 0);
+        var own = GetCurrentThreadId();
+        GetKeyState(key); // gives this thread an input state of its own to share
+        var attached = AttachThreadInput(own, target, 1);
+        var (stalls, slowest) = (0, 0L);
+        try
+        {
+            for (var at = 0; at < text.Length; at += Group)
+            {
+                var part = text[at..Math.Min(text.Length, at + Group)];
+                var events = Events(part).ToList();
+                if (key == 0xe8) { events.Add(new() { Type = 1, Key = 0xe8 }); events.Add(new() { Type = 1, Key = 0xe8, Flags = 2 }); }
+                else if (part.Length % 2 == 0) continue; // the last part only: sent below, with nothing to tell when it was read
+                var before = GetKeyState(key) & 1;
+                Send([.. events]);
+                var clock = Stopwatch.StartNew();
+                while ((GetKeyState(key) & 1) == before && clock.ElapsedMilliseconds < 4000) Thread.Sleep(1);
+                if (clock.ElapsedMilliseconds >= 4000 && ++stalls == 3) { Console.WriteLine("    (never seen to be read)"); return; }
+                slowest = Math.Max(slowest, clock.ElapsedMilliseconds);
+            }
+            if (key != 0xe8 && text.Length % Group % 2 == 0) Send([.. Events(text[^(text.Length % Group)..])]);
+        }
+        finally { AttachThreadInput(own, target, 0); }
+        Console.WriteLine($"    (attached {attached}, {stalls} groups not seen to be read, the slowest took {slowest} ms)");
+    }, CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
+
+    private static unsafe GuiThreadInfo Focused()
+    {
+        var info = new GuiThreadInfo { Size = (uint)sizeof(GuiThreadInfo) };
+        return GetGUIThreadInfo(0, &info) == 0 ? default : info;
     }
 
     private static unsafe string FocusClass()
     {
-        var info = new GuiThreadInfo { Size = (uint)sizeof(GuiThreadInfo) };
-        if (GetGUIThreadInfo(0, &info) == 0) return "?";
         var name = stackalloc char[256];
-        return new string(name, 0, GetClassNameW(info.Focus, name, 256));
+        return new string(name, 0, GetClassNameW(Focused().Focus, name, 256));
     }
 
     /// <summary>INPUT with a KEYBDINPUT in it, as 64-bit Windows lays it out.</summary>
@@ -230,4 +275,16 @@ internal static partial class PaceCheck
 
     [LibraryImport("user32.dll")]
     private static unsafe partial int GetClassNameW(nint window, char* name, int size);
+
+    [LibraryImport("user32.dll")]
+    private static partial uint GetWindowThreadProcessId(nint window, nint process);
+
+    [LibraryImport("user32.dll")]
+    private static partial int AttachThreadInput(uint thread, uint to, int attach);
+
+    [LibraryImport("user32.dll")]
+    private static partial short GetKeyState(int key);
+
+    [LibraryImport("kernel32.dll")]
+    private static partial uint GetCurrentThreadId();
 }
