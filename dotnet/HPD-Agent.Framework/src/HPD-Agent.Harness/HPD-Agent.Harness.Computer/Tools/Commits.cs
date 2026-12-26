@@ -182,14 +182,34 @@ internal static class Commits
     {
         if (Same(shown, wanted)) return true;
         if (Measure(shown) is not { } s || Measure(wanted) is not { } w) return false;
-        if (w.Unit.Length > 0 && s.Unit != w.Unit) return false;
+        if (w.Unit.Length > 0 && s.Unit != w.Unit)
+        {
+            // The app's own unit: what was asked for, in the unit the field shows.
+            if (CommitRules.Unit(w.Unit) is not { } from || CommitRules.Unit(s.Unit) is not { } to || from.Kind != to.Kind) return false;
+            w.Number *= from.Size / to.Size;
+        }
         var rounded = Math.Abs(s.Number - w.Number) <= 0.5 * Math.Pow(10, -s.Decimals) + 1e-9;
         return rounded && (s.Number != 0 || w.Number == 0); // 0 for 0.4 is as well a field that went back to nothing
+    }
+
+    /// <summary>The seconds of 1:30 or 00:01:30; null for anything else.</summary>
+    private static double? Clock(string text)
+    {
+        var parts = text.Split(':');
+        if (parts.Length is not (2 or 3)) return null;
+        double sum = 0;
+        foreach (var part in parts)
+        {
+            if (!double.TryParse(part, NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out var n)) return null;
+            sum = (sum * 60) + n;
+        }
+        return sum;
     }
 
     private static (double Number, int Decimals, string Unit)? Measure(string value)
     {
         var text = value.Trim();
+        if (Clock(text) is { } seconds) return (seconds, 0, CommitRules.ClockUnit);
         var end = text.AsSpan().IndexOfAnyExcept("+-.0123456789") is var i and >= 0 ? i : text.Length;
         if (!double.TryParse(text.AsSpan(0, end), NumberStyles.Float, CultureInfo.InvariantCulture, out var number)) return null;
         var unit = text[end..].Trim().ToLowerInvariant().Replace("''", "\"", StringComparison.Ordinal).Replace('″', '"').Replace('”', '"').Replace('′', '\'').Replace('’', '\'');

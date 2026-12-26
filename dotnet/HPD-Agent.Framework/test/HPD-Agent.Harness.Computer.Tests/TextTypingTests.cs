@@ -15,6 +15,7 @@ public class TextTypingTests
         public string? Editor; // an open cell editor's text: typing goes there and the field shows it only once it closes
         public bool IsCell;
         public (int Start, int Length)? Selected; // typing replaces it
+        public string? Shows; // what the field holds after typing, whole
         public bool Deaf; // the text never arrives
         private string? _old;
         public LiveElement Element { get; } = new RemoteTests.FakeElement(new ElementIdentity(new WindowId("w"), "f", new Dictionary<string, string>()));
@@ -32,12 +33,12 @@ public class TextTypingTests
             _old = Value;
             if (Deaf) return new(new Outcome(Delivery.DeliveredUnverified, ActionEffect.Unverifiable, "fake.type", []));
             var (at, over) = Selected ?? (Value.Length, 0);
-            Value = Value[..at] + (Transform?.Invoke(t) ?? t) + Value[(at + over)..];
+            Value = Shows ?? Value[..at] + (Transform?.Invoke(t) ?? t) + Value[(at + over)..];
             return new(new Outcome(Delivery.DeliveredUnverified, ActionEffect.Unverifiable, "fake.type", []));
         }
 
         public ValueTask<IReadOnlyDictionary<Property, Evidence<string>>> ReadPropertiesAsync(LiveElement element, IReadOnlyCollection<Property> properties, Deadline deadline, CancellationToken ct = default) =>
-            new(new Dictionary<Property, Evidence<string>> { [Property.Value] = element.Identity.NativeId == "editor" ? Evidence<string>.Known(Editor!) : secure ? Evidence<string>.Absent(TextOperations.SecureReason) : Evidence<string>.Known(_old is not null && LateReads-- > 0 ? _old : Value) });
+            new(new Dictionary<Property, Evidence<string>> { [Property.Value] = element.Identity.NativeId == "editor" ? Evidence<string>.Known(Editor!) : element.Identity.NativeId is ['p', _] and var p ? Evidence<string>.Known(Lines![p[1] - '0']) : secure ? Evidence<string>.Absent(TextOperations.SecureReason) : Evidence<string>.Known(_old is not null && LateReads-- > 0 ? _old : Value) });
 
         public ValueTask<Outcome> PerformAsync(LiveElement element, AccessibleActionRequest request, Deadline deadline, CancellationToken ct = default)
         {
@@ -54,7 +55,12 @@ public class TextTypingTests
         private ObservedNode Node(ElementIdentity id, Role role) => new(0, null, 0, new RoleResolution(role, null, true, false, false),
             new StateResolution(new HashSet<State>(), new HashSet<State>(), new HashSet<State>()), Evidence<string>.Known(""), Evidence<string>.Absent(),
             Evidence<Rect>.Known(new Rect(0, 0, 10, 10)), id, null, null, new Dictionary<string, IReadOnlyList<string>>(), new Dictionary<Property, Evidence<string>>());
+        public string[]? Lines, Was; // each line is a paragraph of its own, after typing and before it; "@" is the field's own place
+        private ObservedNode Paragraph(string line, int i) => line == "@" ? Node(Element.Identity, Role.Paragraph) with { Index = i }
+            : Node(new ElementIdentity(new WindowId("w"), "p" + i, new Dictionary<string, string>()), Role.Paragraph) with
+                { Index = i, Properties = line == "two" ? new Dictionary<Property, Evidence<string>>() : new() { [Property.Value] = line.Length == 0 ? Evidence<string>.Absent() : Evidence<string>.Known(line) } };
         public ValueTask<ObservedTree> ReadTreeAsync(WindowId window, TreeQuery query, Deadline deadline, CancellationToken ct = default) =>
+            Lines is not null ? new(new ObservedTree(window, query.Root is not null ? [Paragraph("@", 0)] : [.. (_old is null ? Was! : Lines).Select(Paragraph)], true, null)) :
             new(new ObservedTree(window, [Node(Element.Identity, IsCell ? Role.Cell : Role.TextBox)], true, null));
         public ValueTask<SearchResult> FindAsync(WindowId window, ElementSearch search, Deadline deadline, CancellationToken ct = default) => throw new NotSupportedException();
         public ValueTask<Evidence<ObservedNode>> FocusedAsync(Deadline deadline, CancellationToken ct = default) => new(Evidence<ObservedNode>.Known(Editor is null
@@ -231,4 +237,24 @@ public class TextTypingTests
         var o = await TextTyping.TypeAsync(field, field, field.Element, new WindowId("w"), typed, Effect.None, Deadline.After(TimeSpan.FromSeconds(5)));
         (o.Typing, o.Count).Should().Be((TypingOutcome.Confirmed, new PartialCount(3, 3)));
     }
+
+    [Theory]
+    [InlineData("", "one", TypingMode.Insert, new[] { "@", "after" }, new[] { "@", "", "two", "after" }, ActionEffect.Confirmed, 8)]
+    [InlineData("old", "one", TypingMode.Replace, new[] { "@", "after" }, new[] { "@", "", "two", "after" }, ActionEffect.Confirmed, 8)]
+    [InlineData("tail", "twotail", TypingMode.Insert, new[] { "x", "@" }, new[] { "x", "one", "", "@" }, ActionEffect.Confirmed, 8)] // at its start: the new lines go before it
+    [InlineData("ab", "aone", TypingMode.Insert, new[] { "@" }, new[] { "@", "", "twob" }, ActionEffect.Confirmed, 8)] // in its middle
+    [InlineData("", "one", TypingMode.Insert, new[] { "@" }, new[] { "@", "", "tw" }, ActionEffect.Partial, 7)] // the end is missing, and said so
+    [InlineData("", "one", TypingMode.Insert, new[] { "@", "old", "text" }, new[] { "@", "old", "text" }, ActionEffect.Partial, 3)] // what follows was there before
+    [InlineData("", "one", TypingMode.Insert, new[] { "@" }, new[] { "@" }, ActionEffect.Unverifiable, null)] // nothing after it can be read
+    [InlineData("two", "two", TypingMode.Insert, new[] { "one", "", "@" }, new[] { "one", "", "@" }, ActionEffect.SuspectedNoop, null)] // nothing arrived: the same text was there already
+    public async Task Text_of_several_lines_is_read_back_from_the_paragraphs_it_made(string before, string after, TypingMode mode, string[] was, string[] lines, ActionEffect effect, int? arrived)
+    {
+        var field = new Field(before) { Shows = after, Was = was, Lines = lines };
+        var done = await TextTyping.TypeAsync(field, field, field.Element, new WindowId("w"), "one\n\ntwo", Effect.None, Deadline.After(TimeSpan.FromSeconds(5)), mode: mode);
+        (done.Effect, done.Count?.Arrived).Should().Be((effect, arrived));
+        (done.Refusal == RefusalCode.TextDropped).Should().Be(effect == ActionEffect.Partial);
+    }
+
+    [Fact]
+    public void What_was_never_read_is_unknown() => default(Evidence<string>).IsUnknown.Should().BeTrue();
 }

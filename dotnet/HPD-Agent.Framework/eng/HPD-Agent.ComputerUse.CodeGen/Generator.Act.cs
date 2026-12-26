@@ -253,6 +253,9 @@ internal sealed partial class Generator
         b.Append("    public static readonly Role[] OpensEditor = [").Append(string.Join(", ", editor.Select(Role))).AppendLine("];");
         b.AppendLine("    /// <summary>What a text can be that keeps the keyboard when another cell is given it (<c>text.cell_editor.editors</c>).</summary>");
         b.Append("    public static readonly Role[] Editors = [").Append(string.Join(", ", _phys.Map("text")!.Get("cell_editor")!.List("editors").Select(Role))).AppendLine("];");
+        b.AppendLine("    /// <summary>A line break typed into one of these makes the next one (<c>text.line_per_element</c>).</summary>");
+        var lines = _phys.Map("text")!.Get("line_per_element")?.List("roles") ?? throw new InvalidOperationException("physical-vocabulary.yaml needs text.line_per_element.roles");
+        b.Append("    public static readonly Role[] LinePerElement = [").Append(string.Join(", ", lines.Select(Role))).AppendLine("];");
         var within = _phys.Map("text")!.Map("field_in") ?? throw new InvalidOperationException("physical-vocabulary.yaml needs text.field_in");
         b.AppendLine("    /// <summary>Without text of its own, one of these can pass the keyboard to a field that lies in it (<c>text.field_in</c>).</summary>");
         b.Append("    public static readonly Role[] FieldHolders = [").Append(string.Join(", ", within.List("holders").Select(Role))).AppendLine("];");
@@ -273,6 +276,15 @@ internal sealed partial class Generator
         b.AppendLine("/// <summary>How set_value ends an edit and proves the app took the value (physical-vocabulary.yaml <c>commit</c>).</summary>");
         b.AppendLine("public static partial class CommitRules\n{");
         b.Append("    public const int SettleMs = ").Append(Int(commit, "settle_ms")).AppendLine(";\n");
+        var units = commit.Map("units") ?? throw new InvalidOperationException("physical-vocabulary.yaml needs commit.units");
+        b.AppendLine("    /// <summary>What a unit measures, and how much of that kind's first unit it is (<c>commit.units</c>); null for one that is not converted.</summary>");
+        b.AppendLine("    public static (string Kind, double Size)? Unit(string unit) => unit switch\n    {");
+        foreach (var kind in units.Entries())
+            foreach (var unit in kind.Value.Entries())
+                b.Append("        ").Append(Q(unit.Key)).Append(" => (").Append(Q(kind.Key)).Append(", ").Append(double.Parse(units.Get(kind.Key)!.Str(unit.Key)!, CultureInfo.InvariantCulture).ToString("R", CultureInfo.InvariantCulture)).AppendLine("),");
+        b.AppendLine("        _ => null,\n    };\n");
+        b.AppendLine("    /// <summary>The unit of a value written as a clock (00:00:05).</summary>");
+        b.Append("    public const string ClockUnit = ").Append(Q(commit.Str("clock_unit") ?? throw new InvalidOperationException("physical-vocabulary.yaml needs commit.clock_unit"))).AppendLine(";\n");
         b.AppendLine("    /// <summary>A field under one of these roles gets no gesture (a key can accept a suggestion there).</summary>");
         b.Append("    public static readonly Role[] NoGestureInside = [").Append(string.Join(", ", commit.List("no_gesture_inside").Select(Role))).AppendLine("];\n");
         b.AppendLine("    /// <summary>With one of these anywhere in its window, a field gets no gesture either: a page's field, or a browser's address bar beside it.</summary>");

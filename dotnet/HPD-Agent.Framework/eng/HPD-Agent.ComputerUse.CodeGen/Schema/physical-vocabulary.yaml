@@ -176,6 +176,10 @@ text:
     rule: "The field with the keyboard is taken when its middle lies in the holder. It is typed into, read back and named in the answer; the app need not list it."
     claims: "A holder that says it has the keyboard is given it again before text is sent: the claim is no proof. In Calc the box says FOCUSED after its press, and what is typed then lands in the sheet."
     note: "LibreOffice Calc: the box for a cell range is a group without children in the tree. Given focus, it passes it to a text field that only its focus event names, which can be read and set like any other (O206)."
+  line_per_element:   # a document whose lines are elements of their own: a line break typed into one makes the next
+    roles: [paragraph, heading]
+    rule: "The lines around the element, as many as the text has breaks on either side, are read before and after: the text is there when it stands in them once more than before, with what the element held at its two ends (typed at its start, the new lines come before it). When the text is there up to a line break and nothing after it can be read, the result is unverifiable, not text_dropped: what follows was never seen."
+    note: "LibreOffice Writer live: three paragraphs of 1484 characters arrived whole and were told as 367 of 1484 (ledger O229)."
   outcomes:
     confirmed:    "The field holds the typed text."
     partial:      "Only part arrived; `arrived` and `of` count code points. Refusal text_dropped."
@@ -690,12 +694,17 @@ commit:
   rules:
     - "set_value ends the edit with the field's own end-of-edit gesture, then reads the value back after settle_ms: committed when it held, not_committed when the app put its own value back. Without a gesture, committed is unproven."
     - "A field writes a value its own way: the same number with a unit or another sign for it (14 as 14 pt, 0.5\" as 0.5″), or rounded to the decimals it shows (0.375 as 0.38), is the value kept. What the field shows is said."
+    - "Or in its own unit (20 cm as 7.87″, 00:00:05 as 5.00 sec): both are measured in the units of `units`, the one shown to the decimals it shows (LibreOffice Impress live, ledger O229). Pixels are left out: how long one is depends on the screen."
     - "A value that did not hold is set once more: an app that is still filling its fields for a new selection writes over the first one (LibreOffice's size box, ledger O204). When that does not hold either, the step is not confirmed but suspected_noop, and its error says what the field shows: a value that was there for a moment is no proof."
     - "No gesture is sent where one can do harm: inside a document, or anywhere in a window that shows a web page (its fields, and a browser's own address bar beside it), a key can open or accept a suggestion, so the value is written alone and unproven. A field that is not found in its window, or whose window was not read to the end without a page being seen, is not proven to be outside of these: unproven."
     - "A gesture ladder is tried in order: an action the platform does not route is skipped; a key needs keyboard focus, which the field is given first."
     - "Typed text is keystrokes: nothing is sent after it, but for a cell's open editor when a later step acts on another cell (text.cell_editor.end_key). Its committed is decided when focus is seen to leave the field later in the batch: committed if the value held, not_committed if it changed. Otherwise unproven."
     - "A secure field is never read back: unproven."
   settle_ms: 120
+  units:   # what a field can turn a value into: units of one kind, by how much of the first each is
+    length:   { mm: 1, cm: 10, in: 25.4, inch: 25.4, inches: 25.4, '"': 25.4, pt: 0.35277777777777775, pc: 4.233333333333333, pi: 4.233333333333333 }
+    duration: { s: 1, sec: 1, secs: 1, second: 1, seconds: 1, ms: 0.001, min: 60, minute: 60, minutes: 60, h: 3600, hour: 3600, hours: 3600 }
+  clock_unit: s   # 00:00:05 and 1:30 are a duration in it, and only beside a value with a unit of that kind
   no_gesture_inside: [document]
   no_gesture_beside: [webarea]   # anywhere in the field's window, a tab in the background included: what a browser is told by, and not by its name (census: Chrome, Edge, Firefox and Safari have one, no other app does; ledger O223)
   nudge:   # text set through accessibility that the app's own editing does not hear of: one net-zero edit by keys, before the first word so nothing is corrected

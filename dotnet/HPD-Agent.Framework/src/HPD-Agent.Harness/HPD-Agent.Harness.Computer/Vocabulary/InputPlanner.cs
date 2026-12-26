@@ -171,7 +171,8 @@ public static class TextTyping
         // With no route that may be used the send below is refused: nothing is cleared for it.
         var routes = input.AvailableRoutes.Where(r => r.Kinds.Contains("text")).ToList();
         var mayType = routes.Count == 0 || routes.Any(r => (r.Effects & ~allowed) == 0);
-        bool? opensEditor = null, number = null;
+        bool? opensEditor = null, number = null, next = null;
+        var inElements = false;
         var sameNumber = false;
         if (mode == TypingMode.Replace && mayType && !(before.IsKnown && before.Value!.Length == 0))
         {
@@ -183,6 +184,11 @@ public static class TextTyping
         }
         // Typing replaces what is selected, so what it put there shows against the value without the selection.
         var kept = mode == TypingMode.Insert && before.IsKnown && before.Value!.Length > 0 ? await UnselectedAsync(accessibility, field, before.Value, deadline, ct).ConfigureAwait(false) is { } rest ? TextUnits.Lines(rest) : null : null;
+        // A line break typed into a paragraph makes the next one: the lines around it are compared with those from before.
+        var breaks = text.Count(c => c == '\n');
+        string[] olds = mode == TypingMode.Replace || !before.IsKnown ? [""] : kept is null ? [TextUnits.Lines(before.Value!)] : [kept, TextUnits.Lines(before.Value!)];
+        var linesBefore = breaks > 0 && mayType && !secure && await RoleOfAsync(accessibility, field.Identity, deadline, ct).ConfigureAwait(false) is { } line && TypingRules.LinePerElement.Contains(line)
+            ? (await LinesAroundAsync(accessibility, field.Identity, breaks, deadline, ct).ConfigureAwait(false)).Lines : null;
         var sent = await input.SendAsync(new TextInput(text) { Field = field.Identity }, window, allowed, deadline, ct).ConfigureAwait(false);
         // A refusal after the field was emptied: the old content is put back, or said to be gone.
         if (sent.Delivery == Delivery.NotDelivered)
@@ -207,6 +213,7 @@ public static class TextTyping
             // can be anywhere). Without a reading from before, insert can only look for the text in the value.
             inserted = !after.IsKnown ? null : mode == TypingMode.Replace ? after.Value! : before.IsKnown ? Typed(TextUnits.Lines(before.Value!), after.Value!) : null;
             if (after.IsKnown && Holds()) break;
+            if (await InElementsAroundAsync().ConfigureAwait(false)) break;
             if (sameNumber = await SameNumberAsync().ConfigureAwait(false)) break;
             if (await OpensEditorAsync().ConfigureAwait(false))
             {
@@ -229,6 +236,16 @@ public static class TextTyping
                 Hint = whole ? "The text is in the cell's open editor: enter, tab or a step on another cell keeps it, escape drops it." : "The cell's editor shows other text than typed. Do not retype; escape drops the edit.",
             };
         }
+        // Each line in an element of its own: the text is in the ones around this, and what was in this one is at its ends.
+        async ValueTask<bool> InElementsAroundAsync()
+        {
+            if (linesBefore is null || !after.IsKnown) return false;
+            var around = await LinesAroundAsync(accessibility, field.Identity, breaks, deadline, ct).ConfigureAwait(false);
+            if (olds.Any(old => Times(around.Lines, text, old) > Times(linesBefore, text, old))) return inElements = true;
+            next = around.Next;
+            if (string.Join('\n', around.Lines.Skip(around.At)) is var on && text.StartsWith(on, StringComparison.Ordinal)) inserted = on; // that much is there
+            return false;
+        }
         async ValueTask<bool> OpensEditorAsync() => opensEditor ??= await RoleOfAsync(accessibility, field.Identity, deadline, ct).ConfigureAwait(false) is { } role && TypingRules.OpensEditor.Contains(role);
         string Typed(string old, string now) => Inserted(old, now) is var plain && (kept is null || plain == text) ? plain
             : Inserted(kept, now) is var over && (over == text || now != old) ? over : "";
@@ -236,7 +253,7 @@ public static class TextTyping
         async ValueTask<bool> SameNumberAsync() => after.IsKnown && double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out var typed)
             && double.TryParse(after.Value, NumberStyles.Float, CultureInfo.InvariantCulture, out var shown) && typed == shown
             && (number ??= await RoleOfAsync(accessibility, field.Identity, deadline, ct).ConfigureAwait(false) == Role.SpinButton) == true;
-        bool Holds() => sameNumber || (inserted is null ? after.Value!.Contains(text, StringComparison.Ordinal) : inserted == text);
+        bool Holds() => sameNumber || inElements || (inserted is null ? after.Value!.Contains(text, StringComparison.Ordinal) : inserted == text);
         if (!after.IsKnown)
             return sent with { Effect = ActionEffect.Unverifiable, Typing = TypingOutcome.Unverifiable, Hint = $"field unreadable after typing ({after.Reason})" };
         if (Holds())
@@ -255,6 +272,9 @@ public static class TextTyping
         if (text.StartsWith(inserted, StringComparison.Ordinal))
         {
             var arrived = TextUnits.CodePoints(inserted);
+            // Up to a line break, and nothing after it could be read: no sign that anything is missing.
+            if (next == false)
+                return sent with { Effect = ActionEffect.Unverifiable, Typing = TypingOutcome.Unverifiable, Hint = $"the first {arrived} of {total} code points are there; what follows a line break is in elements that could not be read. Read them before retyping." };
             return sent with
             {
                 Effect = ActionEffect.Partial, Typing = TypingOutcome.Partial, Count = new PartialCount(arrived, total),
@@ -287,6 +307,47 @@ public static class TextTyping
 
     private static async ValueTask<Role?> RoleOfAsync(IAccessibilityBackend a11y, ElementIdentity id, Deadline d, CancellationToken ct) =>
         (await a11y.ReadTreeAsync(id.Window, new TreeQuery(MaxNodes: 1, Root: id), d, ct).ConfigureAwait(false)).Nodes is [var node, ..] ? node.Role.Role : null;
+
+    /// <summary>
+    /// The text of an element that holds a line (<see cref="TypingRules.LinePerElement"/>) with up to <paramref name="count"/> such lines
+    /// on either side of it, where it is in them, and whether as many as asked could be read after it.
+    /// </summary>
+    private static async ValueTask<(List<string> Lines, int At, bool Next)> LinesAroundAsync(IAccessibilityBackend a11y, ElementIdentity id, int count, Deadline d, CancellationToken ct)
+    {
+        var nodes = (await a11y.ReadTreeAsync(id.Window, new TreeQuery(), d, ct).ConfigureAwait(false)).Nodes;
+        if (nodes.FirstOrDefault(n => n.Identity.Key == id.Key) is not { } self) return ([], 0, false);
+        var beside = nodes.Where(n => n.Parent == self.Parent).OrderBy(n => n.Index).ToList();
+        var at = beside.IndexOf(self);
+        List<string> lines = [];
+        for (var i = at; i >= 0 && i >= at - count && await LineAsync(beside[i]).ConfigureAwait(false) is { } text; i--) lines.Insert(0, text);
+        if (lines.Count == 0) return ([], 0, false);
+        var (own, read) = (lines.Count - 1, 0);
+        for (var i = at + 1; i < beside.Count && i <= at + count && await LineAsync(beside[i]).ConfigureAwait(false) is { } text; i++, read++) lines.Add(text);
+        return (lines, own, read == count);
+
+        async ValueTask<string?> LineAsync(ObservedNode n)
+        {
+            if (!TypingRules.LinePerElement.Contains(n.Role.Role)) return null;
+            var value = n.Properties.GetValueOrDefault(Property.Value);
+            if (value.IsUnknown && await a11y.ResolveAsync(n.Identity, d, ct).ConfigureAwait(false) is { IsKnown: true } live) value = await ValueAsync(a11y, live.Value!, d, ct).ConfigureAwait(false);
+            return value.IsKnown ? TextUnits.Lines(value.Value!) : value.IsAbsent ? "" : null;
+        }
+    }
+
+    /// <summary>How often whole lines are <paramref name="old"/> with <paramref name="text"/> put in somewhere.</summary>
+    private static int Times(List<string> lines, string text, string old)
+    {
+        var parts = text.Split('\n');
+        var times = 0;
+        for (var i = 0; i + parts.Length <= lines.Count; i++)
+        {
+            // The first line is old's start with the text's first line, the last one the text's last line with old's end.
+            var (first, last) = (lines[i], lines[i + parts.Length - 1]);
+            if (!first.EndsWith(parts[0], StringComparison.Ordinal) || !last.StartsWith(parts[^1], StringComparison.Ordinal)) continue;
+            if (first[..^parts[0].Length] + last[parts[^1].Length..] == old && lines.Skip(i + 1).Take(parts.Length - 2).SequenceEqual(parts.Skip(1).Take(parts.Length - 2))) times++;
+        }
+        return times;
+    }
 
     /// <summary>The text of the element that took the keyboard from a cell in the same window; null when none did.</summary>
     private static async ValueTask<string?> EditorTextAsync(IAccessibilityBackend a11y, ElementIdentity cell, Deadline d, CancellationToken ct)

@@ -3,14 +3,14 @@ namespace HPD.Agent.ToolHarness.Computer;
 /// <summary>What a native read established.</summary>
 public enum EvidenceKind
 {
+    /// <summary>The read failed, timed out, cannot be trusted or was never made (the default). Not an answer; never treat it as false.</summary>
+    Unknown,
+
     /// <summary>The provider answered with a value.</summary>
     Known,
 
     /// <summary>The provider answered that it has no such value (unsupported or empty). An answer.</summary>
     Absent,
-
-    /// <summary>The read failed, timed out or cannot be trusted. Not an answer; never treat it as false.</summary>
-    Unknown,
 }
 
 /// <summary>
