@@ -152,6 +152,20 @@ public static class InputPlanner
 /// </summary>
 public static class TextTyping
 {
+    /// <summary>Whether the text sent last through a backend was seen to arrive: then nothing sent before is still waiting for an app.</summary>
+    private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<IInputBackend, System.Runtime.CompilerServices.StrongBox<bool>> Arrived = new();
+
+    /// <summary>Sends text without reading it back, and says so if all text before it was seen to arrive.</summary>
+    public static ValueTask<Outcome> SendAsync(IInputBackend input, TextInput text, WindowId window, Effect allowed, Deadline deadline, CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(input);
+        ArgumentNullException.ThrowIfNull(text);
+        var arrived = Arrived.GetOrCreateValue(input);
+        var before = arrived.Value;
+        arrived.Value = false;
+        return input.SendAsync(text with { CaughtUp = before }, window, allowed, deadline, ct);
+    }
+
     /// <param name="mode">
     /// <see cref="TypingMode.Insert"/> types at the caret and looks for the text in the new value;
     /// <see cref="TypingMode.Replace"/> empties the field first (set_value, else selecting everything so the typing
@@ -190,7 +204,7 @@ public static class TextTyping
         string[] olds = mode == TypingMode.Replace || !before.IsKnown ? [""] : kept is null ? [Plain(before.Value!)] : [kept, Plain(before.Value!)];
         var linesBefore = breaks > 0 && mayType && !secure && await RoleOfAsync(accessibility, field.Identity, deadline, ct).ConfigureAwait(false) is { } line && TypingRules.LinePerElement.Contains(line)
             ? (await LinesAroundAsync(accessibility, field.Identity, breaks, deadline, ct).ConfigureAwait(false)).Lines : null;
-        var sent = await SendAsync().ConfigureAwait(false);
+        var sent = await SendAllAsync().ConfigureAwait(false);
         // A refusal after the field was emptied: the old content is put back, or said to be gone.
         if (sent.Delivery == Delivery.NotDelivered)
         {
@@ -246,7 +260,7 @@ public static class TextTyping
             };
         }
         // All at once; where an app's queue has an end, a long text goes in parts, each once the field shows the one before.
-        async ValueTask<Outcome> SendAsync()
+        async ValueTask<Outcome> SendAllAsync()
         {
             Outcome? last = null;
             var (at, seen) = (0, false);
@@ -256,19 +270,19 @@ public static class TextTyping
             {
                 var end = parts && (at == 0 || seen) ? Math.Min(keys.Length, at + TypingRules.WindowsPart) : keys.Length;
                 if (end < keys.Length && char.IsHighSurrogate(keys[end - 1])) end--;
-                var part = await input.SendAsync(new TextInput(keys[at..end]) { Field = field.Identity, CaughtUp = seen }, window, allowed, deadline, ct).ConfigureAwait(false);
+                var part = await SendAsync(input, new TextInput(keys[at..end]) { Field = field.Identity }, window, allowed, deadline, ct).ConfigureAwait(false);
                 // What went before a part that was refused did go: the read-back says how much.
                 if (part.Delivery == Delivery.NotDelivered) return last is null ? part : last with { Hint = part.Hint };
                 last = part;
                 at = end;
                 if (at == keys.Length || part.Refusal is not null) return part;
-                seen = await ShowsAsync(at).ConfigureAwait(false);
+                Arrived.GetOrCreateValue(input).Value = seen = await ShowsAsync(at).ConfigureAwait(false);
             }
         }
         // Whether the field holds that many characters more: as long as they keep coming, it is waited for.
         async ValueTask<bool> ShowsAsync(int count)
         {
-            var had = (kept ?? before.Value!).Length;
+            var had = (kept ?? before.Value!).TrimEnd('\n').Length; // an empty rich text can hold a line break that goes with the first letter
             var (most, turn) = (0, 0);
             for (var until = DateTimeOffset.UtcNow + Patience(text.Length - count); ; await Task.Delay(Readback.Pause(turn++), ct).ConfigureAwait(false))
             {
@@ -302,6 +316,8 @@ public static class TextTyping
         if (!after.IsKnown)
             return sent with { Effect = ActionEffect.Unverifiable, Typing = TypingOutcome.Unverifiable, Hint = $"field unreadable after typing ({after.Reason})" };
         if (Holds())
+        {
+            Arrived.GetOrCreateValue(input).Value = true;
             return sent with
             {
                 Delivery = Delivery.DeliveredVerified,
@@ -311,6 +327,7 @@ public static class TextTyping
                 Evidence = [new EvidenceItem("field_readback", sameNumber ? $"the field reads {after.Value}" : $"the field holds the {total} typed code points")],
                 Hint = null,
             };
+        }
         if (inserted is null || inserted.Length == 0)
             return sent with { Effect = ActionEffect.SuspectedNoop, Hint = "the field does not show the typed text; observe before retrying" };
         // Only part arrived: what was inserted is the start of the text.

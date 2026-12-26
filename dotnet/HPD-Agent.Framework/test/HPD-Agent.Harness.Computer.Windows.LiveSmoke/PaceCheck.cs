@@ -142,7 +142,7 @@ internal static partial class PaceCheck
             var row = 0;
             async Task BackendAsync(string t)
             {
-                var sent = await input.SendAsync(new TextInput(t), field.Window, InputRouteCatalog.Allowed("headed"), Deadline.After(TimeSpan.FromSeconds(120)));
+                var sent = await input.SendAsync(new TextInput(t) { CaughtUp = true }, field.Window, InputRouteCatalog.Allowed("headed"), Deadline.After(TimeSpan.FromSeconds(120)));
                 if (sent.Refusal is not null) Console.WriteLine($"    {sent.Refusal} {sent.Hint}");
             }
             async Task StepAsync(string t)

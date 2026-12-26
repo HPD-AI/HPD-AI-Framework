@@ -1076,7 +1076,7 @@ internal static class ActRunner
                     if (p.Mode == TypingMode.Replace)
                         return new(Outcome.Refused(RefusalCode.FocusUnproven, "type", "The app does not say what has the keyboard, so what replace would overwrite cannot be read. Nothing sent."));
                     // An app or a field without accessibility: the text goes where the keyboard is, and nothing can read it back.
-                    var sent = await host.Input.SendAsync(new TextInput(step.Text), focused.Window, host.Settings.Allowed, deadline, CancellationToken.None).ConfigureAwait(false);
+                    var sent = await TextTyping.SendAsync(host.Input, new TextInput(step.Text), focused.Window, host.Settings.Allowed, deadline, CancellationToken.None).ConfigureAwait(false);
                     return new(sent, ReadbackProof.None, null, focused.Window, Note: "The app does not say what has the keyboard, so what arrived is not read back: observe the window to check.");
                 }
                 var resolved = await host.A11y.ResolveAsync(focused, deadline, ct).ConfigureAwait(false);

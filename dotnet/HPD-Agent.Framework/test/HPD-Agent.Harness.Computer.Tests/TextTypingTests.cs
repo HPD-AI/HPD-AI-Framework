@@ -200,6 +200,22 @@ public class TextTypingTests
         f = new Field("held ");
         await Type(f, text);
         f.Sent.Should().ContainSingle();
+
+        f = new Field("\n") { Platform = AccessibilityPlatform.Uia, Shows = new string('a', 2000) }; // an empty rich text's line break is gone once something is typed
+        await Type(f, new string('a', 3000));
+        f.Sent.Select(s => s.CaughtUp).Should().Equal(false, true);
+    }
+
+    [Fact]
+    public async Task Text_that_was_seen_to_arrive_does_not_hold_back_the_next()
+    {
+        var f = new Field("");
+        await Type(f, "one");
+        f.Transform = t => t[1..];
+        await Type(f, "two");
+        f.Transform = null;
+        await Type(f, "three");
+        f.Sent.Select(s => s.CaughtUp).Should().Equal(false, true, false);
     }
 
     [Fact]
