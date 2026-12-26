@@ -163,7 +163,8 @@ public static class TextTyping
         ArgumentNullException.ThrowIfNull(input);
         ArgumentNullException.ThrowIfNull(accessibility);
         ArgumentException.ThrowIfNullOrEmpty(text);
-        text = TextUnits.Lines(text); // compared with what the field holds, whatever line ends the app uses
+        var keys = TextUnits.Lines(text);
+        text = Plain(text); // compared with what the field holds, whatever line ends and spaces the app uses
         var before = await ValueAsync(accessibility, field, deadline, ct).ConfigureAwait(false);
         var secure = before.IsAbsent && before.Reason == TextOperations.SecureReason;
         var cleared = false;
@@ -183,13 +184,13 @@ public static class TextTyping
             if (!secure) before = await ValueAsync(accessibility, field, deadline, ct).ConfigureAwait(false);
         }
         // Typing replaces what is selected, so what it put there shows against the value without the selection.
-        var kept = mode == TypingMode.Insert && before.IsKnown && before.Value!.Length > 0 ? await UnselectedAsync(accessibility, field, before.Value, deadline, ct).ConfigureAwait(false) is { } rest ? TextUnits.Lines(rest) : null : null;
+        var kept = mode == TypingMode.Insert && before.IsKnown && before.Value!.Length > 0 ? await UnselectedAsync(accessibility, field, before.Value, deadline, ct).ConfigureAwait(false) is { } rest ? Plain(rest) : null : null;
         // A line break typed into a paragraph makes the next one: the lines around it are compared with those from before.
         var breaks = text.Count(c => c == '\n');
-        string[] olds = mode == TypingMode.Replace || !before.IsKnown ? [""] : kept is null ? [TextUnits.Lines(before.Value!)] : [kept, TextUnits.Lines(before.Value!)];
+        string[] olds = mode == TypingMode.Replace || !before.IsKnown ? [""] : kept is null ? [Plain(before.Value!)] : [kept, Plain(before.Value!)];
         var linesBefore = breaks > 0 && mayType && !secure && await RoleOfAsync(accessibility, field.Identity, deadline, ct).ConfigureAwait(false) is { } line && TypingRules.LinePerElement.Contains(line)
             ? (await LinesAroundAsync(accessibility, field.Identity, breaks, deadline, ct).ConfigureAwait(false)).Lines : null;
-        var sent = await input.SendAsync(new TextInput(text) { Field = field.Identity }, window, allowed, deadline, ct).ConfigureAwait(false);
+        var sent = await input.SendAsync(new TextInput(keys) { Field = field.Identity }, window, allowed, deadline, ct).ConfigureAwait(false);
         // A refusal after the field was emptied: the old content is put back, or said to be gone.
         if (sent.Delivery == Delivery.NotDelivered)
         {
@@ -211,10 +212,10 @@ public static class TextTyping
         for (var until = DateTimeOffset.UtcNow + Patience(0); ; await Task.Delay(Readback.Pause(tries++), ct).ConfigureAwait(false))
         {
             after = await ValueAsync(accessibility, field, deadline, ct).ConfigureAwait(false);
-            if (after.IsKnown) after = Evidence<string>.Known(TextUnits.Lines(after.Value!));
+            if (after.IsKnown) after = Evidence<string>.Known(Plain(after.Value!));
             // What the typing put there: the replaced value, or the middle that differs between before and after (the caret
             // can be anywhere). Without a reading from before, insert can only look for the text in the value.
-            inserted = !after.IsKnown ? null : mode == TypingMode.Replace ? after.Value! : before.IsKnown ? Typed(TextUnits.Lines(before.Value!), after.Value!) : null;
+            inserted = !after.IsKnown ? null : mode == TypingMode.Replace ? after.Value! : before.IsKnown ? Typed(Plain(before.Value!), after.Value!) : null;
             if (after.IsKnown && Holds()) break;
             if (await InElementsAroundAsync().ConfigureAwait(false)) break;
             if (sameNumber = await SameNumberAsync().ConfigureAwait(false)) break;
@@ -341,8 +342,16 @@ public static class TextTyping
             if (!TypingRules.LinePerElement.Contains(n.Role.Role)) return null;
             var value = n.Properties.GetValueOrDefault(Property.Value);
             if (value.IsUnknown && await a11y.ResolveAsync(n.Identity, d, ct).ConfigureAwait(false) is { IsKnown: true } live) value = await ValueAsync(a11y, live.Value!, d, ct).ConfigureAwait(false);
-            return value.IsKnown ? TextUnits.Lines(value.Value!) : value.IsAbsent ? "" : null;
+            return value.IsKnown ? Plain(value.Value!) : value.IsAbsent ? "" : null;
         }
+    }
+
+    /// <summary>The text with every line break as a line feed, and every space a field may show for a typed one as that.</summary>
+    private static string Plain(string s)
+    {
+        s = TextUnits.Lines(s);
+        foreach (var space in TypingRules.SameSpace) s = s.Replace(space, ' ');
+        return s;
     }
 
     /// <summary>How often whole lines are <paramref name="old"/> with <paramref name="text"/> put in somewhere.</summary>
@@ -367,7 +376,7 @@ public static class TextTyping
         if (!focused.IsKnown || focused.Value!.Identity is not { IsWindowOnly: false } id || id.Window != cell.Window || id.Key == cell.Key
             || TypingRules.OpensEditor.Contains(focused.Value.Role.Role)) return null;
         var live = await a11y.ResolveAsync(id, d, ct).ConfigureAwait(false);
-        return live.IsKnown && await ValueAsync(a11y, live.Value!, d, ct).ConfigureAwait(false) is { IsKnown: true } value ? TextUnits.Lines(value.Value!) : null;
+        return live.IsKnown && await ValueAsync(a11y, live.Value!, d, ct).ConfigureAwait(false) is { IsKnown: true } value ? Plain(value.Value!) : null;
     }
 
     private static async ValueTask<Evidence<string>> ValueAsync(IAccessibilityBackend a11y, LiveElement field, Deadline d, CancellationToken ct) =>

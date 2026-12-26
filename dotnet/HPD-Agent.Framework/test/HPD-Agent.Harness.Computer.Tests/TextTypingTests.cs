@@ -182,6 +182,16 @@ public class TextTypingTests
         (o.Typing, o.Effect, o.Count, o.Refusal).Should().Be((TypingOutcome.Partial, ActionEffect.Partial, new PartialCount(3, 6), RefusalCode.TextDropped));
     }
 
+    [Fact]
+    public async Task A_space_that_a_page_shows_as_one_that_does_not_break_is_the_typed_space()
+    {
+        var f = new Field("") { Transform = t => t[..^1] + "\u00a0" };
+        (await Type(f, "one two ")).Typing.Should().Be(TypingOutcome.Confirmed);
+        f = new Field("");
+        (await Type(f, "one\u00a0two")).Typing.Should().Be(TypingOutcome.Confirmed);
+        f.Value.Should().Be("one\u00a0two", "it is typed as it was given");
+    }
+
     [Theory]
     [InlineData(400, TypingOutcome.Confirmed)] // the app is given time for what is missing
     [InlineData(4, null)] // of a short text nothing is missing for long

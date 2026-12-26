@@ -282,6 +282,8 @@ internal sealed partial class Generator
         b.Append("    public const int PerCharMs = ").Append(Int(pace, "per_char_ms")).AppendLine(";");
         b.AppendLine("    /// <summary>The longest the read-back goes on for each character, while more of the text shows up.</summary>");
         b.Append("    public const int BehindPerCharMs = ").Append(Int(pace, "behind_per_char_ms")).AppendLine(";");
+        b.AppendLine("    /// <summary>Characters a field may show for a typed space (<c>text.same_space</c>).</summary>");
+        b.Append("    public const string SameSpace = \"").Append(string.Concat((_phys.Map("text")!.List("same_space")).SelectMany(c => c).Select(c => $"\\u{(int)c:x4}"))).AppendLine("\";");
         var within = _phys.Map("text")!.Map("field_in") ?? throw new InvalidOperationException("physical-vocabulary.yaml needs text.field_in");
         b.AppendLine("    /// <summary>Without text of its own, one of these can pass the keyboard to a field that lies in it (<c>text.field_in</c>).</summary>");
         b.Append("    public static readonly Role[] FieldHolders = [").Append(string.Join(", ", within.List("holders").Select(Role))).AppendLine("];");

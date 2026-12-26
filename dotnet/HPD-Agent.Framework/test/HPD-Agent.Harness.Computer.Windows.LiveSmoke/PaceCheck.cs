@@ -17,7 +17,7 @@ internal static partial class PaceCheck
     private const string Line = "The Quick \u201cbrown\u201d fox \u2013 \u0142\u014d\u00df \u0416\u0438 \u4e2d\u6587 \ud83d\ude00 (12%) jumps\u2026 ";
 
     /// <summary>One app's field: how its text is read, whole, when it may be there.</summary>
-    private sealed record Field(string Name, WindowId Window, string Text, Func<Task<string?>> ReadAsync, Action Clear, bool Slow = false, Func<string, Task<ActResult>>? TypeAsync = null);
+    private sealed record Field(string Name, WindowId Window, string Text, Func<Task<string?>> ReadAsync, Action Clear, bool Slow = false, Func<string, Task<ActResult>>? TypeAsync = null, Action? Sent = null);
 
     public static async Task<string?> RunAsync(IAccessibilityBackend a11y, IInputBackend input, IWindowSystem windows, ICaptureBackend capture, string fixture, string browser, string[] editors)
     {
@@ -118,11 +118,12 @@ internal static partial class PaceCheck
             var outline = await app.OutlineAsync();
             Console.WriteLine(outline.Length > 900 ? outline[..900] : outline);
             Console.WriteLine($"  the window with the keyboard is a {FocusClass()}");
-            // Saved now and then only: a save is work too, and waits behind the text.
+            // Saved when all is sent, and now and then only after that: a save is work too, and waits behind the text.
             var saved = Stopwatch.StartNew();
+            void Save() { Press(0x53, control: true); saved.Restart(); }
             await PaceAsync(new Field(Path.GetFileName(editor), window, Line, async () =>
             {
-                if (saved.ElapsedMilliseconds > 700) { Press(0x53, control: true); saved.Restart(); await Task.Delay(100); }
+                if (saved.ElapsedMilliseconds > 5000) Save();
                 try
                 {
                     // Shared with the editor: one that finds its file held shows a message, which then takes the keys.
@@ -130,14 +131,15 @@ internal static partial class PaceCheck
                     return await reader.ReadToEndAsync();
                 }
                 catch (IOException) { return null; }
-            }, () => { Press(0x41, control: true); Press(0x2e); }));
+            }, () => { Press(0x41, control: true); Press(0x2e); Save(); }, Sent: Save));
             Stop();
         }
 
         async Task PaceAsync(Field field)
         {
             Console.WriteLine($"  {field.Name}");
-            var text = string.Concat(Enumerable.Repeat(field.Text, 1 + 6000 / field.Text.Length)).TrimEnd();
+            var text = string.Concat(Enumerable.Repeat(field.Text, 1 + 6000 / field.Text.Length));
+            var row = 0;
             async Task BackendAsync(string t)
             {
                 var sent = await input.SendAsync(new TextInput(t), field.Window, InputRouteCatalog.Allowed("headed"), Deadline.After(TimeSpan.FromSeconds(60)));
@@ -157,15 +159,16 @@ internal static partial class PaceCheck
                 {
                     if ((field.Slow && characters > 1500) || (way == "a step" && field.TypeAsync is null)) continue;
                     field.Clear();
-                    for (var until = Soon(); await field.ReadAsync() is not ("" or "\n" or "\r\n") && !until.Expired;) await Task.Delay(50);
-                    var part = text[..Math.Min(characters, text.Length)];
+                    for (var until = Deadline.After(TimeSpan.FromSeconds(60)); await field.ReadAsync() is not ("" or "\n" or "\r\n") && !until.Expired;) await Task.Delay(50);
+                    var part = $"{++row} {text}"[..characters]; // no text is another's, so that one left from before is not taken for it
                     if (char.IsHighSurrogate(part[^1])) part = part[..^1];
                     var clock = Stopwatch.StartNew();
                     await send(part);
                     var gone = clock.ElapsedMilliseconds;
+                    field.Sent?.Invoke();
                     string? held = null;
                     var (seen, changed) = ("", clock.ElapsedMilliseconds);
-                    while (clock.ElapsedMilliseconds - changed < 15_000 && clock.ElapsedMilliseconds < 60_000)
+                    while (clock.ElapsedMilliseconds - changed < 15_000 + 15 * characters && clock.ElapsedMilliseconds < 60_000 + 15 * characters)
                     {
                         held = await field.ReadAsync();
                         if (Same(held, part)) break;
