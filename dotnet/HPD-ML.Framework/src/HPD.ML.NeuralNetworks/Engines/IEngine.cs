@@ -56,6 +56,9 @@ internal interface IHeldValue
     /// <summary>Puts these numbers in. The engine may go on using their memory, but never writes over it.</summary>
     void Write(StoredWeight numbers);
 
+    /// <summary>All its numbers are 0 from here on. It makes no new arrays when done again and again.</summary>
+    void Clear();
+
     /// <summary>What it holds now.</summary>
     /// <param name="keep">
     /// Whether the numbers must stay as they are. If not, a later run may write over the memory of what this gives.

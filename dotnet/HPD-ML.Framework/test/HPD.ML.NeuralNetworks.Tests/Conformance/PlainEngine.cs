@@ -17,6 +17,7 @@ internal sealed class PlainEngine : IEngine
         public int Length => length;
         public void Write(StoredWeight numbers) => numbers.Floats().CopyTo(Numbers, 0);
         public StoredWeight Read(bool keep) => StoredWeight.Of([.. Numbers]);
+        public void Clear() => Array.Clear(Numbers);
     }
 
     private sealed class Program(Graph graph, Weights frozen) : ICompiled, IPrepared

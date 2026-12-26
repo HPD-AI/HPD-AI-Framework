@@ -5,7 +5,14 @@ namespace HPD.ML.NeuralNetworks;
 /// <see cref="State"/>, it changes while predicting too. It belongs to whoever runs the network, not to the network: each
 /// <see cref="Step"/> has its own, it is not saved, and a model predicts every row with an empty one.
 /// </summary>
-/// <remarks>It holds 0 at first. Its shape must stay the same from one run of a step to the next.</remarks>
+/// <remarks>
+/// It holds 0 at first. Its shape must stay the same from one run of a step to the next.
+/// <para>
+/// Inside a fit, your own training loop included, every run of every step starts with empty caches, of whatever shape that
+/// run needs: nothing is carried from one batch to the next. So training sees what the model will see when it predicts,
+/// and a batch may have any size.
+/// </para>
+/// </remarks>
 public sealed class Cache
 {
     /// <summary>What it holds, in this shape.</summary>

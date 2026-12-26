@@ -98,13 +98,13 @@ internal sealed class CpuEngine : IEngine
                     if (ready >= 0 && !constant.Contains(steps[i].Inputs[ready]))
                         ready = -1;
                     var plan = _plans[i] = kernel.Plan(steps[i], Cores.Count * 2, ready >= 0);
+                    if (ready >= 0)
+                        (preparedInput[i], _prepared[i]) = (ready, frozen.Prepared(steps[i].Inputs[ready], kernel, plan));
                     byte reads = 0;
                     for (int input = 0; input < _inputs[i].Length; input++)
                         if (input != preparedInput[i] && plan.Reads(input))
                             reads |= (byte)(1 << input);
                     _sizes[i] = (checked((int)((plan.Sizes.Scratch + 3) / sizeof(float))), plan.Sizes.Tiles, reads);
-                    if (ready >= 0)
-                        (preparedInput[i], _prepared[i]) = (ready, frozen.Prepared(steps[i].Inputs[ready], kernel, plan));
                     takes[i] = (kernel.Name, true);
                 }
 
@@ -296,7 +296,7 @@ internal sealed class CpuEngine : IEngine
                     // What was written in place is lost.
                     foreach (var (update, _, _, inPlace) in _updates)
                         if (inPlace)
-                            ((CpuHeld)held[update.Weight]!).Discard();
+                            ((CpuHeld)held[update.Weight]!).Clear();
                     throw;
                 }
             }

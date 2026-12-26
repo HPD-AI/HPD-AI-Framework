@@ -10,6 +10,7 @@ using System.Globalization;
 /// Run a step from one thread at a time: two at once are an error. Several steps may use one network at once, as long as none of them changes it.
 /// Random numbers are computed from the seed and from how often the step has run; inside the loop of a fit, from the epoch
 /// and how often it has run in it.
+/// A <see cref="Cache"/> keeps what it holds from run to run, except inside a fit: there every run starts with empty ones.
 /// </remarks>
 /// <param name="body">Takes the inputs of Run, and gives what Run gives back.</param>
 /// <param name="training">False to predict: layers such as <see cref="Dropout"/> then do nothing.</param>
@@ -35,8 +36,8 @@ public sealed class Step(Func<Tensor[], Tensor[]> body, bool training = true, in
         Enter();
         try
         {
-            foreach (var (shape, value) in _caches.Values)
-                value.Write(StoredWeight.Of(new float[shape.Length]));
+            foreach (var (_, value) in _caches.Values)
+                value.Clear();
         }
         finally
         {
@@ -104,6 +105,8 @@ public sealed class Step(Func<Tensor[], Tensor[]> body, bool training = true, in
             Draw(step.Inputs[inputs.Length + i], step.Randoms[i].Normal, SeededRandom.Draw(seed, number, (ulong)i));
         for (int i = 0; i < step.Used.Length; i++)
             step.Held[i] = step.Used[i].Value;
+        for (int i = 0; i < step.Caches.Length; i++)
+            step.Held[step.Used.Length + i] = CacheOf(step, i, inFit: run is not null);
         for (int i = 0; i < step.Shapes.Length; i++)
             step.Outputs[i] = new float[Tensor.Count(step.Shapes[i])];
 
@@ -120,6 +123,31 @@ public sealed class Step(Func<Tensor[], Tensor[]> body, bool training = true, in
         return results;
     }
 
+    /// <summary>
+    /// What a cache holds before this run. Inside a fit it is empty before every run, as it is before every row that the
+    /// model predicts, so a batch may have any size, and a run that goes on from a checkpoint has nothing to bring back.
+    /// </summary>
+    private IHeldValue CacheOf(Recorded step, int index, bool inFit)
+    {
+        var (cache, leaf) = step.Caches[index];
+        if (inFit)
+        {
+            var empty = step.InFit[index] ??= Engine.Current.Hold(leaf.Type, leaf.Length);
+            empty.Clear();
+            return empty;
+        }
+        if (!_caches.TryGetValue(cache, out var held))
+        {
+            held = (leaf, Engine.Current.Hold(leaf.Type, leaf.Length));
+            held.Value.Clear();
+            _caches[cache] = held;
+        }
+        return held.Shape.Sizes.SequenceEqual(leaf.Sizes)
+            ? held.Value
+            : throw new InvalidOperationException(
+                $"A cache of this step holds {held.Shape}, and now would be {leaf}. Give it the same shape in every run.");
+    }
+
     private Recorded Record(Values[] inputs)
     {
         using var recording = new Recording(training);
@@ -127,10 +155,6 @@ public sealed class Step(Func<Tensor[], Tensor[]> body, bool training = true, in
         Tensor[] outputs = [.. Body(x), .. recording.Prints.Select(p => p.Value)];
         Stored[] used = [.. recording.Now.Keys];
         var caches = recording.Caches.ToArray();
-        foreach (var (cache, (leaf, _)) in caches)
-            if (_caches.TryGetValue(cache, out var held) && !held.Shape.Sizes.SequenceEqual(leaf.Sizes))
-                throw new InvalidOperationException(
-                    $"A cache of this step holds {held.Shape}, and now would be {leaf}. Give it the same shape in every run.");
 
         // What it reads and what lasts: the weights and states, and then the caches.
         Tensor[] weights = [.. used.Select(s => s.Leaf!), .. caches.Select(c => c.Value.Leaf)];
@@ -147,26 +171,17 @@ public sealed class Step(Func<Tensor[], Tensor[]> body, bool training = true, in
 
         foreach (var stored in used.Where(s => s.Value is null))
             stored.Initialize(_random);
-        var bound = program.Hold();
-        foreach (var (i, (cache, (leaf, _))) in caches.Index())
-        {
-            if (!_caches.TryGetValue(cache, out var held))
-            {
-                held = (leaf, Engine.Current.Hold(leaf.Type, leaf.Length));
-                held.Value.Write(StoredWeight.Of(new float[leaf.Length]));
-                _caches[cache] = held;
-            }
-            bound[used.Length + i] = held.Value;
-        }
         recording.Complete();
         return new(
             [.. inputs.Select(v => v.Shape.ToArray())],
             program,
-            bound,
+            program.Hold(),
             [.. x.Select(_ => Array.Empty<float>()), .. recording.Randoms.Select(r => new float[r.Numbers.Length])],
             new float[outputs.Length][],
             [.. recording.Randoms],
             used,
+            [.. caches.Select(c => (c.Key, c.Value.Leaf))],
+            new IHeldValue?[caches.Length],
             [.. changed.Select(i => used[i])],
             [.. recording.Prints.Select(p => p.Name)],
             [.. outputs.Select(o => o.Sizes)],
@@ -215,6 +230,8 @@ public sealed class Step(Func<Tensor[], Tensor[]> body, bool training = true, in
     /// <param name="Outputs">Its arrays: what Run gives and what it prints.</param>
     /// <param name="Randoms">Which random numbers it needs.</param>
     /// <param name="Used">The weights and states that it reads.</param>
+    /// <param name="Caches">The caches that it reads, and what stands for what each held before the run.</param>
+    /// <param name="InFit">What they are given inside a fit: emptied before every run.</param>
     /// <param name="Changed">Those that it changes.</param>
     /// <param name="Prints">The names of what it prints.</param>
     /// <param name="Shapes">The shapes of what it gives and prints.</param>
@@ -227,6 +244,8 @@ public sealed class Step(Func<Tensor[], Tensor[]> body, bool training = true, in
         float[][] Outputs,
         (Tensor Numbers, bool Normal)[] Randoms,
         Stored[] Used,
+        (Cache Cache, Tensor Leaf)[] Caches,
+        IHeldValue?[] InFit,
         Stored[] Changed,
         string[] Prints,
         int[][] Shapes,

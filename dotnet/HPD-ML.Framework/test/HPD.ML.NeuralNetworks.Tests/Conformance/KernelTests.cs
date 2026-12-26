@@ -41,7 +41,7 @@ public class KernelTests
                 // Inputs are given, a reshape and a constant store nothing, and a loop is made of other steps.
                 if (graph.Inputs.Contains(step) || step.Op is Op.Reshape or Op.Constant or Op.While)
                     continue;
-                Check(step, [.. step.Inputs.Select(x => values[x])], made.Name);
+                Check(step, [.. step.Inputs.Select(x => values[x])], made.Name, ordinary: true);
                 checkedSteps++;
             }
         }
@@ -71,43 +71,50 @@ public class KernelTests
         foreach (var made in Cases.Every(op).Where((_, i) => i % 3 == 0))
         foreach (var step in made.Forward.Steps.Concat(made.WithGradients.Steps).Distinct().Where(s => s.Op == op))
         foreach (var numbers in worst)
-            Check(step, [.. step.Inputs.Select((x, i) => Enumerable.Range(0, x.Length).Select(k => numbers[(k + i) % numbers.Length]).ToArray())], made.Name);
+            Check(step, [.. step.Inputs.Select((x, i) => Enumerable.Range(0, x.Length).Select(k => numbers[(k + i) % numbers.Length]).ToArray())], made.Name, ordinary: false);
     }
 
     /// <summary>One step with every kernel that takes it, in every way that the engine may call it.</summary>
-    private static void Check(Tensor step, float[][] inputs, string name)
+    /// <param name="ordinary">Whether the numbers are such that a sum can be added to without being lost in it.</param>
+    private static void Check(Tensor step, float[][] inputs, string name, bool ordinary)
     {
-        var expected = Call(Plain, step, inputs, mostTiles: 1, prepare: false, inPlace: -1, add: false, $"{name}: {step.Op} of {step}, plain");
+        var expected = Call(Plain, step, inputs, mostTiles: 1, prepare: false, inPlace: -1, addTo: null, $"{name}: {step.Op} of {step}, plain");
         foreach (var kernel in Kernels.All.Where(k => k.Accepts(step, Processor.Here)))
         {
             string where = $"{name}: {step.Op} of {step} with {kernel.Name}";
             var plan = kernel.Plan(step, 1, prepared: false);
             foreach (int tiles in new[] { 1, 2, 7, 64 })
-                Near.Check(expected, Call(kernel, step, inputs, tiles, false, -1, false, $"{where}, {tiles} tiles"), 0, $"{where}, {tiles} tiles");
+                Near.Check(expected, Call(kernel, step, inputs, tiles, false, -1, null, $"{where}, {tiles} tiles"), 0, $"{where}, {tiles} tiles");
             if (kernel.Prepares(step) >= 0)
                 foreach (int tiles in new[] { 1, 7 })
-                    Near.Check(expected, Call(kernel, step, inputs, tiles, true, -1, false, where + ", prepared"), 0, where + ", prepared");
+                    Near.Check(expected, Call(kernel, step, inputs, tiles, true, -1, null, where + ", prepared"), 0, where + ", prepared");
             for (int i = 0; i < step.Inputs.Length; i++)
                 if (plan.WritesOver(i) && step.Inputs[i].Length == step.Length)
                     foreach (int tiles in new[] { 1, 7 })
-                        Near.Check(expected, Call(kernel, step, inputs, tiles, false, i, false, $"{where}, over input {i}"), 0, $"{where}, over input {i}");
+                        Near.Check(expected, Call(kernel, step, inputs, tiles, false, i, null, $"{where}, over input {i}"), 0, $"{where}, over input {i}");
             if (plan.Adds)
             {
-                // Into an output that holds something already. Its zeros make the first sum the same.
-                var added = Call(kernel, step, inputs, 7, false, -1, true, where + ", adding");
-                Near.Check(expected, added, 0, where + ", adding to zeros");
+                // Into zeros it gives the sum itself, to the bit.
+                Near.Check(expected, Call(kernel, step, inputs, 7, false, -1, new float[step.Length], where + ", adding"), 0, where + ", adding to zeros");
+                // Into an output that holds something already, which must still be there afterwards.
+                if (ordinary)
+                {
+                    float[] before = [.. Enumerable.Range(0, step.Length).Select(k => 10f + k % 7)];
+                    Near.Check(
+                        [.. before.Zip(expected, (a, b) => a + b)],
+                        Call(kernel, step, inputs, 7, false, -1, before, where + ", adding"), 1e-4f, where + ", adding to numbers");
+                }
             }
         }
     }
 
-    private static float[] Call(IKernel kernel, Tensor step, float[][] inputs, int mostTiles, bool prepare, int inPlace, bool add, string where)
+    private static float[] Call(IKernel kernel, Tensor step, float[][] inputs, int mostTiles, bool prepare, int inPlace, float[]? addTo, string where)
     {
         int ready = prepare ? kernel.Prepares(step) : -1;
         var plan = kernel.Plan(step, mostTiles, prepare);
         var given = inputs.Select(x => new Guarded(x.Length, x)).ToArray();
         var result = inPlace >= 0 ? given[inPlace] : new Guarded(step.Length);
-        if (add)
-            result.Inside.AsSpan().Clear();
+        addTo?.CopyTo(result.Inside.AsSpan());
         var scratch = new Guarded(checked((int)((plan.Sizes.Scratch + 3) / sizeof(float))));
         var prepared = new Guarded(ready < 0 ? 0 : checked((int)(plan.Sizes.Prepared / sizeof(float))));
         var memory = default(ReadOnlyMemory<byte>);
@@ -120,7 +127,7 @@ public class KernelTests
         }
 
         KernelValue Input(int i) => i < given.Length && i != ready && plan.Reads(i) ? given[i].Inside : default(ArraySegment<float>);
-        Kernels.Call(plan, new(Input(0), Input(1), Input(2), result.Inside, scratch.Inside, memory, add));
+        Kernels.Call(plan, new(Input(0), Input(1), Input(2), result.Inside, scratch.Inside, memory, addTo is not null));
 
         result.CheckGuards(where + ", result");
         scratch.CheckGuards(where + ", scratch");

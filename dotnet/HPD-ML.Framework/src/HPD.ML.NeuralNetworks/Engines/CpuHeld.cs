@@ -28,6 +28,15 @@ internal sealed class CpuHeld(int length) : IHeldValue
         return _read ??= StoredWeight.Of(Now);
     }
 
+    public void Clear()
+    {
+        // Where they are, unless someone keeps them or there are none yet.
+        if (_now is null || _now == _kept)
+            (_now, _spare, _kept) = (Spare(), null, null);
+        Array.Clear(_now);
+        _read = null;
+    }
+
     public float[] Now => _now ?? throw new InvalidOperationException("Nothing was written into this held value yet.");
 
     /// <summary>An array for new numbers. They only count after <see cref="TakeSpare"/>.</summary>
@@ -54,6 +63,4 @@ internal sealed class CpuHeld(int length) : IHeldValue
         }
         return Now;
     }
-
-    public void Discard() => Writable().AsSpan().Clear();
 }
