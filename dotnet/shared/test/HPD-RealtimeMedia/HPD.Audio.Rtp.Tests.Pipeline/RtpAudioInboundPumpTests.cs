@@ -304,8 +304,8 @@ public sealed class RtpAudioOutboundPumpTests
         Assert.Equal((ushort)(packets[0].Header.SequenceNumber + 1), packets[1].Header.SequenceNumber);
         Assert.Equal(960u, packets[0].Header.Timestamp);
         Assert.Equal(1920u, packets[1].Header.Timestamp);
-        Assert.Equal(2u, kit.Sender.Statistics.PacketCount);
-        Assert.Equal(6u, kit.Sender.Statistics.OctetCount);
+        Assert.Equal(2u, kit.Sender.GetStatistics(0).PacketCount);
+        Assert.Equal(6u, kit.Sender.GetStatistics(0).OctetCount);
     }
 
     [Fact]

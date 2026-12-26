@@ -54,24 +54,28 @@ public sealed class OpusRtpStreamTests
                 MediaMap = InboundKit.MapOf(section, section),
                 Codecs = codecs,
                 LocalSsrc = 0x0A0B0C0D,
+                SendPacketTime = TimeSpan.FromMilliseconds(20),
                 RtcpInterval = TimeSpan.FromMinutes(5)
             });
             AudioFormat format = session.OutboundAudio!.PreferredFormat!.Value;
             int samples = format.SampleRate / 50;
+
+            // Written as one: the pipeline sends by the real clock, and a stall between two writes would start a new talkspurt (marker, later timestamp).
+            byte[] tone = new byte[10 * samples * format.ChannelCount * 2];
             for (int frame = 0; frame < 10; frame++)
             {
-                byte[] pcm = new byte[samples * format.ChannelCount * 2];
+                Span<byte> pcm = tone.AsSpan(frame * (tone.Length / 10));
                 for (int i = 0; i < samples; i++)
                 {
                     short value = (short)(Math.Sin(2 * Math.PI * 440 * ((frame * samples) + i) / format.SampleRate) * 8000);
                     for (int channel = 0; channel < format.ChannelCount; channel++)
                     {
-                        BinaryPrimitives.WriteInt16LittleEndian(pcm.AsSpan(((i * format.ChannelCount) + channel) * 2), value);
+                        BinaryPrimitives.WriteInt16LittleEndian(pcm[(((i * format.ChannelCount) + channel) * 2)..], value);
                     }
                 }
-
-                Assert.True(session.OutboundAudio!.TryWrite(new AudioFrame { Data = pcm, Format = format, SamplesPerChannel = samples }));
             }
+
+            Assert.True(session.OutboundAudio!.TryWrite(new AudioFrame { Data = tone, Format = format, SamplesPerChannel = 10 * samples }));
 
             using var timeout = new CancellationTokenSource(10000);
             while (path.Media().Count < 10)

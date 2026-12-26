@@ -204,7 +204,7 @@ public sealed class MetricsTests(ITestOutputHelper output)
         await loop.RunAsync(600, TimeSpan.FromMilliseconds(10), TimeSpan.FromMilliseconds(600));
 
         RtpReceiverStatistics receiver = loop.Receiver.Statistics;
-        RtpSenderStatistics sender = loop.Sender.Statistics;
+        RtpSenderStatistics sender = loop.Sender.GetStatistics(0);
         output.WriteLine($"rtx={rtx}: NACKs sent {receiver.NacksSent}, received {sender.NacksReceived}; RTX sent {sender.RtxPacketsSent}, received {loop.B.Statistics.RtxPacketsReceived}");
         Assert.True(receiver.NacksSent > 0);
         Assert.Equal(receiver.NacksSent, meters.Sum("hpd.rtp.nack.sent"));

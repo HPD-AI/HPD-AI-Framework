@@ -514,9 +514,12 @@ public sealed class RtpVideoChannel : IAsyncDisposable
                 long octetsSent = 0;
                 foreach (Counted one in counted)
                 {
-                    if (one.Sender is { } sent && sent.CurrentEncoding.Rid == meter.Rid)
+                    for (int i = 0; one.Sender is { } sent && i < sent.EncodingCount; i++)
                     {
-                        octetsSent += sent.Statistics.OctetCount;
+                        if (sent.CurrentEncoding(i).Rid == meter.Rid)
+                        {
+                            octetsSent += sent.GetStatistics(i).OctetCount;
+                        }
                     }
                 }
 
@@ -582,9 +585,10 @@ public sealed class RtpVideoChannel : IAsyncDisposable
                     [
                         new VideoEncodingStatistics
                         {
-                            Rid = one.Sender!.CurrentEncoding.Rid,
-                            Ssrc = one.Sender.Ssrc,
-                            Active = one.Pipeline.MediaMap.CanSend && !one.Pipeline.IsSendPaused && one.Sender.CurrentEncoding.Active,
+                            Rid = one.Sender!.CurrentEncoding(0).Rid,
+                            Ssrc = one.Sender.CurrentEncoding(0).Ssrc!.Value,
+                            Active = one.Pipeline.MediaMap.CanSend && !one.Pipeline.IsSendPaused &&
+                                one.Sender.CurrentEncoding(0).Active && !one.Sender.IsSuspended(0),
                             Codec = MimeType(one.Pipeline.MediaMap.SendFormat.Encoding),
                             Frames = outbound.FramesEncoded,
                             KeyFrames = outbound.KeyFramesEncoded,

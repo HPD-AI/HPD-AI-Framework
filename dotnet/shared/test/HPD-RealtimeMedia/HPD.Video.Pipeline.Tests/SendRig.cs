@@ -32,6 +32,9 @@ internal sealed record RigOptions
 
     public bool Audio { get; init; }
 
+    /// <summary>The number of encodings of the video sender.</summary>
+    public int Encodings { get; init; } = 1;
+
     /// <summary>The codec of the audio sender; Opus by default.</summary>
     public RtpCodecParameters AudioCodec { get; init; } = new() { PayloadType = 111, MimeType = "audio/opus", ClockRate = 48000, Channels = 2 };
 
@@ -133,7 +136,12 @@ internal sealed class SendRig : IAsyncDisposable
             Congestion = new RtpCongestionOptions { FixedRate = options.FixedRate, CircuitBreaker = new RtpCircuitBreakerOptions { DisabledForTesting = true } },
             Pacer = new RtpPacerOptions { VideoQueueBytes = options.VideoQueueBytes },
         });
-        rig.Sender = rig.Transport.AddSender(new RtpSenderInit { Kind = RtpMediaKind.Video, Ssrc = Ssrc });
+        rig.Sender = rig.Transport.AddSender(new RtpSenderInit
+        {
+            Kind = RtpMediaKind.Video,
+            Ssrc = Ssrc,
+            Encodings = options.Encodings == 1 ? [new()] : [.. Enumerable.Range(0, options.Encodings).Select(static i => new RtpEncodingParameters { Rid = "r" + i })],
+        });
         if (options.Audio)
         {
             rig.Audio = rig.Transport.AddSender(new RtpSenderInit { Kind = RtpMediaKind.Audio, Ssrc = AudioSsrc });
@@ -308,13 +316,13 @@ internal sealed class SendRig : IAsyncDisposable
         }
     }
 
-    public async Task PliAsync() => await RequestAsync(Rtcp(0x81, Peer, Sender.Ssrc));
+    public async Task PliAsync() => await RequestAsync(Rtcp(0x81, Peer, Sender.CurrentEncoding(0).Ssrc.GetValueOrDefault()));
 
     /// <summary>A PLI that reaches the half, which is not stepped for it yet.</summary>
     public async Task PliWithoutStepAsync()
     {
         long had = Half.KeyFrameRequestsReceived;
-        Inject(Rtcp(0x81, Peer, Sender.Ssrc));
+        Inject(Rtcp(0x81, Peer, Sender.CurrentEncoding(0).Ssrc.GetValueOrDefault()));
         long started = Environment.TickCount64;
         while (Half.KeyFrameRequestsReceived == had)
         {
@@ -330,7 +338,7 @@ internal sealed class SendRig : IAsyncDisposable
         fir[1] = 206;
         BinaryPrimitives.WriteUInt16BigEndian(fir.AsSpan(2), 4);
         BinaryPrimitives.WriteUInt32BigEndian(fir.AsSpan(4), Peer);
-        BinaryPrimitives.WriteUInt32BigEndian(fir.AsSpan(12), Sender.Ssrc);
+        BinaryPrimitives.WriteUInt32BigEndian(fir.AsSpan(12), Sender.CurrentEncoding(0).Ssrc.GetValueOrDefault());
         fir[16] = ++firSequence;
         await RequestAsync(fir);
     }
@@ -342,7 +350,7 @@ internal sealed class SendRig : IAsyncDisposable
         nack[1] = 205;
         BinaryPrimitives.WriteUInt16BigEndian(nack.AsSpan(2), 3);
         BinaryPrimitives.WriteUInt32BigEndian(nack.AsSpan(4), Peer);
-        BinaryPrimitives.WriteUInt32BigEndian(nack.AsSpan(8), Sender.Ssrc);
+        BinaryPrimitives.WriteUInt32BigEndian(nack.AsSpan(8), Sender.CurrentEncoding(0).Ssrc.GetValueOrDefault());
         BinaryPrimitives.WriteUInt16BigEndian(nack.AsSpan(12), sequence);
         Inject(nack);
         await RunAsync(20);
@@ -374,10 +382,10 @@ internal sealed class SendRig : IAsyncDisposable
 
     private async Task RequestAsync(byte[] feedback)
     {
-        long served = Sender.Statistics.KeyFrameRequestsServed;
+        long served = Sender.GetStatistics(0).KeyFrameRequestsServed;
         long had = Half.KeyFrameRequestsReceived;
         Inject(feedback);
-        if (Sender.Statistics.KeyFrameRequestsServed > served)
+        if (Sender.GetStatistics(0).KeyFrameRequestsServed > served)
         {
             long started = Environment.TickCount64;
             while (Half.KeyFrameRequestsReceived == had)

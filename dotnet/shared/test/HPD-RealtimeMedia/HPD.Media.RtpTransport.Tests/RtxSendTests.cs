@@ -64,9 +64,9 @@ public sealed class RtxSendTests
         Assert.Equal(wanted, BinaryPrimitives.ReadUInt16BigEndian(rtx.AsSpan(view.PayloadOffset, 2)));   // the OSN comes first in the payload
         Assert.Equal(21, view.PayloadLength - 2);
         Assert.All(rtx.AsSpan(view.PayloadOffset + 2, view.PayloadLength - 2).ToArray(), static b => Assert.Equal(0x5A, b));
-        Assert.Equal(1, kit.Sender.Statistics.RetransmittedPackets);
-        Assert.Equal(1, kit.Sender.Statistics.RtxPacketsSent);
-        Assert.Equal(3u, kit.Sender.Statistics.PacketCount);                    // the RTX packet is no media packet: the SR packet count stays
+        Assert.Equal(1, kit.Sender.GetStatistics(0).RetransmittedPackets);
+        Assert.Equal(1, kit.Sender.GetStatistics(0).RtxPacketsSent);
+        Assert.Equal(3u, kit.Sender.GetStatistics(0).PacketCount);                    // the RTX packet is no media packet: the SR packet count stays
     }
 
     [Fact]
@@ -121,12 +121,12 @@ public sealed class RtxSendTests
         kit.Process(NackOf(sequence));
         await FakePath.SettleAsync();
         Assert.Equal(2, kit.Path.SentCount);
-        Assert.Equal(1, kit.Sender.Statistics.RetransmissionsSkipped);
+        Assert.Equal(1, kit.Sender.GetStatistics(0).RetransmissionsSkipped);
 
         kit.Time.Advance(TimeSpan.FromMilliseconds(1));
         kit.Process(NackOf(sequence));
         await kit.Path.WaitForSentAsync(3);
-        Assert.Equal(2, kit.Sender.Statistics.RetransmittedPackets);
+        Assert.Equal(2, kit.Sender.GetStatistics(0).RetransmittedPackets);
     }
 
     [Fact]
@@ -168,7 +168,7 @@ public sealed class RtxSendTests
             plain.Process(NackOf(sequence));
             await FakePath.SettleAsync();
             Assert.Equal(1, plain.Path.SentCount);                                  // past MaxAge: gone
-            Assert.Equal(1, plain.Sender.Statistics.RetransmissionsSkipped);
+            Assert.Equal(1, plain.Sender.GetStatistics(0).RetransmissionsSkipped);
         }
 
         await using (TransportKit withRtxTime = Create(Short, rtxParameters: new RtpRtxParameters(RepairKit.RtxPayloadType, TimeSpan.FromSeconds(5))))
@@ -205,13 +205,13 @@ public sealed class RtxSendTests
         kit.Process(NackOf([.. original.Select(Wire.Sequence)]));
         await FakePath.SettleAsync();
 
-        Assert.Equal(14, kit.Sender.Statistics.RetransmittedPackets);
-        Assert.Equal(6, kit.Sender.Statistics.RetransmissionsSkipped);
+        Assert.Equal(14, kit.Sender.GetStatistics(0).RetransmittedPackets);
+        Assert.Equal(6, kit.Sender.GetStatistics(0).RetransmissionsSkipped);
 
         // The window slides: 500 ms later the budget is whole again.
         kit.Time.Advance(TimeSpan.FromMilliseconds(600));
         kit.Process(NackOf(Wire.Sequence(original[19])));
-        await SendPathTests.WaitUntilAsync(() => kit.Sender.Statistics.RetransmittedPackets == 15);
+        await SendPathTests.WaitUntilAsync(() => kit.Sender.GetStatistics(0).RetransmittedPackets == 15);
     }
 
     [Fact]
@@ -225,8 +225,8 @@ public sealed class RtxSendTests
         IReadOnlyList<byte[]> sent = await kit.Path.WaitForSentAsync(2);
 
         Assert.Equal(original[0], sent[1]);
-        Assert.Equal(0, kit.Sender.Statistics.RtxPacketsSent);
-        Assert.Equal(1, kit.Sender.Statistics.RetransmittedPackets);
+        Assert.Equal(0, kit.Sender.GetStatistics(0).RtxPacketsSent);
+        Assert.Equal(1, kit.Sender.GetStatistics(0).RetransmittedPackets);
     }
 
     [Fact]
@@ -299,14 +299,14 @@ public sealed class RtxSendTests
         uint rtxSsrc = parameters.Encodings[0].RtxSsrc!.Value;
 
         Assert.NotEqual(0u, rtxSsrc);
-        Assert.NotEqual(kit.Sender.Ssrc, rtxSsrc);
+        Assert.NotEqual(kit.Sender.CurrentEncoding(0).Ssrc.GetValueOrDefault(), rtxSsrc);
         Assert.Equal(rtxSsrc, kit.Sender.GetParameters().Encodings[0].RtxSsrc);       // applying again keeps it
         kit.Transport.Apply(NackGenerationTests.RtxParameters(kit, null, true, rtxSend: true));
         Assert.Equal(rtxSsrc, kit.Sender.GetParameters().Encodings[0].RtxSsrc);
 
         // The RTX SSRC is a local SSRC: no other sender may take it, nor may the media SSRC be moved onto it.
         Assert.Throws<ArgumentException>(() => kit.Transport.AddSender(new RtpSenderInit { Kind = RtpMediaKind.Audio, Ssrc = rtxSsrc }));
-        Assert.Throws<ArgumentException>(() => kit.Sender.ReplaceSsrc(rtxSsrc));
+        Assert.Throws<ArgumentException>(() => kit.Sender.ReplaceSsrc(0, rtxSsrc));
 
         // Read-only: setParameters cannot change it and addTransceiver cannot give it.
         RtpSendParameters changed = kit.Sender.GetParameters();

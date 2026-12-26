@@ -146,11 +146,11 @@ public sealed class RtxSendRtcpTests
         await using TransportKit kit = await CreateAsync();
         (IReadOnlyList<byte[]> original, uint oldRtx) = await SendAndResendAsync(kit, media: 3, resends: 1);
 
-        uint newRtx = kit.Transport.ReplaceRtxSsrc(kit.Sender);
+        uint newRtx = kit.Transport.ReplaceRtxSsrc(kit.Sender.Stream(0));
 
         Assert.NotEqual(0u, newRtx);
         Assert.NotEqual(oldRtx, newRtx);
-        Assert.Equal(Wire.LocalSsrc, kit.Sender.Ssrc);
+        Assert.Equal(Wire.LocalSsrc, kit.Sender.CurrentEncoding(0).Ssrc.GetValueOrDefault());
         Assert.Equal(newRtx, kit.Sender.GetParameters().Encodings[0].RtxSsrc);
         await SendPathTests.WaitUntilAsync(() => Rtcp(kit).Any(static i => i.Type == 203));
         RtcpItem bye = Rtcp(kit).First(static i => i.Type == 203);
@@ -173,7 +173,7 @@ public sealed class RtxSendRtcpTests
         await using TransportKit kit = await CreateAsync();
         (_, uint oldRtx) = await SendAndResendAsync(kit, media: 3, resends: 1);
 
-        uint newMedia = kit.Sender.ReplaceSsrc();
+        uint newMedia = kit.Sender.ReplaceSsrc(0);
 
         uint newRtx = kit.Sender.GetParameters().Encodings[0].RtxSsrc!.Value;
         Assert.NotEqual(newMedia, newRtx);
@@ -200,7 +200,7 @@ public sealed class RtxSendRtcpTests
         kit.Process(buffer[..length]);
 
         await SendPathTests.WaitUntilAsync(() => kit.Sender.GetParameters().Encodings[0].RtxSsrc != rtxSsrc);
-        Assert.Equal(Wire.LocalSsrc, kit.Sender.Ssrc);
+        Assert.Equal(Wire.LocalSsrc, kit.Sender.CurrentEncoding(0).Ssrc.GetValueOrDefault());
         Assert.NotEqual(oldRtx, kit.Sender.GetParameters().Encodings[0].RtxSsrc);
         Assert.Equal(0, kit.Receiver.Statistics.PacketsReceived);          // the colliding packet is no media
     }
@@ -215,9 +215,9 @@ public sealed class RtxSendRtcpTests
         {
             await using TransportKit applied = await CreateAsync();
             AssertLowerHalf(applied.Sender);
-            applied.Transport.ReplaceRtxSsrc(applied.Sender);
+            applied.Transport.ReplaceRtxSsrc(applied.Sender.Stream(0));
             AssertLowerHalf(applied.Sender);
-            applied.Sender.ReplaceSsrc();
+            applied.Sender.ReplaceSsrc(0);
             AssertLowerHalf(applied.Sender);
 
             await using TransportKit reserved = TransportKit.Create(null, negotiate: false);
@@ -237,22 +237,24 @@ public sealed class RtxSendRtcpTests
     {
         await using TransportKit kit = TransportKit.Create(null, negotiate: false);
 
-        uint reserved = kit.Transport.ReserveRtxSsrc(kit.Sender);
+        kit.Transport.ReserveRtxSsrc(kit.Sender);
+        uint reserved = kit.Sender.CurrentEncoding(0).RtxSsrc.GetValueOrDefault();
 
         Assert.NotEqual(0u, reserved);
         Assert.NotEqual(Wire.LocalSsrc, reserved);
-        Assert.Equal(reserved, kit.Sender.RtxSsrc);
+        Assert.Equal(reserved, kit.Sender.CurrentEncoding(0).RtxSsrc.GetValueOrDefault());
         Assert.Equal(reserved, kit.Sender.GetParameters().Encodings[0].RtxSsrc);
-        Assert.Equal(reserved, kit.Transport.ReserveRtxSsrc(kit.Sender));
+        kit.Transport.ReserveRtxSsrc(kit.Sender);
+        Assert.Equal(reserved, kit.Sender.CurrentEncoding(0).RtxSsrc.GetValueOrDefault());
         Assert.Throws<ArgumentException>(() => kit.Transport.ReserveRtxSsrc(TransportKit.Create(null, negotiate: false).Sender));
 
         // The apply that negotiates RTX uses the reserved SSRC and draws no other.
         kit.Transport.Apply(NackGenerationTests.RtxParameters(kit, null, nack: true, rtxSend: true));
-        Assert.Equal(reserved, kit.Sender.RtxSsrc);
+        Assert.Equal(reserved, kit.Sender.CurrentEncoding(0).RtxSsrc.GetValueOrDefault());
 
         // One that negotiates none ends the reservation.
         kit.Transport.Apply(NackGenerationTests.RtxParameters(kit, null, nack: true, rtxSend: false));
-        Assert.Equal(0u, kit.Sender.RtxSsrc);
+        Assert.Equal(0u, kit.Sender.CurrentEncoding(0).RtxSsrc.GetValueOrDefault());
         Assert.Null(kit.Sender.GetParameters().Encodings[0].RtxSsrc);
     }
 
@@ -261,7 +263,8 @@ public sealed class RtxSendRtcpTests
     {
         (RtpKeying left, RtpKeying right) = Keys.Pair();
         await using TransportKit kit = TransportKit.Create(left, negotiate: false);
-        uint reserved = kit.Transport.ReserveRtxSsrc(kit.Sender);
+        kit.Transport.ReserveRtxSsrc(kit.Sender);
+        uint reserved = kit.Sender.CurrentEncoding(0).RtxSsrc.GetValueOrDefault();
 
         byte[] foreign = Wire.Rtp(reserved, 5000, 123, payloadType: 111);
         IPacketProtector protector = right.Factory.Create(PacketProtectionPurpose.Rtp, PacketDirection.Outbound, reserved);
@@ -270,9 +273,9 @@ public sealed class RtxSendRtcpTests
         Assert.Equal(PacketProtectionStatus.Success, protector.Protect(buffer, foreign.Length, out int length));
         kit.Process(buffer[..length]);
 
-        await SendPathTests.WaitUntilAsync(() => kit.Sender.RtxSsrc != reserved);
-        Assert.NotEqual(0u, kit.Sender.RtxSsrc);
-        Assert.Equal(Wire.LocalSsrc, kit.Sender.Ssrc);
+        await SendPathTests.WaitUntilAsync(() => kit.Sender.CurrentEncoding(0).RtxSsrc.GetValueOrDefault() != reserved);
+        Assert.NotEqual(0u, kit.Sender.CurrentEncoding(0).RtxSsrc.GetValueOrDefault());
+        Assert.Equal(Wire.LocalSsrc, kit.Sender.CurrentEncoding(0).Ssrc.GetValueOrDefault());
     }
 
     [Fact]
@@ -362,7 +365,7 @@ public sealed class RtxSendRtcpTests
 
         byte[] mediaReport = Wire.ReceiverReport(Wire.PeerSsrc, media);
         kit.Transport.ProcessDatagram(mediaReport, mediaReport.Length);
-        RtcpReceptionReportBlock? remote = kit.Sender.Statistics.RemoteReport;
+        RtcpReceptionReportBlock? remote = kit.Sender.GetStatistics(0).RemoteReport;
         byte[] rtxReport = Wire.ReceiverReport(Wire.PeerSsrc, rtx);
         kit.Transport.ProcessDatagram(rtxReport, rtxReport.Length);
         byte[] remb = Wire.Join(Wire.ReceiverReport(Wire.PeerSsrc), Wire.Remb(Wire.PeerSsrc, rtxSsrc, 800_000));
@@ -372,9 +375,9 @@ public sealed class RtxSendRtcpTests
 
         Assert.Equal([Wire.LocalSsrc, rtxSsrc], kit.Sink.Blocks.Select(static b => b.Ssrc).ToArray());
         Assert.Equal(7u, remote!.Value.ExtendedHighestSequenceNumberReceived);
-        Assert.Equal(7u, kit.Sender.Statistics.RemoteReport!.Value.ExtendedHighestSequenceNumberReceived);       // the RTX block did not replace it
-        Assert.Equal(1, kit.Sender.Statistics.RembReceived);
+        Assert.Equal(7u, kit.Sender.GetStatistics(0).RemoteReport!.Value.ExtendedHighestSequenceNumberReceived);       // the RTX block did not replace it
+        Assert.Equal(1, kit.Sender.GetStatistics(0).RembReceived);
         Assert.Equal([800_000L], kit.Sink.RemoteLimits.ToArray());
-        Assert.Equal(0, kit.Sender.Statistics.NacksReceived);                                                    // RFC 4588 section 6.3: a NACK is for the original stream only
+        Assert.Equal(0, kit.Sender.GetStatistics(0).NacksReceived);                                                    // RFC 4588 section 6.3: a NACK is for the original stream only
     }
 }

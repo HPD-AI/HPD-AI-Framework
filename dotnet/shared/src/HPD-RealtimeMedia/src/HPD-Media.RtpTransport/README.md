@@ -5,17 +5,22 @@ The media-neutral RTP transport for HPD realtime media infrastructure.
 One `RtpTransport` serves one media path: a BUNDLE group, or one SIP media section. It owns what both WebRTC and SIP need
 and nothing that belongs to one codec or one signaling protocol:
 
-- **Senders and receivers.** `RtpSender` writes the RTP header around each payload and owns the SSRC and the per-SSRC
+- **Senders and receivers.** `RtpSender` writes the RTP header around each payload. Each of its encodings has its own SSRC and
   sequence numbers, which a packet gets when it leaves the pacer; `RtpReceiver` queues the packets routed to it as leases. The model follows W3C WebRTC (`getParameters`,
-  `setParameters`, encodings) and refuses what this release does not carry: simulcast and scalability modes. A sender says
+  `setParameters`, encodings) and refuses what this release does not carry: scalability modes. A sender says
   whether it sends the audio level (`SendsAudioLevel`) and which codec it was applied with (`NegotiatedCodec`).
-- **Sending.** `RtpSender.Send` never waits. It returns `Queued`, which does not promise delivery, or `Suppressed` when
-  `CanSend` is false: no send direction, an inactive encoding, the circuit breaker, or no keys yet. A suppressed payload takes no
+- **Simulcast** (RFC 8853). A video sender takes one to three encodings, each with its own SSRC, RTX stream, history, reports,
+  statistics and key frame requests; they share the sender's timestamp line and one turn in the pacer, where the first encoding
+  leaves first. With several, each packet names its stream by `mid` and `rid` (RFC 8852) until a report block about its SSRC
+  arrives. `SetSuspended` turns an encoding off for a reason, `MaxTotalBitrate` limits them together. Receiving simulcast is not
+  negotiated.
+- **Sending.** `RtpSender.Send(encoding, payload)` never waits. It returns `Queued`, which does not promise delivery, or `Suppressed` when
+  the encoding cannot be sent: no send direction, an inactive or suspended encoding, the circuit breaker, or no keys yet. A suppressed payload takes no
   sequence number.
 - **Video senders.** Set `IsKeyFrame` on every packet of a keyframe. `DiscardQueued` removes what the sender has waiting,
   resends included, without skipping numbers, and does nothing while a keyframe is queued; the next frame sent must then be a
-  keyframe. A PLI is dropped while a keyframe is queued and for 300 ms or one round trip after a whole one left; a FIR with a new
-  sequence number (per requester) is always served. `MaxPayloadSize` leaves room for the extensions of the sender's kind and,
+  keyframe. A PLI is dropped while a keyframe is queued and for 500 ms or one round trip after a whole one left; a FIR with a new
+  sequence number (per requester) that arrives in that time is served once, at its end. `MaxPayloadSize` leaves room for the extensions of the sender's kind and,
   with RTX, for the 2-byte original sequence number. `RetransmittedBitrate` is what an encoder takes from its allocation.
 - **Header extensions** (RFC 8285): one identifier space for the bundle, the one-byte form by default, the two-byte form
   only with `extmap-allow-mixed`. A registry (`RtpHeaderExtensionKind`) resolves each URI to a kind and holds the identifier

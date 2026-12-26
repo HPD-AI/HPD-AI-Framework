@@ -33,8 +33,8 @@ public sealed partial class RtpTransport
     private long extensionOmitted;
     private int extensionOmittedLogged;
     private RtpBufferSlab? videoSlab;
-    private readonly uint[] frameSsrcs = new uint[16];
-    private readonly uint[] frameTimestamps = new uint[16];
+    private readonly uint[] frameSsrcs = new uint[64];
+    private readonly uint[] frameTimestamps = new uint[64];
     private int frameCount;
     private int frameCursor;
 
@@ -365,7 +365,7 @@ public sealed partial class RtpTransport
         try
         {
             long sendTicks = time.GetTimestamp();
-            if (item.Sender is { } owner && !owner.TryRelease(ref item, sendTicks))
+            if (item.Stream is { } owner && !owner.TryRelease(ref item, sendTicks))
             {
                 // Its stream ended while the send loop held it.
                 Interlocked.Increment(ref sendDropped);
@@ -420,7 +420,7 @@ public sealed partial class RtpTransport
             ushort rtpSequence = BinaryPrimitives.ReadUInt16BigEndian(item.Buffer.AsSpan(2, 2));
             if (item.IsNewMedia)
             {
-                item.Sender?.Keep(in item, map, sendTicks);
+                item.Stream?.Keep(in item, map, sendTicks);
             }
 
             if (await SendOnPathAsync(scratch.AsMemory(0, protectedLength), rtcp: false, cancellationToken).ConfigureAwait(false))
@@ -639,7 +639,10 @@ public sealed partial class RtpTransport
                 bool live = known == fallbackReporterSsrc;
                 foreach (RtpSender sender in current)
                 {
-                    live |= sender.Ssrc == known || (sender.RtxSsrc == known && known != 0);
+                    foreach (RtpSendStream stream in sender.Streams)
+                    {
+                        live |= stream.Ssrc == known || (stream.RtxSsrc == known && known != 0);
+                    }
                 }
 
                 if (!live)

@@ -306,7 +306,7 @@ public readonly record struct RtpSenderStatistics
     /// <summary>Gets the receiver estimated maximum bitrate messages received that name the sender's SSRC.</summary>
     public long RembReceived { get; init; }
 
-    /// <summary>Gets the key frame requests (picture loss indications and full intra requests) received and coalesced into an earlier one served within 300 ms (design section 3.7).</summary>
+    /// <summary>Gets the key frame requests (picture loss indications and full intra requests) that made no key frame of their own: a repeated command, or a request that arrived while one was queued or on its way (design V-S6 section 8).</summary>
     public long KeyFrameRequestsCoalesced { get; init; }
 
     /// <summary>Gets the key frame requests the observer was told of (<see cref="IRtpSenderObserver.KeyFrameRequested"/>).</summary>
@@ -475,8 +475,8 @@ public static class RtpTransportLimits
     /// <summary>The most SRTP contexts one transport keeps for inbound SSRCs, RTP and RTCP each; a context is kept only after a packet of its SSRC authenticates.</summary>
     public const int MaxInboundContexts = 256;
 
-    /// <summary>The most SRTP contexts one transport keeps for its own SSRCs, RTP and RTCP each: a media SSRC and an RTX SSRC for each of <see cref="MaxSendersAndReceivers"/> senders.</summary>
-    public const int MaxOutboundContexts = 128;
+    /// <summary>The most SRTP contexts one transport keeps for its own SSRCs, RTP and RTCP each: a media SSRC and an RTX SSRC for each of the three encodings of <see cref="MaxSendersAndReceivers"/> senders.</summary>
+    public const int MaxOutboundContexts = MaxSendersAndReceivers * 3 * 2;
 
     /// <summary>The most senders, and the most receivers, one transport holds.</summary>
     public const int MaxSendersAndReceivers = 64;

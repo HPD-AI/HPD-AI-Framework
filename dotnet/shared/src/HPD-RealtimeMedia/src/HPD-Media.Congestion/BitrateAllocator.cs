@@ -99,6 +99,12 @@ public readonly struct AllocationConfig
     /// <summary>Gets a value indicating whether the sender may take surplus above its maximum, up to twice the maximum (video: true; audio: false).</summary>
     public bool Elastic { get; init; }
 
+    /// <summary>
+    /// Gets the most the sender's encodings are given together, in bit/s, or null for no limit but their maxima. It bounds the surplus of an elastic
+    /// sender too.
+    /// </summary>
+    public long? MaxTotalBitrate { get; init; }
+
     /// <summary>Gets the encodings in layer order. A sender's minimum is its first active encoding's minimum; its maximum is the sum of the active maximums.</summary>
     public required ReadOnlyMemory<EncodingRange> Encodings { get; init; }
 
@@ -350,6 +356,11 @@ public sealed class BitrateAllocator
             throw new ArgumentException("The priority is not defined.", "config.Priority");
         }
 
+        if (config.MaxTotalBitrate is <= 0)
+        {
+            throw new ArgumentException("MaxTotalBitrate must be above 0.", "config.MaxTotalBitrate");
+        }
+
         if (config.PriorityBitrate < 0)
         {
             throw new ArgumentException("PriorityBitrate must not be negative.", "config.PriorityBitrate");
@@ -405,6 +416,12 @@ public sealed class BitrateAllocator
             }
 
             max += range.MaxBitrate;
+        }
+
+        if (config.MaxTotalBitrate is { } total && total < max)
+        {
+            max = total;
+            min = Math.Min(min, total);
         }
 
         sender.Min = min;
@@ -743,7 +760,8 @@ public sealed class BitrateAllocator
     private long Limit(int index, bool elastic)
     {
         Sender sender = senders[index];
-        return elastic && sender.Config.Elastic ? sender.Max * ElasticMultiplier : sender.Max;
+        long limit = elastic && sender.Config.Elastic ? sender.Max * ElasticMultiplier : sender.Max;
+        return sender.Config.MaxTotalBitrate is { } total ? Math.Min(limit, total) : limit;
     }
 
     private void FillEncodings(Sender sender, long total, Span<EncodingAllocation> result, ref int index, out bool anyEnabled)

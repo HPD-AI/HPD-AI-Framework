@@ -664,7 +664,7 @@ public sealed partial class RtpTransport
             case 1:
                 if (RtcpFeedbackPacketReader.TryParsePictureLossIndication(packet, out RtcpPictureLossIndication pli) == RtcpPacketStatus.Success)
                 {
-                    FindMediaSender(pli.MediaSsrc)?.OnPictureLossIndication(now);
+                    FindMediaStream(pli.MediaSsrc)?.OnPictureLossIndication(now);
                     return;
                 }
 
@@ -674,7 +674,7 @@ public sealed partial class RtpTransport
                 {
                     foreach (RtcpFullIntraRequestEntry entry in fir.Entries.Span)
                     {
-                        FindMediaSender(entry.Ssrc)?.OnFullIntraRequest(fir.SenderSsrc, entry.SequenceNumber);
+                        FindMediaStream(entry.Ssrc)?.OnFullIntraRequest(fir.SenderSsrc, entry.SequenceNumber, now);
                     }
 
                     return;
@@ -694,43 +694,39 @@ public sealed partial class RtpTransport
     }
 
     /// <summary>
-    /// Finds the sender an SSRC belongs to: its media SSRC or its RTX SSRC (design section 3.5: report blocks and REMB about an RTX stream reach the
+    /// Finds the encoding an SSRC belongs to: its media SSRC or its RTX SSRC (design section 3.5: report blocks and REMB about an RTX stream reach the
     /// sink and the circuit breaker as well).
     /// </summary>
-    private RtpSender? FindSender(uint ssrc) => FindSender(ssrc, out _);
+    private RtpSendStream? FindStream(uint ssrc) => FindStream(ssrc, out _);
 
-    private RtpSender? FindSender(uint ssrc, out bool isRtx)
+    private RtpSendStream? FindStream(uint ssrc, out bool isRtx)
     {
         isRtx = false;
         foreach (RtpSender sender in Volatile.Read(ref senderSnapshot))
         {
-            if (sender.Ssrc == ssrc)
+            foreach (RtpSendStream stream in sender.Streams)
             {
-                return sender;
-            }
+                if (stream.Ssrc == ssrc)
+                {
+                    return stream;
+                }
 
-            if (sender.RtxSsrc == ssrc)
-            {
-                isRtx = true;
-                return sender;
+                if (stream.RtxSsrc == ssrc)
+                {
+                    isRtx = true;
+                    return stream;
+                }
             }
         }
 
         return null;
     }
 
-    /// <summary>Finds the sender whose media SSRC is <paramref name="ssrc"/>: feedback that is only about the original stream (NACK, PLI, FIR) never names an RTX SSRC (RFC 4588 section 6.3).</summary>
-    private RtpSender? FindMediaSender(uint ssrc)
+    /// <summary>Finds the encoding whose media SSRC is <paramref name="ssrc"/>: feedback that is only about the original stream (NACK, PLI, FIR) never names an RTX SSRC (RFC 4588 section 6.3).</summary>
+    private RtpSendStream? FindMediaStream(uint ssrc)
     {
-        foreach (RtpSender sender in Volatile.Read(ref senderSnapshot))
-        {
-            if (sender.Ssrc == ssrc)
-            {
-                return sender;
-            }
-        }
-
-        return null;
+        RtpSendStream? stream = FindStream(ssrc, out bool isRtx);
+        return isRtx ? null : stream;
     }
 
     // Inactivity -------------------------------------------------------------------------------------------------

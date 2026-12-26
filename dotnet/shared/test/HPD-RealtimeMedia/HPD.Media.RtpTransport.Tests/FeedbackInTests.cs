@@ -217,7 +217,7 @@ public sealed class FeedbackInTests
         Process(kit, FeedbackWire.RembPacket(Wire.PeerSsrc, 0, 1_000_000, Wire.LocalSsrc));
 
         Assert.Equal([1_000_000L], kit.Sink.RemoteLimits.ToArray());
-        Assert.Equal(1, kit.Sender.Statistics.RembReceived);
+        Assert.Equal(1, kit.Sender.GetStatistics(0).RembReceived);
     }
 
     [Fact]
@@ -235,7 +235,7 @@ public sealed class FeedbackInTests
         Process(kit, otherStream);
 
         Assert.Empty(kit.Sink.RemoteLimits);
-        Assert.Equal(0, kit.Sender.Statistics.RembReceived);
+        Assert.Equal(0, kit.Sender.GetStatistics(0).RembReceived);
         Assert.Equal(3, kit.Transport.Statistics.UnknownRtcpPackets);
     }
 
@@ -247,7 +247,7 @@ public sealed class FeedbackInTests
         Process(kit, FeedbackWire.RembPacket(Wire.PeerSsrc, 0, 1_000_000, Wire.LocalSsrc));
 
         Assert.Empty(kit.Sink.RemoteLimits);
-        Assert.Equal(1, kit.Sender.Statistics.RembReceived);
+        Assert.Equal(1, kit.Sender.GetStatistics(0).RembReceived);
     }
 
     [Fact]
@@ -358,8 +358,8 @@ public sealed class FeedbackInTests
 
         Process(kit, nack);
 
-        Assert.Equal(1, kit.Sender.Statistics.NacksReceived);
-        Assert.Equal(300, kit.Sender.Statistics.RetransmittedPackets + kit.Sender.Statistics.RetransmissionsSkipped);
+        Assert.Equal(1, kit.Sender.GetStatistics(0).NacksReceived);
+        Assert.Equal(300, kit.Sender.GetStatistics(0).RetransmittedPackets + kit.Sender.GetStatistics(0).RetransmissionsSkipped);
         Assert.Equal(0, kit.Transport.Statistics.UnknownRtcpPackets);
     }
 

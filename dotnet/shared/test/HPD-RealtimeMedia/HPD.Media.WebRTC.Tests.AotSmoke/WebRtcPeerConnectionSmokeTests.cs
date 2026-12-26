@@ -68,13 +68,13 @@ public sealed class WebRtcPeerConnectionSmokeTests
 
         for (int i = 0; i < 3; i++)
         {
-            local[i].Sender.Send(Payload((uint)(i + 1) * 160, (byte)(i + 1), new RtpAudioLevel((byte)(10 + i), voice: true)));
+            local[i].Sender.Send(0, Payload((uint)(i + 1) * 160, (byte)(i + 1), new RtpAudioLevel((byte)(10 + i), voice: true)));
         }
 
         for (int i = 0; i < 3; i++)
         {
             using RtpIncomingPacket packet = await ReceiveAsync(remote.Added[i].Receiver);
-            Assert.Equal(local[i].Sender.Ssrc, packet.Header.Ssrc);
+            Assert.Equal(local[i].Sender.CurrentEncoding(0).Ssrc.GetValueOrDefault(), packet.Header.Ssrc);
             Assert.Equal(0, packet.Header.PayloadType);
             Assert.Equal((uint)(i + 1) * 160, packet.Header.Timestamp);
             Assert.Equal(new byte[160].Select(_ => (byte)(i + 1)), packet.Payload.ToArray());

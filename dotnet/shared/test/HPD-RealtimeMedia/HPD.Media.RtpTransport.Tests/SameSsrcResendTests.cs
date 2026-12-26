@@ -68,7 +68,7 @@ public sealed class SameSsrcResendTests
         Assert.Equal(original[0], sent[3]);
         Assert.Equal(original[2], sent[4]);
         await SendPathTests.WaitUntilAsync(() => kit.Transport.Statistics.RetransmittedPackets == 2);
-        Assert.Equal(0, kit.Sender.Statistics.RetransmissionsSkipped);
+        Assert.Equal(0, kit.Sender.GetStatistics(0).RetransmissionsSkipped);
     }
 
     [Theory]
@@ -85,10 +85,10 @@ public sealed class SameSsrcResendTests
         // Id 1 now names the mid: a resend with the old header would be read as a bogus MID.
         kit.Transport.Apply(Parameters(kit, Ext(9, RtpHeader.AudioLevel), Ext(1, RtpHeader.Mid)));
         kit.Process(RetransmissionTests.NackFromPeer(right, Wire.Sequence(original[0])));
-        await SendPathTests.WaitUntilAsync(() => kit.Sender.Statistics.RetransmissionsSkipped == 1);
+        await SendPathTests.WaitUntilAsync(() => kit.Sender.GetStatistics(0).RetransmissionsSkipped == 1);
         await FakePath.SettleAsync();
         Assert.Equal(2, kit.Path.SentCount);
-        Assert.Equal(0, kit.Sender.Statistics.RetransmittedPackets);
+        Assert.Equal(0, kit.Sender.GetStatistics(0).RetransmittedPackets);
 
         // A packet sent after the renegotiation carries the new ids and is resent.
         await kit.SendAsync(1920, level: new RtpAudioLevel(12, voice: true));
@@ -144,16 +144,16 @@ public sealed class SameSsrcResendTests
         ushort second = (ushort)(kit.Sender.LastSequenceNumberForTesting + 1);     // queued, so it has no number yet: it takes the next one
 
         kit.Process(RetransmissionTests.NackFromPeer(right, second));
-        await SendPathTests.WaitUntilAsync(() => kit.Sender.Statistics.RetransmissionsSkipped == 1);
+        await SendPathTests.WaitUntilAsync(() => kit.Sender.GetStatistics(0).RetransmissionsSkipped == 1);
         Assert.Equal(0, kit.Transport.Pacer.QueuedPackets(RtpPacketPriority.Retransmission));
-        Assert.Equal(1u, kit.Sender.Statistics.PacketCount);                       // only the packet the send loop took counts
+        Assert.Equal(1u, kit.Sender.GetStatistics(0).PacketCount);                       // only the packet the send loop took counts
 
         gate.SetResult();
         IReadOnlyList<byte[]> sent = await kit.Path.WaitForSentAsync(2);
         await FakePath.SettleAsync();
         Assert.Equal(2, kit.Path.SentCount);
         Assert.Equal(second, Wire.Sequence(sent[1]));
-        Assert.Equal(0, kit.Sender.Statistics.RetransmittedPackets);
+        Assert.Equal(0, kit.Sender.GetStatistics(0).RetransmittedPackets);
     }
 
     [Fact]

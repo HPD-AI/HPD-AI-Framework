@@ -6,7 +6,7 @@ All notable changes to the HPD AI Framework are documented in this file.
 
 ### Highlights
 
-- HPD-RealtimeMedia sends and receives video over an `RtpTransport` with `VideoPipeline` (`HPD-Video.Pipeline`): VP8 by default, H.264 with an OpenH264 library the application supplies. There is no simulcast, scalable video coding or receive-side bandwidth estimation.
+- HPD-RealtimeMedia sends and receives video over an `RtpTransport` with `VideoPipeline` (`HPD-Video.Pipeline`): VP8 by default, H.264 with an OpenH264 library the application supplies. The pipeline sends one size (simulcast is on the RTP transport and the peer connection, below), and there is no scalable video coding or receive-side bandwidth estimation.
 - **Browser calls carry video**: a camera (`call.Video`) and a screen share (`call.Screen`), both ways, VP8, off by default. Turn it on with `RealtimeMediaDefaults.WebRtc with { Video = RealtimeMediaDefaults.Video }` or, for an ASP.NET Core route, `WebRtc:Video:Enabled` (with `MaxFrameRate` and `MaxBitrate`). A call may be video only, gain or lose audio, camera and screen by renegotiation, and renegotiate before it connects. LiveKit and SIP calls do not carry video yet.
 - **An avatar's voice and picture play in step** with `call.PlayAsync(audio, video)`: each frame's `CaptureTime` counts from the first audio sample of that playback, and the frame leaves when its sample does. `BoundedVideoFramePipe.WriteAsync` waits for room, for a renderer faster than real time.
 - **The TypeScript client** (`@hpd/realtime-media-client`) captures and plays camera and screen: `camera`, `receiveVideo`, `videoElement`, `screenElement`, `setCamera`, `setMicrophone`, `shareScreen` and `startPlayback`.
@@ -15,6 +15,11 @@ All notable changes to the HPD AI Framework are documented in this file.
 
 ### Breaking changes
 
+- **Simulcast on `RtpTransport` and the peer connection.** A video sender takes one to three encodings (`RtpSenderInit.Encodings`, `WebRtcTransceiverInit.SendEncodings`), each with a rid when there are several. The offer names them (`a=rid`, `a=simulcast:send`, and the `rtp-stream-id` extensions); an answer without `a=simulcast:recv` gets the largest size alone, and HPD's own answers agree to none. Receiving simulcast, and sending it from a `VideoPipeline`, are not supported.
+- **`RtpSender` members are per encoding.** `Send(encoding, payload)`, `DiscardQueued(encoding)`, `QueuedDuration(encoding)`, `RetransmittedBitrate(encoding)`, `ReplaceSsrc(encoding, ssrc)`, `CurrentEncoding(encoding)` and `GetStatistics(encoding)` replace the members without an index; `Ssrc`, `RtxSsrc` and `Statistics` are gone (`CurrentEncoding(i).Ssrc` and `.RtxSsrc`). `RtpTransport.ReserveRtxSsrc` returns nothing and reserves one for every encoding. `RtpKeyFrameRequest` names the encoding. `RtpEncodingParameters.Ssrc` is new and read-only.
+- **New on `RtpSender`:** `SetSuspended(encoding, RtpSuspendReason, bool)` turns an encoding off for a reason of its own while `Active` stays the application's; `MaxTotalBitrate` limits the encodings together; `PeerRequest` holds a peer's scale and frame rate; `EncodingCount` and `LargestEncoding`.
+- **A call's video budget sets `RtpSender.MaxTotalBitrate`**, not the encoding's `MaxBitrate`, so after the start only the application calls `SetParameters`.
+- **`RtpTransportLimits.MaxOutboundContexts` is 384** (was 128).
 - **`IRtpSenderClock.TryGetRtpTimestamp` takes a `TimeProvider` timestamp**, not a `DateTimeOffset`; only the RTCP scheduler turns it into NTP time, from one anchor. Sender clocks read `RtpSender.TimeProvider`.
 - **A received video frame's `CaptureTime`** is no longer time since the stream started: it is time since the call connected, by the sender's clock, with `VideoPipelineOptions.CaptureTimeline`, and null without it. Audio frames have it with `AudioPipelineOptions.CaptureTimeline`.
 - **Sent video timestamps** keep the spacing of the source's `CaptureTime` near the sender report line; a capture time that does not rise no longer drops the frame, and `VideoSendStatistics.FramesSkippedTimestamp` is gone.
@@ -23,7 +28,7 @@ All notable changes to the HPD AI Framework are documented in this file.
 - **`RtpSender.SendAsync` is `Send`.** It never waits and returns `RtpSendResult.Queued` or `Suppressed`; `CanSend` says which to expect.
 - **Packets are numbered when they leave the pacer**, not when they are queued, and `RtpSenderStatistics.PacketCount` counts what left.
 - **`ReceiveCapacity` is `AudioReceiveCapacity` (256) and `VideoReceiveCapacity` (2048)** on `RtpTransportOptions` and `WebRtcTransportOptions`.
-- **`RtpReceiver.RequestKeyFrame` sends one PLI**, at most every 200 ms or round trip, and no longer repeats it. A sender drops a PLI while a keyframe is queued and for 300 ms or a round trip after one left, and always serves a new FIR.
+- **`RtpReceiver.RequestKeyFrame` sends one PLI**, at most every 200 ms or round trip, and no longer repeats it. A sender drops a PLI while a keyframe is queued and for 500 ms or a round trip after one left; a new FIR in that time is served once, at its end.
 - **Receiver reports, RTCP bandwidth and the circuit breaker.** A packet that RTX recovered no longer counts as received, so it no longer lowers the loss in receiver reports. RTCP bandwidth follows the received media rate too. The circuit breaker judges the current send rate. One loss lowers the bandwidth target once.
 - **Video senders and receivers are accepted by `RtpTransport`**, peer connections carry video, and WebRTC calls do when given `WebRtcCallOptions.Video`. The video retransmission store keeps packets 3 s (was 1 s).
 - **`Call.Video` and `Call.Screen` (`CallVideo`)** are on every call. `IsSupported` is true on a WebRTC call configured for video, and false elsewhere.
