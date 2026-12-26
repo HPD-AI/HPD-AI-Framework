@@ -11,7 +11,7 @@ using HPD.ML.NeuralNetworks.Mkl.Native;
 internal sealed class MklKernel(long least = MklKernel.LeastWork) : IKernel
 {
     /// <summary>Chosen from measurements: below it, calling MKL gains nothing over the built-in loops.</summary>
-    public const long LeastWork = 0;
+    public const long LeastWork = 4000;
 
     public string Name => "mkl";
 
@@ -28,23 +28,34 @@ internal sealed class MklKernel(long least = MklKernel.LeastWork) : IKernel
 }
 
 /// <summary>
-/// The engine has threads and so has MKL. One large product is called from one thread and MKL divides it. Where this
-/// engine divides the work, over many matrices or because other cores do other rows, each call uses one MKL thread.
+/// The engine has threads and so has MKL, and both at once get in each other's way. So MKL's are not used: each call
+/// runs on the thread that makes it, and a product that is worth several cores is divided among those of this engine,
+/// by matrices, or by rows or columns of each. MKL's own division waits for all of its threads, which takes many times
+/// as long as the product when other work holds a core.
 /// </summary>
 internal sealed class MklPlan : IKernelPlan
 {
+    // Below this many multiplications for each part, telling another core costs more than it saves.
+    private const long LeastWork = 250_000;
+
+    // Columns are divided in multiples of this many, which also keeps two cores apart in what they write.
+    private const int Block = Cores.Apart;
+
     private readonly int _matrices, _rows, _inner, _columns;
-    private readonly int _parts, _threads;
+    private readonly int _slices, _parts; // of each matrix, and of all the work
+    private readonly bool _byColumns;
 
     public MklPlan(Tensor tensor, int mostTiles)
     {
         int[] sizes = tensor.Sizes;
         (_rows, _inner, _columns) = (sizes[^2], tensor.Inputs[0].Sizes[^1], sizes[^1]);
         _matrices = tensor.Length / (_rows * _columns);
-        // With a matrix for every core, or nearly, dividing them among the cores beats dividing each one.
-        bool divided = mostTiles > 1 && _matrices >= Cores.Count;
-        _parts = divided ? Math.Min(_matrices, mostTiles) : 1;
-        _threads = divided || mostTiles == 1 ? 1 : Cores.Count;
+        long work = (long)_matrices * _rows * _inner * _columns;
+        int wanted = (int)Math.Clamp(work / LeastWork, 1, mostTiles);
+        // Enough whole matrices are the best parts. Otherwise each is cut across its longer side.
+        _byColumns = _columns / Block > _rows;
+        _slices = _matrices >= wanted ? 1 : Math.Min((wanted + _matrices - 1) / _matrices, _byColumns ? _columns / Block : _rows);
+        _parts = (int)Math.Min(wanted, (long)_matrices * _slices);
         Sizes = new(0, 0, _parts);
     }
 
@@ -54,19 +65,41 @@ internal sealed class MklPlan : IKernelPlan
 
     public unsafe void Run(in KernelCall call, int part)
     {
-        int first = (int)((long)_matrices * part / _parts), end = (int)((long)_matrices * (part + 1) / _parts);
-        long left = (long)_rows * _inner, right = (long)_inner * _columns, result = (long)_rows * _columns;
+        long items = (long)_matrices * _slices;
+        long first = items * part / _parts, end = items * (part + 1) / _parts;
         fixed (float* a = call.A.Floats.AsSpan())
         fixed (float* b = call.B.Floats.AsSpan())
         fixed (float* c = call.Output.Floats.AsSpan())
         {
             // For this thread only, and put back, so that other users of MKL in the program keep their setting.
-            int before = MklMethods.MKL_Set_Num_Threads_Local(_threads);
-            for (int m = first; m < end; m++)
+            int before = MklMethods.MKL_Set_Num_Threads_Local(1);
+            for (long item = first; item < end; item++)
+            {
+                long m = item / _slices;
+                int slice = (int)(item % _slices);
+                float* left = a + m * _rows * _inner, right = b + m * _inner * _columns, result = c + m * _rows * _columns;
+                int rows = _rows, columns = _columns;
+                if (_byColumns)
+                {
+                    int blocks = _columns / Block;
+                    int from = (int)((long)blocks * slice / _slices) * Block;
+                    // The last slice has the rest too.
+                    int to = slice == _slices - 1 ? _columns : (int)((long)blocks * (slice + 1) / _slices) * Block;
+                    columns = to - from;
+                    right += from;
+                    result += from;
+                }
+                else
+                {
+                    int from = (int)((long)_rows * slice / _slices);
+                    rows = (int)((long)_rows * (slice + 1) / _slices) - from;
+                    left += (long)from * _inner;
+                    result += (long)from * _columns;
+                }
                 MklMethods.cblas_sgemm(
                     CBLAS_LAYOUT.CblasRowMajor, CBLAS_TRANSPOSE.CblasNoTrans, CBLAS_TRANSPOSE.CblasNoTrans,
-                    _rows, _columns, _inner, 1, a + m * left, _inner, b + m * right, _columns,
-                    call.Add ? 1 : 0, c + m * result, _columns);
+                    rows, columns, _inner, 1, left, _inner, right, _columns, call.Add ? 1 : 0, result, _columns);
+            }
             MklMethods.MKL_Set_Num_Threads_Local(before);
         }
     }

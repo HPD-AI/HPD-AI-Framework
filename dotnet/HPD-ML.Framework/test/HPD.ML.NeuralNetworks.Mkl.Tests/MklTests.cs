@@ -23,7 +23,7 @@ public class MklTests
     /// <summary>Why MKL cannot run here, or null.</summary>
     public static string? Missing() => Loaded.Value;
 
-    /// <summary>Products large enough that MKL divides them, or that this engine divides over many matrices.</summary>
+    /// <summary>Products large enough to be divided: by matrices, rows or columns.</summary>
     [MklTheory]
     [InlineData(1, 512, 512, 512)]
     [InlineData(1, 8, 4096, 8)]
@@ -31,6 +31,7 @@ public class MklTests
     [InlineData(1, 3000, 300, 1)]
     [InlineData(24, 64, 48, 64)]
     [InlineData(3, 300, 200, 100)]
+    [InlineData(3, 2, 512, 1001)]
     public void LargeProducts_AreClose_AlsoFromSeveralThreads(int matrices, int rows, int inner, int columns)
     {
         Tensor a = new(Op.Input, [matrices, rows, inner]), b = new(Op.Input, [matrices, inner, columns]);

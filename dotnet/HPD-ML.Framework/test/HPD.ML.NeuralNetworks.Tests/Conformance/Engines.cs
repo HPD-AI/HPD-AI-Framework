@@ -27,8 +27,8 @@ internal static class Engines
     [
 #if HPD_ML_MKL
         // The built-in engine with the MKL package, here for every matrix product, whatever its size. MKL adds up in
-        // its own order, which depends on the sizes of a call and on the number of threads. So a row alone is not the
-        // same bits as among others, and after a few matrix products that difference grows.
+        // its own order, which depends on the sizes of a call, and so on how it is divided. So a row alone is not the same
+        // bits as among others, and after a few matrix products that difference grows.
         new("mkl", () => new CpuEngine([new Mkl.MklKernel(0), .. Kernels.All]), () => new CpuEngine(), 1e-5f, MklTests.Missing, OwnDistance: 2e-4f),
 #else
         // It adds floats up in another way than the plain one does. So its own bits are held in Bits.txt.

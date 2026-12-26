@@ -17,7 +17,9 @@
   </ItemGroup>
 
   <ItemGroup>
-    <ProjectReference Include="../HPD.ML.NeuralNetworks/HPD.ML.NeuralNetworks.csproj" />
+    <!-- Nothing of it is kept from an application that only references this package: its source generator, which installs
+         this one, and its build settings. -->
+    <ProjectReference Include="../HPD.ML.NeuralNetworks/HPD.ML.NeuralNetworks.csproj" PrivateAssets="none" />
   </ItemGroup>
 
   <!-- Intel's own package brings the library, under Intel's licence; none of its files are in this one. Intel publishes
