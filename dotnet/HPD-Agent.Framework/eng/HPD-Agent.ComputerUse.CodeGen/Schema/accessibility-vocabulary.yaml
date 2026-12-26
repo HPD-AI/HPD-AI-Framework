@@ -1423,6 +1423,8 @@ projection:
   one_focus:   # several elements beside each other that all say they have the keyboard: none is shown as focused, only what holds them
     apart: 3   # siblings that claim it: two are enough. Claims in this many separate children too (shapes inside groups); two such can be a list and its row (census: Explorer)
     note: "Evince copies its view's states onto every form field, so every form field said focused; LibreOffice Impress says it of every shape on a slide."
+    current_in: [list, listbox, tablist, tree, table, grid]   # what claims it right in one of these may only be its current item: not believed while a control, or one of these itself, claims it elsewhere. A mere container does not count (census: Explorer, whose pane says it beside the row that has it)
+    current_note: "Qt says focused of the current item of every list and of the open tab, whoever has the keyboard: with a field that had it that made three claims, and typing into the field again was refused (ledger O232)."
   query_text:   # a query that finds one of these by its name shows the words right in it too: a slide's box is asked for by its name to read it
     in: [group, listitem]
     roles: [paragraph, heading, text]

@@ -149,6 +149,8 @@ internal sealed partial class Generator
         b.Append("    public const bool DescribeUnnamed = ").Append(p.Map("describe")!.Flag("when_unnamed") ? "true" : "false").AppendLine(";\n");
         b.AppendLine("    /// <summary>Claims of the keyboard in this many separate children of one element: none is believed.</summary>");
         b.Append("    public const int OneFocusApart = ").Append(Num(p.Map("one_focus")!, "apart", "one_focus")).AppendLine(";");
+        b.AppendLine("    /// <summary>What claims the keyboard right in one of these may only be its current item.</summary>");
+        b.Append("    public static readonly Role[] CurrentItemIn = ").Append(Roles(p.Map("one_focus")!.Get("current_in"), "one_focus.current_in")).AppendLine(";");
         var near = p.Map("near_label")!;
         b.AppendLine("    /// <summary>Fields without a name get words to tell them apart when a window has this many.</summary>");
         b.Append("    public const int NearLabelMinFields = ").Append(Num(near, "min_fields", "near_label")).AppendLine(";");

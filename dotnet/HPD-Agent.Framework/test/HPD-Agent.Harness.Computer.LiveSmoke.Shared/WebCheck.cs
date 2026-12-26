@@ -70,6 +70,7 @@ internal static class WebCheck
             var set = await app.Act(new ActSetValue { Find = AppCheck.Find("textbox", "City"), Value = "Rome" });
             app.Check(set.Ok || set.Steps.FirstOrDefault()?.Error?.Message?.Contains("mode replace", StringComparison.Ordinal) == true, "a field that cannot be set says to type instead", AppCheck.Show(set));
             await app.UseAsync("replacing a field's text by typing", "city Rome", new ActType { Find = AppCheck.Find("textbox", "City"), Text = "Rome", Mode = "replace" }, new ActKeys { Keys = "tab" });
+            await app.UseAsync("typing another alphabet", "city " + AppCheck.OtherAlphabets, new ActType { Find = AppCheck.Find("textbox", "City"), Text = AppCheck.OtherAlphabets, Mode = "replace" }, new ActKeys { Keys = "tab" });
             var more = await app.Act(new ActExpand { Find = AppCheck.Find(disclosure, "More") });
             app.Check(more.Ok && await app.OneAsync(null, text: "Hidden words") is not null, "opening a disclosure", AppCheck.Show(more));
 

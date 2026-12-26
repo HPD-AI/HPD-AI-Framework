@@ -41,6 +41,9 @@ internal sealed class AppCheck(string kind, ComputerDesk desk, string window)
     public async Task<ElementView?> OneAsync(string? role, string? name = null, string? text = null) =>
         (await desk.ObserveAsync(new ObserveFind(window, Role: role, Name: name, Text: text))).Matches?.FirstOrDefault();
 
+    /// <summary>Alphabets a US keyboard layout does not have, with more characters than a keyboard has spare keys, even with two on each.</summary>
+    public static readonly string OtherAlphabets = ("\u0421\u044a\u0435\u0448\u044c \u0435\u0449\u0451 \u044d\u0442\u0438\u0445 \u043c\u044f\u0433\u043a\u0438\u0445 \u0444\u0440\u0430\u043d\u0446\u0443\u0437\u0441\u043a\u0438\u0445 \u0431\u0443\u043b\u043e\u043a, \u0434\u0430 \u0432\u044b\u043f\u0435\u0439 \u0447\u0430\u044e. " + "\u0421\u044a\u0435\u0448\u044c \u0435\u0449\u0451 \u044d\u0442\u0438\u0445 \u043c\u044f\u0433\u043a\u0438\u0445 \u0444\u0440\u0430\u043d\u0446\u0443\u0437\u0441\u043a\u0438\u0445 \u0431\u0443\u043b\u043e\u043a, \u0434\u0430 \u0432\u044b\u043f\u0435\u0439 \u0447\u0430\u044e. ".ToUpperInvariant() + string.Concat(Enumerable.Range(0, 90).Select(i => (char)(0x4e00 + i * 7)))).Trim();
+
     public async Task<string> OutlineAsync() => (await desk.ObserveAsync(new ObserveTree(window))) is var r ? r.Tree?.Outline ?? r.Error?.Message ?? "" : "";
 
     public async Task<string> SaidAsync()

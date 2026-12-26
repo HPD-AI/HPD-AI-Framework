@@ -271,8 +271,8 @@ internal sealed partial class Generator
         b.Append("    public const string PauseAfter = \"").Append(string.Concat(pace.List("after_control").Select(c => c switch { "\n" => "\\n", "\t" => "\\t", "\b" => "\\b", _ => throw new InvalidOperationException("text.pace.after_control takes \\n, \\t and \\b") }))).AppendLine("\";");
         b.AppendLine("    /// <summary>How long a spare key keeps the character lent to it after its last use.</summary>");
         b.Append("    public const int LendMs = ").Append(Int(pace, "lend_ms")).AppendLine(";");
-        b.AppendLine("    /// <summary>How long the read-back may go on for each character while more of the text shows up.</summary>");
-        b.Append("    public const int ReadBackPerCharMs = ").Append(Int(pace, "per_char_ms")).AppendLine(";");
+        b.AppendLine("    /// <summary>How long an app may take for each character: the read-back goes on that long while more of the text shows up, and a lent key gets another character no sooner.</summary>");
+        b.Append("    public const int PerCharMs = ").Append(Int(pace, "per_char_ms")).AppendLine(";");
         var within = _phys.Map("text")!.Map("field_in") ?? throw new InvalidOperationException("physical-vocabulary.yaml needs text.field_in");
         b.AppendLine("    /// <summary>Without text of its own, one of these can pass the keyboard to a field that lies in it (<c>text.field_in</c>).</summary>");
         b.Append("    public static readonly Role[] FieldHolders = [").Append(string.Join(", ", within.List("holders").Select(Role))).AppendLine("];");

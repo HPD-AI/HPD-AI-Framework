@@ -126,7 +126,7 @@ keys:
     extended_flag: [VK_PRIOR, VK_NEXT, VK_END, VK_HOME, VK_LEFT, VK_UP, VK_RIGHT, VK_DOWN, VK_INSERT, VK_DELETE, VK_DIVIDE, VK_NUMLOCK, VK_LWIN, VK_RWIN, VK_RCONTROL, VK_RMENU, VK_SNAPSHOT]
     extended_reason: "Without KEYEVENTF_EXTENDEDKEY, NumLock turns navigation keys into keypad digits."
   linux_rules:
-    - "Resolve keysym -> keycode on the live keymap; if no keycode emits the keysym, lend it a spare keycode, one for every such character of the text before the first key goes out, and take them back later."
+    - "Resolve keysym -> keycode on the live keymap; if no keycode emits the keysym, lend it a spare keycode, for every such character of the text before the first key goes out (one each, or two on a key, alone and with Shift; what still does not fit goes part by part), and take them back later."
     - "Never send keysyms through AT-SPI's generate_keyboard_event SYM path for non-Latin-1 keys: libatspi truncates to 8 bits, so Escape emits 'r'."
     - "Keypad navigation keys need NumLock unlocked around them."
   wayland_rules:
@@ -182,7 +182,7 @@ text:
     after_control: ["\n", "\t", "\b"]   # these can move the keyboard or open something: timing.key_gap_ms after them
     lend_ms: 3000   # how long a spare key keeps the character lent to it after its last use on X11. Nothing tells when an app has looked a key up (not even its answer to _NET_WM_PING), and one that is behind reads what the key means by then
     behind: "The read-back goes on while more of the text keeps showing up."
-    per_char_ms: 5   # what it may take at most on top of the read-back window, for each character
+    per_char_ms: 5   # what an app may take for each character: the read-back window grows by it, and a spare key gets another character no sooner (ledger O232)
     note: "X11 queues keys for the app, so none is lost when it is behind. Measured with 500 to 3000 characters, capitals and signs included, in GTK 3, GTK 4, Qt 6, Chrome, xterm, Calc and Writer: every pace from 20 ms a character to none at all arrived whole. With the spare keys taken back at once Chrome lost a character in one of three texts (ledger O231). Windows and macOS keep key_gap_ms: not measured."
   line_per_element:   # a document whose lines are elements of their own: a line break typed into one makes the next
     roles: [paragraph, heading]

@@ -371,6 +371,19 @@ public sealed class NearLabelTests
     }
 
     [Fact]
+    public void The_current_item_of_a_list_is_not_what_has_the_keyboard_beside_a_field_that_says_it_has_it()
+    {
+        ObservedNode N(int i, int? parent, Role role, bool focused) => ActRunnerTests.Desk.Node(i, parent, 1, role, "n" + i) with { States = new StateResolution(focused ? new HashSet<State> { State.Focused } : [], new HashSet<State>(), new HashSet<State>()) };
+        bool[] Shown(bool field, bool list = false) => LookAlikes.OneFocus([N(0, null, Role.Window, false), N(1, 0, Role.TextBox, field), N(2, 0, Role.List, list), N(3, 2, Role.ListItem, true), N(4, 0, Role.TabList, false), N(5, 4, Role.Tab, true)])
+            .Select(n => n.States.Present.Contains(State.Focused)).ToArray();
+        Shown(field: true).Should().Equal([false, true, false, false, false, false], "a row and an open tab are only the current ones");
+        Shown(field: false, list: true).Should().Equal([false, false, true, true, false, false], "a list that has it has it in its row");
+        Shown(field: false).Should().Equal([false, false, false, true, false, true], "nothing says which");
+        LookAlikes.OneFocus([N(0, null, Role.Window, false), N(1, 0, Role.Group, true), N(2, 0, Role.List, false), N(3, 2, Role.ListItem, true)])
+            .Select(n => n.States.Present.Contains(State.Focused)).Should().Equal([false, true, false, true], "a mere container that says it takes it from no row");
+    }
+
+    [Fact]
     public void When_every_field_says_it_has_the_keyboard_none_is_shown_with_it()
     {
         ObservedNode F(int i, int? parent, params State[] s) => ActRunnerTests.Desk.Node(i, parent, 1, Role.TextBox, "f" + i) with { States = new StateResolution(s.ToHashSet(), new HashSet<State>(), new HashSet<State>()) };

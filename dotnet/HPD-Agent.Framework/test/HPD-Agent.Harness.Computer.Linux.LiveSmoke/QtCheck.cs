@@ -35,6 +35,10 @@ internal static class QtCheck
             // All of it at full speed: capitals, signs, and characters that are lent a key, which the app may look up long after it was pressed.
             var text = string.Concat(Enumerable.Repeat("The Quick \u201cbrown\u201d fox \u2013 \u0142\u014d\u00df (12%) jumps\u2026 ", 40)).Trim();
             await app.UseAsync("typing a long text", "city " + text, new ActType { Find = AppCheck.Find("textbox", "City"), Text = text, Mode = "replace" }, new ActKeys { Keys = "tab" });
+            // The same field twice without leaving it, while a dropdown's option and the open tab say they are focused too.
+            await app.ConfirmAsync("typing into a field", new ActType { Find = AppCheck.Find("textbox", "City"), Text = "one", Mode = "replace" });
+            await app.ConfirmAsync("typing into the same field again", new ActType { Find = AppCheck.Find("textbox", "City"), Text = "two", Mode = "replace" });
+            await app.UseAsync("typing another alphabet", "city " + AppCheck.OtherAlphabets, new ActType { Find = AppCheck.Find("textbox", "City"), Text = AppCheck.OtherAlphabets, Mode = "replace" }, new ActKeys { Keys = "tab" });
             // Another keyboard layout: characters on other keys, behind AltGr, and on no key at all.
             await SetLayoutAsync("de");
             await app.UseAsync("typing on a German keyboard", "city Zyx @{[~]} \u00df\u20ac/?-_ \u014d", new ActType { Find = AppCheck.Find("textbox", "City"), Text = "Zyx @{[~]} \u00df\u20ac/?-_ \u014d", Mode = "replace" }, new ActKeys { Keys = "tab" });

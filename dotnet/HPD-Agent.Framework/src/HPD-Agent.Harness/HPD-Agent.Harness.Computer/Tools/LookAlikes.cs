@@ -44,7 +44,7 @@ internal static class LookAlikes
 
     /// <summary>
     /// Several elements beside each other that all say they have the keyboard: at most one is right, and nothing says which
-    /// (<c>projection.one_focus</c>). None under what holds them keeps the state; that one, and the rest of the window, keep theirs.
+    /// (<c>projection.one_focus</c>); and the current items of lists beside what has it. None under what holds them keeps the state; that one, and the rest of the window, keep theirs.
     /// </summary>
     public static IReadOnlyList<ObservedNode> OneFocus(IReadOnlyList<ObservedNode> nodes)
     {
@@ -56,21 +56,49 @@ internal static class LookAlikes
     /// <summary>For each element, whether it says it has the keyboard and is not believed.</summary>
     public static bool[] Disbelieved(IReadOnlyList<ObservedNode> nodes)
     {
-        // Of each element's children: those that claim it, and those that claim it or hold a believable claim.
-        int[] claiming = new int[nodes.Count], holding = new int[nodes.Count];
-        var disbelieved = new bool[nodes.Count];
-        bool Claims(int i) => nodes[i].States.Present.Contains(State.Focused);
+        var claims = nodes.Select(n => n.States.Present.Contains(State.Focused)).ToArray();
         int? ParentOf(int i) => nodes[i].Parent is { } p && p >= 0 && p < i ? p : null; // children come after their parents
-        for (var i = nodes.Count - 1; i >= 0; i--)
+
+        // Some toolkits say it of the current item of every list, and of the open tab. Without those claims: does a
+        // control or a list have the keyboard that is neither around the item nor in it? Then the item is only the current one.
+        var item = nodes.Select((_, i) => claims[i] && ParentOf(i) is { } p && ProjectionRules.CurrentItemIn.Contains(nodes[p].Role.Role)).ToArray();
+        if (item.Contains(true))
         {
-            disbelieved[i] = claiming[i] >= 2 || holding[i] >= ProjectionRules.OneFocusApart;
-            if (ParentOf(i) is not { } p) continue;
-            if (Claims(i)) claiming[p]++;
-            if (Claims(i) || (!disbelieved[i] && holding[i] > 0)) holding[p]++;
+            var others = claims.Select((c, i) => c && !item[i]).ToArray();
+            var doubted = Doubted(others);
+            for (var i = 0; i < nodes.Count; i++) others[i] &= !doubted[i] && (RoleInfo.Kind(nodes[i].Role.Role) == RoleKind.Interactive || ProjectionRules.CurrentItemIn.Contains(nodes[i].Role.Role));
+            var current = item.Select((x, i) => x && Enumerable.Range(0, nodes.Count).Any(o => others[o] && !Around(o, i) && !Around(i, o))).ToArray();
+            if (current.Contains(true))
+            {
+                for (var i = 0; i < nodes.Count; i++) claims[i] &= !current[i];
+                return Doubted(claims).Select((d, i) => d || current[i]).ToArray();
+            }
         }
-        var under = new bool[nodes.Count];
-        for (var i = 0; i < nodes.Count; i++) under[i] = ParentOf(i) is { } p && (under[p] || disbelieved[p]);
-        return under.Select((u, i) => u && Claims(i)).ToArray();
+        return Doubted(claims);
+
+        bool Around(int outer, int inner)
+        {
+            int? at = inner;
+            while (at > outer) at = ParentOf(at.Value);
+            return at == outer;
+        }
+
+        bool[] Doubted(bool[] claims)
+        {
+            // Of each element's children: those that claim it, and those that claim it or hold a believable claim.
+            int[] claiming = new int[nodes.Count], holding = new int[nodes.Count];
+            var disbelieved = new bool[nodes.Count];
+            for (var i = nodes.Count - 1; i >= 0; i--)
+            {
+                disbelieved[i] = claiming[i] >= 2 || holding[i] >= ProjectionRules.OneFocusApart;
+                if (ParentOf(i) is not { } p) continue;
+                if (claims[i]) claiming[p]++;
+                if (claims[i] || (!disbelieved[i] && holding[i] > 0)) holding[p]++;
+            }
+            var under = new bool[nodes.Count];
+            for (var i = 0; i < nodes.Count; i++) under[i] = ParentOf(i) is { } p && (under[p] || disbelieved[p]);
+            return under.Select((u, i) => u && claims[i]).ToArray();
+        }
     }
 
     private static string Text(ObservedNode n) => n.Name.ValueOr("") ?? "";

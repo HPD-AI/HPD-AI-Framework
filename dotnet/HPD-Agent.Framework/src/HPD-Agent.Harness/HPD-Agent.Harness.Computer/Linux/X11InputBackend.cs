@@ -194,7 +194,8 @@ public sealed class X11InputBackend : IInputBackend
                     }
                     if (NativeKeyCodes.X11Keysym(chord.Key) is not { } sym) return Outcome.Refused(RefusalCode.UnsupportedKey, route);
                     // With modifiers it is the key that counts: apps read a shortcut from the key's Latin letter, whatever the active layout.
-                    var key = Keycode(sym, borrow: mods.Count == 0, recycle: true);
+                    var key = OnLayout(sym);
+                    if (key.Code == 0 && mods.Count == 0) { LendAll([sym], pairs: false); key = Lent(sym); }
                     if (key.Code == 0 && mods.Count > 0) key = new(Xlib.XKeysymToKeycode(_display, sym));
                     if (key.Code == 0) return Outcome.Refused(RefusalCode.UnsupportedKey, route, "no keycode emits this key");
                     if (_lentNew) Settle();
@@ -204,7 +205,7 @@ public sealed class X11InputBackend : IInputBackend
                         for (var i = 0; i < chord.Taps && !deadline.Expired; i++) Tap(mods.Count == 0 ? key : key with { Shift = false });
                         for (var i = mods.Count - 1; i >= 0; i--) Key(mods[i], false);
                     }
-                    finally { Lent(); }
+                    finally { KeepLent(); }
                     return new Outcome(Delivery.DeliveredUnverified, ActionEffect.Unverifiable, route, [], Hint: "a key press has no generic proof; read the target");
                 }
                 case TextInput text:
@@ -213,25 +214,25 @@ public sealed class X11InputBackend : IInputBackend
                     var caps = CapsLockOff();
                     try
                     {
-                        // Every spare key the text needs is lent before its first key goes out. With fewer than that they change
-                        // hands on the way, and the app has to keep up: the text goes at the pace of single keys then.
+                        // The characters no key gives are lent spare ones before the first key goes out: for all of the text, or for as
+                        // much of it as there are keys for, and then for the next part.
+                        var runes = text.Text.EnumerateRunes().ToArray();
                         var keys = new Dictionary<System.Text.Rune, KeyPlan>();
-                        var paced = false;
-                        foreach (var rune in text.Text.EnumerateRunes())
-                            if (!paced && !keys.ContainsKey(rune)) paced = (keys[rune] = Keycode(Keysym(rune))).Code == 0;
-                        if (_lentNew) Settle();
-                        foreach (var rune in text.Text.EnumerateRunes())
+                        foreach (var rune in runes) if (!keys.ContainsKey(rune)) keys[rune] = OnLayout(Keysym(rune));
+                        var missing = keys.Where(k => k.Value.Code == 0).Select(k => k.Key).ToHashSet();
+                        for (var (i, until) = (0, 0); i < runes.Length && !deadline.Expired; i++)
                         {
-                            if (deadline.Expired) break;
-                            var key = paced ? Keycode(Keysym(rune), recycle: true) : keys[rune];
+                            var rune = runes[i];
+                            if (missing.Count > 0 && i == until) until = LendFor(runes, i, missing);
+                            var key = missing.Contains(rune) ? Lent(Keysym(rune)) : keys[rune];
                             if (key.Code == 0) return Partial(route, sent, text.Text, $"no keycode for U+{rune.Value:X4}");
                             if (_lentNew) Settle();
-                            Tap(key, paced ? KeyGap : TextGap);
-                            if (!paced && rune.IsAscii && TypingRules.PauseAfter.Contains((char)rune.Value)) System.Threading.Thread.Sleep(KeyGap);
+                            Tap(key, TextGap);
+                            if (rune.IsAscii && TypingRules.PauseAfter.Contains((char)rune.Value)) System.Threading.Thread.Sleep(KeyGap);
                             sent++;
                         }
                     }
-                    finally { if (caps) LockCaps(true); Lent(); }
+                    finally { if (caps) LockCaps(true); KeepLent(); }
                     return sent == TextUnits.CodePoints(text.Text)
                         ? new Outcome(Delivery.DeliveredUnverified, ActionEffect.Unverifiable, route, [], Hint: "typed; read the field back (route evidence field_readback)")
                         : Partial(route, sent, text.Text, "deadline");
@@ -364,20 +365,10 @@ public sealed class X11InputBackend : IInputBackend
 
     /// <summary>
     /// The key that emits a keysym in the active layout, asked of the live keymap for the key alone, with Shift, with AltGr
-    /// and with both. A character no key gives there (another layout's, a dead key's) borrows a spare keycode.
+    /// and with both. None for a character no key gives there (another layout's, a dead key's).
     /// </summary>
-    private unsafe KeyPlan Keycode(nuint sym, bool borrow = true, bool recycle = false)
+    private unsafe KeyPlan OnLayout(nuint sym)
     {
-        if (_lent.FindIndex(l => l.Sym == sym) is >= 0 and var had) // its last use is this one: to the end of the line
-        {
-            var again = _lent[had];
-            _lent.RemoveAt(had);
-            if (Stands(again.Code, sym))
-            {
-                _lent.Add(again);
-                return new(again.Code);
-            }
-        }
         int min, max;
         Xlib.XDisplayKeycodes(_display, &min, &max);
         var state = stackalloc byte[Xlib.XkbStateSize];
@@ -393,52 +384,104 @@ public sealed class X11InputBackend : IInputBackend
                     if (Xlib.XkbLookupKeySym(_display, (byte)c, held | (shift ? Xlib.ShiftMask : 0) | (level3 ? altGr : 0), &consumed, &got) != 0 && got == sym)
                         return new((byte)c, shift, level3);
                 }
-        for (var c = max; borrow && c >= min; c--)
-        {
-            int per;
-            var map = Xlib.XGetKeyboardMapping(_display, (byte)c, 1, &per);
-            var empty = true;
-            for (var i = 0; map != null && i < per; i++) if (map[i] != 0) empty = false;
-            if (map != null) Xlib.XFree(map);
-            if (!empty) continue;
-            return Lend((byte)c, sym);
-        }
-        if (!borrow || !recycle || _lent.Count == 0) return default;
-        // No spare key left: the one whose last use is longest ago takes the character, once the app has had time to read it.
-        System.Threading.Thread.Sleep(RemapSettleMs);
-        var oldest = _lent[0].Code;
-        _lent.RemoveAt(0);
-        return Lend(oldest, sym);
+        return default;
     }
 
-    // Spare keys that stand for a character now, the one used last at the end. An app looks up what a key means when it gets to it,
-    // which can be long after the key was sent, and nothing says when: they are taken back some time after their last use, in the background.
-    private readonly List<(byte Code, nuint Sym)> _lent = [];
+    /// <summary>A spare key that stands for a character now, or for two: alone and with Shift.</summary>
+    private sealed class LentKey(byte code, nuint plain, nuint shifted)
+    {
+        public byte Code => code;
+        public nuint Plain => plain;
+        /// <summary>When the app can be taken to have read its last use.</summary>
+        public long ReadBy { get; set; }
+        public bool Has(nuint sym) => plain == sym || shifted == sym;
+    }
+
+    // An app looks up what a key means when it gets to it, which can be long after the key was sent, and nothing says when: lent
+    // keys are taken back some time after their last use, in the background, and change hands only once the app had time for it.
+    private readonly List<LentKey> _lent = [];
     private bool _lentNew;
+    private long _readBy;
     private Timer? _takeBack;
 
-    private KeyPlan Lend(byte code, nuint sym)
+    /// <summary>The spare key lent to a character.</summary>
+    private KeyPlan Lent(nuint sym)
     {
-        Map(code, sym);
-        _lent.Add((code, sym));
-        _lentNew = true;
-        return new(code);
+        if (_lent.Find(l => l.Has(sym)) is not { } key) return default;
+        return new(key.Code, Shift: key.Plain != sym);
     }
 
-    private unsafe void Map(byte code, nuint sym)
+    /// <summary>
+    /// Lends spare keys to the characters of a text from a place on, as far as they reach. The end of that part.
+    /// </summary>
+    private int LendFor(System.Text.Rune[] runes, int from, HashSet<System.Text.Rune> missing)
     {
-        var syms = stackalloc nuint[2] { sym, sym };
-        Xlib.XChangeKeyboardMapping(_display, code, 2, syms, 1);
+        foreach (var gone in _lent.Where(l => !Stands(l)).ToList()) _lent.Remove(gone);
+        var room = _lent.Count + Spare().Count;
+        // One character a key while that is enough: with two, Shift goes up and down between letters.
+        var pairs = missing.Count > room;
+        var (kept, wanted, end) = (new HashSet<LentKey>(), new List<nuint>(), from);
+        for (; end < runes.Length; end++)
+        {
+            if (!missing.Contains(runes[end])) continue;
+            var sym = Keysym(runes[end]);
+            if (wanted.Contains(sym)) continue;
+            var had = _lent.Find(l => l.Has(sym));
+            if (had is not null && kept.Contains(had)) continue;
+            var more = had is null ? wanted.Count + 1 : wanted.Count;
+            if (kept.Count + (had is null ? 0 : 1) + (pairs ? (more + 1) / 2 : more) > room) break;
+            if (had is null) wanted.Add(sym); else kept.Add(had);
+        }
+        LendAll(wanted, pairs, kept);
+        return Math.Max(end, from + 1);
+    }
+
+    private void LendAll(IReadOnlyList<nuint> syms, bool pairs, HashSet<LentKey>? kept = null)
+    {
+        if (syms.Count == 0) return;
+        var groups = syms.Where(s => !_lent.Any(l => l.Has(s) && Stands(l))).Chunk(pairs ? 2 : 1).ToList();
+        var free = new Queue<byte>(Spare());
+        // Too few: the ones whose last use is longest ago change hands.
+        var recycled = _lent.Where(l => kept?.Contains(l) != true).OrderBy(l => l.ReadBy).Take(Math.Max(0, groups.Count - free.Count)).ToList();
+        if (recycled.Count > 0 && recycled[^1].ReadBy + RemapSettleMs - System.Environment.TickCount64 is > 0 and var wait) System.Threading.Thread.Sleep((int)wait);
+        foreach (var key in recycled) { _lent.Remove(key); free.Enqueue(key.Code); }
+        foreach (var group in groups)
+        {
+            if (!free.TryDequeue(out var code)) return;
+            Map(code, group[0], group[^1]);
+            _lent.Add(new(code, group[0], group[^1]));
+            _lentNew = true;
+        }
         Xlib.XSync(_display, 0);
     }
 
-    /// <summary>Whether a lent key still has its character: a change of the layout sets every key anew.</summary>
-    private unsafe bool Stands(byte code, nuint sym)
+    /// <summary>The keys that stand for nothing.</summary>
+    private unsafe List<byte> Spare()
+    {
+        int min, max, per;
+        Xlib.XDisplayKeycodes(_display, &min, &max);
+        var map = Xlib.XGetKeyboardMapping(_display, (byte)min, max - min + 1, &per);
+        var spare = new List<byte>();
+        if (map == null) return spare;
+        for (var c = max; c >= min; c--)
+            if (!new ReadOnlySpan<nuint>(map + (c - min) * per, per).ContainsAnyExcept((nuint)0)) spare.Add((byte)c);
+        Xlib.XFree(map);
+        return spare;
+    }
+
+    private unsafe void Map(byte code, nuint plain, nuint shifted)
+    {
+        var syms = stackalloc nuint[2] { plain, shifted };
+        Xlib.XChangeKeyboardMapping(_display, code, 2, syms, 1);
+    }
+
+    /// <summary>Whether a lent key still has its characters: a change of the layout sets every key anew.</summary>
+    private unsafe bool Stands(LentKey key)
     {
         int per;
-        var map = Xlib.XGetKeyboardMapping(_display, code, 1, &per);
+        var map = Xlib.XGetKeyboardMapping(_display, key.Code, 1, &per);
         if (map == null) return false;
-        var stands = per > 0 && map[0] == sym;
+        var stands = per > 0 && map[0] == key.Plain;
         Xlib.XFree(map);
         return stands;
     }
@@ -451,7 +494,7 @@ public sealed class X11InputBackend : IInputBackend
     }
 
     /// <summary>After input: the lent keys are taken back once they were not used for a while.</summary>
-    private void Lent()
+    private void KeepLent()
     {
         if (_lent.Count > 0) (_takeBack ??= new Timer(_ => TakeBack())).Change(TypingRules.LendMs, Timeout.Infinite);
     }
@@ -461,7 +504,8 @@ public sealed class X11InputBackend : IInputBackend
         lock (_gate)
         {
             if (_disposed) return;
-            foreach (var (code, sym) in _lent) if (Stands(code, sym)) Map(code, 0);
+            foreach (var key in _lent) if (Stands(key)) Map(key.Code, 0, 0);
+            Xlib.XSync(_display, 0);
             _lent.Clear();
         }
     }
@@ -487,6 +531,8 @@ public sealed class X11InputBackend : IInputBackend
         if (key.Shift) held.Add(Xlib.XKeysymToKeycode(_display, ShiftKeysym));
         if (key.Level3) held.Add(Xlib.XKeysymToKeycode(_display, Level3Keysym));
         foreach (var code in held) Key(code, true, pause);
+        _readBy = Math.Max(_readBy, System.Environment.TickCount64) + TypingRules.PerCharMs;
+        if (_lent.Find(l => l.Code == key.Code) is { } lent) lent.ReadBy = _readBy;
         Key(key.Code, true, pause);
         Key(key.Code, false, pause);
         for (var i = held.Count - 1; i >= 0; i--) Key(held[i], false, pause);

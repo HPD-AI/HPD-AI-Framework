@@ -207,7 +207,7 @@ public static class TextTyping
         var tries = 0;
         // An app can be long behind with a long text: as long as more of it keeps showing up, it is not judged yet.
         var (shown, around) = (-1, 0);
-        var latest = DateTimeOffset.UtcNow + Readback.Window + TimeSpan.FromMilliseconds((double)TypingRules.ReadBackPerCharMs * total);
+        var latest = DateTimeOffset.UtcNow + Readback.Window + TimeSpan.FromMilliseconds((double)TypingRules.PerCharMs * total);
         for (var until = DateTimeOffset.UtcNow + Readback.Window; ; await Task.Delay(Readback.Pause(tries++), ct).ConfigureAwait(false))
         {
             after = await ValueAsync(accessibility, field, deadline, ct).ConfigureAwait(false);
