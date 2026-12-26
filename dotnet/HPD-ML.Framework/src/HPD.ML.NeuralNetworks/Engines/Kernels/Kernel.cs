@@ -112,7 +112,7 @@ internal static class Kernels
     public const string Show = "HPD_ML_KERNELS";
 
     /// <summary>The first that accepts is taken. An ordinary list, so that it works ahead of time without reflection.</summary>
-    public static readonly IKernel[] All = [new PanelKernel(), new FilterGradientKernel(), new PoolKernel(), new PlainKernel()];
+    public static readonly IKernel[] All = [new TernaryKernel(), new PanelKernel(), new FilterGradientKernel(), new PoolKernel(), new PlainKernel()];
 
     public static IKernel For(Tensor node)
         => Array.Find(All, k => k.Accepts(node, Processor.Here))

@@ -81,7 +81,9 @@ internal sealed class CpuEngine : IEngine
                 if (constant.Contains(steps[i]))
                 {
                     frozen.TryGet(steps[i], out var stored);
-                    _fixed[i] = stored.Floats();
+                    // Only a kernel reads other numbers than floats, in the form it prepares from them.
+                    if (stored.Format == ElementType.Float32)
+                        _fixed[i] = stored.Floats();
                     continue;
                 }
                 bool changes = _inputs[i].Any(x => _fixed[x] is null);

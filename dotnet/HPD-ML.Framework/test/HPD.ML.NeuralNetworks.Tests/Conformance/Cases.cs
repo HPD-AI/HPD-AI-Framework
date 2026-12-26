@@ -54,7 +54,7 @@ internal sealed class Built
             var wanted = Inputs.Where((_, i) => Use.Leaves[i].Slope).ToArray();
             var gradients = Gradients.Core(loss, [.. wanted]);
             var lost = wanted.Where(x => !gradients.ContainsKey(x)).ToArray();
-            Assert.True(lost.Length == 0 || Output.Op == Op.IsPositive, $"{Name}: there is no gradient for {lost.FirstOrDefault()}.");
+            Assert.True(lost.Length == 0 || Output.Op is Op.IsPositive or Op.Round or Op.ByteMatMul, $"{Name}: there is no gradient for {lost.FirstOrDefault()}.");
             return new(Inputs, [Output, .. wanted.Where(gradients.ContainsKey).Select(x => gradients[x])]);
         }
     }
@@ -194,6 +194,13 @@ internal static class Cases
         [Op.Relu] = [.. Unary("Relu", Relu)],
         [Op.Cos] = [.. Unary("Cos", Cos)],
         [Op.IsPositive] = [.. Unary("IsPositive", a => a > 0f)],
+        [Op.Round] = [.. EachWidth("Round", (r, w) => Of(x => RoundToWhole(x[0] * 3f), Rows(r, w) with { Slope = false }))],
+        // With a matrix of floats. A ternary one is never an input: see TernaryTests.
+        [Op.ByteMatMul] =
+        [
+            .. new[] { (1, 1), (5, 17), (64, 33), (129, 3), (300, 65) }.Select(s => Alone($"ByteMatMul {s.Item1} by {s.Item2}", [1, 4, 13], r => Of(
+                x => ByteMatMul(x[0], x[1]), Rows(r, s.Item1) with { Slope = false }, Shared(s.Item1, s.Item2) with { Slope = false })))
+        ],
         [Op.Sum] = [.. Reductions(Op.Sum)],
         [Op.Max] = [.. Reductions(Op.Max)],
         [Op.Broadcast] =

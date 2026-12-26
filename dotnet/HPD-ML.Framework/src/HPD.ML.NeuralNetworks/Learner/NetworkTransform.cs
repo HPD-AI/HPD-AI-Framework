@@ -11,18 +11,40 @@ internal sealed class NetworkTransform : ITransform, IRequiresColumns
     private readonly Tensor[] _leaves;
     private readonly Weights _weights = new(); // frozen, and what kernels prepared of them
 
-    /// <summary>Takes the numbers the network has now. Training it further does not change this transform.</summary>
+    /// <summary>
+    /// Takes the numbers the network has now. Training it further does not change this transform. Its ternary weights
+    /// are taken over: they are packed, and the network keeps no floats of them, so that it only predicts from here on.
+    /// </summary>
     public NetworkTransform(Module network, Signature signature, NetworkParameters? parameters = null)
     {
         Network = network;
         Signature = signature;
-        Numbers = [.. network.Numbers().Select(n => (n.Name, n.Stored.Leaf, n.Stored.Keep()))];
+        var numbers = network.Numbers();
+        // Each once, also one that two layers share.
+        var taken = new Dictionary<Stored, IReadOnlyList<float>?>();
+        foreach (var (name, stored) in numbers)
+        {
+            if (taken.ContainsKey(stored))
+                continue;
+            // What a saved model holds of a ternary weight comes packed already, and is taken as it is.
+            if (parameters is not null && parameters.Weights.TryGetValue(name, out var saved) && saved is TernaryNumbers packed)
+                taken[stored] = packed;
+            else if (stored is Weight { Format: WeightFormat.Ternary } && stored.Data is { } hidden)
+                taken[stored] = new TernaryNumbers(Ternary.Pack(hidden, stored.Leaf!.Sizes[0]), hidden.Length);
+            else
+                taken[stored] = stored.Keep() is { } data ? Array.AsReadOnly(data) : null;
+            if (taken[stored] is TernaryNumbers ternary)
+            {
+                stored.Freeze(ElementType.Ternary);
+                _weights.Add(stored.Leaf!, ternary.Weight);
+            }
+            else if (stored.Keep() is { } data)
+                _weights.Add(stored.Leaf!, data);
+        }
+        Numbers = [.. numbers.Select(n => (n.Name, n.Stored.Leaf, taken[n.Stored]))];
         Parameters = parameters ?? new(
-            Numbers.Where(n => n.Data is not null).ToDictionary(n => n.Name, IReadOnlyList<float> (n) => Array.AsReadOnly(n.Data!)).AsReadOnly());
-        var frozen = Numbers.Where(n => n is { Leaf: not null, Data: not null }).ToArray();
-        _leaves = [.. frozen.Select(n => n.Leaf!).Distinct()];
-        foreach (var (_, leaf, data) in frozen)
-            _weights.Add(leaf!, data!);
+            Numbers.Where(n => n.Values is not null).ToDictionary(n => n.Name, n => n.Values!).AsReadOnly());
+        _leaves = [.. Numbers.Where(n => n.Values is not null).Select(n => n.Leaf!).Distinct()];
     }
 
     public Module Network { get; }
@@ -30,7 +52,7 @@ internal sealed class NetworkTransform : ITransform, IRequiresColumns
     public NetworkParameters Parameters { get; }
 
     /// <summary>Every weight and state. One that never got a shape or numbers, because nothing uses it, has null.</summary>
-    public (string Name, Tensor? Leaf, float[]? Data)[] Numbers { get; }
+    public (string Name, Tensor? Leaf, IReadOnlyList<float>? Values)[] Numbers { get; }
 
     public TransformProperties Properties => new() { PreservesRowCount = true };
 

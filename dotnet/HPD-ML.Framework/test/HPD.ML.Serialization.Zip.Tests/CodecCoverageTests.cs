@@ -173,6 +173,7 @@ public class CodecCoverageTests
             ["hpd.ml.tree-ensemble-scoring"] = 2,
             ["hpd.ml.tree-ensemble-parameters"] = 2,
             ["hpd.ml.neural-network"] = 2, // records the format of each weight
+            ["hpd.ml.neural-network-parameters"] = 2, // ternary weights, saved as they are stored
         };
         Assert.All(serializer.Transforms.Entries, e => Assert.Equal(versions.GetValueOrDefault(e.TypeId, 1), e.Version));
         Assert.All(serializer.Parameters.Entries, e => Assert.Equal(versions.GetValueOrDefault(e.TypeId, 1), e.Version));

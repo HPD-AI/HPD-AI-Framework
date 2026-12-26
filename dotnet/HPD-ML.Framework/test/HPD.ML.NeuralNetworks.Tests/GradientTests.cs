@@ -59,6 +59,9 @@ public class GradientTests
         [Op.MaxPoolBack] = new(x => new(Op.MaxPoolBack, [2, 1, 4, 4], [Constant(Apart(2, 1, 4, 4).Item2, 2, 1, 4, 4), MaxPool(Constant(Apart(2, 1, 4, 4).Item2, 2, 1, 4, 4), 2), x[0]], [2]), Around0(2, 1, 2, 2)),
         [Op.Take] = new(x => Take(x[0], Ids), Around0(3, 2)),
         [Op.AddAt] = new(x => new(Op.AddAt, [3, 2], [x[0], Ids]), Around0(3, 2, 2)),
+        // Neither rounding passes a gradient, so only what stands beside them has one.
+        [Op.Round] = new(x => x[0] * RoundToWhole(x[0] * 3f), Apart(2, 3)),
+        [Op.ByteMatMul] = new(x => x[0] * ByteMatMul(Constant([1, -2, 3, -4, 5, -6], 2, 3), Constant([1, 0, -1, 0, 1, 0, -1, 0, 1], 3, 3)), Around0(2, 3)),
         // The places are whole numbers and have no gradient, as with IsPositive.
         [Op.FirstAt] = new(x => x[0] * Reshape(new(Op.FirstAt, [6], [Reshape(Ids, 6)]), 2, 3), Around0(2, 3)),
         [Op.Select] = new(x => Where(x[0], x[1], x[2]), Apart(2, 3), Around0(2, 3), Around0(3)),
@@ -75,7 +78,7 @@ public class GradientTests
     [Fact]
     public void EveryOperation_HasACase_ThatUsesIt()
     {
-        Assert.Equal(34, Operations.Length);
+        Assert.Equal(36, Operations.Length);
         Assert.Equal(Operations, Cases.Keys.Order());
         Assert.All(Cases, c =>
         {

@@ -569,3 +569,32 @@ FirstAt | FirstAt of 33 rows of lines, 13 rows | C57E67957A05189F
 FirstAt | FirstAt of many lines, 2001 rows | 3EBEA9B6FA232474
 FirstAt | FirstAt of large numbers, 1 rows | DF3F619804A92FDB
 FirstAt | FirstAt of large numbers, 257 rows | 7AB050428AFF3874
+Round | Round of 1, 1 rows | 4BB8B6F7C4656AB2
+Round | Round of 1, 3 rows | 65FCDFC0D3A2F44A
+Round | Round of 1, 13 rows | 69A48984F4E036DF
+Round | Round of 7, 1 rows | AA0EA8633D998FC9
+Round | Round of 7, 3 rows | 0957BFE5025A9FC9
+Round | Round of 7, 13 rows | 9BFF15A1BB6D3DF7
+Round | Round of 17, 1 rows | AFBAFF99A9071443
+Round | Round of 17, 3 rows | ECD70CE3F3EC0AEE
+Round | Round of 17, 13 rows | 49BB058B2BA989DF
+Round | Round of 33, 1 rows | 14E99E87CC4B6747
+Round | Round of 33, 3 rows | 84BF8C237E14E581
+Round | Round of 33, 13 rows | B4FF6E96516540E0
+Round | Round of 60001, 1 rows | 543D2751E71AF6EA
+Round | Round of 259, 257 rows | F226A6FB9A42ACE6
+ByteMatMul | ByteMatMul 1 by 1, 1 rows | 913EAE7408497B1C
+ByteMatMul | ByteMatMul 1 by 1, 4 rows | 6104854B58DCE16A
+ByteMatMul | ByteMatMul 1 by 1, 13 rows | F35C66948BA0E2F8
+ByteMatMul | ByteMatMul 5 by 17, 1 rows | AFCF4458F53B1679
+ByteMatMul | ByteMatMul 5 by 17, 4 rows | 1C9748ACB26B6B98
+ByteMatMul | ByteMatMul 5 by 17, 13 rows | 0F3D7C8D95D59F46
+ByteMatMul | ByteMatMul 64 by 33, 1 rows | CC379E3868C081F7
+ByteMatMul | ByteMatMul 64 by 33, 4 rows | ADACC38DF7E1AC3C
+ByteMatMul | ByteMatMul 64 by 33, 13 rows | EDF871137F31FFA4
+ByteMatMul | ByteMatMul 129 by 3, 1 rows | A5BEB60B488893E4
+ByteMatMul | ByteMatMul 129 by 3, 4 rows | 724483E27356D6E8
+ByteMatMul | ByteMatMul 129 by 3, 13 rows | 73A75AE20671CE92
+ByteMatMul | ByteMatMul 300 by 65, 1 rows | 620E17C86519DE03
+ByteMatMul | ByteMatMul 300 by 65, 4 rows | 4A27A53D7F41DA64
+ByteMatMul | ByteMatMul 300 by 65, 13 rows | A9643AAC0BD9BA42

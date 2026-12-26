@@ -8,10 +8,11 @@ The first of them that accepts an operation is taken.
 
 | Kernel | Operations | Element types |
 |---|---|---|
+| ternary bytes | ByteMatMul | Float32, Ternary |
 | float panels | MatMul, Conv, ConvInput | Float32 |
 | float filter gradient | ConvWeight | Float32 |
 | pooling | MaxPool, MaxPoolBack | Float32 |
-| plain | all, and it says what they mean | Float32 |
+| plain | all, and it says what they mean | Float32, Ternary |
 
 ## Its operations
 
@@ -51,3 +52,5 @@ The first of them that accepts an operation is taken.
 | While | yes | yes |
 | Put | yes | yes |
 | FirstAt | yes | none |
+| Round | yes | none |
+| ByteMatMul | yes | none |

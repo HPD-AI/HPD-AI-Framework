@@ -38,12 +38,13 @@ public class RecordedTests
         {
             table.Append("\n## Its kernels\n\nThe first of them that accepts an operation is taken.\n\n");
             table.Append("| Kernel | Operations | Element types |\n|---|---|---|\n");
-            var steps = Engines.Operations.SelectMany(Cases.Every).SelectMany(c => c.WithGradients.Steps).Where(s => s.Inputs.Length > 0).ToArray();
+            var steps = Engines.Operations.SelectMany(Cases.Every).SelectMany(c => c.WithGradients.Steps).Where(s => s.Inputs.Length > 0)
+                .Concat(TernaryTests.Steps).ToArray();
             foreach (var kernel in Kernels.All)
             {
                 var takes = steps.Where(s => kernel.Accepts(s, Processor.Here)).ToArray();
                 string ops = string.Join(", ", takes.Select(s => s.Op).Distinct().Order());
-                table.Append($"| {kernel.Name} | {(kernel is PlainKernel ? "all, and it says what they mean" : ops)} | {string.Join(", ", takes.Select(s => s.Type).Distinct())} |\n");
+                table.Append($"| {kernel.Name} | {(kernel is PlainKernel ? "all, and it says what they mean" : ops)} | {string.Join(", ", takes.SelectMany(s => s.Inputs.Select(x => x.Type).Append(s.Type)).Distinct().Order())} |\n");
             }
             table.Append("\n## Its operations\n\n");
         }

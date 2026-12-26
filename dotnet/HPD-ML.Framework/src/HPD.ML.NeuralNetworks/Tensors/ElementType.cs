@@ -11,5 +11,8 @@ internal enum ElementType : byte
     Int8,
 
     /// <summary>Bytes in a layout that only its kernel reads.</summary>
-    Packed
+    Packed,
+
+    /// <summary>-1, 0 and 1 in 2 bits each, with one scale for all of them. <see cref="Ternary"/> says how.</summary>
+    Ternary
 }

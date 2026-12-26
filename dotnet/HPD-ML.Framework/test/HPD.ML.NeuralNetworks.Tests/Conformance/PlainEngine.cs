@@ -112,6 +112,23 @@ internal sealed class PlainEngine : IEngine
             case Op.Cos: return Each(i => MathF.Cos(x[0][i]));
             case Op.Relu: return Each(i => x[0][i] < 0 ? 0 : x[0][i]);
             case Op.IsPositive: return Each(i => x[0][i] > 0 ? 1 : 0);
+            case Op.Round: return Each(i => MathF.Round(x[0][i], MidpointRounding.ToEven));
+            case Op.ByteMatMul:
+            {
+                int columns = sizes[1], inner = from[1];
+                return Each(i =>
+                {
+                    float[] row = x[0][(i / columns * inner)..((i / columns + 1) * inner)];
+                    float largest = row.Max(MathF.Abs);
+                    if (row.Any(n => !float.IsFinite(n)))
+                        return float.NaN;
+                    float step = largest * (1f / 127) >= 1.17549435e-38f ? largest * (1f / 127) : 1;
+                    double sum = 0;
+                    for (int k = 0; k < inner; k++)
+                        sum += (double)Math.Clamp(MathF.Round(row[k] * (1 / step)), -127, 127) * x[1][k * columns + i % columns];
+                    return (float)sum * step;
+                });
+            }
             case Op.Select: return Each(i => x[0][i] > 0 ? x[1][i] : x[2][i]);
             case Op.Reshape: return Each(i => x[0][i]);
 

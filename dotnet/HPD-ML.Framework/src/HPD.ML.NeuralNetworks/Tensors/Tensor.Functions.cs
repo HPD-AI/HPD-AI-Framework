@@ -51,6 +51,25 @@ public sealed partial class Tensor
 
     private static Tensor Named(string function, Tensor x) => new(x.Op, x.Sizes, x.Inputs, x.Args, x.Value) { Custom = x.Custom, Function = function };
 
+    /// <summary>
+    /// The nearest whole number of each, and of two as near, the even one. NaN stays NaN. No gradient goes through it,
+    /// because it hardly ever changes: give it one of your own with <see cref="WithGradient"/>.
+    /// </summary>
+    public static Tensor RoundToWhole(Tensor x) => Each(Op.Round, x);
+
+    // The most numbers of a row whose sum of products of bytes and -1, 0 or 1 is still exact as a float.
+    internal const int MostByteInner = 1 << 17;
+
+    /// <summary>See <see cref="Op.ByteMatMul"/>.</summary>
+    internal static Tensor ByteMatMul(Tensor rows, Tensor matrix)
+    {
+        if (rows.Sizes.Length != 2 || matrix.Sizes.Length != 2 || rows.Sizes[1] != matrix.Sizes[0])
+            throw new ArgumentException($"Cannot multiply {rows} by {matrix}.");
+        if (rows.Sizes[1] > MostByteInner)
+            throw new ArgumentException($"A row of {rows} is too long for ternary weights: at most {MostByteInner} numbers.");
+        return new(Op.ByteMatMul, [rows.Sizes[0], matrix.Sizes[1]], [rows, matrix]);
+    }
+
     /// <summary>Cuts everything to between -limit and limit. NaN stays NaN.</summary>
     public static Tensor Clamp(Tensor x, float limit)
         => limit >= 0

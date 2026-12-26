@@ -42,9 +42,9 @@ internal static class InitialNetwork
             throw Different($"the settings after the class name {network.GetType().Name} have other values");
 
         signature.Scaling = old.Signature.Scaling;
-        foreach (var ((_, stored), (name, leaf, data)) in numbers.Zip(old.Numbers))
-            if (leaf is not null && data is not null)
-                stored.Load(name, leaf.Sizes, [.. data]);
+        foreach (var ((_, stored), (name, leaf, values)) in numbers.Zip(old.Numbers))
+            if (leaf is not null && values is not null)
+                stored.Load(name, leaf.Sizes, values is TernaryNumbers packed ? Ternary.Trainable(packed) : [.. values]);
     }
 
     private static string Describe(Feature? feature)

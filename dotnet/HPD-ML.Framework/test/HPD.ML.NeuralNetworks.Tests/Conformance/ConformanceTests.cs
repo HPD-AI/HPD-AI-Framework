@@ -276,7 +276,7 @@ public class ConformanceTests
         => reference is PlainEngine && addsUpNothing ? 0 : under.Distance;
 
     /// <summary>Which results must have the very bits of the plain definition: those of operations that add up nothing.</summary>
-    internal static bool IsExact(Op op) => op is not (Op.Sum or Op.MatMul or Op.Conv or Op.ConvInput or Op.ConvWeight or Op.While);
+    internal static bool IsExact(Op op) => op is not (Op.Sum or Op.MatMul or Op.Conv or Op.ConvInput or Op.ConvWeight or Op.ByteMatMul or Op.While);
 
     /// <summary>Runs into outputs full of NaN, so that a number that is not written shows.</summary>
     internal static float[][] RunIntoNaN(IPrepared program, float[][] inputs)

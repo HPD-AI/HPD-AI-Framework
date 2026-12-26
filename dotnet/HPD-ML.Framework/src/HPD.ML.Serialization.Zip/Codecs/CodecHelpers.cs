@@ -22,9 +22,9 @@ internal static class CodecHelpers
         => serializer.RegisterTransformCodec(new DelegateCodec<T>(typeId, version, write, read));
 
     public static void Parameters<T>(
-        this ZipSerializer serializer, string typeId, Action<T, ModelWriter> write, Func<ModelReader, T> read)
+        this ZipSerializer serializer, string typeId, Action<T, ModelWriter> write, Func<ModelReader, T> read, int version = 1)
         where T : class, ILearnedParameters
-        => serializer.RegisterParameterCodec(new DelegateCodec<T>(typeId, 1, write, read));
+        => serializer.RegisterParameterCodec(new DelegateCodec<T>(typeId, version, write, read));
 
     // Enums are stored as their numeric value, so those values are part of the file format.
     public static T ReadEnum<T>(this ModelReader reader) where T : struct, Enum

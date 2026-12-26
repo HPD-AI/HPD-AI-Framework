@@ -15,13 +15,16 @@ internal sealed class PlainKernel : IKernel
 {
     public string Name => "plain";
 
-    public bool Accepts(Tensor node, Processor processor) => Kernels.IsFloat(node);
+    public bool Accepts(Tensor node, Processor processor) => Kernels.IsFloat(node) || Ternary.IsProduct(node);
 
-    public IKernelPlan Plan(Tensor node, int mostTiles, bool prepared) => new PlainPlan(node, mostTiles);
+    public int Prepares(Tensor node) => Ternary.IsProduct(node) ? 1 : -1;
+
+    public IKernelPlan Plan(Tensor node, int mostTiles, bool prepared)
+        => node.Op == Op.ByteMatMul ? new PlainByteMatMulPlan(node, prepared) : new PlainPlan(node, mostTiles);
 
     /// <summary>Whether the result may take the place of an input of the same length: each number only needs those at its own place.</summary>
     public static bool IsInPlace(Op op) => op is Op.Add or Op.Subtract or Op.Multiply or Op.Divide or Op.Scale
-        or Op.Exp or Op.Log or Op.Sqrt or Op.Sigmoid or Op.Tanh or Op.Relu or Op.IsPositive or Op.Cos or Op.Select;
+        or Op.Exp or Op.Log or Op.Sqrt or Op.Sigmoid or Op.Tanh or Op.Relu or Op.IsPositive or Op.Cos or Op.Select or Op.Round;
 
     /// <summary>The one number that all of these are, if that is known.</summary>
     public static float? Same(Tensor x) => x.Op switch
@@ -212,6 +215,9 @@ internal sealed class PlainPlan : IKernelPlan
                 break;
             case Op.IsPositive:
                 Choose(a, [], 1, [], 0, o);
+                break;
+            case Op.Round:
+                for (int i = 0; i < o.Length; i++) o[i] = MathF.Round(a[i]);
                 break;
             case Op.Relu:
                 CutBelow0(a, o);

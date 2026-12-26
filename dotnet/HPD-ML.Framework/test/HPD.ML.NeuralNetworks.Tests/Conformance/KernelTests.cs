@@ -22,7 +22,8 @@ public class KernelTests
     [Fact]
     public void EveryKernel_AcceptsSomeCase()
     {
-        var steps = Engines.Operations.SelectMany(Cases.Every).SelectMany(c => c.WithGradients.Steps).Where(s => s.Inputs.Length > 0).ToArray();
+        var steps = Engines.Operations.SelectMany(Cases.Every).SelectMany(c => c.WithGradients.Steps).Where(s => s.Inputs.Length > 0)
+            .Concat(TernaryTests.Steps).ToArray();
         Assert.All(Kernels.All, kernel => Assert.Contains(steps, s => kernel.Accepts(s, Processor.Here)));
     }
 

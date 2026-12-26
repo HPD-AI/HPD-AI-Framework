@@ -16,5 +16,17 @@ internal enum Op
     Put,
 
     /// <summary>For every number in a list, the place where that number first is in it. The numbers are whole.</summary>
-    FirstAt
+    FirstAt,
+
+    /// <summary>The nearest whole number, and of two as near, the even one.</summary>
+    Round,
+
+    /// <summary>
+    /// MatMul of a table and a matrix, where each row of the table is first rounded to signed bytes. Its step is its
+    /// largest size / 127, or 1 if that is below the smallest normal float; its numbers are multiplied by 1 / step and
+    /// rounded to whole numbers from -127 to 127. The products are added up,
+    /// multiplied by that divisor, and then by the scale of the matrix, if it is stored as
+    /// <see cref="ElementType.Ternary"/>. A row with a number that is not finite gives NaN. It has no gradient.
+    /// </summary>
+    ByteMatMul
 }
