@@ -1,0 +1,39 @@
+# Temporary: does the graphics chip work on GitHub's Mac machines? Removed once it has answered.
+name: Temporary Mac GPU check
+on:
+  push:
+    branches: [hpd/quirky-bell-pgksp4]
+    paths: ['.github/workflows/tmp-mac-gpu-check.yml']
+permissions: {}
+jobs:
+  check:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, macos-26]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - name: Try Apple's MLX on the graphics chip
+        run: |
+          sw_vers; sysctl -n machdep.cpu.brand_string
+          python3 -m venv "$RUNNER_TEMP/v" && "$RUNNER_TEMP/v/bin/pip" install -q mlx
+          cat > "$RUNNER_TEMP/check.py" <<'PY'
+          import time, mlx.core as mx
+          print("mlx", mx.__version__, "| metal", mx.metal.is_available(), "| default", mx.default_device())
+          results = {}
+          for name, device in (("cpu", mx.cpu), ("gpu", mx.gpu)):
+              mx.set_default_device(device)
+              a = mx.ones((2048, 2048)) * 0.001
+              mx.eval(a)
+              mx.eval(a @ a)
+              start = time.perf_counter()
+              for _ in range(5):
+                  b = a @ a
+                  mx.eval(b)
+              results[name] = b[0, 0].item()
+              print(name, "product", results[name], "| ms each", round((time.perf_counter() - start) / 5 * 1000, 1))
+          assert abs(results["cpu"] - results["gpu"]) < 1e-5
+          print("WORKS")
+          PY
+          "$RUNNER_TEMP/v/bin/python" "$RUNNER_TEMP/check.py"
