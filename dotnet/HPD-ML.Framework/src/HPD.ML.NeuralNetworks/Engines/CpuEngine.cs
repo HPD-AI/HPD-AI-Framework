@@ -20,7 +20,14 @@ internal sealed class CpuEngine : IEngine
     private sealed class Compiled(Graph graph) : ICompiled
     {
         public Graph Graph => graph;
-        public IPrepared Prepare(Weights frozen) => new Program(graph, frozen);
+        public IPrepared Prepare(Weights frozen)
+        {
+            var program = new Program(graph, frozen);
+            if (Environment.GetEnvironmentVariable(Kernels.Show) == "1")
+                foreach (var (node, kernel) in program.Kernels)
+                    Console.WriteLine($"HPD-ML: {node.Op} {node} with the {kernel} kernel");
+            return program;
+        }
     }
 
     /// <summary>
@@ -40,6 +47,7 @@ internal sealed class CpuEngine : IEngine
         private readonly (Update Update, int Value, int Rows, bool InPlace)[] _updates; // and where their targets are
         private readonly IKernelPlan?[] _plans;
         private readonly ReadOnlyMemory<byte>[] _prepared; // the weight that a step reads in its kernel's layout
+        private readonly (int Scratch, int Tiles, byte Reads)[] _sizes; // what its kernel said, in numbers, and which inputs it reads
         private readonly LoopProgram?[] _loops;
         private readonly long[] _scratch;    // where in the block a step has room to work in
         private readonly int _size;          // how large the block is
@@ -60,6 +68,7 @@ internal sealed class CpuEngine : IEngine
             _loops = new LoopProgram?[steps.Length];
             _fixed = new float[]?[steps.Length];
             _scratch = new long[steps.Length];
+            _sizes = new (int, int, byte)[steps.Length];
             var preparedInput = new int[steps.Length];
             var takes = new (string Kernel, bool Has)[steps.Length];
 
@@ -89,6 +98,11 @@ internal sealed class CpuEngine : IEngine
                     if (ready >= 0 && !constant.Contains(steps[i].Inputs[ready]))
                         ready = -1;
                     var plan = _plans[i] = kernel.Plan(steps[i], Cores.Count * 2, ready >= 0);
+                    byte reads = 0;
+                    for (int input = 0; input < _inputs[i].Length; input++)
+                        if (input != preparedInput[i] && plan.Reads(input))
+                            reads |= (byte)(1 << input);
+                    _sizes[i] = (checked((int)((plan.Sizes.Scratch + 3) / sizeof(float))), plan.Sizes.Tiles, reads);
                     if (ready >= 0)
                         (preparedInput[i], _prepared[i]) = (ready, frozen.Prepared(steps[i].Inputs[ready], kernel, plan));
                     takes[i] = (kernel.Name, true);
@@ -228,17 +242,7 @@ internal sealed class CpuEngine : IEngine
 
         public Graph Graph { get; }
 
-        public IReadOnlyList<(Tensor Node, string Kernel)> Kernels
-        {
-            get;
-            private init
-            {
-                field = value;
-                if (Environment.GetEnvironmentVariable(NeuralNetworks.Kernels.Show) == "1")
-                    foreach (var (node, kernel) in value)
-                        Console.WriteLine($"HPD-ML: {node.Op} {node} with the {kernel} kernel");
-            }
-        }
+        public IReadOnlyList<(Tensor Node, string Kernel)> Kernels { get; }
 
         /// <summary>Nothing to do: the memory of this engine is freed by .NET, when nothing uses the program any more.</summary>
         public void Dispose() { }
@@ -395,9 +399,15 @@ internal sealed class CpuEngine : IEngine
                 }
                 int[] x = _inputs[i];
                 if (_plans[i] is { } plan)
-                    NeuralNetworks.Kernels.Call(plan, new(
-                        Numbers(values, x, 0, plan), Numbers(values, x, 1, plan), Numbers(values, x, 2, plan), values[i],
-                        new(block, start + (int)_scratch[i], (int)((plan.Sizes.Scratch + 3) / sizeof(float))), _prepared[i]));
+                {
+                    var (scratch, tiles, reads) = _sizes[i];
+                    var call = new KernelCall(
+                        Numbers(values, x, 0, reads), Numbers(values, x, 1, reads), Numbers(values, x, 2, reads), values[i],
+                        new(block, start + (int)_scratch[i], scratch), _prepared[i]);
+                    plan.Setup(call);
+                    Cores.Run(plan, tiles, call);
+                    plan.Finish(call);
+                }
                 else if (_loops[i] is { } loop)
                     loop.Run(values, x, values[i], block, start + (int)_scratch[i]);
                 else
@@ -406,8 +416,8 @@ internal sealed class CpuEngine : IEngine
         }
 
         // A prepared or unneeded input is not handed over.
-        private static KernelValue Numbers(ArraySegment<float>[] values, int[] inputs, int input, IKernelPlan plan)
-            => input < inputs.Length && plan.Reads(input) ? values[inputs[input]] : default(ArraySegment<float>);
+        private static KernelValue Numbers(ArraySegment<float>[] values, int[] inputs, int input, byte reads)
+            => (reads & (1 << input)) != 0 ? values[inputs[input]] : default(ArraySegment<float>);
 
         /// <summary>A loop. Its list goes back and forth between two places: a round reads one and writes the other.</summary>
         private sealed class LoopProgram(Program going, Program body)

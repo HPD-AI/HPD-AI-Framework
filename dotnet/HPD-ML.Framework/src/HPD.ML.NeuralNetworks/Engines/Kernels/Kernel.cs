@@ -66,18 +66,25 @@ internal interface IKernelPlan : IParts
 internal readonly record struct KernelSizes(long Prepared, long Scratch, int Tiles);
 
 /// <summary>An input or the output of a call.</summary>
-/// <param name="Type">The kind of numbers.</param>
 /// <param name="Floats">
 /// The memory, in places of 4 bytes, which is where the built-in engine puts values of every kind. For
 /// <see cref="ElementType.Float32"/> these are the numbers.
 /// </param>
-/// <param name="Scales">The scales of a compact value, if it has any.</param>
-internal readonly record struct KernelValue(ElementType Type, ArraySegment<float> Floats, ReadOnlyMemory<float> Scales = default)
+/// <param name="Compact">What a value of another element type is, or null for a float one.</param>
+internal readonly record struct KernelValue(ArraySegment<float> Floats, CompactNumbers? Compact = null)
 {
+    public ElementType Type => Compact?.Type ?? ElementType.Float32;
+
+    /// <summary>The scales of a compact value, if it has any.</summary>
+    public ReadOnlyMemory<float> Scales => Compact?.Scales ?? default;
+
     public Span<byte> Bytes => MemoryMarshal.AsBytes(Floats.AsSpan());
 
-    public static implicit operator KernelValue(ArraySegment<float> numbers) => new(ElementType.Float32, numbers);
+    public static implicit operator KernelValue(ArraySegment<float> numbers) => new(numbers);
 }
+
+/// <summary>The element type and the scales of a value that is not float, made once when a step is compiled.</summary>
+internal sealed record CompactNumbers(ElementType Type, ReadOnlyMemory<float> Scales);
 
 /// <summary>What one call may touch. The engine has planned all of it.</summary>
 /// <param name="A">The first input, if there is one and the kernel reads it.</param>

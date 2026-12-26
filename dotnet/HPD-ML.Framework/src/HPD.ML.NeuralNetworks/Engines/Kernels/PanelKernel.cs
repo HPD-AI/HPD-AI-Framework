@@ -31,8 +31,7 @@ internal sealed class PanelPlan : IKernelPlan
     private readonly int _parts;
     private readonly int _shared, _own;                      // how much scratch there is for all parts, and for each
     private readonly bool _isSmall, _isPrepared;
-    private readonly long _scratch;
-
+    
     // With few rows, laying it out is as much work as the product itself. And a very long matrix with few columns
     // would take many times its own memory, because a panel always has room for all its columns.
     public static bool IsSmall(Tensor matMul)
@@ -79,11 +78,11 @@ internal sealed class PanelPlan : IKernelPlan
             Op.Conv => (0, (long)_inner * Panels.Width),
             _ => ((long)_rows * _inner, (long)_inner * Panels.Width)
         };
-        _scratch = shared + own * _parts;
+        Sizes = new(_op == Op.MatMul && !_isSmall ? Laid * sizeof(float) : 0, (shared + own * _parts) * sizeof(float), _parts);
         (_shared, _own) = ((int)shared, (int)own);
     }
 
-    public KernelSizes Sizes => new(_op == Op.MatMul && !_isSmall ? Laid * sizeof(float) : 0, _scratch * sizeof(float), _parts);
+    public KernelSizes Sizes { get; }
 
     /// <summary>How many numbers the right matrices take in panels.</summary>
     private long Laid => (long)_matrices * _panels * Panels.Width * _inner;

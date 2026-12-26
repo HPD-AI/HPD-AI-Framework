@@ -106,7 +106,7 @@ internal sealed class NetworkTransform : ITransform, IRequiresColumns
             string.Join(";", inputs.Select(v => string.Join(",", v.Shape))),
             _ => new(() => Compile([.. inputs.Select(v => v.Shape)]))).Value;
         float[][] outputs = [.. program.Graph.Outputs.Select(o => new float[o.Length])];
-        // All weights are frozen, so nothing is held, and threads can share the place for it.
+        // All weights are frozen, so the place for held values stays empty.
         program.Run([.. inputs.Select(v => v.Data)], program.Hold(), outputs);
         return outputs[0];
     }
