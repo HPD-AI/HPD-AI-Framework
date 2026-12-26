@@ -324,6 +324,10 @@ set later and that the network computes with (`HPDNN011`). It cannot see everyth
 another object, or a base class from another project changes its own fields, the loaded model does not have that change. Keep numbers
 that change in a `State`.
 
+A `State` changes only in training. What a layer keeps of what it has read while predicting, such as the text so far, belongs
+in a `Cache`: each `Step` has its own, it starts at 0, `step.ClearCaches()` empties it, and it is not saved. `Cache.Write`
+puts new values into a part of it, at the cost of what is written.
+
 With a loop of your own, save the network with `network.Save(path)`. A file that is there is replaced only when the new one is
 complete.
 
