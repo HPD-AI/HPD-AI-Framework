@@ -130,18 +130,22 @@ internal static partial class PaceCheck
         async Task PaceAsync(Field field)
         {
             Console.WriteLine($"  {field.Name}");
-            var text = string.Concat(Enumerable.Repeat(field.Text, 30)).TrimEnd();
+            var text = string.Concat(Enumerable.Repeat(field.Text, 1 + 6000 / field.Text.Length)).TrimEnd();
             foreach (var (way, times, characters, send) in new (string, int, int, Func<string, Task>)[]
             {
                 ("the backend", 1, 500, async t => { var sent = await input.SendAsync(new TextInput(t), field.Window, InputRouteCatalog.Allowed("headed"), Deadline.After(TimeSpan.FromSeconds(60))); if (sent.Refusal is not null) Console.WriteLine($"    {sent.Refusal} {sent.Hint}"); }),
                 ("each event alone, no pause", 3, 1500, t => { foreach (var e in Events(t)) SendInput(1, [e], InputSize); return Task.CompletedTask; }),
                 ("16 characters at once, no pause", 3, 1500, t => { foreach (var c in Events(t).Chunk(32)) SendInput((uint)c.Length, c, InputSize); return Task.CompletedTask; }),
                 ("all at once", 3, 1500, t => { var all = Events(t).ToArray(); SendInput((uint)all.Length, all, InputSize); return Task.CompletedTask; }),
+                ("each event alone, no pause", 1, 6000, t => { foreach (var e in Events(t)) SendInput(1, [e], InputSize); return Task.CompletedTask; }),
+                ("16 characters at once, no pause", 1, 6000, t => { foreach (var c in Events(t).Chunk(32)) SendInput((uint)c.Length, c, InputSize); return Task.CompletedTask; }),
+                ("all at once", 1, 6000, t => { var all = Events(t).ToArray(); SendInput((uint)all.Length, all, InputSize); return Task.CompletedTask; }),
             })
                 for (var i = 0; i < times; i++)
                 {
                     await field.ClearAsync();
-                    var part = text[..(char.IsHighSurrogate(text[characters - 1]) ? characters - 1 : characters)];
+                    var part = text[..Math.Min(characters, text.Length)];
+                    if (char.IsHighSurrogate(part[^1])) part = part[..^1];
                     var clock = Stopwatch.StartNew();
                     await send(part);
                     var gone = clock.ElapsedMilliseconds;
