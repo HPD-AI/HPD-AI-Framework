@@ -119,7 +119,10 @@ public class SavingTests
         Assert.DoesNotContain("malformed", LoadError(model, Replace(Settings(settings), Settings([]))));
         Says("'hidden.weights' is [3, 9] now, but was saved as [3, 8]", Settings(settings), Settings(new ChurnNet(9).Options()));
         Says("'output.bias' was saved as [1], but with 2 numbers", [.. Text("output.bias"), .. Numbers(1), .. bias], [.. Text("output.bias"), .. Numbers(2), .. bias, .. bias]);
-        Says("was 'hiddex.weights', and now it is 'hidden.weights'", [.. Text("hidden.weights"), .. Numbers(2)], [.. Text("hiddex.weights"), .. Numbers(2)]);
+        // After the name comes the format of the numbers, and then the sizes of the shape.
+        byte[] format = [(byte)ElementType.Float32];
+        Says("was 'hiddex.weights', and now it is 'hidden.weights'", [.. Text("hidden.weights"), .. format, .. Numbers(2)], [.. Text("hiddex.weights"), .. format, .. Numbers(2)]);
+        Says("is saved as Int8 numbers", [.. Text("hidden.weights"), .. format, .. Numbers(2)], [.. Text("hidden.weights"), (byte)ElementType.Int8, .. Numbers(2)]);
 
         // Five classes, of which this network knows four.
         model = ILearner.NeuralNetwork("Kind", () => new PhotoNet(4), 4, Short, features: "Photo").Fit(Made.Photos(5, 1));

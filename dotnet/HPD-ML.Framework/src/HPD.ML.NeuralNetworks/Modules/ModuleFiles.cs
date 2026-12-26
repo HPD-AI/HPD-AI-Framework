@@ -7,7 +7,7 @@ using System.Text;
 /// </summary>
 public static class ModuleFiles
 {
-    private const string Format = "hpd-ml-network-1";
+    private const string Format = "hpd-ml-network-2";
 
     extension(Module network)
     {
@@ -33,6 +33,7 @@ public static class ModuleFiles
                     writer.Write(stored.Data is not null);
                     if (stored.Data is not { } data)
                         continue;
+                    writer.Write((byte)stored.Leaf!.Type);
                     writer.Write(shape.Length);
                     foreach (int size in shape)
                         writer.Write(size);
@@ -80,6 +81,8 @@ public static class ModuleFiles
             if (!reader.ReadBoolean())
                 continue;
 
+            if ((ElementType)reader.ReadByte() is var format && format != ElementType.Float32)
+                throw new InvalidDataException($"'{path}' holds '{name}' as {format} numbers, which this version does not read.");
             var shape = new int[reader.ReadInt32()];
             for (int d = 0; d < shape.Length; d++)
                 shape[d] = reader.ReadInt32();

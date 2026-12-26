@@ -6,7 +6,7 @@ internal static class NeuralNetworkCodecs
 {
     public static void Register(ZipSerializer s)
     {
-        s.Transform<NetworkTransform>("hpd.ml.neural-network", Write, Read);
+        s.Transform<NetworkTransform>("hpd.ml.neural-network-2", Write, Read);
 
         s.Parameters<NetworkParameters>("hpd.ml.neural-network-parameters",
             (p, w) =>
@@ -52,6 +52,7 @@ internal static class NeuralNetworkCodecs
         foreach (var (name, leaf, _) in t.Numbers)
         {
             w.Write(name);
+            w.Write((byte)(leaf?.Type ?? ElementType.Float32));
             w.WriteArray(leaf?.Sizes ?? []);
         }
         w.WriteParameters(t.Parameters);
@@ -84,7 +85,12 @@ internal static class NeuralNetworkCodecs
         var numbers = network.Numbers();
         var saved = new (string Name, int[] Shape)[r.ReadCount(sizeof(int))];
         for (int i = 0; i < saved.Length; i++)
-            saved[i] = (r.ReadString(), r.ReadInt32Array());
+        {
+            string name = r.ReadString();
+            if ((ElementType)r.ReadByte() is var format && format != ElementType.Float32)
+                throw new InvalidDataException($"'{name}' is saved as {format} numbers, which this version does not read.");
+            saved[i] = (name, r.ReadInt32Array());
+        }
         for (int i = 0; i < Math.Max(numbers.Count, saved.Length); i++)
         {
             string now = i < numbers.Count ? $"'{numbers[i].Name}'" : "missing";
