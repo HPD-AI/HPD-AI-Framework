@@ -5,6 +5,7 @@ using System.Numerics.Tensors;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Runtime.Intrinsics;
+using System.Runtime.Intrinsics.Arm;
 using System.Runtime.Intrinsics.X86;
 
 /// <summary>
@@ -238,12 +239,31 @@ internal sealed class TernaryPlan : IKernelPlan
                 EightInSteps(ref u, ref q, _fours, ref o);
             return;
         }
-        int done = 0;
         if (Avx2.IsSupported)
-            for (; done <= count - 4; done += 4)
-                FourNarrow(ref u, ref Unsafe.Add(ref q, done * _fours), _fours, ref Unsafe.Add(ref o, done * Width));
+            Narrow<Wide, Vector256<int>>(ref u, ref q, _fours, ref o, count);
+        else if (Dp.IsSupported)
+            Narrow<Dots, Vector128<int>>(ref u, ref q, _fours, ref o, count);
+        else
+            for (int r = 0; r < count; r++)
+                OnePortable(ref u, ref Unsafe.Add(ref q, r * _fours), _fours, ref Unsafe.Add(ref o, r * Width));
+    }
+
+    /// <summary>
+    /// The rows with vectors of 32 bytes or 16: four rows together, and the rest one by one. The loops do two vectors of
+    /// a block's 64 bytes, so those of 16 bytes go over a block twice.
+    /// </summary>
+    private static void Narrow<TBytes, TVector>(ref byte u, ref int q, int fours, ref int o, int count)
+        where TBytes : IBytes<TVector>
+        where TVector : struct
+    {
+        int columns = 2 * TBytes.Sums; // that two vectors give sums for
+        int done = 0;
+        for (; done <= count - 4; done += 4)
+            for (int c = 0; c < Width; c += columns)
+                FourNarrow<TBytes, TVector>(ref Unsafe.Add(ref u, c * 4), ref Unsafe.Add(ref q, done * fours), fours, ref Unsafe.Add(ref o, done * Width + c));
         for (; done < count; done++)
-            OneNarrow(ref u, ref Unsafe.Add(ref q, done * _fours), _fours, ref Unsafe.Add(ref o, done * Width));
+            for (int c = 0; c < Width; c += columns)
+                OneNarrow<TBytes, TVector>(ref Unsafe.Add(ref u, c * 4), ref Unsafe.Add(ref q, done * fours), fours, ref Unsafe.Add(ref o, done * Width + c));
     }
 
     /// <summary>Whether one instruction adds the products of 64 pairs of bytes to 16 sums.</summary>
@@ -267,12 +287,6 @@ internal sealed class TernaryPlan : IKernelPlan
 #endif
         return sums + Avx512BW.MultiplyAddAdjacent(Avx512BW.MultiplyAddAdjacent(values, row), Vector512.Create((short)1));
     }
-
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static Vector256<int> Add(Vector256<int> sums, Vector256<byte> values, Vector256<sbyte> row)
-        => AvxVnni.IsSupported
-            ? AvxVnni.MultiplyWideningAndAdd(sums, values, row)
-            : sums + Avx2.MultiplyAddAdjacent(Avx2.MultiplyAddAdjacent(values, row), Vector256.Create((short)1));
 
     [MethodImpl(MethodImplOptions.AggressiveOptimization)]
     private static void Eight(ref byte u, ref int q, int fours, ref int o)
@@ -348,37 +362,41 @@ internal sealed class TernaryPlan : IKernelPlan
         a7.StoreUnsafe(ref o, 112);
     }
 
-    /// <summary>Four rows with vectors of 32 bytes.</summary>
+    /// <summary>Four rows, for the columns of two vectors.</summary>
     [MethodImpl(MethodImplOptions.AggressiveOptimization)]
-    private static void FourNarrow(ref byte u, ref int q, int fours, ref int o)
+    private static void FourNarrow<TBytes, TVector>(ref byte u, ref int q, int fours, ref int o)
+        where TBytes : IBytes<TVector>
+        where TVector : struct
     {
-        Vector256<int> a0 = default, a1 = default, a2 = default, a3 = default, b0 = default, b1 = default, b2 = default, b3 = default;
+        TVector a0 = default, a1 = default, a2 = default, a3 = default, b0 = default, b1 = default, b2 = default, b3 = default;
         ref int q1 = ref Unsafe.Add(ref q, fours), q2 = ref Unsafe.Add(ref q1, fours), q3 = ref Unsafe.Add(ref q2, fours);
+        nuint next = (nuint)TBytes.Sums * 4; // bytes of a vector
         for (int k = 0; k < fours; k++)
         {
-            var x = Vector256.LoadUnsafe(ref u, (nuint)k * 64);
-            var y = Vector256.LoadUnsafe(ref u, (nuint)k * 64 + 32);
-            var w = Vector256.Create(Unsafe.Add(ref q, k)).AsSByte();
-            a0 = Add(a0, x, w);
-            b0 = Add(b0, y, w);
-            w = Vector256.Create(Unsafe.Add(ref q1, k)).AsSByte();
-            a1 = Add(a1, x, w);
-            b1 = Add(b1, y, w);
-            w = Vector256.Create(Unsafe.Add(ref q2, k)).AsSByte();
-            a2 = Add(a2, x, w);
-            b2 = Add(b2, y, w);
-            w = Vector256.Create(Unsafe.Add(ref q3, k)).AsSByte();
-            a3 = Add(a3, x, w);
-            b3 = Add(b3, y, w);
+            var x = TBytes.Load(ref u, (nuint)k * 64);
+            var y = TBytes.Load(ref u, (nuint)k * 64 + next);
+            var w = TBytes.All(Unsafe.Add(ref q, k));
+            a0 = TBytes.Add(a0, x, w);
+            b0 = TBytes.Add(b0, y, w);
+            w = TBytes.All(Unsafe.Add(ref q1, k));
+            a1 = TBytes.Add(a1, x, w);
+            b1 = TBytes.Add(b1, y, w);
+            w = TBytes.All(Unsafe.Add(ref q2, k));
+            a2 = TBytes.Add(a2, x, w);
+            b2 = TBytes.Add(b2, y, w);
+            w = TBytes.All(Unsafe.Add(ref q3, k));
+            a3 = TBytes.Add(a3, x, w);
+            b3 = TBytes.Add(b3, y, w);
         }
-        a0.StoreUnsafe(ref o);
-        b0.StoreUnsafe(ref o, 8);
-        a1.StoreUnsafe(ref o, 16);
-        b1.StoreUnsafe(ref o, 24);
-        a2.StoreUnsafe(ref o, 32);
-        b2.StoreUnsafe(ref o, 40);
-        a3.StoreUnsafe(ref o, 48);
-        b3.StoreUnsafe(ref o, 56);
+        int sums = TBytes.Sums;
+        TBytes.Store(a0, ref o, 0);
+        TBytes.Store(b0, ref o, (nuint)sums);
+        TBytes.Store(a1, ref o, 16);
+        TBytes.Store(b1, ref o, (nuint)(16 + sums));
+        TBytes.Store(a2, ref o, 32);
+        TBytes.Store(b2, ref o, (nuint)(32 + sums));
+        TBytes.Store(a3, ref o, 48);
+        TBytes.Store(b3, ref o, (nuint)(48 + sums));
     }
 
     // Several sums at once, because an addition has to wait for the one before it.
@@ -399,34 +417,38 @@ internal sealed class TernaryPlan : IKernelPlan
         (a0 + a1 + (a2 + a3)).StoreUnsafe(ref o);
     }
 
-    /// <summary>One row, with vectors of 32 bytes or 16.</summary>
+    /// <summary>One row, for the columns of two vectors: two steps of the row at a time.</summary>
     [MethodImpl(MethodImplOptions.AggressiveOptimization)]
-    private static void OneNarrow(ref byte u, ref int q, int fours, ref int o)
+    private static void OneNarrow<TBytes, TVector>(ref byte u, ref int q, int fours, ref int o)
+        where TBytes : IBytes<TVector>
+        where TVector : struct
     {
-        if (Avx2.IsSupported)
+        TVector a0 = default, a1 = default, a2 = default, a3 = default;
+        nuint next = (nuint)TBytes.Sums * 4;
+        int k = 0;
+        for (; k <= fours - 2; k += 2)
         {
-            Vector256<int> a0 = default, a1 = default, a2 = default, a3 = default;
-            int k = 0;
-            for (; k <= fours - 2; k += 2)
-            {
-                var x = Vector256.Create(Unsafe.Add(ref q, k)).AsSByte();
-                var y = Vector256.Create(Unsafe.Add(ref q, k + 1)).AsSByte();
-                a0 = Add(a0, Vector256.LoadUnsafe(ref u, (nuint)k * 64), x);
-                a1 = Add(a1, Vector256.LoadUnsafe(ref u, (nuint)k * 64 + 32), x);
-                a2 = Add(a2, Vector256.LoadUnsafe(ref u, (nuint)k * 64 + 64), y);
-                a3 = Add(a3, Vector256.LoadUnsafe(ref u, (nuint)k * 64 + 96), y);
-            }
-            if (k < fours)
-            {
-                var x = Vector256.Create(Unsafe.Add(ref q, k)).AsSByte();
-                a0 = Add(a0, Vector256.LoadUnsafe(ref u, (nuint)k * 64), x);
-                a1 = Add(a1, Vector256.LoadUnsafe(ref u, (nuint)k * 64 + 32), x);
-            }
-            (a0 + a2).StoreUnsafe(ref o);
-            (a1 + a3).StoreUnsafe(ref o, 8);
-            return;
+            var x = TBytes.All(Unsafe.Add(ref q, k));
+            var y = TBytes.All(Unsafe.Add(ref q, k + 1));
+            a0 = TBytes.Add(a0, TBytes.Load(ref u, (nuint)k * 64), x);
+            a1 = TBytes.Add(a1, TBytes.Load(ref u, (nuint)k * 64 + next), x);
+            a2 = TBytes.Add(a2, TBytes.Load(ref u, (nuint)k * 64 + 64), y);
+            a3 = TBytes.Add(a3, TBytes.Load(ref u, (nuint)k * 64 + 64 + next), y);
         }
+        if (k < fours)
+        {
+            var x = TBytes.All(Unsafe.Add(ref q, k));
+            a0 = TBytes.Add(a0, TBytes.Load(ref u, (nuint)k * 64), x);
+            a1 = TBytes.Add(a1, TBytes.Load(ref u, (nuint)k * 64 + next), x);
+        }
+        TBytes.Store(TBytes.Plus(a0, a2), ref o, 0);
+        TBytes.Store(TBytes.Plus(a1, a3), ref o, (nuint)TBytes.Sums);
+    }
 
+    /// <summary>One row on a processor that has neither: what the loops above do, with operations that every one has.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveOptimization)]
+    private static void OnePortable(ref byte u, ref int q, int fours, ref int o)
+    {
         Vector128<int> a = default, b = default, c = default, d = default;
         for (int k = 0; k < fours; k++)
         {
@@ -449,5 +471,57 @@ internal sealed class TernaryPlan : IKernelPlan
             var (third, fourth) = Vector128.Widen(high.AsInt16() * row);
             sums += Vector128.Create(Vector128.Sum(first), Vector128.Sum(second), Vector128.Sum(third), Vector128.Sum(fourth));
         }
+    }
+
+    /// <summary>What the narrow loops need: a vector of sums, one for each column, and 4 bytes for each.</summary>
+    private interface IBytes<TVector>
+    {
+        /// <summary>How many sums a vector holds.</summary>
+        static abstract int Sums { get; }
+        /// <summary>The values of that many columns.</summary>
+        static abstract TVector Load(ref byte start, nuint at);
+        /// <summary>The same 4 bytes of a row in every place.</summary>
+        static abstract TVector All(int four);
+        /// <summary>To each sum, its column's 4 values times the 4 bytes.</summary>
+        static abstract TVector Add(TVector sums, TVector values, TVector row);
+        static abstract TVector Plus(TVector x, TVector y);
+        static abstract void Store(TVector sums, ref int start, nuint at);
+    }
+
+    /// <summary>32 bytes, on x64.</summary>
+    private readonly struct Wide : IBytes<Vector256<int>>
+    {
+        public static int Sums => 8;
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        public static Vector256<int> Load(ref byte start, nuint at) => Vector256.LoadUnsafe(ref start, at).AsInt32();
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        public static Vector256<int> All(int four) => Vector256.Create(four);
+        // Without the one instruction, two products of a value up to 2 are at most 508, so 16 bits cut nothing off.
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        public static Vector256<int> Add(Vector256<int> sums, Vector256<int> values, Vector256<int> row)
+            => AvxVnni.IsSupported
+                ? AvxVnni.MultiplyWideningAndAdd(sums, values.AsByte(), row.AsSByte())
+                : sums + Avx2.MultiplyAddAdjacent(Avx2.MultiplyAddAdjacent(values.AsByte(), row.AsSByte()), Vector256.Create((short)1));
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        public static Vector256<int> Plus(Vector256<int> x, Vector256<int> y) => x + y;
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        public static void Store(Vector256<int> sums, ref int start, nuint at) => sums.StoreUnsafe(ref start, at);
+    }
+
+    /// <summary>16 bytes, on an Arm processor with the dot product of bytes. The values, 0 to 2, are the same signed.</summary>
+    private readonly struct Dots : IBytes<Vector128<int>>
+    {
+        public static int Sums => 4;
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        public static Vector128<int> Load(ref byte start, nuint at) => Vector128.LoadUnsafe(ref start, at).AsInt32();
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        public static Vector128<int> All(int four) => Vector128.Create(four);
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        public static Vector128<int> Add(Vector128<int> sums, Vector128<int> values, Vector128<int> row)
+            => Dp.DotProduct(sums, values.AsSByte(), row.AsSByte());
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        public static Vector128<int> Plus(Vector128<int> x, Vector128<int> y) => x + y;
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        public static void Store(Vector128<int> sums, ref int start, nuint at) => sums.StoreUnsafe(ref start, at);
     }
 }
