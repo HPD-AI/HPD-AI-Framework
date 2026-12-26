@@ -1,0 +1,33 @@
+# Temporary (V-S6, Z0): which browsers and WebDrivers the runners bring. Removed once read.
+name: V-S6 browsers of the runners
+on:
+  push:
+    branches: ['hpd/realtime-media-vs6']
+    paths: ['.github/workflows/vs6-browsers-of-the-runners.yml']
+permissions: {}
+jobs:
+  list:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    steps:
+      - run: |
+          uname -a; which firefox geckodriver safaridriver google-chrome chromedriver || true
+          firefox --version || true
+          geckodriver --version | head -1 || true
+          if [ "$RUNNER_OS" = macOS ]; then
+            ls /Applications | grep -iE "firefox|safari|chrome" || true
+            /Applications/Firefox.app/Contents/MacOS/firefox --version || true
+            defaults read /Applications/Safari.app/Contents/Info CFBundleShortVersionString || true
+            safaridriver --version || true
+            sudo safaridriver --enable && echo enabled
+            safaridriver -p 4999 & sleep 3
+            curl -s -X POST localhost:4999/session -H 'content-type: application/json' -d '{"capabilities":{"alwaysMatch":{"browserName":"safari","webkit:WebRTC":{"DisableInsecureMediaCapture":true,"DisableICECandidateFiltering":true},"webkit:alwaysAllowAutoplay":true}}}'
+          else
+            geckodriver --port 4999 & sleep 3
+            curl -s -X POST localhost:4999/session -H 'content-type: application/json' -d '{"capabilities":{"alwaysMatch":{"browserName":"firefox","moz:firefoxOptions":{"args":["-headless"],"prefs":{"media.navigator.streams.fake":true,"media.navigator.permission.disabled":true}}}}}' | cut -c1-600
+          fi
+        shell: bash
