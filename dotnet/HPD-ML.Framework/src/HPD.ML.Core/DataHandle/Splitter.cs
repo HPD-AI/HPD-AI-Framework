@@ -240,7 +240,7 @@ internal static class Splitter
     }
 
     /// <summary>For each row the number of its value, counted in the order in which the values first appear.</summary>
-    private sealed record Grouping(string Column, int[] OfRow, IReadOnlyList<object> Values)
+    internal sealed record Grouping(string Column, int[] OfRow, IReadOnlyList<object> Values)
     {
         public int Count => Values.Count;
 
@@ -253,7 +253,7 @@ internal static class Splitter
         }
     }
 
-    private static Grouping Groups(IDataHandle rows, int count, string column)
+    internal static Grouping Groups(IDataHandle rows, int count, string column)
     {
         var values = Values(rows, count, column);
         var numbers = new Dictionary<object, int>();

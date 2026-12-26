@@ -6,7 +6,7 @@ using HPD.ML.Core;
 /// <summary>
 /// Computes ranking metrics: NDCG and DCG at various K values.
 /// </summary>
-public sealed class RankingMetricsTransform : ITransform
+public sealed class RankingMetricsTransform : ITransform, IRedrawable
 {
     private readonly string _labelColumn;
     private readonly string _scoreColumn;
@@ -25,6 +25,8 @@ public sealed class RankingMetricsTransform : ITransform
         _truncationLevels = truncationLevels ?? [1, 3, 5, 10];
     }
 
+    string IRedrawable.GroupColumn => _groupColumn;
+
     public TransformProperties Properties => new() { PreservesRowCount = false };
 
     public ISchema GetOutputSchema(ISchema inputSchema)
@@ -38,10 +40,13 @@ public sealed class RankingMetricsTransform : ITransform
         return builder.Build();
     }
 
-    public IDataHandle Apply(IDataHandle input)
+    /// <summary>The rows of each search, in the order in which the searches first appear, and the first row of each.</summary>
+    private (List<(double Label, double Score)> Rows, int First)[] Read(IDataHandle input)
     {
         var groups = new Dictionary<object, List<(double Label, double Score)>>();
 
+        var first = new List<int>();
+        int row = 0;
         using var cursor = input.GetCursor([_labelColumn, _scoreColumn, _groupColumn]);
         while (cursor.MoveNext())
         {
@@ -50,32 +55,69 @@ public sealed class RankingMetricsTransform : ITransform
             var label = cursor.Current.GetValue<double>(_labelColumn);
             var score = cursor.Current.GetValue<double>(_scoreColumn);
 
-            if (!groups.ContainsKey(group)) groups[group] = [];
+            if (!groups.ContainsKey(group))
+            {
+                groups[group] = [];
+                first.Add(row);
+            }
             groups[group].Add((label, score));
+            row++;
         }
+
+        return [.. groups.Values.Zip(first)];
+    }
+
+    public IDataHandle Apply(IDataHandle input)
+    {
+        var groups = Read(input);
 
         var columnData = new List<(string Name, Array Values)>();
         foreach (var k in _truncationLevels)
         {
             double avgDcg = 0, avgNdcg = 0;
-            foreach (var group in groups.Values)
+            foreach (var (group, _) in groups)
             {
-                var ranked = group.OrderByDescending(x => x.Score).Take(k).ToList();
-                var ideal = group.OrderByDescending(x => x.Label).Take(k).ToList();
-
-                double dcg = ComputeDcg(ranked.Select(x => x.Label));
-                double idealDcg = ComputeDcg(ideal.Select(x => x.Label));
-                double ndcg = idealDcg > 0 ? dcg / idealDcg : 0;
-
+                var (dcg, ndcg) = Gain(group, k);
                 avgDcg += dcg;
                 avgNdcg += ndcg;
             }
-            int numGroups = groups.Count;
+            int numGroups = groups.Length;
             columnData.Add(($"NDCG@{k}", new double[] { numGroups > 0 ? avgNdcg / numGroups : 0 }));
             columnData.Add(($"DCG@{k}", new double[] { numGroups > 0 ? avgDcg / numGroups : 0 }));
         }
 
         return InMemoryDataHandle.FromColumns(columnData.ToArray());
+    }
+
+    private static (double Dcg, double Ndcg) Gain(List<(double Label, double Score)> group, int k)
+    {
+        double dcg = ComputeDcg(group.OrderByDescending(x => x.Score).Take(k).Select(x => x.Label));
+        double ideal = ComputeDcg(group.OrderByDescending(x => x.Label).Take(k).Select(x => x.Label));
+        return (dcg, ideal > 0 ? dcg / ideal : 0);
+    }
+
+    // A search is worth the same whichever others are drawn, so it is measured once. A search drawn twice counts
+    // twice. (The transform, given its rows twice, would take them for one longer search.)
+    RedrawnMetric IRedrawable.Prepare(IDataHandle predictions, string metric)
+    {
+        int at = metric.IndexOf('@');
+        bool normalized = metric.StartsWith('N');
+        int k = int.Parse(metric.AsSpan(at + 1), System.Globalization.CultureInfo.InvariantCulture);
+        var groups = Read(predictions);
+        var first = Array.ConvertAll(groups, group => group.First);
+        var gains = Array.ConvertAll(groups, group => normalized ? Gain(group.Rows, k).Ndcg : Gain(group.Rows, k).Dcg);
+
+        return new RedrawnBy(groups.Sum(group => group.Rows.Count), counts =>
+        {
+            long n = 0;
+            double sum = 0;
+            for (int g = 0; g < gains.Length; g++)
+            {
+                n += counts[first[g]];
+                sum += counts[first[g]] * gains[g];
+            }
+            return sum / n;
+        });
     }
 
     internal static double ComputeDcg(IEnumerable<double> relevances)
