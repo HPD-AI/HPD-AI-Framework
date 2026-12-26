@@ -766,6 +766,12 @@ act:
     press_roles: [menubutton]   # its menu is what a press opens; any other element gets a right click
     menu_depth: 30   # a menu that opened inside the window, not as one of its own: how deep under it its items sit (GTK 4: 13)
     note: "GTK 4 has no menu action at all; its menus are part of the window's own tree (O224)."
+  scroll_instead:   # scroll on an element whose app has no scrolling for it
+    holders: [document, scrollarea, listbox, list, table, grid, tree]   # any other element: the nearest of these around it is scrolled, and the result says so
+    never_over: [spinbutton, slider, combobox, tablist]   # what the wheel changes instead of scrolling: not sent where one of these is
+    notch_px: 100   # a page is this many notches of the wheel for the part that shows. No app measured moves further for one, so nothing is passed over
+    settle_ms: 500   # how long something in it may take to move
+    note: "The wheel is the last way, over the element. Proven by what the holder holds: it moved, or is other. When nothing moved and all of it is in view, the result says that: LibreOffice's colour list shows its 120 colours at once, and a model that saw it cut short asked for more of it (3b27600c, O235). LibreOffice Writer: a paragraph has no scrolling, its document has."
   text_keys:   # the caret or a selection in a text whose app refuses both through accessibility and does say where they are
     max_keys: 1000   # arrows it may take to get there
     rules:

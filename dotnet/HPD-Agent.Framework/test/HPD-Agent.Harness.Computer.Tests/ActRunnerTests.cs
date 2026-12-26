@@ -177,6 +177,63 @@ public sealed class ActRunnerTests
         desk.Performed.Contains("n8:press").Should().Be(!clicked);
     }
 
+    /// <summary>A list as high as 100 with an entry in it, whose app has no scrolling.</summary>
+    private static async Task<(Desk Desk, ActHost Host)> ListAsync(Role holder, Role entry, int top = 20)
+    {
+        var (desk, start) = await StartAsync(d => d.Nodes.AddRange(
+        [
+            ActRunnerTests.Desk.Node(4, 0, 1, holder, "Colours") with { Bounds = Evidence<Rect>.Known(new Rect(10, 10, 200, 100)) },
+            ActRunnerTests.Desk.Node(5, 4, 2, entry, "Blue") with { Bounds = Evidence<Rect>.Known(new Rect(10, top, 200, 90)) },
+        ]));
+        desk.Refuses.Add("n5:scroll");
+        desk.Refuses.Add("n6:scroll");
+        return (desk, start with { Capture = new Ledgered { Image = new Rect(0, 0, 400, 200) } });
+    }
+
+    [Fact]
+    public async Task What_does_not_scroll_by_itself_is_scrolled_by_what_holds_it()
+    {
+        var (desk, host) = await ListAsync(Role.Document, Role.Paragraph);
+        desk.Refuses.Remove("n5:scroll");
+        var r = await Run(host, null, "w1", new ActScroll { Target = "e6", Direction = "down", Amount = 2 });
+        r.Ok.Should().BeTrue(r.Steps[0].Error?.Message);
+        desk.Performed.Count(p => p == "n5:scroll").Should().Be(2);
+        r.Steps[0].Warning.Should().Contain("e5, which it is in, was scrolled");
+        desk.Sent.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Where_the_app_has_no_scrolling_the_wheel_is_turned_and_what_moved_proves_it()
+    {
+        var (desk, host) = await ListAsync(Role.ListBox, Role.Option, top: 60);
+        ScrollInput? sent = null;
+        desk.OnWheel = w => { sent = w; lock (desk.Nodes) desk.Nodes[5] = desk.Nodes[5] with { Bounds = Evidence<Rect>.Known(new Rect(10, 20, 200, 90)) }; };
+        var r = await Run(host, null, "w1", new ActScroll { Target = "e5", Direction = "down", Amount = 3 });
+        r.Steps[0].Effect.Should().Be("confirmed", r.Steps[0].Error?.Message);
+        (sent!.NotchesX, sent.NotchesY).Should().Be((0, 3), "a notch for each 100 px that show, and three pages");
+    }
+
+    [Theory]
+    [InlineData(20, "are on the screen already")]
+    [InlineData(60, "as far up as it goes")]
+    public async Task A_wheel_that_moves_nothing_says_whether_everything_shows(int top, string says)
+    {
+        var (_, host) = await ListAsync(Role.ListBox, Role.Option, top);
+        var r = await Run(host, null, "w1", new ActScroll { Target = "e5", Direction = "up" });
+        r.Steps[0].Effect.Should().Be("suspected_noop");
+        System.Text.Json.JsonSerializer.Serialize(r.Steps[0]).Should().Contain(says);
+    }
+
+    [Fact]
+    public async Task The_wheel_is_not_turned_over_what_it_would_change()
+    {
+        var (desk, host) = await ListAsync(Role.ScrollArea, Role.SpinButton);
+        var r = await Run(host, null, "w1", new ActScroll { Target = "e5", Direction = "down" });
+        r.Ok.Should().BeFalse();
+        r.Steps[0].Error!.Message.Should().Contain("would change e6");
+        desk.Sent.Should().NotContain(s => s.StartsWith("ScrollInput", StringComparison.Ordinal));
+    }
+
     [Fact]
     public async Task An_app_that_learns_where_it_is_from_the_pointer_is_clicked_where_it_really_is()
     {
@@ -1517,6 +1574,7 @@ public sealed class ActRunnerTests
         public ScreenPoint? Hovered;
         public Func<string, string>? Transform;
         public Action? OnPerform, OnClick, OnHover;
+        public Action<ScrollInput>? OnWheel;
         public Func<bool>? OnList;
         public bool SignalOnPerform;
         public string App = "Editor", MainTitle = "Report - Editor";
@@ -1698,6 +1756,7 @@ public sealed class ActRunnerTests
                         Hovered = hover.Point;
                         OnHover?.Invoke();
                     }
+                    else if (request is ScrollInput wheel) OnWheel?.Invoke(wheel);
                     break;
                 case KeyChordInput k when Pen is { } pen && pen.Moves(k, Values[k.Field!.NativeId]):
                     Sent.Add($"{(k.Modifiers.Count > 0 ? "shift+" : "")}{KeyInfo.Token(k.Key)}x{k.Taps}");

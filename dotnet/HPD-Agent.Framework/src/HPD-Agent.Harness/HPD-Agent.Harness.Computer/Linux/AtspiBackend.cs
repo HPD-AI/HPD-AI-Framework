@@ -647,7 +647,12 @@ public sealed partial class AtspiBackend : IAccessibilityBackend, IAccessibility
             var (delivered, how) = attempt.Value;
             var stepRoute = $"{route}:{step.Target}.{how}";
             // The app answered that it has no such call (GTK4 lists focus on elements it does not implement it for): nothing ran.
-            if (delivered.IsAbsent && delivered.Reason != "gone") { declined ??= $"{how}: {delivered.Reason}"; continue; }
+            // Qt says "no such object" for that too, of an element that is there: it is gone only when it no longer answers a read either.
+            if (delivered.IsAbsent && (delivered.Reason != "gone" || (await AtspiNodeFacts.ReadAsync(_places, el.Facts.Bus, el.Facts.Path, el.Facts.ParentRole, deadline, cancellationToken).ConfigureAwait(false)).NativeRole is not null))
+            {
+                declined ??= $"{how}: {(delivered.Reason == "gone" ? "no such call" : delivered.Reason)}";
+                continue;
+            }
             if (!delivered.IsKnown)
                 return Outcome.Uncertain(stepRoute, delivered.Reason);
             if (!delivered.Value && step.Owner is not null) continue; // the owner declined: nothing changed, the next rung may do it

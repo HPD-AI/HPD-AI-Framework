@@ -108,6 +108,13 @@ internal sealed partial class Generator
         b.Append("    public static readonly Role[] ShowMenuPressRoles = ").Append(Roles("show_menu_instead", "press_roles")).AppendLine(";");
         b.AppendLine("    /// <summary>How deep under a menu that opened inside its window the items sit.</summary>");
         b.Append("    public const int ShownMenuDepth = ").Append(Int(act.Map("show_menu_instead")!, "menu_depth")).AppendLine(";");
+        var wheel = act.Map("scroll_instead")!;
+        b.AppendLine("    /// <summary>What scrolls: any other element is scrolled by the nearest of these around it.</summary>");
+        b.Append("    public static readonly Role[] ScrollHolderRoles = ").Append(Roles("scroll_instead", "holders")).AppendLine(";");
+        b.AppendLine("    /// <summary>What the wheel changes instead of scrolling.</summary>");
+        b.Append("    public static readonly Role[] NeverWheelRoles = ").Append(Roles("scroll_instead", "never_over")).AppendLine(";");
+        b.Append("    public const int WheelNotchPx = ").Append(Int(wheel, "notch_px")).AppendLine(";");
+        b.Append("    public const int WheelSettleMs = ").Append(Int(wheel, "settle_ms")).AppendLine(";");
         b.AppendLine("    /// <summary>The arrow keys it may take to put a caret or a selection in its place.</summary>");
         b.Append("    public const int TextKeysMax = ").Append(Int(act.Map("text_keys")!, "max_keys")).AppendLine(";");
         b.AppendLine("    /// <summary>What is pressed when it is to be confirmed; anything else is given enter.</summary>");

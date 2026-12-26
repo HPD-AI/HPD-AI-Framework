@@ -855,12 +855,8 @@ internal static class ActRunner
                 outcome = dated;
             else if (step is ActScroll scroll)
             {
-                outcome = null!;
-                for (var n = 0; n < scroll.Amount; n++)
-                {
-                    outcome = await host.A11y.PerformAsync(live!, new AccessibleActionRequest(action, scroll.Direction), deadline, CancellationToken.None).ConfigureAwait(false);
-                    if (outcome.Effect is not (ActionEffect.Confirmed or ActionEffect.Unverifiable)) break;
-                }
+                outcome = await ScrollAsync(live!, scroll).ConfigureAwait(false);
+                if (outcome.Refusal == RefusalCode.ActionUnsupported) return await ScrollOtherwiseAsync(live!, id!, scroll, outcome, ct).ConfigureAwait(false);
             }
             else
             {
@@ -928,6 +924,84 @@ internal static class ActRunner
             var proof = ActionReadback.For(action)?.Proof ?? ReadbackProof.StateFlips;
             return new(outcome, proof, _refs.Element(id!), id!.Window);
         }
+
+        private async Task<Outcome> ScrollAsync(LiveElement live, ActScroll scroll)
+        {
+            Outcome outcome = null!;
+            for (var n = 0; n < scroll.Amount; n++)
+            {
+                outcome = await host.A11y.PerformAsync(live, new AccessibleActionRequest(AccessibleAction.Scroll, scroll.Direction), deadline, CancellationToken.None).ConfigureAwait(false);
+                if (outcome.Effect is not (ActionEffect.Confirmed or ActionEffect.Unverifiable)) break;
+            }
+            return outcome;
+        }
+
+        /// <summary>
+        /// Scrolls what holds an element, or turns the wheel over it, where its app has no scrolling for it
+        /// (physical-vocabulary.yaml <c>act.scroll_instead</c>).
+        /// </summary>
+        private async Task<StepRun> ScrollOtherwiseAsync(LiveElement live, ElementIdentity id, ActScroll scroll, Outcome refused, CancellationToken ct)
+        {
+            StepRun Ran(Outcome o, string? note = null) => new(o, ReadbackProof.ScrollPositionChanges, _refs.Element(id), id.Window) { Note = note };
+            async Task<IReadOnlyList<ObservedNode>> ReadAsync() => (await host.A11y.ReadTreeAsync(id.Window, new TreeQuery(), deadline, CancellationToken.None).ConfigureAwait(false)).Nodes;
+
+            var nodes = await ReadAsync().ConfigureAwait(false);
+            var at = Enumerable.Range(0, nodes.Count).FirstOrDefault(i => nodes[i].Identity.Key == id.Key, -1);
+            int? around = at;
+            while (around is { } k && k >= 0 && !ActRules.ScrollHolderRoles.Contains(nodes[k].Role.Role)) around = nodes[k].Parent;
+            if (around is not (>= 0 and var held)) return Ran(refused);
+            var holder = nodes[held];
+            if (held != at && await host.A11y.ResolveAsync(holder.Identity, deadline, ct).ConfigureAwait(false) is { IsKnown: true } found
+                && await ScrollAsync(found.Value!, scroll).ConfigureAwait(false) is { Refusal: not RefusalCode.ActionUnsupported } scrolled)
+                return Ran(scrolled, $"It does not scroll by itself: {_refs.Element(holder.Identity)}, which it is in, was scrolled.");
+
+            if (host.Input is null || host.Capture is null || !holder.Bounds.IsKnown) return Ran(refused);
+            var shown = await ShownAsync(id).ConfigureAwait(false);
+            if (shown.Point is not var (x, y)) return Ran(refused with { Hint = $"{_refs.Element(id)} {shown.Why}." });
+            if (nodes.FirstOrDefault(n => ActRules.NeverWheelRoles.Contains(n.Role.Role) && Shown(n) && Holds(n.Bounds.Value, x, y)) is { } changes)
+                return Ran(refused with { Hint = $"The wheel would change {_refs.Element(changes.Identity)}, which is in the middle of it." });
+            var (point, nowhere, _) = await PointAsync(live, null, Spot.Middle, ct).ConfigureAwait(false);
+            if (point is null) return Ran(nowhere!);
+
+            var across = scroll.Direction is "left" or "right";
+            var view = holder.Bounds.Value;
+            var page = Math.Max(1, (int)Math.Round((across ? view.Width : view.Height) / ActRules.WheelNotchPx));
+            var notches = Math.Min(PointerPlan.MaxNotches, page * scroll.Amount) * (scroll.Direction is "down" or "right" ? 1 : -1);
+            var before = Places(nodes, held);
+            var sent = await host.Input.SendAsync(new ScrollInput(point, across ? notches : 0, across ? 0 : notches), id.Window, host.Settings.Allowed, deadline, CancellationToken.None).ConfigureAwait(false);
+            if (sent.Delivery == Delivery.NotDelivered || before.Count == 0) return Ran(sent);
+
+            var settle = Stopwatch.StartNew();
+            for (var tries = 0; !deadline.Expired; tries++)
+            {
+                await Task.Delay(Readback.Pause(tries), CancellationToken.None).ConfigureAwait(false);
+                nodes = await ReadAsync().ConfigureAwait(false);
+                held = Enumerable.Range(0, nodes.Count).FirstOrDefault(i => nodes[i].Identity.Key == holder.Identity.Key, -1);
+                if (held < 0) return Ran(sent);
+                var now = Places(nodes, held);
+                if (now.Count != before.Count || now.Any(p => !before.TryGetValue(p.Key, out var was) || was != p.Value))
+                    return Ran(sent with { Delivery = Delivery.DeliveredVerified, Effect = ActionEffect.Confirmed, Evidence = [new("scroll_readback", "what it holds moved")], Hint = null });
+                if (settle.ElapsedMilliseconds >= ActRules.WheelSettleMs) break;
+            }
+            bool In(Rect b, Rect of) => b.X >= of.X && b.Y >= of.Y && b.X + b.Width <= of.X + of.Width && b.Y + b.Height <= of.Y + of.Height;
+            var all = nodes[0].Bounds.IsKnown && In(view, nodes[0].Bounds.Value) && before.Values.All(b => In(b, view));
+            return Ran(sent with
+            {
+                Effect = ActionEffect.SuspectedNoop,
+                Hint = all ? $"Nothing moved: all {before.Count} elements it lists are on the screen already. Take the one you want by its ref or name." : $"Nothing in it moved: it may be as far {scroll.Direction} as it goes.",
+            });
+        }
+
+        /// <summary>Where the elements right under one are.</summary>
+        private static Dictionary<string, Rect> Places(IReadOnlyList<ObservedNode> nodes, int held)
+        {
+            Dictionary<string, Rect> places = [];
+            foreach (var n in nodes)
+                if (n.Parent == held && n.Bounds is { IsKnown: true, Value: { Width: > 0, Height: > 0 } b }) places[n.Identity.Key] = b;
+            return places;
+        }
+
+        private static bool Holds(Rect b, double x, double y) => x >= b.X && x < b.X + b.Width && y >= b.Y && y < b.Y + b.Height;
 
         private async Task<Outcome> SelectItselfAsync(LiveElement live, ElementIdentity id, CancellationToken ct)
         {

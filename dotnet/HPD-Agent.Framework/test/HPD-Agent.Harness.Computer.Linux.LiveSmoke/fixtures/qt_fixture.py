@@ -56,6 +56,7 @@ rows.addWidget(tabs)
 entries = W.QListWidget(accessibleName="Log")
 entries.addItems([f"Entry {i}" for i in range(1, 61)])
 entries.setFixedHeight(120)
+entries.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)  # only the wheel moves it
 entries.verticalScrollBar().valueChanged.connect(lambda v: say(f"log at {v}"))
 rows.addWidget(entries)
 table = W.QTableWidget(8, 2, accessibleName="Orders")

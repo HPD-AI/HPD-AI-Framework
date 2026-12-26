@@ -30,6 +30,8 @@ internal static class QtCheck
             await app.UseAsync("selecting another row instead", "rows 7", new ActSelect { Find = AppCheck.Find("cell", "Order 7") });
             await app.MoveAsync("scrolling an area down", "terms at ", new ActScroll { Find = new ActQuery { Name = "Terms" }, Direction = "down" });
             await app.UseAsync("scrolling an area back up", "terms at 0", new ActScroll { Find = new ActQuery { Name = "Terms" }, Direction = "up", Amount = 5 });
+            await app.MoveAsync("scrolling a list that has no scroll bar", "log at ", new ActScroll { Find = new ActQuery { Name = "Log" }, Direction = "down" });
+            await app.UseAsync("scrolling it back up by one of its entries", "log at 0", new ActScroll { Find = new ActQuery { Name = "Entry 9" }, Direction = "up", Amount = 9 });
             await app.UseAsync("running a menu item", "opened", new ActMenu { Path = ["File", "Open"] });
             await app.UseAsync("running an item two menus deep", "opened Report.txt", new ActMenu { Path = ["File", "Recent", "Report.txt"] });
             // All of it at full speed: capitals, signs, and characters that are lent a key, which the app may look up long after it was pressed.
