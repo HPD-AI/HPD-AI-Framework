@@ -39,7 +39,7 @@ public sealed class WebRtcCallVideoNegotiationTests
         await peer.ConnectedAsync();
         Assert.Equal(CallMediaKinds.Audio, call.Media);
         Assert.False(call.Video.State.CanSend);
-        Assert.True(call.Video.State.IsSendPaused);
+        Assert.NotEqual(VideoPause.None, call.Video.State.SendPause);
 
         // A picture written before there is a section for it is kept and sent when there is one.
         Assert.True(call.Video.Outbound.TryWrite(WebRtcCallVideoTests.Picture(5)));
@@ -115,6 +115,9 @@ public sealed class WebRtcCallVideoNegotiationTests
         await peer.ConnectedAsync();
         BrowserPeer.Received seen = peer.ReceiveVideo(camera);
         VideoPipeline sending = peer.SendVideo(camera);
+
+        // The video is read, or nothing of it would be decoded; then nobody reads for a while, and what arrives waits.
+        await WebRtcCallVideoTests.ReadOnceAsync(call.Video);
         await SendUntilAsync(
             () => seen.Marks.Contains((byte)1) && call.Video.Statistics.Inbound.Frames >= 5,
             (sending.OutboundVideo!, 2), (call.Video.Outbound, 1));
@@ -123,7 +126,7 @@ public sealed class WebRtcCallVideoNegotiationTests
         camera.Direction = SdpMediaDirection.RecvOnly;
         await peer.OfferAsync();
         Assert.False(call.Video.State.CanReceive);
-        Assert.False(call.Video.State.IsReceivePaused);
+        Assert.Equal(VideoPause.Off, call.Video.State.ReceivePause);
         Assert.True(call.Video.State.CanSend);
         await using var pictures = new WebRtcCallVideoTests.Pictures(call.Video);
 
@@ -139,7 +142,7 @@ public sealed class WebRtcCallVideoNegotiationTests
         camera.Direction = SdpMediaDirection.SendOnly;
         await peer.OfferAsync();
         Assert.False(call.Video.State.CanSend);
-        Assert.True(call.Video.State.IsSendPaused);
+        Assert.NotEqual(VideoPause.None, call.Video.State.SendPause);
         Assert.True(call.Video.State.CanReceive);
         await UntilAsync(() => call.Video.Statistics.Outbound.Encodings[0].Active == false);
         Assert.True(call.Video.Outbound.TryWrite(WebRtcCallVideoTests.Picture(8)));
@@ -269,7 +272,7 @@ public sealed class WebRtcCallVideoNegotiationTests
         Assert.NotEqual(CallState.Connected, call.State);
         Assert.Equal(CallMediaKinds.Audio | CallMediaKinds.Video, call.Media);
         Assert.True(call.Video.State.CanReceive);
-        Assert.True(call.Video.State.IsSendPaused);
+        Assert.NotEqual(VideoPause.None, call.Video.State.SendPause);
         Assert.Equal(0, codecs.DecodersMade);
         call.Video.Outbound.TryWrite(WebRtcCallVideoTests.Picture(7));
 

@@ -13,6 +13,9 @@ public sealed class CallVideoTests
 
     private static readonly CallVideoState Both = new() { CanReceive = true, CanSend = true };
 
+    // What a video shows while nothing runs.
+    private static readonly CallVideoState Idle = new() { ReceivePause = VideoPause.Off, SendPause = VideoPause.Off };
+
     [Fact]
     public async Task Unsupported_HasEnded_RefusesWrites_AndItsStatesEndAtOnce()
     {
@@ -22,8 +25,8 @@ public sealed class CallVideoTests
         foreach (CallVideo video in new[] { call.Video, call.Screen })
         {
             Assert.False(video.IsSupported);
-            Assert.Equal(new CallVideoState { IsSendPaused = true }, video.State);
-            Assert.Equal([new CallVideoState { IsSendPaused = true }], await ReadStatesAsync(video).WaitAsync(Wait.Timeout));
+            Assert.Equal(Idle, video.State);
+            Assert.Equal([Idle], await ReadStatesAsync(video).WaitAsync(Wait.Timeout));
             Assert.Null(await video.Inbound.ReadAsync());
             Assert.Empty(await ReadFramesAsync(video).WaitAsync(Wait.Timeout));
             video.RequestKeyFrame();
@@ -58,20 +61,24 @@ public sealed class CallVideoTests
     {
         var call = new TestCall("states");
         CallVideoRoute route = call.SupportCamera();
-        var off = new CallVideoState { IsSendPaused = true };
-        Assert.Equal(off, call.Video.State);
+        Assert.Equal(Idle, call.Video.State);
         Task<List<CallVideoState>> first = ReadStatesAsync(call.Video);
+        var unread = Both with { ReceivePause = VideoPause.NotRead };
 
-        route.SetState(Both);
-        route.SetState(Both);
+        route.SetDirections(true, true);
+        route.SetDirections(true, true);
         Task<List<CallVideoState>> second = ReadStatesAsync(call.Video);
-        route.SetState(Both with { IsSendPaused = true, IsReceivePaused = true });
-        route.SetState(new CallVideoState { IsReceivePaused = true });
+        await call.Video.ReadOnceAsync();
+        route.SetSendPaused(VideoPause.Bandwidth, true);
+        route.SetReceivePaused(VideoPause.Bandwidth, true);
+        route.SetDirections(false, false);
         await call.HangUpAsync();
 
-        var paused = Both with { IsSendPaused = true, IsReceivePaused = true };
-        Assert.Equal([off, Both, paused, off], await first.WaitAsync(Wait.Timeout));
-        Assert.Equal([Both, paused, off], await second.WaitAsync(Wait.Timeout));
+        var running = Both;
+        var sendHeld = Both with { SendPause = VideoPause.Bandwidth };
+        var held = sendHeld with { ReceivePause = VideoPause.Bandwidth };
+        Assert.Equal([Idle, unread, running, sendHeld, held, Idle], await first.WaitAsync(Wait.Timeout));
+        Assert.Equal([unread, running, sendHeld, held, Idle], await second.WaitAsync(Wait.Timeout));
     }
 
     [Fact]
@@ -97,7 +104,8 @@ public sealed class CallVideoTests
         var call = new TestCall("receive");
         CallVideoRoute route = call.SupportCamera();
         Assert.False(Deliver(route, leases, 1));
-        route.SetState(new CallVideoState { CanReceive = true });
+        route.SetDirections(true, false);
+        await call.Video.ReadOnceAsync();
 
         Assert.True(Deliver(route, leases, 2));
         OwnedVideoFrame frame = (await call.Video.Inbound.ReadAsync())!.Value;
@@ -117,11 +125,12 @@ public sealed class CallVideoTests
         var leases = new Leases();
         var call = new TestCall("off");
         CallVideoRoute route = call.SupportCamera();
-        route.SetState(Both);
+        route.SetDirections(true, true);
+        await call.Video.ReadOnceAsync();
         Assert.True(Deliver(route, leases, 1));
         Assert.True(Deliver(route, leases, 2));
 
-        route.SetState(Both with { CanReceive = false });
+        route.SetDirections(false, true);
         Assert.Equal(2, leases.Returned);
         Assert.False(Deliver(route, leases, 3));
         await using IAsyncEnumerator<OwnedVideoFrame> reader = call.Video.ReadAsync().GetAsyncEnumerator();
@@ -129,9 +138,9 @@ public sealed class CallVideoTests
         Assert.False(waiting.IsCompleted);
 
         // Off again while it waits, and on: still the same reader.
-        route.SetState(Both);
-        route.SetState(Both with { CanReceive = false });
-        route.SetState(Both);
+        route.SetDirections(true, true);
+        route.SetDirections(false, true);
+        route.SetDirections(true, true);
         Assert.False(waiting.IsCompleted);
         Assert.True(Deliver(route, leases, 4));
         Assert.True(await waiting.AsTask().WaitAsync(Wait.Timeout));
@@ -154,10 +163,11 @@ public sealed class CallVideoTests
         var leases = new Leases();
         var call = new TestCall("paused");
         CallVideoRoute route = call.SupportCamera();
-        route.SetState(Both);
+        route.SetDirections(true, true);
+        await call.Video.ReadOnceAsync();
         Assert.True(Deliver(route, leases, 1));
 
-        route.SetState(Both with { IsReceivePaused = true });
+        route.SetReceivePaused(VideoPause.Bandwidth, true);
 
         Assert.Equal(0, leases.Returned);
         OwnedVideoFrame frame = (await call.Video.Inbound.ReadAsync())!.Value;
@@ -173,7 +183,8 @@ public sealed class CallVideoTests
         var leases = new Leases();
         var call = new TestCall("one");
         CallVideoRoute route = call.SupportCamera();
-        route.SetState(Both);
+        route.SetDirections(true, true);
+        await call.Video.ReadOnceAsync();
         Assert.True(Deliver(route, leases, 1));
         IAsyncEnumerator<OwnedVideoFrame> reader = call.Video.ReadAsync().GetAsyncEnumerator();
         Assert.True(await reader.MoveNextAsync());
@@ -201,7 +212,8 @@ public sealed class CallVideoTests
         var leases = new Leases();
         var call = new TestCall("half");
         CallVideoRoute route = call.SupportCamera();
-        route.SetState(Both);
+        route.SetDirections(true, true);
+        await call.Video.ReadOnceAsync();
         Assert.True(Deliver(route, leases, 1));
         Assert.True(Deliver(route, leases, 2));
         Assert.True(Deliver(route, leases, 3));
@@ -226,15 +238,16 @@ public sealed class CallVideoTests
         var leases = new Leases();
         var call = new TestCall("slow");
         CallVideoRoute route = call.SupportCamera(capacity: 2);
-        route.SetState(Both);
+        route.SetDirections(true, true);
+        await call.Video.ReadOnceAsync();
         for (byte i = 1; i <= 5; i++)
         {
             Assert.True(Deliver(route, leases, i));
         }
 
         Assert.Equal(3, call.Video.Statistics.Inbound.DroppedFrames);
-        route.SetState(Both with { CanReceive = false });
-        route.SetState(Both);
+        route.SetDirections(false, true);
+        route.SetDirections(true, true);
         Assert.Equal(3, call.Video.Statistics.Inbound.DroppedFrames);
         await call.HangUpAsync();
         leases.AssertAllReturned();
@@ -245,7 +258,7 @@ public sealed class CallVideoTests
     {
         var call = new TestCall("ended");
         CallVideoRoute route = call.SupportCamera();
-        route.SetState(Both);
+        route.SetDirections(true, true);
         using var cancel = new CancellationTokenSource();
         Task<List<byte>> reading = ReadFramesAsync(call.Video, cancel.Token);
 
@@ -283,12 +296,12 @@ public sealed class CallVideoTests
         Assert.Equal(1, leases.Returned);
         Assert.Empty(sink.Log);
 
-        route.SetState(Both);
+        route.SetDirections(true, true);
         Assert.Equal(["key", "2"], sink.Log);
         Assert.True(call.Video.Outbound.TryWrite(leases.Frame(3)));
         Assert.Equal(["key", "2", "3"], sink.Log);
 
-        route.SetState(Both with { CanSend = false });
+        route.SetDirections(true, false);
         Assert.True(call.Video.Outbound.TryWrite(leases.Frame(4)));
         using (OwnedVideoFrame borrowed = leases.Frame(5))
         {
@@ -296,7 +309,7 @@ public sealed class CallVideoTests
         }
 
         Assert.Equal(["key", "2", "3"], sink.Log);
-        route.SetState(Both);
+        route.SetDirections(true, true);
         Assert.Equal(["key", "2", "3", "key", "5"], sink.Log);
 
         VideoOutboundStatistics sent = call.Video.Statistics.Outbound;
@@ -315,7 +328,8 @@ public sealed class CallVideoTests
         CallVideoRoute route = call.SupportCamera();
         var sink = new SendingEnd();
         route.AttachSender(sink, sink.ForceKeyFrame);
-        route.SetState(Both with { IsSendPaused = true });
+        route.SetSendPaused(VideoPause.Bandwidth, true);
+        route.SetDirections(true, true);
 
         Assert.True(call.Video.Outbound.TryWrite(leases.Frame(1)));
 
@@ -329,13 +343,13 @@ public sealed class CallVideoTests
         var call = new TestCall("first");
         CallVideoRoute route = call.SupportCamera();
         Task<bool> wanted = route.WaitForFrameToSendAsync();
-        route.SetState(Both);
+        route.SetDirections(true, true);
         Assert.False(wanted.IsCompleted);
 
-        route.SetState(Both with { CanSend = false });
+        route.SetDirections(true, false);
         Assert.True(call.Video.Outbound.TryWrite(leases.Frame(1)));
         Assert.False(wanted.IsCompleted);
-        route.SetState(Both);
+        route.SetDirections(true, true);
         Assert.True(await wanted.WaitAsync(Wait.Timeout));
 
         var sink = new SendingEnd();
@@ -354,7 +368,7 @@ public sealed class CallVideoTests
         var leases = new Leases();
         var call = new TestCall("refusing");
         CallVideoRoute route = call.SupportCamera();
-        route.SetState(Both);
+        route.SetDirections(true, true);
         var closed = new SendingEnd { Refuse = true };
         route.AttachSender(closed, closed.ForceKeyFrame);
 
@@ -372,7 +386,7 @@ public sealed class CallVideoTests
     {
         var leases = new Leases();
         var call = new TestCall("over");
-        call.SupportCamera().SetState(Both);
+        call.SupportCamera().SetDirections(true, true);
         Assert.True(call.Video.Outbound.TryWrite(leases.Frame(1)));
 
         await call.HangUpAsync();
@@ -390,7 +404,7 @@ public sealed class CallVideoTests
     {
         var leases = new Leases();
         var call = new TestCall("failed");
-        call.SupportCamera().SetState(Both);
+        call.SupportCamera().SetDirections(true, true);
 
         call.FailWith(CallFailure.IceFailed);
 
@@ -407,7 +421,8 @@ public sealed class CallVideoTests
         var leases = new Leases();
         var call = new TestCall("dispose");
         CallVideoRoute route = call.SupportCamera();
-        route.SetState(Both);
+        route.SetDirections(true, true);
+        await call.Video.ReadOnceAsync();
 
         await call.Video.Inbound.DisposeAsync();
         await call.Video.Outbound.DisposeAsync();
@@ -429,7 +444,8 @@ public sealed class CallVideoTests
         call.Video.RequestKeyFrame();
         Assert.Equal(0, asked);
 
-        route.SetState(Both);
+        route.SetDirections(true, true);
+        await call.Video.ReadOnceAsync();
         call.Video.RequestKeyFrame();
         Assert.Equal(1, asked);
 
@@ -446,11 +462,12 @@ public sealed class CallVideoTests
         var leases = new Leases();
         var call = new TestCall("fail-in");
         CallVideoRoute route = call.SupportCamera();
-        route.SetState(Both);
+        route.SetDirections(true, true);
+        await call.Video.ReadOnceAsync();
         Assert.True(Deliver(route, leases, 1));
 
         route.FailReceive();
-        route.SetState(Both);
+        route.SetDirections(true, true);
 
         Assert.False(call.Video.State.CanReceive);
         Assert.True(call.Video.State.CanSend);
@@ -472,11 +489,11 @@ public sealed class CallVideoTests
         Task<bool> wanted = route.WaitForFrameToSendAsync();
 
         route.FailSend();
-        route.SetState(Both);
+        route.SetDirections(true, true);
 
         Assert.False(await wanted.WaitAsync(Wait.Timeout));
         Assert.False(await route.WaitForFrameToSendAsync());
-        Assert.Equal(new CallVideoState { CanReceive = true, IsSendPaused = true }, call.Video.State);
+        Assert.Equal(new CallVideoState { CanReceive = true, ReceivePause = VideoPause.NotRead, SendPause = VideoPause.Off }, call.Video.State);
         Assert.Equal(1, leases.Returned);
         OwnedVideoFrame refused = leases.Frame(2);
         Assert.False(call.Video.Outbound.TryWrite(refused));
@@ -521,8 +538,10 @@ public sealed class CallVideoTests
         var call = new TestCall("both");
         CallVideoRoute camera = call.SupportCamera();
         CallVideoRoute screen = call.SupportScreen();
-        camera.SetState(Both);
-        screen.SetState(Both);
+        camera.SetDirections(true, true);
+        screen.SetDirections(true, true);
+        await call.Video.ReadOnceAsync();
+        await call.Screen.ReadOnceAsync();
 
         Assert.True(Deliver(camera, leases, 1));
         Assert.True(Deliver(screen, leases, 2));

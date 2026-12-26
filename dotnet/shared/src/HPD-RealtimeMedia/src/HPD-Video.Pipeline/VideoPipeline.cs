@@ -80,8 +80,9 @@ public sealed class VideoPipeline : IAsyncDisposable
     public IVideoSink? OutboundVideo => outbound;
 
     /// <summary>
-    /// Gets a value indicating whether the bitrate allocator gave the video nothing, so that rendering it is wasted work.
-    /// False when the pipeline does not send or sending has ended, and before the transport's first allocation
+    /// Gets a value indicating whether the bitrate allocator gave the video nothing although it is wanted, so that rendering it
+    /// is wasted work. False for an encoding that was turned off (<see cref="RtpEncodingParameters.Active"/>), when the pipeline
+    /// does not send or sending has ended, and before the transport's first allocation
     /// (<see cref="RtpSender.Allocation"/> is null then), though frames written meanwhile wait for it. It says nothing about
     /// a sender that cannot send for another reason.
     /// </summary>
@@ -163,6 +164,34 @@ public sealed class VideoPipeline : IAsyncDisposable
             Receive?.Update(map);
             Send?.Update(map);
         }
+    }
+
+    /// <summary>
+    /// Says what the application wants of the received picture now. Paused, nothing is decoded and the peer is asked for no
+    /// keyframe, and the pause counts as no freeze and no dropped frame; on resume a keyframe is asked for at once. Telling the
+    /// peer to send less is the caller's, through its signaling.
+    /// </summary>
+    /// <param name="paused">Whether no picture is wanted.</param>
+    /// <param name="maxFrameRate">The most frames a second to deliver, or null for all: the others are dropped after decoding.</param>
+    /// <param name="inboundSink">
+    /// The sink to deliver to from now on, or null to keep the one in use. Another one than before says that the receiver
+    /// paused in between: nothing received until now is delivered to it.
+    /// </param>
+    /// <exception cref="InvalidOperationException">The pipeline does not receive.</exception>
+    public void SetReceiving(bool paused, double? maxFrameRate = null, IOwnedVideoFrameSink? inboundSink = null)
+    {
+        ObjectDisposedException.ThrowIf(Volatile.Read(ref disposed) != 0, this);
+        if (Receive is null)
+        {
+            throw new InvalidOperationException("The pipeline does not receive.");
+        }
+
+        if (maxFrameRate is { } rate && !(rate > 0 && double.IsFinite(rate)))
+        {
+            throw new ArgumentOutOfRangeException(nameof(maxFrameRate), rate, "The frame rate must be above zero.");
+        }
+
+        Receive.SetReceiving(paused, maxFrameRate, inboundSink);
     }
 
     /// <summary>

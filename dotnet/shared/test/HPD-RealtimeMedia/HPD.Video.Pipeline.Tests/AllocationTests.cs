@@ -8,14 +8,18 @@ namespace HPD.Video.Pipeline.Tests;
 [Collection(nameof(AllocationCollection))]
 public sealed class AllocationTests
 {
-    // The second row maps every frame onto a call's timeline (design section 5.3).
+    // The second row maps every frame onto a call's timeline (design section 5.3); the third drops every other frame for a
+    // frame rate that was asked for.
     [ReleaseOnlyTheory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void TheSteadyReceiveHalfAllocatesNothing(bool timeline)
+    [InlineData(false, null)]
+    [InlineData(true, null)]
+    [InlineData(false, 15.0)]
+    public void TheSteadyReceiveHalfAllocatesNothing(bool timeline, double? maxFrameRate)
     {
         using PipelineKit kit = PipelineKit.Create(roundTrip: 40, timeline: timeline);
         kit.Sink.Records = false;
+        kit.Pipeline.SetReceiving(false, maxFrameRate);
+        int share = maxFrameRate is null ? 1 : 2;
         byte[] keyFrame = Vp8Peer.Payload(1, true, TestCodec.Vp8(1, [], true, 1100));
         byte[] delta = Vp8Peer.Payload(1, true, TestCodec.Vp8(2, [], false, 1100));
         byte[] rest = Vp8Peer.Payload(1, false, new byte[1100]);
@@ -46,7 +50,7 @@ public sealed class AllocationTests
         }
 
         Frames(900);
-        Assert.Equal(900, kit.Sink.Count);
+        Assert.Equal(900 / share, kit.Sink.Count);
 
         // The runtime allocates a little of its own now and then, when it compiles a method again. So several windows are
         // measured: one that allocated nothing shows that no packet and no frame does.
@@ -58,7 +62,7 @@ public sealed class AllocationTests
             windows[window] = GC.GetAllocatedBytesForCurrentThread() - before;
         }
 
-        Assert.Equal(2400, kit.Sink.Count);
+        Assert.Equal(2400 / share, kit.Sink.Count);
         string measured = $"Bytes allocated in windows of 300 frames and 1270 packets: {string.Join(", ", windows)}.";
         Assert.True(windows.Contains(0), measured);
         Assert.True(windows.Sum() < 8 * 1024, measured);

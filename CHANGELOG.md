@@ -11,6 +11,7 @@ All notable changes to the HPD AI Framework are documented in this file.
 - **An avatar's voice and picture play in step** with `call.PlayAsync(audio, video)`: each frame's `CaptureTime` counts from the first audio sample of that playback, and the frame leaves when its sample does. `BoundedVideoFramePipe.WriteAsync` waits for room, for a renderer faster than real time.
 - **The TypeScript client** (`@hpd/realtime-media-client`) captures and plays camera and screen: `camera`, `receiveVideo`, `videoElement`, `screenElement`, `setCamera`, `setMicrophone`, `shareScreen` and `startPlayback`.
 - The video packages are packable: `HPD-Video.Primitives`, `HPD-Video.Codecs`, `HPD-Video.Codecs.Vpx`, `HPD-Video.Codecs.Vpx.Native`, `HPD-Video.Codecs.OpenH264`, `HPD-Video.Pipeline`, `HPD-Media.Rtp.Video` and `HPD-Media.Rtp.Video.Sdp`. `HPD-Video.Codecs.OpenH264` ships no binary.
+- **A call's video says what is wanted of it and why it stands still.** `CallVideo.ReceiveRequest` (`VideoReceiveRequest`: paused, largest size, highest frame rate) and `RtpVideoOptions.Receive`, `ScreenReceive` and `UnreadTimeout`; `CallVideoState.ReceivePause` and `SendPause` (`VideoPause`). `VideoPipeline.SetReceiving` pauses decoding and caps the delivered frame rate.
 
 ### Breaking changes
 
@@ -38,6 +39,8 @@ All notable changes to the HPD AI Framework are documented in this file.
 - **`RtpCodecParameters` and `RtpCodecCapability` derive from the new `RtpCodec`**, and `RtpEncodingParameters.Codec` is an `RtpCodec`.
 - **A voice agent hangs up a call without audio both ways** once it connects. A direction that goes off later is waited for, as an audio bridge does.
 - **`CongestionControllerOptions.PeriodicAlrProbing` is removed.** The controller always probes, every 5 to 10 s, while its estimate is below the most the senders can use, whether or not it is application limited.
+- **A call's video that nobody reads is not decoded**: nothing until the first read, and nothing again once no read was pending or made for `RtpVideoOptions.UnreadTimeout` (60 s; null never pauses). Frames are no longer kept for a reader that has not come. After a pause of this side, no frame from before it is read.
+- **`CallVideoState.IsReceivePaused` and `IsSendPaused` are `ReceivePause` and `SendPause`** (`VideoPause`). For call kinds, `CallVideoRoute.SetState` is `SetDirections` with `SetReceivePaused` and `SetSendPaused`, one owner per reason, and `InboundSink` is a new object after each pause of this side.
 
 ### Fixes
 

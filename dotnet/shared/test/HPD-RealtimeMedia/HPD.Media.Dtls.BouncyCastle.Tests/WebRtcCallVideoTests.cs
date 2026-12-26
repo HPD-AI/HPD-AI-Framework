@@ -431,6 +431,15 @@ public sealed class WebRtcCallVideoTests
         }
     }
 
+    // Makes one read that ends without a frame: from then on the video counts as read.
+    internal static async Task ReadOnceAsync(CallVideo video)
+    {
+        using var cancel = new CancellationTokenSource();
+        ValueTask<OwnedVideoFrame?> read = video.Inbound.ReadAsync(cancel.Token);
+        await cancel.CancelAsync();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(async () => await read);
+    }
+
     private static bool Released(FakeVideoCodecs codecs) =>
         codecs.EncodersMade == codecs.EncodersDisposed && codecs.DecodersMade == codecs.DecodersDisposed && codecs.FramesRented == codecs.FramesReturned;
 

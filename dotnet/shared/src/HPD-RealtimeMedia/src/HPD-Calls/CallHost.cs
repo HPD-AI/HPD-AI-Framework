@@ -726,7 +726,7 @@ public sealed partial class CallHost : IAsyncDisposable
         public override string ToString() => $"CallId:{call.Id} Route:{call.Route} Direction:{call.Direction}";
     }
 
-    // Event ids: HPD.Calls owns 1000-1199 (the host uses 1000-1099). HPD.Media.Sip owns 2000-2999.
+    // Event ids: HPD.Calls owns 1000-1199 (the host uses 1000-1099, CallVideo 1100-1199). HPD.Media.Sip owns 2000-2999.
     private static partial class Log
     {
         [LoggerMessage(EventId = 1000, EventName = "CallAdmitted", Level = LogLevel.Information, Message = "Call {CallId} admitted on route {Route} ({Direction}).")]

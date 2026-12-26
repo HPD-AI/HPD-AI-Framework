@@ -8,9 +8,11 @@ that has none does not exist: no thread, no loop, no stream.
 - Sending: frames written to `OutboundVideo` are scaled to what the bitrate carries, encoded on a
   thread of the pipeline's own and packetised into the `RtpSender`. A newer frame replaces one that
   waits. A keyframe the peer asks for is made without being asked. `IsSendPaused` says that the
-  bitrate allocator gave the video nothing.
+  bitrate allocator gave a wanted encoding nothing.
 - Receiving: it reads an `RtpReceiver`, decodes on a thread of its own, delivers to `InboundVideo` or
-  `InboundSink`, and asks the peer for a keyframe by itself while the picture needs one.
+  `InboundSink`, and asks the peer for a keyframe by itself while the picture needs one. `SetReceiving` pauses it (nothing is
+  decoded or asked for, a resume asks for a keyframe at once, and the pause is no freeze or drop), and caps the
+  rate frames are delivered at (`VideoPipelineOptions.ReceivePaused` and `MaxDeliveredFrameRate` at the start).
 - Times: the timestamps sent keep the spacing of the source's `CaptureTime`, held near the line the sender reports give, so no
   capture time (missing, repeated or going back) drops a frame. A received frame's `CaptureTime` is time since the call connected,
   by the sender's clock, when the pipeline has the call's `VideoPipelineOptions.CaptureTimeline`, and null otherwise.

@@ -26,6 +26,21 @@ public sealed record RtpVideoOptions
     /// <summary>Gets how <see cref="Call.Screen"/> is sent. Its content hint, when null, is <see cref="VideoContentHint.Detail"/>.</summary>
     public VideoSendOptions ScreenSend { get; init; } = new();
 
+    /// <summary>
+    /// Gets what every call asks to receive of <see cref="Call.Video"/> at first; the application changes it per call with
+    /// <see cref="CallVideo.ReceiveRequest"/>.
+    /// </summary>
+    public VideoReceiveRequest Receive { get; init; } = VideoReceiveRequest.Full;
+
+    /// <summary>Gets what every call asks to receive of <see cref="Call.Screen"/> at first.</summary>
+    public VideoReceiveRequest ScreenReceive { get; init; } = VideoReceiveRequest.Full;
+
+    /// <summary>
+    /// Gets how long after the last read a video counts as unread: the other side is then told to send nothing and nothing is
+    /// decoded. The default is 60 s; null means never. Until the first read it is unread whatever this says.
+    /// </summary>
+    public TimeSpan? UnreadTimeout { get; init; } = TimeSpan.FromSeconds(60);
+
     /// <summary>Gets when received frames are delivered. The default is <see cref="VideoPlayout.Immediate"/>.</summary>
     public VideoPlayout Playout { get; init; } = VideoPlayout.Immediate;
 
@@ -46,6 +61,13 @@ public sealed record RtpVideoOptions
         ArgumentNullException.ThrowIfNull(Send, "options.Video.Send");
         ArgumentNullException.ThrowIfNull(ScreenSend, "options.Video.ScreenSend");
         ArgumentNullException.ThrowIfNull(Playout, "options.Video.Playout");
+        ArgumentNullException.ThrowIfNull(Receive, "options.Video.Receive");
+        ArgumentNullException.ThrowIfNull(ScreenReceive, "options.Video.ScreenReceive");
+        if (UnreadTimeout is { } unread && unread <= TimeSpan.Zero)
+        {
+            throw new ArgumentOutOfRangeException("options.Video.UnreadTimeout", unread, "The timeout must be above zero, or null for never.");
+        }
+
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(InboundFrameCapacity, "options.Video.InboundFrameCapacity");
         if (MaxBitrate is <= 0)
         {

@@ -77,7 +77,7 @@ public sealed class PlaybackAllocationTests
         var picture = new CountingPicture();
         var taken = new StrongBox<int>();
         CallVideoRoute route = call.SupportCamera();
-        route.SetState(new CallVideoState { CanSend = true });
+        route.SetDirections(false, true);
         route.AttachSender(picture, static () => { });
         var target = new TrackingCountingSink(TestCall.Pcm8k);
         call.AttachOutboundTarget(target);
