@@ -217,7 +217,8 @@ internal sealed class PlainPlan : IKernelPlan
                 Choose(a, [], 1, [], 0, o);
                 break;
             case Op.Round:
-                for (int i = 0; i < o.Length; i++) o[i] = MathF.Round(a[i]);
+                // Many at once, to the same numbers as MathF.Round: the nearest, and of two as near the even one.
+                TensorPrimitives.Round(a, o);
                 break;
             case Op.Relu:
                 CutBelow0(a, o);
@@ -353,12 +354,8 @@ internal sealed class PlainPlan : IKernelPlan
             const int block = 16;
             for (int row = 0; row < s.Lines.Size; row += block)
             for (int column = 0; column < s.Count; column += block)
-            for (int r = row; r < Math.Min(row + block, s.Lines.Size); r++)
-            {
-                var line = target.Slice(s.At + r * s.Lines.At, s.Count);
-                for (int c = column; c < Math.Min(column + block, s.Count); c++)
-                    line[c] = source[s.Other + r + c * s.Step];
-            }
+                Turning.Turn(source[(s.Other + row + column * s.Step)..], s.Step, Math.Min(block, s.Count - column), Math.Min(block, s.Lines.Size - row),
+                    target[(s.At + row * s.Lines.At + column)..], s.Lines.At);
             return;
         }
 
