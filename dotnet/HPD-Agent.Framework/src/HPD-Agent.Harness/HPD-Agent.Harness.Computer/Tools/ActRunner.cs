@@ -1462,8 +1462,11 @@ internal static class ActRunner
             // A table's cells are not all in the tree.
             var own = at >= 0 ? nodes[at] : await Choices.NodeAsync(host.A11y, id, deadline, CancellationToken.None).ConfigureAwait(false);
             if (own is null || !own.Bounds.IsKnown || own.Bounds.Value is not { Width: > 0, Height: > 0 } box) return (null, "does not say where it is");
+            var over = false; // in an open menu, which is drawn over what holds its bar (physical-vocabulary.yaml act.drops_down)
             for (int? p = at >= 0 ? own.Parent : null; p is { } k && k >= 0; p = nodes[k].Parent)
             {
+                over = over || Shown(own) && nodes[k].Parent is { } bar && bar >= 0 && ActRules.DropsDownFromRoles.Contains(nodes[bar].Role.Role);
+                if (over && nodes[k].Parent is >= 0) continue;
                 if (nodes[k].Role.Role != Role.ScrollArea && nodes[k].Parent is >= 0 || !Shown(nodes[k])) continue;
                 var c = nodes[k].Bounds.Value;
                 double left = Math.Max(box.X, c.X), top = Math.Max(box.Y, c.Y), right = Math.Min(box.X + box.Width, c.X + c.Width), bottom = Math.Min(box.Y + box.Height, c.Y + c.Height);

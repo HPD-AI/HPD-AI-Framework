@@ -153,6 +153,30 @@ public sealed class ActRunnerTests
         desk.Sent.Should().BeEmpty();
     }
 
+    [Theory]
+    [InlineData(Role.Menu, 10, false, true)]
+    [InlineData(Role.MenuItem, 10, false, true)]
+    [InlineData(Role.Menu, 500, false, false)]     // the menu reaches past its window's edge
+    [InlineData(Role.MenuItem, 10, true, false)]   // the menu is closed: where its entries would be is something else
+    public async Task An_entry_of_an_open_menu_shows_though_the_menu_bar_is_in_a_scroll_area(Role role, int x, bool closed, bool clicked)
+    {
+        var (desk, start) = await StartAsync(d => d.Nodes.AddRange(
+        [
+            ActRunnerTests.Desk.Node(4, 0, 1, Role.ScrollArea, "") with { Bounds = Evidence<Rect>.Known(new Rect(0, 0, 400, 20)) },
+            ActRunnerTests.Desk.Node(5, 4, 2, Role.MenuBar, "") with { Bounds = Evidence<Rect>.Known(new Rect(0, 0, 400, 20)) },
+            ActRunnerTests.Desk.Node(6, 5, 3, Role.Menu, "Insert") with { Bounds = Evidence<Rect>.Known(new Rect(10, 0, 40, 20)) },
+            ActRunnerTests.Desk.Node(7, 6, 4, role, "Media") with { Bounds = Evidence<Rect>.Known(new Rect(x, 60, 100, 20)) },
+        ]));
+        if (closed) lock (desk.Nodes) desk.Nodes[7] = desk.Nodes[7] with { States = ActRunnerTests.Desk.States([State.Offscreen]) };
+        var host = start with { Capture = new Ledgered { Image = new Rect(0, 0, 400, 200) } };
+
+        var r = await Run(host, null, "w1", new ActClick { Target = "e8" });
+
+        r.Ok.Should().BeTrue(r.Steps[0].Error?.Message);
+        desk.Sent.Any(s => s.StartsWith("click:29.75,34.75/", StringComparison.Ordinal)).Should().Be(clicked, string.Join("; ", desk.Sent));
+        desk.Performed.Contains("n8:press").Should().Be(!clicked);
+    }
+
     [Fact]
     public async Task An_app_that_learns_where_it_is_from_the_pointer_is_clicked_where_it_really_is()
     {

@@ -114,6 +114,7 @@ internal sealed partial class Generator
         b.Append("    public static readonly Role[] ConfirmPressRoles = ").Append(Roles("confirm_instead", "press_roles")).AppendLine(";\n");
         b.AppendLine("    /// <summary>Controls that are pressed when they are clicked but show nowhere.</summary>");
         b.Append("    public static readonly Role[] PressUnseenRoles = ").Append(Roles("press_unseen", "roles")).AppendLine(";");
+        b.Append("    public static readonly Role[] DropsDownFromRoles = ").Append(Roles("drops_down", "from")).AppendLine(";");
         var range = act.Map("select_range")!;
         b.AppendLine("    /// <summary>The rows or columns a block of cells may span when it is selected with arrows.</summary>");
         b.Append("    public const int MaxRangeCells = ").Append(Int(range, "max_cells")).AppendLine(";");

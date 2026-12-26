@@ -777,8 +777,11 @@ act:
     press_roles: [button, menubutton, menuitem, link]   # pressed; any other element gets the keyboard and enter
     note: "Only macOS has a confirm action. A dialog's OK was confirmed in two of three runs of one task and refused each time (ledger O221)."
   press_unseen:   # controls that do one thing when clicked: a click on one that shows nowhere (a toolbar too narrow for it) runs its press instead
-    roles: [button, menubutton, link, menuitem, tab, checkbox, radio, switch]
-    note: "Only one plain left click on the control itself; words in it, a double click, other buttons and held keys need a place. LibreOffice Impress: the arrow beside Font Color has no position while the toolbar is cut off, and its press opens the colours all the same (O198)."
+    roles: [button, menubutton, link, menu, menuitem, tab, checkbox, radio, switch]
+    note: "Only one plain left click on the control itself; words in it, a double click, other buttons and held keys need a place. LibreOffice Impress: the arrow beside Font Color has no position while the toolbar is cut off, and its press opens the colours all the same (O198). An entry of an open menu can reach past its window's edge, where no click is sent."
+  drops_down:   # what an entry of these holds is drawn over the window, not in it: once it shows, a scroll area around them does not cut it off
+    from: [menubar]
+    note: "LibreOffice keeps its menu bar in a scroll area as high as the bar: every entry of an open menu was told as out of view. Plain ones went by their press (press_unseen), the ones that open a submenu were refused (O234)."
   select_range:   # from one element to another: cells by arrows with Shift held (the end need not be on screen), else a click and a click with Shift held
     max_cells: 1000   # rows or columns a block of cells spans; beyond it an app's own way (whole column, name box) is faster
     between_clicks_ms: 500   # two clicks sooner than that are a double click
