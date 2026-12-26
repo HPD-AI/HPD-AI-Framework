@@ -34,6 +34,15 @@ public abstract class Optimizer
     /// <summary>Its class, and for <see cref="Adam"/> also its settings.</summary>
     private protected virtual string Named => GetType().FullName!;
 
+    /// <summary>Whether <see cref="Next"/> can work on the used rows of this table alone.</summary>
+    private protected virtual bool TakesRows(Weight weight) => true;
+
+    /// <summary>Whether <see cref="Muon"/> works on this weight: a matrix or the filters of a layer that multiplies.</summary>
+    private protected static bool Multiplies(Weight weight)
+        => Decays(weight) && weight.Leaf!.Sizes.Length is 2 or 4 && !weight.LookedUp;
+
+    private static bool Decays(Weight weight) => weight.Start == Start.Random && weight.Leaf!.Sizes.Length >= 2;
+
     /// <summary>The ordinary loop says how many updates the run has.</summary>
     internal virtual void Plan(long steps) { }
 
@@ -77,7 +86,7 @@ public abstract class Optimizer
         // Rows are only for a weight that nothing has changed yet in this step, so that one write of rows says it all.
         bool Unchanged(Stored stored) => !recording.Now.TryGetValue(stored, out var now) || now == stored.Leaf;
         var found = gradients.As(weight
-            => OnlyUsedRows && gradients.HasRows(weight) && Unchanged(weight)
+            => OnlyUsedRows && gradients.HasRows(weight) && TakesRows(weight) && Unchanged(weight)
                && (!_memory.TryGetValue(weight, out var memory) || memory.Lasting.All(Unchanged)));
 
         var changes = new List<(Weight Weight, Gradient Gradient, Memory Memory)>();
@@ -192,7 +201,10 @@ public abstract class Optimizer
         internal Memory(Weight weight) => _weight = weight;
 
         /// <summary>Whether weight decay works on this weight: a table of numbers that started random.</summary>
-        internal bool Decays => _weight.Start == Start.Random && _weight.Leaf!.Sizes.Length >= 2;
+        internal bool Decays => Optimizer.Decays(_weight);
+
+        /// <summary>Whether <see cref="Muon"/> works on this weight: a matrix or the filters of a layer that multiplies.</summary>
+        internal bool Multiplies => Optimizer.Multiplies(_weight);
 
         /// <summary>What an update changes, so that a step that is not applied leaves it. Not the added up gradients.</summary>
         internal IEnumerable<Stored> Lasting

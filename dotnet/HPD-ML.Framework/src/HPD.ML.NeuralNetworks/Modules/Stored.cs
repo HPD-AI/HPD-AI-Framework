@@ -141,6 +141,9 @@ public sealed class Weight(Start start = Start.Random, WeightFormat format = Wei
 {
     internal WeightFormat Format => format;
 
+    /// <summary>A table that rows are looked up in by number, such as one of word numbers.</summary>
+    internal bool LookedUp { get; init; }
+
     /// <summary>
     /// x times a matrix of these numbers, which has as many rows as the last axis of x, and size columns. With
     /// <see cref="WeightFormat.Ternary"/>, not inside While.

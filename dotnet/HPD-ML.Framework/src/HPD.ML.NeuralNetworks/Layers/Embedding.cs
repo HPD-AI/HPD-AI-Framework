@@ -9,7 +9,7 @@ namespace HPD.ML.NeuralNetworks;
 /// <param name="size">How many learned numbers each one gets.</param>
 public sealed partial class Embedding(int words, int size) : Module
 {
-    private readonly Weight table = new();
+    private readonly Weight table = new() { LookedUp = true };
 
     public override Tensor Forward(Tensor x) => Tensor.Take(table.Of(words, size), x);
 }

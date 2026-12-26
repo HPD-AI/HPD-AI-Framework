@@ -185,6 +185,23 @@ public sealed class CheckpointTests : IDisposable
     }
 
     [Fact]
+    public void WithMuon_ItsScheduleAndTheAdamForTheOtherWeights()
+    {
+        ILearner Learner(Checkpoints? c, float momentum = 0.95f) => ILearner.NeuralNetwork("Happy", () => new Unmasked(),
+            options: new()
+            {
+                Epochs = 3, Seed = 1, BatchSize = 8, Checkpoints = c,
+                Optimizer = () => new Muon(Rate.Cosine(0.05f, warmupSteps: 3), momentum, decay: 0.1f,
+                    others: new Adam(Rate.Linear(0.05f), decay: 0.1f))
+            }, features: "Words");
+        var train = Made.Reviews(30, 1);
+        EveryStop(c => With(Learner(c), train));
+
+        var refused = Assert.ThrowsAny<Exception>(() => Learner(Saving("all"), momentum: 0.9f).Fit(train));
+        Assert.Contains("the Optimizer changed", refused.Message);
+    }
+
+    [Fact]
     public void StoppedByCancelling_BetweenCheckpoints()
     {
         var expected = Flipped(null).Fit(Photos);
