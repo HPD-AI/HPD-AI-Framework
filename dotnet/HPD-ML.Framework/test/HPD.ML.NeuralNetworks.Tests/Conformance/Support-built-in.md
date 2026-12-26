@@ -31,6 +31,7 @@ The first of them that accepts an operation is taken.
 | Tanh | yes | yes |
 | Relu | yes | yes |
 | IsPositive | yes | none |
+| Cos | yes | yes |
 | Sum | yes | yes |
 | Max | yes | yes |
 | Broadcast | yes | yes |

@@ -9,8 +9,32 @@ public sealed record NetworkOptions
     /// <summary>How many rows to train on together.</summary>
     public int BatchSize { get; init; } = 32;
 
-    /// <summary>The size of the steps. An <see cref="Optimizer"/> of your own brings its own.</summary>
-    public float LearningRate { get; init; } = 0.01f;
+    /// <summary>
+    /// The size of the steps of <see cref="Adam"/>: a number, or warmup followed by a schedule such as
+    /// <see cref="NeuralNetworks.Rate.Cosine"/>, which needs no number of steps here. An <see cref="Optimizer"/> of your
+    /// own brings its own.
+    /// </summary>
+    public Rate Rate { get; init; } = 0.01f;
+
+    /// <summary>
+    /// If the size of all gradients of an update together is above this, they are made smaller by one factor, so that it
+    /// is this. Null leaves them as they are.
+    /// </summary>
+    public float? ClipTotal { get; init; }
+
+    /// <summary>
+    /// How many batches make one update: their gradients are added up and used once, as from one batch of BatchSize ×
+    /// BatchParts rows, at the memory cost of one of BatchSize. The last update of an epoch may be made of fewer. Layers
+    /// that look at a batch as a whole, such as <see cref="BatchNorm"/>, still see one part at a time, and
+    /// <see cref="Dropout"/> drops other numbers than it would in one large batch.
+    /// </summary>
+    public int BatchParts { get; init; } = 1;
+
+    /// <summary>
+    /// After how many updates the progress tells the loss, the size of the gradient, the rate and the rows a second.
+    /// 0 tells nothing between epochs. It does not change the model.
+    /// </summary>
+    public int ReportEverySteps { get; init; } = 100;
 
     /// <summary>
     /// The same seed and data give the same model. Without one, the seed of the execution environment is used, and
@@ -41,7 +65,12 @@ public sealed record NetworkOptions
         if (EarlyStoppingRounds < 0)
             throw new ArgumentOutOfRangeException(
                 nameof(EarlyStoppingRounds), EarlyStoppingRounds, "Use 0 to never stop early, or leave it out for 10.");
-        if (!(LearningRate > 0 && float.IsFinite(LearningRate)))
-            throw new ArgumentOutOfRangeException(nameof(LearningRate), LearningRate, "The learning rate must be above 0.");
+        ArgumentNullException.ThrowIfNull(Rate);
+        if (!(Rate.Peak > 0))
+            throw new ArgumentOutOfRangeException(nameof(Rate), Rate, "The rate must be above 0.");
+        if (ClipTotal is { } limit && !(limit > 0 && float.IsFinite(limit)))
+            throw new ArgumentOutOfRangeException(nameof(ClipTotal), limit, "ClipTotal must be above 0. Leave it out to cut nothing.");
+        ArgumentOutOfRangeException.ThrowIfLessThan(BatchParts, 1);
+        ArgumentOutOfRangeException.ThrowIfNegative(ReportEverySteps);
     }
 }

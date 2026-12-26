@@ -249,6 +249,75 @@ public sealed class CheckpointTests : IDisposable
         Assert.NotEqual(Weights(model)["output.weights"], Weights(Flipped(null, epochs: 3).Fit(Photos))["output.weights"]);
     }
 
+    // ── The recipe, and steps that are not applied ─────────────────────────────
+
+    /// <summary>A falling rate, decay, clipping, updates of 3 batches and two bad rows, stopped at every place.</summary>
+    [Theory]
+    [InlineData(1)]
+    [InlineData(3)]
+    public void WithAScheduleClippingPartsAndBadSteps(int parts)
+    {
+        var data = WatchingTests.Spoiled(30, i => i is 2 or 17);
+        ILearner Learner(Checkpoints? c) => ILearner.NeuralNetwork("Amount", () => new Burns(),
+            options: new()
+            {
+                Epochs = 3, Seed = 1, BatchSize = 4, BatchParts = parts, ClipTotal = 0.5f, ReportEverySteps = 2,
+                Optimizer = () => new Adam(Rate.Cosine(0.05f, warmupSteps: 3), decay: 0.2f), Checkpoints = c
+            });
+        var uninterrupted = Learner(null);
+        var events = Fits.Follow(uninterrupted);
+        uninterrupted.Fit(data);
+        Assert.NotEmpty(events.Metric("SkippedStep"));
+        EveryStop(c => With(Learner(c), data));
+
+        // What is told after going on is what would have been told, the counts and the steps too.
+        var first = Learner(Saving("told"));
+        Assert.True(StopAfter(first, () => first.Fit(data), 11));
+        var second = Learner(Saving("told"));
+        var told = Fits.Follow(second);
+        second.Fit(data);
+        static (long?, string?, double?)[] Told(IEnumerable<ProgressEvent> all)
+            => [.. all.Where(e => e.Step is not null && e.MetricName is not (null or "RowsPerSecond")).Select(e => (e.Step, e.MetricName, e.MetricValue))];
+        Assert.NotEmpty(Told(told));
+        Assert.Equal(Told(events).TakeLast(Told(told).Length), Told(told));
+    }
+
+    [Fact]
+    public void TheCountOfBadStepsInARow_IsSaved()
+    {
+        var data = WatchingTests.Spoiled(32, _ => true);
+        ILearner Learner() => ILearner.NeuralNetwork("Amount", () => new Burns(),
+            options: new() { Epochs = 5, Seed = 1, BatchSize = 8, Checkpoints = Saving("run") });
+        var first = Learner();
+        // 4 batches and the end of each epoch are saved, so 6 steps have been left out.
+        Assert.True(StopAfter(first, () => first.Fit(data), 7));
+
+        var second = Learner();
+        var events = Fits.Follow(second);
+        Assert.Contains("at step 10, in epoch 3", Assert.Throws<InvalidOperationException>(() => second.Fit(data)).Message);
+        Assert.Equal([7, 8, 9, 10], events.Metric("SkippedStep"));
+    }
+
+    /// <summary>Updates of 3 batches in your own loop, so gradients added up are carried from one epoch to the next.</summary>
+    [Fact]
+    public void YourOwnLoop_WithGradientsAddedUpAcrossEpochs()
+    {
+        ILearner Learner(Checkpoints? c) => ILearner.NeuralNetwork("Amount", () => new TwoParts(),
+            options: new() { Seed = 4, Checkpoints = c }, train: (network, data) =>
+            {
+                var adam = new Adam(Rate.Linear(0.05f, warmupSteps: 2, steps: 9));
+                var learn = new Step(x =>
+                {
+                    adam.Update(Gradients.Of(Losses.Amount(network.Forward(x[0]), x[1])), 1f, apply: x[2], rows: x[1].Shape[0]);
+                    return [];
+                }, seed: 4);
+                foreach (var epoch in data.Epochs(5))
+                    foreach (var (batch, i) in epoch.Batches(6).Select((b, i) => (b, epoch.Number * 4 + i)))
+                        learn.Run(batch["Features"], batch.Target, i % 3 == 2 ? 1f : 0f);
+            });
+        EveryStop(c => With(Learner(c), Rows));
+    }
+
     // ── What does not match ─────────────────────────────
 
     public static TheoryData<string, string> Changes => new()
@@ -265,7 +334,11 @@ public sealed class CheckpointTests : IDisposable
         { "another label", "the label changed from" },
         { "seed", "the seed changed from 1 to 2" },
         { "batch size", "BatchSize changed from 8 to 4" },
-        { "rate", "LearningRate changed from" },
+        { "rate", "Rate changed from" },
+        { "schedule", "Rate changed from 0.01 to 0.01 cosine" },
+        { "more epochs, falling rate", "the Optimizer changed from Adam with rate 0.01 cosine, warmup 0, steps 4" },
+        { "parts", "BatchParts changed from 1 to 2" },
+        { "clip", "ClipTotal changed from none to 1" },
         { "rounds", "EarlyStoppingRounds changed from 10 to 3" },
         { "optimizer", "the Optimizer changed from" },
         { "own loop", "the training loop changed from the ordinary one to your own" },
@@ -282,6 +355,8 @@ public sealed class CheckpointTests : IDisposable
             => Made.Table((name, FieldType.Vector<float>(3), x), (label, FieldType.Scalar<float>(), y));
         var (train, check) = (Table(features, amounts), Table(features[..4], amounts[..4]));
         var options = new NetworkOptions { Epochs = 2, Seed = 1, BatchSize = 8, Checkpoints = Saving("run") };
+        if (change == "more epochs, falling rate")
+            options = options with { Rate = Rate.Cosine(0.01f) };
         ILearner.NeuralNetwork("Amount", () => new ChurnNet(4), options: options).Fit(train, check);
 
         Func<Module> network = () => new ChurnNet(4);
@@ -304,7 +379,11 @@ public sealed class CheckpointTests : IDisposable
             case "another label": (label, train, check) = ("Price", Table(features, amounts, label: "Price"), Table(features[..4], amounts[..4], label: "Price")); break;
             case "seed": options = options with { Seed = 2 }; break;
             case "batch size": options = options with { BatchSize = 4 }; break;
-            case "rate": options = options with { LearningRate = 0.02f }; break;
+            case "rate": options = options with { Rate = 0.02f }; break;
+            case "schedule": options = options with { Rate = Rate.Cosine(0.01f) }; break;
+            case "more epochs, falling rate": options = options with { Epochs = 3 }; break;
+            case "parts": options = options with { BatchParts = 2 }; break;
+            case "clip": options = options with { ClipTotal = 1 }; break;
             case "rounds": options = options with { EarlyStoppingRounds = 3 }; break;
             case "optimizer": options = options with { Optimizer = () => new Momentum(0.1f) }; break;
             case "own loop": loop = (_, _) => { }; break;

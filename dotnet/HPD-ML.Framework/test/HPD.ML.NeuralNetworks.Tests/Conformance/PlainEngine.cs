@@ -42,7 +42,9 @@ internal sealed class PlainEngine : IEngine
             {
                 values = Evaluate(Graph, leaves, numbers);
                 // Everything is known to be right before anything held changes.
-                var updates = Graph.Updates.Select(u => (
+                var updates = Graph.Updates
+                    .Where(u => u.Guard < 0 || float.IsFinite(values[Graph.Outputs[u.Guard]][0]))
+                    .Select(u => (
                     u.Weight,
                     Numbers: (float[])[.. values[u.Value]],
                     Rows: u.Rows is { } rows ? values[rows].Select(r => Line(r, Graph.Weights[u.Weight].Sizes[0])).ToArray() : null)).ToArray();
@@ -107,6 +109,7 @@ internal sealed class PlainEngine : IEngine
             case Op.Sqrt: return Each(i => MathF.Sqrt(x[0][i]));
             case Op.Sigmoid: return Each(i => 1 / (1 + MathF.Exp(-x[0][i])));
             case Op.Tanh: return Each(i => MathF.Tanh(x[0][i]));
+            case Op.Cos: return Each(i => MathF.Cos(x[0][i]));
             case Op.Relu: return Each(i => x[0][i] < 0 ? 0 : x[0][i]);
             case Op.IsPositive: return Each(i => x[0][i] > 0 ? 1 : 0);
             case Op.Select: return Each(i => x[0][i] > 0 ? x[1][i] : x[2][i]);

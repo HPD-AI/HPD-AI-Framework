@@ -5,16 +5,44 @@ namespace HPD.ML.NeuralNetworks;
 /// </summary>
 public sealed class Gradients
 {
-    private Gradients(Dictionary<Weight, Tensor> byWeight) => ByWeight = byWeight;
+    private Gradients(Dictionary<Weight, Tensor> byWeight, Tensor loss) => (ByWeight, Loss) = (byWeight, loss);
 
     internal Dictionary<Weight, Tensor> ByWeight { get; }
 
+    /// <summary>What they are the gradients of, for the progress of a fit.</summary>
+    internal Tensor Loss { get; }
+
     /// <summary>The same gradients with something done to each, such as clipping.</summary>
     public Gradients Each(Func<Tensor, Tensor> change)
-        => new(ByWeight.ToDictionary(p => p.Key, p => change(p.Value)));
+        => new(ByWeight.ToDictionary(p => p.Key, p => change(p.Value)), Loss);
 
     /// <summary>Cuts every number to between -limit and limit.</summary>
     public Gradients Clip(float limit) => Each(g => Tensor.Clamp(g, limit));
+
+    /// <summary>
+    /// If the size of all of them together, the square root of the sum of all their squares, is above the limit, makes
+    /// them all smaller by one factor, so that it is the limit. A NaN or an infinity anywhere makes them all NaN.
+    /// </summary>
+    public Gradients ClipTotal(float limit)
+    {
+        if (!(limit > 0 && float.IsFinite(limit)))
+            throw new ArgumentOutOfRangeException(nameof(limit), limit, "The limit for all gradients together must be above 0.");
+        var total = SquareSum(ByWeight.Values);
+        // total * 0 is 0, or NaN when total is not finite.
+        var factor = FactorFor(total, limit) + total * 0f;
+        return Each(g => g * factor);
+    }
+
+    /// <summary>The sum of the squares of all numbers.</summary>
+    internal static Tensor SquareSum(IEnumerable<Tensor> gradients)
+        => gradients.Select(g => Tensor.Sum(g * g)).Aggregate((a, b) => a + b) is var sum ? Tensor.Reshape(sum) : null!;
+
+    /// <summary>The factor that makes gradients with this sum of squares no larger than the limit.</summary>
+    internal static Tensor FactorFor(Tensor squareSum, float limit)
+    {
+        var total = Tensor.Sqrt(squareSum);
+        return Tensor.Where(total > limit, (Tensor)limit / total, 1f);
+    }
 
     /// <summary>For every weight in the loss.</summary>
     public static Gradients Of(Tensor loss) => OfWeights(loss, null);
@@ -45,7 +73,7 @@ public sealed class Gradients
         var all = Core(loss, [.. seen.Values]);
         var found = seen.Where(p => all.ContainsKey(p.Value)).ToDictionary(p => p.Key, p => all[p.Value]);
         return found.Count > 0
-            ? new(found)
+            ? new(found, loss)
             : throw new InvalidOperationException(
                 $"The loss does not change with any weight{(network is null ? "" : " of " + network.GetType().Name)}. " +
                 "Compute it from what the network gives, and not only through StopGradient or a comparison.");
@@ -121,6 +149,9 @@ public sealed class Gradients
                 break;
             case Op.Scale:
                 add(a, () => g * t.Value);
+                break;
+            case Op.Cos:
+                add(a, () => g * Tensor.Cos(a + MathF.PI / 2));
                 break;
             case Op.Exp:
                 add(a, () => g * t);

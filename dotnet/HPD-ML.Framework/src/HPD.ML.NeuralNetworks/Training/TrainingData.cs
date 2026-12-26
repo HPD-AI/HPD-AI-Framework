@@ -1,9 +1,13 @@
 namespace HPD.ML.NeuralNetworks;
 
 using HPD.ML.Abstractions;
+using System.Diagnostics;
 
 /// <summary>The rows of a fit, for your own training loop.</summary>
-/// <remarks>Every batch, Report and KeepBest first checks whether the fit was cancelled.</remarks>
+/// <remarks>
+/// Every batch, Report and KeepBest first checks whether the fit was cancelled. Every update of a step of your own counts
+/// for the progress reports, and after 10 updates in a row that were not applied, the run stops.
+/// </remarks>
 public sealed class TrainingData
 {
     private static readonly AsyncLocal<TrainingData?> Ambient = new();
@@ -29,10 +33,19 @@ public sealed class TrainingData
     private int _roundsWithoutBetter;
     private (Stored Stored, float[] Data)[] _best = [];
 
+    // How the updates went. The counts and the recent loss are in checkpoints.
+    private long _steps;
+    private int _skippedInARow, _skipped;
+    private (double Mean, double Variance, long Count) _level;
+    private readonly int _reportEvery;
+    private readonly Stopwatch _sinceReport = Stopwatch.StartNew();
+    private long _handedOut; // rows to train on, since the last report
+
     internal TrainingData(
         RowTable rows, RowTable? validation, Module network, int patience, int seed,
-        Action<ProgressEvent> report, Action throwIfCancelled)
+        Action<ProgressEvent> report, Action throwIfCancelled, int reportEvery)
     {
+        _reportEvery = reportEvery;
         _rows = rows;
         _validation = validation;
         _numbers = [.. network.Numbers()];
@@ -132,6 +145,62 @@ public sealed class TrainingData
 
     internal void SaveIfDue() => _checkpoints?.SaveIfDue();
 
+    /// <summary>How many updates there have been, those that were not applied too.</summary>
+    internal long Steps => _steps;
+
+    // ── Watching ─────────────────────────────
+
+    /// <summary>A step with an update has run.</summary>
+    /// <param name="notFinite">Whether a gradient of it was not finite.</param>
+    /// <param name="due">Whether it was to change the weights, and did not only add up gradients.</param>
+    /// <param name="skipped">Whether it was to, and did not.</param>
+    /// <param name="squares">The sum of the squares of the gradients of the update.</param>
+    internal void Observe(bool notFinite, bool due, bool skipped, float loss, float squares, float rate)
+    {
+        if (!notFinite && float.IsFinite(loss))
+            Follow(loss);
+        if (!due)
+            return;
+
+        _steps++;
+        if (skipped)
+        {
+            _skippedInARow++;
+            _skipped++;
+            Tell("SkippedStep", _skipped);
+            if (_skippedInARow >= Step.MostSkippedInARow)
+                throw Step.StoppedFor($" at step {_steps}" + (_current is null ? "" : $", in epoch {_current.Number + 1}"));
+        }
+        else
+            _skippedInARow = 0;
+
+        if (_reportEvery == 0 || _steps % _reportEvery != 0)
+            return;
+        Tell("StepLoss", loss);
+        Tell("GradientSize", Math.Sqrt(squares));
+        if (!float.IsNaN(rate))
+            Tell("Rate", rate);
+        if (_handedOut > 0)
+            Tell("RowsPerSecond", _handedOut / _sinceReport.Elapsed.TotalSeconds);
+        _handedOut = 0;
+        _sinceReport.Restart();
+    }
+
+    /// <summary>Tells of a loss far above the recent ones, and counts it to them.</summary>
+    private void Follow(float loss)
+    {
+        var (mean, variance, count) = _level;
+        double above = loss - mean;
+        // Far above both what the losses have scattered by, and the size of the loss itself.
+        if (count >= 20 && above > 5 * Math.Sqrt(variance) && above > Math.Abs(mean))
+            Tell("LossSpike", loss, _steps + 1); // of the update that this batch is for
+        double weight = Math.Max(0.05, 1.0 / (count + 1));
+        _level = (mean + weight * above, (1 - weight) * (variance + weight * above * above), count + 1);
+    }
+
+    private void Tell(string name, double value, long? step = null)
+        => _report(new ProgressEvent { Epoch = _current?.Number, Step = step ?? _steps, MetricName = name, MetricValue = value });
+
     internal void NeedCurrent(Epoch epoch)
     {
         _throwIfCancelled();
@@ -153,7 +222,7 @@ public sealed class TrainingData
         NeedValidation(nameof(KeepBest));
         if (!double.IsFinite(loss))
             throw new InvalidOperationException(
-                "Training broke down: the validation loss is no longer a number. Try a lower LearningRate.");
+                "Training broke down: the validation loss is no longer a number. Try a lower Rate.");
         if (_patience == 0)
             return false;
 
@@ -243,6 +312,12 @@ public sealed class TrainingData
         writer.Write(Done.Sum);
         writer.Write(Done.Rows);
         writer.Write(Stopped);
+        writer.Write(_steps);
+        writer.Write(_skippedInARow);
+        writer.Write(_skipped);
+        writer.Write(_level.Mean);
+        writer.Write(_level.Variance);
+        writer.Write(_level.Count);
 
         writer.Write(_numbers.Length);
         foreach (var (name, stored) in _numbers)
@@ -275,6 +350,10 @@ public sealed class TrainingData
         NextEpoch = reader.ReadInt32();
         Done = (reader.ReadInt32(), reader.ReadDouble(), reader.ReadInt32());
         Stopped = reader.ReadBoolean();
+        _steps = reader.ReadInt64();
+        _skippedInARow = reader.ReadInt32();
+        _skipped = reader.ReadInt32();
+        _level = (reader.ReadDouble(), reader.ReadDouble(), reader.ReadInt64());
         _epochs = NextEpoch; // with checkpoints there is one loop, so the two counts are the same
 
         var byName = _numbers.ToDictionary(n => n.Name, n => n.Stored);
@@ -351,6 +430,8 @@ public sealed class TrainingData
         for (int at = skip * size; at < order.Length; at += size)
         {
             _throwIfCancelled();
+            if (rows == _rows)
+                _handedOut += Math.Min(size, order.Length - at);
             yield return rows.Batch(new(order, at, Math.Min(size, order.Length - at)), reuse);
         }
         _throwIfCancelled();

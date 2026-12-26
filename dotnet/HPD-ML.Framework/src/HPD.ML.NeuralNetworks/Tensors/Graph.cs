@@ -12,7 +12,11 @@ namespace HPD.ML.NeuralNetworks;
 /// Whether the engine may write it while the run goes on, so that a write of a slice costs only the slice. If the run
 /// fails, the numbers are then lost: all are 0. Not for weights.
 /// </param>
-internal sealed record Update(int Weight, Tensor Value, Tensor? Rows = null, bool InPlace = false);
+/// <param name="Guard">
+/// Which of the outputs, a single number, must be finite for the value to be written; -1 to always write it. So a step
+/// that is not applied leaves the numbers as they were, at no cost.
+/// </param>
+internal sealed record Update(int Weight, Tensor Value, Tensor? Rows = null, bool InPlace = false, int Guard = -1);
 
 /// <summary>What to compute, in an order where every step comes after its inputs.</summary>
 internal sealed class Graph
@@ -46,6 +50,8 @@ internal sealed class Graph
         bool fits = update.Rows is not { } rows
             ? update.Value.Sizes.SequenceEqual(weight.Sizes)
             : weight.Sizes.Length > 0 && update.Value.Sizes.SequenceEqual([rows.Length, .. weight.Sizes[1..]]);
+        if (update.Guard >= 0 && (Outputs[update.Guard].Length != 1 || update.InPlace))
+            throw new ArgumentException($"{Outputs[update.Guard]} cannot guard the update of {weight}.");
         if (!fits || update.Value.Type != weight.Type)
             throw new ArgumentException($"{update.Value} does not fit into {weight}.");
     }

@@ -289,7 +289,7 @@ internal sealed class CpuEngine : IEngine
                     foreach (var (update, value, rows, inPlace) in _updates)
                         if (rows < 0 && !inPlace)
                             CopyTarget(values, value, ((CpuHeld)held[update.Weight]!).Spare());
-                    Commit(values, held);
+                    Commit(values, held, outputs);
                 }
                 catch
                 {
@@ -308,7 +308,7 @@ internal sealed class CpuEngine : IEngine
         }
 
         /// <summary>All has succeeded, so the held values change.</summary>
-        private void Commit(ArraySegment<float>[] values, Held held)
+        private void Commit(ArraySegment<float>[] values, Held held, float[][] outputs)
         {
             // All row numbers are checked before any row is written.
             foreach (var (update, _, rows, _) in _updates)
@@ -319,6 +319,8 @@ internal sealed class CpuEngine : IEngine
             foreach (var (update, value, rows, inPlace) in _updates)
             {
                 var target = (CpuHeld)held[update.Weight]!;
+                if (update.Guard >= 0 && !float.IsFinite(outputs[update.Guard][0]))
+                    continue;
                 if (rows >= 0)
                 {
                     int[] sizes = Graph.Weights[update.Weight].Sizes;

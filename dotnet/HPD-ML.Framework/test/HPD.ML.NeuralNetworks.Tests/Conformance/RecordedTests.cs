@@ -101,7 +101,7 @@ public class RecordedTests
         SameAs("Bits.txt", now.ToString());
 
         static bool UsesTheCLibrary(Graph graph)
-            => graph.Steps.Any(t => t.Op is Op.Exp or Op.Log or Op.Tanh or Op.Sigmoid
+            => graph.Steps.Any(t => t.Op is Op.Exp or Op.Log or Op.Tanh or Op.Sigmoid or Op.Cos
                 || (t.Loop is { } loop && (UsesTheCLibrary(loop.Going) || UsesTheCLibrary(loop.Body))));
     }
 }
