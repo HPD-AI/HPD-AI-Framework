@@ -38,6 +38,9 @@ public sealed class Adam(Rate? rate = null, float slow = 0.9f, float decay = 0) 
 
     internal override Tensor RateAt(Tensor count) => Now.IsOneNumber ? Now.Peak : Now.At(count);
 
+    /// <summary>For an optimizer that hands some weights on to Adam.</summary>
+    internal Tensor NewWeight(Tensor weight, Tensor gradient, Memory memory) => Next(weight, gradient, memory);
+
     protected override Tensor Next(Tensor weight, Tensor gradient, Memory memory)
     {
         var mean = memory["mean"] = memory["mean"] * slow + gradient * (1 - slow);

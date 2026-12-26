@@ -107,7 +107,11 @@ public abstract class Stored
 }
 
 /// <summary>Numbers that training improves.</summary>
-public sealed class Weight(Start start = Start.Random) : Stored(start);
+public sealed class Weight(Start start = Start.Random) : Stored(start)
+{
+    /// <summary>A table that rows are looked up in by number, such as one of word numbers.</summary>
+    internal bool LookedUp { get; init; }
+}
 
 /// <summary>Numbers that a layer keeps itself, such as a running average.</summary>
 public sealed class State(Start start = Start.Zeros) : Stored(start)

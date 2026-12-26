@@ -131,6 +131,33 @@ var recipe = new NetworkOptions
   its running averages once per part), and `Dropout` drops other numbers than it would in one large batch. A `Loss` of your own
   must be an average over the rows. An epoch ends its last update, however few batches that has.
 
+### Muon
+
+`Muon` moves a matrix of weights along its gradient with every direction in it given about the same size (Keller Jordan's method).
+In our two tests it reached a lower held-out loss than `Adam` with weight decay, at the same number of steps:
+
+```csharp
+var withMuon = new NetworkOptions
+{
+    Optimizer = () => new Muon(Rate.Cosine(0.02f, warmupSteps: 100), decay: 0.1f,
+        others: new Adam(Rate.Cosine(3e-3f, warmupSteps: 100), decay: 0.1f))
+};
+```
+
+| Held-out loss, 5 seeds (mean ± standard deviation) | Adam | Muon |
+|---|---|---|
+| Characters of a 1 MB text, a transformer of 2 layers, 2,000 steps | 1.802 ± 0.019 | 1.713 ± 0.007 |
+| The forest cover table (Covertype), 3 layers of 256, 5,000 steps | 0.319 ± 0.001 | 0.278 ± 0.002 |
+
+- It works on the matrices of layers and on the filters of convolutions. Biases, normalizations and the tables of `Embedding`
+  go to the `Adam` given as `others`.
+- Its rate is about how far a matrix moves in one step, whatever the size of its gradient. So it is chosen apart from Adam's.
+  Try 0.01 to 0.03.
+- **A step costs more.** It multiplies matrices more than ten times for each weight. For the table above, with batches of 128
+  rows, a step took about 2.4 times as long as one of Adam on one CPU thread. Adam given four times the steps reached 0.287 there, still above Muon.
+  For the text model a step took about 1.3 times as long.
+- Not measured: filters of convolutions, other networks, other data, longer runs.
+
 ### Watching a run
 
 `Progress` tells, at the end of each epoch, `Loss` and `ValidationLoss`. Every `ReportEverySteps` updates (100) it also tells, with

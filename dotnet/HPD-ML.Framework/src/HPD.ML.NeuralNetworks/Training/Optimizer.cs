@@ -118,6 +118,9 @@ public abstract class Optimizer
         /// <summary>Whether weight decay works on this weight: a table of numbers that started random.</summary>
         internal bool Decays => _weight.Start == Start.Random && _weight.Leaf!.Sizes.Length >= 2;
 
+        /// <summary>Whether <see cref="Muon"/> works on this weight: a matrix or the filters of a layer that multiplies.</summary>
+        internal bool Multiplies => Decays && _weight.Leaf!.Sizes.Length is 2 or 4 && _weight is not Weight { LookedUp: true };
+
         /// <summary>What an update changes, so that a step that is not applied leaves it. Not the added up gradients.</summary>
         internal IEnumerable<Stored> Lasting
             => _states.Where(s => !s.Key.StartsWith(Own, StringComparison.Ordinal)).Select(s => s.Value).Append(_count);
