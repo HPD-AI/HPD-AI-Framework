@@ -93,14 +93,15 @@ internal sealed partial class VideoSendHalf : IEncodedVideoFrameSink
 
     private Outcome Encode(in VideoFrame source, bool first, long rtp, RtpSenderAllocation allocation, long now)
     {
-        RtpEncodingParameters encoding = sender.CurrentEncoding;
+        RtpEncodingParameters encoding = sender.CurrentEncoding(0);
+        RtpPeerVideoRequest peer = sender.PeerRequest;
         VideoEncoderLimits limits = map.PeerLimits;
-        double asked = Math.Min(options.MaxFrameRate, encoding.MaxFramerate ?? double.MaxValue);
+        double asked = Math.Min(options.MaxFrameRate, Math.Min(encoding.MaxFramerate ?? double.MaxValue, peer.MaxFramerate ?? double.MaxValue));
         double frameRate = Math.Min(asked, limits.MaxFrameRate ?? double.MaxValue);
         if (!VideoSizeLadder.TryFit(
                 source.Format.Width,
                 source.Format.Height,
-                encoding.ScaleResolutionDownBy ?? 1,
+                (encoding.ScaleResolutionDownBy ?? 1) * (peer.ScaleResolutionDownBy ?? 1),
                 map.SendFormat,
                 limits,
                 frameRate,
@@ -137,10 +138,10 @@ internal sealed partial class VideoSendHalf : IEncodedVideoFrameSink
             sender.PacketOverheadBytes,
             maxPayload,
             measured,
-            sender.RetransmittedBitrate,
+            sender.RetransmittedBitrate(0),
             encoder?.Info.MinBitrate ?? 0,
             encoder?.Info.MaxBitrate ?? long.MaxValue,
-            encoding.MaxBitrate,
+            Lower(encoding.MaxBitrate, sender.MaxTotalBitrate),
             limits.MaxBitrate);
 
         VideoSize size = fitted;
@@ -193,7 +194,7 @@ internal sealed partial class VideoSendHalf : IEncodedVideoFrameSink
         if (needed)
         {
             // The queue is emptied first. It cannot be while a keyframe is in it, and then another is made only when forced.
-            if (sender.DiscardQueued())
+            if (sender.DiscardQueued(0))
             {
                 lock (gate)
                 {
@@ -303,6 +304,9 @@ internal sealed partial class VideoSendHalf : IEncodedVideoFrameSink
 
         return Outcome.Encoded;
     }
+
+    // The encoding's own maximum and the limit on the sender's encodings together both bound the one encoding.
+    private static long? Lower(long? first, long? second) => first is { } a && second is { } b ? Math.Min(a, b) : first ?? second;
 
     private Outcome Skipped(Outcome outcome)
     {
@@ -481,7 +485,7 @@ internal sealed partial class VideoSendHalf : IEncodedVideoFrameSink
             {
                 lock (sending)
                 {
-                    if (closed || sender.Send(packet) != RtpSendResult.Queued)
+                    if (closed || sender.Send(0, packet) != RtpSendResult.Queued)
                     {
                         return false;
                     }

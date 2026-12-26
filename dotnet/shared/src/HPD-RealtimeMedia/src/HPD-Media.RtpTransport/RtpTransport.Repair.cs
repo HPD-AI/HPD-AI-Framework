@@ -30,9 +30,12 @@ public sealed partial class RtpTransport
     {
         foreach (RtpSender sender in Volatile.Read(ref senderSnapshot))
         {
-            if (sender.RtxSsrc == ssrc && ssrc != 0)
+            foreach (RtpSendStream stream in sender.Streams)
             {
-                return true;
+                if (stream.RtxSsrc == ssrc && ssrc != 0)
+                {
+                    return true;
+                }
             }
         }
 
@@ -57,24 +60,27 @@ public sealed partial class RtpTransport
 
         foreach (RtpSender sender in Volatile.Read(ref senderSnapshot))
         {
-            if (sender.RtxSsrc == ssrc)
+            foreach (RtpSendStream stream in sender.Streams)
             {
-                ReplaceRtxSsrc(sender);
-                return;
+                if (stream.RtxSsrc == ssrc)
+                {
+                    ReplaceRtxSsrc(stream);
+                    return;
+                }
             }
         }
     }
 
     /// <summary>
-    /// Reserves the SSRC of a sender's RTX stream (RFC 4588 section 4) before RTX is negotiated, so the description that negotiates it can already name it
-    /// (<c>a=ssrc-group:FID</c>, RFC 5576 section 4.2). The SSRC is drawn here, unique among every SSRC of the transport, and takes part in the collision rules from
-    /// now on, as the RTX SSRC of an applied sender does (<see cref="RtpTransport.Apply"/> keeps it when it negotiates RTX for the sender, and drops it when it does not).
-    /// A sender that has an RTX SSRC keeps it.
+    /// Reserves the SSRC of the RTX stream (RFC 4588 section 4) of each encoding of a sender before RTX is negotiated, so the description that
+    /// negotiates it can already name them (<see cref="RtpEncodingParameters.RtxSsrc"/>; <c>a=ssrc-group:FID</c>, RFC 5576 section 4.2). They are
+    /// drawn here, unique among every SSRC of the transport, and take part in the collision rules from now on, as the RTX SSRCs of an applied sender
+    /// do (<see cref="RtpTransport.Apply"/> keeps them when it negotiates RTX for the sender, and drops them when it does not). An encoding that has
+    /// one keeps it.
     /// </summary>
     /// <param name="sender">A sender of this transport.</param>
-    /// <returns>The sender's RTX SSRC.</returns>
     /// <exception cref="ArgumentException">The sender does not belong to this transport.</exception>
-    public uint ReserveRtxSsrc(RtpSender sender)
+    public void ReserveRtxSsrc(RtpSender sender)
     {
         ArgumentNullException.ThrowIfNull(sender);
         lock (gate)
@@ -84,33 +90,39 @@ public sealed partial class RtpTransport
                 throw new ArgumentException("The sender does not belong to this transport.", nameof(sender));
             }
 
-            return sender.RtxSsrc != 0 ? sender.RtxSsrc : sender.ReserveRtx(NewSsrcLocked());
+            foreach (RtpSendStream stream in sender.Streams)
+            {
+                if (stream.RtxSsrc == 0)
+                {
+                    sender.ReserveRtx(stream, NewSsrcLocked());
+                }
+            }
         }
     }
 
     /// <summary>
-    /// Moves a sender's RTX stream to a new SSRC, as an SSRC collision of the RTX stream asks (RFC 4588 section 4, SSRC multiplexing): the colliding
+    /// Moves an encoding's RTX stream to a new SSRC, as an SSRC collision of the RTX stream asks (RFC 4588 section 4, SSRC multiplexing): the colliding
     /// stream ends with a BYE and takes a new SSRC; the media stream is untouched and no BYE is sent for it. The signaling that names the SSRC
     /// (<c>a=ssrc-group:FID</c>) is the caller's to update.
     /// </summary>
-    /// <param name="sender">The sender.</param>
-    /// <returns>The new RTX SSRC, or 0 when the sender has no RTX stream.</returns>
-    internal uint ReplaceRtxSsrc(RtpSender sender)
+    /// <param name="stream">The encoding's stream.</param>
+    /// <returns>The new RTX SSRC, or 0 when the encoding has no RTX stream.</returns>
+    internal uint ReplaceRtxSsrc(RtpSendStream stream)
     {
         uint old;
         uint next;
         bool sent;
         lock (gate)
         {
-            if (!senders.Contains(sender) || sender.RtxSsrc == 0)
+            if (!senders.Contains(stream.Sender) || stream.RtxSsrc == 0)
             {
                 return 0;
             }
 
-            old = sender.RtxSsrc;
-            sent = sender.RtxHasQueuedOrSent;
+            old = stream.RtxSsrc;
+            sent = stream.RtxHasQueuedOrSent;
             next = NewSsrcLocked();
-            sender.SwitchRtxSsrc(next);
+            stream.SwitchRtxSsrc(next);
             if (sent && Volatile.Read(ref closing) == 0)
             {
                 scheduler.SendByeFor([old]);

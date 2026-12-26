@@ -35,6 +35,25 @@ public sealed class BitrateAllocatorTests
     }
 
     [Fact]
+    public void ATotalMaximum_BoundsTheSumOfTheEncodings_ItsMinimum_AndTheElasticSurplus()
+    {
+        var allocator = new BitrateAllocator();
+        allocator.Register(Video() with
+        {
+            EnforceMinimum = true,
+            MaxTotalBitrate = 300_000,
+            Encodings = new[] { new EncodingRange(150_000, 500_000), new EncodingRange(150_000, 2_000_000), new EncodingRange(150_000, 8_000_000) },
+        });
+
+        EncodingAllocation[] result = Allocate(allocator, 20_000_000);
+
+        Assert.Equal(300_000, result.Sum(static entry => entry.Bitrate));
+        Assert.Equal(300_000, allocator.Limits.MaxAllocatableBitrate);
+        Assert.Equal(150_000, allocator.Limits.MinAllocatableBitrate);       // the first size's minimum
+        Assert.Throws<ArgumentException>(() => allocator.Register(Video() with { MaxTotalBitrate = 0 }));
+    }
+
+    [Fact]
     public void ATargetOfZero_PausesEverything()
     {
         var allocator = new BitrateAllocator();

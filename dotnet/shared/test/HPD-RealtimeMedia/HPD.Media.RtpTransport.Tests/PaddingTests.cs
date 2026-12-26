@@ -51,7 +51,7 @@ public sealed class PaddingTests
         });
         for (int i = 0; i < videoPackets; i++)
         {
-            video.Send(new RtpOutgoingPayload { Payload = new byte[videoPayload], Timestamp = 3000, Priority = RtpPacketPriority.Video, Marker = i == videoPackets - 1 });
+            video.Send(0, new RtpOutgoingPayload { Payload = new byte[videoPayload], Timestamp = 3000, Priority = RtpPacketPriority.Video, Marker = i == videoPackets - 1 });
         }
 
         if (videoPackets > 0)
@@ -84,7 +84,7 @@ public sealed class PaddingTests
         ushort osn = BinaryPrimitives.ReadUInt16BigEndian(item.Buffer.AsSpan(12, 2));
         Assert.Equal(rig.Video.LastSequenceNumberForTesting, (ushort)(osn + 0)); // the newest of the three: padding takes the latest stored packet first
         rig.Transport.RtxSlab.Return(item.Buffer);
-        Assert.Equal(0, rig.Video.Statistics.RetransmittedPackets);
+        Assert.Equal(0, rig.Video.GetStatistics(0).RetransmittedPackets);
     }
 
     [Fact]

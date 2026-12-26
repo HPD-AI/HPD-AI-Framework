@@ -129,7 +129,7 @@ await camera;
 (`HPD-Calls.WebRTC`) runs these pipelines on its peer connection's transport for you. One pipeline may both send and receive: set `Sender` and `Receiver`. `Playout` is
 `VideoPlayout.Immediate` by default, which holds nothing back; `VideoPlayout.Smoothed` releases frames at their pace.
 
-LiveKit and SIP calls carry no video. There is no simulcast, scalable video coding or
+LiveKit and SIP calls carry no video. A pipeline sends one encoding (no simulcast), and there is no scalable video coding or
 receive-side bandwidth estimation.
 
 Disposing `OutboundVideo` ends sending and leaves receiving on. Disposing the pipeline ends both;

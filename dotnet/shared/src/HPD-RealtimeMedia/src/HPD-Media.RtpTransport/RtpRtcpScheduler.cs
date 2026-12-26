@@ -40,6 +40,10 @@ internal sealed class RtpRtcpScheduler : IDisposable
     private const byte CnameItem = 1;
     private const byte MidItem = 15;
 
+    // RFC 8852 sections 3.1 and 3.2.
+    private const byte RtpStreamIdItem = 12;
+    private const byte RepairedRtpStreamIdItem = 13;
+
     private readonly object gate = new();
     private readonly RtpTransport transport;
     private readonly TimeProvider time;
@@ -54,9 +58,12 @@ internal sealed class RtpRtcpScheduler : IDisposable
 
     // What one report builds with, kept between reports (every report is built under the gate), so a report allocates nothing but its
     // packet buffer: the senders that report, the SDES chunks, the items of a CNAME (and of a CNAME with a media identifier).
-    private readonly List<(RtpSender Sender, RtpSender.SenderReportInfo Info)> senderReports = [];
+    private readonly List<RtpSender.SenderReportInfo> senderReports = [];
     private readonly List<RtcpSdesChunk> sdesChunks = [];
     private readonly Dictionary<byte[], RtcpSdesItem[]> sdesItemsWithMid = new(ReferenceEqualityComparer.Instance);
+    private readonly Dictionary<(byte[] Rid, byte Type), RtcpSdesItem[]> sdesItemsWithRid = new();
+    // What a chunk can carry beyond a CNAME and a media identifier: a stream identifier, once any sender has several encodings.
+    private int sdesRidBytes;
     private RtcpSdesChunk[] sdesChunkArray = [];
     private RtcpSdesItem[] sdesItems = [];
     private ITimer? timer;
@@ -515,17 +522,28 @@ internal sealed class RtpRtcpScheduler : IDisposable
         // The sending SSRCs report as senders (RFC 3550 section 6.4: an SR when data was sent since the second previous report).
         long sentSince = secondPreviousReport == 0 && previousReport == 0 ? long.MinValue : secondPreviousReport;
         senderReports.Clear();
+        int localStreams = 0;
+        sdesRidBytes = 0;
         foreach (RtpSender sender in senders)
         {
-            if (sender.TryGetSenderReport(nowTicks, sentSince, out RtpSender.SenderReportInfo info))
+            if (sender.EncodingCount > 1)
             {
-                senderReports.Add((sender, info));
+                sdesRidBytes = 2 + 16;
             }
 
-            // RFC 4588 section 6.1: the RTX stream reports as an independent sender of the same session.
-            if (sender.TryGetRtxSenderReport(nowTicks, sentSince, out RtpSender.SenderReportInfo rtxInfo))
+            foreach (RtpSendStream stream in sender.Streams)
             {
-                senderReports.Add((sender, rtxInfo));
+                localStreams++;
+                if (stream.TryGetSenderReport(nowTicks, sentSince, out RtpSender.SenderReportInfo info))
+                {
+                    senderReports.Add(info);
+                }
+
+                // RFC 4588 section 6.1: the RTX stream reports as an independent sender of the same session.
+                if (stream.TryGetRtxSenderReport(nowTicks, sentSince, out RtpSender.SenderReportInfo rtxInfo))
+                {
+                    senderReports.Add(rtxInfo);
+                }
             }
         }
 
@@ -551,8 +569,8 @@ internal sealed class RtpRtcpScheduler : IDisposable
             // Sender reports first, each with as many blocks as fit.
             while (senderIndex < senderReports.Count)
             {
-                (RtpSender sender, RtpSender.SenderReportInfo info) = senderReports[senderIndex];
-                int room = ReportBlockRoom(span.Length - written - 28 - SdesReserve(senders.Length) - extendedReportBytes);
+                RtpSender.SenderReportInfo info = senderReports[senderIndex];
+                int room = ReportBlockRoom(span.Length - written - 28 - SdesReserve(localStreams) - extendedReportBytes);
                 if (wroteReport && room < 0)
                 {
                     break;
@@ -584,7 +602,7 @@ internal sealed class RtpRtcpScheduler : IDisposable
             // Receiver reports for the blocks left, or one empty one when nothing else leads the compound.
             while (!wroteReport || nextBlock < blockCount)
             {
-                int room = ReportBlockRoom(span.Length - written - 8 - SdesReserve(senders.Length) - extendedReportBytes);
+                int room = ReportBlockRoom(span.Length - written - 8 - SdesReserve(localStreams) - extendedReportBytes);
                 int take = Math.Max(0, Math.Min(Math.Min(RtpTransportLimits.MaxReportBlocksPerReport, blockCount - nextBlock), room));
                 if (take == 0 && nextBlock < blockCount)
                 {
@@ -650,7 +668,7 @@ internal sealed class RtpRtcpScheduler : IDisposable
 
     private static int ReportBlockRoom(int bytes) => bytes < 0 ? -1 : bytes / 24;
 
-    private int SdesReserve(int localSsrcs) => 8 + (Math.Min((localSsrcs * 2) + 1, 31) * (4 + 2 + cname.Length + 2 + 16 + 4));
+    private int SdesReserve(int localSsrcs) => 8 + (Math.Min((localSsrcs * 2) + 1, 31) * (4 + 2 + cname.Length + 2 + 16 + 4 + sdesRidBytes));
 
     /// <summary>Writes the SDES packet(s): the CNAME of each local SSRC and, under BUNDLE, its media identifier.</summary>
     private int WriteSdes(Span<byte> destination, RtpSender[] senders, uint reporterSsrc)
@@ -660,16 +678,28 @@ internal sealed class RtpRtcpScheduler : IDisposable
         bool reporterListed = false;
         foreach (RtpSender sender in senders)
         {
-            uint ssrc = sender.Ssrc;
-            reporterListed |= ssrc == reporterSsrc;
             byte[]? mid = sender.MidBytesForRtcp;
-            RtcpSdesItem[] items = mid is { Length: > 0 and <= 255 } ? ItemsWithMid(mid) : sdesItems;
-            sdesChunks.Add(new RtcpSdesChunk { Ssrc = ssrc, Items = items });
-
-            // RFC 4588 section 5.2: the RTX stream has the CNAME of its media stream (and, under BUNDLE, its media identifier).
-            if (sender.RtxSsrc is not 0 and uint rtxSsrc)
+            foreach (RtpSendStream stream in sender.Streams)
             {
-                sdesChunks.Add(new RtcpSdesChunk { Ssrc = rtxSsrc, Items = items });
+                uint ssrc = stream.Ssrc;
+                reporterListed |= ssrc == reporterSsrc;
+                byte[]? rid;
+                lock (sender.Gate)
+                {
+                    rid = stream.WritesRid ? stream.RidBytes : null;
+                }
+
+                RtcpSdesItem[] items = rid is null
+                    ? mid is { Length: > 0 and <= 255 } ? ItemsWithMid(mid) : sdesItems
+                    : ItemsWithRid(mid, rid, RtpStreamIdItem);
+                sdesChunks.Add(new RtcpSdesChunk { Ssrc = ssrc, Items = items });
+
+                // RFC 4588 section 5.2: the RTX stream has the CNAME of its media stream (and, under BUNDLE, its media identifier); RFC 8852
+                // section 3.2: it names the rid of the stream it repairs.
+                if (stream.RtxSsrc is not 0 and uint rtxSsrc)
+                {
+                    sdesChunks.Add(new RtcpSdesChunk { Ssrc = rtxSsrc, Items = rid is null ? items : ItemsWithRid(mid, rid, RepairedRtpStreamIdItem) });
+                }
             }
         }
 
@@ -703,6 +733,25 @@ internal sealed class RtpRtcpScheduler : IDisposable
         return written;
     }
 
+    /// <summary>The items of a stream of a simulcast sender: the CNAME, its media identifier, and its rid or the rid it repairs.</summary>
+    private RtcpSdesItem[] ItemsWithRid(byte[]? mid, byte[] rid, byte type)
+    {
+        if (!sdesItemsWithRid.TryGetValue((rid, type), out RtcpSdesItem[]? items) || (mid is not null && !mid.AsSpan().SequenceEqual(items[1].Utf8Value.Span)))
+        {
+            if (sdesItemsWithRid.Count >= 384)
+            {
+                sdesItemsWithRid.Clear();
+            }
+
+            var stream = new RtcpSdesItem { Type = type, Utf8Value = rid };
+            var name = new RtcpSdesItem { Type = CnameItem, Utf8Value = cname };
+            items = mid is { Length: > 0 and <= 255 } ? [name, new RtcpSdesItem { Type = MidItem, Utf8Value = mid }, stream] : [name, stream];
+            sdesItemsWithRid[(rid, type)] = items;
+        }
+
+        return items;
+    }
+
     /// <summary>The CNAME and media identifier items of a sender, made once for each media identifier it has had.</summary>
     private RtcpSdesItem[] ItemsWithMid(byte[] mid)
     {
@@ -733,12 +782,15 @@ internal sealed class RtpRtcpScheduler : IDisposable
         {
             foreach (RtpSender sender in senders)
             {
-                ssrcs.Add(sender.Ssrc);
-
-                // RFC 4588 section 6.1: BYE packets are sent for both streams.
-                if (sender.RtxSsrc != 0)
+                foreach (RtpSendStream stream in sender.Streams)
                 {
-                    ssrcs.Add(sender.RtxSsrc);
+                    ssrcs.Add(stream.Ssrc);
+
+                    // RFC 4588 section 6.1: BYE packets are sent for both streams.
+                    if (stream.RtxSsrc != 0)
+                    {
+                        ssrcs.Add(stream.RtxSsrc);
+                    }
                 }
             }
 

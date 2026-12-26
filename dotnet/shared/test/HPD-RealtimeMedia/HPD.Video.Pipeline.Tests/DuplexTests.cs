@@ -279,14 +279,14 @@ public sealed class DuplexTests
         OwnedVideoFrame refused = Picture(pool, 3);
         Assert.False(pipeline.OutboundVideo.TryWrite(refused));
         refused.Dispose();
-        uint packets = kit.Ends[0].Sender.Statistics.PacketCount;
+        uint packets = kit.Ends[0].Sender.GetStatistics(0).PacketCount;
         for (int i = 0; i < 5; i++)
         {
             Write(kit.Ends[1].Pipeline, pool, i);
             kit.Run(34);
         }
 
-        Assert.Equal(packets, kit.Ends[0].Sender.Statistics.PacketCount);
+        Assert.Equal(packets, kit.Ends[0].Sender.GetStatistics(0).PacketCount);
         Assert.Equal(5, sinks[0].Count);
         Assert.Equal(1, pipeline.Statistics.Send!.FramesEncoded);
         pipeline.Update(kit.Ends[0].Map);
@@ -316,7 +316,7 @@ public sealed class DuplexTests
         Assert.True(returnedAtOnce);
         Assert.Equal(0, disposedInside);
         Assert.Equal(1, encoders[0].Disposed);
-        Assert.Equal(0u, kit.Ends[0].Sender.Statistics.PacketCount);
+        Assert.Equal(0u, kit.Ends[0].Sender.GetStatistics(0).PacketCount);
         await pipeline.DisposeAsync();
     }
 }

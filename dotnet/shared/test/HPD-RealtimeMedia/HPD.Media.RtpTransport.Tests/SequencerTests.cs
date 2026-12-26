@@ -57,7 +57,7 @@ public sealed class SequencerTests
         await using FeedbackKit kit = FeedbackKit.Create();
         await kit.SendAsync(0);
         kit.Path.SendFailure = new InvalidOperationException("path down");
-        kit.Sender.Send(new RtpOutgoingPayload { Payload = new byte[20], Timestamp = 960 });
+        kit.Sender.Send(0, new RtpOutgoingPayload { Payload = new byte[20], Timestamp = 960 });
         await WaitUntilAsync(() => kit.Sink.NotSent.Count == 1);
         kit.Path.SendFailure = null;
 

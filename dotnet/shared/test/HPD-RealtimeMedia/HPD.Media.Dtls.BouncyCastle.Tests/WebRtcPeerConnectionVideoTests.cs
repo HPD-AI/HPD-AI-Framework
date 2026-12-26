@@ -189,9 +189,9 @@ public sealed partial class WebRtcPeerConnectionTests
             Assert.Equal(numbers[i] + 1, numbers[i + 1]);
         }
 
-        Assert.NotEqual(0u, local.Sender.RtxSsrc);
-        Assert.Contains($"a=ssrc-group:FID {local.Sender.Ssrc} {local.Sender.RtxSsrc}", video, StringComparison.Ordinal);
-        Assert.Contains($"a=ssrc:{local.Sender.RtxSsrc} cname:", video, StringComparison.Ordinal);
+        Assert.NotEqual(0u, local.Sender.CurrentEncoding(0).RtxSsrc.GetValueOrDefault());
+        Assert.Contains($"a=ssrc-group:FID {local.Sender.CurrentEncoding(0).Ssrc.GetValueOrDefault()} {local.Sender.CurrentEncoding(0).RtxSsrc.GetValueOrDefault()}", video, StringComparison.Ordinal);
+        Assert.Contains($"a=ssrc:{local.Sender.CurrentEncoding(0).RtxSsrc.GetValueOrDefault()} cname:", video, StringComparison.Ordinal);
         Assert.DoesNotContain("goog-remb", video, StringComparison.Ordinal);
         Assert.Contains("a=extmap:5 http://www.webrtc.org/experiments/rtp-hdrext/playout-delay", video, StringComparison.Ordinal);
         Assert.Contains("a=extmap:13 urn:3gpp:video-orientation", video, StringComparison.Ordinal);
@@ -204,7 +204,7 @@ public sealed partial class WebRtcPeerConnectionTests
         Assert.Equal(numbers, Numbers(Sections(answer.Sdp)[1]));
         Assert.Equal(numbers[0], local.Negotiation!.Codec!.PayloadType);
         Assert.Equal((byte)numbers[1], local.Negotiation.SendRtx!.Value.PayloadType);
-        Assert.Contains($"a=ssrc:{local.Sender.RtxSsrc} cname:", video, StringComparison.Ordinal);
+        Assert.Contains($"a=ssrc:{local.Sender.CurrentEncoding(0).RtxSsrc.GetValueOrDefault()} cname:", video, StringComparison.Ordinal);
     }
 
     [Theory]
@@ -374,7 +374,7 @@ public sealed partial class WebRtcPeerConnectionTests
         Assert.Contains("a=group:BUNDLE 1\r\n", answer, StringComparison.Ordinal);
         Assert.True(video.IsStopped);
         await Task.WhenAll(offerer.WaitForConnectedAsync(), answerer.WaitForConnectedAsync()).WaitAsync(Timeout);
-        audio.Sender.Send(Pcmu(1, RtpAudioLevel.None));
+        audio.Sender.Send(0, Pcmu(1, RtpAudioLevel.None));
         using RtpIncomingPacket packet = await ReceiveRtpAsync(answerer.Transceivers.Single(t => t.Mid == "1").Receiver);
 
         // The next offer from either side still has both m-lines, in order.
@@ -477,13 +477,13 @@ public sealed partial class WebRtcPeerConnectionTests
         WebRtcTransceiver video = AddVideo(offerer);
         AddVideo(answerer);
         await NegotiateAsync(offerer, answerer);
-        Assert.Equal(0u, video.Sender.RtxSsrc);
+        Assert.Equal(0u, video.Sender.CurrentEncoding(0).RtxSsrc.GetValueOrDefault());
 
         string offer = (await offerer.CreateOfferAsync()).Description.Sdp;
-        uint named = video.Sender.RtxSsrc;
-        Assert.Contains($"a=ssrc-group:FID {video.Sender.Ssrc} {named}\r\n", offer, StringComparison.Ordinal);
+        uint named = video.Sender.CurrentEncoding(0).RtxSsrc.GetValueOrDefault();
+        Assert.Contains($"a=ssrc-group:FID {video.Sender.CurrentEncoding(0).Ssrc.GetValueOrDefault()} {named}\r\n", offer, StringComparison.Ordinal);
         AddVideo(offerer).Stop();
-        Assert.Equal(named, video.Sender.RtxSsrc);
+        Assert.Equal(named, video.Sender.CurrentEncoding(0).RtxSsrc.GetValueOrDefault());
     }
 
     [Fact]
@@ -647,10 +647,10 @@ public sealed partial class WebRtcPeerConnectionTests
                 while (await timer.WaitForNextTickAsync(stop.Token))
                 {
                     sequence++;
-                    video.Sender.Send(Marked((byte)'v', sequence));
-                    audio.Sender.Send(Marked((byte)'a', sequence));
-                    remoteVideo.Sender.Send(Marked((byte)'V', sequence));
-                    remoteAudio.Sender.Send(Marked((byte)'A', sequence));
+                    video.Sender.Send(0, Marked((byte)'v', sequence));
+                    audio.Sender.Send(0, Marked((byte)'a', sequence));
+                    remoteVideo.Sender.Send(0, Marked((byte)'V', sequence));
+                    remoteAudio.Sender.Send(0, Marked((byte)'A', sequence));
                 }
             }
             catch (OperationCanceledException)

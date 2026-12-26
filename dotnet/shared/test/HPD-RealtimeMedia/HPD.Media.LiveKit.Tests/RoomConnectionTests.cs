@@ -162,9 +162,9 @@ public sealed class RoomConnectionTests
         await Task.WhenAll(harness.Room.WaitForMediaConnectedAsync(), harness.Sfu.WaitForConnectedAsync()).WaitAsync(RoomHarness.Timeout);
         WebRtcTransceiver sender = harness.Sfu.Transceivers.Single(t => t.Mid == "0");
         byte[] sent = Enumerable.Range(0, 160).Select(i => (byte)i).ToArray();
-        sender.Sender.Send(new RtpOutgoingPayload { Payload = sent, Timestamp = 7 * 160u });
+        sender.Sender.Send(0, new RtpOutgoingPayload { Payload = sent, Timestamp = 7 * 160u });
         using RtpIncomingPacket received = await ReceiveAsync(subscribed.Track.Receiver);
-        Assert.Equal(sender.Sender.Ssrc, received.Header.Ssrc);
+        Assert.Equal(sender.Sender.CurrentEncoding(0).Ssrc.GetValueOrDefault(), received.Header.Ssrc);
         Assert.Equal(sent, received.Payload.ToArray());
 
         // The server moves another track onto the m-line: the first ends as replaced, the second starts.

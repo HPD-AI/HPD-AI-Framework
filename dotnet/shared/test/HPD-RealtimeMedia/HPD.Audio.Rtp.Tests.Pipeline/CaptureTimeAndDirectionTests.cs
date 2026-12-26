@@ -46,8 +46,8 @@ public sealed class CaptureTimeAndDirectionTests
         path.Deliver(SenderReport(senderSeconds: 1000, rtpTimestamp: 1160));
         path.Deliver(Packet(2, 1160));
         path.Deliver(Packet(3, 1320));
-        AudioFrame second = await ReadAsync(session);
-        AudioFrame third = await ReadAsync(session);
+        AudioFrame second = await ReadDecodedAsync(session);
+        AudioFrame third = await ReadDecodedAsync(session);
 
         Assert.Null(first.CaptureTime);
         Assert.InRange(second.CaptureTime!.Value, TimeSpan.Zero, Timeout);
@@ -207,6 +207,20 @@ public sealed class CaptureTimeAndDirectionTests
         AudioReadResult read = await session.InboundAudio!.ReadAsync().AsTask().WaitAsync(Timeout);
         Assert.True(read.HasFrame);
         return read.Frame;
+    }
+
+    // The jitter buffer plays by the real clock: when the machine stalls between two packets it fills the gap with sound of its own, which no
+    // sender captured.
+    private static async Task<AudioFrame> ReadDecodedAsync(MediaSession session)
+    {
+        AudioFrame frame;
+        do
+        {
+            frame = await ReadAsync(session);
+        }
+        while (frame.IsConcealed);
+
+        return frame;
     }
 
     private static async Task DrainAsync(MediaSession session, int count)

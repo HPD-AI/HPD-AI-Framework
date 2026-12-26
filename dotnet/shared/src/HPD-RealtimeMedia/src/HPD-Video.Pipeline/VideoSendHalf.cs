@@ -96,6 +96,11 @@ internal sealed partial class VideoSendHalf : IVideoFrameSink, IOwnedVideoFrameS
             throw new ArgumentException("A video pipeline sends on a video sender.", nameof(sender));
         }
 
+        if (sender.EncodingCount != 1)
+        {
+            throw new NotSupportedException("The video pipeline sends one encoding: give the sender one (simulcast from a pipeline is not supported).");
+        }
+
         this.sender = sender;
         this.map = map;
         this.codecs = codecs;

@@ -250,7 +250,7 @@ internal sealed class DuplexKit : IAsyncDisposable
             {
                 // The sender tells of a request it serves on the thread pool; the step that follows has to know of it.
                 for (long started = Environment.TickCount64;
-                    to.Pipeline.Send!.KeyFrameRequestsReceived < to.Sender.Statistics.KeyFrameRequestsServed;
+                    to.Pipeline.Send!.KeyFrameRequestsReceived < to.Sender.GetStatistics(0).KeyFrameRequestsServed;
                     Thread.Yield())
                 {
                     Assert.True(Environment.TickCount64 - started < 20_000, "A request did not reach the sending side.");

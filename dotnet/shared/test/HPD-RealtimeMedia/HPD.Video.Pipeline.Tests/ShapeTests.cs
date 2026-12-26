@@ -151,7 +151,7 @@ public sealed class ShapeTests
         // The sender tells nobody of a request.
         byte[] pli = [0x81, 206, 0, 2, 0, 0, 0, 1, 0, 0, 0x11, 0x11];
         transport.ProcessDatagram(pli, pli.Length, null);
-        Assert.Equal(1, end.Sender.Statistics.KeyFrameRequestsServed);
+        Assert.Equal(1, end.Sender.GetStatistics(0).KeyFrameRequestsServed);
         await Task.Delay(100);
         Assert.Equal(0, meters.Count("hpd.video.keyframe.requests"));
 

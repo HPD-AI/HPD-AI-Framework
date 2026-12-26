@@ -57,7 +57,7 @@ public sealed class AudioPipelineAllocationTests
             double highSize = MeanPayload(answererTap, 10, highPackets);
 
             // The peer's REMB says the path carries 20 kbit/s: the allocator gives less than the maximum and the encoder follows.
-            await SendRembAsync(answererTap, sender.Ssrc, 20_000);
+            await SendRembAsync(answererTap, sender.CurrentEncoding(0).Ssrc.GetValueOrDefault(), 20_000);
             await WaitAsync(() => spy.Encoders[0].Requested.Any(rate => rate <= 21_000), "Opus does not follow the REMB down");
             int lowFrom = answererTap.Of(OpusPayloadType).Length + 15;
             await WaitAsync(() => answererTap.Of(OpusPayloadType).Length > lowFrom + 40, "audio stops");
@@ -66,7 +66,7 @@ public sealed class AudioPipelineAllocationTests
             Assert.InRange(spy.Encoders[0].Requested.Min(), 12_000, 21_000);
 
             // The estimate recovers: the encoder is raised to its configured rate again.
-            await SendRembAsync(answererTap, sender.Ssrc, 1_000_000);
+            await SendRembAsync(answererTap, sender.CurrentEncoding(0).Ssrc.GetValueOrDefault(), 1_000_000);
             await WaitAsync(() => spy.Encoders[0].Requested[^1] == 32_000, "Opus does not follow the REMB up");
             int highAgainFrom = answererTap.Of(OpusPayloadType).Length + 15;
             await WaitAsync(() => answererTap.Of(OpusPayloadType).Length > highAgainFrom + 40, "audio stops");
@@ -100,7 +100,7 @@ public sealed class AudioPipelineAllocationTests
             Assert.Equal(32_000, spy.Encoders[0].Requested[^1]);
 
             // A REMB of 24 kbit/s: the encoder gets the allocation less the overhead, and the stream on the wire is the allocation.
-            await SendRembAsync(answererTap!, sender.Ssrc, 24_000);
+            await SendRembAsync(answererTap!, sender.CurrentEncoding(0).Ssrc.GetValueOrDefault(), 24_000);
             await WaitAsync(() => sender.Allocation is { Bitrate: 24_000 } && spy.Encoders[0].Requested[^1] == 24_000 - overhead, "Opus is not at the allocation less the overhead");
             int from = answererTap!.Of(OpusPayloadType).Length + 25;
             await WaitAsync(() => answererTap.Of(OpusPayloadType).Length > from + 100, "audio stops");
@@ -113,7 +113,7 @@ public sealed class AudioPipelineAllocationTests
             Assert.InRange(wireRate, 24_000 * 0.85, 24_000 * 1.1);
 
             // A REMB under the minimum: the minimum is enforced, and it is the encoder's 12 kbit/s plus the overhead.
-            await SendRembAsync(answererTap, sender.Ssrc, 5_000);
+            await SendRembAsync(answererTap, sender.CurrentEncoding(0).Ssrc.GetValueOrDefault(), 5_000);
             await WaitAsync(() => sender.Allocation is { } a && a.Bitrate == 12_000 + overhead && spy.Encoders[0].Requested[^1] == 12_000, "the enforced minimum is not the encoder's minimum plus the overhead");
 
             await streaming.CancelAsync();
@@ -135,7 +135,7 @@ public sealed class AudioPipelineAllocationTests
         await WaitAsync(() => answererTap!.Of(0).Length > 30, "audio does not flow");
 
         // A fixed-rate codec asks for exactly its rate (64 kbit/s) and has no rate control to follow.
-        await SendRembAsync(answererTap!, sender.Ssrc, 20_000);
+        await SendRembAsync(answererTap!, sender.CurrentEncoding(0).Ssrc.GetValueOrDefault(), 20_000);
         await Task.Delay(300);
         int before = answererTap!.Of(0).Length;
         await WaitAsync(() => answererTap.Of(0).Length > before + 30, "audio stops");

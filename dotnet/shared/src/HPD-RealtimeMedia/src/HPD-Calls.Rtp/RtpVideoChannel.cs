@@ -433,7 +433,7 @@ public sealed class RtpVideoChannel : IAsyncDisposable
                 decoded += statistics.Receive?.FramesDecoded ?? 0;
                 captured += statistics.Send?.FramesCaptured ?? 0;
                 bytesReceived += one.Receiver?.Statistics.BytesReceived ?? 0;
-                octetsSent += one.Sender?.Statistics.OctetCount ?? 0;
+                octetsSent += one.Sender?.GetStatistics(0).OctetCount ?? 0;
             }
 
             double? incoming = inboundBytes.Sample(bytesReceived, now, time);
@@ -493,7 +493,7 @@ public sealed class RtpVideoChannel : IAsyncDisposable
                     [
                         new VideoEncodingStatistics
                         {
-                            Ssrc = one.Sender!.Ssrc,
+                            Ssrc = one.Sender!.CurrentEncoding(0).Ssrc!.Value,
                             Active = one.Pipeline.MediaMap.CanSend && !one.Pipeline.IsSendPaused,
                             Codec = MimeType(one.Pipeline.MediaMap.SendFormat.Encoding),
                             Frames = outbound.FramesEncoded,
