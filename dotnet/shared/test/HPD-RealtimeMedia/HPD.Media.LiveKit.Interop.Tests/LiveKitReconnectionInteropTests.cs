@@ -302,7 +302,7 @@ public sealed class LiveKitReconnectionInteropTests(LiveKitReconnectServerFixtur
             InteropParticipant participant = await InteropParticipant.JoinAsync(server.Url, agent.Room.Name, identity, output,
                 options => options with
                 {
-                    SubscribeAudio = p => p.Kind == LiveKitParticipantKind.Agent,
+                    Subscriptions = new() { Audio = new() { Participants = p => p.Kind == LiveKitParticipantKind.Agent } },
                     PeerConnection = options.PeerConnection with { IcePolicy = HPD.Media.WebRTC.IceGatheringPolicy.RelayOnly }
                 });
             var user = new EchoUser(agent, participant, output);
@@ -310,7 +310,7 @@ public sealed class LiveKitReconnectionInteropTests(LiveKitReconnectServerFixtur
             await user.Call.WaitForConnectedAsync().WaitAsync(Timeout);
             await user.FollowEchoTrackAsync();
             await participant.Room.WaitForMediaConnectedAsync().WaitAsync(Timeout);
-            LiveKitLocalTrack mic = await participant.Room.PublishAudioTrackAsync(new LiveKitAudioTrackOptions { Cid = identity + "-mic", Name = identity });
+            LiveKitLocalTrack mic = await participant.Room.PublishTrackAsync(new LiveKitTrackOptions { Cid = identity + "-mic", Name = identity });
             user.speaks = InteropAudio.StartPipeline(mic.Transceiver, null);
             using var timeout = new CancellationTokenSource(Timeout);
             while (!user.Call.Room.RemoteTracksOf(identity).Any())

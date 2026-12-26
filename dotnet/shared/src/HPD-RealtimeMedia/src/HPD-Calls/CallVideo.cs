@@ -62,7 +62,7 @@ public sealed class CallVideo
     private IVideoSink? sender;
     private Action? forceKeyFrame;
     private Action? askKeyFrame;
-    private TaskCompletionSource<bool>? frameToSend;
+    private TaskCompletionSource<(int Width, int Height)?>? frameToSend;
     private Func<VideoStatistics>? statisticsSource;
     private VideoStatistics retired = new() { Outbound = new VideoOutboundStatistics { Encodings = [] } };
     private long retiredInboxDrops;
@@ -583,17 +583,17 @@ public sealed class CallVideo
         }
     }
 
-    internal Task<bool> WaitForFrameToSendAsync(CancellationToken cancellationToken)
+    internal Task<(int Width, int Height)?> WaitForFrameToSendAsync(CancellationToken cancellationToken)
     {
         lock (gate)
         {
             if (!IsSupported || completed || sendFailed)
             {
-                return Task.FromResult(false);
+                return Task.FromResult<(int Width, int Height)?>(null);
             }
 
-            frameToSend ??= new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
-            Task<bool> waiting = frameToSend.Task;
+            frameToSend ??= new TaskCompletionSource<(int Width, int Height)?>(TaskCreationOptions.RunContinuationsAsynchronously);
+            Task<(int Width, int Height)?> waiting = frameToSend.Task;
             SignalFrameToSendLocked();
             return waiting.WaitAsync(cancellationToken);
         }
@@ -861,7 +861,7 @@ public sealed class CallVideo
         }
 
         Dispose(kept);
-        frameToSend?.TrySetResult(false);
+        frameToSend?.TrySetResult(null);
         frameToSend = null;
     }
 
@@ -870,7 +870,7 @@ public sealed class CallVideo
         if (frameToSend is { } waiting && sender is null && State.CanSend && kept is { Count: > 0 })
         {
             frameToSend = null;
-            waiting.TrySetResult(true);
+            waiting.TrySetResult((lastWidth, lastHeight));
         }
     }
 

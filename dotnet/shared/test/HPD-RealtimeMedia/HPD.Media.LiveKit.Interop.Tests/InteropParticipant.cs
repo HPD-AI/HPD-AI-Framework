@@ -75,7 +75,7 @@ internal sealed class InteropParticipant : IAsyncDisposable
             Url = url,
             Token = LiveKitServerFixture.Token(identity, room),
             PeerConnection = PeerOptions() with { LoggerFactory = log },
-            SubscribeAudio = p => p.Kind == LiveKitParticipantKind.Standard,
+            Subscriptions = new() { Audio = new() { Participants = p => p.Kind == LiveKitParticipantKind.Standard } },
             LoggerFactory = log
         };
         participant.Room = await LiveKitRoomConnection.ConnectAsync(configure?.Invoke(options) ?? options);

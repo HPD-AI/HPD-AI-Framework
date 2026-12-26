@@ -20,13 +20,13 @@ public sealed partial class RoomReconnectionTests
     public async Task PublisherAudio_AnswersNacksWithResends_AndHasNoCongestionFeedback()
     {
         ParticipantInfo[] present = [FakeRoom.Participant("PA_b", "bob", tracks: FakeRoom.AudioTrack("TR_b"))];
-        await using RoomHarness harness = await RoomHarness.StartAsync(o => o with { SubscribeAudio = p => p.Identity == "bob" }, FakeRoom.Join(0, 0, present));
+        await using RoomHarness harness = await RoomHarness.StartAsync(o => o with { Subscriptions = new() { Audio = new() { Participants = p => p.Identity == "bob" } } }, FakeRoom.Join(0, 0, present));
 
         // The SFU loses the 6th and 7th RTP packets it is sent.
         harness.Sfu.SelectedPathWrapperForTesting = path => new LosingPath(path, lose: [6, 7]);
         await harness.Session.NextAsync(SignalRequest.MessageOneofCase.Subscription);
         await harness.AnswerAsync(await harness.NextOfferAsync(), new Dictionary<string, string> { ["0"] = "TR_b" });
-        Task<LiveKitLocalTrack> publishing = harness.Room.PublishAudioTrackAsync(new LiveKitAudioTrackOptions { Cid = "c1", Name = "hpd:bob" });
+        Task<LiveKitLocalTrack> publishing = harness.Room.PublishTrackAsync(new LiveKitTrackOptions { Cid = "c1", Name = "hpd:bob" });
         await harness.Session.NextAsync(SignalRequest.MessageOneofCase.AddTrack);
         SessionDescription offer = await harness.NextOfferAsync();
         await harness.AnswerAsync(offer, new Dictionary<string, string> { ["0"] = "TR_b" });
@@ -77,7 +77,7 @@ public sealed partial class RoomReconnectionTests
     public async Task SubscriberAudio_SendsNacksTowardTheSfuOnLoss_AndHasNoCongestionFeedback()
     {
         JoinResponse join = FakeRoom.Join(0, 0, FakeRoom.Participant("PA_b", "bob", tracks: FakeRoom.AudioTrack("TR_b")));
-        await using RoomHarness harness = await RoomHarness.StartAsync(o => o with { SubscribeAudio = p => p.Identity == "bob" }, join);
+        await using RoomHarness harness = await RoomHarness.StartAsync(o => o with { Subscriptions = new() { Audio = new() { Participants = p => p.Identity == "bob" } } }, join);
 
         // The room loses the 6th and 7th RTP packets the SFU sends it.
         harness.Room.Peer.SelectedPathWrapperForTesting = path => new LosingPath(path, lose: [6, 7]);
@@ -130,7 +130,7 @@ public sealed partial class RoomReconnectionTests
         await using RoomHarness harness = await RoomHarness.StartAsync(
             o => o with
             {
-                SubscribeAudio = p => p.Identity == "bob",
+                Subscriptions = new() { Audio = new() { Participants = p => p.Identity == "bob" } },
                 PeerConnection = o.PeerConnection with { Codecs = new RtpCodecCapabilities { Audio = opusWithoutNack } }
             },
             join);

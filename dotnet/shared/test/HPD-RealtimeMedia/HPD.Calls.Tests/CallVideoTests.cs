@@ -342,7 +342,7 @@ public sealed class CallVideoTests
         var leases = new Leases();
         var call = new TestCall("first");
         CallVideoRoute route = call.SupportCamera();
-        Task<bool> wanted = route.WaitForFrameToSendAsync();
+        Task<(int Width, int Height)?> wanted = route.WaitForFrameToSendAsync();
         route.SetDirections(true, true);
         Assert.False(wanted.IsCompleted);
 
@@ -350,15 +350,16 @@ public sealed class CallVideoTests
         Assert.True(call.Video.Outbound.TryWrite(leases.Frame(1)));
         Assert.False(wanted.IsCompleted);
         route.SetDirections(true, true);
-        Assert.True(await wanted.WaitAsync(Wait.Timeout));
+        // The wait ends with the size of the picture that waits, which a call kind publishes with.
+        Assert.Equal((Small.Width, Small.Height), await wanted.WaitAsync(Wait.Timeout));
 
         var sink = new SendingEnd();
         route.AttachSender(sink, sink.ForceKeyFrame);
         Assert.Equal(["key", "1"], sink.Log);
-        Task<bool> again = route.WaitForFrameToSendAsync();
+        Task<(int Width, int Height)?> again = route.WaitForFrameToSendAsync();
         Assert.False(again.IsCompleted);
         await call.HangUpAsync();
-        Assert.False(await again.WaitAsync(Wait.Timeout));
+        Assert.Null(await again.WaitAsync(Wait.Timeout));
         leases.AssertAllReturned();
     }
 
@@ -486,13 +487,13 @@ public sealed class CallVideoTests
         var call = new TestCall("fail-out");
         CallVideoRoute route = call.SupportCamera();
         Assert.True(call.Video.Outbound.TryWrite(leases.Frame(1)));
-        Task<bool> wanted = route.WaitForFrameToSendAsync();
+        Task<(int Width, int Height)?> wanted = route.WaitForFrameToSendAsync();
 
         route.FailSend();
         route.SetDirections(true, true);
 
-        Assert.False(await wanted.WaitAsync(Wait.Timeout));
-        Assert.False(await route.WaitForFrameToSendAsync());
+        Assert.Null(await wanted.WaitAsync(Wait.Timeout));
+        Assert.Null(await route.WaitForFrameToSendAsync());
         Assert.Equal(new CallVideoState { CanReceive = true, ReceivePause = VideoPause.NotRead, SendPause = VideoPause.Off }, call.Video.State);
         Assert.Equal(1, leases.Returned);
         OwnedVideoFrame refused = leases.Frame(2);

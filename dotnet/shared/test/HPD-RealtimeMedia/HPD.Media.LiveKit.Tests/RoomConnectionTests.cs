@@ -93,12 +93,6 @@ public sealed class RoomConnectionTests
         Assert.Equal(3u, third.Id);
         Assert.Equal((3, 0), RoomHarness.Sections(third.Sdp, "audio"));
         await harness.AnswerAsync(third);
-
-        // Video sections are never added: video subscription is not enabled.
-        await harness.Session.SendAsync(new SignalResponse { MediaSectionsRequirement = new MediaSectionsRequirement { NumAudios = 1, NumVideos = 2 } });
-        SessionDescription fourth = await harness.NextOfferAsync();
-        Assert.Equal((4, 0), RoomHarness.Sections(fourth.Sdp, "audio"));
-        Assert.Equal((0, 0), RoomHarness.Sections(fourth.Sdp, "video"));
     }
 
     [Fact]
@@ -142,7 +136,7 @@ public sealed class RoomConnectionTests
     public async Task MidToTrackId_MapsSelectedTracks_ToTheirMLines_AndMediaArrivesOnTheStream()
     {
         JoinResponse join = FakeRoom.Join(0, 0, FakeRoom.Participant("PA_b", "bob", tracks: FakeRoom.AudioTrack("TR_b")));
-        await using RoomHarness harness = await RoomHarness.StartAsync(o => o with { SubscribeAudio = p => p.Identity == "bob" }, join);
+        await using RoomHarness harness = await RoomHarness.StartAsync(o => o with { Subscriptions = new() { Audio = new() { Participants = p => p.Identity == "bob" } } }, join);
 
         SignalRequest subscription = await harness.Session.NextAsync(SignalRequest.MessageOneofCase.Subscription);
         Assert.True(subscription.Subscription!.Subscribe);
@@ -193,7 +187,7 @@ public sealed class RoomConnectionTests
             FakeRoom.Participant("PA_b", "bob", tracks: [FakeRoom.AudioTrack("TR_mic"), FakeRoom.AudioTrack("TR_screen", TrackSource.ScreenShareAudio)]),
             FakeRoom.Participant("PA_c", "carol", kind: ParticipantInfo.Types.Kind.Agent, tracks: FakeRoom.AudioTrack("TR_c")));
         await using RoomHarness harness = await RoomHarness.StartAsync(
-            o => o with { SubscribeAudio = p => p.Kind == LiveKitParticipantKind.Standard }, join);
+            o => o with { Subscriptions = new() { Audio = new() { Participants = p => p.Kind == LiveKitParticipantKind.Standard } } }, join);
 
         SignalRequest first = await harness.Session.NextAsync(SignalRequest.MessageOneofCase.Subscription);
         Assert.Equal(["TR_mic"], first.Subscription!.TrackSids);
@@ -205,7 +199,7 @@ public sealed class RoomConnectionTests
         Assert.Equal(["TR_c"], second.Subscription.TrackSids);
 
         // A new selection unsubscribes.
-        await harness.Room.SetAudioSelectionAsync(p => p.Identity == "carol");
+        await harness.Room.SetSubscriptionsAsync(new() { Audio = new() { Participants = p => p.Identity == "carol" } });
         SignalRequest third = await harness.Session.NextAsync(SignalRequest.MessageOneofCase.Subscription);
         Assert.False(third.Subscription!.Subscribe);
         Assert.Equal(["TR_mic"], third.Subscription.TrackSids);
@@ -215,7 +209,7 @@ public sealed class RoomConnectionTests
     public async Task FailedSubscription_IsNotRetriedOnUpdates_OnlyOnARefresh()
     {
         JoinResponse join = FakeRoom.Join(0, 0, FakeRoom.Participant("PA_b", "bob", tracks: FakeRoom.AudioTrack("TR_b")));
-        await using RoomHarness harness = await RoomHarness.StartAsync(o => o with { SubscribeAudio = _ => true }, join);
+        await using RoomHarness harness = await RoomHarness.StartAsync(o => o with { Subscriptions = new() { Audio = new() { Participants = _ => true } } }, join);
         Assert.Equal(["TR_b"], (await harness.Session.NextAsync(SignalRequest.MessageOneofCase.Subscription)).Subscription!.TrackSids);
 
         await harness.Session.SendAsync(new SignalResponse { SubscriptionResponse = new SubscriptionResponse { TrackSid = "TR_b", Err = SubscriptionError.SeTrackNotfound } });
@@ -234,7 +228,7 @@ public sealed class RoomConnectionTests
     {
         JoinResponse join = FakeRoom.Join(0, 0, FakeRoom.Participant("PA_b", "bob",
             tracks: [FakeRoom.AudioTrack("TR_e2ee", encryption: Encryption.Types.Type.Gcm), FakeRoom.AudioTrack("TR_plain")]));
-        await using RoomHarness harness = await RoomHarness.StartAsync(o => o with { SubscribeAudio = _ => true }, join);
+        await using RoomHarness harness = await RoomHarness.StartAsync(o => o with { Subscriptions = new() { Audio = new() { Participants = _ => true } } }, join);
 
         LiveKitTrackRefusedEvent refused = await harness.NextEventAsync<LiveKitTrackRefusedEvent>();
         Assert.Equal("bob", refused.ParticipantIdentity);
@@ -310,7 +304,7 @@ public sealed class RoomConnectionTests
     public async Task ANewSidForAKnownIdentity_IsARejoin_AndLateUpdatesOfTheOldSidAreIgnored()
     {
         JoinResponse join = FakeRoom.Join(0, 0, FakeRoom.Participant("PA_old", "bob", version: 9, tracks: FakeRoom.AudioTrack("TR_old")));
-        await using RoomHarness harness = await RoomHarness.StartAsync(o => o with { SubscribeAudio = _ => true }, join);
+        await using RoomHarness harness = await RoomHarness.StartAsync(o => o with { Subscriptions = new() { Audio = new() { Participants = _ => true } } }, join);
         Assert.Equal(["TR_old"], (await harness.Session.NextAsync(SignalRequest.MessageOneofCase.Subscription)).Subscription!.TrackSids);
 
         await harness.Session.SendAsync(FakeRoom.Update(FakeRoom.Participant("PA_new", "bob", version: 1, tracks: FakeRoom.AudioTrack("TR_new"))));
@@ -334,7 +328,7 @@ public sealed class RoomConnectionTests
         await using RoomHarness harness = await RoomHarness.StartAsync();
         await harness.AnswerAsync(await harness.NextOfferAsync());
 
-        Task<LiveKitLocalTrack> publishing = harness.Room.PublishAudioTrackAsync(new LiveKitAudioTrackOptions { Cid = "call-1", Name = "hpd:bob", Dtx = false });
+        Task<LiveKitLocalTrack> publishing = harness.Room.PublishTrackAsync(new LiveKitTrackOptions { Cid = "call-1", Name = "hpd:bob", Dtx = false });
         AddTrackRequest add = (await harness.Session.NextAsync(SignalRequest.MessageOneofCase.AddTrack)).AddTrack!;
         Assert.Equal("call-1", add.Cid);
         Assert.Equal("hpd:bob", add.Name);
@@ -375,18 +369,18 @@ public sealed class RoomConnectionTests
         await using RoomHarness harness = await RoomHarness.StartAsync(o => o with { PublishTimeout = TimeSpan.FromMilliseconds(500) });
         await harness.AnswerAsync(await harness.NextOfferAsync());
 
-        Task<LiveKitLocalTrack> refused = harness.Room.PublishAudioTrackAsync(new LiveKitAudioTrackOptions { Cid = "denied" });
+        Task<LiveKitLocalTrack> refused = harness.Room.PublishTrackAsync(new LiveKitTrackOptions { Cid = "denied" });
         AddTrackRequest add = (await harness.Session.NextAsync(SignalRequest.MessageOneofCase.AddTrack)).AddTrack!;
         await harness.Session.SendAsync(new SignalResponse { RequestResponse = new RequestResponse { Reason = RequestResponse.Types.Reason.NotAllowed, Message = "no publish permission", AddTrack = add } });
         LiveKitRequestException exception = await Assert.ThrowsAsync<LiveKitRequestException>(() => refused);
         Assert.Equal(LiveKitRequestError.NotAllowed, exception.Error);
         Assert.Contains("no publish permission", exception.Message, StringComparison.Ordinal);
 
-        Task<LiveKitLocalTrack> unanswered = harness.Room.PublishAudioTrackAsync(new LiveKitAudioTrackOptions { Cid = "silent" });
+        Task<LiveKitLocalTrack> unanswered = harness.Room.PublishTrackAsync(new LiveKitTrackOptions { Cid = "silent" });
         await Assert.ThrowsAsync<TimeoutException>(() => unanswered.WaitAsync(RoomHarness.Timeout));
         Assert.Empty(harness.Room.PublishedTracks);
 
-        await Assert.ThrowsAsync<ArgumentException>(() => harness.Room.PublishAudioTrackAsync(new LiveKitAudioTrackOptions { Cid = "has space" }));
+        await Assert.ThrowsAsync<ArgumentException>(() => harness.Room.PublishTrackAsync(new LiveKitTrackOptions { Cid = "has space" }));
     }
 
     [Fact]
@@ -406,7 +400,7 @@ public sealed class RoomConnectionTests
         Assert.Empty(before.TrackPermissions[0].TrackSids);
         Assert.True(before.TrackPermissions[1].AllTracks);
 
-        Task<LiveKitLocalTrack> publishing = harness.Room.PublishAudioTrackAsync(new LiveKitAudioTrackOptions { Cid = "call-bob" });
+        Task<LiveKitLocalTrack> publishing = harness.Room.PublishTrackAsync(new LiveKitTrackOptions { Cid = "call-bob" });
         await harness.Session.NextAsync(SignalRequest.MessageOneofCase.AddTrack);
         await harness.AnswerAsync(await harness.NextOfferAsync());
         await harness.Session.SendAsync(new SignalResponse { TrackPublished = new TrackPublishedResponse { Cid = "call-bob", Track = new TrackInfo { Sid = "TR_bob" } } });
@@ -428,7 +422,7 @@ public sealed class RoomConnectionTests
     {
         await using RoomHarness harness = await RoomHarness.StartAsync();
         await harness.AnswerAsync(await harness.NextOfferAsync());
-        Task<LiveKitLocalTrack> publishing = harness.Room.PublishAudioTrackAsync(new LiveKitAudioTrackOptions { Cid = "c1" });
+        Task<LiveKitLocalTrack> publishing = harness.Room.PublishTrackAsync(new LiveKitTrackOptions { Cid = "c1" });
         await harness.Session.NextAsync(SignalRequest.MessageOneofCase.AddTrack);
         await harness.AnswerAsync(await harness.NextOfferAsync());
         await harness.Session.SendAsync(new SignalResponse { TrackPublished = new TrackPublishedResponse { Cid = "c1", Track = new TrackInfo { Sid = "TR_1" } } });
@@ -459,7 +453,7 @@ public sealed class RoomConnectionTests
     public async Task RoomSignals_AreSurfacedAsEvents()
     {
         JoinResponse join = FakeRoom.Join(0, 0, FakeRoom.Participant("PA_b", "bob", tracks: FakeRoom.AudioTrack("TR_b")));
-        await using RoomHarness harness = await RoomHarness.StartAsync(o => o with { SubscribeAudio = _ => true }, join);
+        await using RoomHarness harness = await RoomHarness.StartAsync(o => o with { Subscriptions = new() { Audio = new() { Participants = _ => true } } }, join);
 
         var speakers = new SpeakersChanged();
         speakers.Speakers.Add(new SpeakerInfo { Sid = "PA_b", Level = 0.5f, Active = true });
@@ -541,7 +535,7 @@ public sealed class RoomConnectionTests
         Assert.Equal(LiveKitRoomDisconnectKind.Left, harness.Room.Disconnect!.Kind);
         LiveKitConnectionStateChangedEvent ended = await harness.NextEventAsync<LiveKitConnectionStateChangedEvent>(e => e.State == LiveKitRoomConnectionState.Disconnected);
         Assert.Equal(LiveKitDisconnectReason.ClientInitiated, ended.Disconnect!.Reason);
-        await Assert.ThrowsAsync<ObjectDisposedException>(() => harness.Room.PublishAudioTrackAsync(new LiveKitAudioTrackOptions()));
+        await Assert.ThrowsAsync<ObjectDisposedException>(() => harness.Room.PublishTrackAsync(new LiveKitTrackOptions()));
         await harness.Room.DisposeAsync();
     }
 
@@ -614,7 +608,7 @@ public sealed class RoomConnectionTests
     public async Task Selector_ThatThrows_IsTreatedAsNotSelected()
     {
         JoinResponse join = FakeRoom.Join(0, 0, FakeRoom.Participant("PA_b", "bob", tracks: FakeRoom.AudioTrack("TR_b")));
-        await using RoomHarness harness = await RoomHarness.StartAsync(o => o with { SubscribeAudio = _ => throw new InvalidOperationException("boom") }, join);
+        await using RoomHarness harness = await RoomHarness.StartAsync(o => o with { Subscriptions = new() { Audio = new() { Participants = _ => throw new InvalidOperationException("boom") } } }, join);
         Assert.False(await harness.Session.ArrivesAsync(SignalRequest.MessageOneofCase.Subscription, Quiet));
         Assert.Equal(LiveKitRoomConnectionState.Connected, harness.Room.State);
     }

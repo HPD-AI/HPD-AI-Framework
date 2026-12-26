@@ -123,6 +123,9 @@ internal sealed partial class LiveKitRoomEngine
             case SignalResponse.MessageOneofCase.RoomMoved:
                 await OnRoomMovedAsync(message.RoomMoved!).ConfigureAwait(false);
                 break;
+            case SignalResponse.MessageOneofCase.StreamStateUpdate:
+                OnStreamState(message.StreamStateUpdate!);
+                break;
             case SignalResponse.MessageOneofCase.TrackSubscribed:
                 // The server bound the track to its m-line; the answer's mid_to_track_id already mapped it.
                 break;
@@ -223,11 +226,6 @@ internal sealed partial class LiveKitRoomEngine
     private void OnMediaSectionsRequirement(MediaSectionsRequirement requirement)
     {
         LiveKitLog.MediaSectionsRequired(logger, requirement.NumAudios, requirement.NumVideos);
-        if (requirement.NumVideos > 0)
-        {
-            LiveKitLog.VideoSectionsIgnored(logger, requirement.NumVideos);
-        }
-
         // Each added transceiver asks for negotiation; requests made while an offer is outstanding are coalesced into one
         // offer when it is answered. A requirement of 0/0 asks for a re-offer as it is.
         for (uint i = 0; i < requirement.NumAudios; i++)
@@ -235,7 +233,12 @@ internal sealed partial class LiveKitRoomEngine
             peer.AddTransceiver(new WebRtcTransceiverInit { Kind = RtpMediaKind.Audio, Direction = SdpMediaDirection.RecvOnly });
         }
 
-        if (requirement.NumAudios == 0)
+        for (uint i = 0; i < requirement.NumVideos; i++)
+        {
+            peer.AddTransceiver(new WebRtcTransceiverInit { Kind = RtpMediaKind.Video, Direction = SdpMediaDirection.RecvOnly });
+        }
+
+        if (requirement is { NumAudios: 0, NumVideos: 0 })
         {
             peer.RequestNegotiation();
         }
@@ -328,7 +331,17 @@ internal sealed partial class LiveKitRoomEngine
             PublishParticipants();
             await ReconcileSubscriptionsAsync().ConfigureAwait(false);
         }
+
+        foreach (RemoteTrackState track in reshaped)
+        {
+            await SendSettingsAsync(track, paced: true).ConfigureAwait(false);
+        }
+
+        reshaped.Clear();
     }
+
+    /// <summary>Video tracks whose shape the update in hand changed (loop state).</summary>
+    private readonly List<RemoteTrackState> reshaped = [];
 
     /// <summary>
     /// Merges one participant update by identity: an older or equal version of the same participant id is dropped; a new
@@ -442,20 +455,36 @@ internal sealed partial class LiveKitRoomEngine
         Emit(new LiveKitParticipantJoinedEvent(info, alreadyPresent));
     }
 
-    /// <summary>Brings the remote audio track table in line with a participant's track list.</summary>
+    /// <summary>Brings the remote track table in line with a participant's track list.</summary>
     private void SyncRemoteTracks(LiveKitParticipantInfo info)
     {
         foreach (LiveKitTrackInfo track in info.Tracks)
         {
-            if (track.Type != LiveKitTrackType.Audio)
+            if (track.Type is not (LiveKitTrackType.Audio or LiveKitTrackType.Video))
             {
                 continue;
             }
 
             if (remoteTracks.TryGetValue(track.Sid, out RemoteTrackState? existing))
             {
+                LiveKitTrackInfo before = existing.Info;
                 existing.Info = track;
                 existing.ParticipantSid = info.Sid;
+                if (existing.Mapped is { } mapped)
+                {
+                    existing.Mapped = mapped with { Info = track };
+                    PublishRemoteTracks();
+                    if (before.Muted != track.Muted)
+                    {
+                        Emit(new LiveKitRemoteTrackMutedEvent(existing.Mapped));
+                    }
+                }
+
+                // A limit of one side takes the other from the track's shape, which may have changed.
+                if (existing is { IsVideo: true, Settings: not null } && (before.Width != track.Width || before.Height != track.Height))
+                {
+                    reshaped.Add(existing);
+                }
             }
             else
             {
@@ -507,6 +536,8 @@ internal sealed partial class LiveKitRoomEngine
         {
             return;
         }
+
+        ForgetSettings(track);
 
         if (track.Mapped is { } mapped)
         {

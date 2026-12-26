@@ -79,11 +79,11 @@ public sealed class CallVideoRoute
     public void AttachSender(IVideoSink? sink, Action? forceKeyFrame) => video.AttachSender(sink, forceKeyFrame);
 
     /// <summary>
-    /// Waits until a frame waits that the call can send and no sink is attached, so that a call kind makes its sending end
-    /// with the first picture and not before.
+    /// Completes once a frame waits for a sending end: with the size of the newest one, or null once the video sends nothing
+    /// any more.
     /// </summary>
-    /// <returns>True when a frame waits; false when this video will send no more.</returns>
-    public Task<bool> WaitForFrameToSendAsync(CancellationToken cancellationToken = default) =>
+    /// <param name="cancellationToken">Stops waiting.</param>
+    public Task<(int Width, int Height)?> WaitForFrameToSendAsync(CancellationToken cancellationToken = default) =>
         video.WaitForFrameToSendAsync(cancellationToken);
 
     /// <summary>Ends receiving for good: <see cref="CallVideoState.CanReceive"/> stays false and a reader's enumeration ends.</summary>

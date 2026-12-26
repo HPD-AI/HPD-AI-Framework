@@ -139,7 +139,7 @@ public enum LiveKitTrackRefusal
     Encrypted = 0
 }
 
-/// <summary>Why a remote audio track stopped arriving on its m-line.</summary>
+/// <summary>Why a remote track stopped arriving on its m-line.</summary>
 public enum LiveKitTrackEndReason
 {
     /// <summary>The subscription ended: this side unsubscribed, or the server stopped sending the track.</summary>
@@ -205,11 +205,11 @@ public sealed record LiveKitParticipantLeftEvent(LiveKitParticipantInfo Particip
 /// <param name="Participant">The new info.</param>
 public sealed record LiveKitLocalParticipantUpdatedEvent(LiveKitParticipantInfo Participant) : LiveKitRoomEvent;
 
-/// <summary>A remote audio track arrives: its packets come out of <see cref="LiveKitRemoteTrack.Receiver"/>.</summary>
+/// <summary>A remote track arrives: its packets come out of <see cref="LiveKitRemoteTrack.Receiver"/>.</summary>
 /// <param name="Track">The track and the stream it arrives on.</param>
 public sealed record LiveKitRemoteTrackSubscribedEvent(LiveKitRemoteTrack Track) : LiveKitRoomEvent;
 
-/// <summary>A remote audio track stopped arriving on its m-line.</summary>
+/// <summary>A remote track stopped arriving on its m-line.</summary>
 /// <param name="Track">The track as it was.</param>
 /// <param name="Reason">Why.</param>
 public sealed record LiveKitRemoteTrackUnsubscribedEvent(LiveKitRemoteTrack Track, LiveKitTrackEndReason Reason) : LiveKitRoomEvent;
@@ -232,6 +232,20 @@ public sealed record LiveKitSubscriptionFailedEvent(string? ParticipantIdentity,
 /// <param name="TrackSid">The track id.</param>
 /// <param name="Allowed">Whether this side may subscribe.</param>
 public sealed record LiveKitSubscriptionPermissionChangedEvent(string ParticipantSid, string? ParticipantIdentity, string TrackSid, bool Allowed) : LiveKitRoomEvent;
+
+/// <summary>A subscribed remote track was muted or unmuted by its publisher.</summary>
+/// <param name="Track">The track as it now is.</param>
+public sealed record LiveKitRemoteTrackMutedEvent(LiveKitRemoteTrack Track) : LiveKitRoomEvent;
+
+/// <summary>
+/// The server holds a subscribed track back for want of bandwidth, or sends it again (<c>StreamStateUpdate</c>). A server
+/// reached over one peer connection, as this client joins, does not send it (livekit-server 1.14.1,
+/// <c>pkg/rtc/transport.go</c>).
+/// </summary>
+/// <param name="ParticipantIdentity">The publisher's identity, when known.</param>
+/// <param name="TrackSid">The track.</param>
+/// <param name="Paused">Whether it is held back.</param>
+public sealed record LiveKitTrackStreamStateChangedEvent(string? ParticipantIdentity, string TrackSid, bool Paused) : LiveKitRoomEvent;
 
 /// <summary>The server muted or unmuted one of this side's tracks.</summary>
 /// <param name="Track">The track.</param>

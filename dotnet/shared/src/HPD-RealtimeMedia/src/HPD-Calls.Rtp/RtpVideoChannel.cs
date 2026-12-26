@@ -1,8 +1,10 @@
 #nullable enable
 
 using HPD.Media.RtpTransport;
+using HPD.Media.Sdp;
 using HPD.Video.Codecs;
 using HPD.Video.Pipeline;
+using HPD.Video.Primitives;
 using Microsoft.Extensions.Logging;
 using System.Threading.Channels;
 
@@ -19,9 +21,10 @@ public enum RtpVideoRole
 }
 
 /// <summary>
-/// Joins one <see cref="CallVideo"/> to the video pipelines of the video section that carries it now: one that receives,
+/// Joins one <see cref="CallVideo"/> to the video pipelines of the video sections that carry it now: one that receives,
 /// made when a negotiation first lets the call receive, and one that sends, made with the first frame written while the call
-/// can send. It names no signaling: the call kind says what was negotiated (<see cref="UpdateAsync"/>) and when the
+/// can send. A call kind that publishes its picture only once there is one (LiveKit) gives the channel the way to: the video
+/// can then be written before there is a section, and the first frame asks for it, with its size. It names no signaling: the call kind says what was negotiated (<see cref="UpdateAsync"/>) and when the
 /// transport can carry media (<see cref="Start"/>), and disposes it before it disposes the transport.
 /// </summary>
 /// <remarks>
@@ -63,12 +66,18 @@ public sealed class RtpVideoChannel : IAsyncDisposable
     private Meter sourceFrames;
     private Meter decodedFrames;
 
-    private RtpVideoMediaMap? map;
+    private RtpVideoMediaMap? sendMap;
+    private RtpVideoMediaMap? receiveMap;
     private RtpSender? sender;
     private RtpReceiver? receiver;
     private Counted? receiving;
     private Counted? sending;
     private bool running;
+    private bool mediaUp = true;
+    private bool publishAsked;
+    private readonly Func<int, int, CancellationToken, Task>? publish;
+    private readonly int minimumPictureSide;
+    private LargeEnough? filtered;
     private bool receiveFailed;
     private bool sendFailed;
     private bool disposed;
@@ -93,6 +102,15 @@ public sealed class RtpVideoChannel : IAsyncDisposable
     /// one loop, first with the value at the start and then with each newer one, never with an older one after a newer one. It
     /// must not block or throw.
     /// </param>
+    /// <param name="publish">
+    /// For a call kind that has no section until there is a picture: asks it to publish one of the given width and height,
+    /// which it then gives to <see cref="UpdateAsync"/>, or ends with <see cref="FailSending"/>. Called once, with the size of
+    /// the first frame, once <see cref="Start"/> was called; it may wait, and is cancelled when the channel is disposed. Null
+    /// where a negotiation decides the sections.
+    /// </param>
+    /// <param name="minimumPictureSide">
+    /// Received pictures narrower or lower than this are dropped: a LiveKit server sends tiny blank frames when a track ends.
+    /// </param>
     public RtpVideoChannel(
         CallVideoRoute route,
         RtpVideoOptions options,
@@ -101,7 +119,9 @@ public sealed class RtpVideoChannel : IAsyncDisposable
         RtpCaptureTimeline captureTimeline,
         TimeProvider time,
         ILoggerFactory? loggerFactory = null,
-        Action<VideoReceiveWanted>? askPeer = null)
+        Action<VideoReceiveWanted>? askPeer = null,
+        Func<int, int, CancellationToken, Task>? publish = null,
+        int minimumPictureSide = 0)
     {
         ArgumentNullException.ThrowIfNull(route);
         ArgumentNullException.ThrowIfNull(options);
@@ -120,6 +140,8 @@ public sealed class RtpVideoChannel : IAsyncDisposable
             : options.ScreenSend with { ContentHint = options.ScreenSend.ContentHint ?? VideoContentHint.Detail };
         route.SetStatisticsSource(ReadStatistics);
         this.askPeer = askPeer;
+        this.publish = publish;
+        this.minimumPictureSide = minimumPictureSide;
         route.SetReceiveOptions(
             role == RtpVideoRole.Camera ? options.Receive : options.ScreenReceive,
             options.UnreadTimeout,
@@ -129,6 +151,13 @@ public sealed class RtpVideoChannel : IAsyncDisposable
         // Once as it attaches, whatever changed before.
         wantedChanged.Writer.TryWrite(true);
         followLoop = Task.Run(FollowReceiveWantedAsync);
+        if (publish is not null)
+        {
+            lock (gate)
+            {
+                PublishLocked();
+            }
+        }
     }
 
     /// <summary>
@@ -137,11 +166,14 @@ public sealed class RtpVideoChannel : IAsyncDisposable
     public static RtpPriority PriorityOf(RtpVideoRole role) => role == RtpVideoRole.Camera ? RtpPriority.Low : RtpPriority.Medium;
 
     /// <summary>
-    /// Takes what a negotiation says now: the media map of the section, and its sender and receiver, whose negotiated state is
-    /// already applied to the transport; all null when no section carries the video.
+    /// Takes what the sections that carry the video say now, each with its media map and its negotiated state already applied
+    /// to the transport; null for a direction no section carries. A browser's one section gives both; a LiveKit call has one
+    /// for what it publishes and another for what it subscribes to.
     /// </summary>
+    /// <param name="send">The map and sender of the section sent on, or null.</param>
+    /// <param name="receive">The map and receiver of the section received on, or null.</param>
     /// <returns>A task that completes when the pipelines this replaced are disposed.</returns>
-    public Task UpdateAsync(RtpVideoMediaMap? map, RtpSender? sender, RtpReceiver? receiver)
+    public Task UpdateAsync((RtpVideoMediaMap Map, RtpSender Sender)? send, (RtpVideoMediaMap Map, RtpReceiver Receiver)? receive)
     {
         lock (gate)
         {
@@ -150,10 +182,10 @@ public sealed class RtpVideoChannel : IAsyncDisposable
                 return Task.CompletedTask;
             }
 
-            if (!ReferenceEquals(sender, this.sender))
+            if (!ReferenceEquals(send?.Sender, sender))
             {
                 DropSendingLocked();
-                this.sender = sender;
+                sender = send?.Sender;
                 if (sender is not null)
                 {
                     RtpSendParameters parameters = sender.GetParameters();
@@ -161,21 +193,100 @@ public sealed class RtpVideoChannel : IAsyncDisposable
                 }
             }
 
-            if (!ReferenceEquals(receiver, this.receiver))
+            if (!ReferenceEquals(receive?.Receiver, receiver))
             {
                 DropReceivingLocked();
-                this.receiver = receiver;
+                receiver = receive?.Receiver;
             }
 
-            this.map = map;
-            if (map is not null)
+            sendMap = send?.Map;
+            receiveMap = receive?.Map;
+            if (sendMap is not null)
             {
-                receiving?.Pipeline.Update(map);
-                sending?.Pipeline.Update(map);
+                sending?.Pipeline.Update(sendMap);
+            }
+
+            if (receiveMap is not null)
+            {
+                receiving?.Pipeline.Update(receiveMap);
             }
 
             ApplyLocked();
             return retiring;
+        }
+    }
+
+    /// <summary>
+    /// The media map of a video section's latest negotiation (RFC 3264 section 6.1: receive with the local section, send with
+    /// the remote one), or null when the two share no format: the section then carries no video.
+    /// </summary>
+    /// <param name="local">This side's section.</param>
+    /// <param name="remote">The other side's section.</param>
+    /// <param name="answerer">Whether this side answered.</param>
+    /// <param name="direction">The negotiated direction, as this side sees it.</param>
+    /// <param name="mid">The section's media identifier.</param>
+    /// <param name="generation">The negotiation's generation.</param>
+    /// <param name="previous">The section's map before this negotiation, or null.</param>
+    public static RtpVideoMediaMap? CreateMediaMap(
+        in SdpMediaSection local,
+        in SdpMediaSection remote,
+        bool answerer,
+        SdpMediaDirection direction,
+        string mid,
+        ulong generation,
+        RtpVideoMediaMap? previous = null) =>
+        RtpVideoMediaMap.TryCreate(
+            RtpVideoMediaMapSide.FromSdp(local),
+            RtpVideoMediaMapSide.FromSdp(remote),
+            answerer ? RtpVideoNegotiationRole.Answerer : RtpVideoNegotiationRole.Offerer,
+            direction,
+            mid,
+            generation,
+            previous,
+            out RtpVideoMediaMap? created,
+            out _) == RtpVideoMediaMapStatus.Success
+            ? created
+            : null;
+
+    /// <summary>Gets the pictures received so far by the pipeline that receives now, or 0 without one.</summary>
+    public long ReceivedPictures
+    {
+        get
+        {
+            lock (gate)
+            {
+                return receiving?.Pipeline.Statistics.Receive?.FramesReceived ?? 0;
+            }
+        }
+    }
+
+    /// <summary>Says whether the transport's media is up: while it is not, <see cref="VideoPause.Off"/> holds the sending side.</summary>
+    public void SetMediaUp(bool up)
+    {
+        lock (gate)
+        {
+            if (!disposed && mediaUp != up)
+            {
+                mediaUp = up;
+                PublishLocked();
+            }
+        }
+    }
+
+    /// <summary>Ends the sending direction for good, as when a publication was refused or taken away.</summary>
+    public void FailSending()
+    {
+        lock (gate)
+        {
+            if (disposed || sendFailed)
+            {
+                return;
+            }
+
+            sendFailed = true;
+            DropSendingLocked();
+            route.FailSend();
+            ApplyLocked();
         }
     }
 
@@ -238,7 +349,7 @@ public sealed class RtpVideoChannel : IAsyncDisposable
 
                 // The newest value, whatever was signalled: the sink first changes with a pause, and the pipeline is told of it.
                 wanted = route.ReceiveWanted;
-                receiving?.Pipeline.SetReceiving(wanted.IsPaused, wanted.Request.MaxFrameRate, route.InboundSink);
+                receiving?.Pipeline.SetReceiving(wanted.IsPaused, wanted.Request.MaxFrameRate, Sink());
             }
 
             if (asked != wanted)
@@ -252,7 +363,7 @@ public sealed class RtpVideoChannel : IAsyncDisposable
     // What the state is now, and the receiving pipeline it needs. Called with the gate held.
     private void ApplyLocked()
     {
-        bool canReceive = map is { CanReceive: true } && receiver is not null && !receiveFailed;
+        bool canReceive = receiveMap is { CanReceive: true } && receiver is not null && !receiveFailed;
 
         // Told before the pipeline starts, so that the video takes its first frame.
         PublishLocked();
@@ -261,7 +372,7 @@ public sealed class RtpVideoChannel : IAsyncDisposable
             StartReceivingLocked();
         }
 
-        if (sending is { } video && map is { CanSend: true })
+        if (sending is { } video && sendMap is { CanSend: true })
         {
             budget.Start(this, sender!, Weight);
         }
@@ -278,8 +389,10 @@ public sealed class RtpVideoChannel : IAsyncDisposable
 
     private void PublishLocked()
     {
-        bool canReceive = map is { CanReceive: true } && receiver is not null && !receiveFailed;
-        bool canSend = map is { CanSend: true } && sender is not null && !sendFailed;
+        bool canReceive = receiveMap is { CanReceive: true } && receiver is not null && !receiveFailed;
+
+        // Before a publication there is no section, and the frame that asks for one must be writable.
+        bool canSend = !sendFailed && (sender is null ? publish is not null : sendMap is { CanSend: true });
 
         // A direction that goes off is said first, so that no state between the two is seen.
         if (!canSend)
@@ -288,8 +401,25 @@ public sealed class RtpVideoChannel : IAsyncDisposable
         }
 
         route.SetSendPaused(VideoPause.Bandwidth, sending?.Pipeline.IsSendPaused ?? false);
-        route.SetSendPaused(VideoPause.Off, !running);
+        route.SetSendPaused(VideoPause.Off, !running || !mediaUp);
         route.SetDirections(canReceive, canSend);
+    }
+
+    // Called with the gate held: the video's sink of the generation that runs, behind the size filter when there is one.
+    private IOwnedVideoFrameSink Sink()
+    {
+        IOwnedVideoFrameSink sink = route.InboundSink;
+        if (minimumPictureSide == 0)
+        {
+            return sink;
+        }
+
+        if (!ReferenceEquals(filtered?.Inner, sink))
+        {
+            filtered = new LargeEnough(sink, minimumPictureSide);
+        }
+
+        return filtered;
     }
 
     private void StartReceivingLocked()
@@ -302,9 +432,9 @@ public sealed class RtpVideoChannel : IAsyncDisposable
             pipeline = VideoPipeline.Start(new VideoPipelineOptions
             {
                 Receiver = receiver,
-                MediaMap = map!,
+                MediaMap = receiveMap!,
                 Codecs = options.Codecs,
-                InboundSink = route.InboundSink,
+                InboundSink = Sink(),
                 ReceivePaused = wanted.IsPaused,
                 MaxDeliveredFrameRate = wanted.Request.MaxFrameRate,
                 Playout = options.Playout,
@@ -342,7 +472,7 @@ public sealed class RtpVideoChannel : IAsyncDisposable
             {
                 Sender = sender,
                 Send = send,
-                MediaMap = map!,
+                MediaMap = sendMap!,
                 Codecs = options.Codecs,
                 SendPausedChanged = OnSendPausedChanged,
                 SendFailed = () => _ = Task.Run(() => Fail(next, sendingSide: true)),
@@ -406,14 +536,16 @@ public sealed class RtpVideoChannel : IAsyncDisposable
         }
     }
 
-    // The first picture written while the call can send starts the sending pipeline: a call that never writes video has no encoder.
+    // The first picture written while the call can send starts the sending pipeline: a call that never writes video has no
+    // encoder, and publishes nothing.
     private async Task SendAsync(CancellationToken cancellationToken)
     {
         try
         {
-            while (await route.WaitForFrameToSendAsync(cancellationToken).ConfigureAwait(false))
+            while (await route.WaitForFrameToSendAsync(cancellationToken).ConfigureAwait(false) is { } size)
             {
-                Task wait;
+                Task? wait = null;
+                bool ask = false;
                 lock (gate)
                 {
                     if (disposed || sendFailed)
@@ -421,15 +553,30 @@ public sealed class RtpVideoChannel : IAsyncDisposable
                         return;
                     }
 
-                    wait = changed.Task;
-                    if (sending is null && sender is not null && map is { CanSend: true })
+                    if (sending is null && sender is not null && sendMap is { CanSend: true })
                     {
                         StartSendingLocked();
                         continue;
                     }
+
+                    if (publish is not null && !publishAsked)
+                    {
+                        publishAsked = ask = true;
+                    }
+                    else
+                    {
+                        wait = changed.Task;
+                    }
                 }
 
-                await wait.WaitAsync(cancellationToken).ConfigureAwait(false);
+                if (ask)
+                {
+                    await publish!(size.Width, size.Height, cancellationToken).ConfigureAwait(false);
+                }
+                else
+                {
+                    await wait!.WaitAsync(cancellationToken).ConfigureAwait(false);
+                }
             }
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
@@ -670,6 +817,23 @@ public sealed class RtpVideoChannel : IAsyncDisposable
         public RtpReceiver? Receiver { get; } = receiver;
 
         public RtpSender? Sender { get; } = sender;
+    }
+
+    internal sealed class LargeEnough(IOwnedVideoFrameSink inner, int side) : IOwnedVideoFrameSink
+    {
+        public IOwnedVideoFrameSink Inner { get; } = inner;
+
+        public bool TryWrite(in OwnedVideoFrame frame)
+        {
+            if (frame.Frame.Format.Width >= side && frame.Frame.Format.Height >= side)
+            {
+                return Inner.TryWrite(frame);
+            }
+
+            // Taken and given back: it is nobody's picture, and not a frame the reader missed.
+            frame.Dispose();
+            return true;
+        }
     }
 
     private sealed class EncodingMeter(string? rid)

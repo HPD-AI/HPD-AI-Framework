@@ -9,13 +9,17 @@ internal sealed partial class LiveKitRoomEngine
 {
     // ---- subscriptions ----
 
-    /// <summary>Sets the selector and applies it (on the loop).</summary>
-    public ValueTask<bool> SetSelectorAsync(Func<LiveKitParticipantInfo, bool>? value) => Run(async () =>
+    /// <summary>Replaces the subscriptions and applies them (on the loop).</summary>
+    public ValueTask<bool> SetSubscriptionsAsync(LiveKitSubscriptions? value)
     {
-        selector = value;
-        await ReconcileSubscriptionsAsync().ConfigureAwait(false);
-        return true;
-    });
+        value?.Validate(options.PeerConnection.Codecs, nameof(value));
+        return Run(async () =>
+        {
+            subscriptions = value ?? new LiveKitSubscriptions();
+            await ReconcileSubscriptionsAsync().ConfigureAwait(false);
+            return true;
+        });
+    }
 
     /// <summary>Applies the selector again to every participant, and asks again for tracks whose subscription failed (on the loop).</summary>
     public ValueTask<bool> RefreshSubscriptionsAsync() => Run(async () =>
@@ -30,20 +34,21 @@ internal sealed partial class LiveKitRoomEngine
     });
 
     /// <summary>
-    /// Subscribes to the audio tracks of selected participants whose source is subscribed, that are not encrypted and whose
-    /// subscription has not failed: all of them, or with <see cref="LiveKitAudioTrackSelection.FirstPerSource"/> one per
-    /// participant and source (the one already subscribed while it is published, else the first the participant
-    /// published). Every other track is unsubscribed. One <c>UpdateSubscription</c> per direction.
+    /// Subscribes to the tracks <see cref="LiveKitSubscriptions"/> takes: of selected participants, of a subscribed source,
+    /// not encrypted and whose subscription has not failed; all of them, or with
+    /// <see cref="LiveKitTrackSelection.FirstPerSource"/> one per participant and source (the one already subscribed while it
+    /// is published, else the first the participant published). Every other track is unsubscribed. One
+    /// <c>UpdateSubscription</c> per direction; a new video subscription is followed by its track settings.
     /// </summary>
     private async ValueTask ReconcileSubscriptionsAsync()
     {
         var subscribe = new Dictionary<string, List<string>>(StringComparer.Ordinal);
         var unsubscribe = new Dictionary<string, List<string>>(StringComparer.Ordinal);
-        var selected = new Dictionary<string, bool>(StringComparer.Ordinal);
+        var selected = new Dictionary<(string Identity, bool Video), bool>();
+        var started = new List<RemoteTrackState>();
 
         // The one track per participant and source: the subscribed one, else the earliest eligible one.
-        bool onePerSource = options.AudioTrackSelection == LiveKitAudioTrackSelection.FirstPerSource;
-        var chosen = new Dictionary<(string Identity, LiveKitTrackSource Source), RemoteTrackState>();
+        var chosen = new Dictionary<(string Identity, LiveKitTrackSource Source, bool Video), RemoteTrackState>();
         var eligible = new HashSet<RemoteTrackState>();
         foreach (RemoteTrackState track in remoteTracks.Values)
         {
@@ -52,13 +57,20 @@ internal sealed partial class LiveKitRoomEngine
                 continue;
             }
 
-            if (!selected.TryGetValue(track.Identity, out bool isSelected))
+            bool video = track.IsVideo;
+            LiveKitTrackSubscription? wants = video ? subscriptions.Video : subscriptions.Audio;
+            if (wants is null)
             {
-                isSelected = IsSelected(participant.Info);
-                selected[track.Identity] = isSelected;
+                continue;
             }
 
-            if (!isSelected || !IsSubscribedSource(track.Info.Source) || track.Failed)
+            if (!selected.TryGetValue((track.Identity, video), out bool isSelected))
+            {
+                isSelected = IsSelected(wants, participant.Info);
+                selected[(track.Identity, video)] = isSelected;
+            }
+
+            if (!isSelected || !wants.Takes(track.Info.Source, video) || track.Failed)
             {
                 continue;
             }
@@ -76,7 +88,7 @@ internal sealed partial class LiveKitRoomEngine
             }
 
             eligible.Add(track);
-            var key = (track.Identity, track.Info.Source);
+            var key = (track.Identity, track.Info.Source, video);
             if (!chosen.TryGetValue(key, out RemoteTrackState? best) ||
                 (track.Subscribed && !best.Subscribed) ||
                 (track.Subscribed == best.Subscribed && track.Order < best.Order))
@@ -87,8 +99,9 @@ internal sealed partial class LiveKitRoomEngine
 
         foreach (RemoteTrackState track in remoteTracks.Values)
         {
+            bool onePerSource = (track.IsVideo ? subscriptions.Video : subscriptions.Audio)?.Selection == LiveKitTrackSelection.FirstPerSource;
             bool wanted = onePerSource
-                ? chosen.TryGetValue((track.Identity, track.Info.Source), out RemoteTrackState? pick) && ReferenceEquals(pick, track)
+                ? chosen.TryGetValue((track.Identity, track.Info.Source, track.IsVideo), out RemoteTrackState? pick) && ReferenceEquals(pick, track)
                 : eligible.Contains(track);
             if (wanted == track.Subscribed)
             {
@@ -96,6 +109,19 @@ internal sealed partial class LiveKitRoomEngine
             }
 
             track.Subscribed = wanted;
+            if (track.IsVideo)
+            {
+                if (wanted)
+                {
+                    started.Add(track);
+                }
+                else
+                {
+                    // The next subscription starts disabled again.
+                    ForgetSettings(track);
+                }
+            }
+
             Dictionary<string, List<string>> target = wanted ? subscribe : unsubscribe;
             if (!target.TryGetValue(track.ParticipantSid, out List<string>? sids))
             {
@@ -113,6 +139,10 @@ internal sealed partial class LiveKitRoomEngine
 
         await SendSubscriptionAsync(subscribe, true).ConfigureAwait(false);
         await SendSubscriptionAsync(unsubscribe, false).ConfigureAwait(false);
+        foreach (RemoteTrackState track in started)
+        {
+            await SendSettingsAsync(track, paced: false).ConfigureAwait(false);
+        }
 
         // Tracks the latest answer already carries (they may be known only now) start arriving.
         foreach ((string mid, string trackSid) in midToTrack)
@@ -159,35 +189,17 @@ internal sealed partial class LiveKitRoomEngine
         }
     }
 
-    private bool IsSelected(LiveKitParticipantInfo participant)
+    private bool IsSelected(LiveKitTrackSubscription subscription, LiveKitParticipantInfo participant)
     {
-        if (selector is null)
-        {
-            return false;
-        }
-
         try
         {
-            return selector(participant);
+            return subscription.Participants(participant);
         }
         catch (Exception exception)
         {
             LiveKitLog.SelectionFailed(logger, participant.Identity, exception);
             return false;
         }
-    }
-
-    private bool IsSubscribedSource(LiveKitTrackSource source)
-    {
-        foreach (LiveKitTrackSource subscribed in options.SubscribedAudioSources)
-        {
-            if (subscribed == source)
-            {
-                return true;
-            }
-        }
-
-        return false;
     }
 
     /// <summary>
@@ -339,13 +351,16 @@ internal sealed partial class LiveKitRoomEngine
     // ---- publishing ----
 
     /// <summary>
-    /// Publishes an audio track: <c>AddTrackRequest</c> and a send-only transceiver whose <c>a=msid</c> track id is the
-    /// cid, then a re-offer; completes on the server's <c>TrackPublishedResponse</c>.
+    /// Publishes a track: <c>AddTrackRequest</c> and a send-only transceiver whose <c>a=msid</c> track id is the cid, then a
+    /// re-offer; completes on the server's <c>TrackPublishedResponse</c>. A video track is declared with one size and the one
+    /// codec it is then sent with: the server releases a track whose media has a codec it was not told of.
     /// </summary>
-    public async Task<LiveKitLocalTrack> PublishAsync(LiveKitAudioTrackOptions trackOptions, CancellationToken cancellationToken)
+    public async Task<LiveKitLocalTrack> PublishAsync(LiveKitTrackOptions trackOptions, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(trackOptions);
         trackOptions.Validate();
+        var video = trackOptions as LiveKitVideoTrackOptions;
+        IReadOnlyList<RtpCodecCapability>? preferred = video is null ? trackOptions.Codecs : FirstVideoCodec(video);
         Task<LiveKitLocalTrack> published = await InvokeAsync(async () =>
         {
             string cid = trackOptions.Cid ?? "hpd-" + Guid.NewGuid().ToString("N");
@@ -358,39 +373,57 @@ internal sealed partial class LiveKitRoomEngine
             {
                 Cid = cid,
                 Name = trackOptions.Name,
-                Type = TrackType.Audio,
+                Type = video is null ? TrackType.Audio : TrackType.Video,
                 Source = LiveKitModelMapping.ToProto(trackOptions.Source),
                 Muted = trackOptions.Muted,
-                DisableDtx = !trackOptions.Dtx,
-                Stereo = trackOptions.Stereo,
-                DisableRed = true,
+                Stream = trackOptions.StreamId ?? "",
                 Encryption = Encryption.Types.Type.None
             };
-            if (!trackOptions.Dtx)
+            if (video is null)
             {
-                request.AudioFeatures.Add(AudioTrackFeature.TfNoDtx);
-            }
+                request.DisableDtx = !trackOptions.Dtx;
+                request.Stereo = trackOptions.Stereo;
+                request.DisableRed = true;
+                if (!trackOptions.Dtx)
+                {
+                    request.AudioFeatures.Add(AudioTrackFeature.TfNoDtx);
+                }
 
-            if (trackOptions.Stereo)
+                if (trackOptions.Stereo)
+                {
+                    request.AudioFeatures.Add(AudioTrackFeature.TfStereo);
+                }
+            }
+            else
             {
-                request.AudioFeatures.Add(AudioTrackFeature.TfStereo);
+                request.Width = (uint)video.Width;
+                request.Height = (uint)video.Height;
+                request.Layers.Add(new VideoLayer
+                {
+                    Quality = VideoQuality.High,
+                    Width = (uint)video.Width,
+                    Height = (uint)video.Height,
+                    Bitrate = (uint)(video.Bitrate ?? 0)
+                });
+                request.SimulcastCodecs.Add(new SimulcastCodec { Codec = CodecName(preferred![0]), Cid = cid });
             }
 
             var init = new WebRtcTransceiverInit
             {
-                Kind = RtpMediaKind.Audio,
+                Kind = video is null ? RtpMediaKind.Audio : RtpMediaKind.Video,
                 Direction = SdpMediaDirection.SendOnly,
                 TrackId = cid,
                 StreamIds = [trackOptions.StreamId ?? cid]
             };
             WebRtcTransceiver transceiver = peer.AddTransceiver(init);
-            if (trackOptions.Codecs is { } codecs)
+            if (preferred is not null)
             {
-                transceiver.SetCodecPreferences(codecs);
+                transceiver.SetCodecPreferences(preferred);
             }
 
-            var track = new LiveKitLocalTrack(cid, trackOptions.Name, LiveKitTrackType.Audio, trackOptions.Source, transceiver) { Muted = trackOptions.Muted };
-            var pending = new LocalTrackState(track, request, init, trackOptions.Codecs) { Pending = new TaskCompletionSource<LiveKitLocalTrack>(TaskCreationOptions.RunContinuationsAsynchronously) };
+            LiveKitTrackType kind = video is null ? LiveKitTrackType.Audio : LiveKitTrackType.Video;
+            var track = new LiveKitLocalTrack(cid, trackOptions.Name, kind, trackOptions.Source, transceiver) { Muted = trackOptions.Muted };
+            var pending = new LocalTrackState(track, request, init, preferred) { Pending = new TaskCompletionSource<LiveKitLocalTrack>(TaskCreationOptions.RunContinuationsAsynchronously) };
             localTracks[cid] = pending;
             pending.Timer = options.TimeProvider.CreateTimer(static state =>
             {
@@ -407,6 +440,20 @@ internal sealed partial class LiveKitRoomEngine
         }, cancellationToken, whenConnected: true).ConfigureAwait(false);
         return await published.WaitAsync(cancellationToken).ConfigureAwait(false);
     }
+
+    // The formats of the first codec the track may use: the one it is declared with and sent with.
+    private RtpCodecCapability[] FirstVideoCodec(LiveKitVideoTrackOptions video)
+    {
+        IReadOnlyList<RtpCodecCapability> codecs = video.Codecs ?? options.PeerConnection.Codecs.Video ?? [];
+        string? first = codecs.FirstOrDefault(codec => codec.CanEncode && !IsRetransmission(codec))?.MimeType;
+        return first is null
+            ? throw new ArgumentException("Publishing video needs video codecs in the peer connection's options.", nameof(video))
+            : [.. codecs.Where(codec => string.Equals(codec.MimeType, first, StringComparison.OrdinalIgnoreCase) || IsRetransmission(codec))];
+
+        static bool IsRetransmission(RtpCodecCapability codec) => codec.MimeType.EndsWith("/rtx", StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static string CodecName(RtpCodecCapability codec) => codec.MimeType[(codec.MimeType.IndexOf('/') + 1)..].ToLowerInvariant();
 
     /// <summary>Unpublishes a track: its transceiver stops and the next offer rejects its m-line.</summary>
     public Task UnpublishAsync(LiveKitLocalTrack track, CancellationToken cancellationToken)
@@ -503,8 +550,8 @@ internal sealed partial class LiveKitRoomEngine
     }
 
     /// <summary>
-    /// Completes a pending publish once the server published the track and an answer covering its m-line was applied, so an
-    /// audio pipeline can start on its sender at once. The server answers <c>AddTrackRequest</c> before it answers the offer
+    /// Completes a pending publish once the server published the track and an answer covering its m-line was applied, so a
+    /// media pipeline can start on its sender at once. The server answers <c>AddTrackRequest</c> before it answers the offer
     /// that carries the m-line, so either can come last.
     /// </summary>
     private void CompletePublishWhenReady(LocalTrackState state)
@@ -645,6 +692,135 @@ internal sealed partial class LiveKitRoomEngine
         }
 
         publishedTracks = snapshot;
+    }
+
+    // ---- track settings ----
+
+    /// <summary>The least time between two <c>UpdateTrackSettings</c> of one track: the server debounces them as much.</summary>
+    internal static readonly TimeSpan SettingsSpacing = TimeSpan.FromMilliseconds(100);
+
+    /// <summary>Stores what is wanted of a video track and sends it, at once or when the spacing allows.</summary>
+    public Task SetTrackSettingsAsync(string trackSid, LiveKitTrackSettings settings, CancellationToken cancellationToken)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(trackSid);
+        ArgumentNullException.ThrowIfNull(settings);
+        settings.Validate();
+        return InvokeAsync(async () =>
+        {
+            if (!remoteTracks.TryGetValue(trackSid, out RemoteTrackState? track))
+            {
+                return false;
+            }
+
+            if (!track.IsVideo)
+            {
+                throw new ArgumentException($"The track '{trackSid}' is an audio track; track settings are a video's.", nameof(trackSid));
+            }
+
+            if (track.Settings != settings)
+            {
+                track.Settings = settings;
+                await SendSettingsAsync(track, paced: true).ConfigureAwait(false);
+            }
+
+            return true;
+        }, cancellationToken);
+    }
+
+    // Sends the newest settings of a subscribed video track: always the whole state, since each message replaces the last.
+    private async ValueTask SendSettingsAsync(RemoteTrackState track, bool paced)
+    {
+        if (!track.Subscribed || state == LiveKitRoomConnectionState.Disconnected)
+        {
+            return;
+        }
+
+        if (paced && track.SettingsSentAt is { } sent)
+        {
+            TimeSpan left = SettingsSpacing - options.TimeProvider.GetElapsedTime(sent);
+            if (left > TimeSpan.Zero)
+            {
+                // The one that waits sends what is newest then.
+                track.SettingsTimer ??= options.TimeProvider.CreateTimer(static boxed =>
+                {
+                    var (engine, due) = ((LiveKitRoomEngine, RemoteTrackState))boxed!;
+                    engine.Post(new SettingsDueInput(due));
+                }, (this, track), left, Timeout.InfiniteTimeSpan);
+                return;
+            }
+        }
+
+        track.SettingsTimer?.Dispose();
+        track.SettingsTimer = null;
+        track.SettingsSentAt = options.TimeProvider.GetTimestamp();
+        UpdateTrackSettings message = SettingsMessage(track.Info, track.Settings ?? LiveKitTrackSettings.Off);
+        LiveKitLog.TrackSettingsSent(logger, track.Info.Sid, message.Disabled, message.Width, message.Height, message.Fps);
+        await signal.SendAsync(new SignalRequest { TrackSetting = message }).ConfigureAwait(false);
+    }
+
+    // Without a limit the quality is HIGH, since an unset quality is the lowest; with one, both sides are given, since the
+    // server picks by the width when there is one and by nothing else (livekit pkg/rtc/subscribedtrack.go).
+    private static UpdateTrackSettings SettingsMessage(LiveKitTrackInfo track, LiveKitTrackSettings settings)
+    {
+        var message = new UpdateTrackSettings { Disabled = settings.Disabled };
+        message.TrackSids.Add(track.Sid);
+        if (settings.MaxFrameRate is { } frameRate)
+        {
+            message.Fps = (uint)Math.Clamp(Math.Ceiling(frameRate), 1, 120);
+        }
+
+        if (settings.MaxWidth is null && settings.MaxHeight is null)
+        {
+            message.Quality = VideoQuality.High;
+            return message;
+        }
+
+        // A track whose shape the server does not say is taken for 16:9.
+        double aspect = track is { Width: > 0, Height: > 0 } ? (double)track.Width / track.Height : 16.0 / 9;
+        int width = settings.MaxWidth ?? (int)Math.Clamp(Math.Round(settings.MaxHeight!.Value * aspect), 1, 8192);
+        int height = settings.MaxHeight ?? (int)Math.Clamp(Math.Round(width / aspect), 1, 8192);
+        message.Width = (uint)width;
+        message.Height = (uint)height;
+        return message;
+    }
+
+    private ValueTask OnSettingsDueAsync(RemoteTrackState track)
+    {
+        track.SettingsTimer?.Dispose();
+        track.SettingsTimer = null;
+        return remoteTracks.TryGetValue(track.Info.Sid, out RemoteTrackState? current) && ReferenceEquals(current, track)
+            ? SendSettingsAsync(track, paced: false)
+            : ValueTask.CompletedTask;
+    }
+
+    /// <summary>A resume keeps only which tracks are disabled, so every subscribed video's settings are sent again.</summary>
+    private async ValueTask ResendSettingsAsync()
+    {
+        foreach (RemoteTrackState track in remoteTracks.Values)
+        {
+            if (track.IsVideo && track.Subscribed)
+            {
+                await SendSettingsAsync(track, paced: false).ConfigureAwait(false);
+            }
+        }
+    }
+
+    private static void ForgetSettings(RemoteTrackState track)
+    {
+        track.SettingsTimer?.Dispose();
+        track.SettingsTimer = null;
+        track.SettingsSentAt = null;
+        track.Settings = null;
+    }
+
+    private void OnStreamState(StreamStateUpdate update)
+    {
+        foreach (StreamStateInfo stream in update.StreamStates)
+        {
+            bool paused = stream.State == StreamState.Paused;
+            LiveKitLog.StreamStateChanged(logger, stream.TrackSid, paused);
+            Emit(new LiveKitTrackStreamStateChangedEvent(IdentityOf(stream.ParticipantSid), stream.TrackSid, paused));
+        }
     }
 
     // ---- helpers ----

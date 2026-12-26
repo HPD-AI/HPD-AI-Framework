@@ -435,6 +435,12 @@ public sealed class LiveKitRoom : IAsyncDisposable
     }
 
     /// <summary>Gets the remote audio tracks of a participant that arrive now.</summary>
+    /// <summary>
+    /// Gets whether this side's receive estimate is limited, one of the conditions under which a picture counts as held back
+    /// by the server (<see cref="LiveKitReceiveHold"/>). Never, until the receive estimate exists.
+    /// </summary>
+    internal Func<bool> ReceiveLimited { get; set; } = static () => false;
+
     internal IEnumerable<LiveKitRemoteTrack> RemoteTracksOf(string identity) =>
         membership.RemoteTracks.Where(track => string.Equals(track.ParticipantIdentity, identity, StringComparison.Ordinal));
 
@@ -581,16 +587,30 @@ public sealed class LiveKitRoom : IAsyncDisposable
             case LiveKitLocalTrackUnpublishedEvent unpublished:
                 foreach (LiveKitCall call in calls.Values)
                 {
-                    if (string.Equals(call.Cid, unpublished.Track.Cid, StringComparison.Ordinal))
+                    if (call.Cids.Contains(unpublished.Track.Cid, StringComparer.Ordinal))
                     {
                         using (logger.BeginScope(call.LogScope))
                         {
                             LiveKitAudioLog.CallTrackUnpublishedByServer(logger, call.Id, unpublished.Track.Sid);
                         }
 
-                        _ = call.HangUpAsync(CallEnd.RemoteHungUp);
+                        call.OnTrackUnpublishedByServer(unpublished.Track);
                         break;
                     }
+                }
+
+                break;
+            case LiveKitRemoteTrackMutedEvent muted:
+                if (calls.TryGetValue(muted.Track.ParticipantIdentity, out LiveKitCall? hushed))
+                {
+                    hushed.OnTrackMuted(muted.Track);
+                }
+
+                break;
+            case LiveKitTrackStreamStateChangedEvent stream:
+                if (stream.ParticipantIdentity is { } streamer && calls.TryGetValue(streamer, out LiveKitCall? held))
+                {
+                    held.OnStreamState(stream.TrackSid, stream.Paused);
                 }
 
                 break;
@@ -607,7 +627,7 @@ public sealed class LiveKitRoom : IAsyncDisposable
             case LiveKitLocalTrackRepublishedEvent republished:
                 foreach (LiveKitCall call in calls.Values)
                 {
-                    if (string.Equals(call.Cid, republished.Track.Cid, StringComparison.Ordinal))
+                    if (call.Cids.Contains(republished.Track.Cid, StringComparer.Ordinal))
                     {
                         call.OnTrackRepublished(republished.Track);
                         break;
@@ -885,11 +905,13 @@ public sealed class LiveKitRoom : IAsyncDisposable
             LiveKitAudioLog.CallReleased(logger, call.Id, call.End ?? CallEnd.HungUp, identity);
             try
             {
-                LiveKitLocalTrack? track = call.PublishedTrack ??
-                    membership.PublishedTracks.FirstOrDefault(candidate => string.Equals(candidate.Cid, call.Cid, StringComparison.Ordinal));
-                if (track is not null && !track.IsUnpublished)
+                // Every track the call published or asked for, the one still waiting for the server included.
+                foreach (LiveKitLocalTrack track in membership.PublishedTracks.Where(candidate => call.Cids.Contains(candidate.Cid, StringComparer.Ordinal)).ToArray())
                 {
-                    await membership.UnpublishTrackAsync(track, CancellationToken.None).ConfigureAwait(false);
+                    if (!track.IsUnpublished)
+                    {
+                        await membership.UnpublishTrackAsync(track, CancellationToken.None).ConfigureAwait(false);
+                    }
                 }
             }
             catch (Exception exception) when (exception is ObjectDisposedException or InvalidOperationException)
@@ -972,7 +994,7 @@ public sealed class LiveKitRoom : IAsyncDisposable
             {
                 if (!recorders.Contains(call.Participant.Identity))
                 {
-                    grants.Add(new LiveKitTrackPermission(call.Participant.Identity, AllTracks: false, [call.Cid]));
+                    grants.Add(new LiveKitTrackPermission(call.Participant.Identity, AllTracks: false, call.Cids));
                 }
             }
 

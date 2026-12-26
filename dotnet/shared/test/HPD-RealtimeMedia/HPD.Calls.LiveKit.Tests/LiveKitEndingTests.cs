@@ -352,7 +352,9 @@ public sealed class LiveKitEndingTests
 
         public Task WaitForMediaConnectedAsync(CancellationToken cancellationToken) => inner.WaitForMediaConnectedAsync(cancellationToken);
 
-        public Task<LiveKitLocalTrack> PublishAudioTrackAsync(LiveKitAudioTrackOptions options, CancellationToken cancellationToken) => inner.PublishAudioTrackAsync(options, cancellationToken);
+        public Task<LiveKitLocalTrack> PublishTrackAsync(LiveKitTrackOptions options, CancellationToken cancellationToken) => inner.PublishTrackAsync(options, cancellationToken);
+
+        public Task SetTrackSettingsAsync(string trackSid, LiveKitTrackSettings settings, CancellationToken cancellationToken) => inner.SetTrackSettingsAsync(trackSid, settings, cancellationToken);
 
         public Task UnpublishTrackAsync(LiveKitLocalTrack track, CancellationToken cancellationToken) => inner.UnpublishTrackAsync(track, cancellationToken);
 

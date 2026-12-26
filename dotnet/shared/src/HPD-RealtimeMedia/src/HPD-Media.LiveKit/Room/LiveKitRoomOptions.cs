@@ -47,22 +47,11 @@ public sealed record LiveKitRoomOptions
     public IReadOnlyDictionary<string, string>? Attributes { get; init; }
 
     /// <summary>
-    /// Gets which participants' audio this side subscribes to, or null for none. For a selected participant the connection
-    /// subscribes to the audio tracks whose source is in <see cref="SubscribedAudioSources"/> and that are not end-to-end
-    /// encrypted, all of them or one per source (<see cref="AudioTrackSelection"/>). Called for every participant change,
-    /// in order; it must be fast, must not block, and must not call back into the connection.
-    /// <see cref="LiveKitRoomConnection.RefreshSubscriptionsAsync"/> applies a changed selection.
+    /// Gets which remote tracks this side subscribes to: nothing by default. <see cref="LiveKitRoomConnection.SetSubscriptionsAsync"/>
+    /// replaces it, and <see cref="LiveKitRoomConnection.RefreshSubscriptionsAsync"/> applies a selection that changed.
+    /// Subscribing video needs video codecs in <see cref="PeerConnection"/>.
     /// </summary>
-    public Func<LiveKitParticipantInfo, bool>? SubscribeAudio { get; init; }
-
-    /// <summary>
-    /// Gets how many of a selected participant's audio tracks are subscribed. <see cref="LiveKitAudioTrackSelection.EveryTrack"/>
-    /// by default.
-    /// </summary>
-    public LiveKitAudioTrackSelection AudioTrackSelection { get; init; } = LiveKitAudioTrackSelection.EveryTrack;
-
-    /// <summary>Gets the audio track sources subscribed for selected participants. <see cref="LiveKitTrackSource.Microphone"/> by default.</summary>
-    public IReadOnlyList<LiveKitTrackSource> SubscribedAudioSources { get; init; } = [LiveKitTrackSource.Microphone];
+    public LiveKitSubscriptions Subscriptions { get; init; } = new();
 
     /// <summary>
     /// Gets a value indicating whether the membership carries LiveKit data: the first offer has the data channel section
@@ -150,12 +139,9 @@ public sealed record LiveKitRoomOptions
         }
 
         ArgumentNullException.ThrowIfNull(PeerConnection, "options.PeerConnection");
-        ArgumentNullException.ThrowIfNull(SubscribedAudioSources, "options.SubscribedAudioSources");
+        ArgumentNullException.ThrowIfNull(Subscriptions, "options.Subscriptions");
+        Subscriptions.Validate(PeerConnection.Codecs, "options.Subscriptions");
         ArgumentNullException.ThrowIfNull(TimeProvider, "options.TimeProvider");
-        if (!Enum.IsDefined(AudioTrackSelection))
-        {
-            throw new ArgumentOutOfRangeException("options.AudioTrackSelection", AudioTrackSelection, "The track selection is not defined.");
-        }
         ArgumentOutOfRangeException.ThrowIfLessThanOrEqual(JoinTimeout, TimeSpan.Zero, "options.JoinTimeout");
         ArgumentOutOfRangeException.ThrowIfLessThanOrEqual(PublishTimeout, TimeSpan.Zero, "options.PublishTimeout");
         ArgumentOutOfRangeException.ThrowIfLessThanOrEqual(ResumeAfter, TimeSpan.Zero, "options.ResumeAfter");
@@ -202,15 +188,83 @@ public sealed record LiveKitRoomOptions
     }
 }
 
-/// <summary>How many of a selected participant's audio tracks a <see cref="LiveKitRoomConnection"/> subscribes to.</summary>
-public enum LiveKitAudioTrackSelection
+/// <summary>Which remote tracks a <see cref="LiveKitRoomConnection"/> subscribes to, audio and video each on its own.</summary>
+public sealed record LiveKitSubscriptions
 {
-    /// <summary>Every audio track of a subscribed source (a participant that publishes several, such as an agent with one track per conversation).</summary>
+    /// <summary>Gets the audio tracks subscribed, or null for none.</summary>
+    public LiveKitTrackSubscription? Audio { get; init; }
+
+    /// <summary>Gets the camera and screen share tracks subscribed, or null for none.</summary>
+    public LiveKitTrackSubscription? Video { get; init; }
+
+    internal void Validate(RtpCodecCapabilities codecs, string name)
+    {
+        Audio?.Validate(name + ".Audio", video: false);
+        Video?.Validate(name + ".Video", video: true);
+        if (Video is not null && (codecs.Video?.Count ?? 0) == 0)
+        {
+            throw new ArgumentException("Subscribing video needs video codecs in the peer connection's options.", name + ".Video");
+        }
+    }
+}
+
+/// <summary>
+/// The tracks of one media type this side subscribes to: those of selected participants, of a subscribed source, that are not
+/// end-to-end encrypted.
+/// </summary>
+public sealed record LiveKitTrackSubscription
+{
+    private static readonly LiveKitTrackSource[] AudioSources = [LiveKitTrackSource.Microphone];
+    private static readonly LiveKitTrackSource[] VideoSources = [LiveKitTrackSource.Camera, LiveKitTrackSource.ScreenShare];
+
+    /// <summary>
+    /// Gets which participants' tracks are subscribed. Called for every participant change, in order; it must be fast, must
+    /// not block, and must not call back into the connection.
+    /// </summary>
+    public required Func<LiveKitParticipantInfo, bool> Participants { get; init; }
+
+    /// <summary>
+    /// Gets the sources subscribed, or null for the default: the microphone for audio, the camera and the screen share for
+    /// video.
+    /// </summary>
+    public IReadOnlyList<LiveKitTrackSource>? Sources { get; init; }
+
+    /// <summary>Gets how many of a selected participant's tracks are subscribed. Every track by default.</summary>
+    public LiveKitTrackSelection Selection { get; init; } = LiveKitTrackSelection.EveryTrack;
+
+    internal bool Takes(LiveKitTrackSource source, bool video)
+    {
+        IReadOnlyList<LiveKitTrackSource> sources = Sources ?? (video ? VideoSources : AudioSources);
+        for (int i = 0; i < sources.Count; i++)
+        {
+            if (sources[i] == source)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    internal void Validate(string name, bool video)
+    {
+        ArgumentNullException.ThrowIfNull(Participants, name + ".Participants");
+        if (!Enum.IsDefined(Selection))
+        {
+            throw new ArgumentOutOfRangeException(name + ".Selection", Selection, "The track selection is not defined.");
+        }
+    }
+}
+
+/// <summary>How many of a selected participant's tracks of one media type a <see cref="LiveKitRoomConnection"/> subscribes to.</summary>
+public enum LiveKitTrackSelection
+{
+    /// <summary>Every track of a subscribed source (a participant that publishes several, such as an agent with one track per conversation).</summary>
     EveryTrack = 0,
 
     /// <summary>
-    /// One track per subscribed source: the first one the participant published (a person's microphone). A later track
-    /// of the same source is subscribed only once that one is unpublished, or its subscription failed.
+    /// One track per subscribed source: the first one the participant published (a person's microphone or camera). A later
+    /// track of the same source is subscribed only once that one is unpublished, or its subscription failed.
     /// </summary>
     FirstPerSource = 1
 }
