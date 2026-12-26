@@ -14,6 +14,7 @@ name: Computer harness conformance
 #                      Linux and Windows, so one commit is checked on all three.
 #                      A push whose commit message contains [save-probe] also checks what Act says of a
 #                      save in real editors against the disk, on Windows and, with [macos], on macOS.
+#                      One that contains [pace] measures how fast text may be sent to Windows apps.
 #   framework-macos-second-session  the macOS host desktop (SandboxDesktop.WithMacHostDesktop): an agent account
 #                      logged in behind the console, its session launcher starting the Seatbelt-confined fixture and
 #                      the helper, the live smoke through them, and a sentinel on the console counting any event that
@@ -171,6 +172,12 @@ jobs:
         run: |
           office=(); [ -e "/c/Program Files/LibreOffice/program/soffice.exe" ] && office=("C:\\Program Files\\LibreOffice\\program\\soffice.exe")
           timeout 240 "$RUNNER_TEMP/smoke-aot/HPD-Agent.Harness.Computer.Windows.LiveSmoke.exe" --speed "$RUNNER_TEMP/fixture/hpd-uia-fixture.exe" "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe" "${office[@]}"
+      - name: How fast text may be sent, app by app (Native AOT)
+        if: always() && contains(github.event.head_commit.message, '[pace]')
+        run: |
+          choco install notepadplusplus -y --no-progress | tail -3
+          powershell -NoProfile -Command "Get-AppxPackage *Notepad* | Select-Object Name, Version; (Get-Item C:\\Windows\\System32\\notepad.exe).VersionInfo.FileVersion"
+          timeout 600 "$RUNNER_TEMP/smoke-aot/HPD-Agent.Harness.Computer.Windows.LiveSmoke.exe" --pace "$RUNNER_TEMP/fixture/hpd-uia-fixture.exe" "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe" "C:\\Windows\\System32\\notepad.exe" "C:\\Program Files\\Notepad++\\notepad++.exe"
       - name: What Act says of a save in real editors, against what is written on the disk
         if: always() && contains(github.event.head_commit.message, '[save-probe]')
         run: |
