@@ -1,12 +1,14 @@
 #!/usr/bin/env python3
 """What agents met in a real GTK 3 app and the main fixture does not have: a dialog run inside a button's handler, a
-disabled button, a field and a dropdown named only by the label linked to them, a table whose rows are selected."""
+disabled button, a field and a dropdown named only by the label linked to them, a table whose rows are selected, and one
+the app draws itself, whose cells are placed from the table's corner instead of the screen's."""
 import time
 
 import gi
 
-gi.require_version("Gtk", "3.0")
-from gi.repository import Gtk  # noqa: E402
+for name, version in (("Atk", "1.0"), ("Gdk", "3.0"), ("Gtk", "3.0")):
+    gi.require_version(name, version)
+from gi.repository import Atk, Gdk, Gtk  # noqa: E402
 
 win = Gtk.Window(title="Toolkit fixture")
 win.connect("destroy", Gtk.main_quit)
@@ -64,5 +66,33 @@ scroll = Gtk.ScrolledWindow(min_content_height=120)
 scroll.add(table)
 grid.attach(scroll, 0, 4, 2, 1)
 grid.attach(chosen, 0, 5, 2, 1)
+CELL = (80, 20)
+drawn = Gtk.Label(label="Drawn: none")
+
+
+class CellAccessible(Gtk.WidgetAccessible, Atk.Component):
+    """Asked for the screen, it answers from the table's corner; asked for the window, right."""
+
+    def do_get_extents(self, kind):
+        cell = self.get_widget()
+        x, y = (0, 0) if kind == Atk.CoordType.SCREEN else cell.get_parent().get_accessible().get_extents(kind)[:2]
+        return x, y + cell.index * CELL[1], *CELL
+
+
+class Cell(Gtk.DrawingArea):
+    def __init__(self, index):
+        super().__init__(width_request=CELL[0], height_request=CELL[1])
+        self.index = index
+        self.get_accessible().set_name(f"Drawn {index + 1}")
+        self.add_events(Gdk.EventMask.BUTTON_PRESS_MASK)
+        self.connect("button-press-event", lambda *_: drawn.set_text(f"Drawn: {index + 1}"))
+
+
+Cell.set_accessible_type(CellAccessible)
+cells = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, halign=Gtk.Align.START)
+for n in range(3):
+    cells.add(Cell(n))
+grid.attach(cells, 0, 6, 2, 1)
+grid.attach(drawn, 0, 7, 2, 1)
 win.show_all()
 Gtk.main()

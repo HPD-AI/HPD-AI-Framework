@@ -8,12 +8,12 @@ using HPD.Agent.ToolHarness.Computer;
 /// </summary>
 internal static class ToolkitCheck
 {
-    public static async Task<string?> RunAsync(IAccessibilityBackend a11y, IInputBackend? input, IWindowSystem? windows, string python, string fixture)
+    public static async Task<string?> RunAsync(IAccessibilityBackend a11y, IInputBackend? input, IWindowSystem? windows, ICaptureBackend? capture, string python, string fixture)
     {
         using var app = Process.Start(new ProcessStartInfo(python, [fixture]))!;
         try
         {
-            var desk = new ComputerDesk(a11y, input, windows);
+            var desk = new ComputerDesk(a11y, input, windows, capture: capture);
             async Task<string?> WindowAsync(string title)
             {
                 for (var i = 0; i < 40; i++)
@@ -88,6 +88,15 @@ internal static class ToolkitCheck
                 if (!row.Ok || row.Steps[0].Effect != "confirmed" || !tree.Contains($"\"Chosen: {item}\"", StringComparison.Ordinal)) return $"toolkit: selecting the row of {item}: {Show(row)}\n{tree}";
             }
             Ok("selecting a cell selects its row, and only it");
+
+            // Its app says where these are from the table's corner, as if they were at the screen's.
+            foreach (var cell in new[] { "2", "3" })
+            {
+                var drawn = await Act(main, new ActClick { Find = new() { Name = "Drawn " + cell } });
+                tree = await TreeAsync(main);
+                if (!drawn.Ok || !tree.Contains($"\"Drawn: {cell}\"", StringComparison.Ordinal)) return $"toolkit: clicking cell {cell} of a table the app draws itself: {Show(drawn)}\n{tree}";
+            }
+            Ok("a cell its app places from the table's corner is clicked where it is");
             return null;
         }
         finally

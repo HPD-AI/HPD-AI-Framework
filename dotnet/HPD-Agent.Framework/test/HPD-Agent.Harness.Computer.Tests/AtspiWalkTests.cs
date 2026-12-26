@@ -37,6 +37,15 @@ public sealed class AtspiWalkTests
         return (await ComputerObserver.RunAsync(desk, state, new ObserveTree(state.Refs.Window(tree.Window)), options, default)).Tree!.Outline;
     }
 
+    [Theory]
+    [InlineData(27, 0, true)] // in a table at 635,678 of 663 by 168, from the table's corner
+    [InlineData(662, 678, false)] // the same cell, from the screen's
+    [InlineData(662, 560, false)] // scrolled out above it
+    [InlineData(662, 900, false)] // and below it
+    [InlineData(640, 0, false)] // from its corner it would not fit in it either
+    public void A_place_from_the_parents_corner_is_told_from_one_on_the_screen(double x, double y, bool from) =>
+        AtspiPlaces.FromCorner(new Rect(x, y, 64, 17), new Rect(635, 678, 663, 168)).Should().Be(from);
+
     [Fact]
     public void States_and_interfaces_answer_by_name()
     {

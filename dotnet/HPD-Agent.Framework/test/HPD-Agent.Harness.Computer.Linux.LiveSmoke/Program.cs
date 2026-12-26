@@ -163,7 +163,7 @@ try
     await using var capture = X11CaptureBackend.TryOpen(backend);
     await using var input = X11InputBackend.TryOpen(capture?.Ledger, backend);
     await using var windows = X11WindowSystem.TryOpen(backend);
-    if (await ToolkitCheck.RunAsync(backend, input, windows, python, Path.Combine(Path.GetDirectoryName(Path.GetFullPath(fixture))!, "gtk_dialog.py")) is { } toolkitFailure)
+    if (await ToolkitCheck.RunAsync(backend, input, windows, capture, python, Path.Combine(Path.GetDirectoryName(Path.GetFullPath(fixture))!, "gtk_dialog.py")) is { } toolkitFailure)
     {
         Console.WriteLine($"LIVE SMOKE FAILED: {toolkitFailure}");
         return 1;

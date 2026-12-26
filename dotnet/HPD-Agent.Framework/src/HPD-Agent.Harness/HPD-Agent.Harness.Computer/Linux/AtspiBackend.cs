@@ -382,6 +382,7 @@ public sealed partial class AtspiBackend : IAccessibilityBackend, IAccessibility
         // The one the limit fell on may have been begun or not; of the others nothing was read.
         foreach (var unread in last)
             if (unread is [{ Parent: { } tab }, ..]) Unwalked(nodes, tab, new WalkCut(WalkCut.ClosedTab, unread.Count, "a tab that is not open"));
+        await PlaceAsync(nodes, deadline, cancellationToken).ConfigureAwait(false);
         if (late) nodes = TreeShape.InOrder(nodes);
         return new ObservedTree(window, nodes, incomplete is null, incomplete);
     }
@@ -411,6 +412,33 @@ public sealed partial class AtspiBackend : IAccessibilityBackend, IAccessibility
             ? await ReadPropertiesAsync(f, wanted, states.MayBeSecure, deadline, ct).ConfigureAwait(false)
             : NoProperties;
         return (f, new ObservedNode(0, v.Parent, v.Depth, role, states, f.Name, f.Description, f.Bounds, Identity(window, f, v.Index), f.NativeRole, null, Detail(f, query.NativeFacts), props));
+    }
+
+    /// <summary>Puts what an app placed from its parent's corner where it is (<see cref="AtspiPlaces.MovedAsync"/>); nothing is asked where no element looks like that.</summary>
+    private async Task PlaceAsync(List<ObservedNode> nodes, Deadline deadline, CancellationToken ct)
+    {
+        HashSet<int>? holders = null;
+        for (var i = 1; i < nodes.Count; i++)
+            if (nodes[i] is { Bounds.IsKnown: true, Parent: { } p } n && nodes[p].Bounds.IsKnown && AtspiPlaces.FromCorner(n.Bounds.Value, nodes[p].Bounds.Value)) (holders ??= []).Add(p);
+        if (holders is null) return;
+        foreach (var p in holders)
+        {
+            if (!TrySplit(nodes[p].Identity.NativeId, out var bus, out var parent)) continue;
+            var around = nodes[p].Bounds.Value;
+            // With one of them, all: another may by chance lie over the parent where it is not.
+            var held = Enumerable.Range(p + 1, nodes.Count - p - 1).Where(i => nodes[i].Parent == p && nodes[i].Bounds.IsKnown).ToList();
+            var tell = held.Find(i => AtspiPlaces.FromCorner(nodes[i].Bounds.Value, around));
+            if (await MoveAsync(tell).ConfigureAwait(false))
+                foreach (var some in held.Where(i => i != tell).Chunk(InFlight)) await Task.WhenAll(some.Select(MoveAsync)).ConfigureAwait(false);
+
+            async Task<bool> MoveAsync(int i)
+            {
+                if (!TrySplit(nodes[i].Identity.NativeId, out var b, out var path) || b != bus
+                    || await _places.MovedAsync(bus, path, nodes[i].Bounds.Value, parent, around, deadline, ct).ConfigureAwait(false) is not { } place) return false;
+                lock (nodes) nodes[i] = nodes[i] with { Bounds = Evidence<Rect>.Known(place) };
+                return true;
+            }
+        }
     }
 
     /// <summary>Marks a node whose children the walk did not read, and returns the reason for the tree's.</summary>
