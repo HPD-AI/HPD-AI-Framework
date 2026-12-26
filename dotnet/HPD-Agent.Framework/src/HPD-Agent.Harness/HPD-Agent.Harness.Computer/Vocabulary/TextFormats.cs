@@ -6,7 +6,7 @@ namespace HPD.Agent.ToolHarness.Computer.Vocabulary;
 /// What a text looks like, in canonical terms (spec <c>text.formats</c>): <c>bold</c>, <c>subscript</c>, <c>size 24</c>. A list of
 /// them describes a run; two lists compare by their words.
 /// </summary>
-public static class TextFormats
+internal static class TextFormats
 {
     /// <summary>Runs read of one text at most.</summary>
     public const int MaxRuns = 200;

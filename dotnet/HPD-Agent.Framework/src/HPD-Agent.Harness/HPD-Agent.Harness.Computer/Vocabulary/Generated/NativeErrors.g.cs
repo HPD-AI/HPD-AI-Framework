@@ -6,7 +6,7 @@
 namespace HPD.Agent.ToolHarness.Computer.Vocabulary;
 
 /// <summary>How a failed native call reads as evidence (spec errors): absent, gone or unknown. Unlisted = null (the backend reports unknown).</summary>
-public static class NativeErrors
+internal static class NativeErrors
 {
     public static (EvidenceKind Kind, string Reason)? Uia(uint code) => code switch
     {

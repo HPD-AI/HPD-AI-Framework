@@ -7,7 +7,7 @@ namespace HPD.Agent.ToolHarness.Computer.Vocabulary;
 /// answers wins; an unreadable step makes the result Unknown unless a later one answers; an operation the OS
 /// does not expose is Absent. Backends supply only "run this one step".
 /// </summary>
-public static class TableReader
+internal static class TableReader
 {
     public static async ValueTask<Evidence<IReadOnlyList<string>>> RunAsync(
         AccessibilityPlatform platform,

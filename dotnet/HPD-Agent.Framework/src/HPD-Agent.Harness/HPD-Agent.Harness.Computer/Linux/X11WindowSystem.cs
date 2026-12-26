@@ -9,7 +9,7 @@ namespace HPD.Agent.ToolHarness.Computer.Linux;
 /// when one runs (<c>ewmh_window_manager</c>), core requests when none does. A window is the AT-SPI window id; <see cref="WindowMatch"/>
 /// says which X client window of its process it is. Every request is read back by the shared executor (<see cref="WindowOperations"/>).
 /// </summary>
-public sealed class X11WindowSystem : IWindowSystem
+internal sealed class X11WindowSystem : IWindowSystem
 {
     // ClientMessage (X.h) and the XClientMessageEvent layout (LP64): type 0, serial 8, send_event 16, display 24,
     // window 32, message_type 40, format 48, data.l[5] 56.

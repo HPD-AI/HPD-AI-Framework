@@ -6,7 +6,7 @@
 namespace HPD.Agent.ToolHarness.Computer.Vocabulary;
 
 /// <summary>Text operations; offsets and lengths are code points (spec <c>text.units</c>).</summary>
-public enum TextOperation
+internal enum TextOperation
 {
     /// <summary><c>length</c></summary>
     Length,
@@ -34,7 +34,7 @@ public enum TextOperation
     ReadFormat,
 }
 
-public static partial class TextOperationInfo
+internal static partial class TextOperationInfo
 {
     public static readonly TextOperation[] All = [TextOperation.Length, TextOperation.ReadRange, TextOperation.ReadSelection, TextOperation.ReadCaret, TextOperation.SelectRange, TextOperation.SetCaret, TextOperation.VisibleRange, TextOperation.RangeBounds, TextOperation.OffsetAtPoint, TextOperation.ScrollTextIntoView, TextOperation.PlaceText, TextOperation.ReadFormat];
 

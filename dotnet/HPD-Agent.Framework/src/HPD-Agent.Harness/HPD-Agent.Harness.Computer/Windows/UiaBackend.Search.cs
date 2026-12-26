@@ -11,7 +11,7 @@ namespace HPD.Agent.ToolHarness.Computer.Windows;
 
 // Search (FindAllBuildCache), the focused element (GetFocusedElement), the menu bar, subtree roots and the app name
 // (accessibility-vocabulary.yaml search, menus, tree; window-vocabulary.yaml queries.focused_element, queries.window_app).
-public sealed partial class UiaBackend
+internal sealed partial class UiaBackend
 {
     public async ValueTask<SearchResult> FindAsync(WindowId window, ElementSearch search, Deadline deadline, CancellationToken cancellationToken = default)
     {

@@ -18,7 +18,7 @@ namespace HPD.Agent.ToolHarness.Computer.Sandbox;
 /// </list>
 /// A virtual machine's guest has no known place: name it.
 /// </summary>
-public static class HelperLocator
+internal static class HelperLocator
 {
     /// <summary>The variable that names the helper on this machine, before any other place.</summary>
     public const string EnvironmentVariable = "HPD_COMPUTER_HELPER";
@@ -45,7 +45,7 @@ public static class HelperLocator
                 return SandboxDesktop.HelperPath;
             case SandboxEnforcementLocation.Guest or SandboxEnforcementLocation.Hypervisor:
                 throw new InvalidOperationException(
-                    "The sandbox is a virtual machine, and the helper has no known place in its guest: name it (WithSandboxComputer(\"<path in the guest>\")).");
+                    "The sandbox is a virtual machine, and the helper has no known place in its guest: name it (ComputerHarnessConfig.HelperPath).");
         }
 
         if (session.Execution.Isolation.Interactive.SessionAccount is { } account)
@@ -61,7 +61,7 @@ public static class HelperLocator
             if (File.Exists(candidate)) return Executable(Path.GetFullPath(candidate));
         }
         throw new InvalidOperationException(
-            $"hpd-computer-helper was not found. Looked at: {string.Join(", ", tried)}. Set {EnvironmentVariable}, put the helper next to the app, or name it (WithSandboxComputer(\"<path>\")).");
+            $"hpd-computer-helper was not found. Looked at: {string.Join(", ", tried)}. Set {EnvironmentVariable}, put the helper next to the app, or name it (ComputerHarnessConfig.HelperPath).");
     }
 
     /// <summary>The places a host desktop's helper is looked for, in order.</summary>

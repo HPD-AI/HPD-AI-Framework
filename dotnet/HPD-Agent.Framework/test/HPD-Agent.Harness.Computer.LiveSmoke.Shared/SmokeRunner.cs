@@ -16,7 +16,7 @@ namespace HPD.Agent.ToolHarness.Computer.LiveSmoke;
 /// The fixture is on a desktop that is never shown (a Windows desktop unit): there is no screen to capture, so the
 /// display check expects the honest refusal instead.
 /// </param>
-public sealed class SmokeRunner(SmokeOs os, IAccessibilityBackend backend, int fixtureProcessId, IInputBackend? input = null, ICaptureBackend? capture = null,
+internal sealed class SmokeRunner(SmokeOs os, IAccessibilityBackend backend, int fixtureProcessId, IInputBackend? input = null, ICaptureBackend? capture = null,
     bool hiddenDesktop = false, IWindowSystem? windows = null, Func<IWindowSystem?>? anotherApp = null,
     Func<string>? menuWatch = null, Func<Rect, System.Diagnostics.Process>? cover = null)
 {

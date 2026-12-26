@@ -9,7 +9,7 @@ namespace HPD.Agent.ToolHarness.Computer.Linux;
 /// its limit, and a batch makes dozens. After the first silence such an app is asked once in a while and briefly; its windows
 /// stay the ones they were, as the display shows them, and are marked.
 /// </summary>
-public sealed partial class AtspiBackend
+internal sealed partial class AtspiBackend
 {
     private const string Silent = "has stopped answering, so what is in its windows cannot be read";
 

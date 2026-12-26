@@ -7,7 +7,7 @@ namespace HPD.Agent.ToolHarness.Computer;
 /// they rank, and the walk a backend without native search filters. A native search hands its candidates to
 /// <see cref="Select"/>, which applies the filters the OS could not (names on AT-SPI, for instance).
 /// </summary>
-public static class ElementSearchRunner
+internal static class ElementSearchRunner
 {
     /// <summary>Searches over a walk of the window or the search's root: for a platform with no native search, and as a fallback.</summary>
     public static async ValueTask<SearchResult> WalkAsync(IAccessibilityBackend backend, WindowId window, ElementSearch search, Deadline deadline, CancellationToken ct)

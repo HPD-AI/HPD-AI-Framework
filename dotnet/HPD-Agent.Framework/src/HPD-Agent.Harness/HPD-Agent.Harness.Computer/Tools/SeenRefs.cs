@@ -76,7 +76,7 @@ internal static class SeenRefs
 
 /// <summary>The last ref numbers given, saved with the session (<see cref="ComputerDesktops.BeforeIterationAsync"/>).</summary>
 [HPD.Agent.MiddlewareState(Persistent = true, Scope = HPD.Agent.StateScope.Session)]
-public sealed record ComputerRefState
+internal sealed record ComputerRefState
 {
     public long Windows { get; init; }
     public long Elements { get; init; }

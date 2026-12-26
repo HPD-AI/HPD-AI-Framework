@@ -9,7 +9,7 @@ namespace HPD.Agent.ToolHarness.Computer.Windows;
 
 // Apps built on Chromium give out their page only once an automation client has looked, and a moment later: the first look
 // at such a window would show its toolbars and no page. The first read of each process waits until a page has something in it.
-public sealed partial class UiaBackend
+internal sealed partial class UiaBackend
 {
     /// <summary>The longest wait for a page: a window without one never shows any.</summary>
     private static readonly TimeSpan LongestForPage = TimeSpan.FromSeconds(4);

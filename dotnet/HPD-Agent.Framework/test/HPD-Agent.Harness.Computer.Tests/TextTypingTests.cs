@@ -99,7 +99,7 @@ public class TextTypingTests
     [Theory]
     [InlineData(int.MaxValue, ActionEffect.Confirmed)]
     [InlineData(400, ActionEffect.Partial)]
-    public async Task A_long_text_is_waited_for_as_long_as_more_of_it_shows_up(int stalls, ActionEffect effect)
+    internal async Task A_long_text_is_waited_for_as_long_as_more_of_it_shows_up(int stalls, ActionEffect effect)
     {
         var clock = System.Diagnostics.Stopwatch.StartNew();
         // 50 ms between readings: 30 of them are longer than the read-back window.
@@ -158,7 +158,7 @@ public class TextTypingTests
     [Theory]
     [InlineData(TypingMode.Insert)]
     [InlineData(TypingMode.Replace)]
-    public async Task Text_that_shows_a_moment_later_is_confirmed(TypingMode mode)
+    internal async Task Text_that_shows_a_moment_later_is_confirmed(TypingMode mode)
     {
         var o = await Type(new Field("old") { LateReads = 3 }, "Rome", mode);
         (o.Typing, o.Effect).Should().Be((TypingOutcome.Confirmed, ActionEffect.Confirmed));
@@ -231,7 +231,7 @@ public class TextTypingTests
     [Theory]
     [InlineData(400, TypingOutcome.Confirmed)] // the app is given time for what is missing
     [InlineData(4, null)] // of a short text nothing is missing for long
-    public async Task An_app_that_shows_nothing_for_a_while_is_given_time_for_the_length_of_the_text(int length, TypingOutcome? typed)
+    internal async Task An_app_that_shows_nothing_for_a_while_is_given_time_for_the_length_of_the_text(int length, TypingOutcome? typed)
     {
         var o = await Type(new Field("") { LateReads = 35 }, new string('a', length));
         (o.Typing == TypingOutcome.Confirmed).Should().Be(typed == TypingOutcome.Confirmed);
@@ -276,7 +276,7 @@ public class TextTypingTests
     [Theory]
     [InlineData(TypingMode.Insert)]
     [InlineData(TypingMode.Replace)]
-    public async Task Text_typed_into_a_cell_is_read_back_from_the_editor_it_opens(TypingMode mode)
+    internal async Task Text_typed_into_a_cell_is_read_back_from_the_editor_it_opens(TypingMode mode)
     {
         var f = new Field("10") { IsCell = true, SetValueWorks = false };
         var o = await Type(f, "1", mode);
@@ -315,7 +315,7 @@ public class TextTypingTests
     [InlineData("", "one", TypingMode.Insert, new[] { "@", "old", "text" }, new[] { "@", "old", "text" }, ActionEffect.Partial, 3)] // what follows was there before
     [InlineData("", "one", TypingMode.Insert, new[] { "@" }, new[] { "@" }, ActionEffect.Unverifiable, null)] // nothing after it can be read
     [InlineData("two", "two", TypingMode.Insert, new[] { "one", "", "@" }, new[] { "one", "", "@" }, ActionEffect.SuspectedNoop, null)] // nothing arrived: the same text was there already
-    public async Task Text_of_several_lines_is_read_back_from_the_paragraphs_it_made(string before, string after, TypingMode mode, string[] was, string[] lines, ActionEffect effect, int? arrived)
+    internal async Task Text_of_several_lines_is_read_back_from_the_paragraphs_it_made(string before, string after, TypingMode mode, string[] was, string[] lines, ActionEffect effect, int? arrived)
     {
         var field = new Field(before) { Shows = after, Was = was, Lines = lines };
         var done = await TextTyping.TypeAsync(field, field, field.Element, new WindowId("w"), "one\n\ntwo", Effect.None, Deadline.After(TimeSpan.FromSeconds(5)), mode: mode);

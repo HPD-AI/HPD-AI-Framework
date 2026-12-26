@@ -147,7 +147,7 @@ public sealed class WhatChangedTests
     [Theory]
     [InlineData(State.Checked, "change_seen")]
     [InlineData(State.Selected, "unverifiable")]
-    public async Task An_item_of_a_closed_menu_that_was_turned_on_by_its_own_step_is_a_change_seen(State after, string effect)
+    internal async Task An_item_of_a_closed_menu_that_was_turned_on_by_its_own_step_is_a_change_seen(State after, string effect)
     {
         static ObservedNode Item(params State[] s) => ActRunnerTests.Desk.Node(4, 0, 1, Role.MenuItem, "Show Grid") with { States = ActRunnerTests.Desk.States([State.Offscreen, .. s]) };
         var (desk, host) = await ActRunnerTests.StartAsync(d => d.Nodes.Add(Item()));

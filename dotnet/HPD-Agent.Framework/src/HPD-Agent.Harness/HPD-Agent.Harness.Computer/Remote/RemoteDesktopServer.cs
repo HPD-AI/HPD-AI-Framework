@@ -8,7 +8,7 @@ namespace HPD.Agent.ToolHarness.Computer.Remote;
 /// bounded handle table; the agent side holds handles and identities. Nothing but frames is written to the output
 /// stream, so a helper must log to stderr.
 /// </summary>
-public sealed class RemoteDesktopServer
+internal sealed class RemoteDesktopServer
 {
     private const int HandleCapacity = 4096;
 

@@ -40,7 +40,7 @@ internal sealed class DesktopMemory(RefNumbers? numbers = null)
 /// <see cref="ComputerDesktops"/> for as long as the helper runs; the refs and replays are the sandbox session's
 /// (<see cref="DesktopMemory"/>) and pass to its next helper.
 /// </summary>
-public sealed class ComputerSession
+internal sealed class ComputerSession
 {
     internal ComputerSession(RemoteDesktop desktop, DesktopMemory memory)
     {

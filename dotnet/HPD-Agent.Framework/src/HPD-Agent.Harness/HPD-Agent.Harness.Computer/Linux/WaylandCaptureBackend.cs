@@ -11,7 +11,7 @@ namespace HPD.Agent.ToolHarness.Computer.Linux;
 /// shared-memory buffer. Native bounds are layout (logical) coordinates; the pixels may be scaled. A window capture
 /// re-reads the window's place after; a change discards the bytes. Captures are registered in <see cref="Ledger"/>.
 /// </summary>
-public sealed class WaylandCaptureBackend : ICaptureBackend
+internal sealed class WaylandCaptureBackend : ICaptureBackend
 {
     private readonly object _gate = new();
     private readonly WaylandClient _c;

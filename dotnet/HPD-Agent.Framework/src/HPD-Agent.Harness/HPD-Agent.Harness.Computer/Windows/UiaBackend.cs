@@ -15,7 +15,7 @@ namespace HPD.Agent.ToolHarness.Computer.Windows;
 
 /// <summary>A UIA element resolved live, immediately before acting on it.</summary>
 [SupportedOSPlatform("windows10.0")]
-public sealed class UiaElement : LiveElement
+internal sealed class UiaElement : LiveElement
 {
     internal UiaElement(ElementIdentity identity, IUIAutomationElement element, UiaNodeFacts facts, RoleResolution role, nint hwnd) : base(identity)
     {
@@ -41,7 +41,7 @@ public sealed class UiaElement : LiveElement
 /// bounded by the caller's <see cref="Deadline"/> and by UIA's own timeouts.
 /// </summary>
 [SupportedOSPlatform("windows10.0")]
-public sealed partial class UiaBackend : IAccessibilityBackend, IAccessibilityEvents
+internal sealed partial class UiaBackend : IAccessibilityBackend, IAccessibilityEvents
 {
 
 

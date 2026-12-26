@@ -8,7 +8,7 @@ namespace HPD.Agent.ToolHarness.Computer.MacOS;
 /// directory is searched: the window gives the full path, and a search would have macOS ask the user about each protected folder.
 /// </summary>
 [SupportedOSPlatform("macos")]
-public sealed class MacDocuments : IDocumentFiles
+internal sealed class MacDocuments : IDocumentFiles
 {
     public async ValueTask<DocumentWrites> WrittenAsync(int processId, IReadOnlyList<string> titles, TimeSpan since, Deadline deadline, CancellationToken cancellationToken = default)
     {

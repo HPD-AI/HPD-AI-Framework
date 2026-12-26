@@ -139,7 +139,7 @@ public sealed class ActRunnerTests
     [InlineData(Role.Button, 2, null, false)]        // a double click is not a press
     [InlineData(Role.Button, 1, "right", false)]
     [InlineData(Role.Paragraph, 1, null, false)]     // nothing to press
-    public async Task A_click_on_a_control_that_shows_nowhere_presses_it(Role role, int count, string? button, bool pressed)
+    internal async Task A_click_on_a_control_that_shows_nowhere_presses_it(Role role, int count, string? button, bool pressed)
     {
         var (desk, start) = await StartAsync(d => d.Nodes.Add(ActRunnerTests.Desk.Node(4, 0, 1, role, "Menu") with { Bounds = Evidence<Rect>.Absent("no place") }));
         var host = start with { Capture = new Ledgered { Image = new Rect(0, 0, 400, 200) } };
@@ -158,7 +158,7 @@ public sealed class ActRunnerTests
     [InlineData(Role.MenuItem, 10, false, true)]
     [InlineData(Role.Menu, 500, false, false)]     // the menu reaches past its window's edge
     [InlineData(Role.MenuItem, 10, true, false)]   // the menu is closed: where its entries would be is something else
-    public async Task An_entry_of_an_open_menu_shows_though_the_menu_bar_is_in_a_scroll_area(Role role, int x, bool closed, bool clicked)
+    internal async Task An_entry_of_an_open_menu_shows_though_the_menu_bar_is_in_a_scroll_area(Role role, int x, bool closed, bool clicked)
     {
         var (desk, start) = await StartAsync(d => d.Nodes.AddRange(
         [
@@ -252,7 +252,7 @@ public sealed class ActRunnerTests
     [InlineData(Role.Paragraph, "e4", false, "29.75,14.75")] // the app does not say where its letters are
     [InlineData(Role.Button, "e4", true, "29.75,14.75")]
     [InlineData(Role.Button, "e3", true, "29.75,14.75")]
-    public async Task A_text_is_clicked_on_a_letter_and_not_between_its_words(Role role, string target, bool places, string at)
+    internal async Task A_text_is_clicked_on_a_letter_and_not_between_its_words(Role role, string target, bool places, string at)
     {
         var (desk, start) = await StartAsync();
         var host = start with { Capture = new Ledgered { Image = new Rect(0, 0, 400, 200) } };
@@ -291,7 +291,7 @@ public sealed class ActRunnerTests
     [InlineData(Role.Group, Role.Paragraph, false, 1)] // the text has it a moment later
     [InlineData(Role.ListItem, Role.Paragraph, true, 1)] // a second one would open the item twice
     [InlineData(Role.Group, Role.Text, true, 1)]
-    public async Task A_double_click_that_only_selected_the_box_around_a_text_is_sent_once_more(Role box, Role text, bool keeps, int clicks)
+    internal async Task A_double_click_that_only_selected_the_box_around_a_text_is_sent_once_more(Role box, Role text, bool keeps, int clicks)
     {
         var (desk, start) = await StartAsync();
         var host = start with { Capture = new Ledgered { Image = new Rect(0, 0, 400, 200) } };
@@ -319,7 +319,7 @@ public sealed class ActRunnerTests
     [Theory]
     [InlineData(Role.Paragraph, 2)]
     [InlineData(Role.Image, 1)] // no text in it to open
-    public async Task A_double_click_aimed_at_the_box_itself_opens_its_text_too(Role inside, int clicks)
+    internal async Task A_double_click_aimed_at_the_box_itself_opens_its_text_too(Role inside, int clicks)
     {
         var (desk, start) = await StartAsync();
         var host = start with { Capture = new Ledgered { Image = new Rect(0, 0, 400, 200) } };
@@ -531,7 +531,7 @@ public sealed class ActRunnerTests
     [Theory]
     [InlineData(Role.Window)]
     [InlineData(Role.Button)]
-    public async Task What_is_no_text_is_no_open_edit_when_it_keeps_the_keyboard(Role role)
+    internal async Task What_is_no_text_is_no_open_edit_when_it_keeps_the_keyboard(Role role)
     {
         var (desk, host) = await StartAsync(d => { d.CellAt = (13, 1); d.NextCell = (13, 2); d.Values["next"] = ""; });
         desk.OpenEditor("=A1", role);
@@ -1501,7 +1501,7 @@ public sealed class ActRunnerTests
     [InlineData(null, false, true)]
     [InlineData(State.Focused, false, true)]
     [InlineData(null, true, false)]
-    public async Task The_button_in_a_menu_button_is_no_second_match(State? state, bool other, bool one)
+    internal async Task The_button_in_a_menu_button_is_no_second_match(State? state, bool other, bool one)
     {
         var (desk, host) = await StartAsync();
         desk.Nodes[1] = Desk.Node(1, 0, 1, Role.MenuButton, "Main menu");

@@ -15,7 +15,7 @@ namespace HPD.Agent.ToolHarness.Computer.MacOS;
 /// capture they name, in global points (spec coordinates.spaces.desktop_points).
 /// </summary>
 [SupportedOSPlatform("macos")]
-public sealed class AxInputBackend : IInputBackend
+internal sealed class AxInputBackend : IInputBackend
 {
     private const string Platform = "macos";
     private static readonly HashSet<string> Implemented = new(StringComparer.Ordinal) { InputRouteIds.MacCgeventHid, InputRouteIds.MacCgeventUnicodePid, InputRouteIds.MacCgeventPid };

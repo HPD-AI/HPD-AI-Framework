@@ -21,7 +21,7 @@ namespace HPD.Agent.ToolHarness.Computer.Windows;
 /// virtual-desktop coordinates (MOUSEEVENTF_VIRTUALDESK, spec coordinates.rules).
 /// </summary>
 [SupportedOSPlatform("windows10.0")]
-public sealed class Win32InputBackend : IInputBackend
+internal sealed class Win32InputBackend : IInputBackend
 {
     private const string Platform = "windows";
     private static readonly HashSet<string> Implemented = new(StringComparer.Ordinal) { InputRouteIds.WinSendinput, InputRouteIds.WinSendinputUnicode, InputRouteIds.WinWmCharEdit, InputRouteIds.WinPostmessage };

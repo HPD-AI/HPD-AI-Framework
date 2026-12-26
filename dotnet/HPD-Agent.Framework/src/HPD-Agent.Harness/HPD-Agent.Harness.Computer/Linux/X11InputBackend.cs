@@ -13,7 +13,7 @@ namespace HPD.Agent.ToolHarness.Computer.Linux;
 /// Pointer points are mapped through the <see cref="CaptureLedger"/> of the capture they name (spec coordinates),
 /// and refused with layout_changed when the captured window has moved since.
 /// </summary>
-public sealed class X11InputBackend : IInputBackend
+internal sealed class X11InputBackend : IInputBackend
 {
     private const string Platform = "linux_x11";
     private static readonly HashSet<string> Implemented = new(StringComparer.Ordinal) { InputRouteIds.X11Xtest, InputRouteIds.X11XtestKeymap, InputRouteIds.X11Xsendevent };

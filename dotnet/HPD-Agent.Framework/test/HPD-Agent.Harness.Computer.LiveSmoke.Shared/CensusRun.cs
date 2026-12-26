@@ -8,7 +8,7 @@ namespace HPD.Agent.ToolHarness.Computer.LiveSmoke;
 /// to settle, walks it whole, saves the walk as a tree capture for the replay tests, and prints what a default read
 /// shows. Each OS's smoke supplies its accessibility backend.
 /// </summary>
-public static class CensusRun
+internal static class CensusRun
 {
     public const int WalkMaxNodes = 20_000;
 

@@ -9,7 +9,7 @@ namespace HPD.Agent.ToolHarness.Computer.Vocabulary;
 
 /// <summary>A captured frame: 32-bit pixels (B, G, R, A in memory), row-major, no padding.</summary>
 /// <remarks>The buffer may be longer than the pixels: a grab fills it again, and scaling and cropping work inside it.</remarks>
-public sealed record RawFrame(int Width, int Height, byte[] Bgra)
+internal sealed record RawFrame(int Width, int Height, byte[] Bgra)
 {
     internal const int Tile = 32;
     private const ulong Mix = 0xFF51AFD7ED558CCD;
@@ -57,7 +57,7 @@ public sealed record RawFrame(int Width, int Height, byte[] Bgra)
 /// the black-frame check, scaling to the model image, PNG encoding, and the ledger that binds each capture id to
 /// its transform so coordinate input can be mapped (and refused when it falls outside).
 /// </summary>
-public static class CaptureCore
+internal static class CaptureCore
 {
     /// <summary>The model image fits inside this, never enlarged (spec coordinates.spaces.model_image).</summary>
     public const int ModelWidth = 1366, ModelHeight = 768;
@@ -390,7 +390,7 @@ public static class CaptureCore
 /// The captures a session has shown, each bound to its image size, native bounds and window, so a coordinate
 /// names the capture it was planned on (spec coordinates.rules, lessons ledger P8). Bounded: old ids expire.
 /// </summary>
-public sealed class CaptureLedger
+internal sealed class CaptureLedger
 {
     private readonly record struct Entry(int Width, int Height, Rect Native, WindowId? Window, Rect WindowRect);
 

@@ -14,7 +14,7 @@ namespace HPD.Agent.ToolHarness.Computer.Windows;
 /// and show/position calls are asynchronous, so a hung app cannot block the helper; a hung window is refused first.
 /// </summary>
 [SupportedOSPlatform("windows10.0")]
-public sealed class Win32WindowSystem : IWindowSystem
+internal sealed class Win32WindowSystem : IWindowSystem
 {
     public WindowSystem System => WindowSystem.Windows;
 

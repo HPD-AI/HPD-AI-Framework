@@ -9,7 +9,7 @@ using Windows.Win32.UI.Accessibility;
 namespace HPD.Agent.ToolHarness.Computer.Windows;
 
 [SupportedOSPlatform("windows10.0")]
-public sealed partial class UiaBackend
+internal sealed partial class UiaBackend
 {
     /// <summary>Text steps this backend runs; a unit test checks the generated routes against it.</summary>
     internal static readonly HashSet<string> HandledTextMembers = new(StringComparer.Ordinal)

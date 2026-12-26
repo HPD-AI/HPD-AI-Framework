@@ -3,7 +3,7 @@ using HPD.Agent.ToolHarness.Computer.Vocabulary;
 namespace HPD.Agent.ToolHarness.Computer;
 
 /// <summary>The clipboard's text as one read found it.</summary>
-public sealed record ClipboardText(Evidence<string> Text, string Route, RefusalCode? Refusal = null, string? Hint = null);
+internal sealed record ClipboardText(Evidence<string> Text, string Route, RefusalCode? Refusal = null, string? Hint = null);
 
 /// <summary>
 /// Clipboard text over the generated ladders (window-vocabulary.yaml <c>clipboard</c>): the first route whose requirements
@@ -11,7 +11,7 @@ public sealed record ClipboardText(Evidence<string> Text, string Route, RefusalC
 /// returns the written text (clipboard.rules). Effects are checked first: reading the clipboard can expose what another
 /// app or the user put there (clipboard_read).
 /// </summary>
-public static class ClipboardOperations
+internal static class ClipboardOperations
 {
     public static async ValueTask<ClipboardText> ReadAsync(WindowSystem system, IWindowSystem? windows, Effect allowed, Deadline deadline, CancellationToken ct = default)
     {

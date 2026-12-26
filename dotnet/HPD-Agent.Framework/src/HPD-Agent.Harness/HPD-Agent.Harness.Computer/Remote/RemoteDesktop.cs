@@ -5,7 +5,7 @@ using HPD.Agent.ToolHarness.Computer.Vocabulary;
 namespace HPD.Agent.ToolHarness.Computer.Remote;
 
 /// <summary>An element held by the helper: its handle there, and its identity to resolve it again if the handle expired.</summary>
-public sealed class RemoteElement : LiveElement
+internal sealed class RemoteElement : LiveElement
 {
     internal RemoteElement(ElementIdentity identity, long handle) : base(identity) => Handle = handle;
 
@@ -17,7 +17,7 @@ public sealed class RemoteElement : LiveElement
 /// offers, as the same interfaces the in-process backends implement. A helper that dies or does not answer makes results
 /// Unknown (or an outcome whose delivery is uncertain), never a false "no".
 /// </summary>
-public sealed class RemoteDesktop : IAsyncDisposable
+internal sealed class RemoteDesktop : IAsyncDisposable
 {
     /// <summary>Added to a call's own deadline before it is given up as unanswered.</summary>
     public static readonly TimeSpan Grace = TimeSpan.FromSeconds(3);
@@ -181,7 +181,7 @@ public sealed class RemoteDesktop : IAsyncDisposable
 }
 
 /// <summary>The helper reported an error for a request (a bug or a missing backend there, not an OS answer).</summary>
-public sealed class RemoteDesktopException(string message) : Exception(message);
+internal sealed class RemoteDesktopException(string message) : Exception(message);
 
 internal class RemoteAccessibilityBackend(RemoteDesktop d, AccessibilityPlatform platform, BackendCapabilities capabilities) : IAccessibilityBackend
 {

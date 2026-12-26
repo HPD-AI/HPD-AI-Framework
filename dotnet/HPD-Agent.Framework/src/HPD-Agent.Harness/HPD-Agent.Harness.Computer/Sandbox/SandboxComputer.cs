@@ -12,7 +12,7 @@ namespace HPD.Agent.ToolHarness.Computer.Sandbox;
 /// </param>
 /// <param name="Diagnostics">Receives the helper's stderr.</param>
 /// <param name="Isolation">The helper's process policy; the unit's own when null (see <see cref="SandboxDesktop.HostHelperIsolation"/>).</param>
-public sealed record SandboxComputerOptions(string HelperPath, IReadOnlyDictionary<string, string?>? Environment = null, Action<string>? Diagnostics = null,
+internal sealed record SandboxComputerOptions(string HelperPath, IReadOnlyDictionary<string, string?>? Environment = null, Action<string>? Diagnostics = null,
     ProcessIsolationPolicy? Isolation = null);
 
 /// <summary>
@@ -22,7 +22,7 @@ public sealed record SandboxComputerOptions(string HelperPath, IReadOnlyDictiona
 /// closes the helper's stdin and stops it. The desktop driven is the unit's (a container's headless display, a VM
 /// guest's), never the agent host's unless the unit is the host.
 /// </summary>
-public static class SandboxComputer
+internal static class SandboxComputer
 {
     /// <summary>From the runtime's capability registry; null when the run has no sandbox process binding.</summary>
     public static async Task<RemoteDesktop?> TryStartAsync(IRuntimeCapabilityRegistry capabilities, SandboxComputerOptions options, Deadline deadline, CancellationToken ct = default)

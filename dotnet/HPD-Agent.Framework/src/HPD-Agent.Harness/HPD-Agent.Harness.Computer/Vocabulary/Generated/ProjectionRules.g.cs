@@ -6,7 +6,7 @@
 namespace HPD.Agent.ToolHarness.Computer.Vocabulary;
 
 /// <summary>What the structural budget never trims (projection.budget.never_trim).</summary>
-public enum TrimGuard
+internal enum TrimGuard
 {
     Root,
     FocusedPath,
@@ -19,10 +19,10 @@ public enum TrimGuard
 /// <summary>Per OS, the actions every element has: they neither block a fold nor make an element actionable.</summary>
 /// <param name="Detail">The native detail key the actions are listed under; absent means they could not be read.</param>
 /// <param name="UnderWeb">Tokens that are ubiquitous only inside web content (a webarea or document ancestor).</param>
-public sealed record UbiquitousActions(string Detail, string[] Tokens, string[] UnderWeb);
+internal sealed record UbiquitousActions(string Detail, string[] Tokens, string[] UnderWeb);
 
 /// <summary>The presentation rules (accessibility-vocabulary.yaml <c>projection</c>; TreeDistillation.Proposal.md).</summary>
-public static partial class ProjectionRules
+internal static partial class ProjectionRules
 {
     // Presentation never changes identity, refs, find, waits or changes: those see the real elements, the outline is built from them.
     // Every omission is counted where it happens and carries a request that shows what it hides. Nothing is dropped silently.

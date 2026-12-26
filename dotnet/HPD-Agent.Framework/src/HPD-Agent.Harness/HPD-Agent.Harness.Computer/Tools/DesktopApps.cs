@@ -14,7 +14,7 @@ public sealed record DesktopApp(string Name, IReadOnlyList<string> Command);
 /// policy, the way the desktop's other apps start, and reads back that a window of it appeared. Not a command line:
 /// only an app the host declared is started, by its name (refusal app_not_declared).
 /// </summary>
-public static class DesktopApps
+internal static class DesktopApps
 {
     public sealed record Opened(Outcome Outcome, WindowInfo? Window, IProcessInvocationHandle? Process);
 

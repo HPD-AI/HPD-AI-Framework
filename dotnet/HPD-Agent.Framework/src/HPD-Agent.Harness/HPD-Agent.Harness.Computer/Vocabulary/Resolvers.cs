@@ -10,7 +10,7 @@ namespace HPD.Agent.ToolHarness.Computer.Vocabulary;
 /// <param name="Matched">Whether a rule matched. False means the native role is unmapped, which is a positive statement.</param>
 /// <param name="SkippedUnknown">Whether a more specific rule was skipped because one of its reads was Unknown.</param>
 /// <param name="Unproven">Whether the matching rule is still marked <c>verify</c> in the spec.</param>
-public readonly record struct RoleResolution(Role Role, string? Variant, bool Matched, bool SkippedUnknown, bool Unproven);
+internal readonly record struct RoleResolution(Role Role, string? Variant, bool Matched, bool SkippedUnknown, bool Unproven);
 
 /// <summary>
 /// Applies the generated native role rules. Rules for the element's native role
@@ -20,7 +20,7 @@ public readonly record struct RoleResolution(Role Role, string? Variant, bool Ma
 /// unreadable refinement falls back to the unrefined role instead of guessing.
 /// An <c>unless</c> condition (any excludes) excludes only on a known true.
 /// </summary>
-public static class RoleResolver
+internal static class RoleResolver
 {
     public static RoleResolution Resolve(AccessibilityPlatform platform, INativeFacts facts)
     {
@@ -84,7 +84,7 @@ public static class RoleResolver
 /// <param name="Present">States with positive native evidence.</param>
 /// <param name="Unknown">States whose evidence could not be read. Neither present nor absent.</param>
 /// <param name="Hooks">States the spec leaves to hand-written code on this platform (e.g. AX offscreen from bounds).</param>
-public sealed record StateResolution(IReadOnlySet<State> Present, IReadOnlySet<State> Unknown, IReadOnlySet<State> Hooks)
+internal sealed record StateResolution(IReadOnlySet<State> Present, IReadOnlySet<State> Unknown, IReadOnlySet<State> Hooks)
 {
     /// <summary>
     /// Whether a value may be read: false only when <see cref="State.Secure"/> is known absent. A secure
@@ -100,7 +100,7 @@ public sealed record StateResolution(IReadOnlySet<State> Present, IReadOnlySet<S
 /// alternatives, at least one alternative does. A rule with an Unknown read and
 /// no false read reports the state as Unknown.
 /// </summary>
-public static class StateResolver
+internal static class StateResolver
 {
     private static readonly IReadOnlySet<State> None = FrozenSet<State>.Empty;
 
@@ -168,7 +168,7 @@ internal static class Condition
 /// Whether a container is virtualized, from the generated per-OS conditions (spec <c>virtualization.detect</c>):
 /// true when any holds, Unknown when none holds but one could not be read (treat as virtualized: bounded), else false.
 /// </summary>
-public static class Virtualization
+internal static class Virtualization
 {
     /// <param name="role">The container's canonical role: only <see cref="VirtualizationInfo.Collections"/> are virtualized.
     /// Null where facts are read before roles (AT-SPI reads ChildCount first): then the conditions alone decide.</param>

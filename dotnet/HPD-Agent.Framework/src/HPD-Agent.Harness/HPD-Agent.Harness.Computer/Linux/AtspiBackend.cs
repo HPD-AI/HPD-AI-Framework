@@ -9,7 +9,7 @@ using AtspiValue = HPD.Agent.ToolHarness.Computer.Linux.Atspi.Bindings.Value;
 namespace HPD.Agent.ToolHarness.Computer.Linux;
 
 /// <summary>An AT-SPI object resolved live, immediately before acting on it.</summary>
-public sealed class AtspiElement : LiveElement
+internal sealed class AtspiElement : LiveElement
 {
     internal AtspiElement(ElementIdentity identity, AtspiNodeFacts facts, RoleResolution role) : base(identity)
     {
@@ -27,7 +27,7 @@ public sealed class AtspiElement : LiveElement
 /// actions follow the generated AT-SPI route ladders and are verified by reading
 /// state back. Every call is bounded by the caller's <see cref="Deadline"/>.
 /// </summary>
-public sealed partial class AtspiBackend : IAccessibilityBackend, IAccessibilityEvents, IAccessibleWindows
+internal sealed partial class AtspiBackend : IAccessibilityBackend, IAccessibilityEvents, IAccessibleWindows
 {
     private const string RegistryBus = "org.a11y.atspi.Registry";
     private const string RootPath = "/org/a11y/atspi/accessible/root";

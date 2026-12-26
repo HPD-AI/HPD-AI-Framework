@@ -5,7 +5,7 @@ using YamlDotNet.RepresentationModel;
 namespace HPD.Agent.ComputerUse.CodeGen;
 
 /// <summary>
-/// Turns the two vocabulary specs into C#: public enums and lookups, internal
+/// Turns the two vocabulary specs into C#: enums, lookups and
 /// native rule tables, per-OS key codes, the route catalog and a capability
 /// matrix. Everything emitted is plain data (switches and arrays) so the
 /// harness stays trimmable and Native AOT compatible.
@@ -68,14 +68,14 @@ internal sealed partial class Generator(string schemaDir, string header)
     {
         var b = Begin(PublicNs);
         b.AppendLine("/// <summary>Canonical accessibility roles (ARIA names where ARIA has one).</summary>");
-        b.AppendLine("public enum Role\n{");
+        b.AppendLine("internal enum Role\n{");
         foreach (var (k, v) in roles) b.Append("    /// <summary>").Append(Xml(v.Str("kind") ?? "")).Append(" role <c>").Append(k).AppendLine("</c>.</summary>").Append("    ").Append(Pascal(k)).AppendLine(",");
         b.AppendLine("}\n");
         b.AppendLine("/// <summary>What a role is for: interactive roles get refs.</summary>");
-        b.AppendLine("public enum RoleKind\n{");
+        b.AppendLine("internal enum RoleKind\n{");
         foreach (var kind in roles.Select(r => r.Value.Str("kind") ?? "content").Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal)) b.Append("    ").Append(Pascal(kind)).AppendLine(",");
         b.AppendLine("}\n");
-        b.AppendLine("public static partial class RoleInfo\n{");
+        b.AppendLine("internal static partial class RoleInfo\n{");
         b.AppendLine("    public static RoleKind Kind(Role role) => role switch\n    {");
         foreach (var (k, v) in roles) b.Append("        Role.").Append(Pascal(k)).Append(" => RoleKind.").Append(Pascal(v.Str("kind") ?? "content")).AppendLine(",");
         b.AppendLine("        _ => RoleKind.Content,\n    };\n");
@@ -93,10 +93,10 @@ internal sealed partial class Generator(string schemaDir, string header)
         b.AppendLine("    public static bool IsInteractive(Role role) => Kind(role) == RoleKind.Interactive;\n}\n");
 
         b.AppendLine("/// <summary>Canonical state tokens; a state is reported only on positive native evidence.</summary>");
-        b.AppendLine("public enum State\n{");
+        b.AppendLine("internal enum State\n{");
         foreach (var (k, _) in states) b.Append("    ").Append(Pascal(k)).AppendLine(",");
         b.AppendLine("}\n");
-        b.AppendLine("public static partial class StateInfo\n{");
+        b.AppendLine("internal static partial class StateInfo\n{");
         b.AppendLine("    public static string Token(State state) => state switch\n    {");
         foreach (var (k, _) in states) b.Append("        State.").Append(Pascal(k)).Append(" => ").Append(Q(k)).AppendLine(",");
         b.AppendLine("        _ => throw new ArgumentOutOfRangeException(nameof(state)),\n    };\n");
@@ -108,10 +108,10 @@ internal sealed partial class Generator(string schemaDir, string header)
         b.AppendLine("            default: state = default; return false;\n        }\n    }\n}\n");
 
         b.AppendLine("/// <summary>Semantic accessibility actions (no physical input).</summary>");
-        b.AppendLine("public enum AccessibleAction\n{");
+        b.AppendLine("internal enum AccessibleAction\n{");
         foreach (var (k, _) in actions) b.Append("    ").Append(Pascal(k)).AppendLine(",");
         b.AppendLine("}\n");
-        b.AppendLine("public static partial class AccessibleActionInfo\n{");
+        b.AppendLine("internal static partial class AccessibleActionInfo\n{");
         b.AppendLine("    public static string Token(AccessibleAction action) => action switch\n    {");
         foreach (var (k, _) in actions) b.Append("        AccessibleAction.").Append(Pascal(k)).Append(" => ").Append(Q(k)).AppendLine(",");
         b.AppendLine("        _ => throw new ArgumentOutOfRangeException(nameof(action)),\n    };\n");
@@ -245,7 +245,7 @@ internal sealed partial class Generator(string schemaDir, string header)
         var stateNames = _a11y.Map("states")!.Entries().Select(e => e.Key).ToHashSet(StringComparer.Ordinal);
         var b = Begin(PublicNs);
         b.AppendLine("/// <summary>How each action's effect is proven, from the spec's <c>readback</c> blocks; applied by <see cref=\"Readback\"/>.</summary>");
-        b.AppendLine("public static partial class ActionReadback\n{");
+        b.AppendLine("internal static partial class ActionReadback\n{");
         b.AppendLine("    public static readonly ReadbackRule[] All =\n    [");
         foreach (var (action, v) in actions)
         {
@@ -316,7 +316,7 @@ internal sealed partial class Generator(string schemaDir, string header)
         var errors = _a11y.Map("errors") ?? throw new InvalidOperationException("errors is required.");
         var b = Begin(PublicNs);
         b.AppendLine("/// <summary>How a failed native call reads as evidence (spec errors): absent, gone or unknown. Unlisted = null (the backend reports unknown).</summary>");
-        b.AppendLine("public static class NativeErrors\n{");
+        b.AppendLine("internal static class NativeErrors\n{");
         foreach (var (os, method, keyType) in new[] { ("uia", "Uia", "uint"), ("atspi", "Atspi", "string"), ("ax", "Ax", "string") })
         {
             b.Append("    public static (EvidenceKind Kind, string Reason)? ").Append(method).Append('(').Append(keyType).AppendLine(" code) => code switch\n    {");
@@ -352,11 +352,11 @@ internal sealed partial class Generator(string schemaDir, string header)
 
         var b = Begin(PublicNs);
         b.AppendLine("/// <summary>Canonical change signals. An event is a dirty bit, never data: re-read on it (spec events.rules).</summary>");
-        b.AppendLine("public enum EventKind\n{");
+        b.AppendLine("internal enum EventKind\n{");
         foreach (var (k, v) in kinds)
             b.Append("    /// <summary><c>").Append(k).Append("</c>").Append(v.Str("note") is { } n ? ": " + Xml(n) : "").AppendLine("</summary>").Append("    ").Append(Pascal(k)).AppendLine(",");
         b.AppendLine("}\n");
-        b.AppendLine("public static partial class EventInfo\n{");
+        b.AppendLine("internal static partial class EventInfo\n{");
         b.AppendLine("    public static readonly EventKind[] All = [" + string.Join(", ", kinds.Select(k => "EventKind." + Pascal(k.Key))) + "];\n");
         b.AppendLine("    public static string Token(EventKind kind) => kind switch\n    {");
         foreach (var (k, _) in kinds) b.Append("        EventKind.").Append(Pascal(k)).Append(" => ").Append(Q(k)).AppendLine(",");
@@ -399,7 +399,7 @@ internal sealed partial class Generator(string schemaDir, string header)
     {
         var b = new System.Text.StringBuilder();
         b.AppendLine("/// <summary>Per-OS native events of each canonical kind.</summary>");
-        b.AppendLine("public static class NativeEventSources\n{");
+        b.AppendLine("internal static class NativeEventSources\n{");
         b.AppendLine("    public static readonly NativeEventSource[] All =\n    [");
         for (var i = 0; i < AxOs.Length; i++)
             foreach (var (k, v) in kinds)
@@ -443,11 +443,11 @@ internal sealed partial class Generator(string schemaDir, string header)
     {
         var b = Begin(PublicNs);
         b.AppendLine("/// <summary>Canonical element properties, read through the generated per-OS sources.</summary>");
-        b.AppendLine("public enum Property\n{");
+        b.AppendLine("internal enum Property\n{");
         foreach (var (k, v) in properties)
             b.Append("    /// <summary><c>").Append(k).Append("</c> (").Append(v.Str("type")).AppendLine(").</summary>").Append("    ").Append(Pascal(k)).AppendLine(",");
         b.AppendLine("}\n");
-        b.AppendLine("public static partial class PropertyInfo\n{");
+        b.AppendLine("internal static partial class PropertyInfo\n{");
         b.AppendLine("    public static readonly Property[] All = [" + string.Join(", ", properties.Select(p => "Property." + Pascal(p.Key))) + "];\n");
         b.AppendLine("    public static string Token(Property property) => property switch\n    {");
         foreach (var (k, _) in properties) b.Append("        Property.").Append(Pascal(k)).Append(" => ").Append(Q(k)).AppendLine(",");
@@ -507,11 +507,11 @@ internal sealed partial class Generator(string schemaDir, string header)
         var ops = _a11y.Map("tables")!.Map("operations")!.Entries().ToList();
         var b = Begin(PublicNs);
         b.AppendLine("/// <summary>Operations that read a table without walking it.</summary>");
-        b.AppendLine("public enum TableOperation\n{");
+        b.AppendLine("internal enum TableOperation\n{");
         foreach (var (k, v) in ops)
             b.Append("    /// <summary><c>").Append(k).Append("</c>").Append(v.Str("note") is { } n ? ": " + Xml(n) : "").AppendLine("</summary>").Append("    ").Append(Pascal(k)).AppendLine(",");
         b.AppendLine("}\n");
-        b.AppendLine("public static partial class TableOperationInfo\n{");
+        b.AppendLine("internal static partial class TableOperationInfo\n{");
         b.AppendLine("    public static readonly TableOperation[] All = [" + string.Join(", ", ops.Select(o => "TableOperation." + Pascal(o.Key))) + "];\n");
         b.AppendLine("    public static string Token(TableOperation operation) => operation switch\n    {");
         foreach (var (k, _) in ops) b.Append("        TableOperation.").Append(Pascal(k)).Append(" => ").Append(Q(k)).AppendLine(",");
@@ -575,7 +575,7 @@ internal sealed partial class Generator(string schemaDir, string header)
         var probe = int.Parse(v.Str("max_probe") ?? throw new InvalidOperationException("virtualization.max_probe missing."), CultureInfo.InvariantCulture);
         var b = Begin(PublicNs);
         b.AppendLine("/// <summary>Bounds on virtualized containers (spec <c>virtualization</c>).</summary>");
-        b.AppendLine("public static partial class VirtualizationInfo\n{");
+        b.AppendLine("internal static partial class VirtualizationInfo\n{");
         b.AppendLine("    /// <summary>The most children read from a virtualized container (spec <c>max_probe</c>).</summary>");
         b.Append("    public const int MaxProbe = ").Append(probe.ToString(CultureInfo.InvariantCulture)).AppendLine(";\n");
         var collections = v.List("collections");
@@ -607,10 +607,10 @@ internal sealed partial class Generator(string schemaDir, string header)
         var names = ops.Select(o => o.Key).ToHashSet(StringComparer.Ordinal);
         var b = Begin(PublicNs);
         b.AppendLine("/// <summary>Text operations; offsets and lengths are code points (spec <c>text.units</c>).</summary>");
-        b.AppendLine("public enum TextOperation\n{");
+        b.AppendLine("internal enum TextOperation\n{");
         foreach (var (k, v) in ops) b.Append("    /// <summary><c>").Append(k).AppendLine("</c></summary>").Append("    ").Append(Pascal(k)).AppendLine(",");
         b.AppendLine("}\n");
-        b.AppendLine("public static partial class TextOperationInfo\n{");
+        b.AppendLine("internal static partial class TextOperationInfo\n{");
         b.AppendLine("    public static readonly TextOperation[] All = [" + string.Join(", ", ops.Select(o => "TextOperation." + Pascal(o.Key))) + "];\n");
         b.AppendLine("    public static string Token(TextOperation operation) => operation switch\n    {");
         foreach (var (k, _) in ops) b.Append("        TextOperation.").Append(Pascal(k)).Append(" => ").Append(Q(k)).AppendLine(",");
@@ -926,15 +926,15 @@ internal sealed partial class Generator(string schemaDir, string header)
     {
         var b = Begin(PublicNs);
         b.AppendLine("/// <summary>Canonical keys. Characters are typed as text; keys are for keystrokes and shortcuts.</summary>");
-        b.AppendLine("public enum Key\n{");
+        b.AppendLine("internal enum Key\n{");
         foreach (var k in keys.Where(k => !k.Ambiguous)) b.Append("    ").Append(k.Member).AppendLine(",");
         b.AppendLine("}\n");
         b.AppendLine("/// <summary>Modifiers. <see cref=\"Meta\"/> is Win / Super / Command; <see cref=\"Primary\"/> is Command on macOS and Ctrl elsewhere.</summary>");
-        b.AppendLine("public enum Modifier\n{");
+        b.AppendLine("internal enum Modifier\n{");
         foreach (var (k, _) in modifiers) b.Append("    ").Append(ModMember(k)).AppendLine(",");
         b.AppendLine("}\n");
-        b.AppendLine("public enum KeyParseResult { Key, Modifier, Ambiguous, Unknown }\n");
-        b.AppendLine("public static partial class KeyInfo\n{");
+        b.AppendLine("internal enum KeyParseResult { Key, Modifier, Ambiguous, Unknown }\n");
+        b.AppendLine("internal static partial class KeyInfo\n{");
         b.AppendLine("    public static string Token(Key key) => key switch\n    {");
         foreach (var k in keys.Where(k => !k.Ambiguous)) b.Append("        Key.").Append(k.Member).Append(" => ").Append(Q(k.Token)).AppendLine(",");
         b.AppendLine("        _ => throw new ArgumentOutOfRangeException(nameof(key)),\n    };\n");
@@ -1036,12 +1036,12 @@ internal sealed partial class Generator(string schemaDir, string header)
     {
         var b = Begin(PublicNs);
         b.AppendLine("/// <summary>Side effects a physical route can have; the permission layer allows or refuses them per call.</summary>");
-        b.AppendLine("[Flags]\npublic enum Effect\n{\n    None = 0,");
+        b.AppendLine("[Flags]\ninternal enum Effect\n{\n    None = 0,");
         var bit = 1;
         foreach (var e in EffectTokens()) { b.Append("    ").Append(Pascal(e)).Append(" = ").Append(bit.ToString(CultureInfo.InvariantCulture)).AppendLine(","); bit <<= 1; }
         b.AppendLine("}\n");
         b.AppendLine("/// <summary>Effect names, as hosts and results write them.</summary>");
-        b.AppendLine("public static partial class EffectInfo\n{");
+        b.AppendLine("internal static partial class EffectInfo\n{");
         b.Append("    public static readonly Effect[] All = [").Append(string.Join(", ", EffectTokens().Select(e => "Effect." + Pascal(e)))).AppendLine("];\n");
         b.AppendLine("    public static string Token(Effect effect) => effect switch\n    {");
         foreach (var e in EffectTokens()) b.Append("        Effect.").Append(Pascal(e)).Append(" => ").Append(Q(e)).AppendLine(",");
@@ -1053,8 +1053,8 @@ internal sealed partial class Generator(string schemaDir, string header)
         b.AppendLine("    /// <summary>The names of the effects in a set, in declaration order.</summary>");
         b.AppendLine("    public static IEnumerable<string> Tokens(Effect effects) => All.Where(e => (effects & e) != 0).Select(Token);\n}\n");
         b.AppendLine("/// <summary>One input or capture route, as declared in the physical vocabulary.</summary>");
-        b.AppendLine("public sealed record InputRoute(string Id, string Os, string? DisplayServer, IReadOnlyList<string> Kinds, string? Mechanism, Effect Effects, IReadOnlyList<string> Requires, bool Background, string? Evidence, bool IsPrivate, bool Unproven, IReadOnlyList<string> Compositors);\n");
-        b.AppendLine("public static partial class InputRouteCatalog\n{");
+        b.AppendLine("internal sealed record InputRoute(string Id, string Os, string? DisplayServer, IReadOnlyList<string> Kinds, string? Mechanism, Effect Effects, IReadOnlyList<string> Requires, bool Background, string? Evidence, bool IsPrivate, bool Unproven, IReadOnlyList<string> Compositors);\n");
+        b.AppendLine("internal static partial class InputRouteCatalog\n{");
         b.AppendLine("    public static IReadOnlyList<InputRoute> All { get; } =\n    [");
         foreach (var (id, r) in routes)
         {
@@ -1082,15 +1082,15 @@ internal sealed partial class Generator(string schemaDir, string header)
         b.Append("    public const string DefaultPolicy = ").Append(Q(defaultPolicy)).AppendLine(";\n}\n");
 
         b.AppendLine("/// <summary>Every input and capture route id: backends name routes through these.</summary>");
-        b.AppendLine("public static class InputRouteIds\n{");
+        b.AppendLine("internal static class InputRouteIds\n{");
         foreach (var (id, _) in routes) b.Append("    public const string ").Append(Pascal(id)).Append(" = ").Append(Q(id)).AppendLine(";");
         b.AppendLine("}\n");
         b.AppendLine("/// <summary>Model-facing refusal codes.</summary>");
-        b.AppendLine("public enum RefusalCode\n{");
+        b.AppendLine("internal enum RefusalCode\n{");
         var refusals = Refusals();
         foreach (var (k, meaning) in refusals) b.Append("    /// <summary>").Append(Xml(meaning)).AppendLine("</summary>").Append("    ").Append(Pascal(k)).AppendLine(",");
         b.AppendLine("}\n");
-        b.AppendLine("public static partial class RefusalInfo\n{");
+        b.AppendLine("internal static partial class RefusalInfo\n{");
         b.AppendLine("    public static string Token(RefusalCode code) => code switch\n    {");
         foreach (var (k, _) in refusals) b.Append("        RefusalCode.").Append(Pascal(k)).Append(" => ").Append(Q(k)).AppendLine(",");
         b.AppendLine("        _ => throw new ArgumentOutOfRangeException(nameof(code)),\n    };\n");
@@ -1099,7 +1099,7 @@ internal sealed partial class Generator(string schemaDir, string header)
         b.AppendLine("        _ => \"\",\n    };\n}\n");
 
         b.AppendLine("/// <summary>Shortcuts refused unless explicitly authorized, per OS (modifier+key tokens).</summary>");
-        b.AppendLine("public static partial class BlockedCombos\n{");
+        b.AppendLine("internal static partial class BlockedCombos\n{");
         var bc = _phys.Map("blocked_combos")!;
         foreach (var os in new[] { "windows", "macos", "linux" })
             b.Append("    public static IReadOnlyList<string> ").Append(Pascal(os == "macos" ? "mac_os" : os)).Append(" { get; } = ").Append(Arr(bc.List(os))).AppendLine(";");

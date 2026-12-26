@@ -25,7 +25,7 @@ namespace HPD.Agent.ToolHarness.Computer.Windows.GraphicsCapture;
 /// its DWM extended frame, not GetWindowRect (which includes the invisible resize borders).
 /// </summary>
 [SupportedOSPlatform("windows10.0.19041.0")]
-public sealed class GraphicsCaptureRung : IWindowsCaptureRung
+internal sealed class GraphicsCaptureRung : IWindowsCaptureRung
 {
     private static readonly Guid IidGraphicsCaptureItem = new("79C3F95B-31F7-4EC2-A464-632EF5D30760");
     private static readonly Guid IidInterop = new("3628E81B-3CAC-4C60-B7F4-23CE0E0C3356");      // IGraphicsCaptureItemInterop

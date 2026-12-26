@@ -6,7 +6,7 @@
 namespace HPD.Agent.ToolHarness.Computer.Vocabulary;
 
 /// <summary>Where the generated vocabulary came from.</summary>
-public static class ComputerVocabularySource
+internal static class ComputerVocabularySource
 {
     public const string Source = "HPD-AI/HPD-Agent-InternalDocs@04c4050a1d343b23a7c1d52dd5c96aa45636006d";
     public const string AccessibilityVocabularySha256 = "7ecf71a708c898fec149e3b14d718d3de781575ba0593609451af2889a2c3ae3";

@@ -17,7 +17,7 @@ internal sealed partial class Generator
         if (rows.Count == 0 || rows.Any(r => !known.Contains(r))) throw new InvalidOperationException("resolution.row_roles needs canonical roles");
         var b = Begin(PublicNs);
         b.AppendLine("/// <summary>Which live element a ref means (accessibility-vocabulary.yaml <c>resolution</c>).</summary>");
-        b.AppendLine("public static class ResolutionRules\n{");
+        b.AppendLine("internal static class ResolutionRules\n{");
         b.AppendLine("    /// <summary>The containers an element among look-alikes is told apart by.</summary>");
         b.Append("    public static readonly Role[] RowRoles = [").Append(string.Join(", ", rows.Select(r => "Role." + Pascal(r)))).AppendLine("];");
         b.AppendLine("}");
@@ -46,15 +46,15 @@ internal sealed partial class Generator
         var routed = new List<(string, SortedSet<string>)>();
         var b = Begin(PublicNs);
         b.AppendLine("/// <summary>What the structural budget never trims (projection.budget.never_trim).</summary>");
-        b.AppendLine("public enum TrimGuard\n{");
+        b.AppendLine("internal enum TrimGuard\n{");
         foreach (var t in TrimGuards) b.Append("    ").Append(Pascal(t)).AppendLine(",");
         b.AppendLine("}\n");
         b.AppendLine("/// <summary>Per OS, the actions every element has: they neither block a fold nor make an element actionable.</summary>");
         b.AppendLine("/// <param name=\"Detail\">The native detail key the actions are listed under; absent means they could not be read.</param>");
         b.AppendLine("/// <param name=\"UnderWeb\">Tokens that are ubiquitous only inside web content (a webarea or document ancestor).</param>");
-        b.AppendLine("public sealed record UbiquitousActions(string Detail, string[] Tokens, string[] UnderWeb);\n");
+        b.AppendLine("internal sealed record UbiquitousActions(string Detail, string[] Tokens, string[] UnderWeb);\n");
         b.AppendLine("/// <summary>The presentation rules (accessibility-vocabulary.yaml <c>projection</c>; TreeDistillation.Proposal.md).</summary>");
-        b.AppendLine("public static partial class ProjectionRules\n{");
+        b.AppendLine("internal static partial class ProjectionRules\n{");
         foreach (var rule in p.List("rules")) b.Append("    // ").AppendLine(rule);
         b.AppendLine();
         b.Append("    public static readonly Role[] FoldRoles = ").Append(Roles(fold.Get("roles"), "fold.roles")).AppendLine(";");

@@ -3,14 +3,14 @@ using HPD.Agent.ToolHarness.Computer.Vocabulary;
 namespace HPD.Agent.ToolHarness.Computer;
 
 /// <summary>One window-layer operation (window-vocabulary.yaml <c>operations</c>). <see cref="Placement"/> is for move_resize.</summary>
-public sealed record WindowRequest(WindowSubject Operation, Rect? Placement = null);
+internal sealed record WindowRequest(WindowSubject Operation, Rect? Placement = null);
 
 /// <summary>
 /// A window as the window system sees it, read for every operation's read-back. Each field is evidence: a window manager
 /// that cannot say whether a window is minimized answers Unknown, never false.
 /// </summary>
 /// <param name="Frame">The visible frame, decorations included (DWM extended frame bounds, the X11 frame window, the AX frame).</param>
-public sealed record WindowState(Evidence<bool> Exists, Evidence<bool> Minimized, Evidence<bool> Maximized, Evidence<Rect> Frame, Evidence<bool> Foreground)
+internal sealed record WindowState(Evidence<bool> Exists, Evidence<bool> Minimized, Evidence<bool> Maximized, Evidence<Rect> Frame, Evidence<bool> Foreground)
 {
     public static WindowState Gone(string reason) =>
         new(Evidence<bool>.Known(false), Evidence<bool>.Unknown(reason), Evidence<bool>.Unknown(reason), Evidence<Rect>.Unknown(reason), Evidence<bool>.Known(false));
@@ -21,7 +21,7 @@ public sealed record WindowState(Evidence<bool> Exists, Evidence<bool> Minimized
 }
 
 /// <summary>What running one route did.</summary>
-public enum WindowAttemptKind
+internal enum WindowAttemptKind
 {
     /// <summary>The route does not apply to this window here (not built, a requirement is missing, no such handle): try the next.</summary>
     NotApplicable,
@@ -36,7 +36,7 @@ public enum WindowAttemptKind
     Uncertain,
 }
 
-public sealed record WindowAttempt(WindowAttemptKind Kind, string? Detail = null, RefusalCode? Refusal = null)
+internal sealed record WindowAttempt(WindowAttemptKind Kind, string? Detail = null, RefusalCode? Refusal = null)
 {
     public static WindowAttempt NotApplicable(string? why = null) => new(WindowAttemptKind.NotApplicable, why);
     public static WindowAttempt Sent(string? what = null) => new(WindowAttemptKind.Sent, what);
@@ -51,7 +51,7 @@ public sealed record WindowAttempt(WindowAttemptKind Kind, string? Detail = null
 /// it cannot map is <see cref="WindowAttemptKind.NotApplicable"/> or gone, never guessed. The ladder, the accessibility
 /// rungs and the read-back rules are shared (<see cref="WindowOperations"/>).
 /// </summary>
-public interface IWindowSystem : IAsyncDisposable
+internal interface IWindowSystem : IAsyncDisposable
 {
     WindowSystem System { get; }
 
@@ -74,7 +74,7 @@ public interface IWindowSystem : IAsyncDisposable
 }
 
 /// <summary>One clipboard read: whether the route ran, the text, and the clipboard's change counter where the OS keeps one.</summary>
-public sealed record ClipboardRead(WindowAttempt Attempt, Evidence<string> Text, Evidence<long> ChangeCount)
+internal sealed record ClipboardRead(WindowAttempt Attempt, Evidence<string> Text, Evidence<long> ChangeCount)
 {
     public static ClipboardRead Not(WindowAttempt attempt) =>
         new(attempt, Evidence<string>.Unknown(attempt.Detail), Evidence<long>.Unknown(attempt.Detail));

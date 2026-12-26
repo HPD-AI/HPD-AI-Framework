@@ -11,7 +11,7 @@ namespace HPD.Agent.ToolHarness.Computer.LiveSmoke;
 /// app; unit tests load it back as the <see cref="ObservedTree"/> a backend returned, to replay role mapping and the
 /// presentation of the tree (TreeDistillation.Proposal.md section 6). One format for both.
 /// </summary>
-public static class TreeCapture
+internal static class TreeCapture
 {
     public const string Format = "hpd-tree-capture/1";
 

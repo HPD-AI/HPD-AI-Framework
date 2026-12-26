@@ -6,7 +6,7 @@
 namespace HPD.Agent.ToolHarness.Computer.Vocabulary;
 
 /// <summary>Operations that read a table without walking it.</summary>
-public enum TableOperation
+internal enum TableOperation
 {
     /// <summary><c>cell_at</c>: Arguments: row, column (0-based).</summary>
     CellAt,
@@ -22,7 +22,7 @@ public enum TableOperation
     SelectedBlock,
 }
 
-public static partial class TableOperationInfo
+internal static partial class TableOperationInfo
 {
     public static readonly TableOperation[] All = [TableOperation.CellAt, TableOperation.ColumnHeaders, TableOperation.RowHeaders, TableOperation.VisibleRows, TableOperation.SelectedRows, TableOperation.SelectedBlock];
 

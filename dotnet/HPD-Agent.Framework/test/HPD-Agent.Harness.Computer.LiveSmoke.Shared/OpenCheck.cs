@@ -8,7 +8,7 @@ namespace HPD.Agent.ToolHarness.Computer.LiveSmoke;
 /// The window layer's open through a real unit: the fixture declared as an app, opened by name in the unit, proven by its
 /// window appearing; an undeclared name is refused and starts nothing. Runs after the main smoke closed the first fixture.
 /// </summary>
-public static class OpenCheck
+internal static class OpenCheck
 {
     public static async Task<int> RunAsync(ISandboxSession session, IAccessibilityBackend a11y, IReadOnlyList<string> fixtureCommand)
     {

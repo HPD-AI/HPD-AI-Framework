@@ -17,7 +17,7 @@ namespace HPD.Agent.ToolHarness.Computer.Linux;
 /// it: at the next key the bridge serves all its connections before it goes on, and the app waits for itself for good.
 /// </para>
 /// </summary>
-public sealed partial class AtspiBackend
+internal sealed partial class AtspiBackend
 {
     /// <summary>How long the app's own address may take to accept a connection before the bus is used.</summary>
     private static readonly TimeSpan DirectConnect = TimeSpan.FromMilliseconds(500);

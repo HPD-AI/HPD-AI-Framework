@@ -6,7 +6,7 @@
 namespace HPD.Agent.ToolHarness.Computer.Vocabulary;
 
 /// <summary>Canonical element properties, read through the generated per-OS sources.</summary>
-public enum Property
+internal enum Property
 {
     /// <summary><c>name</c> (text).</summary>
     Name,
@@ -42,7 +42,7 @@ public enum Property
     ProcessId,
 }
 
-public static partial class PropertyInfo
+internal static partial class PropertyInfo
 {
     public static readonly Property[] All = [Property.Name, Property.Description, Property.Value, Property.NativeId, Property.Bounds, Property.Placeholder, Property.Help, Property.Level, Property.Range, Property.Number, Property.RowCount, Property.ColumnCount, Property.Url, Property.RowIndex, Property.ColumnIndex, Property.ProcessId];
 

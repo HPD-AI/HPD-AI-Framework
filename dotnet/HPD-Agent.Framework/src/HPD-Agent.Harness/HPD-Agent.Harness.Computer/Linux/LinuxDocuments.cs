@@ -5,7 +5,7 @@ using HPD.Agent.ToolHarness.Computer.Vocabulary;
 namespace HPD.Agent.ToolHarness.Computer.Linux;
 
 /// <summary>Where the apps beside this process can save: in a sandbox its writable mounts, else everything but the system's own directories.</summary>
-public static class LinuxDocuments
+internal static class LinuxDocuments
 {
     private static readonly string[] Kernel = ["/proc", "/sys", "/dev", "/run"];
     private static readonly string[] System = [.. Kernel, "/usr", "/lib", "/lib32", "/lib64", "/bin", "/sbin", "/boot", "/etc", "/var", "/snap", "/nix"];

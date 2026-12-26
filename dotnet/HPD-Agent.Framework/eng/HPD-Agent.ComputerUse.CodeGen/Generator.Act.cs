@@ -31,7 +31,7 @@ internal sealed partial class Generator
         Enum(b, "TypingMode", "Where typed text goes.", text.Map("modes")!.Entries().Select(e => (e.Key, Scalar(e.Value))));
         Enum(b, "TypingOutcome", "What a read-back found after typing.", text.Map("outcomes")!.Entries().Select(e => (e.Key, Scalar(e.Value))));
 
-        b.AppendLine("public static partial class ResultInfo\n{");
+        b.AppendLine("internal static partial class ResultInfo\n{");
         Tokens(b, "Delivery", results.Map("delivery")!.Entries().Select(e => e.Key));
         Tokens(b, "ActionEffect", results.Map("effect")!.Entries().Select(e => e.Key));
         Tokens(b, "RetrySafety", results.Map("retry")!.List("values"));
@@ -48,7 +48,7 @@ internal sealed partial class Generator
     private static void Enum(StringBuilder b, string name, string summary, IEnumerable<(string Key, string Doc)> members)
     {
         b.Append("/// <summary>").Append(Xml(summary.Trim())).AppendLine("</summary>");
-        b.Append("public enum ").Append(name).AppendLine("\n{");
+        b.Append("internal enum ").Append(name).AppendLine("\n{");
         foreach (var (k, doc) in members)
         {
             if (doc.Length > 0) b.Append("    /// <summary>").Append(Xml(doc.Trim())).AppendLine("</summary>");
@@ -77,7 +77,7 @@ internal sealed partial class Generator
         var wait = act.Map("wait")!;
         var b = Begin(PublicNs);
         b.AppendLine("/// <summary>The Act batch runner's limits and stop rule (physical-vocabulary.yaml <c>act</c>).</summary>");
-        b.AppendLine("public static partial class ActRules\n{");
+        b.AppendLine("internal static partial class ActRules\n{");
         b.Append("    public const int MaxSteps = ").Append(Int(limits, "max_steps")).AppendLine(";");
         b.Append("    public const int MaxBatchMs = ").Append(Int(limits, "max_batch_ms")).AppendLine(";");
         string Roles(string rule, string key) => "[" + string.Join(", ", act.Map(rule)!.List(key).Select(r => _a11y.Map("roles")!.Entries().Any(e => e.Key == r)
@@ -198,7 +198,7 @@ internal sealed partial class Generator
     private static void SaveRules(StringBuilder b, YamlNode saves)
     {
         b.AppendLine("/// <summary>Which steps save a document, and how a save is looked for (physical-vocabulary.yaml <c>act.saves</c>).</summary>");
-        b.AppendLine("public static partial class SaveRules\n{");
+        b.AppendLine("internal static partial class SaveRules\n{");
         b.AppendLine("    public static readonly KeyChordInput[] Chords =\n    [");
         foreach (var chord in saves.List("chords")!)
         {
@@ -226,7 +226,7 @@ internal sealed partial class Generator
         var roles = _a11y.Map("roles")!.Entries().Select(e => e.Key).ToHashSet(StringComparer.Ordinal);
         string Set(string key) => string.Join(", ", choices.List(key).Select(r => roles.Contains(r) ? "Role." + Pascal(r) : throw new InvalidOperationException($"act.choices.{key}: '{r}' is not a role")));
         b.AppendLine("/// <summary>How an option is chosen by its name (physical-vocabulary.yaml <c>act.choices</c>).</summary>");
-        b.AppendLine("public static partial class ChoiceRules\n{");
+        b.AppendLine("internal static partial class ChoiceRules\n{");
         b.AppendLine("    /// <summary>What an element can hold as its options.</summary>");
         b.Append("    public static readonly HashSet<Role> OptionRoles = [").Append(Set("option_roles")).AppendLine("];\n");
         b.AppendLine("    /// <summary>What counts as an option in a list that opened outside its dropdown.</summary>");
@@ -243,9 +243,9 @@ internal sealed partial class Generator
     {
         var all = kinds.Entries().ToList();
         b.AppendLine("/// <summary>A number part of a date or time field.</summary>");
-        b.Append("public enum DatePart { ").Append(string.Join(", ", all.Select(k => Pascal(k.Key)))).AppendLine(" }\n");
+        b.Append("internal enum DatePart { ").Append(string.Join(", ", all.Select(k => Pascal(k.Key)))).AppendLine(" }\n");
         b.AppendLine("/// <summary>The parts of a date field by the largest value each reports, tried in order (physical-vocabulary.yaml <c>act.date_parts</c>).</summary>");
-        b.AppendLine("public static partial class DatePartRules\n{");
+        b.AppendLine("internal static partial class DatePartRules\n{");
         b.AppendLine("    public static readonly (DatePart Part, double Least, double Most)[] Kinds =\n    [");
         foreach (var kind in all)
             b.Append("        (DatePart.").Append(Pascal(kind.Key)).Append(", ").Append(string.Join(", ", kinds.List(kind.Key)!)).AppendLine("),");
@@ -268,7 +268,7 @@ internal sealed partial class Generator
         var editor = _phys.Map("text")!.Get("cell_editor")!.List("roles");
         if (editor.Count == 0) throw new InvalidOperationException("physical-vocabulary.yaml needs text.cell_editor.roles");
         b.AppendLine("/// <summary>How typed text is read back (physical-vocabulary.yaml <c>text</c>).</summary>");
-        b.AppendLine("public static partial class TypingRules\n{");
+        b.AppendLine("internal static partial class TypingRules\n{");
         b.AppendLine("    /// <summary>Typing into one of these opens an editor over the cell, which takes the keyboard and holds the text until the edit ends.</summary>");
         b.Append("    public static readonly Role[] OpensEditor = [").Append(string.Join(", ", editor.Select(Role))).AppendLine("];");
         b.AppendLine("    /// <summary>What a text can be that keeps the keyboard when another cell is given it (<c>text.cell_editor.editors</c>).</summary>");
@@ -315,11 +315,11 @@ internal sealed partial class Generator
         b.AppendLine("    /// <summary>How often it is sent at most while the editor stays open: the first can close something over it.</summary>");
         b.Append("    public const int DropEditTimes = ").Append(drop.Str("times")).AppendLine(";\n}\n");
         b.AppendLine("/// <summary>One step of an end-of-edit gesture: an accessibility action, or a key sent to the focused field.</summary>");
-        b.AppendLine("public readonly record struct CommitStep(AccessibleAction? Action, Key? Key);\n");
+        b.AppendLine("internal readonly record struct CommitStep(AccessibleAction? Action, Key? Key);\n");
         b.AppendLine("/// <summary>The gesture that ends an edit of these roles (and variant), tried in order; empty: the field has none.</summary>");
-        b.AppendLine("public sealed record CommitRule(Role[] Roles, string? Variant, CommitStep[] Gesture, string Reason);\n");
+        b.AppendLine("internal sealed record CommitRule(Role[] Roles, string? Variant, CommitStep[] Gesture, string Reason);\n");
         b.AppendLine("/// <summary>How set_value ends an edit and proves the app took the value (physical-vocabulary.yaml <c>commit</c>).</summary>");
-        b.AppendLine("public static partial class CommitRules\n{");
+        b.AppendLine("internal static partial class CommitRules\n{");
         b.Append("    public const int SettleMs = ").Append(Int(commit, "settle_ms")).AppendLine(";\n");
         var units = commit.Map("units") ?? throw new InvalidOperationException("physical-vocabulary.yaml needs commit.units");
         b.AppendLine("    /// <summary>What a unit measures, and how much of that kind's first unit it is (<c>commit.units</c>); null for one that is not converted.</summary>");
@@ -480,26 +480,26 @@ internal sealed partial class Generator
         var subjects = WindowSubjects();
         var b = Begin(PublicNs);
         b.AppendLine("/// <summary>The window system a session runs on: routes are chosen by it, not by the OS name.</summary>");
-        b.AppendLine("public enum WindowSystem\n{");
+        b.AppendLine("internal enum WindowSystem\n{");
         foreach (var s in WindowSystems) b.Append("    ").Append(SystemMember(s)).AppendLine(",");
         b.AppendLine("}\n");
         b.AppendLine("/// <summary>Window operations, queries, clipboard and hover (window-vocabulary.yaml).</summary>");
-        b.AppendLine("public enum WindowSubject\n{");
+        b.AppendLine("internal enum WindowSubject\n{");
         foreach (var s in subjects) b.Append("    /// <summary>").Append(Xml(s.Node.Str("meaning") ?? s.Kind)).AppendLine("</summary>").Append("    ").Append(Pascal(s.Token)).AppendLine(",");
         b.AppendLine("}\n");
         var proofs = subjects.Select(s => s.Node.Get("readback")?.Str("proof")).OfType<string>().Distinct(StringComparer.Ordinal).ToList();
         b.AppendLine("/// <summary>How a window-layer write is proven.</summary>");
-        b.AppendLine("public enum WindowProof\n{");
+        b.AppendLine("internal enum WindowProof\n{");
         foreach (var p in proofs) b.Append("    ").Append(Pascal(p)).AppendLine(",");
         b.AppendLine("}\n");
         b.AppendLine("/// <summary>Why a route is unsupported: the OS has no such thing, or this compositor offers no protocol.</summary>");
-        b.AppendLine("public enum UnsupportedCause\n{\n    None,\n    Os,\n    Compositor,\n}\n");
+        b.AppendLine("internal enum UnsupportedCause\n{\n    None,\n    Os,\n    Compositor,\n}\n");
         b.AppendLine("/// <summary>One window-layer route. <paramref name=\"Native\"/> lists the native calls as <c>kind:token</c>.</summary>");
         b.AppendLine("/// <param name=\"Accessibility\">The route calls only accessibility APIs (UIA, AX, AT-SPI): it runs as the accessibility layer's action on the window's root element.</param>");
-        b.AppendLine("public sealed record WindowRoute(WindowSubject Subject, WindowSystem System, string? Route, string? PhysicalRoute, IReadOnlyList<string> Requires, IReadOnlyList<string> Native, UnsupportedCause Unsupported, bool Unproven, bool Accessibility);\n");
+        b.AppendLine("internal sealed record WindowRoute(WindowSubject Subject, WindowSystem System, string? Route, string? PhysicalRoute, IReadOnlyList<string> Requires, IReadOnlyList<string> Native, UnsupportedCause Unsupported, bool Unproven, bool Accessibility);\n");
         b.AppendLine("/// <summary>Which part of the window spec a subject is from.</summary>");
-        b.AppendLine("public enum WindowSubjectKind\n{\n    Operation,\n    Query,\n    Clipboard,\n    Hover,\n}\n");
-        b.AppendLine("public static partial class WindowCatalog\n{");
+        b.AppendLine("internal enum WindowSubjectKind\n{\n    Operation,\n    Query,\n    Clipboard,\n    Hover,\n}\n");
+        b.AppendLine("internal static partial class WindowCatalog\n{");
         b.AppendLine("    public static WindowSubjectKind Kind(WindowSubject subject) => subject switch\n    {");
         foreach (var s in subjects) b.Append("        WindowSubject.").Append(Pascal(s.Token)).Append(" => WindowSubjectKind.").Append(Pascal(s.Kind)).AppendLine(",");
         b.AppendLine("        _ => throw new ArgumentOutOfRangeException(nameof(subject)),\n    };\n");
@@ -551,22 +551,22 @@ internal sealed partial class Generator
         var routeIds = subjects.SelectMany(s => WindowSystems.SelectMany(sys => s.Routes?.Get(sys).Items() ?? []))
             .Select(r => r.Str("route")).OfType<string>().Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToList();
         b.AppendLine("/// <summary>Every window-layer route id the spec names: backends switch on these, never on a string they typed.</summary>");
-        b.AppendLine("public static class WindowRouteIds\n{");
+        b.AppendLine("internal static class WindowRouteIds\n{");
         foreach (var id in routeIds) b.Append("    public const string ").Append(Pascal(id)).Append(" = ").Append(Q(id)).AppendLine(";");
         b.AppendLine("}\n");
         b.AppendLine("/// <summary>The requirement tokens a window-layer route can name.</summary>");
-        b.AppendLine("public static class WindowRequirements\n{");
+        b.AppendLine("internal static class WindowRequirements\n{");
         foreach (var (k, _) in _window.Map("requirements")!.Entries()) b.Append("    public const string ").Append(Pascal(k)).Append(" = ").Append(Q(k)).AppendLine(";");
         b.AppendLine("}\n");
 
         var stateTokens = subjects.SelectMany(s => s.Node.Get("readback") is { } rb ? rb.List("state").Concat(rb.List("states")) : []).Distinct(StringComparer.Ordinal).ToList();
         b.AppendLine("/// <summary>Window states a read-back names.</summary>");
-        b.AppendLine("public enum WindowStateName\n{");
+        b.AppendLine("internal enum WindowStateName\n{");
         foreach (var t in stateTokens) b.Append("    ").Append(Pascal(t)).AppendLine(",");
         b.AppendLine("}\n");
         b.AppendLine("/// <summary>An operation's read-back: what proves it, and the states the proof names.</summary>");
-        b.AppendLine("public sealed record WindowReadback(WindowProof Proof, IReadOnlyList<WindowStateName> States);\n");
-        b.AppendLine("public static partial class WindowCatalog\n{");
+        b.AppendLine("internal sealed record WindowReadback(WindowProof Proof, IReadOnlyList<WindowStateName> States);\n");
+        b.AppendLine("internal static partial class WindowCatalog\n{");
         b.AppendLine("    /// <summary>The read-back of each operation (window-vocabulary.yaml operations.*.readback).</summary>");
         b.AppendLine("    public static WindowReadback? Readback(WindowSubject subject) => subject switch\n    {");
         foreach (var s in subjects.Where(s => s.Node.Get("readback")?.Str("proof") is not null))
@@ -583,7 +583,7 @@ internal sealed partial class Generator
             b.Append("        WindowSubject.").Append(Pascal(s.Token)).Append(" => [").Append(string.Join(", ", s.Node.List("accessibility_action").Select(a => "AccessibleAction." + Pascal(a)))).AppendLine("],");
         b.AppendLine("        _ => [],\n    };\n}\n");
         b.AppendLine("/// <summary>Read-back budgets for window-layer writes, in milliseconds.</summary>");
-        b.AppendLine("public static partial class WindowTiming\n{");
+        b.AppendLine("internal static partial class WindowTiming\n{");
         foreach (var (k, v) in _window.Map("timing")!.Entries())
             b.Append("    public const int ").Append(Pascal(k)).Append(" = ").Append(Int(v, "default")).AppendLine(";");
         b.AppendLine("}");

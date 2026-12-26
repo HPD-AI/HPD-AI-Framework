@@ -6,7 +6,7 @@
 namespace HPD.Agent.ToolHarness.Computer.Vocabulary;
 
 /// <summary>Canonical keys. Characters are typed as text; keys are for keystrokes and shortcuts.</summary>
-public enum Key
+internal enum Key
 {
     A,
     B,
@@ -125,7 +125,7 @@ public enum Key
 }
 
 /// <summary>Modifiers. <see cref="Meta"/> is Win / Super / Command; <see cref="Primary"/> is Command on macOS and Ctrl elsewhere.</summary>
-public enum Modifier
+internal enum Modifier
 {
     Ctrl,
     Shift,
@@ -143,9 +143,9 @@ public enum Modifier
     Primary,
 }
 
-public enum KeyParseResult { Key, Modifier, Ambiguous, Unknown }
+internal enum KeyParseResult { Key, Modifier, Ambiguous, Unknown }
 
-public static partial class KeyInfo
+internal static partial class KeyInfo
 {
     public static string Token(Key key) => key switch
     {

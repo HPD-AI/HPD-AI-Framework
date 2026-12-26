@@ -9,7 +9,7 @@ namespace HPD.Agent.ToolHarness.Computer.MacOS;
 
 /// <summary>An AX element resolved live, immediately before acting on it.</summary>
 [SupportedOSPlatform("macos")]
-public sealed class AxElement : LiveElement
+internal sealed class AxElement : LiveElement
 {
     internal AxElement(ElementIdentity identity, AxNodeFacts facts, RoleResolution role, CFRef window, Evidence<Rect> windowBounds) : base(identity)
     {
@@ -33,7 +33,7 @@ public sealed class AxElement : LiveElement
 /// bounded by the caller's <see cref="Deadline"/> and by a per-application AX messaging timeout.
 /// </summary>
 [SupportedOSPlatform("macos")]
-public sealed partial class AxBackend : IAccessibilityBackend, IAccessibilityEvents
+internal sealed partial class AxBackend : IAccessibilityBackend, IAccessibilityEvents
 {
     private AxBackend() { }
 

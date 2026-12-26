@@ -8,17 +8,17 @@ namespace HPD.Agent.ToolHarness.Computer;
 /// </summary>
 /// <param name="ProcessId">The app it came from, when the backend can tell: null stands for any app.</param>
 /// <param name="Native">The native event, for diagnostics (<c>Object:StateChanged</c>, <c>StructureChanged</c>).</param>
-public sealed record ChangeSignal(EventKind Kind, int? ProcessId, string Native, DateTimeOffset At)
+internal sealed record ChangeSignal(EventKind Kind, int? ProcessId, string Native, DateTimeOffset At)
 {
     /// <summary>What the app announced (<see cref="EventKind.Announcement"/> only).</summary>
     public string? Text { get; init; }
 }
 
 /// <summary>Something an app announced: a screen reader would have said it.</summary>
-public sealed record Announcement(int? ProcessId, string Text, DateTimeOffset At);
+internal sealed record Announcement(int? ProcessId, string Text, DateTimeOffset At);
 
 /// <summary>How a wait for the UI to settle ended.</summary>
-public enum SettleResult
+internal enum SettleResult
 {
     /// <summary>A change after the input, then <see cref="EventInfo.SettleQuiet"/> with no further change.</summary>
     Settled,
@@ -36,7 +36,7 @@ public enum SettleResult
 /// signals are queued, the feed stops queueing and reports <see cref="Overflowed"/>: every app
 /// is then dirty (spec events.settle.backlog_limit).
 /// </summary>
-public sealed class ChangeFeed
+internal sealed class ChangeFeed
 {
     private readonly object _gate = new();
     private readonly List<ChangeSignal> _queue = [];
@@ -155,7 +155,7 @@ public sealed class ChangeFeed
 }
 
 /// <summary>A live subscription to change signals. Dispose to stop listening.</summary>
-public interface IChangeSubscription : IAsyncDisposable
+internal interface IChangeSubscription : IAsyncDisposable
 {
     ChangeFeed Feed { get; }
 
@@ -164,7 +164,7 @@ public interface IChangeSubscription : IAsyncDisposable
 }
 
 /// <summary>Change signals from the accessibility layer of one OS, mapped through the generated event table.</summary>
-public interface IAccessibilityEvents
+internal interface IAccessibilityEvents
 {
     /// <summary>Starts listening for <paramref name="kinds"/>, for one window's app or (null) every app.</summary>
     ValueTask<IChangeSubscription> SubscribeAsync(WindowId? window, IReadOnlySet<EventKind> kinds, Deadline deadline, CancellationToken cancellationToken = default);

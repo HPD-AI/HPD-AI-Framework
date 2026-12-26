@@ -8,7 +8,7 @@ namespace HPD.Agent.ToolHarness.Computer.MacOS;
 /// input) and Screen Recording (capture). Granted per user and per program, by the user, in System Settings.
 /// </summary>
 [SupportedOSPlatform("macos")]
-public static unsafe partial class MacPermissions
+internal static unsafe partial class MacPermissions
 {
     private const string ApplicationServices = "/System/Library/Frameworks/ApplicationServices.framework/ApplicationServices";
     private const string CoreGraphics = "/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics";

@@ -13,7 +13,7 @@ namespace HPD.Agent.ToolHarness.Computer.Linux;
 /// and zwlr_virtual_pointer_v1 in absolute layout coordinates. Keyboard focus is proven through the compositor's IPC
 /// (sway); without it keys are refused, since a virtual keyboard types into whatever has focus.
 /// </summary>
-public sealed class WaylandInputBackend : IInputBackend
+internal sealed class WaylandInputBackend : IInputBackend
 {
     private const string Platform = "linux_wayland";
     private static readonly TimeSpan KeyGap = TimeSpan.FromMilliseconds(8), TextGap = TimeSpan.FromMilliseconds(TypingRules.WaylandPaceMs);

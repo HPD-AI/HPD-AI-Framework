@@ -8,7 +8,7 @@ using Windows.Win32.UI.Accessibility;
 
 namespace HPD.Agent.ToolHarness.Computer.Windows;
 
-public sealed partial class UiaBackend
+internal sealed partial class UiaBackend
 {
     /// <summary>
     /// Listens for UIA events (generated table: <see cref="EventInfo.Sources"/>) on one window's subtree,

@@ -10,7 +10,7 @@ namespace HPD.Agent.ToolHarness.Computer.Linux;
 /// A window capture checks the window's identity and place before and after; a change discards the bytes.
 /// Each capture is registered in <see cref="Ledger"/>, so coordinate input can be mapped from it.
 /// </summary>
-public sealed class X11CaptureBackend : ICaptureBackend
+internal sealed class X11CaptureBackend : ICaptureBackend
 {
     private readonly object _gate = new();
     private readonly nint _display;

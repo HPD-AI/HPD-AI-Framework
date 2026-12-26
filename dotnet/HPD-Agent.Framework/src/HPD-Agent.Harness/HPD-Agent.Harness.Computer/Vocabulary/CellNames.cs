@@ -6,7 +6,7 @@ namespace HPD.Agent.ToolHarness.Computer.Vocabulary;
 /// How a spreadsheet names its cells (spec <c>tables.cell_names</c>): column letters and a row number from 1, <c>A12</c>. A table
 /// is one when its cells call themselves so; every other table's cells are counted, from 0.
 /// </summary>
-public static class CellNames
+internal static class CellNames
 {
     public static string Of(TableCellAddress at) => Column(at.Column) + (at.Row + 1).ToString(CultureInfo.InvariantCulture);
 

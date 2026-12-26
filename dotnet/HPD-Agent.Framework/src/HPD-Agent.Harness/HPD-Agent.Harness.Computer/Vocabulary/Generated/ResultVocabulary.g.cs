@@ -6,7 +6,7 @@
 namespace HPD.Agent.ToolHarness.Computer.Vocabulary;
 
 /// <summary>Whether input reached the application. An API's return value is never proof (physical-vocabulary.yaml rules.delivery_evidence).</summary>
-public enum Delivery
+internal enum Delivery
 {
     /// <summary>Nothing was sent (refused before dispatch, or the state was already as asked).</summary>
     NotDelivered,
@@ -19,7 +19,7 @@ public enum Delivery
 }
 
 /// <summary>What an action is known to have done.</summary>
-public enum ActionEffect
+internal enum ActionEffect
 {
     /// <summary>A read-back shows the requested effect (including: it was already so).</summary>
     Confirmed,
@@ -36,14 +36,14 @@ public enum ActionEffect
 }
 
 /// <summary>safe only when delivery is not_delivered; any other delivery is unsafe, and an uncertain one is never repeated before the state is read.</summary>
-public enum RetrySafety
+internal enum RetrySafety
 {
     Safe,
     Unsafe,
 }
 
 /// <summary>For set_value and typing: whether the app took the value, shown by the value surviving the end of the edit. Many fields revert when the edit ends. Committed is not saved to disk.</summary>
-public enum CommitState
+internal enum CommitState
 {
     Committed,
     NotCommitted,
@@ -51,7 +51,7 @@ public enum CommitState
 }
 
 /// <summary>Where typed text goes.</summary>
-public enum TypingMode
+internal enum TypingMode
 {
     /// <summary>At the caret (default). The read-back looks for the typed text in the field's new value.</summary>
     Insert,
@@ -60,7 +60,7 @@ public enum TypingMode
 }
 
 /// <summary>What a read-back found after typing.</summary>
-public enum TypingOutcome
+internal enum TypingOutcome
 {
     /// <summary>The field holds the typed text.</summary>
     Confirmed,
@@ -72,7 +72,7 @@ public enum TypingOutcome
     Unverifiable,
 }
 
-public static partial class ResultInfo
+internal static partial class ResultInfo
 {
     public static string Token(Delivery value) => value switch
     {

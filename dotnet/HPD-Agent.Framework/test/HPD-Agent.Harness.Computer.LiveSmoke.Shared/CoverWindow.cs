@@ -5,7 +5,7 @@ using HPD.Agent.ToolHarness.Computer.Vocabulary;
 namespace HPD.Agent.ToolHarness.Computer.LiveSmoke;
 
 /// <summary>Another program's window that stays on top of everything, over a given rectangle: what a click must not land in.</summary>
-public static class CoverWindow
+internal static class CoverWindow
 {
     public static Process Start(SmokeOs os, Rect over, string python = "python3")
     {

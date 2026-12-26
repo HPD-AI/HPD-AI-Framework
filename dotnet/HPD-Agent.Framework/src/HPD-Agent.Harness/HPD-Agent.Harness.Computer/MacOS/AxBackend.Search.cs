@@ -6,7 +6,7 @@ namespace HPD.Agent.ToolHarness.Computer.MacOS;
 
 // Search over a walk, the focused element, the application's menu bar and index paths (accessibility-vocabulary.yaml search,
 // menus; window-vocabulary.yaml queries.focused_element).
-public sealed partial class AxBackend
+internal sealed partial class AxBackend
 {
     /// <summary>The index path root of the application's menu bar: it belongs to the application, outside every window walk.</summary>
     internal const string MenuBarPath = "m";

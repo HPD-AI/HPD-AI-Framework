@@ -10,7 +10,7 @@ namespace HPD.Agent.ToolHarness.Computer.Windows;
 // A window in one request, about five times as fast as step by step. Such a request has no limit: the app answers until it is
 // done, busy all the while, also when nobody waits for the answer any more. So a window is first read step by step, within the
 // limits, and is asked for at once only after such a read ended by itself and met nothing that may hold more than it lists.
-public sealed partial class UiaBackend
+internal sealed partial class UiaBackend
 {
     /// <summary>
     /// What the last whole read of a window found, never what it holds: it only decides how to ask next time. A window that has

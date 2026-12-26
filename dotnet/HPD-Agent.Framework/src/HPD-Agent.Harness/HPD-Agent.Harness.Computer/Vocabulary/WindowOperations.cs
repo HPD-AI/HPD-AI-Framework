@@ -10,7 +10,7 @@ namespace HPD.Agent.ToolHarness.Computer;
 /// (<see cref="WindowTiming"/>) runs out (window-vocabulary.yaml rules.readback). An activation the OS declined falls to
 /// the next rung, then ends as foreground_denied; nothing is retried blindly, and close never destroys.
 /// </summary>
-public static class WindowOperations
+internal static class WindowOperations
 {
     private static readonly TimeSpan Poll = TimeSpan.FromMilliseconds(50);
 

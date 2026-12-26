@@ -10,7 +10,7 @@ namespace HPD.Agent.ToolHarness.Computer.MacOS;
 /// take a value and leave the content). Web regions have no bar: a part one page away is brought into view. The page actions a
 /// scroll area lists are not used: apps answer them with an error, and some move the other way.
 /// </summary>
-public sealed partial class AxBackend
+internal sealed partial class AxBackend
 {
     /// <summary>Parts looked at to find the one to reveal.</summary>
     private const int MostParts = 400;

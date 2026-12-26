@@ -6,7 +6,7 @@ using HPD.Agent.ToolHarness.Computer.Vocabulary;
 namespace HPD.Agent.ToolHarness.Computer.MacOS;
 
 [SupportedOSPlatform("macos")]
-public sealed partial class AxBackend
+internal sealed partial class AxBackend
 {
     /// <summary>Table steps this backend runs; a unit test checks the generated routes against it.</summary>
     internal static bool HandlesTableStep(TableRoute r) => r.Kind switch

@@ -9,7 +9,7 @@ namespace HPD.Agent.ToolHarness.Computer.MacOS;
 /// window-server number, an SCContentFilter for that window alone, and SCScreenshotManager (macOS 14+) returns one
 /// CGImage, drawn into BGRA bytes. A covered window is captured as itself. Needs Screen Recording, like every rung.
 /// </summary>
-public sealed partial class AxCaptureBackend
+internal sealed partial class AxCaptureBackend
 {
     private static readonly TimeSpan SckTimeout = TimeSpan.FromSeconds(5); // spec mac_sck notes
 

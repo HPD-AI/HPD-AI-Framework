@@ -6,7 +6,7 @@ namespace HPD.Agent.ToolHarness.Computer.LiveSmoke;
 /// A captured window served as if live: reads come from the capture (subtrees, depth and node limits applied as a backend
 /// applies them), searches run over it, nothing can be acted on. What replay tests and the census run Observe against.
 /// </summary>
-public sealed class CaptureBackend(ObservedTree tree, AccessibilityPlatform platform = AccessibilityPlatform.Atspi) : IAccessibilityBackend
+internal sealed class CaptureBackend(ObservedTree tree, AccessibilityPlatform platform = AccessibilityPlatform.Atspi) : IAccessibilityBackend
 {
     public ObservedTree Tree { get; } = tree;
     public AccessibilityPlatform Platform { get; } = platform;

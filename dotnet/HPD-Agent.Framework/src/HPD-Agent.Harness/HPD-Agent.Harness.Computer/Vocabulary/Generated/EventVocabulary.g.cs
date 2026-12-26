@@ -6,7 +6,7 @@
 namespace HPD.Agent.ToolHarness.Computer.Vocabulary;
 
 /// <summary>Canonical change signals. An event is a dirty bit, never data: re-read on it (spec events.rules).</summary>
-public enum EventKind
+internal enum EventKind
 {
     /// <summary><c>focus_changed</c></summary>
     FocusChanged,
@@ -46,7 +46,7 @@ public enum EventKind
     AppActivated,
 }
 
-public static partial class EventInfo
+internal static partial class EventInfo
 {
     public static readonly EventKind[] All = [EventKind.FocusChanged, EventKind.StructureChanged, EventKind.PropertyChanged, EventKind.TextChanged, EventKind.TextSelectionChanged, EventKind.SelectionChanged, EventKind.ExpandedChanged, EventKind.WindowOpened, EventKind.WindowClosed, EventKind.WindowActivated, EventKind.WindowMovedResized, EventKind.WindowMinimizedRestored, EventKind.MenuOpened, EventKind.MenuClosed, EventKind.TooltipShown, EventKind.Announcement, EventKind.ContentLoaded, EventKind.AppActivated];
 
@@ -136,7 +136,7 @@ public static partial class EventInfo
 }
 
 /// <summary>Per-OS native events of each canonical kind.</summary>
-public static class NativeEventSources
+internal static class NativeEventSources
 {
     public static readonly NativeEventSource[] All =
     [

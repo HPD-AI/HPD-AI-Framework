@@ -15,7 +15,7 @@ public class AxRouteTests
     [InlineData(AccessibleAction.Expand)]
     [InlineData(AccessibleAction.Collapse)]
     [InlineData(AccessibleAction.Select)]
-    public void Only_showing_a_menu_opens_the_context_menu(AccessibleAction action) =>
+    internal void Only_showing_a_menu_opens_the_context_menu(AccessibleAction action) =>
         Assert.DoesNotContain(NativeActionRoutes.All.Single(r => r.Action == action && r.Platform == AccessibilityPlatform.Ax).Steps, s => s.Target == "AXShowMenu");
 
     [Theory]
@@ -24,7 +24,7 @@ public class AxRouteTests
     [InlineData("AXStaticText", Role.Group, Role.Text)]
     [InlineData("AXStaticText", null, Role.Text)]
     [InlineData("AXDateTimeArea", Role.Group, Role.TextBox)]
-    public void A_page_names_its_options_and_date_fields_its_own_way(string native, Role? parent, Role role) =>
+    internal void A_page_names_its_options_and_date_fields_its_own_way(string native, Role? parent, Role role) =>
         Assert.Equal(role, RoleResolver.Resolve(AccessibilityPlatform.Ax, new FakeFacts(native, parent: parent)).Role);
 
     [Fact]
@@ -52,7 +52,7 @@ public class AxRouteTests
     [Theory]
     [InlineData(AccessibleAction.Expand, "true")]
     [InlineData(AccessibleAction.Collapse, "false")]
-    public void A_disclosure_triangle_without_a_press_goes_through_what_it_opens(AccessibleAction action, string state)
+    internal void A_disclosure_triangle_without_a_press_goes_through_what_it_opens(AccessibleAction action, string state)
     {
         var steps = NativeActionRoutes.All.Single(r => r.Action == action && r.Platform == AccessibilityPlatform.Ax).Steps
             .Where(s => s.Child is null && s.AppliesTo(Role.Button, new FakeFacts("AXDisclosureTriangle"))).ToList();
@@ -68,7 +68,7 @@ public class AxRouteTests
     [Theory]
     [InlineData(Role.Tab, "AXRadioButton")]
     [InlineData(Role.MenuItem, "AXMenuItem")]
-    public void Tabs_and_options_are_pressed(Role role, string native) => Assert.Equal("AXPress", First(AccessibleAction.Select, role, new(native)));
+    internal void Tabs_and_options_are_pressed(Role role, string native) => Assert.Equal("AXPress", First(AccessibleAction.Select, role, new(native)));
 
     [Fact]
     public void A_web_field_takes_the_focus_before_its_value() =>

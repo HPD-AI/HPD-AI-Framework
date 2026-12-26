@@ -14,7 +14,7 @@ public class ActAndWindowVocabularyTests
     [InlineData(Delivery.DeliveredVerified, ActionEffect.SuspectedNoop, ReadbackProof.StateFlips, true)]
     [InlineData(Delivery.DeliveredUnverified, ActionEffect.SuspectedNoop, ReadbackProof.None, false)]
     [InlineData(Delivery.DeliveredUnverified, ActionEffect.SuspectedNoop, ReadbackProof.ScrollPositionChanges, false)]
-    public void The_stop_rule_follows_the_spec(Delivery delivery, ActionEffect effect, ReadbackProof proof, bool stops) =>
+    internal void The_stop_rule_follows_the_spec(Delivery delivery, ActionEffect effect, ReadbackProof proof, bool stops) =>
         ActRules.Stops(delivery, effect, proof).Should().Be(stops);
 
     [Fact]

@@ -21,7 +21,7 @@ namespace HPD.Agent.ToolHarness.Computer.Windows;
 /// a Windows target framework and so lives in its own assembly). A rung that cannot serve answers Absent or Unknown and
 /// the next is tried.
 /// </summary>
-public interface IWindowsCaptureRung
+internal interface IWindowsCaptureRung
 {
     /// <summary>The spec route id.</summary>
     string RouteId { get; }
@@ -34,7 +34,7 @@ public interface IWindowsCaptureRung
 }
 
 [SupportedOSPlatform("windows10.0")]
-public sealed class Win32CaptureBackend : ICaptureBackend
+internal sealed class Win32CaptureBackend : ICaptureBackend
 {
     private const uint RenderFullContent = 2; // PW_RENDERFULLCONTENT (WinUser.h; DirectComposition content)
 

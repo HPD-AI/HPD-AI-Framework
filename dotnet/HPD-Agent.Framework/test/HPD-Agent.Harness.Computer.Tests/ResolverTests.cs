@@ -158,7 +158,7 @@ public class ResolverTests
     [InlineData("HeadingLevel2", Role.Heading)]
     [InlineData("HeadingLevel9", Role.Heading)]
     [InlineData("HeadingLevel_None", Role.Text)]
-    public void Uia_text_is_a_heading_only_for_a_real_heading_level(string level, Role expected)
+    internal void Uia_text_is_a_heading_only_for_a_real_heading_level(string level, Role expected)
     {
         RoleResolver.Resolve(AccessibilityPlatform.Uia, new FakeFacts("Text").WithValue("HeadingLevel", level)).Role.Should().Be(expected);
     }
@@ -198,7 +198,7 @@ public class ResolverTests
     [InlineData(8, State.Pressed)]          // STATE_SYSTEM_PRESSED
     [InlineData(2048, State.Busy)]          // STATE_SYSTEM_BUSY
     [InlineData(1073741824, State.HasPopup)] // STATE_SYSTEM_HASPOPUP
-    public void Legacy_state_bits_come_from_the_metadata(int bits, State expected)
+    internal void Legacy_state_bits_come_from_the_metadata(int bits, State expected)
     {
         var f = new FakeFacts("Button").With("LegacyIAccessible").WithValue("LegacyIAccessibleState", (bits | 1048576).ToString(System.Globalization.CultureInfo.InvariantCulture));
         StateResolver.Resolve(AccessibilityPlatform.Uia, Role.Button, f).Present.Should().Contain(expected);

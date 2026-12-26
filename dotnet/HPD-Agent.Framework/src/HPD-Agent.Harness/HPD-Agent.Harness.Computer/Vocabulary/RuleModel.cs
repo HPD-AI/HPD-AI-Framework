@@ -1,7 +1,7 @@
 namespace HPD.Agent.ToolHarness.Computer.Vocabulary;
 
 /// <summary>The native accessibility API a rule table applies to.</summary>
-public enum AccessibilityPlatform
+internal enum AccessibilityPlatform
 {
     /// <summary>Windows UI Automation.</summary>
     Uia,
@@ -14,7 +14,7 @@ public enum AccessibilityPlatform
 }
 
 /// <summary>Kind of a <see cref="NativeCondition"/>.</summary>
-public enum ConditionKind
+internal enum ConditionKind
 {
     /// <summary>UIA: a control pattern is available (Name = pattern, e.g. <c>Toggle</c>).</summary>
     Pattern,
@@ -72,13 +72,13 @@ public enum ConditionKind
 }
 
 /// <summary>One native test. Backends answer it; the resolver applies <see cref="Negate"/>.</summary>
-public readonly record struct NativeCondition(ConditionKind Kind, string Name, string? Value = null, bool Negate = false);
+internal readonly record struct NativeCondition(ConditionKind Kind, string Name, string? Value = null, bool Negate = false);
 
 /// <summary>
 /// What a backend knows about one native element, in the vocabulary of its API.
 /// Backends implement this over their bindings; tests implement it over recorded dumps.
 /// </summary>
-public interface INativeFacts
+internal interface INativeFacts
 {
     /// <summary>UIA control type name (<c>Button</c>), AT-SPI role name (<c>PUSH_BUTTON</c>... <c>BUTTON</c>) or AX role (<c>AXButton</c>).</summary>
     string? NativeRole { get; }
@@ -124,7 +124,7 @@ internal sealed record ActionStep(string Mechanism, string Target, string? Call,
 }
 
 /// <summary>Whether an action can bring a window forward or take focus. The permission layer gates <see cref="May"/> and <see cref="Yes"/>.</summary>
-public enum ForegroundEffect
+internal enum ForegroundEffect
 {
     No,
     May,
@@ -136,7 +136,7 @@ public enum ForegroundEffect
 internal sealed record ActionRoute(AccessibleAction Action, AccessibilityPlatform Platform, ActionStep[] Steps, ForegroundEffect Foreground, Role? SelectsIn = null, Role? FocusFirst = null);
 
 /// <summary>How an action's effect is proven after re-reading the element (spec <c>actions.*.readback.proof</c>).</summary>
-public enum ReadbackProof
+internal enum ReadbackProof
 {
     /// <summary>Nothing generic proves the effect: the outcome is unverifiable.</summary>
     None,
@@ -173,10 +173,10 @@ public enum ReadbackProof
 /// <param name="SecureUnverifiable">A secure field is never read back: the outcome is unverifiable.</param>
 /// <param name="Part">For <see cref="ReadbackProof.BoundsMatch"/>: <c>position</c> or <c>size</c>.</param>
 /// <param name="Tolerance">For <see cref="ReadbackProof.BoundsMatch"/>: the allowed difference, in the OS's unit.</param>
-public sealed record ReadbackRule(AccessibleAction Action, ReadbackProof Proof, IReadOnlyList<State> States, bool SecureUnverifiable, string? Note, string? Part = null, double Tolerance = 0);
+internal sealed record ReadbackRule(AccessibleAction Action, ReadbackProof Proof, IReadOnlyList<State> States, bool SecureUnverifiable, string? Note, string? Part = null, double Tolerance = 0);
 
 /// <summary>How a canonical property's value is written (spec <c>properties.*.type</c>).</summary>
-public enum PropertyType
+internal enum PropertyType
 {
     /// <summary>Free text.</summary>
     Text,
@@ -198,7 +198,7 @@ public enum PropertyType
 }
 
 /// <summary>What kind of native member a property source reads.</summary>
-public enum PropertySourceKind
+internal enum PropertySourceKind
 {
     /// <summary>A UIA property or an AT-SPI D-Bus property.</summary>
     Property,
@@ -226,10 +226,10 @@ public enum PropertySourceKind
 /// <param name="Decode">A named decoder (<c>heading_level</c>).</param>
 /// <param name="Count">The attribute is an array and the property is its length.</param>
 /// <param name="NotNativeRoles">Never read for these native roles, whatever the gate says.</param>
-public sealed record PropertySource(Property Property, AccessibilityPlatform Platform, PropertySourceKind Kind, IReadOnlyList<string> Members, string? Key, NativeCondition? Gate, string? Decode, bool Count, bool Unproven, IReadOnlyList<string>? NotNativeRoles = null);
+internal sealed record PropertySource(Property Property, AccessibilityPlatform Platform, PropertySourceKind Kind, IReadOnlyList<string> Members, string? Key, NativeCondition? Gate, string? Decode, bool Count, bool Unproven, IReadOnlyList<string>? NotNativeRoles = null);
 
 /// <summary>How a backend hears a native event.</summary>
-public enum EventMechanism
+internal enum EventMechanism
 {
     /// <summary>A UIA automation event (UIA_{name}EventId).</summary>
     UiaEvent,
@@ -257,7 +257,7 @@ public enum EventMechanism
 }
 
 /// <summary>The native events that signal one canonical event kind on one OS, from the spec.</summary>
-public sealed record NativeEventSource(EventKind Kind, AccessibilityPlatform Platform, EventMechanism Mechanism, IReadOnlyList<string> Names, bool Unproven);
+internal sealed record NativeEventSource(EventKind Kind, AccessibilityPlatform Platform, EventMechanism Mechanism, IReadOnlyList<string> Names, bool Unproven);
 
 /// <summary>
 /// A composite action (check, uncheck; spec <c>actions.*.composite</c>), run by <see cref="CompositeAction"/>.
@@ -265,10 +265,10 @@ public sealed record NativeEventSource(EventKind Kind, AccessibilityPlatform Pla
 /// <param name="WantOn">The state asked for: on (checked/pressed) or off.</param>
 /// <param name="Steps">Actions tried in order, each verified as "on" flipping.</param>
 /// <param name="RadioSteps">The steps for a radio button; null = refused (a radio button is never unchecked on its own).</param>
-public sealed record CompositeRule(AccessibleAction Action, bool WantOn, IReadOnlyList<AccessibleAction> Steps, IReadOnlyList<AccessibleAction>? RadioSteps);
+internal sealed record CompositeRule(AccessibleAction Action, bool WantOn, IReadOnlyList<AccessibleAction> Steps, IReadOnlyList<AccessibleAction>? RadioSteps);
 
 /// <summary>What a table operation returns.</summary>
-public enum TableResult
+internal enum TableResult
 {
     /// <summary>One cell's text.</summary>
     Text,
@@ -281,14 +281,14 @@ public enum TableResult
 }
 
 /// <summary>A table axis a step iterates or indexes by.</summary>
-public enum TableAxis
+internal enum TableAxis
 {
     Row,
     Column,
 }
 
 /// <summary>The kind of native member a table step reads.</summary>
-public enum TableMemberKind
+internal enum TableMemberKind
 {
     /// <summary>A UIA pattern method or an AT-SPI interface method (<see cref="TableRoute.Owner"/> names the pattern or interface).</summary>
     Call,
@@ -305,11 +305,11 @@ public enum TableMemberKind
 /// first that answers wins. <see cref="Per"/>: call once for each row or column. <see cref="At"/>: take that item
 /// of the returned array. <see cref="Then"/>: read this member on each item (<see cref="ThenAt"/>: take that item of it).
 /// </summary>
-public sealed record TableRoute(TableOperation Operation, AccessibilityPlatform Platform, TableMemberKind Kind, string? Owner, string Member,
+internal sealed record TableRoute(TableOperation Operation, AccessibilityPlatform Platform, TableMemberKind Kind, string? Owner, string Member,
     TableAxis? Per, TableAxis? At, string? Then, TableAxis? ThenAt, bool Unproven);
 
 /// <summary>What a text operation returns (spec <c>text.operations.*.returns</c>).</summary>
-public enum TextResult
+internal enum TextResult
 {
     /// <summary>A number of code points.</summary>
     Count,
@@ -334,7 +334,7 @@ public enum TextResult
 }
 
 /// <summary>The kind of native member a text step reads or writes.</summary>
-public enum TextMemberKind
+internal enum TextMemberKind
 {
     /// <summary>A UIA Text-pattern member or an AT-SPI method.</summary>
     Call,
@@ -353,14 +353,14 @@ public enum TextMemberKind
 }
 
 /// <summary>One generated way to run a text operation on one OS; steps are tried in order and the first that answers wins.</summary>
-public sealed record TextRoute(TextOperation Operation, AccessibilityPlatform Platform, TextMemberKind Kind, string? Owner, string Member, string? Then, bool Unproven);
+internal sealed record TextRoute(TextOperation Operation, AccessibilityPlatform Platform, TextMemberKind Kind, string? Owner, string Member, string? Then, bool Unproven);
 
 /// <summary>What of a text attribute is shown: whether a test holds (None), or its value as text or as a colour (#rrggbb).</summary>
-public enum TextFormatValue { None, Text, Color }
+internal enum TextFormatValue { None, Text, Color }
 
 /// <summary>
 /// How one OS's text attributes read as one canonical format (spec <c>text.formats</c>). The first of <see cref="Attributes"/>
 /// that is there decides, by any test that is given: a word in <see cref="In"/>, one not in <see cref="NotIn"/>, a number of at
 /// least <see cref="AtLeast"/>, or one below or above zero (<see cref="Sign"/> -1 or 1).
 /// </summary>
-public sealed record TextFormatRule(string Token, AccessibilityPlatform Platform, string[] Attributes, TextFormatValue Value, double? AtLeast, int Sign, string[] In, string[] NotIn);
+internal sealed record TextFormatRule(string Token, AccessibilityPlatform Platform, string[] Attributes, TextFormatValue Value, double? AtLeast, int Sign, string[] In, string[] NotIn);

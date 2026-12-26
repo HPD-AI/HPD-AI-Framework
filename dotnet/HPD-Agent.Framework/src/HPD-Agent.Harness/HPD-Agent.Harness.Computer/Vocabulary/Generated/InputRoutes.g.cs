@@ -7,7 +7,7 @@ namespace HPD.Agent.ToolHarness.Computer.Vocabulary;
 
 /// <summary>Side effects a physical route can have; the permission layer allows or refuses them per call.</summary>
 [Flags]
-public enum Effect
+internal enum Effect
 {
     None = 0,
     FocusSteal = 1,
@@ -17,7 +17,7 @@ public enum Effect
 }
 
 /// <summary>Effect names, as hosts and results write them.</summary>
-public static partial class EffectInfo
+internal static partial class EffectInfo
 {
     public static readonly Effect[] All = [Effect.FocusSteal, Effect.CursorMove, Effect.ClipboardWrite, Effect.ClipboardRead];
 
@@ -48,9 +48,9 @@ public static partial class EffectInfo
 }
 
 /// <summary>One input or capture route, as declared in the physical vocabulary.</summary>
-public sealed record InputRoute(string Id, string Os, string? DisplayServer, IReadOnlyList<string> Kinds, string? Mechanism, Effect Effects, IReadOnlyList<string> Requires, bool Background, string? Evidence, bool IsPrivate, bool Unproven, IReadOnlyList<string> Compositors);
+internal sealed record InputRoute(string Id, string Os, string? DisplayServer, IReadOnlyList<string> Kinds, string? Mechanism, Effect Effects, IReadOnlyList<string> Requires, bool Background, string? Evidence, bool IsPrivate, bool Unproven, IReadOnlyList<string> Compositors);
 
-public static partial class InputRouteCatalog
+internal static partial class InputRouteCatalog
 {
     public static IReadOnlyList<InputRoute> All { get; } =
     [
@@ -133,7 +133,7 @@ public static partial class InputRouteCatalog
 }
 
 /// <summary>Every input and capture route id: backends name routes through these.</summary>
-public static class InputRouteIds
+internal static class InputRouteIds
 {
     public const string WinSendinput = "win_sendinput";
     public const string WinSendinputUnicode = "win_sendinput_unicode";
@@ -176,7 +176,7 @@ public static class InputRouteIds
 }
 
 /// <summary>Model-facing refusal codes.</summary>
-public enum RefusalCode
+internal enum RefusalCode
 {
     /// <summary>The route needs an effect the policy does not allow; nothing sent.</summary>
     PolicyDenied,
@@ -286,7 +286,7 @@ public enum RefusalCode
     AppNotDeclared,
 }
 
-public static partial class RefusalInfo
+internal static partial class RefusalInfo
 {
     public static string Token(RefusalCode code) => code switch
     {
@@ -406,7 +406,7 @@ public static partial class RefusalInfo
 }
 
 /// <summary>Shortcuts refused unless explicitly authorized, per OS (modifier+key tokens).</summary>
-public static partial class BlockedCombos
+internal static partial class BlockedCombos
 {
     public static IReadOnlyList<string> Windows { get; } = ["alt+f4", "meta+l", "meta+d", "alt+tab", "meta+r", "meta+x", "meta+e", "ctrl+shift+escape"];
     public static IReadOnlyList<string> MacOs { get; } = ["meta+q", "meta+shift+q", "meta+alt+escape", "ctrl+meta+q", "meta+shift+backspace"];

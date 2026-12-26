@@ -14,7 +14,7 @@ namespace HPD.Agent.ToolHarness.Computer;
 /// <param name="StartTimeout">How long the helper may take to answer (default 30 s).</param>
 /// <param name="Diagnostics">The helper's diagnostics (its stderr), line by line.</param>
 /// <param name="Environment">Variables for the helper, on top of the sandbox's.</param>
-public sealed record ComputerBindingOptions(
+internal sealed record ComputerBindingOptions(
     string? HelperPath = null,
     TimeSpan? StartTimeout = null,
     Action<string>? Diagnostics = null,
@@ -35,7 +35,7 @@ public sealed record ComputerBindingOptions(
 /// <c>context.RuntimeCapabilities.TryGet&lt;ISandboxSession&gt;(...)</c>.
 /// </remarks>
 [ToolHarnessAgentResource(typeof(ComputerDesktops))]
-public sealed class ComputerDesktops : IAgentMiddleware, IAsyncDisposable
+internal sealed class ComputerDesktops : IAgentMiddleware, IAsyncDisposable
 {
     private readonly Func<ISandboxSession, ComputerBindingOptions, CancellationToken, Task<RemoteDesktop>> _start;
     private readonly Dictionary<ISandboxSession, Task<ComputerSession>> _desktops = new(ReferenceEqualityComparer.Instance);

@@ -4,7 +4,7 @@ using HPD.Agent.ToolHarness.Computer.Vocabulary.Native;
 namespace HPD.Agent.ToolHarness.Computer.Vocabulary;
 
 /// <summary>The input kinds the generated ladders are keyed by.</summary>
-public enum InputKind
+internal enum InputKind
 {
     Keyboard,
     Text,
@@ -12,7 +12,7 @@ public enum InputKind
 }
 
 /// <summary>A route chosen for one request, or the refusal when none fits.</summary>
-public readonly record struct InputPlan(InputRoute? Route, RefusalCode? Refusal, string Detail)
+internal readonly record struct InputPlan(InputRoute? Route, RefusalCode? Refusal, string Detail)
 {
     public bool Chosen => Route is not null;
 }
@@ -23,7 +23,7 @@ public readonly record struct InputPlan(InputRoute? Route, RefusalCode? Refusal,
 /// effects the policy allows wins. Shortcuts on the generated blocked list are refused unless authorized.
 /// Nothing here sends input: backends run the chosen route.
 /// </summary>
-public static class InputPlanner
+internal static class InputPlanner
 {
     public static InputKind KindOf(InputRequest request) => request switch
     {
@@ -150,7 +150,7 @@ public static class InputPlanner
 /// <c>field_readback</c>): confirmed when the field holds the text; otherwise text_dropped with the length that arrived.
 /// A secure field is never read: its typing is unverifiable.
 /// </summary>
-public static class TextTyping
+internal static class TextTyping
 {
     /// <summary>Whether the text sent last through a backend was seen to arrive: then nothing sent before is still waiting for an app.</summary>
     private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<IInputBackend, System.Runtime.CompilerServices.StrongBox<bool>> Arrived = new();

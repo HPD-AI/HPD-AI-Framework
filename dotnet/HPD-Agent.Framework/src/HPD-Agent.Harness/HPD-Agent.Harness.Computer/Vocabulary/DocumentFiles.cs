@@ -7,7 +7,7 @@ namespace HPD.Agent.ToolHarness.Computer.Vocabulary;
 /// <summary>Where apps can save.</summary>
 /// <param name="In">The directories to look in, most likely first.</param>
 /// <param name="Except">Directories below them that nothing can be written to.</param>
-public sealed record DocumentPlaces(IReadOnlyList<string> In, IReadOnlySet<string> Except);
+internal sealed record DocumentPlaces(IReadOnlyList<string> In, IReadOnlySet<string> Except);
 
 /// <summary>
 /// Finds the file a window's title names among the directories an app can write, by name and time (physical-vocabulary.yaml
@@ -16,7 +16,7 @@ public sealed record DocumentPlaces(IReadOnlyList<string> In, IReadOnlySet<strin
 /// <param name="places">Where to look, read again for each walk: mounts come and go.</param>
 /// <param name="opened">The files a process was started with; null when the OS does not say.</param>
 /// <param name="extensionsHidden">Whether titles leave a file's extension out, so "report" may be report.docx; null for never.</param>
-public sealed class DocumentFiles(Func<DocumentPlaces> places, Func<int, IReadOnlyList<string>>? opened = null, Func<bool>? extensionsHidden = null) : IDocumentFiles
+internal sealed class DocumentFiles(Func<DocumentPlaces> places, Func<int, IReadOnlyList<string>>? opened = null, Func<bool>? extensionsHidden = null) : IDocumentFiles
 {
     /// <summary>A file system stamps a write with the time of its last clock tick, a little before the write.</summary>
     private static readonly TimeSpan ClockTick = TimeSpan.FromMilliseconds(10);

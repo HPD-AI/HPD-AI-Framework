@@ -331,7 +331,7 @@ public sealed class ComputerObserveTests
     [InlineData(null, false)]
     [InlineData(State.Focused, true)] // the keyboard is in the page
     [InlineData(State.Selected, true)] // no tab is told to be closed when this one is open too
-    public async Task What_a_tab_that_is_not_open_holds_is_one_line(State? also, bool shown)
+    internal async Task What_a_tab_that_is_not_open_holds_is_one_line(State? also, bool shown)
     {
         var (a11y, state) = (new Desk(), new ObserveState());
         a11y.Nodes.AddRange([

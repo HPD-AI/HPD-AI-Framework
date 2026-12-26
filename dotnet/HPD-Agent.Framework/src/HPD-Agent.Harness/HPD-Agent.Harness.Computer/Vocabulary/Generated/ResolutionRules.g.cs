@@ -6,7 +6,7 @@
 namespace HPD.Agent.ToolHarness.Computer.Vocabulary;
 
 /// <summary>Which live element a ref means (accessibility-vocabulary.yaml <c>resolution</c>).</summary>
-public static class ResolutionRules
+internal static class ResolutionRules
 {
     /// <summary>The containers an element among look-alikes is told apart by.</summary>
     public static readonly Role[] RowRoles = [Role.Row, Role.ListItem, Role.TreeItem, Role.Option, Role.Tab];

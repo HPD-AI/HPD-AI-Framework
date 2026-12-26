@@ -11,7 +11,7 @@ namespace HPD.Agent.ToolHarness.Computer.Vocabulary;
 /// <param name="Number">The numeric value (RangeValue, Value interface).</param>
 /// <param name="ScrollPosition">An opaque, comparable scroll position (for example "v=40,h=0").</param>
 /// <param name="Secure">A secure field: its value is never read back or echoed.</param>
-public sealed record ElementSnapshot(StateResolution States, Evidence<string> Text, Evidence<double> Number, Evidence<string> ScrollPosition, bool Secure)
+internal sealed record ElementSnapshot(StateResolution States, Evidence<string> Text, Evidence<double> Number, Evidence<string> ScrollPosition, bool Secure)
 {
     /// <summary>The element's bounds, for <see cref="ReadbackProof.BoundsMatch"/>.</summary>
     public Evidence<Rect> Bounds { get; init; } = Evidence<Rect>.Unknown("not read");
@@ -27,7 +27,7 @@ public sealed record ElementSnapshot(StateResolution States, Evidence<string> Te
 /// (lessons ledger C2, C3); unchanged after the read-back window is a suspected no-op;
 /// unreadable is unverifiable, never a guess.
 /// </summary>
-public static class Readback
+internal static class Readback
 {
     /// <summary>How long the element is re-read after an action before the effect is judged absent.</summary>
     public static readonly TimeSpan Window = TimeSpan.FromSeconds(1);

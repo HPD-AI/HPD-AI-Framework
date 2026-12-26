@@ -10,7 +10,7 @@ namespace HPD.Agent.ToolHarness.Computer.MacOS;
 /// adds app activation (NSRunningApplication) and reads windows back through AX. macOS has no maximized state.
 /// </summary>
 [SupportedOSPlatform("macos")]
-public sealed class AppKitWindowSystem : IWindowSystem
+internal sealed class AppKitWindowSystem : IWindowSystem
 {
     private const nuint ActivateIgnoringOtherApps = 1 << 1; // NSApplicationActivateIgnoringOtherApps
 

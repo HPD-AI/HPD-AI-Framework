@@ -5,7 +5,7 @@ using HPD.Agent.ToolHarness.Computer.Vocabulary;
 
 namespace HPD.Agent.ToolHarness.Computer.MacOS;
 
-public sealed partial class AxBackend
+internal sealed partial class AxBackend
 {
     /// <summary>
     /// Listens for AX notifications (generated table: <see cref="EventInfo.Sources"/>) on the application

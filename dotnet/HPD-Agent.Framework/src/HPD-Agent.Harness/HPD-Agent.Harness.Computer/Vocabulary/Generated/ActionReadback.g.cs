@@ -6,7 +6,7 @@
 namespace HPD.Agent.ToolHarness.Computer.Vocabulary;
 
 /// <summary>How each action's effect is proven, from the spec's <c>readback</c> blocks; applied by <see cref="Readback"/>.</summary>
-public static partial class ActionReadback
+internal static partial class ActionReadback
 {
     public static readonly ReadbackRule[] All =
     [

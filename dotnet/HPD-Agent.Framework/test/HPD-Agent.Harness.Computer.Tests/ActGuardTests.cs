@@ -113,7 +113,7 @@ public sealed class ActGuardTests
     [Theory]
     [InlineData(State.Hidden, true)]
     [InlineData(State.Offscreen, false)]
-    public async Task A_match_behind_that_the_app_does_not_show_does_not_count(State behind, bool follows)
+    internal async Task A_match_behind_that_the_app_does_not_show_does_not_count(State behind, bool follows)
     {
         var (desk, host) = await ActRunnerTests.StartAsync();
         desk.OtherNodes.Add(ActRunnerTests.Desk.Node(2, 0, 1, Role.Button, "Save", window: ActRunnerTests.Desk.Other));

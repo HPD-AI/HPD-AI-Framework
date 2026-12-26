@@ -4,7 +4,7 @@ namespace HPD.Agent.ToolHarness.Computer.Vocabulary;
 /// The OS-independent part of pointer input: every point mapped through the capture it was planned on, the window
 /// under it re-checked, and drags interpolated (spec pointer.drag: 300 ms default, a step per 16 ms, at most 4096).
 /// </summary>
-public static class PointerPlan
+internal static class PointerPlan
 {
     public const int DefaultDragMs = 300, MaxDragMs = 60000, MaxSteps = 4096, PickupMs = 200;
 

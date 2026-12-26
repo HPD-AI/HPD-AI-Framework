@@ -3,7 +3,7 @@ using HPD.Agent.ToolHarness.Computer.Linux.X11;
 namespace HPD.Agent.ToolHarness.Computer.Linux;
 
 /// <summary>Window decorations as the X server knows them, on a connection of its own, so the accessibility backend can be opened with it before the backends that need accessibility.</summary>
-public sealed class X11WindowFrames : IWindowFrames, IDisposable
+internal sealed class X11WindowFrames : IWindowFrames, IDisposable
 {
     private readonly object _gate = new();
     private readonly nint _display;

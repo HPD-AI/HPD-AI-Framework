@@ -16,7 +16,7 @@ namespace HPD.Agent.ToolHarness.Computer.MacOS;
 /// and is asked here, one at a time, where nothing does.
 /// </remarks>
 [SupportedOSPlatform("macos")]
-public static unsafe partial class MacKeyboardLayout
+internal static unsafe partial class MacKeyboardLayout
 {
     private static readonly Lock OneAtATime = new();
     private static volatile bool _serving, _stalled;

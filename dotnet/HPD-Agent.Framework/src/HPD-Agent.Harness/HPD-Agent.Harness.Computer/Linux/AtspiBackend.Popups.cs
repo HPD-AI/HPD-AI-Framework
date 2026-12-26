@@ -6,7 +6,7 @@ using Tmds.DBus.Protocol;
 namespace HPD.Agent.ToolHarness.Computer.Linux;
 
 // Firefox's dropdowns, and scrolling where there is neither a scroll action nor a scroll bar.
-public sealed partial class AtspiBackend
+internal sealed partial class AtspiBackend
 {
     private static readonly TimeSpan PopupSettle = TimeSpan.FromSeconds(1);
 

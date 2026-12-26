@@ -6,7 +6,7 @@
 namespace HPD.Agent.ToolHarness.Computer.Vocabulary;
 
 /// <summary>The window system a session runs on: routes are chosen by it, not by the OS name.</summary>
-public enum WindowSystem
+internal enum WindowSystem
 {
     Windows,
     LinuxX11,
@@ -15,7 +15,7 @@ public enum WindowSystem
 }
 
 /// <summary>Window operations, queries, clipboard and hover (window-vocabulary.yaml).</summary>
-public enum WindowSubject
+internal enum WindowSubject
 {
     /// <summary>Bring the window to the front and give it keyboard focus.</summary>
     Activate,
@@ -46,7 +46,7 @@ public enum WindowSubject
 }
 
 /// <summary>How a window-layer write is proven.</summary>
-public enum WindowProof
+internal enum WindowProof
 {
     ForegroundIsTarget,
     WindowGone,
@@ -58,7 +58,7 @@ public enum WindowProof
 }
 
 /// <summary>Why a route is unsupported: the OS has no such thing, or this compositor offers no protocol.</summary>
-public enum UnsupportedCause
+internal enum UnsupportedCause
 {
     None,
     Os,
@@ -67,10 +67,10 @@ public enum UnsupportedCause
 
 /// <summary>One window-layer route. <paramref name="Native"/> lists the native calls as <c>kind:token</c>.</summary>
 /// <param name="Accessibility">The route calls only accessibility APIs (UIA, AX, AT-SPI): it runs as the accessibility layer's action on the window's root element.</param>
-public sealed record WindowRoute(WindowSubject Subject, WindowSystem System, string? Route, string? PhysicalRoute, IReadOnlyList<string> Requires, IReadOnlyList<string> Native, UnsupportedCause Unsupported, bool Unproven, bool Accessibility);
+internal sealed record WindowRoute(WindowSubject Subject, WindowSystem System, string? Route, string? PhysicalRoute, IReadOnlyList<string> Requires, IReadOnlyList<string> Native, UnsupportedCause Unsupported, bool Unproven, bool Accessibility);
 
 /// <summary>Which part of the window spec a subject is from.</summary>
-public enum WindowSubjectKind
+internal enum WindowSubjectKind
 {
     Operation,
     Query,
@@ -78,7 +78,7 @@ public enum WindowSubjectKind
     Hover,
 }
 
-public static partial class WindowCatalog
+internal static partial class WindowCatalog
 {
     public static WindowSubjectKind Kind(WindowSubject subject) => subject switch
     {
@@ -262,7 +262,7 @@ public static partial class WindowCatalog
 }
 
 /// <summary>Every window-layer route id the spec names: backends switch on these, never on a string they typed.</summary>
-public static class WindowRouteIds
+internal static class WindowRouteIds
 {
     public const string AppkitActivate = "appkit_activate";
     public const string AppkitFrontmost = "appkit_frontmost";
@@ -336,7 +336,7 @@ public static class WindowRouteIds
 }
 
 /// <summary>The requirement tokens a window-layer route can name.</summary>
-public static class WindowRequirements
+internal static class WindowRequirements
 {
     public const string EwmhWindowManager = "ewmh_window_manager";
     public const string WlrForeignToplevel = "wlr_foreign_toplevel";
@@ -349,16 +349,16 @@ public static class WindowRequirements
 }
 
 /// <summary>Window states a read-back names.</summary>
-public enum WindowStateName
+internal enum WindowStateName
 {
     Minimized,
     Maximized,
 }
 
 /// <summary>An operation's read-back: what proves it, and the states the proof names.</summary>
-public sealed record WindowReadback(WindowProof Proof, IReadOnlyList<WindowStateName> States);
+internal sealed record WindowReadback(WindowProof Proof, IReadOnlyList<WindowStateName> States);
 
-public static partial class WindowCatalog
+internal static partial class WindowCatalog
 {
     /// <summary>The read-back of each operation (window-vocabulary.yaml operations.*.readback).</summary>
     public static WindowReadback? Readback(WindowSubject subject) => subject switch
@@ -388,7 +388,7 @@ public static partial class WindowCatalog
 }
 
 /// <summary>Read-back budgets for window-layer writes, in milliseconds.</summary>
-public static partial class WindowTiming
+internal static partial class WindowTiming
 {
     public const int ActivateMs = 750;
     public const int CloseMs = 3000;

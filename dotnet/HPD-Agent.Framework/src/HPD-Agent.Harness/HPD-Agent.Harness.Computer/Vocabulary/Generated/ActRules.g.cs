@@ -6,7 +6,7 @@
 namespace HPD.Agent.ToolHarness.Computer.Vocabulary;
 
 /// <summary>The Act batch runner's limits and stop rule (physical-vocabulary.yaml <c>act</c>).</summary>
-public static partial class ActRules
+internal static partial class ActRules
 {
     public const int MaxSteps = 64;
     public const int MaxBatchMs = 60000;
@@ -140,7 +140,7 @@ public static partial class ActRules
 }
 
 /// <summary>How typed text is read back (physical-vocabulary.yaml <c>text</c>).</summary>
-public static partial class TypingRules
+internal static partial class TypingRules
 {
     /// <summary>Typing into one of these opens an editor over the cell, which takes the keyboard and holds the text until the edit ends.</summary>
     public static readonly Role[] OpensEditor = [Role.Cell, Role.Table, Role.Grid];
@@ -185,13 +185,13 @@ public static partial class TypingRules
 }
 
 /// <summary>One step of an end-of-edit gesture: an accessibility action, or a key sent to the focused field.</summary>
-public readonly record struct CommitStep(AccessibleAction? Action, Key? Key);
+internal readonly record struct CommitStep(AccessibleAction? Action, Key? Key);
 
 /// <summary>The gesture that ends an edit of these roles (and variant), tried in order; empty: the field has none.</summary>
-public sealed record CommitRule(Role[] Roles, string? Variant, CommitStep[] Gesture, string Reason);
+internal sealed record CommitRule(Role[] Roles, string? Variant, CommitStep[] Gesture, string Reason);
 
 /// <summary>How set_value ends an edit and proves the app took the value (physical-vocabulary.yaml <c>commit</c>).</summary>
-public static partial class CommitRules
+internal static partial class CommitRules
 {
     public const int SettleMs = 120;
 
@@ -248,7 +248,7 @@ public static partial class CommitRules
     public static CommitRule? For(Role role, string? variant) => Array.Find(All, r => Array.IndexOf(r.Roles, role) >= 0 && (r.Variant is null || r.Variant == variant));
 }
 /// <summary>Which steps save a document, and how a save is looked for (physical-vocabulary.yaml <c>act.saves</c>).</summary>
-public static partial class SaveRules
+internal static partial class SaveRules
 {
     public static readonly KeyChordInput[] Chords =
     [
@@ -273,7 +273,7 @@ public static partial class SaveRules
 }
 
 /// <summary>How an option is chosen by its name (physical-vocabulary.yaml <c>act.choices</c>).</summary>
-public static partial class ChoiceRules
+internal static partial class ChoiceRules
 {
     /// <summary>What an element can hold as its options.</summary>
     public static readonly HashSet<Role> OptionRoles = [Role.Option, Role.ListItem, Role.MenuItem, Role.Radio, Role.TreeItem, Role.Tab, Role.Row, Role.Cell];
@@ -291,10 +291,10 @@ public static partial class ChoiceRules
 }
 
 /// <summary>A number part of a date or time field.</summary>
-public enum DatePart { Year, Day, Hour24, Month, Hour12, Minute, Second, Meridiem }
+internal enum DatePart { Year, Day, Hour24, Month, Hour12, Minute, Second, Meridiem }
 
 /// <summary>The parts of a date field by the largest value each reports, tried in order (physical-vocabulary.yaml <c>act.date_parts</c>).</summary>
-public static partial class DatePartRules
+internal static partial class DatePartRules
 {
     public static readonly (DatePart Part, double Least, double Most)[] Kinds =
     [

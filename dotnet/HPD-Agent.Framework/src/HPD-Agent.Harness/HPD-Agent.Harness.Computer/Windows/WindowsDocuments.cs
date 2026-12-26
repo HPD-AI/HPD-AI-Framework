@@ -9,7 +9,7 @@ namespace HPD.Agent.ToolHarness.Computer.Windows;
 
 /// <summary>Where the user's apps save: the profile, then the local drives without the system's own directories.</summary>
 [SupportedOSPlatform("windows10.0")]
-public static partial class WindowsDocuments
+internal static partial class WindowsDocuments
 {
     private static readonly string[] System = ["Windows", "Windows.old", "Program Files", "Program Files (x86)", "ProgramData", "Recovery", "PerfLogs", "$Recycle.Bin", "$WinREAgent", "System Volume Information", "Config.Msi"];
 

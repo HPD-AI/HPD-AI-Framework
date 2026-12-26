@@ -18,6 +18,8 @@
     <IlcTreatWarningsAsErrors>true</IlcTreatWarningsAsErrors>
     <CsWin32RunAsBuildTask>true</CsWin32RunAsBuildTask>
     <DisableRuntimeMarshalling>true</DisableRuntimeMarshalling>
+    <!-- This project sees the harness's internals, and with them the harness's own copy of the Win32 bindings generated here: its own is used. -->
+    <NoWarn>$(NoWarn);CS0436</NoWarn>
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../../src/HPD-Agent.Harness/HPD-Agent.Harness.Computer/HPD-Agent.Harness.Computer.csproj" />

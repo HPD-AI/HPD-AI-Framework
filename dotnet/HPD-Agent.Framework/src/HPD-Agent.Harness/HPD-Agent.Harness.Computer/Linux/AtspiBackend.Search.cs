@@ -7,7 +7,7 @@ namespace HPD.Agent.ToolHarness.Computer.Linux;
 
 // Search, the focused element and the menu bar (accessibility-vocabulary.yaml search, menus;
 // window-vocabulary.yaml queries.focused_element).
-public sealed partial class AtspiBackend
+internal sealed partial class AtspiBackend
 {
     /// <summary>
     /// A filtered walk (spec search.native.atspi): the toolkit's own search visits every descendant, a spreadsheet's billion

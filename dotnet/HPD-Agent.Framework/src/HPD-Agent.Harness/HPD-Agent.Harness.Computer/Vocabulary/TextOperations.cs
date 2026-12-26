@@ -4,7 +4,7 @@ using HPD.Agent.ToolHarness.Computer.Vocabulary.Native;
 namespace HPD.Agent.ToolHarness.Computer.Vocabulary;
 
 /// <summary>Code points, the unit the model sees (spec <c>text.units.canonical</c>), and conversions to UTF-16.</summary>
-public static class TextUnits
+internal static class TextUnits
 {
     /// <summary>The text with every line break as one line feed, whatever the app or the caller uses.</summary>
     public static string Lines(string s)
@@ -48,27 +48,27 @@ public static class TextUnits
 /// What a text operation is given: a code-point range and the unique text at it (UIA finds ranges by text), or for
 /// offset_at_point a screen point in the backend's accessibility coordinates.
 /// </summary>
-public readonly record struct TextTarget(int Start, int Length, string Substring = "", double X = 0, double Y = 0);
+internal readonly record struct TextTarget(int Start, int Length, string Substring = "", double X = 0, double Y = 0);
 
 /// <summary>
 /// A text operation's answer: <see cref="Text"/> for text, <see cref="Start"/>/<see cref="Length"/> for a range,
 /// <see cref="Start"/> for an offset, <see cref="Length"/> for a count, <see cref="Route"/> for a write.
 /// </summary>
-public sealed record TextAnswer(string? Text = null, int Start = 0, int Length = 0, string? Route = null, Rect? Bounds = null)
+internal sealed record TextAnswer(string? Text = null, int Start = 0, int Length = 0, string? Route = null, Rect? Bounds = null)
 {
     /// <summary>For an operation that returns pieces: the parts of the text, in order.</summary>
     public IReadOnlyList<TextPiece>? Pieces { get; init; }
 }
 
 /// <summary>A part of a text: where it is drawn (<c>place_text</c>), or its canonical formatting (<c>read_format</c>; <see cref="TextFormats"/>).</summary>
-public sealed record TextPiece(int Start, int Length, string Text, Rect? Bounds = null, IReadOnlyList<string>? Format = null)
+internal sealed record TextPiece(int Start, int Length, string Text, Rect? Bounds = null, IReadOnlyList<string>? Format = null)
 {
     /// <summary>The formatting leaves out what the paragraph has as a whole (<c>text.formats</c>, <c>of: paragraph</c>): the app's answer may be old.</summary>
     public bool ParagraphUnknown { get; init; }
 }
 
 /// <summary>A page of text (spec: at most 4000 code points, with the total and where the next page starts).</summary>
-public sealed record TextPage(string Text, int Start, int Total)
+internal sealed record TextPage(string Text, int Start, int Total)
 {
     public int? Next => Start + TextUnits.CodePoints(Text) < Total ? Start + TextUnits.CodePoints(Text) : null;
 }
@@ -78,7 +78,7 @@ public sealed record TextPage(string Text, int Start, int Total)
 /// OS uses: paging, select by unique text, set caret, each write read back through its proof operation.
 /// Backends supply only "run this one step".
 /// </summary>
-public static class TextOperations
+internal static class TextOperations
 {
     /// <summary>The reason a backend gives for not reading a secure element.</summary>
     public const string SecureReason = "secure: never read";

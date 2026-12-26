@@ -6,7 +6,7 @@
 namespace HPD.Agent.ToolHarness.Computer.Vocabulary;
 
 /// <summary>Bounds on virtualized containers (spec <c>virtualization</c>).</summary>
-public static partial class VirtualizationInfo
+internal static partial class VirtualizationInfo
 {
     /// <summary>The most children read from a virtualized container (spec <c>max_probe</c>).</summary>
     public const int MaxProbe = 1200;

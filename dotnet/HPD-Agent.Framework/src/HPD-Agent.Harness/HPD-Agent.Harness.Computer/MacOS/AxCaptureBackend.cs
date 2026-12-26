@@ -14,7 +14,7 @@ namespace HPD.Agent.ToolHarness.Computer.MacOS;
 /// checks the window's frame before and after; a change discards the bytes. Captures are registered in <see cref="Ledger"/>.
 /// </summary>
 [SupportedOSPlatform("macos")]
-public sealed partial class AxCaptureBackend : ICaptureBackend
+internal sealed partial class AxCaptureBackend : ICaptureBackend
 {
     public AxCaptureBackend(CaptureLedger? ledger = null) => Ledger = ledger ?? new CaptureLedger();
 

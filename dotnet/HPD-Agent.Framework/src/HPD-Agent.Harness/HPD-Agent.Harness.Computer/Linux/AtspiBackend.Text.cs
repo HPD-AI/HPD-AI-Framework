@@ -3,7 +3,7 @@ using HPD.Agent.ToolHarness.Computer.Vocabulary;
 
 namespace HPD.Agent.ToolHarness.Computer.Linux;
 
-public sealed partial class AtspiBackend
+internal sealed partial class AtspiBackend
 {
     /// <summary>Text steps this backend runs; a unit test checks the generated routes against it.</summary>
     internal static readonly HashSet<string> HandledTextMembers = new(StringComparer.Ordinal)

@@ -101,7 +101,7 @@ public sealed partial record ComputerHarnessConfig
     }
 
     /// <summary>The binding options these settings describe.</summary>
-    public ComputerBindingOptions ToBindingOptions() => new(HelperPath, StartTimeout);
+    internal ComputerBindingOptions ToBindingOptions() => new(HelperPath, StartTimeout);
 
     internal ObserveOptions ToObserveOptions() => new(ObserveTimeout, TreeWalkMaxNodes, OutlineMaxChars) { Automatic = AutomaticView };
 

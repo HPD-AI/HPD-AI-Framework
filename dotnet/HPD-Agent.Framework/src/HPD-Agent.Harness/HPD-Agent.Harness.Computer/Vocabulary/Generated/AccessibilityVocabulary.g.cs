@@ -6,7 +6,7 @@
 namespace HPD.Agent.ToolHarness.Computer.Vocabulary;
 
 /// <summary>Canonical accessibility roles (ARIA names where ARIA has one).</summary>
-public enum Role
+internal enum Role
 {
     /// <summary>interactive role <c>button</c>.</summary>
     Button,
@@ -151,7 +151,7 @@ public enum Role
 }
 
 /// <summary>What a role is for: interactive roles get refs.</summary>
-public enum RoleKind
+internal enum RoleKind
 {
     Container,
     Content,
@@ -160,7 +160,7 @@ public enum RoleKind
     Surface,
 }
 
-public static partial class RoleInfo
+internal static partial class RoleInfo
 {
     public static RoleKind Kind(Role role) => role switch
     {
@@ -429,7 +429,7 @@ public static partial class RoleInfo
 }
 
 /// <summary>Canonical state tokens; a state is reported only on positive native evidence.</summary>
-public enum State
+internal enum State
 {
     Disabled,
     Focused,
@@ -453,7 +453,7 @@ public enum State
     HasPopup,
 }
 
-public static partial class StateInfo
+internal static partial class StateInfo
 {
     public static string Token(State state) => state switch
     {
@@ -511,7 +511,7 @@ public static partial class StateInfo
 }
 
 /// <summary>Semantic accessibility actions (no physical input).</summary>
-public enum AccessibleAction
+internal enum AccessibleAction
 {
     Press,
     Toggle,
@@ -538,7 +538,7 @@ public enum AccessibleAction
     RestoreWindow,
 }
 
-public static partial class AccessibleActionInfo
+internal static partial class AccessibleActionInfo
 {
     public static string Token(AccessibleAction action) => action switch
     {

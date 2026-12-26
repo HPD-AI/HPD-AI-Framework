@@ -13,7 +13,7 @@ public class GtkFixtureReplayTests
 {
     private static readonly Lazy<Dictionary<string, (RoleResolution Role, StateResolution States, AtspiFacts Facts)>> Mapped = new(Map);
 
-    public static TheoryData<string, Role, State[]> Conforming => new()
+    public static IEnumerable<object[]> Conforming => new TheoryData<string, Role, State[]>
     {
         { "HPD A11y Fixture", Role.Window, [] },
         { "Fixture button", Role.Button, [State.Focused] },
@@ -42,7 +42,7 @@ public class GtkFixtureReplayTests
 
     [Theory]
     [MemberData(nameof(Conforming))]
-    public void Fixture_control_maps_as_declared(string name, Role role, State[] states)
+    internal void Fixture_control_maps_as_declared(string name, Role role, State[] states)
     {
         var m = Mapped.Value[name];
         m.Role.Role.Should().Be(role, $"native role {m.Facts.NativeRole}");

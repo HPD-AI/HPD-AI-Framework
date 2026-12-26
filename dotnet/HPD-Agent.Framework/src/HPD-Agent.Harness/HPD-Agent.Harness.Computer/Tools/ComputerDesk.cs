@@ -7,7 +7,7 @@ namespace HPD.Agent.ToolHarness.Computer;
 /// tests that hold the backends themselves. One instance keeps one set of refs, one picture of the desktop, the input lock and the
 /// replay store, as one sandbox session does.
 /// </summary>
-public sealed class ComputerDesk
+internal sealed class ComputerDesk
 {
     private readonly IAccessibilityBackend _a11y;
     private readonly IInputBackend? _input;

@@ -173,3 +173,5 @@ WM_GETTEXT
 WM_GETTEXTLENGTH
 BM_CLICK
 IUIAutomationGridItemPattern
+// Named by the bindings a project that sees these internals generates (the Windows live smoke).
+S_OK

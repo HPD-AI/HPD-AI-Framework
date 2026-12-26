@@ -4,7 +4,7 @@ using Tmds.DBus.Protocol;
 
 namespace HPD.Agent.ToolHarness.Computer.Linux;
 
-public sealed partial class AtspiBackend
+internal sealed partial class AtspiBackend
 {
     /// <summary>Table steps this backend runs; a unit test checks the generated routes against it.</summary>
     internal static readonly HashSet<string> HandledTableCalls = new(StringComparer.Ordinal)

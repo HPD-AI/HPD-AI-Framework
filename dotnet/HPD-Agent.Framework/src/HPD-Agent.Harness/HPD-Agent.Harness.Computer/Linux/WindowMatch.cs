@@ -7,10 +7,10 @@ namespace HPD.Agent.ToolHarness.Computer.Linux;
 /// <param name="Siblings">How many windows its application lists, itself included.</param>
 /// <param name="Twins">How many other windows of the application have the same name.</param>
 /// <param name="Listed">Whether its application still lists it; when not, these are the last facts read and it is probably closed.</param>
-public sealed record AccessibleWindow(string? Title, Rect? Bounds, bool? Active, int Siblings, int Twins, bool Listed = true);
+internal sealed record AccessibleWindow(string? Title, Rect? Bounds, bool? Active, int Siblings, int Twins, bool Listed = true);
 
 /// <summary>Reads an accessible window's own facts (the AT-SPI backend).</summary>
-public interface IAccessibleWindows
+internal interface IAccessibleWindows
 {
     /// <summary>The window's facts now, or the last ones read when it does not answer; null when it was never read.</summary>
     ValueTask<AccessibleWindow?> ReadWindowAsync(WindowId window, Deadline deadline, CancellationToken cancellationToken = default);

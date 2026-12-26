@@ -8,7 +8,7 @@ namespace HPD.Agent.ToolHarness.Computer.Vocabulary;
 /// Huffman tables). Managed code only, so capture stays Native AOT safe with no image library. Used to fit the image
 /// budget when PNG is too large (spec capture.rules).
 /// </summary>
-public static class Jpeg
+internal static class Jpeg
 {
     private static readonly byte[] Zigzag =
     [

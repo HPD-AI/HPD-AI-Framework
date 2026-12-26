@@ -1,7 +1,7 @@
 namespace HPD.Agent.ToolHarness.Computer.Linux;
 
 /// <summary>The decoration a window manager draws around a client window, in pixels.</summary>
-public readonly record struct FrameInsets(int Left, int Right, int Top, int Bottom)
+internal readonly record struct FrameInsets(int Left, int Right, int Top, int Bottom)
 {
     public static FrameInsets None { get; } = new(0, 0, 0, 0);
     public int Horizontal => Left + Right;
@@ -21,17 +21,17 @@ public readonly record struct FrameInsets(int Left, int Right, int Top, int Bott
 /// <summary>A window as the display server shows it: its application may not be on the accessibility bus at all.</summary>
 /// <param name="Id">The display server's id for it.</param>
 /// <param name="Active">Whether it has the keyboard.</param>
-public sealed record DisplayWindow(string Id, int ProcessId, string? Title, Rect Bounds, bool Active);
+internal sealed record DisplayWindow(string Id, int ProcessId, string? Title, Rect Bounds, bool Active);
 
 /// <summary>Where a window's own coordinates begin on the screen.</summary>
-public sealed record WindowOrigin(string? Title, double X, double Y);
+internal sealed record WindowOrigin(string? Title, double X, double Y);
 
 /// <summary>
 /// What the display server knows of windows and accessibility does not. Where a toplevel's frame and client area differ. Under a reparenting window manager GTK reports a window's frame
 /// through AT-SPI (GetExtents) but applies a requested size to the client area (SetExtents); the display server knows
 /// both rectangles (lessons ledger O47).
 /// </summary>
-public interface IWindowFrames
+internal interface IWindowFrames
 {
     /// <summary>
     /// The decoration around the window of <paramref name="processId"/> whose frame is <paramref name="frame"/>;

@@ -4,7 +4,7 @@ using Tmds.DBus.Protocol;
 
 namespace HPD.Agent.ToolHarness.Computer.Linux;
 
-public sealed partial class AtspiBackend
+internal sealed partial class AtspiBackend
 {
     private const string RegistryPath = "/org/a11y/atspi/registry";
 

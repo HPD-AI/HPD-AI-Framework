@@ -37,7 +37,7 @@ var outputs = new Generator(schema, header).Generate();
 outputs["ComputerVocabularySource.g.cs"] = header +
     "namespace HPD.Agent.ToolHarness.Computer.Vocabulary;\n\n" +
     "/// <summary>Where the generated vocabulary came from.</summary>\n" +
-    "public static class ComputerVocabularySource\n{\n" +
+    "internal static class ComputerVocabularySource\n{\n" +
     $"    public const string Source = \"{source}\";\n" +
     string.Concat(pins.Select(p => $"    public const string {Const(p[1])}Sha256 = \"{p[0]}\";\n")) +
     "}\n";

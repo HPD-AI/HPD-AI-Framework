@@ -22,7 +22,7 @@ public class GeneratedVocabularyTests
     [InlineData("outline", Role.Tree)]
     [InlineData("statictext", Role.Text)]
     [InlineData("gridcell", Role.Cell)]
-    public void Seed_names_parse_as_aliases(string alias, Role expected)
+    internal void Seed_names_parse_as_aliases(string alias, Role expected)
     {
         RoleInfo.TryParse(alias, out var role).Should().BeTrue();
         role.Should().Be(expected);
@@ -53,7 +53,7 @@ public class GeneratedVocabularyTests
     [InlineData("option", Modifier.Alt)]
     [InlineData("rcmd", Modifier.RightMeta)]
     [InlineData("primary", Modifier.Primary)]
-    public void Modifier_aliases_map_to_one_canonical_modifier(string token, Modifier expected)
+    internal void Modifier_aliases_map_to_one_canonical_modifier(string token, Modifier expected)
     {
         KeyInfo.Parse(token, out _, out var modifier, out _).Should().Be(KeyParseResult.Modifier);
         modifier.Should().Be(expected);

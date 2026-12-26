@@ -3,7 +3,7 @@ using HPD.Agent.ToolHarness.Computer.Vocabulary;
 namespace HPD.Agent.ToolHarness.Computer.LiveSmoke;
 
 /// <summary>The desktop a live smoke runs on.</summary>
-public enum SmokeOs
+internal enum SmokeOs
 {
     Linux,
     Windows,
@@ -11,7 +11,7 @@ public enum SmokeOs
 }
 
 /// <summary>What an action on the fixture must come back with.</summary>
-public enum Expected
+internal enum Expected
 {
     /// <summary>Delivered and proven by a read-back.</summary>
     Confirmed,
@@ -33,16 +33,16 @@ public enum Expected
 }
 
 /// <summary>A control of the fixture, and what it must map to.</summary>
-public sealed record ControlSpec(string Name, Role Role, SmokeOs[] On, string? Variant = null, State[]? States = null);
+internal sealed record ControlSpec(string Name, Role Role, SmokeOs[] On, string? Variant = null, State[]? States = null);
 
 /// <summary>A property read through the generated sources. Value null: must be Absent. "$pid": the fixture's process id.</summary>
-public sealed record PropertySpec(string Control, Property Property, string? Value, SmokeOs[] On, string? Why = null);
+internal sealed record PropertySpec(string Control, Property Property, string? Value, SmokeOs[] On, string? Why = null);
 
 /// <summary>A table read through the generated steps. Value null: must be Absent; ["*"]: any known answer.</summary>
-public sealed record TableSpec(TableOperation Operation, int Row, int Column, string[]? Value, SmokeOs[] On, string? Why = null);
+internal sealed record TableSpec(TableOperation Operation, int Row, int Column, string[]? Value, SmokeOs[] On, string? Why = null);
 
 /// <summary>What a text row does.</summary>
-public enum TextCheck
+internal enum TextCheck
 {
     /// <summary>Read the first page: Expect is its text, or null for Absent.</summary>
     Read,
@@ -67,10 +67,10 @@ public enum TextCheck
 }
 
 /// <summary>A text operation through the shared executors, in order (selections change the field).</summary>
-public sealed record TextSpec(string What, string Control, TextCheck Check, string Arg, string? Expect, SmokeOs[] On);
+internal sealed record TextSpec(string What, string Control, TextCheck Check, string Arg, string? Expect, SmokeOs[] On);
 
 /// <summary>How an input row is sent and judged.</summary>
-public enum InputCheck
+internal enum InputCheck
 {
     /// <summary>Type Arg into the entry and read it back: Expect "confirmed" or a refusal token.</summary>
     Type,
@@ -86,20 +86,20 @@ public enum InputCheck
 /// Physical input through the generated ladders, after the actions (the entry is focused first), under an
 /// interaction policy: "headed" allows every effect, "headless" none, so only background routes may run.
 /// </summary>
-public sealed record InputSpec(string What, InputCheck Check, string Arg, string Expect, SmokeOs[] On, string Policy = "headed");
+internal sealed record InputSpec(string What, InputCheck Check, string Arg, string Expect, SmokeOs[] On, string Policy = "headed");
 
 /// <summary>A click on the checkbox planned from a capture, under a policy: Expect "flips" or a refusal token.</summary>
-public sealed record PointerSpec(string What, string Policy, string Expect, SmokeOs[] On);
+internal sealed record PointerSpec(string What, string Policy, string Expect, SmokeOs[] On);
 
 /// <summary>One action, in order: actions change the fixture, so later rows see earlier effects.</summary>
-public sealed record ActionSpec(string What, string Control, AccessibleAction Action, Expected Result, SmokeOs[] On, string? Value = null);
+internal sealed record ActionSpec(string What, string Control, AccessibleAction Action, Expected Result, SmokeOs[] On, string? Value = null);
 
 /// <summary>
 /// The expectations every live smoke checks: the three fixtures (GTK 3, WinForms, AppKit) carry the same
 /// control names, and this one table says what each must be on each OS. A difference between OSes is a
 /// row here, with the reason, never a separate copy of the test.
 /// </summary>
-public static class FixtureSpec
+internal static class FixtureSpec
 {
     private static readonly SmokeOs[] All = [SmokeOs.Linux, SmokeOs.Windows, SmokeOs.MacOS];
     private static readonly SmokeOs[] Linux = [SmokeOs.Linux];

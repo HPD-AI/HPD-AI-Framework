@@ -67,7 +67,12 @@
   </ItemGroup>
 
   <ItemGroup>
+    <!-- Public is what an app that registers the harness uses: the harness, its settings, and its functions' requests and
+         results. The rest is internal (PublicSurfaceTests holds the list). The helper compiles its sources itself. -->
     <InternalsVisibleTo Include="HPD-Agent.Harness.Computer.Tests" />
+    <InternalsVisibleTo Include="HPD-Agent.Harness.Computer.AgentTasks" />
+    <InternalsVisibleTo Include="HPD-Agent.Harness.Computer.AotSmoke" />
+    <InternalsVisibleTo Include="HPD-Agent.Harness.Computer.Windows.LiveSmoke" />
     <InternalsVisibleTo Include="HPD-Agent.Harness.Computer.Linux.LiveSmoke" />
     <InternalsVisibleTo Include="HPD-Agent.Harness.Computer.MacOS.LiveSmoke" />
   </ItemGroup>

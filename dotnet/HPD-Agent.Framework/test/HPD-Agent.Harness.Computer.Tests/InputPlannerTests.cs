@@ -61,7 +61,7 @@ public class InputPlannerTests
     [InlineData("macos", Modifier.Meta)]
     [InlineData("windows", Modifier.Ctrl)]
     [InlineData("linux", Modifier.Ctrl)]
-    public void Primary_is_sent_as_the_modifier_it_is_on_this_os(string os, Modifier expected)
+    internal void Primary_is_sent_as_the_modifier_it_is_on_this_os(string os, Modifier expected)
     {
         InputPlanner.Resolved(os, new KeyChordInput([Modifier.Primary, Modifier.Shift], Key.Z)).Should().BeOfType<KeyChordInput>()
             .Which.Modifiers.Should().Equal(expected, Modifier.Shift);

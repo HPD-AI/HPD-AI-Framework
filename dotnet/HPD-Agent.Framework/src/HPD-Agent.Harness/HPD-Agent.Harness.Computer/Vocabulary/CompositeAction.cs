@@ -8,7 +8,7 @@ namespace HPD.Agent.ToolHarness.Computer.Vocabulary;
 /// "on" flipping (<see cref="Readback.OnStates"/>); the next step runs only when the previous one was
 /// refused as not applicable or read back unchanged. A radio button uses its own steps, or is refused.
 /// </summary>
-public static class CompositeAction
+internal static class CompositeAction
 {
     private static readonly HashSet<Role> CanBeOn = [.. Enum.GetValues<AccessibilityPlatform>().SelectMany(p => NativeStateRules.For(p)).Where(r => Readback.OnStates.Contains(r.State)).SelectMany(r => r.AppliesTo)];
 

@@ -245,7 +245,7 @@ public class WindowOperationsTests
 /// <summary>Every window-system route the spec names is built by its backend or listed as not built, and nothing else is.</summary>
 public class WindowRouteCoverageTests
 {
-    public static TheoryData<WindowSystem> Systems => new() { WindowSystem.Windows, WindowSystem.LinuxX11, WindowSystem.LinuxWayland, WindowSystem.MacOS };
+    public static IEnumerable<object[]> Systems => new TheoryData<WindowSystem> { WindowSystem.Windows, WindowSystem.LinuxX11, WindowSystem.LinuxWayland, WindowSystem.MacOS };
 
     private static (IReadOnlySet<string> Built, IReadOnlyDictionary<string, string> NotBuilt) Of(WindowSystem system) => system switch
     {
@@ -259,7 +259,7 @@ public class WindowRouteCoverageTests
 
     [Theory]
     [MemberData(nameof(Systems))]
-    public void Every_operation_route_is_built_or_declared_not_built(WindowSystem system)
+    internal void Every_operation_route_is_built_or_declared_not_built(WindowSystem system)
     {
         var (built, notBuilt) = Of(system);
         var spec = WindowCatalog.All

@@ -6,7 +6,7 @@ using Tmds.DBus.Protocol;
 namespace HPD.Agent.ToolHarness.Computer.Linux;
 
 // A document's text past what is on the screen (accessibility-vocabulary.yaml text.flow).
-public sealed partial class AtspiBackend
+internal sealed partial class AtspiBackend
 {
     /// <summary>
     /// The tree of a document that hands out only what is on the screen, with the whole text in it: from any part on the

@@ -14,7 +14,7 @@ namespace HPD.Agent.ToolHarness.Computer.Linux;
 /// route does not apply (never a guess). Wayland gives clients no window geometry: the frame comes from sway's IPC
 /// where it runs, and is Unknown otherwise.
 /// </summary>
-public sealed class WaylandWindowSystem : IWindowSystem
+internal sealed class WaylandWindowSystem : IWindowSystem
 {
     private const string Manager = W.ZwlrForeignToplevelManagerV1.Name;
 

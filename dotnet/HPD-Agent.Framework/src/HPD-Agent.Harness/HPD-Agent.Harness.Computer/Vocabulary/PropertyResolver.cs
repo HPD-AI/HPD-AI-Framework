@@ -11,7 +11,7 @@ namespace HPD.Agent.ToolHarness.Computer.Vocabulary;
 /// OS does not expose is Absent, and a <c>secure: never_read</c> property is never read for a
 /// secure element. Backends supply only "read this one source".
 /// </summary>
-public static class PropertyResolver
+internal static class PropertyResolver
 {
     private static readonly ConcurrentDictionary<(AccessibilityPlatform, Property), PropertySource[]> ByProperty = new();
 
@@ -79,7 +79,7 @@ public static class PropertyResolver
 }
 
 /// <summary>The invariant text forms of property types (spec <c>properties.*.type</c>).</summary>
-public static class PropertyFormat
+internal static class PropertyFormat
 {
     /// <summary>Whether an app wrote that number: memory nobody wrote reads as one too small to be meant.</summary>
     public static bool IsNumber(double value) => double.IsFinite(value) && !double.IsSubnormal(value);

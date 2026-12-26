@@ -66,7 +66,7 @@ public sealed class HelperLocatorTests
             if (HelperLocator.HostCandidates().Any(File.Exists)) return;
             var act = () => HelperLocator.Find(new SandboxBindingTests.FakeSession(Isolated));
             act.Should().Throw<InvalidOperationException>()
-                .WithMessage($"*was not found*{HelperLocator.EnvironmentVariable}*WithSandboxComputer*");
+                .WithMessage($"*was not found*{HelperLocator.EnvironmentVariable}*ComputerHarnessConfig.HelperPath*");
         }
         finally { System.Environment.SetEnvironmentVariable(HelperLocator.EnvironmentVariable, before); }
     }

@@ -1,7 +1,7 @@
 namespace HPD.Agent.ToolHarness.Computer;
 
 /// <summary>What a native read established.</summary>
-public enum EvidenceKind
+internal enum EvidenceKind
 {
     /// <summary>The read failed, timed out, cannot be trusted or was never made (the default). Not an answer; never treat it as false.</summary>
     Unknown,
@@ -17,7 +17,7 @@ public enum EvidenceKind
 /// The result of one native read. Every read in the computer harness returns this
 /// instead of a bare value, so "could not tell" never turns into "no".
 /// </summary>
-public readonly record struct Evidence<T>
+internal readonly record struct Evidence<T>
 {
     private Evidence(EvidenceKind kind, T? value, string? reason)
     {
@@ -61,7 +61,7 @@ public readonly record struct Evidence<T>
 }
 
 /// <summary>Helpers for boolean evidence.</summary>
-public static class Evidence
+internal static class Evidence
 {
     public static Evidence<bool> True { get; } = Evidence<bool>.Known(true);
     public static Evidence<bool> False { get; } = Evidence<bool>.Known(false);
