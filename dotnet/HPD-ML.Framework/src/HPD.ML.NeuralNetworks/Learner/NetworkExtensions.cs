@@ -27,7 +27,8 @@ public static class NetworkExtensions
         /// <param name="classes">If the label is one of several classes, numbered from 0: how many there are. Without it, an int is an amount,
         /// also if it is only ever 0 or 1. For yes/no, use a bool.</param>
         /// <param name="options">How it is trained.</param>
-        /// <param name="train">Your own training loop, in place of the ordinary one. It gets everything unscaled.</param>
+        /// <param name="train">Your own training loop, in place of the ordinary one. It gets everything unscaled, and asks for its epochs with
+        /// <c>data.Epochs</c>.</param>
         /// <param name="features">The columns that the network reads. "Features" if left out.</param>
         public static ILearner NeuralNetwork<T>(
             string label,

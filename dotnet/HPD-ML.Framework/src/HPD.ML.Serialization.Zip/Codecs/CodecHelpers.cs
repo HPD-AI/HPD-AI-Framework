@@ -8,23 +8,23 @@ using HPD.ML.Abstractions;
 internal static class CodecHelpers
 {
     private sealed class DelegateCodec<T>(
-        string typeId, Action<T, ModelWriter> write, Func<ModelReader, T> read) : IModelCodec<T> where T : class
+        string typeId, int version, Action<T, ModelWriter> write, Func<ModelReader, T> read) : IModelCodec<T> where T : class
     {
         public string TypeId => typeId;
-        public int Version => 1;
+        public int Version => version;
         public void Write(T value, ModelWriter writer) => write(value, writer);
         public T Read(ModelReader reader) => read(reader);
     }
 
     public static void Transform<T>(
-        this ZipSerializer serializer, string typeId, Action<T, ModelWriter> write, Func<ModelReader, T> read)
+        this ZipSerializer serializer, string typeId, Action<T, ModelWriter> write, Func<ModelReader, T> read, int version = 1)
         where T : class, ITransform
-        => serializer.RegisterTransformCodec(new DelegateCodec<T>(typeId, write, read));
+        => serializer.RegisterTransformCodec(new DelegateCodec<T>(typeId, version, write, read));
 
     public static void Parameters<T>(
-        this ZipSerializer serializer, string typeId, Action<T, ModelWriter> write, Func<ModelReader, T> read)
+        this ZipSerializer serializer, string typeId, Action<T, ModelWriter> write, Func<ModelReader, T> read, int version = 1)
         where T : class, ILearnedParameters
-        => serializer.RegisterParameterCodec(new DelegateCodec<T>(typeId, write, read));
+        => serializer.RegisterParameterCodec(new DelegateCodec<T>(typeId, version, write, read));
 
     // Enums are stored as their numeric value, so those values are part of the file format.
     public static T ReadEnum<T>(this ModelReader reader) where T : struct, Enum

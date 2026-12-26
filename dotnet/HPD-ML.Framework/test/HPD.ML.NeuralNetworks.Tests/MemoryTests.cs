@@ -63,9 +63,9 @@ public class MemoryTests
 
             var known = inputs.Zip(numbers).ToDictionary(p => p.First, p => p.Second);
             foreach (var tensor in new Graph(inputs, outputs).Steps.Where(t => !known.ContainsKey(t)))
-                known[tensor] = Engine.Current.Compile(new([.. tensor.Inputs.Distinct()], [tensor])).Run([.. tensor.Inputs.Distinct().Select(x => known[x])])[0];
+                known[tensor] = Engine.Current.Prepared(new([.. tensor.Inputs.Distinct()], [tensor])).Run([.. tensor.Inputs.Distinct().Select(x => known[x])])[0];
 
-            var program = Engine.Current.Compile(new(inputs, outputs));
+            var program = Engine.Current.Prepared(new(inputs, outputs));
             for (int run = 0; run < 2; run++)
                 Assert.Equal(outputs.Select(o => known[o]), program.Run(numbers));
             Assert.Equal(before, numbers);
@@ -181,8 +181,9 @@ public class MemoryTests
                 adam.Update(Gradients.Of(Losses.Amount(net.Forward(x[0]), x[1])));
                 return [];
             });
-            foreach (var part in table.Batches(10))
-                step.Run((batch = part)["Features"], part.Target);
+            foreach (var epoch in table.Epochs(1))
+                foreach (var part in epoch.Batches(10))
+                    step.Run((batch = part)["Features"], part.Target);
         });
         var data = Made.Amounts(30, 1);
         var model = learner.Fit(data);
@@ -197,7 +198,7 @@ public class MemoryTests
     public void BatchesOfYourOwnLoop_CanBeCollected()
         => ILearner.NeuralNetwork("Amount", () => new ChurnNet(8), train: (net, table) =>
         {
-            var batches = table.Batches(10).ToArray();
+            var batches = table.Epochs(1).SelectMany(epoch => epoch.Batches(10).ToArray()).ToArray();
             Assert.Equal(3, batches.Select(b => b.Target.Data).Distinct().Count());
             Assert.Equal(3, batches.Select(b => b["Features"].Data).Distinct().Count());
             Assert.Equal(30, batches.SelectMany(b => b.Target.Data).Distinct().Count());
@@ -211,16 +212,17 @@ public class MemoryTests
         {
             var arrays = new HashSet<float[]>();
             var shapes = new HashSet<(int, int)>();
-            for (int epoch = 0; epoch < 3; epoch++)
-                foreach (var batch in table.Batches(3, reuse: true))
+            foreach (var epoch in table.Epochs(3))
+                foreach (var batch in epoch.Batches(3, reuse: true))
                 {
                     arrays.Add(batch["Words"].Data);
                     shapes.Add((batch.Rows, batch["Words"].Shape[1]));
                 }
             Assert.InRange(shapes.Count, 2, 10);
             Assert.Equal(shapes.Count, arrays.Count);
-            foreach (var batch in table.Batches(3))
-                new Step(x => [net.Forward(x[0])]).Run(batch["Words"]);
+            foreach (var epoch in table.Epochs(1))
+                foreach (var batch in epoch.Batches(3))
+                    new Step(x => [net.Forward(x[0])]).Run(batch["Words"]);
         }).Fit(Made.Reviews(40, 1));
 
     /// <summary>A step that was recorded for many shapes would otherwise hold the weights of long ago for each of them.</summary>

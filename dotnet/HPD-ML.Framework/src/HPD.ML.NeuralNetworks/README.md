@@ -95,12 +95,141 @@ An `int` without `classes` is an amount, also if it is only ever 0 or 1. Use a `
 ### Settings of the training
 
 ```csharp
-var options = new NetworkOptions { Epochs = 100, LearningRate = 0.005f, Seed = 1 };
+var options = new NetworkOptions { Epochs = 100, Rate = 0.005f, Seed = 1 };
 var priced = ILearner.NeuralNetwork("Price", () => new ChurnNet(), options: options);
 ```
 
-An *epoch* goes through all rows once. The *learning rate* is the size of the steps: too large and training breaks down, too small and
-it takes long. The same `Seed` and data give the same model.
+An *epoch* goes through all rows once. The *rate* (learning rate) is the size of the steps: too large and training breaks down, too
+small and it takes long. The same `Seed` and data give the same model.
+
+### The recipe
+
+Larger networks usually train better with a rate that grows at first and falls later, with a little *weight decay*, and with a
+limit on how much one update may change:
+
+```csharp
+var recipe = new NetworkOptions
+{
+    Optimizer = () => new Adam(Rate.Cosine(3e-3f, warmupSteps: 500), decay: 0.1f),
+    ClipTotal = 1f,   // the size of all gradients together
+    BatchParts = 4    // one update from 4 batches, for a batch that does not fit in memory
+};
+```
+
+- A **rate** is a number, or `Rate.Constant`, `Rate.Cosine` or `Rate.Linear`, each with `warmupSteps`. Without a schedule, set
+  `Rate = Rate.Cosine(0.01f)` and leave `Optimizer` out. A step is one update. In warmup, step t of w has the rate peak × t / w.
+  After it, with p = (t − w) / (n − w) for n steps in all, cosine gives peak × (1 + cos πp) / 2 and linear gives peak × (1 − p).
+  The last step and all after it have the rate 0. The ordinary loop knows n. It counts all `Epochs`, also those that early stopping
+  leaves out.
+- **`decay`** pulls weights towards 0 apart from the gradient (AdamW): each step also takes away rate × decay × weight. It works
+  on weights with two or more dimensions that started with random numbers, so not on biases and normalizations.
+- **`ClipTotal`**: if the square root of the sum of all squared gradients is above it, all gradients are made smaller by one
+  factor. `Gradients.Clip` cuts each number on its own, and stays.
+- **`BatchParts`**: the gradients of so many batches are added up, weighted by their rows, and used once. `BatchSize = 8` with
+  `BatchParts = 4` gives the weights of `BatchSize = 32`, within rounding (below 0.00001 in our tests), also with a short last
+  batch. **Not so** with layers that see a batch as a whole: `BatchNorm` uses the average and spread of each part (and updates
+  its running averages once per part), and `Dropout` drops other numbers than it would in one large batch. A `Loss` of your own
+  must be an average over the rows. An epoch ends its last update, however few batches that has.
+
+### Large tables
+
+An `Embedding` has a row for every word, and an ordinary update changes all of them, also those that the batch did not look up.
+With a large vocabulary, that is most of the time of a step. An optimizer can change the used rows only:
+
+```csharp
+var large = new NetworkOptions { Optimizer = () => new Adam(0.01f) { OnlyUsedRows = true } };
+```
+
+A step then costs about the same with a million rows as with twenty thousand. **The results are not the same**, so it is off
+unless you say so.
+
+- It works on every weight that the loss reads only by looking rows up, with `Embedding` or `Take`. A weight that is also
+  read as a whole, such as a table that the last layer multiplies with again, is changed as a whole.
+- A row is **used** when the batch looks it up, even if its gradient is 0. A text filled up with the word 0 uses row 0.
+- A row that is **not used is left exactly as it is**, and so is what `Adam` remembers about it. It does not move on in its
+  earlier direction, its remembered sizes do not fade, and it gets no weight decay. So a rare word is decayed less often than
+  a common one. `Adam` counts updates for the whole table, not for each row.
+- `ClipTotal`, `BatchParts` and checkpoints work with it. With `BatchParts`, the used rows of the batches are kept until the
+  update, and the rows of any of them change.
+- An optimizer of your own gets the used rows alone as its `weight`, `gradient` and `memory`. A row can be there more than
+  once, so it must treat each row by itself. The same holds for `Gradients.Each`.
+- What still grows with the table: its memory, a checkpoint, saving, and keeping the best weights after an epoch.
+
+### Muon
+
+`Muon` moves a matrix of weights along its gradient with every direction in it given about the same size (Keller Jordan's method).
+In our two tests it reached a lower held-out loss than `Adam` with weight decay, at the same number of steps:
+
+```csharp
+var withMuon = new NetworkOptions
+{
+    Optimizer = () => new Muon(Rate.Cosine(0.02f, warmupSteps: 100), decay: 0.1f,
+        others: new Adam(Rate.Cosine(3e-3f, warmupSteps: 100), decay: 0.1f))
+};
+```
+
+| Held-out loss, 5 seeds (mean ± standard deviation) | Adam | Muon |
+|---|---|---|
+| Characters of a 1 MB text, a transformer of 2 layers, 2,000 steps | 1.802 ± 0.019 | 1.713 ± 0.007 |
+| The forest cover table (Covertype), 3 layers of 256, 5,000 steps | 0.319 ± 0.001 | 0.278 ± 0.002 |
+
+- It works on the matrices of layers and on the filters of convolutions. Biases, normalizations and the tables of `Embedding`
+  go to the `Adam` given as `others`.
+- Its rate is about how far a matrix moves in one step, whatever the size of its gradient. So it is chosen apart from Adam's.
+  Try 0.01 to 0.03.
+- **A step costs more.** It multiplies matrices more than ten times for each weight. For the table above, with batches of 128
+  rows, a step took about 2.4 times as long as one of Adam on one CPU thread. Adam given four times the steps reached 0.287 there, still above Muon.
+  For the text model a step took about 1.3 times as long.
+- With `OnlyUsedRows`, set on `Muon` itself, the tables that `others` works on change in their used rows. A matrix that `Muon`
+  works on is always changed as a whole.
+- Not measured: filters of convolutions, other networks, other data, longer runs.
+
+### Watching a run
+
+`Progress` tells, at the end of each epoch, `Loss` and `ValidationLoss`. Every `ReportEverySteps` updates (100) it also tells, with
+`Step` set, `StepLoss`, `GradientSize` (of all gradients together, before clipping), `Rate` and `RowsPerSecond`. `LossSpike` says
+that a loss was far above the recent ones; nothing else happens then.
+
+**A step whose gradients are not finite is not applied.** Weights, running averages and what the optimizer remembers stay as they
+were, so the schedule does not move either. It is reported as `SkippedStep`, with how many there have been, and its loss is left
+out of `Loss`. After 10 in a row the fit stops and says so. With `BatchParts`, a bad batch drops the whole update that it is part
+of (the running averages of good batches in it stay).
+
+### Stopping and going on
+
+A long training can be stopped: the computer restarts, or you press Ctrl+C. Name a folder, and the run is saved as it goes:
+
+```csharp
+var saved = new NetworkOptions { Epochs = 200, Seed = 1, Checkpoints = new("runs/churn") { EveryMinutes = 5 } };
+var resumable = ILearner.NeuralNetwork("Left", () => new ChurnNet(), options: saved).Fit(train);
+```
+
+Run the same program again and it goes on from the last checkpoint. It ends with the same weights, to the last bit, as a run
+that was never stopped, on the same machine. A finished run gives its model again without training. To train again, delete the
+folder or name another one. Each run needs a folder of its own.
+
+- A checkpoint is from one run. Another network, other settings, columns, batch size, `BatchParts`, `ClipTotal`, rate, optimizer,
+  seed, `from:` model, training rows or validation rows are an error that says what changed. With a rate that falls, more `Epochs`
+  are another run too, because every step would have had another rate. Without a `Seed`, the run goes on with the one it
+  started with.
+- You may ask for more `Epochs`, and it trains the further ones. A run that stopped early stays stopped. Fewer epochs than were
+  already trained are an error.
+- **Not checked:** the code of your network (beyond the names and sizes of its weights), the code of your own loop, and the
+  settings of an optimizer of your own.
+- Photos are read once more at the start, to recognize them.
+- A checkpoint is written beside the old one and renamed into place, and the one before it is kept. A damaged checkpoint gives
+  way to the one before.
+- The progress events carry `Checkpoint`: the model that the run would give if it stopped there. It is the network alone,
+  without the steps before it in a pipeline. After a restart, earlier epochs are not reported again.
+
+With a loop of your own, checkpoints are written between epochs only. What a checkpoint holds is the network, what optimizers
+keep in their `memory`, and the best weights. So:
+
+- Loop with `foreach (var epoch in data.Epochs(n))`, once, and change weights only inside it.
+- Train only the network you were given. A second network would not be saved, so it is refused.
+- Give each weight one optimizer.
+- A variable that your loop carries from one epoch to the next is not saved, and nothing notices. Compute it from
+  `epoch.Number`. A rate that changes is a `Rate`: the optimizer's memory holds where it is.
 
 ### Several columns
 
@@ -257,13 +386,36 @@ var own = ILearner.NeuralNetwork("Left", () => new ChurnNet(), train: (net, tabl
         adam.Update(Gradients.Of(loss));
         return [loss];
     });
-    for (int epoch = 0; epoch < 50; epoch++)
-        foreach (var batch in table.Batches(32))
+    foreach (var epoch in table.Epochs(50))
+        foreach (var batch in epoch.Batches(32))
             learn.Run(batch["Features"], batch.Target);
 });
 ```
 
-Your own loop gets everything as it is: amounts are not scaled for it.
+`Rate`, `ClipTotal` and `BatchParts` of the options belong to the ordinary loop. In yours:
+
+```csharp
+var scored = new ChurnNet();
+var falling = new Adam(Rate.Cosine(0.01f, warmupSteps: 100, steps: 2000), decay: 0.1f);   // you give the number of steps
+var learnInParts = new Step(x =>
+{
+    var loss = Losses.YesNo(x[0] | scored, x[1]);
+    // Added up until x[2] is 1, and then used once. rows makes a short batch count for less.
+    falling.Update(Gradients.Of(loss), clipTotal: 1, apply: x[2], rows: x[1].Shape[0]);
+    return [loss];
+});
+// ... learnInParts.Run(batch["Features"], batch.Target, i % 4 == 3 ? 1f : 0f);
+```
+
+Steps that are not applied are left out here too, `learnInParts.Skipped` counts them, and after 10 updates in a row `Run` throws. Inside
+a fit the progress events come as for the ordinary loop. Added up gradients are part of the optimizer's memory, so a checkpoint
+holds them. The loss of the events is the one that `Gradients.Of` was given.
+
+Your own loop gets everything as it is: amounts are not scaled for it. `epoch.Report` tells followers of the progress the
+loss, and `epoch.KeepBest` remembers the best weights and says when to stop.
+
+Random numbers, such as those of `Dropout`, are computed from the seed and from how often the step has run (inside
+`data.Epochs`, from the epoch and how often it has run in it), so a run can be repeated.
 
 A `Step` starts new weights from the seed 0, unless you give it another: `new Step(..., seed: 7)`. So two equal networks start equal. If
 you train several networks to combine their answers, give each step its own seed.
@@ -285,6 +437,13 @@ set later and that the network computes with (`HPDNN011`). It cannot see everyth
 another object, or a base class from another project changes its own fields, the loaded model does not have that change. Keep numbers
 that change in a `State`.
 
+A `State` changes only in training. What a layer keeps of what it has read while predicting, such as the text so far, belongs
+in a `Cache`: each `Step` has its own, it starts at 0 (inside a fit, at every run), `step.ClearCaches()` empties it, and it is not saved. `Cache.Write`
+puts new values into a part of it, at the cost of what is written.
+
+With a loop of your own, save the network with `network.Save(path)`. A file that is there is replaced only when the new one is
+complete.
+
 ## Messages while building
 
 | | What is wrong | What to do |
@@ -300,6 +459,7 @@ that change in a `State`.
 | `HPDNN009` | A layer is created while the network computes, so its weights would be lost | Create it in a field |
 | `HPDNN010` | `Mean(x)` could be your layer `mean` or the function | Write `mean.Forward(x)` or `Tensor.Mean(x)` |
 | `HPDNN011` | The network computes with a value that can be set after it is created. A loaded model would not have it | Make it `readonly`, and let a setting after the class name decide |
+| `HPDNN012` | Two engine packages are referenced, `-Pjrt` and `-Mlx` | Remove one of them |
 
 Some layers only show up while the program runs. For a list of layers in a field of type `object`, training in a pipeline and `network.Save`
 stop with an error. For a layer inside an object of yours that you only know by its interface or base type, or one that a function has
@@ -322,6 +482,9 @@ An ordinary application on an x86 processor without FMA runs, but its matrix mul
 ## What it cannot do yet
 
 - **Use a graphics card.** It uses all cores of the processor, which is enough for tables and small photos, but not for large networks.
-- **Learn a very large vocabulary quickly.** Every training step goes through the whole table of an `Embedding`, also for words that are not
-  in the batch. A table with a million words costs that time and memory in each step. Keep the words that occur often.
+  The package [`HPD-ML-NeuralNetworks-Pjrt`](../HPD.ML.NeuralNetworks.Pjrt/README.md) is made for NVIDIA cards, but has not yet run on
+  one, so it is not a promise.
+- **Learn a very large vocabulary as if every row counted.** An ordinary training step goes through the whole table of an
+  `Embedding`, so a table with a million words costs that time and memory in each. [`OnlyUsedRows`](#large-tables) avoids it, with other
+  results.
 - **Start from an existing model** from another library.

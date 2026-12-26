@@ -1,6 +1,8 @@
 namespace HPD.ML.NeuralNetworks;
 
 using System.Runtime.ExceptionServices;
+using System.Runtime.InteropServices;
+using System.Security.Cryptography;
 using HPD.ML.Abstractions;
 using HPD.ML.Core;
 
@@ -57,6 +59,67 @@ internal sealed class RowTable
 
     /// <summary>The label of every row, in its own units.</summary>
     public IReadOnlyList<float[]> Targets => _targets;
+
+    /// <summary>
+    /// A hash of every number that a network learns from here, row by row. Late values are read for it.
+    /// </summary>
+    public string Hash(Action throwIfCancelled)
+    {
+        using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+        var block = new byte[1 << 16];
+        int used = 0;
+        int features = _signature.Features.Length;
+        var chunk = new float[Math.Min(_rows.Count, 256) * features][];
+        for (int start = 0; start < _rows.Count; start += 256)
+        {
+            throwIfCancelled();
+            int count = Math.Min(256, _rows.Count - start), first = start;
+            void Get(int i)
+            {
+                for (int f = 0; f < features; f++)
+                    chunk[i * features + f] = Numbers(first + i, f);
+            }
+            if (!_hasLate)
+                for (int i = 0; i < count; i++)
+                    Get(i);
+            else if (Cores.ForEach(count, Get) is { } failed)
+                ExceptionDispatchInfo.Throw(failed.Error);
+
+            for (int i = 0; i < count; i++)
+            {
+                for (int f = 0; f < features; f++)
+                    Add(chunk[i * features + f]);
+                Add(_targets[first + i]);
+            }
+        }
+        hash.AppendData(block, 0, used);
+        return $"{_rows.Count} rows, {Convert.ToHexString(hash.GetHashAndReset())}";
+
+        // With how many there are, so that lists of words of other lengths do not look the same. In blocks, because
+        // many small pieces cost much more.
+        void Add(float[] numbers)
+        {
+            int length = numbers.Length;
+            Append(MemoryMarshal.AsBytes(new ReadOnlySpan<int>(in length)));
+            Append(MemoryMarshal.AsBytes(numbers.AsSpan()));
+        }
+
+        void Append(ReadOnlySpan<byte> bytes)
+        {
+            if (used + bytes.Length > block.Length)
+            {
+                hash.AppendData(block, 0, used);
+                used = 0;
+            }
+            if (bytes.Length > block.Length)
+                hash.AppendData(bytes);
+            else
+            {
+                bytes.CopyTo(block.AsSpan(used));
+                used += bytes.Length;
+            }
+        }
+    }
 
     public static InvalidOperationException NoRows(string purpose)
         => new($"The {purpose} data has no rows. Check where it comes from, and whether a step before this one drops them.");

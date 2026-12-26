@@ -31,5 +31,8 @@ internal static class Errors
     public static readonly DiagnosticDescriptor NotKept = Error("HPDNN011",
         "'{0}' can get another value after the network is created. A loaded model would not have it, and would answer differently. Make it 'readonly' or remove its 'set' or 'init', and let a number, text or true/false after the class name decide, as in 'partial class {1}(int size) : Module'.");
 
+    public static readonly DiagnosticDescriptor TwoEngines = Error("HPDNN012",
+        "HPD-ML-NeuralNetworks-Pjrt and HPD-ML-NeuralNetworks-Mlx each bring an engine, and a program runs on one. Remove one of them.");
+
     private static DiagnosticDescriptor Error(string id, string text) => new(id, "This network cannot be built", text, "HPD.ML", DiagnosticSeverity.Error, true);
 }

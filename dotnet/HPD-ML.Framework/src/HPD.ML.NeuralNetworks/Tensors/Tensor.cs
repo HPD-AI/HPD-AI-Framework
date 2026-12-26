@@ -20,6 +20,9 @@ public sealed partial class Tensor
     public IReadOnlyList<int> Shape => Sizes;
 
     internal Op Op { get; }
+
+    /// <summary>The kind of its numbers.</summary>
+    internal ElementType Type { get; init; }
     internal int[] Sizes { get; }
     internal int Length { get; }
     internal Tensor[] Inputs { get; }
@@ -42,7 +45,7 @@ public sealed partial class Tensor
     internal IEnumerable<Tensor> Links => Custom is { } custom ? Inputs.Concat(custom.Of) : Inputs;
 
     internal Tensor With(Tensor[] inputs, (Tensor[], Func<Tensor, Tensor[]>)? custom)
-        => new(Op, Sizes, inputs, Args, Value) { Data = Data, Loop = Loop, Custom = custom };
+        => new(Op, Sizes, inputs, Args, Value) { Type = Type, Data = Data, Loop = Loop, Custom = custom };
 
     /// <summary>One fixed number.</summary>
     public static implicit operator Tensor(float value) => Fill(value);

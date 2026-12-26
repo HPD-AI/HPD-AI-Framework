@@ -6,7 +6,7 @@ public class OperationTests
     private static readonly Random Random = new(3);
 
     private static float[] Run(Tensor output, params (Tensor Leaf, float[] Numbers)[] inputs)
-        => Engine.Current.Compile(new([.. inputs.Select(i => i.Leaf)], [output])).Run([.. inputs.Select(i => i.Numbers)])[0];
+        => Engine.Current.Prepared(new([.. inputs.Select(i => i.Leaf)], [output])).Run([.. inputs.Select(i => i.Numbers)])[0];
 
     private static (Tensor Leaf, float[] Numbers) Leaf(params int[] sizes)
         => (new(Op.Input, sizes), Made.Numbers(Random, Tensor.Count(sizes)));
@@ -92,6 +92,19 @@ public class OperationTests
         Assert.Equal(
             Indexes(sizes).Select(i => i[axis] >= start && i[axis] < start + length ? numbers[At(sizes, i)] : 0),
             Run(Tensor.Pad(part, axis, start, sizes[axis] - start - length), (x, numbers)));
+    }
+
+    [Theory]
+    [InlineData(3)] // shorter than a vector
+    [InlineData(20)]
+    public void Pad_KeepsTheSignOfZero(int length)
+    {
+        var x = new Tensor(Op.Input, [2, length]);
+        float[] zeros = [.. Enumerable.Repeat(-0f, 2 * length)];
+        float[] padded = Run(Tensor.Pad(x, 1, 1, 0), (x, zeros));
+        Assert.Equal(
+            Enumerable.Range(0, padded.Length).Select(i => i % (length + 1) == 0 ? 0 : int.MinValue),
+            padded.Select(BitConverter.SingleToInt32Bits));
     }
 
     [Theory]
@@ -191,7 +204,7 @@ public class OperationTests
         var sum = x + 1f;
         var fixedNumbers = Tensor.Constant([5, 6], 2);
         var never = Tensor.While([x], _ => 0f, s => s, max: 3)[0];
-        var program = Engine.Current.Compile(new([x], [x, Tensor.Reshape(x, 2, 1), sum, Tensor.Reshape(sum, 1, 2), fixedNumbers, never]));
+        var program = Engine.Current.Prepared(new([x], [x, Tensor.Reshape(x, 2, 1), sum, Tensor.Reshape(sum, 1, 2), fixedNumbers, never]));
         float[] input = [1, 2];
 
         var first = program.Run([input]);

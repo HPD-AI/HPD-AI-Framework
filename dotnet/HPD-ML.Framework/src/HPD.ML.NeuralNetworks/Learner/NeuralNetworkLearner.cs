@@ -2,6 +2,8 @@ namespace HPD.ML.NeuralNetworks;
 
 using HPD.ML.Abstractions;
 using HPD.ML.Core;
+using System.Runtime.InteropServices;
+using System.Security.Cryptography;
 
 /// <summary>Trains a network. Created by <c>ILearner.NeuralNetwork(...)</c>, which documents it.</summary>
 internal sealed class NeuralNetworkLearner : ILearner, IRequiresColumns
@@ -86,7 +88,12 @@ internal sealed class NeuralNetworkLearner : ILearner, IRequiresColumns
             ? new RowTable(data, _label, signature, "validation", checkSize: false, ct.ThrowIfCancellationRequested)
             : null;
 
-        int seed = _options.Seed ?? input.Environment?.Seed ?? Random.Shared.Next();
+        // Opened before anything is trained, so that two fits never share it.
+        using var folder = _options.Checkpoints is { } wanted ? new CheckpointFolder(wanted.Folder) : null;
+        var checkpoint = folder?.Read();
+
+        // A run without a seed goes on with the one it started with.
+        int seed = _options.Seed ?? input.Environment?.Seed ?? CheckpointRun.SeedOf(checkpoint) ?? Random.Shared.Next();
         var random = new Random(seed);
         foreach (var stored in network.Numbers().Select(n => n.Stored).Where(s => s.Leaf is not null))
             stored.Initialize(random);
@@ -100,21 +107,96 @@ internal sealed class NeuralNetworkLearner : ILearner, IRequiresColumns
                 "unscaled. Continue it without 'train:', or fit without 'from:'.");
 
         var training = new TrainingData(
-            rows, validation, network, _options.EarlyStoppingRounds ?? UsualEarlyStoppingRounds, seed, _progress.OnNext, ct.ThrowIfCancellationRequested);
-        if (_train is not null)
-            _train(network, training);
-        else
-            Train(network, training, signature, seed, continued: input.InitialModel is not null);
-        ct.ThrowIfCancellationRequested();
+            rows, validation, network, _options.EarlyStoppingRounds ?? UsualEarlyStoppingRounds, seed, _progress.OnNext, ct.ThrowIfCancellationRequested,
+            _options.ReportEverySteps);
+        CheckpointRun? checkpoints = null;
+        var outer = TrainingData.Running;
+        try
+        {
+            if (folder is not null)
+            {
+                var run = Describe(network, signature, input.InitialModel is not null, rows, validation, ct);
+                checkpoints = new(folder, _options.Checkpoints!, run, seed, training, epoch => Saved(training, signature, epoch));
+                training.Attach(checkpoints);
+                if (checkpoint is not null)
+                    checkpoints.Load(checkpoint);
+            }
+
+            TrainingData.Running = training;
+            if (_train is not null)
+                _train(network, training);
+            else
+                Train(network, training, signature, seed, continued: input.InitialModel is not null && checkpoint is null);
+            ct.ThrowIfCancellationRequested();
+            training.Leave();
+            // Before the best weights come back, so that a run with more epochs can go on from here.
+            checkpoints?.Save();
+        }
+        finally
+        {
+            TrainingData.Running = outer;
+            training.Detach();
+        }
         training.RestoreBest();
 
         foreach (var (name, stored) in network.Numbers())
             if (stored.Data is { } numbers && !numbers.All(float.IsFinite))
                 throw new InvalidOperationException(
-                    $"Training broke down: '{name}' holds numbers that are not finite. Try a lower LearningRate, or Clip the gradients.");
+                    $"Training broke down: '{name}' holds numbers that are not finite. Try a lower Rate, or Clip the gradients.");
 
         var transform = new NetworkTransform(network, signature);
         return new Model(transform, transform.Parameters);
+    }
+
+    /// <summary>What a checkpoint must have been made with to be gone on from. The seed is checked apart.</summary>
+    private (string What, string Value)[] Describe(
+        Module network, Signature signature, bool continued, RowTable rows, RowTable? validation, CancellationToken ct)
+    {
+        List<(string, string)> run =
+        [
+            ("the network", network.GetType().FullName!),
+            ("the settings of the network", Convert.ToHexString(network.Options())),
+            ("its weights", string.Join(", ", network.Numbers().Select(n => $"{n.Name} {n.Stored.Leaf?.ToString() ?? "unused"}"))),
+            ("the features", string.Join(", ", signature.Features.Select(f => $"{f.Name} {(f.IsWords ? "words" : Tensor.Describe(f.Shape))}"))),
+            ("the label", $"{_label}: {signature.Answer}, {signature.Outputs}"),
+            ("the training loop", _train is null ? "the ordinary one" : "your own"),
+            ("EarlyStoppingRounds", $"{_options.EarlyStoppingRounds ?? UsualEarlyStoppingRounds}")
+        ];
+        // Your own loop decides these itself.
+        if (_train is null)
+        {
+            run.Add(("BatchSize", $"{_options.BatchSize}"));
+            run.Add(("BatchParts", $"{_options.BatchParts}"));
+            run.Add(("ClipTotal", _options.ClipTotal is { } limit ? FormattableString.Invariant($"{limit:R}") : "none"));
+            run.Add(("Rate", $"{_options.Rate}"));
+            // With the number of steps, if the rate falls over them: then more epochs are another run.
+            run.Add(("the Optimizer", CreateOptimizer(rows.Count).Description));
+        }
+        // The network has the numbers of that model now, and nothing has trained it yet.
+        run.Add(("the model given as 'from:'", continued ? Hash(network, signature) : "none"));
+        run.Add(("the training rows", rows.Hash(ct.ThrowIfCancellationRequested)));
+        run.Add(("the validation rows", validation?.Hash(ct.ThrowIfCancellationRequested) ?? "none"));
+        return [.. run];
+
+        static string Hash(Module network, Signature signature)
+        {
+            using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+            foreach (float[] numbers in network.Numbers().Select(n => n.Stored.Data).OfType<float[]>()
+                .Concat(signature.Scaling is { } scaling ? [scaling.Mean, scaling.Spread] : []))
+                hash.AppendData(MemoryMarshal.AsBytes(numbers.AsSpan()));
+            return Convert.ToHexString(hash.GetHashAndReset());
+        }
+    }
+
+    /// <summary>Tells of a checkpoint, with the model that the fit would end with if it stopped there.</summary>
+    private void Saved(TrainingData training, Signature signature, int epoch)
+    {
+        var copy = _create();
+        var numbers = copy.Numbers().ToDictionary(n => n.Name, n => n.Stored);
+        foreach (var (name, shape, data) in training.Result())
+            numbers[name].Load(name, shape, data);
+        var transform = new NetworkTransform(copy, signature);
+        _progress.OnNext(new ProgressEvent { Epoch = epoch, Step = training.Steps, Checkpoint = new Model(transform, transform.Parameters) });
     }
 
     private Signature SignatureOf(IDataHandle data)
@@ -132,54 +214,92 @@ internal sealed class NeuralNetworkLearner : ILearner, IRequiresColumns
     /// <summary>The ordinary loop. It uses nothing that your own loop could not.</summary>
     private void Train(Module network, TrainingData data, Signature signature, int seed, bool continued)
     {
-        var trainer = new Trainer(signature, CreateOptimizer());
+        var trainer = new Trainer(signature, CreateOptimizer(data.Rows), _options.ClipTotal);
+        bool inParts = _options.BatchParts > 1;
         var learn = new Step(
             x =>
             {
-                var loss = network.CallTrainStep(signature.Columns(x), trainer.TargetOf(x[^1]), trainer);
-                return Recording.Current!.ChangesWeights
-                    ? [loss]
-                    : throw new InvalidOperationException(
+                // With parts, the last input says whether this batch is the last of its update.
+                var columns = inParts ? x[..^1] : x;
+                var target = columns[^1];
+                trainer.Part = (inParts ? x[^1] : null, target.Sizes[0]);
+                trainer.Updated = false;
+                var loss = network.CallTrainStep(signature.Columns(columns), trainer.TargetOf(target), trainer);
+                if (!Recording.Current!.ChangesWeights)
+                    throw new InvalidOperationException(
                         $"The TrainStep of {network.GetType().Name} changes no weight. Call trainer.Update(Gradients.Of(loss)) in it.");
+                if (!trainer.Updated && (inParts || _options.ClipTotal is not null))
+                    throw new InvalidOperationException(
+                        $"BatchParts and ClipTotal work through trainer.Update, which the TrainStep of {network.GetType().Name} does " +
+                        "not call. Call it, or leave them out.");
+                return [loss];
             },
             seed: seed);
+        Values addUp = 0f, use = 1f;
         var check = new Step(
             x => [trainer.LossOf(network, network.Forward(signature.Columns(x)), trainer.TargetOf(x[^1]))], training: false, seed: seed);
 
         // The average over the rows: a smaller last batch counts for less.
-        double Run(Step step, IEnumerable<Batch> batches)
+        (double Loss, int Rows) Run(Step step, IEnumerable<Batch> batches, (int Batches, double Sum, int Rows) done = default)
         {
-            double sum = 0;
-            int rows = 0;
+            var (count, sum, rows) = done;
             foreach (var batch in batches)
             {
-                sum += (double)step.Run([.. _features.Select(f => batch[f]), batch.Target])[0] * batch.Rows;
-                rows += batch.Rows;
+                Values[] inputs = [.. _features.Select(f => batch[f]), batch.Target];
+                if (step == learn && inParts)
+                {
+                    bool last = (count + 1) % _options.BatchParts == 0 || count + 1 == BatchesOf(data.Rows);
+                    inputs = [.. inputs, last ? use : addUp];
+                }
+                double loss = step.Run(inputs)[0];
+                // The loss of a batch that was left out says nothing about the network.
+                if (!step.LastNotFinite)
+                {
+                    sum += loss * batch.Rows;
+                    rows += batch.Rows;
+                }
+                if (step == learn)
+                {
+                    data.Done = (++count, sum, rows);
+                    data.SaveIfDue();
+                }
             }
-            return sum / rows;
+            return (sum / rows, rows);
         }
 
         // The model that training goes on from may stay the best one.
         if (continued && data.HasValidation && _options.EarlyStoppingRounds != 0)
-            data.KeepBest(Run(check, data.Validation(_options.BatchSize, reuse: true)));
+            data.KeepBest(Run(check, data.Validation(_options.BatchSize, reuse: true)).Loss);
 
-        for (int epoch = 0; epoch < _options.Epochs; epoch++)
+        if (data.Checkpointing)
+            data.CheckEpochs(_options.Epochs);
+        for (int number = data.NextEpoch; number < _options.Epochs && !data.Stopped; number++)
         {
-            double loss = Run(learn, data.Batches(_options.BatchSize, reuse: true));
-            if (!double.IsFinite(loss))
+            var epoch = data.Begin(number);
+            var done = data.Done;
+            learn.Resume(data, done.Batches);
+            var (loss, counted) = Run(learn, epoch.Batches(_options.BatchSize, reuse: true, skip: done.Batches), done);
+            // With every batch left out there is no loss to judge: after 10 updates like that, the run stops.
+            if (counted > 0 && !double.IsFinite(loss))
                 throw new InvalidOperationException(
-                    $"Training broke down in epoch {epoch + 1}: the loss is no longer a number. Try a lower LearningRate.");
+                    $"Training broke down in epoch {number + 1}: the loss is no longer a number. Try a lower Rate.");
 
-            double? validationLoss = data.HasValidation ? Run(check, data.Validation(_options.BatchSize, reuse: true)) : null;
-            data.Report(epoch, loss, validationLoss);
-            if (validationLoss is { } measured && data.KeepBest(measured))
-                break;
+            double? validationLoss = data.HasValidation ? Run(check, data.Validation(_options.BatchSize, reuse: true)).Loss : null;
+            epoch.Report(loss, validationLoss);
+            data.End(stop: validationLoss is { } measured && epoch.KeepBest(measured));
+            data.SaveIfDue();
         }
     }
 
-    private Optimizer CreateOptimizer()
-        => _options.Optimizer is not { } create
-            ? new Adam(_options.LearningRate)
+    private int BatchesOf(int rows) => (int)(((long)rows + _options.BatchSize - 1) / _options.BatchSize);
+
+    private Optimizer CreateOptimizer(int rows)
+    {
+        var optimizer = _options.Optimizer is not { } create
+            ? new Adam(_options.Rate)
             : create() ?? throw new InvalidOperationException(
                 "The Optimizer function in the options gave null. Write () => new MyOptimizer(), or leave it out for Adam.");
+        optimizer.Plan((long)_options.Epochs * ((BatchesOf(rows) + _options.BatchParts - 1) / _options.BatchParts));
+        return optimizer;
+    }
 }

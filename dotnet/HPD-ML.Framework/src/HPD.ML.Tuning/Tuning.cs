@@ -14,7 +14,8 @@ public static class Tuning
 
     /// <summary>
     /// Tries many settings and returns the best, trained on all rows. Every try is measured by cross-validation on the
-    /// same folds, one try at a time. The first try uses what is given as the start of each setting, the next ones are
+    /// same folds, one try at a time. They are split as <see cref="TuningOptions.SplitBy"/> says, and otherwise at
+    /// random, or by the groups of the learner if it has some. The first try uses what is given as the start of each setting, the next ones are
     /// random, and from the eleventh on they stay near those that did well. A try that is worse than the best one on
     /// each of its first two folds is stopped there.
     /// </summary>
@@ -50,7 +51,10 @@ public static class Tuning
             nameof(options));
 
         var rows = Materializer.Read(data, ct.ThrowIfCancellationRequested);
-        var folds = rows.Folds(options.Folds, options.Seed);
+        // Made for the first learner, as only it says which rows belong together. All tries have the same ones.
+        int foldSeed = options.Seed ?? Random.Shared.Next();
+        IReadOnlyList<(IDataHandle Train, IDataHandle Test)>? folds = null;
+        IReadOnlyList<string> foldGroups = [];
         var environment = options.Seed is { } seed ? new DefaultExecutionEnvironment(seed: seed) : null;
         var proposer = new TrialProposer(options.Seed);
         int most = options.MaxTrials ?? (options.TimeLimit is null ? UsualTrials : int.MaxValue);
@@ -65,9 +69,26 @@ public static class Tuning
         {
             if (Next(proposer, build, tries.Count + 1) is not { } attempt)
                 break; // every combination was tried
+            if (attempt.Learner is { } learner)
+            {
+                var groups = (learner as IHasGroups)?.GroupColumns ?? [];
+                if (folds is null)
+                {
+                    folds = rows.FoldsFor(learner, options.Folds, options.SplitBy, foldSeed);
+                    foldGroups = groups;
+                }
+                else if (groups.Except(foldGroups).Any())
+                {
+                    if (options.SplitBy is null)
+                        throw new InvalidOperationException(
+                            $"A later try has a learner that groups its rows by {string.Join(", ", groups)}, but the folds were " +
+                            "made for the first one, which does not. Set TuningOptions.SplitBy to SplitBy.Group of that column.");
+                    rows.FoldsFor(learner, options.Folds, options.SplitBy, foldSeed); // only to check the groups
+                }
+            }
             try
             {
-                Measure(attempt, folds, metrics, metricName, goal, best, environment, limit.Token);
+                Measure(attempt, folds!, metrics, metricName, goal, best, environment, limit.Token);
             }
             catch (OperationCanceledException) when (limit.IsCancellationRequested)
             {

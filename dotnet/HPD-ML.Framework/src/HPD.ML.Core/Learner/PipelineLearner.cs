@@ -6,7 +6,7 @@ using HPD.ML.Abstractions;
 /// Fits an ordered list of learners and transforms as one learner. Created by <c>|</c>.
 /// <see cref="PipelineExtensions"/> documents the rules.
 /// </summary>
-internal sealed class PipelineLearner : ILearner
+internal sealed class PipelineLearner : ILearner, IHasGroups
 {
     private readonly object[] _steps; // each an ILearner or an ITransform, at least one a learner, none a pipeline
     private readonly int _lastLearner;
@@ -36,6 +36,28 @@ internal sealed class PipelineLearner : ILearner
     }
 
     public IObservable<ProgressEvent> Progress => _progress;
+
+    /// <summary>
+    /// The groups of every learner, by the names their columns have in the data that goes into the pipeline, which
+    /// is the data that is split.
+    /// </summary>
+    public IReadOnlyList<string> GroupColumns
+        => [.. _steps.SelectMany((step, i) => step is IHasGroups learner
+            ? learner.GroupColumns.Select(column => NameInInput(column, i))
+            : []).Distinct()];
+
+    /// <summary>Follows a column of a step back through the renames and copies before it.</summary>
+    private string NameInInput(string column, int step)
+    {
+        for (int i = step - 1; i >= 0; i--)
+            column = _steps[i] switch
+            {
+                ColumnRenameTransform rename => rename.Renames.FirstOrDefault(r => r.Value == column).Key ?? column,
+                ColumnCopyTransform copy when copy.DestinationName == column => copy.SourceName,
+                _ => column
+            };
+        return column;
+    }
 
     public ISchema GetOutputSchema(ISchema inputSchema) => CheckSteps(inputSchema, "input data");
 

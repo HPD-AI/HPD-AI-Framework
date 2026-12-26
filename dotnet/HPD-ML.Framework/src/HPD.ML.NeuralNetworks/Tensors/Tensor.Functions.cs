@@ -32,6 +32,8 @@ public sealed partial class Tensor
     public static Tensor Log(Tensor x) => Each(Op.Log, x);
     /// <summary>The square root of each number, which must not be below 0. Its slope at 0 is infinite.</summary>
     public static Tensor Sqrt(Tensor x) => Each(Op.Sqrt, x);
+    /// <summary>The cosine of each number, for the schedules of <see cref="Rate"/>.</summary>
+    internal static Tensor Cos(Tensor x) => Each(Op.Cos, x);
     /// <summary>Squeezes each number to between 0 and 1. 0 becomes 0.5.</summary>
     public static Tensor Sigmoid(Tensor x) => Each(Op.Sigmoid, x);
     /// <summary>Squeezes each number to between -1 and 1. 0 stays 0.</summary>
@@ -48,6 +50,25 @@ public sealed partial class Tensor
     }
 
     private static Tensor Named(string function, Tensor x) => new(x.Op, x.Sizes, x.Inputs, x.Args, x.Value) { Custom = x.Custom, Function = function };
+
+    /// <summary>
+    /// The nearest whole number of each, and of two as near, the even one. NaN stays NaN. No gradient goes through it,
+    /// because it hardly ever changes: give it one of your own with <see cref="WithGradient"/>.
+    /// </summary>
+    public static Tensor RoundToWhole(Tensor x) => Each(Op.Round, x);
+
+    // The most numbers of a row whose sum of products of bytes and -1, 0 or 1 is still exact as a float.
+    internal const int MostByteInner = 1 << 17;
+
+    /// <summary>See <see cref="Op.ByteMatMul"/>.</summary>
+    internal static Tensor ByteMatMul(Tensor rows, Tensor matrix)
+    {
+        if (rows.Sizes.Length != 2 || matrix.Sizes.Length != 2 || rows.Sizes[1] != matrix.Sizes[0])
+            throw new ArgumentException($"Cannot multiply {rows} by {matrix}.");
+        if (rows.Sizes[1] > MostByteInner)
+            throw new ArgumentException($"A row of {rows} is too long for ternary weights: at most {MostByteInner} numbers.");
+        return new(Op.ByteMatMul, [rows.Sizes[0], matrix.Sizes[1]], [rows, matrix]);
+    }
 
     /// <summary>Cuts everything to between -limit and limit. NaN stays NaN.</summary>
     public static Tensor Clamp(Tensor x, float limit)
@@ -291,6 +312,19 @@ public sealed partial class Tensor
         }
 
         return Unpack(Loop.Run(Pack(start, 0f), max, Going, Round));
+    }
+
+    /// <summary>The target with a slice along one axis replaced by these values, from a position on. See <see cref="Cache.Write"/>.</summary>
+    internal static Tensor Put(Tensor target, Tensor values, int axis, Tensor at)
+    {
+        axis = Axis(target, axis);
+        if (at.Length != 1)
+            throw new ArgumentException($"The position is one number, not {at}.");
+        if (values.Sizes.Length != target.Sizes.Length
+            || Enumerable.Range(0, target.Sizes.Length).Any(d => d == axis ? values.Sizes[d] > target.Sizes[d] : values.Sizes[d] != target.Sizes[d]))
+            throw new ArgumentException(
+                $"{values} cannot be written into {target} along axis {axis}. All other sizes must be the same, and that one not larger.");
+        return new(Op.Put, target.Sizes, [target, values, at], [axis]);
     }
 
     /// <summary>The numbers of value, but with your own gradient for x.</summary>

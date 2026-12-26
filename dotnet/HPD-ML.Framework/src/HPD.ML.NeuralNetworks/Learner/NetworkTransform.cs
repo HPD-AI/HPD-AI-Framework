@@ -7,18 +7,44 @@ using HPD.ML.Core;
 /// <summary>Predicts with a trained network, many rows at a time. Several threads may use it at once.</summary>
 internal sealed class NetworkTransform : ITransform, IRequiresColumns
 {
-    private readonly ConcurrentDictionary<string, Lazy<ICompiled>> _compiled = new();
-    private readonly (Tensor Leaf, float[] Data)[] _weights;
+    private readonly ConcurrentDictionary<string, Lazy<IPrepared>> _compiled = new();
+    private readonly Tensor[] _leaves;
+    private readonly Weights _weights = new(); // frozen, and what kernels prepared of them
 
-    /// <summary>Takes the numbers the network has now. Training it further does not change this transform.</summary>
+    /// <summary>
+    /// Takes the numbers the network has now. Training it further does not change this transform. Its ternary weights
+    /// are taken over: they are packed, and the network keeps no floats of them, so that it only predicts from here on.
+    /// </summary>
     public NetworkTransform(Module network, Signature signature, NetworkParameters? parameters = null)
     {
         Network = network;
         Signature = signature;
-        Numbers = [.. network.Numbers().Select(n => (n.Name, n.Stored.Leaf, n.Stored.Keep()))];
+        var numbers = network.Numbers();
+        // Each once, also one that two layers share.
+        var taken = new Dictionary<Stored, IReadOnlyList<float>?>();
+        foreach (var (name, stored) in numbers)
+        {
+            if (taken.ContainsKey(stored))
+                continue;
+            // What a saved model holds of a ternary weight comes packed already, and is taken as it is.
+            if (parameters is not null && parameters.Weights.TryGetValue(name, out var saved) && saved is TernaryNumbers packed)
+                taken[stored] = packed;
+            else if (stored is Weight { Format: WeightFormat.Ternary } && stored.Data is { } hidden)
+                taken[stored] = new TernaryNumbers(Ternary.Pack(hidden, stored.Leaf!.Sizes[0]), hidden.Length);
+            else
+                taken[stored] = stored.Keep() is { } data ? Array.AsReadOnly(data) : null;
+            if (taken[stored] is TernaryNumbers ternary)
+            {
+                stored.Freeze(ElementType.Ternary);
+                _weights.Add(stored.Leaf!, ternary.Weight);
+            }
+            else if (stored.Keep() is { } data)
+                _weights.Add(stored.Leaf!, data);
+        }
+        Numbers = [.. numbers.Select(n => (n.Name, n.Stored.Leaf, taken[n.Stored]))];
         Parameters = parameters ?? new(
-            Numbers.Where(n => n.Data is not null).ToDictionary(n => n.Name, IReadOnlyList<float> (n) => Array.AsReadOnly(n.Data!)).AsReadOnly());
-        _weights = [.. Numbers.Where(n => n is { Leaf: not null, Data: not null }).Select(n => (n.Leaf!, n.Data!))];
+            Numbers.Where(n => n.Values is not null).ToDictionary(n => n.Name, n => n.Values!).AsReadOnly());
+        _leaves = [.. Numbers.Where(n => n.Values is not null).Select(n => n.Leaf!).Distinct()];
     }
 
     public Module Network { get; }
@@ -26,7 +52,7 @@ internal sealed class NetworkTransform : ITransform, IRequiresColumns
     public NetworkParameters Parameters { get; }
 
     /// <summary>Every weight and state. One that never got a shape or numbers, because nothing uses it, has null.</summary>
-    public (string Name, Tensor? Leaf, float[]? Data)[] Numbers { get; }
+    public (string Name, Tensor? Leaf, IReadOnlyList<float>? Values)[] Numbers { get; }
 
     public TransformProperties Properties => new() { PreservesRowCount = true };
 
@@ -101,16 +127,22 @@ internal sealed class NetworkTransform : ITransform, IRequiresColumns
         var program = _compiled.GetOrAdd(
             string.Join(";", inputs.Select(v => string.Join(",", v.Shape))),
             _ => new(() => Compile([.. inputs.Select(v => v.Shape)]))).Value;
-        return program.Run([.. inputs.Select(v => v.Data), .. _weights.Select(w => w.Data)])[0];
+        float[][] outputs = [.. program.Graph.Outputs.Select(o => new float[o.Length])];
+        // All weights are frozen, so the place for held values stays empty.
+        program.Run([.. inputs.Select(v => v.Data)], program.Hold(), outputs);
+        return outputs[0];
     }
 
-    private ICompiled Compile(int[][] shapes)
+    private IPrepared Compile(int[][] shapes)
     {
         using var recording = new Recording(training: false);
         var (inputs, output) = Signature.Record(Network, shapes);
         recording.Complete();
-        return Engine.Current.Compile(new(
-            [.. inputs, .. _weights.Select(w => w.Leaf)],
-            [Signature.Answer == Answer.Class ? Tensor.Softmax(output) : Signature.Scaling?.ToLabel(output) ?? output]));
+        var answer = Signature.Answer == Answer.Class ? Tensor.Softmax(output) : Signature.Scaling?.ToLabel(output) ?? output;
+        // Every row is predicted as if nothing had been read before: what caches held at first is a frozen 0.
+        Tensor[] caches = [.. recording.Caches.Values.Select(c => c.Leaf)];
+        foreach (var cache in caches)
+            _weights.Add(cache, new float[cache.Length]);
+        return Engine.Current.Compile(new(inputs, [answer], [.. _leaves, .. caches])).Prepare(_weights);
     }
 }

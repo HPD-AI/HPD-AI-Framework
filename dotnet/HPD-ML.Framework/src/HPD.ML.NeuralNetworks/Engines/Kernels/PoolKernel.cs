@@ -7,7 +7,16 @@ using System.Numerics.Tensors;
 /// The largest number in every square of the images, and the way back: each square's gradient goes to its largest number.
 /// If several numbers are the largest, they share it.
 /// </summary>
-internal sealed class Pool : IParts
+internal sealed class PoolKernel : IKernel
+{
+    public string Name => "pooling";
+
+    public bool Accepts(Tensor node, Processor processor) => node.Op is Op.MaxPool or Op.MaxPoolBack && Kernels.IsFloat(node);
+
+    public IKernelPlan Plan(Tensor node, int mostTiles, bool prepared) => new PoolPlan(node, mostTiles);
+}
+
+internal sealed class PoolPlan : IKernelPlan
 {
     private const long LeastWork = 50_000;
 
@@ -16,10 +25,7 @@ internal sealed class Pool : IParts
     private readonly int _squares, _lines;      // how many squares are side by side, and how many lines of squares all images have
     private readonly int _parts;
 
-    public static bool Does(Op op) => op is Op.MaxPool or Op.MaxPoolBack;
-
-    /// <param name="most">In how many parts it may be done.</param>
-    public Pool(Tensor tensor, int most)
+    public PoolPlan(Tensor tensor, int most)
     {
         _isBack = tensor.Op == Op.MaxPoolBack;
         int[] images = tensor.Inputs[0].Sizes;
@@ -29,25 +35,23 @@ internal sealed class Pool : IParts
         _parts = (int)Math.Clamp(tensor.Inputs[0].Length / LeastWork, 1, Math.Min(_lines, most));
     }
 
-    /// <summary>How much room it needs to work in.</summary>
-    public long Scratch => Own * _parts;
+    public KernelSizes Sizes => new(0, Own * _parts * sizeof(float), _parts);
 
     // With some room between those of two cores, which would otherwise wait for each other's memory.
     private long Own => 2L * _width + Cores.Apart;
 
-    public void Compute(in Places places) => Cores.Run(this, _parts, places);
-
-    void IParts.Do(in Places places, int part)
+    public void Run(in KernelCall call, int part)
     {
         int first = (int)((long)_lines * part / _parts), end = (int)((long)_lines * (part + 1) / _parts), all = _size * _width;
-        Span<float> own = places.Scratch.AsSpan((int)Own * part, 2 * _width), one = own[.._width], two = own[_width..];
+        Span<float> own = call.Scratch.AsSpan((int)Own * part, 2 * _width), one = own[.._width], two = own[_width..];
         for (int line = first; line < end; line++)
         {
-            var image = places.A.AsSpan(line * all, all);
+            var image = call.A.Floats.AsSpan(line * all, all);
             if (_isBack)
-                Share(image, places.B.AsSpan(line * _squares, _squares), places.C.AsSpan(line * _squares, _squares), places.Result.AsSpan(line * all, all), one, two);
+                Share(image, call.B.Floats.AsSpan(line * _squares, _squares), call.C.Floats.AsSpan(line * _squares, _squares),
+                    call.Output.Floats.AsSpan(line * all, all), one, two);
             else
-                FindLargest(image, places.Result.AsSpan(line * _squares, _squares), one);
+                FindLargest(image, call.Output.Floats.AsSpan(line * _squares, _squares), one);
         }
     }
 
@@ -101,6 +105,10 @@ internal sealed class Pool : IParts
             (to.IsEmpty ? chosen : chosen + new Vector<float>(to[i..])).CopyTo(o[i..]);
         }
         for (; i < o.Length; i++)
-            o[i] = (image[i] < top[i] ? 0 : yes.IsEmpty ? 1 : yes[i]) + (to.IsEmpty ? 0 : to[i]);
+        {
+            // Added only if there is something to add: a 0 would turn -0 into 0.
+            float chosen = image[i] < top[i] ? 0 : yes.IsEmpty ? 1 : yes[i];
+            o[i] = to.IsEmpty ? chosen : chosen + to[i];
+        }
     }
 }

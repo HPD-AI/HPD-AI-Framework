@@ -14,7 +14,7 @@ public class LearnerTests
     [Fact]
     public void YesNo_FromTextAndNumbers()
     {
-        var learner = Fits.Customers(ILearner.NeuralNetwork("Left", () => new ChurnNet(16), options: new() { Epochs = 40, Seed = 1, LearningRate = 0.02f }));
+        var learner = Fits.Customers(ILearner.NeuralNetwork("Left", () => new ChurnNet(16), options: new() { Epochs = 40, Seed = 1, Rate = 0.02f }));
         var (train, test) = (Made.Customers(300, 1), Made.Customers(200, 2));
         var model = learner.Fit(train);
         Assert.InRange(Fits.PartRight<bool>(model, test, "Left"), 0.85, 1);
@@ -55,7 +55,7 @@ public class LearnerTests
     [Fact]
     public void YesNo_FromTextsWhoseOrderMatters()
     {
-        var model = Fits.Reviews(new() { Epochs = 15, Seed = 1, LearningRate = 0.01f }).Fit(Made.Reviews(500, 1));
+        var model = Fits.Reviews(new() { Epochs = 15, Seed = 1, Rate = 0.01f }).Fit(Made.Reviews(500, 1));
         Assert.InRange(Fits.PartRight<bool>(model, Made.Reviews(200, 2), "Happy"), 0.8, 1);
     }
 
@@ -85,8 +85,8 @@ public class LearnerTests
                 rule.Update(Gradients.Of(loss));
                 return [loss];
             });
-            for (int epoch = 0; epoch < 40; epoch++)
-                foreach (var batch in data.Batches(32))
+            foreach (var epoch in data.Epochs(40))
+                foreach (var batch in epoch.Batches(32))
                     learn.Run(batch["Features"], batch.Target);
         }).Fit(Made.Rounds(200, 1, 5, 1));
         var longer = Made.Rounds(50, 9, 30, 2);
@@ -97,7 +97,7 @@ public class LearnerTests
     public void AnOwnLossAndStep_AndAnOwnOptimizer()
     {
         var (train, test) = (Made.Customers(300, 1), Made.Customers(200, 2));
-        var careful = Fits.Customers(ILearner.NeuralNetwork("Left", () => new CarefulNet(), options: new() { Epochs = 60, Seed = 1, LearningRate = 0.02f }));
+        var careful = Fits.Customers(ILearner.NeuralNetwork("Left", () => new CarefulNet(), options: new() { Epochs = 60, Seed = 1, Rate = 0.02f }));
         Assert.InRange(Fits.PartRight<bool>(careful.Fit(train), test, "Left"), 0.85, 1);
 
         var momentum = Fits.Customers(ILearner.NeuralNetwork("Left", () => new ChurnNet(16), options: new() { Epochs = 60, Seed = 1, Optimizer = () => new Momentum(0.05f) }));
@@ -120,8 +120,8 @@ public class LearnerTests
                 rule.Update(Gradients.Of(loss));
                 return [loss];
             }, seed: 5);
-            for (int epoch = 0; epoch < 2; epoch++)
-                foreach (var batch in rows.Batches(32))
+            foreach (var epoch in rows.Epochs(2))
+                foreach (var batch in epoch.Batches(32))
                     step.Run(batch["Photo"], batch.Target);
         }, features: "Photo").Fit(data);
 
@@ -235,9 +235,10 @@ public class LearnerTests
         var data = Made.Amounts(40, 1);
         var learner = ILearner.NeuralNetwork("Amount", () => new ChurnNet(4), options: new() { Epochs = 1000 }, train: !ownLoop ? null : (network, rows) =>
         {
-            foreach (var _ in rows.Batches(1))
-                if (++batches == 3)
-                    source.Cancel();
+            foreach (var epoch in rows.Epochs(1))
+                foreach (var _ in epoch.Batches(1))
+                    if (++batches == 3)
+                        source.Cancel();
         });
         var observer = new Observer(e =>
         {

@@ -59,7 +59,10 @@ public class CodecCoverageTests
 
         var projects = Directory.GetFiles(Path.Combine(directory.FullName, "src"), "*.csproj", SearchOption.AllDirectories)
             .Select(p => Path.GetFileNameWithoutExtension(p))
-            .Where(p => p is not "HPD.ML.Studio" and not "HPD.ML.NeuralNetworks.SourceGenerator" and not "HPD.ML.DataSources.SourceGenerator"); // an application; the others run in the compiler
+            .Where(p => p is not "HPD.ML.Studio" and not "HPD.ML.NeuralNetworks.SourceGenerator" and not "HPD.ML.DataSources.SourceGenerator" // an application; the others run in the compiler
+                and not "HPD.ML.NeuralNetworks.Mkl" // to reference one installs it; their own tests check that they have nothing to save
+                and not "HPD.ML.NeuralNetworks.Pjrt"
+                and not "HPD.ML.NeuralNetworks.Mlx");
         Assert.Equal(projects.Order(), Libraries.Select(a => a.GetName().Name).Order());
     }
 
@@ -172,6 +175,8 @@ public class CodecCoverageTests
         {
             ["hpd.ml.tree-ensemble-scoring"] = 2,
             ["hpd.ml.tree-ensemble-parameters"] = 2,
+            ["hpd.ml.neural-network"] = 2, // records the format of each weight
+            ["hpd.ml.neural-network-parameters"] = 2, // ternary weights, saved as they are stored
         };
         Assert.All(serializer.Transforms.Entries, e => Assert.Equal(versions.GetValueOrDefault(e.TypeId, 1), e.Version));
         Assert.All(serializer.Parameters.Entries, e => Assert.Equal(versions.GetValueOrDefault(e.TypeId, 1), e.Version));

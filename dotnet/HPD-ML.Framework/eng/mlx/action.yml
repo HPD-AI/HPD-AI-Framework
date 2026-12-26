@@ -1,0 +1,24 @@
+name: MLX
+description: >-
+  Puts MLX and its C interface for this runner (macOS on arm64, or Linux on x64 for the CPU) in
+  dotnet/HPD-ML.Framework/artifacts/mlx/<rid>, built by build-native.sh or taken from the cache.
+
+runs:
+  using: composite
+  steps:
+    - id: folder
+      shell: bash
+      run: echo "path=dotnet/HPD-ML.Framework/artifacts/mlx/${{ runner.os == 'macOS' && 'osx-arm64' || 'linux-x64' }}" >> "$GITHUB_OUTPUT"
+    - id: cache
+      uses: actions/cache/restore@v4
+      with:
+        path: ${{ steps.folder.outputs.path }}
+        key: hpd-mlx-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('dotnet/HPD-ML.Framework/eng/mlx/build-native.sh') }}
+    - if: steps.cache.outputs.cache-hit != 'true'
+      shell: bash
+      run: dotnet/HPD-ML.Framework/eng/mlx/build-native.sh "${{ steps.folder.outputs.path }}"
+    - if: steps.cache.outputs.cache-hit != 'true'
+      uses: actions/cache/save@v4
+      with:
+        path: ${{ steps.folder.outputs.path }}
+        key: ${{ steps.cache.outputs.cache-primary-key }}

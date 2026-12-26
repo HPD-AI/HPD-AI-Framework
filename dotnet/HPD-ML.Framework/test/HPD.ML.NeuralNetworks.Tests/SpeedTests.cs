@@ -151,9 +151,9 @@ public class SpeedTests
                 foreach (var tensor in graph.Steps.Where(t => !known.ContainsKey(t)))
                 {
                     Tensor[] from = [.. tensor.Inputs.Distinct()];
-                    known[tensor] = Engine.Current.Compile(new(from, [tensor])).Run([.. from.Select(x => known[x])])[0];
+                    known[tensor] = Engine.Current.Prepared(new(from, [tensor])).Run([.. from.Select(x => known[x])])[0];
                 }
-                var program = Engine.Current.Compile(graph);
+                var program = Engine.Current.Prepared(graph);
                 for (int run = 0; run < 2; run++)
                     foreach (var (output, result) in outputs.Zip(program.Run(numbers)))
                         Assert.True(known[output].AsSpan().SequenceEqual(result), $"Seed {seed}, {output}");
@@ -210,7 +210,7 @@ public class SpeedTests
             var results = new[] { 1, 2, 3, 7, 64 }.Select(cores =>
             {
                 Cores.Count = cores;
-                return Engine.Current.Compile(new(inputs, outputs)).Run(numbers);
+                return Engine.Current.Prepared(new(inputs, outputs)).Run(numbers);
             }).ToArray();
             for (int i = 0; i < outputs.Length; i++)
                 foreach (var result in results)
@@ -254,7 +254,7 @@ public class SpeedTests
         for (int run = 0; run < 50; run++)
         {
             var work = new Nested(Environment.CurrentManagedThreadId);
-            Cores.Run(work, 6, new(default, default, default, new float[7], default));
+            Cores.Run(work, 6, new(default, default, default, (ArraySegment<float>)new float[7], default));
             Assert.Equal((6, 24), (work.Right, work.Inner));
         }
     }
@@ -263,7 +263,7 @@ public class SpeedTests
     {
         public int Right, Inner;
 
-        public void Do(in Places places, int part)
+        public void Run(in KernelCall call, int tile)
         {
             // The thread that shares the work is the last one to finish.
             if (Environment.CurrentManagedThreadId == caller)
@@ -275,7 +275,7 @@ public class SpeedTests
                 if (inside.Done.All(count => count == 1))
                     Interlocked.Increment(ref Inner);
             }
-            if (places.Result.Count == 7)
+            if (call.Output.Floats.Count == 7)
                 Interlocked.Increment(ref Right);
         }
     }
@@ -300,7 +300,9 @@ public class SpeedTests
     public void AVeryLongColumn_TakesNoExtraMemory()
     {
         int length = 200_000;
-        Assert.Equal(0, new Product(MatMul(new Tensor(Op.Input, [8, length]), new Tensor(Op.Input, [length, 1])), most: 8).Scratch);
+        var product = MatMul(new Tensor(Op.Input, [8, length]), new Tensor(Op.Input, [length, 1]));
+        Assert.Equal(0, new PanelKernel().Plan(product, mostTiles: 8, prepared: false).Sizes.Scratch);
+        Assert.Equal(-1, new PanelKernel().Prepares(product));
 
         var random = new Random(5);
         float[] a = Numbers(random, 8 * length), b = Numbers(random, length);
@@ -316,11 +318,11 @@ public class SpeedTests
     {
         public int[] Done => done;
 
-        public void Do(in Places places, int part)
+        public void Run(in KernelCall call, int tile)
         {
-            Interlocked.Increment(ref done[part]);
-            if (part == fails)
-                throw new InvalidOperationException($"part {part}");
+            Interlocked.Increment(ref done[tile]);
+            if (tile == fails)
+                throw new InvalidOperationException($"part {tile}");
         }
     }
 
@@ -328,7 +330,7 @@ public class SpeedTests
     private static void Add(ref float sum, float a, float b) => sum = MathF.FusedMultiplyAdd(a, b, sum);
 
     private static float[] Run(Tensor output, params (Tensor Leaf, float[] Numbers)[] inputs)
-        => Engine.Current.Compile(new([.. inputs.Select(i => i.Leaf)], [output])).Run([.. inputs.Select(i => i.Numbers)])[0];
+        => Engine.Current.Prepared(new([.. inputs.Select(i => i.Leaf)], [output])).Run([.. inputs.Select(i => i.Numbers)])[0];
 
     private static float[] Numbers(Random random, int count) => [.. Enumerable.Range(0, count).Select(_ => random.NextSingle() * 2 - 1)];
 }

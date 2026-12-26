@@ -1,22 +1,66 @@
 namespace HPD.ML.NeuralNetworks;
 
+/// <summary>
+/// How a held value changes when a run has succeeded. Kernels and engines change held values in no other way.
+/// </summary>
+/// <param name="Weight">Which of <see cref="Graph.Weights"/>.</param>
+/// <param name="Value">The new numbers, or with <paramref name="Rows"/>, the new numbers of those rows.</param>
+/// <param name="Rows">
+/// The numbers of the rows that are written; the others stay. A row may be named more than once, and then with the same
+/// numbers each time. Null to write all.
+/// </param>
+/// <param name="InPlace">
+/// Whether the engine may write it while the run goes on, so that a write of a slice costs only the slice. If the run
+/// fails, the numbers are then lost: all are 0. Not for weights.
+/// </param>
+/// <param name="Guard">
+/// Which of the outputs, a single number, must be finite for the value to be written; -1 to always write it. So a step
+/// that is not applied leaves the numbers as they were, at no cost.
+/// </param>
+internal sealed record Update(int Weight, Tensor Value, Tensor? Rows = null, bool InPlace = false, int Guard = -1);
+
 /// <summary>What to compute, in an order where every step comes after its inputs.</summary>
 internal sealed class Graph
 {
-    public Graph(Tensor[] inputs, Tensor[] outputs)
+    /// <param name="inputs">What every run is given.</param>
+    /// <param name="outputs">What every run gives.</param>
+    /// <param name="weights">What lasts from run to run: each is frozen when prepared, or held.</param>
+    /// <param name="updates">How the held ones change.</param>
+    public Graph(Tensor[] inputs, Tensor[] outputs, Tensor[]? weights = null, Update[]? updates = null)
     {
         Inputs = inputs;
         Outputs = outputs;
-        var known = inputs.ToHashSet();
-        Steps = Order(known, t => t.Inputs, outputs);
+        Weights = weights ?? [];
+        Updates = updates ?? [];
+        var known = inputs.Concat(Weights).ToHashSet();
+        Tensor[] wanted = [.. outputs, .. Updates.Select(u => u.Value), .. Updates.Select(u => u.Rows).OfType<Tensor>()];
+        Steps = Order(known, t => t.Inputs, wanted);
         if (Steps.FirstOrDefault(s => s.Op is Op.Input or Op.Weight && !known.Contains(s)) is { } unknown)
             throw new InvalidOperationException(
                 $"A value here was made in another step or loop, from numbers of {unknown}. It only exists there. Let that step " +
                 "give it back, and pass it to Run of this one, or let the loop give it back.");
+        foreach (var update in Updates)
+            Check(update);
+        if (Updates.Select(u => u.Weight).Distinct().Count() < Updates.Length)
+            throw new ArgumentException("Each held value can be updated once in a run.");
+    }
+
+    private void Check(Update update)
+    {
+        var weight = Weights[update.Weight];
+        bool fits = update.Rows is not { } rows
+            ? update.Value.Sizes.SequenceEqual(weight.Sizes)
+            : weight.Sizes.Length > 0 && update.Value.Sizes.SequenceEqual([rows.Length, .. weight.Sizes[1..]]);
+        if (update.Guard >= 0 && (Outputs[update.Guard].Length != 1 || update.InPlace))
+            throw new ArgumentException($"{Outputs[update.Guard]} cannot guard the update of {weight}.");
+        if (!fits || update.Value.Type != weight.Type)
+            throw new ArgumentException($"{update.Value} does not fit into {weight}.");
     }
 
     public Tensor[] Inputs { get; }
     public Tensor[] Outputs { get; }
+    public Tensor[] Weights { get; }
+    public Update[] Updates { get; }
     public Tensor[] Steps { get; }
 
     /// <summary>The inputs that pick lines of a table, and how many lines the smallest of these tables has.</summary>

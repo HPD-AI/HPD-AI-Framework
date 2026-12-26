@@ -43,9 +43,42 @@ jobs:
 
           echo "version=$VERSION" >> $GITHUB_OUTPUT
 
+  # LightGBM's library for the two platforms its NuGet package has none for. HPD-ML-LightGBM takes them into itself.
+  lightgbm-arm:
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    strategy:
+      matrix:
+        os: [macos-latest, ubuntu-24.04-arm]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./dotnet/HPD-ML.Framework/eng/lightgbm
+      - uses: actions/upload-artifact@v4
+        with:
+          name: lightgbm-${{ matrix.os }}
+          path: dotnet/HPD-ML.Framework/artifacts/lightgbm
+          if-no-files-found: error
+
+  # MLX and its C interface for Apple silicon. HPD-ML-NeuralNetworks-Mlx takes them into itself.
+  mlx:
+    runs-on: macos-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./dotnet/HPD-ML.Framework/eng/mlx
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mlx-osx-arm64
+          path: dotnet/HPD-ML.Framework/artifacts/mlx/osx-arm64
+          if-no-files-found: error
+
   publish:
     runs-on: ubuntu-latest
-    needs: determine-version
+    needs: [determine-version, lightgbm-arm, mlx]
     timeout-minutes: 30
     permissions:
       contents: read
@@ -53,6 +86,17 @@ jobs:
 
     steps:
       - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: lightgbm-*
+          merge-multiple: true
+          path: dotnet/HPD-ML.Framework/artifacts/lightgbm
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: mlx-osx-arm64
+          path: dotnet/HPD-ML.Framework/artifacts/mlx/osx-arm64
 
       - name: Setup .NET
         uses: actions/setup-dotnet@v5
@@ -70,6 +114,7 @@ jobs:
             "dotnet/HPD-ML.Framework/src/HPD.ML.Abstractions/HPD.ML.Abstractions.csproj"
             "dotnet/HPD-ML.Framework/src/HPD.ML.Core/HPD.ML.Core.csproj"
             "dotnet/HPD-ML.Framework/src/HPD.ML.NeuralNetworks/HPD.ML.NeuralNetworks.csproj"
+            "dotnet/HPD-ML.Framework/src/HPD.ML.NeuralNetworks.Mlx/HPD.ML.NeuralNetworks.Mlx.csproj"
             "dotnet/HPD-ML.Framework/src/HPD.ML.BinaryClassification/HPD.ML.BinaryClassification.csproj"
             "dotnet/HPD-ML.Framework/src/HPD.ML.Clustering/HPD.ML.Clustering.csproj"
             "dotnet/HPD-ML.Framework/src/HPD.ML.MulticlassClassification/HPD.ML.MulticlassClassification.csproj"
@@ -104,6 +149,23 @@ jobs:
                 -p:IsPackable=true \
                 -p:VersionPrefix="$VERSION_PREFIX"
             fi
+          done
+
+      # A package without them would install and then fail to train on Arm.
+      - name: Check that HPD-ML-LightGBM has the Arm libraries
+        run: |
+          contents=$(unzip -Z1 ./nupkg-ml/HPD-ML-LightGBM.*.nupkg)
+          for file in runtimes/osx-arm64/native/lib_lightgbm.dylib runtimes/linux-arm64/native/lib_lightgbm.so \
+              licenses/lightgbm/osx-arm64.txt licenses/lightgbm/linux-arm64.txt; do
+            grep -qx "$file" <<<"$contents" || { echo "HPD-ML-LightGBM lacks $file"; exit 1; }
+          done
+
+      - name: Check that HPD-ML-NeuralNetworks-Mlx has its libraries
+        run: |
+          contents=$(unzip -Z1 ./nupkg-ml/HPD-ML-NeuralNetworks-Mlx.*.nupkg)
+          for file in runtimes/osx-arm64/native/libmlxc.dylib runtimes/osx-arm64/native/libmlx.dylib \
+              runtimes/osx-arm64/native/mlx.metallib licenses/mlx/mlx.txt licenses/mlx/mlx-c.txt; do
+            grep -qx "$file" <<<"$contents" || { echo "HPD-ML-NeuralNetworks-Mlx lacks $file"; exit 1; }
           done
 
       - name: Upload HPD-ML packages as artifacts

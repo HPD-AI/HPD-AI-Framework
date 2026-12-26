@@ -1,0 +1,33 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- Not in the solution: it needs the code generation tool and Clang. .github/workflows/hpd-ml-codegen.yml runs it. -->
+  <PropertyGroup>
+    <TargetFrameworks>net10.0;net11.0</TargetFrameworks>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <IsPackable>false</IsPackable>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <IsAotCompatible>false</IsAotCompatible>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="18.11.0" />
+    <PackageReference Include="xunit" Version="2.9.3" />
+    <PackageReference Include="xunit.runner.visualstudio" Version="3.1.5" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Using Include="Xunit" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\eng\HPD.ML.Native.CodeGen\HPD.ML.Native.CodeGen.csproj" />
+  </ItemGroup>
+
+  <!-- The generated declarations of every engine, compiled. Each package's assembly attribute is declared once here. -->
+  <ItemGroup>
+    <Compile Include="..\..\src\HPD.ML.NeuralNetworks.*\Native\Generated\*.g.cs" Exclude="..\..\src\HPD.ML.NeuralNetworks.*\Native\Generated\*.Assembly.g.cs" LinkBase="Generated" />
+    <Compile Include="..\..\src\HPD.ML.NeuralNetworks.Pjrt\Native\Generated\Pjrt.Assembly.g.cs" LinkBase="Generated" />
+  </ItemGroup>
+
+</Project>

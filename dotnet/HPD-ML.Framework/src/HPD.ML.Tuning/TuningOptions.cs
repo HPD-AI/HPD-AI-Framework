@@ -1,5 +1,6 @@
 namespace HPD.ML.Tuning;
 
+using HPD.ML.Core;
 using HPD.ML.Evaluation;
 
 public sealed record TuningOptions
@@ -18,6 +19,12 @@ public sealed record TuningOptions
 
     /// <summary>In how many parts the rows are split. Each part is predicted once by a model that was trained on the others.</summary>
     public int Folds { get; init; } = 5;
+
+    /// <summary>
+    /// How the folds are split. Default: at random, or by the learner's groups if it has some, such as the searches of
+    /// a ranker.
+    /// </summary>
+    public SplitBy? SplitBy { get; init; }
 
     /// <summary>
     /// The same seed gives the same folds and the same tries, unless there is a <see cref="TimeLimit"/>. Learners with
