@@ -1,0 +1,19 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- Published ahead of time and run with the path of a PJRT plugin: the generated declarations call it. Not in the
+       solution; .github/workflows/hpd-ml-codegen.yml runs it. -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFrameworks>net10.0;net11.0</TargetFrameworks>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <IsPackable>false</IsPackable>
+    <PublishAot>true</PublishAot>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Compile Include="..\..\src\HPD.ML.NeuralNetworks.Pjrt\Native\Generated\*.g.cs" LinkBase="Generated" />
+  </ItemGroup>
+
+</Project>
