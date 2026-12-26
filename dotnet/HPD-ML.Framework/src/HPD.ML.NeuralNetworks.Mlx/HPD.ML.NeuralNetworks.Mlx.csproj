@@ -1,0 +1,36 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <PackageId>HPD-ML-NeuralNetworks-Mlx</PackageId>
+    <Description>An engine for HPD ML that runs on Apple's MLX, for the graphics processor of a Mac with Apple silicon. Speed not measured.</Description>
+    <TargetFrameworks>net10.0;net11.0</TargetFrameworks>
+    <LangVersion>preview</LangVersion>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <NoWarn>$(NoWarn);SYSLIB5001</NoWarn>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <PackageReadmeFile>README.md</PackageReadmeFile>
+    <!-- Where eng/mlx/build-native.sh puts MLX and its C interface for macOS. Without them the package has no library. -->
+    <MlxNativeDir Condition="'$(MlxNativeDir)' == ''">$(MSBuildThisFileDirectory)../../artifacts/mlx/osx-arm64</MlxNativeDir>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="HPD.ML.NeuralNetworks.Mlx.Tests" />
+    <InternalsVisibleTo Include="HPD.ML.NeuralNetworks.Tests" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- Flat in one folder: MLX looks for its Metal library beside itself, and the C interface for MLX beside itself. -->
+    <None Include="$(MlxNativeDir)/*.dylib" Pack="true" PackagePath="runtimes/osx-arm64/native" />
+    <None Include="$(MlxNativeDir)/mlx.metallib" Condition="Exists('$(MlxNativeDir)/mlx.metallib')" Pack="true"
+          PackagePath="runtimes/osx-arm64/native" />
+    <None Include="$(MlxNativeDir)/licenses/*" Pack="true" PackagePath="licenses/mlx" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- Nothing of it is kept from an application that only references this package: its source generator, which installs
+         this one, and its build settings. -->
+    <ProjectReference Include="../HPD.ML.NeuralNetworks/HPD.ML.NeuralNetworks.csproj" PrivateAssets="none" />
+  </ItemGroup>
+
+</Project>

@@ -17,6 +17,9 @@ on:
       - 'dotnet/HPD-ML.Framework/test/HPD.ML.NeuralNetworks.Mkl.AotSmoke/**'
       - 'dotnet/HPD-ML.Framework/src/HPD.ML.NeuralNetworks.Pjrt/**'
       - 'dotnet/HPD-ML.Framework/test/HPD.ML.NeuralNetworks.Pjrt.AotSmoke/**'
+      - 'dotnet/HPD-ML.Framework/src/HPD.ML.NeuralNetworks.Mlx/**'
+      - 'dotnet/HPD-ML.Framework/test/HPD.ML.NeuralNetworks.Mlx.AotSmoke/**'
+      - 'dotnet/HPD-ML.Framework/eng/mlx/**'
       - 'dotnet/shared/src/HPD-Events/**'
       - 'dotnet/Directory.Build.*'
       - 'dotnet/Directory.Packages.props'
@@ -33,6 +36,9 @@ on:
       - 'dotnet/HPD-ML.Framework/test/HPD.ML.NeuralNetworks.Mkl.AotSmoke/**'
       - 'dotnet/HPD-ML.Framework/src/HPD.ML.NeuralNetworks.Pjrt/**'
       - 'dotnet/HPD-ML.Framework/test/HPD.ML.NeuralNetworks.Pjrt.AotSmoke/**'
+      - 'dotnet/HPD-ML.Framework/src/HPD.ML.NeuralNetworks.Mlx/**'
+      - 'dotnet/HPD-ML.Framework/test/HPD.ML.NeuralNetworks.Mlx.AotSmoke/**'
+      - 'dotnet/HPD-ML.Framework/eng/mlx/**'
       - 'dotnet/shared/src/HPD-Events/**'
       - 'dotnet/Directory.Build.*'
       - 'dotnet/Directory.Packages.props'
@@ -109,3 +115,33 @@ jobs:
       - name: Run Native AOT smoke with PJRT
         if: runner.os == 'Linux'
         run: dotnet/HPD-ML.Framework/test/HPD.ML.NeuralNetworks.Pjrt.AotSmoke/bin/Release/${{ matrix.framework }}/${{ matrix.rid }}/publish/HPD.ML.NeuralNetworks.Pjrt.AotSmoke
+  # The same for an application with the MLX package, on a Mac's graphics processor. The libraries are put beside the
+  # program, where an installed package puts them, so that nothing names them.
+  mlx:
+    runs-on: macos-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        framework: [net10.0, net11.0]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: |
+            10.0.x
+            11.0.x
+      - uses: ./dotnet/HPD-ML.Framework/eng/mlx
+      - name: Publish Native AOT smoke with MLX
+        run: >-
+          dotnet publish
+          dotnet/HPD-ML.Framework/test/HPD.ML.NeuralNetworks.Mlx.AotSmoke/HPD.ML.NeuralNetworks.Mlx.AotSmoke.csproj
+          -c Release
+          -f ${{ matrix.framework }}
+          -r osx-arm64
+          --self-contained true
+      - name: Run Native AOT smoke with MLX
+        run: |
+          published=dotnet/HPD-ML.Framework/test/HPD.ML.NeuralNetworks.Mlx.AotSmoke/bin/Release/${{ matrix.framework }}/osx-arm64/publish
+          cp dotnet/HPD-ML.Framework/artifacts/mlx/osx-arm64/*.dylib dotnet/HPD-ML.Framework/artifacts/mlx/osx-arm64/mlx.metallib "$published/"
+          "$published/HPD.ML.NeuralNetworks.Mlx.AotSmoke"

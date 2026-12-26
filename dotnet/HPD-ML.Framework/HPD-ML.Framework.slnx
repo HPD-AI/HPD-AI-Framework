@@ -27,6 +27,7 @@
     <Project Path="src/HPD.ML.NeuralNetworks.SourceGenerator/HPD.ML.NeuralNetworks.SourceGenerator.csproj" />
     <Project Path="src/HPD.ML.NeuralNetworks.Mkl/HPD.ML.NeuralNetworks.Mkl.csproj" />
     <Project Path="src/HPD.ML.NeuralNetworks.Pjrt/HPD.ML.NeuralNetworks.Pjrt.csproj" />
+    <Project Path="src/HPD.ML.NeuralNetworks.Mlx/HPD.ML.NeuralNetworks.Mlx.csproj" />
   </Folder>
   <Folder Name="/Providers/">
     <Project Path="src/HPD.ML.LightGBM/HPD.ML.LightGBM.csproj" />
@@ -54,7 +55,9 @@
     <Project Path="test/HPD.ML.NeuralNetworks.Mkl.Tests/HPD.ML.NeuralNetworks.Mkl.Tests.csproj" />
     <Project Path="test/HPD.ML.NeuralNetworks.Mkl.AotSmoke/HPD.ML.NeuralNetworks.Mkl.AotSmoke.csproj" />
     <Project Path="test/HPD.ML.NeuralNetworks.Pjrt.Tests/HPD.ML.NeuralNetworks.Pjrt.Tests.csproj" />
+    <Project Path="test/HPD.ML.NeuralNetworks.Mlx.Tests/HPD.ML.NeuralNetworks.Mlx.Tests.csproj" />
     <Project Path="test/HPD.ML.NeuralNetworks.Pjrt.AotSmoke/HPD.ML.NeuralNetworks.Pjrt.AotSmoke.csproj" />
+    <Project Path="test/HPD.ML.NeuralNetworks.Mlx.AotSmoke/HPD.ML.NeuralNetworks.Mlx.AotSmoke.csproj" />
     <Project Path="test/HPD.ML.NeuralNetworks.Tests/HPD.ML.NeuralNetworks.Tests.csproj" />
     <Project Path="test/HPD.ML.NeuralNetworks.SourceGenerator.Tests/HPD.ML.NeuralNetworks.SourceGenerator.Tests.csproj" />
     <Project Path="test/HPD.ML.Images.Tests/HPD.ML.Images.Tests.csproj" />

@@ -63,6 +63,16 @@ jobs:
           python3 -m venv "$RUNNER_TEMP/pjrt"
           "$RUNNER_TEMP/pjrt/bin/pip" install --no-deps --require-hashes -r "$RUNNER_TEMP/pjrt.txt"
           echo "HPD_ML_PJRT=$(echo "$RUNNER_TEMP"/pjrt/lib/python*/site-packages/xla_plugins/xla_cpu_pjrt/xla_cpu_pjrt.so)" >> "$GITHUB_ENV"
+      # MLX, for the tests of the MLX package, which show as skipped without it. On macOS they run on the graphics
+      # processor, and fail if there is none; on x64 Linux they run on the CPU.
+      - name: MLX
+        if: runner.os == 'macOS' || (runner.os == 'Linux' && runner.arch == 'X64')
+        uses: ./dotnet/HPD-ML.Framework/eng/mlx
+      - name: Name MLX for the tests
+        if: runner.os == 'macOS' || (runner.os == 'Linux' && runner.arch == 'X64')
+        run: |
+          echo "HPD_ML_MLX=$PWD/artifacts/mlx/${{ runner.os == 'macOS' && 'osx-arm64' || 'linux-x64' }}" >> "$GITHUB_ENV"
+          if [ "$RUNNER_OS" = macOS ]; then echo "HPD_ML_MLX_GPU=1" >> "$GITHUB_ENV"; fi
       # LightGBM's NuGet package has no library for Arm: it is built from source here, or comes from the cache.
       - name: LightGBM for Arm
         if: runner.arch == 'ARM64'
