@@ -177,6 +177,10 @@ const pageSnr = (call, from, to) => snrOf(call.shown.windows, 2, 1, from, to);
 /** The answer's sections of a kind: rejected (port 0), or the direction the server states. */
 const sectionsOf = (lines, kind) => lines.join('\n').split(/\n(?=m=)/).filter(s => s.startsWith(`m=${kind}`))
   .map(s => s.split(' ')[1] === '0' ? 'rejected' : s.match(/^a=(sendrecv|sendonly|recvonly|inactive)$/m)?.[1] ?? 'sendrecv');
+/** The gaps of more than 150 ms between pictures: when each ended, in seconds into the path as the stalls are, and how long it was. */
+const gapsIn = (pictures, captureAt = null) => pictures.slice(1).map((p, i) => [pictures[i], p]).filter(([a, b]) => b[0] - a[0] > 150)
+  .map(([a, b]) => ({ at: round((b[0] - current.startedAt) / 1000, 1), arrivalMs: round(b[0] - a[0], 0),
+    ...captureAt === null ? {} : { captureMs: a[captureAt] === null || b[captureAt] === null ? null : round(b[captureAt] - a[captureAt], 0) }, numbers: [a[1], b[1]] }));
 const longestGap = times => times.slice(1).reduce((most, t, i) => Math.max(most, t - times[i]), 0);
 
 // ---- the paths ----
@@ -216,8 +220,8 @@ async function clean() {
     }
     bar('no freeze, HPD to Chrome', 'freezeCount 0', freezes.chrome, freezes.chrome.count === 0);
     // A gap between pictures that were also captured that far apart was in what Chrome sent, as on a machine short of CPU.
-    const gaps = call.server.camera.slice(1).map((p, i) => [call.server.camera[i], p]).filter(([a, b]) => b[0] - a[0] > 150)
-      .map(([a, b]) => ({ arrivalMs: round(b[0] - a[0], 0), captureMs: a[4] === null || b[4] === null ? null : round(b[4] - a[4], 0), numbers: [a[1], b[1]] }));
+    const gaps = gapsIn(call.server.camera, 4);
+    note('gaps in the pictures, HPD to Chrome', gapsIn(call.shown.video));
     const captured = gaps.filter(g => g.captureMs > 150).length;
     bar('no freeze, Chrome to HPD', 'FreezeCount 0, but for gaps Chrome captured', { ...freezes.hpd, gapsCaptured: captured, gaps }, freezes.hpd.count <= captured);
     for (const [name, pictures] of [['HPD to Chrome', call.shown.video], ['Chrome to HPD', call.server.camera]]) {
@@ -254,6 +258,8 @@ async function randomLoss() {
       bar(`time frozen, ${name}`, '< 5 %', { frozenSeconds: round(frozen, 2), ofSeconds: round(span(pictures), 1), percent: round(100 * frozen / span(pictures), 2), freezes: count },
         pictures.length > 100 && frozen < 0.05 * span(pictures));
     }
+    note('gaps in the pictures, HPD to Chrome', gapsIn(call.shown.video));
+    note('gaps in the pictures, Chrome to HPD', gapsIn(call.server.camera, 4));
     note('the estimate', call.server.bandwidth.filter((_, i) => i % 2 === 0));
     note('hpdEstimate', server.bandwidth);
     note('hpdEncoding', server.camera.sent);
@@ -623,6 +629,7 @@ async function run(id, title, path) {
   paths.push(current);
   const before = cpuTimes();
   const started = Date.now();
+  current.startedAt = started;
   // Which programs the processor went to 5 s in, for reading a miss: it may be none of ours.
   let busiest = null;
   const look = setTimeout(() => execFile('ps', process.platform === 'darwin' ? ['-Aro', 'pcpu=,comm='] : ['-Ao', 'pcpu=,comm=', '--sort=-pcpu'], (error, lines) => {
