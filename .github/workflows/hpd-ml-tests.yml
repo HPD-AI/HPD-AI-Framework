@@ -46,6 +46,14 @@ jobs:
           dotnet-version: |
             10.0.x
             11.0.x
+      # Intel's library, for the tests of the MKL package, which show as skipped without it. On Windows it comes with the
+      # package's own NuGet reference. Intel publishes none for Linux.
+      - name: Intel MKL
+        if: runner.os == 'Linux' && runner.arch == 'X64'
+        run: |
+          python3 -m venv "$RUNNER_TEMP/mkl"
+          "$RUNNER_TEMP/mkl/bin/pip" install mkl==2026.3.0
+          echo "HPD_ML_MKL=$RUNNER_TEMP/mkl/lib" >> "$GITHUB_ENV"
       - name: Build
         run: dotnet build HPD-ML.Framework.slnx -c Release
       # One test project at a time (-m:1). LightGBM's threads spin while they wait, so two test processes that train

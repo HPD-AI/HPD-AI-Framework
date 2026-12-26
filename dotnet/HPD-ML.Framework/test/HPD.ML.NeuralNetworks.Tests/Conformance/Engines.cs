@@ -11,19 +11,30 @@ using Xunit.Sdk;
 /// How far its numbers may be from those, as a part of the largest number of the same output (at least 1). 0 means the
 /// same bits.
 /// </param>
+/// <param name="OwnDistance">
+/// The same, but from its own numbers when a row is computed among others, or with another number of cores.
+/// </param>
 /// <param name="Missing">
 /// Why it cannot run here, such as "no NVIDIA GPU", or null if it can. Its tests are then reported as skipped.
 /// </param>
-internal sealed record EngineUnderTest(string Name, Func<IEngine> Make, Func<IEngine> Against, float Distance, Func<string?>? Missing = null);
+internal sealed record EngineUnderTest(
+    string Name, Func<IEngine> Make, Func<IEngine> Against, float Distance, Func<string?>? Missing = null, float OwnDistance = 0);
 
 internal static class Engines
 {
     /// <summary>Another engine is run through the whole suite by adding one line here.</summary>
     public static readonly EngineUnderTest[] All =
     [
+#if HPD_ML_MKL
+        // The built-in engine with the MKL package, here for every matrix product, whatever its size. MKL adds up in
+        // its own order, which depends on the sizes of a call and on the number of threads. So a row alone is not the
+        // same bits as among others, and after a few matrix products that difference grows.
+        new("mkl", () => new CpuEngine([new Mkl.MklKernel(0), .. Kernels.All]), () => new CpuEngine(), 1e-5f, MklTests.Missing, OwnDistance: 2e-4f),
+#else
         // It adds floats up in another way than the plain one does. So its own bits are held in Bits.txt.
         new("built-in", () => new CpuEngine(), () => new PlainEngine(), 1e-5f),
         // new("name", () => new TheEngine(), () => new CpuEngine(), distance, () => its hardware is there ? null : "why not"),
+#endif
     ];
 
     public static EngineUnderTest Named(string name) => All.Single(e => e.Name == name);

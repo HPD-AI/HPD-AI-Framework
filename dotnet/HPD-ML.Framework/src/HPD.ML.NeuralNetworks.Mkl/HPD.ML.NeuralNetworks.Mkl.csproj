@@ -1,0 +1,29 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <PackageId>HPD-ML-NeuralNetworks-Mkl</PackageId>
+    <Description>Intel oneMKL as a kernel for the matrix product of HPD ML, on x64. Installing it is all there is to do.</Description>
+    <TargetFrameworks>net10.0;net11.0</TargetFrameworks>
+    <LangVersion>preview</LangVersion>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <!-- NU1603: Intel's package names versions of its own dependencies that were never published. -->
+    <NoWarn>$(NoWarn);SYSLIB5001;NU1603</NoWarn>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="HPD.ML.NeuralNetworks.Mkl.Tests" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="../HPD.ML.NeuralNetworks/HPD.ML.NeuralNetworks.csproj" />
+  </ItemGroup>
+
+  <!-- Intel's own package brings the library, under Intel's licence; none of its files are in this one. Intel publishes
+       no such package for Linux, where the library is installed beside the application. -->
+  <ItemGroup>
+    <PackageReference Include="intelmkl.redist.win-x64" Version="[2026.3.0.544, 2027.0.0)" />
+  </ItemGroup>
+
+</Project>

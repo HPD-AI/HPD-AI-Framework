@@ -95,7 +95,7 @@ public class ConformanceTests
                 var its = alone.Run([.. numbers.Select((n, i) => many.Use.Leaves[i].PerRow ? Row(n, row, many.Rows) : n)]);
                 for (int i = 0; i < its.Length; i++)
                     if (perRow[i])
-                        Near.Check(Row(together[i], row, many.Rows), its[i], 0, $"{many.Name}, row {row}, output {i}");
+                        Near.Check(Row(together[i], row, many.Rows), its[i], Engines.Named(engine).OwnDistance, $"{many.Name}, row {row}, output {i}");
             }
         }
 
@@ -118,7 +118,7 @@ public class ConformanceTests
         for (int row = 0; row < 37; row++)
             Near.Check(
                 together[(row * length)..((row + 1) * length)],
-                alone.Run([numbers[0][(row * 3 * 24 * 24)..((row + 1) * 3 * 24 * 24)], numbers[1]])[0], 0, $"row {row}");
+                alone.Run([numbers[0][(row * 3 * 24 * 24)..((row + 1) * 3 * 24 * 24)], numbers[1]])[0], Engines.Named(engine).OwnDistance, $"row {row}");
     }
 
     private static readonly Variant Deep = new("A deep network", [37], r => new(
