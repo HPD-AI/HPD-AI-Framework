@@ -1,0 +1,37 @@
+# SHA-256 file source commit. Written by repin.sh, the only way these headers change.
+version pjrt 0.122
+version mlx 0.32.4
+version mkl 2026.3
+77bd98285c1b9093e401d05d383a4f8d6d77c62a444c90d0782279a7accfea02 mkl/hpd_mkl.h written-by-HPD-ML -
+44326a4ea062241ae6fc26ee2ec90bdc81af7eb7b9d3966181b733fa69d42057 mlx/LICENSE https://github.com/ml-explore/mlx-c/blob/a26f2d584a14ec619ae8db9a09be03becd47598a/LICENSE a26f2d584a14ec619ae8db9a09be03becd47598a
+d2205ba0ce146ff722f2ca97c170facb19b28784e7ffa47a07cdad69651c9801 mlx/mlx/c/array.h https://github.com/ml-explore/mlx-c/blob/a26f2d584a14ec619ae8db9a09be03becd47598a/mlx/c/array.h a26f2d584a14ec619ae8db9a09be03becd47598a
+b43a6d7c0e943a8df0f67377d49d92f4fa76eea79eed049adaff80e05ed854f7 mlx/mlx/c/closure.h https://github.com/ml-explore/mlx-c/blob/a26f2d584a14ec619ae8db9a09be03becd47598a/mlx/c/closure.h a26f2d584a14ec619ae8db9a09be03becd47598a
+266dc3f98e6223221bf7ad2f01f942f3b402890340742ca116f25e171c66a0ff mlx/mlx/c/compile.h https://github.com/ml-explore/mlx-c/blob/a26f2d584a14ec619ae8db9a09be03becd47598a/mlx/c/compile.h a26f2d584a14ec619ae8db9a09be03becd47598a
+ee99d74dc4131dca3ec7ab7d9015ff109481ee6fbcf3c015de7ebfdcc7df2644 mlx/mlx/c/cuda.h https://github.com/ml-explore/mlx-c/blob/a26f2d584a14ec619ae8db9a09be03becd47598a/mlx/c/cuda.h a26f2d584a14ec619ae8db9a09be03becd47598a
+5a942ce9888d5ac241ae9cd456183ee36264f5a7f7f3953e101c311ca67171e5 mlx/mlx/c/device.h https://github.com/ml-explore/mlx-c/blob/a26f2d584a14ec619ae8db9a09be03becd47598a/mlx/c/device.h a26f2d584a14ec619ae8db9a09be03becd47598a
+68b1dcbdc8dc8c1b4d58220caa7aec2396776282691e99999ff6547b52f7e28e mlx/mlx/c/distributed.h https://github.com/ml-explore/mlx-c/blob/a26f2d584a14ec619ae8db9a09be03becd47598a/mlx/c/distributed.h a26f2d584a14ec619ae8db9a09be03becd47598a
+1c31588c5a7f05371a74d207cefe788be835154fc031fde8b15bdbe486cb06f8 mlx/mlx/c/distributed_group.h https://github.com/ml-explore/mlx-c/blob/a26f2d584a14ec619ae8db9a09be03becd47598a/mlx/c/distributed_group.h a26f2d584a14ec619ae8db9a09be03becd47598a
+80090e79eb9add61961885e7aa491b9f47d1b838d188303734490e528b0db2c2 mlx/mlx/c/error.h https://github.com/ml-explore/mlx-c/blob/a26f2d584a14ec619ae8db9a09be03becd47598a/mlx/c/error.h a26f2d584a14ec619ae8db9a09be03becd47598a
+723346c34761fb87c9a03a133ecff8f9fd8f83a3d80e680d63557c58739e11c1 mlx/mlx/c/export.h https://github.com/ml-explore/mlx-c/blob/a26f2d584a14ec619ae8db9a09be03becd47598a/mlx/c/export.h a26f2d584a14ec619ae8db9a09be03becd47598a
+c6b7d449ad6e652a84eafa852c30e61248f32390aa811822e521b5d225bbfe2a mlx/mlx/c/fast.h https://github.com/ml-explore/mlx-c/blob/a26f2d584a14ec619ae8db9a09be03becd47598a/mlx/c/fast.h a26f2d584a14ec619ae8db9a09be03becd47598a
+38c87a460e1338e8f5f1d9ee1159bfb274c8bc08ade66ffa6ebbe1c9d5fccad2 mlx/mlx/c/fft.h https://github.com/ml-explore/mlx-c/blob/a26f2d584a14ec619ae8db9a09be03becd47598a/mlx/c/fft.h a26f2d584a14ec619ae8db9a09be03becd47598a
+5896da889e0c85f70594395498ed46ec401798d6bd3c9bdb53c0b3e937fcfeb3 mlx/mlx/c/graph_utils.h https://github.com/ml-explore/mlx-c/blob/a26f2d584a14ec619ae8db9a09be03becd47598a/mlx/c/graph_utils.h a26f2d584a14ec619ae8db9a09be03becd47598a
+90d57285c4b8436fbea18758661e84bf962c13179d545bbaac52b176de899ed8 mlx/mlx/c/half.h https://github.com/ml-explore/mlx-c/blob/a26f2d584a14ec619ae8db9a09be03becd47598a/mlx/c/half.h a26f2d584a14ec619ae8db9a09be03becd47598a
+4b69ffcfea5a96b635228e2384bf6ac0bedb6e1fbd6df4f4a3371cacdcae22eb mlx/mlx/c/io.h https://github.com/ml-explore/mlx-c/blob/a26f2d584a14ec619ae8db9a09be03becd47598a/mlx/c/io.h a26f2d584a14ec619ae8db9a09be03becd47598a
+845cb8922495e76c22a131a68406b0e29d93527566b310cf610f2e35708653ab mlx/mlx/c/io_types.h https://github.com/ml-explore/mlx-c/blob/a26f2d584a14ec619ae8db9a09be03becd47598a/mlx/c/io_types.h a26f2d584a14ec619ae8db9a09be03becd47598a
+d8f5bf42ab6f720efc15628ae261d388d4ab2ca31ea7d841ff1e8253595bddfb mlx/mlx/c/linalg.h https://github.com/ml-explore/mlx-c/blob/a26f2d584a14ec619ae8db9a09be03becd47598a/mlx/c/linalg.h a26f2d584a14ec619ae8db9a09be03becd47598a
+4d5df4eef2757ca76b83dea06935568611d439ad3a8687c3b0df739902377a4d mlx/mlx/c/map.h https://github.com/ml-explore/mlx-c/blob/a26f2d584a14ec619ae8db9a09be03becd47598a/mlx/c/map.h a26f2d584a14ec619ae8db9a09be03becd47598a
+aa9241e80f661bcfdf4e1a9eb6123be52d3476fdbc6f7288dd3a3c5290b53be9 mlx/mlx/c/memory.h https://github.com/ml-explore/mlx-c/blob/a26f2d584a14ec619ae8db9a09be03becd47598a/mlx/c/memory.h a26f2d584a14ec619ae8db9a09be03becd47598a
+8361bdf3f004bdfaade0fdbd93aa53a09f3981647a52b5d30104af32e9321d2c mlx/mlx/c/metal.h https://github.com/ml-explore/mlx-c/blob/a26f2d584a14ec619ae8db9a09be03becd47598a/mlx/c/metal.h a26f2d584a14ec619ae8db9a09be03becd47598a
+ab688925d76cff3805235c2dd3f5985d1d41a8a23b5ecdef0bde0ac8d9b52582 mlx/mlx/c/mlx.h https://github.com/ml-explore/mlx-c/blob/a26f2d584a14ec619ae8db9a09be03becd47598a/mlx/c/mlx.h a26f2d584a14ec619ae8db9a09be03becd47598a
+4c77b1db780456f85c015a48a9a45cae9eac90ccf75219eb1a83eb2c4a72e546 mlx/mlx/c/ops.h https://github.com/ml-explore/mlx-c/blob/a26f2d584a14ec619ae8db9a09be03becd47598a/mlx/c/ops.h a26f2d584a14ec619ae8db9a09be03becd47598a
+b0f20e24bd02cba4c2f624cd83f68a096a9d4ae6b2e4c4eb30d13719660ecf36 mlx/mlx/c/optional.h https://github.com/ml-explore/mlx-c/blob/a26f2d584a14ec619ae8db9a09be03becd47598a/mlx/c/optional.h a26f2d584a14ec619ae8db9a09be03becd47598a
+7b21eea9c4b0b19636365b114f36d54ed1e534d9b353446b37aae8f9c3ef4df3 mlx/mlx/c/random.h https://github.com/ml-explore/mlx-c/blob/a26f2d584a14ec619ae8db9a09be03becd47598a/mlx/c/random.h a26f2d584a14ec619ae8db9a09be03becd47598a
+cc73482bf011f487d3aef4f1d1830bcd2eca7023009004412059570a9fb5c2f5 mlx/mlx/c/stream.h https://github.com/ml-explore/mlx-c/blob/a26f2d584a14ec619ae8db9a09be03becd47598a/mlx/c/stream.h a26f2d584a14ec619ae8db9a09be03becd47598a
+29b3cfafb60b536a27c2ad96f9868c892e9242754868e1b770f55b7cf34ef598 mlx/mlx/c/string.h https://github.com/ml-explore/mlx-c/blob/a26f2d584a14ec619ae8db9a09be03becd47598a/mlx/c/string.h a26f2d584a14ec619ae8db9a09be03becd47598a
+2cf31bbda041fdf60a83243cff2f9d000cff148b153f406158f8e77ff2072ceb mlx/mlx/c/transforms.h https://github.com/ml-explore/mlx-c/blob/a26f2d584a14ec619ae8db9a09be03becd47598a/mlx/c/transforms.h a26f2d584a14ec619ae8db9a09be03becd47598a
+2700a13d26aa07339a815b4762b74d9bd6ffa0a9a21298be828ca367b5817701 mlx/mlx/c/transforms_impl.h https://github.com/ml-explore/mlx-c/blob/a26f2d584a14ec619ae8db9a09be03becd47598a/mlx/c/transforms_impl.h a26f2d584a14ec619ae8db9a09be03becd47598a
+56f523542a591e80833e4a523316174e951f0508cae71b9ece577e7f1d4b0e09 mlx/mlx/c/vector.h https://github.com/ml-explore/mlx-c/blob/a26f2d584a14ec619ae8db9a09be03becd47598a/mlx/c/vector.h a26f2d584a14ec619ae8db9a09be03becd47598a
+d1c9aecddd98ad6c16b7c56c056f5b1040a633c4548fe97297481fd625450810 mlx/mlx/c/version.h https://github.com/ml-explore/mlx-c/blob/a26f2d584a14ec619ae8db9a09be03becd47598a/mlx/c/version.h a26f2d584a14ec619ae8db9a09be03becd47598a
+43070e2d4e532684de521b885f385d0841030efa2b1a20bafb76133a5e1379c1 pjrt/LICENSE https://github.com/openxla/xla/blob/b154f08806fae95cdfba6c91c33957ce190d6003/LICENSE b154f08806fae95cdfba6c91c33957ce190d6003
+e8edd4f516e9cfc82317312aa0e05123eeca4b6be348c11cf07570d87aaab098 pjrt/xla/pjrt/c/pjrt_c_api.h https://github.com/openxla/xla/blob/b154f08806fae95cdfba6c91c33957ce190d6003/xla/pjrt/c/pjrt_c_api.h b154f08806fae95cdfba6c91c33957ce190d6003
