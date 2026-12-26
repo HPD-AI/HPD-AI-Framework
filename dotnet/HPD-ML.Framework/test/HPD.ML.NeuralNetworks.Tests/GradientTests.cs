@@ -59,6 +59,8 @@ public class GradientTests
         [Op.MaxPoolBack] = new(x => new(Op.MaxPoolBack, [2, 1, 4, 4], [Constant(Apart(2, 1, 4, 4).Item2, 2, 1, 4, 4), MaxPool(Constant(Apart(2, 1, 4, 4).Item2, 2, 1, 4, 4), 2), x[0]], [2]), Around0(2, 1, 2, 2)),
         [Op.Take] = new(x => Take(x[0], Ids), Around0(3, 2)),
         [Op.AddAt] = new(x => new(Op.AddAt, [3, 2], [x[0], Ids]), Around0(3, 2, 2)),
+        // The places are whole numbers and have no gradient, as with IsPositive.
+        [Op.FirstAt] = new(x => x[0] * Reshape(new(Op.FirstAt, [6], [Reshape(Ids, 6)]), 2, 3), Around0(2, 3)),
         [Op.Select] = new(x => Where(x[0], x[1], x[2]), Apart(2, 3), Around0(2, 3), Around0(3)),
         // The second input is the values, and the position is a fixed number: it has no gradient.
         [Op.Put] = new(x => new(Op.Put, [3, 5], [x[0], x[1], 2f], [1]), Around0(3, 5), Around0(3, 2)),
@@ -73,7 +75,7 @@ public class GradientTests
     [Fact]
     public void EveryOperation_HasACase_ThatUsesIt()
     {
-        Assert.Equal(33, Operations.Length);
+        Assert.Equal(34, Operations.Length);
         Assert.Equal(Operations, Cases.Keys.Order());
         Assert.All(Cases, c =>
         {

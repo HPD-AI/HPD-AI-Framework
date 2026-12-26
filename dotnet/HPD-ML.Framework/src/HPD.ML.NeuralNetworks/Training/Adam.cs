@@ -26,7 +26,7 @@ public sealed class Adam(Rate? rate = null, float slow = 0.9f, float decay = 0) 
 
     private Rate Now => _steps == 0 ? rate : rate.Over(_steps);
 
-    internal override string Description
+    private protected override string Named
         => FormattableString.Invariant($"Adam with rate {Now} and slow {slow:R}") +
            (decay == 0 ? "" : FormattableString.Invariant($" and decay {decay:R}"));
 

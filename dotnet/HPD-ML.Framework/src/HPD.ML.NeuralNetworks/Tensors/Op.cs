@@ -13,5 +13,8 @@ internal enum Op
     Select, While,
 
     /// <summary>A copy with a slice along one axis replaced, from a position that may depend on the numbers.</summary>
-    Put
+    Put,
+
+    /// <summary>For every number in a list, the place where that number first is in it. The numbers are whole.</summary>
+    FirstAt
 }

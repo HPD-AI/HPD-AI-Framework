@@ -6,7 +6,8 @@ namespace HPD.ML.NeuralNetworks;
 /// <param name="Weight">Which of <see cref="Graph.Weights"/>.</param>
 /// <param name="Value">The new numbers, or with <paramref name="Rows"/>, the new numbers of those rows.</param>
 /// <param name="Rows">
-/// The numbers of the rows that are written; the others stay. Each row is named at most once. Null to write all.
+/// The numbers of the rows that are written; the others stay. A row may be named more than once, and then with the same
+/// numbers each time. Null to write all.
 /// </param>
 /// <param name="InPlace">
 /// Whether the engine may write it while the run goes on, so that a write of a slice costs only the slice. If the run

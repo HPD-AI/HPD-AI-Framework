@@ -2,6 +2,7 @@ namespace HPD.ML.NeuralNetworks;
 
 using System.Numerics;
 using System.Numerics.Tensors;
+using System.Runtime.InteropServices;
 using System.Runtime.Intrinsics;
 
 /// <summary>
@@ -46,7 +47,7 @@ internal sealed class PlainPlan : IKernelPlan
     public PlainPlan(Tensor tensor, int mostTiles)
     {
         _tensor = tensor;
-        if (tensor.Inputs.Length == 0 || PlainMatrices.Does(tensor.Op) || tensor.Op is Op.MaxPool or Op.MaxPoolBack or Op.Put)
+        if (tensor.Inputs.Length == 0 || PlainMatrices.Does(tensor.Op) || tensor.Op is Op.MaxPool or Op.MaxPoolBack or Op.Put or Op.FirstAt)
             return;
         int[] sizes = tensor.Sizes, from = tensor.Inputs[0].Sizes, args = tensor.Args;
         switch (tensor.Op)
@@ -82,7 +83,8 @@ internal sealed class PlainPlan : IKernelPlan
         _parts = (int)Math.Clamp(Math.Max(tensor.Length, tensor.Inputs[0].Length) * Effort / LeastWork, 1, most);
     }
 
-    public KernelSizes Sizes => new(0, 0, _parts);
+    // FirstAt sorts in its scratch: a place of 8 bytes for every number.
+    public KernelSizes Sizes => new(0, _tensor.Op == Op.FirstAt ? (long)_tensor.Length * sizeof(long) : 0, _parts);
 
     public bool Adds => PlainMatrices.Does(_tensor.Op) && _tensor.Op != Op.ConvWeight;
 
@@ -113,6 +115,8 @@ internal sealed class PlainPlan : IKernelPlan
             PlainPools.Compute(_tensor, a, call.B.Floats, call.C.Floats, result);
         else if (_tensor.Op == Op.Put)
             Put(a, call.B.Floats, call.C.Floats[0], result);
+        else if (_tensor.Op == Op.FirstAt)
+            FirstAt(a, MemoryMarshal.Cast<float, long>(call.Scratch.AsSpan())[..a.Count], result);
         else if (_axes.Length > 0)
             Walk(a, result, part);
         else if (_parts == 1)
@@ -127,6 +131,23 @@ internal sealed class PlainPlan : IKernelPlan
         }
 
         static Span<float> Part(ArraySegment<float> all, int first, int count) => all.Array is null ? default : all.AsSpan(first, count);
+    }
+
+    /// <summary>Sorted by number and then by place, the first place of each number leads those of the same.</summary>
+    private static void FirstAt(ReadOnlySpan<float> numbers, Span<long> sorted, Span<float> result)
+    {
+        for (int i = 0; i < numbers.Length; i++)
+            sorted[i] = ((long)(int)numbers[i] << 32) + i;
+        sorted.Sort();
+        int first = 0;
+        long number = long.MinValue;
+        foreach (long one in sorted)
+        {
+            int at = (int)(one & uint.MaxValue);
+            if (one >> 32 != number)
+                (number, first) = (one >> 32, at);
+            result[at] = first;
+        }
     }
 
     /// <summary>The target with a slice replaced. The target itself may be the output, and then only the slice is written.</summary>

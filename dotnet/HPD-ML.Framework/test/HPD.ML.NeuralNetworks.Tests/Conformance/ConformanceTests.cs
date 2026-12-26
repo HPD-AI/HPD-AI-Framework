@@ -79,7 +79,7 @@ public class ConformanceTests
         var tested = Engines.Named(engine).Make();
         var variants = Cases.Of(Enum.Parse<Op>(operation)).Where(v => v.Alone).ToArray();
         // These mix rows in every form: they add them up, or move them.
-        Assert.Equal(operation is "ConvWeight" or "AddAt", variants.Length == 0);
+        Assert.Equal(operation is "ConvWeight" or "AddAt" or "FirstAt", variants.Length == 0);
 
         foreach (var variant in variants)
         {

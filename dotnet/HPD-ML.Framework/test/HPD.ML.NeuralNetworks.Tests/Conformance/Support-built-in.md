@@ -50,3 +50,4 @@ The first of them that accepts an operation is taken.
 | Select | yes | yes |
 | While | yes | yes |
 | Put | yes | yes |
+| FirstAt | yes | none |

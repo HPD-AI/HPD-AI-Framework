@@ -120,6 +120,10 @@ public sealed class Step(Func<Tensor[], Tensor[]> body, bool training = true, in
         ulong number = ((ulong)(run?.RandomEpoch ?? 0) << 32) + (ulong)_runs;
         for (int i = 0; i < step.Randoms.Length; i++)
             Draw(step.Inputs[inputs.Length + i], step.Randoms[i].Normal, SeededRandom.Draw(seed, number, (ulong)i));
+        int next = inputs.Length + step.Randoms.Length;
+        foreach (var (waiting, _) in step.Waiting)
+            if (waiting.Room > 0)
+                waiting.Memory.Waiting(step.Inputs[next++], step.Inputs[next++]);
         for (int i = 0; i < step.Used.Length; i++)
             step.Held[i] = step.Used[i].Value;
         for (int i = 0; i < step.Caches.Length; i++)
@@ -131,6 +135,8 @@ public sealed class Step(Func<Tensor[], Tensor[]> body, bool training = true, in
 
         step.Program.Run(step.Inputs, step.Held, step.Outputs);
         _runs++;
+        foreach (var (waiting, at) in step.Waiting)
+            waiting.Memory.Ran(step.Outputs[at + 2][0] > 0, step.Outputs[at], step.Outputs[at + 1]);
         LastNotFinite = false;
         if (step.Watched.Length > 0)
             Watch(step.Watched, run);
@@ -194,7 +200,13 @@ public sealed class Step(Func<Tensor[], Tensor[]> body, bool training = true, in
         List<Tensor> outputs = [.. Body(x), .. recording.Prints.Select(p => p.Value)];
         int shown = outputs.Count;
         var guards = Guards(recording, outputs);
-        int watched = recording.Updates.Count > 0 ? 5 : 0;
+        // After what is watched: for the rows that wait, what this batch adds to them.
+        var waiting = new List<(Waiting, int)>();
+        foreach (var one in recording.Waiting)
+        {
+            waiting.Add((one, outputs.Count));
+            outputs.AddRange([one.NewLines, one.NewNumbers, one.Apply]);
+        }
         Stored[] used = [.. recording.Now.Keys];
         var caches = recording.Caches.ToArray();
 
@@ -203,11 +215,15 @@ public sealed class Step(Func<Tensor[], Tensor[]> body, bool training = true, in
         int[] changed = [.. used.Index().Where(s => recording.Now[s.Item] != s.Item.Leaf).Select(s => s.Index)];
         Update[] updates =
         [
-            .. changed.Select(i => new Update(i, recording.Now[used[i]], Guard: GuardOf(used[i]))),
+            .. changed.Select(i =>
+                recording.ByRows.TryGetValue(used[i], out var rows) && rows.All == recording.Now[used[i]]
+                    ? new Update(i, rows.Numbers, rows.Lines, Guard: GuardOf(used[i]))
+                    : new Update(i, recording.Now[used[i]], Guard: GuardOf(used[i]))),
             .. caches.Index().Where(c => c.Item.Value.Now != c.Item.Value.Leaf)
                 .Select(c => new Update(used.Length + c.Index, c.Item.Value.Now, InPlace: true))
         ];
-        var graph = new Graph([.. x, .. recording.Randoms.Select(r => r.Numbers)], [.. outputs], weights, updates);
+        Tensor[] earlier = [.. recording.Waiting.Where(w => w.Room > 0).SelectMany(w => new[] { w.Lines!, w.Numbers! })];
+        var graph = new Graph([.. x, .. recording.Randoms.Select(r => r.Numbers), .. earlier], [.. outputs], weights, updates);
         var program = Engine.Current.Compile(graph).Prepare(Weights.None);
         var tableSizes = graph.TableSizes();
 
@@ -224,7 +240,10 @@ public sealed class Step(Func<Tensor[], Tensor[]> body, bool training = true, in
             [.. inputs.Select(v => v.Shape.ToArray())],
             program,
             program.Hold(),
-            [.. x.Select(_ => Array.Empty<float>()), .. recording.Randoms.Select(r => new float[r.Numbers.Length])],
+            [
+                .. x.Select(_ => Array.Empty<float>()), .. recording.Randoms.Select(r => new float[r.Numbers.Length]),
+                .. earlier.Select(e => new float[e.Length])
+            ],
             new float[outputs.Count][],
             [.. outputs.Skip(shown).Select(o => new float[o.Length])],
             [.. recording.Randoms],
@@ -234,7 +253,8 @@ public sealed class Step(Func<Tensor[], Tensor[]> body, bool training = true, in
             [.. changed.Select(i => used[i])],
             [.. recording.Prints.Select(p => p.Name)],
             [.. outputs.Take(shown).Select(o => o.Sizes)],
-            [.. x.Index().Where(i => tableSizes.ContainsKey(i.Item)).Select(i => (i.Index, tableSizes[i.Item]))]);
+            [.. x.Index().Where(i => tableSizes.ContainsKey(i.Item)).Select(i => (i.Index, tableSizes[i.Item]))],
+            [.. waiting]);
     }
 
     /// <summary>
@@ -320,6 +340,7 @@ public sealed class Step(Func<Tensor[], Tensor[]> body, bool training = true, in
     /// <param name="Prints">The names of what it prints.</param>
     /// <param name="Shapes">The shapes of what it gives and prints, without what is watched.</param>
     /// <param name="TableSizes">The inputs that pick lines of a table, and how many lines that has.</param>
+    /// <param name="Waiting">The optimizer rows that wait, and where the outputs of what to add to them start.</param>
     private sealed record Recorded(
         int[][] For,
         IPrepared Program,
@@ -334,7 +355,8 @@ public sealed class Step(Func<Tensor[], Tensor[]> body, bool training = true, in
         Stored[] Changed,
         string[] Prints,
         int[][] Shapes,
-        (int Input, int Lines)[] TableSizes)
+        (int Input, int Lines)[] TableSizes,
+        (Waiting Rows, int At)[] Waiting)
     {
         public bool Fits(Values[] inputs)
         {
@@ -342,6 +364,10 @@ public sealed class Step(Func<Tensor[], Tensor[]> body, bool training = true, in
                 return false;
             for (int i = 0; i < inputs.Length; i++)
                 if (!inputs[i].Shape.AsSpan().SequenceEqual(For[i]))
+                    return false;
+            // And there is room for just as many rows that wait as there are now.
+            foreach (var (rows, _) in Waiting)
+                if (Optimizer.Memory.RoomFor(rows.Memory.WaitingRows) != rows.Room)
                     return false;
             return true;
         }

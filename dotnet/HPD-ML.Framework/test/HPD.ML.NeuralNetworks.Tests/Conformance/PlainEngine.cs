@@ -216,6 +216,8 @@ internal sealed class PlainEngine : IEngine
                 return o;
             }
 
+            case Op.FirstAt: return Each(i => Array.IndexOf(x[0], x[0][i]));
+
             case Op.Put:
             {
                 int axis = args[0], length = t.Inputs[1].Sizes[axis];

@@ -131,6 +131,30 @@ var recipe = new NetworkOptions
   its running averages once per part), and `Dropout` drops other numbers than it would in one large batch. A `Loss` of your own
   must be an average over the rows. An epoch ends its last update, however few batches that has.
 
+### Large tables
+
+An `Embedding` has a row for every word, and an ordinary update changes all of them, also those that the batch did not look up.
+With a large vocabulary, that is most of the time of a step. An optimizer can change the used rows only:
+
+```csharp
+var large = new NetworkOptions { Optimizer = () => new Adam(0.01f) { OnlyUsedRows = true } };
+```
+
+A step then costs about the same with a million rows as with twenty thousand. **The results are not the same**, so it is off
+unless you say so.
+
+- It works on every weight that the loss reads only by looking rows up, with `Embedding` or `Take`. A weight that is also
+  read as a whole, such as a table that the last layer multiplies with again, is changed as a whole.
+- A row is **used** when the batch looks it up, even if its gradient is 0. A text filled up with the word 0 uses row 0.
+- A row that is **not used is left exactly as it is**, and so is what `Adam` remembers about it. It does not move on in its
+  earlier direction, its remembered sizes do not fade, and it gets no weight decay. So a rare word is decayed less often than
+  a common one. `Adam` counts updates for the whole table, not for each row.
+- `ClipTotal`, `BatchParts` and checkpoints work with it. With `BatchParts`, the used rows of the batches are kept until the
+  update, and the rows of any of them change.
+- An optimizer of your own gets the used rows alone as its `weight`, `gradient` and `memory`. A row can be there more than
+  once, so it must treat each row by itself. The same holds for `Gradients.Each`.
+- What still grows with the table: its memory, a checkpoint, saving, and keeping the best weights after an epoch.
+
 ### Watching a run
 
 `Progress` tells, at the end of each epoch, `Loss` and `ValidationLoss`. Every `ReportEverySteps` updates (100) it also tells, with
@@ -428,6 +452,7 @@ An ordinary application on an x86 processor without FMA runs, but its matrix mul
 ## What it cannot do yet
 
 - **Use a graphics card.** It uses all cores of the processor, which is enough for tables and small photos, but not for large networks.
-- **Learn a very large vocabulary quickly.** Every training step goes through the whole table of an `Embedding`, also for words that are not
-  in the batch. A table with a million words costs that time and memory in each step. Keep the words that occur often.
+- **Learn a very large vocabulary as if every row counted.** An ordinary training step goes through the whole table of an
+  `Embedding`, so a table with a million words costs that time and memory in each. [`OnlyUsedRows`](#large-tables) avoids it, with other
+  results.
 - **Start from an existing model** from another library.

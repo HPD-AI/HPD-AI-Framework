@@ -31,6 +31,15 @@ internal sealed class Recording : IDisposable
     /// <summary>What each stored value holds at this point of the step, in the order of first use.</summary>
     public Dictionary<Stored, Tensor> Now { get; } = [];
 
+    /// <summary>
+    /// The stored values whose last write changes only some rows: the whole value after it, which <see cref="Now"/> holds
+    /// until something else is written, the new numbers of those rows, and which they are.
+    /// </summary>
+    public Dictionary<Stored, (Tensor All, Tensor Numbers, Tensor Lines)> ByRows { get; } = [];
+
+    /// <summary>The optimizers' rows that wait for their update, as this step reads and adds to them.</summary>
+    public List<Waiting> Waiting { get; } = [];
+
     /// <summary>Every value a stored one has had in this step, oldest first.</summary>
     public List<(Stored Owner, Tensor Value)> History { get; } = [];
 
@@ -101,6 +110,18 @@ internal sealed class Recording : IDisposable
             _shaped.ForEach(s => s.ForgetShape());
     }
 }
+
+/// <summary>
+/// The gradient rows of earlier batches of one update, for one weight: the step is given them, and says what to add.
+/// </summary>
+/// <param name="Room">For how many rows <paramref name="Lines"/> and <paramref name="Numbers"/> have room, 0 if there are none.</param>
+/// <param name="Lines">The input for the lines of the rows that wait, or null.</param>
+/// <param name="Numbers">The input for their numbers, or null.</param>
+/// <param name="NewLines">The lines of this batch.</param>
+/// <param name="NewNumbers">Their numbers.</param>
+/// <param name="Apply">1 when the update is made, and then nothing waits any more.</param>
+internal sealed record Waiting(
+    Optimizer.Memory Memory, int Room, Tensor? Lines, Tensor? Numbers, Tensor NewLines, Tensor NewNumbers, Tensor Apply);
 
 /// <summary>What one call of Update did.</summary>
 /// <param name="Written">The weights and what is remembered about them, which only change if the step is applied.</param>

@@ -279,6 +279,16 @@ internal static class Cases
             Together("AddAt many lines", [2001], r => Of(
                 x => new(Op.AddAt, [97, 65], [x[0], x[1]]), Shared(r, 65), new Leaf([r], Kind.Lines, Slope: false, Lines: 97)))
         ],
+        [Op.FirstAt] =
+        [
+            // A network only asks for gradients through what is looked up with it, never through the places themselves.
+            .. Widths.Select(w => Together($"FirstAt of {w} rows of lines", Few, r => Of(
+                x => new(Op.FirstAt, [r * w], [Reshape(x[0], r * w)]), new Leaf([r, w], Kind.Lines, PerRow: true, Slope: false, Lines: 5)))),
+            Together("FirstAt of many lines", [2001], r => Of(
+                x => new(Op.FirstAt, [r], [x[0]]), new Leaf([r], Kind.Lines, Slope: false, Lines: 97))),
+            Together("FirstAt of large numbers", [1, 257], r => Of(
+                x => new(Op.FirstAt, [r], [x[0]]), new Leaf([r], Kind.Lines, Slope: false, Lines: 1 << 24)))
+        ],
         [Op.Select] =
         [
             .. EachWidth("Select", (r, w) => Of(x => Where(x[0], x[1], x[2]), Rows(r, w) with { Slope = false }, Rows(r, w), Rows(r, w))),
