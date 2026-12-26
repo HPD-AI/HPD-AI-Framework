@@ -33,7 +33,7 @@ internal static partial class PaceCheck
             Stop();
 
             var page = Path.Combine(place, "pace.html");
-            await File.WriteAllTextAsync(page, "<title>Pace page</title><label>City <input></label><p><label>Story <textarea></textarea></label><p><div contenteditable role=textbox aria-label=Free>x</div>");
+            await File.WriteAllTextAsync(page, "<title>Pace page</title><label>City <input></label><p><label>Story <textarea></textarea></label><p><div contenteditable role=textbox aria-label=Free>x</div><script>setInterval(() => { const e = document.activeElement, n = (e.value ?? e.innerText).length; document.title = 'Pace page ' + n }, 200)</script>");
             Start(browser, $"--user-data-dir={Path.Combine(place, "profile")}", "--no-first-run", "--no-default-browser-check", "--force-renderer-accessibility", new Uri(page).AbsoluteUri);
             await FieldsAsync("Pace page", "City", "Story", "Free");
             Stop();
@@ -123,7 +123,13 @@ internal static partial class PaceCheck
             await PaceAsync(new Field(Path.GetFileName(editor), window, Line, async () =>
             {
                 if (saved.ElapsedMilliseconds > 700) { Press(0x53, control: true); saved.Restart(); await Task.Delay(100); }
-                try { return await File.ReadAllTextAsync(file); } catch (IOException) { return null; }
+                try
+                {
+                    // Shared with the editor: one that finds its file held shows a message, which then takes the keys.
+                    using var reader = new StreamReader(new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete));
+                    return await reader.ReadToEndAsync();
+                }
+                catch (IOException) { return null; }
             }, () => { Press(0x41, control: true); Press(0x2e); }));
             Stop();
         }
@@ -136,10 +142,11 @@ internal static partial class PaceCheck
             {
                 ("the backend", 1, 500, async t => { var sent = await input.SendAsync(new TextInput(t), field.Window, InputRouteCatalog.Allowed("headed"), Deadline.After(TimeSpan.FromSeconds(60))); if (sent.Refusal is not null) Console.WriteLine($"    {sent.Refusal} {sent.Hint}"); }),
                 ("all at once", 1, 1500, t => { Send([.. Events(t)]); return Task.CompletedTask; }),
-                ("groups, read by the text's own key", 2, 1500, t => ReadAsync(t, 0xe7)),
-                ("groups, read by a key of no meaning", 2, 1500, t => ReadAsync(t, 0xe8)),
-                ("groups, read by the text's own key", 1, 6000, t => ReadAsync(t, 0xe7)),
-                ("groups, read by a key of no meaning", 1, 6000, t => ReadAsync(t, 0xe8)),
+                ("16 and a pause", 2, 1500, t => GroupsAsync(t, 16)),
+                ("32 and a pause", 2, 1500, t => GroupsAsync(t, 32)),
+                ("all at once", 1, 4000, t => { Send([.. Events(t)]); return Task.CompletedTask; }),
+                ("16 and a pause", 1, 6000, t => GroupsAsync(t, 16)),
+                ("32 and a pause", 1, 6000, t => GroupsAsync(t, 32)),
             })
                 for (var i = 0; i < times; i++)
                 {
@@ -162,6 +169,7 @@ internal static partial class PaceCheck
                     }
                     var whole = Same(held, part);
                     Console.WriteLine($"    {(whole ? "whole" : "LOST ")} {part.Length,5} units {way}: sent in {gone} ms, {(whole ? $"there after {clock.ElapsedMilliseconds} ms" : Difference(part, held ?? ""))}");
+                    if (!whole) Console.WriteLine($"          its window says: {string.Join(" | ", (await a11y.ListWindowsAsync(Soon())).Windows.Where(w => w.Id == field.Window).Select(w => w.Title.Value))}");
                     if (!whole && way == "the backend") lost.Add($"{field.Name}: {Difference(part, held ?? "")}");
                 }
         }
@@ -203,39 +211,15 @@ internal static partial class PaceCheck
         if (SendInput((uint)events.Length, events, InputSize) is var sent && sent != events.Length) Console.WriteLine($"    (SendInput took {sent} of {events.Length} events)");
     }
 
-    /// <summary>
-    /// Groups of events, each only after the app has read the one before it: a thread that shares the app's input state sees a
-    /// key's toggle change when the app takes its message, not when it was sent. That key is the one text comes as, whose
-    /// toggle changes with every unit of an odd group, or one without a meaning, sent behind each group.
-    /// </summary>
-    private static Task ReadAsync(string text, int key) => Task.Factory.StartNew(() =>
+    /// <summary>Groups of characters with the shortest pause the system's timer gives between them.</summary>
+    private static async Task GroupsAsync(string text, int size)
     {
-        const int Group = 101;
-        var target = GetWindowThreadProcessId(Focused().Focus, 0);
-        var own = GetCurrentThreadId();
-        GetKeyState(key); // gives this thread an input state of its own to share
-        var attached = AttachThreadInput(own, target, 1);
-        var (stalls, slowest) = (0, 0L);
-        try
+        foreach (var group in Events(text).Chunk(2 * size))
         {
-            for (var at = 0; at < text.Length; at += Group)
-            {
-                var part = text[at..Math.Min(text.Length, at + Group)];
-                var events = Events(part).ToList();
-                if (key == 0xe8) { events.Add(new() { Type = 1, Key = 0xe8 }); events.Add(new() { Type = 1, Key = 0xe8, Flags = 2 }); }
-                else if (part.Length % 2 == 0) continue; // the last part only: sent below, with nothing to tell when it was read
-                var before = GetKeyState(key) & 1;
-                Send([.. events]);
-                var clock = Stopwatch.StartNew();
-                while ((GetKeyState(key) & 1) == before && clock.ElapsedMilliseconds < 4000) Thread.Sleep(1);
-                if (clock.ElapsedMilliseconds >= 4000 && ++stalls == 3) { Console.WriteLine("    (never seen to be read)"); return; }
-                slowest = Math.Max(slowest, clock.ElapsedMilliseconds);
-            }
-            if (key != 0xe8 && text.Length % Group % 2 == 0) Send([.. Events(text[^(text.Length % Group)..])]);
+            Send(group);
+            await Task.Delay(1);
         }
-        finally { AttachThreadInput(own, target, 0); }
-        Console.WriteLine($"    (attached {attached}, {stalls} groups not seen to be read, the slowest took {slowest} ms)");
-    }, CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
+    }
 
     private static unsafe GuiThreadInfo Focused()
     {
@@ -275,16 +259,4 @@ internal static partial class PaceCheck
 
     [LibraryImport("user32.dll")]
     private static unsafe partial int GetClassNameW(nint window, char* name, int size);
-
-    [LibraryImport("user32.dll")]
-    private static partial uint GetWindowThreadProcessId(nint window, nint process);
-
-    [LibraryImport("user32.dll")]
-    private static partial int AttachThreadInput(uint thread, uint to, int attach);
-
-    [LibraryImport("user32.dll")]
-    private static partial short GetKeyState(int key);
-
-    [LibraryImport("kernel32.dll")]
-    private static partial uint GetCurrentThreadId();
 }
