@@ -6,7 +6,7 @@ internal static class NeuralNetworkCodecs
 {
     public static void Register(ZipSerializer s)
     {
-        s.Transform<NetworkTransform>("hpd.ml.neural-network-2", Write, Read);
+        s.Transform<NetworkTransform>("hpd.ml.neural-network", Write, Read, version: 2); // 2: the format of each weight
 
         s.Parameters<NetworkParameters>("hpd.ml.neural-network-parameters",
             (p, w) =>
