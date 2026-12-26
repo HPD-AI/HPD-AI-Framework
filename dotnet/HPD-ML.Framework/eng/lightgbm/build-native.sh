@@ -16,8 +16,8 @@ set -euo pipefail
 
 # LightGBM 4.7.0, the version the LightGBM NuGet package of the other platforms has. The commit pins its submodules too.
 LIGHTGBM_COMMIT=8f7036f03627054d5a54a6f965b13f4b9ff2cb63
-# LLVM 18.1.8, for libomp.
-LLVM_COMMIT=3b5b5c1ec4a3095ab096dd780e84d7ab81f3d7ff
+# LLVM 20.1.8, for libomp. Not older than the compiler that builds with it, or functions it calls are missing.
+LLVM_COMMIT=87f0227cb60147a26a1eeb4fb06e3b505e9c7261
 MACOS_TARGET=12.0
 GLIBC_MAX=2.17
 IMAGE_aarch64=quay.io/pypa/manylinux2014_aarch64@sha256:e4d7d26b1d37a6b0d7a81375578c40f30caeed714f4c4e4ef0d2bce2468dc8db
