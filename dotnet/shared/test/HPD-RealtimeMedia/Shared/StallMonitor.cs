@@ -15,7 +15,7 @@ internal sealed class StallMonitor : IAsyncDisposable
     private static readonly TimeSpan Threshold = TimeSpan.FromMilliseconds(30);
 
     private readonly CancellationTokenSource stop = new();
-    private readonly ConcurrentQueue<TimeSpan> stalls = new();
+    private readonly ConcurrentQueue<(long From, long To)> stalls = new();
     private readonly Task loop;
 
     public StallMonitor() => loop = Task.Run(WatchAsync);
@@ -23,11 +23,17 @@ internal sealed class StallMonitor : IAsyncDisposable
     public int Count => stalls.Count;
 
     /// <summary>Gets the longest stall, or zero.</summary>
-    public TimeSpan Longest => stalls.DefaultIfEmpty(TimeSpan.Zero).Max();
+    public TimeSpan Longest => stalls.Select(Length).DefaultIfEmpty(TimeSpan.Zero).Max();
 
-    public TimeSpan Total => stalls.Aggregate(TimeSpan.Zero, static (sum, stall) => sum + stall);
+    public TimeSpan Total => During(long.MinValue, long.MaxValue);
 
-    public override string ToString() => $"stalls: {(stalls.IsEmpty ? "none" : string.Join(", ", stalls.Select(static stall => $"{stall.TotalMilliseconds:F0} ms")))}";
+    /// <summary>Gets how long the stalls were that touch a time between two timestamps of <see cref="Stopwatch"/>.</summary>
+    public TimeSpan During(long from, long to) =>
+        stalls.Where(stall => stall.To >= from && stall.From <= to).Aggregate(TimeSpan.Zero, static (sum, stall) => sum + Length(stall));
+
+    public override string ToString() => $"stalls: {(stalls.IsEmpty ? "none" : string.Join(", ", stalls.Select(static stall => $"{Length(stall).TotalMilliseconds:F0} ms")))}";
+
+    private static TimeSpan Length((long From, long To) stall) => Stopwatch.GetElapsedTime(stall.From, stall.To);
 
     public async ValueTask DisposeAsync()
     {
@@ -42,12 +48,13 @@ internal sealed class StallMonitor : IAsyncDisposable
         while (!stop.IsCancellationRequested)
         {
             await Task.Delay(5);
-            TimeSpan gap = Stopwatch.GetElapsedTime(last);
-            last = Stopwatch.GetTimestamp();
-            if (gap > Threshold)
+            long now = Stopwatch.GetTimestamp();
+            if (Length((last, now)) > Threshold)
             {
-                stalls.Enqueue(gap);
+                stalls.Enqueue((last, now));
             }
+
+            last = now;
         }
     }
 }

@@ -1,11 +1,13 @@
 #nullable enable
 
+using System.Diagnostics;
 using System.Net;
 using System.Runtime.InteropServices;
 using HPD.Audio.Primitives;
 using HPD.Media.Rtp;
 using HPD.Video.Pipeline;
 using HPD.Media.RtpTransport;
+using HPD.Media.TestSupport;
 using HPD.Calls;
 using HPD.Calls.Rtp;
 using HPD.Calls.WebRTC;
@@ -244,7 +246,8 @@ public sealed class WebRtcCallVideoTests
 
     /// <summary>
     /// A voice with its picture (<see cref="Call.PlayAsync"/>): a burst of sound and the frame that belongs to it arrive with
-    /// capture times at most 40 ms apart (V-S5 design section 8).
+    /// capture times at most 40 ms apart (V-S5 design section 8). A picture is stamped when it leaves, so one that a stall of the
+    /// machine held back after its sound had left is later by that stall, and by no more.
     /// </summary>
     [Fact]
     public async Task APlayedVoiceAndItsPicture_ArriveInStepByCaptureTime()
@@ -255,7 +258,8 @@ public sealed class WebRtcCallVideoTests
         await Task.WhenAll(offerer.WaitForConnectedAsync(), answerer.WaitForConnectedAsync()).WaitAsync(Timeout);
 
         var heard = new List<TimeSpan>();
-        var seen = new Dictionary<byte, TimeSpan>();
+        var seen = new Dictionary<byte, (TimeSpan CapturedAt, long ArrivedAt)>();
+        await using var machine = new StallMonitor();
         using var stop = new CancellationTokenSource(Timeout);
         Task hearing = Task.Run(async () =>
         {
@@ -283,7 +287,7 @@ public sealed class WebRtcCallVideoTests
                 {
                     if (frame.Frame.CaptureTime is { } at)
                     {
-                        seen.TryAdd(frame.Frame.Y.Data.Span[0], at);
+                        seen.TryAdd(frame.Frame.Y.Data.Span[0], (at, Stopwatch.GetTimestamp()));
                         if (seen.ContainsKey(Voice.MarkOfBurst(Voice.Bursts - 1)))
                         {
                             return;
@@ -302,10 +306,15 @@ public sealed class WebRtcCallVideoTests
         Assert.Equal(Voice.Bursts, heard.Count);
         for (int burst = 0; burst < Voice.Bursts; burst++)
         {
-            TimeSpan picturedAt = seen[Voice.MarkOfBurst(burst)];
+            (TimeSpan picturedAt, long arrivedAt) = seen[Voice.MarkOfBurst(burst)];
+            TimeSpan apart = (picturedAt - heard[burst]).Duration();
+
+            // From the sound's time to the picture's arrival, and the little that the way here takes.
+            long since = arrivedAt - (long)((apart + TimeSpan.FromMilliseconds(40)).TotalSeconds * Stopwatch.Frequency);
+            TimeSpan stalled = machine.During(since, arrivedAt);
             Assert.True(
-                (picturedAt - heard[burst]).Duration() <= TimeSpan.FromMilliseconds(40),
-                $"Burst {burst}: sound at {heard[burst]}, picture at {picturedAt}.");
+                apart <= TimeSpan.FromMilliseconds(40) + stalled,
+                $"Burst {burst}: sound at {heard[burst]}, picture at {picturedAt}; the machine stalled for {stalled.TotalMilliseconds:F0} ms then ({machine}).");
         }
     }
 

@@ -1224,9 +1224,9 @@ static void SmokeJitterBufferAndSchedulingMediaSessions()
 
         AudioReadResult read = sessions[1].InboundAudio!.ReadAsync(timeout.Token).AsTask().GetAwaiter().GetResult();
         Require(read.HasFrame && read.Frame.SamplesPerChannel == 160, "The jitter buffer did not play a 20 ms frame.");
-        // On a machine that holds the sender up a packet can come after its turn: it is counted late, and not played.
+        // On a machine that holds the sender up a packet can come after its turn, and is counted late, or be discarded to take back the delay.
         RtpJitterBufferStatistics jitter;
-        while ((jitter = sessions[1].JitterBufferStatistics!.Value).PlayedPackets + jitter.LatePackets < 10)
+        while ((jitter = sessions[1].JitterBufferStatistics!.Value).PlayedPackets + jitter.LatePackets + jitter.DiscardedPackets < 10)
         {
             Require(!timeout.IsCancellationRequested, $"The jitter buffer did not take the paced packets: {jitter}.");
             Thread.Sleep(10);
