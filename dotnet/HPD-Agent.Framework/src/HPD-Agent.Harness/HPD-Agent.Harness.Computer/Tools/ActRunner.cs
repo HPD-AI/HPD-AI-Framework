@@ -34,7 +34,8 @@ internal sealed record ActSettings(
 }
 
 /// <param name="Pictures">Whether a view may bring a picture: the model takes images.</param>
-internal sealed record ViewSettings(bool Pictures);
+/// <param name="Offered">What the model has beside Act: an answer gives no advice to call what it has not.</param>
+internal sealed record ViewSettings(bool Pictures, OfferedTools Offered);
 
 /// <summary>
 /// The Act batch runner (Act.Proposal.md sections 3 to 6): validates the whole batch before anything is sent, takes the
@@ -86,7 +87,7 @@ internal static class ActRunner
         var window = host.Observed.WorkedIn is { } worked && host.Observed.Refs.TryWindow(worked, out var id) && windows.Windows.Any(w => w.Id == id) ? id
             : (windows.Windows.FirstOrDefault(w => w.Focused.IsTrue()) ?? windows.Windows.FirstOrDefault())?.Id;
         var (text, _) = await AutomaticView.ComposeAsync(host.A11y, host.Observed, new ViewAfter(window, []), windows, Unpictured(host), deadline, ct).ConfigureAwait(false);
-        return WithoutReads(await NothingOpenAsync(host, result, windows, ct).ConfigureAwait(false)) with { View = text };
+        return WithoutAbsent(await NothingOpenAsync(host, result, windows, ct).ConfigureAwait(false), host.Settings.View.Offered) with { View = text };
     }
 
     /// <summary>
@@ -112,12 +113,13 @@ internal static class ActRunner
     private static ObserveOptions Unpictured(ActHost host) =>
         host.Settings.View is { Pictures: true } ? host.Settings.Observe with { Picture = Task.FromResult<CapturedImage?>(null) } : host.Settings.Observe;
 
-    /// <summary>The result without advice to call the tools that a model with automatic views does not have.</summary>
-    private static ActResult WithoutReads(ActResult r)
+    /// <summary>The result without advice to call the tools that this model does not have.</summary>
+    private static ActResult WithoutAbsent(ActResult r, OfferedTools offered) => r with
     {
-        return r with { Error = Plain(r.Error), Next = null, Steps = [.. r.Steps.Select(s => s with { Warning = AutomaticView.WithoutReads(s.Warning), Error = Plain(s.Error) })] };
-        static ComputerError? Plain(ComputerError? e) => e is null ? null : e with { Message = AutomaticView.WithoutReads(e.Message) ?? e.Message, Hint = AutomaticView.WithoutReads(e.Hint) };
-    }
+        Error = r.Error is { } e ? AutomaticView.WithoutAbsent(e, offered) : null,
+        Next = offered.Observe ? r.Next : null,
+        Steps = [.. r.Steps.Select(s => s with { Warning = AutomaticView.WithoutAbsent(s.Warning, offered), Error = s.Error is { } failed ? AutomaticView.WithoutAbsent(failed, offered) : null })],
+    };
 
     // ------------------------------------------------------------------ validation
 
@@ -620,7 +622,7 @@ internal static class ActRunner
             var ready = window is { } front && _trees.TryGetValue(front, out var read) ? read : default;
             var (text, tree) = await AutomaticView.ComposeAsync(host.A11y, host.Observed,
                 new ViewAfter(window, _worked, _place, ready.Tree is null ? null : (ready.Tree, ready.At), ready.Whole), after, shooting is null ? host.Settings.Observe : host.Settings.Observe with { Picture = AutomaticView.ShotOf(shooting) }, limit, ct).ConfigureAwait(false);
-            result = WithoutReads(result) with { View = text };
+            result = WithoutAbsent(result, view.Offered) with { View = text };
             if (window is { } shown) host.Observed.WorkedIn = _refs.Window(shown);
             if (shooting is null || await shooting.ConfigureAwait(false) is not { Ok: true, Shot: { } shot, Capture: { } capture } picture || !_emitted) return result;
             if (result.Windows is { Closed.Count: > 0 }) _signs.Add(ProjectionRules.PictureSign.WindowClosed);

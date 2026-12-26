@@ -16,7 +16,7 @@ namespace HPD.Agent.ToolHarness.Computer.Tests;
 public sealed class SandboxBindingTests
 {
     [Fact]
-    public void AutomaticView_offers_Act_alone_and_the_first_look_reads_the_settings_from_the_definition()
+    public void By_default_Act_alone_is_offered_others_are_added_and_the_first_look_reads_the_settings_from_the_definition()
     {
         static AgentConfig With(ComputerHarnessConfig settings) => new AgentConfig { Name = "computer" }.WithToolHarness<ComputerToolHarness>(o => o.Configure(settings));
         static string[] Offered(AgentConfig? config)
@@ -24,15 +24,18 @@ public sealed class SandboxBindingTests
             static Microsoft.Extensions.AI.AITool Tool(string name, string harness) => HPDAIFunctionFactory.Create((_, _, _) => Task.FromResult<object?>(null),
                 new HPDAIFunctionFactoryOptions { Name = name, AdditionalProperties = new() { ["ToolHarnessName"] = harness } });
             List<Microsoft.Extensions.AI.AITool> tools = [Tool("Observe", "ComputerToolHarness"), Tool("Act", "ComputerToolHarness"), Tool("Capture", "ComputerToolHarness"), Tool("Capture", "Camera")];
-            ComputerDesktops.HideLooking(tools, config);
+            ComputerDesktops.HideLooking(tools, ComputerHarnessConfig.Offered(config));
             return [.. tools.Select(t => $"{t.AdditionalProperties["ToolHarnessName"]}.{t.Name}")];
         }
 
         string[] all = ["ComputerToolHarness.Observe", "ComputerToolHarness.Act", "ComputerToolHarness.Capture", "Camera.Capture"];
-        var automatic = new ComputerHarnessConfig { AutomaticView = true, Opening = OpeningView.Text, HelperPath = "/x/helper" };
+        var automatic = new ComputerHarnessConfig { Opening = OpeningView.Text, HelperPath = "/x/helper" };
         Offered(With(automatic)).Should().Equal("ComputerToolHarness.Act", "Camera.Capture");
-        Offered(With(automatic).WithTool<ComputerToolHarness>("Act").WithTool<ComputerToolHarness>("Capture")).Should().Equal(all, "what the definition names is not taken away");
-        Offered(With(new ComputerHarnessConfig())).Should().Equal(all);
+        Offered(With(automatic).WithTool<ComputerToolHarness>("Act").WithTool<ComputerToolHarness>("Capture")).Should().Equal(["ComputerToolHarness.Act", "ComputerToolHarness.Capture", "Camera.Capture"], "what the definition names is not taken away");
+        Offered(new AgentConfig { Name = "plain" }.WithToolHarness<ComputerToolHarness>()).Should().Equal("ComputerToolHarness.Act", "Camera.Capture");
+        Offered(With(new ComputerHarnessConfig { OfferObserve = true })).Should().Equal("ComputerToolHarness.Observe", "ComputerToolHarness.Act", "Camera.Capture");
+        Offered(With(new ComputerHarnessConfig { OfferCapture = true })).Should().Equal("ComputerToolHarness.Act", "ComputerToolHarness.Capture", "Camera.Capture");
+        Offered(With(new ComputerHarnessConfig { AutomaticView = false })).Should().Equal(all);
         Offered(new AgentConfig { Name = "none" }).Should().Equal(all);
 
         ComputerHarnessConfig.In(With(automatic)).Should().Be(automatic);

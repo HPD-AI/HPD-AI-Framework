@@ -125,10 +125,13 @@ internal sealed record ViewAfter(WindowId? Window, IReadOnlyCollection<string> A
 internal static partial class AutomaticView
 {
     /// <summary>What the model is told once, with the first look.</summary>
-    public const string Guide =
+    public static string Guide(OfferedTools offered) =>
         "Each answer of Act shows what changed and then where you are working, in full; other parts of the window are a line each, and windows you worked in before are " +
-        "shown in short. There is no separate tool for looking: to see more of something, go there and the answer shows it: scroll to it, or open the menu, tab, list or panel it is in. That is how to look here, and it changes nothing. " +
-        "A screenshot comes with the answer when text does not say enough; its id and pixels can be used in at. All refs stay usable.";
+        "shown in short. " +
+        (offered.Observe ? "Do not read again what an answer shows; Observe reads what it leaves out. "
+            : $"There is no separate tool for {(offered.Capture ? "reading" : "looking")}: to see more of something, go there and the answer shows it: scroll to it, or open the menu, tab, list or panel it is in. That is how to look here, and it changes nothing. ") +
+        "A screenshot comes with the answer when text does not say enough; its id and pixels can be used in at. " +
+        (offered.Capture ? "Capture takes one when you need another. " : "") + "All refs stay usable.";
 
     /// <summary>The view, and the tree it was made from (null when there is no window).</summary>
     public static async Task<(string Text, ObservedTree? Tree)> ComposeAsync(IAccessibilityBackend a11y, ObserveState state, ViewAfter after, WindowInventory windows, ObserveOptions options, Deadline deadline, CancellationToken ct)
@@ -293,26 +296,34 @@ internal static partial class AutomaticView
     /// <summary>
     /// The words of an answer without advice to call a tool that is not there: the answer has the view that would have shown.
     /// </summary>
-    public static string? WithoutReads(string? text)
+    public static string? WithoutAbsent(string? text, OfferedTools offered)
     {
-        if (text is null) return null;
-        text = Before().Replace(text, m => m.Value[0] is 'O' ? "See the view before retrying" : "see the view before retrying").Replace(", or read the element", " and the view", StringComparison.Ordinal);
-        if (!Reads().IsMatch(text)) return text;
+        if (text is null || offered is { Observe: true, Capture: true }) return text;
+        bool Absent(string said) => !offered.Observe && Reads().IsMatch(said) || !offered.Capture && Captures().IsMatch(said);
+        if (!offered.Observe) text = Before().Replace(text, m => m.Value[0] is 'O' ? "See the view before retrying" : "see the view before retrying").Replace(", or read the element", " and the view", StringComparison.Ordinal);
+        if (!Absent(text)) return text;
         var kept = new List<string>();
         foreach (var sentence in Sentence().Split(text))
         {
-            var said = Reads().IsMatch(sentence) ? string.Join("; ", Part().Split(sentence).Where(part => !Reads().IsMatch(part))).Trim() : sentence.Trim();
+            var said = Absent(sentence) ? string.Join("; ", Part().Split(sentence).Where(part => !Absent(part))).Trim() : sentence.Trim();
             if (said.Length > 0) kept.Add(char.ToUpperInvariant(said[0]) + said[1..]);
         }
         var left = string.Join(". ", kept);
         return left.Length == 0 ? null : left[^1] is '.' or '!' or '?' ? left : left + ".";
     }
 
+    /// <summary>A refusal without that advice.</summary>
+    public static ComputerError WithoutAbsent(ComputerError e, OfferedTools offered) =>
+        e with { Message = WithoutAbsent(e.Message, offered) ?? e.Message, Hint = WithoutAbsent(e.Hint, offered) };
+
     [GeneratedRegex("[Oo]bserve (the window )?(before (acting again|retrying|going on)|to check)")]
     private static partial Regex Before();
 
-    [GeneratedRegex(@"\b[Oo]bserve\b|\b[Cc]apture again|\bCapture\b(?! id)|\b[Rr]ead the (element|target|field|windows|tree|cells)\b")]
+    [GeneratedRegex(@"\b[Oo]bserve\b|\b[Rr]ead the (element|target|field|windows|tree|cells)\b")]
     private static partial Regex Reads();
+
+    [GeneratedRegex(@"\b[Cc]apture again|\bCapture\b(?! id)")]
+    private static partial Regex Captures();
 
     [GeneratedRegex(@"(?<!e\.g)\. ")]
     private static partial Regex Sentence();

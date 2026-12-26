@@ -30,7 +30,7 @@ internal sealed class ComputerDesk
     public ComputerDesk(IAccessibilityBackend accessibility, IInputBackend? input = null, IWindowSystem? windows = null, TimeSpan? observeTimeout = null, Effect? allowed = null,
         ICaptureBackend? capture = null, IDocumentFiles? documents = null, bool automaticView = false)
     {
-        _view = automaticView ? new ViewSettings(Pictures: capture is not null) : null;
+        _view = automaticView ? new ViewSettings(Pictures: capture is not null, new OfferedTools(true, false, false)) : null;
         _documents = documents;
         _capture = capture;
         _allowed = allowed ?? InputRouteCatalog.Allowed(InputRouteCatalog.DefaultPolicy);

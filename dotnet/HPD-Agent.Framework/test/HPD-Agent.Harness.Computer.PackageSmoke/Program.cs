@@ -24,8 +24,9 @@ var desktop = new SandboxSessionRequest
     ReadablePaths: [Path.GetDirectoryName(Path.GetFullPath(fixture))!]));
 
 var results = new List<string>();
+var model = new ScriptedModel();
 var agent = new AgentConfig { Name = "operator", MaxAgenticIterations = 10 }
-    .WithChatClient(new ScriptedModel())
+    .WithChatClient(model)
     .WithToolHarness<ComputerToolHarness>();
 await using (var runtime = await new AgentRuntimeBuilder()
     .WithSandbox(new HostProcessProviderModule(), desktop)
@@ -43,21 +44,23 @@ await using (var runtime = await new AgentRuntimeBuilder()
 
 foreach (var result in results) Console.WriteLine("<- " + (result.Length > 600 ? result[..600] + "…" : result));
 var ok = results.Any(r => r.Contains("HPD A11y Fixture", StringComparison.Ordinal))
-    && results.Any(r => r.Contains("Fixture status: removed Item one", StringComparison.Ordinal));
+    && results.Any(r => r.Contains("Fixture status: removed Item one", StringComparison.Ordinal))
+    && model.Tools.Contains("Act") && !model.Tools.Contains("Observe") && !model.Tools.Contains("Capture");
+Console.WriteLine("tools: " + string.Join(", ", model.Tools));
 Console.WriteLine(ok ? "PACKAGE SMOKE OK" : "FAIL the agent did not see the app and press its button");
 return ok ? 0 : 1;
 
-/// <summary>Opens the harness, waits for the window, presses the button and looks for what the app then says.</summary>
+/// <summary>Opens the harness, waits for the window and presses the button, whose answer shows what the app then says.</summary>
 sealed class ScriptedModel : IChatClient
 {
     private static readonly (string Tool, string Arguments)[] Script =
     [
         (nameof(ComputerToolHarness), "{}"),
-        ("Observe", """{"request":{"action":"wait","until":{"window":{"titleContains":"HPD A11y Fixture"}},"timeoutMs":15000}}"""),
+        ("Act", """{"request":{"steps":[{"step":"wait","until":{"window":{"titleContains":"HPD A11y Fixture"}},"timeoutMs":15000}]}}"""),
         ("Act", """{"request":{"window":"w1","steps":[{"step":"press","find":{"role":"button","name":"Remove","nth":0}}]}}"""),
-        ("Observe", """{"request":{"action":"find","window":"w1","text":"Fixture status"}}"""),
     ];
     private int _next;
+    public IReadOnlyList<string> Tools { get; private set; } = [];
 
     public Task<ChatResponse> GetResponseAsync(IEnumerable<ChatMessage> messages, ChatOptions? options = null, CancellationToken cancellationToken = default) =>
         Task.FromResult(new ChatResponse(new ChatMessage(ChatRole.Assistant, Next())));
@@ -65,6 +68,7 @@ sealed class ScriptedModel : IChatClient
     public async IAsyncEnumerable<ChatResponseUpdate> GetStreamingResponseAsync(IEnumerable<ChatMessage> messages, ChatOptions? options = null, [EnumeratorCancellation] CancellationToken cancellationToken = default)
     {
         await Task.Yield();
+        Tools = [.. (options?.Tools ?? []).Select(t => t.Name)];
         yield return new ChatResponseUpdate(ChatRole.Assistant, Next());
     }
 

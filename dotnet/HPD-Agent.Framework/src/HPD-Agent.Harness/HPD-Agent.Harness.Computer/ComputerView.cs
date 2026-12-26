@@ -39,7 +39,7 @@ internal static class ComputerView
     {
         if (context.ToolOutcomes.Values.All(o => o.FunctionName != nameof(ComputerToolHarness))) return;
         if (ComputerHarnessConfig.In(context.AgentConfig) is not { AutomaticView: true, Opening: not OpeningView.None } settings
-            || !context.RuntimeCapabilities.TryGet<ISandboxSession>(out var sandbox)) return;
+            || !desktops.Offered.Act || !context.RuntimeCapabilities.TryGet<ISandboxSession>(out var sandbox)) return;
         (string Text, CaptureResult? Picture) opening;
         bool first;
         try
@@ -51,10 +51,10 @@ internal static class ComputerView
             var conversation = session.Conversation(context.ThreadId);
             first = conversation.Work.Windows.Count == 0;
             opening = await AutomaticView.OpenAsync(a11y, pictures ? session.Desktop.Capture : null, conversation, settings.Opening,
-                settings.ToObserveOptions(), cancellationToken).ConfigureAwait(false);
+                settings.ToObserveOptions(desktops.Offered.Observe), cancellationToken).ConfigureAwait(false);
         }
         catch (Exception e) when (e is not OperationCanceledException) { return; /* the first Act says why */ }
-        var contents = new List<HPD.Agent.ClientTools.IToolResultContent> { new HPD.Agent.ClientTools.TextContent(first ? $"{AutomaticView.Guide}\n\n{opening.Text}" : opening.Text) };
+        var contents = new List<HPD.Agent.ClientTools.IToolResultContent> { new HPD.Agent.ClientTools.TextContent(first ? $"{AutomaticView.Guide(desktops.Offered)}\n\n{opening.Text}" : opening.Text) };
         if (opening.Picture is { Ok: true, Capture: { } c } picture)
             contents.Add(new HPD.Agent.ClientTools.BinaryContent(c.MediaType, Convert.ToBase64String(picture.Image.Span), Filename: c.Id));
         await context.NotifyAsync(AgentNotificationSource.ForHarness("computer", "view"), new ToolResultPayload(Text: opening.Text, Content: contents),

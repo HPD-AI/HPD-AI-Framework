@@ -72,11 +72,20 @@ public sealed partial record ComputerHarnessConfig
     public partial int KeepScreenshots { get; init; } = 10;
 
     /// <summary>
-    /// Whether the desktop is shown without being asked for. The agent is then given Act alone: each answer shows where it is
-    /// working in full, the rest in short, and a screenshot when text does not say enough. Functions named with
-    /// <c>WithTool&lt;ComputerToolHarness&gt;(...)</c> are given as named.
+    /// Whether the desktop is shown without being asked for (the default). The agent then needs Act alone: each answer shows where
+    /// it is working in full, the rest in short, and a screenshot when text does not say enough. <see cref="OfferObserve"/> and
+    /// <see cref="OfferCapture"/> give it the tools for looking as well. Without it the agent has all three, and looks by asking.
     /// </summary>
-    public partial bool AutomaticView { get; init; } = false;
+    public partial bool AutomaticView { get; init; } = true;
+
+    /// <summary>
+    /// With <see cref="AutomaticView"/>: also give the agent Observe, to read what an answer leaves out without going there.
+    /// Functions named with <c>WithTool&lt;ComputerToolHarness&gt;(...)</c> are given as named, whatever this and <see cref="OfferCapture"/> say.
+    /// </summary>
+    public partial bool OfferObserve { get; init; } = false;
+
+    /// <summary>With <see cref="AutomaticView"/>: also give the agent Capture, to take a screenshot whenever it wants one.</summary>
+    public partial bool OfferCapture { get; init; } = false;
 
     /// <summary>With <see cref="AutomaticView"/>: what the agent is shown once it has opened the computer tools.</summary>
     public partial OpeningView Opening { get; init; } = OpeningView.Both;
@@ -103,7 +112,17 @@ public sealed partial record ComputerHarnessConfig
     /// <summary>The binding options these settings describe.</summary>
     internal ComputerBindingOptions ToBindingOptions() => new(HelperPath, StartTimeout);
 
-    internal ObserveOptions ToObserveOptions() => new(ObserveTimeout, TreeWalkMaxNodes, OutlineMaxChars) { Automatic = AutomaticView };
+    /// <param name="observe">Whether the model has Observe: what is left out then says which call shows it.</param>
+    internal ObserveOptions ToObserveOptions(bool observe) => new(ObserveTimeout, TreeWalkMaxNodes, OutlineMaxChars) { Automatic = !observe };
+
+    /// <summary>The functions an agent with this definition is offered; all of them when it does not have the harness.</summary>
+    internal static OfferedTools Offered(AgentConfig? config)
+    {
+        if (Reference(config) is not { } reference) return OfferedTools.All;
+        if (reference.Functions is { } named)
+            return new(named.Contains(nameof(ComputerToolHarness.Act)), named.Contains(nameof(ComputerToolHarness.Observe)), named.Contains(nameof(ComputerToolHarness.Capture)));
+        return In(config) is { AutomaticView: true } settings ? new(true, settings.OfferObserve, settings.OfferCapture) : OfferedTools.All;
+    }
 
     /// <summary>
     /// The harness's settings in an agent's definition, for <see cref="ComputerDesktops"/>, which is handed none. They are
@@ -118,6 +137,12 @@ public sealed partial record ComputerHarnessConfig
 
     private static readonly string Identity =
         $"{typeof(ComputerToolHarness).Assembly.GetName().Name}:{typeof(ComputerToolHarness).Namespace}:{nameof(ComputerToolHarness)}";
+}
+
+/// <summary>Which of the harness's functions an agent has, so that nothing it is told names one it has not.</summary>
+internal readonly record struct OfferedTools(bool Act, bool Observe, bool Capture)
+{
+    public static OfferedTools All => new(true, true, true);
 }
 
 /// <summary>
@@ -168,7 +193,7 @@ public partial class ComputerToolHarness
         if (invalid is not null) return new ObserveResult { Ok = false, Error = invalid };
         var (session, observed, _, error) = await SessionAsync(context, settings, cancellationToken).ConfigureAwait(false);
         if (session is null) return new ObserveResult { Ok = false, Error = error };
-        return await ComputerObserver.RunAsync(session.Desktop.Accessibility, observed!, request, settings.ToObserveOptions(), cancellationToken, session.Act,
+        return await ComputerObserver.RunAsync(session.Desktop.Accessibility, observed!, request, settings.ToObserveOptions(observe: true), cancellationToken, session.Act,
             new ObserveDesk(session.Desktop.Windows, allowed)).ConfigureAwait(false);
     }
 
@@ -201,6 +226,7 @@ public partial class ComputerToolHarness
         ArgumentNullException.ThrowIfNull(context);
         var settings = _config.For(context);
         var automatic = settings.AutomaticView;
+        var offered = context.GetAgentResource<ComputerDesktops>()?.Offered ?? OfferedTools.All;
         var total = request.Steps?.Count ?? 0;
         var (allowed, invalid) = settings.Effects();
         if (invalid is not null)
@@ -213,7 +239,7 @@ public partial class ComputerToolHarness
                 Error = error ?? new ComputerError("no_accessibility", "The desktop's helper offers no accessibility backend."),
             };
         var host = new ActHost(a11y, session.Desktop.Input, session.Desktop.Windows, observed!, session.Act,
-            new ActSettings(allowed, settings.Apps, (command, ct) => SandboxDesktopProcesses.StartAppAsync(sandbox!, command, cancellationToken: ct), settings.ToObserveOptions()) { MaxSteps = settings.MaxStepsPerAct, View = await ViewAsync().ConfigureAwait(false) },
+            new ActSettings(allowed, settings.Apps, (command, ct) => SandboxDesktopProcesses.StartAppAsync(sandbox!, command, cancellationToken: ct), settings.ToObserveOptions(offered.Observe)) { MaxSteps = settings.MaxStepsPerAct, View = await ViewAsync().ConfigureAwait(false) },
             session.Desktop.Capture, session.Desktop.Documents, () => context.UserInputWaiting);
         var replayKey = string.IsNullOrEmpty(context.CallId) ? null : $"{context.ThreadId}\u0001{context.CallId}";
         var result = await ActRunner.RunAsync(host, request, replayKey, cancellationToken).ConfigureAwait(false);
@@ -225,7 +251,7 @@ public partial class ComputerToolHarness
         {
             if (!automatic) return null;
             var model = await context.GetModelAsync(HPD.Agent.Providers.ProviderClientFamily.Chat, cancellationToken: cancellationToken).ConfigureAwait(false);
-            return new ViewSettings(WithoutImages(model?.Key.ModelName, model?.Capabilities?.InputModalities) is null);
+            return new ViewSettings(WithoutImages(model?.Key.ModelName, model?.Capabilities?.InputModalities) is null, offered);
         }
     }
 
@@ -251,7 +277,7 @@ public partial class ComputerToolHarness
         // and the model then describes a picture it never saw. A model nothing describes is given the benefit of the doubt.
         var model = await context.GetModelAsync(HPD.Agent.Providers.ProviderClientFamily.Chat, cancellationToken: cancellationToken).ConfigureAwait(false);
         if (WithoutImages(model?.Key.ModelName, model?.Capabilities?.InputModalities) is { } blind)
-            return await ContentAsync(blind, static image => new ValueTask<AIContent>(image)).ConfigureAwait(false);
+            return await ContentAsync(Plain(blind), static image => new ValueTask<AIContent>(image)).ConfigureAwait(false);
         var settings = _config.For(context);
         if (settings.Effects().Error is { } invalid)
             return await ContentAsync(new CaptureResult { Ok = false, Error = invalid }, static image => new ValueTask<AIContent>(image)).ConfigureAwait(false);
@@ -261,7 +287,10 @@ public partial class ComputerToolHarness
             : await ComputerCapturer.RunAsync(session.Desktop.Accessibility, session.Desktop.Capture, observed!, request, settings.ObserveTimeout, cancellationToken, session.Act.LastInput).ConfigureAwait(false);
         // The image is stored (the thread keeps a reference) and given to the provider at each request; only the newest
         // few screenshots are sent (KeepScreenshots, ToolOutputSettings.MaxModelMedia).
-        return await ContentAsync(result, image => context.Outputs.OffloadAsync(image, settings.KeepScreenshots, cancellationToken)).ConfigureAwait(false);
+        return await ContentAsync(Plain(result), image => context.Outputs.OffloadAsync(image, settings.KeepScreenshots, cancellationToken)).ConfigureAwait(false);
+
+        CaptureResult Plain(CaptureResult r) => r.Error is { } e
+            ? r with { Error = AutomaticView.WithoutAbsent(e, context.GetAgentResource<ComputerDesktops>()?.Offered ?? OfferedTools.All) } : r;
     }
 
     /// <summary>The refusal for a model known not to take images (images_unsupported); null when it does, or when nothing says.</summary>
@@ -292,7 +321,7 @@ public partial class ComputerToolHarness
         {
             var session = await desktops.GetSessionAsync(sandbox, settings.ToBindingOptions(), ct).ConfigureAwait(false);
             var conversation = session.Conversation(context.ThreadId);
-            conversation.Notes = (settings.DesktopAwareness, settings.ToObserveOptions());
+            conversation.Notes = (settings.DesktopAwareness, settings.ToObserveOptions(desktops.Offered.Observe));
             if (conversation.Watch is { } watch) await watch.StopAsync().ConfigureAwait(false);
             return (session, conversation, sandbox, null);
         }

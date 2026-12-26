@@ -22,7 +22,7 @@ public class AutomaticViewTests
 
     private static async Task<(Desk Desk, ActHost Host)> AutomaticAsync(Action<Desk>? setup = null)
     {
-        var (desk, host) = await StartAsync(setup, s => s with { View = new ViewSettings(true), Observe = s.Observe with { Automatic = true } });
+        var (desk, host) = await StartAsync(setup, s => s with { View = new ViewSettings(true, new OfferedTools(true, false, false)), Observe = s.Observe with { Automatic = true } });
         return (desk, host);
     }
 
@@ -141,7 +141,21 @@ public class AutomaticViewTests
     [InlineData("Nothing sent. Capture the window and use a point in that, or give Act the window the point is in.", "Nothing sent. Give Act the window the point is in.")]
     [InlineData("It could do it twice: see now, or read the element. ", "It could do it twice: see now and the view. ")]
     [InlineData("The value was observed.", "The value was observed.")]
-    public void Advice_to_call_a_tool_that_is_not_there_is_left_out(string said, string? left) => AutomaticView.WithoutReads(said).Should().Be(left);
+    public void Advice_to_call_a_tool_that_is_not_there_is_left_out(string said, string? left) => AutomaticView.WithoutAbsent(said, new OfferedTools(true, false, false)).Should().Be(left);
+
+    [Fact]
+    public void Advice_and_the_guide_name_the_tools_that_were_added()
+    {
+        const string Look = "Observe again for a current ref.", Shoot = "Nothing sent. Capture the window and use a point in that.";
+        OfferedTools observe = new(true, true, false), capture = new(true, false, true);
+        AutomaticView.WithoutAbsent(Look, observe).Should().Be(Look);
+        AutomaticView.WithoutAbsent(Shoot, observe).Should().Be("Nothing sent.");
+        AutomaticView.WithoutAbsent(Look, capture).Should().BeNull();
+        AutomaticView.WithoutAbsent(Shoot, capture).Should().Be(Shoot);
+        AutomaticView.Guide(new(true, false, false)).Should().Contain("no separate tool for looking").And.NotContain("Observe").And.NotContain("Capture");
+        AutomaticView.Guide(observe).Should().Contain("Observe reads").And.NotContain("no separate tool").And.NotContain("Capture");
+        AutomaticView.Guide(capture).Should().Contain("no separate tool for reading").And.Contain("Capture takes").And.NotContain("Observe");
+    }
 
     [Fact]
     public void A_picture_comes_when_text_does_not_say_what_changed()

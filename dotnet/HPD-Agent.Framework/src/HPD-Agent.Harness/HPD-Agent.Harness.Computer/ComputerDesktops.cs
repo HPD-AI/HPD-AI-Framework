@@ -45,6 +45,9 @@ internal sealed class ComputerDesktops : IAgentMiddleware, IAsyncDisposable
     private readonly object _gate = new();
     private bool _disposed;
 
+    /// <summary>The functions this agent has, by its definition.</summary>
+    internal OfferedTools Offered { get; private set; } = OfferedTools.All;
+
     /// <summary>Starts the helper in the session's unit (what HPD creates for the harness).</summary>
     public ComputerDesktops() : this(null) { }
 
@@ -63,7 +66,8 @@ internal sealed class ComputerDesktops : IAgentMiddleware, IAsyncDisposable
     public async Task BeforeIterationAsync(BeforeIterationContext context, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(context);
-        if (context.Options?.Tools is { } tools) HideLooking(tools, context.AgentConfig);
+        Offered = ComputerHarnessConfig.Offered(context.AgentConfig);
+        if (context.Options?.Tools is { } tools) HideLooking(tools, Offered);
         if (context.GetMiddlewareState<ComputerRefState>() is { } saved) _numbers.Past(saved.Windows, saved.Elements);
         Seen(context.Messages);
         var now = new ComputerRefState { Windows = _numbers.Windows, Elements = _numbers.Elements };
@@ -75,13 +79,12 @@ internal sealed class ComputerDesktops : IAgentMiddleware, IAsyncDisposable
 
     /// <summary>
     /// With automatic views the agent looks by acting: Observe and Capture are left out of what the model is offered, unless
-    /// the definition names the functions it wants.
+    /// the definition asks for them.
     /// </summary>
-    internal static void HideLooking(IList<Microsoft.Extensions.AI.AITool> tools, AgentConfig? config)
+    internal static void HideLooking(IList<Microsoft.Extensions.AI.AITool> tools, OfferedTools offered)
     {
-        if (ComputerHarnessConfig.Reference(config) is not { Functions: null } || ComputerHarnessConfig.In(config) is not { AutomaticView: true }) return;
         for (var i = tools.Count - 1; i >= 0; i--)
-            if (tools[i] is { Name: nameof(ComputerToolHarness.Observe) or nameof(ComputerToolHarness.Capture) } tool
+            if (tools[i] is { } tool && (tool.Name is nameof(ComputerToolHarness.Observe) && !offered.Observe || tool.Name is nameof(ComputerToolHarness.Capture) && !offered.Capture)
                 && tool.AdditionalProperties.TryGetValue("ToolHarnessName", out var owner) && owner is nameof(ComputerToolHarness))
                 tools.RemoveAt(i);
     }

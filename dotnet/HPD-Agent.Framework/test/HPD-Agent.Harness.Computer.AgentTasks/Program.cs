@@ -22,9 +22,10 @@ using Microsoft.Extensions.AI.Evaluation;
 // --mcp gives the model the manifest's MCP server, run in the desktop, instead of the computer harness;
 // --instructions appends a file to the instructions (such a server's own guide).
 // --osworld runs tasks of the OSWorld benchmark instead of this project's own, by the start of their id; see osworld/setup.sh.
-// --tool <name> gives the agent only this function of the harness; one per option (Observe, Act, Capture; all by default).
+// --tool <name> gives the agent only this function of the harness; one per option (Observe, Act, Capture).
 // --awareness <off|windows|full> tells the agent what changed on its desktop without being asked.
-// --automatic gives the agent Act alone, whose answers show the desktop by themselves; --opening <text|picture|both|none>
+// The agent has Act alone, whose answers show the desktop by themselves; --observe and --capture add those tools, and
+// --ask-to-look gives it all three without automatic views; --opening <text|picture|both|none>
 // is what the first look has then.
 // --reasoning <none|low|medium|high|extrahigh> sets how much the model thinks before a call; it does not think by default.
 // --endpoint <url> sends the model's calls there instead: a stand-in that costs nothing.
@@ -54,7 +55,9 @@ for (var i = 0; i < args.Length; i++)
         case "--instructions": guide = File.ReadAllText(args[++i]); break;
         case "--osworld": osworld = Path.GetFullPath(args[++i]); break;
         case "--osworld-python": osworldPython = Path.GetFullPath(args[++i]); break;
-        case "--automatic": settings = settings with { AutomaticView = true }; break;
+        case "--ask-to-look": settings = settings with { AutomaticView = false }; break;
+        case "--observe": settings = settings with { OfferObserve = true }; break;
+        case "--capture": settings = settings with { OfferCapture = true }; break;
         case "--opening": settings = settings with { Opening = Enum.Parse<OpeningView>(args[++i], ignoreCase: true) }; break;
         case "--awareness": awareness = Enum.Parse<DesktopAwareness>(args[++i], ignoreCase: true); break;
         case "--reasoning": reasoning = Enum.Parse<HPD.Agent.ReasoningEffort>(args[++i], ignoreCase: true); break;
