@@ -126,7 +126,7 @@ keys:
     extended_flag: [VK_PRIOR, VK_NEXT, VK_END, VK_HOME, VK_LEFT, VK_UP, VK_RIGHT, VK_DOWN, VK_INSERT, VK_DELETE, VK_DIVIDE, VK_NUMLOCK, VK_LWIN, VK_RWIN, VK_RCONTROL, VK_RMENU, VK_SNAPSHOT]
     extended_reason: "Without KEYEVENTF_EXTENDEDKEY, NumLock turns navigation keys into keypad digits."
   linux_rules:
-    - "Resolve keysym -> keycode on the live keymap; if no keycode emits the keysym, borrow a spare keycode, remap, settle, restore."
+    - "Resolve keysym -> keycode on the live keymap; if no keycode emits the keysym, lend it a spare keycode, one for every such character of the text before the first key goes out, and take them back later."
     - "Never send keysyms through AT-SPI's generate_keyboard_event SYM path for non-Latin-1 keys: libatspi truncates to 8 bits, so Escape emits 'r'."
     - "Keypad navigation keys need NumLock unlocked around them."
   wayland_rules:
@@ -176,6 +176,14 @@ text:
     rule: "The field with the keyboard is taken when its middle lies in the holder. It is typed into, read back and named in the answer; the app need not list it."
     claims: "A holder that says it has the keyboard is given it again before text is sent: the claim is no proof. In Calc the box says FOCUSED after its press, and what is typed then lands in the sheet."
     note: "LibreOffice Calc: the box for a cell range is a group without children in the tree. Given focus, it passes it to a text field that only its focus event names, which can be read and set like any other (O206)."
+  pace:   # between the keys of a text; named keys and shortcuts keep timing.key_gap_ms
+    x11_ms: 0
+    wayland_ms: 1   # a compositor may drop a client that is too far behind with reading
+    after_control: ["\n", "\t", "\b"]   # these can move the keyboard or open something: timing.key_gap_ms after them
+    lend_ms: 3000   # how long a spare key keeps the character lent to it after its last use on X11. Nothing tells when an app has looked a key up (not even its answer to _NET_WM_PING), and one that is behind reads what the key means by then
+    behind: "The read-back goes on while more of the text keeps showing up."
+    per_char_ms: 5   # what it may take at most on top of the read-back window, for each character
+    note: "X11 queues keys for the app, so none is lost when it is behind. Measured with 500 to 3000 characters, capitals and signs included, in GTK 3, GTK 4, Qt 6, Chrome, xterm, Calc and Writer: every pace from 20 ms a character to none at all arrived whole. With the spare keys taken back at once Chrome lost a character in one of three texts (ledger O231). Windows and macOS keep key_gap_ms: not measured."
   line_per_element:   # a document whose lines are elements of their own: a line break typed into one makes the next
     roles: [paragraph, heading]
     rule: "The lines around the element, as many as the text has breaks on either side, are read before and after: the text is there when it stands in them once more than before, with what the element held at its two ends (typed at its start, the new lines come before it). When the text is there up to a line break and nothing after it can be read, the result is unverifiable, not text_dropped: what follows was never seen."
@@ -771,6 +779,12 @@ act:
     box: [group]                 # what is selected and has the keyboard instead; never a row or an item, which a double click opens
     after_ms: 500                # how long the box must keep it: the app may still be at it, and presses sooner than that count as more of the same click
     note: "LibreOffice Impress: with a text of another slide still being edited, the first double click on a slide only selects the box, whatever its pace (20 to 400 ms between the clicks: 80 of 81). A second one 300 ms later or more always opened the text (32 of 32), one after 100 ms never did (0 of 6)."
+  aim_at_words:   # a pointer step at a text goes to a letter of it, not to the middle of its box, which can be empty: there it is for what lies behind
+    roles: [paragraph, heading, link]
+    box: [group]                       # the same for a box that holds nothing but texts
+    texts: [paragraph, heading]
+    at: [0.5, 0.25, 0.75, 0.0, 1.0]    # letters tried, as a part of the text: the first in view that nothing else is said to be at, else the first in view
+    note: "LibreOffice Impress: a shape without a fill is only hit on its words. A double click in the middle of a title of two centred lines went between them and opened an empty shape behind it (ledger O231). A link over two lines has the same hole in Chrome."
   arrive_first:   # the first pointer step at an element of a window, and the first after the window moved: the pointer goes to the window's middle, the place is read again, and only then is anything pressed
     platforms: [atspi]
     middle: "Not to the element: over a field that is a widget of its own the app does not hear that the pointer came in. Calc: a first click on the box for a cell range went into the font list above it, and nothing said so (O206)."

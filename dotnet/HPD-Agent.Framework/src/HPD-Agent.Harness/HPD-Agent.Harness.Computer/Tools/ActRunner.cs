@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Text;
 using HPD.Agent.ToolHarness.Computer.Vocabulary;
 using HPD.Environment.Contracts;
 
@@ -1471,9 +1472,49 @@ internal static class ActRunner
             }
             var middle = (box.X + box.Width / 2, box.Y + box.Height / 2);
             if (at < 0) return (middle, "");
+            if (await LetterAsync(nodes, at, box).ConfigureAwait(false) is { } letter) return (letter, "");
             foreach (var (u, v) in new[] { (.5, .5), (.25, .5), (.75, .5), (.5, .25), (.5, .75), (.1, .5), (.9, .5) })
                 if ((box.X + box.Width * u, box.Y + box.Height * v) is var spot && !Shared(nodes, at, spot.Item1, spot.Item2)) return (spot, "");
             return (middle, "");
+        }
+
+        /// <summary>
+        /// A point on a letter of a text, or of the texts a box holds and nothing else: between them it can be empty, and what lies
+        /// behind would be hit (physical-vocabulary.yaml <c>act.aim_at_words</c>). Null for anything else, and when no letter shows.
+        /// </summary>
+        private async Task<(double X, double Y)?> LetterAsync(IReadOnlyList<ObservedNode> nodes, int at, Rect box)
+        {
+            List<int> texts = [];
+            if (ActRules.AimAtWordsRoles.Contains(nodes[at].Role.Role)) texts.Add(at);
+            else if (ActRules.AimAtWordsBoxRoles.Contains(nodes[at].Role.Role))
+            {
+                for (var i = 0; i < nodes.Count; i++) if (nodes[i].Parent == at) texts.Add(i);
+                if (!texts.TrueForAll(i => ActRules.AimAtWordsTextRoles.Contains(nodes[i].Role.Role))) return null;
+            }
+            (double X, double Y)? covered = null;
+            foreach (var i in texts)
+            {
+                var live = await LookAlikes.ResolveAsync(host.A11y, nodes[i].Identity, deadline, CancellationToken.None).ConfigureAwait(false);
+                if (!live.IsKnown || await TextOperations.ReadAllAsync(host.A11y, live.Value!, deadline, CancellationToken.None).ConfigureAwait(false) is not { IsKnown: true, Value: var text }) continue;
+                List<int> letters = [];
+                var offset = 0;
+                foreach (var rune in text!.EnumerateRunes())
+                {
+                    if (Rune.IsLetterOrDigit(rune)) letters.Add(offset);
+                    offset++;
+                }
+                if (letters.Count == 0) continue;
+                foreach (var part in ActRules.AimAtWordsAt)
+                {
+                    var letter = await host.A11y.TextAsync(live.Value!, TextOperation.RangeBounds, new TextTarget(letters[(int)(part * (letters.Count - 1))], 1), deadline, CancellationToken.None).ConfigureAwait(false);
+                    if (!letter.IsKnown || letter.Value!.Bounds is not { Width: > 0, Height: > 0 } b) break; // the app does not say where its letters are
+                    var (x, y) = (b.X + b.Width / 2, b.Y + b.Height / 2);
+                    if (x < box.X || y < box.Y || x >= box.X + box.Width || y >= box.Y + box.Height) continue;
+                    if (!Shared(nodes, at, x, y)) return (x, y);
+                    covered ??= (x, y);
+                }
+            }
+            return covered;
         }
 
         private static bool Shown(ObservedNode n) => n.Bounds.IsKnown && n.Bounds.Value is { Width: > 1, Height: > 1 } && !n.States.Present.Any(ProjectionRules.VisibilityStates.Contains);

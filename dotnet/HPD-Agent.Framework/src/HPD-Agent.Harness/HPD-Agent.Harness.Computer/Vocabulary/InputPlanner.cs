@@ -205,6 +205,9 @@ public static class TextTyping
         string? inserted;
         string? editor = null;
         var tries = 0;
+        // An app can be long behind with a long text: as long as more of it keeps showing up, it is not judged yet.
+        var (shown, around) = (-1, 0);
+        var latest = DateTimeOffset.UtcNow + Readback.Window + TimeSpan.FromMilliseconds((double)TypingRules.ReadBackPerCharMs * total);
         for (var until = DateTimeOffset.UtcNow + Readback.Window; ; await Task.Delay(Readback.Pause(tries++), ct).ConfigureAwait(false))
         {
             after = await ValueAsync(accessibility, field, deadline, ct).ConfigureAwait(false);
@@ -221,6 +224,11 @@ public static class TextTyping
                 if (editor is not null && (mode == TypingMode.Replace ? editor == text : editor.Contains(text, StringComparison.Ordinal))) break;
             }
             else if (!after.IsKnown) break;
+            if ((after.IsKnown ? after.Value!.Length : 0) + (editor?.Length ?? 0) + around is var now && now != shown)
+            {
+                shown = now;
+                until = DateTimeOffset.UtcNow + Readback.Window is var more && more < latest ? more : latest;
+            }
             if (DateTimeOffset.UtcNow >= until || deadline.Expired) break;
         }
         if (editor is not null && !(after.IsKnown && Holds()))
@@ -240,10 +248,11 @@ public static class TextTyping
         async ValueTask<bool> InElementsAroundAsync()
         {
             if (linesBefore is null || !after.IsKnown) return false;
-            var around = await LinesAroundAsync(accessibility, field.Identity, breaks, deadline, ct).ConfigureAwait(false);
-            if (olds.Any(old => Times(around.Lines, text, old) > Times(linesBefore, text, old))) return inElements = true;
-            next = around.Next;
-            if (string.Join('\n', around.Lines.Skip(around.At)) is var on && text.StartsWith(on, StringComparison.Ordinal)) inserted = on; // that much is there
+            var lines = await LinesAroundAsync(accessibility, field.Identity, breaks, deadline, ct).ConfigureAwait(false);
+            around = lines.Lines.Sum(l => l.Length + 1);
+            if (olds.Any(old => Times(lines.Lines, text, old) > Times(linesBefore, text, old))) return inElements = true;
+            next = lines.Next;
+            if (string.Join('\n', lines.Lines.Skip(lines.At)) is var on && text.StartsWith(on, StringComparison.Ordinal)) inserted = on; // that much is there
             return false;
         }
         async ValueTask<bool> OpensEditorAsync() => opensEditor ??= await RoleOfAsync(accessibility, field.Identity, deadline, ct).ConfigureAwait(false) is { } role && TypingRules.OpensEditor.Contains(role);

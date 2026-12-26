@@ -166,6 +166,29 @@ public sealed class ActRunnerTests
     }
 
     [Theory]
+    [InlineData(Role.Paragraph, "e4", true, "8.5,8.25")] // the second of its four letters
+    [InlineData(Role.Paragraph, "e3", true, "8.5,8.25")] // a box that holds nothing but the text
+    [InlineData(Role.Paragraph, "e4", false, "29.75,14.75")] // the app does not say where its letters are
+    [InlineData(Role.Button, "e4", true, "29.75,14.75")]
+    [InlineData(Role.Button, "e3", true, "29.75,14.75")]
+    public async Task A_text_is_clicked_on_a_letter_and_not_between_its_words(Role role, string target, bool places, string at)
+    {
+        var (desk, start) = await StartAsync();
+        var host = start with { Capture = new Ledgered { Image = new Rect(0, 0, 400, 200) } };
+        var box = Evidence<Rect>.Known(new Rect(10, 10, 100, 40));
+        lock (desk.Nodes)
+        {
+            desk.Nodes[2] = desk.Nodes[2] with { Role = desk.Nodes[2].Role with { Role = Role.Group }, Bounds = box };
+            desk.Nodes[3] = desk.Nodes[3] with { Parent = 2, Role = desk.Nodes[3].Role with { Role = role }, Bounds = box };
+        }
+        desk.Pen = new() { Letters = places ? i => new Rect(10 + i * 5, 12, 5, 10) : null };
+        desk.Values["n4"] = "ab  cd";
+        desk.Values.Remove("n3");
+        (await Run(host, null, "w1", new ActClick { Target = target })).Ok.Should().BeTrue();
+        desk.Sent[^1].Should().StartWith($"click:{at}/");
+    }
+
+    [Theory]
     [InlineData(false)]
     [InlineData(true)]
     public async Task A_click_on_another_cell_ends_an_open_formula_first(bool refuses)
@@ -1722,6 +1745,8 @@ public sealed class ActRunnerTests
             public int Anchor, Caret;
             /// <summary>A line longer than this goes on in the next one on the screen.</summary>
             public int Wrap = int.MaxValue;
+            /// <summary>Where each letter is drawn.</summary>
+            public Func<int, Rect>? Letters;
             /// <summary>The caret goes no further than here.</summary>
             public int Stuck = int.MaxValue;
 
@@ -1761,6 +1786,7 @@ public sealed class ActRunnerTests
                 TextOperation.ReadRange => Evidence<TextAnswer>.Known(new TextAnswer(TextUnits.Slice(text, target.Start, target.Length))),
                 TextOperation.ReadCaret => Evidence<TextAnswer>.Known(new TextAnswer(Start: Caret)),
                 TextOperation.ReadSelection when Anchor != Caret => Evidence<TextAnswer>.Known(new TextAnswer(Start: Math.Min(Anchor, Caret), Length: Math.Abs(Anchor - Caret))),
+                TextOperation.RangeBounds when Letters is not null => Evidence<TextAnswer>.Known(new TextAnswer(Bounds: Letters(target.Start))),
                 _ => Evidence<TextAnswer>.Absent("not supported"),
             };
         }

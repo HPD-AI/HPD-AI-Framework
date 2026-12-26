@@ -16,7 +16,7 @@ namespace HPD.Agent.ToolHarness.Computer.Linux;
 public sealed class WaylandInputBackend : IInputBackend
 {
     private const string Platform = "linux_wayland";
-    private static readonly TimeSpan KeyGap = TimeSpan.FromMilliseconds(8);
+    private static readonly TimeSpan KeyGap = TimeSpan.FromMilliseconds(8), TextGap = TimeSpan.FromMilliseconds(TypingRules.WaylandPaceMs);
     private const int ChunkKeysyms = XkbKeymap.Capacity;
 
     private readonly object _gate = new();
@@ -138,7 +138,13 @@ public sealed class WaylandInputBackend : IInputBackend
                         codes.Add(k);
                     }
                     Upload(map);
-                    foreach (var k in codes) { Key(k, true); Key(k, false); }
+                    foreach (var k in codes)
+                    {
+                        // Enter, Tab and BackSpace can move the keyboard or open something (text.pace).
+                        var gap = k is 36 or 23 or 22 ? KeyGap : TextGap;
+                        Key(k, true, gap);
+                        Key(k, false, gap);
+                    }
                     if (!_c.Roundtrip(TimeSpan.FromSeconds(2))) break;
                     sent += codes.Count;
                 }
@@ -193,10 +199,10 @@ public sealed class WaylandInputBackend : IInputBackend
         finally { Libc.close(fd); }
     }
 
-    private void Key(int xkbKeycode, bool down)
+    private void Key(int xkbKeycode, bool down, TimeSpan? gap = null)
     {
         _c.Send(_keyboard, W.ZwpVirtualKeyboardV1.Request.Key, new WireWriter().Uint(Now()).Uint((uint)(xkbKeycode - 8)).Uint(down ? W.WlKeyboard.KeyState.Pressed : W.WlKeyboard.KeyState.Released)); // time, evdev key, state
-        System.Threading.Thread.Sleep(KeyGap);
+        System.Threading.Thread.Sleep(gap ?? KeyGap);
     }
 
     private void Modifiers(uint depressed) => _c.Send(_keyboard, W.ZwpVirtualKeyboardV1.Request.Modifiers, new WireWriter().Uint(depressed).Uint(0).Uint(0).Uint(0));

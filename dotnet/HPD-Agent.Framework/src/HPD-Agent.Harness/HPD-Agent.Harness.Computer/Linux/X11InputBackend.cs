@@ -9,7 +9,7 @@ namespace HPD.Agent.ToolHarness.Computer.Linux;
 /// Physical keyboard and text input on X11 through XTest (spec routes <c>x11_xtest</c>, <c>x11_xtest_keymap</c>).
 /// The route comes from the generated ladder via <see cref="InputPlanner"/>; both routes need the target window
 /// to hold the X input focus (it is given focus only when the policy allows <see cref="Effect.FocusSteal"/>).
-/// A character the keymap lacks borrows a spare keycode, which is restored afterwards (spec keys.linux_rules).
+/// A character the keymap lacks is lent a spare keycode, which is taken back later (spec keys.linux_rules, text.pace).
 /// Pointer points are mapped through the <see cref="CaptureLedger"/> of the capture they name (spec coordinates),
 /// and refused with layout_changed when the captured window has moved since.
 /// </summary>
@@ -17,7 +17,8 @@ public sealed class X11InputBackend : IInputBackend
 {
     private const string Platform = "linux_x11";
     private static readonly HashSet<string> Implemented = new(StringComparer.Ordinal) { InputRouteIds.X11Xtest, InputRouteIds.X11XtestKeymap, InputRouteIds.X11Xsendevent };
-    private static readonly TimeSpan KeyGap = TimeSpan.FromMilliseconds(10); // spec timing.key_gap_ms, CUA_x11
+    private static readonly TimeSpan KeyGap = TimeSpan.FromMilliseconds(10); // spec timing.key_gap_ms
+    private static readonly TimeSpan TextGap = TimeSpan.FromMilliseconds(TypingRules.X11PaceMs);
 
     private readonly object _gate = new();
     private readonly nint _display;
@@ -193,16 +194,17 @@ public sealed class X11InputBackend : IInputBackend
                     }
                     if (NativeKeyCodes.X11Keysym(chord.Key) is not { } sym) return Outcome.Refused(RefusalCode.UnsupportedKey, route);
                     // With modifiers it is the key that counts: apps read a shortcut from the key's Latin letter, whatever the active layout.
-                    var key = Keycode(sym, borrow: mods.Count == 0);
+                    var key = Keycode(sym, borrow: mods.Count == 0, recycle: true);
                     if (key.Code == 0 && mods.Count > 0) key = new(Xlib.XKeysymToKeycode(_display, sym));
                     if (key.Code == 0) return Outcome.Refused(RefusalCode.UnsupportedKey, route, "no keycode emits this key");
+                    if (_lentNew) Settle();
                     try
                     {
                         foreach (var mc in mods) Key(mc, true);
                         for (var i = 0; i < chord.Taps && !deadline.Expired; i++) Tap(mods.Count == 0 ? key : key with { Shift = false });
                         for (var i = mods.Count - 1; i >= 0; i--) Key(mods[i], false);
                     }
-                    finally { Restore(key); }
+                    finally { Lent(); }
                     return new Outcome(Delivery.DeliveredUnverified, ActionEffect.Unverifiable, route, [], Hint: "a key press has no generic proof; read the target");
                 }
                 case TextInput text:
@@ -211,17 +213,25 @@ public sealed class X11InputBackend : IInputBackend
                     var caps = CapsLockOff();
                     try
                     {
+                        // Every spare key the text needs is lent before its first key goes out. With fewer than that they change
+                        // hands on the way, and the app has to keep up: the text goes at the pace of single keys then.
+                        var keys = new Dictionary<System.Text.Rune, KeyPlan>();
+                        var paced = false;
+                        foreach (var rune in text.Text.EnumerateRunes())
+                            if (!paced && !keys.ContainsKey(rune)) paced = (keys[rune] = Keycode(Keysym(rune))).Code == 0;
+                        if (_lentNew) Settle();
                         foreach (var rune in text.Text.EnumerateRunes())
                         {
                             if (deadline.Expired) break;
-                            var key = Keycode(Keysym(rune));
+                            var key = paced ? Keycode(Keysym(rune), recycle: true) : keys[rune];
                             if (key.Code == 0) return Partial(route, sent, text.Text, $"no keycode for U+{rune.Value:X4}");
-                            try { Tap(key); }
-                            finally { Restore(key); }
+                            if (_lentNew) Settle();
+                            Tap(key, paced ? KeyGap : TextGap);
+                            if (!paced && rune.IsAscii && TypingRules.PauseAfter.Contains((char)rune.Value)) System.Threading.Thread.Sleep(KeyGap);
                             sent++;
                         }
                     }
-                    finally { if (caps) LockCaps(true); }
+                    finally { if (caps) LockCaps(true); Lent(); }
                     return sent == TextUnits.CodePoints(text.Text)
                         ? new Outcome(Delivery.DeliveredUnverified, ActionEffect.Unverifiable, route, [], Hint: "typed; read the field back (route evidence field_readback)")
                         : Partial(route, sent, text.Text, "deadline");
@@ -346,18 +356,28 @@ public sealed class X11InputBackend : IInputBackend
         _ => (nuint)(0x01000000 | r.Value),
     };
 
-    /// <summary>A key and what is held with it to emit a character; <paramref name="Borrowed"/> when the key is a spare one given it for now.</summary>
-    private readonly record struct KeyPlan(byte Code, bool Shift = false, bool Level3 = false, bool Borrowed = false);
+    /// <summary>A key and what is held with it to emit a character.</summary>
+    private readonly record struct KeyPlan(byte Code, bool Shift = false, bool Level3 = false);
 
     private const nuint ShiftKeysym = 0xffe1, Level3Keysym = 0xfe03; // XK_Shift_L, XK_ISO_Level3_Shift (AltGr)
-    private const int RemapSettleMs = 35; // spec keys.linux_rules: remap, settle, restore; at 20 ms characters have been lost
+    private const int RemapSettleMs = 35; // spec timing.non_ascii_char_ms_x11_keymap; at 20 ms characters have been lost
 
     /// <summary>
     /// The key that emits a keysym in the active layout, asked of the live keymap for the key alone, with Shift, with AltGr
     /// and with both. A character no key gives there (another layout's, a dead key's) borrows a spare keycode.
     /// </summary>
-    private unsafe KeyPlan Keycode(nuint sym, bool borrow = true)
+    private unsafe KeyPlan Keycode(nuint sym, bool borrow = true, bool recycle = false)
     {
+        if (_lent.FindIndex(l => l.Sym == sym) is >= 0 and var had) // its last use is this one: to the end of the line
+        {
+            var again = _lent[had];
+            _lent.RemoveAt(had);
+            if (Stands(again.Code, sym))
+            {
+                _lent.Add(again);
+                return new(again.Code);
+            }
+        }
         int min, max;
         Xlib.XDisplayKeycodes(_display, &min, &max);
         var state = stackalloc byte[Xlib.XkbStateSize];
@@ -381,13 +401,69 @@ public sealed class X11InputBackend : IInputBackend
             for (var i = 0; map != null && i < per; i++) if (map[i] != 0) empty = false;
             if (map != null) Xlib.XFree(map);
             if (!empty) continue;
-            var syms = stackalloc nuint[2] { sym, sym };
-            Xlib.XChangeKeyboardMapping(_display, c, 2, syms, 1);
-            Xlib.XSync(_display, 0);
-            System.Threading.Thread.Sleep(RemapSettleMs); // let clients see the MappingNotify before the key
-            return new((byte)c, Borrowed: true);
+            return Lend((byte)c, sym);
         }
-        return default;
+        if (!borrow || !recycle || _lent.Count == 0) return default;
+        // No spare key left: the one whose last use is longest ago takes the character, once the app has had time to read it.
+        System.Threading.Thread.Sleep(RemapSettleMs);
+        var oldest = _lent[0].Code;
+        _lent.RemoveAt(0);
+        return Lend(oldest, sym);
+    }
+
+    // Spare keys that stand for a character now, the one used last at the end. An app looks up what a key means when it gets to it,
+    // which can be long after the key was sent, and nothing says when: they are taken back some time after their last use, in the background.
+    private readonly List<(byte Code, nuint Sym)> _lent = [];
+    private bool _lentNew;
+    private Timer? _takeBack;
+
+    private KeyPlan Lend(byte code, nuint sym)
+    {
+        Map(code, sym);
+        _lent.Add((code, sym));
+        _lentNew = true;
+        return new(code);
+    }
+
+    private unsafe void Map(byte code, nuint sym)
+    {
+        var syms = stackalloc nuint[2] { sym, sym };
+        Xlib.XChangeKeyboardMapping(_display, code, 2, syms, 1);
+        Xlib.XSync(_display, 0);
+    }
+
+    /// <summary>Whether a lent key still has its character: a change of the layout sets every key anew.</summary>
+    private unsafe bool Stands(byte code, nuint sym)
+    {
+        int per;
+        var map = Xlib.XGetKeyboardMapping(_display, code, 1, &per);
+        if (map == null) return false;
+        var stands = per > 0 && map[0] == sym;
+        Xlib.XFree(map);
+        return stands;
+    }
+
+    /// <summary>Lets clients see the MappingNotify before the key.</summary>
+    private void Settle()
+    {
+        System.Threading.Thread.Sleep(RemapSettleMs);
+        _lentNew = false;
+    }
+
+    /// <summary>After input: the lent keys are taken back once they were not used for a while.</summary>
+    private void Lent()
+    {
+        if (_lent.Count > 0) (_takeBack ??= new Timer(_ => TakeBack())).Change(TypingRules.LendMs, Timeout.Infinite);
+    }
+
+    private void TakeBack()
+    {
+        lock (_gate)
+        {
+            if (_disposed) return;
+            foreach (var (code, sym) in _lent) if (Stands(code, sym)) Map(code, 0);
+            _lent.Clear();
+        }
     }
 
     /// <summary>Turns Caps Lock off while text is typed; true when it was on and is to be turned on again.</summary>
@@ -405,31 +481,22 @@ public sealed class X11InputBackend : IInputBackend
         Xlib.XSync(_display, 0);
     }
 
-    private unsafe void Restore(KeyPlan key)
-    {
-        if (!key.Borrowed) return;
-        System.Threading.Thread.Sleep(RemapSettleMs);
-        var none = stackalloc nuint[2] { 0, 0 };
-        Xlib.XChangeKeyboardMapping(_display, key.Code, 2, none, 1);
-        Xlib.XSync(_display, 0);
-    }
-
-    private void Tap(KeyPlan key)
+    private void Tap(KeyPlan key, TimeSpan? pause = null)
     {
         var held = new List<byte>();
         if (key.Shift) held.Add(Xlib.XKeysymToKeycode(_display, ShiftKeysym));
         if (key.Level3) held.Add(Xlib.XKeysymToKeycode(_display, Level3Keysym));
-        foreach (var code in held) Key(code, true);
-        Key(key.Code, true);
-        Key(key.Code, false);
-        for (var i = held.Count - 1; i >= 0; i--) Key(held[i], false);
+        foreach (var code in held) Key(code, true, pause);
+        Key(key.Code, true, pause);
+        Key(key.Code, false, pause);
+        for (var i = held.Count - 1; i >= 0; i--) Key(held[i], false, pause);
     }
 
-    private void Key(byte code, bool down)
+    private void Key(byte code, bool down, TimeSpan? pause = null)
     {
         Xlib.XTestFakeKeyEvent(_display, code, down ? 1 : 0, 0);
         Xlib.XSync(_display, 0);
-        System.Threading.Thread.Sleep(KeyGap);
+        if ((pause ?? KeyGap) is { Ticks: > 0 } gap) System.Threading.Thread.Sleep(gap);
     }
 
     /// <summary>Whether the X input focus is the window or inside it.</summary>
@@ -456,7 +523,11 @@ public sealed class X11InputBackend : IInputBackend
     {
         lock (_gate)
         {
-            if (!_disposed) { _disposed = true; Xlib.XCloseDisplay(_display); }
+            if (_disposed) return ValueTask.CompletedTask;
+            TakeBack();
+            _disposed = true;
+            _takeBack?.Dispose();
+            Xlib.XCloseDisplay(_display);
         }
         return ValueTask.CompletedTask;
     }

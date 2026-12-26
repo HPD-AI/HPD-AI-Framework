@@ -122,6 +122,13 @@ internal sealed partial class Generator
         b.Append("    public static readonly Role[] OpenTextRoles = ").Append(Roles("open_text", "text")).AppendLine(";");
         b.Append("    public static readonly Role[] OpenTextBoxRoles = ").Append(Roles("open_text", "box")).AppendLine(";");
         b.Append("    public const int OpenTextAfterMs = ").Append(Int(open, "after_ms")).AppendLine(";");
+        var aim = act.Map("aim_at_words")!;
+        b.AppendLine("    /// <summary>Texts a pointer step aims at by a letter, and the boxes it does so for when they hold nothing but texts (<c>act.aim_at_words</c>).</summary>");
+        b.Append("    public static readonly Role[] AimAtWordsRoles = ").Append(Roles("aim_at_words", "roles")).AppendLine(";");
+        b.Append("    public static readonly Role[] AimAtWordsBoxRoles = ").Append(Roles("aim_at_words", "box")).AppendLine(";");
+        b.Append("    public static readonly Role[] AimAtWordsTextRoles = ").Append(Roles("aim_at_words", "texts")).AppendLine(";");
+        b.AppendLine("    /// <summary>The letters tried, as a part of the text's length.</summary>");
+        b.Append("    public static readonly double[] AimAtWordsAt = [").Append(string.Join(", ", aim.List("at"))).AppendLine("];");
         b.AppendLine("    /// <summary>Whether apps here may only know where they are once the pointer is in their window: it goes there, and the place is read again, before the first press.</summary>");
         b.Append("    public static bool ArrivesFirst(AccessibilityPlatform platform) => ")
          .Append(string.Join(" || ", act.Map("arrive_first")!.List("platforms").Select(p => "platform == AccessibilityPlatform." + Pascal(p)))).AppendLine(";");
@@ -256,6 +263,16 @@ internal sealed partial class Generator
         b.AppendLine("    /// <summary>A line break typed into one of these makes the next one (<c>text.line_per_element</c>).</summary>");
         var lines = _phys.Map("text")!.Get("line_per_element")?.List("roles") ?? throw new InvalidOperationException("physical-vocabulary.yaml needs text.line_per_element.roles");
         b.Append("    public static readonly Role[] LinePerElement = [").Append(string.Join(", ", lines.Select(Role))).AppendLine("];");
+        var pace = _phys.Map("text")!.Map("pace") ?? throw new InvalidOperationException("physical-vocabulary.yaml needs text.pace");
+        b.AppendLine("    /// <summary>The pause between the keys of a text (<c>text.pace</c>).</summary>");
+        b.Append("    public const int X11PaceMs = ").Append(Int(pace, "x11_ms")).AppendLine(";");
+        b.Append("    public const int WaylandPaceMs = ").Append(Int(pace, "wayland_ms")).AppendLine(";");
+        b.AppendLine("    /// <summary>Characters that can move the keyboard or open something: the usual pause between keys follows them.</summary>");
+        b.Append("    public const string PauseAfter = \"").Append(string.Concat(pace.List("after_control").Select(c => c switch { "\n" => "\\n", "\t" => "\\t", "\b" => "\\b", _ => throw new InvalidOperationException("text.pace.after_control takes \\n, \\t and \\b") }))).AppendLine("\";");
+        b.AppendLine("    /// <summary>How long a spare key keeps the character lent to it after its last use.</summary>");
+        b.Append("    public const int LendMs = ").Append(Int(pace, "lend_ms")).AppendLine(";");
+        b.AppendLine("    /// <summary>How long the read-back may go on for each character while more of the text shows up.</summary>");
+        b.Append("    public const int ReadBackPerCharMs = ").Append(Int(pace, "per_char_ms")).AppendLine(";");
         var within = _phys.Map("text")!.Map("field_in") ?? throw new InvalidOperationException("physical-vocabulary.yaml needs text.field_in");
         b.AppendLine("    /// <summary>Without text of its own, one of these can pass the keyboard to a field that lies in it (<c>text.field_in</c>).</summary>");
         b.Append("    public static readonly Role[] FieldHolders = [").Append(string.Join(", ", within.List("holders").Select(Role))).AppendLine("];");

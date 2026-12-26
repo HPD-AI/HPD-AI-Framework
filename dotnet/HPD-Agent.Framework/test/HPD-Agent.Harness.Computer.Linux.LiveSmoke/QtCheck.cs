@@ -32,6 +32,9 @@ internal static class QtCheck
             await app.UseAsync("scrolling an area back up", "terms at 0", new ActScroll { Find = new ActQuery { Name = "Terms" }, Direction = "up", Amount = 5 });
             await app.UseAsync("running a menu item", "opened", new ActMenu { Path = ["File", "Open"] });
             await app.UseAsync("running an item two menus deep", "opened Report.txt", new ActMenu { Path = ["File", "Recent", "Report.txt"] });
+            // All of it at full speed: capitals, signs, and characters that are lent a key, which the app may look up long after it was pressed.
+            var text = string.Concat(Enumerable.Repeat("The Quick \u201cbrown\u201d fox \u2013 \u0142\u014d\u00df (12%) jumps\u2026 ", 40)).Trim();
+            await app.UseAsync("typing a long text", "city " + text, new ActType { Find = AppCheck.Find("textbox", "City"), Text = text, Mode = "replace" }, new ActKeys { Keys = "tab" });
             // Another keyboard layout: characters on other keys, behind AltGr, and on no key at all.
             await SetLayoutAsync("de");
             await app.UseAsync("typing on a German keyboard", "city Zyx @{[~]} \u00df\u20ac/?-_ \u014d", new ActType { Find = AppCheck.Find("textbox", "City"), Text = "Zyx @{[~]} \u00df\u20ac/?-_ \u014d", Mode = "replace" }, new ActKeys { Keys = "tab" });

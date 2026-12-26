@@ -12,6 +12,8 @@ public class TextTypingTests
         public bool SetValueWorks = true;
         public string? WhenEmptied; // what the app puts there itself when it is emptied
         public int LateReads; // readings after typing that still show the old value, as an app that updates late
+        public int Slow, Stalls = int.MaxValue; // each reading after typing shows this many letters more, up to there
+        private int _reads;
         public string? Editor; // an open cell editor's text: typing goes there and the field shows it only once it closes
         public bool IsCell;
         public (int Start, int Length)? Selected; // typing replaces it
@@ -38,7 +40,7 @@ public class TextTypingTests
         }
 
         public ValueTask<IReadOnlyDictionary<Property, Evidence<string>>> ReadPropertiesAsync(LiveElement element, IReadOnlyCollection<Property> properties, Deadline deadline, CancellationToken ct = default) =>
-            new(new Dictionary<Property, Evidence<string>> { [Property.Value] = element.Identity.NativeId == "editor" ? Evidence<string>.Known(Editor!) : element.Identity.NativeId is ['p', _] and var p ? Evidence<string>.Known(Lines![p[1] - '0']) : secure ? Evidence<string>.Absent(TextOperations.SecureReason) : Evidence<string>.Known(_old is not null && LateReads-- > 0 ? _old : Value) });
+            new(new Dictionary<Property, Evidence<string>> { [Property.Value] = element.Identity.NativeId == "editor" ? Evidence<string>.Known(Editor!) : element.Identity.NativeId is ['p', _] and var p ? Evidence<string>.Known(Lines![p[1] - '0']) : secure ? Evidence<string>.Absent(TextOperations.SecureReason) : Evidence<string>.Known(_old is not null && LateReads-- > 0 ? _old : _old is not null && Slow > 0 ? Value[..Math.Min(Value.Length, Math.Min(++_reads * Slow, Stalls))] : Value) });
 
         public ValueTask<Outcome> PerformAsync(LiveElement element, AccessibleActionRequest request, Deadline deadline, CancellationToken ct = default)
         {
@@ -91,6 +93,17 @@ public class TextTypingTests
 
     private static ValueTask<Outcome> Type(Field f, string text, TypingMode mode = TypingMode.Insert) =>
         TextTyping.TypeAsync(f, f, f.Element, new WindowId("w"), text, Effect.FocusSteal, Deadline.After(TimeSpan.FromSeconds(5)), mode: mode);
+
+    [Theory]
+    [InlineData(int.MaxValue, ActionEffect.Confirmed)]
+    [InlineData(400, ActionEffect.Partial)]
+    public async Task A_long_text_is_waited_for_as_long_as_more_of_it_shows_up(int stalls, ActionEffect effect)
+    {
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        // 50 ms between readings: 30 of them are longer than the read-back window.
+        (await Type(new Field("") { Slow = 20, Stalls = stalls }, new string('x', 600))).Effect.Should().Be(effect);
+        if (effect == ActionEffect.Confirmed) clock.Elapsed.Should().BeGreaterThan(Readback.Window);
+    }
 
     [Fact]
     public async Task A_replace_that_cannot_be_typed_leaves_the_old_text()
