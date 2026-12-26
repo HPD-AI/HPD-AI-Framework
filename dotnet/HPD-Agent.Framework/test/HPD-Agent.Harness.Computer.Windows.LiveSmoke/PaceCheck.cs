@@ -17,7 +17,7 @@ internal static partial class PaceCheck
     private const string Line = "The Quick \u201cbrown\u201d fox \u2013 \u0142\u014d\u00df \u0416\u0438 \u4e2d\u6587 \ud83d\ude00 (12%) jumps\u2026 ";
 
     /// <summary>One app's field: how its text is read, whole, when it may be there.</summary>
-    private sealed record Field(string Name, WindowId Window, string Text, Func<Task<string?>> ReadAsync, Action Clear, bool Slow = false, Func<string, Task<ActResult>>? TypeAsync = null, Action? Sent = null);
+    private sealed record Field(string Name, WindowId Window, string Text, Func<Task<string?>> ReadAsync, Action Clear, bool Slow, Func<string, Task<ActResult>> TypeAsync, Action? Sent = null);
 
     public static async Task<string?> RunAsync(IAccessibilityBackend a11y, IInputBackend input, IWindowSystem windows, ICaptureBackend capture, string fixture, string browser, string[] editors)
     {
@@ -95,7 +95,7 @@ internal static partial class PaceCheck
                 await PaceAsync(new Field($"{title}, {name}", field.Window, name is "City" ? Line[..^1] : Line, async () =>
                     await a11y.ResolveAsync(field, Soon()) is { IsKnown: true } live
                         ? (await a11y.ReadPropertiesAsync(live.Value!, [Property.Value], Soon()))[Property.Value].Value : null,
-                    () => { Press(0x41, control: true); Press(0x2e); }, Slow: name is "Notes",
+                    () => { Press(0x41, control: true); Press(0x2e); }, name is "Notes",
                     text => app.Act(new ActType { Find = new ActQuery { Name = name, Role = "textbox" }, Text = text })));
             }
         }
@@ -131,7 +131,7 @@ internal static partial class PaceCheck
                     return await reader.ReadToEndAsync();
                 }
                 catch (IOException) { return null; }
-            }, () => { Press(0x41, control: true); Press(0x2e); Save(); }, Sent: Save));
+            }, () => { Press(0x41, control: true); Press(0x2e); Save(); }, true, text => app.Act(new ActType { Text = text }), Save));
             Stop();
         }
 
@@ -147,18 +147,19 @@ internal static partial class PaceCheck
             }
             async Task StepAsync(string t)
             {
-                var typed = await field.TypeAsync!(t);
-                if (typed.Steps.FirstOrDefault()?.Effect != "confirmed") lost.Add($"{field.Name}, {t.Length} units: {AppCheck.Show(typed)}");
+                var typed = await field.TypeAsync(t);
+                if (field.Sent is not null) Console.WriteLine($"    {AppCheck.Show(typed)}"); // an editor may say nothing of its text
+                else if (typed.Steps.FirstOrDefault()?.Effect != "confirmed") lost.Add($"{field.Name}, {t.Length} units: {AppCheck.Show(typed)}");
             }
             foreach (var (way, times, characters, send) in new (string, int, int, Func<string, Task>)[]
             {
                 ("a step", 1, 6000, StepAsync), ("a step", 1, 1500, StepAsync), ("a step", 1, 40, StepAsync),
-                ("the backend", 1, 500, BackendAsync), ("the backend", field.TypeAsync is null ? 2 : 1, 1500, BackendAsync),
-                ("the backend", field.TypeAsync is null ? 1 : 0, 6000, BackendAsync),
+                ("the backend", 1, 500, BackendAsync), ("the backend", 1, 1500, BackendAsync),
+                ("the backend", field.Sent is null ? 0 : 1, 6000, BackendAsync),
             })
                 for (var i = 0; i < times; i++)
                 {
-                    if ((field.Slow && characters > 1500) || (way == "a step" && field.TypeAsync is null)) continue;
+                    if (field.Slow && characters > 1500 && way == "a step") continue; // more than the time a step has
                     field.Clear();
                     for (var until = Deadline.After(TimeSpan.FromSeconds(60)); await field.ReadAsync() is not ("" or "\n" or "\r\n") && !until.Expired;) await Task.Delay(50);
                     var part = $"{++row} {text}"[..characters]; // no text is another's, so that one left from before is not taken for it

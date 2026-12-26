@@ -293,7 +293,7 @@ public static class TextTyping
             }
         }
         // An app that is busy with a text can show nothing of it for a while: the more is missing, the longer.
-        TimeSpan Patience(int arrived) => Readback.Window + TimeSpan.FromMilliseconds((double)TypingRules.PerCharMs * Math.Max(0, text.Length - arrived));
+        TimeSpan Patience(int arrived) => Readback.Window + TimeSpan.FromMilliseconds((double)(accessibility.Platform == AccessibilityPlatform.Uia ? TypingRules.WindowsThenMs : TypingRules.PerCharMs) * Math.Max(0, text.Length - arrived));
         // Each line in an element of its own: the text is in the ones around this, and what was in this one is at its ends.
         async ValueTask<bool> InElementsAroundAsync()
         {

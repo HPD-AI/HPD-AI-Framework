@@ -182,8 +182,8 @@ text:
     windows:
       group: 32   # characters in one SendInput, so that a stop or the time limit still ends a long text
       gap_ms: 1   # between groups; the system's timer makes it up to 15.6 ms
-      ahead: 4000   # characters that may be sent before the app has had then_ms for each. An app's queue takes 10,000 key events, two for each UTF-16 unit; what comes after those is lost, and the rest comes out mixed up
-      then_ms: 15   # what the slowest app took for each character: Notepad's own field 13.8. At 5 it fell behind by more than its queue holds, and mixed up a text of 6000
+      ahead: 2000   # characters that may be sent before the app has had then_ms for each. An app's queue takes 10,000 key events, two for each UTF-16 unit; what comes after those is lost, and the rest comes out mixed up
+      then_ms: 15   # what the slowest app took for each character of a text of 1500: Notepad's own field 13.8 to 15.6, and more the longer the text. With 4000 ahead, or 5 ms, it fell behind by more than its queue holds and mixed up a text of 6000. The read-back also waits this long for each missing character: Chrome showed nothing of 1900 for over 10 s
       part: 2000   # where the field can be read, a longer text goes in parts of this, each once the one before shows: then the app's own speed counts, not then_ms
       one_at_a_time: [RichEditD2DPT]   # window classes that keep timing.key_gap_ms after each character: this one is said to put fast text in pieces, and could not be measured
     after_control: ["\n", "\t", "\b"]   # these can move the keyboard or open something: timing.key_gap_ms after them
