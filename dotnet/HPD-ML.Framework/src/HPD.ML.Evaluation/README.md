@@ -36,6 +36,9 @@ IModel best = result.BestModel("RMSE");
 `result.BestModel("Cost", MetricGoal.Minimize)`. The model has seen only the training rows of its fold, so `Fit` once more on all
 rows for the final one.
 
+The folds are random, except that a ranker is split by its searches. `by: SplitBy.Group("CustomerId")` keeps a customer
+on one side, and `by: SplitBy.Time("Date")` trains each fold on the past only (see HPD-ML-Core).
+
 To see which columns a model relies on, shuffle them one at a time:
 
 ```csharp

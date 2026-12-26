@@ -60,6 +60,12 @@ on rows that all have the same one.
 
 Columns used only for training, such as weights and groups, are not needed to predict.
 
+Cross-validation and tuning split a ranker by its groups. To keep test data apart yourself, do the same:
+
+```csharp
+var (train, test) = data.Split(0.2, SplitBy.Group("GroupId"), seed: 1);
+```
+
 ### Validation and early stopping
 
 ```csharp

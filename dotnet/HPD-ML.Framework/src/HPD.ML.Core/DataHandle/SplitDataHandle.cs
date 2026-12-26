@@ -5,65 +5,93 @@ using System.Numerics.Tensors;
 using System.Runtime.CompilerServices;
 using HPD.ML.Abstractions;
 
-/// <summary>Splits rows at random. The parts are views of the same data, not copies, and keep its row order.</summary>
+/// <summary>
+/// Splits rows, at random or as a <see cref="SplitBy"/> says. The parts are views of the same data, not copies, and
+/// keep its row order.
+/// </summary>
 public static class SplitExtensions
 {
     extension(IDataHandle data)
     {
         /// <summary>Splits into training and test data.</summary>
         /// <param name="testFraction">The part of the rows that goes to Test, rounded down. 0 or 1 leaves one side empty.</param>
-        /// <param name="seed">The same seed gives the same split. Default: another split every time.</param>
+        /// <param name="by">What must be kept apart or shared alike. Default: rows are taken at random.</param>
+        /// <param name="seed">The same seed gives the same split of the same rows. Default: another split every time.</param>
         /// <exception cref="ArgumentOutOfRangeException">The fraction is not from 0 to 1.</exception>
-        /// <exception cref="InvalidOperationException">There are too few rows to give both sides one.</exception>
-        public (IDataHandle Train, IDataHandle Test) Split(double testFraction = 0.2, int? seed = null)
+        /// <exception cref="InvalidOperationException">
+        /// There are too few rows, groups or times to give both sides one, or the column of <paramref name="by"/> is
+        /// missing, has a row without a value, or holds values of the wrong type.
+        /// </exception>
+        public (IDataHandle Train, IDataHandle Test) Split(double testFraction = 0.2, SplitBy? by = null, int? seed = null)
         {
             if (!(testFraction is >= 0 and <= 1))
                 throw new ArgumentOutOfRangeException(nameof(testFraction), testFraction,
                     "The test fraction must be from 0 to 1, such as 0.2 for a fifth of the rows.");
 
-            var (rows, order) = Shuffled(data, seed);
-            // Rounded first, because 0.29 * 100 is 28.999999999999996.
-            int testCount = (int)Math.Floor(Math.Round(order.Length * testFraction, 6));
-            if (testFraction is > 0 and < 1 && (testCount == 0 || testCount == order.Length))
-                throw new InvalidOperationException(FormattableString.Invariant(
-                    $"{order.Length} rows are too few to split with a test fraction of {testFraction}: one side would be empty. Use more rows or another fraction."));
-
-            return (View(rows, order[testCount..]), View(rows, order[..testCount]));
+            var (rows, count) = Read(data);
+            var (train, test) = Splitter.Split(rows, count, testFraction, by, Random(seed));
+            return (View(rows, train), View(rows, test));
         }
 
-        /// <summary>Splits for cross-validation: every row is in the Test data of exactly one fold,
-        /// and their sizes differ by at most one row.</summary>
-        /// <param name="count">How many folds, at least 2 and at most one per row.</param>
-        /// <param name="seed">The same seed gives the same folds. Default: other folds every time.</param>
-        /// <exception cref="ArgumentOutOfRangeException">There are fewer than 2 folds, or more than rows.</exception>
-        public IReadOnlyList<(IDataHandle Train, IDataHandle Test)> Folds(int count = 5, int? seed = null)
+        /// <summary>
+        /// Splits for cross-validation. Every row is in the Test data of exactly one fold, except with
+        /// <see cref="SplitBy.Time"/>, which says what it does.
+        /// </summary>
+        /// <param name="count">How many folds, at least 2 and at most one per row, or per group.</param>
+        /// <param name="by">What must be kept apart or shared alike. Default: rows are taken at random.</param>
+        /// <param name="seed">The same seed gives the same folds of the same rows. Default: other folds every time.</param>
+        /// <exception cref="ArgumentOutOfRangeException">There are fewer than 2 folds, or more than rows or groups.</exception>
+        /// <exception cref="InvalidOperationException">As for <c>Split</c>.</exception>
+        public IReadOnlyList<(IDataHandle Train, IDataHandle Test)> Folds(int count = 5, SplitBy? by = null, int? seed = null)
         {
-            var (rows, order) = Shuffled(data, seed);
-            if (count < 2 || count > order.Length)
-                throw new ArgumentOutOfRangeException(nameof(count), count,
-                    $"The number of folds must be at least 2 and at most the number of rows, which is {order.Length}.");
+            var (rows, length) = Read(data);
+            return Views(rows, Splitter.Folds(rows, length, count, by, Random(seed)));
+        }
 
-            var folds = new (IDataHandle, IDataHandle)[count];
-            for (int f = 0; f < count; f++)
-            {
-                int start = (int)((long)f * order.Length / count);
-                int end = (int)((f + 1L) * order.Length / count);
-                folds[f] = (View(rows, [.. order[..start], .. order[end..]]), View(rows, order[start..end]));
-            }
-            return folds;
+        /// <summary>
+        /// The folds to measure a learner with. If it has groups (<see cref="IHasGroups"/>), no group is in both the
+        /// training and the test data of a fold: without <paramref name="by"/> the folds are split by them.
+        /// Cross-validation and tuning use this.
+        /// </summary>
+        /// <exception cref="InvalidOperationException">
+        /// <paramref name="by"/> would put a group of the learner on both sides, or the data has no column of its groups.
+        /// </exception>
+        /// <inheritdoc cref="extension(IDataHandle).Folds(int, SplitBy?, int?)" path="/param"/>
+        public IReadOnlyList<(IDataHandle Train, IDataHandle Test)> FoldsFor(
+            ILearner learner, int count = 5, SplitBy? by = null, int? seed = null)
+        {
+            var columns = (learner as IHasGroups)?.GroupColumns ?? [];
+            if (columns.Count == 0)
+                return data.Folds(count, by, seed);
+
+            if (by is null && columns.Count > 1)
+                throw new InvalidOperationException(
+                    $"The learners group their rows by different columns: {string.Join(", ", columns)}. " +
+                    "Pass SplitBy.Group with a column that keeps every one of these groups together.");
+            by ??= SplitBy.Group(columns[0]);
+
+            var (rows, length) = Read(data);
+            var groups = columns.Select(column => Splitter.LearnerGroups(rows, length, column, by)).ToList();
+            var folds = Splitter.Folds(rows, length, count, by, Random(seed));
+            foreach (var group in groups)
+                group.CheckApart(folds, by);
+            return Views(rows, folds);
         }
     }
 
-    private static (IDataHandle Rows, int[] Order) Shuffled(IDataHandle data, int? seed)
+    private static Random Random(int? seed) => seed.HasValue ? new Random(seed.Value) : System.Random.Shared;
+
+    private static (IDataHandle Rows, int Count) Read(IDataHandle data)
     {
         var rows = data.Materialize();
-        var order = Enumerable.Range(0, (int)(rows.RowCount
-            ?? throw new InvalidOperationException("Cannot split data with unknown row count."))).ToArray();
-        (seed.HasValue ? new Random(seed.Value) : Random.Shared).Shuffle(order);
-        return (rows, order);
+        return (rows, (int)(rows.RowCount
+            ?? throw new InvalidOperationException("Cannot split data with unknown row count.")));
     }
 
-    private static IndexedDataHandle View(IDataHandle rows, int[] indices)
+    private static (IDataHandle, IDataHandle)[] Views(IDataHandle rows, (int[] Train, int[] Test)[] folds)
+        => Array.ConvertAll(folds, fold => ((IDataHandle)View(rows, fold.Train), (IDataHandle)View(rows, fold.Test)));
+
+    internal static IndexedDataHandle View(IDataHandle rows, int[] indices)
     {
         Array.Sort(indices);
         return new IndexedDataHandle(rows, indices);
