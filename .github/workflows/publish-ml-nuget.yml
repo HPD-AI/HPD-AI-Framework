@@ -43,9 +43,27 @@ jobs:
 
           echo "version=$VERSION" >> $GITHUB_OUTPUT
 
+  # LightGBM's library for the two platforms its NuGet package has none for. HPD-ML-LightGBM takes them into itself.
+  lightgbm-arm:
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    strategy:
+      matrix:
+        os: [macos-latest, ubuntu-24.04-arm]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./dotnet/HPD-ML.Framework/eng/lightgbm
+      - uses: actions/upload-artifact@v4
+        with:
+          name: lightgbm-${{ matrix.os }}
+          path: dotnet/HPD-ML.Framework/artifacts/lightgbm
+          if-no-files-found: error
+
   publish:
     runs-on: ubuntu-latest
-    needs: determine-version
+    needs: [determine-version, lightgbm-arm]
     timeout-minutes: 30
     permissions:
       contents: read
@@ -53,6 +71,12 @@ jobs:
 
     steps:
       - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: lightgbm-*
+          merge-multiple: true
+          path: dotnet/HPD-ML.Framework/artifacts/lightgbm
 
       - name: Setup .NET
         uses: actions/setup-dotnet@v5
@@ -104,6 +128,15 @@ jobs:
                 -p:IsPackable=true \
                 -p:VersionPrefix="$VERSION_PREFIX"
             fi
+          done
+
+      # A package without them would install and then fail to train on Arm.
+      - name: Check that HPD-ML-LightGBM has the Arm libraries
+        run: |
+          contents=$(unzip -Z1 ./nupkg-ml/HPD-ML-LightGBM.*.nupkg)
+          for file in runtimes/osx-arm64/native/lib_lightgbm.dylib runtimes/linux-arm64/native/lib_lightgbm.so \
+              licenses/lightgbm/osx-arm64.txt licenses/lightgbm/linux-arm64.txt; do
+            grep -qx "$file" <<<"$contents" || { echo "HPD-ML-LightGBM lacks $file"; exit 1; }
           done
 
       - name: Upload HPD-ML packages as artifacts

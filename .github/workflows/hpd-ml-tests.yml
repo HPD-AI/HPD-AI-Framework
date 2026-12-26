@@ -63,6 +63,10 @@ jobs:
           python3 -m venv "$RUNNER_TEMP/pjrt"
           "$RUNNER_TEMP/pjrt/bin/pip" install --no-deps --require-hashes -r "$RUNNER_TEMP/pjrt.txt"
           echo "HPD_ML_PJRT=$(echo "$RUNNER_TEMP"/pjrt/lib/python*/site-packages/xla_plugins/xla_cpu_pjrt/xla_cpu_pjrt.so)" >> "$GITHUB_ENV"
+      # LightGBM's NuGet package has no library for Arm: it is built from source here, or comes from the cache.
+      - name: LightGBM for Arm
+        if: runner.arch == 'ARM64'
+        uses: ./dotnet/HPD-ML.Framework/eng/lightgbm
       - name: Build
         run: dotnet build HPD-ML.Framework.slnx -c Release
       # One test project at a time (-m:1). LightGBM's threads spin while they wait, so two test processes that train

@@ -11,18 +11,23 @@ dotnet add package HPD-ML-LightGBM
 
 ## Platforms
 
-Training needs LightGBM's native library. It comes with this package through the official
-[LightGBM](https://www.nuget.org/packages/LightGBM) package, for:
+Training needs LightGBM's native library, and this package brings it for:
 
 | Platform | Also needed |
 | --- | --- |
 | Windows x64 | the Visual C++ runtime |
 | Linux x64 (glibc) | `libgomp.so.1`, for example `apt install libgomp1` |
+| Linux Arm64 (glibc 2.17 or later) | nothing |
 | macOS x64 | `libomp`, for example `brew install libomp` |
+| macOS on Apple Silicon (12 or later) | nothing |
 
-On any other platform, such as Apple Silicon or Linux on ARM, install or build LightGBM yourself and put
-its library next to your application: `lib_lightgbm.dylib`, `lib_lightgbm.so` or `lib_lightgbm.dll`.
-Use version 4.7. Without the library, training throws a `DllNotFoundException` that says so.
+The x64 libraries come through the official [LightGBM](https://www.nuget.org/packages/LightGBM) package. The two Arm
+libraries are built by HPD from LightGBM's source at the same release, 4.7.0, with LLVM's OpenMP runtime linked in; their
+licences are in the package under `licenses/lightgbm`.
+
+On any other platform, such as Windows on Arm or a musl Linux (Alpine), install or build LightGBM 4.7 yourself and put
+its library next to your application: `lib_lightgbm.so` or `lib_lightgbm.dll`. Without the library, training throws a
+`DllNotFoundException` that says so.
 
 Scoring, saving and loading a trained model never use the native library, so they work on every platform.
 
