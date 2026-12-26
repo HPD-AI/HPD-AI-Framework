@@ -27,11 +27,13 @@ permissions:
 
 jobs:
   test:
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
+        # x64 Linux and Windows, and Arm on macOS and Linux.
+        os: [ubuntu-latest, windows-latest, macos-latest, ubuntu-24.04-arm]
         framework: [net10.0, net11.0]
     defaults:
       run:
@@ -49,12 +51,16 @@ jobs:
       # One test project at a time (-m:1). LightGBM's threads spin while they wait, so two test processes that train
       # trees at once on the same cores can take minutes for what takes seconds.
       - name: Test
+        env:
+          # Says which processor level this run is meant to be at, where the runner is sure to have it.
+          HPD_ML_LEVEL: ${{ runner.arch == 'ARM64' && 'arm' || '' }}
         run: >-
           dotnet test HPD-ML.Framework.slnx -c Release --no-build -f ${{ matrix.framework }} -m:1
           --blame-hang-timeout 5m --blame-hang-dump-type none
       # The conformance suite of the engines at the lower processor levels too. The test step above ran it at the level of
       # the runner, which may or may not have AVX-512; a level that a run is not at shows as skipped.
       - name: Conformance without AVX-512
+        if: runner.arch == 'X64'
         env:
           DOTNET_EnableAVX512: '0'
           HPD_ML_LEVEL: no-avx512
@@ -62,33 +68,10 @@ jobs:
           dotnet test test/HPD.ML.NeuralNetworks.Tests -c Release --no-build -f ${{ matrix.framework }}
           --filter "FullyQualifiedName~Conformance" --logger "console;verbosity=normal"
       - name: Conformance without AVX2
+        if: runner.arch == 'X64'
         env:
           DOTNET_EnableAVX2: '0'
           HPD_ML_LEVEL: no-avx2
         run: >-
           dotnet test test/HPD.ML.NeuralNetworks.Tests -c Release --no-build -f ${{ matrix.framework }}
-          --filter "FullyQualifiedName~Conformance" --logger "console;verbosity=normal"
-
-  conformance-arm:
-    runs-on: ubuntu-24.04-arm
-    timeout-minutes: 30
-    strategy:
-      fail-fast: false
-      matrix:
-        framework: [net10.0, net11.0]
-    defaults:
-      run:
-        working-directory: dotnet/HPD-ML.Framework
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-dotnet@v5
-        with:
-          dotnet-version: |
-            10.0.x
-            11.0.x
-      - name: Conformance on Arm
-        env:
-          HPD_ML_LEVEL: arm
-        run: >-
-          dotnet test test/HPD.ML.NeuralNetworks.Tests -c Release -f ${{ matrix.framework }}
           --filter "FullyQualifiedName~Conformance" --logger "console;verbosity=normal"

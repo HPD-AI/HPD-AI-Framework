@@ -34,11 +34,17 @@ permissions:
 
 jobs:
   publish-and-run:
-    runs-on: ubuntu-latest
+    runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
       matrix:
+        os: [ubuntu-latest, windows-latest]
         framework: [net10.0, net11.0]
+        include:
+          - os: ubuntu-latest
+            rid: linux-x64
+          - os: windows-latest
+            rid: win-x64
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-dotnet@v5
@@ -52,7 +58,8 @@ jobs:
           dotnet/HPD-ML.Framework/test/HPD.ML.NeuralNetworks.AotSmoke/HPD.ML.NeuralNetworks.AotSmoke.csproj
           -c Release
           -f ${{ matrix.framework }}
-          -r linux-x64
+          -r ${{ matrix.rid }}
           --self-contained true
       - name: Run Native AOT smoke
-        run: dotnet/HPD-ML.Framework/test/HPD.ML.NeuralNetworks.AotSmoke/bin/Release/${{ matrix.framework }}/linux-x64/publish/HPD.ML.NeuralNetworks.AotSmoke
+        shell: bash
+        run: dotnet/HPD-ML.Framework/test/HPD.ML.NeuralNetworks.AotSmoke/bin/Release/${{ matrix.framework }}/${{ matrix.rid }}/publish/HPD.ML.NeuralNetworks.AotSmoke
