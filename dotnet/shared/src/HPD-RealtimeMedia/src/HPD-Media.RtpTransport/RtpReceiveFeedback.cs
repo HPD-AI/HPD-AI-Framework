@@ -808,8 +808,10 @@ internal sealed partial class RtpReceiveFeedback : IDisposable
         }
 
         due = Math.Max(due, now + 1);
-        if (due == timerDue)
+        if (due >= timerDue)
         {
+            // Never later than it is set: every packet comes here, and a timer that is a little late would be put off by each one for as long as
+            // they keep coming. One that fires early finds nothing to do and is set again.
             return;
         }
 

@@ -1,0 +1,170 @@
+// Hand-written runtime: the public types of a call. The generator copies this file unchanged.
+import type { RealtimeMediaError, SignalingOptions } from './http.js';
+
+/** The call's state; the same names as the server's `CallState`. */
+export type RealtimeCallState = 'new' | 'connecting' | 'connected' | 'disconnected' | 'failed' | 'closed';
+
+/** What a section carries: the voice (`audio`), the camera or avatar (`video`), or the screen share (`screen`). */
+export type MediaKind = 'audio' | 'video' | 'screen';
+
+/**
+ * What to send for a microphone or camera: `false` nothing; `true` the default device; constraints for
+ * `getUserMedia`; or a stream of your own, whose first track of the kind is sent and never stopped by the call.
+ */
+export type MediaRequest = boolean | MediaTrackConstraints | MediaStream;
+
+/** Whether media of a kind is there now: its stream, or `null` when it has ended. */
+export interface MediaEvent {
+  kind: MediaKind;
+  stream: MediaStream | null;
+}
+
+/** `blocked`: the browser refused to play until the user clicks; call {@link RealtimeCall.startPlayback} from the click. */
+export type PlaybackState = 'blocked' | 'playing';
+
+/** The events of a call. */
+export interface RealtimeCallEvents {
+  state: RealtimeCallState;
+  /** The server's media of one kind started (`stream`) or ended (`null`). */
+  track: MediaEvent;
+  /** What this page sends of one kind started or ended; for a self view, and for a camera unplugged or a share stopped by the browser. */
+  local: MediaEvent;
+  playback: PlaybackState;
+  error: RealtimeMediaError;
+}
+
+/** Handlers given to `connect`, so events raised during it are not missed. */
+export type RealtimeCallHandlers = { [K in keyof RealtimeCallEvents]?: (value: RealtimeCallEvents[K]) => void };
+
+/** When and how often to restart ICE after the connection drops. */
+export interface ReconnectPolicy {
+  /** Restarts to try per drop before the call fails. Default 3. */
+  attempts?: number;
+  /** Wait before each attempt, doubled each time. Default 500 ms. */
+  delayMs?: number;
+  /** How long `disconnected` may last before it counts as a drop. Default 2000 ms. */
+  disconnectedGraceMs?: number;
+}
+
+/** Options for {@link RealtimeCall.connect}. */
+export interface RealtimeCallOptions extends SignalingOptions {
+  /** What to send as the voice. Default `true`. */
+  microphone?: MediaRequest;
+  /** What to send as the camera. Default `false`. */
+  camera?: MediaRequest;
+  /**
+   * `true` (default) receives the server's voice. `false` offers no audio section unless there is a microphone, and
+   * the elements play muted. Fixed at `connect`.
+   */
+  receiveAudio?: boolean;
+  /** `true` receives the server's camera or avatar and its screen. Default `false`. Fixed at `connect`. */
+  receiveVideo?: boolean;
+  /**
+   * Plays the server's voice and camera or avatar. With it the client makes no audio element, and a `playback`
+   * element is not used.
+   */
+  videoElement?: HTMLVideoElement;
+  /** Plays the server's screen. */
+  screenElement?: HTMLVideoElement;
+  /** STUN and TURN servers for the browser side. */
+  iceServers?: RTCIceServer[];
+  /**
+   * `true` (default) plays the remote voice through a hidden audio element (or `videoElement`); or pass your own audio
+   * element; `false` means the client plays nothing, in no element.
+   */
+  playback?: boolean | HTMLAudioElement;
+  /** Handlers subscribed before anything happens, so events raised during `connect` arrive. */
+  on?: RealtimeCallHandlers;
+  /** How long to gather candidates into the offer before sending it; later ones trickle. Default 1000 ms. */
+  gatheringTimeoutMs?: number;
+  /** Automatic ICE restart after a drop; `false` turns it off. */
+  reconnect?: ReconnectPolicy | false;
+  /** Creates the peer connection; for tests and non-browser runtimes. */
+  createPeerConnection?: (configuration: RTCConfiguration) => RTCPeerConnection;
+  /** Opens the microphone and camera; for tests and non-browser runtimes. */
+  getUserMedia?: (constraints: MediaStreamConstraints) => Promise<MediaStream>;
+  /** Opens a screen share; for tests and non-browser runtimes. */
+  getDisplayMedia?: (options: DisplayMediaStreamOptions) => Promise<MediaStream>;
+  /**
+   * `true` (default) hangs up when the page goes away (`pagehide`: the tab closes, the page navigates or reloads), so
+   * the server ends the call at once instead of when ICE consent lapses seconds later. The hang-up is sent with
+   * `keepalive` and the connection closes without waiting for the reply. `false` leaves the page lifecycle to you.
+   */
+  closeOnPageHide?: boolean;
+}
+
+/** The voice, both directions. Counters are totals for the call and never go back. */
+export interface RealtimeAudioStats {
+  receivedPackets: number;
+  lostPackets: number;
+  /** Packets that arrived too late or too early to be played. */
+  droppedPackets: number;
+  sentPackets: number;
+  /** Seconds, of what is received now. */
+  jitter?: number;
+  /** The MIME type in use. */
+  codec?: string;
+}
+
+/** Video received. Counters are totals for the call and never go back. */
+export interface RealtimeVideoInboundStats {
+  /** Frames decoded. */
+  frames: number;
+  droppedFrames: number;
+  keyFrames: number;
+  freezes: number;
+  /** Seconds. */
+  totalFreezesDuration: number;
+  width?: number;
+  height?: number;
+  frameRate?: number;
+  /** Bits per second between the browser's last two samples read by `stats()`. */
+  bitrate?: number;
+  codec?: string;
+}
+
+/** The camera or screen as captured, before encoding. */
+export interface RealtimeVideoSourceStats {
+  /** Frames captured. */
+  frames: number;
+  width?: number;
+  height?: number;
+  frameRate?: number;
+}
+
+/** One encoding sent; one until simulcast. */
+export interface RealtimeVideoEncodingStats {
+  rid?: string;
+  ssrc?: number;
+  /** Whether it is being sent now. */
+  active: boolean;
+  codec?: string;
+  scalabilityMode?: string;
+  /** Frames encoded. */
+  frames: number;
+  keyFrames: number;
+  width?: number;
+  height?: number;
+  /** Bits per second between the browser's last two samples read by `stats()`. */
+  bitrate?: number;
+  /** What limits its quality now: `none`, `cpu`, `bandwidth`, or `other`. */
+  limitation?: string;
+}
+
+/** Video of one role, both directions. */
+export interface RealtimeVideoStats {
+  inbound: RealtimeVideoInboundStats;
+  outbound: {
+    source: RealtimeVideoSourceStats;
+    encodings: RealtimeVideoEncodingStats[];
+  };
+}
+
+/** Call quality from the browser's `getStats()`, by section. */
+export interface RealtimeCallStats {
+  /** Seconds. */
+  roundTripTime?: number;
+  audio: RealtimeAudioStats;
+  video: RealtimeVideoStats;
+  screen: RealtimeVideoStats;
+}

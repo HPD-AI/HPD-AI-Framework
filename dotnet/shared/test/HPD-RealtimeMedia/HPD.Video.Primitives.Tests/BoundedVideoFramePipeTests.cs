@@ -312,6 +312,212 @@ public sealed class BoundedVideoFramePipeTests
         Assert.Equal(0, GC.GetAllocatedBytesForCurrentThread() - before);
     }
 
+    [Fact]
+    public async Task WriteAsync_WaitsForRoom_AndServesWritersInOrder()
+    {
+        var pool = new TrackingPool();
+        await using var pipe = new BoundedVideoFramePipe(1, pool);
+        OwnedVideoFrame[] frames = [pool.Rent(Small), pool.Rent(Small), pool.Rent(Small)];
+
+        Assert.True(await pipe.WriteAsync(frames[0]));
+        ValueTask<bool> second = pipe.WriteAsync(frames[1]);
+        ValueTask<bool> third = pipe.WriteAsync(frames[2]);
+        Assert.False(second.IsCompleted);
+        Assert.False(third.IsCompleted);
+
+        Assert.Same(frames[0].Lease, (await pipe.ReadAsync())!.Value.Lease);
+        Assert.True(await Soon(second));
+        Assert.False(third.IsCompleted);
+        Assert.Same(frames[1].Lease, (await pipe.ReadAsync())!.Value.Lease);
+        Assert.True(await Soon(third));
+        Assert.Same(frames[2].Lease, (await pipe.ReadAsync())!.Value.Lease);
+        Assert.Equal(0, pipe.DroppedFrameCount);
+        Assert.Equal(0, pool.Returned);
+    }
+
+    [Fact]
+    public async Task WriteAsync_GivesAWaitingReaderItsFrame()
+    {
+        var pool = new TrackingPool();
+        await using var pipe = new BoundedVideoFramePipe(1, pool);
+        ValueTask<OwnedVideoFrame?> read = pipe.ReadAsync();
+        OwnedVideoFrame frame = pool.Rent(Small);
+
+        Assert.True(await pipe.WriteAsync(frame));
+        Assert.Same(frame.Lease, (await read)!.Value.Lease);
+        Assert.Equal(0, pipe.Count);
+    }
+
+    [Fact]
+    public async Task TryWriteBesideAWaitingWriter_DropsTheOldestQueuedAndGoesFirst()
+    {
+        var pool = new TrackingPool();
+        await using var pipe = new BoundedVideoFramePipe(1, pool);
+        OwnedVideoFrame[] frames = [pool.Rent(Small), pool.Rent(Small), pool.Rent(Small)];
+        Assert.True(pipe.TryWrite(frames[0]));
+        ValueTask<bool> waiting = pipe.WriteAsync(frames[1]);
+
+        Assert.True(pipe.TryWrite(frames[2]));
+
+        Assert.False(waiting.IsCompleted);
+        Assert.True(((TrackingLease)frames[0].Lease).IsReturned);
+        Assert.Equal(1, pipe.DroppedFrameCount);
+        Assert.Same(frames[2].Lease, (await pipe.ReadAsync())!.Value.Lease);
+        Assert.True(await Soon(waiting));
+        Assert.Same(frames[1].Lease, (await pipe.ReadAsync())!.Value.Lease);
+    }
+
+    [Fact]
+    public async Task WriteAsync_Cancelled_LeavesTheFrameWithTheCaller_AndTheOthersInOrder()
+    {
+        var pool = new TrackingPool();
+        await using var pipe = new BoundedVideoFramePipe(1, pool);
+        OwnedVideoFrame[] frames = [pool.Rent(Small), pool.Rent(Small), pool.Rent(Small), pool.Rent(Small)];
+        using var cancellation = new CancellationTokenSource();
+        Assert.True(await pipe.WriteAsync(frames[0]));
+        ValueTask<bool> first = pipe.WriteAsync(frames[1]);
+        ValueTask<bool> cancelled = pipe.WriteAsync(frames[2], cancellation.Token);
+        ValueTask<bool> last = pipe.WriteAsync(frames[3]);
+
+        await cancellation.CancelAsync();
+        OperationCanceledException thrown = await Assert.ThrowsAnyAsync<OperationCanceledException>(() => Soon(cancelled));
+        Assert.Equal(cancellation.Token, thrown.CancellationToken);
+        Assert.False(((TrackingLease)frames[2].Lease).IsReturned);
+
+        Assert.Same(frames[0].Lease, (await pipe.ReadAsync())!.Value.Lease);
+        Assert.Same(frames[1].Lease, (await pipe.ReadAsync())!.Value.Lease);
+        Assert.Same(frames[3].Lease, (await pipe.ReadAsync())!.Value.Lease);
+        Assert.True(await Soon(first));
+        Assert.True(await Soon(last));
+
+        // A token already cancelled takes nothing, even with room.
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(async () => await pipe.WriteAsync(frames[2], cancellation.Token));
+        Assert.Equal(0, pipe.Count);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task WriteAsync_AtTheEnd_IsRefusedAndTheFrameStaysTheCallers(bool dispose)
+    {
+        var pool = new TrackingPool();
+        var pipe = new BoundedVideoFramePipe(1, pool);
+        OwnedVideoFrame[] frames = [pool.Rent(Small), pool.Rent(Small), pool.Rent(Small)];
+        Assert.True(await pipe.WriteAsync(frames[0]));
+        ValueTask<bool> waiting = pipe.WriteAsync(frames[1]);
+
+        if (dispose)
+        {
+            await pipe.DisposeAsync();
+        }
+        else
+        {
+            pipe.Complete();
+        }
+
+        Assert.False(await Soon(waiting));
+        Assert.False(await pipe.WriteAsync(frames[2]));
+        Assert.False(((TrackingLease)frames[1].Lease).IsReturned);
+        Assert.False(((TrackingLease)frames[2].Lease).IsReturned);
+        Assert.Equal(dispose ? 1 : 0, pool.Returned);
+
+        // The frame the pipe had taken is read after Complete, and returned by disposal.
+        OwnedVideoFrame? left = await pipe.ReadAsync();
+        Assert.Equal(dispose ? null : frames[0].Lease, left?.Lease);
+        await pipe.DisposeAsync();
+    }
+
+    [Fact]
+    public async Task ConcurrentWaitingWritersCancellationAndDispose_ReturnEveryFrameExactlyOnce()
+    {
+        var random = new Random(5);
+        for (int round = 0; round < 200; round++)
+        {
+            var pool = new TrackingPool();
+            var pipe = new BoundedVideoFramePipe(2, pool);
+            int disposeAfter = random.Next(0, 200);
+            int written = 0;
+            var stop = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+
+            Task[] writers = [.. Enumerable.Range(0, 3).Select(writer => Task.Run(async () =>
+            {
+                for (int i = 0; i < 100; i++)
+                {
+                    OwnedVideoFrame frame = pool.Rent(Small);
+                    using var cancellation = new CancellationTokenSource();
+                    ValueTask<bool> write = pipe.WriteAsync(frame, cancellation.Token);
+                    Task cancel = i % 3 == writer ? Task.Run(cancellation.Cancel) : Task.CompletedTask;
+                    try
+                    {
+                        if (!await write)
+                        {
+                            frame.Dispose();
+                        }
+                    }
+                    catch (OperationCanceledException)
+                    {
+                        frame.Dispose();
+                    }
+
+                    await cancel;
+                    if (Interlocked.Increment(ref written) > disposeAfter)
+                    {
+                        stop.TrySetResult();
+                    }
+                }
+            }))];
+            Task reader = Task.Run(async () =>
+            {
+                while (await pipe.ReadAsync() is { } frame)
+                {
+                    frame.Dispose(); // Throws if the pipe returned it too.
+                }
+            });
+
+            await stop.Task.WaitAsync(TimeSpan.FromSeconds(30));
+            await pipe.DisposeAsync();
+            await Task.WhenAll(writers).WaitAsync(TimeSpan.FromSeconds(30));
+            await reader.WaitAsync(TimeSpan.FromSeconds(30));
+
+            Assert.Equal(pool.Rented, pool.Returned);
+        }
+    }
+
+    [Fact]
+    public void WriteAsync_ThatWaitsForEveryFrame_AllocatesNothing()
+    {
+        var pipe = new BoundedVideoFramePipe(1);
+        using var pool = new RecyclingVideoFramePool();
+        using var cancellation = new CancellationTokenSource();
+        pipe.TryWrite(pool.Rent(Small));
+
+        void Run()
+        {
+            ValueTask<bool> write = pipe.WriteAsync(pool.Rent(Small), cancellation.Token);
+            pipe.ReadAsync(cancellation.Token).GetAwaiter().GetResult()!.Value.Dispose();
+            if (!write.GetAwaiter().GetResult())
+            {
+                throw new InvalidOperationException("The frame was not taken.");
+            }
+        }
+
+        for (int i = 0; i < 100; i++)
+        {
+            Run();
+        }
+
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        for (int i = 0; i < 1_000; i++)
+        {
+            Run();
+        }
+
+        Assert.Equal(0, GC.GetAllocatedBytesForCurrentThread() - before);
+    }
+
+    // A write that should have ended: a broken pipe fails the test rather than hanging it.
+    private static Task<bool> Soon(ValueTask<bool> write) => write.AsTask().WaitAsync(TimeSpan.FromSeconds(10));
+
     private sealed class TrackingPool : IVideoFramePool
     {
         private int rented;

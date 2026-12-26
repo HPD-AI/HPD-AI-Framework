@@ -76,6 +76,12 @@ internal sealed class RtpCongestionSink : ICongestionFeedbackSink
         }
 
         controller.OnTransportFeedback(scratch.AsSpan(0, observations.Length), feedbackTicks);
+        if (breaker is not null)
+        {
+            // What the feedback says of the path confirms or ends what the breaker concludes from the reports (design section 4.5).
+            CongestionState path = controller.State;
+            breaker.OnTransportFeedback(feedbackTicks, path.FeedbackLossFraction, path.FeedbackRoundTripTime);
+        }
     }
 
     public void OnLossReport(in LossObservation report) =>

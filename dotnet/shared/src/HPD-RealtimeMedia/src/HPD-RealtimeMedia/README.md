@@ -1,9 +1,10 @@
 # HPD-RealtimeMedia
 
-One install for HPD realtime media audio calls: every call kind and route with working defaults.
+One install for HPD realtime media calls: every call kind and route with working defaults.
 It brings in the call model and host (`Call`, `CallHost`, `ICallHandler`,
 `ICallDialer`), WebRTC calls with BouncyCastle DTLS, LiveKit rooms as calls, SIP calls and trunks with the Twilio and
-Telnyx presets, carrier calls with Twilio, Opus (bundled libopus) and G.711, and `AudioBridge` for
+Telnyx presets, carrier calls with Twilio, Opus (bundled libopus) and G.711, VP8 (bundled libvpx) for browser
+calls with video, and `AudioBridge` for
 connecting two calls. `RealtimeMediaDefaults` holds the options each call kind starts from.
 
 ## Install
@@ -35,6 +36,15 @@ WebRtcCallOptions options = RealtimeMediaDefaults.WebRtc with
 Opus loads the libopus that `HPD-Audio.Codecs.Opus.Native` bundles the first time a call writes
 its description. Where it does not load, calls offer and accept PCMU alone, and
 `RealtimeMediaDefaults.OpusVersion` is null.
+
+Video is off by default. `RealtimeMediaDefaults.Video` turns it on for a browser call:
+
+```csharp
+WebRtcCallOptions options = RealtimeMediaDefaults.WebRtc with { Video = RealtimeMediaDefaults.Video };
+```
+
+Reading it loads nothing: libvpx loads when the first such call is made, and where it does not load, calls reject
+video.
 
 ## Use When
 

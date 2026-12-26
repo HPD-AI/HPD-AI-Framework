@@ -59,6 +59,16 @@ Carriers sign the public URL they call, so behind a proxy or tunnel set `Twilio:
 (or `CarrierCallsBuilder.PublicBaseUrl` in `AddCarriers`), or restore the forwarded scheme and host
 with `UseForwardedHeaders`.
 
+Browser calls carry audio only unless their route turns video on, in code
+(`Calls = webrtc.Calls with { Video = RealtimeMediaDefaults.Video }`) or in the section
+`AddWebRtc(configuration.GetSection("WebRtc"))` reads:
+
+| Key | What it is |
+| --- | --- |
+| `Video:Enabled` | `true` for a camera and a screen share both ways (VP8). Default `false`. |
+| `Video:MaxFrameRate` | The most frames a second each is encoded at, 1 to 120. Default 30. |
+| `Video:MaxBitrate` | The most both are encoded at together, in bit/s, at least 30000. |
+
 Every route starts and stops with the application: stopping refuses new calls and ends the running
 ones with `CallEnd.HostStopped`. Invalid configuration stops the application at startup with
 a message naming the key, such as `Twilio:AuthToken`.

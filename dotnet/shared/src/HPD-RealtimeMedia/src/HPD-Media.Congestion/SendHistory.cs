@@ -15,6 +15,9 @@ internal struct SentRecord
     public int Size;
     public uint Ssrc;
     public int ProbeClusterId;
+
+    /// <summary>The loss model's observation a loss of this packet was given to, or zero (design section 4.3).</summary>
+    public int LossObservation;
     public ushort RtpSequence;
     public CongestionPacketClass Class;
     public byte Flags;

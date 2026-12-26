@@ -181,6 +181,48 @@ public sealed class ResamplingAdapterTests
 
     private static byte[] ToBytes(short[] samples) => MemoryMarshal.AsBytes(samples.AsSpan()).ToArray();
 
+    // Design V-S5 section 5.3: audio keeps its capture time through resampling and regrouping, and a regrouped frame has the
+    // time of its first sample.
+    [Fact]
+    public void ARegroupedFrame_HasTheCaptureTimeOfItsFirstSample()
+    {
+        var target = new CopyingSink(Mono8k);
+        var sink = new ResamplingAudioSink(target, Mono8k, outputFrameDuration: TimeSpan.FromMilliseconds(30));
+        TimeSpan start = TimeSpan.FromSeconds(3);
+
+        // 20 ms frames in, 30 ms frames out; the third input has a gap before it, as after a lost stretch, and the fifth no time.
+        TimeSpan?[] times = [start, start + TimeSpan.FromMilliseconds(20), start + TimeSpan.FromMilliseconds(100), start + TimeSpan.FromMilliseconds(120), null, null];
+        foreach (TimeSpan? time in times)
+        {
+            Assert.True(sink.TryWrite(new AudioFrame { Data = new byte[320], Format = Mono8k, SamplesPerChannel = 160, CaptureTime = time }));
+        }
+
+        Assert.Equal(
+            [start, start + TimeSpan.FromMilliseconds(30), start + TimeSpan.FromMilliseconds(120), null],
+            target.Frames.Select(static frame => frame.CaptureTime));
+    }
+
+    [Fact]
+    public void ResampledAudio_KeepsTheCaptureTime()
+    {
+        var target = new CopyingSink(Mono8k);
+        var sink = new ResamplingAudioSink(target, Mono24k, outputFrameDuration: TimeSpan.FromMilliseconds(20));
+        TimeSpan start = TimeSpan.FromSeconds(3);
+        for (int i = 0; i < 10; i++)
+        {
+            Assert.True(sink.TryWrite(new AudioFrame { Data = new byte[960], Format = Mono24k, SamplesPerChannel = 480, CaptureTime = start + TimeSpan.FromMilliseconds(20 * i) }));
+        }
+
+        // The filter's delay moves samples by a few milliseconds within the frames, never by a frame.
+        for (int i = 0; i < target.Frames.Count; i++)
+        {
+            double off = (target.Frames[i].CaptureTime!.Value - start - TimeSpan.FromMilliseconds(20 * i)).TotalMilliseconds;
+            Assert.InRange(off, -5, 5);
+        }
+
+        Assert.InRange(target.Frames.Count, 8, 10);
+    }
+
     private sealed class RecordingViewSink : IAudioFrameViewSink
     {
         public int Count { get; private set; }

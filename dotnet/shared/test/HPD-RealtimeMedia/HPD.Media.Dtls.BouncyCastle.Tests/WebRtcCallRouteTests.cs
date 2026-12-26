@@ -235,7 +235,7 @@ public sealed class WebRtcCallRouteTests
     // ---- one-way negotiations ----
 
     [Fact]
-    public async Task RecvOnlyOffer_AnswererOnlySends_OffererOnlyReceives_AndTheMissingDirectionsAreCompleted()
+    public async Task RecvOnlyOffer_AnswererOnlySends_OffererOnlyReceives_AndTheMissingDirectionsStayOpenAndIdle()
     {
         await using WebRtcCall offerer = await WebRtcCall.OfferAsync(Options);
         IAudioSource offererInbound = offerer.Audio.Inbound;
@@ -247,16 +247,16 @@ public sealed class WebRtcCallRouteTests
         await offerer.AcceptAnswerAsync(answerer.LocalDescription);
         await Task.WhenAll(offerer.WaitForConnectedAsync(), answerer.WaitForConnectedAsync()).WaitAsync(Timeout);
 
-        Assert.True(answerer.Audio.CanSend);
-        Assert.False(answerer.Audio.CanReceive);
-        Assert.True(offerer.Audio.CanReceive);
-        Assert.False(offerer.Audio.CanSend);
+        Assert.True(answerer.Audio.State.CanSend);
+        Assert.False(answerer.Audio.State.CanReceive);
+        Assert.True(offerer.Audio.State.CanReceive);
+        Assert.False(offerer.Audio.State.CanSend);
 
-        // The endpoints are the ones the offer created; the missing direction is completed, not null.
+        // The endpoints are the ones the offer created; the missing direction is idle, not completed.
         Assert.Same(offererInbound, offerer.Audio.Inbound);
         Assert.Same(offererOutbound, offerer.Audio.Outbound);
-        await AssertCompletedOutboundAsync(offerer.Audio.Outbound);
-        await AssertEndedInboundAsync(answerer.Audio.Inbound);
+        await AssertDroppingOutboundAsync(offerer.Audio.Outbound);
+        AssertIdleInbound(answerer.Audio.Inbound);
 
         // The direction that works carries audio.
         Task<int> heard = CountFramesAsync(offerer.Audio.Inbound, 20);
@@ -265,7 +265,7 @@ public sealed class WebRtcCallRouteTests
     }
 
     [Fact]
-    public async Task SendOnlyOffer_AnswererOnlyReceives_OffererOnlySends_AndTheMissingDirectionsAreCompleted()
+    public async Task SendOnlyOffer_AnswererOnlyReceives_OffererOnlySends_AndTheMissingDirectionsStayOpenAndIdle()
     {
         await using WebRtcCall offerer = await WebRtcCall.OfferAsync(Options);
         IAudioSource offererInbound = offerer.Audio.Inbound;
@@ -274,14 +274,14 @@ public sealed class WebRtcCallRouteTests
         await offerer.AcceptAnswerAsync(answerer.LocalDescription);
         await Task.WhenAll(offerer.WaitForConnectedAsync(), answerer.WaitForConnectedAsync()).WaitAsync(Timeout);
 
-        Assert.False(answerer.Audio.CanSend);
-        Assert.True(answerer.Audio.CanReceive);
-        Assert.False(offerer.Audio.CanReceive);
-        Assert.True(offerer.Audio.CanSend);
+        Assert.False(answerer.Audio.State.CanSend);
+        Assert.True(answerer.Audio.State.CanReceive);
+        Assert.False(offerer.Audio.State.CanReceive);
+        Assert.True(offerer.Audio.State.CanSend);
 
         Assert.Same(offererInbound, offerer.Audio.Inbound);
-        await AssertEndedInboundAsync(offerer.Audio.Inbound);
-        await AssertCompletedOutboundAsync(answerer.Audio.Outbound);
+        AssertIdleInbound(offerer.Audio.Inbound);
+        await AssertDroppingOutboundAsync(answerer.Audio.Outbound);
 
         Task<int> heard = CountFramesAsync(answerer.Audio.Inbound, 20);
         await StreamToneAsync(offerer.Audio.Outbound, 40);
@@ -294,20 +294,43 @@ public sealed class WebRtcCallRouteTests
         await using WebRtcCall offerer = await WebRtcCall.OfferAsync(Options);
         IAudioSource inbound = offerer.Audio.Inbound;
         IAudioSink outbound = offerer.Audio.Outbound;
-        Assert.True(offerer.Audio.CanReceive);
-        Assert.True(offerer.Audio.CanSend);
+        Assert.True(offerer.Audio.State.CanReceive);
+        Assert.True(offerer.Audio.State.CanSend);
 
         await using WebRtcCall answerer = await WebRtcCall.AnswerAsync(offerer.LocalDescription, Options);
 
         // The answer is edited to receive only: the offerer then only sends.
         await offerer.AcceptAnswerAsync(WithDirection(answerer.LocalDescription, "recvonly"));
 
-        Assert.True(offerer.Audio.CanSend);
-        Assert.False(offerer.Audio.CanReceive);
+        Assert.True(offerer.Audio.State.CanSend);
+        Assert.False(offerer.Audio.State.CanReceive);
         Assert.Same(inbound, offerer.Audio.Inbound);
         Assert.Same(outbound, offerer.Audio.Outbound);
-        await AssertEndedInboundAsync(offerer.Audio.Inbound);
+        AssertIdleInbound(offerer.Audio.Inbound);
         Assert.Equal(AudioSinkState.Open, offerer.Audio.Outbound.State);
+    }
+
+    [Fact]
+    public async Task Renegotiation_TurnsAnAudioDirectionOffAndOnAgain_InTheCallsState()
+    {
+        await using WebRtcCall offerer = await WebRtcCall.OfferAsync(Options);
+        await using WebRtcCall answerer = await WebRtcCall.AnswerAsync(offerer.LocalDescription, Options);
+        await offerer.AcceptAnswerAsync(answerer.LocalDescription);
+        await Task.WhenAll(offerer.WaitForConnectedAsync(), answerer.WaitForConnectedAsync()).WaitAsync(Timeout);
+        var both = new CallAudioState { CanReceive = true, CanSend = true };
+        await using IAsyncEnumerator<CallAudioState> states = answerer.Audio.ReadStatesAsync().GetAsyncEnumerator();
+        Assert.True(await states.MoveNextAsync());
+        Assert.Equal(both, states.Current);
+
+        await answerer.RenegotiateAsync(WithDirection(offerer.LocalDescription, "sendonly")).WaitAsync(Timeout);
+        Assert.True(await states.MoveNextAsync().AsTask().WaitAsync(Timeout));
+        Assert.Equal(new CallAudioState { CanReceive = true }, states.Current);
+
+        await answerer.RenegotiateAsync(offerer.LocalDescription).WaitAsync(Timeout);
+        Assert.True(await states.MoveNextAsync().AsTask().WaitAsync(Timeout));
+        Assert.Equal(both, states.Current);
+        Assert.Equal(AudioSinkState.Open, answerer.Audio.Outbound.State);
+        Assert.Equal(AudioSourceState.Open, answerer.Audio.Inbound.State);
     }
 
     // ---- endpoint lifetime ----
@@ -751,20 +774,20 @@ public sealed class WebRtcCallRouteTests
         return sdp.Replace(Fingerprint(sdp), Fingerprint(other), StringComparison.Ordinal);
     }
 
-    private static async Task AssertCompletedOutboundAsync(IAudioSink sink)
+    private static async Task AssertDroppingOutboundAsync(IAudioSink sink)
     {
-        Assert.Equal(AudioSinkState.Completed, sink.State);
+        Assert.Equal(AudioSinkState.Open, sink.State);
         AudioFormat format = sink.PreferredFormat!.Value;
         int samples = format.SampleRate / 50;
         var frame = new AudioFrame { Data = new byte[samples * format.ChannelCount * 2], Format = format, SamplesPerChannel = samples };
-        Assert.False(sink.TryWrite(frame));
-        await sink.WriteAsync(frame);   // dropped, not an error
+        Assert.True(sink.TryWrite(frame));   // taken and dropped, not an error
+        await sink.WriteAsync(frame);
     }
 
-    private static async Task AssertEndedInboundAsync(IAudioSource source)
+    private static void AssertIdleInbound(IAudioSource source)
     {
-        AudioReadResult result = await source.ReadAsync().AsTask().WaitAsync(Timeout);
-        Assert.False(result.HasFrame);
+        Assert.Equal(AudioSourceState.Open, source.State);
+        Assert.False(source.TryRead(out _));
     }
 
     private static async Task<int> CountFramesAsync(IAudioSource source, int frames)

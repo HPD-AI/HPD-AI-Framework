@@ -235,11 +235,13 @@ public sealed partial class RtpTransport
 
     /// <summary>
     /// Applies the reception report blocks of a sender report or a receiver report (RFC 3550 section 6.4): to the sender they are about, and
-    /// to the congestion sink as a loss summary, a block and a round trip. Under the receive gate.
+    /// to the congestion sink as a block and a round trip each, and as one loss summary of the report. Under the receive gate.
     /// </summary>
     private void ApplyReportBlocks(ReadOnlySpan<RtcpReceptionReportBlock> reports, long now, bool fromSenderReport)
     {
         ICongestionFeedbackSink? sink = CongestionSink;
+        long lostInReport = 0;
+        long expectedInReport = 0;
         foreach (RtcpReceptionReportBlock block in reports)
         {
             if (FindSender(block.Ssrc, out bool aboutRtx) is not { } sender)
@@ -283,8 +285,20 @@ public sealed partial class RtpTransport
 
             if (TakeLossSummary(block, out int lost, out int expected))
             {
-                sink.OnLossReport(new LossObservation { ReceiveTicks = now, LostPackets = lost, ExpectedPackets = expected });
+                lostInReport += lost;
+                expectedInReport += expected;
             }
+        }
+
+        if (sink is not null && expectedInReport > 0)
+        {
+            // The streams share the path, so the loss is that of them all. By stream, chance in the smallest would cut the rate of the call.
+            sink.OnLossReport(new LossObservation
+            {
+                ReceiveTicks = now,
+                LostPackets = (int)Math.Min(lostInReport, int.MaxValue),
+                ExpectedPackets = (int)Math.Min(expectedInReport, int.MaxValue)
+            });
         }
     }
 

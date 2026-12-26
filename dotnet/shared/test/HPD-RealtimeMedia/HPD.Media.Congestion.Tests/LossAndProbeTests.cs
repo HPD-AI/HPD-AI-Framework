@@ -4,7 +4,7 @@ using HPD.Media.Congestion;
 
 namespace HPD.Media.Congestion.Tests;
 
-/// <summary>The loss-based rules of design section 4.3 (libwebrtc v1 rules fed with feedback-derived loss).</summary>
+/// <summary>The report rule, the limits and the RTT back-off of design section 4.3.</summary>
 public sealed class LossBasedEstimatorTests
 {
     private const long Second = 1_000_000;
@@ -15,7 +15,7 @@ public sealed class LossBasedEstimatorTests
         var estimator = new LossBasedEstimator();
         estimator.SetMinMax(5_000, 0);
         estimator.SetSendBitrate(1_000_000, 0);
-        estimator.OnFeedback(Second);
+        estimator.UpdatePacketsLost(0, 0, Second);
         return estimator;
     }
 
@@ -23,7 +23,7 @@ public sealed class LossBasedEstimatorTests
     public void UpToTwoPercent_RaisesToOnePointZeroEightTimesTheOneSecondMinimumPlusOneKilobit()
     {
         LossBasedEstimator estimator = Settled();
-        estimator.UpdateFractionLoss(5, 10 * Second); // 5/256 = 1.95%
+        estimator.UpdatePacketsLost(5, 256, 10 * Second); // 5/256 = 1.95%
         Assert.Equal((long)(1_000_000 * 1.08 + 0.5) + 1000, estimator.CurrentTarget);
         Assert.Equal(1_081_000, estimator.CurrentTarget);
     }
@@ -33,7 +33,7 @@ public sealed class LossBasedEstimatorTests
     {
         // Evaluated every 25 ms for one second, the target rises once, to 1.08 x the starting minimum, not 40 times (review B2).
         LossBasedEstimator estimator = Settled();
-        estimator.UpdateFractionLoss(0, 10 * Second);
+        estimator.UpdatePacketsLost(0, 256, 10 * Second);
         for (int i = 1; i <= 38; i++)
         {
             estimator.UpdateEstimate(10 * Second + i * 25_000);
@@ -51,9 +51,9 @@ public sealed class LossBasedEstimatorTests
     public void BetweenTwoAndTenPercent_Holds()
     {
         LossBasedEstimator estimator = Settled();
-        estimator.UpdateFractionLoss(13, 10 * Second); // 5.1%
+        estimator.UpdatePacketsLost(13, 256, 10 * Second); // 5.1%
         Assert.Equal(1_000_000, estimator.CurrentTarget);
-        estimator.UpdateFractionLoss(25, 12 * Second); // 9.8%
+        estimator.UpdatePacketsLost(25, 256, 12 * Second); // 9.8%
         Assert.Equal(1_000_000, estimator.CurrentTarget);
     }
 
@@ -61,7 +61,7 @@ public sealed class LossBasedEstimatorTests
     public void OverTenPercent_DecreasesByHalfTheLoss()
     {
         LossBasedEstimator estimator = Settled();
-        estimator.UpdateFractionLoss(51, 10 * Second); // 19.9%
+        estimator.UpdatePacketsLost(51, 256, 10 * Second); // 19.9%
         Assert.Equal((long)(1_000_000 * (512 - 51) / 512.0), estimator.CurrentTarget);
         Assert.Equal(900_390, estimator.CurrentTarget);
     }
@@ -71,13 +71,13 @@ public sealed class LossBasedEstimatorTests
     {
         LossBasedEstimator estimator = Settled();
         estimator.UpdateRtt(100_000);
-        estimator.UpdateFractionLoss(51, 10 * Second);
+        estimator.UpdatePacketsLost(51, 256, 10 * Second);
         long first = estimator.CurrentTarget;
 
-        estimator.UpdateFractionLoss(51, 10 * Second + 399_999);
+        estimator.UpdatePacketsLost(51, 256, 10 * Second + 399_999);
         Assert.Equal(first, estimator.CurrentTarget);
 
-        estimator.UpdateFractionLoss(51, 10 * Second + 400_000);
+        estimator.UpdatePacketsLost(51, 256, 10 * Second + 400_000);
         Assert.True(estimator.CurrentTarget < first);
     }
 
@@ -98,7 +98,7 @@ public sealed class LossBasedEstimatorTests
     public void AReportOlderThanSixSeconds_IsIgnored()
     {
         LossBasedEstimator estimator = Settled();
-        estimator.UpdateFractionLoss(0, 10 * Second);
+        estimator.UpdatePacketsLost(0, 256, 10 * Second);
         long raised = estimator.CurrentTarget;
 
         // 6 s after the report (1.2 x the 5 s RTCP interval), the loss estimate holds.
@@ -114,7 +114,7 @@ public sealed class LossBasedEstimatorTests
         var estimator = new LossBasedEstimator();
         estimator.SetMinMax(5_000, 0);
         estimator.SetSendBitrate(1_000_000, 0);
-        estimator.OnFeedback(Second);
+        estimator.UpdatePacketsLost(0, 0, Second);
         estimator.UpdateDelayBasedEstimate(Second + 100_000, 2_000_000);
         estimator.UpdateEstimate(Second + 100_000);
         Assert.Equal(2_000_000, estimator.CurrentTarget);
@@ -130,7 +130,7 @@ public sealed class LossBasedEstimatorTests
         var estimator = new LossBasedEstimator();
         estimator.SetMinMax(5_000, 0);
         estimator.SetSendBitrate(1_000_000, 0);
-        estimator.OnFeedback(Second);
+        estimator.UpdatePacketsLost(0, 0, Second);
         Assert.True(estimator.IsInStartPhase(3 * Second - 1));
         Assert.False(estimator.IsInStartPhase(3 * Second));
     }
@@ -212,7 +212,7 @@ public sealed class LossBasedEstimatorTests
     {
         LossBasedEstimator estimator = Settled();
         estimator.UpdateDelayBasedEstimate(10 * Second, 1_020_000);
-        estimator.UpdateFractionLoss(0, 10 * Second);
+        estimator.UpdatePacketsLost(0, 256, 10 * Second);
         Assert.Equal(1_020_000, estimator.CurrentTarget);
     }
 
@@ -220,7 +220,7 @@ public sealed class LossBasedEstimatorTests
     public void StableTarget_IsTheLowestTargetOfTheLastSecond()
     {
         LossBasedEstimator estimator = Settled();
-        estimator.UpdateFractionLoss(0, 10 * Second);
+        estimator.UpdatePacketsLost(0, 256, 10 * Second);
         Assert.Equal(1_000_000, estimator.StableTarget);
     }
 }
@@ -229,9 +229,9 @@ public sealed class ProbeControllerTests
 {
     private const long Second = 1_000_000;
 
-    private static ProbeController Started(bool periodicAlr = false, long start = 300_000, long max = 0)
+    private static ProbeController Started(long start = 300_000, long max = 0)
     {
-        var controller = new ProbeController(periodicAlr);
+        var controller = new ProbeController();
         controller.Reset(0);
         controller.SetBitrates(start, max);
         return controller;
@@ -251,6 +251,90 @@ public sealed class ProbeControllerTests
         Assert.Equal(1, output[0].Id);
         Assert.Equal(2, output[1].Id);
         Assert.True(controller.WaitingForResult);
+    }
+
+    [Fact]
+    public void WhileNothingCanCarryAProbe_NoneIsAskedFor_AndTheFirstOnesWait()
+    {
+        ProbeController controller = Started();
+        ProbeClusterConfig[] output = Buffer();
+        Assert.Equal(0, controller.SetCanProbe(false, 0, output));
+        Assert.Equal(0, controller.OnMaxTotalAllocatedBitrate(8_000_000, Second, output));
+        Assert.Equal(0, controller.ClustersIssued);
+
+        // The first media, however late, starts them, once.
+        Assert.Equal(2, controller.SetCanProbe(true, 9 * Second, output));
+        Assert.Equal(900_000, output[0].TargetBitrate);
+        Assert.Equal(1_800_000, output[1].TargetBitrate);
+        Assert.True(controller.WaitingForResult);
+        Assert.Equal(0, controller.SetCanProbe(true, 9 * Second, output));
+
+        controller.Process(11 * Second, true, output);
+        controller.SetCanProbe(false, 11 * Second, output);
+        Assert.Equal(0, controller.OnMaxTotalAllocatedBitrate(9_000_000, 11 * Second, output));
+        Assert.Equal(0, controller.SetCanProbe(true, 12 * Second, output));
+    }
+
+    [Fact]
+    public void StartProbesWithoutAResult_AreAskedForAgainEverySecond_ForFiveSeconds()
+    {
+        ProbeController controller = Started();
+        ProbeClusterConfig[] output = Buffer();
+        Assert.Equal(2, controller.OnMaxTotalAllocatedBitrate(8_000_000, Second, output));
+        List<(long At, long Rate)> asked = Asked(controller, Second, 12 * Second);
+
+        List<(long At, long Rate)> start = [.. asked.TakeWhile(probe => probe.Rate == 900_000)];
+        Assert.InRange(start.Count, 3, 4);
+        Assert.All(start.Zip(start.Skip(1)), pair => Assert.InRange(pair.Second.At - pair.First.At, Second, Second + 50_000));
+        Assert.True(start[^1].At < 6 * Second);
+
+        // Then only the periodic probe, at twice the estimate, five seconds after the last of them.
+        (long at, long rate) = Assert.Single(asked.Skip(start.Count));
+        Assert.Equal(600_000, rate);
+        Assert.InRange(at - start[^1].At, 5 * Second, 5 * Second + 50_000);
+    }
+
+    // Calls Process every 25 ms and notes each probe asked for.
+    private static List<(long At, long Rate)> Asked(ProbeController controller, long from, long to)
+    {
+        ProbeClusterConfig[] output = Buffer();
+        var asked = new List<(long At, long Rate)>();
+        for (long now = from; now < to; now += 25_000)
+        {
+            if (controller.Process(now, true, output) > 0)
+            {
+                asked.Add((now, output[0].TargetBitrate));
+            }
+        }
+
+        return asked;
+    }
+
+    [Fact]
+    public void StartProbesWithoutAnyFeedback_AreNotAskedForAgain()
+    {
+        ProbeController controller = Started();
+        ProbeClusterConfig[] output = Buffer();
+        controller.OnMaxTotalAllocatedBitrate(8_000_000, Second, output);
+        for (long now = Second; now < 20 * Second; now += 25_000)
+        {
+            Assert.Equal(0, controller.Process(now, false, output));
+        }
+    }
+
+    [Fact]
+    public void StartProbesWithAResult_AreNotAskedForAgain_HoweverLowItIs()
+    {
+        ProbeController controller = Started();
+        ProbeClusterConfig[] output = Buffer();
+        controller.OnMaxTotalAllocatedBitrate(8_000_000, Second, output);
+        controller.OnProbeResult();
+        Assert.Equal(0, controller.SetEstimatedBitrate(310_000, BandwidthLimitedCause.DelayBased, Second + 200_000, output));
+
+        // Nothing until the periodic probe, five seconds after the start probes, at twice the estimate and not three times.
+        List<(long At, long Rate)> asked = Asked(controller, Second, 20 * Second);
+        Assert.Equal(6 * Second, asked[0].At);
+        Assert.All(asked, probe => Assert.Equal(620_000, probe.Rate));
     }
 
     [Fact]
@@ -311,6 +395,7 @@ public sealed class ProbeControllerTests
     {
         ProbeController controller = Started();
         controller.OnMaxTotalAllocatedBitrate(8_000_000, Second, Buffer());
+        controller.OnProbeResult();
         controller.Process(2 * Second, true, Buffer());
         Assert.True(controller.WaitingForResult);
         controller.Process(2 * Second + 1, true, Buffer());
@@ -336,6 +421,7 @@ public sealed class ProbeControllerTests
     {
         ProbeController controller = Started();
         controller.OnMaxTotalAllocatedBitrate(4_000_000, Second, output);
+        controller.OnProbeResult();
         controller.SetEstimatedBitrate(estimate, BandwidthLimitedCause.DelayBased, Second, output);
         controller.Process(3 * Second, true, output);
         Assert.False(controller.WaitingForResult);
@@ -379,32 +465,14 @@ public sealed class ProbeControllerTests
     }
 
     [Fact]
-    public void RecoveryProbe_NeedsTheApplicationLimitedRegionOrItsRecentEnd()
+    public void RecoveryProbe_FollowsALargeFall_WhetherOrNotTheSenderIsApplicationLimited()
     {
-        // The estimate falls from 2 Mbit/s to 600 kbit/s (below 0.66 x), then the detector recovers.
+        // The estimate falls from 2 Mbit/s to 600 kbit/s (below 0.66 x), then the detector recovers: a probe at 0.85 x 2 Mbit/s.
         ProbeClusterConfig[] output = Buffer();
         ProbeController controller = Complete(2_000_000, output);
         controller.SetEstimatedBitrate(600_000, BandwidthLimitedCause.DelayBased, 10 * Second, output);
-
-        // Not in ALR and no recent ALR end: no probe.
-        Assert.Equal(0, controller.RequestProbe(11 * Second, output));
-
-        // In ALR: a probe at 0.85 x the rate before the drop = 1.7 Mbit/s.
-        controller.SetAlrStartTime(9 * Second);
         Assert.Equal(1, controller.RequestProbe(11 * Second, output));
         Assert.Equal(1_700_000, output[0].TargetBitrate);
-    }
-
-    [Fact]
-    public void RecoveryProbe_AfterTheRegionEnded_OnlyWithinThreeSeconds()
-    {
-        ProbeClusterConfig[] output = Buffer();
-        ProbeController controller = Complete(2_000_000, output);
-        controller.SetEstimatedBitrate(600_000, BandwidthLimitedCause.DelayBased, 10 * Second, output);
-        controller.SetAlrEndedTime(8 * Second);
-        Assert.Equal(0, controller.RequestProbe(11 * Second, output)); // ended 3 s ago: not less than 3 s
-        controller.SetAlrEndedTime(8 * Second + 1);
-        Assert.Equal(1, controller.RequestProbe(11 * Second, output));
     }
 
     [Fact]
@@ -413,7 +481,6 @@ public sealed class ProbeControllerTests
         ProbeClusterConfig[] output = Buffer();
         ProbeController controller = Complete(2_000_000, output);
         controller.SetEstimatedBitrate(600_000, BandwidthLimitedCause.DelayBased, 10 * Second, output);
-        controller.SetAlrStartTime(9 * Second);
 
         // The drop was 6 s ago.
         Assert.Equal(0, controller.RequestProbe(16 * Second, output));
@@ -432,27 +499,120 @@ public sealed class ProbeControllerTests
 
         // 1.4 Mbit/s is 0.7 x: not a large drop, and 0.85 x 2 Mbit/s = 1.7 Mbit/s x 0.95 is above the estimate, but no drop was recorded.
         controller.SetEstimatedBitrate(1_400_000, BandwidthLimitedCause.DelayBased, 10 * Second, output);
-        controller.SetAlrStartTime(9 * Second);
         Assert.Equal(0, controller.RequestProbe(11 * Second, output));
     }
 
     [Fact]
-    public void PeriodicAlrProbing_IsOffByDefault_AndNeedsTheFirstFeedback()
+    public void PeriodicProbe_WaitsForTheFirstFeedback_AndComesFiveSecondsAfterTheLastProbe_AtTwiceTheEstimate()
     {
         ProbeClusterConfig[] output = Buffer();
-        ProbeController off = Complete(1_000_000, output);
-        off.SetAlrStartTime(3 * Second);
-        Assert.Equal(0, off.Process(20 * Second, true, output));
-
-        ProbeController on = Started(periodicAlr: true);
-        on.OnMaxTotalAllocatedBitrate(4_000_000, Second, output);
-        on.SetEstimatedBitrate(1_000_000, BandwidthLimitedCause.DelayBased, Second, output);
-        on.Process(3 * Second, true, output);
-        on.SetAlrStartTime(3 * Second);
-        Assert.Equal(0, on.Process(8 * Second - 1, false, output));
-        Assert.Equal(0, on.Process(8 * Second, false, output));
-        Assert.Equal(1, on.Process(8 * Second, true, output));
+        ProbeController controller = Complete(1_000_000, output);
+        Assert.Equal(0, controller.Process(6 * Second - 1, true, output));
+        Assert.Equal(0, controller.Process(6 * Second, false, output));
+        Assert.Equal(1, controller.Process(6 * Second, true, output));
         Assert.Equal(2_000_000, output[0].TargetBitrate);
+    }
+
+    [Fact]
+    public void PeriodicProbe_OnlyWhileTheEstimateIsBelowTheMaximumAllocation()
+    {
+        ProbeClusterConfig[] output = Buffer();
+        ProbeController controller = Complete(4_000_000, output);
+        Assert.Equal(0, controller.Process(20 * Second, true, output));
+
+        controller.SetEstimatedBitrate(3_999_999, BandwidthLimitedCause.DelayBased, 20 * Second, output);
+        Assert.Equal(1, controller.Process(20 * Second, true, output));
+    }
+
+    // Asks for the periodic probe at exactly this time, not before, and lets its result time out.
+    private static void PeriodicAt(ProbeController controller, long at)
+    {
+        ProbeClusterConfig[] output = Buffer();
+        Assert.Equal(0, controller.Process(at - 1, true, output));
+        Assert.Equal(1, controller.Process(at, true, output));
+        Assert.Equal(0, controller.Process(at + Second + 1, true, output));
+    }
+
+    // Probes at 6 s and 11 s; the second found the estimate where the first left it, so the next waits ten seconds.
+    private static ProbeController BackedOff(ProbeClusterConfig[] output)
+    {
+        ProbeController controller = Complete(1_000_000, output);
+        PeriodicAt(controller, 6 * Second);
+        PeriodicAt(controller, 11 * Second);
+        return controller;
+    }
+
+    [Fact]
+    public void PeriodicProbe_WaitsTenSecondsAfterOneThatRaisedNothing_AndNoLonger()
+    {
+        ProbeController controller = BackedOff(Buffer());
+        PeriodicAt(controller, 21 * Second);
+        PeriodicAt(controller, 31 * Second);
+    }
+
+    [Fact]
+    public void PeriodicProbe_IsFiveSecondsAgain_AfterOneThatRaisedTheEstimate()
+    {
+        ProbeClusterConfig[] output = Buffer();
+        ProbeController controller = BackedOff(output);
+        controller.SetEstimatedBitrate(1_500_000, BandwidthLimitedCause.DelayBased, 15 * Second, output);
+        PeriodicAt(controller, 21 * Second);
+        PeriodicAt(controller, 26 * Second);
+    }
+
+    [Fact]
+    public void PeriodicProbe_IsFiveSecondsAgain_AfterALargeFall()
+    {
+        ProbeClusterConfig[] output = Buffer();
+        ProbeController controller = BackedOff(output);
+
+        // 0.66 x the million at the last probe is 660,000.
+        controller.SetEstimatedBitrate(660_000, BandwidthLimitedCause.DelayBased, 13 * Second, output);
+        Assert.Equal(0, controller.Process(16 * Second, true, output));
+        controller.SetEstimatedBitrate(659_999, BandwidthLimitedCause.DelayBased, 16 * Second, output);
+        PeriodicAt(controller, 16 * Second);
+    }
+
+    [Fact]
+    public void PeriodicProbe_IsFiveSecondsAgain_AfterAReset()
+    {
+        ProbeClusterConfig[] output = Buffer();
+        ProbeController controller = BackedOff(output);
+        controller.Reset(20 * Second);
+        controller.SetBitrates(300_000, 0);
+        controller.OnMaxTotalAllocatedBitrate(4_000_000, 20 * Second, output);
+        controller.OnProbeResult();
+        controller.SetEstimatedBitrate(1_000_000, BandwidthLimitedCause.DelayBased, 20 * Second, output);
+        controller.Process(22 * Second, true, output);
+
+        // The first after the reset is not judged by what was probed before it.
+        PeriodicAt(controller, 25 * Second);
+        PeriodicAt(controller, 30 * Second);
+    }
+
+    [Fact]
+    public void PeriodicProbe_WaitsFiveSecondsAfterTheDelayLimitedState()
+    {
+        ProbeClusterConfig[] output = Buffer();
+        ProbeController controller = Complete(1_000_000, output);
+        controller.SetEstimatedBitrate(1_000_000, BandwidthLimitedCause.DelayIncreased, 4 * Second, output);
+        controller.SetEstimatedBitrate(1_000_000, BandwidthLimitedCause.DelayBased, 4 * Second + 500_000, output);
+        PeriodicAt(controller, 9 * Second);
+    }
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(2)]
+    [InlineData(3)]
+    public void PeriodicProbe_IsNotSentInABlockedState(int limitedCause)
+    {
+        ProbeClusterConfig[] output = Buffer();
+        ProbeController controller = Complete(1_000_000, output);
+        controller.SetEstimatedBitrate(1_000_000, (BandwidthLimitedCause)limitedCause, 4 * Second, output);
+        Assert.Equal(0, controller.Process(20 * Second, true, output));
+
+        controller.SetEstimatedBitrate(1_000_000, BandwidthLimitedCause.DelayBased, 20 * Second, output);
+        Assert.Equal(1, controller.Process(20 * Second, true, output));
     }
 
     [Fact]
@@ -582,15 +742,14 @@ public sealed class AlrDetectorTests
         // The budget refills at 0.65 x 1 Mbit/s = 650 kbit/s over a 500 ms window: at most 500 x 650 / 8 = 40,625 bytes.
         var detector = new AlrDetector();
         detector.SetEstimatedBitrate(1_000_000);
-        Assert.Equal(0, detector.OnBytesSent(0, 0, 0));
+        Assert.Equal(0, detector.OnBytesSent(0, 0));
 
         // Idle for 500 ms, then a 100 B packet: 40,625 - 100 bytes of budget, a ratio of 0.9975 > 0.8: the region starts.
-        Assert.Equal(1, detector.OnBytesSent(100, 500_000, 500_000));
+        Assert.Equal(1, detector.OnBytesSent(100, 500_000));
         Assert.True(detector.InAlr);
-        Assert.Equal(500_000, detector.StartedMicroseconds);
 
         // 30,000 B 1 ms later leave 10,606 bytes: a ratio of 0.26 < 0.5: the region ends.
-        Assert.Equal(-1, detector.OnBytesSent(30_000, 501_000, 501_000));
+        Assert.Equal(-1, detector.OnBytesSent(30_000, 501_000));
         Assert.False(detector.InAlr);
     }
 
@@ -599,11 +758,11 @@ public sealed class AlrDetectorTests
     {
         var detector = new AlrDetector();
         detector.SetEstimatedBitrate(1_000_000);
-        detector.OnBytesSent(0, 0, 0);
-        detector.OnBytesSent(100, 500_000, 500_000);
+        detector.OnBytesSent(0, 0);
+        detector.OnBytesSent(100, 500_000);
 
         // 15,000 B leaves 25,525 + 81: a ratio of 0.63: still in the region.
-        Assert.Equal(0, detector.OnBytesSent(15_000, 501_000, 501_000));
+        Assert.Equal(0, detector.OnBytesSent(15_000, 501_000));
         Assert.True(detector.InAlr);
     }
 
@@ -613,13 +772,13 @@ public sealed class AlrDetectorTests
         var detector = new AlrDetector();
         detector.SetEstimatedBitrate(1_000_000);
         long time = 0;
-        detector.OnBytesSent(0, 0, 0);
+        detector.OnBytesSent(0, 0);
         for (int i = 0; i < 1000; i++)
         {
             time += 10_000;
 
             // 1,000 B per 10 ms = 800 kbit/s, above the 650 kbit/s budget.
-            detector.OnBytesSent(1000, time, time);
+            detector.OnBytesSent(1000, time);
         }
 
         Assert.False(detector.InAlr);

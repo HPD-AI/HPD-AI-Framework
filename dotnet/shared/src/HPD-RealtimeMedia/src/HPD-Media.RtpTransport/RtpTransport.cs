@@ -55,6 +55,8 @@ public sealed partial class RtpTransport : IAsyncDisposable, IRtpDeliverySink
 
     private readonly RtpTransportOptions options;
     private readonly TimeProvider time;
+
+    internal TimeProvider Time => time;
     private readonly ILogger logger;
     private readonly RtpTransportMetrics metrics;
     private readonly string canonicalName;

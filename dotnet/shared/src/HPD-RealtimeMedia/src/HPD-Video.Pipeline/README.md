@@ -11,6 +11,9 @@ that has none does not exist: no thread, no loop, no stream.
   bitrate allocator gave the video nothing.
 - Receiving: it reads an `RtpReceiver`, decodes on a thread of its own, delivers to `InboundVideo` or
   `InboundSink`, and asks the peer for a keyframe by itself while the picture needs one.
+- Times: the timestamps sent keep the spacing of the source's `CaptureTime`, held near the line the sender reports give, so no
+  capture time (missing, repeated or going back) drops a frame. A received frame's `CaptureTime` is time since the call connected,
+  by the sender's clock, when the pipeline has the call's `VideoPipelineOptions.CaptureTimeline`, and null otherwise.
 
 ## Install
 
@@ -122,11 +125,11 @@ done.Cancel();
 await camera;
 ```
 
-`RtpKeying.None` is plain RTP. A peer connection does not carry video, so the application supplies the transport's
-path and keys. One pipeline may both send and receive: set `Sender` and `Receiver`. `Playout` is
+`RtpKeying.None` is plain RTP, and the application supplies the transport's path and keys; a WebRTC call
+(`HPD-Calls.WebRTC`) runs these pipelines on its peer connection's transport for you. One pipeline may both send and receive: set `Sender` and `Receiver`. `Playout` is
 `VideoPlayout.Immediate` by default, which holds nothing back; `VideoPlayout.Smoothed` releases frames at their pace.
 
-Calls carry no video: not browser or LiveKit calls, and not SIP calls. There is no simulcast, scalable video coding or
+LiveKit and SIP calls carry no video. There is no simulcast, scalable video coding or
 receive-side bandwidth estimation.
 
 Disposing `OutboundVideo` ends sending and leaves receiving on. Disposing the pipeline ends both;

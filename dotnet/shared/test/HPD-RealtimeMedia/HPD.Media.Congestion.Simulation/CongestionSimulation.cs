@@ -134,7 +134,7 @@ public sealed class CongestionSimulation : IDisposable
         random = new Random(options.Seed);
         clock.MoveTo(TimeSpan.FromSeconds(1).Ticks);
         start = Now;
-        link = new Link(options.CapacityBitsPerSecond, options.CapacitySteps, options.QueueLimit, options.QueueLimitFollowsCapacity) { Origin = start };
+        link = new Link(options.CapacityBitsPerSecond, options.CapacitySteps, options.QueueLimit, options.QueueLimitFollowsCapacity, options.LinkPauses) { Origin = start };
 
         var transportRandom = new Random(unchecked((options.Seed * 7919) + 13));
         var receiverRandom = new Random(unchecked((options.Seed * 104729) + 29));
@@ -711,7 +711,7 @@ public sealed class CongestionSimulation : IDisposable
         }
 
         long deliver = departure + OneWayDelayUs + Jitter();
-        deliver = Math.Max(deliver, forwardOrderUs);
+        deliver = Link.AfterPause(Math.Max(deliver, forwardOrderUs), start, options.ReceiverPauses);
         forwardOrderUs = deliver;
         int size = datagram.Length;
         Schedule(deliver, () =>

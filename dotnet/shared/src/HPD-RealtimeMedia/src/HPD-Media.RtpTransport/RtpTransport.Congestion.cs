@@ -213,6 +213,9 @@ public sealed partial class RtpTransport
             CongestionFeedbackNegotiated = negotiated,
             Logger = options.LoggerFactory?.CreateLogger(CongestionControllerCategory)
         });
+
+        // Nothing has sent yet as far as the new controller knows: the process timer says when a probe can go.
+        next.SetCanProbe(false);
         if (haveLimits)
         {
             next.OnAllocationLimits(publishedLimits);
@@ -434,6 +437,10 @@ public sealed partial class RtpTransport
 
         long now = time.GetTimestamp();
         NoteRoundTrip();
+
+        // Audio never probes (design R8), nor does a video sender before its first media.
+        bool padCapable = HasPaddingCapableSender();
+        current.SetCanProbe(padCapable && Volatile.Read(ref breakerCut) == long.MaxValue && options.Congestion.FixedRate is null);
         CongestionUpdate update = current.Process(now);
         if (breaker is { } circuit)
         {
@@ -455,7 +462,6 @@ public sealed partial class RtpTransport
             Allocate(target, cutActive);
         }
 
-        bool padCapable = HasPaddingCapableSender();
         long padding = cutActive || !padCapable || fixedRate is not null ? 0 : update.PaddingBitrate;
         long pacing = Math.Max(fixedRate ?? update.PacingBitrate, 8_000);
         bool wake = false;
@@ -475,8 +481,8 @@ public sealed partial class RtpTransport
 
         for (int i = 0; i < update.ProbeClusterCount; i++)
         {
-            // Audio never probes (design R8): nothing is built for a cluster no sender can fill, and the pacer would only discard it.
-            if (padCapable && !cutActive && fixedRate is null && pacer.AddProbeCluster(update.GetProbeCluster(i)))
+            // The breaker's verdict of this very step can still stop a cluster the controller asked for.
+            if (!cutActive && pacer.AddProbeCluster(update.GetProbeCluster(i)))
             {
                 wake = true;
             }
@@ -547,7 +553,7 @@ public sealed partial class RtpTransport
     {
         foreach (RtpSender sender in Volatile.Read(ref senderSnapshot))
         {
-            if (sender.Kind != RtpMediaKind.Audio && sender.CanSendNow)
+            if (sender.Kind != RtpMediaKind.Audio && sender.CanSendNow && sender.HasQueuedOrSent)
             {
                 return true;
             }

@@ -1,11 +1,11 @@
 #nullable enable
 
-using System.Diagnostics;
 using HPD.Calls;
 using HPD.Audio.Codecs;
 using HPD.Audio.Primitives;
 using HPD.Media.Rtp.Audio;
 using HPD.Media.RtpTransport;
+using Microsoft.Extensions.Logging;
 
 namespace HPD.Audio.Rtp;
 
@@ -41,10 +41,6 @@ public sealed partial class AudioPipeline
     /// </remarks>
     private sealed partial class OutboundAudioSink : IClearableAudioSink, IAudioPlaybackTracker, IRtpSenderClock, IRtpSenderObserver
     {
-        private static readonly long DueToleranceTicks = StopwatchTicks(TimeSpan.FromMilliseconds(1));
-        private static readonly long CatchUpTicks = StopwatchTicks(TimeSpan.FromMilliseconds(60));
-        private static readonly long IdleTicks = StopwatchTicks(TimeSpan.FromMilliseconds(30));
-        private static readonly long MaxFillGraceTicks = StopwatchTicks(TimeSpan.FromMilliseconds(15));
         private static readonly TimeSpan PacerPeriod = TimeSpan.FromMilliseconds(10);
         private static readonly TimeSpan DefaultSlot = TimeSpan.FromMilliseconds(20);
 
@@ -52,6 +48,18 @@ public sealed partial class AudioPipeline
         private const int MinUnitBytes = 1280;
 
         private readonly AudioFormat format;
+
+        // The sender's transport clock: the one its sender reports are written from. Times below are its timestamps.
+        private readonly TimeProvider time;
+        private readonly long frequency;
+        private readonly long dueToleranceTicks;
+        private readonly long catchUpTicks;
+        private readonly long idleTicks;
+        private readonly long maxFillGraceTicks;
+        private readonly long comfortNoiseRefreshTicks;
+        private readonly long levelWindowTicks;
+        private readonly ILogger logger;
+        private bool pacingFailed;
         private readonly RtpAudioOutboundPump pump;
         private readonly IAudioEncoder encoder;
         private readonly int unitBytes;
@@ -83,8 +91,8 @@ public sealed partial class AudioPipeline
         private readonly int clockRate;
         private readonly long maxQueuedUnits;
         private readonly EncodeQueueSink enqueue;
-        private readonly PeriodicTimer? pacerTimer;
-        private readonly Task pacerLoop = Task.CompletedTask;
+        private readonly ITimer? pacerTimer;
+        private TimeSpan pacerPeriod;
         private QueuedUnit[] queue = [];
         private int queueHead;
         private int queueCount;
@@ -105,8 +113,7 @@ public sealed partial class AudioPipeline
         // Without scheduling: where the timeline stands in wall-clock time, and the ticker created once when needed.
         private bool unpacedHasSent;
         private long unpacedNextDue;
-        private PeriodicTimer? ticker;
-        private Task tickerLoop = Task.CompletedTask;
+        private ITimer? ticker;
         private TimeSpan tickerPeriod;
 
         public OutboundAudioSink(
@@ -116,8 +123,19 @@ public sealed partial class AudioPipeline
             byte payloadType,
             RtpAudioFormatBinding binding,
             RtpAudioMediaMap map,
-            AudioPipelineOptions options)
+            AudioPipelineOptions options,
+            TimeProvider time,
+            ILogger logger)
         {
+            this.time = time;
+            this.logger = logger;
+            frequency = time.TimestampFrequency;
+            dueToleranceTicks = Ticks(TimeSpan.FromMilliseconds(1));
+            catchUpTicks = Ticks(TimeSpan.FromMilliseconds(60));
+            idleTicks = Ticks(TimeSpan.FromMilliseconds(30));
+            maxFillGraceTicks = Ticks(TimeSpan.FromMilliseconds(15));
+            comfortNoiseRefreshTicks = Ticks(TimeSpan.FromSeconds(1));
+            levelWindowTicks = Ticks(TimeSpan.FromSeconds(1));
             this.format = format;
             this.pump = pump;
             unitBytes = Math.Max(pump.MaxPayloadSize, MinUnitBytes);
@@ -136,8 +154,12 @@ public sealed partial class AudioPipeline
             {
                 paced = true;
                 maxQueuedUnits = (long)Math.Round(scheduling.MaxQueuedDuration.TotalSeconds * clockRate);
-                pacerTimer = new PeriodicTimer(PacerPeriod);
-                pacerLoop = PacerLoopAsync(pacerTimer);
+                // Under the gate: a tick that comes at once finds the field set.
+                lock (gate)
+                {
+                    pacerPeriod = PacerPeriod;
+                    pacerTimer = time.CreateTimer(static state => ((OutboundAudioSink)state!).OnPacerTick(), this, PacerPeriod, PacerPeriod);
+                }
             }
             else if (IdleFillActiveLocked())
             {
@@ -217,9 +239,9 @@ public sealed partial class AudioPipeline
 
         /// <summary>
         /// Gives the sender its RTP timestamp for a sender report (<see cref="IRtpSenderClock"/>): where the audio timeline stands
-        /// at <paramref name="at"/>, extrapolated from the slot of the last packet sent (RFC 3550 section 6.4.1).
+        /// at <paramref name="timestamp"/>, on the line through the slot of the last packet sent (RFC 3550 section 6.4.1).
         /// </summary>
-        public bool TryGetRtpTimestamp(DateTimeOffset at, out uint rtpTimestamp)
+        public bool TryGetRtpTimestamp(long timestamp, out uint rtpTimestamp)
         {
             lock (gate)
             {
@@ -230,13 +252,9 @@ public sealed partial class AudioPipeline
                     return false;
                 }
 
-                TimeSpan elapsed = Stopwatch.GetElapsedTime(lastSentTimestamp) + (at - DateTimeOffset.UtcNow);
-                if (elapsed < TimeSpan.Zero)
-                {
-                    elapsed = TimeSpan.Zero;
-                }
-
-                rtpTimestamp = unchecked(pump.LastTimestamp + (uint)(long)(elapsed.TotalSeconds * rate));
+                // A packet may have left up to a millisecond before its slot, so the difference has a sign.
+                long units = (long)Math.Round((double)(timestamp - lastSentTimestamp) * rate / frequency);
+                rtpTimestamp = unchecked(pump.LastTimestamp + (uint)units);
                 return true;
             }
         }
@@ -344,7 +362,7 @@ public sealed partial class AudioPipeline
                 // A partial packet is completed with silence, so everything written goes out.
                 if (!disposed && sending)
                 {
-                    FlushStagingLocked(Stopwatch.GetTimestamp());
+                    FlushStagingLocked(time.GetTimestamp());
                 }
             }
 
@@ -408,13 +426,13 @@ public sealed partial class AudioPipeline
                 SignalProgressLocked();
             }
 
+            // Disposing a timer waits for a tick under way, which finds the sink disposed.
             if (pacerTimer is not null)
             {
-                pacerTimer.Dispose();
-                await pacerLoop.ConfigureAwait(false);
+                await pacerTimer.DisposeAsync().ConfigureAwait(false);
             }
 
-            PeriodicTimer? created;
+            ITimer? created;
             lock (gate)
             {
                 created = ticker;
@@ -422,8 +440,7 @@ public sealed partial class AudioPipeline
 
             if (created is not null)
             {
-                created.Dispose();
-                await tickerLoop.ConfigureAwait(false);
+                await created.DisposeAsync().ConfigureAwait(false);
             }
 
             await encoder.DisposeAsync().ConfigureAwait(false);
@@ -442,7 +459,7 @@ public sealed partial class AudioPipeline
 
             if (stagedBytes > 0)
             {
-                FlushStagingLocked(Stopwatch.GetTimestamp());
+                FlushStagingLocked(time.GetTimestamp());
             }
 
             packetTime = next;
@@ -450,8 +467,8 @@ public sealed partial class AudioPipeline
             Volatile.Write(ref packetSeconds, slot.TotalSeconds);
             slotSamples = (int)(format.SampleRate * slot.Ticks / TimeSpan.TicksPerSecond);
             slotUnits = (uint)(clockRate * slot.Ticks / TimeSpan.TicksPerSecond);
-            slotTicks = StopwatchTicks(slot);
-            fillGraceTicks = Math.Min(slotTicks / 2, MaxFillGraceTicks);
+            slotTicks = Ticks(slot);
+            fillGraceTicks = Math.Min(slotTicks / 2, maxFillGraceTicks);
             packetSamples = next is null ? 0 : slotSamples;
             staging = packetSamples == 0 ? [] : new byte[packetSamples * bytesPerFrame];
             silence = new byte[slotSamples * bytesPerFrame];
@@ -477,13 +494,19 @@ public sealed partial class AudioPipeline
                 return WriteResult.Rejected;
             }
 
-            long now = Stopwatch.GetTimestamp();
+            long now = time.GetTimestamp();
             ReadOnlySpan<byte> pcm = frame.Data.Span[..(frame.SamplesPerChannel * bytesPerFrame)];
             if (!paced && eventStarted && eventSuppress)
             {
                 // RFC 4733 or in-band DTMF owns the slots: audio written meanwhile is dropped and counted.
                 suppressedFrames++;
                 return WriteResult.Accepted;
+            }
+
+            if (!paced && stagedBytes > 0 && now - lastWriteTicks > Math.Max(slotTicks, idleTicks))
+            {
+                // The producer stopped mid-packet: what it left belongs to the talkspurt before the pause.
+                FlushStaleStagingLocked();
             }
 
             lastWriteTicks = now;
@@ -504,6 +527,12 @@ public sealed partial class AudioPipeline
             }
 
             bool wasEmpty = queueCount == 0;
+            if (wasEmpty && !idle && now - nextDue > idleTicks)
+            {
+                // The producer paused and no tick has seen it yet: this frame begins a new talkspurt all the same.
+                idle = true;
+            }
+
             RtpAudioOutboundStatus encoded = packetSamples == 0
                 ? EncodeRealLocked(new AudioFrameView(pcm, format, frame.SamplesPerChannel))
                 : StageLocked(pcm, now);
@@ -559,6 +588,16 @@ public sealed partial class AudioPipeline
             _ = EmitPacketLocked(staging, packetSamples, now, written);
         }
 
+        /// <summary>
+        /// Without scheduling: sends a partial packet its producer left behind, in the slot that follows the last one, not at the
+        /// time of the write that found it.
+        /// </summary>
+        private void FlushStaleStagingLocked()
+        {
+            // As if it were that slot's time now, so no pause is put before it.
+            FlushStagingLocked(unpacedHasSent ? unpacedNextDue : time.GetTimestamp());
+        }
+
         /// <summary>Encodes one packet of PCM, <paramref name="realTicks"/> of it written: into the scheduling queue, or straight out without scheduling.</summary>
         private RtpAudioOutboundStatus EmitPacketLocked(ReadOnlySpan<byte> pcm, int samples, long now, long realTicks) =>
             paced
@@ -586,9 +625,10 @@ public sealed partial class AudioPipeline
         /// <param name="realTicks">How much of the frame is written audio, which counts on the playback timeline; 0 for idle fill.</param>
         private RtpAudioOutboundStatus SendUnpacedLocked(in AudioFrameView view, long now, long realTicks)
         {
-            if (comfortNoiseActive)
+            if (comfortNoiseActive || (unpacedHasSent && now - unpacedNextDue > idleTicks))
             {
-                // Audio after comfort noise starts a talkspurt: the timestamp carries the pause (RFC 3551 section 4.1).
+                // Audio after comfort noise, or after a pause longer than the talkspurt grace, starts a talkspurt: the
+                // timestamp carries the pause (RFC 3551 section 4.1), so the sender report's line does not step.
                 pump.NextTimestamp = unchecked(pump.NextTimestamp + UnitsSince(unpacedNextDue, now));
                 pump.MarkNextPacket();
                 unpacedNextDue = now;
@@ -599,8 +639,8 @@ public sealed partial class AudioPipeline
             if (status == RtpAudioOutboundStatus.Success)
             {
                 lastSentTimestamp = now;
-                long duration = (long)view.SamplesPerChannel * Stopwatch.Frequency / format.SampleRate;
-                unpacedNextDue = (unpacedHasSent && unpacedNextDue >= now - IdleTicks ? unpacedNextDue : now) + duration;
+                long duration = (long)view.SamplesPerChannel * frequency / format.SampleRate;
+                unpacedNextDue = (unpacedHasSent && unpacedNextDue >= now - idleTicks ? unpacedNextDue : now) + duration;
                 unpacedHasSent = true;
             }
 
@@ -617,11 +657,9 @@ public sealed partial class AudioPipeline
             return status;
         }
 
-        private async Task PacerLoopAsync(PeriodicTimer timer)
+        private void OnPacerTick()
         {
-            // No token: disposing the timer ends the wait, which keeps the wait allocation-free.
-            TimeSpan period = PacerPeriod;
-            while (await timer.WaitForNextTickAsync().ConfigureAwait(false))
+            try
             {
                 lock (gate)
                 {
@@ -630,20 +668,33 @@ public sealed partial class AudioPipeline
                         return;
                     }
 
-                    long now = Stopwatch.GetTimestamp();
+                    long now = time.GetTimestamp();
                     SendDueLocked(now, inline: false);
 
                     // Aim the next tick at the next slot, so packets leave on time rather than on a
                     // fixed 10 ms grid that would round each one to the following tick.
                     TimeSpan next = NextTickLocked(now, PacerPeriod);
-                    if (next != period)
+                    if (next != pacerPeriod)
                     {
-                        // Under the gate: DisposeAsync marks the sink disposed under it before it disposes
-                        // the timer, and setting the period of a disposed timer throws.
-                        timer.Period = next;
-                        period = next;
+                        // Under the gate: DisposeAsync marks the sink disposed under it before it disposes the timer.
+                        pacerPeriod = next;
+                        pacerTimer!.Change(next, next);
                     }
                 }
+            }
+            catch (Exception exception)
+            {
+                PacingFailed(exception);
+            }
+        }
+
+        // A timer callback must not throw; the first failure is logged, and the next tick tries again.
+        private void PacingFailed(Exception exception)
+        {
+            if (!Volatile.Read(ref pacingFailed))
+            {
+                Volatile.Write(ref pacingFailed, true);
+                AudioPipelineLog.PacingFailed(logger, exception);
             }
         }
 
@@ -665,13 +716,13 @@ public sealed partial class AudioPipeline
 
                 if (!paced && playbackActive)
                 {
-                    due = Math.Min(due, realEndDue + IdleTicks + DueToleranceTicks);
+                    due = Math.Min(due, realEndDue + idleTicks + dueToleranceTicks);
                 }
 
                 if (IdleFillActiveLocked() && sending)
                 {
                     long position = paced ? nextDue : unpacedNextDue;
-                    due = Math.Min(due, idleFill == RtpIdleFill.Silence ? position + fillGraceTicks : comfortNoiseActive ? nextComfortNoise : position + IdleTicks);
+                    due = Math.Min(due, idleFill == RtpIdleFill.Silence ? position + fillGraceTicks : comfortNoiseActive ? nextComfortNoise : position + idleTicks);
                 }
             }
 
@@ -681,7 +732,7 @@ public sealed partial class AudioPipeline
             }
 
             return TimeSpan.FromTicks(Math.Clamp(
-                (due - now) * TimeSpan.TicksPerSecond / Stopwatch.Frequency,
+                (due - now) * TimeSpan.TicksPerSecond / frequency,
                 TimeSpan.TicksPerMillisecond,
                 Math.Min(otherwise.Ticks, PacerPeriod.Ticks)));
         }
@@ -728,7 +779,7 @@ public sealed partial class AudioPipeline
                 }
             }
 
-            if (queueCount == 0 && !idle && now - nextDue > IdleTicks)
+            if (queueCount == 0 && !idle && now - nextDue > idleTicks)
             {
                 // The producer stopped: the next frame begins a new talkspurt.
                 idle = true;
@@ -755,16 +806,16 @@ public sealed partial class AudioPipeline
                     idle = false;
                     nextDue = now;
                 }
-                else if (now < nextDue - DueToleranceTicks)
+                else if (now < nextDue - dueToleranceTicks)
                 {
-                    if (!inline || now < nextDue - (queue[queueHead].Units * Stopwatch.Frequency * 3 / (4L * clockRate)))
+                    if (!inline || now < nextDue - (queue[queueHead].Units * frequency * 3 / (4L * clockRate)))
                     {
                         break;
                     }
 
                     nextDue = now;
                 }
-                else if (now - nextDue > CatchUpTicks)
+                else if (now - nextDue > catchUpTicks)
                 {
                     // Too far behind to catch up without a burst: move the schedule up instead.
                     nextDue = now;
@@ -785,7 +836,7 @@ public sealed partial class AudioPipeline
                     comfortNoiseActive = false;
                 }
 
-                nextDue += unit.Units * Stopwatch.Frequency / clockRate;
+                nextDue += unit.Units * frequency / clockRate;
                 AudioSentLocked(unit.RealTicks, nextDue);
                 progressed = true;
                 inline = false;
@@ -827,7 +878,7 @@ public sealed partial class AudioPipeline
         /// <summary>Reports the drain once no written audio is left and the last of it has had its slot, plus the talkspurt grace.</summary>
         private void CheckDrainedLocked(long now)
         {
-            if (!playbackActive || queuedRealTicks > 0 || stagedBytes > 0 || now - realEndDue <= IdleTicks)
+            if (!playbackActive || queuedRealTicks > 0 || stagedBytes > 0 || now - realEndDue <= idleTicks)
             {
                 return;
             }
@@ -911,17 +962,17 @@ public sealed partial class AudioPipeline
             }
         }
 
-        /// <summary>RTP units of the sending clock between two stopwatch timestamps (0 when <paramref name="to"/> is not later).</summary>
+        /// <summary>RTP units of the sending clock between two timestamps (0 when <paramref name="to"/> is not later).</summary>
         private uint UnitsSince(long from, long to) =>
-            to <= from ? 0 : (uint)Math.Min(uint.MaxValue / 2, Math.Round((double)(to - from) * clockRate / Stopwatch.Frequency));
+            to <= from ? 0 : (uint)Math.Min(uint.MaxValue / 2, Math.Round((double)(to - from) * clockRate / frequency));
 
         private static bool FormatsMatch(in AudioFormat actual, in AudioFormat expected) =>
             actual.SampleFormat == expected.SampleFormat &&
             actual.SampleRate == expected.SampleRate &&
             actual.ChannelCount == expected.ChannelCount;
 
-        private static long StopwatchTicks(TimeSpan duration) =>
-            (long)(duration.TotalSeconds * Stopwatch.Frequency);
+        private long Ticks(TimeSpan duration) =>
+            (long)(duration.TotalSeconds * frequency);
 
         /// <summary>One encoded access unit waiting to be sent, in a reused buffer.</summary>
         private sealed class QueuedUnit

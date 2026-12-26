@@ -118,7 +118,8 @@ internal sealed class WebRtcFrontEnd(WebRtcCallEndpoint endpoint, WebRtcRouteOpt
     public string Name => options.Pattern is null ? "webrtc" : "webrtc:" + options.Pattern;
 
     /// <inheritdoc />
-    public CallMediaKinds Media => CallMediaKinds.Audio;
+    public CallMediaKinds Media =>
+        options.Calls.Video is null ? CallMediaKinds.Audio : CallMediaKinds.Audio | CallMediaKinds.Video;
 
     public IReadOnlyList<ICallDialer> Dialers => [];
 

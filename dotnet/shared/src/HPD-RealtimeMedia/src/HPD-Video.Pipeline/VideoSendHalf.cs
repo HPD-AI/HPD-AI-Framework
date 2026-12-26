@@ -18,6 +18,9 @@ namespace HPD.Video.Pipeline;
 /// </summary>
 internal sealed partial class VideoSendHalf : IVideoFrameSink, IOwnedVideoFrameSink, IVideoPipelineStep, IRtpSenderClock, IRtpSenderObserver
 {
+    // The longest spacing of two capture times taken as the source's own.
+    private static readonly TimeSpan MaxSourceSpacing = TimeSpan.FromSeconds(1);
+
     private readonly Lock gate = new();
     private readonly Lock sending = new();
     private readonly RtpSender sender;
@@ -26,6 +29,8 @@ internal sealed partial class VideoSendHalf : IVideoFrameSink, IOwnedVideoFrameS
     private readonly TimeProvider time;
     private readonly ILogger logger;
     private readonly Action wake;
+    private readonly Action? pausedChanged;
+    private readonly Action? failed;
     private readonly VideoPipelineMetrics metrics;
     private readonly bool stepped;
     private readonly Func<EncodedVideoFormat, IRtpVideoPacketizer> packetizers;
@@ -35,14 +40,20 @@ internal sealed partial class VideoSendHalf : IVideoFrameSink, IOwnedVideoFrameS
 
     // The one waiting frame, which is also the frame kept for a still source. It is fresh until it was taken for the first time.
     private OwnedVideoFrame? kept;
-    private TimeSpan keptCapture;
+    private int allocationPaused;
+    private long keptRtp;
+    private TimeSpan keptPace;
     private bool fresh;
 
     // Whether the waiting frame was already counted against the frame rate, when it has to wait further.
     private bool admitted;
     private long sourceAt;
     private TimeSpan? sourceInterval;
-    private TimeSpan lastSourceCapture;
+    private TimeSpan? lastSourceCapture;
+    private long writtenAt;
+
+    // The source's time for the frame rate and the pace: its own capture spacing while that rises, else the time between writes.
+    private TimeSpan pace;
 
     // What the next frame has to be. A broken stream takes no delta before a keyframe. A forced keyframe is made even while
     // one is queued: a full intra request, or a new configuration.
@@ -67,7 +78,9 @@ internal sealed partial class VideoSendHalf : IVideoFrameSink, IOwnedVideoFrameS
         VideoPipelineMetrics metrics,
         Action wake,
         bool stepped,
-        Func<EncodedVideoFormat, IRtpVideoPacketizer>? packetizers = null)
+        Func<EncodedVideoFormat, IRtpVideoPacketizer>? packetizers = null,
+        Action? pausedChanged = null,
+        Action? failed = null)
     {
         ArgumentNullException.ThrowIfNull(sender);
         ArgumentNullException.ThrowIfNull(map);
@@ -90,11 +103,13 @@ internal sealed partial class VideoSendHalf : IVideoFrameSink, IOwnedVideoFrameS
         this.time = time;
         this.logger = logger;
         this.wake = wake;
+        this.pausedChanged = pausedChanged;
+        this.failed = failed;
         this.metrics = metrics;
         this.stepped = stepped;
         this.packetizers = packetizers ?? CreatePacketizer;
         startedAt = time.GetTimestamp();
-        clock = new VideoCaptureClock(time, unchecked((uint)RandomNumberGenerator.GetInt32(int.MinValue, int.MaxValue)));
+        clock = new VideoCaptureClock(sender.TimeProvider, unchecked((uint)RandomNumberGenerator.GetInt32(int.MinValue, int.MaxValue)));
         ladder = new VideoSizeLadder(time);
         limitationSince = startedAt;
         packetizer = this.packetizers(map.SendFormat);
@@ -194,11 +209,11 @@ internal sealed partial class VideoSendHalf : IVideoFrameSink, IOwnedVideoFrameS
     }
 
     /// <inheritdoc />
-    public bool TryGetRtpTimestamp(DateTimeOffset at, out uint rtpTimestamp)
+    public bool TryGetRtpTimestamp(long timestamp, out uint rtpTimestamp)
     {
         lock (gate)
         {
-            return clock.TryGetRtpTimestamp(at, out rtpTimestamp);
+            return clock.TryGetRtpTimestamp(timestamp, out rtpTimestamp);
         }
     }
 
@@ -226,7 +241,26 @@ internal sealed partial class VideoSendHalf : IVideoFrameSink, IOwnedVideoFrameS
         wake();
     }
 
-    void IRtpSenderObserver.BitrateAllocated(in RtpSenderAllocation allocation) => wake();
+    void IRtpSenderObserver.BitrateAllocated(in RtpSenderAllocation allocation)
+    {
+        wake();
+        int now = allocation.Paused ? 1 : 0;
+        if (Interlocked.Exchange(ref allocationPaused, now) != now)
+        {
+            pausedChanged?.Invoke();
+        }
+    }
+
+    /// <summary>Makes the next frame encoded a keyframe: the frame that is written next, or else the one that is kept.</summary>
+    public void ForceKeyFrame()
+    {
+        lock (gate)
+        {
+            forced = true;
+        }
+
+        wake();
+    }
 
     /// <summary>Gets the keyframe requests the sender has passed on.</summary>
     internal long KeyFrameRequestsReceived { get; private set; }
@@ -296,13 +330,13 @@ internal sealed partial class VideoSendHalf : IVideoFrameSink, IOwnedVideoFrameS
         }
     }
 
-    // True when the frame was taken, also when it is then dropped.
+    // True when the frame was taken.
     private bool Accept(in OwnedVideoFrame frame)
     {
         OwnedVideoFrame? dropped;
         bool skipped = false;
         long now = time.GetTimestamp();
-        TimeSpan capture = frame.Frame.CaptureTime ?? time.GetElapsedTime(startedAt, now);
+        TimeSpan? capture = frame.Frame.CaptureTime;
         lock (gate)
         {
             if (closed)
@@ -311,44 +345,38 @@ internal sealed partial class VideoSendHalf : IVideoFrameSink, IOwnedVideoFrameS
             }
 
             statistics.FramesCaptured++;
-            if (!clock.TryAccept(capture, now, out bool restarted))
+            long rtp = clock.Map(capture);
+            if (statistics.FramesCaptured > 1)
             {
-                statistics.FramesSkippedTimestamp++;
+                TimeSpan step = capture - lastSourceCapture is { } spacing && spacing > TimeSpan.Zero && spacing <= MaxSourceSpacing
+                    ? spacing
+                    : time.GetElapsedTime(writtenAt, now);
+                pace += step;
+                sourceInterval = Smooth(sourceInterval, step);
+            }
+
+            dropped = kept;
+            if (fresh && kept is not null)
+            {
                 skipped = true;
-                dropped = frame;
+                if (paused)
+                {
+                    statistics.FramesSkippedPaused++;
+                }
+                else
+                {
+                    statistics.FramesSkippedReplaced++;
+                }
             }
-            else
-            {
-                if (restarted)
-                {
-                    ResetPaceLocked();
-                }
-                else if (statistics.FramesCaptured > 1)
-                {
-                    sourceInterval = Smooth(sourceInterval, capture - lastSourceCapture);
-                }
 
-                dropped = kept;
-                if (fresh && kept is not null)
-                {
-                    skipped = true;
-                    if (paused)
-                    {
-                        statistics.FramesSkippedPaused++;
-                    }
-                    else
-                    {
-                        statistics.FramesSkippedReplaced++;
-                    }
-                }
-
-                kept = frame;
-                keptCapture = capture;
-                lastSourceCapture = capture;
-                fresh = true;
-                admitted = false;
-                sourceAt = now;
-            }
+            kept = frame;
+            keptRtp = rtp;
+            keptPace = pace;
+            lastSourceCapture = capture;
+            writtenAt = now;
+            fresh = true;
+            admitted = false;
+            sourceAt = now;
         }
 
         metrics.FrameCaptured();
@@ -365,7 +393,7 @@ internal sealed partial class VideoSendHalf : IVideoFrameSink, IOwnedVideoFrameS
     // An average over the last frames; a pause in the source counts as one second at most.
     private static TimeSpan Smooth(TimeSpan? average, TimeSpan next)
     {
-        next = next > TimeSpan.FromSeconds(1) ? TimeSpan.FromSeconds(1) : next;
+        next = next > MaxSourceSpacing ? MaxSourceSpacing : next;
         return average is { } current ? current + ((next - current) / 10) : next;
     }
 }

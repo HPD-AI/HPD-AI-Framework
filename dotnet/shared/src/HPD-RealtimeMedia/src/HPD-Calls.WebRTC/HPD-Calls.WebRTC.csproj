@@ -5,8 +5,8 @@
     <AssemblyName>HPD.Calls.WebRTC</AssemblyName>
     <IsPackable>true</IsPackable>
     <PackageId>HPD-Calls.WebRTC</PackageId>
-    <Description>WebRTC audio calls for HPD realtime media: WebRtcCall, DTLS-SRTP keying, and the HTTP signaling front end.</Description>
-    <PackageTags>hpd;audio;webrtc;rtp;srtp;realtime-media</PackageTags>
+    <Description>WebRTC audio and video calls for HPD realtime media: WebRtcCall, DTLS-SRTP keying, and the HTTP signaling front end.</Description>
+    <PackageTags>hpd;audio;video;webrtc;rtp;srtp;realtime-media</PackageTags>
     <IsAotCompatible>true</IsAotCompatible>
     <EnableTrimAnalyzer>true</EnableTrimAnalyzer>
     <EnableSingleFileAnalyzer>true</EnableSingleFileAnalyzer>
@@ -14,6 +14,9 @@
 
   <ItemGroup>
     <ProjectReference Include="..\HPD-Calls\HPD-Calls.csproj" />
+    <ProjectReference Include="..\HPD-Media.Rtp.Video.Sdp\HPD-Media.Rtp.Video.Sdp.csproj" />
+    <ProjectReference Include="..\HPD-Video.Codecs\HPD-Video.Codecs.csproj" />
+    <ProjectReference Include="..\HPD-Video.Pipeline\HPD-Video.Pipeline.csproj" />
     <ProjectReference Include="..\HPD-Audio.Primitives\HPD-Audio.Primitives.csproj" />
     <ProjectReference Include="..\HPD-Audio.Rtp\HPD-Audio.Rtp.csproj" />
     <ProjectReference Include="..\HPD-Calls.Rtp\HPD-Calls.Rtp.csproj" />

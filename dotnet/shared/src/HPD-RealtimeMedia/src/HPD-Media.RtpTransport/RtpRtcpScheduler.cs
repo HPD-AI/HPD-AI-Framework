@@ -495,8 +495,9 @@ internal sealed class RtpRtcpScheduler : IDisposable
     /// <summary>Builds the compound report(s) and queues them; returns the plaintext bytes.</summary>
     private int BuildAndQueueLocked(bool bye, RtpSender[] senders, uint reporterSsrc, uint[]? byeSsrcs = null, bool includeAllLocalInBye = true, bool final = false)
     {
-        DateTimeOffset wall = Now;
+        // One instant for the report: the NTP time of the sender reports and the RTP timestamps the senders give for it.
         long nowTicks = time.GetTimestamp();
+        DateTimeOffset wall = WallClockAt(nowTicks);
         bool reducedSize = transport.ReducedSizeRtcp;
 
         // Reception report blocks of every valid remote source (RFC 3550 appendix A.3).
@@ -516,13 +517,13 @@ internal sealed class RtpRtcpScheduler : IDisposable
         senderReports.Clear();
         foreach (RtpSender sender in senders)
         {
-            if (sender.TryGetSenderReport(nowTicks, wall, sentSince, out RtpSender.SenderReportInfo info))
+            if (sender.TryGetSenderReport(nowTicks, sentSince, out RtpSender.SenderReportInfo info))
             {
                 senderReports.Add((sender, info));
             }
 
             // RFC 4588 section 6.1: the RTX stream reports as an independent sender of the same session.
-            if (sender.TryGetRtxSenderReport(nowTicks, wall, sentSince, out RtpSender.SenderReportInfo rtxInfo))
+            if (sender.TryGetRtxSenderReport(nowTicks, sentSince, out RtpSender.SenderReportInfo rtxInfo))
             {
                 senderReports.Add((sender, rtxInfo));
             }

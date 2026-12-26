@@ -132,8 +132,8 @@ public readonly struct EncodingAllocation
 /// <remarks>
 /// <para>
 /// Allocation rules: a target of zero pauses everything. Below the sum of the minimums (with hysteresis) it enforces minimums first,
-/// then the senders that were running, then paused senders whose resume threshold <c>min + max(10% of min, 20 kbit/s)</c> is covered, in
-/// registration order, and splits the remainder evenly. Otherwise every sender gets its minimum, then its priority bitrate, then the rest by
+/// then serves the priorities from high to very low: within each, the senders that were running, then paused senders whose resume
+/// threshold <c>min + max(10% of min, 20 kbit/s)</c> is covered, in registration order; and it splits the remainder evenly. Otherwise every sender gets its minimum, then its priority bitrate, then the rest by
 /// priority weight. Above the sum of the maximums every sender gets its maximum, and elastic senders share the surplus up to twice their
 /// maximum. Within a sender, encodings fill one layer at a time; a layer needs its minimum, with hysteresis once it was off.
 /// </para>
@@ -550,12 +550,15 @@ public sealed class BitrateAllocator
             remaining -= allocated;
         }
 
-        if (remaining > 0)
+        // All senders of a higher priority, running or paused, before any of a lower one; within one priority the running ones
+        // first, then the paused ones, in registration order (design V-S5 section 4.5). What a sender cannot resume with is
+        // left for those after it, and it is asked first again with the next target, so it cannot starve.
+        for (AllocationPriority priority = AllocationPriority.High; remaining > 0; priority--)
         {
             for (int i = 0; i < senders.Count; i++)
             {
                 Sender sender = senders[i];
-                if (sender.Max == 0 || sender.Config.EnforceMinimum || sender.LastAllocatedOrMin == 0)
+                if (sender.Config.Priority != priority || sender.Max == 0 || sender.Config.EnforceMinimum || sender.LastAllocatedOrMin == 0)
                 {
                     continue;
                 }
@@ -567,14 +570,12 @@ public sealed class BitrateAllocator
                     remaining -= required;
                 }
             }
-        }
 
-        if (remaining > 0)
-        {
             for (int i = 0; i < senders.Count; i++)
             {
                 Sender sender = senders[i];
-                if (sender.Max == 0 || sender.LastAllocatedOrMin != 0)
+
+                if (sender.Config.Priority != priority || sender.Max == 0 || sender.LastAllocatedOrMin != 0)
                 {
                     continue;
                 }
@@ -585,6 +586,11 @@ public sealed class BitrateAllocator
                     allocation[i] = required;
                     remaining -= required;
                 }
+            }
+
+            if (priority == AllocationPriority.VeryLow)
+            {
+                break;
             }
         }
 

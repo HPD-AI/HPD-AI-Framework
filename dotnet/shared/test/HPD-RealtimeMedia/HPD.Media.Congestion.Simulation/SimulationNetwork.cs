@@ -9,14 +9,16 @@ internal sealed class Link
 {
     private readonly CapacityStep[] steps;
     private readonly long initialCapacity;
+    private readonly Pause[] pauses;
     private readonly TimeSpan limit;
     private readonly bool limitFollowsCapacity;
     private readonly Queue<(long Departure, int Size)> queue = new();
     private long queuedBytes;
     private long busyUntil;
 
-    public Link(long capacity, IReadOnlyList<CapacityStep> capacitySteps, TimeSpan queueLimit, bool queueLimitFollowsCapacity)
+    public Link(long capacity, IReadOnlyList<CapacityStep> capacitySteps, TimeSpan queueLimit, bool queueLimitFollowsCapacity, IReadOnlyList<Pause> linkPauses)
     {
+        pauses = [.. linkPauses];
         initialCapacity = capacity;
         steps = [.. capacitySteps];
         limit = queueLimit;
@@ -54,13 +56,27 @@ internal sealed class Link
             return false;
         }
 
-        long start = Math.Max(nowUs, busyUntil);
+        long start = AfterPause(Math.Max(nowUs, busyUntil), Origin, pauses);
         long capacity = Math.Max(CapacityAt(start), 1);
         departure = start + size * 8_000_000L / capacity;
         busyUntil = departure;
         queue.Enqueue((departure, size));
         queuedBytes += size;
         return true;
+    }
+
+    /// <summary>Returns the time, or the end of the pause it falls in.</summary>
+    public static long AfterPause(long timeUs, long origin, IReadOnlyList<Pause> pauses)
+    {
+        foreach (Pause pause in pauses)
+        {
+            if (timeUs - origin >= pause.Start.Ticks / 10 && timeUs - origin < pause.End.Ticks / 10)
+            {
+                return origin + (pause.End.Ticks / 10);
+            }
+        }
+
+        return timeUs;
     }
 
     public TimeSpan QueueDelay(long nowUs)

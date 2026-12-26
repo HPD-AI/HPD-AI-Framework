@@ -389,6 +389,37 @@ public sealed class CallsIntegrationTests
         Assert.StartsWith("WebRtc:Pattern:", Assert.Throws<ArgumentException>(() => WebRtcSettingsMapper.Map(new WebRtcSettings { Pattern = "offer" }, "WebRtc")).Message, StringComparison.Ordinal);
     }
 
+    [Fact]
+    public void WebRtcVideo_IsOffByDefault_AndItsKeysAreMappedAndNamed()
+    {
+        static HPD.Calls.Rtp.RtpVideoOptions? Map(params (string Key, string Value)[] keys)
+        {
+            IConfigurationSection section = new ConfigurationBuilder()
+                .AddInMemoryCollection(keys.Select(key => new KeyValuePair<string, string?>("WebRtc:" + key.Key, key.Value)))
+                .Build().GetSection("WebRtc");
+            var settings = new WebRtcSettings();
+            section.Bind(settings);
+            return WebRtcSettingsMapper.Map(settings, section.Path).Calls.Video;
+        }
+
+        Assert.Null(Map());
+        Assert.Null(Map(("Video:Enabled", "false")));
+        Assert.Null(Map(("Video:MaxFrameRate", "15")));
+
+        HPD.Calls.Rtp.RtpVideoOptions plain = Map(("Video:Enabled", "true"))!;
+        Assert.Equal(30, plain.Send.MaxFrameRate);
+        Assert.Null(plain.MaxBitrate);
+
+        HPD.Calls.Rtp.RtpVideoOptions video = Map(("Video:Enabled", "true"), ("Video:MaxFrameRate", "15"), ("Video:MaxBitrate", "600000"))!;
+        Assert.Equal(15, video.Send.MaxFrameRate);
+        Assert.Equal(15, video.ScreenSend.MaxFrameRate);
+        Assert.Equal(600_000, video.MaxBitrate);
+
+        Assert.StartsWith("WebRtc:Video:Enabled:", Assert.Throws<ArgumentException>(() => Map(("Video:Enabled", "yes"))).Message, StringComparison.Ordinal);
+        Assert.StartsWith("WebRtc:Video:MaxFrameRate:", Assert.Throws<ArgumentException>(() => Map(("Video:MaxFrameRate", "121"))).Message, StringComparison.Ordinal);
+        Assert.StartsWith("WebRtc:Video:MaxBitrate:", Assert.Throws<ArgumentException>(() => Map(("Video:MaxBitrate", "29999"))).Message, StringComparison.Ordinal);
+    }
+
     [Theory]
     [InlineData(null, HPD.Media.WebRTC.IceTcpPolicy.Disabled)]
     [InlineData("Disabled", HPD.Media.WebRTC.IceTcpPolicy.Disabled)]

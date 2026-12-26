@@ -715,11 +715,13 @@ public sealed class PacketNumberingTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task WithoutRtx_PaddingGoesBeforeTheFirstMediaPacketOrAfterAMarker_NeverInsideAFrame(bool rtx)
+    public async Task WithoutRtx_PaddingWaitsForMediaAndGoesAfterAMarker_NeverInsideAFrame(bool rtx)
     {
         (TransportKit kit, RtpSender video) = VideoKit(rtx);
         await using TransportKit _ = kit;
-        Assert.True(CanPad(kit, video));
+
+        // Nothing, RTX padding included, goes out for a sender that has sent no media (design V-S5 section 4.2).
+        Assert.False(CanPad(kit, video));
 
         Send(video, 1, priority: RtpPacketPriority.Video, timestamp: 3000);
         await kit.Path.WaitForSentAsync(1);

@@ -16,6 +16,9 @@
 // checks. It uses --loss <rate> [--loss-seed <n>] (wraps the selected datagram path of an "HPD offers" call with a seeded random drop
 // of SRTP and SRTCP in both directions; POST /loss?rate=0.05&seed=7 changes it while that call runs) and the bandwidth/feedback
 // fields of /status.
+// Video: ci/chrome-video.mjs runs the V-S5 acceptance paths on /video. Its calls use /video/offer, or /video/sharp/offer where
+// HPD must keep the size (maintain-resolution); the same two under /shaped go through the UDP relay (UdpShaper.cs), whose
+// network POST /net?loss=&delayMs=&kbps=&seed= sets for the calls placed after it. --shaper-test measures the relay and exits.
 
 using System.Buffers.Binary;
 using System.Net;
@@ -37,7 +40,15 @@ using HPD.Media.Transport;
 using HPD.Media.WebRTC;
 using HPD.RealtimeMedia;
 using HPD.RealtimeMedia.Hosting;
+using HPD.Video.Pipeline;
 using Microsoft.Extensions.FileProviders;
+
+if (args.Contains("--shaper-test"))
+{
+    (bool passed, object report) = ShaperTest.Measure();
+    Console.WriteLine(JsonSerializer.Serialize(report));
+    return passed ? 0 : 1;
+}
 
 int port = 5199;
 string? libOpusPath = null;
@@ -86,17 +97,36 @@ string codec = opus?.Version ?? RealtimeMediaDefaults.OpusVersion ?? "PCMU";
 SipBridge? sipBridge = sipPeer is null ? null : new SipBridge(address, sipPeer, sipExtension, recording);
 WebRtcCall? offered = null;
 
+// The video routes carry video (libvpx from the bundled package); every other route's calls are audio only.
+var videoCalls = new VideoCalls();
+using var shaped = new ShapedSignaling(address);
+WebRtcCallOptions videoOptions = options with { Video = RealtimeMediaDefaults.Video };
+RtpVideoOptions sharp = RealtimeMediaDefaults.Video;
+WebRtcCallOptions sharpOptions = options with
+{
+    Video = sharp with
+    {
+        Send = sharp.Send with { Degradation = VideoDegradationPreference.MaintainResolution },
+        ScreenSend = sharp.ScreenSend with { Degradation = VideoDegradationPreference.MaintainResolution }
+    }
+};
+
 WebApplicationBuilder builder = WebApplication.CreateSlimBuilder(args);
 builder.WebHost.UseUrls($"http://localhost:{port}");
 ICallsBuilder audioCalls = builder.Services
     .AddCalls((call, ct) => call switch
     {
+        WebRtcCall browser when browser.Video.IsSupported => videoCalls.RunAsync(browser, ct),
         WebRtcCall browser when sipBridge is not null => sipBridge.RunAsync(browser, ct),
         WebRtcCall browser => RunProbe(browser, ct),
         _ => Task.Delay(Timeout.Infinite, ct)
     })
     // The whole server side of a browser call, at /offer (in the OpenAPI document) and, AES-GCM only, at /gcm/offer.
     .AddWebRtc(webrtc => webrtc with { OpenApi = true, Calls = options })
+    .AddWebRtc(webrtc => webrtc with { Pattern = "/video/offer", Calls = videoOptions })
+    .AddWebRtc(webrtc => webrtc with { Pattern = "/video/sharp/offer", Calls = sharpOptions })
+    .AddWebRtc(webrtc => webrtc with { Pattern = "/shaped/video/offer", Calls = videoOptions })
+    .AddWebRtc(webrtc => webrtc with { Pattern = "/shaped/video/sharp/offer", Calls = sharpOptions })
     .AddWebRtc(webrtc => webrtc with { Pattern = "/gcm/offer", Calls = options with { SrtpProfiles = [SrtpProtectionProfile.AeadAes128Gcm] } });
 if (sipBridge is not null)
 {
@@ -104,13 +134,32 @@ if (sipBridge is not null)
 }
 
 WebApplication app = builder.Build();
+Stalls.Watch();
 sipBridge?.Attach(app.Services.GetRequiredService<SipEndpoint>());
 
 // The browser side: the built client, straight from the TypeScript package.
 string client = Path.Combine(FindRepository(), "typescript", "hpd-realtime-media-client", "dist");
 app.UseStaticFiles(new StaticFileOptions { FileProvider = new PhysicalFileProvider(client), RequestPath = "/client" });
 app.MapGet("/", () => Results.Stream(Assembly.GetExecutingAssembly().GetManifestResourceStream("index.html")!, "text/html; charset=utf-8"));
+app.Use(next => context => shaped.HandleAsync(context, next));
 app.MapCalls();
+app.MapGet("/video", () => Results.Stream(Assembly.GetExecutingAssembly().GetManifestResourceStream("video.html")!, "text/html; charset=utf-8"));
+app.MapGet("/video/source.js", () => Results.Stream(Assembly.GetExecutingAssembly().GetManifestResourceStream("video-source.js")!, "text/javascript; charset=utf-8"));
+app.MapGet("/video/watch.js", () => Results.Stream(Assembly.GetExecutingAssembly().GetManifestResourceStream("video-watch.js")!, "text/javascript; charset=utf-8"));
+var videoJson = new JsonSerializerOptions(JsonSerializerDefaults.Web) { Converters = { new System.Text.Json.Serialization.JsonStringEnumConverter() } };
+app.MapGet("/video/status", async (string id, int? camera, int? screen, int? windows, int? beeps) => await videoCalls.FindAsync(id) is { } probe
+    ? Results.Json(probe.Status(camera ?? 0, screen ?? 0, windows ?? 0, beeps ?? 0), videoJson)
+    : Results.NotFound());
+app.MapPost("/video/control", async (string id, string command, int? value) => await videoCalls.FindAsync(id) is { } probe
+    ? Results.Json(await probe.ControlAsync(command, value ?? 0), videoJson)
+    : Results.NotFound());
+app.MapPost("/net", (double? loss, int? delayMs, int? kbps, int? seed) =>
+{
+    shaped.Settings = new LinkSettings(loss ?? 0, delayMs ?? 0, kbps ?? 0, seed ?? 1);
+    return Results.Json(shaped.Settings, videoJson);
+});
+app.MapGet("/net/status", (string id) => shaped.Status(id) is { } status ? Results.Json(status, videoJson) : Results.NotFound());
+app.MapGet("/stalls", (double from) => Results.Json(Stalls.Since(from), videoJson));
 app.MapOpenApi();
 
 // HPD as offerer, outside the client's scope: the page answers by hand.
@@ -156,6 +205,7 @@ app.MapPost("/dtmf/send", async (HttpRequest request) =>
 Console.WriteLine($"HPD WebRTC harness on http://localhost:{port}/ (ICE address {address}, codec {codec}, client {client})" +
                   (sipPeer is null ? string.Empty : $"; SIP bridge to sip:{sipExtension}@{sipPeer}"));
 await app.RunAsync();
+return 0;
 
 Task RunProbe(WebRtcCall browser, CancellationToken ct)
 {

@@ -83,30 +83,55 @@ public sealed class SendCaptureTests
         Assert.Equal(3, rig.Frames.Count);
         Assert.Equal(9, rig.Codecs.Inputs[2].FirstSample);
         Assert.True((int)(rig.Frames[2].Timestamp - rig.Frames[1].Timestamp) > 0);
-        Assert.Equal(0, rig.Half.Statistics.FramesSkippedTimestamp);
     }
 
     [Fact]
-    public async Task TheTimestamp_IsTheCaptureTimeAt90Kilohertz_AndACaptureTimeThatDoesNotRise_DropsTheFrame()
+    public async Task TheTimestamps_KeepTheSpacingOfTheCaptureTimes_AndALateWriteMovesThemByALittleOnly()
     {
         await using SendRig rig = await SendRig.CreateAsync();
         TimeSpan start = TimeSpan.FromSeconds(5);
         await rig.WriteAsync(capture: start);
         await rig.RunAsync(40);
-        await rig.WriteAsync(capture: start + TimeSpan.FromTicks(400_111));
-        await rig.RunAsync(40);
-        await rig.WriteAsync(capture: start + TimeSpan.FromTicks(400_111));
-        await rig.WriteAsync(capture: start + Ms(30));
+        await rig.WriteAsync(capture: start + Ms(40));
+        await rig.RunAsync(50);
 
-        Assert.Equal(2, rig.Frames.Count);
-        Assert.Equal(3600u, rig.Frames[1].Timestamp - rig.Frames[0].Timestamp);        // 40.0111 ms is 3601 at 90 kHz from 5 s, not rounded to 40 ms
-        Assert.Equal(2, rig.Half.Statistics.FramesSkippedTimestamp);
+        // Written 10 ms late: the timestamp keeps the source's 40 ms, less at most 2 % of what passed since the last frame.
+        await rig.WriteAsync(capture: start + Ms(80));
+
+        Assert.Equal(3, rig.Frames.Count);
+        Assert.Equal(3600u, rig.Frames[1].Timestamp - rig.Frames[0].Timestamp);
+        Assert.Equal(3600u + 90u, rig.Frames[2].Timestamp - rig.Frames[1].Timestamp);
+    }
+
+    [Fact]
+    public async Task ACaptureTimeThatRepeatsStepsBackOrComesAndGoes_DropsNoFrame_AndTheTimestampsRise()
+    {
+        await using SendRig rig = await SendRig.CreateAsync();
+        TimeSpan?[] captures =
+        [
+            null, null, TimeSpan.FromSeconds(100), TimeSpan.FromSeconds(100), TimeSpan.FromSeconds(100) - Ms(30),
+            TimeSpan.FromSeconds(100) - Ms(60), null, TimeSpan.FromSeconds(3), TimeSpan.FromSeconds(3), TimeSpan.FromSeconds(9000),
+            TimeSpan.Zero, null, TimeSpan.Zero + Ms(33), TimeSpan.Zero + Ms(33),
+        ];
+        foreach (TimeSpan? capture in captures)
+        {
+            await rig.WriteAsync(capture: capture);
+            await rig.RunAsync(35);
+        }
+
+        Assert.Equal(captures.Length, rig.Codecs.Inputs.Count);
+        Assert.Equal(0, rig.Half.Statistics.FramesSkippedFrameRate);
+        Assert.True(rig.Frames.Count >= captures.Length);
+        for (int i = 1; i < rig.Frames.Count; i++)
+        {
+            Assert.True((int)(rig.Frames[i].Timestamp - rig.Frames[i - 1].Timestamp) > 0, $"Timestamp {i} did not rise.");
+        }
     }
 
     [Theory]
     [InlineData(-30_000)]
     [InlineData(30_000)]
-    public async Task ASourceWhoseClockRestarts_GoesOnFromTheLastTimestampPlusTheElapsedTime(int jump)
+    public async Task ASourceWhoseClockRestarts_IsMappedAnewAtTheLinesPresent(int jump)
     {
         await using SendRig rig = await SendRig.CreateAsync();
         TimeSpan start = TimeSpan.FromSeconds(100);
@@ -120,19 +145,18 @@ public sealed class SendCaptureTests
         Assert.Equal(3, rig.Frames.Count);
         Assert.Equal(3600u, rig.Frames[1].Timestamp - rig.Frames[0].Timestamp);
         Assert.Equal(3600u, rig.Frames[2].Timestamp - rig.Frames[1].Timestamp);
-        Assert.Equal(0, rig.Half.Statistics.FramesSkippedTimestamp);
     }
 
     [Fact]
     public async Task ForSenderReports_TheHalfGivesTheTimestampOfAnInstant_ByTheSameMapping()
     {
         await using SendRig rig = await SendRig.CreateAsync();
-        Assert.False(rig.Half.TryGetRtpTimestamp(rig.Time.GetUtcNow(), out _));
-        DateTimeOffset wrote = rig.Time.GetUtcNow();
+        Assert.False(rig.Half.TryGetRtpTimestamp(rig.Time.GetTimestamp(), out _));
+        long wrote = rig.Time.GetTimestamp();
         await rig.WriteAsync(capture: TimeSpan.FromSeconds(3));
 
         Assert.True(rig.Half.TryGetRtpTimestamp(wrote, out uint then));
-        Assert.True(rig.Half.TryGetRtpTimestamp(wrote + TimeSpan.FromSeconds(2), out uint later));
+        Assert.True(rig.Half.TryGetRtpTimestamp(wrote + (2 * rig.Time.TimestampFrequency), out uint later));
         Assert.Equal(rig.Frames[0].Timestamp, then);
         Assert.Equal(180_000u, later - then);
     }

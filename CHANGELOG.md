@@ -6,23 +6,63 @@ All notable changes to the HPD AI Framework are documented in this file.
 
 ### Highlights
 
-- HPD-RealtimeMedia sends and receives video over an `RtpTransport` with `VideoPipeline` (`HPD-Video.Pipeline`): VP8 by default, H.264 with an OpenH264 library the application supplies. Browser, LiveKit and SIP calls do not carry video yet, and there is no simulcast, scalable video coding or receive-side bandwidth estimation.
+- HPD-RealtimeMedia sends and receives video over an `RtpTransport` with `VideoPipeline` (`HPD-Video.Pipeline`): VP8 by default, H.264 with an OpenH264 library the application supplies. There is no simulcast, scalable video coding or receive-side bandwidth estimation.
+- **Browser calls carry video**: a camera (`call.Video`) and a screen share (`call.Screen`), both ways, VP8, off by default. Turn it on with `RealtimeMediaDefaults.WebRtc with { Video = RealtimeMediaDefaults.Video }` or, for an ASP.NET Core route, `WebRtc:Video:Enabled` (with `MaxFrameRate` and `MaxBitrate`). A call may be video only, gain or lose audio, camera and screen by renegotiation, and renegotiate before it connects. LiveKit and SIP calls do not carry video yet.
+- **An avatar's voice and picture play in step** with `call.PlayAsync(audio, video)`: each frame's `CaptureTime` counts from the first audio sample of that playback, and the frame leaves when its sample does. `BoundedVideoFramePipe.WriteAsync` waits for room, for a renderer faster than real time.
+- **The TypeScript client** (`@hpd/realtime-media-client`) captures and plays camera and screen: `camera`, `receiveVideo`, `videoElement`, `screenElement`, `setCamera`, `setMicrophone`, `shareScreen` and `startPlayback`.
 - The video packages are packable: `HPD-Video.Primitives`, `HPD-Video.Codecs`, `HPD-Video.Codecs.Vpx`, `HPD-Video.Codecs.Vpx.Native`, `HPD-Video.Codecs.OpenH264`, `HPD-Video.Pipeline`, `HPD-Media.Rtp.Video` and `HPD-Media.Rtp.Video.Sdp`. `HPD-Video.Codecs.OpenH264` ships no binary.
 
 ### Breaking changes
 
+- **`IRtpSenderClock.TryGetRtpTimestamp` takes a `TimeProvider` timestamp**, not a `DateTimeOffset`; only the RTCP scheduler turns it into NTP time, from one anchor. Sender clocks read `RtpSender.TimeProvider`.
+- **A received video frame's `CaptureTime`** is no longer time since the stream started: it is time since the call connected, by the sender's clock, with `VideoPipelineOptions.CaptureTimeline`, and null without it. Audio frames have it with `AudioPipelineOptions.CaptureTimeline`.
+- **Sent video timestamps** keep the spacing of the source's `CaptureTime` near the sender report line; a capture time that does not rise no longer drops the frame, and `VideoSendStatistics.FramesSkippedTimestamp` is gone.
+- **The bitrate allocator, below the minimums**, serves every sender of a higher `RtpPriority`, running or paused, before any of a lower one.
+- **`AudioPipeline.InboundAudio` and `OutboundAudio`** appear with the first media map that receives or sends, so a pipeline can widen; `UpdateMediaMap` accepts a map that opens a direction when the pipeline was given its sender and receivers.
 - **`RtpSender.SendAsync` is `Send`.** It never waits and returns `RtpSendResult.Queued` or `Suppressed`; `CanSend` says which to expect.
 - **Packets are numbered when they leave the pacer**, not when they are queued, and `RtpSenderStatistics.PacketCount` counts what left.
 - **`ReceiveCapacity` is `AudioReceiveCapacity` (256) and `VideoReceiveCapacity` (2048)** on `RtpTransportOptions` and `WebRtcTransportOptions`.
 - **`RtpReceiver.RequestKeyFrame` sends one PLI**, at most every 200 ms or round trip, and no longer repeats it. A sender drops a PLI while a keyframe is queued and for 300 ms or a round trip after one left, and always serves a new FIR.
 - **Receiver reports, RTCP bandwidth and the circuit breaker.** A packet that RTX recovered no longer counts as received, so it no longer lowers the loss in receiver reports. RTCP bandwidth follows the received media rate too. The circuit breaker judges the current send rate. One loss lowers the bandwidth target once.
-- **Video senders and receivers are accepted by `RtpTransport`**; peer connections and calls still refuse video. The video retransmission store keeps packets 3 s (was 1 s).
+- **Video senders and receivers are accepted by `RtpTransport`**, peer connections carry video, and WebRTC calls do when given `WebRtcCallOptions.Video`. The video retransmission store keeps packets 3 s (was 1 s).
+- **`Call.Video` and `Call.Screen` (`CallVideo`)** are on every call. `IsSupported` is true on a WebRTC call configured for video, and false elsewhere.
+- **`HPD-RealtimeMedia` references `HPD-Video.Codecs.Vpx` and `HPD-Video.Codecs.Vpx.Native`**, so an application that installs it also ships libvpx. libvpx loads only when a call asks for video.
+- **`WebRtcCall.RenegotiateAsync` works from the first exchange**, not only once connected. `WebRtcCall.OfferAsync` throws `ArgumentException` when the options offer neither audio (`OfferAudio`) nor video.
+- **`RtpCall.SetPipeline` takes only the pipeline**; the transport is set with `SetTransport`, and a call without audio has a transport and no pipeline.
+- **`VideoSendOptions.ContentHint` is nullable**: null is the source's own default (`Detail` for `Call.Screen`).
+- **A transport sends no padding or probes until a video sender has sent media**, so a video section without frames has no packet of any kind.
+- **`CallAudio.CanReceive` and `CanSend` are `CallAudio.State`** with `ReadStatesAsync`: a direction can go off and come back. Audio endpoints are completed only when the call ends. While a direction is off, a reader waits and writes are dropped.
+- **Bandwidth and refused packets are on `CallStatistics`** (`AvailableBitrate`, `TargetBitrate`, `RefusedPackets`), no longer on `AudioStatistics`, whose `DroppedPackets` counts audio only. Both records have named properties instead of positional parameters.
+- **`Call.RestrictAudioDirections` is `SetAudioDirections`** for call kinds, and goes both ways.
+- **TypeScript client.** `track` gives `{ kind, stream }` instead of a `MediaStream`, fires when media arrives, and also reports the end. `stats()` returns `{ roundTripTime, audio, video, screen }`; `packetsLost`, `packetsReceived`, `packetsSent`, `jitter` and `codec` moved into `audio` (`lostPackets`, `receivedPackets`, `sentPackets`). `remoteAudio` holds the voice's track alone. A custom `createPeerConnection` must provide transceivers.
+- **`RtpCodecParameters` and `RtpCodecCapability` derive from the new `RtpCodec`**, and `RtpEncodingParameters.Codec` is an `RtpCodec`.
+- **A voice agent hangs up a call without audio both ways** once it connects. A direction that goes off later is waited for, as an audio bridge does.
+- **`CongestionControllerOptions.PeriodicAlrProbing` is removed.** The controller always probes, every 5 to 10 s, while its estimate is below the most the senders can use, whether or not it is application limited.
 
 ### Fixes
 
+- **Lip sync.** Sender reports no longer step with the host's wall clock, the video's report line no longer moves, and a pause in unscheduled audio is carried in its RTP timestamp.
+- **Most of a browser's congestion feedback was refused.** Chrome pads a transport-cc packet whose length is not a multiple of four and sets RTCP's padding bit, which the reader took for a malformed packet. The bandwidth estimate of a browser call stayed near its start, or was halved for want of feedback.
+- **A padded last RTCP packet was refused** by the readers of reports, names, NACK, PLI, FIR, REMB and RFC 8888 feedback. RFC 3550 allows it. `RtcpPacketReader.TryRemovePadding` is new.
+- **The first bandwidth probes wait for the first media.** They were asked for as soon as a video sender existed, and lost, because nothing could carry them.
+- **On a narrow network the browser gave the camera more than the shared screen.** The TypeScript client now ranks what it sends as the server does: the voice, then the screen, then the camera.
+- **The circuit breaker could pause the video for 13 s and more after a sudden drop of the path**, about 10 s after it, although the sender had cut its rate and lost nothing any more. The newest receiver report must now show the overload too.
+- **A video call that lost packets could keep a low rate for good.** On a path that loses 5% at random, what one disturbance took was never won back, because the rate was held between 2% and 10% loss. With congestion feedback a model of the path now tells the loss that the rate causes from the loss that is there anyway. A peer that sends only receiver reports keeps the old rule.
+- **A call whose first measurement was low, or whose path was poor for a while, stayed small.** It now probes for a higher rate while its estimate is below what its senders can use.
+- **After a sudden drop of the path the queue stayed long**, and audio was lost. The controller now sends well below the delivered rate until the queue is gone, and cuts deeper while a short queue stands.
+- **The circuit breaker could pause the video long after the path had recovered**, on a receiver report that arrived late. With congestion feedback a congestion trip now waits 2 s and has to still hold, and a cut ends after 2 s of good feedback (`RtcpCircuitBreaker.OnTransportFeedback`, `CongestionState.FeedbackLossFraction` and `FeedbackRoundTripTime`).
+- **A video call could start small and stay small.** The start probes, which find the rate a call begins at, were asked for once; when the machine was held up at that moment, or they were lost, the estimate climbed from 300 kbit/s by a few percent a second. They are repeated, once a second for five seconds, until one gives a result.
+- **Video sent to an HPD endpoint could shrink to 320×180 on a good network.** Congestion feedback, due every 50 to 100 ms, came up to two seconds apart, and a sender halves its rate after one second without it. The timer was put off by each packet that arrived, and the interval grew with the number of the peer's streams.
+- **Loss on one small stream could cut the rate of the whole call**, with peers that give no congestion feedback. Each block of a receiver report was judged alone; now a report is judged as a whole.
+- **An ICE restart over ICE-TCP could lose packets the old connection had already received**, when the restart ended before they were read.
+- **SIP calls' received audio has a `CaptureTime`** on the call's one timeline.
+- **A video that was off for a while** no longer counts the pause as a freeze.
+- **Audio lost its `CaptureTime`** when the pipeline, the call or a regrouping resampler copied it.
 - **A stream could stay silent** when its first sequence number was near 65,535 and its first packets were lost: the peer could then never decrypt it. Streams now start in the lower half.
 - **A key frame request named the RTX stream too**, which could delay the real one.
+- **`WebRtcCall.RenegotiateAsync` threw `OperationCanceledException`** when the call ended while it answered. It throws `CallException` with `InvalidState`.
 - **A call that was closed the moment it failed** could report `InvalidState` from `WaitForConnectedAsync` instead of why it failed.
+- **A process that stood still for more than half a second lost the received audio it held.** The jitter buffer took the stream for idle (`IdleTimeout`) and dropped its packets, in no counter. It now plays them, and goes idle once it is empty.
 
 ## HPD-Agent 0.9.9 - 2026-12-19
 

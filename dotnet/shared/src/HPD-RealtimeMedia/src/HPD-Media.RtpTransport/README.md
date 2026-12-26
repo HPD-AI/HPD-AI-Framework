@@ -25,15 +25,15 @@ and nothing that belongs to one codec or one signaling protocol:
 - **Congestion control** (`HPD-Media.Congestion`). With transport-wide feedback or RFC 8888 negotiated, the transport numbers
   every packet it sends, sends and reads feedback every 50 to 100 ms, and keeps a bandwidth estimate (`Bandwidth`,
   `BandwidthChanged`): a delay and loss based send-side controller with probing, a bitrate allocator that gives each sender
-  (`RtpSenderInit.Allocation`) a share, and the RFC 8083 circuit breaker, which stops the transport's RTP
+  (`RtpSenderInit.Allocation`) a share, and the RFC 8083 circuit breaker, which checks its congestion trips against that feedback and stops the transport's RTP
   (`RtpTransportAlert.CircuitBreaker`, `CircuitBreakerTrip`). `RtpTransportOptions.Congestion` sets the start, minimum, and
   maximum bitrate and when the breaker arms.
 - **The pacer.** Audio is released at once, ahead of everything else, and its bytes count against the budget.
   Retransmissions, video, and padding go through a leaky bucket at the estimate's rate, in that order, round-robin by SSRC,
   each queue bounded by bytes; `MaxQueueTime` bounds how long the queue may take to drain. A media packet dropped from a
   full queue leaves a gap in its stream's numbers, so the peer sees the loss; a replaced SSRC or a removed sender discards
-  what it has queued. Without RTX, padding and probes go on the media SSRC only between frames. A transport with audio senders
-  only sends no padding or probes.
+  what it has queued. A video sender carries padding and probes only once it has sent media, so the first probes wait for its
+  first frame; without RTX they go on the media SSRC, between frames. A transport with audio senders only sends none.
 - **Retransmission and repair.** A generic NACK (RFC 4585) is answered from a store of the plaintext packets that were sent,
   sized by time (counted from sending) and count, written and protected again on the way out, at most once per round trip each and within a budget of the target rate
   times 500 ms; with RTX negotiated the resend is an RTX packet (RFC 4588). A receiver whose codec negotiated `nack` asks for
@@ -48,8 +48,13 @@ and nothing that belongs to one codec or one signaling protocol:
   early feedback (RFC 5506) with a fall back to compound packets, RFC 3611 RRTR and DLRR on receive-only legs; BYE for every
   SSRC when the transport ends. A sender's report takes
   its RTP timestamp from the clock its owner gives it (`RtpSender.SetClock`, `IRtpSenderClock`), which the transport asks
-  outside every lock of the sender. A receiver's `Statistics.PacketsLost` counts the losses of the sources it received, and
+  outside every lock of the sender, with a timestamp of its `TimeProvider` (`RtpSender.TimeProvider`). Only the scheduler turns
+  that instant into NTP time, from one anchor taken when the transport was made, so a corrected host clock does not move the
+  reports. `RtpRtcpOptions.ReducedMinimum` lets every stream report within its first second. A receiver's `Statistics.PacketsLost` counts the losses of the sources it received, and
   keeps counting what it had when its sources go (BYE, removal, disposal).
+- **Capture times.** `RtpCaptureTimeline`, one object per call, maps what the call receives onto time since it connected, by
+  the sender's clock, from the sender reports of each stream (`RtpReceiver.TryGetRemoteSenderReport`); a reset of the sender's
+  clock is taken when two reports agree on it.
 - **SRTP keying and latching.** DTLS-SRTP keys from a peer connection, SDES keys from signaling, or none; rekeying with a
   grace period; symmetric-RTP latching and a media timeout for SIP.
 

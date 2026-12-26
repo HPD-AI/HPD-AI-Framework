@@ -9,34 +9,33 @@ namespace HPD.Media.WebRTC;
 /// A codec a peer connection can offer or accept (W3C WebRTC <c>RTCRtpCodecCapability</c>): what it is, not how a session
 /// numbers it.
 /// </summary>
-public sealed record RtpCodecCapability
+public sealed record RtpCodecCapability : RtpCodec
 {
-    /// <summary>Gets the media kind. Only <see cref="RtpMediaKind.Audio"/> is supported in this release.</summary>
+    /// <summary>Gets the media kind.</summary>
     public required RtpMediaKind Kind { get; init; }
 
-    /// <summary>Gets the MIME type, such as <c>audio/opus</c>, <c>audio/PCMU</c> or <c>audio/telephone-event</c>.</summary>
-    public required string MimeType { get; init; }
+    /// <summary>
+    /// Gets a value indicating whether this side can send the codec. A section lists what matches its direction (design V-S5 section 3.2): a
+    /// section that only sends lists what is encoded, one that sends and receives what is both encoded and decoded, an inactive one either.
+    /// True by default.
+    /// </summary>
+    public bool CanEncode { get; init; } = true;
 
-    /// <summary>Gets the RTP clock rate.</summary>
-    public required int ClockRate { get; init; }
-
-    /// <summary>Gets the channel count, or 0 when the rtpmap line carries none (mono).</summary>
-    public int Channels { get; init; }
-
-    /// <summary>Gets the codec parameters of the <c>a=fmtp</c> line (the text after the payload type), or null for none.</summary>
-    public string? SdpFmtpLine { get; init; }
+    /// <summary>Gets a value indicating whether this side can receive the codec. True by default. See <see cref="CanEncode"/>.</summary>
+    public bool CanDecode { get; init; } = true;
 
     /// <summary>
     /// Gets the RTCP feedback the codec offers and accepts (<c>a=rtcp-fb</c>). Generic NACK is the entry
     /// <see cref="RtpRtcpFeedback.Nack"/>: with it the peer can ask for lost packets of the sent stream, which are resent from
-    /// the retransmission store.
+    /// the retransmission store. A video codec with it is offered with an RTX format (RFC 4588).
     /// </summary>
     public IReadOnlyList<RtpRtcpFeedback> RtcpFeedback { get; init; } = [];
 
     /// <summary>
     /// Gets the payload type to offer the codec with, or null to let the connection pick: the codec's static assignment
-    /// (RFC 3551 section 6) when it has one, else the lowest free dynamic number from 96. A browser's numbers (Opus on 111) keep the
-    /// description close to what browsers write.
+    /// (RFC 3551 section 6) when it has one, else a free dynamic number from 96, then from 35 (RFC 5761 section 4). A browser's numbers
+    /// (Opus on 111) keep the description close to what browsers write. Once a peer agreed on a number it keeps it for the connection, and a
+    /// number the peer gave another meaning is given up (RFC 3264 section 8.3.2).
     /// </summary>
     public byte? PayloadType { get; init; }
 
@@ -51,13 +50,8 @@ public sealed record RtpCodecCapability
         EncodingName.Equals("CN", StringComparison.OrdinalIgnoreCase) ||
         EncodingName.Equals("telephone-event", StringComparison.OrdinalIgnoreCase);
 
-    /// <summary>Whether two capabilities describe the same codec: the MIME type without case, the clock rate, the channels, and the parameters.</summary>
-    internal bool SameCodec(RtpCodecCapability other) =>
-        Kind == other.Kind &&
-        string.Equals(MimeType, other.MimeType, StringComparison.OrdinalIgnoreCase) &&
-        ClockRate == other.ClockRate &&
-        EffectiveChannels == other.EffectiveChannels &&
-        string.Equals(SdpFmtpLine ?? string.Empty, other.SdpFmtpLine ?? string.Empty, StringComparison.Ordinal);
+    /// <summary>Whether two capabilities describe the same codec: the kind and the codec (<see cref="RtpCodec"/>).</summary>
+    internal bool SameCodec(RtpCodecCapability other) => Kind == other.Kind && Matches(other);
 
     internal int EffectiveChannels => Channels <= 1 ? 1 : Channels;
 
@@ -77,9 +71,9 @@ public sealed record RtpCodecCapability
             throw new ArgumentOutOfRangeException(name + ".Kind", Kind, "The media kind is not defined.");
         }
 
-        if (Kind == RtpMediaKind.Video)
+        if (!CanEncode && !CanDecode)
         {
-            throw new ArgumentException(WebRtcPeerConnectionOptions.VideoNotSupported, name + ".Kind");
+            throw new ArgumentException($"The codec {MimeType} can neither be encoded nor decoded.", name);
         }
     }
 }
@@ -90,46 +84,58 @@ public sealed record RtpCodecCapabilities
     /// <summary>Gets the audio codecs, in preference order.</summary>
     public required IReadOnlyList<RtpCodecCapability> Audio { get; init; }
 
-    /// <summary>Gets the video codecs. They must be empty: video is not supported in this release.</summary>
+    /// <summary>
+    /// Gets the video codecs, in preference order. With none, offered video sections are rejected and no video transceiver can be added.
+    /// The connection adds the RTX formats itself.
+    /// </summary>
     public IReadOnlyList<RtpCodecCapability> Video { get; init; } = [];
 
     internal void Validate()
     {
         ArgumentNullException.ThrowIfNull(Audio, "options.Codecs.Audio");
         ArgumentNullException.ThrowIfNull(Video, "options.Codecs.Video");
-        if (Video.Count != 0)
-        {
-            throw new ArgumentException(WebRtcPeerConnectionOptions.VideoNotSupported, "options.Codecs.Video");
-        }
-
         if (Audio.Count == 0)
         {
             throw new ArgumentException("At least one audio codec is required.", "options.Codecs.Audio");
         }
 
-        bool primary = false;
-        for (int i = 0; i < Audio.Count; i++)
+        ValidateList(Audio, RtpMediaKind.Audio, "options.Codecs.Audio", "An audio list holds audio codecs.");
+        if (Video.Count != 0)
         {
-            RtpCodecCapability codec = Audio[i] ?? throw new ArgumentNullException("options.Codecs.Audio");
-            codec.Validate($"options.Codecs.Audio[{i}]");
-            if (codec.Kind != RtpMediaKind.Audio)
+            ValidateList(Video, RtpMediaKind.Video, "options.Codecs.Video", "A video list holds video codecs.");
+        }
+    }
+
+    private static void ValidateList(IReadOnlyList<RtpCodecCapability> list, RtpMediaKind kind, string name, string wrongKind)
+    {
+        bool primary = false;
+        for (int i = 0; i < list.Count; i++)
+        {
+            RtpCodecCapability codec = list[i] ?? throw new ArgumentNullException(name);
+            codec.Validate($"{name}[{i}]");
+            if (codec.Kind != kind)
             {
-                throw new ArgumentException("An audio list holds audio codecs.", $"options.Codecs.Audio[{i}]");
+                throw new ArgumentException(wrongKind, $"{name}[{i}]");
+            }
+
+            if (kind == RtpMediaKind.Video && codec.EncodingName.Equals("rtx", StringComparison.OrdinalIgnoreCase))
+            {
+                throw new ArgumentException("The connection adds the RTX format of each video codec; it is not listed.", $"{name}[{i}]");
             }
 
             primary |= !codec.IsAuxiliary;
             for (int j = 0; j < i; j++)
             {
-                if (Audio[j].SameCodec(codec))
+                if (list[j].SameCodec(codec))
                 {
-                    throw new ArgumentException($"The codec {codec.MimeType} is listed twice.", $"options.Codecs.Audio[{i}]");
+                    throw new ArgumentException($"The codec {codec.MimeType} is listed twice.", $"{name}[{i}]");
                 }
             }
         }
 
         if (!primary)
         {
-            throw new ArgumentException("At least one audio codec that is not telephone-event, comfort noise, RED, FEC or RTX is required.", "options.Codecs.Audio");
+            throw new ArgumentException($"At least one {(kind == RtpMediaKind.Audio ? "audio" : "video")} codec that is not telephone-event, comfort noise, RED, FEC or RTX is required.", name);
         }
     }
 
@@ -143,6 +149,9 @@ public sealed record RtpCodecCapabilities
 /// </summary>
 public sealed record RtpHeaderExtensionCapability
 {
+    // Declared before Standard: static initialisers run in the order they are written.
+    private static readonly RtpMediaKind[] BothKinds = [RtpMediaKind.Audio, RtpMediaKind.Video];
+
     /// <summary>Gets the extension's URI.</summary>
     public required string Uri { get; init; }
 
@@ -160,20 +169,24 @@ public sealed record RtpHeaderExtensionCapability
 
     /// <summary>
     /// Gets the extensions every connection offers unless <see cref="WebRtcPeerConnectionOptions.HeaderExtensions"/> says
-    /// otherwise, for audio, both ways: the audio level of RFC 6464 (<see cref="RtpHeaderExtension.AudioLevelUri"/>), the media identifier of
+    /// otherwise, both ways: the audio level of RFC 6464 (<see cref="RtpHeaderExtension.AudioLevelUri"/>, audio), the media identifier of
     /// RFC 9143 section 15 (<see cref="RtpHeaderExtension.MidUri"/>) and the transport-wide sequence number of
     /// draft-holmer-rmcat-transport-wide-cc-extensions-01 (<see cref="RtpHeaderExtension.TransportSequenceNumberUri"/>), which transport-wide
-    /// congestion control feedback is built from. It also answers, without ever offering them, <c>transport-wide-cc-02</c>
+    /// congestion control feedback is built from, both for audio and video, and for video the playout delay
+    /// (<see cref="RtpHeaderExtension.PlayoutDelayUri"/>) and the video orientation (<see cref="RtpHeaderExtension.VideoOrientationUri"/>,
+    /// which RFC 7742 section 4 requires). It also answers, without ever offering them, <c>transport-wide-cc-02</c>
     /// (<see cref="RtpHeaderExtension.TransportSequenceNumberV2Uri"/>, when offered alone: draft-01 wins when a peer offers both) and the absolute
     /// send time (<see cref="RtpHeaderExtension.AbsoluteSendTimeUri"/>).
     /// </summary>
     public static IReadOnlyList<RtpHeaderExtensionCapability> Standard { get; } =
     [
         new RtpHeaderExtensionCapability { Uri = RtpHeaderExtension.AudioLevelUri },
-        new RtpHeaderExtensionCapability { Uri = RtpHeaderExtension.MidUri },
-        new RtpHeaderExtensionCapability { Uri = RtpHeaderExtension.TransportSequenceNumberUri },
-        new RtpHeaderExtensionCapability { Uri = RtpHeaderExtension.TransportSequenceNumberV2Uri, AnswerOnly = true },
-        new RtpHeaderExtensionCapability { Uri = RtpHeaderExtension.AbsoluteSendTimeUri, AnswerOnly = true }
+        new RtpHeaderExtensionCapability { Uri = RtpHeaderExtension.MidUri, Kinds = BothKinds },
+        new RtpHeaderExtensionCapability { Uri = RtpHeaderExtension.TransportSequenceNumberUri, Kinds = BothKinds },
+        new RtpHeaderExtensionCapability { Uri = RtpHeaderExtension.PlayoutDelayUri, Kinds = [RtpMediaKind.Video] },
+        new RtpHeaderExtensionCapability { Uri = RtpHeaderExtension.VideoOrientationUri, Kinds = [RtpMediaKind.Video] },
+        new RtpHeaderExtensionCapability { Uri = RtpHeaderExtension.TransportSequenceNumberV2Uri, Kinds = BothKinds, AnswerOnly = true },
+        new RtpHeaderExtensionCapability { Uri = RtpHeaderExtension.AbsoluteSendTimeUri, Kinds = BothKinds, AnswerOnly = true }
     ];
 
     internal bool OffersFor(RtpMediaKind kind)
@@ -204,87 +217,414 @@ public sealed record RtpHeaderExtensionCapability
             {
                 throw new ArgumentOutOfRangeException(name + ".Kinds", kind, "The media kind is not defined.");
             }
-
-            if (kind == RtpMediaKind.Video)
-            {
-                throw new ArgumentException(WebRtcPeerConnectionOptions.VideoNotSupported, name + ".Kinds");
-            }
         }
     }
 }
 
 /// <summary>
-/// Gives every codec of the connection's capabilities one payload type for the life of the connection, so a transceiver that offers
-/// a subset or another order (<see cref="WebRtcTransceiver.SetCodecPreferences"/>) uses the same numbers as every other: a number
-/// may be used in more than one bundled section only with an identical codec configuration (RFC 9143 section 9.1.1). A codec takes
-/// the number it asks for, else its static assignment (RFC 3551 section 6), else the lowest free dynamic one from 96.
+/// The payload types of one connection. Every codec of the capabilities has one number at a time, so a transceiver that offers a subset
+/// or another order (<see cref="WebRtcTransceiver.SetCodecPreferences"/>) uses the same numbers as every other: a number may be used in
+/// more than one bundled section only with an identical codec configuration (RFC 9143 section 9.1.1). A codec takes the number it asks
+/// for, else its static assignment (RFC 3551 section 6), else a free dynamic one from 96, then from 35 (RFC 5761 section 4); a video codec
+/// with NACK takes the next one for its RTX format (RFC 4588).
+/// <para>
+/// A number never changes its meaning in a session (RFC 3264 section 8.3.2): the numbers the applied descriptions agreed or the peer
+/// used stay what they were (<see cref="Learn"/>), and a codec whose number the peer used for something else moves to a free one.
+/// </para>
+/// Members that read or change the numbers are called under the connection's state lock.
 /// </summary>
 internal sealed class WebRtcCodecTable
 {
     private const byte FirstDynamic = 96;
     private const byte LastDynamic = 127;
+    private const byte FirstLowerDynamic = 35;
+    private const byte LastLowerDynamic = 63;
+    private const int Foreign = -1;
 
     private readonly RtpCodecCapability[] codecs;
-    private readonly SdpMediaFormat[] formats;
-    private readonly byte[] rtxPayloadTypes;
+    private readonly WebRtcFeedbackMechanism mechanism;
+    private readonly SdpFormatRules rules;
 
-    public WebRtcCodecTable(IReadOnlyList<RtpCodecCapability> universe, WebRtcFeedbackMechanism mechanism)
+    // A slot is a codec's own number (2i) or its RTX format's (2i + 1). The preferred numbers are fixed when the table is built.
+    private readonly byte?[] preferred;
+
+    // The numbers the session settled, the meaning of every number it has used (a slot, or Foreign), and the slots only this side's own
+    // offer has named, which a peer's use of the number overrides.
+    private readonly byte?[] pinned;
+    private readonly Dictionary<byte, int> meanings = [];
+    private readonly HashSet<int> tentative = [];
+
+    public WebRtcCodecTable(IReadOnlyList<RtpCodecCapability> universe, WebRtcFeedbackMechanism mechanism, SdpFormatRules rules)
     {
         codecs = [.. universe];
+        this.mechanism = mechanism;
+        this.rules = rules;
+        preferred = new byte?[codecs.Length * 2];
+        pinned = new byte?[codecs.Length * 2];
         var used = new HashSet<byte>();
-        var assigned = new byte?[codecs.Length];
         for (int i = 0; i < codecs.Length; i++)
         {
             if ((codecs[i].PayloadType ?? StaticPayloadType(codecs[i])) is { } wanted && used.Add(wanted))
             {
-                assigned[i] = wanted;
+                preferred[Slot(i)] = wanted;
             }
         }
 
-        byte next = FirstDynamic;
-        formats = new SdpMediaFormat[codecs.Length];
         for (int i = 0; i < codecs.Length; i++)
         {
-            byte payloadType;
-            if (assigned[i] is { } known)
+            if (preferred[Slot(i)] is null && codecs[i].Kind == RtpMediaKind.Audio)
             {
-                payloadType = known;
+                preferred[Slot(i)] = TakeFirstFree(used) ?? throw TooMany();
             }
-            else
-            {
-                while (next <= LastDynamic && used.Contains(next))
-                {
-                    next++;
-                }
-
-                if (next > LastDynamic)
-                {
-                    throw new ArgumentException("The codecs need more payload types than the dynamic range holds.", "options.Codecs.Audio");
-                }
-
-                payloadType = next;
-                used.Add(next);
-            }
-
-            formats[i] = ToFormat(codecs[i], payloadType, mechanism);
         }
 
-        // The payload types an answer gives an offered RTX format of each codec: free numbers, from the top of the dynamic range down. They are never
-        // offered, and the answer uses the offer's own numbers.
-        var rtx = new List<byte>();
-        for (byte candidate = LastDynamic; candidate >= FirstDynamic && rtx.Count < codecs.Length; candidate--)
+        for (int i = 0; i < codecs.Length; i++)
         {
-            if (!used.Contains(candidate))
+            if (codecs[i].Kind != RtpMediaKind.Video)
             {
-                rtx.Add(candidate);
+                continue;
+            }
+
+            byte number = preferred[Slot(i)] ?? TakePair(used) ?? TakeFirstFree(used) ?? throw TooMany();
+            preferred[Slot(i)] = number;
+            used.Add(number);
+            if (HasRtx(i))
+            {
+                byte next = (byte)(number + 1);
+                preferred[RtxSlot(i)] = IsDynamic(next) && used.Add(next) ? next : TakeFirstFree(used);
             }
         }
 
-        rtxPayloadTypes = [.. rtx];
+        // The payload types an answer's local RTX format of an audio codec has: free numbers, from the top of the dynamic range down. They are
+        // never offered, and the answer uses the offer's own numbers.
+        for (int i = 0; i < codecs.Length; i++)
+        {
+            if (codecs[i].Kind == RtpMediaKind.Audio && !codecs[i].IsAuxiliary)
+            {
+                preferred[RtxSlot(i)] = TakeLastFree(used);
+            }
+        }
     }
 
-    /// <summary>Gets the capabilities the table was made from, in order.</summary>
-    public IReadOnlyList<RtpCodecCapability> Codecs => codecs;
+    /// <summary>
+    /// The formats a description offers for a selection of the table's codecs, in the selection's order, with the connection's payload types;
+    /// each video codec with NACK is followed by its RTX format. A codec the peer left no number for is left out.
+    /// </summary>
+    public SdpMediaFormat[] OfferFormats(IReadOnlyList<RtpCodecCapability> selection)
+    {
+        byte?[] numbers = Numbers();
+        var formats = new List<SdpMediaFormat>(selection.Count * 2);
+        foreach (RtpCodecCapability codec in selection)
+        {
+            int i = IndexOf(codec);
+            if (numbers[Slot(i)] is not { } number)
+            {
+                continue;
+            }
+
+            SdpMediaFormat format = ToFormat(codecs[i], number, mechanism);
+            formats.Add(format);
+            if (codecs[i].Kind == RtpMediaKind.Video && HasRtx(i) && numbers[RtxSlot(i)] is { } rtx)
+            {
+                formats.Add(Rtx(format, rtx));
+            }
+        }
+
+        return [.. formats];
+    }
+
+    /// <summary>
+    /// Formats a selection of the table's codecs as an answer may accept them: the formats an offer lists, the other congestion feedback
+    /// mechanism on a codec that has one (a peer that offers only that one is answered with it), and for each primary codec an <c>rtx</c>
+    /// format (RFC 4588) that answers an offered RTX for it.
+    /// </summary>
+    public SdpMediaFormat[] AnswerFormats(IReadOnlyList<RtpCodecCapability> selection)
+    {
+        byte?[] numbers = Numbers();
+        var answer = new List<SdpMediaFormat>(selection.Count * 2);
+        foreach (RtpCodecCapability codec in selection)
+        {
+            int i = IndexOf(codec);
+            if (numbers[Slot(i)] is not { } number)
+            {
+                continue;
+            }
+
+            SdpMediaFormat format = ToFormat(codecs[i], number, mechanism);
+            if (!codecs[i].IsAuxiliary)
+            {
+                format = format with { RtcpFeedback = WithOtherMechanism(format) };
+            }
+
+            answer.Add(format);
+            if (!codecs[i].IsAuxiliary && (codecs[i].Kind == RtpMediaKind.Audio || HasRtx(i)) && numbers[RtxSlot(i)] is { } rtx)
+            {
+                answer.Add(Rtx(format, rtx));
+            }
+        }
+
+        return [.. answer];
+    }
+
+    /// <summary>Formats every codec of a kind, for the rejected section of a stopped transceiver.</summary>
+    public SdpMediaFormat[] All(RtpMediaKind kind) => OfferFormats([.. codecs.Where(codec => codec.Kind == kind)]);
+
+    /// <summary>
+    /// Whether a format of a description names a codec of <paramref name="selection"/> that this side only decodes, so it is never what is
+    /// sent (design V-S5 section 3.2).
+    /// </summary>
+    public bool IsDecodeOnly(in SdpMediaFormat format, IReadOnlyList<RtpCodecCapability> selection)
+    {
+        bool matched = false;
+        foreach (RtpCodecCapability codec in selection)
+        {
+            if (Denotes(format, codec))
+            {
+                if (codec.CanEncode)
+                {
+                    return false;
+                }
+
+                matched = true;
+            }
+        }
+
+        return matched;
+    }
+
+    /// <summary>
+    /// Records the numbers of one section of an applied exchange. Call it for the answer first (what was agreed), then for the other
+    /// description; <paramref name="own"/> marks this side's own offer, whose numbers for codecs the peer did not take only hold until the peer
+    /// uses them otherwise.
+    /// </summary>
+    public void Learn(in SdpMediaSection section, bool own)
+    {
+        RtpMediaKind kind = section.Kind == SdpMediaKind.Video ? RtpMediaKind.Video : RtpMediaKind.Audio;
+        byte?[] numbers = Numbers();
+        var primaries = new Dictionary<byte, int>();
+        foreach (byte payloadType in section.PayloadTypes.Span)
+        {
+            if (TryRead(section, payloadType, out SdpMediaFormat format) && !IsRtx(format))
+            {
+                int codec = FindCodec(format, kind, numbers);
+                if (codec >= 0)
+                {
+                    primaries[payloadType] = codec;
+                }
+
+                Claim(codec >= 0 ? Slot(codec) : Foreign, payloadType, own);
+            }
+        }
+
+        foreach (byte payloadType in section.PayloadTypes.Span)
+        {
+            if (TryRead(section, payloadType, out SdpMediaFormat format) && IsRtx(format))
+            {
+                int slot = SdpFormatText.TryGetApt(format.Fmtp, out byte apt) && primaries.TryGetValue(apt, out int codec) ? RtxSlot(codec) : Foreign;
+                Claim(slot, payloadType, own);
+            }
+        }
+    }
+
+    private void Claim(int slot, byte payloadType, bool own)
+    {
+        if (meanings.TryGetValue(payloadType, out int current))
+        {
+            if (current == slot)
+            {
+                if (!own)
+                {
+                    tentative.Remove(slot);
+                }
+
+                return;
+            }
+
+            // Only this side's own offer named it so far: the peer's use of the number wins.
+            if (own || !tentative.Remove(current))
+            {
+                return;
+            }
+
+            pinned[current] = null;
+            meanings.Remove(payloadType);
+        }
+
+        if (slot != Foreign && pinned[slot] is { } held)
+        {
+            if (own || !tentative.Remove(slot))
+            {
+                meanings[payloadType] = Foreign;
+                return;
+            }
+
+            meanings.Remove(held);
+            pinned[slot] = null;
+        }
+
+        meanings[payloadType] = slot;
+        if (slot != Foreign)
+        {
+            pinned[slot] = payloadType;
+            if (own)
+            {
+                tentative.Add(slot);
+            }
+        }
+    }
+
+    // Each slot's number now: what the session settled, else the preferred one while the session has not used it, else a free one.
+    private byte?[] Numbers()
+    {
+        var numbers = (byte?[])pinned.Clone();
+        var used = new HashSet<byte>(meanings.Keys);
+        for (int slot = 0; slot < numbers.Length; slot++)
+        {
+            if (numbers[slot] is null && preferred[slot] is { } wanted && used.Add(wanted))
+            {
+                numbers[slot] = wanted;
+            }
+        }
+
+        for (int slot = 0; slot < numbers.Length; slot++)
+        {
+            if (numbers[slot] is null && preferred[slot] is not null)
+            {
+                numbers[slot] = TakeFirstFree(used);
+            }
+        }
+
+        return numbers;
+    }
+
+    private bool TryRead(in SdpMediaSection section, byte payloadType, out SdpMediaFormat format)
+    {
+        format = default;
+        if (!SdpMediaNegotiator.TryResolveRtpMap(section.RtpMaps.Span, payloadType, rules, out SdpRtpMap map))
+        {
+            return false;
+        }
+
+        string? fmtp = null;
+        foreach (SdpFmtp candidate in section.Fmtps.Span)
+        {
+            if (candidate.PayloadType == payloadType)
+            {
+                fmtp = candidate.Parameters;
+                break;
+            }
+        }
+
+        format = new SdpMediaFormat { RtpMap = map, Fmtp = fmtp };
+        return true;
+    }
+
+    // The codec a format of a description denotes. Several can (two levels of one H.264 profile): the one that has the number now, else the
+    // first the session has not numbered yet, else the first.
+    private int FindCodec(in SdpMediaFormat format, RtpMediaKind kind, byte?[] numbers)
+    {
+        for (int i = 0; i < codecs.Length; i++)
+        {
+            if (codecs[i].Kind == kind && numbers[Slot(i)] == format.PayloadType && Denotes(format, codecs[i]))
+            {
+                return i;
+            }
+        }
+
+        int first = -1;
+        for (int i = 0; i < codecs.Length; i++)
+        {
+            if (codecs[i].Kind != kind || !Denotes(format, codecs[i]))
+            {
+                continue;
+            }
+
+            if (pinned[Slot(i)] is not { } number || number == format.PayloadType || tentative.Contains(Slot(i)))
+            {
+                return i;
+            }
+
+            first = first < 0 ? i : first;
+        }
+
+        return first;
+    }
+
+    private bool Denotes(in SdpMediaFormat format, RtpCodecCapability codec) =>
+        format.RtpMap.EncodingName.Equals(codec.EncodingName, StringComparison.OrdinalIgnoreCase) &&
+        rules.Find(codec.EncodingName).TryMatch(format, ToFormat(codec, format.PayloadType, mechanism));
+
+    private bool HasRtx(int codec) => !codecs[codec].IsAuxiliary && codecs[codec].RtcpFeedback.Contains(RtpRtcpFeedback.Nack);
+
+    private static bool IsRtx(in SdpMediaFormat format) => format.RtpMap.EncodingName.Equals("rtx", StringComparison.OrdinalIgnoreCase);
+
+    private static SdpMediaFormat Rtx(in SdpMediaFormat primary, byte payloadType) => new()
+    {
+        RtpMap = new SdpRtpMap { PayloadType = payloadType, EncodingName = "rtx", ClockRate = primary.RtpMap.ClockRate, ChannelCount = primary.RtpMap.ChannelCount },
+        Fmtp = string.Create(System.Globalization.CultureInfo.InvariantCulture, $"apt={primary.PayloadType}")
+    };
+
+    private static int Slot(int codec) => codec * 2;
+
+    private static int RtxSlot(int codec) => (codec * 2) + 1;
+
+    private static bool IsDynamic(byte number) => number is (>= FirstDynamic and <= LastDynamic) or (>= FirstLowerDynamic and <= LastLowerDynamic);
+
+    private static IEnumerable<byte> Dynamic()
+    {
+        for (byte number = FirstDynamic; number <= LastDynamic; number++)
+        {
+            yield return number;
+        }
+
+        for (byte number = FirstLowerDynamic; number <= LastLowerDynamic; number++)
+        {
+            yield return number;
+        }
+    }
+
+    private static byte? TakeFirstFree(HashSet<byte> used)
+    {
+        foreach (byte number in Dynamic())
+        {
+            if (used.Add(number))
+            {
+                return number;
+            }
+        }
+
+        return null;
+    }
+
+    private static byte? TakeLastFree(HashSet<byte> used)
+    {
+        foreach (byte number in Dynamic().Reverse())
+        {
+            if (used.Add(number))
+            {
+                return number;
+            }
+        }
+
+        return null;
+    }
+
+    // The first free number whose successor is free too; it takes the first only, the caller takes the second for RTX.
+    private static byte? TakePair(HashSet<byte> used)
+    {
+        foreach (byte number in Dynamic())
+        {
+            if (!used.Contains(number) && IsDynamic((byte)(number + 1)) && !used.Contains((byte)(number + 1)))
+            {
+                used.Add(number);
+                return number;
+            }
+        }
+
+        return null;
+    }
+
+    private static ArgumentException TooMany() => new("The codecs need more payload types than the dynamic ranges hold.", "options.Codecs");
 
     /// <summary>Finds the capability of the table that describes <paramref name="codec"/>, or null.</summary>
     public RtpCodecCapability? Find(RtpCodecCapability codec)
@@ -299,55 +639,6 @@ internal sealed class WebRtcCodecTable
 
         return null;
     }
-
-    /// <summary>Formats a selection of the table's codecs in the selection's order, with the connection's payload types.</summary>
-    public SdpMediaFormat[] Formats(IReadOnlyList<RtpCodecCapability> selection)
-    {
-        var selected = new SdpMediaFormat[selection.Count];
-        for (int i = 0; i < selected.Length; i++)
-        {
-            selected[i] = formats[IndexOf(selection[i])];
-        }
-
-        return selected;
-    }
-
-    /// <summary>
-    /// Formats a selection of the table's codecs as an answer may accept them: the formats an offer lists (<see cref="Formats"/>), the other
-    /// congestion feedback mechanism on a codec that has one (a peer that offers only that one is answered with it), and for each primary codec
-    /// an <c>rtx</c> format (RFC 4588) that answers an offered RTX for it. Nothing here is offered.
-    /// </summary>
-    public SdpMediaFormat[] AnswerFormats(IReadOnlyList<RtpCodecCapability> selection)
-    {
-        SdpMediaFormat[] offered = Formats(selection);
-        var answer = new List<SdpMediaFormat>(offered.Length * 2);
-        int rtxNext = 0;
-        for (int i = 0; i < offered.Length; i++)
-        {
-            RtpCodecCapability codec = selection[i];
-            SdpMediaFormat format = offered[i];
-            if (!codec.IsAuxiliary)
-            {
-                format = format with { RtcpFeedback = WithOtherMechanism(format) };
-            }
-
-            answer.Add(format);
-            if (!codec.IsAuxiliary && rtxNext < rtxPayloadTypes.Length)
-            {
-                byte rtx = rtxPayloadTypes[rtxNext++];
-                answer.Add(new SdpMediaFormat
-                {
-                    RtpMap = new SdpRtpMap { PayloadType = rtx, EncodingName = "rtx", ClockRate = format.RtpMap.ClockRate, ChannelCount = format.RtpMap.ChannelCount },
-                    Fmtp = string.Create(System.Globalization.CultureInfo.InvariantCulture, $"apt={format.PayloadType}")
-                });
-            }
-        }
-
-        return [.. answer];
-    }
-
-    /// <summary>Formats every codec of the table.</summary>
-    public SdpMediaFormat[] All() => [.. formats];
 
     private static SdpRtcpFeedback[] WithOtherMechanism(in SdpMediaFormat format)
     {

@@ -23,15 +23,22 @@ internal sealed class ProbeController
     private const double BitrateDropThreshold = 0.66;
     private const long BitrateDropTimeout = 5_000_000;
     private const double ProbeFractionAfterDrop = 0.85;
-    private const long AlrEndedTimeout = 3_000_000;
-    private const long MinTimeBetweenAlrProbes = 5_000_000;
+    private const long MinTimeBetweenRecoveryProbes = 5_000_000;
     private const double ProbeUncertainty = 0.05;
     private const double FirstExponentialProbeScale = 3.0;
     private const double SecondExponentialProbeScale = 6.0;
     private const double FurtherExponentialProbeScale = 2.0;
+
+    // How long the start probes are asked for again while none has given a result: repeated_initial_probing_time_period.
+    private const long RepeatedInitialProbingPeriod = 5_000_000;
     private const double FurtherProbeThreshold = 0.7;
-    private const long AlrProbingInterval = 5_000_000;
-    private const double AlrProbeScale = 2.0;
+
+    // The periodic probe (design section 4.4): every 5 s at twice the estimate. One that did not raise the estimate 1.5 times doubles
+    // the wait, up to 10 s: longer waits took 15 s to recover and saved nothing.
+    private const long PeriodicProbeInterval = 5_000_000;
+    private const long MaxPeriodicProbeInterval = 10_000_000;
+    private const double PeriodicProbeScale = 2.0;
+    private const double PeriodicProbeSuccess = 1.5;
     private const double FirstAllocationProbeScale = 1.0;
     private const double SecondAllocationProbeScale = 2.0;
     private const double AllocationProbeLimitByCurrentScale = 2.0;
@@ -42,9 +49,13 @@ internal sealed class ProbeController
     /// <summary>The most clusters pending at once (design section 4.4).</summary>
     public const int MaxPending = CongestionController.MaxPendingProbeClusters;
 
-    private readonly bool periodicAlrProbing;
     private readonly PendingCluster[] pending = new PendingCluster[MaxPending];
     private State state = State.Init;
+    private long periodicInterval = PeriodicProbeInterval;
+
+    // The estimate at the last periodic probe, or zero.
+    private long estimateAtPeriodicProbe;
+    private long timeLastDelayLimited;
     private BandwidthLimitedCause limitedCause = BandwidthLimitedCause.DelayBased;
     private long estimatedBitrate;
     private long startBitrate;
@@ -52,12 +63,12 @@ internal sealed class ProbeController
     private long maxTotalAllocatedBitrate;
     private double minBitrateToProbeFurther = double.PositiveInfinity;
     private long timeLastProbingInitiated;
-    private long alrStartTime = -1;
-    private long alrEndTime = -1;
+    private long repeatStartProbesUntil = -1;
     private long timeOfLastLargeDrop;
     private long bitrateBeforeLastLargeDrop;
     private long lastBweDropProbingTime;
     private int nextClusterId = 1;
+    private bool canProbe = true;
 
     private enum State : byte
     {
@@ -74,27 +85,35 @@ internal sealed class ProbeController
         public long IssuedMicroseconds;
     }
 
-    public ProbeController(bool periodicAlrProbing)
-    {
-        this.periodicAlrProbing = periodicAlrProbing;
-    }
-
     public bool WaitingForResult => state == State.WaitingForProbingResult;
 
     public long ClustersIssued { get; private set; }
 
+    /// <summary>
+    /// Says whether anything can carry a probe now. The first probes wait for it (libwebrtc's <c>BitrateProber</c> holds them
+    /// until the first packet of media large enough); a later one that finds nothing to carry it is not asked for.
+    /// </summary>
+    public int SetCanProbe(bool value, long atTime, Span<ProbeClusterConfig> output)
+    {
+        bool began = value && !canProbe;
+        canProbe = value;
+        return began && state == State.Init ? OnMaxTotalAllocatedBitrate(maxTotalAllocatedBitrate, atTime, output) : 0;
+    }
+
     public void Reset(long atTime)
     {
         limitedCause = BandwidthLimitedCause.DelayBased;
+        timeLastDelayLimited = atTime;
+        periodicInterval = PeriodicProbeInterval;
+        estimateAtPeriodicProbe = 0;
         state = State.Init;
         minBitrateToProbeFurther = double.PositiveInfinity;
         timeLastProbingInitiated = atTime;
+        repeatStartProbesUntil = -1;
         estimatedBitrate = 0;
         startBitrate = 0;
         maxBitrate = DefaultMaxProbingBitrate;
         maxTotalAllocatedBitrate = 0;
-        alrStartTime = -1;
-        alrEndTime = -1;
         lastBweDropProbingTime = atTime;
         timeOfLastLargeDrop = atTime;
         bitrateBeforeLastLargeDrop = 0;
@@ -119,10 +138,6 @@ internal sealed class ProbeController
         return false;
     }
 
-    public void SetAlrStartTime(long startMicroseconds) => alrStartTime = startMicroseconds;
-
-    public void SetAlrEndedTime(long endMicroseconds) => alrEndTime = endMicroseconds;
-
     public void SetBitrates(long startBitrateValue, long maxBitrateValue)
     {
         if (startBitrateValue > 0)
@@ -143,7 +158,7 @@ internal sealed class ProbeController
         if (state == State.Init)
         {
             maxTotalAllocatedBitrate = maxAllocated;
-            if (startBitrate > 0 && maxAllocated > startBitrate)
+            if (canProbe && startBitrate > 0 && maxAllocated > startBitrate)
             {
                 return InitiateExponentialProbing(atTime, output);
             }
@@ -194,6 +209,11 @@ internal sealed class ProbeController
     public int SetEstimatedBitrate(long bitrate, BandwidthLimitedCause cause, long atTime, Span<ProbeClusterConfig> output)
     {
         limitedCause = cause;
+        if (cause == BandwidthLimitedCause.DelayIncreased)
+        {
+            timeLastDelayLimited = atTime;
+        }
+
         if (bitrate < BitrateDropThreshold * estimatedBitrate)
         {
             timeOfLastLargeDrop = atTime;
@@ -201,6 +221,13 @@ internal sealed class ProbeController
         }
 
         estimatedBitrate = bitrate;
+        // The path got worse since the last periodic probe: what it found no longer holds.
+        if (bitrate < BitrateDropThreshold * estimateAtPeriodicProbe)
+        {
+            periodicInterval = PeriodicProbeInterval;
+            estimateAtPeriodicProbe = 0;
+        }
+
         if (state == State.WaitingForProbingResult && bitrate > minBitrateToProbeFurther)
         {
             Span<long> rates = stackalloc long[1];
@@ -212,20 +239,18 @@ internal sealed class ProbeController
     }
 
     /// <summary>
-    /// The detector recovered from underuse: probe at 0.85 of the rate before a recent large drop, only in the application-limited
-    /// region or within 3 s of leaving it, and at least 5 s after the last such probe (probe_controller.cc:380-422).
+    /// The detector recovered from overuse (its underuse ended): probe at 0.85 of the rate before a large drop of the last 5 s, at least
+    /// 5 s after the last such probe (probe_controller.cc:380-422; libwebrtc only in or near the application-limited region, HPD always).
     /// </summary>
     public int RequestProbe(long atTime, Span<ProbeClusterConfig> output)
     {
-        bool inAlr = alrStartTime >= 0;
-        bool alrEndedRecently = alrEndTime >= 0 && atTime - alrEndTime < AlrEndedTimeout;
-        if ((inAlr || alrEndedRecently) && state == State.ProbingComplete)
+        if (state == State.ProbingComplete)
         {
             long suggested = (long)(ProbeFractionAfterDrop * bitrateBeforeLastLargeDrop);
             double minExpected = (1 - ProbeUncertainty) * suggested;
             long sinceDrop = atTime - timeOfLastLargeDrop;
             long sinceProbe = atTime - lastBweDropProbingTime;
-            if (minExpected > estimatedBitrate && sinceDrop < BitrateDropTimeout && sinceProbe > MinTimeBetweenAlrProbes)
+            if (minExpected > estimatedBitrate && sinceDrop < BitrateDropTimeout && sinceProbe > MinTimeBetweenRecoveryProbes)
             {
                 lastBweDropProbingTime = atTime;
                 Span<long> rates = stackalloc long[1];
@@ -237,7 +262,12 @@ internal sealed class ProbeController
         return 0;
     }
 
-    /// <summary>Time-driven part: results time out after 1 s; the optional periodic ALR probe.</summary>
+    /// <summary>A cluster gave a result, whatever its rate: the start probes need no repeating.</summary>
+    public void OnProbeResult() => repeatStartProbesUntil = -1;
+
+    /// <summary>
+    /// Time-driven part: results time out after 1 s; start probes without any result are repeated; the periodic probe.
+    /// </summary>
     public int Process(long atTime, bool feedbackSeen, Span<ProbeClusterConfig> output)
     {
         if (atTime - timeLastProbingInitiated > MaxWaitingTimeForProbingResult && state == State.WaitingForProbingResult)
@@ -250,14 +280,40 @@ internal sealed class ProbeController
             return 0;
         }
 
-        // Periodic ALR probing is opt-in (probe_controller.cc:171,441) and, like libwebrtc, waits for the first feedback
-        // (goog_cc_network_control.cc:229-232).
-        if (periodicAlrProbing && feedbackSeen && alrStartTime >= 0 &&
-            atTime >= Math.Max(alrStartTime, timeLastProbingInitiated) + AlrProbingInterval)
+        // The start probes came to nothing: the pacer was held up and discarded them, or they or their feedback were lost. Without
+        // another the estimate climbs from the start rate by some percent a second, however fast the path is. libwebrtc repeats
+        // them until media is allocated (probe_controller.cc, TimeForNextRepeatedInitialProbe); HPD's first ones wait for media, so
+        // here they are repeated until one gives a result. Only transport-wide feedback can give one: without it a repeat is just load.
+        if (feedbackSeen && atTime < repeatStartProbesUntil && estimatedBitrate < maxTotalAllocatedBitrate &&
+            atTime >= timeLastProbingInitiated + MaxWaitingTimeForProbingResult)
+        {
+            Span<long> repeated = stackalloc long[1];
+            repeated[0] = (long)(FirstExponentialProbeScale * estimatedBitrate);
+            return InitiateProbing(atTime, repeated, true, output);
+        }
+
+        // The periodic probe (design section 4.4): the delay-based estimate climbs by some percent a second, and only while it is used.
+        // It waits after a delay-limited state too, because the limit was just found.
+        if (feedbackSeen && estimatedBitrate < maxTotalAllocatedBitrate && atTime >= Math.Max(timeLastProbingInitiated, timeLastDelayLimited) + periodicInterval)
         {
             Span<long> rates = stackalloc long[1];
-            rates[0] = (long)(estimatedBitrate * AlrProbeScale);
-            return InitiateProbing(atTime, rates, true, output);
+            rates[0] = (long)(estimatedBitrate * PeriodicProbeScale);
+            int count = InitiateProbing(atTime, rates, true, output);
+            if (count > 0)
+            {
+                if (estimateAtPeriodicProbe > 0 && estimatedBitrate < PeriodicProbeSuccess * estimateAtPeriodicProbe)
+                {
+                    periodicInterval = Math.Min(periodicInterval * 2, MaxPeriodicProbeInterval);
+                }
+                else
+                {
+                    periodicInterval = PeriodicProbeInterval;
+                }
+
+                estimateAtPeriodicProbe = estimatedBitrate;
+            }
+
+            return count;
         }
 
         return 0;
@@ -268,6 +324,7 @@ internal sealed class ProbeController
         Span<long> rates = stackalloc long[2];
         rates[0] = (long)(FirstExponentialProbeScale * startBitrate);
         rates[1] = (long)(SecondExponentialProbeScale * startBitrate);
+        repeatStartProbesUntil = atTime + RepeatedInitialProbingPeriod;
         return InitiateProbing(atTime, rates, true, output);
     }
 
@@ -289,7 +346,7 @@ internal sealed class ProbeController
         }
 
         // probe_controller.cc:567-585: no probe while the limit is loss, a recent delay increase or an RTT back-off.
-        if (limitedCause != BandwidthLimitedCause.DelayBased)
+        if (!canProbe || limitedCause != BandwidthLimitedCause.DelayBased)
         {
             return 0;
         }

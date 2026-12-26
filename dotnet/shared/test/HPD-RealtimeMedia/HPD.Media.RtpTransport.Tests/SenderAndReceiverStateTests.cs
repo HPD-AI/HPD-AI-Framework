@@ -201,7 +201,7 @@ public sealed class SenderAndReceiverStateTests
 
     private sealed class FixedClock(uint timestamp) : IRtpSenderClock
     {
-        public bool TryGetRtpTimestamp(DateTimeOffset at, out uint rtpTimestamp)
+        public bool TryGetRtpTimestamp(long at, out uint rtpTimestamp)
         {
             rtpTimestamp = timestamp;
             return true;
@@ -217,7 +217,7 @@ public sealed class SenderAndReceiverStateTests
 
         public bool SendCompleted => sendCompleted;
 
-        public bool TryGetRtpTimestamp(DateTimeOffset at, out uint rtpTimestamp)
+        public bool TryGetRtpTimestamp(long at, out uint rtpTimestamp)
         {
             if (!asked)
             {

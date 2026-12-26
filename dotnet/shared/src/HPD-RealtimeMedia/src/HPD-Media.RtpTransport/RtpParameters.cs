@@ -26,12 +26,12 @@ public readonly record struct RtpRtcpFeedback(string Type, string? Parameter = n
     public static RtpRtcpFeedback CongestionControlFeedback { get; } = new("ack", "ccfb");
 }
 
-/// <summary>The parameters of one negotiated codec, after W3C WebRTC <c>RTCRtpCodecParameters</c>.</summary>
-public sealed record RtpCodecParameters
+/// <summary>
+/// What a codec is, without a number for it (W3C WebRTC <c>RTCRtpCodec</c>): a codec can be chosen before any session has given it a
+/// payload type.
+/// </summary>
+public record RtpCodec
 {
-    /// <summary>Gets the RTP payload type (0-127).</summary>
-    public required byte PayloadType { get; init; }
-
     /// <summary>Gets the MIME type, such as <c>audio/opus</c>, <c>audio/PCMU</c>, or <c>audio/telephone-event</c>.</summary>
     public required string MimeType { get; init; }
 
@@ -41,8 +41,27 @@ public sealed record RtpCodecParameters
     /// <summary>Gets the number of channels, or 0 when the codec does not say.</summary>
     public int Channels { get; init; }
 
-    /// <summary>Gets the <c>a=fmtp</c> parameters, or null.</summary>
+    /// <summary>Gets the <c>a=fmtp</c> parameters (the text after the payload type), or null.</summary>
     public string? SdpFmtpLine { get; init; }
+
+    /// <summary>
+    /// Whether two describe the same codec, as W3C WebRTC matches them (<c>setParameters</c>, <c>setCodecPreferences</c>): the MIME type
+    /// without case, the clock rate, the channels (none written is one) and the fmtp text. Payload types are not compared.
+    /// </summary>
+    /// <param name="other">The other codec.</param>
+    public bool Matches(RtpCodec other) =>
+        other is not null &&
+        string.Equals(MimeType, other.MimeType, StringComparison.OrdinalIgnoreCase) &&
+        ClockRate == other.ClockRate &&
+        Math.Max(Channels, 1) == Math.Max(other.Channels, 1) &&
+        string.Equals(SdpFmtpLine ?? string.Empty, other.SdpFmtpLine ?? string.Empty, StringComparison.Ordinal);
+}
+
+/// <summary>The parameters of one negotiated codec, after W3C WebRTC <c>RTCRtpCodecParameters</c>: the codec and its payload type.</summary>
+public sealed record RtpCodecParameters : RtpCodec
+{
+    /// <summary>Gets the RTP payload type (0-127).</summary>
+    public required byte PayloadType { get; init; }
 
     /// <summary>
     /// Gets the negotiated RTCP feedback mechanisms. The transport derives every feedback loop from them in one place
@@ -120,12 +139,6 @@ public sealed record RtpCodecParameters
             throw new ArgumentException("An RTX format needs an apt parameter that names a payload type, 0 to 127 (RFC 4588 section 8.1).", name + ".SdpFmtpLine");
         }
     }
-
-    internal bool Matches(RtpCodecParameters other) =>
-        PayloadType == other.PayloadType &&
-        ClockRate == other.ClockRate &&
-        Channels == other.Channels &&
-        string.Equals(MimeType, other.MimeType, StringComparison.OrdinalIgnoreCase);
 }
 
 /// <summary>
@@ -162,7 +175,7 @@ public sealed record RtpEncodingParameters
     public string? ScalabilityMode { get; init; }
 
     /// <summary>Gets the codec the encoding is sent with, or null for the sender's negotiated codec.</summary>
-    public RtpCodecParameters? Codec { get; init; }
+    public RtpCodec? Codec { get; init; }
 
     /// <summary>
     /// Gets the SSRC of the encoding's RTX stream (RFC 4588 section 4, SSRC multiplexing), or null when the encoding has none. Read-only: the
@@ -438,20 +451,28 @@ public sealed record RtpTransportParameters
 }
 
 /// <summary>
-/// Maps wall-clock time to the RTP timestamp of a sender, so an RTCP sender report's NTP and RTP timestamps correspond to
-/// the same instant (RFC 3550 section 6.4.1). The audio pipeline supplies it from its send schedule.
+/// Maps the machine's monotonic clock to the RTP timestamp of a sender, so an RTCP sender report's NTP and RTP timestamps
+/// correspond to the same instant (RFC 3550 section 6.4.1). The audio pipeline supplies it from its send schedule, the video
+/// pipeline from its fixed line.
 /// </summary>
 /// <remarks>
+/// <para>
+/// The instant is a <see cref="TimeProvider.GetTimestamp"/> value of the transport's clock (<see cref="RtpSender.TimeProvider"/>),
+/// never a wall-clock time: only the transport's RTCP scheduler turns it into NTP, from one anchor it took when it was made, so
+/// a step of the host's clock does not move one sender's reports against another's.
+/// </para>
+/// <para>
 /// The transport asks from its RTCP timer, outside every lock of the sender, so an implementation may take the lock it holds
 /// while it sends through the sender.
+/// </para>
 /// </remarks>
 public interface IRtpSenderClock
 {
-    /// <summary>Gets the RTP timestamp that corresponds to the wall-clock instant <paramref name="at"/>.</summary>
-    /// <param name="at">The instant the report is written.</param>
+    /// <summary>Gets the RTP timestamp that corresponds to the instant <paramref name="timestamp"/>.</summary>
+    /// <param name="timestamp">The instant the report is written, a timestamp of <see cref="RtpSender.TimeProvider"/>.</param>
     /// <param name="rtpTimestamp">The RTP timestamp, in the clock of the sender's codec.</param>
     /// <returns>False when the sender has no timeline yet; the transport then extrapolates from the last packet sent.</returns>
-    bool TryGetRtpTimestamp(DateTimeOffset at, out uint rtpTimestamp);
+    bool TryGetRtpTimestamp(long timestamp, out uint rtpTimestamp);
 }
 
 /// <summary>

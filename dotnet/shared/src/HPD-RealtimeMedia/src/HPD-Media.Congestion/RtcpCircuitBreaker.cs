@@ -155,8 +155,9 @@ public sealed record RtcpCircuitBreakerOptions
 /// <remarks>
 /// <para>
 /// <b>Inputs.</b> The transport reports each RTP packet sent (<see cref="OnPacketSent"/>), each RTCP packet received from the peer of any
-/// kind (<see cref="OnRtcpReceived"/>), each report block about a stream it sends (<see cref="OnReportBlock"/>), and calls
-/// <see cref="Process"/> from a timer for the time-driven RTCP timeout.
+/// kind (<see cref="OnRtcpReceived"/>), each report block about a stream it sends (<see cref="OnReportBlock"/>), what its congestion
+/// feedback says of the path if it has any (<see cref="OnTransportFeedback"/>), and calls <see cref="Process"/> from a timer for the
+/// time-driven checks.
 /// </para>
 /// <para>
 /// <b>Cut, then stop.</b> On a congestion trip the breaker answers <see cref="CircuitBreakerAction.ReduceRate"/> only if the send rate can
@@ -183,6 +184,15 @@ public sealed class RtcpCircuitBreaker
     // RFC 8083 section 3: Tr = 0.8 * Tr + 0.2 * Tr_new.
     private const double RttOldWeight = 0.8;
 
+    // design section 4.5: congestion feedback this recent says what the path is like now.
+    private const long FreshFeedbackMicroseconds = 1_000_000;
+
+    // How long a congestion trip waits before the feedback confirms or drops it.
+    private const long ConfirmTripMicroseconds = 2_000_000;
+
+    // How long the feedback must speak against a cut, without a break, to end it.
+    private const long EndCutMicroseconds = 2_000_000;
+
     private const int RecordCapacity = 256;
     private const int FrameIntervalBuckets = 11;
 
@@ -206,6 +216,22 @@ public sealed class RtcpCircuitBreaker
     private bool peerSends;
     private long minimumSendRate;
     private CircuitBreakerState state;
+
+    // The newest congestion feedback.
+    private long feedbackAt = long.MinValue / 2;
+    private double feedbackLoss;
+    private double feedbackRoundTripSeconds;
+
+    // A congestion trip that waits to be confirmed, or null, and since when.
+    private Stream? tripStream;
+    private long trippedAt;
+
+    // While the rate is cut: the stream that tripped, its rate before the cut in bytes per second, and the last time the cut was
+    // still called for.
+    private Stream? cutStream;
+    private long rateBeforeCut;
+    private long cutNeededAt;
+
     private bool armedLogPending;
     private long lastNow;
 
@@ -421,7 +447,10 @@ public sealed class RtcpCircuitBreaker
         }
     }
 
-    /// <summary>The peer stopped being sent to on <paramref name="ssrc"/> (a sender stopped): its media-timeout breaker is cancelled (RFC 8083 section 4.2).</summary>
+    /// <summary>
+    /// The peer stopped being sent to on <paramref name="ssrc"/> (a sender stopped): its media-timeout breaker is cancelled (RFC 8083
+    /// section 4.2), and so is a congestion trip of it that waits to be confirmed.
+    /// </summary>
     /// <param name="ssrc">The SSRC.</param>
     public void OnSendingStopped(uint ssrc)
     {
@@ -434,7 +463,38 @@ public sealed class RtcpCircuitBreaker
                 stream.PacketsSinceReport = 0;
                 stream.MaxGapSinceReport = 0;
                 stream.LastPacketTime = long.MinValue;
+                if (tripStream == stream)
+                {
+                    tripStream = null;
+                }
             }
+        }
+    }
+
+    /// <summary>
+    /// Records what the transport's congestion feedback says of the path now (design section 4.5). A report covers several seconds, so
+    /// it can arrive after the path has recovered. While the feedback is no older than a second, a congestion trip therefore waits 2 s
+    /// and holds only if the stream's rate then is still too high for this loss and round-trip time; and a cut ends once, for 2 s
+    /// without a break, the rate before it would not have tripped. <see cref="Process"/> decides both. Without feedback the reports
+    /// decide alone, as in RFC 8083. The RTCP and media timeouts do not use it.
+    /// </summary>
+    /// <param name="ticks">The time the feedback arrived, as a <see cref="TimeProvider.GetTimestamp"/> value.</param>
+    /// <param name="lossFraction">The share of bytes lost in the last second, between 0 and 1.</param>
+    /// <param name="roundTripTime">The round-trip time of this feedback; with zero or less the call is ignored.</param>
+    public void OnTransportFeedback(long ticks, double lossFraction, TimeSpan roundTripTime)
+    {
+        if (roundTripTime <= TimeSpan.Zero)
+        {
+            return;
+        }
+
+        lock (gate)
+        {
+            long time = scale.ToMicroseconds(ticks);
+            Advance(time);
+            feedbackAt = time;
+            feedbackLoss = lossFraction;
+            feedbackRoundTripSeconds = roundTripTime.TotalSeconds;
         }
     }
 
@@ -462,7 +522,10 @@ public sealed class RtcpCircuitBreaker
         return verdict;
     }
 
-    /// <summary>The time-driven checks: the RTCP timeout. The transport calls it from its timer.</summary>
+    /// <summary>
+    /// The time-driven checks: the RTCP timeout, the confirmation of a congestion trip and the end of a cut by the congestion feedback
+    /// (<see cref="OnTransportFeedback"/>). The transport calls it from its timer.
+    /// </summary>
     /// <param name="nowTicks">The time, as a <see cref="TimeProvider.GetTimestamp"/> value.</param>
     /// <returns>The verdict, usually <see cref="CircuitBreakerAction.None"/>.</returns>
     public CircuitBreakerVerdict Process(long nowTicks)
@@ -480,13 +543,17 @@ public sealed class RtcpCircuitBreaker
                 long reference = Math.Max(lastRtcp, Math.Max(armedAt, mediaEpoch));
                 if (sending && now - reference >= timeout)
                 {
-                    state = CircuitBreakerState.Stopped;
+                    EnterStopped();
                     verdict = new CircuitBreakerVerdict
                     {
                         Action = CircuitBreakerAction.Stop,
                         Reason = CircuitBreakerReason.RtcpTimeout,
                         TriggeringInterval = TimeSpan.FromSeconds(td * RtcpTimeoutIntervals),
                     };
+                }
+                else
+                {
+                    verdict = CheckAgainstFeedback();
                 }
             }
         }
@@ -595,7 +662,7 @@ public sealed class RtcpCircuitBreaker
 
             if (stream.MediaConsecutive >= stream.MediaLimit)
             {
-                state = CircuitBreakerState.Stopped;
+                EnterStopped();
                 return new CircuitBreakerVerdict
                 {
                     Action = CircuitBreakerAction.Stop,
@@ -684,21 +751,91 @@ public sealed class RtcpCircuitBreaker
             // the path when the loss and the round-trip time after it arrive, and would stop a sender that has long cut its rate.
             sendRate = stream.Sent.BytesPerSecond(lastNow);
             tripped = sendRate > CircuitBreakerFormulas.CongestionFactor * throughput;
+
+            // The newest report must say so by itself too. The window reaches back to a drop of the path for some 10 s, with its loss and the
+            // round-trip time of its full queue; alone it would stop a sender that has cut its rate and has lost nothing since.
+            tripped = tripped && fractions[0] > 0 &&
+                sendRate > CircuitBreakerFormulas.CongestionFactor * CircuitBreakerFormulas.ThroughputBytesPerSecond(smoothedPacketSize, roundTripSeconds, fractions[0]);
         }
 
         if (!tripped)
         {
-            if (reduced)
+            // After a cut: the reduced rate resolved the congestion for a whole interval.
+            return reduced ? Resume() : default;
+        }
+
+        if (lastNow - feedbackAt <= FreshFeedbackMicroseconds)
+        {
+            // The feedback knows the path better than a report of the last seconds: Process confirms the trip, or drops it.
+            if (tripStream is null)
             {
-                // The reduced rate resolved the congestion for a whole interval.
-                state = CircuitBreakerState.Normal;
-                ClearRecords();
-                return new CircuitBreakerVerdict { Action = CircuitBreakerAction.Resume };
+                tripStream = stream;
+                trippedAt = lastNow;
             }
 
             return default;
         }
 
+        return Trip(stream, interval);
+    }
+
+    // Whether the stream, sent at this rate, would trip on what the congestion feedback says of the path now; null without fresh feedback.
+    private bool? TripsOnFeedback(Stream stream, long bytesPerSecond)
+    {
+        if (lastNow - feedbackAt > FreshFeedbackMicroseconds)
+        {
+            return null;
+        }
+
+        double size = AveragePacketSize(stream);
+        return feedbackLoss > 0 && size > 0 &&
+            bytesPerSecond > CircuitBreakerFormulas.CongestionFactor * CircuitBreakerFormulas.ThroughputBytesPerSecond(size, feedbackRoundTripSeconds, feedbackLoss);
+    }
+
+    private CircuitBreakerVerdict CheckAgainstFeedback()
+    {
+        // Noted also while a second trip waits, so that the 2 s without a break are 2 s that were looked at.
+        bool reduced = state == CircuitBreakerState.Reduced;
+        if (reduced && TripsOnFeedback(cutStream!, rateBeforeCut) != false)
+        {
+            cutNeededAt = lastNow;
+        }
+
+        if (tripStream is { } stream)
+        {
+            if (lastNow - trippedAt < ConfirmTripMicroseconds)
+            {
+                return default;
+            }
+
+            tripStream = null;
+
+            // Without fresh feedback the report decides, as in the RFC.
+            return TripsOnFeedback(stream, stream.Sent.BytesPerSecond(lastNow)) == false ? default : Trip(stream, CbInterval(stream));
+        }
+
+        return reduced && lastNow - cutNeededAt >= EndCutMicroseconds ? Resume() : default;
+    }
+
+    private CircuitBreakerVerdict Resume()
+    {
+        state = CircuitBreakerState.Normal;
+        tripStream = null;
+        cutStream = null;
+        ClearRecords();
+        return new CircuitBreakerVerdict { Action = CircuitBreakerAction.Resume };
+    }
+
+    private void EnterStopped()
+    {
+        state = CircuitBreakerState.Stopped;
+        tripStream = null;
+        cutStream = null;
+    }
+
+    private CircuitBreakerVerdict Trip(Stream stream, int interval)
+    {
+        bool reduced = state == CircuitBreakerState.Reduced;
         TimeSpan triggering = TimeSpan.FromSeconds(interval * ReceiverInterval());
 
         // Whether a tenfold cut is possible is a property of the whole transport: its total send rate, tenfold lower, must stay at or
@@ -708,6 +845,9 @@ public sealed class RtcpCircuitBreaker
         if (canCut)
         {
             state = CircuitBreakerState.Reduced;
+            cutStream = stream;
+            rateBeforeCut = stream.Sent.BytesPerSecond(lastNow);
+            cutNeededAt = lastNow;
             ClearRecords();
             return new CircuitBreakerVerdict
             {
@@ -719,7 +859,7 @@ public sealed class RtcpCircuitBreaker
             };
         }
 
-        state = CircuitBreakerState.Stopped;
+        EnterStopped();
         return new CircuitBreakerVerdict
         {
             Action = CircuitBreakerAction.Stop,

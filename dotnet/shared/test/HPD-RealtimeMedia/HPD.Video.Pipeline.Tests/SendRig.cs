@@ -32,6 +32,9 @@ internal sealed record RigOptions
 
     public bool Audio { get; init; }
 
+    /// <summary>The codec of the audio sender; Opus by default.</summary>
+    public RtpCodecParameters AudioCodec { get; init; } = new() { PayloadType = 111, MimeType = "audio/opus", ClockRate = 48000, Channels = 2 };
+
     public Action<int>? BeforePacket { get; init; }
 
     /// <summary>Another codec factory than the recording one.</summary>
@@ -164,8 +167,7 @@ internal sealed class SendRig : IAsyncDisposable
         ];
         if (Audio is not null)
         {
-            var opus = new RtpCodecParameters { PayloadType = 111, MimeType = "audio/opus", ClockRate = 48000, Channels = 2 };
-            senders.Add(new RtpSenderParameters { Sender = Audio, Codec = opus, Mid = "0" });
+            senders.Add(new RtpSenderParameters { Sender = Audio, Codec = options.AudioCodec, Mid = "0" });
         }
 
         Transport.Apply(new RtpTransportParameters { HeaderExtensions = extensions, Senders = senders });

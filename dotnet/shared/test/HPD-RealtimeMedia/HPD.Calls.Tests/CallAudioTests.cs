@@ -16,23 +16,21 @@ public sealed class CallAudioTests
     public async Task Endpoints_ExistInBothDirections_AndSayWhichWork()
     {
         await using var both = new TestCall("both");
-        Assert.True(both.Audio.CanReceive);
-        Assert.True(both.Audio.CanSend);
+        Assert.Equal(new CallAudioState { CanReceive = true, CanSend = true }, both.Audio.State);
         Assert.Equal(AudioSinkState.Open, both.Audio.Outbound.State);
 
         await using var sendOnly = new TestCall("send", canReceive: false);
-        Assert.False(sendOnly.Audio.CanReceive);
-        Assert.Equal(AudioSourceState.Completed, sendOnly.Audio.Inbound.State);
+        Assert.False(sendOnly.Audio.State.CanReceive);
+        Assert.Equal(AudioSourceState.Open, sendOnly.Audio.Inbound.State);
         Assert.Equal(Mono8k.SampleRate, sendOnly.Audio.Inbound.Format.SampleRate);
-        Assert.False((await sendOnly.Audio.Inbound.ReadAsync()).HasFrame);
         Assert.False(sendOnly.WriteInbound(new AudioFrameView(new byte[320], Mono8k, 160)));
 
         await using var receiveOnly = new TestCall("receive", canSend: false);
         var target = new RecordingClearableSink(Mono8k);
         receiveOnly.AttachOutboundTarget(target);
-        Assert.False(receiveOnly.Audio.CanSend);
-        Assert.Equal(AudioSinkState.Completed, receiveOnly.Audio.Outbound.State);
-        Assert.False(receiveOnly.Audio.Outbound.TryWrite(Silence()));
+        Assert.False(receiveOnly.Audio.State.CanSend);
+        Assert.Equal(AudioSinkState.Open, receiveOnly.Audio.Outbound.State);
+        Assert.True(receiveOnly.Audio.Outbound.TryWrite(Silence()));
         await receiveOnly.Audio.Outbound.WriteAsync(Silence());
         await receiveOnly.Audio.ClearAsync();
         Assert.Equal(0, target.Count);
@@ -45,18 +43,17 @@ public sealed class CallAudioTests
 
         Assert.Throws<InvalidOperationException>(() => call.Audio.Inbound);
         Assert.Throws<InvalidOperationException>(() => call.Audio.Outbound);
-        Assert.False(call.Audio.CanReceive);
-        Assert.False(call.Audio.CanSend);
-        Assert.Throws<InvalidOperationException>(() => call.Restrict(false, false));
+        Assert.Equal(default, call.Audio.State);
+        Assert.Throws<InvalidOperationException>(() => call.SetDirections(false, false));
         await call.Audio.ClearAsync();
 
         call.CreateEndpoints(Mono8k);
-        Assert.True(call.Audio.CanSend);
+        Assert.True(call.Audio.State.CanSend);
         Assert.Throws<InvalidOperationException>(() => call.CreateEndpoints(Mono8k));
     }
 
     [Fact]
-    public async Task RestrictAudioDirections_CompletesTheStoppedDirections_AndKeepsTheSameEndpoints()
+    public async Task StoppedDirections_KeepTheEndpointsOpen_AndDropWhatWaits()
     {
         await using var call = new TestCall("offer");
         IAudioSource inbound = call.Audio.Inbound;
@@ -65,18 +62,22 @@ public sealed class CallAudioTests
         call.AttachOutboundTarget(target);
         Assert.True(call.WriteInbound(new AudioFrameView(new byte[320], Mono8k, 160)));
 
-        call.Restrict(canReceive: false, canSend: false);
+        call.SetDirections(canReceive: false, canSend: false);
 
         Assert.Same(inbound, call.Audio.Inbound);
         Assert.Same(outbound, call.Audio.Outbound);
-        Assert.False(call.Audio.CanReceive);
-        Assert.False(call.Audio.CanSend);
+        Assert.Equal(default, call.Audio.State);
         Assert.False(call.WriteInbound(new AudioFrameView(new byte[320], Mono8k, 160)));
-        List<AudioFrame> frames = await ReadAllAsync(call).WaitAsync(Wait.Timeout);
-        Assert.Single(frames);
-        Assert.False(call.Audio.Outbound.TryWrite(Silence()));
-        await call.Audio.Outbound.WriteAsync(Silence());
+        Assert.False(inbound.TryRead(out _));
+        Assert.Equal(AudioSourceState.Open, inbound.State);
+        Assert.Equal(AudioSinkState.Open, outbound.State);
+        Assert.True(outbound.TryWrite(Silence()));
+        await outbound.WriteAsync(Silence());
         Assert.Equal(0, target.Count);
+
+        await call.HangUpAsync();
+        Assert.Empty(await ReadAllAsync(call).WaitAsync(Wait.Timeout));
+        Assert.Equal(AudioSinkState.Completed, outbound.State);
     }
 
     [Fact]
@@ -85,7 +86,7 @@ public sealed class CallAudioTests
         var sink = new CountingViewSink();
         await using var call = new TestCall("sink", inboundSink: sink);
 
-        Assert.True(call.Audio.CanReceive);
+        Assert.True(call.Audio.State.CanReceive);
         Assert.Equal(AudioSourceState.Completed, call.Audio.Inbound.State);
         Assert.True(call.WriteInbound(new AudioFrameView(new byte[320], Mono8k, 160)));
         Assert.Equal(1, sink.Count);
@@ -113,11 +114,15 @@ public sealed class CallAudioTests
     }
 
     [Fact]
-    public async Task ReadAudio_OnACallThatDoesNotReceive_EndsAtOnce()
+    public async Task ReadAudio_OnACallThatDoesNotReceive_WaitsUntilTheCallEnds()
     {
-        await using var call = new TestCall("none", canReceive: false);
+        var call = new TestCall("none", canReceive: false);
+        Task<List<AudioFrame>> reading = ReadAllAsync(call);
 
-        Assert.Empty(await ReadAllAsync(call).WaitAsync(Wait.Timeout));
+        Assert.False(reading.IsCompleted);
+        await call.HangUpAsync();
+
+        Assert.Empty(await reading.WaitAsync(Wait.Timeout));
     }
 
     [Fact]

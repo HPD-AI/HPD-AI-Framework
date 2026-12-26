@@ -1,0 +1,156 @@
+// Hand-written runtime: the elements that play the server's media. The generator copies this file unchanged.
+import type { PlaybackState, RealtimeCallOptions } from './types.js';
+
+/** The server's live tracks. */
+export interface RemoteTracks {
+  audio: MediaStreamTrack | null;
+  video: MediaStreamTrack | null;
+  screen: MediaStreamTrack | null;
+}
+
+/** One element and the stream it plays, kept while the tracks in it change, so a change of picture never cuts the voice. */
+class Output {
+  private stream: MediaStream | null = null;
+
+  constructor(readonly element: HTMLMediaElement) {}
+
+  /** Puts exactly these tracks in the element; true when something changed and there is something to play. */
+  set(tracks: MediaStreamTrack[]): boolean {
+    if (tracks.length === 0) {
+      const had = this.stream !== null;
+      this.stream = null;
+      if (had) {
+        this.element.srcObject = null;
+      }
+      return false;
+    }
+    if (!this.stream) {
+      this.stream = new MediaStream(tracks);
+      this.element.srcObject = this.stream;
+      return true;
+    }
+    let changed = false;
+    for (const old of this.stream.getTracks()) {
+      if (!tracks.includes(old)) {
+        this.stream.removeTrack(old);
+        changed = true;
+      }
+    }
+    for (const track of tracks) {
+      if (!this.stream.getTracks().includes(track)) {
+        this.stream.addTrack(track);
+        changed = true;
+      }
+    }
+    return changed;
+  }
+
+  get playing(): boolean {
+    return this.stream !== null;
+  }
+}
+
+/** Puts the remote tracks in the right elements, and reports when the browser will not play them. */
+export class Playback {
+  private voice: Output | null = null;
+  private screen: Output | null = null;
+  private hidden: HTMLAudioElement | null = null;
+  private readonly blocked = new Set<Output>();
+  private state: PlaybackState | null = null;
+
+  constructor(private readonly options: RealtimeCallOptions, private readonly report: (state: PlaybackState) => void) {}
+
+  update(tracks: RemoteTracks): void {
+    if ((this.options.playback ?? true) === false) {
+      return;
+    }
+    const video = this.options.videoElement;
+    const voiceTracks = [tracks.audio, video ? tracks.video : null].filter((track): track is MediaStreamTrack => track !== null);
+    if (voiceTracks.length > 0) {
+      this.voice ??= this.createVoice();
+    }
+    if (tracks.screen && this.options.screenElement) {
+      this.screen ??= this.prepare(this.options.screenElement, true);
+    }
+    this.apply(this.voice, voiceTracks);
+    this.apply(this.screen, tracks.screen ? [tracks.screen] : []);
+  }
+
+  /** Plays every element that has something to play; call it from a click when playback is `blocked`. */
+  async start(): Promise<void> {
+    // Every play() is called before the first wait, so each one is inside the click.
+    await Promise.all([this.voice, this.screen].filter((output): output is Output => !!output?.playing).map(output => this.play(output)));
+  }
+
+  release(): void {
+    this.voice?.set([]);
+    this.screen?.set([]);
+    this.hidden?.remove();
+  }
+
+  private createVoice(): Output | null {
+    const silent = this.options.receiveAudio === false;
+    if (this.options.videoElement) {
+      return this.prepare(this.options.videoElement, silent);
+    }
+    const playback = this.options.playback ?? true;
+    if (typeof playback === 'object') {
+      return this.prepare(playback, silent);
+    }
+    if (typeof document === 'undefined') {
+      return null;
+    }
+    // Chrome feeds remote WebRTC audio into Web Audio only while a media element plays it.
+    this.hidden = document.createElement('audio');
+    this.hidden.style.display = 'none';
+    document.body.appendChild(this.hidden);
+    return this.prepare(this.hidden, silent);
+  }
+
+  private prepare(element: HTMLMediaElement, muted: boolean): Output {
+    element.autoplay = true;
+    if ('playsInline' in element) {
+      (element as HTMLVideoElement).playsInline = true;
+    }
+    // An element with nothing to say is muted, so no browser blocks it.
+    if (muted) {
+      element.muted = true;
+    }
+    return new Output(element);
+  }
+
+  private apply(output: Output | null, tracks: MediaStreamTrack[]): void {
+    if (!output) {
+      return;
+    }
+    if (output.set(tracks)) {
+      void this.play(output);
+    } else if (!output.playing) {
+      this.blocked.delete(output);
+    }
+  }
+
+  private async play(output: Output): Promise<void> {
+    try {
+      await output.element.play?.();
+    } catch (error) {
+      // Only the autoplay policy is for the page to solve; an AbortError means the source changed meanwhile.
+      if ((error as { name?: string } | null)?.name === 'NotAllowedError') {
+        this.blocked.add(output);
+        this.announce('blocked');
+      }
+      return;
+    }
+    this.blocked.delete(output);
+    if (this.blocked.size === 0) {
+      this.announce('playing');
+    }
+  }
+
+  private announce(state: PlaybackState): void {
+    if (state !== this.state) {
+      this.state = state;
+      this.report(state);
+    }
+  }
+}

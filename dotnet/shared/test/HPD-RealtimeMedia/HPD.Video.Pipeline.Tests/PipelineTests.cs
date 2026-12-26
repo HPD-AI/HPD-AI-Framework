@@ -576,10 +576,57 @@ public sealed class PipelineTests
 
         VideoFrame[] frames = [.. kit.Sink.Frames.Select(static frame => frame.Frame)];
         Assert.Equal([uint.MaxValue - 1000, 1999u, 4999u], frames.Select(static frame => frame.RtpTimestamp!.Value));
-        Assert.Equal([0, 3000, 6000], frames.Select(static frame => (long)Math.Round(frame.CaptureTime!.Value.TotalSeconds * 90000)));
+        Assert.All(frames, static frame => Assert.Null(frame.CaptureTime));                  // no call timeline was given
         Assert.Equal([VideoRotation.Clockwise90, VideoRotation.None, VideoRotation.Clockwise180], frames.Select(static frame => frame.Rotation));
         Assert.Equal(kit.Time.GetUtcNow() - TimeSpan.FromMilliseconds(40), frames[1].ObservedAt);
         Assert.All(frames, static frame => Assert.Equal(VideoFrameFlags.None, frame.Flags));
+    }
+
+    // Design section 5.3: with a call's timeline, a frame's capture time is time since the call connected, by the sender's
+    // clock, and null until a report of its stream.
+    [Fact]
+    public void WithACallsTimeline_AFramesCaptureTimeComesFromTheSenderReports()
+    {
+        using PipelineKit kit = PipelineKit.Create(timeline: true);
+        byte[] Frame(int picture, bool key) => Vp8Peer.Payload(picture, true, TestCodec.Vp8(picture, [], key, 40));
+        kit.Deliver(10, 1, uint.MaxValue - 1000, true, Frame(1, true));
+        kit.RunUntil(20);
+
+        // At 20 ms of the call the sender's clock reads 500 s, and its RTP clock the timestamp of the first frame and 900.
+        kit.SenderReport(500, unchecked(uint.MaxValue - 1000 + 900));
+        kit.Deliver(50, 2, 1999, true, Frame(2, false));
+        kit.Deliver(90, 3, 4999, true, Frame(3, false));
+
+        TimeSpan?[] times = [.. kit.Sink.Frames.Select(static frame => frame.Frame.CaptureTime)];
+        Assert.Null(times[0]);
+        Assert.Equal(20 - 10 + (3000 / 90.0), times[1]!.Value.TotalMilliseconds, 2);
+        Assert.Equal(20 - 10 + (6000 / 90.0), times[2]!.Value.TotalMilliseconds, 2);
+        Assert.All(kit.Sink.Frames, static frame => Assert.Equal(VideoFrameFlags.None, frame.Frame.Flags));
+    }
+
+    [Fact]
+    public void WhenTheSendersClockIsReset_TheFirstFrameOnTheNewClockIsADiscontinuity()
+    {
+        using PipelineKit kit = PipelineKit.Create(timeline: true);
+        byte[] Frame(int picture, bool key) => Vp8Peer.Payload(picture, true, TestCodec.Vp8(picture, [], key, 40));
+        kit.Deliver(10, 1, 3000, true, Frame(1, true));
+        kit.SenderReport(500, 3000);
+        kit.Deliver(50, 2, 6000, true, Frame(2, false));
+        kit.RunUntil(5010);
+        kit.SenderReport(9000, 3000 + (5 * 90_000));
+        kit.Deliver(5050, 3, 3000 + (5 * 90_000) + 3000, true, Frame(3, false));
+        kit.RunUntil(10_010);
+        kit.SenderReport(9005, 3000 + (10 * 90_000));
+        kit.Deliver(10_050, 4, 3000 + (10 * 90_000) + 3000, true, Frame(4, false));
+        kit.Deliver(10_090, 5, 3000 + (10 * 90_000) + 6000, true, Frame(5, false));
+
+        RecordingSink sink = kit.Sink;
+        Assert.Equal(
+            [VideoFrameFlags.None, VideoFrameFlags.None, VideoFrameFlags.None, VideoFrameFlags.Discontinuity, VideoFrameFlags.None],
+            sink.Frames.Select(static frame => frame.Frame.Flags));
+        TimeSpan?[] times = [.. sink.Frames.Skip(1).Select(static frame => frame.Frame.CaptureTime)];
+        Assert.All(times.Zip(times.Skip(1)), static pair => Assert.True(pair.Second > pair.First));
+        Assert.InRange(times[^1]!.Value.TotalSeconds, 10, 10.1);
     }
 
     [Fact]
@@ -767,6 +814,25 @@ public sealed class PipelineTests
         Assert.Equal(2, kit.Logs.Count(7202));
         Assert.True(kit.Sink.Count > delivered + 20);
         Assert.Equal(VideoFrameFlags.Discontinuity, kit.Sink.Frames[delivered].Frame.Flags);
+    }
+
+    [Fact]
+    public void TheTimeReceivingWasOffIsNotAFreeze()
+    {
+        using PipelineKit kit = PipelineKit.Create();
+        var peer = new Vp8Peer(kit);
+        peer.RunUntil(1000);
+
+        kit.Pipeline.Update(Maps.Create([Maps.Vp8()], SdpMediaDirection.Inactive));
+        peer.RunUntil(3000, sending: false);
+        kit.Pipeline.Update(Maps.Create([Maps.Vp8()]));
+        int delivered = kit.Sink.Count;
+        peer.RunUntil(4000);
+
+        Assert.True(kit.Sink.Count > delivered + 20);
+        VideoReceiveStatistics statistics = kit.Pipeline.Statistics.Receive!;
+        Assert.Equal(0, statistics.FreezeCount);
+        Assert.Equal(TimeSpan.Zero, statistics.TotalFreezesDuration);
     }
 
     // Statistics and metrics.

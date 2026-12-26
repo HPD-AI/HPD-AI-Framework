@@ -41,14 +41,15 @@ public sealed record WebRtcPeerConnectionOptions
     /// <c>RTCRtpCodecCapability</c>): payload types come from the capabilities (<see cref="RtpCodecCapability.PayloadType"/>), the
     /// media identifier, direction, header extensions and SSRCs from each transceiver. Generic NACK is offered for a codec
     /// that lists <see cref="RtpRtcpFeedback.Nack"/>. A transceiver narrows the list with
-    /// <see cref="WebRtcTransceiver.SetCodecPreferences"/>. Video codecs are refused: video is not supported in this release.
+    /// <see cref="WebRtcTransceiver.SetCodecPreferences"/>. A section lists the codecs of its direction
+    /// (<see cref="RtpCodecCapability.CanEncode"/>). Without video codecs, video sections are rejected.
     /// </summary>
     public required RtpCodecCapabilities Codecs { get; init; }
 
     /// <summary>
     /// Gets the header extensions the connection offers and accepts. The identifiers are allocated per connection (RFC 9143
-    /// section 12) and cannot be chosen: the audio level and the media identifier keep the identifiers browsers use, 1 and 4,
-    /// the extensions after them take the lowest free one from 1 to 14, and identifiers a peer used stay stable. A URI listed
+    /// section 12) and cannot be chosen: the audio level, the media identifier, the playout delay and the video orientation keep the
+    /// identifiers browsers use, 1, 4, 5 and 13, the other extensions take free ones, and identifiers a peer used stay stable. A URI listed
     /// twice is refused. <see cref="RtpHeaderExtensionCapability.Standard"/> by default.
     /// </summary>
     public IReadOnlyList<RtpHeaderExtensionCapability> HeaderExtensions { get; init; } = RtpHeaderExtensionCapability.Standard;
@@ -155,9 +156,6 @@ public sealed record WebRtcPeerConnectionOptions
 
     /// <summary>Gets the meter factory for <c>hpd.webrtc.ice_tcp.pairs</c> and the RTP transport's <c>hpd.rtp.*</c> instruments, <c>hpd.rtp.unknown_ssrc.dropped</c> among them, or null for the process-wide meter.</summary>
     public IMeterFactory? MeterFactory { get; init; }
-
-    /// <summary>The reason video is refused, in the exception message of every video refusal (design V-S1 section 13).</summary>
-    internal const string VideoNotSupported = "video media is not supported";
 
     internal void Validate()
     {
@@ -290,7 +288,7 @@ public sealed record WebRtcTransportOptions
 /// <summary>Describes a transceiver to add with <see cref="WebRtcPeerConnection.AddTransceiver"/> (W3C WebRTC <c>RTCRtpTransceiverInit</c>, with the kind).</summary>
 public sealed record WebRtcTransceiverInit
 {
-    /// <summary>Gets the media kind. Only <see cref="RtpMediaKind.Audio"/> is supported in this release; video is refused.</summary>
+    /// <summary>Gets the media kind. Video needs video codecs (<see cref="WebRtcPeerConnectionOptions.Codecs"/>).</summary>
     public required RtpMediaKind Kind { get; init; }
 
     /// <summary>Gets the direction this side wants. <see cref="SdpMediaDirection.SendRecv"/> by default.</summary>
@@ -405,7 +403,7 @@ public enum WebRtcRejectionReason
     /// <summary>The transceiver is not rejected for a reason of its own: it is live, or it was stopped by this side or by the peer's rejection.</summary>
     None = 0,
 
-    /// <summary>The peer's section offers no codec this connection supports, such as a video section while video is not supported (RFC 9429 section 5.3.1).</summary>
+    /// <summary>The peer's section offers no codec this connection supports, such as a video section of a connection without video codecs (RFC 9429 section 5.3.1).</summary>
     NoCommonCodec = 1
 }
 
@@ -430,7 +428,8 @@ public readonly record struct WebRtcLocalOffer(long OfferId, WebRtcSessionDescri
 /// </param>
 /// <param name="IceRestart">Whether the offer restarts ICE.</param>
 /// <param name="Added">
-/// The transceivers the offer's new audio m-lines created. Each is answered <see cref="SdpMediaDirection.Inactive"/>
+/// The transceivers the offer's new audio and video m-lines created, in m-line order, the ones the connection has no codecs for
+/// among them. Each is answered <see cref="SdpMediaDirection.Inactive"/>
 /// unless its <see cref="WebRtcTransceiver.Direction"/> is set before <see cref="WebRtcPeerConnection.CreateAnswerAsync"/>.
 /// </param>
 public readonly record struct WebRtcRemoteOfferResult(WebRtcSessionStatus Status, bool IceRestart, IReadOnlyList<WebRtcTransceiver> Added);
@@ -663,15 +662,15 @@ public sealed class WebRtcTransceiver
     /// Gets the sender: it owns the SSRC and the sequence numbers of what this side sends on the m-line, and its codec,
     /// header extensions, and encodings are those the negotiation applied.
     /// </summary>
-    /// <exception cref="InvalidOperationException">The transceiver was rejected because the connection does not support its kind (see <see cref="RejectionReason"/>); it has no sender.</exception>
+    /// <exception cref="InvalidOperationException">The transceiver was rejected because the connection has no codecs of its kind (see <see cref="RejectionReason"/>); it has no sender.</exception>
     public RtpSender Sender => sender ?? throw Unsupported();
 
     /// <summary>Gets the receiver of what the peer sends on the m-line.</summary>
-    /// <exception cref="InvalidOperationException">The transceiver was rejected because the connection does not support its kind (see <see cref="RejectionReason"/>); it has no receiver.</exception>
+    /// <exception cref="InvalidOperationException">The transceiver was rejected because the connection has no codecs of its kind (see <see cref="RejectionReason"/>); it has no receiver.</exception>
     public RtpReceiver Receiver => receiver ?? throw Unsupported();
 
     /// <summary>Gets the <c>a=msid</c> declarations (one per stream id, each with the track id), or empty.</summary>
-    internal SdpMsid[] Msids { get; }
+    internal SdpMsid[] Msids { get; set; }
 
     /// <summary>Gets the first <c>a=msid</c> stream and track, or null.</summary>
     public SdpMsid? Msid => Msids.Length == 0 ? null : Msids[0];
@@ -726,6 +725,19 @@ public sealed class WebRtcTransceiver
     }
 
     /// <summary>
+    /// Sets the streams of what this side sends (W3C <c>setStreams</c>): the <c>a=msid</c> lines of the next description. Tracks that share a
+    /// stream are kept in step by a browser. A transceiver that has no track identifier gets a random one, since <c>a=msid</c> names a track
+    /// (RFC 8830). On a transceiver a pending remote offer added it applies to the answer; else it asks for a new negotiation.
+    /// </summary>
+    /// <param name="streamIds">The stream identifiers; empty for a track in no stream.</param>
+    /// <exception cref="InvalidOperationException">The transceiver is stopping or stopped.</exception>
+    public void SetStreams(IReadOnlyList<string> streamIds)
+    {
+        ArgumentNullException.ThrowIfNull(streamIds);
+        owner.SetStreams(this, streamIds);
+    }
+
+    /// <summary>
     /// Stops the transceiver (W3C <c>stop()</c>): the sender sends an RTCP BYE and nothing more, RTP and RTCP stop, and its
     /// m-line is rejected (port 0) from the next description on. It is stopped once the rejection is applied, or at once when
     /// no description ever named it.
@@ -739,5 +751,5 @@ public sealed class WebRtcTransceiver
     internal RtpReceiver? ReceiverOrNull => receiver;
 
     private InvalidOperationException Unsupported() =>
-        new($"The {Kind} transceiver was rejected: {WebRtcPeerConnectionOptions.VideoNotSupported}; it has no sender or receiver.");
+        new($"The {Kind} transceiver was rejected: the connection has no codecs of its kind; it has no sender or receiver.");
 }

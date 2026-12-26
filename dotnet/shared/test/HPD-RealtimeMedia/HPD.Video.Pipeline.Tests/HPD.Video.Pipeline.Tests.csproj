@@ -6,6 +6,10 @@
     <Nullable>enable</Nullable>
     <IsPackable>false</IsPackable>
     <IsTestProject>true</IsTestProject>
+
+    <!-- The simulated tests busy-wait on pool threads for the transport's loops, which need a pool thread too. At full load the
+         pool adds one only after a second for each thread it has, so the loops could stand still for longer than the tests wait. -->
+    <ThreadPoolMinThreads>32</ThreadPoolMinThreads>
   </PropertyGroup>
 
   <ItemGroup>
@@ -21,6 +25,8 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\..\src\HPD-RealtimeMedia\src\HPD-Video.Pipeline\HPD-Video.Pipeline.csproj" />
+    <!-- The lip sync test sends audio beside the video, with the calls' codec list. -->
+    <ProjectReference Include="..\..\..\src\HPD-RealtimeMedia\src\HPD-Calls.Rtp\HPD-Calls.Rtp.csproj" />
   </ItemGroup>
 
   <ItemGroup>

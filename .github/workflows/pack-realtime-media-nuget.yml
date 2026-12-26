@@ -344,4 +344,5 @@ jobs:
           set -o pipefail
           ./aot/HPD.Media.AotSmoke.App 2>&1 | tee run.log
           grep -q "^VP8 pipeline smoke: " run.log || { echo "::error::libvpx did not load from its package"; exit 1; }
+          grep -q "^WebRTC video call smoke: VP8 there and back" run.log || { echo "::error::a video call did not run from the packages"; exit 1; }
           grep -q "^libopus smoke: " run.log || { echo "::error::libopus did not load from its package"; exit 1; }

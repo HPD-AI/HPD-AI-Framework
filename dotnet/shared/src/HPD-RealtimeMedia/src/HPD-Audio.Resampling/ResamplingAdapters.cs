@@ -149,6 +149,9 @@ public sealed class ResamplingAudioSink : IClearableAudioSink
     private readonly object gate = new();
     private byte[] pending = [];
     private int pendingBytes;
+
+    // The capture time of the pending audio: of its first byte, and, from the byte the last written frame began at, of that frame.
+    private Timing timing;
     private int generation;
     private bool completed;
     private bool disposed;
@@ -239,17 +242,19 @@ public sealed class ResamplingAudioSink : IClearableAudioSink
 
         int ready;
         int stamp;
+        Timing times;
         lock (gate)
         {
             ready = Stage(frame);
             stamp = generation;
+            times = timing;
         }
 
         bool accepted = true;
         int chunk = frameBytes == 0 ? ready : frameBytes;
         for (int offset = 0; offset < ready && accepted; offset += chunk)
         {
-            accepted = target.TryWrite(CreateFrame(offset, chunk, frame));
+            accepted = target.TryWrite(CreateFrame(offset, chunk, frame, times));
         }
 
         Consume(ready, stamp);
@@ -278,15 +283,17 @@ public sealed class ResamplingAudioSink : IClearableAudioSink
 
         int ready;
         int stamp;
+        Timing times;
         lock (gate)
         {
             ready = Stage(frame);
             stamp = generation;
+            times = timing;
         }
 
         try
         {
-            await EmitAsync(ready, stamp, frame, cancellationToken).ConfigureAwait(false);
+            await EmitAsync(ready, stamp, frame, times, cancellationToken).ConfigureAwait(false);
         }
         finally
         {
@@ -311,6 +318,7 @@ public sealed class ResamplingAudioSink : IClearableAudioSink
         completed = true;
         int ready;
         int stamp;
+        Timing times;
         lock (gate)
         {
             if (resampler is not null)
@@ -330,11 +338,12 @@ public sealed class ResamplingAudioSink : IClearableAudioSink
 
             ready = pendingBytes;
             stamp = generation;
+            times = timing;
         }
 
         try
         {
-            await EmitAsync(ready, stamp, default, cancellationToken).ConfigureAwait(false);
+            await EmitAsync(ready, stamp, default, times, cancellationToken).ConfigureAwait(false);
         }
         finally
         {
@@ -350,6 +359,7 @@ public sealed class ResamplingAudioSink : IClearableAudioSink
         lock (gate)
         {
             pendingBytes = 0;
+            timing = default;
             generation++;
             resampler?.Reset();
         }
@@ -372,6 +382,7 @@ public sealed class ResamplingAudioSink : IClearableAudioSink
     private int Stage(in AudioFrame frame)
     {
         ReadOnlySpan<byte> data = frame.Data.Span;
+        timing = new Timing(pendingBytes == 0 ? frame.CaptureTime : timing.First, pendingBytes, frame.CaptureTime);
         if (resampler is null)
         {
             EnsureCapacity(pendingBytes + data.Length);
@@ -392,7 +403,7 @@ public sealed class ResamplingAudioSink : IClearableAudioSink
         return frameBytes == 0 ? pendingBytes : pendingBytes / frameBytes * frameBytes;
     }
 
-    private async ValueTask EmitAsync(int ready, int stamp, AudioFrame source, CancellationToken cancellationToken)
+    private async ValueTask EmitAsync(int ready, int stamp, AudioFrame source, Timing times, CancellationToken cancellationToken)
     {
         int chunk = frameBytes == 0 ? ready : frameBytes;
         for (int offset = 0; offset < ready; offset += chunk)
@@ -402,11 +413,18 @@ public sealed class ResamplingAudioSink : IClearableAudioSink
                 return;
             }
 
-            await target.WriteAsync(CreateFrame(offset, chunk, source), cancellationToken).ConfigureAwait(false);
+            await target.WriteAsync(CreateFrame(offset, chunk, source, times), cancellationToken).ConfigureAwait(false);
         }
     }
 
-    private AudioFrame CreateFrame(int offset, int length, in AudioFrame source)
+    // The capture time of the pending byte at an offset: a regrouped frame's time is that of its first sample.
+    private TimeSpan? TimeAt(int offset, in Timing times)
+    {
+        (TimeSpan? origin, int from) = offset >= times.StagedAt ? (times.Staged, times.StagedAt) : (times.First, 0);
+        return origin + TimeSpan.FromTicks((long)((offset - from) / bytesPerSampleFrame) * TimeSpan.TicksPerSecond / outputFormat.SampleRate);
+    }
+
+    private AudioFrame CreateFrame(int offset, int length, in AudioFrame source, in Timing times)
     {
         ReadOnlyMemory<byte> data = reuseOutputBuffer
             ? pending.AsMemory(offset, length)
@@ -418,7 +436,7 @@ public sealed class ResamplingAudioSink : IClearableAudioSink
             Format = outputFormat,
             SamplesPerChannel = length / bytesPerSampleFrame,
             SequenceNumber = regrouped ? null : source.SequenceNumber,
-            CaptureTime = regrouped ? null : source.CaptureTime,
+            CaptureTime = regrouped ? TimeAt(offset, times) : source.CaptureTime,
             ObservedAt = source.ObservedAt,
             RecoveryKind = source.RecoveryKind,
             Flags = source.Flags
@@ -435,6 +453,9 @@ public sealed class ResamplingAudioSink : IClearableAudioSink
                 return;
             }
 
+            int stagedAt = Math.Max(0, timing.StagedAt - emitted);
+            TimeSpan? first = TimeAt(emitted, timing);
+            timing = new Timing(first, stagedAt, stagedAt == 0 ? first : timing.Staged);
             pending.AsSpan(emitted, pendingBytes - emitted).CopyTo(pending);
             pendingBytes -= emitted;
         }
@@ -447,6 +468,8 @@ public sealed class ResamplingAudioSink : IClearableAudioSink
             Array.Resize(ref pending, Math.Max(bytes, pending.Length * 2));
         }
     }
+
+    private readonly record struct Timing(TimeSpan? First, int StagedAt, TimeSpan? Staged);
 }
 
 /// <summary>
@@ -466,6 +489,9 @@ public sealed class ResamplingAudioSource : IAudioSource
     private readonly AudioResampler? resampler;
     private bool flushed;
     private bool disposed;
+
+    // The capture time that follows the last input frame: the time of the filter's tail.
+    private TimeSpan? nextCaptureTime;
 
     /// <summary>Initializes a new instance of the <see cref="ResamplingAudioSource"/> class.</summary>
     /// <param name="source">The source to read; its declared format is the input format.</param>
@@ -538,7 +564,7 @@ public sealed class ResamplingAudioSource : IAudioSource
                         return new AudioReadResult
                         {
                             HasFrame = true,
-                            Frame = new AudioFrame { Data = bytes, Format = Format, SamplesPerChannel = samples / Format.ChannelCount }
+                            Frame = new AudioFrame { Data = bytes, Format = Format, SamplesPerChannel = samples / Format.ChannelCount, CaptureTime = nextCaptureTime }
                         };
                     }
                 }
@@ -578,6 +604,7 @@ public sealed class ResamplingAudioSource : IAudioSource
             resampler.Reset();
         }
 
+        nextCaptureTime = input.CaptureTime + input.Duration;
         byte[] output = new byte[resampler.GetMaxOutputLength(input.Data.Length / 2) * 2];
         int bytes = resampler.Process(input.Data.Span, output);
         if (bytes == 0)

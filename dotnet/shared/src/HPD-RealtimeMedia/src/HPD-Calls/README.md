@@ -5,21 +5,24 @@ The call model shared by every HPD realtime media call kind: `Call`, `CallState`
 signaling admitted it. Every call says who it is between and how it arrived: `From` and `To`
 (`CallParty`: an E.164 number, a URI, a display name, or an application user id) and `Route`
 (`webrtc`, a carrier name, `sip:<trunk>`, or `sip`). `Direction` (`CallDirection`) says which
-side placed the call. `Media` (`CallMediaKinds`) says what the call carries: every route of this
-version carries `Audio`, and a dial request for a kind the route does not carry is refused with
+side placed the call. `Media` (`CallMediaKinds`) says what the call carries: every call dialed by
+a route of this version carries `Audio` only, and a dial request for a kind the route does not carry is refused with
 `CallFailure.MediaNotSupported`. `Audio` (`CallAudio`) holds the call's audio and `Dtmf` (`CallDtmf`)
 its DTMF (`Dtmf.ReadAsync`, `Dtmf.SendAsync` when `Dtmf.CanSend`, with `DtmfDigit`, `DtmfEvent`, and
 `DtmfDigits`). A call can drop outbound audio written but not yet played (`Audio.ClearAsync`,
-which returns where the cut fell), and `Audio.Statistics` (`AudioStatistics`) counts the packets it
-received, dropped, and lost, and reports the call's transport's `AvailableBitrate` (null until congestion
-feedback has arrived, and on routes that negotiate none) and `TargetBitrate` (null without an RTP transport;
-a LiveKit call reports its room's one peer connection).
+which returns where the cut fell). `Audio.Statistics` (`AudioStatistics`) counts the audio packets it
+received, dropped, and lost. `Statistics` (`CallStatistics`) is what the call measures for all its media:
+`RoundTripTime`, the transport's `AvailableBitrate` (null until congestion feedback has arrived, and on
+routes that negotiate none) and `TargetBitrate` (null without an RTP transport; a LiveKit call reports its
+room's one peer connection), and `RefusedPackets`, which the transport refused before it knew their media.
 
-`Audio.Inbound` and `Audio.Outbound` exist before the call is admitted and stay the same for the whole
-call; outbound frames are dropped until the call kind opens its outbound path (on connect, or for
-early media it starts on purpose). A direction the call does not carry (`Audio.CanReceive`,
-`Audio.CanSend`) has a completed endpoint. `Audio.ReadAsync` reads the caller's audio until the call
-ends, and `Audio.PlayAsync` plays an `IAudioSource` or PCM samples in real time: resampled and mixed to the
+`Audio.Inbound` and `Audio.Outbound` exist before the call is admitted, stay the same for the whole
+call and are completed only when it ends; outbound frames are dropped until the call kind opens its outbound
+path (on connect, or for early media it starts on purpose). `Audio.State` (`CallAudioState`) says which
+directions carry audio now, and `Audio.ReadStatesAsync` follows it: a direction can go off and come back.
+While the call does not receive, a reader waits; while it does not send, writes are dropped, `PlayAsync`
+refuses to start, and a playback already running goes on unheard. `Audio.ReadAsync` reads the caller's audio
+until the call ends, and `Audio.PlayAsync` plays an `IAudioSource` or PCM samples in real time: resampled and mixed to the
 call's format, written as 20 ms frames 100 ms ahead of real time (a jitter margin for carriers and networks),
 with at most 200 ms queued so barge-in takes effect at once,
 and returns how far it got (`AudioPlaybackResult`). `Audio.Playback` (`AudioPlayback`) says what the
@@ -49,6 +52,33 @@ finds them in mono PCM and reports each digit once, when its tone ends, with its
 `CallOptions.Audio.DetectInBandDtmf`, a call kind that decodes audio runs the detector on its inbound
 audio and delivers `DtmfSource.InBand` digits; `DtmfDeduplicator` drops an in-band digit when the
 same digit also arrives out-of-band (RFC 4733 or the carrier's events) within 200 ms.
+
+## Video
+
+`Video` (the camera) and `Screen` (a shared screen) are each a `CallVideo`, never null. `IsSupported` says
+whether the call's route and configuration carry it: a WebRTC call given `WebRtcCallOptions.Video` does;
+LiveKit and SIP calls do not yet. `State` (`CallVideoState`:
+`CanReceive`, `CanSend`, `IsReceivePaused`, `IsSendPaused`) and `ReadStatesAsync` follow what can go through.
+`ReadAsync` and `Inbound` give the decoded frames to one reader, which disposes each frame. `Outbound` takes
+frames to send at any time before the call ends: while the call cannot send it keeps only the newest and sends
+it, as a keyframe, once it can. `RequestKeyFrame` asks the sender for a keyframe, and `Statistics`
+(`VideoStatistics`) reports both directions.
+
+## A voice with its picture
+
+`call.PlayAsync(audio, video)` plays a voice to `Audio` and its picture, such as an avatar's, to `Video`, in step.
+A frame's `CaptureTime` counts from the first audio sample of that call to `PlayAsync`, so every utterance starts
+at zero; the frame leaves when that sample does, stamped with the time it leaves. "Leaves" is as
+`Audio.Playback.Accuracy` says: on RTP (`Sent`) it is when the packet goes to the network. A path that only counts
+audio as played once handed over, or confirms it late, gives an estimate, and the lips are off by what it queues
+or lags.
+
+A call that cannot send video plays the audio and disposes the frames in step; one that sends video but no audio
+plays the picture by the machine's clock and reports nothing played. A late frame is skipped when a newer one that
+is due already waits. The audio never waits for the video. Clear, cancellation and the call's end stop both, and a
+pause holds both. While it runs, writes to `Video.Outbound` are taken and dropped. Every frame read is disposed;
+neither source is. Play one at a time. A renderer faster than real time writes to a `BoundedVideoFramePipe` with
+`WriteAsync`.
 
 ## Install
 

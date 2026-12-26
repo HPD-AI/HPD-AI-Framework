@@ -394,7 +394,7 @@ public sealed class LiveKitCall : RtpCall
     public bool CanTransfer => (participant.Kind == LiveKitParticipantKind.Sip || Direction == CallDirection.Outbound) && room.Server is not null;
 
     /// <summary>
-    /// Gets the round-trip time to the server from the RTCP of the call's published track.
+    /// Gets the round-trip time to the server from the RTCP of the call's published track, and the room's bandwidth estimate.
     /// </summary>
     public override CallStatistics Statistics
     {
@@ -402,7 +402,17 @@ public sealed class LiveKitCall : RtpCall
         {
             AudioPipeline? receiving = Volatile.Read(ref inbound);
             AudioPipeline? sending = Pipeline;
-            return new CallStatistics(sending?.RoundTripTime ?? receiving?.RoundTripTime);
+
+            // The estimate is the room's: one peer connection carries every call in the room, so every call reports the same one. LiveKit
+            // negotiates congestion feedback for video only, so on an audio-only room the state stays NoFeedback and the target is only the
+            // start rate: the available rate is then null.
+            RtpBandwidthEstimate? bandwidth = room.Membership.Bandwidth;
+            return new CallStatistics
+            {
+                RoundTripTime = sending?.RoundTripTime ?? receiving?.RoundTripTime,
+                TargetBitrate = bandwidth?.TargetBitrate,
+                AvailableBitrate = bandwidth is { State: not BandwidthState.NoFeedback } measured ? measured.TargetBitrate : null
+            };
         }
     }
 
@@ -412,17 +422,12 @@ public sealed class LiveKitCall : RtpCall
     protected override AudioStatistics ReadAudioStatistics()
     {
         AudioPipeline? receiving = Volatile.Read(ref inbound);
-        long received = Interlocked.Read(ref receivedBefore) + (receiving?.ReceivedRtpPackets ?? 0);
-        long dropped = Interlocked.Read(ref droppedBefore) + (receiving?.DroppedRtpPackets ?? 0);
-        long lost = Interlocked.Read(ref lostBefore) + (receiving?.LostRtpPackets ?? 0);
-
-        // The estimate is the room's: one peer connection carries every call in the room, so every call reports the same one. LiveKit negotiates
-        // congestion feedback for video only, so on an audio-only room the state stays NoFeedback and the target is only the start rate: the
-        // available rate is then null.
-        RtpBandwidthEstimate? bandwidth = room.Membership.Bandwidth;
-        long? target = bandwidth?.TargetBitrate;
-        long? available = bandwidth is { State: not BandwidthState.NoFeedback } measured ? measured.TargetBitrate : null;
-        return new AudioStatistics(received, dropped, lost, available, target);
+        return new AudioStatistics
+        {
+            ReceivedPackets = Interlocked.Read(ref receivedBefore) + (receiving?.ReceivedRtpPackets ?? 0),
+            DroppedPackets = Interlocked.Read(ref droppedBefore) + (receiving?.DroppedRtpPackets ?? 0),
+            LostPackets = Interlocked.Read(ref lostBefore) + (receiving?.LostRtpPackets ?? 0)
+        };
     }
 
     /// <summary>

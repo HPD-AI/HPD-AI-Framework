@@ -80,6 +80,33 @@ public sealed class VideoPipelineOptions
     /// <summary>Gets when received frames are delivered. The default is <see cref="VideoPlayout.Immediate"/>.</summary>
     public VideoPlayout Playout { get; init; } = VideoPlayout.Immediate;
 
+    /// <summary>
+    /// Gets the timeline of what the call receives, or null for none. It is one object for every audio and video pipeline of one
+    /// call. With it, a received frame's <see cref="VideoFrame.CaptureTime"/> is when it was captured, as time since the call
+    /// connected, null until a sender report of its stream arrived; without it, it is null.
+    /// </summary>
+    public RtpCaptureTimeline? CaptureTimeline { get; init; }
+
+    /// <summary>
+    /// Gets what is called when <see cref="VideoPipeline.IsSendPaused"/> may have changed, or null. It runs on a thread of the
+    /// transport's, holding no lock of the pipeline's, and must not block.
+    /// </summary>
+    public Action? SendPausedChanged { get; init; }
+
+    /// <summary>
+    /// Gets what is called when receiving cannot go on: no decoder for what the peer sends was ever made, or the receiver
+    /// could not be read any more. Null for none. It runs on a thread of the pipeline's, holding no lock of the pipeline's,
+    /// and must not block; disposing the pipeline from it does not wait.
+    /// </summary>
+    public Action? ReceiveFailed { get; init; }
+
+    /// <summary>
+    /// Gets what is called when sending cannot go on: no encoder was ever made for the frames written. Null for none. It runs
+    /// on the encode thread, holding no lock of the pipeline's, and must not block; disposing the pipeline from it does not
+    /// wait.
+    /// </summary>
+    public Action? SendFailed { get; init; }
+
     /// <summary>Gets the clock of the pipeline. The default is <see cref="TimeProvider.System"/>.</summary>
     public TimeProvider TimeProvider { get; init; } = TimeProvider.System;
 

@@ -150,7 +150,7 @@ partial class Program
           timer = setInterval(async () => {
             const stats = await call.stats();
             $('stats').textContent =
-              `rtt ${ms(stats.roundTripTime)}, lost ${stats.packetsLost ?? 0}, jitter ${ms(stats.jitter)}, codec ${stats.codec ?? 'none yet'}`;
+              `rtt ${ms(stats.roundTripTime)}, lost ${stats.audio.lostPackets ?? 0}, jitter ${ms(stats.audio.jitter)}, codec ${stats.audio.codec ?? 'none yet'}`;
           }, 1000);
         };
 

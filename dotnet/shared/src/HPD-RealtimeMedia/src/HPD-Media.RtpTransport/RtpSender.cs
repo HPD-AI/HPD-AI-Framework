@@ -152,6 +152,11 @@ public sealed class RtpSender
     public RtpMediaKind Kind { get; }
 
     /// <summary>
+    /// Gets the clock of the sender's transport. The instants <see cref="IRtpSenderClock"/> is asked about are its timestamps.
+    /// </summary>
+    public TimeProvider TimeProvider => transport.Time;
+
+    /// <summary>
     /// Gets what the bitrate allocator gave the sender last (design section 4.7), or null before the transport made its first allocation. The share
     /// is a rate for each encoding, or a pause; the sender's owner follows it (<see cref="IRtpSenderObserver.BitrateAllocated"/>).
     /// </summary>
@@ -459,7 +464,7 @@ public sealed class RtpSender
                 throw new InvalidOperationException("The transaction identifier is stale: call GetParameters, change the result, and pass it to SetParameters once.");
             }
 
-            if (parameters.Codec is { } requested && (codec is null || !requested.Matches(codec)))
+            if (parameters.Codec is { } requested && (codec is null || requested.PayloadType != codec.PayloadType || !requested.Matches(codec)))
             {
                 throw new InvalidOperationException("The codec cannot be changed: it comes from negotiation.");
             }
@@ -972,13 +977,12 @@ public sealed class RtpSender
         }
     }
 
-    /// <summary>Gets what a sender report needs: the packet and octet counts, and the RTP timestamp that corresponds to <paramref name="now"/>.</summary>
+    /// <summary>Gets what a sender report needs: the packet and octet counts, and the RTP timestamp that corresponds to <paramref name="nowTicks"/>.</summary>
     /// <param name="nowTicks">The time, in <see cref="TimeProvider"/> timestamp ticks.</param>
-    /// <param name="now">The wall-clock time of the report.</param>
     /// <param name="sentSinceTicks">The time after which a packet counts as recent sending (RFC 3550 section 6.3.8).</param>
     /// <param name="info">The report's sender information.</param>
     /// <returns>False when the sender has sent nothing recently, so it reports as a receiver.</returns>
-    internal bool TryGetSenderReport(long nowTicks, DateTimeOffset now, long sentSinceTicks, out SenderReportInfo info)
+    internal bool TryGetSenderReport(long nowTicks, long sentSinceTicks, out SenderReportInfo info)
     {
         info = default;
         IRtpSenderClock? timeline = Volatile.Read(ref clock);
@@ -1004,7 +1008,7 @@ public sealed class RtpSender
         // The clock is the audio timeline's, which takes its own lock while it sends through this sender: it is asked outside
         // the sender's lock so the two never wait for each other.
         uint rtp;
-        if (timeline is null || !timeline.TryGetRtpTimestamp(now, out rtp))
+        if (timeline is null || !timeline.TryGetRtpTimestamp(nowTicks, out rtp))
         {
             // RFC 3550 section 6.4.1: the RTP timestamp corresponds to the NTP time of the report; extrapolate from the last packet.
             double elapsed = transport.ElapsedSeconds(lastSent, nowTicks);
@@ -1017,9 +1021,9 @@ public sealed class RtpSender
 
     /// <summary>
     /// Gets what a sender report of the RTX stream needs (RFC 4588 section 6.1: the RTX stream is an independent sender in the same session): its packet
-    /// and octet counts, and the RTP timestamp that corresponds to <paramref name="now"/> on the media's timeline, which the RTX timestamps follow.
+    /// and octet counts, and the RTP timestamp that corresponds to <paramref name="nowTicks"/> on the media's timeline, which the RTX timestamps follow.
     /// </summary>
-    internal bool TryGetRtxSenderReport(long nowTicks, DateTimeOffset now, long sentSinceTicks, out SenderReportInfo info)
+    internal bool TryGetRtxSenderReport(long nowTicks, long sentSinceTicks, out SenderReportInfo info)
     {
         info = default;
         IRtpSenderClock? timeline = Volatile.Read(ref clock);
@@ -1045,7 +1049,7 @@ public sealed class RtpSender
         }
 
         uint rtp;
-        if (timeline is null || !timeline.TryGetRtpTimestamp(now, out rtp))
+        if (timeline is null || !timeline.TryGetRtpTimestamp(nowTicks, out rtp))
         {
             double elapsed = transport.ElapsedSeconds(lastSent, nowTicks);
             rtp = unchecked(lastRtp + (uint)(long)(elapsed * clockRate));
@@ -1469,7 +1473,10 @@ public sealed class RtpSender
     /// Builds the packet that fills a padding or probe request (design sections 3.5 and 5.3), asking for the sender's own state under its own lock, which the
     /// egress loop calls after it left the pacer's: first payload padding, a recent stored packet sent again as RTX, at least 50 bytes and at most three times the
     /// request; then a padding-only packet (the P bit, at most 255 bytes of padding and no payload) on the RTX SSRC, or without RTX on the media SSRC.
-    /// An audio sender never pads (design R8), and nothing goes on the media SSRC inside a frame.
+    /// An audio sender never pads (design R8), and nothing goes on the media SSRC inside a frame. A sender that has not sent
+    /// media yet pads nothing either, probes and RTX included (design V-S5 section 4.2, as libwebrtc's RTPSender does): a video
+    /// section without frames puts no packet on the wire, which the peer's browser could otherwise take for a stream that
+    /// started and hold the audio of the same stream back for.
     /// </summary>
     /// <param name="wantedBytes">The size the pacer asks for, as an RTP packet before extensions and protection.</param>
     /// <param name="clusterId">The probe cluster the packet belongs to, or 0 for plain padding.</param>
@@ -1494,7 +1501,7 @@ public sealed class RtpSender
         bool built = false;
         lock (gate)
         {
-            if (CanSendLocked && codec is not null)
+            if (CanSendLocked && codec is not null && queuedOrSent)
             {
                 built = TryBuildPaddingLocked(wantedBytes, clusterId, buffer, slab, now, out item);
             }

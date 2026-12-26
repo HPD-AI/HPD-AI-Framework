@@ -128,7 +128,10 @@ public readonly record struct RtpBandwidthEstimate
     /// <summary>Gets the round trip time the controller uses, or zero before one was measured.</summary>
     public TimeSpan RoundTripTime { get; init; }
 
-    /// <summary>Gets the loss fraction the loss estimate last used, between 0 and 1.</summary>
+    /// <summary>
+    /// Gets the share of bytes lost in the congestion feedback of the last second, or without feedback in the last report blocks,
+    /// between 0 and 1. With feedback it is a statistic only.
+    /// </summary>
     public double LossFraction { get; init; }
 
     /// <summary>Gets the direction of the target.</summary>

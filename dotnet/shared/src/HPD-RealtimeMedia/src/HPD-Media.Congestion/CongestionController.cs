@@ -6,8 +6,9 @@ using Microsoft.Extensions.Logging;
 namespace HPD.Media.Congestion;
 
 /// <summary>
-/// The send-side congestion controller (design section 4): libwebrtc's delay-based estimate (trendline and AIMD), the v1 loss rules fed by
-/// loss derived from congestion feedback, probes, the application-limited detector, the remote limit, and the feedback-loss rules.
+/// The send-side congestion controller (design section 4): libwebrtc's delay-based estimate (trendline and AIMD), its loss model over the
+/// packets of the congestion feedback (the report rule without feedback), the drain of a standing queue, probes, the
+/// application-limited detector, the remote limit, and the feedback-loss rules.
 /// </summary>
 /// <remarks>
 /// <para>
@@ -34,8 +35,8 @@ public sealed class CongestionController
     private const long NoFeedbackHalveMicroseconds = 1_000_000;
     private const long HalveIntervalMicroseconds = 1_000_000;
 
-    // design section 4.3: loss over the last second, in a bounded ring of per-report samples; a sample needs 20 expected packets
-    // (send_side_bandwidth_estimation.cc:41, kLimitNumPackets).
+    // design section 4.3: the loss fraction over the last second, a statistic only, in a bounded ring of per-report samples; it needs
+    // 20 packets (send_side_bandwidth_estimation.cc:41, kLimitNumPackets).
     private const long LossWindowMicroseconds = 1_000_000;
     private const int LossWindowCapacity = 256; // HPD: an upper bound on the per-report samples of one second (feedback every 50-100 ms).
     private const int LossValidPackets = 20;
@@ -61,9 +62,11 @@ public sealed class CongestionController
     private readonly ProbeController probes;
     private readonly DelayBasedEstimator delay = new();
     private readonly LossBasedEstimator loss = new();
+    private readonly StandingQueue queue = new();
     private readonly LossSample[] lossWindow = new LossSample[LossWindowCapacity];
 
     private AckedPacket[] received = new AckedPacket[64];
+    private LossPacket[] reported = new LossPacket[64];
     private ProbeClusterBuffer pendingProbes;
     private int pendingProbeCount;
     private AllocationLimits limits;
@@ -78,6 +81,9 @@ public sealed class CongestionController
     private long lastSend = long.MinValue;
     private long sendEpochStart = long.MinValue;
     private long lastFeedback = long.MinValue;
+
+    // The propagation round trip of the newest feedback that reported a packet received, or zero.
+    private long feedbackRoundTrip;
     private long lastHalving = long.MinValue;
     private bool hasFeedback;
     private bool noFeedbackHold;
@@ -94,6 +100,7 @@ public sealed class CongestionController
     private long lastTargetChange;
     private int lastTargetDirection;
     private long lastTarget;
+    private BandwidthLimitedCause lastCause;
 
     private long feedbackReports;
     private long unmatched;
@@ -112,7 +119,7 @@ public sealed class CongestionController
         scale = new TimeScale(options.TimeProvider);
         logger = options.Logger;
         history = new SendHistory(options.Matching == CongestionPacketMatching.SsrcAndRtpSequence);
-        probes = new ProbeController(options.PeriodicAlrProbing);
+        probes = new ProbeController();
         lastNow = scale.ToMicroseconds(options.TimeProvider.GetTimestamp());
         ResetEstimators(lastNow);
         reportedTarget = loss.TargetRate;
@@ -187,7 +194,7 @@ public sealed class CongestionController
             }
 
             lastSend = Math.Max(lastSend, send);
-            alr.OnBytesSent(packet.SizeBytes, send, send);
+            alr.OnBytesSent(packet.SizeBytes, send);
             if (options.CongestionFeedbackNegotiated)
             {
                 // The RTT back-off compares the time since the last propagation-RTT sample, which only congestion feedback
@@ -241,7 +248,7 @@ public sealed class CongestionController
         {
             long time = scale.ToMicroseconds(report.ReceiveTicks);
             Advance(time);
-            if (feedbackReports == 0)
+            if (!hasFeedback)
             {
                 loss.UpdatePacketsLost(Math.Max(report.LostPackets, 0), Math.Max(report.ExpectedPackets, 0), time);
                 MaybeTriggerOnNetworkChanged(time);
@@ -325,6 +332,20 @@ public sealed class CongestionController
     }
 
     /// <summary>
+    /// Says whether the caller has anything that can carry a probe: a sender that pads and has sent media. True until it is
+    /// told otherwise. While it is false no probe is asked for, and the first ones, which find the rate a call starts at, wait
+    /// for it.
+    /// </summary>
+    /// <param name="canProbe">Whether a probe cluster asked for now would be sent.</param>
+    public void SetCanProbe(bool canProbe)
+    {
+        lock (gate)
+        {
+            CommitProbes(probes.SetCanProbe(canProbe, lastNow, ProbeScratch()));
+        }
+    }
+
+    /// <summary>
     /// Advances the controller to <paramref name="nowTicks"/>: applies the time-driven rules (loss evaluation, feedback loss, probe
     /// timeouts) and returns the target, the pacing and padding rates and any new probe clusters. The transport calls it every 25 ms.
     /// </summary>
@@ -344,12 +365,11 @@ public sealed class CongestionController
                 loss.UpdateEstimate(now);
             }
 
-            probes.SetAlrStartTime(hasFeedback && alr.InAlr ? alr.StartedMicroseconds : -1);
             int count = probes.Process(now, hasFeedback, ProbeScratch());
             CommitProbes(count);
             MaybeTriggerOnNetworkChanged(now);
             long target = loss.TargetRate;
-            long paddingRate = Math.Min(limits.MaxPaddingBitrate, target);
+            long paddingRate = PaddingRate(target);
             update = new CongestionUpdate(
                 target,
                 Math.Min(loss.StableTarget, target),
@@ -387,6 +407,7 @@ public sealed class CongestionController
     private void ResetEstimators(long now)
     {
         delay.Reset();
+        queue.Reset();
         loss.Reset();
         acknowledged.Reset();
         probeEstimator.Reset();
@@ -405,6 +426,7 @@ public sealed class CongestionController
         pendingProbes = default;
         pendingProbeCount = 0;
         reportedRtt = 0;
+        feedbackRoundTrip = 0;
 
         long min = options.MinBitrate;
         long max = options.MaxBitrate ?? 0;
@@ -421,6 +443,7 @@ public sealed class CongestionController
         reportedTarget = lastTarget;
         lastTargetDirection = 0;
         lastTargetChange = now;
+        lastCause = BandwidthLimitedCause.DelayBased;
         if (limits.MaxAllocatableBitrate > 0)
         {
             int count = probes.OnMaxTotalAllocatedBitrate(limits.MaxAllocatableBitrate, now, ProbeScratch());
@@ -455,6 +478,14 @@ public sealed class CongestionController
         {
             received = new AckedPacket[Math.Max(received.Length * 2, observations.Length)];
         }
+
+        if (reported.Length < observations.Length)
+        {
+            reported = new LossPacket[Math.Max(reported.Length * 2, observations.Length)];
+        }
+
+        int reportedCount = 0;
+        int openObservation = loss.OpenLossObservation;
 
         int receivedCount = 0;
         long lostBytes = 0;
@@ -492,6 +523,12 @@ public sealed class CongestionController
                 }
 
                 record.Flags |= SentRecord.Received;
+                reported[reportedCount++] = new LossPacket
+                {
+                    SendMicroseconds = record.SendMicroseconds,
+                    Size = record.Size,
+                    LossObservation = record.LossObservation,
+                };
                 received[receivedCount++] = new AckedPacket
                 {
                     SendMicroseconds = record.SendMicroseconds,
@@ -502,9 +539,11 @@ public sealed class CongestionController
             }
             else if ((record.Flags & (SentRecord.LossCounted | SentRecord.Received)) == 0)
             {
-                // Reported lost the first time. A later report may still show it received (late); that is delivered but the
-                // loss stays counted, as libwebrtc's per-report accounting does.
+                // Reported lost the first time. A later report may still show it received (late): the loss model takes it back
+                // if the observation that holds the loss is still open; the loss fraction of the last second keeps it.
                 record.Flags |= SentRecord.LossCounted;
+                record.LossObservation = openObservation;
+                reported[reportedCount++] = new LossPacket { SendMicroseconds = record.SendMicroseconds, Size = record.Size, Lost = true };
                 lostBytes += record.Size;
                 totalBytes += record.Size;
                 lostPackets++;
@@ -547,12 +586,12 @@ public sealed class CongestionController
         if (minPropagationRtt != long.MaxValue)
         {
             loss.UpdatePropagationRtt(feedbackTime, minPropagationRtt);
+            feedbackRoundTrip = minPropagationRtt;
         }
 
         if (previouslyInAlr && !alr.InAlr)
         {
             acknowledged.SetAlrEnded(feedbackTime);
-            probes.SetAlrEndedTime(feedbackTime);
         }
 
         previouslyInAlr = alr.InAlr;
@@ -579,11 +618,16 @@ public sealed class CongestionController
 
         if (probeBitrate.HasValue)
         {
+            probes.OnProbeResult();
+            acknowledged.ExpectFastChange();
+
             // The pinned libwebrtc defines LinkCapacityEstimator::OnProbeRate but never calls it; HPD wires it on purpose (design section 4.2).
             delay.RateControl.LinkCapacity.OnProbeRate(probeBitrate.Value);
         }
 
-        DelayBasedEstimator.Result result = delay.Process(sorted, feedbackTime, acked, probeBitrate);
+        bool wasDraining = queue.Draining;
+        queue.Update(sorted, feedbackTime);
+        DelayBasedEstimator.Result result = delay.Process(sorted, feedbackTime, acked, probeBitrate, queue.Delay);
         if (result.Updated)
         {
             if (result.Probe)
@@ -597,33 +641,38 @@ public sealed class CongestionController
         AddLossSample(feedbackTime, lostBytes, totalBytes, lostPackets, totalPackets);
         if (lossWindowTotalPackets >= LossValidPackets && lossWindowTotalBytes > 0)
         {
-            int fraction = (int)Math.Min(255, lossWindowLostBytes * 256 / lossWindowTotalBytes);
-            loss.UpdateFractionLoss(fraction, feedbackTime);
-        }
-        else
-        {
-            loss.OnFeedback(feedbackTime);
+            loss.SetFeedbackLossFraction((int)Math.Min(255, lossWindowLostBytes * 256 / lossWindowTotalBytes));
         }
 
+        loss.UpdateFeedback(reported.AsSpan(0, reportedCount), delay.LastEstimate, acked ?? 0, alr.InAlr);
+        loss.UpdateEstimate(feedbackTime);
+
+        if (wasDraining && !queue.Draining)
+        {
+            EndDrain(feedbackTime);
+        }
+
+        // Below the delivered rate while the queue drains, so that it shrinks.
+        loss.SetDrainLimit(queue.Draining ? (long)(queue.DeliveredBitrate * queue.DrainFactor) : long.MaxValue);
         MaybeTriggerOnNetworkChanged(feedbackTime);
         if (result.RecoveredFromOveruse)
         {
-            if (alr.InAlr)
-            {
-                probes.SetAlrStartTime(alr.StartedMicroseconds);
-            }
-            else
-            {
-                probes.SetAlrStartTime(-1);
-            }
+            CommitProbes(probes.RequestProbe(feedbackTime, ProbeScratch()));
+        }
+    }
 
-            int count = probes.RequestProbe(feedbackTime, ProbeScratch());
-            CommitProbes(count);
-        }
-        else
+    // While a queue stands the delivered rate is the path's. The delay-based estimate from before is not kept above it, or it would
+    // fill the queue again at once; and what the loss model saw was the drop.
+    private void EndDrain(long feedbackTime)
+    {
+        long decreased = (long)(AimdRateControl.Beta * queue.DeliveredBitrate);
+        if (decreased > 0 && decreased < delay.LastEstimate)
         {
-            probes.SetAlrStartTime(alr.InAlr ? alr.StartedMicroseconds : -1);
+            delay.SetEstimate(decreased, feedbackTime);
+            loss.UpdateDelayBasedEstimate(feedbackTime, delay.LastEstimate);
         }
+
+        loss.RestartLossModel();
     }
 
     /// <summary>
@@ -697,11 +746,10 @@ public sealed class CongestionController
         }
     }
 
-    // The last second of loss, without what a decrease has already answered: one burst cuts once, as one report does for libwebrtc's estimator, instead
-    // of on every feedback for as long as it stays in the window.
+    // The last second of loss.
     private void AddLossSample(long time, long lostBytes, long totalBytes, long lostPackets, long totalPackets)
     {
-        while (lossCount > 0 && (time - lossWindow[lossHead].Time > LossWindowMicroseconds || lossCount == LossWindowCapacity || lossWindow[lossHead].Time <= loss.TimeLastDecrease))
+        while (lossCount > 0 && (time - lossWindow[lossHead].Time > LossWindowMicroseconds || lossCount == LossWindowCapacity))
         {
             ref LossSample old = ref lossWindow[lossHead];
             lossWindowLostBytes -= old.LostBytes;
@@ -771,6 +819,7 @@ public sealed class CongestionController
             {
                 loss.SetSendBitrate(halved, now);
                 delay.SetEstimate(halved, now);
+                loss.RestartLossModel();
                 pendingLog.FeedbackHalved = true;
                 pendingLog.Silence = silence;
                 pendingLog.Target = halved;
@@ -778,6 +827,9 @@ public sealed class CongestionController
             }
         }
     }
+
+    // While the loss model tries a higher rate, padding fills what the encoder leaves, so that the rate is really tried.
+    private long PaddingRate(long target) => loss.IncreasingWithPadding ? target : Math.Min(limits.MaxPaddingBitrate, target);
 
     private long PacingRate(long target)
     {
@@ -823,9 +875,11 @@ public sealed class CongestionController
             }
         }
 
-        if (target != lastTarget)
+        // The probe controller hears of a new target and of a new cause: the loss model can change state at one target.
+        BandwidthLimitedCause cause = LimitedCause(now);
+        if (target != lastTarget || cause != lastCause)
         {
-            BandwidthLimitedCause cause = LimitedCause(now);
+            lastCause = cause;
             int count = probes.SetEstimatedBitrate(target, cause, now, ProbeScratch());
             CommitProbes(count);
             lastTarget = target;
@@ -835,7 +889,7 @@ public sealed class CongestionController
     private BandwidthLimitedCause LimitedCause(long now)
     {
         BandwidthUsage detector = delay.LastState;
-        if (detector == BandwidthUsage.Overusing || detector == BandwidthUsage.Underusing)
+        if (queue.Draining || detector == BandwidthUsage.Overusing || detector == BandwidthUsage.Underusing)
         {
             return BandwidthLimitedCause.DelayIncreased;
         }
@@ -869,6 +923,12 @@ public sealed class CongestionController
         if (limits.MinAllocatableBitrate > 0 && target <= loss.MinConfigured && loss.MinConfigured == limits.MinAllocatableBitrate)
         {
             return BandwidthLimit.Allocation;
+        }
+
+        // The drain is the delay's doing, whatever the loss model says meanwhile.
+        if (queue.Draining)
+        {
+            return BandwidthLimit.Delay;
         }
 
         return loss.IsRttAboveLimit || loss.LossLimited(now) ? BandwidthLimit.Loss : BandwidthLimit.Delay;
@@ -907,9 +967,11 @@ public sealed class CongestionController
             TargetBitrate = target,
             StableTargetBitrate = Math.Min(loss.StableTarget, target),
             PacingBitrate = PacingRate(target),
-            PaddingBitrate = Math.Min(limits.MaxPaddingBitrate, target),
+            PaddingBitrate = PaddingRate(target),
             RoundTripTime = TimeSpan.FromTicks(loss.RoundTripTime * (TimeSpan.TicksPerMillisecond / 1000)),
             LossFraction = loss.FractionLoss / 256.0,
+            FeedbackLossFraction = lossWindowTotalBytes > 0 ? (double)lossWindowLostBytes / lossWindowTotalBytes : 0,
+            FeedbackRoundTripTime = TimeSpan.FromTicks(feedbackRoundTrip * (TimeSpan.TicksPerMillisecond / 1000)),
             State = CurrentState(now),
             Limit = CurrentLimit(now),
             InApplicationLimitedRegion = alr.InAlr,

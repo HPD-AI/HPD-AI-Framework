@@ -154,18 +154,103 @@ public sealed class RtcpAccountTests
         Assert.True(timing.EarlyNextDue > 10 * 3600 * Frequency);
     }
 
-    [Fact]
-    public void ASenderUsesItsQuarterOfTheBandwidth_ForTheAvpfInterval()
+    [Theory]
+    [InlineData(2, 1, true)]
+    [InlineData(3, 1, true)]
+    [InlineData(6, 2, false)]
+    [InlineData(40, 20, false)]
+    [InlineData(40, 21, true)]
+    public void TheAvpfIntervalCountsTheTwoEndsOfThePath_NotTheirStreams(int members, int senders, bool weSent)
     {
         RtpRtcpTiming timing = Timing();
-        timing.SetGroup(membersNow: 3, sendersNow: 1, weSentNow: true, now: 0);
+        timing.SetGroup(members, senders, weSent, now: 0);
         timing.Start(0);
 
-        // senders (1) <= 25% of members (3)? 1 <= 0.75 is false, so everyone shares the whole RTCP bandwidth: n = 3.
-        Assert.Equal(3 * 128 / (1_000_000 * 0.05 / 8), Seconds(timing.EarlyInterval), 6);
+        // Someone sends, so more than a quarter of the two members do, and both share the whole RTCP bandwidth: n = 2.
+        Assert.Equal(2 * 128 / (1_000_000 * 0.05 / 8), Seconds(timing.EarlyInterval), 6);
+    }
+
+    [Fact]
+    public void TheAvpfInterval_OfTwoEndsThatOnlyListen_IsTwoSharesOfTheReceiversBandwidth()
+    {
+        RtpRtcpTiming timing = Timing();
+        timing.SetGroup(membersNow: 6, sendersNow: 0, weSentNow: false, now: 0);
+        timing.Start(0);
+
+        Assert.Equal(2 * 128 / (1_000_000 * 0.05 / 8 * 0.75), Seconds(timing.EarlyInterval), 6);
+    }
+
+    // A peer with many streams, as an SFU: its sender takes a second without feedback for a broken path and halves its rate.
+    [Fact]
+    public async Task CongestionFeedbackKeepsItsPace_HoweverManyStreamsThePeerHas()
+    {
+        await using FeedbackKit kit = FeedbackKit.Create(reducedSize: true);
+        await SendFirstCompoundAsync(kit);
+        for (uint stream = 0; stream < 16; stream++)
+        {
+            byte[] report = Wire.ReceiverReport(0x7000 + stream);
+            kit.Transport.ProcessDatagram(report, report.Length);
+        }
+
+        kit.Time.Advance(TimeSpan.FromSeconds(6));
+        await kit.SettleAsync();
+        int seen = Feedback();
+        int since = 0;
+        int longest = 0;
+        for (int i = 1; i <= 600; i++, since += 5)
+        {
+            if (i % 100 == 0)
+            {
+                for (uint stream = 0; stream < 16; stream++)
+                {
+                    byte[] report = Wire.ReceiverReport(0x7000 + stream);
+                    kit.Transport.ProcessDatagram(report, report.Length);
+                }
+            }
+
+            kit.ReceivePacket((ushort)i, (ushort)i);
+            kit.Time.Advance(TimeSpan.FromMilliseconds(5));
+            await kit.SettleAsync();
+            if (Feedback() is int now && now > seen)
+            {
+                longest = Math.Max(longest, since);
+                (seen, since) = (now, 0);
+            }
+        }
+
+        Assert.True(Math.Max(longest, since) <= 150, $"{Math.Max(longest, since)} ms without feedback; T_rr {Seconds(kit.Transport.RtcpAccount.EarlyInterval) * 1000:F0} ms.");
+
+        int Feedback() => Packets(kit).Count(static packet => packet.Type == 205 && packet.Format == 15);
     }
 
     // The component, with the transport: priority, merging and reduced size -----------------------------------------
+
+    // Packets 2 ms apart, as padding and a paced picture are, and timers that fire 3 ms late, as real ones do.
+    [Fact]
+    public async Task CongestionFeedbackKeepsItsPace_WhenTimersAreLateAndPacketsKeepComing()
+    {
+        await using FeedbackKit kit = FeedbackKit.Create(
+            reducedSize: true,
+            time: new ManualTimeProvider(new DateTimeOffset(2026, 12, 25, 12, 0, 0, TimeSpan.Zero)) { TimerLateness = TimeSpan.FromMilliseconds(3) });
+        await SendFirstCompoundAsync(kit);
+        int seen = 0;
+        int since = 0;
+        int longest = 0;
+        for (int i = 1; i <= 1000; i++, since += 2)
+        {
+            kit.ReceivePacket((ushort)i, (ushort)i);
+            kit.Time.Advance(TimeSpan.FromMilliseconds(2));
+            await kit.SettleAsync();
+            int now = Packets(kit).Count(static packet => packet.Type == 205 && packet.Format == 15);
+            if (now > seen)
+            {
+                longest = Math.Max(longest, since);
+                (seen, since) = (now, 0);
+            }
+        }
+
+        Assert.True(Math.Max(longest, since) <= 150, $"{Math.Max(longest, since)} ms without feedback.");
+    }
 
     private static List<(byte Type, int Format, byte[] Bytes)> Packets(FeedbackKit kit) => kit.SentRtcpPackets();
 

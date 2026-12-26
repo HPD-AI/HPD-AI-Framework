@@ -66,6 +66,31 @@ public sealed class SeedSweepTests(ITestOutputHelper output)
     public void Drop_QueueAfter3s() => Sweep("drop: max queue 3-15 s after", "ms", false, 100, seed =>
         Drop(seed).Samples.Where(s => s.At >= TimeSpan.FromSeconds(23) && s.At < TimeSpan.FromSeconds(35)).Max(s => s.QueueDelay.TotalMilliseconds));
 
+    /// <summary>
+    /// Nothing moves for a while, then the path is what it was: a link that roams, or a receiver that is held up. The rate must not
+    /// collapse, as it does after a drop of the path. The bar is half the capacity; without the pause the target is about 2.1 Mbit/s.
+    /// </summary>
+    [Theory]
+    [InlineData(300, true)]
+    [InlineData(500, true)]
+    [InlineData(300, false)]
+    [InlineData(500, false)]
+    public void PauseOfTheLinkOrTheReceiver_KeepsTheRate(int milliseconds, bool link) => Sweep($"{(link ? "link" : "receiver")} pause of {milliseconds} ms: lowest target after", "kbit/s", true, 1250, seed =>
+    {
+        TimeSpan at = TimeSpan.FromSeconds(20 + (seed * 0.173));
+        Pause[] pauses = [new Pause(at, at + TimeSpan.FromMilliseconds(milliseconds))];
+        using var sim = new CongestionSimulation(new SimulationOptions
+        {
+            QueueLimit = TimeSpan.FromSeconds(1),
+            Jitter = Jitter,
+            Seed = seed,
+            LinkPauses = link ? pauses : [],
+            ReceiverPauses = link ? [] : pauses,
+        });
+        sim.RunUntil(TimeSpan.FromSeconds(35));
+        return sim.Samples.Where(s => s.At >= at).Min(s => s.Target) / 1000.0;
+    });
+
     [Fact]
     public void Rfc8888_RampAndDrop()
     {
@@ -116,7 +141,8 @@ public sealed class SeedSweepTests(ITestOutputHelper output)
             using var sim = new CongestionSimulation(new SimulationOptions { QueueLimit = TimeSpan.FromMilliseconds(150), RandomLoss = 0.15, Jitter = Jitter, Seed = seed });
             sim.RunUntil(TimeSpan.FromSeconds(120));
             Assert.Empty(sim.BreakerEvents);
-            Assert.True(sim.Samples.Where(s => s.At >= TimeSpan.FromSeconds(60)).Max(s => s.Target) < 1_000_000);
+            // The loss model allows 100 kbit/s / (loss - 0.05) above 5% loss: 1 Mbit/s at exactly 15%, and more while the measured loss is lower.
+            Assert.True(sim.Samples.Where(s => s.At >= TimeSpan.FromSeconds(60)).Max(s => s.Target) < 1_500_000);
             return sim.Samples.Min(s => s.AudioBitrate) / 1000.0;
         });
     }

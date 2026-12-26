@@ -52,8 +52,10 @@ public sealed class RtpCallSessionTests
         IAudioSink outbound = call.Audio.Outbound!;
 
         // First session: PCMU at the endpoint's own rate.
+        MediaSession retired;
         await using (SessionPair first = await SessionPair.StartAsync(RtpAudioCodec.Pcmu(), call.SessionSink))
         {
+            retired = first.Call;
             call.Attach(first.Call);
             call.Open();
             Assert.Same(first.Call.Pipeline, call.Pipeline);
@@ -72,9 +74,10 @@ public sealed class RtpCallSessionTests
         await AssertOutboundToneAsync(outbound, second.Peer, peerRate: 16000);
         await AssertInboundToneAsync(second.Peer.OutboundAudio!, peerRate: 16000, inbound);
 
-        // The peer keeps sending, so the counters only grow: the call's, read after the session's, is at least the session's
-        // and at most a few packets (20 ms each) ahead of it.
-        long sessionReceived = second.Call.ReceivedRtpPackets;
+        // The call's counters add up both sessions. The second peer keeps sending, so they only grow: the call's, read after the
+        // sessions', is at least theirs and at most a few packets (20 ms each) ahead.
+        Assert.True(retired.ReceivedRtpPackets > 0);
+        long sessionReceived = retired.ReceivedRtpPackets + second.Call.ReceivedRtpPackets;
         AudioStatistics audio = call.Audio.Statistics;
         Assert.InRange(audio.ReceivedPackets, sessionReceived, sessionReceived + 3);
         Assert.True(second.Call.DroppedRtpPackets >= audio.DroppedPackets);
@@ -115,6 +118,10 @@ public sealed class RtpCallSessionTests
         Assert.Same(pair.Call.Pipeline, call.Detach());
         Assert.Null(call.Pipeline);
         Assert.Null(call.Detach());
+
+        // The transport is the call's with or without audio: its figures stay until it is taken away.
+        Assert.NotNull(call.Statistics.TargetBitrate);
+        call.ReleaseTransport();
         Assert.Equal(default, call.Statistics);
 
         // The 25 frames written above each left as one packet before the write returned, but the peer may still be
@@ -526,9 +533,15 @@ public sealed class RtpCallSessionTests
 
         public IAudioFrameViewSink? SessionSink => PipelineInboundAudioSink;
 
-        public void Attach(MediaSession session) => SetPipeline(session.Pipeline, session.Transport);
+        public void Attach(MediaSession session)
+        {
+            SetTransport(session.Transport);
+            SetPipeline(session.Pipeline);
+        }
 
         public AudioPipeline? Detach() => DetachPipeline();
+
+        public void ReleaseTransport() => SetTransport(null);
 
         public void Open() => OpenOutbound();
 

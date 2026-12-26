@@ -91,11 +91,23 @@ jobs:
         working-directory: ${{ env.OPUS_NATIVE }}
         run: dotnet run --file pack/prepare-libopus.cs -- --output-root obj/OpusPack --rid osx-arm64
 
+      # The umbrella references HPD-Video.Codecs.Vpx.Native, which bundles the library staged here into what builds on it:
+      # the AOT smoke's video call runs on it.
+      - name: Build libvpx
+        working-directory: dotnet/shared/src/HPD-RealtimeMedia/src/HPD-Video.Codecs.Vpx.Native
+        run: |
+          brew install nasm
+          dotnet run --file pack/prepare-libvpx.cs -- --output-root obj/VpxPack --rid osx-arm64
+
       - name: Build (Release)
         run: |
           echo "HPD_LIBOPUS_PATH=$GITHUB_WORKSPACE/$OPUS_NATIVE/obj/OpusPack/runtimes/osx-arm64/native/libopus.dylib" >> "$GITHUB_ENV"
           dotnet build "$RM_SOLUTION" -c Release 2>&1 | tee build.log
           grep -E "Warning\(s\)|Error\(s\)" build.log | tail -2
+
+      - name: Turn off Spotlight indexing
+        # Spotlight indexes the checkout and the build output while the tests run: up to 1.3 of the runner's 3 processors.
+        run: sudo mdutil -a -i off
 
       - name: Turn off timer coalescing
         # The runner service runs at background QoS, where macOS batches timer wake-ups by up to 100 ms
@@ -120,6 +132,12 @@ jobs:
 
       - name: Test every project (Release, net11.0 and net10.0)
         shell: bash
+        env:
+          # A test host once ended without a word. The runtime writes the stacks of a crash as JSON; no memory dump, which could
+          # hold keys.
+          DOTNET_DbgEnableMiniDump: 1
+          DOTNET_EnableCrashReportOnly: 1
+          DOTNET_DbgMiniDumpName: ${{ github.workspace }}/test-logs/crash.%e.%p
         run: |
           # GitHub runs bash with -e; a failing project must not end the loop.
           set +e -uo pipefail
@@ -149,6 +167,10 @@ jobs:
           echo "## macOS arm64 suite" >> "$GITHUB_STEP_SUMMARY"
           sed 's/^/    /' summary.txt >> "$GITHUB_STEP_SUMMARY"
           exit $failed
+
+      - name: Collect the system's crash reports
+        if: failure()
+        run: cp -R "$HOME/Library/Logs/DiagnosticReports" test-logs/diagnostic-reports 2>/dev/null || true
 
       - name: Native AOT smoke (osx-arm64)
         if: always()
@@ -200,6 +222,18 @@ jobs:
         working-directory: ${{ env.OPUS_NATIVE }}
         run: dotnet run --file pack/prepare-libopus.cs -- --output-root obj/OpusPack --rid ${{ matrix.rid }}
 
+      # The harness answers video calls with the umbrella's video defaults, on the library staged here.
+      - name: Build libvpx
+        working-directory: dotnet/shared/src/HPD-RealtimeMedia/src/HPD-Video.Codecs.Vpx.Native
+        run: |
+          if [ "$RUNNER_OS" = "macOS" ]; then brew install nasm; else sudo apt-get update && sudo apt-get install -y nasm; fi
+          dotnet run --file pack/prepare-libvpx.cs -- --output-root obj/VpxPack --rid ${{ matrix.rid }}
+
+      - name: Turn off Spotlight indexing (macOS)
+        if: runner.os == 'macOS'
+        # Spotlight indexes the checkout and the build output while the tests run: up to 1.3 of the runner's 3 processors.
+        run: sudo mdutil -a -i off
+
       - name: Turn off timer coalescing (macOS)
         if: runner.os == 'macOS'
         # As in the suite job: the runner service's background QoS lets macOS batch timer wake-ups by up to 100 ms.
@@ -217,12 +251,25 @@ jobs:
           google-chrome --version 2>/dev/null || "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" --version || true
           PLAYWRIGHT_DIR="$RUNNER_TEMP/pw" node "$HARNESS/ci/chrome-interop.mjs" --channel chrome --out "$RUNNER_TEMP/chrome-interop"
 
+      # Browser video, both directions, on the libvpx staged above (the harness's build output carries it). Runs even when
+      # the interop checks fail, so both report.
+      - name: Chrome video acceptance (V-S5 design 8)
+        if: ${{ !cancelled() }}
+        timeout-minutes: 15
+        # On the Mac, at the priority of a program in use: see the script.
+        run: |
+          foreground=(); if [ "$RUNNER_OS" = "macOS" ]; then foreground=("$HARNESS/ci/mac-foreground.sh"); fi
+          export PLAYWRIGHT_DIR="$RUNNER_TEMP/pw"
+          ${foreground[@]+"${foreground[@]}"} node "$HARNESS/ci/chrome-video.mjs" --channel chrome --out "$RUNNER_TEMP/chrome-video"
+
       - name: Upload results
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: chrome-interop-${{ matrix.rid }}
-          path: ${{ runner.temp }}/chrome-interop
+          path: |
+            ${{ runner.temp }}/chrome-interop
+            ${{ runner.temp }}/chrome-video
 
   video-natives:
     name: Video natives (${{ matrix.rid }})
@@ -306,6 +353,11 @@ jobs:
           cd "$R/src"
           make -j"$(getconf _NPROCESSORS_ONLN)" BUILDTYPE=Release libraries SHLDFLAGS="$shldflags" > "$R/make.log" 2>&1 || { tail -50 "$R/make.log"; exit 1; }
           ls -la libopenh264*
+
+      - name: Turn off Spotlight indexing (macOS)
+        if: runner.os == 'macOS'
+        # Spotlight indexes the checkout and the build output while the tests run: up to 1.3 of the runner's 3 processors.
+        run: sudo mdutil -a -i off
 
       - name: Turn off timer coalescing (macOS)
         if: runner.os == 'macOS'

@@ -336,6 +336,46 @@ public sealed class RtpJitterBufferTests
         Assert.DoesNotContain(run.Items, x => x.Index == 30 && x.Kind == RtpPlayoutKind.Packet);
     }
 
+    /// <summary>
+    /// A receiver that stood still past the idle timeout asks for steps before the packets that came meanwhile are inserted. What
+    /// it holds is good audio: it plays, and only then does the stream go idle.
+    /// </summary>
+    [Theory]
+    [InlineData(490)]
+    [InlineData(510)]
+    [InlineData(2000)]
+    public void AfterAStallOfTheReceiver_WhatIsBufferedPlays_BeforeTheStreamGoesIdle(int stallMs)
+    {
+        RtpJitterBuffer buffer = new(new RtpJitterBufferOptions(), ClockRate);
+        long origin = 7_000_000_000;
+        byte[] payload = new byte[8];
+        int played = 0;
+        for (int i = 0; i < 50; i++)
+        {
+            long arrival = origin + Ms(i * FrameMs);
+            buffer.Insert(Header((ushort)(1000 + i), (uint)(i * FrameUnits)), payload, arrival);
+            while (buffer.TryDequeue(arrival, out RtpPlayoutItem item))
+            {
+                Assert.Equal(RtpPlayoutKind.Packet, item.Kind);
+                played++;
+            }
+        }
+
+        Assert.InRange(buffer.Statistics.BufferedPackets, 2, 3);
+        long resumed = origin + Ms((49 * FrameMs) + stallMs);
+        while (buffer.TryDequeue(resumed, out RtpPlayoutItem item))
+        {
+            played += item.Kind == RtpPlayoutKind.Packet ? 1 : 0;
+        }
+
+        Assert.Equal(50, played);
+        Assert.Equal(50, buffer.Statistics.PlayedPackets);
+        Assert.Equal(0, buffer.Statistics.BufferedPackets);
+
+        // Idle once empty: the next packet starts a fresh timeline, and what stood still is not made up with silence.
+        Assert.InRange(buffer.Statistics.SilenceFrames, 0, stallMs > 500 ? 0 : 500 / FrameMs);
+    }
+
     [Fact]
     public void Idle600ms_StopsThenRebuffersWithDiscontinuity()
     {

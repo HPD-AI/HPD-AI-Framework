@@ -9,11 +9,14 @@ using HPD.Audio.Rtp;
 using HPD.Calls.Rtp;
 using HPD.Media.Rtp.Audio;
 using HPD.Media.Rtp.Audio.Sdp;
+using HPD.Media.Rtp.Video.Sdp;
 using HPD.Media.RtpTransport;
 using HPD.Media.Sdp;
 using HPD.Media.Srtp;
 using HPD.Media.Transport;
 using HPD.Media.WebRTC;
+using HPD.Video.Codecs;
+using HPD.Video.Pipeline;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 
@@ -67,10 +70,24 @@ public sealed record WebRtcCallOptions : RtpCallOptions
     public TimeSpan GatheringTimeout { get; init; } = TimeSpan.FromSeconds(5);
 
     /// <summary>
+    /// Gets how the call sends and receives video (<see cref="Call.Video"/> and <see cref="Call.Screen"/>), or null, the
+    /// default, for a call without video: an offer's video sections are rejected and none is offered. A server that did not
+    /// ask for video should not decode whatever a page sends it.
+    /// </summary>
+    public RtpVideoOptions? Video { get; init; }
+
+    /// <summary>
+    /// Gets a value indicating whether a call this side offers (<see cref="WebRtcCall.OfferAsync"/>) offers audio. True by
+    /// default; false offers video only, which needs <see cref="Video"/>. It does not change how an offer is answered.
+    /// </summary>
+    public bool OfferAudio { get; init; } = true;
+
+    /// <summary>
     /// Gets the factory of the loggers of calls created with these options and of the <see cref="WebRtcCallEndpoint"/>
     /// that admits them, or null for <see cref="NullLoggerFactory"/> (no logging). Calls log under
     /// <c>HPD.Calls.WebRTC.WebRtcCall</c>, the endpoint under <c>HPD.Calls.WebRTC.WebRtcCallEndpoint</c>, their
-    /// audio pipelines under <c>HPD.Audio.Rtp.AudioPipeline</c>, their RTP transports under <c>HPD.Media.RtpTransport.*</c>, and
+    /// audio pipelines under <c>HPD.Audio.Rtp.AudioPipeline</c>, their video pipelines under
+    /// <c>HPD.Video.Pipeline.VideoPipeline</c> (event ids 7200-7299), their RTP transports under <c>HPD.Media.RtpTransport.*</c>, and
     /// candidate gathering under <c>HPD.Media.WebRTC.FullIceDatagramPathFactory</c>. Event ids are 5000-5199 for WebRTC,
     /// 5200-5399 for the audio pipeline, and 5800-5899 for the RTP transport.
     /// </summary>
@@ -78,26 +95,33 @@ public sealed record WebRtcCallOptions : RtpCallOptions
 }
 
 /// <summary>
-/// One WebRTC audio call, assembled from the HPD-RealtimeMedia primitives: a <see cref="WebRtcPeerConnection"/> with one
-/// audio transceiver (ICE with STUN and TURN, offer/answer, DTLS-SRTP, and the RTP transport that carries RTP and RTCP) and an
-/// <see cref="AudioPipeline"/> on the transceiver's sender and receiver (the codecs, the jitter buffer, and DTMF). Answer a browser's offer with <see cref="AnswerAsync"/>, or offer with
-/// <see cref="OfferAsync"/> and <see cref="AcceptAnswerAsync"/>; a later offer from the peer, such as after
-/// <c>pc.restartIce()</c>, goes to <see cref="RenegotiateAsync"/>.
+/// One WebRTC call, assembled from the HPD-RealtimeMedia primitives: a <see cref="WebRtcPeerConnection"/> (ICE with STUN
+/// and TURN, offer/answer, DTLS-SRTP, and the RTP transport that carries RTP and RTCP), an <see cref="AudioPipeline"/> on the
+/// section of its audio (the codecs, the jitter buffer, and DTMF) and, with <see cref="WebRtcCallOptions.Video"/>, the video
+/// pipelines of a camera and a screen share (<see cref="RtpVideoChannel"/>). Answer a browser's offer with
+/// <see cref="AnswerAsync"/>, or offer with <see cref="OfferAsync"/> and <see cref="AcceptAnswerAsync"/>; a later offer from
+/// the peer, such as one that turns a camera on or after <c>pc.restartIce()</c>, goes to <see cref="RenegotiateAsync"/>.
 /// </summary>
 /// <remarks>
 /// <para>
 /// The call connects in the background as soon as both descriptions are known. <see cref="CallAudio.Inbound"/>
 /// and <see cref="CallAudio.Outbound"/> exist from the start: inbound audio arrives once connected, and
 /// outbound frames written before that are dropped. Await <see cref="WaitForConnectedAsync"/> to know
-/// the outcome; failures carry a <see cref="CallFailure"/>.
+/// the outcome; failures carry a <see cref="CallFailure"/>. A call needs at least one audio or video section it can take;
+/// one with video only gains audio when the peer adds it, and <see cref="Call.Media"/> says what is negotiated now.
+/// </para>
+/// <para>
+/// A section gets its role when it first appears and keeps it: the first audio section is <see cref="Call.Audio"/>, a second
+/// one is answered inactive (kept for the sound of a shared screen), the first video section is <see cref="Call.Video"/> and
+/// the second <see cref="Call.Screen"/>. A stopped section gives its role back before the offer's new sections take theirs.
+/// A peer must therefore add a camera section before a screen section, and turns a camera off by changing its direction.
 /// </para>
 /// <para>
 /// Local candidates are gathered before the description is written, so the description carries them
 /// all and ends with end-of-candidates. Remote candidates may come in the description or later through
-/// <see cref="AddRemoteCandidateAsync"/>. Extra audio m-lines in an offer are answered inactive, and other m-lines
-/// rejected. Sent audio carries the RFC 6464 audio level and the MID header extension when the peer negotiates them, and
-/// is resent on NACK when negotiated. <see cref="PeerConnection"/> and <see cref="RtpCall.Pipeline"/> expose the
-/// running connection and audio pipeline.
+/// <see cref="AddRemoteCandidateAsync"/>. Sent audio carries the RFC 6464 audio level and the MID header extension when the
+/// peer negotiates them, and is resent on NACK when negotiated. <see cref="PeerConnection"/> and
+/// <see cref="RtpCall.Pipeline"/> expose the running connection and audio pipeline.
 /// </para>
 /// </remarks>
 public sealed class WebRtcCall : RtpCall
@@ -109,8 +133,18 @@ public sealed class WebRtcCall : RtpCall
     private readonly SemaphoreSlim negotiation = new(1, 1);
     private readonly ILoggerFactory loggerFactory;
     private readonly ILogger logger;
-    private WebRtcTransceiver? transceiver;
-    private RtpAudioMediaMap? map;
+
+    // Under the negotiation lock: the sections that hold a role, the audio pipeline's section, and whether media runs.
+    private readonly List<Section> sections = [];
+    private readonly RtpVideoChannel? camera;
+    private readonly RtpVideoChannel? screen;
+    private readonly string mediaStream = "hpd-" + RandomToken();
+    private readonly string screenStream = "hpd-" + RandomToken();
+    private Section? audioRunning;
+    private IClearableAudioSink? attached;
+    private bool running;
+    private bool stopped;
+    private volatile CallMediaKinds media = CallMediaKinds.Audio;
     private long? pendingOfferId;
     private bool answered;
     private Task connectTask = Task.CompletedTask;
@@ -132,7 +166,23 @@ public sealed class WebRtcCall : RtpCall
 
         // Kept apart from the source, which closing disposes, so late waits still see the end.
         ending = lifetime.Token;
+
+        // A factory with no codec, such as a bundled library that does not load here, leaves the call without video.
+        if (options.Video is { Codecs.Capabilities.Count: > 0 } video)
+        {
+            var budget = new RtpVideoBudget(video.MaxBitrate);
+            camera = CreateChannel(Video, video, RtpVideoRole.Camera, budget);
+            screen = CreateChannel(Screen, video, RtpVideoRole.Screen, budget);
+        }
     }
+
+    /// <summary>Gets the kinds of media negotiated now; before the first exchange of an offer, those offered.</summary>
+    public override CallMediaKinds Media => media;
+
+    private RtpVideoChannel CreateChannel(CallVideo video, RtpVideoOptions options, RtpVideoRole role, RtpVideoBudget budget) =>
+        new(SupportVideo(video, options.InboundFrameCapacity), options, role, budget, CaptureTimeline, TimeProvider, loggerFactory);
+
+    private static string RandomToken() => Convert.ToHexString(RandomNumberGenerator.GetBytes(12)).ToLowerInvariant();
 
     /// <summary>How long past <see cref="WebRtcCallOptions.GatheringTimeout"/> the call waits for the connection to complete gathering.</summary>
     private static readonly TimeSpan GatheringGrace = TimeSpan.FromSeconds(1);
@@ -194,10 +244,14 @@ public sealed class WebRtcCall : RtpCall
     /// The call's <see cref="Call.Direction"/> is <see cref="CallDirection.Outbound"/>.
     /// </summary>
     /// <remarks>
+    /// <para>
+    /// The offer has an audio section unless <see cref="WebRtcCallOptions.OfferAudio"/> is false and, with
+    /// <see cref="WebRtcCallOptions.Video"/>, a video section for the camera and one for the screen, all sending and receiving.
+    /// </para>
     /// <see cref="CallAudio.Inbound"/> and <see cref="CallAudio.Outbound"/> exist from the offer on, in the format
     /// of the first available codec. The answer can only narrow what was offered: a different codec is converted at the
     /// call's edge, and an answer that sends or receives in one direction only completes the other direction's endpoint
-    /// (<see cref="CallAudio.CanSend"/>, <see cref="CallAudio.CanReceive"/>).
+    /// (<see cref="CallAudio.State"/>).
     /// <para>
     /// WebRTC signaling carries no identity: pass this side as <paramref name="from"/> and the peer being called as
     /// <paramref name="to"/> when the application knows them. Both are fixed for the life of the call.
@@ -215,10 +269,21 @@ public sealed class WebRtcCall : RtpCall
         CallParty? to = null,
         CancellationToken cancellationToken = default)
     {
+        ArgumentNullException.ThrowIfNull(options);
+        if (!options.OfferAudio && options.Video is null)
+        {
+            throw new ArgumentException("A call that offers no audio needs video.", nameof(options));
+        }
+
         WebRtcCall call = await CreateAsync(id, CallDirection.Outbound, new CallIdentity(RouteName, from, to), options, cancellationToken).ConfigureAwait(false);
         try
         {
-            call.transceiver = call.connection.AddTransceiver(new WebRtcTransceiverInit { Kind = RtpMediaKind.Audio, Direction = SdpMediaDirection.SendRecv });
+            if (!options.OfferAudio && call.camera is null)
+            {
+                throw new CallException(CallFailure.NoCommonCodec, "The video codecs of a call that offers no audio are unavailable.");
+            }
+
+            call.AddOfferedSections();
             WebRtcLocalOffer offer;
             try
             {
@@ -231,7 +296,7 @@ public sealed class WebRtcCall : RtpCall
 
             call.pendingOfferId = offer.OfferId;
             call.LocalDescription = offer.Description.Sdp;
-            call.CreateAudioEndpoints(OfferFormat(options), canReceive: true, canSend: true);
+            call.CreateAudioEndpoints(OfferFormat(options), canReceive: options.OfferAudio, canSend: options.OfferAudio);
             return call;
         }
         catch
@@ -246,7 +311,8 @@ public sealed class WebRtcCall : RtpCall
     {
         ArgumentNullException.ThrowIfNull(answerSdp);
         ThrowIfClosing();
-        await negotiation.WaitAsync(cancellationToken).ConfigureAwait(false);
+        using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, ending);
+        await EnterNegotiationAsync(linked.Token, cancellationToken).ConfigureAwait(false);
         try
         {
             if (pendingOfferId is not { } offerId || answered)
@@ -254,7 +320,7 @@ public sealed class WebRtcCall : RtpCall
                 throw new CallException(CallFailure.InvalidState, "No offer is waiting for an answer.");
             }
 
-            WebRtcSessionStatus status = await connection.SetRemoteAnswerAsync(answerSdp, offerId, cancellationToken).ConfigureAwait(false);
+            WebRtcSessionStatus status = await connection.SetRemoteAnswerAsync(answerSdp, offerId, linked.Token).ConfigureAwait(false);
             if (status != WebRtcSessionStatus.Success)
             {
                 throw new CallException(CallFailure.AnswerRejected, $"The answer was rejected ({status}).");
@@ -262,8 +328,15 @@ public sealed class WebRtcCall : RtpCall
 
             pendingOfferId = null;
             answered = true;
-            RtpAudioMediaMap negotiated = SetMap(previousMap: null);
-            WebRtcLog.Negotiated(logger, Id, negotiated.CanReceive, negotiated.CanSend);
+            ReleaseRefusedRoles();
+            RequireMedia("answer");
+            using (logger.BeginScope(new CallLogScope(Id)))
+            {
+                await ApplyMediaAsync().ConfigureAwait(false);
+            }
+
+            CallAudioState state = Audio.State;
+            WebRtcLog.Negotiated(logger, Id, state.CanReceive, state.CanSend);
             StartConnecting();
         }
         finally
@@ -273,8 +346,9 @@ public sealed class WebRtcCall : RtpCall
     }
 
     /// <summary>
-    /// Answers a later offer from the peer. New ICE credentials (an ICE restart) move the call to a
-    /// new path while audio keeps flowing on the old one; other changes apply to the running call.
+    /// Answers a later offer from the peer, also one that arrives before the call connected. New ICE credentials (an ICE
+    /// restart) move the call to a new path while media keeps flowing on the old one; other changes, such as a camera turned
+    /// on or off, a screen share, or audio added to a video call, apply to the running call.
     /// </summary>
     /// <returns>The answer to send back.</returns>
     public async Task<string> RenegotiateAsync(string offerSdp, CancellationToken cancellationToken = default)
@@ -282,20 +356,12 @@ public sealed class WebRtcCall : RtpCall
         ArgumentNullException.ThrowIfNull(offerSdp);
         ThrowIfClosing();
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, ending);
+        await EnterNegotiationAsync(linked.Token, cancellationToken).ConfigureAwait(false);
         try
         {
-            await negotiation.WaitAsync(linked.Token).ConfigureAwait(false);
-        }
-        catch (OperationCanceledException) when (ending.IsCancellationRequested && !cancellationToken.IsCancellationRequested)
-        {
-            throw new CallException(CallFailure.InvalidState, "The call ended.");
-        }
-
-        try
-        {
-            if (Pipeline is not { } running)
+            if (!answered)
             {
-                throw new CallException(CallFailure.InvalidState, "Renegotiation needs a connected call.");
+                throw new CallException(CallFailure.InvalidState, "Renegotiation follows the first exchange of descriptions.");
             }
 
             WebRtcRemoteOfferResult result;
@@ -303,9 +369,8 @@ public sealed class WebRtcCall : RtpCall
             {
                 result = await connection.SetRemoteOfferAsync(offerSdp, linked.Token).ConfigureAwait(false);
             }
-            catch (Exception ex) when (ex is ObjectDisposedException || (ex is OperationCanceledException && ending.IsCancellationRequested && !cancellationToken.IsCancellationRequested))
+            catch (ObjectDisposedException)
             {
-                // The call ended while the offer waited for an ICE restart still running.
                 throw new CallException(CallFailure.InvalidState, "The call ended or the ICE restart could not begin.");
             }
 
@@ -320,6 +385,7 @@ public sealed class WebRtcCall : RtpCall
                 Transition(CallState.Connecting);
             }
 
+            TakeRoles(result.Added);
             WebRtcSessionDescription answer;
             try
             {
@@ -330,25 +396,45 @@ public sealed class WebRtcCall : RtpCall
                 throw new CallException(CallFailure.NoCommonCodec, "The renegotiated offer could not be answered: " + ex.Message);
             }
 
-            if (transceiver!.Negotiation is null)
+            ReleaseRefusedRoles();
+            RequireMedia("renegotiated offer");
+            using (logger.BeginScope(new CallLogScope(Id)))
             {
-                throw new CallException(CallFailure.NoCommonCodec, "The renegotiated offer has no audio this call can take.");
-            }
-
-            RtpAudioMediaMap previous = map!;
-            RtpAudioMediaMap next = SetMap(previous);
-            if (!running.UpdateMediaMap(next))
-            {
-                throw new CallException(CallFailure.RenegotiationRejected, "The offer changes the sending codec, which needs a new call.");
+                await ApplyMediaAsync().ConfigureAwait(false);
             }
 
             LocalDescription = answer.Sdp;
-            WebRtcLog.Renegotiated(logger, Id, next.CanReceive, next.CanSend);
+            CallAudioState state = Audio.State;
+            WebRtcLog.Renegotiated(logger, Id, state.CanReceive, state.CanSend);
             return answer.Sdp;
+        }
+        catch (OperationCanceledException) when (ending.IsCancellationRequested && !cancellationToken.IsCancellationRequested)
+        {
+            // The call ended while the offer waited for an ICE restart still running, or was being answered.
+            throw new CallException(CallFailure.InvalidState, "The call ended.");
         }
         finally
         {
             negotiation.Release();
+        }
+    }
+
+    // Takes the negotiation lock, which closing takes too: nothing starts a pipeline once it has disposed them.
+    private async Task EnterNegotiationAsync(CancellationToken linked, CancellationToken callers)
+    {
+        try
+        {
+            await negotiation.WaitAsync(linked).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (ending.IsCancellationRequested && !callers.IsCancellationRequested)
+        {
+            throw new CallException(CallFailure.InvalidState, "The call ended.");
+        }
+
+        if (stopped || IsClosing)
+        {
+            negotiation.Release();
+            throw new CallException(CallFailure.InvalidState, "The call ended.");
         }
     }
 
@@ -379,9 +465,25 @@ public sealed class WebRtcCall : RtpCall
         {
         }
 
-        if (Pipeline is { } running)
+        // Under the negotiation lock, so that no exchange under way starts a pipeline after these are disposed.
+        await negotiation.WaitAsync(CancellationToken.None).ConfigureAwait(false);
+        try
         {
-            await running.DisposeAsync().ConfigureAwait(false);
+            stopped = true;
+            if (camera is not null)
+            {
+                await camera.DisposeAsync().ConfigureAwait(false);
+                await screen!.DisposeAsync().ConfigureAwait(false);
+            }
+
+            if (Pipeline is { } audio)
+            {
+                await audio.DisposeAsync().ConfigureAwait(false);
+            }
+        }
+        finally
+        {
+            negotiation.Release();
         }
 
         await connection.DisposeAsync().ConfigureAwait(false);
@@ -395,6 +497,7 @@ public sealed class WebRtcCall : RtpCall
     {
         ArgumentNullException.ThrowIfNull(options);
         ArgumentNullException.ThrowIfNull(options.Dtls);
+        options.Video?.Validate();
         if (!options.Codecs.Any(codec => codec.IsAvailable()))
         {
             throw new ArgumentException("At least one available codec is required.", nameof(options));
@@ -415,9 +518,12 @@ public sealed class WebRtcCall : RtpCall
             {
                 Dtls = options.Dtls,
                 Srtp = SrtpProtectors.Instance,
-                Codecs = new RtpCodecCapabilities { Audio = AudioCapabilities(options) },
-                FormatRules = AudioSdpFormatRules.WithRtx,
-                Transport = new WebRtcTransportOptions { Rtcp = new RtpRtcpOptions { Interval = options.RtcpInterval } },
+                Codecs = new RtpCodecCapabilities { Audio = AudioCapabilities(options), Video = VideoCapabilities(options.Video) },
+                FormatRules = AudioSdpFormatRules.WithRtx.With(VideoSdpFormatRules.Default),
+
+                // A browser keeps the lips in step only once it has sender reports of both streams: a call with video reports
+                // each within its first second (design V-S5 section 5.1).
+                Transport = new WebRtcTransportOptions { Rtcp = new RtpRtcpOptions { Interval = options.RtcpInterval, ReducedMinimum = options.Video is not null } },
                 Certificate = options.Certificate,
                 SrtpProfiles = options.SrtpProfiles,
                 BindAddress = options.BindAddress,
@@ -478,73 +584,287 @@ public sealed class WebRtcCall : RtpCall
         return new WebRtcCall(callId, direction, identity, options, connection, loggerFactory, logger);
     }
 
-    /// <summary>Applies the peer's offer and answers it with one transceiver: the first audio m-line this call can take.</summary>
+    /// <summary>Applies the peer's offer and answers it.</summary>
     private async Task AnswerOfferAsync(string offerSdp, CancellationToken cancellationToken)
     {
-        WebRtcRemoteOfferResult result = await connection.SetRemoteOfferAsync(offerSdp, cancellationToken).ConfigureAwait(false);
-        if (result.Status != WebRtcSessionStatus.Success)
-        {
-            throw new CallException(CallFailure.OfferRejected, $"The offer was rejected ({result.Status}).");
-        }
-
-        transceiver = result.Added.FirstOrDefault(candidate => candidate.CanAccept)
-            ?? throw new CallException(CallFailure.NoCommonCodec, "The offer has no audio section with a codec this call accepts.");
-        transceiver.Direction = SdpMediaDirection.SendRecv;
-
-        WebRtcSessionDescription answer;
+        await negotiation.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
-            answer = await connection.CreateAnswerAsync(cancellationToken).ConfigureAwait(false);
-        }
-        catch (InvalidOperationException ex)
-        {
-            throw new CallException(CallFailure.OfferRejected, "The offer could not be answered: " + ex.Message);
-        }
+            WebRtcRemoteOfferResult result = await connection.SetRemoteOfferAsync(offerSdp, cancellationToken).ConfigureAwait(false);
+            if (result.Status != WebRtcSessionStatus.Success)
+            {
+                throw new CallException(CallFailure.OfferRejected, $"The offer was rejected ({result.Status}).");
+            }
 
-        if (transceiver.Negotiation is null)
-        {
-            throw new CallException(CallFailure.NoCommonCodec, "The offer has no audio section with a codec this call accepts.");
-        }
+            TakeRoles(result.Added);
+            if (!sections.Any(section => IsServed(section.Role) && section.Transceiver.CanAccept))
+            {
+                throw new CallException(CallFailure.NoCommonCodec, "The offer has no audio or video section with a codec this call accepts.");
+            }
 
-        answered = true;
-        RtpAudioMediaMap negotiated = SetMap(previousMap: null);
-        LocalDescription = answer.Sdp;
-        WebRtcLog.Negotiated(logger, Id, negotiated.CanReceive, negotiated.CanSend);
+            WebRtcSessionDescription answer;
+            try
+            {
+                answer = await connection.CreateAnswerAsync(cancellationToken).ConfigureAwait(false);
+            }
+            catch (InvalidOperationException ex)
+            {
+                throw new CallException(CallFailure.OfferRejected, "The offer could not be answered: " + ex.Message);
+            }
+
+            ReleaseRefusedRoles();
+            RequireMedia("offer");
+            answered = true;
+            await ApplyMediaAsync().ConfigureAwait(false);
+            LocalDescription = answer.Sdp;
+            CallAudioState state = Audio.State;
+            WebRtcLog.Negotiated(logger, Id, state.CanReceive, state.CanSend);
+        }
+        finally
+        {
+            negotiation.Release();
+        }
     }
 
-    /// <summary>Builds the media map of the transceiver's latest negotiation (RFC 3264 section 6.1: receive with the local section, send with the remote one).</summary>
-    private RtpAudioMediaMap SetMap(RtpAudioMediaMap? previousMap)
+    // A call this side offers: its sections, with the roles they have for the life of the call.
+    private void AddOfferedSections()
     {
-        if (transceiver?.Negotiation is not { } negotiated ||
-            RtpAudioMediaMap.TryCreate(
+        if (options.OfferAudio)
+        {
+            Add(RtpMediaKind.Audio, SectionRole.Audio);
+        }
+
+        if (camera is not null)
+        {
+            Add(RtpMediaKind.Video, SectionRole.Camera);
+            Add(RtpMediaKind.Video, SectionRole.Screen);
+        }
+
+        media = (options.OfferAudio ? CallMediaKinds.Audio : CallMediaKinds.None) | (camera is not null ? CallMediaKinds.Video : CallMediaKinds.None);
+
+        void Add(RtpMediaKind kind, SectionRole role)
+        {
+            var section = new Section(connection.AddTransceiver(new WebRtcTransceiverInit { Kind = kind, Direction = SdpMediaDirection.SendRecv }), role);
+            sections.Add(section);
+            Serve(section);
+        }
+    }
+
+    // Gives the sections of a remote offer their roles (design V-S5 section 3.6), once, when they first appear. It is the one
+    // place that does; it runs before the answer, which the direction and the stream it sets go into.
+    private void TakeRoles(IReadOnlyList<WebRtcTransceiver> added)
+    {
+        // A section the offer shows as stopped gives its role back before the new ones are taken: a page may stop its
+        // microphone and add another in one offer, and Chrome puts a new audio section into the place of a stopped video one.
+        sections.RemoveAll(section => section.Transceiver.IsStopped);
+        foreach (WebRtcTransceiver transceiver in added)
+        {
+            if (transceiver.IsStopped && transceiver.RejectionReason == WebRtcRejectionReason.None)
+            {
+                continue;
+            }
+
+            SectionRole first = transceiver.Kind == RtpMediaKind.Audio ? SectionRole.Audio : SectionRole.Camera;
+            SectionRole second = transceiver.Kind == RtpMediaKind.Audio ? SectionRole.ScreenAudio : SectionRole.Screen;
+            SectionRole role = !sections.Exists(section => section.Role == first) ? first
+                : !sections.Exists(section => section.Role == second) ? second
+                : SectionRole.None;
+            var taken = new Section(transceiver, role);
+            sections.Add(taken);
+            if (transceiver.CanAccept)
+            {
+                Serve(taken);
+            }
+        }
+    }
+
+    // A section HPD refused gives its role back after the exchange, so that in an offer with a refused camera and a screen,
+    // the screen is still the screen.
+    private void ReleaseRefusedRoles() =>
+        sections.RemoveAll(section => section.Transceiver.IsStopped || section.Transceiver.RejectionReason != WebRtcRejectionReason.None);
+
+    private bool IsServed(SectionRole role) => role == SectionRole.Audio || (camera is not null && role is SectionRole.Camera or SectionRole.Screen);
+
+    // Sets what the call wants of a section it carries media on; any other stays inactive.
+    private void Serve(Section section)
+    {
+        if (!IsServed(section.Role))
+        {
+            return;
+        }
+
+        WebRtcTransceiver transceiver = section.Transceiver;
+        transceiver.Direction = SdpMediaDirection.SendRecv;
+
+        // A browser keeps in step what shares a stream: the voice and the camera do, the screen has its own. A call without
+        // video has nothing to keep in step and states no stream.
+        if (camera is not null)
+        {
+            transceiver.SetStreams([section.Role == SectionRole.Screen ? screenStream : mediaStream]);
+        }
+
+        if (section.Role == SectionRole.Audio)
+        {
+            // Audio first on a bad path (design V-S5 section 4.5); the video channels set the priority of their own senders.
+            RtpSendParameters parameters = transceiver.Sender.GetParameters();
+            transceiver.Sender.SetParameters(parameters with { Encodings = [parameters.Encodings[0] with { Priority = RtpPriority.High }] });
+        }
+    }
+
+    private Section? Live(SectionRole role) =>
+        sections.Find(section => section.Role == role && section.Transceiver.Negotiation is not null);
+
+    private void RequireMedia(string description)
+    {
+        if (Live(SectionRole.Audio) is null && (camera is null || (Live(SectionRole.Camera) is null && Live(SectionRole.Screen) is null)))
+        {
+            throw new CallException(CallFailure.NoCommonCodec, $"The {description} has no audio or video section this call can take.");
+        }
+    }
+
+    // Brings the call's media in step with the latest exchange. Called with the negotiation lock held; the transport already
+    // has the exchange's parameters, which the peer connection applied with the descriptions.
+    private async Task ApplyMediaAsync()
+    {
+        Section? audio = Live(SectionRole.Audio);
+        RtpAudioMediaMap? next = audio is null ? null : AudioMap(audio);
+        Section? video = camera is null ? null : Live(SectionRole.Camera);
+        Section? shared = camera is null ? null : Live(SectionRole.Screen);
+        media = (audio is null ? CallMediaKinds.None : CallMediaKinds.Audio) |
+            (video is null && shared is null ? CallMediaKinds.None : CallMediaKinds.Video);
+        if (AudioEndpointFormat is null)
+        {
+            CreateAudioEndpoints(next is null ? OfferFormat(options) : EndpointFormat(next), next?.CanReceive ?? false, next?.CanSend ?? false);
+        }
+
+        if (camera is not null)
+        {
+            await UpdateAsync(camera, video).ConfigureAwait(false);
+            await UpdateAsync(screen!, shared).ConfigureAwait(false);
+        }
+
+        if (running)
+        {
+            await RunAudioAsync(audio, next).ConfigureAwait(false);
+        }
+
+        if (audio is not null)
+        {
+            audio.AudioMap = next;
+        }
+
+        SetAudioDirections(next?.CanReceive ?? false, next?.CanSend ?? false);
+    }
+
+    private static Task UpdateAsync(RtpVideoChannel channel, Section? section) =>
+        section is not null && VideoMap(section) is { } map
+            ? channel.UpdateAsync(map, section.Transceiver.Sender, section.Transceiver.Receiver)
+            : channel.UpdateAsync(null, null, null);
+
+    // The audio pipeline of the audio section: started when a negotiation first has audio, updated while the section stays,
+    // and disposed with it.
+    private async Task RunAudioAsync(Section? audio, RtpAudioMediaMap? next)
+    {
+        if (audioRunning is not null && !ReferenceEquals(audioRunning, audio))
+        {
+            audioRunning = null;
+            attached = null;
+            if (DetachPipeline() is { } old)
+            {
+                await old.DisposeAsync().ConfigureAwait(false);
+            }
+        }
+
+        if (audio is null)
+        {
+            return;
+        }
+
+        if (audioRunning is null)
+        {
+            StartAudio(audio, next!);
+            return;
+        }
+
+        if (!Pipeline!.UpdateMediaMap(next!))
+        {
+            throw new CallException(CallFailure.RenegotiationRejected, "The offer changes the sending codec, which needs a new call.");
+        }
+
+        AttachAudio(Pipeline);
+    }
+
+    private void StartAudio(Section audio, RtpAudioMediaMap map)
+    {
+        AudioPipeline started = AudioPipeline.Start(new AudioPipelineOptions
+        {
+            Sender = audio.Transceiver.Sender,
+            Receivers = [audio.Transceiver.Receiver],
+            MediaMap = map,
+            Codecs = RtpAudioCodec.Combine(options.Codecs),
+            InboundAudioSink = PipelineInboundAudioSink,
+            JitterBuffer = options.JitterBuffer,
+            Scheduling = options.Scheduling,
+            Dtmf = options.Dtmf,
+            TelephoneEventReceived = TelephoneEventHandler,
+            CaptureTimeline = CaptureTimeline,
+            LoggerFactory = loggerFactory
+        });
+        audioRunning = audio;
+        AttachAudio(started);
+    }
+
+    // Attaches the pipeline's sending end when it has one it did not have: it makes it with the first map that sends.
+    private void AttachAudio(AudioPipeline pipeline)
+    {
+        if (!ReferenceEquals(Pipeline, pipeline) || !ReferenceEquals(attached, pipeline.OutboundAudio))
+        {
+            attached = pipeline.OutboundAudio;
+            SetPipeline(pipeline);
+        }
+    }
+
+    /// <summary>Builds the audio map of a section's latest negotiation (RFC 3264 section 6.1: receive with the local section, send with the remote one).</summary>
+    private static RtpAudioMediaMap AudioMap(Section section)
+    {
+        WebRtcTransceiverNegotiation negotiated = section.Transceiver.Negotiation!;
+        if (RtpAudioMediaMap.TryCreate(
                 RtpAudioMediaMapSide.FromSdp(negotiated.LocalSection),
                 RtpAudioMediaMapSide.FromSdp(negotiated.RemoteSection),
                 negotiated.LocalRole == WebRtcNegotiationRole.Answerer ? RtpAudioNegotiationRole.Answerer : RtpAudioNegotiationRole.Offerer,
                 negotiated.Direction,
-                transceiver.Mid,
+                section.Transceiver.Mid,
                 negotiated.Generation,
-                previousMap,
+                section.AudioMap,
                 out RtpAudioMediaMap? created) != RtpAudioMediaMapStatus.Success ||
             created is null)
         {
             throw new CallException(CallFailure.NoCommonCodec, "The negotiated audio has no usable codec.");
         }
 
-        map = created;
-        if (previousMap is null)
+        return created;
+    }
+
+    // The video map of a section's latest negotiation, or null when it shares no format: the section then carries no video.
+    private static RtpVideoMediaMap? VideoMap(Section section)
+    {
+        WebRtcTransceiverNegotiation negotiated = section.Transceiver.Negotiation!;
+        if (RtpVideoMediaMap.TryCreate(
+                RtpVideoMediaMapSide.FromSdp(negotiated.LocalSection),
+                RtpVideoMediaMapSide.FromSdp(negotiated.RemoteSection),
+                negotiated.LocalRole == WebRtcNegotiationRole.Answerer ? RtpVideoNegotiationRole.Answerer : RtpVideoNegotiationRole.Offerer,
+                negotiated.Direction,
+                section.Transceiver.Mid,
+                negotiated.Generation,
+                section.VideoMap,
+                out RtpVideoMediaMap? created,
+                out _) == RtpVideoMediaMapStatus.Success)
         {
-            if (AudioEndpointFormat is null)
-            {
-                CreateAudioEndpoints(created);
-            }
-            else
-            {
-                // The offer path created the endpoints at offer time; the answer narrows the directions.
-                RestrictAudioDirections(created.CanReceive, created.CanSend);
-            }
+            section.VideoMap = created;
+            return created;
         }
 
-        return created;
+        return null;
     }
 
     /// <summary>The PCM format of the first available codec, as it decodes: the endpoint format of an offer.</summary>
@@ -560,17 +880,16 @@ public sealed class WebRtcCall : RtpCall
         };
     }
 
-    /// <summary>Creates the inbound pipe and outbound proxy up front, so callers can wire audio before connecting.</summary>
-    private void CreateAudioEndpoints(RtpAudioMediaMap negotiated)
+    /// <summary>The PCM format of a negotiated map's codec, as it decodes.</summary>
+    private static AudioFormat EndpointFormat(RtpAudioMediaMap negotiated)
     {
         RtpAudioFormatBinding binding = negotiated.PrimaryFormat;
-        var pcm = new AudioFormat
+        return new AudioFormat
         {
             SampleFormat = AudioSampleFormat.Pcm16,
             SampleRate = binding.EncodedFormat.SampleRate,
             ChannelCount = binding.EncodedFormat.ChannelCount
         };
-        CreateAudioEndpoints(pcm, negotiated.CanReceive, negotiated.CanSend);
     }
 
     private void StartConnecting()
@@ -580,7 +899,7 @@ public sealed class WebRtcCall : RtpCall
     }
 
     /// <summary>
-    /// Follows the peer connection: once it is keyed, starts the audio pipeline on the transceiver's sender and receiver; then maps
+    /// Follows the peer connection: once it is keyed, starts the media pipelines of the latest exchange; then maps
     /// consent and ICE restarts to the call's states.
     /// </summary>
     private async Task RunAsync(CancellationToken cancellationToken)
@@ -620,22 +939,24 @@ public sealed class WebRtcCall : RtpCall
         }
 
         LogIceConnected();
-        AudioPipeline started;
         try
         {
-            started = AudioPipeline.Start(new AudioPipelineOptions
-            {
-                Sender = transceiver!.Sender,
-                Receivers = [transceiver.Receiver],
-                MediaMap = map!,
-                Codecs = RtpAudioCodec.Combine(options.Codecs),
-                InboundAudioSink = PipelineInboundAudioSink,
-                JitterBuffer = options.JitterBuffer,
-                Scheduling = options.Scheduling,
-                Dtmf = options.Dtmf,
-                TelephoneEventReceived = TelephoneEventHandler,
-                LoggerFactory = loggerFactory
-            });
+            await negotiation.WaitAsync(cancellationToken).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            return;
+        }
+
+        try
+        {
+            CaptureTimeline.Connected();
+            SetTransport(connection.Transport);
+            running = true;
+            Section? audio = Live(SectionRole.Audio);
+            await RunAudioAsync(audio, audio?.AudioMap).ConfigureAwait(false);
+            camera?.Start();
+            screen?.Start();
         }
         catch (InvalidOperationException ex)
         {
@@ -643,10 +964,13 @@ public sealed class WebRtcCall : RtpCall
             Fail(CallFailure.NoCommonCodec, ex.Message);
             return;
         }
+        finally
+        {
+            negotiation.Release();
+        }
 
         DtlsRole role = connection.Handshake?.LocalRole ?? connection.LocalDtlsRole ?? DtlsRole.Client;
         WebRtcLog.MediaStarted(logger, Id, role);
-        SetPipeline(started, connection.Transport);
         OpenOutbound();
         SetConnected();
         await WatchAsync(cancellationToken).ConfigureAwait(false);
@@ -754,6 +1078,30 @@ public sealed class WebRtcCall : RtpCall
         return codecs;
     }
 
+    /// <summary>The video codecs the call offers and accepts: the factory's formats, H.264 in both packetization modes.</summary>
+    private static List<RtpCodecCapability> VideoCapabilities(RtpVideoOptions? video)
+    {
+        var codecs = new List<RtpCodecCapability>();
+        foreach (VideoCodecCapability capability in video?.Codecs.Capabilities ?? [])
+        {
+            foreach (SdpMediaFormat format in VideoSdpCapabilities.CreateFormats([capability], 96))
+            {
+                codecs.Add(new RtpCodecCapability
+                {
+                    Kind = RtpMediaKind.Video,
+                    MimeType = "video/" + format.RtpMap.EncodingName,
+                    ClockRate = format.RtpMap.ClockRate,
+                    SdpFmtpLine = format.Fmtp,
+                    CanEncode = capability.CanEncode,
+                    CanDecode = capability.CanDecode,
+                    RtcpFeedback = [.. format.RtcpFeedback.ToArray().Select(item => new RtpRtcpFeedback(item.Type, string.IsNullOrEmpty(item.Parameters) ? null : item.Parameters))]
+                });
+            }
+        }
+
+        return codecs;
+    }
+
     /// <summary>SRTP from this library's implementation (RFC 3711, RFC 7714) for the peer connection.</summary>
     private sealed class SrtpProtectors : IWebRtcPacketProtectorFactoryProvider
     {
@@ -803,6 +1151,31 @@ public sealed class WebRtcCall : RtpCall
             SdpFmtpLine = "0-15",
             PayloadType = payloadType
         });
+    }
+
+    // What a section is for, for as long as it lives.
+    private enum SectionRole
+    {
+        Audio,
+
+        // The sound of a shared screen: answered inactive, never heard as the caller.
+        ScreenAudio,
+        Camera,
+        Screen,
+
+        // A section past the second of its kind.
+        None
+    }
+
+    private sealed class Section(WebRtcTransceiver transceiver, SectionRole role)
+    {
+        public WebRtcTransceiver Transceiver { get; } = transceiver;
+
+        public SectionRole Role { get; } = role;
+
+        public RtpAudioMediaMap? AudioMap { get; set; }
+
+        public RtpVideoMediaMap? VideoMap { get; set; }
     }
 
     /// <summary>The log scope of a call's own work: <c>CallId</c> and <c>Route</c>.</summary>

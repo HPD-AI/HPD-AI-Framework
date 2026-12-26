@@ -378,7 +378,13 @@ internal sealed class AimdRateControl
 {
     // aimd_rate_control.cc:34 (default RTT 200 ms) and :35 (beta 0.85).
     private const long DefaultRttMicroseconds = 200_000;
-    private const double Beta = 0.85;
+    public const double Beta = 0.85;
+
+    // design section 4.2: with a standing queue between these 50 ms and StandingQueue.LongQueueMicroseconds, the decrease factor is
+    // Beta less what is above 50 ms over the time below: 0.75 at 100 ms. The call returns to the limit of the path within seconds, and
+    // Beta alone left a queue standing there. A shorter queue is that of a probe or of a passing burst, and goes by itself.
+    private const long ShortQueueMicroseconds = 50_000;
+    private const long QueueDecreaseTimeMicroseconds = 500_000;
 
     // bwe_defines.h:24 (kCongestionControllerMinBitrate, 5 kbit/s); aimd_rate_control.cc:90 (30 Mbit/s default maximum).
     public const long CongestionControllerMinBitrate = 5_000;
@@ -453,9 +459,9 @@ internal sealed class AimdRateControl
         return ValidEstimate && atTime - timeLastChange >= interval;
     }
 
-    public long Update(BandwidthUsage state, long? estimatedThroughput, long atTime)
+    public long Update(BandwidthUsage state, long? estimatedThroughput, long atTime, long standingQueueMicroseconds)
     {
-        ChangeBitrate(state, estimatedThroughput, atTime);
+        ChangeBitrate(state, estimatedThroughput, atTime, standingQueueMicroseconds);
         return current;
     }
 
@@ -497,7 +503,7 @@ internal sealed class AimdRateControl
         return Math.Max(4000, rate);
     }
 
-    private void ChangeBitrate(BandwidthUsage state, long? throughput, long atTime)
+    private void ChangeBitrate(BandwidthUsage state, long? throughput, long atTime, long standingQueueMicroseconds)
     {
         long estimatedThroughput = throughput ?? latestThroughput;
         if (throughput.HasValue)
@@ -540,7 +546,10 @@ internal sealed class AimdRateControl
 
             case RateControlState.Decrease:
             {
-                long decreased = (long)Math.Round(estimatedThroughput * Beta);
+                double factor = standingQueueMicroseconds <= StandingQueue.LongQueueMicroseconds
+                    ? Beta - (Math.Max(standingQueueMicroseconds - ShortQueueMicroseconds, 0) / (double)QueueDecreaseTimeMicroseconds)
+                    : Beta;
+                long decreased = (long)Math.Round(estimatedThroughput * factor);
                 if (decreased > 5_000)
                 {
                     decreased -= 5_000;
@@ -679,7 +688,7 @@ internal sealed class DelayBasedEstimator
     }
 
     /// <summary>Processes the received packets of one feedback report, in arrival order (delay_based_bwe.cc:<c>IncomingPacketFeedbackVector</c>).</summary>
-    public Result Process(ReadOnlySpan<AckedPacket> received, long feedbackTime, long? ackedBitrate, long? probeBitrate)
+    public Result Process(ReadOnlySpan<AckedPacket> received, long feedbackTime, long? ackedBitrate, long? probeBitrate, long standingQueueMicroseconds)
     {
         if (received.IsEmpty)
         {
@@ -712,17 +721,17 @@ internal sealed class DelayBasedEstimator
             previousDetector = trendline.State;
         }
 
-        return MaybeUpdateEstimate(ackedBitrate, probeBitrate, recovered, feedbackTime);
+        return MaybeUpdateEstimate(ackedBitrate, probeBitrate, recovered, feedbackTime, standingQueueMicroseconds);
     }
 
-    private Result MaybeUpdateEstimate(long? ackedBitrate, long? probeBitrate, bool recovered, long atTime)
+    private Result MaybeUpdateEstimate(long? ackedBitrate, long? probeBitrate, bool recovered, long atTime, long standingQueueMicroseconds)
     {
         var result = new Result();
         if (trendline.State == BandwidthUsage.Overusing)
         {
             if (ackedBitrate.HasValue && rateControl.TimeToReduceFurther(atTime, ackedBitrate.Value))
             {
-                result.Updated = UpdateEstimate(atTime, ackedBitrate, out result.TargetBitrate);
+                result.Updated = UpdateEstimate(atTime, ackedBitrate, standingQueueMicroseconds, out result.TargetBitrate);
             }
             else if (!ackedBitrate.HasValue && rateControl.ValidEstimate && rateControl.InitialTimeToReduceFurther(atTime))
             {
@@ -740,7 +749,7 @@ internal sealed class DelayBasedEstimator
         }
         else
         {
-            result.Updated = UpdateEstimate(atTime, ackedBitrate, out result.TargetBitrate);
+            result.Updated = UpdateEstimate(atTime, ackedBitrate, standingQueueMicroseconds, out result.TargetBitrate);
             result.RecoveredFromOveruse = recovered;
         }
 
@@ -755,9 +764,9 @@ internal sealed class DelayBasedEstimator
         return result;
     }
 
-    private bool UpdateEstimate(long atTime, long? ackedBitrate, out long target)
+    private bool UpdateEstimate(long atTime, long? ackedBitrate, long standingQueueMicroseconds, out long target)
     {
-        target = rateControl.Update(trendline.State, ackedBitrate, atTime);
+        target = rateControl.Update(trendline.State, ackedBitrate, atTime, standingQueueMicroseconds);
         return rateControl.ValidEstimate;
     }
 }

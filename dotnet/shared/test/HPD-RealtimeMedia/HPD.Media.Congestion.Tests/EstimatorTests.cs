@@ -263,11 +263,23 @@ public sealed class AimdRateControlTests
         return control;
     }
 
+    [Theory]
+    [InlineData(0, 845_000)]
+    [InlineData(50_000, 845_000)]
+    [InlineData(75_000, 795_000)]
+    [InlineData(100_000, 745_000)]
+    [InlineData(100_001, 845_000)]
+    public void Decrease_GoesDeeperWithAStandingQueueBetween50And100Milliseconds(long queue, long expected)
+    {
+        AimdRateControl control = Started(2_000_000);
+        Assert.Equal(expected, control.Update(BandwidthUsage.Overusing, 1_000_000, 10 * Second, queue));
+    }
+
     [Fact]
     public void FirstNormalUpdate_StartsIncreasingWithTheOneKilobitFloor()
     {
         AimdRateControl control = Started(1_000_000);
-        long rate = control.Update(BandwidthUsage.Normal, null, 10 * Second);
+        long rate = control.Update(BandwidthUsage.Normal, null, 10 * Second, 0);
 
         // dt = 0 gives alpha = 1, so the increase is max(0, 1 kbit/s).
         Assert.Equal(1_001_000, rate);
@@ -277,8 +289,8 @@ public sealed class AimdRateControlTests
     public void MultiplicativeIncrease_IsEightPercentPerSecond()
     {
         AimdRateControl control = Started(1_000_000);
-        control.Update(BandwidthUsage.Normal, null, 10 * Second);
-        long rate = control.Update(BandwidthUsage.Normal, null, 11 * Second);
+        control.Update(BandwidthUsage.Normal, null, 10 * Second, 0);
+        long rate = control.Update(BandwidthUsage.Normal, null, 11 * Second, 0);
 
         // 1.08^1 - 1 = 0.08 of 1,001,000 = 80,080.
         Assert.Equal(1_081_080, rate);
@@ -288,8 +300,8 @@ public sealed class AimdRateControlTests
     public void MultiplicativeIncrease_ExponentIsCappedAtOneSecond()
     {
         AimdRateControl control = Started(1_000_000);
-        control.Update(BandwidthUsage.Normal, null, 10 * Second);
-        long rate = control.Update(BandwidthUsage.Normal, null, 20 * Second);
+        control.Update(BandwidthUsage.Normal, null, 10 * Second, 0);
+        long rate = control.Update(BandwidthUsage.Normal, null, 20 * Second, 0);
         Assert.Equal(1_081_080, rate);
     }
 
@@ -297,14 +309,14 @@ public sealed class AimdRateControlTests
     public void Increase_IsCappedAtOnePointFiveTimesAcknowledgedPlusTenKilobits()
     {
         AimdRateControl control = Started(1_000_000);
-        control.Update(BandwidthUsage.Normal, null, 10 * Second);
+        control.Update(BandwidthUsage.Normal, null, 10 * Second, 0);
 
         // acknowledged 400 kbit/s: the cap 1.5 x 400 + 10 = 610 kbit/s is below the current rate, so nothing increases.
-        long rate = control.Update(BandwidthUsage.Normal, 400_000, 11 * Second);
+        long rate = control.Update(BandwidthUsage.Normal, 400_000, 11 * Second, 0);
         Assert.Equal(1_001_000, rate);
 
         // acknowledged 700 kbit/s: the cap is 1,060 kbit/s, above the current rate: increase, bounded by the cap.
-        rate = control.Update(BandwidthUsage.Normal, 700_000, 12 * Second);
+        rate = control.Update(BandwidthUsage.Normal, 700_000, 12 * Second, 0);
         Assert.Equal(1_060_000, rate);
     }
 
@@ -312,7 +324,7 @@ public sealed class AimdRateControlTests
     public void Decrease_GoesToZeroPointEightFiveTimesAcknowledgedMinusFiveKilobits()
     {
         AimdRateControl control = Started(1_000_000);
-        long rate = control.Update(BandwidthUsage.Overusing, 800_000, 10 * Second);
+        long rate = control.Update(BandwidthUsage.Overusing, 800_000, 10 * Second, 0);
         Assert.Equal(675_000, rate);
         Assert.False(control.IsDecreasing);
     }
@@ -324,7 +336,7 @@ public sealed class AimdRateControlTests
         // above the current rate. With a link-capacity estimate of 800 kbit/s the decrease is 0.85 x 800 = 680 kbit/s.
         AimdRateControl control = Started(1_000_000);
         control.LinkCapacity.OnOveruseDetected(800_000);
-        long rate = control.Update(BandwidthUsage.Overusing, 1_300_000, 10 * Second);
+        long rate = control.Update(BandwidthUsage.Overusing, 1_300_000, 10 * Second, 0);
         Assert.Equal(680_000, rate);
     }
 
@@ -332,7 +344,7 @@ public sealed class AimdRateControlTests
     public void Decrease_ThatWouldRaiseTheRate_WithNoLinkCapacityEstimate_LeavesTheRate()
     {
         AimdRateControl control = Started(1_000_000);
-        long rate = control.Update(BandwidthUsage.Overusing, 1_300_000, 10 * Second);
+        long rate = control.Update(BandwidthUsage.Overusing, 1_300_000, 10 * Second, 0);
         Assert.Equal(1_000_000, rate);
     }
 
@@ -342,7 +354,7 @@ public sealed class AimdRateControlTests
         // The fallback 0.85 x 1200 = 1,020 kbit/s is above the current 1,000 kbit/s: no decrease is applied.
         AimdRateControl control = Started(1_000_000);
         control.LinkCapacity.OnOveruseDetected(1_200_000);
-        long rate = control.Update(BandwidthUsage.Overusing, 1_300_000, 10 * Second);
+        long rate = control.Update(BandwidthUsage.Overusing, 1_300_000, 10 * Second, 0);
         Assert.Equal(1_000_000, rate);
     }
 
@@ -354,8 +366,8 @@ public sealed class AimdRateControlTests
         AimdRateControl control = Started(600_000);
         Assert.Equal(11_111.1, control.NearMaxIncreaseRateBitsPerSecond(), 1);
         control.LinkCapacity.OnOveruseDetected(650_000);
-        control.Update(BandwidthUsage.Normal, 600_000, 10 * Second);
-        long rate = control.Update(BandwidthUsage.Normal, 600_000, 11 * Second);
+        control.Update(BandwidthUsage.Normal, 600_000, 10 * Second, 0);
+        long rate = control.Update(BandwidthUsage.Normal, 600_000, 11 * Second, 0);
         Assert.Equal(600_000 + 11_111, rate);
     }
 
@@ -381,7 +393,7 @@ public sealed class AimdRateControlTests
     {
         AimdRateControl control = Started(1_000_000);
         control.SetRtt(100_000);
-        control.Update(BandwidthUsage.Overusing, 800_000, 10 * Second);
+        control.Update(BandwidthUsage.Overusing, 800_000, 10 * Second, 0);
 
         // Right after a change: no further reduction at 90% of the estimate, 99 ms later.
         Assert.False(control.TimeToReduceFurther(10 * Second + 99_000, 800_000));
@@ -398,12 +410,12 @@ public sealed class AimdRateControlTests
     {
         AimdRateControl control = Started(1_000_000);
         control.SetRtt(5_000);
-        control.Update(BandwidthUsage.Overusing, 800_000, 10 * Second);
+        control.Update(BandwidthUsage.Overusing, 800_000, 10 * Second, 0);
         Assert.False(control.TimeToReduceFurther(10 * Second + 9_999, 800_000));
         Assert.True(control.TimeToReduceFurther(10 * Second + 10_000, 800_000));
 
         control.SetRtt(5_000_000);
-        control.Update(BandwidthUsage.Overusing, 800_000, 20 * Second);
+        control.Update(BandwidthUsage.Overusing, 800_000, 20 * Second, 0);
         Assert.False(control.TimeToReduceFurther(20 * Second + 199_999, 800_000));
         Assert.True(control.TimeToReduceFurther(20 * Second + 200_000, 800_000));
     }
@@ -413,7 +425,7 @@ public sealed class AimdRateControlTests
     {
         AimdRateControl control = Started(100_000);
         control.SetMinBitrate(90_000);
-        long rate = control.Update(BandwidthUsage.Overusing, 10_000, 10 * Second);
+        long rate = control.Update(BandwidthUsage.Overusing, 10_000, 10 * Second, 0);
         Assert.Equal(90_000, rate);
     }
 
@@ -421,9 +433,9 @@ public sealed class AimdRateControlTests
     public void Underuse_HoldsTheRate()
     {
         AimdRateControl control = Started(1_000_000);
-        control.Update(BandwidthUsage.Normal, null, 10 * Second);
+        control.Update(BandwidthUsage.Normal, null, 10 * Second, 0);
         long before = control.LatestEstimate;
-        long rate = control.Update(BandwidthUsage.Underusing, null, 11 * Second);
+        long rate = control.Update(BandwidthUsage.Underusing, null, 11 * Second, 0);
         Assert.Equal(before, rate);
     }
 
@@ -432,13 +444,43 @@ public sealed class AimdRateControlTests
     {
         AimdRateControl control = Started(1_000_000);
         control.LinkCapacity.OnOveruseDetected(500_000);
-        control.Update(BandwidthUsage.Normal, 800_000, 10 * Second);
+        control.Update(BandwidthUsage.Normal, 800_000, 10 * Second, 0);
         Assert.False(control.LinkCapacity.HasEstimate);
     }
 }
 
 public sealed class DelayBasedEstimatorTests
 {
+    [Fact]
+    public void Overuse_WithAStandingQueue_DecreasesDeeper()
+    {
+        long Decrease(long standingQueue)
+        {
+            var estimator = new DelayBasedEstimator();
+            estimator.SetStartBitrate(1_000_000);
+            for (int round = 0; round < 40; round++)
+            {
+                var packets = new AckedPacket[10];
+                for (int i = 0; i < 10; i++)
+                {
+                    long send = round * 100_000L + i * 10_000L;
+                    packets[i] = new AckedPacket { SendMicroseconds = send, ArrivalMicroseconds = 7_000_000 + send + round * 10_000L + i * 1_000L, Size = 1000 };
+                }
+
+                DelayBasedEstimator.Result result = estimator.Process(packets, 10_000_000 + (round + 1) * 100_000L, 800_000, null, standingQueue);
+                if (result.DetectorState == BandwidthUsage.Overusing && result.Updated)
+                {
+                    return result.TargetBitrate;
+                }
+            }
+
+            return 0;
+        }
+
+        Assert.Equal(800_000 * 85 / 100 - 5_000, Decrease(0));
+        Assert.Equal(800_000 * 80 / 100 - 5_000, Decrease(75_000));
+    }
+
     private static AckedPacket[] Steady(long firstSend, int count, long sendSpacing, long delay)
     {
         var packets = new AckedPacket[count];
@@ -470,7 +512,7 @@ public sealed class DelayBasedEstimatorTests
 
             time += 100_000;
             long before = estimator.RateControl.LatestEstimate;
-            DelayBasedEstimator.Result result = estimator.Process(packets, time, null, null);
+            DelayBasedEstimator.Result result = estimator.Process(packets, time, null, null, 0);
             if (result.DetectorState == BandwidthUsage.Overusing && result.Updated)
             {
                 halvedAt = time;
@@ -486,7 +528,7 @@ public sealed class DelayBasedEstimatorTests
     {
         var estimator = new DelayBasedEstimator();
         estimator.SetStartBitrate(300_000);
-        DelayBasedEstimator.Result result = estimator.Process(Steady(0, 10, 10_000, 20_000), 1_000_000, null, 900_000);
+        DelayBasedEstimator.Result result = estimator.Process(Steady(0, 10, 10_000, 20_000), 1_000_000, null, 900_000, 0);
         Assert.True(result.Probe);
         Assert.Equal(900_000, result.TargetBitrate);
         Assert.Equal(900_000, estimator.LastEstimate);
@@ -502,7 +544,7 @@ public sealed class DelayBasedEstimatorTests
         for (int round = 0; round < 20; round++)
         {
             time += 100_000;
-            DelayBasedEstimator.Result result = estimator.Process(Steady(round * 100_000L, 10, 10_000, 20_000), time, 600_000, null);
+            DelayBasedEstimator.Result result = estimator.Process(Steady(round * 100_000L, 10, 10_000, 20_000), time, 600_000, null, 0);
             Assert.Equal(BandwidthUsage.Normal, result.DetectorState);
             last = result.TargetBitrate;
         }
@@ -515,10 +557,10 @@ public sealed class DelayBasedEstimatorTests
     {
         var estimator = new DelayBasedEstimator();
         estimator.SetStartBitrate(300_000);
-        estimator.Process(Steady(0, 10, 10_000, 20_000), 1_000_000, 600_000, null);
+        estimator.Process(Steady(0, 10, 10_000, 20_000), 1_000_000, 600_000, null, 0);
 
         // Feedback 2.5 s later starts from empty history: its first packets cannot produce a delta yet.
-        DelayBasedEstimator.Result result = estimator.Process(Steady(5_000_000, 2, 10_000, 20_000), 3_500_000, 600_000, null);
+        DelayBasedEstimator.Result result = estimator.Process(Steady(5_000_000, 2, 10_000, 20_000), 3_500_000, 600_000, null, 0);
         Assert.Equal(BandwidthUsage.Normal, result.DetectorState);
     }
 }

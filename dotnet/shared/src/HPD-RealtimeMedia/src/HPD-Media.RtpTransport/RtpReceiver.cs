@@ -149,6 +149,10 @@ public sealed class RtpReceiver
     private readonly object reportGate = new();
     private RtpRemoteSenderReport? remoteSenderReport;
 
+    // The last report of each of a few SSRCs: a media stream and its RTX stream report one after the other.
+    private readonly RtpRemoteSenderReport?[] reportsBySsrc = new RtpRemoteSenderReport?[4];
+    private int nextReportSlot;
+
     internal RtpReceiver(RtpTransport transport, RtpMediaKind kind, int capacity)
     {
         this.transport = transport;
@@ -288,6 +292,28 @@ public sealed class RtpReceiver
         }
     }
 
+    /// <summary>Gets the last RTCP sender report received from one of the receiver's remote SSRCs.</summary>
+    /// <param name="ssrc">The SSRC.</param>
+    /// <param name="report">The report.</param>
+    /// <returns>False before one arrived, or when more SSRCs than are kept reported since.</returns>
+    public bool TryGetRemoteSenderReport(uint ssrc, out RtpRemoteSenderReport report)
+    {
+        lock (reportGate)
+        {
+            foreach (RtpRemoteSenderReport? candidate in reportsBySsrc)
+            {
+                if (candidate is { } found && found.Ssrc == ssrc)
+                {
+                    report = found;
+                    return true;
+                }
+            }
+        }
+
+        report = default;
+        return false;
+    }
+
     /// <summary>Gets the receiver's statistics.</summary>
     public RtpReceiverStatistics Statistics => new()
     {
@@ -340,6 +366,9 @@ public sealed class RtpReceiver
         Interlocked.Increment(ref nacksSent);
         Interlocked.Add(ref nackRequests, requests);
     }
+
+    // For tests: every packet the reader is given, the skipped ones too, counted before the datagram's processing returns.
+    internal long PacketsQueued => queue.Enqueued;
 
     internal void CountPictureLossSent() => Interlocked.Increment(ref pictureLossSent);
 
@@ -485,6 +514,22 @@ public sealed class RtpReceiver
         lock (reportGate)
         {
             remoteSenderReport = report;
+            int slot = -1;
+            for (int i = 0; i < reportsBySsrc.Length && slot < 0; i++)
+            {
+                if (reportsBySsrc[i] is not { } held || held.Ssrc == report.Ssrc)
+                {
+                    slot = i;
+                }
+            }
+
+            if (slot < 0)
+            {
+                slot = nextReportSlot;
+                nextReportSlot = (nextReportSlot + 1) % reportsBySsrc.Length;
+            }
+
+            reportsBySsrc[slot] = report;
         }
 
         Interlocked.Increment(ref senderReports);
@@ -561,10 +606,13 @@ public sealed class RtpReceiver
         private bool waiting;
         private bool completed;
         private long dropped;
+        private long enqueued;
 
         public ReceiveQueue(int capacity) => ring = new RtpPacketLease?[capacity];
 
         public long Dropped => Interlocked.Read(ref dropped);
+
+        public long Enqueued => Interlocked.Read(ref enqueued);
 
         public bool IsCompleted
         {
@@ -599,6 +647,7 @@ public sealed class RtpReceiver
 
                 ring[(head + count) % ring.Length] = lease;
                 count++;
+                enqueued++;
                 if (waiting)
                 {
                     waiting = false;

@@ -220,12 +220,23 @@ public sealed class RtcpCongestionControlFeedbackTests
     }
 
     [Fact]
+    public void Parse_LeavesThePaddingOut()
+    {
+        byte[] padded = [.. WrappingBlockPacket, 0, 0, 0, 4];
+        padded[0] |= 0x20;
+        padded[3]++;
+        Assert.Equal(RtcpPacketStatus.Success, RtcpCongestionControlFeedbackReader.TryParse(WrappingBlockPacket, out RtcpCongestionControlFeedbackView plain));
+        Assert.Equal(RtcpPacketStatus.Success, RtcpCongestionControlFeedbackReader.TryParse(padded, out RtcpCongestionControlFeedbackView view));
+        Assert.Equal((plain.SenderSsrc, plain.ReportTimestamp, plain.BlockCount), (view.SenderSsrc, view.ReportTimestamp, view.BlockCount));
+    }
+
+    [Fact]
     public void Parse_RejectsMalformedReports()
     {
         byte[] badLength = [.. WrappingBlockPacket];
         badLength[3] = 0x07;
         byte[] padded = [.. WrappingBlockPacket];
-        padded[0] |= 0x20;
+        padded[0] |= 0x20;                                  // the last byte then is no count that fits
         byte[] countPastTheEnd = [.. WrappingBlockPacket];
         countPastTheEnd[15] = 0x09;                         // nine metrics need more bytes than the packet holds
         byte[] truncatedBlock = [0x8B, 0xCD, 0x00, 0x03, 0x01, 0x02, 0x03, 0x04, 0xA1, 0xA2, 0xA3, 0xA4, 0x00, 0x00, 0x00, 0x00];

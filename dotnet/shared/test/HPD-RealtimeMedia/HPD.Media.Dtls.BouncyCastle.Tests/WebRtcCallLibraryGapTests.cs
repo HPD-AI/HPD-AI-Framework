@@ -75,7 +75,7 @@ public sealed class WebRtcCallLibraryGapTests
         string observed = await StartIsolatedOpusScenario().WaitAsync(Timeout);
 
         // Read with G.711 only: nothing loaded. The defaults' own Opus loads libopus once asked.
-        Assert.Equal("read:False,call:False,opus-asked:True", observed);
+        Assert.Equal("read:False,call:False,opus-asked:True,vpx-read:False,vpx-audio-call:False,vpx-asked:True", observed);
     }
 
     [Fact]
@@ -229,7 +229,9 @@ public static class IsolatedOpusScenario
             BindAddress = IPAddress.Loopback,
             Codecs = [RtpAudioCodec.Pcmu()]
         };
+        _ = RealtimeMediaDefaults.Video;
         bool afterRead = RealtimeMediaDefaults.OpusLoadAttempted;
+        bool vpxAfterRead = RealtimeMediaDefaults.VpxLoadAttempted;
 
         await using (WebRtcCall offerer = await WebRtcCall.OfferAsync(options))
         await using (WebRtcCall answerer = await WebRtcCall.AnswerAsync(offerer.LocalDescription, options))
@@ -239,9 +241,12 @@ public static class IsolatedOpusScenario
         }
 
         bool afterCall = RealtimeMediaDefaults.OpusLoadAttempted;
+        bool vpxAfterAudioCall = RealtimeMediaDefaults.VpxLoadAttempted;
         _ = RealtimeMediaDefaults.Codecs[0].IsAvailable();
         bool afterAsked = RealtimeMediaDefaults.OpusLoadAttempted;
-        return $"read:{afterRead},call:{afterCall},opus-asked:{afterAsked}";
+        _ = RealtimeMediaDefaults.Video.Codecs.Capabilities;
+        bool vpxAfterAsked = RealtimeMediaDefaults.VpxLoadAttempted;
+        return $"read:{afterRead},call:{afterCall},opus-asked:{afterAsked},vpx-read:{vpxAfterRead},vpx-audio-call:{vpxAfterAudioCall},vpx-asked:{vpxAfterAsked}";
     }
 }
 

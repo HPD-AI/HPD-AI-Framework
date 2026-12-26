@@ -191,18 +191,13 @@ public static class RtcpTwccPacketReader
             return RtcpPacketStatus.InvalidPacket;
         }
 
-        if ((packet[0] & 0x20) != 0)
-        {
-            return RtcpPacketStatus.InvalidPacket;
-        }
-
         if ((packet[0] & 0x1F) != TwccFeedbackMessageType || packet[1] != (byte)RtcpPacketType.TransportFeedback)
         {
             return RtcpPacketStatus.UnsupportedPacketType;
         }
 
-        int encodedLength = (BinaryPrimitives.ReadUInt16BigEndian(packet.Slice(2, 2)) + 1) * 4;
-        if (encodedLength != packet.Length)
+        // Browsers fill the last word with RTCP padding.
+        if (!RtcpPacketReader.TryRemovePadding(ref packet) || packet.Length < FeedbackHeaderLength)
         {
             return RtcpPacketStatus.InvalidPacket;
         }

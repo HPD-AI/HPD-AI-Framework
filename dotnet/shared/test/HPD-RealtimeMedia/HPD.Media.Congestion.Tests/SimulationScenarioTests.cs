@@ -109,7 +109,8 @@ public sealed class SimulationScenarioTests(ITestOutputHelper output)
         sim.RunUntil(TimeSpan.FromSeconds(120));
         SimulationSample[] late = [.. sim.Samples.Where(sample => sample.At >= TimeSpan.FromSeconds(60))];
         output.WriteLine($"15% random loss: target at 60-120 s ranges {late.Min(sample => sample.Target) / 1000}-{late.Max(sample => sample.Target) / 1000} kbit/s; audio allocation {sim.Samples.Min(sample => sample.AudioBitrate) / 1000} kbit/s at the lowest; breaker events {sim.BreakerEvents.Count}");
-        Assert.True(late.Max(sample => sample.Target) < 1_000_000);
+        // The loss model allows 100 kbit/s / (loss - 0.05) above 5% loss: 1 Mbit/s at exactly 15%, and more while the measured loss is lower.
+        Assert.True(late.Max(sample => sample.Target) < 1_500_000);
         Assert.All(sim.Samples, sample => Assert.True(sample.AudioBitrate >= 6_000));
         Assert.Empty(sim.BreakerEvents);
         Assert.False(sim.Stopped);
@@ -254,6 +255,138 @@ public sealed class SimulationScenarioTests(ITestOutputHelper output)
         Assert.NotNull(below);
         Assert.True(below <= TimeSpan.FromMilliseconds(1500));
         Assert.True(queue.Max < TimeSpan.FromMilliseconds(100));
+    }
+
+    /// <summary>
+    /// The share of a random loss that is not the rate's doing is learned from few packets at a low rate, so a single call says little:
+    /// forty do. The bars: nine of ten within 15 s, and every one within 25 s (200 seeds: median 11 s, worst 24 s).
+    /// </summary>
+    [Fact]
+    public void RandomLoss5Percent_AfterACapacityDisturbance_NineOfTenReach1500kbitWithin15s_AndAllWithin25s()
+    {
+        const int Calls = 40;
+        TimeSpan start = TimeSpan.FromSeconds(20);
+        TimeSpan end = start + TimeSpan.FromSeconds(3);
+        var times = new double[Calls];
+        for (int i = 0; i < Calls; i++)
+        {
+            using var sim = new CongestionSimulation(new SimulationOptions
+            {
+                CapacityBitsPerSecond = 5_000_000,
+                QueueLimit = TimeSpan.FromMilliseconds(150),
+                RandomLoss = 0.05,
+                Seed = i + 1,
+                CapacitySteps = [new CapacityStep(start, 300_000), new CapacityStep(end, 5_000_000)],
+            });
+            sim.RunUntil(end + TimeSpan.FromSeconds(25));
+            long lowest = sim.Samples.Where(sample => sample.At >= start).Min(sample => sample.Target);
+            Assert.True(lowest < 1_500_000, $"seed {i + 1}: the disturbance did not lower the target: {lowest}");
+            times[i] = sim.Samples.Where(sample => sample.At >= end && sample.Target >= 1_500_000).Select(sample => (sample.At - end).TotalSeconds).DefaultIfEmpty(double.PositiveInfinity).First();
+        }
+
+        output.WriteLine($"seconds to 1.5 Mbit/s: {string.Join(", ", times.Select(time => time.ToString("F1")))}");
+        Assert.True(times.Count(time => time <= 15) >= Calls * 9 / 10, $"{times.Count(time => time > 15)} of {Calls} took more than 15 s");
+        Assert.True(times.Max() <= 25, $"the slowest took {times.Max():F1} s");
+    }
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(2)]
+    [InlineData(3)]
+    [InlineData(4)]
+    [InlineData(5)]
+    public void Drop_To500kbit_WithA600msQueue_IsBelow100msWithin3500ms(int seed)
+    {
+        TimeSpan drop = TimeSpan.FromSeconds(20);
+        using var sim = new CongestionSimulation(new SimulationOptions
+        {
+            QueueLimit = TimeSpan.FromMilliseconds(600),
+            CapacitySteps = [new CapacityStep(drop, 500_000)],
+            Seed = seed,
+        });
+        sim.RunUntil(drop + TimeSpan.FromSeconds(15));
+        var highest = QueueStats(sim, drop, drop + TimeSpan.FromSeconds(3.5));
+        var queue = QueueStats(sim, drop + TimeSpan.FromSeconds(3.5), drop + TimeSpan.FromSeconds(15));
+        output.WriteLine($"seed {seed}: queue {highest.Max.TotalMilliseconds:F0} ms at the highest; from 3.5 s to 15 s after the drop at most {queue.Max.TotalMilliseconds:F0} ms (bar: below 100 ms)");
+        Assert.True(queue.Max < TimeSpan.FromMilliseconds(100), $"max {queue.Max}");
+    }
+
+    public static TheoryData<int, int> NarrowSpells()
+    {
+        var data = new TheoryData<int, int>();
+        foreach (int seconds in new[] { 20, 60 })
+        {
+            for (int seed = 1; seed <= 5; seed++)
+            {
+                data.Add(seed, seconds);
+            }
+        }
+
+        return data;
+    }
+
+    [Theory]
+    [MemberData(nameof(NarrowSpells))]
+    public void AfterASpellAt500kbit_A5MbitPathIsUsedAt1500kbitWithin10s(int seed, int seconds)
+    {
+        TimeSpan step = TimeSpan.FromSeconds(seconds);
+        using var sim = new CongestionSimulation(new SimulationOptions
+        {
+            CapacityBitsPerSecond = 500_000,
+            QueueLimit = TimeSpan.FromMilliseconds(750),
+            CapacitySteps = [new CapacityStep(step, 5_000_000)],
+            Seed = seed,
+        });
+        sim.RunUntil(step + TimeSpan.FromSeconds(10));
+        long before = sim.Samples.Last(sample => sample.At < step).Target;
+        SimulationSample? reached = sim.Samples.Cast<SimulationSample?>().FirstOrDefault(sample => sample!.Value.At >= step && sample.Value.Target >= 1_500_000);
+        output.WriteLine($"seed {seed}, {seconds} s narrow: target {before / 1000} kbit/s before the step; 1.5 Mbit/s {(reached is { } r ? (r.At - step).TotalSeconds.ToString("F2") : "never")} s after it (bar 10 s)");
+        Assert.True(before < 600_000, $"the spell was not narrow: {before}");
+        Assert.NotNull(reached);
+    }
+
+    [Theory]
+    [InlineData(1, 30_000)]
+    [InlineData(2, 30_000)]
+    [InlineData(3, 30_000)]
+    [InlineData(4, 30_000)]
+    [InlineData(5, 30_000)]
+    [InlineData(1, 50_000)]
+    [InlineData(2, 50_000)]
+    [InlineData(3, 50_000)]
+    [InlineData(4, 50_000)]
+    [InlineData(5, 50_000)]
+    [InlineData(1, 100_000)]
+    [InlineData(2, 100_000)]
+    [InlineData(3, 100_000)]
+    [InlineData(4, 100_000)]
+    [InlineData(5, 100_000)]
+    [InlineData(1, 300_000)]
+    [InlineData(2, 300_000)]
+    [InlineData(3, 300_000)]
+    [InlineData(4, 300_000)]
+    [InlineData(5, 300_000)]
+    public void ALowStartWithoutLoss_AndASourceThatUsesLittle_ReachesTheMaximumAllocationWithin12s(int seed, long sourceBitrate)
+    {
+        // The call's first measurement is of a 500 kbit/s path, which is wide a moment later. Its source uses little. How little does not
+        // matter: the periodic probe runs whether or not the sender is application limited.
+        using var sim = new CongestionSimulation(new SimulationOptions
+        {
+            CapacityBitsPerSecond = 500_000,
+            QueueLimit = TimeSpan.FromMilliseconds(750),
+            CapacitySteps = [new CapacityStep(TimeSpan.FromSeconds(2), 10_000_000)],
+            VideoMaxBitrate = 2_500_000,
+            OpenLoopVideoBitrate = sourceBitrate,
+            Jitter = TimeSpan.FromMilliseconds(2),
+            Seed = seed,
+        });
+        sim.RunUntil(TimeSpan.FromSeconds(12));
+        long early = sim.Samples.Last(sample => sample.At < TimeSpan.FromSeconds(2)).Target;
+        SimulationSample? reached = sim.Samples.Cast<SimulationSample?>().FirstOrDefault(sample => sample!.Value.Target >= 2_532_000);
+        output.WriteLine($"seed {seed}, source {sourceBitrate / 1000} kbit/s: target {early / 1000} kbit/s at 2 s; the allocation's maximum {(reached is { } r ? r.At.TotalSeconds.ToString("F2") : "never")} s after the start (bar 12 s); target at 12 s {sim.Samples[^1].Target / 1000} kbit/s; path losses {sim.PathLosses}");
+        Assert.True(early < 1_000_000, $"the start was not low: {early}");
+        Assert.Equal(0, sim.PathLosses);
+        Assert.NotNull(reached);
     }
 
     [Theory]

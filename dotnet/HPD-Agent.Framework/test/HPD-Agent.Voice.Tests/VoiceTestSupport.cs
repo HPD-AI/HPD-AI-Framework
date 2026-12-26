@@ -15,7 +15,7 @@ internal sealed class FakeCall : Call
 {
     private static readonly AudioFormat Pcm16k = new() { SampleFormat = AudioSampleFormat.Pcm16, SampleRate = 16000, ChannelCount = 1 };
 
-    public FakeCall(string from, string? id = null, CallDirection direction = CallDirection.Inbound)
+    public FakeCall(string from, string? id = null, CallDirection direction = CallDirection.Inbound, bool canReceive = true, bool canSend = true)
         : base(
             id ?? "call-" + Guid.NewGuid().ToString("N"),
             direction,
@@ -25,13 +25,16 @@ internal sealed class FakeCall : Call
                 direction == CallDirection.Inbound ? new CallParty { Number = "+10000000000" } : new CallParty { Number = from }),
             new FakeCallOptions())
     {
-        CreateAudioEndpoints(Pcm16k, canReceive: true, canSend: true);
+        CreateAudioEndpoints(Pcm16k, canReceive, canSend);
         SetConnected();
     }
 
-    public override CallStatistics Statistics => new(null);
+    /// <summary>The call's audio changes direction, as after a renegotiation.</summary>
+    public void SetDirections(bool canReceive, bool canSend) => SetAudioDirections(canReceive, canSend);
 
-    protected override AudioStatistics ReadAudioStatistics() => new(0, 0, 0, null, null);
+    public override CallStatistics Statistics => default;
+
+    protected override AudioStatistics ReadAudioStatistics() => default;
 
     /// <summary>The caller presses a key.</summary>
     public void Press(DtmfDigit digit) => PublishDtmf(new DtmfEvent(digit, DtmfSource.Rfc4733, DateTimeOffset.UtcNow, null));
