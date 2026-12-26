@@ -14,6 +14,9 @@ internal sealed class AcknowledgedBitrateEstimator
     private const int RateWindowMs = 150;
     private const float UncertaintyScale = 10.0f;
 
+    // bitrate_estimator.cc:ExpectFastRateChange: how much the variance widens, so that the next window weighs more.
+    private const float FastChangeVariance = 200;
+
     private int sum;
     private long currentWindowMs;
     private long previousTimeMs = -1;
@@ -30,6 +33,9 @@ internal sealed class AcknowledgedBitrateEstimator
 
     /// <summary>Gets the rate of the window in progress in bit/s, or null before any time passed.</summary>
     public long? PeekRate => currentWindowMs > 0 ? (long)(sum * 8000.0 / currentWindowMs) : null;
+
+    /// <summary>The next window may show a fast change of the rate: the application-limited region ended, or a probe found the path to carry more.</summary>
+    public void ExpectFastChange() => estimateVariance += FastChangeVariance;
 
     public void SetAlrEnded(long atMicroseconds) => alrEndedMicroseconds = atMicroseconds;
 
@@ -50,7 +56,7 @@ internal sealed class AcknowledgedBitrateEstimator
             if (alrEndedMicroseconds >= 0 && packet.SendMicroseconds > alrEndedMicroseconds)
             {
                 // The first packets sent after the region ended may show a fast rate change (bitrate_estimator.cc:ExpectFastRateChange).
-                estimateVariance += 200;
+                ExpectFastChange();
                 alrEndedMicroseconds = -1;
             }
 
@@ -135,13 +141,9 @@ internal sealed class AlrDetector
 
     public bool InAlr { get; private set; }
 
-    /// <summary>Gets the time the region started, in microseconds, or -1.</summary>
-    public long StartedMicroseconds { get; private set; } = -1;
-
     public void Reset()
     {
         InAlr = false;
-        StartedMicroseconds = -1;
         bytesRemaining = 0;
         lastSendMicroseconds = -1;
     }
@@ -154,7 +156,7 @@ internal sealed class AlrDetector
     }
 
     /// <summary>Records bytes sent and returns whether the region started (+1), ended (-1) or neither (0).</summary>
-    public int OnBytesSent(int bytes, long sendMicroseconds, long nowMicroseconds)
+    public int OnBytesSent(int bytes, long sendMicroseconds)
     {
         if (lastSendMicroseconds < 0)
         {
@@ -174,14 +176,12 @@ internal sealed class AlrDetector
         if (ratio > StartBudgetLevelRatio && !InAlr)
         {
             InAlr = true;
-            StartedMicroseconds = nowMicroseconds;
             return 1;
         }
 
         if (ratio < StopBudgetLevelRatio && InAlr)
         {
             InAlr = false;
-            StartedMicroseconds = -1;
             return -1;
         }
 

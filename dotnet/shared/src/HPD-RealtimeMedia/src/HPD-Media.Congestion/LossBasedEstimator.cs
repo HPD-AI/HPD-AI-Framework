@@ -3,10 +3,10 @@
 namespace HPD.Media.Congestion;
 
 /// <summary>
-/// The loss-based estimate with libwebrtc's v1 rules, plus the RTT back-off, the remote limit and the clamps
-/// (libwebrtc <c>send_side_bandwidth_estimation.cc</c>; draft-ietf-rmcat-gcc-02 section 6; design section 4.3, review B1/B2).
-/// libwebrtc's default is the v2 estimator, which takes over from v1 after three observations; V-S2 runs v1 fed by loss derived from
-/// congestion feedback (design R5).
+/// The loss-based estimate (design section 4.3), plus the RTT back-off, the remote limit and the clamps (libwebrtc
+/// <c>send_side_bandwidth_estimation.cc</c>; draft-ietf-rmcat-gcc-02 section 6). The input decides the estimator: from report blocks
+/// alone it is the report rule; from the first congestion feedback it is the loss model (<see cref="LossModel"/>), and the
+/// delay-based estimate until the model is ready.
 /// </summary>
 internal sealed class LossBasedEstimator
 {
@@ -35,12 +35,15 @@ internal sealed class LossBasedEstimator
     private readonly (long Time, long Bitrate)[] minHistory = new (long, long)[HistoryCapacity];
     private int historyHead;
     private int historyCount;
+    private readonly LossModel model = new();
+    private bool usesFeedback;
 
     private long minConfigured = AimdRateControl.CongestionControllerMinBitrate;
     private long maxConfigured = 1_000_000_000;
     private long currentTarget;
     private long receiverLimit = Unlimited;
     private long delayBasedLimit = Unlimited;
+    private long drainLimit = Unlimited;
     private long timeLastDecrease = Unset;
     private long firstReportTime = Unset;
     private long lastLossPacketReport = Unset;
@@ -53,8 +56,8 @@ internal sealed class LossBasedEstimator
     private long rttLastPropagation;
     private long rttLastPacketSent = Unset;
 
-    /// <summary>Gets the target after the remote limit and the minimum.</summary>
-    public long TargetRate => Math.Max(minConfigured, Math.Min(currentTarget, receiverLimit));
+    /// <summary>Gets the target after the remote limit, the drain limit and the minimum.</summary>
+    public long TargetRate => Math.Max(minConfigured, Math.Min(currentTarget, Math.Min(receiverLimit, drainLimit)));
 
     /// <summary>Gets the loss-based state before the remote limit.</summary>
     public long CurrentTarget => currentTarget;
@@ -73,16 +76,21 @@ internal sealed class LossBasedEstimator
 
     public bool IsRttAboveLimit => CorrectedRtt() > RttLimit;
 
-    /// <summary>Gets when the target was last cut, or a time before any sample. What was reported up to then has had its cut.</summary>
-    public long TimeLastDecrease => timeLastDecrease;
-
     /// <summary>Gets the lowest target over the last second.</summary>
     public long StableTarget => historyCount == 0 ? currentTarget : minHistory[historyHead].Bitrate;
 
+    /// <summary>Gets the number the loss model's collecting observation has, to remember with a packet reported lost.</summary>
+    public int OpenLossObservation => model.OpenObservation;
+
+    /// <summary>Gets a value indicating whether the target is to be padded up to: the loss model is trying a higher rate.</summary>
+    public bool IncreasingWithPadding => model.State == LossModelState.IncreasingWithPadding;
+
     public bool LossLimited(long atTime) =>
-        lastLossPacketReport != Unset &&
-        atTime - lastLossPacketReport < MaxRtcpFeedbackInterval * 6 / 5 &&
-        lastFractionLoss / 256.0f > LowLossThreshold;
+        usesFeedback
+            ? model.State != LossModelState.DelayBased
+            : lastLossPacketReport != Unset &&
+              atTime - lastLossPacketReport < MaxRtcpFeedbackInterval * 6 / 5 &&
+              lastFractionLoss / 256.0f > LowLossThreshold;
 
     public bool IsInStartPhase(long atTime) => firstReportTime == Unset || atTime - firstReportTime < StartPhase;
 
@@ -99,8 +107,11 @@ internal sealed class LossBasedEstimator
         lastRoundTripTime = 0;
         receiverLimit = Unlimited;
         delayBasedLimit = Unlimited;
+        drainLimit = Unlimited;
         timeLastDecrease = Unset;
         firstReportTime = Unset;
+        usesFeedback = false;
+        model.Reset();
         historyHead = 0;
         historyCount = 0;
         rttLastPropagationUpdate = long.MaxValue;
@@ -112,6 +123,7 @@ internal sealed class LossBasedEstimator
     {
         minConfigured = Math.Max(minBitrate, AimdRateControl.CongestionControllerMinBitrate);
         maxConfigured = maxBitrate > 0 && maxBitrate != Unlimited ? Math.Max(minConfigured, maxBitrate) : 1_000_000_000;
+        model.SetMinMax(minConfigured, maxConfigured);
     }
 
     public void SetSendBitrate(long bitrate, long atTime)
@@ -133,6 +145,9 @@ internal sealed class LossBasedEstimator
         delayBasedLimit = bitrate == 0 ? Unlimited : bitrate;
         UpdateTarget(currentTarget);
     }
+
+    /// <summary>Limits the target while the standing queue drains; <see cref="long.MaxValue"/> for no limit.</summary>
+    public void SetDrainLimit(long bitrate) => drainLimit = bitrate;
 
     public void UpdateRtt(long rttMicroseconds)
     {
@@ -180,28 +195,20 @@ internal sealed class LossBasedEstimator
         UpdateEstimate(atTime);
     }
 
-    /// <summary>A loss fraction derived from congestion feedback over the last second (design section 4.3, "Inputs").</summary>
-    public void UpdateFractionLoss(int fractionQ8, long atTime)
+    /// <summary>
+    /// The packets of one congestion-feedback report. The first ends the report rule, until <see cref="Reset"/>; the loss model takes them.
+    /// </summary>
+    public void UpdateFeedback(ReadOnlySpan<LossPacket> packets, long delayBased, long acknowledged, bool inAlr)
     {
-        if (firstReportTime == Unset)
-        {
-            firstReportTime = atTime;
-        }
-
-        hasDecreasedSinceLastFractionLoss = false;
-        lastFractionLoss = Math.Clamp(fractionQ8, 0, 255);
-        lastLossPacketReport = atTime;
-        UpdateEstimate(atTime);
+        usesFeedback = true;
+        model.Update(packets, delayBased, acknowledged, inAlr);
     }
 
-    /// <summary>Notes that feedback arrived (starts the start phase) without a usable loss sample.</summary>
-    public void OnFeedback(long atTime)
-    {
-        if (firstReportTime == Unset)
-        {
-            firstReportTime = atTime;
-        }
-    }
+    /// <summary>The loss fraction of the feedback of the last second, a statistic only.</summary>
+    public void SetFeedbackLossFraction(int fractionQ8) => lastFractionLoss = Math.Clamp(fractionQ8, 0, 255);
+
+    /// <summary>Forgets what the loss model observed, so that it starts again from the delay-based estimate (the feedback-loss halving).</summary>
+    public void RestartLossModel() => model.Reset();
 
     public void UpdateEstimate(long atTime)
     {
@@ -216,6 +223,15 @@ internal sealed class LossBasedEstimator
             }
 
             UpdateTarget(currentTarget);
+            return;
+        }
+
+        if (usesFeedback)
+        {
+            // Until the model is ready the target follows the delay-based estimate (design section 4.3, "Use").
+            long estimate = model.IsReady ? model.Result : delayBasedLimit != Unlimited ? delayBasedLimit : currentTarget;
+            UpdateTarget(estimate);
+            UpdateMinHistory(atTime);
             return;
         }
 

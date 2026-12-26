@@ -55,7 +55,7 @@ public enum BandwidthState : byte
 /// <summary>What currently bounds the target.</summary>
 public enum BandwidthLimit : byte
 {
-    /// <summary>The delay-based estimate (trendline and AIMD).</summary>
+    /// <summary>The delay-based estimate (trendline and AIMD), or the drain of a standing queue (design section 4.3).</summary>
     Delay = 0,
 
     /// <summary>The loss-based estimate, or the RTT back-off.</summary>
@@ -246,7 +246,10 @@ public readonly struct CongestionUpdate
     /// <summary>Gets the pacing rate: <c>max(minimum allocatable, target) × factor</c>, with factor 1.1 once feedback is in use and 2.5 before (design section 5.1).</summary>
     public long PacingBitrate { get; }
 
-    /// <summary>Gets the padding rate, in bit/s; zero unless a sender asks for padding and the target allows it.</summary>
+    /// <summary>
+    /// Gets the padding rate, in bit/s: what the senders ask for, capped by the target; the target itself while the loss model tries a
+    /// higher rate (design section 4.3, "Use"), whether or not anything can carry it.
+    /// </summary>
     public long PaddingBitrate { get; }
 
     /// <summary>Gets a value indicating whether the target, the state, the limit, the loss fraction or the round-trip time changed since the previous call.</summary>
@@ -302,8 +305,23 @@ public readonly struct CongestionState
     /// <summary>Gets the latest round-trip time given to the controller, or zero.</summary>
     public TimeSpan RoundTripTime { get; init; }
 
-    /// <summary>Gets the loss fraction the loss estimate last used, between 0 and 1.</summary>
+    /// <summary>
+    /// Gets the share of bytes lost in the congestion feedback of the last second, or without feedback in the last report blocks,
+    /// between 0 and 1. With feedback it is a statistic only.
+    /// </summary>
     public double LossFraction { get; init; }
+
+    /// <summary>
+    /// Gets the share of bytes lost in the congestion feedback of the last second, between 0 and 1, however few packets that was; zero
+    /// without feedback. The circuit breaker takes it (<see cref="RtcpCircuitBreaker.OnTransportFeedback"/>).
+    /// </summary>
+    public double FeedbackLossFraction { get; init; }
+
+    /// <summary>
+    /// Gets the round-trip time the newest congestion feedback measured, without the time the receiver held it back, or zero before
+    /// one reported a packet received.
+    /// </summary>
+    public TimeSpan FeedbackRoundTripTime { get; init; }
 
     /// <summary>Gets the direction of the target.</summary>
     public BandwidthState State { get; init; }

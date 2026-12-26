@@ -564,6 +564,207 @@ public sealed class RtcpCircuitBreakerTests
         Assert.Equal(CircuitBreakerAction.ReduceRate, verdict.Action);
     }
 
+    // What the transport's congestion feedback says: of a path that loses a tenth at a round trip of 0.1 s, the stream at 12 times the
+    // TCP rate still trips; a path without loss is well.
+    private const double Bad = 0.1;
+    private const double Good = 0;
+
+    /// <summary>Video at <paramref name="rate"/> for <paramref name="duration"/> with a feedback and a timer call every 100 ms; the first verdict and when it came.</summary>
+    private static (CircuitBreakerVerdict Verdict, TimeSpan After) Feedback(Rig rig, double rate, TimeSpan duration, double? loss)
+    {
+        long start = rig.Now;
+        for (TimeSpan at = TimeSpan.Zero; at < duration;)
+        {
+            rig.Send(TimeSpan.FromMilliseconds(100), Video, 1000, rate);
+            at = TimeSpan.FromTicks(rig.Now - start);
+            rig.Breaker.OnRtcpReceived(rig.Now, 60);
+            if (loss is { } lost)
+            {
+                rig.Breaker.OnTransportFeedback(rig.Now, lost, TimeSpan.FromMilliseconds(100));
+            }
+
+            CircuitBreakerVerdict verdict = rig.Breaker.Process(rig.Now);
+            if (verdict.Action != CircuitBreakerAction.None)
+            {
+                return (verdict, at);
+            }
+        }
+
+        return (default, duration);
+    }
+
+    // Reports at 12 times the TCP rate up to the one that trips, with the feedback's word just before it (none when null).
+    private static (Rig Rig, double Rate, CircuitBreakerVerdict Verdict) Tripping(double? loss, bool cutPossible = true, TimeSpan feedbackAge = default)
+    {
+        var rig = new Rig();
+        double rate = 12 * TcpRate();
+        rig.Breaker.SetMinimumSendRate(cutPossible ? 1000 : (long)(rate * 8 / 10) + 1000);
+        rig.Send(TimeSpan.FromSeconds(5), Video, 1000, rate);
+        rig.Block(Video, 26, 1000, rttSeconds: 0.1);
+        Reports(rig, rate, 2, out _, startHighest: 1000);
+        rig.Send(TimeSpan.FromSeconds(5), Video, 1000, rate);
+        if (loss is { } lost)
+        {
+            rig.Breaker.OnTransportFeedback(rig.Now - feedbackAge.Ticks, lost, TimeSpan.FromMilliseconds(100));
+        }
+
+        return (rig, rate, rig.Block(Video, 26, 1200, rttSeconds: 0.1));
+    }
+
+    [Fact]
+    public void Feedback_ATripOnStaleLoss_IsDropped()
+    {
+        (Rig rig, double rate, CircuitBreakerVerdict verdict) = Tripping(Good);
+        Assert.Equal(CircuitBreakerAction.None, verdict.Action);
+        Assert.Equal(CircuitBreakerAction.None, Feedback(rig, rate, TimeSpan.FromSeconds(4), Good).Verdict.Action);
+        Assert.Equal(CircuitBreakerState.Normal, rig.Breaker.State);
+    }
+
+    [Theory]
+    [InlineData(true, CircuitBreakerAction.ReduceRate)]
+    [InlineData(false, CircuitBreakerAction.Stop)]
+    public void Feedback_ATripThatStillHolds_IsGivenTwoSecondsLater(bool cutPossible, CircuitBreakerAction expected)
+    {
+        (Rig rig, double rate, CircuitBreakerVerdict verdict) = Tripping(Bad, cutPossible);
+        Assert.Equal(CircuitBreakerAction.None, verdict.Action);
+        (verdict, TimeSpan after) = Feedback(rig, rate, TimeSpan.FromSeconds(4), Bad);
+        Assert.Equal(expected, verdict.Action);
+        Assert.Equal(CircuitBreakerReason.Congestion, verdict.Reason);
+        Assert.InRange(after.TotalSeconds, 2.0, 2.2);
+    }
+
+    [Fact]
+    public void Feedback_OlderThanASecondAtTheTrip_LeavesTheReportToDecideAtOnce()
+    {
+        Assert.Equal(CircuitBreakerAction.ReduceRate, Tripping(null).Verdict.Action);
+        Assert.Equal(CircuitBreakerAction.ReduceRate, Tripping(Good, feedbackAge: TimeSpan.FromMilliseconds(1001)).Verdict.Action);
+    }
+
+    [Fact]
+    public void Feedback_ThatStopsWhileTheTripWaits_LeavesTheReportToDecide()
+    {
+        // What it last said was good, but it is more than a second old when the trip is confirmed.
+        (Rig rig, double rate, _) = Tripping(Good);
+        (CircuitBreakerVerdict verdict, TimeSpan after) = Feedback(rig, rate, TimeSpan.FromSeconds(4), null);
+        Assert.Equal(CircuitBreakerAction.ReduceRate, verdict.Action);
+        Assert.InRange(after.TotalSeconds, 2.0, 2.2);
+    }
+
+    [Fact]
+    public void Feedback_WithoutARoundTripTime_SaysNothing()
+    {
+        (Rig rig, _, _) = Tripping(null);
+        var other = new Rig();
+        other.Breaker.OnTransportFeedback(other.Now, 0, TimeSpan.Zero);
+        Assert.Equal(CircuitBreakerState.Reduced, rig.Breaker.State);
+        double rate = 12 * TcpRate();
+        other.Breaker.SetMinimumSendRate(1000);
+        other.Send(TimeSpan.FromSeconds(5), Video, 1000, rate);
+        other.Block(Video, 26, 1000, rttSeconds: 0.1);
+        Reports(other, rate, 2, out _, startHighest: 1000);
+        other.Send(TimeSpan.FromSeconds(5), Video, 1000, rate);
+        other.Breaker.OnTransportFeedback(other.Now, 0, TimeSpan.Zero);
+        Assert.Equal(CircuitBreakerAction.ReduceRate, other.Block(Video, 26, 1200, rttSeconds: 0.1).Action);
+    }
+
+    [Fact]
+    public void Feedback_ATripOfAStreamThatStopped_IsDropped()
+    {
+        (Rig rig, double rate, _) = Tripping(Bad);
+        rig.Breaker.OnSendingStopped(Video);
+        Assert.Equal(CircuitBreakerAction.None, Feedback(rig, rate, TimeSpan.FromSeconds(4), Bad).Verdict.Action);
+        Assert.Equal(CircuitBreakerState.Normal, rig.Breaker.State);
+    }
+
+    [Fact]
+    public void Feedback_ATripThatWaits_IsDroppedByAResume()
+    {
+        (Rig rig, double rate, _) = Tripping(null);
+
+        // Two more reports with loss after the cut, then the third trips again and waits. A clean report follows at once: resumed.
+        Reports(rig, rate, 2, out _, startHighest: 2000);
+        rig.Send(TimeSpan.FromSeconds(5), Video, 1000, rate);
+        rig.Breaker.OnTransportFeedback(rig.Now, Bad, TimeSpan.FromMilliseconds(100));
+        Assert.Equal(CircuitBreakerAction.None, rig.Block(Video, 26, 2200, rttSeconds: 0.1).Action);
+        rig.Send(TimeSpan.FromMilliseconds(100), Video, 1000, rate);
+        Assert.Equal(CircuitBreakerAction.Resume, rig.Block(Video, 0, 2300, rttSeconds: 0.1).Action);
+
+        Assert.Equal(CircuitBreakerAction.None, Feedback(rig, rate, TimeSpan.FromSeconds(4), Bad).Verdict.Action);
+        Assert.Equal(CircuitBreakerState.Normal, rig.Breaker.State);
+    }
+
+    [Fact]
+    public void Feedback_EndsACut_AfterTwoSecondsOfGoodFeedback()
+    {
+        (Rig rig, double rate, _) = Tripping(null);
+        (CircuitBreakerVerdict verdict, TimeSpan after) = Feedback(rig, rate / 10, TimeSpan.FromSeconds(4), Good);
+        Assert.Equal(CircuitBreakerAction.Resume, verdict.Action);
+        Assert.InRange(after.TotalSeconds, 2.0, 2.2);
+        Assert.Equal(CircuitBreakerState.Normal, rig.Breaker.State);
+    }
+
+    [Fact]
+    public void Feedback_ThatWouldTripTheRateBeforeTheCut_StartsTheTwoSecondsAgain()
+    {
+        // The reduced rate is fine on this path; the rate before the cut is what counts.
+        (Rig rig, double rate, _) = Tripping(null);
+        Assert.Equal(CircuitBreakerAction.None, Feedback(rig, rate / 10, TimeSpan.FromSeconds(1.5), Good).Verdict.Action);
+        Assert.Equal(CircuitBreakerAction.None, Feedback(rig, rate / 10, TimeSpan.FromSeconds(0.3), Bad).Verdict.Action);
+        (CircuitBreakerVerdict verdict, TimeSpan after) = Feedback(rig, rate / 10, TimeSpan.FromSeconds(4), Good);
+        Assert.Equal(CircuitBreakerAction.Resume, verdict.Action);
+        Assert.InRange(after.TotalSeconds, 2.0, 2.2);
+    }
+
+    [Fact]
+    public void Feedback_NoneOrStale_DoesNotEndACut()
+    {
+        (Rig rig, double rate, _) = Tripping(null);
+        Assert.Equal(CircuitBreakerAction.None, Feedback(rig, rate / 10, TimeSpan.FromSeconds(5), null).Verdict.Action);
+
+        // One good feedback is fresh for a second only.
+        rig.Breaker.OnTransportFeedback(rig.Now, Good, TimeSpan.FromMilliseconds(100));
+        Assert.Equal(CircuitBreakerAction.None, Feedback(rig, rate / 10, TimeSpan.FromSeconds(5), null).Verdict.Action);
+        Assert.Equal(CircuitBreakerState.Reduced, rig.Breaker.State);
+    }
+
+    [Fact]
+    public void Feedback_BadWhileASecondTripWaits_DoesNotCountTowardsTheEndOfTheCut()
+    {
+        (Rig rig, double rate, _) = Tripping(null);
+        Reports(rig, rate, 2, out _, startHighest: 2000);
+        rig.Send(TimeSpan.FromSeconds(5), Video, 1000, rate);
+        rig.Breaker.OnTransportFeedback(rig.Now, Bad, TimeSpan.FromMilliseconds(100));
+        Assert.Equal(CircuitBreakerAction.None, rig.Block(Video, 26, 2200, rttSeconds: 0.1).Action);
+
+        // The stream is cut: the waiting trip is dropped at 2 s. The feedback would trip the rate before the cut until 1.5 s.
+        Assert.Equal(CircuitBreakerAction.None, Feedback(rig, rate / 20, TimeSpan.FromSeconds(1.5), Bad).Verdict.Action);
+        (CircuitBreakerVerdict verdict, TimeSpan after) = Feedback(rig, rate / 20, TimeSpan.FromSeconds(4), Good);
+        Assert.Equal(CircuitBreakerAction.Resume, verdict.Action);
+        Assert.InRange(after.TotalSeconds, 1.9, 2.2);
+    }
+
+    [Fact]
+    public void Feedback_DoesNotDelayTheTimeouts()
+    {
+        var media = new Rig();
+        media.Audio5s();
+        media.Block(Audio, 0, 100);
+        CircuitBreakerVerdict verdict = default;
+        for (int report = 0; report < 5; report++)
+        {
+            media.Audio5s();
+            media.Breaker.OnTransportFeedback(media.Now, Good, TimeSpan.FromMilliseconds(100));
+            verdict = media.Block(Audio, 0, 100);
+        }
+
+        Assert.Equal(CircuitBreakerReason.MediaTimeout, verdict.Reason);
+
+        var rtcp = new Rig();
+        rtcp.Send(TimeSpan.FromSeconds(15), Audio, 100, 5000);
+        rtcp.Breaker.OnTransportFeedback(rtcp.Now, Good, TimeSpan.FromMilliseconds(100));
+        Assert.Equal(CircuitBreakerReason.RtcpTimeout, rtcp.Breaker.Process(rtcp.Now).Reason);
+    }
+
     [Fact]
     public void Congestion_RequiresAtLeastOnePacketPerMaxOfTdrAndTr()
     {

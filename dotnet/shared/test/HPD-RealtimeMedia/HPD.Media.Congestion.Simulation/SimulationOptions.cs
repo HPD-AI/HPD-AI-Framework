@@ -77,6 +77,11 @@ public readonly record struct CapacityStep(TimeSpan At, long BitsPerSecond);
 /// <param name="End">The end.</param>
 public readonly record struct Blackout(TimeSpan Start, TimeSpan End);
 
+/// <summary>A window of time during which nothing moves and nothing is dropped.</summary>
+/// <param name="Start">The start.</param>
+/// <param name="End">The end.</param>
+public readonly record struct Pause(TimeSpan Start, TimeSpan End);
+
 /// <summary>
 /// Configures a <see cref="CongestionSimulation"/>: the path, the endpoints and the scenario. The receiving transport reports congestion feedback at its
 /// own intervals (50-100 ms) and receiver reports at the RTCP interval of RFC 3550; neither is an option.
@@ -97,6 +102,12 @@ public sealed record SimulationOptions
 
     /// <summary>Gets a value indicating whether the queue holds <see cref="QueueLimit"/> at whatever the capacity is, not the bytes that are that long at the start.</summary>
     public bool QueueLimitFollowsCapacity { get; init; }
+
+    /// <summary>Gets the windows in which the bottleneck serves nothing, as a Wi-Fi link that roams: its queue fills, then drains at the capacity.</summary>
+    public IReadOnlyList<Pause> LinkPauses { get; init; } = [];
+
+    /// <summary>Gets the windows in which the receiver reads nothing, as a machine that is held up: it then reads what waited all at once.</summary>
+    public IReadOnlyList<Pause> ReceiverPauses { get; init; } = [];
 
     /// <summary>Gets the one-way propagation delay, forward and reverse each. 25 ms gives a 50 ms round trip.</summary>
     public TimeSpan OneWayDelay { get; init; } = TimeSpan.FromMilliseconds(25);

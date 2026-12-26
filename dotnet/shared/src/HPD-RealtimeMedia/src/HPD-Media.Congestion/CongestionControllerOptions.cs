@@ -28,12 +28,6 @@ public sealed record CongestionControllerOptions
     /// </summary>
     public bool CongestionFeedbackNegotiated { get; init; } = true;
 
-    /// <summary>
-    /// Gets a value indicating whether the controller probes periodically while application limited (screenshare). Off by default:
-    /// libwebrtc enables it only for screenshare (<c>probe_controller.cc:171,441</c>).
-    /// </summary>
-    public bool PeriodicAlrProbing { get; init; }
-
     /// <summary>Gets the logger for state-change events (category <c>HPD.Media.Congestion.CongestionController</c>), or null for none.</summary>
     public ILogger? Logger { get; init; }
 

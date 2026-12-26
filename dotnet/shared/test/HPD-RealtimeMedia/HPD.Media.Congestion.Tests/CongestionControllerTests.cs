@@ -249,24 +249,6 @@ public sealed class CongestionControllerTests
     }
 
     [Fact]
-    public void OneBurstOfLoss_CutsTheTargetOnce_ThoughItStaysInTheLossWindowForASecond()
-    {
-        var rig = new ControllerRig(new CongestionControllerOptions { StartBitrate = 1_000_000 });
-        rig.SteadyRound(30);
-        long before = rig.Controller.State.TargetBitrate;
-        rig.SteadyRound(30, lose: static number => number % 2 == 0);
-        long cut = rig.Controller.State.TargetBitrate;
-        Assert.True(cut < before, $"the burst did not cut: {before} to {cut}");
-
-        // Three clean rounds of 320 ms, more than the 300 ms and a round trip between cuts: beside them the burst alone would still be over 10%.
-        for (int round = 0; round < 3; round++)
-        {
-            rig.SteadyRound(30);
-            Assert.True(rig.Controller.State.TargetBitrate >= cut, $"round {round}: cut again, {cut} to {rig.Controller.State.TargetBitrate}");
-        }
-    }
-
-    [Fact]
     public void SsrcAndRtpSequenceMatching_FindsPacketsWithoutTheTransportSequence()
     {
         var rig = new ControllerRig(new CongestionControllerOptions { Matching = CongestionPacketMatching.SsrcAndRtpSequence });
@@ -330,7 +312,7 @@ public sealed class CongestionControllerTests
     }
 
     [Fact]
-    public void LossFromFeedback_ByteWeightedOverTheLastSecond_Holds_And_Decreases()
+    public void LossFromFeedback_ByteWeightedOverTheLastSecond_IsTheReportedFraction()
     {
         var rig = new ControllerRig();
 
@@ -341,10 +323,331 @@ public sealed class CongestionControllerTests
             rig.Controller.Process(rig.Now);
         }
 
+        Assert.InRange(rig.Controller.State.LossFraction, 0.10, 0.20);
+    }
+
+    [Fact]
+    public void LossThatLasts_WithFeedback_LowersTheTarget_AndTheLimitIsLoss()
+    {
+        var rig = new ControllerRig(new CongestionControllerOptions { StartBitrate = 1_000_000 });
+        var random = new Random(1);
+        for (int i = 0; i < 30; i++)
+        {
+            rig.SteadyRound(30, 1000, _ => random.NextDouble() < 0.3);
+            rig.Controller.Process(rig.Now);
+        }
+
         CongestionState state = rig.Controller.State;
-        Assert.InRange(state.LossFraction, 0.10, 0.20);
-        Assert.True(state.TargetBitrate < 300_000);
+        Assert.True(state.TargetBitrate < 1_000_000, $"{state.TargetBitrate}");
         Assert.Equal(BandwidthLimit.Loss, state.Limit);
+    }
+
+    [Fact]
+    public void OneBurstOfLoss_WithFeedback_DoesNotKeepCutting()
+    {
+        var rig = new ControllerRig(new CongestionControllerOptions { StartBitrate = 1_000_000 });
+        for (int i = 0; i < 10; i++)
+        {
+            rig.SteadyRound(30);
+            rig.Controller.Process(rig.Now);
+        }
+
+        long before = rig.Controller.State.TargetBitrate;
+        rig.SteadyRound(30, lose: static number => number % 2 == 0);
+        rig.Controller.Process(rig.Now);
+        rig.SteadyRound(30);
+        long lowest = rig.Controller.Process(rig.Now).TargetBitrate;
+        for (int round = 0; round < 10; round++)
+        {
+            rig.SteadyRound(30);
+            long target = rig.Controller.Process(rig.Now).TargetBitrate;
+            Assert.True(target >= lowest, $"round {round}: cut again, {lowest} to {target}, {before} before the burst");
+        }
+    }
+
+    [Fact]
+    public void State_GivesTheLossAndTheRoundTripOfTheFeedback_AndARouteChangeForgetsThem()
+    {
+        var rig = new ControllerRig();
+        Assert.Equal((0.0, TimeSpan.Zero), (rig.Controller.State.FeedbackLossFraction, rig.Controller.State.FeedbackRoundTripTime));
+
+        // Five packets, too few for the loss statistic, one of them lost. The last arrived 25 ms after it left, and the report came 30 ms after it left.
+        rig.SteadyRound(5, lose: static number => number == 1);
+        CongestionState state = rig.Controller.State;
+        Assert.Equal(0.2, state.FeedbackLossFraction, 9);
+        Assert.Equal(TimeSpan.FromMilliseconds(30), state.FeedbackRoundTripTime);
+        Assert.Equal(0.0, state.LossFraction);
+
+        rig.Controller.OnNetworkRouteChanged();
+        Assert.Equal((0.0, TimeSpan.Zero), (rig.Controller.State.FeedbackLossFraction, rig.Controller.State.FeedbackRoundTripTime));
+    }
+
+    [Fact]
+    public void AProbeResult_LetsTheAcknowledgedRateMoveFaster()
+    {
+        long Acknowledged(bool probed)
+        {
+            var rig = new ControllerRig();
+            rig.Controller.OnAllocationLimits(new AllocationLimits { MinAllocatableBitrate = 6_000, MaxAllocatableBitrate = 8_000_000 });
+            int cluster = rig.Controller.Process(rig.Now).GetProbeCluster(0).Id;
+            for (int i = 0; i < 10; i++)
+            {
+                rig.SteadyRound(10, 250);
+            }
+
+            var observations = new List<PacketObservation>();
+            for (int i = 0; i < 10; i++)
+            {
+                observations.Add(rig.Received(rig.Send(1000, cluster: probed ? cluster : 0), TimeSpan.FromMilliseconds(25)));
+                rig.Advance(TimeSpan.FromMilliseconds(10));
+            }
+
+            rig.Advance(TimeSpan.FromMilliseconds(20));
+            rig.Controller.OnTransportFeedback(observations.ToArray(), rig.Now);
+            rig.SteadyRound(20);
+            return rig.Controller.State.AcknowledgedBitrate;
+        }
+
+        long with = Acknowledged(probed: true);
+        long without = Acknowledged(probed: false);
+        Assert.True(with > without, $"{with} with a probe result, {without} without");
+    }
+
+    // A path with one queue at a bottleneck: each packet leaves it a service time after the one before, and takes 10 ms more.
+    private sealed class Bottleneck
+    {
+        private readonly Queue<(long Number, long Arrival)> travelling = new();
+        private long free;
+        private long nextSend;
+        private int sinceReport;
+
+        public Bottleneck()
+        {
+            Rig = new ControllerRig(new CongestionControllerOptions { StartBitrate = 1_000_000 });
+            Rig.Controller.OnAllocationLimits(new AllocationLimits { MinAllocatableBitrate = 6_000, MaxAllocatableBitrate = 2_000_000 });
+        }
+
+        public ControllerRig Rig { get; }
+
+        /// <summary>The clusters issued in the last <see cref="Run"/> calls.</summary>
+        public int Clusters { get; set; }
+
+        /// <summary>1,000 B packets at <paramref name="rate"/> (the target when null, and never above 1 Mbit/s), feedback and a timer call every 100 ms.</summary>
+        public void Run(TimeSpan duration, long capacity, long? rate = null, Func<bool>? until = null)
+        {
+            long end = Rig.Now + duration.Ticks;
+            while (Rig.Now < end && until?.Invoke() != true)
+            {
+                if (Rig.Now >= nextSend)
+                {
+                    long number = Rig.Send();
+                    free = Math.Max(free, Rig.Now) + 8_000L * TimeSpan.TicksPerSecond / capacity;
+                    travelling.Enqueue((number, free + TimeSpan.TicksPerMillisecond * 10));
+                    nextSend = Rig.Now + 8_000L * TimeSpan.TicksPerSecond / (rate ?? Math.Min(Rig.Controller.State.TargetBitrate, 1_000_000));
+                }
+
+                Rig.Advance(TimeSpan.FromMilliseconds(1));
+                if (++sinceReport < 100)
+                {
+                    continue;
+                }
+
+                sinceReport = 0;
+                var observations = new List<PacketObservation>();
+                while (travelling.TryPeek(out var packet) && packet.Arrival <= Rig.Now)
+                {
+                    travelling.Dequeue();
+                    observations.Add(Rig.Received(packet.Number, TimeSpan.Zero) with { ArrivalTicks = packet.Arrival + ControllerRig.RemoteOffset });
+                }
+
+                Rig.Controller.OnTransportFeedback(observations.ToArray(), Rig.Now);
+                Clusters += Rig.Controller.Process(Rig.Now).ProbeClusterCount;
+            }
+        }
+    }
+
+    [Fact]
+    public void AtTheEndOfADrain_TheDelayBasedEstimateIsAt085OfTheDeliveredRate()
+    {
+        var path = new Bottleneck();
+        path.Run(TimeSpan.FromSeconds(8), 2_000_000);
+
+        // The path falls to 300 kbit/s. The sender goes on at 1 Mbit/s for 300 ms and then at the new capacity, so the queue stands and
+        // the drain ends at its 5 s. The delay-based estimate has risen again meanwhile.
+        path.Run(TimeSpan.FromMilliseconds(300), 300_000, rate: 1_000_000);
+        path.Run(TimeSpan.FromSeconds(1), 300_000, rate: 300_000);
+        Assert.InRange(path.Rig.Controller.State.TargetBitrate, 1, 190_000);
+        path.Run(TimeSpan.FromSeconds(6), 300_000, rate: 300_000, until: () => path.Rig.Controller.State.TargetBitrate > 190_000);
+
+        // 0.85 of the delivered rate, which is 320 kbit/s at the most here: whole packets in 300 ms.
+        Assert.InRange(path.Rig.Controller.State.TargetBitrate, 200_000, 272_000);
+    }
+
+    [Fact]
+    public void WhileAQueueDrains_NoProbeIsAskedFor()
+    {
+        // The sender does not follow the target but sends at the new capacity: the queue stands, and the delay detector sees nothing.
+        var path = new Bottleneck();
+        path.Run(TimeSpan.FromSeconds(8), 2_000_000);
+        path.Run(TimeSpan.FromSeconds(1), 300_000);
+        path.Run(TimeSpan.FromSeconds(2), 300_000, rate: 300_000);
+        Assert.InRange(path.Rig.Controller.State.TargetBitrate, 1, 190_000);
+        Assert.Equal(BandwidthLimit.Delay, path.Rig.Controller.State.Limit);
+
+        // A larger allocation asks for a probe at once, but not into the queue.
+        path.Rig.Controller.OnAllocationLimits(new AllocationLimits { MinAllocatableBitrate = 6_000, MaxAllocatableBitrate = 4_000_000 });
+        Assert.Equal(0, path.Rig.Controller.Process(path.Rig.Now).ProbeClusterCount);
+
+        // After the drain, which ends at 5 s with the queue still there, the same is asked for.
+        path.Run(TimeSpan.FromSeconds(4), 300_000, rate: 300_000);
+        path.Rig.Controller.OnAllocationLimits(new AllocationLimits { MinAllocatableBitrate = 6_000, MaxAllocatableBitrate = 6_000_000 });
+        Assert.True(path.Rig.Controller.Process(path.Rig.Now).ProbeClusterCount > 0, "no probe after the drain either");
+    }
+
+    [Fact]
+    public void WhileAQueueDrains_TheLimitIsTheDelay_ThoughTheRoundTripIsPastTheBackOffs()
+    {
+        // A sender that does not follow the target builds a queue of more than 3 s, past the RTT back-off's limit, within the drain.
+        var path = new Bottleneck();
+        path.Run(TimeSpan.FromSeconds(8), 2_000_000);
+        path.Run(TimeSpan.FromMilliseconds(4800), 300_000, rate: 1_000_000);
+        Assert.True(path.Rig.Controller.State.FeedbackRoundTripTime > TimeSpan.FromSeconds(3), $"{path.Rig.Controller.State.FeedbackRoundTripTime}");
+        Assert.InRange(path.Rig.Controller.State.TargetBitrate, 1, 190_000);
+        Assert.Equal(BandwidthLimit.Delay, path.Rig.Controller.State.Limit);
+    }
+
+    [Fact]
+    public void TheFirstFeedback_EndsTheReportRule_UntilTheRouteChanges()
+    {
+        var rig = new ControllerRig();
+        rig.SteadyRound();
+        long target = rig.Controller.State.TargetBitrate;
+        for (int i = 0; i < 3; i++)
+        {
+            rig.Advance(TimeSpan.FromSeconds(1));
+            rig.Controller.OnLossReport(new LossReport { ReceiveTicks = rig.Now, LostPackets = 60, ExpectedPackets = 100 });
+        }
+
+        Assert.Equal(target, rig.Controller.State.TargetBitrate);
+
+        rig.Controller.OnNetworkRouteChanged();
+        rig.Advance(TimeSpan.FromSeconds(1));
+        rig.Controller.OnLossReport(new LossReport { ReceiveTicks = rig.Now, LostPackets = 60, ExpectedPackets = 100 });
+        Assert.True(rig.Controller.State.TargetBitrate < 300_000, $"{rig.Controller.State.TargetBitrate}");
+    }
+
+    [Fact]
+    public void AfterTheFeedbackLossHalving_TheModelStartsFromTheHalvedRate_AndDoesNotJumpBack()
+    {
+        var rig = new ControllerRig(new CongestionControllerOptions { StartBitrate = 2_000_000 });
+        // Rounds of 120 ms: the 21st closes an observation of the loss model.
+        for (int i = 0; i < 21; i++)
+        {
+            rig.SteadyRound();
+            rig.Controller.Process(rig.Now);
+        }
+
+        long before = rig.Controller.State.TargetBitrate;
+        long unreported = rig.Send(100, 2, CongestionPacketClass.Audio);
+        for (int i = 0; i < 70; i++)
+        {
+            rig.Send(100, 2, CongestionPacketClass.Audio);
+            rig.Advance(TimeSpan.FromMilliseconds(20));
+            rig.Controller.Process(rig.Now);
+        }
+
+        long halved = rig.Controller.State.TargetBitrate;
+        Assert.InRange(halved, before / 2 - 1, before / 2 + 1);
+
+        // The first report back says only that a packet of before the silence was lost: it says nothing about the rate, and closes
+        // no observation.
+        rig.Controller.OnTransportFeedback([rig.Lost(unreported)], rig.Now);
+        Assert.Equal(halved, rig.Controller.Process(rig.Now).TargetBitrate);
+
+        for (int i = 0; i < 10; i++)
+        {
+            rig.SteadyRound();
+            long target = rig.Controller.Process(rig.Now).TargetBitrate;
+            Assert.True(target < before * 3 / 4, $"round {i}: {halved} to {target}, {before} before the silence");
+        }
+    }
+
+    [Fact]
+    public void WhileTheLossModelTriesAHigherRate_ThePaddingRateIsTheTarget()
+    {
+        var rig = new ControllerRig(new CongestionControllerOptions { StartBitrate = 1_000_000 });
+        var random = new Random(1);
+        for (int i = 0; i < 30; i++)
+        {
+            rig.SteadyRound(30, 1000, _ => random.NextDouble() < 0.3);
+            rig.Controller.Process(rig.Now);
+        }
+
+        Assert.Equal(BandwidthLimit.Loss, rig.Controller.State.Limit);
+        Assert.Equal(0, rig.Controller.Process(rig.Now).PaddingBitrate);
+
+        // The loss ends. No sender asks for padding, yet the rising rate is padded up to the target.
+        int padded = 0;
+        for (int i = 0; i < 40; i++)
+        {
+            rig.SteadyRound(30);
+            CongestionUpdate update = rig.Controller.Process(rig.Now);
+            if (update.PaddingBitrate != 0)
+            {
+                Assert.Equal(update.TargetBitrate, update.PaddingBitrate);
+                Assert.Equal(update.TargetBitrate, rig.Controller.State.PaddingBitrate);
+                padded++;
+            }
+        }
+
+        Assert.True(padded > 0, "no padding");
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(2)]
+    public void Probes_AreNotSentWhileTheLossModelLimits(int lostOfFive)
+    {
+        // 40 kbit/s of audio: application limited, so a periodic probe is due every 5 s.
+        var rig = new ControllerRig();
+        rig.Controller.OnAllocationLimits(new AllocationLimits { MinAllocatableBitrate = 6_000, MaxAllocatableBitrate = 8_000_000 });
+        var observations = new List<PacketObservation>();
+        long issuedWhileLimited = 0;
+        long issued = 0;
+        for (int i = 0; i < 1000; i++)
+        {
+            long number = rig.Send(100, 2, CongestionPacketClass.Audio);
+            observations.Add(i % 5 < lostOfFive ? rig.Lost(number) : rig.Received(number, TimeSpan.FromMilliseconds(25)));
+            rig.Advance(TimeSpan.FromMilliseconds(20));
+            if (i % 5 == 4)
+            {
+                rig.Controller.OnTransportFeedback(observations.ToArray(), rig.Now);
+                observations.Clear();
+            }
+
+            int clusters = rig.Controller.Process(rig.Now).ProbeClusterCount;
+
+            // The first six seconds have the start probes, asked for again while none has a result.
+            if (i >= 300)
+            {
+                issued += clusters;
+                if (rig.Controller.State.Limit == BandwidthLimit.Loss)
+                {
+                    issuedWhileLimited += clusters;
+                }
+            }
+        }
+
+        if (lostOfFive == 0)
+        {
+            Assert.True(issued >= 2, $"{issued} periodic probes in 14 s");
+        }
+        else
+        {
+            Assert.Equal(BandwidthLimit.Loss, rig.Controller.State.Limit);
+            Assert.Equal(0, issuedWhileLimited);
+            Assert.Equal(0, issued);
+        }
     }
 
     [Fact]

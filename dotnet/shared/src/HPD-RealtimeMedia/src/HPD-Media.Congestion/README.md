@@ -10,9 +10,9 @@ dotnet add package HPD-Media.Congestion
 
 ## What it holds
 
-- `CongestionController`: libwebrtc's delay-based send-side estimate (inter-arrival groups, trendline filter, adaptive-threshold overuse detector, AIMD rate control, link-capacity estimate, acknowledged-rate estimator), its v1 loss rules fed with loss derived from congestion feedback, probe clusters and the application-limited detector, a remote bitrate limit (REMB) and the feedback-loss rules. It accepts transport-cc and RFC 8888 feedback as per-packet observations.
+- `CongestionController`: libwebrtc's delay-based send-side estimate (inter-arrival groups, trendline filter, adaptive-threshold overuse detector, AIMD rate control, link-capacity estimate, acknowledged-rate estimator), the draining of a queue that a drop of the path left standing, its loss model over the packets of the congestion feedback (which tells loss that the rate causes from loss that the path has anyway), the report rule of 2% and 10% loss for a peer that sends only RTCP reports, probe clusters, including a periodic one while the estimate is below what the senders can use, and the application-limited detector, a remote bitrate limit (REMB) and the feedback-loss rules. It accepts transport-cc and RFC 8888 feedback as per-packet observations.
 - `BitrateAllocator`: divides the target among senders and their encodings (enforced minimums, priority bitrate, priority weights, elastic surplus, hysteresis, layer filling; when the target does not cover the minimums, every sender of a higher priority, running or paused, comes before any of a lower one) and reports the limits the controller and prober need.
-- `RtcpCircuitBreaker`: the RTCP timeout, media timeout and congestion breakers of RFC 8083, with the RFC's formulas implemented exactly.
+- `RtcpCircuitBreaker`: the RTCP timeout, media timeout and congestion breakers of RFC 8083, with the RFC's formulas implemented exactly. Given what the congestion feedback says of the path (`OnTransportFeedback`), it confirms a congestion trip before it acts and ends a cut sooner.
 
 ## How it runs
 

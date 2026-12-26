@@ -37,6 +37,7 @@ All notable changes to the HPD AI Framework are documented in this file.
 - **TypeScript client.** `track` gives `{ kind, stream }` instead of a `MediaStream`, fires when media arrives, and also reports the end. `stats()` returns `{ roundTripTime, audio, video, screen }`; `packetsLost`, `packetsReceived`, `packetsSent`, `jitter` and `codec` moved into `audio` (`lostPackets`, `receivedPackets`, `sentPackets`). `remoteAudio` holds the voice's track alone. A custom `createPeerConnection` must provide transceivers.
 - **`RtpCodecParameters` and `RtpCodecCapability` derive from the new `RtpCodec`**, and `RtpEncodingParameters.Codec` is an `RtpCodec`.
 - **A voice agent hangs up a call without audio both ways** once it connects. A direction that goes off later is waited for, as an audio bridge does.
+- **`CongestionControllerOptions.PeriodicAlrProbing` is removed.** The controller always probes, every 5 to 10 s, while its estimate is below the most the senders can use, whether or not it is application limited.
 
 ### Fixes
 
@@ -46,6 +47,10 @@ All notable changes to the HPD AI Framework are documented in this file.
 - **The first bandwidth probes wait for the first media.** They were asked for as soon as a video sender existed, and lost, because nothing could carry them.
 - **On a narrow network the browser gave the camera more than the shared screen.** The TypeScript client now ranks what it sends as the server does: the voice, then the screen, then the camera.
 - **The circuit breaker could pause the video for 13 s and more after a sudden drop of the path**, about 10 s after it, although the sender had cut its rate and lost nothing any more. The newest receiver report must now show the overload too.
+- **A video call that lost packets could keep a low rate for good.** On a path that loses 5% at random, what one disturbance took was never won back, because the rate was held between 2% and 10% loss. With congestion feedback a model of the path now tells the loss that the rate causes from the loss that is there anyway. A peer that sends only receiver reports keeps the old rule.
+- **A call whose first measurement was low, or whose path was poor for a while, stayed small.** It now probes for a higher rate while its estimate is below what its senders can use.
+- **After a sudden drop of the path the queue stayed long**, and audio was lost. The controller now sends well below the delivered rate until the queue is gone, and cuts deeper while a short queue stands.
+- **The circuit breaker could pause the video long after the path had recovered**, on a receiver report that arrived late. With congestion feedback a congestion trip now waits 2 s and has to still hold, and a cut ends after 2 s of good feedback (`RtcpCircuitBreaker.OnTransportFeedback`, `CongestionState.FeedbackLossFraction` and `FeedbackRoundTripTime`).
 - **A video call could start small and stay small.** The start probes, which find the rate a call begins at, were asked for once; when the machine was held up at that moment, or they were lost, the estimate climbed from 300 kbit/s by a few percent a second. They are repeated, once a second for five seconds, until one gives a result.
 - **Video sent to an HPD endpoint could shrink to 320×180 on a good network.** Congestion feedback, due every 50 to 100 ms, came up to two seconds apart, and a sender halves its rate after one second without it. The timer was put off by each packet that arrived, and the interval grew with the number of the peer's streams.
 - **Loss on one small stream could cut the rate of the whole call**, with peers that give no congestion feedback. Each block of a receiver report was judged alone; now a report is judged as a whole.
