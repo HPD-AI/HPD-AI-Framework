@@ -182,6 +182,15 @@ public class TextTypingTests
         (o.Typing, o.Effect, o.Count, o.Refusal).Should().Be((TypingOutcome.Partial, ActionEffect.Partial, new PartialCount(3, 6), RefusalCode.TextDropped));
     }
 
+    [Theory]
+    [InlineData(400, TypingOutcome.Confirmed)] // the app is given time for what is missing
+    [InlineData(4, null)] // of a short text nothing is missing for long
+    public async Task An_app_that_shows_nothing_for_a_while_is_given_time_for_the_length_of_the_text(int length, TypingOutcome? typed)
+    {
+        var o = await Type(new Field("") { LateReads = 35 }, new string('a', length));
+        (o.Typing == TypingOutcome.Confirmed).Should().Be(typed == TypingOutcome.Confirmed);
+    }
+
     [Fact]
     public async Task Autocorrect_is_contradicted_and_never_retyped()
     {

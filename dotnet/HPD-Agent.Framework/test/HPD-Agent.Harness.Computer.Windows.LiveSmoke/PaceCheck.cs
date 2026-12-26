@@ -6,11 +6,10 @@ using HPD.Agent.ToolHarness.Computer.LiveSmoke;
 using HPD.Agent.ToolHarness.Computer.Vocabulary;
 
 /// <summary>
-/// How fast text may be sent: the same text into one app after another, through the backend and in groups of events with no
-/// pause between them, with how long the sending took, when it was all there, and whether anything was lost or out of place.
-/// A table; it fails only when what the backend sends does not arrive whole.
-/// <code>--pace hpd-uia-fixture.exe chrome.exe [editors that save a file, by their path]</code>
+/// How fast text goes in, app by app: the same text through the backend alone, and through a step that types and reads back,
+/// with how long the sending took, when it was all there, and whether anything was lost or out of place.
 /// </summary>
+/// <remarks><code>--pace hpd-uia-fixture.exe chrome.exe [editors that save a file, by their path]</code></remarks>
 [SupportedOSPlatform("windows10.0")]
 internal static partial class PaceCheck
 {
@@ -18,7 +17,7 @@ internal static partial class PaceCheck
     private const string Line = "The Quick \u201cbrown\u201d fox \u2013 \u0142\u014d\u00df \u0416\u0438 \u4e2d\u6587 \ud83d\ude00 (12%) jumps\u2026 ";
 
     /// <summary>One app's field: how its text is read, whole, when it may be there.</summary>
-    private sealed record Field(string Name, WindowId Window, string Text, Func<Task<string?>> ReadAsync, Action Clear, bool Slow = false);
+    private sealed record Field(string Name, WindowId Window, string Text, Func<Task<string?>> ReadAsync, Action Clear, bool Slow = false, Func<string, Task<ActResult>>? TypeAsync = null);
 
     public static async Task<string?> RunAsync(IAccessibilityBackend a11y, IInputBackend input, IWindowSystem windows, ICaptureBackend capture, string fixture, string browser, string[] editors)
     {
@@ -96,7 +95,8 @@ internal static partial class PaceCheck
                 await PaceAsync(new Field($"{title}, {name}", field.Window, name is "City" ? Line[..^1] : Line, async () =>
                     await a11y.ResolveAsync(field, Soon()) is { IsKnown: true } live
                         ? (await a11y.ReadPropertiesAsync(live.Value!, [Property.Value], Soon()))[Property.Value].Value : null,
-                    () => { Press(0x41, control: true); Press(0x2e); }, Slow: name is "Notes"));
+                    () => { Press(0x41, control: true); Press(0x2e); }, Slow: name is "Notes",
+                    text => app.Act(new ActType { Find = new ActQuery { Name = name, Role = "textbox" }, Text = text })));
             }
         }
 
@@ -138,19 +138,24 @@ internal static partial class PaceCheck
         {
             Console.WriteLine($"  {field.Name}");
             var text = string.Concat(Enumerable.Repeat(field.Text, 1 + 6000 / field.Text.Length)).TrimEnd();
+            async Task BackendAsync(string t)
+            {
+                var sent = await input.SendAsync(new TextInput(t), field.Window, InputRouteCatalog.Allowed("headed"), Deadline.After(TimeSpan.FromSeconds(60)));
+                if (sent.Refusal is not null) Console.WriteLine($"    {sent.Refusal} {sent.Hint}");
+            }
+            async Task StepAsync(string t)
+            {
+                var typed = await field.TypeAsync!(t);
+                if (typed.Steps.FirstOrDefault()?.Effect != "confirmed") lost.Add($"{field.Name}, {t.Length} units: {AppCheck.Show(typed)}");
+            }
             foreach (var (way, times, characters, send) in new (string, int, int, Func<string, Task>)[]
             {
-                ("the backend", 1, 500, async t => { var sent = await input.SendAsync(new TextInput(t), field.Window, InputRouteCatalog.Allowed("headed"), Deadline.After(TimeSpan.FromSeconds(60))); if (sent.Refusal is not null) Console.WriteLine($"    {sent.Refusal} {sent.Hint}"); }),
-                ("all at once", 1, 1500, t => { Send([.. Events(t)]); return Task.CompletedTask; }),
-                ("16 and a pause", 2, 1500, t => GroupsAsync(t, 16)),
-                ("32 and a pause", 2, 1500, t => GroupsAsync(t, 32)),
-                ("all at once", 1, 4000, t => { Send([.. Events(t)]); return Task.CompletedTask; }),
-                ("16 and a pause", 1, 6000, t => GroupsAsync(t, 16)),
-                ("32 and a pause", 1, 6000, t => GroupsAsync(t, 32)),
+                ("the backend", 1, 500, BackendAsync), ("the backend", 2, 1500, BackendAsync), ("the backend", 1, 6000, BackendAsync),
+                ("a step", 1, 40, StepAsync), ("a step", 2, 1500, StepAsync), ("a step", 1, 6000, StepAsync),
             })
                 for (var i = 0; i < times; i++)
                 {
-                    if (field.Slow && characters > 1500) continue;
+                    if ((field.Slow && characters > 1500) || (way == "a step" && field.TypeAsync is null)) continue;
                     field.Clear();
                     for (var until = Soon(); await field.ReadAsync() is not ("" or "\n" or "\r\n") && !until.Expired;) await Task.Delay(50);
                     var part = text[..Math.Min(characters, text.Length)];
@@ -160,7 +165,7 @@ internal static partial class PaceCheck
                     var gone = clock.ElapsedMilliseconds;
                     string? held = null;
                     var (seen, changed) = ("", clock.ElapsedMilliseconds);
-                    while (clock.ElapsedMilliseconds - changed < 6000 && clock.ElapsedMilliseconds < 60_000)
+                    while (clock.ElapsedMilliseconds - changed < 15_000 && clock.ElapsedMilliseconds < 60_000)
                     {
                         held = await field.ReadAsync();
                         if (Same(held, part)) break;
@@ -170,7 +175,7 @@ internal static partial class PaceCheck
                     var whole = Same(held, part);
                     Console.WriteLine($"    {(whole ? "whole" : "LOST ")} {part.Length,5} units {way}: sent in {gone} ms, {(whole ? $"there after {clock.ElapsedMilliseconds} ms" : Difference(part, held ?? ""))}");
                     if (!whole) Console.WriteLine($"          its window says: {string.Join(" | ", (await a11y.ListWindowsAsync(Soon())).Windows.Where(w => w.Id == field.Window).Select(w => w.Title.Value))}");
-                    if (!whole && way == "the backend") lost.Add($"{field.Name}: {Difference(part, held ?? "")}");
+                    if (!whole) lost.Add($"{field.Name}: {Difference(part, held ?? "")}");
                 }
         }
     }
@@ -190,15 +195,6 @@ internal static partial class PaceCheck
         return $"{held.Length} units held, other from {at}: \"{Around(held)}\", not \"{Around(sent)}\"";
     }
 
-    private static IEnumerable<Input> Events(string text)
-    {
-        foreach (var unit in text)
-        {
-            yield return new() { Type = 1, Scan = unit, Flags = 4 };
-            yield return new() { Type = 1, Scan = unit, Flags = 4 | 2 };
-        }
-    }
-
     private static void Press(ushort key, bool control = false)
     {
         var events = new List<Input> { new() { Type = 1, Key = key }, new() { Type = 1, Key = key, Flags = 2 } };
@@ -209,16 +205,6 @@ internal static partial class PaceCheck
     private static void Send(Input[] events)
     {
         if (SendInput((uint)events.Length, events, InputSize) is var sent && sent != events.Length) Console.WriteLine($"    (SendInput took {sent} of {events.Length} events)");
-    }
-
-    /// <summary>Groups of characters with the shortest pause the system's timer gives between them.</summary>
-    private static async Task GroupsAsync(string text, int size)
-    {
-        foreach (var group in Events(text).Chunk(2 * size))
-        {
-            Send(group);
-            await Task.Delay(1);
-        }
     }
 
     private static unsafe GuiThreadInfo Focused()

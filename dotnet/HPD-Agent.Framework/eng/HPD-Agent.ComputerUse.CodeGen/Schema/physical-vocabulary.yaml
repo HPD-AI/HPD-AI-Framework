@@ -179,11 +179,17 @@ text:
   pace:   # between the keys of a text; named keys and shortcuts keep timing.key_gap_ms
     x11_ms: 0
     wayland_ms: 1   # a compositor may drop a client that is too far behind with reading
+    windows:
+      group: 32   # characters in one SendInput, so that a stop or the time limit still ends a long text
+      gap_ms: 1   # between groups; the system's timer makes it up to 15.6 ms
+      ahead: 2000   # characters that may be sent before the app has had per_char_ms for each. An app's queue takes 10,000 key events, two for each UTF-16 unit; what comes after those is lost, and the rest comes out mixed up
+      one_at_a_time: [RichEditD2DPT]   # window classes that keep timing.key_gap_ms after each character: this one is said to put fast text in pieces, and could not be measured
     after_control: ["\n", "\t", "\b"]   # these can move the keyboard or open something: timing.key_gap_ms after them
     lend_ms: 3000   # how long a spare key keeps the character lent to it after its last use on X11. Nothing tells when an app has looked a key up (not even its answer to _NET_WM_PING), and one that is behind reads what the key means by then
-    behind: "The read-back goes on while more of the text keeps showing up."
+    behind: "The read-back waits as long as the missing characters may take, and goes on while more of the text shows up, at most behind_per_char_ms for each character."
+    behind_per_char_ms: 20   # a field that does work of its own at each change took 10 to 14 (ledger O233)
     per_char_ms: 5   # what an app may take for each character: the read-back window grows by it, and a spare key gets another character no sooner (ledger O232)
-    note: "X11 queues keys for the app, so none is lost when it is behind. Measured with 500 to 3000 characters, capitals and signs included, in GTK 3, GTK 4, Qt 6, Chrome, xterm, Calc and Writer: every pace from 20 ms a character to none at all arrived whole. With the spare keys taken back at once Chrome lost a character in one of three texts (ledger O231). Windows and macOS keep key_gap_ms: not measured."
+    note: "X11 queues keys for the app, so none is lost when it is behind. Measured with 500 to 3000 characters, capitals and signs included, in GTK 3, GTK 4, Qt 6, Chrome, xterm, Calc and Writer: every pace from 20 ms a character to none at all arrived whole. With the spare keys taken back at once Chrome lost a character in one of three texts (ledger O231). Windows: a pause of 4 ms is 15.7 ms, so 500 characters took 7.8 s. Without pauses 1500 characters arrived whole in Win32, WinForms and WPF fields, Chrome and Scintilla, and 4000 in WPF and Chrome; 6000 did not, whatever the group, once 5000 were waiting. A read-back of the app's key state (AttachThreadInput) to wait for it made WPF lose text (ledger O233). macOS keeps key_gap_ms: not measured."
   line_per_element:   # a document whose lines are elements of their own: a line break typed into one makes the next
     roles: [paragraph, heading]
     rule: "The lines around the element, as many as the text has breaks on either side, are read before and after: the text is there when it stands in them once more than before, with what the element held at its two ends (typed at its start, the new lines come before it). When the text is there up to a line break and nothing after it can be read, the result is unverifiable, not text_dropped: what follows was never seen."

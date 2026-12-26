@@ -207,8 +207,8 @@ public static class TextTyping
         var tries = 0;
         // An app can be long behind with a long text: as long as more of it keeps showing up, it is not judged yet.
         var (shown, around) = (-1, 0);
-        var latest = DateTimeOffset.UtcNow + Readback.Window + TimeSpan.FromMilliseconds((double)TypingRules.PerCharMs * total);
-        for (var until = DateTimeOffset.UtcNow + Readback.Window; ; await Task.Delay(Readback.Pause(tries++), ct).ConfigureAwait(false))
+        var latest = DateTimeOffset.UtcNow + Readback.Window + TimeSpan.FromMilliseconds((double)TypingRules.BehindPerCharMs * total);
+        for (var until = DateTimeOffset.UtcNow + Patience(0); ; await Task.Delay(Readback.Pause(tries++), ct).ConfigureAwait(false))
         {
             after = await ValueAsync(accessibility, field, deadline, ct).ConfigureAwait(false);
             if (after.IsKnown) after = Evidence<string>.Known(TextUnits.Lines(after.Value!));
@@ -227,7 +227,7 @@ public static class TextTyping
             if ((after.IsKnown ? after.Value!.Length : 0) + (editor?.Length ?? 0) + around is var now && now != shown)
             {
                 shown = now;
-                until = DateTimeOffset.UtcNow + Readback.Window is var more && more < latest ? more : latest;
+                until = DateTimeOffset.UtcNow + Patience(inserted?.Length ?? editor?.Length ?? 0) is var more && more < latest ? more : latest;
             }
             if (DateTimeOffset.UtcNow >= until || deadline.Expired) break;
         }
@@ -244,6 +244,8 @@ public static class TextTyping
                 Hint = whole ? "The text is in the cell's open editor: enter, tab or a step on another cell keeps it, escape drops it." : "The cell's editor shows other text than typed. Do not retype; escape drops the edit.",
             };
         }
+        // An app that is busy with a text can show nothing of it for a while: the more is missing, the longer.
+        TimeSpan Patience(int arrived) => Readback.Window + TimeSpan.FromMilliseconds((double)TypingRules.PerCharMs * Math.Max(0, text.Length - arrived));
         // Each line in an element of its own: the text is in the ones around this, and what was in this one is at its ends.
         async ValueTask<bool> InElementsAroundAsync()
         {

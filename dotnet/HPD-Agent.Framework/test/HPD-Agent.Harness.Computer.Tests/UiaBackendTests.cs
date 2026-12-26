@@ -26,6 +26,17 @@ public class UiaBackendTests
             .Select(c => c.Name).Distinct().Where(n => !read.Contains(n)).Should().BeEmpty();
     }
 
+    [Theory]
+    [InlineData("abcdef", 0, 4, 4)]
+    [InlineData("abcdef", 4, 4, 2)]
+    [InlineData("ab\ncd", 0, 4, 2)] // up to a key of its own
+    [InlineData("abc\ud83d\ude00", 0, 4, 3)] // a pair is not split
+    [InlineData("\ud83d\ude00a", 0, 1, 2)]
+    [InlineData("ab\ud83d", 0, 3, 3)] // half of one as it comes
+    [InlineData("\ud83db", 0, 1, 1)]
+    public void Text_goes_in_groups(string text, int start, int most, int length) =>
+        Win32InputBackend.GroupAt(text, start, most).Should().Be(length);
+
     [Fact]
     public void Every_pattern_the_generated_rules_and_routes_use_is_read()
     {

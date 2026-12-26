@@ -70,7 +70,7 @@ public sealed class Win32InputBackend : IInputBackend
             {
                 ClickInput or ScrollInput or DragInput or HoverInput => await PointerAsync(request, hwnd, route, cancellationToken).ConfigureAwait(false),
                 KeyChordInput c => await ChordAsync(c, route, cancellationToken).ConfigureAwait(false),
-                TextInput t => await TextAsync(t.Text, route, deadline, cancellationToken).ConfigureAwait(false),
+                TextInput t => await TextAsync(t.Text, hwnd, route, deadline, cancellationToken).ConfigureAwait(false),
                 _ => Outcome.Refused(RefusalCode.ActionUnsupported, route),
             };
         }
@@ -399,32 +399,51 @@ public sealed class Win32InputBackend : IInputBackend
             : new Outcome(Delivery.DeliveredUnverified, ActionEffect.Partial, route, [], Hint: $"SendInput accepted {sent} of {expected} events (blocked by another input source?)");
     }
 
-    private static async Task<Outcome> TextAsync(string text, string route, Deadline deadline, CancellationToken ct)
+    /// <summary>
+    /// Text goes in groups, for the app to read when it gets to it: its queue keeps them in order (spec text.pace). The queue
+    /// has an end, and what comes after that is lost, so a long text is held back to what an app may be behind with.
+    /// </summary>
+    private async Task<Outcome> TextAsync(string text, nint hwnd, string route, Deadline deadline, CancellationToken ct)
     {
         // KEYEVENTF_UNICODE carries one UTF-16 unit; a surrogate pair is two down/up events (spec text.per_os.windows).
+        var single = TypingRules.OneAtATime.Contains(ClassOf(FocusOf(hwnd, null)));
+        var ahead = TypingRules.WindowsAhead * TypingRules.PerCharMs;
         var units = 0;
-        var buf = new char[2];
-        foreach (var rune in text.EnumerateRunes())
+        while (units < text.Length)
         {
-            if (deadline.Expired) break;
-            var n = rune.EncodeToUtf16(buf);
+            if (deadline.Expired) return new Outcome(Delivery.DeliveredUnverified, ActionEffect.Partial, route, [], RefusalCode.TextDropped, "deadline");
+            var now = System.Environment.TickCount64;
+            if (_readBy - now > ahead)
+            {
+                await Task.Delay((int)Math.Min(_readBy - now - ahead, 100), ct).ConfigureAwait(false);
+                continue;
+            }
             // A line break, tab or backspace as a character is dropped or drawn as a box by many apps: it is its key.
-            if (rune.Value switch { '\n' => VIRTUAL_KEY.VK_RETURN, '\t' => VIRTUAL_KEY.VK_TAB, '\b' => VIRTUAL_KEY.VK_BACK, _ => default } is var control && control != default)
-            {
-                if (Key((ushort)control, false, down: true) + Key((ushort)control, false, down: false) != 2)
-                    return new Outcome(Delivery.DeliveredUnverified, ActionEffect.Partial, route, [], RefusalCode.TextDropped, $"SendInput stopped after {TextUnits.CodePoints(text[..units])} code points");
-            }
-            else for (var i = 0; i < n; i++)
-            {
-                if (Unicode(buf[i], down: true) + Unicode(buf[i], down: false) != 2)
-                    return new Outcome(Delivery.DeliveredUnverified, ActionEffect.Partial, route, [], RefusalCode.TextDropped, $"SendInput stopped after {TextUnits.CodePoints(text[..units])} code points");
-            }
-            units += n;
-            await Task.Delay(KeyGap, ct).ConfigureAwait(false);
+            var control = text[units] switch { '\n' => VIRTUAL_KEY.VK_RETURN, '\t' => VIRTUAL_KEY.VK_TAB, '\b' => VIRTUAL_KEY.VK_BACK, _ => default };
+            var group = control != default ? 1 : GroupAt(text, units, single ? 1 : TypingRules.WindowsGroup);
+            var sent = control != default
+                ? (Key((ushort)control, false, down: true) + Key((ushort)control, false, down: false)) / 2
+                : Unicode(text.AsSpan(units, group));
+            units += sent;
+            if (sent != group)
+                return new Outcome(Delivery.DeliveredUnverified, ActionEffect.Partial, route, [], RefusalCode.TextDropped, $"SendInput stopped after {TextUnits.CodePoints(text[..units])} code points");
+            _readBy = Math.Max(_readBy, now) + group * TypingRules.PerCharMs;
+            if (units < text.Length || control != default)
+                await Task.Delay(single || control != default ? KeyGap : TimeSpan.FromMilliseconds(TypingRules.WindowsGapMs), ct).ConfigureAwait(false);
         }
-        return units == text.Length
-            ? new Outcome(Delivery.DeliveredUnverified, ActionEffect.Unverifiable, route, [], Hint: "typed; read the field back (route evidence field_readback)")
-            : new Outcome(Delivery.DeliveredUnverified, ActionEffect.Partial, route, [], RefusalCode.TextDropped, "deadline");
+        return new Outcome(Delivery.DeliveredUnverified, ActionEffect.Unverifiable, route, [], Hint: "typed; read the field back (route evidence field_readback)");
+    }
+
+    /// <summary>When an app that takes its time may have read all text sent so far, in ticks.</summary>
+    private long _readBy;
+
+    /// <summary>How many units go at once from there: up to the next key of its own, and never half of a pair.</summary>
+    internal static int GroupAt(string text, int start, int most)
+    {
+        var length = Math.Min(most, text.Length - start);
+        if (text.AsSpan(start, length).IndexOfAny('\n', '\t', '\b') is >= 0 and var key) return key;
+        if (!char.IsHighSurrogate(text[start + length - 1]) || start + length == text.Length || !char.IsLowSurrogate(text[start + length])) return length;
+        return length > 1 ? length - 1 : 2;
     }
 
     private static unsafe int Key(ushort vk, bool extended, bool down)
@@ -435,11 +454,16 @@ public sealed class Win32InputBackend : IInputBackend
         return (int)PInvoke.SendInput(1, &input, sizeof(INPUT));
     }
 
-    private static unsafe int Unicode(char unit, bool down)
+    /// <summary>Sends the units in one call, so that nothing gets between them; how many of them went.</summary>
+    private static unsafe int Unicode(ReadOnlySpan<char> units)
     {
-        var input = new INPUT { type = INPUT_TYPE.INPUT_KEYBOARD };
-        input.Anonymous.ki = new KEYBDINPUT { wScan = unit, dwFlags = KEYBD_EVENT_FLAGS.KEYEVENTF_UNICODE | (down ? 0 : KEYBD_EVENT_FLAGS.KEYEVENTF_KEYUP) };
-        return (int)PInvoke.SendInput(1, &input, sizeof(INPUT));
+        var inputs = stackalloc INPUT[2 * units.Length];
+        for (var i = 0; i < 2 * units.Length; i++)
+        {
+            inputs[i] = new INPUT { type = INPUT_TYPE.INPUT_KEYBOARD };
+            inputs[i].Anonymous.ki = new KEYBDINPUT { wScan = units[i / 2], dwFlags = KEYBD_EVENT_FLAGS.KEYEVENTF_UNICODE | (i % 2 == 0 ? 0 : KEYBD_EVENT_FLAGS.KEYEVENTF_KEYUP) };
+        }
+        return (int)PInvoke.SendInput((uint)(2 * units.Length), inputs, sizeof(INPUT)) / 2;
     }
 
     /// <summary>Foreground already, or made so (SetForegroundWindow, then the AttachThreadInput fallback) when allowed.</summary>
