@@ -249,7 +249,7 @@ public class RemoteTests
             new KeyChordInput([Modifier.Ctrl, Modifier.Shift], Key.A),
             new KeyChordInput([], Key.Backspace) { Field = FieldIdentity },
             new TextInput("é✓\n"),
-            new TextInput("typed") { Field = FieldIdentity },
+            new TextInput("typed") { Field = FieldIdentity, CaughtUp = true },
             new ClickInput(new ScreenPoint(1.5, 2, "cap-1"), PointerButton.Right, 2, [Modifier.Alt]),
             new ScrollInput(new ScreenPoint(3, 4, "cap-2"), -1, 5, [Modifier.Ctrl]),
             new DragInput([new ScreenPoint(0, 0, "cap-3"), new ScreenPoint(9, 9, "cap-3")], PointerButton.Left, TimeSpan.FromMilliseconds(250), [Modifier.Ctrl, Modifier.Shift]),

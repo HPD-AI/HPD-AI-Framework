@@ -190,7 +190,7 @@ public static class TextTyping
         string[] olds = mode == TypingMode.Replace || !before.IsKnown ? [""] : kept is null ? [Plain(before.Value!)] : [kept, Plain(before.Value!)];
         var linesBefore = breaks > 0 && mayType && !secure && await RoleOfAsync(accessibility, field.Identity, deadline, ct).ConfigureAwait(false) is { } line && TypingRules.LinePerElement.Contains(line)
             ? (await LinesAroundAsync(accessibility, field.Identity, breaks, deadline, ct).ConfigureAwait(false)).Lines : null;
-        var sent = await input.SendAsync(new TextInput(keys) { Field = field.Identity }, window, allowed, deadline, ct).ConfigureAwait(false);
+        var sent = await SendAsync().ConfigureAwait(false);
         // A refusal after the field was emptied: the old content is put back, or said to be gone.
         if (sent.Delivery == Delivery.NotDelivered)
         {
@@ -244,6 +244,39 @@ public static class TextTyping
                 Evidence = [new EvidenceItem(EditorReadback, whole ? $"the cell's editor holds the {total} typed code points" : $"the cell's editor shows \"{TextUnits.Slice(editor, 0, 200)}\"")],
                 Hint = whole ? "The text is in the cell's open editor: enter, tab or a step on another cell keeps it, escape drops it." : "The cell's editor shows other text than typed. Do not retype; escape drops the edit.",
             };
+        }
+        // All at once; where an app's queue has an end, a long text goes in parts, each once the field shows the one before.
+        async ValueTask<Outcome> SendAsync()
+        {
+            Outcome? last = null;
+            var (at, seen) = (0, false);
+            // Old text that typing replaces cannot be told from what arrived.
+            var parts = accessibility.Platform == AccessibilityPlatform.Uia && before.IsKnown && (mode == TypingMode.Insert || before.Value!.Length == 0);
+            while (true)
+            {
+                var end = parts && (at == 0 || seen) ? Math.Min(keys.Length, at + TypingRules.WindowsPart) : keys.Length;
+                if (end < keys.Length && char.IsHighSurrogate(keys[end - 1])) end--;
+                var part = await input.SendAsync(new TextInput(keys[at..end]) { Field = field.Identity, CaughtUp = seen }, window, allowed, deadline, ct).ConfigureAwait(false);
+                // What went before a part that was refused did go: the read-back says how much.
+                if (part.Delivery == Delivery.NotDelivered) return last is null ? part : last with { Hint = part.Hint };
+                last = part;
+                at = end;
+                if (at == keys.Length || part.Refusal is not null) return part;
+                seen = await ShowsAsync(at).ConfigureAwait(false);
+            }
+        }
+        // Whether the field holds that many characters more: as long as they keep coming, it is waited for.
+        async ValueTask<bool> ShowsAsync(int count)
+        {
+            var had = (kept ?? before.Value!).Length;
+            var (most, turn) = (0, 0);
+            for (var until = DateTimeOffset.UtcNow + Patience(text.Length - count); ; await Task.Delay(Readback.Pause(turn++), ct).ConfigureAwait(false))
+            {
+                var more = await ValueAsync(accessibility, field, deadline, ct).ConfigureAwait(false) is { IsKnown: true } now ? now.Value!.Length - had : 0;
+                if (more >= count) return true;
+                if (more > most) (most, until) = (more, DateTimeOffset.UtcNow + Patience(text.Length - count + more));
+                if (DateTimeOffset.UtcNow >= until || deadline.Expired) return false;
+            }
         }
         // An app that is busy with a text can show nothing of it for a while: the more is missing, the longer.
         TimeSpan Patience(int arrived) => Readback.Window + TimeSpan.FromMilliseconds((double)TypingRules.PerCharMs * Math.Max(0, text.Length - arrived));

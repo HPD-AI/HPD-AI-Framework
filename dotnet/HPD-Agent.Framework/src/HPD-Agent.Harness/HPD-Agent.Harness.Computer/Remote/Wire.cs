@@ -47,7 +47,7 @@ internal static class Frames
 {
     public const int MaxFrame = 64 * 1024 * 1024;
     /// <summary>Both sides must have the same. Raise it with any change to the layout or to an enum that is sent (WireContractTests).</summary>
-    public const uint Version = 24;
+    public const uint Version = 25;
 
     /// <summary>The bytes before the payload, which a <see cref="WireOut"/> leaves free at its start.</summary>
     public const int Head = 4 + 1 + 4 + 2;
@@ -239,7 +239,7 @@ internal sealed class WireOut
         switch (r)
         {
             case KeyChordInput k: Byte(1).List(k.Modifiers, (o, m) => o.Int((int)m)).Int((int)k.Key).NIdentity(k.Field).Int(k.Taps); break;
-            case TextInput t: Byte(2).Str(t.Text).NIdentity(t.Field); break;
+            case TextInput t: Byte(2).Str(t.Text).NIdentity(t.Field).Bool(t.CaughtUp); break;
             case ClickInput c: Byte(3).Point(c.Point).Int((int)c.Button).Int(c.Count).List(c.Modifiers, (o, m) => o.Int((int)m)); break;
             case ScrollInput s: Byte(4).Point(s.Point).Int(s.NotchesX).Int(s.NotchesY).List(s.Modifiers, (o, m) => o.Int((int)m)); break;
             case HoverInput h: Byte(6).Point(h.Point); break;
@@ -418,7 +418,7 @@ internal sealed class WireIn(byte[] data, int at = 0)
     public InputRequest Input() => Byte() switch
     {
         1 => new KeyChordInput(List(r => (Modifier)r.Int()), (Key)Int()) { Field = NIdentity(), Taps = Int() },
-        2 => new TextInput(Str()) { Field = NIdentity() },
+        2 => new TextInput(Str()) { Field = NIdentity(), CaughtUp = Bool() },
         3 => new ClickInput(Point(), (PointerButton)Int(), Int(), List(r => (Modifier)r.Int())),
         4 => new ScrollInput(Point(), Int(), Int(), List(r => (Modifier)r.Int())),
         6 => new HoverInput(Point()),

@@ -272,6 +272,10 @@ internal sealed partial class Generator
         b.Append("    public const int WindowsGroup = ").Append(Int(windows, "group")).AppendLine(";");
         b.Append("    public const int WindowsGapMs = ").Append(Int(windows, "gap_ms")).AppendLine(";");
         b.Append("    public const int WindowsAhead = ").Append(Int(windows, "ahead")).AppendLine(";");
+        b.AppendLine("    /// <summary>How long the slowest app takes for each character.</summary>");
+        b.Append("    public const int WindowsThenMs = ").Append(Int(windows, "then_ms")).AppendLine(";");
+        b.AppendLine("    /// <summary>A longer text goes in parts of this many characters, each once the field shows the one before.</summary>");
+        b.Append("    public const int WindowsPart = ").Append(Int(windows, "part")).AppendLine(";");
         b.AppendLine("    /// <summary>Window classes that get text one character at a time.</summary>");
         b.Append("    public static readonly string[] OneAtATime = [").Append(string.Join(", ", windows.List("one_at_a_time").Select(c => $"\"{c}\""))).AppendLine("];");
         b.AppendLine("    /// <summary>Characters that can move the keyboard or open something: the usual pause between keys follows them.</summary>");

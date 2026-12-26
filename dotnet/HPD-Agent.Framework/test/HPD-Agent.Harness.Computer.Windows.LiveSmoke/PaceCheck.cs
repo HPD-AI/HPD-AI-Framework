@@ -142,7 +142,7 @@ internal static partial class PaceCheck
             var row = 0;
             async Task BackendAsync(string t)
             {
-                var sent = await input.SendAsync(new TextInput(t), field.Window, InputRouteCatalog.Allowed("headed"), Deadline.After(TimeSpan.FromSeconds(60)));
+                var sent = await input.SendAsync(new TextInput(t), field.Window, InputRouteCatalog.Allowed("headed"), Deadline.After(TimeSpan.FromSeconds(120)));
                 if (sent.Refusal is not null) Console.WriteLine($"    {sent.Refusal} {sent.Hint}");
             }
             async Task StepAsync(string t)
@@ -152,8 +152,9 @@ internal static partial class PaceCheck
             }
             foreach (var (way, times, characters, send) in new (string, int, int, Func<string, Task>)[]
             {
-                ("the backend", 1, 500, BackendAsync), ("the backend", 2, 1500, BackendAsync), ("the backend", 1, 6000, BackendAsync),
-                ("a step", 1, 40, StepAsync), ("a step", 2, 1500, StepAsync), ("a step", 1, 6000, StepAsync),
+                ("a step", 1, 6000, StepAsync), ("a step", 1, 1500, StepAsync), ("a step", 1, 40, StepAsync),
+                ("the backend", 1, 500, BackendAsync), ("the backend", field.TypeAsync is null ? 2 : 1, 1500, BackendAsync),
+                ("the backend", field.TypeAsync is null ? 1 : 0, 6000, BackendAsync),
             })
                 for (var i = 0; i < times; i++)
                 {

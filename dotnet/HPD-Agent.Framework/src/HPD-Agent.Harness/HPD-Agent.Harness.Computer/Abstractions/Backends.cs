@@ -310,6 +310,9 @@ public sealed record TextInput(string Text) : InputRequest
 {
     /// <summary>The field the text is meant for, when the caller knows it (see <see cref="KeyChordInput.Field"/>).</summary>
     public ElementIdentity? Field { get; init; }
+
+    /// <summary>The app was seen to have read all text sent before this: a route that holds text back for it need not.</summary>
+    public bool CaughtUp { get; init; }
 }
 
 public sealed record ClickInput(ScreenPoint Point, PointerButton Button = PointerButton.Left, int Count = 1, IReadOnlyList<Modifier>? Modifiers = null) : InputRequest;

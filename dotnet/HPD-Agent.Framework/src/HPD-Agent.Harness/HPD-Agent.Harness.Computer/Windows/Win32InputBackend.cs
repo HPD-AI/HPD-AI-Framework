@@ -70,7 +70,7 @@ public sealed class Win32InputBackend : IInputBackend
             {
                 ClickInput or ScrollInput or DragInput or HoverInput => await PointerAsync(request, hwnd, route, cancellationToken).ConfigureAwait(false),
                 KeyChordInput c => await ChordAsync(c, route, cancellationToken).ConfigureAwait(false),
-                TextInput t => await TextAsync(t.Text, hwnd, route, deadline, cancellationToken).ConfigureAwait(false),
+                TextInput t => await TextAsync(t, hwnd, route, deadline, cancellationToken).ConfigureAwait(false),
                 _ => Outcome.Refused(RefusalCode.ActionUnsupported, route),
             };
         }
@@ -401,13 +401,15 @@ public sealed class Win32InputBackend : IInputBackend
 
     /// <summary>
     /// Text goes in groups, for the app to read when it gets to it: its queue keeps them in order (spec text.pace). The queue
-    /// has an end, and what comes after that is lost, so a long text is held back to what an app may be behind with.
+    /// has an end, and what comes after that is lost, so a long text is held back to what the slowest app can follow.
     /// </summary>
-    private async Task<Outcome> TextAsync(string text, nint hwnd, string route, Deadline deadline, CancellationToken ct)
+    private async Task<Outcome> TextAsync(TextInput input, nint hwnd, string route, Deadline deadline, CancellationToken ct)
     {
+        var text = input.Text;
+        if (input.CaughtUp) _readBy = 0;
         // KEYEVENTF_UNICODE carries one UTF-16 unit; a surrogate pair is two down/up events (spec text.per_os.windows).
         var single = TypingRules.OneAtATime.Contains(ClassOf(FocusOf(hwnd, null)));
-        var ahead = TypingRules.WindowsAhead * TypingRules.PerCharMs;
+        var ahead = TypingRules.WindowsAhead * TypingRules.WindowsThenMs;
         var units = 0;
         while (units < text.Length)
         {
@@ -427,14 +429,14 @@ public sealed class Win32InputBackend : IInputBackend
             units += sent;
             if (sent != group)
                 return new Outcome(Delivery.DeliveredUnverified, ActionEffect.Partial, route, [], RefusalCode.TextDropped, $"SendInput stopped after {TextUnits.CodePoints(text[..units])} code points");
-            _readBy = Math.Max(_readBy, now) + group * TypingRules.PerCharMs;
+            _readBy = Math.Max(_readBy, now) + group * TypingRules.WindowsThenMs;
             if (units < text.Length || control != default)
                 await Task.Delay(single || control != default ? KeyGap : TimeSpan.FromMilliseconds(TypingRules.WindowsGapMs), ct).ConfigureAwait(false);
         }
         return new Outcome(Delivery.DeliveredUnverified, ActionEffect.Unverifiable, route, [], Hint: "typed; read the field back (route evidence field_readback)");
     }
 
-    /// <summary>When an app that takes its time may have read all text sent so far, in ticks.</summary>
+    /// <summary>When the slowest app has read all text sent so far, in ticks.</summary>
     private long _readBy;
 
     /// <summary>How many units go at once from there: up to the next key of its own, and never half of a pair.</summary>

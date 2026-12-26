@@ -30,7 +30,8 @@ public class TextTypingTests
         public ValueTask<Outcome> SendAsync(InputRequest request, WindowId? target, Effect allowed, Deadline deadline, CancellationToken ct = default)
         {
             if (Refuses) return new(Outcome.Refused(RefusalCode.BackgroundUnavailable, "fake.type"));
-            var t = ((TextInput)request).Text;
+            Sent.Add((TextInput)request);
+            var t = Sent[^1].Text;
             if (IsCell) { Editor = (Editor ?? "") + (Transform?.Invoke(t) ?? t); return new(new Outcome(Delivery.DeliveredUnverified, ActionEffect.Unverifiable, "fake.type", [])); }
             _old = Value;
             if (Deaf) return new(new Outcome(Delivery.DeliveredUnverified, ActionEffect.Unverifiable, "fake.type", []));
@@ -51,7 +52,8 @@ public class TextTypingTests
             return new(new Outcome(Delivery.DeliveredVerified, ActionEffect.Confirmed, "fake.set_value", [new("readback", "set")]));
         }
 
-        public AccessibilityPlatform Platform => AccessibilityPlatform.Atspi;
+        public AccessibilityPlatform Platform { get; init; } = AccessibilityPlatform.Atspi;
+        public List<TextInput> Sent { get; } = [];
         public BackendCapabilities Capabilities { get; } = new(new HashSet<AccessibleAction>(), new HashSet<string>());
         public ValueTask<WindowInventory> ListWindowsAsync(Deadline deadline, CancellationToken ct = default) => throw new NotSupportedException();
         private ObservedNode Node(ElementIdentity id, Role role) => new(0, null, 0, new RoleResolution(role, null, true, false, false),
@@ -180,6 +182,24 @@ public class TextTypingTests
         var f = new Field("") { Transform = t => t[..3] };
         var o = await Type(f, "abcdef");
         (o.Typing, o.Effect, o.Count, o.Refusal).Should().Be((TypingOutcome.Partial, ActionEffect.Partial, new PartialCount(3, 6), RefusalCode.TextDropped));
+    }
+
+    [Fact]
+    public async Task A_long_text_goes_in_parts_where_an_apps_queue_has_an_end()
+    {
+        var text = string.Concat(Enumerable.Repeat("0123456789", 199)) + "123456789\ud83d\ude00" + new string('b', 2500); // the pair would lie across the end of the first part
+        var f = new Field("held ") { Platform = AccessibilityPlatform.Uia };
+        (await Type(f, text)).Typing.Should().Be(TypingOutcome.Confirmed);
+        f.Sent.Select(s => (s.Text.Length, s.CaughtUp)).Should().Equal((1999, false), (2000, true), (502, true));
+        f.Value.Should().Be("held " + text);
+
+        f = new Field("held ") { Platform = AccessibilityPlatform.Uia, Transform = t => t[1..] }; // never all of it: the rest goes at the backend's own pace
+        await Type(f, new string('a', 3000));
+        f.Sent.Select(s => (s.Text.Length, s.CaughtUp)).Should().Equal((2000, false), (1000, false));
+
+        f = new Field("held ");
+        await Type(f, text);
+        f.Sent.Should().ContainSingle();
     }
 
     [Fact]
