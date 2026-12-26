@@ -10,6 +10,25 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <InternalsVisibleTo Include="HPD.ML.Core.Tests" />
+    <InternalsVisibleTo Include="HPD.ML.Transforms" />
+    <InternalsVisibleTo Include="HPD.ML.Images" />
+    <InternalsVisibleTo Include="HPD.ML.NeuralNetworks" />
+    <InternalsVisibleTo Include="HPD.ML.Text" />
+    <InternalsVisibleTo Include="HPD.ML.Regression" />
+    <InternalsVisibleTo Include="HPD.ML.LightGBM" />
+    <InternalsVisibleTo Include="HPD.ML.Clustering" />
+    <InternalsVisibleTo Include="HPD.ML.MulticlassClassification" />
+    <InternalsVisibleTo Include="HPD.ML.AnomalyDetection" />
+    <InternalsVisibleTo Include="HPD.ML.Recommendation" />
+    <InternalsVisibleTo Include="HPD.ML.DataSources" />
+    <InternalsVisibleTo Include="HPD.ML.DataSources.Tests" />
+    <InternalsVisibleTo Include="HPD.ML.BinaryClassification" />
+    <InternalsVisibleTo Include="HPD.ML.Evaluation" />
+    <InternalsVisibleTo Include="HPD.ML.Tuning" />
+  </ItemGroup>
+
+  <ItemGroup>
     <ProjectReference Include="../HPD.ML.Abstractions/HPD.ML.Abstractions.csproj" />
     <ProjectReference Include="../../../shared/src/HPD-Events/HPD-Events.csproj" />
   </ItemGroup>

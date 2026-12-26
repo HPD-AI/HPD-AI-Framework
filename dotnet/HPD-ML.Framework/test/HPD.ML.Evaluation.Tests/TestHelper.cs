@@ -55,9 +55,16 @@ internal static class TestHelper
         return result;
     }
 
-    /// <summary>Creates a simple binary classification dataset.</summary>
-    public static IDataHandle BinaryData(bool[] labels, double[] scores)
-        => Data(("Label", labels), ("Score", scores));
+    /// <summary>
+    /// Creates binary model output from probabilities: Score is the logit and
+    /// PredictedLabel is the decision at 0.5, as the built-in models emit them.
+    /// </summary>
+    public static IDataHandle BinaryData(Array labels, double[] probabilities)
+        => Data(
+            ("Label", labels),
+            ("Score", probabilities.Select(p => Math.Log(p / (1 - p))).ToArray()),
+            ("Probability", probabilities),
+            ("PredictedLabel", probabilities.Select(p => p >= 0.5).ToArray()));
 
     /// <summary>Creates a regression dataset.</summary>
     public static IDataHandle RegressionData(double[] labels, double[] scores)

@@ -1,0 +1,12 @@
+<Project>
+
+  <!--
+    Ahead-of-time compilation chooses the processor's instructions at build time. Its default for x64 has no fused
+    multiply-add, which the matrix loops need: without it they run about a hundred times slower. So an application that
+    says nothing is built for x86-64-v3 (AVX2 and FMA). One that sets IlcInstructionSet keeps what it set.
+  -->
+  <PropertyGroup Condition="'$(PublishAot)' == 'true' And '$(IlcInstructionSet)' == '' And $(RuntimeIdentifier.EndsWith('-x64'))">
+    <IlcInstructionSet>x86-64-v3</IlcInstructionSet>
+  </PropertyGroup>
+
+</Project>

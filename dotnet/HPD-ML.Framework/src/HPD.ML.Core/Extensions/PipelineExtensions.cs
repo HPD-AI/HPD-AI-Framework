@@ -1,0 +1,148 @@
+namespace HPD.ML.Core;
+
+using HPD.ML.Abstractions;
+
+/// <summary>Pipelines, written <c>step | step | step</c>, and short forms for fitting, applying and predicting.</summary>
+/// <remarks>
+/// <para><c>|</c> means "then". It joins learners and transforms, in any order, into one learner, or into one
+/// transform when nothing in it learns. The steps are always one flat list, however they were joined, and the
+/// operands stay as they are, so one beginning can have several endings. Put the pipeline in parentheses to
+/// call a method on it.</para>
+/// <example><code>
+/// var model = (ILearner.MinMaxNormalize("Age")
+///     | ITransform.Concatenate("Features", "Age", "Income")
+///     | ILearner.LogisticRegression("Left"))
+///     .Fit(train, validation: check);
+/// </code></example>
+/// <para>Steps collected in code are joined with <c>steps.Aggregate((a, b) => a | b)</c>. In a list of
+/// learners, a transform goes along with its neighbor: <c>transform | learner</c> is a learner.</para>
+/// <para>Each learner is fitted on the output of the steps before it; transforms are only applied.
+/// Validation data goes through the fitted steps and reaches every learner as ValidationData. No other
+/// step is fitted on it. The execution environment and cancellation reach every learner.</para>
+/// <para>Before anything is trained, the steps' input columns are checked. An
+/// <see cref="InvalidOperationException"/> names the step, its position from 1 and the column. Steps of your
+/// own are checked by their GetOutputSchema, and by <see cref="IRequiresColumns"/> if they implement it.</para>
+/// <para>The output of the steps before a learner is held in memory once that learner reads it.</para>
+/// <para>The fitted model has a <see cref="ComposedTransform"/> with one transform per step, and
+/// <see cref="PipelineParameters"/>. Fitting <c>from:</c> such a model, also a loaded one, trains only the last
+/// learner further. Every learner before it is not fitted again: the transform it gave in the model is reused,
+/// because what the last learner learned only means something on the same scaling. Transform steps are taken
+/// from the pipeline. A last learner that cannot continue says so.</para>
+/// <para>The model must come from the same steps. An error tells when the number of steps or of learners, the
+/// type of a transform step, or the columns that a step reads differ, as far as the steps declare them with
+/// <see cref="IRequiresColumns"/>. Nothing else is checked. An earlier learner of another kind on the same
+/// columns, or with other settings, is not noticed and has no effect, because its fitted transform is reused; changed settings of a
+/// transform step are not noticed either, and do take effect.</para>
+/// <para>Progress carries the events of every learner. It completes once per fit, or reports the error that
+/// ended it. An observer stays subscribed for later fits until it is disposed. A Checkpoint is the model of the
+/// learner that reported it, not of the pipeline.</para>
+/// <para>Subscribe to the pipeline that is fitted. One that was joined into a longer pipeline gave it its
+/// steps, and reports nothing when the longer one is fitted. Fits that run at the same time, of one pipeline or
+/// of pipelines that share a learner, mix their events.</para>
+/// </remarks>
+public static class PipelineExtensions
+{
+    extension(ILearner)
+    {
+        /// <summary>Fits <paramref name="first"/>, then <paramref name="next"/> on its output. See <see cref="PipelineExtensions"/>.</summary>
+        public static ILearner operator |(ILearner first, ILearner next) => PipelineLearner.Join(first, next);
+
+        /// <summary>Fits <paramref name="first"/>, then applies <paramref name="next"/>. See <see cref="PipelineExtensions"/>.</summary>
+        public static ILearner operator |(ILearner first, ITransform next) => PipelineLearner.Join(first, next);
+    }
+
+    extension(ITransform)
+    {
+        /// <summary>Applies <paramref name="first"/>, then fits <paramref name="next"/>. See <see cref="PipelineExtensions"/>.</summary>
+        public static ILearner operator |(ITransform first, ILearner next) => PipelineLearner.Join(first, next);
+
+        /// <summary>Applies <paramref name="first"/>, then <paramref name="next"/>. See <see cref="PipelineExtensions"/>.</summary>
+        public static ITransform operator |(ITransform first, ITransform next)
+            => new ComposedTransform([.. PipelineLearner.StepsOf(first, next).Cast<ITransform>()]);
+    }
+
+    extension(ILearner learner)
+    {
+        /// <summary>Fits on training data.</summary>
+        /// <param name="data">The training data.</param>
+        /// <param name="validation">Rows that are not trained on. A learner may use them to decide when to stop or to calibrate.</param>
+        /// <param name="from">
+        /// A model of the same learner to train further, on new data. A learner that cannot do this throws a
+        /// <see cref="NotSupportedException"/>. <see cref="PipelineExtensions"/> says what a pipeline does.
+        /// </param>
+        /// <param name="ct">Stops the training with an <see cref="OperationCanceledException"/>.</param>
+        public IModel Fit(IDataHandle data, IDataHandle? validation = null, IModel? from = null, CancellationToken ct = default)
+            => learner.Fit(new LearnerInput(data, validation, from), ct);
+
+        /// <summary>Fits in the background, on the thread pool.</summary>
+        /// <inheritdoc cref="extension(ILearner).Fit(IDataHandle, IDataHandle?, IModel?, CancellationToken)" path="/param"/>
+        public Task<IModel> FitAsync(
+            IDataHandle data, IDataHandle? validation = null, IModel? from = null, CancellationToken ct = default)
+            => learner.FitAsync(new LearnerInput(data, validation, from), ct);
+
+        /// <summary>Fits in the background, on the thread pool.</summary>
+        public Task<IModel> FitAsync(LearnerInput input, CancellationToken ct = default)
+            => Task.Run(() => learner.Fit(input, ct), ct);
+    }
+
+    extension(IModel model)
+    {
+        /// <summary>Applies the model's transform.</summary>
+        public IDataHandle Apply(IDataHandle data) => model.Transform.Apply(data);
+
+        /// <summary>
+        /// Predicts one row. Each column has the CLR type of its value; the label is not needed.
+        /// The returned row is a copy that holds all output columns. A photo in it is read again if you ask for it.
+        /// </summary>
+        /// <exception cref="NotSupportedException">The model is stateful: its output depends on earlier rows.</exception>
+        /// <exception cref="InvalidOperationException">The model does not give exactly one row for this row.</exception>
+        public IRow PredictOne(params (string Name, object Value)[] values)
+        {
+            ArgumentNullException.ThrowIfNull(values);
+            if (values.Length == 0)
+                throw new ArgumentException("At least one column value is needed.", nameof(values));
+            if (model.Transform.Properties.IsStateful)
+                throw new NotSupportedException(
+                    "This model is stateful: its output depends on the rows before it, so one row cannot be " +
+                    "predicted alone. Apply the model to the whole series instead.");
+
+            var columns = new (string, Array)[values.Length];
+            var names = new HashSet<string>();
+            for (int i = 0; i < values.Length; i++)
+            {
+                var (name, value) = values[i];
+                if (value is null)
+                    throw new ArgumentException(
+                        $"The value of column '{name}' is null, so its type is unknown. " +
+                        "For a missing value, pass float.NaN or an empty string.", nameof(values));
+                if (!names.Add(name))
+                    throw new ArgumentException($"Column '{name}' is given twice.", nameof(values));
+
+                var column = Array.CreateInstance(value.GetType(), 1);
+                column.SetValue(value, 0);
+                columns[i] = (name, column);
+            }
+
+            var output = model.Transform.Apply(InMemoryDataHandle.FromColumns(columns));
+            var outputNames = output.Schema.Columns.Select(c => c.Name).Distinct().ToArray();
+            using var cursor = output.GetCursor(outputNames);
+            if (!cursor.MoveNext())
+                throw new InvalidOperationException(
+                    "The model gave no output for this row: one of its transforms, such as one that drops rows " +
+                    "with missing values, removed it.");
+
+            // A row may only be valid until the cursor moves on, and may share arrays with the caller.
+            var row = cursor.Current;
+            var result = new Dictionary<string, object>(outputNames.Length);
+            foreach (var name in outputNames)
+            {
+                var value = LateValue.Of(row, name)!;
+                result[name] = value is Array array ? array.Clone() : value;
+            }
+
+            if (cursor.MoveNext())
+                throw new InvalidOperationException("The model gave more than one output row for this row.");
+            return new DictionaryRow(output.Schema, result);
+        }
+    }
+}

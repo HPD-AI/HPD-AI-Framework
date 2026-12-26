@@ -8,7 +8,7 @@ using HPD.ML.Abstractions;
 /// Lazy result of applying an ITransform to an IDataHandle.
 /// Does not touch data until a cursor, stream, or batch is requested.
 /// </summary>
-public sealed class TransformedDataHandle : IDataHandle
+public sealed class TransformedDataHandle : IDataHandle, IRowsElsewhere
 {
     private readonly IDataHandle _source;
     private readonly ITransform _transform;
@@ -19,6 +19,8 @@ public sealed class TransformedDataHandle : IDataHandle
         _transform = transform;
         Schema = transform.GetOutputSchema(source.Schema);
     }
+
+    IDataHandle IRowsElsewhere.Rows => _transform.Apply(_source);
 
     public ISchema Schema { get; }
     public long? RowCount => _transform.Properties.PreservesRowCount ? _source.RowCount : null;

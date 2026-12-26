@@ -21,6 +21,9 @@ public class PartitionFingerprintingTests
     private readonly AffectedNodeDetector _affectedNodeDetector;
     private readonly IServiceProvider _services;
 
+    private static readonly Node Processor =
+        new() { Id = "test-node", Name = "Test", Type = NodeType.Handler, HandlerName = "SuccessHandler" };
+
     public PartitionFingerprintingTests()
     {
         _fingerprintCalculator = new HierarchicalFingerprintCalculator();
@@ -34,7 +37,6 @@ public class PartitionFingerprintingTests
     public void FingerprintCalculator_WithPartitionHash_IncludesInFingerprint()
     {
         // Arrange
-        var nodeId = "test-node";
         var inputs = new HandlerInputs();
         var upstreamHashes = new Dictionary<string, string>();
         var globalHash = "global-hash-123";
@@ -42,10 +44,10 @@ public class PartitionFingerprintingTests
 
         // Act
         var fingerprintWithPartition = _fingerprintCalculator.Compute(
-            nodeId, inputs, upstreamHashes, globalHash, partitionHash);
+            Processor, inputs, upstreamHashes, globalHash, partitionHash);
 
         var fingerprintWithoutPartition = _fingerprintCalculator.Compute(
-            nodeId, inputs, upstreamHashes, globalHash, null);
+            Processor, inputs, upstreamHashes, globalHash, null);
 
         // Assert
         fingerprintWithPartition.Should().NotBe(fingerprintWithoutPartition,
@@ -56,7 +58,6 @@ public class PartitionFingerprintingTests
     public void FingerprintCalculator_SamePartitionHash_ProducesSameFingerprint()
     {
         // Arrange
-        var nodeId = "test-node";
         var inputs = new HandlerInputs();
         var upstreamHashes = new Dictionary<string, string>();
         var globalHash = "global-hash-123";
@@ -64,10 +65,10 @@ public class PartitionFingerprintingTests
 
         // Act
         var fingerprint1 = _fingerprintCalculator.Compute(
-            nodeId, inputs, upstreamHashes, globalHash, partitionHash);
+            Processor, inputs, upstreamHashes, globalHash, partitionHash);
 
         var fingerprint2 = _fingerprintCalculator.Compute(
-            nodeId, inputs, upstreamHashes, globalHash, partitionHash);
+            Processor, inputs, upstreamHashes, globalHash, partitionHash);
 
         // Assert
         fingerprint1.Should().Be(fingerprint2,
@@ -78,17 +79,16 @@ public class PartitionFingerprintingTests
     public void FingerprintCalculator_DifferentPartitionHash_ProducesDifferentFingerprint()
     {
         // Arrange
-        var nodeId = "test-node";
         var inputs = new HandlerInputs();
         var upstreamHashes = new Dictionary<string, string>();
         var globalHash = "global-hash-123";
 
         // Act
         var fingerprint1 = _fingerprintCalculator.Compute(
-            nodeId, inputs, upstreamHashes, globalHash, "partition-hash-1");
+            Processor, inputs, upstreamHashes, globalHash, "partition-hash-1");
 
         var fingerprint2 = _fingerprintCalculator.Compute(
-            nodeId, inputs, upstreamHashes, globalHash, "partition-hash-2");
+            Processor, inputs, upstreamHashes, globalHash, "partition-hash-2");
 
         // Assert
         fingerprint1.Should().NotBe(fingerprint2,
@@ -126,13 +126,14 @@ public class PartitionFingerprintingTests
             NodeFingerprints = new Dictionary<string, string>
             {
                 ["processor"] = _fingerprintCalculator.Compute(
-                    "processor",
+                    graphWithTwoRegions.GetNode("processor")!,
                     new HandlerInputs(),
                     new Dictionary<string, string>(),
-                    "graph-hash",
+                    GraphDefinitionHash.Scope(graphWithTwoRegions),
                     previousSnapshot.SnapshotHash)
             },
             GraphHash = "graph-hash",
+            InputHash = GraphDefinitionHash.OfInputs(new HandlerInputs()),
             Timestamp = DateTimeOffset.UtcNow,
             PartitionSnapshots = new Dictionary<string, PartitionSnapshot>
             {
@@ -196,13 +197,14 @@ public class PartitionFingerprintingTests
             NodeFingerprints = new Dictionary<string, string>
             {
                 ["processor"] = _fingerprintCalculator.Compute(
-                    "processor",
+                    graph.GetNode("processor")!,
                     new HandlerInputs(),
                     new Dictionary<string, string>(),
-                    "graph-hash",
+                    GraphDefinitionHash.Scope(graph),
                     partitionSnapshot.SnapshotHash)
             },
             GraphHash = "graph-hash",
+            InputHash = GraphDefinitionHash.OfInputs(new HandlerInputs()),
             Timestamp = DateTimeOffset.UtcNow,
             PartitionSnapshots = new Dictionary<string, PartitionSnapshot>
             {
@@ -256,13 +258,14 @@ public class PartitionFingerprintingTests
             NodeFingerprints = new Dictionary<string, string>
             {
                 ["daily-processor"] = _fingerprintCalculator.Compute(
-                    "daily-processor",
+                    graphWithThreeDays.GetNode("daily-processor")!,
                     new HandlerInputs(),
                     new Dictionary<string, string>(),
-                    "graph-hash",
+                    GraphDefinitionHash.Scope(graphWithThreeDays),
                     previousSnapshot.SnapshotHash)
             },
             GraphHash = "graph-hash",
+            InputHash = GraphDefinitionHash.OfInputs(new HandlerInputs()),
             Timestamp = DateTimeOffset.UtcNow,
             PartitionSnapshots = new Dictionary<string, PartitionSnapshot>
             {
@@ -330,13 +333,14 @@ public class PartitionFingerprintingTests
             NodeFingerprints = new Dictionary<string, string>
             {
                 ["daily-processor"] = _fingerprintCalculator.Compute(
-                    "daily-processor",
+                    graph.GetNode("daily-processor")!,
                     new HandlerInputs(),
                     new Dictionary<string, string>(),
-                    "graph-hash",
+                    GraphDefinitionHash.Scope(graph),
                     partitionSnapshot.SnapshotHash)
             },
             GraphHash = "graph-hash",
+            InputHash = GraphDefinitionHash.OfInputs(new HandlerInputs()),
             Timestamp = DateTimeOffset.UtcNow,
             PartitionSnapshots = new Dictionary<string, PartitionSnapshot>
             {
@@ -396,19 +400,20 @@ public class PartitionFingerprintingTests
             NodeFingerprints = new Dictionary<string, string>
             {
                 ["partitioned-source"] = _fingerprintCalculator.Compute(
-                    "partitioned-source",
+                    graphOriginal.GetNode("partitioned-source")!,
                     new HandlerInputs(),
                     new Dictionary<string, string>(),
-                    "graph-hash",
+                    GraphDefinitionHash.Scope(graphOriginal),
                     previousSnapshot.SnapshotHash),
                 ["downstream"] = _fingerprintCalculator.Compute(
-                    "downstream",
+                    graphOriginal.GetNode("downstream")!,
                     new HandlerInputs(),
                     new Dictionary<string, string> { ["partitioned-source"] = "upstream-hash" },
-                    "graph-hash",
+                    GraphDefinitionHash.Scope(graphOriginal),
                     null)
             },
             GraphHash = "graph-hash",
+            InputHash = GraphDefinitionHash.OfInputs(new HandlerInputs()),
             Timestamp = DateTimeOffset.UtcNow,
             PartitionSnapshots = new Dictionary<string, PartitionSnapshot>
             {
@@ -491,13 +496,14 @@ public class PartitionFingerprintingTests
             NodeFingerprints = new Dictionary<string, string>
             {
                 ["multi-partitioned"] = _fingerprintCalculator.Compute(
-                    "multi-partitioned",
+                    graphOriginal.GetNode("multi-partitioned")!,
                     new HandlerInputs(),
                     new Dictionary<string, string>(),
-                    "graph-hash",
+                    GraphDefinitionHash.Scope(graphOriginal),
                     previousSnapshot.SnapshotHash)
             },
             GraphHash = "graph-hash",
+            InputHash = GraphDefinitionHash.OfInputs(new HandlerInputs()),
             Timestamp = DateTimeOffset.UtcNow,
             PartitionSnapshots = new Dictionary<string, PartitionSnapshot>
             {
@@ -570,13 +576,14 @@ public class PartitionFingerprintingTests
             NodeFingerprints = new Dictionary<string, string>
             {
                 ["processor"] = _fingerprintCalculator.Compute(
-                    "processor",
+                    graphWithPartitions.GetNode("processor")!,
                     new HandlerInputs(),
                     new Dictionary<string, string>(),
-                    "graph-hash",
+                    GraphDefinitionHash.Scope(graphWithPartitions),
                     previousSnapshot.SnapshotHash)
             },
             GraphHash = "graph-hash",
+            InputHash = GraphDefinitionHash.OfInputs(new HandlerInputs()),
             Timestamp = DateTimeOffset.UtcNow,
             PartitionSnapshots = new Dictionary<string, PartitionSnapshot>
             {
@@ -639,13 +646,14 @@ public class PartitionFingerprintingTests
             NodeFingerprints = new Dictionary<string, string>
             {
                 ["processor"] = _fingerprintCalculator.Compute(
-                    "processor",
+                    graphWithoutPartitions.GetNode("processor")!,
                     new HandlerInputs(),
                     new Dictionary<string, string>(),
-                    "graph-hash",
+                    GraphDefinitionHash.Scope(graphWithoutPartitions),
                     null)
             },
             GraphHash = "graph-hash",
+            InputHash = GraphDefinitionHash.OfInputs(new HandlerInputs()),
             Timestamp = DateTimeOffset.UtcNow,
             PartitionSnapshots = new Dictionary<string, PartitionSnapshot>()
         };

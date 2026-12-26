@@ -1,0 +1,11 @@
+<Project>
+
+  <!-- A build skips the compiler if no input changed. [CsvColumns] reads these files, so they are inputs too. -->
+  <ItemGroup>
+    <_HpdCsv Include="@(None->WithMetadataValue('Extension', '.csv'));@(None->WithMetadataValue('Extension', '.tsv'));@(None->WithMetadataValue('Extension', '.txt'))" />
+    <_HpdCsv Include="@(Content->WithMetadataValue('Extension', '.csv'));@(Content->WithMetadataValue('Extension', '.tsv'));@(Content->WithMetadataValue('Extension', '.txt'))" />
+    <CustomAdditionalCompileInputs Include="@(_HpdCsv)" />
+    <UpToDateCheckInput Include="@(_HpdCsv)" />
+  </ItemGroup>
+
+</Project>

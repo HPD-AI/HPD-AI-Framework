@@ -24,8 +24,15 @@ public sealed class ComposedTransform : ITransform
             DevicePreference = transforms
                 .Select(t => t.Properties.DevicePreference)
                 .LastOrDefault(d => d is not null),
+            Resources = Combine(transforms.Select(t => t.Properties.Resources).OfType<ResourceRequirements>().ToArray()),
         };
     }
+
+    /// <summary>All steps are in memory together, and the strictest one limits the parallelism.</summary>
+    private static ResourceRequirements? Combine(ResourceRequirements[] steps)
+        => steps.Length == 0 ? null : new ResourceRequirements(
+            steps.Any(r => r.EstimatedMemoryBytes is not null) ? steps.Sum(r => r.EstimatedMemoryBytes) : null,
+            steps.Min(r => r.MaxDegreeOfParallelism));
 
     public TransformProperties Properties { get; }
 

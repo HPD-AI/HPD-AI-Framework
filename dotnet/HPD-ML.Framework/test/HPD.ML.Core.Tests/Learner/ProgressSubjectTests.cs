@@ -51,6 +51,28 @@ public class ProgressSubjectTests
     }
 
     [Fact]
+    public void AnObserver_MayUnsubscribeWhileItIsNotified()
+    {
+        using var subject = new ProgressSubject();
+        var others = new List<ProgressEvent>();
+        IDisposable? leaving = null;
+        int completed = 0;
+        leaving = subject.Subscribe(new TestObserver(onNext: () => leaving!.Dispose()));
+        using var staying = subject.Subscribe(new TestObserver(others, onCompleted: () => completed++));
+
+        subject.OnNext(MakeProgress());
+        subject.OnNext(MakeProgress());
+        Assert.Equal(2, others.Count);
+
+        leaving = subject.Subscribe(new TestObserver(onCompleted: () => leaving!.Dispose()));
+        subject.OnCompleted();
+        Assert.Equal(1, completed);
+
+        leaving = subject.Subscribe(new TestObserver(onError: _ => leaving!.Dispose()));
+        subject.OnError(new InvalidOperationException("test"));
+    }
+
+    [Fact]
     public void OnCompleted_NotifiesAllObservers()
     {
         using var subject = new ProgressSubject();
@@ -112,9 +134,15 @@ public class ProgressSubjectTests
     private sealed class TestObserver(
         List<ProgressEvent>? events = null,
         Action? onCompleted = null,
-        Action<Exception>? onError = null) : IObserver<ProgressEvent>
+        Action<Exception>? onError = null,
+        Action? onNext = null) : IObserver<ProgressEvent>
     {
-        public void OnNext(ProgressEvent value) => events?.Add(value);
+        public void OnNext(ProgressEvent value)
+        {
+            events?.Add(value);
+            onNext?.Invoke();
+        }
+
         public void OnCompleted() => onCompleted?.Invoke();
         public void OnError(Exception error) => onError?.Invoke(error);
     }

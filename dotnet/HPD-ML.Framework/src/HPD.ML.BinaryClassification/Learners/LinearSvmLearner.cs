@@ -11,7 +11,7 @@ using HPD.ML.Core;
 /// PEGASOS alternates between SGD steps on the hinge loss
 /// and projection to the L2 ball of radius 1/√λ.
 /// </summary>
-public sealed class LinearSvmLearner : ILearner
+public sealed class LinearSvmLearner : ILearner, IRequiresColumns
 {
     private readonly string _labelColumn;
     private readonly string _featureColumn;
@@ -30,16 +30,22 @@ public sealed class LinearSvmLearner : ILearner
 
     public IObservable<ProgressEvent> Progress => _progress;
 
+    IEnumerable<ColumnRequirement> IRequiresColumns.RequiredColumns
+        => [new(_featureColumn, ColumnKind.Features), new(_labelColumn, ColumnKind.Number)];
+
     public ISchema GetOutputSchema(ISchema inputSchema)
         => new LinearScoringTransform(
                 new LinearModelParameters([0.0], 0.0),
                 _featureColumn)
             .GetOutputSchema(inputSchema);
 
-    public IModel Fit(LearnerInput input)
+    public IModel Fit(LearnerInput input, CancellationToken ct = default)
     {
+        input.RefuseInitialModel(this);
+        input.RefuseLabelNamedLikeOutput(this, _labelColumn);
+
         var (features, labels, featureCount) = TrainingDataLoader.Load(
-            input.TrainData, _featureColumn, _labelColumn);
+            input.TrainData, _featureColumn, _labelColumn, ct);
         int n = features.Count;
 
         var w = new double[featureCount];
@@ -58,6 +64,7 @@ public sealed class LinearSvmLearner : ILearner
 
             foreach (int i in order)
             {
+                ct.ThrowIfCancellationRequested();
                 t++;
                 double eta = 1.0 / (lambda * t); // learning rate = 1/(λt)
                 double y = labels[i] ? 1.0 : -1.0;
@@ -118,6 +125,7 @@ public sealed class LinearSvmLearner : ILearner
 
         if (input.ValidationData is not null)
         {
+            ct.ThrowIfCancellationRequested();
             var scored = transform.Apply(input.ValidationData);
             var calibrator = CalibratorTransform.Fit(scored, _labelColumn);
             transform = TransformComposer.Compose(transform, calibrator);
@@ -126,9 +134,6 @@ public sealed class LinearSvmLearner : ILearner
         _progress.OnCompleted();
         return new Model(transform, parameters);
     }
-
-    public Task<IModel> FitAsync(LearnerInput input, CancellationToken ct = default)
-        => Task.Run(() => Fit(input), ct);
 }
 
 public sealed record LinearSvmOptions

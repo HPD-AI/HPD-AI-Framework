@@ -693,12 +693,7 @@
       "review_status": "unreviewed"
     },
     {
-      "project": "../HPD-ML.Framework/src/HPD.ML.Backends/HPD.ML.Backends.csproj",
-      "candidate_role": "runtime-library-candidate",
-      "review_status": "unreviewed"
-    },
-    {
-      "project": "../HPD-ML.Framework/src/HPD.ML.Backends.Abstractions/HPD.ML.Backends.Abstractions.csproj",
+      "project": "../HPD-ML.Framework/src/HPD.ML.AnomalyDetection/HPD.ML.AnomalyDetection.csproj",
       "candidate_role": "runtime-library-candidate",
       "review_status": "unreviewed"
     },
@@ -723,17 +718,32 @@
       "review_status": "unreviewed"
     },
     {
-      "project": "../HPD-ML.Framework/src/HPD.ML.DeepLearning/HPD.ML.DeepLearning.csproj",
-      "candidate_role": "runtime-library-candidate",
-      "review_status": "unreviewed"
-    },
-    {
       "project": "../HPD-ML.Framework/src/HPD.ML.Evaluation/HPD.ML.Evaluation.csproj",
       "candidate_role": "runtime-library-candidate",
       "review_status": "unreviewed"
     },
     {
+      "project": "../HPD-ML.Framework/src/HPD.ML.Images/HPD.ML.Images.csproj",
+      "candidate_role": "runtime-library-candidate",
+      "review_status": "unreviewed"
+    },
+    {
       "project": "../HPD-ML.Framework/src/HPD.ML.LightGBM/HPD.ML.LightGBM.csproj",
+      "candidate_role": "runtime-library-candidate",
+      "review_status": "unreviewed"
+    },
+    {
+      "project": "../HPD-ML.Framework/src/HPD.ML.MulticlassClassification/HPD.ML.MulticlassClassification.csproj",
+      "candidate_role": "runtime-library-candidate",
+      "review_status": "unreviewed"
+    },
+    {
+      "project": "../HPD-ML.Framework/src/HPD.ML.NeuralNetworks/HPD.ML.NeuralNetworks.csproj",
+      "candidate_role": "runtime-library-candidate",
+      "review_status": "unreviewed"
+    },
+    {
+      "project": "../HPD-ML.Framework/src/HPD.ML.Recommendation/HPD.ML.Recommendation.csproj",
       "candidate_role": "runtime-library-candidate",
       "review_status": "unreviewed"
     },
@@ -753,7 +763,17 @@
       "review_status": "unreviewed"
     },
     {
+      "project": "../HPD-ML.Framework/src/HPD.ML.Text/HPD.ML.Text.csproj",
+      "candidate_role": "runtime-library-candidate",
+      "review_status": "unreviewed"
+    },
+    {
       "project": "../HPD-ML.Framework/src/HPD.ML.TimeSeries/HPD.ML.TimeSeries.csproj",
+      "candidate_role": "runtime-library-candidate",
+      "review_status": "unreviewed"
+    },
+    {
+      "project": "../HPD-ML.Framework/src/HPD.ML.Tuning/HPD.ML.Tuning.csproj",
       "candidate_role": "runtime-library-candidate",
       "review_status": "unreviewed"
     },

@@ -173,7 +173,8 @@ public sealed class AgentInputCodec
             var decodedEntries = new List<SubAgentRunConfig>();
             foreach (var childEntry in subAgentRunConfigs.EnumerateArray())
             {
-                var childCore = JsonNode.Parse(childEntry.GetRawText())!.AsObject();
+                var childCore = JsonNode.Parse(childEntry.GetRawText()) as JsonObject
+                    ?? throw new JsonException("Each of subAgentRunConfigs must be an object.");
                 var target = childCore["target"] is { } targetNode
                     ? targetNode.Deserialize(AgentEventJsonContext.Default.SubAgentTarget)
                     : SubAgentTarget.All;

@@ -553,11 +553,7 @@
       <HpdCandidateRole>runtime-library-candidate</HpdCandidateRole>
       <HpdReviewStatus>unreviewed</HpdReviewStatus>
     </HpdFrameworkComponent>
-    <HpdFrameworkComponent Include="../HPD-ML.Framework/src/HPD.ML.Backends/HPD.ML.Backends.csproj">
-      <HpdCandidateRole>runtime-library-candidate</HpdCandidateRole>
-      <HpdReviewStatus>unreviewed</HpdReviewStatus>
-    </HpdFrameworkComponent>
-    <HpdFrameworkComponent Include="../HPD-ML.Framework/src/HPD.ML.Backends.Abstractions/HPD.ML.Backends.Abstractions.csproj">
+    <HpdFrameworkComponent Include="../HPD-ML.Framework/src/HPD.ML.AnomalyDetection/HPD.ML.AnomalyDetection.csproj">
       <HpdCandidateRole>runtime-library-candidate</HpdCandidateRole>
       <HpdReviewStatus>unreviewed</HpdReviewStatus>
     </HpdFrameworkComponent>
@@ -577,15 +573,27 @@
       <HpdCandidateRole>runtime-library-candidate</HpdCandidateRole>
       <HpdReviewStatus>unreviewed</HpdReviewStatus>
     </HpdFrameworkComponent>
-    <HpdFrameworkComponent Include="../HPD-ML.Framework/src/HPD.ML.DeepLearning/HPD.ML.DeepLearning.csproj">
-      <HpdCandidateRole>runtime-library-candidate</HpdCandidateRole>
-      <HpdReviewStatus>unreviewed</HpdReviewStatus>
-    </HpdFrameworkComponent>
     <HpdFrameworkComponent Include="../HPD-ML.Framework/src/HPD.ML.Evaluation/HPD.ML.Evaluation.csproj">
       <HpdCandidateRole>runtime-library-candidate</HpdCandidateRole>
       <HpdReviewStatus>unreviewed</HpdReviewStatus>
     </HpdFrameworkComponent>
+    <HpdFrameworkComponent Include="../HPD-ML.Framework/src/HPD.ML.Images/HPD.ML.Images.csproj">
+      <HpdCandidateRole>runtime-library-candidate</HpdCandidateRole>
+      <HpdReviewStatus>unreviewed</HpdReviewStatus>
+    </HpdFrameworkComponent>
     <HpdFrameworkComponent Include="../HPD-ML.Framework/src/HPD.ML.LightGBM/HPD.ML.LightGBM.csproj">
+      <HpdCandidateRole>runtime-library-candidate</HpdCandidateRole>
+      <HpdReviewStatus>unreviewed</HpdReviewStatus>
+    </HpdFrameworkComponent>
+    <HpdFrameworkComponent Include="../HPD-ML.Framework/src/HPD.ML.MulticlassClassification/HPD.ML.MulticlassClassification.csproj">
+      <HpdCandidateRole>runtime-library-candidate</HpdCandidateRole>
+      <HpdReviewStatus>unreviewed</HpdReviewStatus>
+    </HpdFrameworkComponent>
+    <HpdFrameworkComponent Include="../HPD-ML.Framework/src/HPD.ML.NeuralNetworks/HPD.ML.NeuralNetworks.csproj">
+      <HpdCandidateRole>runtime-library-candidate</HpdCandidateRole>
+      <HpdReviewStatus>unreviewed</HpdReviewStatus>
+    </HpdFrameworkComponent>
+    <HpdFrameworkComponent Include="../HPD-ML.Framework/src/HPD.ML.Recommendation/HPD.ML.Recommendation.csproj">
       <HpdCandidateRole>runtime-library-candidate</HpdCandidateRole>
       <HpdReviewStatus>unreviewed</HpdReviewStatus>
     </HpdFrameworkComponent>
@@ -601,7 +609,15 @@
       <HpdCandidateRole>runtime-library-candidate</HpdCandidateRole>
       <HpdReviewStatus>unreviewed</HpdReviewStatus>
     </HpdFrameworkComponent>
+    <HpdFrameworkComponent Include="../HPD-ML.Framework/src/HPD.ML.Text/HPD.ML.Text.csproj">
+      <HpdCandidateRole>runtime-library-candidate</HpdCandidateRole>
+      <HpdReviewStatus>unreviewed</HpdReviewStatus>
+    </HpdFrameworkComponent>
     <HpdFrameworkComponent Include="../HPD-ML.Framework/src/HPD.ML.TimeSeries/HPD.ML.TimeSeries.csproj">
+      <HpdCandidateRole>runtime-library-candidate</HpdCandidateRole>
+      <HpdReviewStatus>unreviewed</HpdReviewStatus>
+    </HpdFrameworkComponent>
+    <HpdFrameworkComponent Include="../HPD-ML.Framework/src/HPD.ML.Tuning/HPD.ML.Tuning.csproj">
       <HpdCandidateRole>runtime-library-candidate</HpdCandidateRole>
       <HpdReviewStatus>unreviewed</HpdReviewStatus>
     </HpdFrameworkComponent>

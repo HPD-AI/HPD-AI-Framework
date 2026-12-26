@@ -8,7 +8,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 
 /// <summary>
 /// Default IExecutionEnvironment backed by HPD-Events.
-/// Provides logging, deterministic RNG, cancellation, and progress routing.
+/// Provides logging, deterministic RNG and progress routing.
 /// </summary>
 public sealed class DefaultExecutionEnvironment : IExecutionEnvironment
 {
@@ -17,27 +17,21 @@ public sealed class DefaultExecutionEnvironment : IExecutionEnvironment
     public DefaultExecutionEnvironment(
         ILogger? logger = null,
         int? seed = null,
-        CancellationToken cancellationToken = default,
         TaskScheduler? scheduler = null,
         DevicePreference? defaultDevicePreference = null,
-        BackendSpec? backend = null,
         IEventCoordinator? coordinator = null)
     {
         Logger = logger ?? NullLogger.Instance;
         Seed = seed;
-        CancellationToken = cancellationToken;
         Scheduler = scheduler;
         DefaultDevicePreference = defaultDevicePreference ?? new DevicePreference(null);
-        Backend = backend ?? BackendSpec.Default();
         _coordinator = coordinator;
     }
 
     public ILogger Logger { get; }
     public int? Seed { get; }
-    public CancellationToken CancellationToken { get; }
     public TaskScheduler? Scheduler { get; }
     public DevicePreference DefaultDevicePreference { get; }
-    public BackendSpec Backend { get; }
 
     public IProgress<T> CreateProgress<T>(string name)
         => _coordinator is not null
@@ -52,20 +46,14 @@ public sealed class DefaultExecutionEnvironment : IExecutionEnvironment
         ILogger? logger = null,
         int? seed = null)
     {
-        IEventCoordinator? childCoordinator = null;
-        if (_coordinator is not null)
-        {
-            childCoordinator = new EventCoordinator();
-            childCoordinator.SetParent(_coordinator);
-        }
+        // The child is the same owner as this one, so whoever listens here hears it too.
+        var childCoordinator = _coordinator?.CreateChild(EventChildOwnership.InheritOwner);
 
         return new DefaultExecutionEnvironment(
             logger ?? Logger,
             seed ?? (Seed.HasValue ? Seed.Value + 1 : null),
-            CancellationToken,
             Scheduler,
             DefaultDevicePreference,
-            Backend,
             childCoordinator);
     }
 }

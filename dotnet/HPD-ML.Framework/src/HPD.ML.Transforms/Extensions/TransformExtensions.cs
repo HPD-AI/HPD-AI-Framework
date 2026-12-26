@@ -22,6 +22,14 @@ public static class TransformExtensions
             string columnName, IReadOnlyList<string> keyValues, string? outputColumn = null)
             => new KeyToValueTransform(columnName, keyValues, outputColumn);
 
+        // ── Combining ──────────────────────────────────────────
+        /// <summary>
+        /// Joins numeric or bool scalar columns and float[] vector columns, in the order given, into one
+        /// float[] column. An existing column with the output name is replaced.
+        /// </summary>
+        public static ITransform Concatenate(string outputColumn, params string[] inputColumns)
+            => new ConcatenateTransform(outputColumn, inputColumns);
+
         // ── Missing Values ─────────────────────────────────────
         public static ITransform ReplaceMissing(
             string columnName, ReplacementValue replacement)
@@ -40,19 +48,6 @@ public static class TransformExtensions
 
         public static ITransform ConvertType(string columnName, Type targetType)
             => new TypeConvertTransform(columnName, targetType);
-
-        // ── Image ──────────────────────────────────────────────
-        public static ITransform LoadImage(string pathColumn, string outputColumn = "Image")
-            => new ImageLoadTransform(pathColumn, outputColumn);
-
-        public static ITransform ResizeImage(
-            string imageColumn, int width, int height, ResizeMode mode = ResizeMode.ScaleToFit)
-            => new ImageResizeTransform(imageColumn, width, height, mode);
-
-        public static ITransform ExtractPixels(
-            string imageColumn, int channels, int height, int width,
-            bool normalize = true, string outputColumn = "Pixels")
-            => new ImagePixelExtractTransform(imageColumn, channels, height, width, normalize, outputColumn);
     }
 
     extension(ILearner)
@@ -69,6 +64,15 @@ public static class TransformExtensions
         public static ILearner BinNormalize(
             string columnName, int numBins = 10, string? outputColumn = null)
             => new BinNormalizeLearner(columnName, numBins, outputColumn);
+
+        // ── Component Analysis Learners ────────────────────────
+        /// <summary>
+        /// Principal component analysis: many numbers of a float[] column become fewer ones that keep most of how the
+        /// rows differ. The values should be on one scale first, as after MeanVarianceNormalize.
+        /// </summary>
+        public static ILearner Pca(
+            string columnName = "Features", PcaOptions? options = null, string? outputColumn = null)
+            => new PcaLearner(columnName, options, outputColumn);
 
         // ── Categorical Learners ───────────────────────────────
         public static ILearner OneHotEncode(

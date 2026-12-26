@@ -99,6 +99,17 @@ public sealed class StreamingProblemEncodingTests : IDisposable
     }
 
     [Fact]
+    public async Task Inputs_SubAgentRunConfigThatIsNoObject_IsInvalidInput()
+    {
+        var response = await PostAsync(
+            "/sessions/s/threads/t/inputs",
+            """{"version":"1.0","type":"USER_MESSAGES_INPUT","messages":[],"subAgentRunConfigs":[5]}""");
+
+        await AssertProblemAsync(response, HttpStatusCode.BadRequest, "InvalidInput");
+        _streaming.SubmitCalls.Should().Be(0);
+    }
+
+    [Fact]
     public async Task Inputs_NonObjectBody_IsInvalidInput()
     {
         var response = await PostAsync("/sessions/s/threads/t/inputs", "[1]");

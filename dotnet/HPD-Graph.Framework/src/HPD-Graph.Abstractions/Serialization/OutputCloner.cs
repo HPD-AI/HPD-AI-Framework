@@ -1,18 +1,13 @@
-using System.Text.Json;
-
 namespace HPD.Graph.Abstractions.Serialization;
 
 /// <summary>
-/// Deep clones node outputs using Native AOT-safe graph JSON serialization.
+/// Deep clones node outputs. A clone has the values and types of the original: a step gets the same whether it is
+/// handed the original or a copy.
 /// </summary>
 public static class OutputCloner
 {
-    // Note: We don't use JsonSerializerOptions to avoid AOT warnings
-    // Instead we use the JsonTypeInfo directly from the context
-
     /// <summary>
     /// Deep clones node outputs. Handles primitives, collections, dictionaries, and JsonElement values.
-    /// Performance: ~140 μs for 100KB payloads.
     /// </summary>
     /// <param name="outputs">Original outputs dictionary</param>
     /// <returns>Deep cloned dictionary with independent references</returns>
@@ -24,7 +19,7 @@ public static class OutputCloner
         var result = new Dictionary<string, object>(outputs.Count);
         foreach (var (key, value) in outputs)
         {
-            result[key] = ConvertJsonElement(GraphJsonValue.ToJsonElement(value, $"output '{key}'"));
+            result[key] = TypedValue.Copy(value, $"output '{key}'")!;
         }
 
         return result;
@@ -100,35 +95,5 @@ public static class OutputCloner
             throw new InvalidOperationException(
                 $"Output '{parentKey}' contains nested non-serializable type {type.Name}.");
         }
-    }
-
-    /// <summary>
-    /// Converts JsonElement back to concrete .NET types.
-    /// Preserves type information where possible:
-    /// - Numbers: int if fits, else long, else decimal, else double
-    /// - Arrays: List&lt;object&gt;
-    /// - Objects: Dictionary&lt;string, object&gt;
-    /// - Objects: Dictionary&lt;string, object&gt;
-    /// </summary>
-    private static object ConvertJsonElement(JsonElement element)
-    {
-        return element.ValueKind switch
-        {
-            JsonValueKind.String => element.GetString()!,
-            // Enhanced number handling with TryGetDecimal() fix
-            JsonValueKind.Number => element.TryGetInt32(out var i) ? (object)i :
-                                   element.TryGetInt64(out var l) ? (object)l :
-                                   element.TryGetDecimal(out var m) ? (object)m :
-                                   element.GetDouble(),
-            JsonValueKind.True => true,
-            JsonValueKind.False => false,
-            JsonValueKind.Null => null!,
-            JsonValueKind.Array => element.EnumerateArray()
-                .Select(ConvertJsonElement)
-                .ToList(),
-            JsonValueKind.Object => element.EnumerateObject()
-                .ToDictionary(p => p.Name, p => ConvertJsonElement(p.Value)),
-            _ => element  // Keep as JsonElement for unknown types
-        };
     }
 }

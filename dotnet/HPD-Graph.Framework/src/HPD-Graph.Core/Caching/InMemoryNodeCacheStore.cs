@@ -4,8 +4,7 @@ namespace HPD.Graph.Core.Caching;
 
 /// <summary>
 /// In-memory implementation of node cache store.
-/// Fast L1 cache - use for development and testing.
-/// Production should use multi-tier caching (Memory → SQLite → Redis → S3).
+/// Its results last as long as the process; HPD-Graph.Base has one that keeps them in HPD.Base.
 /// </summary>
 public class InMemoryNodeCacheStore : INodeCacheStore
 {
@@ -46,7 +45,7 @@ public class InMemoryNodeCacheStore : INodeCacheStore
     {
         lock (_lock)
         {
-            return Task.FromResult(_cache.ContainsKey(fingerprint));
+            return Task.FromResult(_cache.TryGetValue(fingerprint, out var result) && !result.IsExpired);
         }
     }
 

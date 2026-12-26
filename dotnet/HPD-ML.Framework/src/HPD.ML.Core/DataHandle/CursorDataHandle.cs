@@ -34,32 +34,7 @@ public sealed class CursorDataHandle : IDataHandle
     public IRowCursor GetCursor(IEnumerable<string> columnsNeeded)
         => _cursorFactory(columnsNeeded);
 
-    public IDataHandle Materialize()
-    {
-        var allColumns = Schema.Columns.Select(c => c.Name).ToArray();
-        var columns = new Dictionary<string, List<object>>();
-        foreach (var col in Schema.Columns)
-            columns[col.Name] = [];
-
-        using var cursor = GetCursor(allColumns);
-        while (cursor.MoveNext())
-        {
-            foreach (var col in Schema.Columns)
-                columns[col.Name].Add(cursor.Current.GetValue<object>(col.Name));
-        }
-
-        var arrays = new Dictionary<string, Array>();
-        foreach (var col in Schema.Columns)
-        {
-            var list = columns[col.Name];
-            var array = Array.CreateInstance(col.Type.ClrType, list.Count);
-            for (int i = 0; i < list.Count; i++)
-                array.SetValue(list[i], i);
-            arrays[col.Name] = array;
-        }
-
-        return new InMemoryDataHandle((Schema)Schema, arrays);
-    }
+    public IDataHandle Materialize() => Materializer.Read(this);
 
     public async IAsyncEnumerable<IRow> StreamRows(
         [EnumeratorCancellation] CancellationToken ct = default)

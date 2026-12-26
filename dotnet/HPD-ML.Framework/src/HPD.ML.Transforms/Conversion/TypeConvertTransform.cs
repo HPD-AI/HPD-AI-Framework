@@ -6,10 +6,13 @@ using HPD.ML.Core;
 /// <summary>
 /// Converts a column from one CLR type to another using Convert.ChangeType.
 /// </summary>
-public sealed class TypeConvertTransform : ITransform
+public sealed class TypeConvertTransform : ITransform, IRequiresColumns
 {
     private readonly string _columnName;
     private readonly Type _targetType;
+
+    public string ColumnName => _columnName;
+    public Type TargetType => _targetType;
 
     public TypeConvertTransform(string columnName, Type targetType)
     {
@@ -21,6 +24,9 @@ public sealed class TypeConvertTransform : ITransform
 
     public TransformProperties Properties => new() { PreservesRowCount = true };
 
+    IEnumerable<ColumnRequirement> IRequiresColumns.RequiredColumns
+        => [new(_columnName)];
+
     public ISchema GetOutputSchema(ISchema inputSchema)
     {
         var columns = inputSchema.Columns.Select(c =>
@@ -31,31 +37,6 @@ public sealed class TypeConvertTransform : ITransform
     }
 
     public IDataHandle Apply(IDataHandle input)
-    {
-        var outputSchema = GetOutputSchema(input.Schema);
-
-        return new CursorDataHandle(
-            outputSchema,
-            columns => new MappedCursor(
-                input.GetCursor(columns),
-                row =>
-                {
-                    var values = new Dictionary<string, object>();
-                    foreach (var col in outputSchema.Columns)
-                    {
-                        if (col.Name == _columnName)
-                        {
-                            var raw = row.GetValue<object>(_columnName);
-                            values[_columnName] = Convert.ChangeType(raw!, _targetType);
-                        }
-                        else
-                        {
-                            values[col.Name] = row.GetValue<object>(col.Name);
-                        }
-                    }
-                    return new DictionaryRow(outputSchema, values);
-                }),
-            input.RowCount,
-            input.Ordering);
-    }
+        => new ColumnsDataHandle(input, GetOutputSchema(input.Schema), ComputedColumns.One<object?>(_columnName, _columnName,
+            row => Convert.ChangeType(row.GetValue<object>(_columnName)!, _targetType)));
 }

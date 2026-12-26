@@ -15,9 +15,10 @@ public sealed record OnlineGradientDescentOptions
 
 /// <summary>
 /// Online gradient descent for regression with squared loss.
-/// Processes one sample at a time, supports weight averaging and warm-start.
+/// Processes one sample at a time, supports weight averaging and warm-start: an InitialModel may come from
+/// any linear regression trained on the same features, but not from Poisson, whose score is an exponential.
 /// </summary>
-public sealed class OnlineGradientDescentLearner : ILearner
+public sealed class OnlineGradientDescentLearner : ILearner, IRequiresColumns
 {
     private readonly string _labelColumn;
     private readonly string _featureColumn;
@@ -36,6 +37,9 @@ public sealed class OnlineGradientDescentLearner : ILearner
 
     public IObservable<ProgressEvent> Progress => _progress;
 
+    IEnumerable<ColumnRequirement> IRequiresColumns.RequiredColumns
+        => [new(_featureColumn, ColumnKind.Features), new(_labelColumn, ColumnKind.Number)];
+
     public ISchema GetOutputSchema(ISchema inputSchema)
     {
         var columns = inputSchema.Columns.ToList();
@@ -43,20 +47,24 @@ public sealed class OnlineGradientDescentLearner : ILearner
         return new Schema(columns, inputSchema.Level);
     }
 
-    public IModel Fit(LearnerInput input)
+    public IModel Fit(LearnerInput input, CancellationToken ct = default)
     {
+        input.RefuseLabelNamedLikeOutput(this, _labelColumn);
+        var initial = InitialLinearModel.Get<RegressionScoringTransform>(
+            input, this, "a linear regression (and not Poisson)", scoring => !scoring.AppliesExp);
         var (features, labels, featureCount) = RegressionDataLoader.Load(
-            input.TrainData, _featureColumn, _labelColumn);
+            input.TrainData, _featureColumn, _labelColumn, ct);
+        InitialLinearModel.CheckFeatureCount(initial, featureCount, _featureColumn);
         int n = features.Count;
 
         // Initialize from initial model if provided
         double[] weights = new double[featureCount];
         double bias = 0;
-        if (input.InitialModel?.Parameters is LinearModelParameters init)
+        if (initial is not null)
         {
-            for (int j = 0; j < featureCount && j < init.FeatureCount; j++)
-                weights[j] = init.Weights[j];
-            bias = init.Bias;
+            for (int j = 0; j < featureCount; j++)
+                weights[j] = initial.Weights[j];
+            bias = initial.Bias;
         }
 
         // Averaged weights accumulators
@@ -70,6 +78,7 @@ public sealed class OnlineGradientDescentLearner : ILearner
 
             for (int i = 0; i < n; i++)
             {
+                ct.ThrowIfCancellationRequested();
                 // Learning rate with optional decay
                 double lr = _options.DecreaseLearningRate
                     ? _options.LearningRate / (1.0 + pass * n + i)
@@ -127,7 +136,4 @@ public sealed class OnlineGradientDescentLearner : ILearner
         _progress.OnCompleted();
         return new Model(transform, parameters);
     }
-
-    public Task<IModel> FitAsync(LearnerInput input, CancellationToken ct = default)
-        => Task.Run(() => Fit(input), ct);
 }
