@@ -20,7 +20,7 @@ internal sealed class PlainKernel : IKernel
 
     /// <summary>Whether the result may take the place of an input of the same length: each number only needs those at its own place.</summary>
     public static bool IsInPlace(Op op) => op is Op.Add or Op.Subtract or Op.Multiply or Op.Divide or Op.Scale
-        or Op.Exp or Op.Log or Op.Sqrt or Op.Sigmoid or Op.Tanh or Op.Relu or Op.IsPositive or Op.Select;
+        or Op.Exp or Op.Log or Op.Sqrt or Op.Sigmoid or Op.Tanh or Op.Relu or Op.IsPositive or Op.Cos or Op.Select;
 
     /// <summary>The one number that all of these are, if that is known.</summary>
     public static float? Same(Tensor x) => x.Op switch
@@ -92,7 +92,7 @@ internal sealed class PlainPlan : IKernelPlan
     public bool Reads(int input) => _tensor.Op != Op.Select || input == 0 || _same[input - 1] is null;
 
     /// <summary>How many simple steps each number takes, roughly.</summary>
-    private long Effort => _tensor.Op is Op.Exp or Op.Log or Op.Sigmoid or Op.Tanh ? 20 : _axes.Length > 0 ? 2 : 1;
+    private long Effort => _tensor.Op is Op.Exp or Op.Log or Op.Sigmoid or Op.Tanh or Op.Cos ? 20 : _axes.Length > 0 ? 2 : 1;
 
     public void Setup(in KernelCall call)
     {
@@ -185,6 +185,9 @@ internal sealed class PlainPlan : IKernelPlan
                 break;
             case Op.Tanh:
                 for (int i = 0; i < o.Length; i++) o[i] = MathF.Tanh(a[i]);
+                break;
+            case Op.Cos:
+                for (int i = 0; i < o.Length; i++) o[i] = MathF.Cos(a[i]);
                 break;
             case Op.IsPositive:
                 Choose(a, [], 1, [], 0, o);

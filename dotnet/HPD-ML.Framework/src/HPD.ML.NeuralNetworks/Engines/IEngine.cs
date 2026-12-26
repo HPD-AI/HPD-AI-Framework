@@ -35,7 +35,8 @@ internal interface IPrepared : IDisposable
     /// <summary>
     /// Takes an array for each graph input, and the held values, and fills an array for each output. The arrays of the
     /// outputs must be other ones than those of the inputs; if it fails, they may be half filled. When all of it has
-    /// succeeded, and only then, the held values change as <see cref="Graph.Updates"/> says. A held value of an update
+    /// succeeded, and only then, the held values change as <see cref="Graph.Updates"/> says, except those whose guard is
+    /// not finite. A held value of an update
     /// that may be done in place is lost if the run fails: all of its numbers are then 0.
     /// </summary>
     /// <remarks>It makes no arrays that grow with the size of the numbers: training would leave them behind at every step.</remarks>

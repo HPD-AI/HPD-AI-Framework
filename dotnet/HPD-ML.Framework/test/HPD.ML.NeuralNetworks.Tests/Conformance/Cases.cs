@@ -192,6 +192,7 @@ internal static class Cases
         [Op.Sigmoid] = [.. Unary("Sigmoid", Sigmoid)],
         [Op.Tanh] = [.. Unary("Tanh", Tanh)],
         [Op.Relu] = [.. Unary("Relu", Relu)],
+        [Op.Cos] = [.. Unary("Cos", Cos)],
         [Op.IsPositive] = [.. Unary("IsPositive", a => a > 0f)],
         [Op.Sum] = [.. Reductions(Op.Sum)],
         [Op.Max] = [.. Reductions(Op.Max)],

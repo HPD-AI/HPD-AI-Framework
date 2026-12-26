@@ -15,9 +15,10 @@ public enum Start
 /// </summary>
 public abstract class Stored
 {
-    private readonly Start _start;
+    private protected Stored(Start start) => Start = start;
 
-    private protected Stored(Start start) => _start = start;
+    /// <summary>What the numbers are before any training.</summary>
+    internal Start Start { get; }
 
     /// <summary>The fit with checkpoints that trains the network these are part of.</summary>
     internal TrainingData? Run { get; set; }
@@ -76,7 +77,7 @@ public abstract class Stored
         float limit = MathF.Sqrt(6f / around);
         var data = new float[Leaf.Length];
         for (int i = 0; i < data.Length; i++)
-            data[i] = _start switch
+            data[i] = Start switch
             {
                 Start.Zeros => 0,
                 Start.Ones => 1,

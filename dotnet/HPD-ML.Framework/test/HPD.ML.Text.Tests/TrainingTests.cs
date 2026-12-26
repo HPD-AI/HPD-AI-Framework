@@ -36,7 +36,7 @@ public class TrainingTests
     {
         const int Words = 1000;
         var model = (ILearner.Words("Review", max: Words)
-            | ILearner.NeuralNetwork("Liked", () => new ReviewNet(Words), features: ["Words"], options: new() { Epochs = 60, LearningRate = 0.02f, Seed = 1 }))
+            | ILearner.NeuralNetwork("Liked", () => new ReviewNet(Words), features: ["Words"], options: new() { Epochs = 60, Rate = 0.02f, Seed = 1 }))
             .Fit(Reviews(300, seed: 1), validation: Reviews(60, seed: 2));
 
         var test = Reviews(100, seed: 3);

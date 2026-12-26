@@ -32,6 +32,8 @@ public sealed partial class Tensor
     public static Tensor Log(Tensor x) => Each(Op.Log, x);
     /// <summary>The square root of each number, which must not be below 0. Its slope at 0 is infinite.</summary>
     public static Tensor Sqrt(Tensor x) => Each(Op.Sqrt, x);
+    /// <summary>The cosine of each number, for the schedules of <see cref="Rate"/>.</summary>
+    internal static Tensor Cos(Tensor x) => Each(Op.Cos, x);
     /// <summary>Squeezes each number to between 0 and 1. 0 becomes 0.5.</summary>
     public static Tensor Sigmoid(Tensor x) => Each(Op.Sigmoid, x);
     /// <summary>Squeezes each number to between -1 and 1. 0 stays 0.</summary>

@@ -95,12 +95,52 @@ An `int` without `classes` is an amount, also if it is only ever 0 or 1. Use a `
 ### Settings of the training
 
 ```csharp
-var options = new NetworkOptions { Epochs = 100, LearningRate = 0.005f, Seed = 1 };
+var options = new NetworkOptions { Epochs = 100, Rate = 0.005f, Seed = 1 };
 var priced = ILearner.NeuralNetwork("Price", () => new ChurnNet(), options: options);
 ```
 
-An *epoch* goes through all rows once. The *learning rate* is the size of the steps: too large and training breaks down, too small and
-it takes long. The same `Seed` and data give the same model.
+An *epoch* goes through all rows once. The *rate* (learning rate) is the size of the steps: too large and training breaks down, too
+small and it takes long. The same `Seed` and data give the same model.
+
+### The recipe
+
+Larger networks usually train better with a rate that grows at first and falls later, with a little *weight decay*, and with a
+limit on how much one update may change:
+
+```csharp
+var recipe = new NetworkOptions
+{
+    Optimizer = () => new Adam(Rate.Cosine(3e-3f, warmupSteps: 500), decay: 0.1f),
+    ClipTotal = 1f,   // the size of all gradients together
+    BatchParts = 4    // one update from 4 batches, for a batch that does not fit in memory
+};
+```
+
+- A **rate** is a number, or `Rate.Constant`, `Rate.Cosine` or `Rate.Linear`, each with `warmupSteps`. Without a schedule, set
+  `Rate = Rate.Cosine(0.01f)` and leave `Optimizer` out. A step is one update. In warmup, step t of w has the rate peak × t / w.
+  After it, with p = (t − w) / (n − w) for n steps in all, cosine gives peak × (1 + cos πp) / 2 and linear gives peak × (1 − p).
+  The last step and all after it have the rate 0. The ordinary loop knows n. It counts all `Epochs`, also those that early stopping
+  leaves out.
+- **`decay`** pulls weights towards 0 apart from the gradient (AdamW): each step also takes away rate × decay × weight. It works
+  on weights with two or more dimensions that started with random numbers, so not on biases and normalizations.
+- **`ClipTotal`**: if the square root of the sum of all squared gradients is above it, all gradients are made smaller by one
+  factor. `Gradients.Clip` cuts each number on its own, and stays.
+- **`BatchParts`**: the gradients of so many batches are added up, weighted by their rows, and used once. `BatchSize = 8` with
+  `BatchParts = 4` gives the weights of `BatchSize = 32`, within rounding (below 0.00001 in our tests), also with a short last
+  batch. **Not so** with layers that see a batch as a whole: `BatchNorm` uses the average and spread of each part (and updates
+  its running averages once per part), and `Dropout` drops other numbers than it would in one large batch. A `Loss` of your own
+  must be an average over the rows. An epoch ends its last update, however few batches that has.
+
+### Watching a run
+
+`Progress` tells, at the end of each epoch, `Loss` and `ValidationLoss`. Every `ReportEverySteps` updates (100) it also tells, with
+`Step` set, `StepLoss`, `GradientSize` (of all gradients together, before clipping), `Rate` and `RowsPerSecond`. `LossSpike` says
+that a loss was far above the recent ones; nothing else happens then.
+
+**A step whose gradients are not finite is not applied.** Weights, running averages and what the optimizer remembers stay as they
+were, so the schedule does not move either. It is reported as `SkippedStep`, with how many there have been, and its loss is left
+out of `Loss`. After 10 in a row the fit stops and says so. With `BatchParts`, a bad batch drops the whole update that it is part
+of (the running averages of good batches in it stay).
 
 ### Stopping and going on
 
@@ -115,8 +155,9 @@ Run the same program again and it goes on from the last checkpoint. It ends with
 that was never stopped, on the same machine. A finished run gives its model again without training. To train again, delete the
 folder or name another one. Each run needs a folder of its own.
 
-- A checkpoint is from one run. Another network, other settings, columns, batch size, learning rate, optimizer, seed, `from:`
-  model, training rows or validation rows are an error that says what changed. Without a `Seed`, the run goes on with the one it
+- A checkpoint is from one run. Another network, other settings, columns, batch size, `BatchParts`, `ClipTotal`, rate, optimizer,
+  seed, `from:` model, training rows or validation rows are an error that says what changed. With a rate that falls, more `Epochs`
+  are another run too, because every step would have had another rate. Without a `Seed`, the run goes on with the one it
   started with.
 - You may ask for more `Epochs`, and it trains the further ones. A run that stopped early stays stopped. Fewer epochs than were
   already trained are an error.
@@ -135,7 +176,7 @@ keep in their `memory`, and the best weights. So:
 - Train only the network you were given. A second network would not be saved, so it is refused.
 - Give each weight one optimizer.
 - A variable that your loop carries from one epoch to the next is not saved, and nothing notices. Compute it from
-  `epoch.Number`, such as `var rate = 0.01f / (1 + epoch.Number)`.
+  `epoch.Number`. A rate that changes is a `Rate`: the optimizer's memory holds where it is.
 
 ### Several columns
 
@@ -297,6 +338,25 @@ var own = ILearner.NeuralNetwork("Left", () => new ChurnNet(), train: (net, tabl
             learn.Run(batch["Features"], batch.Target);
 });
 ```
+
+`Rate`, `ClipTotal` and `BatchParts` of the options belong to the ordinary loop. In yours:
+
+```csharp
+var scored = new ChurnNet();
+var falling = new Adam(Rate.Cosine(0.01f, warmupSteps: 100, steps: 2000), decay: 0.1f);   // you give the number of steps
+var learnInParts = new Step(x =>
+{
+    var loss = Losses.YesNo(x[0] | scored, x[1]);
+    // Added up until x[2] is 1, and then used once. rows makes a short batch count for less.
+    falling.Update(Gradients.Of(loss), clipTotal: 1, apply: x[2], rows: x[1].Shape[0]);
+    return [loss];
+});
+// ... learnInParts.Run(batch["Features"], batch.Target, i % 4 == 3 ? 1f : 0f);
+```
+
+Steps that are not applied are left out here too, `learnInParts.Skipped` counts them, and after 10 updates in a row `Run` throws. Inside
+a fit the progress events come as for the ordinary loop. Added up gradients are part of the optimizer's memory, so a checkpoint
+holds them. The loss of the events is the one that `Gradients.Of` was given.
 
 Your own loop gets everything as it is: amounts are not scaled for it. `epoch.Report` tells followers of the progress the
 loss, and `epoch.KeepBest` remembers the best weights and says when to stop.

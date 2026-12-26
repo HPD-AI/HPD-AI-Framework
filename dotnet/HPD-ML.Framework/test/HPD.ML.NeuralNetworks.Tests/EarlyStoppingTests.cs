@@ -108,7 +108,7 @@ public class EarlyStoppingTests
         var check = Made.Table(
             ("Photo", FieldType.Vector<float>(1, 12, 12), Made.Read<float[]>(Made.Photos(40, 2), "Photo")),
             ("Kind", FieldType.Scalar<int>(), Made.Read<int>(Made.Photos(40, 3), "Kind")));
-        var learner = Fits.Photos(new() { Epochs = 12, EarlyStoppingRounds = 2, Seed = 3, LearningRate = 0.03f });
+        var learner = Fits.Photos(new() { Epochs = 12, EarlyStoppingRounds = 2, Seed = 3, Rate = 0.03f });
         var events = Fits.Follow(learner);
         var kept = (NetworkParameters)learner.Fit(train, validation: check).Parameters;
 
@@ -116,7 +116,7 @@ public class EarlyStoppingTests
         int best = Array.IndexOf(losses, losses.Min());
         Assert.True(best < losses.Length - 1, "This says nothing if the last epoch is the best one.");
 
-        var again = (NetworkParameters)Fits.Photos(new() { Epochs = best + 1, Seed = 3, LearningRate = 0.03f }).Fit(train).Parameters;
+        var again = (NetworkParameters)Fits.Photos(new() { Epochs = best + 1, Seed = 3, Rate = 0.03f }).Fit(train).Parameters;
         Assert.Contains("even.mean", again.Weights.Keys);
         Assert.Equal(again.Weights, kept.Weights);
     }

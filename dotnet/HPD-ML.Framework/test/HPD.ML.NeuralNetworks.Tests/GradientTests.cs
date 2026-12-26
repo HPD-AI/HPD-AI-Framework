@@ -41,6 +41,7 @@ public class GradientTests
         [Op.Sqrt] = new(x => Sqrt(x[0]), Between(0.8f, 1.8f, 2, 3)),
         [Op.Sigmoid] = new(x => Sigmoid(x[0]), Around0(2, 3)),
         [Op.Tanh] = new(x => Tanh(x[0]), Around0(2, 3)),
+        [Op.Cos] = new(x => Cos(x[0]), Around0(2, 3)),
         [Op.Relu] = new(x => Relu(x[0]), Apart(2, 3)),
         [Op.IsPositive] = new(x => x[0] * (x[0] > 0f), Apart(2, 3)),
         [Op.Sum] = new(x => Sum(x[0], 0, 2), Around0(2, 3, 2)),
@@ -72,7 +73,7 @@ public class GradientTests
     [Fact]
     public void EveryOperation_HasACase_ThatUsesIt()
     {
-        Assert.Equal(32, Operations.Length);
+        Assert.Equal(33, Operations.Length);
         Assert.Equal(Operations, Cases.Keys.Order());
         Assert.All(Cases, c =>
         {

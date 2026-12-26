@@ -34,6 +34,9 @@ internal sealed class Recording : IDisposable
     /// <summary>Every value a stored one has had in this step, oldest first.</summary>
     public List<(Stored Owner, Tensor Value)> History { get; } = [];
 
+    /// <summary>Every call of Update in this step.</summary>
+    public List<Updated> Updates { get; } = [];
+
     /// <summary>Whether the step changes any weight.</summary>
     public bool ChangesWeights => Now.Any(n => n.Key is Weight && n.Value != n.Key.Leaf);
 
@@ -98,3 +101,10 @@ internal sealed class Recording : IDisposable
             _shaped.ForEach(s => s.ForgetShape());
     }
 }
+
+/// <summary>What one call of Update did.</summary>
+/// <param name="Written">The weights and what is remembered about them, which only change if the step is applied.</param>
+/// <param name="Given">The sum of the squares of its gradients.</param>
+/// <param name="Used">The same of those that change the weights: of the added up ones, if they were added up.</param>
+/// <param name="Apply">Null to change the weights now, and else 1 when it does and 0 when it only adds up.</param>
+internal sealed record Updated(List<Stored> Written, Tensor Given, Tensor Used, Tensor? Apply, Tensor Loss, Tensor? Rate);

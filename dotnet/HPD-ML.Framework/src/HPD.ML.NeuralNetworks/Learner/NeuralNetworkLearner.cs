@@ -107,7 +107,8 @@ internal sealed class NeuralNetworkLearner : ILearner, IRequiresColumns
                 "unscaled. Continue it without 'train:', or fit without 'from:'.");
 
         var training = new TrainingData(
-            rows, validation, network, _options.EarlyStoppingRounds ?? UsualEarlyStoppingRounds, seed, _progress.OnNext, ct.ThrowIfCancellationRequested);
+            rows, validation, network, _options.EarlyStoppingRounds ?? UsualEarlyStoppingRounds, seed, _progress.OnNext, ct.ThrowIfCancellationRequested,
+            _options.ReportEverySteps);
         CheckpointRun? checkpoints = null;
         var outer = TrainingData.Running;
         try
@@ -141,7 +142,7 @@ internal sealed class NeuralNetworkLearner : ILearner, IRequiresColumns
         foreach (var (name, stored) in network.Numbers())
             if (stored.Data is { } numbers && !numbers.All(float.IsFinite))
                 throw new InvalidOperationException(
-                    $"Training broke down: '{name}' holds numbers that are not finite. Try a lower LearningRate, or Clip the gradients.");
+                    $"Training broke down: '{name}' holds numbers that are not finite. Try a lower Rate, or Clip the gradients.");
 
         var transform = new NetworkTransform(network, signature);
         return new Model(transform, transform.Parameters);
@@ -165,8 +166,11 @@ internal sealed class NeuralNetworkLearner : ILearner, IRequiresColumns
         if (_train is null)
         {
             run.Add(("BatchSize", $"{_options.BatchSize}"));
-            run.Add(("LearningRate", FormattableString.Invariant($"{_options.LearningRate:R}")));
-            run.Add(("the Optimizer", CreateOptimizer().Description));
+            run.Add(("BatchParts", $"{_options.BatchParts}"));
+            run.Add(("ClipTotal", _options.ClipTotal is { } limit ? FormattableString.Invariant($"{limit:R}") : "none"));
+            run.Add(("Rate", $"{_options.Rate}"));
+            // With the number of steps, if the rate falls over them: then more epochs are another run.
+            run.Add(("the Optimizer", CreateOptimizer(rows.Count).Description));
         }
         // The network has the numbers of that model now, and nothing has trained it yet.
         run.Add(("the model given as 'from:'", continued ? Hash(network, signature) : "none"));
@@ -192,7 +196,7 @@ internal sealed class NeuralNetworkLearner : ILearner, IRequiresColumns
         foreach (var (name, shape, data) in training.Result())
             numbers[name].Load(name, shape, data);
         var transform = new NetworkTransform(copy, signature);
-        _progress.OnNext(new ProgressEvent { Epoch = epoch, Checkpoint = new Model(transform, transform.Parameters) });
+        _progress.OnNext(new ProgressEvent { Epoch = epoch, Step = training.Steps, Checkpoint = new Model(transform, transform.Parameters) });
     }
 
     private Signature SignatureOf(IDataHandle data)
@@ -210,17 +214,28 @@ internal sealed class NeuralNetworkLearner : ILearner, IRequiresColumns
     /// <summary>The ordinary loop. It uses nothing that your own loop could not.</summary>
     private void Train(Module network, TrainingData data, Signature signature, int seed, bool continued)
     {
-        var trainer = new Trainer(signature, CreateOptimizer());
+        var trainer = new Trainer(signature, CreateOptimizer(data.Rows), _options.ClipTotal);
+        bool inParts = _options.BatchParts > 1;
         var learn = new Step(
             x =>
             {
-                var loss = network.CallTrainStep(signature.Columns(x), trainer.TargetOf(x[^1]), trainer);
-                return Recording.Current!.ChangesWeights
-                    ? [loss]
-                    : throw new InvalidOperationException(
+                // With parts, the last input says whether this batch is the last of its update.
+                var columns = inParts ? x[..^1] : x;
+                var target = columns[^1];
+                trainer.Part = (inParts ? x[^1] : null, target.Sizes[0]);
+                trainer.Updated = false;
+                var loss = network.CallTrainStep(signature.Columns(columns), trainer.TargetOf(target), trainer);
+                if (!Recording.Current!.ChangesWeights)
+                    throw new InvalidOperationException(
                         $"The TrainStep of {network.GetType().Name} changes no weight. Call trainer.Update(Gradients.Of(loss)) in it.");
+                if (!trainer.Updated && (inParts || _options.ClipTotal is not null))
+                    throw new InvalidOperationException(
+                        $"BatchParts and ClipTotal work through trainer.Update, which the TrainStep of {network.GetType().Name} does " +
+                        "not call. Call it, or leave them out.");
+                return [loss];
             },
             seed: seed);
+        Values addUp = 0f, use = 1f;
         var check = new Step(
             x => [trainer.LossOf(network, network.Forward(signature.Columns(x)), trainer.TargetOf(x[^1]))], training: false, seed: seed);
 
@@ -230,8 +245,19 @@ internal sealed class NeuralNetworkLearner : ILearner, IRequiresColumns
             var (count, sum, rows) = done;
             foreach (var batch in batches)
             {
-                sum += (double)step.Run([.. _features.Select(f => batch[f]), batch.Target])[0] * batch.Rows;
-                rows += batch.Rows;
+                Values[] inputs = [.. _features.Select(f => batch[f]), batch.Target];
+                if (step == learn && inParts)
+                {
+                    bool last = (count + 1) % _options.BatchParts == 0 || count + 1 == BatchesOf(data.Rows);
+                    inputs = [.. inputs, last ? use : addUp];
+                }
+                double loss = step.Run(inputs)[0];
+                // The loss of a batch that was left out says nothing about the network.
+                if (!step.LastNotFinite)
+                {
+                    sum += loss * batch.Rows;
+                    rows += batch.Rows;
+                }
                 if (step == learn)
                 {
                     data.Done = (++count, sum, rows);
@@ -252,10 +278,11 @@ internal sealed class NeuralNetworkLearner : ILearner, IRequiresColumns
             var epoch = data.Begin(number);
             var done = data.Done;
             learn.Resume(data, done.Batches);
-            var (loss, _) = Run(learn, epoch.Batches(_options.BatchSize, reuse: true, skip: done.Batches), done);
-            if (!double.IsFinite(loss))
+            var (loss, counted) = Run(learn, epoch.Batches(_options.BatchSize, reuse: true, skip: done.Batches), done);
+            // With every batch left out there is no loss to judge: after 10 updates like that, the run stops.
+            if (counted > 0 && !double.IsFinite(loss))
                 throw new InvalidOperationException(
-                    $"Training broke down in epoch {number + 1}: the loss is no longer a number. Try a lower LearningRate.");
+                    $"Training broke down in epoch {number + 1}: the loss is no longer a number. Try a lower Rate.");
 
             double? validationLoss = data.HasValidation ? Run(check, data.Validation(_options.BatchSize, reuse: true)).Loss : null;
             epoch.Report(loss, validationLoss);
@@ -264,9 +291,15 @@ internal sealed class NeuralNetworkLearner : ILearner, IRequiresColumns
         }
     }
 
-    private Optimizer CreateOptimizer()
-        => _options.Optimizer is not { } create
-            ? new Adam(_options.LearningRate)
+    private int BatchesOf(int rows) => (int)(((long)rows + _options.BatchSize - 1) / _options.BatchSize);
+
+    private Optimizer CreateOptimizer(int rows)
+    {
+        var optimizer = _options.Optimizer is not { } create
+            ? new Adam(_options.Rate)
             : create() ?? throw new InvalidOperationException(
                 "The Optimizer function in the options gave null. Write () => new MyOptimizer(), or leave it out for Adam.");
+        optimizer.Plan((long)_options.Epochs * ((BatchesOf(rows) + _options.BatchParts - 1) / _options.BatchParts));
+        return optimizer;
+    }
 }
