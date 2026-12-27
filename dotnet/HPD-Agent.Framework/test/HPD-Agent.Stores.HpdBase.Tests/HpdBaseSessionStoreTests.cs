@@ -186,6 +186,18 @@ public sealed class HpdBaseSessionStoreTests
         });
     }
 
+    [Fact]
+    public async Task SessionStore_AReceiptWhoseOutcomeStaysUnknown_SaysThatARetryMayBeADuplicate()
+    {
+        await WithFaultsAsync(async (store, faults) =>
+        {
+            faults.Writes = _ => ValueTask.FromResult(Failed(BaseMutationErrorCodes.BatchIndeterminate, ErrorCategory.Store, OperationStatus.StoreError));
+            Func<Task> record = async () => await store.RecordInputReceiptAsync("s", new InputReceipt("k", ReceivedAt), ReceiptRetention);
+            var error = (await record.Should().ThrowAsync<InvalidOperationException>().WithMessage("*'k'*duplicate*")).Which;
+            error.InnerException.Should().BeOfType<BaseOperationException>();
+        });
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

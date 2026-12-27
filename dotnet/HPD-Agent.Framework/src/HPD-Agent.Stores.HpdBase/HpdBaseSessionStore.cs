@@ -364,7 +364,16 @@ public sealed class HpdBaseSessionStore : ISessionStore, IThreadDeltaStore
             // Nobody else recorded the key, so the write failed for another reason, such as a busy database. Reporting a
             // duplicate would lose the input.
             if (attempt == ReceiptAttempts)
-                failure.RequireValue();
+            {
+                try { failure.RequireValue(); }
+                catch (BaseOperationException error) when (outcomeUnknown)
+                {
+                    throw new InvalidOperationException(
+                        $"It is not known whether input receipt '{receipt.Key}' was stored: {ReceiptAttempts} attempts did not " +
+                        "settle it. The input was not accepted, but sending it again with this key may be reported as a duplicate.",
+                        error);
+                }
+            }
         }
 
         try
