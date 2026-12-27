@@ -37,7 +37,7 @@ internal static class Engines
 #elif HPD_ML_PJRT
         // XLA adds up in its own order, and has its own Exp and its like. It runs on the device of the plugin that
         // HPD_ML_PJRT names: only a plugin for the CPU has been tried.
-        new("pjrt", () => new Pjrt.PjrtEngine(cache: new Pjrt.ProgramCache(null)), () => new CpuEngine(), 1e-5f, PjrtTests.Missing, OwnDistance: 1e-5f, FlushesSubnormals: true),
+        new("pjrt", () => new Pjrt.PjrtEngine(cache: new Pjrt.ProgramCache(null)), () => new CpuEngine(), 1e-5f, PjrtTests.Missing, OwnDistance: 1e-5f, FlushesSubnormals: PjrtTests.OnCpu()),
 #elif HPD_ML_MLX
         // MLX adds up in its own order, and has its own Exp and its like. On a Mac it runs on the graphics processor,
         // elsewhere on the CPU with the library that HPD_ML_MLX names. A graphics processor takes numbers below the

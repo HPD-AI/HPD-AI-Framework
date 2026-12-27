@@ -19,17 +19,28 @@ public class PjrtTests
     /// <summary>Why it cannot run here, or null.</summary>
     public static string? Missing() => Loaded.Value;
 
+    /// <summary>Whether the plugin that is named runs on the CPU.</summary>
+    public static bool OnCpu() => Missing() is null && PjrtLibrary.Load().Platform == "cpu";
+
     /// <summary>
-    /// A difference that the suite is told of: XLA's plugin for the CPU takes a number below the smallest normal one for 0.
-    /// If this fails, the engine no longer does, and the suite can try those numbers again.
+    /// A difference that the suite is told of: XLA's plugin for the CPU takes a number below the smallest normal one for 0,
+    /// and its plugin for NVIDIA GPUs does not. If this fails, that has changed, and so must what the suite tries.
     /// </summary>
     [PjrtFact]
-    public void TheCpuPlugin_FlushesSubnormalNumbers()
+    public void SubnormalNumbers_AreFlushedByTheCpuPluginOnly()
     {
         Tensor x = new(Op.Input, [2]);
         var result = new PjrtEngine().Prepared(new([x], [x * float.PositiveInfinity, x * 1e38f])).Run([[float.Epsilon, 1e-39f]]);
-        Assert.All(result[0], number => Assert.True(float.IsNaN(number)));
-        Assert.Equal([0f, 0f], result[1]);
+        if (OnCpu())
+        {
+            Assert.All(result[0], number => Assert.True(float.IsNaN(number)));
+            Assert.Equal([0f, 0f], result[1]);
+        }
+        else
+        {
+            Assert.All(result[0], number => Assert.True(float.IsPositiveInfinity(number)));
+            Assert.All(result[1], number => Assert.True(number > 0));
+        }
     }
 }
 

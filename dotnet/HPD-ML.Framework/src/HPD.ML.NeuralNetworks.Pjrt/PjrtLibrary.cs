@@ -33,8 +33,15 @@ internal sealed unsafe class PjrtLibrary
     /// <summary>What the plugin calls its platform, such as "cpu" or "cuda".</summary>
     public string Platform { get; }
 
-    // The settings of a compiled program, as a CompileOptionsProto: one replica and one partition.
-    public static ReadOnlySpan<byte> CompileOptions => [0x1A, 0x04, 0x20, 0x01, 0x28, 0x01];
+    // The settings of a compiled program, as a CompileOptionsProto: one replica and one partition, and XLA's
+    // xla_gpu_deterministic_ops set to true. Without it a GPU may give other last bits from one run to the next.
+    public static ReadOnlySpan<byte> CompileOptions => Settings;
+
+    private static readonly byte[] Settings =
+    [
+        0x1A, 0x04, 0x20, 0x01, 0x28, 0x01,
+        0x3A, 0x1F, 0x0A, 0x19, .. "xla_gpu_deterministic_ops"u8, 0x12, 0x02, 0x10, 0x01
+    ];
 
     /// <summary>The plugin at this file, or the one that is found. Fails, naming what is missing, if there is none.</summary>
     public static PjrtLibrary Load(string? file = null)
