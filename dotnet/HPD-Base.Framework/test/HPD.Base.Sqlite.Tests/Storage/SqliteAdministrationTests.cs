@@ -850,6 +850,108 @@ public sealed class SqliteAdministrationTests
     }
 
     [Fact]
+    public async Task RestoreThatFailsBeforeTheOriginalMoves_LeavesTheStoreUsable()
+    {
+        string path = Path.Combine(AdministrationTempDirectory(), $"hpd-base-admin-before-move-{Guid.NewGuid():N}.db");
+        using BaseOpaqueTokenProtector protector = Protector(15, Enumerable.Repeat((byte)0x15, 32).ToArray());
+        var operations = new CallbackAdministrationOperations(
+            "beforeOriginalMovePathValidation", () => throw new IOException("Injected administration failure."));
+        try
+        {
+            await using SqliteRecordStore store = Store(path, protector, administrationOperations: operations);
+            var destination = new MemoryStream();
+            BaseBackupManifest manifest = (await store.CreateBackupAsync(destination, BackupRequest())).Value!;
+
+            OperationResult<BaseRestoreResult> failed = await store.RestoreAsync(new MemoryStream(destination.ToArray()), RestoreRequest(manifest));
+
+            failed.Error!.Code.Should().Be(BaseAdministrationErrorCodes.RestoreFailed);
+            failed.Error.RestoreFailureDisposition.Should().Be(BaseRestoreFailureDisposition.OriginalPreserved);
+            store.RestoreRecoveryPending.Should().BeFalse();
+            await store.GetMutationJournalBoundsAsync();
+            (await store.RestoreAsync(new MemoryStream(destination.ToArray()), RestoreRequest(manifest))).IsSuccess().Should().BeTrue();
+        }
+        finally { Cleanup(path); }
+    }
+
+    [Fact]
+    public async Task RestoreThatCannotPutTheOriginalBack_KeepsItForTheNextStart()
+    {
+        string path = Path.Combine(AdministrationTempDirectory(), $"hpd-base-admin-blocked-recovery-{Guid.NewGuid():N}.db");
+        using BaseOpaqueTokenProtector protector = Protector(16, Enumerable.Repeat((byte)0x16, 32).ToArray());
+        var operations = new CallbackAdministrationOperations("beforeReplacementInstallPathValidation", () =>
+        {
+            File.WriteAllText(path, "in the way"); // the original can't move back here
+            throw new IOException("Injected administration failure.");
+        });
+        try
+        {
+            await using (SqliteRecordStore store = Store(path, protector, administrationOperations: operations))
+            {
+                var destination = new MemoryStream();
+                BaseBackupManifest manifest = (await store.CreateBackupAsync(destination, BackupRequest())).Value!;
+                WriteSentinel(path);
+
+                OperationResult<BaseRestoreResult> failed = await store.RestoreAsync(new MemoryStream(destination.ToArray()), RestoreRequest(manifest));
+
+                failed.Error!.RestoreFailureDisposition.Should().Be(BaseRestoreFailureDisposition.IndeterminateUnavailable);
+            }
+
+            await using SqliteRecordStore restarted = SqliteTestFactory.Create(OptionsFor(path), tokenProtector: protector, initializeSchema: false);
+            restarted.RestoreRecoveryIndeterminate.Should().BeFalse();
+            restarted.RestoreRecoveryPending.Should().BeFalse();
+            ReadSentinel(path).Should().Be("preserved");
+        }
+        finally { Cleanup(path); }
+    }
+
+    [Fact]
+    public async Task StartupPutsBackAnOriginalThatMovedBeforeItsMarkerWasWritten()
+    {
+        string path = Path.Combine(AdministrationTempDirectory(), $"hpd-base-admin-moved-unmarked-{Guid.NewGuid():N}.db");
+        string staging = path + ".restore-staging";
+        string recovery = path + ".recovery-test";
+        using BaseOpaqueTokenProtector protector = Protector(17, Enumerable.Repeat((byte)0x17, 32).ToArray());
+        try
+        {
+            await using (SqliteRecordStore store = Store(path, protector))
+            {
+                BackupCopy(path, staging);
+                WriteSentinel(path);
+                typeof(SqliteRecordStore)
+                    .GetMethod("WriteRestoreMarker", BindingFlags.Instance | BindingFlags.NonPublic)!
+                    .Invoke(store, ["Prepared", staging, recovery, new string('1', 64), new string('2', 64)]);
+            }
+            Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
+            File.Move(path, recovery);
+
+            await using SqliteRecordStore restarted = SqliteTestFactory.Create(OptionsFor(path), tokenProtector: protector, initializeSchema: false);
+
+            restarted.RestoreRecoveryIndeterminate.Should().BeFalse();
+            restarted.RestoreRecoveryPending.Should().BeFalse();
+            ReadSentinel(path).Should().Be("preserved");
+        }
+        finally { Cleanup(path); }
+    }
+
+    private static void WriteSentinel(string path)
+    {
+        using var connection = new Microsoft.Data.Sqlite.SqliteConnection($"Data Source={path};Pooling=False");
+        connection.Open();
+        using var command = connection.CreateCommand();
+        command.CommandText = "INSERT INTO hpd_base_provider_state(key,value) VALUES ('original_sentinel','preserved'); PRAGMA wal_checkpoint(TRUNCATE);";
+        command.ExecuteNonQuery();
+    }
+
+    private static object? ReadSentinel(string path)
+    {
+        using var connection = new Microsoft.Data.Sqlite.SqliteConnection($"Data Source={path};Pooling=False");
+        connection.Open();
+        using var command = connection.CreateCommand();
+        command.CommandText = "SELECT value FROM hpd_base_provider_state WHERE key='original_sentinel';";
+        return command.ExecuteScalar();
+    }
+
+    [Fact]
     public async Task UnrecoverablePostInstallFailureLeavesProviderClosedAndUnhealthy()
     {
         string path = Path.Combine(AdministrationTempDirectory(), $"hpd-base-admin-unrecoverable-{Guid.NewGuid():N}.db");

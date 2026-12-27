@@ -104,8 +104,9 @@ public sealed partial class SqliteRecordStore
             return AdminStoreError<BaseBackupManifest>(BaseSemanticActivationErrorCodes.RecoveryProofInvalid,
                 "Semantic activation recovery authority is invalid.");
         }
-        catch (Exception) when (!cancellationToken.IsCancellationRequested)
+        catch (Exception exception) when (!cancellationToken.IsCancellationRequested)
         {
+            HPDBaseSqliteLog.AdministrationFailed(_logger, exception, "backup");
             return AdminStoreError<BaseBackupManifest>(BaseAdministrationErrorCodes.BackupFailed, "The backup failed before producing a confirmed artifact.");
         }
         finally
@@ -254,6 +255,7 @@ public sealed partial class SqliteRecordStore
         string? staging = RandomSiblingPath("restore");
         string activePath = pathGuard.DatabasePath;
         string recovery = activePath + ".recovery." + Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(16));
+        bool markerWritten = false;
         bool originalMoved = false;
         bool replacementInstalled = false;
         bool retainRecovery = false;
@@ -430,13 +432,14 @@ public sealed partial class SqliteRecordStore
             pathGuard.ValidateSibling(stagingPath, mustExist: true);
             pathGuard.ValidateSibling(recovery, mustExist: false);
             pathGuard.ValidateSibling(RestoreMarkerPath(), mustExist: false);
+            markerWritten = true;
             WriteRestoreMarker("Prepared", stagingPath, recovery, ActiveIdentity, manifest.StoreIdentityDigest);
             await _administrationOperations.BeforePhaseAsync("beforeOriginalMovePathValidation", cancellationToken).ConfigureAwait(false);
             pathGuard.RevalidateActive();
             File.Move(activePath, recovery);
+            originalMoved = true;
             MoveIfPresent(activePath + "-wal", recovery + "-wal");
             MoveIfPresent(activePath + "-shm", recovery + "-shm");
-            originalMoved = true;
             pathGuard.ValidateSibling(recovery, mustExist: true, expectedDatabaseIdentity: true);
             pathGuard.ValidateSibling(stagingPath, mustExist: true);
             WriteRestoreMarker("OriginalRenamed", staging, recovery, ActiveIdentity, manifest.StoreIdentityDigest);
@@ -503,7 +506,7 @@ public sealed partial class SqliteRecordStore
         }
         catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
         {
-            bool recovered = await RecoverOriginalAsync(activePath, recovery, originalMoved, replacementInstalled).ConfigureAwait(false);
+            bool recovered = await RecoverOriginalAsync(activePath, recovery, markerWritten, originalMoved, replacementInstalled).ConfigureAwait(false);
             return RestoreStoreError(
                 recovered ? BaseAdministrationErrorCodes.RestoreTimeout : BaseAdministrationErrorCodes.RestoreIndeterminate,
                 recovered ? "Restore exceeded its bounded lifetime." : "The restored store state is indeterminate and unavailable.",
@@ -513,7 +516,7 @@ public sealed partial class SqliteRecordStore
         }
         catch (OperationCanceledException)
         {
-            _ = await RecoverOriginalAsync(activePath, recovery, originalMoved, replacementInstalled).ConfigureAwait(false);
+            _ = await RecoverOriginalAsync(activePath, recovery, markerWritten, originalMoved, replacementInstalled).ConfigureAwait(false);
             throw;
         }
         catch (BackupKeyUnavailableException)
@@ -526,7 +529,7 @@ public sealed partial class SqliteRecordStore
         }
         catch (BackupManifestMismatchException)
         {
-            bool recovered = await RecoverOriginalAsync(activePath, recovery, originalMoved, replacementInstalled).ConfigureAwait(false);
+            bool recovered = await RecoverOriginalAsync(activePath, recovery, markerWritten, originalMoved, replacementInstalled).ConfigureAwait(false);
             return !originalMoved || recovered
                 ? RestoreConflict(
                     BaseAdministrationErrorCodes.RestoreIdentityMismatch,
@@ -541,7 +544,7 @@ public sealed partial class SqliteRecordStore
             _options.SemanticActivationOwnerGeneration > 0
             && exception.Message == BaseSemanticActivationErrorCodes.MaintenanceIndeterminate)
         {
-            _ = await RecoverOriginalAsync(activePath, recovery, originalMoved, replacementInstalled).ConfigureAwait(false);
+            _ = await RecoverOriginalAsync(activePath, recovery, markerWritten, originalMoved, replacementInstalled).ConfigureAwait(false);
             return RestoreStoreError(BaseSemanticActivationErrorCodes.MaintenanceIndeterminate,
                 "Semantic activation restore publication was interrupted.",
                 originalMoved ? BaseRestoreFailureDisposition.IndeterminateUnavailable : BaseRestoreFailureDisposition.OriginalPreserved);
@@ -551,16 +554,17 @@ public sealed partial class SqliteRecordStore
             && exception.Message is BaseSemanticActivationErrorCodes.Corrupt
                 or BaseSemanticActivationErrorCodes.RecoveryProofInvalid)
         {
-            bool recovered = await RecoverOriginalAsync(activePath, recovery, originalMoved, replacementInstalled).ConfigureAwait(false);
+            bool recovered = await RecoverOriginalAsync(activePath, recovery, markerWritten, originalMoved, replacementInstalled).ConfigureAwait(false);
             return RestoreStoreError(BaseSemanticActivationErrorCodes.RecoveryProofInvalid,
                 "Semantic activation recovery authority is invalid.",
                 !originalMoved ? BaseRestoreFailureDisposition.OriginalPreserved
                     : recovered ? BaseRestoreFailureDisposition.RecoveryRestoredOriginal
                     : BaseRestoreFailureDisposition.IndeterminateUnavailable);
         }
-        catch (Exception) when (!cancellationToken.IsCancellationRequested)
+        catch (Exception exception) when (!cancellationToken.IsCancellationRequested)
         {
-            bool recovered = await RecoverOriginalAsync(activePath, recovery, originalMoved, replacementInstalled).ConfigureAwait(false);
+            HPDBaseSqliteLog.AdministrationFailed(_logger, exception, "restore");
+            bool recovered = await RecoverOriginalAsync(activePath, recovery, markerWritten, originalMoved, replacementInstalled).ConfigureAwait(false);
             return RestoreStoreError(
                 recovered || !originalMoved ? BaseAdministrationErrorCodes.RestoreFailed : BaseAdministrationErrorCodes.RestoreIndeterminate,
                 recovered || !originalMoved ? "Restore failed and the original store was preserved." : "The restored store state is indeterminate and unavailable.",
@@ -572,7 +576,6 @@ public sealed partial class SqliteRecordStore
         {
             Volatile.Write(ref _restoreInstallationActive, 0);
             if (staging is not null) DeleteStaging(staging);
-            if (!retainRecovery && !replacementInstalled) DeleteRecoverySet(recovery);
             if (administrationSlot) _administrationExecutionSlots.Release();
         }
     }
@@ -1053,11 +1056,16 @@ public sealed partial class SqliteRecordStore
         finally { _keepAliveGate.Release(); }
     }
 
-    private async ValueTask<bool> RecoverOriginalAsync(string activePath, string recovery, bool originalMoved, bool replacementInstalled)
+    private async ValueTask<bool> RecoverOriginalAsync(string activePath, string recovery, bool markerWritten, bool originalMoved, bool replacementInstalled)
     {
-        if (!originalMoved) return true;
         try
         {
+            if (!originalMoved)
+            {
+                // The marker closes the store; nothing moved, so there is nothing to recover from it.
+                if (markerWritten) DeleteRequiredFile(RestoreMarkerPath());
+                return true;
+            }
             if (!File.Exists(recovery))
                 return false;
             await CloseKeepAliveForMaintenanceAsync().ConfigureAwait(false);
@@ -1199,9 +1207,10 @@ public sealed partial class SqliteRecordStore
         pathGuard.RevalidateDirectory();
         switch (marker.State)
         {
-            case "Prepared":
+            case "Prepared" when File.Exists(active) || !File.Exists(recovery):
                 DeleteRequiredFile(staging);
                 break;
+            case "Prepared": // stopped after the original moved, before that was recorded
             case "OriginalRenamed":
             case "ReplacementInstalled":
                 if (!File.Exists(recovery)) throw new InvalidOperationException("SQLite restore recovery image is unavailable.");
@@ -1245,13 +1254,6 @@ public sealed partial class SqliteRecordStore
     private static void CopyIfPresent(string source, string destination)
     {
         if (File.Exists(source)) File.Copy(source, destination, overwrite: false);
-    }
-
-    private static void DeleteRecoverySet(string recovery)
-    {
-        DeleteStaging(recovery);
-        DeleteStaging(recovery + "-wal");
-        DeleteStaging(recovery + "-shm");
     }
 
     private void DeleteRecoverySetStrict(string recovery)

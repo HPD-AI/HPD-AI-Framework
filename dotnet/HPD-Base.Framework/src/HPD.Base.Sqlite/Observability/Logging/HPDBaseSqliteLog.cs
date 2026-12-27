@@ -95,6 +95,17 @@ internal static partial class HPDBaseSqliteLog
         ILogger logger,
         string operationKind);
 
+    /// <summary>Reports why a backup or restore failed; the caller's result doesn't say.</summary>
+    [LoggerMessage(
+        EventId = 3010,
+        Level = LogLevel.Error,
+        EventName = "AdministrationFailed",
+        Message = "SQLite administration failed for {OperationKind}.")]
+    public static partial void AdministrationFailed(
+        ILogger logger,
+        Exception exception,
+        string operationKind);
+
     /// <summary>Executes the operation kind operation.</summary>
     public static string OperationKind(BaseOperationKind operation) => operation switch
     {
