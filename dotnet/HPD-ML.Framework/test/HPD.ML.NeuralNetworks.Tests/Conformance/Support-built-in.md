@@ -9,6 +9,7 @@ The first of them that accepts an operation is taken.
 | Kernel | Operations | Element types |
 |---|---|---|
 | ternary bytes | ByteMatMul | Float32, Ternary |
+| 8-bit | MatMul, MatMulTransposed | Float32 |
 | float panels | MatMul, Conv, ConvInput | Float32 |
 | float filter gradient | ConvWeight | Float32 |
 | pooling | MaxPool, MaxPoolBack | Float32 |

@@ -39,7 +39,7 @@ public class RecordedTests
             table.Append("\n## Its kernels\n\nThe first of them that accepts an operation is taken.\n\n");
             table.Append("| Kernel | Operations | Element types |\n|---|---|---|\n");
             var steps = Engines.Operations.SelectMany(Cases.Every).SelectMany(c => c.WithGradients.Steps).Where(s => s.Inputs.Length > 0)
-                .Concat(TernaryTests.Steps).ToArray();
+                .Concat(TernaryTests.Steps).Concat(Int8Tests.Steps).ToArray();
             foreach (var kernel in Kernels.All)
             {
                 var takes = steps.Where(s => kernel.Accepts(s, Processor.Here)).ToArray();
@@ -98,6 +98,17 @@ public class RecordedTests
             foreach (var output in outputs)
                 hash.AppendData(MemoryMarshal.AsBytes(output.AsSpan()));
             now.Append($"{op} | {made.Name} | {Convert.ToHexString(hash.GetHashAndReset())[..16]}\n");
+        }
+        foreach (var (op, name, graph, numbers) in Int8Tests.Recorded)
+        {
+            var program = engine.Prepared(graph);
+            var held = program.Hold();
+            var weight = new CpuHeld(numbers[1].Length);
+            weight.Write(StoredWeight.Of(numbers[1]));
+            held[0] = weight;
+            using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+            hash.AppendData(MemoryMarshal.AsBytes(program.Run([numbers[0]], held)[0].AsSpan()));
+            now.Append($"{op} | {name} | {Convert.ToHexString(hash.GetHashAndReset())[..16]}\n");
         }
         SameAs("Bits.txt", now.ToString());
 

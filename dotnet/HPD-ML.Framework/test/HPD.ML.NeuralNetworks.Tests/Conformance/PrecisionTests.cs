@@ -17,7 +17,7 @@ public class PrecisionTests
         Tensor a = new(Op.Input, [3, 40, 65]), b = new(Op.Input, [3, 65, 17]);
         Tensor product;
         Tensor[] gradients;
-        using (var recording = new Recording(training: true) { Half = true })
+        using (var recording = new Recording(training: true) { Precision = Precision.Float16 })
         {
             product = MatMul(a, b);
             var loss = Sum(product * product);
@@ -47,6 +47,40 @@ public class PrecisionTests
                 Assert.True(
                     MathF.Abs(expected[o][i] - actual[o][i]) <= 2e-3f * largest,
                     $"output {o}, number {i} is {actual[o][i]:R}, but should be {expected[o][i]:R}.");
+        }
+    }
+
+    // With a weight on the right, which the built-in engine rounds to 8 bits. An engine that cannot computes in 32.
+    [Theory]
+    [EveryEngine]
+    [MissingEngine]
+    public void ProductsIn8Bits_AreNearThoseIn32(string engine)
+    {
+        Tensor a = new(Op.Input, [70, 65]), weight = new(Op.Weight, [65, 33]), table = new(Op.Weight, [90, 65]);
+        Tensor[] Record(Precision precision)
+        {
+            using var recording = new Recording(training: false) { Precision = precision };
+            Tensor[] products = [MatMul(a, weight), MatMulTransposed(a, table)];
+            recording.Complete();
+            return products;
+        }
+
+        var random = new Random(4);
+        float[] Numbers(int length) => [.. Enumerable.Range(0, length).Select(_ => random.NextSingle() * 2 - 1)];
+        float[] x = Numbers(a.Length);
+        var frozen = Weights.None;
+        frozen.Add(weight, Numbers(weight.Length));
+        frozen.Add(table, Numbers(table.Length));
+
+        float[][] Run(IEngine on, Precision precision)
+            => on.Compile(new Graph([a], Record(precision), [weight, table])).Prepare(frozen).Run([x]);
+
+        var expected = Run(new CpuEngine(), Precision.Float32);
+        var actual = Run(Engines.Named(engine).Make(), Precision.Int8);
+        for (int o = 0; o < expected.Length; o++)
+        {
+            float largest = expected[o].Max(MathF.Abs);
+            Assert.All(expected[o].Zip(actual[o]), p => Assert.Equal(p.First, p.Second, 0.02f * largest));
         }
     }
 }

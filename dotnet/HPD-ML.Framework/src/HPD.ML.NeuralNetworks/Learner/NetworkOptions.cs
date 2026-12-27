@@ -34,8 +34,17 @@ public sealed record NetworkOptions
     /// In how many bits an engine may compute matrix products while training. With <see cref="NeuralNetworks.Precision.Float16"/>,
     /// an engine that has hardware for it, such as one for NVIDIA cards, computes them in 16 bits, which is faster for large
     /// layers and less exact. Weights and sums stay in 32 bits. The processor engine computes in 32 bits either way.
+    /// <see cref="NeuralNetworks.Precision.Int8"/> is for predicting, and refused here.
     /// </summary>
-    public Precision Precision { get; init; } = Precision.Float32;
+    public Precision Precision
+    {
+        get => _precision;
+        init => _precision = value != Precision.Int8
+            ? value
+            : throw new ArgumentException("Precision.Int8 is for predicting only. Train in Float32 or Float16.", nameof(Precision));
+    }
+
+    private readonly Precision _precision = Precision.Float32;
 
     /// <summary>
     /// After how many updates the progress tells the loss, the size of the gradient, the rate and the rows a second.

@@ -390,7 +390,7 @@ internal sealed class StableHlo
                 int n = sizes.Length;
                 string batch = n > 2 ? $"batching_dims = [{List(Enumerable.Range(0, n - 2))}]x[{List(Enumerable.Range(0, n - 2))}], " : "";
                 string contracting = $"{batch}contracting_dims = [{n - 1}]x[{n - 2}]";
-                if (t.Args.Length > 0)
+                if (t.Args is [(int)Precision.Float16])
                     return InHalf(In(0), Of(0), In(1), Of(1), sizes, contracting);
                 return Let(
                     $"stablehlo.dot_general {In(0)}, {In(1)}, {contracting} : " +
@@ -493,7 +493,7 @@ internal sealed class StableHlo
             case Op.Attend:
                 return Attend(t, scope);
             case Op.MatMulTransposed:
-                return AsParts(t, scope, given => Tensor.MatMul(given[0], Tensor.Transpose(given[1])), half: t.Args.Length > 0);
+                return AsParts(t, scope, given => Tensor.MatMul(given[0], Tensor.Transpose(given[1])), t.Args is [(int)Precision.Float16]);
             case Op.ByteMatMul:
                 return ByteMatMul(t, scope);
             case Op.While:
@@ -548,14 +548,14 @@ internal sealed class StableHlo
     /// </summary>
     private string Attend(Tensor t, Scope scope)
         => AsParts(t, scope, given => Tensor.MatMul(
-            Tensor.Shares(given[0], given[1], t.Args[0] == 1, given.Length > 3 ? given[3] : null), given[2]), half: t.Args[1] == 1);
+            Tensor.Shares(given[0], given[1], t.Args[0] == 1, given.Length > 3 ? given[3] : null), given[2]), half: t.Args[1] == (int)Precision.Float16);
 
     // An operation that is written as other operations.
     private string AsParts(Tensor t, Scope scope, Func<Tensor[], Tensor> parts, bool half)
     {
         Tensor[] given = [.. t.Inputs.Select(x => new Tensor(Op.Input, x.Sizes))];
         Tensor whole;
-        using (var recording = new Recording(training: false) { Half = half })
+        using (var recording = new Recording(training: false) { Precision = half ? Precision.Float16 : Precision.Float32 })
         {
             whole = parts(given);
             recording.Complete();

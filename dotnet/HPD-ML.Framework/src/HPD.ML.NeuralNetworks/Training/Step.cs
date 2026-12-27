@@ -20,7 +20,7 @@ using System.Globalization;
 /// For the random numbers, and for weights that have no numbers yet. It is 0 unless you give another, so two equal networks
 /// start with equal weights. To train several and combine them, give each its own seed.
 /// </param>
-/// <param name="precision">In how many bits an engine may compute matrix products.</param>
+/// <param name="precision">In how many bits an engine may compute matrix products. <see cref="Precision.Int8"/> is for predicting only.</param>
 public sealed class Step(Func<Tensor[], Tensor[]> body, bool training = true, int seed = 0, Precision precision = Precision.Float32)
 {
     // Two threads may be the first to use a network, and only one may decide the shapes and the first weights.
@@ -33,6 +33,11 @@ public sealed class Step(Func<Tensor[], Tensor[]> body, bool training = true, in
     private long _runs;
     private int _running;
     private int _skippedInARow;
+    private readonly Precision _precision = training && precision == Precision.Int8
+        ? throw new ArgumentException(
+            "Precision.Int8 is for predicting only. To predict, pass training: false. To train, use Float32 or Float16.",
+            nameof(precision))
+        : precision;
 
     /// <summary>How many times an update of this step was not applied, because a gradient was not finite.</summary>
     public int Skipped { get; private set; }
@@ -205,7 +210,7 @@ public sealed class Step(Func<Tensor[], Tensor[]> body, bool training = true, in
 
     private Recorded Record(Values[] inputs)
     {
-        using var recording = new Recording(training) { Half = precision == Precision.Float16 };
+        using var recording = new Recording(training) { Precision = _precision };
         Tensor[] x = [.. inputs.Select(v => new Tensor(Op.Input, [.. v.Shape]))];
         List<Tensor> outputs = [.. Body(x), .. recording.Prints.Select(p => p.Value)];
         int shown = outputs.Count;

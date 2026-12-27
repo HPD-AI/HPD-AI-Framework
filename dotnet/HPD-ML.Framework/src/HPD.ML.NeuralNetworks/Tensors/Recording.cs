@@ -23,8 +23,8 @@ internal sealed class Recording : IDisposable
 
     public bool Training { get; }
 
-    /// <summary>Whether matrix products may be computed in 16 bits.</summary>
-    public bool Half { get; init; }
+    /// <summary>In how many bits matrix products may be computed.</summary>
+    public Precision Precision { get; init; }
     public List<(Tensor Numbers, bool Normal)> Randoms { get; } = [];
 
     /// <summary>The longest text that the layers which count or remember positions can be fed bit by bit.</summary>

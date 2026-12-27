@@ -50,7 +50,7 @@ internal sealed class CpuEngine(IKernel[]? kernels = null) : IEngine
         private readonly ReadOnlyMemory<byte>[] _prepared; // the weight that a step reads in its kernel's layout
         private readonly (int Scratch, int Tiles, byte Reads)[] _sizes; // what its kernel said, in numbers, and which inputs it reads
         private readonly LoopProgram?[] _loops;
-        private readonly (int Step, int Weight)[] _keeps; // products with a held weight that this program leaves as it is
+        private readonly (int Step, int Weight, bool AtOnce)[] _keeps; // products with a held weight that this program leaves as it is
         private readonly long[] _scratch;    // where in the block a step has room to work in
         private readonly int _size;          // how large the block is
         private readonly Held _noHeld = new(0);
@@ -73,6 +73,10 @@ internal sealed class CpuEngine(IKernel[]? kernels = null) : IEngine
             _sizes = new (int, int, byte)[steps.Length];
             var preparedInput = new int[steps.Length];
             var takes = new (string Kernel, bool Has)[steps.Length];
+
+            // Such a weight is often the same from run to run, as when predicting, and is then worth laying out.
+            var keepable = _held.Where(h => h.Step >= 0 && graph.Updates.All(u => u.Weight != h.Weight)).ToDictionary(h => h.Step, h => h.Weight);
+            var keeps = new List<(int Step, int Weight, bool AtOnce)>();
 
             var work = new List<int>();
             for (int i = 0; i < steps.Length; i++)
@@ -100,9 +104,17 @@ internal sealed class CpuEngine(IKernel[]? kernels = null) : IEngine
                     var kernel = NeuralNetworks.Kernels.For(steps[i], among);
                     // A weight that will not change is laid out for the kernel once.
                     int ready = changes ? kernel.Prepares(steps[i]) : -1;
+                    int weight = -1; // the held one that it may keep a layout of
                     if (ready >= 0 && !constant.Contains(steps[i].Inputs[ready]))
+                    {
+                        if (!keepable.TryGetValue(_inputs[i][ready], out weight))
+                            weight = -1;
                         ready = -1;
-                    var plan = _plans[i] = kernel.Plan(steps[i], Cores.Count * 2, ready >= 0);
+                    }
+                    bool atOnce = weight >= 0 && kernel.LaysOutAtOnce;
+                    var plan = _plans[i] = kernel.Plan(steps[i], Cores.Count * 2, ready >= 0 || atOnce);
+                    if (weight >= 0 && plan.Layout is not null)
+                        keeps.Add((i, weight, atOnce));
                     if (ready >= 0)
                         (preparedInput[i], _prepared[i]) = (ready, frozen.Prepared(steps[i].Inputs[ready], kernel, plan));
                     byte reads = 0;
@@ -119,14 +131,9 @@ internal sealed class CpuEngine(IKernel[]? kernels = null) : IEngine
                     _fixed[i] = Fixed(i);
             }
             _work = [.. Chain.Find(work, steps, _inputs, among)];
-            // Such a weight is often the same from run to run, as when predicting, and is then worth laying out.
-            var keepable = _held.Where(h => h.Step >= 0 && graph.Updates.All(u => u.Weight != h.Weight)).ToDictionary(h => h.Step, h => h.Weight);
-            _keeps =
-            [
-                .. _work.Where(w => w.Chain is null).Select(w => w.Steps[0])
-                    .Where(i => _plans[i] is PanelPlan { CanKeepLayout: true } && preparedInput[i] < 0 && keepable.ContainsKey(_inputs[i][1]))
-                    .Select(i => (i, keepable[_inputs[i][1]]))
-            ];
+            // A step of a chain has a plan of its own.
+            var alone = _work.Where(w => w.Chain is null).Select(w => w.Steps[0]).ToHashSet();
+            _keeps = [.. keeps.Where(k => alone.Contains(k.Step))];
             Kernels = [.. _work.SelectMany(w => w.Chain?.Taken ?? w.Steps.Where(i => takes[i].Has).Select(i => (steps[i], takes[i].Kernel)))
                 .Concat(_loops.OfType<LoopProgram>().SelectMany(l => l.Kernels))];
 
@@ -301,8 +308,8 @@ internal sealed class CpuEngine(IKernel[]? kernels = null) : IEngine
                     {
                         prepared = ArrayPool<ReadOnlyMemory<byte>>.Shared.Rent(_prepared.Length);
                         _prepared.CopyTo(prepared, 0);
-                        foreach (var (step, weight) in _keeps)
-                            prepared[step] = ((CpuHeld)held[weight]!).Laid(_plans[step]!);
+                        foreach (var (step, weight, atOnce) in _keeps)
+                            prepared[step] = ((CpuHeld)held[weight]!).Laid(_plans[step]!, atOnce);
                     }
                     Work(values, block, 0, prepared);
                     for (int i = 0; i < outputs.Length; i++)

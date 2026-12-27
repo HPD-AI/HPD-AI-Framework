@@ -497,6 +497,21 @@ Without a temperature it takes the likeliest word every time. `GenerationOptions
 forced words and several answers to one prompt, and `generator.Filters` takes an `ITokenFilter` of your own. It stops
 where what the network remembers is full.
 
+## Predicting in 8 bits
+
+One setting makes a `Generator` or a predicting `Step` compute in 8 bits:
+
+```csharp
+var small = new Gpt2(words: 100, positions: 64, width: 32, layers: 2, heads: 4);
+var quick = new Generator(small, new() { MaxNewTokens = 200 }, Precision.Int8);
+var quickly = new Step(x => [small.Forward(x[0])], training: false, precision: Precision.Int8);
+```
+
+The processor engine then rounds every weight that is the right side of a matrix product once, and what it is multiplied
+with in every run. It is faster, and the scores differ a little, so the likeliest word is sometimes another one. The same
+bits come out on every processor. The network keeps its weights in 32 bits, so the rounded ones take about a quarter as
+much memory on top. The other engines compute in 32 bits, and training refuses it.
+
 ## A published network
 
 GPT-2 can be run with the weights OpenAI and others published. Put its `config.json` and `model.safetensors` in a folder:

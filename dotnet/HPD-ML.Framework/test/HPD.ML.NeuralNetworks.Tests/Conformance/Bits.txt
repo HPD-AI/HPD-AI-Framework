@@ -724,3 +724,21 @@ CumSum | CumSum over two groups, 3 rows | D362BD1B7C7EAB24
 CumSum | CumSum of rows, 3 rows | A6D2907A715304C2
 CumSum | CumSum of rows, 13 rows | A4FA611FDECE1CC0
 CumSum | CumSum of rows, 257 rows | DBF0F40E60326A04
+MatMul in 8 bits | [1, 1] and [1, 1] | 1BC8AF8F3E2B3E02
+MatMulTransposed in 8 bits | [1, 1] and [1, 1] | 1BC8AF8F3E2B3E02
+MatMul in 8 bits | [1, 31] and [31, 5] | 2F0FF2518CCBAE35
+MatMulTransposed in 8 bits | [1, 31] and [5, 31] | FDEEABEB60E06E43
+MatMul in 8 bits | [1, 33] and [33, 16] | B579E46F2C45CB28
+MatMulTransposed in 8 bits | [1, 33] and [16, 33] | C6112C8EFEC600CE
+MatMul in 8 bits | [4, 64] and [64, 17] | B07A5B969491DB80
+MatMulTransposed in 8 bits | [4, 64] and [17, 64] | 4DAB7B0A8ED21433
+MatMul in 8 bits | [5, 70] and [70, 70] | D5D541258B5FC9D6
+MatMulTransposed in 8 bits | [5, 70] and [70, 70] | 3F8F2C106982AD8C
+MatMul in 8 bits | [9, 100] and [100, 33] | 5B8D0C3D0A725DC8
+MatMulTransposed in 8 bits | [9, 100] and [33, 100] | E7AC4EF349928FF1
+MatMul in 8 bits | [3, 65] and [65, 129] | 4AE46CDC731B353C
+MatMulTransposed in 8 bits | [3, 65] and [129, 65] | 6CF4133B5D4226A0
+MatMul in 8 bits | [1, 768] and [768, 1001] | BA54937F3771D28B
+MatMulTransposed in 8 bits | [1, 768] and [1001, 768] | 5B29FBC988E5118B
+MatMul in 8 bits | [61, 129] and [129, 40] | D25219665694C301
+MatMulTransposed in 8 bits | [61, 129] and [40, 129] | 4591E44F123345E4

@@ -200,7 +200,7 @@ public sealed partial class Tensor
         int[] lead = Common(a, b, a.Sizes[..^2], b.Sizes[..^2]);
         return new(Op.MatMul, [.. lead, a.Sizes[^2], b.Sizes[^1]],
             [Expand(a, [.. lead, .. a.Sizes[^2..]]), Expand(b, [.. lead, .. b.Sizes[^2..]])],
-            Recording.Current?.Half == true ? [1] : null);
+            PrecisionArgs());
     }
 
     /// <summary>

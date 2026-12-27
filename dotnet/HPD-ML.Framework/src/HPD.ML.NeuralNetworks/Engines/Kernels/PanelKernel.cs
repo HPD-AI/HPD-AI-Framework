@@ -47,8 +47,7 @@ internal sealed class PanelPlan : IKernelPlan
     // then read in the order they lie in.
     public static bool GainsFromLayout(Tensor matMul) => matMul.Sizes[^1] >= Panels.Width && matMul.Inputs[0].Sizes[^1] <= 100_000;
 
-    /// <summary>Whether a layout made for one call of it may be kept for the next.</summary>
-    public bool CanKeepLayout => _op == Op.MatMul && _matrices >= 1 && _columns >= Panels.Width && _inner <= 100_000;
+    public object? Layout { get; }
 
     // Of a convolution. The result here is that of Conv, also in the operations that go backwards.
     private readonly int _images, _channels, _height, _width, _filters, _filterHeight, _filterWidth, _resultHeight, _resultWidth, _stride, _padding;
@@ -95,7 +94,10 @@ internal sealed class PanelPlan : IKernelPlan
             Op.Conv => (0, (long)_inner * Panels.Width),
             _ => ((long)_groups * _rows * _inner, (long)_inner * Panels.Width)
         };
-        Sizes = new(_op == Op.MatMul && (!_isSmall || CanKeepLayout) ? Laid * sizeof(float) : 0, (shared + own * _parts) * sizeof(float), _parts);
+        // Whether a layout made for one call of it may be kept for the next.
+        bool keeps = _op == Op.MatMul && _matrices >= 1 && _columns >= Panels.Width && _inner <= 100_000;
+        Layout = keeps ? (_matrices, _inner, _columns) : null;
+        Sizes = new(_op == Op.MatMul && (!_isSmall || keeps) ? Laid * sizeof(float) : 0, (shared + own * _parts) * sizeof(float), _parts);
         (_shared, _own) = ((int)shared, (int)own);
     }
 

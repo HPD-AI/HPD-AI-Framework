@@ -193,7 +193,7 @@ public sealed partial class Tensor
         lead = Common(query, value, lead, value.Sizes[..^2]);
         Tensor[] inputs = [Expand(query, [.. lead, queries, width]), Expand(key, [.. lead, keys, width]), Expand(value, [.. lead, keys, size])];
         return new(Op.Attend, [.. lead, queries, size], before is null ? inputs : [.. inputs, before],
-            [causal ? 1 : 0, Recording.Current?.Half == true ? 1 : 0]);
+            [causal ? 1 : 0, (int)(Recording.Current?.Precision ?? Precision.Float32)]);
     }
 
     // With more lines on the left than this, turning the table over once costs less than it saves.
@@ -208,10 +208,16 @@ public sealed partial class Tensor
     {
         if (a.Sizes.Length < 2 || table.Sizes.Length != 2 || a.Sizes[^1] != table.Sizes[1])
             throw new ArgumentException($"It takes lines and a matrix of lines of the same width, not {a} and {table}.");
-        return a.Length / a.Sizes[^1] > FewLines
+        // In 8 bits, a table that is a weight is laid out as it is needed, so it is never turned over.
+        bool turn = a.Length / a.Sizes[^1] > FewLines && !(Recording.Current?.Precision == Precision.Int8 && table.Op == Op.Weight);
+        return turn
             ? MatMul(a, Transpose(table))
-            : new(Op.MatMulTransposed, [.. a.Sizes[..^1], table.Sizes[0]], [a, table], Recording.Current?.Half == true ? [1] : []);
+            : new(Op.MatMulTransposed, [.. a.Sizes[..^1], table.Sizes[0]], [a, table], PrecisionArgs());
     }
+
+    /// <summary>What a matrix product notes about the precision it may be computed in: nothing for 32 bits.</summary>
+    private static int[] PrecisionArgs()
+        => Recording.Current is { Precision: not Precision.Float32 and var precision } ? [(int)precision] : [];
 
     /// <summary>The share that each query gives each key, from the scores, as <see cref="Attend"/> does it.</summary>
     internal static Tensor Shares(Tensor query, Tensor key, bool causal, Tensor? before = null)

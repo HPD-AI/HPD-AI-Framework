@@ -8,8 +8,8 @@ internal sealed class CpuHeld(int length) : IHeldValue
 {
     private float[]? _now, _spare, _kept;
     private StoredWeight? _read; // of _now
-    private long _version, _seen = -1, _laidAt = -1; // of the numbers, when they were last asked for, and when laid out
-    private ReadOnlyMemory<byte> _laid;
+    private long _version, _seen = -1; // of the numbers, and when a layout of them was last asked for
+    private readonly List<(object Layout, ReadOnlyMemory<byte> Bytes)> _laid = []; // of the numbers as they are
 
     public ElementType Type => ElementType.Float32;
     public int Length => length;
@@ -70,28 +70,31 @@ internal sealed class CpuHeld(int length) : IHeldValue
     {
         _read = null;
         _version++;
-        _laid = default; // it may be large, so it goes at once
+        lock (this)
+            _laid.Clear(); // they may be large, so they go at once
     }
 
     /// <summary>
-    /// What a kernel makes of these numbers, kept while they stay as they are: empty the first time they are asked for,
-    /// because they may change every time, and laid out from the second time on.
+    /// What a kernel makes of these numbers, kept while they stay as they are. Unless it is wanted at once, it is empty
+    /// the first time, because they may change every time, and laid out from the second time on.
     /// </summary>
-    public ReadOnlyMemory<byte> Laid(IKernelPlan plan)
+    public ReadOnlyMemory<byte> Laid(IKernelPlan plan, bool atOnce)
     {
+        var layout = plan.Layout!;
         lock (this)
         {
-            if (_laidAt == _version && _laid.Length == plan.Sizes.Prepared)
-                return _laid;
-            if (_seen != _version)
+            foreach (var (known, bytes) in _laid)
+                if (known.Equals(layout))
+                    return bytes;
+            if (!atOnce && _seen != _version)
             {
                 _seen = _version;
                 return default;
             }
             var memory = Weights.Aligned(checked((int)plan.Sizes.Prepared));
             plan.Prepare(StoredWeight.Of(Now), memory.Span);
-            (_laid, _laidAt) = (memory, _version);
-            return _laid;
+            _laid.Add((layout, memory));
+            return memory;
         }
     }
 }

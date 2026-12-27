@@ -364,13 +364,13 @@ internal sealed unsafe class MlxOps(MlxLibrary library) : IDisposable
                 return Padded(a, low, [.. sizes.Select((s, d) => s - Of(0)[d] - low[d])]);
             }
             case Op.MatMul:
-                return t.Args.Length == 0 ? Two(&mlx_matmul, a, inputs[1]) : InHalf(a, inputs[1]);
+                return t.Args is [(int)Precision.Float16] ? InHalf(a, inputs[1]) : Two(&mlx_matmul, a, inputs[1]);
             case Op.MatMulTransposed:
             {
                 // Turning over costs nothing here: it is another way to read the same numbers.
                 var turned = mlx_array_new();
                 Made(turned, mlx_transpose(&turned, inputs[1], _s));
-                return t.Args.Length == 0 ? Two(&mlx_matmul, a, turned) : InHalf(a, turned);
+                return t.Args is [(int)Precision.Float16] ? InHalf(a, turned) : Two(&mlx_matmul, a, turned);
             }
             case Op.Conv:
             {
