@@ -117,6 +117,44 @@ public sealed class SharedApplicationConfigurationTests : IDisposable
     }
 
     [Fact]
+    public async Task ARuntimeOpenedLater_SeesTheEnvironmentAsItIsThen()
+    {
+        const string variable = "shared-config-test__FromEnvironment";
+        WriteKey("from-file");
+        await using var first = await Builder().BuildAsync();
+        System.Environment.SetEnvironmentVariable(variable, "set-later");
+        try
+        {
+            await using var second = await Builder().BuildAsync();
+
+            Assert.Equal("set-later", (await second.SecretResolver.ResolveAsync("shared-config-test:FromEnvironment"))?.Value);
+            Assert.Equal("from-file", await KeyAsync(second));
+        }
+        finally
+        {
+            System.Environment.SetEnvironmentVariable(variable, null);
+        }
+    }
+
+    [Fact]
+    public async Task AFileThatWasRepaired_IsNotReportedToARuntimeOpenedLater()
+    {
+        File.WriteAllText(Settings, "{ not json");
+        var log = new RecordingLoggerFactory();
+        await using var first = await Builder().WithLogging(log).BuildAsync();
+        Assert.Contains(log.Entries, entry => entry.Level == LogLevel.Error);
+        WriteKey("repaired");
+        for (var attempt = 0; attempt < 100 && await KeyAsync(first) != "repaired"; attempt++)
+            await Task.Delay(100);
+        Assert.Equal("repaired", await KeyAsync(first));
+
+        var later = new RecordingLoggerFactory();
+        await using var second = await Builder().WithLogging(later).BuildAsync();
+
+        Assert.DoesNotContain(later.Entries, entry => entry.Level >= LogLevel.Warning && entry.Message.Contains(Settings, StringComparison.Ordinal));
+    }
+
+    [Fact]
     public void ALoggerFactoryThatFails_DoesNotKeepTheConfigurationOpen()
     {
         Assert.Throws<ObjectDisposedException>(() => SharedApplicationConfiguration.Acquire(new DisposedLoggerFactory()));

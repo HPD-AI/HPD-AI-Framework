@@ -2,13 +2,15 @@ using System.Reflection;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.FileProviders;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Primitives;
 
 namespace HPD.Agent.Secrets;
 
 /// <summary>
 /// The application configuration secrets fall back to: <c>appsettings.json</c> from the output and current
 /// directories, the entry assembly's user secrets, and environment variables. Runtimes that are open at the same time
-/// share one per current directory, and the last one to close releases it.
+/// share the watched files, one set per current directory, and the last one to close releases them. User secrets and
+/// environment variables are not watched, so each runtime reads them when it opens.
 /// </summary>
 /// <remarks>
 /// Every watched file holds an operating-system file-notification handle: an inotify instance on Linux, of which a
@@ -37,10 +39,18 @@ internal sealed class SharedApplicationConfiguration
         if (currentDirectory is not null &&
             !string.Equals(WithoutSeparator(baseDirectory), WithoutSeparator(currentDirectory), StringComparison.Ordinal))
             AddAppSettings(combined, currentDirectory);
+        _root = combined.Build();
+    }
+
+    /// <summary>The shared files with the user secrets and environment variables of this moment over them.</summary>
+    private IConfigurationRoot ForOneRuntime()
+    {
+        var combined = new ConfigurationBuilder();
+        combined.AddConfiguration(_root, shouldDisposeConfiguration: false);
         if (Assembly.GetEntryAssembly() is { } entryAssembly)
-            AddSource(combined, "the user secrets", static (builder, assembly) =>
+            AddSource(combined, "user secrets", static (builder, assembly) =>
                 builder.AddUserSecrets(assembly, optional: true, reloadOnChange: false), entryAssembly);
-        _root = combined.AddEnvironmentVariables().Build();
+        return combined.AddEnvironmentVariables().Build();
     }
 
     /// <summary>
@@ -62,13 +72,13 @@ internal sealed class SharedApplicationConfiguration
         try
         {
             shared.AddLogger(loggerFactory);
+            return new Lease(shared, shared.ForOneRuntime(), loggerFactory);
         }
         catch
         {
             shared.Release(loggerFactory);
             throw;
         }
-        return new Lease(shared, loggerFactory);
     }
 
     private void Release(ILoggerFactory? loggerFactory)
@@ -93,8 +103,7 @@ internal sealed class SharedApplicationConfiguration
         try
         {
             files = new PhysicalFileProvider(directory);
-            var watched = Build(path, files, reload: true);
-            _owned.Add(files);
+            var watched = Watch(path, files);
             combined.AddConfiguration(watched, shouldDisposeConfiguration: true);
             return;
         }
@@ -115,10 +124,13 @@ internal sealed class SharedApplicationConfiguration
     {
         try
         {
+            var failed = false;
             var builder = new ConfigurationBuilder();
-            builder.SetFileLoadExceptionHandler(context => Unreadable(source, context));
+            builder.SetFileLoadExceptionHandler(context => { failed = true; Unreadable(source, context); });
             add(builder, state);
             combined.AddConfiguration(builder.Build(), shouldDisposeConfiguration: true);
+            if (!failed)
+                Recovered(source);
             return true;
         }
         catch (Exception exception)
@@ -128,11 +140,22 @@ internal sealed class SharedApplicationConfiguration
         }
     }
 
-    private IConfigurationRoot Build(string path, PhysicalFileProvider files, bool reload)
+    private IConfigurationRoot Watch(string path, PhysicalFileProvider files)
     {
+        var failed = false;
         var builder = new ConfigurationBuilder();
-        builder.SetFileLoadExceptionHandler(context => Unreadable(path, context));
-        return builder.AddJsonFile(files, "appsettings.json", optional: true, reloadOnChange: reload).Build();
+        builder.SetFileLoadExceptionHandler(context => { failed = true; Unreadable(path, context); });
+        var root = builder.AddJsonFile(files, "appsettings.json", optional: true, reloadOnChange: true).Build();
+        // A reload is announced whether or not the file could be read, after the handler ran on the same thread.
+        failed = false;
+        _owned.Add(ChangeToken.OnChange(root.GetReloadToken, () =>
+        {
+            if (!failed)
+                Recovered(path);
+            failed = false;
+        }));
+        _owned.Add(files);
+        return root;
     }
 
     private void Unreadable(string source, FileLoadExceptionContext context)
@@ -149,13 +172,22 @@ internal sealed class SharedApplicationConfiguration
         ILogger[] loggers;
         lock (_reportGate)
         {
-            // A file that is broken again after each save is one problem to a runtime that opens later.
-            _problems.RemoveAll(known => known.Message == problem.Message && known.Source == problem.Source);
+            // Each runtime reads the user secrets, and a file can be saved broken twice: the same problem is logged once.
+            if (_problems.Exists(known => known.IsSameAs(problem)))
+                return;
+            _problems.RemoveAll(known => known.Source == problem.Source && known.Message == problem.Message);
             _problems.Add(problem);
             loggers = [.. _loggers.Values.Select(static entry => entry.Logger)];
         }
         foreach (var logger in loggers)
             problem.Log(logger);
+    }
+
+    /// <summary>The source was read, so a runtime that opens later is not told of an error it had before.</summary>
+    private void Recovered(string source)
+    {
+        lock (_reportGate)
+            _problems.RemoveAll(known => known.Source == source);
     }
 
     private void AddLogger(ILoggerFactory? loggerFactory)
@@ -204,22 +236,30 @@ internal sealed class SharedApplicationConfiguration
 
     private sealed record Problem(LogLevel Level, string Message, string Source, Exception Exception)
     {
+        public bool IsSameAs(Problem other) =>
+            Source == other.Source && Message == other.Message && Describe(Exception) == Describe(other.Exception);
+
+        private static string Describe(Exception exception) => $"{exception.Message} {exception.InnerException?.Message}";
+
 #pragma warning disable CA2254 // The two templates above are constants.
         public void Log(ILogger logger) => logger.Log(Level, Exception, Message, Source);
 #pragma warning restore CA2254
     }
 
     /// <summary>One runtime's use of the shared configuration.</summary>
-    internal sealed class Lease(SharedApplicationConfiguration shared, ILoggerFactory? loggerFactory) : IDisposable
+    internal sealed class Lease(
+        SharedApplicationConfiguration shared, IConfigurationRoot configuration, ILoggerFactory? loggerFactory) : IDisposable
     {
         private int _released;
 
-        public IConfiguration Configuration => shared._root;
+        public IConfiguration Configuration => configuration;
 
         public void Dispose()
         {
-            if (Interlocked.Exchange(ref _released, 1) == 0)
-                shared.Release(loggerFactory);
+            if (Interlocked.Exchange(ref _released, 1) != 0)
+                return;
+            (configuration as IDisposable)?.Dispose();
+            shared.Release(loggerFactory);
         }
     }
 }
