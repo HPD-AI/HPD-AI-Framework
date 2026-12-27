@@ -53,6 +53,8 @@ internal sealed class PjrtEngine(string? plugin = null, ProgramCache? cache = nu
         {
             if (stored.Format == ElementType.Float32)
                 return new(Library.Buffer(stored.Floats(), [weight.Length]), null);
+            if (SmallWeights.Is(stored.Format))
+                return new(Library.Buffer(SmallWeights.Expand(weight, stored), [weight.Length]), null);
             if (stored.Format != ElementType.Ternary)
                 throw new NotSupportedException($"The PJRT engine does not take {stored.Format} weights yet.");
             var numbers = new float[weight.Length];

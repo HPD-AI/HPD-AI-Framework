@@ -47,3 +47,4 @@ Written by `RecordedTests` from what the engine did with every case in `Cases.cs
 | Attend | yes | yes |
 | MatMulTransposed | yes | yes |
 | CumSum | yes | yes |
+| Widen | yes | yes |

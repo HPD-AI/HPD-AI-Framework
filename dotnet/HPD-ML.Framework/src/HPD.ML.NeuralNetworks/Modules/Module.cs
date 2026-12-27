@@ -51,6 +51,38 @@ public abstract class Module
     [EditorBrowsable(EditorBrowsableState.Never)]
     public virtual void WriteOptions(BinaryWriter writer) { }
 
+    /// <summary>
+    /// Changes the matrices of a trained network to <see cref="WeightFormat.Int8"/> or <see cref="WeightFormat.Int4"/>
+    /// and drops their floats, so that it takes about a quarter or a sixth of the memory and predicts. It cannot be trained
+    /// any more. Save keeps it small. Scales, biases and other numbers that are not matrices stay in floats.
+    /// </summary>
+    /// <remarks>
+    /// The built-in engine multiplies with such a matrix as it is, rounding what it is multiplied with to 8 bits, and gives
+    /// the same bits on every processor. What reads it in another way, and other engines, first make floats of it, which
+    /// takes the time and the memory that floats take.
+    /// </remarks>
+    /// <param name="format">Int8 or Int4.</param>
+    public void Shrink(WeightFormat format)
+    {
+        if (format is not (WeightFormat.Int8 or WeightFormat.Int4))
+            throw new ArgumentException($"A network is shrunk to Int8 or Int4, not to {format}.", nameof(format));
+        var weights = Numbers().Select(n => n.Stored).OfType<Weight>().Distinct().ToArray();
+        if (!weights.Any(w => w.HasNumbers))
+            throw new InvalidOperationException(
+                $"This {GetType().Name} has no numbers to shrink yet. Train or load it first.");
+        // Rounding what is already rounded again would lose more than rounding the floats does.
+        if (weights.FirstOrDefault(w => w.Small is not null && w.SmallType(w.Leaf!.Sizes, format) is { } type
+                && type != w.Leaf.Type) is { } other)
+            throw new InvalidOperationException(
+                $"This {GetType().Name} is already in {other.Leaf!.Type}. Load it in floats again, and shrink that.");
+        foreach (var weight in weights)
+            weight.Shrink(format);
+        FreeMemory();
+    }
+
+    // The floats that were dropped are most of what the program holds, and nothing else would give them back soon.
+    internal static void FreeMemory() => GC.Collect(GC.MaxGeneration, GCCollectionMode.Aggressive, blocking: true, compacting: true);
+
     internal Tensor? CallLoss(Tensor predicted, Tensor target) => Loss(predicted, target);
 
     internal Tensor CallTrainStep(Columns x, Tensor target, Trainer trainer) => TrainStep(x, target, trainer);

@@ -30,15 +30,24 @@ public static class ModuleFiles
                 {
                     writer.Write(name);
                     int[] shape = stored.Leaf?.Sizes ?? [];
-                    writer.Write(stored.Data is not null);
-                    if (stored.Data is not { } data)
+                    writer.Write(stored.HasNumbers);
+                    if (!stored.HasNumbers)
                         continue;
                     writer.Write((byte)stored.Leaf!.Type);
                     writer.Write(shape.Length);
                     foreach (int size in shape)
                         writer.Write(size);
-                    foreach (float number in data)
-                        writer.Write(number);
+                    if (stored.Small is not { } small)
+                    {
+                        foreach (float number in stored.Data!)
+                            writer.Write(number);
+                        continue;
+                    }
+                    // A small form is saved as it is held.
+                    if (small.Format == ElementType.Ternary)
+                        writer.Write(small.Scales.Span[0]);
+                    writer.Write(small.Values.Length);
+                    writer.Write(small.Values.Span);
                 }
             });
         }
@@ -81,16 +90,41 @@ public static class ModuleFiles
             if (!reader.ReadBoolean())
                 continue;
 
-            if ((ElementType)reader.ReadByte() is var format && format != ElementType.Float32)
-                throw new InvalidDataException($"'{path}' holds '{name}' as {format} numbers, which this version does not read.");
+            var format = (ElementType)reader.ReadByte();
             var shape = new int[reader.ReadInt32()];
             for (int d = 0; d < shape.Length; d++)
                 shape[d] = reader.ReadInt32();
+            if (format != ElementType.Float32)
+            {
+                ReadSmall(reader, numbers[i].Stored, name!, format, shape);
+                continue;
+            }
             var data = new float[Tensor.Count(shape)];
             for (int k = 0; k < data.Length; k++)
                 data[k] = reader.ReadSingle();
             numbers[i].Stored.Load(name!, shape, data);
         }
         return network;
+    }
+
+    private static void ReadSmall(BinaryReader reader, Stored stored, string name, ElementType format, int[] shape)
+    {
+        bool fits = stored is Weight weight && shape.Length == 2 && format switch
+        {
+            ElementType.Ternary => weight.Format == WeightFormat.Ternary,
+            ElementType.Int8 or ElementType.Int4 => weight.Format == WeightFormat.Float,
+            _ => false
+        };
+        if (!fits)
+            throw new InvalidDataException(
+                $"'{name}' was saved as {format} numbers, which the network does not take there now. Change the class back.");
+        var leaf = stored.SmallLeaf(shape, format);
+        float scale = format == ElementType.Ternary ? reader.ReadSingle() : 0;
+        int length = format == ElementType.Ternary ? Ternary.Bytes(leaf.Length) : SmallWeights.Bytes(leaf);
+        if (reader.ReadInt32() != length)
+            throw new InvalidDataException($"'{name}' does not have as many bytes as its shape asks for.");
+        var bytes = Weights.Aligned(length);
+        reader.BaseStream.ReadExactly(bytes.Span);
+        stored.Load(name, leaf, new(format, bytes, format == ElementType.Ternary ? new[] { scale } : default(ReadOnlyMemory<float>)));
     }
 }

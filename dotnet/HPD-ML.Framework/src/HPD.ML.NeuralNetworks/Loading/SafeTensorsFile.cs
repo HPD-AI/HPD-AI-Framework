@@ -68,31 +68,43 @@ public sealed class SafeTensorsFile
     public float[] Read(string name)
     {
         var entry = Find(name);
-        int width = Width(entry.Type);
-        if (width == 0)
-            throw new InvalidDataException($"'{name}' in '{_path}' is stored as {entry.Type}; only F32, F16 and BF16 can be read.");
-
-        byte[] bytes = new byte[entry.Length];
-        using (var file = File.OpenRead(_path))
-        {
-            file.Position = _data + entry.Start;
-            file.ReadExactly(bytes);
-        }
-
-        var numbers = new float[bytes.Length / width];
-        for (int i = 0; i < numbers.Length; i++)
-        {
-            var one = bytes.AsSpan(i * width, width);
-            numbers[i] = entry.Type switch
-            {
-                "F32" => BinaryPrimitives.ReadSingleLittleEndian(one),
-                "F16" => (float)BinaryPrimitives.ReadHalfLittleEndian(one),
-                // BF16 is the upper half of a float.
-                _ => BitConverter.Int32BitsToSingle(BinaryPrimitives.ReadUInt16LittleEndian(one) << 16)
-            };
-        }
+        var numbers = GC.AllocateUninitializedArray<float>(entry.Length / WidthOf(name, entry));
+        Read(name, numbers);
         return numbers;
     }
+
+    /// <summary>The same into an array of the caller, which holds as many as the tensor.</summary>
+    internal void Read(string name, Span<float> numbers)
+    {
+        var entry = Find(name);
+        int width = WidthOf(name, entry);
+        using var file = File.OpenRead(_path);
+        file.Position = _data + entry.Start;
+
+        // A piece at a time, so that reading a large tensor takes little memory beside its numbers.
+        byte[] bytes = new byte[Math.Min(entry.Length, 1 << 20)];
+        for (int at = 0, count; at < numbers.Length; at += count)
+        {
+            count = Math.Min(numbers.Length - at, bytes.Length / width);
+            file.ReadExactly(bytes, 0, count * width);
+            for (int i = 0; i < count; i++)
+            {
+                var one = bytes.AsSpan(i * width, width);
+                numbers[at + i] = entry.Type switch
+                {
+                    "F32" => BinaryPrimitives.ReadSingleLittleEndian(one),
+                    "F16" => (float)BinaryPrimitives.ReadHalfLittleEndian(one),
+                    // BF16 is the upper half of a float.
+                    _ => BitConverter.Int32BitsToSingle(BinaryPrimitives.ReadUInt16LittleEndian(one) << 16)
+                };
+            }
+        }
+    }
+
+    private int WidthOf(string name, Entry entry)
+        => Width(entry.Type) is > 0 and var width
+            ? width
+            : throw new InvalidDataException($"'{name}' in '{_path}' is stored as {entry.Type}; only F32, F16 and BF16 can be read.");
 
     private static int Width(string type) => type switch { "F32" => 4, "F16" or "BF16" => 2, _ => 0 };
 

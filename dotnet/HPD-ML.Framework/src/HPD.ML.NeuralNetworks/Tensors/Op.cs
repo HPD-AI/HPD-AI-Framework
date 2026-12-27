@@ -61,5 +61,11 @@ internal enum Op
     /// Along one axis, each number added to all before it, or to all after it. Args are the axis, and 1 for those after.
     /// The sums are kept exact enough that a long one loses little, and the first number is given as it is.
     /// </summary>
-    CumSum
+    CumSum,
+
+    /// <summary>
+    /// The floats that a stored matrix in 8 or 4 bits stands for (<see cref="SmallWeights"/>), and of floats the floats
+    /// themselves. The built-in engine lets MatMul, MatMulTransposed and Take read a stored matrix as it is.
+    /// </summary>
+    Widen
 }

@@ -80,12 +80,15 @@ using HPD.ML.NeuralNetworks;
 using HPD.ML.Text;
 
 var tokens = Tokenizer.HuggingFace("gpt2/tokenizer.json");
-var network = Gpt2.FromFolder("gpt2");
+var network = Gpt2.FromFolder("gpt2", WeightFormat.Int8);    // or Int4 for less memory, or leave it out for floats
 
 var options = new GenerationOptions { Temperature = 0.8f, TopP = 0.9f, MaxNewTokens = 200 };
 foreach (string part in network.Write("Once upon a time", tokens, options, stop: ["\n\n"]))
     Console.Write(part);
 ```
+
+How many bits the weights have is chosen once, when the network is loaded (or later with `network.Shrink`, and it is kept when
+you save it). `Write`, `Generator` and `Step` all follow it.
 
 The text ends before the first of the `stop` strings. To end at a marker, give its number to `GenerationOptions.EndTokens`.
 

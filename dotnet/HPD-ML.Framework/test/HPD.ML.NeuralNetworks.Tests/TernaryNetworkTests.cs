@@ -62,6 +62,29 @@ public class TernaryNetworkTests
         Assert.All(Transform(model).Network.Numbers().Where(n => n.Name is "middle.weights" or "another.weights"), n => Assert.Null(n.Stored.Value));
     }
 
+    // The network of a model keeps its ternary weights packed. Saved and loaded by itself, it predicts as before.
+    [Fact]
+    public void TheNetworkOfAModel_IsSavedWithItsTernaryWeights()
+    {
+        TernaryNet? network = null;
+        ILearner.NeuralNetwork("Amount", () => network = new TernaryNet(64), options: new() { Epochs = 1, Seed = 1 })
+            .Fit(Made.Amounts(64, 1));
+        int width = network!.Numbers().First(n => n.Name == "first.weights").Stored.Leaf!.Sizes[0];
+        var x = new Values([.. Enumerable.Range(0, 3 * width).Select(i => i % 7 - 3f)], 3, width);
+        float[] Run(TernaryNet net) => new Step(v => [net.Forward(v[0])], training: false).Run(x)[0].Data;
+
+        string path = Path.GetTempFileName();
+        try
+        {
+            network.Save(path);
+            Assert.Equal(Run(network), Run(Module.Load<TernaryNet>(path)));
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
     [Fact]
     public void ASavedModel_PredictsTheSameBits_AndIsSmaller()
     {

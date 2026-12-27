@@ -50,37 +50,35 @@ public class PrecisionTests
         }
     }
 
-    // With a weight on the right, which the built-in engine rounds to 8 bits. An engine that cannot computes in 32.
+    // With weights in 8 and 4 bits. An engine that does not read them makes floats of them.
     [Theory]
     [EveryEngine]
     [MissingEngine]
-    public void ProductsIn8Bits_AreNearThoseIn32(string engine)
+    public void ProductsWithSmallWeights_AreNearThoseInFloats(string engine)
     {
-        Tensor a = new(Op.Input, [70, 65]), weight = new(Op.Weight, [65, 33]), table = new(Op.Weight, [90, 65]);
-        Tensor[] Record(Precision precision)
-        {
-            using var recording = new Recording(training: false) { Precision = precision };
-            Tensor[] products = [MatMul(a, weight), MatMulTransposed(a, table)];
-            recording.Complete();
-            return products;
-        }
+        Tensor a = new(Op.Input, [70, 65]), ids = new(Op.Input, [3]);
+        Tensor weight = new(Op.Weight, [65, 33]) { Type = ElementType.Int4 };
+        Tensor table = new(Op.Weight, [90, 65], args: [1]) { Type = ElementType.Int8 };
+        var graph = new Graph(
+            [a, ids], [MatMul(a, Widen(weight)), MatMulTransposed(a, Widen(table)), Take(Widen(table), ids), Widen(weight) + 1f],
+            [weight, table]);
 
         var random = new Random(4);
         float[] Numbers(int length) => [.. Enumerable.Range(0, length).Select(_ => random.NextSingle() * 2 - 1)];
         float[] x = Numbers(a.Length);
         var frozen = Weights.None;
-        frozen.Add(weight, Numbers(weight.Length));
-        frozen.Add(table, Numbers(table.Length));
+        frozen.Add(weight, SmallWeights.Pack(Numbers(weight.Length), weight));
+        frozen.Add(table, SmallWeights.Pack(Numbers(table.Length), table));
 
-        float[][] Run(IEngine on, Precision precision)
-            => on.Compile(new Graph([a], Record(precision), [weight, table])).Prepare(frozen).Run([x]);
+        float[][] Run(IEngine on) => on.Compile(graph).Prepare(frozen).Run([x, [89, 0, 33]]);
 
-        var expected = Run(new CpuEngine(), Precision.Float32);
-        var actual = Run(Engines.Named(engine).Make(), Precision.Int8);
+        var expected = Run(new CpuEngine());
+        var actual = Run(Engines.Named(engine).Make());
         for (int o = 0; o < expected.Length; o++)
         {
             float largest = expected[o].Max(MathF.Abs);
-            Assert.All(expected[o].Zip(actual[o]), p => Assert.Equal(p.First, p.Second, 0.02f * largest));
+            // 8 bits of the rows in one, floats in the other.
+            Assert.All(expected[o].Zip(actual[o]), p => Assert.Equal(p.First, p.Second, 0.03f * largest));
         }
     }
 }

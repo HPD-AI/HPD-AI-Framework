@@ -166,7 +166,7 @@ internal sealed class PlainEngine : IEngine
                 });
             }
             case Op.Select: return Each(i => x[0][i] > 0 ? x[1][i] : x[2][i]);
-            case Op.Reshape: return Each(i => x[0][i]);
+            case Op.Reshape or Op.Widen: return Each(i => x[0][i]);
 
             case Op.Sum or Op.Max:
             {

@@ -77,7 +77,7 @@ internal sealed class NeuralNetworkLearner : ILearner, IRequiresColumns
         ct.ThrowIfCancellationRequested();
         var signature = SignatureOf(input.TrainData);
         var network = _create() ?? throw new InvalidOperationException("The function that creates the network gave null. Write () => new MyNetwork().");
-        if (network.Numbers().Any(n => n.Stored.Data is not null))
+        if (network.Numbers().Any(n => n.Stored.HasNumbers))
             throw new InvalidOperationException(
                 $"The network was already trained. Create a new one for every fit: () => new {network.GetType().Name}(...). " +
                 "To go on from an earlier model, use Fit(data, from: model).");

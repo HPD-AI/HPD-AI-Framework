@@ -75,10 +75,10 @@ internal sealed class CpuHeld(int length) : IHeldValue
     }
 
     /// <summary>
-    /// What a kernel makes of these numbers, kept while they stay as they are. Unless it is wanted at once, it is empty
-    /// the first time, because they may change every time, and laid out from the second time on.
+    /// What a kernel makes of these numbers, kept while they stay as they are. It is empty the first time, because they
+    /// may change every time, and laid out from the second time on.
     /// </summary>
-    public ReadOnlyMemory<byte> Laid(IKernelPlan plan, bool atOnce)
+    public ReadOnlyMemory<byte> Laid(IKernelPlan plan)
     {
         var layout = plan.Layout!;
         lock (this)
@@ -86,7 +86,7 @@ internal sealed class CpuHeld(int length) : IHeldValue
             foreach (var (known, bytes) in _laid)
                 if (known.Equals(layout))
                     return bytes;
-            if (!atOnce && _seen != _version)
+            if (_seen != _version)
             {
                 _seen = _version;
                 return default;

@@ -368,6 +368,8 @@ internal static class Cases
             Alone("Put large rows", [7], r => Of(x => Put(x[0], x[1], 1, x[2]), Rows(r, 3, 20_001), Rows(r, 1, 20_001), Position(3))),
             Together("Put rows", [3, 13], r => Of(x => Put(x[0], x[1], 0, x[2]), Shared(r, 17), Shared(2, 17), Position(2)))
         ],
+        // Of floats here: of stored numbers in 8 and 4 bits in SmallWeightTests.
+        [Op.Widen] = [.. EachWidth("Widen", (r, w) => Of(x => Widen(x[0]), Rows(r, w)))],
         [Op.While] =
         [
             .. Widths.Select(w => Alone($"While on rows of {w}", Few, r => Of(

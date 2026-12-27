@@ -20,7 +20,7 @@ using System.Globalization;
 /// For the random numbers, and for weights that have no numbers yet. It is 0 unless you give another, so two equal networks
 /// start with equal weights. To train several and combine them, give each its own seed.
 /// </param>
-/// <param name="precision">In how many bits an engine may compute matrix products. <see cref="Precision.Int8"/> is for predicting only.</param>
+/// <param name="precision">In how many bits an engine may compute matrix products.</param>
 public sealed class Step(Func<Tensor[], Tensor[]> body, bool training = true, int seed = 0, Precision precision = Precision.Float32)
 {
     // Two threads may be the first to use a network, and only one may decide the shapes and the first weights.
@@ -33,12 +33,6 @@ public sealed class Step(Func<Tensor[], Tensor[]> body, bool training = true, in
     private long _runs;
     private int _running;
     private int _skippedInARow;
-    private readonly Precision _precision = training && precision == Precision.Int8
-        ? throw new ArgumentException(
-            "Precision.Int8 is for predicting only. To predict, pass training: false. To train, use Float32 or Float16.",
-            nameof(precision))
-        : precision;
-
     /// <summary>How many times an update of this step was not applied, because a gradient was not finite.</summary>
     public int Skipped { get; private set; }
 
@@ -93,6 +87,8 @@ public sealed class Step(Func<Tensor[], Tensor[]> body, bool training = true, in
         Enter();
         try
         {
+            // A weight may have been shrunk, or loaded in floats again, since a step was recorded.
+            _recorded.RemoveAll(static r => r.Outdated);
             var step = _recorded.Find(r => r.Fits(inputs));
             if (step is null)
                 lock (OneRecording)
@@ -210,7 +206,7 @@ public sealed class Step(Func<Tensor[], Tensor[]> body, bool training = true, in
 
     private Recorded Record(Values[] inputs)
     {
-        using var recording = new Recording(training) { Precision = _precision };
+        using var recording = new Recording(training) { Precision = precision };
         Tensor[] x = [.. inputs.Select(v => new Tensor(Op.Input, [.. v.Shape]))];
         List<Tensor> outputs = [.. Body(x), .. recording.Prints.Select(p => p.Value)];
         int shown = outputs.Count;
@@ -239,7 +235,12 @@ public sealed class Step(Func<Tensor[], Tensor[]> body, bool training = true, in
         ];
         Tensor[] earlier = [.. recording.Waiting.Where(w => w.Room > 0).SelectMany(w => new[] { w.Lines!, w.Numbers! })];
         var graph = new Graph([.. x, .. recording.Randoms.Select(r => r.Numbers), .. earlier], [.. outputs], weights, updates);
-        var program = Engine.Current.Compile(graph).Prepare(Weights.None);
+        // Small forms do not change, so the program is given them once, and the step holds nothing for them.
+        var frozen = Weights.None;
+        foreach (var stored in used)
+            if (stored.Small is { } small)
+                frozen.Add(stored.Leaf!, small);
+        var program = Engine.Current.Compile(graph).Prepare(frozen);
         var tableSizes = graph.TableSizes();
 
         // A weight or what is remembered about it, a state of the network, or gradients that are being added up.
@@ -248,7 +249,7 @@ public sealed class Step(Func<Tensor[], Tensor[]> body, bool training = true, in
                 : recording.Updates.Count == 0 || stored.IsMemory ? -1
                 : shown;
 
-        foreach (var stored in used.Where(s => s.Value is null))
+        foreach (var stored in used.Where(s => !s.HasNumbers))
             stored.Initialize(_random);
         recording.Complete();
         Room = Math.Min(Room, recording.Room);
@@ -375,6 +376,17 @@ public sealed class Step(Func<Tensor[], Tensor[]> body, bool training = true, in
         (int Input, int Lines)[] TableSizes,
         (Waiting Rows, int At)[] Waiting)
     {
+        public bool Outdated
+        {
+            get
+            {
+                for (int i = 0; i < Used.Length; i++)
+                    if (Used[i].Leaf != Program.Graph.Weights[i])
+                        return true;
+                return false;
+            }
+        }
+
         public bool Fits(Values[] inputs)
         {
             if (inputs.Length != For.Length)

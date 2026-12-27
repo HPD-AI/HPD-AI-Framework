@@ -121,10 +121,10 @@ internal sealed class StableHlo
         return new(text.ToString(), _checks);
     }
 
-    /// <summary>Only floats go through a program. The stored ternary form is unpacked by the engine before it gets here.</summary>
+    /// <summary>Only floats go through a program. Stored ternary, 8 and 4-bit forms are unpacked before they get here.</summary>
     private static void Refuse(Tensor tensor)
     {
-        if (tensor.Type is not (ElementType.Float32 or ElementType.Ternary))
+        if (tensor.Type is not (ElementType.Float32 or ElementType.Ternary) && !SmallWeights.Is(tensor.Type))
             throw new NotSupportedException($"The PJRT engine does not take {tensor.Type} numbers yet.");
     }
 
@@ -316,7 +316,7 @@ internal sealed class StableHlo
     private string Step(Tensor t, Scope scope)
     {
         Refuse(t);
-        if (t.Type != ElementType.Float32 || t.Inputs.Where((x, i) => !(t.Op == Op.ByteMatMul && i == 1)).Any(x => x.Type != ElementType.Float32))
+        if (t.Type != ElementType.Float32 || t.Inputs.Where((x, i) => !(t.Op == Op.ByteMatMul && i == 1) && t.Op != Op.Widen).Any(x => x.Type != ElementType.Float32))
             throw new NotSupportedException($"The PJRT engine does {t.Op} of float numbers only.");
         int[] sizes = t.Sizes;
         string In(int i) => scope[t.Inputs[i]];
@@ -324,6 +324,8 @@ internal sealed class StableHlo
 
         switch (t.Op)
         {
+            case Op.Widen: // the engine gave the floats already
+                return In(0);
             case Op.Fill:
                 return Number(t.Value, sizes);
             case Op.Constant:

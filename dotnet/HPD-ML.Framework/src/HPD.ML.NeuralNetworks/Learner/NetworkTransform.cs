@@ -35,7 +35,7 @@ internal sealed class NetworkTransform : ITransform, IRequiresColumns
                 taken[stored] = stored.Keep() is { } data ? Array.AsReadOnly(data) : null;
             if (taken[stored] is TernaryNumbers ternary)
             {
-                stored.Freeze(ElementType.Ternary);
+                stored.Freeze(ternary.Weight);
                 _weights.Add(stored.Leaf!, ternary.Weight);
             }
             else if (stored.Keep() is { } data)

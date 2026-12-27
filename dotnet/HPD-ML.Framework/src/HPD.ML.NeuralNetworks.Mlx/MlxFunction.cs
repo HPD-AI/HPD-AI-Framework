@@ -33,7 +33,7 @@ internal sealed unsafe class MlxFunction
         (_library, _checks) = (engine.Library, checks);
         Results = results;
         foreach (var tensor in parameters.Concat(steps))
-            if (tensor.Type is not (ElementType.Float32 or ElementType.Ternary))
+            if (tensor.Type is not (ElementType.Float32 or ElementType.Ternary) && !SmallWeights.Is(tensor.Type))
                 throw new NotSupportedException($"The MLX engine does not take {tensor.Type} numbers yet.");
 
         var slots = new Dictionary<Tensor, int>();

@@ -724,6 +724,20 @@ CumSum | CumSum over two groups, 3 rows | D362BD1B7C7EAB24
 CumSum | CumSum of rows, 3 rows | A6D2907A715304C2
 CumSum | CumSum of rows, 13 rows | A4FA611FDECE1CC0
 CumSum | CumSum of rows, 257 rows | DBF0F40E60326A04
+Widen | Widen of 1, 1 rows | C900EDDCB2B81BA3
+Widen | Widen of 1, 3 rows | 4D296DCCBFB5C7A1
+Widen | Widen of 1, 13 rows | A87579139A39C565
+Widen | Widen of 7, 1 rows | 0E76786BB914A8F2
+Widen | Widen of 7, 3 rows | 52D4BF4C9887468D
+Widen | Widen of 7, 13 rows | 92DD94656A56DC26
+Widen | Widen of 17, 1 rows | 788D5E6BDDE98528
+Widen | Widen of 17, 3 rows | B8F211F93CB59709
+Widen | Widen of 17, 13 rows | 71BD2D2546BFB0B8
+Widen | Widen of 33, 1 rows | CED7CCED6AE3F11A
+Widen | Widen of 33, 3 rows | 3D50845B70102DA9
+Widen | Widen of 33, 13 rows | 6704FFAFBA33A521
+Widen | Widen of 60001, 1 rows | BBC2C3B95879FDBA
+Widen | Widen of 259, 257 rows | 7EA7CC70C6D62FD1
 MatMul in 8 bits | [1, 1] and [1, 1] | 1BC8AF8F3E2B3E02
 MatMulTransposed in 8 bits | [1, 1] and [1, 1] | 1BC8AF8F3E2B3E02
 MatMul in 8 bits | [1, 31] and [31, 5] | 2F0FF2518CCBAE35
@@ -742,3 +756,21 @@ MatMul in 8 bits | [1, 768] and [768, 1001] | BA54937F3771D28B
 MatMulTransposed in 8 bits | [1, 768] and [1001, 768] | 5B29FBC988E5118B
 MatMul in 8 bits | [61, 129] and [129, 40] | D25219665694C301
 MatMulTransposed in 8 bits | [61, 129] and [40, 129] | 4591E44F123345E4
+MatMul in 4 bits | [1, 1] and [1, 1] | 5E65EFFFFAF440E9
+MatMulTransposed in 4 bits | [1, 1] and [1, 1] | 5E65EFFFFAF440E9
+MatMul in 4 bits | [1, 31] and [31, 5] | 267615F07C12C288
+MatMulTransposed in 4 bits | [1, 31] and [5, 31] | 9581339ED3DCB10F
+MatMul in 4 bits | [1, 33] and [33, 16] | E1C39AA38B9700D6
+MatMulTransposed in 4 bits | [1, 33] and [16, 33] | AEA446EB395FBEED
+MatMul in 4 bits | [4, 64] and [64, 17] | E4D879A3407DE578
+MatMulTransposed in 4 bits | [4, 64] and [17, 64] | 94AF5EF35C22F033
+MatMul in 4 bits | [5, 70] and [70, 70] | EA32445435B7BC38
+MatMulTransposed in 4 bits | [5, 70] and [70, 70] | 4626BF61940B6A38
+MatMul in 4 bits | [9, 100] and [100, 33] | AE06FF6ADE47E34A
+MatMulTransposed in 4 bits | [9, 100] and [33, 100] | 479DEE1387F00A2E
+MatMul in 4 bits | [3, 65] and [65, 129] | 276B61DE38370603
+MatMulTransposed in 4 bits | [3, 65] and [129, 65] | 235581FE9B6591C3
+MatMul in 4 bits | [1, 768] and [768, 1001] | 411CE3DDB1438DDE
+MatMulTransposed in 4 bits | [1, 768] and [1001, 768] | E8FA870E89E85728
+MatMul in 4 bits | [61, 129] and [129, 40] | 0A7C5EFFE99300C9
+MatMulTransposed in 4 bits | [61, 129] and [40, 129] | B2E1A238D84176F5

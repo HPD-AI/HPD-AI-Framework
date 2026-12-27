@@ -353,6 +353,7 @@ internal sealed unsafe class MlxOps(MlxLibrary library) : IDisposable
             case Op.Broadcast:
                 return Spread(a, sizes);
             case Op.Reshape:
+            case Op.Widen: // the engine gave the floats already
                 return Reshape(a, sizes);
             case Op.Permute:
                 return Turn(a, t.Args);

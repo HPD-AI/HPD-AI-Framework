@@ -54,7 +54,7 @@ internal sealed class Weights
 
     /// <summary>What a kernel made of a weight. It is made the first time only.</summary>
     public ReadOnlyMemory<byte> Prepared(Tensor weight, IKernel kernel, IKernelPlan plan)
-        => _prepared.GetOrAdd((weight, kernel, plan.Layout), _ => new(() =>
+        => plan.TakesStored ? _stored[weight].Values : _prepared.GetOrAdd((weight, kernel, plan.Layout), _ => new(() =>
         {
             var memory = Aligned(checked((int)plan.Sizes.Prepared));
             plan.Prepare(_stored[weight], memory.Span);

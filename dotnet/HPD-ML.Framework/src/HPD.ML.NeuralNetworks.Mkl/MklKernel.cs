@@ -19,8 +19,7 @@ internal sealed class MklKernel(long least = MklKernel.LeastWork) : IKernel
 
     public bool Accepts(Tensor node, Processor processor)
     {
-        // A product that is asked for in 8 bits is left to the built-in kernel that does it.
-        if (node.Op != Op.MatMul || !Kernels.IsFloat(node) || Int8Kernel.Takes(node))
+        if (node.Op != Op.MatMul || !Kernels.IsFloat(node))
             return false;
         // Before the size is looked at, so that a missing library is told at the first step, whatever its sizes.
         MklLibrary.Load();

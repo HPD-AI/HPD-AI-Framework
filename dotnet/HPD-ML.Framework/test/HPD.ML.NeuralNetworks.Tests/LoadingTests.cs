@@ -49,6 +49,23 @@ public sealed class LoadingTests : IDisposable
         }
     }
 
+    [Theory]
+    [InlineData(WeightFormat.Int8)]
+    [InlineData(WeightFormat.Int4)]
+    public void Gpt2_MadeSmallAsItIsRead_IsTheSameAsShrunkAfterwards(WeightFormat format)
+    {
+        float[] ids = [.. Answers.ids.Select(i => (float)i)];
+        float[] Scores(Gpt2 network)
+            => new Step(x => [network.Forward(x[0])], training: false).Run(new Values(ids, 1, ids.Length))[0].Data;
+
+        var afterwards = Gpt2.FromFolder(Gold);
+        afterwards.Shrink(format);
+        var read = Gpt2.FromFolder(Gold, format);
+
+        Assert.Equal(Scores(afterwards), Scores(read));
+        Assert.All(read.Numbers().Where(n => n.Name == "table"), n => Assert.Null(n.Stored.Data));
+    }
+
     private string Write(string header, byte[] data)
     {
         string path = Path.Combine(_folder, "w.safetensors");

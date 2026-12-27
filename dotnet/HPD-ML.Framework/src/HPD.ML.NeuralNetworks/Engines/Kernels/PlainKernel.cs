@@ -339,6 +339,10 @@ internal sealed class PlainPlan : IKernelPlan
                 Choose(a, _same[0] is null ? b : [], _same[0] ?? 0, _same[1] is null ? c : [], _same[1] ?? 0, o);
                 break;
 
+            case Op.Widen:
+                a.CopyTo(o);
+                break;
+
             case Op.Take:
                 int width = t.Sizes[^1];
                 for (int i = 0; i < b.Length; i++)

@@ -126,6 +126,12 @@ public sealed class Gradients
             if (owner is Weight weight && (wanted?.Contains(weight) ?? true) && inLoss.Contains(value))
                 seen[weight] = value;
 
+        if (seen.Keys.FirstOrDefault(w => w.Small is not null) is { } small)
+            throw new InvalidOperationException(
+                $"A weight of {small.Leaf} is in {small.Leaf!.Type}, which only predicts: it cannot be trained. Train the " +
+                "network in floats and shrink it afterwards, or ask for the gradients of the layers that stay in floats, " +
+                "with Gradients.Of(loss, layer).");
+
         var lookups = new Dictionary<Tensor, (Tensor, Tensor)[]>();
         var all = Core(loss, [.. seen.Values], lookups);
         var found = seen.Where(p => all.ContainsKey(p.Value)).ToDictionary(p => p.Key, p => all[p.Value]);
@@ -265,6 +271,9 @@ public sealed class Gradients
             case Op.Broadcast:
                 int[] repeated = [.. Enumerable.Range(0, a.Sizes.Length).Where(i => a.Sizes[i] != t.Sizes[i])];
                 add(a, () => Tensor.Sum(g, repeated));
+                break;
+            case Op.Widen:
+                add(a, () => g);
                 break;
             case Op.Reshape:
                 add(a, () => Tensor.Reshape(g, a.Sizes));

@@ -67,6 +67,7 @@ public class GradientTests
         [Op.MaxPool] = new(x => MaxPool(x[0], 2), Apart(2, 2, 4, 5)),
         [Op.MaxPoolBack] = new(x => new(Op.MaxPoolBack, [2, 1, 4, 4], [Constant(Apart(2, 1, 4, 4).Item2, 2, 1, 4, 4), MaxPool(Constant(Apart(2, 1, 4, 4).Item2, 2, 1, 4, 4), 2), x[0]], [2]), Around0(2, 1, 2, 2)),
         [Op.Take] = new(x => Take(x[0], Ids), Around0(3, 2)),
+        [Op.Widen] = new(x => Widen(x[0]), Around0(2, 3)),
         [Op.AddAt] = new(x => new(Op.AddAt, [3, 2], [x[0], Ids]), Around0(3, 2, 2)),
         // Neither rounding passes a gradient, so only what stands beside them has one.
         [Op.Round] = new(x => x[0] * RoundToWhole(x[0] * 3f), Apart(2, 3)),
@@ -87,7 +88,7 @@ public class GradientTests
     [Fact]
     public void EveryOperation_HasACase_ThatUsesIt()
     {
-        Assert.Equal(43, Operations.Length);
+        Assert.Equal(44, Operations.Length);
         Assert.Equal(Operations, Cases.Keys.Order());
         Assert.All(Cases, c =>
         {

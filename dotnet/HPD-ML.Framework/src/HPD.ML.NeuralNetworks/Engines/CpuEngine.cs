@@ -23,12 +23,35 @@ internal sealed class CpuEngine(IKernel[]? kernels = null) : IEngine
         public Graph Graph => graph;
         public IPrepared Prepare(Weights frozen)
         {
-            var program = new Program(graph, frozen, kernels);
+            var program = new Program(Fused(graph), frozen, kernels);
             if (Environment.GetEnvironmentVariable(Kernels.Show) == "1")
                 foreach (var (node, kernel) in program.Kernels)
                     Console.WriteLine($"HPD-ML: {node.Op} {node} with the {kernel} kernel");
             return program;
         }
+    }
+
+    /// <summary>
+    /// The graph in which MatMul, MatMulTransposed and Take read a stored matrix in 8 or 4 bits as it is, where they
+    /// would read the floats that Widen makes of it.
+    /// </summary>
+    private static Graph Fused(Graph graph)
+    {
+        if (!graph.Steps.Any(t => t.Op == Op.Widen))
+            return graph;
+        var done = new Dictionary<Tensor, Tensor>();
+        foreach (var step in graph.Steps)
+        {
+            Tensor[] inputs = [.. step.Inputs.Select(i => done[i])];
+            int at = step.Op is Op.MatMul or Op.MatMulTransposed ? 1 : step.Op == Op.Take ? 0 : -1;
+            if (at >= 0 && step.Inputs[at] is { Op: Op.Widen } widened
+                && SmallWeights.ByRows(widened.Inputs[0]) == (step.Op != Op.MatMul))
+                inputs[at] = widened.Inputs[0];
+            done[step] = inputs.SequenceEqual(step.Inputs) ? step : step.With(inputs, step.Custom);
+        }
+        return new(
+            graph.Inputs, [.. graph.Outputs.Select(x => done[x])], graph.Weights,
+            [.. graph.Updates.Select(u => u with { Value = done[u.Value], Rows = u.Rows is null ? null : done[u.Rows] })]);
     }
 
     /// <summary>
@@ -50,7 +73,7 @@ internal sealed class CpuEngine(IKernel[]? kernels = null) : IEngine
         private readonly ReadOnlyMemory<byte>[] _prepared; // the weight that a step reads in its kernel's layout
         private readonly (int Scratch, int Tiles, byte Reads)[] _sizes; // what its kernel said, in numbers, and which inputs it reads
         private readonly LoopProgram?[] _loops;
-        private readonly (int Step, int Weight, bool AtOnce)[] _keeps; // products with a held weight that this program leaves as it is
+        private readonly (int Step, int Weight)[] _keeps; // products with a held weight that this program leaves as it is
         private readonly long[] _scratch;    // where in the block a step has room to work in
         private readonly int _size;          // how large the block is
         private readonly Held _noHeld = new(0);
@@ -76,7 +99,7 @@ internal sealed class CpuEngine(IKernel[]? kernels = null) : IEngine
 
             // Such a weight is often the same from run to run, as when predicting, and is then worth laying out.
             var keepable = _held.Where(h => h.Step >= 0 && graph.Updates.All(u => u.Weight != h.Weight)).ToDictionary(h => h.Step, h => h.Weight);
-            var keeps = new List<(int Step, int Weight, bool AtOnce)>();
+            var keeps = new List<(int Step, int Weight)>();
 
             var work = new List<int>();
             for (int i = 0; i < steps.Length; i++)
@@ -111,10 +134,9 @@ internal sealed class CpuEngine(IKernel[]? kernels = null) : IEngine
                             weight = -1;
                         ready = -1;
                     }
-                    bool atOnce = weight >= 0 && kernel.LaysOutAtOnce;
-                    var plan = _plans[i] = kernel.Plan(steps[i], Cores.Count * 2, ready >= 0 || atOnce);
+                    var plan = _plans[i] = kernel.Plan(steps[i], Cores.Count * 2, ready >= 0);
                     if (weight >= 0 && plan.Layout is not null)
-                        keeps.Add((i, weight, atOnce));
+                        keeps.Add((i, weight));
                     if (ready >= 0)
                         (preparedInput[i], _prepared[i]) = (ready, frozen.Prepared(steps[i].Inputs[ready], kernel, plan));
                     byte reads = 0;
@@ -308,8 +330,8 @@ internal sealed class CpuEngine(IKernel[]? kernels = null) : IEngine
                     {
                         prepared = ArrayPool<ReadOnlyMemory<byte>>.Shared.Rent(_prepared.Length);
                         _prepared.CopyTo(prepared, 0);
-                        foreach (var (step, weight, atOnce) in _keeps)
-                            prepared[step] = ((CpuHeld)held[weight]!).Laid(_plans[step]!, atOnce);
+                        foreach (var (step, weight) in _keeps)
+                            prepared[step] = ((CpuHeld)held[weight]!).Laid(_plans[step]!);
                     }
                     Work(values, block, 0, prepared);
                     for (int i = 0; i < outputs.Length; i++)

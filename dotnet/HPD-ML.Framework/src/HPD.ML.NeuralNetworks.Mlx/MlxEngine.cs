@@ -58,6 +58,8 @@ internal sealed unsafe class MlxEngine(string? library = null) : IEngine
                 for (int i = 0; i < numbers.Length; i++)
                     numbers[i] = Ternary.At(stored.Values.Span, i);
             }
+            else if (SmallWeights.Is(stored.Format))
+                numbers = SmallWeights.Expand(weight, stored);
             else
                 throw new NotSupportedException($"The MLX engine does not take {stored.Format} weights yet.");
             mlx_array_ values = default, scale = default;

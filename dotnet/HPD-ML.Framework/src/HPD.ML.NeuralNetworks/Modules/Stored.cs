@@ -29,11 +29,20 @@ public abstract class Stored
     /// <summary>Stands for the numbers in a recorded step, or null while the shape is not known.</summary>
     internal Tensor? Leaf { get; private set; }
 
-    /// <summary>The numbers, as the engine holds them. Null until there are some.</summary>
+    /// <summary>The numbers, as the engine holds them. Null until there are some, and while <see cref="Small"/> is not.</summary>
     internal IHeldValue? Value { get; private set; }
 
     /// <summary>
-    /// The numbers now, to look at. Training may write over this array later, so use <see cref="Keep"/> to hold on to it.
+    /// The numbers of a weight that is kept in a small form instead of as floats: ternary, or 8 or 4 bits
+    /// (<see cref="SmallWeights"/>). Such a weight only predicts.
+    /// </summary>
+    internal StoredWeight? Small { get; private set; }
+
+    /// <summary>Whether it holds numbers, in either form.</summary>
+    internal bool HasNumbers => Value is not null || Small is not null;
+
+    /// <summary>
+    /// The float numbers now, to look at. Null if there are none, or only a small form of them. Training may write over this array later, so use <see cref="Keep"/> to hold on to it.
     /// </summary>
     internal float[]? Data => Value?.Read(keep: false).Floats();
 
@@ -52,10 +61,13 @@ public abstract class Stored
     /// <summary>The numbers in this shape, which must be the same every time.</summary>
     /// <exception cref="InvalidOperationException">No step is being recorded: a wrong call must not decide the shape.</exception>
     public Tensor Of(params int[] shape)
-        => this is Weight { Format: WeightFormat.Ternary }
-            ? throw new InvalidOperationException(
-                "A ternary weight is only used with Multiply, because a model keeps no floats of it.")
-            : Numbers(shape);
+    {
+        if (this is Weight { Format: WeightFormat.Ternary })
+            throw new InvalidOperationException(
+                "A ternary weight is only used with Multiply, because a model keeps no floats of it.");
+        var numbers = Numbers(shape);
+        return Small is null ? numbers : Tensor.Widen(numbers);
+    }
 
     private protected Tensor Numbers(int[] shape)
     {
@@ -95,33 +107,47 @@ public abstract class Stored
     /// <summary>Takes numbers that were saved under this name.</summary>
     internal void Load(string name, int[] shape, float[] data)
     {
-        Leaf ??= new Tensor(Op.Weight, shape);
         if (data.Length != Tensor.Count(shape))
             throw new InvalidDataException(
                 $"'{name}' was saved as {Tensor.Describe(shape)}, but with {data.Length} numbers. The file is damaged: copy or save it again.");
-        if (!Leaf.Sizes.SequenceEqual(shape))
-            throw new InvalidDataException(
-                $"'{name}' is {Leaf} now, but was saved as {Tensor.Describe(shape)}. Change the network back, or train it again.");
+        CheckShape(name, shape);
+        if (Small is not null || Leaf is null)
+            (Small, Leaf) = (null, new Tensor(Op.Weight, shape));
         Hold(data);
     }
 
-    /// <summary>
-    /// Drops the float numbers for good: the network only predicts from here on, and reads them as they are stored.
-    /// </summary>
-    internal void Freeze(ElementType format)
+    /// <summary>Takes numbers in a small form, which <paramref name="leaf"/> describes.</summary>
+    internal void Load(string name, Tensor leaf, StoredWeight numbers)
     {
-        Leaf = new Tensor(Op.Weight, Leaf!.Sizes) { Type = format };
-        Value = null;
+        CheckShape(name, leaf.Sizes);
+        (Leaf, Small, Value) = (leaf, numbers, null);
     }
+
+    private void CheckShape(string name, int[] shape)
+    {
+        if (Leaf is not null && !Leaf.Sizes.SequenceEqual(shape))
+            throw new InvalidDataException(
+                $"'{name}' is {Leaf} now, but was saved as {Tensor.Describe(shape)}. Change the network back, or train it again.");
+    }
+
+    /// <summary>What stands for the numbers in a small form, in this shape.</summary>
+    internal Tensor SmallLeaf(int[] shape, ElementType type)
+        => new(Op.Weight, shape, args: type != ElementType.Ternary && this is Weight { ByRows: true } ? [1] : null) { Type = type };
+
+    /// <summary>
+    /// Drops the float numbers for good and keeps these instead: the network only predicts from here on.
+    /// </summary>
+    internal void Freeze(StoredWeight numbers)
+        => (Leaf, Small, Value) = (SmallLeaf(Leaf!.Sizes, numbers.Format), numbers, null);
 
     internal void ForgetShape()
     {
-        if (Value is null)
+        if (!HasNumbers)
             Leaf = null;
     }
 }
 
-/// <summary>What the numbers of a weight are when a model predicts.</summary>
+/// <summary>What the numbers of a weight are when a network predicts.</summary>
 public enum WeightFormat
 {
     /// <summary>32-bit floats, as in training.</summary>
@@ -131,18 +157,57 @@ public enum WeightFormat
     /// -1, 0 or 1, with one scale for the whole weight: 2 bits each. Training keeps them as floats and computes with
     /// their rounded values: the scale is the average size of the numbers, and each number is divided by it, cut
     /// to between -1 and 1 and rounded. The rows they are multiplied with are rounded to 8 bits. The gradients pass both
-    /// roundings unchanged. Such a weight is used with <see cref="Weight.Multiply"/> only.
+    /// roundings unchanged. Such a weight is used with <see cref="Weight.Multiply"/> only. It is declared when the weight
+    /// is made, because training has to know of it.
     /// </summary>
-    Ternary
+    Ternary,
+
+    /// <summary>
+    /// 8 bits: whole numbers from -127 to 127, with a scale for each 32 of them. A network that was trained in floats is
+    /// changed to it with <c>Shrink</c>, or as it is loaded.
+    /// </summary>
+    Int8,
+
+    /// <summary>
+    /// 4 bits, with a scale and a zero point for each 32 of them. Smaller and less exact than <see cref="Int8"/>. Had in
+    /// the same way. Tables that lines are looked up in, such as of words, are kept in 8 bits, as they lose most in 4.
+    /// </summary>
+    Int4
 }
 
 /// <summary>Numbers that training improves.</summary>
 public sealed class Weight(Start start = Start.Random, WeightFormat format = WeightFormat.Float) : Stored(start)
 {
-    internal WeightFormat Format => format;
+    internal WeightFormat Format { get; } = format is WeightFormat.Float or WeightFormat.Ternary
+        ? format
+        : throw new ArgumentException(
+            $"A weight is not made as {format}. Make it in floats, train it, and then call Shrink on the network.", nameof(format));
 
     /// <summary>A table that rows are looked up in by number, such as one of word numbers.</summary>
     internal bool LookedUp { get; init; }
+
+    /// <summary>Whether its lines are its rows in a small form, because rows are what is read of it.</summary>
+    internal bool ByRows => LookedUp;
+
+    /// <summary>Whether it stays in floats when the network is shrunk: small, and every number of it counts.</summary>
+    internal bool StaysFloat { get; init; }
+
+    /// <summary>What a matrix of this shape is kept as in this format, or null if it stays as it is.</summary>
+    internal ElementType? SmallType(int[] shape, WeightFormat wanted)
+        => Format != WeightFormat.Float || StaysFloat || shape.Length != 2 || wanted == WeightFormat.Float ? null
+            // A table is also the output of a language model, where 4 bits lose much.
+            : wanted == WeightFormat.Int4 && !ByRows ? ElementType.Int4
+            : ElementType.Int8;
+
+    /// <summary>Changes its float numbers to this format, and drops the floats.</summary>
+    internal void Shrink(WeightFormat wanted)
+    {
+        if (Data is { } numbers && SmallType(Leaf!.Sizes, wanted) is { } type)
+        {
+            var leaf = SmallLeaf(Leaf.Sizes, type);
+            Load("", leaf, SmallWeights.Pack(numbers, leaf));
+        }
+    }
 
     /// <summary>
     /// x times a matrix of these numbers, which has as many rows as the last axis of x, and size columns. With
@@ -151,14 +216,14 @@ public sealed class Weight(Start start = Start.Random, WeightFormat format = Wei
     public Tensor Multiply(Tensor x, int size)
     {
         int inner = x.Sizes[^1];
-        if (format == WeightFormat.Float)
+        if (Format == WeightFormat.Float)
             return Tensor.MatMul(x, Of(inner, size));
 
         Recording.NeedOutsideLoop("Multiply of a ternary weight");
         var rows = Tensor.Reshape(x, -1, inner);
         var result = Leaf is { Type: ElementType.Ternary } frozen
             ? frozen.Sizes.SequenceEqual([inner, size])
-                ? Tensor.ByteMatMul(rows, frozen)
+                ? Tensor.ByteMatMul(rows, Recording.Current!.Read(this))
                 : throw new InvalidOperationException($"These numbers are {frozen}, but the layer now asks for [{inner}, {size}].")
             : Rounded(rows, Numbers([inner, size]));
         return Tensor.Reshape(result, [.. x.Sizes[..^1], size]);

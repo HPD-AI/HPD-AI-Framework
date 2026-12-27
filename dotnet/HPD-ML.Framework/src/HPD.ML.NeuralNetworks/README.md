@@ -497,21 +497,6 @@ Without a temperature it takes the likeliest word every time. `GenerationOptions
 forced words and several answers to one prompt, and `generator.Filters` takes an `ITokenFilter` of your own. It stops
 where what the network remembers is full.
 
-## Predicting in 8 bits
-
-One setting makes a `Generator` or a predicting `Step` compute in 8 bits:
-
-```csharp
-var small = new Gpt2(words: 100, positions: 64, width: 32, layers: 2, heads: 4);
-var quick = new Generator(small, new() { MaxNewTokens = 200 }, Precision.Int8);
-var quickly = new Step(x => [small.Forward(x[0])], training: false, precision: Precision.Int8);
-```
-
-The processor engine then rounds every weight that is the right side of a matrix product once, and what it is multiplied
-with in every run. It is faster, and the scores differ a little, so the likeliest word is sometimes another one. The same
-bits come out on every processor. The network keeps its weights in 32 bits, so the rounded ones take about a quarter as
-much memory on top. The other engines compute in 32 bits, and training refuses it.
-
 ## A published network
 
 GPT-2 can be run with the weights OpenAI and others published. Put its `config.json` and `model.safetensors` in a folder:
@@ -523,6 +508,34 @@ var scores = reads.Run(new Values([15496, 995], 1, 2))[0];    // a score for eve
 ```
 
 For a network of your own, `Load` takes each weight from a `SafeTensorsFile`: you say in which tensor each one is.
+
+## Weights in 8 or 4 bits
+
+A trained network predicts with much less memory, and faster, with its matrices in 8 or 4 bits:
+
+```csharp
+var tiny = Gpt2.FromFolder("gpt2", WeightFormat.Int4);    // made small as it is read, one matrix at a time
+var writes = new Generator(tiny, new() { MaxNewTokens = 200 });
+
+var trained = new Gpt2(words: 100, positions: 64, width: 32, layers: 2, heads: 4);
+new Step(x => [trained.Forward(x[0])], training: false).Run(new Values([1, 2], 1, 2));
+trained.Shrink(WeightFormat.Int8);                        // or change one that is already there
+trained.Save("small.hpd");                                // stays small in the file
+var loaded = Module.Load<Gpt2>("small.hpd");
+```
+
+That is the only place where you choose: `Generator`, `Step` and `network.Write` of `HPD.ML.Text` follow the weights.
+The floats are dropped, so a shrunk network only predicts: to train it further, train in floats and shrink the result.
+Layers that are still in floats can be trained on top of it, with `Gradients.Of(loss, layer)`.
+
+| `WeightFormat` | A matrix takes | What changes |
+| --- | --- | --- |
+| `Int8` | a little over a quarter | The likeliest word of GPT-2 small is another one about 1 time in 6 |
+| `Int4` | about a seventh | About 1 time in 5. Tables of words stay in 8 bits, as they lose much more in 4 |
+
+Scales, biases, the table of positions and filters for images stay in floats. What a matrix is multiplied with is rounded to
+8 bits in every run, and the same bits come out on every processor. Other engines make floats of the small matrices, and so
+does a gradient that goes back through one. A model from a pipeline cannot be shrunk yet.
 
 ## Saving
 

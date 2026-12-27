@@ -8,6 +8,24 @@ public class WritingTests
     private static Tokenizer Tokens
         => Tokenizer.Tiktoken(Path.Combine(AppContext.BaseDirectory, "BpeGold", "cl100k.tiktoken"), Split.Cl100k);
 
+    // The choice is made once, on the network: writing with it needs no setting of its own.
+    [Theory]
+    [InlineData(WeightFormat.Int8)]
+    [InlineData(WeightFormat.Int4)]
+    public void AShrunkNetworkWrites_AsItsGeneratorDoes(WeightFormat format)
+    {
+        var tokens = Tokens;
+        var network = new Gpt2(tokens.Count, 64, 8, 1, 2);
+        var options = new GenerationOptions { MaxNewTokens = 12, Temperature = 1, Seed = 3 };
+        const string prompt = "Hello there";
+        new Step(x => [network.Forward(x[0])], training: false).Run(new Values([1], 1, 1));
+
+        network.Shrink(format);
+
+        var words = new Generator(network, options).Run(tokens.Encode(prompt)).ToArray();
+        Assert.Equal(tokens.Decode(words), string.Concat(network.Write(prompt, tokens, options)));
+    }
+
     [Fact]
     public void TheTextIsWhatTheWordsSay_AndEndsBeforeAStopString()
     {

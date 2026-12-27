@@ -26,12 +26,6 @@ internal interface IKernel
     /// <summary>Which input it can prepare when that one is a frozen weight, or -1.</summary>
     int Prepares(Tensor node) => -1;
 
-    /// <summary>
-    /// Whether that input is also laid out in the first run when it is a held weight that the program leaves as it is.
-    /// Others wait for a second run, as such a weight may change before it.
-    /// </summary>
-    bool LaysOutAtOnce => false;
-
     /// <summary>Settles everything about one node that does not depend on the numbers.</summary>
     /// <param name="mostTiles">In how many parts it may be done: 1 where other cores do the same for other rows.</param>
     /// <param name="prepared">Whether the input that <see cref="Prepares"/> names will come prepared.</param>
@@ -67,6 +61,9 @@ internal interface IKernelPlan : IParts
     /// weight. Only a layout that has one is kept for a held weight.
     /// </summary>
     object? Layout => null;
+
+    /// <summary>Whether it reads a frozen weight as it is stored, so that nothing has to be made of it.</summary>
+    bool TakesStored => false;
 
     /// <summary>Makes its own layout of a frozen weight, <see cref="KernelSizes.Prepared"/> bytes of it.</summary>
     void Prepare(StoredWeight weight, Span<byte> prepared) => throw new NotSupportedException("This kernel prepares nothing.");
@@ -131,7 +128,7 @@ internal static class Kernels
     public const string Show = "HPD_ML_KERNELS";
 
     /// <summary>The first that accepts is taken. An ordinary list, so that it works ahead of time without reflection.</summary>
-    public static readonly IKernel[] All = [new TernaryKernel(), new Int8Kernel(), new PanelKernel(), new FilterGradientKernel(), new PoolKernel(), new PlainKernel()];
+    public static readonly IKernel[] All = [new TernaryKernel(), new SmallKernel(), new PanelKernel(), new FilterGradientKernel(), new PoolKernel(), new PlainKernel()];
 
     private static IKernel[] _inUse = All;
 

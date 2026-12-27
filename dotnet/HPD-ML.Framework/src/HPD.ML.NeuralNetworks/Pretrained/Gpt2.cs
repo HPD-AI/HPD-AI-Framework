@@ -46,7 +46,12 @@ public sealed partial class Gpt2(int words, int positions, int width, int layers
     /// <summary>
     /// The network of a folder as published on Hugging Face, with its <c>config.json</c> and <c>model.safetensors</c>.
     /// </summary>
-    public static Gpt2 FromFolder(string folder)
+    /// <param name="folder">The folder.</param>
+    /// <param name="format">
+    /// <see cref="WeightFormat.Int8"/> or <see cref="WeightFormat.Int4"/> to make its matrices small as they are read, one
+    /// at a time, as <see cref="Module.Shrink"/> does.
+    /// </param>
+    public static Gpt2 FromFolder(string folder, WeightFormat format = WeightFormat.Float)
     {
         using var config = JsonDocument.Parse(File.ReadAllBytes(Path.Combine(folder, "config.json")));
         var settings = config.RootElement;
@@ -73,7 +78,8 @@ public sealed partial class Gpt2(int words, int positions, int width, int layers
             file,
             name => Where(name, prefix),
             name => name == "lm_head.weight" || name.EndsWith(".attn.bias", StringComparison.Ordinal)
-                || name.EndsWith(".attn.masked_bias", StringComparison.Ordinal));
+                || name.EndsWith(".attn.masked_bias", StringComparison.Ordinal),
+            format);
         return network;
     }
 
