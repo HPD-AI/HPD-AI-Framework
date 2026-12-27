@@ -56,6 +56,7 @@ let call = null;   // browser offers: the client owns the peer connection
 let pc = null;     // the peer connection either way, for the pair and ufrag readout
 let ctx = null;
 let outgoing = null;
+let remoteStream = null; // the played stream of an "HPD offers" call
 let dtmfAnalyser = null; // a fast, unsmoothed analyser on the played audio, for the DTMF scenario
 
 function render() { document.getElementById('status').textContent = JSON.stringify(state, null, 2); }
@@ -108,6 +109,13 @@ function analyse(stream) {
   }, 250);
 }
 
+// The server's voice, once its first media arrived.
+function remoteVoice() {
+  return call.remoteAudio ? Promise.resolve(call.remoteAudio) : new Promise(resolve => {
+    call.on('track', event => { if (event.kind === 'audio' && event.stream) resolve(event.stream); });
+  });
+}
+
 async function startBrowserOffers() {
   state.mode = 'browser offers'; state.phase = 'starting'; render();
   await setUpAudio();
@@ -117,7 +125,7 @@ async function startBrowserOffers() {
   state.connection = call.state;
   call.on('state', s => { state.connection = s; render(); });
   call.on('error', fail);
-  if (call.remoteAudio) analyse(call.remoteAudio); else call.on('track', analyse);
+  remoteVoice().then(analyse);
   state.pcId = call.pcId;
   state.phase = 'answer applied';
   document.getElementById('restart').disabled = false;
@@ -234,13 +242,41 @@ function toneSnr(samples, rate, hz) {
   return { snr: present.length ? Math.round(present[Math.floor(present.length / 2)] * 10) / 10 : null, windows: present.length, amplitude: loudest };
 }
 
+// For the automated run (ci/chrome-interop.mjs): the median SNR of a tone in the raw remote audio over durationMs, the same
+// measurement the SIP scenario uses, plus the packet counters the browser saw meanwhile.
+window.hpdHarness = {
+  async measureTone(hz, durationMs) {
+    const remote = call ? await remoteVoice() : remoteStream;
+    const tap = await startRawCapture(remote);
+    tap.take();
+    const lostBefore = await inboundLost();
+    await sleep(durationMs);
+    const samples = tap.take();
+    tap.stop();
+    const fit = toneSnr(samples, ctx.sampleRate, hz);
+    return { snrDb: fit.snr, windows: fit.windows, seconds: Math.round(samples.length / ctx.sampleRate * 10) / 10, browserLost: (await inboundLost()) - lostBefore };
+  },
+  closePeerConnection() { pc.close(); },
+  async stats() {
+    const out = { candidatePair: null, transport: null, inbound: null, outbound: null, codecs: [] };
+    (await pc.getStats()).forEach(report => {
+      if (report.type === 'candidate-pair' && report.nominated !== false && report.state === 'succeeded') out.candidatePair = { ...report };
+      if (report.type === 'transport') out.transport = { ...report };
+      if (report.type === 'inbound-rtp' && report.kind === 'audio') out.inbound = { ...report };
+      if (report.type === 'outbound-rtp' && report.kind === 'audio') out.outbound = { ...report };
+      if (report.type === 'codec') out.codecs.push(report.mimeType);
+    });
+    return out;
+  }
+};
+
 async function sipStatus() { return (await fetch('/sip/status')).json(); }
 
 async function runSipBridgeScenario() {
   const result = { phase: 'starting the browser call' };
   state.sip = result; render();
   if (!call) await startBrowserOffers();
-  const remote = call.remoteAudio ?? await new Promise(resolve => call.on('track', resolve));
+  const remote = await remoteVoice();
   const tap = await startRawCapture(remote);
 
   // 1. HPD dials the PBX and bridges; wait for the SIP leg.
@@ -314,6 +350,7 @@ async function startHpdOffers() {
   pc.ontrack = event => {
     const stream = event.streams[0] || new MediaStream([event.track]);
     document.getElementById('remote').srcObject = stream;
+    remoteStream = stream;
     analyse(stream);
   };
   const offer = await fetch('/hpd-offer');

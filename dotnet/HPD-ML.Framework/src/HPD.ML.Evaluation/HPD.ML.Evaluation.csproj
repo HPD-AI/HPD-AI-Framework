@@ -11,6 +11,7 @@
 
   <ItemGroup>
     <InternalsVisibleTo Include="HPD.ML.Evaluation.Tests" />
+    <InternalsVisibleTo Include="HPD.ML.Tuning" />
   </ItemGroup>
 
   <ItemGroup>

@@ -18,7 +18,7 @@ HPD.Calls.Sip.Tests                   SipEndpoint, SipCall, trunks and presets, 
 HPD.Calls.LiveKit.Tests               LiveKitRooms, LiveKitCall, LiveKitDialer, LiveKitOptions: selection, ending, reconnection, SIP
 HPD.Audio.VoiceActivity.Tests         the endpointing timers and scenarios, the energy detector, VoiceActivityMonitor, the Silero wrapper and the shipped model
 HPD.Audio.TurnDetection.Tests         the end-of-turn contract, the Smart Turn window and features and the shipped model
-HPD.Media.Architecture.Tests          the package dependency graph, the publish workflow, the SIP oracle's independence
+HPD.Media.Architecture.Tests          the package dependency graph, the publish workflow, the event id ranges, the SIP oracle's independence
 HPD.Media.Diagnostics.Tests.Telemetry
 HPD.Media.Dtls.BouncyCastle.Tests     includes the WebRtcCall end-to-end tests
 HPD.Media.LiveKit.Tests               the LiveKit protobuf codec and generator, golden vectors, tokens, the signal client, the room connection, reconnection, the server API client
@@ -26,6 +26,14 @@ HPD.Media.LiveKit.Interop.Tests       against livekit/livekit-server:v1.14.1 in 
 HPD.Media.Rtp.Tests.Vectors
 HPD.Media.Rtp.Audio.Tests.Vectors
 HPD.Media.Rtp.Audio.Sdp.Tests.Vectors
+HPD.Media.Rtp.Video.Tests.Vectors     the VP8 and H.264 payload formats: descriptor and NAL vectors, packetiser limits, fuzzing, allocation gates
+HPD.Media.Rtp.Video.Sdp.Tests.Vectors the VP8 and H.264 format rules: profile matching, levels, encoder limits from fmtp
+HPD.Video.Primitives.Tests            frame layouts and strides, the recycling frame pool, frame sinks, allocation gates
+HPD.Video.Codecs.Tests                H.264 NAL, SPS and PPS vectors, encoder limits, the codec set, allocation gates
+HPD.Video.Codecs.Vpx.Tests            the libvpx binding: adapters over fake providers, ABI and layout checks, and native tests with HPD_LIBVPX_PATH
+HPD.Video.Codecs.OpenH264.Tests       the OpenH264 binding: adapters over fake providers, decode limits, and native tests with HPD_OPENH264_PATH
+HPD.Video.RoundTrip.Tests             encode, packetise, depacketise and decode for VP8 and H.264: PSNR, bitrate, keyframes, loss, allocation (needs both paths)
+HPD.Video.Pipeline.Tests              the video media map, frame assembly and reference rules, H.264 parameter sets, a loss simulator, fuzzing, allocation gates
 HPD.Media.Rtp.Repair.Tests.Vectors
 HPD.Media.Rtcp.Tests.Vectors
 HPD.Media.Rtcp.Feedback.Tests.Vectors

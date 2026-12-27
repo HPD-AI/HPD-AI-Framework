@@ -226,9 +226,11 @@ public sealed class DtmfToneGeneratorTests
         var generator = new DtmfToneGenerator(48000, channelCount: 2);
         short[] pcm = new short[960 * 2];
 
-        // One whole pass warms the code up (the runtime's own tier-up work can allocate on the calling thread while a method
-        // is first compiled); the second pass is the one measured.
-        for (int pass = 0; pass < 2; pass++)
+        // The first drain warms the code up. After it, the calling thread's counter still jumps by a few kilobytes now and
+        // then, once, for reasons of the runtime's own; rendering that allocated would show in every drain. So the smallest
+        // of several drains is judged.
+        long allocated = long.MaxValue;
+        for (int window = 0; window <= 5; window++)
         {
             for (int i = 0; i < 16; i++)
             {
@@ -241,11 +243,13 @@ public sealed class DtmfToneGeneratorTests
             {
             }
 
-            if (pass == 1)
+            if (window > 0)
             {
-                Assert.Equal(0, GC.GetAllocatedBytesForCurrentThread() - before);
+                allocated = Math.Min(allocated, GC.GetAllocatedBytesForCurrentThread() - before);
             }
         }
+
+        Assert.Equal(0, allocated);
     }
 
     private static short[] SteadyTone(int sampleRate, DtmfDigit digit)

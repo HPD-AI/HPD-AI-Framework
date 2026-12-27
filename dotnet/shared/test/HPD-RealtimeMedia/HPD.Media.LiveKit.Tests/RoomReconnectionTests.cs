@@ -413,10 +413,12 @@ public sealed partial class RoomReconnectionTests
         Assert.All(attempts, a => Assert.Equal(LiveKitReconnectKind.Resume, a.Kind));
         Assert.False(harness.Room.Completion.IsCompleted);
 
+        // The server has the seventh request; the timeout must not overtake the room's handling of its refusal.
+        await EventuallyAsync(() => reconnects.Count("resume", "failure") == 7, "the seventh failure");
         time.Advance(TimeSpan.FromSeconds(30) - time.Elapsed);
         LiveKitRoomDisconnect disconnect = await harness.Room.Completion.WaitAsync(RoomHarness.Timeout);
         Assert.Equal(LiveKitRoomDisconnectKind.ReconnectFailed, disconnect.Kind);
-        Assert.True(reconnects.Count("resume", "failure") >= 7);
+        Assert.Equal(7, reconnects.Count("resume", "failure"));
         Assert.Equal(1, reconnects.Count("resume", "timeout"));
         Assert.Equal(0, reconnects.Count("resume", "success"));
     }

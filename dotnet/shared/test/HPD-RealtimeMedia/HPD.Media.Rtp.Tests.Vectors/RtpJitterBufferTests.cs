@@ -275,6 +275,51 @@ public sealed class RtpJitterBufferTests
         Assert.Equal(0, run.Buffer.Statistics.ConcealedFrames);
     }
 
+    [Theory]
+    [InlineData(100, 80)]
+    [InlineData(100, 120)]
+    [InlineData(100, 180)]
+    [InlineData(30, 180)]
+    [InlineData(1000, 180)]
+    public void SenderStall_ThatNeverCatchesUp_DelaysTheAudioInsteadOfDroppingIt(int at, int stallMs)
+    {
+        // The timestamps run on across the stall, so it is no transmission gap: every later packet is just later.
+        int count = at + 200;
+        List<Packet> packets = Stream(count, (i, _) => (i * FrameMs) + 25 + (i >= at ? stallMs : 0));
+
+        Run run = Simulate(new RtpJitterBufferOptions(), packets, endMs: (count * FrameMs) + 1000);
+
+        RtpJitterBufferStatistics stats = run.Buffer.Statistics;
+        Assert.Equal(0, stats.LatePackets);
+        Assert.InRange(stats.DiscardedPackets, 0, 1); // at most one step back towards the target
+        Assert.Equal(count, stats.PlayedPackets + stats.DiscardedPackets);
+        List<int> played = [.. run.Items.Where(x => x.Kind == RtpPlayoutKind.Packet).Select(x => x.Index)];
+        Assert.Equal(played.Order(), played);
+        Assert.InRange(run.LastDelayMs, 0, 200 + FrameMs);
+    }
+
+    [Theory]
+    [InlineData(120)]
+    [InlineData(180)]
+    public void SenderStall_ThenABurst_PlaysTheBurstAndReturnsTowardsTheTarget(int stallMs)
+    {
+        const int at = 100;
+        const int count = at + 200;
+        double resumeMs = (at * FrameMs) + 25 + stallMs;
+        List<Packet> packets = Stream(count, (i, _) =>
+            i < at ? (i * FrameMs) + 25 : Math.Max((i * FrameMs) + 25, resumeMs + ((i - at) * 0.1)));
+
+        Run run = Simulate(new RtpJitterBufferOptions(), packets, endMs: (count * FrameMs) + 1000);
+
+        // Nothing is dropped as late. The delay the stall added is worked off one packet per 200 ms at most, down to
+        // 60 ms above the target.
+        RtpJitterBufferStatistics stats = run.Buffer.Statistics;
+        Assert.Equal(0, stats.LatePackets);
+        Assert.Equal(count, stats.PlayedPackets + stats.DiscardedPackets);
+        Assert.True(stats.DiscardedPackets * FrameMs < stallMs, $"discarded {stats.DiscardedPackets}");
+        Assert.True(run.LastDelayMs <= run.LastTargetMs + 60 + FrameMs, $"delay {run.LastDelayMs}, target {run.LastTargetMs}");
+    }
+
     [Fact]
     public void PacketArrivingAfterItsLossStep_IsLate()
     {
@@ -289,6 +334,46 @@ public sealed class RtpJitterBufferTests
         Assert.Equal(RtpJitterBufferInsertResult.Late, run.InsertResultsInArrivalOrder[lateInsert]);
         Assert.Equal(1, run.Buffer.Statistics.LatePackets);
         Assert.DoesNotContain(run.Items, x => x.Index == 30 && x.Kind == RtpPlayoutKind.Packet);
+    }
+
+    /// <summary>
+    /// A receiver that stood still past the idle timeout asks for steps before the packets that came meanwhile are inserted. What
+    /// it holds is good audio: it plays, and only then does the stream go idle.
+    /// </summary>
+    [Theory]
+    [InlineData(490)]
+    [InlineData(510)]
+    [InlineData(2000)]
+    public void AfterAStallOfTheReceiver_WhatIsBufferedPlays_BeforeTheStreamGoesIdle(int stallMs)
+    {
+        RtpJitterBuffer buffer = new(new RtpJitterBufferOptions(), ClockRate);
+        long origin = 7_000_000_000;
+        byte[] payload = new byte[8];
+        int played = 0;
+        for (int i = 0; i < 50; i++)
+        {
+            long arrival = origin + Ms(i * FrameMs);
+            buffer.Insert(Header((ushort)(1000 + i), (uint)(i * FrameUnits)), payload, arrival);
+            while (buffer.TryDequeue(arrival, out RtpPlayoutItem item))
+            {
+                Assert.Equal(RtpPlayoutKind.Packet, item.Kind);
+                played++;
+            }
+        }
+
+        Assert.InRange(buffer.Statistics.BufferedPackets, 2, 3);
+        long resumed = origin + Ms((49 * FrameMs) + stallMs);
+        while (buffer.TryDequeue(resumed, out RtpPlayoutItem item))
+        {
+            played += item.Kind == RtpPlayoutKind.Packet ? 1 : 0;
+        }
+
+        Assert.Equal(50, played);
+        Assert.Equal(50, buffer.Statistics.PlayedPackets);
+        Assert.Equal(0, buffer.Statistics.BufferedPackets);
+
+        // Idle once empty: the next packet starts a fresh timeline, and what stood still is not made up with silence.
+        Assert.InRange(buffer.Statistics.SilenceFrames, 0, stallMs > 500 ? 0 : 500 / FrameMs);
     }
 
     [Fact]

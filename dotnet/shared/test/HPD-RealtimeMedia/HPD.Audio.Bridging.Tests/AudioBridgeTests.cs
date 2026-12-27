@@ -424,6 +424,36 @@ public sealed class AudioBridgeTests(ITestOutputHelper log)
         Assert.Equal(CallEnd.HungUp, b.End);
     }
 
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(false, false)]
+    public async Task ALegThatStopsSendingOrReceiving_IsWaitedFor_AndTheBridgeGoesOn(bool canReceive, bool canSend)
+    {
+        var browser = new FakeCall("browser", Formats.Pcm(8000, 1));
+        var phone = new FakeCall("phone", Formats.Pcm(8000, 1));
+        await using AudioBridge bridge = await StartConnectedAsync(browser, phone);
+        FeedTone(browser, 5, 1000);
+        FeedTone(phone, 5, 1000);
+        await WaitUntilAsync(() => browser.Sent.Frames == 5 && phone.Sent.Frames == 5);
+
+        browser.SetDirections(canReceive, canSend);
+        FeedTone(browser, 5, 1000);
+        FeedTone(phone, 5, 1000);
+        // The direction that still works goes on; the other one carries nothing.
+        await WaitUntilAsync(() => bridge.Statistics.SecondToFirstFrames == 10 && bridge.Statistics.FirstToSecondFrames == (canReceive ? 10 : 5));
+        Assert.False(bridge.Completion.IsCompleted);
+        Assert.Equal(canSend ? 10 : 5, browser.Sent.Frames);
+        Assert.Equal(canReceive ? 10 : 5, phone.Sent.Frames);
+
+        browser.SetDirections(canReceive: true, canSend: true);
+        FeedTone(browser, 5, 1000);
+        FeedTone(phone, 5, 1000);
+        await WaitUntilAsync(() => browser.Sent.Frames == (canSend ? 15 : 10) && phone.Sent.Frames == (canReceive ? 15 : 10));
+        Assert.False(bridge.Completion.IsCompleted);
+        Assert.Null(browser.End);
+    }
+
     [Fact]
     public async Task Preconditions_ThrowArgumentException()
     {

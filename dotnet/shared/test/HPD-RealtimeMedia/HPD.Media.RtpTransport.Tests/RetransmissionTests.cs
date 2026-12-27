@@ -13,10 +13,16 @@ public sealed class RetransmissionTests
 
     private static byte[] Packet(ushort seq) => Wire.Rtp(Wire.LocalSsrc, seq, seq * 960u, payloadLength: 10, fill: (byte)seq);
 
+    /// <summary>Keeps a packet that went out, as the egress loop does.</summary>
+    private static void StoreSent(RtpRetransmissionStore store, ushort seq, ulong extended, byte[] packet, in RtpExtensionValues values, long now)
+    {
+        store.Store(seq, extended, packet, values, RtpHeaderExtensionMap.Empty, default, now);
+    }
+
     private static RetransmissionLookup Take(RtpRetransmissionStore store, ushort seq, long now, ulong latest, out byte[] packet, out RtpExtensionValues values)
     {
         byte[] buffer = new byte[256];
-        RetransmissionLookup result = store.TryTakeForResend(seq, now, buffer, latest, out int length, out values);
+        RetransmissionLookup result = store.TryTakeForResend(seq, now, buffer, latest, RtpHeaderExtensionMap.Empty, out int length, out values, out _, out _);
         packet = buffer[..length];
         return result;
     }
@@ -27,7 +33,7 @@ public sealed class RetransmissionTests
         using var store = new RtpRetransmissionStore(Audio, Frequency);
         var values = new RtpExtensionValues { AudioLevel = new RtpAudioLevel(40, voice: true) };
 
-        store.Store(100, 100, Packet(100), values, now: 0);
+        StoreSent(store, 100, 100, Packet(100), values, now: 0);
 
         Assert.Equal(RetransmissionLookup.Found, Take(store, 100, 10, 100, out byte[] packet, out RtpExtensionValues kept));
         Assert.Equal(Packet(100), packet);
@@ -41,7 +47,7 @@ public sealed class RetransmissionTests
         Assert.Equal(512, RtpRetransmissionOptions.AudioDefault.MaxPackets);
         Assert.Equal(TimeSpan.FromSeconds(10), RtpRetransmissionOptions.AudioDefault.MaxAge);
         Assert.Equal(2048, RtpRetransmissionOptions.VideoDefault.MaxPackets);
-        Assert.Equal(TimeSpan.FromSeconds(1), RtpRetransmissionOptions.VideoDefault.MaxAge);
+        Assert.Equal(TimeSpan.FromSeconds(3), RtpRetransmissionOptions.VideoDefault.MaxAge);
         using var store = new RtpRetransmissionStore(Audio, Frequency);
         Assert.Equal(512, store.Capacity);
     }
@@ -50,10 +56,10 @@ public sealed class RetransmissionTests
     public void Store_ForgetsAPacketOlderThanTheMaximumAge()
     {
         using var store = new RtpRetransmissionStore(Audio, Frequency);
-        store.Store(5, 5, Packet(5), default, now: 0);
+        StoreSent(store, 5, 5, Packet(5), default, now: 0);
 
         Assert.Equal(RetransmissionLookup.Found, Take(store, 5, 9 * Frequency, 5, out _, out _));
-        store.Store(6, 6, Packet(6), default, now: 0);
+        StoreSent(store, 6, 6, Packet(6), default, now: 0);
         Assert.Equal(RetransmissionLookup.NotStored, Take(store, 6, (10 * Frequency) + 1, 6, out _, out _));
     }
 
@@ -61,26 +67,25 @@ public sealed class RetransmissionTests
     public void Store_ReusesASlotAfter512Packets_SoTheOlderOneIsGone()
     {
         using var store = new RtpRetransmissionStore(Audio, Frequency);
-        store.Store(1, 1, Packet(1), default, now: 0);
-        store.Store(513, 513, Packet(513), default, now: 0);
+        StoreSent(store, 1, 1, Packet(1), default, now: 0);
+        StoreSent(store, 513, 513, Packet(513), default, now: 0);
 
         Assert.Equal(RetransmissionLookup.NotStored, Take(store, 1, 1, 513, out _, out _));
         Assert.Equal(RetransmissionLookup.Found, Take(store, 513, 1, 513, out _, out _));
     }
 
     [Fact]
-    public void Resend_IsThrottledTo100Milliseconds_PerPacket()
+    public void Resend_IsThrottledToOneRoundTrip_PerPacket_Here100Milliseconds()
     {
         using var store = new RtpRetransmissionStore(Audio, Frequency);
-        store.Store(7, 7, Packet(7), default, now: 0);
-        store.Store(8, 8, Packet(8), default, now: 0);
+        StoreSent(store, 7, 7, Packet(7), default, now: 0);
+        StoreSent(store, 8, 8, Packet(8), default, now: 0);
 
         long start = 5 * Frequency;
         Assert.Equal(RetransmissionLookup.Found, Take(store, 7, start, 8, out _, out _));
         Assert.Equal(RetransmissionLookup.Throttled, Take(store, 7, start + (99 * Frequency / 1000), 8, out _, out _));
         Assert.Equal(RetransmissionLookup.Found, Take(store, 8, start + (50 * Frequency / 1000), 8, out _, out _));
         Assert.Equal(RetransmissionLookup.Found, Take(store, 7, start + (100 * Frequency / 1000), 8, out _, out _));
-        Assert.Equal(TimeSpan.FromMilliseconds(100), RtpTransportLimits.MinResendInterval);
     }
 
     [Theory]
@@ -100,8 +105,8 @@ public sealed class RetransmissionTests
     public void Store_ReportsTooOld_ForAPacket2To15OrMoreBehind_AndFoundAcrossARollover()
     {
         using var store = new RtpRetransmissionStore(Audio, Frequency);
-        store.Store(0xFFF0, 0xFFF0, Packet(0xFFF0), default, now: 0);
-        store.Store(1, 1, Packet(1), default, now: 0);
+        StoreSent(store, 0xFFF0, 0xFFF0, Packet(0xFFF0), default, now: 0);
+        StoreSent(store, 1, 1, Packet(1), default, now: 0);
 
         Assert.Equal(RetransmissionLookup.Found, Take(store, 0xFFF0, 1, 0x10005, out _, out _));
         Assert.Equal(RetransmissionLookup.TooOld, Take(store, 1, 1, 0x8001, out _, out _));

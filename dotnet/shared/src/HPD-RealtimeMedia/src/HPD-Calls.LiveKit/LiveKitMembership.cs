@@ -1,5 +1,6 @@
 using System.Runtime.CompilerServices;
 using HPD.Media.LiveKit;
+using HPD.Media.RtpTransport;
 using HPD.Media.WebRTC;
 
 namespace HPD.Calls.LiveKit;
@@ -19,6 +20,12 @@ internal interface ILiveKitMembership : IAsyncDisposable
     IReadOnlyList<LiveKitLocalTrack> PublishedTracks { get; }
 
     LiveKitRoomDisconnect? Disconnect { get; }
+
+    /// <summary>
+    /// The bandwidth estimate of the room's one peer connection, shared by every call in the room, or null while the room has no connected peer
+    /// (<see cref="LiveKitRoomConnection.Bandwidth"/>).
+    /// </summary>
+    RtpBandwidthEstimate? Bandwidth { get; }
 
     Task<LiveKitRoomDisconnect> Completion { get; }
 
@@ -63,6 +70,8 @@ internal sealed class LiveKitConnectionMembership(LiveKitRoomConnection connecti
     public IReadOnlyList<LiveKitLocalTrack> PublishedTracks => connection.PublishedTracks;
 
     public LiveKitRoomDisconnect? Disconnect => connection.Disconnect;
+
+    public RtpBandwidthEstimate? Bandwidth => connection.Bandwidth;
 
     public Task<LiveKitRoomDisconnect> Completion => connection.Completion;
 

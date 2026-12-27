@@ -6,7 +6,7 @@ namespace HPD.ML.Clustering;
 /// </summary>
 internal static class KMeansParallelInit
 {
-    internal static float[] Initialize(float[][] data, int k, int dim, Random rng)
+    internal static float[] Initialize(float[][] data, int k, int dim, Random rng, CancellationToken ct)
     {
         int n = data.Length;
         int oversampleFactor = 2 * k;
@@ -25,6 +25,7 @@ internal static class KMeansParallelInit
             // Update min distances to ALL candidates (not just new ones)
             for (int i = 0; i < n; i++)
             {
+                ct.ThrowIfCancellationRequested();
                 foreach (var candidate in candidates)
                 {
                     float dist = DistanceHelper.DistanceSquared(data[i], candidate, dim);
@@ -59,6 +60,6 @@ internal static class KMeansParallelInit
                 candidates.Add((float[])data[rng.Next(n)].Clone());
         }
 
-        return KMeansPlusPlusInit.Initialize(candidates.ToArray(), k, dim, rng);
+        return KMeansPlusPlusInit.Initialize(candidates.ToArray(), k, dim, rng, ct);
     }
 }

@@ -8,6 +8,78 @@ HPD ML DataSources package for HPD applications.
 dotnet add package HPD-ML-DataSources
 ```
 
+## Column names that the compiler checks
+
+`"Prise"` in place of `"Price"` is found when the program runs. To find it when you build, point a class at the file:
+
+```csharp
+[CsvColumns("houses.csv")]
+public static partial class House;
+```
+
+Now `House` has every column of the file, your editor suggests them, and a wrong one does not compile:
+
+```csharp
+var model = (ILearner.MinMaxNormalize(House.Size)
+    | ILearner.LightGbmRegression(House.Price, House.Size))
+    .Fit(IDataHandle.LoadCsv("houses.csv"));
+```
+
+- `House.Price` is the text `"Price"`, so it works wherever a column name does. Text still works too.
+- The path starts at the folder of the project. The build reads the first line of the file and nothing after it.
+- A name that C# does not allow gets underscores: `House size (m²)` is `House.House_size__m__`, and `2nd floor` is
+  `House._2nd_floor`. Your editor shows the real name.
+- For columns that you make yourself, add constants to the class: `public const string Features = "Features";`.
+- With another separator, say so: `[CsvColumns("houses.csv", Separator = ';')]`. `LoadCsv` needs it in its options too.
+
+**Large or private files.** The file has to be there wherever the program is built, also on a server. If it is not part of
+your code, keep a copy that has only the first line, such as `houses.columns.csv`, and name that one.
+
+**When the file changes**, the next build sees it. For a file outside the folder of the project, first add
+`<None Include="../data/houses.csv" />` to the project. Without it, the build does not notice until some code changes too.
+
+It does not check what is in a column, or whether a file that you load later has the same ones. That is checked when the
+program runs, before training starts.
+
+| Message | What to do |
+| --- | --- |
+| `HPDDS001` | Write `partial` before `class`, also for the classes around it |
+| `HPDDS002` | The file is not there. See "Large or private files" |
+| `HPDDS003` | The first line cannot be read. The message says why |
+| `HPDDS004` | A column is called like the class. Give the class another name |
+| `HPDDS005` | Two columns would get the same name in C#. Write constants for them in the class |
+| `HPDDS006` | Only one column was found. The separator is probably another one |
+
+## Empty values
+
+An empty number in a CSV or JSON file is read as NaN, which means that it is missing. `ILearner.ReplaceMissing("Age")`,
+`ITransform.IndicateMissing("Age")` and `ITransform.DropMissing("Age")` find it. A column of whole numbers with gaps
+becomes a column of `double`, because whole numbers have no NaN.
+
+To read gaps as 0, or to refuse them, say so:
+
+```csharp
+var data = IDataHandle.LoadCsv("customers.csv", new() { MissingValuePolicy = MissingValuePolicy.Error });
+```
+
+## Quotes in CSV files
+
+A field in quotes can hold separators and line breaks. A quote inside it is written as two:
+
+```text
+Id,Comment
+1,"Good, but slow.
+She said ""never again""."
+```
+
+A text in quotes is read exactly as it is, with the spaces around it. `""` is an empty text, and a field with nothing in
+it is a missing one. `CsvWriter` writes them that way, so texts come back as they were saved.
+
+Spaces between a closing quote and the separator do not count. Other text there belongs to the field, as in Excel and
+pandas: `"a"b` is `ab`.
+
+A quote that is never closed is an error that names the row it starts in.
+
 ## Use When
 
 Use this package when you need this HPD ML capability.

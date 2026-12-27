@@ -33,7 +33,7 @@ public sealed record RtpJitterBufferOptions
     public bool Adaptive { get; init; } = true;
 
     /// <summary>
-    /// Gets how long the buffer keeps producing playout steps after the last packet arrived.
+    /// Gets how long the buffer keeps producing playout steps after the last packet arrived. What it holds then still plays.
     /// After this, <see cref="RtpJitterBuffer.TryDequeue"/> returns false and the next packet
     /// restarts buffering. The default is 500 ms.
     /// </summary>
@@ -124,8 +124,8 @@ public enum RtpJitterBufferInsertResult
     Duplicate,
 
     /// <summary>
-    /// The packet starts a new stream (a new SSRC, or a forward sequence jump beyond the buffer's capacity
-    /// but within 3000): the buffer reset, then buffered the packet. The next playout step is a discontinuity.
+    /// The packet starts a new stream (a new SSRC, or a forward sequence jump within 3000 that leaves every
+    /// buffered packet more than the buffer's capacity behind): the buffer reset, then buffered the packet. The next playout step is a discontinuity.
     /// </summary>
     Restarted,
 
@@ -217,7 +217,10 @@ public readonly ref struct RtpPlayoutItem
 /// The audio packets currently held. Sequence numbers recorded by <see cref="RtpJitterBuffer.MarkSkipped"/> are not counted.
 /// </param>
 /// <param name="PlayedPackets">The <see cref="RtpPlayoutKind.Packet"/> steps produced.</param>
-/// <param name="LatePackets">Packets dropped because they arrived after their playout step.</param>
+/// <param name="LatePackets">
+/// Packets dropped because they arrived after their playout step, or because newer ones needed their place in the
+/// buffer (a burst after a stall, or a sequence jump).
+/// </param>
 /// <param name="ConcealedFrames">The <see cref="RtpPlayoutKind.Loss"/> steps produced.</param>
 /// <param name="FecRecoveredFrames">Loss steps the caller recovered with forward error correction (<see cref="RtpJitterBuffer.ReportFecRecovered"/>).</param>
 /// <param name="SilenceFrames">The <see cref="RtpPlayoutKind.Silence"/> steps produced.</param>
@@ -284,7 +287,9 @@ public readonly record struct RtpJitterBufferStatistics(
 /// a transmission gap is lengthened by one frame per step, and, after 200 ms below the target with packets
 /// on hand, one stretch frame is inserted (at most one per 200 ms).</item>
 /// <item>At or above the target, a missing packet with later packets buffered is declared lost, and an
-/// empty buffer is a transmission gap (discontinuous transmission or a sender pause) that produces silence.</item>
+/// empty buffer is a transmission gap (discontinuous transmission or a sender pause) that produces silence. When
+/// the next packet shows that it was delayed instead (its timestamp continues the audio before the silence),
+/// playout goes back to it, so a stalled sender or path raises the delay instead of losing its audio.</item>
 /// <item>After 200 ms above the target by more than max(packet duration, 20 ms), one silence frame is
 /// skipped; above it by more than max(2 x packet duration, 60 ms) with no silence to skip, one packet is
 /// discarded (at most one adjustment per 200 ms).</item>
@@ -301,6 +306,12 @@ public readonly record struct RtpJitterBufferStatistics(
 /// (<see cref="RtpJitterBufferInsertResult.Resynchronized"/>). A held packet that nothing continues is dropped.
 /// Validation applies while playout runs; after <see cref="RtpJitterBufferOptions.IdleTimeout"/> the next
 /// packet starts a fresh timeline whatever its sequence number and timestamp.
+/// </para>
+/// <para>
+/// A packet that is late by more than that, but whose timestamp is as far ahead as its sequence number, is not held:
+/// the network held it back, or the sender paused without advancing its timestamps, and the stream resynchronizes to
+/// it at once. When the burst that follows a stall holds more than the buffer does, the oldest packets are dropped as
+/// late and playout goes on with the newest.
 /// </para>
 /// <para>
 /// The slot ring holds the next power of two of (MaxDelay + 100 ms) / packet duration slots (at least 8)
@@ -383,6 +394,9 @@ public sealed class RtpJitterBuffer
     private bool emittedAny;
     private bool pendingDiscontinuity;
     private bool inSkipRun;
+
+    // How far silence on an empty buffer moved nextPlayTs since the last packet or loss step.
+    private long gapUnits;
     private long nextSeq;
     private long nextPlayTs;
     private long baseTick;
@@ -561,8 +575,9 @@ public sealed class RtpJitterBuffer
             nextPlayTs = ts;
             nextSeq = seq;
         }
-        else if (seq - nextSeq >= ring.Capacity)
+        else if (seq - nextSeq >= ring.Capacity && !TryMakeRoom(ring, seq))
         {
+            late += buffered;
             ResetCore();
             restarts++;
             StartStream(header, payload, arrivalTimestamp);
@@ -678,8 +693,9 @@ public sealed class RtpJitterBuffer
 
             // Still buffering: kept in case an earlier audio packet moves the start of the timeline back.
         }
-        else if (seq - nextSeq >= ring.Capacity)
+        else if (seq - nextSeq >= ring.Capacity && !TryMakeRoom(ring, seq))
         {
+            late += buffered;
             ResetCore();
             restarts++;
             StartSkipOnlyStream(header, arrivalTimestamp);
@@ -706,7 +722,8 @@ public sealed class RtpJitterBuffer
             return false;
         }
 
-        if (nowTimestamp - lastArrival > idleTicks)
+        // Not while audio is held: a receiver that stood still comes here before the packets that arrived meanwhile are inserted.
+        if (buffered == 0 && nowTimestamp - lastArrival > idleTicks)
         {
             paused = true;
             ClearRing();
@@ -767,10 +784,22 @@ public sealed class RtpJitterBuffer
             if (ring.Seq[index] == nextSeq)
             {
                 long delta = ring.Ts[index] - nextPlayTs;
+                if (delta < -half && -delta <= gapUnits + half &&
+                    level - UnitsToTicks(delta) <= maxDelayTicks + frameTicks)
+                {
+                    // The silence that filled its step took an empty buffer for a sender pause, but this is the
+                    // next sequence number and its timestamp says the sender never paused: it was delayed.
+                    // Playout goes back to it, which raises the delay by the wait; nothing is lost.
+                    nextPlayTs = ring.Ts[index];
+                    gapUnits = 0;
+                    continue;
+                }
+
                 if (delta < -half)
                 {
-                    // Its playout step already passed (filled by silence): drop it as late. A timestamp that
-                    // jumped backwards never gets here: Insert holds it and resynchronizes on its successor.
+                    // Its playout step already passed, and going back to it would exceed the maximum delay: drop
+                    // it as late. A timestamp that jumped backwards never gets here: Insert holds it and
+                    // resynchronizes on its successor.
                     ring.Seq[index] = EmptySlot;
                     buffered--;
                     late++;
@@ -795,6 +824,7 @@ public sealed class RtpJitterBuffer
                     RtpHeader header = ring.Header[index];
                     ReadOnlySpan<byte> payload = ring.Payload(index);
                     nextPlayTs = ring.Ts[index] + frame;
+                    gapUnits = 0;
                     ring.Seq[index] = EmptySlot;
                     buffered--;
                     nextSeq++;
@@ -877,21 +907,25 @@ public sealed class RtpJitterBuffer
                     : default;
                 nextSeq++;
                 nextPlayTs += frame;
+                gapUnits = 0;
                 outputUnits += frame;
                 concealed++;
                 item = Emit(RtpPlayoutKind.Loss, stepHeader, default, nextPayload, frame);
                 return true;
             }
 
-            // Nothing buffered and the delay is at or above target: the sender paused (DTX or a gap).
+            // Nothing buffered and the delay is at or above target: the sender paused (DTX or a gap),
+            // or its next packet is late; gapUnits lets that packet undo the guess.
             if (sustained)
             {
                 nextPlayTs += frame;
+                gapUnits += frame;
                 aboveSince = due;
                 continue;
             }
 
             nextPlayTs += frame;
+            gapUnits += frame;
             outputUnits += frame;
             silence++;
             item = Emit(RtpPlayoutKind.Silence, stepHeader, default, default, frame);
@@ -1007,6 +1041,15 @@ public sealed class RtpJitterBuffer
             highestSeq + (short)udelta <= lastTsSeq && ExtendTs(header.Timestamp) > lastTs;
         bool timestampJump = !sequenceJump && audio && hasAudio && transitCount > 0 && udelta is > 0 and < MaxDropout &&
             Math.Abs(TransitDeviation(ExtendTs(header.Timestamp), arrival)) > timestampJumpTicks;
+        if (timestampJump && IsInStep(header))
+        {
+            // Late, but its sequence number and timestamp both continue the stream: the network held it back, or the
+            // sender paused without advancing its timestamps. It is no stray, so nothing needs to vouch for it.
+            DropHeld();
+            holdExpecting = false;
+            return Verdict.Resync;
+        }
+
         if (!sequenceJump && !timestampJump)
         {
             // A packet of the current space: a held packet that nothing continued is a stray. The expected
@@ -1019,6 +1062,10 @@ public sealed class RtpJitterBuffer
             ? Verdict.Resync
             : Verdict.Hold;
     }
+
+    // The timestamp is as far after the highest audio packet's as the sequence number is.
+    private bool IsInStep(in RtpHeader header) =>
+        durationFixed && ExtendTs(header.Timestamp) - lastTs == (ExtendSeq(header.SequenceNumber) - lastTsSeq) * duration;
 
     // Two audio packets belong to one space when their timestamp spacing matches their arrival spacing.
     private bool ContinuesHeld(in RtpHeader header, bool audio, long arrival)
@@ -1128,6 +1175,44 @@ public sealed class RtpJitterBuffer
         tsShift = (uint)(lastTs + (frames * frame)) - timestamp;
     }
 
+    /// <summary>
+    /// A burst after a stall can hold more than the ring does. Drops the oldest packets as late, so playout goes on with
+    /// the newest ones. Returns false, changing nothing, when no buffered packet would be left: the sequence jumped.
+    /// </summary>
+    private bool TryMakeRoom(SlotRing ring, long seq)
+    {
+        long first = seq - ring.Capacity + 1;
+        long earliest = long.MaxValue;
+        for (int i = 0; i < ring.Capacity; i++)
+        {
+            if (ring.Seq[i] >= first && !ring.Skip[i])
+            {
+                earliest = Math.Min(earliest, ring.Seq[i]);
+            }
+        }
+
+        if (earliest == long.MaxValue)
+        {
+            return false;
+        }
+
+        for (int i = 0; i < ring.Capacity; i++)
+        {
+            if (ring.Seq[i] != EmptySlot && ring.Seq[i] < first)
+            {
+                late += ring.Skip[i] ? 0 : 1;
+                Evict(ring, i);
+            }
+        }
+
+        // The steps before the earliest packet are kept for packets still to come.
+        nextSeq = first;
+        nextPlayTs = ring.Ts[ring.Index(earliest)] - ((earliest - first) * (durationFixed ? duration : fallbackFrameUnits));
+        gapUnits = 0;
+        pendingDiscontinuity |= emittedAny;
+        return true;
+    }
+
     private RtpJitterBufferInsertResult StoreSkip(long seq)
     {
         SlotRing ring = Ring;
@@ -1207,6 +1292,7 @@ public sealed class RtpJitterBuffer
     {
         nextSeq = seq;
         nextPlayTs = ts;
+        gapUnits = 0;
         baseTick = dueTick;
         outputUnits = 0;
         started = false;

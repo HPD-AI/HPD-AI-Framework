@@ -49,6 +49,9 @@ internal sealed class FakeCall : Call
         SetConnected();
     }
 
+    /// <summary>The call's audio changes direction, as after a renegotiation.</summary>
+    public void SetDirections(bool canReceive, bool canSend) => SetAudioDirections(canReceive, canSend);
+
     public void FailToConnect() => Fail(CallFailure.IceFailed, "No candidate pair worked.");
 
     public void Receive(short[] interleaved, int samplesPerChannel) =>

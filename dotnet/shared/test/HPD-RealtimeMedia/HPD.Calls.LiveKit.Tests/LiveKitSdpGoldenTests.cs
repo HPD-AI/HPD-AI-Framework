@@ -14,6 +14,8 @@ namespace HPD.Calls.LiveKit.Tests;
 /// The offer a LiveKit call's peer connection writes from <c>LiveKitMedia.Capabilities</c>, as text. The expected text was
 /// captured before the RTP transport took over the peer connection's media (V-S1) and differs from it only by the
 /// session-level <c>a=extmap-allow-mixed</c> line (RFC 8285 section 6).
+/// V-S2 (design section 11 item 1) adds one line to each description our code writes: the draft-01 transport-wide sequence number
+/// <c>a=extmap:3</c>; an answer to an offer that carries <c>abs-send-time</c> answers it too.
 /// </summary>
 public sealed class LiveKitSdpGoldenTests
 {
@@ -98,6 +100,7 @@ a=fmtp:111 minptime=10;useinbandfec=1
 a=rtcp-fb:111 nack
 a=extmap:1 urn:ietf:params:rtp-hdrext:ssrc-audio-level
 a=extmap:4 urn:ietf:params:rtp-hdrext:sdes:mid
+a=extmap:3 http://www.ietf.org/id/draft-holmer-rmcat-transport-wide-cc-extensions-01
 a=setup:actpass
 a=rtcp-mux
 a=rtcp-rsize
@@ -110,6 +113,7 @@ a=fmtp:111 minptime=10;useinbandfec=1
 a=rtcp-fb:111 nack
 a=extmap:1 urn:ietf:params:rtp-hdrext:ssrc-audio-level
 a=extmap:4 urn:ietf:params:rtp-hdrext:sdes:mid
+a=extmap:3 http://www.ietf.org/id/draft-holmer-rmcat-transport-wide-cc-extensions-01
 a=setup:actpass
 a=rtcp-mux
 a=rtcp-rsize

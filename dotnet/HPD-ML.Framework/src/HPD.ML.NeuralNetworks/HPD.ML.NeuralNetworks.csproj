@@ -1,0 +1,42 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <PackageId>HPD-ML-NeuralNetworks</PackageId>
+    <TargetFrameworks>net10.0;net11.0</TargetFrameworks>
+    <LangVersion>preview</LangVersion>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <NoWarn>$(NoWarn);SYSLIB5001</NoWarn>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="HPD.ML.NeuralNetworks.Tests" />
+    <InternalsVisibleTo Include="HPD.ML.Images.Tests" />
+    <InternalsVisibleTo Include="HPD.ML.Serialization.Zip" />
+    <InternalsVisibleTo Include="HPD.ML.Serialization.Zip.Tests" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="../HPD.ML.Core/HPD.ML.Core.csproj" />
+    <ProjectReference Include="../HPD.ML.NeuralNetworks.SourceGenerator/HPD.ML.NeuralNetworks.SourceGenerator.csproj"
+                      OutputItemType="Analyzer" ReferenceOutputAssembly="false" PrivateAssets="all"
+                      GlobalPropertiesToRemove="PublishAot;SelfContained;RuntimeIdentifier" />
+  </ItemGroup>
+
+  <!-- Sets the processor that ahead-of-time applications are built for, in every project that gets this package. -->
+  <ItemGroup>
+    <None Include="buildTransitive/HPD-ML-NeuralNetworks.targets" Pack="true" PackagePath="buildTransitive" />
+  </ItemGroup>
+
+  <!-- The generator travels in this package, so that installing it is enough. -->
+  <Target Name="AddGeneratorToPackage" BeforeTargets="_GetPackageFiles">
+    <MSBuild Projects="../HPD.ML.NeuralNetworks.SourceGenerator/HPD.ML.NeuralNetworks.SourceGenerator.csproj"
+             Targets="Build;GetTargetPath" Properties="Configuration=$(Configuration)" RemoveProperties="TargetFramework;PublishAot;SelfContained;RuntimeIdentifier">
+      <Output TaskParameter="TargetOutputs" ItemName="_GeneratorOutput" />
+    </MSBuild>
+    <ItemGroup>
+      <None Include="@(_GeneratorOutput->Distinct())" Pack="true" PackagePath="analyzers/dotnet/cs" Visible="false" />
+    </ItemGroup>
+  </Target>
+
+</Project>

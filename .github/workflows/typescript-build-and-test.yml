@@ -3,6 +3,7 @@ name: TypeScript Build and Test
 # Runs only when started by hand: automatic push/pull_request runs were turned off to save Actions minutes.
 on:
   workflow_dispatch:
+
 concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
@@ -29,6 +30,13 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
+
+      # The SDK's voice entry point builds against this sibling package, a file: dependency.
+      - name: Realtime media client build
+        working-directory: typescript/hpd-realtime-media-client
+        run: |
+          npm ci
+          npm run build
 
       - name: SDK build and lifecycle tests
         working-directory: typescript/hpd-agent-client

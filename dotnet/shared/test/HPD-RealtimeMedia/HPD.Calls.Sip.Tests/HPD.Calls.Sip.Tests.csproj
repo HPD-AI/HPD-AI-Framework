@@ -23,6 +23,7 @@
   <ItemGroup>
     <!-- The independent SIP oracle, shared with HPD.Media.Sip.Tests (Shared/Sip, never references HPD.Media.Sip). -->
     <Compile Include="../Shared/Sip/*.cs" LinkBase="Shared/Sip" />
+    <Compile Include="../Shared/StallMonitor.cs" Link="Shared/StallMonitor.cs" />
   </ItemGroup>
 
   <ItemGroup>

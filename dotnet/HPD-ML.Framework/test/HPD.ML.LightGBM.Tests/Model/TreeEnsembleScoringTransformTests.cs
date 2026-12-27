@@ -15,7 +15,7 @@ public class TreeEnsembleScoringTransformTests
     {
         var ensemble = new TreeEnsemble([], 0);
         var transform = new TreeEnsembleScoringTransform(
-            ensemble, "Features", TreeEnsembleScoringTransform.OutputMode.Regression);
+            new TreeEnsembleParameters(ensemble), "Features", TreeEnsembleScoringTransform.OutputMode.Regression);
 
         var schema = transform.GetOutputSchema(FeatureSchema());
         Assert.NotNull(schema.FindByName("Score"));
@@ -28,7 +28,7 @@ public class TreeEnsembleScoringTransformTests
     {
         var ensemble = new TreeEnsemble([], 0);
         var transform = new TreeEnsembleScoringTransform(
-            ensemble, "Features", TreeEnsembleScoringTransform.OutputMode.BinaryClassification);
+            new TreeEnsembleParameters(ensemble), "Features", TreeEnsembleScoringTransform.OutputMode.BinaryClassification);
 
         var schema = transform.GetOutputSchema(FeatureSchema());
         Assert.NotNull(schema.FindByName("Score"));
@@ -41,7 +41,7 @@ public class TreeEnsembleScoringTransformTests
     {
         var ensemble = new TreeEnsemble([], 0, numberOfClasses: 3);
         var transform = new TreeEnsembleScoringTransform(
-            ensemble, "Features", TreeEnsembleScoringTransform.OutputMode.Multiclass, numberOfClasses: 3);
+            new TreeEnsembleParameters(ensemble), "Features", TreeEnsembleScoringTransform.OutputMode.Multiclass, numberOfClasses: 3);
 
         var schema = transform.GetOutputSchema(FeatureSchema());
         var scoreCol = schema.FindByName("Score");
@@ -56,7 +56,7 @@ public class TreeEnsembleScoringTransformTests
         var tree = TestHelper.SingleLeafTree(2.0);
         var ensemble = new TreeEnsemble([tree], bias: 1.0);
         var transform = new TreeEnsembleScoringTransform(
-            ensemble, "Features", TreeEnsembleScoringTransform.OutputMode.Regression);
+            new TreeEnsembleParameters(ensemble), "Features", TreeEnsembleScoringTransform.OutputMode.Regression);
 
         var data = TestHelper.Data(
             [new float[] { 1f, 2f }, new float[] { 3f, 4f }],
@@ -77,7 +77,7 @@ public class TreeEnsembleScoringTransformTests
         var tree = TestHelper.SingleLeafTree(2.0);
         var ensemble = new TreeEnsemble([tree], bias: 0);
         var transform = new TreeEnsembleScoringTransform(
-            ensemble, "Features", TreeEnsembleScoringTransform.OutputMode.BinaryClassification);
+            new TreeEnsembleParameters(ensemble), "Features", TreeEnsembleScoringTransform.OutputMode.BinaryClassification);
 
         var data = TestHelper.Data([new float[] { 1f, 2f }], [1f]);
         var result = transform.Apply(data);
@@ -96,7 +96,7 @@ public class TreeEnsembleScoringTransformTests
         var tree = TestHelper.SingleLeafTree(-2.0);
         var ensemble = new TreeEnsemble([tree], bias: 0);
         var transform = new TreeEnsembleScoringTransform(
-            ensemble, "Features", TreeEnsembleScoringTransform.OutputMode.BinaryClassification);
+            new TreeEnsembleParameters(ensemble), "Features", TreeEnsembleScoringTransform.OutputMode.BinaryClassification);
 
         var data = TestHelper.Data([new float[] { 1f, 2f }], [0f]);
         var result = transform.Apply(data);
@@ -120,7 +120,7 @@ public class TreeEnsembleScoringTransformTests
         };
         var ensemble = new TreeEnsemble(trees, bias: 0, numberOfClasses: 3);
         var transform = new TreeEnsembleScoringTransform(
-            ensemble, "Features", TreeEnsembleScoringTransform.OutputMode.Multiclass, numberOfClasses: 3);
+            new TreeEnsembleParameters(ensemble), "Features", TreeEnsembleScoringTransform.OutputMode.Multiclass, numberOfClasses: 3);
 
         var data = TestHelper.Data([new float[] { 1f, 2f }], [1f]);
         var result = transform.Apply(data);
@@ -135,7 +135,7 @@ public class TreeEnsembleScoringTransformTests
         var tree = TestHelper.SingleLeafTree(1.0);
         var ensemble = new TreeEnsemble([tree], bias: 0);
         var transform = new TreeEnsembleScoringTransform(
-            ensemble, "Features", TreeEnsembleScoringTransform.OutputMode.Regression);
+            new TreeEnsembleParameters(ensemble), "Features", TreeEnsembleScoringTransform.OutputMode.Regression);
 
         var data = TestHelper.Data([new float[] { 1f, 2f }], [42f]);
         var result = transform.Apply(data);
@@ -153,7 +153,7 @@ public class TreeEnsembleScoringTransformTests
         var tree = TestHelper.TwoLeafTree(0, 5.0, 10.0, 20.0);
         var ensemble = new TreeEnsemble([tree], bias: 0);
         var transform = new TreeEnsembleScoringTransform(
-            ensemble, "Features", TreeEnsembleScoringTransform.OutputMode.Regression);
+            new TreeEnsembleParameters(ensemble), "Features", TreeEnsembleScoringTransform.OutputMode.Regression);
 
         // Single-element feature vectors
         var data = TestHelper.Data(

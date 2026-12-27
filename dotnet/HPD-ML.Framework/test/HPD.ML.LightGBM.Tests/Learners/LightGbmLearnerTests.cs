@@ -2,6 +2,8 @@ namespace HPD.ML.LightGBM.Tests;
 
 using HPD.ML.Abstractions;
 using HPD.ML.Core;
+using System.Runtime.InteropServices;
+using System.Runtime.Loader;
 
 public class LightGbmLearnerTests
 {
@@ -21,6 +23,25 @@ public class LightGbmLearnerTests
             featureColumn: "MyFeatures",
             options: new LightGbmOptions { NumberOfIterations = 50 });
         Assert.NotNull(learner);
+    }
+
+    /// <summary>Uses a second copy of the library, for which loading lib_lightgbm fails.</summary>
+    [Fact]
+    public void Fit_WithoutTheNativeLibrary_SaysWhatToDo()
+    {
+        var context = new AssemblyLoadContext("without lib_lightgbm");
+        var assembly = context.LoadFromAssemblyPath(typeof(LightGbmLearner).Assembly.Location);
+        NativeLibrary.SetDllImportResolver(assembly, (_, _, _) => throw new DllNotFoundException("the loader's reason"));
+        var learner = (ILearner)Activator.CreateInstance(
+            assembly.GetType(typeof(LightGbmLearner).FullName!)!, "Label", "Features", null)!;
+
+        var error = Assert.Throws<DllNotFoundException>(
+            () => learner.Fit(new LearnerInput(TrainingData.Create(LightGbmObjective.Regression))));
+
+        Assert.Contains($"could not be loaded on {RuntimeInformation.RuntimeIdentifier}", error.Message);
+        Assert.Contains("put lib_lightgbm.", error.Message);
+        Assert.Contains("the loader's reason", error.Message);
+        Assert.IsType<DllNotFoundException>(error.InnerException);
     }
 
     [Fact]

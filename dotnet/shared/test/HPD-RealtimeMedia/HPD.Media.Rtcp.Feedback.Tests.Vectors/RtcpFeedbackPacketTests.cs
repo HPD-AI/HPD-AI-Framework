@@ -131,37 +131,51 @@ public sealed class RtcpFeedbackPacketTests
         Assert.Equal(0, bytesWritten);
     }
 
-    [Fact]
-    public void TryParseGenericFeedback_RejectsPaddingBit()
+    // RFC 3550 section 6.4.1: the last packet of a compound may end in padding, whose last byte is its count.
+    private static byte[] Padded(byte[] packet, byte count)
     {
-        ReadOnlySpan<byte> packet =
-        [
-            0xAF, 0xCE, 0x00, 0x03,
-            0x01, 0x02, 0x03, 0x04,
-            0x05, 0x06, 0x07, 0x08,
-            0xAA, 0xBB, 0xCC, 0x04
-        ];
+        byte[] padded = [.. packet, .. new byte[count]];
+        padded[0] |= 0x20;
+        padded[3] = (byte)((padded.Length / 4) - 1);
+        padded[^1] = count;
+        return padded;
+    }
 
-        RtcpPacketStatus status = RtcpFeedbackPacketReader.TryParse(packet, out _);
+    [Theory]
+    [InlineData(4)]
+    [InlineData(8)]
+    public void EveryFeedbackReader_LeavesThePaddingOut(byte count)
+    {
+        byte[] nack = [0x81, 0xCD, 0x00, 0x03, 0x11, 0x22, 0x33, 0x44, 0x55, 0x66, 0x77, 0x88, 0x12, 0x34, 0x00, 0x05];
+        Assert.Equal(RtcpPacketStatus.Success, RtcpFeedbackPacketReader.TryParse(Padded(nack, count), out RtcpFeedbackPacketView view));
+        Assert.Equal(nack[12..], view.FeedbackControlInformation.ToArray());
+        var entries = new RtcpNackEntry[4];
+        Assert.Equal(RtcpPacketStatus.Success, RtcpFeedbackPacketReader.TryParseGenericNack(Padded(nack, count), entries, out RtcpNackPacket parsed));
+        RtcpNackEntry entry = Assert.Single(parsed.Entries.ToArray());
+        Assert.Equal((0x1234, 0x0005), (entry.PacketId, entry.LostPacketBitmask));
 
-        Assert.Equal(RtcpPacketStatus.InvalidPacket, status);
+        byte[] pli = [0x81, 0xCE, 0x00, 0x02, 0x11, 0x22, 0x33, 0x44, 0x55, 0x66, 0x77, 0x88];
+        Assert.Equal(RtcpPacketStatus.Success, RtcpFeedbackPacketReader.TryParsePictureLossIndication(Padded(pli, count), out RtcpPictureLossIndication loss));
+        Assert.Equal(0x55667788u, loss.MediaSsrc);
+
+        byte[] fir = [0x84, 0xCE, 0x00, 0x04, 0x11, 0x22, 0x33, 0x44, 0, 0, 0, 0, 0x55, 0x66, 0x77, 0x88, 0x09, 0, 0, 0];
+        Assert.Equal(RtcpPacketStatus.Success, RtcpFeedbackPacketReader.TryParseFullIntraRequest(Padded(fir, count), new RtcpFullIntraRequestEntry[4], out RtcpFullIntraRequest request));
+        Assert.Equal(9, Assert.Single(request.Entries.ToArray()).SequenceNumber);
+
+        byte[] remb = [0x8F, 0xCE, 0x00, 0x05, 0x11, 0x22, 0x33, 0x44, 0, 0, 0, 0, (byte)'R', (byte)'E', (byte)'M', (byte)'B', 1, 0, 0x10, 0, 0x55, 0x66, 0x77, 0x88];
+        Assert.Equal(RtcpPacketStatus.Success, RtcpFeedbackPacketReader.TryParseReceiverEstimatedMaximumBitrate(Padded(remb, count), new uint[4], out RtcpReceiverEstimatedMaximumBitrate estimate));
+        Assert.Equal(4096ul, (ulong)estimate.BitrateBitsPerSecond);
     }
 
     [Fact]
-    public void TryParseGenericNack_RejectsPaddingBit()
+    public void PaddingThatReachesIntoTheFixedPart_OrLeavesNothing_IsRefused()
     {
-        ReadOnlySpan<byte> packet =
-        [
-            0xA1, 0xCD, 0x00, 0x03,
-            0x11, 0x22, 0x33, 0x44,
-            0x55, 0x66, 0x77, 0x88,
-            0x12, 0x34, 0x00, 0x04
-        ];
-        RtcpNackEntry[] entries = new RtcpNackEntry[1];
-
-        RtcpPacketStatus status = RtcpFeedbackPacketReader.TryParseGenericNack(packet, entries, out _);
-
-        Assert.Equal(RtcpPacketStatus.InvalidPacket, status);
+        byte[] pli = [0xA1, 0xCE, 0x00, 0x02, 0x11, 0x22, 0x33, 0x44, 0x55, 0x66, 0x77, 0x04];
+        Assert.Equal(RtcpPacketStatus.InvalidPacket, RtcpFeedbackPacketReader.TryParsePictureLossIndication(pli, out _));
+        byte[] countOfZero = [0xA1, 0xCE, 0x00, 0x03, 0x11, 0x22, 0x33, 0x44, 0x55, 0x66, 0x77, 0x88, 0, 0, 0, 0];
+        Assert.Equal(RtcpPacketStatus.InvalidPacket, RtcpFeedbackPacketReader.TryParsePictureLossIndication(countOfZero, out _));
+        byte[] nackWithoutEntries = [0xA1, 0xCD, 0x00, 0x03, 0x11, 0x22, 0x33, 0x44, 0x55, 0x66, 0x77, 0x88, 0, 0, 0, 4];
+        Assert.Equal(RtcpPacketStatus.InvalidPacket, RtcpFeedbackPacketReader.TryParseGenericNack(nackWithoutEntries, new RtcpNackEntry[1], out _));
     }
 
     [Fact]

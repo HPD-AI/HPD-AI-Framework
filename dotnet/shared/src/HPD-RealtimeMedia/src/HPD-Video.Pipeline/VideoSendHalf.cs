@@ -1,0 +1,399 @@
+#nullable enable
+
+using System.Security.Cryptography;
+using HPD.Media.Rtp.Video;
+using HPD.Media.RtpTransport;
+using HPD.Video.Codecs;
+using HPD.Video.Primitives;
+using Microsoft.Extensions.Logging;
+
+namespace HPD.Video.Pipeline;
+
+/// <summary>
+/// The sending half of a video pipeline (design section 6): the newest frame wins, it is scaled to what the bitrate carries,
+/// encoded and packetised into the sender. <see cref="Step"/> does the work on the thread that calls it; the writes, the
+/// sender's callbacks and <see cref="Update"/> may be called from any thread. The state's lock is never held while encoding
+/// or calling the transport; a second lock is held over each <see cref="RtpSender.Send"/>, so that none follows
+/// <see cref="Stop"/>.
+/// </summary>
+internal sealed partial class VideoSendHalf : IVideoFrameSink, IOwnedVideoFrameSink, IVideoPipelineStep, IRtpSenderClock, IRtpSenderObserver
+{
+    // The longest spacing of two capture times taken as the source's own.
+    private static readonly TimeSpan MaxSourceSpacing = TimeSpan.FromSeconds(1);
+
+    private readonly Lock gate = new();
+    private readonly Lock sending = new();
+    private readonly RtpSender sender;
+    private readonly IVideoCodecFactory codecs;
+    private readonly VideoSendOptions options;
+    private readonly TimeProvider time;
+    private readonly ILogger logger;
+    private readonly Action wake;
+    private readonly Action? pausedChanged;
+    private readonly Action? failed;
+    private readonly VideoPipelineMetrics metrics;
+    private readonly bool stepped;
+    private readonly Func<EncodedVideoFormat, IRtpVideoPacketizer> packetizers;
+    private readonly long startedAt;
+    private readonly VideoCaptureClock clock;
+    private readonly RecyclingVideoFramePool copies = new(maxRetainedPerFormat: 4);
+
+    // The one waiting frame, which is also the frame kept for a still source. It is fresh until it was taken for the first time.
+    private OwnedVideoFrame? kept;
+    private int allocationPaused;
+    private long keptRtp;
+    private TimeSpan keptPace;
+    private bool fresh;
+
+    // Whether the waiting frame was already counted against the frame rate, when it has to wait further.
+    private bool admitted;
+    private long sourceAt;
+    private TimeSpan? sourceInterval;
+    private TimeSpan? lastSourceCapture;
+    private long writtenAt;
+
+    // The source's time for the frame rate and the pace: its own capture spacing while that rises, else the time between writes.
+    private TimeSpan pace;
+
+    // What the next frame has to be. A broken stream takes no delta before a keyframe. A forced keyframe is made even while
+    // one is queued: a full intra request, or a new configuration.
+    private bool broken = true;
+    private bool requested;
+    private bool forced;
+
+    private RtpVideoMediaMap? pendingMap;
+    private RtpVideoMediaMap map;
+    // Set under both locks, so either one is enough to read it.
+    private volatile bool closed;
+    private bool released;
+    private volatile bool stepping;
+
+    public VideoSendHalf(
+        RtpSender sender,
+        RtpVideoMediaMap map,
+        IVideoCodecFactory codecs,
+        VideoSendOptions options,
+        TimeProvider time,
+        ILogger logger,
+        VideoPipelineMetrics metrics,
+        Action wake,
+        bool stepped,
+        Func<EncodedVideoFormat, IRtpVideoPacketizer>? packetizers = null,
+        Action? pausedChanged = null,
+        Action? failed = null)
+    {
+        ArgumentNullException.ThrowIfNull(sender);
+        ArgumentNullException.ThrowIfNull(map);
+        ArgumentNullException.ThrowIfNull(codecs);
+        ArgumentNullException.ThrowIfNull(options);
+        ArgumentNullException.ThrowIfNull(time);
+        ArgumentNullException.ThrowIfNull(logger);
+        ArgumentNullException.ThrowIfNull(metrics);
+        ArgumentNullException.ThrowIfNull(wake);
+        options.Validate();
+        if (sender.Kind != RtpMediaKind.Video)
+        {
+            throw new ArgumentException("A video pipeline sends on a video sender.", nameof(sender));
+        }
+
+        this.sender = sender;
+        this.map = map;
+        this.codecs = codecs;
+        this.options = options;
+        this.time = time;
+        this.logger = logger;
+        this.wake = wake;
+        this.pausedChanged = pausedChanged;
+        this.failed = failed;
+        this.metrics = metrics;
+        this.stepped = stepped;
+        this.packetizers = packetizers ?? CreatePacketizer;
+        startedAt = time.GetTimestamp();
+        clock = new VideoCaptureClock(sender.TimeProvider, unchecked((uint)RandomNumberGenerator.GetInt32(int.MinValue, int.MaxValue)));
+        ladder = new VideoSizeLadder(time);
+        limitationSince = startedAt;
+        packetizer = this.packetizers(map.SendFormat);
+        AskAllocation(null);
+        sender.SetClock(this);
+        sender.SetObserver(this);
+    }
+
+    /// <summary>Gets a value indicating whether <see cref="Step"/> is running.</summary>
+    public bool IsStepping => stepping;
+
+    /// <summary>Gets a value indicating whether <see cref="Stop"/> was called.</summary>
+    public bool IsStopped => closed;
+
+    /// <summary>Gets a value indicating whether the allocator gave the sender nothing: rendering is wasted work.</summary>
+    public bool IsSendPaused => sender.Allocation is { Paused: true };
+
+    /// <summary>Gets the statistics of the sending side.</summary>
+    public VideoSendStatistics Statistics
+    {
+        get
+        {
+            long now = time.GetTimestamp();
+            lock (gate)
+            {
+                VideoSendStatistics current = statistics with { QualityLimitationReason = limitation };
+                AddLimitationTime(current, limitation, time.GetElapsedTime(limitationSince, now));
+                return current;
+            }
+        }
+    }
+
+    /// <summary>Takes a renegotiated media map; the next step follows it.</summary>
+    public void Update(RtpVideoMediaMap next)
+    {
+        ArgumentNullException.ThrowIfNull(next);
+        lock (gate)
+        {
+            pendingMap = next;
+        }
+
+        wake();
+    }
+
+    /// <summary>Copies a borrowed frame into the waiting frame.</summary>
+    public bool TryWrite(in VideoFrame frame)
+    {
+        Require(frame);
+        lock (gate)
+        {
+            if (closed)
+            {
+                return false;
+            }
+        }
+
+        OwnedVideoFrame copy;
+        try
+        {
+            copy = copies.Rent(frame.Format);
+        }
+        catch (ObjectDisposedException)
+        {
+            // Disposed since the check above, on another thread.
+            return false;
+        }
+
+        VideoFrame destination = copy.Frame;
+        VideoFrameTransform.Scale(new VideoFrameView(frame), destination);
+        var owned = new OwnedVideoFrame
+        {
+            Frame = new VideoFrame
+            {
+                Format = destination.Format,
+                Y = destination.Y,
+                U = destination.U,
+                V = destination.V,
+                Rotation = frame.Rotation,
+                CaptureTime = frame.CaptureTime,
+            },
+            Lease = copy.Lease,
+        };
+        if (Accept(owned))
+        {
+            return true;
+        }
+
+        owned.Dispose();
+        return false;
+    }
+
+    /// <summary>Takes a frame and its lease as the waiting frame, without a copy.</summary>
+    public bool TryWrite(in OwnedVideoFrame frame)
+    {
+        Require(frame.Frame);
+        return Accept(frame);
+    }
+
+    /// <inheritdoc />
+    public bool TryGetRtpTimestamp(long timestamp, out uint rtpTimestamp)
+    {
+        lock (gate)
+        {
+            return clock.TryGetRtpTimestamp(timestamp, out rtpTimestamp);
+        }
+    }
+
+    void IRtpSenderObserver.SendingStopping()
+    {
+    }
+
+    void IRtpSenderObserver.KeyFrameRequested(RtpKeyFrameRequest request)
+    {
+        lock (gate)
+        {
+            if (request.Kind == RtpKeyFrameRequestKind.FullIntraRequest)
+            {
+                forced = true;
+            }
+            else
+            {
+                requested = true;
+            }
+
+            KeyFrameRequestsReceived++;
+        }
+
+        metrics.KeyFrameRequestReceived(request.Kind == RtpKeyFrameRequestKind.FullIntraRequest);
+        wake();
+    }
+
+    void IRtpSenderObserver.BitrateAllocated(in RtpSenderAllocation allocation)
+    {
+        wake();
+        int now = allocation.Paused ? 1 : 0;
+        if (Interlocked.Exchange(ref allocationPaused, now) != now)
+        {
+            pausedChanged?.Invoke();
+        }
+    }
+
+    /// <summary>Makes the next frame encoded a keyframe: the frame that is written next, or else the one that is kept.</summary>
+    public void ForceKeyFrame()
+    {
+        lock (gate)
+        {
+            forced = true;
+        }
+
+        wake();
+    }
+
+    /// <summary>Gets the keyframe requests the sender has passed on.</summary>
+    internal long KeyFrameRequestsReceived { get; private set; }
+
+    /// <summary>
+    /// Ends sending, for good: later writes are refused, the sender has no observer and no clock of this any more, and no
+    /// <see cref="RtpSender.Send"/> follows the return. It may be called from any thread, more than once.
+    /// </summary>
+    public void Stop()
+    {
+        lock (sending)
+        {
+            lock (gate)
+            {
+                if (closed)
+                {
+                    return;
+                }
+
+                closed = true;
+            }
+
+            sender.SetObserver(null);
+            sender.SetClock(null);
+        }
+    }
+
+    /// <summary>
+    /// Releases the frames and the encoder. It runs on the stepping thread after its last step, or where no step can run any
+    /// more, after <see cref="Stop"/>.
+    /// </summary>
+    public void Close()
+    {
+        OwnedVideoFrame? waiting;
+        long captured;
+        long sent;
+        lock (gate)
+        {
+            if (released)
+            {
+                return;
+            }
+
+            released = true;
+            waiting = kept;
+            kept = null;
+            captured = statistics.FramesCaptured;
+            sent = statistics.FramesSent;
+        }
+
+        waiting?.Dispose();
+        preparer.Dispose();
+        copies.Dispose();
+        VideoPipelineLog.SendStopped(logger, captured, sent);
+        ReleaseEncoder();
+    }
+
+    private static IRtpVideoPacketizer CreatePacketizer(EncodedVideoFormat format) => format.Encoding == VideoEncoding.Vp8
+        ? new Vp8RtpPacketizer()
+        : new H264RtpPacketizer(format.H264!.Value.Mode);
+
+    private static void Require(in VideoFrame frame)
+    {
+        if (!frame.TryValidate(out string? reason))
+        {
+            throw new ArgumentException(reason, nameof(frame));
+        }
+    }
+
+    // True when the frame was taken.
+    private bool Accept(in OwnedVideoFrame frame)
+    {
+        OwnedVideoFrame? dropped;
+        bool skipped = false;
+        long now = time.GetTimestamp();
+        TimeSpan? capture = frame.Frame.CaptureTime;
+        lock (gate)
+        {
+            if (closed)
+            {
+                return false;
+            }
+
+            statistics.FramesCaptured++;
+            long rtp = clock.Map(capture);
+            if (statistics.FramesCaptured > 1)
+            {
+                TimeSpan step = capture - lastSourceCapture is { } spacing && spacing > TimeSpan.Zero && spacing <= MaxSourceSpacing
+                    ? spacing
+                    : time.GetElapsedTime(writtenAt, now);
+                pace += step;
+                sourceInterval = Smooth(sourceInterval, step);
+            }
+
+            dropped = kept;
+            if (fresh && kept is not null)
+            {
+                skipped = true;
+                if (paused)
+                {
+                    statistics.FramesSkippedPaused++;
+                }
+                else
+                {
+                    statistics.FramesSkippedReplaced++;
+                }
+            }
+
+            kept = frame;
+            keptRtp = rtp;
+            keptPace = pace;
+            lastSourceCapture = capture;
+            writtenAt = now;
+            fresh = true;
+            admitted = false;
+            sourceAt = now;
+        }
+
+        metrics.FrameCaptured();
+        if (skipped)
+        {
+            metrics.SendDropped();
+        }
+
+        dropped?.Dispose();
+        wake();
+        return true;
+    }
+
+    // An average over the last frames; a pause in the source counts as one second at most.
+    private static TimeSpan Smooth(TimeSpan? average, TimeSpan next)
+    {
+        next = next > MaxSourceSpacing ? MaxSourceSpacing : next;
+        return average is { } current ? current + ((next - current) / 10) : next;
+    }
+}

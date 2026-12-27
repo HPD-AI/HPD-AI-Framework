@@ -6,7 +6,7 @@ public class SsaTrainerTests
     public void MaterializeSeries_ExtractsValues()
     {
         var data = TestHelper.SineData(10, period: 4);
-        var series = SsaTrainer.MaterializeSeries(data, "Value");
+        var series = SsaTrainer.MaterializeSeries(data, "Value", default);
         Assert.Equal(10, series.Length);
         Assert.All(series, v => Assert.True(double.IsFinite(v)));
     }
@@ -16,7 +16,7 @@ public class SsaTrainerTests
     {
         var series = new double[50];
         for (int i = 0; i < 50; i++) series[i] = Math.Sin(2 * Math.PI * i / 12);
-        var p = SsaTrainer.Train(series, windowSize: 8, seriesLength: 0, rank: 0, RankSelectionMethod.Exact);
+        var p = SsaTrainer.Train(series, windowSize: 8, seriesLength: 0, rank: 0, RankSelectionMethod.Exact, default);
 
         Assert.Equal(8, p.WindowSize);
         Assert.Equal(50, p.SeriesLength);
@@ -32,7 +32,7 @@ public class SsaTrainerTests
     {
         var series = new double[50];
         for (int i = 0; i < 50; i++) series[i] = Math.Sin(2 * Math.PI * i / 12);
-        var p = SsaTrainer.Train(series, 8, 0, 0, RankSelectionMethod.Exact);
+        var p = SsaTrainer.Train(series, 8, 0, 0, RankSelectionMethod.Exact, default);
 
         int L = p.WindowSize;
         for (int i = 0; i < p.Rank; i++)
@@ -51,7 +51,7 @@ public class SsaTrainerTests
     {
         var series = new double[50];
         for (int i = 0; i < 50; i++) series[i] = Math.Sin(2 * Math.PI * i / 12);
-        var p = SsaTrainer.Train(series, 8, 0, 0, RankSelectionMethod.Exact);
+        var p = SsaTrainer.Train(series, 8, 0, 0, RankSelectionMethod.Exact, default);
 
         for (int i = 0; i < p.SingularValues.Length - 1; i++)
             Assert.True(p.SingularValues[i] >= p.SingularValues[i + 1] - 1e-10,
@@ -63,14 +63,14 @@ public class SsaTrainerTests
     {
         var series = new double[] { 1, 2, 3 };
         Assert.Throws<ArgumentException>(() =>
-            SsaTrainer.Train(series, windowSize: 8, seriesLength: 0, rank: 0, RankSelectionMethod.Exact));
+            SsaTrainer.Train(series, windowSize: 8, seriesLength: 0, rank: 0, RankSelectionMethod.Exact, default));
     }
 
     [Fact]
     public void EigenDecompose_IdentityMatrix()
     {
         var cov = new double[] { 1, 0, 0, 0, 1, 0, 0, 0, 1 };
-        var (eigenvalues, _) = SsaTrainer.EigenDecompose(cov, 3);
+        var (eigenvalues, _) = SsaTrainer.EigenDecompose(cov, 3, default);
         Assert.All(eigenvalues, ev => Assert.True(Math.Abs(ev - 1.0) < 1e-10, $"Expected 1.0, got {ev}"));
     }
 }

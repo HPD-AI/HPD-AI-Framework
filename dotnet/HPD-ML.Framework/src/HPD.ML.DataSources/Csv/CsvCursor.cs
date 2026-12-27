@@ -4,206 +4,121 @@ using System.Runtime.CompilerServices;
 using HPD.ML.Abstractions;
 using HPD.ML.Core;
 
-/// <summary>
-/// Streaming cursor over a CSV file. Reads one line at a time.
-/// Parses only active columns for efficiency.
-/// </summary>
-internal sealed class CsvCursor : IRowCursor
+/// <summary>Reads a CSV file one row at a time.</summary>
+internal sealed class CsvCursor(string path, Schema schema, CsvLayout layout, CsvOptions options) : IRowCursor
 {
-    private readonly StreamReader _reader;
-    private readonly Schema _schema;
-    private readonly CsvOptions _options;
-    private readonly HashSet<string> _activeColumns;
+    private readonly CsvReader _reader = new(path, options);
+    private long _read;
     private CsvRow? _current;
-    private int _rowsSkipped;
-    private int _rowsRead;
-
-    public CsvCursor(string path, Schema schema, CsvOptions options, HashSet<string> activeColumns)
-    {
-        _reader = new StreamReader(path, options.Encoding);
-        _schema = schema;
-        _options = options;
-        _activeColumns = activeColumns;
-
-        // Skip header
-        if (options.HasHeader)
-            _reader.ReadLine();
-    }
 
     public IRow Current => _current
         ?? throw new InvalidOperationException("Cursor not positioned. Call MoveNext().");
 
     public bool MoveNext()
     {
-        while (true)
-        {
-            var line = _reader.ReadLine();
-            if (line is null) return false;
-
-            // Skip comments
-            if (_options.CommentPrefix.HasValue && line.Length > 0
-                && line[0] == _options.CommentPrefix.Value)
-                continue;
-
-            // Skip rows
-            if (_rowsSkipped < _options.SkipRows)
-            {
-                _rowsSkipped++;
-                continue;
-            }
-
-            // Max rows
-            if (_options.MaxRows.HasValue && _rowsRead >= _options.MaxRows.Value)
-                return false;
-
-            var fields = CsvDataHandle.ParseLine(line, _options.Separator, _options.Quote);
-            _current = new CsvRow(_schema, fields, _options);
-            _rowsRead++;
-            return true;
-        }
+        if (_read >= options.MaxRows || _reader.ReadRow() is not { } line)
+            return false;
+        _read++;
+        _current = new CsvRow(schema, layout, CsvRow.Split(line, options), options);
+        return true;
     }
 
     public void Dispose() => _reader.Dispose();
 }
 
-/// <summary>
-/// A single CSV row. Parses field values on demand with type coercion.
-/// </summary>
-internal sealed class CsvRow : IRow
+/// <summary>Where every column is, and its type. If two have the same name, the last one is meant, as in <see cref="Schema"/>.</summary>
+internal sealed class CsvLayout
 {
-    private readonly string[] _fields;
-    private readonly CsvOptions _options;
+    private readonly Dictionary<string, int> _places = [];
 
-    public CsvRow(ISchema schema, string[] fields, CsvOptions options)
+    public CsvLayout(ISchema schema)
     {
-        Schema = schema;
-        _fields = fields;
-        _options = options;
+        Types = [.. schema.Columns.Select(c => c.Type.ClrType)];
+        for (int i = 0; i < Types.Length; i++)
+            _places[schema.Columns[i].Name] = i;
     }
 
-    public ISchema Schema { get; }
+    public Type[] Types { get; }
+
+    public int Find(string name) => _places.TryGetValue(name, out int place) ? place : -1;
+}
+
+/// <summary>A field of a row, without the quotes around it.</summary>
+internal readonly record struct CsvField(ReadOnlyMemory<char> Text, bool IsQuoted);
+
+/// <summary>
+/// A single CSV row. Parses a field as its schema type on demand.
+/// </summary>
+internal sealed class CsvRow(ISchema schema, CsvLayout layout, CsvField[] fields, CsvOptions options) : IRow
+{
+    public CsvRow(ISchema schema, CsvField[] fields, CsvOptions options)
+        : this(schema, new CsvLayout(schema), fields, options) { }
+
+    /// <summary>The fields of a line. They are parts of it, and not copied.</summary>
+    public static CsvField[] Split(string line, CsvOptions options)
+    {
+        int count = 0;
+        var parts = new CsvField[8];
+        var fields = new CsvFields(line, options.Separator, options.Quote);
+        while (fields.MoveNext())
+        {
+            if (count == parts.Length)
+                Array.Resize(ref parts, count * 2);
+            parts[count++] = new(fields.Text?.AsMemory() ?? line.AsMemory(fields.Start, fields.Length), fields.IsQuoted);
+        }
+        return count == parts.Length ? parts : parts[..count];
+    }
+
+    public ISchema Schema => schema;
 
     public T GetValue<T>(string columnName) where T : allows ref struct
     {
-        int index = GetColumnIndex(columnName);
+        int index = layout.Find(columnName);
         if (index < 0)
-            throw new KeyNotFoundException($"Column '{columnName}' not found.");
-        // Field beyond row length = missing value
-        if (index >= _fields.Length)
-            return HandleMissing<T>(columnName);
-        return CoerceValue<T>(_fields[index], columnName);
+            throw RowValue.MissingColumn(columnName);
+        if (TryRead<T>(index, out var value))
+            return value;
+
+        if (!IsMissing(index))
+            throw new InvalidCastException(
+                $"Column '{columnName}' holds the text '{fields[index].Text}' in a column of type " +
+                $"{layout.Types[index].Name}, which cannot be read as {typeof(T).Name}.");
+        throw MissingValue.Unreadable<T>(options.MissingValuePolicy, columnName);
     }
 
     public bool TryGetValue<T>(string columnName, out T value) where T : allows ref struct
     {
-        int index = GetColumnIndex(columnName);
-        if (index < 0)
-        {
-            value = default!;
-            return false;
-        }
-        if (index >= _fields.Length)
-        {
-            value = HandleMissing<T>(columnName);
-            return true;
-        }
-
-        try
-        {
-            value = CoerceValue<T>(_fields[index], columnName);
-            return true;
-        }
-        catch
-        {
-            value = default!;
-            return false;
-        }
+        if (layout.Find(columnName) is >= 0 and var index)
+            return TryRead(index, out value);
+        value = default!;
+        return false;
     }
 
-    private int GetColumnIndex(string name)
+    /// <summary>
+    /// Whether there is nothing in the field, or the line is too short for it. Nothing in quotes is an empty text, but no
+    /// number.
+    /// </summary>
+    private bool IsMissing(int index)
+        => index >= fields.Length
+            || (fields[index].Text.Span.IsWhiteSpace() && !(fields[index].IsQuoted && layout.Types[index] == typeof(string)));
+
+    private bool TryRead<T>(int index, out T value) where T : allows ref struct
     {
-        for (int i = 0; i < Schema.Columns.Count; i++)
-        {
-            if (Schema.Columns[i].Name == name) return i;
-        }
-        return -1;
-    }
+        value = default!;
+        if (typeof(T) == typeof(LateValue))
+            return false; // asked of every value that is passed on, and never in a file
 
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private T CoerceValue<T>(string raw, string columnName) where T : allows ref struct
-    {
-        if (string.IsNullOrWhiteSpace(raw))
-            return HandleMissing<T>(columnName);
-
-        var targetType = typeof(T);
-        raw = raw.Trim();
-
-        // Fast paths for common types
-        if (targetType == typeof(string)) return Unsafe.As<string, T>(ref raw);
-        if (targetType == typeof(float)) { var v = float.Parse(raw, System.Globalization.CultureInfo.InvariantCulture); return Unsafe.As<float, T>(ref v); }
-        if (targetType == typeof(double)) { var v = double.Parse(raw, System.Globalization.CultureInfo.InvariantCulture); return Unsafe.As<double, T>(ref v); }
-        if (targetType == typeof(int)) { var v = int.Parse(raw); return Unsafe.As<int, T>(ref v); }
-        if (targetType == typeof(long)) { var v = long.Parse(raw); return Unsafe.As<long, T>(ref v); }
-        if (targetType == typeof(bool)) { var v = bool.Parse(raw); return Unsafe.As<bool, T>(ref v); }
-
-        // For object (used by Materialize), box the value using the schema's column type
-        if (targetType == typeof(object))
-        {
-            var col = Schema.FindByName(columnName);
-            if (col is not null)
-            {
-                object boxed = CoerceToType(raw, col.Type.ClrType);
-                return Unsafe.As<object, T>(ref boxed);
-            }
-            object str = raw;
-            return Unsafe.As<object, T>(ref str);
-        }
-
-        var converted = Convert.ChangeType(raw, targetType);
-        return Unsafe.As<object, T>(ref converted);
-    }
-
-    private static object CoerceToType(string raw, Type type)
-    {
-        if (type == typeof(string)) return raw;
-        if (type == typeof(int)) return int.Parse(raw);
-        if (type == typeof(long)) return long.Parse(raw);
-        if (type == typeof(float)) return float.Parse(raw, System.Globalization.CultureInfo.InvariantCulture);
-        if (type == typeof(double)) return double.Parse(raw, System.Globalization.CultureInfo.InvariantCulture);
-        if (type == typeof(bool)) return bool.Parse(raw);
-        return Convert.ChangeType(raw, type);
-    }
-
-    private T HandleMissing<T>(string columnName) where T : allows ref struct
-    {
-        if (_options.MissingValuePolicy == MissingValuePolicy.Error)
-            throw new InvalidOperationException($"Missing value in column '{columnName}'.");
-
-        if (_options.MissingValuePolicy == MissingValuePolicy.NaN)
-        {
-            if (typeof(T) == typeof(float)) { var v = float.NaN; return Unsafe.As<float, T>(ref v); }
-            if (typeof(T) == typeof(double)) { var v = double.NaN; return Unsafe.As<double, T>(ref v); }
-
-            // When T is object (Materialize path), check schema column type
-            if (typeof(T) == typeof(object))
-            {
-                var col = Schema.FindByName(columnName);
-                if (col?.Type.ClrType == typeof(float)) { object v = float.NaN; return Unsafe.As<object, T>(ref v); }
-                if (col?.Type.ClrType == typeof(double)) { object v = double.NaN; return Unsafe.As<object, T>(ref v); }
-            }
-        }
-
-        // For object type with value-type schema, return typed default
-        if (typeof(T) == typeof(object))
-        {
-            var col = Schema.FindByName(columnName);
-            if (col?.Type.ClrType.IsValueType == true)
-            {
-                object v = Activator.CreateInstance(col.Type.ClrType)!;
-                return Unsafe.As<object, T>(ref v);
-            }
-        }
-
-        return default!;
+        var type = layout.Types[index];
+        if (IsMissing(index))
+            return MissingValue.TryRead(options.MissingValuePolicy, type, out value);
+        var field = fields[index].Text.Span;
+        if (!(fields[index].IsQuoted && type == typeof(string)))
+            field = field.Trim();
+        // The common case, without an object for the number.
+        if (typeof(T) == typeof(double) && type == typeof(double))
+            return CsvValue.Numbers.TryParse(field, out Unsafe.As<T, double>(ref value));
+        if (typeof(T) == typeof(int) && type == typeof(int))
+            return CsvValue.Numbers.TryParse(field, out Unsafe.As<T, int>(ref value));
+        return CsvValue.Parse(field, type) is { } parsed && RowValue.TryConvert(parsed, out value);
     }
 }

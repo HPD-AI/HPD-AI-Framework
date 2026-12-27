@@ -437,8 +437,8 @@ public sealed class DtmfAndOutboundTests
     {
         await using var call = new DtmfCall(canSendAudio: false);
 
-        Assert.False(call.Audio.CanSend);
-        Assert.Equal(AudioSinkState.Completed, call.Audio.Outbound.State);
+        Assert.False(call.Audio.State.CanSend);
+        Assert.Equal(AudioSinkState.Open, call.Audio.Outbound.State);
         await call.Audio.ClearAsync();
     }
 

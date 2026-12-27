@@ -106,6 +106,10 @@ internal sealed class OracleRig : IAsyncDisposable
     public async Task<ScriptedSipDatagram> ExpectAtAsync(TimeSpan origin, TimeSpan instant, Func<SipWireMessage, bool> predicate, [System.Runtime.CompilerServices.CallerArgumentExpression(nameof(predicate))] string? what = null)
     {
         ConcurrentManualTime clock = Clock ?? throw new InvalidOperationException("The rig runs on the system clock.");
+
+        // The stack arms the timer that sends at the instant on its own thread. Were the clock moved first, the timer would
+        // count from the later time.
+        await Ua.UaWait.UntilAsync(() => clock.IsArmedAt(origin + instant));
         TimeSpan before = origin + instant - TimeSpan.FromMilliseconds(1);
         long mark = Peer.Mark();
         await AdvanceToAsync(before);

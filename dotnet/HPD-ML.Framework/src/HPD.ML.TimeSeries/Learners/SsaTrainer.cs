@@ -8,13 +8,16 @@ using HPD.ML.Abstractions;
 /// </summary>
 internal static class SsaTrainer
 {
-    public static double[] MaterializeSeries(IDataHandle data, string inputColumn)
+    public static double[] MaterializeSeries(IDataHandle data, string inputColumn, CancellationToken ct)
     {
         var values = new List<double>();
         var allColumns = data.Schema.Columns.Select(c => c.Name);
         using var cursor = data.GetCursor(allColumns);
         while (cursor.MoveNext())
+        {
+            ct.ThrowIfCancellationRequested();
             values.Add(cursor.Current.GetValue<float>(inputColumn));
+        }
         return values.ToArray();
     }
 
@@ -23,7 +26,8 @@ internal static class SsaTrainer
         int windowSize,
         int seriesLength,
         int rank,
-        RankSelectionMethod rankSelection)
+        RankSelectionMethod rankSelection,
+        CancellationToken ct)
     {
         int n = seriesLength > 0 ? Math.Min(seriesLength, series.Length) : series.Length;
         int L = windowSize;
@@ -43,6 +47,7 @@ internal static class SsaTrainer
         for (int i = 0; i < L; i++)
             for (int j = 0; j <= i; j++)
             {
+                ct.ThrowIfCancellationRequested();
                 double sum = 0;
                 for (int k = 0; k < K; k++)
                     sum += trajectory[k * L + i] * trajectory[k * L + j];
@@ -50,7 +55,7 @@ internal static class SsaTrainer
                 cov[j * L + i] = cov[i * L + j];
             }
 
-        var (eigenvalues, eigenvectors) = EigenDecompose(cov, L);
+        var (eigenvalues, eigenvectors) = EigenDecompose(cov, L, ct);
 
         // Select rank
         int selectedRank = rank > 0 ? rank : SelectRank(eigenvalues, rankSelection);
@@ -113,7 +118,7 @@ internal static class SsaTrainer
         return Math.Max(rank, 1);
     }
 
-    internal static (double[] eigenvalues, double[] eigenvectors) EigenDecompose(double[] cov, int n)
+    internal static (double[] eigenvalues, double[] eigenvectors) EigenDecompose(double[] cov, int n, CancellationToken ct)
     {
         var eigenvalues = new double[n];
         var eigenvectors = new double[n * n];
@@ -134,6 +139,8 @@ internal static class SsaTrainer
             if (offDiag < 1e-20) break;
 
             for (int p = 0; p < n - 1; p++)
+            {
+                ct.ThrowIfCancellationRequested();
                 for (int q = p + 1; q < n; q++)
                 {
                     if (Math.Abs(A[p * n + q]) < 1e-15) continue;
@@ -166,6 +173,7 @@ internal static class SsaTrainer
                         eigenvectors[q * n + i] = s * vip + c * viq;
                     }
                 }
+            }
         }
 
         for (int i = 0; i < n; i++)

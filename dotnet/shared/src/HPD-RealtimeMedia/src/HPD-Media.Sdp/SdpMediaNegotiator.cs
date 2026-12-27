@@ -111,6 +111,7 @@ public static class SdpMediaNegotiator
             RtcpFeedback = feedback.ToArray(),
             ExtMaps = local.ExtMaps,
             SsrcAttributes = local.SsrcAttributes,
+            SsrcGroups = local.SsrcGroups,
             Attributes = OfferAttributes(local.Attributes.Span, local)
         };
     }
@@ -228,6 +229,7 @@ public static class SdpMediaNegotiator
             RtcpFeedback = feedback.ToArray(),
             ExtMaps = AnswerExtMaps(local.ExtMaps.Span, remote.ExtMaps.Span),
             SsrcAttributes = local.SsrcAttributes,
+            SsrcGroups = local.SsrcGroups,
             Attributes = AnswerAttributes(remote.Attributes.Span, local)
         };
         return true;

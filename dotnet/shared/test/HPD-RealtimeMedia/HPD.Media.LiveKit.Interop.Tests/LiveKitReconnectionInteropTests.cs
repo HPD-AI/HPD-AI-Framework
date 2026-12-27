@@ -45,6 +45,7 @@ public sealed class LiveKitReconnectionInteropTests(LiveKitReconnectServerFixtur
         await alice.Call.WaitForConnectedAsync().WaitAsync(Timeout);
         await WaitForAsync(() => alice.Call.State == CallState.Connected, "the call to connect again");
         Assert.Null(alice.Call.End);
+        await WaitForAsync(() => states.Contains(CallState.Disconnected), "the call's disconnection to be read");
         Assert.Contains(CallState.Disconnected, states);
 
         // Media stayed on the old pair; the ICE restart moves it to the new one.
@@ -91,6 +92,7 @@ public sealed class LiveKitReconnectionInteropTests(LiveKitReconnectServerFixtur
         await WaitForAsync(() => agent.Log.Count(5725) >= 1, "the ICE restart to select a new pair");
         await WaitForAsync(() => alice.Call.State == CallState.Connected, "the call to connect again");
         Assert.Null(alice.Call.End);
+        await WaitForAsync(() => states.Contains(CallState.Disconnected), "the call's disconnection to be read");
         Assert.Contains(CallState.Disconnected, states);
 
         // alice's own session was lost too and recovers; then her echo is clear again.
@@ -119,6 +121,7 @@ public sealed class LiveKitReconnectionInteropTests(LiveKitReconnectServerFixtur
         await WaitForAsync(() => alice.Call.State == CallState.Connected, "the call to connect again");
         Assert.Null(alice.Call.End);
         Assert.Same(alice.Call, await agent.CallAsync("alice"));
+        await WaitForAsync(() => states.Contains(CallState.Disconnected), "the call's disconnection to be read");
         Assert.Contains(CallState.Disconnected, states);
         Assert.NotEqual(participantSid, agent.Connection.LocalParticipant.Sid);
         Assert.NotEqual(trackSid, alice.Call.PublishedTrack!.Sid);
@@ -229,25 +232,30 @@ public sealed class LiveKitReconnectionInteropTests(LiveKitReconnectServerFixtur
             return (LiveKitCall)call;
         }
 
-        /// <summary>Records the call's states from now on.</summary>
+        /// <summary>Records every state the call takes from now on.</summary>
+        /// <remarks>
+        /// It reads the call's state changes rather than sampling <see cref="Call.State"/>: on a fast host a resume passes
+        /// through <see cref="CallState.Disconnected"/> in a few milliseconds, between two samples.
+        /// </remarks>
         public ConcurrentQueue<CallState> WatchCallStates(LiveKitCall call)
         {
             var states = new ConcurrentQueue<CallState>();
+            IAsyncEnumerator<CallState> changes = call.ReadStateChangesAsync().GetAsyncEnumerator();
 
-            // The state now, before the caller goes on: sampled inside the task it could already be the next one.
-            CallState last = call.State;
+            // The first read subscribes and returns the current state, which is not a change; it completes at once.
+            if (!changes.MoveNextAsync().AsTask().GetAwaiter().GetResult())
+            {
+                return states;
+            }
+
             _ = Task.Run(async () =>
             {
-                while (call.End is null)
+                await using (changes)
                 {
-                    CallState now = call.State;
-                    if (now != last)
+                    while (await changes.MoveNextAsync())
                     {
-                        states.Enqueue(now);
-                        last = now;
+                        states.Enqueue(changes.Current);
                     }
-
-                    await Task.Delay(5);
                 }
             });
             return states;

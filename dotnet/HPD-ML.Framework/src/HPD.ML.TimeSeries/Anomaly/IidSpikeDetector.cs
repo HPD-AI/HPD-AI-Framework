@@ -8,7 +8,7 @@ using HPD.ML.Core;
 /// No model — the input value IS the raw anomaly score.
 /// Applies KDE p-value and optional martingale scoring.
 /// </summary>
-public sealed class IidSpikeDetector : IScanTransform<IidAnomalyState>
+public sealed class IidSpikeDetector : IScanTransform<IidAnomalyState>, IRequiresColumns
 {
     private readonly string _inputColumn;
     private readonly AlertingMode _alerting;
@@ -16,6 +16,13 @@ public sealed class IidSpikeDetector : IScanTransform<IidAnomalyState>
     private readonly AnomalySide _side;
     private readonly MartingaleType _martingale;
     private readonly int _scoreWindowSize;
+
+    public string InputColumn => _inputColumn;
+    public AlertingMode Alerting => _alerting;
+    public double Threshold => _threshold;
+    public AnomalySide Side => _side;
+    public MartingaleType Martingale => _martingale;
+    public int ScoreWindowSize => _scoreWindowSize;
 
     public IidSpikeDetector(
         string inputColumn = "Value",
@@ -39,6 +46,9 @@ public sealed class IidSpikeDetector : IScanTransform<IidAnomalyState>
         RequiresOrdering = true,
         PreservesRowCount = true
     };
+
+    IEnumerable<ColumnRequirement> IRequiresColumns.RequiredColumns
+        => [new(_inputColumn, ColumnKind.Number)];
 
     public ISchema GetOutputSchema(ISchema inputSchema)
     {
@@ -70,7 +80,7 @@ public sealed class IidSpikeDetector : IScanTransform<IidAnomalyState>
         var schema = GetOutputSchema(input.Schema);
         var values = new Dictionary<string, object>();
         foreach (var col in input.Schema.Columns)
-            values[col.Name] = input.GetValue<object>(col.Name);
+            values[col.Name] = LateValue.Of(input, col.Name)!;
         values["Alert"] = alert;
         values["RawScore"] = (float)rawScore;
         values["PValue"] = (float)pValue;

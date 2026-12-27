@@ -1,4 +1,5 @@
 using System.Collections;
+using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using System.Text.Json;
 
@@ -237,13 +238,36 @@ public static class GraphJsonValue
         writer.WriteEndArray();
     }
 
-    private static InvalidOperationException UnsupportedValue(object value, string? valueName)
+    /// <summary>The pairs of a dictionary of any kind with string keys; one with other keys is refused.</summary>
+    internal static bool TryGetPairs(object value, [NotNullWhen(true)] out IEnumerable<KeyValuePair<string, object?>>? pairs)
+    {
+        pairs = value switch
+        {
+            IReadOnlyDictionary<string, object?> dictionary => dictionary,
+            IDictionary<string, object?> dictionary => dictionary,
+            IDictionary dictionary => Entries(dictionary),
+            _ => null
+        };
+        return pairs is not null;
+
+        // Only a dictionary's own enumerator gives entries: as a sequence it gives pairs of its own types.
+        static IEnumerable<KeyValuePair<string, object?>> Entries(IDictionary dictionary)
+        {
+            foreach (DictionaryEntry entry in dictionary)
+                yield return KeyValuePair.Create(StringKey(dictionary, entry.Key), entry.Value);
+        }
+
+        static string StringKey(IDictionary dictionary, object key) => key as string ?? throw new InvalidOperationException(
+            $"A graph value of type '{dictionary.GetType()}' has a key of type '{key.GetType()}'. Only string dictionary keys are supported.");
+    }
+
+    internal static InvalidOperationException UnsupportedValue(object value, string? valueName)
         => new(
             $"Graph JSON value '{valueName ?? "value"}' has unsupported type '{value.GetType().FullName}'. " +
             "Native AOT-safe graph JSON values must be primitives, enums, JsonElement, arrays, or dictionaries with string keys. " +
             "Convert custom objects to a supported graph value or provide source-generated JsonTypeInfo at the API boundary.");
 
-    private static InvalidOperationException CircularValue(string? valueName)
+    internal static InvalidOperationException CircularValue(string? valueName)
         => new(
             $"Graph JSON value '{valueName ?? "value"}' contains a circular reference. " +
             "Native AOT-safe graph JSON values must be acyclic.");

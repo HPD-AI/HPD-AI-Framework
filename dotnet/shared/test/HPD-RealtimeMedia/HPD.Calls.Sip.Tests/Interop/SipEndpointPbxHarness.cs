@@ -86,6 +86,12 @@ internal sealed class PbxEndpointScenario : IAsyncDisposable
             {
                 output.WriteLine(entry.ToString());
             }
+
+            // Whether a silent call sent nothing, got nothing back, or sent to the wrong address.
+            foreach (SipCall call in node.Calls)
+            {
+                output.WriteLine($"Media of {call.Id}: remote {call.Transport?.RemoteEndPoint}, {node.Audio(call).Frames} frames read, {call.Transport?.Statistics}");
+            }
         }
     }
 

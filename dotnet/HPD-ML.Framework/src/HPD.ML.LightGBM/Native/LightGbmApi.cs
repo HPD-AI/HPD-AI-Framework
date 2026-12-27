@@ -12,9 +12,12 @@ internal static partial class LightGbmApi
 
     // ── Error ──
 
+    /// <summary>
+    /// The message of the last failed call on this thread. LightGBM owns the buffer, so it is not marshalled
+    /// as a string: the marshaller would free it.
+    /// </summary>
     [LibraryImport(LibName, EntryPoint = "LGBM_GetLastError")]
-    [return: MarshalAs(UnmanagedType.LPStr)]
-    internal static partial string GetLastError();
+    internal static partial nint GetLastError();
 
     // ── Dataset ──
 

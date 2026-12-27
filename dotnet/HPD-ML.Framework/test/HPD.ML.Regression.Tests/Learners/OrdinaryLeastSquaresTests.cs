@@ -158,4 +158,48 @@ public class OrdinaryLeastSquaresTests
         var outputSchema = learner.GetOutputSchema(inputSchema);
         Assert.NotNull(outputSchema.FindByName("Score"));
     }
+
+    [Fact]
+    public void Fit_L2_MatchesClosedFormRidge()
+    {
+        // Centered x = {-1.5, -0.5, 0.5, 1.5}: Sxx = 5, Sxy = 10, so w = 10 / (5 + L2) and b = 5 - 2.5w.
+        var p = FitParameters(SmallData(), l2: 1f);
+
+        Assert.Equal(10.0 / 6.0, p.Weights[0], 1e-4);
+        Assert.Equal(5.0 - 2.5 * 10.0 / 6.0, p.Bias, 1e-4);
+    }
+
+    [Theory]
+    [InlineData(2)]
+    [InlineData(5)]
+    public void Fit_DuplicatedData_WithL2ScaledByCopies_GivesSameSolution(int copies)
+    {
+        // k * sum(loss) + 0.5 * (k * L2) * |w|^2 has the same minimizer as sum(loss) + 0.5 * L2 * |w|^2
+        var single = FitParameters(SmallData(), l2: 1f);
+        var duplicated = FitParameters(SmallData(copies), l2: copies);
+
+        Assert.Equal(single.Weights[0], duplicated.Weights[0], 1e-4);
+        Assert.Equal(single.Bias, duplicated.Bias, 1e-4);
+    }
+
+    [Fact]
+    public void Fit_LargeL2_DoesNotShrinkBias()
+    {
+        // With the weight forced to ~0, the unpenalized bias alone fits the label mean, 5.
+        var p = FitParameters(SmallData(), l2: 1e6f);
+
+        Assert.Equal(0.0, p.Weights[0], 1e-3);
+        Assert.Equal(5.0, p.Bias, 1e-3);
+    }
+
+    private static LinearModelParameters FitParameters(IDataHandle data, float l2)
+        => (LinearModelParameters)new OrdinaryLeastSquaresLearner(options: new OlsOptions
+        {
+            L2Regularization = l2
+        }).Fit(new LearnerInput(data)).Parameters;
+
+    private static IDataHandle SmallData(int copies = 1)
+        => TestHelper.Data(
+            ("Features", Enumerable.Repeat(new[] { 1f, 2f, 3f, 4f }, copies).SelectMany(x => x).Select(x => new[] { x }).ToArray()),
+            ("Label", Enumerable.Repeat(new[] { 2f, 4f, 6f, 8f }, copies).SelectMany(y => y).ToArray()));
 }

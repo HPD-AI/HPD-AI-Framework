@@ -12,7 +12,8 @@ public enum RtpLatchingMode
 
     /// <summary>
     /// The transport learns the peer's address from its first valid packets, then locks: packets from any other
-    /// address are dropped until the signaled remote changes (Asterisk <c>strictrtp=yes</c>).
+    /// address are dropped until the signaled remote changes (Asterisk <c>strictrtp=yes</c>). An address learned before
+    /// the signaled one was heard gives way to it once.
     /// </summary>
     Initial = 1,
 
@@ -32,6 +33,11 @@ public enum RtpLatchingMode
 /// A packet is valid for latching when, with SRTP, it passed authentication and replay checks (one is enough:
 /// a forger without the key cannot produce one); without SRTP, when it is version 2, parses, carries a negotiated
 /// receive payload type, and, while the current remote is live, the same SSRC as the current stream.
+/// </para>
+/// <para>
+/// The signaled address has the first claim: when the transport latched elsewhere before anything came from it, its first
+/// valid packet takes the media back. A PBX with strict RTP can send from another address until it has locked onto ours, and
+/// after that it drops what does not come the way our first packets did.
 /// </para>
 /// <para>
 /// Plain-RTP latching lets an attacker who can reach the port take over the media ("RTP bleed"). The defenses
@@ -122,11 +128,18 @@ public enum RtpRemoteChangeReason
     /// <summary>The transport followed the peer to a new address after the switch probation.</summary>
     Switch = 1,
 
-    /// <summary>RTP latched before any RTCP was heard, so RTCP follows to the latched address and port + 1.</summary>
+    /// <summary>
+    /// RTP moved before any RTCP was heard, so RTCP follows: to the latched address and port + 1, or back to the signaled address.
+    /// </summary>
     RtcpFollowsRtp = 2,
 
     /// <summary><see cref="RtpTransport.UpdateRemote"/> set a new signaled remote.</summary>
-    Signaled = 3
+    Signaled = 3,
+
+    /// <summary>
+    /// The transport had latched onto another address, and then the first valid packet came from the signaled one: media goes there again.
+    /// </summary>
+    SignaledRemoteHeard = 4
 }
 
 /// <summary>A change of the remote address an <see cref="RtpTransport"/> sends to, reported through <see cref="RtpTransportOptions.RemoteChanged"/>.</summary>

@@ -68,8 +68,8 @@ export interface VoiceEvents {
 
 export type VoiceHandlers = { [Event in keyof VoiceEvents]?: (value: VoiceEvents[Event]) => void };
 
-/** Options for {@link connectVoice}: the thread, the agent, and the realtime call's options except its endpoint. */
-export interface ConnectVoiceOptions extends Omit<RealtimeCallOptions, 'endpoint'> {
+/** Options for {@link connectVoice}: the thread, the agent, and the realtime call's options except its endpoint and handlers. */
+export interface ConnectVoiceOptions extends Omit<RealtimeCallOptions, 'endpoint' | 'on'> {
   readonly sessionId: string;
   readonly threadId: string;
   /** The agent that answers the whole call; omitted, the host chooses (by default its default agent). */
@@ -185,7 +185,7 @@ export class VoiceCall {
   }
 
   /** @internal */
-  async start(options: Omit<RealtimeCallOptions, 'endpoint'>, agentId: string | undefined): Promise<void> {
+  async start(options: Omit<RealtimeCallOptions, 'endpoint' | 'on'>, agentId: string | undefined): Promise<void> {
     const transport = this.client.api.transport;
     const state = await this.thread.state();
     for (const { request } of state.pendingRequests) this.track(request, { origin: this.key, path: [this.key] });
@@ -218,13 +218,14 @@ export class VoiceCall {
           ...transport.clientHeaders(),
           ...(typeof own === 'function' ? await own() : own ?? {}),
         }),
+        // Given to connect, so a refusal of a device or of video during it is not missed.
+        on: { error: error => this.emit('error', error) },
       });
     } catch (error) {
       await this.end();
       throw error;
     }
     this.realtime.on('state', callState => this.onCallState(callState));
-    this.realtime.on('error', error => this.emit('error', error));
     this.onCallState(this.realtime.state);
   }
 

@@ -112,4 +112,47 @@ public class ClusteringMetricsTransformTests
         foreach (var name in new[] { "NormalizedMutualInformation", "AverageDistance", "DaviesBouldinIndex" })
             Assert.NotNull(schema.FindByName(name));
     }
+
+    private static readonly float[][] TwoPairsAndOneFarAway = [[0, 0], [0, 1], [10, 0], [10, 1], [500, 500]];
+
+    private static HPD.ML.Abstractions.IDataHandle Clusters(uint[] clusters, bool told)
+    {
+        var column = new HPD.ML.Core.Column("PredictedLabel", HPD.ML.Core.FieldType.Scalar<uint>(),
+            told ? HPD.ML.Core.AnnotationSet.Empty.With("role:NoiseLabel", 0) : HPD.ML.Core.AnnotationSet.Empty);
+        var rest = TestHelper.Data(("Label", new[] { 1, 1, 2, 2, 0 }), ("Features", TwoPairsAndOneFarAway));
+        return new HPD.ML.Core.InMemoryDataHandle(
+            new HPD.ML.Core.Schema([.. rest.Schema.Columns, column]),
+            new() { ["Label"] = new[] { 1, 1, 2, 2, 0 }, ["Features"] = TwoPairsAndOneFarAway, ["PredictedLabel"] = clusters });
+    }
+
+    [Fact]
+    public void Noise_IsNotACluster_IfTheModelOrTheCallerSaysSo()
+    {
+        uint[] clusters = [1, 1, 2, 2, 0];
+
+        // Each pair is 0.5 from its middle, and the middles are 10 apart.
+        Assert.Equal(0.1, Clusters(clusters, told: true).ClusteringMetrics().DaviesBouldinIndex, 1e-9);
+        Assert.Equal(0.1, Clusters(clusters, told: false).ClusteringMetrics(noiseLabel: 0).DaviesBouldinIndex, 1e-9);
+        // Without a word, zero is a cluster like any other.
+        Assert.NotEqual(0.1, Clusters(clusters, told: false).ClusteringMetrics().DaviesBouldinIndex, 1e-3);
+        // Noise that is one of the known groups is a right answer.
+        Assert.Equal(1, Clusters(clusters, told: true).ClusteringMetrics().NormalizedMutualInformation, 1e-9);
+    }
+
+    [Fact]
+    public void WhatCannotBeMeasured_IsNaN()
+    {
+        Assert.Equal(double.NaN, Clusters([1, 1, 2, 2, 0], told: true).ClusteringMetrics().AverageDistance);
+        Assert.Equal(double.NaN, Clusters([1, 1, 1, 1, 0], told: true).ClusteringMetrics().DaviesBouldinIndex);
+        Assert.Equal(double.NaN, Clusters([0, 0, 0, 0, 0], told: true).ClusteringMetrics().DaviesBouldinIndex);
+        Assert.Equal(double.NaN, Clusters([1, 1, 2, 2, 0], told: true).ClusteringMetrics(featuresColumn: "None").DaviesBouldinIndex);
+    }
+
+    [Fact]
+    public void AModelWithDistances_IsMeasuredAsBefore()
+    {
+        var one = TestHelper.Data(("Label", new[] { 0, 1 }), ("PredictedLabel", new[] { 1u, 1u }),
+            ("Score", new float[][] { [1], [2] }), ("Features", new float[][] { [0], [3] })).ClusteringMetrics();
+        Assert.Equal((1.5, 0.0), (one.AverageDistance, one.DaviesBouldinIndex));
+    }
 }

@@ -81,7 +81,7 @@ internal interface ISipClientTransaction
     /// <summary>Gets why the transaction ended without a final response from the peer, or <see cref="SipClientTransactionFailure.None"/>.</summary>
     SipClientTransactionFailure Failure { get; }
 
-    /// <summary>Gets the transport the request was last sent on (after failover and the UDP to TCP switch), or null before the first send.</summary>
+    /// <summary>Gets the transport the request was last sent on (after failover and the UDP to TCP switch), or null before the first send. Set before any response can arrive.</summary>
     SipTransportInfo? Transport { get; }
 
     /// <summary>
@@ -122,8 +122,8 @@ internal interface ISipServerTransaction
     CancellationToken Cancelled { get; }
 
     /// <summary>
-    /// Gets the CANCEL that cancelled the INVITE (its <c>Reason</c>, RFC 3326, tells why), set before <see cref="Cancelled"/>
-    /// fires; null until then and for other methods.
+    /// Gets the CANCEL that cancelled the INVITE (its <c>Reason</c>, RFC 3326, tells why), set before the 200 to it and the
+    /// 487 to the INVITE are sent, and so before <see cref="Cancelled"/> fires; null until then and for other methods.
     /// </summary>
     SipRequest? CancelRequest { get; }
 

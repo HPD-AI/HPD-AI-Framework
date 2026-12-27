@@ -31,6 +31,12 @@ internal enum RtpLatchVerdict
 /// last switch (pjmedia probation <c>:483-517</c>, plus SSRC continuity, authentication, and a rate limit).
 /// </para>
 /// <para>
+/// A latch made before anything came from the signaled address is provisional: the first valid packet from the signaled
+/// address takes the media back, in every mode. A peer that locks onto the source of our first packets (strict RTP) answers
+/// from the signaled address once it has locked, and may have sent from another one until then; it drops what we send there,
+/// so staying there would leave the call silent for good.
+/// </para>
+/// <para>
 /// The separate RTCP path latches on its own after <see cref="RtpLatchingOptions.RtcpProbationPackets"/> valid
 /// RTCP packets (pjmedia <c>transport_udp.c:855-880</c>); when RTP latches before any RTCP was heard, RTCP is sent
 /// to the latched address and port + 1 (<c>transport_udp.c:723-738</c>).
@@ -52,6 +58,8 @@ internal sealed class RtpLatch
     private readonly long liveWindowTicks;
     private readonly long minSwitchTicks;
 
+    private IPEndPoint? signaledRtp;
+    private bool signaledHeard;
     private IPEndPoint? rtpRemote;
     private bool established;
     private long lastValidFromCurrent;
@@ -62,6 +70,7 @@ internal sealed class RtpLatch
     private ushort candidateSequence;
     private int candidateCount;
 
+    private IPEndPoint? signaledRtcp;
     private IPEndPoint? rtcpRemote;
     private bool rtcpHeard;
     private bool rtcpEstablished;
@@ -111,12 +120,13 @@ internal sealed class RtpLatch
     /// <summary>Starts over with new signaled remotes: probation restarts and a new SSRC is accepted.</summary>
     public void Reset(IPEndPoint? rtp, IPEndPoint? rtcp)
     {
-        rtpRemote = Normalize(rtp);
+        rtpRemote = signaledRtp = Normalize(rtp);
+        signaledHeard = false;
         established = false;
         lastValidFromCurrent = 0;
         currentSsrc = 0;
         ClearCandidate();
-        rtcpRemote = Normalize(rtcp);
+        rtcpRemote = signaledRtcp = Normalize(rtcp);
         rtcpHeard = false;
         rtcpEstablished = false;
         rtcpLastValid = 0;
@@ -158,6 +168,7 @@ internal sealed class RtpLatch
         {
             if (valid)
             {
+                signaledHeard |= Same(source, signaledRtp);
                 established = true;
                 lastValidFromCurrent = now;
                 currentSsrc = ssrc;
@@ -175,6 +186,13 @@ internal sealed class RtpLatch
             }
 
             return RtpLatchVerdict.Drop;
+        }
+
+        if (!signaledHeard && Same(source, signaledRtp))
+        {
+            signaledHeard = true;
+            MoveTo(source, ssrc, now, RtpRemoteChangeReason.SignaledRemoteHeard, signaledRtcp, out change, out rtcpChange);
+            return RtpLatchVerdict.Accept;
         }
 
         if (established && mode == RtpLatchingMode.Initial)
@@ -287,7 +305,25 @@ internal sealed class RtpLatch
         RemoteSwitches++;
     }
 
-    private void Latch(IPEndPoint source, uint ssrc, long now, RtpRemoteChangeReason reason, out RtpRemoteChange? change, out RtpRemoteChange? rtcpChange)
+    private void Latch(IPEndPoint source, uint ssrc, long now, RtpRemoteChangeReason reason, out RtpRemoteChange? change, out RtpRemoteChange? rtcpChange) =>
+        MoveTo(
+            source,
+            ssrc,
+            now,
+            reason,
+            separateRtcp && source.Port < IPEndPoint.MaxPort ? new IPEndPoint(source.Address, source.Port + 1) : null,
+            out change,
+            out rtcpChange);
+
+    // RTCP goes along while none was heard: to port + 1 of a learned address, or back to the signaled one.
+    private void MoveTo(
+        IPEndPoint source,
+        uint ssrc,
+        long now,
+        RtpRemoteChangeReason reason,
+        IPEndPoint? rtcp,
+        out RtpRemoteChange? change,
+        out RtpRemoteChange? rtcpChange)
     {
         change = new RtpRemoteChange(rtpRemote, source, IsRtcp: false, reason);
         rtcpChange = null;
@@ -299,14 +335,10 @@ internal sealed class RtpLatch
         ClearCandidate();
         RemoteSwitches++;
 
-        if (separateRtcp && !rtcpHeard && rtcpRemote is not null && source.Port < IPEndPoint.MaxPort)
+        if (separateRtcp && !rtcpHeard && rtcpRemote is not null && rtcp is not null && !Same(rtcp, rtcpRemote))
         {
-            var follow = new IPEndPoint(source.Address, source.Port + 1);
-            if (!Same(follow, rtcpRemote))
-            {
-                rtcpChange = new RtpRemoteChange(rtcpRemote, follow, IsRtcp: true, RtpRemoteChangeReason.RtcpFollowsRtp);
-                rtcpRemote = follow;
-            }
+            rtcpChange = new RtpRemoteChange(rtcpRemote, rtcp, IsRtcp: true, RtpRemoteChangeReason.RtcpFollowsRtp);
+            rtcpRemote = rtcp;
         }
     }
 

@@ -5,7 +5,7 @@ namespace HPD.Graph.Core.Caching;
 /// <summary>
 /// In-memory implementation of IGraphSnapshotStore.
 /// Thread-safe for single-process deployments.
-/// For distributed deployments, use a persistent store (PostgreSQL, MySQL, etc.).
+/// Its snapshots last as long as the process; HPD-Graph.Base has one that keeps them in HPD.Base.
 /// </summary>
 public class InMemoryGraphSnapshotStore : IGraphSnapshotStore
 {

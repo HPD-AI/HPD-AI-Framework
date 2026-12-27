@@ -65,6 +65,9 @@
           <strong>Warning</strong>
           <p>{part.message}</p>
         </section>
+      {:else if part.type === 'extension'}
+        <!-- Only the app knows how an extension's row looks: it draws it with `workPart`. -->
+        <section {...partProps}></section>
       {:else}
         <section {...partProps}>
           <strong>{part.label}</strong>

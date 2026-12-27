@@ -90,7 +90,12 @@ internal sealed class LoopPeer : ISipTransportSink
 
     public IReadOnlyList<PeerMessage> Received => [.. received];
 
-    public IEnumerable<PeerMessage> Requests(string method) => Received.Where(m => m.IsRequest && m.Method == method);
+    /// <summary>
+    /// The requests of a method, each once: a machine that stalls past T1 has its request sent again, byte for byte
+    /// (RFC 3261 section 17.1.1.2). <see cref="Received"/> has every datagram.
+    /// </summary>
+    public IEnumerable<PeerMessage> Requests(string method) =>
+        Received.Where(m => m.IsRequest && m.Method == method).DistinctBy(static m => m.Text);
 
     public IEnumerable<PeerMessage> Responses => Received.Where(m => !m.IsRequest);
 

@@ -41,9 +41,7 @@ public class OutputClonerTests
         cloned["bool"].Should().Be(true);
         cloned["double"].Should().Be(3.14);
 
-        // Decimal may be preserved as decimal or converted to double (both acceptable)
-        var decimalValue = cloned["decimal"];
-        (decimalValue is decimal || decimalValue is double).Should().BeTrue();
+        cloned["decimal"].Should().BeOfType<decimal>().And.Be(99.99m);
 
         cloned["null"].Should().BeNull();
     }
@@ -61,7 +59,7 @@ public class OutputClonerTests
 
         // Assert
         cloned.Should().NotBeSameAs(original);
-        var clonedList = cloned["list"] as List<object>;
+        var clonedList = cloned["list"] as List<string>;
         clonedList.Should().NotBeNull();
         clonedList.Should().HaveCount(2);  // Clone unaffected
         clonedList![0].Should().Be("a");
@@ -107,6 +105,50 @@ public class OutputClonerTests
         // Assert
         act.Should().Throw<InvalidOperationException>()
             .WithMessage("*unsupported type*Native AOT-safe graph JSON values*");
+    }
+
+    [Fact]
+    public void DeepClone_KeepsEveryType_AndSharesNothingThatCanChange()
+    {
+        var original = new Dictionary<string, object>
+        {
+            ["whole"] = 5.0, ["nan"] = double.NaN, ["float"] = 0.1f, ["byte"] = (byte)1, ["id"] = Guid.NewGuid(),
+            ["when"] = DateTimeOffset.UtcNow, ["day"] = new DateOnly(2026, 1, 2), ["enum"] = DayOfWeek.Friday,
+            ["scores"] = new List<double> { 0.5, 1.0 }, ["weights"] = new[] { 1f, 2f },
+            ["matrix"] = new[] { new[] { 1.0 }, new[] { 2.0, 3.0 } }, ["days"] = new[] { DayOfWeek.Monday },
+            ["byName"] = new Dictionary<string, double>(StringComparer.OrdinalIgnoreCase) { ["auc"] = 0.9 },
+            ["rows"] = new List<Dictionary<string, object>> { new() { ["n"] = 1.0 } },
+            ["mixed"] = new object[] { 1L, 2.5m, new List<object> { 1.0 } }
+        };
+
+        var cloned = OutputCloner.DeepClone(original);
+
+        foreach (var (name, value) in original)
+        {
+            cloned[name].Should().BeOfType(value.GetType(), name);
+            Assert.Equivalent(value, cloned[name], strict: true);
+            if (!value.GetType().IsValueType)
+                cloned[name].Should().NotBeSameAs(value, name);
+        }
+
+        ((double[][])original["matrix"])[1][0] = 9;
+        ((List<Dictionary<string, object>>)original["rows"])[0]["n"] = 9.0;
+        ((double[][])cloned["matrix"])[1][0].Should().Be(2);
+        ((List<Dictionary<string, object>>)cloned["rows"])[0]["n"].Should().Be(1.0);
+        ((Dictionary<string, double>)cloned["byName"])["AUC"].Should().Be(0.9);
+    }
+
+    [Fact]
+    public void DeepClone_OfAnotherCollection_IsAListOrDictionaryWithTheSameValues()
+    {
+        var cloned = OutputCloner.DeepClone(new Dictionary<string, object>
+        {
+            ["set"] = new HashSet<double> { 0.5 },
+            ["sorted"] = new SortedDictionary<string, double> { ["auc"] = 1.0 }
+        });
+
+        cloned["set"].Should().BeOfType<List<object>>().Which.Should().Equal(0.5);
+        cloned["sorted"].Should().BeOfType<Dictionary<string, object>>().Which["auc"].Should().Be(1.0);
     }
 
     [Fact]
@@ -285,8 +327,8 @@ public class OutputClonerTests
         cloned["count"].Should().Be(42);
         cloned["name"].Should().Be("test");
 
-        var items = cloned["items"] as List<object>;
-        items.Should().HaveCount(3);
+        var items = cloned["items"] as List<int>;
+        items.Should().Equal(1, 2, 3);
 
         var metadata = cloned["metadata"] as Dictionary<string, object>;
         metadata.Should().NotBeNull();

@@ -1,0 +1,283 @@
+#nullable enable
+
+using HPD.Media.RtpTransport;
+using HPD.Video.Primitives;
+
+namespace HPD.Video.Pipeline;
+
+// When a frame is taken, skipped or sent again (design sections 6.1 and 6.2).
+internal sealed partial class VideoSendHalf
+{
+    private static readonly TimeSpan KeyFrameFromKeptAfter = TimeSpan.FromMilliseconds(100);
+    private static readonly TimeSpan FirstRepeatAfter = TimeSpan.FromMilliseconds(200);
+    private static readonly TimeSpan NextRepeatAfter = TimeSpan.FromSeconds(1);
+
+    // How often a wait that nothing signals is looked at again: the keys of the transport, a keyframe leaving the pacer.
+    private static readonly TimeSpan PausedPoll = TimeSpan.FromMilliseconds(100);
+    private static readonly TimeSpan QueuedKeyFramePoll = TimeSpan.FromMilliseconds(10);
+
+    private bool paused;
+    private uint ssrc;
+    private long repeatAt;
+    private long holdUntil;
+    private long? attemptedAt;
+
+    // The frame rate held: the next frame is taken from this capture time on.
+    private TimeSpan? frameDue;
+    private TimeSpan? takenCapture;
+    private TimeSpan? takenInterval;
+
+    /// <inheritdoc />
+    public long? Step()
+    {
+        lock (gate)
+        {
+            if (closed)
+            {
+                return null;
+            }
+
+            stepping = true;
+        }
+
+        try
+        {
+            return Run();
+        }
+        finally
+        {
+            stepping = false;
+
+            // Without a thread nobody else closes a half that was stopped from its own step.
+            if (closed && stepped)
+            {
+                Close();
+            }
+        }
+    }
+
+    private long? Run()
+    {
+        long now = time.GetTimestamp();
+        ApplyMap();
+        RtpSenderAllocation? allocation = sender.Allocation;
+        bool pause = allocation is not { Paused: false } || !sender.CanSend;
+        uint current = sender.Ssrc;
+        bool changed;
+        lock (gate)
+        {
+            changed = pause != paused && kept is not null;
+            if (changed)
+            {
+                paused = pause;
+            }
+
+            // A replaced SSRC discarded what was queued: nothing before is there to refer to.
+            if (current != ssrc)
+            {
+                broken |= ssrc != 0;
+                ssrc = current;
+            }
+        }
+
+        if (changed)
+        {
+            if (pause)
+            {
+                VideoPipelineLog.SendPaused(logger);
+            }
+            else
+            {
+                VideoPipelineLog.SendResumed(logger);
+            }
+        }
+
+        if (!map.CanSend)
+        {
+            return null;
+        }
+
+        lock (gate)
+        {
+            if (kept is null)
+            {
+                return null;
+            }
+
+            if (pause)
+            {
+                return now + Ticks(PausedPoll);
+            }
+
+            long next = DueLocked(now);
+            if (next > now)
+            {
+                return next;
+            }
+        }
+
+        TimeSpan queued = sender.QueuedDuration;
+        OwnedVideoFrame frame = default;
+        long rtp = 0;
+        bool first = false;
+        bool taken = false;
+        bool skipped = false;
+        long due;
+        lock (gate)
+        {
+            if (kept is not { } waiting)
+            {
+                return null;
+            }
+
+            bool needed = broken || requested || forced;
+            if (!needed && queued > options.MaxSendQueue)
+            {
+                if (fresh)
+                {
+                    fresh = false;
+                    statistics.FramesSkippedQueue++;
+                    skipped = true;
+                    repeatAt = now + Ticks(FirstRepeatAfter);
+                }
+                else
+                {
+                    // Only the repeat waits: a new frame or a keyframe does not.
+                    repeatAt = now + Ticks(Longer(queued - options.MaxSendQueue, QueuedKeyFramePoll));
+                }
+            }
+            else if (fresh && !admitted && !TakeAtFrameRateLocked(keptPace))
+            {
+                fresh = false;
+                statistics.FramesSkippedFrameRate++;
+                skipped = true;
+                repeatAt = now + Ticks(FirstRepeatAfter);
+            }
+            else
+            {
+                admitted = true;
+                frame = waiting;
+                rtp = keptRtp;
+                first = fresh;
+                kept = null;
+                fresh = false;
+                taken = true;
+            }
+
+            due = DueLocked(now);
+        }
+
+        if (!taken)
+        {
+            if (skipped)
+            {
+                metrics.SendDropped();
+            }
+
+            return due;
+        }
+
+        // What stays when the encoding throws, from a call of the application's or of the transport.
+        Outcome outcome = Outcome.Failed;
+        try
+        {
+            outcome = Encode(frame.Frame, first, rtp, allocation!.Value, now);
+        }
+        finally
+        {
+            Return(frame, first, outcome, now);
+        }
+
+        lock (gate)
+        {
+            return kept is null ? null : DueLocked(now);
+        }
+    }
+
+    // When the kept frame is next to be encoded; now or earlier when at once.
+    private long DueLocked(long now)
+    {
+        long due = now;
+        if (!fresh)
+        {
+            due = repeatAt;
+            if (broken || requested || forced)
+            {
+                // The keyframe is made from the kept frame when no new one comes.
+                due = sourceAt + Ticks(KeyFrameFromKeptAfter);
+                if (attemptedAt is { } last)
+                {
+                    due = Math.Max(due, last + Ticks(KeyFrameFromKeptAfter));
+                }
+            }
+        }
+
+        return Math.Max(due, holdUntil);
+    }
+
+    // A newer frame may have come meanwhile; it takes the place of this one.
+    private void Return(in OwnedVideoFrame frame, bool first, Outcome outcome, long now)
+    {
+        bool keep;
+        lock (gate)
+        {
+            // The peer may have part of it: a keyframe follows, made from this frame if no new one comes.
+            if (outcome == Outcome.Failed)
+            {
+                broken = true;
+                attemptedAt = now;
+                repeatAt = now + Ticks(NextRepeatAfter);
+            }
+
+            keep = outcome != Outcome.Unusable && kept is null && !closed;
+            if (keep)
+            {
+                kept = frame;
+                fresh = first && outcome == Outcome.Deferred;
+            }
+        }
+
+        if (!keep)
+        {
+            frame.Dispose();
+        }
+    }
+
+    private bool TakeAtFrameRateLocked(TimeSpan capture)
+    {
+        TimeSpan interval = TimeSpan.FromSeconds(1 / targetFrameRate);
+        if (frameDue is { } due && capture + (interval / 4) < due)
+        {
+            return false;
+        }
+
+        // A source that fell behind starts its pace again; one that keeps it is held to the average.
+        frameDue = (frameDue is { } planned && capture - planned < interval ? planned : capture) + interval;
+        if (takenCapture is { } last)
+        {
+            takenInterval = Smooth(takenInterval, capture - last);
+        }
+
+        takenCapture = capture;
+        return true;
+    }
+
+    private static TimeSpan Longer(TimeSpan left, TimeSpan right) => left > right ? left : right;
+
+    private long Ticks(TimeSpan span) => (long)((Int128)span.Ticks * time.TimestampFrequency / TimeSpan.TicksPerSecond);
+
+    private enum Outcome
+    {
+        /// <summary>The frame was given to the encoder.</summary>
+        Encoded,
+
+        /// <summary>A queued keyframe has to leave first; the frame waits.</summary>
+        Deferred,
+
+        /// <summary>The frame cannot be encoded and is not kept.</summary>
+        Unusable,
+
+        /// <summary>The step threw; the frame stays.</summary>
+        Failed,
+    }
+}

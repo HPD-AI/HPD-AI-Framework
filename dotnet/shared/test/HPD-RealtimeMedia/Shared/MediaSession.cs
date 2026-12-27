@@ -51,6 +51,12 @@ internal sealed record MediaSessionOptions
 
     public IAudioFrameViewSink? InboundAudioSink { get; init; }
 
+    /// <summary>The call's inbound timeline, or null for none.</summary>
+    public RtpCaptureTimeline? CaptureTimeline { get; init; }
+
+    /// <summary>Adds the sender also when the first media map does not send, so that a later one can.</summary>
+    public bool SenderUpFront { get; init; }
+
     public int EarlyMediaCapacity { get; init; } = 64;
 
     public TimeSpan RtcpInterval { get; init; } = TimeSpan.FromSeconds(5);
@@ -190,7 +196,7 @@ internal sealed class MediaSession : IAsyncDisposable
         PathPump? pump = options.PathKeying is null ? null : new PathPump(transport, options.Path);
         try
         {
-            RtpSender? sender = options.MediaMap.CanSend
+            RtpSender? sender = options.MediaMap.CanSend || options.SenderUpFront
                 ? transport.AddSender(new RtpSenderInit { Kind = RtpMediaKind.Audio, Ssrc = options.LocalSsrc })
                 : null;
             RtpReceiver receiver = transport.AddReceiver(new RtpReceiverInit { Kind = RtpMediaKind.Audio });
@@ -199,6 +205,7 @@ internal sealed class MediaSession : IAsyncDisposable
             {
                 Sender = sender,
                 Receivers = [receiver],
+                CaptureTimeline = options.CaptureTimeline,
                 MediaMap = options.MediaMap,
                 Codecs = options.Codecs,
                 SendPayloadType = options.SendPayloadType,

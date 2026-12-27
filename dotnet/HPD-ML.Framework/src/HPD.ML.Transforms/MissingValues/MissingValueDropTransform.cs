@@ -6,14 +6,19 @@ using HPD.ML.Core;
 /// <summary>
 /// Drops rows where specified columns have missing values.
 /// </summary>
-public sealed class MissingValueDropTransform : ITransform
+public sealed class MissingValueDropTransform : ITransform, IRequiresColumns
 {
     private readonly string[] _columnNames;
+
+    public IReadOnlyList<string> ColumnNames => _columnNames;
 
     public MissingValueDropTransform(params string[] columnNames)
         => _columnNames = columnNames;
 
     public TransformProperties Properties => new() { PreservesRowCount = false };
+
+    IEnumerable<ColumnRequirement> IRequiresColumns.RequiredColumns
+        => _columnNames.Select(name => new ColumnRequirement(name));
 
     public ISchema GetOutputSchema(ISchema inputSchema) => inputSchema;
 

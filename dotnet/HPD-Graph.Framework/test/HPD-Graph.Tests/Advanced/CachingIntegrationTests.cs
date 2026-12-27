@@ -1,6 +1,7 @@
 using FluentAssertions;
 using HPD.Graph.Tests.Helpers;
 using HPD.Graph.Abstractions.Caching;
+using HPD.Graph.Abstractions.Graph;
 using HPD.Graph.Core.Caching;
 using HPD.Graph.Core.Context;
 using HPD.Graph.Core.Orchestration;
@@ -13,6 +14,8 @@ namespace HPD.Graph.Tests.Advanced;
 /// </summary>
 public class CachingIntegrationTests
 {
+    private static Node NodeOf(string id) => new() { Id = id, Name = id, Type = NodeType.Handler, HandlerName = "SuccessHandler" };
+
     [Fact]
     public async Task Execute_WithCache_ShouldCacheNodeResults()
     {
@@ -123,8 +126,8 @@ public class CachingIntegrationTests
         };
 
         // Act
-        var fingerprint1 = calculator.Compute("node1", inputs, upstreamHashes, "global_v1");
-        var fingerprint2 = calculator.Compute("node1", inputs, upstreamHashes, "global_v1");
+        var fingerprint1 = calculator.Compute(NodeOf("node1"), inputs, upstreamHashes, "global_v1");
+        var fingerprint2 = calculator.Compute(NodeOf("node1"), inputs, upstreamHashes, "global_v1");
 
         // Assert
         fingerprint1.Should().Be(fingerprint2);
@@ -145,8 +148,8 @@ public class CachingIntegrationTests
         var upstreamHashes = new Dictionary<string, string>();
 
         // Act
-        var fingerprint1 = calculator.Compute("node1", inputs1, upstreamHashes, "global");
-        var fingerprint2 = calculator.Compute("node1", inputs2, upstreamHashes, "global");
+        var fingerprint1 = calculator.Compute(NodeOf("node1"), inputs1, upstreamHashes, "global");
+        var fingerprint2 = calculator.Compute(NodeOf("node1"), inputs2, upstreamHashes, "global");
 
         // Assert
         fingerprint1.Should().NotBe(fingerprint2);
@@ -170,8 +173,8 @@ public class CachingIntegrationTests
         };
 
         // Act
-        var fingerprint1 = calculator.Compute("node1", inputs, upstreamHashes1, "global");
-        var fingerprint2 = calculator.Compute("node1", inputs, upstreamHashes2, "global");
+        var fingerprint1 = calculator.Compute(NodeOf("node1"), inputs, upstreamHashes1, "global");
+        var fingerprint2 = calculator.Compute(NodeOf("node1"), inputs, upstreamHashes2, "global");
 
         // Assert
         fingerprint1.Should().NotBe(fingerprint2);

@@ -7,10 +7,13 @@ using HPD.ML.Core;
 /// Assigns each row a cluster ID and a distance vector to all centroids.
 /// Output: PredictedLabel (uint, 1-indexed), Score (float[K] distances).
 /// </summary>
-public sealed class ClusteringScoringTransform : ITransform
+public sealed class ClusteringScoringTransform : ITransform, IRequiresColumns
 {
     private readonly ClusteringModelParameters _params;
     private readonly string _featureColumn;
+
+    public ClusteringModelParameters Parameters => _params;
+    public string FeatureColumn => _featureColumn;
 
     public ClusteringScoringTransform(ClusteringModelParameters parameters, string featureColumn = "Features")
     {
@@ -19,6 +22,9 @@ public sealed class ClusteringScoringTransform : ITransform
     }
 
     public TransformProperties Properties => new() { PreservesRowCount = true };
+
+    IEnumerable<ColumnRequirement> IRequiresColumns.RequiredColumns
+        => [new(_featureColumn, ColumnKind.Features)];
 
     public ISchema GetOutputSchema(ISchema inputSchema)
     {
@@ -30,44 +36,23 @@ public sealed class ClusteringScoringTransform : ITransform
     }
 
     public IDataHandle Apply(IDataHandle input)
-    {
-        var outputSchema = GetOutputSchema(input.Schema);
-
-        return new CursorDataHandle(
-            outputSchema,
-            columns => new MappedCursor(
-                input.GetCursor(columns.Append(_featureColumn).Distinct()),
-                row =>
+        => new ColumnsDataHandle(input, GetOutputSchema(input.Schema),
+            new ComputedColumns<(uint Cluster, float[] Distances)>([_featureColumn], () => row =>
+            {
+                var features = ExtractFeatures(row);
+                var distances = new float[_params.K];
+                int nearest = 0;
+                float least = float.MaxValue;
+                for (int k = 0; k < distances.Length; k++)
                 {
-                    var features = ExtractFeatures(row);
-
-                    var distances = new float[_params.K];
-                    int bestCluster = 0;
-                    float bestDist = float.MaxValue;
-
-                    for (int k = 0; k < _params.K; k++)
-                    {
-                        distances[k] = _params.DistanceSquared(features, k);
-                        if (distances[k] < bestDist)
-                        {
-                            bestDist = distances[k];
-                            bestCluster = k;
-                        }
-                    }
-
-                    uint label = (uint)(bestCluster + 1);
-
-                    var values = new Dictionary<string, object>();
-                    foreach (var col in input.Schema.Columns)
-                        values[col.Name] = row.GetValue<object>(col.Name);
-                    values["PredictedLabel"] = label;
-                    values["Score"] = distances;
-
-                    return new DictionaryRow(outputSchema, values);
-                }),
-            input.RowCount,
-            input.Ordering);
-    }
+                    distances[k] = _params.DistanceSquared(features, k);
+                    if (distances[k] < least)
+                        (least, nearest) = (distances[k], k);
+                }
+                return ((uint)(nearest + 1), distances);
+            })
+            .Give("PredictedLabel", s => s.Cluster)
+            .Give("Score", s => s.Distances));
 
     private ReadOnlySpan<float> ExtractFeatures(IRow row)
     {

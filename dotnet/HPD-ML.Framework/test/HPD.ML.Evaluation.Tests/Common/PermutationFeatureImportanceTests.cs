@@ -31,8 +31,8 @@ public class PermutationFeatureImportanceTests
             using var cursor = input.GetCursor(["Label", "F1"]);
             while (cursor.MoveNext())
             {
-                labels.Add(MetricHelpers.ToDouble(cursor.Current, "Label"));
-                f1Vals.Add(MetricHelpers.ToDouble(cursor.Current, "F1"));
+                labels.Add(cursor.Current.GetValue<double>("Label"));
+                f1Vals.Add(cursor.Current.GetValue<double>("F1"));
             }
 
             return InMemoryDataHandle.FromColumns(
@@ -86,8 +86,8 @@ public class PermutationFeatureImportanceTests
             permutations: 1, seed: 42);
 
         Assert.NotNull(result.Schema.FindByName("FeatureName"));
-        Assert.NotNull(result.Schema.FindByName("MetricDrop"));
-        Assert.NotNull(result.Schema.FindByName("MetricDropStdDev"));
+        Assert.NotNull(result.Schema.FindByName("Importance"));
+        Assert.NotNull(result.Schema.FindByName("ImportanceStdDev"));
     }
 
     [Fact]
@@ -101,13 +101,48 @@ public class PermutationFeatureImportanceTests
             permutations: 3, seed: 42);
 
         var names = TestHelper.CollectString(result, "FeatureName");
-        var drops = TestHelper.CollectDouble(result, "MetricDrop");
+        var drops = TestHelper.CollectDouble(result, "Importance");
 
         int f1Idx = names.IndexOf("F1");
         int f2Idx = names.IndexOf("F2");
 
         Assert.True(drops[f1Idx] > drops[f2Idx],
             $"F1 drop ({drops[f1Idx]}) should be > F2 drop ({drops[f2Idx]})");
+    }
+
+    [Fact]
+    public void Compute_ForAnError_ImportantFeatureIsPositiveToo()
+    {
+        var result = PermutationFeatureImportance.Compute(
+            new F1OnlyModel(), MakeData(), new RegressionMetricsTransform(), "RMSE", ["F1", "F2"], permutations: 3, seed: 42);
+
+        var importances = TestHelper.CollectDouble(result, "Importance");
+        // The model is exact, so what is lost is the whole error with F1 shuffled: some units of F1, which goes to 10.
+        Assert.InRange(importances[0], 1, 10);
+        Assert.Equal(0, importances[1]);
+    }
+
+    [Fact]
+    public void Compute_GoalTurnsTheSign()
+    {
+        double Importance(MetricGoal? goal) => TestHelper.CollectDouble(PermutationFeatureImportance.Compute(
+            new F1OnlyModel(), MakeData(), new RegressionMetricsTransform(), "RMSE", ["F1"], seed: 42, goal: goal), "Importance")[0];
+
+        Assert.Equal(Importance(null), Importance(MetricGoal.Minimize));
+        Assert.Equal(-Importance(null), Importance(MetricGoal.Maximize));
+    }
+
+    [Fact]
+    public void Compute_WhatIsNotThere_IsAnError()
+    {
+        IDataHandle Compute(string metric, string column, int permutations = 1, CancellationToken ct = default)
+            => PermutationFeatureImportance.Compute(
+                new F1OnlyModel(), MakeData(), new RegressionMetricsTransform(), metric, [column], permutations, ct: ct);
+
+        Assert.Contains("no metric 'Rmse'", Assert.Throws<ArgumentException>(() => Compute("Rmse", "F1")).Message);
+        Assert.Contains("no column 'F3'", Assert.Throws<ArgumentException>(() => Compute("RMSE", "F3")).Message);
+        Assert.Throws<ArgumentOutOfRangeException>(() => Compute("RMSE", "F1", permutations: 0));
+        Assert.Throws<OperationCanceledException>(() => Compute("RMSE", "F1", ct: new CancellationToken(canceled: true)));
     }
 
     [Fact]
@@ -127,8 +162,8 @@ public class PermutationFeatureImportanceTests
             "RSquared", ["F1"],
             permutations: 3, seed: 42);
 
-        var d1 = TestHelper.CollectDouble(r1, "MetricDrop");
-        var d2 = TestHelper.CollectDouble(r2, "MetricDrop");
+        var d1 = TestHelper.CollectDouble(r1, "Importance");
+        var d2 = TestHelper.CollectDouble(r2, "Importance");
 
         Assert.Equal(d1[0], d2[0], 1e-10);
     }
@@ -143,7 +178,7 @@ public class PermutationFeatureImportanceTests
             "RSquared", ["F1"],
             permutations: 1, seed: 42);
 
-        var stddevs = TestHelper.CollectDouble(result, "MetricDropStdDev");
+        var stddevs = TestHelper.CollectDouble(result, "ImportanceStdDev");
         Assert.Equal(0.0, stddevs[0], 1e-10);
     }
 }

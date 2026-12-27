@@ -23,11 +23,10 @@ public sealed class SendPathTests
         Assert.Equal(Wire.LocalSsrc, view.Ssrc);
         Assert.Equal(20, view.PayloadLength);
         Assert.All(packet.AsSpan(view.PayloadOffset, view.PayloadLength).ToArray(), static b => Assert.Equal(0x5A, b));
-        RtpAudioLevel level = RtpWire.ReadAudioLevel(packet, view, 1);
-        Assert.Equal(30, level.Level);
-        Assert.True(level.Voice);
-        Assert.True(RtpHeaderExtensionReader.TryFind(view.ExtensionProfile, packet.AsSpan(view.ExtensionOffset, view.ExtensionLength), 4, out ReadOnlySpan<byte> mid));
-        Assert.Equal(Wire.Ascii("0"), mid.ToArray());
+        RtpReceivedExtensions read = RtpHeaderExtensionReader.Read(kit.Transport.ExtensionMap, packet, view);
+        Assert.Equal(30, read.AudioLevel.Level);
+        Assert.True(read.AudioLevel.Voice);
+        Assert.Equal(Wire.Ascii("0"), read.Mid.ToArray());
     }
 
     [Fact]
@@ -53,7 +52,7 @@ public sealed class SendPathTests
             await kit.SendAsync(i * 960);
         }
 
-        await second.SendAsync(new RtpOutgoingPayload { Payload = new byte[10], Timestamp = 5 });
+        second.Send(new RtpOutgoingPayload { Payload = new byte[10], Timestamp = 5 });
         IReadOnlyList<byte[]> sent = await kit.Path.WaitForSentAsync(7);
 
         ushort[] first = [.. sent.Where(p => Wire.Ssrc(p) == Wire.LocalSsrc).Select(Wire.Sequence)];
@@ -169,7 +168,7 @@ public sealed class SendPathTests
     }
 
     [Fact]
-    public async Task Send_BeforeKeysExist_DropsAndCounts_ThenSendsOnceKeyed()
+    public async Task Send_BeforeKeysExist_IsSuppressedAndCounted_ThenSendsOnceKeyed()
     {
         var path = new FakePath();
         var time = new ManualTimeProvider(DateTimeOffset.UnixEpoch);
@@ -177,16 +176,15 @@ public sealed class SendPathTests
         RtpSender sender = transport.AddSender(new RtpSenderInit { Kind = RtpMediaKind.Audio });
         transport.Apply(new RtpTransportParameters { Senders = [new RtpSenderParameters { Sender = sender, Codec = Codecs.Opus() }] });
 
-        await sender.SendAsync(new RtpOutgoingPayload { Payload = new byte[10], Timestamp = 1 });
-        await WaitUntilAsync(() => transport.Statistics.SendDroppedPackets == 1);
+        Assert.Equal(RtpSendResult.Suppressed, sender.Send(new RtpOutgoingPayload { Payload = new byte[10], Timestamp = 1 }));
         (RtpKeying keying, _) = Keys.Pair();
         await transport.UpdateKeyingAsync(keying);
-        await sender.SendAsync(new RtpOutgoingPayload { Payload = new byte[10], Timestamp = 2 });
+        Assert.Equal(RtpSendResult.Queued, sender.Send(new RtpOutgoingPayload { Payload = new byte[10], Timestamp = 2 }));
         IReadOnlyList<byte[]> sent = await path.WaitForSentAsync(1);
 
         Assert.Single(sent);
-        Assert.Equal(1, transport.Statistics.SendDroppedPackets);
-        Assert.Equal(2u, sender.Statistics.PacketCount);
+        Assert.Equal(1, sender.Statistics.PacketsSuppressed);
+        Assert.Equal(1u, sender.Statistics.PacketCount);
     }
 
     [Fact]
@@ -255,27 +253,37 @@ public sealed class SendPathTests
     }
 
     [Fact]
-    public async Task ReplaceSsrc_RefusesAnSsrcAnotherSenderUses_AndApplyRefusesAClockRateChangeAfterSending()
+    public async Task ReplaceSsrc_RefusesAnSsrcAnotherSenderUses()
     {
         await using TransportKit kit = TransportKit.Create();
         RtpSender other = kit.Transport.AddSender(new RtpSenderInit { Kind = RtpMediaKind.Audio, Ssrc = 0x55555555 });
 
         Assert.Throws<ArgumentException>(() => other.ReplaceSsrc(Wire.LocalSsrc));
         Assert.Throws<ArgumentException>(() => kit.Transport.AddSender(new RtpSenderInit { Kind = RtpMediaKind.Audio, Ssrc = Wire.LocalSsrc }));
+    }
 
+    [Fact]
+    public async Task Apply_OfAnotherClockRateAfterSending_StartsANewStream_AndTheOldOneEndsWithABye()
+    {
+        await using TransportKit kit = TransportKit.Create();
+        var pcmu = new RtpTransportParameters { Senders = [new RtpSenderParameters { Sender = kit.Sender, Codec = Codecs.Pcmu() }] };
         await kit.SendAsync(0);
-        InvalidOperationException error = Assert.Throws<InvalidOperationException>(() => kit.Transport.Apply(new RtpTransportParameters
-        {
-            Senders = [new RtpSenderParameters { Sender = kit.Sender, Codec = Codecs.Pcmu() }]
-        }));
-        Assert.Contains("ReplaceSsrc", error.Message);
+        await kit.Path.WaitForSentAsync(1);
 
-        kit.Sender.ReplaceSsrc();
-        kit.Transport.Apply(new RtpTransportParameters
-        {
-            Senders = [new RtpSenderParameters { Sender = kit.Sender, Codec = Codecs.Pcmu() }]
-        });
+        kit.Transport.Apply(pcmu);
+        uint replacement = kit.Sender.Ssrc;
+        await kit.SendAsync(160);
+        IReadOnlyList<byte[]> sent = await kit.Path.WaitForSentAsync(3);
+
+        Assert.NotEqual(Wire.LocalSsrc, replacement);
         Assert.Equal(0, kit.Sender.GetParameters().Codec!.PayloadType);
+        Assert.Equal(1u, kit.Sender.Statistics.PacketCount);
+        Assert.Equal(replacement, Wire.Ssrc(sent.Last(static p => !Wire.IsRtcp(p))));
+        Assert.Contains(sent, p => Wire.IsRtcp(p) && ContainsByeFor(p, Wire.LocalSsrc));
+
+        // The same clock rate again keeps the stream.
+        kit.Transport.Apply(pcmu);
+        Assert.Equal(replacement, kit.Sender.Ssrc);
     }
 
     [Fact]
@@ -283,6 +291,7 @@ public sealed class SendPathTests
     {
         await using TransportKit kit = TransportKit.Create();
         await kit.SendAsync(0);
+        await kit.Path.WaitForSentAsync(1);                                        // a removal discards what is still queued
 
         Assert.True(kit.Transport.RemoveSender(kit.Sender));
         IReadOnlyList<byte[]> sent = await kit.Path.WaitForSentAsync(2);

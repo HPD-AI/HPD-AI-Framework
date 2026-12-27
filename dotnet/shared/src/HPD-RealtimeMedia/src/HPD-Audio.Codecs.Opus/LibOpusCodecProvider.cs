@@ -144,7 +144,7 @@ public sealed unsafe class LibOpusCodecProviderFactory : IOpusCodecProviderFacto
             return false;
         }
 
-        provider = new LibOpusEncoderProvider(native, encoder, inputFormat, outputFormat);
+        provider = new LibOpusEncoderProvider(native, encoder, inputFormat, outputFormat, this.options.Bitrate);
         return true;
     }
 
@@ -282,10 +282,11 @@ internal sealed unsafe class LibOpusEncoderProvider : IOpusEncoderProvider
     private readonly LibOpusNative native;
     private IntPtr encoder;
 
-    public LibOpusEncoderProvider(LibOpusNative native, IntPtr encoder, AudioFormat inputFormat, EncodedAudioFormat outputFormat)
+    public LibOpusEncoderProvider(LibOpusNative native, IntPtr encoder, AudioFormat inputFormat, EncodedAudioFormat outputFormat, int configuredBitrate)
     {
         this.native = native;
         this.encoder = encoder;
+        ConfiguredBitrate = configuredBitrate;
         InputFormat = inputFormat;
         OutputFormat = outputFormat;
     }
@@ -293,6 +294,20 @@ internal sealed unsafe class LibOpusEncoderProvider : IOpusEncoderProvider
     public AudioFormat InputFormat { get; }
 
     public EncodedAudioFormat OutputFormat { get; }
+
+    public int ConfiguredBitrate { get; }
+
+    public AudioCodecStatus SetBitrate(int bitrate)
+    {
+        if (encoder == IntPtr.Zero)
+        {
+            return AudioCodecStatus.Disposed;
+        }
+
+        return native.EncoderCtl(encoder, LibOpusNative.SetBitrateRequest, bitrate) == LibOpusNative.Ok
+            ? AudioCodecStatus.Success
+            : AudioCodecStatus.InvalidInput;
+    }
 
     public AudioCodecStatus Encode(ReadOnlySpan<byte> pcm, int samplesPerChannel, Span<byte> destination, out int bytesWritten)
     {

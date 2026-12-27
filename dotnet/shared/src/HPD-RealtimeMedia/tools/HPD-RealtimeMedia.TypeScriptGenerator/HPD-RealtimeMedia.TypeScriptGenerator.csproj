@@ -16,10 +16,20 @@
   <!-- The hand-written runtime lives in the client package and is copied into every generation. -->
   <ItemGroup>
     <EmbeddedResource Include="../../../../../../typescript/hpd-realtime-media-client/src/http.ts" LogicalName="SdkSource.src/http.ts" />
+    <EmbeddedResource Include="../../../../../../typescript/hpd-realtime-media-client/src/types.ts" LogicalName="SdkSource.src/types.ts" />
     <EmbeddedResource Include="../../../../../../typescript/hpd-realtime-media-client/src/call.ts" LogicalName="SdkSource.src/call.ts" />
+    <EmbeddedResource Include="../../../../../../typescript/hpd-realtime-media-client/src/sources.ts" LogicalName="SdkSource.src/sources.ts" />
+    <EmbeddedResource Include="../../../../../../typescript/hpd-realtime-media-client/src/playback.ts" LogicalName="SdkSource.src/playback.ts" />
+    <EmbeddedResource Include="../../../../../../typescript/hpd-realtime-media-client/src/stats.ts" LogicalName="SdkSource.src/stats.ts" />
+    <EmbeddedResource Include="../../../../../../typescript/hpd-realtime-media-client/src/queue.ts" LogicalName="SdkSource.src/queue.ts" />
+    <EmbeddedResource Include="../../../../../../typescript/hpd-realtime-media-client/src/candidates.ts" LogicalName="SdkSource.src/candidates.ts" />
+    <EmbeddedResource Include="../../../../../../typescript/hpd-realtime-media-client/src/dtmf.ts" LogicalName="SdkSource.src/dtmf.ts" />
     <EmbeddedResource Include="../../../../../../typescript/hpd-realtime-media-client/src/index.ts" LogicalName="SdkSource.src/index.ts" />
     <EmbeddedResource Include="../../../../../../typescript/hpd-realtime-media-client/test/call.test.mjs" LogicalName="SdkSource.test/call.test.mjs" />
+    <EmbeddedResource Include="../../../../../../typescript/hpd-realtime-media-client/test/media.test.mjs" LogicalName="SdkSource.test/media.test.mjs" />
     <EmbeddedResource Include="../../../../../../typescript/hpd-realtime-media-client/test/fake-webrtc.mjs" LogicalName="SdkSource.test/fake-webrtc.mjs" />
+    <EmbeddedResource Include="../../../../../../typescript/hpd-realtime-media-client/test/chromium.mjs" LogicalName="SdkSource.test/chromium.mjs" />
+    <EmbeddedResource Include="../../../../../../typescript/hpd-realtime-media-client/test/chromium-peer.js" LogicalName="SdkSource.test/chromium-peer.js" />
   </ItemGroup>
 
 </Project>

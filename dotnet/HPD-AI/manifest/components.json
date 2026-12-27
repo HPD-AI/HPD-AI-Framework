@@ -693,12 +693,7 @@
       "review_status": "unreviewed"
     },
     {
-      "project": "../HPD-ML.Framework/src/HPD.ML.Backends/HPD.ML.Backends.csproj",
-      "candidate_role": "runtime-library-candidate",
-      "review_status": "unreviewed"
-    },
-    {
-      "project": "../HPD-ML.Framework/src/HPD.ML.Backends.Abstractions/HPD.ML.Backends.Abstractions.csproj",
+      "project": "../HPD-ML.Framework/src/HPD.ML.AnomalyDetection/HPD.ML.AnomalyDetection.csproj",
       "candidate_role": "runtime-library-candidate",
       "review_status": "unreviewed"
     },
@@ -723,17 +718,32 @@
       "review_status": "unreviewed"
     },
     {
-      "project": "../HPD-ML.Framework/src/HPD.ML.DeepLearning/HPD.ML.DeepLearning.csproj",
-      "candidate_role": "runtime-library-candidate",
-      "review_status": "unreviewed"
-    },
-    {
       "project": "../HPD-ML.Framework/src/HPD.ML.Evaluation/HPD.ML.Evaluation.csproj",
       "candidate_role": "runtime-library-candidate",
       "review_status": "unreviewed"
     },
     {
+      "project": "../HPD-ML.Framework/src/HPD.ML.Images/HPD.ML.Images.csproj",
+      "candidate_role": "runtime-library-candidate",
+      "review_status": "unreviewed"
+    },
+    {
       "project": "../HPD-ML.Framework/src/HPD.ML.LightGBM/HPD.ML.LightGBM.csproj",
+      "candidate_role": "runtime-library-candidate",
+      "review_status": "unreviewed"
+    },
+    {
+      "project": "../HPD-ML.Framework/src/HPD.ML.MulticlassClassification/HPD.ML.MulticlassClassification.csproj",
+      "candidate_role": "runtime-library-candidate",
+      "review_status": "unreviewed"
+    },
+    {
+      "project": "../HPD-ML.Framework/src/HPD.ML.NeuralNetworks/HPD.ML.NeuralNetworks.csproj",
+      "candidate_role": "runtime-library-candidate",
+      "review_status": "unreviewed"
+    },
+    {
+      "project": "../HPD-ML.Framework/src/HPD.ML.Recommendation/HPD.ML.Recommendation.csproj",
       "candidate_role": "runtime-library-candidate",
       "review_status": "unreviewed"
     },
@@ -753,7 +763,17 @@
       "review_status": "unreviewed"
     },
     {
+      "project": "../HPD-ML.Framework/src/HPD.ML.Text/HPD.ML.Text.csproj",
+      "candidate_role": "runtime-library-candidate",
+      "review_status": "unreviewed"
+    },
+    {
       "project": "../HPD-ML.Framework/src/HPD.ML.TimeSeries/HPD.ML.TimeSeries.csproj",
+      "candidate_role": "runtime-library-candidate",
+      "review_status": "unreviewed"
+    },
+    {
+      "project": "../HPD-ML.Framework/src/HPD.ML.Tuning/HPD.ML.Tuning.csproj",
       "candidate_role": "runtime-library-candidate",
       "review_status": "unreviewed"
     },
@@ -1038,6 +1058,11 @@
       "review_status": "unreviewed"
     },
     {
+      "project": "../shared/src/HPD-RealtimeMedia/src/HPD-Media.Congestion/HPD-Media.Congestion.csproj",
+      "candidate_role": "runtime-library-candidate",
+      "review_status": "unreviewed"
+    },
+    {
       "project": "../shared/src/HPD-RealtimeMedia/src/HPD-Media.Diagnostics/HPD-Media.Diagnostics.csproj",
       "candidate_role": "runtime-library-candidate",
       "review_status": "unreviewed"
@@ -1079,6 +1104,16 @@
     },
     {
       "project": "../shared/src/HPD-RealtimeMedia/src/HPD-Media.Rtp.Repair/HPD-Media.Rtp.Repair.csproj",
+      "candidate_role": "runtime-library-candidate",
+      "review_status": "unreviewed"
+    },
+    {
+      "project": "../shared/src/HPD-RealtimeMedia/src/HPD-Media.Rtp.Video.Sdp/HPD-Media.Rtp.Video.Sdp.csproj",
+      "candidate_role": "runtime-library-candidate",
+      "review_status": "unreviewed"
+    },
+    {
+      "project": "../shared/src/HPD-RealtimeMedia/src/HPD-Media.Rtp.Video/HPD-Media.Rtp.Video.csproj",
       "candidate_role": "runtime-library-candidate",
       "review_status": "unreviewed"
     },
@@ -1134,6 +1169,36 @@
     },
     {
       "project": "../shared/src/HPD-RealtimeMedia/src/HPD-RealtimeMedia.AspNetCore/HPD-RealtimeMedia.AspNetCore.csproj",
+      "candidate_role": "runtime-library-candidate",
+      "review_status": "unreviewed"
+    },
+    {
+      "project": "../shared/src/HPD-RealtimeMedia/src/HPD-Video.Codecs.OpenH264/HPD-Video.Codecs.OpenH264.csproj",
+      "candidate_role": "runtime-library-candidate",
+      "review_status": "unreviewed"
+    },
+    {
+      "project": "../shared/src/HPD-RealtimeMedia/src/HPD-Video.Codecs.Vpx.Native/HPD-Video.Codecs.Vpx.Native.csproj",
+      "candidate_role": "runtime-library-candidate",
+      "review_status": "unreviewed"
+    },
+    {
+      "project": "../shared/src/HPD-RealtimeMedia/src/HPD-Video.Codecs.Vpx/HPD-Video.Codecs.Vpx.csproj",
+      "candidate_role": "runtime-library-candidate",
+      "review_status": "unreviewed"
+    },
+    {
+      "project": "../shared/src/HPD-RealtimeMedia/src/HPD-Video.Codecs/HPD-Video.Codecs.csproj",
+      "candidate_role": "runtime-library-candidate",
+      "review_status": "unreviewed"
+    },
+    {
+      "project": "../shared/src/HPD-RealtimeMedia/src/HPD-Video.Pipeline/HPD-Video.Pipeline.csproj",
+      "candidate_role": "runtime-library-candidate",
+      "review_status": "unreviewed"
+    },
+    {
+      "project": "../shared/src/HPD-RealtimeMedia/src/HPD-Video.Primitives/HPD-Video.Primitives.csproj",
       "candidate_role": "runtime-library-candidate",
       "review_status": "unreviewed"
     },

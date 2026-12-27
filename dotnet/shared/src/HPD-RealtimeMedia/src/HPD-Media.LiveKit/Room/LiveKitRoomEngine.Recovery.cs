@@ -13,8 +13,12 @@ namespace HPD.Media.LiveKit;
 /// <list type="bullet">
 /// <item><b>Triggers.</b> The signal connection closed or its keepalive timed out; the peer connection stayed disconnected
 /// longer than <see cref="LiveKitRoomOptions.ResumeAfter"/>; the server asked to resume (<c>LeaveRequest RESUME</c>): a
-/// resume. The peer connection failed (it cannot be restarted), the server asked to reconnect (<c>RECONNECT</c>, for
-/// example <c>STATE_MISMATCH</c>), or moved the participant (<c>RoomMovedResponse</c>): a full rejoin. <c>DISCONNECT</c>
+/// resume. A data channel the server closed: a full rejoin, but only after <see cref="LiveKitRoomOptions.ResumeAfter"/>
+/// (a server that ends the session, as when the room is deleted, closes its transport and sends its leave request on the
+/// signal connection, and the two arrive in either order). The peer connection failed (it cannot be restarted), the server asked to reconnect (<c>RECONNECT</c>, for
+/// example <c>STATE_MISMATCH</c>), moved the participant (<c>RoomMovedResponse</c>), or the RFC 8083 circuit breaker stopped the peer
+/// connection's RTP (final for its transport, and no route restarts on the same 5-tuple, so never a resume; the rejoin waits at
+/// least the trip's triggering interval): a full rejoin. <c>DISCONNECT</c>
 /// ends the membership.</item>
 /// <item><b>Resume.</b> A new signal connection with <c>JoinRequest{reconnect, participant_sid, reconnect_reason}</c> and the
 /// latest token; the reconnect response comes first (the signal client drops anything before it); its ICE servers replace
@@ -42,12 +46,17 @@ internal sealed partial class LiveKitRoomEngine
     private readonly Dictionary<string, HashSet<string>> unsentUnsubscribes = new(StringComparer.Ordinal);
     private Recovery? recovery;
     private ITimer? mediaDownTimer;
+    private ITimer? dataDownTimer;
     private bool mediaUp;
+    private WebRtcPeerConnection? breakerStoppedPeer;
 
     // ---- test hooks (interop and unit tests): fault injection on a live membership ----
 
     /// <summary>Drops the signal connection as a network failure would (no close handshake).</summary>
     internal void SimulateSignalLoss() => signal.Close(LiveKitSignalCloseReason.TransportError, "The signal connection was dropped (simulated).");
+
+    /// <summary>Delivers a peer connection event as if <paramref name="source"/> had raised it (it is ignored when <paramref name="source"/> is no longer the current peer connection).</summary>
+    internal void SimulatePeerEvent(WebRtcPeerConnection source, WebRtcPeerConnectionEvent peerEvent) => Post(new PeerInput(source, peerEvent));
 
     /// <summary>Processes a leave request as if the server had sent it.</summary>
     internal Task SimulateServerLeaveAsync(LiveKitLeaveAction action, LiveKitDisconnectReason reason) =>
@@ -122,7 +131,8 @@ internal sealed partial class LiveKitRoomEngine
                 // connection moved media to the new pair without a gap.
                 await CheckSettledAsync().ConfigureAwait(false);
                 break;
-            case WebRtcPeerConnectionEventKind.Disconnected:
+            // The peer closed DTLS (close_notify or a fatal alert): media is lost like on a dead path, so it recovers the same way.
+            case WebRtcPeerConnectionEventKind.Disconnected or WebRtcPeerConnectionEventKind.RemoteClosed:
                 mediaUp = false;
                 LiveKitLog.MediaState(logger, WebRtcPeerConnectionState.Disconnected);
                 Emit(new LiveKitMediaStateChangedEvent(WebRtcPeerConnectionState.Disconnected));
@@ -146,6 +156,25 @@ internal sealed partial class LiveKitRoomEngine
 
                 // A failed peer connection cannot be restarted: a new one replaces it.
                 await BeginRecoveryAsync(LiveKitReconnectKind.Rejoin, ReconnectReason.RrPublisherFailed, $"the peer connection failed ({next.Failure})").ConfigureAwait(false);
+                break;
+            case WebRtcPeerConnectionEventKind.CircuitBreakerStopped:
+                // The RFC 8083 breaker ended the peer connection's RTP, which is final for its transport (design section 4.5), and "no route restarts
+                // automatically on the same 5-tuple": a resume would reuse that transport, so the session is rejoined on a new peer connection, no sooner
+                // than the trip's triggering interval. A stop reported twice for one peer connection is one loss.
+                if (ReferenceEquals(breakerStoppedPeer, peer))
+                {
+                    break;
+                }
+
+                breakerStoppedPeer = peer;
+                mediaUp = false;
+                mediaDownTimer?.Dispose();
+                mediaDownTimer = null;
+                TimeSpan interval = next.CircuitBreakerTrip?.TriggeringInterval ?? TimeSpan.Zero;
+                LiveKitLog.MediaState(logger, WebRtcPeerConnectionState.Failed);
+                Emit(new LiveKitMediaStateChangedEvent(WebRtcPeerConnectionState.Failed));
+                await BeginRecoveryAsync(LiveKitReconnectKind.Rejoin, ReconnectReason.RrPublisherFailed,
+                    $"the circuit breaker stopped the media ({next.CircuitBreakerTrip?.Reason}); rejoining after at least {interval.TotalSeconds:0.#} s", interval).ConfigureAwait(false);
                 break;
             case WebRtcPeerConnectionEventKind.IceRestartFailed:
                 if (recovery?.Current is { Settling: true, Kind: LiveKitReconnectKind.Resume } attempt)
@@ -177,7 +206,7 @@ internal sealed partial class LiveKitRoomEngine
     /// Starts recovering the session, or, while it is being recovered, notes that the next attempt must rejoin and fails the
     /// attempt in progress (its signal or media was lost again).
     /// </summary>
-    private async ValueTask BeginRecoveryAsync(LiveKitReconnectKind kind, ReconnectReason reason, string why)
+    private async ValueTask BeginRecoveryAsync(LiveKitReconnectKind kind, ReconnectReason reason, string why, TimeSpan minimumWait = default)
     {
         if (state == LiveKitRoomConnectionState.Disconnected)
         {
@@ -191,6 +220,11 @@ internal sealed partial class LiveKitRoomEngine
 
         if (recovery is { } running)
         {
+            if (minimumWait > TimeSpan.Zero)
+            {
+                running.NotBefore(options.TimeProvider, minimumWait);
+            }
+
             if (running.Current is { } attempt)
             {
                 await FailAttemptAsync(running, attempt, why, kind == LiveKitReconnectKind.Rejoin).ConfigureAwait(false);
@@ -199,6 +233,12 @@ internal sealed partial class LiveKitRoomEngine
             {
                 running.RejoinNext = true;
                 LiveKitLog.RejoinRequired(logger, why);
+            }
+
+            if (minimumWait > TimeSpan.Zero && running.Current is null && running.Backoff is not null)
+            {
+                // The attempt waits on its back-off timer: re-arm it with the longer wait.
+                Schedule(running);
             }
 
             return;
@@ -211,11 +251,18 @@ internal sealed partial class LiveKitRoomEngine
         DeferData();
         mediaDownTimer?.Dispose();
         mediaDownTimer = null;
+        dataDownTimer?.Dispose();
+        dataDownTimer = null;
         var started = new Recovery(options.TimeProvider.GetTimestamp(), reason)
         {
             RejoinNext = kind == LiveKitReconnectKind.Rejoin,
             Reason = why
         };
+        if (minimumWait > TimeSpan.Zero)
+        {
+            started.NotBefore(options.TimeProvider, minimumWait);
+        }
+
         recovery = started;
         started.Deadline = options.TimeProvider.CreateTimer(static boxed =>
         {
@@ -237,7 +284,11 @@ internal sealed partial class LiveKitRoomEngine
             FailAttemptAsync(timedOut.Recovery, timedOut.Attempt, $"it did not settle within {SettleTimeout.TotalSeconds:0} s (answer, tracks and media)", rejoinNext: true),
         DeadlineInput deadline when recovery == deadline.Recovery => GiveUpAsync(deadline.Recovery),
         MediaDownInput down when ReferenceEquals(down.Peer, peer) && !mediaUp && state == LiveKitRoomConnectionState.Connected =>
-            BeginRecoveryAsync(LiveKitReconnectKind.Resume, ReconnectReason.RrPublisherFailed, $"media was disconnected for {options.ResumeAfter.TotalSeconds:0.#} s"),
+            // Data channels that closed need fresh ones, which only a rejoin brings: a resume of that transport would not settle.
+            BeginRecoveryAsync(dataChannels is { Closed: true } ? LiveKitReconnectKind.Rejoin : LiveKitReconnectKind.Resume,
+                ReconnectReason.RrPublisherFailed, $"media was disconnected for {options.ResumeAfter.TotalSeconds:0.#} s"),
+        DataDownInput down when ReferenceEquals(down.Generation, dataChannels) && state == LiveKitRoomConnectionState.Connected =>
+            BeginRecoveryAsync(LiveKitReconnectKind.Rejoin, ReconnectReason.RrPublisherFailed, down.Why),
         SimulatedLeaveInput leave when state != LiveKitRoomConnectionState.Disconnected => OnServerLeaveAsync(leave.Leave),
         _ => ValueTask.CompletedTask
     };
@@ -246,6 +297,12 @@ internal sealed partial class LiveKitRoomEngine
     {
         LiveKitReconnectKind kind = target.RejoinNext ? LiveKitReconnectKind.Rejoin : LiveKitReconnectKind.Resume;
         TimeSpan delay = LiveKitReconnectBackoff.Delay(target.Attempts, Random.Shared.NextDouble());
+        TimeSpan remaining = target.RemainingWait(options.TimeProvider);
+        if (remaining > delay)
+        {
+            delay = remaining;
+        }
+
         LiveKitLog.ReconnectScheduled(logger, kind, target.Attempts + 1, delay.TotalMilliseconds);
         target.Backoff?.Dispose();
         target.Backoff = null;
@@ -266,6 +323,14 @@ internal sealed partial class LiveKitRoomEngine
     {
         if (recovery != target || target.Current is not null || state != LiveKitRoomConnectionState.Reconnecting)
         {
+            return ValueTask.CompletedTask;
+        }
+
+        TimeSpan remaining = target.RemainingWait(options.TimeProvider);
+        if (remaining > TimeSpan.Zero)
+        {
+            // A wait the recovery owes (the circuit breaker's triggering interval) has not passed: the due signal came early.
+            Schedule(target);
             return ValueTask.CompletedTask;
         }
 
@@ -784,6 +849,8 @@ internal sealed partial class LiveKitRoomEngine
     {
         mediaDownTimer?.Dispose();
         mediaDownTimer = null;
+        dataDownTimer?.Dispose();
+        dataDownTimer = null;
         if (recovery is not { } target)
         {
             return;
@@ -884,6 +951,30 @@ internal sealed partial class LiveKitRoomEngine
         public ITimer? Deadline { get; set; }
 
         public ITimer? Backoff { get; set; }
+
+        private long notBeforeAt;
+
+        /// <summary>Requires that no attempt starts before <paramref name="wait"/> has passed from now (the latest requirement stands).</summary>
+        public void NotBefore(TimeProvider time, TimeSpan wait)
+        {
+            long at = time.GetTimestamp() + (long)(wait.TotalSeconds * time.TimestampFrequency);
+            if (at > notBeforeAt)
+            {
+                notBeforeAt = at;
+            }
+        }
+
+        /// <summary>Gets how long remains until an attempt may start, or zero.</summary>
+        public TimeSpan RemainingWait(TimeProvider time)
+        {
+            if (notBeforeAt == 0)
+            {
+                return TimeSpan.Zero;
+            }
+
+            TimeSpan remaining = -time.GetElapsedTime(notBeforeAt);
+            return remaining > TimeSpan.Zero ? remaining : TimeSpan.Zero;
+        }
     }
 
     /// <summary>One resume or rejoin attempt.</summary>
@@ -957,6 +1048,13 @@ internal sealed partial class LiveKitRoomEngine
     private sealed class MediaDownInput(WebRtcPeerConnection peer) : RecoveryInput
     {
         public WebRtcPeerConnection Peer { get; } = peer;
+    }
+
+    private sealed class DataDownInput(DataGeneration generation, string why) : RecoveryInput
+    {
+        public DataGeneration Generation { get; } = generation;
+
+        public string Why { get; } = why;
     }
 
     private sealed class SimulatedLeaveInput(LeaveRequest leave) : RecoveryInput

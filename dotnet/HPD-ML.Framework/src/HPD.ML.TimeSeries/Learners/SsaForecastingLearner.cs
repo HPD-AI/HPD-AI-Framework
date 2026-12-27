@@ -17,7 +17,7 @@ public sealed record SsaForecastOptions
 /// Trains an SSA model for forecasting.
 /// Identical SVD training to SsaAnomalyLearner, but returns a SsaForecaster transform.
 /// </summary>
-public sealed class SsaForecastingLearner : ILearner
+public sealed class SsaForecastingLearner : ILearner, IRequiresColumns
 {
     private readonly string _inputColumn;
     private readonly SsaForecastOptions _options;
@@ -33,6 +33,9 @@ public sealed class SsaForecastingLearner : ILearner
 
     public IObservable<ProgressEvent> Progress => _progress;
 
+    IEnumerable<ColumnRequirement> IRequiresColumns.RequiredColumns
+        => [new(_inputColumn, ColumnKind.Number)];
+
     public ISchema GetOutputSchema(ISchema inputSchema)
     {
         var extra = new Schema([
@@ -43,15 +46,18 @@ public sealed class SsaForecastingLearner : ILearner
         return inputSchema.MergeHorizontal(extra, ConflictPolicy.LastWriterWins);
     }
 
-    public IModel Fit(LearnerInput input)
+    public IModel Fit(LearnerInput input, CancellationToken ct = default)
     {
-        var series = SsaTrainer.MaterializeSeries(input.TrainData, _inputColumn);
+        input.RefuseInitialModel(this);
+
+        var series = SsaTrainer.MaterializeSeries(input.TrainData, _inputColumn, ct);
         var ssaParams = SsaTrainer.Train(
             series,
             _options.WindowSize,
             _options.SeriesLength,
             _options.Rank,
-            _options.RankSelection);
+            _options.RankSelection,
+            ct);
 
         var forecaster = new SsaForecaster(
             ssaParams, _inputColumn, _options.Horizon, _options.ConfidenceLevel);
@@ -59,7 +65,4 @@ public sealed class SsaForecastingLearner : ILearner
         _progress.OnCompleted();
         return new Model(new ScanTransformAdapter<SsaForecastState>(forecaster), ssaParams);
     }
-
-    public Task<IModel> FitAsync(LearnerInput input, CancellationToken ct = default)
-        => Task.Run(() => Fit(input), ct);
 }

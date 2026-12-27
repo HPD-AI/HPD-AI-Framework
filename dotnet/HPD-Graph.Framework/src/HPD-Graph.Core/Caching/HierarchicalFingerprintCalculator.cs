@@ -1,129 +1,43 @@
-using System.IO.Hashing;
 using System.Text;
+using HPD.Graph.Abstractions.Artifacts;
 using HPD.Graph.Abstractions.Caching;
+using HPD.Graph.Abstractions.Graph;
 using HPD.Graph.Abstractions.Handlers;
-using HPD.Graph.Abstractions.Serialization;
 
 namespace HPD.Graph.Core.Caching;
 
 /// <summary>
-/// Computes hierarchical fingerprints for node executions.
-/// Fingerprint = Hash(global | nodeId | inputs | upstreamFingerprints | partitionSnapshot)
-/// Changes automatically propagate downstream.
+/// The default fingerprints: a hash of the graph and its version, the node with its settings, its inputs, the
+/// fingerprints of the nodes before it, its partition, and the version of the data its handler reads.
 /// </summary>
 public class HierarchicalFingerprintCalculator : INodeFingerprintCalculator
 {
+    /// <inheritdoc />
     public string Compute(
-        string nodeId,
+        Node node,
         HandlerInputs inputs,
-        Dictionary<string, string> upstreamHashes,
+        IReadOnlyDictionary<string, string> upstreamHashes,
         string globalHash,
-        string? partitionSnapshotHash = null)
+        string? partitionSnapshotHash = null,
+        PartitionKey? partition = null,
+        string? dataVersion = null)
     {
-        var builder = new StringBuilder();
+        ArgumentNullException.ThrowIfNull(node);
+        ArgumentNullException.ThrowIfNull(inputs);
+        ArgumentNullException.ThrowIfNull(upstreamHashes);
 
-        // 1. Global hash (graph structure + environment)
-        builder.Append(globalHash).Append('|');
+        var text = new StringBuilder();
+        GraphDefinitionHash.Field(text, "global", globalHash);
+        GraphDefinitionHash.Append(text, node);
+        foreach (var (name, value) in inputs.GetAll().OrderBy(pair => pair.Key, StringComparer.Ordinal))
+            GraphDefinitionHash.Field(text, "input:" + name, CanonicalValue.Of(value));
+        GraphDefinitionHash.Field(text, "rendered", inputs.RenderedTemplate);
+        foreach (var (id, hash) in upstreamHashes.OrderBy(pair => pair.Key, StringComparer.Ordinal))
+            GraphDefinitionHash.Field(text, "upstream:" + id, hash);
+        GraphDefinitionHash.Field(text, "partitions", partitionSnapshotHash);
+        GraphDefinitionHash.Field(text, "partition", partition is null ? null : CanonicalValue.Of(partition.Dimensions));
+        GraphDefinitionHash.Field(text, "data", dataVersion);
 
-        // 2. Node ID
-        builder.Append(nodeId).Append('|');
-
-        // 3. Direct inputs (sorted for consistency)
-        var allInputs = inputs.GetAll();
-        foreach (var (key, value) in allInputs.OrderBy(kv => kv.Key))
-        {
-            builder.Append(key).Append('=').Append(HashValue(value)).Append(';');
-        }
-        builder.Append('|');
-
-        // 4. CRITICAL: Upstream fingerprints (transitive dependencies)
-        // If any upstream node changes, this node's fingerprint changes too
-        foreach (var (upstreamNodeId, upstreamHash) in upstreamHashes.OrderBy(kv => kv.Key))
-        {
-            builder.Append(upstreamNodeId).Append('=').Append(upstreamHash).Append(';');
-        }
-        builder.Append('|');
-
-        // 5. Partition snapshot hash (if node is partitioned)
-        // When partition definitions change (e.g., new regions added, time range expanded),
-        // this hash changes and invalidates the node + all downstream nodes
-        if (partitionSnapshotHash != null)
-        {
-            builder.Append("partitions=").Append(partitionSnapshotHash);
-        }
-
-        // Compute final hash
-        return ComputeHash(builder.ToString());
-    }
-
-    /// <summary>
-    /// Hash a single value (handles primitives, collections, objects).
-    /// </summary>
-    private string HashValue(object? value)
-    {
-        if (value == null)
-            return "null";
-
-        // Primitive types
-        if (value is string str)
-            return str;
-
-        if (value is int || value is long || value is double || value is float || value is decimal || value is bool)
-            return value.ToString() ?? "null";
-
-        if (value is IReadOnlyDictionary<string, object> readOnlyDictionary)
-        {
-            var sb = new StringBuilder("{");
-            bool first = true;
-            foreach (var (key, itemValue) in readOnlyDictionary.OrderBy(kv => kv.Key))
-            {
-                if (!first) sb.Append(',');
-                sb.Append(key).Append(':').Append(HashValue(itemValue));
-                first = false;
-            }
-            sb.Append('}');
-            return ComputeHash(sb.ToString());
-        }
-
-        if (value is IDictionary<string, object> dictionary)
-        {
-            var sb = new StringBuilder("{");
-            bool first = true;
-            foreach (var (key, itemValue) in dictionary.OrderBy(kv => kv.Key))
-            {
-                if (!first) sb.Append(',');
-                sb.Append(key).Append(':').Append(HashValue(itemValue));
-                first = false;
-            }
-            sb.Append('}');
-            return ComputeHash(sb.ToString());
-        }
-
-        // Collections - hash each element
-        if (value is System.Collections.IEnumerable enumerable and not string)
-        {
-            var sb = new StringBuilder("[");
-            bool first = true;
-            foreach (var item in enumerable)
-            {
-                if (!first) sb.Append(',');
-                sb.Append(HashValue(item));
-                first = false;
-            }
-            sb.Append(']');
-            return ComputeHash(sb.ToString());
-        }
-
-        // Complex supported graph values - write JSON without reflection.
-        return ComputeHash(GraphJsonValue.ToJsonString(value, "fingerprint value"));
-    }
-
-    /// <summary>
-    /// Compute XxHash64 hash of a string. Fast, non-cryptographic — sufficient for cache keying.
-    /// </summary>
-    private string ComputeHash(string input)
-    {
-        var bytes = Encoding.UTF8.GetBytes(input);
-        return XxHash64.HashToUInt64(bytes).ToString("x16");
+        return GraphDefinitionHash.Hash(text);
     }
 }

@@ -34,6 +34,15 @@ public class TextFeaturizeLearnerTests
     }
 
     [Fact]
+    public void TextFeat_KeepsEveryWord_ByDefault()
+    {
+        var data = TestHelper.Data(("Text", new[] { "this is not good" }));
+        var learned = Assert.IsType<TextFeaturizeParameters>(
+            new TextFeaturizeLearner("Text", options: new() { NgramMax = 1 }).Fit(data).Parameters);
+        Assert.Equal(["good", "is", "not", "this"], learned.FeatureIndex.Keys.Order());
+    }
+
+    [Fact]
     public void TextFeat_Ngrams_Extracted()
     {
         var opts = new TextFeaturizeOptions { CaseNormalize = false, RemoveStopWords = false, NgramMin = 1, NgramMax = 2 };

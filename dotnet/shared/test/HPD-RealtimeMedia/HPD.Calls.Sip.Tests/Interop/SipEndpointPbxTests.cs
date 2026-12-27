@@ -65,6 +65,8 @@ public sealed class SipEndpointPbxTests(ITestOutputHelper output)
         await ClosedAsync(dtmf, TimeSpan.FromSeconds(15));
         Assert.Equal(CallEnd.RemoteHungUp, dtmf.End);
         Assert.Equal(SipSessionEndedBy.Remote, dtmf.Termination?.EndedBy);
+        // The slot returns when the call's teardown is done, which the endpoint's watch sees only after the call is Closed.
+        await UntilAsync(() => node.Endpoint.Trunks[0].ActiveCalls == 0, Wait, "the trunk slot to return");
         Assert.Equal(0, node.Endpoint.Trunks[0].ActiveCalls);
     });
 
@@ -176,6 +178,8 @@ public sealed class SipEndpointPbxTests(ITestOutputHelper output)
         Assert.Equal(status, call.Termination?.StatusCode);
         await ClosedAsync(call);
         Assert.Equal(CallEnd.Failed, call.End);
+        // The slot returns when the call's teardown is done, which the endpoint's watch sees only after the call is Closed.
+        await UntilAsync(() => node.Endpoint.Trunks[0].ActiveCalls == 0, Wait, "the trunk slot to return");
         Assert.Equal(0, node.Endpoint.Trunks[0].ActiveCalls);
     });
 

@@ -140,9 +140,9 @@ public sealed partial class WebRtcPeerConnectionTests(ITestOutputHelper output)
         WebRtcTransceiver[] remote = [.. answerer.Transceivers];
 
         // Two SSRCs each way through the one SRTP association; each m-line sees only its own.
-        await first.Sender.SendAsync(Pcmu(1, new RtpAudioLevel(30, voice: true)));
-        await second.Sender.SendAsync(Pcmu(1, RtpAudioLevel.Silence));
-        await remote[1].Sender.SendAsync(Pcmu(1, RtpAudioLevel.None));
+        first.Sender.Send(Pcmu(1, new RtpAudioLevel(30, voice: true)));
+        second.Sender.Send(Pcmu(1, RtpAudioLevel.Silence));
+        remote[1].Sender.Send(Pcmu(1, RtpAudioLevel.None));
 
         using RtpIncomingPacket atFirst = await ReceiveRtpAsync(remote[0].Receiver);
         using RtpIncomingPacket atSecond = await ReceiveRtpAsync(remote[1].Receiver);
@@ -175,7 +175,7 @@ public sealed partial class WebRtcPeerConnectionTests(ITestOutputHelper output)
 
         for (ushort sequence = 10; sequence < 20; sequence++)
         {
-            await sending.Sender.SendAsync(Pcmu(sequence, RtpAudioLevel.None));
+            sending.Sender.Send(Pcmu(sequence, RtpAudioLevel.None));
         }
 
         for (int i = 0; i < 10; i++)
@@ -266,7 +266,7 @@ public sealed partial class WebRtcPeerConnectionTests(ITestOutputHelper output)
         await Task.WhenAll(offerer.WaitForConnectedAsync(), answerer.WaitForConnectedAsync()).WaitAsync(Timeout);
 
         WebRtcTransceiver remote = Assert.Single(answerer.Transceivers);
-        await local.Sender.SendAsync(Pcmu(1, RtpAudioLevel.None));
+        local.Sender.Send(Pcmu(1, RtpAudioLevel.None));
         using RtpIncomingPacket relayed = await ReceiveRtpAsync(remote.Receiver);
         Assert.All(turn.PeerSources, source => Assert.Contains(source, turn.RelayedEndPoints));
     }
@@ -415,12 +415,52 @@ public sealed partial class WebRtcPeerConnectionTests(ITestOutputHelper output)
 
         Assert.Equal(SdpMediaDirection.RecvOnly, subscribeA.Negotiation!.Direction);
         Assert.DoesNotContain(subscribeA.Negotiation.Extensions, e => e.Uri == RtpHeaderExtension.MidUri);
-        Assert.Equal([1111u], subscribeA.Negotiation.RemoteSsrcs.ToArray());
-        Assert.Empty(subscribeB.Negotiation!.RemoteSsrcs.ToArray());
+        Assert.Equal([new RtpRemoteSource(1111u)], subscribeA.Negotiation.RemoteSources.ToArray());
+        Assert.Empty(subscribeB.Negotiation!.RemoteSources.ToArray());
 
         // mid_to_track_id resolved to the mid and the track's SSRC by the room engine.
         Assert.True(client.MapRemoteSsrc(2222, subscribeB.Mid));
         Assert.False(client.MapRemoteSsrc(3333, "9"));
+    }
+
+    [Fact]
+    public async Task AFidGroupOfTheRemoteSection_PairsTheRtxSsrcWithItsMediaSsrc_AndTheRtxSsrcIsNoMediaSource()
+    {
+        // RFC 5576 section 4.2: a=ssrc-group:FID <media> <rtx>. The RTX SSRC (1112) belongs to the source it repairs; it is never routed as media.
+        await using WebRtcPeerConnection client = WebRtcPeerConnection.Create(Options());
+        client.AddTransceiver(new WebRtcTransceiverInit { Kind = RtpMediaKind.Audio, Direction = SdpMediaDirection.SendOnly, StreamIds = ["PA_local"], TrackId = "mic-cid-1" });
+        WebRtcTransceiver subscribe = Add(client, SdpMediaDirection.RecvOnly);
+        Add(client, SdpMediaDirection.RecvOnly);
+        await client.WaitForGatheringCompleteAsync();
+        WebRtcLocalOffer offer = await client.CreateOfferAsync();
+        string answer = LiveKitAnswer().Replace(
+            "a=ssrc:1111 cname:PA_remote\r\n",
+            "a=ssrc-group:FID 1111 1112\r\na=ssrc:1111 cname:PA_remote\r\na=ssrc:1112 cname:PA_remote\r\n",
+            StringComparison.Ordinal);
+
+        Assert.Equal(WebRtcSessionStatus.Success, await client.SetRemoteAnswerAsync(answer, offer.OfferId));
+
+        Assert.Equal([new RtpRemoteSource(1111u, 1112u)], subscribe.Negotiation!.RemoteSources.ToArray());
+        Assert.Equal([1111u], subscribe.Receiver.RemoteSsrcs.ToArray());
+    }
+
+    [Fact]
+    public async Task AFidGroupThatIsNotAPair_PairsNothing_AndEverySsrcIsAMediaSource()
+    {
+        await using WebRtcPeerConnection client = WebRtcPeerConnection.Create(Options());
+        client.AddTransceiver(new WebRtcTransceiverInit { Kind = RtpMediaKind.Audio, Direction = SdpMediaDirection.SendOnly, StreamIds = ["PA_local"], TrackId = "mic-cid-1" });
+        WebRtcTransceiver subscribe = Add(client, SdpMediaDirection.RecvOnly);
+        Add(client, SdpMediaDirection.RecvOnly);
+        await client.WaitForGatheringCompleteAsync();
+        WebRtcLocalOffer offer = await client.CreateOfferAsync();
+        string answer = LiveKitAnswer().Replace(
+            "a=ssrc:1111 cname:PA_remote\r\n",
+            "a=ssrc-group:FID 1111 1112 1113\r\na=ssrc:1111 cname:PA_remote\r\na=ssrc:1112 cname:PA_remote\r\n",
+            StringComparison.Ordinal);
+
+        Assert.Equal(WebRtcSessionStatus.Success, await client.SetRemoteAnswerAsync(answer, offer.OfferId));
+
+        Assert.Equal([new RtpRemoteSource(1111u), new RtpRemoteSource(1112u)], subscribe.Negotiation!.RemoteSources.ToArray());
     }
 
     [Fact]
@@ -587,26 +627,34 @@ public sealed partial class WebRtcPeerConnectionTests(ITestOutputHelper output)
     }
 
     /// <summary>
-    /// The median SNR of a tone over ten blocks of the loud stretch of a capture, each a least-squares fit of the tone
-    /// against the rest (as the phone bridge test measures): a playout hiccup on a loaded machine shifts the phase, which
-    /// ruins one fit over the whole stretch but leaves most blocks intact, while audio without the tone fails every block.
+    /// The median SNR of a tone over the loud 20 ms frames of a capture, each a least-squares fit of the tone against the rest, with its
+    /// own phase. The jitter buffer adapts by dropping, concealing, or silencing whole frames, which moves the phase of what follows: on a
+    /// loaded machine it does so every few frames, and a fit across such a step reads near 0 dB (or below) however clean the audio is.
+    /// Within a frame the phase is one, so this measures what arrived; when it was played is the jitter buffer's tests' subject. A capture
+    /// must hold at least a second of loud frames, so audio that mostly did not arrive still fails.
     /// </summary>
     private static double Snr(short[] samples, double frequency)
     {
-        int first = Array.FindIndex(samples, s => Math.Abs((int)s) > 2000);
-        Assert.True(first >= 0, "No audio arrived.");
-        int start = first + (SampleRate / 5);
-        int end = Array.FindLastIndex(samples, s => Math.Abs((int)s) > 2000) - (SampleRate / 10);
-        Assert.True(end - start > SampleRate / 2, $"Only {end - start} loud samples arrived.");
-        int block = (end - start) / 10;
-        double[] snrs = new double[10];
-        for (int i = 0; i < snrs.Length; i++)
+        const int Frame = SampleRate / 50;
+        var snrs = new List<double>();
+        for (int start = 0; start + Frame <= samples.Length; start += Frame)
         {
-            snrs[i] = BlockSnr(samples.AsSpan(start + (i * block), block), frequency);
+            ReadOnlySpan<short> frame = samples.AsSpan(start, Frame);
+            int peak = 0;
+            foreach (short sample in frame)
+            {
+                peak = Math.Max(peak, Math.Abs((int)sample));
+            }
+
+            if (peak > 2000)
+            {
+                snrs.Add(BlockSnr(frame, frequency));
+            }
         }
 
-        Array.Sort(snrs);
-        return (snrs[4] + snrs[5]) / 2;
+        Assert.True(snrs.Count >= 50, $"Only {snrs.Count} loud frames arrived.");
+        snrs.Sort();
+        return snrs[snrs.Count / 2];
     }
 
     private static double BlockSnr(ReadOnlySpan<short> steady, double frequency)
@@ -677,7 +725,7 @@ public sealed partial class WebRtcPeerConnectionTests(ITestOutputHelper output)
         {
             while (await timer.WaitForNextTickAsync(cancellationToken))
             {
-                await sender.SendAsync(Pcmu(++sequence, RtpAudioLevel.Silence), cancellationToken);
+                sender.Send(Pcmu(++sequence, RtpAudioLevel.Silence));
             }
         }
         catch (OperationCanceledException)

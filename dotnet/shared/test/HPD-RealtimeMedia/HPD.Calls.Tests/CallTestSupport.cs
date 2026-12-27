@@ -36,11 +36,16 @@ internal sealed class TestCall : Call
 
     public bool ClosedMedia { get; private set; }
 
+    /// <summary>Gets or sets how the far side ended the call before the call kind acted on it.</summary>
+    public CallEnd? FarEnd { get; set; }
+
+    protected override CallEnd? RemoteEnd => FarEnd;
+
     public long Dropped { get; set; }
 
-    public override CallStatistics Statistics => new(null);
+    public override CallStatistics Statistics => default;
 
-    protected override AudioStatistics ReadAudioStatistics() => new(0, Dropped, 0);
+    protected override AudioStatistics ReadAudioStatistics() => new() { DroppedPackets = Dropped };
 
     protected override TimeProvider TimeProvider => clock ?? base.TimeProvider;
 
@@ -52,7 +57,13 @@ internal sealed class TestCall : Call
 
     public void CreateEndpoints(AudioFormat format, bool canReceive = true, bool canSend = true) => CreateAudioEndpoints(format, canReceive, canSend);
 
-    public void Restrict(bool canReceive, bool canSend) => RestrictAudioDirections(canReceive, canSend);
+    public void SetDirections(bool canReceive, bool canSend) => SetAudioDirections(canReceive, canSend);
+
+    public CallVideoRoute SupportCamera(int capacity = 3) => SupportVideo(Video, capacity);
+
+    public CallVideoRoute SupportScreen() => SupportVideo(Screen);
+
+    public CallVideoRoute Support(CallVideo video, int capacity = 3) => SupportVideo(video, capacity);
 
     /// <summary>Attaches the outbound target and opens the outbound path, as a call kind does on connect.</summary>
     public void AttachOutboundTarget(IAudioSink sink)

@@ -16,7 +16,10 @@ public enum RtcpPacketType
     ReceiverReport = 201,
     SourceDescription = 202,
     TransportFeedback = 205,
-    PayloadFeedback = 206
+    PayloadFeedback = 206,
+
+    /// <summary>An extended report (RFC 3611 section 2).</summary>
+    ExtendedReport = 207
 }
 
 /// <summary>
@@ -339,9 +342,9 @@ public ref struct RtcpSdesChunkEnumerator
     /// <summary>Initializes a new instance of the <see cref="RtcpSdesChunkEnumerator"/> struct.</summary>
     public RtcpSdesChunkEnumerator(ReadOnlySpan<byte> packet)
     {
-        remaining = packet[4..];
-        chunksRemaining = packet[0] & 0x1F;
-        malformed = false;
+        malformed = !RtcpPacketReader.TryRemovePadding(ref packet);
+        remaining = malformed ? ReadOnlySpan<byte>.Empty : packet[4..];
+        chunksRemaining = malformed ? 0 : packet[0] & 0x1F;
         Current = default;
     }
 
@@ -446,6 +449,35 @@ public static class RtcpPacketReader
     private const int ReceptionReportBlockLength = 24;
     private const byte RtcpVersion = 2;
 
+    /// <summary>
+    /// Leaves out a packet's padding (RFC 3550 section 6.4.1): the P bit says it is there, and the last byte how many bytes it
+    /// has. Only the last packet of a compound may have it, which <see cref="TryReadCompound"/> checks. The count should be a
+    /// multiple of four; browsers send 1 to 3 on transport-wide feedback, so any count is taken.
+    /// </summary>
+    /// <param name="packet">One whole RTCP packet; without its padding afterwards. Its length field and P bit stay as they came.</param>
+    /// <returns>False when the length field is not the packet's length, or the padding count is zero or reaches into the header.</returns>
+    public static bool TryRemovePadding(ref ReadOnlySpan<byte> packet)
+    {
+        if (packet.Length < HeaderLength || (BinaryPrimitives.ReadUInt16BigEndian(packet.Slice(2, 2)) + 1) * 4 != packet.Length)
+        {
+            return false;
+        }
+
+        if ((packet[0] & 0x20) == 0)
+        {
+            return true;
+        }
+
+        int padding = packet[^1];
+        if (padding == 0 || padding > packet.Length - HeaderLength)
+        {
+            return false;
+        }
+
+        packet = packet[..^padding];
+        return true;
+    }
+
     /// <summary>Attempts to create a compound-packet enumerator over caller-owned bytes.</summary>
     public static RtcpPacketStatus TryReadCompound(ReadOnlySpan<byte> packet, out RtcpCompoundPacketEnumerator enumerator)
     {
@@ -496,7 +528,7 @@ public static class RtcpPacketReader
             return RtcpPacketStatus.InvalidPacket;
         }
 
-        if ((packet[0] & 0x20) != 0)
+        if (!TryRemovePadding(ref packet))
         {
             return RtcpPacketStatus.InvalidPacket;
         }
@@ -508,8 +540,7 @@ public static class RtcpPacketReader
 
         int reportCount = packet[0] & 0x1F;
         int expectedLength = HeaderLength + SenderReportSenderInfoLength + (reportCount * ReceptionReportBlockLength);
-        int encodedLength = (BinaryPrimitives.ReadUInt16BigEndian(packet.Slice(2, 2)) + 1) * 4;
-        if (encodedLength != packet.Length || packet.Length != expectedLength)
+        if (packet.Length != expectedLength)
         {
             return RtcpPacketStatus.InvalidPacket;
         }
@@ -587,7 +618,7 @@ public static class RtcpPacketReader
             return RtcpPacketStatus.InvalidPacket;
         }
 
-        if ((packet[0] & 0x20) != 0)
+        if (!TryRemovePadding(ref packet))
         {
             return RtcpPacketStatus.InvalidPacket;
         }
@@ -599,8 +630,7 @@ public static class RtcpPacketReader
 
         int reportCount = packet[0] & 0x1F;
         int expectedLength = HeaderLength + 4 + (reportCount * ReceptionReportBlockLength);
-        int encodedLength = (BinaryPrimitives.ReadUInt16BigEndian(packet.Slice(2, 2)) + 1) * 4;
-        if (encodedLength != packet.Length || packet.Length != expectedLength)
+        if (packet.Length != expectedLength)
         {
             return RtcpPacketStatus.InvalidPacket;
         }
@@ -632,7 +662,9 @@ public static class RtcpPacketReader
             return RtcpPacketStatus.InvalidPacket;
         }
 
-        if ((packet[0] & 0x20) != 0)
+        // The enumerator leaves the padding out itself.
+        ReadOnlySpan<byte> whole = packet;
+        if (!TryRemovePadding(ref packet))
         {
             return RtcpPacketStatus.InvalidPacket;
         }
@@ -647,13 +679,7 @@ public static class RtcpPacketReader
             return RtcpPacketStatus.InvalidPacket;
         }
 
-        int encodedLength = (BinaryPrimitives.ReadUInt16BigEndian(packet.Slice(2, 2)) + 1) * 4;
-        if (encodedLength != packet.Length)
-        {
-            return RtcpPacketStatus.InvalidPacket;
-        }
-
-        var validator = new RtcpSdesChunkEnumerator(packet);
+        var validator = new RtcpSdesChunkEnumerator(whole);
         while (validator.MoveNext())
         {
         }
@@ -663,7 +689,7 @@ public static class RtcpPacketReader
             return RtcpPacketStatus.InvalidPacket;
         }
 
-        enumerator = new RtcpSdesChunkEnumerator(packet);
+        enumerator = new RtcpSdesChunkEnumerator(whole);
         return RtcpPacketStatus.Success;
     }
 
@@ -680,7 +706,7 @@ public static class RtcpPacketReader
             return RtcpPacketStatus.InvalidPacket;
         }
 
-        if ((packet[0] & 0x20) != 0)
+        if (!TryRemovePadding(ref packet))
         {
             return RtcpPacketStatus.InvalidPacket;
         }
@@ -696,10 +722,9 @@ public static class RtcpPacketReader
             return RtcpPacketStatus.InvalidPacket;
         }
 
-        int encodedLength = (BinaryPrimitives.ReadUInt16BigEndian(packet.Slice(2, 2)) + 1) * 4;
-        if (encodedLength != packet.Length || chunkBuffer.Length < chunkCount)
+        if (chunkBuffer.Length < chunkCount)
         {
-            return encodedLength == packet.Length ? RtcpPacketStatus.DestinationTooSmall : RtcpPacketStatus.InvalidPacket;
+            return RtcpPacketStatus.DestinationTooSmall;
         }
 
         int cursor = HeaderLength;
@@ -1143,7 +1168,8 @@ public interface IRtcpReceptionReporter
 /// RFC 3550 appendix A.1: the source is valid after two packets in sequence (the first of them is a probation packet
 /// and is not counted), and a receiver report exists only for a valid source. A packet up to 3000 ahead of the
 /// highest sequence number (MAX_DROPOUT) advances it, counting a wrap as a new cycle; a packet up to 100 behind it
-/// (MAX_MISORDER) is a reordered packet and is counted. A packet further away is not counted, and is remembered as the
+/// (MAX_MISORDER) is a reordered packet and is counted, and so is one further behind, up to 4096, whose number was skipped
+/// and has not arrived: a late original or a resend. Any other packet further away is not counted, and is remembered as the
 /// possible first packet of a restarted sequence space. When the next packet continues it, the sender restarted its
 /// sequence numbers without changing its SSRC (a sender process restart, a media server switching sources), and the
 /// statistics restart as RFC 3550 prescribes: the continuing packet becomes the base sequence number, and the cycle
@@ -1171,7 +1197,10 @@ public sealed class RtcpReceptionReporter : IRtcpReceptionReporter
     private const int MaxMisorder = 100;
     private const int MinSequential = 2;
     private const int NoBadSequence = SequenceModulus + 1;
-    private const int BitmapSpan = 64;
+
+    // How far behind the highest sequence number a missing packet is still known for late rather than taken for a restart: some 15 s of video at
+    // 2.5 Mbit/s, past every resend store.
+    private const int HistorySpan = 4096;
 
     private readonly RealtimeMediaTelemetryEmitters telemetry;
     private readonly bool hasTelemetry;
@@ -1184,7 +1213,8 @@ public sealed class RtcpReceptionReporter : IRtcpReceptionReporter
     private ushort baseSequenceNumber;
     private ushort maxSequenceNumber;
     private uint sequenceCycles;
-    private ulong receivedSequenceBitmap;
+    // One bit for each of the last HistorySpan sequence numbers, by the number modulo HistorySpan: set when it was received.
+    private readonly ulong[] received = new ulong[HistorySpan / 64];
     private uint packetsReceived;
     private uint expectedAtLastReport;
     private uint receivedAtLastReport;
@@ -1390,8 +1420,21 @@ public sealed class RtcpReceptionReporter : IRtcpReceptionReporter
                 sequenceCycles += SequenceModulus;
             }
 
-            receivedSequenceBitmap = delta >= BitmapSpan ? 1 : (receivedSequenceBitmap << delta) | 1;
+            for (int skipped = 1; skipped < delta; skipped++)
+            {
+                int at = unchecked((ushort)(maxSequenceNumber + skipped)) % HistorySpan;
+                received[at >> 6] &= ~(1UL << at);
+            }
+
+            MarkReceived(sequenceNumber);
             maxSequenceNumber = sequenceNumber;
+        }
+        else if (delta <= SequenceModulus - MaxMisorder && IsMissing(sequenceNumber))
+        {
+            // Far behind, but a number that was skipped and never arrived: a late original or a plain resend (RFC 4585), which at a video packet
+            // rate comes more than MAX_MISORDER late. It counts, and it is not the start of a restarted sequence space: A.1 would take two of them
+            // with consecutive numbers, however far apart they arrive, for a restart.
+            MarkReceived(sequenceNumber);
         }
         else if (delta <= SequenceModulus - MaxMisorder)
         {
@@ -1416,18 +1459,13 @@ public sealed class RtcpReceptionReporter : IRtcpReceptionReporter
         }
         else
         {
-            // A reordered packet up to MAX_MISORDER behind the highest; a duplicate of a recent one is not counted.
-            int age = SequenceModulus - delta;
-            if (age < BitmapSpan)
+            // A reordered packet up to MAX_MISORDER behind the highest; a duplicate is not counted.
+            if (WasReceived(sequenceNumber))
             {
-                ulong mask = 1UL << age;
-                if ((receivedSequenceBitmap & mask) != 0)
-                {
-                    return;
-                }
-
-                receivedSequenceBitmap |= mask;
+                return;
             }
+
+            MarkReceived(sequenceNumber);
         }
 
         Count(transit, updatesJitter);
@@ -1454,7 +1492,27 @@ public sealed class RtcpReceptionReporter : IRtcpReceptionReporter
         packetsReceived = 0;
         expectedAtLastReport = 0;
         receivedAtLastReport = 0;
-        receivedSequenceBitmap = 1;
+        Array.Clear(received);
+        MarkReceived(sequenceNumber);
+    }
+
+    private bool WasReceived(ushort sequenceNumber)
+    {
+        int at = sequenceNumber % HistorySpan;
+        return (received[at >> 6] & (1UL << at)) != 0;
+    }
+
+    private void MarkReceived(ushort sequenceNumber)
+    {
+        int at = sequenceNumber % HistorySpan;
+        received[at >> 6] |= 1UL << at;
+    }
+
+    // A number of the current sequence space, behind the highest and recent enough to be remembered, that was not received.
+    private bool IsMissing(ushort sequenceNumber)
+    {
+        int age = (ushort)(maxSequenceNumber - sequenceNumber);
+        return age < HistorySpan && age < sequenceCycles + maxSequenceNumber - baseSequenceNumber && !WasReceived(sequenceNumber);
     }
 
     /// <summary>Counts a valid packet and, for a jitter sample, updates the interarrival jitter (RFC 3550 section 6.4.1).</summary>

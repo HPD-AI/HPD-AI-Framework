@@ -2,6 +2,7 @@
 
 using System.Diagnostics.Metrics;
 using System.Net;
+using HPD.Media.Congestion;
 using HPD.Media.Sdp;
 using HPD.Media.Transport;
 using Microsoft.Extensions.Logging;
@@ -10,7 +11,7 @@ namespace HPD.Media.WebRTC;
 
 /// <summary>
 /// Log events of <see cref="WebRtcPeerConnection"/> (category <c>HPD.Media.WebRTC.WebRtcPeerConnection</c>): ids 5710-5726 and 5729-5737
-/// and 5750-5752 (data channels, rejected descriptions), in the peer connection range 5700-5799 (5700-5709 are TURN over TCP and TLS, 5738-5749
+/// and 5750-5754 (data channels, rejected descriptions, DTLS close), in the peer connection range 5700-5799 (5700-5709 are TURN over TCP and TLS, 5738-5749
 /// ICE-TCP). The SCTP association logs under <c>HPD.Media.Sctp.SctpAssociation</c> (5600-5699). Transceivers, offers and answers, ICE
 /// connection and restarts, and DTLS. Nothing is logged per packet; the RTP transport logs unknown SSRCs (events 5800-5899). ICE passwords, certificates, fingerprints and keys are never
 /// written; addresses appear only at Debug.
@@ -126,6 +127,22 @@ internal static partial class WebRtcPeerConnectionLog
     [LoggerMessage(EventId = 5751, EventName = "WebRtcDataChannelsUnavailable", Level = LogLevel.Warning,
         Message = "Peer connection: data channels are unavailable: {Reason}.")]
     public static partial void DataChannelsUnavailable(ILogger logger, string reason);
+
+    [LoggerMessage(EventId = 5753, EventName = "WebRtcDtlsRemoteClosed", Level = LogLevel.Information,
+        Message = "Peer connection: the peer ended the DTLS association ({CloseKind}: {Reason}); the DTLS transport is closed.")]
+    public static partial void DtlsRemoteClosed(ILogger logger, SecureApplicationDataCloseKind closeKind, string reason);
+
+    [LoggerMessage(EventId = 5754, EventName = "WebRtcDtlsDrainFaulted", Level = LogLevel.Debug,
+        Message = "Peer connection: reading the DTLS association stopped on an error and the association is not watched further.")]
+    public static partial void DtlsDrainFaulted(ILogger logger, Exception exception);
+
+    [LoggerMessage(EventId = 5761, EventName = "WebRtcCircuitBreakerStopped", Level = LogLevel.Warning,
+        Message = "Peer connection: the circuit breaker stopped the RTP transport ({Reason}, triggering interval {IntervalMilliseconds} ms); the connection carries no media any more.")]
+    public static partial void CircuitBreakerStopped(ILogger logger, CircuitBreakerReason reason, double intervalMilliseconds);
+
+    [LoggerMessage(EventId = 5760, EventName = "WebRtcCongestionMechanismNegotiated", Level = LogLevel.Debug,
+        Message = "WebRTC: congestion feedback negotiated for the bundle: {Mechanism}.")]
+    public static partial void CongestionMechanismNegotiated(ILogger logger, SdpCongestionMechanisms mechanism);
 
     [LoggerMessage(EventId = 5737, EventName = "WebRtcRemoteCandidatesIgnored", Level = LogLevel.Debug,
         Message = "Peer connection: {Count} candidate lines of the remote description are ignored (a transport or TCP type this side does not pair, TCP with ICE-TCP off, or they do not parse); the rest applies.")]

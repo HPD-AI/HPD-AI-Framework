@@ -88,9 +88,8 @@ public sealed class LiveKitDataTests
         await phone.WaitForConnectedAsync().WaitAsync(CallsHarness.Timeout);
         Assert.True(phone.Dtmf.CanSend);
         DataChannel reliable = await sfu.Reliable.WaitAsync(CallsHarness.Timeout);
-        Task<List<(DataPacket Packet, TimeSpan At)>> arrivals = ReadPacketsAsync(reliable, 4);
-
         var clock = Stopwatch.StartNew();
+        Task<List<(DataPacket Packet, TimeSpan At)>> arrivals = ReadPacketsAsync(reliable, 4, clock);
         await phone.Dtmf.SendAsync("1#aD", TimeSpan.FromMilliseconds(100)).AsTask().WaitAsync(CallsHarness.Timeout);
         TimeSpan took = clock.Elapsed;
         List<(DataPacket Packet, TimeSpan At)> packets = await arrivals.WaitAsync(CallsHarness.Timeout);
@@ -99,10 +98,14 @@ public sealed class LiveKitDataTests
         Assert.All(packets, p => Assert.Equal(["phone"], p.Packet.DestinationIdentities));
         Assert.Equal([1u, 2, 3, 4], packets.Select(p => p.Packet.Sequence));
         Assert.True(took >= TimeSpan.FromMilliseconds(4 * 150 - 20), $"Four digits take at least 4 × 150 ms; took {took.TotalMilliseconds:F0} ms.");
+
+        // The spacing is the sender's: digit i leaves no sooner than i × 150 ms after the first. A packet cannot arrive
+        // before it left, so that bounds every arrival from below, whereas the gap between two arrivals shrinks whenever
+        // this reader is late for the first of them.
         for (int i = 1; i < packets.Count; i++)
         {
-            TimeSpan gap = packets[i].At - packets[i - 1].At;
-            Assert.True(gap >= TimeSpan.FromMilliseconds(120), $"Digits {i} and {i + 1} arrived {gap.TotalMilliseconds:F0} ms apart.");
+            TimeSpan earliest = TimeSpan.FromMilliseconds((150 * i) - 20);
+            Assert.True(packets[i].At >= earliest, $"Digit {i + 1} arrived {packets[i].At.TotalMilliseconds:F0} ms after the send began.");
         }
 
         Assert.Single(harness.Logs.WithEvent(5532));
@@ -276,9 +279,9 @@ public sealed class LiveKitDataTests
         User = new UserPacket { Payload = Encoding.UTF8.GetBytes(text), Topic = topic }
     };
 
-    private static async Task<List<(DataPacket Packet, TimeSpan At)>> ReadPacketsAsync(DataChannel channel, int count)
+    private static async Task<List<(DataPacket Packet, TimeSpan At)>> ReadPacketsAsync(DataChannel channel, int count, Stopwatch? clock = null)
     {
-        var clock = Stopwatch.StartNew();
+        clock ??= Stopwatch.StartNew();
         var packets = new List<(DataPacket, TimeSpan)>(count);
         using var cts = new CancellationTokenSource(CallsHarness.Timeout);
         while (packets.Count < count)

@@ -8,6 +8,7 @@ using HPD.Audio.Codecs;
 using HPD.Audio.Primitives;
 using HPD.Audio.Rtp;
 using HPD.Calls.Rtp;
+using HPD.Media.Congestion;
 using HPD.Media.Rtp.Audio;
 using HPD.Media.RtpTransport;
 using HPD.Media.Srtp;
@@ -26,6 +27,12 @@ public sealed record SipRtpMediaHandlers
 
     /// <summary>Gets the callback for changes of the remote address media is sent to (see <see cref="RtpTransportOptions.RemoteChanged"/>).</summary>
     public Action<RtpRemoteChange>? RemoteChanged { get; init; }
+
+    /// <summary>
+    /// Gets the call's timeline of what it receives (<see cref="AudioPipelineOptions.CaptureTimeline"/>), or null for none: the
+    /// same one for every pipeline this session runs.
+    /// </summary>
+    public RtpCaptureTimeline? CaptureTimeline { get; init; }
 }
 
 /// <summary>
@@ -320,6 +327,16 @@ public sealed class SipRtpMedia : IAsyncDisposable
         }
     }
 
+    /// <summary>
+    /// The congestion control of a SIP call's transport. Many SIP endpoints send no RTCP, which RFC 8083 section 4 lets a breaker stand aside from: it arms on the
+    /// first report about our SSRC, not on the first media packet (design section 4.5; a documented deviation, section 13.1). SIP audio is unpaced and the
+    /// negotiated media has no feedback extension, so the controller runs on report-derived loss only.
+    /// </summary>
+    internal static RtpCongestionOptions CongestionOptions { get; } = new()
+    {
+        CircuitBreaker = new RtpCircuitBreakerOptions { Arming = CircuitBreakerArming.FirstReport }
+    };
+
     private ValueTask<AudioPipeline> StartPipelineAsync(SipNegotiatedMedia media, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
@@ -329,6 +346,7 @@ public sealed class SipRtpMedia : IAsyncDisposable
             RtcpPath = rtcpPath,
             Keying = media.Srtp is { } material ? CreateKeying(material) : RtpKeying.None,
             Rtcp = new RtpRtcpOptions { Interval = options.RtcpInterval },
+            Congestion = CongestionOptions,
             Latching = options.Latching,
             Inactivity = options.Inactivity,
             RemoteChanged = handlers?.RemoteChanged,
@@ -354,6 +372,7 @@ public sealed class SipRtpMedia : IAsyncDisposable
                 SendPacketTime = media.SendPacketTime,
                 IdleFill = options.IdleFill,
                 TelephoneEventReceived = handlers?.TelephoneEventReceived,
+                CaptureTimeline = handlers?.CaptureTimeline,
                 TimeProvider = options.TimeProvider
             });
         }

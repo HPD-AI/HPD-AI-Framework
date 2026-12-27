@@ -14,6 +14,12 @@ public static class AudioSdpFormatRules
     /// <summary>Gets the audio rules.</summary>
     public static SdpFormatRules Default { get; } = Create();
 
+    /// <summary>
+    /// Gets the audio rules of the WebRTC and LiveKit routes: <see cref="Default"/> with <c>rtx</c> (RFC 4588), answered when the offer has it and its
+    /// primary is chosen. SIP shares <see cref="Default"/>, which has no RTX: a SIP answer never carries one.
+    /// </summary>
+    public static SdpFormatRules WithRtx { get; } = Default.With("rtx", RtxSdpFormatRules.Instance);
+
     private static SdpFormatRules Create()
     {
         SdpFormatRules rules = SdpFormatRules.Empty

@@ -6,6 +6,7 @@ using System.Net;
 using System.Net.Sockets;
 using HPD.Media.Stun;
 using HPD.Media.WebRTC;
+using HPD.Media.Transport;
 
 namespace HPD.Media.WebRTC.Tests.AotSmoke;
 
@@ -260,6 +261,37 @@ public sealed class IceTcpFramingTests
         byte[] probe = new byte[1];
         Assert.Equal(0, await pair.Server.ReceiveAsync(probe, SocketFlags.None).WaitAsync(Timeout));
         await pair.DisposeAsync();
+    }
+
+    [Fact]
+    public async Task ARestartThatEndsBeforeTheOldConnectionWasRead_StillHandsOverEveryPacketThatArrived()
+    {
+        await using var old = await ConnectedPair.CreateAsync();
+        await using var next = await ConnectedPair.CreateAsync();
+        var previous = new IceSelectedPairPath(old.Client.CreatePath(), stream: null, old.Client, previous: null, serverDatagram: null);
+        byte[][] packets = [Rtp(1, 40), Rtp(2, 50), Rtp(3, 60)];
+        foreach (byte[] frame in (byte[][])[StunFrame(), .. packets.Select(Frame)])
+        {
+            await old.Server.SendAsync(frame, SocketFlags.None);
+        }
+
+        // Once the connection saw its end, every frame before it is queued.
+        old.Server.Shutdown(SocketShutdown.Send);
+        await old.Client.Lost.WaitAsync(Timeout);
+
+        // A busy machine: the restart is over before the loop that reads the old connection gets its turn.
+        previous.BeginHandOver();
+        await IceConnectivityAgent.ReceivePreviousTcpAsync(previous, old.Client, new CancellationToken(canceled: true)).WaitAsync(Timeout);
+        previous.Retire();
+
+        await using var path = new IceSelectedPairPath(next.Client.CreatePath(), stream: null, next.Client, previous, serverDatagram: null);
+        byte[] buffer = new byte[2048];
+        Assert.Equal(DatagramProtocolHint.Stun, (await path.ReceiveAsync(buffer).AsTask().WaitAsync(Timeout)).Hint);
+        foreach (byte[] packet in packets)
+        {
+            DatagramReceiveResult received = await path.ReceiveAsync(buffer).AsTask().WaitAsync(Timeout);
+            Assert.Equal(packet, buffer.AsSpan(0, received.BytesWritten).ToArray());
+        }
     }
 
     internal static byte[] Rtp(ushort sequence, int payloadLength)

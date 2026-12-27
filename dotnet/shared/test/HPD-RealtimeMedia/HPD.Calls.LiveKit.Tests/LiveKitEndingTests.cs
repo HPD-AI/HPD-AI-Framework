@@ -4,6 +4,7 @@ using System.Runtime.CompilerServices;
 using System.Threading.Channels;
 using HPD.Calls;
 using HPD.Media.LiveKit;
+using HPD.Media.RtpTransport;
 using HPD.Media.LiveKit.Protocol;
 using HPD.Media.LiveKit.Tests.Fakes;
 
@@ -316,6 +317,8 @@ public sealed class LiveKitEndingTests
 
         public LiveKitRoomDisconnect? Disconnect => inner.Disconnect;
 
+        public RtpBandwidthEstimate? Bandwidth => inner.Bandwidth;
+
         public Task<LiveKitRoomDisconnect> Completion => inner.Completion;
 
         public async IAsyncEnumerable<LiveKitRoomEvent> ReadEventsAsync([EnumeratorCancellation] CancellationToken cancellationToken)
@@ -368,5 +371,40 @@ public sealed class LiveKitEndingTests
         public Task LeaveAsync(CancellationToken cancellationToken) => inner.LeaveAsync(cancellationToken);
 
         public ValueTask DisposeAsync() => inner.DisposeAsync();
+    }
+
+    [Fact]
+    public async Task StoppingTheRooms_WaitsUntilTheHostHasReportedACallThatWasAlreadyEnding()
+    {
+        using var reporting = new ManualResetEventSlim();
+        using var release = new ManualResetEventSlim();
+        await using CallsHarness harness = CallsHarness.Create(host: options => options with
+        {
+            CallEnded = _ =>
+            {
+                reporting.Set();
+                release.Wait(CallsHarness.Timeout);
+            }
+        });
+        await harness.JoinAsync(FakeRoom.Join(0, 0, FakeRoom.Participant("PA_b", "bob", tracks: FakeRoom.AudioTrack("TR_bob"))));
+        LiveKitCall bob = await harness.CallAsync("bob");
+        await bob.WaitForConnectedAsync().WaitAsync(CallsHarness.Timeout);
+        _ = bob.HangUpAsync().AsTask();
+        Assert.True(reporting.Wait(CallsHarness.Timeout));
+
+        // The call ends on its own and the host is still reporting it: stopping the route waits for that report, so that
+        // the CallEnded order across routes is the order the routes stopped in. A second is far longer than a stop that
+        // does not wait takes.
+        Task stopping = harness.Rooms.StopAsync();
+        try
+        {
+            Assert.NotSame(stopping, await Task.WhenAny(stopping, Task.Delay(TimeSpan.FromSeconds(1))));
+        }
+        finally
+        {
+            release.Set();
+        }
+
+        await stopping.WaitAsync(CallsHarness.Timeout);
     }
 }

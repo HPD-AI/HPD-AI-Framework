@@ -35,7 +35,7 @@ public sealed class RemoteIceLiteTests
         await lite.SetRemoteCredentialsAsync(full.LocalCredentials);
         await full.AddRemoteCandidateAsync(liteCandidate);
 
-        IDatagramPath[] paths = await Task.WhenAll(full.ConnectAsync().AsTask(), lite.ConnectAsync().AsTask()).WaitAsync(TestTimeout);
+        IDatagramPath[] paths = await IcePeers.ConnectBothAsync(full, lite).WaitAsync(TestTimeout);
         await using (paths[0])
         await using (paths[1])
         {

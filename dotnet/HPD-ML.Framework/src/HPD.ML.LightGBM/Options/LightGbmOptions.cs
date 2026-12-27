@@ -38,6 +38,18 @@ public sealed record LightGbmOptions
     public LightGbmObjective Objective { get; init; } = LightGbmObjective.Regression;
     public int? NumberOfClasses { get; init; }
 
+    // ── Columns ──
+    /// <summary>
+    /// How much each row counts, in training and in the validation metric. Weights must be finite and not
+    /// negative, and not all 0. Default: null, where every row counts the same.
+    /// </summary>
+    public string? WeightColumn { get; init; }
+
+    /// <summary>
+    /// The query each row belongs to. Only ranking uses it, and the rows of a group must follow each other.
+    /// </summary>
+    public string GroupColumn { get; init; } = "GroupId";
+
     // ── Boosting ──
     public BoostingType Boosting { get; init; } = BoostingType.Gbdt;
     public int NumberOfIterations { get; init; } = 100;
@@ -61,15 +73,32 @@ public sealed record LightGbmOptions
     public int MaxBin { get; init; } = 255;
 
     // ── Categorical ──
+    /// <summary>
+    /// The positions in the feature vector, from 0, that hold a category and not an amount. Each value must be
+    /// a whole number up to 16,777,216. NaN and negative numbers, such as the -1 that ValueToKey gives an unknown
+    /// value, are missing. Default: null, which means none; the other categorical options then do nothing.
+    /// </summary>
+    public IReadOnlyList<int>? CategoricalFeatureIndices { get; init; }
     public int MaxCategoricalThreshold { get; init; } = 32;
     public double CategoricalSmoothing { get; init; } = 10;
+    /// <summary>
+    /// A split on a feature with more than 4 categories needs this many rows per group of categories, so
+    /// such a feature may go unused in a small data set unless this is lowered.
+    /// </summary>
+    public int MinDataPerCategoricalGroup { get; init; } = 100;
+    public double CategoricalL2Regularization { get; init; } = 10;
 
     // ── Missing values ──
     public bool HandleMissingValue { get; init; } = true;
     public bool UseZeroAsMissing { get; init; } = false;
 
     // ── Early stopping ──
-    public int EarlyStoppingRounds { get; init; } = 0;
+    /// <summary>
+    /// Stops after this many rounds without a better validation metric, and keeps the model of the best round,
+    /// also when nothing stopped early. It needs validation data. 0 never stops and keeps every round.
+    /// Default: null, which means 10 with validation data and 0 without.
+    /// </summary>
+    public int? EarlyStoppingRounds { get; init; }
 
     // ── Tweedie specific ──
     public double TweedieVariancePower { get; init; } = 1.5;
@@ -105,6 +134,8 @@ public sealed record LightGbmOptions
         sb.Append(ci, $"max_bin={MaxBin} ");
         sb.Append(ci, $"max_cat_threshold={MaxCategoricalThreshold} ");
         sb.Append(ci, $"cat_smooth={CategoricalSmoothing} ");
+        sb.Append(ci, $"min_data_per_group={MinDataPerCategoricalGroup} ");
+        sb.Append(ci, $"cat_l2={CategoricalL2Regularization} ");
         sb.Append(ci, $"use_missing={HandleMissingValue.ToString().ToLowerInvariant()} ");
         sb.Append(ci, $"zero_as_missing={UseZeroAsMissing.ToString().ToLowerInvariant()} ");
         sb.Append(ci, $"seed={Seed ?? 0} ");
@@ -113,6 +144,9 @@ public sealed record LightGbmOptions
 
         if (Objective == LightGbmObjective.Multiclass && NumberOfClasses.HasValue)
             sb.Append(ci, $"num_class={NumberOfClasses.Value} ");
+
+        if (CategoricalFeatureIndices is { Count: > 0 } categorical)
+            sb.Append(ci, $"categorical_feature={string.Join(',', categorical)} ");
 
         if (Objective == LightGbmObjective.Tweedie)
             sb.Append(ci, $"tweedie_variance_power={TweedieVariancePower} ");

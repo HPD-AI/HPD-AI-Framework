@@ -20,6 +20,17 @@ public class CsvWriterTests : IDisposable
     }
 
     [Fact]
+    public async Task Write_AList_IsAnErrorAndLeavesTheFileAlone()
+    {
+        var source = InMemoryDataHandle.FromColumns(("Id", new[] { 1 }), ("Score", new[] { new[] { 1f, 2f } }));
+        var path = TempPath();
+        File.WriteAllText(path, "old");
+        Assert.Contains("'Score' holds a list", Assert.Throws<InvalidOperationException>(() => CsvWriter.Write(source, path)).Message);
+        Assert.Contains("'Score' holds a list", (await Assert.ThrowsAsync<InvalidOperationException>(() => CsvWriter.WriteAsync(source, path))).Message);
+        Assert.Equal("old", File.ReadAllText(path));
+    }
+
+    [Fact]
     public void Write_SimpleData_RoundTrips()
     {
         var source = InMemoryDataHandle.FromColumns(

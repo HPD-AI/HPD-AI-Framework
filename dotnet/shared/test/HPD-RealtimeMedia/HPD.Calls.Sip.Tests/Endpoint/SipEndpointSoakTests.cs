@@ -27,7 +27,8 @@ public sealed class EndpointSoakCollection;
 [Collection("EndpointSoak")]
 public sealed class SipEndpointSoakTests(ITestOutputHelper output)
 {
-    private static readonly UdpPortRange MediaPorts = new(31000, 32999);
+    // Below every platform's ephemeral ports (Linux hands out 32768 and up), so a port still bound here is one of ours.
+    private static readonly UdpPortRange MediaPorts = new(29000, 30999);
     private static readonly ConcurrentQueue<(SoakMode Mode, TimeSpan Ended, TimeSpan Closed)> Durations = new();
 
     [Fact]

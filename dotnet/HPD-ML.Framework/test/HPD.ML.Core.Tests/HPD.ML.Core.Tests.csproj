@@ -21,6 +21,10 @@
   </ItemGroup>
 
   <ItemGroup>
+    <Compile Include="..\Shared\RowContractTests.cs" Link="Shared\RowContractTests.cs" />
+  </ItemGroup>
+
+  <ItemGroup>
     <ProjectReference Include="..\..\src\HPD.ML.Core\HPD.ML.Core.csproj" />
     <ProjectReference Include="..\..\..\shared\src\HPD-Events\HPD-Events.csproj" />
   </ItemGroup>

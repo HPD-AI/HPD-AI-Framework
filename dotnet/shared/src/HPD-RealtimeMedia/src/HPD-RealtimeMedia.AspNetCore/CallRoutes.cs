@@ -9,7 +9,7 @@ public static class CallRoutes
     public const string OpenApiDocumentName = "hpd-realtime-media-v3";
 
     /// <summary>The signaling contract version, written to the document's <c>info.version</c>.</summary>
-    public const string ContractVersion = "3.0.0";
+    public const string ContractVersion = "3.1.0";
 
     /// <summary>The tag on the WebRTC signaling operations, which the OpenAPI document holds.</summary>
     public const string WebRtcTag = "WebRtcCalls";

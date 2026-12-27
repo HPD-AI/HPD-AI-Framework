@@ -124,18 +124,4 @@ internal static class RtpWire
         };
         return true;
     }
-
-    /// <summary>Reads the audio level from the packet's extension block, when <paramref name="audioLevelId"/> names it.</summary>
-    public static RtpAudioLevel ReadAudioLevel(ReadOnlySpan<byte> packet, in RtpWireView view, int audioLevelId)
-    {
-        if (audioLevelId > 0 &&
-            view.ExtensionLength > 0 &&
-            RtpHeaderExtensionReader.TryFind(view.ExtensionProfile, packet.Slice(view.ExtensionOffset, view.ExtensionLength), audioLevelId, out ReadOnlySpan<byte> data) &&
-            data.Length >= 1)
-        {
-            return RtpAudioLevel.FromExtensionByte(data[0]);
-        }
-
-        return RtpAudioLevel.None;
-    }
 }

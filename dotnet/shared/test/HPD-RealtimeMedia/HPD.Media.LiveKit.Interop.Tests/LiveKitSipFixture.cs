@@ -122,6 +122,8 @@ public sealed class LiveKitSipFixture : IAsyncLifetime
         Url = new Uri($"ws://127.0.0.1:{signal}");
         await WaitForServerAsync();
 
+        // max_cpu_utilization 1 turns off LiveKit SIP's load admission (pkg/stats Monitor.Health): at its default 0.9 a CI runner busy
+        // with the other suites refuses CreateSIPParticipant with 503 "cpu exhausted", which the call reports as Unreachable.
         string sipConfig = $"""
             api_key: {LiveKitServerFixture.ApiKey}
             api_secret: {LiveKitServerFixture.ApiSecret}
@@ -131,6 +133,7 @@ public sealed class LiveKitSipFixture : IAsyncLifetime
             sip_port: 5060
             rtp_port: 20000-20199
             use_external_ip: false
+            max_cpu_utilization: 1
             logging:
               level: debug
             """;

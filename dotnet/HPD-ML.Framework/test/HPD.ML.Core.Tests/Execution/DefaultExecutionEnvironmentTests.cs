@@ -10,13 +10,12 @@ namespace HPD.ML.Core.Tests;
 public class DefaultExecutionEnvironmentTests
 {
     [Fact]
-    public void Defaults_NullLogger_NullSeed_DefaultBackend()
+    public void Defaults_NullLogger_NullSeed()
     {
         var env = new DefaultExecutionEnvironment();
 
         Assert.Same(NullLogger.Instance, env.Logger);
         Assert.Null(env.Seed);
-        Assert.Equal(BackendSpec.Default(), env.Backend);
     }
 
     [Fact]
@@ -33,15 +32,6 @@ public class DefaultExecutionEnvironmentTests
     {
         var env = new DefaultExecutionEnvironment(seed: 42);
         Assert.Equal(42, env.Seed);
-    }
-
-    [Fact]
-    public void CancellationToken_IsPreserved()
-    {
-        using var cts = new CancellationTokenSource();
-        var env = new DefaultExecutionEnvironment(cancellationToken: cts.Token);
-
-        Assert.Equal(cts.Token, env.CancellationToken);
     }
 
     [Fact]
@@ -85,18 +75,17 @@ public class DefaultExecutionEnvironmentTests
     }
 
     [Fact]
-    public void CreateChild_InheritsSchedulerDeviceAndBackend()
+    public void CreateChild_InheritsSchedulerAndDevice()
     {
         var device = new DevicePreference("gpu:0");
-        var backend = BackendSpec.Mlx("gpu");
         var env = new DefaultExecutionEnvironment(
             defaultDevicePreference: device,
-            backend: backend);
+            scheduler: TaskScheduler.Default);
 
         var child = env.CreateChild();
 
         Assert.Equal("gpu:0", child.DefaultDevicePreference.DeviceId);
-        Assert.Equal(backend, child.Backend);
+        Assert.Same(TaskScheduler.Default, child.Scheduler);
     }
 
     [Fact]

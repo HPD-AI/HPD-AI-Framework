@@ -14,7 +14,7 @@ public class CrossValidatorTests
         public ISchema GetOutputSchema(ISchema inputSchema) =>
             new SchemaBuilder().AddColumn<double>("Score").Build();
 
-        public IModel Fit(LearnerInput input)
+        public IModel Fit(LearnerInput input, CancellationToken ct = default)
         {
             // Compute mean of Label column
             double sum = 0;
@@ -22,7 +22,7 @@ public class CrossValidatorTests
             using var cursor = input.TrainData.GetCursor(["Label"]);
             while (cursor.MoveNext())
             {
-                sum += MetricHelpers.ToDouble(cursor.Current, "Label");
+                sum += cursor.Current.GetValue<double>("Label");
                 count++;
             }
             double mean = count > 0 ? sum / count : 0;
@@ -31,9 +31,6 @@ public class CrossValidatorTests
             _progress.OnCompleted();
             return new Model(transform, new EmptyParameters());
         }
-
-        public Task<IModel> FitAsync(LearnerInput input, CancellationToken ct = default)
-            => Task.Run(() => Fit(input), ct);
     }
 
     private sealed class EmptyParameters : ILearnedParameters;
@@ -59,7 +56,7 @@ public class CrossValidatorTests
             using var cursor = input.GetCursor(["Label"]);
             int i = 0;
             while (cursor.MoveNext() && i < n)
-                labels[i++] = MetricHelpers.ToDouble(cursor.Current, "Label");
+                labels[i++] = cursor.Current.GetValue<double>("Label");
 
             return InMemoryDataHandle.FromColumns(
                 ("Label", labels),
@@ -150,6 +147,69 @@ public class CrossValidatorTests
 
         var best = result.BestModel("RSquared");
         Assert.NotNull(best);
+    }
+
+    /// <summary>One fold for each value, with models that can be told apart.</summary>
+    private static CrossValidationResult Folds(string metric, params double[] values)
+        => new([.. values.Select((value, i) => new CrossValidationFold(
+                i, new Model(new IdentityTransform(), new EmptyParameters()), InMemoryDataHandle.FromColumns((metric, new[] { value }))))],
+            InMemoryDataHandle.FromColumns(("Metric", Array.Empty<string>())));
+
+    [Theory]
+    [InlineData("RMSE", 1)]
+    [InlineData("LogLoss", 1)]
+    [InlineData("DaviesBouldinIndex", 1)]
+    [InlineData("Accuracy", 2)]
+    [InlineData("NDCG@3", 2)]
+    public void BestModel_KnowsWhichWayAMetricIsBetter(string metric, int expected)
+    {
+        var result = Folds(metric, 0.5, 0.2, 0.9, 0.2, 0.9);
+        Assert.Same(result.Folds[expected].Model, result.BestModel(metric));
+    }
+
+    [Fact]
+    public void BestModel_GoalCanBeSaid()
+    {
+        var result = Folds("Cost", 5, 2, 9);
+        Assert.Same(result.Folds[1].Model, result.BestModel("Cost", MetricGoal.Minimize));
+        Assert.Same(result.Folds[2].Model, result.BestModel("Cost", MetricGoal.Maximize));
+        Assert.Contains("MetricGoal.Minimize", Assert.Throws<ArgumentException>(() => result.BestModel("Cost")).Message);
+    }
+
+    [Fact]
+    public void BestModel_LeavesOutFoldsWithNaN()
+    {
+        var result = Folds("LogLoss", double.NaN, double.PositiveInfinity, 3, double.NaN);
+        Assert.Same(result.Folds[2].Model, result.BestModel("LogLoss"));
+        Assert.Same(result.Folds[1].Model, FirstTwo(result).BestModel("LogLoss"));
+        Assert.Contains("NaN in every fold", Assert.Throws<InvalidOperationException>(
+            () => Folds("LogLoss", double.NaN, double.NaN).BestModel("LogLoss")).Message);
+
+        static CrossValidationResult FirstTwo(CrossValidationResult all) => all with { Folds = [all.Folds[0], all.Folds[1]] };
+    }
+
+    [Fact]
+    public void BestModel_NameThatIsNotThere_IsAnErrorThatListsTheNames()
+    {
+        var result = CrossValidator.Evaluate(
+            MakeRegressionData(50), new MeanLearner(), new RegressionMetricsTransform(), folds: 3, seed: 42);
+
+        var error = Assert.Throws<ArgumentException>(() => result.BestModel("Accuracy"));
+        Assert.Contains("no metric 'Accuracy'", error.Message);
+        Assert.Contains("RMSE", error.Message);
+    }
+
+    [Fact]
+    public void EveryMetricOfTheLibrary_HasAGoal()
+    {
+        var nothing = new SchemaBuilder().Build();
+        ITransform[] all =
+        [
+            new BinaryClassificationMetricsTransform(), new MulticlassMetricsTransform(), new RegressionMetricsTransform(),
+            new RankingMetricsTransform(), new ClusteringMetricsTransform()
+        ];
+        foreach (var column in all.SelectMany(t => t.GetOutputSchema(nothing).Columns))
+            Assert.True(MetricGoals.Find(column.Name) is not null, $"{column.Name} has no goal in MetricGoals.");
     }
 
     [Fact]

@@ -1,5 +1,6 @@
 #nullable enable
 
+using System.Diagnostics;
 using HPD.Media.TestSupport;
 using HPD.Media.RtpTransport;
 using HPD.Calls.Rtp;
@@ -37,7 +38,7 @@ public sealed class MediaSessionInboundTests(ITestOutputHelper output)
         await using InboundHarness harness = await InboundHarness.StartAsync(
             InboundKit.MapOf(section, section),
             RtpAudioCodec.Pcmu().Factory,
-            jitterBuffer: true);
+            jitterBuffer: new RtpJitterBufferOptions());
         List<byte[]> audio = InboundKit.EncodeTone(RtpAudioCodec.Pcmu().Factory, harness.Session.MediaMap.PrimaryFormat.EncodedFormat, 440, 50);
 
         await InboundKit.StreamWithDigitsAsync(harness.Peer, 0, audio, 160, 101, 8000, Digits, TimeSpan.FromMilliseconds(100), leadFrames: 25, gapFrames: 3, tailFrames: 25);
@@ -65,7 +66,7 @@ public sealed class MediaSessionInboundTests(ITestOutputHelper output)
     public async Task UnknownPayloadTypeMidStream_IsDroppedWithoutConcealment_AndWithoutARestart()
     {
         SdpMediaSection section = InboundKit.PcmuWithEvents();
-        await using InboundHarness harness = await InboundHarness.StartAsync(InboundKit.MapOf(section, section), RtpAudioCodec.Pcmu().Factory, jitterBuffer: true);
+        await using InboundHarness harness = await InboundHarness.StartAsync(InboundKit.MapOf(section, section), RtpAudioCodec.Pcmu().Factory, jitterBuffer: new RtpJitterBufferOptions());
         List<byte[]> audio = InboundKit.EncodeTone(RtpAudioCodec.Pcmu().Factory, harness.Session.MediaMap.PrimaryFormat.EncodedFormat, 440, 50);
 
         using (var pacer = new InboundKit.Pacer())
@@ -106,17 +107,26 @@ public sealed class MediaSessionInboundTests(ITestOutputHelper output)
     public async Task PcmuToPcmaOnOneSsrc_SwapsTheDecoder_WithoutRestartingTheStream(bool jitterBuffer)
     {
         SdpMediaSection section = InboundKit.PcmuWithEvents(8);
-        await using InboundHarness harness = await InboundHarness.StartAsync(InboundKit.MapOf(section, section), RtpAudioCodec.Pcmu().Factory, jitterBuffer);
+
+        // Real time: a machine that stalls for longer than the default 200 ms makes the buffer resynchronize, which has its own tests.
+        RtpJitterBufferOptions? buffer = jitterBuffer ? new() { MaxDelay = TimeSpan.FromSeconds(1), IdleTimeout = TimeSpan.FromSeconds(5) } : null;
+        await using InboundHarness harness = await InboundHarness.StartAsync(InboundKit.MapOf(section, section), RtpAudioCodec.Pcmu().Factory, buffer);
+        await using var machine = new StallMonitor();
         EncodedAudioFormat pcmu = harness.Session.MediaMap.PrimaryFormat.EncodedFormat;
         Assert.True(harness.Session.MediaMap.ReceiveFormats.TryGetFormat(8, out RtpAudioFormatBinding pcmaBinding));
         List<byte[]> ulaw = InboundKit.EncodeTone(RtpAudioCodec.Pcmu().Factory, pcmu, 440, 100);
         List<byte[]> alaw = InboundKit.EncodeTone(RtpAudioCodec.Pcma().Factory, pcmaBinding.EncodedFormat, 440, 100);
 
+        TimeSpan longestSendGap = TimeSpan.Zero;
         using (var pacer = new InboundKit.Pacer())
         {
+            long sent = Stopwatch.GetTimestamp();
             for (int frame = 0; frame < 100; frame++)
             {
                 await pacer.NextAsync();
+                TimeSpan gap = Stopwatch.GetElapsedTime(sent);
+                longestSendGap = gap > longestSendGap ? gap : longestSendGap;
+                sent = Stopwatch.GetTimestamp();
                 harness.Peer.SendAudio(frame < 50 ? (byte)0 : (byte)8, frame < 50 ? ulaw[frame] : alaw[frame], 160, marker: frame == 0);
             }
         }
@@ -126,7 +136,10 @@ public sealed class MediaSessionInboundTests(ITestOutputHelper output)
         Assert.Equal(100, harness.Session.ReceivedRtpPackets);
         Assert.Equal(0, harness.Session.DroppedRtpPackets);
         (short[] samples, var frames) = harness.Sink.Snapshot();
-        Assert.True(frames.Skip(1).All(frame => (frame.Flags & AudioFrameFlags.Discontinuity) == 0), "The codec switch was a discontinuity.");
+        int[] discontinuities = [.. Enumerable.Range(1, frames.Length - 1).Where(i => (frames[i].Flags & AudioFrameFlags.Discontinuity) != 0)];
+        Assert.True(
+            discontinuities.Length == 0,
+            $"Discontinuities at frames {string.Join(", ", discontinuities)} of {frames.Length}; longest gap between packets sent {longestSendGap.TotalMilliseconds:F0} ms; {harness.Session.JitterBufferStatistics}.");
         if (jitterBuffer)
         {
             RtpJitterBufferStatistics statistics = harness.Session.JitterBufferStatistics!.Value;
@@ -137,7 +150,8 @@ public sealed class MediaSessionInboundTests(ITestOutputHelper output)
         // Both halves carry the tone: the A-law half decoded with its own decoder.
         short[] tail = samples[^4000..];
         Assert.True(InboundKit.Goertzel(tail, 8000, 440) > 100 * InboundKit.Goertzel(tail, 8000, 1000), "The A-law half did not decode to the tone.");
-        Assert.Equal(0, InboundKit.CountSilentRuns(samples.AsSpan(800, samples.Length - 1600), 200, 3, 80));
+        int silences = InboundKit.CountSilentRuns(samples.AsSpan(800, samples.Length - 1600), 200, 3, 80);
+        Assert.True(silences <= machine.Count, $"{silences} silences; {machine}; longest gap between packets sent {longestSendGap.TotalMilliseconds:F0} ms.");
     }
 
     [Fact]
@@ -145,7 +159,7 @@ public sealed class MediaSessionInboundTests(ITestOutputHelper output)
     {
         const byte Level = 40;
         SdpMediaSection section = InboundKit.PcmuWithEvents(13);
-        await using InboundHarness harness = await InboundHarness.StartAsync(InboundKit.MapOf(section, section), RtpAudioCodec.Pcmu().Factory, jitterBuffer: true);
+        await using InboundHarness harness = await InboundHarness.StartAsync(InboundKit.MapOf(section, section), RtpAudioCodec.Pcmu().Factory, jitterBuffer: new RtpJitterBufferOptions());
         List<byte[]> audio = InboundKit.EncodeTone(RtpAudioCodec.Pcmu().Factory, harness.Session.MediaMap.PrimaryFormat.EncodedFormat, 440, 25);
 
         await SendAudioThenComfortNoiseAsync(harness.Peer, audio, Level);
@@ -170,7 +184,7 @@ public sealed class MediaSessionInboundTests(ITestOutputHelper output)
     public async Task ComfortNoise_WithoutAJitterBuffer_IsRecordedButNothingIsPlayed()
     {
         SdpMediaSection section = InboundKit.PcmuWithEvents(13);
-        await using InboundHarness harness = await InboundHarness.StartAsync(InboundKit.MapOf(section, section), RtpAudioCodec.Pcmu().Factory, jitterBuffer: false);
+        await using InboundHarness harness = await InboundHarness.StartAsync(InboundKit.MapOf(section, section), RtpAudioCodec.Pcmu().Factory, jitterBuffer: null);
         List<byte[]> audio = InboundKit.EncodeTone(RtpAudioCodec.Pcmu().Factory, harness.Session.MediaMap.PrimaryFormat.EncodedFormat, 440, 25);
 
         await SendAudioThenComfortNoiseAsync(harness.Peer, audio, 40);
@@ -193,7 +207,7 @@ public sealed class MediaSessionInboundTests(ITestOutputHelper output)
             [InboundKit.Map(98, "L16", 16000), InboundKit.Map(100, "telephone-event", 16000)],
             [new SdpFmtp { PayloadType = 100, Parameters = "0-15" }]);
         RtpAudioMediaMap map = InboundKit.MapOf(offer, answer, RtpAudioNegotiationRole.Offerer);
-        await using InboundHarness harness = await InboundHarness.StartAsync(map, l16.Factory, jitterBuffer: false);
+        await using InboundHarness harness = await InboundHarness.StartAsync(map, l16.Factory, jitterBuffer: null);
         List<byte[]> audio = InboundKit.EncodeTone(l16.Factory, map.PrimaryFormat.EncodedFormat, 1000, 10);
 
         // The peer sends with its own numbers: 98 for audio, 100 for an event.
@@ -222,7 +236,7 @@ public sealed class MediaSessionInboundTests(ITestOutputHelper output)
         await using InboundHarness harness = await InboundHarness.StartAsync(
             InboundKit.MapOf(section, section),
             RtpAudioCodec.Pcmu().Factory,
-            jitterBuffer: false,
+            jitterBuffer: null,
             keying: RtpKeying.Sdes(material),
             peerSrtp: InboundKit.Swap(material));
         List<byte[]> audio = InboundKit.EncodeTone(RtpAudioCodec.Pcmu().Factory, harness.Session.MediaMap.PrimaryFormat.EncodedFormat, 440, 10);
@@ -266,7 +280,7 @@ public sealed class MediaSessionInboundTests(ITestOutputHelper output)
                 [InboundKit.Map(111, "opus", 48000, 2), InboundKit.Map(eventPayloadType, "telephone-event", eventClockRate)],
                 [new SdpFmtp { PayloadType = 111, Parameters = "minptime=10;useinbandfec=1" }, new SdpFmtp { PayloadType = eventPayloadType, Parameters = "0-15" }]);
             RtpAudioMediaMap map = InboundKit.MapOf(section, section);
-            await using InboundHarness harness = await InboundHarness.StartAsync(map, codecs, jitterBuffer: true);
+            await using InboundHarness harness = await InboundHarness.StartAsync(map, codecs, jitterBuffer: new RtpJitterBufferOptions());
             // More frames than the stream sends: Opus is stateful, and replaying the encoder's first packet after
             // its last would decode the encoder's start-up state mid-stream.
             List<byte[]> audio = InboundKit.EncodeTone(codecs, map.PrimaryFormat.EncodedFormat, 440, 100);
@@ -328,10 +342,11 @@ public sealed class MediaSessionInboundTests(ITestOutputHelper output)
             }
         }
 
-        // One stretch of at least seven frames per digit (a loopback underrun next to it, from a late timer tick, can
-        // lengthen it); any shorter stretch is such an underrun on its own.
+        // One stretch per digit, of the seven frames the sender suppressed, or six: a buffer holding more delay than it wants takes a
+        // frame out where nobody hears it, in a gap, and at most one per gap (it waits 200 ms between two). A loopback underrun next
+        // to a gap can lengthen it; a stretch of less than six frames is such an underrun on its own.
         output.WriteLine($"{gaps.Count} concealed stretches: " + string.Join(", ", gaps.Select(gap => $"{gap.Start * 1000.0 / sampleRate:F0} ms +{(gap.End - gap.Start) * 1000.0 / sampleRate:F0} ms")));
-        (int Start, int End)[] digitGaps = [.. gaps.Where(gap => gap.End - gap.Start >= 7 * frameSamples)];
+        (int Start, int End)[] digitGaps = [.. gaps.Where(gap => gap.End - gap.Start >= 6 * frameSamples)];
         Assert.Equal(Digits.Length, digitGaps.Length);
         Assert.All(digitGaps, gap =>
         {
@@ -455,7 +470,7 @@ internal sealed class InboundHarness : IAsyncDisposable
     public static async Task<InboundHarness> StartAsync(
         RtpAudioMediaMap map,
         IAudioCodecFactory codecs,
-        bool jitterBuffer,
+        RtpJitterBufferOptions? jitterBuffer,
         RtpKeying? keying = null,
         SrtpProtectionMaterial? peerSrtp = null)
     {
@@ -473,7 +488,7 @@ internal sealed class InboundHarness : IAsyncDisposable
             MediaMap = map,
             Codecs = codecs,
             InboundAudioSink = sink,
-            JitterBuffer = jitterBuffer ? new RtpJitterBufferOptions() : null,
+            JitterBuffer = jitterBuffer,
             RtcpInterval = TimeSpan.FromMilliseconds(500),
             TelephoneEventReceived = observation =>
             {

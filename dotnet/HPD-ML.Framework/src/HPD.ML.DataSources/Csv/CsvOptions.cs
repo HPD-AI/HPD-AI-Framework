@@ -11,7 +11,12 @@ public sealed record CsvOptions
     /// <summary>Whether the first row contains column names. Default: true.</summary>
     public bool HasHeader { get; init; } = true;
 
-    /// <summary>Quote character for escaping. Default: '"'.</summary>
+    /// <summary>
+    /// Quote character. A field in quotes can hold separators and line breaks, and a quote that is written as two.
+    /// A text in quotes is read exactly as it is. Without quotes, the spaces around it do not count, and nothing is a missing
+    /// value.
+    /// Default: '"'.
+    /// </summary>
     public char Quote { get; init; } = '"';
 
     /// <summary>Comment prefix. Lines starting with this are skipped. Default: null.</summary>
@@ -26,29 +31,21 @@ public sealed record CsvOptions
     public IReadOnlyDictionary<string, Type>? TypeHints { get; init; }
 
     /// <summary>
-    /// Number of rows to scan for type inference. Default: 100.
-    /// Set to 0 to scan all rows.
+    /// Number of rows to scan for type inference. Default: 0, which scans every row a cursor returns.
+    /// A limit reads less of a large file, but a later value that does not fit the type inferred, such as
+    /// the first decimal of a column of whole numbers, then fails when it is read.
     /// </summary>
-    public int InferenceScanRows { get; init; } = 100;
+    public int InferenceScanRows { get; init; }
 
     /// <summary>
-    /// How to handle missing/empty values.
+    /// How to read a blank field. Default: NaN for numbers, so that a gap is not mistaken for a real 0, and steps such as
+    /// ReplaceMissing find it.
     /// </summary>
-    public MissingValuePolicy MissingValuePolicy { get; init; } = MissingValuePolicy.DefaultValue;
+    public MissingValuePolicy MissingValuePolicy { get; init; } = MissingValuePolicy.NaN;
 
     /// <summary>Number of rows to skip from the start (after header). Default: 0.</summary>
     public int SkipRows { get; init; }
 
     /// <summary>Maximum rows to read. Default: null (all rows).</summary>
     public int? MaxRows { get; init; }
-}
-
-public enum MissingValuePolicy
-{
-    /// <summary>Use default(T) for value types, null for nullable/string.</summary>
-    DefaultValue,
-    /// <summary>Treat missing values as NaN for floating-point columns.</summary>
-    NaN,
-    /// <summary>Throw on missing values.</summary>
-    Error
 }

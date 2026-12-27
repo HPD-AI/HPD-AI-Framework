@@ -1,0 +1,39 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFrameworks>net11.0;net10.0</TargetFrameworks>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <IsPackable>false</IsPackable>
+    <IsTestProject>true</IsTestProject>
+
+    <!-- The simulated tests busy-wait on pool threads for the transport's loops, which need a pool thread too. At full load the
+         pool adds one only after a second for each thread it has, so the loops could stand still for longer than the tests wait. -->
+    <ThreadPoolMinThreads>32</ThreadPoolMinThreads>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="coverlet.collector" Version="10.1.0" />
+    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="18.11.0" />
+    <PackageReference Include="xunit" Version="2.9.3" />
+    <PackageReference Include="xunit.runner.visualstudio" Version="3.1.5" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Using Include="Xunit" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\..\src\HPD-RealtimeMedia\src\HPD-Video.Pipeline\HPD-Video.Pipeline.csproj" />
+    <!-- The lip sync test sends audio beside the video, with the calls' codec list. -->
+    <ProjectReference Include="..\..\..\src\HPD-RealtimeMedia\src\HPD-Calls.Rtp\HPD-Calls.Rtp.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- The writer of H.264 test units is the codec tests'. -->
+    <Compile Include="..\HPD.Video.Codecs.Tests\NalBitWriter.cs" Link="Shared\NalBitWriter.cs" />
+    <Compile Include="..\HPD.Video.Codecs.Tests\SpsSpec.cs" Link="Shared\SpsSpec.cs" />
+    <Compile Include="..\Shared\ManualTimeProvider.cs" Link="Shared\ManualTimeProvider.cs" />
+  </ItemGroup>
+
+</Project>

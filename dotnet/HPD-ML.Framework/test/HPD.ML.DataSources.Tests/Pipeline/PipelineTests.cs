@@ -64,7 +64,7 @@ public class PipelineTests : IDisposable
     }
 
     [Fact]
-    public void Csv_Load_TrainTestSplit()
+    public void Csv_Load_Split()
     {
         // Build a CSV with 100 rows
         var lines = new List<string> { "Id" };
@@ -73,7 +73,7 @@ public class PipelineTests : IDisposable
 
         var handle = CsvDataHandle.Create(path);
         var materialized = handle.Materialize();
-        var (train, test) = DataHandleSplitter.TrainTestSplit(materialized, testFraction: 0.2, seed: 42);
+        var (train, test) = materialized.Split(0.2, seed: 42);
 
         Assert.Equal(80L, train.RowCount);
         Assert.Equal(20L, test.RowCount);

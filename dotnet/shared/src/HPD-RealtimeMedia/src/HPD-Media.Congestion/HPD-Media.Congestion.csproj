@@ -1,0 +1,27 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <RootNamespace>HPD.Media.Congestion</RootNamespace>
+    <AssemblyName>HPD.Media.Congestion</AssemblyName>
+    <IsPackable>true</IsPackable>
+    <PackageId>HPD-Media.Congestion</PackageId>
+    <Description>Congestion control for HPD realtime media: the Google congestion controller (delay and loss estimates, probing, application-limited detection), the bitrate allocator, and the RFC 8083 RTP circuit breaker, as pure computation over time-stamped events.</Description>
+    <PackageTags>hpd;media;congestion-control;gcc;bandwidth-estimation;rtp-circuit-breaker;realtime-media</PackageTags>
+    <IsAotCompatible>true</IsAotCompatible>
+    <EnableTrimAnalyzer>true</EnableTrimAnalyzer>
+    <EnableSingleFileAnalyzer>true</EnableSingleFileAnalyzer>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="HPD.Media.Congestion.Tests" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\HPD-Media.Diagnostics\HPD-Media.Diagnostics.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Extensions.Logging.Abstractions" Version="10.0.16" />
+  </ItemGroup>
+
+</Project>

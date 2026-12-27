@@ -221,8 +221,9 @@ public sealed class RtpJitterBufferResyncTests
 
         Run run = Simulate(new RtpJitterBufferOptions(), packets, endMs: (count * FrameMs) + 800);
 
-        Assert.Equal(RtpJitterBufferInsertResult.OutOfRange, run.Results[resumeAt]);
-        Assert.Equal(RtpJitterBufferInsertResult.Resynchronized, run.Results[resumeAt + 1]);
+        // Its sequence number and timestamp continue the stream, so the first packet is no stray: it resynchronizes at once.
+        Assert.Equal(RtpJitterBufferInsertResult.Resynchronized, run.Results[resumeAt]);
+        Assert.All(run.Results.Skip(resumeAt + 1), r => Assert.Equal(RtpJitterBufferInsertResult.Buffered, r));
         RtpJitterBufferStatistics stats = run.Buffer.Statistics;
         Assert.Equal(0, stats.LatePackets);
         Assert.Equal(0, stats.DiscardedPackets);
@@ -231,6 +232,52 @@ public sealed class RtpJitterBufferResyncTests
         // The pause plays as silence of about its length, not as a loss of the packets after it.
         int gap = run.Steps.FindIndex(s => s.Index == resumeAt) - run.Steps.FindIndex(s => s.Index == resumeAt - 1) - 1;
         Assert.InRange(gap, 13, 17);
+    }
+
+    // The path holds everything back and then delivers it in one burst. Whatever can still be played within the buffer's
+    // capacity is; the rest is counted.
+    [Theory]
+    [InlineData(200, 0)]
+    [InlineData(250, 0)]
+    [InlineData(300, 0)]
+    [InlineData(400, 0)]
+    [InlineData(480, 0)]
+    [InlineData(250, 40)]
+    [InlineData(300, 40)]
+    [InlineData(480, 40)]
+    public void AStallThatEndsInABurst_LosesOnlyWhatTheBufferCannotHold_AndCountsEveryPacket(int stallMs, int jitterMs)
+    {
+        const int count = 300;
+        for (int seed = 0; seed < 50; seed++)
+        {
+            Random random = new(seed);
+            double from = 2_000 + (random.NextDouble() * FrameMs);
+            List<Packet> packets = Tone(count, i => (ushort)(65_500 + i), i => (uint)(i * FrameUnits), i =>
+            {
+                double at = (i * FrameMs) + 25 + (random.NextDouble() * jitterMs);
+                return at < from || at >= from + stallMs ? at : from + stallMs + (random.NextDouble() * Math.Min(jitterMs, 5));
+            });
+
+            Run run = Simulate(new RtpJitterBufferOptions(), packets, endMs: (count * FrameMs) + 1_000);
+            RtpJitterBufferStatistics stats = run.Buffer.Statistics;
+            string what = $"Seed {seed}: {stats}.";
+            Assert.True(stats.PlayedPackets + stats.DiscardedPackets + stats.LatePackets == count, what);
+            Assert.True(stats.StrayPackets == 0, what);
+
+            // 16 slots of 20 ms: only what was held back for longer is out of reach. Reordering may cost a few more.
+            int beyond = Math.Max(0, (stallMs / (int)FrameMs) + 1 - 16);
+            Assert.True(stats.LatePackets <= beyond + (jitterMs == 0 ? 1 : 16), what);
+            if (jitterMs == 0)
+            {
+                Assert.True(stats.Restarts == 0, what);
+            }
+
+            Assert.True(run.PlayedIndexes.SequenceEqual(run.PlayedIndexes.Order()), what);
+
+            // Nothing is lost after it has passed: each packet plays, or is dropped on purpose to give the delay back.
+            IEnumerable<int> reached = run.Steps.Where(s => s.Kind is RtpPlayoutKind.Packet or RtpPlayoutKind.Discard).Select(s => s.Index);
+            Assert.True(reached.TakeLast(150).SequenceEqual(Enumerable.Range(count - 150, 150)), what);
+        }
     }
 
     [Fact]

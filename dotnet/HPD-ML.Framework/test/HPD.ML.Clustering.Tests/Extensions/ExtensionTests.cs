@@ -17,4 +17,11 @@ public class ExtensionTests
         ILearner learner = ILearner.MiniBatchKMeans();
         Assert.IsType<MiniBatchKMeansLearner>(learner);
     }
+
+    [Fact]
+    public void Dbscan_ReturnsDbscanLearner()
+    {
+        ILearner learner = ILearner.Dbscan(0.5);
+        Assert.IsType<DbscanLearner>(learner);
+    }
 }

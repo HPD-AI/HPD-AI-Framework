@@ -75,3 +75,7 @@ await new GraphOrchestrator<GraphContext>(services).ExecuteAsync(context);
   cycle of edges and requirements is the validation error `ARTIFACT_DEPENDENCY_CYCLE`.
 - Partition dependencies (`WithPartitionDependencies(PartitionDependencyMapping.WeeklyFromDaily())`): materializing
   or backfilling partition P runs only the producer partitions P maps to, and each partition's lineage records them.
+- Caching (`cacheStore` with `fingerprintCalculator`) reuses a node's result while its settings, its inputs, what is
+  before it and its partition are the same. A handler that reads a file or a table by itself implements
+  `IGraphNodeDataVersion<TContext>` and says which contents it would read; without that, changed contents go unnoticed.
+  Materializing and backfilling go by the same rule. `HPD-Graph.Base` keeps results, artifacts and snapshots in HPD.Base.

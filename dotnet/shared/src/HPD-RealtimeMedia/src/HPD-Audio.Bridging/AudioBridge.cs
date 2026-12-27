@@ -84,6 +84,10 @@ public readonly record struct AudioBridgeStatistics(
 /// between the legs cannot grow the delay without bound.
 /// </para>
 /// <para>
+/// A leg must carry audio both ways when the bridge starts. A leg that later stops sending or receiving does not end the
+/// bridge: nothing is read from it, or what is written to it is dropped, until the direction returns.
+/// </para>
+/// <para>
 /// When either leg ends, or fails to connect, the bridge stops both directions, sets
 /// <see cref="EndedBy"/>, and with <see cref="AudioBridgeOptions.HangUpTogether"/> hangs up the
 /// other leg. <see cref="StopAsync"/> detaches the bridge and leaves both legs running. The bridge
@@ -216,13 +220,14 @@ public sealed class AudioBridge : IAsyncDisposable
     private static void ValidateLeg(Call call, string paramName)
     {
         // A live call whose Audio.Inbound is already completed delivers its frames to an Audio.InboundAudioSink instead.
-        if (!call.Audio.CanReceive ||
+        CallAudioState state = call.Audio.State;
+        if (!state.CanReceive ||
             (call.Audio.Inbound.State == AudioSourceState.Completed && call.State is not (CallState.Failed or CallState.Closed)))
         {
             throw new ArgumentException($"Call {call.Id} does not receive into Audio.Inbound; a bridged call must receive into Audio.Inbound (no Audio.InboundAudioSink).", paramName);
         }
 
-        if (!call.Audio.CanSend)
+        if (!state.CanSend)
         {
             throw new ArgumentException($"Call {call.Id} does not send audio; a bridged call must send.", paramName);
         }

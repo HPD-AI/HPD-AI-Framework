@@ -612,7 +612,14 @@ public sealed class BouncyCastleDtlsSrtpHandshake : ISecureHandshake
         /// <summary>Gets the last alert received as level * 256 + description, or -1.</summary>
         public int Last => Volatile.Read(ref last);
 
-        public void Received(short level, short description) => Volatile.Write(ref last, (level << 8) | (description & 0xFF));
+        /// <summary>Gets or sets the callback that learns of an alert at once, so the association ends without waiting out the reader's poll.</summary>
+        public Action<short>? OnAlert { get; set; }
+
+        public void Received(short level, short description)
+        {
+            Volatile.Write(ref last, (level << 8) | (description & 0xFF));
+            OnAlert?.Invoke(description);
+        }
     }
 
     /// <summary>
@@ -642,6 +649,19 @@ public sealed class BouncyCastleDtlsSrtpHandshake : ISecureHandshake
             this.cancellation = cancellation;
             this.alerts = alerts;
             MaximumPayloadSize = dtls.GetSendLimit();
+
+            // close_notify or a fatal alert ends the association when BouncyCastle reports it, not when the reader's poll returns.
+            alerts.OnAlert = description =>
+            {
+                if (description == AlertDescription.close_notify)
+                {
+                    Finish(SecureApplicationDataCloseKind.CloseNotify, "the peer sent close_notify");
+                }
+                else
+                {
+                    Finish(SecureApplicationDataCloseKind.Alert, "the peer sent the alert " + AlertDescription.GetText(description));
+                }
+            };
             reader = Task.Factory.StartNew(ReadRecords, CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
         }
 

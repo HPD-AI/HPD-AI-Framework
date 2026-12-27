@@ -93,7 +93,7 @@ public sealed class IceConnectivityAgentTests
 
         Task<IDatagramPath> controllingConnect = controlling.ConnectAsync().AsTask();
         Task<IDatagramPath> liteConnect = lite.ConnectAsync().AsTask();
-        IDatagramPath[] paths = await Task.WhenAll(controllingConnect, liteConnect).WaitAsync(TestTimeout);
+        IDatagramPath[] paths = await IcePeers.BothAsync(controllingConnect, liteConnect).WaitAsync(TestTimeout);
         await using (paths[0])
         await using (paths[1])
         {
@@ -124,7 +124,7 @@ public sealed class IceConnectivityAgentTests
         Assert.False(controllingConnect.IsCompleted);
         await controlling.AddRemoteCandidateAsync(controlledCandidate);
 
-        IDatagramPath[] paths = await Task.WhenAll(controllingConnect, controlledConnect).WaitAsync(TestTimeout);
+        IDatagramPath[] paths = await IcePeers.BothAsync(controllingConnect, controlledConnect).WaitAsync(TestTimeout);
         await using (paths[0])
         await using (paths[1])
         {
@@ -442,7 +442,7 @@ public sealed class IceConnectivityAgentTests
         }).AsTask();
         await controlled.SetRemoteCredentialsAsync(controlling.LocalCredentials);
         Task<IDatagramPath> reconnect = controlled.ConnectAsync().AsTask();
-        IDatagramPath[] paths = await Task.WhenAll(restart, reconnect).WaitAsync(TestTimeout);
+        IDatagramPath[] paths = await IcePeers.BothAsync(restart, reconnect).WaitAsync(TestTimeout);
         await using (paths[0])
         await using (paths[1])
         {
@@ -528,9 +528,7 @@ public sealed class IceConnectivityAgentTests
         IIceDatagramPathFactory controlling,
         IIceDatagramPathFactory controlled)
     {
-        Task<IDatagramPath> left = controlling.ConnectAsync().AsTask();
-        Task<IDatagramPath> right = controlled.ConnectAsync().AsTask();
-        IDatagramPath[] paths = await Task.WhenAll(left, right).WaitAsync(TestTimeout);
+        IDatagramPath[] paths = await IcePeers.ConnectBothAsync(controlling, controlled).WaitAsync(TestTimeout);
         return (paths[0], paths[1]);
     }
 

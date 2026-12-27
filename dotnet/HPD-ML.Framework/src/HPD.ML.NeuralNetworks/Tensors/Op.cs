@@ -1,0 +1,14 @@
+namespace HPD.ML.NeuralNetworks;
+
+/// <summary>
+/// The operations an engine must know, after the two that only stand for numbers from outside.
+/// <see cref="CpuEngine"/> defines what each one means.
+/// </summary>
+internal enum Op
+{
+    Input, Weight,
+    Fill, Constant, Add, Subtract, Multiply, Divide, Scale, Exp, Log, Sqrt, Sigmoid, Tanh, Relu, IsPositive,
+    Sum, Max, Broadcast, Reshape, Permute, Slice, Pad,
+    MatMul, Conv, ConvInput, ConvWeight, MaxPool, MaxPoolBack, Take, AddAt,
+    Select, While
+}

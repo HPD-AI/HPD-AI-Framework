@@ -37,6 +37,25 @@ public sealed class WebRtcSettings : RtpMediaSettings
 
     /// <summary>Gets or sets the STUN and TURN servers.</summary>
     public List<IceServerSettings> IceServers { get; set; } = [];
+
+    /// <summary>Gets or sets the video of the route's calls (<c>Video</c>); off without it.</summary>
+    public WebRtcVideoSettings? Video { get; set; }
+}
+
+/// <summary>The video of a WebRTC route's calls, a camera and a screen share both ways.</summary>
+public sealed class WebRtcVideoSettings
+{
+    /// <summary>Gets or sets whether calls send and receive video (VP8, bundled libvpx). Default false.</summary>
+    public string? Enabled { get; set; }
+
+    /// <summary>Gets or sets the most frames a second the camera and the screen are each encoded at. Default 30.</summary>
+    public string? MaxFrameRate { get; set; }
+
+    /// <summary>
+    /// Gets or sets the most the camera and the screen are encoded at together, in bit/s. By default, what each picture's
+    /// size asks.
+    /// </summary>
+    public string? MaxBitrate { get; set; }
 }
 
 /// <summary>A STUN or TURN server.</summary>
@@ -79,6 +98,11 @@ internal static class WebRtcSettingsMapper
             IceTcp = Enum<IceTcpPolicy>(settings.IceTcp, Key(path, "IceTcp")) ?? calls.IceTcp
         };
 
+        if (settings.Video is { } video)
+        {
+            calls = calls with { Video = Video(calls.Video, video, Key(path, "Video")) };
+        }
+
         if (settings.IceServers.Count > 0)
         {
             var servers = new IceServerOptions[settings.IceServers.Count];
@@ -99,6 +123,30 @@ internal static class WebRtcSettingsMapper
         }
 
         return options with { Calls = calls };
+    }
+
+    // Enabled turns video on or off; the other keys adjust whichever video the calls have.
+    private static HPD.Calls.Rtp.RtpVideoOptions? Video(HPD.Calls.Rtp.RtpVideoOptions? current, WebRtcVideoSettings settings, string path)
+    {
+        bool enabled = Bool(settings.Enabled, Key(path, "Enabled")) ?? current is not null;
+        int? frameRate = Int(settings.MaxFrameRate, Key(path, "MaxFrameRate"), 1, 120);
+        int? bitrate = Int(settings.MaxBitrate, Key(path, "MaxBitrate"), 30_000, int.MaxValue);
+        if (!enabled)
+        {
+            return null;
+        }
+
+        HPD.Calls.Rtp.RtpVideoOptions video = current ?? RealtimeMediaDefaults.Video;
+        if (frameRate is { } rate)
+        {
+            video = video with
+            {
+                Send = video.Send with { MaxFrameRate = rate },
+                ScreenSend = video.ScreenSend with { MaxFrameRate = rate }
+            };
+        }
+
+        return bitrate is { } most ? video with { MaxBitrate = most } : video;
     }
 
     private static HPD.Calls.Rtp.RtpAudioCodec Codec(string name, string key) =>

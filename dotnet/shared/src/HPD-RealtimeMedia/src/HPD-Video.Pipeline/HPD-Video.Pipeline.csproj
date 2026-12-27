@@ -1,0 +1,31 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <RootNamespace>HPD.Video.Pipeline</RootNamespace>
+    <AssemblyName>HPD.Video.Pipeline</AssemblyName>
+    <IsPackable>true</IsPackable>
+    <PackageId>HPD-Video.Pipeline</PackageId>
+    <Description>The video pipeline of HPD realtime media: sending and receiving the video of a negotiated section over RTP, encoding what the bitrate carries, decoding only frames whose references were decoded, and repairing a lost picture with keyframes.</Description>
+    <PackageTags>hpd;video;rtp;vp8;h264;realtime-media</PackageTags>
+    <IsAotCompatible>true</IsAotCompatible>
+    <EnableTrimAnalyzer>true</EnableTrimAnalyzer>
+    <EnableSingleFileAnalyzer>true</EnableSingleFileAnalyzer>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="HPD.Media.Congestion.Simulation" />
+    <InternalsVisibleTo Include="HPD.Video.Pipeline.Tests" />
+    <InternalsVisibleTo Include="HPD.Video.RoundTrip.Tests" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\HPD-Video.Codecs\HPD-Video.Codecs.csproj" />
+    <ProjectReference Include="..\HPD-Video.Primitives\HPD-Video.Primitives.csproj" />
+    <ProjectReference Include="..\HPD-Media.Rtp\HPD-Media.Rtp.csproj" />
+    <ProjectReference Include="..\HPD-Media.Rtp.Video\HPD-Media.Rtp.Video.csproj" />
+    <ProjectReference Include="..\HPD-Media.Rtp.Video.Sdp\HPD-Media.Rtp.Video.Sdp.csproj" />
+    <ProjectReference Include="..\HPD-Media.RtpTransport\HPD-Media.RtpTransport.csproj" />
+    <ProjectReference Include="..\HPD-Buffers\HPD-Buffers.csproj" />
+  </ItemGroup>
+
+</Project>

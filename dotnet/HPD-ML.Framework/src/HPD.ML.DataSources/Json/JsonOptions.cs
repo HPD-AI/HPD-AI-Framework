@@ -22,8 +22,18 @@ public sealed record JsonOptions
     /// </summary>
     public IReadOnlyDictionary<string, Type>? TypeHints { get; init; }
 
-    /// <summary>Maximum rows to scan for schema inference. Default: 100.</summary>
-    public int InferenceScanRows { get; init; } = 100;
+    /// <summary>
+    /// Number of records to scan for schema inference. Default: 0, which scans every record.
+    /// With a limit, a property that first appears later is not a column, and a later value that does not
+    /// fit the type inferred fails when it is read.
+    /// </summary>
+    public int InferenceScanRows { get; init; }
+
+    /// <summary>
+    /// How to read a property that is null or absent in a record. A value of the wrong type is an error, not missing.
+    /// Default: NaN for numbers, so that a gap is not mistaken for a real 0, and steps such as ReplaceMissing find it.
+    /// </summary>
+    public MissingValuePolicy MissingValuePolicy { get; init; } = MissingValuePolicy.NaN;
 
     /// <summary>Maximum depth to flatten nested objects. Default: 1 (top-level only).</summary>
     public int MaxFlattenDepth { get; init; } = 1;

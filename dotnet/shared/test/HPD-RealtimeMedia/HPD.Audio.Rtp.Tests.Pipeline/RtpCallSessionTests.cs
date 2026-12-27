@@ -52,8 +52,10 @@ public sealed class RtpCallSessionTests
         IAudioSink outbound = call.Audio.Outbound!;
 
         // First session: PCMU at the endpoint's own rate.
+        MediaSession retired;
         await using (SessionPair first = await SessionPair.StartAsync(RtpAudioCodec.Pcmu(), call.SessionSink))
         {
+            retired = first.Call;
             call.Attach(first.Call);
             call.Open();
             Assert.Same(first.Call.Pipeline, call.Pipeline);
@@ -72,9 +74,10 @@ public sealed class RtpCallSessionTests
         await AssertOutboundToneAsync(outbound, second.Peer, peerRate: 16000);
         await AssertInboundToneAsync(second.Peer.OutboundAudio!, peerRate: 16000, inbound);
 
-        // The peer keeps sending, so the counters only grow: the call's, read after the session's, is at least the session's
-        // and at most a few packets (20 ms each) ahead of it.
-        long sessionReceived = second.Call.ReceivedRtpPackets;
+        // The call's counters add up both sessions. The second peer keeps sending, so they only grow: the call's, read after the
+        // sessions', is at least theirs and at most a few packets (20 ms each) ahead.
+        Assert.True(retired.ReceivedRtpPackets > 0);
+        long sessionReceived = retired.ReceivedRtpPackets + second.Call.ReceivedRtpPackets;
         AudioStatistics audio = call.Audio.Statistics;
         Assert.InRange(audio.ReceivedPackets, sessionReceived, sessionReceived + 3);
         Assert.True(second.Call.DroppedRtpPackets >= audio.DroppedPackets);
@@ -115,8 +118,23 @@ public sealed class RtpCallSessionTests
         Assert.Same(pair.Call.Pipeline, call.Detach());
         Assert.Null(call.Pipeline);
         Assert.Null(call.Detach());
+
+        // The transport is the call's with or without audio: its figures stay until it is taken away.
+        Assert.NotNull(call.Statistics.TargetBitrate);
+        call.ReleaseTransport();
         Assert.Equal(default, call.Statistics);
-        long received = pair.Peer.ReceivedRtpPackets;
+
+        // The 25 frames written above each left as one packet before the write returned, but the peer may still be
+        // reading the last of them: the tone check needs only 20. Count from a settled peer.
+        const long received = 25;
+        using (var arrival = new CancellationTokenSource(Timeout))
+        {
+            while (pair.Peer.ReceivedRtpPackets < received)
+            {
+                await Task.Delay(5, arrival.Token);
+            }
+        }
+
         for (int i = 0; i < 10; i++)
         {
             Assert.True(call.Audio.Outbound!.TryWrite(Frame(Pcm8k, Tone(8000, 1000, 160, i * 160))));
@@ -323,6 +341,19 @@ public sealed class RtpCallSessionTests
     }
 
     [Fact]
+    public async Task SessionAlerts_TheCircuitBreakerStoppingTheTransportFailsTheCallAsMediaCongested()
+    {
+        // RFC 8083 section 4.5 and design section 4.5: the breaker's stop is final for the transport, so the call ends with MediaCongested.
+        await using var call = new TestRtpCall(Pcm8k);
+
+        call.RaiseAlert(RtpTransportAlert.CircuitBreaker);
+
+        Assert.Equal(CallFailure.MediaCongested, call.Failure);
+        Assert.Equal(CallState.Failed, call.State);
+        Assert.Equal("media_congested", CallMetrics.FailureName(CallFailure.MediaCongested));
+    }
+
+    [Fact]
     public async Task Direction_IsWhatTheCallKindPassed()
     {
         await using var call = new TestRtpCall(Pcm8k);
@@ -502,9 +533,15 @@ public sealed class RtpCallSessionTests
 
         public IAudioFrameViewSink? SessionSink => PipelineInboundAudioSink;
 
-        public void Attach(MediaSession session) => SetPipeline(session.Pipeline, session.Transport);
+        public void Attach(MediaSession session)
+        {
+            SetTransport(session.Transport);
+            SetPipeline(session.Pipeline);
+        }
 
         public AudioPipeline? Detach() => DetachPipeline();
+
+        public void ReleaseTransport() => SetTransport(null);
 
         public void Open() => OpenOutbound();
 

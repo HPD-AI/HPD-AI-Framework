@@ -1,0 +1,22 @@
+<Project>
+  <Import Project="$([MSBuild]::GetPathOfFileAbove('Directory.Build.props', '$(MSBuildThisFileDirectory)../'))" />
+
+  <!--
+    These projects assert that a loop allocates exactly nothing. A background collection, which any test beside it can cause, makes
+    GC.GetAllocatedBytesForCurrentThread count the unused rest of the thread's 8 KB allocation block as allocated. Collections that are
+    not in the background do not. HPD.Calls.Carriers.Tests is not here: it measures pacing to the millisecond.
+  -->
+  <PropertyGroup>
+    <ExactAllocationTests>
+      HPD.Audio.Codecs.Tests.Allocation;HPD.Audio.Primitives.Tests;HPD.Audio.Resampling.Tests;HPD.Buffers.Tests.Ownership;
+      HPD.Calls.Carriers.Twilio.Tests;HPD.Calls.Tests;HPD.Media.Diagnostics.Tests.Telemetry;HPD.Media.Rtcp.Feedback.Tests.Vectors;
+      HPD.Media.Rtcp.Twcc.Tests.Vectors;HPD.Media.Rtp.Audio.Tests.Vectors;HPD.Media.Rtp.Repair.Tests.Vectors;
+      HPD.Media.Rtp.Tests.Vectors;HPD.Media.Rtp.Video.Tests.Vectors;HPD.Media.RtpTransport.Tests;HPD.Media.Sip.Tests;
+      HPD.Media.Srtp.Tests.Vectors;HPD.Media.Stun.Tests.Vectors;HPD.Media.WebRTC.Tests.AotSmoke;HPD.Video.Codecs.OpenH264.Tests;
+      HPD.Video.Codecs.Tests;HPD.Video.Codecs.Vpx.Tests;HPD.Video.Pipeline.Tests;HPD.Video.Primitives.Tests
+    </ExactAllocationTests>
+  </PropertyGroup>
+  <PropertyGroup Condition="$([System.Text.RegularExpressions.Regex]::IsMatch('$(ExactAllocationTests)', '(^|[;\s])$([System.Text.RegularExpressions.Regex]::Escape($(MSBuildProjectName)))($|[;\s])'))">
+    <ConcurrentGarbageCollection>false</ConcurrentGarbageCollection>
+  </PropertyGroup>
+</Project>

@@ -9,18 +9,20 @@ public sealed class PacerTests
 {
     private const long Frequency = TimeSpan.TicksPerSecond;
 
-    private static RtpPacer Create(long rateBitsPerSecond = 800_000, int burstMilliseconds = 40, int queueBytes = 1_000_000) =>
+    private static RtpPacer Create(long rateBitsPerSecond = 800_000, int burstMilliseconds = 40, int queueBytes = 1_000_000, int maxQueueSeconds = 3600) =>
         new(
             new RtpPacerOptions
             {
-                InitialRate = rateBitsPerSecond,
                 MaxBurst = TimeSpan.FromMilliseconds(burstMilliseconds),
+                MaxQueueTime = TimeSpan.FromSeconds(maxQueueSeconds),
                 AudioQueueBytes = queueBytes,
                 RetransmissionQueueBytes = queueBytes,
                 VideoQueueBytes = queueBytes,
                 PaddingQueueBytes = queueBytes
             },
-            Frequency);
+            Frequency,
+            rateBitsPerSecond,
+            probePacketLimit: 1200);
 
     private static PacerItem Item(RtpPacketPriority priority, int length = 1000, uint ssrc = 1) => new()
     {
@@ -31,7 +33,7 @@ public sealed class PacerTests
     };
 
     private static void Enqueue(RtpPacer pacer, RtpPacketPriority priority, int length = 1000, uint ssrc = 1) =>
-        pacer.Enqueue(Item(priority, length, ssrc), out _, out _);
+        pacer.Enqueue(Item(priority, length, ssrc), 0, out _, out _);
 
     [Fact]
     public void ReleaseOrder_IsAudioThenRetransmissionThenVideoThenPadding()
@@ -70,9 +72,10 @@ public sealed class PacerTests
     }
 
     [Fact]
-    public void Audio_IsNeverBudgetLimited_AndLeavesTheBudgetUntouched()
+    public void Audio_IsNeverBudgetLimited_ButItsBytesAreCounted()
     {
-        RtpPacer pacer = Create(rateBitsPerSecond: 80_000, burstMilliseconds: 10);   // 10 kB/s, 100 B burst
+        // Design section 5.2: audio is released at once and counted, so the budget and the estimate agree. 10 kB/s, 100 B burst.
+        RtpPacer pacer = Create(rateBitsPerSecond: 80_000, burstMilliseconds: 10);
         for (int i = 0; i < 100; i++)
         {
             Enqueue(pacer, RtpPacketPriority.Audio, 1000);
@@ -85,8 +88,13 @@ public sealed class PacerTests
         }
 
         Assert.Equal(100, released);
+
+        // The 100 kB the audio took is a debt, capped at 500 ms of the rate (5,000 bytes), which the other classes pay out first.
         Enqueue(pacer, RtpPacketPriority.Retransmission, 50);
-        Assert.Equal(PacerOutcome.Released, pacer.TryDequeue(0, out _, out _));
+        Assert.Equal(PacerOutcome.Wait, pacer.TryDequeue(0, out _, out long wait));
+        double seconds = wait / (double)Frequency;
+        Assert.InRange(seconds, 0.5, 0.51);
+        Assert.Equal(PacerOutcome.Released, pacer.TryDequeue(wait, out _, out _));
     }
 
     [Fact]
@@ -215,7 +223,7 @@ public sealed class PacerTests
         RtpPacer pacer = Create(queueBytes: 4000);
         for (uint i = 1; i <= 6; i++)
         {
-            int dropped = pacer.Enqueue(Item(RtpPacketPriority.Retransmission, 1000, i), out long droppedBytes, out bool accepted);
+            int dropped = pacer.Enqueue(Item(RtpPacketPriority.Retransmission, 1000, i), 0, out long droppedBytes, out bool accepted);
             Assert.True(accepted);
             Assert.Equal(i <= 4 ? 0 : 1, dropped);
             Assert.Equal(i <= 4 ? 0 : 1000, droppedBytes);
@@ -233,7 +241,7 @@ public sealed class PacerTests
     {
         RtpPacer pacer = Create(queueBytes: 4096);
 
-        int dropped = pacer.Enqueue(Item(RtpPacketPriority.Audio, 5000), out long droppedBytes, out bool accepted);
+        int dropped = pacer.Enqueue(Item(RtpPacketPriority.Audio, 5000), 0, out long droppedBytes, out bool accepted);
 
         Assert.Equal(1, dropped);
         Assert.False(accepted);
@@ -259,10 +267,10 @@ public sealed class PacerTests
     [Fact]
     public void Options_AreValidated()
     {
-        Assert.Throws<ArgumentOutOfRangeException>(() => new RtpTransportOptions { Path = new FakePath(), Pacer = new RtpPacerOptions { InitialRate = 100 } }.Validate());
+        Assert.Throws<ArgumentOutOfRangeException>(() => new RtpTransportOptions { Path = new FakePath(), Pacer = new RtpPacerOptions { MaxQueueTime = TimeSpan.Zero } }.Validate());
         Assert.Throws<ArgumentOutOfRangeException>(() => new RtpTransportOptions { Path = new FakePath(), Pacer = new RtpPacerOptions { MaxBurst = TimeSpan.Zero } }.Validate());
         Assert.Throws<ArgumentOutOfRangeException>(() => new RtpTransportOptions { Path = new FakePath(), Pacer = new RtpPacerOptions { AudioQueueBytes = 10 } }.Validate());
-        Assert.Equal(2_000_000, new RtpPacerOptions().InitialRate);
+        Assert.Equal(TimeSpan.FromSeconds(2), new RtpPacerOptions().MaxQueueTime);
         Assert.Equal(TimeSpan.FromMilliseconds(40), new RtpPacerOptions().MaxBurst);
     }
 
@@ -272,7 +280,7 @@ public sealed class PacerTests
         var path = new FakePath();
         await using TransportKit kit = TransportKit.Create(
             path: path,
-            configure: o => o with { Pacer = new RtpPacerOptions { InitialRate = 800_000, MaxBurst = TimeSpan.FromMilliseconds(40) } });
+            configure: o => o with { Pacer = new RtpPacerOptions { MaxBurst = TimeSpan.FromMilliseconds(40) }, Congestion = new RtpCongestionOptions { FixedRate = 800_000 } });
 
         // 20 padding packets of 972 bytes each (header and payload): the 4,000-byte bucket is positive for four packets and the
         // fifth leaves it in debt, so five go out at once and the rest wait for the budget.
@@ -301,5 +309,85 @@ public sealed class PacerTests
         int padding = path.SentCount - 1;
         Assert.InRange(padding, 14, 15);
         Assert.Equal(20 - padding, kit.Transport.Pacer.QueuedPackets(RtpPacketPriority.Padding));
+    }
+
+    // Frames and skips (design V-S4 section 3.2) -----------------------------------------------------------------
+
+    private static PacerItem Video(uint timestamp, bool marker, int length = 1000, bool retransmission = false)
+    {
+        byte[] buffer = ArrayPool<byte>.Shared.Rent(length);
+        buffer[1] = (byte)(96 | (marker ? 0x80 : 0));
+        System.Buffers.Binary.BinaryPrimitives.WriteUInt32BigEndian(buffer.AsSpan(4, 4), timestamp);
+        return new PacerItem
+        {
+            Buffer = buffer,
+            Length = length,
+            Ssrc = 7,
+            Kind = RtpMediaKind.Video,
+            Priority = retransmission ? RtpPacketPriority.Retransmission : RtpPacketPriority.Video,
+            Retransmission = retransmission
+        };
+    }
+
+    private static void Put(RtpPacer pacer, PacerItem item) => pacer.Enqueue(item, 0, out _, out _);
+
+    private static PacerItem Take(RtpPacer pacer)
+    {
+        Assert.Equal(PacerOutcome.Released, pacer.TryDequeue(0, out PacerItem item, out _));
+        return item;
+    }
+
+    [Theory]
+    [InlineData("refused, nothing queued")]
+    [InlineData("refused, after what is queued")]
+    [InlineData("dropped as the oldest, then the next frame")]
+    public void AFrameCutShortAtItsMarker_IsOverOnceWhatWasQueuedBeforeItHasLeft(string how)
+    {
+        RtpPacer pacer = Create(rateBitsPerSecond: 80_000_000, queueBytes: 2500);
+        Put(pacer, Video(1, marker: false));
+        Take(pacer);
+        Assert.True(pacer.IsMidFrame(7));
+
+        if (how == "refused, nothing queued")
+        {
+            Put(pacer, Video(1, marker: true, length: 3000));
+        }
+        else if (how == "refused, after what is queued")
+        {
+            Put(pacer, Video(1, marker: false));
+            Put(pacer, Video(1, marker: true, length: 3000));
+            Put(pacer, Video(2, marker: false));
+            Assert.True(pacer.IsMidFrame(7));                      // the frame's middle is still queued
+            Take(pacer);
+        }
+        else
+        {
+            Put(pacer, Video(1, marker: true));
+            Put(pacer, Video(2, marker: false));
+            Put(pacer, Video(2, marker: false));                   // drops the marker of frame 1
+        }
+
+        Assert.False(pacer.IsMidFrame(7));
+        if (how != "refused, nothing queued")
+        {
+            Take(pacer);
+            Assert.True(pacer.IsMidFrame(7));                      // the next frame is a frame again
+        }
+    }
+
+    [Fact]
+    public void ADroppedResend_LeavesNothingForTheNextOneToSkip()
+    {
+        RtpPacer pacer = Create(rateBitsPerSecond: 80_000_000, queueBytes: 2500);
+        for (uint i = 1; i <= 4; i++)
+        {
+            Put(pacer, Video(i, marker: true, retransmission: true));
+        }
+
+        Put(pacer, Video(5, marker: true, length: 3000, retransmission: true));
+
+        Assert.True(pacer.Dropped(RtpPacketPriority.Retransmission) >= 3);
+        Assert.Equal(0, Take(pacer).Skip);
+        Assert.Equal(0, Take(pacer).Skip);
     }
 }

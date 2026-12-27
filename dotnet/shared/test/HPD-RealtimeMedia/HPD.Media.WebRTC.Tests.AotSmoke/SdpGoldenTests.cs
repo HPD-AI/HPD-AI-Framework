@@ -15,9 +15,17 @@ namespace HPD.Media.WebRTC.Tests.AotSmoke;
 /// peer connection's media (V-S1) and differs from it only by the offer's session-level <c>a=extmap-allow-mixed</c> (RFC 8285
 /// section 6); the answer carries it only when the offer did. Only the values that change on every run (origin, ICE
 /// credentials, fingerprints, SSRCs, candidates) are replaced by tokens.
+/// V-S2 (design section 11 item 1) adds one line to each description our code writes: the draft-01 transport-wide sequence number
+/// <c>a=extmap:3</c>; an answer to an offer that carries <c>abs-send-time</c> answers it too.
 /// </summary>
 public sealed class SdpGoldenTests
 {
+    /// <summary>
+    /// A Chrome-shaped offer, written from the shape libwebrtc's own Chrome-like offer takes (an audio section of Opus 111 with
+    /// <c>transport-cc</c> as its only feedback, RED over Opus, the audio level, absolute send time, draft-01 transport-wide
+    /// sequence number and mid extensions with Chrome's numbers 1 to 4, and the attribute order Chrome writes). Chrome offers no
+    /// <c>nack</c> and no <c>ccm fir</c> for Opus. The second section is HPD's own G.711 receive section.
+    /// </summary>
     private const string ChromeOffer = """
 v=0
 o=- 4611733057959812032 2 IN IP4 127.0.0.1
@@ -31,13 +39,16 @@ a=setup:actpass
 m=audio 9 UDP/TLS/RTP/SAVPF 111 63 9 0 8 13 110 126
 c=IN IP4 0.0.0.0
 a=mid:0
+a=extmap:1 urn:ietf:params:rtp-hdrext:ssrc-audio-level
+a=extmap:2 http://www.webrtc.org/experiments/rtp-hdrext/abs-send-time
+a=extmap:3 http://www.ietf.org/id/draft-holmer-rmcat-transport-wide-cc-extensions-01
+a=extmap:4 urn:ietf:params:rtp-hdrext:sdes:mid
 a=sendrecv
+a=msid:- chromeTrack
 a=rtcp-mux
 a=rtcp-rsize
 a=rtpmap:111 opus/48000/2
 a=rtcp-fb:111 transport-cc
-a=rtcp-fb:111 nack
-a=rtcp-fb:111 ccm fir
 a=fmtp:111 minptime=10;useinbandfec=1
 a=rtpmap:63 red/48000/2
 a=fmtp:63 111/111
@@ -47,23 +58,20 @@ a=rtpmap:8 PCMA/8000
 a=rtpmap:13 CN/8000
 a=rtpmap:110 telephone-event/48000
 a=rtpmap:126 telephone-event/8000
+a=ssrc:3735928559 cname:chrome
+m=audio 9 UDP/TLS/RTP/SAVPF 0 8 101
+c=IN IP4 0.0.0.0
+a=mid:1
 a=extmap:1 urn:ietf:params:rtp-hdrext:ssrc-audio-level
 a=extmap:2 http://www.webrtc.org/experiments/rtp-hdrext/abs-send-time
 a=extmap:3 http://www.ietf.org/id/draft-holmer-rmcat-transport-wide-cc-extensions-01
 a=extmap:4 urn:ietf:params:rtp-hdrext:sdes:mid
-a=ssrc:3735928559 cname:chrome
-a=msid:- chromeTrack
-m=audio 9 UDP/TLS/RTP/SAVPF 0 8 101
-c=IN IP4 0.0.0.0
-a=mid:1
 a=sendonly
 a=rtcp-mux
 a=rtpmap:0 PCMU/8000
 a=rtpmap:8 PCMA/8000
 a=rtpmap:101 telephone-event/8000
 a=fmtp:101 0-16
-a=extmap:4 urn:ietf:params:rtp-hdrext:sdes:mid
-a=extmap:1 urn:ietf:params:rtp-hdrext:ssrc-audio-level
 a=ssrc:3735928560 cname:chrome
 
 """;
@@ -213,6 +221,7 @@ a=rtcp-fb:0 nack
 a=rtcp-fb:8 nack
 a=extmap:1 urn:ietf:params:rtp-hdrext:ssrc-audio-level
 a=extmap:4 urn:ietf:params:rtp-hdrext:sdes:mid
+a=extmap:3 http://www.ietf.org/id/draft-holmer-rmcat-transport-wide-cc-extensions-01
 a=setup:actpass
 a=rtcp-mux
 a=rtcp-rsize
@@ -238,6 +247,7 @@ a=rtcp-fb:0 nack
 a=rtcp-fb:8 nack
 a=extmap:1 urn:ietf:params:rtp-hdrext:ssrc-audio-level
 a=extmap:4 urn:ietf:params:rtp-hdrext:sdes:mid
+a=extmap:3 http://www.ietf.org/id/draft-holmer-rmcat-transport-wide-cc-extensions-01
 a=setup:actpass
 a=rtcp-mux
 a=rtcp-rsize
@@ -267,9 +277,10 @@ a=fmtp:111 minptime=10;useinbandfec=1
 a=fmtp:110 0-15
 a=fmtp:126 0-15
 a=rtcp-fb:111 transport-cc
-a=rtcp-fb:111 nack
 a=extmap:1 urn:ietf:params:rtp-hdrext:ssrc-audio-level
 a=extmap:4 urn:ietf:params:rtp-hdrext:sdes:mid
+a=extmap:3 http://www.ietf.org/id/draft-holmer-rmcat-transport-wide-cc-extensions-01
+a=extmap:2 http://www.webrtc.org/experiments/rtp-hdrext/abs-send-time
 a=setup:active
 a=rtcp-mux
 a=rtcp-rsize
@@ -284,6 +295,8 @@ a=rtpmap:101 telephone-event/8000
 a=fmtp:101 0-15
 a=extmap:1 urn:ietf:params:rtp-hdrext:ssrc-audio-level
 a=extmap:4 urn:ietf:params:rtp-hdrext:sdes:mid
+a=extmap:3 http://www.ietf.org/id/draft-holmer-rmcat-transport-wide-cc-extensions-01
+a=extmap:2 http://www.webrtc.org/experiments/rtp-hdrext/abs-send-time
 a=setup:active
 a=rtcp-mux
 a=rtcp-rsize

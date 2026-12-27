@@ -21,6 +21,14 @@ public sealed class InMemoryDataHandle : IDataHandle
         _rowCount = columns.Values.FirstOrDefault()?.LongLength ?? 0;
     }
 
+    /// <summary>The row count is given, because there may be rows without any column.</summary>
+    internal InMemoryDataHandle(Schema schema, Dictionary<string, Array> columns, long rowCount)
+    {
+        Schema = schema;
+        _columns = columns;
+        _rowCount = rowCount;
+    }
+
     public ISchema Schema { get; }
     public long? RowCount => _rowCount;
     public OrderingPolicy Ordering => OrderingPolicy.StrictlyOrdered;
@@ -34,6 +42,23 @@ public sealed class InMemoryDataHandle : IDataHandle
         => new ArrayRowCursor(Schema, _columns, columnsNeeded.ToArray(), _rowCount);
 
     public IDataHandle Materialize() => this;
+
+    internal Array Column(string name) => _columns.TryGetValue(name, out var column) ? column : throw RowValue.MissingColumn(name);
+    internal Row Row(long index) => new(Schema, _columns, index);
+
+    /// <summary>A copy of some rows.</summary>
+    internal InMemoryDataHandle Part(IReadOnlyList<string> names, long from, int count)
+        => new((Schema)Schema, names.ToDictionary(name => name, name =>
+        {
+            var all = Column(name);
+            var part = Array.CreateInstance(all.GetType().GetElementType()!, count);
+            Array.Copy(all, from, part, 0, count);
+            return part;
+        }), count);
+
+    /// <summary>Only these columns, with the same arrays.</summary>
+    internal InMemoryDataHandle Share(IReadOnlyList<string> names)
+        => new((Schema)Schema, names.ToDictionary(name => name, Column), _rowCount);
 
     public async IAsyncEnumerable<IRow> StreamRows(
         [EnumeratorCancellation] CancellationToken ct = default)
@@ -49,8 +74,10 @@ public sealed class InMemoryDataHandle : IDataHandle
         string columnName, int startRow, int rowCount,
         out ReadOnlyTensorSpan<T> batch) where T : unmanaged, INumber<T>
     {
-        if (_columns.TryGetValue(columnName, out var array) && array is T[] typed)
+        if (_columns.TryGetValue(columnName, out var array) && array.GetType() == typeof(T[]))
         {
+            // An exact type check: the runtime also lets int[] pass for uint[].
+            var typed = (T[])array;
             var slice = typed.AsSpan(startRow, Math.Min(rowCount, typed.Length - startRow));
             batch = new ReadOnlyTensorSpan<T>(slice, [slice.Length]);
             return true;
@@ -94,7 +121,7 @@ public sealed class InMemoryDataHandle : IDataHandle
         foreach (var col in schema.Columns)
         {
             var list = columns[col.Name];
-            var array = Array.CreateInstance(col.Type.ClrType, list.Count);
+            var array = Array.CreateInstance(Materializer.ValueType(col.Type), list.Count);
             for (int i = 0; i < list.Count; i++)
                 array.SetValue(list[i], i);
             arrays[col.Name] = array;

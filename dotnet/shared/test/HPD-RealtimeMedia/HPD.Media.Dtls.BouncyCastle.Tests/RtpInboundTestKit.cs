@@ -269,13 +269,35 @@ internal static class InboundKit
     }
 
     /// <summary>Sends one packet per call on a real-time 20 ms clock.</summary>
+    /// <summary>
+    /// Releases one frame every 20 ms of the clock, as a sender's sound device does: a frame that is due already is released at once, so
+    /// a stall is caught up. (A periodic timer coalesces the ticks it misses, so a sender on one falls behind its own RTP timestamps for
+    /// good; after enough late timers the jitter buffer rightly takes its timestamps to have jumped and resynchronizes.)
+    /// </summary>
     public sealed class Pacer : IDisposable
     {
-        private readonly PeriodicTimer timer = new(TimeSpan.FromMilliseconds(20));
+        private long started;
+        private long frames;
 
-        public ValueTask<bool> NextAsync() => timer.WaitForNextTickAsync();
+        public async ValueTask<bool> NextAsync()
+        {
+            if (frames == 0)
+            {
+                started = Stopwatch.GetTimestamp();
+            }
 
-        public void Dispose() => timer.Dispose();
+            TimeSpan wait = TimeSpan.FromMilliseconds(20 * ++frames) - Stopwatch.GetElapsedTime(started);
+            if (wait > TimeSpan.Zero)
+            {
+                await Task.Delay(wait);
+            }
+
+            return true;
+        }
+
+        public void Dispose()
+        {
+        }
     }
 
     /// <summary>

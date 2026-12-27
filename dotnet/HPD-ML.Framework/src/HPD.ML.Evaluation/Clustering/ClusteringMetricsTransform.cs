@@ -6,6 +6,12 @@ using HPD.ML.Core;
 /// <summary>
 /// Computes clustering metrics: NMI, Average Distance, Davies-Bouldin Index.
 /// Expects columns with true labels, predicted labels, features, and score (distance array).
+/// <para>
+/// Rows of no cluster (noise, as DBSCAN finds) are not a cluster in the Davies-Bouldin index: it leaves them out. In
+/// the mutual information they are a group like any other, so hiding rows in it does not make a result look better.
+/// A model without a score, as DBSCAN, has no average distance, and that is NaN. So is its Davies-Bouldin index if there
+/// are no features, or fewer than two clusters.
+/// </para>
 /// </summary>
 public sealed class ClusteringMetricsTransform : ITransform
 {
@@ -13,17 +19,28 @@ public sealed class ClusteringMetricsTransform : ITransform
     private readonly string _predictedLabelColumn;
     private readonly string _scoreColumn;
     private readonly string _featuresColumn;
+    private readonly int? _noiseLabel;
 
+    /// <param name="labelColumn">True label.</param>
+    /// <param name="predictedLabelColumn">The cluster of each row.</param>
+    /// <param name="scoreColumn">The distances to the clusters. It may be missing.</param>
+    /// <param name="featuresColumn">The features that were clustered. It may be missing.</param>
+    /// <param name="noiseLabel">
+    /// The number of the rows that are in no cluster. If null, the model has told it, as DBSCAN does (0), or there are
+    /// none. Set it if the clusters come from a file.
+    /// </param>
     public ClusteringMetricsTransform(
         string labelColumn = "Label",
         string predictedLabelColumn = "PredictedLabel",
         string scoreColumn = "Score",
-        string featuresColumn = "Features")
+        string featuresColumn = "Features",
+        int? noiseLabel = null)
     {
         _labelColumn = labelColumn;
         _predictedLabelColumn = predictedLabelColumn;
         _scoreColumn = scoreColumn;
         _featuresColumn = featuresColumn;
+        _noiseLabel = noiseLabel;
     }
 
     public TransformProperties Properties => new() { PreservesRowCount = false };
@@ -54,8 +71,8 @@ public sealed class ClusteringMetricsTransform : ITransform
         using var cursor = input.GetCursor(columnsNeeded);
         while (cursor.MoveNext())
         {
-            trueLabels.Add(MetricHelpers.ToInt(cursor.Current, _labelColumn));
-            predicted.Add(MetricHelpers.ToInt(cursor.Current, _predictedLabelColumn));
+            trueLabels.Add(cursor.Current.GetValue<int>(_labelColumn));
+            predicted.Add(cursor.Current.GetValue<int>(_predictedLabelColumn));
 
             if (hasScore && cursor.Current.TryGetValue<float[]>(_scoreColumn, out var scoreArr))
             {
@@ -70,8 +87,19 @@ public sealed class ClusteringMetricsTransform : ITransform
         }
 
         double nmi = ComputeNmi(trueLabels, predicted);
-        double avgDist = minDistances.Count > 0 ? minDistances.Average() : 0;
+        double avgDist = minDistances.Count > 0 ? minDistances.Average() : hasScore ? 0 : double.NaN;
+
+        int? noise = _noiseLabel ?? (input.Schema.FindByName(_predictedLabelColumn)!.Annotations
+            .TryGetValue<int>(ColumnRoles.NoiseLabel, out int told) ? told : null);
+        if (noise is not null && features.Count == predicted.Count)
+        {
+            features = [.. features.Where((_, i) => predicted[i] != noise)];
+            predicted.RemoveAll(cluster => cluster == noise);
+        }
         double dbi = ComputeDbi(predicted, features);
+        // Zero would be the best possible result.
+        if ((!hasScore || noise is not null) && (features.Count != predicted.Count || predicted.Distinct().Take(2).Count() < 2))
+            dbi = double.NaN;
 
         return InMemoryDataHandle.FromColumns(
             ("NormalizedMutualInformation", new[] { nmi }),
@@ -132,7 +160,9 @@ public sealed class ClusteringMetricsTransform : ITransform
         if (features.Count == 0 || features.Count != predicted.Count)
             return 0;
 
-        var clusters = predicted.Distinct().Order().ToList();
+        // There may be thousands of clusters, so the rows are not gone through for each.
+        var membersOf = predicted.Zip(features).GroupBy(row => row.First, row => row.Second).ToDictionary(g => g.Key, g => g.ToList());
+        var clusters = membersOf.Keys.Order().ToList();
         if (clusters.Count < 2) return 0;
 
         int dim = features[0].Length;
@@ -143,10 +173,7 @@ public sealed class ClusteringMetricsTransform : ITransform
 
         foreach (var c in clusters)
         {
-            var members = new List<float[]>();
-            for (int i = 0; i < predicted.Count; i++)
-                if (predicted[i] == c) members.Add(features[i]);
-
+            var members = membersOf[c];
             var centroid = new float[dim];
             foreach (var m in members)
                 for (int d = 0; d < dim; d++)

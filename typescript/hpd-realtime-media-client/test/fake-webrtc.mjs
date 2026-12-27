@@ -1,15 +1,89 @@
-// Hand-written test support: a scripted RTCPeerConnection and signaling server for Node.
+// Hand-written test support: a scripted RTCPeerConnection, devices, elements and signaling server for Node. The
+// transceivers behave as Chromium 158 was measured to: a rejected section reads `stopped` and refuses changes, and a
+// received track is muted until media arrives.
 
-export class FakeTrack {
-  kind = 'audio';
-  stopped = false;
-  stop() { this.stopped = true; }
+export class FakeTrack extends EventTarget {
+  static next = 0;
+
+  constructor(kind = 'audio', { deviceId = '', muted = false } = {}) {
+    super();
+    this.id = `track${++FakeTrack.next}`;
+    this.kind = kind;
+    this.deviceId = deviceId;
+    this.muted = muted;
+    this.readyState = 'live';
+    this.contentHint = '';
+  }
+  get stopped() { return this.readyState === 'ended'; }
+  getSettings() { return { deviceId: this.deviceId }; }
+  // As in a browser, stop() raises no 'ended' event.
+  stop() { this.readyState = 'ended'; }
+  /** The device was unplugged, or the browser's "Stop sharing" was pressed. */
+  end() { this.readyState = 'ended'; this.dispatchEvent(new Event('ended')); }
+  unmute() {
+    if (!this.muted) return;
+    this.muted = false;
+    this.dispatchEvent(new Event('unmute'));
+  }
 }
 
 export class FakeStream {
-  constructor(tracks = [new FakeTrack()]) { this.tracks = tracks; }
-  getTracks() { return this.tracks; }
-  getAudioTracks() { return this.tracks; }
+  constructor(tracks = []) { this.tracks = [...tracks]; }
+  getTracks() { return [...this.tracks]; }
+  getAudioTracks() { return this.tracks.filter(track => track.kind === 'audio'); }
+  getVideoTracks() { return this.tracks.filter(track => track.kind === 'video'); }
+  addTrack(track) { if (!this.tracks.includes(track)) this.tracks.push(track); }
+  removeTrack(track) { this.tracks = this.tracks.filter(other => other !== track); }
+}
+
+export const microphoneStream = () => new FakeStream([new FakeTrack('audio')]);
+export const cameraStream = () => new FakeStream([new FakeTrack('video')]);
+
+/** `getUserMedia` and `getDisplayMedia`; with `hold`, each request waits until the test settles it. */
+export function fakeDevices() {
+  const devices = {
+    requests: [],
+    tracks: [],
+    hold: false,
+    pending: [],
+    fail: null,
+    getUserMedia: constraints => open(constraints, ['audio', 'video'].filter(kind => constraints[kind])),
+    getDisplayMedia: constraints => open(constraints, ['video']),
+  };
+  function open(constraints, kinds) {
+    devices.requests.push(constraints);
+    const make = () => {
+      if (devices.fail) throw new Error(devices.fail);
+      const tracks = kinds.map(kind => new FakeTrack(kind, { deviceId: `${kind}-device` }));
+      devices.tracks.push(...tracks);
+      return new FakeStream(tracks);
+    };
+    if (!devices.hold) return Promise.resolve().then(make);
+    return new Promise((resolve, reject) => devices.pending.push({
+      resolve() { try { resolve(make()); } catch (error) { reject(error); } },
+      reject,
+    }));
+  }
+  return devices;
+}
+
+/** A media element; with `blocked`, play() is refused as the autoplay policy refuses it. */
+export class FakeElement {
+  constructor() {
+    this.srcObject = null;
+    this.muted = false;
+    this.autoplay = false;
+    this.blocked = false;
+    this.plays = 0;
+    this.removed = false;
+    this.style = {};
+  }
+  play() {
+    this.plays++;
+    if (this.blocked) return Promise.reject(Object.assign(new Error('play() failed'), { name: 'NotAllowedError' }));
+    return Promise.resolve();
+  }
+  remove() { this.removed = true; }
 }
 
 /** An RTCDTMFSender that plays its buffer on a fast clock: one tonechange per tone, then an empty one. */
@@ -41,8 +115,50 @@ export class FakeDtmfSender extends EventTarget {
   }
 }
 
+const invalidState = () => Object.assign(new Error('The transceiver is stopped.'), { name: 'InvalidStateError' });
+const sends = direction => direction === 'sendrecv' || direction === 'sendonly';
+const receives = direction => direction === 'sendrecv' || direction === 'recvonly';
+const directionFrom = (send, receive) => send ? (receive ? 'sendrecv' : 'sendonly') : receive ? 'recvonly' : 'inactive';
+
+class FakeTransceiver {
+  constructor(trackOrKind, init) {
+    const track = typeof trackOrKind === 'string' ? null : trackOrKind;
+    this.kind = track?.kind ?? trackOrKind;
+    this.init = init;
+    this.mid = null;
+    this.stopped = false;
+    this.currentDirection = null;
+    this.wanted = init.direction;
+    const stopped = () => this.stopped;
+    this.sender = {
+      track,
+      streams: init.streams ?? [],
+      replaced: [],
+      stats: new Map(),
+      // A receive-only transceiver's sender has no track; browsers still give it an RTCDTMFSender.
+      dtmf: this.kind === 'audio' ? new FakeDtmfSender() : null,
+      async replaceTrack(next) {
+        if (stopped()) throw invalidState();
+        this.track = next;
+        this.replaced.push(next);
+      },
+      async getStats() { return this.stats; },
+    };
+    this.receiver = { track: new FakeTrack(this.kind, { muted: true }), stats: new Map(), async getStats() { return this.stats; } };
+  }
+  get direction() { return this.wanted; }
+  set direction(value) {
+    if (this.stopped) throw invalidState();
+    this.wanted = value;
+  }
+}
+
 export class FakePeerConnection extends EventTarget {
   static instances = [];
+  /** What the server does with a section: a direction of its own, or `refuse`. */
+  static answer = () => 'sendrecv';
+  /** Whether media arrives for every section the server may send on, as soon as the answer is applied. */
+  static media = true;
 
   constructor(configuration) {
     super();
@@ -51,39 +167,33 @@ export class FakePeerConnection extends EventTarget {
     this.iceGatheringState = 'new';
     this.localDescription = null;
     this.remoteDescription = null;
-    this.tracks = [];
-    this.senders = [];
     this.transceivers = [];
+    this.offered = [];
     this.restarts = 0;
     this.offers = 0;
     this.closed = false;
-    this.stats = new Map();
     // Candidates found while gathering; they end up in the offer SDP.
     this.gathering = ['candidate:1 1 udp 2122260223 192.0.2.10 50000 typ host'];
     FakePeerConnection.instances.push(this);
   }
 
-  addTrack(track) {
-    this.tracks.push(track);
-    const sender = { track, dtmf: new FakeDtmfSender() };
-    this.senders.push(sender);
-    return sender;
+  addTransceiver(trackOrKind, init) {
+    const transceiver = new FakeTransceiver(trackOrKind, init);
+    this.transceivers.push(transceiver);
+    return transceiver;
   }
-  addTransceiver(kind, init) {
-    this.transceivers.push({ kind, init });
-    // A receive-only transceiver's sender has no track; browsers still give it an RTCDTMFSender.
-    this.senders.push({ track: null, dtmf: new FakeDtmfSender() });
-  }
-  getSenders() { return this.senders; }
   restartIce() { this.restarts++; }
 
   async createOffer() {
     this.offers++;
-    return { type: 'offer', sdp: `v=0\r\na=ice-ufrag:u${this.restarts}\r\n` };
+    this.offered = this.transceivers.map(transceiver => [transceiver, transceiver.direction]);
+    const lines = this.offered.map(([t, direction]) => `m=${t.kind} ${t.stopped ? 'stopped' : direction}\r\n`).join('');
+    return { type: 'offer', sdp: `v=0\r\na=ice-ufrag:u${this.restarts}\r\n${lines}` };
   }
 
   async setLocalDescription(description) {
     this.localDescription = { ...description };
+    if (this.iceGatheringState === 'complete') return;
     this.iceGatheringState = 'gathering';
     for (const candidate of this.gathering) {
       this.localDescription.sdp += `a=${candidate}\r\n`;
@@ -93,7 +203,22 @@ export class FakePeerConnection extends EventTarget {
     this.dispatchEvent(new Event('icegatheringstatechange'));
   }
 
-  async setRemoteDescription(description) { this.remoteDescription = description; }
+  async setRemoteDescription(description) {
+    this.remoteDescription = description;
+    for (const [transceiver, offered] of this.offered) {
+      if (transceiver.stopped) continue;
+      const answer = FakePeerConnection.answer(transceiver, this.transceivers.indexOf(transceiver), this);
+      transceiver.mid = String(this.transceivers.indexOf(transceiver));
+      if (answer === 'refuse') {
+        transceiver.stopped = true;
+        transceiver.currentDirection = 'stopped';
+        transceiver.mid = null;
+        continue;
+      }
+      transceiver.currentDirection = directionFrom(sends(offered) && receives(answer), receives(offered) && sends(answer));
+      if (FakePeerConnection.media && receives(transceiver.currentDirection)) transceiver.receiver.track.unmute();
+    }
+  }
 
   candidate(line) {
     const event = new Event('icecandidate');
@@ -105,15 +230,6 @@ export class FakePeerConnection extends EventTarget {
     this.connectionState = state;
     this.dispatchEvent(new Event('connectionstatechange'));
   }
-
-  track(stream) {
-    const event = new Event('track');
-    event.streams = [stream];
-    event.track = stream.getTracks()[0];
-    this.dispatchEvent(event);
-  }
-
-  async getStats() { return this.stats; }
 
   close() {
     this.closed = true;
@@ -132,14 +248,32 @@ export function fakeServer(respond) {
     const body = reply.body === undefined ? null : typeof reply.body === 'string' ? reply.body : JSON.stringify(reply.body);
     return new Response(status === 204 ? null : body, { status, headers: { 'content-type': reply.contentType ?? 'application/json' } });
   };
-  return { fetch, requests };
+  return { fetch, requests, posts: () => requests.filter(request => request.method === 'POST') };
 }
+
+export const answerTo = (request, pcId = 'pc_test') => ({ body: { sdp: 'v=0\r\nanswer\r\n', type: 'answer', pc_id: request.body.pc_id ?? pcId } });
+
+export const refusal = (reason, status = 409, detail) => ({
+  status,
+  contentType: 'application/problem+json',
+  body: { type: `urn:hpd:realtime-media:${reason}`, title: reason, status, reason, detail },
+});
 
 /** Answers every offer with a fixed call id; PATCH and DELETE get 204. */
 export function answeringServer(pcId = 'pc_test') {
-  return fakeServer(request => request.method === 'POST'
-    ? { body: { sdp: 'v=0\r\nanswer\r\n', type: 'answer', pc_id: request.body.pc_id ?? pcId } }
-    : { status: 204 });
+  return fakeServer(request => request.method === 'POST' ? answerTo(request, pcId) : { status: 204 });
 }
 
+/** The sections of an offer the fake connection made, as `kind direction`. */
+export const sectionsOf = request => [...request.body.sdp.matchAll(/^m=(\w+) (\w+)/gm)].map(match => `${match[1]} ${match[2]}`);
+
 export const tick = () => new Promise(resolve => setImmediate(resolve));
+
+/** Ticks until the check passes; fails when it never does. */
+export async function until(check, what = 'the condition') {
+  for (let i = 0; i < 200; i++) {
+    if (check()) return;
+    await tick();
+  }
+  throw new Error(`Never happened: ${what}`);
+}

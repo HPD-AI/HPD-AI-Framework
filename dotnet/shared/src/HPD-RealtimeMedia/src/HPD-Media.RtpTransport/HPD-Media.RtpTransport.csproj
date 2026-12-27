@@ -14,13 +14,18 @@
 
   <ItemGroup>
     <InternalsVisibleTo Include="HPD.Media.RtpTransport.Tests" />
+    <InternalsVisibleTo Include="HPD.Media.Congestion.Simulation" />
+    <InternalsVisibleTo Include="HPD.Video.Pipeline.Tests" />
+    <InternalsVisibleTo Include="HPD.Video.RoundTrip.Tests" />
   </ItemGroup>
 
   <ItemGroup>
     <ProjectReference Include="..\HPD-Buffers\HPD-Buffers.csproj" />
+    <ProjectReference Include="..\HPD-Media.Congestion\HPD-Media.Congestion.csproj" />
     <ProjectReference Include="..\HPD-Media.Diagnostics\HPD-Media.Diagnostics.csproj" />
     <ProjectReference Include="..\HPD-Media.Rtcp\HPD-Media.Rtcp.csproj" />
     <ProjectReference Include="..\HPD-Media.Rtcp.Feedback\HPD-Media.Rtcp.Feedback.csproj" />
+    <ProjectReference Include="..\HPD-Media.Rtcp.Twcc\HPD-Media.Rtcp.Twcc.csproj" />
     <ProjectReference Include="..\HPD-Media.Rtp\HPD-Media.Rtp.csproj" />
     <ProjectReference Include="..\HPD-Media.Rtp.Repair\HPD-Media.Rtp.Repair.csproj" />
     <ProjectReference Include="..\HPD-Media.Srtp\HPD-Media.Srtp.csproj" />

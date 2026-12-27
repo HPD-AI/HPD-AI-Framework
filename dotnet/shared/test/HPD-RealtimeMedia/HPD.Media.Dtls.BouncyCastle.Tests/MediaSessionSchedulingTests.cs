@@ -27,6 +27,7 @@ public sealed class MediaSessionSchedulingTests(ITestOutputHelper output)
         IAudioSink sink = pair.Offerer.OutboundAudio!;
         int warmup = await WarmUpAsync(sink, recorder!);
 
+        long written = Stopwatch.GetTimestamp();
         for (int i = 0; i < 100; i++)
         {
             Assert.True(sink.TryWrite(Tone.Frame(sink.PreferredFormat!.Value, 440, i)));
@@ -38,17 +39,27 @@ public sealed class MediaSessionSchedulingTests(ITestOutputHelper output)
         double mean = gaps.Average();
         double median = gaps.Order().ElementAt(gaps.Length / 2);
         double within = gaps.Count(gap => Math.Abs(gap - 20) <= 6) / (double)gaps.Length;
-        double span = (packets[99].Ticks - packets[0].Ticks) / TicksPerMs;
+        double span = (packets[99].Ticks - written) / TicksPerMs;
 
         // Scheduling means no frame leaves ahead of its slot (first frame + 20 ms each); a burst shows
         // as frames leaving early. Frames leaving late only show the machine was busy, and the
-        // pacer then catches up without sending ahead of the schedule.
+        // pacer then catches up without sending ahead of the schedule. The schedule starts when the first frame is
+        // sent, which is after it was written, so no slot lies before write + 20 ms each. The first arrival is not
+        // the origin: on a busy machine it is itself late, and every frame after it would look early.
         double earliest = Enumerable.Range(0, 100)
-            .Min(i => (packets[i].Ticks - packets[0].Ticks) / TicksPerMs - (20.0 * i));
+            .Min(i => (packets[i].Ticks - written) / TicksPerMs - (20.0 * i));
         output.WriteLine($"Mean gap {mean:F2} ms, median {median:F2} ms, {within:P0} within 20 +-6 ms, span {span:F0} ms, max gap {gaps.Max():F1} ms, earliest {earliest:F1} ms against its slot.");
 
         Assert.True(earliest >= -6, $"A frame left {-earliest:F1} ms before its slot.");
-        Assert.InRange(median, 19, 21);
+
+        // Where each datagram lands in time carries the lateness of the OS timer wake-up (about 1 ms on Linux, 10 ms or more
+        // on a coalescing macOS VM), so the per-gap median and spread are properties of the machine's timers, not of the
+        // scheduler. What the scheduler guarantees on every platform: the long-run rate is one frame per 20 ms (the mean over
+        // 99 gaps), a late wake-up is made up by sending the next frame on its own slot, not by sending frames back to back
+        // (almost no gap near zero), and no gap grows to a missed slot.
+        Assert.InRange(mean, 19, 21);
+        Assert.True(gaps.Count(gap => gap < 5) <= 2, $"{gaps.Count(gap => gap < 5)} frames left back to back.");
+        Assert.True(gaps.Max() < 60, $"A gap of {gaps.Max():F1} ms.");
         // 99 gaps of 20 ms; a frame may leave up to 1 ms before its slot.
         Assert.True(span >= 1975, $"The burst took {span:F0} ms.");
         AssertContiguous(packets);
@@ -183,7 +194,17 @@ public sealed class MediaSessionSchedulingTests(ITestOutputHelper output)
         double seconds = (reports[^1].Ntp - reports[0].Ntp) / 4_294_967_296.0;
         double slope = (reports[^1].RtpTimestamp - reports[0].RtpTimestamp) / seconds;
         output.WriteLine($"{reports.Length} reports over {seconds:F3} s; RTP/NTP slope {slope:F1} Hz.");
-        Assert.InRange(slope, 8000 * 0.995, 8000 * 1.005);
+
+        // The report maps NTP time to the RTP timestamp of the schedule, so between two reports it advances at the clock rate. Across
+        // a stall of 60 ms or more the scheduler moves its schedule up instead of bursting (the RTP timeline then stays contiguous
+        // and the report follows the wall clock), which shows as one slow pair; the other pairs, and so their median, keep the rate.
+        double[] pairSlopes = Enumerable.Range(1, reports.Length - 1)
+            .Select(i => (reports[i].RtpTimestamp - reports[i - 1].RtpTimestamp) / ((reports[i].Ntp - reports[i - 1].Ntp) / 4_294_967_296.0))
+            .Order()
+            .ToArray();
+        output.WriteLine($"Median slope between consecutive reports {pairSlopes[pairSlopes.Length / 2]:F1} Hz.");
+        Assert.InRange(pairSlopes[pairSlopes.Length / 2], 8000 * 0.995, 8000 * 1.005);
+        Assert.True(pairSlopes.Count(pair => Math.Abs(pair - 8000) > 8000 * 0.02) <= 1, "More than one report interval left the rate.");
     }
 
     [Fact]

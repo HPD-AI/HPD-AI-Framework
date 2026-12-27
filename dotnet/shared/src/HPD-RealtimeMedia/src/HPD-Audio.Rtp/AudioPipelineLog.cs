@@ -44,6 +44,10 @@ internal static partial class AudioPipelineLog
         Message = "Audio pipeline: renegotiated media changes the sending codec; it needs a new pipeline.")]
     public static partial void MediaMapRejected(ILogger logger);
 
+    [LoggerMessage(EventId = 5301, EventName = "AudioPipelinePacingFailed", Level = LogLevel.Warning,
+        Message = "Audio pipeline: sending scheduled audio failed; it is tried again with the next tick.")]
+    public static partial void PacingFailed(ILogger logger, Exception exception);
+
     [LoggerMessage(EventId = 5300, EventName = "AudioPipelineStreamResynchronized", Level = LogLevel.Debug,
         Message = "Audio pipeline: the remote stream restarted its sequence numbers or timestamps on the same SSRC; the jitter buffer resynchronized ({Resyncs} so far).")]
     public static partial void StreamResynchronized(ILogger logger, long resyncs);

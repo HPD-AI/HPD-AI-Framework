@@ -255,7 +255,7 @@ internal sealed partial class LiveKitRoomEngine
         }
 
         RouteSsrcs(transceiver);
-        track.Ssrcs = transceiver.Negotiation?.RemoteSsrcs.ToArray() ?? [];
+        track.Ssrcs = MediaSsrcs(transceiver.Negotiation);
         track.Mapped = new LiveKitRemoteTrack(track.Identity, track.ParticipantSid, track.Info, transceiver);
         LiveKitLog.RemoteTrackMapped(logger, track.Info.Sid, track.Identity, mid);
         Emit(new LiveKitRemoteTrackSubscribedEvent(track.Mapped));
@@ -264,8 +264,26 @@ internal sealed partial class LiveKitRoomEngine
     /// <summary>Whether the m-line's latest negotiation names the SSRCs the track was mapped with (an empty list names none to compare).</summary>
     private static bool SameSsrcs(uint[] mapped, WebRtcTransceiver transceiver)
     {
-        ReadOnlySpan<uint> current = transceiver.Negotiation is { } negotiation ? negotiation.RemoteSsrcs.Span : [];
-        return current.IsEmpty || current.SequenceEqual(mapped);
+        uint[] current = MediaSsrcs(transceiver.Negotiation);
+        return current.Length == 0 || current.AsSpan().SequenceEqual(mapped);
+    }
+
+    /// <summary>The media SSRCs a negotiation names: an RTX SSRC is no media source and is never routed to a track (RFC 4588).</summary>
+    private static uint[] MediaSsrcs(WebRtcTransceiverNegotiation? negotiation)
+    {
+        if (negotiation is null)
+        {
+            return [];
+        }
+
+        ReadOnlySpan<RtpRemoteSource> sources = negotiation.RemoteSources.Span;
+        uint[] ssrcs = new uint[sources.Length];
+        for (int i = 0; i < sources.Length; i++)
+        {
+            ssrcs[i] = sources[i].Ssrc;
+        }
+
+        return ssrcs;
     }
 
     /// <summary>Routes the SSRCs the answer names on the m-line to its stream, so a reused m-line never keeps an old SSRC.</summary>
@@ -276,9 +294,9 @@ internal sealed partial class LiveKitRoomEngine
             return;
         }
 
-        foreach (uint ssrc in negotiation.RemoteSsrcs.Span)
+        foreach (RtpRemoteSource source in negotiation.RemoteSources.Span)
         {
-            peer.MapRemoteSsrc(ssrc, transceiver.Mid);
+            peer.MapRemoteSsrc(source.Ssrc, transceiver.Mid);
         }
     }
 

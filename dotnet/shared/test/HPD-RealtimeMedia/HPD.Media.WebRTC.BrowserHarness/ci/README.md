@@ -1,0 +1,80 @@
+# Chrome interop (design 12.4), automated
+
+`chrome-interop.mjs` starts the harness (`bin/Release/net10.0/HPD.Media.WebRTC.BrowserHarness.dll`, on a free port), drives its page
+with Playwright and checks, each with its measured numbers (JSON and Markdown summary in `ci/out/`, the Markdown also appended to
+`$GITHUB_STEP_SUMMARY`); the exit code is 1 if any check fails. The harness is always stopped at the end.
+
+| id | check |
+|---|---|
+| `e` | Chrome's live offer (`createOffer` with an audio transceiver) matches the section 2.4 fixture: Opus with `transport-cc` as its only feedback (no `nack`, no `ccm fir`), `useinbandfec=1`, extmap ids 1 to 4 on the four URIs. Other differences are listed as findings. |
+| `basic.connect`, `basic.snr`, `basic.dtmf` | the call connects; the page's SNR of HPD's 600 Hz tone is at least 30 dB; DTMF crosses both ways as RFC 4733. |
+| `a` | `Bandwidth.FeedbackMechanism` is `TransportCc`, the state left `NoFeedback`, HPD received and sent feedback, the target is a measurement. |
+| `b` | Chrome's `getStats` candidate pair reports `availableOutgoingBitrate` (its send-side estimator has HPD's feedback). |
+| `c` | SNR at least 30 dB with 5% seeded random loss on SRTP and SRTCP in both directions (harness `--loss`, `POST /loss`). Runs on an "HPD offers" call, the only one whose path the harness can wrap before ICE selects it. |
+| `d` | closing the tab ends the HPD call within 1 s with end `RemoteHungUp` (DTLS close). The TypeScript client hangs up on `pagehide` (`closeOnPageHide`, on by default); a page with its own `RTCPeerConnection` and no handler is measured as information (it ends by ICE consent). |
+
+## Run
+
+```bash
+dotnet build dotnet/shared/test/HPD-RealtimeMedia/HPD.Media.WebRTC.BrowserHarness -c Release
+(cd typescript/hpd-realtime-media-client && npm ci && npm run build)   # the page loads the client from dist/
+export HPD_LIBOPUS_PATH=/path/to/libopus.so
+# Playwright, installed anywhere (CI: npm install playwright@1.63.0 --prefix "$RUNNER_TEMP/pw"):
+PLAYWRIGHT_DIR=$RUNNER_TEMP/pw node dotnet/shared/test/HPD-RealtimeMedia/HPD.Media.WebRTC.BrowserHarness/ci/chrome-interop.mjs --channel chrome
+```
+
+`--channel chrome` (or `CHROME_CHANNEL=chrome`) runs the installed Google Chrome; without it Playwright's Chromium runs.
+Other options: `--out DIR`, `--loss 0.05`, `--loss-seed 7`, `--address 127.0.0.1`, `--libopus PATH`, `--harness-dll PATH`.
+
+## Notes
+
+- The loss is applied by wrapping the call's selected datagram path with a seeded drop. The seam, `WebRtcPeerConnection.SelectedPathWrapperForTesting`,
+  is internal, so the harness reaches it by reflection; no production code changes.
+- The estimate of one audio sender cannot rise above its 128 kbit/s start target without video demand; check `a` asserts what is observable instead
+  and says so in its note.
+- HPD counts 3 dropped RTP packets while Chrome's DTMF digits play, so the page's own no-loss verdict fails; `STRICT_DTMF_NOLOSS=1` gates on it.
+
+## Video (`chrome-video.mjs`): the acceptance run
+
+Browser video between HPD and the browser, through the built TypeScript client on the harness's `/video` page, in the nine
+paths of the V-S5 design, section 8, each with its bar. Every number is written, passed or not, to `chrome-video.json` and
+`chrome-video.md` (also appended to `$GITHUB_STEP_SUMMARY`), with the machine's load during each path; the exit code is 1
+when a bar is missed. A run takes about five minutes.
+
+```bash
+# Besides the build above: stage libvpx first (HPD-Video.Codecs.Vpx.Native), so that the harness bundles it.
+PLAYWRIGHT_DIR=$RUNNER_TEMP/pw node dotnet/shared/test/HPD-RealtimeMedia/HPD.Media.WebRTC.BrowserHarness/ci/chrome-video.mjs --channel chrome
+```
+
+Options: `--channel`, `--libopus PATH`, `--out DIR`, `--harness-dll PATH` as above; `--address A` (default: the first LAN
+IPv4 address; HPD, the relay and the browser must reach each other there); `--paths shaper,1,7` runs only those.
+
+**The source** is 1280x720 at 30 frames a second, made alike by `Source.cs` and `video-source.js`: the video it belongs to
+and its number in 20 large blocks across the top quarter, a moving background of 16x16 tiles, a 320x320 field of 8x8 blocks
+that are new in every picture (on a clean path Chrome sends about 2.5 Mbit/s for it, HPD 1.2 to 2.7), and a square that flashes
+once a second. Each end computes the picture it should have received from the number, and compares it: HPD on every luma
+sample, the page (in a worker, `video-watch.js`) on every third sample of every third row. The black and white of the number
+blocks, as received, give the levels, so a capture that maps to limited range is not counted as error.
+
+**The network** of paths 2 and 3 is a UDP relay in the harness (`UdpShaper.cs`). Calls on `/shaped/...` have the page's
+candidates removed from the offer and HPD's candidate in the answer replaced by the relay's, so everything, the handshake
+included, crosses it. Each direction has its own seeded random loss, then a bottleneck of so many bits of IP bytes a second
+(IPv4 and UDP headers counted) with a 300 ms drop-tail queue, then a fixed delay. `--shaper-test` on the harness measures
+rate, delay and loss with plain datagrams; the run starts with it.
+
+| path | what runs | bars |
+|---|---|---|
+| 1 clean | camera both ways beside the voice, both ends keeping the size, about 20 s | in each direction: 95 % of the encoded frames decoded; no freeze (a gap that Chrome already captured is not counted); every picture 1280x720 and at least 30 dB. HPD's estimate over 1 Mbit/s |
+| 2 loss | 5 % random loss, camera both ways, 25 s | every picture at least 27 dB (one whose noise field is wrong has 25.6 dB, one whose field is a picture old 20); frozen under 5 % of the time (`totalFreezesDuration` over first to last picture) |
+| 3 narrow | 100 ms and 500 kbit/s each way; camera, screen and voice, 40 s | from 15 s the IP bytes offered to each link under 500 kbit/s on average, and its queue never full; the screen's rate at least the camera's; median tone SNR at least 30 dB |
+| 4 off and on | the camera off and on five times, at both ends | a picture made after the camera came on within 2 s; no `concealedSamples` in the page; no gap in the call timeline and no packet lost in HPD |
+| 5 camera and screen | both ways, camera first and screen first; then an audio section the client does not know of, with a 1500 Hz tone | each video on its own member or element; no 1500 Hz on `call.Audio` |
+| 6 ICE restart | with the camera going off, then on | new ICE credentials; no gap over 2 s; no failed state or error |
+| 7 lip sync | from 15 s, after `PauseAsync`, after a source underrun and after `ClearAsync` | median offset at most 80 ms: out by Chrome's `estimatedPlayoutTimestamp`, in by the `CaptureTime` of the page's flash and beep, less what Chrome said they were apart (the picture's time by Chrome's own sender reports, and the relay sees the beep in the size of the Opus packets). The same for an avatar (`call.PlayAsync(audio, video)`), before and after a pause, by its flash and beep as they leave the page's tracks |
+| 8 no video | the client with a camera against `/offer` | video refused, audio both ways |
+| 9 video only | `microphone: false, receiveAudio: false`, and `microphone: false`, then the microphone on | connects and shows the picture; SNR at least 30 dB afterwards; no freeze |
+
+The harness's frame counts and the statistics on both sides are what "frames" and "freezes" are taken from; painted frames
+are not counted. Path 1 reads the freeze counters while both sources run: HPD sends the last picture of a source that has
+stopped again once a second (V-S4), which a receiver counts as frozen. Freezes and rates depend on the machine keeping up with software VP8 at 720p in both processes: read a
+miss beside the load printed with its path.

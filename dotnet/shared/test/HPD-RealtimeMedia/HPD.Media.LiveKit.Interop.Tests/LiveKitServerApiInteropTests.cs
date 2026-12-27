@@ -74,7 +74,14 @@ public sealed class LiveKitServerApiInteropTests(LiveKitServerFixture server, IT
         Assert.Equal(["alice", "bob"], listed.Select(p => p.Identity).Order());
         LiveKitParticipantInfo read = await client.GetParticipantAsync(room, "alice");
         Assert.Equal(alice.Room.LocalParticipant.Sid, read.Sid);
-        Assert.Contains(read.Tracks, t => t.Sid == track.Sid);
+
+        // The server answers a publish when it takes the request, and stores the track for its API only later (participant.go
+        // AddTrack; roommanager.go OnParticipantChanged).
+        for (long from = Environment.TickCount64; read.Tracks.All(t => t.Sid != track.Sid); read = await client.GetParticipantAsync(room, "alice"))
+        {
+            Assert.True(Environment.TickCount64 - from < Timeout.TotalMilliseconds, "The server's API never listed the published track.");
+            await Task.Delay(50);
+        }
 
         LiveKitParticipantInfo updated = await client.UpdateParticipantAsync(new LiveKitUpdateParticipant
         {

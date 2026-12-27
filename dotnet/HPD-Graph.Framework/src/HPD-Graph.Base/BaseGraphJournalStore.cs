@@ -1,5 +1,3 @@
-using System.Security.Cryptography;
-using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using HPD.Base;
@@ -58,8 +56,6 @@ public sealed partial record BaseGraphJournalRecord
 /// </summary>
 public sealed class BaseGraphJournalStore : IGraphJournalStore
 {
-    private const int PageSize = 250;
-    private const int MaximumAttempts = 20;
     private static readonly DateTimeOffset Unclaimed = DateTimeOffset.UnixEpoch;
 
     /// <summary>The principal a store opened from a session factory acts as.</summary>
@@ -70,14 +66,14 @@ public sealed class BaseGraphJournalStore : IGraphJournalStore
         SubjectId = "hpd-graph-journals",
     };
 
-    private readonly BaseCollectionSession<BaseGraphJournalRecord> _journals;
+    private readonly BaseGraphRecords<BaseGraphJournalRecord> _journals;
     private readonly TimeProvider _time;
 
     /// <summary>Keeps journals through a collection session, such as an activation's.</summary>
     public BaseGraphJournalStore(BaseCollectionSession<BaseGraphJournalRecord> journals, TimeProvider? time = null)
     {
         ArgumentNullException.ThrowIfNull(journals);
-        _journals = journals;
+        _journals = new(journals, "A graph execution journal");
         _time = time ?? TimeProvider.System;
     }
 
@@ -215,8 +211,7 @@ public sealed class BaseGraphJournalStore : IGraphJournalStore
     /// <inheritdoc />
     public async Task DeleteAsync(string executionId, CancellationToken ct = default)
     {
-        if (await FindAsync(executionId, ct).ConfigureAwait(false) is not null)
-            (await _journals.DeleteAsync(Key(executionId), cancellationToken: ct).ConfigureAwait(false)).RequireValue();
+        await _journals.DeleteAsync(Key(executionId), revision: null, ct).ConfigureAwait(false);
     }
 
     /// <inheritdoc />
@@ -226,7 +221,7 @@ public sealed class BaseGraphJournalStore : IGraphJournalStore
         foreach (var record in await ListAsync(ct).ConfigureAwait(false))
         {
             if (record.OwnerKey == ownerKey)
-                (await _journals.DeleteAsync(Key(record.ExecutionId), cancellationToken: ct).ConfigureAwait(false)).RequireValue();
+                await _journals.DeleteAsync(Key(record.ExecutionId), revision: null, ct).ConfigureAwait(false);
         }
     }
 
@@ -234,73 +229,28 @@ public sealed class BaseGraphJournalStore : IGraphJournalStore
     public static RecordId Key(string executionId)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(executionId);
-        return RecordId.Create("graph_" + Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(executionId))));
+        return BaseGraphRecords<BaseGraphJournalRecord>.Key(executionId);
     }
 
-    private async Task<List<BaseGraphJournalRecord>> ListAsync(CancellationToken ct)
-    {
-        var records = new List<BaseGraphJournalRecord>();
-        var query = _journals.Query().OrderBy(BaseGraphJournalRecord.Fields.ExecutionId).Take(PageSize);
-        while (true)
-        {
-            var page = (await query.PageAsync(ct).ConfigureAwait(false)).RequireValue();
-            records.AddRange(page.Items.Select(item => item.Value));
-            if (!page.Page.HasMore || string.IsNullOrWhiteSpace(page.Page.NextCursor))
-                return records;
-            query = query.ContinueFrom(page.Page.NextCursor);
-        }
-    }
+    private async Task<List<BaseGraphJournalRecord>> ListAsync(CancellationToken ct) =>
+        (await _journals.ListAsync(query => query.OrderBy(BaseGraphJournalRecord.Fields.ExecutionId), ct).ConfigureAwait(false))
+            .ConvertAll(record => record.Value);
 
-    // Reads the record, changes it, and writes it only if nobody else has since; reads again when somebody has.
-    // A change that returns null writes nothing.
-    private async Task<bool> ChangeAsync(
+    private Task<bool> ChangeAsync(
         string executionId,
         Func<BaseGraphJournalRecord, BaseGraphJournalRecord?> change,
         bool create,
-        CancellationToken ct)
-    {
-        ArgumentException.ThrowIfNullOrWhiteSpace(executionId);
-        for (var attempt = 0; attempt < MaximumAttempts; attempt++)
-        {
-            var existing = await FindAsync(executionId, ct).ConfigureAwait(false);
-            if (existing is null && !create)
-                return false;
-            var next = change(existing?.Value ?? new BaseGraphJournalRecord
+        CancellationToken ct) =>
+        _journals.ChangeAsync(Key(executionId), record => record is null && !create
+            ? null
+            : change(record ?? new BaseGraphJournalRecord
             {
                 ExecutionId = executionId, OwnerKey = string.Empty, Journal = string.Empty, Length = 0, Ended = false,
                 ClaimedBy = string.Empty, ClaimToken = string.Empty, ClaimedUntil = Unclaimed,
-            });
-            if (next is null)
-                return false;
-            var saved = existing is null
-                ? await _journals.UpsertAsync(
-                    Key(executionId), next, next, RecordUpsertExistenceCondition.CreateOnly, cancellationToken: ct)
-                    .ConfigureAwait(false)
-                : await _journals.UpsertAsync(
-                    Key(executionId), next, next, RecordUpsertExistenceCondition.UpdateOnly,
-                    existing.Revision ?? throw new InvalidOperationException(
-                        $"The journal of execution '{executionId}' has no Base revision."), ct)
-                    .ConfigureAwait(false);
-            if (saved is BaseFailure<BaseUpsertResult<BaseGraphJournalRecord>> failure &&
-                failure.Status is OperationStatus.Conflict or OperationStatus.NotFound)
-                continue;
-            saved.RequireValue();
-            return true;
-        }
+            }), ct);
 
-        throw new InvalidOperationException($"The journal of execution '{executionId}' kept changing while it was being written.");
-    }
-
-    private async Task<BaseRecord<BaseGraphJournalRecord>?> FindAsync(string executionId, CancellationToken ct)
-    {
-        var result = await _journals.GetAsync(Key(executionId), ct).ConfigureAwait(false);
-        if (result is BaseFailure<BaseRecord<BaseGraphJournalRecord>> failure && failure.Status == OperationStatus.NotFound)
-            return null;
-        var record = result.RequireValue();
-        return record.Redacted
-            ? throw new InvalidOperationException($"The journal of execution '{executionId}' was redacted by Base policy.")
-            : record;
-    }
+    private Task<BaseRecord<BaseGraphJournalRecord>?> FindAsync(string executionId, CancellationToken ct) =>
+        _journals.FindAsync(Key(executionId), ct);
 
     private static List<GraphJournalEntry> ReadJournal(BaseGraphJournalRecord record) => record.Journal.Length == 0
         ? []

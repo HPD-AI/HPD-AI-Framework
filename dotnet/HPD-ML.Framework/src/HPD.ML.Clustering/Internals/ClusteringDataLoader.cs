@@ -7,13 +7,14 @@ using HPD.ML.Abstractions;
 /// </summary>
 internal static class ClusteringDataLoader
 {
-    public static (float[][] Data, int Dimensionality) Load(IDataHandle data, string featureColumn)
+    public static (float[][] Data, int Dimensionality) Load(IDataHandle data, string featureColumn, CancellationToken ct)
     {
         var rows = new List<float[]>();
 
         using var cursor = data.GetCursor([featureColumn]);
         while (cursor.MoveNext())
         {
+            ct.ThrowIfCancellationRequested();
             var row = cursor.Current;
 
             if (row.TryGetValue<float[]>(featureColumn, out var vector))

@@ -17,4 +17,20 @@
     <ProjectReference Include="../HPD.ML.Core/HPD.ML.Core.csproj" />
   </ItemGroup>
 
+  <ItemGroup>
+    <None Remove="buildTransitive/*" />
+    <None Include="buildTransitive/*" Pack="true" PackagePath="buildTransitive" />
+  </ItemGroup>
+
+  <!-- The generator travels in this package, so that installing it is enough. -->
+  <Target Name="AddGeneratorToPackage" BeforeTargets="_GetPackageFiles">
+    <MSBuild Projects="../HPD.ML.DataSources.SourceGenerator/HPD.ML.DataSources.SourceGenerator.csproj"
+             Targets="Build;GetTargetPath" Properties="Configuration=$(Configuration)" RemoveProperties="TargetFramework;PublishAot;SelfContained;RuntimeIdentifier">
+      <Output TaskParameter="TargetOutputs" ItemName="_GeneratorOutput" />
+    </MSBuild>
+    <ItemGroup>
+      <None Include="@(_GeneratorOutput->Distinct())" Pack="true" PackagePath="analyzers/dotnet/cs" Visible="false" />
+    </ItemGroup>
+  </Target>
+
 </Project>

@@ -6,12 +6,17 @@ using HPD.ML.Core;
 /// <summary>
 /// Hashes column values to a fixed-size integer range (feature hashing / hashing trick).
 /// </summary>
-public sealed class HashTransform : ITransform
+public sealed class HashTransform : ITransform, IRequiresColumns
 {
     private readonly string _columnName;
     private readonly string? _outputColumnName;
     private readonly int _numBits;
     private readonly uint _seed;
+
+    public string ColumnName => _columnName;
+    public string? OutputColumnName => _outputColumnName;
+    public int NumBits => _numBits;
+    public uint Seed => _seed;
 
     public HashTransform(string columnName, int numBits = 16, uint seed = 314489979, string? outputColumnName = null)
     {
@@ -22,6 +27,9 @@ public sealed class HashTransform : ITransform
     }
 
     public TransformProperties Properties => new() { PreservesRowCount = true };
+
+    IEnumerable<ColumnRequirement> IRequiresColumns.RequiredColumns
+        => [new(_columnName)];
 
     public ISchema GetOutputSchema(ISchema inputSchema)
     {
@@ -39,34 +47,9 @@ public sealed class HashTransform : ITransform
 
     public IDataHandle Apply(IDataHandle input)
     {
-        var outputSchema = GetOutputSchema(input.Schema);
-        var outCol = _outputColumnName ?? _columnName;
         uint mask = (1u << _numBits) - 1;
-
-        return new CursorDataHandle(
-            outputSchema,
-            columns => new MappedCursor(
-                input.GetCursor(columns.Append(_columnName).Distinct()),
-                row =>
-                {
-                    var values = new Dictionary<string, object>();
-                    foreach (var col in outputSchema.Columns)
-                    {
-                        if (col.Name == outCol)
-                        {
-                            var raw = row.GetValue<object>(_columnName)?.ToString() ?? "";
-                            uint hash = MurmurHash3(raw, _seed) & mask;
-                            values[outCol] = hash;
-                        }
-                        else
-                        {
-                            values[col.Name] = row.GetValue<object>(col.Name);
-                        }
-                    }
-                    return new DictionaryRow(outputSchema, values);
-                }),
-            input.RowCount,
-            input.Ordering);
+        return new ColumnsDataHandle(input, GetOutputSchema(input.Schema), ComputedColumns.One(_outputColumnName ?? _columnName, _columnName,
+            row => MurmurHash3(row.GetValue<object>(_columnName)?.ToString() ?? "", _seed) & mask));
     }
 
     internal static uint MurmurHash3(string key, uint seed)

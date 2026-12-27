@@ -75,20 +75,23 @@ public sealed class RtcpReceptionReporterSequenceTests
     public void BackwardJumpOfMaxMisorder_IsAPossibleRestart_LessIsReordering()
     {
         var reporter = new RtcpReceptionReporter();
-        FeedRange(reporter, 1_000, 200);
+        FeedRange(reporter, 1_000, 100);
+        FeedRange(reporter, 1_101, 99);
 
-        // 99 behind the highest (1199) is reordering: counted (past the duplicate window, so even this repeat of
-        // 1100 counts, as in RFC 3550), nothing restarts.
+        // 99 behind the highest (1199) is reordering: it counts once, and nothing restarts.
+        Assert.True(TryReport(reporter, out RtcpReceptionReportBlock missing));
+        Assert.Equal(1, missing.CumulativePacketsLost);
+        Feed(reporter, 1_100);
         Feed(reporter, 1_100);
         Assert.True(TryReport(reporter, out RtcpReceptionReportBlock reordered));
         Assert.Equal(1_199u, reordered.ExtendedHighestSequenceNumberReceived);
-        Assert.Equal(-1, reordered.CumulativePacketsLost);
+        Assert.Equal(0, reordered.CumulativePacketsLost);
 
         // 100 behind is out of range (MAX_MISORDER): not counted.
         Feed(reporter, 1_099);
         Assert.True(TryReport(reporter, out RtcpReceptionReportBlock held));
         Assert.Equal(1_199u, held.ExtendedHighestSequenceNumberReceived);
-        Assert.Equal(-1, held.CumulativePacketsLost);
+        Assert.Equal(0, held.CumulativePacketsLost);
 
         // 101 behind, continued by the next sequence number (100 behind), restarts.
         Feed(reporter, 1_098);

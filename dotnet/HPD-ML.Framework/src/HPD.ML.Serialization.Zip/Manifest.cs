@@ -1,29 +1,48 @@
 namespace HPD.ML.Serialization.Zip;
 
-using HPD.ML.Abstractions;
+using System.Text.Json.Serialization;
 
 /// <summary>
-/// Manifest stored at the root of the ZIP archive.
+/// manifest.json. Each component is one saved transform or parameters object, stored as
+/// components/{index}.bin. A component refers to others by index, and only to earlier ones.
 /// </summary>
-public sealed class Manifest
+internal sealed class Manifest
 {
-    public string FormatId { get; init; } = "hpd-ml-zip-v1";
-    public int SchemaVersion { get; init; } = 1;
-    public SaveContent Content { get; init; }
+    public string? FormatId { get; init; }
+    public int FormatVersion { get; init; }
     public DateTime SavedAtUtc { get; init; }
 
-    /// <summary>Type discriminator for the learned parameters.</summary>
-    public string? ParameterType { get; init; }
+    /// <summary>Index of the model's transform, or null if it was not saved.</summary>
+    public int? Transform { get; init; }
 
-    /// <summary>Transform type discriminators in pipeline order.</summary>
-    public List<TransformEntry>? Pipeline { get; init; }
+    /// <summary>Index of the model's learned parameters, or null if they were not saved.</summary>
+    public int? Parameters { get; init; }
 
-    /// <summary>Whether inference state is included.</summary>
-    public bool HasInferenceState { get; init; }
+    public List<ManifestComponent?>? Components { get; init; }
+
+    public static string EntryName(int index) => $"components/{index}.bin";
 }
 
-public sealed class TransformEntry
+/// <summary>The part of the manifest that every format version shares. Read first.</summary>
+internal sealed class ManifestHeader
 {
-    public string TypeName { get; init; } = "";
-    public string? ConfigJson { get; init; }
+    public string? FormatId { get; init; }
+    public int FormatVersion { get; init; }
 }
+
+internal sealed class ManifestComponent
+{
+    /// <summary>"transform" or "parameters": the registry that holds the codec.</summary>
+    public string? Kind { get; init; }
+
+    /// <summary>The codec's stable id.</summary>
+    public string? TypeId { get; init; }
+
+    /// <summary>The codec's version.</summary>
+    public int Version { get; init; }
+}
+
+[JsonSourceGenerationOptions(WriteIndented = true, PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase)]
+[JsonSerializable(typeof(Manifest))]
+[JsonSerializable(typeof(ManifestHeader))]
+internal partial class ManifestJsonContext : JsonSerializerContext;

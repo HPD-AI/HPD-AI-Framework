@@ -7,11 +7,15 @@ using HPD.ML.Core;
 /// Maps integer keys back to original string values.
 /// The inverse of ValueToKeyTransform.
 /// </summary>
-public sealed class KeyToValueTransform : ITransform
+public sealed class KeyToValueTransform : ITransform, IRequiresColumns
 {
     private readonly string _columnName;
     private readonly string? _outputColumnName;
     private readonly IReadOnlyList<string> _keyValues;
+
+    public string ColumnName => _columnName;
+    public string? OutputColumnName => _outputColumnName;
+    public IReadOnlyList<string> KeyValues => _keyValues;
 
     public KeyToValueTransform(
         string columnName,
@@ -24,6 +28,9 @@ public sealed class KeyToValueTransform : ITransform
     }
 
     public TransformProperties Properties => new() { PreservesRowCount = true };
+
+    IEnumerable<ColumnRequirement> IRequiresColumns.RequiredColumns
+        => [new(_columnName, ColumnKind.Number)];
 
     public ISchema GetOutputSchema(ISchema inputSchema)
     {
@@ -40,33 +47,9 @@ public sealed class KeyToValueTransform : ITransform
     }
 
     public IDataHandle Apply(IDataHandle input)
-    {
-        var outputSchema = GetOutputSchema(input.Schema);
-        var outCol = _outputColumnName ?? _columnName;
-
-        return new CursorDataHandle(
-            outputSchema,
-            columns => new MappedCursor(
-                input.GetCursor(columns.Append(_columnName).Distinct()),
-                row =>
-                {
-                    var values = new Dictionary<string, object>();
-                    foreach (var col in outputSchema.Columns)
-                    {
-                        if (col.Name == outCol)
-                        {
-                            int key = row.GetValue<int>(_columnName);
-                            values[outCol] = key >= 0 && key < _keyValues.Count
-                                ? _keyValues[key] : "";
-                        }
-                        else
-                        {
-                            values[col.Name] = row.GetValue<object>(col.Name);
-                        }
-                    }
-                    return new DictionaryRow(outputSchema, values);
-                }),
-            input.RowCount,
-            input.Ordering);
-    }
+        => new ColumnsDataHandle(input, GetOutputSchema(input.Schema), ComputedColumns.One(_outputColumnName ?? _columnName, _columnName, row =>
+        {
+            int key = row.GetValue<int>(_columnName);
+            return key >= 0 && key < _keyValues.Count ? _keyValues[key] : "";
+        }));
 }

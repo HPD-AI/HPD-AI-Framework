@@ -24,6 +24,7 @@ using HPD.Media.Rtcp.Feedback;
 using HPD.Media.Rtp;
 using HPD.Media.Rtp.Audio;
 using HPD.Media.Rtp.Audio.Sdp;
+using HPD.Media.Rtp.Video;
 using HPD.Media.RtpTransport;
 using HPD.Media.TestSupport;
 using HPD.Media.Sdes;
@@ -33,6 +34,10 @@ using HPD.Media.Stun;
 using HPD.Media.Transport;
 using HPD.Media.WebRTC;
 using HPD.RealtimeMedia;
+using HPD.Video.Codecs;
+using HPD.Video.Codecs.Vpx;
+using HPD.Video.Pipeline;
+using HPD.Video.Primitives;
 
 const string BrowserAudioOffer = """
 v=0
@@ -74,6 +79,7 @@ SmokeSrtpAndKeySchedule();
 SmokeSrtpMatchesLibsrtp();
 SmokeDtlsSrtpHandshake();
 SmokeLibOpus();
+SmokeVp8Pipeline();
 SmokeBundledPeerConnection();
 SmokeTurnStreamRelays();
 SmokePlainMediaSessions();
@@ -89,6 +95,7 @@ SmokeComfortNoise();
 SmokeResampler();
 DetectorSmoke.Run();
 SmokeWebRtcCall();
+SmokeWebRtcVideoCall();
 SmokeRfc4733Calls();
 SmokeCarrierCall();
 HostingSmoke.Run();
@@ -304,7 +311,14 @@ static void SmokeIceStunAndConnectivityAgent()
 
         Task<IDatagramPath> left = controlling.ConnectAsync().AsTask();
         Task<IDatagramPath> right = controlled.ConnectAsync().AsTask();
+
+        // A connected path answers the other side's checks while it is read.
+        using var bothConnected = new CancellationTokenSource();
+        Task leftReader = ReadPathAsync(left, bothConnected.Token);
+        Task rightReader = ReadPathAsync(right, bothConnected.Token);
         IDatagramPath[] paths = Task.WhenAll(left, right).WaitAsync(TimeSpan.FromSeconds(10)).GetAwaiter().GetResult();
+        bothConnected.Cancel();
+        Task.WhenAll(leftReader, rightReader).GetAwaiter().GetResult();
         Require(
             paths[0].RemoteEndPoint.Equals(controlledCandidate.Candidate.EndPoint),
             "ICE agents did not select the controlled host candidate.");
@@ -315,6 +329,22 @@ static void SmokeIceStunAndConnectivityAgent()
     {
         controlling.DisposeAsync().AsTask().GetAwaiter().GetResult();
         controlled.DisposeAsync().AsTask().GetAwaiter().GetResult();
+    }
+}
+
+static async Task ReadPathAsync(Task<IDatagramPath> connecting, CancellationToken stop)
+{
+    IDatagramPath path = await connecting;
+    byte[] buffer = new byte[2048];
+    try
+    {
+        while (!stop.IsCancellationRequested)
+        {
+            _ = await path.ReceiveAsync(buffer, stop);
+        }
+    }
+    catch (OperationCanceledException)
+    {
     }
 }
 
@@ -729,6 +759,109 @@ static void SmokeLibOpus()
     }
 }
 
+static void SmokeVp8Pipeline()
+{
+    // The native package's library, unless HPD_LIBVPX_PATH names another.
+    string? path = Environment.GetEnvironmentVariable("HPD_LIBVPX_PATH");
+    if (!LibVpxProviderFactory.TryCreate(new LibVpxOptions { LibraryPath = string.IsNullOrEmpty(path) ? null : path }, out LibVpxProviderFactory? library, out string? error))
+    {
+        Require(string.IsNullOrEmpty(path), $"libvpx did not load from HPD_LIBVPX_PATH: {error}");
+        Console.WriteLine($"VP8 pipeline smoke skipped: {error}");
+        return;
+    }
+
+    using (library)
+    {
+        string result = SmokeVp8PipelineAsync(new VpxCodecFactory(library!)).GetAwaiter().GetResult();
+        Console.WriteLine($"VP8 pipeline smoke: {library!.Implementation}, {result}");
+    }
+}
+
+// A picture goes through a sending VideoPipeline, an SRTP transport, another one and a receiving VideoPipeline.
+static async Task<string> SmokeVp8PipelineAsync(IVideoCodecFactory codecs)
+{
+    const int Width = 320;
+    const int Height = 240;
+    const int Frames = 10;
+    var side = new RtpVideoMediaMapSide
+    {
+        Codecs =
+        [
+            new RtpCodecParameters
+            {
+                PayloadType = 96,
+                MimeType = "video/VP8",
+                ClockRate = 90000,
+                RtcpFeedback = [RtpRtcpFeedback.PictureLossIndication, RtpRtcpFeedback.Nack]
+            }
+        ]
+    };
+    RtpVideoMediaMap Map(bool offerer)
+    {
+        RtpVideoMediaMapStatus status = RtpVideoMediaMap.TryCreate(
+            side,
+            side,
+            offerer ? RtpVideoNegotiationRole.Offerer : RtpVideoNegotiationRole.Answerer,
+            offerer ? SdpMediaDirection.SendOnly : SdpMediaDirection.RecvOnly,
+            "v",
+            1,
+            null,
+            out RtpVideoMediaMap? map,
+            out string? refusal);
+        Require(status == RtpVideoMediaMapStatus.Success, $"The VP8 media map was refused: {refusal}");
+        return map!;
+    }
+
+    RtpKeying Keying(byte outbound, byte inbound) => RtpKeying.Sdes(
+        new SrtpProtectionMaterial
+        {
+            Profile = SrtpProtectionProfile.Aes128CmHmacSha1_80,
+            OutboundMasterKey = Enumerable.Repeat(outbound, 16).ToArray(),
+            OutboundMasterSalt = new byte[14],
+            InboundMasterKey = Enumerable.Repeat(inbound, 16).ToArray(),
+            InboundMasterSalt = new byte[14]
+        },
+        new SrtpPacketProtectionOptions());
+
+    (IDatagramPath left, IDatagramPath right) = SmokeInMemoryDatagramPath.CreatePair();
+    await using RtpTransport sendingTransport = RtpTransport.Create(new RtpTransportOptions { Path = left, Keying = Keying(1, 2) });
+    await using RtpTransport receivingTransport = RtpTransport.Create(new RtpTransportOptions { Path = right, Keying = Keying(2, 1) });
+    RtpSender sender = sendingTransport.AddSender(new RtpSenderInit { Kind = RtpMediaKind.Video });
+    RtpReceiver receiver = receivingTransport.AddReceiver(new RtpReceiverInit { Kind = RtpMediaKind.Video });
+    RtpVideoMediaMap sendingMap = Map(offerer: true);
+    RtpVideoMediaMap receivingMap = Map(offerer: false);
+    sendingTransport.Apply(sendingMap.CreateTransportParameters(sender, null));
+    receivingTransport.Apply(receivingMap.CreateTransportParameters(null, receiver));
+
+    var sink = new SmokePipelineSink();
+    await using VideoPipeline sending = VideoPipeline.Start(new VideoPipelineOptions { Sender = sender, MediaMap = sendingMap, Codecs = codecs });
+    await using VideoPipeline receiving = VideoPipeline.Start(new VideoPipelineOptions
+    {
+        Receiver = receiver,
+        MediaMap = receivingMap,
+        Codecs = codecs,
+        InboundSink = sink
+    });
+
+    var format = new VideoFrameFormat { PixelFormat = VideoPixelFormat.I420, Width = Width, Height = Height };
+    VideoFrame source = VideoFrame.CreateContiguous(format, new byte[format.ByteLength]);
+    source.U.Data.Span.Fill(128);
+    source.V.Data.Span.Fill(128);
+    for (int index = 0; index < Frames; index++)
+    {
+        for (int i = 0; i < source.Y.Data.Length; i++)
+        {
+            source.Y.Data.Span[i] = (byte)((i % Width) + (i / Width) + (index * 4));
+        }
+
+        Require(sending.OutboundVideo!.TryWrite(source), "The pipeline did not take a frame.");
+        await sink.Arrived.WaitAsync(TimeSpan.FromSeconds(10));
+    }
+
+    Require(sink.Width == Width && sink.Height == Height, "VP8 decoded another size.");
+    return $"{Frames} frames sent and received at {sink.Width}x{sink.Height}.";
+}
+
 static void SmokeDtlsSrtpHandshake()
 {
     using X509Certificate2 clientCertificate = CreateSmokeEcdsaCertificate("CN=HPD DTLS Smoke Client");
@@ -948,7 +1081,7 @@ static void SmokeTurnStreamRelays()
                 ValueTask<RtpIncomingPacket?> read = remote.Receiver.ReadAsync(timeout.Token);
                 for (int attempt = 0; attempt < 50 && !read.IsCompleted; attempt++)
                 {
-                    local.Sender.SendAsync(new RtpOutgoingPayload { Payload = new byte[160], Timestamp = 160, Extensions = new RtpExtensionValues { AudioLevel = RtpAudioLevel.Silence } }, timeout.Token).AsTask().GetAwaiter().GetResult();
+                    local.Sender.Send(new RtpOutgoingPayload { Payload = new byte[160], Timestamp = 160, Extensions = new RtpExtensionValues { AudioLevel = RtpAudioLevel.Silence } });
                     Thread.Sleep(20);
                 }
 
@@ -1091,13 +1224,17 @@ static void SmokeJitterBufferAndSchedulingMediaSessions()
 
         AudioReadResult read = sessions[1].InboundAudio!.ReadAsync(timeout.Token).AsTask().GetAwaiter().GetResult();
         Require(read.HasFrame && read.Frame.SamplesPerChannel == 160, "The jitter buffer did not play a 20 ms frame.");
-        while (sessions[1].JitterBufferStatistics!.Value.PlayedPackets < 10)
+        // On a machine that holds the sender up a packet can come after its turn, and is counted late, or be discarded to take back the delay.
+        RtpJitterBufferStatistics jitter;
+        while ((jitter = sessions[1].JitterBufferStatistics!.Value).PlayedPackets + jitter.LatePackets + jitter.DiscardedPackets < 10)
         {
-            Require(!timeout.IsCancellationRequested, "The jitter buffer did not play the paced packets.");
+            Require(!timeout.IsCancellationRequested, $"The jitter buffer did not take the paced packets: {jitter}.");
             Thread.Sleep(10);
         }
 
-        Require(sessions[1].ReceivedRtpPackets == 10 && sessions[1].DroppedRtpPackets == 0, "The jitter buffer session miscounted the paced packets.");
+        Require(
+            sessions[1].ReceivedRtpPackets == 10 && sessions[1].DroppedRtpPackets == jitter.LatePackets,
+            $"The jitter buffer session miscounted the paced packets: {sessions[1].ReceivedRtpPackets} received, {sessions[1].DroppedRtpPackets} dropped, {jitter}.");
 
         for (int i = 0; i < 10; i++)
         {
@@ -1156,6 +1293,18 @@ static void SmokeSdesMediaSessions()
     Require(suites == 8, $"Expected 8 SDES suites, found {suites}.");
 }
 
+static bool OpusLoads()
+{
+    string? path = Environment.GetEnvironmentVariable("HPD_LIBOPUS_PATH");
+    if (!LibOpusCodecProviderFactory.TryCreate(new LibOpusOptions { LibraryPath = string.IsNullOrEmpty(path) ? null : path }, out LibOpusCodecProviderFactory? factory, out _))
+    {
+        return false;
+    }
+
+    factory!.Dispose();
+    return true;
+}
+
 static void SmokeRfc4733Calls()
 {
     // Two calls with telephone-event negotiated: digits sent on one arrive on the other as RFC 4733 DtmfEvents.
@@ -1165,7 +1314,9 @@ static void SmokeRfc4733Calls()
     WebRtcCall? answerer = null;
     try
     {
-        Require(offerer.LocalDescription.Contains("telephone-event/48000", StringComparison.Ordinal), "The WebRTC offer did not carry telephone-event/48000.");
+        // telephone-event runs at the audio codec's clock: 48000 beside Opus, 8000 beside the G.711 fallback when libopus is absent.
+        string telephoneEvent = OpusLoads() ? "telephone-event/48000" : "telephone-event/8000";
+        Require(offerer.LocalDescription.Contains(telephoneEvent, StringComparison.Ordinal), $"The WebRTC offer did not carry {telephoneEvent}.");
         answerer = WebRtcCall.AnswerAsync(offerer.LocalDescription, options, null, cancellationToken: timeout.Token).GetAwaiter().GetResult();
         offerer.AcceptAnswerAsync(answerer.LocalDescription, timeout.Token).GetAwaiter().GetResult();
         Task.WhenAll(offerer.WaitForConnectedAsync(timeout.Token), answerer.WaitForConnectedAsync(timeout.Token)).GetAwaiter().GetResult();
@@ -1600,6 +1751,54 @@ static RtpAudioMediaMap CreateSmokeMediaMap(RtpAudioCodec codec)
 }
 
 
+// A video call as a consumer makes it: the defaults' video, two calls over loopback, a picture there and back.
+static void SmokeWebRtcVideoCall()
+{
+    WebRtcCallOptions options = RealtimeMediaDefaults.WebRtc with
+    {
+        BindAddress = IPAddress.Loopback,
+        Video = RealtimeMediaDefaults.Video
+    };
+    if (options.Video!.Codecs.Capabilities.Count == 0)
+    {
+        Require(string.IsNullOrEmpty(Environment.GetEnvironmentVariable("HPD_LIBVPX_PATH")), "libvpx did not load from HPD_LIBVPX_PATH.");
+        Console.WriteLine("WebRTC video call smoke skipped: libvpx is not available.");
+        return;
+    }
+
+    SmokeWebRtcVideoCallAsync(options).GetAwaiter().GetResult();
+    Console.WriteLine("WebRTC video call smoke: VP8 there and back.");
+}
+
+static async Task SmokeWebRtcVideoCallAsync(WebRtcCallOptions options)
+{
+    using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+    await using WebRtcCall offerer = await WebRtcCall.OfferAsync(options, cancellationToken: timeout.Token);
+    await using WebRtcCall answerer = await WebRtcCall.AnswerAsync(offerer.LocalDescription, options, cancellationToken: timeout.Token);
+    await offerer.AcceptAnswerAsync(answerer.LocalDescription, timeout.Token);
+    await Task.WhenAll(offerer.WaitForConnectedAsync(timeout.Token), answerer.WaitForConnectedAsync(timeout.Token));
+
+    var format = new VideoFrameFormat { PixelFormat = VideoPixelFormat.I420, Width = 320, Height = 240 };
+    byte[] data = new byte[format.ByteLength];
+    data.AsSpan().Fill(128);
+    VideoFrame picture = VideoFrame.CreateContiguous(format, data);
+    foreach ((WebRtcCall from, WebRtcCall to) in new[] { (offerer, answerer), (answerer, offerer) })
+    {
+        await using IAsyncEnumerator<OwnedVideoFrame> received = to.Video.ReadAsync(timeout.Token).GetAsyncEnumerator(timeout.Token);
+        Task<bool> arrived = received.MoveNextAsync().AsTask();
+        using var tick = new PeriodicTimer(TimeSpan.FromMilliseconds(40));
+        while (!arrived.IsCompleted)
+        {
+            from.Video.Outbound.TryWrite(picture);
+            await tick.WaitForNextTickAsync(timeout.Token);
+        }
+
+        Require(await arrived, "The video call ended before a picture arrived.");
+        using OwnedVideoFrame frame = received.Current;
+        Require(frame.Frame.Format.Width == 320 && frame.Frame.Format.Height == 240, "The video call changed the picture size.");
+    }
+}
+
 static void SmokeWebRtcCall()
 {
     WebRtcCallOptions options = RealtimeMediaDefaults.WebRtc with { BindAddress = IPAddress.Loopback };
@@ -1815,7 +2014,9 @@ static void SmokeCarrierCall()
         twilio.Send($$$"""{"event":"stop","sequenceNumber":"8","streamSid":"{{{SmokeTwilioPeer.StreamSid}}}","stop":{"accountSid":"{{{accountSid}}}","callSid":"{{{callSid}}}"}}""");
         call.WaitForEndAsync().WaitAsync(timeout.Token).GetAwaiter().GetResult();
         media.WaitAsync(timeout.Token).GetAwaiter().GetResult();
-        Require(call.End == CallEnd.RemoteHungUp && host.ActiveCalls == 0 && api.Requests.Count == 0, "Twilio's stop did not end the call as a remote hang-up without REST.");
+        Require(call.End == CallEnd.RemoteHungUp, $"Twilio's stop ended the call as {call.End}, not as a remote hang-up.");
+        Require(api.Requests.Count == 0, "Twilio's stop led to a REST request.");
+        SmokeWaitUntil(() => host.ActiveCalls == 0, timeout.Token, "The host kept the call Twilio's stop ended.");     // the host hears the end after the call reports it
     }
     finally
     {
@@ -2476,4 +2677,21 @@ internal sealed class SmokeSrtpProvider : IWebRtcPacketProtectorFactoryProvider
 {
     public IPacketProtectorFactory Create(SrtpProtectionMaterial material, int replayWindowSize) =>
         new SrtpPacketProtectorFactoryBuilder().Create(material, new SrtpPacketProtectionOptions());
+}
+
+file sealed class SmokePipelineSink : IOwnedVideoFrameSink
+{
+    public SemaphoreSlim Arrived { get; } = new(0);
+
+    public int Width { get; private set; }
+
+    public int Height { get; private set; }
+
+    public bool TryWrite(in OwnedVideoFrame frame)
+    {
+        Width = frame.Frame.Format.Width;
+        Height = frame.Frame.Format.Height;
+        Arrived.Release();
+        return true;
+    }
 }

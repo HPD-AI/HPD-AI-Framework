@@ -64,6 +64,25 @@ public class ComposedTransformTests
         Assert.Equal("gpu:0", composed.Properties.DevicePreference?.DeviceId);
     }
 
+    [Fact]
+    public void Properties_Resources_AddMemory_AndTakeTheStrictestParallelism()
+    {
+        static ITransform With(long? memory, int? parallelism)
+            => new FakeTransformWithResources(new ResourceRequirements(memory, parallelism));
+
+        Assert.Equal(new ResourceRequirements(30, 2),
+            new ComposedTransform([With(10, 4), ColumnSelectTransform.Keep("A"), With(20, null), With(null, 2)]).Properties.Resources);
+        Assert.Equal(new ResourceRequirements(), new ComposedTransform([With(null, null)]).Properties.Resources);
+        Assert.Null(new ComposedTransform([ColumnSelectTransform.Keep("A")]).Properties.Resources);
+    }
+
+    private sealed class FakeTransformWithResources(ResourceRequirements resources) : ITransform
+    {
+        public TransformProperties Properties => new() { Resources = resources };
+        public ISchema GetOutputSchema(ISchema inputSchema) => inputSchema;
+        public IDataHandle Apply(IDataHandle input) => input;
+    }
+
     private sealed class FakeStatefulTransform : ITransform
     {
         public TransformProperties Properties => new() { IsStateful = true, PreservesRowCount = true };

@@ -204,7 +204,7 @@ internal static partial class LiveKitLog
     public static partial void DataChannelOpen(ILogger logger, string label, ushort streamId, long maxMessageBytes);
 
     [LoggerMessage(EventId = 5468, EventName = "LiveKitDataChannelClosed", Level = LogLevel.Warning,
-        Message = "LiveKit: data channel {Label} closed while the membership lasts ({Reason}); the room is rejoined for fresh channels.")]
+        Message = "LiveKit: data channel {Label} closed while the membership lasts ({Reason}); the room is rejoined for fresh channels, unless the server ends the session first.")]
     public static partial void DataChannelClosed(ILogger logger, string label, string reason);
 
     [LoggerMessage(EventId = 5469, EventName = "LiveKitDataReplayed", Level = LogLevel.Information,

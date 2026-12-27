@@ -140,7 +140,7 @@ public sealed class LiveKitDialer : ICallDialer
         LiveKitCall call;
         try
         {
-            call = await rooms.Host.AdmitAsync(callId, rooms.RouteName, async ct =>
+            call = await rooms.Calls.AdmitAsync(callId, rooms.RouteName, async ct =>
             {
                 (room, created) = await OpenRoomAsync(placement, ct).ConfigureAwait(false);
                 return room.CreateDialedCall(callId, placement.Identity, placement.To, From(placement, room));

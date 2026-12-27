@@ -11,8 +11,9 @@ namespace HPD.Media.Dtls.BouncyCastle.Tests;
 
 /// <summary>
 /// The offer and answer of a WebRTC audio call, as text. The expected text was captured before the RTP transport took over
-/// the peer connection's media (V-S1) and differs from it only by the offer's session-level <c>a=extmap-allow-mixed</c>
-/// (RFC 8285 section 6); the answer carries it only when the offer did. Only the values that change on every run (origin,
+/// the peer connection's media (V-S1) and differs from it by the offer's session-level <c>a=extmap-allow-mixed</c>
+/// (RFC 8285 section 6), which the answer carries only when the offer did, and by two lines in each description (V-S2, design section 11
+/// item 1): Opus's <c>a=rtcp-fb:111 transport-cc</c> and the draft-01 transport-wide sequence number <c>a=extmap:3</c>. Only the values that change on every run (origin,
 /// ICE credentials, fingerprints, SSRCs, CNAMEs, candidates) are replaced by tokens.
 /// </summary>
 [Collection(RealtimeTimingCollection.Name)]
@@ -135,10 +136,12 @@ a=fmtp:111 minptime=10;useinbandfec=1
 a=fmtp:110 0-15
 a=fmtp:126 0-15
 a=rtcp-fb:111 nack
+a=rtcp-fb:111 transport-cc
 a=rtcp-fb:0 nack
 a=rtcp-fb:8 nack
 a=extmap:1 urn:ietf:params:rtp-hdrext:ssrc-audio-level
 a=extmap:4 urn:ietf:params:rtp-hdrext:sdes:mid
+a=extmap:3 http://www.ietf.org/id/draft-holmer-rmcat-transport-wide-cc-extensions-01
 a=setup:actpass
 a=rtcp-mux
 a=rtcp-rsize
@@ -168,8 +171,10 @@ a=fmtp:111 minptime=10;useinbandfec=1
 a=fmtp:110 0-15
 a=fmtp:126 0-15
 a=rtcp-fb:111 nack
+a=rtcp-fb:111 transport-cc
 a=extmap:1 urn:ietf:params:rtp-hdrext:ssrc-audio-level
 a=extmap:4 urn:ietf:params:rtp-hdrext:sdes:mid
+a=extmap:3 http://www.ietf.org/id/draft-holmer-rmcat-transport-wide-cc-extensions-01
 a=setup:active
 a=rtcp-mux
 a=rtcp-rsize

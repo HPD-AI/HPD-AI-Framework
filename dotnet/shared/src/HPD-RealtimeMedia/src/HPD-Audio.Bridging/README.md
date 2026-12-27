@@ -16,4 +16,5 @@ dotnet add package HPD-Audio.Bridging
 ## Use When
 
 Use this package to connect two callers to each other: `await AudioBridge.RunAsync(first, second)`
-waits for both calls to connect, bridges them, and returns when either ends.
+waits for both calls to connect, bridges them, and returns when either ends. Both legs need audio both ways
+when the bridge starts; a leg that later stops sending or receiving is waited for, not ended.

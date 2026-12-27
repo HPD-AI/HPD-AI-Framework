@@ -470,15 +470,31 @@ internal sealed partial class LiveKitRoomEngine
                 // is being recovered the recovery goes on; a resume that completes with the channels closed then rejoins.
                 closed.Generation.Closed = true;
                 LiveKitLog.DataChannelClosed(logger, closed.Label, closed.Reason);
-                if (state == LiveKitRoomConnectionState.Connected)
+                if (state == LiveKitRoomConnectionState.Connected && dataDownTimer is null)
                 {
-                    return BeginRecoveryAsync(LiveKitReconnectKind.Rejoin, ReconnectReason.RrPublisherFailed, $"data channel {closed.Label} closed ({closed.Reason})");
+                    RejoinUnlessTheServerEndsTheSession(closed.Generation, $"data channel {closed.Label} closed ({closed.Reason})");
                 }
 
                 break;
         }
 
         return ValueTask.CompletedTask;
+    }
+
+    /// <summary>
+    /// A connected session's data channels closed. A server that ends the session closes its transport and sends its leave
+    /// request on the signal connection, in either order: rejoining at once would discard that request with the connection
+    /// that carries it, and join a deleted room anew. So the rejoin waits <see cref="LiveKitRoomOptions.ResumeAfter"/>, as
+    /// lost media does, and reliable packets are queued meanwhile (loop).
+    /// </summary>
+    private void RejoinUnlessTheServerEndsTheSession(DataGeneration generation, string why)
+    {
+        DeferData();
+        dataDownTimer = options.TimeProvider.CreateTimer(static boxed =>
+        {
+            var (engine, closed, reason) = ((LiveKitRoomEngine, DataGeneration, string))boxed!;
+            engine.Post(new DataDownInput(closed, reason));
+        }, (this, generation, why), options.ResumeAfter, Timeout.InfiniteTimeSpan);
     }
 
     /// <summary>A resume completed on a peer connection whose data channels closed meanwhile: a full rejoin opens fresh ones (loop).</summary>

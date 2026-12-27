@@ -63,9 +63,10 @@ public sealed partial class AudioPipeline : IAsyncDisposable
     private readonly object mediaGate = new();
     private readonly RtpSender? sender;
     private readonly RtpReceiver[] receivers;
-    private readonly BoundedAudioFramePipe? inbound;
-    private readonly IAudioFrameViewSink? inboundSink;
-    private readonly AudioFormat inboundFormat;
+    // The receiving half, made when a map first receives.
+    private BoundedAudioFramePipe? inbound;
+    private IAudioFrameViewSink? inboundSink;
+    private AudioFormat inboundFormat;
     private readonly SemaphoreSlim dtmfSend = new(1, 1);
     private RtpAudioMediaMap mediaMap;
     private Task[] receiveLoops = [];
@@ -83,38 +84,24 @@ public sealed partial class AudioPipeline : IAsyncDisposable
         mediaMap = options.MediaMap;
         sender = options.Sender;
         receivers = [.. options.Receivers];
-        if (options.MediaMap.CanReceive)
-        {
-            RtpAudioFormatBinding primary = options.MediaMap.PrimaryFormat;
-            inboundFormat = new AudioFormat
-            {
-                SampleFormat = AudioSampleFormat.Pcm16,
-                SampleRate = primary.EncodedFormat.SampleRate,
-                ChannelCount = primary.EncodedFormat.ChannelCount
-            };
-            if (options.InboundAudioSink is { } direct)
-            {
-                inboundSink = direct;
-            }
-            else
-            {
-                inbound = new BoundedAudioFramePipe(inboundFormat, options.InboundFrameCapacity);
-                inboundSink = new CopyingFrameSink(inbound);
-            }
-        }
     }
 
-    /// <summary>Gets decoded audio from the remote peer, or null when the pipeline does not receive.</summary>
-    public IAudioSource? InboundAudio => inbound;
+    /// <summary>
+    /// Gets decoded audio from the remote peer, or null when no media map has received yet, or the pipeline was given an
+    /// <see cref="AudioPipelineOptions.InboundAudioSink"/>. The source is made with the first map that receives, and stays
+    /// when a later one stops receiving: nothing arrives until one receives again.
+    /// </summary>
+    public IAudioSource? InboundAudio => Volatile.Read(ref inbound);
 
     /// <summary>
-    /// Gets the sink for audio to send, or null when the pipeline does not send. With
+    /// Gets the sink for audio to send, or null when no media map has sent yet. It is made with the first map that sends, and
+    /// stays when a later one stops sending: what is written meanwhile is dropped. With
     /// <see cref="AudioPipelineOptions.Scheduling"/> it queues frames written ahead of real time,
     /// <see cref="IAudioSink.WriteAsync"/> waits while the queue is full, <see cref="IAudioSink.FlushAsync"/>
     /// waits until the queue is sent, and <see cref="IClearableAudioSink.ClearAsync"/> drops it; without
     /// scheduling nothing is queued.
     /// </summary>
-    public IClearableAudioSink? OutboundAudio => outbound;
+    public IClearableAudioSink? OutboundAudio => Volatile.Read(ref outbound);
 
     /// <summary>Gets the sender the pipeline sends on, or null for a pipeline that only receives.</summary>
     public RtpSender? Sender => sender;
@@ -416,7 +403,10 @@ public sealed partial class AudioPipeline : IAsyncDisposable
     }
 
     /// <summary>
-    /// Applies the media map of a renegotiated media generation. Payload maps are swapped in place,
+    /// Applies the media map of a renegotiated media generation. A map that receives or sends for the first time makes that
+    /// half of the pipeline (<see cref="InboundAudio"/>, <see cref="OutboundAudio"/>, the playout loop, the playback tracker);
+    /// a half whose direction ends stays idle and comes back with it. The first map that sends needs the pipeline to have a
+    /// <see cref="AudioPipelineOptions.Sender"/> with its codec negotiated, and the first that receives a receiver. Payload maps are swapped in place,
     /// so the sender's SSRC and sequence numbers and the timestamps carry on; packets of
     /// payload types the new map keeps are accepted throughout, and decoders of codecs it keeps carry on.
     /// A new direction takes effect at once. The transport's own state (<see cref="RtpTransport.Apply"/>) is the caller's to update:
@@ -424,8 +414,9 @@ public sealed partial class AudioPipeline : IAsyncDisposable
     /// through a sender that still sends.
     /// </summary>
     /// <returns>
-    /// False, leaving the pipeline unchanged, when the new map no longer sends the sending
-    /// payload type with the same codec, or the sender's negotiated codec is no longer on that payload type; that needs a new pipeline.
+    /// False, leaving the pipeline unchanged, when the new map sends and no longer sends the sending payload type with the same
+    /// codec, or the sender's negotiated codec is not on that payload type, or the pipeline has no sender or receiver for a
+    /// direction the map opens; that needs a new pipeline.
     /// </returns>
     public bool UpdateMediaMap(RtpAudioMediaMap map)
     {
@@ -438,17 +429,27 @@ public sealed partial class AudioPipeline : IAsyncDisposable
                 return true;
             }
 
-            if (outbound is { } sink &&
-                (!map.SendFormats.TryGetFormat(sink.PayloadType, out RtpAudioFormatBinding sending) ||
-                 !RtpAudioMediaMap.SameCodec(sending.EncodedFormat, sink.Binding.EncodedFormat) ||
-                 sender?.NegotiatedCodec?.PayloadType != sink.PayloadType))
+            if (disposing)
+            {
+                return true;
+            }
+
+            if ((map.CanSend && !CanSendWith(map)) || (map.CanReceive && receivers.Length == 0))
             {
                 AudioPipelineLog.MediaMapRejected(logger);
                 return false;
             }
 
             mediaMap = map;
-            outbound?.UpdateFormatMap(map);
+            if (outbound is { } sink)
+            {
+                sink.UpdateFormatMap(map);
+            }
+            else if (map.CanSend)
+            {
+                StartSendingLocked();
+            }
+
             ApplyReceiveMapLocked(map);
             AudioPipelineLog.MediaMapUpdated(logger, map.CanReceive, map.CanSend);
             return true;
@@ -467,28 +468,94 @@ public sealed partial class AudioPipeline : IAsyncDisposable
             if (!disposing)
             {
                 ResetInboundLocked();
+                options.CaptureTimeline?.ResetRemote();
             }
+        }
+    }
+
+    private bool CanSendWith(RtpAudioMediaMap map)
+    {
+        if (sender?.NegotiatedCodec is not { } negotiated)
+        {
+            return false;
+        }
+
+        if (outbound is not { } sink)
+        {
+            return negotiated.PayloadType == (options.SendPayloadType ?? map.PrimarySendPayloadType);
+        }
+
+        return map.SendFormats.TryGetFormat(sink.PayloadType, out RtpAudioFormatBinding sending) &&
+            RtpAudioMediaMap.SameCodec(sending.EncodedFormat, sink.Binding.EncodedFormat) &&
+            negotiated.PayloadType == sink.PayloadType;
+    }
+
+    private void StartSendingLocked()
+    {
+        if (TryCreateOutbound(out OutboundAudioSink? sink))
+        {
+            Volatile.Write(ref outbound, sink);
+            sender!.SetClock(sink);
+            sender.SetObserver(sink);
+        }
+    }
+
+    private void StartReceivingLocked()
+    {
+        if (inboundSink is not null)
+        {
+            return;
+        }
+
+        RtpAudioFormatBinding primary = mediaMap.PrimaryFormat;
+        inboundFormat = new AudioFormat
+        {
+            SampleFormat = AudioSampleFormat.Pcm16,
+            SampleRate = primary.EncodedFormat.SampleRate,
+            ChannelCount = primary.EncodedFormat.ChannelCount
+        };
+        if (options.InboundAudioSink is { } direct)
+        {
+            inboundSink = direct;
+        }
+        else
+        {
+            var pipe = new BoundedAudioFramePipe(inboundFormat, options.InboundFrameCapacity);
+            inboundSink = new CopyingFrameSink(pipe);
+            Volatile.Write(ref inbound, pipe);
+        }
+
+        if (options.JitterBuffer is not null)
+        {
+            playoutTimer = new PeriodicTimer(PlayoutPeriod);
+            playoutLoop = PlayoutLoopAsync(playoutTimer);
         }
     }
 
     private void Activate()
     {
-        if (mediaMap.CanSend && TryCreateOutbound(out OutboundAudioSink? sink))
+        lock (mediaGate)
         {
-            outbound = sink;
-            sender!.SetClock(sink);
-            sender.SetObserver(sink);
-        }
+            if (mediaMap.CanSend)
+            {
+                StartSendingLocked();
+            }
 
-        if (options.JitterBuffer is not null && inboundSink is not null)
-        {
-            playoutTimer = new PeriodicTimer(PlayoutPeriod);
-            playoutLoop = PlayoutLoopAsync(playoutTimer);
+            if (mediaMap.CanReceive)
+            {
+                StartReceivingLocked();
+            }
         }
 
         receiveLoops = new Task[receivers.Length];
         for (int i = 0; i < receivers.Length; i++)
         {
+            // A retransmission that arrives after the jitter buffer would play it is of no use: stop asking for it (design section 6).
+            if (options.JitterBuffer is { } buffering)
+            {
+                receivers[i].RepairHorizon = buffering.MaxDelay;
+            }
+
             receiveLoops[i] = ReceiveLoopAsync(receivers[i], stop.Token);
         }
 
@@ -527,9 +594,73 @@ public sealed partial class AudioPipeline : IAsyncDisposable
         // RFC 3550 section 5.1: the initial timestamp is random; the sender chooses the sequence number.
         uint timestamp = System.Buffers.Binary.BinaryPrimitives.ReadUInt32BigEndian(RandomNumberGenerator.GetBytes(4));
         var pump = new RtpAudioOutboundPump(realtime, map, sending, payloadType, timestamp);
-        sink = new OutboundAudioSink(pcm, pump, encoder, payloadType, binding, mediaMap, options);
+        sink = new OutboundAudioSink(pcm, pump, encoder, payloadType, binding, mediaMap, options, sending.TimeProvider, logger) { RateSender = sending };
+        RegisterAllocation(sending, encoder, binding.EncodedFormat, sink.OverheadBitsPerSecond);
         return true;
     }
+
+    /// <summary>
+    /// Tells the bitrate allocator what the sender needs (design section 6), in the allocator's units: the payload rate plus the per-packet overhead at
+    /// the packet rate. An encoder with rate control asks for its own range and enforced
+    /// minimum, and its maximum is the rate it was configured with; a fixed-rate codec asks for exactly its rate. The sender's own maximum is
+    /// kept when it is lower.
+    /// </summary>
+    private void RegisterAllocation(RtpSender sending, IAudioEncoder encoder, in EncodedAudioFormat format, long overhead)
+    {
+        long minimum;
+        long maximum;
+        if (encoder is IAudioEncoderRateControl control)
+        {
+            minimum = control.MinimumBitrate;
+            maximum = control.MaximumBitrate;
+        }
+        else
+        {
+            minimum = maximum = FixedBitrate(format);
+        }
+
+        // The allocator counts RTP header, extensions and SRTP tag as well as payload: the request is the encoder's rate plus what each second of packets adds.
+        minimum += overhead;
+        maximum += overhead;
+
+        sending.SetAllocationParameters(new RtpAllocationParameters
+        {
+            MinBitrate = minimum,
+            EnforceMinimum = true,
+            PriorityBitrate = minimum,
+            Elastic = false
+        });
+
+        RtpSendParameters parameters = sending.GetParameters();
+        if (parameters.Encodings.Count != 1)
+        {
+            return;
+        }
+
+        RtpEncodingParameters encoding = parameters.Encodings[0];
+        int ceiling = (int)Math.Min(maximum, int.MaxValue);
+        if (encoding.MaxBitrate is { } existing && existing < ceiling)
+        {
+            return;
+        }
+
+        try
+        {
+            sending.SetParameters(parameters with { Encodings = [encoding with { MaxBitrate = ceiling }] });
+        }
+        catch (InvalidOperationException)
+        {
+            // Another caller changed the parameters between the read and the write: the allocator keeps the maximum it has.
+        }
+    }
+
+    /// <summary>The payload bitrate of a codec that cannot change its rate: G.711 and G.722 are 64 kbit/s, L16 is its sample rate times 16 bits.</summary>
+    private static long FixedBitrate(in EncodedAudioFormat format) => format.Encoding switch
+    {
+        AudioEncoding.Pcmu or AudioEncoding.Pcma or AudioEncoding.G722 => 64_000,
+        AudioEncoding.L16 or AudioEncoding.L16LittleEndian => (long)(format.RtpClockRate ?? format.SampleRate) * format.ChannelCount * 16,
+        _ => RtpAllocationParameters.DefaultAudioMaxBitrate
+    };
 
     /// <summary>Copies decoded views out of the decoder's scratch buffer into the inbound pipe.</summary>
     private sealed class CopyingFrameSink(BoundedAudioFramePipe pipe) : IAudioFrameViewSink
@@ -543,6 +674,7 @@ public sealed partial class AudioPipeline : IAsyncDisposable
                 SamplesPerChannel = frame.SamplesPerChannel,
                 RecoveryKind = frame.RecoveryKind,
                 Flags = frame.Flags,
+                CaptureTime = frame.CaptureTime,
                 ObservedAt = DateTimeOffset.UtcNow
             });
         }

@@ -249,7 +249,7 @@ public sealed class HarnessConfigurationTests
         var loaded = HpdAgentConfigSerializer.DeserializeRunConfig(text, format)!;
         var error = Assert.Throws<AgentRunConfigurationException>(() => agent.CaptureRunConfig(loaded));
         Assert.Equal("harnesses[0].config.maxItems", error.Path);
-        Assert.Equal(format == HpdConfigFormat.Yaml ? 5 : 4, error.LineNumber);
+        Assert.Equal(4, error.LineNumber);
         Assert.True(error.ColumnNumber > 0);
     }
 

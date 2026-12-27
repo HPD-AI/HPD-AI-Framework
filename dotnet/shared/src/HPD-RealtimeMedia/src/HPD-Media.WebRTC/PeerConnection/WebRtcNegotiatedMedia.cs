@@ -7,24 +7,39 @@ namespace HPD.Media.WebRTC;
 
 /// <summary>
 /// The header-extension identifiers of one connection (RFC 9143 section 12: one identifier space covers the bundle, so a URI keeps
-/// its identifier in every section). The audio level and the media identifier keep 1 and 4, the numbers browsers use; the other
-/// extensions take the lowest free one from 1 to 14 (RFC 8285 section 4.2). An identifier a peer used for an extension stays that
-/// extension's, across renegotiations.
+/// its identifier in every section). The audio level, the absolute send time, the draft-01 transport-wide sequence number, the media
+/// identifier, the playout delay and the video orientation take 1, 2, 3, 4, 5 and 13, the numbers browsers use; the other extensions take
+/// the lowest free one from 1 to 14 (RFC 8285 section 4.2). An identifier a peer used for an extension stays that extension's, across
+/// renegotiations, and an identifier a peer used for any extension is not given to another one.
 /// </summary>
 internal sealed class WebRtcExtensionRegistry
 {
     private const int FirstId = 1;
     private const int LastOneByteId = 14;
+    private const int ReservedOneByteId = 15;
+    private const int LastId = 255;
+    private const int PlayoutDelayDefaultId = 5;
+    private const int VideoOrientationDefaultId = 13;
     private const int AudioLevelDefaultId = 1;
+    private const int AbsoluteSendTimeDefaultId = 2;
+    private const int TransportSequenceNumberDefaultId = 3;
     private const int MidDefaultId = 4;
 
     private readonly IReadOnlyList<RtpHeaderExtensionCapability> capabilities;
+    private readonly bool offerSequenceNumber;
     private readonly Dictionary<string, int> ids = new(StringComparer.Ordinal);
     private readonly object gate = new();
 
-    public WebRtcExtensionRegistry(IReadOnlyList<RtpHeaderExtensionCapability> capabilities)
+    // Every identifier a peer's description used, and the URIs it used them for.
+    private readonly HashSet<int> peerIds = [];
+    private readonly HashSet<string> peerUris = new(StringComparer.Ordinal);
+
+    /// <param name="capabilities">The extensions the connection offers and accepts.</param>
+    /// <param name="offerSequenceNumber">Whether the transport-wide sequence number is offered: transport-wide feedback needs it, RFC 8888 does not.</param>
+    public WebRtcExtensionRegistry(IReadOnlyList<RtpHeaderExtensionCapability> capabilities, bool offerSequenceNumber)
     {
         this.capabilities = capabilities;
+        this.offerSequenceNumber = offerSequenceNumber;
 
         // The extensions with well-known numbers claim them first, so the list's order does not move them.
         foreach (RtpHeaderExtensionCapability capability in capabilities)
@@ -39,20 +54,34 @@ internal sealed class WebRtcExtensionRegistry
         {
             if (!ids.ContainsKey(capability.Uri))
             {
-                ids[capability.Uri] = LowestFreeLocked();
+                int free = LowestFreeLocked();
+                if (free > LastOneByteId)
+                {
+                    throw new InvalidOperationException("The connection offers more header extensions than the one-byte identifier space holds (1 to 14).");
+                }
+
+                ids[capability.Uri] = free;
             }
         }
     }
 
     /// <summary>Gets the extensions to offer for a kind, in the capabilities' order, with the connection's identifiers.</summary>
-    public SdpExtMap[] Offer(RtpMediaKind kind)
+    public SdpExtMap[] Offer(RtpMediaKind kind) => Extensions(kind, answering: false);
+
+    /// <summary>
+    /// Gets the extensions an answer may keep for a kind: the ones <see cref="Offer"/> lists and the ones the connection only answers
+    /// (<see cref="RtpHeaderExtensionCapability.AnswerOnly"/>).
+    /// </summary>
+    public SdpExtMap[] Answerable(RtpMediaKind kind) => Extensions(kind, answering: true);
+
+    private SdpExtMap[] Extensions(RtpMediaKind kind, bool answering)
     {
         lock (gate)
         {
             var offered = new List<SdpExtMap>(capabilities.Count);
             foreach (RtpHeaderExtensionCapability capability in capabilities)
             {
-                if (capability.OffersFor(kind))
+                if (capability.OffersFor(kind) && (answering || (!capability.AnswerOnly && (offerSequenceNumber || !IsSequenceNumber(capability.Uri)))))
                 {
                     offered.Add(new SdpExtMap
                     {
@@ -72,16 +101,30 @@ internal sealed class WebRtcExtensionRegistry
         }
     }
 
-    /// <summary>Records the identifiers a peer's description uses for extensions this side supports: they are the connection's from now on.</summary>
+    /// <summary>
+    /// Records the identifiers a peer's description uses. The ones it uses for extensions this side supports are the connection's from now
+    /// on; an extension of this side that had one of the others moves to a free identifier, above 14 when the one-byte ones ran out.
+    /// </summary>
     public void Learn(ReadOnlySpan<SdpExtMap> extMaps)
     {
         lock (gate)
         {
             foreach (SdpExtMap map in extMaps)
             {
-                if (map.Id is < FirstId or > LastOneByteId || !ids.TryGetValue(map.Uri, out int current) || current == map.Id)
+                if (map.Id is < FirstId or > LastId)
                 {
                     continue;
+                }
+
+                peerIds.Add(map.Id);
+                bool supported = ids.TryGetValue(map.Uri, out int current);
+                if (supported)
+                {
+                    peerUris.Add(map.Uri);
+                    if (current == map.Id)
+                    {
+                        continue;
+                    }
                 }
 
                 string? displaced = null;
@@ -94,7 +137,17 @@ internal sealed class WebRtcExtensionRegistry
                     }
                 }
 
-                ids[map.Uri] = map.Id;
+                // A peer that gives one identifier two meanings breaks the bundle; an extension it agreed on is not moved for the second one.
+                if (!supported && displaced is not null && peerUris.Contains(displaced))
+                {
+                    continue;
+                }
+
+                if (supported)
+                {
+                    ids[map.Uri] = map.Id;
+                }
+
                 if (displaced is not null)
                 {
                     ids.Remove(displaced);
@@ -147,36 +200,46 @@ internal sealed class WebRtcExtensionRegistry
         return false;
     }
 
-    private static int? DefaultId(string uri) => uri switch
+    private static bool IsSequenceNumber(string uri) => RtpHeaderExtension.KindOf(uri) is RtpHeaderExtensionKind.TransportSequenceNumber or RtpHeaderExtensionKind.TransportSequenceNumberV2;
+
+    private static int? DefaultId(string uri) => RtpHeaderExtension.KindOf(uri) switch
     {
-        RtpHeaderExtension.AudioLevelUri => AudioLevelDefaultId,
-        RtpHeaderExtension.MidUri => MidDefaultId,
+        RtpHeaderExtensionKind.AudioLevel => AudioLevelDefaultId,
+        RtpHeaderExtensionKind.AbsoluteSendTime => AbsoluteSendTimeDefaultId,
+        RtpHeaderExtensionKind.TransportSequenceNumber => TransportSequenceNumberDefaultId,
+        RtpHeaderExtensionKind.Mid => MidDefaultId,
+        RtpHeaderExtensionKind.PlayoutDelay => PlayoutDelayDefaultId,
+        RtpHeaderExtensionKind.VideoOrientation => VideoOrientationDefaultId,
         _ => null
     };
 
     private int LowestFreeLocked()
     {
-        for (int candidate = FirstId; candidate <= LastOneByteId; candidate++)
+        for (int candidate = FirstId; candidate <= LastId; candidate++)
         {
-            if (!ids.ContainsValue(candidate))
+            if (candidate != ReservedOneByteId && !ids.ContainsValue(candidate) && !peerIds.Contains(candidate))
             {
                 return candidate;
             }
         }
 
-        throw new InvalidOperationException("The connection offers more header extensions than the one-byte identifier space holds (1 to 14).");
+        throw new InvalidOperationException("The header extension identifiers are exhausted.");
     }
 }
 
 /// <summary>Reads the codecs a negotiation settled from the sections of an exchange.</summary>
 internal static class WebRtcNegotiatedMedia
 {
-    /// <summary>The codec this side sends: the first format of the answer that carries media, with the answer's feedback for it.</summary>
-    public static RtpCodecParameters? SendCodec(in SdpMediaSection answer, SdpFormatRules rules)
+    /// <summary>
+    /// The codec this side sends: the first format of the answer that carries media and that this side can encode
+    /// (<see cref="WebRtcCodecTable.IsDecodeOnly"/>), with the answer's feedback for it.
+    /// </summary>
+    public static RtpCodecParameters? SendCodec(in SdpMediaSection answer, SdpFormatRules rules, WebRtcCodecTable table, IReadOnlyList<RtpCodecCapability> selection)
     {
         foreach (byte payloadType in answer.PayloadTypes.Span)
         {
-            if (TryDescribe(answer, payloadType, rules, out RtpCodecParameters? codec) && !IsAuxiliary(codec!.MimeType))
+            if (TryDescribe(answer, payloadType, rules, out RtpCodecParameters? codec) && !IsAuxiliary(codec!.MimeType) &&
+                !table.IsDecodeOnly(Format(answer, payloadType, rules), selection))
             {
                 return codec;
             }
@@ -202,6 +265,30 @@ internal static class WebRtcNegotiatedMedia
         return [.. codecs];
     }
 
+    /// <summary>
+    /// The RTX format the answer pairs with the send codec (RFC 4588 section 8.1: <c>apt</c> names the primary's payload type), with its
+    /// <c>rtx-time</c>, or null when the answer has none for it.
+    /// </summary>
+    public static RtpRtxParameters? SendRtx(in SdpMediaSection answer, SdpFormatRules rules, RtpCodecParameters? primary)
+    {
+        if (primary is null)
+        {
+            return null;
+        }
+
+        foreach (byte payloadType in answer.PayloadTypes.Span)
+        {
+            if (TryDescribe(answer, payloadType, rules, out RtpCodecParameters? codec) &&
+                codec!.TryGetRtxParameters(out byte apt, out TimeSpan? rtxTime) &&
+                apt == primary.PayloadType)
+            {
+                return new RtpRtxParameters(payloadType, rtxTime);
+            }
+        }
+
+        return null;
+    }
+
     /// <summary>Every format of a section, as the payload types the receiver accepts: the local section lists what this side receives.</summary>
     public static RtpCodecParameters[] ReceiveCodecs(in SdpMediaSection local, SdpFormatRules rules)
     {
@@ -225,6 +312,22 @@ internal static class WebRtcNegotiatedMedia
         mimeType.EndsWith("/rtx", StringComparison.OrdinalIgnoreCase) ||
         mimeType.EndsWith("/ulpfec", StringComparison.OrdinalIgnoreCase) ||
         mimeType.Contains("/flexfec", StringComparison.OrdinalIgnoreCase);
+
+    private static SdpMediaFormat Format(in SdpMediaSection section, byte payloadType, SdpFormatRules rules)
+    {
+        _ = SdpMediaNegotiator.TryResolveRtpMap(section.RtpMaps.Span, payloadType, rules, out SdpRtpMap map);
+        string? fmtp = null;
+        foreach (SdpFmtp candidate in section.Fmtps.Span)
+        {
+            if (candidate.PayloadType == payloadType)
+            {
+                fmtp = candidate.Parameters;
+                break;
+            }
+        }
+
+        return new SdpMediaFormat { RtpMap = map, Fmtp = fmtp };
+    }
 
     private static bool TryDescribe(in SdpMediaSection section, byte payloadType, SdpFormatRules rules, out RtpCodecParameters? codec)
     {
@@ -280,7 +383,7 @@ internal static class WebRtcDescriptionValidator
     {
         foreach (WebRtcMediaDescription media in offer.MediaDescriptions.Span)
         {
-            if (!media.IsRejected && media.SdpMedia.Kind == SdpMediaKind.Audio &&
+            if (!media.IsRejected && media.SdpMedia.Kind is SdpMediaKind.Audio or SdpMediaKind.Video &&
                 !SdpMediaNegotiator.TryValidateRemote(media.SdpMedia, rules, out SdpNegotiationError error))
             {
                 return error.Message;
@@ -369,9 +472,9 @@ internal static class WebRtcDescriptionValidator
 
     /// <summary>
     /// The same media type, encoding name, clock rate, channels, and RTCP feedback for one payload type in two sections (RFC 9143
-    /// section 9.1.1, RFC 8859). Format parameters are not compared: audio codecs differ in encoder-side parameters per section
-    /// in practice (a server's answer carries <c>usedtx</c> on the published section only), and none of them changes how packets
-    /// are parsed or demultiplexed.
+    /// section 9.1.1, RFC 8859), and for video the same <c>apt</c> and <c>packetization-mode</c>. Other format parameters are not
+    /// compared: codecs differ in encoder-side parameters per section in practice (a server's answer carries <c>usedtx</c> on the
+    /// published section only), and none of them changes how packets are parsed or demultiplexed.
     /// </summary>
     private static bool SameConfiguration(in SdpMediaSection left, in SdpMediaSection right, byte payloadType)
     {
@@ -390,7 +493,33 @@ internal static class WebRtcDescriptionValidator
             return false;
         }
 
+        // RTX is parsed through its apt, and H.264 packets through their packetization mode (RFC 6184 section 6): video sections that share
+        // a number must say the same.
+        if (left.Kind == SdpMediaKind.Video && !SamePacketFormat(left, right, payloadType))
+        {
+            return false;
+        }
+
         return SameFeedback(left, right, payloadType);
+    }
+
+    private static bool SamePacketFormat(in SdpMediaSection left, in SdpMediaSection right, byte payloadType)
+    {
+        static (string? Apt, string Mode) Read(in SdpMediaSection section, byte payloadType)
+        {
+            foreach (SdpFmtp fmtp in section.Fmtps.Span)
+            {
+                if (fmtp.PayloadType == payloadType)
+                {
+                    string? apt = SdpFormatText.TryGetParameter(fmtp.Parameters, "apt", out ReadOnlySpan<char> associated) ? associated.ToString() : null;
+                    return (apt, SdpFormatText.TryGetParameter(fmtp.Parameters, "packetization-mode", out ReadOnlySpan<char> mode) ? mode.ToString() : "0");
+                }
+            }
+
+            return (null, "0");
+        }
+
+        return Read(left, payloadType) == Read(right, payloadType);
     }
 
     private static bool TryFindRtpMap(in SdpMediaSection section, byte payloadType, out SdpRtpMap map)

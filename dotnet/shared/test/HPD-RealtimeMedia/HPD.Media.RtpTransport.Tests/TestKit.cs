@@ -35,6 +35,27 @@ internal class FakePath : IDatagramPath
 
     public int SentCount => Volatile.Read(ref sentCount);
 
+    /// <summary>Says whether the egress loop that sends on this path is parked with nothing to do; the kit that made the transport sets it.</summary>
+    public Func<bool>? SenderIdle { get; set; }
+
+    /// <summary>
+    /// Waits until the egress loop has sent what was queued, so that a test that expects a packet does not look before the loop ran. With the path
+    /// held (<c>SendGate</c>) the loop cannot finish and there is nothing to wait for.
+    /// </summary>
+    public async Task WaitForSenderIdleAsync()
+    {
+        long started = Environment.TickCount64;
+        while (SenderIdle is { } idle && !idle() && SendGate is not { IsCompleted: false })
+        {
+            if (Environment.TickCount64 - started > 10000)
+            {
+                throw new TimeoutException("The egress loop did not go idle.");
+            }
+
+            await Task.Delay(1);
+        }
+    }
+
     public IReadOnlyList<byte[]> Sent => [.. sent];
 
     public ValueTask<PathStateChange?> ReadStateChangeAsync(CancellationToken cancellationToken = default) =>
@@ -110,6 +131,15 @@ internal class FakePath : IDatagramPath
         return Sent;
     }
 
+    /// <summary>
+    /// Waits until at least <paramref name="count"/> media packets were sent. A test that waits for media waits with this one: a report that
+    /// falls due meanwhile is a datagram too, and so is a probe's padding, and <see cref="WaitForSentAsync"/> would take either for the packet.
+    /// </summary>
+    public Task WaitForMediaAsync(int count) => SendPathTests.WaitUntilAsync(() => Sent.Count(IsMedia) >= count);
+
+    /// <summary>Gets whether a sent datagram is an RTP packet that is not padding (RFC 3550 section 5.1, the P bit).</summary>
+    public static bool IsMedia(byte[] datagram) => !Wire.IsRtcp(datagram) && (datagram[0] & 0x20) == 0;
+
     /// <summary>Lets the egress loop catch up: waits briefly so a later assertion that nothing more was sent is meaningful.</summary>
     public static Task SettleAsync() => Task.Delay(150);
 
@@ -141,6 +171,7 @@ internal sealed class LatchingFakePath : FakePath, ILatchingDatagramPath
 internal sealed class CountingPath : IDatagramPath
 {
     private long count;
+    private volatile TaskCompletionSource? held;
 
     public IPEndPoint LocalEndPoint { get; } = new(IPAddress.Loopback, 10001);
 
@@ -159,7 +190,17 @@ internal sealed class CountingPath : IDatagramPath
     public ValueTask SendAsync(ReadOnlyMemory<byte> payload, CancellationToken cancellationToken = default)
     {
         Interlocked.Increment(ref count);
-        return ValueTask.CompletedTask;
+        return held is { } hold ? new ValueTask(hold.Task) : ValueTask.CompletedTask;
+    }
+
+    /// <summary>Makes the next send wait until <see cref="Release"/>, so that what is sent meanwhile queues.</summary>
+    public void Hold() => held = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+
+    public void Release()
+    {
+        TaskCompletionSource? hold = held;
+        held = null;
+        hold?.SetResult();
     }
 
     public ValueTask DisposeAsync() => ValueTask.CompletedTask;

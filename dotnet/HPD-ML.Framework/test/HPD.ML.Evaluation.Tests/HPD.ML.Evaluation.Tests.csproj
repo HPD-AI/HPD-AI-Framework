@@ -21,8 +21,14 @@
   </ItemGroup>
 
   <ItemGroup>
+    <Compile Include="..\Shared\RowContractTests.cs" Link="Shared\RowContractTests.cs" />
+  </ItemGroup>
+
+  <ItemGroup>
     <ProjectReference Include="..\..\src\HPD.ML.Evaluation\HPD.ML.Evaluation.csproj" />
     <ProjectReference Include="..\..\src\HPD.ML.Core\HPD.ML.Core.csproj" />
+    <ProjectReference Include="..\..\src\HPD.ML.BinaryClassification\HPD.ML.BinaryClassification.csproj" />
+    <ProjectReference Include="..\..\src\HPD.ML.LightGBM\HPD.ML.LightGBM.csproj" />
   </ItemGroup>
 
 </Project>

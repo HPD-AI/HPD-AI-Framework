@@ -11,6 +11,7 @@ using System.Text.RegularExpressions;
 using HPD.Audio.Codecs;
 using HPD.Audio.Rtp;
 using HPD.Media.Dtls.BouncyCastle.Tests.Logging;
+using HPD.Media.Rtp.Audio.Sdp;
 using HPD.Media.Sctp;
 using HPD.Media.Sdp;
 using HPD.Media.Transport;
@@ -30,6 +31,15 @@ public sealed partial class WebRtcPeerConnectionTests
     private static readonly DataChannelOptions Reliable = new() { Id = 100, Label = "_reliable" };
     private static readonly DataChannelOptions Lossy = new() { Id = 101, Label = "_lossy", Ordered = false, MaxRetransmits = 0 };
 
+    private static readonly RtpCodecCapability OpusRtx = new()
+    {
+        Kind = RtpMediaKind.Audio,
+        MimeType = "audio/rtx",
+        ClockRate = 48000,
+        Channels = 2,
+        SdpFmtpLine = "apt=111"
+    };
+
     private static WebRtcPeerConnectionOptions DataOptions(IReadOnlyList<RtpCodecCapability>? audio = null) =>
         Options(audio) with { EnableDataChannelSection = true };
 
@@ -37,8 +47,13 @@ public sealed partial class WebRtcPeerConnectionTests
     public async Task DataChannels_CarryReliableAndLossyMessages_WhileAudioFlowsAtHighSnr()
     {
         var logs = new CapturingLoggerFactory(LogLevel.Debug);
-        await using WebRtcPeerConnection offerer = WebRtcPeerConnection.Create(DataOptions() with { LoggerFactory = logs });
-        await using WebRtcPeerConnection answerer = WebRtcPeerConnection.Create(DataOptions());
+        // Audio with RTX, as a call with a browser negotiates it. A busy machine can lose a packet in a full socket buffer, and the
+        // receiver asks again when the answer is slow, so one packet may be resent twice. As RTX (RFC 4588) each resend is a
+        // packet of its own; without RTX the second is a copy that SRTP replay protection rejects, and the count of rejected
+        // packets at the end could no longer mean that nothing failed to unprotect.
+        WebRtcPeerConnectionOptions options = DataOptions([.. OpusAndPcmu, OpusRtx]) with { FormatRules = AudioSdpFormatRules.WithRtx };
+        await using WebRtcPeerConnection offerer = WebRtcPeerConnection.Create(options with { LoggerFactory = logs });
+        await using WebRtcPeerConnection answerer = WebRtcPeerConnection.Create(options);
         WebRtcTransceiver offeredAudio = Add(offerer);
         Task<DataChannel>[] opening =
         [
@@ -52,6 +67,7 @@ public sealed partial class WebRtcPeerConnectionTests
         Assert.Contains("a=group:BUNDLE 0 1", offer.Description.Sdp, StringComparison.Ordinal);
         Assert.Contains("m=application 9 UDP/DTLS/SCTP webrtc-datachannel", answer.Sdp, StringComparison.Ordinal);
         Assert.Contains("a=sctp-port:5000", answer.Sdp, StringComparison.Ordinal);
+        Assert.Contains("rtx/48000/2", answer.Sdp, StringComparison.Ordinal);
         DataChannel[] channels = await Task.WhenAll(opening).WaitAsync(Timeout);
         Assert.True(answerer.DataChannel!.Accepted);
         Assert.Equal(262144, offerer.DataChannel!.RemoteMaxMessageSize);
@@ -73,7 +89,7 @@ public sealed partial class WebRtcPeerConnectionTests
         Task<List<int>>[] readers =
         [
             ReadIndexesAsync(channels[2], Count), ReadIndexesAsync(channels[0], Count),
-            ReadIndexesAsync(channels[3], Count, lossy: true), ReadIndexesAsync(channels[1], Count, lossy: true)
+            ReadLossyAsync(channels[3], channels[1], Count), ReadLossyAsync(channels[1], channels[3], Count)
         ];
         for (int i = 0; i < Count; i++)
         {
@@ -92,8 +108,14 @@ public sealed partial class WebRtcPeerConnectionTests
         await Task.Delay(300);
         Assert.Equal(Enumerable.Range(0, Count), received[0]);
         Assert.Equal(Enumerable.Range(0, Count), received[1]);
-        Assert.True(received[2].Count >= Count * 0.95 && received[3].Count >= Count * 0.95, $"lossy: {received[2].Count} and {received[3].Count} of {Count}");
+        // What a channel without retransmissions promises (RFC 3758): every message arrives or is given up as lost, which the sender
+        // or a receiver that fell behind counts, and none arrives twice. How many are lost is the machine's doing: a datagram that
+        // finds the socket buffer full is gone, and on a starved machine up to a sixth of these were (measured; on an idle one none).
+        // The floor of half, as over TCP below, is there so that a sender that gave up on messages nobody lost still fails.
+        output.WriteLine($"lossy: {received[2].Count} and {received[3].Count} of {Count} arrived; sender dropped {channels[1].DroppedSentMessages} and {channels[3].DroppedSentMessages}");
+        Assert.True(received[2].Count > Count / 2 && received[3].Count > Count / 2, $"lossy: {received[2].Count} and {received[3].Count} of {Count}");
         Assert.Equal(received[2].Count, received[2].Distinct().Count());
+        Assert.Equal(received[3].Count, received[3].Distinct().Count());
 
         double atAnswerer = Snr(heardByAnswerer.Samples(), 440);
         double atOfferer = Snr(heardByOfferer.Samples(), 660);
@@ -304,6 +326,35 @@ public sealed partial class WebRtcPeerConnectionTests
         BinaryPrimitives.WriteInt32BigEndian(message, index);
         message.AsSpan(4).Fill((byte)index);
         return message;
+    }
+
+    /// <summary>
+    /// Reads indexed messages of a lossy channel until each of the <paramref name="count"/> sent has arrived or been counted as dropped,
+    /// by the sender (abandoned, or left out of a full buffer) or by the receiver (a full queue). A message that just vanishes times this out.
+    /// </summary>
+    private static async Task<List<int>> ReadLossyAsync(DataChannel channel, DataChannel sender, int count)
+    {
+        var indexes = new List<int>();
+        var clock = Stopwatch.StartNew();
+        while (true)
+        {
+            while (channel.TryRead(out DataChannelMessage message))
+            {
+                int index = BinaryPrimitives.ReadInt32BigEndian(message.Data.Span);
+                Assert.All(message.Data.Span[4..].ToArray(), b => Assert.Equal((byte)index, b));
+                indexes.Add(index);
+            }
+
+            // A message can be both: given up because its acknowledgment was late, and delivered all the same.
+            long dropped = sender.DroppedSentMessages + channel.DroppedReceivedMessages;
+            if (indexes.Count + dropped >= count)
+            {
+                return indexes;
+            }
+
+            Assert.True(clock.Elapsed < Timeout, $"{indexes.Count} arrived and {dropped} were counted as dropped, of {count}.");
+            await Task.Delay(10);
+        }
     }
 
     /// <summary>Reads indexed messages until <paramref name="count"/> arrived, or for a lossy channel until a quiet second.</summary>

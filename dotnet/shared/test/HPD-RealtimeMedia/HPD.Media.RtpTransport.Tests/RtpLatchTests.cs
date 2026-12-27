@@ -179,6 +179,116 @@ public sealed class RtpLatchTests
         Assert.Equal(Moved, relearned!.Value.New);
     }
 
+    [Theory]
+    [InlineData(RtpLatchingMode.Follow, false)]
+    [InlineData(RtpLatchingMode.Follow, true)]
+    [InlineData(RtpLatchingMode.Initial, false)]
+    public void TheSignaledRemote_HeardForTheFirstTimeAfterALatch_TakesTheMediaBack_Once(RtpLatchingMode mode, bool keyed)
+    {
+        RtpLatch latch = Create(keyed, mode, separateRtcp: true);
+        latch.OnRtp(Nat, true, Ssrc, 1, 0, out _, out _);
+        latch.OnRtp(Nat, true, Ssrc, 2, 0, out _, out _);
+        Assert.Equal(Nat, latch.RtpRemote);
+
+        // An invalid packet shows nothing.
+        Assert.Equal(RtpLatchVerdict.Drop, latch.OnRtp(Signaled, false, Ssrc, 3, 0, out RtpRemoteChange? invalid, out _));
+        Assert.Null(invalid);
+
+        Assert.Equal(RtpLatchVerdict.Accept, latch.OnRtp(Signaled, true, Ssrc, 3, 0, out RtpRemoteChange? back, out RtpRemoteChange? rtcp));
+        Assert.Equal(new RtpRemoteChange(Nat, Signaled, false, RtpRemoteChangeReason.SignaledRemoteHeard), back);
+        Assert.Equal(new RtpRemoteChange(new IPEndPoint(Nat.Address, Nat.Port + 1), SignaledRtcp, true, RtpRemoteChangeReason.RtcpFollowsRtp), rtcp);
+
+        // Heard now, so it is a remote like any other: the learned address needs the switch rules again.
+        for (ushort i = 4; i < 30; i++)
+        {
+            latch.OnRtp(Nat, true, Ssrc, i, Second / 2, out RtpRemoteChange? live, out _);
+            Assert.Null(live);
+        }
+
+        Assert.Equal(Signaled, latch.RtpRemote);
+    }
+
+    [Fact]
+    public void ASignaledRemoteThatWasHeardBefore_DoesNotTakeTheMediaBack()
+    {
+        RtpLatch latch = Create(keyed: false);
+        latch.OnRtp(Signaled, true, Ssrc, 1, 0, out _, out _);
+        for (ushort i = 3; i < 13; i++)
+        {
+            latch.OnRtp(Moved, true, Ssrc, i, 5 * Second, out _, out _);
+        }
+
+        Assert.Equal(Moved, latch.RtpRemote);
+
+        // A packet that was still on its way from the old address.
+        latch.OnRtp(Signaled, true, Ssrc, 2, 5 * Second, out RtpRemoteChange? late, out _);
+        Assert.Null(late);
+        Assert.Equal(Moved, latch.RtpRemote);
+    }
+
+    /// <summary>
+    /// A PBX behind a relay (Asterisk with <c>strictrtp=yes</c> behind Docker's proxy) echoes what it gets. Our packets to its signaled
+    /// address reach it through the relay. It answers to our signaled address, past the relay, until it has heard five
+    /// packets from one source; then it answers to that source and drops every other. So with a longer delay we learn its direct
+    /// address only after it has locked onto the relay.
+    /// </summary>
+    [Theory]
+    [InlineData(5)]
+    [InlineData(40)]
+    [InlineData(80)]
+    [InlineData(150)]
+    [InlineData(400)]
+    public void APbxThatLocksOntoTheSourceOfOurFirstPackets_IsHeardAtAnyDelay(int oneWayMilliseconds)
+    {
+        const long Millisecond = TimeSpan.TicksPerMillisecond;
+        IPEndPoint direct = Third;
+        RtpLatch latch = Create(keyed: false);
+        var toPbx = new Queue<(long At, IPEndPoint Destination)>();
+        var toUs = new Queue<(long At, IPEndPoint Source, ushort Sequence)>();
+        IPEndPoint? locked = null;
+        IPEndPoint? learning = null;
+        int learned = 0;
+        ushort sequence = 100;
+        int heardLate = 0;
+
+        for (int now = 0; now < 10_000; now++)
+        {
+            if (now % 20 == 0)
+            {
+                toPbx.Enqueue(((now + oneWayMilliseconds) * Millisecond, latch.RtpRemote!));
+            }
+
+            while (toPbx.TryPeek(out var sent) && sent.At <= now * Millisecond)
+            {
+                toPbx.Dequeue();
+                if (locked is null)
+                {
+                    learned = sent.Destination.Equals(learning) ? learned + 1 : 1;
+                    learning = sent.Destination;
+                    locked = learned == 5 ? learning : null;
+                }
+                else if (!sent.Destination.Equals(locked))
+                {
+                    continue;
+                }
+
+                toUs.Enqueue(((now + oneWayMilliseconds) * Millisecond, locked ?? direct, sequence++));
+            }
+
+            while (toUs.TryPeek(out var echo) && echo.At <= now * Millisecond)
+            {
+                toUs.Dequeue();
+                if (latch.OnRtp(echo.Source, true, Ssrc, echo.Sequence, now * Millisecond, out _, out _) == RtpLatchVerdict.Accept && now >= 9000)
+                {
+                    heardLate++;
+                }
+            }
+        }
+
+        // The last second has all of its 50 packets.
+        Assert.Equal(50, heardLate);
+    }
+
     [Fact]
     public void Rtcp_FollowsRtpToPortPlusOne_ThenLatchesOnItsOwn()
     {

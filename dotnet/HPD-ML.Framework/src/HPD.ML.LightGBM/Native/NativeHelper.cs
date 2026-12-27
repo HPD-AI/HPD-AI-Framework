@@ -11,27 +11,44 @@ internal static class NativeHelper
     internal static void Check(int returnCode)
     {
         if (returnCode != 0)
+            throw new InvalidOperationException(
+                $"LightGBM error: {Marshal.PtrToStringUTF8(LightGbmApi.GetLastError())}");
+    }
+
+    /// <summary>Throws an exception that says what to do if the native library cannot be loaded.</summary>
+    internal static void EnsureLibraryLoads()
+    {
+        try
         {
-            string message;
-            try { message = LightGbmApi.GetLastError(); }
-            catch { message = $"Unknown error (code {returnCode})"; }
-            throw new InvalidOperationException($"LightGBM error: {message}");
+            LightGbmApi.GetLastError();
+        }
+        catch (Exception ex) when (ex is DllNotFoundException or BadImageFormatException)
+        {
+            string file = OperatingSystem.IsWindows() ? "lib_lightgbm.dll"
+                : OperatingSystem.IsMacOS() ? "lib_lightgbm.dylib"
+                : "lib_lightgbm.so";
+            throw new DllNotFoundException(
+                $"Training needs LightGBM's native library, which could not be loaded on {RuntimeInformation.RuntimeIdentifier}. " +
+                "HPD-ML-LightGBM brings it for win-x64, linux-x64 and osx-x64, where it also needs the OpenMP runtime " +
+                "(libgomp on Linux, libomp on macOS). On any other platform, install or build LightGBM and " +
+                $"put {file} next to the application. " +
+                $"Scoring, saving and loading trained models work without it. The loader said: {ex.Message}", ex);
         }
     }
 
-    /// <summary>Export booster model to string.</summary>
-    internal static string GetModelString(SafeBoosterHandle booster)
+    /// <summary>Export the first iterations of a booster to a string. 0 means all of them.</summary>
+    internal static string GetModelString(SafeBoosterHandle booster, int iterations = 0)
     {
         // First call to get required buffer size
         Check(LightGbmApi.BoosterSaveModelToString(
-            booster.Handle, 0, 0, 0, 0, out long requiredLen, nint.Zero));
+            booster.Handle, 0, iterations, 0, 0, out long requiredLen, nint.Zero));
 
         // Allocate and get model string
-        var buffer = Marshal.AllocHGlobal((int)requiredLen);
+        var buffer = Marshal.AllocHGlobal((nint)requiredLen);
         try
         {
             Check(LightGbmApi.BoosterSaveModelToString(
-                booster.Handle, 0, 0, 0, requiredLen, out _, buffer));
+                booster.Handle, 0, iterations, 0, requiredLen, out _, buffer));
             return Marshal.PtrToStringUTF8(buffer)!;
         }
         finally
@@ -40,8 +57,8 @@ internal static class NativeHelper
         }
     }
 
-    /// <summary>Get feature importance from a trained booster.</summary>
-    internal static double[] GetFeatureImportance(SafeBoosterHandle booster, int importanceType = 0)
+    /// <summary>How often the first iterations of a booster split on each feature. 0 means all of them.</summary>
+    internal static double[] GetFeatureImportance(SafeBoosterHandle booster, int iterations = 0)
     {
         Check(LightGbmApi.BoosterGetNumFeature(booster.Handle, out int numFeatures));
         var result = new double[numFeatures];
@@ -49,7 +66,7 @@ internal static class NativeHelper
         try
         {
             Check(LightGbmApi.BoosterFeatureImportance(
-                booster.Handle, 0, importanceType, pinned.AddrOfPinnedObject()));
+                booster.Handle, iterations, importanceType: 0, pinned.AddrOfPinnedObject()));
             return result;
         }
         finally { pinned.Free(); }

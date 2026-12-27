@@ -373,12 +373,12 @@ public sealed record BackfillStartedEvent : GraphEvent
 
     /// <summary>
     /// Number of partitions that will be processed.
-    /// May be less than TotalPartitions if SkipExisting is enabled.
+    /// With a cache and SkipExisting every partition is processed: checking it is how it is found up to date.
     /// </summary>
     public required int PartitionsToProcess { get; init; }
 
     /// <summary>
-    /// Number of partitions that were skipped (already materialized).
+    /// Number of partitions skipped without checking them: already materialized, with no cache to compare with.
     /// </summary>
     public int PartitionsSkipped { get; init; }
 
@@ -441,6 +441,11 @@ public sealed record BackfillPartitionCompletedEvent : GraphEvent
     public required bool Success { get; init; }
 
     /// <summary>
+    /// Whether the partition was up to date: checking it gave the version it already had.
+    /// </summary>
+    public bool UpToDate { get; init; }
+
+    /// <summary>
     /// Error message if materialization failed.
     /// </summary>
     public string? ErrorMessage { get; init; }
@@ -475,7 +480,7 @@ public sealed record BackfillCompletedEvent : GraphEvent
     public required TimeSpan Duration { get; init; }
 
     /// <summary>
-    /// Number of partitions successfully materialized.
+    /// Number of partitions materialized in a new version.
     /// </summary>
     public int SuccessfulPartitions { get; init; }
 
@@ -485,7 +490,7 @@ public sealed record BackfillCompletedEvent : GraphEvent
     public int FailedPartitions { get; init; }
 
     /// <summary>
-    /// Number of partitions that were skipped (already existed).
+    /// Number of partitions that were up to date, or were skipped because they existed.
     /// </summary>
     public int SkippedPartitions { get; init; }
 

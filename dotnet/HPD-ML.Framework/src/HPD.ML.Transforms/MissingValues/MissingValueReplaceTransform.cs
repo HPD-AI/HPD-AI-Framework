@@ -1,15 +1,19 @@
 namespace HPD.ML.Transforms;
 
+using System.Numerics;
 using HPD.ML.Abstractions;
 using HPD.ML.Core;
 
 /// <summary>
 /// Replaces missing/NaN/null values with a replacement value.
 /// </summary>
-public sealed class MissingValueReplaceTransform : ITransform
+public sealed class MissingValueReplaceTransform : ITransform, IRequiresColumns
 {
     private readonly string _columnName;
     private readonly ReplacementValue _replacement;
+
+    public string ColumnName => _columnName;
+    public ReplacementValue Replacement => _replacement;
 
     public MissingValueReplaceTransform(string columnName, ReplacementValue replacement)
     {
@@ -19,30 +23,35 @@ public sealed class MissingValueReplaceTransform : ITransform
 
     public TransformProperties Properties => new() { PreservesRowCount = true };
 
+    IEnumerable<ColumnRequirement> IRequiresColumns.RequiredColumns
+        => [new(_columnName)];
+
     public ISchema GetOutputSchema(ISchema inputSchema) => inputSchema;
 
     public IDataHandle Apply(IDataHandle input)
     {
-        return new CursorDataHandle(
-            input.Schema,
-            columns => new MappedCursor(
-                input.GetCursor(columns),
-                row =>
-                {
-                    var values = new Dictionary<string, object>();
-                    foreach (var col in input.Schema.Columns)
-                    {
-                        var val = row.GetValue<object>(col.Name);
-                        if (col.Name == _columnName && IsMissing(val))
-                            values[col.Name] = _replacement.Value;
-                        else
-                            values[col.Name] = val;
-                    }
-                    return new DictionaryRow(input.Schema, values);
-                }),
-            input.RowCount,
-            input.Ordering);
+        // The learner always gives a float. In a column of doubles it is stored as one, like the values around it.
+        var type = input.Schema.FindByName(_columnName)?.Type;
+        var value = type is { IsVector: false } && type.ClrType == typeof(double) && _replacement.Value is float number
+            ? (double)number
+            : _replacement.Value;
+        return new ColumnsDataHandle(input, input.Schema, (type?.IsVector, value) switch
+        {
+            (false, float f) when type!.ClrType == typeof(float) => Numbers(f),
+            (false, double d) when type!.ClrType == typeof(double) => Numbers(d),
+            _ => ComputedColumns.One(_columnName, _columnName, row => Replaced(row, value))
+        });
     }
+
+    private object? Replaced(IRow row, object value)
+        => LateValue.Of(row, _columnName) is var stored && IsMissing(stored) ? value : stored;
+
+    /// <summary>The same for a column of plain numbers.</summary>
+    private ComputedColumns Numbers<T>(T value) where T : struct, IFloatingPoint<T>
+        => ComputedColumns.One(_columnName, _columnName, row
+            => row.TryGetValue<T>(_columnName, out var stored)
+                ? T.IsNaN(stored) ? value : stored
+                : IsMissing(row.GetValue<object>(_columnName)) ? value : row.GetValue<T>(_columnName));
 
     internal static bool IsMissing(object? value)
         => value is null
@@ -63,7 +72,7 @@ public sealed record ReplacementValue(object Value)
 /// <summary>
 /// Fits a MissingValueReplaceTransform by computing mean/median/mode.
 /// </summary>
-public sealed class MissingValueReplaceLearner : ILearner
+public sealed class MissingValueReplaceLearner : ILearner, IRequiresColumns
 {
     private readonly string _columnName;
     private readonly ReplacementStrategy _strategy;
@@ -75,14 +84,20 @@ public sealed class MissingValueReplaceLearner : ILearner
     }
 
     public IObservable<ProgressEvent> Progress => new ProgressSubject();
+    IEnumerable<ColumnRequirement> IRequiresColumns.RequiredColumns
+        => [new(_columnName, ColumnKind.Number)];
+
     public ISchema GetOutputSchema(ISchema inputSchema) => inputSchema;
 
-    public IModel Fit(LearnerInput input)
+    public IModel Fit(LearnerInput input, CancellationToken ct = default)
     {
+        input.RefuseInitialModel(this);
+
         var values = new List<float>();
         using var cursor = input.TrainData.GetCursor([_columnName]);
         while (cursor.MoveNext())
         {
+            ct.ThrowIfCancellationRequested();
             var val = cursor.Current.GetValue<object>(_columnName);
             if (val is float f && !float.IsNaN(f)) values.Add(f);
             else if (val is double d && !double.IsNaN(d)) values.Add((float)d);
@@ -100,9 +115,6 @@ public sealed class MissingValueReplaceLearner : ILearner
         var transform = new MissingValueReplaceTransform(_columnName, ReplacementValue.Constant(replacement));
         return new Model(transform, new MissingValueParameters(replacement));
     }
-
-    public Task<IModel> FitAsync(LearnerInput input, CancellationToken ct = default)
-        => Task.FromResult(Fit(input));
 
     private static float Median(List<float> vals)
     {

@@ -8,7 +8,7 @@ using HPD.ML.Abstractions;
 /// Lazily materializes an inner IDataHandle on first access.
 /// Thread-safe via Lazy&lt;T&gt;.
 /// </summary>
-public sealed class CachedDataHandle : IDataHandle
+public sealed class CachedDataHandle : IDataHandle, IRowsElsewhere
 {
     private readonly IDataHandle _inner;
     private readonly Lazy<IDataHandle> _materialized;
@@ -18,6 +18,8 @@ public sealed class CachedDataHandle : IDataHandle
         _inner = inner;
         _materialized = new Lazy<IDataHandle>(() => inner.Materialize());
     }
+
+    IDataHandle IRowsElsewhere.Rows => _materialized.Value;
 
     public ISchema Schema => _inner.Schema;
     public long? RowCount => _materialized.IsValueCreated ? _materialized.Value.RowCount : _inner.RowCount;

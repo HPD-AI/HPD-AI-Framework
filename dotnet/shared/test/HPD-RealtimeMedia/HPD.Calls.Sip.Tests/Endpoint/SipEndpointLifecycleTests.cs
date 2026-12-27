@@ -326,4 +326,42 @@ public sealed class SipEndpointLifecycleTests
         await DrainedAsync(east);
         await DrainedAsync(west);
     }
+
+    [Fact]
+    public async Task Stopping_WaitsUntilTheHostHasReportedACallThatWasAlreadyEnding()
+    {
+        using var reporting = new ManualResetEventSlim();
+        using var release = new ManualResetEventSlim();
+        await using var host = new CallHost(
+            (_, token) => Task.Delay(System.Threading.Timeout.Infinite, token),
+            new CallHostOptions
+            {
+                CallEnded = _ =>
+                {
+                    reporting.Set();
+                    release.Wait(CallKit.Timeout);
+                }
+            });
+        await using EndpointNode callee = await EndpointNode.StartAsync("callee", configure: o => o with { Trunks = [EndpointKit.LoopbackInbound()] }, host: host);
+        await using EndpointNode caller = await EndpointNode.StartAsync("caller", configure: o => o with { Trunks = [callee.TrunkTo()] });
+        SipCall outgoing = await caller.Endpoint.PlaceCallAsync(EndpointKit.Dial("+15552220000"));
+        await outgoing.WaitForConnectedAsync().WithTimeout();
+        await outgoing.HangUpAsync();
+        Assert.True(reporting.Wait(CallKit.Timeout));
+
+        // The call ends on its own and the host is still reporting it: stopping the route waits for that report, so that
+        // the CallEnded order across routes is the order the routes stopped in. A second is far longer than a stop that
+        // does not wait takes.
+        Task stopping = callee.Endpoint.DisposeAsync().AsTask();
+        try
+        {
+            Assert.NotSame(stopping, await Task.WhenAny(stopping, Task.Delay(TimeSpan.FromSeconds(1))));
+        }
+        finally
+        {
+            release.Set();
+        }
+
+        await stopping.WithTimeout();
+    }
 }

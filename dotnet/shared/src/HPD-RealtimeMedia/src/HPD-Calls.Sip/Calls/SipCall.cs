@@ -62,6 +62,7 @@ public sealed partial class SipCall : RtpCall
     private const int MaxRedirects = 3;
     private static readonly SipReason NormalClearing = new("Q.850", 16, null);
     private static readonly SipReason MediaTimeoutReason = new("Q.850", 102, "media timeout");
+    private static readonly SipReason MediaCongestedReason = new("Q.850", 42, "switching equipment congestion");
     private static readonly SipReason MaxDurationReason = new("Q.850", 16, "max duration");
     private static readonly SipReason NoAnswerReason = new("Q.850", 19, "no answer");
     private static readonly TimeSpan SignalingCloseWait = TimeSpan.FromSeconds(5);
@@ -94,9 +95,6 @@ public sealed partial class SipCall : RtpCall
     private readonly ILogger logger;
     private volatile bool dialTimedOut;
     private volatile bool incomingTransferAccepted;
-    private long retiredReceived;
-    private long retiredDropped;
-    private long retiredLost;
 
     private SipCall(
         string id,
@@ -159,17 +157,6 @@ public sealed partial class SipCall : RtpCall
     /// <c>D</c> codes) are in <see cref="SipSessionTermination.Response"/>.
     /// </summary>
     public SipSessionTermination? Termination => session.Termination;
-
-    /// <inheritdoc />
-    /// <remarks>The audio counters add up every audio pipeline of the call, including pipelines a renegotiation replaced.</remarks>
-    protected override AudioStatistics ReadAudioStatistics()
-    {
-        AudioStatistics current = base.ReadAudioStatistics();
-        return new AudioStatistics(
-            current.ReceivedPackets + Interlocked.Read(ref retiredReceived),
-            current.DroppedPackets + Interlocked.Read(ref retiredDropped),
-            current.LostPackets + Interlocked.Read(ref retiredLost));
-    }
 
     /// <summary>Reads <see cref="Progress"/>, starting with the current value, until the call closes. Any number of readers may read at once.</summary>
     public IAsyncEnumerable<SipCallProgress> ReadProgressAsync(CancellationToken cancellationToken = default) =>
@@ -806,6 +793,32 @@ public sealed partial class SipCall : RtpCall
     }
 
     /// <inheritdoc />
+    /// <remarks>
+    /// The session records a BYE or CANCEL before this call reads its end from the session's events. A transfer in flight,
+    /// or an end this side already decided on, settles the reason instead, as in <c>OnSessionTerminatedAsync</c>.
+    /// </remarks>
+    protected override CallEnd? RemoteEnd
+    {
+        get
+        {
+            if (Volatile.Read(ref activeTransfer) is not null || Volatile.Read(ref intended) is not null ||
+                session.Termination is not { EndedBy: SipSessionEndedBy.Remote } termination)
+            {
+                return null;
+            }
+
+            if (incomingTransferAccepted && termination.Cause == SipSessionEndCause.RemoteBye)
+            {
+                return CallEnd.Transferred;
+            }
+
+            // A failed end also fails the call, which the event does; only a plain remote end is settled here.
+            (CallEnd end, CallFailure? failure) = SipCallOutcomes.Classify(termination);
+            return failure is null ? end : null;
+        }
+    }
+
+    /// <inheritdoc />
     protected override async ValueTask OnClosingAsync()
     {
         lifetime.Cancel();
@@ -992,6 +1005,7 @@ public sealed partial class SipCall : RtpCall
 
         StopRinging();
         progress.Set(SipCallProgress.None);
+        CaptureTimeline.Connected();
         OpenOutbound();
         SetConnected();
         if (callOptions.MaxCallDuration is { } limit)
@@ -1125,8 +1139,10 @@ public sealed partial class SipCall : RtpCall
 
     /// <inheritdoc />
     /// <remarks>
-    /// A media timeout ends the call with BYE <c>Reason: Q.850;cause=102</c> and <see cref="CallFailure.MediaTimeout"/>,
-    /// unless either side holds the call (then it is suspended, and restarted when the hold ends). An expired SRTP key renews
+    /// A media timeout ends the call with BYE <c>Reason: Q.850;cause=102</c> and <see cref="CallFailure.MediaTimeout"/>, unless either side holds the call
+    /// (then it is suspended, and restarted when the hold ends). The circuit breaker's stop ends it with <c>Q.850;cause=42</c> and <see cref="CallFailure.MediaCongested"/>
+    /// whether or not the call is held: a hold silences RTP, not RTCP (RFC 8083), so the breaker cannot trip from the hold's silence, and a trip during one
+    /// (the peer's RTCP stopped) means the peer is gone. An expired SRTP key renews
     /// the SDES keys and re-INVITEs, from outside the session's executor.
     /// </remarks>
     protected override void OnTransportAlert(RtpTransportAlert alert)
@@ -1146,6 +1162,10 @@ public sealed partial class SipCall : RtpCall
                 }
 
                 FailAndClose(CallFailure.MediaTimeout, "No media arrived from the peer within the media timeout.", MediaTimeoutReason);
+                break;
+            case RtpTransportAlert.CircuitBreaker:
+                // The RFC 8083 breaker stopped the transport's RTP, which is final (design section 4.5): a call that stays up on it would carry no media.
+                FailAndClose(CallFailure.MediaCongested, "The circuit breaker stopped the media: the path could not carry what was sent (RFC 8083).", MediaCongestedReason);
                 break;
             case RtpTransportAlert.KeyExpired:
                 // A peer that keeps sending on its expired key would re-raise the alert after every rekey: at most one
@@ -1168,6 +1188,9 @@ public sealed partial class SipCall : RtpCall
                 break;
         }
     }
+
+    /// <summary>Raises a transport alert as the call's transport would, for the tests of how the call ends on each.</summary>
+    internal void RaiseTransportAlertForTesting(RtpTransportAlert alert) => OnTransportAlert(alert);
 
     private async Task RekeyAsync()
     {
@@ -1242,36 +1265,22 @@ public sealed partial class SipCall : RtpCall
     // Session plumbing for the description handler
     // ---------------------------------------------------------------------------------------------------------------
 
-    /// <summary>Attaches a pipeline and its transport to the audio endpoints, counting a replaced pipeline's packets; keeps outbound gated while on hold.</summary>
+    /// <summary>Attaches a pipeline and its transport to the audio endpoints; keeps outbound gated while on hold.</summary>
     private void AttachMedia(AudioPipeline running, RtpTransport carrying)
     {
-        AudioPipeline? previous = Pipeline;
-        if (previous is not null && !ReferenceEquals(previous, running))
-        {
-            RetirePipeline(previous);
-        }
-
-        SetPipeline(running, carrying);
+        SetTransport(carrying);
+        SetPipeline(running);
         if (IsOnHold)
         {
             AttachOutbound(null);
         }
     }
 
-    /// <summary>Detaches the pipeline, counting its packets.</summary>
+    /// <summary>Detaches the pipeline.</summary>
     private void DetachMedia()
     {
-        if (DetachPipeline() is { } previous)
-        {
-            RetirePipeline(previous);
-        }
-    }
-
-    private void RetirePipeline(AudioPipeline previous)
-    {
-        Interlocked.Add(ref retiredReceived, previous.ReceivedRtpPackets);
-        Interlocked.Add(ref retiredDropped, previous.DroppedRtpPackets);
-        Interlocked.Add(ref retiredLost, previous.LostRtpPackets);
+        DetachPipeline();
+        SetTransport(null);
     }
 
     /// <summary>Applies this side's hold to the outbound audio: dropped while held, the pipeline's idle fill keeps RTP flowing.</summary>
@@ -1283,7 +1292,7 @@ public sealed partial class SipCall : RtpCall
         }
         else if (Pipeline is { } running)
         {
-            SetPipeline(running, Transport);
+            SetPipeline(running);
         }
     }
 

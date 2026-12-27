@@ -5,6 +5,7 @@ using System.Runtime.CompilerServices;
 using System.Text.Json.Serialization;
 using System.Threading.Channels;
 using HPD.Audio.Primitives;
+using HPD.Video.Primitives;
 
 namespace HPD.Calls;
 
@@ -115,7 +116,14 @@ public enum CallFailure
 
     /// <summary>The route does not carry a kind of media the call asked for, such as a dial request for video on a route that carries audio only.</summary>
     [JsonStringEnumMemberName("media_not_supported")]
-    MediaNotSupported
+    MediaNotSupported,
+
+    /// <summary>
+    /// The RFC 8083 circuit breaker stopped the call's media: the peer's RTCP stopped, the peer received nothing, or the reported loss said the sending rate
+    /// was far beyond what a TCP flow would get on the path. The call ends; a new call on the same 5-tuple waits at least the breaker's triggering interval.
+    /// </summary>
+    [JsonStringEnumMemberName("media_congested")]
+    MediaCongested
 }
 
 /// <summary>A failed call operation, with the reason.</summary>
@@ -151,14 +159,45 @@ public enum CallEnd
 }
 
 /// <summary>A snapshot of a call's counters that do not belong to one kind of media.</summary>
-/// <param name="RoundTripTime">The round-trip time to the peer, or null before it is known.</param>
-public readonly record struct CallStatistics(TimeSpan? RoundTripTime);
+public readonly record struct CallStatistics
+{
+    /// <summary>Gets the round-trip time to the peer, or null before it is known.</summary>
+    public TimeSpan? RoundTripTime { get; init; }
+
+    /// <summary>
+    /// Gets the bit rate the path can carry, for all media together, in bit/s over RTP header, payload and SRTP tag (W3C
+    /// <c>availableOutgoingBitrate</c>), or null while it is not measured: before the first congestion feedback arrives, on a
+    /// route that negotiates none (SIP, and LiveKit audio, which negotiates it for video only), and on routes with no RTP path.
+    /// </summary>
+    public long? AvailableBitrate { get; init; }
+
+    /// <summary>
+    /// Gets the target bit rate of the call's RTP transport, in bit/s, or null on routes with no RTP transport of the call's
+    /// own. Before congestion feedback arrives it is only the transport's start rate (300 kbit/s by default), which measures
+    /// nothing: <see cref="AvailableBitrate"/> is null then. A LiveKit call reports the target of its room's one peer
+    /// connection, which every call in that room shares, and null while the room has no connected peer.
+    /// </summary>
+    public long? TargetBitrate { get; init; }
+
+    /// <summary>
+    /// Gets the packets the call's transport refused before any media got them: failed authentication, an address latching
+    /// does not take media from, no section for the payload type or SSRC. Zero on routes with no transport of the call's own.
+    /// </summary>
+    public long RefusedPackets { get; init; }
+}
 
 /// <summary>A snapshot of a call's audio counters, as <see cref="CallAudio.Statistics"/> returns them.</summary>
-/// <param name="ReceivedPackets">The packets received and decoded.</param>
-/// <param name="DroppedPackets">The packets dropped.</param>
-/// <param name="LostPackets">The packets the network lost, as the receiver's sequence numbers show; zero on routes that carry audio over a reliable connection.</param>
-public readonly record struct AudioStatistics(long ReceivedPackets, long DroppedPackets, long LostPackets);
+public readonly record struct AudioStatistics
+{
+    /// <summary>Gets the audio packets received and decoded.</summary>
+    public long ReceivedPackets { get; init; }
+
+    /// <summary>Gets the audio packets dropped. What the transport refused is in <see cref="CallStatistics.RefusedPackets"/>.</summary>
+    public long DroppedPackets { get; init; }
+
+    /// <summary>Gets the packets the network lost, as the receiver's sequence numbers show; zero on routes that carry audio over a reliable connection.</summary>
+    public long LostPackets { get; init; }
+}
 
 /// <summary>The kinds of media a call or a route carries.</summary>
 [Flags]
@@ -215,7 +254,7 @@ public abstract record CallOptions
 }
 
 /// <summary>
-/// One call of any kind. <see cref="Audio"/> carries the audio and <see cref="Dtmf"/> the DTMF digits;
+/// One call of any kind. <see cref="Audio"/> carries the audio, <see cref="Video"/> and <see cref="Screen"/> the video, and <see cref="Dtmf"/> the DTMF digits;
 /// <see cref="State"/> follows the connection; <see cref="HangUpAsync"/> or disposal ends it.
 /// <see cref="From"/>, <see cref="To"/>, and <see cref="Route"/> say who the call is between and how it arrived.
 /// </summary>
@@ -223,7 +262,7 @@ public abstract record CallOptions
 /// <para>
 /// <see cref="Media"/> says what the call carries. The audio endpoints (<see cref="CallAudio.Inbound"/> and
 /// <see cref="CallAudio.Outbound"/>) exist before the call is admitted and stay the same for the whole call, so audio can be
-/// wired up front. Await <see cref="WaitForConnectedAsync"/> to know the outcome and <see cref="WaitForEndAsync"/> to know
+/// wired up front, and so do the video endpoints (<see cref="Video"/>, <see cref="Screen"/>). Await <see cref="WaitForConnectedAsync"/> to know the outcome and <see cref="WaitForEndAsync"/> to know
 /// when the call is over.
 /// </para>
 /// <para>
@@ -245,7 +284,7 @@ public abstract partial class Call : IAsyncDisposable
     private readonly TaskCompletionSource ended = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private readonly CancellationTokenSource endedSource = new();
     private CallState current = CallState.New;
-    private CallFailure? failure;
+    private CallException? failure;
     private CallEnd? end;
     private Task? closing;
 
@@ -275,6 +314,8 @@ public abstract partial class Call : IAsyncDisposable
         To = identity.To;
         Options = options;
         Audio = new CallAudio(this, options);
+        Video = new CallVideo(this);
+        Screen = new CallVideo(this);
         Dtmf = new CallDtmf(this);
     }
 
@@ -305,6 +346,63 @@ public abstract partial class Call : IAsyncDisposable
     /// <summary>Gets the audio of the call: its endpoints, playback, and counters. Never null.</summary>
     public CallAudio Audio { get; }
 
+    /// <summary>Gets the camera (or avatar) video of the call. Never null; <see cref="CallVideo.IsSupported"/> says whether the route carries it.</summary>
+    public CallVideo Video { get; }
+
+    /// <summary>Gets the screen-share video of the call. Never null; <see cref="CallVideo.IsSupported"/> says whether the route carries it.</summary>
+    public CallVideo Screen { get; }
+
+    /// <summary>
+    /// Plays a voice and its picture, such as an avatar's, in step: <paramref name="audio"/> to <see cref="Audio"/> as
+    /// <see cref="CallAudio.PlayAsync(IAudioSource, CancellationToken)"/> plays it, and the frames of
+    /// <paramref name="video"/> to <see cref="Video"/>, each as the audio it belongs to leaves.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// A frame's <see cref="VideoFrame.CaptureTime"/> counts from the first audio sample of this call to the method, so every
+    /// utterance starts at zero. The frame leaves when that sample does, and its <see cref="VideoFrame.CaptureTime"/> is then
+    /// set to the time it leaves, on the machine's monotonic clock. Frames are taken from the source in order as their time
+    /// comes; of several that are already due and waiting, only the newest is sent. A later frame without a capture time is
+    /// skipped. The audio never waits for the video.
+    /// </para>
+    /// <para>
+    /// When a sample leaves is what the call's <see cref="AudioPlayback.Accuracy"/> says. With
+    /// <see cref="AudioPlaybackAccuracy.Sent"/> on RTP (WebRTC) it is when its packet goes to the network, and the receiver
+    /// gets voice and picture together. A path that only counts audio as played once it is handed over, or that confirms it
+    /// late, gives an estimate: the picture then runs ahead of the voice by what that path still queues, or behind it by what
+    /// the confirmation lags.
+    /// </para>
+    /// <list type="bullet">
+    /// <item>A call that cannot send video (no video on its route, or nobody watching): the audio plays and the frames are
+    /// read in step and disposed.</item>
+    /// <item>A call that cannot send audio but can send video: the picture plays by the machine's clock, the audio is read in
+    /// step and dropped, and the result reports that nothing was sent. The same while the outbound path is not open yet.</item>
+    /// <item>Video that ends first leaves the last picture; audio that ends first ends the playback, and later frames are not
+    /// sent.</item>
+    /// <item><see cref="CallAudio.ClearAsync"/>, cancellation and the call's end stop both.
+    /// <see cref="CallAudio.PauseAsync"/> holds the picture until <see cref="CallAudio.Resume"/>.</item>
+    /// <item>Writes to <see cref="CallVideo.Outbound"/> of <see cref="Video"/> are taken and dropped meanwhile.</item>
+    /// </list>
+    /// <para>
+    /// Every frame read is disposed exactly once; neither source is disposed. The end of the playback cancels the pending
+    /// video read and waits up to 100 ms for it. A source that ignores the token is left with that read pending, and a frame
+    /// it yields later is disposed. <see cref="IVideoSource.ReadAsync"/> must not block the calling thread: the first read is
+    /// made on it. A failure of the video source is thrown once the audio has played. Two playbacks at once are as two of
+    /// <see cref="CallAudio.PlayAsync(IAudioSource, CancellationToken)"/>: their audio and frames interleave, so play one at
+    /// a time.
+    /// </para>
+    /// </remarks>
+    /// <param name="audio">The voice.</param>
+    /// <param name="video">The picture; its frames are read, and disposed, by the playback.</param>
+    /// <param name="cancellationToken">Stops both, with <see cref="AudioPlaybackOutcome.Canceled"/>.</param>
+    /// <returns>How far the audio got.</returns>
+    /// <exception cref="ArgumentException">The first frame has no capture time. No audio was queued when the frame was there at the start; the
+    /// audio never waits for one that comes later, and has then played.</exception>
+    /// <exception cref="NotSupportedException">The audio's format cannot be converted to the call's.</exception>
+    /// <exception cref="CallException">The call has ended, or sends neither audio nor video.</exception>
+    public Task<AudioPlaybackResult> PlayAsync(IAudioSource audio, IVideoSource video, CancellationToken cancellationToken = default) =>
+        Audio.PlayWithVideoAsync(audio, video, cancellationToken);
+
     /// <summary>Gets the DTMF of the call: the digits the peer presses and the digits this side sends. Never null.</summary>
     public CallDtmf Dtmf { get; }
 
@@ -334,7 +432,7 @@ public abstract partial class Call : IAsyncDisposable
         {
             lock (gate)
             {
-                return failure;
+                return failure?.Reason;
             }
         }
     }
@@ -370,7 +468,10 @@ public abstract partial class Call : IAsyncDisposable
     /// <summary>Gets the PCM format of <see cref="CallAudio.Inbound"/> and <see cref="CallAudio.Outbound"/>, or null before <see cref="CreateAudioEndpoints"/>.</summary>
     protected AudioFormat? AudioEndpointFormat => Audio.EndpointFormat;
 
-    /// <summary>Gets the sink decoded inbound frames go to: the configured sink, or a copy into <see cref="CallAudio.Inbound"/>.</summary>
+    /// <summary>
+    /// Gets the sink decoded inbound frames go to: the configured sink, or a copy into <see cref="CallAudio.Inbound"/>; either
+    /// takes nothing while the call does not receive. Null before <see cref="CreateAudioEndpoints"/>.
+    /// </summary>
     protected IAudioFrameViewSink? InboundFrameSink => Audio.InboundFrameSink;
 
     /// <summary>Gets a value indicating whether the call is ending or has ended.</summary>
@@ -455,14 +556,17 @@ public abstract partial class Call : IAsyncDisposable
         ended.Task.WaitAsync(cancellationToken);
 
     /// <summary>Ends the call: stops media and releases its network resources. Later calls return the same task.</summary>
-    /// <param name="reason">Why the call ends; kept only when the call has no reason yet.</param>
+    /// <param name="reason">
+    /// Why the call ends; kept only when the call has no reason yet, and the far side has not ended it already
+    /// (<see cref="RemoteEnd"/>).
+    /// </param>
     /// <param name="cancellationToken">Not used to stop the teardown, which always completes.</param>
     public ValueTask HangUpAsync(CallEnd reason = CallEnd.HungUp, CancellationToken cancellationToken = default)
     {
         Task task;
         lock (gate)
         {
-            end ??= reason;
+            end ??= RemoteEnd ?? reason;
             closing ??= CloseAsync();
             task = closing;
         }
@@ -473,6 +577,13 @@ public abstract partial class Call : IAsyncDisposable
 
     /// <summary>Hangs up with <see cref="CallEnd.HungUp"/>.</summary>
     public ValueTask DisposeAsync() => HangUpAsync();
+
+    /// <summary>
+    /// Gets why the far side has ended the call, when it has and the call kind has not yet acted on it; otherwise null. A
+    /// hang-up that arrives in that gap, such as the host stopping just after the peer hung up, keeps this reason rather than
+    /// its own. It is read under the call's lock: a call kind returns what it has already recorded, and calls nothing else.
+    /// </summary>
+    protected virtual CallEnd? RemoteEnd => null;
 
     /// <summary>Stops the kind's media and signaling. Runs once, when the call ends.</summary>
     protected abstract ValueTask OnClosingAsync();
@@ -494,32 +605,52 @@ public abstract partial class Call : IAsyncDisposable
     /// <summary>
     /// Creates <see cref="CallAudio.Inbound"/> and <see cref="CallAudio.Outbound"/> in one PCM format, before the call is admitted.
     /// A call kind calls it from its constructor or factory, before any media is negotiated if need be; the endpoints then
-    /// stay for the whole call, whatever media sessions come and go beneath them. Both endpoints always exist: a
-    /// direction the call does not carry gets an endpoint that is completed.
+    /// stay for the whole call, whatever media sessions come and go beneath them, and whichever directions run
+    /// (<see cref="SetAudioDirections"/>).
     /// </summary>
     /// <param name="pcm">The format both endpoints carry.</param>
-    /// <param name="canReceive">Whether the call receives audio (<see cref="CallAudio.CanReceive"/>).</param>
-    /// <param name="canSend">Whether the call sends audio (<see cref="CallAudio.CanSend"/>).</param>
+    /// <param name="canReceive">Whether the call receives audio at first (<see cref="CallAudio.State"/>).</param>
+    /// <param name="canSend">Whether the call sends audio at first.</param>
     /// <exception cref="InvalidOperationException">The endpoints already exist.</exception>
     protected void CreateAudioEndpoints(AudioFormat pcm, bool canReceive, bool canSend) =>
         Audio.CreateEndpoints(pcm, canReceive, canSend);
 
     /// <summary>
-    /// Narrows the directions the call carries once negotiation shows fewer than the endpoints were created for, such as an
-    /// answer to this side's offer that only receives. A direction that stops gets a completed endpoint: the inbound
-    /// audio ends after what already arrived, and outbound writes are dropped. The endpoints stay the same objects. A
-    /// direction cannot be widened again.
+    /// Sets the audio directions the call carries now, as its latest negotiation says (<see cref="CallAudio.State"/>). The
+    /// endpoints stay the same objects and stay open. While the call does not receive, the frames that waited are dropped and
+    /// a reader waits; while it does not send, what is written is dropped.
     /// </summary>
-    /// <param name="canReceive">Whether the call still receives audio.</param>
-    /// <param name="canSend">Whether the call still sends audio.</param>
+    /// <param name="canReceive">Whether the peer sends audio now.</param>
+    /// <param name="canSend">Whether the peer receives audio now.</param>
     /// <exception cref="InvalidOperationException">The endpoints do not exist yet.</exception>
-    protected void RestrictAudioDirections(bool canReceive, bool canSend) =>
-        Audio.Restrict(canReceive, canSend);
+    protected void SetAudioDirections(bool canReceive, bool canSend) =>
+        Audio.SetDirections(canReceive, canSend);
+
+    /// <summary>
+    /// Enables one video of the call (<see cref="Video"/> or <see cref="Screen"/>) for a route that carries it and an
+    /// application that asked for it, from the call kind's constructor or factory. Both directions are off until
+    /// <see cref="CallVideoRoute.SetState"/> says otherwise.
+    /// </summary>
+    /// <param name="video">This call's <see cref="Video"/> or <see cref="Screen"/>.</param>
+    /// <param name="inboundFrameCapacity">How many received frames wait for the reader before the oldest is dropped.</param>
+    /// <returns>What the call kind drives the video with.</returns>
+    /// <exception cref="ArgumentException"><paramref name="video"/> is not a video of this call.</exception>
+    /// <exception cref="InvalidOperationException">The video is enabled already, or the call has started.</exception>
+    protected CallVideoRoute SupportVideo(CallVideo video, int inboundFrameCapacity = 3)
+    {
+        ArgumentNullException.ThrowIfNull(video);
+        if (!ReferenceEquals(video, Video) && !ReferenceEquals(video, Screen))
+        {
+            throw new ArgumentException("The video belongs to another call.", nameof(video));
+        }
+
+        return video.Support(inboundFrameCapacity);
+    }
 
     /// <summary>
     /// Sets where <see cref="CallAudio.Outbound"/> frames go once the outbound path is open (<see cref="OpenOutbound"/>), or
     /// null to send them nowhere. A later call replaces the target, such as a replacement media session; the gate keeps
-    /// its state. Does nothing when the call does not send.
+    /// its state. While the call does not send, the sink is kept and attached again once it does.
     /// </summary>
     /// <remarks>
     /// <see cref="CallAudio.Playback"/> follows the sink's own playback timeline when it tracks one (<see cref="IAudioPlaybackTracker"/>):
@@ -550,14 +681,15 @@ public abstract partial class Call : IAsyncDisposable
     /// <summary>Records a failure, moves to <see cref="CallState.Failed"/>, and fails <see cref="WaitForConnectedAsync"/>.</summary>
     protected void Fail(CallFailure reason, string message)
     {
+        CallException recorded;
         lock (gate)
         {
-            failure ??= reason;
+            recorded = failure ??= new CallException(reason, message);
             end ??= CallEnd.Failed;
         }
 
         Transition(CallState.Failed);
-        connected.TrySetException(new CallException(reason, message));
+        connected.TrySetException(recorded);
         _ = connected.Task.Exception;
     }
 
@@ -657,8 +789,17 @@ public abstract partial class Call : IAsyncDisposable
             // Completion lets a reader take what already arrived and then see the end; the
             // call does not wait for that reader, which may never come back for the rest.
             await Audio.CompleteAsync().ConfigureAwait(false);
+            Video.Complete();
+            Screen.Complete();
 
-            connected.TrySetException(new CallException(CallFailure.InvalidState, "The call was closed before it connected."));
+            // A call that failed can be closed before Fail has told the waiters why.
+            CallException? failed;
+            lock (gate)
+            {
+                failed = failure;
+            }
+
+            connected.TrySetException(failed ?? new CallException(CallFailure.InvalidState, "The call was closed before it connected."));
             _ = connected.Task.Exception;
             Transition(CallState.Closed);
         }

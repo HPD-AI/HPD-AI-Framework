@@ -7,8 +7,8 @@ public class SsaChangePointDetectorTests
     private static SsaModelParameters TrainParams(int n = 50, int windowSize = 8)
     {
         var data = TestHelper.SineData(n, period: 12);
-        var series = SsaTrainer.MaterializeSeries(data, "Value");
-        return SsaTrainer.Train(series, windowSize, 0, 0, RankSelectionMethod.Exact);
+        var series = SsaTrainer.MaterializeSeries(data, "Value", default);
+        return SsaTrainer.Train(series, windowSize, 0, 0, RankSelectionMethod.Exact, default);
     }
 
     [Fact]

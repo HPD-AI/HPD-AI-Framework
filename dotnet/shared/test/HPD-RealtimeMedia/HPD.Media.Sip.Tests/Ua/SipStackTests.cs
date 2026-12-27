@@ -343,6 +343,48 @@ public sealed class SipStackTests
     }
 
     [Fact]
+    public async Task AConnectionClosedRightAfterTheOkIsReplacedAtOnce()
+    {
+        SipStack client = await StartLoopback();
+        SipStack registrar = await StartLoopback();
+        try
+        {
+            int registers = 0;
+            registrar.MapRequest(SipMethod.Register, async (request, token) =>
+            {
+                SipResponse response = request.CreateResponse(200);
+                foreach (SipContact contact in request.Request.Contact)
+                {
+                    response.Headers.Add("Contact", contact.Address!.ToString());
+                }
+
+                bool first = Interlocked.Increment(ref registers) == 1;
+                await request.SendResponseAsync(response, token);
+                if (first && registrar.Transport.TryGetConnection(request.Source.ConnectionId!, out SipStreamConnection? connection))
+                {
+                    _ = connection.CloseAsync(drain: true);
+                }
+            });
+            SipRegistration registration = client.CreateRegistration(new SipRegistrationOptions
+            {
+                Registrar = UriOf(registrar, SipTransportProtocol.Tcp, user: null),
+                AddressOfRecord = SipNameAddress.Parse("<sip:alice@example.com>"),
+                Expires = TimeSpan.FromSeconds(3600)
+            });
+            await registration.StartAsync().WithTimeout();
+
+            // Not at the refresh, most of an hour later.
+            await UaWait.UntilAsync(() => Volatile.Read(ref registers) >= 2);
+            await UaWait.UntilAsync(() => registration.State == SipRegistrationState.Registered && registration.KeepAliveFlow is { IsFailed: false });
+        }
+        finally
+        {
+            await client.DisposeAsync();
+            await registrar.DisposeAsync();
+        }
+    }
+
+    [Fact]
     public async Task DisposingTheStackUnregistersItsRegistrations()
     {
         await using StackHarness harness = StackHarness.Create();

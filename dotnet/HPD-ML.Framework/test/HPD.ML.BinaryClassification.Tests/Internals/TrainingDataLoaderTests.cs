@@ -10,7 +10,7 @@ public class TrainingDataLoaderTests
             ("Features", new float[][] { [1f, 2f], [3f, 4f] }),
             ("Label", new bool[] { true, false }));
 
-        var (features, labels, featureCount) = TrainingDataLoader.Load(data, "Features", "Label");
+        var (features, labels, featureCount) = TrainingDataLoader.Load(data, "Features", "Label", default);
 
         Assert.Equal(2, featureCount);
         Assert.Equal(2, features.Count);
@@ -25,7 +25,7 @@ public class TrainingDataLoaderTests
             ("Features", new float[][] { [5f], [10f] }),
             ("Label", new bool[] { true, false }));
 
-        var (features, labels, featureCount) = TrainingDataLoader.Load(data, "Features", "Label");
+        var (features, labels, featureCount) = TrainingDataLoader.Load(data, "Features", "Label", default);
 
         Assert.Equal(1, featureCount);
         Assert.Equal(5.0, features[0][0], 0.001);
@@ -38,7 +38,7 @@ public class TrainingDataLoaderTests
             ("Features", new float[][] { [1f], [2f], [3f] }),
             ("Label", new bool[] { true, false, true }));
 
-        var (_, labels, _) = TrainingDataLoader.Load(data, "Features", "Label");
+        var (_, labels, _) = TrainingDataLoader.Load(data, "Features", "Label", default);
 
         Assert.Equal([true, false, true], labels);
     }
@@ -50,7 +50,7 @@ public class TrainingDataLoaderTests
             ("Features", new float[][] { [1f], [2f], [3f] }),
             ("Label", new int[] { 1, 0, 1 }));
 
-        var (_, labels, _) = TrainingDataLoader.Load(data, "Features", "Label");
+        var (_, labels, _) = TrainingDataLoader.Load(data, "Features", "Label", default);
 
         Assert.Equal([true, false, true], labels);
     }
@@ -62,7 +62,7 @@ public class TrainingDataLoaderTests
             ("Features", new float[0][]),
             ("Label", new bool[0]));
 
-        var (features, labels, _) = TrainingDataLoader.Load(data, "Features", "Label");
+        var (features, labels, _) = TrainingDataLoader.Load(data, "Features", "Label", default);
 
         Assert.Empty(features);
         Assert.Empty(labels);

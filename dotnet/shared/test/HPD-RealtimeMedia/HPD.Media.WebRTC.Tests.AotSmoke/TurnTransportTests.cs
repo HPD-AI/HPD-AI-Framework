@@ -229,7 +229,7 @@ public sealed class TurnTransportTests
             }).AsTask();
             await answerer.SetRemoteCredentialsAsync(offerer.LocalCredentials);
             Task<IDatagramPath> reconnect = answerer.ConnectAsync().AsTask();
-            IDatagramPath[] paths = await Task.WhenAll(restart, reconnect).WaitAsync(TimeSpan.FromSeconds(30));
+            IDatagramPath[] paths = await IcePeers.BothAsync(restart, reconnect).WaitAsync(TimeSpan.FromSeconds(30));
             await using (paths[0])
             await using (paths[1])
             {
@@ -566,13 +566,17 @@ public sealed class TurnTransportTests
 /// <summary>Connects two ICE factories; whichever finishes first keeps reading so the other's checks are answered.</summary>
 internal static class IcePeers
 {
-    public static async Task<IDatagramPath[]> ConnectBothAsync(IIceDatagramPathFactory first, IIceDatagramPathFactory second)
+    public static Task<IDatagramPath[]> ConnectBothAsync(IIceDatagramPathFactory first, IIceDatagramPathFactory second) =>
+        BothAsync(first.ConnectAsync().AsTask(), second.ConnectAsync().AsTask());
+
+    /// <summary>Waits for two sides that are connecting to each other.</summary>
+    public static async Task<IDatagramPath[]> BothAsync(Task<IDatagramPath> first, Task<IDatagramPath> second)
     {
         using var bothConnected = new CancellationTokenSource();
         var serving = new List<Task>();
-        async Task<IDatagramPath> ConnectAsync(IIceDatagramPathFactory factory)
+        async Task<IDatagramPath> ServedAsync(Task<IDatagramPath> connecting)
         {
-            IDatagramPath path = await factory.ConnectAsync();
+            IDatagramPath path = await connecting;
             lock (serving)
             {
                 serving.Add(ServeAsync(path, bothConnected.Token));
@@ -583,7 +587,7 @@ internal static class IcePeers
 
         try
         {
-            return await Task.WhenAll(ConnectAsync(first), ConnectAsync(second));
+            return await Task.WhenAll(ServedAsync(first), ServedAsync(second));
         }
         finally
         {

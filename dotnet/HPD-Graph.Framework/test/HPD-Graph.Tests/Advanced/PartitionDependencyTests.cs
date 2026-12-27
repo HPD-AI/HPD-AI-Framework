@@ -70,7 +70,7 @@ public class PartitionDependencyTests
     [Fact]
     public void ThePlanMapsTheMaterializedPartitionToTheProducersPartitions()
     {
-        var plan = GraphOrchestrator<GraphContext>.PlanPartitions(Graph(), "weekly", "2025-W02");
+        var plan = GraphOrchestrator<GraphContext>.PlanPartitions(Graph(), ["weekly"], "2025-W02");
 
         plan["weekly"].Keys.Select(key => key.ToString()).Should().Equal("2025-W02");
         plan["weekly"].Mapped.Should().BeFalse();

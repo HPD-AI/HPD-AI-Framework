@@ -7,12 +7,17 @@ using HPD.ML.Core;
 /// IScanTransform for SSA-based multi-step forecasting.
 /// Each observation: consume → update state → forecast h steps ahead.
 /// </summary>
-public sealed class SsaForecaster : IScanTransform<SsaForecastState>
+public sealed class SsaForecaster : IScanTransform<SsaForecastState>, IRequiresColumns
 {
     private readonly SsaModelParameters _params;
     private readonly string _inputColumn;
     private readonly int _horizon;
     private readonly float _confidenceLevel;
+
+    public SsaModelParameters Parameters => _params;
+    public string InputColumn => _inputColumn;
+    public int Horizon => _horizon;
+    public float ConfidenceLevel => _confidenceLevel;
 
     public SsaForecaster(
         SsaModelParameters parameters,
@@ -32,6 +37,9 @@ public sealed class SsaForecaster : IScanTransform<SsaForecastState>
         RequiresOrdering = true,
         PreservesRowCount = true
     };
+
+    IEnumerable<ColumnRequirement> IRequiresColumns.RequiredColumns
+        => [new(_inputColumn, ColumnKind.Number)];
 
     public ISchema GetOutputSchema(ISchema inputSchema)
     {
@@ -143,7 +151,7 @@ public sealed class SsaForecaster : IScanTransform<SsaForecastState>
         var schema = GetOutputSchema(input.Schema);
         var values = new Dictionary<string, object>();
         foreach (var col in input.Schema.Columns)
-            values[col.Name] = input.GetValue<object>(col.Name);
+            values[col.Name] = LateValue.Of(input, col.Name)!;
         values["Forecast"] = forecast;
         values["LowerBound"] = lower;
         values["UpperBound"] = upper;

@@ -6,7 +6,7 @@ using System.Xml.Linq;
 namespace HPD.Media.Architecture.Tests;
 
 /// <summary>
-/// The NuGet publish workflow packs an explicit project list. These tests keep that list equal to the
+/// The NuGet pack workflow, which the publish workflow calls, packs an explicit project list. These tests keep that list equal to the
 /// packable projects under <c>src/</c>, so a new or removed project cannot drift out of the published set.
 /// </summary>
 public sealed partial class PublishWorkflowTests
@@ -74,11 +74,65 @@ public sealed partial class PublishWorkflowTests
     public void SourceProjects_AreAllPackableWithTheirFileNameAsPackageId()
     {
         string[] problems = LoadSourceProjects()
-            .Where(static project => !project.IsPackable || project.PackageId != Path.GetFileNameWithoutExtension(project.RelativePath) || !project.HasDescription)
+            .Where(static project => !project.IsPackable ||
+                                     project.PackageId != Path.GetFileNameWithoutExtension(project.RelativePath) || !project.HasDescription)
             .Select(static project => $"{project.RelativePath} (IsPackable={project.IsPackable}, PackageId={project.PackageId ?? "<none>"}, Description={(project.HasDescription ? "set" : "missing")})")
             .ToArray();
 
         Assert.True(problems.Length == 0, $"Every src/ project ships as a package named after its project file, with a description: {string.Join("; ", problems)}.");
+    }
+
+    [Fact]
+    public void VideoProjects_ArePublishedAndAreFrameworkComponents()
+    {
+        string[] video = LoadSourceProjects()
+            .Select(static project => project.RelativePath)
+            .Where(static path => path.Contains("/HPD-Video.", StringComparison.Ordinal) || path.Contains("/HPD-Media.Rtp.Video", StringComparison.Ordinal))
+            .ToArray();
+        Assert.Equal(8, video.Length);
+
+        string[] packed = ReadPackedProjects();
+        string framework = Path.Combine(FindRepositoryRoot().FullName, "dotnet", "HPD-AI");
+        string manifest = File.ReadAllText(Path.Combine(framework, "manifest", "components.json"));
+        string props = File.ReadAllText(Path.Combine(framework, "HPD-AI.Components.props"));
+        foreach (string path in video)
+        {
+            Assert.Contains(path, packed);
+            Assert.Contains(Path.GetFileName(path), manifest, StringComparison.Ordinal);
+            Assert.Contains(Path.GetFileName(path), props, StringComparison.Ordinal);
+        }
+    }
+
+    [Fact]
+    public void OpenH264Package_ShipsNoLibrary()
+    {
+        // The application supplies OpenH264 (its patent licence is the application's decision): the project packs no file of its own.
+        DirectoryInfo directory = new(Path.Combine(FindRepositoryRoot().FullName, SourcePrefix, "HPD-Video.Codecs.OpenH264"));
+        XDocument project = XDocument.Load(Path.Combine(directory.FullName, "HPD-Video.Codecs.OpenH264.csproj"));
+        Assert.Empty(project.Descendants("None"));
+        Assert.Empty(project.Descendants("Content"));
+        Assert.False(Directory.Exists(Path.Combine(directory.FullName, "runtimes")));
+    }
+
+    [Theory]
+    [InlineData("HPD-Audio.Codecs.Opus.Native", "OpusRequiredRuntimes", "stage-libopus", "prepare-libopus.cs")]
+    [InlineData("HPD-Video.Codecs.Vpx.Native", "VpxRequiredRuntimes", "stage-libvpx", "prepare-libvpx.cs")]
+    public void PublishWorkflow_StagesEveryRuntimeANativePackageRequires(string package, string property, string job, string script)
+    {
+        DirectoryInfo repositoryRoot = FindRepositoryRoot();
+        XDocument project = XDocument.Load(Path.Combine(repositoryRoot.FullName, SourcePrefix, package, package + ".csproj"));
+        string[] required = project.Descendants(property).Single().Value.Split(';');
+
+        string workflow = File.ReadAllText(Path.Combine(repositoryRoot.FullName, ".github", "workflows", "pack-realtime-media-nuget.yml"));
+        int start = workflow.IndexOf($"\n  {job}:", StringComparison.Ordinal);
+        Assert.True(start >= 0, $"The publish workflow has no {job} job.");
+        Match next = Regex.Match(workflow[(start + 1)..], @"\n  [a-z][a-z-]*:\r?\n");
+        string section = next.Success ? workflow.Substring(start, next.Index + 1) : workflow[start..];
+
+        Assert.Contains(script, section, StringComparison.Ordinal);
+        string[] staged = [.. Regex.Matches(section, "--rid ([a-z0-9-]+)").Select(static match => match.Groups[1].Value)];
+        Assert.Equal(required.Order(StringComparer.Ordinal), staged.Order(StringComparer.Ordinal));
+        Assert.Matches($@"needs: \[[^\]]*\b{job}\b[^\]]*\]", workflow);
     }
 
     [Fact]
@@ -99,11 +153,25 @@ public sealed partial class PublishWorkflowTests
         Assert.Contains(SourcePrefix + "HPD-Calls.LiveKit/HPD-Calls.LiveKit.csproj", ReadPackedProjects());
 
         // The generator is a build tool: it emits checked-in code and never ships.
-        string workflow = File.ReadAllText(Path.Combine(repositoryRoot.FullName, ".github", "workflows", "publish-realtime-media-nuget.yml"));
+        string workflow = File.ReadAllText(Path.Combine(repositoryRoot.FullName, ".github", "workflows", "pack-realtime-media-nuget.yml"));
         Assert.DoesNotContain("ProtobufGenerator", workflow, StringComparison.Ordinal);
         XDocument generator = XDocument.Load(Path.Combine(
             repositoryRoot.FullName, "dotnet", "shared", "src", "HPD-RealtimeMedia", "tools", "HPD-RealtimeMedia.ProtobufGenerator", "HPD-RealtimeMedia.ProtobufGenerator.csproj"));
         Assert.Equal("false", generator.Descendants("IsPackable").Single().Value.Trim(), ignoreCase: true);
+    }
+
+    [Fact]
+    public void PackWorkflow_CannotPublish_AndThePublishWorkflowPushesWhatItPacked()
+    {
+        string workflows = Path.Combine(FindRepositoryRoot().FullName, ".github", "workflows");
+        string pack = File.ReadAllText(Path.Combine(workflows, "pack-realtime-media-nuget.yml"));
+        Assert.DoesNotContain("nuget push", pack, StringComparison.Ordinal);
+        Assert.DoesNotContain("secrets", pack, StringComparison.Ordinal);
+
+        string publish = File.ReadAllText(Path.Combine(workflows, "publish-realtime-media-nuget.yml"));
+        Assert.Contains("uses: ./.github/workflows/pack-realtime-media-nuget.yml", publish, StringComparison.Ordinal);
+        Assert.DoesNotContain("dotnet pack", publish, StringComparison.Ordinal);
+        Assert.Matches(@"\n  publish:\r?\n(?s:.*?)needs: \[[^\]]*\bpack\b[^\]]*\]", publish);
     }
 
     [Fact]
@@ -121,7 +189,7 @@ public sealed partial class PublishWorkflowTests
 
     private static string[] ReadPackedProjects()
     {
-        string workflow = File.ReadAllText(Path.Combine(FindRepositoryRoot().FullName, ".github", "workflows", "publish-realtime-media-nuget.yml"));
+        string workflow = File.ReadAllText(Path.Combine(FindRepositoryRoot().FullName, ".github", "workflows", "pack-realtime-media-nuget.yml"));
 
         int start = workflow.IndexOf("PROJECTS=(", StringComparison.Ordinal);
         Assert.True(start >= 0, "The publish workflow has no PROJECTS=( array.");
@@ -180,7 +248,7 @@ public sealed partial class PublishWorkflowTests
         DirectoryInfo? current = new(AppContext.BaseDirectory);
         while (current is not null)
         {
-            if (File.Exists(Path.Combine(current.FullName, ".github", "workflows", "publish-realtime-media-nuget.yml")) &&
+            if (File.Exists(Path.Combine(current.FullName, ".github", "workflows", "pack-realtime-media-nuget.yml")) &&
                 Directory.Exists(Path.Combine(current.FullName, SourcePrefix)))
             {
                 return current;
@@ -189,7 +257,7 @@ public sealed partial class PublishWorkflowTests
             current = current.Parent;
         }
 
-        throw new DirectoryNotFoundException("Could not locate the repository root holding .github/workflows/publish-realtime-media-nuget.yml.");
+        throw new DirectoryNotFoundException("Could not locate the repository root holding .github/workflows/pack-realtime-media-nuget.yml.");
     }
 
     private sealed record SourceProject(

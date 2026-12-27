@@ -34,6 +34,36 @@ public sealed class SipClientTransactionTimerTests
         Assert.Equal(0, harness.Clock.ArmedTimers);
     }
 
+    [Theory]
+    [InlineData(4)]
+    [InlineData(12)]
+    public void InviteRetransmissionsFollowTheRfcScheduleWhenTheClockWakesTimersLate(int latenessMilliseconds)
+    {
+        // Timer A's sends are due at 0, 1, 3, 7, 15, 31 and 63 T1, all before Timer B at 64 T1. A timer wakes up to 12 ms late here (macOS
+        // coalesces timers and a busy pool delays them); each retransmission counts from when the last was due, so the lateness never adds
+        // up and the seventh send still comes before Timer B. Early wake-ups never send early.
+        var harness = new TransactionHarness();
+        harness.Clock.TimerLateness = TimeSpan.FromMilliseconds(latenessMilliseconds);
+        var timers = new SipTimerOptions { T1 = TimeSpan.FromMilliseconds(50) };
+        SipTransactionLayer alice = harness.Layer(Alice, new RecordingUser(), new SipTransactionLayerOptions { Timers = timers });
+        harness.Peer(Bob);
+
+        ISipClientTransaction transaction = alice.SendRequest(Request(SipMethod.Invite), null);
+        harness.Clock.Advance(TimeSpan.FromSeconds(3.5));
+
+        double[] instants = Instants(harness.Sent(Alice, "INVITE "));
+        double[] due = [0, 0.05, 0.15, 0.35, 0.75, 1.55, 3.15];
+        Assert.Equal(7, instants.Length);
+        double lateness = latenessMilliseconds / 1000.0;
+        for (int i = 1; i < due.Length; i++)
+        {
+            Assert.InRange(instants[i], due[i] - 0.0005, due[i] + lateness + 0.0005);
+        }
+
+        Assert.Equal(408, Final(transaction).StatusCode);
+        Assert.Equal(1, alice.Statistics.GetTimeouts(SipTransactionTimer.B));
+    }
+
     [Fact]
     public void NonInviteOverUdpRetransmitsWithTimerECappedAtT2AndTimesOutWithTimerF()
     {

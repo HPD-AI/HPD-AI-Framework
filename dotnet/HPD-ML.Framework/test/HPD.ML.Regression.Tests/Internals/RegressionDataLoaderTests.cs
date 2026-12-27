@@ -10,7 +10,7 @@ public class RegressionDataLoaderTests
             ("Features", new float[][] { [1f, 2f], [3f, 4f] }),
             ("Label", new float[] { 10f, 20f }));
 
-        var (features, labels, featureCount) = RegressionDataLoader.Load(data, "Features", "Label");
+        var (features, labels, featureCount) = RegressionDataLoader.Load(data, "Features", "Label", default);
 
         Assert.Equal(2, featureCount);
         Assert.Equal(2, features.Count);
@@ -25,7 +25,7 @@ public class RegressionDataLoaderTests
             ("Features", new float[][] { [5f], [10f] }),
             ("Label", new float[] { 1f, 2f }));
 
-        var (features, labels, featureCount) = RegressionDataLoader.Load(data, "Features", "Label");
+        var (features, labels, featureCount) = RegressionDataLoader.Load(data, "Features", "Label", default);
 
         Assert.Equal(1, featureCount);
         Assert.Equal(5.0, features[0][0], 0.001);
@@ -38,7 +38,7 @@ public class RegressionDataLoaderTests
             ("Features", new float[][] { [1f], [2f], [3f] }),
             ("Label", new float[] { 1.5f, 2.5f, 3.5f }));
 
-        var (_, labels, _) = RegressionDataLoader.Load(data, "Features", "Label");
+        var (_, labels, _) = RegressionDataLoader.Load(data, "Features", "Label", default);
 
         Assert.Equal(1.5, labels[0], 0.01);
         Assert.Equal(2.5, labels[1], 0.01);
@@ -52,7 +52,7 @@ public class RegressionDataLoaderTests
             ("Features", new float[][] { [1f], [2f], [3f] }),
             ("Label", new int[] { 1, 0, 3 }));
 
-        var (_, labels, _) = RegressionDataLoader.Load(data, "Features", "Label");
+        var (_, labels, _) = RegressionDataLoader.Load(data, "Features", "Label", default);
 
         Assert.Equal([1.0, 0.0, 3.0], labels);
     }
@@ -64,7 +64,7 @@ public class RegressionDataLoaderTests
             ("Features", new float[0][]),
             ("Label", new float[0]));
 
-        var (features, labels, _) = RegressionDataLoader.Load(data, "Features", "Label");
+        var (features, labels, _) = RegressionDataLoader.Load(data, "Features", "Label", default);
 
         Assert.Empty(features);
         Assert.Empty(labels);

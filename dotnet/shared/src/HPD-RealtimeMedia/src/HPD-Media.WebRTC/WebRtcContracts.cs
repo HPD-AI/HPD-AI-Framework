@@ -3514,6 +3514,10 @@ public interface IIceDatagramPathFactory : IAsyncDisposable
     ValueTask EndRemoteCandidatesAsync(CancellationToken cancellationToken = default);
 
     /// <summary>Starts or resumes ICE and returns the selected datagram path.</summary>
+    /// <remarks>
+    /// Read the path as soon as it is returned, and keep a read outstanding: the peer's connectivity and consent checks are answered
+    /// while <see cref="IDatagramPath.ReceiveAsync"/> runs. A peer that is still connecting cannot finish against a path nobody reads.
+    /// </remarks>
     ValueTask<IDatagramPath> ConnectAsync(CancellationToken cancellationToken = default);
 
     /// <summary>Performs an ICE restart while preserving the factory contract.</summary>
@@ -4075,7 +4079,8 @@ public sealed class PublicHostFullIceDatagramPathFactory : IIceDatagramPathFacto
                 },
                 reason,
                 selectedEndPoint),
-            tcpConnection?.Lost);
+            tcpConnection?.Lost,
+            result.RoundTrip);
     }
 
     /// <summary>Logs and counts the end of a selected ICE-TCP pair's connection: lost by the peer or the network, or closed here.</summary>
@@ -5239,6 +5244,9 @@ public sealed class FullIceDatagramPathFactory : IIceDatagramPathFactory
         StartGathering();
         return inner.ReadCandidateEventAsync(cancellationToken);
     }
+
+    /// <summary>Takes a candidate event already reported, without starting the server gathering: the host candidates, from creation on.</summary>
+    internal bool TryReadGatheredCandidate(out IceCandidateEvent candidateEvent) => inner.TryReadCandidateEvent(out candidateEvent);
 
     /// <inheritdoc />
     public ValueTask<IcePathEvent?> ReadPathEventAsync(CancellationToken cancellationToken = default)

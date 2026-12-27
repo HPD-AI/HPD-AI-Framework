@@ -26,6 +26,13 @@ public sealed record WebRtcPeerConnectionOptions
     /// </summary>
     public required Func<DtlsRole, ISecureHandshake> Dtls { get; init; }
 
+    /// <summary>
+    /// Gets a wrapper applied to each selected path as it is installed. Tests only (for example a seeded loss on the path):
+    /// it is in the options so it is in place before the first path is selected,
+    /// and a replacement connection made from the same options has it too.
+    /// </summary>
+    internal Func<IDatagramPath, IDatagramPath>? SelectedPathWrapperForTesting { get; init; }
+
     /// <summary>Gets the SRTP implementation: it turns the keys the handshake exports into packet protectors.</summary>
     public required IWebRtcPacketProtectorFactoryProvider Srtp { get; init; }
 
@@ -34,14 +41,15 @@ public sealed record WebRtcPeerConnectionOptions
     /// <c>RTCRtpCodecCapability</c>): payload types come from the capabilities (<see cref="RtpCodecCapability.PayloadType"/>), the
     /// media identifier, direction, header extensions and SSRCs from each transceiver. Generic NACK is offered for a codec
     /// that lists <see cref="RtpRtcpFeedback.Nack"/>. A transceiver narrows the list with
-    /// <see cref="WebRtcTransceiver.SetCodecPreferences"/>. Video codecs are refused: video is not supported in this release.
+    /// <see cref="WebRtcTransceiver.SetCodecPreferences"/>. A section lists the codecs of its direction
+    /// (<see cref="RtpCodecCapability.CanEncode"/>). Without video codecs, video sections are rejected.
     /// </summary>
     public required RtpCodecCapabilities Codecs { get; init; }
 
     /// <summary>
     /// Gets the header extensions the connection offers and accepts. The identifiers are allocated per connection (RFC 9143
-    /// section 12) and cannot be chosen: the audio level and the media identifier keep the identifiers browsers use, 1 and 4,
-    /// the extensions after them take the lowest free one from 1 to 14, and identifiers a peer used stay stable. A URI listed
+    /// section 12) and cannot be chosen: the audio level, the media identifier, the playout delay and the video orientation keep the
+    /// identifiers browsers use, 1, 4, 5 and 13, the other extensions take free ones, and identifiers a peer used stay stable. A URI listed
     /// twice is refused. <see cref="RtpHeaderExtensionCapability.Standard"/> by default.
     /// </summary>
     public IReadOnlyList<RtpHeaderExtensionCapability> HeaderExtensions { get; init; } = RtpHeaderExtensionCapability.Standard;
@@ -52,7 +60,8 @@ public sealed record WebRtcPeerConnectionOptions
     /// <summary>
     /// Gets the rules of the offered and accepted formats: how a remote offer's formats match the local ones, and how
     /// telephone-event, comfort noise and the like are answered (<see cref="SdpMediaNegotiator.TryAnswer"/>). The audio rules
-    /// are <c>AudioSdpFormatRules.Default</c> of <c>HPD-Media.Rtp.Audio.Sdp</c>; this package carries no codec rules.
+    /// are <c>AudioSdpFormatRules.WithRtx</c> of <c>HPD-Media.Rtp.Audio.Sdp</c>: the audio rules with RTX, which an answer carries when the
+    /// offer has it and its primary is chosen. This package carries no codec rules.
     /// </summary>
     public required SdpFormatRules FormatRules { get; init; }
 
@@ -145,11 +154,8 @@ public sealed record WebRtcPeerConnectionOptions
     /// </summary>
     public ILoggerFactory? LoggerFactory { get; init; }
 
-    /// <summary>Gets the meter factory for <c>hpd.webrtc.ice_tcp.pairs</c> and the RTP transport's <c>hpd.rtp.*</c> and <c>hpd.webrtc.unknown_ssrc.dropped</c> instruments, or null for the process-wide meter.</summary>
+    /// <summary>Gets the meter factory for <c>hpd.webrtc.ice_tcp.pairs</c> and the RTP transport's <c>hpd.rtp.*</c> instruments, <c>hpd.rtp.unknown_ssrc.dropped</c> among them, or null for the process-wide meter.</summary>
     public IMeterFactory? MeterFactory { get; init; }
-
-    /// <summary>The reason video is refused, in the exception message of every video refusal (design V-S1 section 13).</summary>
-    internal const string VideoNotSupported = "video media is not supported";
 
     internal void Validate()
     {
@@ -209,14 +215,43 @@ public sealed record WebRtcPeerConnectionOptions
     };
 }
 
+/// <summary>The congestion control feedback a connection offers (design section 7). A connection uses one mechanism for its whole BUNDLE group.</summary>
+public enum WebRtcFeedbackMechanism
+{
+    /// <summary>
+    /// Transport-wide congestion control feedback (draft-holmer-rmcat-transport-wide-cc-extensions-01): <c>a=rtcp-fb:&lt;pt&gt; transport-cc</c> on the
+    /// codecs that list it, and the transport-wide sequence number extension. What browsers and LiveKit use.
+    /// </summary>
+    TransportCc = 0,
+
+    /// <summary>
+    /// RTP congestion control feedback (RFC 8888): <c>a=rtcp-fb:&lt;pt&gt; ack ccfb</c> on each codec, offered in place of transport-wide feedback, and no
+    /// transport-wide sequence number extension.
+    /// </summary>
+    CongestionControlFeedback = 1
+}
+
 /// <summary>How the connection's <see cref="RtpTransport"/> sends and receives: the subset of <see cref="RtpTransportOptions"/> a peer connection does not own.</summary>
 public sealed record WebRtcTransportOptions
 {
     /// <summary>Gets the largest RTP packet sent, SRTP protection included. 1200 by default, which leaves room for IPv6, UDP, and TURN headers.</summary>
     public int MaxPacketSize { get; init; } = RtpTransportOptions.DefaultMaxPacketSize;
 
-    /// <summary>Gets the pacer: the budget and queues of the traffic that is not audio.</summary>
+    /// <summary>Gets the pacer: its queue sizes, burst and queue time. The pacer's rate follows the bandwidth estimate (<see cref="Congestion"/>).</summary>
     public RtpPacerOptions Pacer { get; init; } = new();
+
+    /// <summary>
+    /// Gets the congestion control of the transport: the start and bounds of the target rate, and the circuit breaker. The breaker arms from the first
+    /// media packet sent on a peer connection (RFC 8834 section 7.1 requires WebRTC endpoints to implement RFC 8083).
+    /// </summary>
+    public RtpCongestionOptions Congestion { get; init; } = new();
+
+    /// <summary>
+    /// Gets the congestion feedback the connection offers: <see cref="WebRtcFeedbackMechanism.TransportCc"/> by default, or
+    /// <see cref="WebRtcFeedbackMechanism.CongestionControlFeedback"/> to offer RFC 8888 in its place. The answer to an offer keeps the mechanism the
+    /// peer offered, transport-wide feedback first when it offers both and the connection did not negotiate one before.
+    /// </summary>
+    public WebRtcFeedbackMechanism FeedbackMechanism { get; init; } = WebRtcFeedbackMechanism.TransportCc;
 
     /// <summary>Gets RTCP: the report interval and the session bandwidth.</summary>
     public RtpRtcpOptions Rtcp { get; init; } = new();
@@ -224,25 +259,36 @@ public sealed record WebRtcTransportOptions
     /// <summary>Gets how RTP of SSRCs nothing names yet is held and dropped.</summary>
     public RtpUnknownSsrcOptions UnknownSsrc { get; init; } = new();
 
-    /// <summary>Gets how many received packets each receiver buffers for its reader before dropping the oldest. 256 by default.</summary>
-    public int ReceiveCapacity { get; init; } = 256;
+    /// <summary>Gets how many received packets each audio receiver buffers for its reader before dropping the oldest. 256 by default.</summary>
+    public int AudioReceiveCapacity { get; init; } = 256;
+
+    /// <summary>Gets how many received packets each video receiver buffers for its reader before dropping the oldest. 2048 by default.</summary>
+    public int VideoReceiveCapacity { get; init; } = 2048;
 
     internal void Validate()
     {
         ArgumentNullException.ThrowIfNull(Pacer, "options.Transport.Pacer");
         ArgumentNullException.ThrowIfNull(Rtcp, "options.Transport.Rtcp");
         ArgumentNullException.ThrowIfNull(UnknownSsrc, "options.Transport.UnknownSsrc");
+        ArgumentNullException.ThrowIfNull(Congestion, "options.Transport.Congestion");
+        if (!Enum.IsDefined(FeedbackMechanism))
+        {
+            throw new ArgumentOutOfRangeException("options.Transport.FeedbackMechanism", FeedbackMechanism, "The feedback mechanism is not defined.");
+        }
+
         ArgumentOutOfRangeException.ThrowIfLessThan(MaxPacketSize, 256, "options.Transport.MaxPacketSize");
         ArgumentOutOfRangeException.ThrowIfGreaterThan(MaxPacketSize, 9000, "options.Transport.MaxPacketSize");
-        ArgumentOutOfRangeException.ThrowIfLessThan(ReceiveCapacity, 1, "options.Transport.ReceiveCapacity");
-        ArgumentOutOfRangeException.ThrowIfGreaterThan(ReceiveCapacity, 65536, "options.Transport.ReceiveCapacity");
+        ArgumentOutOfRangeException.ThrowIfLessThan(AudioReceiveCapacity, 1, "options.Transport.AudioReceiveCapacity");
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(AudioReceiveCapacity, 65536, "options.Transport.AudioReceiveCapacity");
+        ArgumentOutOfRangeException.ThrowIfLessThan(VideoReceiveCapacity, 1, "options.Transport.VideoReceiveCapacity");
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(VideoReceiveCapacity, 65536, "options.Transport.VideoReceiveCapacity");
     }
 }
 
 /// <summary>Describes a transceiver to add with <see cref="WebRtcPeerConnection.AddTransceiver"/> (W3C WebRTC <c>RTCRtpTransceiverInit</c>, with the kind).</summary>
 public sealed record WebRtcTransceiverInit
 {
-    /// <summary>Gets the media kind. Only <see cref="RtpMediaKind.Audio"/> is supported in this release; video is refused.</summary>
+    /// <summary>Gets the media kind. Video needs video codecs (<see cref="WebRtcPeerConnectionOptions.Codecs"/>).</summary>
     public required RtpMediaKind Kind { get; init; }
 
     /// <summary>Gets the direction this side wants. <see cref="SdpMediaDirection.SendRecv"/> by default.</summary>
@@ -286,8 +332,10 @@ public sealed class WebRtcTransceiverNegotiation
         RtpCodecParameters? codec,
         RtpCodecParameters[] sendAuxiliaryCodecs,
         RtpCodecParameters[] receiveCodecs,
-        uint[] remoteSsrcs)
+        RtpRemoteSource[] remoteSources,
+        RtpRtxParameters? sendRtx)
     {
+        SendRtx = sendRtx;
         Generation = generation;
         LocalRole = localRole;
         LocalSection = localSection;
@@ -297,7 +345,7 @@ public sealed class WebRtcTransceiverNegotiation
         Codec = codec;
         SendAuxiliaryCodecs = sendAuxiliaryCodecs;
         ReceiveCodecs = receiveCodecs;
-        RemoteSsrcs = remoteSsrcs;
+        RemoteSources = remoteSources;
     }
 
     /// <summary>Gets the media generation of the exchange (<see cref="WebRtcMediaGeneration.Generation"/>).</summary>
@@ -327,11 +375,17 @@ public sealed class WebRtcTransceiverNegotiation
     /// </summary>
     public RtpCodecParameters? Codec { get; }
 
-    /// <summary>Gets the SSRCs the peer's m-line names (<c>a=ssrc</c>).</summary>
-    public ReadOnlyMemory<uint> RemoteSsrcs { get; }
+    /// <summary>
+    /// Gets the media sources the peer's m-line names (<c>a=ssrc</c>), each with the SSRC of its RTX stream when an <c>a=ssrc-group:FID</c> pairs
+    /// them (RFC 5576 section 4.2). An RTX SSRC is no media source of its own: it appears only as <see cref="RtpRemoteSource.RtxSsrc"/>.
+    /// </summary>
+    public ReadOnlyMemory<RtpRemoteSource> RemoteSources { get; }
 
     /// <summary>Gets the telephone-event and comfort-noise formats of the answer: the payload types the sender may send beside <see cref="Codec"/>.</summary>
     internal RtpCodecParameters[] SendAuxiliaryCodecs { get; }
+
+    /// <summary>Gets the RTX format the answer pairs with <see cref="Codec"/> (RFC 4588 section 8.1, <c>apt</c>), or null when it has none.</summary>
+    internal RtpRtxParameters? SendRtx { get; }
 
     /// <summary>Gets every format of this side's section: the payload types the receiver accepts.</summary>
     internal RtpCodecParameters[] ReceiveCodecs { get; }
@@ -349,7 +403,7 @@ public enum WebRtcRejectionReason
     /// <summary>The transceiver is not rejected for a reason of its own: it is live, or it was stopped by this side or by the peer's rejection.</summary>
     None = 0,
 
-    /// <summary>The peer's section offers no codec this connection supports, such as a video section while video is not supported (RFC 9429 section 5.3.1).</summary>
+    /// <summary>The peer's section offers no codec this connection supports, such as a video section of a connection without video codecs (RFC 9429 section 5.3.1).</summary>
     NoCommonCodec = 1
 }
 
@@ -374,7 +428,8 @@ public readonly record struct WebRtcLocalOffer(long OfferId, WebRtcSessionDescri
 /// </param>
 /// <param name="IceRestart">Whether the offer restarts ICE.</param>
 /// <param name="Added">
-/// The transceivers the offer's new audio m-lines created. Each is answered <see cref="SdpMediaDirection.Inactive"/>
+/// The transceivers the offer's new audio and video m-lines created, in m-line order, the ones the connection has no codecs for
+/// among them. Each is answered <see cref="SdpMediaDirection.Inactive"/>
 /// unless its <see cref="WebRtcTransceiver.Direction"/> is set before <see cref="WebRtcPeerConnection.CreateAnswerAsync"/>.
 /// </param>
 public readonly record struct WebRtcRemoteOfferResult(WebRtcSessionStatus Status, bool IceRestart, IReadOnlyList<WebRtcTransceiver> Added);
@@ -471,7 +526,43 @@ public enum WebRtcPeerConnectionEventKind
     IceRestartFailed = 11,
 
     /// <summary>The connection closed. The last event.</summary>
-    Closed = 12
+    Closed = 12,
+
+    /// <summary>
+    /// The peer ended the DTLS association: it sent <c>close_notify</c> or a fatal alert (W3C WebRTC section 5.5, DTLS transport
+    /// state <c>closed</c>). It is not a failure and does not change <see cref="WebRtcPeerConnection.State"/>;
+    /// <see cref="WebRtcPeerConnectionEvent.DtlsClose"/> and <see cref="WebRtcPeerConnectionEvent.Message"/> say how. Raised at most once,
+    /// never for this side's own disposal.
+    /// </summary>
+    RemoteClosed = 13,
+
+    /// <summary>
+    /// The RFC 8083 circuit breaker stopped the connection's <see cref="WebRtcPeerConnection.Transport"/> (design section 4.5): the peer's RTCP stopped,
+    /// the peer received nothing, or the reported loss says the rate is far beyond what a TCP flow would get. Stopping is final for the transport:
+    /// no RTP is sent or accepted for sending any more, though ICE consent may still hold the connection <see cref="WebRtcPeerConnectionState.Connected"/>.
+    /// <see cref="WebRtcPeerConnectionEvent.CircuitBreakerTrip"/> says which breaker tripped. A restart on the same 5-tuple waits at least the trip's
+    /// triggering interval, so a user of the connection replaces it with a new one rather than resuming it. Raised at most once.
+    /// </summary>
+    CircuitBreakerStopped = 14
+}
+
+/// <summary>The state of the DTLS transport of a <see cref="WebRtcPeerConnection"/> (W3C WebRTC <c>RTCDtlsTransportState</c>, section 5.5).</summary>
+public enum WebRtcDtlsTransportState
+{
+    /// <summary>DTLS has not started.</summary>
+    New = 0,
+
+    /// <summary>The DTLS handshake is running.</summary>
+    Connecting = 1,
+
+    /// <summary>The handshake completed and the peer's certificate matched its fingerprint.</summary>
+    Connected = 2,
+
+    /// <summary>The peer sent <c>close_notify</c> or a fatal alert after the handshake, or this side closed the connection.</summary>
+    Closed = 3,
+
+    /// <summary>The handshake failed, or the peer's certificate did not match its fingerprint.</summary>
+    Failed = 4
 }
 
 /// <summary>One event of a <see cref="WebRtcPeerConnection"/>, read with <see cref="WebRtcPeerConnection.ReadEventAsync"/>.</summary>
@@ -494,6 +585,15 @@ public readonly struct WebRtcPeerConnectionEvent
 
     /// <summary>Gets the failure of <see cref="WebRtcPeerConnectionEventKind.Failed"/>.</summary>
     public WebRtcPeerConnectionFailure Failure { get; init; }
+
+    /// <summary>
+    /// Gets how the DTLS association ended for <see cref="WebRtcPeerConnectionEventKind.RemoteClosed"/>:
+    /// <see cref="SecureApplicationDataCloseKind.CloseNotify"/> (an orderly close) or <see cref="SecureApplicationDataCloseKind.Alert"/> (a fatal alert).
+    /// </summary>
+    public SecureApplicationDataCloseKind DtlsClose { get; init; }
+
+    /// <summary>Gets what the circuit breaker did for <see cref="WebRtcPeerConnectionEventKind.CircuitBreakerStopped"/>: its reason, the triggering interval, and the stop action.</summary>
+    public RtpCircuitBreakerTrip? CircuitBreakerTrip { get; init; }
 
     /// <summary>Gets a description of the event, or null.</summary>
     public string? Message { get; init; }
@@ -562,15 +662,15 @@ public sealed class WebRtcTransceiver
     /// Gets the sender: it owns the SSRC and the sequence numbers of what this side sends on the m-line, and its codec,
     /// header extensions, and encodings are those the negotiation applied.
     /// </summary>
-    /// <exception cref="InvalidOperationException">The transceiver was rejected because the connection does not support its kind (see <see cref="RejectionReason"/>); it has no sender.</exception>
+    /// <exception cref="InvalidOperationException">The transceiver was rejected because the connection has no codecs of its kind (see <see cref="RejectionReason"/>); it has no sender.</exception>
     public RtpSender Sender => sender ?? throw Unsupported();
 
     /// <summary>Gets the receiver of what the peer sends on the m-line.</summary>
-    /// <exception cref="InvalidOperationException">The transceiver was rejected because the connection does not support its kind (see <see cref="RejectionReason"/>); it has no receiver.</exception>
+    /// <exception cref="InvalidOperationException">The transceiver was rejected because the connection has no codecs of its kind (see <see cref="RejectionReason"/>); it has no receiver.</exception>
     public RtpReceiver Receiver => receiver ?? throw Unsupported();
 
     /// <summary>Gets the <c>a=msid</c> declarations (one per stream id, each with the track id), or empty.</summary>
-    internal SdpMsid[] Msids { get; }
+    internal SdpMsid[] Msids { get; set; }
 
     /// <summary>Gets the first <c>a=msid</c> stream and track, or null.</summary>
     public SdpMsid? Msid => Msids.Length == 0 ? null : Msids[0];
@@ -580,9 +680,6 @@ public sealed class WebRtcTransceiver
 
     /// <summary>Gets a value indicating whether a description named the transceiver's m-section: one this side offered, or the peer's section it is bound to (RFC 9429 section 5.2.2).</summary>
     internal bool Associated { get; set; }
-
-    /// <summary>Gets the RTP clock rate of the codec the sender last sent with, to tell a change that needs a new SSRC.</summary>
-    internal int? SentClockRate { get; set; }
 
     /// <summary>
     /// Gets a value indicating whether the pending remote offer's m-line for this transceiver can be accepted: its DTLS
@@ -628,6 +725,19 @@ public sealed class WebRtcTransceiver
     }
 
     /// <summary>
+    /// Sets the streams of what this side sends (W3C <c>setStreams</c>): the <c>a=msid</c> lines of the next description. Tracks that share a
+    /// stream are kept in step by a browser. A transceiver that has no track identifier gets a random one, since <c>a=msid</c> names a track
+    /// (RFC 8830). On a transceiver a pending remote offer added it applies to the answer; else it asks for a new negotiation.
+    /// </summary>
+    /// <param name="streamIds">The stream identifiers; empty for a track in no stream.</param>
+    /// <exception cref="InvalidOperationException">The transceiver is stopping or stopped.</exception>
+    public void SetStreams(IReadOnlyList<string> streamIds)
+    {
+        ArgumentNullException.ThrowIfNull(streamIds);
+        owner.SetStreams(this, streamIds);
+    }
+
+    /// <summary>
     /// Stops the transceiver (W3C <c>stop()</c>): the sender sends an RTCP BYE and nothing more, RTP and RTCP stop, and its
     /// m-line is rejected (port 0) from the next description on. It is stopped once the rejection is applied, or at once when
     /// no description ever named it.
@@ -641,5 +751,5 @@ public sealed class WebRtcTransceiver
     internal RtpReceiver? ReceiverOrNull => receiver;
 
     private InvalidOperationException Unsupported() =>
-        new($"The {Kind} transceiver was rejected: {WebRtcPeerConnectionOptions.VideoNotSupported}; it has no sender or receiver.");
+        new($"The {Kind} transceiver was rejected: the connection has no codecs of its kind; it has no sender or receiver.");
 }

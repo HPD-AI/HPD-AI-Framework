@@ -11,7 +11,9 @@
 //
 // The source tarball is verified against its published SHA-256, then compiled with the host's C
 // compiler from Opus's own source lists, with the sources and defines of upstream's Makefile.unix
-// (floating point, USE_ALLOCA). Each library is loaded once to check it reports the pinned version.
+// (floating point, USE_ALLOCA) and -ffp-contract=off: clang fuses a*b+c into one rounding on arm64, where fused multiply-add is part of
+// the base ISA, and gcc does on any target with FMA, so without the flag the encoder's float results, and with them the encoded
+// bytes, would differ between platforms. Each library is loaded once to check it reports the pinned version.
 // Results land in <output-root>/runtimes/<rid>/native, and libopus-manifest.json records every
 // RID's digest. Run it on each platform (macOS builds both macOS RIDs); runs merge into the same
 // manifest, and packing fails until every RID is present.
@@ -87,7 +89,7 @@ async Task<string> BuildAsync(string rid)
         objectFiles[index] = output;
         List<string> arguments = msvc
             ? ["/nologo", "/c", "/O2", "/MD", .. defines.Select(define => "/D" + define), .. includes.Select(include => "/I" + Path.Combine(source, include)), .. target, "/Fo" + output, input]
-            : ["-c", "-O2", "-fPIC", "-fvisibility=hidden", "-ffile-prefix-map=" + source + "=opus-" + OpusVersion,
+            : ["-c", "-O2", "-ffp-contract=off", "-fPIC", "-fvisibility=hidden", "-ffile-prefix-map=" + source + "=opus-" + OpusVersion,
                .. defines.Select(define => "-D" + define), .. includes.Select(include => "-I" + Path.Combine(source, include)), .. target, "-o", output, input];
         await RunAsync(compiler, arguments);
     });
@@ -161,7 +163,7 @@ async Task WriteManifestAsync()
     manifest["version"] = OpusVersion;
     manifest["source"] = SourceUrl;
     manifest["sourceSha256"] = SourceSha256;
-    manifest["configuration"] = "Makefile.unix sources and defines: floating point, USE_ALLOCA, HAVE_LRINT(F); -O2; no SIMD runtime dispatch";
+    manifest["configuration"] = "Makefile.unix sources and defines: floating point, USE_ALLOCA, HAVE_LRINT(F); -O2; -ffp-contract=off (no fused multiply-add, so arm64 and x64 round alike); no SIMD runtime dispatch";
     JsonObject runtimes = manifest["runtimes"] as JsonObject ?? new JsonObject();
     foreach ((string rid, (string file, string sha256)) in built)
     {
@@ -208,15 +210,31 @@ static async Task<string> DownloadAsync(string url, string destination, string e
     if (!File.Exists(destination) || await Sha256Async(destination) != expectedSha256)
     {
         Directory.CreateDirectory(Path.GetDirectoryName(destination)!);
-        using var http = new HttpClient();
-        http.DefaultRequestHeaders.UserAgent.ParseAdd("HPD-RealtimeMedia-OpusPack/1.0");
-        await using Stream input = await http.GetStreamAsync(url);
-        await using FileStream output = File.Create(destination);
-        await input.CopyToAsync(output);
+        await File.WriteAllBytesAsync(destination, await FetchAsync(url));
     }
 
     string digest = await Sha256Async(destination);
     return digest == expectedSha256 ? destination : throw new InvalidOperationException($"SHA-256 mismatch for '{url}': {digest}.");
+}
+
+// Three tries for a transport error: a connection that failed or dropped, or a timeout. An HTTP status is an answer and is
+// not retried, and the caller checks the digest of what arrived.
+static async Task<byte[]> FetchAsync(string url)
+{
+    using var http = new HttpClient();
+    http.DefaultRequestHeaders.UserAgent.ParseAdd("HPD-RealtimeMedia-OpusPack/1.0");
+    for (int attempt = 1; ; attempt++)
+    {
+        try
+        {
+            return await http.GetByteArrayAsync(url);
+        }
+        catch (Exception ex) when (attempt < 3 && ex is HttpRequestException { StatusCode: null } or IOException or TaskCanceledException)
+        {
+            Console.Error.WriteLine($"Downloading '{url}' failed (try {attempt} of 3): {ex.Message}");
+            await Task.Delay(TimeSpan.FromSeconds(2 * attempt));
+        }
+    }
 }
 
 static string Extract(string archive, string destination)

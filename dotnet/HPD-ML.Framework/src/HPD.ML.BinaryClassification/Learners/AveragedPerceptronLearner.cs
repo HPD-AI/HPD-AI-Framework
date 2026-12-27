@@ -9,9 +9,10 @@ using HPD.ML.Core;
 /// Updates weights when a prediction is wrong, averages weights across all iterations.
 /// The averaged weights generalize better than the final weights (voted perceptron theory).
 ///
-/// Supports online learning via InitialModel — resume training on new data.
+/// Supports online learning via InitialModel — resume training on new data. The model may come from any
+/// linear classifier trained on the same features; any other one is an error.
 /// </summary>
-public sealed class AveragedPerceptronLearner : ILearner
+public sealed class AveragedPerceptronLearner : ILearner, IRequiresColumns
 {
     private readonly string _labelColumn;
     private readonly string _featureColumn;
@@ -30,16 +31,22 @@ public sealed class AveragedPerceptronLearner : ILearner
 
     public IObservable<ProgressEvent> Progress => _progress;
 
+    IEnumerable<ColumnRequirement> IRequiresColumns.RequiredColumns
+        => [new(_featureColumn, ColumnKind.Features), new(_labelColumn, ColumnKind.Number)];
+
     public ISchema GetOutputSchema(ISchema inputSchema)
         => new LinearScoringTransform(
                 new LinearModelParameters([0.0], 0.0),
                 _featureColumn)
             .GetOutputSchema(inputSchema);
 
-    public IModel Fit(LearnerInput input)
+    public IModel Fit(LearnerInput input, CancellationToken ct = default)
     {
+        input.RefuseLabelNamedLikeOutput(this, _labelColumn);
+        var initial = InitialLinearModel.Get<LinearScoringTransform>(input, this, "a linear classifier");
         var (features, labels, featureCount) = TrainingDataLoader.Load(
-            input.TrainData, _featureColumn, _labelColumn);
+            input.TrainData, _featureColumn, _labelColumn, ct);
+        InitialLinearModel.CheckFeatureCount(initial, featureCount, _featureColumn);
         int n = features.Count;
 
         // Initialize from InitialModel if provided (online learning)
@@ -47,7 +54,7 @@ public sealed class AveragedPerceptronLearner : ILearner
         double bias, avgBias;
         int t = 0;
 
-        if (input.InitialModel?.Parameters is LinearModelParameters initial)
+        if (initial is not null)
         {
             w = new double[featureCount];
             for (int i = 0; i < featureCount; i++)
@@ -70,6 +77,7 @@ public sealed class AveragedPerceptronLearner : ILearner
 
             for (int i = 0; i < n; i++)
             {
+                ct.ThrowIfCancellationRequested();
                 t++;
                 double y = labels[i] ? 1.0 : -1.0;
 
@@ -126,6 +134,7 @@ public sealed class AveragedPerceptronLearner : ILearner
 
         if (input.ValidationData is not null)
         {
+            ct.ThrowIfCancellationRequested();
             var scored = transform.Apply(input.ValidationData);
             var calibrator = CalibratorTransform.Fit(scored, _labelColumn);
             transform = TransformComposer.Compose(transform, calibrator);
@@ -134,9 +143,6 @@ public sealed class AveragedPerceptronLearner : ILearner
         _progress.OnCompleted();
         return new Model(transform, parameters);
     }
-
-    public Task<IModel> FitAsync(LearnerInput input, CancellationToken ct = default)
-        => Task.Run(() => Fit(input), ct);
 }
 
 public sealed record AveragedPerceptronOptions

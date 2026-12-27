@@ -38,6 +38,29 @@ public class MutualInfoTests
         Assert.True(p.FeatureScores.ContainsKey("Corr"));
     }
 
+    public static TheoryData<Array> ZerosAndOnes =>
+    [
+        new bool[] { false, false, false, true, true, true },
+        new uint[] { 0, 0, 0, 1, 1, 1 },
+        new short[] { 0, 0, 0, 1, 1, 1 },
+        new byte[] { 0, 0, 0, 1, 1, 1 },
+        new decimal[] { 0, 0, 0, 1, 1, 1 },
+    ];
+
+    /// <summary>The useful column is last, so that a tie would not pick it by chance.</summary>
+    [Theory]
+    [MemberData(nameof(ZerosAndOnes))]
+    public void MI_ReadsEveryNumberType(Array values)
+    {
+        float[] floats = [0, 0, 0, 1, 1, 1], noise = [0, 1, 0, 1, 0, 1];
+        string Pick(Array label, Array signal) => Assert.Single(
+            ((MutualInfoFeatureSelectionTransform)new MutualInfoFeatureSelectionLearner("Label", ["Noise", "Signal"], topK: 1)
+                .Fit(new LearnerInput(TestHelper.Data(("Label", label), ("Noise", noise), ("Signal", signal)))).Transform).SelectedColumns);
+
+        Assert.Equal("Signal", Pick(values, floats)); // as the label
+        Assert.Equal("Signal", Pick(floats, values)); // as a feature
+    }
+
     [Fact]
     public void MI_RandomFeature_LowScore()
     {

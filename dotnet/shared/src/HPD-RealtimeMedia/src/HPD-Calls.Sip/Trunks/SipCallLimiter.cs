@@ -147,7 +147,9 @@ public sealed class SipCallLimiter
 
         try
         {
-            await Task.Delay(TimeSpan.FromTicks(delayTicks), time, cancellationToken).ConfigureAwait(false);
+            // Task.Delay counts whole milliseconds and drops the rest: round up, so the call never starts before its slot.
+            long milliseconds = (delayTicks + TimeSpan.TicksPerMillisecond - 1) / TimeSpan.TicksPerMillisecond;
+            await Task.Delay(TimeSpan.FromMilliseconds(milliseconds), time, cancellationToken).ConfigureAwait(false);
         }
         catch (OperationCanceledException)
         {

@@ -42,6 +42,7 @@ public class RegressionTreeTests
             rightChild: [1, ~2],    // node0→node1, node1→leaf2
             isCategoricalSplit: [false, false],
             categoricalValues: [null, null],
+            missingValues: [MissingValueRoute.NaNAsZero, MissingValueRoute.NaNAsZero],
             leafValues: [10.0, 20.0, 30.0]);
 
         // feature[0]=3 <= 5 → leaf0
@@ -73,6 +74,7 @@ public class RegressionTreeTests
             rightChild: [~1],
             isCategoricalSplit: [true],
             categoricalValues: [new HashSet<int> { 1, 3, 5 }],
+            missingValues: [MissingValueRoute.NaNAsZero],
             leafValues: [100.0, 200.0]);
 
         // feature=3 is in {1,3,5} → left
@@ -91,6 +93,7 @@ public class RegressionTreeTests
             rightChild: [~1],
             isCategoricalSplit: [true],
             categoricalValues: [new HashSet<int> { 1, 3, 5 }],
+            missingValues: [MissingValueRoute.NaNAsZero],
             leafValues: [100.0, 200.0]);
 
         // feature=4 is NOT in {1,3,5} → right

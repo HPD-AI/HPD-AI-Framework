@@ -326,20 +326,29 @@ internal sealed class PbxSipStack : IAsyncDisposable
     }
 }
 
-/// <summary>Reads a session's events in the background and lets a test wait for one.</summary>
+/// <summary>
+/// Reads a session's events in the background and lets a test wait for one. When the session ends it closes the call's media,
+/// as an application must: a stream that goes on after the BYE may reach the PBX's next call on the same port, which then
+/// hears two streams and locks onto neither.
+/// </summary>
 internal sealed class SessionMonitor
 {
     private readonly ConcurrentQueue<SipSessionEvent> events = new();
     private readonly SemaphoreSlim arrived = new(0);
     private readonly Task reading;
 
-    public SessionMonitor(SipInviteSession session)
+    public SessionMonitor(SipInviteSession session, SipStackMediaHandler media)
     {
         Session = session;
         reading = Task.Run(async () =>
         {
             await foreach (SipSessionEvent item in session.ReadEventsAsync())
             {
+                if (item is SipSessionEvent.Terminated)
+                {
+                    await media.DisposeAsync();
+                }
+
                 events.Enqueue(item);
                 arrived.Release();
             }

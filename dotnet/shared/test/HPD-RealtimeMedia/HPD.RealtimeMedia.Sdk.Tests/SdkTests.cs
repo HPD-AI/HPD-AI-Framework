@@ -193,7 +193,7 @@ public sealed class SdkTests
         }
 
         Assert.Equal(1, checkedCount);
-        Assert.Equal(28, LoadFixtures().Count());
+        Assert.Equal(29, LoadFixtures().Count());
     }
 
     private static IEnumerable<JsonNode> LoadFixtures() =>

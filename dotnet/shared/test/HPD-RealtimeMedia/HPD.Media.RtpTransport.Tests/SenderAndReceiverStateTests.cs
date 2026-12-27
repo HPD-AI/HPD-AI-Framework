@@ -91,12 +91,14 @@ public sealed class SenderAndReceiverStateTests
         await using TransportKit kit = TransportKit.Create();
         kit.Sender.SetClock(new FixedClock(777_000));
         await kit.SendAsync(0);
+        await kit.Path.WaitForSentAsync(1);                                        // a sender reports once a packet left
         kit.Time.Advance(TimeSpan.FromSeconds(2.2));
         await SendPathTests.WaitUntilAsync(() => kit.Path.Sent.Count(Wire.IsRtcp) >= 1);
         Assert.Equal(777_000u, SenderReport(kit.Path.Sent.First(Wire.IsRtcp)).RtpTimestamp);
 
         kit.Sender.SetClock(null);
         await kit.SendAsync(960);
+        await SendPathTests.WaitUntilAsync(() => kit.Sender.Statistics.PacketCount == 2);   // extrapolation starts when it left
         kit.Time.Advance(TimeSpan.FromSeconds(5));
         await SendPathTests.WaitUntilAsync(() => kit.Path.Sent.Count(Wire.IsRtcp) >= 2);
         uint extrapolated = SenderReport(kit.Path.Sent.Where(Wire.IsRtcp).Last()).RtpTimestamp;
@@ -114,6 +116,7 @@ public sealed class SenderAndReceiverStateTests
         var clock = new SendingClock(kit.Sender);
         kit.Sender.SetClock(clock);
         await kit.SendAsync(0);
+        await kit.Path.WaitForSentAsync(1);                                        // a sender reports once a packet left
 
         kit.Time.Advance(TimeSpan.FromSeconds(2.2));
         await SendPathTests.WaitUntilAsync(() => clock.Asked);
@@ -144,7 +147,7 @@ public sealed class SenderAndReceiverStateTests
     {
         HeaderExtensions = Codecs.Standard(),
         Senders = [new RtpSenderParameters { Sender = kit.Sender, CanSend = false, Codec = Codecs.Opus(true), Mid = "0" }],
-        Receivers = [new RtpReceiverParameters { Receiver = kit.Receiver, Codecs = [Codecs.Opus(true)], Mid = "0", RemoteSsrcs = [Wire.PeerSsrc] }]
+        Receivers = [new RtpReceiverParameters { Receiver = kit.Receiver, Codecs = [Codecs.Opus(true)], Mid = "0", RemoteSources = [new RtpRemoteSource(Wire.PeerSsrc)] }]
     };
 
     private sealed class StoppingObserver(TransportKit kit) : IRtpSenderObserver
@@ -158,9 +161,9 @@ public sealed class SenderAndReceiverStateTests
         public void SendingStopping()
         {
             Calls++;
-            uint before = kit.Sender.Statistics.PacketCount;
+            long before = kit.Sender.Statistics.PacketsSuppressed;
             kit.SendAsync(1920).GetAwaiter().GetResult();
-            SentWhileStopping = kit.Sender.Statistics.PacketCount == before + 1;
+            SentWhileStopping = kit.Sender.Statistics.PacketsSuppressed == before;     // queued, not dropped; the wait below sees it leave
             ThrewNothing = true;
         }
     }
@@ -198,7 +201,7 @@ public sealed class SenderAndReceiverStateTests
 
     private sealed class FixedClock(uint timestamp) : IRtpSenderClock
     {
-        public bool TryGetRtpTimestamp(DateTimeOffset at, out uint rtpTimestamp)
+        public bool TryGetRtpTimestamp(long at, out uint rtpTimestamp)
         {
             rtpTimestamp = timestamp;
             return true;
@@ -214,11 +217,11 @@ public sealed class SenderAndReceiverStateTests
 
         public bool SendCompleted => sendCompleted;
 
-        public bool TryGetRtpTimestamp(DateTimeOffset at, out uint rtpTimestamp)
+        public bool TryGetRtpTimestamp(long at, out uint rtpTimestamp)
         {
             if (!asked)
             {
-                Task send = Task.Run(async () => await sender.SendAsync(new RtpOutgoingPayload { Payload = new byte[10], Timestamp = 1920 }));
+                Task send = Task.Run(async () => sender.Send(new RtpOutgoingPayload { Payload = new byte[10], Timestamp = 1920 }));
                 sendCompleted = send.Wait(TimeSpan.FromSeconds(3));
                 asked = true;
             }

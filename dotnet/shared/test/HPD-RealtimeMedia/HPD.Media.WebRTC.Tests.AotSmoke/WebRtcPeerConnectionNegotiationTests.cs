@@ -301,16 +301,20 @@ public sealed class WebRtcPeerConnectionNegotiationTests
     }
 
     [Fact]
-    public async Task Video_IsRefusedByTheOptionsAndByAddTransceiver()
+    public async Task Video_NeedsVideoCodecs_InTheirOwnList()
     {
         RtpCodecCapability vp8 = new() { Kind = RtpMediaKind.Video, MimeType = "video/VP8", ClockRate = 90000 };
         WebRtcPeerConnectionOptions options = Detached() with { Codecs = new RtpCodecCapabilities { Audio = [Opus], Video = [vp8] } };
-        Assert.Throws<ArgumentException>(() => WebRtcPeerConnection.Create(options));
+        await using (WebRtcPeerConnection video = WebRtcPeerConnection.Create(options))
+        {
+            Assert.Equal(RtpMediaKind.Video, video.AddTransceiver(new WebRtcTransceiverInit { Kind = RtpMediaKind.Video }).Kind);
+        }
+
         Assert.Throws<ArgumentException>(() => WebRtcPeerConnection.Create(Detached([vp8])));
 
         await using WebRtcPeerConnection connection = WebRtcPeerConnection.Create(Detached());
         NotSupportedException refused = Assert.Throws<NotSupportedException>(() => connection.AddTransceiver(new WebRtcTransceiverInit { Kind = RtpMediaKind.Video }));
-        Assert.Contains("video media is not supported", refused.Message, StringComparison.Ordinal);
+        Assert.Contains("no codecs", refused.Message, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -356,20 +360,33 @@ public sealed class WebRtcPeerConnectionNegotiationTests
         WebRtcTransceiver local = Add(pair.Offerer);
         await pair.ConnectAsync();
         uint before = local.Sender.Ssrc;
-        await local.Sender.SendAsync(new RtpOutgoingPayload { Payload = new byte[20], Timestamp = 960 });
+        local.Sender.Send(new RtpOutgoingPayload { Payload = new byte[20], Timestamp = 960 });
 
         // The same clock keeps the SSRC; a codec at another clock rate starts a new one (RFC 3550 section 8.2: timestamps restart).
         await Pair.ExchangeAsync(pair.Offerer, pair.Answerer);
         Assert.Equal(before, local.Sender.Ssrc);
         local.SetCodecPreferences([Pcmu]);
+
+        // Audio goes on during the exchange: a packet that is still queued when the answer is applied counts too.
+        using var stop = new CancellationTokenSource();
+        Task sending = Task.Run(() =>
+        {
+            for (uint timestamp = 1920; !stop.IsCancellationRequested; timestamp += 960)
+            {
+                local.Sender.Send(new RtpOutgoingPayload { Payload = new byte[20], Timestamp = timestamp });
+                Thread.SpinWait(200);
+            }
+        });
         await Pair.ExchangeAsync(pair.Offerer, pair.Answerer);
+        await stop.CancelAsync();
+        await sending;
 
         Assert.NotEqual(before, local.Sender.Ssrc);
         Assert.Equal(8000, local.Sender.NegotiatedCodec!.ClockRate);
     }
 
     [Fact]
-    public async Task AudioIsProtectedWithAReplayWindowOf64_AndPacketsAreAtMost1200Bytes()
+    public async Task MediaIsProtectedWithAReplayWindowOf1024_AndPacketsAreAtMost1200Bytes()
     {
         var provider = new RecordingProtectors();
         await using Pair pair = Pair.Create(configure: options => options with { Srtp = provider });
@@ -377,7 +394,7 @@ public sealed class WebRtcPeerConnectionNegotiationTests
         await pair.ConnectAsync();
 
         Assert.NotEmpty(provider.Windows);
-        Assert.All(provider.Windows, window => Assert.Equal(64, window));
+        Assert.All(provider.Windows, window => Assert.Equal(1024, window));
         Assert.Equal(1200, pair.Offerer.Transport.MaxPacketSize);
         Assert.InRange(local.Sender.MaxPayloadSize, 1, 1200 - 12);
     }

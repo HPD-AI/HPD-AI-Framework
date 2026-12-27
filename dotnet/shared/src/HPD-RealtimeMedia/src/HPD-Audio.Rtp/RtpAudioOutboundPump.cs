@@ -337,8 +337,9 @@ internal sealed class RtpAudioOutboundPump
         payload.CopyTo(staging);
         try
         {
-            // The sender copies the payload before it returns, and completes synchronously (no token is given).
-            ValueTask sent = sender.SendAsync(new RtpOutgoingPayload
+            // The sender copies the payload before it returns. A suppressed packet (no direction, inactive, no keys yet) counts as written: the media
+            // timeline moves on while nobody can be sent to.
+            _ = sender.Send(new RtpOutgoingPayload
             {
                 Payload = staging.AsMemory(0, payload.Length),
                 Timestamp = timestamp,
@@ -346,7 +347,6 @@ internal sealed class RtpAudioOutboundPump
                 PayloadType = packetPayloadType,
                 Extensions = new RtpExtensionValues { AudioLevel = audioLevel }
             });
-            sent.GetAwaiter().GetResult();
         }
         catch (Exception ex) when (ex is ObjectDisposedException or InvalidOperationException)
         {

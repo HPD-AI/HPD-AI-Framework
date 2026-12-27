@@ -17,12 +17,17 @@ public sealed class OptionsAndLimitsTests
 
         Assert.Equal(1200, RtpTransportOptions.DefaultMaxPacketSize);
         Assert.Equal(1200, options.MaxPacketSize);
-        Assert.Equal(256, options.ReceiveCapacity);
+        Assert.Equal(256, options.AudioReceiveCapacity);
+        Assert.Equal(2048, options.VideoReceiveCapacity);
         Assert.Equal(64, options.EarlyMediaCapacity);
         Assert.Equal(TimeSpan.FromSeconds(1), options.UnknownSsrc.HoldTime);
         Assert.Equal(64, options.UnknownSsrc.MaxHeldPackets);
         Assert.Equal(TimeSpan.FromSeconds(5), options.Rtcp.Interval);
-        Assert.Equal(2_000_000, options.Pacer.InitialRate);
+        Assert.Equal(TimeSpan.FromSeconds(2), options.Pacer.MaxQueueTime);
+        Assert.Equal(300_000, options.Congestion.StartBitrate);
+        Assert.Equal(5_000, options.Congestion.MinBitrate);
+        Assert.Null(options.Congestion.MaxBitrate);
+        Assert.Equal(HPD.Media.Congestion.CircuitBreakerArming.FirstMediaPacket, options.Congestion.CircuitBreaker.Arming);
         Assert.Same(TimeProvider.System, options.TimeProvider);
         Assert.True(options.ReadPath);
         Assert.Null(options.Keying);
@@ -38,7 +43,8 @@ public sealed class OptionsAndLimitsTests
     [Fact]
     public void Options_AreValidatedUpFront()
     {
-        Assert.Throws<ArgumentOutOfRangeException>(() => (Valid() with { ReceiveCapacity = 0 }).Validate());
+        Assert.Throws<ArgumentOutOfRangeException>(() => (Valid() with { AudioReceiveCapacity = 0 }).Validate());
+        Assert.Throws<ArgumentOutOfRangeException>(() => (Valid() with { VideoReceiveCapacity = 0 }).Validate());
         Assert.Throws<ArgumentOutOfRangeException>(() => (Valid() with { EarlyMediaCapacity = -1 }).Validate());
         Assert.Throws<ArgumentOutOfRangeException>(() => (Valid() with { UnknownSsrc = new RtpUnknownSsrcOptions { HoldTime = TimeSpan.FromMinutes(2) } }).Validate());
         Assert.Throws<ArgumentOutOfRangeException>(() => (Valid() with { UnknownSsrc = new RtpUnknownSsrcOptions { MaxHeldPackets = 5000 } }).Validate());
@@ -86,9 +92,8 @@ public sealed class OptionsAndLimitsTests
         Assert.Equal(64, RtpTransportLimits.MaxRemoteSources);
         Assert.Equal(31, RtpTransportLimits.MaxReportBlocksPerReport);
         Assert.Equal(256, RtpTransportLimits.MaxInboundContexts);
-        Assert.Equal(64, RtpTransportLimits.MaxOutboundContexts);
+        Assert.Equal(128, RtpTransportLimits.MaxOutboundContexts);
         Assert.Equal(64, RtpTransportLimits.MaxSendersAndReceivers);
-        Assert.Equal(TimeSpan.FromMilliseconds(100), RtpTransportLimits.MinResendInterval);
         Assert.Equal(TimeSpan.FromMilliseconds(250), RtpTransportLimits.ByeSendTimeout);
         Assert.Equal(TimeSpan.FromSeconds(2), RtpTransportLimits.RekeyGrace);
     }
@@ -99,9 +104,9 @@ public sealed class OptionsAndLimitsTests
         Assert.Throws<ArgumentOutOfRangeException>(() => new RtpCodecParameters { PayloadType = 200, MimeType = "audio/opus", ClockRate = 48000 }.Validate("c"));
         Assert.Throws<ArgumentOutOfRangeException>(() => new RtpCodecParameters { PayloadType = 1, MimeType = "audio/opus", ClockRate = 0 }.Validate("c"));
         Assert.Throws<ArgumentException>(() => new RtpCodecParameters { PayloadType = 1, MimeType = " ", ClockRate = 8000 }.Validate("c"));
-        Assert.True(Codecs.Opus(nack: true).HasNack);
-        Assert.False(Codecs.Opus(nack: false).HasNack);
-        Assert.False((Codecs.Opus() with { RtcpFeedback = [new RtpRtcpFeedback("nack", "pli")] }).HasNack);
+        Assert.True(RtpCodecFeedback.Of(Codecs.Opus(nack: true)).Nack);
+        Assert.False(RtpCodecFeedback.Of(Codecs.Opus(nack: false)).Nack);
+        Assert.False(RtpCodecFeedback.Of(Codecs.Opus() with { RtcpFeedback = [new RtpRtcpFeedback("nack", "pli")] }).Nack);
         Assert.False(Codecs.TelephoneEvent().CountsForJitter);
         Assert.False(Codecs.ComfortNoise().CountsForJitter);
         Assert.True(Codecs.Opus().CountsForJitter);

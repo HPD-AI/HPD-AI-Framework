@@ -20,7 +20,9 @@ def package_projects(group, selection):
         return [ROOT / f"dotnet/shared/src/{selection}/{selection}.csproj"]
     if group == "tui":
         return [ROOT / "dotnet/HPD-TUI.Framework/src/HPD-TUI.csproj"]
-    workflow = (ROOT / f".github/workflows/publish-{group}-nuget.yml").read_text()
+    # The RealtimeMedia list is in the workflow that packs without publishing.
+    verb = "pack" if group == "realtime-media" else "publish"
+    workflow = (ROOT / f".github/workflows/{verb}-{group}-nuget.yml").read_text()
 
     def array(name):
         match = re.search(rf"^\s*{name}=\(\s*\n(.*?)^\s*\)", workflow, re.M | re.S)

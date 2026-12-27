@@ -12,6 +12,13 @@
 // bridge scenario" measures both directions: the Asterisk extension records what it hears (the browser's 440 Hz tone;
 // /sip/status reads the WAV at --recording and reports its SNR), plays 1020 Hz (the page measures its SNR), and reads the
 // page's "1234#" (RFC 4733 from Chrome, forwarded by the bridge as RFC 4733), then sends it back followed by '#'.
+// Automated run: ci/chrome-interop.mjs starts this harness, drives the page with Playwright and asserts the design 12.4 Chrome
+// checks. It uses --loss <rate> [--loss-seed <n>] (wraps the selected datagram path of an "HPD offers" call with a seeded random drop
+// of SRTP and SRTCP in both directions; POST /loss?rate=0.05&seed=7 changes it while that call runs) and the bandwidth/feedback
+// fields of /status.
+// Video: ci/chrome-video.mjs runs the V-S5 acceptance paths on /video. Its calls use /video/offer, or /video/sharp/offer where
+// HPD must keep the size (maintain-resolution); the same two under /shaped go through the UDP relay (UdpShaper.cs), whose
+// network POST /net?loss=&delayMs=&kbps=&seed= sets for the calls placed after it. --shaper-test measures the relay and exits.
 
 using System.Buffers.Binary;
 using System.Net;
@@ -28,10 +35,20 @@ using HPD.Audio.Rtp;
 using HPD.Calls.Sip;
 using HPD.Calls.WebRTC;
 using HPD.Media.Sip;
+using HPD.Media.RtpTransport;
 using HPD.Media.Transport;
+using HPD.Media.WebRTC;
 using HPD.RealtimeMedia;
 using HPD.RealtimeMedia.Hosting;
+using HPD.Video.Pipeline;
 using Microsoft.Extensions.FileProviders;
+
+if (args.Contains("--shaper-test"))
+{
+    (bool passed, object report) = ShaperTest.Measure();
+    Console.WriteLine(JsonSerializer.Serialize(report));
+    return passed ? 0 : 1;
+}
 
 int port = 5199;
 string? libOpusPath = null;
@@ -39,6 +56,8 @@ IPAddress? address = null;
 string? sipPeer = null;
 string sipExtension = "bridge-test";
 string? recording = null;
+double lossRate = -1;
+int lossSeed = 1;
 for (int i = 0; i < args.Length - 1; i++)
 {
     switch (args[i])
@@ -49,6 +68,8 @@ for (int i = 0; i < args.Length - 1; i++)
         case "--sip": sipPeer = args[++i]; break;
         case "--sip-extension": sipExtension = args[++i]; break;
         case "--recording": recording = args[++i]; break;
+        case "--loss": lossRate = double.Parse(args[++i], System.Globalization.CultureInfo.InvariantCulture); break;
+        case "--loss-seed": lossSeed = int.Parse(args[++i]); break;
     }
 }
 
@@ -60,7 +81,8 @@ if (libOpusPath is not null && !LibOpusCodecProviderFactory.TryCreate(new LibOpu
 }
 
 // The defaults bring Opus from the bundled libopus; --libopus swaps in another build.
-var probe = new Probe();
+PacketLoss? loss = lossRate < 0 ? null : new PacketLoss(lossRate, lossSeed);
+var probe = new Probe(loss);
 WebRtcCallOptions defaults = RealtimeMediaDefaults.WebRtc;
 WebRtcCallOptions options = defaults with
 {
@@ -75,17 +97,36 @@ string codec = opus?.Version ?? RealtimeMediaDefaults.OpusVersion ?? "PCMU";
 SipBridge? sipBridge = sipPeer is null ? null : new SipBridge(address, sipPeer, sipExtension, recording);
 WebRtcCall? offered = null;
 
+// The video routes carry video (libvpx from the bundled package); every other route's calls are audio only.
+var videoCalls = new VideoCalls();
+using var shaped = new ShapedSignaling(address);
+WebRtcCallOptions videoOptions = options with { Video = RealtimeMediaDefaults.Video };
+RtpVideoOptions sharp = RealtimeMediaDefaults.Video;
+WebRtcCallOptions sharpOptions = options with
+{
+    Video = sharp with
+    {
+        Send = sharp.Send with { Degradation = VideoDegradationPreference.MaintainResolution },
+        ScreenSend = sharp.ScreenSend with { Degradation = VideoDegradationPreference.MaintainResolution }
+    }
+};
+
 WebApplicationBuilder builder = WebApplication.CreateSlimBuilder(args);
 builder.WebHost.UseUrls($"http://localhost:{port}");
 ICallsBuilder audioCalls = builder.Services
     .AddCalls((call, ct) => call switch
     {
+        WebRtcCall browser when browser.Video.IsSupported => videoCalls.RunAsync(browser, ct),
         WebRtcCall browser when sipBridge is not null => sipBridge.RunAsync(browser, ct),
         WebRtcCall browser => RunProbe(browser, ct),
         _ => Task.Delay(Timeout.Infinite, ct)
     })
     // The whole server side of a browser call, at /offer (in the OpenAPI document) and, AES-GCM only, at /gcm/offer.
     .AddWebRtc(webrtc => webrtc with { OpenApi = true, Calls = options })
+    .AddWebRtc(webrtc => webrtc with { Pattern = "/video/offer", Calls = videoOptions })
+    .AddWebRtc(webrtc => webrtc with { Pattern = "/video/sharp/offer", Calls = sharpOptions })
+    .AddWebRtc(webrtc => webrtc with { Pattern = "/shaped/video/offer", Calls = videoOptions })
+    .AddWebRtc(webrtc => webrtc with { Pattern = "/shaped/video/sharp/offer", Calls = sharpOptions })
     .AddWebRtc(webrtc => webrtc with { Pattern = "/gcm/offer", Calls = options with { SrtpProfiles = [SrtpProtectionProfile.AeadAes128Gcm] } });
 if (sipBridge is not null)
 {
@@ -93,13 +134,32 @@ if (sipBridge is not null)
 }
 
 WebApplication app = builder.Build();
+Stalls.Watch();
 sipBridge?.Attach(app.Services.GetRequiredService<SipEndpoint>());
 
 // The browser side: the built client, straight from the TypeScript package.
 string client = Path.Combine(FindRepository(), "typescript", "hpd-realtime-media-client", "dist");
 app.UseStaticFiles(new StaticFileOptions { FileProvider = new PhysicalFileProvider(client), RequestPath = "/client" });
 app.MapGet("/", () => Results.Stream(Assembly.GetExecutingAssembly().GetManifestResourceStream("index.html")!, "text/html; charset=utf-8"));
+app.Use(next => context => shaped.HandleAsync(context, next));
 app.MapCalls();
+app.MapGet("/video", () => Results.Stream(Assembly.GetExecutingAssembly().GetManifestResourceStream("video.html")!, "text/html; charset=utf-8"));
+app.MapGet("/video/source.js", () => Results.Stream(Assembly.GetExecutingAssembly().GetManifestResourceStream("video-source.js")!, "text/javascript; charset=utf-8"));
+app.MapGet("/video/watch.js", () => Results.Stream(Assembly.GetExecutingAssembly().GetManifestResourceStream("video-watch.js")!, "text/javascript; charset=utf-8"));
+var videoJson = new JsonSerializerOptions(JsonSerializerDefaults.Web) { Converters = { new System.Text.Json.Serialization.JsonStringEnumConverter() } };
+app.MapGet("/video/status", async (string id, int? camera, int? screen, int? windows, int? beeps) => await videoCalls.FindAsync(id) is { } probe
+    ? Results.Json(probe.Status(camera ?? 0, screen ?? 0, windows ?? 0, beeps ?? 0), videoJson)
+    : Results.NotFound());
+app.MapPost("/video/control", async (string id, string command, int? value) => await videoCalls.FindAsync(id) is { } probe
+    ? Results.Json(await probe.ControlAsync(command, value ?? 0), videoJson)
+    : Results.NotFound());
+app.MapPost("/net", (double? loss, int? delayMs, int? kbps, int? seed) =>
+{
+    shaped.Settings = new LinkSettings(loss ?? 0, delayMs ?? 0, kbps ?? 0, seed ?? 1);
+    return Results.Json(shaped.Settings, videoJson);
+});
+app.MapGet("/net/status", (string id) => shaped.Status(id) is { } status ? Results.Json(status, videoJson) : Results.NotFound());
+app.MapGet("/stalls", (double from) => Results.Json(Stalls.Since(from), videoJson));
 app.MapOpenApi();
 
 // HPD as offerer, outside the client's scope: the page answers by hand.
@@ -112,11 +172,26 @@ app.MapGet("/hpd-offer", async () =>
 app.MapPost("/hpd-answer", async (HttpRequest request) =>
 {
     WebRtcCall call = offered ?? throw new InvalidOperationException("No HPD offer is pending.");
+    // The path is selected during AcceptAnswerAsync, so the lossy wrapper goes in before it (a browser-offered call reaches its handler
+    // already connected, too late for the wrapper).
+    loss?.Install(call);
     await call.AcceptAnswerAsync(await new StreamReader(request.Body).ReadToEndAsync());
     _ = Task.Run(async () => { await probe.RunAsync(call, CancellationToken.None); await call.DisposeAsync(); });
     return Results.Text("ok");
 });
 app.MapGet("/status", () => Results.Text(probe.Status(), "application/json"));
+app.MapPost("/loss", (HttpRequest request) =>
+{
+    if (loss is null)
+    {
+        return Results.Text("{\"error\":\"start the harness with --loss <rate> to install the lossy path\"}", "application/json", statusCode: 409);
+    }
+
+    double rate = double.Parse(request.Query["rate"].FirstOrDefault() ?? "0", System.Globalization.CultureInfo.InvariantCulture);
+    int? seed = int.TryParse(request.Query["seed"].FirstOrDefault(), out int parsed) ? parsed : null;
+    loss.Set(rate, seed);
+    return Results.Text(loss.Status(), "application/json");
+});
 app.MapGet("/sip/status", () => Results.Text(sipBridge?.Status() ?? "{\"enabled\":false}", "application/json"));
 
 // The DTMF scenario's server half: HPD sends digits to the browser (RFC 4733 when negotiated) and reports when the
@@ -130,6 +205,7 @@ app.MapPost("/dtmf/send", async (HttpRequest request) =>
 Console.WriteLine($"HPD WebRTC harness on http://localhost:{port}/ (ICE address {address}, codec {codec}, client {client})" +
                   (sipPeer is null ? string.Empty : $"; SIP bridge to sip:{sipExtension}@{sipPeer}"));
 await app.RunAsync();
+return 0;
 
 Task RunProbe(WebRtcCall browser, CancellationToken ct)
 {
@@ -175,7 +251,7 @@ static IPAddress FindLanAddress()
 /// What each call does: send a 600 Hz tone and measure the browser's 440 Hz tone. The rest is
 /// measurement for /status, read from the call's public surface.
 /// </summary>
-internal sealed class Probe
+internal sealed class Probe(PacketLoss? loss)
 {
     private readonly object gate = new();
     private readonly List<short> received = [];
@@ -289,6 +365,25 @@ internal sealed class Probe
                 {
                     status["iceRemote"] = transport.Path.RemoteEndPoint.ToString();
                     status["mediaMapVersion"] = session.MediaMap.Version;
+                    RtpBandwidthEstimate bandwidth = transport.Bandwidth;
+                    status["bwState"] = bandwidth.State.ToString();
+                    status["bwLimit"] = bandwidth.Limit.ToString();
+                    status["bwFeedbackMechanism"] = bandwidth.FeedbackMechanism.ToString();
+                    status["bwTargetBitrate"] = bandwidth.TargetBitrate;
+                    status["bwStableTargetBitrate"] = bandwidth.StableTargetBitrate;
+                    status["bwPacingBitrate"] = bandwidth.PacingBitrate;
+                    status["bwLossFraction"] = Math.Round(bandwidth.LossFraction, 4);
+                    status["bwRoundTripMs"] = Math.Round(bandwidth.RoundTripTime.TotalMilliseconds, 1);
+                    RtpTransportStatistics wire = transport.Statistics;
+                    status["feedbackPacketsSent"] = wire.FeedbackPacketsSent;
+                    status["feedbackPacketsReceived"] = wire.FeedbackPacketsReceived;
+                    status["feedbackPacketsDropped"] = wire.FeedbackPacketsDropped;
+                    status["transportFeedbackLate"] = wire.TransportFeedbackLate;
+                    status["sentRtpPackets"] = wire.SentRtpPackets;
+                    status["transportReceivedRtpPackets"] = wire.ReceivedRtpPackets;
+                    status["sentRtcpPackets"] = wire.SentRtcpPackets;
+                    status["receivedRtcpPackets"] = wire.ReceivedRtcpPackets;
+                    status["retransmittedPackets"] = wire.RetransmittedPackets;
                 }
             }
 
@@ -297,6 +392,8 @@ internal sealed class Probe
             status["canSendDtmf"] = current?.Dtmf.CanSend;
             status["inboundSampleRate"] = sampleRate == 0 ? null : sampleRate;
             status["inboundToneRatio"] = ToneRatio();
+            status["inboundSnrDb"] = InboundSnr();
+            status["loss"] = loss?.Snapshot();
         }
 
         return JsonSerializer.Serialize(status, HarnessJson.Default.DictionaryStringObject);
@@ -345,6 +442,27 @@ internal sealed class Probe
                 return;
             }
         }
+    }
+
+    /// <summary>The median SNR (dB) of the browser's 440 Hz tone over the 200 ms windows (100 ms hop) of the last two seconds received.</summary>
+    private double? InboundSnr()
+    {
+        if (received.Count < 9600 || sampleRate == 0)
+        {
+            return null;
+        }
+
+        short[] recent = received.Skip(Math.Max(0, received.Count - (sampleRate * 2))).ToArray();
+        int window = sampleRate / 5;
+        var fits = new List<(double Snr, double Amplitude)>();
+        for (int start = 0; start + window <= recent.Length; start += sampleRate / 10)
+        {
+            fits.Add(SipBridge.SineSnr(recent.AsSpan(start, window), sampleRate, 440));
+        }
+
+        double loudest = fits.Max(f => f.Amplitude);
+        List<double> present = [.. fits.Where(f => f.Amplitude > loudest / 2).Select(f => f.Snr).Order()];
+        return present.Count == 0 ? null : Math.Round(present[present.Count / 2], 1);
     }
 
     private double? ToneRatio()
@@ -598,7 +716,7 @@ internal sealed class SipBridge(IPAddress address, string peer, string extension
     }
 
     /// <summary>The SNR (dB) of a window against its least-squares sinusoid at <paramref name="frequency"/> plus DC, and the fitted amplitude.</summary>
-    private static (double Snr, double Amplitude) SineSnr(ReadOnlySpan<short> samples, int rate, double frequency)
+    internal static (double Snr, double Amplitude) SineSnr(ReadOnlySpan<short> samples, int rate, double frequency)
     {
         double ss = 0, cc = 0, sc = 0, s1 = 0, c1 = 0, ys = 0, yc = 0, y1 = 0, n = samples.Length;
         double w = 2 * Math.PI * frequency / rate;
@@ -661,6 +779,109 @@ internal sealed class SipBridge(IPAddress address, string peer, string extension
         }
 
         return (10 * Math.Log10(signal / Math.Max(noise, 1e-9)), Math.Sqrt((x[0] * x[0]) + (x[1] * x[1])));
+    }
+}
+
+/// <summary>
+/// A seeded random drop of SRTP and SRTCP datagrams, both directions, applied by wrapping the call's selected datagram path (the same
+/// seam the unit tests use, <c>WebRtcPeerConnection.SelectedPathWrapperForTesting</c>, internal and visible to this harness).
+/// DTLS and STUN pass untouched. The rate changes while a call runs.
+/// </summary>
+internal sealed class PacketLoss(double rate, int seed)
+{
+    private readonly object gate = new();
+    private Random random = new(seed);
+    private double current = rate;
+    private long seenIn, seenOut, droppedIn, droppedOut;
+
+    public void Set(double newRate, int? newSeed)
+    {
+        lock (gate)
+        {
+            current = newRate;
+            if (newSeed is { } value)
+            {
+                random = new Random(value);
+            }
+
+            seenIn = seenOut = droppedIn = droppedOut = 0;
+        }
+    }
+
+    public void Install(WebRtcCall call)
+    {
+        call.PeerConnection.SelectedPathWrapperForTesting = path => new LossyPath(path, this);
+    }
+
+    public bool Drop(bool inbound)
+    {
+        lock (gate)
+        {
+            bool drop = current > 0 && random.NextDouble() < current;
+            if (inbound)
+            {
+                seenIn++;
+                droppedIn += drop ? 1 : 0;
+            }
+            else
+            {
+                seenOut++;
+                droppedOut += drop ? 1 : 0;
+            }
+
+            return drop;
+        }
+    }
+
+    public string Status() => JsonSerializer.Serialize(Snapshot(), HarnessJson.Default.DictionaryStringObject);
+
+    public Dictionary<string, object?> Snapshot()
+    {
+        lock (gate)
+        {
+            return new Dictionary<string, object?>
+            {
+                ["rate"] = current, ["seenIn"] = seenIn, ["droppedIn"] = droppedIn, ["seenOut"] = seenOut, ["droppedOut"] = droppedOut
+            };
+        }
+    }
+
+    private sealed class LossyPath(IDatagramPath inner, PacketLoss loss) : IDatagramPath
+    {
+        public IPEndPoint LocalEndPoint => inner.LocalEndPoint;
+
+        public IPEndPoint RemoteEndPoint => inner.RemoteEndPoint;
+
+        public PathState State => inner.State;
+
+        public ValueTask<PathStateChange?> ReadStateChangeAsync(CancellationToken cancellationToken = default) => inner.ReadStateChangeAsync(cancellationToken);
+
+        public async ValueTask<DatagramReceiveResult> ReceiveAsync(Memory<byte> destination, CancellationToken cancellationToken = default)
+        {
+            while (true)
+            {
+                DatagramReceiveResult result = await inner.ReceiveAsync(destination, cancellationToken);
+                if (result.HasDatagram && result.Hint == DatagramProtocolHint.SrtpOrSrtcp && loss.Drop(inbound: true))
+                {
+                    continue;
+                }
+
+                return result;
+            }
+        }
+
+        public ValueTask SendAsync(ReadOnlyMemory<byte> payload, CancellationToken cancellationToken = default)
+        {
+            // RFC 7983: the first byte of RTP and RTCP is 128 to 191; DTLS is 20 to 63 and STUN 0 to 3.
+            if (payload.Length > 0 && payload.Span[0] is >= 128 and <= 191 && loss.Drop(inbound: false))
+            {
+                return ValueTask.CompletedTask;
+            }
+
+            return inner.SendAsync(payload, cancellationToken);
+        }
+
+        public ValueTask DisposeAsync() => inner.DisposeAsync();
     }
 }
 

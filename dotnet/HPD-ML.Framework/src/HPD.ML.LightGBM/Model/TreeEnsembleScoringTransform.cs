@@ -7,28 +7,46 @@ using HPD.ML.Core;
 /// Scores new data using a trained tree ensemble.
 /// All prediction happens in managed code — no native LightGBM dependency at inference time.
 /// </summary>
-public sealed class TreeEnsembleScoringTransform : ITransform
+public sealed class TreeEnsembleScoringTransform : ITransform, IRequiresColumns
 {
-    public enum OutputMode { Regression, BinaryClassification, Multiclass }
+    public enum OutputMode
+    {
+        /// <summary>Score is the sum of the leaves. Ranking uses this too.</summary>
+        Regression,
+        /// <summary>Score is the sum of the leaves, and Probability its sigmoid.</summary>
+        BinaryClassification,
+        /// <summary>Score is the vector of class probabilities.</summary>
+        Multiclass,
+        /// <summary>The trees predict a logarithm, as for Poisson and Tweedie. Score is its exponential.</summary>
+        LogLinkRegression
+    }
 
-    private readonly TreeEnsemble _ensemble;
+    private readonly TreeEnsembleParameters _params;
     private readonly string _featureColumn;
     private readonly OutputMode _mode;
     private readonly int _numberOfClasses;
 
+    public TreeEnsembleParameters Parameters => _params;
+    public string FeatureColumn => _featureColumn;
+    public OutputMode Mode => _mode;
+    public int NumberOfClasses => _numberOfClasses;
+
     public TreeEnsembleScoringTransform(
-        TreeEnsemble ensemble,
+        TreeEnsembleParameters parameters,
         string featureColumn,
         OutputMode mode,
         int numberOfClasses = 2)
     {
-        _ensemble = ensemble;
+        _params = parameters;
         _featureColumn = featureColumn;
         _mode = mode;
         _numberOfClasses = numberOfClasses;
     }
 
     public TransformProperties Properties => new() { PreservesRowCount = true };
+
+    IEnumerable<ColumnRequirement> IRequiresColumns.RequiredColumns
+        => [new(_featureColumn, ColumnKind.Features)];
 
     public ISchema GetOutputSchema(ISchema inputSchema)
     {
@@ -55,64 +73,29 @@ public sealed class TreeEnsembleScoringTransform : ITransform
     }
 
     public IDataHandle Apply(IDataHandle input)
-    {
-        var outputSchema = GetOutputSchema(input.Schema);
-
-        return new CursorDataHandle(
-            outputSchema,
-            columns => new MappedCursor(
-                input.GetCursor(columns.Append(_featureColumn).Distinct()),
-                row => ScoreRow(row, outputSchema)),
-            input.RowCount,
-            input.Ordering);
-    }
-
-    private DictionaryRow ScoreRow(IRow row, ISchema outputSchema)
-    {
-        var features = ExtractFeatures(row);
-        var rawScores = _ensemble.Score(features);
-
-        var values = new Dictionary<string, object>();
-        foreach (var col in row.Schema.Columns)
-            values[col.Name] = row.GetValue<object>(col.Name);
-
-        switch (_mode)
+        => new ColumnsDataHandle(input, GetOutputSchema(input.Schema), _mode switch
         {
-            case OutputMode.BinaryClassification:
-            {
-                float rawScore = (float)rawScores[0];
-                float probability = Sigmoid(rawScore);
-                values["Score"] = rawScore;
-                values["Probability"] = probability;
-                values["PredictedLabel"] = probability >= 0.5f;
-                break;
-            }
-            case OutputMode.Multiclass:
-            {
-                float[] probs = Softmax(rawScores);
-                values["Score"] = probs;
-                // Find argmax
-                uint predicted = 0;
-                float max = probs[0];
-                for (int c = 1; c < probs.Length; c++)
-                {
-                    if (probs[c] > max)
-                    {
-                        max = probs[c];
-                        predicted = (uint)c;
-                    }
-                }
-                values["PredictedLabel"] = predicted;
-                break;
-            }
-            default: // Regression, Ranking
-            {
-                values["Score"] = (float)rawScores[0];
-                break;
-            }
-        }
+            OutputMode.BinaryClassification => Scores(raw => (Score: (float)raw[0], Probability: Sigmoid(raw[0])))
+                .Give("Score", s => s.Score)
+                .Give("Probability", s => s.Probability)
+                .Give("PredictedLabel", s => s.Probability >= 0.5f),
+            OutputMode.Multiclass => Scores(Softmax)
+                .Give("Score", probabilities => probabilities)
+                .Give("PredictedLabel", probabilities => (uint)Largest(probabilities)),
+            OutputMode.LogLinkRegression => Scores(raw => (float)Math.Exp(raw[0])).Give("Score", s => s),
+            _ => Scores(raw => (float)raw[0]).Give("Score", s => s) // Regression, Ranking
+        });
 
-        return new DictionaryRow(outputSchema, values);
+    private ComputedColumns<T> Scores<T>(Func<double[], T> from)
+        => new([_featureColumn], () => row => from(_params.Ensemble.Score(ExtractFeatures(row))));
+
+    private static int Largest(float[] values)
+    {
+        int largest = 0;
+        for (int i = 1; i < values.Length; i++)
+            if (values[i] > values[largest])
+                largest = i;
+        return largest;
     }
 
     private ReadOnlySpan<float> ExtractFeatures(IRow row)
@@ -122,7 +105,7 @@ public sealed class TreeEnsembleScoringTransform : ITransform
         return new float[] { row.GetValue<float>(_featureColumn) };
     }
 
-    private static float Sigmoid(float x) => 1f / (1f + MathF.Exp(-x));
+    private static float Sigmoid(double x) => (float)(1 / (1 + Math.Exp(-x)));
 
     private static float[] Softmax(double[] scores)
     {
@@ -130,15 +113,13 @@ public sealed class TreeEnsembleScoringTransform : ITransform
         for (int i = 0; i < scores.Length; i++)
             if (scores[i] > max) max = scores[i];
 
-        var result = new float[scores.Length];
         double sum = 0;
         for (int i = 0; i < scores.Length; i++)
-        {
-            result[i] = (float)Math.Exp(scores[i] - max);
-            sum += result[i];
-        }
-        for (int i = 0; i < result.Length; i++)
-            result[i] /= (float)sum;
+            sum += Math.Exp(scores[i] - max);
+
+        var result = new float[scores.Length];
+        for (int i = 0; i < scores.Length; i++)
+            result[i] = (float)(Math.Exp(scores[i] - max) / sum);
 
         return result;
     }

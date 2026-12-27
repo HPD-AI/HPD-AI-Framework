@@ -22,6 +22,10 @@
   </ItemGroup>
 
   <ItemGroup>
+    <Compile Include="../Shared/StallMonitor.cs" Link="Shared/StallMonitor.cs" />
+  </ItemGroup>
+
+  <ItemGroup>
     <ProjectReference Include="..\..\..\src\HPD-RealtimeMedia\src\HPD-Calls.Carriers\HPD-Calls.Carriers.csproj" />
   </ItemGroup>
 

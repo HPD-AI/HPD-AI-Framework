@@ -53,9 +53,10 @@ public sealed class LiveKitRtcpTests
 
         Assert.True(bobReports >= 3 && carolReports >= 3, $"Too few sender reports to compare ({bobReports}, {carolReports}).");
 
-        // Each compound the SFU received carries a sender report for both calls' SSRCs: with a session per call it would
-        // have taken one compound for each (about twice as many compounds as either call's reports).
-        Assert.True(compounds <= Math.Min(bobReports, carolReports) + 1,
+        // A compound carries a sender report for both calls' SSRCs, so there are about half as many compounds as reports; with
+        // a session per call there would be at least as many. The limit is two thirds, between the two: a few compounds
+        // carry one report or none, those sent before both calls spoke and after one stopped.
+        Assert.True(compounds * 3 <= (bobReports + carolReports) * 2,
             $"{compounds} compounds arrived for {bobReports} and {carolReports} sender reports: the senders are not reported together.");
 
         // One CNAME for the connection: every sending section of the offer carries the transport's canonical name.

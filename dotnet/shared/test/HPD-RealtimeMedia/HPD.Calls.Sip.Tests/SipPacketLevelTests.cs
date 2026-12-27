@@ -1,11 +1,13 @@
 #nullable enable
 
 using System.Buffers.Binary;
+using System.Diagnostics;
 using System.Net;
 using System.Net.Sockets;
 using HPD.Calls.Sip;
 using HPD.Media.Sdes;
 using HPD.Media.Srtp;
+using HPD.Media.TestSupport;
 using HPD.Media.Transport;
 using static HPD.Calls.Sip.Tests.SipTestKit;
 
@@ -27,17 +29,18 @@ public sealed class SipPacketLevelTests
         await using FarEnd far = FarEnd.Bind();
         await using SipRtpMedia media = await far.StartCallAsync(new SipMediaOptions { Sdes = SdesMode.Off, Inactivity = null, RtcpInterval = TimeSpan.FromMilliseconds(250) }, srtp: false);
 
-        List<byte[]> rtp = await far.CollectRtpAsync(media, PacketCount);
+        await using var machine = new StallMonitor();
+        (List<byte[]> rtp, long[] arrivals) = await far.CollectRtpAsync(media, PacketCount);
 
-        AssertRtpStream(rtp, media.LocalAddresses.RtpPort, expectedLength: 12 + 160, out uint ssrc);
+        AssertRtpStream(rtp, arrivals, machine, media.LocalAddresses.RtpPort, expectedLength: 12 + 160, out uint ssrc);
         for (int i = 0; i < rtp.Count; i++)
         {
             Assert.Equal(160, rtp[i].Length - 12);
         }
 
-        // RTCP goes to the far end's RTP port + 1 from this side's RTCP port (RFC 3550 section 11), starting with a sender report
-        // and the source description that carries the CNAME (section 6.1: a compound starts with SR or RR, and has an SDES).
-        (byte[] compound, int fromPort) = await far.ReceiveRtcpAsync();
+        // RTCP goes to the far end's RTP port + 1 from this side's RTCP port (RFC 3550 section 11): a sender report and the source
+        // description that carries the CNAME (section 6.1: a compound starts with SR or RR, and has an SDES).
+        (byte[] compound, int fromPort) = await far.ReceiveSenderReportAsync(static compound => compound);
         Assert.Equal(media.LocalAddresses.RtcpPort, fromPort);
         Assert.Equal(media.LocalAddresses.RtpPort + 1, media.LocalAddresses.RtcpPort);
         AssertSenderReportCompound(compound, ssrc);
@@ -56,11 +59,12 @@ public sealed class SipPacketLevelTests
             srtp: true);
         Assert.NotNull(far.Negotiated!.Srtp);
 
-        List<byte[]> protectedPackets = await far.CollectRtpAsync(media, PacketCount);
+        await using var machine = new StallMonitor();
+        (List<byte[]> protectedPackets, long[] arrivals) = await far.CollectRtpAsync(media, PacketCount);
 
         // SRTP adds the 10-byte authentication tag of the _80 suite and nothing else (RFC 3711 section 4.1.1, 4.2): the RTP header
         // stays in the clear and has the plain layout.
-        AssertRtpStream(protectedPackets, media.LocalAddresses.RtpPort, expectedLength: 12 + 160 + 10, out uint ssrc);
+        AssertRtpStream(protectedPackets, arrivals, machine, media.LocalAddresses.RtpPort, expectedLength: 12 + 160 + 10, out uint ssrc);
         IPacketProtectorFactory factory = new SrtpPacketProtectorFactoryBuilder().Create(far.PeerMaterial, new SrtpPacketProtectionOptions());
         IPacketProtector rtpIn = factory.Create(PacketProtectionPurpose.Rtp, PacketDirection.Inbound, ssrc);
         foreach (byte[] packet in protectedPackets)
@@ -71,36 +75,53 @@ public sealed class SipPacketLevelTests
         }
 
         // SRTCP: the compound, then the 31-bit index with the E bit, then the tag (RFC 3711 section 3.4).
-        (byte[] srtcp, int fromPort) = await far.ReceiveRtcpAsync();
-        Assert.Equal(media.LocalAddresses.RtcpPort, fromPort);
         IPacketProtector rtcpIn = factory.Create(PacketProtectionPurpose.Rtcp, PacketDirection.Inbound, ssrc);
-        byte[] plain = (byte[])srtcp.Clone();
-        Assert.Equal(PacketProtectionStatus.Success, rtcpIn.Unprotect(plain, plain.Length, out int plainLength));
-        Assert.Equal(plainLength + 4 + 10, srtcp.Length);
-        Assert.True((BinaryPrimitives.ReadUInt32BigEndian(srtcp.AsSpan(plainLength)) & 0x8000_0000u) != 0, "The SRTCP E bit is not set.");
-        AssertSenderReportCompound(plain.AsSpan(0, plainLength).ToArray(), ssrc);
+        (byte[] compound, int fromPort) = await far.ReceiveSenderReportAsync(srtcp =>
+        {
+            byte[] plain = (byte[])srtcp.Clone();
+            Assert.Equal(PacketProtectionStatus.Success, rtcpIn.Unprotect(plain, plain.Length, out int plainLength));
+            Assert.Equal(plainLength + 4 + 10, srtcp.Length);
+            Assert.True((BinaryPrimitives.ReadUInt32BigEndian(srtcp.AsSpan(plainLength)) & 0x8000_0000u) != 0, "The SRTCP E bit is not set.");
+            return plain.AsSpan(0, plainLength).ToArray();
+        });
+        Assert.Equal(media.LocalAddresses.RtcpPort, fromPort);
+        AssertSenderReportCompound(compound, ssrc);
     }
 
     // The plain layout of an RTP stream of one G.711 source (RFC 3550 section 5.1, RFC 3551 section 4.5.14): version 2, no padding,
     // extension or CSRC; payload type 0; the marker on the first packet of the talkspurt only; sequence numbers up by one and
     // timestamps up by one packet time (160 samples at 8 kHz) from the first; one SSRC; sent from the advertised RTP port.
-    private static void AssertRtpStream(List<byte[]> packets, int expectedSourcePort, int expectedLength, out uint ssrc)
+    // The call sends a packet every 20 ms, silence where the source is late. Only a stall of the machine keeps it from that: the
+    // next packet then begins a talkspurt, and its timestamp carries the pause (RFC 3551 section 4.1), no longer than the stall
+    // and one packet time.
+    private static void AssertRtpStream(List<byte[]> packets, long[] arrivals, StallMonitor machine, int expectedSourcePort, int expectedLength, out uint ssrc)
     {
         Assert.Equal(PacketCount, packets.Count);
         ssrc = BinaryPrimitives.ReadUInt32BigEndian(packets[0].AsSpan(8));
         Assert.NotEqual(0u, ssrc);
         ushort firstSequence = BinaryPrimitives.ReadUInt16BigEndian(packets[0].AsSpan(2));
-        uint firstTimestamp = BinaryPrimitives.ReadUInt32BigEndian(packets[0].AsSpan(4));
+        uint expected = BinaryPrimitives.ReadUInt32BigEndian(packets[0].AsSpan(4));
         for (int i = 0; i < packets.Count; i++)
         {
             byte[] packet = packets[i];
+            uint timestamp = BinaryPrimitives.ReadUInt32BigEndian(packet.AsSpan(4));
+            double pause = unchecked((int)(timestamp - expected)) / 8.0;
+            if (pause != 0)
+            {
+                // The packets before the stall may be read only after it.
+                TimeSpan stalled = machine.During(arrivals[i] - (long)((pause + 100) / 1000 * Stopwatch.Frequency), arrivals[i]);
+                Assert.True(
+                    pause > 0 && stalled > TimeSpan.Zero && pause <= stalled.TotalMilliseconds + 20,
+                    $"The timestamp of packet {i} is {pause} ms off, and the machine stalled for {stalled.TotalMilliseconds:F0} ms before it.");
+            }
+
+            expected = timestamp + 160;
             Assert.Equal(expectedLength, packet.Length);
             Assert.Equal(2, packet[0] >> 6);
             Assert.Equal(0, packet[0] & 0x3F);
-            Assert.Equal(i == 0 ? 0x80 : 0, packet[1] & 0x80);
+            Assert.Equal(i == 0 || pause > 0 ? 0x80 : 0, packet[1] & 0x80);
             Assert.Equal(0, packet[1] & 0x7F);
             Assert.Equal((ushort)(firstSequence + i), BinaryPrimitives.ReadUInt16BigEndian(packet.AsSpan(2)));
-            Assert.Equal(firstTimestamp + (uint)(160 * i), BinaryPrimitives.ReadUInt32BigEndian(packet.AsSpan(4)));
             Assert.Equal(ssrc, BinaryPrimitives.ReadUInt32BigEndian(packet.AsSpan(8)));
         }
     }
@@ -200,11 +221,12 @@ public sealed class SipPacketLevelTests
             return media;
         }
 
-        public async Task<List<byte[]>> CollectRtpAsync(SipRtpMedia media, int count)
+        public async Task<(List<byte[]> Packets, long[] Arrivals)> CollectRtpAsync(SipRtpMedia media, int count)
         {
             using var cancel = new CancellationTokenSource(TimeSpan.FromSeconds(20));
             Task sending = SendToneAsync(media.Pipeline!.OutboundAudio!, 440, count + 10, cancel.Token);
             var packets = new List<byte[]>(count);
+            var arrivals = new List<long>(count);
             byte[] buffer = new byte[2048];
             while (packets.Count < count)
             {
@@ -215,19 +237,34 @@ public sealed class SipPacketLevelTests
                     continue;
                 }
 
+                arrivals.Add(Stopwatch.GetTimestamp());
                 packets.Add(buffer.AsSpan(0, received.ReceivedBytes).ToArray());
             }
 
             await sending;
-            return packets;
+            return (packets, [.. arrivals]);
         }
 
-        public async Task<(byte[] Compound, int FromPort)> ReceiveRtcpAsync()
+        /// <summary>
+        /// Reads RTCP up to the first sender report. The call's first report may fall due before its first RTP packet has left, and is then a receiver
+        /// report (RFC 3550 section 6.4: a sender report only from a participant that has sent). One is possible: the media starts right after the call,
+        /// and the next report is an interval later.
+        /// </summary>
+        public async Task<(byte[] Compound, int FromPort)> ReceiveSenderReportAsync(Func<byte[], byte[]> unprotect)
         {
             using var cancel = new CancellationTokenSource(TimeSpan.FromSeconds(10));
             byte[] buffer = new byte[2048];
-            SocketReceiveFromResult received = await rtcp.ReceiveFromAsync(buffer, SocketFlags.None, new IPEndPoint(IPAddress.Any, 0), cancel.Token);
-            return (buffer.AsSpan(0, received.ReceivedBytes).ToArray(), ((IPEndPoint)received.RemoteEndPoint).Port);
+            for (int reports = 0; ; reports++)
+            {
+                SocketReceiveFromResult received = await rtcp.ReceiveFromAsync(buffer, SocketFlags.None, new IPEndPoint(IPAddress.Any, 0), cancel.Token);
+                byte[] compound = unprotect(buffer.AsSpan(0, received.ReceivedBytes).ToArray());
+                if (reports == 0 && compound[1] == 201)
+                {
+                    continue;
+                }
+
+                return (compound, ((IPEndPoint)received.RemoteEndPoint).Port);
+            }
         }
 
         public async Task<bool> ReceivesByeAsync(uint ssrc)

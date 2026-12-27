@@ -12,6 +12,8 @@
   <ItemGroup>
     <InternalsVisibleTo Include="HPD.ML.BinaryClassification.Tests" />
     <InternalsVisibleTo Include="HPD.ML.Regression" />
+    <InternalsVisibleTo Include="HPD.ML.MulticlassClassification" />
+    <InternalsVisibleTo Include="HPD.ML.MulticlassClassification.Tests" />
     <InternalsVisibleTo Include="HPD.ML.Regression.Tests" />
   </ItemGroup>
 

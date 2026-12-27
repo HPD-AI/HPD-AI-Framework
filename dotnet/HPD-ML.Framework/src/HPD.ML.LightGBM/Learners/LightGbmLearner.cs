@@ -10,7 +10,7 @@ using HPD.ML.LightGBM.Native;
 /// Supports binary classification, multiclass, regression, and ranking
 /// via a single class with configurable objective.
 /// </summary>
-public sealed class LightGbmLearner : ILearner
+public sealed class LightGbmLearner : ILearner, IRequiresColumns
 {
     private readonly string _labelColumn;
     private readonly string _featureColumn;
@@ -29,36 +29,67 @@ public sealed class LightGbmLearner : ILearner
 
     public IObservable<ProgressEvent> Progress => _progress;
 
+    IEnumerable<ColumnRequirement> IRequiresColumns.RequiredColumns
+    {
+        get
+        {
+            yield return new(_featureColumn, ColumnKind.Features);
+            yield return new(_labelColumn, ColumnKind.Number);
+            if (_options.WeightColumn is { } weight)
+                yield return new(weight, ColumnKind.Number);
+            if (GroupColumn is { } group)
+                yield return new(group);
+        }
+    }
+
+    private string? GroupColumn => _options.Objective == LightGbmObjective.Ranking ? _options.GroupColumn : null;
+
     public ISchema GetOutputSchema(ISchema inputSchema)
     {
         // Create a dummy ensemble to get the output schema shape
         var mode = ObjectiveToOutputMode(_options.Objective);
-        var dummyEnsemble = new TreeEnsemble([], 0, _options.NumberOfClasses ?? 1);
+        var dummy = new TreeEnsembleParameters(new TreeEnsemble([], 0, _options.NumberOfClasses ?? 1));
         var transform = new TreeEnsembleScoringTransform(
-            dummyEnsemble, _featureColumn, mode, _options.NumberOfClasses ?? 2);
+            dummy, _featureColumn, mode, _options.NumberOfClasses ?? 2);
         return transform.GetOutputSchema(inputSchema);
     }
 
-    public IModel Fit(LearnerInput input)
+    /// <summary>
+    /// Trains with the native library. With validation data, training stops early and the model is the one of
+    /// the round with the best validation metric. <see cref="LightGbmOptions.EarlyStoppingRounds"/> changes this.
+    /// </summary>
+    /// <exception cref="NotSupportedException">There is an InitialModel.</exception>
+    /// <exception cref="InvalidOperationException">EarlyStoppingRounds is negative, or above 0 without validation data.</exception>
+    public IModel Fit(LearnerInput input, CancellationToken ct = default)
     {
+        input.RefuseInitialModel(this);
+        input.RefuseLabelNamedLikeOutput(this, _labelColumn);
+        if (_options.EarlyStoppingRounds < 0)
+            throw new InvalidOperationException(
+                $"EarlyStoppingRounds is {_options.EarlyStoppingRounds}, but it cannot be negative. Use 0 to never stop early.");
+        if (_options.EarlyStoppingRounds > 0 && input.ValidationData is null)
+            throw new InvalidOperationException(
+                $"EarlyStoppingRounds is {_options.EarlyStoppingRounds}, but there is no ValidationData to decide when to stop. " +
+                "Pass some with Fit(train, validation: ...), or leave EarlyStoppingRounds unset.");
+
+        NativeHelper.EnsureLibraryLoads();
+
         var paramString = _options.ToParameterString();
 
         // ── Build native datasets ──
         using var trainDataset = DatasetBuilder.Build(
             input.TrainData, _featureColumn, _labelColumn,
-            weightColumn: null,
-            groupColumn: _options.Objective == LightGbmObjective.Ranking ? "GroupId" : null,
-            paramString);
+            _options.WeightColumn, GroupColumn, _options.CategoricalFeatureIndices, _options.Objective, paramString,
+            ct: ct);
 
         SafeDatasetHandle? validDataset = null;
         if (input.ValidationData is not null)
         {
             validDataset = DatasetBuilder.Build(
                 input.ValidationData, _featureColumn, _labelColumn,
-                weightColumn: null,
-                groupColumn: _options.Objective == LightGbmObjective.Ranking ? "GroupId" : null,
-                paramString,
-                reference: trainDataset);
+                _options.WeightColumn, GroupColumn, _options.CategoricalFeatureIndices, _options.Objective, paramString,
+                reference: trainDataset,
+                ct: ct);
         }
 
         try
@@ -73,11 +104,17 @@ public sealed class LightGbmLearner : ILearner
                 NativeHelper.Check(LightGbmApi.BoosterAddValidData(booster.Handle, validDataset.Handle));
 
             // ── Training loop ──
-            double bestScore = double.MaxValue;
+            int patience = _options.EarlyStoppingRounds ?? (validDataset is null ? 0 : 10);
+            // Ranking is measured by NDCG, every other objective by its loss.
+            bool higherIsBetter = _options.Objective == LightGbmObjective.Ranking;
+            double bestScore = higherIsBetter ? double.NegativeInfinity : double.PositiveInfinity;
             int noImprovementCount = 0;
+            TreeEnsembleParameters? best = null;
+            int bestIterations = 0;
 
             for (int iter = 0; iter < _options.NumberOfIterations; iter++)
             {
+                ct.ThrowIfCancellationRequested();
                 NativeHelper.Check(LightGbmApi.BoosterUpdateOneIter(booster.Handle, out int isFinished));
 
                 // Get eval metrics
@@ -91,17 +128,21 @@ public sealed class LightGbmLearner : ILearner
                 });
 
                 // Early stopping
-                if (_options.EarlyStoppingRounds > 0 && validDataset is not null)
+                if (patience > 0)
                 {
-                    if (evalScore < bestScore)
+                    if (higherIsBetter ? evalScore > bestScore : evalScore < bestScore)
                     {
                         bestScore = evalScore;
+                        bestIterations = iter + 1;
+                        // DART goes on to change the trees it has, so this round must be exported now.
+                        if (_options.Boosting == BoostingType.Dart)
+                            best = Export(booster);
                         noImprovementCount = 0;
                     }
                     else
                     {
                         noImprovementCount++;
-                        if (noImprovementCount >= _options.EarlyStoppingRounds)
+                        if (noImprovementCount >= patience)
                             break;
                     }
                 }
@@ -111,17 +152,10 @@ public sealed class LightGbmLearner : ILearner
             }
 
             // ── Export model ──
-            string modelString = NativeHelper.GetModelString(booster);
-            var ensemble = TreeModelParser.Parse(modelString);
-
-            double[]? importance = null;
-            try { importance = NativeHelper.GetFeatureImportance(booster); }
-            catch { /* Feature importance is optional */ }
-
-            var parameters = new TreeEnsembleParameters(ensemble, importance);
+            var parameters = best ?? Export(booster, bestIterations);
             var mode = ObjectiveToOutputMode(_options.Objective);
             var transform = new TreeEnsembleScoringTransform(
-                ensemble, _featureColumn, mode, _options.NumberOfClasses ?? 2);
+                parameters, _featureColumn, mode, _options.NumberOfClasses ?? 2);
 
             _progress.OnCompleted();
             return new Model(transform, parameters);
@@ -132,8 +166,11 @@ public sealed class LightGbmLearner : ILearner
         }
     }
 
-    public Task<IModel> FitAsync(LearnerInput input, CancellationToken ct = default)
-        => Task.Run(() => Fit(input), ct);
+    /// <summary>The first iterations of the booster as managed trees. 0 means all of them.</summary>
+    private static TreeEnsembleParameters Export(SafeBoosterHandle booster, int iterations = 0)
+        => new(
+            TreeModelParser.Parse(NativeHelper.GetModelString(booster, iterations)),
+            NativeHelper.GetFeatureImportance(booster, iterations));
 
     private static double GetEvalScore(SafeBoosterHandle booster, int dataIdx)
     {
@@ -156,6 +193,7 @@ public sealed class LightGbmLearner : ILearner
         {
             LightGbmObjective.Binary => TreeEnsembleScoringTransform.OutputMode.BinaryClassification,
             LightGbmObjective.Multiclass => TreeEnsembleScoringTransform.OutputMode.Multiclass,
+            LightGbmObjective.Poisson or LightGbmObjective.Tweedie => TreeEnsembleScoringTransform.OutputMode.LogLinkRegression,
             _ => TreeEnsembleScoringTransform.OutputMode.Regression
         };
 }

@@ -43,8 +43,8 @@ public sealed class RegressionMetricsTransform : ITransform
         using var cursor = input.GetCursor([_labelColumn, _scoreColumn]);
         while (cursor.MoveNext())
         {
-            labels.Add(MetricHelpers.ToDouble(cursor.Current, _labelColumn));
-            scores.Add(MetricHelpers.ToDouble(cursor.Current, _scoreColumn));
+            labels.Add(cursor.Current.GetValue<double>(_labelColumn));
+            scores.Add(cursor.Current.GetValue<double>(_scoreColumn));
         }
 
         int n = labels.Count;

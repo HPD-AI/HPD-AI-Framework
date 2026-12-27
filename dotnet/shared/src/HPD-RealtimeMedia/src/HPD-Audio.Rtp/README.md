@@ -1,9 +1,11 @@
 # HPD-Audio.Rtp
 
 The audio pipeline of HPD realtime media. `AudioPipeline` runs one RTP audio stream on the `RtpSender` and the `RtpReceiver`s
-of an `RtpTransport` (`HPD-Media.RtpTransport`): the transport owns the path, keying, SSRCs, sequence numbers, RTCP, NACK
-and scheduling; the pipeline owns what is audio: decoders, the jitter buffer, concealment, comfort noise, DTMF, idle fill, packet-time
-regrouping, and the send schedule. `RtpAudioMediaMap` is the audio view of a negotiation.
+of an `RtpTransport` (`HPD-Media.RtpTransport`): the transport owns the path, keying, SSRCs, sequence numbers, RTCP, NACK,
+congestion control and scheduling; the pipeline owns what is audio: decoders, the jitter buffer, concealment, comfort noise, DTMF, idle fill, packet-time
+regrouping, and the send schedule; it registers its sender with the bitrate allocator, and an encoder with
+`IAudioEncoderRateControl` (Opus) follows the allocation, within its own range, less the per-packet overhead.
+`RtpAudioMediaMap` is the audio view of a negotiation.
 
 ```csharp
 RtpTransport transport = RtpTransport.Create(new RtpTransportOptions { Path = path, Keying = RtpKeying.None });
@@ -38,11 +40,19 @@ noise fills transmission gaps, and a codec switch on one SSRC swaps decoders, wi
 
 Each audio packet carries its RFC 6464 level (`RtpAudioLevelMeter`, measured from the PCM before encoding) when the sender's
 negotiated header extensions include `ssrc-audio-level`. Sender reports take their RTP timestamp from the pipeline's send
-schedule (`IRtpSenderClock`), so the NTP and RTP timestamps of a report name the same instant.
+schedule (`IRtpSenderClock`), on the sender's clock, so the NTP and RTP timestamps of a report name the same instant. A pause
+over 30 ms is carried in the RTP timestamp, with or without `Scheduling`.
+
+With `AudioPipelineOptions.CaptureTimeline` (one `RtpCaptureTimeline` for every pipeline of a call), a decoded frame's
+`CaptureTime` is when it was captured, as time since the call connected; it is null until a sender report of its stream.
 
 A renegotiated map is applied with `UpdateMediaMap`; a new remote address restarts the inbound stream with `ResetInbound`
 (after `RtpTransport.UpdateRemote`). Apply the transport's parameters before the map when it begins to send, and after it when it
 stops sending, so a digit in progress ends through a sender that still sends.
+
+A pipeline makes its receiving and its sending half when a map first needs one (`InboundAudio` and `OutboundAudio` are null
+until then). A half whose direction ends stays idle and comes back with it. To widen later, give the pipeline its `Sender` and
+`Receivers` when it starts.
 
 Outbound audio is regrouped into packets of the negotiated packet time (`SendPacketTime`, else the remote `a=ptime`, clamped
 to `a=maxptime`, the codec, and the sender's payload budget), and `IdleFill` keeps RTP flowing while the application is quiet

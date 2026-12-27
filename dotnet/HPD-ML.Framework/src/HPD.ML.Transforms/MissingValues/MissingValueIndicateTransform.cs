@@ -6,10 +6,13 @@ using HPD.ML.Core;
 /// <summary>
 /// Adds a boolean indicator column that is true where the source column is missing.
 /// </summary>
-public sealed class MissingValueIndicateTransform : ITransform
+public sealed class MissingValueIndicateTransform : ITransform, IRequiresColumns
 {
     private readonly string _columnName;
     private readonly string _indicatorColumnName;
+
+    public string ColumnName => _columnName;
+    public string IndicatorColumnName => _indicatorColumnName;
 
     public MissingValueIndicateTransform(string columnName, string? indicatorColumnName = null)
     {
@@ -19,6 +22,9 @@ public sealed class MissingValueIndicateTransform : ITransform
 
     public TransformProperties Properties => new() { PreservesRowCount = true };
 
+    IEnumerable<ColumnRequirement> IRequiresColumns.RequiredColumns
+        => [new(_columnName)];
+
     public ISchema GetOutputSchema(ISchema inputSchema)
     {
         var columns = inputSchema.Columns.ToList();
@@ -27,25 +33,6 @@ public sealed class MissingValueIndicateTransform : ITransform
     }
 
     public IDataHandle Apply(IDataHandle input)
-    {
-        var outputSchema = GetOutputSchema(input.Schema);
-
-        return new CursorDataHandle(
-            outputSchema,
-            columns => new MappedCursor(
-                input.GetCursor(columns.Append(_columnName).Distinct()),
-                row =>
-                {
-                    var values = new Dictionary<string, object>();
-                    foreach (var col in input.Schema.Columns)
-                        values[col.Name] = row.GetValue<object>(col.Name);
-
-                    var val = row.GetValue<object>(_columnName);
-                    values[_indicatorColumnName] = MissingValueReplaceTransform.IsMissing(val);
-
-                    return new DictionaryRow(outputSchema, values);
-                }),
-            input.RowCount,
-            input.Ordering);
-    }
+        => new ColumnsDataHandle(input, GetOutputSchema(input.Schema), ComputedColumns.One(_indicatorColumnName, _columnName,
+            row => MissingValueReplaceTransform.IsMissing(row.GetValue<object>(_columnName))));
 }

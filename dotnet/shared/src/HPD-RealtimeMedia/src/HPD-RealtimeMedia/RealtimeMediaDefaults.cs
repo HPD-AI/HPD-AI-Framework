@@ -1,6 +1,7 @@
 #nullable enable
 
 using System.Collections.Concurrent;
+using System.Diagnostics.CodeAnalysis;
 using HPD.Audio.Codecs;
 using HPD.Audio.Codecs.Opus;
 using HPD.Calls.LiveKit;
@@ -10,10 +11,13 @@ using HPD.Calls.Rtp;
 using HPD.Calls.Sip;
 using HPD.Calls.WebRTC;
 using HPD.Media.Dtls.BouncyCastle;
+using HPD.Video.Codecs;
+using HPD.Video.Codecs.Vpx;
+using HPD.Video.Primitives;
 
 namespace HPD.RealtimeMedia;
 
-/// <summary>Ready-made settings for every call kind (WebRTC, LiveKit and SIP), with BouncyCastle DTLS, Opus (bundled libopus), and G.711 wired in.</summary>
+/// <summary>Ready-made settings for every call kind (WebRTC, LiveKit and SIP), with BouncyCastle DTLS, Opus (bundled libopus), and G.711 wired in; VP8 (bundled libvpx) for calls that ask for video (<see cref="Video"/>).</summary>
 public static class RealtimeMediaDefaults
 {
     /// <summary>The Opus encoder bitrate of the defaults, in bits per second.</summary>
@@ -23,6 +27,20 @@ public static class RealtimeMediaDefaults
         LibOpusCodecProviderFactory.TryCreate(null, out LibOpusCodecProviderFactory? factory, out _) ? factory : null);
 
     private static readonly ConcurrentDictionary<int, LazyOpus> OpusByBitrate = new();
+
+    private static readonly Lazy<VpxCodecFactory?> Vpx = new(() =>
+        LibVpxProviderFactory.TryCreate(null, out LibVpxProviderFactory? providers, out _) ? new VpxCodecFactory(providers) : null);
+
+    /// <summary>
+    /// Gets VP8 video through the bundled libvpx, for a call that sends and receives video:
+    /// <c>RealtimeMediaDefaults.WebRtc with { Video = RealtimeMediaDefaults.Video }</c>. Video is off without it. libvpx loads
+    /// when the first such call is made; where it does not load, for example on a platform without a bundled build, the
+    /// factory reports no codec and calls reject video. A new instance is returned on each read. Reading it loads no native library.
+    /// </summary>
+    public static RtpVideoOptions Video => new() { Codecs = LazyVpx.Instance };
+
+    /// <summary>Gets a value indicating whether loading libvpx has been attempted, for tests that prove reading the defaults loads nothing.</summary>
+    internal static bool VpxLoadAttempted => Vpx.IsValueCreated;
 
     /// <summary>
     /// Gets options for <see cref="WebRtcCall"/> and <see cref="WebRtcCallEndpoint"/> with
@@ -93,6 +111,45 @@ public static class RealtimeMediaDefaults
 
     /// <summary>Gets a value indicating whether loading libopus has been attempted, for tests that prove reading the defaults loads nothing.</summary>
     internal static bool OpusLoadAttempted => Opus.IsValueCreated;
+
+    /// <summary>VP8 through libvpx, loaded on first use.</summary>
+    private sealed class LazyVpx : IVideoCodecFactory
+    {
+        public static readonly LazyVpx Instance = new();
+
+        public IReadOnlyList<VideoCodecCapability> Capabilities => Vpx.Value?.Capabilities ?? [];
+
+        public bool TryCreateEncoder(
+            in EncodedVideoFormat format,
+            in VideoEncoderConfiguration configuration,
+            [NotNullWhen(true)] out IVideoEncoder? encoder,
+            [NotNullWhen(false)] out string? reason)
+        {
+            if (Vpx.Value is { } vpx)
+            {
+                return vpx.TryCreateEncoder(format, configuration, out encoder, out reason);
+            }
+
+            encoder = null;
+            reason = "libvpx did not load.";
+            return false;
+        }
+
+        public bool TryCreateDecoder(
+            in EncodedVideoFormat format,
+            [NotNullWhen(true)] out IVideoDecoder? decoder,
+            [NotNullWhen(false)] out string? reason)
+        {
+            if (Vpx.Value is { } vpx)
+            {
+                return vpx.TryCreateDecoder(format, out decoder, out reason);
+            }
+
+            decoder = null;
+            reason = "libvpx did not load.";
+            return false;
+        }
+    }
 
     /// <summary>Opus through libopus, loaded on first use.</summary>
     private sealed class LazyOpus : IAudioCodecFactory
