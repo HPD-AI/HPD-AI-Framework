@@ -124,7 +124,8 @@ internal sealed class DockerContainersWorkspaceFileStoreProvider(
                 unit.Value,
                 new BundledRipgrepToolProvisioner(
                     processProvider,
-                    unit.Value)));
+                    unit.Value),
+                ProcessIsolationPolicy.Default));
         return ValueTask.FromResult(new WorkspaceFileStoreAttachment
         {
             Files = store,

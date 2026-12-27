@@ -1,5 +1,6 @@
 using HPD.Agent.Sandbox;
 using HPD.Environment.Contracts;
+using HPD.Environment.Runtime;
 using Xunit;
 using EnvironmentCapabilityId = HPD.Environment.Contracts.CapabilityId;
 

@@ -5,6 +5,7 @@ using HPD.Agent.Sandbox.Desktop;
 using HPD.Agent.ToolHarness.Computer.Remote;
 using HPD.Agent.ToolHarness.Computer.Sandbox;
 using HPD.Environment.Contracts;
+using HPD.Environment.Runtime;
 
 namespace HPD.Agent.ToolHarness.Computer.Tests;
 

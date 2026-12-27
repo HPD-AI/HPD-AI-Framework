@@ -11,9 +11,12 @@ All notable changes to the HPD AI Framework are documented in this file.
 - **An avatar's voice and picture play in step** with `call.PlayAsync(audio, video)`: each frame's `CaptureTime` counts from the first audio sample of that playback, and the frame leaves when its sample does. `BoundedVideoFramePipe.WriteAsync` waits for room, for a renderer faster than real time.
 - **The TypeScript client** (`@hpd/realtime-media-client`) captures and plays camera and screen: `camera`, `receiveVideo`, `videoElement`, `screenElement`, `setCamera`, `setMicrophone`, `shareScreen` and `startPlayback`.
 - The video packages are packable: `HPD-Video.Primitives`, `HPD-Video.Codecs`, `HPD-Video.Codecs.Vpx`, `HPD-Video.Codecs.Vpx.Native`, `HPD-Video.Codecs.OpenH264`, `HPD-Video.Pipeline`, `HPD-Media.Rtp.Video` and `HPD-Media.Rtp.Video.Sdp`. `HPD-Video.Codecs.OpenH264` ships no binary.
+- **An environment for a runtime's agents**, in preparation: `LocalEnvironment` and `DockerEnvironment` hold named folders and sandboxes, and `AgentEnvironmentSettings` says what one agent gets of them. It is enforced for file operations and commands, or refused. The runtime does not use it yet.
 
 ### Breaking changes
 
+- **The types that open a sandbox moved from `HPD.Agent.Sandbox` to `HPD.Environment.Runtime`** (package `HPD-Environment.Runtime`): `SandboxCapabilityAdmission`, `SandboxCapabilitiesQuery`, `SandboxBackendCapabilities` and `EnvironmentSandboxBackendDefinition`.
+- **A Docker sandbox refuses a process that asks for limits of its own**: another network mode, filesystem rules or host sockets. It ignored them.
 - **`IRtpSenderClock.TryGetRtpTimestamp` takes a `TimeProvider` timestamp**, not a `DateTimeOffset`; only the RTCP scheduler turns it into NTP time, from one anchor. Sender clocks read `RtpSender.TimeProvider`.
 - **A received video frame's `CaptureTime`** is no longer time since the stream started: it is time since the call connected, by the sender's clock, with `VideoPipelineOptions.CaptureTimeline`, and null without it. Audio frames have it with `AudioPipelineOptions.CaptureTimeline`.
 - **Sent video timestamps** keep the spacing of the source's `CaptureTime` near the sender report line; a capture time that does not rise no longer drops the frame, and `VideoSendStatistics.FramesSkippedTimestamp` is gone.

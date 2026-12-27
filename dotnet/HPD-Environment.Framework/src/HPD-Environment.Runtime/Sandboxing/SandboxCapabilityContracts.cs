@@ -1,4 +1,4 @@
-namespace HPD.Agent.Sandbox;
+namespace HPD.Environment.Runtime;
 
 using HPD.Environment.Contracts;
 

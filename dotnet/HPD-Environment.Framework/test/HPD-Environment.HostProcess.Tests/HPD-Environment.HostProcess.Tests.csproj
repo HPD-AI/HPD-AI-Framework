@@ -28,6 +28,11 @@
   </ItemGroup>
 
   <ItemGroup>
+    <Compile Include="../HPD-Environment.ProviderConformance/AgentEnvironmentConformanceTests.cs"
+             Link="ProviderConformance/AgentEnvironmentConformanceTests.cs" />
+  </ItemGroup>
+
+  <ItemGroup>
     <ProjectReference Include="../../src/HPD-Environment.Contracts/HPD-Environment.Contracts.csproj" />
     <ProjectReference Include="../../src/HPD-Environment.Runtime/HPD-Environment.Runtime.csproj" />
     <ProjectReference Include="../../src/HPD-Environment.Search.Ripgrep/HPD-Environment.Search.Ripgrep.csproj" />

@@ -1,0 +1,104 @@
+namespace HPD.Environment.Containers.Docker.Tests;
+
+using HPD.Environment.Contracts;
+using HPD.Environment.ProviderConformance;
+using HPD.Environment.Runtime;
+
+/// <summary>Needs a real engine and HPD_CONTAINER_IMAGE: any image with a POSIX shell.</summary>
+public sealed class DockerEnvironmentTests : AgentEnvironmentConformanceTests
+{
+    private const string Socket = "/var/run/docker.sock";
+    private static readonly string? Image = System.Environment.GetEnvironmentVariable("HPD_CONTAINER_IMAGE");
+
+    protected override void RequireProvider()
+    {
+        Skip.If(string.IsNullOrWhiteSpace(Image), "Set HPD_CONTAINER_IMAGE to an image with a POSIX shell.");
+        Skip.IfNot(File.Exists(Socket), "Needs a Docker engine at " + Socket);
+    }
+
+    protected override ProvisionedEnvironment Create(string? folder = null, SandboxInternet? internet = null) =>
+        new DockerEnvironment(string.IsNullOrWhiteSpace(Image) ? "unused" : Image, folder)
+        {
+            Internet = internet ?? SandboxInternet.Blocked,
+            Engine = new DockerContainersProviderOptions { EngineSocketPath = Socket },
+        };
+
+    [Fact]
+    public void AccessByDomain_IsRefusedWhenItIsDeclared()
+    {
+        Assert.Throws<AgentEnvironmentException>(() => Create(internet: SandboxInternet.Only("example.com")));
+        Assert.Throws<AgentEnvironmentException>(() =>
+            Create().Sandboxes["web"] = new SandboxDefinition { Internet = SandboxInternet.Only("example.com") });
+    }
+
+    [SkippableFact]
+    public async Task AProcessWithLimitsOfItsOwn_IsRefusedByTheContainer()
+    {
+        RequireProvider();
+        // Straight to the provider, without the check that an agent's access adds.
+        await using var unit = await ProvisionedUnit.OpenAsync(
+            new DockerContainersProviderModule(new DockerContainersProviderOptions { EngineSocketPath = Socket, SandboxImage = Image }),
+            DockerContainersSandbox.ForDirectory(Project),
+            CancellationToken.None);
+        var sandbox = unit.Sandbox;
+        ProcessInvocationSpec Asking(ProcessIsolationPolicy isolation) => new()
+        {
+            Target = sandbox.Target,
+            Command = new ProcessCommandSpec { FileName = "/bin/sh", Arguments = ["-c", "true"] },
+            Isolation = isolation,
+        };
+
+        Assert.Equal(0, (await sandbox.Processes.RunAsync(Asking(sandbox.Isolation))).ExitCode);
+        foreach (var isolation in new[]
+        {
+            sandbox.Isolation with { Network = new NetworkEgressPolicy { Mode = NetworkEgressMode.Unrestricted } },
+            sandbox.Isolation with
+            {
+                Filesystem = new FilesystemAccessPolicy
+                {
+                    Rules = [new PathAccessRule { Kind = PathAccessRuleKind.DenyWrite, Path = new HostPath("/workspace") }],
+                },
+            },
+        })
+        {
+            await Assert.ThrowsAsync<SandboxRequestException>(async () => await sandbox.Processes.RunAsync(Asking(isolation)));
+        }
+    }
+
+    [SkippableFact]
+    public async Task ACopiedFolder_IsWrittenBack_AndBelongsToOneUnit()
+    {
+        RequireProvider();
+        var environment = Create();
+        environment.Folders["project"] = new FolderDefinition(Project) { Copy = true };
+        await using (var session = await OpenAsync(environment))
+        {
+            var access = await session.ForAgentAsync(new AgentEnvironmentSettings());
+            var (exit, output) = await RunAsync(access, $"echo made > '{PathOf(access, "project", "made.txt")}'");
+            Assert.True(exit == 0, output);
+            Assert.False(File.Exists(Path.Combine(Project, "made.txt")));
+
+            var error = await Assert.ThrowsAsync<AgentEnvironmentException>(async () =>
+                await session.ForAgentAsync(new AgentEnvironmentSettings { Files = AgentFileAccess.ReadOnly }));
+            Assert.Equal(EnvironmentErrorCodes.LimitNotEnforceable, error.Code);
+        }
+
+        Assert.Equal("made\n", File.ReadAllText(Path.Combine(Project, "made.txt")));
+    }
+
+    [SkippableFact]
+    public async Task ACopiedFolderThatCouldNotBeOpened_IsNotHeld()
+    {
+        RequireProvider();
+        string late = Path.Combine(Root, "late");
+        var environment = Create(internet: SandboxInternet.All);
+        environment.Folders["late"] = new FolderDefinition(late) { Copy = true };
+        await using var session = await OpenAsync(environment);
+        await Assert.ThrowsAnyAsync<Exception>(async () => await session.ForAgentAsync(new AgentEnvironmentSettings()));
+        Directory.CreateDirectory(late);
+
+        var other = await session.ForAgentAsync(new AgentEnvironmentSettings { Internet = AgentInternetAccess.Blocked });
+
+        Assert.Equal(0, (await RunAsync(other, "true")).Exit);
+    }
+}

@@ -20,12 +20,14 @@ internal interface IWorkspaceRipgrepExecutor
 
 /// <summary>
 /// Executes workspace ripgrep searches through an Environment process provider.
-/// The selected provider owns isolation, shells, and path visibility.
+/// The selected provider owns isolation, shells, and path visibility. A provider whose unit already is the limit passes
+/// its own isolation; otherwise the search may read only the searched root.
 /// </summary>
 internal sealed class ProcessWorkspaceRipgrepExecutor(
     IProcessProvider processProvider,
     TargetHandle<ExecutionUnit> unit,
-    IWorkspaceRipgrepToolProvisioner? toolProvisioner = null)
+    IWorkspaceRipgrepToolProvisioner? toolProvisioner = null,
+    ProcessIsolationPolicy? isolation = null)
     : IWorkspaceRipgrepExecutor
 {
     private const int MaximumOutputBytes = 4 * 1024 * 1024;
@@ -91,7 +93,7 @@ internal sealed class ProcessWorkspaceRipgrepExecutor(
                             StopOnRunCancellation = true,
                             Timeout = request.Timeout,
                         },
-                        Isolation = new ProcessIsolationPolicy
+                        Isolation = isolation ?? new ProcessIsolationPolicy
                         {
                             Mode = ProcessIsolationMode.Isolated,
                             Filesystem = new FilesystemAccessPolicy

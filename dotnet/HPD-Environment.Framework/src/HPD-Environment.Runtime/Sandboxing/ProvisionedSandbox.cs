@@ -1,0 +1,148 @@
+namespace HPD.Environment.Runtime;
+
+using HPD.Environment.Contracts;
+
+/// <summary>The folders of one open sandbox: file operations, paths, and the directory commands start in.</summary>
+public sealed record ProvisionedWorkspace
+{
+    public required IWorkspaceFileStore Files { get; init; }
+    public required IWorkspacePathMapper Paths { get; init; }
+    public required WorkspacePath WorkingDirectory { get; init; }
+    public required IReadOnlyList<WorkspaceRootBinding> Roots { get; init; }
+    public required WorkspaceContentIdentity Content { get; init; }
+}
+
+/// <summary>One open sandbox: a provider's execution unit with the folders and policy it was created with.</summary>
+public sealed class ProvisionedSandbox : IAsyncDisposable
+{
+    private readonly InMemoryEnvironmentRuntime runtime;
+    private readonly ResourceRef<ExecutionUnit> unit;
+    private readonly IReadOnlyList<SandboxWorkspaceProjection> _projections;
+    private readonly IReadOnlyList<WorkspaceFileStoreAttachment> _workspaceAttachments;
+    private readonly SandboxServiceSupervisor? _services;
+    private int _disposed;
+
+    internal ProvisionedSandbox(
+        InMemoryEnvironmentRuntime runtime,
+        ResourceRef<ExecutionUnit> unit,
+        IReadOnlyList<SandboxWorkspaceProjection> projections,
+        IReadOnlyList<WorkspaceFileStoreAttachment> attachments,
+        SandboxServiceSupervisor? services)
+    {
+        this.runtime = runtime;
+        this.unit = unit;
+        _projections = projections.ToArray();
+        _workspaceAttachments = attachments.ToArray();
+        _services = services;
+    }
+
+    public required ProviderId ProviderId { get; init; }
+    public required SandboxEnforcementLocation EnforcementLocation { get; init; }
+    public required long Revision { get; init; }
+    public PlatformSpec? Platform { get; init; }
+    public required IProcessProvider Processes { get; init; }
+    public required TargetHandle<ExecutionUnit> Target { get; init; }
+
+    /// <summary>The policy every process of the sandbox runs under.</summary>
+    public required ProcessIsolationPolicy Isolation { get; init; }
+
+    /// <summary>The folders; null when the sandbox has none.</summary>
+    public ProvisionedWorkspace? Workspace { get; init; }
+    public required SandboxBackendCapabilities Capabilities { get; init; }
+    public IEnvironmentRuntime Runtime => runtime;
+    public ISandboxServiceMonitor? Services => _services;
+
+    /// <summary>Stops the sandbox's services in reverse order. Disposal also does it.</summary>
+    public ValueTask StopServicesAsync() => _services?.StopAsync() ?? default;
+
+    public async ValueTask DisposeAsync()
+    {
+        if (Interlocked.Exchange(ref _disposed, 1) != 0)
+        {
+            return;
+        }
+
+        var failures = new List<Exception>();
+        try
+        {
+            await StopServicesAsync().ConfigureAwait(false);
+        }
+        catch (Exception exception)
+        {
+            failures.Add(exception);
+        }
+        foreach (SandboxWorkspaceProjection projection in
+                 _projections.Reverse())
+        {
+            if (projection.FinalizationPolicy is not (
+                    FinalizationPolicy.None or
+                    FinalizationPolicy.PromoteExplicitly))
+            {
+                try
+                {
+                    _ = await runtime.FinalizeAsync(
+                            projection.Projection,
+                            new FinalizationRequest
+                            {
+                                Kind =
+                                    FinalizationKind.ManifestAndChangedContent,
+                                IncludeProvenance = true,
+                                IncludeDeletedEntries = true,
+                                ProducerId =
+                                    "hpd-agent-sandbox-session",
+                            })
+                        .ConfigureAwait(false);
+                }
+                catch (Exception exception)
+                {
+                    failures.Add(exception);
+                }
+            }
+            try
+            {
+                await runtime.ReleaseAsync(projection.Projection)
+                    .ConfigureAwait(false);
+            }
+            catch (Exception exception)
+            {
+                failures.Add(exception);
+            }
+        }
+        foreach (WorkspaceFileStoreAttachment attachment in
+                 _workspaceAttachments.Reverse())
+        {
+            try
+            {
+                await attachment.DisposeAsync().ConfigureAwait(false);
+            }
+            catch (Exception exception)
+            {
+                failures.Add(exception);
+            }
+        }
+        try
+        {
+            await runtime.DeleteExecutionUnitAsync(unit)
+                .ConfigureAwait(false);
+        }
+        catch (Exception exception)
+        {
+            failures.Add(exception);
+        }
+        try
+        {
+            await runtime.DeleteHostAsync().ConfigureAwait(false);
+        }
+        catch (Exception exception)
+        {
+            failures.Add(exception);
+        }
+
+        if (failures.Count > 0)
+        {
+            throw new AggregateException(
+                "Sandbox session cleanup did not complete.",
+                failures);
+        }
+    }
+}

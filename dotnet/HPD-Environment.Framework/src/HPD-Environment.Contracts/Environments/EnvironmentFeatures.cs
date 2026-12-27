@@ -1,0 +1,68 @@
+namespace HPD.Environment.Contracts;
+
+/// <summary>
+/// What an environment offers, by id. Ids are open: an unknown one is ignored, so a new feature breaks neither an
+/// environment nor a client.
+/// </summary>
+public sealed class EnvironmentFeatures(IEnumerable<EnvironmentFeature> features)
+{
+    private readonly Dictionary<string, EnvironmentFeature> _features =
+        features.ToDictionary(feature => feature.Id, StringComparer.Ordinal);
+
+    public static EnvironmentFeatures None { get; } = new([]);
+
+    public IReadOnlyCollection<EnvironmentFeature> All => _features.Values;
+
+    public EnvironmentFeature? this[string id] => _features.GetValueOrDefault(id);
+
+    public bool Has(string id) => _features.ContainsKey(id);
+}
+
+/// <summary>One thing an environment offers.</summary>
+public sealed record EnvironmentFeature(string Id)
+{
+    /// <summary>The names declared in code, each with its own facts; empty for a feature that occurs once.</summary>
+    public IReadOnlyList<EnvironmentFeaturePart> Parts { get; init; } = [];
+
+    /// <summary>Whether more can be created while the environment is open.</summary>
+    public bool CanCreate { get; init; }
+
+    /// <summary>Facts that hold for all of them.</summary>
+    public IReadOnlyDictionary<string, string> Facts { get; init; } = Empty.StringDictionary;
+}
+
+public sealed record EnvironmentFeaturePart(string Name)
+{
+    public IReadOnlyDictionary<string, string> Facts { get; init; } = Empty.StringDictionary;
+}
+
+public static class EnvironmentFeatureIds
+{
+    /// <summary>Folders agents can use. Its parts are the folders.</summary>
+    public const string Files = "files";
+
+    /// <summary>Commands agents can run. Its parts are the sandboxes.</summary>
+    public const string Commands = "commands";
+    public const string Desktop = "desktop";
+
+    /// <summary>Reserved: no environment offers one yet.</summary>
+    public const string Browser = "browser";
+
+    /// <summary>Internet access of commands. The fact <c>modes</c> lists <c>none</c>, <c>all</c> and <c>domains</c>.</summary>
+    public const string Internet = "internet";
+
+    /// <summary>A client may approve a command that needs more than its agent was granted.</summary>
+    public const string Escape = "escape";
+}
+
+public static class EnvironmentFeatureFacts
+{
+    /// <summary>On <see cref="EnvironmentFeatureIds.Internet"/>: the modes a sandbox can have.</summary>
+    public const string Modes = "modes";
+
+    /// <summary>On a sandbox: its internet mode.</summary>
+    public const string Internet = "internet";
+
+    /// <summary>On a folder: the most access an agent can have.</summary>
+    public const string Access = "access";
+}

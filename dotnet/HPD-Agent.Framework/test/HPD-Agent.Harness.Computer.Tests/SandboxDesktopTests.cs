@@ -2,6 +2,7 @@ using FluentAssertions;
 using HPD.Agent.Sandbox.Desktop;
 using HPD.Agent.ToolHarness.Computer.Sandbox;
 using HPD.Environment.Contracts;
+using HPD.Environment.Runtime;
 
 namespace HPD.Agent.ToolHarness.Computer.Tests;
 
@@ -108,7 +109,7 @@ public sealed class SandboxWindowsHostDesktopTests
         request.Isolation.Filesystem.Rules.Should().BeEmpty("an AppContainer takes no path rules; files come as workspaces");
         request.Unit.Services.Should().ContainSingle().Which.Command.Should().Equal(@"C:\apps\editor.exe", "--new");
         request.Workspaces.Should().ContainSingle().Which.Root.Access.Should().Be(AccessMode.ReadOnly);
-        HPD.Agent.Sandbox.SandboxCapabilityAdmission.RequiredFor(request).Select(id => id.Value)
+        HPD.Environment.Runtime.SandboxCapabilityAdmission.RequiredFor(request).Select(id => id.Value)
             .Should().Contain(StandardSandboxEnvironmentCapabilities.PrivateDesktop.Value);
     }
 }
@@ -128,7 +129,7 @@ public sealed class SandboxMacHostDesktopTests
         request.Isolation.Interactive.SessionAccount.Should().Be("hpdagent");
         request.Isolation.Network.Mode.Should().Be(NetworkEgressMode.Blocked);
         request.Unit.Services.Should().ContainSingle().Which.Command.Should().Equal("/Users/Shared/hpd/editor", "--new");
-        HPD.Agent.Sandbox.SandboxCapabilityAdmission.RequiredFor(request).Select(id => id.Value)
+        HPD.Environment.Runtime.SandboxCapabilityAdmission.RequiredFor(request).Select(id => id.Value)
             .Should().Contain(StandardSandboxEnvironmentCapabilities.SessionAccount.Value);
     }
 

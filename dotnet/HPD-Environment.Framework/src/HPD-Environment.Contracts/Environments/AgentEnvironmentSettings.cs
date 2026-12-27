@@ -1,0 +1,240 @@
+namespace HPD.Environment.Contracts;
+
+using System.Text.Json;
+using System.Text.Json.Serialization;
+
+/// <summary>What an agent may do with a folder.</summary>
+public enum FolderAccess
+{
+    None,
+    ReadOnly,
+    ReadWrite,
+}
+
+/// <summary>Whether an agent may use the internet access its sandbox has.</summary>
+[JsonConverter(typeof(AgentInternetAccessJsonConverter))]
+public enum AgentInternetAccess
+{
+    /// <summary>What the sandbox has.</summary>
+    Inherit,
+
+    /// <summary>None, whatever the sandbox has.</summary>
+    Blocked,
+}
+
+/// <summary>
+/// What one agent takes from its runtime's environment. It can only take less than the environment offers, and it never
+/// says which kind of environment that is. A setting left out means "as offered" for files, commands and internet, and
+/// "not used" for a desktop and a browser.
+/// </summary>
+public sealed record AgentEnvironmentSettings
+{
+    /// <summary>The sandbox the agent works in; null is the default one.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Sandbox { get; init; }
+
+    /// <summary>The folders the agent may use; null is every folder as offered.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public AgentFileAccess? Files { get; init; }
+
+    /// <summary>Whether the agent may run commands. A command can read files, so it needs some.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public bool? Commands { get; init; }
+
+    /// <summary>The desktop the agent may use, with everything on it.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public AgentPartChoice? Desktop { get; init; }
+
+    /// <summary>The browser the agent may use, with everything in it.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public AgentPartChoice? Browser { get; init; }
+
+    /// <summary>Whether the agent's commands may use the sandbox's internet access; null is <see cref="AgentInternetAccess.Inherit"/>.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public AgentInternetAccess? Internet { get; init; }
+}
+
+/// <summary>One access for every folder, or an access per folder name. A folder that is not named is not granted.</summary>
+[JsonConverter(typeof(AgentFileAccessJsonConverter))]
+public sealed class AgentFileAccess : IEquatable<AgentFileAccess>
+{
+    private readonly SortedDictionary<string, FolderAccess> _folders = new(StringComparer.Ordinal);
+
+    private AgentFileAccess(FolderAccess? every) => Every = every;
+
+    /// <summary>No folder.</summary>
+    public static AgentFileAccess None { get; } = new(FolderAccess.None);
+
+    /// <summary>Every folder declared in code, for reading.</summary>
+    public static AgentFileAccess ReadOnly { get; } = new(FolderAccess.ReadOnly);
+
+    /// <summary>Every folder declared in code, with writing where the environment allows it.</summary>
+    public static AgentFileAccess ReadWrite { get; } = new(FolderAccess.ReadWrite);
+
+    /// <summary>The access for every folder; null when folders are named.</summary>
+    public FolderAccess? Every { get; }
+
+    /// <summary>The access per folder name; empty when <see cref="Every"/> is set.</summary>
+    public IReadOnlyDictionary<string, FolderAccess> Folders => _folders;
+
+    /// <summary>Access per folder name.</summary>
+    public static AgentFileAccess For(IEnumerable<KeyValuePair<string, FolderAccess>> folders)
+    {
+        ArgumentNullException.ThrowIfNull(folders);
+        var access = new AgentFileAccess(null);
+        foreach (var (name, value) in folders)
+        {
+            ArgumentException.ThrowIfNullOrWhiteSpace(name, nameof(folders));
+            if (!Enum.IsDefined(value))
+                throw new ArgumentOutOfRangeException(nameof(folders), value, $"Folder '{name}' has an unknown access.");
+            access._folders.Add(name, value);
+        }
+
+        return access;
+    }
+
+    public bool Equals(AgentFileAccess? other) =>
+        other is not null && Every == other.Every && _folders.SequenceEqual(other._folders);
+
+    public override bool Equals(object? obj) => Equals(obj as AgentFileAccess);
+
+    public override int GetHashCode()
+    {
+        var hash = new HashCode();
+        hash.Add(Every);
+        foreach (var (name, access) in _folders)
+        {
+            hash.Add(name, StringComparer.Ordinal);
+            hash.Add(access);
+        }
+
+        return hash.ToHashCode();
+    }
+
+    public override string ToString() => Every is { } every
+        ? every.ToString()
+        : string.Join(", ", _folders.Select(folder => $"{folder.Key}: {folder.Value}"));
+}
+
+/// <summary>A desktop or browser: none, the default one, or one by name.</summary>
+[JsonConverter(typeof(AgentPartChoiceJsonConverter))]
+public readonly record struct AgentPartChoice
+{
+    private AgentPartChoice(string? name) => Name = name;
+
+    /// <summary>None.</summary>
+    public static AgentPartChoice None => default;
+
+    /// <summary>The default one.</summary>
+    public static AgentPartChoice Default { get; } = new(EnvironmentPartNames.Default);
+
+    /// <summary>The chosen name; null when there is none.</summary>
+    public string? Name { get; }
+
+    /// <summary>One by name.</summary>
+    public static AgentPartChoice Named(string name)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(name);
+        return new(name);
+    }
+}
+
+internal static class FolderAccessText
+{
+    public static string Write(FolderAccess access) => access switch
+    {
+        FolderAccess.None => "none",
+        FolderAccess.ReadOnly => "readOnly",
+        FolderAccess.ReadWrite => "readWrite",
+        _ => throw new JsonException($"Unknown folder access '{access}'."),
+    };
+
+    public static FolderAccess Read(ref Utf8JsonReader reader) =>
+        (reader.TokenType == JsonTokenType.String ? reader.GetString() : null) switch
+        {
+            "none" => FolderAccess.None,
+            "readOnly" => FolderAccess.ReadOnly,
+            "readWrite" => FolderAccess.ReadWrite,
+            _ => throw new JsonException("Folder access is \"none\", \"readOnly\" or \"readWrite\"."),
+        };
+}
+
+/// <summary>The saved form of <see cref="AgentFileAccess"/>. Public so that generated serializers in other assemblies can use it.</summary>
+public sealed class AgentFileAccessJsonConverter : JsonConverter<AgentFileAccess>
+{
+    public override AgentFileAccess Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
+    {
+        if (reader.TokenType != JsonTokenType.StartObject)
+        {
+            return FolderAccessText.Read(ref reader) switch
+            {
+                FolderAccess.None => AgentFileAccess.None,
+                FolderAccess.ReadOnly => AgentFileAccess.ReadOnly,
+                _ => AgentFileAccess.ReadWrite,
+            };
+        }
+
+        var folders = new Dictionary<string, FolderAccess>(StringComparer.Ordinal);
+        while (reader.Read() && reader.TokenType != JsonTokenType.EndObject)
+        {
+            string name = reader.GetString()!;
+            reader.Read();
+            if (string.IsNullOrWhiteSpace(name) || !folders.TryAdd(name, FolderAccessText.Read(ref reader)))
+                throw new JsonException($"Folder name '{name}' is empty or appears twice.");
+        }
+
+        return AgentFileAccess.For(folders);
+    }
+
+    public override void Write(Utf8JsonWriter writer, AgentFileAccess value, JsonSerializerOptions options)
+    {
+        if (value.Every is { } every)
+        {
+            writer.WriteStringValue(FolderAccessText.Write(every));
+            return;
+        }
+
+        writer.WriteStartObject();
+        foreach (var (name, access) in value.Folders)
+            writer.WriteString(name, FolderAccessText.Write(access));
+        writer.WriteEndObject();
+    }
+}
+
+/// <summary>The saved form of <see cref="AgentPartChoice"/>. Public so that generated serializers in other assemblies can use it.</summary>
+public sealed class AgentPartChoiceJsonConverter : JsonConverter<AgentPartChoice>
+{
+    public override AgentPartChoice Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options) =>
+        reader.TokenType switch
+        {
+            JsonTokenType.True => AgentPartChoice.Default,
+            JsonTokenType.False => AgentPartChoice.None,
+            JsonTokenType.String when !string.IsNullOrWhiteSpace(reader.GetString()) => AgentPartChoice.Named(reader.GetString()!),
+            _ => throw new JsonException("Expected true, false, or a name."),
+        };
+
+    public override void Write(Utf8JsonWriter writer, AgentPartChoice value, JsonSerializerOptions options)
+    {
+        if (value.Name is null)
+            writer.WriteBooleanValue(false);
+        else if (value.Name == EnvironmentPartNames.Default)
+            writer.WriteBooleanValue(true);
+        else
+            writer.WriteStringValue(value.Name);
+    }
+}
+
+/// <summary>The saved form of <see cref="AgentInternetAccess"/>. Public so that generated serializers in other assemblies can use it.</summary>
+public sealed class AgentInternetAccessJsonConverter : JsonConverter<AgentInternetAccess>
+{
+    public override AgentInternetAccess Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options) =>
+        (reader.TokenType == JsonTokenType.String ? reader.GetString() : null) switch
+        {
+            "inherit" => AgentInternetAccess.Inherit,
+            "blocked" => AgentInternetAccess.Blocked,
+            _ => throw new JsonException("Internet access is \"inherit\" or \"blocked\"."),
+        };
+
+    public override void Write(Utf8JsonWriter writer, AgentInternetAccess value, JsonSerializerOptions options) =>
+        writer.WriteStringValue(value == AgentInternetAccess.Blocked ? "blocked" : "inherit");
+}

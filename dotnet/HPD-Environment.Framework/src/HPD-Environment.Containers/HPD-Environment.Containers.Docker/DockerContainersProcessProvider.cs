@@ -217,6 +217,7 @@ internal sealed class DockerContainersProcessProvider(DockerContainersProviderSt
             throw new NotSupportedException(
                 "DockerContainers.SandboxPtyUnsupported: retained sandbox processes do not expose a PTY.");
         }
+        RequireContainerLimits(spec.Isolation, container.Options);
         if (spec.Command.FileName.Contains('\0') ||
             spec.Command.Arguments.Any(argument =>
                 argument.Contains('\0')))
@@ -298,6 +299,26 @@ internal sealed class DockerContainersProcessProvider(DockerContainersProviderSt
             Environment: environment,
             SandboxContainerId: container.ContainerId,
             SandboxProcessToken: processToken);
+    }
+
+    // Mounts and network belong to the container; a process in it cannot have others. Asking for them must not look as if
+    // it worked. ProviderDefault asks for what the container has, and Disabled asks for no limits and gets those too.
+    private static void RequireContainerLimits(ProcessIsolationPolicy asked, DockerContainersSandboxUnitOptions container)
+    {
+        if (asked.Mode is ProcessIsolationMode.ProviderDefault or ProcessIsolationMode.Disabled)
+            return;
+        var network = container.NetworkMode == DockerContainersSandboxNetworkMode.None
+            ? NetworkEgressMode.Blocked
+            : NetworkEgressMode.Unrestricted;
+        string? difference =
+            asked.Network.Mode != network ? $"for network access '{asked.Network.Mode}' where the container has '{network}'"
+            : asked.Filesystem.Rules.Count > 0 ? "for filesystem rules of its own"
+            : asked.UnixSockets.AllowAll || asked.UnixSockets.AllowedSockets.Count > 0 ? "for host sockets"
+            : null;
+        if (difference is not null)
+            throw new SandboxRequestException(
+                SandboxErrorCodes.CapabilityUnsupported,
+                $"The process asks {difference}. A container's limits are set when it is created.");
     }
 
     private DockerContainersResolvedCommand ResolveCommand(ProcessInvocationSpec spec)

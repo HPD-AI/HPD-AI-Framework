@@ -1,0 +1,265 @@
+namespace HPD.Environment.Runtime;
+
+using HPD.Environment.Contracts;
+
+internal sealed class ProvisionedEnvironmentSession(
+    ProvisionedEnvironment environment,
+    IReadOnlyDictionary<string, FolderDefinition> folders,
+    IReadOnlyDictionary<string, SandboxDefinition> sandboxes) : IEnvironmentSession
+{
+    private static readonly SandboxDefinition DefaultSandbox = new();
+
+    private readonly SemaphoreSlim _gate = new(1, 1);
+    private readonly Dictionary<Rights, Slot> _units = [];
+    private bool _closed;
+
+    public string Id { get; } = Guid.NewGuid().ToString("N");
+
+    public EnvironmentHealth Health => Volatile.Read(ref _closed) ? EnvironmentHealth.Closed : EnvironmentHealth.Ready;
+
+    public async ValueTask<IAgentEnvironmentAccess> ForAgentAsync(
+        AgentEnvironmentSettings settings, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(settings);
+        var (rights, commands) = Resolve(settings);
+        if (rights.Folders.Count == 0 && !commands)
+            return new Access(rights.Sandbox, null, null);
+
+        while (true)
+        {
+            var slot = await SlotAsync(rights, cancellationToken).ConfigureAwait(false);
+            await slot.Gate.WaitAsync(cancellationToken).ConfigureAwait(false);
+            try
+            {
+                ObjectDisposedException.ThrowIf(Volatile.Read(ref _closed), this);
+                if (slot.Abandoned)
+                    continue;
+                slot.Unit ??= await OpenUnitAsync(rights, slot, cancellationToken).ConfigureAwait(false);
+                return Grant(rights.Sandbox, slot.Unit.Sandbox, commands);
+            }
+            finally
+            {
+                slot.Gate.Release();
+            }
+        }
+    }
+
+    private async Task<ProvisionedUnit> OpenUnitAsync(Rights rights, Slot slot, CancellationToken cancellationToken)
+    {
+        try
+        {
+            return await environment.OpenUnitAsync(
+                SandboxOf(rights.Sandbox),
+                rights.Folders.Select(folder => new GrantedFolder(folder.Key, folders[folder.Key], folder.Value)).ToArray(),
+                folders.Where(folder => !rights.Folders.ContainsKey(folder.Key)).Select(folder => folder.Value).ToArray(),
+                rights.Internet,
+                cancellationToken).ConfigureAwait(false);
+        }
+        catch (Exception error)
+        {
+            // Nothing was opened, so it must not hold a copied folder.
+            slot.Abandoned = true;
+            await _gate.WaitAsync(CancellationToken.None).ConfigureAwait(false);
+            try { _units.Remove(rights); }
+            finally { _gate.Release(); }
+
+            if (error is NotSupportedException or SandboxRequestException or SandboxCapabilityAdmissionException)
+                throw new AgentEnvironmentException(
+                    EnvironmentErrorCodes.LimitNotEnforceable,
+                    $"The environment cannot enforce these settings: {error.Message}", error);
+            throw;
+        }
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        Slot[] slots;
+        await _gate.WaitAsync().ConfigureAwait(false);
+        try
+        {
+            if (_closed)
+                return;
+            Volatile.Write(ref _closed, true);
+            slots = [.. _units.Values];
+            _units.Clear();
+        }
+        finally
+        {
+            _gate.Release();
+        }
+
+        List<Exception> failures = [];
+        foreach (var slot in slots)
+        {
+            // An agent that is opening this unit finishes first, so that what it opened is closed too.
+            await slot.Gate.WaitAsync().ConfigureAwait(false);
+            try
+            {
+                if (slot.Unit is { } unit)
+                    await unit.DisposeAsync().ConfigureAwait(false);
+                slot.Unit = null;
+            }
+            catch (Exception error) { failures.Add(error); }
+            finally { slot.Gate.Release(); }
+        }
+
+        if (failures.Count > 0)
+            throw new AggregateException("The environment did not close cleanly.", failures);
+    }
+
+    private async Task<Slot> SlotAsync(Rights rights, CancellationToken cancellationToken)
+    {
+        await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            ObjectDisposedException.ThrowIf(_closed, this);
+            if (_units.TryGetValue(rights, out var slot))
+                return slot;
+            foreach (string name in rights.Folders.Keys.Where(name => folders[name].Copy))
+            {
+                // Two copies of one folder would overwrite each other when they are written back.
+                if (_units.Keys.Any(other => other.Folders.ContainsKey(name)))
+                    throw new AgentEnvironmentException(
+                        EnvironmentErrorCodes.LimitNotEnforceable,
+                        $"Folder '{name}' is copied into a sandbox, and another agent with other rights already has that copy.");
+            }
+
+            _units.Add(rights, slot = new Slot());
+            return slot;
+        }
+        finally
+        {
+            _gate.Release();
+        }
+    }
+
+    private SandboxDefinition SandboxOf(string name) =>
+        name == EnvironmentPartNames.Default ? DefaultSandbox : sandboxes[name];
+
+    private (Rights Rights, bool Commands) Resolve(AgentEnvironmentSettings settings)
+    {
+        Refuse(settings.Desktop, EnvironmentFeatureIds.Desktop);
+        Refuse(settings.Browser, EnvironmentFeatureIds.Browser);
+        string sandbox = settings.Sandbox ?? EnvironmentPartNames.Default;
+        if (sandbox != EnvironmentPartNames.Default && !sandboxes.ContainsKey(sandbox))
+            throw Missing("sandbox", sandbox, sandboxes.Keys.Prepend(EnvironmentPartNames.Default));
+
+        var granted = new SortedDictionary<string, FolderAccess>(StringComparer.Ordinal);
+        if (settings.Files is null or { Every: not null })
+        {
+            var every = settings.Files?.Every ?? FolderAccess.ReadWrite;
+            if (settings.Files is not null && every != FolderAccess.None && folders.Count == 0)
+                throw new AgentEnvironmentException(
+                    EnvironmentErrorCodes.FeatureMissing, "The agent uses files, but this runtime's environment has no folder.");
+            if (every != FolderAccess.None)
+            {
+                foreach (var (name, folder) in folders)
+                    granted.Add(name, folder.ReadOnly ? FolderAccess.ReadOnly : every);
+            }
+        }
+        else
+        {
+            foreach (var (name, access) in settings.Files.Folders)
+            {
+                if (!folders.TryGetValue(name, out var folder))
+                    throw Missing("folder", name, folders.Keys);
+                if (access == FolderAccess.ReadWrite && folder.ReadOnly)
+                    throw new AgentEnvironmentException(
+                        EnvironmentErrorCodes.FeatureMissing, $"The agent asks to write to folder '{name}', which is read-only here.");
+                if (access != FolderAccess.None)
+                    granted.Add(name, access);
+            }
+        }
+
+        // An environment without folders can still run commands; an agent that was refused every folder cannot.
+        bool refusedFiles = settings.Files is not null && granted.Count == 0;
+        if (refusedFiles && settings.Commands == true)
+            throw new AgentEnvironmentException(
+                EnvironmentErrorCodes.SettingsInvalid, "The agent has commands but no files, and a command can read files.");
+        bool commands = settings.Commands ?? !refusedFiles;
+        var internet = settings.Internet == AgentInternetAccess.Blocked
+            ? SandboxInternet.Blocked
+            : environment.InternetOf(SandboxOf(sandbox));
+        // Without commands nothing can use the internet, so such an agent shares the unit that has none.
+        return (new Rights(sandbox, granted, commands ? internet : SandboxInternet.Blocked), commands);
+    }
+
+    private static void Refuse(AgentPartChoice? choice, string feature)
+    {
+        if (choice?.Name is not null)
+            throw new AgentEnvironmentException(
+                EnvironmentErrorCodes.FeatureMissing, $"The agent uses a {feature}, but this runtime's environment has none.");
+    }
+
+    private static AgentEnvironmentException Missing(string kind, string name, IEnumerable<string> known)
+    {
+        string names = string.Join(", ", known.Order(StringComparer.Ordinal));
+        return new(EnvironmentErrorCodes.PartMissing,
+            $"There is no {kind} named '{name}'. " + (names.Length == 0 ? $"The environment has no {kind}." : $"There is: {names}."));
+    }
+
+    private Access Grant(string name, ProvisionedSandbox sandbox, bool commands) => new(
+        name,
+        sandbox.Workspace is { } workspace
+            ? new EnvironmentFileAccess
+            {
+                Store = workspace.Files,
+                Paths = workspace.Paths,
+                WorkingDirectory = workspace.WorkingDirectory,
+                Folders = workspace.Roots,
+                Content = workspace.Content,
+            }
+            : null,
+        commands
+            ? new EnvironmentCommandAccess
+            {
+                Processes = new GrantedProcessProvider(
+                    sandbox.Processes,
+                    sandbox.Target,
+                    sandbox.Isolation,
+                    sandbox.Workspace is { } folders ? folders.Paths.ToExecutionPath(folders.WorkingDirectory).Value : null,
+                    environment.AllowsEscape),
+                Target = sandbox.Target,
+                Isolation = sandbox.Isolation,
+                EnforcementLocation = sandbox.EnforcementLocation,
+                Platform = sandbox.Platform,
+                EscapeAllowed = environment.AllowsEscape,
+            }
+            : null);
+
+    private sealed record Access(string Sandbox, EnvironmentFileAccess? Files, EnvironmentCommandAccess? Commands)
+        : IAgentEnvironmentAccess;
+
+    private sealed class Slot
+    {
+        public SemaphoreSlim Gate { get; } = new(1, 1);
+        public ProvisionedUnit? Unit { get; set; }
+
+        /// <summary>Opening failed and the slot is no longer listed.</summary>
+        public bool Abandoned { get; set; }
+    }
+
+    /// <summary>What a unit is created with. Agents with equal rights share it.</summary>
+    private sealed class Rights(
+        string sandbox, SortedDictionary<string, FolderAccess> granted, SandboxInternet internet) : IEquatable<Rights>
+    {
+        public string Sandbox => sandbox;
+        public IReadOnlyDictionary<string, FolderAccess> Folders => granted;
+        public SandboxInternet Internet => internet;
+
+        public bool Equals(Rights? other) => other is not null && sandbox == other.Sandbox &&
+            internet.Equals(other.Internet) && granted.SequenceEqual(other.Folders);
+
+        public override bool Equals(object? obj) => Equals(obj as Rights);
+
+        public override int GetHashCode()
+        {
+            var hash = new HashCode();
+            hash.Add(sandbox);
+            hash.Add(internet);
+            foreach (var folder in granted)
+                hash.Add(folder);
+            return hash.ToHashCode();
+        }
+    }
+}

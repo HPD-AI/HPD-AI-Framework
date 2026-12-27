@@ -2,6 +2,7 @@ namespace HPD.Agent.Sandbox;
 
 using HPD.Agent.Middleware;
 using HPD.Environment.Contracts;
+using HPD.Environment.Runtime;
 
 /// <summary>
 /// Creates backend-neutral sandbox sessions after reporting the capabilities
