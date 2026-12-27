@@ -119,7 +119,8 @@ internal sealed class PlainPlan : IKernelPlan
     public bool Reads(int input) => _tensor.Op != Op.Select || input == 0 || _same[input - 1] is null;
 
     /// <summary>How many simple steps each number takes, roughly.</summary>
-    private long Effort => _tensor.Op is Op.Exp or Op.Log or Op.Sigmoid or Op.Tanh or Op.Cos or Op.Sin or Op.Power ? 20 : _axes.Length > 0 ? 2 : 1;
+    private long Effort => _tensor.Op == Op.Tanh ? 80 // it takes one number at a time, and is the slowest
+        : _tensor.Op is Op.Exp or Op.Log or Op.Sigmoid or Op.Cos or Op.Sin or Op.Power ? 20 : _axes.Length > 0 ? 2 : 1;
 
     public void Setup(in KernelCall call)
     {

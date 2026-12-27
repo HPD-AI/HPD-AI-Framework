@@ -86,7 +86,7 @@ public sealed partial class Gpt2(int words, int positions, int width, int layers
         if (name.StartsWith("last.", StringComparison.Ordinal))
             return new(prefix + "ln_f." + (name.EndsWith("scale", StringComparison.Ordinal) ? "weight" : "bias"));
 
-        // blocks[3].attention.queryBias
+        // blocks[3].attention.inputBias
         int close = name.IndexOf(']');
         string block = $"{prefix}h.{name["blocks[".Length..close]}.";
         return name[(close + 2)..] switch
@@ -95,12 +95,8 @@ public sealed partial class Gpt2(int words, int positions, int width, int layers
             "first.shift" => new(block + "ln_1.bias"),
             "second.scale" => new(block + "ln_2.weight"),
             "second.shift" => new(block + "ln_2.bias"),
-            "attention.queries" => new(block + "attn.c_attn.weight", 0, 3),
-            "attention.keys" => new(block + "attn.c_attn.weight", 1, 3),
-            "attention.values" => new(block + "attn.c_attn.weight", 2, 3),
-            "attention.queryBias" => new(block + "attn.c_attn.bias", 0, 3),
-            "attention.keyBias" => new(block + "attn.c_attn.bias", 1, 3),
-            "attention.valueBias" => new(block + "attn.c_attn.bias", 2, 3),
+            "attention.inputs" => new(block + "attn.c_attn.weight"),
+            "attention.inputBias" => new(block + "attn.c_attn.bias"),
             "attention.output" => new(block + "attn.c_proj.weight"),
             "attention.outputBias" => new(block + "attn.c_proj.bias"),
             "wide.weights" => new(block + "mlp.c_fc.weight"),
