@@ -39,7 +39,16 @@ public sealed partial class MultiHeadAttention(int heads, bool causal = false, i
         Tensor Heads(Weight weight, Weight? added)
             => Tensor.Permute(Tensor.Reshape(Product(x, weight, added), rows, length, heads, width / heads), 0, 2, 1, 3);
 
-        var seen = remember > 0 && !Recording.Current!.Training
+        var recording = Recording.Current!;
+        if (!recording.Training)
+        {
+            if (remember > 0)
+                recording.Room = Math.Min(recording.Room, remember);
+            else
+                recording.Forgets = true;
+        }
+
+        var seen = remember > 0 && !recording.Training
             ? Remembering(Heads(queries, queryBias), Heads(keys, keyBias), Heads(values, valueBias))
             : Tensor.Attend(Heads(queries, queryBias), Heads(keys, keyBias), Heads(values, valueBias), causal);
         return Product(Tensor.Reshape(Tensor.Permute(seen, 0, 2, 1, 3), rows, length, width), output, outputBias);

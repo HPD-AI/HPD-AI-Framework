@@ -40,6 +40,15 @@ public sealed class Step(Func<Tensor[], Tensor[]> body, bool training = true, in
     /// <summary>Whether a gradient of the last run was not finite.</summary>
     internal bool LastNotFinite { get; private set; }
 
+    /// <summary>
+    /// The longest text, in positions, that the network of this step can be fed bit by bit, known once it has run;
+    /// <see cref="int.MaxValue"/> if nothing in it counts or remembers positions.
+    /// </summary>
+    internal int Room { get; private set; } = int.MaxValue;
+
+    /// <summary>Whether an attention in it remembers nothing, known once it has run.</summary>
+    internal bool Forgets { get; private set; }
+
     /// <summary>After so many updates in a row that were not applied, training stops.</summary>
     internal const int MostSkippedInARow = 10;
 
@@ -237,6 +246,8 @@ public sealed class Step(Func<Tensor[], Tensor[]> body, bool training = true, in
         foreach (var stored in used.Where(s => s.Value is null))
             stored.Initialize(_random);
         recording.Complete();
+        Room = Math.Min(Room, recording.Room);
+        Forgets |= recording.Forgets;
         return new(
             [.. inputs.Select(v => v.Shape.ToArray())],
             program,

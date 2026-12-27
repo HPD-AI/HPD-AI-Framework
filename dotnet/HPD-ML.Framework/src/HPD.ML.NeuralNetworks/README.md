@@ -464,6 +464,17 @@ public partial class Writer : Module
 Run a predicting `Step` with the start of the text, then with each new word alone. It gives what it would give for the whole text.
 `ClearCaches` starts a new text. Training takes whole texts and remembers nothing.
 
+A `Generator` does this for you. It works on word numbers, not yet on text:
+
+```csharp
+var generator = new Generator(model, new() { Temperature = 0.8f, TopP = 0.9f, MaxNewTokens = 200, EndTokens = [0] });
+foreach (int id in generator.Run([5, 17, 3])) { }
+```
+
+Without a temperature it takes the likeliest word every time. `GenerationOptions` also has penalties for repeats, banned and
+forced words and several answers to one prompt, and `generator.Filters` takes an `ITokenFilter` of your own. It stops
+where what the network remembers is full.
+
 ## A published network
 
 GPT-2 can be run with the weights OpenAI and others published. Put its `config.json` and `model.safetensors` in a folder:

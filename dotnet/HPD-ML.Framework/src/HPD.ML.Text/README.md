@@ -71,6 +71,24 @@ This network takes the average of the words, so it does not see their order. Tha
 
 The longest text decides how much work a batch is. Cut very long texts off first.
 
+## Writing text
+
+A network that writes, such as `Gpt2`, is given a text and answers bit by bit:
+
+```csharp
+using HPD.ML.NeuralNetworks;
+using HPD.ML.Text;
+
+var tokens = Tokenizer.HuggingFace("gpt2/tokenizer.json");
+var network = Gpt2.FromFolder("gpt2");
+
+var options = new GenerationOptions { Temperature = 0.8f, TopP = 0.9f, MaxNewTokens = 200 };
+foreach (string part in network.Write("Once upon a time", tokens, options, stop: ["\n\n"]))
+    Console.Write(part);
+```
+
+The text ends before the first of the `stop` strings. To end at a marker, give its number to `GenerationOptions.EndTokens`.
+
 ## The pieces of a published network
 
 Published networks come with files that say how they cut a text into pieces. `Tokenizer` reads them:

@@ -24,6 +24,7 @@ public sealed partial class Positions(int most) : Module
         var at = Tensor.Range(length);
         if (!Recording.Current!.Training)
         {
+            Recording.Current.Room = Math.Min(Recording.Current.Room, most);
             var before = read.Of(1);
             read.Set(before + length);
             at += before;

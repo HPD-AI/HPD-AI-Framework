@@ -26,6 +26,12 @@ internal sealed class Recording : IDisposable
     /// <summary>Whether matrix products may be computed in 16 bits.</summary>
     public bool Half { get; init; }
     public List<(Tensor Numbers, bool Normal)> Randoms { get; } = [];
+
+    /// <summary>The longest text that the layers which count or remember positions can be fed bit by bit.</summary>
+    public int Room { get; set; } = int.MaxValue;
+
+    /// <summary>Whether an attention that remembers nothing is run while predicting: it cannot be fed bit by bit.</summary>
+    public bool Forgets { get; set; }
     public List<(string Name, Tensor Value)> Prints { get; } = [];
 
     /// <summary>What each cache holds at this point of the step, in the order of first use. Leaf is what it held before.</summary>
