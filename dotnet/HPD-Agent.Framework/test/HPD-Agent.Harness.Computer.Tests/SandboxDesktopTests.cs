@@ -85,7 +85,7 @@ public sealed class SandboxHostDesktopTests
         isolation.Network.Mode.Should().Be(NetworkEgressMode.Blocked);
         isolation.Filesystem.RootView.Should().Be(FilesystemRootView.SystemOnly);
         isolation.Filesystem.Rules.Where(r => r.Kind == PathAccessRuleKind.AllowRead).Select(r => r.Path.Value)
-            .Should().Contain(["/opt/tools", "/srv/apps", Path.GetDirectoryName(SandboxDesktop.HostScriptPath)!]);
+            .Should().Contain([Path.GetFullPath("/opt/tools"), Path.GetFullPath("/srv/apps"), Path.GetDirectoryName(SandboxDesktop.HostScriptPath)!]);
         isolation.Environment.InjectedVariables.Should().ContainKeys("DISPLAY", "DBUS_SESSION_BUS_ADDRESS", "XDG_RUNTIME_DIR", "HPD_APP_PIDS")
             .And.Contain("HOME", "/tmp/home");
     }
@@ -139,7 +139,7 @@ public sealed class SandboxMacHostDesktopTests
         rules.Should().Contain((PathAccessRuleKind.DenyRead, "/Users"));
         rules.Should().Contain((PathAccessRuleKind.AllowRead, "/Users/hpdagent"));
         rules.Should().Contain((PathAccessRuleKind.AllowWrite, "/Users/hpdagent"));
-        rules.Should().Contain((PathAccessRuleKind.AllowRead, "/Users/Shared/hpd"));
+        rules.Should().Contain((PathAccessRuleKind.AllowRead, Path.GetFullPath("/Users/Shared/hpd")));
         rules.Should().NotContain(r => r.Kind == PathAccessRuleKind.AllowWrite && r.Value != "/Users/hpdagent");
     }
 

@@ -70,7 +70,7 @@ public sealed class RevealPlanTests
             string App(string name, params string[] inside)
             {
                 foreach (var d in inside.Append("MacOS")) Directory.CreateDirectory(Path.Combine(root.FullName, name + ".app", "Contents", d));
-                return Path.Combine(root.FullName, name + ".app", "Contents", "MacOS", name);
+                return $"{root.FullName}/{name}.app/Contents/MacOS/{name}"; // as macOS names it, wherever the test runs
             }
 #pragma warning disable CA1416 // reads folders only
             WebContent.HasRenderer(App("Notes")).Should().BeFalse();
