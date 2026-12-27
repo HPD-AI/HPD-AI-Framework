@@ -38,7 +38,17 @@ public sealed class ToolGraphEvalHarnessTests
     public async Task TheMetrics_RecordUsageToolTokensAndLayerWaits()
     {
         var parallel = EvalTasks.All.Single(static t => t.Id == "parallel-reads");
-        var minimal = await ToolGraphEvalRunner.RunTaskAsync(parallel, EvalConfig.DiagramAndMinimalSchema, ReplayModel.Create(parallel.Script));
+        // The customer's 80 ms start once the three orders have ended, so it is the slowest however late a timer fires.
+        var ordered = new EvalRunOptions
+        {
+            BeforeDelay = async (world, tool, token) =>
+            {
+                while (tool == "GetCustomer" && world.CallsTo("GetOrder").Count < 3)
+                    await Task.Delay(1, token);
+            }
+        };
+        var minimal = await ToolGraphEvalRunner.RunTaskAsync(
+            parallel, EvalConfig.DiagramAndMinimalSchema, ReplayModel.Create(parallel.Script), options: ordered);
         var full = await ToolGraphEvalRunner.RunTaskAsync(parallel, EvalConfig.DiagramAndFullSchema, ReplayModel.Create(parallel.Script));
 
         Assert.Equal(1, minimal.GraphCalls);
@@ -46,7 +56,7 @@ public sealed class ToolGraphEvalHarnessTests
         Assert.Equal(4, minimal.StepCalls);
         Assert.True(minimal.GraphToolTokens > 500);
         Assert.True(full.GraphToolTokens > minimal.GraphToolTokens);
-        // The three orders (40 ms) and the customer (80 ms) run as one layer: the customer is the slowest, the others waited for it.
+        // The three orders and the customer run as one layer: the customer is the slowest, the others waited for it.
         var layer = Assert.Single(minimal.LayerWaits);
         Assert.Equal(4, layer.Calls);
         Assert.True(layer.TotalWaitMs > 60, $"expected the fast reads to have waited for the slow one, total wait {layer.TotalWaitMs} ms");

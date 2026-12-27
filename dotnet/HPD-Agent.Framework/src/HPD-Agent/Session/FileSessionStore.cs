@@ -256,10 +256,21 @@ public sealed class FileSessionStore : ISessionStore, IThreadDeltaStore
         var path = GetSessionMetadataPath(sessionId);
         if (!File.Exists(path))
             return null;
-        await using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete, 16 * 1024, true);
-        var session = await JsonSerializer.DeserializeAsync(stream, SessionJsonContext.Combined.Session, cancellationToken)
-            .ConfigureAwait(false);
-        return session;
+        // A save replaces the file, and Windows refuses that while the file is read, and a read meanwhile.
+        var gate = _sessionGates.GetOrAdd(sessionId, static _ => new SemaphoreSlim(1, 1));
+        await gate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            if (!File.Exists(path))
+                return null;
+            await using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete, 16 * 1024, true);
+            return await JsonSerializer.DeserializeAsync(stream, SessionJsonContext.Combined.Session, cancellationToken)
+                .ConfigureAwait(false);
+        }
+        finally
+        {
+            gate.Release();
+        }
     }
 
     public async Task SaveSessionAsync(Session session, CancellationToken cancellationToken = default)

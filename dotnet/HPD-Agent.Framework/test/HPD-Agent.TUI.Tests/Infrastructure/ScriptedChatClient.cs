@@ -11,6 +11,9 @@ public sealed class ScriptedChatClient : IChatClient
 
     public int Calls;
 
+    /// <summary>When set, a <see cref="Gated"/> reply waits for it before its first chunk.</summary>
+    public Task? Start { get; set; }
+
     public void Text(params string[] chunks) => Script(ct => Stream(ct, chunks.Select(chunk => (AIContent)new TextContent(chunk)).ToArray()));
 
     public void Reasoning(string reasoning, string text)
@@ -21,7 +24,7 @@ public sealed class ScriptedChatClient : IChatClient
 
     /// <summary>Streams <paramref name="before"/>, waits for <paramref name="gate"/> (or cancellation), then streams <paramref name="after"/>.</summary>
     public void Gated(Task gate, string[] before, string[] after)
-        => Script(ct => GatedStream(ct, gate, before, after));
+        => Script(ct => GatedStream(ct, Start ?? Task.CompletedTask, gate, before, after));
 
     public void Script(Func<CancellationToken, IAsyncEnumerable<ChatResponseUpdate>> script) => _scripts.Enqueue(script);
 
@@ -70,10 +73,12 @@ public sealed class ScriptedChatClient : IChatClient
 
     private static async IAsyncEnumerable<ChatResponseUpdate> GatedStream(
         [EnumeratorCancellation] CancellationToken cancellationToken,
+        Task start,
         Task gate,
         string[] before,
         string[] after)
     {
+        await start.WaitAsync(cancellationToken);
         foreach (var chunk in before)
         {
             await Task.Delay(5, cancellationToken);

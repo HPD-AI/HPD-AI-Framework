@@ -47,7 +47,7 @@ public sealed class JsonGraphJournalStore : IGraphJournalStore
         using var held = await LockAsync(directory, ct).ConfigureAwait(false);
 
         var path = Path.Combine(directory, JournalFile);
-        var (length, last) = Scan(path);
+        var (length, last) = Scan(path, cutHalfWrittenLine: true);
         if (length != expectedSequence)
             throw new GraphJournalConflictException(executionId, expectedSequence, length);
         GraphJournalEntries.ValidateAppend(executionId, expectedSequence, entries, last is null ? null : [last]);
@@ -146,7 +146,7 @@ public sealed class JsonGraphJournalStore : IGraphJournalStore
             var path = Path.Combine(directory, JournalFile);
             if (!File.Exists(path))
                 continue;
-            var (length, last) = Scan(path);
+            var (length, last) = Scan(path, cutHalfWrittenLine: false);
             if (length == 0 || last is ExecutionEndedEntry || await FirstAsync(path, ct).ConfigureAwait(false) is not { } started)
                 continue;
             if (ownerKey is not null && started.OwnerKey != ownerKey)
@@ -228,33 +228,47 @@ public sealed class JsonGraphJournalStore : IGraphJournalStore
         return GraphJournalValue.FromJson(document.RootElement);
     }
 
+    // Lets a running execution append while the file is read: on Windows a reader that does not share writing cannot open
+    // a file that is being appended to, and keeps the append from opening it.
+    private static FileStream OpenShared(string path) =>
+        new(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+
     private static async Task<ExecutionStartedEntry?> FirstAsync(string path, CancellationToken ct)
     {
-        using var reader = new StreamReader(new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite));
+        using var reader = new StreamReader(OpenShared(path));
         var line = await reader.ReadLineAsync(ct).ConfigureAwait(false);
         return string.IsNullOrWhiteSpace(line)
             ? null
             : JsonSerializer.Deserialize(line, GraphJournalJsonSerializerContext.Default.GraphJournalEntry) as ExecutionStartedEntry;
     }
 
-    // Whole lines only: a line without its newline is what a crash left mid-write, and the next append replaces it.
+    // Whole lines only: a line without its newline is being written, or is what a crash left, and the next append replaces it.
     private static async Task<List<string>> ReadLinesAsync(string path, CancellationToken ct)
     {
-        var text = await File.ReadAllTextAsync(path, Encoding.UTF8, ct).ConfigureAwait(false);
+        using var reader = new StreamReader(OpenShared(path), Encoding.UTF8);
+        var text = await reader.ReadToEndAsync(ct).ConfigureAwait(false);
         var end = text.LastIndexOf('\n');
         return end < 0
             ? []
             : text[..end].Split('\n', StringSplitOptions.RemoveEmptyEntries).ToList();
     }
 
-    // Counts whole lines, reads the last, and cuts off a line a crash left half written.
-    private static (long Length, GraphJournalEntry? Last) Scan(string path)
+    // Counts whole lines and reads the last. Only an append, which holds the lock, may cut off a half-written line: to
+    // anyone else it can be a line that is being written.
+    private static (long Length, GraphJournalEntry? Last) Scan(string path, bool cutHalfWrittenLine)
     {
         if (!File.Exists(path))
             return (0, null);
-        var bytes = File.ReadAllBytes(path);
+        byte[] bytes;
+        using (var stream = OpenShared(path))
+        using (var copy = new MemoryStream())
+        {
+            stream.CopyTo(copy);
+            bytes = copy.ToArray();
+        }
+
         var end = Array.LastIndexOf(bytes, (byte)'\n');
-        if (end + 1 < bytes.Length)
+        if (cutHalfWrittenLine && end + 1 < bytes.Length)
         {
             using var truncating = new FileStream(path, FileMode.Open, FileAccess.Write, FileShare.Read);
             truncating.SetLength(end + 1);

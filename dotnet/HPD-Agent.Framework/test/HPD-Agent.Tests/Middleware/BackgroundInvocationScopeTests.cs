@@ -129,7 +129,7 @@ public sealed class BackgroundInvocationScopeTests
         var client = Script(spawn.Background("s1"), "started", "noted");
         await using var world = await World.BuildAsync(client, [spawn.Tool(), GuardedTool(ran)], permissions: true);
         var agent = await world.Runtime.GetAgentAsync();
-        using var handler = new MockPermissionHandler(agent, Empty()).AutoApproveAll();
+        using var handler = new MockPermissionHandler(agent, Empty(), answers => answers.AutoApproveAll());
 
         var result = await world.RunAsync("go");
         Assert.Contains("background", ToolResultText(result, "s1"), StringComparison.OrdinalIgnoreCase);
@@ -155,7 +155,7 @@ public sealed class BackgroundInvocationScopeTests
         client.EnqueueTextResponse("second turn works");
         await using var world = await World.BuildAsync(client, [spawn.Tool(), GuardedTool(ran)], permissions: true);
         var agent = await world.Runtime.GetAgentAsync();
-        using var handler = new MockPermissionHandler(agent, Empty()).AutoDenyAll("no");
+        using var handler = new MockPermissionHandler(agent, Empty(), answers => answers.AutoDenyAll("no"));
 
         await world.RunAsync("go");
         var id = Assert.Single(world.Runtime.ListOperations()).OperationId;
@@ -166,6 +166,10 @@ public sealed class BackgroundInvocationScopeTests
         Assert.NotEqual(FunctionInvocationDisposition.Success, Assert.Single(spawn.Results).Outcome.Disposition);
         Assert.True(spawn.TerminatedAfter);
         // The operation's own state ended; the turn's did not.
+        // The end of the operation starts a turn of its own, the third model call, which answers "noted".
+        var deadline = DateTimeOffset.UtcNow + Limit;
+        while (client.CapturedRequests.Count < 3 && DateTimeOffset.UtcNow < deadline)
+            await Task.Delay(10);
         var next = await world.RunAsync("again");
         Assert.Contains("second turn works", next.Text);
     }
