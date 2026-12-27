@@ -7,7 +7,7 @@ namespace HPD.TUI.Rendering;
 
 public sealed class TuiApplication : IDisposable, ITuiDispatcher
 {
-    private readonly AsyncLocal<int> _dispatcherDepth = new();
+    private readonly DispatcherTurns _turns = new();
     private static readonly char[] EnterAlternateScreen = ['\x1b', '[', '?', '1', '0', '4', '9', 'h', '\x1b', '[', '2', 'J', '\x1b', '[', 'H'];
     private static readonly char[] LeaveAlternateScreen = ['\x1b', '[', '?', '1', '0', '4', '9', 'l'];
     public static readonly TimeSpan DefaultFrameInterval = TimeSpan.FromMilliseconds(16);
@@ -22,7 +22,6 @@ public sealed class TuiApplication : IDisposable, ITuiDispatcher
     private ComponentSurface? _surface;
     private volatile bool _stopRequested;
     private bool _disposed;
-    private int _eventLoopThreadId;
     private bool _urgentRender;
     private bool _dropIntermediateVisualStates;
     private int _owedVisualStates;
@@ -117,8 +116,8 @@ public sealed class TuiApplication : IDisposable, ITuiDispatcher
         _stopRequested = false;
         OpenMailbox(mailbox);
         _surface = new ComponentSurface(RequestRender, () => CheckAccess());
-        _eventLoopThreadId = Environment.CurrentManagedThreadId;
-        _surface.ReplaceRoot(_root);
+        using (_turns.Enter())
+            _surface.ReplaceRoot(_root);
         var inputPump = PumpInputAsync(mailbox, loopCts.Token);
 
         try
@@ -128,7 +127,6 @@ public sealed class TuiApplication : IDisposable, ITuiDispatcher
             var nextFrame = DateTimeOffset.MinValue;
             while (!loopCts.IsCancellationRequested && !_stopRequested)
             {
-                _eventLoopThreadId = Environment.CurrentManagedThreadId;
                 if (dirty)
                 {
                     if (!(options.FramePolicy.RenderImmediatelyOnInput && _urgentRender) && DateTimeOffset.UtcNow < nextFrame)
@@ -142,7 +140,8 @@ public sealed class TuiApplication : IDisposable, ITuiDispatcher
                         _renderer.SchedulingDelay = _oldestVisualRequestTimestamp == 0
                             ? TimeSpan.Zero
                             : System.Diagnostics.Stopwatch.GetElapsedTime(_oldestVisualRequestTimestamp);
-                        Render();
+                        using (_turns.Enter())
+                            Render();
                         _framesAdmitted++;
                         _performanceCounters?.RecordFrameAdmitted();
                         if (_owedVisualStates > 0) _owedVisualStates--;
@@ -168,7 +167,6 @@ public sealed class TuiApplication : IDisposable, ITuiDispatcher
                         AnimationParticipants.ResolveInterval(_root, options.AnimationTickInterval),
                         loopCts.Token)
                     .ConfigureAwait(false);
-                _eventLoopThreadId = Environment.CurrentManagedThreadId;
                 dirty |= await DrainEventsAsync(mailbox).ConfigureAwait(false);
             }
         }
@@ -177,12 +175,10 @@ public sealed class TuiApplication : IDisposable, ITuiDispatcher
         }
         finally
         {
-            _dispatcherDepth.Value++;
-            try { _surface.Detach(); }
-            finally { _dispatcherDepth.Value--; }
+            using (_turns.Enter())
+                _surface.Detach();
             _surface = null;
             CloseMailbox();
-            _eventLoopThreadId = 0;
             await loopCts.CancelAsync().ConfigureAwait(false);
             await inputPump.ConfigureAwait(false);
             _terminal.ShowCursor();
@@ -267,9 +263,8 @@ public sealed class TuiApplication : IDisposable, ITuiDispatcher
     private void RaiseStarted()
     {
         if (Started is not { } started) return;
-        _dispatcherDepth.Value++;
-        try { started(); }
-        finally { _dispatcherDepth.Value--; }
+        using (_turns.Enter())
+            started();
     }
 
     public void RequestRender()
@@ -306,8 +301,7 @@ public sealed class TuiApplication : IDisposable, ITuiDispatcher
         _framesDeferredByPacing, _framesDeferredByBackpressure);
 
     /// <inheritdoc />
-    public bool CheckAccess() => _dispatcherDepth.Value > 0 ||
-        (_eventLoopThreadId != 0 && _eventLoopThreadId == Environment.CurrentManagedThreadId);
+    public bool CheckAccess() => _turns.IsInside;
 
     /// <inheritdoc />
     /// <remarks>
@@ -393,7 +387,7 @@ public sealed class TuiApplication : IDisposable, ITuiDispatcher
             try { await callback().ConfigureAwait(false); completion.TrySetResult(); }
             catch (Exception exception) { completion.TrySetException(exception); }
         };
-        EnqueueCallback(new TuiLoopEvent(TuiLoopEventKind.Callback, Callback: invocation));
+        EnqueueCallback(new TuiLoopEvent(TuiLoopEventKind.Callback, Callback: invocation, IsAsync: true));
         return new ValueTask(cancellationToken.CanBeCanceled
             ? completion.Task.WaitAsync(cancellationToken)
             : completion.Task);
@@ -497,16 +491,17 @@ public sealed class TuiApplication : IDisposable, ITuiDispatcher
                         return false;
                     }
 
-                    var handled = HandleInput(in input, requestRender: false);
+                    bool handled;
+                    using (_turns.Enter())
+                        handled = HandleInput(in input, requestRender: false);
                     dirty |= handled;
                     if (handled) OweVisualState();
                     _urgentRender |= handled;
                 }
                 else if (evt.Kind == TuiLoopEventKind.Callback)
                 {
-                    _dispatcherDepth.Value++;
-                    try { await evt.Callback!().ConfigureAwait(false); }
-                    finally { _dispatcherDepth.Value--; }
+                    using (evt.IsAsync ? _turns.EnterAsync() : _turns.Enter())
+                        await evt.Callback!().ConfigureAwait(false);
                     dirty = true;
                     OweVisualState();
                 }

@@ -130,6 +130,41 @@ public sealed class TuiApplicationTests
         Assert.Equal([1, 2, 3], sequence);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Dispatcher_WorkThatGoesOnAfterItsTurnEnded_NoLongerHasAccess(bool managed)
+    {
+        using var terminal = new TestTerminal();
+        using var plain = managed ? null : new TuiApplication(terminal);
+        using var native = managed ? new ManagedTerminalTuiApplication(terminal) : null;
+        ITuiDispatcher app = managed ? native! : plain!;
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        plain?.SetRoot(new Text("hello"));
+        native?.SetRoot(new Text("hello"));
+        var run = managed ? native!.RunAsync(cancellationToken: cts.Token) : plain!.RunAsync(cancellationToken: cts.Token);
+        var turnEnded = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        Task<(bool Before, bool After, bool Invoked)>? work = null;
+
+        app.Post(() => work = StartAsync()); // as a key handler starts a command
+        app.Post(turnEnded.SetResult);
+
+        async Task<(bool, bool, bool)> StartAsync()
+        {
+            var before = app.CheckAccess();
+            await turnEnded.Task;
+            var after = app.CheckAccess();
+            var invoked = false;
+            await app.InvokeAsync(() => invoked = app.CheckAccess());
+            return (before, after, invoked);
+        }
+
+        await turnEnded.Task;
+        Assert.Equal((true, false, true), await work!);
+        await cts.CancelAsync();
+        await run;
+    }
+
     [Fact]
     public async Task Dispatcher_CancellationReleasesInvocationWaitingBehindBlockedCallback()
     {
