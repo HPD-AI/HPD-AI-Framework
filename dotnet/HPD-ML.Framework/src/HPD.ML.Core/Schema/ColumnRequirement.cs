@@ -38,6 +38,9 @@ public sealed record ColumnRequirement(string Name, ColumnKind Kind = ColumnKind
     /// </summary>
     public bool UsesUp { get; init; } = true;
 
+    /// <summary>The values that the step knows, where the column is one of a set.</summary>
+    public IReadOnlyList<string>? Values { get; init; }
+
     /// <summary>What is wrong with the schema, or null if it meets this requirement.</summary>
     internal string? FindProblem(ISchema schema)
     {

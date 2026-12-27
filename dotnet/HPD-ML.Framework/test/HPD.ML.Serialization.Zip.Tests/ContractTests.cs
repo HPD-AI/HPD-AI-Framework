@@ -75,6 +75,18 @@ public class ContractTests
     }
 
     [Fact]
+    public void ALabelThatAStepCannotDoWithout_IsAnInput()
+    {
+        var model = (new ColumnCopyTransform("Price", "Kept")
+            | ITransform.Concatenate("Features", "Size", "Rooms")
+            | ILearner.OrdinaryLeastSquares("Price")).Fit(Houses());
+
+        // Predicting without it fails, so the contract does not leave it out.
+        Assert.Contains("Price", Names(Predicting(model).Inputs));
+        Assert.Throws<InvalidOperationException>(() => model.PredictOne(("Size", 80f), ("Rooms", 3f)));
+    }
+
+    [Fact]
     public void TheInputsAreEnough_ToGetTheOutputs()
     {
         var model = (ILearner.MinMaxNormalize("Size")

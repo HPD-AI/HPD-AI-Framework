@@ -30,7 +30,7 @@ public sealed class ValueToKeyTransform : ITransform, IRequiresColumns
     public TransformProperties Properties => new() { PreservesRowCount = true };
 
     IEnumerable<ColumnRequirement> IRequiresColumns.RequiredColumns
-        => [new(_columnName)];
+        => [new(_columnName) { Values = [.. _mapping.OrderBy(k => k.Value).Select(k => k.Key)] }];
 
     public ISchema GetOutputSchema(ISchema inputSchema)
     {

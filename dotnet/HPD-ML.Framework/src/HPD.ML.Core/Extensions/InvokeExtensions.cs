@@ -25,8 +25,12 @@ public static class InvokeExtensions
 
             var problems = new List<string>();
             foreach (var input in asked.Inputs.Columns)
-                if (rows.Schema.FindByName(input.Name) is null)
+            {
+                if (rows.Schema.FindByName(input.Name) is not { } column)
                     problems.Add($"column '{input.Name}' is missing");
+                else if (!Fits(column.Type, input.Type, asked.Details.FirstOrDefault(d => d.Column == input.Name)?.Kind))
+                    problems.Add($"column '{input.Name}' holds {Said(column.Type)}, but {Said(input.Type)} is needed");
+            }
             var values = Settings(asked, settings, problems);
             if (problems.Count > 0)
                 throw new ArgumentException($"'{operation}' cannot be asked: {string.Join("; ", problems)}.");
@@ -49,6 +53,35 @@ public static class InvokeExtensions
             throw new InvalidOperationException($"No step of the model answers '{operation}'.");
         }
     }
+
+    /// <summary>Whether a value of one type can be given where the model was trained on another.</summary>
+    private static bool Fits(IFieldType given, IFieldType trained, ValueKind? kind)
+    {
+        var type = Element(given);
+        if (type == typeof(object))
+            return true;
+        if (kind == ValueKind.File)
+            return type == typeof(string) || type == typeof(byte[]);
+        return Group(given) == Group(trained);
+
+        static string Group(IFieldType field)
+        {
+            var clr = Element(field);
+            if (clr.IsArray || field.IsVector)
+                return "several " + Scalar(clr.IsArray ? clr.GetElementType()! : clr);
+            return Scalar(clr);
+        }
+
+        static string Scalar(Type clr)
+            => clr == typeof(string) ? "text"
+                : clr == typeof(DateTime) || clr == typeof(DateTimeOffset) ? "time"
+                : "numbers";
+    }
+
+    private static Type Element(IFieldType field) => Nullable.GetUnderlyingType(field.ClrType) ?? field.ClrType;
+
+    private static string Said(IFieldType field)
+        => field.IsVector && !field.ClrType.IsArray ? $"{field.ClrType.Name}[]" : Element(field).Name;
 
     private static Dictionary<string, object> Settings(
         ModelOperation operation, Dictionary<string, object>? given, List<string> problems)

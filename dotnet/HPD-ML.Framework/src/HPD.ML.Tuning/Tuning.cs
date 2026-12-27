@@ -108,7 +108,7 @@ public static class Tuning
         if (best is null)
             throw NothingFinished(tries, options);
 
-        var model = best.Learner!.Fit(new LearnerInput(rows, Environment: environment), ct);
+        var model = best.Learner!.Fit(new LearnerInput(rows, Environment: environment), ct).WithReference(rows, ct);
         return new TuningResult(model, best.Learner, best.Result, [.. tries.OrderBy(t => t.Loss).Select(t => t.Result)]);
     }
 

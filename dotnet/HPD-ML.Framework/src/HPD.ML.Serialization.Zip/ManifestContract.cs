@@ -29,17 +29,47 @@ internal static class ManifestContract
                 Inputs = [.. o.Inputs.Columns.Select(Column)],
                 Outputs = [.. o.Outputs.Columns.Select(Column)],
                 Settings = [.. o.Settings.Select(Setting)],
-                Stateful = o.Stateful
+                Stateful = o.Stateful,
+                Details = [.. o.Details.Select(d => new ManifestDetail
+                {
+                    Column = d.Column,
+                    Kind = d.Kind.ToString(),
+                    Values = d.Values?.ToList()
+                })]
             })];
 
-    public static ModelContract Read(List<ManifestOperation>? operations)
+    public static List<ManifestSummary>? WriteReference(ModelContract? contract)
+        => contract?.Reference?.Select(s => new ManifestSummary
+        {
+            Column = s.Column,
+            Output = s.Output,
+            Rows = s.Rows,
+            Missing = s.Missing,
+            Of = s.Of.ToString(),
+            Edges = [.. s.Edges],
+            Values = [.. s.Values],
+            Shares = [.. s.Shares]
+        }).ToList();
+
+    public static ModelContract Read(List<ManifestOperation>? operations, List<ManifestSummary>? reference)
     {
         if (operations is not { Count: > 0 })
             throw Damaged("it does not say what the model takes");
-        return new([.. operations.Select(o => new ModelOperation(
-            o.Name ?? throw Damaged("an operation has no name"), Schema(o.Inputs), Schema(o.Outputs),
-            [.. (o.Settings ?? []).Select(Setting)], o.Stateful))]);
+        return new(
+            [.. operations.Select(o => new ModelOperation(
+                o.Name ?? throw Damaged("an operation has no name"), Schema(o.Inputs), Schema(o.Outputs),
+                [.. (o.Settings ?? []).Select(Setting)], o.Stateful)
+            {
+                Details = [.. (o.Details ?? []).Select(d => new InputDetail(
+                    d.Column ?? throw Damaged("a detail names no column"), Named<ValueKind>(d.Kind), d.Values))]
+            })],
+            reference?.Select(s => new ColumnSummary(
+                s.Column ?? throw Damaged("a summary names no column"), s.Output, s.Rows, s.Missing, Named<SummaryOf>(s.Of),
+                s.Edges ?? [], s.Values ?? [], s.Shares ?? [])).ToList());
     }
+
+    private static T Named<T>(string? name) where T : struct, Enum
+        => Enum.TryParse(name, out T value) && Enum.IsDefined(value) ? value : throw Damaged($"'{name}' is not a kind");
 
     private static ManifestSetting Setting(OperationSetting setting) => new()
     {

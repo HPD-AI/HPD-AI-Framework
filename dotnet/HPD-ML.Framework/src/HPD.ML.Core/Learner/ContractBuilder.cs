@@ -15,8 +15,12 @@ internal static class ContractBuilder
         var made = new HashSet<string>();
         var schema = trainedOn;
         var walked = new List<(string[] Reads, string[] Makes)>();
+        var known = new Dictionary<string, IReadOnlyList<string>>();
+        var files = new HashSet<string>();
         var others = new Dictionary<string, ModelOperation>();
         bool stateful = false;
+        // A step before a learner may need the label too, such as one that copies it. Then it has to be given.
+        trainingOnly = trainingOnly?.Where(name => WorksWithout(transform, trainedOn, name)).ToHashSet();
 
         foreach (var step in Steps(transform))
         {
@@ -37,6 +41,15 @@ internal static class ContractBuilder
                 foreach (var operation in provider.Operations(schema))
                     others[operation.Name] = operation with { Inputs = Traced(operation.Inputs, walked, trainedOn, trainingOnly) };
             walked.Add(([.. consumer.RequiredColumns.Select(c => c.Name)], produced));
+
+            // What the first steps that read a column as it was given say of it.
+            foreach (var need in consumer.RequiredColumns.Where(n => !made.Contains(n.Name)))
+            {
+                if (need.Values is not null)
+                    known.TryAdd(need.Name, need.Values);
+                if (need.Kind == ColumnKind.File)
+                    files.Add(need.Name);
+            }
 
             foreach (var need in consumer.RequiredColumns)
             {
@@ -63,15 +76,51 @@ internal static class ContractBuilder
             schema = after;
         }
 
-        return new ModelContract(
+        ModelOperation[] operations =
         [
-            new ModelOperation(
+            new(
                 ModelContract.Predict,
                 new Schema(inputs),
                 new Schema([.. outputs.Select(name => schema.FindByName(name)!)]),
                 [], stateful),
             .. others.Values
-        ]);
+        ];
+        return new ModelContract([.. operations.Select(o => o with
+        {
+            Details = [.. o.Inputs.Columns.Select(c => Detail(c, known, files))]
+        })]);
+    }
+
+    private static bool WorksWithout(ITransform transform, ISchema trainedOn, string column)
+    {
+        try
+        {
+            transform.GetOutputSchema(
+                new Schema([.. trainedOn.Columns.Where(c => c.Name != column)], trainedOn.Level));
+            return true;
+        }
+        catch (InvalidOperationException)
+        {
+            return false;
+        }
+    }
+
+    private static InputDetail Detail(
+        IColumn column, Dictionary<string, IReadOnlyList<string>> known, HashSet<string> files)
+    {
+        if (files.Contains(column.Name))
+            return new(column.Name, ValueKind.File);
+        if (known.TryGetValue(column.Name, out var values))
+            return new(column.Name, ValueKind.Category, values);
+
+        var type = Nullable.GetUnderlyingType(column.Type.ClrType) ?? column.Type.ClrType;
+        var kind = column.Type.IsVector || type.IsArray ? ValueKind.Numbers
+            : type == typeof(bool) ? ValueKind.YesNo
+            : type == typeof(string) ? ValueKind.Text
+            : type == typeof(DateTime) || type == typeof(DateTimeOffset) ? ValueKind.Time
+            : type == typeof(float) || type == typeof(double) || type == typeof(decimal) ? ValueKind.Number
+            : ValueKind.WholeNumber;
+        return new(column.Name, kind);
     }
 
     /// <summary>What must be given, so that the steps before can make the columns that an operation reads.</summary>

@@ -23,6 +23,9 @@ internal sealed class Manifest
     /// <summary>What the model takes and gives. Every archive that loads as a model has it.</summary>
     public List<ManifestOperation>? Operations { get; init; }
 
+    /// <summary>What the training data looked like, if the model keeps it.</summary>
+    public List<ManifestSummary>? Reference { get; init; }
+
     public static string EntryName(int index) => $"components/{index}.bin";
 }
 
@@ -34,6 +37,26 @@ internal sealed class ManifestOperation
     public List<ManifestColumn>? Outputs { get; init; }
     public List<ManifestSetting>? Settings { get; init; }
     public bool Stateful { get; init; }
+    public List<ManifestDetail>? Details { get; init; }
+}
+
+internal sealed class ManifestDetail
+{
+    public string? Column { get; init; }
+    public string? Kind { get; init; }
+    public List<string>? Values { get; init; }
+}
+
+internal sealed class ManifestSummary
+{
+    public string? Column { get; init; }
+    public bool Output { get; init; }
+    public long Rows { get; init; }
+    public double Missing { get; init; }
+    public string? Of { get; init; }
+    public List<double>? Edges { get; init; }
+    public List<string>? Values { get; init; }
+    public List<double>? Shares { get; init; }
 }
 
 internal sealed class ManifestSetting
