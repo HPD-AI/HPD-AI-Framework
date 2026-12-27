@@ -430,6 +430,7 @@ Besides `+ - * /`, `>` and `<`, these are functions of `Tensor`, the same on eve
 | Comparing and choosing | `Equal` `NotEqual` `GreaterOrEqual` `LessOrEqual` `And` `Or` `Not` `Minimum` `Maximum` `Where` |
 | Networks | `Relu` `Gelu` `Silu` `Softplus` `Softmax` `LogSoftmax` `OneHot` `Conv` `MaxPool` `AveragePool` `MatMul` `Take` |
 | Over axes | `Sum` `Mean` `Max` `Min` `Variance` `Norm` `LogSumExp` |
+| Choosing by size | `ArgMax` `ArgMin` `TopK` `Sort` `ArgSort` |
 | Shapes | `Reshape` `Flatten` `Permute` `Transpose` `Slice` `Split` `Concat` `Stack` `Repeat` `Tile` `Reverse` `Roll` `Pad` |
 
 Layers: `Dense` `TernaryDense` `Conv2D` `Embedding` `LayerNorm` `RmsNorm` `GroupNorm` `BatchNorm` `Dropout` `RandomFlip`.

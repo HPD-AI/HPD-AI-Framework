@@ -160,6 +160,65 @@ public sealed partial class Tensor
         return Permute(Reshape(back, turned.Sizes), home);
     }
 
+    // Choosing by size. Equal numbers keep their order, and NaN comes after all numbers, going up or down.
+
+    /// <summary>The positions that would put one axis in order, from smallest to largest, or the other way.</summary>
+    public static Tensor ArgSort(Tensor x, int axis = -1, bool descending = false)
+    {
+        axis = Axis(x, axis);
+        var (turned, home) = Last(x, axis);
+        var by = descending ? -turned : turned;
+        return Permute(new Tensor(Op.Order, by.Sizes, [by]), home);
+    }
+
+    /// <summary>One axis in order, from smallest to largest, or the other way.</summary>
+    public static Tensor Sort(Tensor x, int axis = -1, bool descending = false)
+        => TopK(x, x.Sizes[Axis(x, axis)], axis, smallest: !descending).Values;
+
+    /// <summary>The largest numbers along one axis, largest first, and their positions. The gradient goes to the values.</summary>
+    public static (Tensor Values, Tensor Positions) TopK(Tensor x, int count, int axis = -1, bool smallest = false)
+    {
+        axis = Axis(x, axis);
+        int length = x.Sizes[axis];
+        if (count < 1 || count > length)
+            throw new ArgumentOutOfRangeException(nameof(count), count, $"Axis {axis} of {x} has {length} numbers.");
+
+        var (turned, home) = Last(x, axis);
+        var by = smallest ? turned : -turned;
+        var positions = Slice(new Tensor(Op.Order, by.Sizes, [by]), by.Sizes.Length - 1, 0, count);
+
+        // The numbers of all lines in one list, and in it the place of each chosen one.
+        int lines = x.Length / length;
+        if (x.Length > 1 << 24)
+            throw new ArgumentException($"{x} has too many numbers to choose from: at most {1 << 24}.");
+        var starts = Constant([.. Enumerable.Range(0, lines).Select(i => (float)(i * length))], lines, 1);
+        var places = Reshape(Reshape(positions, lines, count) + starts, lines * count);
+        var values = Reshape(Take(Reshape(turned, x.Length, 1), places), positions.Sizes);
+        return (Permute(values, home), Permute(positions, home));
+    }
+
+    /// <summary>The position of the first largest number along one axis. The axis stays, with size 1.</summary>
+    public static Tensor ArgMax(Tensor x, int axis = -1)
+    {
+        axis = Axis(x, axis);
+        int length = x.Sizes[axis];
+        int[] shape = [.. x.Sizes.Select((_, d) => d == axis ? length : 1)];
+        // Where the number is the largest, its position, and elsewhere one past the end. The smallest of those is the first.
+        var hit = Where(Equal(x, x), Equal(x, Max(x, axis)), 1f);
+        return Min(Where(hit, Reshape(Range(length), shape), length), axis);
+    }
+
+    /// <summary>The position of the first smallest number along one axis. The axis stays, with size 1.</summary>
+    public static Tensor ArgMin(Tensor x, int axis = -1) => ArgMax(-x, axis);
+
+    // x with this axis last, and how to turn it back.
+    private static (Tensor Turned, int[] Home) Last(Tensor x, int axis)
+    {
+        int[] front = [.. Enumerable.Range(0, x.Sizes.Length).Where(d => d != axis), axis];
+        int[] home = [.. Enumerable.Range(0, front.Length).OrderBy(d => front[d])];
+        return (Permute(x, front), home);
+    }
+
     /// <summary>Moves one axis on by this many places. What falls off one end comes back at the other.</summary>
     public static Tensor Roll(Tensor x, int axis, int shift)
     {

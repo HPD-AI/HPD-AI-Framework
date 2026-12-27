@@ -54,7 +54,7 @@ internal sealed class Built
             var wanted = Inputs.Where((_, i) => Use.Leaves[i].Slope).ToArray();
             var gradients = Gradients.Core(loss, [.. wanted]);
             var lost = wanted.Where(x => !gradients.ContainsKey(x)).ToArray();
-            Assert.True(lost.Length == 0 || Output.Op is Op.IsPositive or Op.Round or Op.ByteMatMul or Op.IsEqual, $"{Name}: there is no gradient for {lost.FirstOrDefault()}.");
+            Assert.True(lost.Length == 0 || Output.Op is Op.IsPositive or Op.Round or Op.ByteMatMul or Op.IsEqual or Op.Order, $"{Name}: there is no gradient for {lost.FirstOrDefault()}.");
             return new(Inputs, [Output, .. wanted.Where(gradients.ContainsKey).Select(x => gradients[x])]);
         }
     }
@@ -198,6 +198,13 @@ internal static class Cases
         [
             .. EachWidth("Power", (r, w) => Of(x => Pow(x[0], x[1]), Rows(r, w) with { Kind = Kind.Positive }, Rows(r, w))),
             Alone("Power of a shared row", Few, r => Of(x => Pow(x[0], x[1]), Rows(r, 9) with { Kind = Kind.Positive }, Shared(9)))
+        ],
+        [Op.Order] =
+        [
+            .. EachWidth("Order", (r, w) => Of(x => new(Op.Order, x[0].Sizes, [x[0]]), Rows(r, w) with { Slope = false })),
+            // Rounded, so that some are equal and must keep their order.
+            .. EachWidth("Order of equal numbers", (r, w) => Of(
+                x => new(Op.Order, x[0].Sizes, [RoundToWhole(x[0])]), Rows(r, w) with { Slope = false }))
         ],
         // Rounded, so that some are equal.
         [Op.IsEqual] =

@@ -37,5 +37,11 @@ internal enum Op
     Power,
 
     /// <summary>1 where a number equals its partner and 0 elsewhere. NaN equals nothing. It has no gradient.</summary>
-    IsEqual
+    IsEqual,
+
+    /// <summary>
+    /// For every line of the last axis, the positions of its numbers from smallest to largest. Equal numbers stay in their
+    /// order, and NaN comes after all. It has no gradient.
+    /// </summary>
+    Order
 }

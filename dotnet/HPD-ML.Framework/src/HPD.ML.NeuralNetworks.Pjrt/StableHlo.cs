@@ -452,6 +452,8 @@ internal sealed class StableHlo
             }
             case Op.FirstAt:
                 return FirstAt(In(0), Of(0), sizes);
+            case Op.Order:
+                return Order(In(0), sizes);
             case Op.ByteMatMul:
                 return ByteMatMul(t, scope);
             case Op.While:
@@ -459,6 +461,27 @@ internal sealed class StableHlo
             default:
                 throw new NotSupportedException($"The PJRT engine does not know {t.Op}.");
         }
+    }
+
+    /// <summary>The numbers of each line are sorted, and their places with them. NaN is after all.</summary>
+    private string Order(string x, int[] sizes)
+    {
+        int length = sizes[^1];
+        int[] lines = [Tensor.Count(sizes) / length, length];
+        string keys = Reshape(x, sizes, lines), whole = Type(lines), places = Type(lines, "i32");
+        string at = Let($"stablehlo.iota dim = 1 : {places}");
+        string sorted = $"%{_last++}";
+        _code.Append(
+            $"{sorted}:2 = \"stablehlo.sort\"({keys}, {at}) ({{\n" +
+            "^bb0(%a: tensor<f32>, %b: tensor<f32>, %i: tensor<i32>, %j: tensor<i32>):\n" +
+            "%below = stablehlo.compare LT, %a, %b : (tensor<f32>, tensor<f32>) -> tensor<i1>\n" +
+            "%number = stablehlo.compare EQ, %a, %a : (tensor<f32>, tensor<f32>) -> tensor<i1>\n" +
+            "%none = stablehlo.compare NE, %b, %b : (tensor<f32>, tensor<f32>) -> tensor<i1>\n" +
+            "%before = stablehlo.and %number, %none : tensor<i1>\n" +
+            "%first = stablehlo.or %below, %before : tensor<i1>\n" +
+            "stablehlo.return %first : tensor<i1>\n" +
+            $"}}) {{dimension = 1 : i64, is_stable = true}} : ({whole}, {places}) -> ({whole}, {places})\n");
+        return Reshape(Convert($"{sorted}#1", lines, "i32", "f32"), lines, sizes);
     }
 
     private string Constant(float[] numbers, int[] sizes)

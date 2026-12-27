@@ -57,3 +57,4 @@ The first of them that accepts an operation is taken.
 | Sin | yes | yes |
 | Power | yes | yes |
 | IsEqual | yes | none |
+| Order | yes | none |

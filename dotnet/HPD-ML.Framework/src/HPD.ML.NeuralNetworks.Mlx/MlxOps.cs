@@ -285,6 +285,11 @@ internal sealed unsafe class MlxOps(MlxLibrary library) : IDisposable
                 return Two(&mlx_power, a, inputs[1]);
             case Op.IsEqual:
                 return Where(Two(&mlx_equal, a, inputs[1]), Number(1), Number(0));
+            case Op.Order:
+            {
+                var r = mlx_array_new();
+                return As(Made(r, mlx_argsort_axis(&r, a, sizes.Length - 1, _s)), mlx_dtype_.MLX_FLOAT32);
+            }
             case Op.Round:
                 return Rounded(a);
             case Op.Relu:

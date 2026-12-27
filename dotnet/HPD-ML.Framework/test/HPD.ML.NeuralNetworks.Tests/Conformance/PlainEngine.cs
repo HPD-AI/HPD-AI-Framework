@@ -113,6 +113,12 @@ internal sealed class PlainEngine : IEngine
             case Op.Sin: return Each(i => MathF.Sin(x[0][i]));
             case Op.Power: return Each(i => MathF.Pow(x[0][i], x[1][i]));
             case Op.IsEqual: return Each(i => x[0][i] == x[1][i] ? 1 : 0);
+            case Op.Order:
+            {
+                int length = sizes[^1];
+                return [.. x[0].Chunk(length).SelectMany(line => Enumerable.Range(0, length)
+                    .OrderBy(i => float.IsNaN(line[i])).ThenBy(i => line[i]).Select(i => (float)i))];
+            }
             case Op.Relu: return Each(i => x[0][i] < 0 ? 0 : x[0][i]);
             case Op.IsPositive: return Each(i => x[0][i] > 0 ? 1 : 0);
             case Op.Round: return Each(i => MathF.Round(x[0][i], MidpointRounding.ToEven));

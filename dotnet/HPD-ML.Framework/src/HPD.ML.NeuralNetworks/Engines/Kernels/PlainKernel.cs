@@ -50,7 +50,7 @@ internal sealed class PlainPlan : IKernelPlan
     public PlainPlan(Tensor tensor, int mostTiles)
     {
         _tensor = tensor;
-        if (tensor.Inputs.Length == 0 || PlainMatrices.Does(tensor.Op) || tensor.Op is Op.MaxPool or Op.MaxPoolBack or Op.Put or Op.FirstAt)
+        if (tensor.Inputs.Length == 0 || PlainMatrices.Does(tensor.Op) || tensor.Op is Op.MaxPool or Op.MaxPoolBack or Op.Put or Op.FirstAt or Op.Order)
             return;
         int[] sizes = tensor.Sizes, from = tensor.Inputs[0].Sizes, args = tensor.Args;
         switch (tensor.Op)
@@ -86,8 +86,13 @@ internal sealed class PlainPlan : IKernelPlan
         _parts = (int)Math.Clamp(Math.Max(tensor.Length, tensor.Inputs[0].Length) * Effort / LeastWork, 1, most);
     }
 
-    // FirstAt sorts in its scratch: a place of 8 bytes for every number.
-    public KernelSizes Sizes => new(0, _tensor.Op == Op.FirstAt ? (long)_tensor.Length * sizeof(long) : 0, _parts);
+    // FirstAt and Order sort in their scratch: a place of 8 bytes for every number, or for every number of a line.
+    public KernelSizes Sizes => new(0, _tensor.Op switch
+    {
+        Op.FirstAt => (long)_tensor.Length * sizeof(long),
+        Op.Order => (long)_tensor.Sizes[^1] * sizeof(long),
+        _ => 0
+    }, _parts);
 
     public bool Adds => PlainMatrices.Does(_tensor.Op) && _tensor.Op != Op.ConvWeight;
 
@@ -120,6 +125,8 @@ internal sealed class PlainPlan : IKernelPlan
             Put(a, call.B.Floats, call.C.Floats[0], result);
         else if (_tensor.Op == Op.FirstAt)
             FirstAt(a, MemoryMarshal.Cast<float, long>(call.Scratch.AsSpan())[..a.Count], result);
+        else if (_tensor.Op == Op.Order)
+            Order(a, MemoryMarshal.Cast<float, long>(call.Scratch.AsSpan())[.._tensor.Sizes[^1]], result);
         else if (_axes.Length > 0)
             Walk(a, result, part);
         else if (_parts == 1)
@@ -150,6 +157,25 @@ internal sealed class PlainPlan : IKernelPlan
             if (one >> 32 != number)
                 (number, first) = (one >> 32, at);
             result[at] = first;
+        }
+    }
+
+    /// <summary>Sorted by number and then by place: a whole number for each, which orders as the floats do.</summary>
+    private static void Order(ReadOnlySpan<float> numbers, Span<long> sorted, Span<float> result)
+    {
+        for (int line = 0; line < numbers.Length; line += sorted.Length)
+        {
+            for (int i = 0; i < sorted.Length; i++)
+            {
+                float number = numbers[line + i];
+                // -0 is as large as 0, and NaN is above everything.
+                int bits = BitConverter.SingleToInt32Bits(number == 0 ? 0f : number);
+                int key = float.IsNaN(number) ? int.MaxValue : bits >= 0 ? bits : bits ^ int.MaxValue;
+                sorted[i] = ((long)key << 32) + i;
+            }
+            sorted.Sort();
+            for (int i = 0; i < sorted.Length; i++)
+                result[line + i] = (int)(sorted[i] & uint.MaxValue);
         }
     }
 

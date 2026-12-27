@@ -98,6 +98,22 @@ public class FunctionTests
     }
 
     [Fact]
+    public void SortAndChoose()
+    {
+        float[] x = [3, float.NaN, -1, 3, 0, 5, 5, -2, 1, 1];
+        Assert.Equal([2, 4, 0, 3, 1, 2, 3, 4, 0, 1], Run(t => ArgSort(t), x, 2, 5));
+        Assert.Equal([-1, 0, 3, 3, float.NaN, -2, 1, 1, 5, 5], Run(t => Sort(t), x, 2, 5));
+        Assert.Equal([5, 5], Run(t => TopK(t, 2).Values, x[5..], 1, 5));
+        Assert.Equal([0, 1], Run(t => TopK(t, 2).Positions, x[5..], 1, 5));
+        Assert.Equal([1, 0], Run(t => ArgMax(t, 1), x, 2, 5));
+        Assert.Equal([2, 3], Run(t => ArgMin(t, 1), [3, 1, 0, 9, 9, 8, 4, 4, 1, 1], 2, 5));
+        // Down the columns.
+        Assert.Equal([1, 3, 2, 4], Run(t => Sort(t, axis: 0), [2, 4, 1, 3], 2, 2));
+        // The gradient goes back to where each chosen number was.
+        Assert.Equal([0, 0, 2, 1, 0], Run(t => Gradients.Of(Sum(TopK(t, 2).Values * Constant([1, 2], 2)), t), [1, 0, 7, 9, 2], 1, 5));
+    }
+
+    [Fact]
     public void Gradients_GoThrough()
     {
         float[] x = [-1.5f, 0.3f, 0.7f, 2, -0.2f, 1.1f];
