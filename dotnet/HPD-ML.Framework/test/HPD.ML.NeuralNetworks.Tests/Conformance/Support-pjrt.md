@@ -44,3 +44,4 @@ Written by `RecordedTests` from what the engine did with every case in `Cases.cs
 | Power | yes | yes |
 | IsEqual | yes | none |
 | Order | yes | none |
+| Attend | yes | yes |

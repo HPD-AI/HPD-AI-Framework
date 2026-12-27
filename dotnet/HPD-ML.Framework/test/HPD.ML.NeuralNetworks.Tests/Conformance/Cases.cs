@@ -206,6 +206,14 @@ internal static class Cases
             .. EachWidth("Order of equal numbers", (r, w) => Of(
                 x => new(Op.Order, x[0].Sizes, [RoundToWhole(x[0])]), Rows(r, w) with { Slope = false }))
         ],
+        [Op.Attend] =
+        [
+            .. new (int Queries, int Keys, int Width, int Size, bool Causal)[]
+                { (1, 1, 1, 1, false), (3, 5, 4, 2, false), (5, 5, 8, 8, true), (7, 3, 9, 1, true), (19, 33, 17, 6, false), (40, 40, 64, 64, true) }
+                .Select(s => Alone($"Attend {s.Queries} to {s.Keys} of {s.Width}{(s.Causal ? ", causal" : "")}", [1, 4], r => Of(
+                    x => new(Op.Attend, [r, s.Queries, s.Size], [x[0], x[1], x[2]], [s.Causal ? 1 : 0, 0]),
+                    Rows(r, s.Queries, s.Width), Rows(r, s.Keys, s.Width), Rows(r, s.Keys, s.Size))))
+        ],
         // Rounded, so that some are equal.
         [Op.IsEqual] =
         [

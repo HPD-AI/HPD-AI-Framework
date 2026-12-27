@@ -20,7 +20,8 @@ using System.Globalization;
 /// For the random numbers, and for weights that have no numbers yet. It is 0 unless you give another, so two equal networks
 /// start with equal weights. To train several and combine them, give each its own seed.
 /// </param>
-public sealed class Step(Func<Tensor[], Tensor[]> body, bool training = true, int seed = 0)
+/// <param name="precision">In how many bits an engine may compute matrix products.</param>
+public sealed class Step(Func<Tensor[], Tensor[]> body, bool training = true, int seed = 0, Precision precision = Precision.Float32)
 {
     // Two threads may be the first to use a network, and only one may decide the shapes and the first weights.
     private static readonly Lock OneRecording = new();
@@ -195,7 +196,7 @@ public sealed class Step(Func<Tensor[], Tensor[]> body, bool training = true, in
 
     private Recorded Record(Values[] inputs)
     {
-        using var recording = new Recording(training);
+        using var recording = new Recording(training) { Half = precision == Precision.Float16 };
         Tensor[] x = [.. inputs.Select(v => new Tensor(Op.Input, [.. v.Shape]))];
         List<Tensor> outputs = [.. Body(x), .. recording.Prints.Select(p => p.Value)];
         int shown = outputs.Count;

@@ -22,6 +22,9 @@ internal sealed class Recording : IDisposable
     public static Recording? Current => _current;
 
     public bool Training { get; }
+
+    /// <summary>Whether matrix products may be computed in 16 bits.</summary>
+    public bool Half { get; init; }
     public List<(Tensor Numbers, bool Normal)> Randoms { get; } = [];
     public List<(string Name, Tensor Value)> Prints { get; } = [];
 

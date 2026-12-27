@@ -285,6 +285,8 @@ internal sealed unsafe class MlxOps(MlxLibrary library) : IDisposable
                 return Two(&mlx_power, a, inputs[1]);
             case Op.IsEqual:
                 return Where(Two(&mlx_equal, a, inputs[1]), Number(1), Number(0));
+            case Op.Attend:
+                return Attend(t, inputs, scale);
             case Op.Order:
             {
                 var r = mlx_array_new();
@@ -417,6 +419,35 @@ internal sealed unsafe class MlxOps(MlxLibrary library) : IDisposable
     /// Each number and its place make one number, so no two are the same. Those are sorted, and the first place among the
     /// ones of the same number is looked up.
     /// </summary>
+    /// <summary>
+    /// MLX's own attention, which on a Mac is made for the graphics processor. Its causal mask lines the ends of the two up,
+    /// so when a causal one has other numbers of queries and keys, it is made of its parts.
+    /// </summary>
+    private mlx_array_ Attend(Tensor t, ReadOnlySpan<mlx_array_> inputs, mlx_array_ scale)
+    {
+        bool causal = t.Args[0] == 1;
+        int[] queries = t.Inputs[0].Sizes, keys = t.Inputs[1].Sizes, values = t.Inputs[2].Sizes;
+        if (causal && queries[^2] != keys[^2])
+        {
+            Tensor[] given = [.. t.Inputs.Select(x => new Tensor(Op.Input, x.Sizes))];
+            var whole = Tensor.MatMul(Tensor.Shares(given[0], given[1], causal), given[2]);
+            var made = new Dictionary<Tensor, mlx_array_> { [given[0]] = inputs[0], [given[1]] = inputs[1], [given[2]] = inputs[2] };
+            foreach (var step in new Graph(given, [whole]).Steps)
+                if (!made.ContainsKey(step))
+                    made[step] = Step(step, [.. step.Inputs.Select(x => made[x])], scale);
+            return made[whole];
+        }
+
+        // It takes one axis of batches and one of heads.
+        int batch = t.Length / (queries[^2] * values[^1]);
+        var r = mlx_array_new();
+        fixed (byte* mode = causal ? "causal\0"u8 : "\0"u8)
+            Made(r, mlx_fast_scaled_dot_product_attention(
+                &r, Reshape(inputs[0], batch, 1, queries[^2], queries[^1]), Reshape(inputs[1], batch, 1, keys[^2], keys[^1]),
+                Reshape(inputs[2], batch, 1, values[^2], values[^1]), 1 / MathF.Sqrt(queries[^1]), (sbyte*)mode, default, default, false, _s));
+        return Reshape(r, t.Sizes);
+    }
+
     private mlx_array_ FirstAt(mlx_array_ x, int count, int[] sizes)
     {
         var keys = As(Reshape(x, [count]), mlx_dtype_.MLX_INT32);

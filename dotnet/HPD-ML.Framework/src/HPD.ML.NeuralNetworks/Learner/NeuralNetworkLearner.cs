@@ -167,6 +167,7 @@ internal sealed class NeuralNetworkLearner : ILearner, IRequiresColumns
         {
             run.Add(("BatchSize", $"{_options.BatchSize}"));
             run.Add(("BatchParts", $"{_options.BatchParts}"));
+            run.Add(("Precision", $"{_options.Precision}"));
             run.Add(("ClipTotal", _options.ClipTotal is { } limit ? FormattableString.Invariant($"{limit:R}") : "none"));
             run.Add(("Rate", $"{_options.Rate}"));
             // With the number of steps, if the rate falls over them: then more epochs are another run.
@@ -234,7 +235,7 @@ internal sealed class NeuralNetworkLearner : ILearner, IRequiresColumns
                         "not call. Call it, or leave them out.");
                 return [loss];
             },
-            seed: seed);
+            seed: seed, precision: _options.Precision);
         Values addUp = 0f, use = 1f;
         var check = new Step(
             x => [trainer.LossOf(network, network.Forward(signature.Columns(x)), trainer.TargetOf(x[^1]))], training: false, seed: seed);

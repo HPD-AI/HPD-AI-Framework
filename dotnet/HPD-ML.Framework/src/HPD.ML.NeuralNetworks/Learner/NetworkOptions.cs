@@ -31,6 +31,13 @@ public sealed record NetworkOptions
     public int BatchParts { get; init; } = 1;
 
     /// <summary>
+    /// In how many bits an engine may compute matrix products while training. With <see cref="NeuralNetworks.Precision.Float16"/>,
+    /// an engine that has hardware for it, such as one for NVIDIA cards, computes them in 16 bits, which is faster for large
+    /// layers and less exact. Weights and sums stay in 32 bits. The processor engine computes in 32 bits either way.
+    /// </summary>
+    public Precision Precision { get; init; } = Precision.Float32;
+
+    /// <summary>
     /// After how many updates the progress tells the loss, the size of the gradient, the rate and the rows a second.
     /// 0 tells nothing between epochs. It does not change the model.
     /// </summary>

@@ -12,7 +12,7 @@ namespace HPD.ML.NeuralNetworks;
 public sealed partial class Tensor
 {
     // The gap between 1 and the next float.
-    private const float Precision = 1.1920929e-7f;
+    private const float Gap = 1.1920929e-7f;
 
     // Rotations stop long before this, unless something is wrong.
     private const int MostSweeps = 30;
@@ -45,7 +45,7 @@ public sealed partial class Tensor
 
         var lower = Where(GreaterOrEqual(rows, columns), end, 0f);
         var root = Diagonal(lower);
-        var good = And(Min(root * root > Diagonal(symmetric) * (n * Precision), -2), Finite(stack));
+        var good = And(Min(root * root > Diagonal(symmetric) * (n * Gap), -2), Finite(stack));
         // With 1 on the diagonal, and two solves to see how close to singular it then is.
         var unit = NotZero(Sqrt(Abs(Diagonal(symmetric))));
         var probes = Probes(n);
@@ -243,7 +243,7 @@ public sealed partial class Tensor
                 // Both of a pair must see the same number, or they turn by different angles.
                 var off = Sum(Where(pairs, m, 0f), -1);
                 off = (off + Pick(off, 1, partner)) * 0.5f;
-                var needed = Abs(off) > Precision;
+                var needed = Abs(off) > Gap;
                 var (cos, sin) = Rotation(diagonal, Pick(diagonal, 1, partner), off, needed, Reshape(side, 1, size, 1));
 
                 m = cos * m + sin * Pick(m, 1, partner);
@@ -305,9 +305,9 @@ public sealed partial class Tensor
                 var otherSquare = Pick(square, 2, partner);
                 var product = Sum(w * other, 1);
                 // A column as short as rounding has no direction to speak of.
-                const float none = Precision * Precision;
+                const float none = Gap * Gap;
                 var needed = And(
-                    Abs(product) > Sqrt(square) * Sqrt(otherSquare) * (m * Precision), And(square > none, otherSquare > none));
+                    Abs(product) > Sqrt(square) * Sqrt(otherSquare) * (m * Gap), And(square > none, otherSquare > none));
                 var (cos, sin) = Rotation(square, otherSquare, product, needed, Reshape(side, 1, 1, size));
 
                 w = w * cos + other * sin;
@@ -455,7 +455,7 @@ public sealed partial class Tensor
         var upper = Where(LessOrEqual(Down(n), Across(n)), Slice(end[0], 2, 0, n), 0f);
         var x = Substitute(upper, Slice(end[0], 2, n, table.Sizes[2] - n), upper: true);
         var pivots = Diagonal(upper);
-        var rounding = Reshape(Max(Abs(a), 1), batch, n, 1) * (n * Precision);
+        var rounding = Reshape(Max(Abs(a), 1), batch, n, 1) * (n * Gap);
         var good = And(Min(Abs(pivots) > rounding, -2), Finite(a));
         var probed = Slice(x, 2, m, probes.Sizes[2]) * Transpose(columnScale);
         good = And(good, WithinFloat(even, probed));
@@ -476,7 +476,7 @@ public sealed partial class Tensor
     private static Tensor WithinFloat(Tensor even, Tensor x)
     {
         var size = Max(Sum(Abs(even), 2), 1);
-        return size * Max(Abs(x), 1, 2) < 0.25f / Precision;
+        return size * Max(Abs(x), 1, 2) < 0.25f / Gap;
     }
 
     // For pairs side by side (0 and 1, 2 and 3, ...): each one's partner, where each comes from after a round so that

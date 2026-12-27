@@ -113,6 +113,33 @@ internal sealed class PlainEngine : IEngine
             case Op.Sin: return Each(i => MathF.Sin(x[0][i]));
             case Op.Power: return Each(i => MathF.Pow(x[0][i], x[1][i]));
             case Op.IsEqual: return Each(i => x[0][i] == x[1][i] ? 1 : 0);
+            case Op.Attend:
+            {
+                int queries = sizes[^2], size = sizes[^1], keys = t.Inputs[1].Sizes[^2], length = t.Inputs[0].Sizes[^1];
+                var result = new float[t.Length];
+                for (int row = 0; row < t.Length / size; row++)
+                {
+                    int batch = row / queries, i = row % queries, seen = t.Args[0] == 1 ? Math.Min(i + 1, keys) : keys;
+                    var scores = new float[seen];
+                    for (int j = 0; j < seen; j++)
+                    {
+                        float sum = 0;
+                        for (int d = 0; d < length; d++)
+                            sum = MathF.FusedMultiplyAdd(x[0][row * length + d], x[1][(batch * keys + j) * length + d], sum);
+                        scores[j] = sum * (1 / MathF.Sqrt(length));
+                    }
+                    float largest = scores.Aggregate(float.NegativeInfinity, MathF.Max), total = 0;
+                    for (int j = 0; j < seen; j++)
+                        total += scores[j] = MathF.Exp(scores[j] - largest);
+                    for (int j = 0; j < seen; j++)
+                    {
+                        float share = scores[j] / total;
+                        for (int e = 0; e < size; e++)
+                            result[row * size + e] = MathF.FusedMultiplyAdd(share, x[2][(batch * keys + j) * size + e], result[row * size + e]);
+                    }
+                }
+                return result;
+            }
             case Op.Order:
             {
                 int length = sizes[^1];

@@ -52,6 +52,14 @@ internal sealed class PlainPlan : IKernelPlan
         _tensor = tensor;
         if (tensor.Inputs.Length == 0 || PlainMatrices.Does(tensor.Op) || tensor.Op is Op.MaxPool or Op.MaxPoolBack or Op.Put or Op.FirstAt or Op.Order)
             return;
+        if (tensor.Op == Op.Attend)
+        {
+            // Each part does some of the queries.
+            int rows = tensor.Length / tensor.Sizes[^1];
+            long steps = (long)rows * tensor.Inputs[1].Sizes[^2] * (tensor.Inputs[1].Sizes[^1] + tensor.Sizes[^1]);
+            _parts = (int)Math.Clamp(steps / LeastWork, 1, Math.Min(rows, mostTiles));
+            return;
+        }
         int[] sizes = tensor.Sizes, from = tensor.Inputs[0].Sizes, args = tensor.Args;
         switch (tensor.Op)
         {
@@ -91,6 +99,8 @@ internal sealed class PlainPlan : IKernelPlan
     {
         Op.FirstAt => (long)_tensor.Length * sizeof(long),
         Op.Order => (long)_tensor.Sizes[^1] * sizeof(long),
+        // The keys turned over, and the shares of one query for each part.
+        Op.Attend => ((long)_tensor.Inputs[1].Length + (long)_parts * _tensor.Inputs[1].Sizes[^2] * 2) * sizeof(float),
         _ => 0
     }, _parts);
 
@@ -106,6 +116,8 @@ internal sealed class PlainPlan : IKernelPlan
 
     public void Setup(in KernelCall call)
     {
+        if (_tensor.Op == Op.Attend)
+            PlainAttention.Turn(_tensor, call.B.Floats, call.Scratch);
         // What is not written by the parts must be 0, or lower than everything.
         if (_tensor.Op is Op.Sum or Op.Pad or Op.AddAt)
             call.Output.Floats.AsSpan().Clear();
@@ -125,6 +137,8 @@ internal sealed class PlainPlan : IKernelPlan
             Put(a, call.B.Floats, call.C.Floats[0], result);
         else if (_tensor.Op == Op.FirstAt)
             FirstAt(a, MemoryMarshal.Cast<float, long>(call.Scratch.AsSpan())[..a.Count], result);
+        else if (_tensor.Op == Op.Attend)
+            PlainAttention.Compute(_tensor, call.A.Floats, call.C.Floats, call.Scratch, result, part, _parts);
         else if (_tensor.Op == Op.Order)
             Order(a, MemoryMarshal.Cast<float, long>(call.Scratch.AsSpan())[.._tensor.Sizes[^1]], result);
         else if (_axes.Length > 0)

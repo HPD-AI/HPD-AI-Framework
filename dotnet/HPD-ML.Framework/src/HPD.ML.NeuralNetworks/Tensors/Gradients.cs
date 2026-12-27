@@ -281,6 +281,26 @@ public sealed class Gradients
                 add(b, () => Tensor.MatMul(Tensor.Transpose(a), g));
                 break;
 
+            case Op.Attend:
+            {
+                // By the rule for a product and for Softmax, from the shares, which are computed again.
+                var (query, key, value) = (t.Inputs[0], t.Inputs[1], t.Inputs[2]);
+                float scale = 1 / MathF.Sqrt(query.Sizes[^1]);
+                Tensor? shares = null, scores = null;
+                Tensor Shares() => shares ??= Tensor.Shares(query, key, t.Args[0] == 1);
+                Tensor Scores()
+                {
+                    if (scores is not null)
+                        return scores;
+                    var wanted = Tensor.MatMul(g, Tensor.Transpose(value));
+                    return scores = Shares() * (wanted - Tensor.Sum(Shares() * wanted, -1)) * scale;
+                }
+                add(query, () => Tensor.MatMul(Scores(), key));
+                add(key, () => Tensor.MatMul(Tensor.Transpose(Scores()), query));
+                add(value, () => Tensor.MatMul(Tensor.Transpose(Shares()), g));
+                break;
+            }
+
             // All three are plain products, so their gradients are the same three operations again.
             case Op.Conv:
                 add(a, () => new(Op.ConvInput, a.Sizes, [g, b], t.Args));

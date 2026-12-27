@@ -430,11 +430,15 @@ Besides `+ - * /`, `>` and `<`, these are functions of `Tensor`, the same on eve
 | Comparing and choosing | `Equal` `NotEqual` `GreaterOrEqual` `LessOrEqual` `And` `Or` `Not` `Minimum` `Maximum` `Where` |
 | Networks | `Relu` `Gelu` `Silu` `Softplus` `Softmax` `LogSoftmax` `OneHot` `Conv` `MaxPool` `AveragePool` `MatMul` `Take` `Attend` (attention) |
 | Sound and images | `Fourier` `Resize` |
+| Linear algebra | `Cholesky` `SolveTriangular` `Solve` `Inverse` `LogDeterminant` `QR` `SymmetricEigen` `SVD` |
 | Over axes | `Sum` `Mean` `Max` `Min` `Variance` `Norm` `LogSumExp` |
 | Choosing by size | `ArgMax` `ArgMin` `TopK` `Sort` `ArgSort` |
 | Shapes | `Reshape` `Flatten` `Permute` `Transpose` `Slice` `Split` `Concat` `Stack` `Repeat` `Tile` `Reverse` `Roll` `Pad` |
 
 Layers: `Dense` `TernaryDense` `Conv2D` `Embedding` `MultiHeadAttention` `LayerNorm` `RmsNorm` `GroupNorm` `BatchNorm` `Dropout` `RandomFlip`.
+
+In linear algebra, axes before the last two are a batch. A matrix that has no answer that 32 bits can be trusted with, such as a
+singular one, gives NaN.
 
 ## Saving
 

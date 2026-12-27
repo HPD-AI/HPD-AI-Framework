@@ -179,6 +179,18 @@ public sealed partial class Tensor
                 $"Attention takes positions and width in the last two axes. Query {query} and key {key} need the same width, " +
                 $"and key {key} and value {value} the same positions.");
 
+        int queries = query.Sizes[^2], keys = key.Sizes[^2], width = query.Sizes[^1], size = value.Sizes[^1];
+        // Axes before the last two are repeated where needed, as for MatMul.
+        int[] lead = Common(query, key, query.Sizes[..^2], key.Sizes[..^2]);
+        lead = Common(query, value, lead, value.Sizes[..^2]);
+        return new(Op.Attend, [.. lead, queries, size],
+            [Expand(query, [.. lead, queries, width]), Expand(key, [.. lead, keys, width]), Expand(value, [.. lead, keys, size])],
+            [causal ? 1 : 0, Recording.Current?.Half == true ? 1 : 0]);
+    }
+
+    /// <summary>The share that each query gives each key, from the scores, as <see cref="Attend"/> does it.</summary>
+    internal static Tensor Shares(Tensor query, Tensor key, bool causal)
+    {
         var scores = MatMul(query, Transpose(key)) * (1 / MathF.Sqrt(query.Sizes[^1]));
         if (causal)
         {
@@ -188,7 +200,7 @@ public sealed partial class Tensor
             // Far below any score, so that its share is 0.
             scores = Where(allowed, scores, -1e30f);
         }
-        return MatMul(Softmax(scores), value);
+        return Softmax(scores);
     }
 
     /// <summary>

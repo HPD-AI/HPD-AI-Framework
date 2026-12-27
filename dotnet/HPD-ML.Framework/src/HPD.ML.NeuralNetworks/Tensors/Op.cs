@@ -43,5 +43,11 @@ internal enum Op
     /// For every line of the last axis, the positions of its numbers from smallest to largest. Equal numbers stay in their
     /// order, and NaN comes after all. It has no gradient.
     /// </summary>
-    Order
+    Order,
+
+    /// <summary>
+    /// Attention of queries, keys and values: Softmax(q x k^T / Sqrt(width)) x v. Args are whether a query may only look at
+    /// the keys up to its own place, and whether the engine may compute in 16 bits.
+    /// </summary>
+    Attend
 }

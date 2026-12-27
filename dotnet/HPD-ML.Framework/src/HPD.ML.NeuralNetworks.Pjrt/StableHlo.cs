@@ -362,8 +362,11 @@ internal sealed class StableHlo
             {
                 int n = sizes.Length;
                 string batch = n > 2 ? $"batching_dims = [{List(Enumerable.Range(0, n - 2))}]x[{List(Enumerable.Range(0, n - 2))}], " : "";
+                string contracting = $"{batch}contracting_dims = [{n - 1}]x[{n - 2}]";
+                if (t.Args.Length > 0)
+                    return InHalf(In(0), Of(0), In(1), Of(1), sizes, contracting);
                 return Let(
-                    $"stablehlo.dot_general {In(0)}, {In(1)}, {batch}contracting_dims = [{n - 1}]x[{n - 2}] : " +
+                    $"stablehlo.dot_general {In(0)}, {In(1)}, {contracting} : " +
                     $"({Type(Of(0))}, {Type(Of(1))}) -> {Type(sizes)}");
             }
             case Op.Conv:
@@ -454,6 +457,8 @@ internal sealed class StableHlo
                 return FirstAt(In(0), Of(0), sizes);
             case Op.Order:
                 return Order(In(0), sizes);
+            case Op.Attend:
+                return Attend(t, scope);
             case Op.ByteMatMul:
                 return ByteMatMul(t, scope);
             case Op.While:
@@ -461,6 +466,68 @@ internal sealed class StableHlo
             default:
                 throw new NotSupportedException($"The PJRT engine does not know {t.Op}.");
         }
+    }
+
+    /// <summary>
+    /// A matrix product of numbers in 16 bits, added up in 32. 16 bits reach from 2^-24 to 65504 only, so each row of the
+    /// left and each column of the right is first multiplied by a power of two that brings its largest number to between
+    /// 1 and 2, and the result is multiplied back. Without that, small gradients would be lost.
+    /// </summary>
+    private string InHalf(string a, int[] left, string b, int[] right, int[] sizes, string contracting)
+    {
+        var (rows, rowPower) = Scaled(a, left, left.Length - 1);
+        var (columns, columnPower) = Scaled(b, right, right.Length - 2);
+        string product = Let(
+            $"stablehlo.dot_general {rows}, {columns}, {contracting} : ({Type(left, "f16")}, {Type(right, "f16")}) -> {Type(sizes)}");
+        return Two("multiply", Two("multiply", product, Back(rowPower, left, left.Length - 1), sizes), Back(columnPower, right, right.Length - 2), sizes);
+
+        (string Numbers, string Power) Scaled(string x, int[] shape, int along)
+        {
+            int[] one = [.. shape.Where((_, d) => d != along)], kept = [.. Enumerable.Range(0, shape.Length).Where(d => d != along)];
+            string largest = Reduce("maximum", Unary("abs", x, shape), shape, [along], 0);
+            // The exponent of the largest, taken from its bits, so that both powers are exact.
+            string bits = Let($"stablehlo.bitcast_convert {largest} : ({Type(one)}) -> {Type(one, "i32")}");
+            string exponent = Two("and", bits, Int(0x7F800000, one), one, "i32");
+            exponent = Two("minimum", Two("maximum", exponent, Int(0x00800000, one), one, "i32"), Int(0x7E800000, one), one, "i32");
+            string power = Let($"stablehlo.bitcast_convert {exponent} : ({Type(one, "i32")}) -> {Type(one)}");
+            string inverse = Let(
+                $"stablehlo.bitcast_convert {Two("subtract", Int(0x7F000000, one), exponent, one, "i32")} : ({Type(one, "i32")}) -> {Type(one)}");
+            string near = Two("multiply", x, Spread(inverse, one, shape, kept), shape);
+            return (Convert(near, shape, "f32", "f16"), power);
+        }
+
+        // One power for each row of the result, or for each column.
+        string Back(string power, int[] shape, int along)
+        {
+            int n = sizes.Length;
+            int[] one = [.. shape.Where((_, d) => d != along)];
+            // Its axes are the leading ones, and then the rows of the left, or the columns of the right.
+            int last = along == shape.Length - 1 ? n - 2 : n - 1;
+            return Spread(power, one, sizes, [.. Enumerable.Range(0, n - 2), last]);
+        }
+    }
+
+    /// <summary>
+    /// XLA has no operation for attention, so it is its parts, as <see cref="Tensor.Shares"/> writes them, with the
+    /// products in 16 bits if it may.
+    /// </summary>
+    private string Attend(Tensor t, Scope scope)
+    {
+        Tensor[] given = [.. t.Inputs.Select(x => new Tensor(Op.Input, x.Sizes))];
+        Tensor whole;
+        using (var recording = new Recording(training: false) { Half = t.Args[1] == 1 })
+        {
+            whole = Tensor.MatMul(Tensor.Shares(given[0], given[1], t.Args[0] == 1), given[2]);
+            recording.Complete();
+        }
+
+        var inner = new Scope(scope);
+        for (int i = 0; i < given.Length; i++)
+            inner[given[i]] = scope[t.Inputs[i]];
+        foreach (var step in new Graph(given, [whole]).Steps)
+            if (!given.Contains(step))
+                inner[step] = Step(step, inner);
+        return inner[whole];
     }
 
     /// <summary>The numbers of each line are sorted, and their places with them. NaN is after all.</summary>
