@@ -30,10 +30,10 @@ public sealed class TokenizeTests : IDisposable
 
     private string BertFile => Save("vocab.txt", "[PAD]\n[UNK]\n[CLS]\n[SEP]\n[MASK]\ngood\nfilm\n##s\nGood\n");
 
-    private TextTokenizer Bpe()
+    private Tokenizer Bpe()
         // As in GPT-2, a space before a word belongs to it, and is written as Ġ.
-        => TextTokenizer.Bpe(
-            Save("vocab.json", """{"g":0,"o":1,"d":2,"Ġ":3,"go":4,"Ġg":5,"Ġgo":6,"od":7,"good":8,"<|endoftext|>":9}"""),
+        => Tokenizer.Gpt2(
+            Save("vocab.json", """{"g":0,"o":1,"d":2,"Ġ":3,"go":4,"Ġg":5,"Ġgo":6,"od":7,"good":8,"<|endoftext|>":9,"G":10,"f":11,"i":12,"l":13,"m":14,"s":15,"a":16,"b":17}"""),
             Save("merges.txt", "#version: 0.2\no d\ng o\nĠ go\ngo od\n"));
 
     private string SentencePieceFile
@@ -57,36 +57,42 @@ public sealed class TokenizeTests : IDisposable
     [Fact]
     public void Bert_AddsItsStartAndEnd()
     {
-        var tokenizer = TextTokenizer.Bert(BertFile);
+        var tokenizer = Tokenizer.Bert(BertFile);
         Assert.Equal(9, tokenizer.Count);
-        Assert.Equal([2, 5, 6, 7, 3], tokenizer.Read("Good films"));
-        Assert.Equal([2, 8, 6, 7, 3], TextTokenizer.Bert(BertFile, lowerCase: false).Read("Good films"));
-        Assert.Equal([2, 1, 3], tokenizer.Read("awful"));
-        Assert.Equal([2, 3], tokenizer.Read(null));
+        Assert.Equal([2, 5, 6, 7, 3], tokenizer.Encode("Good films"));
+        Assert.Equal([2, 8, 6, 7, 3], Tokenizer.Bert(BertFile, lowerCase: false).Encode("Good films"));
+        Assert.Equal([2, 1, 3], tokenizer.Encode("awful"));
+        Assert.Equal([2, 3], tokenizer.Encode(null));
         foreach (string text in (string[])["good\nfilm", "good\r\nfilm", "good\tfilm", "g\u00F3od film", "go\u0301od film"])
-            Assert.Equal([2, 5, 6, 3], tokenizer.Read(text));
+            Assert.Equal([2, 5, 6, 3], tokenizer.Encode(text));
     }
 
     [Fact]
-    public void Bpe_JoinsPiecesInTheOrderOfItsFile()
+    public void Gpt2_JoinsPiecesInTheOrderOfItsFile_AndReadsThemBack()
     {
         var tokenizer = Bpe();
-        Assert.Equal(10, tokenizer.Count);
-        Assert.Equal([8, 6, 7], tokenizer.Read("good good"));
+        Assert.Equal(18, tokenizer.Count);
+        Assert.Equal([8, 6, 7], tokenizer.Encode("good good"));
+        Assert.Equal("good good", tokenizer.Decode([8, 6, 7]));
+        // A marker typed into a text is ordinary characters.
+        Assert.Equal(9, tokenizer.Marker("<|endoftext|>"));
+        Assert.Equal("good<|endoftext|>", tokenizer.Decode([8, 9]));
+        // A letter the list does not have is not dropped in silence.
+        Assert.Contains("no piece for the byte", Assert.Throws<ArgumentException>(() => tokenizer.Encode("z")).Message);
     }
 
     [Fact]
     public void SentencePiece_ReadsItsFile()
     {
-        var tokenizer = TextTokenizer.SentencePiece(SentencePieceFile);
+        var tokenizer = Tokenizer.SentencePiece(SentencePieceFile);
         Assert.Equal(8, tokenizer.Count);
-        Assert.Equal([1, 7, 3], tokenizer.Read("ab a"));
+        Assert.Equal([1, 7, 3], tokenizer.Encode("ab a"));
     }
 
     [Fact]
     public void ASavedModel_DoesNotNeedTheFiles()
     {
-        TextTokenizer[] all = [TextTokenizer.Bert(BertFile), TextTokenizer.Bert(BertFile, lowerCase: false), Bpe(), TextTokenizer.SentencePiece(SentencePieceFile)];
+        Tokenizer[] all = [Tokenizer.Bert(BertFile), Tokenizer.Bert(BertFile, lowerCase: false), Bpe(), Tokenizer.SentencePiece(SentencePieceFile)];
         Directory.Delete(_folder, recursive: true);
         var data = WordsTests.Texts("Good good films", "ab a", "", null);
         foreach (var tokenizer in all)
@@ -104,9 +110,9 @@ public sealed class TokenizeTests : IDisposable
     [Fact]
     public void AWrongFile_IsAnError()
     {
-        Assert.Contains("not a word list for Bert", Assert.Throws<ArgumentException>(() => TextTokenizer.Bert(Save("a.txt", "good\nfilm\n"))).Message);
-        Assert.Contains("not a word list for Bpe", Assert.Throws<ArgumentException>(() => TextTokenizer.Bpe(BertFile, BertFile)).Message);
-        Assert.Contains("not a SentencePiece file", Assert.Throws<ArgumentException>(() => TextTokenizer.SentencePiece(BertFile)).Message);
-        Assert.Throws<FileNotFoundException>(() => TextTokenizer.Bert(Path.Combine(_folder, "gone.txt")));
+        Assert.Contains("not a word list for BERT", Assert.Throws<ArgumentException>(() => Tokenizer.Bert(Save("a.txt", "good\nfilm\n"))).Message);
+        Assert.Contains("not GPT-2's two files", Assert.Throws<ArgumentException>(() => Tokenizer.Gpt2(BertFile, BertFile)).Message);
+        Assert.Contains("not a SentencePiece file", Assert.Throws<ArgumentException>(() => Tokenizer.SentencePiece(BertFile)).Message);
+        Assert.Throws<FileNotFoundException>(() => Tokenizer.Bert(Path.Combine(_folder, "gone.txt")));
     }
 }

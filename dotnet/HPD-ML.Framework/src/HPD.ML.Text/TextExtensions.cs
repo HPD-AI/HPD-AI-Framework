@@ -23,9 +23,9 @@ public static class TextExtensions
     {
         /// <summary>Turns each text into an <c>int[]</c>, with the word list of a published network.</summary>
         /// <param name="column">Holds the texts.</param>
-        /// <param name="tokenizer">Such as <c>TextTokenizer.Bert("vocab.txt")</c>. It is saved in the model.</param>
+        /// <param name="tokenizer">Such as <c>Tokenizer.Bert("vocab.txt")</c>. It is saved in the model.</param>
         /// <param name="output">The new column.</param>
-        public static ITransform Tokenize(string column, TextTokenizer tokenizer, string output = "Words")
+        public static ITransform Tokenize(string column, Tokenizer tokenizer, string output = "Words")
             => new TokenizeTransform(column, tokenizer, output);
     }
 }
@@ -33,7 +33,7 @@ public static class TextExtensions
 /// <summary>Turns texts into numbers with a ready-made word list.</summary>
 public sealed class TokenizeTransform : ITransform, IRequiresColumns
 {
-    public TokenizeTransform(string column, TextTokenizer tokenizer, string output)
+    public TokenizeTransform(string column, Tokenizer tokenizer, string output)
     {
         ArgumentException.ThrowIfNullOrEmpty(column);
         ArgumentNullException.ThrowIfNull(tokenizer);
@@ -42,7 +42,7 @@ public sealed class TokenizeTransform : ITransform, IRequiresColumns
     }
 
     public string Column { get; }
-    public TextTokenizer Tokenizer { get; }
+    public Tokenizer Tokenizer { get; }
     public string Output { get; }
 
     public TransformProperties Properties => new() { PreservesRowCount = true };
@@ -51,7 +51,7 @@ public sealed class TokenizeTransform : ITransform, IRequiresColumns
 
     public ISchema GetOutputSchema(ISchema inputSchema) => TextColumn.OutputSchema(inputSchema, Output);
 
-    public IDataHandle Apply(IDataHandle input) => TextColumn.Apply(input, Column, Output, Tokenizer.Read);
+    public IDataHandle Apply(IDataHandle input) => TextColumn.Apply(input, Column, Output, Tokenizer.Encode);
 }
 
 /// <summary>How models with texts are saved.</summary>
@@ -63,23 +63,14 @@ internal sealed class TextCodecs : IPackageCodecs
             (t, w) => { w.Write(t.Column); WriteWords(t.Words, w); w.Write(t.Output); },
             r => new(r.ReadString(), ReadWords(r), r.ReadString()));
         registry.AddParameters<WordList>("hpd.ml.word-list", 1, WriteWords, ReadWords);
-        registry.AddTransform<TokenizeTransform>("hpd.ml.tokenize", 1,
+        registry.AddTransform<TokenizeTransform>("hpd.ml.tokenize", 2,
             (t, w) =>
             {
                 w.Write(t.Column);
-                w.Write((int)t.Tokenizer.Source);
-                w.Write(t.Tokenizer.LowerCase);
-                w.Write(t.Tokenizer.Files.Length);
-                foreach (byte[] file in t.Tokenizer.Files)
-                {
-                    w.Write(file.Length);
-                    w.Write(file);
-                }
+                t.Tokenizer.Save(w);
                 w.Write(t.Output);
             },
-            r => new(r.ReadString(),
-                TextTokenizer.Of((TextTokenizer.Kind)r.ReadInt32(), r.ReadBoolean(), Many(r, () => r.ReadBytes(Count(r)))),
-                r.ReadString()));
+            r => new(r.ReadString(), Tokenizer.Load(r), r.ReadString()));
     }
 
     private static void WriteWords(WordList list, BinaryWriter w)

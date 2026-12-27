@@ -71,26 +71,42 @@ This network takes the average of the words, so it does not see their order. Tha
 
 The longest text decides how much work a batch is. Cut very long texts off first.
 
-## The word list of a published network
+## The pieces of a published network
 
-Networks such as BERT come with files that say how they cut a text into pieces. `Tokenize` reads those:
+Published networks come with files that say how they cut a text into pieces. `Tokenizer` reads them:
 
 ```csharp
-var pieces = TextTokenizer.Bert("vocab.txt");
-var step = ITransform.Tokenize("Review", pieces);    // the column Words
-Console.WriteLine($"Use new Embedding({pieces.Count}, ...)");
+var tokens = Tokenizer.Gpt2("vocab.json", "merges.txt");
+int[] ids = tokens.Encode("Hello there");
+string back = tokens.Decode(ids);
+
+var step = ITransform.Tokenize("Review", tokens);    // the column Words
+Console.WriteLine($"Use new Embedding({tokens.Count}, ...)");
 ```
 
 | For networks like | |
 | --- | --- |
-| BERT | `TextTokenizer.Bert("vocab.txt")`, and `lowerCase: false` for a "cased" one |
-| The first Llamas. T5 cannot be read yet | `TextTokenizer.SentencePiece("tokenizer.model")` |
-| GPT-2 | `TextTokenizer.Bpe("vocab.json", "merges.txt")` |
+| GPT-2 | `Tokenizer.Gpt2("vocab.json", "merges.txt")` |
+| OpenAI's later ones, Llama 3 | `Tokenizer.Tiktoken("name.tiktoken", Split.Cl100k)`, with the split and the markers of the network |
+| Any with a byte-level BPE `tokenizer.json` | `Tokenizer.HuggingFace("tokenizer.json")` |
+| BERT | `Tokenizer.Bert("vocab.txt")`, and `lowerCase: false` for a "cased" one |
+| The first Llamas. T5 cannot be read yet | `Tokenizer.SentencePiece("tokenizer.model")` |
+
+A network that writes gives one number at a time. `Writer` turns them into text, and holds back half a character:
+
+```csharp
+var writing = tokens.Writer();
+Console.Write(writing.Add(id));      // for each number
+Console.Write(writing.Finish());     // at the end
+```
+
+With byte pair encoding, a marker such as `<|endoftext|>` that a user types is ordinary text. `tokens.Marker("<|endoftext|>")` gives
+its number. BERT and SentencePiece do what Microsoft.ML.Tokenizers does with such text.
 
 What is in the files is saved in the model, so whoever loads it does not need them. The numbers are those of the published network. `Bert` adds
 the marks for the start and the end of a text, and `SentencePiece` the one for the start. Short texts are
 still filled up with 0, and in some of these lists 0 is a real piece. Only `Bert` has its filler there.
 
-These are only the word lists. HPD ML cannot load the published networks themselves yet.
+These are only the pieces. HPD ML cannot load the published networks themselves yet.
 
 For classical learners such as logistic regression, use `TextFeaturize` from `HPD-ML-Transforms` instead.

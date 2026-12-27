@@ -173,6 +173,7 @@ public class CodecCoverageTests
         // Everything that is not here is at version 1.
         var versions = new Dictionary<string, int>
         {
+            ["hpd.ml.tokenize"] = 2,
             ["hpd.ml.tree-ensemble-scoring"] = 2,
             ["hpd.ml.tree-ensemble-parameters"] = 2,
             ["hpd.ml.neural-network"] = 2, // records the format of each weight
@@ -195,7 +196,8 @@ public class CodecCoverageTests
         Check(AnomalySide.TwoSided, AnomalySide.PositiveOnly, AnomalySide.NegativeOnly);
         Check(MartingaleType.None, MartingaleType.Power, MartingaleType.Mixture);
         Check(Answer.Amount, Answer.YesNo, Answer.Class);
-        Check(Text.TextTokenizer.Kind.Bert, Text.TextTokenizer.Kind.SentencePiece, Text.TextTokenizer.Kind.Bpe);
+        Check(Text.Tokenizer.Kind.Bpe, Text.Tokenizer.Kind.Bert, Text.Tokenizer.Kind.SentencePiece);
+        Check(Text.Split.Gpt2, Text.Split.Cl100k, Text.Split.O200k, Text.Split.Llama3);
         Check(LightGBM.TreeEnsembleScoringTransform.OutputMode.Regression,
             LightGBM.TreeEnsembleScoringTransform.OutputMode.BinaryClassification,
             LightGBM.TreeEnsembleScoringTransform.OutputMode.Multiclass,
