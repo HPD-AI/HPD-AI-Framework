@@ -4,6 +4,11 @@ name: HPD-ML Tests
 
 on:
   workflow_dispatch:
+    inputs:
+      gpu:
+        description: Run the PJRT tests on the NVIDIA GPU machine, which is paid by the minute, instead of everything else.
+        type: boolean
+        default: false
   pull_request:
     paths:
       - '.github/workflows/hpd-ml-tests.yml'
@@ -26,7 +31,52 @@ permissions:
   contents: read
 
 jobs:
+  # The PJRT engine on an NVIDIA GPU. The machine costs money by the minute, so this only runs when it is started by hand
+  # and asked for: never for a push or a pull request.
+  gpu:
+    if: github.event_name == 'workflow_dispatch' && inputs.gpu
+    runs-on: hpd-gpu
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: dotnet/HPD-ML.Framework
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: |
+            10.0.x
+            11.0.x
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      # Google's plugin for NVIDIA GPUs, with NVIDIA's libraries, as pip installs them for JAX. Python says first whether
+      # they see the GPU, so that a failure here is not taken for one of the engine.
+      - name: PJRT GPU plugin
+        run: |
+          nvidia-smi
+          python -m venv "$RUNNER_TEMP/jax"
+          "$RUNNER_TEMP/jax/bin/pip" install -q "jax[cuda12]==0.12.2"
+          "$RUNNER_TEMP/jax/bin/python" -c "import jax; d = jax.devices(); print(d); assert d[0].platform == 'gpu'"
+          site="$RUNNER_TEMP/jax/lib/python3.12/site-packages"
+          plugin="$site/jax_plugins/xla_cuda12/xla_cuda_plugin.so"
+          test -f "$plugin"
+          echo "HPD_ML_PJRT=$plugin" >> "$GITHUB_ENV"
+          # Outside Python nothing else says where NVIDIA's libraries and compiler tools are.
+          echo "LD_LIBRARY_PATH=$(printf '%s:' "$site"/nvidia/*/lib)" >> "$GITHUB_ENV"
+          echo "XLA_FLAGS=--xla_gpu_cuda_data_dir=$site/nvidia/cuda_nvcc" >> "$GITHUB_ENV"
+      - name: Test on .NET 10
+        run: >-
+          dotnet test test/HPD.ML.NeuralNetworks.Pjrt.Tests -c Release -f net10.0
+          --blame-hang-timeout 8m --blame-hang-dump-type none
+      - name: Test on .NET 11
+        if: success() || failure()
+        run: >-
+          dotnet test test/HPD.ML.NeuralNetworks.Pjrt.Tests -c Release -f net11.0
+          --blame-hang-timeout 8m --blame-hang-dump-type none
+
   test:
+    if: ${{ !inputs.gpu }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
     strategy:
