@@ -319,7 +319,7 @@ internal sealed unsafe class MlxOps(MlxLibrary library) : IDisposable
                 return Padded(a, low, [.. sizes.Select((s, d) => s - Of(0)[d] - low[d])]);
             }
             case Op.MatMul:
-                return Two(&mlx_matmul, a, inputs[1]);
+                return t.Args.Length == 0 ? Two(&mlx_matmul, a, inputs[1]) : InHalf(a, inputs[1]);
             case Op.Conv:
             {
                 int padding = t.Args[1];
@@ -446,6 +446,37 @@ internal sealed unsafe class MlxOps(MlxLibrary library) : IDisposable
                 &r, Reshape(inputs[0], batch, 1, queries[^2], queries[^1]), Reshape(inputs[1], batch, 1, keys[^2], keys[^1]),
                 Reshape(inputs[2], batch, 1, values[^2], values[^1]), 1 / MathF.Sqrt(queries[^1]), (sbyte*)mode, default, default, false, _s));
         return Reshape(r, t.Sizes);
+    }
+
+    /// <summary>
+    /// A product computed in 16 bits and given in 32. Each row of the left and each column of the right is first divided by
+    /// a power of two that brings it near 1, so that small and large numbers keep their digits.
+    /// </summary>
+    private mlx_array_ InHalf(mlx_array_ a, mlx_array_ b)
+    {
+        var (rows, rowPower) = Scaled(a, -1);
+        var (columns, columnPower) = Scaled(b, -2);
+        var product = As(Two(&mlx_matmul, rows, columns), mlx_dtype_.MLX_FLOAT32);
+        return Two(&mlx_multiply, Two(&mlx_multiply, product, rowPower), columnPower);
+
+        (mlx_array_ Numbers, mlx_array_ Power) Scaled(mlx_array_ x, int axis)
+        {
+            var m = mlx_array_new();
+            var largest = Made(m, mlx_max_axis(&m, One(&mlx_abs, x), axis, true, _s));
+            // The exponent of the largest, taken from its bits, so that both powers are exact.
+            var exponent = Two(&mlx_bitwise_and, View(largest, mlx_dtype_.MLX_INT32), Whole(0x7F800000));
+            exponent = Two(&mlx_minimum, Two(&mlx_maximum, exponent, Whole(0x00800000)), Whole(0x7E800000));
+            var inverse = View(Two(&mlx_subtract, Whole(0x7F000000), exponent), mlx_dtype_.MLX_FLOAT32);
+            return (As(Two(&mlx_multiply, x, inverse), mlx_dtype_.MLX_FLOAT16), View(exponent, mlx_dtype_.MLX_FLOAT32));
+        }
+
+        mlx_array_ Whole(int number) => Made(mlx_array_new_int(number), 0);
+
+        mlx_array_ View(mlx_array_ x, mlx_dtype_ type)
+        {
+            var v = mlx_array_new();
+            return Made(v, mlx_view(&v, x, type, _s));
+        }
     }
 
     private mlx_array_ FirstAt(mlx_array_ x, int count, int[] sizes)

@@ -440,6 +440,30 @@ Layers: `Dense` `TernaryDense` `Conv2D` `Embedding` `MultiHeadAttention` `LayerN
 In linear algebra, axes before the last two are a batch. A matrix that has no answer that 32 bits can be trusted with, such as a
 singular one, gives NaN.
 
+## Writing text
+
+A model that writes reads its own words back one at a time. Without memory it would read the whole text again for each new word.
+`Positions` and a `MultiHeadAttention` with `remember` keep what has been read:
+
+```csharp
+public partial class Writer : Module
+{
+    readonly Embedding meaning = new(1000, 64);
+    readonly Positions places = new(256);                                            // the longest text
+    readonly MultiHeadAttention attention = new(heads: 4, causal: true, remember: 256);
+    readonly Dense output = new(1000);
+
+    public override Tensor Forward(Tensor x)
+    {
+        var y = x | meaning | places;
+        return y + (y | attention) | output;
+    }
+}
+```
+
+Run a predicting `Step` with the start of the text, then with each new word alone. It gives what it would give for the whole text.
+`ClearCaches` starts a new text. Training takes whole texts and remembers nothing.
+
 ## Saving
 
 ```csharp
