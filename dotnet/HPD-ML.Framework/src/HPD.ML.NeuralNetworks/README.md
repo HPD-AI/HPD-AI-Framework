@@ -435,7 +435,7 @@ Besides `+ - * /`, `>` and `<`, these are functions of `Tensor`, the same on eve
 | Choosing by size | `ArgMax` `ArgMin` `TopK` `Sort` `ArgSort` |
 | Shapes | `Reshape` `Flatten` `Permute` `Transpose` `Slice` `Split` `Concat` `Stack` `Repeat` `Tile` `Reverse` `Roll` `Pad` |
 
-Layers: `Dense` `TernaryDense` `Conv2D` `Embedding` `MultiHeadAttention` `LayerNorm` `RmsNorm` `GroupNorm` `BatchNorm` `Dropout` `RandomFlip`.
+Layers: `Dense` `Conv2D` `Embedding` `MultiHeadAttention` `LayerNorm` `RmsNorm` `GroupNorm` `BatchNorm` `Dropout` `RandomFlip`.
 
 In linear algebra, axes before the last two are a batch. A matrix that has no answer that 32 bits can be trusted with, such as a
 singular one, gives NaN.

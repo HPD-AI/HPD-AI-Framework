@@ -14,10 +14,14 @@ namespace HPD.ML.NeuralNetworks;
 /// <param name="causal">Whether a position may only look at itself and those before it, as in writing text.</param>
 /// <param name="remember">How many positions it can remember while predicting, or 0 to remember none.</param>
 /// <param name="bias">Whether each of its two products also adds learned numbers, as GPT-2's do.</param>
-public sealed partial class MultiHeadAttention(int heads, bool causal = false, int remember = 0, bool bias = false) : Module
+/// <param name="ternary">Whether its weights are -1, 0 or 1 in a model (<see cref="WeightFormat.Ternary"/>), as
+/// <see cref="Dense"/>'s can be. Put a <see cref="LayerNorm"/> in front then.</param>
+public sealed partial class MultiHeadAttention(
+    int heads, bool causal = false, int remember = 0, bool bias = false, bool ternary = false) : Module
 {
     // Queries, keys and values come out of one product, side by side.
-    private readonly Weight inputs = new(), output = new();
+    private readonly Weight inputs = new(format: ternary ? WeightFormat.Ternary : WeightFormat.Float),
+        output = new(format: ternary ? WeightFormat.Ternary : WeightFormat.Float);
     private readonly Weight? inputBias = bias ? new(Start.Zeros) : null, outputBias = bias ? new(Start.Zeros) : null;
     private readonly Cache seenKeys = new(), seenValues = new(), read = new();
 
@@ -33,7 +37,7 @@ public sealed partial class MultiHeadAttention(int heads, bool causal = false, i
         int rows = x.Shape[0], length = x.Shape[1], width = x.Shape[2];
         Tensor Product(Tensor y, Weight weight, Weight? added, int wide)
         {
-            var product = Tensor.MatMul(y, weight.Of(width, wide));
+            var product = weight.Multiply(y, wide);
             return added is null ? product : product + added.Of(wide);
         }
         var all = Product(x, inputs, inputBias, 3 * width);

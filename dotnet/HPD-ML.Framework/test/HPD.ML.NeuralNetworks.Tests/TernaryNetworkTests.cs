@@ -10,12 +10,27 @@ public sealed partial class TernaryNet(int width) : Module
 {
     private readonly Dense first = new(width), last = new(1);
     private readonly LayerNorm evenFirst = new(), evenSecond = new();
-    private readonly TernaryDense middle = new(width), another = new(width);
+    private readonly Dense middle = new(width, ternary: true), another = new(width, ternary: true);
 
     public override Tensor Forward(Tensor x)
     {
         var h = x | first | evenFirst | Relu | middle | evenSecond | Relu;
         return h | another | Relu | last;
+    }
+}
+
+public sealed partial class TernaryWriter : Module
+{
+    private readonly Embedding meaning = new(12, 8);
+    private readonly Positions places = new(16);
+    private readonly LayerNorm even = new();
+    private readonly MultiHeadAttention attention = new(heads: 2, causal: true, remember: 16, ternary: true);
+    private readonly Dense output = new(12);
+
+    public override Tensor Forward(Tensor x)
+    {
+        var y = x | meaning | places | even;
+        return y + attention.Forward(y) | output;
     }
 }
 
@@ -98,7 +113,7 @@ public class TernaryNetworkTests
             return step.Run(new Values(x, rows, inner))[0].Data;
         }
 
-        var layer = new TernaryDense(columns);
+        var layer = new Dense(columns, ternary: true);
         var trained = Product(layer);
         var numbers = layer.Numbers().ToDictionary(n => n.Name, n => n.Stored);
 
@@ -146,9 +161,38 @@ public class TernaryNetworkTests
     }
 
     [Fact]
+    public void ATernaryAttention_WritesWordByWord_AndKeepsItsFormatWhenSaved()
+    {
+        Values text = new([3, 1, 4, 1, 5, 9], 1, 6);
+        var writer = new TernaryWriter();
+        var whole = new Step(x => [writer.Forward(x[0])]).Run(text)[0].Data;
+        string path = Path.GetTempFileName();
+        try
+        {
+            writer.Save(path);
+            var loaded = Module.Load<TernaryWriter>(path);
+            var step = new Step(x => [loaded.Forward(x[0])], training: false);
+            for (int at = 0; at < 6; at++)
+            {
+                var given = step.Run(new Values([text.Data[at]], 1, 1))[0].Data;
+                for (int i = 0; i < 12; i++)
+                    Assert.Equal(whole[at * 12 + i], given[i], 1e-5f);
+            }
+            // The saved format is that of the layer: its weights are still only used with Multiply.
+            var ternary = loaded.Numbers().Where(n => n.Name.StartsWith("attention.", StringComparison.Ordinal)).ToList();
+            Assert.Equal(2, ternary.Count);
+            Assert.All(ternary, n => Assert.Equal(WeightFormat.Ternary, Assert.IsType<Weight>(n.Stored).Format));
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
+    [Fact]
     public void ANetworkSavedByItself_KeepsTheFloats()
     {
-        var layer = new TernaryDense(3);
+        var layer = new Dense(3, ternary: true);
         var step = new Step(inputs => [inputs[0] | layer]);
         var x = new Values([1, 2, 3, 4], 2, 2);
         var expected = step.Run(x)[0].Data;
@@ -156,7 +200,7 @@ public class TernaryNetworkTests
         try
         {
             layer.Save(path);
-            var loaded = Module.Load<TernaryDense>(path);
+            var loaded = Module.Load<Dense>(path);
             Assert.Equal(expected, new Step(inputs => [inputs[0] | loaded]).Run(x)[0].Data);
             Assert.Equal(layer.Numbers()[0].Stored.Data!, loaded.Numbers()[0].Stored.Data!);
         }
