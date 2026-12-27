@@ -3,6 +3,7 @@ namespace HPD.ML.Serialization.Zip.Tests;
 using HPD.ML.Abstractions;
 using HPD.ML.BinaryClassification;
 using HPD.ML.Core;
+using HPD.ML.MulticlassClassification;
 using HPD.ML.Regression;
 using HPD.ML.Transforms;
 
@@ -53,6 +54,24 @@ public class ContractTests
         Assert.Equal(["Size", "Rooms"], Names(Predicting(model).Inputs));
         Assert.Contains("Score", Names(Predicting(model).Outputs));
         Assert.Contains("PredictedLabel", Names(Predicting(model).Outputs));
+    }
+
+    [Fact]
+    public void ALabelThatAStepTurnsIntoNumbers_IsNotAnInput()
+    {
+        var keys = new Dictionary<string, int> { ["small"] = 0, ["large"] = 1 };
+        var data = InMemoryDataHandle.FromColumns(
+            ("Size", new float[] { 1, 2, 8, 9 }),
+            ("Kind", new[] { "small", "small", "large", "large" }));
+
+        var model = (ITransform.Concatenate("Features", "Size")
+            | ITransform.ValueToKey("Kind", keys)
+            | ILearner.NaiveBayes("Kind")).Fit(data);
+
+        Assert.Equal(["Size"], Names(Predicting(model).Inputs));
+        Assert.DoesNotContain("Kind", Names(Predicting(model).Outputs));
+        var row = model.PredictOne(("Size", 9f));
+        Assert.NotNull(row.Schema.FindByName("PredictedLabel"));
     }
 
     [Fact]
