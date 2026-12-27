@@ -206,23 +206,44 @@ public sealed partial class Tensor
     /// <summary>
     /// Moves every filter over the images. x is rows, channels, height, width; filters is out, in, height, width.
     /// </summary>
-    public static Tensor Conv(Tensor x, Tensor filters, int stride = 1, int padding = 0)
+    /// <param name="stride">How far a filter moves from one place to the next.</param>
+    /// <param name="padding">How many zeros are around an image, on every side.</param>
+    /// <param name="dilation">How far apart the pixels are that neighbours in a filter meet. Above 1, a filter covers more of an image.</param>
+    /// <param name="groups">
+    /// Divides the channels and the filters into so many parts, and each part of the filters only looks at its part of
+    /// the channels. So the second size of the filters is the channels / groups. With as many groups as channels, every
+    /// channel has filters of its own.
+    /// </param>
+    public static Tensor Conv(Tensor x, Tensor filters, int stride = 1, int padding = 0, int dilation = 1, int groups = 1)
     {
         if (x.Sizes.Length != 4)
             throw new ArgumentException(
                 $"An image is rows, channels, height and width, not {x}. Declare the column's size as (channels, height, width), or use Reshape.");
         if (filters.Sizes.Length != 4)
             throw new ArgumentException($"Filters are out, in, height and width, not {filters}.");
-        if (stride < 1 || padding < 0)
-            throw new ArgumentException($"The stride must be at least 1 and the padding at least 0, not {stride} and {padding}.");
-
-        int height = x.Sizes[2] + 2 * padding - filters.Sizes[2];
-        int width = x.Sizes[3] + 2 * padding - filters.Sizes[3];
-        if (x.Sizes[1] != filters.Sizes[1] || height < 0 || width < 0)
+        if (stride < 1 || padding < 0 || dilation < 1 || groups < 1)
             throw new ArgumentException(
-                $"Filters of {filters} do not fit {x} with a padding of {padding}. The second sizes must be the same, and a filter cannot be larger than the image.");
-        return new(Op.Conv, [x.Sizes[0], filters.Sizes[0], height / stride + 1, width / stride + 1], [x, filters], [stride, padding]);
+                $"The stride, dilation and groups must be at least 1 and the padding at least 0, not stride {stride}, dilation {dilation}, " +
+                $"groups {groups} and padding {padding}.");
+        if (x.Sizes[1] != (long)filters.Sizes[1] * groups || filters.Sizes[0] % groups != 0)
+            throw new ArgumentException(
+                $"Filters of {filters} do not fit {x} in {groups} groups. The channels must be the second size of the filters " +
+                "times the groups, and the groups must divide the number of filters.");
+
+        // How much of an image a filter covers. In long, because a large dilation reaches far.
+        long height = x.Sizes[2] + 2L * padding - (dilation * (filters.Sizes[2] - 1L) + 1);
+        long width = x.Sizes[3] + 2L * padding - (dilation * (filters.Sizes[3] - 1L) + 1);
+        if (height < 0 || width < 0)
+            throw new ArgumentException(
+                $"Filters of {filters} with a dilation of {dilation} are larger than {x} with a padding of {padding}.");
+        return new(Op.Conv, [x.Sizes[0], filters.Sizes[0], (int)(height / stride) + 1, (int)(width / stride) + 1], [x, filters],
+            [stride, padding, dilation, groups]);
     }
+
+    /// <summary>
+    /// Adds up along one axis, each number with all before it: 1, 2, 3 becomes 1, 3, 6. The shape stays.
+    /// </summary>
+    public static Tensor CumSum(Tensor x, int axis = -1) => new(Op.CumSum, x.Sizes, [x], [Axis(x, axis), 0]);
 
     /// <summary>The largest value in every square of the images. A rest at the right or bottom edge is dropped.</summary>
     public static Tensor MaxPool(Tensor x, int size)

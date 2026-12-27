@@ -431,11 +431,33 @@ Besides `+ - * /`, `>` and `<`, these are functions of `Tensor`, the same on eve
 | Networks | `Relu` `Gelu` `Silu` `Softplus` `Softmax` `LogSoftmax` `OneHot` `Conv` `MaxPool` `AveragePool` `MatMul` `Take` `Attend` (attention) |
 | Sound and images | `Fourier` `Resize` |
 | Linear algebra | `Cholesky` `SolveTriangular` `Solve` `Inverse` `LogDeterminant` `QR` `SymmetricEigen` `SVD` |
-| Over axes | `Sum` `Mean` `Max` `Min` `Variance` `Norm` `LogSumExp` |
+| Over axes | `Sum` `CumSum` `Mean` `Max` `Min` `Variance` `Norm` `LogSumExp` |
 | Choosing by size | `ArgMax` `ArgMin` `TopK` `Sort` `ArgSort` |
 | Shapes | `Reshape` `Flatten` `Permute` `Transpose` `Slice` `Split` `Concat` `Stack` `Repeat` `Tile` `Reverse` `Roll` `Pad` |
 
 Layers: `Dense` `Conv2D` `Embedding` `MultiHeadAttention` `LayerNorm` `RmsNorm` `GroupNorm` `BatchNorm` `Dropout` `RandomFlip`.
+
+`Conv2D` and `Conv` take a `dilation` and `groups`; with as many groups as channels, every channel has filters of its own.
+A convolution along one axis, over rows × channels × length, is one of images of height 1. A layer of your own does it with
+filters of height 1, and adds the padding beside the images with `Pad`, because the `padding` of `Conv` goes on both axes:
+
+```csharp
+public partial class Conv1D(int filters, int size = 3, int dilation = 1) : Module
+{
+    private readonly Weight weights = new(), bias = new(Start.Zeros);
+
+    // rows, channels, length. An odd size keeps the length.
+    public override Tensor Forward(Tensor x)
+    {
+        int reach = dilation * (size / 2);
+        var images = Pad(Reshape(x, x.Shape[0], x.Shape[1], 1, x.Shape[2]), 3, reach, reach);
+        var seen = Conv(images, weights.Of(filters, x.Shape[1], 1, size), dilation: dilation) + bias.Of(filters, 1, 1);
+        return Reshape(seen, x.Shape[0], filters, x.Shape[2]);
+    }
+}
+```
+
+To look only at what came before, pad `dilation * (size - 1)` in front and nothing behind.
 
 In linear algebra, axes before the last two are a batch. A matrix that has no answer that 32 bits can be trusted with, such as a
 singular one, gives NaN.

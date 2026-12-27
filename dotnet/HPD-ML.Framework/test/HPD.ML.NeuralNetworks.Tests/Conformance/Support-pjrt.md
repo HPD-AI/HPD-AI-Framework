@@ -46,3 +46,4 @@ Written by `RecordedTests` from what the engine did with every case in `Cases.cs
 | Order | yes | none |
 | Attend | yes | yes |
 | MatMulTransposed | yes | yes |
+| CumSum | yes | yes |

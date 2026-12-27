@@ -61,8 +61,9 @@ public class GradientTests
         [Op.Pad] = new(x => Pad(x[0], 1, 1, 2), Around0(2, 2, 2)),
         [Op.MatMul] = new(x => MatMul(x[0], x[1]), Around0(2, 2, 3), Around0(2, 3, 2)),
         [Op.Conv] = new(x => Conv(x[0], x[1], stride: 2, padding: 1), Around0(2, 2, 4, 5), Around0(3, 2, 3, 3)),
-        [Op.ConvInput] = new(x => new(Op.ConvInput, [2, 2, 4, 5], [x[0], x[1]], [2, 1]), Around0(2, 3, 2, 3), Around0(3, 2, 3, 3)),
-        [Op.ConvWeight] = new(x => new(Op.ConvWeight, [3, 2, 3, 3], [x[0], x[1]], [2, 1]), Around0(2, 2, 4, 5), Around0(2, 3, 2, 3)),
+        [Op.ConvInput] = new(x => new(Op.ConvInput, [2, 2, 4, 5], [x[0], x[1]], [2, 1, 1, 1]), Around0(2, 3, 2, 3), Around0(3, 2, 3, 3)),
+        [Op.ConvWeight] = new(x => new(Op.ConvWeight, [3, 2, 3, 3], [x[0], x[1]], [2, 1, 1, 1]), Around0(2, 2, 4, 5), Around0(2, 3, 2, 3)),
+        [Op.CumSum] = new(x => CumSum(x[0], 1), Around0(2, 4, 3)),
         [Op.MaxPool] = new(x => MaxPool(x[0], 2), Apart(2, 2, 4, 5)),
         [Op.MaxPoolBack] = new(x => new(Op.MaxPoolBack, [2, 1, 4, 4], [Constant(Apart(2, 1, 4, 4).Item2, 2, 1, 4, 4), MaxPool(Constant(Apart(2, 1, 4, 4).Item2, 2, 1, 4, 4), 2), x[0]], [2]), Around0(2, 1, 2, 2)),
         [Op.Take] = new(x => Take(x[0], Ids), Around0(3, 2)),
@@ -86,7 +87,7 @@ public class GradientTests
     [Fact]
     public void EveryOperation_HasACase_ThatUsesIt()
     {
-        Assert.Equal(42, Operations.Length);
+        Assert.Equal(43, Operations.Length);
         Assert.Equal(Operations, Cases.Keys.Order());
         Assert.All(Cases, c =>
         {

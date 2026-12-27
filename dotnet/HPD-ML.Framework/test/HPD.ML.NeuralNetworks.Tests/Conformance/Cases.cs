@@ -147,14 +147,15 @@ internal static class Cases
         => Alone($"MatMul {inner} by {columns}", rows, r => Of(x => MatMul(x[0], x[1]), Rows(r, inner), Shared(inner, columns)));
 
     /// <summary>Images of channels x height x width and filters of size k.</summary>
-    private sealed record Images(int Channels, int Height, int Width, int Filters, int K, int Stride, int Padding)
+    private sealed record Images(int Channels, int Height, int Width, int Filters, int K, int Stride, int Padding, int Dilation = 1, int Groups = 1)
     {
-        private int Out(int size) => (size + 2 * Padding - K) / Stride + 1;
+        private int Out(int size) => (size + 2 * Padding - Dilation * (K - 1) - 1) / Stride + 1;
         public int[] Image(int rows) => [rows, Channels, Height, Width];
-        public int[] Filter => [Filters, Channels, K, K];
+        public int[] Filter => [Filters, Channels / Groups, K, K];
         public int[] Result(int rows) => [rows, Filters, Out(Height), Out(Width)];
-        public int[] Args => [Stride, Padding];
-        public override string ToString() => $"{Channels}x{Height}x{Width}, {Filters} filters of {K}, stride {Stride}, padding {Padding}";
+        public int[] Args => [Stride, Padding, Dilation, Groups];
+        public override string ToString() => $"{Channels}x{Height}x{Width}, {Filters} filters of {K}, stride {Stride}, padding {Padding}"
+            + (Dilation > 1 ? $", dilation {Dilation}" : "") + (Groups > 1 ? $", {Groups} groups" : "");
     }
 
     private static readonly (Images Shape, int[] Rows)[] Convolutions =
@@ -166,7 +167,15 @@ internal static class Cases
         (new(2, 6, 1, 3, 1, 1, 0), [3]),
         (new(1, 1, 1, 2, 5, 1, 5), [2]), // a filter larger than the image, and more padding than image
         (new(3, 19, 23, 7, 3, 1, 1), [11]),
-        (new(2, 21, 22, 37, 3, 1, 1), [1, 17]) // several panels of filters, and many images
+        (new(2, 21, 22, 37, 3, 1, 1), [1, 17]), // several panels of filters, and many images
+        (new(4, 7, 6, 6, 3, 1, 1, Groups: 2), [1, 3]),
+        (new(5, 6, 7, 5, 3, 1, 1, Groups: 5), [1, 3]), // depthwise
+        (new(3, 9, 10, 6, 3, 2, 1, Groups: 3), [3]), // depthwise, two filters for each channel
+        (new(2, 11, 12, 3, 3, 1, 2, Dilation: 2), [1, 3]),
+        (new(2, 3, 4, 2, 2, 3, 4, Dilation: 3), [2]), // zeros only around a filter at the corners
+        (new(8, 13, 15, 12, 3, 2, 3, Dilation: 3, Groups: 4), [3]),
+        (new(4, 9, 11, 80, 3, 1, 1, Groups: 2), [1, 17]), // several panels of filters in each group
+        (new(64, 12, 13, 64, 3, 1, 2, Dilation: 2, Groups: 64), [17]) // depthwise, large enough to be shared
     ];
 
     private static readonly (int Channels, int Height, int Width, int Size, int[] Rows)[] Pools =
@@ -286,7 +295,7 @@ internal static class Cases
         [Op.Conv] =
         [
             .. Convolutions.Select(c => Alone($"Conv {c.Shape}", c.Rows, r => Of(
-                x => Conv(x[0], x[1], c.Shape.Stride, c.Shape.Padding), Rows(c.Shape.Image(r)), Shared(c.Shape.Filter))))
+                x => Conv(x[0], x[1], c.Shape.Stride, c.Shape.Padding, c.Shape.Dilation, c.Shape.Groups), Rows(c.Shape.Image(r)), Shared(c.Shape.Filter))))
         ],
         [Op.ConvInput] =
         [
@@ -297,6 +306,15 @@ internal static class Cases
         [
             .. Convolutions.Select(c => Together($"ConvWeight {c.Shape}", c.Rows, r => Of(
                 x => new(Op.ConvWeight, c.Shape.Filter, [x[0], x[1]], c.Shape.Args), Shared(c.Shape.Image(r)), Shared(c.Shape.Result(r)))))
+        ],
+        [Op.CumSum] =
+        [
+            .. EachWidth("CumSum", (r, w) => Of(x => CumSum(x[0]), Rows(r, w))),
+            .. EachWidth("CumSum backwards", (r, w) => Of(x => new(Op.CumSum, x[0].Sizes, [x[0]], [1, 1]), Rows(r, w))),
+            Alone("CumSum inside", Few, r => Of(x => CumSum(x[0], 1), Rows(r, 5, 11))),
+            Alone("CumSum inside, long and many side by side", [1, 3], r => Of(x => CumSum(x[0], 1), Rows(r, 300, 71))),
+            Alone("CumSum over two groups", [1, 3], r => Of(x => CumSum(x[0], 2), Rows(r, 3, 129))),
+            Together("CumSum of rows", [3, 13, 257], r => Of(x => CumSum(x[0], 0), Shared(r, 17)))
         ],
         [Op.MaxPool] =
         [

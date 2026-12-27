@@ -134,6 +134,7 @@ internal sealed class Chain : IParts
             Op.Broadcast => [first],
             Op.Reshape when first => [true],
             Op.Sum or Op.Max when !t.Args.Contains(0) => [true],
+            Op.CumSum when t.Args[0] != 0 => [true],
             Op.Permute or Op.Slice or Op.Pad when t.Args[0] == 0 == (t.Op == Op.Permute) => [true],
             _ => null
         };

@@ -203,6 +203,31 @@ internal sealed class StableHlo
         return Select(none, largest, Number(float.NaN, left), left);
     }
 
+    /// <summary>
+    /// A CumSum: each number added to the one before it, then to the sum two before it, four before it and so on, until
+    /// all are in. StableHLO has no operation for it. Where there is nothing that far before, the number stays as it is.
+    /// </summary>
+    private string RunningSums(string x, int[] sizes, int axis, bool backwards)
+    {
+        for (long apart = 1; apart < sizes[axis]; apart *= 2)
+        {
+            int[] starts = new int[sizes.Length], most = [.. sizes], few = [.. sizes];
+            (most[axis], few[axis]) = (sizes[axis] - (int)apart, (int)apart);
+            int[] later = [.. starts];
+            later[axis] = (int)apart;
+            // Those that get one added, and those that stay.
+            string to = Part(x, sizes, backwards ? starts : later, most);
+            string from = Part(x, sizes, backwards ? later : starts, most);
+            int[] rest = [.. starts];
+            rest[axis] = backwards ? most[axis] : 0;
+            string kept = Part(x, sizes, rest, few);
+            string added = Two("add", to, from, most);
+            var (first, second, one, two) = backwards ? (added, kept, most, few) : (kept, added, few, most);
+            x = Let($"stablehlo.concatenate {first}, {second}, dim = {axis} : ({Type(one)}, {Type(two)}) -> {Type(sizes)}");
+        }
+        return x;
+    }
+
     /// <summary>The largest of every square of the last two axes of an image.</summary>
     private string LargestOfSquares(string x, int[] sizes, int size)
     {
@@ -280,12 +305,12 @@ internal sealed class StableHlo
 
     private string Convolve(
         string images, int[] x, string filters, int[] f, int[] result, int stride, (int Low, int High) down, (int Low, int High) across,
-        int apart, int spread)
+        int apart, int spread, int groups)
         => Let(
             $"stablehlo.convolution({images}, {filters})\ndim_numbers = [b, f, 0, 1]x[o, i, 0, 1]->[b, f, 0, 1], \n" +
             $"window = {{stride = [{stride}, {stride}], pad = [[{down.Low}, {down.High}], [{across.Low}, {across.High}]], " +
             $"lhs_dilate = [{apart}, {apart}], rhs_dilate = [{spread}, {spread}]}} " +
-            $"{{batch_group_count = 1 : i64, feature_group_count = 1 : i64}} : ({Type(x)}, {Type(f)}) -> {Type(result)}");
+            $"{{batch_group_count = 1 : i64, feature_group_count = {groups} : i64}} : ({Type(x)}, {Type(f)}) -> {Type(result)}");
 
     /// <summary>One operation. Gives the name of its result, in its shape.</summary>
     private string Step(Tensor t, Scope scope)
@@ -345,6 +370,8 @@ internal sealed class StableHlo
                 string over = t.Op == Op.Sum ? Reduce("add", In(0), Of(0), t.Args, 0) : Largest(In(0), Of(0), t.Args);
                 return Reshape(over, [.. Of(0).Where((_, d) => !t.Args.Contains(d))], sizes);
             }
+            case Op.CumSum:
+                return RunningSums(In(0), sizes, t.Args[0], t.Args[1] == 1);
             case Op.Broadcast:
                 return Spread(In(0), Of(0), sizes, Enumerable.Range(0, sizes.Length));
             case Op.Reshape:
@@ -372,34 +399,40 @@ internal sealed class StableHlo
             case Op.Conv:
             {
                 int padding = t.Args[1];
-                return Convolve(In(0), Of(0), In(1), Of(1), sizes, t.Args[0], (padding, padding), (padding, padding), 1, 1);
+                return Convolve(In(0), Of(0), In(1), Of(1), sizes, t.Args[0], (padding, padding), (padding, padding), 1, t.Args[2], t.Args[3]);
             }
             case Op.ConvInput:
             {
                 // The gradient of Conv for the images: a convolution of the result spread out, with the filters turned
-                // around, and in and out changed over.
+                // around, and in and out changed over within each group.
                 int[] f = Of(1), a = Of(0);
-                int stride = t.Args[0], padding = t.Args[1];
+                int stride = t.Args[0], padding = t.Args[1], dilation = t.Args[2], groups = t.Args[3];
+                int[] grouped = [groups, f[0] / groups, f[1], f[2], f[3]], changed = [f[1] * groups, f[0] / groups, f[2], f[3]];
                 string back = Let($"stablehlo.reverse {In(1)}, dims = [2, 3] : {Type(f)}");
-                string filters = Turn(back, f, 1, 0, 2, 3);
+                string turned = Turn(Reshape(back, f, grouped), grouped, 0, 2, 1, 3, 4);
+                string filters = Reshape(turned, [groups, f[1], f[0] / groups, f[2], f[3]], changed);
                 (int, int) Around(int axis)
                 {
-                    int low = f[axis] - 1 - padding;
-                    return (low, sizes[axis] - ((a[axis] - 1) * stride + 1) - low + f[axis] - 1);
+                    int reach = dilation * (f[axis] - 1), low = reach - padding;
+                    return (low, sizes[axis] - ((a[axis] - 1) * stride + 1) - low + reach);
                 }
-                return Convolve(In(0), a, filters, [f[1], f[0], f[2], f[3]], sizes, 1, Around(2), Around(3), stride, 1);
+                return Convolve(In(0), a, filters, changed, sizes, 1, Around(2), Around(3), stride, dilation, groups);
             }
             case Op.ConvWeight:
             {
                 // The gradient of Conv for the filters: the images, with channels in the place of rows, convolved with
-                // what comes back, spread apart by the stride.
+                // what comes back, spread apart by the stride, at every dilation'th place. Each group of the images is
+                // beside the others in the place of channels, so that it meets its own filters.
                 int[] x = Of(0), y = Of(1);
-                int stride = t.Args[0], padding = t.Args[1];
-                string images = Turn(In(0), x, 1, 0, 2, 3), back = Turn(In(1), y, 1, 0, 2, 3);
-                (int, int) Around(int axis) => (padding, sizes[axis] + (y[axis] - 1) * stride - x[axis] - padding);
+                int stride = t.Args[0], padding = t.Args[1], dilation = t.Args[2], groups = t.Args[3];
+                int[] grouped = [x[0], groups, x[1] / groups, x[2], x[3]], beside = [x[1] / groups, groups * x[0], x[2], x[3]];
+                string turned = Turn(Reshape(In(0), x, grouped), grouped, 2, 1, 0, 3, 4);
+                string images = Reshape(turned, [x[1] / groups, groups, x[0], x[2], x[3]], beside);
+                string back = Turn(In(1), y, 1, 0, 2, 3);
+                (int, int) Around(int axis) => (padding, (sizes[axis] - 1) * dilation + (y[axis] - 1) * stride + 1 - x[axis] - padding);
                 int[] result = [sizes[1], sizes[0], sizes[2], sizes[3]];
                 string sums = Convolve(
-                    images, [x[1], x[0], x[2], x[3]], back, [y[1], y[0], y[2], y[3]], result, 1, Around(2), Around(3), 1, stride);
+                    images, beside, back, [y[1], y[0], y[2], y[3]], result, dilation, Around(2), Around(3), 1, stride, groups);
                 return Turn(sums, result, 1, 0, 2, 3);
             }
             case Op.MaxPool:

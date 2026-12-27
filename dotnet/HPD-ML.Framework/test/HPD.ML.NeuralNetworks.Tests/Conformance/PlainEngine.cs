@@ -181,6 +181,20 @@ internal sealed class PlainEngine : IEngine
                 }
                 return Each(i => (float)sums[i]);
             }
+            case Op.CumSum:
+            {
+                int axis = args[0], step = sizes.Skip(axis + 1).Aggregate(1, (all, size) => all * size);
+                bool backwards = args[1] == 1;
+                var sums = new double[o.Length];
+                for (int n = 0; n < o.Length; n++)
+                {
+                    int i = backwards ? o.Length - 1 - n : n, place = IndexOf(sizes, i)[axis];
+                    bool first = place == (backwards ? sizes[axis] - 1 : 0);
+                    sums[i] = first ? x[0][i] : sums[backwards ? i + step : i - step] + x[0][i];
+                    o[i] = (float)sums[i];
+                }
+                return o;
+            }
             case Op.Broadcast:
                 return Each(i => x[0][At(from, [.. IndexOf(sizes, i).Select((n, d) => from[d] == 1 ? 0 : n)])]);
             case Op.Permute:
@@ -320,7 +334,7 @@ internal sealed class PlainEngine : IEngine
         int[] images = (t.Op == Op.ConvInput ? t.Sizes : t.Inputs[0].Sizes);
         int[] filters = (t.Op == Op.ConvWeight ? t.Sizes : t.Inputs[1].Sizes);
         int[] results = t.Op == Op.Conv ? t.Sizes : t.Op == Op.ConvInput ? t.Inputs[0].Sizes : t.Inputs[1].Sizes;
-        int stride = t.Args[0], padding = t.Args[1];
+        int stride = t.Args[0], padding = t.Args[1], dilation = t.Args[2], groups = t.Args[3];
         var sums = new double[t.Length];
 
         for (int n = 0; n < images[0]; n++)
@@ -331,10 +345,12 @@ internal sealed class PlainEngine : IEngine
         for (int p = 0; p < filters[2]; p++)
         for (int q = 0; q < filters[3]; q++)
         {
-            int down = y * stride + p - padding, across = z * stride + q - padding;
+            int down = y * stride + p * dilation - padding, across = z * stride + q * dilation - padding;
             if (down < 0 || down >= images[2] || across < 0 || across >= images[3])
                 continue;
-            int image = ((n * images[1] + k) * images[2] + down) * images[3] + across;
+            // A filter meets the channels of its group.
+            int channel = f / (filters[0] / groups) * filters[1] + k;
+            int image = ((n * images[1] + channel) * images[2] + down) * images[3] + across;
             int weight = ((f * filters[1] + k) * filters[2] + p) * filters[3] + q;
             int result = ((n * results[1] + f) * results[2] + y) * results[3] + z;
             if (t.Op == Op.Conv)

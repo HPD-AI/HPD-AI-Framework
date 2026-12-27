@@ -60,3 +60,4 @@ The first of them that accepts an operation is taken.
 | Order | yes | none |
 | Attend | yes | yes |
 | MatMulTransposed | yes | yes |
+| CumSum | yes | yes |

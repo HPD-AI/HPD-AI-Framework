@@ -423,6 +423,18 @@ Conv | Conv 1x1x1, 2 filters of 5, stride 1, padding 5, 2 rows | A39E51645044505
 Conv | Conv 3x19x23, 7 filters of 3, stride 1, padding 1, 11 rows | 4235003BD57622D7
 Conv | Conv 2x21x22, 37 filters of 3, stride 1, padding 1, 1 rows | 4D10D2ACB52131E4
 Conv | Conv 2x21x22, 37 filters of 3, stride 1, padding 1, 17 rows | B14B86AC1C274569
+Conv | Conv 4x7x6, 6 filters of 3, stride 1, padding 1, 2 groups, 1 rows | 9A79AA320B47020F
+Conv | Conv 4x7x6, 6 filters of 3, stride 1, padding 1, 2 groups, 3 rows | 86BD74EAB3EA9178
+Conv | Conv 5x6x7, 5 filters of 3, stride 1, padding 1, 5 groups, 1 rows | 2A71AFFB69E10550
+Conv | Conv 5x6x7, 5 filters of 3, stride 1, padding 1, 5 groups, 3 rows | FC894BFEE986A170
+Conv | Conv 3x9x10, 6 filters of 3, stride 2, padding 1, 3 groups, 3 rows | 58A33E615B0F989E
+Conv | Conv 2x11x12, 3 filters of 3, stride 1, padding 2, dilation 2, 1 rows | 13273FB4D289F7CE
+Conv | Conv 2x11x12, 3 filters of 3, stride 1, padding 2, dilation 2, 3 rows | 5F9104AA0D4F0C9B
+Conv | Conv 2x3x4, 2 filters of 2, stride 3, padding 4, dilation 3, 2 rows | 6BE6A9ED5636D7E6
+Conv | Conv 8x13x15, 12 filters of 3, stride 2, padding 3, dilation 3, 4 groups, 3 rows | BDEEB55AE19E1A81
+Conv | Conv 4x9x11, 80 filters of 3, stride 1, padding 1, 2 groups, 1 rows | A054EF49F8543AFE
+Conv | Conv 4x9x11, 80 filters of 3, stride 1, padding 1, 2 groups, 17 rows | 1479BE549A50B138
+Conv | Conv 64x12x13, 64 filters of 3, stride 1, padding 2, dilation 2, 64 groups, 17 rows | 86B452152B48B9F7
 ConvInput | ConvInput 1x1x1, 1 filters of 1, stride 1, padding 0, 1 rows | A404DBE9A906FB75
 ConvInput | ConvInput 1x1x1, 1 filters of 1, stride 1, padding 0, 3 rows | BBB41D081ED169D3
 ConvInput | ConvInput 2x5x4, 3 filters of 3, stride 1, padding 1, 1 rows | E6CCE2773910BFE8
@@ -434,6 +446,18 @@ ConvInput | ConvInput 1x1x1, 2 filters of 5, stride 1, padding 5, 2 rows | 5D6F1
 ConvInput | ConvInput 3x19x23, 7 filters of 3, stride 1, padding 1, 11 rows | A54AD8BB23C87791
 ConvInput | ConvInput 2x21x22, 37 filters of 3, stride 1, padding 1, 1 rows | 96426B1C551AA9E1
 ConvInput | ConvInput 2x21x22, 37 filters of 3, stride 1, padding 1, 17 rows | 9F7BA6E7E9990911
+ConvInput | ConvInput 4x7x6, 6 filters of 3, stride 1, padding 1, 2 groups, 1 rows | A947050072106F12
+ConvInput | ConvInput 4x7x6, 6 filters of 3, stride 1, padding 1, 2 groups, 3 rows | 2CC7C81CAEE5E30E
+ConvInput | ConvInput 5x6x7, 5 filters of 3, stride 1, padding 1, 5 groups, 1 rows | 02B83C1EE67AB734
+ConvInput | ConvInput 5x6x7, 5 filters of 3, stride 1, padding 1, 5 groups, 3 rows | C9E9605846034380
+ConvInput | ConvInput 3x9x10, 6 filters of 3, stride 2, padding 1, 3 groups, 3 rows | F2D8AE7ECB923CA6
+ConvInput | ConvInput 2x11x12, 3 filters of 3, stride 1, padding 2, dilation 2, 1 rows | 23112D369421B630
+ConvInput | ConvInput 2x11x12, 3 filters of 3, stride 1, padding 2, dilation 2, 3 rows | F6A4AAFBC61B3EC0
+ConvInput | ConvInput 2x3x4, 2 filters of 2, stride 3, padding 4, dilation 3, 2 rows | 21D7CA0F67CF514E
+ConvInput | ConvInput 8x13x15, 12 filters of 3, stride 2, padding 3, dilation 3, 4 groups, 3 rows | B4253D9F299F7B4F
+ConvInput | ConvInput 4x9x11, 80 filters of 3, stride 1, padding 1, 2 groups, 1 rows | 2FD2F5167DCAAC72
+ConvInput | ConvInput 4x9x11, 80 filters of 3, stride 1, padding 1, 2 groups, 17 rows | FCC95333C6A4511B
+ConvInput | ConvInput 64x12x13, 64 filters of 3, stride 1, padding 2, dilation 2, 64 groups, 17 rows | D0BD3BAAC574DE1C
 ConvWeight | ConvWeight 1x1x1, 1 filters of 1, stride 1, padding 0, 1 rows | A404DBE9A906FB75
 ConvWeight | ConvWeight 1x1x1, 1 filters of 1, stride 1, padding 0, 3 rows | 482E8669AC37783A
 ConvWeight | ConvWeight 2x5x4, 3 filters of 3, stride 1, padding 1, 1 rows | 7C7471614C3FF555
@@ -445,6 +469,18 @@ ConvWeight | ConvWeight 1x1x1, 2 filters of 5, stride 1, padding 5, 2 rows | 9EA
 ConvWeight | ConvWeight 3x19x23, 7 filters of 3, stride 1, padding 1, 11 rows | C7601013A719B7E3
 ConvWeight | ConvWeight 2x21x22, 37 filters of 3, stride 1, padding 1, 1 rows | B6D58C648460C58A
 ConvWeight | ConvWeight 2x21x22, 37 filters of 3, stride 1, padding 1, 17 rows | 088D5E8EDE30A75B
+ConvWeight | ConvWeight 4x7x6, 6 filters of 3, stride 1, padding 1, 2 groups, 1 rows | AF5C782F5FF7D90B
+ConvWeight | ConvWeight 4x7x6, 6 filters of 3, stride 1, padding 1, 2 groups, 3 rows | C206377A0A5F0CAC
+ConvWeight | ConvWeight 5x6x7, 5 filters of 3, stride 1, padding 1, 5 groups, 1 rows | D90658F1FCD65AF4
+ConvWeight | ConvWeight 5x6x7, 5 filters of 3, stride 1, padding 1, 5 groups, 3 rows | A09A892830430155
+ConvWeight | ConvWeight 3x9x10, 6 filters of 3, stride 2, padding 1, 3 groups, 3 rows | 3B2A91E1A5A99550
+ConvWeight | ConvWeight 2x11x12, 3 filters of 3, stride 1, padding 2, dilation 2, 1 rows | C52D4E79E532A8A3
+ConvWeight | ConvWeight 2x11x12, 3 filters of 3, stride 1, padding 2, dilation 2, 3 rows | 09CA93E6D06AD0D4
+ConvWeight | ConvWeight 2x3x4, 2 filters of 2, stride 3, padding 4, dilation 3, 2 rows | 5EE05F415E9E6A43
+ConvWeight | ConvWeight 8x13x15, 12 filters of 3, stride 2, padding 3, dilation 3, 4 groups, 3 rows | FFE135C639533A8C
+ConvWeight | ConvWeight 4x9x11, 80 filters of 3, stride 1, padding 1, 2 groups, 1 rows | EE9745C16CB2F781
+ConvWeight | ConvWeight 4x9x11, 80 filters of 3, stride 1, padding 1, 2 groups, 17 rows | 29DA0321B0E3536C
+ConvWeight | ConvWeight 64x12x13, 64 filters of 3, stride 1, padding 2, dilation 2, 64 groups, 17 rows | D79C825FAE5F1A60
 MaxPool | MaxPool 1x1x1 by 1, 1 rows | C900EDDCB2B81BA3
 MaxPool | MaxPool 1x1x1 by 1, 3 rows | 4D296DCCBFB5C7A1
 MaxPool | MaxPool 2x4x6 by 2, 1 rows | 4E138228BCC3D300
@@ -650,3 +686,41 @@ MatMulTransposed | MatMulTransposed 1 with 1001 of 64, 1 rows | F5BD102FE9536E2F
 MatMulTransposed | MatMulTransposed 1 with 1001 of 64, 4 rows | FFB82E38073AE90D
 MatMulTransposed | MatMulTransposed 9 with 300 of 33, 1 rows | 16E655F289EF6104
 MatMulTransposed | MatMulTransposed 9 with 300 of 33, 4 rows | 1D5B292FEBB86706
+CumSum | CumSum of 1, 1 rows | C900EDDCB2B81BA3
+CumSum | CumSum of 1, 3 rows | 4D296DCCBFB5C7A1
+CumSum | CumSum of 1, 13 rows | A87579139A39C565
+CumSum | CumSum of 7, 1 rows | F59E26586438A44D
+CumSum | CumSum of 7, 3 rows | 008B63374E46D32A
+CumSum | CumSum of 7, 13 rows | 8385FA000DF7F259
+CumSum | CumSum of 17, 1 rows | 20DBC00BD0E0389A
+CumSum | CumSum of 17, 3 rows | 24C2E4D302B3074F
+CumSum | CumSum of 17, 13 rows | 76568A852E3921BF
+CumSum | CumSum of 33, 1 rows | CB5187A3BC21DC44
+CumSum | CumSum of 33, 3 rows | 021B429E374180C2
+CumSum | CumSum of 33, 13 rows | D91A334D23D54816
+CumSum | CumSum of 60001, 1 rows | 74920B6E390F0C94
+CumSum | CumSum of 259, 257 rows | 47B0C2F32A7A9C27
+CumSum | CumSum backwards of 1, 1 rows | C900EDDCB2B81BA3
+CumSum | CumSum backwards of 1, 3 rows | 4D296DCCBFB5C7A1
+CumSum | CumSum backwards of 1, 13 rows | A87579139A39C565
+CumSum | CumSum backwards of 7, 1 rows | 80EEA5C330DD4DE1
+CumSum | CumSum backwards of 7, 3 rows | BFD3331ACC24A695
+CumSum | CumSum backwards of 7, 13 rows | EE9F9FAC0157A495
+CumSum | CumSum backwards of 17, 1 rows | A9D0FEC8454638F9
+CumSum | CumSum backwards of 17, 3 rows | 517151D3F200BD0C
+CumSum | CumSum backwards of 17, 13 rows | C6A4D240E714250D
+CumSum | CumSum backwards of 33, 1 rows | FADA7860FB3345C7
+CumSum | CumSum backwards of 33, 3 rows | 4A2E70264D78503C
+CumSum | CumSum backwards of 33, 13 rows | B1EAA20E2D149C6D
+CumSum | CumSum backwards of 60001, 1 rows | 7ACA04FCE98C8743
+CumSum | CumSum backwards of 259, 257 rows | 0BD60D581B1A825E
+CumSum | CumSum inside, 1 rows | 9471C2359F7BE326
+CumSum | CumSum inside, 3 rows | 619CC8EA55E74B16
+CumSum | CumSum inside, 13 rows | C2B26530C1B74981
+CumSum | CumSum inside, long and many side by side, 1 rows | F86AC425C2665032
+CumSum | CumSum inside, long and many side by side, 3 rows | 7DCF4C80DAC4FB7F
+CumSum | CumSum over two groups, 1 rows | F19DAD39A7067E60
+CumSum | CumSum over two groups, 3 rows | D362BD1B7C7EAB24
+CumSum | CumSum of rows, 3 rows | A6D2907A715304C2
+CumSum | CumSum of rows, 13 rows | A4FA611FDECE1CC0
+CumSum | CumSum of rows, 257 rows | DBF0F40E60326A04

@@ -52,6 +52,13 @@ internal sealed class PlainPlan : IKernelPlan
         _tensor = tensor;
         if (tensor.Inputs.Length == 0 || PlainMatrices.Does(tensor.Op) || tensor.Op is Op.MaxPool or Op.MaxPoolBack or Op.Put or Op.FirstAt or Op.Order)
             return;
+        if (tensor.Op == Op.CumSum)
+        {
+            // Each part does some of the lines.
+            int lines = tensor.Length / tensor.Sizes[tensor.Args[0]];
+            _parts = (int)Math.Clamp(tensor.Length * 2L / LeastWork, 1, Math.Min(lines, mostTiles));
+            return;
+        }
         if (tensor.Op == Op.Attend)
         {
             // Each part does some of the queries.
@@ -113,7 +120,7 @@ internal sealed class PlainPlan : IKernelPlan
 
     public bool Adds => PlainMatrices.Does(_tensor.Op) && _tensor.Op != Op.ConvWeight;
 
-    public bool WritesOver(int input) => PlainKernel.IsInPlace(_tensor.Op) || (_tensor.Op == Op.Put && input == 0);
+    public bool WritesOver(int input) => PlainKernel.IsInPlace(_tensor.Op) || (_tensor.Op is Op.Put or Op.CumSum && input == 0);
 
     /// <summary>It does not need an input of a Select if its numbers are all the same and it knows which.</summary>
     public bool Reads(int input) => _tensor.Op != Op.Select || input == 0 || _same[input - 1] is null;
@@ -149,6 +156,8 @@ internal sealed class PlainPlan : IKernelPlan
             PlainAttention.Compute(_tensor, call.A.Floats, call.C.Floats, call.D.Floats, call.Scratch, result, part, _parts);
         else if (_tensor.Op == Op.MatMulTransposed)
             Dots(a, call.B.Floats, result, part);
+        else if (_tensor.Op == Op.CumSum)
+            RunningSums(a, result, part);
         else if (_tensor.Op == Op.Order)
             Order(a, MemoryMarshal.Cast<float, long>(call.Scratch.AsSpan())[.._tensor.Sizes[^1]], result);
         else if (_axes.Length > 0)
@@ -165,6 +174,38 @@ internal sealed class PlainPlan : IKernelPlan
         }
 
         static Span<float> Part(ArraySegment<float> all, int first, int count) => all.Array is null ? default : all.AsSpan(first, count);
+    }
+
+    /// <summary>
+    /// Some lines of a CumSum, several side by side, because their numbers lie next to each other. Each is added up in
+    /// double, and reads a number before it writes there, so the output may be the input.
+    /// </summary>
+    private void RunningSums(ReadOnlySpan<float> numbers, Span<float> result, int part)
+    {
+        int axis = _tensor.Args[0], length = _tensor.Sizes[axis], step = 1;
+        for (int d = axis + 1; d < _tensor.Sizes.Length; d++)
+            step *= _tensor.Sizes[d];
+        int lines = _tensor.Length / length;
+        int line = (int)((long)lines * part / _parts), end = (int)((long)lines * (part + 1) / _parts);
+        bool backwards = _tensor.Args[1] == 1;
+        const int most = 64;
+        Span<double> sums = stackalloc double[most];
+        while (line < end)
+        {
+            int count = Math.Min(Math.Min(most, end - line), step - line % step);
+            int start = line / step * length * step + line % step;
+            for (int i = 0; i < length; i++)
+            {
+                int at = start + (backwards ? length - 1 - i : i) * step;
+                for (int c = 0; c < count; c++)
+                {
+                    // The first is taken as it is, so that -0 stays -0.
+                    sums[c] = i == 0 ? numbers[at + c] : sums[c] + numbers[at + c];
+                    result[at + c] = (float)sums[c];
+                }
+            }
+            line += count;
+        }
     }
 
     private void Dots(ReadOnlySpan<float> left, ReadOnlySpan<float> table, Span<float> result, int part)

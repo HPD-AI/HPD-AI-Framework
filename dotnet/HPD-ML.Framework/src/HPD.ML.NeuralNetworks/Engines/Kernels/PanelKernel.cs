@@ -6,7 +6,7 @@ using System.Runtime.InteropServices;
 /// MatMul, Conv and ConvInput in float. Each is a matrix product, left x right, whose right side is laid out in
 /// <see cref="Panels"/>. For a convolution that layout picks the numbers out of the images, and it does so piece by
 /// piece, because all of them together would take many times the memory of the images. A right matrix that is a frozen
-/// weight is laid out once, when it is prepared.
+/// weight is laid out once, when it is prepared. A convolution in groups is one such product for each group of each image.
 /// </summary>
 /// <remarks>Next to an image there are zeros, so a weight that is infinite gives NaN there.</remarks>
 internal sealed class PanelKernel : IKernel
@@ -52,6 +52,7 @@ internal sealed class PanelPlan : IKernelPlan
 
     // Of a convolution. The result here is that of Conv, also in the operations that go backwards.
     private readonly int _images, _channels, _height, _width, _filters, _filterHeight, _filterWidth, _resultHeight, _resultWidth, _stride, _padding;
+    private readonly int _dilation, _groups = 1;
 
     public PanelPlan(Tensor tensor, int mostTiles, bool prepared)
     {
@@ -70,12 +71,14 @@ internal sealed class PanelPlan : IKernelPlan
             (_images, _channels, _height, _width) = (images[0], images[1], images[2], images[3]);
             (_filters, _filterHeight, _filterWidth) = (second[0], second[2], second[3]);
             (_resultHeight, _resultWidth) = (result[2], result[3]);
-            (_stride, _padding) = (tensor.Args[0], tensor.Args[1]);
+            (_stride, _padding, _dilation, _groups) = (tensor.Args[0], tensor.Args[1], tensor.Args[2], tensor.Args[3]);
+            // From here on, the channels and filters are those of one group.
+            (_channels, _filters) = (_channels / _groups, _filters / _groups);
 
             int filter = _filterHeight * _filterWidth, places = _resultHeight * _resultWidth;
             (_matrices, _rows, _inner, _columns) = _op == Op.Conv
-                ? (_images, _filters, _channels * filter, places)
-                : (_images, _channels, _filters * filter, _height * _width);
+                ? (_images * _groups, _filters, _channels * filter, places)
+                : (_images * _groups, _channels, _filters * filter, _height * _width);
         }
 
         _panels = Panels.CountFor(_columns);
@@ -90,7 +93,7 @@ internal sealed class PanelPlan : IKernelPlan
         {
             Op.MatMul => (_isSmall || _isPrepared ? 0 : Laid, 0),
             Op.Conv => (0, (long)_inner * Panels.Width),
-            _ => ((long)_rows * _inner, (long)_inner * Panels.Width)
+            _ => ((long)_groups * _rows * _inner, (long)_inner * Panels.Width)
         };
         Sizes = new(_op == Op.MatMul && (!_isSmall || CanKeepLayout) ? Laid * sizeof(float) : 0, (shared + own * _parts) * sizeof(float), _parts);
         (_shared, _own) = ((int)shared, (int)own);
@@ -217,8 +220,10 @@ internal sealed class PanelPlan : IKernelPlan
     // ---- Convolutions ----
 
     /// <summary>For Conv, some places of a result, and for ConvInput, some pixels of an image.</summary>
-    private void ConvolvePanel(in KernelCall call, Span<float> panel, int image, int p)
+    /// <param name="matrix">Which group of which image: the groups of the first image come first.</param>
+    private void ConvolvePanel(in KernelCall call, Span<float> panel, int matrix, int p)
     {
+        int image = matrix / _groups, group = matrix % _groups;
         int columns = ColumnsOf(p), first = p * Panels.Width, width = _op == Op.Conv ? _resultWidth : _width;
         panel.Clear();
         for (int column = 0; column < columns;)
@@ -226,14 +231,14 @@ internal sealed class PanelPlan : IKernelPlan
             // The part of the panel that is in one line of the image.
             int line = (first + column) / width, from = (first + column) % width, to = Math.Min(width, from + columns - column);
             if (_op == Op.Conv)
-                PickPixels(call.A.Floats.AsSpan(image * _channels * _height * _width), panel[column..], line, from, to);
+                PickPixels(call.A.Floats.AsSpan(matrix * _channels * _height * _width), panel[column..], line, from, to);
             else
-                PickResults(call.A.Floats.AsSpan(image * _filters * _resultHeight * _resultWidth), panel[column..], line, from, to);
+                PickResults(call.A.Floats.AsSpan(matrix * _filters * _resultHeight * _resultWidth), panel[column..], line, from, to);
             column += to - from;
         }
         Panels.AddProduct(
-            _op == Op.Conv ? call.B.Floats : call.Scratch, _inner, panel, _inner, _rows,
-            call.Output.Floats.AsSpan(image * _rows * _columns + first), _columns, columns);
+            (_op == Op.Conv ? call.B.Floats : call.Scratch).AsSpan(group * _rows * _inner), _inner, panel, _inner, _rows,
+            call.Output.Floats.AsSpan(matrix * _rows * _columns + first), _columns, columns);
     }
 
     /// <summary>For each weight of a filter a line, with the pixels that it meets at places 'from' to 'to' of this line of the result.</summary>
@@ -243,13 +248,13 @@ internal sealed class PanelPlan : IKernelPlan
         for (int k = 0; k < _channels; k++)
         for (int p = 0; p < _filterHeight; p++)
         {
-            int y = line * _stride + p - _padding;
+            int y = line * _stride + p * _dilation - _padding;
             for (int q = 0; q < _filterWidth; q++, at += Panels.Width)
             {
                 var (first, end) = Meets(q, from, to);
                 if (y < 0 || y >= _height || first >= end)
                     continue;
-                int pixel = (k * _height + y) * _width + first * _stride + q - _padding;
+                int pixel = (k * _height + y) * _width + first * _stride + q * _dilation - _padding;
                 if (_stride == 1)
                     image.Slice(pixel, end - first).CopyTo(panel[(at + first - from)..]);
                 else
@@ -269,13 +274,13 @@ internal sealed class PanelPlan : IKernelPlan
         for (int c = 0; c < _filters; c++)
         for (int p = _filterHeight - 1; p >= 0; p--)
         {
-            int y = line + _padding - p;
+            int y = line + _padding - p * _dilation;
             bool isThere = y >= 0 && y % _stride == 0 && y / _stride < _resultHeight;
             for (int q = 0; q < _filterWidth; q++, at += Panels.Width)
             {
                 if (!isThere)
                     continue;
-                int shift = q - _padding;
+                int shift = q * _dilation - _padding;
                 int first = Math.Max(0, Up(from - shift)), end = Math.Min(_resultWidth, Up(to - shift));
                 if (first >= end)
                     continue;
@@ -296,17 +301,18 @@ internal sealed class PanelPlan : IKernelPlan
     private void TurnFilters(ReadOnlySpan<float> filters, Span<float> turned)
     {
         int at = 0;
+        for (int g = 0; g < _groups; g++)
         for (int k = 0; k < _channels; k++)
         for (int c = 0; c < _filters; c++)
         for (int p = _filterHeight - 1; p >= 0; p--, at += _filterWidth)
-            filters.Slice(((c * _channels + k) * _filterHeight + p) * _filterWidth, _filterWidth).CopyTo(turned[at..]);
+            filters.Slice((((g * _filters + c) * _channels + k) * _filterHeight + p) * _filterWidth, _filterWidth).CopyTo(turned[at..]);
     }
 
     /// <summary>Which of the places 'from' to 'to' in a line of the result meet a pixel with weight q of a filter.</summary>
     private (int First, int End) Meets(int q, int from, int to)
     {
         // Place j meets pixel j * stride + shift.
-        int shift = q - _padding;
+        int shift = q * _dilation - _padding;
         return (Math.Max(from, Up(-shift)), Math.Min(to, Up(_width - shift)));
     }
 

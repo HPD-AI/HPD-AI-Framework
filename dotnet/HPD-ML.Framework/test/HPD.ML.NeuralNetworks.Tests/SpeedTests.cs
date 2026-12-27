@@ -55,9 +55,61 @@ public class SpeedTests
             }
 
             Tensor xs = new(Op.Input, x), ws = new(Op.Input, w), ys = new(Op.Input, y);
-            Assert.Equal(result, Run(new(Op.Conv, y, [xs, ws], [stride, padding]), (xs, images), (ws, filters)));
-            Assert.Equal(toImages, Run(new(Op.ConvInput, x, [ys, ws], [stride, padding]), (ys, back), (ws, filters)));
-            Assert.Equal(toFilters, Run(new(Op.ConvWeight, w, [xs, ys], [stride, padding]), (xs, images), (ys, back)));
+            Assert.Equal(result, Run(new(Op.Conv, y, [xs, ws], [stride, padding, 1, 1]), (xs, images), (ws, filters)));
+            Assert.Equal(toImages, Run(new(Op.ConvInput, x, [ys, ws], [stride, padding, 1, 1]), (ys, back), (ws, filters)));
+            Assert.Equal(toFilters, Run(new(Op.ConvWeight, w, [xs, ys], [stride, padding, 1, 1]), (xs, images), (ys, back)));
+        }
+    }
+
+    [Fact]
+    public void ConvolutionsInGroupsAndSpreadOut_GiveTheBitsOfThePlainLoop()
+    {
+        var random = new Random(3);
+        for (int run = 0; run < 400; run++)
+        {
+            int stride = random.Next(1, 4), padding = random.Next(0, 4), dilation = random.Next(1, 4);
+            // Now and then enough filters and images for several panels and groups of images.
+            bool many = run % 20 == 0;
+            int groups = random.Next(1, 5), channels = random.Next(1, 4), filters = many ? random.Next(33, 80) : random.Next(1, 4);
+            int tall = random.Next(1, 4), wide = random.Next(1, 4);
+            int[] x = [many ? 9 : random.Next(1, 4), groups * channels, random.Next((tall - 1) * dilation + 1, 20), random.Next((wide - 1) * dilation + 1, 40)];
+            int[] w = [groups * filters, channels, tall, wide];
+            int[] y = [x[0], w[0], (x[2] + 2 * padding - (tall - 1) * dilation - 1) / stride + 1, (x[3] + 2 * padding - (wide - 1) * dilation - 1) / stride + 1];
+            float[] images = Numbers(random, Count(x)), weights = Numbers(random, Count(w)), back = Numbers(random, Count(y));
+            float[] result = new float[back.Length], toImages = new float[images.Length], toFilters = new float[weights.Length];
+
+            // In groups of images, each added up on its own, as the gradient of the filters is.
+            int imageGroups = FilterGradientPlan.Groups(x[0], weights.Length);
+            for (int group = 0; group < imageGroups; group++)
+            {
+                var sums = new float[toFilters.Length];
+                for (int n = x[0] * group / imageGroups; n < x[0] * (group + 1) / imageGroups; n++)
+                for (int c = 0; c < y[1]; c++)
+                for (int k = 0; k < channels; k++)
+                for (int i = 0; i < y[2]; i++)
+                for (int p = 0; p < tall; p++)
+                for (int q = 0; q < wide; q++)
+                for (int j = 0; j < y[3]; j++)
+                {
+                    int h = i * stride + p * dilation - padding, v = j * stride + q * dilation - padding;
+                    bool there = h >= 0 && h < x[2] && v >= 0 && v < x[3];
+                    int pixel = ((n * x[1] + c / filters * channels + k) * x[2] + h) * x[3] + v;
+                    int weight = ((c * channels + k) * tall + p) * wide + q, place = ((n * y[1] + c) * y[2] + i) * y[3] + j;
+                    if (!there)
+                        continue;
+                    Add(ref result[place], images[pixel], weights[weight]);
+                    Add(ref toImages[pixel], back[place], weights[weight]);
+                    Add(ref sums[weight], images[pixel], back[place]);
+                }
+                for (int i = 0; i < sums.Length; i++)
+                    toFilters[i] = group == 0 ? sums[i] : toFilters[i] + sums[i];
+            }
+
+            Tensor xs = new(Op.Input, x), ws = new(Op.Input, w), ys = new(Op.Input, y);
+            int[] args = [stride, padding, dilation, groups];
+            Assert.Equal(result, Run(new(Op.Conv, y, [xs, ws], args), (xs, images), (ws, weights)));
+            Assert.Equal(toImages, Run(new(Op.ConvInput, x, [ys, ws], args), (ys, back), (ws, weights)));
+            Assert.Equal(toFilters, Run(new(Op.ConvWeight, w, [xs, ys], args), (xs, images), (ys, back)));
         }
     }
 
@@ -117,7 +169,7 @@ public class SpeedTests
                 expected[i] += sums[i];
         }
         Tensor xs = new(Op.Input, [images, 2, height, width]), ys = new(Op.Input, [images, filters, height, width]);
-        Assert.Equal(expected, Run(new(Op.ConvWeight, [filters, 2, 3, 3], [xs, ys], [1, 1]), (xs, pixels), (ys, back)));
+        Assert.Equal(expected, Run(new(Op.ConvWeight, [filters, 2, 3, 3], [xs, ys], [1, 1, 1, 1]), (xs, pixels), (ys, back)));
     }
 
     /// <summary>Steps that go through a few rows at a time, in all kinds of orders, with steps between them that need all rows.</summary>
@@ -173,7 +225,7 @@ public class SpeedTests
             3 => Where(any(), any(), 0f),
             4 => Where(any(), 0.5f, any()),
             5 => Tanh(Conv(any(), inputs[2], 1, 1)),
-            6 => Tanh(new(Op.ConvInput, any().Sizes, [any(), inputs[2]], [1, 1])),
+            6 => Tanh(new(Op.ConvInput, any().Sizes, [any(), inputs[2]], [1, 1, 1, 1])),
             7 => Expand(Reshape(MaxPool(any(), 2), rows, 3, 12, 1, 12, 1), [rows, 3, 12, 2, 12, 2]) is var large ? Reshape(large, any().Sizes) : null!,
             8 => any() is var x ? new(Op.MaxPoolBack, x.Sizes, [x, MaxPool(x, 4), MaxPool(any(), 4)], [4]) : null!,
             9 => any() - Mean(any(), 0, 2, 3),
@@ -201,7 +253,7 @@ public class SpeedTests
             Expand(Sum(x, 0), x.Sizes), Expand(Reshape(Sum(x, 2), 37, 5, 1, 43), x.Sizes), Expand(Reshape(Sum(x, 1, 3), 37, 1, 41, 1), x.Sizes),
             Permute(x, 3, 2, 1, 0), Permute(x, 0, 2, 3, 1), Permute(x, 1, 0, 2, 3), Permute(x, 0, 1, 3, 2), MaxPool(x, 4), new(Op.MaxPoolBack, [37, 5, 40, 40], [x[.., .., ..40, ..40], MaxPool(x, 4), MaxPool(y, 4)], [4]),
             Slice(x, 0, 3, 30), Slice(x, 2, 5, 31), Slice(x, 3, 1, 40), Pad(x, 0, 2, 1), Pad(x, 2, 3, 4), Pad(x, 3, 0, 5),
-            MatMul(a, b), Conv(x, w, 1, 1), Conv(x, w, 2, 1), new(Op.ConvInput, x.Sizes, [g, w], [1, 1]), new(Op.ConvWeight, w.Sizes, [x, g], [1, 1])
+            MatMul(a, b), Conv(x, w, 1, 1), Conv(x, w, 2, 1), new(Op.ConvInput, x.Sizes, [g, w], [1, 1, 1, 1]), new(Op.ConvWeight, w.Sizes, [x, g], [1, 1, 1, 1])
         ];
 
         int before = Cores.Count;
@@ -290,7 +342,7 @@ public class SpeedTests
         float sum = 0;
         for (int i = 0; i < 9; i++)
             Add(ref sum, image[i / 3 * 5 + i % 3], filter[i]);
-        int[] args = [int.MaxValue, 0];
+        int[] args = [int.MaxValue, 0, 1, 1];
         Assert.Equal([sum], Run(new(Op.Conv, one.Sizes, [x, w], args), (x, image), (w, filter)));
         Assert.Equal(Enumerable.Range(0, 9).Select(i => image[i / 3 * 5 + i % 3]), Run(new(Op.ConvWeight, w.Sizes, [x, one], args), (x, image), (one, [1f])));
         Assert.Equal(filter, Run(new(Op.ConvInput, x.Sizes, [one, w], args), (one, [1f]), (w, filter)).Where((_, i) => i / 5 < 3 && i % 5 < 3));

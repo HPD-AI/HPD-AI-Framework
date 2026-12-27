@@ -164,6 +164,48 @@ internal sealed unsafe class MlxOps(MlxLibrary library) : IDisposable
         return Reduce(&mlx_sum_axes, lines, [1]);
     }
 
+    /// <summary>
+    /// A CumSum. MLX adds one number after another in float, so as with a long sum, it is done in groups: within each
+    /// group, and then each group is added what the groups before it came to, which are added up the same way.
+    /// </summary>
+    private mlx_array_ CumSum(mlx_array_ x, int[] sizes, int axis, bool backwards)
+    {
+        int length = sizes[axis];
+        if (length <= Group)
+            return Running(x, axis, backwards);
+        // The lines to add up, each in one axis.
+        int[] order = [.. Enumerable.Range(0, sizes.Length).Where(d => d != axis), axis];
+        int rows = sizes.Aggregate(1, (all, size) => all * size) / length, groups = (length + Group - 1) / Group;
+        var lines = Reshape(Turn(x, order), [rows, length]);
+        if (backwards)
+        {
+            var r = mlx_array_new();
+            lines = Made(r, mlx_flip_axis(&r, lines, 1, _s));
+        }
+        if (groups * Group > length)
+            lines = Padded(lines, [0, 0], [0, groups * Group - length]);
+        var within = Running(Reshape(lines, [rows, groups, Group]), 2, false);
+        var totals = Reshape(Part(within, [0, 0, Group - 1], [rows, groups, 1]), [rows, groups]);
+        var before = Padded(Part(CumSum(totals, [rows, groups], 1, false), [0, 0], [rows, groups - 1]), [0, 1], [0, 0]);
+        // The first group has nothing before it, and adding 0 would turn -0 into 0.
+        var first = Reshape(Two(&mlx_equal, Range(groups, mlx_dtype_.MLX_INT32), Number(0)), [1, groups, 1]);
+        var sums = Where(first, within, Two(&mlx_add, within, Reshape(before, [rows, groups, 1])));
+        sums = Part(Reshape(sums, [rows, groups * Group]), [0, 0], [rows, length]);
+        if (backwards)
+        {
+            var r = mlx_array_new();
+            sums = Made(r, mlx_flip_axis(&r, sums, 1, _s));
+        }
+        int[] turned = [.. order.Select(d => sizes[d])], back = [.. Enumerable.Range(0, order.Length).OrderBy(d => order[d])];
+        return Turn(Reshape(sums, turned), back);
+    }
+
+    private mlx_array_ Running(mlx_array_ x, int axis, bool backwards)
+    {
+        var r = mlx_array_new();
+        return Made(r, mlx_cumsum_axis(&r, x, axis, backwards, true, new mlx_optional_dtype_ { value = mlx_dtype_.MLX_FLOAT32, has_value = true }, _s));
+    }
+
     // Numbers that name a line or a position.
 
     /// <summary>Whether all of these are whole numbers from 0 to below the limit.</summary>
@@ -221,7 +263,7 @@ internal sealed unsafe class MlxOps(MlxLibrary library) : IDisposable
 
     private mlx_array_ Convolve(
         mlx_array_ images, mlx_array_ filters, int[] result, int stride, (int Low, int High) down, (int Low, int High) across,
-        int apart, int spread)
+        int apart, int spread, int groups)
     {
         // MLX has the channels last: images are rows, height, width, channels, and filters out, height, width, in.
         var x = Turn(images, 0, 2, 3, 1);
@@ -233,8 +275,9 @@ internal sealed unsafe class MlxOps(MlxLibrary library) : IDisposable
         int* aparts = stackalloc int[] { apart, apart };
         var r = mlx_array_new();
         var sums = Turn(
-            Made(r, mlx_conv_general(&r, x, f, strides, 2, low, 2, high, 2, spreads, 2, aparts, 2, 1, false, _s)), 0, 3, 1, 2);
-        // Padding below 0 takes places away. With a stride of 1, which is the only case, that is a part of the result.
+            Made(r, mlx_conv_general(&r, x, f, strides, 2, low, 2, high, 2, spreads, 2, aparts, 2, groups, false, _s)), 0, 3, 1, 2);
+        // Padding below 0 takes places away. Before the images that only happens with a stride of 1, and after them any
+        // stride gives at least as many places as wanted. So either way it is a part of the result.
         if (down.Low >= 0 && down.High >= 0 && across.Low >= 0 && across.High >= 0)
             return sums;
         return Part(sums, [0, 0, Math.Max(-down.Low, 0), Math.Max(-across.Low, 0)], result);
@@ -305,6 +348,8 @@ internal sealed unsafe class MlxOps(MlxLibrary library) : IDisposable
                 return Reshape(t.Args.Length == 0 ? a : Sum(a, Of(0), t.Args), sizes);
             case Op.Max:
                 return Reshape(t.Args.Length == 0 ? a : Largest(a, t.Args), sizes);
+            case Op.CumSum:
+                return CumSum(a, Of(0), t.Args[0], t.Args[1] == 1);
             case Op.Broadcast:
                 return Spread(a, sizes);
             case Op.Reshape:
@@ -330,34 +375,39 @@ internal sealed unsafe class MlxOps(MlxLibrary library) : IDisposable
             case Op.Conv:
             {
                 int padding = t.Args[1];
-                return Convolve(a, inputs[1], sizes, t.Args[0], (padding, padding), (padding, padding), 1, 1);
+                return Convolve(a, inputs[1], sizes, t.Args[0], (padding, padding), (padding, padding), 1, t.Args[2], t.Args[3]);
             }
             case Op.ConvInput:
             {
                 // The gradient of Conv for the images: a convolution of the result spread out, with the filters turned
-                // around, and in and out changed over.
+                // around, and in and out changed over within each group.
                 int[] f = Of(1), x = Of(0);
-                int stride = t.Args[0], padding = t.Args[1];
+                int stride = t.Args[0], padding = t.Args[1], dilation = t.Args[2], groups = t.Args[3];
                 int* axes = stackalloc int[] { 2, 3 };
                 var r = mlx_array_new();
-                var filters = Turn(Made(r, mlx_flip_axes(&r, inputs[1], axes, 2, _s)), 1, 0, 2, 3);
+                var back = Made(r, mlx_flip_axes(&r, inputs[1], axes, 2, _s));
+                var turned = Turn(Reshape(back, groups, f[0] / groups, f[1], f[2], f[3]), 0, 2, 1, 3, 4);
+                var filters = Reshape(turned, f[1] * groups, f[0] / groups, f[2], f[3]);
                 (int, int) Around(int axis)
                 {
-                    int low = f[axis] - 1 - padding;
-                    return (low, sizes[axis] - ((x[axis] - 1) * stride + 1) - low + f[axis] - 1);
+                    int reach = dilation * (f[axis] - 1), low = reach - padding;
+                    return (low, sizes[axis] - ((x[axis] - 1) * stride + 1) - low + reach);
                 }
-                return Convolve(a, filters, sizes, 1, Around(2), Around(3), stride, 1);
+                return Convolve(a, filters, sizes, 1, Around(2), Around(3), stride, dilation, groups);
             }
             case Op.ConvWeight:
             {
                 // The gradient of Conv for the filters: the images, with channels in the place of rows, convolved with
-                // what comes back, spread apart by the stride.
+                // what comes back, spread apart by the stride, at every dilation'th place. Each group of the images is
+                // beside the others in the place of channels, so that it meets its own filters.
                 int[] x = Of(0), y = Of(1);
-                int stride = t.Args[0], padding = t.Args[1];
-                (int, int) Around(int axis) => (padding, sizes[axis] + (y[axis] - 1) * stride - x[axis] - padding);
+                int stride = t.Args[0], padding = t.Args[1], dilation = t.Args[2], groups = t.Args[3];
+                var turned = Turn(Reshape(a, x[0], groups, x[1] / groups, x[2], x[3]), 2, 1, 0, 3, 4);
+                var images = Reshape(turned, x[1] / groups, groups * x[0], x[2], x[3]);
+                (int, int) Around(int axis) => (padding, (sizes[axis] - 1) * dilation + (y[axis] - 1) * stride + 1 - x[axis] - padding);
                 var sums = Convolve(
-                    Turn(a, 1, 0, 2, 3), Turn(inputs[1], 1, 0, 2, 3), [sizes[1], sizes[0], sizes[2], sizes[3]], 1,
-                    Around(2), Around(3), 1, stride);
+                    images, Turn(inputs[1], 1, 0, 2, 3), [sizes[1], sizes[0], sizes[2], sizes[3]], dilation,
+                    Around(2), Around(3), 1, stride, groups);
                 return Turn(sums, 1, 0, 2, 3);
             }
             case Op.MaxPool:

@@ -246,6 +246,10 @@ public sealed class Gradients
             case Op.Tanh:
                 add(a, () => g * (1f - t * t));
                 break;
+            case Op.CumSum:
+                // A number is part of all sums from its own on: the same sum from the other end.
+                add(a, () => new(Op.CumSum, a.Sizes, [g], [t.Args[0], 1 - t.Args[1]]));
+                break;
             case Op.Relu:
                 // t is above 0 where a is, and then nobody needs a any more.
                 add(a, () => Tensor.Where(t, g, 0f));

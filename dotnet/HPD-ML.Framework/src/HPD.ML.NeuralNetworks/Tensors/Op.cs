@@ -55,5 +55,11 @@ internal enum Op
     /// For every line of the first, its product with every line of the second, a matrix: a x b^T, without turning b over.
     /// Args are as those of MatMul.
     /// </summary>
-    MatMulTransposed
+    MatMulTransposed,
+
+    /// <summary>
+    /// Along one axis, each number added to all before it, or to all after it. Args are the axis, and 1 for those after.
+    /// The sums are kept exact enough that a long one loses little, and the first number is given as it is.
+    /// </summary>
+    CumSum
 }
