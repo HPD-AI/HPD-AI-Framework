@@ -22,9 +22,9 @@ public class ConformanceTests
     [MissingEngine(everyOperation: true)]
     public void Operation_AndItsGradient(string engine, string operation)
     {
-        var under = Engines.Named(engine);
-        IEngine tested = under.Make(), reference = under.Against();
         var op = Enum.Parse<Op>(operation);
+        var under = Engines.Named(engine).For(op);
+        IEngine tested = under.Make(), reference = under.Against();
         foreach (var made in Cases.Every(op))
         {
             var graph = made.WithGradients;
@@ -96,7 +96,7 @@ public class ConformanceTests
                 var its = alone.Run([.. numbers.Select((n, i) => many.Use.Leaves[i].PerRow ? Row(n, row, many.Rows) : n)]);
                 for (int i = 0; i < its.Length; i++)
                     if (perRow[i])
-                        Near.Check(Row(together[i], row, many.Rows), its[i], Engines.Named(engine).OwnDistance, $"{many.Name}, row {row}, output {i}");
+                        Near.Check(Row(together[i], row, many.Rows), its[i], Engines.Named(engine).For(Enum.Parse<Op>(operation)).OwnDistance, $"{many.Name}, row {row}, output {i}");
             }
         }
 

@@ -22,7 +22,12 @@ using Xunit.Sdk;
 /// Why it cannot run here, such as "no NVIDIA GPU", or null if it can. Its tests are then reported as skipped.
 /// </param>
 internal sealed record EngineUnderTest(
-    string Name, Func<IEngine> Make, Func<IEngine> Against, float Distance, Func<string?>? Missing = null, float OwnDistance = 0, bool FlushesSubnormals = false);
+    string Name, Func<IEngine> Make, Func<IEngine> Against, float Distance, Func<string?>? Missing = null, float OwnDistance = 0, bool FlushesSubnormals = false, float LoopDistance = 0)
+{
+    /// <summary>The same engine, with the distances that hold for this operation.</summary>
+    public EngineUnderTest For(Op op)
+        => op == Op.While && LoopDistance > 0 ? this with { Distance = LoopDistance, OwnDistance = LoopDistance } : this;
+}
 
 internal static class Engines
 {
@@ -37,7 +42,9 @@ internal static class Engines
 #elif HPD_ML_PJRT
         // XLA adds up in its own order, and has its own Exp and its like. It runs on the device of the plugin that
         // HPD_ML_PJRT names: only a plugin for the CPU has been tried.
-        new("pjrt", () => new Pjrt.PjrtEngine(cache: new Pjrt.ProgramCache(null)), () => new CpuEngine(), 1e-5f, PjrtTests.Missing, OwnDistance: 1e-5f, FlushesSubnormals: PjrtTests.OnCpu()),
+        new("pjrt", () => new Pjrt.PjrtEngine(cache: new Pjrt.ProgramCache(null)), () => new CpuEngine(), 1e-5f, PjrtTests.Missing, OwnDistance: 1e-5f, FlushesSubnormals: PjrtTests.OnCpu(),
+            // A GPU's rounding in a loop's matrix products adds up: on a Tesla T4 it was 1.1e-5 apart after three of them.
+            LoopDistance: PjrtTests.OnCpu() ? 0 : 2e-5f),
 #elif HPD_ML_MLX
         // MLX adds up in its own order, and has its own Exp and its like. On a Mac it runs on the graphics processor,
         // elsewhere on the CPU with the library that HPD_ML_MLX names. A graphics processor takes numbers below the
