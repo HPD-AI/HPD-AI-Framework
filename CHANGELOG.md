@@ -41,6 +41,7 @@ All notable changes to the HPD AI Framework are documented in this file.
 
 ### Fixes
 
+- **Listing workflow runs no longer damages one that is running.** `JsonGraphJournalStore.ListUnfinishedAsync` could cut a line another run was still writing to its journal. On Windows, reading or listing journals also failed while a run was writing, and could make that run's write fail.
 - **Lip sync.** Sender reports no longer step with the host's wall clock, the video's report line no longer moves, and a pause in unscheduled audio is carried in its RTP timestamp.
 - **Most of a browser's congestion feedback was refused.** Chrome pads a transport-cc packet whose length is not a multiple of four and sets RTCP's padding bit, which the reader took for a malformed packet. The bandwidth estimate of a browser call stayed near its start, or was halved for want of feedback.
 - **A padded last RTCP packet was refused** by the readers of reports, names, NACK, PLI, FIR, REMB and RFC 8888 feedback. RFC 3550 allows it. `RtcpPacketReader.TryRemovePadding` is new.
