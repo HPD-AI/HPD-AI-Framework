@@ -31,6 +31,9 @@ public sealed class SqliteFileLifecycleTests
             var incomplete = 0;
             await using (var store = SqliteTestFactory.Create(new HPDBaseSqliteOptions { DataSource = path }, initializeSchema: cancelled))
             {
+                if (cancelled) // so that a read that completes succeeds, and only the others are counted
+                    (await store.CreateAsync(Collection(), new RecordCreateRequest { RequestedId = RecordId.Create("one"), Payload = Payload() }, Operation(BaseOperationKind.Create)))
+                        .Status.Should().Be(OperationStatus.Created);
                 for (var index = 0; index < 300; index++)
                 {
                     using var stop = new CancellationTokenSource();
