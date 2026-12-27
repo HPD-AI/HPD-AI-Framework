@@ -96,6 +96,31 @@ public sealed class RuntimeEnvironment
             : null;
     }
 
+    /// <summary>
+    /// Ends a run whose sandbox ended: asking for the same access again gives another sandbox, or none. The run is not continued in the new
+    /// one, because the model would take what it left in the old one to be there.
+    /// </summary>
+    internal async ValueTask ThrowIfLostAsync(
+        IRuntimeCapabilityRegistry capabilities, AgentConfig? agent, AgentRunConfig? run, CancellationToken cancellationToken)
+    {
+        if (!capabilities.TryGet<IAgentEnvironmentAccess>(out var used) || (used.Files ?? (object?)used.Commands) is null)
+            return;
+        Exception? reason = null;
+        if (Volatile.Read(ref _session) is { } session)
+        {
+            try
+            {
+                var now = await session.ForAgentAsync(EnvironmentSettings.ForRun(agent?.Environment, run), cancellationToken).ConfigureAwait(false);
+                if (Equals(now.Commands?.Target, used.Commands?.Target) && Equals(now.Files?.Content, used.Files?.Content))
+                    return;
+            }
+            catch (Exception error) when (!cancellationToken.IsCancellationRequested) { reason = error; }
+        }
+
+        throw new AgentEnvironmentException(EnvironmentErrorCodes.Lost,
+            $"Sandbox '{used.Sandbox}' ended while the agent worked in it. The next run gets a new one.", reason);
+    }
+
     private async ValueTask<IEnvironmentSession> OpenLockedAsync(CancellationToken cancellationToken)
     {
         ObjectDisposedException.ThrowIf(_closed, typeof(AgentRuntime));

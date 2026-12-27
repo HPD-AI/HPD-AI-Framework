@@ -185,6 +185,47 @@ public sealed class CodingEnvironmentTests : IDisposable
         }
     }
 
+    [RequiresBubblewrapTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ASandboxThatEndsDuringARun_EndsTheRun_AndTheNextRunWorks(bool replaced)
+    {
+        var environment = new LosableEnvironment(new LocalEnvironment(_project));
+        var model = new Script(Command("echo one >> a.txt"), Command("echo two >> a.txt"), Command("echo three >> a.txt"));
+        await using var runtime = await BuildAsync(environment, model, Coder());
+        var session = (await runtime.CreateSessionAsync()).SessionId;
+        var errors = new System.Collections.Concurrent.ConcurrentQueue<MessageTurnErrorEvent>();
+        var notices = new System.Collections.Concurrent.ConcurrentQueue<EnvironmentPartReplacedEvent>();
+        using var onError = runtime.Subscribe<MessageTurnErrorEvent>(errors.Enqueue);
+        using var onNotice = runtime.Subscribe<EnvironmentPartReplacedEvent>(notices.Enqueue);
+        // The harness is opened, then the first command runs, then the sandbox ends under the second.
+        model.OnRequest = async count =>
+        {
+            if (count == 3) await (replaced ? environment.ReplaceAsync() : runtime.Environment!.StopAsync().AsTask());
+        };
+
+        await Assert.ThrowsAnyAsync<Exception>(() => RunInAsync());
+
+        var error = Assert.Single(errors);
+        Assert.StartsWith(EnvironmentErrorCodes.Lost, error.ErrorMessage, StringComparison.Ordinal);
+        Assert.Equal(EnvironmentErrorCodes.Lost, error.ErrorCode);
+        Assert.Equal(3, model.Requests.Count);
+        Assert.DoesNotContain("three", File.ReadAllText(Path.Combine(_project, "a.txt")), StringComparison.Ordinal);
+        Assert.Empty(notices);
+
+        model.OnRequest = null;
+        model.Restart();
+        await RunInAsync();
+        Assert.Single(notices);
+        Assert.Contains("source=\"environment\"", model.Requests[3], StringComparison.Ordinal);
+
+        async Task RunInAsync()
+        {
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+            await runtime.RunAsync("Go.", session, cancellationToken: timeout.Token);
+        }
+    }
+
     public static TheoryData<string, string> Mistakes => new()
     {
         { "sandbox", EnvironmentErrorCodes.PartMissing },
@@ -288,6 +329,9 @@ public sealed class CodingEnvironmentTests : IDisposable
         /// <summary>The text of every message of each request.</summary>
         internal List<string> Requests { get; } = [];
 
+        /// <summary>Called with the number of requests so far, before one is answered.</summary>
+        internal Func<int, Task>? OnRequest { get; set; }
+
         internal void Restart(params ScriptedCall[] next)
         {
             _calls = next;
@@ -302,6 +346,7 @@ public sealed class CodingEnvironmentTests : IDisposable
         {
             await Task.Yield();
             Requests.Add(string.Join('\n', messages.SelectMany(message => message.Contents).OfType<TextContent>().Select(text => text.Text)));
+            if (OnRequest is { } onRequest) await onRequest(Requests.Count);
             var tools = options?.Tools?.OfType<AIFunction>().Select(tool => tool.Name).ToHashSet(StringComparer.Ordinal) ?? [];
             var child = tools.Contains("Parent");
             var (plan, collected) = child ? (Child, ChildResults) : (_calls, _results);
@@ -340,6 +385,32 @@ public sealed class CodingEnvironmentTests : IDisposable
 
         public object? GetService(Type serviceType, object? serviceKey = null) => null;
         public void Dispose() { }
+    }
+
+    /// <summary>Hands out other sandboxes from the moment it is told to, as an environment does whose container ended.</summary>
+    private sealed class LosableEnvironment(IAgentEnvironment inner) : IAgentEnvironment
+    {
+        private Session? _session;
+        public EnvironmentFeatures Features => inner.Features;
+
+        internal async Task ReplaceAsync()
+        {
+            await _session!.Inner.DisposeAsync();
+            _session.Inner = await inner.OpenAsync(new EnvironmentOpenRequest { RuntimeId = "again" });
+        }
+
+        public async ValueTask<IEnvironmentSession> OpenAsync(EnvironmentOpenRequest request, CancellationToken cancellationToken = default) =>
+            _session = new Session(await inner.OpenAsync(request, cancellationToken));
+
+        private sealed class Session(IEnvironmentSession first) : IEnvironmentSession
+        {
+            internal IEnvironmentSession Inner { get; set; } = first;
+            public string Id { get; } = first.Id;
+            public EnvironmentHealth Health => Inner.Health;
+            public ValueTask<IAgentEnvironmentAccess> ForAgentAsync(AgentEnvironmentSettings settings, CancellationToken cancellationToken = default) =>
+                Inner.ForAgentAsync(settings, cancellationToken);
+            public ValueTask DisposeAsync() => Inner.DisposeAsync();
+        }
     }
 
     private sealed class CountingEnvironment(IAgentEnvironment inner) : IAgentEnvironment

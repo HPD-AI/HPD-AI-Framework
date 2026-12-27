@@ -5340,6 +5340,9 @@ internal sealed partial class Agent : IAsyncDisposable
 
                         // A terminating function still owns a tool result. Commit and emit it before stopping.
                         if (state.IsTerminated) break;
+
+                        if (UsesEnvironment && Runtime.Environment is { } used)
+                            await used.ThrowIfLostAsync(agentContext.RuntimeCapabilities, Config, effectiveRunConfig, effectiveCancellationToken).ConfigureAwait(false);
                     }
                     else
                     {

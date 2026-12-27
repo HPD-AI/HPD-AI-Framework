@@ -246,6 +246,9 @@ public static class EnvironmentErrorCodes
     /// <summary>A process asked for more than the agent was granted.</summary>
     public const string EscapeNotAllowed = "environment_escape_not_allowed";
 
+    /// <summary>The sandbox a run worked in ended before the run did.</summary>
+    public const string Lost = "environment_lost";
+
     /// <summary>The environment cannot find the session it was asked to reconnect to.</summary>
     public const string ReconnectFailed = "environment_reconnect_failed";
 }
