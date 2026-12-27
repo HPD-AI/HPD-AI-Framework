@@ -54,3 +54,6 @@ The first of them that accepts an operation is taken.
 | FirstAt | yes | none |
 | Round | yes | none |
 | ByteMatMul | yes | none |
+| Sin | yes | yes |
+| Power | yes | yes |
+| IsEqual | yes | none |

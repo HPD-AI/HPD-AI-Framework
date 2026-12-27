@@ -152,7 +152,7 @@ public sealed class Gradients
         var steps = Graph.Order(targets, Links, loss);
         var needed = new HashSet<Tensor>();
         foreach (var step in steps)
-            if (targets.Contains(step) || (step.Op is not (Op.IsPositive or Op.FirstAt or Op.Round or Op.ByteMatMul) && Links(step).Any(needed.Contains)))
+            if (targets.Contains(step) || (step.Op is not (Op.IsPositive or Op.FirstAt or Op.Round or Op.ByteMatMul or Op.IsEqual) && Links(step).Any(needed.Contains)))
                 needed.Add(step);
 
         var totals = new Dictionary<Tensor, Tensor> { [loss] = Tensor.Fill(1, loss.Sizes) };
@@ -220,7 +220,16 @@ public sealed class Gradients
                 add(a, () => g * t.Value);
                 break;
             case Op.Cos:
-                add(a, () => g * Tensor.Cos(a + MathF.PI / 2));
+                add(a, () => -(g * Tensor.Sin(a)));
+                break;
+            case Op.Sin:
+                add(a, () => g * Tensor.Cos(a));
+                break;
+            case Op.Power:
+                // 0 where it has no meaning: any number to the power of 0 stays 1, and a number that is not above 0 has no
+                // logarithm.
+                add(a, () => Tensor.Where(Tensor.Equal(b, 0f), 0f, g * b * Tensor.Pow(a, b - 1f)));
+                add(b, () => Tensor.Where(a > 0f, g * t * Tensor.Log(a), 0f));
                 break;
             case Op.Exp:
                 add(a, () => g * t);

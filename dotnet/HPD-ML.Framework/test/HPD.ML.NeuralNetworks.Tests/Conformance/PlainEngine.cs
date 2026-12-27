@@ -110,6 +110,9 @@ internal sealed class PlainEngine : IEngine
             case Op.Sigmoid: return Each(i => 1 / (1 + MathF.Exp(-x[0][i])));
             case Op.Tanh: return Each(i => MathF.Tanh(x[0][i]));
             case Op.Cos: return Each(i => MathF.Cos(x[0][i]));
+            case Op.Sin: return Each(i => MathF.Sin(x[0][i]));
+            case Op.Power: return Each(i => MathF.Pow(x[0][i], x[1][i]));
+            case Op.IsEqual: return Each(i => x[0][i] == x[1][i] ? 1 : 0);
             case Op.Relu: return Each(i => x[0][i] < 0 ? 0 : x[0][i]);
             case Op.IsPositive: return Each(i => x[0][i] > 0 ? 1 : 0);
             case Op.Round: return Each(i => MathF.Round(x[0][i], MidpointRounding.ToEven));

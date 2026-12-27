@@ -2,10 +2,10 @@
 
 An engine for HPD ML that compiles each step with XLA and runs it through a PJRT plugin.
 
-**It has not run on a GPU.** The whole suite that every engine must pass has only been run with XLA's plugin for the CPU,
-on x64 Linux. That shows that the operations are translated rightly and that numbers are kept and moved rightly. It shows
-nothing about NVIDIA cards: not that the plugin loads, not that the results are right, not that it is faster. Treat GPU
-support as not proven. It has not run on Windows, macOS or Arm either.
+**On a GPU it has run on one card:** an NVIDIA Tesla T4 on x64 Linux, where the suite that every engine must pass does
+pass. Its loop cases are given more room there, 2e-5, because rounding adds up over the rounds. No speed has been
+measured, and no other card has been tried. The same suite runs with XLA's plugin for the CPU. It has not run on Windows,
+macOS or Arm.
 
 ## Turning it on
 
@@ -28,8 +28,9 @@ folder that other users can write to is not used.
 
 - Results are close, not the same to the last bit. A model whose training depends on the last bits, such as one with a
   weight that has no effect on the loss, ends up with other numbers.
+- On a GPU, a row can differ in its last digits between alone and in a batch.
 - On the CPU plugin, a number smaller than the smallest normal float (about 1.2e-38) is taken for 0. So 0 times infinity,
-  and NaN, can come out where the built-in engine gives infinity. A GPU has not been looked at.
+  and NaN, can come out where the built-in engine gives infinity. The GPU plugin keeps such numbers.
 - Under the suite, a training run is not a measurement: no speed was measured, against the built-in engine or otherwise.
 - Every shape of a step is compiled. A program with many batch sizes compiles many times: batches are not yet rounded up
   to a few sizes.

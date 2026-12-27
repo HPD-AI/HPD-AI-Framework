@@ -43,6 +43,9 @@ public class GradientTests
         [Op.Tanh] = new(x => Tanh(x[0]), Around0(2, 3)),
         [Op.Cos] = new(x => Cos(x[0]), Around0(2, 3)),
         [Op.Relu] = new(x => Relu(x[0]), Apart(2, 3)),
+        [Op.Sin] = new(x => Sin(x[0]), Around0(2, 3)),
+        [Op.Power] = new(x => Pow(x[0], x[1]), Between(0.8f, 1.8f, 2, 3), Around0(3)),
+        [Op.IsEqual] = new(x => x[0] * Equal(x[0], x[0]), Around0(2, 3)),
         [Op.IsPositive] = new(x => x[0] * (x[0] > 0f), Apart(2, 3)),
         [Op.Sum] = new(x => Sum(x[0], 0, 2), Around0(2, 3, 2)),
         [Op.Max] = new(x => Max(x[0], 0, 2), Apart(2, 3, 2)),
@@ -78,7 +81,7 @@ public class GradientTests
     [Fact]
     public void EveryOperation_HasACase_ThatUsesIt()
     {
-        Assert.Equal(36, Operations.Length);
+        Assert.Equal(39, Operations.Length);
         Assert.Equal(Operations, Cases.Keys.Order());
         Assert.All(Cases, c =>
         {

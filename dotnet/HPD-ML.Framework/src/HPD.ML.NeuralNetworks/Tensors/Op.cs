@@ -28,5 +28,14 @@ internal enum Op
     /// multiplied by that divisor, and then by the scale of the matrix, if it is stored as
     /// <see cref="ElementType.Ternary"/>. A row with a number that is not finite gives NaN. It has no gradient.
     /// </summary>
-    ByteMatMul
+    ByteMatMul,
+
+    /// <summary>The sine of each number.</summary>
+    Sin,
+
+    /// <summary>Each number to the power of its partner.</summary>
+    Power,
+
+    /// <summary>1 where a number equals its partner and 0 elsewhere. NaN equals nothing. It has no gradient.</summary>
+    IsEqual
 }

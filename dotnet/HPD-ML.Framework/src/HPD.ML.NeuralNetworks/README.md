@@ -420,6 +420,20 @@ Random numbers, such as those of `Dropout`, are computed from the seed and from 
 A `Step` starts new weights from the seed 0, unless you give it another: `new Step(..., seed: 7)`. So two equal networks start equal. If
 you train several networks to combine their answers, give each step its own seed.
 
+## What a network can compute with
+
+Besides `+ - * /`, `>` and `<`, these are functions of `Tensor`, the same on every engine:
+
+| | |
+| --- | --- |
+| Numbers | `Exp` `Log` `Sqrt` `ReciprocalSqrt` `Square` `Pow` `Abs` `Sign` `Sin` `Cos` `Tanh` `Sigmoid` `Floor` `Ceiling` `RoundToWhole` `Clamp` |
+| Comparing and choosing | `Equal` `NotEqual` `GreaterOrEqual` `LessOrEqual` `And` `Or` `Not` `Minimum` `Maximum` `Where` |
+| Networks | `Relu` `Gelu` `Silu` `Softplus` `Softmax` `LogSoftmax` `OneHot` `Conv` `MaxPool` `AveragePool` `MatMul` `Take` |
+| Over axes | `Sum` `Mean` `Max` `Min` `Variance` `Norm` `LogSumExp` |
+| Shapes | `Reshape` `Flatten` `Permute` `Transpose` `Slice` `Split` `Concat` `Stack` `Repeat` `Tile` `Reverse` `Roll` `Pad` |
+
+Layers: `Dense` `TernaryDense` `Conv2D` `Embedding` `LayerNorm` `RmsNorm` `GroupNorm` `BatchNorm` `Dropout` `RandomFlip`.
+
 ## Saving
 
 ```csharp
@@ -482,8 +496,8 @@ An ordinary application on an x86 processor without FMA runs, but its matrix mul
 ## What it cannot do yet
 
 - **Use a graphics card.** It uses all cores of the processor, which is enough for tables and small photos, but not for large networks.
-  The package [`HPD-ML-NeuralNetworks-Pjrt`](../HPD.ML.NeuralNetworks.Pjrt/README.md) is made for NVIDIA cards, but has not yet run on
-  one, so it is not a promise.
+  The package [`HPD-ML-NeuralNetworks-Pjrt`](../HPD.ML.NeuralNetworks.Pjrt/README.md) adds NVIDIA cards. It has passed its tests on one
+  kind of card, and its speed has not been measured.
 - **Learn a very large vocabulary as if every row counted.** An ordinary training step goes through the whole table of an
   `Embedding`, so a table with a million words costs that time and memory in each. [`OnlyUsedRows`](#large-tables) avoids it, with other
   results.

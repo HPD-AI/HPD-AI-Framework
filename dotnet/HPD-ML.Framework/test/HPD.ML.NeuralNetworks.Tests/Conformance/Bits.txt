@@ -598,3 +598,17 @@ ByteMatMul | ByteMatMul 129 by 3, 13 rows | 73A75AE20671CE92
 ByteMatMul | ByteMatMul 300 by 65, 1 rows | 620E17C86519DE03
 ByteMatMul | ByteMatMul 300 by 65, 4 rows | 4A27A53D7F41DA64
 ByteMatMul | ByteMatMul 300 by 65, 13 rows | A9643AAC0BD9BA42
+IsEqual | IsEqual of 1, 1 rows | DF3F619804A92FDB
+IsEqual | IsEqual of 1, 3 rows | 15EC7BF0B50732B4
+IsEqual | IsEqual of 1, 13 rows | FFDE7D1F6C6002EA
+IsEqual | IsEqual of 7, 1 rows | 3ADDFB141CD7C9C4
+IsEqual | IsEqual of 7, 3 rows | 525347E21AC4F2E4
+IsEqual | IsEqual of 7, 13 rows | A1AF803E5345BE2D
+IsEqual | IsEqual of 17, 1 rows | DAB7912F0D1B5BBD
+IsEqual | IsEqual of 17, 3 rows | F70BCE2501B51BFB
+IsEqual | IsEqual of 17, 13 rows | 36571F4788A89CE9
+IsEqual | IsEqual of 33, 1 rows | 3ECBE503E30C96D5
+IsEqual | IsEqual of 33, 3 rows | E720233A4A5E20D4
+IsEqual | IsEqual of 33, 13 rows | 2D03D3F7F4B8E662
+IsEqual | IsEqual of 60001, 1 rows | BD75030590894B8B
+IsEqual | IsEqual of 259, 257 rows | DEA5589897968C17

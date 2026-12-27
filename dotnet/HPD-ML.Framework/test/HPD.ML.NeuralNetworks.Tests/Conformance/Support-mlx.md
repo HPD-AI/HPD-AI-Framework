@@ -40,3 +40,6 @@ Written by `RecordedTests` from what the engine did with every case in `Cases.cs
 | FirstAt | yes | none |
 | Round | yes | none |
 | ByteMatMul | yes | none |
+| Sin | yes | yes |
+| Power | yes | yes |
+| IsEqual | yes | none |

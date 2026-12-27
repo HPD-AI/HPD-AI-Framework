@@ -1,0 +1,170 @@
+namespace HPD.ML.NeuralNetworks;
+
+// Functions that are made of other operations, so every engine has them and gives the same numbers.
+public sealed partial class Tensor
+{
+    /// <summary>The sine of each number.</summary>
+    public static Tensor Sin(Tensor x) => Each(Op.Sin, x);
+
+    /// <summary>
+    /// Each number to the power of its partner. A negative number has a result only for a whole power. The gradient for
+    /// the power is 0 where the number is not above 0.
+    /// </summary>
+    public static Tensor Pow(Tensor x, Tensor power) => Pair(Op.Power, x, power);
+
+    /// <summary>Each number times itself.</summary>
+    public static Tensor Square(Tensor x) => x * x;
+
+    /// <summary>1 / Sqrt(x).</summary>
+    public static Tensor ReciprocalSqrt(Tensor x) => (Tensor)1f / Sqrt(x);
+
+    /// <summary>Each number without its sign. NaN stays NaN.</summary>
+    public static Tensor Abs(Tensor x) => Relu(x) + Relu(-x);
+
+    /// <summary>1 where a number is above 0, -1 where it is below, and the number itself where it is 0 or NaN.</summary>
+    public static Tensor Sign(Tensor x) => Where(x, 1f, Where(-x, -1f, x));
+
+    /// <summary>The largest whole number that is not above each number. It has no gradient.</summary>
+    public static Tensor Floor(Tensor x)
+    {
+        var near = RoundToWhole(x);
+        return near - (near > x);
+    }
+
+    /// <summary>The smallest whole number that is not below each number. It has no gradient.</summary>
+    public static Tensor Ceiling(Tensor x) => -Floor(-x);
+
+    /// <summary>1 where a number equals its partner and 0 elsewhere. NaN equals nothing.</summary>
+    public static Tensor Equal(Tensor a, Tensor b) => Pair(Op.IsEqual, a, b);
+
+    /// <summary>1 where they differ and 0 elsewhere. NaN differs from everything.</summary>
+    public static Tensor NotEqual(Tensor a, Tensor b) => 1f - Equal(a, b);
+
+    /// <summary>1 where a is above b or equals it.</summary>
+    public static Tensor GreaterOrEqual(Tensor a, Tensor b) => Where(a > b, 1f, Equal(a, b));
+
+    /// <summary>1 where a is below b or equals it.</summary>
+    public static Tensor LessOrEqual(Tensor a, Tensor b) => GreaterOrEqual(b, a);
+
+    // As for Where, a condition holds where a number is above 0.
+
+    /// <summary>1 where both are above 0, and 0 elsewhere.</summary>
+    public static Tensor And(Tensor a, Tensor b) => (a > 0f) * (b > 0f);
+
+    /// <summary>1 where one of them is above 0, and 0 elsewhere.</summary>
+    public static Tensor Or(Tensor a, Tensor b) => Where(a, 1f, b > 0f);
+
+    /// <summary>1 where the number is not above 0, and 0 elsewhere.</summary>
+    public static Tensor Not(Tensor x) => 1f - (x > 0f);
+
+    /// <summary>The smaller of each number and its partner. NaN stays NaN.</summary>
+    public static Tensor Minimum(Tensor a, Tensor b) => Where(Equal(a, a), Where(a < b, a, b), a);
+
+    /// <summary>The larger of each number and its partner. NaN stays NaN.</summary>
+    public static Tensor Maximum(Tensor a, Tensor b) => Where(Equal(a, a), Where(a > b, a, b), a);
+
+    /// <summary>The smallest over the given axes, or over everything. The axes stay, with size 1.</summary>
+    public static Tensor Min(Tensor x, params int[] axes) => -Max(-x, axes);
+
+    /// <summary>The average squared distance from the average, over the given axes. The axes stay, with size 1.</summary>
+    public static Tensor Variance(Tensor x, params int[] axes) => Mean(Square(x - Mean(x, axes)), axes);
+
+    /// <summary>The square root of the sum of the squares, over the given axes. The axes stay, with size 1.</summary>
+    public static Tensor Norm(Tensor x, params int[] axes) => Sqrt(Sum(x * x, axes));
+
+    /// <summary>Log(Sum(Exp(x))) without numbers that are too large for Exp. The axes stay, with size 1.</summary>
+    public static Tensor LogSumExp(Tensor x, params int[] axes)
+    {
+        var top = Max(x, axes);
+        return top + Log(Sum(Exp(x - top), axes));
+    }
+
+    /// <summary>
+    /// A smooth <see cref="Relu"/> that transformers use, as x * 0.5 * (1 + Tanh(...)): the usual close form of it.
+    /// </summary>
+    public static Tensor Gelu(Tensor x) => Named(nameof(Gelu), x * 0.5f * (1f + Tanh((x + x * x * x * 0.044715f) * 0.79788456f)));
+
+    /// <summary>x * Sigmoid(x), also called swish.</summary>
+    public static Tensor Silu(Tensor x) => Named(nameof(Silu), x * Sigmoid(x));
+
+    /// <summary>A new last axis of this size, with 1 at each number's place and 0 elsewhere.</summary>
+    public static Tensor OneHot(Tensor ids, int size)
+        => size >= 1
+            ? Equal(Reshape(ids, [.. ids.Sizes, 1]), Range(size))
+            : throw new ArgumentOutOfRangeException(nameof(size), size, "The size must be at least 1.");
+
+    /// <summary>The average of every square of the images. A rest at the right or bottom edge is dropped.</summary>
+    public static Tensor AveragePool(Tensor x, int size)
+    {
+        if (x.Sizes.Length != 4)
+            throw new ArgumentException($"An image is rows, channels, height and width, not {x}.");
+        if (size < 1 || size > x.Sizes[2] || size > x.Sizes[3])
+            throw new ArgumentException($"Squares of {size} do not fit images of {x}.");
+
+        int rows = x.Sizes[0], channels = x.Sizes[1], height = x.Sizes[2] / size, width = x.Sizes[3] / size;
+        x = x[.., .., ..(height * size), ..(width * size)];
+        return Reshape(Mean(Reshape(x, rows, channels, height, size, width, size), 3, 5), rows, channels, height, width);
+    }
+
+    /// <summary>Cuts one axis into this many parts of the same size.</summary>
+    public static Tensor[] Split(Tensor x, int axis, int parts)
+    {
+        axis = Axis(x, axis);
+        if (parts < 1 || x.Sizes[axis] % parts != 0)
+            throw new ArgumentException($"Axis {axis} of {x} cannot be cut into {parts} parts of the same size.");
+        int size = x.Sizes[axis] / parts;
+        return [.. Enumerable.Range(0, parts).Select(i => Slice(x, axis, i * size, size))];
+    }
+
+    /// <summary>Puts parts of the same shape together along a new axis.</summary>
+    public static Tensor Stack(int axis, params Tensor[] parts)
+    {
+        if (parts.Length == 0)
+            throw new ArgumentException("Stack needs at least one part.");
+        int rank = parts[0].Sizes.Length;
+        if (axis < -rank - 1 || axis > rank)
+            throw new ArgumentException($"There is no place {axis} for a new axis in {parts[0]}.");
+        if (parts.FirstOrDefault(p => !p.Sizes.SequenceEqual(parts[0].Sizes)) is { } other)
+            throw new ArgumentException($"Cannot stack {parts[0]} and {other}. The shapes must be the same.");
+        if (axis < 0)
+            axis += rank + 1;
+        return Concat(axis, [.. parts.Select(p => Reshape(p, [.. p.Sizes[..axis], 1, .. p.Sizes[axis..]]))]);
+    }
+
+    /// <summary>Each part along the axis this many times in a row: 1 2 becomes 1 1 2 2.</summary>
+    public static Tensor Repeat(Tensor x, int axis, int times) => Copies(x, axis, times, after: true);
+
+    /// <summary>The whole axis this many times: 1 2 becomes 1 2 1 2.</summary>
+    public static Tensor Tile(Tensor x, int axis, int times) => Copies(x, axis, times, after: false);
+
+    private static Tensor Copies(Tensor x, int axis, int times, bool after)
+    {
+        axis = Axis(x, axis);
+        if (times < 1)
+            throw new ArgumentOutOfRangeException(nameof(times), times, "It must be at least 1.");
+        int at = after ? axis + 1 : axis;
+        var wide = Reshape(x, [.. x.Sizes[..at], 1, .. x.Sizes[at..]]);
+        var copies = Expand(wide, Set(wide.Sizes, at, times));
+        return Reshape(copies, Set(x.Sizes, axis, x.Sizes[axis] * times));
+    }
+
+    /// <summary>One axis back to front.</summary>
+    public static Tensor Reverse(Tensor x, int axis)
+    {
+        axis = Axis(x, axis);
+        int size = x.Sizes[axis];
+        int[] front = [axis, .. Enumerable.Range(0, x.Sizes.Length).Where(d => d != axis)];
+        int[] home = [.. Enumerable.Range(0, front.Length).OrderBy(d => front[d])];
+        var turned = Permute(x, front);
+        var back = Take(Reshape(turned, size, -1), Constant([.. Enumerable.Range(0, size).Select(i => (float)(size - 1 - i))], size));
+        return Permute(Reshape(back, turned.Sizes), home);
+    }
+
+    /// <summary>Moves one axis on by this many places. What falls off one end comes back at the other.</summary>
+    public static Tensor Roll(Tensor x, int axis, int shift)
+    {
+        axis = Axis(x, axis);
+        int size = x.Sizes[axis], by = (shift % size + size) % size;
+        return by == 0 ? x : Concat(axis, Slice(x, axis, size - by, by), Slice(x, axis, 0, size - by));
+    }
+}

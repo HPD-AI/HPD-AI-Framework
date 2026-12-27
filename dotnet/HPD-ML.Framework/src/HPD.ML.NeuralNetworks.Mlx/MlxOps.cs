@@ -279,6 +279,12 @@ internal sealed unsafe class MlxOps(MlxLibrary library) : IDisposable
                 return One(&mlx_tanh, a);
             case Op.Cos:
                 return One(&mlx_cos, a);
+            case Op.Sin:
+                return One(&mlx_sin, a);
+            case Op.Power:
+                return Two(&mlx_power, a, inputs[1]);
+            case Op.IsEqual:
+                return Where(Two(&mlx_equal, a, inputs[1]), Number(1), Number(0));
             case Op.Round:
                 return Rounded(a);
             case Op.Relu:

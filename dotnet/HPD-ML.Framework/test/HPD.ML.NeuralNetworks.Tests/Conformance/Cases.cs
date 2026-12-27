@@ -54,7 +54,7 @@ internal sealed class Built
             var wanted = Inputs.Where((_, i) => Use.Leaves[i].Slope).ToArray();
             var gradients = Gradients.Core(loss, [.. wanted]);
             var lost = wanted.Where(x => !gradients.ContainsKey(x)).ToArray();
-            Assert.True(lost.Length == 0 || Output.Op is Op.IsPositive or Op.Round or Op.ByteMatMul, $"{Name}: there is no gradient for {lost.FirstOrDefault()}.");
+            Assert.True(lost.Length == 0 || Output.Op is Op.IsPositive or Op.Round or Op.ByteMatMul or Op.IsEqual, $"{Name}: there is no gradient for {lost.FirstOrDefault()}.");
             return new(Inputs, [Output, .. wanted.Where(gradients.ContainsKey).Select(x => gradients[x])]);
         }
     }
@@ -193,6 +193,18 @@ internal static class Cases
         [Op.Tanh] = [.. Unary("Tanh", Tanh)],
         [Op.Relu] = [.. Unary("Relu", Relu)],
         [Op.Cos] = [.. Unary("Cos", Cos)],
+        [Op.Sin] = [.. Unary("Sin", Sin)],
+        [Op.Power] =
+        [
+            .. EachWidth("Power", (r, w) => Of(x => Pow(x[0], x[1]), Rows(r, w) with { Kind = Kind.Positive }, Rows(r, w))),
+            Alone("Power of a shared row", Few, r => Of(x => Pow(x[0], x[1]), Rows(r, 9) with { Kind = Kind.Positive }, Shared(9)))
+        ],
+        // Rounded, so that some are equal.
+        [Op.IsEqual] =
+        [
+            .. EachWidth("IsEqual", (r, w) => Of(
+                x => Equal(RoundToWhole(x[0]), RoundToWhole(x[1])), Rows(r, w) with { Slope = false }, Rows(r, w) with { Slope = false }))
+        ],
         [Op.IsPositive] = [.. Unary("IsPositive", a => a > 0f)],
         [Op.Round] = [.. EachWidth("Round", (r, w) => Of(x => RoundToWhole(x[0] * 3f), Rows(r, w) with { Slope = false }))],
         // With a matrix of floats. A ternary one is never an input: see TernaryTests.

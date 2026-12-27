@@ -325,6 +325,12 @@ internal sealed class StableHlo
                 return Unary("tanh", In(0), sizes);
             case Op.Cos:
                 return Unary("cosine", In(0), sizes);
+            case Op.Sin:
+                return Unary("sine", In(0), sizes);
+            case Op.Power:
+                return Two("power", In(0), In(1), sizes);
+            case Op.IsEqual:
+                return Select(Compare("EQ", In(0), In(1), sizes), Number(1, sizes), Number(0, sizes), sizes);
             case Op.Round:
                 return Unary("round_nearest_even", In(0), sizes);
             case Op.Relu:
