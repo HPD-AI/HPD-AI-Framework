@@ -1,6 +1,7 @@
 namespace HPD.ML.Serialization.Zip.Tests;
 
 using HPD.ML.Abstractions;
+using HPD.ML.Core;
 
 /// <summary>Simple test parameters for round-trip testing.</summary>
 internal sealed class TestParameters : ILearnedParameters
@@ -26,8 +27,9 @@ internal sealed class TestParameterCodec(string typeId = "test.parameters", int 
 }
 
 /// <summary>Passthrough transform that carries a name, to tell instances apart.</summary>
-internal sealed class TestTransform(string name = "") : ITransform
+internal sealed class TestTransform(string name = "") : ITransform, IRequiresColumns
 {
+    public IEnumerable<ColumnRequirement> RequiredColumns => [];
     public string Name => name;
     public TransformProperties Properties => new() { PreservesRowCount = true };
     public ISchema GetOutputSchema(ISchema inputSchema) => inputSchema;
@@ -40,4 +42,11 @@ internal sealed class TestTransformCodec : IModelCodec<TestTransform>
     public int Version => 1;
     public void Write(TestTransform value, ModelWriter writer) => writer.Write(value.Name);
     public TestTransform Read(ModelReader reader) => new(reader.ReadString());
+}
+
+/// <summary>For a model that a test puts together by hand: a contract, so that it can be saved.</summary>
+internal static class ByHand
+{
+    public static ModelContract Contract { get; }
+        = new([new ModelOperation(ModelContract.Predict, new Schema([]), new Schema([]))]);
 }

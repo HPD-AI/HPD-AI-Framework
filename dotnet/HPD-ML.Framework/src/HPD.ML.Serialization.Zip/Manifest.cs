@@ -20,10 +20,32 @@ internal sealed class Manifest
 
     public List<ManifestComponent?>? Components { get; init; }
 
+    /// <summary>What the model takes and gives. Every archive that loads as a model has it.</summary>
+    public List<ManifestOperation>? Operations { get; init; }
+
     public static string EntryName(int index) => $"components/{index}.bin";
 }
 
 /// <summary>The part of the manifest that every format version shares. Read first.</summary>
+internal sealed class ManifestOperation
+{
+    public string? Name { get; init; }
+    public List<ManifestColumn>? Inputs { get; init; }
+    public List<ManifestColumn>? Outputs { get; init; }
+}
+
+internal sealed class ManifestColumn
+{
+    public string? Name { get; init; }
+
+    /// <summary>The name of the type of a value, or of an element where it holds several.</summary>
+    public string? Type { get; init; }
+
+    public bool Array { get; init; }
+    public bool Vector { get; init; }
+    public List<int>? Dimensions { get; init; }
+}
+
 internal sealed class ManifestHeader
 {
     public string? FormatId { get; init; }

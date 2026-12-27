@@ -114,7 +114,7 @@ public sealed class BinNormalizeLearner : ILearner, IRequiresColumns
         });
 
         var transform = new BinNormalizeTransform(_columnName, edges, _outputColumnName);
-        return new Model(transform, new BinParameters(edges));
+        return new Model(transform, new BinParameters(edges), input.TrainData.Schema);
     }
 }
 

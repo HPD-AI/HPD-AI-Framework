@@ -99,7 +99,7 @@ public sealed class TokenizeTests : IDisposable
         {
             var step = ITransform.Tokenize("Review", tokenizer, "Ids");
             var stream = new MemoryStream();
-            new ZipSerializer().Save(new Model(step, new PipelineParameters([])), SaveContent.PipelineTopology, new ZipFormat(), stream);
+            new ZipSerializer().Save(new Model(step, new PipelineParameters([]), Contract: null), SaveContent.PipelineTopology, new ZipFormat(), stream);
             stream.Position = 0;
             var loaded = new ZipSerializer().LoadTransform(new ZipFormat(), stream);
             Assert.Equal(tokenizer.Count, Assert.IsType<TokenizeTransform>(loaded).Tokenizer.Count);

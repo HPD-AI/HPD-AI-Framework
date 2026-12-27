@@ -13,6 +13,7 @@ public class CompareTests(ITestOutputHelper output)
     {
         public ITransform Transform => this;
         public ILearnedParameters Parameters => null!;
+        public ModelContract? Contract => null;
         public TransformProperties Properties => new() { PreservesRowCount = true };
         public ISchema GetOutputSchema(ISchema inputSchema) => throw new NotSupportedException();
 

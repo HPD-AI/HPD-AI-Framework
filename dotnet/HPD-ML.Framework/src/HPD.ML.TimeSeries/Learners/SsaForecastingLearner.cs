@@ -63,6 +63,6 @@ public sealed class SsaForecastingLearner : ILearner, IRequiresColumns
             ssaParams, _inputColumn, _options.Horizon, _options.ConfidenceLevel);
 
         _progress.OnCompleted();
-        return new Model(new ScanTransformAdapter<SsaForecastState>(forecaster), ssaParams);
+        return new Model(new ScanTransformAdapter<SsaForecastState>(forecaster), ssaParams, input.TrainData.Schema);
     }
 }

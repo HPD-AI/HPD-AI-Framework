@@ -141,7 +141,7 @@ public sealed class AveragedPerceptronLearner : ILearner, IRequiresColumns
         }
 
         _progress.OnCompleted();
-        return new Model(transform, parameters);
+        return new Model(transform, parameters, input.TrainData.Schema);
     }
 }
 

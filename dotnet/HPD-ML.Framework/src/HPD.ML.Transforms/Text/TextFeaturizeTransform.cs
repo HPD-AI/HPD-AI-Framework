@@ -68,7 +68,7 @@ public sealed class TextFeaturizeLearner : ILearner, IRequiresColumns
         var transform = new TextFeaturizeTransform(
             _columnName, _outputColumnName, featureIndex, idfWeights, _options);
 
-        return new Model(transform, new TextFeaturizeParameters(featureIndex, idfWeights));
+        return new Model(transform, new TextFeaturizeParameters(featureIndex, idfWeights), input.TrainData.Schema);
     }
 
     internal static string[] Tokenize(string text, TextFeaturizeOptions options)

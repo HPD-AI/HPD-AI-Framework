@@ -33,7 +33,7 @@ public sealed class CalibratorTransform : ITransform, IRequiresColumns
     public TransformProperties Properties => new() { PreservesRowCount = true };
 
     IEnumerable<ColumnRequirement> IRequiresColumns.RequiredColumns
-        => [new(_scoreColumn, ColumnKind.Number)];
+        => [new(_scoreColumn, ColumnKind.Number) { UsesUp = false }];
 
     public ISchema GetOutputSchema(ISchema inputSchema) => inputSchema;
 

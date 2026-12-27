@@ -101,7 +101,7 @@ public sealed class MeanVarianceNormalizeLearner : ILearner, IRequiresColumns
         var transform = new MeanVarianceNormalizeTransform(
             _columnName, mean!, stdDev, _outputColumnName);
 
-        return new Model(transform, new MeanVarianceParameters(mean!, stdDev));
+        return new Model(transform, new MeanVarianceParameters(mean!, stdDev), input.TrainData.Schema);
     }
 }
 

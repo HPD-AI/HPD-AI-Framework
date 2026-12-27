@@ -63,7 +63,8 @@ public sealed class ZipSerializer : ISerializer
                     SavedAtUtc = DateTime.UtcNow,
                     Transform = transform,
                     Parameters = parameters,
-                    Components = components.Components
+                    Components = components.Components,
+                    Operations = transform is null || parameters is null ? null : ManifestContract.Write(request.Model.Contract)
                 }, ManifestJsonContext.Default.Manifest);
 
             for (int i = 0; i < components.Payloads.Count; i++)
@@ -77,7 +78,8 @@ public sealed class ZipSerializer : ISerializer
     }
 
     public IModel Load(LoadRequest request)
-        => Read<IModel>(request, archive => new Model(RootTransform(archive), RootParameters(archive)));
+        => Read<IModel>(request, archive => new Model(
+            RootTransform(archive), RootParameters(archive), ManifestContract.Read(archive.Manifest.Operations)));
 
     public ITransform LoadTransform(LoadRequest request) => Read(request, RootTransform);
 

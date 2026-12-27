@@ -84,6 +84,6 @@ public sealed class SsaAnomalyLearner : ILearner, IRequiresColumns
                 _options.ScoreWindowSize);
 
         _progress.OnCompleted();
-        return new Model(new ScanTransformAdapter<SsaAnomalyState>(transform), ssaParams);
+        return new Model(new ScanTransformAdapter<SsaAnomalyState>(transform), ssaParams, input.TrainData.Schema);
     }
 }

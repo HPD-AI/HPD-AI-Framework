@@ -41,7 +41,7 @@ public class GroupedTuningTests
         {
             var model = inner.Fit(input, ct);
             var trained = Queries(input.TrainData);
-            return new Model(new LambdaWatch(model.Transform, data => seen.Add((trained, Queries(data)))), model.Parameters);
+            return new Model(new LambdaWatch(model.Transform, data => seen.Add((trained, Queries(data)))), model.Parameters, Contract: null);
         }
 
         private static HashSet<string> Queries(IDataHandle data)

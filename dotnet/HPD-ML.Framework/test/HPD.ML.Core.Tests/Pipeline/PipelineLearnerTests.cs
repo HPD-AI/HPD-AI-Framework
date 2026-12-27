@@ -209,7 +209,7 @@ public class PipelineLearnerTests
         AssertDifferent(new ShiftByMax() | new ColumnCopyTransform("Z", "Y") | last, old,
             "step 2 (ColumnCopyTransform) reads Z, but X in the model");
         AssertDifferent(new ShiftByMax() | new ColumnCopyTransform("X", "Y") | last,
-            new Model(old.Transform, new PipelineParameters([new Shift(1)])),
+            new Model(old.Transform, new PipelineParameters([new Shift(1)]), Contract: null),
             "the pipeline has 2 learners, but the model has the parameters of 1");
         Assert.Empty(last.SeenTrain);
     }
@@ -553,7 +553,7 @@ public class PipelineLearnerTests
             if (reports is not null)
                 _progress.OnNext(new ProgressEvent { MetricName = reports });
             _progress.OnCompleted();
-            return new Model(PipelineLearnerTests.Add(train.Max()), new Shift(train.Max()));
+            return new Model(PipelineLearnerTests.Add(train.Max()), new Shift(train.Max()), Contract: null);
         }
 
         public IDisposable Subscribe(IObserver<ProgressEvent> observer)
@@ -576,7 +576,7 @@ public class PipelineLearnerTests
         public IModel Fit(LearnerInput input, CancellationToken ct = default)
         {
             onFit(input);
-            return new Model(Gives, new Shift(0));
+            return new Model(Gives, new Shift(0), Contract: null);
         }
     }
 

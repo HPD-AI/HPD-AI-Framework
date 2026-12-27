@@ -160,7 +160,7 @@ public sealed class LightGbmLearner : ILearner, IRequiresColumns, IHasGroups
                 parameters, _featureColumn, mode, _options.NumberOfClasses ?? 2);
 
             _progress.OnCompleted();
-            return new Model(transform, parameters);
+            return new Model(transform, parameters, input.TrainData.Schema);
         }
         finally
         {

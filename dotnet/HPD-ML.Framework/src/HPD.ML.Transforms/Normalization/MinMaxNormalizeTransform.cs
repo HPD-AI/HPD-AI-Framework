@@ -127,7 +127,7 @@ public sealed class MinMaxNormalizeLearner : ILearner, IRequiresColumns
         var transform = new MinMaxNormalizeTransform(
             _columnName, min, max!, _scaleMin, _scaleMax, _outputColumnName);
 
-        return new Model(transform, new NormalizationParameters(min, max!));
+        return new Model(transform, new NormalizationParameters(min, max!), input.TrainData.Schema);
     }
 }
 

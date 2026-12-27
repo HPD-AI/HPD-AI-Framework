@@ -116,7 +116,7 @@ internal sealed class NeuralNetworkLearner : ILearner, IRequiresColumns
             if (folder is not null)
             {
                 var run = Describe(network, signature, input.InitialModel is not null, rows, validation, ct);
-                checkpoints = new(folder, _options.Checkpoints!, run, seed, training, epoch => Saved(training, signature, epoch));
+                checkpoints = new(folder, _options.Checkpoints!, run, seed, training, epoch => Saved(training, signature, input.TrainData.Schema, epoch));
                 training.Attach(checkpoints);
                 if (checkpoint is not null)
                     checkpoints.Load(checkpoint);
@@ -145,7 +145,7 @@ internal sealed class NeuralNetworkLearner : ILearner, IRequiresColumns
                     $"Training broke down: '{name}' holds numbers that are not finite. Try a lower Rate, or Clip the gradients.");
 
         var transform = new NetworkTransform(network, signature);
-        return new Model(transform, transform.Parameters);
+        return new Model(transform, transform.Parameters, input.TrainData.Schema);
     }
 
     /// <summary>What a checkpoint must have been made with to be gone on from. The seed is checked apart.</summary>
@@ -190,14 +190,14 @@ internal sealed class NeuralNetworkLearner : ILearner, IRequiresColumns
     }
 
     /// <summary>Tells of a checkpoint, with the model that the fit would end with if it stopped there.</summary>
-    private void Saved(TrainingData training, Signature signature, int epoch)
+    private void Saved(TrainingData training, Signature signature, ISchema trainedOn, int epoch)
     {
         var copy = _create();
         var numbers = copy.Numbers().ToDictionary(n => n.Name, n => n.Stored);
         foreach (var (name, shape, data) in training.Result())
             numbers[name].Load(name, shape, data);
         var transform = new NetworkTransform(copy, signature);
-        _progress.OnNext(new ProgressEvent { Epoch = epoch, Step = training.Steps, Checkpoint = new Model(transform, transform.Parameters) });
+        _progress.OnNext(new ProgressEvent { Epoch = epoch, Step = training.Steps, Checkpoint = new Model(transform, transform.Parameters, trainedOn) });
     }
 
     private Signature SignatureOf(IDataHandle data)

@@ -47,6 +47,24 @@ sealed class LogScaleCodec : IModelCodec<LogScaleTransform>
 A model with a step from `HPD-ML-Images` or `HPD-ML-Text` needs that package in the program that loads it too. If it is
 missing, loading says which one to add.
 
+## What a model takes and gives
+
+A model says which columns to give it and which it answers with, and the file keeps that:
+
+```csharp
+foreach (var operation in IModel.Load("model.zip").Contract!.Operations)
+{
+    Console.WriteLine(operation.Name);                                           // predict
+    Console.WriteLine(string.Join(", ", operation.Inputs.Columns.Select(c => c.Name)));  // Size, Rooms
+    Console.WriteLine(string.Join(", ", operation.Outputs.Columns.Select(c => c.Name))); // Score
+}
+```
+
+- The inputs are the columns that the steps read and do not make themselves. The label is not one of them.
+- A step of your own says what it reads by implementing `IRequiresColumns`. A model with a step that does not has no
+  contract (`Contract` is null) and cannot be saved.
+- Files saved by an earlier version are not read. Train and save the model again.
+
 ## Not saved
 
 - `LambdaTransform` runs arbitrary delegates and cannot be saved. Metric transforms are not part of a model.

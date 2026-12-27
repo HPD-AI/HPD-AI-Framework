@@ -94,7 +94,7 @@ public sealed class MutualInfoFeatureSelectionLearner : ILearner, IRequiresColum
         if (n == 0)
         {
             var transform = new MutualInfoFeatureSelectionTransform(_labelColumn, Array.Empty<string>());
-            return new Model(transform, new MutualInfoParameters(new Dictionary<string, double>()));
+            return new Model(transform, new MutualInfoParameters(new Dictionary<string, double>()), input.TrainData.Schema);
         }
 
         // Discretize label
@@ -121,7 +121,7 @@ public sealed class MutualInfoFeatureSelectionLearner : ILearner, IRequiresColum
             .ToDictionary(kv => kv.Key, kv => kv.Value);
 
         var result = new MutualInfoFeatureSelectionTransform(_labelColumn, selected);
-        return new Model(result, new MutualInfoParameters(selectedScores));
+        return new Model(result, new MutualInfoParameters(selectedScores), input.TrainData.Schema);
     }
 
     internal static int[] Discretize(List<float> values, int numBins)

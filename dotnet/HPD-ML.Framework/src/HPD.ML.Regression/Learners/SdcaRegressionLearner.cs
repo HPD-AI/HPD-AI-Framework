@@ -137,6 +137,6 @@ public sealed class SdcaRegressionLearner : ILearner, IRequiresColumns
         var transform = new RegressionScoringTransform(parameters, _featureColumn);
 
         _progress.OnCompleted();
-        return new Model(transform, parameters);
+        return new Model(transform, parameters, input.TrainData.Schema);
     }
 }

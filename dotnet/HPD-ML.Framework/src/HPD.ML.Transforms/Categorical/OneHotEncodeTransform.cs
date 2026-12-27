@@ -103,7 +103,7 @@ public sealed class OneHotEncodeLearner : ILearner, IRequiresColumns
         }
 
         var transform = new OneHotEncodeTransform(_columnName, mapping, _outputColumnName);
-        return new Model(transform, new OneHotParameters(mapping));
+        return new Model(transform, new OneHotParameters(mapping), input.TrainData.Schema);
     }
 }
 

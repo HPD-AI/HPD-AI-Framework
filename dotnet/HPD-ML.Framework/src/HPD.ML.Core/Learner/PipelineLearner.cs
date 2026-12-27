@@ -114,7 +114,7 @@ internal sealed class PipelineLearner : ILearner, IHasGroups
                 var validationRows = i == 0 || validation is null ? null : new StepOutput(validation, ct);
                 var stepInput = new LearnerInput(
                     trainRows ?? train, validationRows ?? validation,
-                    old is null ? null : new Model(old[i].Transform, old[i].Parameters!), input.Environment);
+                    old is null ? null : new Model(old[i].Transform, old[i].Parameters!, train.Schema), input.Environment);
 
                 IModel fitted;
                 using (learner.Progress.Subscribe(new Forwarder(_progress)))
@@ -134,12 +134,25 @@ internal sealed class PipelineLearner : ILearner, IHasGroups
         }
 
         ct.ThrowIfCancellationRequested();
-        return new Model(new ComposedTransform([.. transforms]), new PipelineParameters(parameters));
+        return new Model(
+            new ComposedTransform([.. transforms]), new PipelineParameters(parameters), input.TrainData.Schema,
+            ReadInTrainingOnly(transforms));
     }
 
     /// <summary>
     /// What each step became in a model fitted earlier by the same steps. A transform step has no parameters.
     /// </summary>
+    /// <summary>Columns that a learner reads and the transform it gave does not, such as the label.</summary>
+    private HashSet<string> ReadInTrainingOnly(List<ITransform> fitted)
+    {
+        var columns = new HashSet<string>();
+        for (int i = 0; i < _steps.Length; i++)
+            if (_steps[i] is ILearner and IRequiresColumns learner)
+                columns.UnionWith(learner.RequiredColumns.Select(c => c.Name)
+                    .Except((fitted[i] as IRequiresColumns)?.RequiredColumns.Select(c => c.Name) ?? []));
+        return columns;
+    }
+
     private (ITransform Transform, ILearnedParameters? Parameters)[] FittedSteps(IModel model)
     {
         if (model is not { Transform: ComposedTransform { Transforms: var transforms }, Parameters: PipelineParameters { Learners: var learned } })
