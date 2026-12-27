@@ -63,6 +63,22 @@ public sealed class DefaultPipelineTests
     }
 
     [Fact]
+    public async Task HangUp_WaitsUntilTheSpeechToTextSessionIsClosed()
+    {
+        var provider = new VoiceFakeProvider();
+        provider.SpeechToText.StopTime = TimeSpan.FromMilliseconds(300);
+        await using var runtime = await BuildAsync(provider, Agent(new ScriptedChatClient()));
+        var call = new LiveCall(Caller);
+        var answering = runtime.AnswerCallAsync(call);
+        await WaitUntilAsync(() => provider.SpeechToText.Participants.Count == 1, "speech to text connects");
+
+        await call.HangUpAsync();
+        await answering.WaitAsync(Wait);
+
+        Assert.True(provider.SpeechToText.Participants.Single().Disposed);
+    }
+
+    [Fact]
     public async Task BargeIn_CutsThePlayback_StoresWhatWasHeard_AndTheCallersTurnFollows()
     {
         var provider = new VoiceFakeProvider();
@@ -596,6 +612,9 @@ internal sealed class FakeStreamingSpeechToText : ISpeechToTextClient, IStreamin
 
     public ConcurrentQueue<Participant> Participants { get; } = new();
 
+    /// <summary>How long a session takes to stop.</summary>
+    public TimeSpan StopTime { get; set; }
+
     public StreamingSpeechToTextParticipantConfiguration Configuration { get; } = new()
     {
         ProviderKey = VoiceFakeProvider.Key,
@@ -676,11 +695,11 @@ internal sealed class FakeStreamingSpeechToText : ISpeechToTextClient, IStreamin
         public ValueTask<StreamingSpeechToTextUpdateDisposition> UpdateAsync(StreamingSpeechToTextUpdateRequest request, CancellationToken cancellationToken = default) =>
             ValueTask.FromResult(StreamingSpeechToTextUpdateDisposition.Unchanged);
 
-        public ValueTask StopAsync(CancellationToken cancellationToken = default)
+        public async ValueTask StopAsync(CancellationToken cancellationToken = default)
         {
+            await Task.Delay(owner.StopTime, cancellationToken);
             State = StreamingSpeechToTextParticipantState.Stopped;
             _observations.Writer.TryComplete();
-            return ValueTask.CompletedTask;
         }
 
         public ValueTask DisposeAsync()

@@ -509,10 +509,21 @@ internal sealed partial class VoiceCallSession : ICallSessionControl
         var pumping = pump.Value.RunAsync(cancellationToken);
         // The leg's transcript events are held back: the turn loop publishes them under the turn's message id (one caller
         // turn may span several utterances), so a reader matches them to the user message the turn becomes.
+        using var feed = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         var feeding = FeedAsync(
-            merged.Writer, stt.Value, sttAudio, evidence?.Value, turnAudio, new TranscriptEventsHeld(setup.Events), cancellationToken);
+            merged.Writer, stt.Value, sttAudio, evidence?.Value, turnAudio, new TranscriptEventsHeld(setup.Events), feed.Token);
 
-        await ReduceAsync(setup, merged.Reader, reducer, stt.Value, outbound, approvals, hooks, cancellationToken).ConfigureAwait(false);
+        try
+        {
+            await ReduceAsync(setup, merged.Reader, reducer, stt.Value, outbound, approvals, hooks, cancellationToken).ConfigureAwait(false);
+        }
+        catch
+        {
+            // A hang-up ends the turn loop this way: the speech-to-text session is closed before the call has ended.
+            await feed.CancelAsync().ConfigureAwait(false);
+            await QuietlyAsync(feeding, "evidence").ConfigureAwait(false);
+            throw;
+        }
         await QuietlyAsync(pumping, "pump").ConfigureAwait(false);
         await QuietlyAsync(feeding, "evidence").ConfigureAwait(false);
     }
