@@ -1,4 +1,5 @@
 using System.Reflection;
+using System.Text.Json;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.FileProviders;
 using Microsoft.Extensions.Logging;
@@ -16,7 +17,8 @@ namespace HPD.Agent.Secrets;
 /// Every watched file holds an operating-system file-notification handle: an inotify instance on Linux, of which a
 /// user has 128 by default. One configuration per runtime used them up, and the runtimes after that had no
 /// application configuration. A file that cannot be watched is read once, and one that cannot be read is left out;
-/// both are logged, once for each logger factory that uses the configuration.
+/// both are logged, once for each logger factory that uses the configuration. The next runtime that opens tries again to
+/// read a file that could not be read.
 /// </remarks>
 internal sealed class SharedApplicationConfiguration
 {
@@ -28,28 +30,50 @@ internal sealed class SharedApplicationConfiguration
     private readonly Lock _reportGate = new();
     private readonly List<Problem> _problems = [];
     private readonly Dictionary<ILoggerFactory, (ILogger Logger, int Users)> _loggers = new(ReferenceEqualityComparer.Instance);
-    private readonly IConfigurationRoot _root;
+    private readonly (string Directory, IConfigurationRoot? Root)[] _files; // the lowest first; null is left out
     private int _users;
 
     private SharedApplicationConfiguration(string key, string baseDirectory, string? currentDirectory)
     {
         _key = key;
-        var combined = new ConfigurationBuilder();
-        AddAppSettings(combined, baseDirectory);
-        if (currentDirectory is not null &&
-            !string.Equals(WithoutSeparator(baseDirectory), WithoutSeparator(currentDirectory), StringComparison.Ordinal))
-            AddAppSettings(combined, currentDirectory);
-        _root = combined.Build();
+        _files = currentDirectory is null ||
+            string.Equals(WithoutSeparator(baseDirectory), WithoutSeparator(currentDirectory), StringComparison.Ordinal)
+                ? [(baseDirectory, null)]
+                : [(baseDirectory, null), (currentDirectory, null)];
+    }
+
+    /// <summary>Reads the files that have not been read yet, or not successfully. Called under <see cref="Gate"/>.</summary>
+    private void ReadMissing()
+    {
+        foreach (ref var file in _files.AsSpan())
+        {
+            var path = Path.Combine(file.Directory, "appsettings.json");
+            if (file.Root is null)
+                file.Root = ReadAppSettings(file.Directory, path);
+            else if (IsUnread(path))
+            {
+                // Each provider announces its own load once; the root's Reload would announce it again.
+                try
+                {
+                    foreach (var provider in file.Root.Providers)
+                        provider.Load();
+                }
+                catch (Exception exception) { Report(NotRead(path, exception)); }
+            }
+        }
     }
 
     /// <summary>The shared files with the user secrets and environment variables of this moment over them.</summary>
-    private IConfigurationRoot ForOneRuntime()
+    private IConfigurationRoot ForOneRuntime(IConfigurationRoot?[] files)
     {
         var combined = new ConfigurationBuilder();
-        combined.AddConfiguration(_root, shouldDisposeConfiguration: false);
-        if (Assembly.GetEntryAssembly() is { } entryAssembly)
-            AddSource(combined, "user secrets", static (builder, assembly) =>
-                builder.AddUserSecrets(assembly, optional: true, reloadOnChange: false), entryAssembly);
+        foreach (var file in files)
+            if (file is not null)
+                combined.Add(new Layer(file, owned: false));
+        if (Assembly.GetEntryAssembly() is { } entryAssembly &&
+            Read("user secrets", static (builder, assembly) =>
+                builder.AddUserSecrets(assembly, optional: true, reloadOnChange: false), entryAssembly) is { } userSecrets)
+            combined.Add(new Layer(userSecrets, owned: true));
         return combined.AddEnvironmentVariables().Build();
     }
 
@@ -57,22 +81,26 @@ internal sealed class SharedApplicationConfiguration
     /// The configuration of the application, loaded unless another runtime has it open. Dispose the lease when the
     /// runtime closes.
     /// </summary>
-    public static Lease Acquire(ILoggerFactory? loggerFactory)
+    public static Lease Acquire(ILoggerFactory? loggerFactory) =>
+        Acquire(loggerFactory, AppContext.BaseDirectory, CurrentDirectory());
+
+    internal static Lease Acquire(ILoggerFactory? loggerFactory, string baseDirectory, string? currentDirectory)
     {
-        var baseDirectory = AppContext.BaseDirectory;
-        var currentDirectory = CurrentDirectory();
-        var key = currentDirectory ?? baseDirectory;
+        var key = $"{baseDirectory}\n{currentDirectory}";
         SharedApplicationConfiguration shared;
+        IConfigurationRoot?[] files;
         lock (Gate)
         {
             if (!Open.TryGetValue(key, out shared!))
                 Open.Add(key, shared = new SharedApplicationConfiguration(key, baseDirectory, currentDirectory));
+            shared.ReadMissing();
+            files = [.. shared._files.Select(static file => file.Root)];
             shared._users++;
         }
         try
         {
             shared.AddLogger(loggerFactory);
-            return new Lease(shared, shared.ForOneRuntime(), loggerFactory);
+            return new Lease(shared, shared.ForOneRuntime(files), loggerFactory);
         }
         catch
         {
@@ -90,37 +118,35 @@ internal sealed class SharedApplicationConfiguration
                 return;
             Open.Remove(_key);
         }
-        (_root as IDisposable)?.Dispose();
+        foreach (var file in _files)
+            (file.Root as IDisposable)?.Dispose();
         foreach (var resource in _owned)
             resource.Dispose();
     }
 
-    private void AddAppSettings(ConfigurationBuilder combined, string directory)
+    private IConfigurationRoot? ReadAppSettings(string directory, string path)
     {
-        var path = Path.Combine(directory, "appsettings.json");
         // The configuration root does not dispose a file provider it was given, so this does.
         PhysicalFileProvider? files = null;
         try
         {
             files = new PhysicalFileProvider(directory);
-            var watched = Watch(path, files);
-            combined.AddConfiguration(watched, shouldDisposeConfiguration: true);
-            return;
+            return Watch(path, files);
         }
         catch (Exception watching)
         {
             files?.Dispose();
-            if (!AddSource(combined, path, (builder, at) => builder.AddJsonFile(at, optional: true, reloadOnChange: false), path))
-                return;
-            if (File.Exists(path))
+            var root = Read(path, static (builder, at) => builder.AddJsonFile(at, optional: true, reloadOnChange: false), path);
+            if (root is not null && File.Exists(path))
                 Report(new Problem(LogLevel.Warning,
-                    "The changes of {Path} cannot be watched, so it was read once. On Linux, raise fs.inotify.max_user_instances.", path, watching));
+                    "The changes of {Path} cannot be watched, so it was read once: {Reason}. On Linux, raise fs.inotify.max_user_instances.",
+                    path, Reason(watching)));
+            return root;
         }
     }
 
-    /// <summary>Adds one source, or reports why it cannot be read. The other sources are kept either way.</summary>
-    private bool AddSource<TState>(
-        ConfigurationBuilder combined, string source, Action<IConfigurationBuilder, TState> add, TState state)
+    /// <summary>Reads one source, or reports why it cannot be read. The other sources are kept either way.</summary>
+    private IConfigurationRoot? Read<TState>(string source, Action<IConfigurationBuilder, TState> add, TState state)
     {
         try
         {
@@ -128,15 +154,15 @@ internal sealed class SharedApplicationConfiguration
             var builder = new ConfigurationBuilder();
             builder.SetFileLoadExceptionHandler(context => { failed = true; Unreadable(source, context); });
             add(builder, state);
-            combined.AddConfiguration(builder.Build(), shouldDisposeConfiguration: true);
+            var root = builder.Build();
             if (!failed)
                 Recovered(source);
-            return true;
+            return root;
         }
         catch (Exception exception)
         {
             Report(NotRead(source, exception));
-            return false;
+            return null;
         }
     }
 
@@ -146,6 +172,8 @@ internal sealed class SharedApplicationConfiguration
         var builder = new ConfigurationBuilder();
         builder.SetFileLoadExceptionHandler(context => { failed = true; Unreadable(path, context); });
         var root = builder.AddJsonFile(files, "appsettings.json", optional: true, reloadOnChange: true).Build();
+        if (!failed)
+            Recovered(path);
         // A reload is announced whether or not the file could be read, after the handler ran on the same thread.
         failed = false;
         _owned.Add(ChangeToken.OnChange(root.GetReloadToken, () =>
@@ -165,7 +193,25 @@ internal sealed class SharedApplicationConfiguration
     }
 
     private static Problem NotRead(string source, Exception exception) => new(
-        LogLevel.Error, "The application configuration {Path} could not be read, so secrets are not resolved from it.", source, exception);
+        LogLevel.Error, "The application configuration {Path} could not be read, so secrets are not resolved from it: {Reason}.", source, Reason(exception));
+
+    /// <summary>
+    /// What went wrong, without the text of the exception unless it is about the file itself: a parser's message can
+    /// quote the rest of a line, with the secrets on it.
+    /// </summary>
+    private static string Reason(Exception exception)
+    {
+        for (Exception? cause = exception; cause is not null; cause = cause.InnerException)
+        {
+            if (cause is JsonException { LineNumber: { } line, BytePositionInLine: { } position })
+                return $"invalid JSON at line {line + 1}, byte {position + 1}";
+            if (cause is FormatException && cause.InnerException is null)
+                return "its JSON is not a configuration, for example because a key appears twice";
+            if (cause is IOException or UnauthorizedAccessException)
+                return cause.Message;
+        }
+        return exception.GetBaseException().GetType().Name;
+    }
 
     private void Report(Problem problem)
     {
@@ -173,7 +219,7 @@ internal sealed class SharedApplicationConfiguration
         lock (_reportGate)
         {
             // Each runtime reads the user secrets, and a file can be saved broken twice: the same problem is logged once.
-            if (_problems.Exists(known => known.IsSameAs(problem)))
+            if (_problems.Exists(known => known == problem))
                 return;
             _problems.RemoveAll(known => known.Source == problem.Source && known.Message == problem.Message);
             _problems.Add(problem);
@@ -188,6 +234,12 @@ internal sealed class SharedApplicationConfiguration
     {
         lock (_reportGate)
             _problems.RemoveAll(known => known.Source == source);
+    }
+
+    private bool IsUnread(string source)
+    {
+        lock (_reportGate)
+            return _problems.Exists(known => known.Source == source && known.Level == LogLevel.Error);
     }
 
     private void AddLogger(ILoggerFactory? loggerFactory)
@@ -234,16 +286,49 @@ internal sealed class SharedApplicationConfiguration
 
     private static string WithoutSeparator(string directory) => Path.TrimEndingDirectorySeparator(Path.GetFullPath(directory));
 
-    private sealed record Problem(LogLevel Level, string Message, string Source, Exception Exception)
+    private sealed record Problem(LogLevel Level, string Message, string Source, string Reason)
     {
-        public bool IsSameAs(Problem other) =>
-            Source == other.Source && Message == other.Message && Describe(Exception) == Describe(other.Exception);
-
-        private static string Describe(Exception exception) => $"{exception.Message} {exception.InnerException?.Message}";
-
 #pragma warning disable CA2254 // The two templates above are constants.
-        public void Log(ILogger logger) => logger.Log(Level, Exception, Message, Source);
+        public void Log(ILogger logger)
+        {
+            try { logger.Log(Level, Message, Source, Reason); }
+            catch { } // A logger that fails must not keep the others from being told, or the runtime from opening.
+        }
 #pragma warning restore CA2254
+    }
+
+    /// <summary>
+    /// One configuration as a layer of another. <c>AddConfiguration</c> takes a key that is null for a missing one, and
+    /// then a null in a file would not hide the value of the file below.
+    /// </summary>
+    private sealed class Layer(IConfigurationRoot root, bool owned) : IConfigurationSource, IConfigurationProvider, IDisposable
+    {
+        public IConfigurationProvider Build(IConfigurationBuilder builder) => this;
+
+        public bool TryGet(string key, out string? value)
+        {
+            foreach (var provider in root.Providers.Reverse())
+                if (provider.TryGet(key, out value))
+                    return true;
+            value = null;
+            return false;
+        }
+
+        public IEnumerable<string> GetChildKeys(IEnumerable<string> earlierKeys, string? parentPath) =>
+            root.Providers.Aggregate(earlierKeys, (keys, provider) => provider.GetChildKeys(keys, parentPath));
+
+        public IChangeToken GetReloadToken() => root.GetReloadToken();
+
+        public void Set(string key, string? value) => throw new NotSupportedException("The application configuration is only read.");
+
+        /// <summary>Does nothing: the configuration is loaded already, and others may share it.</summary>
+        public void Load() { }
+
+        public void Dispose()
+        {
+            if (owned)
+                (root as IDisposable)?.Dispose();
+        }
     }
 
     /// <summary>One runtime's use of the shared configuration.</summary>

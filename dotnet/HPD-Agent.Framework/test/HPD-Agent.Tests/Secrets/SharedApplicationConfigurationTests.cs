@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Net.Sockets;
 using HPD.Agent.Secrets;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -102,6 +103,91 @@ public sealed class SharedApplicationConfigurationTests : IDisposable
         Assert.Single(later.Entries, entry => entry.Level == LogLevel.Error && entry.Message.Contains(Settings, StringComparison.Ordinal));
     }
 
+    [Theory]
+    [InlineData("""{ "Enabled": tru, "ApiKey": "MARKER" }""", "line 1")]
+    [InlineData("{\n \"ApiKey\": nMARKER }", "line 2")]
+    [InlineData("""{ "MARKER": 1, "MARKER": 2 }""", "twice")]
+    public async Task AFileThatCannotBeRead_IsLoggedWithoutItsText(string json, string reason)
+    {
+        File.WriteAllText(Settings, json);
+        var log = new RecordingLoggerFactory();
+
+        await using var runtime = await Builder().WithLogging(log).BuildAsync();
+
+        Assert.Contains(log.Entries, entry => entry.Level == LogLevel.Error && entry.Message.Contains(reason, StringComparison.Ordinal));
+        Assert.DoesNotContain(log.Entries, entry => $"{entry.Message} {entry.Exception}".Contains("MARKER", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task AFileThatBreaksWhileItIsWatched_IsLoggedWithoutItsText()
+    {
+        WriteKey("fine");
+        var log = new RecordingLoggerFactory();
+        await using var runtime = await Builder().WithLogging(log).BuildAsync();
+
+        File.WriteAllText(Settings, """{ "Enabled": tru, "ApiKey": "MARKER" }""");
+        for (var attempt = 0; attempt < 100 && !log.Entries.Any(entry => entry.Message.Contains("line 1", StringComparison.Ordinal)); attempt++)
+            await Task.Delay(100);
+
+        Assert.Contains(log.Entries, entry => entry.Message.Contains("line 1", StringComparison.Ordinal));
+        Assert.DoesNotContain(log.Entries, entry => $"{entry.Message} {entry.Exception}".Contains("MARKER", StringComparison.Ordinal));
+        // Still broken for the next runtime, which is told so.
+        var later = new RecordingLoggerFactory();
+        await using var second = await Builder().WithLogging(later).BuildAsync();
+        Assert.Single(later.Entries, entry => entry.Level == LogLevel.Error && entry.Message.Contains(Settings, StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task AFileThatCouldNotBeOpened_IsReadByARuntimeOpenedLater()
+    {
+        var log = new RecordingLoggerFactory();
+        AgentRuntime first;
+        using (CannotBeOpened())
+        {
+            first = await Builder().WithLogging(log).BuildAsync();
+            Assert.Contains(log.Entries, entry => entry.Level == LogLevel.Error && entry.Message.Contains(Settings, StringComparison.Ordinal));
+        }
+        await using var _ = first;
+        File.Delete(Settings);
+        WriteKey("repaired");
+        var later = new RecordingLoggerFactory();
+
+        await using var second = await Builder().WithLogging(later).BuildAsync();
+
+        Assert.Equal("repaired", await KeyAsync(second));
+        Assert.DoesNotContain(later.Entries, entry => entry.Level >= LogLevel.Warning && entry.Message.Contains(Settings, StringComparison.Ordinal));
+    }
+
+    /// <summary>Permissions would not stop a test that runs as root. A locked file on Windows, a socket elsewhere, stops everyone.</summary>
+    private IDisposable CannotBeOpened()
+    {
+        if (OperatingSystem.IsWindows())
+            return new FileStream(Settings, FileMode.Create, FileAccess.Write, FileShare.None);
+        var socket = new Socket(AddressFamily.Unix, SocketType.Stream, ProtocolType.Unspecified);
+        socket.Bind(new UnixDomainSocketEndPoint("appsettings.json"));
+        return socket;
+    }
+
+    [Fact]
+    public void ANullInTheCurrentDirectorysFile_HidesTheValueOfTheOutputDirectorys()
+    {
+        var output = Directory.CreateDirectory(Path.Combine(_directory, "output")).FullName;
+        File.WriteAllText(Path.Combine(output, "appsettings.json"), """{ "shared-config-test": { "ApiKey": "lower", "Other": "kept" } }""");
+        File.WriteAllText(Settings, """{ "shared-config-test": { "ApiKey": null } }""");
+
+        using var lease = SharedApplicationConfiguration.Acquire(null, output, _directory);
+
+        Assert.True(string.IsNullOrEmpty(lease.Configuration["shared-config-test:ApiKey"]));
+        Assert.Equal("kept", lease.Configuration["shared-config-test:Other"]);
+        Assert.Equal(["ApiKey", "Other"], lease.Configuration.GetSection("shared-config-test").GetChildren().Select(section => section.Key));
+
+        // Also after a reload, in both directions.
+        WriteKey("higher");
+        Assert.True(SpinWait.SpinUntil(() => lease.Configuration["shared-config-test:ApiKey"] == "higher", TimeSpan.FromSeconds(10)));
+        File.WriteAllText(Settings, """{ "shared-config-test": { "ApiKey": null } }""");
+        Assert.True(SpinWait.SpinUntil(() => lease.Configuration["shared-config-test:ApiKey"] is null or "", TimeSpan.FromSeconds(10)));
+    }
+
     [Fact]
     public async Task TheApplicationsOwnConfiguration_IsAskedFirst_AndTheFilesStayAFallback()
     {
@@ -175,13 +261,13 @@ public sealed class SharedApplicationConfigurationTests : IDisposable
 
     private sealed class RecordingLoggerFactory : ILoggerFactory, ILogger
     {
-        public ConcurrentQueue<(LogLevel Level, string Message)> Entries { get; } = new();
+        public ConcurrentQueue<(LogLevel Level, string Message, Exception? Exception)> Entries { get; } = new();
         public ILogger CreateLogger(string categoryName) => this;
         public void AddProvider(ILoggerProvider provider) { }
         public void Dispose() { }
         public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
         public bool IsEnabled(LogLevel logLevel) => true;
         public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter) =>
-            Entries.Enqueue((logLevel, formatter(state, exception)));
+            Entries.Enqueue((logLevel, formatter(state, exception), exception));
     }
 }
