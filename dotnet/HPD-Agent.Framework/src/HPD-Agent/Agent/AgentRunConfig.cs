@@ -301,6 +301,17 @@ public partial class AgentRunConfig
 
     #endregion
 
+    #region Environment
+
+    /// <summary>
+    /// Gets or sets the most this run may use of the runtime's environment. It can only take away from the agent's
+    /// <see cref="AgentConfig.Environment"/>, and what it takes away is also gone for the subagents the run starts.
+    /// </summary>
+    [JsonConverter(typeof(RunSettingsJsonConverter<EnvironmentSettings>))]
+    public EnvironmentSettings? Environment { get; set; }
+
+    #endregion
+
     #region ToolGraph
 
     /// <summary>

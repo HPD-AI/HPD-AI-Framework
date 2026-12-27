@@ -93,6 +93,30 @@ public sealed class AgentFileAccess : IEquatable<AgentFileAccess>
         return access;
     }
 
+    /// <summary>Whether it grants no folder at all.</summary>
+    public bool GrantsNothing => Every is { } every ? every == FolderAccess.None : _folders.Values.All(access => access == FolderAccess.None);
+
+    /// <summary>For each folder, the lesser of this access and <paramref name="limit"/>.</summary>
+    public AgentFileAccess LimitTo(AgentFileAccess limit)
+    {
+        ArgumentNullException.ThrowIfNull(limit);
+        if (Every is { } mine && limit.Every is { } most)
+            return new(Lesser(mine, most));
+        if (Every is not null)
+            return limit.LimitTo(this);
+
+        var access = new AgentFileAccess(null);
+        foreach (var (name, value) in _folders)
+        {
+            if ((limit.Every ?? limit._folders.GetValueOrDefault(name)) is var allowed && Lesser(value, allowed) is var result && result != FolderAccess.None)
+                access._folders.Add(name, result);
+        }
+
+        return access.GrantsNothing ? None : access;
+
+        static FolderAccess Lesser(FolderAccess left, FolderAccess right) => left < right ? left : right;
+    }
+
     public bool Equals(AgentFileAccess? other) =>
         other is not null && Every == other.Every && _folders.SequenceEqual(other._folders);
 

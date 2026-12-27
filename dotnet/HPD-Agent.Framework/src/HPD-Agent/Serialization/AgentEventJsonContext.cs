@@ -72,6 +72,7 @@ namespace HPD.Agent.Serialization;
 [JsonSerializable(typeof(CompactionSettings))]
 [JsonSerializable(typeof(CollapsingSettings))]
 [JsonSerializable(typeof(ToolGraphSettings))]
+[JsonSerializable(typeof(EnvironmentSettings))]
 [JsonSerializable(typeof(ContainerRecoveryHistoryMode))]
 [JsonSerializable(typeof(CompactionSpecification))]
 [JsonSerializable(typeof(AutomaticCompactionPolicy))]

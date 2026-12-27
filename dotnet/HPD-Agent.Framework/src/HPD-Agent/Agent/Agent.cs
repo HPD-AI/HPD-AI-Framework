@@ -565,6 +565,9 @@ internal sealed partial class Agent : IAsyncDisposable
     /// </summary>
     public ChatOptions? DefaultOptions => _messageProcessor.DefaultOptions;
 
+    /// <summary>Whether a harness of the agent uses the runtime's environment. A run of one that does not never opens it.</summary>
+    internal bool UsesEnvironment { get; set; }
+
     internal void SetToolHarnessInspections(IReadOnlyList<AgentToolHarnessInspection> harnesses) =>
         _toolHarnessInspections = harnesses ?? throw new ArgumentNullException(nameof(harnesses));
 
@@ -3876,6 +3879,9 @@ internal sealed partial class Agent : IAsyncDisposable
             var originalRuntimeInputs = newInputMessages
                 .Where(static message => message.GetSource() != AgentMessageSource.UserInput)
                 .ToArray();
+
+            if (UsesEnvironment && Runtime.Environment is { } environment)
+                await environment.BindAsync(beforeTurnContext.RuntimeCapabilities, Config, effectiveRunConfig, effectiveCancellationToken).ConfigureAwait(false);
 
             await turnPipeline.ExecuteBeforeMessageTurnAsync(beforeTurnContext, effectiveCancellationToken);
             beforeTurnContext.RuntimeCapabilities.Seal();

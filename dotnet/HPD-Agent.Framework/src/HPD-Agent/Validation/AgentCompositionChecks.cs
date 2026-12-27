@@ -1,4 +1,5 @@
 using HPD.Agent.Providers;
+using HPD.Environment.Contracts;
 
 namespace HPD.Agent.Validation;
 
@@ -16,6 +17,7 @@ internal static class AgentCompositionChecks
         CheckProviders(config, composition, errors);
         CheckHarnesses(config, composition, errors);
         CheckMiddleware(config, composition, errors);
+        CheckEnvironment(config, composition, errors);
     }
 
     private static void CheckProviders(AgentConfig config, AgentRuntimeComposition composition, List<string> errors)
@@ -92,6 +94,78 @@ internal static class AgentCompositionChecks
                 errors.Add($"{AgentCompositionErrorCodes.HarnessFunctionUnknown}: '{path}.functions[{functionIndex}]' names '{name}', which harness '{factory.ActivationIdentity}' does not declare" +
                     (closest is null ? "." : $". Did you mean '{closest}'?"));
             }
+        }
+    }
+
+    private static void CheckEnvironment(AgentConfig config, AgentRuntimeComposition composition, List<string> errors)
+    {
+        var settings = config.Environment ?? new EnvironmentSettings();
+        if (composition.Environment is not { } offered)
+        {
+            if (settings.AsksForSomething())
+                errors.Add($"{EnvironmentErrorCodes.FeatureMissing}: 'environment' asks for something, but the runtime has no environment. Add one with WithEnvironment.");
+            return;
+        }
+
+        if (settings.Sandbox is { } sandbox)
+            CheckPart("environment.sandbox", "sandbox", sandbox, EnvironmentFeatureIds.Commands);
+        CheckChoice("environment.desktop", "desktop", settings.Desktop, EnvironmentFeatureIds.Desktop);
+        CheckChoice("environment.browser", "browser", settings.Browser, EnvironmentFeatureIds.Browser);
+        if (settings.Commands == true && !offered.Has(EnvironmentFeatureIds.Commands))
+            Missing("environment.commands", "commands");
+
+        var filesRefused = settings.Files is { GrantsNothing: true };
+        if (filesRefused && settings.Commands == true)
+            errors.Add($"{EnvironmentErrorCodes.SettingsInvalid}: 'environment' has commands but no files, and a command can read files.");
+        if (settings.Files is { GrantsNothing: false } files)
+        {
+            if (!offered.Has(EnvironmentFeatureIds.Files))
+                Missing("environment.files", "files");
+            else
+            {
+                foreach (var (name, access) in files.Folders)
+                {
+                    if (CheckPart("environment.files", "folder", name, EnvironmentFeatureIds.Files) is { } folder && access == FolderAccess.ReadWrite &&
+                        folder.Facts.GetValueOrDefault(EnvironmentFeatureFacts.Access) == "readOnly")
+                        errors.Add($"{EnvironmentErrorCodes.FeatureMissing}: 'environment.files' asks to write to folder '{name}', which is read-only in the runtime's environment.");
+                }
+            }
+        }
+
+        foreach (var reference in config.ToolHarnesses ?? [])
+        {
+            if (string.IsNullOrWhiteSpace(reference.Name) || !composition.Components.Harnesses.TryGetValue(reference.Name, out var harness))
+                continue;
+            foreach (var feature in harness.RequiredEnvironmentFeatures)
+            {
+                if (!offered.Has(feature))
+                    errors.Add($"{EnvironmentErrorCodes.FeatureMissing}: harness '{harness.Name}' needs '{feature}', which the runtime's environment does not offer.");
+                else if (!settings.Grants(feature))
+                    errors.Add($"{EnvironmentErrorCodes.SettingsInvalid}: harness '{harness.Name}' needs '{feature}', which 'environment' does not give the agent.");
+            }
+        }
+
+        void Missing(string path, string feature) =>
+            errors.Add($"{EnvironmentErrorCodes.FeatureMissing}: '{path}' asks for {feature}, which the runtime's environment does not offer.");
+
+        void CheckChoice(string path, string kind, AgentPartChoice? choice, string feature)
+        {
+            if (choice?.Name is { } name)
+                CheckPart(path, kind, name, feature);
+        }
+
+        EnvironmentFeaturePart? CheckPart(string path, string kind, string name, string feature)
+        {
+            if (offered[feature] is not { } found)
+            {
+                Missing(path, feature);
+                return null;
+            }
+
+            var part = found.Parts.FirstOrDefault(candidate => candidate.Name == name);
+            if (part is null && (name != EnvironmentPartNames.Default || found.Parts.Count > 0))
+                errors.Add($"{EnvironmentErrorCodes.PartMissing}: '{path}' names {kind} '{name}', which the runtime's environment does not have. It has {(found.Parts.Count == 0 ? "none" : string.Join(", ", found.Parts.Select(static candidate => candidate.Name)))}.");
+            return part;
         }
     }
 

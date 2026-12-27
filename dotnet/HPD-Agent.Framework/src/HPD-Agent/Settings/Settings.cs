@@ -193,8 +193,8 @@ public static class Settings
 
     /// <summary>
     /// The effective settings of a run: the definition layered with each run layer in order. A reset pointer returns its member to
-    /// the definition's value (not the library default), undoing the layers beneath. A reset cannot loosen a <see cref="Combine.Narrow"/>
-    /// or <see cref="Combine.Subset"/> member a lower run layer changed, and a layer cannot both set and reset a member.
+    /// the definition's value (not the library default), undoing the layers beneath. A reset cannot loosen a <see cref="Combine.Narrow"/>,
+    /// <see cref="Combine.Subset"/> or <see cref="Combine.Limit"/> member a lower run layer changed, and a layer cannot both set and reset a member.
     /// </summary>
     public static T Resolve<T>(T definition, IEnumerable<SettingsLayer<T>> layers) where T : class, ISettings<T>
     {
@@ -227,7 +227,7 @@ public static class Settings
     /// <summary>
     /// Stacks two run layers into one layer that resolves the same way: the higher layer's resets clear the member from the lower value
     /// and are kept (they must still restore the definition's value), its set members are layered over the lower value, and a reset the
-    /// higher layer then supersedes with a value is dropped. A higher reset of a <see cref="Combine.Narrow"/> or <see cref="Combine.Subset"/>
+    /// higher layer then supersedes with a value is dropped. A higher reset of a <see cref="Combine.Narrow"/>, <see cref="Combine.Subset"/> or <see cref="Combine.Limit"/>
     /// member the lower layer changed is refused, exactly as <see cref="Resolve{T}"/> refuses it.
     /// </summary>
     public static (T Value, ImmutableArray<string> Resets) Compose<T>(T lower, ImmutableArray<string> lowerResets, T higher, ImmutableArray<string> higherResets,

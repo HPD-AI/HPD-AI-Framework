@@ -2,6 +2,7 @@ using System.Collections.Immutable;
 using System.Globalization;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using HPD.Environment.Contracts;
 
 namespace HPD.Agent;
 
@@ -62,6 +63,36 @@ public static class SettingsCodecs
         (w, v) => w.WriteStringValue(v.ToString("c", CultureInfo.InvariantCulture)), () => new JsonObject { ["type"] = "string", ["format"] = "duration" });
 
     /// <summary>An enum written by camel-case member name; numbers are refused and names match in any letter case.</summary>
+    /// <summary>The folders an agent may use: one access for all of them, or an access per folder name.</summary>
+    public static SettingsCodec<AgentFileAccess> FileAccess { get; } = new(
+        (e, path) => ReadWith(e, path, FileAccessConverter),
+        (w, v) => FileAccessConverter.Write(w, v, JsonSerializerOptions.Default),
+        () => new JsonObject
+        {
+            ["oneOf"] = new JsonArray(FolderAccessSchema(),
+                new JsonObject { ["type"] = "object", ["additionalProperties"] = FolderAccessSchema() }),
+        });
+
+    /// <summary>A desktop or browser: <c>false</c>, <c>true</c> for the default one, or a name.</summary>
+    public static SettingsCodec<AgentPartChoice> PartChoice { get; } = new(
+        (e, path) => ReadWith(e, path, PartChoiceConverter),
+        (w, v) => PartChoiceConverter.Write(w, v, JsonSerializerOptions.Default),
+        () => new JsonObject { ["oneOf"] = new JsonArray(new JsonObject { ["type"] = "boolean" }, new JsonObject { ["type"] = "string" }) });
+
+    private static AgentFileAccessJsonConverter FileAccessConverter { get; } = new();
+    private static AgentPartChoiceJsonConverter PartChoiceConverter { get; } = new();
+
+    private static JsonObject FolderAccessSchema() =>
+        new() { ["type"] = "string", ["enum"] = new JsonArray("none", "readOnly", "readWrite") };
+
+    private static V ReadWith<V>(JsonElement element, string path, System.Text.Json.Serialization.JsonConverter<V> converter)
+    {
+        var reader = new Utf8JsonReader(System.Text.Encoding.UTF8.GetBytes(element.GetRawText()));
+        reader.Read();
+        try { return converter.Read(ref reader, typeof(V), JsonSerializerOptions.Default)!; }
+        catch (JsonException exception) { throw Settings.Error("override_invalid_value", path, $"{path}: {exception.Message}"); }
+    }
+
     public static SettingsCodec<E> Enum<E>() where E : struct, Enum => new(
         (e, path) => e.ValueKind == JsonValueKind.String && System.Enum.TryParse<E>(e.GetString(), true, out var v) && System.Enum.IsDefined(v) ? v : throw Invalid(path),
         (w, v) => w.WriteStringValue(EnumName(v)),

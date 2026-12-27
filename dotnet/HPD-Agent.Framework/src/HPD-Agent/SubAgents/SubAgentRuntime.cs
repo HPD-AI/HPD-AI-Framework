@@ -1024,7 +1024,8 @@ internal static class SubAgentRuntime
     /// <summary>
     /// Keeps a child inside its controlling parent's run: the parent's workspace applies unless the child's run configuration
     /// chose its own, and the parent's security is the layer beneath the child's own. The security section layers as it does
-    /// everywhere: what the parent narrowed stays narrowed, and the child cannot reset it away.
+    /// everywhere: what the parent narrowed stays narrowed, and the child cannot reset it away. The parent's limits on the
+    /// environment hold for the child in the same way.
     /// </summary>
     internal static void InheritControllerBoundary(AgentRunConfig child, AgentRunConfig? parent)
     {
@@ -1035,6 +1036,12 @@ internal static class SubAgentRuntime
         var resets = System.Collections.Immutable.ImmutableArray<string>.Empty;
         RunSections.Security.Compose(boundary, ref resets, child, RunSections.LocalResets(child, "security"));
         child.Security = boundary.Security;
+
+        // The child has its own definition's environment access; what the parent's run took away is gone for it too.
+        boundary.Environment = parent.Environment;
+        resets = System.Collections.Immutable.ImmutableArray<string>.Empty;
+        RunSections.Environment.Compose(boundary, ref resets, child, RunSections.LocalResets(child, "environment"));
+        child.Environment = boundary.Environment;
     }
 
     /// <summary>

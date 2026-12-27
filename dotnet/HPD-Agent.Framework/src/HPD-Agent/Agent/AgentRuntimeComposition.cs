@@ -20,8 +20,10 @@ public sealed class AgentRuntimeComposition
         IReadOnlyList<ProviderDescriptor> providers,
         AgentComponentCatalog components,
         AgentEventCatalog events,
-        AgentInputCatalog inputs)
+        AgentInputCatalog inputs,
+        HPD.Environment.Contracts.EnvironmentFeatures? environment = null)
     {
+        Environment = environment;
         Providers = providers;
         Components = components;
         ToolHarnesses = components.Harnesses.Values
@@ -51,6 +53,9 @@ public sealed class AgentRuntimeComposition
 
     /// <summary>The middleware agents can declare in <c>middlewares[].name</c>, by identity.</summary>
     public IReadOnlyList<MiddlewareDescriptor> Middleware { get; }
+
+    /// <summary>What the runtime's environment offers and was declared with, or null when the runtime has none.</summary>
+    public HPD.Environment.Contracts.EnvironmentFeatures? Environment { get; }
 
     /// <summary>The events the runtime's agents emit and its session store keeps.</summary>
     public AgentEventCatalog Events { get; }

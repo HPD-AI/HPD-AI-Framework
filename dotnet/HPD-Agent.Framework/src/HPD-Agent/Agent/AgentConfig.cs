@@ -183,6 +183,12 @@ public class AgentConfig
     public CompactionSettings? Compaction { get; set; }
 
     /// <summary>
+    /// What the agent takes from its runtime's environment (<see cref="AgentRuntimeBuilder.WithEnvironment"/>). Null means files and
+    /// commands as the environment offers them, and no desktop or browser.
+    /// </summary>
+    public EnvironmentSettings? Environment { get; set; }
+
+    /// <summary>
     /// Configuration for ToolGraph plans. Null means the agent does not use ToolGraph.
     /// </summary>
     public ToolGraphSettings? ToolGraph { get; set; }

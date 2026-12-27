@@ -121,6 +121,7 @@ namespace HPD.Agent.FFI;
 [JsonSerializable(typeof(AgentRunConfig))]
 [JsonSerializable(typeof(CollapsingSettings))]
 [JsonSerializable(typeof(ToolGraphSettings))]
+[JsonSerializable(typeof(EnvironmentSettings))]
 [JsonSerializable(typeof(ContainerRecoveryHistoryMode))]
 [JsonSerializable(typeof(SystemInstructionsSettings))]
 [JsonSerializable(typeof(AgentToolsSettings))]

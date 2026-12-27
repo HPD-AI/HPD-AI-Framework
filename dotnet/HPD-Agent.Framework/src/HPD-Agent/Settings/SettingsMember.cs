@@ -169,6 +169,11 @@ public static class SettingsMember
                     throw Settings.Error("override_narrow_violation", path, $"{path} would drop \"{before}\" set by {lowerLayer}; {higherLayer} must keep it.");
             });
 
+    /// <summary>An entry combined by <see cref="Combine.Limit"/>; <paramref name="lesser"/> gets the lower value, the higher value and the path.</summary>
+    public static SettingsMember<T> Limit<T, V>(string name, string property, bool run, ulong bit,
+        Func<T, V> get, Func<T, V, T> set, Func<T, T> clear, Func<T, bool> isSet, SettingsCodec<V> codec, Func<V, V, string, V> lesser) where T : class
+        => new TypedMember<T, V>(name, property, run, Combine.Limit, true, get, set, clear, isSet, codec, null, lesser: lesser);
+
     private static Action<T, T, string, string, string> ListRule<T, U>(Combine combine, Func<T, ImmutableArray<U>> get, Func<T, bool> isSet) where T : class
         => (lower, higher, path, lowerLayer, higherLayer) =>
         {
@@ -345,13 +350,14 @@ public static class SettingsMember
     {
         private readonly Func<T, V> _get; private readonly Func<T, V, T> _set; private readonly Func<T, T> _clear; private readonly Func<T, bool> _isSet;
         private readonly SettingsCodec<V> _codec; private readonly Action<T, T, string, string, string>? _rule;
-        private readonly Func<V, V, bool> _equals; private readonly Func<V, int> _hash;
+        private readonly Func<V, V, bool> _equals; private readonly Func<V, int> _hash; private readonly Func<V, V, string, V>? _lesser;
 
         public TypedMember(string name, string property, bool run, Combine combine, bool nullable, Func<T, V> get, Func<T, V, T> set,
             Func<T, T> clear, Func<T, bool> isSet, SettingsCodec<V> codec, Action<T, T, string, string, string>? rule,
-            Func<V, V, bool>? equals = null, Func<V, int>? hash = null)
+            Func<V, V, bool>? equals = null, Func<V, int>? hash = null, Func<V, V, string, V>? lesser = null)
             : base(name, property, run, combine, nullable)
         {
+            _lesser = lesser;
             _get = get; _set = set; _clear = clear; _isSet = isSet; _codec = codec; _rule = rule;
             _equals = equals ?? EqualityComparer<V>.Default.Equals;
             _hash = hash ?? (x => x is null ? 0 : EqualityComparer<V>.Default.GetHashCode(x));
@@ -365,7 +371,7 @@ public static class SettingsMember
         internal override T Merge(T lower, T higher, string path, string lowerLayer, string higherLayer)
         {
             _rule?.Invoke(lower, higher, path, lowerLayer, higherLayer);
-            return _set(lower, _get(higher));
+            return _set(lower, _lesser is null ? _get(higher) : _lesser(_get(lower), _get(higher), path));
         }
         internal override T ReadInto(T target, JsonElement json, string path, bool run) => _set(target, _codec.Read(json, path));
         internal override void Write(T settings, Utf8JsonWriter writer)

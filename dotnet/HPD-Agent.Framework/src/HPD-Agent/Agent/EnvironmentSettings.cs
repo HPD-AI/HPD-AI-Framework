@@ -1,0 +1,153 @@
+using System.Text.Json.Serialization;
+using HPD.Environment.Contracts;
+
+namespace HPD.Agent;
+
+/// <summary>
+/// What an agent takes from its runtime's environment: the <c>environment</c> section of a definition. It never says which kind of environment
+/// that is, so the same definition works in every runtime whose environment has what it asks for.
+/// </summary>
+/// <remarks>
+/// A member left out means "as offered" for files, commands and internet, and "not used" for a desktop and a browser. The definition chooses;
+/// a run (<see cref="AgentRunConfig.Environment"/>) can only take away (<see cref="Combine.Limit"/>).
+/// </remarks>
+[AgentConfig(Section = "environment")]
+[JsonConverter(typeof(SettingsJsonConverter<EnvironmentSettings>))]
+public sealed partial record EnvironmentSettings
+{
+    /// <summary>The sandbox the agent works in; null is the default one. A run cannot choose it.</summary>
+    public partial string? Sandbox { get; init; }
+
+    /// <summary>The folders the agent may use; null is every folder as offered.</summary>
+    [RunConfig(Combine.Limit)] public partial AgentFileAccess? Files { get; init; }
+
+    /// <summary>Whether the agent may run commands. A command can read files, so an agent without files cannot have them.</summary>
+    [RunConfig(Combine.Limit)] public partial bool? Commands { get; init; }
+
+    /// <summary>The desktop the agent may use, with everything on it. A run can only take it away.</summary>
+    [RunConfig(Combine.Limit)] public partial AgentPartChoice? Desktop { get; init; }
+
+    /// <summary>The browser the agent may use, with everything in it. A run can only take it away.</summary>
+    [RunConfig(Combine.Limit)] public partial AgentPartChoice? Browser { get; init; }
+
+    /// <summary>Whether the agent's commands may use the internet access of its sandbox.</summary>
+    [RunConfig(Combine.Limit)] public partial AgentInternetAccess? Internet { get; init; }
+
+    /// <summary>Whether a runtime without an environment cannot satisfy the settings.</summary>
+    internal bool AsksForSomething() =>
+        Sandbox is not null || Files is { GrantsNothing: false } || Commands == true || Desktop?.Name is not null || Browser?.Name is not null;
+
+    /// <summary>Whether the settings give the agent a feature its environment offers.</summary>
+    internal bool Grants(string feature) => feature switch
+    {
+        EnvironmentFeatureIds.Files => Files is not { GrantsNothing: true },
+        EnvironmentFeatureIds.Commands => Commands ?? Files is not { GrantsNothing: true },
+        EnvironmentFeatureIds.Desktop => Desktop?.Name is not null,
+        EnvironmentFeatureIds.Browser => Browser?.Name is not null,
+        EnvironmentFeatureIds.Internet => Internet != AgentInternetAccess.Blocked,
+        _ => true,
+    };
+
+    /// <summary>What an agent gets in one run, in the environment's own terms.</summary>
+    internal static AgentEnvironmentSettings ForRun(EnvironmentSettings? definition, AgentRunConfig? run)
+    {
+        var settings = RunSections.Environment.Resolve(definition, run);
+        return new AgentEnvironmentSettings
+        {
+            Sandbox = settings.Sandbox,
+            Files = settings.Files,
+            // A run that takes the files away takes the commands with them. A definition that contradicts itself was refused already.
+            Commands = settings.Files is { GrantsNothing: true } ? false : settings.Commands,
+            Desktop = settings.Desktop,
+            Browser = settings.Browser,
+            Internet = settings.Internet,
+        };
+    }
+}
+
+/// <summary>Writes an agent definition's <see cref="AgentConfig.Environment"/>.</summary>
+public static class AgentConfigEnvironmentExtensions
+{
+    /// <summary>
+    /// Says what the agent uses of its runtime's environment. What is not mentioned stays as the environment offers it for files, commands and
+    /// internet, and unused for a desktop and a browser: <c>e =&gt; e.Files(readOnly: true)</c> still lets the agent run commands, which cannot
+    /// write either. A tool harness gives the agent the tools; this gives it the permission.
+    /// </summary>
+    public static AgentConfig UseEnvironment(this AgentConfig config, Action<EnvironmentAccessBuilder> configure)
+    {
+        ArgumentNullException.ThrowIfNull(config);
+        ArgumentNullException.ThrowIfNull(configure);
+        var builder = new EnvironmentAccessBuilder();
+        configure(builder);
+        config.Environment = builder.Build();
+        return config;
+    }
+}
+
+/// <summary>Collects what an agent uses of its runtime's environment.</summary>
+public sealed class EnvironmentAccessBuilder
+{
+    private readonly Dictionary<string, FolderAccess> _folders = new(StringComparer.Ordinal);
+    private EnvironmentSettings _settings = new();
+
+    internal EnvironmentAccessBuilder() { }
+
+    /// <summary>Works in the sandbox with this name instead of the default one.</summary>
+    public EnvironmentAccessBuilder In(string sandbox)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(sandbox);
+        return With(_settings with { Sandbox = sandbox });
+    }
+
+    /// <summary>Uses every folder.</summary>
+    public EnvironmentAccessBuilder Files(bool readOnly = false)
+    {
+        if (_folders.Count > 0) throw Mixed();
+        return With(_settings with { Files = readOnly ? AgentFileAccess.ReadOnly : AgentFileAccess.ReadWrite });
+    }
+
+    /// <summary>Uses this folder. Call it once for each; a folder that is not named is not given.</summary>
+    public EnvironmentAccessBuilder Files(string folder, bool readOnly = false)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(folder);
+        if (_settings.Files is not null && _folders.Count == 0) throw Mixed();
+        if (!_folders.TryAdd(folder, readOnly ? FolderAccess.ReadOnly : FolderAccess.ReadWrite))
+            throw new InvalidOperationException($"Folder '{folder}' is named twice.");
+        return With(_settings with { Files = AgentFileAccess.For(_folders) });
+    }
+
+    /// <summary>Uses no folder, and so no commands.</summary>
+    public EnvironmentAccessBuilder NoFiles()
+    {
+        if (_settings.Files is not null) throw Mixed();
+        return With(_settings with { Files = AgentFileAccess.None });
+    }
+
+    /// <summary>Runs commands, or never does.</summary>
+    public EnvironmentAccessBuilder Commands(bool allowed = true) => With(_settings with { Commands = allowed });
+
+    /// <summary>Uses the default desktop.</summary>
+    public EnvironmentAccessBuilder Desktop() => With(_settings with { Desktop = AgentPartChoice.Default });
+
+    /// <summary>Uses the desktop with this name.</summary>
+    public EnvironmentAccessBuilder Desktop(string name) => With(_settings with { Desktop = AgentPartChoice.Named(name) });
+
+    /// <summary>Uses the default browser.</summary>
+    public EnvironmentAccessBuilder Browser() => With(_settings with { Browser = AgentPartChoice.Default });
+
+    /// <summary>Uses the browser with this name.</summary>
+    public EnvironmentAccessBuilder Browser(string name) => With(_settings with { Browser = AgentPartChoice.Named(name) });
+
+    /// <summary>Blocks the internet for the agent's commands, whatever its sandbox allows.</summary>
+    public EnvironmentAccessBuilder NoInternet() => With(_settings with { Internet = AgentInternetAccess.Blocked });
+
+    internal EnvironmentSettings Build() => _settings;
+
+    private EnvironmentAccessBuilder With(EnvironmentSettings settings)
+    {
+        _settings = settings;
+        return this;
+    }
+
+    private static InvalidOperationException Mixed() => new("Say what files the agent uses once: every folder, some by name, or none.");
+}

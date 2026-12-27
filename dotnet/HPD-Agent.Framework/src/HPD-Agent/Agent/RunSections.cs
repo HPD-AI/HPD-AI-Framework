@@ -211,9 +211,14 @@ internal static class RunSections
             static defaults => defaults.ToolGraph, static (defaults, value) => defaults.ToolGraph = value,
             check: static value => value.Validate("ToolGraph"));
 
+    /// <summary>What a run takes away from the agent's access to the environment.</summary>
+    internal static RunSection<EnvironmentSettings> Environment { get; } =
+        new("environment", static run => run.Environment, static (run, value) => run.Environment = value,
+            static defaults => defaults.Environment, static (defaults, value) => defaults.Environment = value);
+
     private static readonly object ExtensionGate = new();
     private static volatile IReadOnlyList<RunSection> s_all =
-        [ToolOutputs, ToolInputs, Voice, Compaction, Collapsing, Clients, SystemInstructions, Tools, Context, Streaming, Security, Goals, ToolGraph];
+        [ToolOutputs, ToolInputs, Voice, Compaction, Collapsing, Clients, SystemInstructions, Tools, Context, Streaming, Security, Goals, ToolGraph, Environment];
 
     /// <summary>Every registered section, looked up by name: the core sections, then each run-settable section a library outside core registered.</summary>
     internal static IReadOnlyList<RunSection> All => s_all;

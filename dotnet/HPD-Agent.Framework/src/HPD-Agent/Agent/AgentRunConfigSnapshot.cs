@@ -37,6 +37,7 @@ internal static class AgentRunConfigSnapshot
         nameof(AgentRunConfig.SubAgentCatalogPin),
         nameof(AgentRunConfig.Collapsing),
         nameof(AgentRunConfig.ToolGraph),
+        nameof(AgentRunConfig.Environment),
         nameof(AgentRunConfig.StructuredOutput),
         nameof(AgentRunConfig.RuntimeTools),
         nameof(AgentRunConfig.RuntimeToolMode),

@@ -1,0 +1,321 @@
+using System.Runtime.CompilerServices;
+using System.Text.Json;
+using HPD.Agent.Permissions;
+using HPD.Agent.ToolHarness.Coding.Tests;
+using HPD.Agent.Validation;
+using HPD.Environment.Contracts;
+using HPD.Environment.HostProcess;
+using Microsoft.Extensions.AI;
+
+namespace HPD.Agent.Harness.Coding.Tests;
+
+/// <summary>Agents that work in their runtime's environment (<see cref="AgentRuntimeBuilder.WithEnvironment"/>).</summary>
+public sealed class CodingEnvironmentTests : IDisposable
+{
+    private readonly DirectoryInfo _root = Directory.CreateTempSubdirectory("hpd-environment-");
+    private readonly string _project;
+    private readonly string _docs;
+
+    public CodingEnvironmentTests()
+    {
+        _project = _root.CreateSubdirectory("project").FullName;
+        _docs = _root.CreateSubdirectory("docs").FullName;
+    }
+
+    public void Dispose() => _root.Delete(recursive: true);
+
+    [RequiresBubblewrapFact]
+    public async Task AnAgentThatSaysNothing_GetsFilesAndCommands()
+    {
+        var model = new Script(Call("WriteFile", new { path = "a.txt", content = "from a tool" }), Command("cat a.txt > b.txt"));
+        var environment = new CountingEnvironment(new LocalEnvironment(_project));
+        await using var runtime = await BuildAsync(environment, model, Coder());
+
+        await RunAsync(runtime);
+
+        Assert.Equal("from a tool", File.ReadAllText(Path.Combine(_project, "a.txt")).Trim());
+        Assert.Equal("from a tool", File.ReadAllText(Path.Combine(_project, "b.txt")).Trim());
+        Assert.Equal(runtime.Environment!.Id, environment.Sessions.Single().Id);
+    }
+
+    [RequiresBubblewrapFact]
+    public async Task AReadOnlyAgent_CanWriteWithNeitherAToolNorACommand()
+    {
+        File.WriteAllText(Path.Combine(_project, "a.txt"), "original");
+        var model = new Script(Call("WriteFile", new { path = "new.txt", content = "x" }), Command("echo x > a.txt; echo x > c.txt"));
+        await using var runtime = await BuildAsync(
+            new LocalEnvironment(_project), model, Coder().UseEnvironment(e => e.Files(readOnly: true)));
+
+        await RunAsync(runtime);
+
+        Assert.Equal(2, model.Results.Count);
+        Assert.Contains("ran", model.Results[1], StringComparison.Ordinal);
+        Assert.Equal(["a.txt"], Directory.GetFiles(_project).Select(Path.GetFileName));
+        Assert.Equal("original", File.ReadAllText(Path.Combine(_project, "a.txt")));
+    }
+
+    [RequiresBubblewrapFact]
+    public async Task ARunCanTakeWritingAway_AndTheNextRunHasItAgain()
+    {
+        var model = new Script(Call("WriteFile", new { path = "first.txt", content = "x" }));
+        await using var runtime = await BuildAsync(new LocalEnvironment(_project), model, Coder());
+
+        await RunAsync(runtime, new AgentRunConfig { Environment = new() { Files = AgentFileAccess.ReadOnly } });
+        Assert.False(File.Exists(Path.Combine(_project, "first.txt")));
+
+        model.Restart(Call("WriteFile", new { path = "second.txt", content = "x" }));
+        await RunAsync(runtime);
+        Assert.True(File.Exists(Path.Combine(_project, "second.txt")));
+    }
+
+    [RequiresBubblewrapFact]
+    public async Task ARunCannotGiveMoreThanTheDefinition()
+    {
+        var model = new Script(Call("WriteFile", new { path = "a.txt", content = "x" }));
+        await using var runtime = await BuildAsync(
+            new LocalEnvironment(_project), model, Coder().UseEnvironment(e => e.Files(readOnly: true)));
+
+        await RunAsync(runtime, new AgentRunConfig { Environment = new() { Files = AgentFileAccess.ReadWrite } });
+
+        Assert.Single(model.Results);
+        Assert.Empty(Directory.GetFiles(_project));
+    }
+
+    [RequiresBubblewrapFact]
+    public async Task ASubAgentHasItsOwnAccess_ButNotWhatTheRunTookAway()
+    {
+        // The child is a coder with its own definition; the parent's run is limited to reading.
+        foreach (var limited in new[] { false, true })
+        {
+            var model = new Script(
+                new ScriptedCall("SubAgents", new
+                {
+                    invocation = new { mode = "synchronous" },
+                    arguments = new { request = new { action = "worker", input = "Write child.txt.", context = "fresh" } }
+                }))
+            { Child = [Call("WriteFile", new { path = $"child-{limited}.txt", content = "x" })] };
+            await using var runtime = await BuildAsync(new LocalEnvironment(_project), model, Coder());
+
+            await RunAsync(runtime, limited ? new AgentRunConfig { Environment = new() { Files = AgentFileAccess.ReadOnly } } : null);
+
+            Assert.Single(model.ChildResults);
+            Assert.Equal(!limited, File.Exists(Path.Combine(_project, $"child-{limited}.txt")));
+        }
+    }
+
+    [RequiresBubblewrapFact]
+    public async Task AgentsOfOneRuntime_UseDifferentFolders()
+    {
+        var model = new Script(Command($"echo x > '{_docs}/docs.txt'; echo x > '{_project}/project.txt'"));
+        var environment = new LocalEnvironment { Folders = { ["project"] = _project, ["docs"] = _docs } };
+        await using var runtime = await BuildAsync(environment, model,
+            Coder().UseEnvironment(e => e.Files("docs").Files("project", readOnly: true).Commands()));
+
+        await RunAsync(runtime);
+
+        Assert.Contains("ran", Assert.Single(model.Results), StringComparison.Ordinal);
+        Assert.True(File.Exists(Path.Combine(_docs, "docs.txt")));
+        Assert.False(File.Exists(Path.Combine(_project, "project.txt")));
+    }
+
+    [Fact]
+    public async Task AnAgentWithoutSuchTools_NeverOpensTheEnvironment()
+    {
+        var environment = new CountingEnvironment(new LocalEnvironment(_project));
+        await using var runtime = await BuildAsync(environment, new Script(), new AgentConfig { Name = "chat" });
+
+        await RunAsync(runtime);
+
+        Assert.Empty(environment.Sessions);
+        Assert.Null(runtime.Environment!.Id);
+        Assert.Equal(EnvironmentHealthState.Closed, runtime.Environment.Health.State);
+    }
+
+    [Fact]
+    public async Task TheRuntimeClosesWhatItOpened_AndCanStopItEarly()
+    {
+        var environment = new CountingEnvironment(new LocalEnvironment(_project));
+        var runtime = await BuildAsync(environment, new Script(), Coder());
+        await runtime.Environment!.OpenAsync();
+        await runtime.Environment.OpenAsync();
+        var first = Assert.Single(environment.Sessions);
+
+        await runtime.Environment.StopAsync();
+        Assert.Equal(EnvironmentHealthState.Closed, first.Health.State);
+        await runtime.Environment.OpenAsync();
+        Assert.Equal(2, environment.Sessions.Count);
+
+        await runtime.DisposeAsync();
+        Assert.All(environment.Sessions, session => Assert.Equal(EnvironmentHealthState.Closed, session.Health.State));
+        await Assert.ThrowsAsync<ObjectDisposedException>(async () => await runtime.Environment.OpenAsync());
+        Assert.All(environment.RuntimeIds, id => Assert.Equal("runtime-1", id));
+    }
+
+    public static TheoryData<string, string> Mistakes => new()
+    {
+        { "sandbox", EnvironmentErrorCodes.PartMissing },
+        { "folder", EnvironmentErrorCodes.PartMissing },
+        { "write", EnvironmentErrorCodes.FeatureMissing },
+        { "desktop", EnvironmentErrorCodes.FeatureMissing },
+        { "commands", EnvironmentErrorCodes.SettingsInvalid },
+        { "harness", EnvironmentErrorCodes.SettingsInvalid },
+    };
+
+    [Theory]
+    [MemberData(nameof(Mistakes))]
+    public async Task ADefinitionTheEnvironmentCannotSatisfy_IsRefusedWhenBuiltAndWhenSaved(string mistake, string code)
+    {
+        IAgentEnvironment environment = new LocalEnvironment { Folders = { ["docs"] = new FolderDefinition(_docs) { ReadOnly = true } } };
+        var agent = Coder();
+        agent.UseEnvironment(e => _ = mistake switch
+        {
+            "sandbox" => e.In("gpu"),
+            "folder" => e.Files("project"),
+            "write" => e.Files("docs"),
+            "desktop" => e.Desktop(),
+            "commands" => e.NoFiles().Commands(),
+            _ => e.NoFiles(),
+        });
+
+        var built = await Assert.ThrowsAsync<ValidationException>(() => BuildAsync(environment, new Script(), agent));
+        Assert.Contains(code, built.Message, StringComparison.Ordinal);
+        Assert.Contains("coder", built.Message, StringComparison.Ordinal);
+
+        var definition = Coder();
+        definition.Environment = agent.Environment;
+        await using var runtime = await BuildAsync(environment, new Script(), Coder());
+        var saved = await Assert.ThrowsAsync<ValidationException>(() => runtime.Agents.CreateAsync("saved", definition));
+        Assert.Contains(code, saved.Message, StringComparison.Ordinal);
+        Assert.Contains("'saved'", saved.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task AnAgentSavedByAnotherRuntime_IsCheckedWhenItRuns()
+    {
+        var store = new InMemoryAgentStore();
+        var definition = Coder().UseEnvironment(e => e.Files("docs").Commands());
+        await using (var first = await BuildAsync(new LocalEnvironment { Folders = { ["docs"] = _docs } }, new Script(), Coder(), store))
+            await first.Agents.CreateAsync("writer", definition);
+
+        await using var second = await BuildAsync(new LocalEnvironment { Folders = { ["project"] = _project } }, new Script(), Coder(), store);
+        var loaded = (await second.Agents.GetAsync("writer"))!.Config;
+        Assert.Equal(definition.Environment, loaded.Environment);
+        var failed = await Assert.ThrowsAsync<AgentBuildFailedException>(async () => await second.InspectCapabilitiesAsync("writer"));
+        var error = Assert.IsType<ValidationException>(failed.InnerException);
+        Assert.Contains(EnvironmentErrorCodes.PartMissing, error.Message, StringComparison.Ordinal);
+        Assert.Contains("'writer'", error.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task AskingForSomething_WithoutAnEnvironment_IsRefused()
+    {
+        var error = await Assert.ThrowsAsync<ValidationException>(() =>
+            BuildAsync(null, new Script(), Coder().UseEnvironment(e => e.Files())));
+        Assert.Contains("WithEnvironment", error.Message, StringComparison.Ordinal);
+    }
+
+    private static AgentConfig Coder() => new AgentConfig { Name = "coder" }.WithToolHarness<CodingToolHarness>();
+
+    private Task<AgentRuntime> BuildAsync(IAgentEnvironment? environment, Script model, AgentConfig agent, IAgentStore? store = null)
+    {
+        agent.MaxAgenticIterations = 8;
+        var builder = new AgentRuntimeBuilder(CodingSubAgentInvocationTests.ScriptedProvider.Composition(model))
+            .WithEventComposition(CodingEventTestCodec.Composition)
+            .WithRuntimeId("runtime-1")
+            .WithPermissions(AuthorizationMode.Bypass)
+            .AddAgent("coder", agent.WithProvider(CodingSubAgentInvocationTests.ScriptedProvider.Key, "scripted-model", "sk-test"));
+        if (environment is not null) builder.WithEnvironment(environment);
+        if (store is not null) builder.WithAgentStore(store);
+        return builder.BuildAsync();
+    }
+
+    private static async Task RunAsync(AgentRuntime runtime, AgentRunConfig? run = null)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+        await runtime.RunAsync("Go.", (await runtime.CreateSessionAsync()).SessionId, runConfig: run, cancellationToken: timeout.Token);
+    }
+
+    private static ScriptedCall Call(string tool, object args) => new(tool, args);
+
+    private static ScriptedCall Command(string command) => new("ExecuteCommand", new { request = new { action = "run", command = command + "; echo ran" } });
+
+    private sealed record ScriptedCall(string Tool, object Args);
+
+    /// <summary>A model that opens the coding harness, makes its calls in order and ends.</summary>
+    private sealed class Script(params ScriptedCall[] calls) : IChatClient
+    {
+        private readonly List<string> _results = [];
+        private ScriptedCall[] _calls = calls;
+
+        internal ScriptedCall[] Child { get; init; } = [];
+        internal List<string> Results => _results;
+        internal List<string> ChildResults { get; } = [];
+
+        internal void Restart(params ScriptedCall[] next)
+        {
+            _calls = next;
+            _results.Clear();
+        }
+
+        public Task<ChatResponse> GetResponseAsync(IEnumerable<ChatMessage> messages, ChatOptions? options = null,
+            CancellationToken cancellationToken = default) => throw new NotSupportedException();
+
+        public async IAsyncEnumerable<ChatResponseUpdate> GetStreamingResponseAsync(IEnumerable<ChatMessage> messages,
+            ChatOptions? options = null, [EnumeratorCancellation] CancellationToken cancellationToken = default)
+        {
+            await Task.Yield();
+            var tools = options?.Tools?.OfType<AIFunction>().Select(tool => tool.Name).ToHashSet(StringComparer.Ordinal) ?? [];
+            var child = tools.Contains("Parent");
+            var (plan, collected) = child ? (Child, ChildResults) : (_calls, _results);
+            var results = messages.SelectMany(message => message.Contents).OfType<FunctionResultContent>().ToDictionary(result => result.CallId);
+
+            for (var index = 0; index < plan.Length; index++)
+            {
+                if (results.TryGetValue($"call-{index}", out var result))
+                {
+                    if (collected.Count == index) collected.Add(result.Result?.ToString() ?? "");
+                    continue;
+                }
+
+                if (tools.Contains(plan[index].Tool))
+                    yield return Update($"call-{index}", plan[index].Tool, plan[index].Args);
+                else if (!results.ContainsKey("open"))
+                    yield return Update("open", nameof(CodingToolHarness), new { });
+                else
+                    yield return Text("no tool " + plan[index].Tool);
+                yield break;
+            }
+
+            yield return child && !results.ContainsKey("complete")
+                ? Update("complete", "Parent", new { request = new { action = "complete", report = "done" } })
+                : Text("done");
+        }
+
+        private static ChatResponseUpdate Update(string id, string name, object args) => new()
+        {
+            Contents = [new FunctionCallContent(id, name,
+                JsonSerializer.Deserialize<Dictionary<string, object?>>(JsonSerializer.Serialize(args)))],
+            FinishReason = ChatFinishReason.ToolCalls
+        };
+
+        private static ChatResponseUpdate Text(string text) => new() { Contents = [new TextContent(text)], FinishReason = ChatFinishReason.Stop };
+
+        public object? GetService(Type serviceType, object? serviceKey = null) => null;
+        public void Dispose() { }
+    }
+
+    private sealed class CountingEnvironment(IAgentEnvironment inner) : IAgentEnvironment
+    {
+        internal List<IEnvironmentSession> Sessions { get; } = [];
+        internal List<string> RuntimeIds { get; } = [];
+        public EnvironmentFeatures Features => inner.Features;
+
+        public async ValueTask<IEnvironmentSession> OpenAsync(EnvironmentOpenRequest request, CancellationToken cancellationToken = default)
+        {
+            var session = await inner.OpenAsync(request, cancellationToken);
+            Sessions.Add(session);
+            RuntimeIds.Add(request.RuntimeId);
+            return session;
+        }
+    }
+}

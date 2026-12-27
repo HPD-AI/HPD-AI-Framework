@@ -55,6 +55,7 @@ internal static class ReflectionToolFactory
         var collapseAttribute = GetCollapseAttribute(toolharnessType);
         var eagerMiddlewareAttribute = GetToolHarnessMiddlewareAttribute(toolharnessType);
 
+        var usesEnvironment = toolharnessType.GetCustomAttribute<UsesEnvironmentAttribute>();
         factory = new ToolHarnessFactory(
             Name: toolharnessType.Name,
             ToolHarnessType: toolharnessType,
@@ -71,7 +72,11 @@ internal static class ReflectionToolFactory
                 ?? throw new InvalidOperationException($"Could not create toolharness '{toolharnessType.Name}'."),
             Middleware: RejectReflectionMiddleware(collapseAttribute, eagerMiddlewareAttribute),
             CreateSubAgentActions: (instance, _, _) => CreateSubAgentActionDescriptors(
-                methods, instance, toolharnessType.Name, collapseAttribute is not null));
+                methods, instance, toolharnessType.Name, collapseAttribute is not null))
+        {
+            RequiredEnvironmentFeatures = usesEnvironment?.Required ?? [],
+            OptionalEnvironmentFeatures = usesEnvironment?.Optional ?? [],
+        };
 
         return true;
     }

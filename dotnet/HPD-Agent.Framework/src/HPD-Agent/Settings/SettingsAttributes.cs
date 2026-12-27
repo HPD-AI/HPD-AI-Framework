@@ -12,6 +12,11 @@ public enum Combine
     /// accepted as it is and bounds the layers above it. A list that was set empty allows nothing.
     /// </summary>
     Subset,
+    /// <summary>
+    /// The higher layer's value is the most the lower one may keep: the result is the lesser of the two, and asking for more changes nothing.
+    /// For nullable permissions (booleans, enums ordered loosest to strictest, and the agent's environment access). Null sets no limit.
+    /// </summary>
+    Limit,
 }
 
 /// <summary>

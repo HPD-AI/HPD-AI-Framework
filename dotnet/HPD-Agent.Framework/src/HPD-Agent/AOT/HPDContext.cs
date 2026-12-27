@@ -93,6 +93,7 @@ using Microsoft.Extensions.AI;
 [JsonSerializable(typeof(string))]
 [JsonSerializable(typeof(CollapsingSettings))]
 [JsonSerializable(typeof(ToolGraphSettings))]
+[JsonSerializable(typeof(EnvironmentSettings))]
 [JsonSerializable(typeof(ContainerRecoveryHistoryMode))]
 [JsonSerializable(typeof(HPD.Agent.ReasoningOptions))]
 [JsonSerializable(typeof(HPD.Agent.ReasoningEffort))]
