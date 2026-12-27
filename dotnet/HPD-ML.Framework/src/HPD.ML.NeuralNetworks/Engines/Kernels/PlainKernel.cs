@@ -175,7 +175,7 @@ internal sealed class PlainPlan : IKernelPlan
         {
             var other = table.Slice(line * width, width);
             for (int row = 0; row < rows; row++)
-                result[row * lines + line] = TensorPrimitives.Dot(left.Slice(row * width, width), other);
+                result[row * lines + line] = Dot.Of(left.Slice(row * width, width), other);
         }
     }
 
