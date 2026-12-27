@@ -63,6 +63,7 @@ All notable changes to the HPD AI Framework are documented in this file.
 - **`WebRtcCall.RenegotiateAsync` threw `OperationCanceledException`** when the call ended while it answered. It throws `CallException` with `InvalidState`.
 - **A call that was closed the moment it failed** could report `InvalidState` from `WaitForConnectedAsync` instead of why it failed.
 - **Listing workflow runs no longer damages one that is running.** `JsonGraphJournalStore.ListUnfinishedAsync` could cut a line another run was still writing to its journal. On Windows, reading or listing journals also failed while a run was writing, and could make that run's write fail.
+- **On Windows, concurrent requests on one session could fail** with a file session store, such as creating several threads at once: `FileSessionStore` could read a session while it was being saved.
 - **A cancelled Tool Graph step could be reported as `submit_failed`** instead of `cancelled`, when its call ended before the step saw the cancellation.
 - **A process that stood still for more than half a second lost the received audio it held.** The jitter buffer took the stream for idle (`IdleTimeout`) and dropped its packets, in no counter. It now plays them, and goes idle once it is empty.
 
