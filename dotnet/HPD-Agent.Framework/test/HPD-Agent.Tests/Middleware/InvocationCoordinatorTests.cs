@@ -89,13 +89,9 @@ public sealed class InvocationCoordinatorTests
     public async Task Outcomes_AreReturnedInGroupOrder_WhenBodiesFinishOutOfOrder()
     {
         var probe = new GroupProbe();
-        var delays = new Dictionary<string, TimeSpan>
-        {
-            ["Alpha"] = TimeSpan.FromMilliseconds(120),
-            ["Beta"] = TimeSpan.FromMilliseconds(60),
-            ["Gamma"] = TimeSpan.Zero
-        };
-        var (outcomes, log) = await RunAsync(probe, ["Alpha", "Beta", "Gamma"], bodyDelays: delays);
+        // Each body waits for the one after it, so they only end if they run at the same time.
+        var endsAfter = new Dictionary<string, string> { ["Alpha"] = "Beta", ["Beta"] = "Gamma" };
+        var (outcomes, log) = await RunAsync(probe, ["Alpha", "Beta", "Gamma"], endsAfter: endsAfter);
 
         Assert.Equal(["call-Alpha", "call-Beta", "call-Gamma"], outcomes.Select(o => o.CallId));
         Assert.All(outcomes, o => Assert.Equal(FunctionInvocationDisposition.Success, o.Outcome.Disposition));
@@ -297,18 +293,22 @@ public sealed class InvocationCoordinatorTests
         string[] calls,
         string[]? registered = null,
         TimeSpan? bodyDelay = null,
-        Dictionary<string, TimeSpan>? bodyDelays = null)
+        Dictionary<string, string>? endsAfter = null)
     {
         var log = new List<string>();
         var probe = middleware as GroupProbe ?? ((SetLevelProbe)middleware).Inner;
         probe.Log = log;
+        var ended = calls.Distinct().ToDictionary(
+            name => name, _ => new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously));
         var tools = (registered ?? calls)
             .Select(name => Tool(name, async () =>
             {
                 lock (log) log.Add($"bodyend-pending:{name}");
-                var delay = bodyDelays?.GetValueOrDefault(name) ?? bodyDelay ?? TimeSpan.Zero;
-                if (delay > TimeSpan.Zero) await Task.Delay(delay);
+                if (endsAfter?.GetValueOrDefault(name) is { } earlier)
+                    await ended[earlier].Task.WaitAsync(TimeSpan.FromSeconds(30));
+                if (bodyDelay is { } delay) await Task.Delay(delay);
                 lock (log) log.Add($"bodyend:{name}");
+                ended.GetValueOrDefault(name)?.TrySetResult();
             }))
             .ToList();
         var pipeline = new AgentMiddlewarePipeline([middleware]);
