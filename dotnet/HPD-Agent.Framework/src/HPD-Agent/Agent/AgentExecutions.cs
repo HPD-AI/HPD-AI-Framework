@@ -188,7 +188,27 @@ public sealed class AgentExecutions
         if (head is null)
             return null;
         var active = await GetActiveAsync(thread, cancellationToken).ConfigureAwait(false);
+        // An execution commits its finish just before it gives up the thread. Whoever follows the thread from this head
+        // would not see that finish, so an execution that has one by then is not live.
+        if (active.ThreadExecutionId is { } activeId &&
+            await HasFinishedAsync(thread, activeId, head, cancellationToken).ConfigureAwait(false))
+            active = new ActiveThreadExecutionLookup(false, null);
         return new AgentThreadState(head.Cursor, active);
+    }
+
+    private async Task<bool> HasFinishedAsync(
+        ThreadKey thread, string executionId, ThreadEventHead head, CancellationToken cancellationToken)
+    {
+        await foreach (var batch in _runtime.SessionStore.ReadThreadEventsAsync(
+                           thread,
+                           new ThreadEventReadRequest(ThreadJournalCursor.Start, head.ThreadSequenceNumber),
+                           cancellationToken).ConfigureAwait(false))
+        {
+            if (batch.Events.Any(evt => evt is ThreadExecutionFinishedEvent finished && finished.ThreadExecutionId == executionId))
+                return true;
+        }
+
+        return false;
     }
 
     /// <summary>

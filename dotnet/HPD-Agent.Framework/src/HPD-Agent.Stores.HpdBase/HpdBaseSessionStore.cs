@@ -21,6 +21,7 @@ public sealed class HpdBaseSessionStore : ISessionStore, IThreadDeltaStore
     private readonly System.Collections.Concurrent.ConcurrentDictionary<string, int> _receiptsSinceCapSweep =
         new(StringComparer.Ordinal);
     private const int AppendAttempts = 25;
+    private const int ReceiptAttempts = 5;
     private const int MaximumAtomicAppendEvents = 98;
     private static readonly TimeSpan ObservationPollInterval = TimeSpan.FromMilliseconds(200);
     private static readonly PrincipalContext StorePrincipal = new()
@@ -336,29 +337,55 @@ public sealed class HpdBaseSessionStore : ISessionStore, IThreadDeltaStore
         var cutoff = receipt.ReceivedAt - retention.Window;
         var collection = _session.Collection(HpdBaseInputReceipt.Collection);
 
-        BaseResult<BaseRecord<HpdBaseInputReceipt>> created =
-            await collection.CreateAsync(id, value, cancellationToken).ConfigureAwait(false);
-        if (!created.TryGetValue(out _))
+        BaseRecord<HpdBaseInputReceipt>? existing = null;
+        var outcomeUnknown = false;
+        for (var attempt = 1; ; attempt++)
         {
-            if (created is not BaseFailure<BaseRecord<HpdBaseInputReceipt>> { Status: OperationStatus.Conflict })
-                created.RequireValue();
-            var existing = await GetRecordAsync(HpdBaseInputReceipt.Collection, id, cancellationToken).ConfigureAwait(false);
-            if (existing is not null && existing.Value.ReceivedAt >= cutoff)
-                return new InputReceiptRecording(false, new InputReceipt(existing.Value.Key, existing.Value.ReceivedAt, existing.Value.Result));
-
-            // The first receipt is past the window: take its place, unless another writer does first.
-            BaseResult<BaseRecord<HpdBaseInputReceipt>> replaced = existing is null
+            // A receipt past the window gives up its place, unless another writer takes it first.
+            BaseResult<BaseRecord<HpdBaseInputReceipt>> written = existing is null
                 ? await collection.CreateAsync(id, value, cancellationToken).ConfigureAwait(false)
                 : await collection.ReplaceAsync(id, value, existing.Revision, cancellationToken).ConfigureAwait(false);
-            if (!replaced.TryGetValue(out _))
+            if (written is not BaseFailure<BaseRecord<HpdBaseInputReceipt>> failure)
+                break;
+            var unknown = failure.Error.Code == BaseMutationErrorCodes.BatchIndeterminate;
+            if (!unknown && failure.Status != OperationStatus.Conflict)
+                failure.RequireValue();
+            outcomeUnknown |= unknown;
+
+            existing = await GetRecordAsync(HpdBaseInputReceipt.Collection, id, cancellationToken).ConfigureAwait(false);
+            if (existing is not null && existing.Value.ReceivedAt >= cutoff)
             {
-                var winner = await GetRecordAsync(HpdBaseInputReceipt.Collection, id, cancellationToken).ConfigureAwait(false)
-                    ?? throw new InvalidOperationException($"Input receipt '{receipt.Key}' vanished while it was being recorded.");
-                return new InputReceiptRecording(false, new InputReceipt(winner.Value.Key, winner.Value.ReceivedAt, winner.Value.Result));
+                // A write whose outcome was unknown may have been stored after all: then this is that receipt, not a first one.
+                if (outcomeUnknown && existing.Value.ReceivedAt == value.ReceivedAt && existing.Value.Result == value.Result)
+                    break;
+                return new InputReceiptRecording(false, new InputReceipt(existing.Value.Key, existing.Value.ReceivedAt, existing.Value.Result));
+            }
+
+            // Nobody else recorded the key, so the write failed for another reason, such as a busy database. Reporting a
+            // duplicate would lose the input.
+            if (attempt == ReceiptAttempts)
+            {
+                try { failure.RequireValue(); }
+                catch (BaseOperationException error) when (outcomeUnknown)
+                {
+                    throw new InvalidOperationException(
+                        $"It is not known whether input receipt '{receipt.Key}' was stored: {ReceiptAttempts} attempts did not " +
+                        "settle it. The input was not accepted, but sending it again with this key may be reported as a duplicate.",
+                        error);
+                }
             }
         }
 
-        await PruneInputReceiptsAsync(sessionId, cutoff, retention, cancellationToken).ConfigureAwait(false);
+        try
+        {
+            await PruneInputReceiptsAsync(sessionId, cutoff, retention, cancellationToken).ConfigureAwait(false);
+        }
+        catch (Exception exception) when (exception is BaseOperationException or BaseBatchOutcomeException)
+        {
+            // The receipt is stored: failing now would make the caller's retry a duplicate. A later write cleans up.
+            _logger?.LogWarning(exception, "Old input receipts of session '{SessionId}' could not be removed.", sessionId);
+        }
+
         return new InputReceiptRecording(true, receipt);
     }
 

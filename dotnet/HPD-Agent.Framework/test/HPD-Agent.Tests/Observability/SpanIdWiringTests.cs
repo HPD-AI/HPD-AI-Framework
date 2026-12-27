@@ -320,7 +320,7 @@ public class SpanIdWiringTests : AgentTestBase
         var eventStream = (await agent.GetAgentAsync()).RunAgenticLoopAsync(
             [new ChatMessage(ChatRole.User, "go")], cancellationToken: TestCancellationToken);
 
-        using var permHandler = new MockPermissionHandler(agent, eventStream).AutoApproveAll();
+        using var permHandler = new MockPermissionHandler(agent, eventStream, answers => answers.AutoApproveAll());
         await permHandler.WaitForCompletionAsync(TimeSpan.FromSeconds(15));
 
         // Assert: any captured PermissionRequestEvents must carry a non-null TraceId

@@ -1,5 +1,3 @@
-using System.Diagnostics;
-
 namespace HPD.Agent.ToolGraph;
 
 /// <summary>
@@ -12,6 +10,8 @@ internal sealed class ToolGraphDeadline : IDisposable
     // CancelAfter takes at most uint.MaxValue - 1 ms.
     private static readonly TimeSpan Longest = TimeSpan.FromMilliseconds(uint.MaxValue - 1);
 
+    private readonly TimeProvider _time;
+    private readonly CancellationTokenSource _expiry;
     private readonly CancellationTokenSource _source;
     private readonly object _gate = new();
     private TimeSpan _remaining;
@@ -22,9 +22,12 @@ internal sealed class ToolGraphDeadline : IDisposable
     /// <param name="timeout">How much running time the plan has.</param>
     /// <param name="cancellationToken">The caller's token: cancelling it cancels <see cref="Token"/> too,.</param>
     /// <param name="used">Active running time the plan used before this run: a resumed plan has what it had left, whatever the downtime was.</param>
-    public ToolGraphDeadline(TimeSpan timeout, CancellationToken cancellationToken, TimeSpan used = default)
+    /// <param name="time">The clock the running time is measured with; the system's by default.</param>
+    public ToolGraphDeadline(TimeSpan timeout, CancellationToken cancellationToken, TimeSpan used = default, TimeProvider? time = null)
     {
-        _source = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        _time = time ?? TimeProvider.System;
+        _expiry = new CancellationTokenSource(Timeout.InfiniteTimeSpan, _time);
+        _source = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, _expiry.Token);
         _limit = timeout;
         _remaining = timeout - used;
         Start();
@@ -39,7 +42,7 @@ internal sealed class ToolGraphDeadline : IDisposable
         {
             lock (_gate)
             {
-                var remaining = _paused || _disposed ? _remaining : _remaining - Stopwatch.GetElapsedTime(_runningSince);
+                var remaining = _paused || _disposed ? _remaining : _remaining - _time.GetElapsedTime(_runningSince);
                 var used = _limit - remaining;
                 return used < TimeSpan.Zero ? TimeSpan.Zero : used > _limit ? _limit : used;
             }
@@ -56,8 +59,8 @@ internal sealed class ToolGraphDeadline : IDisposable
         {
             if (_disposed || _paused) return;
             _paused = true;
-            _remaining -= Stopwatch.GetElapsedTime(_runningSince);
-            _source.CancelAfter(Timeout.InfiniteTimeSpan);
+            _remaining -= _time.GetElapsedTime(_runningSince);
+            _expiry.CancelAfter(Timeout.InfiniteTimeSpan);
         }
     }
 
@@ -74,11 +77,11 @@ internal sealed class ToolGraphDeadline : IDisposable
 
     private void Start()
     {
-        _runningSince = Stopwatch.GetTimestamp();
+        _runningSince = _time.GetTimestamp();
         if (_remaining <= TimeSpan.Zero)
-            _source.Cancel();
+            _expiry.Cancel();
         else
-            _source.CancelAfter(_remaining < Longest ? _remaining : Longest);
+            _expiry.CancelAfter(_remaining < Longest ? _remaining : Longest);
     }
 
     public void Dispose()
@@ -88,6 +91,7 @@ internal sealed class ToolGraphDeadline : IDisposable
             _disposed = true;
         }
         _source.Dispose();
+        _expiry.Dispose();
     }
 }
 

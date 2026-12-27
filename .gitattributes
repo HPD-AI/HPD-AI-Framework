@@ -3,3 +3,4 @@
 *.ts whitespace=cr-at-eol
 *.svelte whitespace=cr-at-eol
 *.yml text eol=lf
+*.mmd text eol=lf

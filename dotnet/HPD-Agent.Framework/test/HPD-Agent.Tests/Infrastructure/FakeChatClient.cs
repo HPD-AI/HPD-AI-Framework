@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using Microsoft.Extensions.AI;
 using System.Runtime.CompilerServices;
 
@@ -9,6 +10,8 @@ namespace HPD.Agent.Tests.Infrastructure;
 /// </summary>
 public sealed class FakeChatClient : IChatClient
 {
+    // Threads of one runtime can call the client at the same time.
+    private readonly object _gate = new();
     private readonly Queue<QueuedResponse> _queuedResponses = new();
     private readonly List<IList<ChatMessage>> _capturedRequests = new();
     private readonly List<ChatRequestSnapshot> _capturedRequestSnapshots = new();
@@ -26,21 +29,21 @@ public sealed class FakeChatClient : IChatClient
     /// <summary>The wait before each chunk of an <see cref="EnqueueStreamingResponse"/> reply.</summary>
     public TimeSpan ChunkDelay { get; set; } = TimeSpan.FromMilliseconds(5);
 
-    public IReadOnlyList<IList<ChatMessage>> CapturedRequests => _capturedRequests.AsReadOnly();
+    public IReadOnlyList<IList<ChatMessage>> CapturedRequests { get { lock (_gate) return _capturedRequests.ToArray(); } }
 
     /// <summary>
     /// Immutable snapshots of the messages, tools, and instructions supplied to each model call.
     /// Unlike <see cref="CapturedRequests"/>, these snapshots retain the option values from the
     /// instant of invocation even when the caller later reuses and mutates its <see cref="ChatOptions"/>.
     /// </summary>
-    public IReadOnlyList<ChatRequestSnapshot> CapturedRequestSnapshots => _capturedRequestSnapshots.AsReadOnly();
+    public IReadOnlyList<ChatRequestSnapshot> CapturedRequestSnapshots { get { lock (_gate) return _capturedRequestSnapshots.ToArray(); } }
 
     /// <summary>
     /// Enqueues a simple text response.
     /// </summary>
     public void EnqueueTextResponse(string text, string? finishReason = "stop")
     {
-        _queuedResponses.Enqueue(new QueuedResponse
+        Enqueue(new QueuedResponse
         {
             Type = ResponseType.Text,
             Text = text,
@@ -54,7 +57,7 @@ public sealed class FakeChatClient : IChatClient
     /// </summary>
     public void EnqueueStreamingResponse(params string[] textChunks)
     {
-        _queuedResponses.Enqueue(new QueuedResponse
+        Enqueue(new QueuedResponse
         {
             Type = ResponseType.StreamingText,
             TextChunks = textChunks.ToList(),
@@ -70,7 +73,7 @@ public sealed class FakeChatClient : IChatClient
         string text,
         string? protectedData = null)
     {
-        _queuedResponses.Enqueue(new QueuedResponse
+        Enqueue(new QueuedResponse
         {
             Type = ResponseType.ReasoningThenText,
             Reasoning = reasoning,
@@ -89,7 +92,7 @@ public sealed class FakeChatClient : IChatClient
         Dictionary<string, object?>? args = null,
         string? finishReason = "tool_calls")
     {
-        _queuedResponses.Enqueue(new QueuedResponse
+        Enqueue(new QueuedResponse
         {
             Type = ResponseType.ToolCall,
             FunctionName = functionName,
@@ -104,7 +107,7 @@ public sealed class FakeChatClient : IChatClient
     /// </summary>
     public void EnqueueToolCalls(params (string FunctionName, string CallId, Dictionary<string, object?>? Arguments)[] calls)
     {
-        _queuedResponses.Enqueue(new QueuedResponse
+        Enqueue(new QueuedResponse
         {
             Type = ResponseType.MultiToolCalls,
             ToolCalls = calls
@@ -126,7 +129,7 @@ public sealed class FakeChatClient : IChatClient
         string callId,
         Dictionary<string, object?>? args = null)
     {
-        _queuedResponses.Enqueue(new QueuedResponse
+        Enqueue(new QueuedResponse
         {
             Type = ResponseType.TextWithToolCall,
             Text = text,
@@ -142,9 +145,12 @@ public sealed class FakeChatClient : IChatClient
     /// </summary>
     public void Clear()
     {
-        _queuedResponses.Clear();
-        _capturedRequests.Clear();
-        _capturedRequestSnapshots.Clear();
+        lock (_gate)
+        {
+            _queuedResponses.Clear();
+            _capturedRequests.Clear();
+            _capturedRequestSnapshots.Clear();
+        }
     }
 
     public async Task<ChatResponse> GetResponseAsync(
@@ -152,12 +158,8 @@ public sealed class FakeChatClient : IChatClient
         ChatOptions? options = null,
         CancellationToken cancellationToken = default)
     {
-        // Capture the request
-        _capturedRequests.Add(chatMessages.ToList());
-        CaptureRequest(chatMessages, options);
-
-        // Get next queued response
-        if (!_queuedResponses.TryDequeue(out var response))
+        // Capture the request and get the next queued response
+        if (!TryTake(chatMessages, options, out var response))
         {
             throw new InvalidOperationException(
                 "No responses queued. Use EnqueueTextResponse() or EnqueueToolCall() before calling GetResponseAsync()");
@@ -183,12 +185,8 @@ public sealed class FakeChatClient : IChatClient
         ChatOptions? options = null,
         [EnumeratorCancellation] CancellationToken cancellationToken = default)
     {
-        // Capture the request
-        _capturedRequests.Add(chatMessages.ToList());
-        CaptureRequest(chatMessages, options);
-
-        // Get next queued response
-        if (!_queuedResponses.TryDequeue(out var response))
+        // Capture the request and get the next queued response
+        if (!TryTake(chatMessages, options, out var response))
         {
             throw new InvalidOperationException(
                 "No responses queued. Use EnqueueTextResponse() or EnqueueToolCall() before calling GetStreamingResponseAsync()");
@@ -299,6 +297,22 @@ public sealed class FakeChatClient : IChatClient
                 .Cast<string>()
                 .ToArray() ?? Array.Empty<string>(),
             options?.Instructions));
+    }
+
+    private void Enqueue(QueuedResponse response)
+    {
+        lock (_gate)
+            _queuedResponses.Enqueue(response);
+    }
+
+    private bool TryTake(IEnumerable<ChatMessage> messages, ChatOptions? options, [NotNullWhen(true)] out QueuedResponse? response)
+    {
+        lock (_gate)
+        {
+            _capturedRequests.Add(messages.ToList());
+            CaptureRequest(messages, options);
+            return _queuedResponses.TryDequeue(out response);
+        }
     }
 
     private static ChatResponse CreateTextCompletion(QueuedResponse response)

@@ -233,6 +233,8 @@ public sealed partial class SqliteRecordStore
         }
         catch (ObjectDisposedException)
         {
+            if (connection is not null)
+                await connection.DisposeAsync().ConfigureAwait(false);
             executionSlot?.Dispose();
             if (semanticSlotAcquired) _semanticMutationExecutionSlots.Release();
             if (generationLease is not null)

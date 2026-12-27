@@ -28,14 +28,21 @@ public sealed class MockPermissionHandler : IDisposable
         string? ChoiceId = null);
 
     /// <summary>Handles the requests of the runtime's default agent, which the caller has already built.</summary>
-    internal MockPermissionHandler(AgentRuntime runtime, IAsyncEnumerable<AgentEvent> eventStream)
-        : this(runtime.GetAgentAsync().GetAwaiter().GetResult(), eventStream)
+    internal MockPermissionHandler(
+        AgentRuntime runtime, IAsyncEnumerable<AgentEvent> eventStream, Action<MockPermissionHandler>? answers = null)
+        : this(runtime.GetAgentAsync().GetAwaiter().GetResult(), eventStream, answers)
     {
     }
 
-    internal MockPermissionHandler(Agent agent, IAsyncEnumerable<AgentEvent> eventStream)
+    /// <param name="answers">
+    /// Sets the answers before the first request can arrive. A request that finds none is approved, so answers set after
+    /// construction can come too late.
+    /// </param>
+    internal MockPermissionHandler(
+        Agent agent, IAsyncEnumerable<AgentEvent> eventStream, Action<MockPermissionHandler>? answers = null)
     {
         _agent = agent;
+        answers?.Invoke(this);
         _subscriptions.Add(agent.EventCoordinator.Subscribe<PermissionRequestEvent>(
             evt => new ValueTask(HandleEventAsync(evt))));
         _subscriptions.Add(agent.EventCoordinator.Subscribe<InterruptionHandledEvent>(

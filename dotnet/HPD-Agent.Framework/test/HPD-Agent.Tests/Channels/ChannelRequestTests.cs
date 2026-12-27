@@ -290,10 +290,11 @@ public sealed class ChannelRequestTests
             await channel.SendAsync(new ChannelInput { Sender = Ada, Text = "first" }));
         await client.WaitForCallsAsync(1);
 
+        var turn = Assert.Single(channel.Runs); // taken now: the channel forgets a run that ended
         var interrupted = await channel.InterruptAsync("barge-1", reason: "caller spoke");
 
         Assert.Equal(new AgentInputResult.Control(AgentInputDisposition.Accepted, first.ThreadExecutionId), interrupted);
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => Task.WhenAll(channel.Runs).WaitAsync(Wait));
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => turn.WaitAsync(Wait));
 
         var second = Assert.IsType<AgentAdmission.Started>(
             await channel.SendAsync(new ChannelInput { Sender = Ada, Text = "second" }));
@@ -322,10 +323,11 @@ public sealed class ChannelRequestTests
         Assert.Equal(AgentInputDisposition.ActiveExecutionMismatch, mismatch.Disposition);
         Assert.True((await runtime.Executions.GetActiveAsync((await MainAsync(runtime, channel)))).IsActive);
 
+        var turn = Assert.Single(channel.Runs); // taken now: the channel forgets a run that ended
         var cancelled = await channel.InterruptAsync("barge-2", started.ThreadExecutionId);
 
         Assert.Equal(new AgentInputResult.Control(AgentInputDisposition.Accepted, started.ThreadExecutionId), cancelled);
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => Task.WhenAll(channel.Runs).WaitAsync(Wait));
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => turn.WaitAsync(Wait));
     }
 
     [Fact]
