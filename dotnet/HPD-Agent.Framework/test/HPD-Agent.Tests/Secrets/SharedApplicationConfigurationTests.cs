@@ -158,6 +158,33 @@ public sealed class SharedApplicationConfigurationTests : IDisposable
         Assert.DoesNotContain(later.Entries, entry => entry.Level >= LogLevel.Warning && entry.Message.Contains(Settings, StringComparison.Ordinal));
     }
 
+    [Fact]
+    public void AFileThatCanNeitherBeWatchedNorRead_IsNotReportedOnceItIsRepaired()
+    {
+        File.WriteAllText(Settings, """{ "Enabled": tru, "ApiKey": "MARKER" }""");
+        var log = new RecordingLoggerFactory();
+        using var first = Acquire(log);
+        Assert.Single(log.Entries, entry => entry.Level == LogLevel.Error && entry.Message.Contains("line 1", StringComparison.Ordinal));
+        Assert.Single(log.Entries, entry => entry.Level == LogLevel.Warning && entry.Message.Contains("cannot be watched", StringComparison.Ordinal));
+        Assert.DoesNotContain(log.Entries, entry => $"{entry.Message} {entry.Exception}".Contains("MARKER", StringComparison.Ordinal));
+
+        var stillBroken = new RecordingLoggerFactory();
+        using var second = Acquire(stillBroken);
+        Assert.Single(stillBroken.Entries, entry => entry.Level == LogLevel.Error);
+
+        WriteKey("repaired");
+        var later = new RecordingLoggerFactory();
+        using var third = Acquire(later);
+
+        Assert.Equal("repaired", third.Configuration["shared-config-test:ApiKey"]);
+        Assert.Equal("repaired", first.Configuration["shared-config-test:ApiKey"]);
+        Assert.DoesNotContain(later.Entries, entry => entry.Level == LogLevel.Error);
+        Assert.Single(later.Entries, entry => entry.Level == LogLevel.Warning); // still not watched
+
+        SharedApplicationConfiguration.Lease Acquire(ILoggerFactory factory) => SharedApplicationConfiguration.Acquire(
+            factory, _directory, null, static _ => throw new IOException("No more inotify instances."));
+    }
+
     /// <summary>Permissions would not stop a test that runs as root. A locked file on Windows, a socket elsewhere, stops everyone.</summary>
     private IDisposable CannotBeOpened()
     {

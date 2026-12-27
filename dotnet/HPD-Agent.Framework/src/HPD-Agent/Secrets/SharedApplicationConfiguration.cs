@@ -31,11 +31,15 @@ internal sealed class SharedApplicationConfiguration
     private readonly List<Problem> _problems = [];
     private readonly Dictionary<ILoggerFactory, (ILogger Logger, int Users)> _loggers = new(ReferenceEqualityComparer.Instance);
     private readonly (string Directory, IConfigurationRoot? Root)[] _files; // the lowest first; null is left out
+    private readonly Func<string, PhysicalFileProvider> _watch;
     private int _users;
+    private int _failures;
 
-    private SharedApplicationConfiguration(string key, string baseDirectory, string? currentDirectory)
+    private SharedApplicationConfiguration(
+        string key, string baseDirectory, string? currentDirectory, Func<string, PhysicalFileProvider>? watch)
     {
         _key = key;
+        _watch = watch ?? (static directory => new PhysicalFileProvider(directory));
         _files = currentDirectory is null ||
             string.Equals(WithoutSeparator(baseDirectory), WithoutSeparator(currentDirectory), StringComparison.Ordinal)
                 ? [(baseDirectory, null)]
@@ -52,11 +56,14 @@ internal sealed class SharedApplicationConfiguration
                 file.Root = ReadAppSettings(file.Directory, path);
             else if (IsUnread(path))
             {
-                // Each provider announces its own load once; the root's Reload would announce it again.
+                // Not every load is announced, so this does not leave it to the watch to notice that the file is fine.
                 try
                 {
+                    var failures = Volatile.Read(ref _failures);
                     foreach (var provider in file.Root.Providers)
                         provider.Load();
+                    if (Volatile.Read(ref _failures) == failures)
+                        Recovered(path);
                 }
                 catch (Exception exception) { Report(NotRead(path, exception)); }
             }
@@ -84,7 +91,8 @@ internal sealed class SharedApplicationConfiguration
     public static Lease Acquire(ILoggerFactory? loggerFactory) =>
         Acquire(loggerFactory, AppContext.BaseDirectory, CurrentDirectory());
 
-    internal static Lease Acquire(ILoggerFactory? loggerFactory, string baseDirectory, string? currentDirectory)
+    internal static Lease Acquire(
+        ILoggerFactory? loggerFactory, string baseDirectory, string? currentDirectory, Func<string, PhysicalFileProvider>? watch = null)
     {
         var key = $"{baseDirectory}\n{currentDirectory}";
         SharedApplicationConfiguration shared;
@@ -92,7 +100,7 @@ internal sealed class SharedApplicationConfiguration
         lock (Gate)
         {
             if (!Open.TryGetValue(key, out shared!))
-                Open.Add(key, shared = new SharedApplicationConfiguration(key, baseDirectory, currentDirectory));
+                Open.Add(key, shared = new SharedApplicationConfiguration(key, baseDirectory, currentDirectory, watch));
             shared.ReadMissing();
             files = [.. shared._files.Select(static file => file.Root)];
             shared._users++;
@@ -130,7 +138,7 @@ internal sealed class SharedApplicationConfiguration
         PhysicalFileProvider? files = null;
         try
         {
-            files = new PhysicalFileProvider(directory);
+            files = _watch(directory);
             return Watch(path, files);
         }
         catch (Exception watching)
@@ -189,6 +197,7 @@ internal sealed class SharedApplicationConfiguration
     private void Unreadable(string source, FileLoadExceptionContext context)
     {
         context.Ignore = true;
+        Interlocked.Increment(ref _failures);
         Report(NotRead(source, context.Exception));
     }
 
@@ -233,7 +242,7 @@ internal sealed class SharedApplicationConfiguration
     private void Recovered(string source)
     {
         lock (_reportGate)
-            _problems.RemoveAll(known => known.Source == source);
+            _problems.RemoveAll(known => known.Source == source && known.Level == LogLevel.Error); // one that is not watched stays so
     }
 
     private bool IsUnread(string source)
