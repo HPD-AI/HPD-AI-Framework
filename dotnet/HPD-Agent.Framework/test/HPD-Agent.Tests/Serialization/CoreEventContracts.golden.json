@@ -1,8 +1,8 @@
 {
   "Version": "1.0",
-  "Digest": "baab48a20c1640c4aa0cfb9bb16408a535df5d507fae4de307c88bac5b73fd88",
-  "BehaviorDigest": "4e9a95ca9c9cf8f4438096f7fd93e7d8bdf03321549b7a13a2bfc9a6180dac85",
-  "EventCount": 132,
+  "Digest": "20bd46d0f348bff19cd93be283b017e695addff78f3b2b240a79368feb884310",
+  "BehaviorDigest": "411fb6d181200c3598394f7dd2bc6a837daa9115c26c6377ac0a6e46369938d8",
+  "EventCount": 133,
   "Events": [
     {
       "Discriminator": "AGENT_CAPABILITY_REFRESH_PUBLISHED",
@@ -225,6 +225,13 @@
       "Discriminator": "DELTA_SENDING_ACTIVATED",
       "ContractDigest": "76143452d03ce253c7f6391b469dc31c1b18e3563a4270633e0f23b6f5499e7e",
       "Durability": "LiveOnly",
+      "RequiresDurable": false,
+      "ModuleId": "hpd.agent.core"
+    },
+    {
+      "Discriminator": "ENVIRONMENT_PART_REPLACED",
+      "ContractDigest": "5b375ba14e5b1d8663cd2f5422a5f3cae3a26e122018b2e57a1381e46609be53",
+      "Durability": "Durable",
       "RequiresDurable": false,
       "ModuleId": "hpd.agent.core"
     },

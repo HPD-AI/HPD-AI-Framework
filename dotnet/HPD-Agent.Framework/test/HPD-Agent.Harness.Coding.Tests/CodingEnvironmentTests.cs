@@ -151,6 +151,40 @@ public sealed class CodingEnvironmentTests : IDisposable
         Assert.All(environment.RuntimeIds, id => Assert.Equal("runtime-1", id));
     }
 
+    [RequiresBubblewrapFact]
+    public async Task AThreadWhoseSandboxWasReplaced_IsToldOnce_BeforeItsAgentAnswers()
+    {
+        var model = new Script();
+        await using var runtime = await BuildAsync(new LocalEnvironment(_project), model, Coder());
+        var events = new System.Collections.Concurrent.ConcurrentQueue<EnvironmentPartReplacedEvent>();
+        using var subscription = runtime.Subscribe<EnvironmentPartReplacedEvent>(events.Enqueue);
+        var worked = (await runtime.CreateSessionAsync()).SessionId;
+
+        await RunInAsync(worked);
+        await RunInAsync(worked);
+        Assert.Empty(events);
+        await runtime.Environment!.StopAsync();
+        model.Requests.Clear();
+        await RunInAsync(worked);
+
+        var replaced = Assert.Single(events);
+        Assert.Equal((runtime.Environment.Id, "sandbox", "default"), (replaced.EnvironmentId, replaced.PartKind, replaced.PartName));
+        Assert.Contains("<agent_notification source=\"environment\" sandbox=\"default\">", model.Requests[0], StringComparison.Ordinal);
+
+        // A thread that starts now has lost nothing, and the first one is not told again.
+        model.Requests.Clear();
+        await RunAsync(runtime);
+        Assert.DoesNotContain("agent_notification", Assert.Single(model.Requests), StringComparison.Ordinal);
+        await RunInAsync(worked);
+        Assert.Single(events);
+
+        async Task RunInAsync(string session)
+        {
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+            await runtime.RunAsync("Go.", session, cancellationToken: timeout.Token);
+        }
+    }
+
     public static TheoryData<string, string> Mistakes => new()
     {
         { "sandbox", EnvironmentErrorCodes.PartMissing },
@@ -251,6 +285,9 @@ public sealed class CodingEnvironmentTests : IDisposable
         internal List<string> Results => _results;
         internal List<string> ChildResults { get; } = [];
 
+        /// <summary>The text of every message of each request.</summary>
+        internal List<string> Requests { get; } = [];
+
         internal void Restart(params ScriptedCall[] next)
         {
             _calls = next;
@@ -264,6 +301,7 @@ public sealed class CodingEnvironmentTests : IDisposable
             ChatOptions? options = null, [EnumeratorCancellation] CancellationToken cancellationToken = default)
         {
             await Task.Yield();
+            Requests.Add(string.Join('\n', messages.SelectMany(message => message.Contents).OfType<TextContent>().Select(text => text.Text)));
             var tools = options?.Tools?.OfType<AIFunction>().Select(tool => tool.Name).ToHashSet(StringComparer.Ordinal) ?? [];
             var child = tools.Contains("Parent");
             var (plan, collected) = child ? (Child, ChildResults) : (_calls, _results);

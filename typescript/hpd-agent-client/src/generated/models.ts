@@ -323,6 +323,7 @@ export interface AgentConfig {
   resilience?: null | ResilienceConfig;
   privacy?: null | PrivacyConfig;
   compaction?: null | CompactionSettings;
+  environment?: null | EnvironmentSettings;
   toolGraph?: null | ToolGraphSettings;
   goals?: null | GoalSettings;
   planMode?: null | PlanModeConfig;
@@ -362,6 +363,7 @@ export interface AgentConfigUpdate {
   privacy?: PrivacyConfig | null;
   compaction?: CompactionSettings | null;
   toolGraph?: ToolGraphSettings | null;
+  environment?: EnvironmentSettings | null;
   goals?: GoalSettings | null;
   planMode?: PlanModeConfig | null;
   security?: AgentSecuritySettings | null;
@@ -468,6 +470,7 @@ export interface AgentRunConfig {
   compaction?: CompactionSettings | null;
   goals?: GoalSettings | null;
   collapsing?: CollapsingSettings | null;
+  environment?: EnvironmentSettings | null;
   toolGraph?: ToolGraphSettings | null;
   structuredOutput?: null | StructuredOutputOptions;
 }
@@ -860,6 +863,15 @@ export interface DeclarativePIIDetector {
   replacement?: string | null;
 }
 
+export interface EnvironmentSettings {
+  sandbox?: string | null;
+  files?: unknown;
+  commands?: boolean | null;
+  desktop?: unknown;
+  browser?: unknown;
+  internet?: "inherit" | "blocked" | null;
+}
+
 export interface ErrorHandlingConfig {
   normalizeErrors?: boolean | null;
   includeProviderDetails?: boolean | null;
@@ -1215,7 +1227,7 @@ export interface HPDAgentAgentNotificationQueuedEvent {
 export interface HPDAgentAgentNotificationSuppressedEvent {
   type: "AGENT_NOTIFICATION_SUPPRESSED";
   kind?: number | null;
-  source: InlineHPDAgentAgentNotificationSuppressedEventSourceAnyOf0 | InlineHPDAgentAgentNotificationSuppressedEventSourceAnyOf1;
+  source: InlineHPDAgentAgentNotificationSuppressedEventSourceAnyOf0 | InlineHPDAgentAgentNotificationSuppressedEventSourceAnyOf1 | InlineHPDAgentAgentNotificationSuppressedEventSourceAnyOf2;
   notificationId?: string | null;
   reason: string;
   suppressedAt: string;
@@ -1816,6 +1828,30 @@ export interface HPDAgentDeltaSendingActivatedEvent {
   eventFlowId?: string | null;
   canInterrupt?: boolean | null;
   timestamp: string;
+  exchangeTimestampNs?: number | null;
+}
+
+export interface HPDAgentEnvironmentPartReplacedEvent {
+  type: "ENVIRONMENT_PART_REPLACED";
+  kind?: number | null;
+  environmentId: string;
+  partKind: string;
+  partName: string;
+  eventId?: string | null;
+  threadSequenceNumber?: number | null;
+  sessionId?: string | null;
+  threadId?: string | null;
+  threadExecutionId?: string | null;
+  metadata?: AgentMetadata | null;
+  labels?: Record<string, string> | null;
+  traceId?: string | null;
+  spanId?: string | null;
+  parentSpanId?: string | null;
+  channel?: number | null;
+  direction?: number | null;
+  eventFlowId?: string | null;
+  canInterrupt?: boolean | null;
+  timestamp?: string | null;
   exchangeTimestampNs?: number | null;
 }
 
@@ -5336,7 +5372,7 @@ export interface InlineGoalSettingsPolicies {
 
 export interface InlineHPDAgentAgentNotificationInputEventNotificationsItem {
   notificationId: string;
-  source: InlineHPDAgentAgentNotificationInputEventNotificationsItemSourceAnyOf0 | InlineHPDAgentAgentNotificationInputEventNotificationsItemSourceAnyOf1;
+  source: InlineHPDAgentAgentNotificationInputEventNotificationsItemSourceAnyOf0 | InlineHPDAgentAgentNotificationInputEventNotificationsItemSourceAnyOf1 | InlineHPDAgentAgentNotificationInputEventNotificationsItemSourceAnyOf2;
   summary?: string | null;
   result?: InlineHPDAgentAgentNotificationInputEventNotificationsItemResult | null;
   delivery?: InlineHPDAgentAgentNotificationInputEventNotificationsItemDelivery | null;
@@ -5370,9 +5406,15 @@ export interface InlineHPDAgentAgentNotificationInputEventNotificationsItemSourc
   topic: string;
 }
 
+export interface InlineHPDAgentAgentNotificationInputEventNotificationsItemSourceAnyOf2 {
+  source?: "environment" | null;
+  partKind: string;
+  partName: string;
+}
+
 export interface InlineHPDAgentAgentNotificationQueuedEventNotification {
   notificationId: string;
-  source: InlineHPDAgentAgentNotificationQueuedEventNotificationSourceAnyOf0 | InlineHPDAgentAgentNotificationQueuedEventNotificationSourceAnyOf1;
+  source: InlineHPDAgentAgentNotificationQueuedEventNotificationSourceAnyOf0 | InlineHPDAgentAgentNotificationQueuedEventNotificationSourceAnyOf1 | InlineHPDAgentAgentNotificationQueuedEventNotificationSourceAnyOf2;
   summary?: string | null;
   result?: InlineHPDAgentAgentNotificationQueuedEventNotificationResult | null;
   delivery?: InlineHPDAgentAgentNotificationQueuedEventNotificationDelivery | null;
@@ -5406,6 +5448,12 @@ export interface InlineHPDAgentAgentNotificationQueuedEventNotificationSourceAny
   topic: string;
 }
 
+export interface InlineHPDAgentAgentNotificationQueuedEventNotificationSourceAnyOf2 {
+  source?: "environment" | null;
+  partKind: string;
+  partName: string;
+}
+
 export interface InlineHPDAgentAgentNotificationSuppressedEventSourceAnyOf0 {
   source?: "operation" | null;
   operationId: string;
@@ -5417,6 +5465,12 @@ export interface InlineHPDAgentAgentNotificationSuppressedEventSourceAnyOf1 {
   source?: "harness" | null;
   harness: string;
   topic: string;
+}
+
+export interface InlineHPDAgentAgentNotificationSuppressedEventSourceAnyOf2 {
+  source?: "environment" | null;
+  partKind: string;
+  partName: string;
 }
 
 export interface InlineHPDAgentAgentOperationRegisteredEventOperation {
@@ -18409,6 +18463,7 @@ export interface InlineSubAgentRunConfigCollectionItem {
   compaction?: InlineSubAgentRunConfigCollectionItemCompaction | null;
   goals?: InlineSubAgentRunConfigCollectionItemGoals | null;
   collapsing?: InlineSubAgentRunConfigCollectionItemCollapsing | null;
+  environment?: InlineSubAgentRunConfigCollectionItemEnvironment | null;
   toolGraph?: InlineSubAgentRunConfigCollectionItemToolGraph | null;
   structuredOutput?: InlineSubAgentRunConfigCollectionItemStructuredOutput | null;
 }
@@ -19205,6 +19260,7 @@ export interface InlineSubAgentRunConfigCollectionItemDescendantDefaults {
   toolInputs?: InlineSubAgentRunConfigCollectionItemDescendantDefaultsToolInputs | null;
   context?: InlineSubAgentRunConfigCollectionItemDescendantDefaultsContext | null;
   collapsing?: InlineSubAgentRunConfigCollectionItemDescendantDefaultsCollapsing | null;
+  environment?: InlineSubAgentRunConfigCollectionItemDescendantDefaultsEnvironment | null;
   toolGraph?: InlineSubAgentRunConfigCollectionItemDescendantDefaultsToolGraph | null;
   compaction?: InlineSubAgentRunConfigCollectionItemDescendantDefaultsCompaction | null;
   handoffCompaction?: InlineSubAgentRunConfigCollectionItemDescendantDefaultsHandoffCompaction | null;
@@ -19520,6 +19576,15 @@ export interface InlineSubAgentRunConfigCollectionItemDescendantDefaultsCompacti
 
 export interface InlineSubAgentRunConfigCollectionItemDescendantDefaultsContext {
   properties?: Record<string, unknown> | null;
+}
+
+export interface InlineSubAgentRunConfigCollectionItemDescendantDefaultsEnvironment {
+  sandbox?: string | null;
+  files?: unknown;
+  commands?: boolean | null;
+  desktop?: unknown;
+  browser?: unknown;
+  internet?: "inherit" | "blocked" | null;
 }
 
 export interface InlineSubAgentRunConfigCollectionItemDescendantDefaultsGoals {
@@ -19900,6 +19965,15 @@ export interface InlineSubAgentRunConfigCollectionItemDescendantDefaultsVoiceTur
 
 export interface InlineSubAgentRunConfigCollectionItemDescendantDefaultsVoiceUploads {
   handling?: "transcribe" | "referenceOnly" | "reject" | "sendToModel" | null;
+}
+
+export interface InlineSubAgentRunConfigCollectionItemEnvironment {
+  sandbox?: string | null;
+  files?: unknown;
+  commands?: boolean | null;
+  desktop?: unknown;
+  browser?: unknown;
+  internet?: "inherit" | "blocked" | null;
 }
 
 export interface InlineSubAgentRunConfigCollectionItemGoals {
@@ -20519,7 +20593,7 @@ export interface InlineSessionsSessionIdThreadsThreadIdEventsGetResponse200TextE
 }
 
 export interface InlineSessionsSessionIdThreadsThreadIdEventsGetResponse200TextEventStreamData {
-  event: HPDAgentAgentCapabilityRefreshPublishedEvent | HPDAgentAgentCapabilityRefreshRejectedEvent | HPDAgentAgentCapabilityRefreshStartedEvent | HPDAgentAgentCompletionEvent | HPDAgentAgentDecisionEvent | HPDAgentAgentNotificationDeliveredEvent | HPDAgentAgentNotificationQueuedEvent | HPDAgentAgentNotificationSuppressedEvent | HPDAgentAgentOperationRegisteredEvent | HPDAgentAgentOperationTombstonedEvent | HPDAgentAgentOperationTransitionedEvent | HPDAgentAgentRequestTerminatedEvent | HPDAgentAgentTurnCapabilitiesPinnedEvent | HPDAgentAgentTurnFinishedEvent | HPDAgentAgentTurnStartedEvent | HPDAgentAssistantAudioDeltaEvent | HPDAgentCircuitBreakerTriggeredEvent | HPDAgentClientToolsClientToolInvokeOutcomeEvent | HPDAgentClientToolsClientToolInvokeRequestEvent | HPDAgentCollapsedToolsVisibleEvent | HPDAgentCollapsingStateEvent | HPDAgentCompactionEvent | HPDAgentContainerExpandedEvent | HPDAgentContentAddedEvent | HPDAgentContentCaptureFinalizedEvent | HPDAgentContentReadEvent | HPDAgentMiddlewareContentReferenceResolutionFailedEvent | HPDAgentMiddlewareContentReferenceResolvedEvent | HPDAgentContentScopeCleanedEvent | HPDAgentMiddlewareContentUploadedEvent | HPDAgentMiddlewareContentUploadFailedEvent | HPDAgentDeltaSendingActivatedEvent | HPDAgentFunctionInvocationAuditedEvent | HPDAgentFunctionRetryEvent | HPDAgentGoalsGoalAwaitingInputEvent | HPDAgentGoalsGoalBlockedEvent | HPDAgentGoalsGoalBlockerRejectedEvent | HPDAgentGoalsGoalBlockerReportedEvent | HPDAgentGoalsGoalClearedEvent | HPDAgentGoalsGoalCompletedEvent | HPDAgentGoalsGoalCompletionProposedEvent | HPDAgentGoalsGoalCompletionRejectedEvent | HPDAgentGoalsGoalContinuationScheduledEvent | HPDAgentGoalsGoalContinuationSkippedEvent | HPDAgentGoalsGoalContinuationStartedEvent | HPDAgentGoalsGoalEditedEvent | HPDAgentGoalsGoalFaultedEvent | HPDAgentGoalsGoalPausedEvent | HPDAgentGoalsGoalProgressAccountedEvent | HPDAgentGoalsGoalResumedEvent | HPDAgentGoalsGoalStartedEvent | HPDAgentGoalsGoalUpdatedEvent | HPDAgentGoalsGoalUsageLimitedEvent | HPDAgentMiddlewareHostedFileUploadedEvent | HPDAgentMiddlewareHostedFileUploadFailedEvent | HPDAgentInternalParallelToolExecutionEvent | HPDAgentInterruptionHandledEvent | HPDAgentIterationStartEvent | HPDAgentMaxConsecutiveErrorsExceededEvent | HPDAgentMessageTurnErrorEvent | HPDAgentMessageTurnFinishedEvent | HPDAgentMessageTurnStartedEvent | HPDAgentMiddlewareErrorEvent | HPDAgentMiddlewareStateChangedEvent | HPDAgentMiddlewareStateSnapshotEvent | HPDAgentModelCallRetryEvent | HPDAgentOperationExecutionOwnerCleanupFailedEvent | HPDAgentParentQuestionRequestEvent | HPDAgentPermissionEvaluatedEvent | HPDAgentPermissionRequestEvent | HPDAgentPermissionResolvedEvent | HPDAgentPermissionResponseEvent | HPDAgentPIIDetectedEvent | HPDAgentPlanUpdatedEvent | HPDAgentProviderOperationUsageEvent | HPDAgentProviderValuationObservationEvent | HPDAgentQuestionResponseEvent | HPDAgentReasoningDeltaEvent | HPDAgentReasoningMessageEndEvent | HPDAgentReasoningMessageStartEvent | HPDAgentRuntimeAgentDurableEvent | HPDAgentRuntimeAgentLiveEvent | HPDAgentSkillActivatedEvent | HPDAgentSkillActivationFailedEvent | HPDAgentSkillActivationStartedEvent | HPDAgentSkillResourceReadCompletedEvent | HPDAgentSkillResourceReadFailedEvent | HPDAgentSkillResourceReadStartedEvent | HPDAgentSkillScriptCompletedEvent | HPDAgentSkillScriptFailedEvent | HPDAgentSkillScriptStartedEvent | HPDAgentSkillScriptTimedOutEvent | HPDAgentStateSnapshotEvent | HPDAgentStructuredOutputCompleteEvent | HPDAgentStructuredOutputErrorEvent | HPDAgentStructuredOutputPartialEvent | HPDAgentStructuredOutputStartEvent | HPDAgentSubAgentChildRegisteredEvent | HPDAgentSubAgentContextReceivedEvent | HPDAgentSubAgentCreationAdvancedEvent | HPDAgentSubAgentCreationReservedEvent | HPDAgentSubAgentInvocationCancelledEvent | HPDAgentSubAgentInvocationCompletedEvent | HPDAgentSubAgentInvocationFailedEvent | HPDAgentSubAgentInvocationStartedEvent | HPDAgentSubAgentParentOperationEvent | HPDAgentSubAgentQuestionRaisedEvent | HPDAgentSubAgentResultSubmittedEvent | HPDAgentTextDeltaEvent | HPDAgentTextMessageEndEvent | HPDAgentTextMessageStartEvent | HPDAgentThreadCreatedEvent | HPDAgentThreadExecutionFinishedEvent | HPDAgentThreadExecutionStartedEvent | HPDAgentThreadForkOperationChangedEvent | HPDAgentThreadHistoryCompactionCheckpointEvent | HPDAgentThreadMessageReplacedEvent | HPDAgentThreadMiddlewareStateCommittedEvent | HPDAgentThreadUpdatedEvent | HPDAgentToolBodyOperationCommittedFailureEvent | HPDAgentToolCallArgsEvent | HPDAgentToolCallEndEvent | HPDAgentToolCallResultEvent | HPDAgentToolCallStartEvent | HPDAgentToolOutputProjectedEvent | HPDAgentToolOutputProjectionFailedEvent | HPDAgentTotalErrorThresholdExceededEvent | HPDAgentUserAudioTranscriptCompletedEvent | HPDAgentUserAudioTranscriptDeltaEvent | HPDAgentUserAudioTranscriptFailedEvent | HPDAgentUserMessageEvent | HPDAgentUserQuestionRequestEvent;
+  event: HPDAgentAgentCapabilityRefreshPublishedEvent | HPDAgentAgentCapabilityRefreshRejectedEvent | HPDAgentAgentCapabilityRefreshStartedEvent | HPDAgentAgentCompletionEvent | HPDAgentAgentDecisionEvent | HPDAgentAgentNotificationDeliveredEvent | HPDAgentAgentNotificationQueuedEvent | HPDAgentAgentNotificationSuppressedEvent | HPDAgentAgentOperationRegisteredEvent | HPDAgentAgentOperationTombstonedEvent | HPDAgentAgentOperationTransitionedEvent | HPDAgentAgentRequestTerminatedEvent | HPDAgentAgentTurnCapabilitiesPinnedEvent | HPDAgentAgentTurnFinishedEvent | HPDAgentAgentTurnStartedEvent | HPDAgentAssistantAudioDeltaEvent | HPDAgentCircuitBreakerTriggeredEvent | HPDAgentClientToolsClientToolInvokeOutcomeEvent | HPDAgentClientToolsClientToolInvokeRequestEvent | HPDAgentCollapsedToolsVisibleEvent | HPDAgentCollapsingStateEvent | HPDAgentCompactionEvent | HPDAgentContainerExpandedEvent | HPDAgentContentAddedEvent | HPDAgentContentCaptureFinalizedEvent | HPDAgentContentReadEvent | HPDAgentMiddlewareContentReferenceResolutionFailedEvent | HPDAgentMiddlewareContentReferenceResolvedEvent | HPDAgentContentScopeCleanedEvent | HPDAgentMiddlewareContentUploadedEvent | HPDAgentMiddlewareContentUploadFailedEvent | HPDAgentDeltaSendingActivatedEvent | HPDAgentEnvironmentPartReplacedEvent | HPDAgentFunctionInvocationAuditedEvent | HPDAgentFunctionRetryEvent | HPDAgentGoalsGoalAwaitingInputEvent | HPDAgentGoalsGoalBlockedEvent | HPDAgentGoalsGoalBlockerRejectedEvent | HPDAgentGoalsGoalBlockerReportedEvent | HPDAgentGoalsGoalClearedEvent | HPDAgentGoalsGoalCompletedEvent | HPDAgentGoalsGoalCompletionProposedEvent | HPDAgentGoalsGoalCompletionRejectedEvent | HPDAgentGoalsGoalContinuationScheduledEvent | HPDAgentGoalsGoalContinuationSkippedEvent | HPDAgentGoalsGoalContinuationStartedEvent | HPDAgentGoalsGoalEditedEvent | HPDAgentGoalsGoalFaultedEvent | HPDAgentGoalsGoalPausedEvent | HPDAgentGoalsGoalProgressAccountedEvent | HPDAgentGoalsGoalResumedEvent | HPDAgentGoalsGoalStartedEvent | HPDAgentGoalsGoalUpdatedEvent | HPDAgentGoalsGoalUsageLimitedEvent | HPDAgentMiddlewareHostedFileUploadedEvent | HPDAgentMiddlewareHostedFileUploadFailedEvent | HPDAgentInternalParallelToolExecutionEvent | HPDAgentInterruptionHandledEvent | HPDAgentIterationStartEvent | HPDAgentMaxConsecutiveErrorsExceededEvent | HPDAgentMessageTurnErrorEvent | HPDAgentMessageTurnFinishedEvent | HPDAgentMessageTurnStartedEvent | HPDAgentMiddlewareErrorEvent | HPDAgentMiddlewareStateChangedEvent | HPDAgentMiddlewareStateSnapshotEvent | HPDAgentModelCallRetryEvent | HPDAgentOperationExecutionOwnerCleanupFailedEvent | HPDAgentParentQuestionRequestEvent | HPDAgentPermissionEvaluatedEvent | HPDAgentPermissionRequestEvent | HPDAgentPermissionResolvedEvent | HPDAgentPermissionResponseEvent | HPDAgentPIIDetectedEvent | HPDAgentPlanUpdatedEvent | HPDAgentProviderOperationUsageEvent | HPDAgentProviderValuationObservationEvent | HPDAgentQuestionResponseEvent | HPDAgentReasoningDeltaEvent | HPDAgentReasoningMessageEndEvent | HPDAgentReasoningMessageStartEvent | HPDAgentRuntimeAgentDurableEvent | HPDAgentRuntimeAgentLiveEvent | HPDAgentSkillActivatedEvent | HPDAgentSkillActivationFailedEvent | HPDAgentSkillActivationStartedEvent | HPDAgentSkillResourceReadCompletedEvent | HPDAgentSkillResourceReadFailedEvent | HPDAgentSkillResourceReadStartedEvent | HPDAgentSkillScriptCompletedEvent | HPDAgentSkillScriptFailedEvent | HPDAgentSkillScriptStartedEvent | HPDAgentSkillScriptTimedOutEvent | HPDAgentStateSnapshotEvent | HPDAgentStructuredOutputCompleteEvent | HPDAgentStructuredOutputErrorEvent | HPDAgentStructuredOutputPartialEvent | HPDAgentStructuredOutputStartEvent | HPDAgentSubAgentChildRegisteredEvent | HPDAgentSubAgentContextReceivedEvent | HPDAgentSubAgentCreationAdvancedEvent | HPDAgentSubAgentCreationReservedEvent | HPDAgentSubAgentInvocationCancelledEvent | HPDAgentSubAgentInvocationCompletedEvent | HPDAgentSubAgentInvocationFailedEvent | HPDAgentSubAgentInvocationStartedEvent | HPDAgentSubAgentParentOperationEvent | HPDAgentSubAgentQuestionRaisedEvent | HPDAgentSubAgentResultSubmittedEvent | HPDAgentTextDeltaEvent | HPDAgentTextMessageEndEvent | HPDAgentTextMessageStartEvent | HPDAgentThreadCreatedEvent | HPDAgentThreadExecutionFinishedEvent | HPDAgentThreadExecutionStartedEvent | HPDAgentThreadForkOperationChangedEvent | HPDAgentThreadHistoryCompactionCheckpointEvent | HPDAgentThreadMessageReplacedEvent | HPDAgentThreadMiddlewareStateCommittedEvent | HPDAgentThreadUpdatedEvent | HPDAgentToolBodyOperationCommittedFailureEvent | HPDAgentToolCallArgsEvent | HPDAgentToolCallEndEvent | HPDAgentToolCallResultEvent | HPDAgentToolCallStartEvent | HPDAgentToolOutputProjectedEvent | HPDAgentToolOutputProjectionFailedEvent | HPDAgentTotalErrorThresholdExceededEvent | HPDAgentUserAudioTranscriptCompletedEvent | HPDAgentUserAudioTranscriptDeltaEvent | HPDAgentUserAudioTranscriptFailedEvent | HPDAgentUserMessageEvent | HPDAgentUserQuestionRequestEvent;
   route: InlineSessionsSessionIdThreadsThreadIdEventsGetResponse200TextEventStreamDataRoute;
 }
 

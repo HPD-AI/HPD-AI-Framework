@@ -3880,8 +3880,20 @@ internal sealed partial class Agent : IAsyncDisposable
                 .Where(static message => message.GetSource() != AgentMessageSource.UserInput)
                 .ToArray();
 
-            if (UsesEnvironment && Runtime.Environment is { } environment)
-                await environment.BindAsync(beforeTurnContext.RuntimeCapabilities, Config, effectiveRunConfig, effectiveCancellationToken).ConfigureAwait(false);
+            if (UsesEnvironment && Runtime.Environment is { } environment &&
+                await environment.BindAsync(
+                    beforeTurnContext.RuntimeCapabilities,
+                    thread is null ? null : new ThreadKey(thread.SessionId, thread.Id),
+                    Config, effectiveRunConfig, effectiveCancellationToken).ConfigureAwait(false) is { } replaced)
+            {
+                await beforeTurnContext.PublishAsync(replaced, effectiveCancellationToken).ConfigureAwait(false);
+                await beforeTurnContext.NotifyAsync(
+                    new EnvironmentNotificationSource(replaced.PartKind, replaced.PartName),
+                    new ToolResultPayload(Text:
+                        "The sandbox you worked in before ended, and you now have a new one. Its folders are the same, but files outside them, " +
+                        "programs that were installed, and commands that were still running are gone. Work you had not saved in a folder must be done again."),
+                    new AgentNotificationDelivery { WhenIdle = AgentNotificationWhenIdle.NextTurn }).ConfigureAwait(false);
+            }
 
             await turnPipeline.ExecuteBeforeMessageTurnAsync(beforeTurnContext, effectiveCancellationToken);
             beforeTurnContext.RuntimeCapabilities.Seal();

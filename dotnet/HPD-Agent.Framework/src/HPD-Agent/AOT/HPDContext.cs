@@ -330,6 +330,7 @@ using Microsoft.Extensions.AI;
 [JsonSerializable(typeof(AgentNotificationSource))]
 [JsonSerializable(typeof(OperationNotificationSource))]
 [JsonSerializable(typeof(HarnessNotificationSource))]
+[JsonSerializable(typeof(EnvironmentNotificationSource))]
 [JsonSerializable(typeof(AgentNotificationDelivery))]
 [JsonSerializable(typeof(AgentNotificationWhenIdle))]
 [JsonSerializable(typeof(AgentOperationRetentionPolicy))]

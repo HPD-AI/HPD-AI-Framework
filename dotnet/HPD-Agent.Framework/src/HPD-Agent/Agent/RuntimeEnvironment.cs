@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using HPD.Agent.Middleware;
 using HPD.Agent.Sandbox;
 using HPD.Environment.Contracts;
@@ -13,6 +14,7 @@ public sealed class RuntimeEnvironment
     private readonly string _runtimeId;
     private readonly SemaphoreSlim _gate = new(1, 1);
     private readonly Dictionary<AgentEnvironmentSettings, Bound> _bound = [];
+    private readonly ConcurrentDictionary<(ThreadKey, AgentEnvironmentSettings), (object?, object?)> _lastUsed = [];
     private IEnvironmentSession? _session;
     private bool _closed;
 
@@ -58,8 +60,9 @@ public sealed class RuntimeEnvironment
     }
 
     /// <summary>Gives one run the access its agent has, as the capabilities tools read.</summary>
-    internal async ValueTask BindAsync(
-        IRuntimeCapabilityRegistry capabilities, AgentConfig? agent, AgentRunConfig? run, CancellationToken cancellationToken)
+    /// <returns>The event to publish when the sandbox is not the one the thread's last run with these settings had; otherwise null.</returns>
+    internal async ValueTask<EnvironmentPartReplacedEvent?> BindAsync(
+        IRuntimeCapabilityRegistry capabilities, ThreadKey? thread, AgentConfig? agent, AgentRunConfig? run, CancellationToken cancellationToken)
     {
         var settings = EnvironmentSettings.ForRun(agent?.Environment, run);
         Bound bound;
@@ -77,6 +80,20 @@ public sealed class RuntimeEnvironment
         capabilities.Set(access);
         if (workspace is not null) capabilities.Set(workspace);
         if (process is not null) capabilities.Set(process);
+
+        if (thread is not { } key || (access.Files ?? (object?)access.Commands) is null)
+            return null;
+        (object?, object?) used = (access.Commands?.Target, access.Files?.Content);
+        bool replaced = _lastUsed.TryGetValue((key, settings), out var last) && !last.Equals(used);
+        _lastUsed[(key, settings)] = used;
+        return replaced
+            ? new EnvironmentPartReplacedEvent
+            {
+                EnvironmentId = bound.SessionId,
+                PartKind = EnvironmentPartKinds.Sandbox,
+                PartName = access.Sandbox,
+            }
+            : null;
     }
 
     private async ValueTask<IEnvironmentSession> OpenLockedAsync(CancellationToken cancellationToken)
@@ -103,6 +120,8 @@ public sealed class RuntimeEnvironment
     /// </summary>
     private sealed class Bound(IEnvironmentSession session)
     {
+        internal string SessionId => session.Id;
+
         private readonly object _lock = new();
         private RuntimeWorkspaceBinding? _workspace;
         private RuntimeProcessExecutionBinding? _process;

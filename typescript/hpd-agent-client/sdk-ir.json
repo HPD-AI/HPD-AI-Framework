@@ -1,8 +1,8 @@
 {
   "irVersion": "1.0",
   "generatorVersion": "0.1.0",
-  "sourceOpenApiSha256": "sha256:cf370ebb5b50ccb70c1935864e55ea9d2ae97133a1ae17e4230e01b5f132ef90",
-  "eventDigest": "baab48a20c1640c4aa0cfb9bb16408a535df5d507fae4de307c88bac5b73fd88",
+  "sourceOpenApiSha256": "sha256:24a221d9484e7685e0c36519cfa584c47ad0db97fe3c11e1291b12424c2313a7",
+  "eventDigest": "20bd46d0f348bff19cd93be283b017e695addff78f3b2b240a79368feb884310",
   "inputDigest": "sha256:ee51e51b01558baa0f71e851c629fd436ef407364aa1ea7b054077e82178a9f5",
   "api": {
     "title": "HPD Agent API",
@@ -2312,6 +2312,27 @@
             }
           },
           {
+            "name": "environment",
+            "required": false,
+            "type": {
+              "kind": "union",
+              "nullable": true,
+              "composition": "oneOf",
+              "branches": [
+                {
+                  "kind": "primitive",
+                  "primitive": "null",
+                  "nullable": false
+                },
+                {
+                  "kind": "reference",
+                  "nullable": false,
+                  "reference": "#/components/schemas/EnvironmentSettings"
+                }
+              ]
+            }
+          },
+          {
             "name": "toolGraph",
             "required": false,
             "type": {
@@ -2767,6 +2788,15 @@
               "kind": "reference",
               "nullable": true,
               "reference": "#/components/schemas/ToolGraphSettings"
+            }
+          },
+          {
+            "name": "environment",
+            "required": false,
+            "type": {
+              "kind": "reference",
+              "nullable": true,
+              "reference": "#/components/schemas/EnvironmentSettings"
             }
           },
           {
@@ -3702,6 +3732,15 @@
               "kind": "reference",
               "nullable": true,
               "reference": "#/components/schemas/CollapsingSettings"
+            }
+          },
+          {
+            "name": "environment",
+            "required": false,
+            "type": {
+              "kind": "reference",
+              "nullable": true,
+              "reference": "#/components/schemas/EnvironmentSettings"
             }
           },
           {
@@ -7237,6 +7276,93 @@
       }
     },
     {
+      "componentId": "EnvironmentSettings",
+      "schema": {
+        "kind": "object",
+        "nullable": false,
+        "properties": [
+          {
+            "name": "sandbox",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": true,
+              "annotations": {
+                "x-runSettable": false
+              }
+            }
+          },
+          {
+            "name": "files",
+            "required": false,
+            "type": {
+              "kind": "any-json",
+              "nullable": true,
+              "annotations": {
+                "x-combine": "limit",
+                "x-runSettable": true
+              }
+            }
+          },
+          {
+            "name": "commands",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "boolean",
+              "nullable": true,
+              "annotations": {
+                "x-combine": "limit",
+                "x-runSettable": true
+              }
+            }
+          },
+          {
+            "name": "desktop",
+            "required": false,
+            "type": {
+              "kind": "any-json",
+              "nullable": true,
+              "annotations": {
+                "x-combine": "limit",
+                "x-runSettable": true
+              }
+            }
+          },
+          {
+            "name": "browser",
+            "required": false,
+            "type": {
+              "kind": "any-json",
+              "nullable": true,
+              "annotations": {
+                "x-combine": "limit",
+                "x-runSettable": true
+              }
+            }
+          },
+          {
+            "name": "internet",
+            "required": false,
+            "type": {
+              "kind": "enum",
+              "nullable": true,
+              "enumValues": [
+                "inherit",
+                "blocked"
+              ],
+              "annotations": {
+                "x-combine": "limit",
+                "x-runSettable": true
+              }
+            }
+          }
+        ],
+        "objectModel": true
+      }
+    },
+    {
       "componentId": "ErrorHandlingConfig",
       "schema": {
         "kind": "object",
@@ -10660,6 +10786,11 @@
                   "kind": "reference",
                   "nullable": false,
                   "reference": "#/components/schemas/Inline_HPD.Agent.AgentNotificationSuppressedEvent_source_anyOf_1"
+                },
+                {
+                  "kind": "reference",
+                  "nullable": false,
+                  "reference": "#/components/schemas/Inline_HPD.Agent.AgentNotificationSuppressedEvent_source_anyOf_2"
                 }
               ],
               "annotations": {
@@ -10667,7 +10798,8 @@
                   "propertyName": "source",
                   "mapping": {
                     "operation": "#/components/schemas/AgentNotificationSourceOperationNotificationSource",
-                    "harness": "#/components/schemas/AgentNotificationSourceHarnessNotificationSource"
+                    "harness": "#/components/schemas/AgentNotificationSourceHarnessNotificationSource",
+                    "environment": "#/components/schemas/AgentNotificationSourceEnvironmentNotificationSource"
                   }
                 }
               }
@@ -16650,6 +16782,235 @@
           "x-hpd-event-discriminator": "DELTA_SENDING_ACTIVATED",
           "x-hpd-event-durability": "LiveOnly",
           "x-hpd-event-family": "diagnostic",
+          "x-hpd-event-module": "hpd.agent.core",
+          "x-hpd-event-requires-durable": false
+        }
+      }
+    },
+    {
+      "componentId": "HPD.Agent.EnvironmentPartReplacedEvent",
+      "schema": {
+        "kind": "object",
+        "nullable": false,
+        "properties": [
+          {
+            "name": "kind",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "integer",
+              "nullable": true
+            }
+          },
+          {
+            "name": "environmentId",
+            "required": true,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": false
+            }
+          },
+          {
+            "name": "partKind",
+            "required": true,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": false
+            }
+          },
+          {
+            "name": "partName",
+            "required": true,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": false
+            }
+          },
+          {
+            "name": "eventId",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": true
+            }
+          },
+          {
+            "name": "threadSequenceNumber",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "integer",
+              "format": "int64",
+              "nullable": true,
+              "annotations": {
+                "pattern": "^-?(?:0|[1-9]\\d*)$"
+              }
+            }
+          },
+          {
+            "name": "sessionId",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": true
+            }
+          },
+          {
+            "name": "threadId",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": true
+            }
+          },
+          {
+            "name": "threadExecutionId",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": true
+            }
+          },
+          {
+            "name": "metadata",
+            "required": false,
+            "type": {
+              "kind": "reference",
+              "nullable": true,
+              "reference": "#/components/schemas/AgentMetadata"
+            }
+          },
+          {
+            "name": "labels",
+            "required": false,
+            "type": {
+              "kind": "map",
+              "nullable": true,
+              "valueType": {
+                "kind": "primitive",
+                "primitive": "string",
+                "nullable": false
+              },
+              "objectModel": true
+            }
+          },
+          {
+            "name": "traceId",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": true
+            }
+          },
+          {
+            "name": "spanId",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": true
+            }
+          },
+          {
+            "name": "parentSpanId",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": true
+            }
+          },
+          {
+            "name": "channel",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "integer",
+              "nullable": true
+            }
+          },
+          {
+            "name": "direction",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "integer",
+              "nullable": true
+            }
+          },
+          {
+            "name": "eventFlowId",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": true
+            }
+          },
+          {
+            "name": "canInterrupt",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "boolean",
+              "nullable": true
+            }
+          },
+          {
+            "name": "timestamp",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "format": "date-time",
+              "nullable": true
+            }
+          },
+          {
+            "name": "exchangeTimestampNs",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "integer",
+              "format": "int64",
+              "nullable": true,
+              "annotations": {
+                "pattern": "^-?(?:0|[1-9]\\d*)$"
+              }
+            }
+          },
+          {
+            "name": "type",
+            "required": true,
+            "type": {
+              "kind": "enum",
+              "nullable": false,
+              "enumValues": [
+                "ENVIRONMENT_PART_REPLACED"
+              ]
+            }
+          }
+        ],
+        "requiredProperties": [
+          "environmentId",
+          "partKind",
+          "partName",
+          "type"
+        ],
+        "objectModel": true,
+        "annotations": {
+          "x-hpd-event-contract-digest": "5b375ba14e5b1d8663cd2f5422a5f3cae3a26e122018b2e57a1381e46609be53",
+          "x-hpd-event-discriminator": "ENVIRONMENT_PART_REPLACED",
+          "x-hpd-event-durability": "Durable",
+          "x-hpd-event-family": "environment",
           "x-hpd-event-module": "hpd.agent.core",
           "x-hpd-event-requires-durable": false
         }
@@ -49906,6 +50267,11 @@
                   "kind": "reference",
                   "nullable": false,
                   "reference": "#/components/schemas/Inline_HPD.Agent.AgentNotificationInputEvent_notifications_Item_source_anyOf_1"
+                },
+                {
+                  "kind": "reference",
+                  "nullable": false,
+                  "reference": "#/components/schemas/Inline_HPD.Agent.AgentNotificationInputEvent_notifications_Item_source_anyOf_2"
                 }
               ],
               "annotations": {
@@ -49913,7 +50279,8 @@
                   "propertyName": "source",
                   "mapping": {
                     "operation": "#/components/schemas/AgentNotificationSourceOperationNotificationSource",
-                    "harness": "#/components/schemas/AgentNotificationSourceHarnessNotificationSource"
+                    "harness": "#/components/schemas/AgentNotificationSourceHarnessNotificationSource",
+                    "environment": "#/components/schemas/AgentNotificationSourceEnvironmentNotificationSource"
                   }
                 }
               }
@@ -50157,6 +50524,49 @@
       }
     },
     {
+      "componentId": "Inline_HPD.Agent.AgentNotificationInputEvent_notifications_Item_source_anyOf_2",
+      "schema": {
+        "kind": "object",
+        "nullable": false,
+        "properties": [
+          {
+            "name": "source",
+            "required": false,
+            "type": {
+              "kind": "enum",
+              "nullable": true,
+              "enumValues": [
+                "environment"
+              ]
+            }
+          },
+          {
+            "name": "partKind",
+            "required": true,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": false
+            }
+          },
+          {
+            "name": "partName",
+            "required": true,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": false
+            }
+          }
+        ],
+        "requiredProperties": [
+          "partKind",
+          "partName"
+        ],
+        "objectModel": true
+      }
+    },
+    {
       "componentId": "Inline_HPD.Agent.AgentNotificationQueuedEvent_notification",
       "schema": {
         "kind": "object",
@@ -50189,6 +50599,11 @@
                   "kind": "reference",
                   "nullable": false,
                   "reference": "#/components/schemas/Inline_HPD.Agent.AgentNotificationQueuedEvent_notification_source_anyOf_1"
+                },
+                {
+                  "kind": "reference",
+                  "nullable": false,
+                  "reference": "#/components/schemas/Inline_HPD.Agent.AgentNotificationQueuedEvent_notification_source_anyOf_2"
                 }
               ],
               "annotations": {
@@ -50196,7 +50611,8 @@
                   "propertyName": "source",
                   "mapping": {
                     "operation": "#/components/schemas/AgentNotificationSourceOperationNotificationSource",
-                    "harness": "#/components/schemas/AgentNotificationSourceHarnessNotificationSource"
+                    "harness": "#/components/schemas/AgentNotificationSourceHarnessNotificationSource",
+                    "environment": "#/components/schemas/AgentNotificationSourceEnvironmentNotificationSource"
                   }
                 }
               }
@@ -50440,6 +50856,49 @@
       }
     },
     {
+      "componentId": "Inline_HPD.Agent.AgentNotificationQueuedEvent_notification_source_anyOf_2",
+      "schema": {
+        "kind": "object",
+        "nullable": false,
+        "properties": [
+          {
+            "name": "source",
+            "required": false,
+            "type": {
+              "kind": "enum",
+              "nullable": true,
+              "enumValues": [
+                "environment"
+              ]
+            }
+          },
+          {
+            "name": "partKind",
+            "required": true,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": false
+            }
+          },
+          {
+            "name": "partName",
+            "required": true,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": false
+            }
+          }
+        ],
+        "requiredProperties": [
+          "partKind",
+          "partName"
+        ],
+        "objectModel": true
+      }
+    },
+    {
       "componentId": "Inline_HPD.Agent.AgentNotificationSuppressedEvent_source_anyOf_0",
       "schema": {
         "kind": "object",
@@ -50531,6 +50990,49 @@
         "requiredProperties": [
           "harness",
           "topic"
+        ],
+        "objectModel": true
+      }
+    },
+    {
+      "componentId": "Inline_HPD.Agent.AgentNotificationSuppressedEvent_source_anyOf_2",
+      "schema": {
+        "kind": "object",
+        "nullable": false,
+        "properties": [
+          {
+            "name": "source",
+            "required": false,
+            "type": {
+              "kind": "enum",
+              "nullable": true,
+              "enumValues": [
+                "environment"
+              ]
+            }
+          },
+          {
+            "name": "partKind",
+            "required": true,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": false
+            }
+          },
+          {
+            "name": "partName",
+            "required": true,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": false
+            }
+          }
+        ],
+        "requiredProperties": [
+          "partKind",
+          "partName"
         ],
         "objectModel": true
       }
@@ -159072,6 +159574,15 @@
             }
           },
           {
+            "name": "environment",
+            "required": false,
+            "type": {
+              "kind": "reference",
+              "nullable": true,
+              "reference": "#/components/schemas/Inline_SubAgentRunConfigCollection_Item_environment"
+            }
+          },
+          {
             "name": "toolGraph",
             "required": false,
             "type": {
@@ -166294,6 +166805,15 @@
             }
           },
           {
+            "name": "environment",
+            "required": false,
+            "type": {
+              "kind": "reference",
+              "nullable": true,
+              "reference": "#/components/schemas/Inline_SubAgentRunConfigCollection_Item_descendantDefaults_environment"
+            }
+          },
+          {
             "name": "toolGraph",
             "required": false,
             "type": {
@@ -169160,6 +169680,93 @@
               "objectModel": true,
               "annotations": {
                 "x-combine": "replace",
+                "x-runSettable": true
+              }
+            }
+          }
+        ],
+        "objectModel": true
+      }
+    },
+    {
+      "componentId": "Inline_SubAgentRunConfigCollection_Item_descendantDefaults_environment",
+      "schema": {
+        "kind": "object",
+        "nullable": true,
+        "properties": [
+          {
+            "name": "sandbox",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": true,
+              "annotations": {
+                "x-runSettable": false
+              }
+            }
+          },
+          {
+            "name": "files",
+            "required": false,
+            "type": {
+              "kind": "any-json",
+              "nullable": true,
+              "annotations": {
+                "x-combine": "limit",
+                "x-runSettable": true
+              }
+            }
+          },
+          {
+            "name": "commands",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "boolean",
+              "nullable": true,
+              "annotations": {
+                "x-combine": "limit",
+                "x-runSettable": true
+              }
+            }
+          },
+          {
+            "name": "desktop",
+            "required": false,
+            "type": {
+              "kind": "any-json",
+              "nullable": true,
+              "annotations": {
+                "x-combine": "limit",
+                "x-runSettable": true
+              }
+            }
+          },
+          {
+            "name": "browser",
+            "required": false,
+            "type": {
+              "kind": "any-json",
+              "nullable": true,
+              "annotations": {
+                "x-combine": "limit",
+                "x-runSettable": true
+              }
+            }
+          },
+          {
+            "name": "internet",
+            "required": false,
+            "type": {
+              "kind": "enum",
+              "nullable": true,
+              "enumValues": [
+                "inherit",
+                "blocked"
+              ],
+              "annotations": {
+                "x-combine": "limit",
                 "x-runSettable": true
               }
             }
@@ -172416,6 +173023,93 @@
         "annotations": {
           "x-runSettable": true
         }
+      }
+    },
+    {
+      "componentId": "Inline_SubAgentRunConfigCollection_Item_environment",
+      "schema": {
+        "kind": "object",
+        "nullable": true,
+        "properties": [
+          {
+            "name": "sandbox",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": true,
+              "annotations": {
+                "x-runSettable": false
+              }
+            }
+          },
+          {
+            "name": "files",
+            "required": false,
+            "type": {
+              "kind": "any-json",
+              "nullable": true,
+              "annotations": {
+                "x-combine": "limit",
+                "x-runSettable": true
+              }
+            }
+          },
+          {
+            "name": "commands",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "boolean",
+              "nullable": true,
+              "annotations": {
+                "x-combine": "limit",
+                "x-runSettable": true
+              }
+            }
+          },
+          {
+            "name": "desktop",
+            "required": false,
+            "type": {
+              "kind": "any-json",
+              "nullable": true,
+              "annotations": {
+                "x-combine": "limit",
+                "x-runSettable": true
+              }
+            }
+          },
+          {
+            "name": "browser",
+            "required": false,
+            "type": {
+              "kind": "any-json",
+              "nullable": true,
+              "annotations": {
+                "x-combine": "limit",
+                "x-runSettable": true
+              }
+            }
+          },
+          {
+            "name": "internet",
+            "required": false,
+            "type": {
+              "kind": "enum",
+              "nullable": true,
+              "enumValues": [
+                "inherit",
+                "blocked"
+              ],
+              "annotations": {
+                "x-combine": "limit",
+                "x-runSettable": true
+              }
+            }
+          }
+        ],
+        "objectModel": true
       }
     },
     {
@@ -177839,6 +178533,11 @@
                   "kind": "reference",
                   "nullable": false,
                   "reference": "#/components/schemas/HPD.Agent.DeltaSendingActivatedEvent"
+                },
+                {
+                  "kind": "reference",
+                  "nullable": false,
+                  "reference": "#/components/schemas/HPD.Agent.EnvironmentPartReplacedEvent"
                 },
                 {
                   "kind": "reference",
@@ -194208,6 +194907,16 @@
             "kind": "reference",
             "nullable": false,
             "reference": "#/components/schemas/HPD.Agent.DeltaSendingActivatedEvent"
+          }
+        },
+        {
+          "componentId": "HPD.Agent.EnvironmentPartReplacedEvent",
+          "discriminator": "ENVIRONMENT_PART_REPLACED",
+          "family": "environment",
+          "type": {
+            "kind": "reference",
+            "nullable": false,
+            "reference": "#/components/schemas/HPD.Agent.EnvironmentPartReplacedEvent"
           }
         },
         {

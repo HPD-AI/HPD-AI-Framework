@@ -175,6 +175,7 @@ namespace HPD.Agent.FFI;
 [JsonSerializable(typeof(AgentNotificationSource))]
 [JsonSerializable(typeof(OperationNotificationSource))]
 [JsonSerializable(typeof(HarnessNotificationSource))]
+[JsonSerializable(typeof(EnvironmentNotificationSource))]
 [JsonSerializable(typeof(AgentNotificationDelivery))]
 [JsonSerializable(typeof(AgentOperationTombstone))]
 [JsonSerializable(typeof(AgentEventRoute))]

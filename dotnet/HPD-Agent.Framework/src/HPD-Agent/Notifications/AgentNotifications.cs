@@ -29,12 +29,13 @@ public sealed record AgentNotification
 }
 
 /// <summary>
-/// Where a notification came from. A closed union: <see cref="OperationNotificationSource"/> or
-/// <see cref="HarnessNotificationSource"/>; a new case is a deliberate addition.
+/// Where a notification came from. A closed union: <see cref="OperationNotificationSource"/>,
+/// <see cref="HarnessNotificationSource"/> or <see cref="EnvironmentNotificationSource"/>; a new case is a deliberate addition.
 /// </summary>
 [JsonPolymorphic(TypeDiscriminatorPropertyName = "source", IgnoreUnrecognizedTypeDiscriminators = false)]
 [JsonDerivedType(typeof(OperationNotificationSource), "operation")]
 [JsonDerivedType(typeof(HarnessNotificationSource), "harness")]
+[JsonDerivedType(typeof(EnvironmentNotificationSource), "environment")]
 public abstract record AgentNotificationSource
 {
     private protected AgentNotificationSource()
@@ -121,6 +122,30 @@ public sealed record HarnessNotificationSource(string Harness, string Topic) : A
     {
         ValidateField(Harness, 256, nameof(Harness));
         ValidateField(Topic, 256, nameof(Topic));
+    }
+}
+
+/// <summary>Something changed in the runtime's environment.</summary>
+/// <param name="PartKind">What changed, such as <c>sandbox</c>.</param>
+/// <param name="PartName">Its name in the environment.</param>
+public sealed record EnvironmentNotificationSource(string PartKind, string PartName) : AgentNotificationSource
+{
+    internal override string DefaultDeduplicationKey => "environment:" + PartKind + "/" + PartName;
+
+    internal override string Kind => "environment";
+
+    internal override IEnumerable<KeyValuePair<string, string>> LabelAttributes()
+    {
+        yield return new(PartKind, PartName);
+    }
+
+    internal override void Validate()
+    {
+        // The kind is the label's attribute name.
+        ValidateField(PartKind, 64, nameof(PartKind));
+        if (!PartKind.All(char.IsAsciiLetter))
+            throw new ArgumentException("A part kind is one word of ASCII letters.", nameof(PartKind));
+        ValidateField(PartName, 256, nameof(PartName));
     }
 }
 
