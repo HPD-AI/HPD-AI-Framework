@@ -193,11 +193,8 @@ public sealed class CodingSubAgentInvocationTests(Xunit.Abstractions.ITestOutput
             }
 
             var results = list.SelectMany(m => m.Contents).OfType<FunctionResultContent>()
-                .Where(r => r.CallId == "invoke-explore").ToList();
-            // A background terminal notification reaches the parent as a hidden system message.
-            var notified = list.Where(m => m.Role != ChatRole.Assistant)
-                .Select(m => m.Text).LastOrDefault(t => t.Contains("child-report", StringComparison.Ordinal)
-                    || t.Contains("StoppedWithoutResult", StringComparison.Ordinal));
+                // A background result reaches the parent as a call and result pair of its own.
+                .Where(r => r.CallId == "invoke-explore" || r.CallId.StartsWith("agent_op_", StringComparison.Ordinal)).ToList();
             var n = Interlocked.Increment(ref _parentRequests);
             if (n == 1)
             {
@@ -213,7 +210,7 @@ public sealed class CodingSubAgentInvocationTests(Xunit.Abstractions.ITestOutput
                 });
                 yield break;
             }
-            var observed = string.Join("\n", results.Select(r => r.Result?.ToString())) + "\n" + notified;
+            var observed = string.Join("\n", results.Select(r => r.Result?.ToString()));
             if (observed.Contains("child-report", StringComparison.Ordinal) ||
                 observed.Contains("StoppedWithoutResult", StringComparison.Ordinal) ||
                 observed.Contains("Failed", StringComparison.Ordinal))

@@ -232,7 +232,7 @@ public abstract class AgentThreadScenarios(HostMode mode)
         await using var _ = thread;
 
         Assert.Equal(AgentServiceStatus.ValidationError, (await thread.Actions.CancelAsync()).Status);
-        await thread.Actions.SubmitAsync("hi");
+        await host.SubmitFollowedAsync(thread, "hi");
         await host.WaitUntilAsync(thread, projection => projection.Activity.IsBusy, "the run starts");
         await host.WaitForEntryAsync(transcript, entry => entry.Cell is MarkdownCell { Stream.Document.Source: "Hel" }, "the partial answer is shown");
 
@@ -374,7 +374,7 @@ public abstract class AgentThreadScenarios(HostMode mode)
         var (thread, transcript) = await OpenMappedAsync(host, ThreadTarget.Draft(AgentTestHost.AgentId));
         await using var _ = thread;
 
-        await thread.Actions.SubmitAsync("hi");
+        await host.SubmitFollowedAsync(thread, "hi");
         await host.WaitForEntryAsync(transcript,
             entry => entry.Key!.StartsWith("assistant:", StringComparison.Ordinal) && entry.State != TranscriptEntryState.Final &&
                      entry.Cell is MarkdownCell { Stream: { State: MarkdownMessageState.Streaming, Document.Source: "Hello " } },
@@ -414,7 +414,7 @@ public abstract class AgentThreadScenarios(HostMode mode)
             thread.Faulted += faults.Add;
         });
 
-        await thread.Actions.SubmitAsync("hi");
+        await host.SubmitFollowedAsync(thread, "hi");
         await host.WaitForEntryAsync(transcript, entry => entry.Cell is MarkdownCell { Stream.Document.Source: "Hel" }, "the partial answer is shown");
         await host.Dispatcher.WaitUntilAsync(() => host.Faults.Open == 1, "one observation is being read");
         var started = host.Faults.Started;
@@ -461,7 +461,7 @@ public abstract class AgentThreadScenarios(HostMode mode)
         host.Chat.Gated(never.Task, ["Hel"], ["lo"]);
         var (thread, transcript) = await OpenMappedAsync(host, ThreadTarget.Draft(AgentTestHost.AgentId));
         await using var _ = thread;
-        await thread.Actions.SubmitAsync("hi");
+        await host.SubmitFollowedAsync(thread, "hi");
         await host.WaitForEntryAsync(transcript, entry => entry.Cell is MarkdownCell { Stream.Document.Source: "Hel" }, "the partial answer is shown");
 
         var cancelled = await thread.Actions.CancelAsync("stop");

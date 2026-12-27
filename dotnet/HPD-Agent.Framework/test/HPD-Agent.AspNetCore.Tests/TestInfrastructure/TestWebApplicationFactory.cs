@@ -107,7 +107,13 @@ public class TestWebApplicationFactory : IDisposable
                             "test-agent",
                             TestAgentDefinitions.Create("test-agent").WithCircuitBreaker(5),
                             isDefault: true);
-                        runtime.WithFileSessionStore(Path.Combine(Path.GetTempPath(), $"hpd-agent-tests-{Guid.NewGuid()}"));
+                        // The files need not survive a power loss. The store otherwise flushes every streamed chunk to the
+                        // disk, which takes minutes for a long reply on a disk with slow flushes.
+                        var path = Path.Combine(Path.GetTempPath(), $"hpd-agent-tests-{Guid.NewGuid()}");
+                        runtime
+                            .WithSessionStore(new FileSessionStore(
+                                path, TestEventApplication.Codec, new FileSessionStoreOptions(FlushToDiskOnCommit: false)))
+                            .WithContentStore(new LocalFileContentStore(Path.Combine(path, "content")));
                         _configureAgent?.Invoke(runtime);
                     },
                     _transport);

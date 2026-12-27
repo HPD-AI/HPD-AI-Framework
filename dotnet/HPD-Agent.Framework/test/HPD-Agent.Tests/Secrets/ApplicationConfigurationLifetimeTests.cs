@@ -30,6 +30,10 @@ public sealed class ApplicationConfigurationLifetimeTests
             await runtime.DisposeAsync();
         }
 
+        // A disposed watcher closes its instance on a thread of its own, a moment later. A leaked one never closes.
+        var deadline = DateTime.UtcNow.AddSeconds(5);
+        while (OpenInotifyInstances() > before && DateTime.UtcNow < deadline)
+            await Task.Delay(20);
         Assert.True(OpenInotifyInstances() <= before,
             $"Disposed runtimes left inotify instances open (before: {before}, after: {OpenInotifyInstances()}).");
     }

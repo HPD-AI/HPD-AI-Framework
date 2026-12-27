@@ -204,6 +204,24 @@ public sealed class GraphJournalStoreTests : IAsyncLifetime
         (await store.ReadAsync("run")).Select(entry => entry.Sequence).Should().Equal(0, 1, 2);
     }
 
+    [Fact]
+    public async Task AJournalARunIsWriting_CanBeReadAndListed_AndIsNotCut()
+    {
+        var store = await StoreAsync("json");
+        await store.AppendAsync("run", 0, [Started()]);
+        var path = Path.Combine(_root, "run", "journal.jsonl");
+        // What another reader sees while an append is under way: the file open for writing, its last line not whole yet.
+        await using var writing = new FileStream(path, FileMode.Append, FileAccess.Write, FileShare.Read);
+        writing.Write("{\"sequence\":1"u8);
+        writing.Flush();
+        var length = writing.Length;
+
+        (await store.ListUnfinishedAsync()).Should().ContainSingle().Which.Length.Should().Be(1);
+        (await store.ReadAsync("run")).Should().ContainSingle();
+
+        new FileInfo(path).Length.Should().Be(length);
+    }
+
     private sealed class ManualTime : TimeProvider
     {
         private DateTimeOffset _now = new(2026, 1, 1, 0, 0, 0, TimeSpan.Zero);

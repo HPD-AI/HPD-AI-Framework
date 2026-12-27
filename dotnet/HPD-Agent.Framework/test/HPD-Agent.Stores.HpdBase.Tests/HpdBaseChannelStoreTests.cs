@@ -640,10 +640,18 @@ public sealed class HpdBaseChannelStoreTests : IAsyncLifetime
                     CompositionOrder = 0,
                 },
                 new AllowPolicyEvaluator())
+            // The build machine's disk can stall for longer than the default five seconds: a commit then takes that long to
+            // finish, and the other writers wait that long for their turn.
+            .ConfigureRuntime(options =>
+            {
+                options.Mutations.CommitCompletionTimeout = TimeSpan.FromSeconds(60);
+                options.Mutations.StoreAcquisitionTimeout = TimeSpan.FromSeconds(30);
+            })
             .UseStore(SqliteStore.Configure(options =>
             {
                 options.StoreId = "sqlite";
                 options.DataSource = _database;
+                options.BusyTimeout = TimeSpan.FromSeconds(30);
             })));
         services.AddHpdBaseChannelStore();
 
