@@ -90,11 +90,11 @@ public sealed class ConnectTests
 
         await terminal.TypeAsync("/model");
         terminal.Press(KeyCode.Enter);
-        await WaitAsync(() => DialogText(app).Contains("OpenRouter"), "the provider dialog lists the server's providers");
+        await WaitForDialogAsync(app, running, "OpenRouter", "the provider dialog lists the server's providers");
         await terminal.TypeAsync("openr");
         terminal.Press(KeyCode.Enter);
         // The server reports no models per provider, so the picker asks for the id.
-        await WaitAsync(() => DialogText(app).Contains("OpenRouter model id"), "the model id dialog opens");
+        await WaitForDialogAsync(app, running, "OpenRouter model id", "the model id dialog opens");
         await terminal.TypeAsync("acme/test-model");
         terminal.Press(KeyCode.Enter);
 
@@ -115,7 +115,28 @@ public sealed class ConnectTests
             .Where(static entry => entry.Key?.StartsWith("assistant:", StringComparison.Ordinal) == true)
             .Select(static entry => entry.Cell is MarkdownCell markdown ? markdown.Stream.Document.Source : "");
 
-    private static string DialogText(ChatApp app) => TuiCapture.RenderToString(app.Dialogs.InlineDialogs, 100, 30);
+    // Draws the dialogs on the app's own thread: drawing them here would change them while the app draws them too.
+    private static async Task WaitForDialogAsync(ChatApp app, Task running, string text, string because)
+    {
+        var shown = "";
+        var deadline = DateTime.UtcNow.AddSeconds(15);
+        while (true)
+        {
+            if (running.IsCompleted)
+                await running; // an app that failed says why
+            var drawn = app.App.InvokeAsync(() => { shown = TuiCapture.RenderToString(app.Dialogs.InlineDialogs, 100, 30); }).AsTask();
+            if (await Task.WhenAny(drawn, running, Task.Delay(TimeSpan.FromSeconds(5))) == drawn)
+            {
+                await drawn;
+                if (shown.Contains(text))
+                    return;
+            }
+
+            if (DateTime.UtcNow > deadline)
+                throw new TimeoutException($"Timed out waiting for: {because}. The dialogs last showed:\n{shown}");
+            await Task.Delay(20);
+        }
+    }
 
     private static async Task StopAsync(ChatApp app, Task running)
     {
