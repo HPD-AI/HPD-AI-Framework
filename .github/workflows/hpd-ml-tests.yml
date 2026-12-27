@@ -50,11 +50,24 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
+      # The image does not always have its driver loaded when a job starts. What is there is printed first, so that a
+      # machine without a GPU is told apart from one without a driver.
+      - name: NVIDIA driver
+        run: |
+          if nvidia-smi; then exit 0; fi
+          lspci | grep -i nvidia || { echo "::error::This machine has no NVIDIA card."; exit 1; }
+          uname -r
+          dpkg -l | grep -E "nvidia-(driver|utils|headless)|linux-modules-nvidia" | awk '{print $2, $3}' || true
+          sudo modprobe nvidia && nvidia-smi && exit 0
+          sudo apt-get update -q
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -q "linux-modules-nvidia-570-server-$(uname -r)" nvidia-utils-570-server \
+            || sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -q "linux-headers-$(uname -r)" nvidia-driver-570-server
+          sudo modprobe nvidia
+          nvidia-smi
       # Google's plugin for NVIDIA GPUs, with NVIDIA's libraries, as pip installs them for JAX. Python says first whether
       # they see the GPU, so that a failure here is not taken for one of the engine.
       - name: PJRT GPU plugin
         run: |
-          nvidia-smi
           python -m venv "$RUNNER_TEMP/jax"
           "$RUNNER_TEMP/jax/bin/pip" install -q "jax[cuda12]==0.12.2"
           "$RUNNER_TEMP/jax/bin/python" -c "import jax; d = jax.devices(); print(d); assert d[0].platform == 'gpu'"
@@ -70,7 +83,7 @@ jobs:
           dotnet test test/HPD.ML.NeuralNetworks.Pjrt.Tests -c Release -f net10.0
           --blame-hang-timeout 8m --blame-hang-dump-type none
       - name: Test on .NET 11
-        if: success() || failure()
+        if: success() || (failure() && env.HPD_ML_PJRT != '')
         run: >-
           dotnet test test/HPD.ML.NeuralNetworks.Pjrt.Tests -c Release -f net11.0
           --blame-hang-timeout 8m --blame-hang-dump-type none
