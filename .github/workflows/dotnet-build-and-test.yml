@@ -412,58 +412,7 @@ jobs:
         fi
 
     - name: Test package installation
-      run: |
-        TEMP_DIR=$(mktemp -d)
-        ARTIFACTS_DIR=$(pwd)/artifacts
-        INSTALL_FAILED=false
-        dotnet nuget add source "$ARTIFACTS_DIR" --name local
-
-        # Create test console app for each framework
-        for framework in net10.0 net11.0; do
-          echo ""
-          echo "=== Testing package install on $framework ==="
-
-          APP_DIR="$TEMP_DIR/testapp-$framework"
-          dotnet new console -f $framework --name testapp --output "$APP_DIR"
-
-          cd "$APP_DIR"
-
-          # Try to install main package
-          if dotnet add package HPD-Agent.Framework --prerelease 2>/dev/null; then
-            echo "✓ HPD-Agent.Framework installed successfully on $framework"
-            if dotnet build -f $framework --nologo -v q 2>&1 | tail -1; then
-              echo "✓ Build successful"
-            else
-              echo "Build failed"
-              INSTALL_FAILED=true
-            fi
-          else
-            echo "⊘ HPD-Agent.Framework package not found (checking if packable...)"
-          fi
-
-          if dotnet add package HPD-Agent.Voice 2>/dev/null &&
-             dotnet add package HPD-Agent.Providers.Audio.OpenAI 2>/dev/null; then
-            if dotnet build -f $framework --nologo -v q 2>&1 | tail -1; then
-              echo "✓ Voice packages installed and built on $framework"
-            else
-              echo "Voice package build failed on $framework"
-              INSTALL_FAILED=true
-            fi
-          else
-            echo "Voice package installation failed on $framework"
-            INSTALL_FAILED=true
-          fi
-
-          cd - > /dev/null
-        done
-
-        rm -rf "$TEMP_DIR"
-
-        if [ "$INSTALL_FAILED" = true ]; then
-          echo ""
-          echo "Some package installations failed"
-          exit 1
-        fi
+      run: bash dotnet/eng/nuget/check-package-install.sh ./artifacts
 
     - name: Upload packages
       uses: actions/upload-artifact@v4
