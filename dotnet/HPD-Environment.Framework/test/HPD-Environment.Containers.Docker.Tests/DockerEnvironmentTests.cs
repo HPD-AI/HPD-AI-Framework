@@ -86,6 +86,36 @@ public sealed class DockerEnvironmentTests : AgentEnvironmentConformanceTests
         Assert.Equal("made\n", File.ReadAllText(Path.Combine(Project, "made.txt")));
     }
 
+    [SkippableTheory]
+    [InlineData("kill", false)]
+    [InlineData("rm -f", false)]
+    [InlineData("kill", true)]
+    [InlineData("rm -f", true)]
+    public async Task AContainerThatIsGone_IsReplaced_AndTheHostKeepsItsFiles(string how, bool copied)
+    {
+        RequireProvider();
+        var environment = Create();
+        environment.Folders["project"] = new FolderDefinition(Project) { Copy = copied };
+        await using var session = await OpenAsync(environment);
+        var settings = new AgentEnvironmentSettings();
+        var first = await session.ForAgentAsync(settings);
+        Assert.Equal(0, (await RunAsync(first, "echo x > /tmp/inside.txt")).Exit);
+        Assert.Equal(first.Commands!.Target, (await session.ForAgentAsync(settings)).Commands!.Target);
+
+        string container = (await RunAsync(first, "cat /etc/hostname")).Output.Trim();
+        await DockerContainersCli.RunAsync(
+            environment is DockerEnvironment docker ? docker.Engine : throw new InvalidOperationException(),
+            Socket, [.. how.Split(' '), container], TimeSpan.FromSeconds(20), CancellationToken.None);
+        var second = await session.ForAgentAsync(settings);
+
+        Assert.NotEqual(first.Commands.Target, second.Commands!.Target);
+        Assert.Equal(EnvironmentHealthState.Ready, session.Health.State);
+        Assert.Equal("project-content", File.ReadAllText(Path.Combine(Project, "code.txt")));
+        var (exit, output) = await RunAsync(second, "cat code.txt; test ! -e /tmp/inside.txt");
+        Assert.True(exit == 0, output);
+        Assert.Contains("project-content", output, StringComparison.Ordinal);
+    }
+
     [SkippableFact]
     public async Task ACopiedFolderThatCouldNotBeOpened_IsNotHeld()
     {

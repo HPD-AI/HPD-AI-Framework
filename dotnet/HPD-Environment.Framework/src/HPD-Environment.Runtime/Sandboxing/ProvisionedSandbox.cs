@@ -52,6 +52,18 @@ public sealed class ProvisionedSandbox : IAsyncDisposable
     public IEnvironmentRuntime Runtime => runtime;
     public ISandboxServiceMonitor? Services => _services;
 
+    /// <summary>
+    /// Why the unit has ended although nobody closed it; null while it works. A provider that cannot be asked right now
+    /// is not a unit that ended.
+    /// </summary>
+    internal async ValueTask<string?> FindEndAsync(CancellationToken cancellationToken)
+    {
+        var status = (await runtime.GetExecutionUnitAsync(unit, cancellationToken).ConfigureAwait(false)).Status;
+        return status.UnitPhase is ExecutionUnitPhase.Failed or ExecutionUnitPhase.Stopped or ExecutionUnitPhase.Deleted
+            ? status.Diagnostics.LastOrDefault()?.Message ?? $"The unit is {status.UnitPhase}."
+            : null;
+    }
+
     /// <summary>Stops the sandbox's services in reverse order. Disposal also does it.</summary>
     public ValueTask StopServicesAsync() => _services?.StopAsync() ?? default;
 

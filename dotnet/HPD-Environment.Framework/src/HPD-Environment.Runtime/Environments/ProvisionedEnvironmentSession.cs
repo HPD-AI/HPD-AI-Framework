@@ -1,5 +1,6 @@
 namespace HPD.Environment.Runtime;
 
+using System.Collections.Concurrent;
 using HPD.Environment.Contracts;
 
 internal sealed class ProvisionedEnvironmentSession(
@@ -11,11 +12,16 @@ internal sealed class ProvisionedEnvironmentSession(
 
     private readonly SemaphoreSlim _gate = new(1, 1);
     private readonly Dictionary<Rights, Slot> _units = [];
+    private readonly ConcurrentDictionary<Rights, EnvironmentPartHealth> _failed = [];
     private bool _closed;
 
     public string Id { get; } = Guid.NewGuid().ToString("N");
 
-    public EnvironmentHealth Health => Volatile.Read(ref _closed) ? EnvironmentHealth.Closed : EnvironmentHealth.Ready;
+    /// <summary>As of the last time an agent asked for access.</summary>
+    public EnvironmentHealth Health =>
+        Volatile.Read(ref _closed) ? EnvironmentHealth.Closed
+        : _failed.IsEmpty ? EnvironmentHealth.Ready
+        : new EnvironmentHealth(EnvironmentHealthState.Degraded) { Failed = [.. _failed.Values.Distinct()] };
 
     public async ValueTask<IAgentEnvironmentAccess> ForAgentAsync(
         AgentEnvironmentSettings settings, CancellationToken cancellationToken = default)
@@ -34,7 +40,17 @@ internal sealed class ProvisionedEnvironmentSession(
                 ObjectDisposedException.ThrowIf(Volatile.Read(ref _closed), this);
                 if (slot.Abandoned)
                     continue;
+                if (slot.Unit is { } unit && await unit.Sandbox.FindEndAsync(cancellationToken).ConfigureAwait(false) is { } reason)
+                {
+                    _failed[rights] = new(new(EnvironmentPartKinds.Sandbox, rights.Sandbox), reason);
+                    slot.Unit = null;
+                    // What still can be saved from it is; the rest is gone, and so may be the means to clean up.
+                    try { await unit.DisposeAsync().ConfigureAwait(false); }
+                    catch (AggregateException) { }
+                }
+
                 slot.Unit ??= await OpenUnitAsync(rights, slot, cancellationToken).ConfigureAwait(false);
+                _failed.TryRemove(rights, out _);
                 return Grant(rights.Sandbox, slot.Unit.Sandbox, commands);
             }
             finally

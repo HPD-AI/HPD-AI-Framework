@@ -488,17 +488,27 @@ internal sealed class DockerContainersExecutionUnitProvider(DockerContainersProv
         {
             return entry.Status;
         }
-        string running = await DockerContainersCli.RunAsync(
-                state.Options,
-                container.EngineSocketPath,
-                [
-                    "inspect",
-                    "--format",
-                    "{{.State.Running}} {{.State.ExitCode}}",
-                    container.ContainerId,
-                ],
-                TimeSpan.FromSeconds(10),
-                cancellationToken).ConfigureAwait(false);
+        string running;
+        try
+        {
+            running = await DockerContainersCli.RunAsync(
+                    state.Options,
+                    container.EngineSocketPath,
+                    [
+                        "container",
+                        "inspect",
+                        "--format",
+                        "{{.State.Running}} {{.State.ExitCode}}",
+                        container.ContainerId,
+                    ],
+                    TimeSpan.FromSeconds(10),
+                    cancellationToken).ConfigureAwait(false);
+        }
+        catch (InvalidOperationException error) when (
+            error.Message.Contains("No such container", StringComparison.OrdinalIgnoreCase))
+        {
+            running = "removed";
+        }
         bool isRunning = running.StartsWith(
             "true",
             StringComparison.OrdinalIgnoreCase);
@@ -518,7 +528,7 @@ internal sealed class DockerContainersExecutionUnitProvider(DockerContainersProv
                     {
                         Severity = DiagnosticSeverity.Error,
                         Code = new DiagnosticCode(SandboxErrorCodes.UnitExited),
-                        Message = $"The unit's start command exited (state '{running.Trim()}').",
+                        Message = $"The unit's container is not running (state '{running.Trim()}').",
                         ProviderId = ProviderId,
                     },
                 ],
