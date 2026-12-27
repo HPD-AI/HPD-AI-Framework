@@ -59,7 +59,15 @@ internal sealed class SharedApplicationConfiguration
                 Open.Add(key, shared = new SharedApplicationConfiguration(key, baseDirectory, currentDirectory));
             shared._users++;
         }
-        shared.AddLogger(loggerFactory);
+        try
+        {
+            shared.AddLogger(loggerFactory);
+        }
+        catch
+        {
+            shared.Release(loggerFactory);
+            throw;
+        }
         return new Lease(shared, loggerFactory);
     }
 

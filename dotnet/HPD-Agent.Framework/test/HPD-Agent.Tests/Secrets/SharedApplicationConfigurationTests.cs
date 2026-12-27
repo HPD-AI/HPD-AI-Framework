@@ -116,6 +116,25 @@ public sealed class SharedApplicationConfigurationTests : IDisposable
         Assert.Equal("only-in-file", (await runtime.SecretResolver.ResolveAsync("shared-config-test:Other"))?.Value);
     }
 
+    [Fact]
+    public void ALoggerFactoryThatFails_DoesNotKeepTheConfigurationOpen()
+    {
+        Assert.Throws<ObjectDisposedException>(() => SharedApplicationConfiguration.Acquire(new DisposedLoggerFactory()));
+        WriteKey("added-later");
+
+        // Loaded again, at once: a configuration left open would only see the file when its watch reports it.
+        using var lease = SharedApplicationConfiguration.Acquire(null);
+
+        Assert.Equal("added-later", lease.Configuration["shared-config-test:ApiKey"]);
+    }
+
+    private sealed class DisposedLoggerFactory : ILoggerFactory
+    {
+        public ILogger CreateLogger(string categoryName) => throw new ObjectDisposedException(nameof(DisposedLoggerFactory));
+        public void AddProvider(ILoggerProvider provider) { }
+        public void Dispose() { }
+    }
+
     private sealed class RecordingLoggerFactory : ILoggerFactory, ILogger
     {
         public ConcurrentQueue<(LogLevel Level, string Message)> Entries { get; } = new();
