@@ -77,8 +77,9 @@ public class PrecisionTests
         for (int o = 0; o < expected.Length; o++)
         {
             float largest = expected[o].Max(MathF.Abs);
-            // 8 bits of the rows in one, floats in the other.
-            Assert.All(expected[o].Zip(actual[o]), p => Assert.Equal(p.First, p.Second, 0.03f * largest));
+            // The table is in 8 bits and the other matrix in 4, which is coarser.
+            float within = o is 1 or 2 ? 0.02f : 0.03f;
+            Assert.All(expected[o].Zip(actual[o]), p => Assert.Equal(p.First, p.Second, within * largest));
         }
     }
 }
