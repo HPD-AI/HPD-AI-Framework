@@ -25,6 +25,9 @@ internal sealed class PanelPlan : IKernelPlan
     // Below this many multiplications, telling another core costs more than it saves.
     private const long LeastWork = 250_000;
 
+    // Few rows mostly wait for the numbers of the weight to come from memory, which several cores fetch faster than one.
+    private const long LeastWorkOfFewRows = 50_000;
+
     // Two cores must not write to one line of memory all the time.
     private const int LeastColumns = 64;
 
@@ -78,9 +81,9 @@ internal sealed class PanelPlan : IKernelPlan
         _panels = Panels.CountFor(_columns);
         _rowGroups = (_rows + Panels.Rows - 1) / Panels.Rows;
         long work = (long)_matrices * _rows * _inner * _columns;
-        int parts = (int)Math.Clamp(work / LeastWork, 1, mostTiles);
+        int parts = (int)Math.Clamp(work / (_isSmall ? LeastWorkOfFewRows : LeastWork), 1, mostTiles);
         // Few rows are done in order, and shared by their columns.
-        _parts = Math.Min(parts, _isSmall ? Math.Max(1, Math.Min(_columns / LeastColumns, _panels)) : Items);
+        _parts = Math.Min(parts, _isSmall ? Math.Max(1, Math.Min(_columns / LeastColumns, (_panels + Panels.Abreast - 1) / Panels.Abreast)) : Items);
 
         // In long, because it may be too much. The memory plan then says so.
         var (shared, own) = _op switch
@@ -183,7 +186,10 @@ internal sealed class PanelPlan : IKernelPlan
     {
         var laid = MemoryMarshal.Cast<byte, float>(call.Prepared.Span);
         int size = _inner * Panels.Width;
-        int first = (int)((long)_panels * part / _parts), end = (int)((long)_panels * (part + 1) / _parts);
+        // Parts begin where a group of panels that are taken together does, so that none is taken alone for that.
+        int groups = (_panels + Panels.Abreast - 1) / Panels.Abreast;
+        int first = (int)((long)groups * part / _parts) * Panels.Abreast;
+        int end = Math.Min(_panels, (int)((long)groups * (part + 1) / _parts) * Panels.Abreast);
         for (int matrix = 0; matrix < _matrices; matrix++)
         for (int row = 0; row < _rows; row++)
         {

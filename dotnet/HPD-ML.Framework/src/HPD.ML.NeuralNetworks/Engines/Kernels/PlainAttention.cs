@@ -13,13 +13,20 @@ internal static class PlainAttention
     {
         int[] sizes = t.Inputs[1].Sizes;
         int places = sizes[^2], width = sizes[^1], block = places * width;
-        // Only those that a query looks at.
-        int met = Seen(t, before, t.Sizes[^2] - 1, places);
-        for (int start = 0; start < keys.Length; start += block)
-        for (int j = 0; j < met; j++)
+        // Only those that a query looks at, and close together: with room for all that could be, the numbers written one
+        // after another would fall on the same few lines of the cache, and push each other out.
+        int met = Met(t, before, places);
+        for (int b = 0; b < keys.Length / block; b++)
         for (int d = 0; d < width; d++)
-            scratch[start + d * places + j] = keys[start + j * width + d];
+        {
+            var line = scratch.Slice((b * width + d) * met, met);
+            for (int j = 0; j < met; j++)
+                line[j] = keys[b * block + j * width + d];
+        }
     }
+
+    // How many keys the last query looks at, and so all of them together.
+    private static int Met(Tensor t, ReadOnlySpan<float> before, int places) => Seen(t, before, t.Sizes[^2] - 1, places);
 
     // How many keys the query at this position looks at.
     private static int Seen(Tensor t, ReadOnlySpan<float> before, int position, int places)
@@ -33,6 +40,7 @@ internal static class PlainAttention
         int count = t.Sizes[^2], size = t.Sizes[^1], places = keys[^2], width = keys[^1], rows = t.Length / size;
         float scale = 1 / MathF.Sqrt(width);
         var turned = scratch[..t.Inputs[1].Length];
+        int met = Met(t, before, places);
         var mine = scratch.Slice(turned.Length + part * places * 2, places);
 
         for (int row = (int)((long)rows * part / parts); row < (int)((long)rows * (part + 1) / parts); row++)
@@ -42,7 +50,7 @@ internal static class PlainAttention
             scores.Clear();
             for (int d = 0; d < width; d++)
                 TensorPrimitives.FusedMultiplyAdd(
-                    turned.Slice((batch * width + d) * places, seen), queries[row * width + d], scores, scores);
+                    turned.Slice((batch * width + d) * met, seen), queries[row * width + d], scores, scores);
 
             float largest = float.NegativeInfinity, total = 0;
             for (int j = 0; j < seen; j++)
