@@ -14,6 +14,9 @@ internal static class ContractBuilder
         var outputs = new List<string>();
         var made = new HashSet<string>();
         var schema = trainedOn;
+        var walked = new List<(string[] Reads, string[] Makes)>();
+        var others = new Dictionary<string, ModelOperation>();
+        bool stateful = false;
 
         foreach (var step in Steps(transform))
         {
@@ -28,6 +31,12 @@ internal static class ContractBuilder
                     .Where(c => !c.IsHidden && !ReferenceEquals(schema.FindByName(c.Name), c))
                     .Select(c => c.Name)
             ];
+
+            stateful |= step.Properties.IsStateful;
+            if (step is IProvidesOperations provider)
+                foreach (var operation in provider.Operations(schema))
+                    others[operation.Name] = operation with { Inputs = Traced(operation.Inputs, walked, trainedOn, trainingOnly) };
+            walked.Add(([.. consumer.RequiredColumns.Select(c => c.Name)], produced));
 
             foreach (var need in consumer.RequiredColumns)
             {
@@ -59,10 +68,29 @@ internal static class ContractBuilder
             new ModelOperation(
                 ModelContract.Predict,
                 new Schema(inputs),
-                new Schema([.. outputs.Select(name => schema.FindByName(name)!)]))
+                new Schema([.. outputs.Select(name => schema.FindByName(name)!)]),
+                [], stateful),
+            .. others.Values
         ]);
     }
 
-    private static IEnumerable<ITransform> Steps(ITransform transform)
+    /// <summary>What must be given, so that the steps before can make the columns that an operation reads.</summary>
+    private static Schema Traced(
+        ISchema needed, List<(string[] Reads, string[] Makes)> before, ISchema trainedOn, IReadOnlySet<string>? trainingOnly)
+    {
+        var names = needed.Columns.Select(c => c.Name).ToList();
+        for (int i = before.Count - 1; i >= 0; i--)
+        {
+            var (reads, makes) = before[i];
+            if (!makes.Any(names.Contains))
+                continue;
+            names.RemoveAll(makes.Contains);
+            names.AddRange(reads.Where(r => trainingOnly?.Contains(r) != true && !names.Contains(r)));
+        }
+
+        return new([.. names.Select(name => trainedOn.FindByName(name) ?? needed.FindByName(name)!)]);
+    }
+
+    internal static IEnumerable<ITransform> Steps(ITransform transform)
         => transform is ComposedTransform composed ? composed.Transforms.SelectMany(Steps) : [transform];
 }

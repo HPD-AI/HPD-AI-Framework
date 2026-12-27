@@ -32,6 +32,17 @@ internal sealed class ManifestOperation
     public string? Name { get; init; }
     public List<ManifestColumn>? Inputs { get; init; }
     public List<ManifestColumn>? Outputs { get; init; }
+    public List<ManifestSetting>? Settings { get; init; }
+    public bool Stateful { get; init; }
+}
+
+internal sealed class ManifestSetting
+{
+    public string? Name { get; init; }
+    public string? Type { get; init; }
+    public string? Default { get; init; }
+    public int? Min { get; init; }
+    public int? Max { get; init; }
 }
 
 internal sealed class ManifestColumn

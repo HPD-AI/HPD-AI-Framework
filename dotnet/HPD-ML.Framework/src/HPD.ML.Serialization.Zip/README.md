@@ -60,6 +60,19 @@ foreach (var operation in IModel.Load("model.zip").Contract!.Operations)
 }
 ```
 
+A model may answer more than `predict`. It is asked by name, and the inputs and settings are checked first:
+
+```csharp
+var items = model.Invoke("recommend", users, new() { ["count"] = 20 });   // also "similar"
+var next  = forecaster.Invoke("forecast", history, new() { ["horizon"] = 30 });
+```
+
+| Operation | Takes | Gives, one row for | Settings |
+|---|---|---|---|
+| `recommend` | the user column | each user: `Items`, `Scores`, `Known` | `count` (10), `includeSeen` (false) |
+| `similar` | the item column | each item: `Items`, `Scores`, `Known` | `count` (10) |
+| `forecast` | the history, in order | the whole history: `Forecast`, `LowerBound`, `UpperBound` | `horizon` (as fitted) |
+
 - The inputs are the columns that the steps read and do not make themselves. The label is not one of them.
 - A step of your own says what it reads by implementing `IRequiresColumns`. A model with a step that does not has no
   contract (`Contract` is null) and cannot be saved.

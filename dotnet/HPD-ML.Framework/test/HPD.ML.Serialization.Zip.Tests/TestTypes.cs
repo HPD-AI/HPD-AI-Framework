@@ -48,5 +48,5 @@ internal sealed class TestTransformCodec : IModelCodec<TestTransform>
 internal static class ByHand
 {
     public static ModelContract Contract { get; }
-        = new([new ModelOperation(ModelContract.Predict, new Schema([]), new Schema([]))]);
+        = new([new ModelOperation(ModelContract.Predict, new Schema([]), new Schema([]), [])]);
 }

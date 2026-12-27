@@ -7,8 +7,10 @@ using HPD.ML.Core;
 /// IScanTransform for SSA-based multi-step forecasting.
 /// Each observation: consume → update state → forecast h steps ahead.
 /// </summary>
-public sealed class SsaForecaster : IScanTransform<SsaForecastState>, IRequiresColumns
+public sealed class SsaForecaster : IScanTransform<SsaForecastState>, IRequiresColumns, IProvidesOperations
 {
+    private const int LongestHorizon = 10_000;
+
     private readonly SsaModelParameters _params;
     private readonly string _inputColumn;
     private readonly int _horizon;
@@ -110,6 +112,45 @@ public sealed class SsaForecaster : IScanTransform<SsaForecastState>, IRequiresC
         }
 
         return (state, MakeOutput(input, forecast, lower, upper));
+    }
+
+    public IReadOnlyList<string> OperationNames => ["forecast"];
+
+    public IReadOnlyList<ModelOperation> Operations(ISchema trainedOn)
+        =>
+        [
+            new("forecast",
+                new Schema([trainedOn.FindByName(_inputColumn)!]),
+                new Schema([
+                    new Column("Forecast", FieldType.Scalar<float[]>()),
+                    new Column("LowerBound", FieldType.Scalar<float[]>()),
+                    new Column("UpperBound", FieldType.Scalar<float[]>())
+                ]),
+                [new("horizon", SettingType.WholeNumber, _horizon, Min: 1, Max: LongestHorizon)])
+        ];
+
+    /// <summary>One row: what comes after the history that the rows are.</summary>
+    public IDataHandle Invoke(string operation, IDataHandle rows, IReadOnlyDictionary<string, object> settings)
+    {
+        var forecaster = new SsaForecaster(_params, _inputColumn, (int)settings["horizon"], _confidenceLevel);
+        var state = forecaster.InitializeState();
+        IRow? last = null;
+        int count = 0;
+        using (var cursor = rows.GetCursor([_inputColumn]))
+            while (cursor.MoveNext())
+            {
+                (state, last) = forecaster.ProcessRow(state, cursor.Current);
+                count++;
+            }
+
+        if (count < _params.WindowSize)
+            throw new ArgumentException(
+                $"A forecast needs at least {_params.WindowSize} rows of history, but there are {count}.");
+
+        return InMemoryDataHandle.FromColumns(
+            ("Forecast", new[] { last!.GetValue<float[]>("Forecast") }),
+            ("LowerBound", new[] { last.GetValue<float[]>("LowerBound") }),
+            ("UpperBound", new[] { last.GetValue<float[]>("UpperBound") }));
     }
 
     public IStateSerializer<SsaForecastState>? StateSerializer => null;

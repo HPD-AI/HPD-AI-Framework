@@ -1,16 +1,21 @@
 namespace HPD.ML.Serialization.Zip;
 
+using System.Globalization;
 using HPD.ML.Abstractions;
 using HPD.ML.Core;
 
 /// <summary>A model's contract as the manifest holds it.</summary>
 internal static class ManifestContract
 {
-    private static readonly Type[] Types =
+    // Each with its array type, so that no type is made while the program runs.
+    private static readonly (Type Value, Type Array)[] Types =
     [
-        typeof(float), typeof(double), typeof(decimal), typeof(bool), typeof(string),
-        typeof(sbyte), typeof(byte), typeof(short), typeof(ushort), typeof(int), typeof(uint), typeof(long), typeof(ulong),
-        typeof(DateTime), typeof(DateTimeOffset)
+        (typeof(float), typeof(float[])), (typeof(double), typeof(double[])), (typeof(decimal), typeof(decimal[])),
+        (typeof(bool), typeof(bool[])), (typeof(string), typeof(string[])), (typeof(sbyte), typeof(sbyte[])),
+        (typeof(byte), typeof(byte[])), (typeof(short), typeof(short[])), (typeof(ushort), typeof(ushort[])),
+        (typeof(int), typeof(int[])), (typeof(uint), typeof(uint[])), (typeof(long), typeof(long[])),
+        (typeof(ulong), typeof(ulong[])), (typeof(DateTime), typeof(DateTime[])),
+        (typeof(DateTimeOffset), typeof(DateTimeOffset[]))
     ];
 
     public static List<ManifestOperation> Write(ModelContract? contract)
@@ -22,7 +27,9 @@ internal static class ManifestContract
             {
                 Name = o.Name,
                 Inputs = [.. o.Inputs.Columns.Select(Column)],
-                Outputs = [.. o.Outputs.Columns.Select(Column)]
+                Outputs = [.. o.Outputs.Columns.Select(Column)],
+                Settings = [.. o.Settings.Select(Setting)],
+                Stateful = o.Stateful
             })];
 
     public static ModelContract Read(List<ManifestOperation>? operations)
@@ -30,14 +37,36 @@ internal static class ManifestContract
         if (operations is not { Count: > 0 })
             throw Damaged("it does not say what the model takes");
         return new([.. operations.Select(o => new ModelOperation(
-            o.Name ?? throw Damaged("an operation has no name"), Schema(o.Inputs), Schema(o.Outputs)))]);
+            o.Name ?? throw Damaged("an operation has no name"), Schema(o.Inputs), Schema(o.Outputs),
+            [.. (o.Settings ?? []).Select(Setting)], o.Stateful))]);
+    }
+
+    private static ManifestSetting Setting(OperationSetting setting) => new()
+    {
+        Name = setting.Name,
+        Type = setting.Type == SettingType.YesNo ? "yesNo" : "wholeNumber",
+        Default = Convert.ToString(setting.Default, CultureInfo.InvariantCulture),
+        Min = setting.Min,
+        Max = setting.Max
+    };
+
+    private static OperationSetting Setting(ManifestSetting setting)
+    {
+        string name = setting.Name ?? throw Damaged("a setting has no name");
+        return setting.Type switch
+        {
+            "yesNo" when bool.TryParse(setting.Default, out bool yes) => new(name, SettingType.YesNo, yes),
+            "wholeNumber" when int.TryParse(setting.Default, CultureInfo.InvariantCulture, out int number)
+                => new(name, SettingType.WholeNumber, number, setting.Min, setting.Max),
+            _ => throw Damaged($"the setting '{name}' cannot be read")
+        };
     }
 
     private static ManifestColumn Column(IColumn column)
     {
         var clr = column.Type.ClrType;
         var value = clr.IsArray ? clr.GetElementType()! : clr;
-        if (System.Array.IndexOf(Types, value) < 0)
+        if (Types.All(t => t.Value != value))
             throw new InvalidOperationException(
                 $"Column '{column.Name}' holds {clr.Name}, which cannot be written in a model file.");
         return new()
@@ -53,11 +82,12 @@ internal static class ManifestContract
     private static Schema Schema(List<ManifestColumn>? columns)
         => new([.. (columns ?? throw Damaged("an operation has no columns")).Select(c =>
         {
-            var value = Types.FirstOrDefault(t => t.Name == c.Type)
-                ?? throw Damaged($"'{c.Type}' is not a type of column");
+            var (value, array) = Types.FirstOrDefault(t => t.Value.Name == c.Type);
+            if (value is null)
+                throw Damaged($"'{c.Type}' is not a type of column");
             return (IColumn)new Core.Column(
                 c.Name ?? throw Damaged("a column has no name"),
-                new FieldType(c.Array ? value.MakeArrayType() : value, c.Vector, c.Dimensions?.ToArray()));
+                new FieldType(c.Array ? array : value, c.Vector, c.Dimensions?.ToArray()));
         })]);
 
     private static InvalidOperationException Damaged(string problem)
