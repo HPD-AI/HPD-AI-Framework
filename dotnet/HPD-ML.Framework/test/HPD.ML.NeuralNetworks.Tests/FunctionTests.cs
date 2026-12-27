@@ -114,6 +114,47 @@ public class FunctionTests
     }
 
     [Fact]
+    public void Attention_MixesTheValuesByHowWellTheKeysFit()
+    {
+        // Two positions of width 2. The first query fits both keys alike; the second fits the second key far better.
+        float[] q = [0, 0, 0, 20], k = [1, 0, 0, 1], v = [1, 2, 3, 4];
+        Tensor Q = new(Op.Input, [2, 2]), K = new(Op.Input, [2, 2]), V = new(Op.Input, [2, 2]);
+        float[] Of(bool causal) => Engine.Current.Prepared(new([Q, K, V], [Attend(Q, K, V, causal)])).Run([q, k, v])[0];
+
+        Assert.All(Of(false).Zip([2f, 3, 3, 4]), p => Assert.Equal(p.Second, p.First, 1e-4f));
+        // The first position may not look ahead.
+        Assert.All(Of(true).Zip([1f, 2, 3, 4]), p => Assert.Equal(p.Second, p.First, 1e-4f));
+    }
+
+    [Fact]
+    public void MultiHeadAttention_LearnsAndDoesNotLookAhead()
+    {
+        var layer = new MultiHeadAttention(heads: 2, causal: true);
+        var step = new Step(v => [layer.Forward(v[0])], training: false, seed: 0);
+        float[] numbers = [.. Enumerable.Range(0, 3 * 4).Select(i => MathF.Sin(i))];
+        var before = step.Run(new Values(numbers, 1, 3, 4))[0].Data;
+
+        numbers[^1] += 5; // only the last position
+        var after = step.Run(new Values(numbers, 1, 3, 4))[0].Data;
+        Assert.Equal(before[..8], after[..8]);
+        Assert.NotEqual(before[8..], after[8..]);
+        var three = new MultiHeadAttention(3);
+        Assert.Throws<ArgumentException>(() => new Step(v => [three.Forward(v[0])], false, 0).Run(new Values(numbers, 1, 3, 4)));
+    }
+
+    [Fact]
+    public void Fourier_FindsTheFrequency_AndResizeMixesPixels()
+    {
+        float[] wave = [.. Enumerable.Range(0, 8).Select(n => MathF.Cos(2 * MathF.PI * 2 * n / 8))];
+        Assert.All(Run(t => Fourier(t).Real, wave).Zip([0f, 0, 4, 0, 0]), p => Assert.Equal(p.Second, p.First, 1e-4f));
+        Assert.All(Run(t => Fourier(t).Imaginary, wave), n => Assert.Equal(0, n, 1e-4f));
+
+        Assert.Equal([1, 1.5f, 2.5f, 3], Run(t => Resize(t, 1, 4), [1, 3], 1, 1, 1, 2));
+        Assert.Equal([1, 1, 3, 3], Run(t => Resize(t, 1, 4, smooth: false), [1, 3], 1, 1, 1, 2));
+        Assert.Equal([2, 4], Run(t => Resize(t, 1, 2), [1, 3, 3, 5], 1, 1, 1, 4));
+    }
+
+    [Fact]
     public void Gradients_GoThrough()
     {
         float[] x = [-1.5f, 0.3f, 0.7f, 2, -0.2f, 1.1f];

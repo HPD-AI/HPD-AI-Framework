@@ -153,11 +153,92 @@ public sealed partial class Tensor
     {
         axis = Axis(x, axis);
         int size = x.Sizes[axis];
+        return Pick(x, axis, [.. Enumerable.Range(0, size).Select(i => size - 1 - i)]);
+    }
+
+    // These places of one axis, in this order. A place may be named more than once.
+    private static Tensor Pick(Tensor x, int axis, int[] places)
+    {
         int[] front = [axis, .. Enumerable.Range(0, x.Sizes.Length).Where(d => d != axis)];
         int[] home = [.. Enumerable.Range(0, front.Length).OrderBy(d => front[d])];
         var turned = Permute(x, front);
-        var back = Take(Reshape(turned, size, -1), Constant([.. Enumerable.Range(0, size).Select(i => (float)(size - 1 - i))], size));
-        return Permute(Reshape(back, turned.Sizes), home);
+        var picked = Take(Reshape(turned, x.Sizes[axis], -1), Constant([.. places.Select(i => (float)i)], places.Length));
+        return Permute(Reshape(picked, Set(turned.Sizes, 0, places.Length)), home);
+    }
+
+    /// <summary>
+    /// For every query, the values added up, each as far as its key fits the query: Softmax(query x key / Sqrt(width)) x value.
+    /// The last two axes are positions and width; axes before them are repeated where needed.
+    /// </summary>
+    /// <param name="causal">Whether a position may only look at itself and those before it, as in writing text.</param>
+    public static Tensor Attend(Tensor query, Tensor key, Tensor value, bool causal = false)
+    {
+        if (query.Sizes.Length < 2 || key.Sizes.Length < 2 || value.Sizes.Length < 2 || query.Sizes[^1] != key.Sizes[^1]
+            || key.Sizes[^2] != value.Sizes[^2])
+            throw new ArgumentException(
+                $"Attention takes positions and width in the last two axes. Query {query} and key {key} need the same width, " +
+                $"and key {key} and value {value} the same positions.");
+
+        var scores = MatMul(query, Transpose(key)) * (1 / MathF.Sqrt(query.Sizes[^1]));
+        if (causal)
+        {
+            int queries = query.Sizes[^2], keys = key.Sizes[^2];
+            var allowed = Constant(
+                [.. Enumerable.Range(0, queries * keys).Select(i => i % keys <= i / keys ? 1f : 0f)], queries, keys);
+            // Far below any score, so that its share is 0.
+            scores = Where(allowed, scores, -1e30f);
+        }
+        return MatMul(Softmax(scores), value);
+    }
+
+    /// <summary>
+    /// How much of each frequency is in the last axis, as its real and imaginary parts: the discrete Fourier transform of
+    /// real numbers, with half the length, rounded down, plus 1 frequencies.
+    /// </summary>
+    public static (Tensor Real, Tensor Imaginary) Fourier(Tensor x)
+    {
+        int length = x.Sizes[^1], frequencies = length / 2 + 1;
+        var rows = Reshape(x, x.Length / length, length);
+        int[] sizes = Set(x.Sizes, x.Sizes.Length - 1, frequencies);
+
+        Tensor Part(Func<double, double> wave)
+        {
+            var waves = new float[length * frequencies];
+            for (int n = 0; n < length; n++)
+            for (int k = 0; k < frequencies; k++)
+                // The remainder keeps the angle small, and so exact.
+                waves[n * frequencies + k] = (float)wave(2 * Math.PI * ((long)n * k % length) / length);
+            return Reshape(MatMul(rows, Constant(waves, length, frequencies)), sizes);
+        }
+
+        return (Part(Math.Cos), Part(angle => -Math.Sin(angle)));
+    }
+
+    /// <summary>Makes images, rows, channels, height and width, another height and width.</summary>
+    /// <param name="smooth">Whether to mix the pixels around each place (bilinear), or to take the nearest one.</param>
+    public static Tensor Resize(Tensor x, int height, int width, bool smooth = true)
+    {
+        if (x.Sizes.Length != 4)
+            throw new ArgumentException($"An image is rows, channels, height and width, not {x}.");
+        if (height < 1 || width < 1)
+            throw new ArgumentException($"A size of {height} by {width} holds no image.");
+        return Along(Along(x, 2, height), 3, width);
+
+        Tensor Along(Tensor image, int axis, int to)
+        {
+            int from = image.Sizes[axis];
+            if (from == to)
+                return image;
+            // The middle of each new pixel, in the old ones.
+            double[] at = [.. Enumerable.Range(0, to).Select(i => Math.Clamp((i + 0.5) * from / to - 0.5, 0, from - 1))];
+            if (!smooth)
+                return Pick(image, axis, [.. Enumerable.Range(0, to).Select(i => (int)((long)i * from / to))]);
+            var low = Pick(image, axis, [.. at.Select(p => (int)p)]);
+            var high = Pick(image, axis, [.. at.Select(p => Math.Min((int)p + 1, from - 1))]);
+            var share = Constant(
+                [.. at.Select(p => (float)(p - (int)p))], [.. Enumerable.Range(0, 4).Select(d => d == axis ? to : 1)]);
+            return low + (high - low) * share;
+        }
     }
 
     // Choosing by size. Equal numbers keep their order, and NaN comes after all numbers, going up or down.

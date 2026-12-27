@@ -428,12 +428,13 @@ Besides `+ - * /`, `>` and `<`, these are functions of `Tensor`, the same on eve
 | --- | --- |
 | Numbers | `Exp` `Log` `Sqrt` `ReciprocalSqrt` `Square` `Pow` `Abs` `Sign` `Sin` `Cos` `Tanh` `Sigmoid` `Floor` `Ceiling` `RoundToWhole` `Clamp` |
 | Comparing and choosing | `Equal` `NotEqual` `GreaterOrEqual` `LessOrEqual` `And` `Or` `Not` `Minimum` `Maximum` `Where` |
-| Networks | `Relu` `Gelu` `Silu` `Softplus` `Softmax` `LogSoftmax` `OneHot` `Conv` `MaxPool` `AveragePool` `MatMul` `Take` |
+| Networks | `Relu` `Gelu` `Silu` `Softplus` `Softmax` `LogSoftmax` `OneHot` `Conv` `MaxPool` `AveragePool` `MatMul` `Take` `Attend` (attention) |
+| Sound and images | `Fourier` `Resize` |
 | Over axes | `Sum` `Mean` `Max` `Min` `Variance` `Norm` `LogSumExp` |
 | Choosing by size | `ArgMax` `ArgMin` `TopK` `Sort` `ArgSort` |
 | Shapes | `Reshape` `Flatten` `Permute` `Transpose` `Slice` `Split` `Concat` `Stack` `Repeat` `Tile` `Reverse` `Roll` `Pad` |
 
-Layers: `Dense` `TernaryDense` `Conv2D` `Embedding` `LayerNorm` `RmsNorm` `GroupNorm` `BatchNorm` `Dropout` `RandomFlip`.
+Layers: `Dense` `TernaryDense` `Conv2D` `Embedding` `MultiHeadAttention` `LayerNorm` `RmsNorm` `GroupNorm` `BatchNorm` `Dropout` `RandomFlip`.
 
 ## Saving
 
