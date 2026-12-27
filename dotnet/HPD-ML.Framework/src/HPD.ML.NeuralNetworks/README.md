@@ -464,6 +464,18 @@ public partial class Writer : Module
 Run a predicting `Step` with the start of the text, then with each new word alone. It gives what it would give for the whole text.
 `ClearCaches` starts a new text. Training takes whole texts and remembers nothing.
 
+## A published network
+
+GPT-2 can be run with the weights OpenAI and others published. Put its `config.json` and `model.safetensors` in a folder:
+
+```csharp
+var network = Gpt2.FromFolder("gpt2");
+var step = new Step(x => [network.Forward(x[0])], training: false);
+var scores = step.Run(new Values([15496, 995], 1, 2))[0];      // a score for every word to come next
+```
+
+For a network of your own, `Load` takes each weight from a `SafeTensorsFile`: you say in which tensor each one is.
+
 ## Saving
 
 ```csharp

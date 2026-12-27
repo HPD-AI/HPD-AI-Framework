@@ -13,9 +13,12 @@ namespace HPD.ML.NeuralNetworks;
 /// <param name="heads">How many ways it looks at once. The width must be a multiple of it.</param>
 /// <param name="causal">Whether a position may only look at itself and those before it, as in writing text.</param>
 /// <param name="remember">How many positions it can remember while predicting, or 0 to remember none.</param>
-public sealed partial class MultiHeadAttention(int heads, bool causal = false, int remember = 0) : Module
+/// <param name="bias">Whether each of its four products also adds learned numbers, as GPT-2's do.</param>
+public sealed partial class MultiHeadAttention(int heads, bool causal = false, int remember = 0, bool bias = false) : Module
 {
     private readonly Weight queries = new(), keys = new(), values = new(), output = new();
+    private readonly Weight? queryBias = bias ? new(Start.Zeros) : null, keyBias = bias ? new(Start.Zeros) : null,
+        valueBias = bias ? new(Start.Zeros) : null, outputBias = bias ? new(Start.Zeros) : null;
     private readonly Cache seenKeys = new(), seenValues = new(), read = new();
 
     public override Tensor Forward(Tensor x)
@@ -28,13 +31,18 @@ public sealed partial class MultiHeadAttention(int heads, bool causal = false, i
                 "Only a causal MultiHeadAttention can remember: an earlier position would have to look at what comes later.");
 
         int rows = x.Shape[0], length = x.Shape[1], width = x.Shape[2];
-        Tensor Heads(Weight weight)
-            => Tensor.Permute(Tensor.Reshape(Tensor.MatMul(x, weight.Of(width, width)), rows, length, heads, width / heads), 0, 2, 1, 3);
+        Tensor Product(Tensor y, Weight weight, Weight? added)
+        {
+            var product = Tensor.MatMul(y, weight.Of(width, width));
+            return added is null ? product : product + added.Of(width);
+        }
+        Tensor Heads(Weight weight, Weight? added)
+            => Tensor.Permute(Tensor.Reshape(Product(x, weight, added), rows, length, heads, width / heads), 0, 2, 1, 3);
 
         var seen = remember > 0 && !Recording.Current!.Training
-            ? Remembering(Heads(queries), Heads(keys), Heads(values))
-            : Tensor.Attend(Heads(queries), Heads(keys), Heads(values), causal);
-        return Tensor.MatMul(Tensor.Reshape(Tensor.Permute(seen, 0, 2, 1, 3), rows, length, width), output.Of(width, width));
+            ? Remembering(Heads(queries, queryBias), Heads(keys, keyBias), Heads(values, valueBias))
+            : Tensor.Attend(Heads(queries, queryBias), Heads(keys, keyBias), Heads(values, valueBias), causal);
+        return Product(Tensor.Reshape(Tensor.Permute(seen, 0, 2, 1, 3), rows, length, width), output, outputBias);
     }
 
     // Attention over all that is remembered, and the new positions written into it.
