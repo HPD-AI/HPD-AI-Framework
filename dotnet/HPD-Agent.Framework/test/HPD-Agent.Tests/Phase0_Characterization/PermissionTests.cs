@@ -77,8 +77,7 @@ public class PermissionTests : AgentTestBase
         // Set up mock permission handler to deny permission
         var eventStream = RunWithJournal(agent, messages, TestCancellationToken);
 
-        using var permissionHandler = new MockPermissionHandler(agent, eventStream)
-            .AutoDenyAll("User denied permission");
+        using var permissionHandler = new MockPermissionHandler(agent, eventStream, answers => answers.AutoDenyAll("User denied permission"));
 
         // Act - Wait for handler to complete (it consumes the event stream)
         await permissionHandler.WaitForCompletionAsync(TimeSpan.FromSeconds(10));
@@ -135,8 +134,7 @@ public class PermissionTests : AgentTestBase
         // Set up mock permission handler to approve permission
         var eventStream = RunWithJournal(agent, messages, TestCancellationToken);
 
-        using var permissionHandler = new MockPermissionHandler(agent, eventStream)
-            .AutoApproveAll();
+        using var permissionHandler = new MockPermissionHandler(agent, eventStream, answers => answers.AutoApproveAll());
 
         // Act - Wait for handler to complete (it consumes the event stream)
         await permissionHandler.WaitForCompletionAsync(TimeSpan.FromSeconds(10));
@@ -200,9 +198,11 @@ public class PermissionTests : AgentTestBase
         // Set up mock permission handler - approve first, deny second
         var eventStream = RunWithJournal(agent, messages, TestCancellationToken);
 
-        using var permissionHandler = new MockPermissionHandler(agent, eventStream);
-        permissionHandler.EnqueueResponse(approved: true); // Approve Tool1
-        permissionHandler.EnqueueResponse(approved: false, denialReason: "User denied Tool2"); // Deny Tool2
+        using var permissionHandler = new MockPermissionHandler(agent, eventStream, answers =>
+        {
+            answers.EnqueueResponse(approved: true); // Approve Tool1
+            answers.EnqueueResponse(approved: false, denialReason: "User denied Tool2"); // Deny Tool2
+        });
 
         // Act - Wait for handler to complete (it consumes the event stream)
         await permissionHandler.WaitForCompletionAsync(TimeSpan.FromSeconds(10));
@@ -271,8 +271,7 @@ public class PermissionTests : AgentTestBase
         // Set up mock permission handler - approve all
         var eventStream = RunWithJournal(agent, messages, TestCancellationToken);
 
-        using var permissionHandler = new MockPermissionHandler(agent, eventStream)
-            .AutoApproveAll();
+        using var permissionHandler = new MockPermissionHandler(agent, eventStream, answers => answers.AutoApproveAll());
 
         // Act - Wait for handler to complete (it consumes the event stream)
         await permissionHandler.WaitForCompletionAsync(TimeSpan.FromSeconds(10));
@@ -346,10 +345,12 @@ public class PermissionTests : AgentTestBase
         // Set up mock permission handler - approve some, deny others
         var eventStream = RunWithJournal(agent, messages, TestCancellationToken);
 
-        using var permissionHandler = new MockPermissionHandler(agent, eventStream);
-        permissionHandler.EnqueueResponse(approved: true);  // Approve Tool1
-        permissionHandler.EnqueueResponse(approved: false, denialReason: "User denied Tool2"); // Deny Tool2
-        permissionHandler.EnqueueResponse(approved: true);  // Approve Tool3
+        using var permissionHandler = new MockPermissionHandler(agent, eventStream, answers =>
+        {
+            answers.EnqueueResponse(approved: true);  // Approve Tool1
+            answers.EnqueueResponse(approved: false, denialReason: "User denied Tool2"); // Deny Tool2
+            answers.EnqueueResponse(approved: true);  // Approve Tool3
+        });
 
         // Act - Wait for handler to complete (it consumes the event stream)
         await permissionHandler.WaitForCompletionAsync(TimeSpan.FromSeconds(10));
