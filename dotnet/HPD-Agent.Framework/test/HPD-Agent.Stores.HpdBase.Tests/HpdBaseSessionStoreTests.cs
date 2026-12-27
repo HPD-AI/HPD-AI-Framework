@@ -8,6 +8,7 @@ using HPD.Base;
 using HPD.Base.Sqlite;
 using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.DependencyInjection;
+using System.Reflection;
 using System.Text.Json;
 
 namespace HPD.Agent.Stores.HpdBase.Tests;
@@ -131,6 +132,160 @@ public sealed class HpdBaseSessionStoreTests
         finally
         {
             ClearDatabase(database);
+        }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task SessionStore_AReceiptThatCouldNotBeWritten_IsNotADuplicate(bool replacesAnExpiredOne)
+    {
+        await WithFaultsAsync(async (store, faults) =>
+        {
+            if (replacesAnExpiredOne)
+                await store.RecordInputReceiptAsync("s", new InputReceipt("k", ReceivedAt.AddDays(-1)), ReceiptRetention);
+
+            faults.Writes = static async write =>
+            {
+                await Task.Yield();
+                return Failed(BaseMutationErrorCodes.TransactionConflict, ErrorCategory.Conflict, OperationStatus.Conflict);
+            };
+            Func<Task> record = async () => await store.RecordInputReceiptAsync("s", new InputReceipt("k", ReceivedAt), ReceiptRetention);
+            (await record.Should().ThrowAsync<BaseOperationException>()).Which.Error.Code.Should().Be(BaseMutationErrorCodes.TransactionConflict);
+
+            faults.Writes = null;
+            (await store.RecordInputReceiptAsync("s", new InputReceipt("k", ReceivedAt.AddMinutes(1)), ReceiptRetention)).Recorded.Should().BeTrue();
+        });
+    }
+
+    [Theory]
+    [InlineData(false, true)]
+    [InlineData(false, false)]
+    [InlineData(true, true)]
+    [InlineData(true, false)]
+    public async Task SessionStore_AReceiptWithAnUnknownOutcome_IsRecorded(bool replacesAnExpiredOne, bool committed)
+    {
+        await WithFaultsAsync(async (store, faults) =>
+        {
+            if (replacesAnExpiredOne)
+                await store.RecordInputReceiptAsync("s", new InputReceipt("k", ReceivedAt.AddDays(-1)), ReceiptRetention);
+
+            faults.ReplacesOnly = replacesAnExpiredOne;
+            faults.Writes = async write =>
+            {
+                faults.Writes = null;
+                if (committed)
+                    (await write()).IsSuccess().Should().BeTrue();
+                return Failed(BaseMutationErrorCodes.BatchIndeterminate, ErrorCategory.Store, OperationStatus.StoreError);
+            };
+            (await store.RecordInputReceiptAsync("s", new InputReceipt("k", ReceivedAt, "first"), ReceiptRetention)).Recorded.Should().BeTrue();
+
+            var repeat = await store.RecordInputReceiptAsync("s", new InputReceipt("k", ReceivedAt.AddTicks(1), "second"), ReceiptRetention);
+            repeat.Recorded.Should().BeFalse();
+            repeat.Receipt.Result.Should().Be("first");
+        });
+    }
+
+    [Fact]
+    public async Task SessionStore_AReceiptWhoseOutcomeStaysUnknown_SaysThatARetryMayBeADuplicate()
+    {
+        await WithFaultsAsync(async (store, faults) =>
+        {
+            faults.Writes = _ => ValueTask.FromResult(Failed(BaseMutationErrorCodes.BatchIndeterminate, ErrorCategory.Store, OperationStatus.StoreError));
+            Func<Task> record = async () => await store.RecordInputReceiptAsync("s", new InputReceipt("k", ReceivedAt), ReceiptRetention);
+            var error = (await record.Should().ThrowAsync<InvalidOperationException>().WithMessage("*'k'*duplicate*")).Which;
+            error.InnerException.Should().BeOfType<BaseOperationException>();
+        });
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task SessionStore_AReceiptAnotherWriterRecordedFirst_IsADuplicate(bool outcomeUnknown)
+    {
+        await WithFaultsAsync(async (store, faults) =>
+        {
+            faults.Writes = async write =>
+            {
+                faults.Writes = null;
+                (await store.RecordInputReceiptAsync("s", new InputReceipt("k", ReceivedAt.AddTicks(-1), "winner"), ReceiptRetention)).Recorded.Should().BeTrue();
+                return outcomeUnknown
+                    ? Failed(BaseMutationErrorCodes.BatchIndeterminate, ErrorCategory.Store, OperationStatus.StoreError)
+                    : await write();
+            };
+            var recording = await store.RecordInputReceiptAsync("s", new InputReceipt("k", ReceivedAt, "loser"), ReceiptRetention);
+            recording.Recorded.Should().BeFalse();
+            recording.Receipt.Result.Should().Be("winner");
+        });
+    }
+
+    [Fact]
+    public async Task SessionStore_AFailedCleanUpOfOldReceipts_DoesNotFailTheNewOne()
+    {
+        await WithFaultsAsync(async (store, faults) =>
+        {
+            faults.FailLists = true;
+            (await store.RecordInputReceiptAsync("s", new InputReceipt("k", ReceivedAt), ReceiptRetention)).Recorded.Should().BeTrue();
+        });
+    }
+
+    private static readonly DateTimeOffset ReceivedAt = new(2026, 1, 1, 0, 0, 0, TimeSpan.Zero);
+    private static readonly InputReceiptRetention ReceiptRetention = new(TimeSpan.FromHours(1), 100);
+
+    private static async Task WithFaultsAsync(Func<ISessionStore, FaultyRecordRuntime, Task> test)
+    {
+        string database = TemporaryDatabase();
+        try
+        {
+            FaultyRecordRuntime? faults = null;
+            await using ServiceProvider provider = await CreateProviderAsync(
+                database, runtime => FaultyRecordRuntime.Over(runtime, out faults));
+            ISessionStore store = provider.GetRequiredService<ISessionStore>();
+            await test(store, faults!);
+        }
+        finally
+        {
+            ClearDatabase(database);
+        }
+    }
+
+    private static OperationResult<RecordEnvelope> Failed(string code, ErrorCategory category, OperationStatus status) => new()
+    {
+        Status = status,
+        Error = new BaseError { Code = code, Message = "Test failure.", Category = category },
+    };
+
+    /// <summary>Passes everything on, except the record writes and lists a test takes over.</summary>
+    public class FaultyRecordRuntime : DispatchProxy
+    {
+        private IBaseRecordRuntime _inner = null!;
+
+        /// <summary>Answers creates and replaces instead of the real runtime, which its argument calls.</summary>
+        internal Func<Func<ValueTask<OperationResult<RecordEnvelope>>>, ValueTask<OperationResult<RecordEnvelope>>>? Writes { get; set; }
+        internal bool ReplacesOnly { get; set; }
+        internal bool FailLists { get; set; }
+
+        internal static IBaseRecordRuntime Over(IBaseRecordRuntime inner, out FaultyRecordRuntime faults)
+        {
+            var proxy = Create<IBaseRecordRuntime, FaultyRecordRuntime>();
+            faults = (FaultyRecordRuntime)(object)proxy;
+            faults._inner = inner;
+            return proxy;
+        }
+
+        protected override object? Invoke(MethodInfo? method, object?[]? args)
+        {
+            object? Real() => method!.Invoke(_inner, args);
+            if (Writes is { } writes && (method!.Name == nameof(IBaseRecordRuntime.ReplaceAsync) ||
+                method.Name == nameof(IBaseRecordRuntime.CreateAsync) && !ReplacesOnly))
+                return writes(() => (ValueTask<OperationResult<RecordEnvelope>>)Real()!);
+            if (method!.Name == nameof(IBaseRecordRuntime.ListAsync) && FailLists)
+                return ValueTask.FromResult(new OperationResult<RecordPage>
+                {
+                    Status = OperationStatus.StoreError,
+                    Error = new BaseError { Code = "test.list", Message = "Test failure.", Category = ErrorCategory.Store },
+                });
+            return Real();
         }
     }
 
@@ -399,7 +554,8 @@ public sealed class HpdBaseSessionStoreTests
             ? composition
             : throw new InvalidOperationException("The HPD Agent generated event modules were not registered."));
 
-    private static async Task<ServiceProvider> CreateProviderAsync(string database)
+    private static async Task<ServiceProvider> CreateProviderAsync(
+        string database, Func<IBaseRecordRuntime, IBaseRecordRuntime>? decorate = null)
     {
         var services = new ServiceCollection().AddLogging();
         services.AddHPDBase(builder => builder
@@ -417,11 +573,26 @@ public sealed class HpdBaseSessionStoreTests
                     CompositionOrder = 0,
                 },
                 new AllowPolicyEvaluator())
+            // The build machine's disk can stall for longer than the default five seconds: a commit then takes that long to
+            // finish, and the other writers wait that long for their turn.
+            .ConfigureRuntime(options =>
+            {
+                options.Mutations.CommitCompletionTimeout = TimeSpan.FromSeconds(60);
+                options.Mutations.StoreAcquisitionTimeout = TimeSpan.FromSeconds(30);
+            })
             .UseStore(SqliteStore.Configure(options =>
             {
                 options.StoreId = "sqlite";
                 options.DataSource = database;
+                options.BusyTimeout = TimeSpan.FromSeconds(30);
             })));
+        if (decorate is not null)
+        {
+            ServiceDescriptor runtime = services.Single(service => service.ServiceType == typeof(IBaseRecordRuntime));
+            services.Remove(runtime);
+            services.AddSingleton(provider => decorate(
+                (IBaseRecordRuntime)ActivatorUtilities.CreateInstance(provider, runtime.ImplementationType!)));
+        }
         services.AddHpdBaseAgentStore();
         services.AddHpdBaseSessionStore(CreateCodec());
 

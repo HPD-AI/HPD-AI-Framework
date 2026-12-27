@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using HPD.Agent.Providers;
 using HPD.Agent.Providers.OpenAI;
 using HPD.Agent.Tests.Infrastructure;
@@ -7,6 +8,14 @@ namespace HPD.Agent.Tests.Core;
 
 public sealed class DeferredClientSelectionTests
 {
+    /// <summary>A subscriber gets an event on its own pump, which can be a moment after the run has thrown.</summary>
+    private static async Task<MessageTurnErrorEvent> SingleAsync(ConcurrentQueue<MessageTurnErrorEvent> events)
+    {
+        for (var attempt = 0; attempt < 100 && events.IsEmpty; attempt++)
+            await Task.Delay(50);
+        return Assert.Single(events);
+    }
+
     [Fact]
     public async Task OpenAIMissingModel_ReturnsStructuredProviderIssue()
     {
@@ -16,8 +25,8 @@ public sealed class DeferredClientSelectionTests
             .WithEventComposition(TestEventApplication.Composition)
             .AddAgent(definition.Name, definition)
             .BuildAsync();
-        var events = new List<MessageTurnErrorEvent>();
-        using var subscription = agent.Subscribe<MessageTurnErrorEvent>(events.Add);
+        var events = new ConcurrentQueue<MessageTurnErrorEvent>();
+        using var subscription = agent.Subscribe<MessageTurnErrorEvent>(events.Enqueue);
 
         var exception = await Assert.ThrowsAsync<ClientSetupException>(async () => await agent.RunAsync("hello"));
 
@@ -26,7 +35,7 @@ public sealed class DeferredClientSelectionTests
         Assert.Equal("platform", exception.Diagnostic.BackendKey);
         Assert.Equal(ProviderClientFamily.Chat, exception.Diagnostic.Family);
         Assert.Equal("modelName", exception.Diagnostic.Path);
-        Assert.Equal(exception.Diagnostic, Assert.Single(events).ClientSetup);
+        Assert.Equal(exception.Diagnostic, (await SingleAsync(events)).ClientSetup);
         Assert.Single(exception.Diagnostic.Issues);
     }
 
@@ -39,8 +48,8 @@ public sealed class DeferredClientSelectionTests
                 "test-model",
                 authentication: new ApiKeyProviderAuthentication { SecretKey = "missing:ApiKey" }))
             .BuildAsync();
-        var events = new List<MessageTurnErrorEvent>();
-        using var subscription = agent.Subscribe<MessageTurnErrorEvent>(events.Add);
+        var events = new ConcurrentQueue<MessageTurnErrorEvent>();
+        using var subscription = agent.Subscribe<MessageTurnErrorEvent>(events.Enqueue);
 
         var exception = await Assert.ThrowsAsync<ProviderAuthenticationException>(async () => await agent.RunAsync("hello"));
 
@@ -50,7 +59,7 @@ public sealed class DeferredClientSelectionTests
         Assert.Equal("Configure the selected secret in the host's secret resolver and try again.",
             exception.Diagnostic.Guidance);
         Assert.DoesNotContain("missing:ApiKey", exception.ToString(), StringComparison.Ordinal);
-        Assert.Equal(exception.Diagnostic, Assert.Single(events).ClientSetup);
+        Assert.Equal(exception.Diagnostic, (await SingleAsync(events)).ClientSetup);
     }
 
     [Fact]
@@ -60,14 +69,14 @@ public sealed class DeferredClientSelectionTests
             .WithEventComposition(TestEventApplication.Composition)
             .AddAgent("HPD-Agent", new AgentConfig())
             .BuildAsync();
-        var events = new List<MessageTurnErrorEvent>();
-        using var subscription = agent.Subscribe<MessageTurnErrorEvent>(events.Add);
+        var events = new ConcurrentQueue<MessageTurnErrorEvent>();
+        using var subscription = agent.Subscribe<MessageTurnErrorEvent>(events.Enqueue);
 
         var exception = await Assert.ThrowsAsync<ClientSetupException>(async () => await agent.RunAsync("hello"));
 
         Assert.Equal("ProviderDefaultRequired", exception.Diagnostic.Code);
         Assert.Equal(ProviderClientFamily.Chat, exception.Diagnostic.Family);
-        var error = Assert.Single(events);
+        var error = await SingleAsync(events);
         Assert.Equal(exception.Diagnostic, error.ClientSetup);
         Assert.Equal("1.0", error.ClientSetup.SchemaVersion);
         var json = TestEventApplication.Codec.Serialize(error);

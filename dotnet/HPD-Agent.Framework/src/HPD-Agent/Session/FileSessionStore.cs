@@ -254,12 +254,24 @@ public sealed class FileSessionStore : ISessionStore, IThreadDeltaStore
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(sessionId);
         var path = GetSessionMetadataPath(sessionId);
-        if (!File.Exists(path))
+        // An unknown id gets no gate. A known one isn't looked up here: on Windows that can get in the way of a save.
+        if (!_sessionGates.ContainsKey(sessionId) && !File.Exists(path))
             return null;
-        await using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete, 16 * 1024, true);
-        var session = await JsonSerializer.DeserializeAsync(stream, SessionJsonContext.Combined.Session, cancellationToken)
-            .ConfigureAwait(false);
-        return session;
+        // A save replaces the file, and Windows refuses that while the file is read, and a read meanwhile.
+        var gate = _sessionGates.GetOrAdd(sessionId, static _ => new SemaphoreSlim(1, 1));
+        await gate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            if (!File.Exists(path))
+                return null;
+            await using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete, 16 * 1024, true);
+            return await JsonSerializer.DeserializeAsync(stream, SessionJsonContext.Combined.Session, cancellationToken)
+                .ConfigureAwait(false);
+        }
+        finally
+        {
+            gate.Release();
+        }
     }
 
     public async Task SaveSessionAsync(Session session, CancellationToken cancellationToken = default)
@@ -659,8 +671,16 @@ public sealed class FileSessionStore : ISessionStore, IThreadDeltaStore
     {
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
         var temp = path + $".{Guid.NewGuid():N}.tmp";
-        await File.WriteAllTextAsync(temp, content, Encoding.UTF8, cancellationToken).ConfigureAwait(false);
-        File.Move(temp, path, true);
+        try
+        {
+            await File.WriteAllTextAsync(temp, content, Encoding.UTF8, cancellationToken).ConfigureAwait(false);
+        }
+        catch
+        {
+            AtomicFile.TryDelete(temp);
+            throw;
+        }
+        await AtomicFile.ReplaceAsync(temp, path, cancellationToken).ConfigureAwait(false);
     }
 
     private IReadOnlyList<AgentEvent> DeserializeFrame(

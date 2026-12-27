@@ -1,4 +1,3 @@
-using System.Diagnostics;
 using System.Text.Json;
 using HPD.Agent.Middleware;
 using HPD.Agent.ToolGraph;
@@ -9,7 +8,7 @@ namespace HPD.Agent.Tests.ToolGraph;
 /// <summary>
 /// 048 9.10 / 6.7c: a resumed plan gets the active running time it had left. Process downtime and approval waits are not active time;
 /// the time used is recorded at every step settle, ready-set end and approval wait start, and accumulates across restarts, so a plan
-/// cannot be stretched past its deadline by stopping it. The margins are wide: these are real clocks.
+/// cannot be stretched past its deadline by stopping it. The calls move the plan's clock, so the times are exact.
 /// </summary>
 public sealed class ToolGraphResumeDeadlineTests
 {
@@ -21,11 +20,11 @@ public sealed class ToolGraphResumeDeadlineTests
             : $"{{\"id\":\"s{index}\",\"call\":\"GetBuildStatusSafe\",\"args\":{{\"buildId\":\"s{index}\"}},\"after\":[\"s{index - 1}\"]}}"));
 
     // Every call takes `Step`; a call named in `stopAt` is where the life ends (the test stops it there, once it is in).
-    private static Func<FunctionCallContent, CancellationToken, Task> Slow(string? stopAt, DurablePlan.Hold hold) => async (call, token) =>
+    private static Func<FunctionCallContent, CancellationToken, Task> Slow(PlanClock clock, string? stopAt, DurablePlan.Hold hold) => async (call, token) =>
     {
         if (PlanRun.Text(call, "buildId") == stopAt)
             await hold.Wait(token);
-        await Task.Delay(Step, token);
+        clock.Spend(Step, token);
     };
 
     private static async Task<TimeSpan> ActiveOf(DurablePlan world) =>
@@ -34,42 +33,43 @@ public sealed class ToolGraphResumeDeadlineTests
     [Fact(Timeout = 120_000)]
     public async Task AResumeAfterSomeActiveTime_HasTheRestOfTheTime_NotAFreshDeadline()
     {
-        var world = new DurablePlan();
+        var clock = new PlanClock();
+        var world = new DurablePlan { Time = clock };
         var hold = new DurablePlan.Hold();
         using var crash = new CancellationTokenSource();
         // 5 s of active time; two steps of 1.2 s are done when the process stops in the third.
-        var first = world.StartAsync(Chain(5), world.Answer(Slow("s3", hold)), ",\"timeout\":\"5s\"", crash.Token);
+        var first = world.StartAsync(Chain(5), world.Answer(Slow(clock, "s3", hold)), ",\"timeout\":\"5s\"", crash.Token);
         await DurablePlan.Held(hold, first);
         await crash.CancelAsync();
         await DurablePlan.Within(first);
         var used = await ActiveOf(world);
-        Assert.InRange(used, TimeSpan.FromMilliseconds(2200), TimeSpan.FromMilliseconds(3600));
+        Assert.Equal(2 * Step, used);
 
-        var clock = Stopwatch.StartNew();
-        var result = (await DurablePlan.Within(world.ResumeAsync(world.Answer(Slow(null, hold))))).ToJson();
-        clock.Stop();
+        var result = (await DurablePlan.Within(world.ResumeAsync(world.Answer(Slow(clock, null, hold))))).ToJson();
 
-        // About 2.6 s were left: s3 and s4 run (2.4 s), s5 is cut off, well before the 6 s a fresh 5 s deadline plus its steps would take.
+        // 2.6 s were left: s3 and s4 run (2.4 s) and s5 is cut off; with a fresh 5 s deadline it would have ended.
         Assert.Equal("timeout", result.GetProperty("reason").GetString());
         Assert.Equal("succeeded", PlanRun.Status(result, "s2"));
-        Assert.InRange(clock.Elapsed, TimeSpan.FromMilliseconds(900), TimeSpan.FromMilliseconds(3800));
+        Assert.Equal("succeeded", PlanRun.Status(result, "s4"));
+        Assert.Equal(TimeSpan.FromSeconds(5), await ActiveOf(world));
         Assert.NotEqual("succeeded", PlanRun.Status(result, "s5"));
     }
 
     [Fact(Timeout = 120_000)]
     public async Task DowntimeDoesNotCount_AResumeAfterALongOutageDoesNotTimeOutAtOnce()
     {
-        var world = new DurablePlan();
+        var clock = new PlanClock();
+        var world = new DurablePlan { Time = clock };
         var hold = new DurablePlan.Hold();
         using var crash = new CancellationTokenSource();
-        var first = world.StartAsync(Chain(3), world.Answer(Slow("s2", hold)), ",\"timeout\":\"4s\"", crash.Token);
+        var first = world.StartAsync(Chain(3), world.Answer(Slow(clock, "s2", hold)), ",\"timeout\":\"4s\"", crash.Token);
         await DurablePlan.Held(hold, first);
         await crash.CancelAsync();
         await DurablePlan.Within(first);
 
         // The outage is longer than the whole deadline.
-        await Task.Delay(TimeSpan.FromSeconds(4.5));
-        var result = (await DurablePlan.Within(world.ResumeAsync(world.Answer(Slow(null, hold))))).ToJson();
+        clock.Advance(TimeSpan.FromSeconds(4.5));
+        var result = (await DurablePlan.Within(world.ResumeAsync(world.Answer(Slow(clock, null, hold))))).ToJson();
 
         Assert.False(result.TryGetProperty("reason", out var reason) && reason.GetString() == "timeout", result.GetRawText());
         Assert.Equal("completed", result.GetProperty("status").GetString());
@@ -79,13 +79,14 @@ public sealed class ToolGraphResumeDeadlineTests
     [Fact(Timeout = 120_000)]
     public async Task AnApprovalWaitIsNotActiveTime_ItIsRecordedWhenTheWaitStarts_AndARestartInTheWaitKeepsTheTimeLeft()
     {
-        var world = new DurablePlan();
+        var clock = new PlanClock();
+        var world = new DurablePlan { Time = clock };
         var hold = new DurablePlan.Hold();
         using var crash = new CancellationTokenSource();
         var first = world.StartAsync(
             Chain(2), world.Answer(async (call, token) =>
             {
-                await Task.Delay(Step, token);
+                clock.Spend(Step, token);
                 if (PlanRun.Text(call, "buildId") == "s2")
                 {
                     // The second step waits for an approval; the process stops in the wait.
@@ -95,13 +96,13 @@ public sealed class ToolGraphResumeDeadlineTests
             }), ",\"timeout\":\"3s\"", crash.Token);
         await DurablePlan.Held(hold, first);
         // The wait has gone on longer than the plan's whole timeout would allow a running plan.
-        await Task.Delay(TimeSpan.FromSeconds(3.2));
+        clock.Advance(TimeSpan.FromSeconds(3.2));
         await crash.CancelAsync();
         await DurablePlan.Within(first);
         var used = await ActiveOf(world);
         // Only the running time before the wait: s1 (1.2 s) and s2's own 1.2 s that came first.
-        Assert.InRange(used, TimeSpan.FromMilliseconds(2000), TimeSpan.FromMilliseconds(3000));
-        var result = (await DurablePlan.Within(world.ResumeAsync(world.Answer(async (_, token) => await Task.Delay(TimeSpan.FromMilliseconds(100), token))))).ToJson();
+        Assert.Equal(2 * Step, used);
+        var result = (await DurablePlan.Within(world.ResumeAsync(world.Answer((_, token) => { clock.Spend(TimeSpan.FromMilliseconds(100), token); return Task.CompletedTask; })))).ToJson();
 
         Assert.False(result.TryGetProperty("reason", out var reason) && reason.GetString() == "timeout", result.GetRawText());
         Assert.Equal("completed", result.GetProperty("status").GetString());
@@ -110,31 +111,31 @@ public sealed class ToolGraphResumeDeadlineTests
     [Fact(Timeout = 120_000)]
     public async Task RepeatedRestarts_DoNotStretchThePlanBeyondItsDeadline()
     {
-        var world = new DurablePlan();
+        var clock = new PlanClock();
+        var world = new DurablePlan { Time = clock };
         using var crash = new CancellationTokenSource();
         var hold = new DurablePlan.Hold();
         // 4 s of active time, steps of 1.2 s: the plan is stopped in step 2, again in step 3, and runs out of time in step 4.
-        var first = world.StartAsync(Chain(6), world.Answer(Slow("s2", hold)), ",\"timeout\":\"4s\"", crash.Token);
+        var first = world.StartAsync(Chain(6), world.Answer(Slow(clock, "s2", hold)), ",\"timeout\":\"4s\"", crash.Token);
         await DurablePlan.Held(hold, first);
         await crash.CancelAsync();
         await DurablePlan.Within(first);
 
         using var crashAgain = new CancellationTokenSource();
         var holdAgain = new DurablePlan.Hold();
-        var second = world.ResumeAsync(world.Answer(Slow("s3", holdAgain)), crashAgain.Token);
+        var second = world.ResumeAsync(world.Answer(Slow(clock, "s3", holdAgain)), crashAgain.Token);
         await DurablePlan.Held(holdAgain, second);
         await crashAgain.CancelAsync();
         await DurablePlan.Within(second);
         var used = await ActiveOf(world);
-        Assert.InRange(used, TimeSpan.FromMilliseconds(2200), TimeSpan.FromMilliseconds(3800));
+        Assert.Equal(2 * Step, used);
 
-        var clock = Stopwatch.StartNew();
-        var result = (await DurablePlan.Within(world.ResumeAsync(world.Answer(Slow(null, hold))))).ToJson();
-        clock.Stop();
+        var result = (await DurablePlan.Within(world.ResumeAsync(world.Answer(Slow(clock, null, hold))))).ToJson();
 
-        // The three lives together did not get more than the deadline (plus the granularity of the checkpoints): the last has what was left.
+        // The three lives together got the deadline and no more: the last had 1.6 s left, enough for s3 and not for s4.
         Assert.Equal("timeout", result.GetProperty("reason").GetString());
-        Assert.InRange(clock.Elapsed, TimeSpan.FromMilliseconds(100), TimeSpan.FromMilliseconds(3000));
-        Assert.NotEqual("succeeded", PlanRun.Status(result, "s6"));
+        Assert.Equal("succeeded", PlanRun.Status(result, "s3"));
+        Assert.NotEqual("succeeded", PlanRun.Status(result, "s4"));
+        Assert.Equal(TimeSpan.FromSeconds(4), await ActiveOf(world));
     }
 }

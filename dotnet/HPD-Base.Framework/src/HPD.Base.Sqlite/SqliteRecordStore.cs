@@ -1078,33 +1078,47 @@ FROM {_names.MutationJournal};
             throw new InvalidOperationException("HPD.BASE SQLite restore recovery is incomplete; the store is unavailable.");
         await EnsureKeepAliveAsync(cancellationToken).ConfigureAwait(false);
         var connection = await _connections.OpenAsync(cancellationToken).ConfigureAwait(false);
-        RegisterPortableRelationalFunctions(connection);
-        if (!await _schema.HasRequiredSchemaAsync(connection, cancellationToken).ConfigureAwait(false))
+        try
         {
-            throw new InvalidOperationException("HPD.BASE SQLite schema is missing required parts.");
+            RegisterPortableRelationalFunctions(connection);
+            await EnsureUsableAsync(connection, cancellationToken).ConfigureAwait(false);
+            return connection;
         }
+        catch
+        {
+            // The caller has no connection to close when a check fails or is cancelled.
+            await connection.DisposeAsync().ConfigureAwait(false);
+            throw;
+        }
+    }
+
+    private async ValueTask EnsureUsableAsync(SqliteConnection connection, CancellationToken cancellationToken)
+    {
+        if (!await _schema.HasRequiredSchemaAsync(connection, cancellationToken).ConfigureAwait(false))
+            throw new InvalidOperationException("HPD.BASE SQLite schema is missing required parts.");
         await using SqliteCommand maintenance = connection.CreateCommand();
         maintenance.CommandTimeout = TimeoutSeconds();
         maintenance.CommandText = $"SELECT EXISTS(SELECT 1 FROM {_names.SubjectMaintenance} WHERE singleton=1) OR EXISTS(SELECT 1 FROM {_names.SubjectLifecycleMaintenance} WHERE singleton=1);";
         if (Convert.ToInt32(await maintenance.ExecuteScalarAsync(cancellationToken).ConfigureAwait(false), CultureInfo.InvariantCulture) != 0)
-        {
-            await connection.DisposeAsync().ConfigureAwait(false);
             throw new InvalidOperationException("HPD.BASE subject-authority maintenance is incomplete; the store is maintenance-closed.");
-        }
-        return connection;
     }
 
     private async ValueTask<SqliteConnection> OpenSubjectMaintenanceAsync(CancellationToken cancellationToken)
     {
         await EnsureKeepAliveAsync(cancellationToken).ConfigureAwait(false);
         SqliteConnection connection = await _connections.OpenAsync(cancellationToken).ConfigureAwait(false);
-        RegisterPortableRelationalFunctions(connection);
-        if (!await _schema.HasRequiredSchemaAsync(connection, cancellationToken).ConfigureAwait(false))
+        try
+        {
+            RegisterPortableRelationalFunctions(connection);
+            if (!await _schema.HasRequiredSchemaAsync(connection, cancellationToken).ConfigureAwait(false))
+                throw new InvalidOperationException("HPD.BASE SQLite schema is missing required parts.");
+            return connection;
+        }
+        catch
         {
             await connection.DisposeAsync().ConfigureAwait(false);
-            throw new InvalidOperationException("HPD.BASE SQLite schema is missing required parts.");
+            throw;
         }
-        return connection;
     }
 
     private static void RegisterPortableRelationalFunctions(SqliteConnection connection)

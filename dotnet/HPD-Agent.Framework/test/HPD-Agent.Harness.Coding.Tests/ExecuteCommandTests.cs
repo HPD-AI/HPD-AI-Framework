@@ -232,12 +232,13 @@ public sealed class ExecuteCommandTests : IDisposable
         };
 
         var coordinator = new EventCoordinator();
-        PermissionResolvedEvent? resolved = null;
+        var resolvedSource = new TaskCompletionSource<PermissionResolvedEvent>(
+            TaskCreationOptions.RunContinuationsAsynchronously);
         using var permissionSubscription = RespondToPermissionRequests(coordinator, _ => "allow_once");
         using var resolvedSubscription = coordinator.Subscribe<PermissionResolvedEvent>(evt =>
         {
             if (evt.Domain == PermissionDomains.SandboxCapability)
-                resolved = evt;
+                resolvedSource.TrySetResult(evt);
             return ValueTask.CompletedTask;
         });
         using var sandboxSubscription = coordinator.Subscribe<PermissionRequestEvent>(request =>
@@ -309,8 +310,9 @@ public sealed class ExecuteCommandTests : IDisposable
         runner.StartCalls.Should().Be(2);
         runner.LastSpec.Should().NotBeNull();
         runner.LastSpec!.Isolation.Interactive.AllowLocalBinding.Should().BeTrue();
-        resolved.Should().NotBeNull();
-        resolved!.Domain.Should().Be(PermissionDomains.SandboxCapability);
+        // Subscribers are called after the publisher goes on, so the event can arrive after the command's result.
+        var resolved = await resolvedSource.Task.WaitAsync(TimeSpan.FromSeconds(30));
+        resolved.Domain.Should().Be(PermissionDomains.SandboxCapability);
         resolved.Authority.Should().Be("sandbox/local-binding");
         resolved.DecisionKind.Should().Be(PermissionDecisionKind.Allow);
         resolved.ChoiceId.Should().Be("allow_once");

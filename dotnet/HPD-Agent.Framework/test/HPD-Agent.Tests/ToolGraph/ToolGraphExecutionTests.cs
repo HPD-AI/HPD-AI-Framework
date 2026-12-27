@@ -511,6 +511,17 @@ public sealed class ToolGraphExecutionTests
     }
 
     [Fact(Timeout = 60_000)]
+    public async Task ACallCancelledBeforeItsStepSeesTheCancellation_IsCancelled_NotAFailedSubmission()
+    {
+        // A cancelled plan cancels the call's token and the step's one after the other. Here the step's never follows.
+        var (result, _) = await PlanRun.RunAsync(
+            """{"id":"w1","call":"AddComment","args":{"id":"1","text":"a"}}""",
+            (_, _) => throw new OperationCanceledException());
+
+        Assert.Equal("cancelled", PlanRun.Code(result, "w1"));
+    }
+
+    [Fact(Timeout = 60_000)]
     public async Task CancellingTheRun_EndsItCancelled_WithTheRunningStepCancelled()
     {
         using var source = new CancellationTokenSource(TimeSpan.FromMilliseconds(300));

@@ -1004,9 +1004,8 @@ public sealed partial class AgentRuntimeBuilder
     }
 
     /// <param name="ownedConfiguration">
-    /// The application configuration the resolver reads, when the builder created it. It watches its files, and each
-    /// watch holds an operating-system file-notification handle (an inotify instance on Linux, of which a user has
-    /// 128 by default), so the runtime must dispose it when it shuts down.
+    /// This runtime's share of the application configuration, when the resolver reads it. The runtime disposes it when it
+    /// shuts down; the files stop being watched when the last open runtime has.
     /// </param>
     private ISecretResolver BuildSecretResolver(out IDisposable? ownedConfiguration)
     {
@@ -1015,68 +1014,13 @@ public sealed partial class AgentRuntimeBuilder
             return new ChainedSecretResolver([_secretResolver]);
         var resolvers = new List<ISecretResolver> { new EnvironmentSecretResolver(BuildSecretAliasRegistry()) };
         resolvers.AddRange(_additionalResolvers);
-        if (LoadApplicationConfiguration() is { } configuration)
-        {
-            ownedConfiguration = configuration;
-            resolvers.Add(new ConfigurationSecretResolver(configuration.Root));
-        }
+        // The application's own configuration comes first. It need not load every file the shared one does, so that stays.
+        if (_serviceProvider?.GetService<IConfiguration>() is { } applicationConfiguration)
+            resolvers.Add(new ConfigurationSecretResolver(applicationConfiguration));
+        var shared = SharedApplicationConfiguration.Acquire(_loggerFactory);
+        ownedConfiguration = shared;
+        resolvers.Add(new ConfigurationSecretResolver(shared.Configuration));
         return new ChainedSecretResolver(resolvers);
-    }
-
-    /// <summary>
-    /// Loads the application configuration secrets fall back to: <c>appsettings.json</c> from the output and current
-    /// directories, the entry assembly's user secrets, and environment variables.
-    /// </summary>
-    /// <remarks>
-    /// The appsettings files are watched through file providers this method creates and the result disposes: the
-    /// configuration root does not dispose the providers it builds for itself, so each runtime would otherwise keep
-    /// an inotify instance per file until the garbage collector finalized it. User secrets are read once; their
-    /// provider cannot be supplied or disposed from here.
-    /// </remarks>
-    private static ApplicationConfiguration? LoadApplicationConfiguration()
-    {
-        var owned = new List<IDisposable>();
-        try
-        {
-            var basePath = AppContext.BaseDirectory ?? Directory.GetCurrentDirectory();
-            var currentPath = Directory.GetCurrentDirectory();
-            var configuration = new ConfigurationBuilder()
-                .AddJsonFile(WatchedDirectory(basePath), "appsettings.json", optional: true, reloadOnChange: true);
-            if (!string.Equals(basePath, currentPath, StringComparison.Ordinal))
-                configuration.AddJsonFile(WatchedDirectory(currentPath), "appsettings.json", optional: true, reloadOnChange: true);
-            if (Assembly.GetEntryAssembly() is { } entryAssembly)
-                configuration.AddUserSecrets(entryAssembly, optional: true, reloadOnChange: false);
-            var root = configuration.AddEnvironmentVariables().Build();
-            return new ApplicationConfiguration(root, owned);
-
-            Microsoft.Extensions.FileProviders.IFileProvider WatchedDirectory(string directory)
-            {
-                var provider = new Microsoft.Extensions.FileProviders.PhysicalFileProvider(directory);
-                owned.Add(provider);
-                return provider;
-            }
-        }
-        catch (Exception)
-        {
-            foreach (var resource in owned)
-                resource.Dispose();
-            // Without application configuration, secrets resolve from the environment and added resolvers; a
-            // missing secret is reported with setup guidance when a provider asks for it.
-            return null;
-        }
-    }
-
-    /// <summary>The application configuration and the file providers that watch its files, released together.</summary>
-    private sealed class ApplicationConfiguration(IConfigurationRoot root, IReadOnlyList<IDisposable> providers) : IDisposable
-    {
-        public IConfigurationRoot Root { get; } = root;
-
-        public void Dispose()
-        {
-            (Root as IDisposable)?.Dispose();
-            foreach (var provider in providers)
-                provider.Dispose();
-        }
     }
 
     private IProviderSecretAliasRegistry? BuildSecretAliasRegistry()

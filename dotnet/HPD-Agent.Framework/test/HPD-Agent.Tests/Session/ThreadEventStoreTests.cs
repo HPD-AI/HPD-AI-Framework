@@ -358,6 +358,34 @@ public class ThreadEventStoreTests : AgentTestBase
     private static IReadOnlyList<AgentEvent> Sequence(IReadOnlyList<AgentEvent> events) =>
         events.Select((evt, index) => evt with { ThreadSequenceNumber = index + 1 }).ToArray();
 
+    // Windows refuses to replace a file that is being read, and to open one that is being replaced.
+    [Fact]
+    public async Task FileSessionStore_ASessionCanBeLoadedWhileItIsSaved()
+    {
+        var tempDir = Path.Combine(Path.GetTempPath(), $"hpd-session-load-{Guid.NewGuid():N}");
+
+        try
+        {
+            var store = new FileSessionStore(tempDir, HPD.Agent.Tests.TestEventApplication.Codec);
+            await store.SaveSessionAsync(new HPD.Agent.Session("session-1"));
+
+            await Task.WhenAll(Enumerable.Range(0, 8).Select(_ => Task.Run(async () =>
+            {
+                for (var index = 0; index < 100; index++)
+                {
+                    var session = await store.LoadSessionAsync("session-1");
+                    Assert.NotNull(session);
+                    await store.SaveSessionAsync(session);
+                }
+            })));
+        }
+        finally
+        {
+            if (Directory.Exists(tempDir))
+                Directory.Delete(tempDir, true);
+        }
+    }
+
     [Fact]
     public async Task FileSessionStore_WritesSegmentedCanonicalJournalAndDescriptor()
     {

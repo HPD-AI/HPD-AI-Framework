@@ -416,7 +416,7 @@ public sealed class ToolGraphToolTests
 
         var events = new List<AgentEvent>();
         var run = runtime.RunAsync("go", sessionId);
-        using var handler = new MockPermissionHandler(runtime, StreamOf(run, events)).AutoDenyAll("no");
+        using var handler = new MockPermissionHandler(runtime, StreamOf(run, events), answers => answers.AutoDenyAll("no"));
         await handler.WaitForCompletionAsync(Limit);
 
         Assert.Empty(ran);

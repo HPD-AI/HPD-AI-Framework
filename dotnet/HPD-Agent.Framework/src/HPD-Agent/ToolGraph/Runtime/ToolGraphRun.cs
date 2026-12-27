@@ -66,7 +66,7 @@ internal static class ToolGraphRun
         Exception? failure = null;
         GraphResumeException? cannotResume = null;
         // The active time the plan used before this run: downtime and approval waits are not in it.
-        using var deadline = new ToolGraphDeadline(deadlineLimit, cancellationToken, durable?.Ledger.Active ?? TimeSpan.Zero);
+        using var deadline = new ToolGraphDeadline(deadlineLimit, cancellationToken, durable?.Ledger.Active ?? TimeSpan.Zero, options.Time);
         runtime.Clock = deadline;
         var waits = new ToolGraphApprovalWaits(options.Compile.Config.CountApprovalWaits ? null : deadline, options.ApprovalWaiting);
         // Cancelled when the plan ends (deadline, caller's token, a stopping step, or the graph simply returning): an approval one of
