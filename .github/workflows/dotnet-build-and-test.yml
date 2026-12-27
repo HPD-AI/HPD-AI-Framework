@@ -53,6 +53,7 @@ on:
 env:
   COVERAGE_FRAMEWORK: net10.0
   COVERAGE_THRESHOLD: 30
+  OPUS_NATIVE: dotnet/shared/src/HPD-RealtimeMedia/src/HPD-Audio.Codecs.Opus.Native
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
@@ -169,6 +170,32 @@ jobs:
         dotnet/HPD-Environment.Framework/src/HPD-Environment.Search.Ripgrep/pack/prepare-ripgrep-binaries.cs
         -- --output-root
         dotnet/HPD-Environment.Framework/src/HPD-Environment.Search.Ripgrep/obj/RipgrepPack
+
+    # HPD-Agent.Voice.Tests runs LiveKit calls, which need a real Opus codec. Built from the pinned source, as the media
+    # workflows do, and before the solution: the build copies it next to what references HPD-Audio.Codecs.Opus.Native.
+    - name: Restore libopus from the cache
+      id: libopus
+      if: ${{ !inputs.skip_tests }}
+      uses: actions/cache@v4
+      with:
+        path: ${{ env.OPUS_NATIVE }}/obj/OpusPack/runtimes
+        key: libopus-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles(format('{0}/pack/prepare-libopus.cs', env.OPUS_NATIVE)) }}
+
+    - name: Build libopus
+      if: ${{ !inputs.skip_tests && steps.libopus.outputs.cache-hit != 'true' && runner.os != 'Windows' }}
+      working-directory: ${{ env.OPUS_NATIVE }}
+      run: dotnet run --file pack/prepare-libopus.cs -- --output-root obj/OpusPack --rid ${{ runner.os == 'macOS' && 'osx-arm64' || 'linux-x64' }}
+
+    - name: Build libopus (MSVC)
+      if: ${{ !inputs.skip_tests && steps.libopus.outputs.cache-hit != 'true' && runner.os == 'Windows' }}
+      working-directory: ${{ env.OPUS_NATIVE }}
+      shell: pwsh
+      run: |
+        $ErrorActionPreference = 'Stop'
+        $vs = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+        if (-not $vs) { throw 'Visual Studio with the x64 C++ tools was not found.' }
+        cmd /c "`"$vs\VC\Auxiliary\Build\vcvars64.bat`" && dotnet run --file pack/prepare-libopus.cs -- --output-root obj/OpusPack --rid win-x64"
+        if ($LASTEXITCODE) { exit $LASTEXITCODE }
 
     - name: Restore dependencies
       run: dotnet restore dotnet/HPD-Agent.Framework/HPD-Agent.slnx
