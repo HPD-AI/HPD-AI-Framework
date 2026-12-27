@@ -80,12 +80,12 @@ jobs:
           echo "XLA_FLAGS=--xla_gpu_cuda_data_dir=$site/nvidia/cuda_nvcc" >> "$GITHUB_ENV"
       - name: Test on .NET 10
         run: >-
-          dotnet test test/HPD.ML.NeuralNetworks.Pjrt.Tests --filter LoopProbe -c Release -f net10.0
+          dotnet test test/HPD.ML.NeuralNetworks.Pjrt.Tests -c Release -f net10.0
           --blame-hang-timeout 8m --blame-hang-dump-type none
       - name: Test on .NET 11
         if: success() || (failure() && env.HPD_ML_PJRT != '')
         run: >-
-          dotnet test test/HPD.ML.NeuralNetworks.Pjrt.Tests --filter LoopProbe -c Release -f net11.0
+          dotnet test test/HPD.ML.NeuralNetworks.Pjrt.Tests -c Release -f net11.0
           --blame-hang-timeout 8m --blame-hang-dump-type none
 
   test:
