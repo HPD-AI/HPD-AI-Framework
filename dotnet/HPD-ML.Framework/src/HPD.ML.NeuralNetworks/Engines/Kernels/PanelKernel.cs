@@ -15,7 +15,7 @@ internal sealed class PanelKernel : IKernel
 
     public bool Accepts(Tensor node, Processor processor) => node.Op is Op.MatMul or Op.Conv or Op.ConvInput && Kernels.IsFloat(node);
 
-    public int Prepares(Tensor node) => node.Op == Op.MatMul && !PanelPlan.IsSmall(node) ? 1 : -1;
+    public int Prepares(Tensor node) => node.Op == Op.MatMul && (!PanelPlan.IsSmall(node) || PanelPlan.GainsFromLayout(node)) ? 1 : -1;
 
     public IKernelPlan Plan(Tensor node, int mostTiles, bool prepared) => new PanelPlan(node, mostTiles, prepared);
 }
@@ -39,6 +39,13 @@ internal sealed class PanelPlan : IKernelPlan
     // would take many times its own memory, because a panel always has room for all its columns.
     public static bool IsSmall(Tensor matMul)
         => matMul.Sizes[^2] < Panels.Rows || (matMul.Inputs[0].Sizes[^1] > 100_000 && matMul.Sizes[^1] * 4 < Panels.Width);
+
+    // With few rows it is not worth laying out for one call, but it is for a weight that stays as it is: the numbers are
+    // then read in the order they lie in.
+    public static bool GainsFromLayout(Tensor matMul) => matMul.Sizes[^1] >= Panels.Width && matMul.Inputs[0].Sizes[^1] <= 100_000;
+
+    /// <summary>Whether a layout made for one call of it may be kept for the next.</summary>
+    public bool CanKeepLayout => _op == Op.MatMul && _matrices >= 1 && _columns >= Panels.Width && _inner <= 100_000;
 
     // Of a convolution. The result here is that of Conv, also in the operations that go backwards.
     private readonly int _images, _channels, _height, _width, _filters, _filterHeight, _filterWidth, _resultHeight, _resultWidth, _stride, _padding;
@@ -73,7 +80,7 @@ internal sealed class PanelPlan : IKernelPlan
         long work = (long)_matrices * _rows * _inner * _columns;
         int parts = (int)Math.Clamp(work / LeastWork, 1, mostTiles);
         // Few rows are done in order, and shared by their columns.
-        _parts = Math.Min(parts, _isSmall ? Math.Max(1, _columns / LeastColumns) : Items);
+        _parts = Math.Min(parts, _isSmall ? Math.Max(1, Math.Min(_columns / LeastColumns, _panels)) : Items);
 
         // In long, because it may be too much. The memory plan then says so.
         var (shared, own) = _op switch
@@ -82,7 +89,7 @@ internal sealed class PanelPlan : IKernelPlan
             Op.Conv => (0, (long)_inner * Panels.Width),
             _ => ((long)_rows * _inner, (long)_inner * Panels.Width)
         };
-        Sizes = new(_op == Op.MatMul && !_isSmall ? Laid * sizeof(float) : 0, (shared + own * _parts) * sizeof(float), _parts);
+        Sizes = new(_op == Op.MatMul && (!_isSmall || CanKeepLayout) ? Laid * sizeof(float) : 0, (shared + own * _parts) * sizeof(float), _parts);
         (_shared, _own) = ((int)shared, (int)own);
     }
 
@@ -102,7 +109,7 @@ internal sealed class PanelPlan : IKernelPlan
     {
         if (!call.Add)
             call.Output.Floats.AsSpan().Clear();
-        if (_op == Op.MatMul && !_isSmall && !_isPrepared)
+        if (_op == Op.MatMul && !_isSmall && call.Prepared.IsEmpty)
             LayOutRight(call.B.Floats, call.Scratch);
         else if (_op == Op.ConvInput)
             TurnFilters(call.B.Floats, call.Scratch);
@@ -111,6 +118,11 @@ internal sealed class PanelPlan : IKernelPlan
     /// <summary>One part of the result. The parts share nothing, so it makes no difference how many there are.</summary>
     public void Run(in KernelCall call, int part)
     {
+        if (_isSmall && !call.Prepared.IsEmpty)
+        {
+            MultiplyFewRows(call, part);
+            return;
+        }
         if (_isSmall)
         {
             int from = (int)((long)_columns * part / _parts), to = part == _parts - 1 ? _columns : (int)((long)_columns * (part + 1) / _parts);
@@ -158,12 +170,40 @@ internal sealed class PanelPlan : IKernelPlan
     {
         rows = Math.Min(rows, _rows - row);
         int size = _inner * Panels.Width;
-        ReadOnlySpan<float> panels = _isPrepared ? MemoryMarshal.Cast<byte, float>(call.Prepared.Span) : call.Scratch;
+        ReadOnlySpan<float> panels = call.Prepared.IsEmpty ? call.Scratch : MemoryMarshal.Cast<byte, float>(call.Prepared.Span);
         for (int p = 0; p < _panels; p++)
             Panels.AddProduct(
                 call.A.Floats.AsSpan((matrix * _rows + row) * _inner), _inner,
                 panels.Slice((matrix * _panels + p) * size, size), _inner, rows,
                 call.Output.Floats.AsSpan((matrix * _rows + row) * _columns + p * Panels.Width), _columns, ColumnsOf(p));
+    }
+
+    /// <summary>A few rows with a right side that is laid out. Each part does some of the panels.</summary>
+    private void MultiplyFewRows(in KernelCall call, int part)
+    {
+        var laid = MemoryMarshal.Cast<byte, float>(call.Prepared.Span);
+        int size = _inner * Panels.Width;
+        int first = (int)((long)_panels * part / _parts), end = (int)((long)_panels * (part + 1) / _parts);
+        for (int matrix = 0; matrix < _matrices; matrix++)
+        for (int row = 0; row < _rows; row++)
+        {
+            var left = call.A.Floats.AsSpan((matrix * _rows + row) * _inner, _inner);
+            var result = call.Output.Floats.AsSpan((matrix * _rows + row) * _columns, _columns);
+            for (int p = first; p < end;)
+            {
+                var panel = laid[((matrix * _panels + p) * size)..];
+                if (end - p >= Panels.Abreast && (p + Panels.Abreast) * Panels.Width <= _columns)
+                {
+                    Panels.AddRow(left, panel, _inner, result[(p * Panels.Width)..]);
+                    p += Panels.Abreast;
+                }
+                else
+                {
+                    Panels.AddProduct(left, _inner, panel, _inner, 1, result[(p * Panels.Width)..], _columns, ColumnsOf(p));
+                    p++;
+                }
+            }
+        }
     }
 
     private int ColumnsOf(int panel) => Math.Min(Panels.Width, _columns - panel * Panels.Width);

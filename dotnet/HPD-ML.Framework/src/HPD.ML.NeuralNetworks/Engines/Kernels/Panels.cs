@@ -83,6 +83,65 @@ internal static class Panels
         }
     }
 
+    /// <summary>How many panels <see cref="AddRow"/> takes at once.</summary>
+    public const int Abreast = 4;
+
+    /// <summary>
+    /// The product of one row with <see cref="Abreast"/> panels that follow each other, added to their columns. It reads the
+    /// right numbers in the order they lie in, and each column comes to the same bits as in <see cref="AddProduct(ReadOnlySpan{float}, int, ReadOnlySpan{float}, int, int, Span{float}, int, int)"/>.
+    /// </summary>
+    /// <param name="left">'inner' numbers.</param>
+    /// <param name="panels">Panel after panel, each 'inner' lines of Width numbers.</param>
+    /// <param name="result">Abreast x Width numbers.</param>
+    public static void AddRow(ReadOnlySpan<float> left, ReadOnlySpan<float> panels, int inner, Span<float> result)
+    {
+        // The loop below does not check anything, so this does.
+        left = left[..inner];
+        panels = panels[..(Abreast * inner * Width)];
+        result = result[..(Abreast * Width)];
+        ref float a = ref MemoryMarshal.GetReference(left);
+        ref float panel = ref MemoryMarshal.GetReference(panels);
+        ref float o = ref MemoryMarshal.GetReference(result);
+        if (Vector512.IsHardwareAccelerated)
+            Row<Widest, Vector512<float>>(ref a, ref panel, inner, ref o);
+        else
+            Row<Usual, Vector<float>>(ref a, ref panel, inner, ref o);
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveOptimization)]
+    private static void Row<TLanes, TVector>(ref float a, ref float panel, int inner, ref float o)
+        where TLanes : ILanes<TVector>
+        where TVector : struct
+    {
+        nuint lanes = TLanes.Count, width = 2 * lanes;
+        nuint apart = (nuint)inner * width; // from one panel to the next
+        var (x0, y0) = (TLanes.Load(ref o, 0), TLanes.Load(ref o, lanes));
+        var (x1, y1) = (TLanes.Load(ref o, width), TLanes.Load(ref o, width + lanes));
+        var (x2, y2) = (TLanes.Load(ref o, 2 * width), TLanes.Load(ref o, 2 * width + lanes));
+        var (x3, y3) = (TLanes.Load(ref o, 3 * width), TLanes.Load(ref o, 3 * width + lanes));
+        for (int k = 0; k < inner; k++)
+        {
+            var w = TLanes.All(Unsafe.Add(ref a, k));
+            nuint line = (nuint)k * width;
+            x0 = TLanes.MultiplyAdd(TLanes.Load(ref panel, line), w, x0);
+            y0 = TLanes.MultiplyAdd(TLanes.Load(ref panel, line + lanes), w, y0);
+            x1 = TLanes.MultiplyAdd(TLanes.Load(ref panel, line + apart), w, x1);
+            y1 = TLanes.MultiplyAdd(TLanes.Load(ref panel, line + apart + lanes), w, y1);
+            x2 = TLanes.MultiplyAdd(TLanes.Load(ref panel, line + 2 * apart), w, x2);
+            y2 = TLanes.MultiplyAdd(TLanes.Load(ref panel, line + 2 * apart + lanes), w, y2);
+            x3 = TLanes.MultiplyAdd(TLanes.Load(ref panel, line + 3 * apart), w, x3);
+            y3 = TLanes.MultiplyAdd(TLanes.Load(ref panel, line + 3 * apart + lanes), w, y3);
+        }
+        TLanes.Store(x0, ref o, 0);
+        TLanes.Store(y0, ref o, lanes);
+        TLanes.Store(x1, ref o, width);
+        TLanes.Store(y1, ref o, width + lanes);
+        TLanes.Store(x2, ref o, 2 * width);
+        TLanes.Store(y2, ref o, 2 * width + lanes);
+        TLanes.Store(x3, ref o, 3 * width);
+        TLanes.Store(y3, ref o, 3 * width + lanes);
+    }
+
     /// <summary>
     /// The same for one group of rows that are anywhere in the left numbers, and all columns of the panel.
     /// </summary>

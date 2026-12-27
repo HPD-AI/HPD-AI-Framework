@@ -50,6 +50,7 @@ internal sealed class CpuEngine(IKernel[]? kernels = null) : IEngine
         private readonly ReadOnlyMemory<byte>[] _prepared; // the weight that a step reads in its kernel's layout
         private readonly (int Scratch, int Tiles, byte Reads)[] _sizes; // what its kernel said, in numbers, and which inputs it reads
         private readonly LoopProgram?[] _loops;
+        private readonly (int Step, int Weight)[] _keeps; // products with a held weight that this program leaves as it is
         private readonly long[] _scratch;    // where in the block a step has room to work in
         private readonly int _size;          // how large the block is
         private readonly Held _noHeld = new(0);
@@ -118,6 +119,14 @@ internal sealed class CpuEngine(IKernel[]? kernels = null) : IEngine
                     _fixed[i] = Fixed(i);
             }
             _work = [.. Chain.Find(work, steps, _inputs, among)];
+            // Such a weight is often the same from run to run, as when predicting, and is then worth laying out.
+            var keepable = _held.Where(h => h.Step >= 0 && graph.Updates.All(u => u.Weight != h.Weight)).ToDictionary(h => h.Step, h => h.Weight);
+            _keeps =
+            [
+                .. _work.Where(w => w.Chain is null).Select(w => w.Steps[0])
+                    .Where(i => _plans[i] is PanelPlan { CanKeepLayout: true } && preparedInput[i] < 0 && keepable.ContainsKey(_inputs[i][1]))
+                    .Select(i => (i, keepable[_inputs[i][1]]))
+            ];
             Kernels = [.. _work.SelectMany(w => w.Chain?.Taken ?? w.Steps.Where(i => takes[i].Has).Select(i => (steps[i], takes[i].Kernel)))
                 .Concat(_loops.OfType<LoopProgram>().SelectMany(l => l.Kernels))];
 
@@ -268,6 +277,7 @@ internal sealed class CpuEngine(IKernel[]? kernels = null) : IEngine
 
             float[] block = ArrayPool<float>.Shared.Rent(_size);
             var values = Borrow(block, 0);
+            var prepared = _prepared;
             try
             {
                 for (int i = 0; i < _given.Length; i++)
@@ -287,7 +297,14 @@ internal sealed class CpuEngine(IKernel[]? kernels = null) : IEngine
 
                 try
                 {
-                    Work(values, block, 0);
+                    if (_keeps.Length > 0)
+                    {
+                        prepared = ArrayPool<ReadOnlyMemory<byte>>.Shared.Rent(_prepared.Length);
+                        _prepared.CopyTo(prepared, 0);
+                        foreach (var (step, weight) in _keeps)
+                            prepared[step] = ((CpuHeld)held[weight]!).Laid(_plans[step]!);
+                    }
+                    Work(values, block, 0, prepared);
                     for (int i = 0; i < outputs.Length; i++)
                         CopyTarget(values, i, outputs[i]);
                     foreach (var (update, value, rows, inPlace) in _updates)
@@ -308,6 +325,8 @@ internal sealed class CpuEngine(IKernel[]? kernels = null) : IEngine
             {
                 Return(values);
                 ArrayPool<float>.Shared.Return(block);
+                if (prepared != _prepared)
+                    ArrayPool<ReadOnlyMemory<byte>>.Shared.Return(prepared, clearArray: true);
             }
         }
 
@@ -390,7 +409,7 @@ internal sealed class CpuEngine(IKernel[]? kernels = null) : IEngine
                 values[_targets[target]].AsSpan().CopyTo(numbers);
         }
 
-        private void Work(ArraySegment<float>[] values, float[] block, int start)
+        private void Work(ArraySegment<float>[] values, float[] block, int start, ReadOnlyMemory<byte>[] prepared)
         {
             foreach (var (steps, chain) in _work)
             {
@@ -409,7 +428,7 @@ internal sealed class CpuEngine(IKernel[]? kernels = null) : IEngine
                     var (scratch, tiles, reads) = _sizes[i];
                     var call = new KernelCall(
                         Numbers(values, x, 0, reads), Numbers(values, x, 1, reads), Numbers(values, x, 2, reads), values[i],
-                        new(block, start + (int)_scratch[i], scratch), _prepared[i], D: Numbers(values, x, 3, reads));
+                        new(block, start + (int)_scratch[i], scratch), prepared[i], D: Numbers(values, x, 3, reads));
                     plan.Setup(call);
                     Cores.Run(plan, tiles, call);
                     plan.Finish(call);
@@ -465,7 +484,7 @@ internal sealed class CpuEngine(IKernel[]? kernels = null) : IEngine
                 {
                     program.SetInput(all, 0, list);
                     program.SetTarget(all, 0, output);
-                    program.Work(all, block, inner);
+                    program.Work(all, block, inner, program._prepared);
                     program.CopyTarget(all, 0, output);
                     return output;
                 }
