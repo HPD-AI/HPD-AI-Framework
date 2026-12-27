@@ -9,29 +9,35 @@ using System.Numerics.Tensors;
 internal static class PlainAttention
 {
     /// <summary>The keys with their last two axes exchanged, so that a query meets many of them at once.</summary>
-    public static void Turn(Tensor t, ReadOnlySpan<float> keys, Span<float> scratch)
+    public static void Turn(Tensor t, ReadOnlySpan<float> keys, ReadOnlySpan<float> before, Span<float> scratch)
     {
         int[] sizes = t.Inputs[1].Sizes;
         int places = sizes[^2], width = sizes[^1], block = places * width;
+        // Only those that a query looks at.
+        int met = Seen(t, before, t.Sizes[^2] - 1, places);
         for (int start = 0; start < keys.Length; start += block)
-        for (int j = 0; j < places; j++)
+        for (int j = 0; j < met; j++)
         for (int d = 0; d < width; d++)
             scratch[start + d * places + j] = keys[start + j * width + d];
     }
 
+    // How many keys the query at this position looks at.
+    private static int Seen(Tensor t, ReadOnlySpan<float> before, int position, int places)
+        => t.Args[0] == 1 ? (int)Math.Clamp(position + 1 + (before.IsEmpty ? 0f : before[0]), 0, places) : places;
+
     public static void Compute(
-        Tensor t, ReadOnlySpan<float> queries, ReadOnlySpan<float> values, Span<float> scratch, Span<float> result, int part, int parts)
+        Tensor t, ReadOnlySpan<float> queries, ReadOnlySpan<float> values, ReadOnlySpan<float> before, Span<float> scratch,
+        Span<float> result, int part, int parts)
     {
         int[] keys = t.Inputs[1].Sizes;
         int count = t.Sizes[^2], size = t.Sizes[^1], places = keys[^2], width = keys[^1], rows = t.Length / size;
-        bool causal = t.Args[0] == 1;
         float scale = 1 / MathF.Sqrt(width);
         var turned = scratch[..t.Inputs[1].Length];
         var mine = scratch.Slice(turned.Length + part * places * 2, places);
 
         for (int row = (int)((long)rows * part / parts); row < (int)((long)rows * (part + 1) / parts); row++)
         {
-            int batch = row / count, seen = causal ? Math.Min(row % count + 1, places) : places;
+            int batch = row / count, seen = Seen(t, before, row % count, places);
             var scores = mine[..seen];
             scores.Clear();
             for (int d = 0; d < width; d++)

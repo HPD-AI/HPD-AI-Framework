@@ -68,11 +68,6 @@ public sealed partial class MultiHeadAttention(int heads, bool causal = false, i
         var allValues = seenValues.Write(value, 2, before);
         read.Set(before + length);
 
-        // Each new position looks at all before it and itself, and at nothing that is not yet written.
-        var places = Tensor.Reshape(Tensor.Range(remember), 1, remember);
-        var last = Tensor.Reshape(Tensor.Range(length), length, 1) + before;
-        var scores = Tensor.MatMul(query, Tensor.Transpose(allKeys)) * (1 / MathF.Sqrt(size));
-        scores = Tensor.Where(places > last, -1e30f, scores);
-        return Tensor.MatMul(Tensor.Softmax(scores), allValues);
+        return Tensor.Attend(query, allKeys, allValues, causal: true, before);
     }
 }

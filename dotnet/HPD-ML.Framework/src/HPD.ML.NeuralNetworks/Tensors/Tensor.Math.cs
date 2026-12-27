@@ -171,8 +171,16 @@ public sealed partial class Tensor
     /// The last two axes are positions and width; axes before them are repeated where needed.
     /// </summary>
     /// <param name="causal">Whether a position may only look at itself and those before it, as in writing text.</param>
-    public static Tensor Attend(Tensor query, Tensor key, Tensor value, bool causal = false)
+    /// <param name="before">
+    /// For causal attention over keys that were kept from earlier: how many of them come before the first query, a whole
+    /// number. A query then looks at those and at the ones up to its own position, and at none after, which need not be
+    /// written yet. The built-in engine does no work for them.
+    /// </param>
+    public static Tensor Attend(Tensor query, Tensor key, Tensor value, bool causal = false, Tensor? before = null)
     {
+        if (before is not null && (!causal || before.Length != 1))
+            throw new ArgumentException($"Only causal attention has positions before its queries, and {before} must be one number.");
+
         if (query.Sizes.Length < 2 || key.Sizes.Length < 2 || value.Sizes.Length < 2 || query.Sizes[^1] != key.Sizes[^1]
             || key.Sizes[^2] != value.Sizes[^2])
             throw new ArgumentException(
@@ -183,16 +191,39 @@ public sealed partial class Tensor
         // Axes before the last two are repeated where needed, as for MatMul.
         int[] lead = Common(query, key, query.Sizes[..^2], key.Sizes[..^2]);
         lead = Common(query, value, lead, value.Sizes[..^2]);
-        return new(Op.Attend, [.. lead, queries, size],
-            [Expand(query, [.. lead, queries, width]), Expand(key, [.. lead, keys, width]), Expand(value, [.. lead, keys, size])],
+        Tensor[] inputs = [Expand(query, [.. lead, queries, width]), Expand(key, [.. lead, keys, width]), Expand(value, [.. lead, keys, size])];
+        return new(Op.Attend, [.. lead, queries, size], before is null ? inputs : [.. inputs, before],
             [causal ? 1 : 0, Recording.Current?.Half == true ? 1 : 0]);
     }
 
+    // With more lines on the left than this, turning the table over once costs less than it saves.
+    private const int FewLines = 64;
+
+    /// <summary>
+    /// <c>MatMul(a, Transpose(table))</c>: for every line of a, its product with every line of the table, such as a score
+    /// for every word. With few lines in a, as when a text is written word by word, the table is not turned over each time.
+    /// </summary>
+    /// <param name="table">A matrix whose lines are as wide as those of a.</param>
+    public static Tensor MatMulTransposed(Tensor a, Tensor table)
+    {
+        if (a.Sizes.Length < 2 || table.Sizes.Length != 2 || a.Sizes[^1] != table.Sizes[1])
+            throw new ArgumentException($"It takes lines and a matrix of lines of the same width, not {a} and {table}.");
+        return a.Length / a.Sizes[^1] > FewLines
+            ? MatMul(a, Transpose(table))
+            : new(Op.MatMulTransposed, [.. a.Sizes[..^1], table.Sizes[0]], [a, table], Recording.Current?.Half == true ? [1] : []);
+    }
+
     /// <summary>The share that each query gives each key, from the scores, as <see cref="Attend"/> does it.</summary>
-    internal static Tensor Shares(Tensor query, Tensor key, bool causal)
+    internal static Tensor Shares(Tensor query, Tensor key, bool causal, Tensor? before = null)
     {
         var scores = MatMul(query, Transpose(key)) * (1 / MathF.Sqrt(query.Sizes[^1]));
-        if (causal)
+        if (before is not null)
+        {
+            // The last key each query may look at moves on with what came before.
+            var last = Reshape(Range(query.Sizes[^2]), query.Sizes[^2], 1) + before;
+            scores = Where(Reshape(Range(key.Sizes[^2]), 1, key.Sizes[^2]) > last, -1e30f, scores);
+        }
+        else if (causal)
         {
             int queries = query.Sizes[^2], keys = key.Sizes[^2];
             var allowed = Constant(

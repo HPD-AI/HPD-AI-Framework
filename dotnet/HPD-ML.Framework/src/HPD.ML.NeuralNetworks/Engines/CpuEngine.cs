@@ -350,7 +350,7 @@ internal sealed class CpuEngine(IKernel[]? kernels = null) : IEngine
             var numbers = new float[tensor.Length];
             var room = new MemoryPlan();
             room.Take((plan.Sizes.Scratch + 3) / sizeof(float));
-            NeuralNetworks.Kernels.Call(plan, new(Numbers(0), Numbers(1), Numbers(2), (ArraySegment<float>)numbers, new float[room.Size]));
+            NeuralNetworks.Kernels.Call(plan, new(Numbers(0), Numbers(1), Numbers(2), (ArraySegment<float>)numbers, new float[room.Size], D: Numbers(3)));
             return numbers;
 
             KernelValue Numbers(int input)
@@ -409,7 +409,7 @@ internal sealed class CpuEngine(IKernel[]? kernels = null) : IEngine
                     var (scratch, tiles, reads) = _sizes[i];
                     var call = new KernelCall(
                         Numbers(values, x, 0, reads), Numbers(values, x, 1, reads), Numbers(values, x, 2, reads), values[i],
-                        new(block, start + (int)_scratch[i], scratch), _prepared[i]);
+                        new(block, start + (int)_scratch[i], scratch), _prepared[i], D: Numbers(values, x, 3, reads));
                     plan.Setup(call);
                     Cores.Run(plan, tiles, call);
                     plan.Finish(call);

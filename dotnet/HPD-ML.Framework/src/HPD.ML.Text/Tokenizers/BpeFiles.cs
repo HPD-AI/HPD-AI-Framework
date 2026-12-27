@@ -133,7 +133,8 @@ internal sealed partial class BpeModel
                 CheckPostProcessor(after);
 
             var model = root.GetProperty("model");
-            if (!Given(model, "type", out var type) || type.GetString() != "BPE")
+            // Older files, GPT-2's published one among them, leave the type out: merges are what make it BPE.
+            if (Given(model, "type", out var type) ? type.GetString() != "BPE" : !Given(model, "merges", out _))
                 throw new ArgumentException("The model is not of type BPE.");
             Known(model, "The model", "type", "vocab", "merges", "dropout", "unk_token", "continuing_subword_prefix",
                 "end_of_word_suffix", "fuse_unk", "byte_fallback", "ignore_merges", "byte_level");

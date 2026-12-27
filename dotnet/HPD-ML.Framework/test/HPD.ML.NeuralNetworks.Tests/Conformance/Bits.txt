@@ -640,3 +640,13 @@ Order | Order of equal numbers of 33, 3 rows | 47A02023A926298C
 Order | Order of equal numbers of 33, 13 rows | E638ACC3611AB5BC
 Order | Order of equal numbers of 60001, 1 rows | 5A5FBC67D531A602
 Order | Order of equal numbers of 259, 257 rows | A6C275C048537EE7
+MatMulTransposed | MatMulTransposed 1 with 1 of 1, 1 rows | A404DBE9A906FB75
+MatMulTransposed | MatMulTransposed 1 with 1 of 1, 4 rows | F3CC62425C60F0C4
+MatMulTransposed | MatMulTransposed 1 with 7 of 5, 1 rows | C5B6517DD2E941FD
+MatMulTransposed | MatMulTransposed 1 with 7 of 5, 4 rows | 33143588DBEA3DDC
+MatMulTransposed | MatMulTransposed 3 with 4 of 13, 1 rows | BDB31A55BDCA2C5D
+MatMulTransposed | MatMulTransposed 3 with 4 of 13, 4 rows | 7C998ECA9B00031A
+MatMulTransposed | MatMulTransposed 1 with 1001 of 64, 1 rows | 32AE7AC28E9F7D4A
+MatMulTransposed | MatMulTransposed 1 with 1001 of 64, 4 rows | 5DA42BF6E2D32BCD
+MatMulTransposed | MatMulTransposed 9 with 300 of 33, 1 rows | DDEA245E0885BD1A
+MatMulTransposed | MatMulTransposed 9 with 300 of 33, 4 rows | F11066CD1C12E77C

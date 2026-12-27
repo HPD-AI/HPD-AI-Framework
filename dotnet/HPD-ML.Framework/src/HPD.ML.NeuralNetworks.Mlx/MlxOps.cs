@@ -320,6 +320,13 @@ internal sealed unsafe class MlxOps(MlxLibrary library) : IDisposable
             }
             case Op.MatMul:
                 return t.Args.Length == 0 ? Two(&mlx_matmul, a, inputs[1]) : InHalf(a, inputs[1]);
+            case Op.MatMulTransposed:
+            {
+                // Turning over costs nothing here: it is another way to read the same numbers.
+                var turned = mlx_array_new();
+                Made(turned, mlx_transpose(&turned, inputs[1], _s));
+                return t.Args.Length == 0 ? Two(&mlx_matmul, a, turned) : InHalf(a, turned);
+            }
             case Op.Conv:
             {
                 int padding = t.Args[1];
@@ -421,17 +428,19 @@ internal sealed unsafe class MlxOps(MlxLibrary library) : IDisposable
     /// </summary>
     /// <summary>
     /// MLX's own attention, which on a Mac is made for the graphics processor. Its causal mask lines the ends of the two up,
-    /// so when a causal one has other numbers of queries and keys, it is made of its parts.
+    /// so when a causal one has other numbers of queries and keys, or keys kept from earlier, it is made of its parts.
     /// </summary>
     private mlx_array_ Attend(Tensor t, ReadOnlySpan<mlx_array_> inputs, mlx_array_ scale)
     {
         bool causal = t.Args[0] == 1;
         int[] queries = t.Inputs[0].Sizes, keys = t.Inputs[1].Sizes, values = t.Inputs[2].Sizes;
-        if (causal && queries[^2] != keys[^2])
+        if (causal && (queries[^2] != keys[^2] || t.Inputs.Length > 3))
         {
             Tensor[] given = [.. t.Inputs.Select(x => new Tensor(Op.Input, x.Sizes))];
-            var whole = Tensor.MatMul(Tensor.Shares(given[0], given[1], causal), given[2]);
-            var made = new Dictionary<Tensor, mlx_array_> { [given[0]] = inputs[0], [given[1]] = inputs[1], [given[2]] = inputs[2] };
+            var whole = Tensor.MatMul(Tensor.Shares(given[0], given[1], causal, given.Length > 3 ? given[3] : null), given[2]);
+            var made = new Dictionary<Tensor, mlx_array_>();
+            for (int i = 0; i < given.Length; i++)
+                made[given[i]] = inputs[i];
             foreach (var step in new Graph(given, [whole]).Steps)
                 if (!made.ContainsKey(step))
                     made[step] = Step(step, [.. step.Inputs.Select(x => made[x])], scale);

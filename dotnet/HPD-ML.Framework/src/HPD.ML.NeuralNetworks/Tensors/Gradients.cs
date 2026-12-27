@@ -281,13 +281,19 @@ public sealed class Gradients
                 add(b, () => Tensor.MatMul(Tensor.Transpose(a), g));
                 break;
 
+            case Op.MatMulTransposed:
+                add(a, () => Tensor.MatMul(g, b));
+                add(b, () => Tensor.MatMul(
+                    Tensor.Transpose(Tensor.Reshape(g, -1, b.Sizes[0])), Tensor.Reshape(a, -1, b.Sizes[1])));
+                break;
+
             case Op.Attend:
             {
                 // By the rule for a product and for Softmax, from the shares, which are computed again.
                 var (query, key, value) = (t.Inputs[0], t.Inputs[1], t.Inputs[2]);
                 float scale = 1 / MathF.Sqrt(query.Sizes[^1]);
                 Tensor? shares = null, scores = null;
-                Tensor Shares() => shares ??= Tensor.Shares(query, key, t.Args[0] == 1);
+                Tensor Shares() => shares ??= Tensor.Shares(query, key, t.Args[0] == 1, t.Inputs.Length > 3 ? t.Inputs[3] : null);
                 Tensor Scores()
                 {
                     if (scores is not null)

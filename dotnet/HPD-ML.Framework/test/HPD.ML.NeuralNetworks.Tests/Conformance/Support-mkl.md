@@ -45,3 +45,4 @@ Written by `RecordedTests` from what the engine did with every case in `Cases.cs
 | IsEqual | yes | none |
 | Order | yes | none |
 | Attend | yes | yes |
+| MatMulTransposed | yes | yes |

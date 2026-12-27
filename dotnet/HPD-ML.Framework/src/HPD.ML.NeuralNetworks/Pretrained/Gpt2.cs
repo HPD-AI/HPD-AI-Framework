@@ -40,7 +40,7 @@ public sealed partial class Gpt2(int words, int positions, int width, int layers
         var y = places.Forward(Take(numbers, x));
         foreach (var block in blocks)
             y = block.Forward(y);
-        return MatMul(last.Forward(y), Transpose(numbers));
+        return MatMulTransposed(last.Forward(y), numbers);
     }
 
     /// <summary>

@@ -459,6 +459,8 @@ internal sealed class StableHlo
                 return Order(In(0), sizes);
             case Op.Attend:
                 return Attend(t, scope);
+            case Op.MatMulTransposed:
+                return AsParts(t, scope, given => Tensor.MatMul(given[0], Tensor.Transpose(given[1])), half: t.Args.Length > 0);
             case Op.ByteMatMul:
                 return ByteMatMul(t, scope);
             case Op.While:
@@ -512,12 +514,17 @@ internal sealed class StableHlo
     /// products in 16 bits if it may.
     /// </summary>
     private string Attend(Tensor t, Scope scope)
+        => AsParts(t, scope, given => Tensor.MatMul(
+            Tensor.Shares(given[0], given[1], t.Args[0] == 1, given.Length > 3 ? given[3] : null), given[2]), half: t.Args[1] == 1);
+
+    // An operation that is written as other operations.
+    private string AsParts(Tensor t, Scope scope, Func<Tensor[], Tensor> parts, bool half)
     {
         Tensor[] given = [.. t.Inputs.Select(x => new Tensor(Op.Input, x.Sizes))];
         Tensor whole;
-        using (var recording = new Recording(training: false) { Half = t.Args[1] == 1 })
+        using (var recording = new Recording(training: false) { Half = half })
         {
-            whole = Tensor.MatMul(Tensor.Shares(given[0], given[1], t.Args[0] == 1), given[2]);
+            whole = parts(given);
             recording.Complete();
         }
 

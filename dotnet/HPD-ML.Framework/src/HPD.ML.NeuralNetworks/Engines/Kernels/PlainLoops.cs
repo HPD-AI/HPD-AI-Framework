@@ -24,20 +24,26 @@ internal static class PlainMatrices
             Convolve(t, a, b, result);
     }
 
-    /// <summary>Adds left x right to the result, line after line of the right matrix.</summary>
+    /// <summary>
+    /// Adds left x right to the result, line after line of the right matrix, in all columns or in <paramref name="count"/>
+    /// of them from <paramref name="first"/> on. Each column comes to the same bits either way.
+    /// </summary>
     public static void MultiplyInOrder(
-        ReadOnlySpan<float> left, ReadOnlySpan<float> right, Span<float> result, int matrices, int rows, int inner, int columns)
+        ReadOnlySpan<float> left, ReadOnlySpan<float> right, Span<float> result, int matrices, int rows, int inner, int columns,
+        int first = 0, int count = -1)
     {
+        if (count < 0)
+            count = columns - first;
         for (int m = 0; m < matrices; m++)
         for (int r = 0; r < rows; r++)
         {
-            var row = result.Slice((m * rows + r) * columns, columns);
+            var row = result.Slice((m * rows + r) * columns + first, count);
             for (int k = 0; k < inner; k++)
             {
                 float weight = left[(m * rows + r) * inner + k];
-                var line = right.Slice((m * inner + k) * columns, columns);
+                var line = right.Slice((m * inner + k) * columns + first, count);
                 // Short lines are not worth the call.
-                if (columns >= 8)
+                if (count >= 8)
                     System.Numerics.Tensors.TensorPrimitives.FusedMultiplyAdd(line, weight, row, row);
                 else
                     for (int c = 0; c < line.Length; c++) row[c] = MathF.FusedMultiplyAdd(weight, line[c], row[c]);

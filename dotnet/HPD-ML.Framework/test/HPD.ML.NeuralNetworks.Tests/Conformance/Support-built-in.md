@@ -59,3 +59,4 @@ The first of them that accepts an operation is taken.
 | IsEqual | yes | none |
 | Order | yes | none |
 | Attend | yes | yes |
+| MatMulTransposed | yes | yes |

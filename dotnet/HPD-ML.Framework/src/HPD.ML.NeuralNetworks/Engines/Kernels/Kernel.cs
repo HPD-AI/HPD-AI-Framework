@@ -96,6 +96,7 @@ internal sealed record CompactNumbers(ElementType Type, ReadOnlyMemory<float> Sc
 /// <param name="A">The first input, if there is one and the kernel reads it.</param>
 /// <param name="B">The second one.</param>
 /// <param name="C">The third one.</param>
+/// <param name="D">The fourth one.</param>
 /// <param name="Output">Whatever is in it is written over, unless <paramref name="Add"/> says otherwise.</param>
 /// <param name="Scratch">Room to work in, as much as the plan asked for.</param>
 /// <param name="Prepared">What <see cref="IKernelPlan.Prepare"/> wrote, or empty.</param>
@@ -103,7 +104,7 @@ internal sealed record CompactNumbers(ElementType Type, ReadOnlyMemory<float> Sc
 /// <param name="All">Only for a <see cref="Chain"/>: the numbers of every step.</param>
 internal readonly record struct KernelCall(
     KernelValue A, KernelValue B, KernelValue C, KernelValue Output, ArraySegment<float> Scratch,
-    ReadOnlyMemory<byte> Prepared = default, bool Add = false, ArraySegment<float>[]? All = null);
+    ReadOnlyMemory<byte> Prepared = default, bool Add = false, ArraySegment<float>[]? All = null, KernelValue D = default);
 
 /// <summary>The instructions that may be used here.</summary>
 internal readonly record struct Processor(bool Avx2, bool Avx512, bool AdvSimd)

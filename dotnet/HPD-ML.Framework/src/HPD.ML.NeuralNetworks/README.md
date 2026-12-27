@@ -467,7 +467,7 @@ Run a predicting `Step` with the start of the text, then with each new word alon
 A `Generator` does this for you. It works on word numbers, not yet on text:
 
 ```csharp
-var generator = new Generator(model, new() { Temperature = 0.8f, TopP = 0.9f, MaxNewTokens = 200, EndTokens = [0] });
+var generator = new Generator(new Gpt2(words: 100, positions: 64, width: 32, layers: 2, heads: 4), new() { Temperature = 0.8f, TopP = 0.9f, MaxNewTokens = 200, EndTokens = [0] });
 foreach (int id in generator.Run([5, 17, 3])) { }
 ```
 
@@ -480,9 +480,9 @@ where what the network remembers is full.
 GPT-2 can be run with the weights OpenAI and others published. Put its `config.json` and `model.safetensors` in a folder:
 
 ```csharp
-var network = Gpt2.FromFolder("gpt2");
-var step = new Step(x => [network.Forward(x[0])], training: false);
-var scores = step.Run(new Values([15496, 995], 1, 2))[0];      // a score for every word to come next
+var gpt2 = Gpt2.FromFolder("gpt2");
+var reads = new Step(x => [gpt2.Forward(x[0])], training: false);
+var scores = reads.Run(new Values([15496, 995], 1, 2))[0];    // a score for every word to come next
 ```
 
 For a network of your own, `Load` takes each weight from a `SafeTensorsFile`: you say in which tensor each one is.

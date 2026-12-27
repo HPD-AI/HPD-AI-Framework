@@ -38,6 +38,20 @@ public class TokenizerTests
     }
 
     [Fact]
+    public void AFileThatLeavesOutItsType_IsRead_AsGpt2sPublishedOneIs()
+    {
+        var file = System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(At("gpt2.tokenizer.json")))!;
+        Assert.True(file["model"]!.AsObject().Remove("type"));
+        var path = Path.GetTempFileName();
+        try
+        {
+            File.WriteAllText(path, file.ToJsonString());
+            Assert.Equal(Answers.numbers["gpt2"][2], Tokenizer.HuggingFace(path).Encode(Answers.texts[2]));
+        }
+        finally { File.Delete(path); }
+    }
+
+    [Fact]
     public void AWriter_GivesACharacterOnlyWhenItIsWhole()
     {
         var tokens = Tokenizer.Tiktoken(At("cl100k.tiktoken"), Split.Cl100k, new Dictionary<string, int> { ["<|end|>"] = 100_000 });

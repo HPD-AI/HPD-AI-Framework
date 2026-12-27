@@ -47,6 +47,8 @@ public class GradientTests
         [Op.Power] = new(x => Pow(x[0], x[1]), Between(0.8f, 1.8f, 2, 3), Around0(3)),
         [Op.Attend] = new(
             x => new(Op.Attend, [2, 3, 2], [x[0], x[1], x[2]], [1, 0]), Around0(2, 3, 4), Around0(2, 3, 4), Around0(2, 3, 2)),
+        [Op.MatMulTransposed] = new(
+            x => new(Op.MatMulTransposed, [2, 3, 5], [x[0], x[1]]), Around0(2, 3, 4), Around0(5, 4)),
         [Op.IsEqual] = new(x => x[0] * Equal(x[0], x[0]), Around0(2, 3)),
         [Op.Order] = new(x => x[0] * new Tensor(Op.Order, [2, 3], [x[0]]), Apart(2, 3)),
         [Op.IsPositive] = new(x => x[0] * (x[0] > 0f), Apart(2, 3)),
@@ -84,7 +86,7 @@ public class GradientTests
     [Fact]
     public void EveryOperation_HasACase_ThatUsesIt()
     {
-        Assert.Equal(41, Operations.Length);
+        Assert.Equal(42, Operations.Length);
         Assert.Equal(Operations, Cases.Keys.Order());
         Assert.All(Cases, c =>
         {

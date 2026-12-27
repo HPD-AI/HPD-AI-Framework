@@ -206,13 +206,25 @@ internal static class Cases
             .. EachWidth("Order of equal numbers", (r, w) => Of(
                 x => new(Op.Order, x[0].Sizes, [RoundToWhole(x[0])]), Rows(r, w) with { Slope = false }))
         ],
+        [Op.MatMulTransposed] =
+        [
+            .. new (int Rows, int Lines, int Width)[] { (1, 1, 1), (1, 7, 5), (3, 4, 13), (1, 1001, 64), (9, 300, 33) }
+                .Select(s => Alone($"MatMulTransposed {s.Rows} with {s.Lines} of {s.Width}", [1, 4], r => Of(
+                    x => new(Op.MatMulTransposed, [r, s.Rows, s.Lines], [x[0], x[1]]),
+                    Rows(r, s.Rows, s.Width), Shared(s.Lines, s.Width))))
+        ],
         [Op.Attend] =
         [
             .. new (int Queries, int Keys, int Width, int Size, bool Causal)[]
                 { (1, 1, 1, 1, false), (3, 5, 4, 2, false), (5, 5, 8, 8, true), (7, 3, 9, 1, true), (19, 33, 17, 6, false), (40, 40, 64, 64, true) }
                 .Select(s => Alone($"Attend {s.Queries} to {s.Keys} of {s.Width}{(s.Causal ? ", causal" : "")}", [1, 4], r => Of(
                     x => new(Op.Attend, [r, s.Queries, s.Size], [x[0], x[1], x[2]], [s.Causal ? 1 : 0, 0]),
-                    Rows(r, s.Queries, s.Width), Rows(r, s.Keys, s.Width), Rows(r, s.Keys, s.Size))))
+                    Rows(r, s.Queries, s.Width), Rows(r, s.Keys, s.Width), Rows(r, s.Keys, s.Size)))),
+            // Keys kept from earlier: so many come before the first query. Those after a query's own are not looked at.
+            .. new[] { (1, 0), (1, 6), (1, 19), (4, 9) }
+                .Select(s => Alone($"Attend {s.Item1} after {s.Item2} of 20 kept", [1, 4], r => Of(
+                    x => new(Op.Attend, [r, s.Item1, 8], [x[0], x[1], x[2], Constant([s.Item2], 1)], [1, 0]),
+                    Rows(r, s.Item1, 8), Rows(r, 20, 8), Rows(r, 20, 8))))
         ],
         // Rounded, so that some are equal.
         [Op.IsEqual] =

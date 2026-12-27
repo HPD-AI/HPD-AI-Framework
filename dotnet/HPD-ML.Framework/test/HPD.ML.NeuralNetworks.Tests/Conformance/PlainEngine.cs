@@ -119,7 +119,7 @@ internal sealed class PlainEngine : IEngine
                 var result = new float[t.Length];
                 for (int row = 0; row < t.Length / size; row++)
                 {
-                    int batch = row / queries, i = row % queries, seen = t.Args[0] == 1 ? Math.Min(i + 1, keys) : keys;
+                    int batch = row / queries, i = row % queries, seen = t.Args[0] == 1 ? Math.Min(i + 1 + (x.Length > 3 ? (int)x[3][0] : 0), keys) : keys;
                     var scores = new float[seen];
                     for (int j = 0; j < seen; j++)
                     {
@@ -200,6 +200,17 @@ internal sealed class PlainEngine : IEngine
                     return there[args[0]] >= 0 && there[args[0]] < from[args[0]] ? x[0][At(from, there)] : 0;
                 });
 
+            case Op.MatMulTransposed:
+            {
+                int lines = sizes[^1], width = from[^1];
+                return Each(i =>
+                {
+                    double sum = 0;
+                    for (int d = 0; d < width; d++)
+                        sum += (double)x[0][i / lines * width + d] * x[1][i % lines * width + d];
+                    return (float)sum;
+                });
+            }
             case Op.MatMul:
             {
                 int rows = sizes[^2], columns = sizes[^1], inner = from[^1];

@@ -49,5 +49,11 @@ internal enum Op
     /// Attention of queries, keys and values: Softmax(q x k^T / Sqrt(width)) x v. Args are whether a query may only look at
     /// the keys up to its own place, and whether the engine may compute in 16 bits.
     /// </summary>
-    Attend
+    Attend,
+
+    /// <summary>
+    /// For every line of the first, its product with every line of the second, a matrix: a x b^T, without turning b over.
+    /// Args are as those of MatMul.
+    /// </summary>
+    MatMulTransposed
 }

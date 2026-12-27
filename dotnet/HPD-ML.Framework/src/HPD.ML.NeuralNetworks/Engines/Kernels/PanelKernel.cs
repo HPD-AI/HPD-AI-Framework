@@ -25,6 +25,9 @@ internal sealed class PanelPlan : IKernelPlan
     // Below this many multiplications, telling another core costs more than it saves.
     private const long LeastWork = 250_000;
 
+    // Two cores must not write to one line of memory all the time.
+    private const int LeastColumns = 64;
+
     private readonly Op _op;
     private readonly int _matrices, _rows, _inner, _columns; // the size of the products
     private readonly int _panels, _rowGroups;                // how the parts divide them
@@ -69,7 +72,8 @@ internal sealed class PanelPlan : IKernelPlan
         _rowGroups = (_rows + Panels.Rows - 1) / Panels.Rows;
         long work = (long)_matrices * _rows * _inner * _columns;
         int parts = (int)Math.Clamp(work / LeastWork, 1, mostTiles);
-        _parts = _isSmall ? 1 : Math.Min(parts, Items);
+        // Few rows are done in order, and shared by their columns.
+        _parts = Math.Min(parts, _isSmall ? Math.Max(1, _columns / LeastColumns) : Items);
 
         // In long, because it may be too much. The memory plan then says so.
         var (shared, own) = _op switch
@@ -109,7 +113,9 @@ internal sealed class PanelPlan : IKernelPlan
     {
         if (_isSmall)
         {
-            PlainMatrices.MultiplyInOrder(call.A.Floats, call.B.Floats, call.Output.Floats, _matrices, _rows, _inner, _columns);
+            int from = (int)((long)_columns * part / _parts), to = part == _parts - 1 ? _columns : (int)((long)_columns * (part + 1) / _parts);
+            PlainMatrices.MultiplyInOrder(
+                call.A.Floats, call.B.Floats, call.Output.Floats, _matrices, _rows, _inner, _columns, from, to - from);
             return;
         }
         int first = (int)((long)Items * part / _parts), end = (int)((long)Items * (part + 1) / _parts);

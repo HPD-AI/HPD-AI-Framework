@@ -60,6 +60,13 @@ internal sealed class PlainPlan : IKernelPlan
             _parts = (int)Math.Clamp(steps / LeastWork, 1, Math.Min(rows, mostTiles));
             return;
         }
+        if (tensor.Op == Op.MatMulTransposed)
+        {
+            // Each part does some of the lines of the table.
+            long steps = (long)tensor.Length * tensor.Inputs[1].Sizes[1];
+            _parts = (int)Math.Clamp(steps / LeastWork, 1, Math.Min(tensor.Sizes[^1], mostTiles));
+            return;
+        }
         int[] sizes = tensor.Sizes, from = tensor.Inputs[0].Sizes, args = tensor.Args;
         switch (tensor.Op)
         {
@@ -117,7 +124,7 @@ internal sealed class PlainPlan : IKernelPlan
     public void Setup(in KernelCall call)
     {
         if (_tensor.Op == Op.Attend)
-            PlainAttention.Turn(_tensor, call.B.Floats, call.Scratch);
+            PlainAttention.Turn(_tensor, call.B.Floats, call.D.Floats, call.Scratch);
         // What is not written by the parts must be 0, or lower than everything.
         if (_tensor.Op is Op.Sum or Op.Pad or Op.AddAt)
             call.Output.Floats.AsSpan().Clear();
@@ -138,7 +145,9 @@ internal sealed class PlainPlan : IKernelPlan
         else if (_tensor.Op == Op.FirstAt)
             FirstAt(a, MemoryMarshal.Cast<float, long>(call.Scratch.AsSpan())[..a.Count], result);
         else if (_tensor.Op == Op.Attend)
-            PlainAttention.Compute(_tensor, call.A.Floats, call.C.Floats, call.Scratch, result, part, _parts);
+            PlainAttention.Compute(_tensor, call.A.Floats, call.C.Floats, call.D.Floats, call.Scratch, result, part, _parts);
+        else if (_tensor.Op == Op.MatMulTransposed)
+            Dots(a, call.B.Floats, result, part);
         else if (_tensor.Op == Op.Order)
             Order(a, MemoryMarshal.Cast<float, long>(call.Scratch.AsSpan())[.._tensor.Sizes[^1]], result);
         else if (_axes.Length > 0)
@@ -155,6 +164,18 @@ internal sealed class PlainPlan : IKernelPlan
         }
 
         static Span<float> Part(ArraySegment<float> all, int first, int count) => all.Array is null ? default : all.AsSpan(first, count);
+    }
+
+    private void Dots(ReadOnlySpan<float> left, ReadOnlySpan<float> table, Span<float> result, int part)
+    {
+        int lines = _tensor.Sizes[^1], width = _tensor.Inputs[1].Sizes[1], rows = _tensor.Length / lines;
+        int first = (int)((long)lines * part / _parts), end = (int)((long)lines * (part + 1) / _parts);
+        for (int line = first; line < end; line++)
+        {
+            var other = table.Slice(line * width, width);
+            for (int row = 0; row < rows; row++)
+                result[row * lines + line] = TensorPrimitives.Dot(left.Slice(row * width, width), other);
+        }
     }
 
     /// <summary>Sorted by number and then by place, the first place of each number leads those of the same.</summary>
