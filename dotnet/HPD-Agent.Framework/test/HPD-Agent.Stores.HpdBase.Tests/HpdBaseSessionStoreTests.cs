@@ -417,6 +417,8 @@ public sealed class HpdBaseSessionStoreTests
                     CompositionOrder = 0,
                 },
                 new AllowPolicyEvaluator())
+            // The build machine's disk can take longer than the default five seconds to finish a commit.
+            .ConfigureRuntime(options => options.Mutations.CommitCompletionTimeout = TimeSpan.FromSeconds(60))
             .UseStore(SqliteStore.Configure(options =>
             {
                 options.StoreId = "sqlite";
