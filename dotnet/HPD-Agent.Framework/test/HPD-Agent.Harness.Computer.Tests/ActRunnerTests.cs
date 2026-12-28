@@ -1087,7 +1087,9 @@ public sealed class ActRunnerTests
     {
         var (desk, host) = await StartAsync();
         desk.SignalOnPerform = true;
-        desk.OnPerform = () => _ = Task.Run(async () => { await Task.Delay(50); desk.OpenOther(); });
+        var since = new System.Diagnostics.Stopwatch(); // by the clock when it is looked for: no timer that can come late
+        desk.OnPerform = since.Start;
+        desk.OnList = () => since.ElapsedMilliseconds >= 50;
 
         var result = await Run(host, null, "w1", new ActPress { Target = "e2" });
 
@@ -1101,11 +1103,20 @@ public sealed class ActRunnerTests
     [InlineData(false, false)] // one never heard: it gets that time before it is read at all
     public async Task A_change_that_comes_late_is_still_reported(bool speaks, bool tells)
     {
-        var (desk, host) = await StartAsync();
-        if (speaks) { await host.Observed.Picture.FeedAsync(default); desk.Stir(); }
-        desk.OnPerform = () => _ = Task.Run(async () => { await Task.Delay(220); desk.Values["n3"] = "Saved"; if (tells) desk.Stir(); });
+        ActResult result;
+        var since = new System.Diagnostics.Stopwatch();
+        var tries = 0;
+        do
+        {
+            var (desk, host) = await StartAsync();
+            if (speaks) { await host.Observed.Picture.FeedAsync(default); desk.Stir(); }
+            desk.OnPerform = () => { since.Restart(); if (tells) _ = Task.Delay(220).ContinueWith(_ => desk.Stir()); };
+            desk.OnRead = () => { if (since.ElapsedMilliseconds >= 220) desk.Values["n3"] = "Saved"; };
 
-        var result = await Run(host, null, "w1", new ActPress { Target = "e2" });
+            result = await Run(host, null, "w1", new ActPress { Target = "e2" });
+        }
+        // A machine so slow that the first look took all the time a late change is given tells nothing: once more.
+        while (result.Changes!.Single().Outline is not { Length: > 0 } && since.ElapsedMilliseconds >= 350 && ++tries < 5);
 
         result.Changes!.Single().Outline.Should().Contain("~ e3");
         result.Steps[0].Effect.Should().Be("change_seen");
@@ -1608,6 +1619,8 @@ public sealed class ActRunnerTests
         public Action? OnPerform, OnClick, OnHover;
         public Action<ScrollInput>? OnWheel;
         public Func<bool>? OnList;
+        /// <summary>Before a window is read.</summary>
+        public Action? OnRead;
         public bool SignalOnPerform;
         public string App = "Editor", MainTitle = "Report - Editor";
         /// <summary>What the app does when a key ends an edit (a field that reverts on Tab).</summary>
@@ -1685,6 +1698,7 @@ public sealed class ActRunnerTests
         public ValueTask<ObservedTree> ReadTreeAsync(WindowId window, TreeQuery query, Deadline deadline, CancellationToken ct = default)
         {
             if (query.Root is null) TreesRead++;
+            OnRead?.Invoke();
             var nodes = Of(window);
             if (query.Root is { } root)
             {
