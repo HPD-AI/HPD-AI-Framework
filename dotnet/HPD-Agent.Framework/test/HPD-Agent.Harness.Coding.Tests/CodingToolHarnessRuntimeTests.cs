@@ -100,7 +100,7 @@ public class CodingToolHarnessRuntimeTests
     }
 
     [RequiresBubblewrapFact]
-    public async Task ExecuteCommand_UsesRegisteredWorkspaceThroughPermissionMiddleware()
+    public async Task ExecuteCommand_UsesTheSandboxWorkspaceThroughPermissionMiddleware()
     {
         using var chatClient = new RecordingTestChatClient(commandOnFirstTurn:
             OperatingSystem.IsWindows() ? "type selection.txt" : "cat selection.txt");
@@ -108,7 +108,6 @@ public class CodingToolHarnessRuntimeTests
         try
         {
             await File.WriteAllTextAsync(Path.Combine(root.FullName, "selection.txt"), "registered-workspace-content");
-            var reference = new AgentWorkspaceReference("selected");
             var request = HostProcessSandbox.ForDirectory(root.FullName);
             if (OperatingSystem.IsLinux())
                 request = request with { Isolation = ProcessIsolationPolicy.Default with { Mode = ProcessIsolationMode.Disabled } };
@@ -116,9 +115,7 @@ public class CodingToolHarnessRuntimeTests
                 .WithProviderRegistry(new TestProviderRegistry(chatClient))
                 .WithEventComposition(CodingEventTestCodec.Composition)
                 .WithSessionStore(new InMemorySessionStore(CodingEventTestCodec.Codec))
-                .WithSandbox(new HostProcessProviderModule(), resolveWorkspace: (workspace, _) =>
-                    workspace == reference ? ValueTask.FromResult(request) :
-                        throw new InvalidOperationException("Incorrect workspace reference."))
+                .WithSandbox(new HostProcessProviderModule(), request)
                 .WithPermissions()
                 .AddAgent("HPD-Agent", CreateTestConfig()
                     .WithChatClient(chatClient)
@@ -128,7 +125,6 @@ public class CodingToolHarnessRuntimeTests
             var sessionId = (await agent.CreateSessionAsync()).SessionId;
             await agent.RunAsync("Read the marker using the shell.", sessionId, runConfig: new AgentRunConfig
             {
-                Workspace = reference,
                 Security = new AgentSecuritySettings { Approval = AgentApprovalPolicy.AutoApprove },
             });
 

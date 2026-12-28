@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text;
+using System.Text.Json.Nodes;
 using FluentAssertions;
 using HPD.Agent.AspNetCore.Tests.TestInfrastructure;
 using HPD.Agent.Hosting.Data;
@@ -165,6 +166,17 @@ public sealed class RunConfigTrustBoundaryTests : IDisposable
         body.Should().Contain(RunSecurityLoosenings.NotAllowedCode).And.Contain("runConfig.security.approval");
     }
 
+    // The runtime has one environment. A caller that still names a sandbox is refused, not run somewhere else.
+    [Fact]
+    public async Task ACallerCannotNameTheSandboxOfARun()
+    {
+        var response = await PostAsync(GuardedAgent, new AgentRunConfig(), subAgentRunConfigs: null,
+            change: input => input["runConfig"] = new JsonObject { ["workspace"] = new JsonObject { ["id"] = "another" } });
+
+        response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        (await response.Content.ReadAsStringAsync()).Should().Contain("workspace");
+    }
+
     // A caller may make security stricter: requiring permission for a tool is accepted.
     [Fact]
     public async Task CallerTighteningOverride_IsAccepted()
@@ -264,7 +276,8 @@ public sealed class RunConfigTrustBoundaryTests : IDisposable
     private async Task<HttpResponseMessage> PostAsync(
         string agentId,
         AgentRunConfig? runConfig,
-        IReadOnlyList<SubAgentRunConfig>? subAgentRunConfigs)
+        IReadOnlyList<SubAgentRunConfig>? subAgentRunConfigs,
+        Action<JsonObject>? change = null)
     {
         var session = await (await _client.PostAsync("/sessions", null)).Content.ReadFromJsonAsync<SessionDto>();
         var json = InputCodec.Serialize(new UserMessagesInputEvent
@@ -274,6 +287,12 @@ public sealed class RunConfigTrustBoundaryTests : IDisposable
             RunConfig = runConfig,
             SubAgentRunConfigs = subAgentRunConfigs
         });
+        if (change is not null)
+        {
+            var input = JsonNode.Parse(json)!.AsObject();
+            change(input);
+            json = input.ToJsonString();
+        }
         return await _client.PostAsync(
             $"/sessions/{session!.Id}/threads/{session.FirstThreadId}/inputs",
             new StringContent(json, Encoding.UTF8, "application/json"));

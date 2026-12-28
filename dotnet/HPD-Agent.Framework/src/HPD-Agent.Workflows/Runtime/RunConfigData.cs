@@ -82,7 +82,6 @@ internal static class RunConfigData
             Middlewares = from.Middlewares,
             AllowUserQuestions = from.AllowUserQuestions,
             EnableParentCommunication = from.EnableParentCommunication,
-            Workspace = from.Workspace,
             UploadStrategy = from.UploadStrategy,
             StructuredOutput = from.StructuredOutput
         };

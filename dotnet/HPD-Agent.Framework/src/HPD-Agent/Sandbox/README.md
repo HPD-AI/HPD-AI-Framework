@@ -29,7 +29,5 @@ builder.WithSandbox(
 
 The provider factory returns a request. Use `HPD.Environment.Contracts` for explicit requests with custom policies or multiple roots.
 
-For per-run selection, supply a host-owned `resolveWorkspace` callback to
-`WithSandbox`. The default request is optional when a resolver is configured. Set `AgentRunConfig.Workspace` to an `AgentWorkspaceReference`
-with an ID that the host can authorize and resolve. The session publishes
+A run cannot choose another sandbox. The session publishes
 file and process bindings together before the tools run.

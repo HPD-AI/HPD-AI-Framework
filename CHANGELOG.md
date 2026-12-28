@@ -16,6 +16,7 @@ All notable changes to the HPD AI Framework are documented in this file.
 
 ### Breaking changes
 
+- **A run no longer chooses its sandbox.** `AgentRunConfig.Workspace`, `AgentWorkspaceReference`, the `resolveWorkspace` parameter of `WithSandbox`, and `workspace` in the HTTP API and the TypeScript client are gone, and `WithSandbox` requires its request. One runtime has one environment (`WithEnvironment`): give each agent its access with `UseEnvironment`, take some of it away for a run with `AgentRunConfig.Environment`, and use another runtime for another environment. A run that still sends `workspace` over HTTP is refused (400).
 - **The types that open a sandbox moved from `HPD.Agent.Sandbox` to `HPD.Environment.Runtime`** (package `HPD-Environment.Runtime`): `SandboxCapabilityAdmission`, `SandboxCapabilitiesQuery`, `SandboxBackendCapabilities` and `EnvironmentSandboxBackendDefinition`.
 - **A Docker sandbox refuses a process that asks for limits of its own**: another network mode, filesystem rules or host sockets. It ignored them.
 - **`IRtpSenderClock.TryGetRtpTimestamp` takes a `TimeProvider` timestamp**, not a `DateTimeOffset`; only the RTCP scheduler turns it into NTP time, from one anchor. Sender clocks read `RtpSender.TimeProvider`.

@@ -41,7 +41,7 @@ concurrent use is supported, and must not store mutable per-node permissions or
 scratch state in it. Captures preserve its identity and copy the sharing declaration.
 They do not dispose borrowed services.
 
-Use `AgentRunConfig.Workspace` for a workspace reference. The configured sandbox resolves the reference and supplies workspace access to tools.
+Configure the environment on the runtime (`WithEnvironment`) and what an agent gets of it on its definition (`UseEnvironment`). A run may only take access away (`AgentRunConfig.Environment`).
 
 Unsupported ownership fails with `AgentRunConfigurationException` and a context
 member path. Custom snapshot exceptions are redacted to avoid exposing context

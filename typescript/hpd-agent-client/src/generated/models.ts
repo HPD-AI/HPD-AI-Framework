@@ -463,7 +463,6 @@ export interface AgentRunConfig {
   systemInstructions?: SystemInstructionsSettings | null;
   tools?: AgentToolsSettings | null;
   context?: AgentContextSettings | null;
-  workspace?: null | AgentWorkspaceReference;
   streaming?: StreamingSettings | null;
   uploadStrategy?: number | null;
   voice?: VoiceSettings | null;
@@ -492,10 +491,6 @@ export interface AgentToolsSettings {
   toolMode?: string | null;
   requiredFunctionName?: string | null;
   clientInput?: null | InlineAgentToolsSettingsClientInputAnyOf1;
-}
-
-export interface AgentWorkspaceReference {
-  id: string;
 }
 
 export interface AgenticLoopConfig {
@@ -18456,7 +18451,6 @@ export interface InlineSubAgentRunConfigCollectionItem {
   systemInstructions?: InlineSubAgentRunConfigCollectionItemSystemInstructions | null;
   tools?: InlineSubAgentRunConfigCollectionItemTools | null;
   context?: InlineSubAgentRunConfigCollectionItemContext | null;
-  workspace?: InlineSubAgentRunConfigCollectionItemWorkspace | null;
   streaming?: InlineSubAgentRunConfigCollectionItemStreaming | null;
   uploadStrategy?: number | null;
   voice?: InlineSubAgentRunConfigCollectionItemVoice | null;
@@ -20446,10 +20440,6 @@ export interface InlineSubAgentRunConfigCollectionItemVoiceTurnPreemptive {
 
 export interface InlineSubAgentRunConfigCollectionItemVoiceUploads {
   handling?: "transcribe" | "referenceOnly" | "reject" | "sendToModel" | null;
-}
-
-export interface InlineSubAgentRunConfigCollectionItemWorkspace {
-  id: string;
 }
 
 export interface InlineToolHarnessReferenceOneOf1 {

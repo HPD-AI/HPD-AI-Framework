@@ -7,14 +7,13 @@ using HPD.Environment.Runtime;
 /// <summary>Publishes matching workspace and execution bindings from one Environment session.</summary>
 public sealed class EnvironmentSandboxMiddleware(
     ISandboxProvisioningProvider provider,
-    SandboxSessionRequest? request,
-    Func<AgentWorkspaceReference, CancellationToken, ValueTask<SandboxSessionRequest>>? resolveWorkspace = null,
+    SandboxSessionRequest request,
     Action<string>? serviceDiagnostics = null)
     : IAgentOwnedMiddleware
 {
     private readonly ISandboxProvisioningProvider _provider = provider ?? throw new ArgumentNullException(nameof(provider));
+    private readonly SandboxSessionRequest _request = request ?? throw new ArgumentNullException(nameof(request));
     private readonly SemaphoreSlim _gate = new(1, 1);
-    private readonly Dictionary<SandboxSessionRequest, ActiveSession> _sessions = new(new SessionRequestComparer());
     private ActiveSession? _current;
     private bool _disposed;
 
@@ -24,15 +23,12 @@ public sealed class EnvironmentSandboxMiddleware(
     public IEnvironmentRuntime? Runtime => _current?.Factory.Runtime;
 
     public Task InitializeAsync(CancellationToken cancellationToken = default) =>
-        InitializeAsync(null, cancellationToken);
-
-    public Task InitializeAsync(AgentRunConfig? runConfig, CancellationToken cancellationToken = default) =>
-        BindAsync(runConfig, null, cancellationToken);
+        BindAsync(null, cancellationToken);
 
     // The session is created by the first turn that runs, not when the agent starts: building an
     // agent does not provision its sandbox.
     public Task BeforeMessageTurnAsync(BeforeMessageTurnContext context, CancellationToken cancellationToken) =>
-        BindAsync(context.RunConfig, context.RuntimeCapabilities, cancellationToken);
+        BindAsync(context.RuntimeCapabilities, cancellationToken);
 
     public Task AfterStoppedAsync(AfterStoppedContext context, CancellationToken cancellationToken) =>
         ReleaseAsync(dispose: false);
@@ -40,33 +36,14 @@ public sealed class EnvironmentSandboxMiddleware(
     public async ValueTask DisposeAsync() => await ReleaseAsync(dispose: true).ConfigureAwait(false);
 
     private async Task BindAsync(
-        AgentRunConfig? runConfig,
         IRuntimeCapabilityRegistry? capabilities,
         CancellationToken cancellationToken)
     {
-        SandboxSessionRequest? selected = request;
-        if (runConfig?.Workspace is { } workspace)
-        {
-            if (resolveWorkspace is null || string.IsNullOrWhiteSpace(workspace.Id))
-                throw new InvalidOperationException("The selected workspace cannot be resolved by this host.");
-
-            selected = await resolveWorkspace(workspace, cancellationToken).ConfigureAwait(false)
-                ?? throw new InvalidOperationException("The selected workspace is unavailable.");
-        }
-
-        if (selected is null)
-            throw new InvalidOperationException("Select a workspace for this run.");
-
         await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
             ObjectDisposedException.ThrowIf(_disposed, this);
-            if (!_sessions.TryGetValue(selected, out var active))
-            {
-                active = await CreateSessionAsync(selected, cancellationToken).ConfigureAwait(false);
-                _sessions.Add(selected, active);
-            }
-            _current = active;
+            var active = _current ??= await CreateSessionAsync(cancellationToken).ConfigureAwait(false);
             if (capabilities is not null)
             {
                 capabilities.Set(active.Factory.Registry!);
@@ -82,8 +59,7 @@ public sealed class EnvironmentSandboxMiddleware(
         }
     }
 
-    private async Task<ActiveSession> CreateSessionAsync(
-        SandboxSessionRequest selected, CancellationToken cancellationToken)
+    private async Task<ActiveSession> CreateSessionAsync(CancellationToken cancellationToken)
     {
         var module = _provider.CreateSessionProvider();
         EnvironmentSandboxBackendFactory? factory = null;
@@ -92,19 +68,19 @@ public sealed class EnvironmentSandboxMiddleware(
         {
             var plan = module.PrepareSandbox(new SandboxProvisioningRequest
             {
-                Isolation = selected.Isolation,
-                Workspaces = selected.Workspaces,
-                Resources = selected.Resources,
-                Lifecycle = selected.Lifecycle,
-                Image = selected.Image,
-                Unit = selected.Unit,
+                Isolation = _request.Isolation,
+                Workspaces = _request.Workspaces,
+                Resources = _request.Resources,
+                Lifecycle = _request.Lifecycle,
+                Image = _request.Image,
+                Unit = _request.Unit,
             }, cancellationToken);
             factory = EnvironmentSandboxBackendFactory.Compose(module, plan, serviceDiagnostics);
             session = await factory.CreateSessionAsync(
-                selected with
+                _request with
                 {
-                    Workspaces = plan.Workspaces ?? selected.Workspaces,
-                    Isolation = plan.Isolation ?? selected.Isolation,
+                    Workspaces = plan.Workspaces ?? _request.Workspaces,
+                    Isolation = plan.Isolation ?? _request.Isolation,
                 },
                 cancellationToken).ConfigureAwait(false);
             if (plan.InitializeWorkspace is { } initialize)
@@ -135,9 +111,8 @@ public sealed class EnvironmentSandboxMiddleware(
         try
         {
             _disposed |= dispose;
-            _current = null;
             List<Exception> failures = [];
-            foreach (var active in _sessions.Values)
+            if (Interlocked.Exchange(ref _current, null) is { } active)
             {
                 // Services stop, in reverse order, before anything is finalized.
                 try { await active.Session.StopServicesAsync().ConfigureAwait(false); }
@@ -153,7 +128,6 @@ public sealed class EnvironmentSandboxMiddleware(
                 try { await active.Factory.DisposeAsync().ConfigureAwait(false); }
                 catch (Exception error) { failures.Add(error); }
             }
-            _sessions.Clear();
             if (failures.Count > 0)
                 throw new AggregateException("Sandbox session cleanup did not complete.", failures);
         }
@@ -161,27 +135,6 @@ public sealed class EnvironmentSandboxMiddleware(
         {
             _gate.Release();
         }
-    }
-
-    private sealed class SessionRequestComparer : IEqualityComparer<SandboxSessionRequest>
-    {
-        public bool Equals(SandboxSessionRequest? left, SandboxSessionRequest? right) =>
-            ReferenceEquals(left, right) ||
-            (left is not null && right is not null &&
-                WithoutWorkspaces(left) == WithoutWorkspaces(right) &&
-                left.Workspaces.SequenceEqual(right.Workspaces));
-
-        public int GetHashCode(SandboxSessionRequest request)
-        {
-            HashCode hash = new();
-            hash.Add(WithoutWorkspaces(request));
-            foreach (var workspace in request.Workspaces)
-                hash.Add(workspace);
-            return hash.ToHashCode();
-        }
-
-        private static SandboxSessionRequest WithoutWorkspaces(SandboxSessionRequest request) =>
-            request with { Workspaces = Array.Empty<SandboxWorkspaceRequest>() };
     }
 
     private sealed record ActiveSession(

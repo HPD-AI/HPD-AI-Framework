@@ -87,7 +87,7 @@ internal static class ExecuteCommandPermissionAnalyzer
             var request = normalized.Request!;
             var sandbox = request.Isolation;
             var sandboxFingerprint = sandbox.Fingerprint();
-            var workspace = ExecuteCommandPermissionWorkspaceScope.From(runtimeWorkspace, request.LogicalWorkingDirectory, processExecution?.EnvironmentId);
+            var workspace = ExecuteCommandPermissionWorkspaceScope.From(runtimeWorkspace, request.LogicalWorkingDirectory, processExecution);
             if (request.Action != ExecuteCommandAction.Run)
             {
                 var nonRunFingerprint = Fingerprint(
@@ -1027,7 +1027,7 @@ public sealed record ExecuteCommandPermissionWorkspaceScope
     public string? EnvironmentId { get; init; }
 
     internal static ExecuteCommandPermissionWorkspaceScope From(
-        RuntimeWorkspaceBinding? workspace, WorkspacePath? workingDirectory, string? environmentId = null)
+        RuntimeWorkspaceBinding? workspace, WorkspacePath? workingDirectory, RuntimeProcessExecutionBinding? process = null)
     {
         if (workspace is null || workingDirectory is not { } logical)
         {
@@ -1041,7 +1041,8 @@ public sealed record ExecuteCommandPermissionWorkspaceScope
             RootPath = workspace.Paths.ToExecutionPath(new WorkspacePath(root.Id, string.Empty)).Value,
             RelativeWorkingDirectory = logical.RelativePath,
             ContentId = root.Content.Value,
-            EnvironmentId = environmentId
+            // A saved rule must match after a restart, and the environment's own Id is new each time it opens.
+            EnvironmentId = process?.ExecutionTarget.Route.ProviderId?.Value ?? process?.EnvironmentId
         };
     }
 }

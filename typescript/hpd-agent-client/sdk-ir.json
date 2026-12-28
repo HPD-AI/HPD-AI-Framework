@@ -1,7 +1,7 @@
 {
   "irVersion": "1.0",
   "generatorVersion": "0.1.0",
-  "sourceOpenApiSha256": "sha256:24a221d9484e7685e0c36519cfa584c47ad0db97fe3c11e1291b12424c2313a7",
+  "sourceOpenApiSha256": "sha256:eceb7a9102fe8b90c193da98511ab1e03d580fd2e0cfbead725a50209c764390",
   "eventDigest": "20bd46d0f348bff19cd93be283b017e695addff78f3b2b240a79368feb884310",
   "inputDigest": "sha256:ee51e51b01558baa0f71e851c629fd436ef407364aa1ea7b054077e82178a9f5",
   "api": {
@@ -3660,27 +3660,6 @@
             }
           },
           {
-            "name": "workspace",
-            "required": false,
-            "type": {
-              "kind": "union",
-              "nullable": true,
-              "composition": "anyOf",
-              "branches": [
-                {
-                  "kind": "primitive",
-                  "primitive": "null",
-                  "nullable": false
-                },
-                {
-                  "kind": "reference",
-                  "nullable": false,
-                  "reference": "#/components/schemas/AgentWorkspaceReference"
-                }
-              ]
-            }
-          },
-          {
             "name": "streaming",
             "required": false,
             "type": {
@@ -3936,28 +3915,6 @@
               }
             }
           }
-        ],
-        "objectModel": true
-      }
-    },
-    {
-      "componentId": "AgentWorkspaceReference",
-      "schema": {
-        "kind": "object",
-        "nullable": false,
-        "properties": [
-          {
-            "name": "id",
-            "required": true,
-            "type": {
-              "kind": "primitive",
-              "primitive": "string",
-              "nullable": false
-            }
-          }
-        ],
-        "requiredProperties": [
-          "id"
         ],
         "objectModel": true
       }
@@ -159511,15 +159468,6 @@
             }
           },
           {
-            "name": "workspace",
-            "required": false,
-            "type": {
-              "kind": "reference",
-              "nullable": true,
-              "reference": "#/components/schemas/Inline_SubAgentRunConfigCollection_Item_workspace"
-            }
-          },
-          {
             "name": "streaming",
             "required": false,
             "type": {
@@ -177153,28 +177101,6 @@
         "annotations": {
           "x-runSettable": true
         }
-      }
-    },
-    {
-      "componentId": "Inline_SubAgentRunConfigCollection_Item_workspace",
-      "schema": {
-        "kind": "object",
-        "nullable": true,
-        "properties": [
-          {
-            "name": "id",
-            "required": true,
-            "type": {
-              "kind": "primitive",
-              "primitive": "string",
-              "nullable": false
-            }
-          }
-        ],
-        "requiredProperties": [
-          "id"
-        ],
-        "objectModel": true
       }
     },
     {

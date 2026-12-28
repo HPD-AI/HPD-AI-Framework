@@ -11,17 +11,17 @@ namespace HPD.Agent.ToolHarness.Coding.Tests;
 internal static class TestRuntimeWorkspace
 {
     private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<
-        AgentWorkspaceReference, RuntimeWorkspaceBinding> Workspaces = new();
+        AgentRunConfig, RuntimeWorkspaceBinding> Workspaces = new();
 
     public static AgentRunConfig RunConfig(RuntimeWorkspaceBinding workspace)
     {
-        var reference = new AgentWorkspaceReference(Guid.NewGuid().ToString("N"));
-        Workspaces.Add(reference, workspace);
-        return new AgentRunConfig { Workspace = reference };
+        var runConfig = new AgentRunConfig();
+        Workspaces.Add(runConfig, workspace);
+        return runConfig;
     }
 
     public static RuntimeWorkspaceBinding FromRunConfig(AgentRunConfig runConfig) =>
-        runConfig.Workspace is { } reference && Workspaces.TryGetValue(reference, out var workspace)
+        Workspaces.TryGetValue(runConfig, out var workspace)
             ? workspace
             : Create(Directory.GetCurrentDirectory());
 

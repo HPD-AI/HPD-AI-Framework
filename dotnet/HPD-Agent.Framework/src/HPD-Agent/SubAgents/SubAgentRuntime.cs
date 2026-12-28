@@ -1022,8 +1022,7 @@ internal static class SubAgentRuntime
             : new SubAgentInvocationFailedEvent(executionId, exception.GetType().Name, exception.Message);
 
     /// <summary>
-    /// Keeps a child inside its controlling parent's run: the parent's workspace applies unless the child's run configuration
-    /// chose its own, and the parent's security is the layer beneath the child's own. The security section layers as it does
+    /// Keeps a child inside its controlling parent's run: the parent's security is the layer beneath the child's own. The security section layers as it does
     /// everywhere: what the parent narrowed stays narrowed, and the child cannot reset it away. The parent's limits on the
     /// environment hold for the child in the same way.
     /// </summary>
@@ -1031,7 +1030,6 @@ internal static class SubAgentRuntime
     {
         if (parent is null)
             return;
-        child.Workspace ??= parent.Workspace;
         var boundary = new AgentRunConfig { Security = parent.Security };
         var resets = System.Collections.Immutable.ImmutableArray<string>.Empty;
         RunSections.Security.Compose(boundary, ref resets, child, RunSections.LocalResets(child, "security"));
@@ -1046,7 +1044,7 @@ internal static class SubAgentRuntime
 
     /// <summary>
     /// Runs one child input whose configuration is resolved now: the runtime, then the child's definition,
-    /// then the controlling parent's workspace and security, then the parent's current subagent run
+    /// then the controlling parent's security and environment limits, then the parent's current subagent run
     /// configuration for this capability.
     /// </summary>
     private static async ValueTask ExecuteChildAsync(

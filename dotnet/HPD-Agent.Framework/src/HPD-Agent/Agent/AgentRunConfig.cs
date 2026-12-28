@@ -194,9 +194,6 @@ public partial class AgentRunConfig
     [JsonConverter(typeof(RunSettingsJsonConverter<AgentContextSettings>))]
     public AgentContextSettings? Context { get; set; }
 
-    /// <summary>Opaque workspace selection resolved and authorized by the host.</summary>
-    public AgentWorkspaceReference? Workspace { get; set; }
-
     /// <summary>Gets or sets this run's streaming behavior; a member left unset inherits the agent's <see cref="AgentConfig.Streaming"/>.</summary>
     [JsonConverter(typeof(RunSettingsJsonConverter<StreamingSettings>))]
     public StreamingSettings? Streaming { get; set; }
@@ -507,6 +504,3 @@ public sealed partial record ReasoningOptions
         };
     }
 }
-
-/// <summary>References a workspace registered by the host application.</summary>
-public sealed record AgentWorkspaceReference(string Id);

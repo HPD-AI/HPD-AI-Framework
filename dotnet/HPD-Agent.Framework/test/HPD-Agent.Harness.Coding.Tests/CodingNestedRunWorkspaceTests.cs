@@ -11,21 +11,20 @@ namespace HPD.Agent.Harness.Coding.Tests;
 
 public sealed class CodingNestedRunWorkspaceTests(Xunit.Abstractions.ITestOutputHelper output)
 {
-    /// <summary>A function that starts a run without a config must not escape the read-only workspace.</summary>
+    /// <summary>A function that starts a run without a config must not escape what its caller's run was limited to.</summary>
     [Fact(Skip = "Open defect: derived work does not keep its origin run config yet (proposal 054).")]
-    public async Task RunStartedByAFunctionWithoutAConfig_CannotWriteOutsideTheCallersWorkspace()
+    public async Task RunStartedByAFunctionWithoutAConfig_KeepsTheCallersLimits()
     {
         var root = Directory.CreateTempSubdirectory("hpd-nested-workspace-");
         try
         {
-            var writable = Directory.CreateDirectory(Path.Combine(root.FullName, "default")).FullName;
-            var review = Directory.CreateDirectory(Path.Combine(root.FullName, "review")).FullName;
+            var project = Directory.CreateDirectory(Path.Combine(root.FullName, "project")).FullName;
             var client = new NestedClient();
             AgentRuntime? runtime = null;
-            string? callerWorkspace = null;
+            AgentFileAccess? callerAccess = null;
             var followUp = HPDAIFunctionFactory.Create(async (_, context, token) =>
             {
-                callerWorkspace = context.RunConfig.Workspace?.Id;
+                callerAccess = context.RunConfig.Environment?.Files;
                 var other = (await runtime!.CreateSessionAsync()).SessionId;
                 await runtime.RunAsync("nested write", other, cancellationToken: token);
                 return "followed up";
@@ -36,10 +35,7 @@ public sealed class CodingNestedRunWorkspaceTests(Xunit.Abstractions.ITestOutput
                 .WithEventComposition(CodingEventTestCodec.Composition)
                 .WithFileSessionStore(Path.Combine(root.FullName, "sessions"))
                 .WithPermissions(AuthorizationMode.Bypass)
-                .WithSandbox(
-                    new HostProcessProviderModule(),
-                    HostProcessSandbox.ForDirectory(writable),
-                    (_, _) => ValueTask.FromResult(HostProcessSandbox.ForDirectory(review, readOnly: true)))
+                .WithEnvironment(new LocalEnvironment(project))
                 .AddAgent("parent", new AgentConfig { Name = "parent", MaxAgenticIterations = 8 }
                     .WithProvider(CodingSubAgentInvocationTests.ScriptedProvider.Key, "scripted-model", "sk-test")
                     .WithToolHarness<CodingToolHarness>()
@@ -52,19 +48,19 @@ public sealed class CodingNestedRunWorkspaceTests(Xunit.Abstractions.ITestOutput
             await built.RunAsync(
                 "Follow up.",
                 sessionId,
-                runConfig: new AgentRunConfig { Workspace = new AgentWorkspaceReference("review") },
+                runConfig: new AgentRunConfig { Environment = new() { Files = AgentFileAccess.ReadOnly } },
                 cancellationToken: timeout.Token);
 
-            output.WriteLine("caller workspace: " + callerWorkspace);
+            output.WriteLine("caller access: " + callerAccess);
             output.WriteLine("nested write: " + client.NestedWriteResult);
             foreach (var file in Directory.EnumerateFiles(root.FullName, "*.txt", SearchOption.AllDirectories))
                 output.WriteLine("on disk: " + Path.GetRelativePath(root.FullName, file));
 
             // Controls: the function ran under the caller's config, and the nested run tried to write.
-            Assert.Equal("review", callerWorkspace);
+            Assert.Equal(AgentFileAccess.ReadOnly, callerAccess);
             Assert.NotNull(client.NestedWriteResult);
-            Assert.False(File.Exists(Path.Combine(writable, "nested.txt")),
-                "A run started inside a function wrote to the writable default workspace.");
+            Assert.False(File.Exists(Path.Combine(project, "nested.txt")),
+                "A run started inside a function wrote although its caller's run was read-only.");
         }
         finally
         {

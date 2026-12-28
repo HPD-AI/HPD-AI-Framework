@@ -1,8 +1,11 @@
 using System.Runtime.CompilerServices;
 using System.Text.Json;
+using HPD.Agent.Middleware;
 using HPD.Agent.Permissions;
+using HPD.Agent.Sandbox;
 using HPD.Agent.ToolHarness.Coding.Tests;
 using HPD.Agent.Validation;
+using HPDOS.ToolHarnesses.Middleware;
 using HPD.Environment.Contracts;
 using HPD.Environment.HostProcess;
 using Microsoft.Extensions.AI;
@@ -287,6 +290,32 @@ public sealed class CodingEnvironmentTests : IDisposable
         var error = await Assert.ThrowsAsync<ValidationException>(() =>
             BuildAsync(null, new Script(), Coder().UseEnvironment(e => e.Files())));
         Assert.Contains("WithEnvironment", error.Message, StringComparison.Ordinal);
+    }
+
+    [RequiresBubblewrapFact]
+    public async Task ACommandAllowedForGood_IsStillAllowedAfterARestart()
+    {
+        // A saved rule is only used where it was given: its scope must be the same each time the environment opens.
+        var scopes = new List<ExecuteCommandPermissionWorkspaceScope>();
+        var ids = new List<string>();
+        for (var start = 0; start < 2; start++)
+        {
+            var probe = HPDAIFunctionFactory.Create((_, context, _) =>
+            {
+                var process = context.RuntimeCapabilities.GetRequired<RuntimeProcessExecutionBinding>();
+                var workspace = context.RuntimeCapabilities.GetRequired<RuntimeWorkspaceBinding>();
+                scopes.Add(ExecuteCommandPermissionWorkspaceScope.From(workspace, workspace.WorkingDirectory, process));
+                ids.Add(process.EnvironmentId);
+                return Task.FromResult<object?>("ok");
+            }, new() { Name = "Probe", Description = "Reads the bindings." });
+            await using var runtime = await BuildAsync(
+                new LocalEnvironment(_project), new Script(Call("Probe", new { })), Coder().WithNativeFunction(probe));
+            await RunAsync(runtime);
+        }
+
+        Assert.Equal(2, ids.Distinct().Count());
+        Assert.Equal(scopes[0], scopes[1]);
+        Assert.False(string.IsNullOrEmpty(scopes[0].EnvironmentId));
     }
 
     private static AgentConfig Coder() => new AgentConfig { Name = "coder" }.WithToolHarness<CodingToolHarness>();

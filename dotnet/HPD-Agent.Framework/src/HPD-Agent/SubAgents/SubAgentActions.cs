@@ -167,7 +167,6 @@ internal static class SubAgentRunConfigurations
         RunSections.Compose(merged, exact);
         merged.AllowUserQuestions = exact.AllowUserQuestions ?? merged.AllowUserQuestions;
         merged.EnableParentCommunication = exact.EnableParentCommunication ?? merged.EnableParentCommunication;
-        merged.Workspace = exact.Workspace ?? merged.Workspace;
         merged.UploadStrategy = exact.UploadStrategy != UploadStrategy.Auto
             ? exact.UploadStrategy
             : merged.UploadStrategy;
