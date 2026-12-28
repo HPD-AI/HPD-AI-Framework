@@ -9,6 +9,7 @@ using HPD.Base.Sqlite;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using System.Security.AccessControl;
+using System.Security.Principal;
 
 namespace HPD.Base.Sqlite.Tests.Storage;
 
@@ -369,12 +370,17 @@ public sealed class SqliteAdministrationTests
         {
             await using SqliteRecordStore store = Store(path, protector);
             UnixFileMode? unixMode = null;
-            byte[]? windowsDescriptor = null;
+            string? windowsAccess = null;
             if (OperatingSystem.IsWindows())
             {
-                windowsDescriptor = new FileInfo(path)
-                    .GetAccessControl(AccessControlSections.All)
-                    .GetSecurityDescriptorBinaryForm();
+                // Narrower than the folder's, so that the replacement does not have it by itself.
+                var file = new FileInfo(path);
+                var security = new FileSecurity();
+                security.SetAccessRuleProtection(isProtected: true, preserveInheritance: false);
+                security.AddAccessRule(new FileSystemAccessRule(
+                    WindowsIdentity.GetCurrent().User!, FileSystemRights.FullControl, AccessControlType.Allow));
+                file.SetAccessControl(security);
+                windowsAccess = WindowsAccess(path);
             }
             else
             {
@@ -402,8 +408,7 @@ public sealed class SqliteAdministrationTests
             restored.IsSuccess().Should().BeTrue(restored.Error?.Code);
             if (OperatingSystem.IsWindows())
             {
-                new FileInfo(path).GetAccessControl(AccessControlSections.All)
-                    .GetSecurityDescriptorBinaryForm().Should().Equal(windowsDescriptor!);
+                WindowsAccess(path).Should().Be(windowsAccess);
             }
             else
             {
@@ -411,6 +416,16 @@ public sealed class SqliteAdministrationTests
             }
         }
         finally { Cleanup(path); }
+    }
+
+    [System.Runtime.Versioning.SupportedOSPlatform("windows")]
+    private static string WindowsAccess(string path)
+    {
+        FileSecurity security = new FileInfo(path).GetAccessControl();
+        IEnumerable<string> rules = security.GetAccessRules(true, true, typeof(SecurityIdentifier))
+            .Cast<FileSystemAccessRule>()
+            .Select(rule => $"{rule.IdentityReference} {rule.AccessControlType} {rule.FileSystemRights} inherited={rule.IsInherited}");
+        return $"owner={security.GetOwner(typeof(SecurityIdentifier))} protected={security.AreAccessRulesProtected}: {string.Join("; ", rules)}";
     }
 
     [Fact]
@@ -1386,8 +1401,8 @@ public sealed class SqliteAdministrationTests
             if (phase == "beforeRecoverySetDeletion" && failure is "recoveryWal" or "recoveryShm")
             {
                 string extension = failure == "recoveryWal" ? "-wal" : "-shm";
-                string recovery = Directory.GetFiles(Path.GetDirectoryName(databasePath)!, Path.GetFileName(databasePath) + ".recovery.*")
-                    .Single(path => path.Contains(".recovery.", StringComparison.Ordinal)
+                string recovery = Directory.GetFiles(Path.GetDirectoryName(databasePath)!)
+                    .Single(path => path.StartsWith(databasePath + ".recovery.", StringComparison.Ordinal)
                         && !path.EndsWith("-wal", StringComparison.Ordinal)
                         && !path.EndsWith("-shm", StringComparison.Ordinal));
                 File.WriteAllBytes(recovery + extension, [0x01]);

@@ -1315,14 +1315,10 @@ public sealed partial class SqliteRecordStore
         if (File.GetUnixFileMode(path) != mode) throw new UnauthorizedAccessException();
     }
 
-    private static RestoreFilePolicy CaptureFilePolicy(string path)
-    {
-        if (!OperatingSystem.IsWindows())
-            return new RestoreFilePolicy(File.GetUnixFileMode(path), null, null);
-        FileInfo file = new(path);
-        byte[] descriptor = file.GetAccessControl(AccessControlSections.All).GetSecurityDescriptorBinaryForm();
-        return new RestoreFilePolicy(null, file.Attributes, descriptor);
-    }
+    private static RestoreFilePolicy CaptureFilePolicy(string path) =>
+        OperatingSystem.IsWindows()
+            ? new RestoreFilePolicy(null, File.GetAttributes(path), ReadWindowsAccess(path))
+            : new RestoreFilePolicy(File.GetUnixFileMode(path), null, null);
 
     private static void ApplyFilePolicy(string path, RestoreFilePolicy policy)
     {
@@ -1331,20 +1327,61 @@ public sealed partial class SqliteRecordStore
             ApplyUnixMode(path, policy.UnixMode!.Value);
             return;
         }
-        var security = new FileSecurity();
-        security.SetSecurityDescriptorBinaryForm(policy.WindowsSecurityDescriptor!);
-        var file = new FileInfo(path);
-        file.SetAccessControl(security);
-        file.Attributes = policy.WindowsAttributes!.Value;
-        byte[] installed = file.GetAccessControl(AccessControlSections.All).GetSecurityDescriptorBinaryForm();
-        if (!installed.AsSpan().SequenceEqual(policy.WindowsSecurityDescriptor))
-            throw new UnauthorizedAccessException("SQLite restore file security policy could not be preserved.");
+
+        // The replacement was created in the same folder, so it usually has the original's access already.
+        byte[] original = policy.WindowsSecurityDescriptor!;
+        AccessControlSections different = DifferentWindowsAccess(original, ReadWindowsAccess(path));
+        if (different != AccessControlSections.None)
+        {
+            var security = new FileSecurity();
+            security.SetSecurityDescriptorBinaryForm(original, different);
+            new FileInfo(path).SetAccessControl(security);
+            if (DifferentWindowsAccess(original, ReadWindowsAccess(path)) != AccessControlSections.None)
+                throw new UnauthorizedAccessException("SQLite restore file security policy could not be preserved.");
+        }
+        File.SetAttributes(path, policy.WindowsAttributes!.Value);
+    }
+
+    /// <summary>Who owns a file and who may use it. The audit list is left out: only administrators may read it.</summary>
+    [System.Runtime.Versioning.SupportedOSPlatform("windows")]
+    private static byte[] ReadWindowsAccess(string path) =>
+        new FileInfo(path)
+            .GetAccessControl(AccessControlSections.Owner | AccessControlSections.Group | AccessControlSections.Access)
+            .GetSecurityDescriptorBinaryForm();
+
+    /// <summary>
+    /// Compares what two descriptors grant, not their bytes: Windows sets bookkeeping flags of its own when it stores one.
+    /// </summary>
+    [System.Runtime.Versioning.SupportedOSPlatform("windows")]
+    private static AccessControlSections DifferentWindowsAccess(byte[] expected, byte[] actual)
+    {
+        var left = new RawSecurityDescriptor(expected, 0);
+        var right = new RawSecurityDescriptor(actual, 0);
+        var different = AccessControlSections.None;
+        if (left.Owner != right.Owner) different |= AccessControlSections.Owner;
+        if (left.Group != right.Group) different |= AccessControlSections.Group;
+        if ((left.ControlFlags & ControlFlags.DiscretionaryAclProtected) != (right.ControlFlags & ControlFlags.DiscretionaryAclProtected)
+            || !Entries(left).AsSpan().SequenceEqual(Entries(right)))
+        {
+            different |= AccessControlSections.Access;
+        }
+        return different;
+
+        static byte[] Entries(RawSecurityDescriptor descriptor)
+        {
+            // A missing list means that everyone has access; an empty one means that nobody has.
+            if (descriptor.DiscretionaryAcl is not { } list) return [];
+            var bytes = new byte[list.BinaryLength];
+            list.GetBinaryForm(bytes, 0);
+            return bytes;
+        }
     }
 
     private sealed record RestoreFilePolicy(
         UnixFileMode? UnixMode,
         FileAttributes? WindowsAttributes,
         byte[]? WindowsSecurityDescriptor);
+
     private static void DeleteStaging(string path) { try { if (File.Exists(path)) File.Delete(path); } catch (IOException) { } catch (UnauthorizedAccessException) { } }
 
     private static OperationResult<T> AdminUnsupported<T>() => OperationResults.CapabilityUnavailable<T>(AdminError(BaseAdministrationErrorCodes.CapabilityUnavailable, "SQLite administration is unavailable.", ErrorCategory.Capability));
