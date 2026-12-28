@@ -990,13 +990,43 @@ public sealed class SqliteAdministrationTests
         using BaseOpaqueTokenProtector protector = Protector(19, Enumerable.Repeat((byte)0x19, 32).ToArray());
         try
         {
-            await using (SqliteRecordStore store = Store(path, protector, administrationOperations: new MarkerStaysAdministrationOperations(phase)))
+            await using (SqliteRecordStore store = Store(path, protector, administrationOperations: new FailingDeletionAdministrationOperations(phase, IsMarker)))
             {
                 var destination = new MemoryStream();
                 BaseBackupManifest manifest = (await store.CreateBackupAsync(destination, BackupRequest())).Value!;
                 WriteSentinel(path);
                 (await store.RestoreAsync(new MemoryStream(destination.ToArray()), RestoreRequest(manifest))).IsSuccess().Should().BeFalse();
                 store.RestoreRecoveryPending.Should().BeTrue();
+            }
+
+            await using SqliteRecordStore restarted = SqliteTestFactory.Create(OptionsFor(path), tokenProtector: protector, initializeSchema: false);
+
+            restarted.RestoreRecoveryIndeterminate.Should().BeFalse();
+            restarted.RestoreRecoveryPending.Should().BeFalse();
+            ReadSentinel(path).Should().Be("preserved");
+        }
+        finally { Cleanup(path); }
+    }
+
+    [Theory]
+    [InlineData("postInstallValidation", BaseRecoveryImageRetention.DeleteAfterSuccessfulRestore)]
+    [InlineData("beforeRecoverySetDeletion", BaseRecoveryImageRetention.DeleteAfterSuccessfulRestore)]
+    [InlineData("beforeCompletedMarkerDeletion", BaseRecoveryImageRetention.RetainUntilHostRemoves)]
+    public async Task ReplacementThatCannotBeDeleted_IsNotOpenedAtTheNextStart(string phase, BaseRecoveryImageRetention retention)
+    {
+        string path = Path.Combine(AdministrationTempDirectory(), $"hpd-base-admin-replacement-stays-{phase}-{Guid.NewGuid():N}.db");
+        using BaseOpaqueTokenProtector protector = Protector(25, Enumerable.Repeat((byte)0x25, 32).ToArray());
+        try
+        {
+            await using (SqliteRecordStore store = Store(
+                path, protector, administrationOperations: new FailingDeletionAdministrationOperations(phase, deleted => deleted == path)))
+            {
+                var destination = new MemoryStream();
+                BaseBackupManifest manifest = (await store.CreateBackupAsync(destination, BackupRequest())).Value!;
+                WriteSentinel(path);
+                OperationResult<BaseRestoreResult> failed = await store.RestoreAsync(
+                    new MemoryStream(destination.ToArray()), RestoreRequest(manifest) with { RecoveryImageRetention = retention });
+                failed.Error!.RestoreFailureDisposition.Should().Be(BaseRestoreFailureDisposition.IndeterminateUnavailable);
             }
 
             await using SqliteRecordStore restarted = SqliteTestFactory.Create(OptionsFor(path), tokenProtector: protector, initializeSchema: false);
@@ -1050,7 +1080,7 @@ public sealed class SqliteAdministrationTests
         try
         {
             await using SqliteRecordStore store = Store(
-                path, protector, administrationOperations: new MarkerStaysAdministrationOperations("beforeOriginalMovePathValidation"));
+                path, protector, administrationOperations: new FailingDeletionAdministrationOperations("beforeOriginalMovePathValidation", IsMarker));
             var destination = new MemoryStream();
             BaseBackupManifest manifest = (await store.CreateBackupAsync(destination, BackupRequest())).Value!;
 
@@ -1331,8 +1361,10 @@ public sealed class SqliteAdministrationTests
         public void DeleteFile(string path) => File.Delete(path);
     }
 
-    /// <summary>Fails the restore at a phase, and every deletion of its marker.</summary>
-    private sealed class MarkerStaysAdministrationOperations(string phase) : ISqliteAdministrationOperationController
+    private static bool IsMarker(string path) => path.EndsWith(".restore-state", StringComparison.Ordinal);
+
+    /// <summary>Fails the restore at a phase, and the deletion of the files that stay.</summary>
+    private sealed class FailingDeletionAdministrationOperations(string phase, Func<string, bool> stays) : ISqliteAdministrationOperationController
     {
         public ValueTask BeforePhaseAsync(string currentPhase, CancellationToken cancellationToken) =>
             string.Equals(currentPhase, phase, StringComparison.Ordinal)
@@ -1341,7 +1373,7 @@ public sealed class SqliteAdministrationTests
 
         public void DeleteFile(string path)
         {
-            if (path.EndsWith(".restore-state", StringComparison.Ordinal)) throw new IOException("Injected deletion failure.");
+            if (stays(path)) throw new IOException("Injected deletion failure.");
             File.Delete(path);
         }
     }

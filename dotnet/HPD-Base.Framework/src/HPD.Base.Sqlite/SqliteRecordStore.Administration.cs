@@ -1073,12 +1073,10 @@ public sealed partial class SqliteRecordStore
             await CloseKeepAliveForMaintenanceAsync().ConfigureAwait(false);
             if (replacementInstalled)
             {
+                MarkOriginalForReturn();
                 DeleteDatabaseSet(activePath);
-                ChangeRestoreMarkerState("OriginalRenamed");
             }
-            File.Move(recovery, activePath);
-            MoveIfPresent(recovery + "-wal", activePath + "-wal");
-            MoveIfPresent(recovery + "-shm", activePath + "-shm");
+            MoveOriginalBack(recovery, activePath);
             using (var anchor = new SqliteConnection(_connections.BuildConnectionString())) SqliteConnection.ClearPool(anchor);
             await ValidateDatabaseFileAsync(activePath, null, CancellationToken.None).ConfigureAwait(false);
             await EnsureKeepAliveAsync(CancellationToken.None).ConfigureAwait(false);
@@ -1162,14 +1160,15 @@ public sealed partial class SqliteRecordStore
     }
 
     /// <summary>
-    /// Says that the replacement is gone. Once the recovery image is gone too, the file at the store's path is the original.
+    /// Written before anything at the store's path is deleted: from here on every start puts the original back. The recovery image leaves only
+    /// by moving there, so without one the file at the store's path is the original.
     /// </summary>
-    private void ChangeRestoreMarkerState(string state)
+    private void MarkOriginalForReturn()
     {
         SqliteRestoreMarker marker = JsonSerializer.Deserialize(
             File.ReadAllBytes(RestoreMarkerPath()),
             SqliteAdministrationJsonContext.Default.SqliteRestoreMarker)!;
-        WriteRestoreMarker(state, marker.StagingName, marker.RecoveryName, marker.CurrentIdentityDigest, marker.ArtifactIdentityDigest);
+        WriteRestoreMarker("OriginalRenamed", marker.StagingName, marker.RecoveryName, marker.CurrentIdentityDigest, marker.ArtifactIdentityDigest);
     }
 
     private void RecoverRestoreMarkerIfPresent()
@@ -1234,14 +1233,11 @@ public sealed partial class SqliteRecordStore
                 if (!File.Exists(recovery)) throw new InvalidOperationException("SQLite restore recovery image is unavailable.");
                 pathGuard.ValidateSibling(recovery, mustExist: true);
                 ValidateDatabaseFileAsync(recovery, null, CancellationToken.None).GetAwaiter().GetResult();
+                MarkOriginalForReturn();
                 DeleteDatabaseSet(active);
                 pathGuard.RevalidateDirectory();
-                File.Copy(recovery, active, overwrite: false);
-                CopyIfPresent(recovery + "-wal", active + "-wal");
-                CopyIfPresent(recovery + "-shm", active + "-shm");
+                MoveOriginalBack(recovery, active);
                 ValidateDatabaseFileAsync(active, null, CancellationToken.None).GetAwaiter().GetResult();
-                ChangeRestoreMarkerState("OriginalRenamed");
-                DeleteRecoverySetStrict(recovery);
                 DeleteRequiredFile(staging);
                 break;
             case "ReplacementValidated":
@@ -1270,9 +1266,13 @@ public sealed partial class SqliteRecordStore
         if (File.Exists(source)) File.Move(source, destination);
     }
 
-    private static void CopyIfPresent(string source, string destination)
+    /// <summary>A rename: an interruption leaves the whole database at one path or the other, which a copy would not.</summary>
+    private static void MoveOriginalBack(string recovery, string active)
     {
-        if (File.Exists(source)) File.Copy(source, destination, overwrite: false);
+        File.Move(recovery, active);
+        MoveIfPresent(recovery + "-wal", active + "-wal");
+        MoveIfPresent(recovery + "-shm", active + "-shm");
+        SqliteAdministrationDurability.FlushDirectory(Path.GetDirectoryName(active)!);
     }
 
     private void DeleteRecoverySetStrict(string recovery)
