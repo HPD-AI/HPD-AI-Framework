@@ -43,6 +43,11 @@ With `MapHPDMLManagement`, a new version can be tried before it serves:
 `GET /models/{name}` lists the versions and how a shadow compares. A request may carry a `"key"` beside `"rows"`, so
 that the same caller gets the same version.
 
+## Drift
+
+`GET /models/{name}/drift` says how far the last day of requests and answers is from the training data: per column a
+`state`, a `distance` and the rows counted. It gives no value of the training data.
+
 ## Sessions
 
 For a stateful operation: push rows as they arrive, and the model carries on from where it was.

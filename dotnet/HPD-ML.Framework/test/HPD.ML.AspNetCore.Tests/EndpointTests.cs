@@ -224,6 +224,24 @@ public sealed class EndpointTests : IDisposable
     }
 
     [Fact]
+    public async Task Drift_IsReported_OverHttp()
+    {
+        await using var app = await Start(ml => ml.AddModel("price", Priced()));
+        var client = app.GetTestClient();
+        await Post(client, "/ml/models/price/predict",
+            JsonSerializer.Serialize(new { rows = Enumerable.Range(0, 200).Select(i => new { Size = 1000f + i }) }));
+
+        var (status, report) = await Read(client.GetAsync("/ml/models/price/drift"));
+
+        Assert.Equal(HttpStatusCode.OK, status);
+        Assert.True(report.GetProperty("drifted").GetBoolean(), report.ToString());
+        var size = report.GetProperty("columns").EnumerateArray().First(c => c.GetProperty("column").GetString() == "Size");
+        Assert.Equal("drifted", size.GetProperty("state").GetString());
+        Assert.Equal(200, size.GetProperty("rows").GetInt32());
+        Assert.Equal(HttpStatusCode.NotFound, (await client.GetAsync("/ml/models/none/drift")).StatusCode);
+    }
+
+    [Fact]
     public async Task AModelThatKeepsNothing_HasNoSessions()
     {
         await using var app = await Start(ml => ml.AddModel("price", Priced()));

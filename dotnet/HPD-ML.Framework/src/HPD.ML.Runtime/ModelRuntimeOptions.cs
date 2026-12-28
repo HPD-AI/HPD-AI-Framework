@@ -1,6 +1,7 @@
 namespace HPD.ML.Runtime;
 
 using System.Diagnostics.Metrics;
+using HPD.ML.Core;
 using HPD.ML.Serialization.Zip;
 
 /// <summary>The limits of a <see cref="ModelRuntime"/>.</summary>
@@ -34,6 +35,14 @@ public sealed record ModelRuntimeOptions
 
     /// <summary>Where sessions are written after each push. Null to keep them in memory only.</summary>
     public IStateStore? StateStore { get; init; }
+
+    /// <summary>
+    /// The stretch of time that drift is measured over. Null to not count, which saves a little work on every call.
+    /// </summary>
+    public TimeSpan? DriftWindow { get; init; } = TimeSpan.FromHours(24);
+
+    /// <summary>When a column counts as drifted.</summary>
+    public DriftOptions Drift { get; init; } = new();
 
     /// <summary>What reads the model files. Set one with your own codecs if your models have steps of your own.</summary>
     public ZipSerializer? Serializer { get; init; }

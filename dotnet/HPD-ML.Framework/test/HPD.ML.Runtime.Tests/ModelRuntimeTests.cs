@@ -296,6 +296,7 @@ public class ModelRuntimeTests : ModelFiles
 
         public override long TimestampFrequency => TimeSpan.TicksPerSecond;
         public override long GetTimestamp() => _now;
+        public override DateTimeOffset GetUtcNow() => new DateTimeOffset(2030, 1, 1, 0, 0, 0, TimeSpan.Zero).AddTicks(_now);
 
         public void Advance(TimeSpan by)
         {

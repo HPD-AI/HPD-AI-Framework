@@ -62,6 +62,29 @@ public sealed partial class ModelRuntime
         }
     }
 
+    /// <summary>
+    /// How far what the serving version was asked and answered in the last <see cref="ModelRuntimeOptions.DriftWindow"/>
+    /// is from its training data. With no summary in the model, or no window, the report has no columns.
+    /// </summary>
+    internal DriftReport Drift(string name)
+    {
+        Entry serving;
+        lock (_gate)
+            serving = Find(name).Serving;
+        return (serving.Drift?.Report(_options.Drift) ?? new DriftReport([])) with { Version = serving.Version };
+    }
+
+    private IEnumerable<(string Model, string Column, bool Output, double Distance)> Distances()
+    {
+        List<Entry> serving;
+        lock (_gate)
+            serving = [.. _models.Values.Select(served => served.Serving)];
+        foreach (var entry in serving)
+            foreach (var column in entry.Drift?.Report(_options.Drift).Columns ?? [])
+                if (column.State != DriftState.TooFewRows)
+                    yield return (entry.Name, column.Column, column.Output, column.Distance);
+    }
+
     /// <summary>Drops a version that does not serve. Calls it is answering still finish.</summary>
     /// <returns>False if the model has no such version.</returns>
     /// <exception cref="InvalidOperationException">It is the version that serves.</exception>

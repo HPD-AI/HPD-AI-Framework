@@ -47,6 +47,26 @@ models.Remove("price", version);
 * Every version that is held counts towards `MemoryLimit`.
 * Which versions are held is not saved: after a restart, load them again.
 
+## Drift
+
+A model keeps a summary of what it was trained on. The runtime counts what it is asked and what it answers the same way,
+over the last 24 hours (`DriftWindow`), and compares the two. No row is kept.
+
+```csharp
+var report = models["price"].Drift();
+foreach (var column in report.Columns)
+    Console.WriteLine($"{column.Column}: {column.State} {column.Distance:0.00}");
+```
+
+* `Distance` is the Jensen-Shannon distance, from 0 to 1. Missing values count as a value of their own, and values never
+  seen in training count among "all others".
+* A column is `Drifted` if it is at least 0.1 apart **and** farther than this many rows come by chance. A small sample is
+  far from anything by chance, so a fixed limit alone raises false alarms. Under 100 rows nothing is judged.
+* Numbers are compared by ranges, text that does not repeat by its length, vectors by their length. Pictures and files
+  are not compared, nor are the answers of stateful models.
+* The distances go to the `hpd.ml.drift` metric. Counts start over when a version is replaced, and are lost on restart.
+* Without a runtime: `model.MeasureDrift(rows)`.
+
 ## Sessions
 
 A stateful operation, such as forecasting or anomaly detection, can be given its rows as they arrive.

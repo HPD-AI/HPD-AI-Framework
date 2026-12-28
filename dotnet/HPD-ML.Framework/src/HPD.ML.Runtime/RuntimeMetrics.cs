@@ -15,7 +15,9 @@ internal sealed class RuntimeMetrics : IDisposable
     private readonly Counter<long> _shadowRows, _shadowDifferent, _shadowFailures, _shadowDropped;
     private readonly Histogram<double> _duration;
 
-    public RuntimeMetrics(IMeterFactory? factory, Func<long> memory, Func<long> calls, Func<long> sessions)
+    public RuntimeMetrics(
+        IMeterFactory? factory, Func<long> memory, Func<long> calls, Func<long> sessions,
+        Func<IEnumerable<(string Model, string Column, bool Output, double Distance)>> drift)
     {
         _own = factory is null;
         _meter = factory?.Create(Name) ?? new Meter(Name);
@@ -33,6 +35,9 @@ internal sealed class RuntimeMetrics : IDisposable
         _meter.CreateObservableGauge("hpd.ml.memory", memory, "By");
         _meter.CreateObservableGauge("hpd.ml.calls.active", calls);
         _meter.CreateObservableGauge("hpd.ml.sessions", sessions);
+        _meter.CreateObservableGauge("hpd.ml.drift", () => drift().Select(d => new Measurement<double>(
+            d.Distance,
+            new("model", d.Model), new("column", d.Column), new("side", d.Output ? "output" : "input"))));
     }
 
     public Meter Meter => _meter;

@@ -38,9 +38,11 @@ public sealed partial class ModelRuntime : IAsyncDisposable
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(_options.MaxConcurrentCalls);
         ArgumentOutOfRangeException.ThrowIfNegative(_options.MaxWaiting);
         _serializer = _options.Serializer ?? new ZipSerializer();
-        _metrics = new(_options.MeterFactory, () => MemoryUsed, () => Volatile.Read(ref _calls), () => Sessions);
+        _metrics = new(_options.MeterFactory, () => MemoryUsed, () => Volatile.Read(ref _calls), () => Sessions, Distances);
 
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(_options.MaxSessions);
+        if (_options.DriftWindow is { } window)
+            ArgumentOutOfRangeException.ThrowIfLessThanOrEqual(window, TimeSpan.Zero);
         TimeSpan?[] idles = [_options.IdleUnload, _options.SessionIdle];
         foreach (var each in idles)
             if (each is { } set)
@@ -135,7 +137,10 @@ public sealed partial class ModelRuntime : IAsyncDisposable
                 Model = model,
                 LastUsed = _options.Time.GetTimestamp(),
                 Role = options.Shadow ? ModelRole.Shadow : options.Share is null ? ModelRole.Serving : ModelRole.Share,
-                Share = options.Share ?? 0
+                Share = options.Share ?? 0,
+                Drift = _options.DriftWindow is { } window && model.Contract!.Reference is { Count: > 0 } reference
+                    ? new(reference, window, _options.Time)
+                    : null
             };
             lock (_gate)
             {
@@ -314,6 +319,8 @@ public sealed partial class ModelRuntime : IAsyncDisposable
             given, [.. asked.Outputs.Columns.Select(c => c.Name).Distinct()], ct.ThrowIfCancellationRequested);
         ct.ThrowIfCancellationRequested();
 
+        if (operation == ModelContract.Predict)
+            entry.Drift?.Add(inputs, answered);
         _metrics.Answered(tags, inputs.RowCount ?? 0, _options.Time.GetElapsedTime(started));
         return (new(answered, entry.Version), inputs);
     }
@@ -502,5 +509,6 @@ public sealed partial class ModelRuntime : IAsyncDisposable
         public ModelRole Role;
         public double Share;
         public Compared Compared = new();
+        public DriftWindow? Drift;
     }
 }

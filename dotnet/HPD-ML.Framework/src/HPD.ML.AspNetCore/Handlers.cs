@@ -38,6 +38,22 @@ internal static class Handlers
         return Write(context, 200, json => Describe.Model(json, info));
     });
 
+    public static Task Drift(HttpContext context) => Run(context, () =>
+    {
+        var model = Find(context);
+        HPD.ML.Core.DriftReport report;
+        try
+        {
+            report = model.Drift();
+        }
+        catch (KeyNotFoundException)
+        {
+            throw new Problem(404, $"No model is served as '{model.Name}'.");
+        }
+
+        return Write(context, 200, json => Describe.Drift(json, report));
+    });
+
     public static Task OpenApi(HttpContext context) => Run(context, () =>
     {
         var path = (context.Request.PathBase + context.Request.Path).Value!;

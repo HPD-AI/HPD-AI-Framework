@@ -103,6 +103,8 @@ public sealed partial class ModelRuntime
         if (session.State is { } saved)
             state.Restore(saved);
         var given = state.Push(inputs, settings, ct);
+        if (operation == ModelContract.Predict)
+            entry.Drift?.Add(inputs, given);
         _metrics.Answered(tags, inputs.RowCount ?? 0, _options.Time.GetElapsedTime(started));
         return (new(given, entry.Version), state.Save());
     }

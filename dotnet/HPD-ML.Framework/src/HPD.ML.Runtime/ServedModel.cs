@@ -1,6 +1,7 @@
 namespace HPD.ML.Runtime;
 
 using HPD.ML.Abstractions;
+using HPD.ML.Core;
 
 /// <summary>
 /// A model of a runtime, by its name. It is whatever is loaded under that name when a call is made, so it may be kept
@@ -14,6 +15,9 @@ public sealed class ServedModel
 
     public string Name { get; }
     public ModelInfo Info => _runtime.InfoOf(Name);
+
+    /// <inheritdoc cref="ModelRuntime.Drift"/>
+    public DriftReport Drift() => _runtime.Drift(Name);
 
     /// <summary>The model's answer to each row.</summary>
     /// <inheritdoc cref="InvokeAsync"/>

@@ -2,6 +2,7 @@ namespace HPD.ML.AspNetCore;
 
 using System.Text.Json;
 using HPD.ML.Abstractions;
+using HPD.ML.Core;
 using HPD.ML.Runtime;
 
 /// <summary>What clients are told of the models. It leaves out where a file is and what the training data looked like.</summary>
@@ -73,6 +74,36 @@ internal static class Describe
         }
 
         json.WriteEndArray();
+    }
+
+    /// <summary>Distances and shares only: no value of the training data.</summary>
+    public static void Drift(Utf8JsonWriter json, DriftReport report)
+    {
+        json.WriteStartObject();
+        json.WriteString("version", report.Version);
+        json.WriteBoolean("drifted", report.Drifted);
+        json.WriteStartArray("columns");
+        foreach (var column in report.Columns)
+        {
+            json.WriteStartObject();
+            json.WriteString("column", column.Column);
+            json.WriteString("side", column.Output ? "output" : "input");
+            json.WriteString("state", column.State switch
+            {
+                DriftState.Drifted => "drifted",
+                DriftState.Steady => "steady",
+                _ => "too few rows"
+            });
+            json.WriteNumber("rows", column.Rows);
+            json.WriteNumber("distance", column.Distance);
+            json.WriteNumber("byChance", column.ByChance);
+            json.WriteNumber("missing", column.Missing);
+            json.WriteNumber("missingInTraining", column.ReferenceMissing);
+            json.WriteEndObject();
+        }
+
+        json.WriteEndArray();
+        json.WriteEndObject();
     }
 
     public static void OpenApi(Utf8JsonWriter json, string prefix, IReadOnlyList<ModelInfo> models)
