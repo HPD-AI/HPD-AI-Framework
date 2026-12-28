@@ -54,7 +54,7 @@ internal static class ComputerView
             opening = await AutomaticView.OpenAsync(a11y, pictures ? helper.Capture : null, conversation, settings.Opening,
                 settings.ToObserveOptions(desktops.Offered.Observe), cancellationToken).ConfigureAwait(false);
         }
-        catch (Exception e) when (e is not OperationCanceledException) { return; /* the first Act says why */ }
+        catch (Exception e) when (e is not OperationCanceledException || !cancellationToken.IsCancellationRequested) { return; /* the first Act says why */ }
         var contents = new List<HPD.Agent.ClientTools.IToolResultContent> { new HPD.Agent.ClientTools.TextContent(first ? $"{AutomaticView.Guide(desktops.Offered)}\n\n{opening.Text}" : opening.Text) };
         if (opening.Picture is { Ok: true, Capture: { } c } picture)
             contents.Add(new HPD.Agent.ClientTools.BinaryContent(c.MediaType, Convert.ToBase64String(picture.Image.Span), Filename: c.Id));

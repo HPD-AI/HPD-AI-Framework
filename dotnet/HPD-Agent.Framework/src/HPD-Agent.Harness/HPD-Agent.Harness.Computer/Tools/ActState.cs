@@ -57,7 +57,7 @@ internal sealed record SaveQuestion(int ProcessId, IReadOnlySet<WindowId> Before
 /// <summary>
 /// Act results by the key of the invocation they are of, kept <see cref="ActRules.ReplayKeepMs"/> (physical-vocabulary.yaml act.replay): the
 /// same invocation run again returns its stored result and sends nothing. Keys outlive their results, so a repeat whose
-/// result has gone is told so (replay_unknown) instead of running again.
+/// result has gone, or that broke off before it had one, is told so (replay_unknown) instead of running again.
 /// </summary>
 internal sealed class ReplayStore
 {
@@ -82,17 +82,26 @@ internal sealed class ReplayStore
         }
     }
 
+    /// <summary>The call is about to send input: from here a repeat does not run it again, even when it ends without a result.</summary>
+    public void Begin(string key)
+    {
+        lock (_gate) Remember(key);
+    }
+
     public void Keep(string key, ActResult result)
     {
         lock (_gate)
         {
             _results[key] = (Clock(), result);
-            if (_seen.Add(key))
-            {
-                _seenOrder.Enqueue(key);
-                while (_seenOrder.Count > SeenCapacity) _seen.Remove(_seenOrder.Dequeue());
-            }
+            Remember(key);
         }
+    }
+
+    private void Remember(string key)
+    {
+        if (!_seen.Add(key)) return;
+        _seenOrder.Enqueue(key);
+        while (_seenOrder.Count > SeenCapacity) _seen.Remove(_seenOrder.Dequeue());
     }
 
     private void Evict()

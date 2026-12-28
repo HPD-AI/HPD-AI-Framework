@@ -68,6 +68,7 @@ internal static class ActRunner
                         return await RefusedAsync(host, NotRun(steps.Count, new(RefusalInfo.Token(ActRules.ReplayAfterEviction),
                             "This call ran before and its result is no longer kept; its input may have run.", "Observe before acting again."), null) with { InputEmitted = false }, ct).ConfigureAwait(false);
                 }
+                host.State.Replay.Begin(replayKey);
             }
             var result = await NothingOpenAsync(host, await new Batch(host, request, planned, deadline).RunAsync(ct).ConfigureAwait(false), null, ct).ConfigureAwait(false);
             if (replayKey is not null) host.State.Replay.Keep(replayKey, result);

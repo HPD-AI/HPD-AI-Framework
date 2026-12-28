@@ -20,10 +20,13 @@ internal sealed class FakeDesktop(params string[] apps) : IOpenDesktop, IAgentDe
     public IOpenDesktop? Running { get; set; }
     public List<string> Started { get; } = [];
     public Action? OnStart { get; set; }
+    /// <summary>Why it does not start; null when it does.</summary>
+    public Func<Exception>? OnOpen { get; set; }
     public List<DesktopClient> Clients { get; } = [];
 
     public ValueTask<IOpenDesktop> OpenAsync(CancellationToken cancellationToken = default)
     {
+        if (OnOpen is { } fails) throw fails();
         _opened = true;
         Running = this;
         return new(this);

@@ -26,7 +26,7 @@ internal sealed class DocumentScope
     /// <summary>As they were given, most likely first.</summary>
     public IReadOnlyList<string> Directories { get; }
 
-    /// <summary>What the variable says; without it, or when it cannot be read, the home of this user alone.</summary>
+    /// <summary>What the variable says; without it, or when any of it cannot be read, no directory: a mistake must not open more than was meant.</summary>
     public static DocumentScope FromEnvironment()
     {
         if (global::System.Environment.GetEnvironmentVariable(Variable) is { Length: > 0 } json)
@@ -34,12 +34,15 @@ internal sealed class DocumentScope
             try
             {
                 using var read = JsonDocument.Parse(json);
-                return new([.. read.RootElement.EnumerateArray().Select(d => d.GetString() ?? "")]);
+                return new([.. read.RootElement.EnumerateArray().Select(d => d.GetString() ?? throw new JsonException("A directory is null."))]);
             }
             catch (Exception e) when (e is JsonException or InvalidOperationException) { }
         }
-        return new([global::System.Environment.GetFolderPath(global::System.Environment.SpecialFolder.UserProfile)]);
+        return new([]);
     }
+
+    /// <summary>The home of this user alone, for a program that looks at its own desktop.</summary>
+    public static DocumentScope Home() => new([global::System.Environment.GetFolderPath(global::System.Environment.SpecialFolder.UserProfile)]);
 
     public static string Write(IEnumerable<string> directories)
     {

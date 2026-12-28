@@ -75,7 +75,7 @@ internal sealed class DesktopPicture
     {
         if (Started() is not { } feed) return null;
         try { return await feed.WaitAsync(ct).ConfigureAwait(false); }
-        catch (Exception e) when (e is not OperationCanceledException) { return null; }
+        catch (Exception e) when (e is not OperationCanceledException || !ct.IsCancellationRequested) { return null; }
     }
 
     private Task<ChangeFeed?>? Started()

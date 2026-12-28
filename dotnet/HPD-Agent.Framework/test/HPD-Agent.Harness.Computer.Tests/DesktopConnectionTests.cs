@@ -9,6 +9,7 @@ using HPD.Agent.ToolHarness.Computer.Remote;
 using HPD.Agent.ToolHarness.Computer.Vocabulary;
 using HPD.Environment.Contracts;
 using Microsoft.Extensions.AI;
+using Microsoft.Extensions.DependencyInjection;
 using static HPD.Agent.ToolHarness.Computer.Tests.ActRunnerTests;
 
 namespace HPD.Agent.ToolHarness.Computer.Tests;
@@ -243,6 +244,73 @@ public sealed class DesktopConnectionTests
         world.Results["free"].Should().NotContain(r => r.Contains("\"replayed\":true"));
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_call_that_runs_again_sends_its_input_once(bool breaksOff)
+    {
+        var again = new Again();
+        await using var world = await World.StartAsync(middleware: again);
+        if (breaksOff) world.Desk.OnPerform = again.First.Cancel;
+        await world.RunAsync("free");
+
+        again.Results.Should().HaveCount(2);
+        if (breaksOff)
+        {
+            world.Desk.Performed.Should().ContainSingle("the first attempt broke off after its first step, and nothing says how far it got");
+            again.Results[1].Should().BeOfType<ActResult>().Which.Error!.Code.Should().Be("replay_unknown");
+            return;
+        }
+        world.Desk.Performed.Should().HaveCount(2, "the call has two steps");
+        again.Results[0].Should().BeOfType<ActResult>().Which.Replayed.Should().NotBe(true);
+        again.Results[1].Should().BeOfType<ActResult>().Which.Replayed.Should().BeTrue();
+    }
+
+    [Theory]
+    [InlineData(true, "desktop_unavailable")]
+    [InlineData(false, "helper_unavailable")]
+    public async Task A_start_that_was_cancelled_or_took_too_long_is_an_answer_and_does_not_end_the_run(bool desktop, string code)
+    {
+        await using var world = await World.StartAsync();
+        Func<Exception> late = () => new TaskCanceledException("It took too long to start.");
+        if (desktop) world.Desktop.OnOpen = late; else world.HelperFails = late;
+        var session = await world.RunAsync("free");
+        world.Results["free"].Should().ContainSingle().Which.Should().Contain(code).And.Contain("It took too long to start.");
+
+        world.Desktop.OnOpen = world.HelperFails = null;
+        await world.RunAsync("free", session);
+        world.Results["free"][1].Should().Contain("\"ok\":true", "the next call tries again");
+    }
+
+    [Fact]
+    public async Task What_a_thread_had_is_forgotten_with_it_or_when_it_was_long_idle()
+    {
+        var clock = new Clock();
+        await using var world = await World.StartAsync(services: new Microsoft.Extensions.DependencyInjection.ServiceCollection().AddSingleton<TimeProvider>(clock).BuildServiceProvider());
+        var told = new ConcurrentQueue<EnvironmentPartReplacedEvent>();
+        using var subscription = world.Runtime.Subscribe<EnvironmentPartReplacedEvent>(told.Enqueue);
+        var environment = world.Runtime.Environment!;
+        var (deleted, idle, thread) = (await world.RunAsync("free"), await world.RunAsync("free"), await world.RunAsync("free"));
+        environment.RememberedCount.Should().Be(3);
+        await world.Runtime.DeleteSessionAsync(deleted);
+        environment.RememberedCount.Should().Be(2);
+        await world.Runtime.DeleteThreadAsync(thread, (await world.Runtime.SessionStore.CollectThreadDescriptorsAsync(thread)).Single().Key.ThreadId);
+        environment.RememberedCount.Should().Be(1);
+
+        clock.Now = RuntimeEnvironment.Remembered - TimeSpan.FromMinutes(1);
+        var recent = await world.RunAsync("free");
+        environment.RememberedCount.Should().Be(2, "a day has not passed");
+        clock.Now = RuntimeEnvironment.Remembered + TimeSpan.FromHours(1);
+        await world.RunAsync("free", recent);
+        environment.RememberedCount.Should().Be(1);
+
+        await world.ReplaceDesktopAsync();
+        await world.RunAsync("free", idle);
+        told.Should().BeEmpty("nothing says any more which desktop it had");
+        await world.RunAsync("free", recent);
+        told.Should().ContainSingle();
+    }
+
     [Fact]
     public async Task Removing_an_agent_leaves_the_desktop_to_the_others()
     {
@@ -312,6 +380,9 @@ public sealed class DesktopConnectionTests
         private readonly FakeEnvironment _environment = new(new FakeDesktop("editor", "terminal"));
         private int _starts;
 
+        /// <summary>Why the helper does not start; null when it does.</summary>
+        public Func<Exception>? HelperFails { get; set; }
+
         public Desk Desk { get; } = new();
         public FakeDesktop Desktop => _environment.Desktop;
         public DesktopConnection Connection { get; private set; } = null!;
@@ -320,11 +391,14 @@ public sealed class DesktopConnectionTests
         public int Starts => _starts;
 
         /// <param name="opens">Whether the agents also open an app, after their two steps.</param>
-        public static async Task<World> StartAsync(bool opens = false)
+        public static async Task<World> StartAsync(bool opens = false, IAgentMiddleware? middleware = null, IServiceProvider? services = null)
         {
             var world = new World(opens);
             await world.ConnectAsync();
-            world.Runtime = await new AgentRuntimeBuilder(ScriptedProvider.Composition(world.Model("guest"))).AddSecretResolver(new Key()).WithEnvironment(world._environment)
+            var builder = new AgentRuntimeBuilder(ScriptedProvider.Composition(world.Model("guest")));
+            if (middleware is not null) builder.WithMiddleware(middleware);
+            if (services is not null) builder.WithServiceProvider(services);
+            world.Runtime = await builder.AddSecretResolver(new Key()).WithEnvironment(world._environment)
                 .AddAgent("careful", Agent(new ComputerHarnessConfig { MaxStepsPerAct = 1, Apps = ["editor"] }, world.Model("careful")))
                 .AddAgent("free", Agent(new ComputerHarnessConfig(), world.Model("free")), isDefault: true)
                 .BuildAsync();
@@ -336,6 +410,7 @@ public sealed class DesktopConnectionTests
             Desktop.OnStart = Desk.OpenOther;
             Connection = await Desktop.AttachAsync((d, closing) => new ValueTask<DesktopConnection>(new DesktopConnection(async stop =>
             {
+                if (HelperFails is { } fails) throw fails();
                 Interlocked.Increment(ref _starts);
                 var (toServer, toClient) = (new Pipe(), new Pipe());
                 _ = Task.Run(() => new RemoteDesktopServer(Desk, Desk, null).RunAsync(toServer.Reader.AsStream(), toClient.Writer.AsStream()));
@@ -407,6 +482,24 @@ public sealed class DesktopConnectionTests
     private sealed class Key : HPD.Agent.Secrets.ISecretResolver
     {
         public ValueTask<HPD.Agent.Secrets.ResolvedSecret?> ResolveAsync(string key, CancellationToken cancellationToken = default) => new(new HPD.Agent.Secrets.ResolvedSecret { Value = "k", Source = "test" });
+    }
+
+    /// <summary>Runs each Act call a second time, whatever became of the first, as something that retries does.</summary>
+    private sealed class Again : IAgentMiddleware
+    {
+        public List<object?> Results { get; } = [];
+
+        /// <summary>The time limit of the first attempt.</summary>
+        public CancellationTokenSource First { get; } = new();
+
+        public async Task<object?> WrapFunctionCallAsync(FunctionRequest request, Func<FunctionRequest, Task<object?>> handler, CancellationToken cancellationToken)
+        {
+            if (request.Function.Name != "Act") return await handler(request);
+            try { Results.Add(await handler(request with { CancellationToken = First.Token })); }
+            catch (Exception e) { Results.Add(e); }
+            Results.Add(await handler(request));
+            return Results[^1];
+        }
     }
 
     private sealed class Services(object only) : IServiceProvider

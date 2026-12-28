@@ -34,7 +34,7 @@ internal static class DesktopApps
         var before = (await a11y.ListWindowsAsync(deadline, ct).ConfigureAwait(false)).Windows.Select(w => w.Id).ToHashSet();
         IProcessInvocationHandle process;
         try { process = await start(app, ct).ConfigureAwait(false); }
-        catch (Exception e) when (e is not OperationCanceledException)
+        catch (Exception e) when (e is not OperationCanceledException || !ct.IsCancellationRequested)
         {
             return new(Outcome.Refused(RefusalCode.ActionUnsupported, route, $"{app} could not be started ({e.Message})."), null, null);
         }

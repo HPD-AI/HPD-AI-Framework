@@ -1,3 +1,4 @@
+using System.Text.Json;
 using FluentAssertions;
 using HPD.Agent.ToolHarness.Computer.Linux;
 using HPD.Agent.ToolHarness.Computer.Vocabulary;
@@ -155,8 +156,13 @@ public sealed class SavesTests : IDisposable
             scope.Directories.Should().Equal(home, folder);
             scope.Contains(folder + "/x").Should().BeTrue();
             scope.Contains(home + "2/x").Should().BeFalse("it only begins like one");
-            System.Environment.SetEnvironmentVariable(DocumentScope.Variable, null);
-            DocumentScope.FromEnvironment().Directories.Should().Equal(System.Environment.GetFolderPath(System.Environment.SpecialFolder.UserProfile));
+            foreach (var wrong in new[] { null, "", "[broken", "{}", "\"/root\"", "null", "[1]", JsonSerializer.Serialize(new[] { home, null }) })
+            {
+                System.Environment.SetEnvironmentVariable(DocumentScope.Variable, wrong);
+                scope = DocumentScope.FromEnvironment();
+                scope.Directories.Should().BeEmpty($"{wrong ?? "nothing"} names no directory");
+                scope.Contains(System.Environment.GetFolderPath(System.Environment.SpecialFolder.UserProfile) + "/x").Should().BeFalse();
+            }
         }
         finally { System.Environment.SetEnvironmentVariable(DocumentScope.Variable, before); }
     }

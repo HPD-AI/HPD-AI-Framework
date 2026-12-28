@@ -35,7 +35,7 @@ internal static class Main
             await using var screen = new Win32CaptureBackend();
             await using var keys = new Win32InputBackend(screen.Ledger);
             await using var system = new Win32WindowSystem();
-            return await SaveProbe.RunAsync(a11y, keys, system, screen, editor, WindowsDocuments.Create(HPD.Agent.ToolHarness.Computer.Vocabulary.DocumentScope.FromEnvironment())) == 0 ? 0 : 1;
+            return await SaveProbe.RunAsync(a11y, keys, system, screen, editor, WindowsDocuments.Create(HPD.Agent.ToolHarness.Computer.Vocabulary.DocumentScope.Home())) == 0 ? 0 : 1;
         }
         // A web page in a real browser (WebCheck).
         if (args is ["--web", var browser])

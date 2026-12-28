@@ -1,5 +1,6 @@
 namespace HPD.Environment.Virtualization.Apple.Tests;
 
+using System.Text;
 using HPD.Environment.Contracts;
 using HPD.Environment.ProviderConformance;
 using HPD.Environment.Runtime;
@@ -24,6 +25,38 @@ public sealed class AppleVirtualizationEnvironmentConformanceTests : AgentEnviro
         {
             Internet = internet ?? SandboxInternet.All,
         };
+
+    /// <summary>Of the guest agent alone: elsewhere a variable the command itself names is kept.</summary>
+    [SkippableFact]
+    public async Task AProcess_GetsTheVariablesItsIsolationGives_AndNoneItIsToStrip()
+    {
+        RequireProvider();
+        await using var session = await OpenAsync(Create(Project));
+        var commands = (await session.ForAgentAsync(new AgentEnvironmentSettings())).Commands!;
+
+        var result = await commands.Processes.RunAsync(new()
+        {
+            Target = commands.Target,
+            Command = new ProcessCommandSpec
+            {
+                FileName = "/usr/bin/env",
+                Environment = new Dictionary<string, string?> { ["HPD_STRIPPED"] = "secret" },
+            },
+            Isolation = commands.Isolation with
+            {
+                Environment = new EnvironmentAccessPolicy
+                {
+                    StripUnlistedVariables = true,
+                    InjectedVariables = new Dictionary<string, string> { ["HPD_GIVEN"] = "1" },
+                },
+            },
+        });
+
+        string output = Encoding.UTF8.GetString(result.Output.Stdout.CapturedBytes.Span);
+        Assert.True(result.ExitCode == 0, Encoding.UTF8.GetString(result.Output.Stderr.CapturedBytes.Span));
+        Assert.Contains("HPD_GIVEN=1", output);
+        Assert.DoesNotContain("HPD_STRIPPED", output);
+    }
 
     private sealed record RealGuest(
         bool CanRun,

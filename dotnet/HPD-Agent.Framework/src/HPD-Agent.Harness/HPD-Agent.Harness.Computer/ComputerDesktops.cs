@@ -68,7 +68,7 @@ internal sealed class ComputerDesktops(RefNumbers numbers) : IAgentMiddleware
         var (awareness, options) = conversation.Notes!.Value;
         string? note;
         try { note = await DesktopNotes.ComposeAsync(a11y, conversation, awareness, options, watch, cancellationToken).ConfigureAwait(false); }
-        catch (Exception e) when (e is not OperationCanceledException) { return; /* the helper went: the next call says so */ }
+        catch (Exception e) when (e is not OperationCanceledException || !cancellationToken.IsCancellationRequested) { return; /* the helper went: the next call says so */ }
         if (note is not null)
             await context.NotifyAsync(AgentNotificationSource.ForHarness("computer", "desktop"), new ToolResultPayload(Text: note),
                 new AgentNotificationDelivery { WhenIdle = AgentNotificationWhenIdle.NextTurn }).ConfigureAwait(false);
@@ -88,7 +88,7 @@ internal sealed class ComputerDesktops(RefNumbers numbers) : IAgentMiddleware
         if (!context.RuntimeCapabilities.TryGet<IAgentEnvironmentAccess>(out var access) || (access.Desktop?.Opened ?? access.Desktop?.Running) is not { } desktop) return null;
         DesktopConnection connection;
         try { connection = await DesktopConnection.OfAsync(desktop, context.Services, ct).ConfigureAwait(false); }
-        catch (ObjectDisposedException) { return null; /* it just closed: the next call says so */ }
+        catch (Exception e) when (e is not OperationCanceledException || !ct.IsCancellationRequested) { return null; /* it just closed, or cannot be reached: the next call says so */ }
         if (connection.Running?.Accessibility is not { } a11y) return null;
         var conversation = connection.Conversation(new(context.SessionId, context.ThreadId, context.AgentId));
         return conversation.Notes is { Awareness: not DesktopAwareness.Off } ? (a11y, conversation) : null;

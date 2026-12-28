@@ -136,7 +136,7 @@ public sealed partial class AgentRuntime : IAsyncDisposable
         ChannelOpenedTimeout = composition.ChannelOpenedTimeout;
         DefaultTransport = composition.DefaultTransport;
         Id = composition.RuntimeId;
-        Environment = composition.Environment is { } environment ? new RuntimeEnvironment(environment, Id) : null;
+        Environment = composition.Environment is { } environment ? new RuntimeEnvironment(environment, Id, composition.HostServices?.GetService(typeof(TimeProvider)) as TimeProvider) : null;
         ContentStore = composition.ContentStore;
         Models = new RuntimeModels(composition.DeclaredModels, composition.HostServices?.GetService(typeof(TimeProvider)) as TimeProvider);
         _ownsSessionStore = composition.OwnsSessionStore;

@@ -323,7 +323,7 @@ public partial class ComputerToolHarness
         IOpenDesktop desktop;
         try { desktop = await granted.OpenAsync(ct).ConfigureAwait(false); }
         catch (AgentEnvironmentException e) { return (null, new ComputerError(e.Code, e.Message)); }
-        catch (Exception e) when (e is not OperationCanceledException)
+        catch (Exception e) when (e is not OperationCanceledException || !ct.IsCancellationRequested)
         {
             return (null, new ComputerError("desktop_unavailable", $"Desktop '{granted.Name}' did not start: {e.Message}", "The next call tries again."));
         }

@@ -13,11 +13,26 @@ public sealed class RuntimeEnvironment
     private readonly string _runtimeId;
     private readonly SemaphoreSlim _gate = new(1, 1);
     private readonly Dictionary<AgentEnvironmentSettings, Bound> _bound = [];
-    private readonly ConcurrentDictionary<(ThreadKey, AgentEnvironmentSettings), LastUsed> _lastUsed = [];
+    private readonly ConcurrentDictionary<(ThreadKey Thread, AgentEnvironmentSettings), LastUsed> _lastUsed = [];
+    private readonly TimeProvider _time;
+    private long _forgotAt;
     private IEnvironmentSession? _session;
     private bool _closed;
 
-    internal RuntimeEnvironment(IAgentEnvironment environment, string runtimeId) => (_environment, _runtimeId) = (environment, runtimeId);
+    internal RuntimeEnvironment(IAgentEnvironment environment, string runtimeId, TimeProvider? time = null)
+    {
+        (_environment, _runtimeId, _time) = (environment, runtimeId, time ?? TimeProvider.System);
+        _forgotAt = _time.GetTimestamp();
+    }
+
+    /// <summary>
+    /// How long it is kept what a thread had. A thread that comes back later is not told that its sandbox or desktop was replaced: nothing says
+    /// any more which one it had. It is the same after the runtime itself was started again.
+    /// </summary>
+    internal static readonly TimeSpan Remembered = TimeSpan.FromHours(24);
+
+    /// <summary>How many threads' last access is kept.</summary>
+    internal int RememberedCount => _lastUsed.Count;
 
     /// <summary>What it offers and what it was declared with.</summary>
     public EnvironmentFeatures Features => _environment.Features;
@@ -82,8 +97,9 @@ public sealed class RuntimeEnvironment
 
         if (thread is not { } key || !GrantsSomething(access))
             return [];
+        ForgetIdle();
         List<EnvironmentPartReplacedEvent> replaced = [];
-        var used = new LastUsed((access.Commands?.Target, access.Files?.Content), access.Desktop, null);
+        var used = new LastUsed((access.Commands?.Target, access.Files?.Content), access.Desktop, null, _time.GetTimestamp());
         if (_lastUsed.TryGetValue((key, settings), out var last))
         {
             if (!last.Sandbox.Equals(used.Sandbox))
@@ -103,6 +119,25 @@ public sealed class RuntimeEnvironment
 
         void Replaced(string kind, string name) =>
             replaced.Add(new() { EnvironmentId = bound.SessionId, PartKind = kind, PartName = name });
+    }
+
+    /// <summary>Forgets what a deleted thread had.</summary>
+    internal void Forget(ThreadKey thread)
+    {
+        foreach (var key in _lastUsed.Keys)
+            if (key.Thread == thread)
+                _lastUsed.TryRemove(key, out _);
+    }
+
+    /// <summary>Forgets the threads that did not run for <see cref="Remembered"/>, looking once an hour.</summary>
+    private void ForgetIdle()
+    {
+        var last = Volatile.Read(ref _forgotAt);
+        if (_time.GetElapsedTime(last) < TimeSpan.FromHours(1) || Interlocked.CompareExchange(ref _forgotAt, _time.GetTimestamp(), last) != last)
+            return;
+        foreach (var entry in _lastUsed)
+            if (_time.GetElapsedTime(entry.Value.At) >= Remembered)
+                _lastUsed.TryRemove(entry);
     }
 
     /// <summary>
@@ -139,7 +174,8 @@ public sealed class RuntimeEnvironment
 
     /// <summary>What a thread's last run had.</summary>
     /// <param name="OpenedBefore">The desktop an earlier run opened, when the last one did not.</param>
-    private sealed record LastUsed((object? Target, object? Content) Sandbox, IAgentDesktop? Desktop, IOpenDesktop? OpenedBefore);
+    /// <param name="At">When that run began.</param>
+    private sealed record LastUsed((object? Target, object? Content) Sandbox, IAgentDesktop? Desktop, IOpenDesktop? OpenedBefore, long At);
 
     private async ValueTask<IEnvironmentSession> OpenLockedAsync(CancellationToken cancellationToken)
     {

@@ -104,7 +104,7 @@ if (web is not null || qt || saveProbe is not null)
     await using var appWindows = X11WindowSystem.TryOpen(appBackend);
     if (saveProbe is not null)
     {
-        var wrong = await SaveProbe.RunAsync(appBackend, appInput, appWindows, appCapture, saveProbe, HPD.Agent.ToolHarness.Computer.Linux.LinuxDocuments.Create(HPD.Agent.ToolHarness.Computer.Vocabulary.DocumentScope.FromEnvironment()), idle: 10);
+        var wrong = await SaveProbe.RunAsync(appBackend, appInput, appWindows, appCapture, saveProbe, HPD.Agent.ToolHarness.Computer.Linux.LinuxDocuments.Create(HPD.Agent.ToolHarness.Computer.Vocabulary.DocumentScope.Home()), idle: 10);
         try { wm?.Kill(); } catch (InvalidOperationException) { }
         return wrong == 0 ? 0 : 1;
     }
@@ -134,7 +134,7 @@ try
     {
         // The same checks through the stdio bridge: the backends run in hpd-computer-helper, a separate process.
         await using var desktop = await HPD.Agent.ToolHarness.Computer.Remote.RemoteDesktop.StartAsync(
-            new ProcessStartInfo(remote), Deadline.After(TimeSpan.FromSeconds(20)));
+            new ProcessStartInfo(remote) { Environment = { [HPD.Agent.ToolHarness.Computer.Vocabulary.DocumentScope.Variable] = HPD.Agent.ToolHarness.Computer.Vocabulary.DocumentScope.Write(HPD.Agent.ToolHarness.Computer.Vocabulary.DocumentScope.Home().Directories) } }, Deadline.After(TimeSpan.FromSeconds(20)));
         Console.WriteLine($"  (remote: accessibility {desktop.Accessibility?.Platform}, input [{string.Join(", ", desktop.Input?.AvailableRoutes.Select(r => r.Id) ?? [])}], capture [{string.Join(", ", desktop.Capture?.AvailableRoutes.Select(r => r.Id) ?? [])}])");
         if (desktop.Accessibility is null) { Console.WriteLine("LIVE SMOKE FAILED: the helper offers no accessibility backend"); return 1; }
         return wayland
