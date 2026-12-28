@@ -385,6 +385,8 @@ public abstract class AgentThreadScenarios(HostMode mode)
 
         gate.SetResult();
         await host.WaitForEntryAsync(transcript, entry => IsFinalAssistant(entry, "Hello world"), "the committed answer replaces the partial");
+        // The row is final when the message ends; the message is in the transcript when its turn does.
+        await host.WaitUntilAsync(thread, projection => projection.Execution?.Status == ThreadExecutionViewStatus.Succeeded, "the run ends");
 
         var assistants = await host.ReadAsync(thread, projection => projection.Transcript.Where(message => message.Role == "assistant").ToArray());
         var committed = Assert.Single(assistants);
