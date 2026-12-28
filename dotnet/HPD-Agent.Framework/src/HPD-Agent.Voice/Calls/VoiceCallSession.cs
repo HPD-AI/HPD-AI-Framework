@@ -1072,25 +1072,26 @@ internal sealed partial class VoiceCallSession : ICallSessionControl
                 _call.Id, HangUpWait);
         }
 
-        last = [.. await LostAsync(sent, cancelled).ConfigureAwait(false), .. last];
-        if (last.Count == 0)
+        if (sent.Count == 0 && last.Count == 0)
             return;
         try
         {
-            await SaveAllAsync(setup, last).WaitAsync(_closing).ConfigureAwait(false);
+            await SaveAllAsync(setup, sent, cancelled, last).WaitAsync(_closing).ConfigureAwait(false);
         }
         catch (OperationCanceledException)
         {
             _logger.LogWarning(
-                "Call {CallId}: what the caller said last was not saved within {Wait} of the hang-up; it is saved once the " +
-                "thread is free.", _call.Id, HangUpWait);
+                "Call {CallId}: what the caller said last was not saved within {Wait} of the hang-up; it is saved " +
+                "later.", _call.Id, HangUpWait);
         }
     }
 
-    // One after another, so they stay in order however long the thread is busy; it goes on when the call stops waiting.
-    private async Task SaveAllAsync(VoiceCallSetup setup, IReadOnlyList<ChannelInput> last)
+    // What the turns sent lost, then the last words, one after another, so they stay in order however long the thread is busy
+    // or the store is slow; it goes on when the call stops waiting.
+    private async Task SaveAllAsync(
+        VoiceCallSetup setup, IReadOnlyList<SentTurn> sent, HashSet<string> cancelled, IReadOnlyList<ChannelInput> last)
     {
-        foreach (var words in last)
+        foreach (var words in (ChannelInput[])[.. await LostAsync(sent, cancelled).ConfigureAwait(false), .. last])
             await SaveAsync(setup, words).ConfigureAwait(false);
     }
 
@@ -1163,7 +1164,7 @@ internal sealed partial class VoiceCallSession : ICallSessionControl
         {
             // Without the events nothing tells a lost message from one a hook refused, so none is written.
             _logger.LogWarning(exception,
-                "Call {CallId}: could not tell within {Wait} of the hang-up whether the turns sent last were saved; they are left as they are.",
+                "Call {CallId}: could not tell within {Wait} whether the turns sent last were saved; they are left as they are.",
                 _call.Id, HangUpWait);
             return [];
         }

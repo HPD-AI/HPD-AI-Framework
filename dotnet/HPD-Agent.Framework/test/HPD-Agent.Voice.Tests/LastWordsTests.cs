@@ -500,6 +500,35 @@ public sealed class LastWordsTests
     }
 
     [Fact]
+    public async Task ASlowStore_DoesNotMakeTheCallWaitLonger_AndTheWordsAreSavedLater_Once()
+    {
+        var chat = new StepClient("for the text client");
+        var commits = new Commits();
+        var (store, slow) = SlowStore.Create();
+        await using var scene = await Scene.StartAsync(
+            chat, commits, voice: static options => options.WhenBusy = AgentBusyBehavior.Queue, store: store);
+        chat.Hold = true;
+        var typed = scene.Runtime.RunAsync("typed", scene.Thread.SessionId, scene.Thread.ThreadId);
+        await chat.Entered.Task.WaitAsync(Wait);
+        scene.Pipeline.Say(Words);
+        await commits.SentAsync(1);
+        // Replaces a message of the typed turn's thread, so it waits for that turn.
+        scene.Pipeline.Outbound.Cut = new SpeechCut("none", "Hello", TimeSpan.FromSeconds(1));
+        scene.Pipeline.Outbound.Speaking = true;
+        slow.ReadTime = TimeSpan.FromSeconds(2);
+
+        Assert.InRange(await scene.HangUpAsync(), Prompt, TimeSpan.FromSeconds(6.5));
+        chat.Go.SetResult();
+        await typed.WaitAsync(Wait);
+        slow.ReadTime = TimeSpan.Zero;
+        await scene.UntilAsync(static history => history.Count == 3, "the words are saved");
+        await scene.Runtime.SayAsync(scene.Thread, "after").AsTask().WaitAsync(Wait);
+
+        Assert.Equal(["user:typed", "assistant:for the text client", "user:" + Words, "assistant:after"], await scene.HistoryAsync());
+        Assert.Equal(1, chat.Calls);
+    }
+
+    [Fact]
     public async Task AMessageRemovedDuringTheCall_DoesNotComeBack()
     {
         await using var scene = await Scene.StartAsync(new StepClient("Hello"));
@@ -616,7 +645,8 @@ public sealed class LastWordsTests
             Action<AgentConfig>? configure = null,
             Action<VoiceOptions>? voice = null,
             IAgentMiddleware? middleware = null,
-            IAgentMiddleware? first = null)
+            IAgentMiddleware? first = null,
+            ISessionStore? store = null)
         {
             // No preemptive replies, so every model call is an answer to a turn.
             var agent = new AgentConfig { Name = AgentId }.WithChatClient(chat).WithVoice(static settings => settings with
@@ -625,6 +655,8 @@ public sealed class LastWordsTests
             });
             configure?.Invoke(agent);
             var builder = new AgentRuntimeBuilder().AddAgent(AgentId, agent, isDefault: true).WithPermissions().AddVoice(voice);
+            if (store is not null)
+                builder.WithSessionStore(store);
             if (middleware is not null)
                 builder.WithMiddleware(middleware);
             if (first is not null)
@@ -719,6 +751,42 @@ public sealed class LastWordsTests
             serviceType == typeof(ChatClientMetadata) ? new ChatClientMetadata("steps", null, "steps") : null;
 
         public void Dispose() { }
+    }
+
+    /// <summary>A store that takes <see cref="ReadTime"/> longer to read a thread's messages.</summary>
+    public class SlowStore : System.Reflection.DispatchProxy
+    {
+        private readonly InMemorySessionStore _inner = new(VoiceEventTests.Composition.Codec);
+
+        public TimeSpan ReadTime { get; set; }
+
+        public static (ISessionStore Store, SlowStore Control) Create()
+        {
+            var store = Create<ISessionStore, SlowStore>();
+            return (store, (SlowStore)(object)store);
+        }
+
+        protected override object? Invoke(System.Reflection.MethodInfo? method, object?[]? arguments)
+        {
+            // The last thing read when a thread's messages are read.
+            if (ReadTime > TimeSpan.Zero && method!.Name == nameof(ISessionStore.LoadSessionAsync))
+                return LaterAsync((string)arguments![0]!, (CancellationToken)arguments[1]!);
+            try
+            {
+                return method!.Invoke(_inner, arguments);
+            }
+            catch (System.Reflection.TargetInvocationException exception)
+            {
+                System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(exception.InnerException!).Throw();
+                throw;
+            }
+        }
+
+        private async Task<Session?> LaterAsync(string sessionId, CancellationToken cancellationToken)
+        {
+            await Task.Delay(ReadTime, cancellationToken);
+            return await _inner.LoadSessionAsync(sessionId, cancellationToken);
+        }
     }
 
     // Holds the turn before its user message is saved.
