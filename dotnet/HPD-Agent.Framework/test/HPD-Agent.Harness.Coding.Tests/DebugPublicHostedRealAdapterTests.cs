@@ -8,7 +8,6 @@ using FluentAssertions;
 using HPD.Agent;
 using HPD.Agent.Middleware;
 using HPD.Agent.Permissions;
-using HPD.Agent.Sandbox;
 using HPD.Agent.ToolHarness.Coding;
 using HPD.Agent.ToolHarness.Coding.Debugging;
 using HPD.Agent.ToolHarness.Coding.Debugging.Protocol;

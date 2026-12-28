@@ -5,19 +5,17 @@ current host. It owns runtime-host and execution-unit identity, operating-system
 enforcement, network mediation, violation observation, process launch, and the
 initial host-path content-projection behavior.
 
-## Agent workspace
+## Agent environment
 
 ```csharp
-using HPD.Agent.Sandbox;
 using HPD.Environment.HostProcess;
 
-builder.WithSandbox(
-    new HostProcessProviderModule(),
-    HostProcessSandbox.ForDirectory(workspacePath));
+builder.WithEnvironment(new LocalEnvironment(workspacePath));
 ```
 
-The factory exposes one live host directory. Pass `readOnly: true` for a
-workspace that file tools and sandboxed processes can read.
+`LocalEnvironment` gives the runtime's agents live host directories. Give an
+agent `UseEnvironment(e => e.Files(readOnly: true))` for a workspace that its
+file tools and sandboxed processes can only read.
 
 ## Security posture
 
@@ -52,8 +50,7 @@ hpd.execution.host-process
 The provider supports the common `RuntimeHost`, `ExecutionUnit`,
 `ProcessInvocation`, `ProcessIsolation`, and `ContentProjection` contracts.
 Feature support is reported through `ProviderCapabilityReport`; required
-unsupported capabilities cause Agent Sandbox admission to fail before session
-creation.
+unsupported capabilities make the request fail before anything is created.
 
 ## Lifecycle
 

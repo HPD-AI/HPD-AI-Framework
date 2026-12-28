@@ -4,7 +4,6 @@ using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using HPD.Agent.Middleware;
-using HPD.Agent.Sandbox;
 using HPD.Environment.Contracts;
 using HPDOS.ToolHarnesses.Middleware.Protocol.Generated;
 

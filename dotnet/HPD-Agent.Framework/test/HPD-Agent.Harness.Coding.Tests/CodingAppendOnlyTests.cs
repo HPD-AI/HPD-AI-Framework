@@ -1,6 +1,6 @@
 using System.Runtime.CompilerServices;
 using HPD.Agent.Permissions;
-using HPD.Agent.Sandbox;
+using HPD.Agent.Middleware;
 using HPD.Agent.ToolHarness.Coding.Tests;
 using HPD.Agent.Tests.Shared;
 using HPD.Environment.Contracts;
@@ -33,7 +33,7 @@ public sealed class CodingAppendOnlyTests
                 .WithEventComposition(CodingEventTestCodec.Composition)
                 .WithSessionStore(new InMemorySessionStore(CodingEventTestCodec.Codec))
                 .WithPermissions(AuthorizationMode.Bypass)
-                .WithSandbox(new HostProcessProviderModule(), HostProcessSandbox.ForDirectory(root.FullName))
+                .WithEnvironment(new LocalEnvironment(root.FullName))
                 .AddAgent("coder", config)
                 .BuildAsync();
             var session = (await runtime.CreateSessionAsync()).SessionId;

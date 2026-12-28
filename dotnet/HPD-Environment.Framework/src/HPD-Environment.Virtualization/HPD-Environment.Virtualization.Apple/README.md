@@ -14,21 +14,22 @@ content projection before the workspace process lane is used. File operations
 deny traversal and process-visible symlinks, bound text and binary reads, use
 content digests for stale-write checks, and preserve logical paths in results.
 
-To share one host directory with a configured Linux guest:
+To run the agents of a runtime in Linux guests that share a host directory:
 
 ```csharp
-using HPD.Agent.Sandbox;
+using HPD.Environment.Contracts;
 using HPD.Environment.Virtualization.Apple;
 
-builder.WithSandbox(
-    new AppleVirtualizationProviderModule(guestOptions),
-    AppleVirtualizationSandbox.ForDirectoryWithGuestNetwork(workspacePath));
+builder.WithEnvironment(new AppleVirtualizationEnvironment(CreateGuestOptions, workspacePath)
+{
+    Internet = SandboxInternet.All,
+});
 ```
 
-This factory allows unrestricted guest network egress. The current guest
-process policy requires that setting and uses guest filesystem rules rather
-than the portable default sensitive-path protections. Pass `readOnly: true`
-to expose the shared directory without write access.
+`CreateGuestOptions` is called for every guest, because each running guest
+needs writable disks of its own. A guest cannot be kept off the internet yet,
+so the environment is refused until `Internet = SandboxInternet.All` says that
+this is accepted. The folder is at `/workspace` in the guest.
 
 Real Apple Virtualization acceptance remains opt-in and requires the signed
 helper, Virtualization.framework entitlement, a guest image, and the matching

@@ -1,6 +1,5 @@
 using System.Collections.Concurrent;
 using HPD.Agent.Middleware;
-using HPD.Agent.Sandbox;
 using HPD.Environment.Contracts;
 
 namespace HPD.Agent;

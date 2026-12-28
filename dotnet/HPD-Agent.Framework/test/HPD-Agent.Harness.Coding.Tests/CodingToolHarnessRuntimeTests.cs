@@ -7,7 +7,6 @@ using HPD.Agent.ToolHarness.Coding;
 using HPD.Agent.ErrorHandling;
 using HPD.Agent.Middleware;
 using HPD.Agent.Providers;
-using HPD.Agent.Sandbox;
 using HPD.Environment.HostProcess;
 using HPD.Environment.Contracts;
 using HPD.Events.Core;
@@ -27,6 +26,7 @@ public class CodingToolHarnessRuntimeTests
             .WithProviderRegistry(new TestProviderRegistry(chatClient))
             .WithEventComposition(CodingEventTestCodec.Composition)
             .WithPermissions()
+            .WithEnvironment(new LocalEnvironment(Directory.GetCurrentDirectory()))
             .AddAgent("coding-function-collapse", new AgentConfig
         {
             Name = "coding-function-collapse",
@@ -78,11 +78,7 @@ public class CodingToolHarnessRuntimeTests
             .WithProviderRegistry(new TestProviderRegistry(chatClient))
             .WithEventComposition(CodingEventTestCodec.Composition)
             .WithSessionStore(new InMemorySessionStore(CodingEventTestCodec.Codec))
-            .WithSandbox(new HostProcessProviderModule(), new SandboxSessionRequest
-            {
-                Isolation = ProcessIsolationPolicy.Default,
-                Workspaces = [SandboxWorkspaceRequest.HostDirectory(Directory.GetCurrentDirectory())],
-            })
+            .WithEnvironment(new LocalEnvironment(Directory.GetCurrentDirectory()))
             .WithPermissions()
             .AddAgent(config.Name, config
                 .WithChatClient(chatClient)
@@ -100,7 +96,7 @@ public class CodingToolHarnessRuntimeTests
     }
 
     [RequiresBubblewrapFact]
-    public async Task ExecuteCommand_UsesTheSandboxWorkspaceThroughPermissionMiddleware()
+    public async Task ExecuteCommand_UsesTheEnvironmentThroughPermissionMiddleware()
     {
         using var chatClient = new RecordingTestChatClient(commandOnFirstTurn:
             OperatingSystem.IsWindows() ? "type selection.txt" : "cat selection.txt");
@@ -108,14 +104,11 @@ public class CodingToolHarnessRuntimeTests
         try
         {
             await File.WriteAllTextAsync(Path.Combine(root.FullName, "selection.txt"), "registered-workspace-content");
-            var request = HostProcessSandbox.ForDirectory(root.FullName);
-            if (OperatingSystem.IsLinux())
-                request = request with { Isolation = ProcessIsolationPolicy.Default with { Mode = ProcessIsolationMode.Disabled } };
             await using var agent = await new AgentRuntimeBuilder()
                 .WithProviderRegistry(new TestProviderRegistry(chatClient))
                 .WithEventComposition(CodingEventTestCodec.Composition)
                 .WithSessionStore(new InMemorySessionStore(CodingEventTestCodec.Codec))
-                .WithSandbox(new HostProcessProviderModule(), request)
+                .WithEnvironment(new LocalEnvironment(root.FullName))
                 .WithPermissions()
                 .AddAgent("HPD-Agent", CreateTestConfig()
                     .WithChatClient(chatClient)
@@ -157,6 +150,7 @@ public class CodingToolHarnessRuntimeTests
             .WithProviderRegistry(new TestProviderRegistry(chatClient))
             .WithEventComposition(CodingEventTestCodec.Composition)
             .WithPermissions()
+            .WithEnvironment(new LocalEnvironment(Directory.GetCurrentDirectory()))
             .AddAgent("coding-toolharness-test-agent", config
                 .WithChatClient(chatClient)
                 .WithName("coding-toolharness-test-agent")
@@ -235,6 +229,7 @@ public class CodingToolHarnessRuntimeTests
             .WithProviderRegistry(new TestProviderRegistry(chatClient))
             .WithEventComposition(CodingEventTestCodec.Composition)
             .WithPermissions()
+            .WithEnvironment(new LocalEnvironment(Directory.GetCurrentDirectory()))
             .AddAgent(config.Name, config
                 .WithChatClient(chatClient))
             .BuildAsync();
@@ -274,6 +269,7 @@ public class CodingToolHarnessRuntimeTests
             .WithProviderRegistry(new TestProviderRegistry(chatClient))
             .WithEventComposition(CodingEventTestCodec.Composition)
             .WithPermissions()
+            .WithEnvironment(new LocalEnvironment(Directory.GetCurrentDirectory()))
             .AddAgent("automatic-collapsing-root", CreateTestConfig()
                 .WithChatClient(chatClient)
                 .WithName("automatic-collapsing-root")
@@ -300,6 +296,7 @@ public class CodingToolHarnessRuntimeTests
             .WithProviderRegistry(new TestProviderRegistry(chatClient))
             .WithEventComposition(CodingEventTestCodec.Composition)
             .WithPermissions()
+            .WithEnvironment(new LocalEnvironment(Directory.GetCurrentDirectory()))
             .AddAgent(reviewerConfig.Name, reviewerConfig
                 .WithChatClient(chatClient))
             .BuildAsync();
@@ -348,6 +345,7 @@ public class CodingToolHarnessRuntimeTests
                 .WithProviderRegistry(new TestProviderRegistry(chatClient))
                 .WithEventComposition(CodingEventTestCodec.Composition)
                 .WithPermissions()
+                .WithEnvironment(new LocalEnvironment(Directory.GetCurrentDirectory()))
                 .AddAgent("coding-toolharness-test-agent", new AgentConfig
                     {
                         Clients = new ClientsSettings { Chat = new ChatClientSettings

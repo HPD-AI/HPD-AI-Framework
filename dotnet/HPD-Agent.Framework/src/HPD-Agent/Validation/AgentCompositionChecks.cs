@@ -1,3 +1,4 @@
+using System.Text.Json;
 using HPD.Agent.Providers;
 using HPD.Environment.Contracts;
 
@@ -104,6 +105,13 @@ internal static class AgentCompositionChecks
         {
             if (settings.AsksForSomething())
                 errors.Add($"{EnvironmentErrorCodes.FeatureMissing}: 'environment' asks for something, but the runtime has no environment. Add one with WithEnvironment.");
+            foreach (var reference in config.ToolHarnesses ?? [])
+            {
+                if (!string.IsNullOrWhiteSpace(reference.Name) && composition.Components.Harnesses.TryGetValue(reference.Name, out var needing))
+                    errors.AddRange(needing.RequiredEnvironmentFeatures.Select(feature =>
+                        $"{EnvironmentErrorCodes.FeatureMissing}: harness '{needing.Name}' needs '{feature}', but the runtime has no environment. Add one with WithEnvironment."));
+            }
+
             return;
         }
 
@@ -155,7 +163,12 @@ internal static class AgentCompositionChecks
             if (reference.Config is not { } json || harness.Configuration is not { } contract || !contract.ConfigurationType.IsAssignableTo(typeof(IChecksEnvironment)))
                 return [];
             try { return ((IChecksEnvironment)contract.Decode(json)).FindConflicts(settings, offered).ToArray(); }
-            catch (AgentRunConfigurationException) { return []; } // Settings that cannot be read are reported where the harness is composed.
+            // Settings that cannot be read are reported where the harness is composed.
+            catch (Exception error) when (error is AgentRunConfigurationException or JsonException or FormatException or OverflowException
+                or InvalidOperationException or KeyNotFoundException)
+            {
+                return [];
+            }
         }
 
         // An agent can use everything on its desktop, so a limit of its own means nothing where the desktop has more.

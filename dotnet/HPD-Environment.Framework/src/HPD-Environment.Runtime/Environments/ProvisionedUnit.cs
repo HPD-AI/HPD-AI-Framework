@@ -7,6 +7,7 @@ internal sealed class ProvisionedUnit : IAsyncDisposable
 {
     private readonly ProvisionedSandboxFactory _factory;
     private readonly SandboxProvisioningPlan _plan;
+    private int _closed;
 
     private ProvisionedUnit(ProvisionedSandboxFactory factory, SandboxProvisioningPlan plan, ProvisionedSandbox sandbox) =>
         (_factory, _plan, Sandbox) = (factory, plan, sandbox);
@@ -14,7 +15,7 @@ internal sealed class ProvisionedUnit : IAsyncDisposable
     public ProvisionedSandbox Sandbox { get; }
 
     public static async Task<ProvisionedUnit> OpenAsync(
-        ISandboxProvisioningProvider provider, SandboxSessionRequest request, CancellationToken cancellationToken)
+        ISandboxProvisioningProvider provider, SandboxSessionRequest request, CancellationToken cancellationToken = default)
     {
         ProvisionedSandboxFactory? factory = null;
         ProvisionedSandbox? sandbox = null;
@@ -60,6 +61,8 @@ internal sealed class ProvisionedUnit : IAsyncDisposable
 
     public async ValueTask DisposeAsync()
     {
+        if (Interlocked.Exchange(ref _closed, 1) != 0)
+            return;
         List<Exception> failures = [];
         // Services stop before a copied folder is written back.
         await Try(Sandbox.StopServicesAsync).ConfigureAwait(false);

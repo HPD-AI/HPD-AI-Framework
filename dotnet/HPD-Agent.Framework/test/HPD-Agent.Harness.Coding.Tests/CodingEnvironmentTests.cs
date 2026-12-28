@@ -2,7 +2,6 @@ using System.Runtime.CompilerServices;
 using System.Text.Json;
 using HPD.Agent.Middleware;
 using HPD.Agent.Permissions;
-using HPD.Agent.Sandbox;
 using HPD.Agent.ToolHarness.Coding.Tests;
 using HPD.Agent.Validation;
 using HPDOS.ToolHarnesses.Middleware;
@@ -291,6 +290,13 @@ public sealed class CodingEnvironmentTests : IDisposable
         var error = await Assert.ThrowsAsync<ValidationException>(() =>
             BuildAsync(null, new Script(), Coder().UseEnvironment(e => e.Files())));
         Assert.Contains("WithEnvironment", error.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task AHarnessThatNeedsFiles_WithoutAnEnvironment_IsRefused()
+    {
+        var error = await Assert.ThrowsAsync<ValidationException>(() => BuildAsync(null, new Script(), Coder()));
+        Assert.Contains("needs 'files', but the runtime has no environment", error.Message, StringComparison.Ordinal);
     }
 
     [RequiresBubblewrapFact]

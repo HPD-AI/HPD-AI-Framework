@@ -89,8 +89,19 @@ public sealed class DockerEnvironmentTests : AgentEnvironmentConformanceTests
         // Straight to the provider, without the check that an agent's access adds.
         await using var unit = await ProvisionedUnit.OpenAsync(
             new DockerContainersProviderModule(new DockerContainersProviderOptions { EngineSocketPath = Socket, SandboxImage = Image }),
-            DockerContainersSandbox.ForDirectory(Project),
-            CancellationToken.None);
+            new SandboxSessionRequest
+            {
+                Isolation = ProcessIsolationPolicy.Default with
+                {
+                    Mode = ProcessIsolationMode.Isolated,
+                    Degradation = ProcessIsolationDegradationPolicy.FailClosed with
+                    {
+                        Mode = ProcessIsolationDegradationMode.AllowProviderDegraded,
+                        AllowDegradedFeatures = [StandardSandboxEnvironmentCapabilities.SymlinkHandling.Value],
+                    },
+                },
+                Workspaces = [SandboxWorkspaceRequest.HostDirectory(Project, executionPath: "/workspace")],
+            });
         var sandbox = unit.Sandbox;
         ProcessInvocationSpec Asking(ProcessIsolationPolicy isolation) => new()
         {

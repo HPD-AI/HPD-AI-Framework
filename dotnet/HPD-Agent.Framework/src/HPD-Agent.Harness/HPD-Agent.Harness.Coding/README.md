@@ -20,9 +20,13 @@ agentConfig
         options.Configure(new CodingHarnessConfig()));
 
 await using var runtime = await new AgentRuntimeBuilder()
+    .WithEnvironment(new LocalEnvironment(workspacePath)) // HPD-Environment.HostProcess
     .AddAgent("assistant", agentConfig)
     .BuildAsync();
 ```
+
+The harness works in the runtime's environment and needs its files; without commands it only reads and edits.
+Use `DockerEnvironment` for containers.
 
 `CodingHarnessConfig.Commands` and `CodingHarnessConfig.Glob` are run-overridable.
 Environment and language-server settings are construction-only by default.

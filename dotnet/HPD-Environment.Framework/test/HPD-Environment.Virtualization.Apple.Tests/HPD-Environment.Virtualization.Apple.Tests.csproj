@@ -32,6 +32,8 @@
   </ItemGroup>
 
   <ItemGroup>
+    <Compile Include="../HPD-Environment.ProviderConformance/AgentEnvironmentConformanceTests.cs"
+             Link="ProviderConformance/AgentEnvironmentConformanceTests.cs" />
     <Compile Include="../HPD-Environment.ProviderConformance/RuntimeHostProviderConformanceTests.cs"
              Link="ProviderConformance/RuntimeHostProviderConformanceTests.cs" />
     <Compile Include="../HPD-Environment.ProviderConformance/ProviderCapabilityConformanceTests.cs"

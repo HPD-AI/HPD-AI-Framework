@@ -1,10 +1,9 @@
-using HPD.Agent.Sandbox;
 using HPD.Environment.Contracts;
 using HPD.Environment.Runtime;
 using Xunit;
 using EnvironmentCapabilityId = HPD.Environment.Contracts.CapabilityId;
 
-namespace HPD.Agent.Sandbox.Core.Tests.Composition;
+namespace HPD.Environment.Runtime.Tests;
 
 public sealed class SandboxCapabilityAdmissionTests
 {

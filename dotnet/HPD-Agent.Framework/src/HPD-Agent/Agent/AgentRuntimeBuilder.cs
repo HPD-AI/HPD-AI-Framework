@@ -792,8 +792,6 @@ public sealed partial class AgentRuntimeBuilder
 
     private AgentRuntime Compose(IReadOnlyDictionary<string, IReadOnlyList<ProviderModelDescriptor>> models)
     {
-        if (_environment is not null && _middlewares.OfType<Sandbox.EnvironmentSandboxMiddleware>().Any())
-            throw new InvalidOperationException("The runtime has both WithEnvironment and WithSandbox. Use WithEnvironment only.");
         var defaultAgentId = ResolveDefaultAgent();
         var eventComposition = ResolveEventComposition().WithDurabilityPolicy(_eventDurabilityPolicy);
         var agentComposition = new AgentRuntimeComposition(

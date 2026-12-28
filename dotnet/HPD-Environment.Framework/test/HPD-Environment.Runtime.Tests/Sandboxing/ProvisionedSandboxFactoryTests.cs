@@ -1,29 +1,28 @@
-using HPD.Agent.Sandbox;
 using HPD.Environment.Contracts;
 using HPD.Environment.Runtime;
 using Xunit;
 using EnvCapabilityId = HPD.Environment.Contracts.CapabilityId;
 
-namespace HPD.Agent.Sandbox.Tests.Composition;
+namespace HPD.Environment.Runtime.Tests;
 
-public sealed class EnvironmentSandboxBackendFactoryTests
+public sealed class ProvisionedSandboxFactoryTests
 {
     [Fact]
     public async Task Composer_creates_one_session_from_environment_resources()
     {
         await using var factory = CreateFactory();
 
-        await using ISandboxSession session =
+        await using ProvisionedSandbox session =
             await factory.CreateSessionAsync(ProcessOnlyRequest());
 
         Assert.Equal(SandboxEnforcementLocation.Provider, session.EnforcementLocation);
         Assert.Equal(
             HostProcessTestModule.ProviderId,
-            session.Execution.ProcessProvider.ProviderId);
+            session.Processes.ProviderId);
         Assert.Equal(
             ProviderId,
-            session.Execution.ExecutionTarget.Route.ProviderId);
-        Assert.Empty(session.Workspace.Roots);
+            session.Target.Route.ProviderId);
+        Assert.Null(session.Workspace);
         Assert.Single(
             await ((InMemoryEnvironmentRuntime)factory.Runtime!)
                 .ListExecutionUnitsAsync());
@@ -111,7 +110,7 @@ public sealed class EnvironmentSandboxBackendFactoryTests
             },
         };
 
-    private static EnvironmentSandboxBackendFactory CreateFactory() =>
+    private static ProvisionedSandboxFactory CreateFactory() =>
         new(
             new EnvironmentSandboxBackendDefinition
             {

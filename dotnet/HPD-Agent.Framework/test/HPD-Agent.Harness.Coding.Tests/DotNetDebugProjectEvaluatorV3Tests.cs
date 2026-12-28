@@ -3,7 +3,6 @@ using FluentAssertions;
 using HPD.Agent;
 using HPD.Agent.Middleware;
 using HPD.Agent.Security;
-using HPD.Agent.Sandbox;
 using HPD.Agent.ToolHarness.Coding.Debugging;
 using HPD.Environment.Contracts;
 using HPD.Environment.HostProcess;
@@ -284,7 +283,6 @@ public sealed class DotNetDebugProjectEvaluatorV3Tests
                         EnvironmentId = "local",
                         EnvironmentRevision = 1,
                         ProcessProvider = module.ProcessProvider,
-                        EnvironmentRuntime = runtime,
                         ExecutionTarget = unit.Status.Handle!.Value,
                     },
                     RuntimeWorkspace = Workspace(root)
@@ -900,7 +898,7 @@ public sealed class DotNetDebugProjectEvaluatorV3Tests
             TargetHandleLifetime.LiveCapability,
             TargetHandleAuthority.Control | TargetHandleAuthority.Observe);
 
-    private static HPD.Agent.Sandbox.RuntimeWorkspaceBinding Workspace(params string[] roots) =>
+    private static HPD.Agent.Middleware.RuntimeWorkspaceBinding Workspace(params string[] roots) =>
         TestRuntimeWorkspace.Create(roots.Select((path, index) =>
             SandboxWorkspaceRequest.HostDirectory(path, rootId: $"root{index + 1}")).ToArray());
 }

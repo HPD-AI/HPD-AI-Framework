@@ -89,7 +89,8 @@ public sealed class SeenRefsTests
     public async Task A_running_agent_skips_the_numbers_in_its_conversation()
     {
         await using var runtime = await new AgentRuntimeBuilder()
-            .AddAgent("computer", new AgentConfig { Name = "computer" }.WithToolHarness<ComputerToolHarness>().WithChatClient(new Quiet()))
+            .WithEnvironment(new FakeEnvironment(new FakeDesktop()))
+            .AddAgent("computer", new AgentConfig { Name = "computer" }.WithToolHarness<ComputerToolHarness>().UseEnvironment(e => e.Desktop("qa")).WithChatClient(new Quiet()))
             .BuildAsync();
         var session = (await runtime.CreateSessionAsync()).SessionId;
         var named = RefNumbers.Shared.Elements + 1_000_000;
@@ -131,7 +132,8 @@ public sealed class SeenRefsTests
         static FileSessionStore Store(string root) => new(root, HPD.Agent.Serialization.CoreAgentEventComposition.Instance.Codec);
         static Task<AgentRuntime> Resumable(string root) => new AgentRuntimeBuilder()
             .WithEventComposition(HPD.Agent.Serialization.CoreAgentEventComposition.Instance).WithSessionStore(Store(root))
-            .AddAgent("computer", new AgentConfig { Name = "computer" }.WithToolHarness<ComputerToolHarness>().WithChatClient(new Quiet()))
+            .WithEnvironment(new FakeEnvironment(new FakeDesktop()))
+            .AddAgent("computer", new AgentConfig { Name = "computer" }.WithToolHarness<ComputerToolHarness>().UseEnvironment(e => e.Desktop("qa")).WithChatClient(new Quiet()))
             .BuildAsync();
     }
 

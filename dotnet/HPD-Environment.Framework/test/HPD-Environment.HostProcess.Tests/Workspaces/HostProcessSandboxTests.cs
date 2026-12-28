@@ -1,13 +1,12 @@
 using FluentAssertions;
-using HPD.Agent.Middleware;
 using HPD.Environment.Contracts;
 using HPD.Environment.HostProcess;
 using HPD.Environment.Runtime;
 using Xunit;
 
-namespace HPD.Agent.Sandbox.HostProcess.Tests;
+namespace HPD.Environment.HostProcess.Tests.Workspaces;
 
-public sealed class HostProcessAdapterTests
+public sealed class HostProcessSandboxTests
 {
     [SkippableFact]
     public async Task Windows_commands_and_file_tools_share_the_live_workspace()
@@ -29,23 +28,22 @@ public sealed class HostProcessAdapterTests
                 .Order(StringComparer.Ordinal)
                 .ToArray();
             string[] originalAces = ReadAceIdentities();
-            await using var middleware = new EnvironmentSandboxMiddleware(new HostProcessProviderModule(), ObservationOnlyOptions() with
+            await using var unit = await ProvisionedUnit.OpenAsync(new HostProcessProviderModule(), ObservationOnlyOptions() with
             {
                 Workspaces = [
                     SandboxWorkspaceRequest.HostDirectory(project.FullName),
                     SandboxWorkspaceRequest.HostDirectory(reference.FullName, AccessMode.ReadOnly, rootId: "reference"),
                 ],
             });
-            await middleware.InitializeAsync();
             ReadAceIdentities().Should().NotEqual(originalAces);
-            var session = middleware.Session!;
+            var session = unit.Sandbox;
             var path = new WorkspacePath(new WorkspaceRootId("workspace"), "project.txt");
-            string cwd = session.Workspace.Paths.ToExecutionPath(session.Workspace.WorkingDirectory).Value;
+            string cwd = session.Workspace!.Paths.ToExecutionPath(session.Workspace!.WorkingDirectory).Value;
             async Task<ProcessInvocationResult> RunAsync(string command, string? directory = null) =>
-                await session.Execution.ProcessProvider.RunAsync(new ProcessInvocationSpec
+                await session.Processes.RunAsync(new ProcessInvocationSpec
                 {
-                    Target = session.Execution.ExecutionTarget,
-                    Isolation = session.Execution.Isolation,
+                    Target = session.Target,
+                    Isolation = session.Isolation,
                     Command = new ProcessCommandSpec
                     {
                         FileName = Path.Combine(System.Environment.SystemDirectory, "cmd.exe"),
@@ -55,7 +53,7 @@ public sealed class HostProcessAdapterTests
                 });
 
             (await RunAsync("echo edited>project.txt")).ExitCode.Should().Be(0);
-            (await session.Workspace.Files.ReadTextAsync(path, new WorkspaceTextReadOptions()))!
+            (await session.Workspace!.Files.ReadTextAsync(path, new WorkspaceTextReadOptions()))!
                 .Content.Trim().Should().Be("edited");
             var second = await RunAsync("type project.txt");
             second.ExitCode.Should().Be(0);
@@ -67,7 +65,7 @@ public sealed class HostProcessAdapterTests
             await RunAsync("echo overwritten>reference.txt", reference.FullName);
             await RunAsync("del /q reference.txt", reference.FullName);
             File.ReadAllText(referenceFile).Should().Be("reference");
-            await middleware.DisposeAsync();
+            await unit.DisposeAsync();
             ReadAceIdentities().Should().Equal(originalAces);
             cwd.Should().Be(project.FullName);
             Directory.Exists(cwd).Should().BeTrue();
@@ -83,15 +81,15 @@ public sealed class HostProcessAdapterTests
     public async Task Windows_admits_a_supported_policy_without_workspace_bindings()
     {
         Skip.IfNot(OperatingSystem.IsWindows());
-        await using var middleware = new EnvironmentSandboxMiddleware(new HostProcessProviderModule(), ObservationOnlyOptions());
-        await middleware.InitializeAsync();
-        middleware.Session.Should().NotBeNull();
+        await using var unit = await ProvisionedUnit.OpenAsync(new HostProcessProviderModule(), ObservationOnlyOptions());
+        unit.Sandbox.Should().NotBeNull();
     }
 
-    [RequiresBubblewrapSkippableFact]
+    [SkippableFact]
     public async Task Composed_session_shares_one_workspace_between_files_and_processes()
     {
         Skip.If(OperatingSystem.IsWindows(), "Host Process workspace projection currently requires a POSIX execution path.");
+        Skip.If(OperatingSystem.IsLinux() && !File.Exists("/usr/bin/bwrap"), "Needs bubblewrap.");
 
         string root = Path.Combine(
             Path.GetTempPath(),
@@ -100,7 +98,7 @@ public sealed class HostProcessAdapterTests
         try
         {
             await using var factory =
-                new EnvironmentSandboxBackendFactory(
+                new ProvisionedSandboxFactory(
                     new EnvironmentSandboxBackendDefinition
                     {
                         Module = new HostProcessProviderModule(),
@@ -138,7 +136,7 @@ public sealed class HostProcessAdapterTests
                     Action = ProcessViolationAction.ObserveOnly,
                 },
             };
-            await using ISandboxSession session =
+            await using ProvisionedSandbox session =
                 await factory.CreateSessionAsync(
                     new SandboxSessionRequest
                     {
@@ -187,24 +185,23 @@ public sealed class HostProcessAdapterTests
                 "shared.txt");
 
             WorkspaceMutationResult write =
-                await session.Workspace.Files.WriteTextAsync(
+                await session.Workspace!.Files.WriteTextAsync(
                     logicalPath,
                     "shared-content\n",
                     WorkspaceWriteCondition.RequireCreate);
 
             write.Outcome.Should().Be(
                 WorkspaceMutationOutcome.Succeeded);
-            session.Workspace.Roots.Should().ContainSingle();
-            session.Workspace.Paths.ToExecutionPath(logicalPath)
+            session.Workspace!.Roots.Should().ContainSingle();
+            session.Workspace!.Paths.ToExecutionPath(logicalPath)
                 .Value.Should().Be(
                     Path.Combine(root, "shared.txt"));
 
             ProcessInvocationResult process =
-                await session.Execution.EnvironmentRuntime!
-                    .RunProcessAsync(new ProcessInvocationSpec
+                await session.Processes.RunAsync(new ProcessInvocationSpec
                     {
                         Target =
-                            session.Execution.ExecutionTarget,
+                            session.Target,
                         Command = new ProcessCommandSpec
                         {
                             FileName = "/bin/sh",
@@ -221,7 +218,7 @@ public sealed class HostProcessAdapterTests
             System.Text.Encoding.UTF8.GetString(
                     process.Output.Stdout.CapturedBytes.Span)
                 .Should().Be("shared-content\n");
-            (await session.Workspace.Files.ReadTextAsync(
+            (await session.Workspace!.Files.ReadTextAsync(
                 logicalPath,
                 new WorkspaceTextReadOptions()))!
                 .Content.Should().Be("shared-content\n");
@@ -232,51 +229,34 @@ public sealed class HostProcessAdapterTests
         }
     }
 
-    [RequiresBubblewrapSkippableFact]
-    public async Task Adapter_publishes_real_environment_execution_binding()
+    [SkippableFact]
+    public async Task A_sandbox_names_the_provider_that_runs_its_processes()
     {
         Skip.If(OperatingSystem.IsWindows(), "Host Process sandboxing is unavailable on Windows.");
+        Skip.If(OperatingSystem.IsLinux() && !File.Exists("/usr/bin/bwrap"), "Needs bubblewrap.");
 
-        await using var middleware =
-            new EnvironmentSandboxMiddleware(new HostProcessProviderModule(), ObservationOnlyOptions());
-        await middleware.InitializeAsync();
+        await using var unit = await ProvisionedUnit.OpenAsync(new HostProcessProviderModule(), ObservationOnlyOptions());
 
-        middleware.IsInitialized.Should().BeTrue();
-        middleware.Registry.Should().NotBeNull();
-        middleware.Runtime.Should().NotBeNull();
-        RuntimeProcessExecutionBinding? binding =
-            middleware.Session?.Execution;
-        binding.Should().NotBeNull();
-        RuntimeProcessExecutionBinding requiredBinding = binding!;
-        requiredBinding.EnvironmentId.Should().Be(
-            HostProcessProviderDescriptor.ProviderId.Value);
-        requiredBinding.ProcessProvider.ProviderId.Should().Be(
-            HostProcessProviderDescriptor.ProviderId);
-        requiredBinding.ExecutionTarget.Route.ProviderId.Should().Be(
-            HostProcessProviderDescriptor.ProviderId);
-        requiredBinding.ExecutionTarget.Route.Segments.Should().ContainSingle(
-            segment =>
-                segment.Kind ==
-                TargetRouteSegmentKind.ExecutionUnit);
+        var sandbox = unit.Sandbox;
+        sandbox.ProviderId.Should().Be(HostProcessProviderDescriptor.ProviderId);
+        sandbox.Processes.ProviderId.Should().Be(HostProcessProviderDescriptor.ProviderId);
+        sandbox.Target.Route.ProviderId.Should().Be(HostProcessProviderDescriptor.ProviderId);
+        sandbox.Target.Route.Segments.Should().ContainSingle(segment => segment.Kind == TargetRouteSegmentKind.ExecutionUnit);
     }
 
-    [RequiresBubblewrapSkippableFact]
-    public async Task Adapter_disposal_releases_unit_and_host_ownership()
+    [SkippableFact]
+    public async Task Closing_releases_the_unit_and_the_host()
     {
         Skip.If(OperatingSystem.IsWindows(), "Host Process sandboxing is unavailable on Windows.");
+        Skip.If(OperatingSystem.IsLinux() && !File.Exists("/usr/bin/bwrap"), "Needs bubblewrap.");
 
-        var middleware =
-            new EnvironmentSandboxMiddleware(new HostProcessProviderModule(), ObservationOnlyOptions());
-        await middleware.InitializeAsync();
+        var unit = await ProvisionedUnit.OpenAsync(new HostProcessProviderModule(), ObservationOnlyOptions());
         InMemoryEnvironmentRuntime runtime =
-            (InMemoryEnvironmentRuntime)middleware.Runtime!;
+            (InMemoryEnvironmentRuntime)unit.Sandbox.Runtime;
 
-        await middleware.DisposeAsync();
+        await unit.DisposeAsync();
 
         (await runtime.ListExecutionUnitsAsync()).Should().BeEmpty();
-        middleware.Session?.Execution.Should().BeNull();
-        middleware.Registry.Should().BeNull();
-        middleware.Runtime.Should().BeNull();
     }
 
     private static SandboxSessionRequest ObservationOnlyOptions() =>

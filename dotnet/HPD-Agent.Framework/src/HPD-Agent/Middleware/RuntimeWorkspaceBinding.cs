@@ -1,6 +1,6 @@
-namespace HPD.Agent.Sandbox;
-
 using HPD.Environment.Contracts;
+
+namespace HPD.Agent.Middleware;
 
 /// <summary>
 /// Session-scoped workspace capability shared by coding tools, process working

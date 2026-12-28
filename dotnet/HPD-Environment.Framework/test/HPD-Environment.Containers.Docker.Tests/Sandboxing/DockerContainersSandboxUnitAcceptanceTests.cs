@@ -1,13 +1,13 @@
-namespace HPD.Agent.Sandbox.Docker.Tests;
+namespace HPD.Environment.Containers.Docker.Tests.Sandboxing;
 
 using System.Text;
 using FluentAssertions;
 using HPD.Environment.Contracts;
 using HPD.Environment.Containers.Docker;
-using HPD.Environment.HostProcess;
+using HPD.Environment.Runtime;
 
 /// <summary>
-/// Sandbox-unit settings and services against a real engine, through the Agent's sandbox middleware
+/// Sandbox-unit settings and services against a real engine, through the Agent's sandbox unit
 /// (sandbox-unit proposal §10). Needs HPD_CONTAINER_IMAGE: any image with a POSIX shell and BusyBox or util-linux.
 /// </summary>
 public sealed class DockerContainersSandboxUnitAcceptanceTests
@@ -73,13 +73,13 @@ public sealed class DockerContainersSandboxUnitAcceptanceTests
             },
         };
 
-    private static async Task<(int Exit, string Output)> RunAsync(ISandboxSession session, string script)
+    private static async Task<(int Exit, string Output)> RunAsync(ProvisionedSandbox session, string script)
     {
-        var result = await session.Execution.EnvironmentRuntime!.RunProcessAsync(new ProcessInvocationSpec
+        var result = await session.Processes.RunAsync(new ProcessInvocationSpec
         {
-            Target = session.Execution.ExecutionTarget,
+            Target = session.Target,
             Command = new ProcessCommandSpec { FileName = "/bin/sh", Arguments = ["-c", script] },
-            Isolation = session.Execution.Isolation,
+            Isolation = session.Isolation,
         });
         return (result.ExitCode ?? -1,
             Encoding.UTF8.GetString(result.Output.Stdout.CapturedBytes.Span) +
@@ -138,7 +138,7 @@ public sealed class DockerContainersSandboxUnitAcceptanceTests
                     ],
                 },
             };
-            await using (var middleware = new EnvironmentSandboxMiddleware(
+            await using (var unit = await ProvisionedUnit.OpenAsync(
                 new DockerContainersProviderModule(new DockerContainersProviderOptions
                 {
                     EngineSocketPath = socket,
@@ -147,8 +147,7 @@ public sealed class DockerContainersSandboxUnitAcceptanceTests
                 }),
                 request))
             {
-                await middleware.InitializeAsync();
-                var session = middleware.Session!;
+                var session = unit.Sandbox;
 
                 session.Services!.Services.Select(s => (s.Name, s.State))
                     .Should().Equal(("display", SandboxServiceState.Ready), ("flaky", SandboxServiceState.Ready));
@@ -189,7 +188,7 @@ public sealed class DockerContainersSandboxUnitAcceptanceTests
         try
         {
             var (isolation, marker) = Tagged();
-            await using var middleware = new EnvironmentSandboxMiddleware(
+            var act = () => ProvisionedUnit.OpenAsync(
                 new DockerContainersProviderModule(new DockerContainersProviderOptions
                 {
                     SandboxImage = image,
@@ -214,7 +213,6 @@ public sealed class DockerContainersSandboxUnitAcceptanceTests
                         ],
                     },
                 });
-            var act = () => middleware.InitializeAsync();
             (await act.Should().ThrowAsync<SandboxRequestException>()).Which.Code.Should().Be(SandboxErrorCodes.ServiceNotReady);
             (await ContainersAsync(socket, marker)).Should().BeEmpty("a failed session removes its unit");
         }
@@ -233,7 +231,7 @@ public sealed class DockerContainersSandboxUnitAcceptanceTests
         Directory.CreateDirectory(root);
         try
         {
-            await using var middleware = new EnvironmentSandboxMiddleware(
+            var act = () => ProvisionedUnit.OpenAsync(
                 new DockerContainersProviderModule(new DockerContainersProviderOptions
                 {
                     SandboxImage = image,
@@ -246,7 +244,6 @@ public sealed class DockerContainersSandboxUnitAcceptanceTests
                     Workspaces = [ProviderWorkspace()],
                     Unit = new SandboxUnitRequest { StartCommand = ["/bin/sh", "-c", "echo display failed >&2; exit 3"] },
                 });
-            var act = () => middleware.InitializeAsync();
             (await act.Should().ThrowAsync<Exception>()).Which.ToString()
                 .Should().Contain(SandboxErrorCodes.UnitExited).And.Contain("display failed");
         }
@@ -265,7 +262,7 @@ public sealed class DockerContainersSandboxUnitAcceptanceTests
         Directory.CreateDirectory(root);
         try
         {
-            await using var middleware = new EnvironmentSandboxMiddleware(
+            await using var unit = await ProvisionedUnit.OpenAsync(
                 new DockerContainersProviderModule(new DockerContainersProviderOptions
                 {
                     SandboxImage = image,
@@ -273,11 +270,10 @@ public sealed class DockerContainersSandboxUnitAcceptanceTests
                     WorkloadStateRoot = Path.Combine(root, "provider"),
                 }),
                 new SandboxSessionRequest { Isolation = ContainerIsolation, Workspaces = [ProviderWorkspace()] });
-            await middleware.InitializeAsync();
-            var session = middleware.Session!;
-            await using var process = await session.Execution.ProcessProvider.StartAsync(new ProcessInvocationSpec
+            var session = unit.Sandbox;
+            await using var process = await session.Processes.StartAsync(new ProcessInvocationSpec
             {
-                Target = session.Execution.ExecutionTarget,
+                Target = session.Target,
                 Role = ProcessRole.Sidecar,
                 Command = new ProcessCommandSpec
                 {
@@ -291,7 +287,7 @@ public sealed class DockerContainersSandboxUnitAcceptanceTests
                     StandardError = new ProcessOutputSpec { Capture = false, Stream = true },
                 },
                 Policy = new ProcessInvocationPolicy { AllowBackground = true, StopOnRunCancellation = false },
-                Isolation = session.Execution.Isolation,
+                Isolation = session.Isolation,
                 ObservationRetention = ObservationRetentionPolicy.None,
             });
             using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
@@ -310,30 +306,6 @@ public sealed class DockerContainersSandboxUnitAcceptanceTests
             await process.CloseStdinAsync();
             (await process.WaitAsync(timeout.Token)).ExitCode.Should().Be(0);
             while (await output.MoveNextAsync()) { }
-        }
-        finally
-        {
-            Directory.Delete(root, recursive: true);
-        }
-    }
-
-    [Fact]
-    public async Task Host_process_refuses_unit_features_before_anything_starts()
-    {
-        string root = Path.Combine(Path.GetTempPath(), "hpd-unit-hostprocess-" + Guid.NewGuid().ToString("N"));
-        Directory.CreateDirectory(root);
-        try
-        {
-            foreach (var request in new[]
-                     {
-                         HostProcessSandbox.ForDirectory(root) with { Image = new SandboxImageRequest { Reference = "img" } },
-                         HostProcessSandbox.ForDirectory(root) with { Unit = new SandboxUnitRequest { User = "1000" } },
-                     })
-            {
-                await using var middleware = new EnvironmentSandboxMiddleware(new HostProcessProviderModule(), request);
-                var act = () => middleware.InitializeAsync();
-                (await act.Should().ThrowAsync<SandboxRequestException>()).Which.Code.Should().Be(SandboxErrorCodes.CapabilityUnsupported);
-            }
         }
         finally
         {

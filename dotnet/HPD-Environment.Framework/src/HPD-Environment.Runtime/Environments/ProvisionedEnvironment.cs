@@ -105,12 +105,15 @@ public abstract class ProvisionedEnvironment : IAgentEnvironment
             throw new AgentEnvironmentException(
                 EnvironmentErrorCodes.ReconnectFailed, $"This environment does not keep sessions, so '{previous}' cannot be reopened.");
         CheckFoldersApart();
+        CheckDefaultInternet();
         CheckDesktops();
         return ValueTask.FromResult<IEnvironmentSession>(
             new ProvisionedEnvironmentSession(this, Folders.Close(), Sandboxes.Close(), Desktops.Close()));
     }
 
     internal bool AllowsEscape => EscapeOffered;
+
+    internal bool CanBlockInternet => InternetModes.Contains(NetworkEgressMode.Blocked);
 
     internal SandboxInternet InternetOf(SandboxDefinition sandbox) => sandbox.Internet ?? Internet;
 
@@ -232,6 +235,9 @@ public abstract class ProvisionedEnvironment : IAgentEnvironment
         }
     }
 
+    // Nobody may have set it, and the environment may not offer what it then is.
+    private void CheckDefaultInternet() => CheckInternet(EnvironmentPartNames.Default, Internet);
+
     private void CheckInternet(string sandbox, SandboxInternet internet)
     {
         if (!InternetModes.Contains(internet.Mode))
@@ -282,6 +288,7 @@ public abstract class ProvisionedEnvironment : IAgentEnvironment
 
     private EnvironmentFeatures DescribeFeatures()
     {
+        CheckDefaultInternet();
         CheckDesktops();
         var sandboxes = Sandboxes.Prepend(new(EnvironmentPartNames.Default, new SandboxDefinition()));
         var features = new List<EnvironmentFeature>

@@ -5,7 +5,7 @@ using HPD.Agent.ErrorHandling;
 using HPD.Agent.Permissions;
 using HPD.Agent.Planning;
 using HPD.Agent.Providers;
-using HPD.Agent.Sandbox;
+using HPD.Agent.Middleware;
 using HPD.Agent.ToolHarness.Coding.Tests;
 using HPD.Agent.Tests.Shared;
 using HPD.Environment.HostProcess;
@@ -30,7 +30,7 @@ public sealed class CodingSubAgentInvocationTests(Xunit.Abstractions.ITestOutput
                 .WithEventComposition(CodingEventTestCodec.Composition)
                 .WithFileSessionStore(Path.Combine(root.FullName, "sessions"))
                 .WithPermissions(AuthorizationMode.Bypass)
-                .WithSandbox(new HostProcessProviderModule(), HostProcessSandbox.ForDirectory(workspace.FullName))
+                .WithEnvironment(new LocalEnvironment(workspace.FullName))
                 .AddAgent("coding-parent", new AgentConfig { Name = "coding-parent", MaxAgenticIterations = 8 }
                     .WithProvider(ScriptedProvider.Key, "scripted-model", "sk-literal-coding-subagent-key")
                     .WithPlanMode()

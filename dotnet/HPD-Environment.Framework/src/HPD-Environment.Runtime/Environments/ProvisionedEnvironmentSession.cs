@@ -247,11 +247,15 @@ internal sealed class ProvisionedEnvironmentSession(
             throw new AgentEnvironmentException(
                 EnvironmentErrorCodes.SettingsInvalid, "The agent has commands but no files, and a command can read files.");
         bool commands = settings.Commands ?? !refusedFiles;
-        var internet = settings.Internet == AgentInternetAccess.Blocked
+        bool blocked = settings.Internet == AgentInternetAccess.Blocked;
+        if (blocked && commands && !environment.CanBlockInternet)
+            throw new AgentEnvironmentException(
+                EnvironmentErrorCodes.LimitNotEnforceable, "The agent may not use the internet, and this environment cannot keep a command from it.");
+        // Without commands nothing can use the internet, so such an agent shares the unit that has none.
+        var internet = (blocked || !commands) && environment.CanBlockInternet
             ? SandboxInternet.Blocked
             : environment.InternetOf(SandboxOf(sandbox));
-        // Without commands nothing can use the internet, so such an agent shares the unit that has none.
-        return (new Rights(sandbox, granted, commands ? internet : SandboxInternet.Blocked), commands);
+        return (new Rights(sandbox, granted, internet), commands);
     }
 
     private AgentDesktop? DesktopFor(AgentEnvironmentSettings settings, Rights rights)

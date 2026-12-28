@@ -4,8 +4,6 @@ using HPD.Environment.Contracts;
 
 public sealed partial class DockerContainersProviderModule
 {
-    public ISandboxProvisioningProvider CreateSessionProvider() => new DockerContainersProviderModule(_options);
-
     public SandboxProvisioningPlan PrepareSandbox(
         SandboxProvisioningRequest request,
         CancellationToken cancellationToken = default)

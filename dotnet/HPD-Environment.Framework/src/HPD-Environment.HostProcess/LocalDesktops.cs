@@ -49,7 +49,7 @@ internal static class LocalDesktops
     /// only because nothing of the host can be reached with them: the network is blocked, which covers abstract sockets, and the unit sees the
     /// system directories and its own paths, not /run, /var, or the host's /tmp and homes.
     /// </remarks>
-    private static DesktopPlan Linux(DesktopDefinition desktop, SandboxSessionRequest request)
+    internal static DesktopPlan Linux(DesktopDefinition desktop, SandboxSessionRequest request)
     {
         if (!File.Exists(ScriptPath))
             throw new FileNotFoundException("The script that starts a desktop is not next to the application.", ScriptPath);
@@ -114,7 +114,7 @@ internal static class LocalDesktops
     /// Windows draws and runs the desktop itself. A path the apps may read becomes a read-only folder of the unit, which is how an AppContainer
     /// is given files, and it can save nowhere in the user's own profile. Foreground input cannot reach a desktop that is never shown, and there is no screen to copy; windows can be captured.
     /// </remarks>
-    private static DesktopPlan Windows(DesktopDefinition desktop, SandboxSessionRequest request) => new(request with
+    internal static DesktopPlan Windows(DesktopDefinition desktop, SandboxSessionRequest request) => new(request with
     {
         Isolation = request.Isolation with
         {
@@ -135,7 +135,7 @@ internal static class LocalDesktops
     /// The account's session launcher starts the processes there, as that account. Its apps read nothing under /Users but the account's home and
     /// the readable paths. An administrator sets the account up once with <c>hpd-session-launcher setup</c>.
     /// </remarks>
-    private static DesktopPlan Mac(DesktopDefinition desktop, SandboxSessionRequest request)
+    internal static DesktopPlan Mac(DesktopDefinition desktop, SandboxSessionRequest request)
     {
         string account = desktop.Account!;
         string home = desktop.AccountHome ?? $"/Users/{account}";

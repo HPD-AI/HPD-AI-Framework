@@ -1,17 +1,11 @@
-namespace HPD.Agent.Sandbox.Docker.Tests;
+namespace HPD.Environment.Containers.Docker.Tests.Sandboxing;
 
 using FluentAssertions;
-using HPD.Agent;
-using HPD.Agent.Middleware;
-using HPD.Agent.Serialization;
-using HPD.Agent.ToolHarness.Coding;
 using HPD.Environment.Contracts;
 using HPD.Environment.Containers.Docker;
 using HPD.Environment.Runtime;
-using HPD.Events.Core;
-using Microsoft.Extensions.AI;
 
-public sealed class DockerContainersSandboxAdapterTests
+public sealed class DockerContainersWorkspaceTests
 {
     private static ProcessIsolationPolicy ContainerIsolation { get; } =
         ProcessIsolationPolicy.Default with
@@ -79,8 +73,7 @@ public sealed class DockerContainersSandboxAdapterTests
         Directory.CreateDirectory(root);
         try
         {
-            await using var middleware =
-                new EnvironmentSandboxMiddleware(
+            await using var unit = await ProvisionedUnit.OpenAsync(
                     new DockerContainersProviderModule(new DockerContainersProviderOptions
                     {
                         SandboxImage = image!,
@@ -96,12 +89,11 @@ public sealed class DockerContainersSandboxAdapterTests
                         Isolation = ContainerIsolation,
                         Workspaces = [ProviderWorkspace("real-container-provider-workspace", "/tmp/provider-workspace")],
                     });
-            await middleware.InitializeAsync();
-            ISandboxSession session = middleware.Session!;
+            var session = unit.Sandbox;
             var logical = new WorkspacePath(
                 new WorkspaceRootId("workspace"),
                 "from-tools.txt");
-            (await session.Workspace.Files.WriteTextAsync(
+            (await session.Workspace!.Files.WriteTextAsync(
                 logical,
                 "written-by-tools\n",
                 WorkspaceWriteCondition.RequireCreate))
@@ -109,11 +101,10 @@ public sealed class DockerContainersSandboxAdapterTests
                     WorkspaceMutationOutcome.Succeeded);
 
             ProcessInvocationResult result =
-                await session.Execution.EnvironmentRuntime!
-                    .RunProcessAsync(new ProcessInvocationSpec
+                await session.Processes.RunAsync(new ProcessInvocationSpec
                     {
                         Target =
-                            session.Execution.ExecutionTarget,
+                            session.Target,
                         Command = new ProcessCommandSpec
                         {
                             FileName = "/bin/sh",
@@ -126,7 +117,7 @@ public sealed class DockerContainersSandboxAdapterTests
                                 "/tmp/provider-workspace",
                         },
                         Isolation =
-                            session.Execution.Isolation,
+                            session.Isolation,
                     });
             result.ExitCode.Should().Be(0);
             System.Text.Encoding.UTF8.GetString(
@@ -161,8 +152,7 @@ public sealed class DockerContainersSandboxAdapterTests
             string docker = await CreateFakeDockerAsync(
                 root,
                 workspace);
-            await using var middleware =
-                new EnvironmentSandboxMiddleware(
+            await using var unit = await ProvisionedUnit.OpenAsync(
                     new DockerContainersProviderModule(new DockerContainersProviderOptions
                     {
                         SandboxImage = "hpd/test:latest",
@@ -171,31 +161,33 @@ public sealed class DockerContainersSandboxAdapterTests
                         WorkloadStateRoot =
                             Path.Combine(root, "provider"),
                     }),
-                    DockerContainersSandbox.ForDirectory(workspace));
-            await middleware.InitializeAsync();
-            ISandboxSession session = middleware.Session!;
+                    new SandboxSessionRequest
+                    {
+                        Isolation = ContainerIsolation,
+                        Workspaces = [SandboxWorkspaceRequest.HostDirectory(workspace, executionPath: "/workspace")],
+                    });
+            var session = unit.Sandbox;
             session.EnforcementLocation.Should().Be(
                 SandboxEnforcementLocation.Container);
-            session.Workspace.Roots.Should().ContainSingle();
+            session.Workspace!.Roots.Should().ContainSingle();
             var logical = new WorkspacePath(
                 new WorkspaceRootId("workspace"),
                 "written.txt");
             WorkspaceMutationResult write =
-                await session.Workspace.Files.WriteTextAsync(
+                await session.Workspace!.Files.WriteTextAsync(
                     logical,
                     "written-by-agent\n",
                     WorkspaceWriteCondition.RequireCreate);
             write.Outcome.Should().Be(
                 WorkspaceMutationOutcome.Succeeded);
-            session.Workspace.Paths.ToExecutionPath(logical).Value
+            session.Workspace!.Paths.ToExecutionPath(logical).Value
                 .Should().Be("/workspace/written.txt");
 
             ProcessInvocationResult process =
-                await session.Execution.EnvironmentRuntime!
-                    .RunProcessAsync(new ProcessInvocationSpec
+                await session.Processes.RunAsync(new ProcessInvocationSpec
                     {
                         Target =
-                            session.Execution.ExecutionTarget,
+                            session.Target,
                         Command = new ProcessCommandSpec
                         {
                             FileName = "cat",
@@ -203,15 +195,14 @@ public sealed class DockerContainersSandboxAdapterTests
                             WorkingDirectory = "/workspace",
                         },
                         Isolation =
-                            session.Execution.Isolation,
+                            session.Isolation,
                     });
             process.ExitCode.Should().Be(0);
             System.Text.Encoding.UTF8.GetString(
                     process.Output.Stdout.CapturedBytes.Span)
                 .Should().Contain("container-workspace");
 
-            await middleware.DisposeAsync();
-            middleware.Session.Should().BeNull();
+            await unit.DisposeAsync();
             (await File.ReadAllTextAsync(
                 Path.Combine(root, "docker.log")))
                 .Should()
@@ -251,8 +242,7 @@ public sealed class DockerContainersSandboxAdapterTests
             string docker = await CreateFakeDockerAsync(
                 root,
                 workspace);
-            await using var middleware =
-                new EnvironmentSandboxMiddleware(
+            await using var unit = await ProvisionedUnit.OpenAsync(
                     new DockerContainersProviderModule(new DockerContainersProviderOptions
                     {
                         SandboxImage = "hpd/test:latest",
@@ -266,38 +256,21 @@ public sealed class DockerContainersSandboxAdapterTests
                         Isolation = ContainerIsolation,
                         Workspaces = [ProviderWorkspace("test-provider-volume", workspace)],
                     });
-            await middleware.InitializeAsync();
-            ISandboxSession session = middleware.Session!;
-            CodingToolHarness tools =
-                new(new TestHarnessConfig());
-            FunctionExecutionContext context = Context(session);
-            string written = (await tools.WriteFile(
-                "@workspace/tool-created.txt",
-                "tool-created needle\n",
-                context)).ToString()!;
-            written.Should().Contain(
-                "path=\"tool-created.txt\"");
-            (await tools.ListDirectory(
-                "@workspace",
-                context: context))
-                .Should().Contain("tool-created.txt");
-            (await tools.GlobSearch(
-                "*.txt",
-                "@workspace",
-                context: context))
-                .Should().Contain("tool-created.txt");
-            (await tools.Grep(
-                "needle",
-                "@workspace",
-                outputMode: GrepOutputMode.Content,
-                context: context))
-                .Should().Contain("tool-created.txt");
+            var session = unit.Sandbox;
+            var files = session.Workspace!.Files;
+            var top = new WorkspacePath(new WorkspaceRootId("workspace"), string.Empty);
+            (await files.WriteTextAsync(top with { RelativePath = "tool-created.txt" }, "tool-created needle\n", WorkspaceWriteCondition.RequireCreate))
+                .Outcome.Should().Be(WorkspaceMutationOutcome.Succeeded);
+            foreach (var options in new[] { new WorkspaceListOptions(), new WorkspaceListOptions { Recursive = true, GlobPattern = "*.txt" } })
+                (await files.ListAsync(top, options)).Entries.Select(entry => entry.Path.RelativePath).Should().Contain("tool-created.txt");
+            (await files.SearchTextAsync(new WorkspaceSearchRequest { Root = top, Query = "needle" })).Results
+                .Select(result => result.Path.RelativePath).Should().Contain("tool-created.txt");
 
             var logical = new WorkspacePath(
                 new WorkspaceRootId("workspace"),
                 "created.txt");
             WorkspaceMutationResult write =
-                await session.Workspace.Files.WriteTextAsync(
+                await session.Workspace!.Files.WriteTextAsync(
                     logical,
                     "created through provider storage\n",
                     WorkspaceWriteCondition.RequireCreate);
@@ -308,7 +281,7 @@ public sealed class DockerContainersSandboxAdapterTests
                 .Should().Be("created through provider storage\n");
 
             WorkspaceSearchResultSet search =
-                await session.Workspace.Files.SearchTextAsync(
+                await session.Workspace!.Files.SearchTextAsync(
                     new WorkspaceSearchRequest
                     {
                         Root = new WorkspacePath(
@@ -325,7 +298,7 @@ public sealed class DockerContainersSandboxAdapterTests
                 .Should().Equal("before", "other");
 
             WorkspaceSearchResultSet multiline =
-                await session.Workspace.Files.SearchTextAsync(
+                await session.Workspace!.Files.SearchTextAsync(
                     new WorkspaceSearchRequest
                     {
                         Root = new WorkspacePath(
@@ -338,11 +311,10 @@ public sealed class DockerContainersSandboxAdapterTests
             multiline.Results.Should().ContainSingle();
 
             ProcessInvocationResult process =
-                await session.Execution.EnvironmentRuntime!
-                    .RunProcessAsync(new ProcessInvocationSpec
+                await session.Processes.RunAsync(new ProcessInvocationSpec
                     {
                         Target =
-                            session.Execution.ExecutionTarget,
+                            session.Target,
                         Command = new ProcessCommandSpec
                         {
                             FileName = "cat",
@@ -350,7 +322,7 @@ public sealed class DockerContainersSandboxAdapterTests
                             WorkingDirectory = workspace,
                         },
                         Isolation =
-                            session.Execution.Isolation,
+                            session.Isolation,
                     });
             process.ExitCode.Should().Be(0);
             System.Text.Encoding.UTF8.GetString(
@@ -358,7 +330,7 @@ public sealed class DockerContainersSandboxAdapterTests
                 .Should().Contain(
                     "created through provider storage");
 
-            await middleware.DisposeAsync();
+            await unit.DisposeAsync();
             (await File.ReadAllTextAsync(
                 Path.Combine(root, "docker.log")))
                 .Should()
@@ -395,8 +367,7 @@ public sealed class DockerContainersSandboxAdapterTests
             string docker = await CreateFakeDockerAsync(
                 root,
                 containerWorkspace);
-            await using var middleware =
-                new EnvironmentSandboxMiddleware(
+            await using var unit = await ProvisionedUnit.OpenAsync(
                     new DockerContainersProviderModule(new DockerContainersProviderOptions
                     {
                         SandboxImage = "hpd/test:latest",
@@ -410,14 +381,13 @@ public sealed class DockerContainersSandboxAdapterTests
                         Isolation = ContainerIsolation,
                         Workspaces = [SandboxWorkspaceRequest.HostDirectory(hostWorkspace, executionPath: containerWorkspace) with { CopyInOut = true }],
                     });
-            await middleware.InitializeAsync();
-            ISandboxSession session = middleware.Session!;
+            var session = unit.Sandbox;
             (await File.ReadAllTextAsync(
                 Path.Combine(containerWorkspace, "source.txt")))
                 .Should().Be("copied-into-environment\n");
 
             WorkspaceMutationResult write =
-                await session.Workspace.Files.WriteTextAsync(
+                await session.Workspace!.Files.WriteTextAsync(
                     new WorkspacePath(
                         new WorkspaceRootId("workspace"),
                         "result.txt"),
@@ -430,7 +400,7 @@ public sealed class DockerContainersSandboxAdapterTests
                 .Should().BeFalse(
                     "copy-out occurs before session disposal");
 
-            await middleware.DisposeAsync();
+            await unit.DisposeAsync();
             (await File.ReadAllTextAsync(
                 Path.Combine(hostWorkspace, "result.txt")))
                 .Should().Be("copied-back-to-host\n");
@@ -442,81 +412,6 @@ public sealed class DockerContainersSandboxAdapterTests
         {
             Directory.Delete(root, recursive: true);
         }
-    }
-
-    private static FunctionExecutionContext Context(
-        ISandboxSession session)
-    {
-        var config = new AgentRunConfig
-        {
-            Context = new AgentContextSettings
-            {
-                Properties = System.Collections.Immutable.ImmutableDictionary<string, object>.Empty,
-            },
-        };
-        var state = AgentLoopState.InitialSafe(
-            [],
-            "test-run",
-            "test-agent");
-        var agentContext = new AgentContext(
-            "test-agent",
-            state,
-            new EventCoordinator(),
-            new Session("test-session"),
-            new HPD.Agent.Thread("test-session"),
-            CancellationToken.None,
-            config: new AgentConfig(),
-            runtimeOptions: new AgentRuntimeOptions
-            {
-                EventComposition = AgentEventComposition.Create(
-                [
-                    CoreAgentEventModule.Fragment,
-                    HPD_Agent_Harness_CodingGeneratedAgentEventModule.Fragment,
-                ])
-            });
-        var before = agentContext.AsBeforeFunction(
-            null,
-            "test-call",
-            new Dictionary<string, object?>(),
-            config,
-            "CodingToolHarness");
-        var context = FunctionExecutionContext.CreateChild(
-            before,
-            new FunctionRequest
-            {
-                Function = AIFunctionFactory.Create(
-                    () => "test",
-                    "test"),
-                CallId = before.CallId,
-                Arguments =
-                    new Dictionary<string, object?>(),
-                State = state,
-                RunConfig = config,
-                EventCoordinator =
-                    agentContext.EventCoordinator,
-            });
-        context.RuntimeCapabilities.Set(session.Workspace);
-        context.RuntimeCapabilities.Set(session.Execution);
-        return context;
-    }
-
-    private sealed class TestHarnessConfig
-        : IConfig<CodingHarnessConfig>
-    {
-        private readonly CodingHarnessConfig _value = new();
-
-        public CodingHarnessConfig AgentDefaults => _value;
-
-        public CodingHarnessConfig For(
-            IConfigContext context) =>
-            _value;
-
-        public TSettings Middleware<TSettings>(
-            IConfigContext context, string identity) where TSettings : class =>
-            identity == global::HPDOS.ToolHarnesses.Middleware.EnvironmentContextMiddleware.Identity &&
-            new global::HPDOS.ToolHarnesses.Middleware.EnvironmentContextConfig() is TSettings settings
-                ? settings
-                : throw new InvalidOperationException($"No test settings for middleware '{identity}'.");
     }
 
     private static async Task<string> CreateFakeDockerAsync(

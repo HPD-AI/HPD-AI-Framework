@@ -37,8 +37,6 @@ public sealed class HostProcessProviderModule : ISandboxProvisioningProvider, IA
 
     public IProcessProvider ProcessProvider => _processProvider;
 
-    public ISandboxProvisioningProvider CreateSessionProvider() => new HostProcessProviderModule(_logger);
-
     public SandboxProvisioningPlan PrepareSandbox(
         SandboxProvisioningRequest request,
         CancellationToken cancellationToken = default)

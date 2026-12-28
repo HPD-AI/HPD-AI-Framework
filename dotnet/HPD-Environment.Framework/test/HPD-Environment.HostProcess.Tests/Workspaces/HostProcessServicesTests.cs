@@ -1,9 +1,9 @@
-namespace HPD.Agent.Sandbox.HostProcess.Tests;
+namespace HPD.Environment.HostProcess.Tests.Workspaces;
 
 using FluentAssertions;
 using Xunit;
 using HPD.Environment.Contracts;
-using HPD.Environment.HostProcess;
+using HPD.Environment.Runtime;
 
 /// <summary>Services on Host Process: sidecar processes under the host's own OS sandbox (proposal §4.5, §5.2).</summary>
 public sealed class HostProcessServicesTests
@@ -22,22 +22,25 @@ public sealed class HostProcessServicesTests
         ReadinessTimeout = TimeSpan.FromSeconds(15),
     };
 
-    [RequiresBubblewrapSkippableFact]
+    private static SandboxSessionRequest Request(string root) =>
+        new() { Isolation = ProcessIsolationPolicy.Default, Workspaces = [SandboxWorkspaceRequest.HostDirectory(root)] };
+
+    [SkippableFact]
     public async Task Services_start_in_order_inside_the_os_sandbox_and_stop_in_reverse_before_release()
     {
         Skip.If(OperatingSystem.IsWindows(), "POSIX shell services.");
+        Skip.If(OperatingSystem.IsLinux() && !File.Exists("/usr/bin/bwrap"), "Needs bubblewrap.");
         string root = Path.Combine(Path.GetTempPath(), "hpd-hostprocess-services-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(root);
         try
         {
-            var request = HostProcessSandbox.ForDirectory(root) with
+            var request = Request(root) with
             {
                 Unit = new SandboxUnitRequest { Services = [Service(root, "first", "first.ready"), Service(root, "second")] },
             };
-            await using (var middleware = new EnvironmentSandboxMiddleware(new HostProcessProviderModule(), request))
+            await using (var unit = await ProvisionedUnit.OpenAsync(new HostProcessProviderModule(), request))
             {
-                await middleware.InitializeAsync();
-                var session = middleware.Session!;
+                var session = unit.Sandbox;
                 session.Capabilities.SandboxCapabilities.Should().Contain(f =>
                     f.Fact.Id == StandardSandboxEnvironmentCapabilities.Services && f.Fact.State == CapabilityState.Supported);
                 session.Services!.Services.Select(s => (s.Name, s.State))
@@ -62,13 +65,12 @@ public sealed class HostProcessServicesTests
         {
             foreach (var request in new[]
                      {
-                         HostProcessSandbox.ForDirectory(root) with { Image = new SandboxImageRequest { Reference = "img" } },
-                         HostProcessSandbox.ForDirectory(root) with { Unit = new SandboxUnitRequest { User = "1000" } },
-                         HostProcessSandbox.ForDirectory(root) with { Unit = new SandboxUnitRequest { StartCommand = ["/bin/true"] } },
+                         Request(root) with { Image = new SandboxImageRequest { Reference = "img" } },
+                         Request(root) with { Unit = new SandboxUnitRequest { User = "1000" } },
+                         Request(root) with { Unit = new SandboxUnitRequest { StartCommand = ["/bin/true"] } },
                      })
             {
-                await using var middleware = new EnvironmentSandboxMiddleware(new HostProcessProviderModule(), request);
-                var act = () => middleware.InitializeAsync();
+                var act = () => ProvisionedUnit.OpenAsync(new HostProcessProviderModule(), request);
                 (await act.Should().ThrowAsync<SandboxRequestException>()).Which.Code.Should().Be(SandboxErrorCodes.CapabilityUnsupported);
             }
         }

@@ -29,30 +29,28 @@ Docker Containers reports Linux kernel sharing on Linux and degraded/unknown
 topology on macOS. It does not claim hardware virtualization unless a provider
 actually owns and proves that boundary.
 
-## Retained Agent sandbox
+## Agent environment
 
-The Agent-facing adapter creates one retained sandbox container per execution
-unit. Workspace directories are validated and converted into explicit bind
-mounts during container creation. Commands and language servers use
-`docker exec` inside that retained namespace, while model-facing file tools use
-the verified local bind source through `IWorkspaceFileStore`.
+`DockerEnvironment` runs the agents of a runtime in containers. Folders are
+validated and bind-mounted when a container is created. Commands and language
+servers run inside it, while model-facing file tools use the verified local
+source through `IWorkspaceFileStore`.
 
 ```csharp
-using HPD.Agent.Sandbox;
 using HPD.Environment.Containers.Docker;
 
-var provider = new DockerContainersProviderModule(new DockerContainersProviderOptions
+builder.WithEnvironment(new DockerEnvironment("hpd/coding-toolchain@sha256:...", workspacePath)
 {
-    SandboxImage = "hpd/coding-toolchain@sha256:...",
-    EngineSocketPath = "/var/run/docker.sock",
+    Engine = new() { EngineSocketPath = "/var/run/docker.sock" },
 });
-
-builder.WithSandbox(provider, DockerContainersSandbox.ForDirectory(workspacePath));
 ```
 
-The factory blocks container network egress and uses the default mount path
-`/workspace`. Container processes can follow symlinks within the mounted view.
-Workspace file tools deny symlinks.
+The folder is mounted at `/workspace`, and folders added by name at
+`/workspaces/{name}`. Containers have no internet access unless `Internet` says
+so. Container processes can follow symlinks within the mounted view; workspace
+file tools deny symlinks.
+
+The rest of this section is about the provider itself.
 
 Use a `ContentSelector` with `ProviderSource` for content already present in the
 image or an engine-owned volume. Set `CopyInOut` on a writable host-directory

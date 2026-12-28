@@ -16,7 +16,6 @@ public sealed record RuntimeProcessExecutionBinding
     public PlatformSpec? Platform { get; init; }
     public SandboxEnforcementLocation? EnforcementLocation { get; init; }
     public required IProcessProvider ProcessProvider { get; init; }
-    public IEnvironmentRuntime? EnvironmentRuntime { get; init; }
     public required TargetHandle<ExecutionUnit> ExecutionTarget { get; init; }
     /// <summary>
     /// Workspace content instance shared with model-facing file tools. The

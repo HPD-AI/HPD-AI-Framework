@@ -1,7 +1,7 @@
 using System.Runtime.CompilerServices;
 using System.Text.Json;
 using HPD.Agent.Permissions;
-using HPD.Agent.Sandbox;
+using HPD.Agent.Middleware;
 using HPD.Agent.ToolHarness.Coding.Tests;
 using HPD.Agent.Tests.Shared;
 using HPD.Environment.Contracts;

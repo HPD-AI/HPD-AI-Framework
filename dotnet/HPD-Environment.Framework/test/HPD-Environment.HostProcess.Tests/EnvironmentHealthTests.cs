@@ -92,7 +92,6 @@ public sealed class EnvironmentHealthTests : IDisposable
     private sealed class FragileProvider(ISandboxProvisioningProvider inner, Units units) : ISandboxProvisioningProvider, IAsyncDisposable
     {
         public ProviderDescriptor Descriptor => inner.Descriptor;
-        public ISandboxProvisioningProvider CreateSessionProvider() => new FragileProvider(inner.CreateSessionProvider(), units);
         public void RegisterJsonTypes(IProviderJsonTypeRegistry registry) => inner.RegisterJsonTypes(registry);
         public SandboxProvisioningPlan PrepareSandbox(SandboxProvisioningRequest request, CancellationToken cancellationToken = default) =>
             inner.PrepareSandbox(request, cancellationToken);

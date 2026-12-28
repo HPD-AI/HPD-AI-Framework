@@ -66,11 +66,9 @@ public sealed class AppleVirtualizationProviderModule : ISandboxProvisioningProv
             _helperClient = helperClient ?? CreateDefaultHelperClient(_options);
         }
 
-        _capabilityReporter = capabilityReporter ?? new AppleVirtualizationCapabilityReporter(_options);
+        _capabilityReporter = capabilityReporter ?? new AppleVirtualizationCapabilityReporter(_options, hostPlatformOverride);
         _hostPlatformOverride = hostPlatformOverride;
     }
-
-    public ISandboxProvisioningProvider CreateSessionProvider() => new AppleVirtualizationProviderModule(_options);
 
     public SandboxProvisioningPlan PrepareSandbox(
         SandboxProvisioningRequest request,
@@ -494,6 +492,7 @@ public static class AppleVirtualizationProviderDescriptor
 public sealed class AppleVirtualizationCapabilityReporter : IProviderCapabilityReporter
 {
     private readonly AppleVirtualizationProviderOptions _options;
+    private readonly PlatformSpec? _hostPlatform;
 
     public AppleVirtualizationCapabilityReporter()
         : this(new AppleVirtualizationProviderOptions())
@@ -501,8 +500,14 @@ public sealed class AppleVirtualizationCapabilityReporter : IProviderCapabilityR
     }
 
     public AppleVirtualizationCapabilityReporter(AppleVirtualizationProviderOptions options)
+        : this(options, hostPlatform: null)
+    {
+    }
+
+    internal AppleVirtualizationCapabilityReporter(AppleVirtualizationProviderOptions options, PlatformSpec? hostPlatform)
     {
         _options = options ?? throw new ArgumentNullException(nameof(options));
+        _hostPlatform = hostPlatform;
     }
 
     public ValueTask<ProviderCapabilityReport> GetCapabilitiesAsync(ProviderId providerId, CancellationToken cancellationToken = default) =>
@@ -510,7 +515,7 @@ public sealed class AppleVirtualizationCapabilityReporter : IProviderCapabilityR
 
     public ValueTask<ProviderCapabilityReport> GetCapabilitiesAsync(ProviderId providerId, ProviderCapabilityQuery query, CancellationToken cancellationToken = default)
     {
-        PlatformSpec host = query.HostPlatform ?? AppleVirtualizationProviderDescriptor.CurrentPlatform();
+        PlatformSpec host = _hostPlatform ?? query.HostPlatform ?? AppleVirtualizationProviderDescriptor.CurrentPlatform();
         bool hostIsMac = string.Equals(host.OperatingSystem, "macos", StringComparison.OrdinalIgnoreCase);
 
         ProviderCapabilityReport report = new()

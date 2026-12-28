@@ -164,7 +164,8 @@ public sealed class ProvisionedSandboxFactory : IAsyncDisposable
             await _runtime!.EnsureHostAsync(
                 hostSpec,
                 cancellationToken).ConfigureAwait(false);
-        EnsureHostReady(host);
+        RuntimeHostStatus ready = await WaitUntilReadyAsync(hostSpec, host.Status, cancellationToken).ConfigureAwait(false);
+        EnsureHostReady(host.Metadata.Id, ready);
         ResourceRef<RuntimeHost> hostRef = new(
             host.Metadata.Id,
             host.Metadata.Scope,
@@ -504,22 +505,32 @@ public sealed class ProvisionedSandboxFactory : IAsyncDisposable
         }
     }
 
-    private void EnsureHostReady(
-        ResourceSnapshot<RuntimeHost, RuntimeHostSpec, RuntimeHostStatus>
-            host)
+    /// <summary>A host that boots is started long before it is ready; the provider's readiness gates say how long to ask.</summary>
+    private async ValueTask<RuntimeHostStatus> WaitUntilReadyAsync(
+        RuntimeHostSpec spec, RuntimeHostStatus status, CancellationToken cancellationToken)
     {
-        if (host.Status.HostPhase == RuntimeHostPhase.Ready &&
-            host.Status.Handle is not null)
+        if (spec.Bootstrap?.ReadinessGates is not { Count: > 0 } gates || status.Handle is not { } handle)
+            return status;
+        IRuntimeHostProvider provider = _registry!.RuntimeHostProviders.Single(candidate => candidate.ProviderId.Equals(ProviderId));
+        RetryPolicy retry = gates.MaxBy(gate => gate.Retry.MaxAttempts * (gate.Retry.Delay ?? TimeSpan.Zero))!.Retry;
+        for (int attempt = 0; attempt < retry.MaxAttempts && status.HostPhase is
+                 RuntimeHostPhase.Declared or RuntimeHostPhase.Preparing or RuntimeHostPhase.Starting or RuntimeHostPhase.Running; attempt++)
         {
-            return;
+            await Task.Delay(retry.Delay ?? TimeSpan.Zero, cancellationToken).ConfigureAwait(false);
+            status = await provider.GetStatusAsync(handle, cancellationToken).ConfigureAwait(false);
         }
 
+        return status;
+    }
+
+    private static void EnsureHostReady(ResourceId<RuntimeHost> id, RuntimeHostStatus status)
+    {
+        if (status.HostPhase == RuntimeHostPhase.Ready && status.Handle is not null)
+            return;
+
         throw new InvalidOperationException(
-            $"Runtime host '{host.Metadata.Id.Value}' is not ready: " +
-            string.Join(
-                " | ",
-                host.Status.Diagnostics.Select(diagnostic =>
-                    $"{diagnostic.Code.Value}: {diagnostic.Message}")));
+            $"Runtime host '{id.Value}' is not ready but {status.HostPhase}. " +
+            string.Join(" | ", status.Diagnostics.Select(diagnostic => $"{diagnostic.Code.Value}: {diagnostic.Message}")));
     }
 
     private void EnsureUnitReady(

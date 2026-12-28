@@ -3,6 +3,7 @@ namespace HPD.Environment.ProviderConformance;
 using System.Text;
 using HPD.Environment.Contracts;
 using HPD.Environment.Runtime;
+using Xunit;
 
 /// <summary>What every environment must do: enforce an agent's settings for files and for commands, or refuse them.</summary>
 public abstract class AgentEnvironmentConformanceTests : IDisposable
@@ -149,7 +150,15 @@ public abstract class AgentEnvironmentConformanceTests : IDisposable
     public async Task ABlockedAgent_CannotConnect_WhenItsSandboxCan()
     {
         RequireProvider();
-        await using var session = await OpenAsync(Create(Project, SandboxInternet.All));
+        var environment = Create(Project, SandboxInternet.All);
+        await using var session = await OpenAsync(environment);
+        if (!environment.Features[EnvironmentFeatureIds.Internet]!.Facts[EnvironmentFeatureFacts.Modes].Split(' ').Contains("none"))
+        {
+            Assert.Equal(EnvironmentErrorCodes.LimitNotEnforceable, await RefusedAsync(session.ForAgentAsync(
+                new AgentEnvironmentSettings { Internet = AgentInternetAccess.Blocked })));
+            return;
+        }
+
         var open = await session.ForAgentAsync(new AgentEnvironmentSettings());
         var blocked = await session.ForAgentAsync(new AgentEnvironmentSettings { Internet = AgentInternetAccess.Blocked });
 

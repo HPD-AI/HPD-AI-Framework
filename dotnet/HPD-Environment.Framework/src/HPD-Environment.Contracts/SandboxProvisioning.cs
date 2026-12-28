@@ -121,9 +121,6 @@ public sealed record SandboxProvisioningPlan(
 /// <summary>Optional provider contract for preparing a sandbox session.</summary>
 public interface ISandboxProvisioningProvider : IProviderModule
 {
-    /// <summary>Creates a provider instance whose state is owned by one sandbox session.</summary>
-    ISandboxProvisioningProvider CreateSessionProvider();
-
     /// <summary>
     /// Prepares provider-owned resources and returns the host plan for one request.
     /// Any resources acquired during preparation belong to the provider module.
