@@ -284,7 +284,7 @@ internal sealed partial class VoiceCallSession : ICallSessionControl
             await _call.HangUpAsync(CallEnd.HostStopped, CancellationToken.None).ConfigureAwait(false);
         }
 
-        _turns.HangUp();
+        _turns.HangUp(_thread);
         _spokeAtHangUp = outbound?.Value is { IsSpeaking: true } or { IsPaused: true };
         await stop.CancelAsync().ConfigureAwait(false);
         closing.CancelAfter(HangUpWait);
@@ -1124,6 +1124,7 @@ internal sealed partial class VoiceCallSession : ICallSessionControl
             // A hook may have written the turn's message under another ID.
             var wrote = events.OfType<UserMessageEvent>().Select(static written => written.ThreadExecutionId)
                 .ToHashSet(StringComparer.Ordinal);
+            // Written before any input hook runs, as the call sent it: a turn that is not here never started.
             var ranAs = new Dictionary<string, string>(StringComparer.Ordinal);
             foreach (var started in events.OfType<ThreadExecutionStartedEvent>())
             {
@@ -1169,6 +1170,7 @@ internal sealed partial class VoiceCallSession : ICallSessionControl
         {
             try
             {
+                // Not as the turn was sent (SentTurn.ToSend): with that client input ID it would be refused as a repeat of the turn.
                 await setup.Channel.AppendUserMessageAsync(words, CancellationToken.None).ConfigureAwait(false);
             }
             catch (ObjectDisposedException) when (_thread is not null)

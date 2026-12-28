@@ -18,6 +18,9 @@ internal sealed class CallTurns(CallTurnGate gate, TimeProvider time)
     /// <summary>When the caller hung up.</summary>
     public long? OverSince { get; private set; }
 
+    /// <summary>The thread of a call whose caller hung up.</summary>
+    public ThreadKey? OverOn { get; private set; }
+
     /// <summary>The turn is about to be sent.</summary>
     public SentTurn Sending(ChannelInput input)
     {
@@ -105,11 +108,12 @@ internal sealed class CallTurns(CallTurnGate gate, TimeProvider time)
     }
 
     /// <summary>The caller hung up: from now on no turn of the call starts.</summary>
-    public void HangUp()
+    public void HangUp(ThreadKey? thread)
     {
         lock (_gate)
         {
             _over = true;
+            OverOn = thread;
             OverSince = time.GetTimestamp();
         }
     }
@@ -189,10 +193,11 @@ internal sealed class CallTurnGate(TimeProvider time) : IAgentMiddleware
         }
     }
 
-    public Task BeforeInputAsync(BeforeInputContext context, CancellationToken cancellationToken)
+    public async Task BeforeInputAsync(BeforeInputContext context, CancellationToken cancellationToken)
     {
         if (_turns.IsEmpty || context.Input is not UserMessagesInputEvent { Messages: { Count: > 0 } messages } input)
-            return Task.CompletedTask;
+            return;
+        var answered = messages.Count;
         var turns = new List<SentTurn>(messages.Count);
         if (input.ClientInputId is { } sentAs && _turns.TryGetValue(sentAs, out var one))
         {
@@ -206,11 +211,30 @@ internal sealed class CallTurnGate(TimeProvider time) : IAgentMiddleware
                 if (message.MessageId is { } messageId && _turns.TryGetValue(messageId, out var turn))
                     turns.Add(turn);
             }
+            // A hook before this one may have written messages anew without their ID. The thread's events name what the
+            // execution answers as it was sent. They are read only for a call that is over, on its own thread.
+            if (turns.Count < messages.Count &&
+                input is { SessionId: { } sessionId, ThreadId: { } threadId, ThreadExecutionId: { } executionId } &&
+                context.SessionStore is { } store &&
+                _turns.Values.Any(turn => turn.Call.OverOn == new ThreadKey(sessionId, threadId)))
+            {
+                var events = await store.CollectThreadEventsAsync(new ThreadKey(sessionId, threadId), cancellationToken).ConfigureAwait(false) ?? [];
+                if (events.OfType<ThreadExecutionStartedEvent>().LastOrDefault(started => started.ThreadExecutionId == executionId) is { } start)
+                {
+                    answered = start.Inputs.Count;
+                    turns.Clear();
+                    foreach (var sent in start.Inputs)
+                    {
+                        if (sent.ClientInputId is { } sentId && _turns.TryGetValue(sentId, out var turn))
+                            turns.Add(turn);
+                    }
+                }
+            }
         }
         if (turns.Count == 0)
-            return Task.CompletedTask;
+            return;
         // Someone else's message is answered, whoever else has gone.
-        var shared = turns.Count < messages.Count;
+        var shared = turns.Count < answered;
         var wanted = false;
         foreach (var turn in turns)
             wanted |= turn.Call.TryRun(turn, input.ThreadExecutionId, shared);
@@ -219,6 +243,5 @@ internal sealed class CallTurnGate(TimeProvider time) : IAgentMiddleware
             context.CancelInput("the call ended");
             turns.ForEach(Forget);
         }
-        return Task.CompletedTask;
     }
 }

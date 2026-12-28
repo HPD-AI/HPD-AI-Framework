@@ -379,6 +379,29 @@ public sealed class LastWordsTests
     }
 
     [Theory]
+    [InlineData("drop this")]
+    [InlineData("refuse this")]
+    public async Task ATurnThatWaited_RefusedByAFilterAheadOfEveryOther_DoesNotComeBackRaw(string said)
+    {
+        var chat = new StepClient("typed answer") { Hold = true };
+        var commits = new Commits();
+        await using var scene = await Scene.StartAsync(
+            chat, commits, voice: static options => options.WhenBusy = AgentBusyBehavior.Queue, first: new InputFilter());
+        var typed = scene.Runtime.RunAsync("typed", scene.Thread.SessionId, scene.Thread.ThreadId);
+        await chat.Entered.Task.WaitAsync(Wait);
+        scene.Pipeline.Say(said);
+        await commits.SentAsync(1);
+        chat.Go.SetResult();
+        await typed.WaitAsync(Wait);
+        // Behind the refused turn.
+        await scene.Runtime.SayAsync(scene.Thread, "after").AsTask().WaitAsync(Wait);
+
+        await scene.HangUpAsync();
+
+        Assert.Equal(["user:typed", "assistant:typed answer", "assistant:after"], await scene.HistoryAsync());
+    }
+
+    [Theory]
     [InlineData("mail ada@example.com", "user:mail [EMAIL_REDACTED]")]
     [InlineData("my card is 4111 1111 1111 1111", null)]
     public async Task HangingUp_WhileThePrivateDataFilterReadsATurn_StoresNothingRaw_AndTheThreadStaysUsable(string said, string? saved)
@@ -521,12 +544,15 @@ public sealed class LastWordsTests
         Assert.Equal(asked, chat.Calls);
     }
 
-    [Fact]
-    public async Task WordsThatJoinedAnotherClientsTurn_AreNotAnsweredAfterTheHangUp_WhenThatTurnEndsWithoutReadingThem()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task WordsThatJoinedAnotherClientsTurn_AreNotAnsweredAfterTheHangUp_WhenThatTurnEndsWithoutReadingThem(bool filterAhead)
     {
         var chat = new StepClient("Hello") { Hold = true };
         var commits = new Commits();
-        await using var scene = await Scene.StartAsync(chat, commits, voice: static options => options.WhenBusy = AgentBusyBehavior.Join);
+        await using var scene = await Scene.StartAsync(chat, commits, voice: static options => options.WhenBusy = AgentBusyBehavior.Join,
+            first: filterAhead ? new InputFilter() : null);
         var typed = scene.Runtime.RunAsync("typed", scene.Thread.SessionId, scene.Thread.ThreadId);
         await chat.Entered.Task.WaitAsync(Wait);
         scene.Pipeline.Say(Words);
@@ -730,6 +756,8 @@ public sealed class LastWordsTests
                 return Task.CompletedTask;
             if (text.StartsWith("drop", StringComparison.Ordinal))
                 context.CancelInput("private");
+            else if (text.StartsWith("refuse", StringComparison.Ordinal))
+                throw new InvalidOperationException("private");
             else
                 context.ReplaceInput(input with { Messages = [new ChatMessage(ChatRole.User, text.Replace("4242", "****"))] });
             return Task.CompletedTask;
