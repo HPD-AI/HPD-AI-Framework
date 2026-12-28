@@ -7,6 +7,7 @@ using System.Runtime.InteropServices;
 using System.Threading.Channels;
 using HPD.Environment.HostProcess;
 using HPD.Environment.HostProcess.ProcessIsolation;
+using HPD.Environment.HostProcess.Sessions;
 using HPD.Environment.HostProcess.Platforms.Windows;
 using HPD.Environment.Contracts;
 using HPD.Environment.Runtime;
@@ -59,7 +60,44 @@ internal sealed class HostProcessProcessProvider : IProcessProvider
         cancellationToken.ThrowIfCancellationRequested();
         RequireReadyUnit(spec.Target);
         var (prepared, appContainerPlan) = await PrepareSandboxAsync(spec, cancellationToken).ConfigureAwait(false);
+        // Another account's GUI session (ProcessInteractivePolicy.SessionAccount): its launcher starts the process.
+        if (spec.Isolation.Interactive.SessionAccount is { } account && OperatingSystem.IsMacOS())
+        {
+            var home = Libc.Instance.HomeOf(account)
+                ?? throw new InvalidOperationException($"There is no local account named {account}.");
+            var session = new HostProcessSessionInvocationHandle(prepared, output, SessionLauncher.SocketPath(home));
+            try
+            {
+                await session.StartAsync(cancellationToken).ConfigureAwait(false);
+            }
+            catch (IOException e)
+            {
+                // Say what is wrong with the account, not only that the connection failed.
+                var readiness = await SessionAccounts.CheckAsync(account, cancellationToken: cancellationToken).ConfigureAwait(false);
+                throw new InvalidOperationException(
+                    readiness.FirstProblem is { } problem
+                        ? $"The session account {account} is not ready: {problem.Name}: {problem.Detail}{(problem.Fix is null ? "" : $" ({problem.Fix})")}."
+                        : $"The session account {account} looks ready, but the process did not start: {e.Message}", e);
+            }
+            return session;
+        }
+        // Windows: the agent account's own session, connected for the unit (WindowsAgentSession); its launcher starts the process.
+        if (spec.Isolation.Interactive.SessionAccount is { } windowsAccount && OperatingSystem.IsWindows())
+        {
+            if (HostProcessExecutionUnitProvider.Lookup(_state, spec.Target) is not { Succeeded: true } sessionUnit)
+                throw new InvalidOperationException("A process in an agent account's session needs a ready execution unit, which holds the session.");
+            if (appContainerPlan is not null)
+                throw new NotSupportedException("Host Process does not yet confine processes in a Windows agent session (AppContainer there is the next step).");
+            var agent = await _state.UnitSessionAsync(sessionUnit.Entry!.Resource.Id.Value, windowsAccount, cancellationToken).ConfigureAwait(false);
+            var session = new HostProcessSessionInvocationHandle(prepared, output, agent.StartAsync);
+            await session.StartAsync(cancellationToken).ConfigureAwait(false);
+            return session;
+        }
         var handle = new HostProcessInvocationHandle(prepared, output);
+        // The unit's processes share one desktop that is never shown (ProcessInteractivePolicy.PrivateDesktop).
+        if (spec.Isolation.Interactive.PrivateDesktop && OperatingSystem.IsWindows() &&
+            HostProcessExecutionUnitProvider.Lookup(_state, spec.Target) is { Succeeded: true } unit)
+            handle.SharedDesktop = _state.UnitDesktop(unit.Entry!.Resource.Id.Value);
         if (OperatingSystem.IsWindows() && appContainerPlan is not null)
             await handle.StartAppContainerAsync(appContainerPlan, cancellationToken, _workspaceProfile, _workspacePaths).ConfigureAwait(false);
         else
@@ -103,6 +141,21 @@ internal sealed class HostProcessProcessProvider : IProcessProvider
                 Scope = spec.Target.Route.Scope,
             },
             cancellationToken).ConfigureAwait(false);
+
+        // The unit's processes share one private /tmp, and only it (see HostProcessPrivateTemp).
+        // Not for a process in another account's session: that account could not use a directory of this one's.
+        if (spec.Isolation.Interactive.SessionAccount is null &&
+            HostProcessExecutionUnitProvider.Lookup(_state, spec.Target) is { Succeeded: true } unit &&
+            _state.PrivateTemp(unit.Entry!.Resource.Id.Value) is { } privateTemp)
+        {
+            plan = plan with
+            {
+                Plan = plan.Plan with
+                {
+                    ProviderExtensions = [.. plan.Plan.ProviderExtensions, HostProcessPrivateTemp.Extension(privateTemp)],
+                },
+            };
+        }
 
         PreparedSandboxCommand command = await _sandboxApplicator.ApplyAsync(
             CommandInvocation.From(
@@ -233,8 +286,16 @@ internal sealed class HostProcessInvocationHandle : IProcessInvocationHandle
 
     public ProcessInvocationSpec Spec => _spec;
 
+    /// <summary>The unit desktop this process starts on, when the unit has one (Windows).</summary>
+    internal string? SharedDesktop { get; set; }
+
     public async ValueTask StartAsync(CancellationToken cancellationToken)
     {
+        if (OperatingSystem.IsWindows() && SharedDesktop is { } desktop)
+        {
+            await StartOnDesktopAsync(desktop, cancellationToken).ConfigureAwait(false);
+            return;
+        }
         var startInfo = new ProcessStartInfo
         {
             FileName = _spec.Command.FileName,
@@ -272,7 +333,7 @@ internal sealed class HostProcessInvocationHandle : IProcessInvocationHandle
 
         try
         {
-            if (!process.Start())
+            if (!ProcessStarter.Start(process))
                 throw new InvalidOperationException(
                     "Failed to start Host Process.");
         }
@@ -284,6 +345,34 @@ internal sealed class HostProcessInvocationHandle : IProcessInvocationHandle
         }
 
         await StartPumpsAsync(process, cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// A process without confinement on the unit's desktop: what a Disabled isolation policy asks for inside a unit
+    /// with a private desktop (the computer helper, which reads and drives the unit's sandboxed apps).
+    /// </summary>
+    [System.Runtime.Versioning.SupportedOSPlatform("windows")]
+    private async ValueTask StartOnDesktopAsync(string desktop, CancellationToken cancellationToken)
+    {
+        var environment = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        foreach (System.Collections.DictionaryEntry entry in System.Environment.GetEnvironmentVariables())
+            environment[(string)entry.Key] = (string)entry.Value!;
+        foreach (var (name, value) in _spec.Command.Environment)
+        {
+            if (value is null) environment.Remove(name);
+            else environment[name] = value;
+        }
+        string workingDirectory = string.IsNullOrWhiteSpace(_spec.Command.WorkingDirectory)
+            ? System.Environment.CurrentDirectory
+            : Path.GetFullPath(_spec.Command.WorkingDirectory);
+        string executable = Path.IsPathFullyQualified(_spec.Command.FileName)
+            ? _spec.Command.FileName
+            : ResolveWindowsExecutable(_spec.Command.FileName, workingDirectory, null, environment);
+        string commandLine = string.Join(" ", _spec.Command.Arguments.Prepend(executable).Select(QuoteWindowsArgument));
+        cancellationToken.ThrowIfCancellationRequested();
+        var child = WindowsRestrictedProcess.Start(null, executable, commandLine, workingDirectory, environment,
+            _spec.Io.MergeStandardError, appContainer: null, sharedDesktop: desktop);
+        await AttachRestrictedProcessAsync(child, cancellationToken).ConfigureAwait(false);
     }
 
     [System.Runtime.Versioning.SupportedOSPlatform("windows")]
@@ -358,7 +447,7 @@ internal sealed class HostProcessInvocationHandle : IProcessInvocationHandle
             string commandLine = string.Join(" ", arguments.Prepend(executable).Select(QuoteWindowsArgument));
             cancellationToken.ThrowIfCancellationRequested();
             var child = WindowsRestrictedProcess.Start(null, executable, commandLine, workspacePath,
-                environment, _spec.Io.MergeStandardError, profile);
+                environment, _spec.Io.MergeStandardError, profile, SharedDesktop);
             await AttachRestrictedProcessAsync(child, cancellationToken).ConfigureAwait(false);
         }
         catch
@@ -412,7 +501,7 @@ internal sealed class HostProcessInvocationHandle : IProcessInvocationHandle
         }
     }
 
-    private static string QuoteWindowsArgument(string argument)
+    internal static string QuoteWindowsArgument(string argument)
     {
         if (argument.Length > 0 && !argument.Any(c => char.IsWhiteSpace(c) || c == '"'))
             return argument;
@@ -517,7 +606,11 @@ internal sealed class HostProcessInvocationHandle : IProcessInvocationHandle
             return;
         }
 
-        process.CloseMainWindow();
+        // CloseMainWindow only reaches a process with a window; on Unix a graceful stop is SIGTERM.
+        if (OperatingSystem.IsWindows())
+            process.CloseMainWindow();
+        else
+            _ = UnixSignals.Terminate(UnixSignals.SandboxedCommand(process.Id));
         TimeSpan grace = request.GracePeriod ?? _spec.Policy.Stop.GracePeriod;
         try
         {
@@ -828,4 +921,60 @@ internal sealed class HostProcessInvocationHandle : IProcessInvocationHandle
         {
         }
     }
+}
+
+internal static partial class UnixSignals
+{
+    private const int SigTerm = 15;
+
+    /// <summary>Sends SIGTERM; false when the process is already gone.</summary>
+    public static bool Terminate(int pid) => pid > 0 && kill(pid, SigTerm) == 0;
+
+    /// <summary>
+    /// The process a graceful stop should reach. Under the Linux sandbox the started process is bubblewrap, which
+    /// passes no signals on; when it exits the kernel kills its PID namespace outright, so the command would never
+    /// run its own TERM handling. Descend through bubblewrap (outer, then its init in the namespace) to the sandboxed
+    /// command. Anything else is its own target.
+    /// </summary>
+    public static int SandboxedCommand(int pid)
+    {
+        if (!OperatingSystem.IsLinux()) return pid;
+        var target = pid;
+        for (var depth = 0; depth < 4 && Comm(target) == "bwrap"; depth++)
+        {
+            var children = Children(target);
+            if (children.Count != 1) return target;
+            target = children[0];
+        }
+        return target;
+    }
+
+    private static string? Comm(int pid)
+    {
+        try { return File.ReadAllText($"/proc/{pid}/comm").Trim(); }
+        catch (IOException) { return null; }
+        catch (UnauthorizedAccessException) { return null; }
+    }
+
+    private static List<int> Children(int pid)
+    {
+        var children = new List<int>();
+        foreach (var directory in Directory.EnumerateDirectories("/proc"))
+        {
+            if (!int.TryParse(Path.GetFileName(directory), out var candidate)) continue;
+            try
+            {
+                // /proc/<pid>/stat: "pid (comm) state ppid ..."; comm may hold spaces and parentheses.
+                var stat = File.ReadAllText(Path.Combine(directory, "stat"));
+                var fields = stat[(stat.LastIndexOf(')') + 2)..].Split(' ');
+                if (fields.Length > 1 && int.TryParse(fields[1], out var parent) && parent == pid) children.Add(candidate);
+            }
+            catch (IOException) { }
+            catch (UnauthorizedAccessException) { }
+        }
+        return children;
+    }
+
+    [LibraryImport("libc", SetLastError = true)]
+    private static partial int kill(int pid, int signal);
 }

@@ -118,6 +118,34 @@ public sealed class AIContractAnalyzerTests
     }
 
     [Fact]
+    public void Analyze_APropertyWithADeclaredDefault_IsOptional()
+    {
+        var compilation = CreateCompilation("""
+            public sealed record Request
+            {
+                public required string Path { get; init; }
+                public bool Report { get; init; } = true;
+                public int Copies { get; init; }
+                public required int Pages { get; init; } = 1;
+            }
+            public sealed class Settable { public int Size { get; set; } = 3; }
+            public sealed class InitOnly { public int Size { get; init; } = 3; }
+            """);
+
+        bool Required(string type, string property) =>
+            Assert.IsType<ObjectContractNode>(AIContractAnalyzer.Analyze(GetSourceType(compilation, type), "request", null).Contract)
+                .Properties.Single(candidate => candidate.JsonName == property).IsRequired;
+
+        Assert.True(Required("Request", "path"));
+        Assert.False(Required("Request", "report"));
+        Assert.True(Required("Request", "copies"));
+        Assert.True(Required("Request", "pages"));
+        Assert.False(Required("Settable", "size"));
+        // A class's init-only member cannot be set conditionally, so it stays required.
+        Assert.True(Required("InitOnly", "size"));
+    }
+
+    [Fact]
     public void AnalyzeAndEmit_ProducesClosedDiscriminatedUnion()
     {
         var compilation = CreateCompilation("""

@@ -195,13 +195,7 @@ internal static class AICanonicalSchemaEmitter
                 throw new InvalidOperationException($"Canonical schema emission is not implemented for contract node '{node.GetType().Name}'.");
         }
 
-        if (!string.IsNullOrWhiteSpace(node.Description))
-        {
-            if (builder[builder.Length - 1] != '{')
-                builder.Append(',');
-            builder.Append("\"description\":");
-            AppendString(builder, node.Description!);
-        }
+        AppendDescription(builder, node);
         // An omitted optional parameter may bind to a CLR null default even when explicit JSON null
         // is outside its wire contract. Do not publish an invalid schema default in that case.
         if (hasDefault && (defaultValue is not null || node.AllowsNull))
@@ -213,6 +207,16 @@ internal static class AICanonicalSchemaEmitter
         }
 
         builder.Append('}');
+    }
+
+    private static void AppendDescription(StringBuilder builder, AIContractNode node)
+    {
+        if (string.IsNullOrWhiteSpace(node.Description))
+            return;
+        if (builder[builder.Length - 1] != '{')
+            builder.Append(',');
+        builder.Append("\"description\":");
+        AppendString(builder, node.Description!);
     }
 
     private static void AppendReference(StringBuilder builder, string key, AIContractNode site)
@@ -252,6 +256,7 @@ internal static class AICanonicalSchemaEmitter
             }
             builder.Append('{');
             AppendObject(builder, union.Cases[index].Contract, definitions, discriminatorName: null, discriminatorValue: null, firstRequired: union.Cases[index].Key);
+            AppendDescription(builder, union.Cases[index].Contract);
             builder.Append('}');
         }
         builder.Append(']');
@@ -358,6 +363,7 @@ internal static class AICanonicalSchemaEmitter
                 definitions,
                 union.DiscriminatorPropertyName,
                 unionCase.Discriminator);
+            AppendDescription(builder, caseContract);
             builder.Append('}');
         }
         builder.Append(']');

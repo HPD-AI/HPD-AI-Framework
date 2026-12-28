@@ -195,6 +195,11 @@ internal static class McpToolInvocationRuntime
                 IEnumerable<ClientTools.IToolResultContent> contents => string.Join(
                     System.Environment.NewLine,
                     contents.Select(FromResult)),
+                TextContent text => text.Text,
+                DataContent data => data.Name ?? data.MediaType,
+                IEnumerable<AIContent> contents => string.Join(
+                    System.Environment.NewLine,
+                    contents.Select(FromResult)),
                 _ => result.ToString() ?? string.Empty
             };
         }

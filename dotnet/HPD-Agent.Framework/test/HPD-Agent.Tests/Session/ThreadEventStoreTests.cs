@@ -161,7 +161,7 @@ public class ThreadEventStoreTests : AgentTestBase
         var events = Sequence(
             [
                 ThreadEventFactory.ThreadCreated(thread),
-                ThreadEventFactory.ReasoningStarted("session-1", "main", "turn-1", "assistant-1", ChatRole.Assistant.Value),
+                ThreadEventFactory.ReasoningStarted("session-1", "main", "turn-1", "assistant-1", ChatRole.Assistant.Value, null),
                 ThreadEventFactory.ReasoningDelta("session-1", "main", "turn-1", "assistant-1", "first ", null),
                 ThreadEventFactory.ReasoningDelta("session-1", "main", "turn-1", "assistant-1", "thought", null),
                 ThreadEventFactory.ReasoningCompleted("session-1", "main", "turn-1", "assistant-1"),
@@ -189,6 +189,35 @@ public class ThreadEventStoreTests : AgentTestBase
         Assert.True(projectedMessage.AdditionalProperties?.ContainsKey("quote"));
         Assert.Equal("turn-1", projectedMessage.AdditionalProperties?[
             "hpd.messageTurnId"]);
+    }
+
+    [Fact]
+    public void Stored_tool_media_is_journalled_as_its_content_id_and_projected_back_as_the_reference()
+    {
+        var thread = new Thread("session-1", "main");
+        var address = ContentAddress.Create(ContentScope.Create("session-1"), "content-42");
+        var normalized = new NormalizedToolResult(
+            [new NormalizedAIContentPart(new TextContent("{}")), new NormalizedAIContentPart(new HPD.Agent.Middleware.StoredContentReferenceContent(address, "image/png", "cap-1") { KeepNewest = 10 })],
+            null);
+        var payload = normalized.ToPayload();
+        var binary = Assert.Single(payload.Content!.OfType<HPD.Agent.ClientTools.BinaryContent>());
+        Assert.Null(binary.Data); // the journal never holds the bytes
+        Assert.Equal("content-42", binary.Id);
+
+        var events = Sequence(
+            [
+                ThreadEventFactory.ThreadCreated(thread),
+                ThreadEventFactory.ToolCallResult("session-1", "main", "turn-1", "call-1", "tool-1", payload, null, null, "Capture", FunctionInvocationOutcome.Success)
+            ]);
+        var projected = ThreadProjector.Project("session-1", "main", events, ThreadProjectionPurpose.ThreadHistory);
+        var result = Assert.Single(projected.Messages.Single(m => m.Role == ChatRole.Tool).Contents.OfType<FunctionResultContent>());
+        var parts = Assert.IsAssignableFrom<IEnumerable<AIContent>>(result.Result).ToArray();
+        Assert.Equal("{}", Assert.IsType<TextContent>(parts[0]).Text); // the text beside the media survives the journal
+        var stored = Assert.IsType<HPD.Agent.Middleware.StoredContentReferenceContent>(parts[1]);
+        Assert.Equal(address.ContentId, stored.Address.ContentId);
+        Assert.Equal("session-1", stored.Address.Scope.Value);
+        Assert.Equal(("image/png", "cap-1"), (stored.MediaType, stored.Name));
+        Assert.Equal(10, stored.KeepNewest);
     }
 
     [Theory]

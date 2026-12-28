@@ -212,7 +212,7 @@ internal static class ThreadForkGraph
     {
         for (var index = Math.Max(0, startIndex); index < thread.Messages.Count; index++)
         {
-            if (thread.Messages[index].Role == ChatRole.User)
+            if (thread.Messages[index].IsFromUser())
                 return (thread.Messages[index].MessageId, index);
         }
 

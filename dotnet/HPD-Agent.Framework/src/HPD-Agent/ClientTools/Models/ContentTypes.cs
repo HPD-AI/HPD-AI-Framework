@@ -48,6 +48,10 @@ public record BinaryContent(
     /// <inheritdoc />
     public string Type => "binary";
 
+    /// <summary>For stored media of a tool result: how many the tool asks to have kept in the model's requests.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int? KeepNewest { get; init; }
+
     /// <summary>
     /// Validates the binary content.
     /// </summary>

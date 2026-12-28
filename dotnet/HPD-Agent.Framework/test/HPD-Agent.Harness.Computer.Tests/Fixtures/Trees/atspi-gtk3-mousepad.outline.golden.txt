@@ -1,0 +1,16 @@
+w1 "Untitled 1 - Mousepad"  walked 126 (complete)  shown 15  folded 4  omitted 90 in 8 places
+e1 window "Untitled 1 - Mousepad"
+  e2 menubar
+    e3 menu "File" (closed: 14 items)
+    e4 menu "Edit" (closed: 15 items)
+    e5 menu "Search" (closed: 7 items)
+    e6 menu "View" (closed: 7 items)
+    e7 menu "Document" (closed: 9 items)
+    e8 menu "Help" (closed: 2 items)
+  e9 text "Warning: you are using the root account. You may harm your system."
+  e10 tablist
+    e11 tab [selected]
+      e12 scrollarea
+        e13 textbox [focused]
+        e14 scrollbar [offscreen] = "0"
+        e15 scrollbar [offscreen] = "0"

@@ -1,0 +1,102 @@
+w1 "HPD census page"  walked 224 (complete)  shown 100  folded 14  omitted 40 in 6 places
+e1 window "HPD census page"
+  e2 tablist
+    e3 scrollarea
+      e4 webarea "HPD census page"
+        e5 banner
+          e6 navigation "Main"
+            e7 link "Overview"
+            e8 link "Reports"
+            e9 link "Settings"
+        e10 main
+          e11 heading "Quarterly report" = "1"
+          e12 form "Filter"
+            e13 text "Name "
+            e14 textbox "Name" = "Q3"
+            e15 text "Region "
+            e16 combobox "Region" [collapsed] = "South"
+            e17 checkbox "Include drafts" [checked] = "1"
+            e18 text " Include drafts"
+            e19 button "Apply"
+            e20 button "Reset"
+          e21 group "Items"
+            e22 list
+              e23 group = "Item 1"
+                e24 unknown = "•"
+                e25 text "Item 1"
+              e26 group = "Item 2"
+                e27 unknown = "•"
+                e28 text "Item 2"
+              e29 group = "Item 3"
+                e30 unknown = "•"
+                e31 text "Item 3"
+              … 35 more group 4-38 [tree root=e22 from=3]
+              e32 group [offscreen] = "Item 39"
+                e33 unknown [offscreen] = "•"
+                e34 text "Item 39" [offscreen]
+              e35 group [offscreen] = "Item 40"
+                e36 unknown [offscreen] = "•"
+                e37 text "Item 40" [offscreen]
+          e38 table "Totals" [offscreen]
+            e39 row [offscreen]
+              e40 cell [offscreen]
+                e41 text "Month" [offscreen]
+              e42 cell [offscreen]
+                e43 text "Total" [offscreen]
+            e44 row [offscreen]
+              e45 cell [offscreen]
+                e46 text "July" [offscreen]
+              e47 cell [offscreen]
+                e48 text "120" [offscreen]
+            e49 row [offscreen]
+              e50 cell [offscreen]
+                e51 text "August" [offscreen]
+              e52 cell [offscreen]
+                e53 text "140" [offscreen]
+            e54 row [offscreen]
+              e55 cell [offscreen]
+                e56 text "September" [offscreen]
+              e57 cell [offscreen]
+                e58 text "160" [offscreen]
+            e59 columnheader [offscreen]
+              e60 cell [offscreen]
+                e61 text "Month" [offscreen]
+              e62 cell [offscreen]
+                e63 text "July" [offscreen]
+              e64 cell [offscreen]
+                e65 text "August" [offscreen]
+              e66 cell [offscreen]
+                e67 text "September" [offscreen]
+            e68 columnheader [offscreen]
+              e69 cell [offscreen]
+                e70 text "Total" [offscreen]
+              e71 cell [offscreen]
+                e72 text "120" [offscreen]
+              e73 cell [offscreen]
+                e74 text "140" [offscreen]
+              e75 cell [offscreen]
+                e76 text "160" [offscreen]
+            e77 cell [offscreen]
+              e78 text "Month" [offscreen]
+            e79 cell [offscreen]
+              e80 text "Total" [offscreen]
+          e81 text "Questions? " [offscreen]
+          e82 link "Read the help" [offscreen]
+            e83 text "Read the help" [offscreen]
+          e84 text "." [offscreen]
+      e85 scrollbar = "0"
+  e86 toolbar
+    e87 button "show sidebar"
+    e88 menubutton "Tab Group picker"
+    e89 button "Go back" [disabled] (app says: "Show the previous page")
+    e90 button "Go forward" [disabled] (app says: "Show the next page")
+    e91 button "Page Menu"
+    e92 button "Add page to Reading List" [disabled]
+    e93 textbox "smart search field" = "file:///Users/runner/work/HPD-AI-Framework/HPD-AI-Framework/dotnet/HPD-Agent.Fr…"
+    e94 button "Reload this page"
+    e95 button "Share"
+    e96 button "New Tab"
+    e97 button "Tab Overview"
+  e98 button at 18,49
+  e99 button (app says: "this button also has an action to zoom the window")
+  e100 button at 41,49

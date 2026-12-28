@@ -214,6 +214,38 @@ internal sealed class HostProcessCapabilityReporter
             isolation,
             "Processes, projections, execution units, and host identity are released in order.");
 
+        AddSandboxFact(
+            facts,
+            StandardSandboxEnvironmentCapabilities.FilesystemSystemRootView,
+            OperatingSystem.IsLinux() ? isolation : CapabilityState.Unsupported,
+            OperatingSystem.IsLinux()
+                ? "Bubblewrap builds the root from the host's system directories only; a socket inside them refuses the view."
+                : "Seatbelt and AppContainer cannot replace the process's view of the filesystem.");
+        AddSandboxFact(
+            facts,
+            StandardSandboxEnvironmentCapabilities.PrivateDesktop,
+            OperatingSystem.IsWindows() ? CapabilityState.Supported : CapabilityState.Unsupported,
+            OperatingSystem.IsWindows()
+                ? "The unit's processes share a desktop of their own in the window station, never shown."
+                : "Only Windows has desktops to give a unit (Linux units get their own display through services).");
+        AddSandboxFact(
+            facts,
+            StandardSandboxEnvironmentCapabilities.SessionAccount,
+            OperatingSystem.IsMacOS() || (OperatingSystem.IsWindows() && HPD.Environment.HostProcess.Sessions.WindowsSessionAccounts.IsServer())
+                ? CapabilityState.Supported : CapabilityState.Unsupported,
+            OperatingSystem.IsMacOS()
+                ? "Processes start through the account's session launcher, in its GUI session behind the console, as that account."
+                : OperatingSystem.IsWindows() && HPD.Environment.HostProcess.Sessions.WindowsSessionAccounts.IsServer()
+                    ? "Processes start through the account's session launcher, in its Remote Desktop session (connected over loopback for the unit), as that account; not yet confined there."
+                    : OperatingSystem.IsWindows()
+                        ? "A client edition of Windows runs one interactive session at a time; agent sessions need Windows Server."
+                        : "Linux units get a desktop of their own instead of another account's session.");
+        AddSandboxFact(
+            facts,
+            StandardSandboxEnvironmentCapabilities.Services,
+            isolation,
+            "Services run as sandboxed sidecar processes, gated on readiness and restarted per policy.");
+
         foreach (CapabilityId unsupported in UnsupportedSandboxCapabilities())
         {
             AddSandboxFact(
@@ -293,6 +325,12 @@ internal sealed class HostProcessCapabilityReporter
             StandardSandboxEnvironmentCapabilities.ProcessIdentity;
         yield return StandardSandboxEnvironmentCapabilities.Pty;
         yield return StandardSandboxEnvironmentCapabilities.ResourceLimits;
+        yield return StandardSandboxEnvironmentCapabilities.UnitImage;
+        yield return StandardSandboxEnvironmentCapabilities.UnitStartCommand;
+        yield return StandardSandboxEnvironmentCapabilities.UnitScratchMounts;
+        yield return StandardSandboxEnvironmentCapabilities.UnitSharedMemory;
+        yield return StandardSandboxEnvironmentCapabilities.UnitUser;
+        yield return StandardSandboxEnvironmentCapabilities.BrowserSandbox;
     }
 
     private static IEnumerable<CapabilityId> WorkspaceCapabilities()

@@ -20,7 +20,7 @@
 
   <ItemGroup>
     <InternalsVisibleTo Include="HPD-Environment.Virtualization.Apple" />
-    <InternalsVisibleTo Include="HPD-Environment.HostContainers" />
+    <InternalsVisibleTo Include="HPD-Environment.Containers.Docker" />
     <InternalsVisibleTo Include="HPD-Environment.HostProcess" />
     <InternalsVisibleTo Include="HPD-Environment.Search.Ripgrep" />
     <InternalsVisibleTo Include="HPD-Environment.Runtime.Tests" />

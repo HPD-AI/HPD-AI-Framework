@@ -705,8 +705,10 @@ public sealed class AgentContext
         ToolHarnessExecutionScope? toolHarnessExecutionScope = null,
         IReadOnlyDictionary<Type, object>? agentResources = null,
         AgentInputEvent? sourceInput = null,
-        ExecutionSaidOutput? saidOutput = null)
+        ExecutionSaidOutput? saidOutput = null,
+        ActiveRuntimeInput? activeInput = null)
     {
+        ActiveInput = activeInput;
         AgentName = agentName ?? throw new ArgumentNullException(nameof(agentName));
         SaidOutput = saidOutput;
         TraceId = traceId;
@@ -762,6 +764,9 @@ public sealed class AgentContext
 
     /// <summary>Text said in the running execution, or null when the context belongs to none.</summary>
     internal ExecutionSaidOutput? SaidOutput { get; }
+
+    /// <summary>The running turn's input, or null when the context belongs to none (a background operation's outlives the turn).</summary>
+    internal ActiveRuntimeInput? ActiveInput { get; }
 
     /// <summary>The channel the execution's run answers, or null when no channel started it.</summary>
     internal Channels.IChannelContext? Channel =>

@@ -1,0 +1,103 @@
+name: Environment sandbox unit
+
+# Sandbox-unit features (per-request image, unit settings, supervised services) against a real
+# Docker engine, plus the fake-engine tests, and the Host Process provider under its real OS
+# sandbox (bubblewrap), where services also run.
+#
+# Runs by hand (workflow_dispatch). The push trigger is limited to the development branch and to
+# the files these features live in, because workflow_dispatch cannot start a workflow until its
+# file is on the default branch; remove it when this lands on main.
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [hpd/serene-shannon-ozb1cy]
+    paths:
+      - ".github/workflows/environment-sandbox-unit.yml"
+      - "dotnet/HPD-Environment.Framework/src/HPD-Environment.Contracts/Sandbox*.cs"
+      - "dotnet/HPD-Environment.Framework/src/HPD-Environment.Contracts/StandardSandboxEnvironmentCapabilities.cs"
+      - "dotnet/HPD-Environment.Framework/src/HPD-Environment.Runtime/SandboxServiceSupervisor.cs"
+      - "dotnet/HPD-Environment.Framework/src/HPD-Environment.Containers/HPD-Environment.Containers.Docker/**"
+      - "dotnet/HPD-Environment.Framework/src/HPD-Environment.HostProcess/**"
+      - "dotnet/HPD-Environment.Framework/test/HPD-Environment.Containers.Docker.Tests/**"
+      - "dotnet/HPD-Environment.Framework/test/HPD-Environment.HostProcess.Tests/**"
+      - "dotnet/HPD-Agent.Framework/test/HPD-Agent.Sandbox.HostProcess.Tests/**"
+      - "dotnet/HPD-Agent.Framework/src/HPD-Agent/Sandbox/**"
+      - "dotnet/HPD-Agent.Framework/test/HPD-Agent.Sandbox.Docker.Tests/**"
+
+permissions:
+  contents: read
+
+env:
+  DOTNET_NOLOGO: "1"
+  DOTNET_CLI_TELEMETRY_OPTOUT: "1"
+
+jobs:
+  linux-docker:
+    name: Sandbox unit (Linux, Docker engine)
+    runs-on: ubuntu-24.04
+    defaults: { run: { working-directory: dotnet } }
+    env:
+      HPD_CONTAINER_IMAGE: alpine:3.20
+      HPD_CONTAINER_ENGINE_SOCKET: /var/run/docker.sock
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: |
+            10.0.x
+            11.0.x
+      - name: Pull the test image; install bubblewrap for the Host Process sandbox
+        run: |
+          docker pull -q "$HPD_CONTAINER_IMAGE"
+          sudo apt-get update -q && sudo apt-get install -y -q bubblewrap
+          # Ubuntu 24.04 confines unprivileged user namespaces with AppArmor; bubblewrap needs them.
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
+      - name: Provider tests (fake engine)
+        run: dotnet test HPD-Environment.Framework/test/HPD-Environment.Containers.Docker.Tests -f net11.0
+      - name: Host Process provider, its OS sandbox and the service supervisor (real host processes)
+        run: dotnet test HPD-Environment.Framework/test/HPD-Environment.HostProcess.Tests -f net11.0
+      - name: Services on Host Process through the Agent sandbox middleware
+        run: dotnet test HPD-Agent.Framework/test/HPD-Agent.Sandbox.HostProcess.Tests -f net11.0
+      - name: End to end through the Agent sandbox middleware (real engine)
+        run: dotnet test HPD-Agent.Framework/test/HPD-Agent.Sandbox.Docker.Tests -f net11.0
+      - name: No unit left behind
+        if: always()
+        run: test -z "$(docker ps -aq --filter label=io.hpd.provider=hpd.execution.docker-containers)"
+
+  windows-host-process:
+    name: Host Process sandbox (Windows, AppContainer)
+    # Only by hand or for a push whose commit message contains [windows].
+    if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[windows]')
+    runs-on: windows-latest
+    defaults: { run: { working-directory: dotnet, shell: bash } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: |
+            10.0.x
+            11.0.x
+      - name: Host Process provider, its AppContainer sandbox and the service supervisor
+        run: dotnet test HPD-Environment.Framework/test/HPD-Environment.HostProcess.Tests -f net11.0
+      - name: Services on Host Process through the Agent sandbox middleware
+        if: always()
+        run: dotnet test HPD-Agent.Framework/test/HPD-Agent.Sandbox.HostProcess.Tests -f net11.0
+
+  macos-host-process:
+    name: Host Process sandbox (macOS, Seatbelt)
+    # Only by hand or for a push whose commit message contains [macos] (macOS minutes cost 10x).
+    if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[macos]')
+    runs-on: macos-latest
+    defaults: { run: { working-directory: dotnet } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: |
+            10.0.x
+            11.0.x
+      - name: Host Process provider, its Seatbelt sandbox and the service supervisor
+        run: dotnet test HPD-Environment.Framework/test/HPD-Environment.HostProcess.Tests -f net11.0
+      - name: Services on Host Process through the Agent sandbox middleware
+        run: dotnet test HPD-Agent.Framework/test/HPD-Agent.Sandbox.HostProcess.Tests -f net11.0

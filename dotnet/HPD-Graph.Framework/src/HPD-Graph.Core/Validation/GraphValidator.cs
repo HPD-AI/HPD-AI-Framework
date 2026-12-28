@@ -82,6 +82,10 @@ public static class GraphValidator
             Check(node.MaxExecutions is null or >= 1, $"Node '{node.Id}': MaxExecutions must be at least 1.", node.Id);
             Check(node.MaxParallelExecutions is null or >= 1,
                 $"Node '{node.Id}': MaxParallelExecutions must be at least 1.", node.Id);
+            Check(node.MapItems is null or { ValueKind: System.Text.Json.JsonValueKind.Array },
+                $"Node '{node.Id}': MapItems must be a list.", node.Id);
+            Check(node.MapItems is null || string.IsNullOrWhiteSpace(node.MapOver),
+                $"Node '{node.Id}': a map runs over MapItems or MapOver, not both.", node.Id);
             Check(node.MaxParallelMapTasks is null or >= 0,
                 $"Node '{node.Id}': MaxParallelMapTasks cannot be negative.", node.Id);
             Check(node.Timeout is not { } limit || limit > TimeSpan.Zero,

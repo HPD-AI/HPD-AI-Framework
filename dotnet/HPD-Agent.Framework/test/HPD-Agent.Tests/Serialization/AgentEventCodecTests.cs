@@ -581,7 +581,7 @@ public sealed partial class AgentEventCodecTests
             typeof(AgentCapabilityRefreshStartedEvent),
             typeof(AgentCompletionEvent),
             typeof(AgentDecisionEvent),
-            typeof(AgentOperationNotificationSuppressedEvent),
+            typeof(AgentNotificationSuppressedEvent),
             typeof(AgentTurnStartedEvent),
             typeof(AssistantAudioDeltaEvent),
             typeof(CircuitBreakerTriggeredEvent),

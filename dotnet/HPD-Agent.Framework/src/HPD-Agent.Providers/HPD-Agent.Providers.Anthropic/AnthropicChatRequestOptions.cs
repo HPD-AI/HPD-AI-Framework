@@ -91,6 +91,7 @@ public sealed class AnthropicChatRequestOptions : IChatRequestOptions
                 ThinkingBudgetTokens,
                 "ThinkingBudgetTokens must be at least 1024.");
         }
+        CacheControl?.Validate();
     }
 
     private static void Add<T>(Dictionary<string, object> properties, string key, T? value)
@@ -173,19 +174,33 @@ public enum AnthropicThinkingDisplay
 }
 
 /// <summary>
-/// Anthropic prompt-cache policy for selected message text blocks.
+/// Anthropic prompt caching. It is on unless turned off: what was sent before is then read from the cache at a fraction of its
+/// price, and what is new costs 1.25 times as much once (twice as much for an hour).
 /// </summary>
+/// <remarks>Content that carries a cache mark of the developer's own turns these off for that request.</remarks>
 public sealed class AnthropicCacheControlConfig
 {
     /// <summary>
-    /// Cache system message text blocks.
+    /// Whether requests are cached. Default: true.
     /// </summary>
-    public AnthropicCacheTtl? SystemMessages { get; set; }
+    public bool Enabled { get; set; } = true;
 
     /// <summary>
-    /// Cache text blocks on the final user message in the request.
+    /// How long the tools and the system prompt stay in the cache after each use.
     /// </summary>
-    public AnthropicCacheTtl? LastUserMessage { get; set; }
+    public AnthropicCacheTtl System { get; set; } = AnthropicCacheTtl.FiveMinutes;
+
+    /// <summary>
+    /// How long the conversation stays in the cache after each use. Not longer than <see cref="System"/>.
+    /// </summary>
+    public AnthropicCacheTtl Conversation { get; set; } = AnthropicCacheTtl.FiveMinutes;
+
+    internal void Validate()
+    {
+        // The API answers with a 400: longer-lived entries must come first in a request.
+        if (Enabled && Conversation > System)
+            throw new ArgumentException("The conversation cannot stay in the cache longer than the system prompt before it. Set System to the same time.", nameof(Conversation));
+    }
 }
 
 /// <summary>

@@ -263,6 +263,28 @@ public sealed class ToolGraphExecutionTests
     }
 
     [Fact(Timeout = 60_000)]
+    public async Task EachOverAListWrittenInThePlan_RunsOncePerValue_AndItsValuesAreData()
+    {
+        // The last value is spelled like an operator: it stays an object.
+        var (result, scope) = await PlanRun.RunAsync(
+            """{"id":"c","each":[{"id":"3"},{"id":"17"},{"id":"add"}],"call":"AddComment","args":{"id":"${item.id}","text":"t"},"show":true},"""
+            + """{"id":"g","each":[2,4],"as":"n","steps":[{"id":"big","when":{"gt":["${n}",3]},"call":"AddComment","args":{"id":"n${n}","text":"t"}}]},"""
+            + """{"id":"none","each":[],"call":"AddComment","args":{"id":"x","text":"t"},"show":true}""");
+
+        Assert.Equal("""[{"id":"3"},{"id":"17"},{"id":"add"}]""", PlanRun.Output(result, "c"));
+        Assert.Equal("succeeded", PlanRun.Status(result, "none"));
+        Assert.Equal(["3", "17", "add", "n4"], scope.Calls.Select(static c => PlanRun.Text(c, "id")));
+    }
+
+    [Fact(Timeout = 60_000)]
+    public async Task AnEachWrittenInsideAnEach_RunsForEveryOuterItem()
+    {
+        var (_, scope) = await PlanRun.RunAsync(
+            """{"each":["a","b"],"as":"x","steps":[{"each":[1,2],"as":"y","call":"AddComment","args":{"id":"${x}${y}","text":"t"}}]}""");
+        Assert.Equal(["a1", "a2", "b1", "b2"], scope.Calls.Select(static c => PlanRun.Text(c, "id")));
+    }
+
+    [Fact(Timeout = 60_000)]
     public async Task AGroupWithEach_RunsItsStepsPerItem_ItsResultIsTheListOfLastResults_AndAFailedItemIsNull()
     {
         var (result, scope) = await PlanRun.RunAsync(

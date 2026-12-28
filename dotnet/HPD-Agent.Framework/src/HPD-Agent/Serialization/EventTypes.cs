@@ -20,7 +20,7 @@ public static partial class EventTypes
         public const string USER_MESSAGES_INPUT = "USER_MESSAGES_INPUT";
         public const string AUDIO_SESSION_INPUT = "AUDIO_SESSION_INPUT";
         public const string COMPACT_THREAD_INPUT = "COMPACT_THREAD_INPUT";
-        public const string AGENT_OPERATION_NOTIFICATION_INPUT = "AGENT_OPERATION_NOTIFICATION_INPUT";
+        public const string AGENT_NOTIFICATION_INPUT = "AGENT_NOTIFICATION_INPUT";
     }
 
     #endregion
@@ -118,10 +118,18 @@ public static partial class EventTypes
         public const string AGENT_OPERATION_REGISTERED = "AGENT_OPERATION_REGISTERED";
         /// <summary>The canonical operation-transition discriminator.</summary>
         public const string AGENT_OPERATION_TRANSITIONED = "AGENT_OPERATION_TRANSITIONED";
-        public const string AGENT_OPERATION_NOTIFICATION_QUEUED = "AGENT_OPERATION_NOTIFICATION_QUEUED";
-        public const string AGENT_OPERATION_NOTIFICATION_DELIVERED = "AGENT_OPERATION_NOTIFICATION_DELIVERED";
-        public const string AGENT_OPERATION_NOTIFICATION_SUPPRESSED = "AGENT_OPERATION_NOTIFICATION_SUPPRESSED";
         public const string AGENT_OPERATION_TOMBSTONED = "AGENT_OPERATION_TOMBSTONED";
+    }
+
+    /// <summary>Notification events: one set for every notification source.</summary>
+    public static class Notification
+    {
+        /// <summary>A notification that starts a turn when idle was durably admitted.</summary>
+        public const string AGENT_NOTIFICATION_QUEUED = "AGENT_NOTIFICATION_QUEUED";
+        /// <summary>The model was given a notification.</summary>
+        public const string AGENT_NOTIFICATION_DELIVERED = "AGENT_NOTIFICATION_DELIVERED";
+        /// <summary>A notification was not delivered.</summary>
+        public const string AGENT_NOTIFICATION_SUPPRESSED = "AGENT_NOTIFICATION_SUPPRESSED";
     }
 
     /// <summary>Complete capability-catalog refresh events.</summary>

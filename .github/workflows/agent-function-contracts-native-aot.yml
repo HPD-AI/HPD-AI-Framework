@@ -1,31 +1,8 @@
 name: Agent Function Contracts Native AOT
 
+# Runs only when started by hand: automatic push/pull_request runs were turned off to save Actions minutes.
 on:
   workflow_dispatch:
-  pull_request:
-    paths:
-      - '.github/workflows/agent-function-contracts-native-aot.yml'
-      - 'dotnet/HPD-Agent.Framework/src/HPD-Agent/**'
-      - 'dotnet/HPD-Agent.Framework/src/HPD-Agent.SourceGenerator/**'
-      - 'dotnet/HPD-Agent.Framework/test/HPD-Agent.AIFunctionContracts.AotSmoke/**'
-      - 'dotnet/HPD-Environment.Framework/src/**'
-      - 'dotnet/shared/src/HPD-Events/**'
-      - 'dotnet/shared/src/HPD-Serialization/**'
-      - 'dotnet/Directory.Build.*'
-      - 'dotnet/Directory.Packages.props'
-  push:
-    branches: [main]
-    paths:
-      - '.github/workflows/agent-function-contracts-native-aot.yml'
-      - 'dotnet/HPD-Agent.Framework/src/HPD-Agent/**'
-      - 'dotnet/HPD-Agent.Framework/src/HPD-Agent.SourceGenerator/**'
-      - 'dotnet/HPD-Agent.Framework/test/HPD-Agent.AIFunctionContracts.AotSmoke/**'
-      - 'dotnet/HPD-Environment.Framework/src/**'
-      - 'dotnet/shared/src/HPD-Events/**'
-      - 'dotnet/shared/src/HPD-Serialization/**'
-      - 'dotnet/Directory.Build.*'
-      - 'dotnet/Directory.Packages.props'
-
 permissions:
   contents: read
 

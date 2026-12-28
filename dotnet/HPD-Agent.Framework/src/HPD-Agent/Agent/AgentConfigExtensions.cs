@@ -92,11 +92,11 @@ public static class AgentConfigExtensions
     }
 
     /// <summary>
-    /// Includes reasoning content when projecting conversation history back to the model, which Anthropic
-    /// extended thinking requires across turns.
+    /// Whether the model's reasoning from earlier turns goes back to it. It does unless this turns it off
+    /// (<see cref="AgentConfig.IncludeReasoningInModelHistory"/>).
     /// </summary>
     /// <param name="config">The definition.</param>
-    /// <param name="include">Whether reasoning blocks are sent back to the provider.</param>
+    /// <param name="include">Whether earlier turns keep their reasoning.</param>
     /// <returns>The same definition.</returns>
     public static AgentConfig WithReasoningInModelHistory(this AgentConfig config, bool include = true)
     {
@@ -532,6 +532,29 @@ public static class AgentConfigVoiceExtensions
 /// <summary>Methods that write how an agent runs ToolGraph plans.</summary>
 public static class AgentConfigToolGraphExtensions
 {
+    /// <summary>
+    /// Sets how much of each tool's input schema the model is sent (<see cref="AgentConfig.ToolInputs"/>): for named tools, MCP and
+    /// client tools included, or for every tool whose author declared nothing. What a tool accepts and how a call is checked do not change.
+    /// </summary>
+    /// <param name="config">The definition.</param>
+    /// <param name="configure">Receives the current settings and returns the settings to use.</param>
+    /// <returns>The same definition.</returns>
+    /// <exception cref="InvalidOperationException"><paramref name="configure"/> returned null.</exception>
+    /// <example>
+    /// <code>
+    /// config.WithToolInputs(t => t.Use(InputSchemaMode.Compact, "SearchIssues", "CreateIssue"));
+    /// config.WithToolInputs(t => t with { Default = InputSchemaMode.Compact });
+    /// </code>
+    /// </example>
+    public static AgentConfig WithToolInputs(this AgentConfig config, Func<ToolInputSettings, ToolInputSettings> configure)
+    {
+        ArgumentNullException.ThrowIfNull(config);
+        ArgumentNullException.ThrowIfNull(configure);
+        config.ToolInputs = configure(config.ToolInputs ?? new ToolInputSettings()) ?? throw new InvalidOperationException(
+            "The WithToolInputs callback returned null. Return the settings to use, such as t => t.Use(InputSchemaMode.Compact, \"name\").");
+        return config;
+    }
+
     /// <summary>
     /// Sets how the agent runs ToolGraph plans (<see cref="AgentConfig.ToolGraph"/>): the most steps of one plan, how
     /// many run at once, and how long one plan may run.

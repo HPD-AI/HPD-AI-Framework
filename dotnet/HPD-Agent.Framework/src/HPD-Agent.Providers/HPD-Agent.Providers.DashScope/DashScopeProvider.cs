@@ -226,7 +226,7 @@ internal class DashScopeProvider : IProvider,
 
     /// <summary>Builds the chat client stack that the chat factory returns.</summary>
     internal static Meai.IChatClient CreateChatClient(IDashScopeClient client, string modelName, bool? useVl) =>
-        new DashScopeConfiguredChatClient(client.AsChatClient(modelName, useVl), modelName, useVl)
+        new ReasoningHistoryChatClient(new DashScopeConfiguredChatClient(client.AsChatClient(modelName, useVl), modelName, useVl), keepSigned: false)
             .WithStreamingUsageSemantics(StreamingUsage);
 
     /// <summary>

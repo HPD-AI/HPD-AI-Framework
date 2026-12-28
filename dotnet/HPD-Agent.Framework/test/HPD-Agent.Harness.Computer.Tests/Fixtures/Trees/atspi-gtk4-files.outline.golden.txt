@@ -1,0 +1,47 @@
+w1 "share"  walked 319 (complete)  shown 45  folded 97  omitted 44 in 22 places
+e1 window "share"
+  e2 group "share"
+    e3 scrollarea
+      e4 table
+        e5 cell "GConf"
+        e6 cell "ImageMagick-6"
+        e7 cell "KDE"
+        … 11 more cell 4-14 [tree root=e4 from=3]
+        e8 cell "base-files"
+        e9 cell "base-passwd"
+      e10 scrollbar = "0"
+        e11 group = "0"
+  e12 toolbar
+    e13 button "Back" [disabled]
+    e14 button "Forward" [disabled]
+    e15 scrollarea [focused]
+      e16 button "Ubuntu"
+      e17 text "/"
+      e18 button "usr"
+      e19 text "/"
+      e20 button "share"
+    e21 menubutton "Current Folder Menu" [haspopup]
+    e22 button "Search Current Folder"
+    e23 group "List View"
+      e24 button "View Options"
+      e25 menubutton "View Options" [haspopup]
+    e26 button "Minimize"
+    e27 button "Maximize"
+    e28 button "Close"
+  e29 list "Sidebar"
+    e30 listbox
+      e31 option "Recent Files"
+        e32 text "Recent"
+      e33 option "Starred Files"
+        e34 text "Starred"
+      e35 option "Open Personal Folder"
+        e36 text "Home"
+      e37 option "Open the contents of your desktop in a folder"
+        e38 text "Desktop"
+      e39 option "Open Trash"
+        e40 text "Trash"
+      e41 option "Show Other Locations"
+        e42 text "Other Locations"
+  e43 button "Search Everywhere"
+  e44 text "Files"
+  e45 menubutton "Main Menu" [haspopup]

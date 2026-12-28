@@ -1,15 +1,8 @@
 name: Validate HPD AI framework inventory
 
+# Runs only when started by hand: automatic push/pull_request runs were turned off to save Actions minutes.
 on:
-  pull_request:
-    paths:
-      - 'dotnet/**'
-      - '.github/workflows/hpd-ai-inventory.yml'
-  push:
-    paths:
-      - 'dotnet/**'
-      - '.github/workflows/hpd-ai-inventory.yml'
-
+  workflow_dispatch:
 jobs:
   validate-inventory:
     runs-on: ubuntu-latest

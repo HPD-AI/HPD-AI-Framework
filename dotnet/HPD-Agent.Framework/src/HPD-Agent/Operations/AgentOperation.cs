@@ -98,7 +98,10 @@ public sealed record AgentOperationControl(
     AgentOperationKind Kind,
     AgentOperationCapabilities Capabilities);
 
-/// <summary>Controls which operation transitions may become semantic agent input.</summary>
+/// <summary>
+/// Controls which operation transitions become an <see cref="AgentNotification"/>, and the two delivery values the operation
+/// adapter gives the notification. Every other delivery rule belongs to the shared notification dispatcher.
+/// </summary>
 public sealed record AgentOperationNotificationPolicy
 {
     /// <summary>Deliver requests for input separately from routine progress updates.</summary>
@@ -107,9 +110,9 @@ public sealed record AgentOperationNotificationPolicy
     public bool IncludeProgress { get; init; }
     /// <summary>Gets whether terminal transitions may be delivered.</summary>
     public bool IncludeTerminal { get; init; } = true;
-    /// <summary>Gets an optional stable deduplication key.</summary>
+    /// <summary>Gets an optional stable deduplication key (<see cref="AgentNotificationDelivery.DeduplicationKey"/>); the operation id when null.</summary>
     public string? DeduplicationKey { get; init; }
-    /// <summary>Gets the minimum interval between progress deliveries.</summary>
+    /// <summary>Gets the minimum interval between progress deliveries (<see cref="AgentNotificationDelivery.MinimumInterval"/>).</summary>
     public TimeSpan MinimumInterval { get; init; }
 }
 

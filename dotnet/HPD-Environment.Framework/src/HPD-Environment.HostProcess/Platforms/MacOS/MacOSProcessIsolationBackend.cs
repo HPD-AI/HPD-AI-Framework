@@ -137,7 +137,20 @@ internal sealed class MacOSProcessIsolationBackend : ISandboxBackend
 
         var effectivePlan = plan ?? _plan;
 
+        // The execution unit's temp directory, which TMPDIR points at. Seatbelt cannot put it at /tmp as the Linux
+        // sandbox does, and many programs name /tmp themselves, so the shared temp areas stay open beside it.
+        var privateTemp = HostProcessPrivateTemp.Read(effectivePlan);
+        // In another account's GUI session (ProcessInteractivePolicy.SessionAccount) the process is an AppKit app or
+        // its helper: it needs the window server and the services AppKit looks up, and it writes its own account's
+        // per-user temp and cache directories (under /private/var/folders, each its owner's alone).
+        if (effectivePlan.Interactive.SessionAccount is not null)
+        {
+            builder.AllowGuiSession();
+            builder.AllowWrite("/private/var/folders");
+        }
         builder.AllowWrite(SandboxDefaults.DefaultWritePaths);
+        if (privateTemp is not null)
+            builder.AllowWrite(privateTemp);
         builder.WithFilesystemPlan(
             effectivePlan.Filesystem,
             dangerousPaths.Concat(effectivePlan.Filesystem.DangerousPaths.AdditionalDeniedWrites.Select(path => path.Value)));
@@ -182,7 +195,9 @@ internal sealed class MacOSProcessIsolationBackend : ISandboxBackend
         var profile = builder.Build();
 
         // 6. Build environment variables
-        var environment = BuildEnvironment(plan);
+        var environment = new Dictionary<string, string>(BuildEnvironment(plan));
+        if (privateTemp is not null)
+            environment["TMPDIR"] = HostProcessPrivateTemp.Tmp(privateTemp) + "/";
 
         // 7. Get shell
         var shell = GetShellPath();

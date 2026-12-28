@@ -103,6 +103,10 @@ public static class AgentConfigValidator
             errors.AddRange(config.ToolOutputs.Validate("ToolOutputs"));
         if (config.Voice is { } voice)
             errors.AddRange(voice.Validate("Voice"));
+        if (config.ToolInputs is null)
+            errors.Add("ToolInputs is required.");
+        else
+            errors.AddRange(config.ToolInputs.Validate("ToolInputs"));
         if (config.ToolGraph is { } toolGraph)
         {
             errors.AddRange(toolGraph.Validate("ToolGraph"));

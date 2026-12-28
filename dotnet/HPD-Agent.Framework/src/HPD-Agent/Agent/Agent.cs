@@ -65,7 +65,7 @@ internal sealed partial class Agent : IAsyncDisposable
     private readonly FunctionExecutionCore _functionExecutionCore;
     private readonly FunctionCallProcessor _functionCallProcessor;
     private readonly AgentTurn _agentTurn;
-    private readonly ResultShapedTools _resultShapedTools = new();
+    private readonly ModelFacingTools _modelFacingTools = new();
     private readonly ChatModelTurnExecutor _chatModelTurnExecutor;
     private readonly RealtimeProviderProtocolParticipantV1 _realtimeProviderProtocolParticipant;
     private readonly HPD.Events.IEventCoordinator _eventCoordinator;
@@ -82,7 +82,7 @@ internal sealed partial class Agent : IAsyncDisposable
     private Middleware.AgentRuntimeContext? _runtimeContext;
     private HPD.Events.IEventCoordinator? _runtimeEventCoordinator;
     private StructEventHub? _runtimeStructEvents;
-    private AgentOperationNotificationDispatcher? _runtimeNotificationDispatcher;
+    private AgentNotificationDispatcher? _runtimeNotificationDispatcher;
     private bool _runtimeStarting;
     private bool _runtimeStopping;
     // One active input per thread: different threads run concurrently, one thread runs one input at a time.
@@ -159,12 +159,26 @@ internal sealed partial class Agent : IAsyncDisposable
             return false;
 
         var drained = false;
-        while (activeInput.Continuations.Reader.TryRead(out var accepted))
+        while (activeInput.TryTake(out var accepted))
         {
-            var messages = accepted.Messages.ToArray();
+            var notification = accepted.Notification;
+            IReadOnlyList<ChatMessage> acceptedMessages = accepted.Messages;
+            if (notification is not null)
+            {
+                // A coalescing notification a newer one replaced while it waited is not given to the model.
+                var deliver = ClaimNotificationsForDelivery(notification);
+                if (deliver.Count == 0)
+                    continue;
+                if (deliver.Count != notification.Notifications.Count)
+                {
+                    notification = notification with { Notifications = deliver };
+                    acceptedMessages = AgentNotificationDispatcher.ToNotificationTurnInput(notification).Messages;
+                }
+            }
+            var messages = acceptedMessages.ToArray();
             foreach (var message in messages)
                 MessageTurnIdProperty.StampIfAbsent(message, messageTurnId);
-            if (accepted.OperationNotification is null)
+            if (notification is null)
             {
                 foreach (var message in messages)
                 {
@@ -188,10 +202,11 @@ internal sealed partial class Agent : IAsyncDisposable
                 .ConfigureAwait(false);
             sharedMessages.AddRange(messages);
             turnHistory.AddRange(messages);
-            if (accepted.OperationNotification is not null)
+            if (notification is not null)
             {
-                await PublishAgentOperationNotificationDeliveredAsync(
-                        accepted.OperationNotification,
+                await PublishAgentNotificationDeliveredAsync(
+                        notification,
+                        notification.ThreadExecutionId ?? activeInput.ThreadExecutionId,
                         eventCoordinator,
                         CancellationToken.None)
                     .ConfigureAwait(false);
@@ -240,7 +255,7 @@ internal sealed partial class Agent : IAsyncDisposable
                 return true;
 
             activeInput.State = ActiveRuntimeInputState.Finishing;
-            if (activeInput.Continuations.Reader.TryPeek(out _))
+            if (activeInput.HasContinuations)
             {
                 activeInput.State = ActiveRuntimeInputState.Accepting;
                 return false;
@@ -1548,7 +1563,7 @@ internal sealed partial class Agent : IAsyncDisposable
         if (input.WorkIdentityAuthority == AgentWorkIdentityAuthority.CoordinatorAssigned ||
             !string.IsNullOrWhiteSpace(input.ThreadExecutionId) ||
             input.Messages.Count == 0 ||
-            input.Messages.Any(static message => message is null || message.Role != ChatRole.User))
+            input.Messages.Any(static message => message is null || !message.IsFromUser()))
             return null;
 
         // A follow-up of joined inputs joins as those inputs, so the turn that reads them still knows each one.
@@ -1558,7 +1573,7 @@ internal sealed partial class Agent : IAsyncDisposable
             // The writer completes only under this lock, so every write succeeds or the first one fails.
             var activeInput = ActiveInputFor(input.SessionId, input.ThreadId);
             if (activeInput is null || !CanJoin(activeInput) ||
-                !continuations.All(activeInput.Continuations.Writer.TryWrite))
+                !continuations.All(activeInput.TryAccept))
                 return null;
             return new AgentAdmission.Joined(activeInput.ThreadExecutionId);
         }
@@ -1574,7 +1589,7 @@ internal sealed partial class Agent : IAsyncDisposable
         ArgumentException.ThrowIfNullOrWhiteSpace(threadExecutionId);
         if (input.Messages.Count == 0 || input.Messages.Any(static message => message is null))
             throw new ArgumentException("Joining a running execution requires at least one non-null message.", nameof(input));
-        if (input.Messages.Any(static message => message.Role != ChatRole.User))
+        if (input.Messages.Any(static message => !message.IsFromUser()))
             throw new ArgumentException("Joining a running execution accepts only user-role messages.", nameof(input));
 
         lock (_runtimeLock)
@@ -1584,10 +1599,10 @@ internal sealed partial class Agent : IAsyncDisposable
                 return ControlResult(AgentInputDisposition.NoActiveExecution, threadExecutionId);
             if (!string.Equals(activeInput.ThreadExecutionId, threadExecutionId, StringComparison.Ordinal))
                 return ControlResult(AgentInputDisposition.ActiveExecutionMismatch, activeInput.ThreadExecutionId);
-            if (activeInput.Input is not (UserMessagesInputEvent or AgentOperationNotificationInputEvent))
+            if (activeInput.Input is not (UserMessagesInputEvent or AgentNotificationInputEvent))
                 return ControlResult(AgentInputDisposition.ActiveInputNotSteerable, activeInput.ThreadExecutionId);
             if (activeInput.State != ActiveRuntimeInputState.Accepting ||
-                !activeInput.Continuations.Writer.TryWrite(new AcceptedTurnContinuation(input.Messages, input.ClientInputId, input.Scope)))
+                !activeInput.TryAccept(new AcceptedTurnContinuation(input.Messages, input.ClientInputId, input.Scope)))
                 return ControlResult(AgentInputDisposition.ExecutionFinishing, activeInput.ThreadExecutionId);
             return ControlResult(AgentInputDisposition.Accepted, activeInput.ThreadExecutionId);
         }
@@ -1596,7 +1611,7 @@ internal sealed partial class Agent : IAsyncDisposable
     // Callers hold _runtimeLock.
     private static bool CanJoin(ActiveRuntimeInput activeInput) =>
         activeInput.State == ActiveRuntimeInputState.Accepting &&
-        activeInput.Input is UserMessagesInputEvent or AgentOperationNotificationInputEvent;
+        activeInput.Input is UserMessagesInputEvent or AgentNotificationInputEvent;
 
     /// <summary>
     /// Answers input a turn accepted but never read, after that turn ended without reading it:
@@ -1605,7 +1620,7 @@ internal sealed partial class Agent : IAsyncDisposable
     /// </summary>
     private void SubmitUnreadContinuations(AgentInputEvent endedInput, IReadOnlyList<AcceptedTurnContinuation> unread)
     {
-        var joined = unread.Where(static item => item.OperationNotification is null).ToArray();
+        var joined = unread.Where(static item => item.Notification is null).ToArray();
         if (joined.Length > 0)
         {
             foreach (var message in joined.SelectMany(static item => item.Messages))
@@ -1625,7 +1640,9 @@ internal sealed partial class Agent : IAsyncDisposable
             });
         }
 
-        foreach (var notification in unread.Select(static item => item.OperationNotification).OfType<AgentOperationNotificationInputEvent>())
+        // Only notifications that start a turn when idle start one now; the others wait for the next turn or are dropped.
+        foreach (var notification in SettleUnreadNotifications(
+                     unread.Select(static item => item.Notification).OfType<AgentNotificationInputEvent>()))
         {
             ResubmitRuntimeInput(notification with
             {
@@ -1670,37 +1687,6 @@ internal sealed partial class Agent : IAsyncDisposable
         {
             _agentLogger?.LogError(ex, "Unread input could not be resubmitted to thread {ThreadId}.", input.ThreadId);
         }
-    }
-
-    private PreparedAgentWorkAdmission PrepareOperationNotificationAdmission(
-        AgentOperationNotificationInputEvent input,
-        AgentWorkScheduler scheduler)
-    {
-        var admitted = (AgentOperationNotificationInputEvent)AuthorizeWorkIdentity(
-            CaptureInput(input),
-            _inputDispatcher.GetRegistration(input.GetType()));
-        var continuation = AgentOperationNotificationDispatcher.ToNotificationTurnInput(admitted);
-
-        return scheduler.Prepare(
-            admitted,
-            tryCommitToActiveTurn: () =>
-            {
-                var activeInput = ActiveInputFor(admitted.SessionId, admitted.ThreadId);
-                if (activeInput is null ||
-                    activeInput.State != ActiveRuntimeInputState.Accepting ||
-                    activeInput.Input is not (UserMessagesInputEvent or AgentOperationNotificationInputEvent) ||
-                    !string.Equals(activeInput.Input.SessionId, admitted.SessionId, StringComparison.Ordinal) ||
-                    !string.Equals(activeInput.Input.ThreadId, admitted.ThreadId, StringComparison.Ordinal))
-                {
-                    return false;
-                }
-
-                return activeInput.Continuations.Writer.TryWrite(new AcceptedTurnContinuation(
-                    continuation.Messages,
-                    continuation.ClientInputId,
-                    admitted.Scope,
-                    admitted));
-            });
     }
 
     private static AgentInputResult ControlResult(AgentInputDisposition disposition, string? executionId)
@@ -1866,10 +1852,10 @@ internal sealed partial class Agent : IAsyncDisposable
                 await reservation.FinishAsync(
                     ThreadExecutionOutcome.Succeeded, null, CancellationToken.None).ConfigureAwait(false);
                 finished = true;
-                if (input is AgentOperationNotificationInputEvent notification)
+                if (input is AgentNotificationInputEvent notification)
                 {
-                    await PublishAgentOperationNotificationDeliveredAsync(
-                        notification, eventCoordinator, CancellationToken.None).ConfigureAwait(false);
+                    await PublishAgentNotificationDeliveredAsync(
+                        notification, notification.ThreadExecutionId, eventCoordinator, CancellationToken.None).ConfigureAwait(false);
                 }
                 return result;
             }
@@ -1933,10 +1919,10 @@ internal sealed partial class Agent : IAsyncDisposable
                 lease,
                 new ThreadExecutionTerminalResult(ThreadExecutionOutcome.Succeeded),
                 CancellationToken.None).ConfigureAwait(false);
-            if (input is AgentOperationNotificationInputEvent notification)
+            if (input is AgentNotificationInputEvent notification)
             {
-                await PublishAgentOperationNotificationDeliveredAsync(
-                        notification, eventCoordinator, CancellationToken.None)
+                await PublishAgentNotificationDeliveredAsync(
+                        notification, notification.ThreadExecutionId, eventCoordinator, CancellationToken.None)
                     .ConfigureAwait(false);
             }
             return result;
@@ -2351,6 +2337,8 @@ internal sealed partial class Agent : IAsyncDisposable
         {
             if (!_activeRuntimeInputs.TryAdd(RuntimeThreadOf(input), activeInput))
                 throw new InvalidOperationException("The thread already has an active runtime input.");
+            // Notifications kept for the thread's next turn are read at this turn's first iteration.
+            DeliverPendingNotifications(activeInput);
         }
 
         try
@@ -2389,9 +2377,9 @@ internal sealed partial class Agent : IAsyncDisposable
             lock (_runtimeLock)
             {
                 activeInput.State = ActiveRuntimeInputState.Finished;
-                while (activeInput.Continuations.Reader.TryRead(out var continuation))
+                while (activeInput.TryTake(out var continuation))
                     unread.Add(continuation);
-                activeInput.Continuations.Writer.TryComplete(runError);
+                activeInput.Complete(runError);
                 if (_activeRuntimeInputs.TryGetValue(RuntimeThreadOf(input), out var current) &&
                     ReferenceEquals(current, activeInput))
                     _activeRuntimeInputs.Remove(RuntimeThreadOf(input));
@@ -2427,18 +2415,19 @@ internal sealed partial class Agent : IAsyncDisposable
             completion.TrySetResult(outcome);
     }
 
-    private async ValueTask PublishAgentOperationNotificationDeliveredAsync(
-        AgentOperationNotificationInputEvent input,
+    private async ValueTask PublishAgentNotificationDeliveredAsync(
+        AgentNotificationInputEvent input,
+        string? threadExecutionId,
         HPD.Events.IEventCoordinator runtimeCoordinator,
         CancellationToken cancellationToken)
     {
         foreach (var notification in input.Notifications)
         {
-            await PublishScopedRuntimeEventAsync(new AgentOperationNotificationDeliveredEvent
+            await PublishScopedRuntimeEventAsync(new AgentNotificationDeliveredEvent
             {
                 NotificationId = notification.NotificationId,
                 DeliveredAt = DateTimeOffset.UtcNow,
-                ThreadExecutionId = input.ThreadExecutionId,
+                ThreadExecutionId = threadExecutionId,
                 SessionId = input.SessionId,
                 ThreadId = input.ThreadId
             }, runtimeCoordinator, cancellationToken).ConfigureAwait(false);
@@ -2492,7 +2481,7 @@ internal sealed partial class Agent : IAsyncDisposable
         CancellationToken cancellationToken)
     {
         Task? runtimeTask;
-        AgentOperationNotificationDispatcher? runtimeNotificationDispatcher;
+        AgentNotificationDispatcher? runtimeNotificationDispatcher;
         AgentWorkScheduler? runtimeWorkScheduler;
         var drainPendingInputs = true;
         TimeSpan? drainTimeout = null;
@@ -2653,6 +2642,8 @@ internal sealed partial class Agent : IAsyncDisposable
                 _runtimeEventCoordinator = null;
                 _runtimeStructEvents = null;
                 _runtimeNotificationDispatcher = null;
+                // Notifications kept for a next turn are in-memory state of this run of the runtime.
+                _notificationThreads.Clear();
                 _runtimeStarting = false;
                 _runtimeStopping = false;
             }
@@ -3483,7 +3474,7 @@ internal sealed partial class Agent : IAsyncDisposable
                 "RunConfig.ToolGraph is set, but the agent does not use ToolGraph. Configure ToolGraph on the agent with WithToolGraph, or remove the run setting.");
         }
         if (input.SubAgentRunConfigs is not null &&
-            input is not (UserMessagesInputEvent or AgentOperationNotificationInputEvent or Goals.CreateGoalInputEvent or Goals.GoalContinuationInputEvent))
+            input is not (UserMessagesInputEvent or AgentNotificationInputEvent or Goals.CreateGoalInputEvent or Goals.GoalContinuationInputEvent))
         {
             throw new AgentRunConfigurationException(
                 "subagent_run_config_not_supported_for_input",
@@ -3520,7 +3511,7 @@ internal sealed partial class Agent : IAsyncDisposable
                 SubAgentRunConfigs = subAgentRunConfigs,
                 Messages = messages.Messages.ToArray()
             },
-            AgentOperationNotificationInputEvent notification => notification with
+            AgentNotificationInputEvent notification => notification with
             {
                 RunConfig = runConfig,
                 SubAgentRunConfigs = subAgentRunConfigs,
@@ -3804,6 +3795,9 @@ internal sealed partial class Agent : IAsyncDisposable
                         "clients.chat",
                         "The selected chat client must declare a safe provider/backend/adapter execution identity.");
             }
+            // Whose thinking this turn's replies hold: it goes back only to the provider that made it (067).
+            var thinkingOrigin = ModelHistory.OriginOf(chatClientLease?.Handle.ExecutionIdentity);
+            Providers.PromptCacheKeyChatClient.Set(effectiveOptions, chatClientLease?.Client, thread?.SessionId, thread?.Id);
             runClientSet = CreateClientSet(effectiveRunConfig);
             var effectiveClientSet = runClientSet;
             errorScope.Source = ErrorSource.MessageTurn;
@@ -3845,7 +3839,8 @@ internal sealed partial class Agent : IAsyncDisposable
                 toolHarnessExecutionScope: toolHarnessExecutionScope,
                 agentResources: _agentResources.Resources,
                 sourceInput: sourceInput ?? activeInput?.Input ?? new UserMessagesInputEvent { Messages = turn.NewInputMessages.ToArray() },
-                saidOutput: saidOutput);
+                saidOutput: saidOutput,
+                activeInput: activeInput);
 
             // Context measurement reads the thread's latest anchor (059) from before this run on demand; anchors of the
             // run's own calls are taken from the loop as each call finishes.
@@ -3898,12 +3893,12 @@ internal sealed partial class Agent : IAsyncDisposable
             foreach (var runtimeMessage in beforeTurnContext.RuntimeContextMessages)
             {
                 if (runtimeMessage.GetSource() == AgentMessageSource.BackgroundNotification &&
-                    ((runtimeMessage.Role != ChatRole.Assistant && runtimeMessage.Role != ChatRole.Tool) ||
+                    (runtimeMessage.Role != ChatRole.User ||
                      runtimeMessage.GetVisibility() != AgentMessageVisibility.Hidden ||
-                     runtimeMessage.GetPersistence() != AgentMessagePersistence.ModelContextOnly))
+                     runtimeMessage.GetPersistence() != AgentMessagePersistence.ThreadHistory))
                 {
                     throw new InvalidOperationException(
-                        "Background notification middleware must preserve assistant/tool role, hidden visibility, and model-context-only persistence.");
+                        "Background notification middleware must preserve user role, hidden visibility, and thread-history persistence.");
                 }
             }
 
@@ -4177,14 +4172,14 @@ internal sealed partial class Agent : IAsyncDisposable
                             // Emit events for middleware-provided response (matching normal LLM flow)
                             foreach (var content in beforeIterationContext.OverrideResponse.Contents)
                             {
-                                if (content is TextReasoningContent reasoning && !string.IsNullOrEmpty(reasoning.Text))
+                                if (content is TextReasoningContent reasoning && ModelHistory.HasThinking(reasoning))
                                 {
 	                                    if (!reasoningMessageStarted)
 	                                    {
 	                                        yield return new ReasoningMessageStartEvent(
 	                                            MessageId: assistantMessageId,
 	                                            Role: "assistant")
-                                        { TraceId = traceId };
+                                        { TraceId = traceId, Origin = thinkingOrigin };
                                         reasoningMessageStarted = true;
                                     }
 
@@ -4284,9 +4279,11 @@ internal sealed partial class Agent : IAsyncDisposable
                         if (selectedTransport is Middleware.AgentModelTransport.Realtime && realtimeModel is null)
                             throw ClientSetupException.ForRealtimeTransportWithoutRealtimeClient();
 
-                        var modelMessages = ProjectMessagesForModelHistory(
+                        var modelMessages = ModelHistory.Project(
                             messagesToSend,
-                            Config?.IncludeReasoningInModelHistory == true);
+                            messageTurnId,
+                            Config?.IncludeReasoningInModelHistory != false,
+                            thinkingOrigin);
 
                         var modelRequest = new Middleware.AgentModelTurnRequest
                         {
@@ -4294,8 +4291,8 @@ internal sealed partial class Agent : IAsyncDisposable
                             ChatModel = chatModel,
                             RealtimeModel = realtimeModel,
                             Messages = modelMessages,
-                            // Result shapes (058): the visible tools carry their Returns: line for both transports.
-                            Options = _resultShapedTools.Apply(CollapsedOptions, Config, effectiveRunConfig),
+                            // Both transports send the visible tools as the model is to see them: result shapes (058), input schema modes (065).
+                            Options = _modelFacingTools.Apply(CollapsedOptions, Config, effectiveRunConfig),
                             State = agentContext.State,
                             Iteration = state.Iteration,
                             EventFlows = eventCoordinator!.EventFlows,
@@ -4733,7 +4730,7 @@ internal sealed partial class Agent : IAsyncDisposable
                                 {
                                     foreach (var content in update.Contents)
                                     {
-                                        if (content is TextReasoningContent reasoning && !string.IsNullOrEmpty(reasoning.Text))
+                                        if (content is TextReasoningContent reasoning && ModelHistory.HasThinking(reasoning))
                                         {
                                             assistantContents.Add(reasoning);
                                         }
@@ -4763,7 +4760,7 @@ internal sealed partial class Agent : IAsyncDisposable
 	                                        yield return new ReasoningMessageStartEvent(
 	                                            MessageId: assistantMessageId,
 	                                            Role: "assistant")
-                                        { TraceId = traceId };
+                                        { TraceId = traceId, Origin = thinkingOrigin };
                                         reasoningMessageStarted = true;
                                     }
 	                                    yield return new ReasoningDeltaEvent(
@@ -4911,14 +4908,14 @@ internal sealed partial class Agent : IAsyncDisposable
                                 {
                                     foreach (var content in update.Contents)
                                     {
-                                        if (content is TextReasoningContent reasoning && !string.IsNullOrEmpty(reasoning.Text))
+                                        if (content is TextReasoningContent reasoning && ModelHistory.HasThinking(reasoning))
                                         {
 	                                            if (!reasoningMessageStarted)
 	                                            {
 	                                                yield return new ReasoningMessageStartEvent(
 	                                                    MessageId: assistantMessageId,
 	                                                    Role: "assistant")
-                                                { TraceId = traceId };
+                                                { TraceId = traceId, Origin = thinkingOrigin };
                                                 reasoningMessageStarted = true;
                                             }
 
@@ -5060,6 +5057,7 @@ internal sealed partial class Agent : IAsyncDisposable
                             MessageId = assistantMessageId
                         };
                         MessageTurnIdProperty.StampIfAbsent(assistantMessage, messageTurnId);
+                        ModelHistory.StampOrigin(assistantMessage, thinkingOrigin);
 
                         // Add to shared message list - visible to all contexts immediately
                         sharedMessages.Add(assistantMessage);
@@ -5076,6 +5074,7 @@ internal sealed partial class Agent : IAsyncDisposable
                                 MessageId = assistantMessageId
                             };
                             MessageTurnIdProperty.StampIfAbsent(historyMessage, messageTurnId);
+                            ModelHistory.StampOrigin(historyMessage, thinkingOrigin);
                             turnHistory.Add(historyMessage);
                             await CommitThreadMessagesAsync(
                                 session,
@@ -5354,6 +5353,7 @@ internal sealed partial class Agent : IAsyncDisposable
                             var finalAssistantMessage = finalResponse.Messages[0];
                             finalAssistantMessage.MessageId = assistantMessageId;
                             MessageTurnIdProperty.StampIfAbsent(finalAssistantMessage, messageTurnId);
+                            ModelHistory.StampOrigin(finalAssistantMessage, thinkingOrigin);
                             if (finalAssistantMessage.Contents.Count > 0)
                             {
                                 var existingTurnIndex = turnHistory.FindIndex(
@@ -5431,6 +5431,7 @@ internal sealed partial class Agent : IAsyncDisposable
                     if (currentAssistantMessageId is not null)
                         finalAssistantMessage.MessageId = currentAssistantMessageId;
                     MessageTurnIdProperty.StampIfAbsent(finalAssistantMessage, messageTurnId);
+                    ModelHistory.StampOrigin(finalAssistantMessage, thinkingOrigin);
 
                     if (finalAssistantMessage.Contents.Count > 0)
                     {
@@ -5496,12 +5497,12 @@ internal sealed partial class Agent : IAsyncDisposable
                          string.Equals(message.MessageId, runtimeMessage.MessageId, StringComparison.Ordinal)));
                     if (finalRuntimeMessage is null ||
                         finalRuntimeMessage.GetSource() != AgentMessageSource.BackgroundNotification ||
-                        (finalRuntimeMessage.Role != ChatRole.Assistant && finalRuntimeMessage.Role != ChatRole.Tool) ||
+                        finalRuntimeMessage.Role != ChatRole.User ||
                         finalRuntimeMessage.GetVisibility() != AgentMessageVisibility.Hidden ||
-                        finalRuntimeMessage.GetPersistence() != AgentMessagePersistence.ModelContextOnly)
+                        finalRuntimeMessage.GetPersistence() != AgentMessagePersistence.ThreadHistory)
                     {
                         throw new InvalidOperationException(
-                            "After-message-turn middleware must preserve background notifications as hidden, assistant/tool-role, model-context-only runtime context.");
+                            "After-message-turn middleware must preserve background notifications as hidden, user-role, saved runtime context.");
                     }
                 }
             }
@@ -5646,73 +5647,6 @@ internal sealed partial class Agent : IAsyncDisposable
     private static List<AIContent> CoalesceTextContents(List<AIContent> contents)
     {
         return ThreadMessageEventConverter.CoalesceTextContents(contents);
-    }
-
-    private static List<ChatMessage> ProjectMessagesForModelHistory(
-        IEnumerable<ChatMessage> messages,
-        bool includeReasoningInModelHistory)
-    {
-        var source = messages.ToList();
-        if (includeReasoningInModelHistory)
-        {
-            ValidateFunctionCallHistory(source);
-            return source;
-        }
-
-        var projected = new List<ChatMessage>(source.Count);
-        foreach (var message in source)
-        {
-            if (!message.Contents.Any(c => c is TextReasoningContent))
-            {
-                projected.Add(message);
-                continue;
-            }
-
-            var contents = message.Contents
-                .Where(c => c is not TextReasoningContent)
-                .ToList();
-
-            if (contents.Count == 0)
-                continue;
-
-            var coalesced = CoalesceTextContents(contents);
-            var clone = new ChatMessage(message.Role, coalesced)
-            {
-                AuthorName = message.AuthorName,
-                MessageId = message.MessageId,
-                CreatedAt = message.CreatedAt,
-                AdditionalProperties = message.AdditionalProperties,
-                RawRepresentation = message.RawRepresentation
-            };
-            projected.Add(clone);
-        }
-
-        ValidateFunctionCallHistory(projected);
-        return projected;
-    }
-
-    private static void ValidateFunctionCallHistory(IReadOnlyList<ChatMessage> messages)
-    {
-        var seenCallIds = new HashSet<string>(StringComparer.Ordinal);
-
-        foreach (var message in messages)
-        {
-            foreach (var content in message.Contents)
-            {
-                if (content is FunctionCallContent call)
-                {
-                    seenCallIds.Add(call.CallId);
-                    continue;
-                }
-
-                if (content is FunctionResultContent result &&
-                    !seenCallIds.Contains(result.CallId))
-                {
-                    throw new InvalidOperationException(
-                        $"Model history contains tool result '{result.CallId}' without an earlier matching function call.");
-                }
-            }
-        }
     }
 
     /// <summary>
@@ -10262,64 +10196,6 @@ internal class MessageProcessor
     }
 }
 
-#endregion
-
-#region ResultShapedTools
-/// <summary>
-/// Puts each tool's result shape on the description the model receives (058): when result shapes are on for the agent
-/// and run, every function of a model-turn request is replaced, for that request only, by an internal delegating
-/// function whose description ends with its <c>Returns:</c> line. Wrappers are cached per function, so repeated
-/// requests and reply speculation send the same tools.
-/// </summary>
-internal sealed class ResultShapedTools
-{
-    private readonly ConditionalWeakTable<AIFunctionDeclaration, AIFunctionDeclaration> _shaped = new();
-
-    /// <summary>
-    /// The options to send: <paramref name="options"/> itself when result shapes are off or it has no tools, otherwise
-    /// a copy whose functions carry their lines. Input schema, result schema, binding and invocation stay the
-    /// function's own.
-    /// </summary>
-    public ChatOptions Apply(ChatOptions options, AgentConfig? agent, AgentRunConfig? run)
-    {
-        if (options.Tools is not { Count: > 0 } tools || !ResultShapeSetting.ResultShapesOn(agent, run))
-            return options;
-        var shaped = new AITool[tools.Count];
-        for (var index = 0; index < tools.Count; index++)
-            shaped[index] = tools[index] is AIFunctionDeclaration declaration
-                ? _shaped.GetValue(declaration, static declaration => declaration is AIFunction function
-                    ? new ShapedFunction(function)
-                    : new ShapedDeclaration(declaration))
-                : tools[index];
-        var copy = options.Clone();
-        copy.Tools = shaped;
-        return copy;
-    }
-
-    private static string ShapedDescription(AIFunctionDeclaration declaration)
-    {
-        var line = ResultShapeText.DescriptionLine(declaration.ReturnJsonSchema);
-        return string.IsNullOrEmpty(declaration.Description) ? line : declaration.Description + "\n" + line;
-    }
-
-    private sealed class ShapedFunction(AIFunction inner) : DelegatingAIFunction(inner)
-    {
-        private readonly string _description = ShapedDescription(inner);
-        public override string Description => _description;
-    }
-
-    private sealed class ShapedDeclaration(AIFunctionDeclaration inner) : AIFunctionDeclaration
-    {
-        private readonly string _description = ShapedDescription(inner);
-        public override string Name => inner.Name;
-        public override string Description => _description;
-        public override JsonElement JsonSchema => inner.JsonSchema;
-        public override JsonElement? ReturnJsonSchema => inner.ReturnJsonSchema;
-        public override IReadOnlyDictionary<string, object?> AdditionalProperties => inner.AdditionalProperties;
-        public override object? GetService(Type serviceType, object? serviceKey = null) =>
-            base.GetService(serviceType, serviceKey) ?? inner.GetService(serviceType, serviceKey);
-    }
-}
 #endregion
 
 #region AgentTurn

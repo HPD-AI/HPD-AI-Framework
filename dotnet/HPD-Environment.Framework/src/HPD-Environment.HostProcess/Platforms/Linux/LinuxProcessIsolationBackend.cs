@@ -207,19 +207,39 @@ internal sealed class LinuxProcessIsolationBackend : ISandboxBackend
         await EnsureInitializedAsync(cancellationToken);
 
         var builder = new BubblewrapBuilder();
-
-        // 1. Read-only root filesystem
-        builder.WithReadOnlyRoot();
-
-        // Mount the disposable temp filesystem before writable workspace binds,
-        // otherwise a workspace beneath /tmp would be shadowed.
-        builder.WithTmpfs("/tmp");
-
-        // 2. Prepare writable paths (user-specified + defaults)
         var effectivePlan = plan ?? _plan;
 
+        // 1. Read-only root: the whole host, or only its system directories (and then no host socket outside them
+        // exists for the process; a live socket inside them refuses the view).
+        if (effectivePlan.Filesystem.RootView == FilesystemRootView.SystemOnly)
+        {
+            if (LiveSocketInSystemDirectories() is { } socket)
+                throw new UnauthorizedAccessException(
+                    $"hpd.environment.host-process.system-view-socket: '{socket}' is a live Unix socket inside the system directories a system-only view exposes; refusing to start rather than leave it reachable.");
+            builder.WithSystemRoot();
+        }
+        else
+        {
+            builder.WithReadOnlyRoot();
+        }
+
+        // A private /tmp and /var/tmp, mounted before the writable workspace binds so a workspace beneath /tmp is not
+        // shadowed: the unit's own directory, shared by its processes, or a fresh in-memory one for a process outside
+        // any unit. The host's /tmp is never bound in (lessons ledger O51).
+        if (HostProcessPrivateTemp.Read(effectivePlan) is { } privateTemp)
+        {
+            builder.WithBind(HostProcessPrivateTemp.Tmp(privateTemp), "/tmp");
+            builder.WithBind(HostProcessPrivateTemp.VarTmp(privateTemp), "/var/tmp");
+        }
+        else
+        {
+            builder.WithTmpfs("/tmp");
+            builder.WithTmpfs("/var/tmp");
+        }
+
+        // 2. Prepare writable paths (user-specified + defaults; the temp directories are private mounts above)
         var writePaths = effectivePlan.Filesystem.AllowWritePaths()
-            .Concat(SandboxDefaults.DefaultWritePaths)
+            .Concat(SandboxDefaults.DefaultWritePaths.Where(path => path is not ("/tmp" or "/var/tmp" or "/private/tmp")))
             .DefaultIfEmpty(".")
             .Distinct()
             .ToArray();
@@ -267,6 +287,8 @@ internal sealed class LinuxProcessIsolationBackend : ISandboxBackend
 
         // 8. Pass through safe environment variables
         builder.WithSafeEnvironmentVariables();
+        // /tmp is the private one (above); a host TMPDIR passed through would point outside it.
+        builder.WithEnvironmentVariable("TMPDIR", "/tmp");
         builder.WithEnvironmentVariables(effectivePlan.Environment.InjectedVariables);
 
         // 9. Network isolation and proxy setup
@@ -404,6 +426,49 @@ internal sealed class LinuxProcessIsolationBackend : ISandboxBackend
                 return shell;
         }
         return "/bin/sh";
+    }
+
+    /// <summary>
+    /// A live Unix socket inside the system directories, or null. Only a socket something listens on can be connected
+    /// to, and the kernel lists every bound socket with its path in <c>/proc/&lt;pid&gt;/net/unix</c>, one table per network
+    /// namespace: reading the table of every namespace a process here belongs to covers the host and its containers
+    /// (a pathname socket is reachable across network namespaces). Instant at any disk size, unlike walking /usr.
+    /// Checked at each system-only view, so a socket bound since the last command is still seen.
+    /// </summary>
+    private static string? LiveSocketInSystemDirectories()
+    {
+        var roots = BubblewrapBuilder.SystemDirectories
+            .Where(path => Directory.Exists(path) && new FileInfo(path).LinkTarget is null)
+            .Select(path => path + "/")
+            .ToArray();
+        var tables = new List<string> { "/proc/net/unix" };
+        var namespaces = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var process in Directory.EnumerateDirectories("/proc"))
+        {
+            if (!int.TryParse(Path.GetFileName(process), out _)) continue;
+            try
+            {
+                if (new FileInfo(Path.Combine(process, "ns", "net")).LinkTarget is { } netns && namespaces.Add(netns))
+                    tables.Add(Path.Combine(process, "net", "unix"));
+            }
+            catch (IOException) { }
+            catch (UnauthorizedAccessException) { }
+        }
+        foreach (var table in tables)
+        {
+            string[] lines;
+            try { lines = File.ReadAllLines(table); }
+            catch (IOException) { continue; }
+            catch (UnauthorizedAccessException) { continue; }
+            foreach (var line in lines.Skip(1))
+            {
+                // Num RefCount Protocol Flags Type St Inode [Path]; abstract sockets start with '@', pathname ones with '/'.
+                var fields = line.Split(' ', 8, StringSplitOptions.RemoveEmptyEntries);
+                if (fields.Length == 8 && fields[7].StartsWith('/') && roots.Any(root => fields[7].StartsWith(root, StringComparison.Ordinal)))
+                    return fields[7];
+            }
+        }
+        return null;
     }
 
     private bool AllowAllUnixSockets(SandboxIsolationPlan? plan) =>

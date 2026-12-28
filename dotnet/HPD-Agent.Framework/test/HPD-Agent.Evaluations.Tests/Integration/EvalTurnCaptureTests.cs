@@ -111,6 +111,26 @@ public sealed class EvalTurnCaptureTests
         Assert.Single(Assert.IsType<object?[]>(capturedNested["value"]));
     }
 
+    [Fact]
+    public async Task ATurnWithReasoningAndToolMedia_IsCaptured()
+    {
+        // A reasoning model's turn, with a screenshot in a tool result: neither may fail the evaluation.
+        var contexts = CreateContexts("turn-1", "trace-1");
+        var stored = new StoredContentReferenceContent(ContentAddress.Create(ContentScope.Create("session"), "content-1"), "image/png", "cap-1");
+        contexts.After.FinalResponse.Messages[0].Contents.Insert(0, new TextReasoningContent("look first"));
+        contexts.After.FinalResponse.Messages[0].Contents.Add(new FunctionResultContent("call-1", new List<AIContent> { new TextContent("{}"), stored }));
+        var capture = new EvalTurnCapture();
+        capture.Begin(contexts.Before);
+        TurnEvaluationContext? completed = null;
+        capture.Prepare(contexts.After, value => completed = value);
+        await capture.HandleAsync(Finished("turn-1", "trace-1", TimeSpan.FromSeconds(1)));
+
+        var contents = completed!.FinalResponse.Messages[0].Contents;
+        Assert.Equal("look first", Assert.IsType<TextReasoningContent>(contents[0]).Text);
+        var parts = Assert.IsAssignableFrom<IEnumerable<AIContent>>(contents.OfType<FunctionResultContent>().Single().Result).ToArray();
+        Assert.Equal("content-1", Assert.IsType<StoredContentReferenceContent>(parts[1]).Address.ContentId);
+    }
+
     private static (BeforeMessageTurnContext Before, AfterMessageTurnContext After) CreateContexts(
         string turnId,
         string traceId)

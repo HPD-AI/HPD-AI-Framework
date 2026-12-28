@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- AT-SPI has no process-id member; the pid of an accessible application
+     comes from the bus daemon's credentials for its connection. -->
+<node>
+  <interface name="org.freedesktop.DBus">
+    <method name="GetConnectionUnixProcessID">
+      <arg type="s" name="bus_name" direction="in"/>
+      <arg type="u" name="pid" direction="out"/>
+    </method>
+  </interface>
+</node>

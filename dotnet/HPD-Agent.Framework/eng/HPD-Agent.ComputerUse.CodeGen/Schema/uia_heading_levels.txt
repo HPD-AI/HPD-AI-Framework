@@ -1,0 +1,10 @@
+HeadingLevel1 80051
+HeadingLevel2 80052
+HeadingLevel3 80053
+HeadingLevel4 80054
+HeadingLevel5 80055
+HeadingLevel6 80056
+HeadingLevel7 80057
+HeadingLevel8 80058
+HeadingLevel9 80059
+HeadingLevel_None 80050

@@ -143,6 +143,12 @@ internal static class RunSections
             static defaults => defaults.ToolOutputs, static (defaults, value) => defaults.ToolOutputs = value,
             check: static value => value.Validate("ToolOutputs"));
 
+    /// <summary>The tool-input section: how much of each tool's input schema the model is sent.</summary>
+    internal static RunSection<ToolInputSettings> ToolInputs { get; } =
+        new("toolInputs", static run => run.ToolInputs, static (run, value) => run.ToolInputs = value,
+            static defaults => defaults.ToolInputs, static (defaults, value) => defaults.ToolInputs = value,
+            check: static value => value.Validate("ToolInputs"));
+
     /// <summary>The voice section; its nested groups (<c>/voice/turn/completeSilence</c>) are reset by multi-segment pointers.</summary>
     internal static RunSection<VoiceSettings> Voice { get; } =
         new("voice", static run => run.Voice, static (run, value) => run.Voice = value,
@@ -207,7 +213,7 @@ internal static class RunSections
 
     private static readonly object ExtensionGate = new();
     private static volatile IReadOnlyList<RunSection> s_all =
-        [ToolOutputs, Voice, Compaction, Collapsing, Clients, SystemInstructions, Tools, Context, Streaming, Security, Goals, ToolGraph];
+        [ToolOutputs, ToolInputs, Voice, Compaction, Collapsing, Clients, SystemInstructions, Tools, Context, Streaming, Security, Goals, ToolGraph];
 
     /// <summary>Every registered section, looked up by name: the core sections, then each run-settable section a library outside core registered.</summary>
     internal static IReadOnlyList<RunSection> All => s_all;

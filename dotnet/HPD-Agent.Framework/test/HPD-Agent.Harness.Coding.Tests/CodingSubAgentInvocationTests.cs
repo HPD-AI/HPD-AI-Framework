@@ -192,9 +192,13 @@ public sealed class CodingSubAgentInvocationTests(Xunit.Abstractions.ITestOutput
                 yield break;
             }
 
+            // The synchronous result answers the call itself. A background terminal notification arrives as labelled text, at
+            // the end of the last tool result or in a message of its own (AgentNotifications).
             var results = list.SelectMany(m => m.Contents).OfType<FunctionResultContent>()
-                // A background result reaches the parent as a call and result pair of its own.
-                .Where(r => r.CallId == "invoke-explore" || r.CallId.StartsWith("agent_op_", StringComparison.Ordinal)).ToList();
+                .Where(r => r.CallId == "invoke-explore").ToList();
+            var notified = string.Join("\n", list.SelectMany(m => m.Contents)
+                .Select(c => c is FunctionResultContent r ? r.Result?.ToString() : (c as TextContent)?.Text)
+                .Where(text => text?.Contains("<agent_notification", StringComparison.Ordinal) == true));
             var n = Interlocked.Increment(ref _parentRequests);
             if (n == 1)
             {
@@ -210,7 +214,7 @@ public sealed class CodingSubAgentInvocationTests(Xunit.Abstractions.ITestOutput
                 });
                 yield break;
             }
-            var observed = string.Join("\n", results.Select(r => r.Result?.ToString()));
+            var observed = string.Join("\n", results.Select(r => r.Result?.ToString())) + "\n" + notified;
             if (observed.Contains("child-report", StringComparison.Ordinal) ||
                 observed.Contains("StoppedWithoutResult", StringComparison.Ordinal) ||
                 observed.Contains("Failed", StringComparison.Ordinal))

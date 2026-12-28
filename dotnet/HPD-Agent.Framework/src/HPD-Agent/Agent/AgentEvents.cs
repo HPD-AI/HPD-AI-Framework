@@ -1063,6 +1063,9 @@ public sealed record AssistantAudioDeltaEvent(
 [HPD.Agent.Serialization.EventType("REASONING_MESSAGE_START")]
 public record ReasoningMessageStartEvent(string MessageId, string Role) : AgentReasoningEvent
 {
+    /// <summary>The provider and backend whose model thought this, when known. Thinking goes back only to them.</summary>
+    public string? Origin { get; init; }
+
     /// <summary>The message turn that produced this content, when one did.</summary>
     public string? MessageTurnId { get; init; }
 

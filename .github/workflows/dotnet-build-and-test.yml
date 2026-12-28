@@ -1,5 +1,6 @@
 name: Build and Test
 
+# Runs only when started by hand: automatic push/pull_request runs were turned off to save Actions minutes.
 on:
   workflow_dispatch:
     inputs:
@@ -45,11 +46,6 @@ on:
         required: false
         type: boolean
         default: false
-  pull_request:
-  push:
-    branches:
-      - main
-
 env:
   COVERAGE_FRAMEWORK: net10.0
   COVERAGE_THRESHOLD: 30
@@ -228,7 +224,21 @@ jobs:
       if: matrix.os == 'windows-latest' && inputs.skip_windows_verification
       run: echo "::warning::Windows build and API verification were explicitly skipped for this emergency release."
 
+    - name: Keep a snapshot of a test process that crashes
+      if: ${{ !inputs.skip_tests }}
+      shell: bash
+      run: |
+        DUMPS="${RUNNER_TEMP//\\//}/crash-dumps"
+        mkdir -p "$DUMPS"
+        {
+          echo "CRASH_DUMPS=$DUMPS"
+          echo "DOTNET_DbgEnableMiniDump=1"
+          echo "DOTNET_DbgMiniDumpType=2"
+          echo "DOTNET_DbgMiniDumpName=$DUMPS/crash-%p.dmp"
+        } >> "$GITHUB_ENV"
+
     - name: Run tests (with coverage)
+      id: tests-net10-coverage
       if: ${{ matrix.collect-coverage && !inputs.skip_tests }}
       run: |
         bash dotnet/HPD-Agent.Framework/eng/test-agent-suite.sh \
@@ -238,6 +248,7 @@ jobs:
           --results-directory:"TestResults/net10.0/Coverage/"
 
     - name: Run tests (.NET 10, without coverage)
+      id: tests-net10
       if: ${{ !matrix.collect-coverage && !inputs.skip_tests }}
       shell: bash
       run: |
@@ -245,13 +256,20 @@ jobs:
           net10.0 \
           --logger "trx;LogFileName=test-results-net10.trx"
 
+    # Also after failed .NET 10 tests, but not after a failed build.
     - name: Run tests (.NET 11)
-      if: ${{ !inputs.skip_tests }}
+      if: ${{ !cancelled() && !inputs.skip_tests && (success() || steps.tests-net10-coverage.outcome == 'failure' || steps.tests-net10.outcome == 'failure') }}
       shell: bash
       run: |
         bash dotnet/HPD-Agent.Framework/eng/test-agent-suite.sh \
           net11.0 \
           --logger "trx;LogFileName=test-results-net11.trx"
+
+    # Read here and not uploaded: a snapshot holds the memory of the process, and artifacts can be downloaded by anyone.
+    - name: Report crashes
+      if: ${{ failure() && !inputs.skip_tests }}
+      shell: bash
+      run: bash dotnet/HPD-Agent.Framework/eng/report-crashes.sh "$CRASH_DUMPS"
 
     - name: Upload test results
       if: ${{ always() && !inputs.skip_tests }}
@@ -368,6 +386,9 @@ jobs:
         dotnet/HPD-Environment.Framework/src/HPD-Environment.Search.Ripgrep/pack/prepare-ripgrep-binaries.cs
         -- --output-root
         dotnet/HPD-Environment.Framework/src/HPD-Environment.Search.Ripgrep/obj/RipgrepPack
+
+    - name: Build the computer harness helper
+      run: bash dotnet/HPD-Agent.Framework/eng/build-computer-helper.sh linux-x64
 
     - name: Build graph source generator for packing
       run: >-

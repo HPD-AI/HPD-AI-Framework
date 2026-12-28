@@ -21,6 +21,7 @@ public sealed record SandboxFilesystemIsolationPlan
     public DangerousPathPolicy DangerousPaths { get; init; } = DangerousPathPolicy.Default;
     public SymlinkEvaluationPolicy Symlinks { get; init; } = SymlinkEvaluationPolicy.ResolveExistingPaths;
     public MoveProtectionPolicy MoveProtection { get; init; } = MoveProtectionPolicy.ProtectDeniedPaths;
+    public FilesystemRootView RootView { get; init; } = FilesystemRootView.Host;
 }
 
 public sealed record SandboxPathAccessRule(
@@ -69,6 +70,8 @@ public sealed record SandboxInteractiveIsolationPlan
     public bool AllowStdin { get; init; } = true;
     public bool AllowLocalBinding { get; init; }
     public IReadOnlyList<string> AllowedMachLookups { get; init; } = [];
+    public bool PrivateDesktop { get; init; }
+    public string? SessionAccount { get; init; }
 }
 
 public sealed record SandboxViolationIsolationPlan

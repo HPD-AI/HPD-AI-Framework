@@ -954,7 +954,20 @@ public sealed record ProcessIsolationPolicy { public static ProcessIsolationPoli
 public enum ProcessIsolationMode { ProviderDefault, Disabled, Isolated }
 public sealed record ProcessIsolationDegradationPolicy { public static ProcessIsolationDegradationPolicy FailClosed { get; } = new() { Mode = ProcessIsolationDegradationMode.FailClosed }; public ProcessIsolationDegradationMode Mode { get; init; } = ProcessIsolationDegradationMode.FailClosed; public IReadOnlyList<string> AllowDegradedFeatures { get; init; } = Array.Empty<string>(); }
 public enum ProcessIsolationDegradationMode { FailClosed, AllowProviderDegraded, ObserveOnly }
-public sealed record FilesystemAccessPolicy { public static FilesystemAccessPolicy Default { get; } = new(); public IReadOnlyList<PathAccessRule> Rules { get; init; } = Array.Empty<PathAccessRule>(); public DangerousPathPolicy DangerousPaths { get; init; } = DangerousPathPolicy.Default; public SymlinkEvaluationPolicy Symlinks { get; init; } = SymlinkEvaluationPolicy.ResolveExistingPaths; public MoveProtectionPolicy MoveProtection { get; init; } = MoveProtectionPolicy.ProtectDeniedPaths; }
+public sealed record FilesystemAccessPolicy { public static FilesystemAccessPolicy Default { get; } = new(); public IReadOnlyList<PathAccessRule> Rules { get; init; } = Array.Empty<PathAccessRule>(); public DangerousPathPolicy DangerousPaths { get; init; } = DangerousPathPolicy.Default; public SymlinkEvaluationPolicy Symlinks { get; init; } = SymlinkEvaluationPolicy.ResolveExistingPaths; public MoveProtectionPolicy MoveProtection { get; init; } = MoveProtectionPolicy.ProtectDeniedPaths; public FilesystemRootView RootView { get; init; } = FilesystemRootView.Host; }
+/// <summary>How much of the host's filesystem a sandboxed process sees, before the access rules.</summary>
+public enum FilesystemRootView
+{
+    /// <summary>The whole host filesystem, read-only, with the rules applied on top.</summary>
+    Host,
+    /// <summary>
+    /// Only the host's system directories (programs and libraries: /usr, /etc, /opt, /bin, /sbin, /lib*), read-only,
+    /// plus the paths the rules allow. Nothing else of the host exists for the process: not home, /run, /var, /tmp or
+    /// /mnt, so no host socket outside the system directories can be reached. Providers that cannot build such a view
+    /// refuse it.
+    /// </summary>
+    SystemOnly,
+}
 public sealed record PathAccessRule { public required PathAccessRuleKind Kind { get; init; } public required HostPath Path { get; init; } public PathPatternKind PatternKind { get; init; } = PathPatternKind.LiteralOrSubpath; public string? Reason { get; init; } }
 public enum PathAccessRuleKind { AllowRead, DenyRead, AllowWrite, DenyWrite }
 public enum PathPatternKind { Literal, LiteralOrSubpath, Glob, ProviderValidate }
@@ -972,7 +985,16 @@ public sealed record UnixSocketAccessRule { public required UnixSocketPath Path 
 public sealed record EnvironmentAccessPolicy { public static EnvironmentAccessPolicy Default { get; } = new(); public IReadOnlyList<string> AllowedVariables { get; init; } = Array.Empty<string>(); public IReadOnlyDictionary<string, string> InjectedVariables { get; init; } = Empty.StringDictionary; public bool StripUnlistedVariables { get; init; } = true; }
 public sealed record TlsTrustPolicy { public static TlsTrustPolicy None { get; } = new(); public TlsTrustMode Mode { get; init; } = TlsTrustMode.None; public ResourceRef<AuthorityBinding>? TrustAuthority { get; init; } public bool InjectTrustEnvironmentVariables { get; init; } }
 public enum TlsTrustMode { None, ExistingAuthority, EphemeralProviderAuthority, ExternalMitmProxy }
-public sealed record ProcessInteractivePolicy { public static ProcessInteractivePolicy Default { get; } = new(); public bool AllowPty { get; init; } public bool AllowStdin { get; init; } = true; public bool AllowLocalBinding { get; init; } public IReadOnlyList<string> AllowedMachLookups { get; init; } = Array.Empty<string>(); }
+public sealed record ProcessInteractivePolicy { public static ProcessInteractivePolicy Default { get; } = new(); public bool AllowPty { get; init; } public bool AllowStdin { get; init; } = true; public bool AllowLocalBinding { get; init; } public IReadOnlyList<string> AllowedMachLookups { get; init; } = Array.Empty<string>(); /// <summary>The execution unit's processes share one desktop that is never shown, instead of the user's (Windows: a desktop of their own in the window station). Providers that cannot give one refuse it.</summary>
+public bool PrivateDesktop { get; init; }
+/// <summary>
+/// The processes run in the GUI session of this local account, as that account and on its desktop, not the user's,
+/// with that session's own clipboard (macOS: an account logged in behind the console; Windows Server: the account's
+/// Remote Desktop session, connected over loopback for the unit). The account's session launcher starts them
+/// (HPD.Environment.HostProcess.Sessions.SessionLauncher). Their isolation still applies. Providers that cannot reach
+/// such a session refuse it.
+/// </summary>
+public string? SessionAccount { get; init; } }
 public sealed record ProcessViolationPolicy { public static ProcessViolationPolicy Default { get; } = new(); public ProcessViolationAction Action { get; init; } = ProcessViolationAction.ObserveOnly; public IReadOnlyList<string> IgnorePatterns { get; init; } = Array.Empty<string>(); public int ObservationTailLimit { get; init; } = 100; }
 public enum ProcessViolationAction { ObserveOnly, ObserveAndFailInvocation, ObserveAndBlockFutureInvocations, ProviderDefault }
 public sealed record StopPolicy { public static StopPolicy Default { get; } = new(); public StopKind Kind { get; init; } = StopKind.GracefulThenKill; public TimeSpan GracePeriod { get; init; } = TimeSpan.FromSeconds(10); public string? ProviderSignal { get; init; } }

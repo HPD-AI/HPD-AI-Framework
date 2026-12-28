@@ -79,6 +79,13 @@ public sealed class RunEvalsOptions<TInput> : RunEvalsOptions
     public Func<TInput, string>? InputFormatter { get; init; }
 
     /// <summary>
+    /// Makes the environment a run of a case happens in, before the agent starts: each repeat and each retry gets a fresh
+    /// one, so runs side by side never share state. What it throws is an <see cref="EvalEnvironmentException"/>, not the
+    /// agent's failure. The environment is cleaned up after the evaluators ran.
+    /// </summary>
+    public Func<EvalCase<TInput>, CancellationToken, Task<EvalEnvironment>>? PrepareCase { get; init; }
+
+    /// <summary>
     /// Called after each case completes with the original typed EvalCase.
     /// Provides access to input, ground truth, metadata, and version provenance.
     /// </summary>
@@ -100,7 +107,7 @@ public static class RunEvals
     /// <summary>
     /// Execute a batch evaluation run.
     /// </summary>
-    public static async Task<EvaluationReport> ExecuteAsync<TInput>(
+    public static Task<EvaluationReport> ExecuteAsync<TInput>(
         HPD.Agent.AgentRuntime agent,
         Dataset<TInput> dataset,
         IReadOnlyList<IEvaluator>? evaluators = null,
@@ -109,10 +116,39 @@ public static class RunEvals
         CancellationToken ct = default)
         where TInput : notnull
     {
-        options ??= new();
-        evaluators ??= [];
         ArgumentNullException.ThrowIfNull(agent);
-        var evaluated = await agent.GetAgentAsync(options.AgentId, ct).ConfigureAwait(false);
+        return ExecuteCoreAsync(agent, dataset, evaluators ?? [], options ?? new(), experimentName, ct);
+    }
+
+    /// <summary>
+    /// Execute a batch evaluation run in which every case brings its own agent
+    /// (<see cref="RunEvalsOptions{TInput}.PrepareCase"/> and <see cref="EvalEnvironment.Agent"/>).
+    /// </summary>
+    public static Task<EvaluationReport> ExecuteAsync<TInput>(
+        Dataset<TInput> dataset,
+        RunEvalsOptions<TInput> options,
+        IReadOnlyList<IEvaluator>? evaluators = null,
+        string? experimentName = null,
+        CancellationToken ct = default)
+        where TInput : notnull
+    {
+        ArgumentNullException.ThrowIfNull(options);
+        if (options.PrepareCase is null)
+            throw new ArgumentException($"Without an agent, {nameof(options.PrepareCase)} must make one for each case.", nameof(options));
+        return ExecuteCoreAsync(null, dataset, evaluators ?? [], options, experimentName, ct);
+    }
+
+    private static async Task<EvaluationReport> ExecuteCoreAsync<TInput>(
+        HPD.Agent.AgentRuntime? agent,
+        Dataset<TInput> dataset,
+        IReadOnlyList<IEvaluator> evaluators,
+        RunEvalsOptions<TInput> options,
+        string? experimentName,
+        CancellationToken ct)
+        where TInput : notnull
+    {
+        // An unknown agent id fails here, before any case runs.
+        if (agent is not null) await agent.GetAgentAsync(options.AgentId, ct).ConfigureAwait(false);
 
         if (options.RegisterDatasetVersion &&
             options.DatasetStore is not null &&
@@ -155,7 +191,7 @@ public static class RunEvals
                     try
                     {
                         var reportCase = await RunSingleCaseAsync(
-                            agent, evaluated, localCase, caseInput, localName, caseName, (localRepeat + 1).ToString(System.Globalization.CultureInfo.InvariantCulture), allEvaluators,
+                            agent, localCase, caseInput, localName, caseName, (localRepeat + 1).ToString(System.Globalization.CultureInfo.InvariantCulture), allEvaluators,
                             dataset.DatasetId, dataset.Version,
                             judgeConfig, options, experimentName, ct).ConfigureAwait(false);
 
@@ -217,9 +253,31 @@ public static class RunEvals
         return report;
     }
 
+    /// <summary>The environment a case's current attempt runs in.</summary>
+    private sealed class CaseScope
+    {
+        public EvalEnvironment? Environment { get; set; }
+
+        /// <summary>Cleans up; the error text when that failed, which never replaces the case's own outcome.</summary>
+        public async Task<string?> CloseAsync()
+        {
+            var environment = Environment;
+            Environment = null;
+            if (environment is null) return null;
+            try
+            {
+                await environment.DisposeAsync().ConfigureAwait(false);
+                return null;
+            }
+            catch (Exception ex)
+            {
+                return ex.Message;
+            }
+        }
+    }
+
     private static async Task<ReportCase> RunSingleCaseAsync<TInput>(
-        HPD.Agent.AgentRuntime agent,
-        HPD.Agent.Agent evaluated,
+        HPD.Agent.AgentRuntime? agent,
         EvalCase<TInput> evalCase,
         string caseInput,
         string caseName,
@@ -229,34 +287,91 @@ public static class RunEvals
         string? datasetId,
         string? datasetVersion,
         EvaluationJudgeRunConfig? judgeConfig,
-        RunEvalsOptions options,
+        RunEvalsOptions<TInput> options,
+        string? experimentName,
+        CancellationToken ct)
+        where TInput : notnull
+    {
+        var scope = new CaseScope();
+        ReportCase reportCase;
+        try
+        {
+            reportCase = await RunCaseInScopeAsync(
+                scope, agent, evalCase, caseInput, caseName, scenarioName, iterationName, evaluators,
+                datasetId, datasetVersion, judgeConfig, options, experimentName, ct).ConfigureAwait(false);
+        }
+        catch
+        {
+            await scope.CloseAsync().ConfigureAwait(false);
+            throw;
+        }
+
+        return await scope.CloseAsync().ConfigureAwait(false) is { } problem
+            ? reportCase with { EvaluatorFailures = [.. reportCase.EvaluatorFailures, new EvaluatorFailure("Cleanup", problem)] }
+            : reportCase;
+    }
+
+    private static async Task<EvalEnvironment> PrepareAsync<TInput>(
+        Func<EvalCase<TInput>, CancellationToken, Task<EvalEnvironment>> prepare,
+        EvalCase<TInput> evalCase,
+        CancellationToken ct)
+        where TInput : notnull
+    {
+        try
+        {
+            return await prepare(evalCase, ct).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is not EvalEnvironmentException && !ct.IsCancellationRequested)
+        {
+            throw new EvalEnvironmentException($"The case's environment could not be made ready: {ex.Message}", ex);
+        }
+    }
+
+    private static async Task<ReportCase> RunCaseInScopeAsync<TInput>(
+        CaseScope scope,
+        HPD.Agent.AgentRuntime? agent,
+        EvalCase<TInput> evalCase,
+        string caseInput,
+        string caseName,
+        string scenarioName,
+        string iterationName,
+        IReadOnlyList<IEvaluator> evaluators,
+        string? datasetId,
+        string? datasetVersion,
+        EvaluationJudgeRunConfig? judgeConfig,
+        RunEvalsOptions<TInput> options,
         string? experimentName,
         CancellationToken ct)
         where TInput : notnull
     {
         var taskStart = DateTimeOffset.UtcNow;
 
-        // Build the case-level AgentRunConfig with DisableEvaluators to prevent
-        // live double-firing. Each retry attempt clones this config before the
-        // capture middleware adds per-attempt request state.
-        var caseRunConfig = CloneRunConfig(evaluated, options.BaseRunConfig);
-        caseRunConfig.SuppressEvaluation(EvaluationSuppressionReason.BatchExecution);
-
-        if (evalCase.GroundTruth is not null)
-        {
-            caseRunConfig.Ensure().ExecutionState.GroundTruth = evalCase.GroundTruth;
-        }
-
         TurnEvaluationContext turnCtx;
+        HPD.Agent.Agent evaluated = null!;
         AgentRunConfig? runConfig = null;
         try
         {
             turnCtx = await ExecuteWithRetryAsync(
-                () =>
+                async () =>
                 {
-                    var attemptRunConfig = CloneRunConfig(evaluated, caseRunConfig);
-                    runConfig = attemptRunConfig;
-                    return RunAgentAndCaptureAsync(agent, evaluated.AgentId, caseInput, attemptRunConfig, ct);
+                    // A retry starts from a fresh environment: the attempt before may have changed the last one.
+                    await scope.CloseAsync().ConfigureAwait(false);
+                    if (options.PrepareCase is not null)
+                    {
+                        scope.Environment = await PrepareAsync(options.PrepareCase, evalCase, ct).ConfigureAwait(false);
+                        taskStart = DateTimeOffset.UtcNow;
+                    }
+
+                    var runtime = scope.Environment?.Agent ?? agent
+                        ?? throw new EvalEnvironmentException("The case's environment has no agent, and the batch was started without one.");
+                    evaluated = await runtime.GetAgentAsync(scope.Environment?.AgentId ?? options.AgentId, ct).ConfigureAwait(false);
+
+                    // DisableEvaluators prevents live double-firing.
+                    runConfig = CloneRunConfig(evaluated, options.BaseRunConfig);
+                    runConfig.SuppressEvaluation(EvaluationSuppressionReason.BatchExecution);
+                    if (evalCase.GroundTruth is not null)
+                        runConfig.Ensure().ExecutionState.GroundTruth = evalCase.GroundTruth;
+                    return await RunAgentAndCaptureAsync(runtime, evaluated.AgentId, scope.Environment?.Input ?? caseInput, runConfig, ct).ConfigureAwait(false);
                 },
                 options.TaskRetryPolicy,
                 ct).ConfigureAwait(false);
@@ -267,8 +382,8 @@ public static class RunEvals
             // Task failure — return a case with an error result
             return new ReportCase(
                 caseName,
-                caseRunConfig.Clients.Chat?.Provider?.Key,
-                caseRunConfig.Clients.Chat?.ModelName,
+                runConfig?.Clients.Chat?.Provider?.Key,
+                runConfig?.Clients.Chat?.ModelName,
                 null,
                 new EvaluationResult(),
                 [new EvaluatorFailure("Agent", ex.Message)],
@@ -285,7 +400,7 @@ public static class RunEvals
             caseName,
             caseInput,
             evalCase.GroundTruth,
-            runConfig ?? caseRunConfig,
+            runConfig!,
             taskDuration);
         var agentResponse = turnCtx.FinalResponse;
 
@@ -304,6 +419,7 @@ public static class RunEvals
         var evalStart = DateTimeOffset.UtcNow;
         var caseEvaluators = evaluators
             .Concat(evalCase.Evaluators ?? [])
+            .Concat(scope.Environment?.Evaluators ?? [])
             .ToList();
 
         var evaluatorResults = new EvaluationResult?[caseEvaluators.Count];
@@ -327,7 +443,7 @@ public static class RunEvals
                     evalCase,
                     datasetId,
                     datasetVersion,
-                    runConfig ?? caseRunConfig,
+                    runConfig!,
                     judgeConfig,
                     options,
                     ct).ConfigureAwait(false);

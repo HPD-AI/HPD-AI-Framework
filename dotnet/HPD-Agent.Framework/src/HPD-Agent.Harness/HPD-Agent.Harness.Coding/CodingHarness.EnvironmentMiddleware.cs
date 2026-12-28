@@ -48,12 +48,17 @@ public sealed class EnvironmentContextMiddleware : IToolHarnessMiddleware
         var environmentContext = EnvironmentContext.ForExecution(process, _config.For(context));
         var environmentInstructions = environmentContext.SerializeToXml(workspace);
         var state = context.GetMiddlewareState<EnvironmentContextState>();
+
+        // In every request, always at the end: a system prompt that has it once and then not is read from no cache, and the
+        // model would know where it runs for one call only. The options may still hold it from the turn's previous call.
+        var instructions = context.Options.Instructions;
+        if (state?.LastSerializedContext is { Length: > 0 } last)
+            instructions = instructions?.Replace("\n\n" + last, "", StringComparison.Ordinal);
+        context.Options.Instructions = string.IsNullOrWhiteSpace(instructions) || instructions == state?.LastSerializedContext
+            ? environmentInstructions
+            : $"{instructions}\n\n{environmentInstructions}";
         if (state?.LastSerializedContext == environmentInstructions)
             return Task.CompletedTask;
-
-        context.Options.Instructions = string.IsNullOrWhiteSpace(context.Options.Instructions)
-            ? environmentInstructions
-            : $"{context.Options.Instructions}\n\n{environmentInstructions}";
 
         context.UpdateMiddlewareState<EnvironmentContextState>(s => s with
         {

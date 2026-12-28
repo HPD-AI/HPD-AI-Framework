@@ -100,7 +100,7 @@ internal sealed class HostProcessExecutionUnitProvider(
         return ValueTask.FromResult(stopped);
     }
 
-    public ValueTask DeleteAsync(
+    public async ValueTask DeleteAsync(
         ResourceRef<ExecutionUnit> unit,
         CancellationToken cancellationToken = default)
     {
@@ -109,7 +109,9 @@ internal sealed class HostProcessExecutionUnitProvider(
             ExecutionUnit,
             ExecutionUnitSpec,
             ExecutionUnitStatus>(unit);
-        return ValueTask.CompletedTask;
+        state.ReleasePrivateTemp(unit.Id.Value);
+        state.ReleaseUnitDesktop(unit.Id.Value);
+        await state.ReleaseUnitSessionAsync(unit.Id.Value).ConfigureAwait(false);
     }
 
     public ValueTask<ExecutionUnitStatus> GetStatusAsync(

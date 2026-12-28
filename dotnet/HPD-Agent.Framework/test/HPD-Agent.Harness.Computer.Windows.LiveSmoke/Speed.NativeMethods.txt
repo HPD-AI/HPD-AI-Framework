@@ -1,0 +1,9 @@
+// UI Automation as the speed run calls it beside the backend: walks and bulk reads the backend does not make.
+CUIAutomation8
+IUIAutomation2
+IUIAutomationTreeWalker
+IUIAutomationCacheRequest
+IUIAutomationElementArray
+UIA_PROPERTY_ID
+UIA_CONTROLTYPE_ID
+TreeScope

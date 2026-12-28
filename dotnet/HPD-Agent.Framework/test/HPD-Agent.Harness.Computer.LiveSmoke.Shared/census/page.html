@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><title>HPD census page</title></head>
+<body>
+<!-- Web content for the tree census: landmarks, a form, a long list, a table, buttons and a link. -->
+<header><nav aria-label="Main"><a href="#a">Overview</a> <a href="#b">Reports</a> <a href="#c">Settings</a></nav></header>
+<main>
+  <h1>Quarterly report</h1>
+  <form aria-label="Filter">
+    <label>Name <input type="text" name="name" value="Q3"></label>
+    <label>Region <select name="region"><option>North</option><option selected>South</option><option>East</option></select></label>
+    <label><input type="checkbox" checked> Include drafts</label>
+    <button type="button">Apply</button> <button type="reset">Reset</button>
+  </form>
+  <section aria-label="Items"><ul id="items"></ul></section>
+  <table aria-label="Totals"><thead><tr><th>Month</th><th>Total</th></tr></thead>
+    <tbody><tr><td>July</td><td>120</td></tr><tr><td>August</td><td>140</td></tr><tr><td>September</td><td>160</td></tr></tbody></table>
+  <p>Questions? <a href="#help">Read the help</a>.</p>
+</main>
+<script>
+  const list = document.getElementById("items");
+  for (let i = 1; i <= 40; i++) { const li = document.createElement("li"); li.textContent = "Item " + i; list.appendChild(li); }
+</script>
+</body>
+</html>

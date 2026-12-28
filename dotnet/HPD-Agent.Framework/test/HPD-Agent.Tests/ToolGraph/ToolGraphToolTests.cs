@@ -253,6 +253,7 @@ public sealed class ToolGraphToolTests
         client.EnqueueToolCall(ToolGraphTool.Name, "g1", Plan(
             """{"steps":[{"id":"a","call":"OnlyBg","args":{"text":"x"},"show":true}]}""", mode: "background"));
         client.EnqueueTextResponse("started");
+        client.EnqueueTextResponse("noted"); // The plan can finish while the turn still runs.
         var runtime = await BuildRuntimeAsync(new AgentConfig { Name = "whole" }.WithToolGraph(), client, tools: [Tool("OnlyBg", AgentInvocationModePolicy.BackgroundOnly)]);
         await RunAsync(runtime, "go");
 

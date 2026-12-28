@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!--
+    WinForms fixture for the Windows UI Automation live smoke: one window of known
+    controls with stable accessible names, the same names as the GTK 3 fixture
+    (fixtures/gtk_fixture.py in the Linux live smoke), so both backends are checked
+    against the same table. Builds anywhere (EnableWindowsTargeting); runs on Windows.
+  -->
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net11.0-windows</TargetFramework>
+    <UseWindowsForms>true</UseWindowsForms>
+    <EnableWindowsTargeting>true</EnableWindowsTargeting>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <IsPackable>false</IsPackable>
+    <AssemblyName>hpd-uia-fixture</AssemblyName>
+  </PropertyGroup>
+</Project>
