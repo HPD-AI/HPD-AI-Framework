@@ -1,0 +1,35 @@
+namespace HPD.ML.Runtime;
+
+using System.Diagnostics.Metrics;
+using HPD.ML.Serialization.Zip;
+
+/// <summary>The limits of a <see cref="ModelRuntime"/>.</summary>
+public sealed record ModelRuntimeOptions
+{
+    /// <summary>
+    /// The most bytes that the loaded models may hold together, by <see cref="ModelInfo.Bytes"/>. A load that does not fit
+    /// unloads the models that were used longest ago. Null for no limit.
+    /// </summary>
+    public long? MemoryLimit { get; init; }
+
+    /// <summary>A model that no call has used for this long is unloaded. It loads again on its next call.</summary>
+    public TimeSpan? IdleUnload { get; init; }
+
+    /// <summary>The most rows that one call may give.</summary>
+    public int MaxRowsPerCall { get; init; } = 100_000;
+
+    /// <summary>The most calls that one model computes at once. More of them wait.</summary>
+    public int MaxConcurrentCalls { get; init; } = Environment.ProcessorCount;
+
+    /// <summary>The most calls that may wait for one model. One more fails at once with <see cref="ModelBusyException"/>.</summary>
+    public int MaxWaiting { get; init; } = 100;
+
+    /// <summary>What reads the model files. Set one with your own codecs if your models have steps of your own.</summary>
+    public ZipSerializer? Serializer { get; init; }
+
+    /// <summary>Makes the meter that the metrics go to. Null for one of the runtime's own.</summary>
+    public IMeterFactory? MeterFactory { get; init; }
+
+    /// <summary>The clock that <see cref="IdleUnload"/> goes by.</summary>
+    public TimeProvider Time { get; init; } = TimeProvider.System;
+}

@@ -1,0 +1,401 @@
+namespace HPD.ML.Runtime;
+
+using System.Buffers;
+using System.Diagnostics;
+using System.IO.Compression;
+using System.Security.Cryptography;
+using HPD.ML.Abstractions;
+using HPD.ML.Core;
+using HPD.ML.Serialization.Zip;
+
+/// <summary>
+/// Keeps saved models ready and answers calls about them: it loads them by name, replaces them while they answer, and
+/// keeps them within its limits. All of its members may be used by several threads at once.
+/// </summary>
+/// <remarks>
+/// A model that is unloaded is no longer referred to. What an engine holds outside of .NET for it is freed when .NET
+/// collects the model, which may be later.
+/// </remarks>
+public sealed class ModelRuntime : IAsyncDisposable
+{
+    private readonly ModelRuntimeOptions _options;
+    private readonly ZipSerializer _serializer;
+    private readonly RuntimeMetrics _metrics;
+    private readonly ITimer? _timer;
+
+    private readonly Lock _gate = new();
+    private readonly Dictionary<string, Entry> _models = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, SemaphoreSlim> _loading = new(StringComparer.Ordinal);
+    private readonly List<Entry> _retired = []; // replaced or removed, but still answering
+    private int _calls;
+    private TaskCompletionSource? _drained;
+    private bool _disposed;
+
+    public ModelRuntime(ModelRuntimeOptions? options = null)
+    {
+        _options = options ?? new();
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(_options.MaxRowsPerCall);
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(_options.MaxConcurrentCalls);
+        ArgumentOutOfRangeException.ThrowIfNegative(_options.MaxWaiting);
+        _serializer = _options.Serializer ?? new ZipSerializer();
+        _metrics = new(_options.MeterFactory, () => MemoryUsed, () => Volatile.Read(ref _calls));
+
+        if (_options.IdleUnload is { } idle)
+        {
+            ArgumentOutOfRangeException.ThrowIfLessThanOrEqual(idle, TimeSpan.Zero);
+            var often = TimeSpan.FromTicks(Math.Max(idle.Ticks / 4, TimeSpan.TicksPerMillisecond));
+            _timer = _options.Time.CreateTimer(_ => UnloadIdle(), null, often, often);
+        }
+    }
+
+    internal System.Diagnostics.Metrics.Meter Meter => _metrics.Meter;
+
+    /// <summary>The model of this name.</summary>
+    /// <exception cref="KeyNotFoundException">No model was loaded under the name.</exception>
+    public ServedModel this[string name]
+    {
+        get
+        {
+            lock (_gate)
+                Find(name);
+            return new(this, name);
+        }
+    }
+
+    /// <summary>Every model that the runtime serves, loaded or not.</summary>
+    public IReadOnlyList<ModelInfo> Models
+    {
+        get
+        {
+            lock (_gate)
+                return [.. _models.Values.OrderBy(e => e.Name, StringComparer.Ordinal).Select(e => e.Info)];
+        }
+    }
+
+    /// <summary>The bytes that the loaded models hold together, by <see cref="ModelInfo.Bytes"/>.</summary>
+    public long MemoryUsed
+    {
+        get
+        {
+            lock (_gate)
+                return _models.Values.Where(e => e.Model is not null).Concat(_retired).Sum(e => e.Bytes);
+        }
+    }
+
+    /// <summary>
+    /// Loads a saved model under a name. A name that is in use gets the new model for the calls made from now on, and the
+    /// calls already made finish on the old one. If the load fails, the old one stays.
+    /// </summary>
+    /// <param name="name">The name that calls use.</param>
+    /// <param name="path">The model file, as <c>Save</c> wrote it.</param>
+    /// <param name="pinned">True to never unload it on its own.</param>
+    /// <param name="ct">Stops the load.</param>
+    /// <exception cref="InvalidOperationException">The file is no model, or it does not fit in the memory limit.</exception>
+    public async Task<ModelInfo> LoadAsync(string name, string path, bool pinned = false, CancellationToken ct = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(name);
+        ArgumentException.ThrowIfNullOrWhiteSpace(path);
+        var turn = Turn(name);
+        await turn.WaitAsync(ct).ConfigureAwait(false);
+        try
+        {
+            path = System.IO.Path.GetFullPath(path);
+            var (model, version, bytes) = await ReadAsync(path, ct).ConfigureAwait(false);
+            var entry = new Entry(name, path, version, bytes, pinned, model.Contract!, _options.MaxConcurrentCalls)
+            {
+                Model = model,
+                LastUsed = _options.Time.GetTimestamp()
+            };
+            lock (_gate)
+            {
+                ObjectDisposedException.ThrowIf(_disposed, this);
+                _models.TryGetValue(name, out var old);
+                MakeRoom(entry.Name, bytes, leaving: old is { Calls: 0 } ? old : null);
+                if (old is not null)
+                    Retire(old);
+                _models[name] = entry;
+                _metrics.Loaded(name);
+                return entry.Info;
+            }
+        }
+        finally
+        {
+            turn.Release();
+        }
+    }
+
+    /// <summary>Stops serving a name. Calls already made still finish.</summary>
+    /// <returns>False if there was no such name.</returns>
+    public bool Remove(string name)
+    {
+        lock (_gate)
+        {
+            if (!_models.Remove(name, out var entry))
+                return false;
+            Retire(entry);
+            return true;
+        }
+    }
+
+    internal ModelInfo InfoOf(string name)
+    {
+        lock (_gate)
+            return Find(name).Info;
+    }
+
+    internal async Task<ModelAnswer> InvokeAsync(
+        string name, string operation, IDataHandle rows, Dictionary<string, object>? settings, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(rows);
+        ct.ThrowIfCancellationRequested();
+        settings = settings is null ? null : new(settings);
+
+        Entry entry;
+        lock (_gate)
+        {
+            ObjectDisposedException.ThrowIf(_disposed, this);
+            entry = Find(name);
+            if (entry.Calls >= (long)_options.MaxConcurrentCalls + _options.MaxWaiting)
+            {
+                _metrics.Rejected(name);
+                throw new ModelBusyException(
+                    $"Model '{name}' has {entry.Calls} calls computing or waiting, which is as many as it may.");
+            }
+
+            entry.Calls++; // from here on it is not unloaded
+            _calls++;
+        }
+
+        var tags = new TagList { { "model", name }, { "operation", operation }, { "version", entry.Version } };
+        try
+        {
+            await entry.Slots.WaitAsync(ct).ConfigureAwait(false);
+            try
+            {
+                var model = entry.Model ?? await ReloadAsync(entry, ct).ConfigureAwait(false);
+                return await Task.Run(() => Answer(entry, model, operation, rows, settings, tags, ct), ct).ConfigureAwait(false);
+            }
+            finally
+            {
+                entry.Slots.Release();
+            }
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            _metrics.Failed(tags);
+            throw;
+        }
+        finally
+        {
+            lock (_gate)
+            {
+                entry.Calls--;
+                entry.LastUsed = _options.Time.GetTimestamp();
+                if (entry.Calls == 0)
+                    _retired.Remove(entry);
+                if (--_calls == 0)
+                    _drained?.TrySetResult();
+            }
+        }
+    }
+
+    private ModelAnswer Answer(
+        Entry entry, IModel model, string operation, IDataHandle rows, Dictionary<string, object>? settings,
+        TagList tags, CancellationToken ct)
+    {
+        using var activity = RuntimeMetrics.Activities.StartActivity("hpd.ml.call");
+        foreach (var tag in tags)
+            activity?.SetTag(tag.Key, tag.Value);
+        long started = _options.Time.GetTimestamp();
+
+        // Refused before a row is read, with every problem named.
+        var asked = InvokeExtensions.Checked(model, operation, rows.Schema, settings).Operation;
+
+        if (rows.RowCount > _options.MaxRowsPerCall)
+            throw TooManyRows();
+        var inputs = rows;
+        var names = asked.Inputs.Columns.Select(c => c.Name).Distinct().ToList();
+        long read = 0;
+        if (names.Count > 0)
+        {
+            inputs = Only(rows, names, () =>
+            {
+                ct.ThrowIfCancellationRequested();
+                if (++read > _options.MaxRowsPerCall)
+                    throw TooManyRows();
+            });
+            if (inputs.RowCount > _options.MaxRowsPerCall)
+                throw TooManyRows();
+        }
+
+        ct.ThrowIfCancellationRequested();
+        var given = model.Invoke(operation, inputs, settings);
+        var answered = Only(
+            given, [.. asked.Outputs.Columns.Select(c => c.Name).Distinct()], ct.ThrowIfCancellationRequested);
+        ct.ThrowIfCancellationRequested();
+
+        _metrics.Answered(tags, inputs.RowCount ?? 0, _options.Time.GetElapsedTime(started));
+        return new(answered, entry.Version);
+
+        ArgumentException TooManyRows() => new(
+            $"One call may give at most {_options.MaxRowsPerCall} rows ({nameof(ModelRuntimeOptions.MaxRowsPerCall)}).");
+    }
+
+    /// <summary>These columns and no others, read into memory.</summary>
+    private static InMemoryDataHandle Only(IDataHandle source, List<string> names, Action beforeEachRow)
+    {
+        var read = Materializer.Read(source, names, beforeEachRow);
+        return Materializer.Create(
+            new Schema([.. names.Select(name => source.Schema.FindByName(name)!)]),
+            names.ToDictionary(name => name, read.Column),
+            read.RowCount!.Value);
+    }
+
+    /// <summary>Loads a model again that was unloaded. Its caller is counted, so it stays loaded once it is.</summary>
+    private async Task<IModel> ReloadAsync(Entry entry, CancellationToken ct)
+    {
+        var turn = Turn(entry.Name);
+        await turn.WaitAsync(ct).ConfigureAwait(false);
+        try
+        {
+            if (entry.Model is { } already)
+                return already;
+            var (model, version, _) = await ReadAsync(entry.Path, ct).ConfigureAwait(false);
+            if (version != entry.Version)
+                throw new InvalidOperationException(
+                    $"Model '{entry.Name}' was unloaded, and '{entry.Path}' has changed since. Load it again to serve the new file.");
+            lock (_gate)
+            {
+                // A retired entry is counted already, and is dropped when its last call ends.
+                if (!_retired.Contains(entry))
+                    MakeRoom(entry.Name, entry.Bytes, leaving: null);
+                entry.Model = model;
+                _metrics.Loaded(entry.Name);
+                return model;
+            }
+        }
+        finally
+        {
+            turn.Release();
+        }
+    }
+
+    private async Task<(IModel Model, string Version, long Bytes)> ReadAsync(string path, CancellationToken ct)
+    {
+        byte[] file = await File.ReadAllBytesAsync(path, ct).ConfigureAwait(false);
+        var model = await Task.Run(
+            () => _serializer.Load(new LoadRequest(new ZipFormat(), new ReadOnlySequence<byte>(file))), ct).ConfigureAwait(false);
+        using var archive = new ZipArchive(new MemoryStream(file), ZipArchiveMode.Read);
+        return (model, Convert.ToHexStringLower(SHA256.HashData(file)), archive.Entries.Sum(e => e.Length));
+    }
+
+    /// <summary>
+    /// Unloads what was used longest ago until <paramref name="bytes"/> fit, or nothing if they cannot. The gate is held.
+    /// </summary>
+    private void MakeRoom(string name, long bytes, Entry? leaving)
+    {
+        if (_options.MemoryLimit is not { } limit)
+            return;
+
+        long used = MemoryUsed - (leaving?.Model is null ? 0 : leaving.Bytes);
+        var idle = _models.Values
+            .Where(e => e != leaving && e is { Model: not null, Calls: 0, Pinned: false })
+            .OrderBy(e => e.LastUsed)
+            .ToList();
+        if (used + bytes - idle.Sum(e => e.Bytes) > limit)
+            throw new InvalidOperationException(
+                $"Model '{name}' holds {bytes:N0} bytes and does not fit: the limit is {limit:N0}, and " +
+                $"{used - idle.Sum(e => e.Bytes):N0} are held by models that are pinned or in use.");
+
+        foreach (var entry in idle)
+        {
+            if (used + bytes <= limit)
+                break;
+            Unload(entry);
+            used -= entry.Bytes;
+        }
+    }
+
+    private void Unload(Entry entry)
+    {
+        entry.Model = null;
+        _metrics.Unloaded(entry.Name);
+    }
+
+    private void UnloadIdle()
+    {
+        lock (_gate)
+        {
+            foreach (var entry in _models.Values)
+                if (entry is { Model: not null, Calls: 0, Pinned: false }
+                    && _options.Time.GetElapsedTime(entry.LastUsed) >= _options.IdleUnload)
+                    Unload(entry);
+        }
+    }
+
+    private void Retire(Entry entry)
+    {
+        if (entry.Calls > 0)
+            _retired.Add(entry);
+    }
+
+    private Entry Find(string name)
+        => _models.TryGetValue(name, out var entry) ? entry : throw new KeyNotFoundException(
+            $"No model is loaded as '{name}'." +
+            (_models.Count == 0 ? "" : $" There are: {string.Join(", ", _models.Keys.Order(StringComparer.Ordinal))}."));
+
+    private SemaphoreSlim Turn(string name)
+    {
+        lock (_gate)
+        {
+            ObjectDisposedException.ThrowIf(_disposed, this);
+            if (!_loading.TryGetValue(name, out var turn))
+                _loading[name] = turn = new(1, 1);
+            return turn;
+        }
+    }
+
+    /// <summary>Refuses new calls, waits for those already made, and drops the models.</summary>
+    public async ValueTask DisposeAsync()
+    {
+        Task drained;
+        lock (_gate)
+        {
+            if (!_disposed)
+            {
+                _disposed = true;
+                _drained = new(TaskCreationOptions.RunContinuationsAsynchronously);
+                if (_calls == 0)
+                    _drained.SetResult();
+            }
+
+            drained = _drained!.Task;
+        }
+
+        await drained.ConfigureAwait(false);
+        if (_timer is not null)
+            await _timer.DisposeAsync().ConfigureAwait(false);
+        lock (_gate)
+        {
+            _models.Clear();
+            _retired.Clear();
+        }
+
+        _metrics.Dispose();
+    }
+
+    private sealed class Entry(
+        string name, string path, string version, long bytes, bool pinned, ModelContract contract, int slots)
+    {
+        public string Name { get; } = name;
+        public string Path { get; } = path;
+        public string Version { get; } = version;
+        public long Bytes { get; } = bytes;
+        public bool Pinned { get; } = pinned;
+        public SemaphoreSlim Slots { get; } = new(slots, slots);
+        public volatile IModel? Model;
+        public int Calls;
+        public long LastUsed;
+        public ModelInfo Info => new(Name, Version, Path, Bytes, Model is not null, Pinned, contract);
+    }
+}

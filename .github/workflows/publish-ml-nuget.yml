@@ -126,6 +126,7 @@ jobs:
             "dotnet/HPD-ML.Framework/src/HPD.ML.Images/HPD.ML.Images.csproj"
             "dotnet/HPD-ML.Framework/src/HPD.ML.LightGBM/HPD.ML.LightGBM.csproj"
             "dotnet/HPD-ML.Framework/src/HPD.ML.Regression/HPD.ML.Regression.csproj"
+            "dotnet/HPD-ML.Framework/src/HPD.ML.Runtime/HPD.ML.Runtime.csproj"
             "dotnet/HPD-ML.Framework/src/HPD.ML.Serialization.Zip/HPD.ML.Serialization.Zip.csproj"
             "dotnet/HPD-ML.Framework/src/HPD.ML.Text/HPD.ML.Text.csproj"
             "dotnet/HPD-ML.Framework/src/HPD.ML.TimeSeries/HPD.ML.TimeSeries.csproj"

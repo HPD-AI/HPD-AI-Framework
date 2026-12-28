@@ -1,0 +1,36 @@
+namespace HPD.ML.Runtime;
+
+using HPD.ML.Abstractions;
+
+/// <summary>
+/// A model of a runtime, by its name. It is whatever is loaded under that name when a call is made, so it may be kept
+/// while the model is replaced.
+/// </summary>
+public sealed class ServedModel
+{
+    private readonly ModelRuntime _runtime;
+
+    internal ServedModel(ModelRuntime runtime, string name) => (_runtime, Name) = (runtime, name);
+
+    public string Name { get; }
+    public ModelInfo Info => _runtime.InfoOf(Name);
+
+    /// <summary>The model's answer to each row.</summary>
+    /// <inheritdoc cref="InvokeAsync"/>
+    public Task<ModelAnswer> PredictAsync(IDataHandle rows, CancellationToken ct = default)
+        => _runtime.InvokeAsync(Name, ModelContract.Predict, rows, null, ct);
+
+    /// <summary>
+    /// Asks the model one of the questions that its contract names. A stateful model starts from the same state on every
+    /// call, so that one call does not change what the next one answers.
+    /// </summary>
+    /// <param name="operation">The name of the operation.</param>
+    /// <param name="rows">Rows with the columns that the operation takes. Other columns are not read.</param>
+    /// <param name="settings">The settings that differ from their defaults.</param>
+    /// <param name="ct">Stops waiting for the model, and stops the work between rows.</param>
+    /// <exception cref="ArgumentException">The model has no such operation, or the rows or settings do not fit it.</exception>
+    /// <exception cref="ModelBusyException">Too many calls are waiting for the model.</exception>
+    public Task<ModelAnswer> InvokeAsync(
+        string operation, IDataHandle rows, Dictionary<string, object>? settings = null, CancellationToken ct = default)
+        => _runtime.InvokeAsync(Name, operation, rows, settings, ct);
+}

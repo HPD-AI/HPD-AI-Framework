@@ -17,23 +17,7 @@ public static class InvokeExtensions
         public IDataHandle Invoke(string operation, IDataHandle rows, Dictionary<string, object>? settings = null)
         {
             ArgumentNullException.ThrowIfNull(rows);
-            var contract = model.Contract ?? throw new InvalidOperationException(
-                "The model does not say what it takes, because one of its steps does not say which columns it reads.");
-            var asked = contract.Find(operation) ?? throw new ArgumentException(
-                $"The model has no operation '{operation}'. It has: {string.Join(", ", contract.Operations.Select(o => o.Name))}.",
-                nameof(operation));
-
-            var problems = new List<string>();
-            foreach (var input in asked.Inputs.Columns)
-            {
-                if (rows.Schema.FindByName(input.Name) is not { } column)
-                    problems.Add($"column '{input.Name}' is missing");
-                else if (!Fits(column.Type, input.Type, asked.Details.FirstOrDefault(d => d.Column == input.Name)?.Kind))
-                    problems.Add($"column '{input.Name}' holds {Said(column.Type)}, but {Said(input.Type)} is needed");
-            }
-            var values = Settings(asked, settings, problems);
-            if (problems.Count > 0)
-                throw new ArgumentException($"'{operation}' cannot be asked: {string.Join("; ", problems)}.");
+            var (_, values) = Checked(model, operation, rows.Schema, settings);
 
             if (operation == ModelContract.Predict)
                 return model.Transform.Apply(rows);
@@ -52,6 +36,31 @@ public static class InvokeExtensions
 
             throw new InvalidOperationException($"No step of the model answers '{operation}'.");
         }
+    }
+
+    /// <summary>The operation asked for and all of its settings, once the columns and settings are known to fit it.</summary>
+    internal static (ModelOperation Operation, Dictionary<string, object> Settings) Checked(
+        IModel model, string operation, ISchema rows, Dictionary<string, object>? settings)
+    {
+        var contract = model.Contract ?? throw new InvalidOperationException(
+            "The model does not say what it takes, because one of its steps does not say which columns it reads.");
+        var asked = contract.Find(operation) ?? throw new ArgumentException(
+            $"The model has no operation '{operation}'. It has: {string.Join(", ", contract.Operations.Select(o => o.Name))}.",
+            nameof(operation));
+
+        var problems = new List<string>();
+        foreach (var input in asked.Inputs.Columns)
+        {
+            if (rows.FindByName(input.Name) is not { } column)
+                problems.Add($"column '{input.Name}' is missing");
+            else if (!Fits(column.Type, input.Type, asked.Details.FirstOrDefault(d => d.Column == input.Name)?.Kind))
+                problems.Add($"column '{input.Name}' holds {Said(column.Type)}, but {Said(input.Type)} is needed");
+        }
+
+        var values = Settings(asked, settings, problems);
+        if (problems.Count > 0)
+            throw new ArgumentException($"'{operation}' cannot be asked: {string.Join("; ", problems)}.");
+        return (asked, values);
     }
 
     /// <summary>Whether a value of one type can be given where the model was trained on another.</summary>

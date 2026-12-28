@@ -43,6 +43,7 @@ public class CodecCoverageTests
         typeof(BinaryClassificationMetricsTransform).Assembly,
         typeof(Tuning.Tuning).Assembly,
         typeof(ZipSerializer).Assembly,
+        typeof(HPD.ML.Runtime.ModelRuntime).Assembly,
         Assembly.Load("HPD.ML.DataSources"),
     ];
 
