@@ -71,7 +71,7 @@ public sealed class SqliteStudioControlInspectionTests
             (await inspection.ReadStudioControlFactsAsync((request with { Identity = "receipt-2", Take = 1,
                 Limits = request.Limits with { MaximumEvidenceBytes = exactBytes - 1 } }))).IsSuccess().Should().BeFalse();
         }
-        finally { if (File.Exists(database)) File.Delete(database); }
+        finally { if (File.Exists(database)) TestFiles.Delete(database); }
     }
 
     [Fact]

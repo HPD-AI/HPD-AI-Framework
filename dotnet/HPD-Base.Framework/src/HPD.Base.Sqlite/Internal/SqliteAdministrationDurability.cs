@@ -7,6 +7,7 @@ namespace HPD.Base.Sqlite;
 internal static partial class SqliteAdministrationDurability
 {
     private const uint GenericRead = 0x80000000;
+    private const uint GenericWrite = 0x40000000;
     private const uint ShareAll = 0x00000001 | 0x00000002 | 0x00000004;
     private const uint OpenExisting = 3;
     private const uint BackupSemantics = 0x02000000;
@@ -17,7 +18,7 @@ internal static partial class SqliteAdministrationDurability
         {
             using SafeFileHandle handle = CreateFileW(
                 directory,
-                GenericRead,
+                GenericRead | GenericWrite, // FlushFileBuffers refuses a handle without write access
                 ShareAll,
                 0,
                 OpenExisting,

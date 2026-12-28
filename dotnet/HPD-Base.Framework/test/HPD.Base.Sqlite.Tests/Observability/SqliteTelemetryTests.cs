@@ -118,7 +118,7 @@ public sealed class SqliteTelemetryTests
             {
                 if (File.Exists(candidate))
                 {
-                    File.Delete(candidate);
+                    TestFiles.Delete(candidate);
                 }
             }
         }
@@ -160,7 +160,7 @@ public sealed class SqliteTelemetryTests
         finally
         {
             foreach (string candidate in new[] { path, path + "-wal", path + "-shm" })
-                if (File.Exists(candidate)) File.Delete(candidate);
+                if (File.Exists(candidate)) TestFiles.Delete(candidate);
         }
     }
 

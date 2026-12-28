@@ -140,7 +140,7 @@ public sealed class SqliteConformanceFixture : IConfigurableRuntimeStoreConforma
     {
         if (File.Exists(path))
         {
-            File.Delete(path);
+            TestFiles.Delete(path);
         }
     }
 }
