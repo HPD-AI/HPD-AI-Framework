@@ -6,6 +6,8 @@ SOLUTION="$ROOT/HPD-Agent.slnx"
 TARGET_FRAMEWORK="${1:-net10.0}"
 shift || true
 CONFIGURATION="${CONFIGURATION:-Release}"
+# A test that runs longer than this ends its project as failed.
+HANG_TIMEOUT="${HANG_TIMEOUT:-20m}"
 
 case "$TARGET_FRAMEWORK" in
   net10.0|net11.0) ;;
@@ -29,7 +31,12 @@ if [[ "${#TEST_PROJECTS[@]}" -eq 0 ]]; then
   exit 1
 fi
 
+OUTPUT="$(mktemp)"
+trap 'rm -f "$OUTPUT"' EXIT
+
+# Every project runs, also after one failed; the failures are listed at the end.
 ran=0
+failures=()
 for relative_project in "${TEST_PROJECTS[@]}"; do
   normalized_project="${relative_project//\\//}"
   if [[ "$normalized_project" == *"/HPD-Environment.Virtualization.Apple.Tests/"* && "$(uname -s)" != "Darwin" ]]; then
@@ -55,18 +62,37 @@ for relative_project in "${TEST_PROJECTS[@]}"; do
   fi
 
   echo "Testing $relative_project ($TARGET_FRAMEWORK)"
+  status=0
   dotnet test "$project" \
     --configuration "$CONFIGURATION" \
     --framework "$TARGET_FRAMEWORK" \
     --no-build \
     --nologo \
     --verbosity minimal \
-    "$@"
+    --blame-hang-timeout "$HANG_TIMEOUT" \
+    --blame-hang-dump-type none \
+    "$@" \
+    -- RunConfiguration.TreatNoTestsAsError=true 2>&1 | tee "$OUTPUT" || status=$?
   ran=$((ran + 1))
+
+  # A crash can leave no result, so a project passes only if it also says so.
+  if [[ "$status" -ne 0 ]] || ! grep -qE '^(Passed|Skipped)! +- ' "$OUTPUT"; then
+    failed_tests="$(tr -d '\r' <"$OUTPUT" | sed -nE 's/^  Failed (.+)$/    \1/p')"
+    failures+=("  $relative_project"$'\n'"${failed_tests:-    No failed test was reported (exit code $status): it crashed, hung or ran no tests.}")
+  fi
 done
 
 if [[ "$ran" -eq 0 ]]; then
   echo "No tests support $TARGET_FRAMEWORK" >&2
+  exit 1
+fi
+
+if [[ "${#failures[@]}" -gt 0 ]]; then
+  {
+    echo
+    echo "${#failures[@]} of $ran test projects failed for $TARGET_FRAMEWORK:"
+    printf '%s\n' "${failures[@]}"
+  } >&2
   exit 1
 fi
 
