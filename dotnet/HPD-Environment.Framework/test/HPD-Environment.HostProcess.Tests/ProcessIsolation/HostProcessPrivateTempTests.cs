@@ -7,10 +7,10 @@ using HPD.Environment.HostProcess;
 using HPD.Environment.Runtime;
 
 /// <summary>
-/// A sandboxed process's temp directory: one private directory per execution unit, shared by the unit's processes,
-/// invisible to other units, and deleted with the unit; the host's /tmp is never visible (lessons ledger O51).
-/// Linux binds it at /tmp and /var/tmp; macOS (Seatbelt cannot remap paths) denies the shared temp areas and points
-/// TMPDIR at it. The scripts use $TMPDIR, which is /tmp under the Linux sandbox.
+/// A sandboxed process's temp directory: one directory per execution unit, shared by the unit's processes, not another
+/// unit's, and deleted with the unit. Linux binds it at /tmp and /var/tmp, and the host's own are never visible; macOS
+/// (Seatbelt cannot remap paths) points TMPDIR at it and leaves /tmp the host's. The scripts use $TMPDIR, which is /tmp
+/// under the Linux sandbox.
 /// </summary>
 public sealed class HostProcessPrivateTempTests : IAsyncLifetime
 {
@@ -76,9 +76,10 @@ public sealed class HostProcessPrivateTempTests : IAsyncLifetime
     }
 
     [SkippableFact]
-    public async Task The_hosts_tmp_is_not_visible()
+    public async Task The_hosts_tmp_is_not_visible_on_Linux()
     {
         await RequireLinuxSandboxAsync();
+        Skip.IfNot(OperatingSystem.IsLinux(), "macOS keeps the host's /tmp: Programs_that_name_tmp_themselves_work.");
         var (unit, _) = await UnitAsync();
         var hostFile = Path.Combine("/tmp", "hpd-host-only-" + Guid.NewGuid().ToString("N"));
         await File.WriteAllTextAsync(hostFile, "host");
@@ -93,6 +94,17 @@ public sealed class HostProcessPrivateTempTests : IAsyncLifetime
         {
             File.Delete(hostFile);
         }
+    }
+
+    [SkippableFact]
+    public async Task Programs_that_name_tmp_themselves_work()
+    {
+        await RequireLinuxSandboxAsync();
+        var (unit, _) = await UnitAsync();
+        var name = "/tmp/hpd-named-" + Guid.NewGuid().ToString("N");
+        (await ShAsync(unit, $"mkdir {name} && echo kept > {name}/note && cat {name}/note && rm -r {name}")).Output.Should().Be("kept");
+        if (OperatingSystem.IsMacOS())
+            (await ShAsync(unit, "echo \"$TMPDIR\"")).Output.Should().Contain("/hpd-unit-", "a program that asks for the temp directory gets the unit's");
     }
 
     [SkippableFact]
