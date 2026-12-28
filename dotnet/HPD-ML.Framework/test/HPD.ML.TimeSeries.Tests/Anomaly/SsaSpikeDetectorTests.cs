@@ -8,7 +8,7 @@ public class SsaSpikeDetectorTests
     {
         var data = TestHelper.SineData(n, period: 12);
         var series = SsaTrainer.MaterializeSeries(data, "Value", default);
-        return SsaTrainer.Train(series, windowSize, 0, 0, RankSelectionMethod.Exact, default);
+        return SsaTrainer.Train(series, windowSize, 0, 0, 1, default);
     }
 
     [Fact]

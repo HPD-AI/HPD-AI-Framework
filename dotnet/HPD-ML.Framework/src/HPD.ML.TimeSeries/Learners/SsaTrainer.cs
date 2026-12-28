@@ -26,57 +26,21 @@ internal static class SsaTrainer
         int windowSize,
         int seriesLength,
         int rank,
-        RankSelectionMethod rankSelection,
+        int horizon,
         CancellationToken ct)
     {
         int n = seriesLength > 0 ? Math.Min(seriesLength, series.Length) : series.Length;
         int L = windowSize;
 
+        if (rank < 0 || rank >= L)
+            throw new ArgumentOutOfRangeException(nameof(rank), $"The rank is from 1 to the window less 1 ({L - 1}), or 0.");
         if (n < L + 1)
             throw new ArgumentException($"Series length ({n}) must be at least windowSize + 1 ({L + 1}).");
 
-        // Build trajectory (Hankel) matrix: L × K where K = N - L + 1
-        int K = n - L + 1;
-        var trajectory = new double[L * K]; // column-major
-        for (int j = 0; j < K; j++)
-            for (int i = 0; i < L; i++)
-                trajectory[j * L + i] = series[i + j];
-
-        // SVD via covariance method: eigenvectors of (1/K) * X * X^T
-        var cov = new double[L * L];
-        for (int i = 0; i < L; i++)
-            for (int j = 0; j <= i; j++)
-            {
-                ct.ThrowIfCancellationRequested();
-                double sum = 0;
-                for (int k = 0; k < K; k++)
-                    sum += trajectory[k * L + i] * trajectory[k * L + j];
-                cov[i * L + j] = sum / K;
-                cov[j * L + i] = cov[i * L + j];
-            }
-
-        var (eigenvalues, eigenvectors) = EigenDecompose(cov, L, ct);
-
-        // Select rank
-        int selectedRank = rank > 0 ? rank : SelectRank(eigenvalues, rankSelection);
-
-        // Compute AR coefficients from top-rank eigenvectors
-        double denominator = 1.0;
-        for (int k = 0; k < selectedRank; k++)
-        {
-            double lastComponent = eigenvectors[k * L + (L - 1)];
-            denominator -= lastComponent * lastComponent;
-        }
-        denominator = Math.Max(denominator, 1e-10);
-
-        var alpha = new double[L - 1];
-        for (int j = 0; j < L - 1; j++)
-        {
-            double sum = 0;
-            for (int k = 0; k < selectedRank; k++)
-                sum += eigenvectors[k * L + (L - 1)] * eigenvectors[k * L + j];
-            alpha[j] = sum / denominator;
-        }
+        var (eigenvalues, eigenvectors) = Decompose(series, n, L, ct);
+        int selectedRank = rank > 0 ? rank : ChooseRank(series, n, L, horizon, eigenvectors, ct);
+        var alpha = Recurrence(eigenvectors, L, selectedRank)
+            ?? throw new InvalidOperationException($"No recurrence follows from {selectedRank} patterns of this series. Ask for fewer.");
 
         // How far off the recurrence is, one step ahead, on the series itself.
         double squares = 0;
@@ -110,22 +74,113 @@ internal static class SsaTrainer
         return new SsaModelParameters(L, n, selectedRank, alpha, eigenvectorSubset, singularVals, stateVec, squares / (n - L + 1));
     }
 
-    private static int SelectRank(double[] eigenvalues, RankSelectionMethod method)
-    {
-        if (method == RankSelectionMethod.Fixed)
-            return Math.Min(10, eigenvalues.Length);
+    private const int MostHeldBack = 1_000, MostStarts = 200, LongestTried = 100;
 
-        // Exact: keep components explaining >1/(2L) of total variance
-        double total = eigenvalues.Sum();
-        if (total < 1e-10) return 1;
-        double threshold = total / (2 * eigenvalues.Length);
-        int rank = 0;
-        for (int i = 0; i < eigenvalues.Length; i++)
+    /// <summary>The patterns of the first <paramref name="n"/> values: of their windows of <paramref name="L"/>.</summary>
+    private static (double[] eigenvalues, double[] eigenvectors) Decompose(double[] series, int n, int L, CancellationToken ct)
+    {
+        // SVD of the trajectory (Hankel) matrix by way of its covariance: eigenvectors of (1/K) X Xᵀ.
+        int K = n - L + 1;
+        var cov = new double[L * L];
+        for (int i = 0; i < L; i++)
+            for (int j = 0; j <= i; j++)
+            {
+                ct.ThrowIfCancellationRequested();
+                double sum = 0;
+                for (int k = 0; k < K; k++)
+                    sum += series[k + i] * series[k + j];
+                cov[i * L + j] = sum / K;
+                cov[j * L + i] = cov[i * L + j];
+            }
+
+        return EigenDecompose(cov, L, ct);
+    }
+
+    /// <summary>
+    /// The coefficients that give the next value from the L-1 before it, for the strongest <paramref name="rank"/>
+    /// patterns, or null where those give none.
+    /// </summary>
+    private static double[]? Recurrence(double[] eigenvectors, int L, int rank)
+    {
+        double denominator = 1.0;
+        for (int k = 0; k < rank; k++)
         {
-            if (eigenvalues[i] > threshold) rank++;
-            else break;
+            double last = eigenvectors[k * L + (L - 1)];
+            denominator -= last * last;
         }
-        return Math.Max(rank, 1);
+
+        if (denominator < 1e-10)
+            return null;
+
+        var alpha = new double[L - 1];
+        for (int j = 0; j < L - 1; j++)
+        {
+            double sum = 0;
+            for (int k = 0; k < rank; k++)
+                sum += eigenvectors[k * L + (L - 1)] * eigenvectors[k * L + j];
+            alpha[j] = sum / denominator;
+        }
+
+        return alpha;
+    }
+
+    /// <summary>
+    /// Holds back the end of the series, and takes the rank that forecasts it best, as far ahead as the model will be
+    /// asked to. The strength of a pattern alone does not say this: the level of a series is usually far stronger than
+    /// what moves about it. A rank has to do well twice, learned from what comes before the end and learned from all,
+    /// since some are good on one part of a series and far off on a little more of it.
+    /// </summary>
+    private static int ChooseRank(
+        double[] series, int n, int L, int horizon, double[] allEigenvectors, CancellationToken ct)
+    {
+        int held = Math.Min(Math.Min(n / 4, MostHeldBack), n - L - 1);
+        if (held < 1)
+            return 1; // too short to hold anything back
+
+        var (_, earlierEigenvectors) = Decompose(series, n - held, L, ct);
+        int ahead = Math.Clamp(horizon, 1, Math.Min(held, LongestTried));
+
+        int best = 1;
+        double least = double.PositiveInfinity;
+        for (int rank = 1; rank < L; rank++)
+        {
+            ct.ThrowIfCancellationRequested();
+            if (Recurrence(earlierEigenvectors, L, rank) is not { } earlier
+                || Recurrence(allEigenvectors, L, rank) is not { } all)
+                continue;
+
+            double squares = Misses(series, n, held, ahead, earlier) + Misses(series, n, held, ahead, all);
+
+            // More patterns have to be clearly better: of two that do as well, the simpler one.
+            if (squares < least * 0.999)
+                (best, least) = (rank, squares);
+        }
+
+        return best;
+    }
+
+    /// <summary>The squared errors of forecasting into the last <paramref name="held"/> values, from many starts.</summary>
+    private static double Misses(double[] series, int n, int held, int ahead, double[] alpha)
+    {
+        int order = alpha.Length;
+        int step = Math.Max(1, (held - ahead + 1) / MostStarts);
+        var window = new double[order + ahead];
+        double squares = 0;
+        for (int start = n - held; start + ahead <= n; start += step)
+        {
+            Array.Copy(series, start - order, window, 0, order);
+            for (int h = 0; h < ahead; h++)
+            {
+                double predicted = 0;
+                for (int j = 0; j < order; j++)
+                    predicted += alpha[j] * window[h + j];
+                window[order + h] = predicted;
+                double error = series[start + h] - predicted;
+                squares += error * error;
+            }
+        }
+
+        return squares;
     }
 
     internal static (double[] eigenvalues, double[] eigenvectors) EigenDecompose(double[] cov, int n, CancellationToken ct)
@@ -156,7 +211,8 @@ internal static class SsaTrainer
                     if (Math.Abs(A[p * n + q]) < 1e-15) continue;
 
                     double tau = (A[q * n + q] - A[p * n + p]) / (2 * A[p * n + q]);
-                    double t = Math.Sign(tau) / (Math.Abs(tau) + Math.Sqrt(1 + tau * tau));
+                    // Where tau is 0 the turn is by 45 degrees, not by none.
+                    double t = (tau < 0 ? -1 : 1) / (Math.Abs(tau) + Math.Sqrt(1 + tau * tau));
                     double c = 1.0 / Math.Sqrt(1 + t * t);
                     double s = t * c;
 

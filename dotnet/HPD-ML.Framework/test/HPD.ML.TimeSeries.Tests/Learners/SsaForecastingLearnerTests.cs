@@ -115,7 +115,7 @@ public class SsaForecastingLearnerTests
 
     /// <summary>On values that the model did not see, about as many fall in the range as it says will.</summary>
     [Theory]
-    [InlineData(0)] // chosen by the learner, which fits this series worse, and says so with a wider range
+    [InlineData(0)] // chosen by the learner
     [InlineData(3)]
     public void Ranges_HoldTheNextValue_AsOftenAsAsked(int rank)
     {
