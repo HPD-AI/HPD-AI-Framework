@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.IO.Pipelines;
 using System.Runtime.CompilerServices;
 using System.Text.Json;
@@ -259,6 +260,42 @@ public sealed class DesktopConnectionTests
     }
 
     [Fact]
+    public async Task An_agent_is_told_once_that_its_desktop_was_replaced()
+    {
+        await using var world = await World.StartAsync();
+        var told = new ConcurrentQueue<EnvironmentPartReplacedEvent>();
+        using var subscription = world.Runtime.Subscribe<EnvironmentPartReplacedEvent>(told.Enqueue);
+        var session = await world.RunAsync("free");
+        told.Should().BeEmpty();
+
+        await world.ReplaceDesktopAsync();
+        await world.RunAsync("free", session);
+        told.Should().ContainSingle().Which.Should().Match<EnvironmentPartReplacedEvent>(e => e.PartKind == EnvironmentPartKinds.Desktop && e.PartName == "qa");
+
+        await world.RunAsync("free", session);
+        await world.RunAsync("free");
+        told.Should().ContainSingle("nothing was replaced since, and another conversation never had the old one");
+        world.Starts.Should().Be(2);
+    }
+
+    [Fact]
+    public async Task A_desktop_that_ends_during_a_run_ends_the_run_and_the_next_one_works()
+    {
+        await using var world = await World.StartAsync(opens: true);
+        world.Desktop.OnStart = () =>
+        {
+            world.Desk.OpenOther();
+            world.Desktop.Ended = true;
+        };
+        var run = () => world.RunAsync("free");
+        (await run.Should().ThrowAsync<AgentEnvironmentException>()).Which.Code.Should().Be(EnvironmentErrorCodes.Lost);
+
+        await world.ReplaceDesktopAsync();
+        await world.RunAsync("free");
+        world.Results["free"].Should().NotBeEmpty();
+    }
+
+    [Fact]
     public async Task An_app_the_desktop_does_not_have_is_refused_when_the_agent_is_added()
     {
         await using var desktop = new FakeDesktop("editor");
@@ -272,10 +309,11 @@ public sealed class DesktopConnectionTests
     {
         private static readonly object[] Two = [new { step = "press", find = new { name = "Save" } }, new { step = "press", find = new { name = "Save" } }];
         private static readonly object[] Open = [new { step = "open", app = "terminal" }];
+        private readonly FakeEnvironment _environment = new(new FakeDesktop("editor", "terminal"));
         private int _starts;
 
         public Desk Desk { get; } = new();
-        public FakeDesktop Desktop { get; } = new("editor", "terminal");
+        public FakeDesktop Desktop => _environment.Desktop;
         public DesktopConnection Connection { get; private set; } = null!;
         public AgentRuntime Runtime { get; private set; } = null!;
         public Dictionary<string, List<string>> Results { get; } = [];
@@ -285,19 +323,34 @@ public sealed class DesktopConnectionTests
         public static async Task<World> StartAsync(bool opens = false)
         {
             var world = new World(opens);
-            world.Desktop.OnStart = world.Desk.OpenOther;
-            world.Connection = await world.Desktop.AttachAsync((d, closing) => new ValueTask<DesktopConnection>(new DesktopConnection(async stop =>
-            {
-                Interlocked.Increment(ref world._starts);
-                var (toServer, toClient) = (new Pipe(), new Pipe());
-                _ = Task.Run(() => new RemoteDesktopServer(world.Desk, world.Desk, null).RunAsync(toServer.Reader.AsStream(), toClient.Writer.AsStream()));
-                return await RemoteDesktop.ConnectAsync(toClient.Reader.AsStream(), toServer.Writer.AsStream(), Soon());
-            }, d.StartAppAsync)));
-            world.Runtime = await new AgentRuntimeBuilder(ScriptedProvider.Composition(world.Model("guest"))).AddSecretResolver(new Key()).WithEnvironment(new FakeEnvironment(world.Desktop))
+            await world.ConnectAsync();
+            world.Runtime = await new AgentRuntimeBuilder(ScriptedProvider.Composition(world.Model("guest"))).AddSecretResolver(new Key()).WithEnvironment(world._environment)
                 .AddAgent("careful", Agent(new ComputerHarnessConfig { MaxStepsPerAct = 1, Apps = ["editor"] }, world.Model("careful")))
                 .AddAgent("free", Agent(new ComputerHarnessConfig(), world.Model("free")), isDefault: true)
                 .BuildAsync();
             return world;
+        }
+
+        private async Task ConnectAsync()
+        {
+            Desktop.OnStart = Desk.OpenOther;
+            Connection = await Desktop.AttachAsync((d, closing) => new ValueTask<DesktopConnection>(new DesktopConnection(async stop =>
+            {
+                Interlocked.Increment(ref _starts);
+                var (toServer, toClient) = (new Pipe(), new Pipe());
+                _ = Task.Run(() => new RemoteDesktopServer(Desk, Desk, null).RunAsync(toServer.Reader.AsStream(), toClient.Writer.AsStream()));
+                return await RemoteDesktop.ConnectAsync(toClient.Reader.AsStream(), toServer.Writer.AsStream(), Soon());
+            }, d.StartAppAsync)));
+        }
+
+        /// <summary>The desktop ends, and the environment has another one of the same name.</summary>
+        public async Task ReplaceDesktopAsync()
+        {
+            var old = Desktop;
+            old.Ended = true;
+            _environment.Desktop = new FakeDesktop("editor", "terminal");
+            await old.DisposeAsync();
+            await ConnectAsync();
         }
 
         public static AgentConfig Agent(ComputerHarnessConfig settings, IChatClient model) => new AgentConfig { Name = "computer", MaxAgenticIterations = 8 }
@@ -311,7 +364,7 @@ public sealed class DesktopConnectionTests
 
         public async Task<string> RunAsync(string agent, string? session = null)
         {
-            session ??= (await Runtime.CreateSessionAsync(agent)).SessionId;
+            session ??= (await Runtime.CreateSessionAsync()).SessionId;
             using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
             await Runtime.RunAsync("Go.", session, agentId: agent, cancellationToken: timeout.Token);
             return session;

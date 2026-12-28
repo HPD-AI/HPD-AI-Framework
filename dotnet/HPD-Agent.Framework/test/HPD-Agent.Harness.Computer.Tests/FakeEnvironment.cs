@@ -29,7 +29,10 @@ internal sealed class FakeDesktop(params string[] apps) : IOpenDesktop, IAgentDe
         return new(this);
     }
 
-    public ValueTask<bool> IsRunningAsync(CancellationToken cancellationToken = default) => new(true);
+    /// <summary>Whether it ended by itself.</summary>
+    public bool Ended { get; set; }
+
+    public ValueTask<bool> IsRunningAsync(CancellationToken cancellationToken = default) => new(!Ended);
 
     public ValueTask<IProcessInvocationHandle> StartAppAsync(string app, CancellationToken cancellationToken = default)
     {
@@ -85,12 +88,15 @@ internal sealed class FakeEnvironment(FakeDesktop desktop) : IAgentEnvironment, 
         Parts = [new EnvironmentFeaturePart(desktop.Name) { Facts = new Dictionary<string, string> { [EnvironmentFeatureFacts.Apps] = string.Join(' ', desktop.Apps.Select(a => a.Name)) } }],
     }]);
 
+    /// <summary>The desktop agents get now. A real environment gives another one when the last ended.</summary>
+    public FakeDesktop Desktop { get; set; } = desktop;
+
     public string Id => "fake";
     public EnvironmentHealth Health => EnvironmentHealth.Ready;
     public ValueTask<IEnvironmentSession> OpenAsync(EnvironmentOpenRequest request, CancellationToken cancellationToken = default) => new(this);
     public ValueTask<IAgentEnvironmentAccess> ForAgentAsync(AgentEnvironmentSettings settings, CancellationToken cancellationToken = default) =>
-        new(new Access(settings.Desktop?.Name == desktop.Name ? desktop : null));
-    public ValueTask DisposeAsync() => desktop.DisposeAsync();
+        new(new Access(settings.Desktop?.Name == Desktop.Name ? Desktop : null));
+    public ValueTask DisposeAsync() => Desktop.DisposeAsync();
 
     private sealed record Access(IAgentDesktop? Desktop) : IAgentEnvironmentAccess
     {
