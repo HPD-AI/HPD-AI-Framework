@@ -48,6 +48,11 @@ internal static class SseTestEventReader
             {
                     break;
             }
+            catch (IOException) when (cancellation.IsCancellationRequested)
+            {
+                // The test server can also report the timeout's abort as an IOException around another one.
+                break;
+            }
             catch (IOException exception)
                 when (exception.InnerException is OperationCanceledException &&
                       !cancellation.IsCancellationRequested)

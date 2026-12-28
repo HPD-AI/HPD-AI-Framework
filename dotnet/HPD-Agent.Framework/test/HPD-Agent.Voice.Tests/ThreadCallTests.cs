@@ -60,6 +60,16 @@ public sealed class ThreadCallTests
         Assert.Contains("My name is Ada.", request);
         Assert.Contains("what is my name", request);
 
+        // A preemptive reply asks the model before the caller's turn is sent, and a hang-up then drops the turn.
+        var deadline = DateTime.UtcNow + Wait;
+        while (!(await runtime.SessionStore.ProjectThreadAsync(
+                   session, created.ThreadId, ThreadProjectionPurpose.ThreadHistory, CancellationToken.None))!
+               .Messages.Any(static message => message.Text == "what is my name"))
+        {
+            Assert.True(DateTime.UtcNow < deadline, "the caller's turn is on the thread");
+            await Task.Delay(10);
+        }
+
         await call.HangUpAsync();
         await answering.WaitAsync(Wait);
         Assert.Empty(runtime.Channels.Open);
