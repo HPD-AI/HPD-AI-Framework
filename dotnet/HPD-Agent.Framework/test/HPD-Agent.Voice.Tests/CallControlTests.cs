@@ -4,6 +4,7 @@ using HPD.Agent.Channels;
 using HPD.Calls;
 using HPD.Calls.Sip;
 using HPD.Media.Sip;
+using Microsoft.Extensions.AI;
 using static HPD.Agent.Voice.Tests.VoiceTestRuntime;
 
 namespace HPD.Agent.Voice.Tests;
@@ -117,6 +118,86 @@ public sealed class CallControlTests
         Assert.Equal(CallEndReason.Transferred, hooks.Ended.Single().Reason);
         // The phone now talks to the queue.
         await WaitUntilAsync(() => queue.Calls.Count == 1, "the phone calls the queue");
+    }
+
+    [Fact]
+    public async Task ATransferFromATool_EndsTheTurn_AndNoOtherToolRuns()
+    {
+        await using var queue = await SipNode.StartAsync("queue");
+        await using var phone = await SipNode.StartAsync("phone", transfers: true);
+        var target = queue.Uri("support-queue");
+        var second = 0;
+        var agent = new AgentConfig { Name = AgentId }.WithChatClient(new TwoToolsClient());
+        agent.Functions.Add(HPDAIFunctionFactory.Create(
+            async (_, context, token) =>
+            {
+                await context.Channel!.GetCapability<ICallControl>()!.TransferAsync(target, token);
+                return "transferred";
+            },
+            new HPDAIFunctionFactoryOptions { Name = "Transfer", Description = "Transfers the call" }));
+        agent.Functions.Add(HPDAIFunctionFactory.Create(
+            async (_, _, token) =>
+            {
+                await Task.Delay(100, token); // the call has ended by now
+                Interlocked.Increment(ref second);
+                return "done";
+            },
+            new HPDAIFunctionFactoryOptions { Name = "Second", Description = "Does something else" }));
+        await using var runtime = await new AgentRuntimeBuilder()
+            .AddAgent(AgentId, agent, isDefault: true)
+            .AddVoice()
+            .AddSipCalls(SipNode.Options() with
+            {
+                Trunks = [new SipTrunk { Name = "phone", Outbound = new SipOutboundTrunk { Address = phone.Address, Numbers = ["+15551110000"] } }]
+            })
+            .BuildAsync();
+        var pipeline = new FakePipeline();
+        runtime.GetFeature<VoiceFeature>().Pipeline = pipeline;
+        var events = new ConcurrentQueue<AgentCallEvent>();
+        using var watch = runtime.Subscribe<AgentCallEvent>(events.Enqueue);
+
+        var call = await runtime.DialAsync("+15552220000");
+        await call.WaitForConnectedAsync().WaitAsync(Wait);
+        await ControlAsync(runtime, "+15552220000");
+        var thread = (await OpenChannel(runtime, "+15552220000").ResolveAsync(null)).Thread;
+        pipeline.Say("put me through to support");
+
+        await WaitUntilAsync(() => events.OfType<CallEndedEvent>().Any(), "the call ends");
+        Assert.Equal(target, Assert.Single(events.OfType<CallTransferredEvent>()).Target);
+        Assert.Equal(CallEndReason.Transferred, events.OfType<CallEndedEvent>().Single().Reason);
+        await Task.Delay(300);
+        Assert.Equal(0, second);
+        var history = await runtime.SessionStore.ProjectThreadAsync(
+            thread.SessionId, thread.ThreadId, ThreadProjectionPurpose.ThreadHistory, CancellationToken.None);
+        Assert.Equal("put me through to support", Assert.Single(history!.Messages, static message => message.Role == ChatRole.User).Text);
+    }
+
+    // Asks for the transfer, then for the second tool.
+    private sealed class TwoToolsClient : IChatClient
+    {
+        private int _calls;
+
+        public Task<ChatResponse> GetResponseAsync(
+            IEnumerable<ChatMessage> messages, ChatOptions? options = null, CancellationToken cancellationToken = default) =>
+            Task.FromResult(new ChatResponse(new ChatMessage(ChatRole.Assistant, [Next()])));
+
+        public async IAsyncEnumerable<ChatResponseUpdate> GetStreamingResponseAsync(
+            IEnumerable<ChatMessage> messages,
+            ChatOptions? options = null,
+            [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken cancellationToken = default)
+        {
+            await Task.Yield();
+            yield return new ChatResponseUpdate(ChatRole.Assistant, [Next()]);
+        }
+
+        private FunctionCallContent Next() => Interlocked.Increment(ref _calls) == 1
+            ? new FunctionCallContent("call-1", "Transfer", new Dictionary<string, object?>())
+            : new FunctionCallContent("call-2", "Second", new Dictionary<string, object?>());
+
+        public object? GetService(Type serviceType, object? serviceKey = null) =>
+            serviceType == typeof(ChatClientMetadata) ? new ChatClientMetadata("two-tools", null, "two-tools") : null;
+
+        public void Dispose() { }
     }
 
     [Fact]

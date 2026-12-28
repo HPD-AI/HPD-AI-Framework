@@ -175,6 +175,9 @@ internal sealed class FakePipeline : IVoicePipeline
 
     public FakeOutboundSpeech Outbound { get; } = new();
 
+    /// <summary>What decides the end of the caller's turns; null commits on every final transcript.</summary>
+    public IEndOfTurnReducer? Reducer { get; init; }
+
     public ConcurrentQueue<VoiceCallSetup> Setups { get; } = new();
 
     public void Say(string line) => _lines.Writer.TryWrite(line);
@@ -194,7 +197,7 @@ internal sealed class FakePipeline : IVoicePipeline
         ValueTask.FromResult<ITurnEvidenceSource?>(null);
 
     public ValueTask<IEndOfTurnReducer?> CreateReducerAsync(VoiceCallSetup call, CancellationToken cancellationToken) =>
-        ValueTask.FromResult<IEndOfTurnReducer?>(new CommitOnFinal());
+        ValueTask.FromResult<IEndOfTurnReducer?>(Reducer ?? new CommitOnFinal());
 
     public ValueTask<ISpeechToTextLeg?> CreateSpeechToTextAsync(VoiceCallSetup call, CancellationToken cancellationToken) =>
         ValueTask.FromResult<ISpeechToTextLeg?>(new LineStt(_lines.Reader));

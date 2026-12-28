@@ -26,6 +26,37 @@ public sealed class RealtimeCallLegTests
     };
 
     [Fact]
+    public async Task HangingUp_BeforeTheTranscriptArrives_EndsTheCallAtOnce_AndKeepsTheTurnWithoutItsWords()
+    {
+        // The provider never sends the transcript: the words of a realtime caller's last turn are not known at the hang-up.
+        var model = new ScriptedRealtimeClient();
+        model.Respond(
+            Output(RealtimeServerMessageType.OutputAudioTranscriptionDelta, text: "It is noon."),
+            Output(RealtimeServerMessageType.OutputAudioDelta, audio: [1, 0, 2, 0]),
+            Output(RealtimeServerMessageType.OutputAudioDone));
+        var pipeline = new RealtimePipeline();
+        pipeline.Evidence(afterFrames: 1, new TurnEvidence.SpeechStarted(TimeSpan.Zero));
+        pipeline.Evidence(afterFrames: 1, new TurnEvidence.SpeechStopped(TimeSpan.FromMilliseconds(20)));
+        await using var runtime = await BuildRealtimeAsync(model, pipeline);
+        var call = new FakeCall(Caller);
+        var answering = runtime.AnswerCallAsync(call);
+        await WaitUntilAsync(() => pipeline.Legs.Count == 1, "the realtime leg starts");
+        var thread = (await OpenChannel(runtime, Caller).ResolveAsync(null)).Thread;
+        pipeline.Frame([10, 0]);
+        await WaitUntilAsync(() => pipeline.Player.Played.Count == 1, "the model's speech plays");
+
+        var since = System.Diagnostics.Stopwatch.GetTimestamp();
+        await call.HangUpAsync();
+        await answering.WaitAsync(Wait);
+        Assert.True(System.Diagnostics.Stopwatch.GetElapsedTime(since) < TimeSpan.FromSeconds(4));
+
+        var history = await runtime.SessionStore.ProjectThreadAsync(
+            thread.SessionId, thread.ThreadId, ThreadProjectionPurpose.ThreadHistory, CancellationToken.None);
+        Assert.Equal(string.Empty, Assert.Single(history!.Messages, static message => message.Role == ChatRole.User).Text);
+        Assert.True(Assert.Single(model.Sessions).Disposed);
+    }
+
+    [Fact]
     public async Task ACallTurn_StreamsTheCallersAudioInOrder_CommitsIt_AndPlaysTheModelsSpeech_LiveOnly()
     {
         var model = new ScriptedRealtimeClient();
