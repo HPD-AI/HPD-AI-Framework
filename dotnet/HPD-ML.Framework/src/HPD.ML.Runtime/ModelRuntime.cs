@@ -24,7 +24,7 @@ public sealed partial class ModelRuntime : IAsyncDisposable
     private readonly ITimer? _timer;
 
     private readonly Lock _gate = new();
-    private readonly Dictionary<string, Entry> _models = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, Served> _models = new(StringComparer.Ordinal);
     private readonly Dictionary<string, SemaphoreSlim> _loading = new(StringComparer.Ordinal);
     private readonly List<Entry> _retired = []; // replaced or removed, but still answering
     private int _calls;
@@ -83,7 +83,7 @@ public sealed partial class ModelRuntime : IAsyncDisposable
         get
         {
             lock (_gate)
-                return [.. _models.Values.OrderBy(e => e.Name, StringComparer.Ordinal).Select(e => e.Info)];
+                return [.. _models.OrderBy(m => m.Key, StringComparer.Ordinal).Select(m => m.Value.Info)];
         }
     }
 
@@ -93,45 +93,73 @@ public sealed partial class ModelRuntime : IAsyncDisposable
         get
         {
             lock (_gate)
-                return _sessionBytes + _models.Values.Where(e => e.Model is not null).Concat(_retired).Sum(e => e.Bytes);
+                return _sessionBytes + Entries.Where(e => e.Model is not null).Concat(_retired).Sum(e => e.Bytes);
         }
     }
 
+    private IEnumerable<Entry> Entries => _models.Values.SelectMany(served => served.All);
+
     /// <summary>
-    /// Loads a saved model under a name. A name that is in use gets the new model for the calls made from now on, and the
-    /// calls already made finish on the old one. If the load fails, the old one stays.
+    /// Loads a saved model under a name. By itself it serves the calls made from now on, the calls already made finish
+    /// on what they began with, and other versions of the name are dropped. With <see cref="ModelLoadOptions.Share"/> or
+    /// <see cref="ModelLoadOptions.Shadow"/> it is one more version beside the serving one. If the load fails, nothing
+    /// changes.
     /// </summary>
     /// <param name="name">The name that calls use.</param>
     /// <param name="path">The model file, as <c>Save</c> wrote it.</param>
-    /// <param name="pinned">True to never unload it on its own.</param>
+    /// <param name="options">How it is loaded. Null to have it serve.</param>
     /// <param name="ct">Stops the load.</param>
-    /// <exception cref="InvalidOperationException">The file is no model.</exception>
+    /// <returns>The model as it is served now.</returns>
+    /// <exception cref="InvalidOperationException">
+    /// The file is no model, or a share or shadow was given to a name that serves nothing.
+    /// </exception>
+    /// <exception cref="ModelContractException">It does not take and give what the serving version does.</exception>
     /// <exception cref="ModelDoesNotFitException">It does not fit in the memory limit.</exception>
-    public async Task<ModelInfo> LoadAsync(string name, string path, bool pinned = false, CancellationToken ct = default)
+    public async Task<ModelInfo> LoadAsync(
+        string name, string path, ModelLoadOptions? options = null, CancellationToken ct = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(name);
         ArgumentException.ThrowIfNullOrWhiteSpace(path);
+        options ??= new();
+        if (options.Share is { } asked && (options.Shadow || asked is not (> 0 and <= 1)))
+            throw new ArgumentException("A version has a share over 0 and at most 1, or is a shadow.", nameof(options));
+
         var turn = Turn(name);
         await turn.WaitAsync(ct).ConfigureAwait(false);
         try
         {
             path = System.IO.Path.GetFullPath(path);
             var (model, version, bytes) = await ReadAsync(path, ct).ConfigureAwait(false);
-            var entry = new Entry(name, path, version, bytes, pinned, model.Contract!, _options.MaxConcurrentCalls)
+            var entry = new Entry(name, path, version, bytes, options.Pinned, model.Contract!, _options.MaxConcurrentCalls)
             {
                 Model = model,
-                LastUsed = _options.Time.GetTimestamp()
+                LastUsed = _options.Time.GetTimestamp(),
+                Role = options.Shadow ? ModelRole.Shadow : options.Share is null ? ModelRole.Serving : ModelRole.Share,
+                Share = options.Share ?? 0
             };
             lock (_gate)
             {
                 ObjectDisposedException.ThrowIf(_disposed, this);
-                _models.TryGetValue(name, out var old);
-                MakeRoom(entry.Name, bytes, leaving: old is { Calls: 0 } ? old : null);
-                if (old is not null)
-                    Retire(old);
-                _models[name] = entry;
+                _models.TryGetValue(name, out var served);
+                if (served is not null && !options.AllowContractChange && !SameContract(served.Serving.Contract, entry.Contract))
+                    throw new ModelContractException(
+                        $"'{path}' does not take the inputs, or give the outputs, that model '{name}' does. " +
+                        $"Set {nameof(ModelLoadOptions.AllowContractChange)} if callers are ready for that.");
+                if (entry.Role == ModelRole.Serving)
+                {
+                    List<Entry> old = served is null ? [] : [.. served.All];
+                    MakeRoom(name, bytes, leaving: [.. old.Where(e => e is { Calls: 0, Model: not null })]);
+                    old.ForEach(Retire);
+                    served = _models[name] = new(entry);
+                }
+                else
+                {
+                    Add(served ?? throw new InvalidOperationException(
+                        $"Nothing serves as '{name}' yet. Load a version without a share or shadow first."), entry);
+                }
+
                 _metrics.Loaded(name);
-                return entry.Info;
+                return served.Info;
             }
         }
         finally
@@ -140,15 +168,38 @@ public sealed partial class ModelRuntime : IAsyncDisposable
         }
     }
 
+    /// <summary>Puts a version beside the serving one, in the place of what it was before. The gate is held.</summary>
+    private void Add(Served served, Entry entry)
+    {
+        if (served.Serving.Version == entry.Version)
+            throw new ArgumentException($"That version of '{entry.Name}' is serving already.");
+        int at = served.Others.FindIndex(e => e.Version == entry.Version);
+        var before = at < 0 ? null : served.Others[at];
+        double shares = served.Others.Where(e => e != before).Sum(e => e.Share) + entry.Share;
+        if (shares > 1 + 1e-9)
+            throw new ArgumentException($"The shares of '{entry.Name}' would add up to {shares:0.##}, which is more than 1.");
+
+        MakeRoom(entry.Name, entry.Bytes, leaving: before is { Calls: 0, Model: not null } ? [before] : []);
+        if (before is null)
+        {
+            served.Others.Add(entry);
+            return;
+        }
+
+        Retire(before);
+        served.Others[at] = entry; // in its place, so that keys keep the version they had
+    }
+
     /// <summary>Stops serving a name. Calls already made still finish.</summary>
     /// <returns>False if there was no such name.</returns>
     public bool Remove(string name)
     {
         lock (_gate)
         {
-            if (!_models.Remove(name, out var entry))
+            if (!_models.Remove(name, out var served))
                 return false;
-            Retire(entry);
+            foreach (var entry in served.All)
+                Retire(entry);
             foreach (var session in _sessions.Values.Where(s => s.Id.Model == name).ToList())
                 Drop(session);
             return true;
@@ -162,17 +213,24 @@ public sealed partial class ModelRuntime : IAsyncDisposable
     }
 
     internal Task<ModelAnswer> InvokeAsync(
-        string name, string operation, IDataHandle rows, Dictionary<string, object>? settings, CancellationToken ct)
+        string name, string operation, IDataHandle rows, Dictionary<string, object>? settings, string? key,
+        CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(rows);
         settings = settings is null ? null : new(settings);
-        return CallAsync(name, operation, (entry, model, tags)
-            => Task.Run(() => Answer(entry, model, operation, rows, settings, tags, ct), ct), ct);
+        return CallAsync(name, operation, served => Pick(served, key), async (entry, model, tags) =>
+        {
+            var (answer, inputs) = await Task.Run(
+                () => Answer(entry, model, operation, rows, settings, tags, ct), ct).ConfigureAwait(false);
+            Shadow(entry, operation, inputs, settings, answer.Rows);
+            return answer;
+        }, ct);
     }
 
     /// <summary>Runs something with a model, within the limits: it is counted, it waits its turn, and it is loaded.</summary>
     private async Task<T> CallAsync<T>(
-        string name, string operation, Func<Entry, IModel, TagList, Task<T>> call, CancellationToken ct)
+        string name, string operation, Func<Served, Entry> pick, Func<Entry, IModel, TagList, Task<T>> call,
+        CancellationToken ct)
     {
         ct.ThrowIfCancellationRequested();
 
@@ -180,7 +238,7 @@ public sealed partial class ModelRuntime : IAsyncDisposable
         lock (_gate)
         {
             ObjectDisposedException.ThrowIf(_disposed, this);
-            entry = Find(name);
+            entry = pick(Find(name));
             if (entry.Calls >= (long)_options.MaxConcurrentCalls + _options.MaxWaiting)
             {
                 _metrics.Rejected(name);
@@ -188,8 +246,7 @@ public sealed partial class ModelRuntime : IAsyncDisposable
                     $"Model '{name}' has {entry.Calls} calls computing or waiting, which is as many as it may.");
             }
 
-            entry.Calls++; // from here on it is not unloaded
-            _calls++;
+            Start(entry); // from here on it is not unloaded
         }
 
         var tags = new TagList { { "model", name }, { "operation", operation }, { "version", entry.Version } };
@@ -213,19 +270,31 @@ public sealed partial class ModelRuntime : IAsyncDisposable
         }
         finally
         {
-            lock (_gate)
-            {
-                entry.Calls--;
-                entry.LastUsed = _options.Time.GetTimestamp();
-                if (entry.Calls == 0)
-                    _retired.Remove(entry);
-                if (--_calls == 0)
-                    _drained?.TrySetResult();
-            }
+            Finish(entry);
         }
     }
 
-    private ModelAnswer Answer(
+    /// <summary>Counts a call of a version. The gate is held.</summary>
+    private void Start(Entry entry)
+    {
+        entry.Calls++;
+        _calls++;
+    }
+
+    private void Finish(Entry entry)
+    {
+        lock (_gate)
+        {
+            entry.Calls--;
+            entry.LastUsed = _options.Time.GetTimestamp();
+            if (entry.Calls == 0)
+                _retired.Remove(entry);
+            if (--_calls == 0)
+                _drained?.TrySetResult();
+        }
+    }
+
+    private (ModelAnswer Answer, IDataHandle Inputs) Answer(
         Entry entry, IModel model, string operation, IDataHandle rows, Dictionary<string, object>? settings,
         TagList tags, CancellationToken ct)
     {
@@ -246,7 +315,7 @@ public sealed partial class ModelRuntime : IAsyncDisposable
         ct.ThrowIfCancellationRequested();
 
         _metrics.Answered(tags, inputs.RowCount ?? 0, _options.Time.GetElapsedTime(started));
-        return new(answered, entry.Version);
+        return (new(answered, entry.Version), inputs);
     }
 
     /// <summary>The columns that an operation takes, in memory, if there are no more rows than one call may give.</summary>
@@ -298,7 +367,7 @@ public sealed partial class ModelRuntime : IAsyncDisposable
             {
                 // A retired entry is counted already, and is dropped when its last call ends.
                 if (!_retired.Contains(entry))
-                    MakeRoom(entry.Name, entry.Bytes, leaving: null);
+                    MakeRoom(entry.Name, entry.Bytes, leaving: []);
                 entry.Model = model;
                 _metrics.Loaded(entry.Name);
                 return model;
@@ -322,14 +391,14 @@ public sealed partial class ModelRuntime : IAsyncDisposable
     /// <summary>
     /// Unloads what was used longest ago until <paramref name="bytes"/> fit, or nothing if they cannot. The gate is held.
     /// </summary>
-    private void MakeRoom(string name, long bytes, Entry? leaving)
+    private void MakeRoom(string name, long bytes, List<Entry> leaving)
     {
         if (_options.MemoryLimit is not { } limit)
             return;
 
-        long used = MemoryUsed - (leaving?.Model is null ? 0 : leaving.Bytes);
-        var idle = _models.Values
-            .Where(e => e != leaving && e is { Model: not null, Calls: 0, Pinned: false })
+        long used = MemoryUsed - leaving.Sum(e => e.Bytes);
+        var idle = Entries
+            .Where(e => !leaving.Contains(e) && e is { Model: not null, Calls: 0, Pinned: false })
             .OrderBy(e => e.LastUsed)
             .ToList();
         if (used + bytes - idle.Sum(e => e.Bytes) > limit)
@@ -357,7 +426,7 @@ public sealed partial class ModelRuntime : IAsyncDisposable
         lock (_gate)
         {
             DropIdleSessions();
-            foreach (var entry in _models.Values)
+            foreach (var entry in Entries)
                 if (entry is { Model: not null, Calls: 0, Pinned: false }
                     && _options.Time.GetElapsedTime(entry.LastUsed) >= _options.IdleUnload)
                     Unload(entry);
@@ -370,8 +439,8 @@ public sealed partial class ModelRuntime : IAsyncDisposable
             _retired.Add(entry);
     }
 
-    private Entry Find(string name)
-        => _models.TryGetValue(name, out var entry) ? entry : throw new KeyNotFoundException(
+    private Served Find(string name)
+        => _models.TryGetValue(name, out var served) ? served : throw new KeyNotFoundException(
             $"No model is loaded as '{name}'." +
             (_models.Count == 0 ? "" : $" There are: {string.Join(", ", _models.Keys.Order(StringComparer.Ordinal))}."));
 
@@ -427,8 +496,11 @@ public sealed partial class ModelRuntime : IAsyncDisposable
         public bool Pinned { get; } = pinned;
         public SemaphoreSlim Slots { get; } = new(slots, slots);
         public volatile IModel? Model;
+        public ModelContract Contract { get; } = contract;
         public int Calls;
         public long LastUsed;
-        public ModelInfo Info => new(Name, Version, Path, Bytes, Model is not null, Pinned, contract);
+        public ModelRole Role;
+        public double Share;
+        public Compared Compared = new();
     }
 }

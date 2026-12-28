@@ -1,0 +1,27 @@
+namespace HPD.ML.Runtime;
+
+/// <summary>
+/// How a model is loaded. With neither <see cref="Share"/> nor <see cref="Shadow"/>, it serves every call of its name
+/// from then on, and the other versions are dropped.
+/// </summary>
+public sealed record ModelLoadOptions
+{
+    /// <summary>
+    /// The share of calls that this version answers beside the one that serves, over 0 and at most 1. The shares of a
+    /// name add up to at most 1.
+    /// </summary>
+    public double? Share { get; init; }
+
+    /// <summary>
+    /// True to have it answer copies of the calls of the serving version and compare. Its answers reach no caller.
+    /// </summary>
+    public bool Shadow { get; init; }
+
+    /// <summary>True to never unload it on its own.</summary>
+    public bool Pinned { get; init; }
+
+    /// <summary>
+    /// True to load a version that does not take the same inputs, or give the same outputs, as the one that serves.
+    /// </summary>
+    public bool AllowContractChange { get; init; }
+}

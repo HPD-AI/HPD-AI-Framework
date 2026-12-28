@@ -136,7 +136,7 @@ public class ModelRuntimeTests : ModelFiles
         {
             running = price.PredictAsync(Sizes(1));
             Assert.True(await Gate.Entered.WaitAsync(TimeSpan.FromSeconds(30)));
-            waiting = price.PredictAsync(Sizes(1), cancel.Token);
+            waiting = price.PredictAsync(Sizes(1), ct: cancel.Token);
             await Assert.ThrowsAsync<ModelBusyException>(() => price.PredictAsync(Sizes(1)));
             cancel.Cancel();
             await Assert.ThrowsAnyAsync<OperationCanceledException>(() => waiting);
@@ -172,14 +172,14 @@ public class ModelRuntimeTests : ModelFiles
     {
         long one = await SizeOf(Priced(2, "a"));
         await using var models = new ModelRuntime(new() { MemoryLimit = one * 3 / 2 });
-        await models.LoadAsync("a", Priced(2, "a"), pinned: true);
+        await models.LoadAsync("a", Priced(2, "a"), new() { Pinned = true });
 
         var error = await Assert.ThrowsAsync<ModelDoesNotFitException>(() => models.LoadAsync("b", Priced(3, "b")));
 
         Assert.Contains("does not fit", error.Message);
         Assert.True(Assert.Single(models.Models).Loaded);
         // Replacing it needs no room beside itself.
-        await models.LoadAsync("a", Priced(5, "a2"), pinned: true);
+        await models.LoadAsync("a", Priced(5, "a2"), new() { Pinned = true });
         Assert.Equal(5, Scores(await models["a"].PredictAsync(Sizes(1)))[0], 3);
     }
 
@@ -205,7 +205,7 @@ public class ModelRuntimeTests : ModelFiles
         var clock = new Clock();
         await using var models = new ModelRuntime(new() { IdleUnload = TimeSpan.FromMinutes(1), Time = clock });
         await models.LoadAsync("a", Priced(2, "a"));
-        await models.LoadAsync("b", Priced(3, "b"), pinned: true);
+        await models.LoadAsync("b", Priced(3, "b"), new() { Pinned = true });
 
         clock.Advance(TimeSpan.FromSeconds(30));
         Assert.All(models.Models, m => Assert.True(m.Loaded));

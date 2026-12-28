@@ -190,6 +190,40 @@ public sealed class EndpointTests : IDisposable
     }
 
     [Fact]
+    public async Task AVersion_IsShadowed_Promoted_AndDropped_OverHttp()
+    {
+        var data = InMemoryDataHandle.FromColumns(("Sales", Enumerable.Range(0, 60).Select(i => 10f + i % 5).ToArray()));
+        var more = InMemoryDataHandle.FromColumns(("Sales", Enumerable.Range(0, 60).Select(i => 50f + i % 7).ToArray()));
+        var learner = ILearner.SsaForecasting("Sales", new() { WindowSize = 10, Horizon = 3 });
+        string old = Saved(learner.Fit(data), "old"), next = Saved(learner.Fit(more), "new");
+        await using var app = await Start(
+            ml => { ml.ModelFolder = System.IO.Path.GetDirectoryName(old); ml.AddModel("sales", old); }, management: true);
+        var client = app.GetTestClient();
+
+        var put = await client.PutAsync("/ml/models/sales",
+            JsonContent.Create(new { file = System.IO.Path.GetFileName(next), shadow = true }));
+        Assert.True(put.StatusCode == HttpStatusCode.OK, await put.Content.ReadAsStringAsync());
+        var (_, described) = await Read(client.GetAsync("/ml/models/sales"));
+        var versions = described.GetProperty("versions").EnumerateArray().ToArray();
+        Assert.Equal(["serving", "shadow"], versions.Select(v => v.GetProperty("role").GetString()));
+        Assert.Equal(0, versions[1].GetProperty("comparison").GetProperty("calls").GetInt32());
+        string first = versions[0].GetProperty("version").GetString()!, second = versions[1].GetProperty("version").GetString()!;
+
+        var (status, answer) = await Post(client, "/ml/models/sales/forecast",
+            JsonSerializer.Serialize(new { rows = Enumerable.Repeat(new { Sales = 10f }, 12), key = "shop-1" }));
+        Assert.True(status == HttpStatusCode.OK, answer.ToString());
+        Assert.Equal(first, answer.GetProperty("version").GetString());
+
+        var (promoted, now) = await Post(client, "/ml/models/sales/promote", $$"""{"version": "{{second}}"}""");
+        Assert.Equal(HttpStatusCode.OK, promoted);
+        Assert.Equal(second, now.GetProperty("version").GetString());
+        Assert.Equal(HttpStatusCode.Conflict, (await client.DeleteAsync($"/ml/models/sales/versions/{second}")).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await client.DeleteAsync($"/ml/models/sales/versions/{first}")).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await client.DeleteAsync($"/ml/models/sales/versions/{first}")).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await Post(client, "/ml/models/sales/promote", """{"version": "none"}""")).Status);
+    }
+
+    [Fact]
     public async Task AModelThatKeepsNothing_HasNoSessions()
     {
         await using var app = await Start(ml => ml.AddModel("price", Priced()));

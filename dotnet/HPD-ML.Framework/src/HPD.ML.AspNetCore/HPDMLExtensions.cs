@@ -57,8 +57,10 @@ public static class HPDMLExtensions
 
         /// <summary>
         /// Lets a caller change what is served: <c>PUT /models/{name}</c> with <c>{"file": "shop.zip"}</c> loads a file of
-        /// <see cref="HPDMLBuilder.ModelFolder"/>, and <c>DELETE /models/{name}</c> stops serving a name. Require
-        /// authorization on the group that is given back.
+        /// <see cref="HPDMLBuilder.ModelFolder"/>, with a <c>share</c> or as a <c>shadow</c> if asked;
+        /// <c>POST /models/{name}/promote</c> with <c>{"version": "..."}</c> has a version serve;
+        /// <c>DELETE /models/{name}/versions/{version}</c> drops one; and <c>DELETE /models/{name}</c> stops serving a name.
+        /// Require authorization on the group that is given back.
         /// </summary>
         public RouteGroupBuilder MapHPDMLManagement(string prefix = "")
         {
@@ -68,6 +70,8 @@ public static class HPDMLExtensions
             var group = endpoints.MapGroup(prefix);
             group.MapPut("/models/{name}", (RequestDelegate)Handlers.Put);
             group.MapDelete("/models/{name}", (RequestDelegate)Handlers.Delete);
+            group.MapPost("/models/{name}/promote", (RequestDelegate)Handlers.Promote);
+            group.MapDelete("/models/{name}/versions/{version}", (RequestDelegate)Handlers.DeleteVersion);
             return group;
         }
     }
@@ -76,8 +80,8 @@ public static class HPDMLExtensions
     {
         public async Task StartAsync(CancellationToken cancellationToken)
         {
-            foreach (var (name, path, pinned) in builder.Models)
-                await runtime.LoadAsync(name, path, pinned, cancellationToken).ConfigureAwait(false);
+            foreach (var (name, path, options) in builder.Models)
+                await runtime.LoadAsync(name, path, options, cancellationToken).ConfigureAwait(false);
         }
 
         public Task StopAsync(CancellationToken cancellationToken) => Task.CompletedTask;

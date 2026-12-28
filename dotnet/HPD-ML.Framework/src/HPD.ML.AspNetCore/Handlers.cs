@@ -48,8 +48,8 @@ internal static class Handlers
     public static Task Invoke(HttpContext context) => Run(context, () =>
     {
         var (model, operation) = Operation(context);
-        return Answer(context, model, operation, (rows, settings) =>
-            model.InvokeAsync(operation.Name, rows, settings, context.RequestAborted));
+        return Answer(context, model, operation, (rows, settings, key) =>
+            model.InvokeAsync(operation.Name, rows, settings, key, context.RequestAborted));
     });
 
     public static Task OpenSession(HttpContext context) => Run(context, async () =>
@@ -87,8 +87,9 @@ internal static class Handlers
     {
         var (model, operation) = Operation(context);
         var session = await Session(context, model, operation.Name).ConfigureAwait(false);
-        await Answer(context, model, operation, (rows, settings) =>
-            session.PushAsync(rows, settings, context.RequestAborted)).ConfigureAwait(false);
+        await Answer(context, model, operation, (rows, settings, key) => key is null
+            ? session.PushAsync(rows, settings, context.RequestAborted)
+            : throw new Problem(400, "A session has its version since it was opened: a push takes no 'key'.")).ConfigureAwait(false);
     });
 
     public static Task DeleteSession(HttpContext context) => Run(context, async () =>
@@ -134,16 +135,16 @@ internal static class Handlers
     /// <summary>Reads the rows of a request, asks about them, and writes the answer.</summary>
     private static async Task Answer(
         HttpContext context, ServedModel model, ModelOperation operation,
-        Func<IDataHandle, Dictionary<string, object>?, Task<ModelAnswer>> ask)
+        Func<IDataHandle, Dictionary<string, object>?, string?, Task<ModelAnswer>> ask)
     {
         var builder = Builder(context);
         var (document, files) = await RequestReader.ReadAsync(context, builder.MaxRequestBytes).ConfigureAwait(false);
         ModelAnswer answer;
         using (document)
         {
-            var (rows, settings) = RequestReader.Read(
+            var (rows, settings, key) = RequestReader.Read(
                 document.RootElement, operation, files, Runtime(context).Options.MaxRowsPerCall);
-            answer = await Asking(context, model, operation.Name, () => ask(rows, settings)).ConfigureAwait(false);
+            answer = await Asking(context, model, operation.Name, () => ask(rows, settings, key)).ConfigureAwait(false);
         }
 
         await Write(context, 200, json =>
@@ -192,7 +193,7 @@ internal static class Handlers
         string name = (string)context.Request.RouteValues["name"]!;
         var (document, _) = await RequestReader.ReadAsync(context, builder.MaxRequestBytes).ConfigureAwait(false);
         string? file = null;
-        bool pinned = false;
+        var options = new ModelLoadOptions();
         using (document)
         {
             var body = document.RootElement;
@@ -200,7 +201,16 @@ internal static class Handlers
             {
                 if (body.TryGetProperty("file", out var given) && given.ValueKind == JsonValueKind.String)
                     file = given.GetString();
-                pinned = body.TryGetProperty("pinned", out var pin) && pin.ValueKind == JsonValueKind.True;
+                bool Is(string property) => body.TryGetProperty(property, out var value) && value.ValueKind == JsonValueKind.True;
+                double? share = null;
+                if (body.TryGetProperty("share", out var part))
+                    share = part.ValueKind == JsonValueKind.Number
+                        ? part.GetDouble()
+                        : throw new Problem(400, "'share' is a number over 0 and at most 1.");
+                options = new()
+                {
+                    Pinned = Is("pinned"), Shadow = Is("shadow"), AllowContractChange = Is("allowContractChange"), Share = share
+                };
             }
         }
 
@@ -215,11 +225,19 @@ internal static class Handlers
         ModelInfo info;
         try
         {
-            info = await Runtime(context).LoadAsync(name, path, pinned, context.RequestAborted).ConfigureAwait(false);
+            info = await Runtime(context).LoadAsync(name, path, options, context.RequestAborted).ConfigureAwait(false);
         }
-        catch (ModelDoesNotFitException ex)
+        catch (Exception ex) when (ex is ModelDoesNotFitException or ModelContractException)
         {
-            throw new Problem(409, ex.Message);
+            // These name the file by its path on the server.
+            Log(context).LogWarning(ex, "Model {Model} could not be loaded from {File}", name, file);
+            throw new Problem(409, ex is ModelDoesNotFitException
+                ? $"'{file}' does not fit in the memory limit."
+                : $"'{file}' does not take or give what the serving version does. Send 'allowContractChange' if callers are ready.");
+        }
+        catch (ArgumentException ex)
+        {
+            throw new Problem(400, ex.Message);
         }
         catch (Exception ex) when (ex is not (OperationCanceledException or ObjectDisposedException))
         {
@@ -228,6 +246,48 @@ internal static class Handlers
         }
 
         await Write(context, 200, json => Describe.Model(json, info)).ConfigureAwait(false);
+    });
+
+    public static Task Promote(HttpContext context) => Run(context, async () =>
+    {
+        var model = Find(context);
+        var (document, _) = await RequestReader.ReadAsync(context, Builder(context).MaxRequestBytes).ConfigureAwait(false);
+        string version;
+        using (document)
+            version = document.RootElement.ValueKind == JsonValueKind.Object
+                && document.RootElement.TryGetProperty("version", out var given) && given.ValueKind == JsonValueKind.String
+                ? given.GetString()!
+                : throw new Problem(400, "'version' says which version is to serve.");
+
+        ModelInfo info;
+        try
+        {
+            info = await Runtime(context).PromoteAsync(model.Name, version, context.RequestAborted).ConfigureAwait(false);
+        }
+        catch (KeyNotFoundException ex)
+        {
+            throw new Problem(404, ex.Message);
+        }
+
+        await Write(context, 200, json => Describe.Model(json, info)).ConfigureAwait(false);
+    });
+
+    public static Task DeleteVersion(HttpContext context) => Run(context, () =>
+    {
+        string name = (string)context.Request.RouteValues["name"]!;
+        string version = (string)context.Request.RouteValues["version"]!;
+        try
+        {
+            if (!Runtime(context).Remove(name, version))
+                throw new Problem(404, "There is no such version.");
+        }
+        catch (InvalidOperationException ex)
+        {
+            throw new Problem(409, ex.Message);
+        }
+
+        context.Response.StatusCode = 204;
+        return Task.CompletedTask;
     });
 
     public static Task Delete(HttpContext context) => Run(context, () =>

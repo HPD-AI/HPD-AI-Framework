@@ -30,14 +30,15 @@ public sealed partial class ModelRuntime
         key ??= RandomNumberGenerator.GetHexString(32, lowercase: true);
         ArgumentException.ThrowIfNullOrWhiteSpace(key);
 
-        // Says now, not at the first push, if there is nothing to keep a session of.
-        await CallAsync(name, operation, (_, model, _) =>
+        // Says now, not at the first push, if there is nothing to keep a session of. A new session takes its version by
+        // its key, and keeps it.
+        string version = await CallAsync(name, operation, served => Pick(served, key), (entry, model, _) =>
         {
             model.OpenSession(operation);
-            return Task.FromResult(true);
+            return Task.FromResult(entry.Version);
         }, ct).ConfigureAwait(false);
 
-        var session = await HoldAsync(name, operation, key, create: true, ct).ConfigureAwait(false);
+        var session = await HoldAsync(name, operation, key, version, ct).ConfigureAwait(false);
         Release(session);
         return new(this, name, operation, key);
     }
@@ -45,7 +46,7 @@ public sealed partial class ModelRuntime
     /// <summary>A session that was opened before, whether or not it is in memory now.</summary>
     internal async Task<RuntimeSession> SessionAsync(string name, string operation, string key, CancellationToken ct)
     {
-        var session = await HoldAsync(name, operation, key, create: false, ct).ConfigureAwait(false);
+        var session = await HoldAsync(name, operation, key, create: null, ct).ConfigureAwait(false);
         Release(session);
         return new(this, name, operation, key);
     }
@@ -55,7 +56,7 @@ public sealed partial class ModelRuntime
     {
         ArgumentNullException.ThrowIfNull(rows);
         settings = settings is null ? null : new(settings);
-        var session = await HoldAsync(handle.Model, handle.Operation, handle.Key, create: false, ct).ConfigureAwait(false);
+        var session = await HoldAsync(handle.Model, handle.Operation, handle.Key, create: null, ct).ConfigureAwait(false);
         try
         {
             // Its place in the order is taken before anything else is waited for.
@@ -63,12 +64,13 @@ public sealed partial class ModelRuntime
             if (session.Ended)
                 throw NotFound(handle);
 
-            return await CallAsync(handle.Model, handle.Operation, async (entry, model, tags) =>
-            {
-                if (session.Version != entry.Version)
-                    throw new SessionVersionException(
+            Entry Began(Served served)
+                => served.All.FirstOrDefault(e => e.Version == session.Version && e.Role != ModelRole.Shadow)
+                    ?? throw new SessionVersionException(
                         $"Session '{handle.Key}' began with another version of model '{handle.Model}'. Delete it and begin again.");
 
+            return await CallAsync(handle.Model, handle.Operation, Began, async (entry, model, tags) =>
+            {
                 var (answer, state) = await Task.Run(() => Push(entry, model, session, handle.Operation, rows, settings, tags, ct), ct)
                     .ConfigureAwait(false);
                 if (_options.StateStore is { } store)
@@ -111,7 +113,7 @@ public sealed partial class ModelRuntime
         try
         {
             // A model that is not served any more has no session in memory, but may have one in the store.
-            session = await HoldAsync(handle.Model, handle.Operation, handle.Key, create: false, ct).ConfigureAwait(false);
+            session = await HoldAsync(handle.Model, handle.Operation, handle.Key, create: null, ct).ConfigureAwait(false);
         }
         catch (SessionNotFoundException)
         {
@@ -140,7 +142,8 @@ public sealed partial class ModelRuntime
     }
 
     /// <summary>The session in memory, brought from the store if need be. It stays until it is released.</summary>
-    private async Task<Session> HoldAsync(string name, string operation, string key, bool create, CancellationToken ct)
+    /// <param name="create">The version that a session begins with if there is none, or null to not begin one.</param>
+    private async Task<Session> HoldAsync(string name, string operation, string key, string? create, CancellationToken ct)
     {
         var id = (name, operation, key);
         lock (_gate)
@@ -173,14 +176,11 @@ public sealed partial class ModelRuntime
                 var (version, state) = Unstored(stored);
                 session = new(id, version) { State = state };
             }
-            else if (create)
+            else if (create is not null)
             {
-                string version;
-                lock (_gate)
-                    version = Find(name).Version;
-                session = new(id, version);
+                session = new(id, create);
                 if (_options.StateStore is { } empty)
-                    await empty.WriteAsync(name, operation, key, Stored(version, null), ct).ConfigureAwait(false);
+                    await empty.WriteAsync(name, operation, key, Stored(create, null), ct).ConfigureAwait(false);
             }
             else
             {

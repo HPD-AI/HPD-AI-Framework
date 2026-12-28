@@ -12,6 +12,7 @@ internal sealed class RuntimeMetrics : IDisposable
     private readonly Meter _meter;
     private readonly bool _own;
     private readonly Counter<long> _calls, _rows, _failures, _rejected, _loads, _unloads;
+    private readonly Counter<long> _shadowRows, _shadowDifferent, _shadowFailures, _shadowDropped;
     private readonly Histogram<double> _duration;
 
     public RuntimeMetrics(IMeterFactory? factory, Func<long> memory, Func<long> calls, Func<long> sessions)
@@ -24,6 +25,10 @@ internal sealed class RuntimeMetrics : IDisposable
         _rejected = _meter.CreateCounter<long>("hpd.ml.rejected");
         _loads = _meter.CreateCounter<long>("hpd.ml.loads");
         _unloads = _meter.CreateCounter<long>("hpd.ml.unloads");
+        _shadowRows = _meter.CreateCounter<long>("hpd.ml.shadow.rows");
+        _shadowDifferent = _meter.CreateCounter<long>("hpd.ml.shadow.different");
+        _shadowFailures = _meter.CreateCounter<long>("hpd.ml.shadow.failures");
+        _shadowDropped = _meter.CreateCounter<long>("hpd.ml.shadow.dropped");
         _duration = _meter.CreateHistogram<double>("hpd.ml.call.duration", "s");
         _meter.CreateObservableGauge("hpd.ml.memory", memory, "By");
         _meter.CreateObservableGauge("hpd.ml.calls.active", calls);
@@ -39,6 +44,17 @@ internal sealed class RuntimeMetrics : IDisposable
         _duration.Record(took.TotalSeconds, tags);
     }
 
+    public void Shadowed(string model, string version, long rows, long different)
+    {
+        var tags = new TagList { { "model", model }, { "version", version } };
+        _shadowRows.Add(rows, tags);
+        _shadowDifferent.Add(different, tags);
+    }
+
+    public void ShadowFailed(string model, string version)
+        => _shadowFailures.Add(1, new TagList { { "model", model }, { "version", version } });
+
+    public void ShadowDropped(string model) => _shadowDropped.Add(1, new KeyValuePair<string, object?>("model", model));
     public void Failed(TagList tags) => _failures.Add(1, tags);
     public void Rejected(string model) => _rejected.Add(1, new KeyValuePair<string, object?>("model", model));
     public void Loaded(string model) => _loads.Add(1, new KeyValuePair<string, object?>("model", model));

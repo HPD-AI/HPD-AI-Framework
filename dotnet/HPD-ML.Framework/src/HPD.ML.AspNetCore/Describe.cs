@@ -15,6 +15,7 @@ internal static class Describe
         json.WriteNumber("bytes", info.Bytes);
         json.WriteBoolean("loaded", info.Loaded);
         json.WriteBoolean("pinned", info.Pinned);
+        Versions(json, info);
         json.WriteStartArray("operations");
         foreach (var operation in info.Contract.Operations)
         {
@@ -32,6 +33,46 @@ internal static class Describe
 
         json.WriteEndArray();
         json.WriteEndObject();
+    }
+
+    private static void Versions(Utf8JsonWriter json, ModelInfo info)
+    {
+        json.WriteStartArray("versions");
+        foreach (var version in info.Versions)
+        {
+            json.WriteStartObject();
+            json.WriteString("version", version.Version);
+            json.WriteString("role", version.Role.ToString().ToLowerInvariant());
+            if (version.Role == ModelRole.Share)
+                json.WriteNumber("share", version.Share);
+            json.WriteBoolean("loaded", version.Loaded);
+            if (version.Comparison is { } compared)
+            {
+                json.WriteStartObject("comparison");
+                json.WriteNumber("calls", compared.Calls);
+                json.WriteNumber("rows", compared.Rows);
+                json.WriteNumber("failed", compared.Failed);
+                json.WriteNumber("dropped", compared.Dropped);
+                json.WriteStartArray("columns");
+                foreach (var column in compared.Columns)
+                {
+                    json.WriteStartObject();
+                    json.WriteString("column", column.Column);
+                    json.WriteNumber("rows", column.Rows);
+                    json.WriteNumber("different", column.Different);
+                    if (column.MeanDifference is { } mean)
+                        json.WriteNumber("meanDifference", mean);
+                    json.WriteEndObject();
+                }
+
+                json.WriteEndArray();
+                json.WriteEndObject();
+            }
+
+            json.WriteEndObject();
+        }
+
+        json.WriteEndArray();
     }
 
     public static void OpenApi(Utf8JsonWriter json, string prefix, IReadOnlyList<ModelInfo> models)

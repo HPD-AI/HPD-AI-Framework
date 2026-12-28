@@ -29,6 +29,20 @@ for each file, which the JSON names. A file is never a path, so a caller cannot 
 Refusals are `application/problem+json`: 400 names each bad value; 404 for an unknown model or operation; 413 for too
 many rows or bytes (`MaxRequestBytes`, 16 MB); 415; 422 when the model cannot answer the rows; 429 when it is busy.
 
+## Versions
+
+With `MapHPDMLManagement`, a new version can be tried before it serves:
+
+| Request | Effect |
+|---|---|
+| `PUT /models/{name}` `{"file": "v2.zip", "share": 0.1}` | a tenth of calls |
+| `PUT /models/{name}` `{"file": "v2.zip", "shadow": true}` | runs on copies and is compared |
+| `POST /models/{name}/promote` `{"version": "..."}` | that version serves |
+| `DELETE /models/{name}/versions/{version}` | drops it |
+
+`GET /models/{name}` lists the versions and how a shadow compares. A request may carry a `"key"` beside `"rows"`, so
+that the same caller gets the same version.
+
 ## Sessions
 
 For a stateful operation: push rows as they arrive, and the model carries on from where it was.

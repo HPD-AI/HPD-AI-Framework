@@ -25,6 +25,28 @@ answer.Version; // which file answered: the SHA-256 of it
 - **Reports** calls, rows, failures, rejections, loads, unloads, call time, memory and active calls through
   `System.Diagnostics`, under `HPD.ML.Runtime`.
 
+## Versions
+
+A name serves one version, and can hold others beside it.
+
+```csharp
+await models.LoadAsync("price", "price-v2.zip", new() { Share = 0.1 });    // a tenth of calls
+await models.LoadAsync("price", "price-v3.zip", new() { Shadow = true });  // runs on copies, never answers
+await models.PromoteAsync("price", version);                               // it serves now
+await models.PromoteAsync("price", before);                                // and back
+models.Remove("price", version);
+```
+
+* Loading with neither a share nor a shadow replaces: the new file serves and the other versions are dropped.
+* A version has to take the same inputs and give the same outputs as the serving one, unless `AllowContractChange`.
+* A call may carry a `key`: the same key is answered by the same version while the shares stay as they are.
+* A session stays on the version it began with, also after a promotion, until that version is dropped.
+* The version that served before a promotion is kept, one deep, so that it can be promoted back.
+* `models["price"].Info.Versions` says how each shadow compares, column by column. A shadow is given calls of
+  `InvokeAsync` and `PredictAsync`, not pushes to sessions, and is skipped while calls are waiting.
+* Every version that is held counts towards `MemoryLimit`.
+* Which versions are held is not saved: after a restart, load them again.
+
 ## Sessions
 
 A stateful operation, such as forecasting or anomaly detection, can be given its rows as they arrive.

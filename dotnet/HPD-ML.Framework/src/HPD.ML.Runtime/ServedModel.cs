@@ -17,8 +17,8 @@ public sealed class ServedModel
 
     /// <summary>The model's answer to each row.</summary>
     /// <inheritdoc cref="InvokeAsync"/>
-    public Task<ModelAnswer> PredictAsync(IDataHandle rows, CancellationToken ct = default)
-        => _runtime.InvokeAsync(Name, ModelContract.Predict, rows, null, ct);
+    public Task<ModelAnswer> PredictAsync(IDataHandle rows, string? key = null, CancellationToken ct = default)
+        => _runtime.InvokeAsync(Name, ModelContract.Predict, rows, null, key, ct);
 
     /// <summary>
     /// Asks the model one of the questions that its contract names. A stateful model starts from the same state on every
@@ -27,12 +27,17 @@ public sealed class ServedModel
     /// <param name="operation">The name of the operation.</param>
     /// <param name="rows">Rows with the columns that the operation takes. Other columns are not read.</param>
     /// <param name="settings">The settings that differ from their defaults.</param>
+    /// <param name="key">
+    /// Who or what asks, such as a customer. Calls with the same key are answered by the same version while versions
+    /// share the calls and their shares stay. Null to pick by chance.
+    /// </param>
     /// <param name="ct">Stops waiting for the model, and stops the work between rows.</param>
     /// <exception cref="ArgumentException">The model has no such operation, or the rows or settings do not fit it.</exception>
     /// <exception cref="ModelBusyException">Too many calls are waiting for the model.</exception>
     public Task<ModelAnswer> InvokeAsync(
-        string operation, IDataHandle rows, Dictionary<string, object>? settings = null, CancellationToken ct = default)
-        => _runtime.InvokeAsync(Name, operation, rows, settings, ct);
+        string operation, IDataHandle rows, Dictionary<string, object>? settings = null, string? key = null,
+        CancellationToken ct = default)
+        => _runtime.InvokeAsync(Name, operation, rows, settings, key, ct);
 
     /// <summary>
     /// Begins a session with a stateful operation, or takes up the one of this key: in memory, or in the store.

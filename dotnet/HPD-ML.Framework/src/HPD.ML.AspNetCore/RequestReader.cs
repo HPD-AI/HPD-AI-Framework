@@ -105,14 +105,17 @@ internal static class RequestReader
         return body;
     }
 
-    public static (IDataHandle Rows, Dictionary<string, object>? Settings) Read(
+    public static (IDataHandle Rows, Dictionary<string, object>? Settings, string? Key) Read(
         JsonElement request, ModelOperation operation, Dictionary<string, byte[]> files, int mostRows)
     {
         if (request.ValueKind != JsonValueKind.Object)
             throw new Problem(400, "The request is an object with 'rows', and 'settings' if any differ from their defaults.");
         foreach (var property in request.EnumerateObject())
-            if (property.Name is not ("rows" or "settings"))
-                throw new Problem(400, $"There is no '{property.Name}' in a request: it has 'rows' and 'settings'.");
+            if (property.Name is not ("rows" or "settings" or "key"))
+                throw new Problem(400, $"There is no '{property.Name}' in a request: it has 'rows', 'settings' and 'key'.");
+        string? key = null;
+        if (request.TryGetProperty("key", out var who))
+            key = who.ValueKind == JsonValueKind.String ? who.GetString() : throw new Problem(400, "'key' is text.");
         if (!request.TryGetProperty("rows", out var given) || given.ValueKind != JsonValueKind.Array)
             throw new Problem(400, "'rows' is missing, or not a list.");
 
@@ -141,7 +144,7 @@ internal static class RequestReader
         if (errors.Count > 0)
             throw new Problem(400, "The rows cannot be read.", errors);
 
-        return (Materializer.Create(new Schema(schema), columns, rows.Length), Settings(request));
+        return (Materializer.Create(new Schema(schema), columns, rows.Length), Settings(request), key);
     }
 
     private static Dictionary<string, object>? Settings(JsonElement request)
