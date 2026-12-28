@@ -1124,6 +1124,15 @@ internal sealed partial class VoiceCallSession : ICallSessionControl
             // A hook may have written the turn's message under another ID.
             var wrote = events.OfType<UserMessageEvent>().Select(static written => written.ThreadExecutionId)
                 .ToHashSet(StringComparer.Ordinal);
+            var ranAs = new Dictionary<string, string>(StringComparer.Ordinal);
+            foreach (var started in events.OfType<ThreadExecutionStartedEvent>())
+            {
+                foreach (var answered in started.Inputs)
+                {
+                    if (answered.ClientInputId is { } sentAs)
+                        ranAs[sentAs] = started.ThreadExecutionId;
+                }
+            }
             var outcomes = new Dictionary<string, ThreadExecutionOutcome>(StringComparer.Ordinal);
             foreach (var finished in events.OfType<ThreadExecutionFinishedEvent>())
                 outcomes[finished.ThreadExecutionId] = finished.Outcome;
@@ -1131,7 +1140,8 @@ internal sealed partial class VoiceCallSession : ICallSessionControl
 
             bool IsLost(SentTurn turn, int index)
             {
-                if (turn.HeldBack || turn.ExecutionId is not { } execution)
+                if (turn.HeldBack ||
+                    (turn.ExecutionId ?? ranAs.GetValueOrDefault(turn.ToSend.ClientInputId ?? "")) is not { } execution)
                     return true;
                 if (wrote.Contains(execution))
                     return false;
@@ -1192,7 +1202,7 @@ internal sealed partial class VoiceCallSession : ICallSessionControl
             var sent = _turns.Sending(turn);
             try
             {
-                _turns.Admitted(sent, await setup.Channel.SendAsync(turn, cancellationToken).ConfigureAwait(false));
+                _turns.Admitted(sent, await setup.Channel.SendAsync(sent.ToSend, cancellationToken).ConfigureAwait(false));
             }
             catch
             {
@@ -1254,7 +1264,7 @@ internal sealed partial class VoiceCallSession : ICallSessionControl
     // How long a hang-up waits for the conversation to be saved.
     private static readonly TimeSpan HangUpWait = TimeSpan.FromSeconds(5);
 
-    private static readonly TimeSpan TurnEndPoll = TimeSpan.FromMilliseconds(5);
+    private static readonly TimeSpan TurnEndPoll = TimeSpan.FromMilliseconds(25);
 
     private bool ReplacementsPending()
     {

@@ -138,6 +138,10 @@ internal sealed class SentTurn(CallTurns call, ChannelInput input)
 
     public ChannelInput Input => input;
 
+    /// <summary>The input as it is sent. Its client input ID is the message's: hooks that write the message anew keep it, and
+    /// the thread's events name it, so the turn's execution is known whatever they do.</summary>
+    public ChannelInput ToSend => input.ClientInputId is null ? input with { ClientInputId = input.MessageId } : input;
+
     /// <summary>The execution that runs it as a turn of its own; null while it waits, or joined a running turn.</summary>
     public volatile string? ExecutionId;
 
@@ -190,10 +194,18 @@ internal sealed class CallTurnGate(TimeProvider time) : IAgentMiddleware
         if (_turns.IsEmpty || context.Input is not UserMessagesInputEvent { Messages: { Count: > 0 } messages } input)
             return Task.CompletedTask;
         var turns = new List<SentTurn>(messages.Count);
-        foreach (var message in messages)
+        if (input.ClientInputId is { } sentAs && _turns.TryGetValue(sentAs, out var one))
         {
-            if (message.MessageId is { } messageId && _turns.TryGetValue(messageId, out var turn))
-                turns.Add(turn);
+            // The input is the turn, even when a hook before this one wrote its messages anew.
+            turns.AddRange(Enumerable.Repeat(one, messages.Count));
+        }
+        else
+        {
+            foreach (var message in messages)
+            {
+                if (message.MessageId is { } messageId && _turns.TryGetValue(messageId, out var turn))
+                    turns.Add(turn);
+            }
         }
         if (turns.Count == 0)
             return Task.CompletedTask;
@@ -203,7 +215,10 @@ internal sealed class CallTurnGate(TimeProvider time) : IAgentMiddleware
         foreach (var turn in turns)
             wanted |= turn.Call.TryRun(turn, input.ThreadExecutionId, shared);
         if (!wanted)
+        {
             context.CancelInput("the call ended");
+            turns.ForEach(Forget);
+        }
         return Task.CompletedTask;
     }
 }

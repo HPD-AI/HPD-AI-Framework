@@ -345,6 +345,40 @@ public sealed class LastWordsTests
     }
 
     [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ATurnThatWaited_WithAFilterAheadOfEveryOther_IsNotWrittenTwice_NorAnsweredLate(bool hangUpBeforeItStarts)
+    {
+        var chat = new StepClient("typed answer", "Hello") { Hold = true };
+        var commits = new Commits();
+        await using var scene = await Scene.StartAsync(
+            chat, commits, voice: static options => options.WhenBusy = AgentBusyBehavior.Queue, first: new InputFilter());
+        var typed = scene.Runtime.RunAsync("typed", scene.Thread.SessionId, scene.Thread.ThreadId);
+        await chat.Entered.Task.WaitAsync(Wait);
+        scene.Pipeline.Say("my card is 4242");
+        await commits.SentAsync(1);
+        if (hangUpBeforeItStarts)
+        {
+            await scene.HangUpAsync();
+            chat.Go.SetResult();
+            await typed.WaitAsync(Wait);
+            await scene.UntilAsync(static history => history.Count == 3, "the words are saved");
+            await scene.Runtime.SayAsync(scene.Thread, "after").AsTask().WaitAsync(Wait);
+            // This filter handles turns only, not messages nobody answers, so it does not see these words. One of them, no answer.
+            Assert.Equal(["user:typed", "assistant:typed answer", "user:my card is 4242", "assistant:after"], await scene.HistoryAsync());
+            Assert.Equal(1, chat.Calls);
+            return;
+        }
+
+        chat.Go.SetResult();
+        await typed.WaitAsync(Wait);
+        await scene.UntilAsync(static history => history.Count == 4, "it is answered");
+        await scene.HangUpAsync();
+        Assert.Equal(
+            ["user:typed", "assistant:typed answer", "user:my card is ****", "assistant:Hello"], await scene.HistoryAsync());
+    }
+
+    [Theory]
     [InlineData("mail ada@example.com", "user:mail [EMAIL_REDACTED]")]
     [InlineData("my card is 4111 1111 1111 1111", null)]
     public async Task HangingUp_WhileThePrivateDataFilterReadsATurn_StoresNothingRaw_AndTheThreadStaysUsable(string said, string? saved)
@@ -555,7 +589,8 @@ public sealed class LastWordsTests
             IEndOfTurnReducer? reducer = null,
             Action<AgentConfig>? configure = null,
             Action<VoiceOptions>? voice = null,
-            IAgentMiddleware? middleware = null)
+            IAgentMiddleware? middleware = null,
+            IAgentMiddleware? first = null)
         {
             // No preemptive replies, so every model call is an answer to a turn.
             var agent = new AgentConfig { Name = AgentId }.WithChatClient(chat).WithVoice(static settings => settings with
@@ -566,6 +601,8 @@ public sealed class LastWordsTests
             var builder = new AgentRuntimeBuilder().AddAgent(AgentId, agent, isDefault: true).WithPermissions().AddVoice(voice);
             if (middleware is not null)
                 builder.WithMiddleware(middleware);
+            if (first is not null)
+                builder.InsertMiddlewareBefore<IAgentMiddleware>(first);
             var scene = new Scene { Runtime = await builder.BuildAsync(), Pipeline = new FakePipeline { Reducer = reducer } };
             scene.Runtime.GetFeature<VoiceFeature>().Pipeline = scene.Pipeline;
             scene.Runtime.Subscribe<CallEndedEvent>(scene._ended.Enqueue);
