@@ -34,7 +34,14 @@ internal sealed partial class VoiceFeature : IAgentRuntimeFeature
     /// <summary>The options, once the runtime is built.</summary>
     public VoiceOptions Options { get; private set; } = new();
 
-    public VoiceFeature() => Pipeline = new DefaultVoicePipeline(() => TimeProvider);
+    public VoiceFeature()
+    {
+        Pipeline = new DefaultVoicePipeline(() => TimeProvider);
+        TurnGate = new CallTurnGate(TimeProvider.System);
+    }
+
+    /// <summary>Holds back the turns of calls that ended.</summary>
+    public CallTurnGate TurnGate { get; }
 
     /// <summary>Creates each call's pipeline parts: <see cref="DefaultVoicePipeline"/> unless replaced (tests use fakes).</summary>
     public IVoicePipeline Pipeline { get; set; }

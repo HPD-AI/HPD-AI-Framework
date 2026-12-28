@@ -92,7 +92,7 @@ public sealed class LastWordsTests
     }
 
     [Fact]
-    public async Task HangingUp_AsTheCallerSpeaksOverTheReply_NeverWritesTheirWordsBeforeTheHeardText()
+    public async Task HangingUp_AsTheCallerSpeaksOverTheReply_SavesTheirWordsAfterTheHeardText_AndOnce()
     {
         await using var scene = await Scene.StartAsync(new StepClient("Hello, I am the agent"));
         scene.Pipeline.Say("hi");
@@ -107,9 +107,13 @@ public sealed class LastWordsTests
         Assert.Equal("assistant:Hello", (await scene.HistoryAsync())[1]);
         var events = await scene.EventsAsync();
         var replaced = Assert.Single(events.OfType<ThreadMessageReplacedEvent>()).ThreadSequenceNumber;
-        // Said as the caller hung up: heard in time or not, but never written before the heard text.
+        // Said as the caller hung up: not heard in time, or sent as a turn just before, or saved by the hang-up, which never
+        // writes them before the heard text.
+        var turns = events.OfType<MessageTurnStartedEvent>().Select(static turn => turn.ThreadExecutionId).ToHashSet();
         Assert.All(
-            events.OfType<UserMessageEvent>().Skip(1), message => Assert.True(message.ThreadSequenceNumber > replaced));
+            events.OfType<UserMessageEvent>().Where(message => !turns.Contains(message.ThreadExecutionId)),
+            message => Assert.True(message.ThreadSequenceNumber > replaced));
+        Assert.True((await scene.HistoryAsync()).Count(static line => line == "user:" + Words) <= 1);
     }
 
     [Fact]
@@ -268,6 +272,247 @@ public sealed class LastWordsTests
         Assert.Contains(chat.Requests.Single(), static message => message.Text == Words);
     }
 
+    [Fact]
+    public async Task ATurnThePrivateDataFilterBlocked_IsNotSavedAtTheHangUp_AndTheThreadStaysUsable()
+    {
+        var chat = new StepClient("Hello");
+        await using var scene = await Scene.StartAsync(chat, middleware: new PIIMiddleware());
+        scene.Pipeline.Say("my card is 4111 1111 1111 1111");
+        await scene.TurnEndedAsync(ThreadExecutionOutcome.Failed);
+
+        await scene.HangUpAsync();
+
+        Assert.Empty(await scene.HistoryAsync());
+        Assert.Equal(0, chat.Calls);
+        Assert.Equal("Hello", (await scene.Runtime.RunAsync("hi", scene.Thread.SessionId, scene.Thread.ThreadId).WaitAsync(Wait)).Text);
+    }
+
+    [Theory]
+    [InlineData("mail me at ada@example.com", "user:mail me at [EMAIL_REDACTED]")]
+    [InlineData("my card is 4111 1111 1111 1111", null)]
+    public async Task UndecidedWords_GoThroughThePrivateDataFilter_AsThoseOfATurnDo(string said, string? saved)
+    {
+        var decides = new Decides(1);
+        await using var scene = await Scene.StartAsync(new StepClient("Hello"), decides, middleware: new PIIMiddleware());
+        scene.Pipeline.Say("write to ada@example.com");
+        await scene.UntilAsync(static history => history.Count == 2, "the turn is saved");
+        scene.Pipeline.Say(said);
+        await decides.HeardAsync(2);
+
+        await scene.HangUpAsync();
+
+        string[] expected = ["user:write to [EMAIL_REDACTED]", "assistant:Hello"];
+        Assert.Equal(saved is null ? expected : [.. expected, saved], await scene.HistoryAsync());
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ATurnAHookRefuses_IsNotSaved_BeforeTheHangUpOrWhileItEnds(bool duringTheHangUp)
+    {
+        var refuses = new RefusesTurns(duringTheHangUp);
+        var chat = new StepClient("Hello");
+        await using var scene = await Scene.StartAsync(chat, middleware: refuses);
+        scene.Pipeline.Say(Words);
+        await refuses.Entered.Task.WaitAsync(Wait);
+        if (!duringTheHangUp)
+            await scene.TurnEndedAsync(ThreadExecutionOutcome.Failed);
+
+        Assert.True(await scene.HangUpAsync() < Prompt);
+
+        Assert.Empty(await scene.HistoryAsync());
+        Assert.Equal(0, chat.Calls);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ATurnAnInputHookRefusedOrRewrote_DoesNotComeBackRaw(bool hangUpDuringTheAnswer)
+    {
+        var chat = new StepClient("Hello") { Hold = hangUpDuringTheAnswer };
+        await using var scene = await Scene.StartAsync(chat, middleware: new InputFilter());
+        scene.Pipeline.Say("drop 4242");
+        await scene.TurnEndedAsync(ThreadExecutionOutcome.Succeeded);
+        scene.Pipeline.Say("my card is 4242");
+        await chat.Entered.Task.WaitAsync(Wait);
+        if (!hangUpDuringTheAnswer)
+            await scene.UntilAsync(static history => history.Count == 2, "it is answered");
+
+        await scene.HangUpAsync();
+
+        string[] saved = hangUpDuringTheAnswer ? ["user:my card is ****"] : ["user:my card is ****", "assistant:Hello"];
+        Assert.Equal(saved, await scene.HistoryAsync());
+    }
+
+    [Theory]
+    [InlineData("mail ada@example.com", "user:mail [EMAIL_REDACTED]")]
+    [InlineData("my card is 4111 1111 1111 1111", null)]
+    public async Task HangingUp_WhileThePrivateDataFilterReadsATurn_StoresNothingRaw_AndTheThreadStaysUsable(string said, string? saved)
+    {
+        var reading = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var filter = new PIIMiddleware
+        {
+            // An outside detector that takes its time over the turn.
+            ExternalDetector = async (_, token) =>
+            {
+                if (reading.TrySetResult())
+                    await Task.Delay(Timeout.Infinite, token);
+                return [];
+            }
+        };
+        await using var scene = await Scene.StartAsync(new StepClient("Hello"), middleware: filter);
+        scene.Pipeline.Say(said);
+        await reading.Task.WaitAsync(Wait);
+
+        Assert.True(await scene.HangUpAsync() < Prompt);
+
+        Assert.Equal(saved is null ? [] : [saved], await scene.HistoryAsync());
+        Assert.Equal("Hello", (await scene.Runtime.RunAsync("hi", scene.Thread.SessionId, scene.Thread.ThreadId).WaitAsync(Wait)).Text);
+    }
+
+    [Fact]
+    public async Task ATurnThatWaitedForAnotherClients_EndsWithTheCall_AndStartsNoOtherTool()
+    {
+        var running = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var second = 0;
+        var chat = new StepClient("typed answer", "call:Slow", "call:Second", "done") { Hold = true };
+        var decides = new Decides(1);
+        await using var scene = await Scene.StartAsync(
+            chat, decides,
+            agent =>
+            {
+                agent.Functions.Add(Tool("Slow", async (_, token) =>
+                {
+                    running.TrySetResult();
+                    await Task.Delay(300, CancellationToken.None);
+                    return "slow";
+                }));
+                agent.Functions.Add(Tool("Second", (_, _) =>
+                {
+                    Interlocked.Increment(ref second);
+                    return Task.FromResult<object?>("x");
+                }));
+            },
+            static options => options.WhenBusy = AgentBusyBehavior.Queue);
+        var typed = scene.Runtime.RunAsync("typed", scene.Thread.SessionId, scene.Thread.ThreadId);
+        await chat.Entered.Task.WaitAsync(Wait);
+        scene.Pipeline.Say("first");
+        await decides.HeardAsync(1);
+        await Task.Delay(100);
+        chat.Go.SetResult();
+        await typed.WaitAsync(Wait);
+        await running.Task.WaitAsync(Wait);
+        scene.Pipeline.Say("and more");
+        await decides.HeardAsync(2);
+
+        Assert.True(await scene.HangUpAsync() < Prompt);
+
+        Assert.Equal((0, 2), (second, chat.Calls));
+        var history = await scene.HistoryAsync();
+        Assert.Equal(["user:typed", "user:first", "user:and more"], history.Where(static line => line.StartsWith("user:", StringComparison.Ordinal)));
+        Assert.Equal("user:and more", history[^1]);
+    }
+
+    [Fact]
+    public async Task SeveralLastMessages_KeepTheirOrder_WhenTheThreadIsBusyLongerThanTheCallWaits()
+    {
+        var chat = new StepClient("Hello, I am the agent", "for the text client");
+        var decides = new Decides(2);
+        await using var scene = await Scene.StartAsync(chat, decides, voice: static options => options.WhenBusy = AgentBusyBehavior.Queue);
+        scene.Pipeline.Say("hi");
+        await scene.UntilAsync(static history => history.Count == 2, "the first reply is saved");
+        chat.Hold = true;
+        var typed = scene.Runtime.RunAsync("typed", scene.Thread.SessionId, scene.Thread.ThreadId);
+        await WaitUntilAsync(() => chat.Calls == 2, "the typed turn runs");
+        scene.Pipeline.Say("one");
+        await decides.HeardAsync(2);
+        scene.Pipeline.Say("two");
+        await decides.HeardAsync(3);
+        scene.Pipeline.Outbound.Cut = new SpeechCut((await scene.MessagesAsync())[1].MessageId!, "Hello", TimeSpan.FromSeconds(1));
+        scene.Pipeline.Outbound.Speaking = true;
+
+        Assert.InRange(await scene.HangUpAsync(), Prompt, TimeSpan.FromSeconds(20));
+        chat.Go.SetResult();
+        await typed.WaitAsync(Wait);
+        await scene.UntilAsync(static history => history.Count == 6, "both are saved");
+
+        Assert.Equal(
+            ["user:hi", "assistant:Hello", "user:typed", "assistant:for the text client", "user:one", "user:two"],
+            await scene.HistoryAsync());
+        Assert.Equal(2, chat.Calls);
+    }
+
+    [Fact]
+    public async Task AMessageRemovedDuringTheCall_DoesNotComeBack()
+    {
+        await using var scene = await Scene.StartAsync(new StepClient("Hello"));
+        scene.Pipeline.Say(Words);
+        await scene.TurnEndedAsync(ThreadExecutionOutcome.Succeeded);
+        var store = scene.Runtime.SessionStore;
+        await store.DeleteThreadAsync(scene.Thread.SessionId, scene.Thread.ThreadId);
+        await scene.Runtime.CreateThreadAsync(scene.Thread.SessionId, scene.Thread.ThreadId);
+
+        await scene.HangUpAsync();
+
+        Assert.Empty(await scene.HistoryAsync());
+    }
+
+    [Theory]
+    [InlineData(AgentBusyBehavior.Interrupt)]
+    [InlineData(AgentBusyBehavior.Queue)]
+    [InlineData(AgentBusyBehavior.Join)]
+    [InlineData(AgentBusyBehavior.Reject)]
+    public async Task HangingUp_WithASecondTurnSent_AsksTheModelNothingMore_WhateverWhenBusySays(AgentBusyBehavior whenBusy)
+    {
+        var chat = new StepClient("Hello") { Hold = true };
+        var commits = new Commits();
+        await using var scene = await Scene.StartAsync(chat, commits, voice: options => options.WhenBusy = whenBusy);
+        scene.Pipeline.Say("first");
+        await chat.Entered.Task.WaitAsync(Wait);
+        scene.Pipeline.Say("second");
+        if (whenBusy == AgentBusyBehavior.Interrupt)
+            await WaitUntilAsync(() => chat.Calls == 2, "the second turn runs");
+        await commits.SentAsync(2);
+        var asked = chat.Calls;
+
+        Assert.True(await scene.HangUpAsync() < Prompt);
+        chat.Go.TrySetResult();
+        // Behind everything the call left on the thread.
+        await scene.Runtime.SayAsync(scene.Thread, "after").AsTask().WaitAsync(Wait);
+        await scene.Runtime.SayAsync(scene.Thread, "after").AsTask().WaitAsync(Wait);
+
+        // A turn that was refused because the thread was busy is not saved: the application chose that.
+        string[] said = whenBusy == AgentBusyBehavior.Reject ? ["user:first"] : ["user:first", "user:second"];
+        Assert.Equal([.. said, "assistant:after", "assistant:after"], await scene.HistoryAsync());
+        Assert.Equal(asked, chat.Calls);
+    }
+
+    [Fact]
+    public async Task WordsThatJoinedAnotherClientsTurn_AreNotAnsweredAfterTheHangUp_WhenThatTurnEndsWithoutReadingThem()
+    {
+        var chat = new StepClient("Hello") { Hold = true };
+        var commits = new Commits();
+        await using var scene = await Scene.StartAsync(chat, commits, voice: static options => options.WhenBusy = AgentBusyBehavior.Join);
+        var typed = scene.Runtime.RunAsync("typed", scene.Thread.SessionId, scene.Thread.ThreadId);
+        await chat.Entered.Task.WaitAsync(Wait);
+        scene.Pipeline.Say(Words);
+        await commits.SentAsync(1);
+        await scene.HangUpAsync();
+
+        var running = (await scene.Runtime.Executions.GetActiveAsync(scene.Thread)).ThreadExecutionId!;
+        await scene.Runtime.RunAsync(new CancelInputEvent
+        {
+            SessionId = scene.Thread.SessionId, ThreadId = scene.Thread.ThreadId, ThreadExecutionId = running
+        });
+        await scene.UntilAsync(static history => history.Count == 2, "the words are saved");
+        await scene.Runtime.SayAsync(scene.Thread, "after").AsTask().WaitAsync(Wait);
+        await scene.Runtime.SayAsync(scene.Thread, "after").AsTask().WaitAsync(Wait);
+
+        Assert.Equal(["user:typed", "user:" + Words, "assistant:after", "assistant:after"], await scene.HistoryAsync());
+        Assert.Equal(1, chat.Calls);
+        await Record.ExceptionAsync(() => typed.WaitAsync(Wait));
+    }
+
     private static AIFunction Tool(
         string name, Func<FunctionExecutionContext, CancellationToken, Task<object?>> run, bool permission = false) =>
         HPDAIFunctionFactory.Create(
@@ -293,6 +538,17 @@ public sealed class LastWordsTests
         public ThreadKey Thread { get; private set; }
 
         public int CallerTurns => _ended.Single().CallerTurns;
+
+        /// <summary>Waits until the first turn has ended.</summary>
+        public async Task TurnEndedAsync(ThreadExecutionOutcome outcome)
+        {
+            var since = Stopwatch.GetTimestamp();
+            while ((await EventsAsync()).OfType<ThreadExecutionFinishedEvent>().FirstOrDefault()?.Outcome is not { } ended || ended != outcome)
+            {
+                Assert.True(Stopwatch.GetElapsedTime(since) < Wait, "Timed out waiting until the turn has ended.");
+                await Task.Delay(10);
+            }
+        }
 
         public static async Task<Scene> StartAsync(
             StepClient chat,
@@ -369,7 +625,7 @@ public sealed class LastWordsTests
         public ConcurrentQueue<IReadOnlyList<ChatMessage>> Requests { get; } = new();
 
         /// <summary>Holds each answer until <see cref="Go"/>.</summary>
-        public bool Hold { get; init; }
+        public bool Hold { get; set; }
 
         public TaskCompletionSource Entered { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
@@ -414,6 +670,35 @@ public sealed class LastWordsTests
         }
     }
 
+    // Refuses every turn, as an application's own filter does: at once, or while the turn is cancelled.
+    private sealed class RefusesTurns(bool whenCancelled) : IAgentMiddleware
+    {
+        public TaskCompletionSource Entered { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public async Task BeforeMessageTurnAsync(BeforeMessageTurnContext context, CancellationToken cancellationToken)
+        {
+            Entered.TrySetResult();
+            if (whenCancelled)
+                await Task.Delay(Timeout.Infinite, cancellationToken).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+            throw new InvalidOperationException("refused");
+        }
+    }
+
+    // An application's filter over turns: drops some, and writes others anew without their ID.
+    private sealed class InputFilter : IAgentMiddleware
+    {
+        public Task BeforeInputAsync(BeforeInputContext context, CancellationToken cancellationToken)
+        {
+            if (context.Input is not UserMessagesInputEvent { Messages: [{ Text: var text }] } input)
+                return Task.CompletedTask;
+            if (text.StartsWith("drop", StringComparison.Ordinal))
+                context.CancelInput("private");
+            else
+                context.ReplaceInput(input with { Messages = [new ChatMessage(ChatRole.User, text.Replace("4242", "****"))] });
+            return Task.CompletedTask;
+        }
+    }
+
     // Ends the caller's turn on each of the first final transcripts, and never after them.
     private sealed class Decides(int turns) : IEndOfTurnReducer
     {
@@ -431,6 +716,26 @@ public sealed class LastWordsTests
         }
 
         public void Reset() { }
+    }
+
+    // Ends the caller's turn on each final transcript, and tells when the channel has taken it.
+    private sealed class Commits : IEndOfTurnReducer
+    {
+        private int _committed;
+        private int _sent;
+
+        public Task SentAsync(int turns) => WaitUntilAsync(() => Volatile.Read(ref _sent) >= turns, "the turns are sent");
+
+        public EndOfTurnDecision Reduce(TurnEvidence evidence)
+        {
+            if (evidence is not TurnEvidence.Transcript { Text.IsFinal: true })
+                return EndOfTurnDecision.Wait;
+            _committed++;
+            return EndOfTurnDecision.Commit;
+        }
+
+        // The turn loop starts over once a turn is sent.
+        public void Reset() => Volatile.Write(ref _sent, _committed);
     }
 
     // The other party's phone rings and is never answered.

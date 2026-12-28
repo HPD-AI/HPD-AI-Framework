@@ -62,13 +62,17 @@ internal sealed partial class VoiceCallSession : ICallSessionControl
         _binding = binding;
         _target = target;
         _logger = feature.Logger;
+        _turns = new CallTurns(feature.TurnGate, feature.TimeProvider);
     }
 
     // A chat call's end. The token is cancelled HangUpWait after the hang-up; the turn loop hands over what the caller said
-    // last, oldest first; and the turn this call's caller asked for is cancelled, never another client's on the thread.
+    // last, oldest first; and the turns this call's caller asked for are cancelled, never another client's on the thread.
+    // _workflowTurn: the last run of a binding other than an agent, whose turns are not in _turns.
     private CancellationToken _closing;
     private readonly TaskCompletionSource<IReadOnlyList<ChannelInput>> _lastWords = new(TaskCreationOptions.RunContinuationsAsynchronously);
-    private volatile string? _ownTurn;
+    private readonly CallTurns _turns;
+    private volatile string? _workflowTurn;
+    private volatile bool _spokeAtHangUp;
 
     /// <param name="callToken">The call host's token: cancelled when the call ends.</param>
     public async Task RunAsync(CancellationToken callToken)
@@ -280,6 +284,8 @@ internal sealed partial class VoiceCallSession : ICallSessionControl
             await _call.HangUpAsync(CallEnd.HostStopped, CancellationToken.None).ConfigureAwait(false);
         }
 
+        _turns.HangUp();
+        _spokeAtHangUp = outbound?.Value is { IsSpeaking: true } or { IsPaused: true };
         await stop.CancelAsync().ConfigureAwait(false);
         closing.CancelAfter(HangUpWait);
         // The speech stops first, so what was heard ends at the hang-up.
@@ -295,11 +301,19 @@ internal sealed partial class VoiceCallSession : ICallSessionControl
         await QuietlyAsync(hearing, "hearing").ConfigureAwait(false);
         await QuietlyAsync(keypad, "keypad").ConfigureAwait(false);
         await latency.FlushAsync().ConfigureAwait(false);
+        _turns.Close();
         Task[] replacements;
         lock (_replacements)
             replacements = [.. _replacements];
-        foreach (var replacement in replacements)
-            await QuietlyAsync(replacement, "heard-text replacement").ConfigureAwait(false);
+        try
+        {
+            // One still behind another client's turn is written after it; the call does not wait for that. A realtime call
+            // has waited for its own already.
+            await Task.WhenAll(replacements).WaitAsync(_closing).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException)
+        {
+        }
         return reason;
     }
 
@@ -414,8 +428,9 @@ internal sealed partial class VoiceCallSession : ICallSessionControl
             if (output is ChannelOutput.TurnFinished or ChannelOutput.TurnFailed)
             {
                 Interlocked.Decrement(ref _turnsRunning);
-                if (output.Source.Event.ThreadExecutionId == _ownTurn)
-                    _ownTurn = null;
+                _turns.Finished(
+                    output.Source.Event.ThreadExecutionId,
+                    cancelled: output is ChannelOutput.TurnFinished { Outcome: ThreadExecutionOutcome.Cancelled });
             }
             if (output is ChannelOutput.TurnStarted turn)
             {
@@ -657,13 +672,11 @@ internal sealed partial class VoiceCallSession : ICallSessionControl
         public ChannelInput? Decided { get; set; }
 
         public bool Transcribed { get; set; }
-
-        public ChannelInput? Sent { get; set; }
     }
 
     // The turn loop ended, at a hang-up or because speech to text did: what the caller said that may not be saved yet, for
-    // KeepConversationAsync. The turn sent last, whose message its execution may not have written; a turn whose send was
-    // broken off; and words already final whose end of turn was not decided, unless they would not have been a turn.
+    // KeepConversationAsync, next to the turns it sent: a turn whose send was broken off, and words already final whose end of
+    // turn was not decided, unless they would not have been a turn.
     private async Task HandOverLastWordsAsync(
         VoiceCallSetup setup,
         PendingTurn pending,
@@ -673,9 +686,6 @@ internal sealed partial class VoiceCallSession : ICallSessionControl
         var turn = pending.Text;
         List<ChannelInput> last = [];
         List<ChannelInput> untranscribed = [];
-        // Another binding, such as a workflow, keeps what it was sent in its own way.
-        if (pending.Sent is { } sent && setup.AgentId is not null)
-            last.Add(sent);
         if (pending.Decided is { } decided)
         {
             last.Add(decided);
@@ -688,6 +698,8 @@ internal sealed partial class VoiceCallSession : ICallSessionControl
         {
             if (item is TurnEvidence.Transcript { Text.IsFinal: true } heard)
                 turn.Add(heard.Text);
+            else if (item is TurnEvidence.SpeechStarted)
+                pending.Over |= _spokeAtHangUp;
         }
         turn.DropInterim();
         // Words said while a permission request waits answer it and are not a turn.
@@ -916,7 +928,6 @@ internal sealed partial class VoiceCallSession : ICallSessionControl
                         latency.Withdrawn();
                         throw;
                     }
-                    pending.Sent = pending.Decided;
                     pending.Decided = null;
                     turn.Sent();
                     preemptive.Reset();
@@ -1002,7 +1013,7 @@ internal sealed partial class VoiceCallSession : ICallSessionControl
         return true;
     }
 
-    // A chat call ended, its speech cut. In this order, all within HangUpWait of the hang-up: the turn its caller asked for is
+    // A chat call ended, its speech cut. In this order, all within HangUpWait of the hang-up: the turns its caller asked for are
     // cancelled, history keeps what the caller heard of the replies, and then what the caller said last, without a reply. What
     // another client's turn on the thread holds up past the wait is still written after it: only the call stops waiting.
     private async Task KeepConversationAsync(VoiceCallSetup setup, Task hearing, SpeechCut? cut)
@@ -1022,12 +1033,17 @@ internal sealed partial class VoiceCallSession : ICallSessionControl
                 _call.Id, HangUpWait);
         }
 
-        if (_ownTurn is { } turn)
+        var sent = _turns.Unsettled();
+        var cancelled = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var turn in sent.Where(static turn => turn is { Ended: false, Shared: false })
+                     .Select(static turn => turn.ExecutionId).Append(_workflowTurn).OfType<string>().Distinct().ToList())
         {
             try
             {
-                await setup.Channel.InterruptAsync("hang-up-" + Guid.NewGuid().ToString("N"), turn, "call ended", _closing)
-                    .ConfigureAwait(false);
+                var result = await setup.Channel.InterruptAsync(
+                    "hang-up-" + Guid.NewGuid().ToString("N"), turn, "call ended", _closing).ConfigureAwait(false);
+                if (result.Disposition == AgentInputDisposition.Accepted)
+                    cancelled.Add(turn);
             }
             catch (Exception exception)
             {
@@ -1050,38 +1066,89 @@ internal sealed partial class VoiceCallSession : ICallSessionControl
                 _call.Id, HangUpWait);
         }
 
-        foreach (var words in await NotYetSavedAsync(last).ConfigureAwait(false))
+        last = [.. await LostAsync(sent, cancelled).ConfigureAwait(false), .. last];
+        if (last.Count == 0)
+            return;
+        try
         {
-            var saving = SaveAsync(setup, words);
-            try
-            {
-                await saving.WaitAsync(_closing).ConfigureAwait(false);
-            }
-            catch (OperationCanceledException)
-            {
-                _logger.LogWarning(
-                    "Call {CallId}: what the caller said last was not saved within {Wait} of the hang-up; it is saved once the " +
-                    "thread is free.", _call.Id, HangUpWait);
-            }
+            await SaveAllAsync(setup, last).WaitAsync(_closing).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException)
+        {
+            _logger.LogWarning(
+                "Call {CallId}: what the caller said last was not saved within {Wait} of the hang-up; it is saved once the " +
+                "thread is free.", _call.Id, HangUpWait);
         }
     }
 
-    // The words whose message the thread does not have. One whose turn is just writing it stays: saving it looks again.
-    private async Task<IReadOnlyList<ChannelInput>> NotYetSavedAsync(IReadOnlyList<ChannelInput> last)
+    // One after another, so they stay in order however long the thread is busy; it goes on when the call stops waiting.
+    private async Task SaveAllAsync(VoiceCallSetup setup, IReadOnlyList<ChannelInput> last)
     {
-        if (last.Count == 0 || _thread is not { } thread)
-            return last;
+        foreach (var words in last)
+            await SaveAsync(setup, words).ConfigureAwait(false);
+    }
+
+    // Of the turns sent, those whose message was lost because the hang-up came first. The thread's events say so: a message
+    // written once and removed since stays away, and one whose turn ended by itself without writing it was refused by a hook.
+    private async Task<IReadOnlyList<ChannelInput>> LostAsync(IReadOnlyList<SentTurn> sent, HashSet<string> cancelled)
+    {
+        if (sent.Count == 0 || _thread is not { } thread)
+            return [];
+        var context = _feature.Context.Runtime;
+        // Not _closing: another client's turn may have used that up, and what was sent still follows it.
+        using var reading = new CancellationTokenSource(HangUpWait);
         try
         {
-            var history = await _feature.Context.Runtime.SessionStore.ProjectThreadAsync(
-                thread.SessionId, thread.ThreadId, ThreadProjectionPurpose.ThreadHistory, _closing).ConfigureAwait(false);
+            // A cancelled turn can still refuse its message while it ends.
+            while ((await context.Executions.GetActiveAsync(thread, reading.Token).ConfigureAwait(false)).ThreadExecutionId is { } running &&
+                   cancelled.Contains(running))
+            {
+                if (_closing.IsCancellationRequested)
+                {
+                    _logger.LogWarning(
+                        "Call {CallId}: the turn cancelled at the hang-up did not end within {Wait}; if it had not saved what the caller " +
+                        "said, that is not saved.", _call.Id, HangUpWait);
+                    break;
+                }
+                await Task.Delay(TurnEndPoll, reading.Token).ConfigureAwait(false);
+            }
+
+            var history = await context.SessionStore.ProjectThreadAsync(
+                thread.SessionId, thread.ThreadId, ThreadProjectionPurpose.ThreadHistory, reading.Token).ConfigureAwait(false);
             var saved = history?.Messages.Select(static message => message.MessageId).ToHashSet(StringComparer.Ordinal) ?? [];
-            return [.. last.Where(words => !saved.Contains(words.MessageId))];
+            if (sent.All(turn => saved.Contains(turn.Input.MessageId)))
+                return [];
+
+            var events = await context.SessionStore.CollectThreadEventsAsync(thread, reading.Token).ConfigureAwait(false) ?? [];
+            saved.UnionWith(events.OfType<UserMessageEvent>().Select(static written => written.MessageId));
+            // A hook may have written the turn's message under another ID.
+            var wrote = events.OfType<UserMessageEvent>().Select(static written => written.ThreadExecutionId)
+                .ToHashSet(StringComparer.Ordinal);
+            var outcomes = new Dictionary<string, ThreadExecutionOutcome>(StringComparer.Ordinal);
+            foreach (var finished in events.OfType<ThreadExecutionFinishedEvent>())
+                outcomes[finished.ThreadExecutionId] = finished.Outcome;
+            return [.. sent.Where((turn, index) => !saved.Contains(turn.Input.MessageId) && IsLost(turn, index)).Select(static turn => turn.Input)];
+
+            bool IsLost(SentTurn turn, int index)
+            {
+                if (turn.HeldBack || turn.ExecutionId is not { } execution)
+                    return true;
+                if (wrote.Contains(execution))
+                    return false;
+                // Without an outcome it never started, and does not any more; one cancelled but still ending may yet refuse it.
+                if (!outcomes.TryGetValue(execution, out var outcome))
+                    return !cancelled.Contains(execution);
+                // A turn cancelled earlier in the call, because the caller went on talking, stays as that left it.
+                return outcome == ThreadExecutionOutcome.Cancelled && (cancelled.Contains(execution) || index == sent.Count - 1);
+            }
         }
         catch (Exception exception)
         {
-            _logger.LogDebug(exception, "Call {CallId}: reading the conversation at the hang-up failed.", _call.Id);
-            return last;
+            // Without the events nothing tells a lost message from one a hook refused, so none is written.
+            _logger.LogWarning(exception,
+                "Call {CallId}: could not tell within {Wait} of the hang-up whether the turns sent last were saved; they are left as they are.",
+                _call.Id, HangUpWait);
+            return [];
         }
     }
 
@@ -1090,11 +1157,16 @@ internal sealed partial class VoiceCallSession : ICallSessionControl
     {
         try
         {
-            await setup.Channel.AppendUserMessageAsync(words, CancellationToken.None).ConfigureAwait(false);
-        }
-        catch (ObjectDisposedException)
-        {
-            // The runtime is stopping.
+            try
+            {
+                await setup.Channel.AppendUserMessageAsync(words, CancellationToken.None).ConfigureAwait(false);
+            }
+            catch (ObjectDisposedException) when (_thread is not null)
+            {
+                // The call stopped waiting and closed its channel before the thread was free for these words.
+                await _feature.Context.Runtime.AppendUserMessageAsync(
+                    _thread.Value, words.ToUserMessage(), agentId: setup.AgentId, cancellationToken: CancellationToken.None).ConfigureAwait(false);
+            }
         }
         catch (Exception exception)
         {
@@ -1105,14 +1177,29 @@ internal sealed partial class VoiceCallSession : ICallSessionControl
     // Sends the caller's turn. A token cancelled before the turn is admitted withdraws it.
     private async Task SendTurnAsync(VoiceCallSetup setup, ChannelInput turn, CancellationToken cancellationToken)
     {
-        var admission = await setup.Channel.SendAsync(turn, cancellationToken).ConfigureAwait(false);
-        // A turn it joined is another client's.
-        _ownTurn = admission switch
+        if (setup.AgentId is null)
         {
-            AgentAdmission.Started run => run.ThreadExecutionId,
-            AgentAdmission.Interrupted run => run.ThreadExecutionId,
-            _ => null
-        };
+            // Another binding, such as a workflow, keeps what it was sent in its own way.
+            _workflowTurn = await setup.Channel.SendAsync(turn, cancellationToken).ConfigureAwait(false) switch
+            {
+                AgentAdmission.Started run => run.ThreadExecutionId,
+                AgentAdmission.Interrupted run => run.ThreadExecutionId,
+                _ => _workflowTurn
+            };
+        }
+        else
+        {
+            var sent = _turns.Sending(turn);
+            try
+            {
+                _turns.Admitted(sent, await setup.Channel.SendAsync(turn, cancellationToken).ConfigureAwait(false));
+            }
+            catch
+            {
+                _turns.Withdrawn(sent);
+                throw;
+            }
+        }
         Interlocked.Increment(ref _callerTurns);
     }
 
@@ -1166,6 +1253,8 @@ internal sealed partial class VoiceCallSession : ICallSessionControl
 
     // How long a hang-up waits for the conversation to be saved.
     private static readonly TimeSpan HangUpWait = TimeSpan.FromSeconds(5);
+
+    private static readonly TimeSpan TurnEndPoll = TimeSpan.FromMilliseconds(5);
 
     private bool ReplacementsPending()
     {
