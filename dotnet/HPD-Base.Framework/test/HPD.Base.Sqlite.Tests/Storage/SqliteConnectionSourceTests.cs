@@ -124,7 +124,7 @@ public sealed class SqliteConnectionSourceTests
         {
             if (File.Exists(candidate))
             {
-                File.Delete(candidate);
+                TestFiles.Delete(candidate);
             }
         }
     }

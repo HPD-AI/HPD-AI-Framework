@@ -932,7 +932,7 @@ public sealed partial class SqliteModuleMutationTests
         private void Delete()
         {
             SqliteConnection.ClearAllPools();
-            foreach (string suffix in new[] { "", "-wal", "-shm" }) if (File.Exists(path + suffix)) File.Delete(path + suffix);
+            foreach (string suffix in new[] { "", "-wal", "-shm" }) if (File.Exists(path + suffix)) TestFiles.Delete(path + suffix);
         }
     }
 
@@ -965,7 +965,7 @@ public sealed partial class SqliteModuleMutationTests
             };
         }
 
-        public void DeleteFile(string path) => File.Delete(path);
+        public void DeleteFile(string path) => TestFiles.Delete(path);
     }
 
     private sealed class BlockingReadStream(Stream inner) : Stream

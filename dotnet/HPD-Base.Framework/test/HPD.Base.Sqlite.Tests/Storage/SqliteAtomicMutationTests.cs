@@ -588,7 +588,7 @@ public sealed class SqliteAtomicMutationTests
             await disposer.ReleaseAllAsync();
             SqliteConnection.ClearAllPools();
             if (File.Exists(path))
-                File.Delete(path);
+                TestFiles.Delete(path);
         }
     }
 
@@ -774,7 +774,7 @@ public sealed class SqliteAtomicMutationTests
         {
             SqliteConnection.ClearAllPools();
             foreach (string candidate in new[] { path, path + "-wal", path + "-shm" })
-                if (File.Exists(candidate)) File.Delete(candidate);
+                if (File.Exists(candidate)) TestFiles.Delete(candidate);
         }
 
         static BaseMutationRequestIdentity Identity(string key) => BaseMutationRequestIdentity.Create(

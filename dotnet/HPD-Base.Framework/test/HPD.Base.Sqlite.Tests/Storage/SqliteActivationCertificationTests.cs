@@ -110,7 +110,7 @@ public sealed class SqliteActivationCertificationTests
             _protector?.Dispose();
             if (_path is not null)
                 foreach (string suffix in new[] { "", "-wal", "-shm" })
-                    if (File.Exists(_path + suffix)) File.Delete(_path + suffix);
+                    if (File.Exists(_path + suffix)) TestFiles.Delete(_path + suffix);
         }
     }
 }

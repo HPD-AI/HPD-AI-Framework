@@ -16,7 +16,7 @@ public sealed class SqliteFileLifecycleTests
         var create = await store.CreateAsync(Collection(), new RecordCreateRequest { RequestedId = RecordId.Create("one"), Payload = Payload() }, Operation(BaseOperationKind.Create));
         create.Status.Should().Be(OperationStatus.Created);
 
-        File.Delete(path);
+        TestFiles.Delete(path);
         File.Exists(path).Should().BeFalse();
     }
 
@@ -66,7 +66,7 @@ public sealed class SqliteFileLifecycleTests
         finally
         {
             foreach (var candidate in new[] { path, path + "-wal", path + "-shm" })
-                try { File.Delete(candidate); }
+                try { TestFiles.Delete(candidate); }
                 catch (IOException) { } // held by a connection that was left open; the assertion says so
         }
     }
