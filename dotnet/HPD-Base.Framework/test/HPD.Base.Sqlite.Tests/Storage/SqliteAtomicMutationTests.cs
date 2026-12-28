@@ -666,7 +666,8 @@ public sealed class SqliteAtomicMutationTests
         second.Outcome.Should().Be(
             RecordMutationExecutionOutcome.CancelledRollbackConfirmed);
 
-        await store.DisposeAsync().AsTask().WaitAsync(HangGuard);
+        // The guard is below the default drain time (5 s): a store that ignores the configured 100 ms does not pass.
+        await store.DisposeAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(4));
         transactions.CommitExited.IsCompleted.Should().BeFalse("the store closed while the commit was still blocked");
 
         transactions.ReleaseCommit();
@@ -702,8 +703,14 @@ public sealed class SqliteAtomicMutationTests
         CallbackProcessor processor = CreateProcessor(collection, "identified", "evt-identified");
 
         RecordMutationExecutionResult first = await store.ExecuteAtomicAsync(processor, request);
-        RecordMutationExecutionResult unresolvedRetry = await store.ExecuteAtomicAsync(processor, request)
-            .AsTask().WaitAsync(HangGuard);
+        // The retry is answered at once: every time limit it could wait out is far above the guard.
+        TimeSpan aboveTheGuard = HangGuard * 10;
+        RecordMutationExecutionResult unresolvedRetry = await store.ExecuteAtomicAsync(processor, request with
+        {
+            AcquisitionTimeout = aboveTheGuard,
+            TransactionTimeout = aboveTheGuard,
+            CommitCompletionTimeout = aboveTheGuard,
+        }).AsTask().WaitAsync(HangGuard);
 
         first.Outcome.Should().Be(RecordMutationExecutionOutcome.Indeterminate);
         unresolvedRetry.Outcome.Should().Be(RecordMutationExecutionOutcome.Indeterminate);
