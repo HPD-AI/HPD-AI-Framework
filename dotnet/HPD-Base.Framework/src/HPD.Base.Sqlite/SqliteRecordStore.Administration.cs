@@ -563,8 +563,8 @@ public sealed partial class SqliteRecordStore
         }
         catch (Exception exception) when (!cancellationToken.IsCancellationRequested)
         {
-            HPDBaseSqliteLog.AdministrationFailed(_logger, exception, "restore");
             bool recovered = await RecoverOriginalAsync(activePath, recovery, markerWritten, originalMoved, replacementInstalled).ConfigureAwait(false);
+            HPDBaseSqliteLog.AdministrationFailed(_logger, exception, "restore");
             return RestoreStoreError(
                 recovered || !originalMoved ? BaseAdministrationErrorCodes.RestoreFailed : BaseAdministrationErrorCodes.RestoreIndeterminate,
                 recovered ? "Restore failed and the original store was preserved."
