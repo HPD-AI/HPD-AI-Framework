@@ -141,7 +141,8 @@ internal sealed partial class VoiceCallSession : ICallSessionControl
                 context.ResolveTransport(agentConfig), events, context.LoggerFactory, clients)
             {
                 Player = _player,
-                ReplyAudio = replies
+                ReplyAudio = replies,
+                StillClosing = StillClosing
             };
             reason = await RunCallAsync(setup, isFirstCall, startedAt, () => hooksStarted = true, callToken)
                 .ConfigureAwait(false);
@@ -163,7 +164,12 @@ internal sealed partial class VoiceCallSession : ICallSessionControl
         {
             if (channel is not null)
                 await CloseAsync(channel).ConfigureAwait(false);
-            if (clients is not null)
+            Task[] stillClosing;
+            lock (_stillClosing)
+                stillClosing = [.. _stillClosing];
+            if (stillClosing.Length > 0)
+                _feature.FinishLater(ReleaseAfterAsync(clients, stillClosing));
+            else if (clients is not null)
                 await ReleaseAsync(clients).ConfigureAwait(false);
             _feature.EndCall(key, _call);
             if (events is not null)
@@ -1340,6 +1346,25 @@ internal sealed partial class VoiceCallSession : ICallSessionControl
         {
             _logger.LogDebug(publishing, "Call {CallId}: recording that the call failed failed.", _call.Id);
         }
+    }
+
+    // Provider sessions the call ends without: a client must not be released while one of them still uses it.
+    private readonly List<Task> _stillClosing = [];
+
+    private void StillClosing(string provider, Task closing)
+    {
+        _logger.LogWarning(
+            "Call {CallId}: the session of provider {Provider} did not close in time; the call ends without it, and it closes in the " +
+            "background.", _call.Id, provider);
+        lock (_stillClosing)
+            _stillClosing.Add(closing);
+    }
+
+    private async Task ReleaseAfterAsync(AgentClientSet? clients, Task[] closing)
+    {
+        await Task.WhenAll(closing).ConfigureAwait(false);
+        if (clients is not null)
+            await ReleaseAsync(clients).ConfigureAwait(false);
     }
 
     private async Task ReleaseAsync(AgentClientSet clients)
