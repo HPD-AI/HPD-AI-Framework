@@ -32,6 +32,17 @@ public sealed class LocalEnvironment(string? folder = null, ILogger<HostProcessP
     protected override string? RejectSandbox(string name, SandboxDefinition sandbox) =>
         sandbox.Image is not null ? "commands run on this machine, so it cannot have an image." : null;
 
+    protected override string? RejectDesktop(string name, DesktopDefinition desktop) => LocalDesktops.Reject(desktop);
+
+    protected override string? RejectDesktopFolder(string name, FolderDefinition folder) => OperatingSystem.IsMacOS()
+        ? "on macOS a desktop belongs to another account, which cannot open this one's folders."
+        : null;
+
+    // An accessibility client works neither from inside an AppContainer nor under Seatbelt; from outside it can drive apps that are inside.
+    protected override bool DesktopClientsConfined => OperatingSystem.IsLinux();
+
+    protected override DesktopPlan PlanDesktop(DesktopDefinition desktop, SandboxSessionRequest request) => LocalDesktops.Plan(desktop, request);
+
     protected override ISandboxProvisioningProvider CreateProvider(SandboxDefinition sandbox) =>
         new HostProcessProviderModule(logger);
 

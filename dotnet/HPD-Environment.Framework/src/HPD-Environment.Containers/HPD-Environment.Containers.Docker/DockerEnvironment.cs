@@ -11,7 +11,7 @@ public sealed class DockerEnvironment : ProvisionedEnvironment
 {
     private readonly string _image;
 
-    /// <param name="image">The image of every sandbox that has none of its own.</param>
+    /// <param name="image">The image of every sandbox and desktop that has none of its own.</param>
     /// <param name="folder">The only folder; name several in <see cref="ProvisionedEnvironment.Folders"/> instead.</param>
     public DockerEnvironment(string image, string? folder = null)
         : base(folder)
@@ -39,6 +39,16 @@ public sealed class DockerEnvironment : ProvisionedEnvironment
 
     protected override string? RejectFolder(string name, FolderDefinition folder) =>
         folder is { Copy: true, ReadOnly: true } ? "a read-only folder is mounted, not copied." : null;
+
+    protected override string? RejectDesktop(string name, DesktopDefinition desktop) => DockerDesktops.Reject(desktop);
+
+    protected override string? RejectDesktopFolder(string name, FolderDefinition folder) => folder.Copy
+        ? "it is copied into one container and written back, and a second copy would overwrite the first."
+        : null;
+
+    protected override SandboxInternet DesktopInternet => Internet;
+
+    protected override DesktopPlan PlanDesktop(DesktopDefinition desktop, SandboxSessionRequest request) => DockerDesktops.Plan(desktop, request);
 
     protected override ISandboxProvisioningProvider CreateProvider(SandboxDefinition sandbox) =>
         new DockerContainersProviderModule(Engine with { SandboxImage = sandbox.Image ?? _image });

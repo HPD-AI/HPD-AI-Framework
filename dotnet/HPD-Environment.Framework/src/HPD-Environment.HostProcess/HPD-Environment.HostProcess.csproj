@@ -25,6 +25,13 @@
   </ItemGroup>
 
   <ItemGroup>
+    <!-- Starts a Linux desktop. Projects that reference this one get it copied; a package's consumers, also indirect ones, through
+         buildTransitive, because content files reach neither the output nor an indirect consumer. -->
+    <None Include="Desktop/hpd-desktop" CopyToOutputDirectory="PreserveNewest" Pack="true" PackagePath="desktop/" />
+    <None Include="buildTransitive/HPD-Environment.HostProcess.targets" Pack="true" PackagePath="buildTransitive/" />
+  </ItemGroup>
+
+  <ItemGroup>
     <InternalsVisibleTo Include="HPD-Environment.HostProcess.Tests" />
   </ItemGroup>
 

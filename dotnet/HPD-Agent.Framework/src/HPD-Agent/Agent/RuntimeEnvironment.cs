@@ -14,7 +14,7 @@ public sealed class RuntimeEnvironment
     private readonly string _runtimeId;
     private readonly SemaphoreSlim _gate = new(1, 1);
     private readonly Dictionary<AgentEnvironmentSettings, Bound> _bound = [];
-    private readonly ConcurrentDictionary<(ThreadKey, AgentEnvironmentSettings), (object?, object?)> _lastUsed = [];
+    private readonly ConcurrentDictionary<(ThreadKey, AgentEnvironmentSettings), LastUsed> _lastUsed = [];
     private IEnvironmentSession? _session;
     private bool _closed;
 
@@ -60,8 +60,8 @@ public sealed class RuntimeEnvironment
     }
 
     /// <summary>Gives one run the access its agent has, as the capabilities tools read.</summary>
-    /// <returns>The event to publish when the sandbox is not the one the thread's last run with these settings had; otherwise null.</returns>
-    internal async ValueTask<EnvironmentPartReplacedEvent?> BindAsync(
+    /// <returns>An event for the sandbox and one for the desktop when it is not the one the thread's last run with these settings had.</returns>
+    internal async ValueTask<IReadOnlyList<EnvironmentPartReplacedEvent>> BindAsync(
         IRuntimeCapabilityRegistry capabilities, ThreadKey? thread, AgentConfig? agent, AgentRunConfig? run, CancellationToken cancellationToken)
     {
         var settings = EnvironmentSettings.ForRun(agent?.Environment, run);
@@ -81,29 +81,44 @@ public sealed class RuntimeEnvironment
         if (workspace is not null) capabilities.Set(workspace);
         if (process is not null) capabilities.Set(process);
 
-        if (thread is not { } key || (access.Files ?? (object?)access.Commands) is null)
-            return null;
-        (object?, object?) used = (access.Commands?.Target, access.Files?.Content);
-        bool replaced = _lastUsed.TryGetValue((key, settings), out var last) && !last.Equals(used);
-        _lastUsed[(key, settings)] = used;
-        return replaced
-            ? new EnvironmentPartReplacedEvent
+        if (thread is not { } key || !GrantsSomething(access))
+            return [];
+        List<EnvironmentPartReplacedEvent> replaced = [];
+        var used = new LastUsed((access.Commands?.Target, access.Files?.Content), access.Desktop, null);
+        if (_lastUsed.TryGetValue((key, settings), out var last))
+        {
+            if (!last.Sandbox.Equals(used.Sandbox))
+                Replaced(EnvironmentPartKinds.Sandbox, access.Sandbox);
+            // The run between may not have opened it.
+            if ((last.Desktop?.Opened ?? last.OpenedBefore) is { } desktop)
             {
-                EnvironmentId = bound.SessionId,
-                PartKind = EnvironmentPartKinds.Sandbox,
-                PartName = access.Sandbox,
+                if (await desktop.IsRunningAsync(cancellationToken).ConfigureAwait(false))
+                    used = used with { OpenedBefore = desktop };
+                else
+                    Replaced(EnvironmentPartKinds.Desktop, desktop.Name);
             }
-            : null;
+        }
+
+        _lastUsed[(key, settings)] = used;
+        return replaced;
+
+        void Replaced(string kind, string name) =>
+            replaced.Add(new() { EnvironmentId = bound.SessionId, PartKind = kind, PartName = name });
     }
 
     /// <summary>
-    /// Ends a run whose sandbox ended: asking for the same access again gives another sandbox, or none. The run is not continued in the new
+    /// Ends a run whose sandbox or desktop ended: asking for the same access again gives another sandbox, or none. The run is not continued in the new
     /// one, because the model would take what it left in the old one to be there.
     /// </summary>
     internal async ValueTask ThrowIfLostAsync(
         IRuntimeCapabilityRegistry capabilities, AgentConfig? agent, AgentRunConfig? run, CancellationToken cancellationToken)
     {
-        if (!capabilities.TryGet<IAgentEnvironmentAccess>(out var used) || (used.Files ?? (object?)used.Commands) is null)
+        if (!capabilities.TryGet<IAgentEnvironmentAccess>(out var used) || !GrantsSomething(used))
+            return;
+        if (used.Desktop?.Opened is { } desktop && !await desktop.IsRunningAsync(cancellationToken).ConfigureAwait(false))
+            throw new AgentEnvironmentException(EnvironmentErrorCodes.Lost,
+                $"Desktop '{desktop.Name}' ended while the agent worked on it. The next run gets a new one.");
+        if ((used.Files ?? (object?)used.Commands) is null)
             return;
         Exception? reason = null;
         if (Volatile.Read(ref _session) is { } session)
@@ -120,6 +135,12 @@ public sealed class RuntimeEnvironment
         throw new AgentEnvironmentException(EnvironmentErrorCodes.Lost,
             $"Sandbox '{used.Sandbox}' ended while the agent worked in it. The next run gets a new one.", reason);
     }
+
+    private static bool GrantsSomething(IAgentEnvironmentAccess access) => (access.Files ?? access.Commands ?? (object?)access.Desktop) is not null;
+
+    /// <summary>What a thread's last run had.</summary>
+    /// <param name="OpenedBefore">The desktop an earlier run opened, when the last one did not.</param>
+    private sealed record LastUsed((object? Target, object? Content) Sandbox, IAgentDesktop? Desktop, IOpenDesktop? OpenedBefore);
 
     private async ValueTask<IEnvironmentSession> OpenLockedAsync(CancellationToken cancellationToken)
     {

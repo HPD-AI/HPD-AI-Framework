@@ -31,6 +31,55 @@ public sealed class DockerEnvironmentTests : AgentEnvironmentConformanceTests
             Create().Sandboxes["web"] = new SandboxDefinition { Internet = SandboxInternet.Only("example.com") });
     }
 
+    [Fact]
+    public void ADesktop_LeavesOutAFolderThatIsCopied_AndCannotNameIt()
+    {
+        var environment = Create();
+        environment.Folders["project"] = new FolderDefinition(Project) { Copy = true };
+        environment.Folders["docs"] = Docs;
+        environment.Desktops["qa"] = new();
+        var facts = Assert.Single(environment.Features[EnvironmentFeatureIds.Desktop]!.Parts).Facts;
+        Assert.Equal("docs", facts[EnvironmentFeatureFacts.Folders]);
+        Assert.Equal("project", facts[EnvironmentFeatureFacts.FoldersLeftOut]);
+
+        var naming = Create();
+        naming.Folders["project"] = new FolderDefinition(Project) { Copy = true };
+        naming.Desktops["qa"] = new() { Folders = ["project"] };
+        Assert.Contains("'project'", Assert.Throws<AgentEnvironmentException>(() => naming.Features).Message);
+        Assert.Throws<AgentEnvironmentException>(() => Create().Desktops["qa"] = new() { ReadablePaths = ["/opt/app"] });
+    }
+
+    [SkippableFact]
+    public async Task ADesktop_RunsItsAppsWithItsFolders()
+    {
+        RequireProvider();
+        string? image = System.Environment.GetEnvironmentVariable("HPD_DESKTOP_IMAGE");
+        Skip.If(string.IsNullOrWhiteSpace(image), "Set HPD_DESKTOP_IMAGE to an image built with Desktop/build-image.sh.");
+        var environment = Create(Docs);
+        environment.Desktops["qa"] = new()
+        {
+            Image = image,
+            Apps =
+            [
+                new("first", ["/bin/sh", "-c", "xprop -root -f HPD_MARK 8s -set HPD_MARK here; exec sleep 600"]) { StartWithDesktop = true },
+                new("second", ["/bin/sh", "-c", "xprop -root HPD_MARK; cat /workspace/guide.txt; echo $HOME"]),
+            ],
+        };
+        await using var session = await OpenAsync(environment);
+        var desktop = await (await session.ForAgentAsync(new() { Desktop = AgentPartChoice.Named("qa") })).Desktop!.OpenAsync();
+
+        await using var second = await desktop.StartAppAsync("second");
+        var output = new System.Text.StringBuilder();
+        await foreach (var chunk in second.ReadOutputAsync())
+            output.Append(System.Text.Encoding.UTF8.GetString(chunk.Bytes.Span));
+        Assert.Contains("here", output.ToString());
+        Assert.Contains("docs-content", output.ToString());
+        Assert.Contains(desktop.Home, output.ToString());
+        Assert.Equal(["/workspace"], desktop.Folders);
+        Assert.True(desktop.ClientsConfined);
+        Assert.True(await desktop.IsRunningAsync());
+    }
+
     [SkippableFact]
     public async Task AProcessWithLimitsOfItsOwn_IsRefusedByTheContainer()
     {

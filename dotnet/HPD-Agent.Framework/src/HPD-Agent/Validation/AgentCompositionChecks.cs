@@ -110,6 +110,9 @@ internal static class AgentCompositionChecks
         if (settings.Sandbox is { } sandbox)
             CheckPart("environment.sandbox", "sandbox", sandbox, EnvironmentFeatureIds.Commands);
         CheckChoice("environment.desktop", "desktop", settings.Desktop, EnvironmentFeatureIds.Desktop);
+        if (settings.Desktop?.Name is { } desktop &&
+            offered[EnvironmentFeatureIds.Desktop]?.Parts.FirstOrDefault(part => part.Name == desktop) is { } screen)
+            CheckLimitsReach(desktop, screen);
         CheckChoice("environment.browser", "browser", settings.Browser, EnvironmentFeatureIds.Browser);
         if (settings.Commands == true && !offered.Has(EnvironmentFeatureIds.Commands))
             Missing("environment.commands", "commands");
@@ -143,6 +146,21 @@ internal static class AgentCompositionChecks
                 else if (!settings.Grants(feature))
                     errors.Add($"{EnvironmentErrorCodes.SettingsInvalid}: harness '{harness.Name}' needs '{feature}', which 'environment' does not give the agent.");
             }
+        }
+
+        // An agent can use everything on its desktop, so a limit of its own means nothing where the desktop has more.
+        void CheckLimitsReach(string name, EnvironmentFeaturePart screen)
+        {
+            foreach (var folder in (screen.Facts.GetValueOrDefault(EnvironmentFeatureFacts.Folders) ?? "").Split(' ', StringSplitOptions.RemoveEmptyEntries))
+            {
+                var readOnly = offered[EnvironmentFeatureIds.Files]?.Parts.FirstOrDefault(part => part.Name == folder)?
+                    .Facts.GetValueOrDefault(EnvironmentFeatureFacts.Access) == "readOnly";
+                var most = readOnly ? FolderAccess.ReadOnly : FolderAccess.ReadWrite;
+                if (settings.Files is { } limit && (limit.Every ?? limit.Folders.GetValueOrDefault(folder)) < most)
+                    errors.Add($"{EnvironmentErrorCodes.LimitNotEnforceable}: 'environment.files' limits folder '{folder}', but desktop '{name}' has more access to it, and the agent can use everything on its desktop.");
+            }
+            if (settings.Internet == AgentInternetAccess.Blocked && screen.Facts.GetValueOrDefault(EnvironmentFeatureFacts.Internet) is { } internet && internet != "none")
+                errors.Add($"{EnvironmentErrorCodes.LimitNotEnforceable}: 'environment.internet' is blocked, but desktop '{name}' has internet access, and the agent can use everything on its desktop.");
         }
 
         void Missing(string path, string feature) =>

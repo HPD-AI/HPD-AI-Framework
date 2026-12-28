@@ -43,6 +43,8 @@ public static class EnvironmentFeatureIds
 
     /// <summary>Commands agents can run. Its parts are the sandboxes.</summary>
     public const string Commands = "commands";
+
+    /// <summary>Desktops agents can use. Its parts are the desktops.</summary>
     public const string Desktop = "desktop";
 
     /// <summary>Reserved: no environment offers one yet.</summary>
@@ -60,9 +62,24 @@ public static class EnvironmentFeatureFacts
     /// <summary>On <see cref="EnvironmentFeatureIds.Internet"/>: the modes a sandbox can have.</summary>
     public const string Modes = "modes";
 
-    /// <summary>On a sandbox: its internet mode.</summary>
+    /// <summary>On a sandbox or a desktop: its internet mode.</summary>
     public const string Internet = "internet";
 
     /// <summary>On a folder: the most access an agent can have.</summary>
     public const string Access = "access";
+
+    /// <summary>On a desktop: the names of the folders it has.</summary>
+    public const string Folders = "folders";
+
+    /// <summary>On a desktop: the names of the folders the environment cannot share with it.</summary>
+    public const string FoldersLeftOut = "foldersLeftOut";
+
+    /// <summary>On a desktop: the names of its apps.</summary>
+    public const string Apps = "apps";
+
+    /// <summary>
+    /// On a desktop: <c>confined</c>, or <c>unconfined</c> when the program that reads and drives the apps for the agent runs outside the
+    /// desktop's limits. The apps are always inside them.
+    /// </summary>
+    public const string Clients = "clients";
 }
