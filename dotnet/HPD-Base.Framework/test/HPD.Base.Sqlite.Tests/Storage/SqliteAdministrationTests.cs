@@ -933,6 +933,165 @@ public sealed class SqliteAdministrationTests
         finally { Cleanup(path); }
     }
 
+    /// <summary>A start that finds the original at the recovery path puts it back, whatever is at the store's own path.</summary>
+    [Theory]
+    [InlineData("Prepared", "foreign")]
+    [InlineData("Prepared", "partial")]
+    [InlineData("OriginalRenamed", "replacementWithWal")]
+    [InlineData("ReplacementInstalled", "replacementWithWal")]
+    [InlineData("ReplacementValidated", "nothing")]
+    [InlineData("Completed", "nothing")]
+    public async Task StartupPutsTheOriginalBack_WhateverIsAtItsPath(string state, string active)
+    {
+        string path = Path.Combine(AdministrationTempDirectory(), $"hpd-base-admin-put-back-{state}-{active}-{Guid.NewGuid():N}.db");
+        string staging = path + ".restore-staging";
+        string recovery = path + ".recovery-test";
+        using BaseOpaqueTokenProtector protector = Protector(18, Enumerable.Repeat((byte)0x18, 32).ToArray());
+        try
+        {
+            await using (SqliteRecordStore store = Store(path, protector))
+            {
+                BackupCopy(path, staging);
+                WriteSentinel(path);
+                WriteMarker(store, state, staging, recovery);
+            }
+            Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
+            File.Move(path, recovery);
+            switch (active)
+            {
+                case "foreign":
+                    ExecuteSql(path, "CREATE TABLE foreign_table(id INTEGER);");
+                    break;
+                case "partial":
+                    File.WriteAllBytes(path, File.ReadAllBytes(recovery)[..4096]);
+                    break;
+                case "replacementWithWal":
+                    LeaveWithWal(recovery, path);
+                    break;
+            }
+
+            await using SqliteRecordStore restarted = SqliteTestFactory.Create(OptionsFor(path), tokenProtector: protector, initializeSchema: false);
+
+            restarted.RestoreRecoveryIndeterminate.Should().BeFalse();
+            restarted.RestoreRecoveryPending.Should().BeFalse();
+            ReadSentinel(path).Should().Be("preserved");
+            File.Exists(recovery).Should().BeFalse();
+        }
+        finally { Cleanup(path); }
+    }
+
+    [Theory]
+    [InlineData("beforeReplacementInstallPathValidation")]
+    [InlineData("postInstallValidation")]
+    [InlineData("beforeRecoverySetDeletion")]
+    public async Task OriginalPutBackWithAMarkerThatCannotBeDeleted_IsOpenedAtTheNextStart(string phase)
+    {
+        string path = Path.Combine(AdministrationTempDirectory(), $"hpd-base-admin-marker-stays-{phase}-{Guid.NewGuid():N}.db");
+        using BaseOpaqueTokenProtector protector = Protector(19, Enumerable.Repeat((byte)0x19, 32).ToArray());
+        try
+        {
+            await using (SqliteRecordStore store = Store(path, protector, administrationOperations: new MarkerStaysAdministrationOperations(phase)))
+            {
+                var destination = new MemoryStream();
+                BaseBackupManifest manifest = (await store.CreateBackupAsync(destination, BackupRequest())).Value!;
+                WriteSentinel(path);
+                (await store.RestoreAsync(new MemoryStream(destination.ToArray()), RestoreRequest(manifest))).IsSuccess().Should().BeFalse();
+                store.RestoreRecoveryPending.Should().BeTrue();
+            }
+
+            await using SqliteRecordStore restarted = SqliteTestFactory.Create(OptionsFor(path), tokenProtector: protector, initializeSchema: false);
+
+            restarted.RestoreRecoveryIndeterminate.Should().BeFalse();
+            restarted.RestoreRecoveryPending.Should().BeFalse();
+            ReadSentinel(path).Should().Be("preserved");
+        }
+        finally { Cleanup(path); }
+    }
+
+    [Theory]
+    [InlineData("OriginalRenamed")]
+    [InlineData("ReplacementInstalled")]
+    public async Task StartupThatStopsAfterPuttingTheOriginalBack_IsFinishedByTheNextStart(string state)
+    {
+        string path = Path.Combine(AdministrationTempDirectory(), $"hpd-base-admin-startup-stops-{state}-{Guid.NewGuid():N}.db");
+        string recovery = path + ".recovery-test";
+        using BaseOpaqueTokenProtector protector = Protector(20, Enumerable.Repeat((byte)0x20, 32).ToArray());
+        try
+        {
+            await using (SqliteRecordStore store = Store(path, protector))
+            {
+                WriteSentinel(path);
+                WriteMarker(store, state, path + ".restore-staging", recovery);
+            }
+            Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
+            File.Move(path, recovery);
+
+            await using (SqliteRecordStore stopped = SqliteTestFactory.Create(
+                OptionsFor(path),
+                administrationOperations: new DeletionFailureAdministrationOperations("startupMarker", path),
+                tokenProtector: protector,
+                initializeSchema: false))
+                stopped.RestoreRecoveryIndeterminate.Should().BeTrue();
+
+            await using SqliteRecordStore restarted = SqliteTestFactory.Create(OptionsFor(path), tokenProtector: protector, initializeSchema: false);
+
+            restarted.RestoreRecoveryIndeterminate.Should().BeFalse();
+            restarted.RestoreRecoveryPending.Should().BeFalse();
+            ReadSentinel(path).Should().Be("preserved");
+        }
+        finally { Cleanup(path); }
+    }
+
+    [Fact]
+    public async Task RestoreThatMovedNothingButKeepsItsMarker_SaysTheStoreIsClosed()
+    {
+        string path = Path.Combine(AdministrationTempDirectory(), $"hpd-base-admin-closed-{Guid.NewGuid():N}.db");
+        using BaseOpaqueTokenProtector protector = Protector(22, Enumerable.Repeat((byte)0x22, 32).ToArray());
+        try
+        {
+            await using SqliteRecordStore store = Store(
+                path, protector, administrationOperations: new MarkerStaysAdministrationOperations("beforeOriginalMovePathValidation"));
+            var destination = new MemoryStream();
+            BaseBackupManifest manifest = (await store.CreateBackupAsync(destination, BackupRequest())).Value!;
+
+            OperationResult<BaseRestoreResult> failed = await store.RestoreAsync(new MemoryStream(destination.ToArray()), RestoreRequest(manifest));
+
+            failed.Error!.RestoreFailureDisposition.Should().Be(BaseRestoreFailureDisposition.OriginalPreserved);
+            failed.Error.Message.Should().Contain("until the next start");
+        }
+        finally { Cleanup(path); }
+    }
+
+    private static void WriteMarker(SqliteRecordStore store, string state, string staging, string recovery) =>
+        typeof(SqliteRecordStore)
+            .GetMethod("WriteRestoreMarker", BindingFlags.Instance | BindingFlags.NonPublic)!
+            .Invoke(store, [state, staging, recovery, new string('1', 64), new string('2', 64)]);
+
+    /// <summary>Copies a database as a crash leaves it: with a change that is only in its WAL.</summary>
+    private static void LeaveWithWal(string source, string destination)
+    {
+        string working = source + ".working";
+        File.Copy(source, working);
+        using (var connection = new Microsoft.Data.Sqlite.SqliteConnection($"Data Source={working};Pooling=False"))
+        {
+            connection.Open();
+            using var command = connection.CreateCommand();
+            command.CommandText = "PRAGMA journal_mode=WAL; PRAGMA wal_autocheckpoint=0; UPDATE hpd_base_provider_state SET value='replacement' WHERE key='original_sentinel';";
+            command.ExecuteNonQuery();
+            CopyShared(working, destination);
+            CopyShared(working + "-wal", destination + "-wal");
+        }
+        File.Delete(working);
+        new FileInfo(destination + "-wal").Length.Should().BePositive();
+    }
+
+    private static void CopyShared(string source, string destination)
+    {
+        using var input = new FileStream(source, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+        using var output = File.Create(destination);
+        input.CopyTo(output);
+    }
+
     private static void WriteSentinel(string path)
     {
         using var connection = new Microsoft.Data.Sqlite.SqliteConnection($"Data Source={path};Pooling=False");
@@ -1170,6 +1329,21 @@ public sealed class SqliteAdministrationTests
             return ValueTask.CompletedTask;
         }
         public void DeleteFile(string path) => File.Delete(path);
+    }
+
+    /// <summary>Fails the restore at a phase, and every deletion of its marker.</summary>
+    private sealed class MarkerStaysAdministrationOperations(string phase) : ISqliteAdministrationOperationController
+    {
+        public ValueTask BeforePhaseAsync(string currentPhase, CancellationToken cancellationToken) =>
+            string.Equals(currentPhase, phase, StringComparison.Ordinal)
+                ? ValueTask.FromException(new IOException("Injected administration failure."))
+                : ValueTask.CompletedTask;
+
+        public void DeleteFile(string path)
+        {
+            if (path.EndsWith(".restore-state", StringComparison.Ordinal)) throw new IOException("Injected deletion failure.");
+            File.Delete(path);
+        }
     }
 
     private sealed class DeletionFailureAdministrationOperations(string failure, string databasePath) : ISqliteAdministrationOperationController

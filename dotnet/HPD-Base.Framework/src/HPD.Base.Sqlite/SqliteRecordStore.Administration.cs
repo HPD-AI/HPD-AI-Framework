@@ -567,7 +567,9 @@ public sealed partial class SqliteRecordStore
             bool recovered = await RecoverOriginalAsync(activePath, recovery, markerWritten, originalMoved, replacementInstalled).ConfigureAwait(false);
             return RestoreStoreError(
                 recovered || !originalMoved ? BaseAdministrationErrorCodes.RestoreFailed : BaseAdministrationErrorCodes.RestoreIndeterminate,
-                recovered || !originalMoved ? "Restore failed and the original store was preserved." : "The restored store state is indeterminate and unavailable.",
+                recovered ? "Restore failed and the original store was preserved."
+                    : !originalMoved ? "Restore failed. The original store was preserved, but is unavailable until the next start."
+                    : "The restored store state is indeterminate and unavailable.",
                 !originalMoved ? BaseRestoreFailureDisposition.OriginalPreserved
                     : recovered ? BaseRestoreFailureDisposition.RecoveryRestoredOriginal
                     : BaseRestoreFailureDisposition.IndeterminateUnavailable);
@@ -1071,11 +1073,10 @@ public sealed partial class SqliteRecordStore
             await CloseKeepAliveForMaintenanceAsync().ConfigureAwait(false);
             if (replacementInstalled)
             {
-                DeleteRequiredFile(activePath + "-shm");
-                DeleteRequiredFile(activePath + "-wal");
-                DeleteRequiredFile(activePath);
+                DeleteDatabaseSet(activePath);
+                ChangeRestoreMarkerState("OriginalRenamed");
             }
-            if (File.Exists(recovery)) File.Move(recovery, activePath);
+            File.Move(recovery, activePath);
             MoveIfPresent(recovery + "-wal", activePath + "-wal");
             MoveIfPresent(recovery + "-shm", activePath + "-shm");
             using (var anchor = new SqliteConnection(_connections.BuildConnectionString())) SqliteConnection.ClearPool(anchor);
@@ -1160,6 +1161,17 @@ public sealed partial class SqliteRecordStore
         SqliteAdministrationDurability.FlushDirectory(Path.GetDirectoryName(markerPath)!);
     }
 
+    /// <summary>
+    /// Says that the replacement is gone. Once the recovery image is gone too, the file at the store's path is the original.
+    /// </summary>
+    private void ChangeRestoreMarkerState(string state)
+    {
+        SqliteRestoreMarker marker = JsonSerializer.Deserialize(
+            File.ReadAllBytes(RestoreMarkerPath()),
+            SqliteAdministrationJsonContext.Default.SqliteRestoreMarker)!;
+        WriteRestoreMarker(state, marker.StagingName, marker.RecoveryName, marker.CurrentIdentityDigest, marker.ArtifactIdentityDigest);
+    }
+
     private void RecoverRestoreMarkerIfPresent()
     {
         if (!IsFileBacked(_options)) return;
@@ -1207,21 +1219,28 @@ public sealed partial class SqliteRecordStore
         pathGuard.RevalidateDirectory();
         switch (marker.State)
         {
-            case "Prepared" when File.Exists(active) || !File.Exists(recovery):
+            case "Prepared" when !File.Exists(recovery):
+                DeleteRequiredFile(staging);
+                break;
+            case "OriginalRenamed" when !File.Exists(recovery) && File.Exists(active): // stopped after the original was put back
+                ValidateDatabaseFileAsync(active, null, CancellationToken.None).GetAwaiter().GetResult();
+                DeleteRecoverySetStrict(recovery);
                 DeleteRequiredFile(staging);
                 break;
             case "Prepared": // stopped after the original moved, before that was recorded
             case "OriginalRenamed":
             case "ReplacementInstalled":
+            case "ReplacementValidated" or "Completed" when !File.Exists(active) && File.Exists(recovery): // stopped while putting the original back
                 if (!File.Exists(recovery)) throw new InvalidOperationException("SQLite restore recovery image is unavailable.");
                 pathGuard.ValidateSibling(recovery, mustExist: true);
                 ValidateDatabaseFileAsync(recovery, null, CancellationToken.None).GetAwaiter().GetResult();
-                if (File.Exists(active)) DeleteRequiredFile(active);
+                DeleteDatabaseSet(active);
                 pathGuard.RevalidateDirectory();
                 File.Copy(recovery, active, overwrite: false);
                 CopyIfPresent(recovery + "-wal", active + "-wal");
                 CopyIfPresent(recovery + "-shm", active + "-shm");
                 ValidateDatabaseFileAsync(active, null, CancellationToken.None).GetAwaiter().GetResult();
+                ChangeRestoreMarkerState("OriginalRenamed");
                 DeleteRecoverySetStrict(recovery);
                 DeleteRequiredFile(staging);
                 break;
@@ -1261,6 +1280,14 @@ public sealed partial class SqliteRecordStore
         DeleteRequiredFile(recovery);
         DeleteRequiredFile(recovery + "-wal");
         DeleteRequiredFile(recovery + "-shm");
+    }
+
+    /// <summary>The database goes last: what is left of an interrupted deletion never pairs a WAL with another database.</summary>
+    private void DeleteDatabaseSet(string path)
+    {
+        DeleteRequiredFile(path + "-shm");
+        DeleteRequiredFile(path + "-wal");
+        DeleteRequiredFile(path);
     }
 
     private void DeleteRequiredFile(string path)
