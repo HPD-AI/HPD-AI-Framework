@@ -121,7 +121,10 @@ public class PIIMiddleware : IAgentMiddleware
 
         // The caller keeps its own message, which this must not change.
         var message = append.Message.Clone();
-        message.Contents = [.. message.Contents];
+        // Joined as the thread stores them, so an address split over two texts is found. Twice: an empty part between two texts
+        // is gone only after the first.
+        message.Contents = ThreadMessageEventConverter.CoalesceTextContents(
+            ThreadMessageEventConverter.CoalesceTextContents([.. message.Contents]));
         var changed = false;
         try
         {

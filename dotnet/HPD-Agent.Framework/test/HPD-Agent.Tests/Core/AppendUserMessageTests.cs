@@ -190,6 +190,29 @@ public sealed class AppendUserMessageTests
         Assert.Equal(applyToInput ? [("Email", strategy)] : [], detected.Select(static found => (found.PIIType, found.Strategy)));
     }
 
+    [Theory]
+    [InlineData(PIIStrategy.Redact, false)]
+    [InlineData(PIIStrategy.Redact, true)]
+    [InlineData(PIIStrategy.Block, false)]
+    [InlineData(PIIStrategy.Block, true)]
+    public async Task Append_FindsPrivateDataSplitOverTheMessagesTexts(PIIStrategy strategy, bool emptyPartBetween)
+    {
+        await using var runtime = await BuildAsync(new FakeChatClient(), hooks: new PIIMiddleware { EmailStrategy = strategy });
+        var thread = (await runtime.CreateSessionAsync()).Key;
+        var message = new ChatMessage(ChatRole.User, [new TextContent("mail ada@"), new TextContent("example.com now")]) { MessageId = "m1" };
+        if (emptyPartBetween)
+            message.Contents.Insert(1, new TextReasoningContent(""));
+
+        await runtime.AppendUserMessageAsync(thread, message).AsTask().WaitAsync(Timeout);
+
+        Assert.Equal("mail ada@example.com now", message.Text);
+        var saved = await MessagesAsync(runtime, thread);
+        if (strategy is PIIStrategy.Block)
+            Assert.Empty(saved);
+        else
+            Assert.Equal("user:mail [EMAIL_REDACTED] now", Describe(Assert.Single(saved)));
+    }
+
     [Fact]
     public async Task Append_OfAnythingButAUserMessageWithContent_OrToNoThread_IsRefused()
     {
