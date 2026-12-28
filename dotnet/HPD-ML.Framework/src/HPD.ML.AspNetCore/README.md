@@ -29,6 +29,20 @@ for each file, which the JSON names. A file is never a path, so a caller cannot 
 Refusals are `application/problem+json`: 400 names each bad value; 404 for an unknown model or operation; 413 for too
 many rows or bytes (`MaxRequestBytes`, 16 MB); 415; 422 when the model cannot answer the rows; 429 when it is busy.
 
+## Sessions
+
+For a stateful operation: push rows as they arrive, and the model carries on from where it was.
+
+```http
+POST   /models/sales/forecast/sessions            {"key": "store-7"}     → 201 {"id": "store-7", ...}
+POST   /models/sales/forecast/sessions/store-7    {"rows": [...]}        → the answer
+DELETE /models/sales/forecast/sessions/store-7
+```
+
+Without a `key` the id is a long random one. **Anyone who may call the server may use any session whose id they know**, so
+do not name sessions so that one user can guess another's, or check who asks before the request gets here. To keep
+sessions across restarts: `ml.Runtime = new() { StateStore = new FileStateStore("sessions") }`.
+
 ## Changing what is served
 
 Not mapped unless asked for. Give it a folder; callers name a file in it.
@@ -44,4 +58,4 @@ app.MapHPDMLManagement().RequireAuthorization("admin");
 
 - **Nothing is protected until you say so.** Without `RequireAuthorization()`, anyone who reaches the server may call it.
 - Descriptions of a model list the values it knows for a category, such as city names from the training data.
-- State between calls, streaming, drift and feedback are not served yet.
+- Streaming, drift and feedback are not served yet.

@@ -45,15 +45,67 @@ internal static class Describe
         json.WriteStartObject("paths");
         foreach (var model in models)
             foreach (var operation in model.Contract.Operations)
-                Path(json, $"{prefix}/models/{Uri.EscapeDataString(model.Name)}/{Uri.EscapeDataString(operation.Name)}", operation);
+            {
+                string address = $"{prefix}/models/{Uri.EscapeDataString(model.Name)}/{Uri.EscapeDataString(operation.Name)}";
+                Path(json, address, operation, session: false);
+                if (!operation.Stateful)
+                    continue;
+                Sessions(json, address + "/sessions");
+                Path(json, address + "/sessions/{id}", operation, session: true);
+            }
         json.WriteEndObject();
         json.WriteEndObject();
     }
 
-    private static void Path(Utf8JsonWriter json, string path, ModelOperation operation)
+    private static void Sessions(Utf8JsonWriter json, string path)
+    {
+        json.WriteStartObject(path);
+        json.WriteStartObject("post");
+        json.WriteString("summary", "Begins a session, or takes up the one of a key.");
+        json.WriteStartObject("requestBody");
+        json.WriteStartObject("content");
+        json.WriteStartObject("application/json");
+        json.WriteStartObject("schema");
+        json.WriteString("type", "object");
+        json.WriteStartObject("properties");
+        Typed(json, "key", "string");
+        json.WriteEndObject();
+        json.WriteEndObject();
+        json.WriteEndObject();
+        json.WriteEndObject();
+        json.WriteEndObject();
+        json.WriteStartObject("responses");
+        json.WriteStartObject("201");
+        json.WriteString("description", "The session, with its id.");
+        json.WriteEndObject();
+        json.WriteEndObject();
+        json.WriteEndObject();
+        json.WriteEndObject();
+    }
+
+    private static void Path(Utf8JsonWriter json, string path, ModelOperation operation, bool session)
     {
         bool files = operation.Details.Any(d => d.Kind == ValueKind.File);
         json.WriteStartObject(path);
+        if (session)
+        {
+            json.WriteStartArray("parameters");
+            json.WriteStartObject();
+            json.WriteString("name", "id");
+            json.WriteString("in", "path");
+            json.WriteBoolean("required", true);
+            Typed(json, "schema", "string");
+            json.WriteEndObject();
+            json.WriteEndArray();
+            json.WriteStartObject("delete");
+            json.WriteStartObject("responses");
+            json.WriteStartObject("204");
+            json.WriteString("description", "The session is forgotten.");
+            json.WriteEndObject();
+            json.WriteEndObject();
+            json.WriteEndObject();
+        }
+
         json.WriteStartObject("post");
         json.WriteStartObject("requestBody");
         json.WriteBoolean("required", true);

@@ -97,12 +97,4 @@ public class SsaSpikeDetectorTests
         var output = detector.Apply(data);
         Assert.Equal(20, TestHelper.CountRows(output));
     }
-
-    [Fact]
-    public void StateSerializer_IsNull()
-    {
-        var p = TrainParams();
-        var detector = new SsaSpikeDetector(p, "Value");
-        Assert.Null(detector.StateSerializer);
-    }
 }

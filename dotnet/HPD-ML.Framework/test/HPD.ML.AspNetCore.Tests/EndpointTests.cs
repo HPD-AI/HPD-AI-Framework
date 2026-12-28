@@ -10,6 +10,7 @@ using HPD.ML.Images;
 using HPD.ML.Recommendation;
 using HPD.ML.Regression;
 using HPD.ML.Serialization.Zip;
+using HPD.ML.TimeSeries;
 using HPD.ML.Transforms;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.TestHost;
@@ -154,6 +155,49 @@ public sealed class EndpointTests : IDisposable
             (await Post(client, "/ml/models/price/predict", $$"""{"rows": [{"Size": 1, "Note": "{{new string('a', 200)}}"}]}""")).Status);
         // Without management, nothing changes what is served.
         Assert.NotEqual(HttpStatusCode.NoContent, (await client.DeleteAsync("/ml/models/price")).StatusCode);
+    }
+
+    [Fact]
+    public async Task ASession_IsOpened_Pushed_AndDeleted()
+    {
+        var history = InMemoryDataHandle.FromColumns(("Sales", Enumerable.Range(0, 60).Select(i => 10f + i % 5).ToArray()));
+        string path = Saved(ILearner.SsaForecasting("Sales", new() { WindowSize = 10, Horizon = 3 }).Fit(history), "sales");
+        await using var app = await Start(ml => ml.AddModel("sales", path));
+        var client = app.GetTestClient();
+        string Rows(int count) => JsonSerializer.Serialize(new { rows = Enumerable.Range(0, count).Select(i => new { Sales = 10f + i % 5 }) });
+
+        var (created, session) = await Post(client, "/ml/models/sales/forecast/sessions", """{"key": "store-7"}""");
+        Assert.Equal(HttpStatusCode.Created, created);
+        Assert.Equal("store-7", session.GetProperty("id").GetString());
+        const string address = "/ml/models/sales/forecast/sessions/store-7";
+
+        var (_, warming) = await Post(client, address, Rows(5));
+        Assert.Empty(warming.GetProperty("rows").EnumerateArray());
+        var (status, answer) = await Post(client, address, Rows(20));
+        Assert.Equal(HttpStatusCode.OK, status);
+        Assert.Equal(3, answer.GetProperty("rows")[0].GetProperty("Forecast").GetArrayLength());
+
+        var unnamed = await client.PostAsync("/ml/models/sales/forecast/sessions", null);
+        Assert.Equal(HttpStatusCode.Created, unnamed.StatusCode);
+        Assert.Equal(32, unnamed.Headers.Location!.OriginalString.Split('/')[^1].Length);
+
+        Assert.Equal(HttpStatusCode.NoContent, (await client.DeleteAsync(address)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await client.DeleteAsync(address)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await Post(client, address, Rows(1))).Status);
+
+        var (_, description) = await Read(client.GetAsync("/ml/openapi.json"));
+        Assert.True(description.GetProperty("paths").TryGetProperty("/ml/models/sales/forecast/sessions/{id}", out _));
+    }
+
+    [Fact]
+    public async Task AModelThatKeepsNothing_HasNoSessions()
+    {
+        await using var app = await Start(ml => ml.AddModel("price", Priced()));
+
+        var (status, problem) = await Post(app.GetTestClient(), "/ml/models/price/predict/sessions", "{}");
+
+        Assert.Equal(HttpStatusCode.BadRequest, status);
+        Assert.Contains("needs no session", problem.GetProperty("detail").GetString());
     }
 
     [Theory]

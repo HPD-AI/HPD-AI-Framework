@@ -16,7 +16,7 @@ using HPD.ML.Serialization.Zip;
 /// A model that is unloaded is no longer referred to. What an engine holds outside of .NET for it is freed when .NET
 /// collects the model, which may be later.
 /// </remarks>
-public sealed class ModelRuntime : IAsyncDisposable
+public sealed partial class ModelRuntime : IAsyncDisposable
 {
     private readonly ModelRuntimeOptions _options;
     private readonly ZipSerializer _serializer;
@@ -38,11 +38,15 @@ public sealed class ModelRuntime : IAsyncDisposable
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(_options.MaxConcurrentCalls);
         ArgumentOutOfRangeException.ThrowIfNegative(_options.MaxWaiting);
         _serializer = _options.Serializer ?? new ZipSerializer();
-        _metrics = new(_options.MeterFactory, () => MemoryUsed, () => Volatile.Read(ref _calls));
+        _metrics = new(_options.MeterFactory, () => MemoryUsed, () => Volatile.Read(ref _calls), () => Sessions);
 
-        if (_options.IdleUnload is { } idle)
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(_options.MaxSessions);
+        TimeSpan?[] idles = [_options.IdleUnload, _options.SessionIdle];
+        foreach (var each in idles)
+            if (each is { } set)
+                ArgumentOutOfRangeException.ThrowIfLessThanOrEqual(set, TimeSpan.Zero);
+        if (idles.Min() is { } idle)
         {
-            ArgumentOutOfRangeException.ThrowIfLessThanOrEqual(idle, TimeSpan.Zero);
             var often = TimeSpan.FromTicks(Math.Max(idle.Ticks / 4, TimeSpan.TicksPerMillisecond));
             _timer = _options.Time.CreateTimer(_ => UnloadIdle(), null, often, often);
         }
@@ -89,7 +93,7 @@ public sealed class ModelRuntime : IAsyncDisposable
         get
         {
             lock (_gate)
-                return _models.Values.Where(e => e.Model is not null).Concat(_retired).Sum(e => e.Bytes);
+                return _sessionBytes + _models.Values.Where(e => e.Model is not null).Concat(_retired).Sum(e => e.Bytes);
         }
     }
 
@@ -145,6 +149,8 @@ public sealed class ModelRuntime : IAsyncDisposable
             if (!_models.Remove(name, out var entry))
                 return false;
             Retire(entry);
+            foreach (var session in _sessions.Values.Where(s => s.Id.Model == name).ToList())
+                Drop(session);
             return true;
         }
     }
@@ -155,12 +161,20 @@ public sealed class ModelRuntime : IAsyncDisposable
             return Find(name).Info;
     }
 
-    internal async Task<ModelAnswer> InvokeAsync(
+    internal Task<ModelAnswer> InvokeAsync(
         string name, string operation, IDataHandle rows, Dictionary<string, object>? settings, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(rows);
-        ct.ThrowIfCancellationRequested();
         settings = settings is null ? null : new(settings);
+        return CallAsync(name, operation, (entry, model, tags)
+            => Task.Run(() => Answer(entry, model, operation, rows, settings, tags, ct), ct), ct);
+    }
+
+    /// <summary>Runs something with a model, within the limits: it is counted, it waits its turn, and it is loaded.</summary>
+    private async Task<T> CallAsync<T>(
+        string name, string operation, Func<Entry, IModel, TagList, Task<T>> call, CancellationToken ct)
+    {
+        ct.ThrowIfCancellationRequested();
 
         Entry entry;
         lock (_gate)
@@ -185,7 +199,7 @@ public sealed class ModelRuntime : IAsyncDisposable
             try
             {
                 var model = entry.Model ?? await ReloadAsync(entry, ct).ConfigureAwait(false);
-                return await Task.Run(() => Answer(entry, model, operation, rows, settings, tags, ct), ct).ConfigureAwait(false);
+                return await call(entry, model, tags).ConfigureAwait(false);
             }
             finally
             {
@@ -223,22 +237,7 @@ public sealed class ModelRuntime : IAsyncDisposable
         // Refused before a row is read, with every problem named.
         var asked = InvokeExtensions.Checked(model, operation, rows.Schema, settings).Operation;
 
-        if (rows.RowCount > _options.MaxRowsPerCall)
-            throw TooManyRows();
-        var inputs = rows;
-        var names = asked.Inputs.Columns.Select(c => c.Name).Distinct().ToList();
-        long read = 0;
-        if (names.Count > 0)
-        {
-            inputs = Only(rows, names, () =>
-            {
-                ct.ThrowIfCancellationRequested();
-                if (++read > _options.MaxRowsPerCall)
-                    throw TooManyRows();
-            });
-            if (inputs.RowCount > _options.MaxRowsPerCall)
-                throw TooManyRows();
-        }
+        var inputs = Inputs(rows, asked, ct);
 
         ct.ThrowIfCancellationRequested();
         var given = model.Invoke(operation, inputs, settings);
@@ -248,6 +247,25 @@ public sealed class ModelRuntime : IAsyncDisposable
 
         _metrics.Answered(tags, inputs.RowCount ?? 0, _options.Time.GetElapsedTime(started));
         return new(answered, entry.Version);
+    }
+
+    /// <summary>The columns that an operation takes, in memory, if there are no more rows than one call may give.</summary>
+    private IDataHandle Inputs(IDataHandle rows, ModelOperation asked, CancellationToken ct)
+    {
+        if (rows.RowCount > _options.MaxRowsPerCall)
+            throw TooManyRows();
+        var names = asked.Inputs.Columns.Select(c => c.Name).Distinct().ToList();
+        if (names.Count == 0)
+            return rows;
+
+        long read = 0;
+        var inputs = Only(rows, names, () =>
+        {
+            ct.ThrowIfCancellationRequested();
+            if (++read > _options.MaxRowsPerCall)
+                throw TooManyRows();
+        });
+        return inputs.RowCount > _options.MaxRowsPerCall ? throw TooManyRows() : inputs;
 
         ArgumentException TooManyRows() => new(
             $"One call may give at most {_options.MaxRowsPerCall} rows ({nameof(ModelRuntimeOptions.MaxRowsPerCall)}).");
@@ -338,6 +356,7 @@ public sealed class ModelRuntime : IAsyncDisposable
     {
         lock (_gate)
         {
+            DropIdleSessions();
             foreach (var entry in _models.Values)
                 if (entry is { Model: not null, Calls: 0, Pinned: false }
                     && _options.Time.GetElapsedTime(entry.LastUsed) >= _options.IdleUnload)
@@ -391,6 +410,8 @@ public sealed class ModelRuntime : IAsyncDisposable
         {
             _models.Clear();
             _retired.Clear();
+            _sessions.Clear();
+            _sessionBytes = 0;
         }
 
         _metrics.Dispose();

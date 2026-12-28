@@ -33,4 +33,19 @@ public sealed class ServedModel
     public Task<ModelAnswer> InvokeAsync(
         string operation, IDataHandle rows, Dictionary<string, object>? settings = null, CancellationToken ct = default)
         => _runtime.InvokeAsync(Name, operation, rows, settings, ct);
+
+    /// <summary>
+    /// Begins a session with a stateful operation, or takes up the one of this key: in memory, or in the store.
+    /// </summary>
+    /// <param name="operation">The name of the operation.</param>
+    /// <param name="key">What the session is of, such as a store or a sensor. Null for a new one with a random key.</param>
+    /// <param name="ct">Stops opening.</param>
+    /// <exception cref="ArgumentException">There is no such operation, or it keeps nothing.</exception>
+    public Task<RuntimeSession> OpenAsync(string operation = ModelContract.Predict, string? key = null, CancellationToken ct = default)
+        => _runtime.OpenAsync(Name, operation, key, ct);
+
+    /// <summary>A session that was opened before.</summary>
+    /// <exception cref="SessionNotFoundException">There is none of this key.</exception>
+    public Task<RuntimeSession> SessionAsync(string operation, string key, CancellationToken ct = default)
+        => _runtime.SessionAsync(Name, operation, key, ct);
 }

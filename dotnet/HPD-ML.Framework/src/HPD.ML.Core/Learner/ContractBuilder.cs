@@ -39,7 +39,11 @@ internal static class ContractBuilder
             stateful |= step.Properties.IsStateful;
             if (step is IProvidesOperations provider)
                 foreach (var operation in provider.Operations(schema))
-                    others[operation.Name] = operation with { Inputs = Traced(operation.Inputs, walked, trainedOn, trainingOnly) };
+                    others[operation.Name] = operation with
+                    {
+                        Inputs = Traced(operation.Inputs, walked, trainedOn, trainingOnly),
+                        Stateful = operation.Stateful || stateful
+                    };
             walked.Add(([.. consumer.RequiredColumns.Select(c => c.Name)], produced));
 
             // What the first steps that read a column as it was given say of it.

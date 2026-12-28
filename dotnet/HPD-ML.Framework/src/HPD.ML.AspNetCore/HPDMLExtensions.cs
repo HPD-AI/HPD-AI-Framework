@@ -36,8 +36,8 @@ public static class HPDMLExtensions
     extension(IEndpointRouteBuilder endpoints)
     {
         /// <summary>
-        /// Serves the models: <c>GET /health</c>, <c>GET /models</c>, <c>GET /models/{name}</c>, <c>GET /openapi.json</c>
-        /// and <c>POST /models/{name}/{operation}</c>. Anyone who can reach them may call them unless the group that is
+        /// Serves the models: <c>GET /health</c>, <c>GET /models</c>, <c>GET /models/{name}</c>, <c>GET /openapi.json</c>,
+        /// <c>POST /models/{name}/{operation}</c> and, under it, <c>sessions</c> for stateful operations. Anyone who can reach them may call them unless the group that is
         /// given back requires more, as with <c>.RequireAuthorization()</c>.
         /// </summary>
         /// <param name="prefix">What the addresses start with.</param>
@@ -49,6 +49,9 @@ public static class HPDMLExtensions
             group.MapGet("/models/{name}", (RequestDelegate)Handlers.Model);
             group.MapGet("/openapi.json", (RequestDelegate)Handlers.OpenApi);
             group.MapPost("/models/{name}/{operation}", (RequestDelegate)Handlers.Invoke);
+            group.MapPost("/models/{name}/{operation}/sessions", (RequestDelegate)Handlers.OpenSession);
+            group.MapPost("/models/{name}/{operation}/sessions/{id}", (RequestDelegate)Handlers.Push);
+            group.MapDelete("/models/{name}/{operation}/sessions/{id}", (RequestDelegate)Handlers.DeleteSession);
             return group;
         }
 

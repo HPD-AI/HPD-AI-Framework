@@ -16,3 +16,16 @@ public interface IProvidesOperations : ITransform
     /// <param name="settings">Every setting of the operation, checked.</param>
     IDataHandle Invoke(string operation, IDataHandle rows, IReadOnlyDictionary<string, object> settings);
 }
+
+/// <summary>A step with operations that carry state, so that rows can be given to them as they arrive.</summary>
+public interface IProvidesSessions : IProvidesOperations
+{
+    /// <summary>The step that sees the rows of a session, set up as the settings say.</summary>
+    IScanning Scanning(string operation, IReadOnlyDictionary<string, object> settings);
+
+    /// <summary>
+    /// What the operation gives after some rows: <paramref name="last"/> is the answer of that step to the newest one, or
+    /// null if none was just given, and <paramref name="rows"/> counts all that the session has seen.
+    /// </summary>
+    IDataHandle Answer(string operation, IRow? last, long rows);
+}

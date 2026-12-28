@@ -45,14 +45,97 @@ internal static class Handlers
         return Write(context, 200, json => Describe.OpenApi(json, prefix, Runtime(context).Models));
     });
 
-    public static Task Invoke(HttpContext context) => Run(context, async () =>
+    public static Task Invoke(HttpContext context) => Run(context, () =>
+    {
+        var (model, operation) = Operation(context);
+        return Answer(context, model, operation, (rows, settings) =>
+            model.InvokeAsync(operation.Name, rows, settings, context.RequestAborted));
+    });
+
+    public static Task OpenSession(HttpContext context) => Run(context, async () =>
+    {
+        var (model, operation) = Operation(context);
+        string? key = null;
+        if (await HasBody(context).ConfigureAwait(false))
+        {
+            var (document, _) = await RequestReader.ReadAsync(context, Builder(context).MaxRequestBytes).ConfigureAwait(false);
+            using (document)
+            {
+                if (document.RootElement.ValueKind != JsonValueKind.Object)
+                    throw new Problem(400, "The request is an object, with a 'key' if you name the session.");
+                if (document.RootElement.TryGetProperty("key", out var given))
+                    key = given.ValueKind == JsonValueKind.String && Keyed(given.GetString()!)
+                        ? given.GetString()
+                        : throw new Problem(400, $"'key' is text of 1 to {LongestKey} characters without '/'.");
+            }
+        }
+
+        var session = await Asking(context, model, operation.Name,
+            () => model.OpenAsync(operation.Name, key, context.RequestAborted)).ConfigureAwait(false);
+        context.Response.Headers.Location = $"{context.Request.PathBase}{context.Request.Path}/{Uri.EscapeDataString(session.Key)}";
+        await Write(context, 201, json =>
+        {
+            json.WriteStartObject();
+            json.WriteString("id", session.Key);
+            json.WriteString("model", session.Model);
+            json.WriteString("operation", session.Operation);
+            json.WriteEndObject();
+        }).ConfigureAwait(false);
+    });
+
+    public static Task Push(HttpContext context) => Run(context, async () =>
+    {
+        var (model, operation) = Operation(context);
+        var session = await Session(context, model, operation.Name).ConfigureAwait(false);
+        await Answer(context, model, operation, (rows, settings) =>
+            session.PushAsync(rows, settings, context.RequestAborted)).ConfigureAwait(false);
+    });
+
+    public static Task DeleteSession(HttpContext context) => Run(context, async () =>
+    {
+        var (model, operation) = Operation(context);
+        var session = await Session(context, model, operation.Name).ConfigureAwait(false);
+        if (!await session.DeleteAsync(context.RequestAborted).ConfigureAwait(false))
+            throw new Problem(404, $"There is no session '{session.Key}'.");
+        context.Response.StatusCode = 204;
+    });
+
+    /// <summary>A session may be opened with no body at all. One that has a body says what it is.</summary>
+    private static async Task<bool> HasBody(HttpContext context)
+    {
+        if (context.Request.ContentType is not null)
+            return true;
+        if (await context.Request.Body.ReadAsync(new byte[1], context.RequestAborted).ConfigureAwait(false) > 0)
+            throw new Problem(415, "Send application/json.");
+        return false;
+    }
+
+    private const int LongestKey = 200;
+
+    private static bool Keyed(string key) => key.Length is > 0 and <= LongestKey && !key.Contains('/') && !string.IsNullOrWhiteSpace(key);
+
+    private static Task<RuntimeSession> Session(HttpContext context, ServedModel model, string operation)
+    {
+        string key = (string)context.Request.RouteValues["id"]!;
+        if (!Keyed(key))
+            throw new Problem(404, "There is no such session.");
+        return Asking(context, model, operation, () => model.SessionAsync(operation, key, context.RequestAborted));
+    }
+
+    private static (ServedModel Model, ModelOperation Operation) Operation(HttpContext context)
     {
         var model = Find(context);
         string asked = (string)context.Request.RouteValues["operation"]!;
         var contract = Info(model).Contract;
-        var operation = contract.Find(asked) ?? throw new Problem(404,
-            $"Model '{model.Name}' has no operation '{asked}'. It has: {string.Join(", ", contract.Operations.Select(o => o.Name))}.");
+        return (model, contract.Find(asked) ?? throw new Problem(404,
+            $"Model '{model.Name}' has no operation '{asked}'. It has: {string.Join(", ", contract.Operations.Select(o => o.Name))}."));
+    }
 
+    /// <summary>Reads the rows of a request, asks about them, and writes the answer.</summary>
+    private static async Task Answer(
+        HttpContext context, ServedModel model, ModelOperation operation,
+        Func<IDataHandle, Dictionary<string, object>?, Task<ModelAnswer>> ask)
+    {
         var builder = Builder(context);
         var (document, files) = await RequestReader.ReadAsync(context, builder.MaxRequestBytes).ConfigureAwait(false);
         ModelAnswer answer;
@@ -60,24 +143,7 @@ internal static class Handlers
         {
             var (rows, settings) = RequestReader.Read(
                 document.RootElement, operation, files, Runtime(context).Options.MaxRowsPerCall);
-            try
-            {
-                answer = await model.InvokeAsync(asked, rows, settings, context.RequestAborted).ConfigureAwait(false);
-            }
-            catch (KeyNotFoundException) when (!Runtime(context).TryGet(model.Name, out _))
-            {
-                throw new Problem(404, $"No model is served as '{model.Name}'.");
-            }
-            catch (ArgumentException ex)
-            {
-                throw new Problem(400, ex.Message);
-            }
-            catch (InvalidOperationException ex) when (ex is not (ModelBusyException or ModelChangedException or ModelDoesNotFitException or ObjectDisposedException))
-            {
-                // What the model says may name things of the server, so it goes to the log only.
-                Log(context).LogWarning(ex, "Model {Model} could not answer {Operation}", model.Name, asked);
-                throw new Problem(422, "The model could not answer these rows. A file may be damaged, or a value far from any it knows.");
-            }
+            answer = await Asking(context, model, operation.Name, () => ask(rows, settings)).ConfigureAwait(false);
         }
 
         await Write(context, 200, json =>
@@ -87,7 +153,38 @@ internal static class Handlers
             AnswerWriter.Rows(json, answer.Rows);
             json.WriteEndObject();
         }).ConfigureAwait(false);
-    });
+    }
+
+    /// <summary>Calls the runtime, and says which of what it throws is the caller's to put right.</summary>
+    private static async Task<T> Asking<T>(HttpContext context, ServedModel model, string operation, Func<Task<T>> ask)
+    {
+        try
+        {
+            return await ask().ConfigureAwait(false);
+        }
+        catch (SessionNotFoundException ex)
+        {
+            throw new Problem(404, ex.Message);
+        }
+        catch (SessionVersionException ex)
+        {
+            throw new Problem(409, ex.Message);
+        }
+        catch (KeyNotFoundException) when (!Runtime(context).TryGet(model.Name, out _))
+        {
+            throw new Problem(404, $"No model is served as '{model.Name}'.");
+        }
+        catch (Exception ex) when (ex is ArgumentException or NotSupportedException)
+        {
+            throw new Problem(400, ex.Message);
+        }
+        catch (InvalidOperationException ex) when (ex is not (ModelBusyException or ModelChangedException or ModelDoesNotFitException or ObjectDisposedException))
+        {
+            // What the model says may name things of the server, so it goes to the log only.
+            Log(context).LogWarning(ex, "Model {Model} could not answer {Operation}", model.Name, operation);
+            throw new Problem(422, "The model could not answer these rows. A file may be damaged, or a value far from any it knows.");
+        }
+    }
 
     public static Task Put(HttpContext context) => Run(context, async () =>
     {

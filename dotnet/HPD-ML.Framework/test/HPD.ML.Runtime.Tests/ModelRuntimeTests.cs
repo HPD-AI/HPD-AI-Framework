@@ -289,7 +289,7 @@ public class ModelRuntimeTests : ModelFiles
     }
 
     /// <summary>A clock that a test moves; its timers fire when it passes them.</summary>
-    private sealed class Clock : TimeProvider
+    internal sealed class Clock : TimeProvider
     {
         private long _now;
         private readonly List<Ticking> _timers = [];

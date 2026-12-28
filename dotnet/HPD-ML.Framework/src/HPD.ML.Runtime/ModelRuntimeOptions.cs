@@ -24,6 +24,17 @@ public sealed record ModelRuntimeOptions
     /// <summary>The most calls that may wait for one model. One more fails at once with <see cref="ModelBusyException"/>.</summary>
     public int MaxWaiting { get; init; } = 100;
 
+    /// <summary>The most sessions that are kept in memory.</summary>
+    public int MaxSessions { get; init; } = 10_000;
+
+    /// <summary>
+    /// A session that was not pushed to for this long leaves memory. Without a <see cref="StateStore"/> it is gone then.
+    /// </summary>
+    public TimeSpan? SessionIdle { get; init; } = TimeSpan.FromMinutes(30);
+
+    /// <summary>Where sessions are written after each push. Null to keep them in memory only.</summary>
+    public IStateStore? StateStore { get; init; }
+
     /// <summary>What reads the model files. Set one with your own codecs if your models have steps of your own.</summary>
     public ZipSerializer? Serializer { get; init; }
 

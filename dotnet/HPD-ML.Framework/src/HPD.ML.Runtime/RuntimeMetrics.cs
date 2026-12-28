@@ -14,7 +14,7 @@ internal sealed class RuntimeMetrics : IDisposable
     private readonly Counter<long> _calls, _rows, _failures, _rejected, _loads, _unloads;
     private readonly Histogram<double> _duration;
 
-    public RuntimeMetrics(IMeterFactory? factory, Func<long> memory, Func<long> calls)
+    public RuntimeMetrics(IMeterFactory? factory, Func<long> memory, Func<long> calls, Func<long> sessions)
     {
         _own = factory is null;
         _meter = factory?.Create(Name) ?? new Meter(Name);
@@ -27,6 +27,7 @@ internal sealed class RuntimeMetrics : IDisposable
         _duration = _meter.CreateHistogram<double>("hpd.ml.call.duration", "s");
         _meter.CreateObservableGauge("hpd.ml.memory", memory, "By");
         _meter.CreateObservableGauge("hpd.ml.calls.active", calls);
+        _meter.CreateObservableGauge("hpd.ml.sessions", sessions);
     }
 
     public Meter Meter => _meter;
