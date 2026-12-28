@@ -130,20 +130,27 @@ public class PIIMiddleware : IAgentMiddleware
             {
                 if (message.Contents[index] is not TextContent)
                     continue;
-                // The model may read these texts without the reasoning between them, as one: an address split over them is
-                // found then too, and what is left of them is one text in the place of the first.
                 var texts = TextsFrom(message.Contents, index);
+                // Each alone first: joined, the next text can hide the end of an address.
+                foreach (var text in texts)
+                {
+                    var content = (TextContent)message.Contents[text];
+                    if (await ProcessAsync(content.Text).ConfigureAwait(false) is { } processed)
+                        message.Contents[text] = new TextContent(processed) { AdditionalProperties = content.AdditionalProperties };
+                }
+                // The model may read them without the reasoning between them, as one: an address split over them is found then
+                // too, and what is left of them is one text in the place of the first.
                 if (texts.Count > 1 &&
                     await ProcessAsync(string.Concat(texts.Select(text => ((TextContent)message.Contents[text]).Text))).ConfigureAwait(false) is { } joined)
                 {
                     message.Contents[index] = new TextContent(joined);
                     foreach (var text in texts.Skip(1).Reverse())
                         message.Contents.RemoveAt(text);
-                    continue;
                 }
-                var content = (TextContent)message.Contents[index];
-                if (await ProcessAsync(content.Text).ConfigureAwait(false) is { } processed)
-                    message.Contents[index] = new TextContent(processed) { AdditionalProperties = content.AdditionalProperties };
+                else
+                {
+                    index = texts[^1];
+                }
             }
         }
         catch (PIIBlockedException blocked)

@@ -225,16 +225,18 @@ public sealed class AppendUserMessageTests
         var thread = (await runtime.CreateSessionAsync()).Key;
         var image = new DataContent(new byte[] { 1 }, "image/png");
 
-        // Joined, the first message's texts read ada@example.com1, which is no address.
+        // Joined, the first two messages' texts read ada@example.com1, which is no address.
         await runtime.AppendUserMessageAsync(thread, new ChatMessage(
             ChatRole.User, [new TextContent("ada@example.com"), new TextReasoningContent("thinking"), new TextContent("1")])).AsTask().WaitAsync(Timeout);
+        await runtime.AppendUserMessageAsync(thread, new ChatMessage(
+            ChatRole.User, [new TextContent("ada@example.com"), new TextReasoningContent("thinking"), new TextContent("1 or bob@"), new TextReasoningContent("more"), new TextContent("example.com")])).AsTask().WaitAsync(Timeout);
         await runtime.AppendUserMessageAsync(thread, new ChatMessage(
             ChatRole.User, [new TextContent("ada@"), image, new TextContent("example.com")])).AsTask().WaitAsync(Timeout);
 
         var saved = await MessagesAsync(runtime, thread);
-        Assert.DoesNotContain("ada@example.com", saved[0].Text);
-        Assert.Contains("[EMAIL_REDACTED]", saved[0].Text);
-        Assert.Equal("ada@example.com", saved[1].Text);
+        Assert.Equal("[EMAIL_REDACTED]1", saved[0].Text);
+        Assert.Equal("[EMAIL_REDACTED]1 or [EMAIL_REDACTED]", saved[1].Text);
+        Assert.Equal("ada@example.com", saved[2].Text);
     }
 
     [Fact]
