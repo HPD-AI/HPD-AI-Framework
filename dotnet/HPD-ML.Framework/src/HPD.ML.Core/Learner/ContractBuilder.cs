@@ -47,8 +47,16 @@ internal static class ContractBuilder
             {
                 if (need.Values is not null)
                     known.TryAdd(need.Name, need.Values);
-                if (need.Kind == ColumnKind.File)
-                    files.Add(need.Name);
+            }
+
+            // A column that becomes a file name further on is one itself: a copy of it may be what is opened.
+            foreach (var need in consumer.RequiredColumns.Where(n => n.Kind == ColumnKind.File))
+            {
+                var from = new HashSet<string> { need.Name };
+                for (int i = walked.Count - 2; i >= 0; i--)
+                    if (walked[i].Makes.Any(from.Contains))
+                        from.UnionWith(walked[i].Reads);
+                files.UnionWith(from);
             }
 
             foreach (var need in consumer.RequiredColumns)

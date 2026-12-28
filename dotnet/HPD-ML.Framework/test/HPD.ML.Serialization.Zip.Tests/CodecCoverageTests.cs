@@ -44,6 +44,7 @@ public class CodecCoverageTests
         typeof(Tuning.Tuning).Assembly,
         typeof(ZipSerializer).Assembly,
         typeof(HPD.ML.Runtime.ModelRuntime).Assembly,
+        typeof(HPD.ML.AspNetCore.HPDMLBuilder).Assembly,
         Assembly.Load("HPD.ML.DataSources"),
     ];
 

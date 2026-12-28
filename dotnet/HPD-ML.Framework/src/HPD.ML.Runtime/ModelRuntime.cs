@@ -50,6 +50,9 @@ public sealed class ModelRuntime : IAsyncDisposable
 
     internal System.Diagnostics.Metrics.Meter Meter => _metrics.Meter;
 
+    /// <summary>The limits that the runtime was made with.</summary>
+    public ModelRuntimeOptions Options => _options;
+
     /// <summary>The model of this name.</summary>
     /// <exception cref="KeyNotFoundException">No model was loaded under the name.</exception>
     public ServedModel this[string name]
@@ -60,6 +63,14 @@ public sealed class ModelRuntime : IAsyncDisposable
                 Find(name);
             return new(this, name);
         }
+    }
+
+    /// <summary>The model of this name, if there is one.</summary>
+    public bool TryGet(string name, [System.Diagnostics.CodeAnalysis.NotNullWhen(true)] out ServedModel? model)
+    {
+        lock (_gate)
+            model = _models.ContainsKey(name) ? new(this, name) : null;
+        return model is not null;
     }
 
     /// <summary>Every model that the runtime serves, loaded or not.</summary>
@@ -90,7 +101,8 @@ public sealed class ModelRuntime : IAsyncDisposable
     /// <param name="path">The model file, as <c>Save</c> wrote it.</param>
     /// <param name="pinned">True to never unload it on its own.</param>
     /// <param name="ct">Stops the load.</param>
-    /// <exception cref="InvalidOperationException">The file is no model, or it does not fit in the memory limit.</exception>
+    /// <exception cref="InvalidOperationException">The file is no model.</exception>
+    /// <exception cref="ModelDoesNotFitException">It does not fit in the memory limit.</exception>
     public async Task<ModelInfo> LoadAsync(string name, string path, bool pinned = false, CancellationToken ct = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(name);
@@ -262,7 +274,7 @@ public sealed class ModelRuntime : IAsyncDisposable
                 return already;
             var (model, version, _) = await ReadAsync(entry.Path, ct).ConfigureAwait(false);
             if (version != entry.Version)
-                throw new InvalidOperationException(
+                throw new ModelChangedException(
                     $"Model '{entry.Name}' was unloaded, and '{entry.Path}' has changed since. Load it again to serve the new file.");
             lock (_gate)
             {
@@ -303,7 +315,7 @@ public sealed class ModelRuntime : IAsyncDisposable
             .OrderBy(e => e.LastUsed)
             .ToList();
         if (used + bytes - idle.Sum(e => e.Bytes) > limit)
-            throw new InvalidOperationException(
+            throw new ModelDoesNotFitException(
                 $"Model '{name}' holds {bytes:N0} bytes and does not fit: the limit is {limit:N0}, and " +
                 $"{used - idle.Sum(e => e.Bytes):N0} are held by models that are pinned or in use.");
 

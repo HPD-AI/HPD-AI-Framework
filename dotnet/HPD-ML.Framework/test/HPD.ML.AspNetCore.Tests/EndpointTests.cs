@@ -1,0 +1,271 @@
+namespace HPD.ML.AspNetCore.Tests;
+
+using System.Net;
+using System.Net.Http.Json;
+using System.Text;
+using System.Text.Json;
+using HPD.ML.Abstractions;
+using HPD.ML.Core;
+using HPD.ML.Images;
+using HPD.ML.Recommendation;
+using HPD.ML.Regression;
+using HPD.ML.Serialization.Zip;
+using HPD.ML.Transforms;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.TestHost;
+using Microsoft.Extensions.DependencyInjection;
+
+public sealed class EndpointTests : IDisposable
+{
+    private readonly string _folder = Directory.CreateTempSubdirectory("hpd-ml-web").FullName;
+
+    public void Dispose() => Directory.Delete(_folder, recursive: true);
+
+    private string Saved(IModel model, string name)
+    {
+        string path = Path.Combine(_folder, name + ".zip");
+        model.Save(path);
+        return path;
+    }
+
+    private string Priced(float slope = 2, string name = "price")
+    {
+        var data = InMemoryDataHandle.FromColumns(
+            ("Size", Enumerable.Range(0, 20).Select(i => (float)i).ToArray()),
+            ("Price", Enumerable.Range(0, 20).Select(i => slope * i).ToArray()));
+        return Saved(
+            (ITransform.Concatenate("Features", "Size")
+                | ILearner.OrdinaryLeastSquares("Price", options: new() { L2Regularization = 0 })).Fit(data),
+            name);
+    }
+
+    private string Shop()
+    {
+        var ratings = InMemoryDataHandle.FromColumns(
+            ("User", Enumerable.Range(0, 60).Select(i => $"u{i % 5}").ToArray()),
+            ("Item", Enumerable.Range(0, 60).Select(i => $"i{i * 7 % 11}").ToArray()),
+            ("Stars", Enumerable.Range(0, 60).Select(i => 1f + i % 5).ToArray()));
+        return Saved(ILearner.MatrixFactorization("User", "Item", "Stars").Fit(ratings), "shop");
+    }
+
+    private static async Task<WebApplication> Start(Action<HPDMLBuilder> configure, bool management = false)
+    {
+        var builder = WebApplication.CreateSlimBuilder();
+        builder.WebHost.UseTestServer();
+        builder.Services.AddHPDML(configure);
+        var app = builder.Build();
+        app.MapHPDML("/ml");
+        if (management)
+            app.MapHPDMLManagement("/ml");
+        await app.StartAsync();
+        return app;
+    }
+
+    private static async Task<(HttpStatusCode Status, JsonElement Body)> Read(Task<HttpResponseMessage> sent)
+    {
+        var response = await sent;
+        var bytes = await response.Content.ReadAsByteArrayAsync();
+        return (response.StatusCode, bytes.Length == 0 ? default : JsonDocument.Parse(bytes).RootElement);
+    }
+
+    private static Task<(HttpStatusCode Status, JsonElement Body)> Post(HttpClient client, string address, string json)
+        => Read(client.PostAsync(address, new StringContent(json, Encoding.UTF8, "application/json")));
+
+    [Fact]
+    public async Task AModel_IsListed_Described_AndAsked()
+    {
+        await using var app = await Start(ml => ml.AddModel("price", Priced()));
+        var client = app.GetTestClient();
+
+        Assert.Equal(HttpStatusCode.OK, (await client.GetAsync("/ml/health")).StatusCode);
+        var (_, list) = await Read(client.GetAsync("/ml/models"));
+        var model = list.GetProperty("models")[0];
+        Assert.Equal("price", model.GetProperty("name").GetString());
+        Assert.DoesNotContain(_folder, list.GetRawText()); // where the file is, is nobody's business
+        Assert.Equal("number", model.GetProperty("operations")[0].GetProperty("inputs").GetProperty("properties")
+            .GetProperty("Size").GetProperty("type").GetString());
+
+        var (status, answer) = await Post(client, "/ml/models/price/predict", """{"rows": [{"Size": 1}, {"Size": 2.5}]}""");
+
+        Assert.Equal(HttpStatusCode.OK, status);
+        Assert.Equal(model.GetProperty("version").GetString(), answer.GetProperty("version").GetString());
+        Assert.Equal([2, 5], answer.GetProperty("rows").EnumerateArray().Select(r => Math.Round(r.GetProperty("Score").GetDouble(), 3)));
+    }
+
+    [Fact]
+    public async Task AnOperation_TakesSettings()
+    {
+        await using var app = await Start(ml => ml.AddModel("shop", Shop()));
+        var client = app.GetTestClient();
+
+        var (status, answer) = await Post(client, "/ml/models/shop/recommend", """{"rows": [{"User": "u1"}], "settings": {"count": 3, "includeSeen": true}}""");
+
+        Assert.Equal(HttpStatusCode.OK, status);
+        var row = answer.GetProperty("rows")[0];
+        Assert.Equal(3, row.GetProperty("Items").GetArrayLength());
+        Assert.Equal(3, row.GetProperty("Scores").GetArrayLength());
+        Assert.True(row.GetProperty("Known").GetBoolean());
+
+        var (refused, problem) = await Post(client, "/ml/models/shop/recommend", """{"rows": [{"User": "u1"}], "settings": {"count": 1.5, "many": 1}}""");
+        Assert.Equal(HttpStatusCode.BadRequest, refused);
+        Assert.Contains("'count' must be a whole number", problem.GetProperty("detail").GetString());
+        Assert.Contains("there is no setting 'many'", problem.GetProperty("detail").GetString());
+    }
+
+    [Theory]
+    [InlineData("""{"rows": [{"Size": "big"}, {"Rooms": 1}]}""", HttpStatusCode.BadRequest, "row 1: 'Size' must be a number")]
+    [InlineData("""{"rows": [{"Size": "big"}, {"Rooms": 1}]}""", HttpStatusCode.BadRequest, "row 2: 'Size' is missing")]
+    [InlineData("""{"rows": [{"Size": 1e99}]}""", HttpStatusCode.BadRequest, "row 1: 'Size' must be a number")]
+    [InlineData("""{"rows": [1]}""", HttpStatusCode.BadRequest, "row 1 is not an object")]
+    [InlineData("""{"row": []}""", HttpStatusCode.BadRequest, "no 'row'")]
+    [InlineData("""{}""", HttpStatusCode.BadRequest, "'rows' is missing")]
+    [InlineData("""{"rows": [""", HttpStatusCode.BadRequest, "not JSON")]
+    [InlineData("""{"rows": [{"Size": 1}, {"Size": 2}, {"Size": 3}]}""", HttpStatusCode.RequestEntityTooLarge, "at most 2 rows")]
+    public async Task AWrongRequest_IsRefused_WithWhatIsWrong(string json, HttpStatusCode expected, string said)
+    {
+        await using var app = await Start(ml =>
+        {
+            ml.AddModel("price", Priced());
+            ml.Runtime = new() { MaxRowsPerCall = 2 };
+        });
+
+        var (status, problem) = await Post(app.GetTestClient(), "/ml/models/price/predict", json);
+
+        Assert.Equal(expected, status);
+        Assert.Contains(said, problem.GetRawText().Replace("\\u0027", "'"));
+    }
+
+    [Fact]
+    public async Task UnknownNames_Types_AndSizes_AreRefused()
+    {
+        await using var app = await Start(ml =>
+        {
+            ml.AddModel("price", Priced());
+            ml.MaxRequestBytes = 100;
+        });
+        var client = app.GetTestClient();
+
+        Assert.Equal(HttpStatusCode.NotFound, (await client.GetAsync("/ml/models/rent")).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await Post(client, "/ml/models/rent/predict", "{}")).Status);
+        Assert.Equal(HttpStatusCode.NotFound, (await Post(client, "/ml/models/price/forecast", "{}")).Status);
+        Assert.Equal(HttpStatusCode.UnsupportedMediaType,
+            (await client.PostAsync("/ml/models/price/predict", new StringContent("Size=1"))).StatusCode);
+        Assert.Equal(HttpStatusCode.RequestEntityTooLarge,
+            (await Post(client, "/ml/models/price/predict", $$"""{"rows": [{"Size": 1, "Note": "{{new string('a', 200)}}"}]}""")).Status);
+        // Without management, nothing changes what is served.
+        Assert.NotEqual(HttpStatusCode.NoContent, (await client.DeleteAsync("/ml/models/price")).StatusCode);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)] // the step that opens the file reads a copy of the column
+    public async Task APhoto_IsSentAsAPart_AndNeverReadFromAPath(bool copied)
+    {
+        var photos = Enumerable.Range(0, 6).Select(i =>
+        {
+            string path = Path.Combine(_folder, $"{i}.bmp");
+            File.WriteAllBytes(path, Bitmap((byte)(i * 40)));
+            return path;
+        }).ToArray();
+        var data = InMemoryDataHandle.FromColumns(
+            ("Photo", photos), ("Price", Enumerable.Range(0, 6).Select(i => (float)i).ToArray()));
+        ILearner learner = ILearner.OrdinaryLeastSquares("Price", "Pixels", new() { L2Regularization = 1 });
+        learner = copied
+            ? new ColumnCopyTransform("Photo", "Copy") | (new LoadImageTransform("Copy", 2, 2, "Pixels") | learner)
+            : new LoadImageTransform("Photo", 2, 2, "Pixels") | learner;
+        var model = learner.Fit(data);
+        await using var app = await Start(ml => ml.AddModel("photo", Saved(model, "photo")));
+        var client = app.GetTestClient();
+
+        var form = new MultipartFormDataContent
+        {
+            { new StringContent("""{"rows": [{"Photo": "one"}]}"""), "request" },
+            { new ByteArrayContent(Bitmap(120)), "one", "one.bmp" }
+        };
+        var (status, answer) = await Read(client.PostAsync("/ml/models/photo/predict", form));
+        Assert.True(status == HttpStatusCode.OK, answer.ToString());
+        Assert.True(answer.GetProperty("rows")[0].GetProperty("Score").TryGetDouble(out _));
+
+        // The path of a file that is there is only the name of a part that is not.
+        var (refused, _) = await Post(client, "/ml/models/photo/predict",
+            JsonSerializer.Serialize(new { rows = new[] { new { Photo = photos[0] } } }));
+        Assert.Equal(HttpStatusCode.BadRequest, refused);
+
+        var damaged = new MultipartFormDataContent
+        {
+            { new StringContent("""{"rows": [{"Photo": "one"}]}"""), "request" },
+            { new ByteArrayContent([1, 2, 3]), "one", "one.bmp" }
+        };
+        var (unable, problem) = await Read(client.PostAsync("/ml/models/photo/predict", damaged));
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, unable);
+        Assert.DoesNotContain(_folder, problem.GetRawText());
+
+        var (_, description) = await Read(client.GetAsync("/ml/openapi.json"));
+        Assert.True(description.GetProperty("paths").GetProperty("/ml/models/photo/predict").GetProperty("post")
+            .GetProperty("requestBody").GetProperty("content").TryGetProperty("multipart/form-data", out _));
+    }
+
+    /// <summary>A grey picture of 2 by 2 pixels.</summary>
+    private static byte[] Bitmap(byte grey)
+    {
+        var file = new MemoryStream();
+        var writer = new BinaryWriter(file);
+        writer.Write("BM"u8);
+        foreach (int number in new[] { 70, 0, 54, 40, 2, 2 })
+            writer.Write(number);
+        writer.Write((short)1);
+        writer.Write((short)24);
+        foreach (int number in new[] { 0, 16, 2835, 2835, 0, 0 })
+            writer.Write(number);
+        for (int row = 0; row < 2; row++)
+            writer.Write([grey, grey, grey, grey, grey, grey, 0, 0]);
+        return file.ToArray();
+    }
+
+    [Fact]
+    public async Task Management_LoadsFromItsFolderOnly_AndRemoves()
+    {
+        Priced(2, "first");
+        Priced(3, "second");
+        File.WriteAllText(Path.Combine(_folder, "broken.zip"), "not a model");
+        await using var app = await Start(ml => ml.ModelFolder = _folder, management: true);
+        var client = app.GetTestClient();
+        Task<(HttpStatusCode Status, JsonElement Body)> Put(string file)
+            => Read(client.PutAsync("/ml/models/price", JsonContent.Create(new { file })));
+
+        Assert.Equal(HttpStatusCode.OK, (await Put("first.zip")).Status);
+        Assert.Equal(HttpStatusCode.OK, (await Put("second.zip")).Status);
+        var (_, answer) = await Post(client, "/ml/models/price/predict", """{"rows": [{"Size": 1}]}""");
+        Assert.Equal(3, answer.GetProperty("rows")[0].GetProperty("Score").GetDouble(), 3);
+
+        foreach (var outside in new[] { "../first.zip", Path.Combine(_folder, "first.zip"), "..", "" })
+            Assert.Equal(HttpStatusCode.BadRequest, (await Put(outside)).Status);
+        Assert.Equal(HttpStatusCode.NotFound, (await Put("third.zip")).Status);
+        var (broken, problem) = await Put("broken.zip");
+        Assert.Equal(HttpStatusCode.BadRequest, broken);
+        Assert.DoesNotContain(_folder, problem.GetRawText());
+
+        Assert.Equal(HttpStatusCode.NoContent, (await client.DeleteAsync("/ml/models/price")).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await client.DeleteAsync("/ml/models/price")).StatusCode);
+    }
+
+    [Fact]
+    public async Task AConfiguredModelThatWasRemoved_MakesTheServerNotReady()
+    {
+        await using var app = await Start(ml =>
+        {
+            ml.AddModel("price", Priced());
+            ml.ModelFolder = _folder;
+        }, management: true);
+        var client = app.GetTestClient();
+
+        await client.DeleteAsync("/ml/models/price");
+
+        Assert.Equal(HttpStatusCode.ServiceUnavailable, (await client.GetAsync("/ml/health")).StatusCode);
+    }
+
+    [Fact]
+    public async Task AModelThatCannotLoad_StopsTheStart()
+        => await Assert.ThrowsAsync<FileNotFoundException>(
+            () => Start(ml => ml.AddModel("price", Path.Combine(_folder, "none.zip"))));
+}

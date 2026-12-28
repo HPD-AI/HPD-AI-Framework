@@ -23,3 +23,9 @@ public sealed record ModelAnswer(IDataHandle Rows, string Version);
 
 /// <summary>A model has as many calls computing and waiting as it may.</summary>
 public sealed class ModelBusyException(string message) : InvalidOperationException(message);
+
+/// <summary>A model does not fit in the memory limit beside those that may not be unloaded.</summary>
+public sealed class ModelDoesNotFitException(string message) : InvalidOperationException(message);
+
+/// <summary>A model was unloaded and its file has changed since, so it is not served until it is loaded again.</summary>
+public sealed class ModelChangedException(string message) : InvalidOperationException(message);

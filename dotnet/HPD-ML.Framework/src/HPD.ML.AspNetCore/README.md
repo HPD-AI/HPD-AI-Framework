@@ -1,0 +1,47 @@
+# HPD-ML-AspNetCore
+
+Serves saved models over HTTP, on [`HPD-ML-Runtime`](../HPD.ML.Runtime/README.md).
+
+```csharp
+builder.Services.AddHPDML(ml => ml.AddModel("shop", "models/shop.zip"));
+
+var app = builder.Build();
+app.MapHPDML().RequireAuthorization();
+```
+
+| Address | What it does |
+|---|---|
+| `GET /health` | 200 when the configured models are served |
+| `GET /models`, `GET /models/{name}` | versions, sizes, what each operation takes and gives |
+| `GET /openapi.json` | the same as an OpenAPI description |
+| `POST /models/{name}/{operation}` | asks a model |
+
+```http
+POST /models/shop/recommend
+{"rows": [{"User": "anna"}], "settings": {"count": 20}}
+
+{"version": "9f2c…", "rows": [{"Items": ["tea", "cup"], "Scores": [4.5, 4.1], "Known": true}]}
+```
+
+A model that takes files, such as photos, is sent `multipart/form-data`: a part named `request` with the JSON, and a part
+for each file, which the JSON names. A file is never a path, so a caller cannot make the server read its own files.
+
+Refusals are `application/problem+json`: 400 names each bad value; 404 for an unknown model or operation; 413 for too
+many rows or bytes (`MaxRequestBytes`, 16 MB); 415; 422 when the model cannot answer the rows; 429 when it is busy.
+
+## Changing what is served
+
+Not mapped unless asked for. Give it a folder; callers name a file in it.
+
+```csharp
+builder.Services.AddHPDML(ml => ml.ModelFolder = "models");
+app.MapHPDMLManagement().RequireAuthorization("admin");
+```
+
+`PUT /models/{name}` with `{"file": "shop-v2.zip"}` loads or replaces; `DELETE /models/{name}` stops serving.
+
+## To know
+
+- **Nothing is protected until you say so.** Without `RequireAuthorization()`, anyone who reaches the server may call it.
+- Descriptions of a model list the values it knows for a category, such as city names from the training data.
+- State between calls, streaming, drift and feedback are not served yet.

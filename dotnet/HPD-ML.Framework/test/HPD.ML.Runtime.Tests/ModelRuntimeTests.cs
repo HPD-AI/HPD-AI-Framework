@@ -174,7 +174,7 @@ public class ModelRuntimeTests : ModelFiles
         await using var models = new ModelRuntime(new() { MemoryLimit = one * 3 / 2 });
         await models.LoadAsync("a", Priced(2, "a"), pinned: true);
 
-        var error = await Assert.ThrowsAsync<InvalidOperationException>(() => models.LoadAsync("b", Priced(3, "b")));
+        var error = await Assert.ThrowsAsync<ModelDoesNotFitException>(() => models.LoadAsync("b", Priced(3, "b")));
 
         Assert.Contains("does not fit", error.Message);
         Assert.True(Assert.Single(models.Models).Loaded);
@@ -194,7 +194,7 @@ public class ModelRuntimeTests : ModelFiles
         Assert.Equal(0, models.MemoryUsed);
 
         Priced(3);
-        var error = await Assert.ThrowsAsync<InvalidOperationException>(() => models["price"].PredictAsync(Sizes(1)));
+        var error = await Assert.ThrowsAsync<ModelChangedException>(() => models["price"].PredictAsync(Sizes(1)));
 
         Assert.Contains("has changed since", error.Message);
     }
