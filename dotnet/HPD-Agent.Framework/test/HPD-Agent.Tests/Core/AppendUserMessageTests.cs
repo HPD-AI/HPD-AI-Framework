@@ -136,6 +136,61 @@ public sealed class AppendUserMessageTests
     }
 
     [Fact]
+    public async Task Append_KeepsItsId_WhenAHookBuildsANewMessageWithoutOne()
+    {
+        var hooks = new Hooks
+        {
+            OnInput = static context =>
+            {
+                if (context.Input is AppendUserMessageInputEvent append)
+                    context.ReplaceInput(append with { Message = User("changed") });
+            }
+        };
+        await using var runtime = await BuildAsync(new FakeChatClient(), hooks: hooks);
+        var thread = (await runtime.CreateSessionAsync()).Key;
+
+        await runtime.AppendUserMessageAsync(thread, User("text", "m1")).AsTask().WaitAsync(Timeout);
+        await runtime.AppendUserMessageAsync(thread, User("text", "m1")).AsTask().WaitAsync(Timeout);
+
+        var message = Assert.Single(await MessagesAsync(runtime, thread));
+        Assert.Equal(("m1", "changed"), (message.MessageId, message.Text));
+    }
+
+    [Theory]
+    [InlineData(PIIStrategy.Redact, true, "user:mail [EMAIL_REDACTED] now")]
+    [InlineData(PIIStrategy.Mask, true, null)]
+    [InlineData(PIIStrategy.Hash, true, null)]
+    [InlineData(PIIStrategy.Block, true, "")]
+    [InlineData(PIIStrategy.Block, false, "user:mail ada@example.com now")]
+    public async Task Append_GoesThroughThePrivateDataFilter(PIIStrategy strategy, bool applyToInput, string? expected)
+    {
+        await using var runtime = await BuildAsync(
+            new FakeChatClient(), hooks: new PIIMiddleware { EmailStrategy = strategy, ApplyToInput = applyToInput });
+        var thread = (await runtime.CreateSessionAsync()).Key;
+        var detected = new System.Collections.Concurrent.ConcurrentQueue<PIIDetectedEvent>();
+        runtime.Subscribe<PIIDetectedEvent>(detected.Enqueue);
+        var message = User("mail ada@example.com now", "m1");
+
+        await runtime.AppendUserMessageAsync(thread, message).AsTask().WaitAsync(Timeout);
+
+        Assert.Equal("mail ada@example.com now", message.Text);
+        var saved = await MessagesAsync(runtime, thread);
+        if (expected is "")
+            Assert.Empty(saved);
+        else
+        {
+            Assert.Equal("m1", Assert.Single(saved).MessageId);
+            if (expected is not null)
+                Assert.Equal(expected, Describe(saved[0]));
+            else
+                Assert.DoesNotContain("ada@example.com", saved[0].Text);
+        }
+        for (var i = 0; applyToInput && detected.IsEmpty && i < 200; i++)
+            await Task.Delay(10);
+        Assert.Equal(applyToInput ? [("Email", strategy)] : [], detected.Select(static found => (found.PIIType, found.Strategy)));
+    }
+
+    [Fact]
     public async Task Append_OfAnythingButAUserMessageWithContent_OrToNoThread_IsRefused()
     {
         await using var runtime = await BuildAsync(new FakeChatClient());

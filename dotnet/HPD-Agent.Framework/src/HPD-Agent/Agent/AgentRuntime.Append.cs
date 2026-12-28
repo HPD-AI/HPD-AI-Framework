@@ -1,3 +1,4 @@
+using HPD.Agent.Middleware;
 using Microsoft.Extensions.AI;
 using Microsoft.Extensions.Logging;
 
@@ -15,7 +16,9 @@ public sealed partial class AgentRuntime
     /// It runs as its own execution on the thread and always waits behind any running turn
     /// (<see cref="AgentBusyBehavior.Queue"/>), whatever <see cref="AgentRunOptions.WhenBusy"/> says. The agent's
     /// input hooks see it as an <see cref="AppendUserMessageInputEvent"/>, and a hook that cancels the input drops the
-    /// message; no turn hooks run. A hook that checks or changes what users say must handle this input too.
+    /// message; no turn hooks run. <see cref="PIIMiddleware"/> handles it. A filter of your own that checks or changes what
+    /// users say in a turn hook, or that is set for one run or one harness only, does not see it: handle this input in
+    /// <see cref="IAgentMiddleware.BeforeInputAsync"/> too.
     /// </para>
     /// <para>
     /// A <c>MessageId</c> makes a repeat safe: when the thread already has a message with that ID, nothing is written and

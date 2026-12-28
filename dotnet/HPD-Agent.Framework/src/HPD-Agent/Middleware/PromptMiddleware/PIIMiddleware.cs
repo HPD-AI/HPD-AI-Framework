@@ -110,6 +110,64 @@ public class PIIMiddleware : IAgentMiddleware
             cancellationToken).ConfigureAwait(false);
     }
 
+    /// <summary>
+    /// Scans a user message that is written without a turn (<see cref="AppendUserMessageInputEvent"/>), with the same
+    /// strategies: <see cref="PIIStrategy.Block"/> drops it, because a stored message would block every later turn too.
+    /// </summary>
+    public async Task BeforeInputAsync(BeforeInputContext context, CancellationToken cancellationToken)
+    {
+        if (!ApplyToInput || context.Cancelled || context.Input is not AppendUserMessageInputEvent append)
+            return;
+
+        // The caller keeps its own message, which this must not change.
+        var message = append.Message.Clone();
+        message.Contents = [.. message.Contents];
+        var changed = false;
+        try
+        {
+            for (var index = 0; index < message.Contents.Count; index++)
+            {
+                if (message.Contents[index] is not TextContent { Text: { Length: > 0 } text } content)
+                    continue;
+                var processed = await ProcessTextCoreAsync(
+                    text,
+                    cancellationToken,
+                    (piiType, strategy, count) => PublishDetectedAsync(context, append, piiType, strategy, count)).ConfigureAwait(false);
+                if (string.Equals(processed, text, StringComparison.Ordinal))
+                    continue;
+                changed = true;
+                message.Contents[index] = new TextContent(processed) { AdditionalProperties = content.AdditionalProperties };
+            }
+        }
+        catch (PIIBlockedException blocked)
+        {
+            context.CancelInput(blocked.Message);
+            return;
+        }
+
+        if (changed)
+            context.ReplaceInput(append with { Message = message });
+    }
+
+    private static async Task PublishDetectedAsync(
+        BeforeInputContext context,
+        AppendUserMessageInputEvent input,
+        string piiType,
+        PIIStrategy strategy,
+        int count)
+    {
+        if (context.SessionStore is not { } store || input.SessionId is not { } sessionId || input.ThreadId is not { } threadId)
+            return;
+        await new AgentEventPublisher(store, context.Handling.EventCoordinator).PublishAsync(
+            new ThreadKey(sessionId, threadId),
+            new PIIDetectedEvent(context.AgentName, piiType, strategy, count)
+            {
+                SessionId = sessionId,
+                ThreadId = threadId,
+                ThreadExecutionId = input.ThreadExecutionId
+            }).ConfigureAwait(false);
+    }
+
     public IAsyncEnumerable<AgentModelUpdate>? WrapModelTurnStreamingAsync(
         AgentModelTurnRequest request,
         Func<AgentModelTurnRequest, IAsyncEnumerable<AgentModelUpdate>> next,
