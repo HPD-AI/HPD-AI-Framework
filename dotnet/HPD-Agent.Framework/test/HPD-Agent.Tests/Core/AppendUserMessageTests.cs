@@ -191,17 +191,19 @@ public sealed class AppendUserMessageTests
     }
 
     [Theory]
-    [InlineData(PIIStrategy.Redact, false)]
-    [InlineData(PIIStrategy.Redact, true)]
-    [InlineData(PIIStrategy.Block, false)]
-    [InlineData(PIIStrategy.Block, true)]
-    public async Task Append_FindsPrivateDataSplitOverTheMessagesTexts(PIIStrategy strategy, bool emptyPartBetween)
+    [InlineData(PIIStrategy.Redact, null)]
+    [InlineData(PIIStrategy.Redact, "")]
+    [InlineData(PIIStrategy.Redact, "thinking")]
+    [InlineData(PIIStrategy.Block, null)]
+    [InlineData(PIIStrategy.Block, "")]
+    [InlineData(PIIStrategy.Block, "thinking")]
+    public async Task Append_FindsPrivateDataSplitOverTheMessagesTexts(PIIStrategy strategy, string? reasoningBetween)
     {
         await using var runtime = await BuildAsync(new FakeChatClient(), hooks: new PIIMiddleware { EmailStrategy = strategy });
         var thread = (await runtime.CreateSessionAsync()).Key;
         var message = new ChatMessage(ChatRole.User, [new TextContent("mail ada@"), new TextContent("example.com now")]) { MessageId = "m1" };
-        if (emptyPartBetween)
-            message.Contents.Insert(1, new TextReasoningContent(""));
+        if (reasoningBetween is not null)
+            message.Contents.Insert(1, new TextReasoningContent(reasoningBetween));
 
         await runtime.AppendUserMessageAsync(thread, message).AsTask().WaitAsync(Timeout);
 
@@ -210,7 +212,29 @@ public sealed class AppendUserMessageTests
         if (strategy is PIIStrategy.Block)
             Assert.Empty(saved);
         else
+        {
             Assert.Equal("user:mail [EMAIL_REDACTED] now", Describe(Assert.Single(saved)));
+            Assert.Equal(reasoningBetween is "thinking" ? 1 : 0, saved[0].Contents.OfType<TextReasoningContent>().Count());
+        }
+    }
+
+    [Fact]
+    public async Task Append_FindsPrivateDataInOneTextBesideReasoning_AndDoesNotJoinTextsOverAnImage()
+    {
+        await using var runtime = await BuildAsync(new FakeChatClient(), hooks: new PIIMiddleware { EmailStrategy = PIIStrategy.Redact });
+        var thread = (await runtime.CreateSessionAsync()).Key;
+        var image = new DataContent(new byte[] { 1 }, "image/png");
+
+        // Joined, the first message's texts read ada@example.com1, which is no address.
+        await runtime.AppendUserMessageAsync(thread, new ChatMessage(
+            ChatRole.User, [new TextContent("ada@example.com"), new TextReasoningContent("thinking"), new TextContent("1")])).AsTask().WaitAsync(Timeout);
+        await runtime.AppendUserMessageAsync(thread, new ChatMessage(
+            ChatRole.User, [new TextContent("ada@"), image, new TextContent("example.com")])).AsTask().WaitAsync(Timeout);
+
+        var saved = await MessagesAsync(runtime, thread);
+        Assert.DoesNotContain("ada@example.com", saved[0].Text);
+        Assert.Contains("[EMAIL_REDACTED]", saved[0].Text);
+        Assert.Equal("ada@example.com", saved[1].Text);
     }
 
     [Fact]

@@ -121,25 +121,29 @@ public class PIIMiddleware : IAgentMiddleware
 
         // The caller keeps its own message, which this must not change.
         var message = append.Message.Clone();
-        // Joined as the thread stores them, so an address split over two texts is found. Twice: an empty part between two texts
-        // is gone only after the first.
-        message.Contents = ThreadMessageEventConverter.CoalesceTextContents(
-            ThreadMessageEventConverter.CoalesceTextContents([.. message.Contents]));
+        // Neighbouring texts are joined, as the thread stores them.
+        message.Contents = ThreadMessageEventConverter.CoalesceTextContents([.. message.Contents]);
         var changed = false;
         try
         {
             for (var index = 0; index < message.Contents.Count; index++)
             {
-                if (message.Contents[index] is not TextContent { Text: { Length: > 0 } text } content)
+                if (message.Contents[index] is not TextContent)
                     continue;
-                var processed = await ProcessTextCoreAsync(
-                    text,
-                    cancellationToken,
-                    (piiType, strategy, count) => PublishDetectedAsync(context, append, piiType, strategy, count)).ConfigureAwait(false);
-                if (string.Equals(processed, text, StringComparison.Ordinal))
+                // The model may read these texts without the reasoning between them, as one: an address split over them is
+                // found then too, and what is left of them is one text in the place of the first.
+                var texts = TextsFrom(message.Contents, index);
+                if (texts.Count > 1 &&
+                    await ProcessAsync(string.Concat(texts.Select(text => ((TextContent)message.Contents[text]).Text))).ConfigureAwait(false) is { } joined)
+                {
+                    message.Contents[index] = new TextContent(joined);
+                    foreach (var text in texts.Skip(1).Reverse())
+                        message.Contents.RemoveAt(text);
                     continue;
-                changed = true;
-                message.Contents[index] = new TextContent(processed) { AdditionalProperties = content.AdditionalProperties };
+                }
+                var content = (TextContent)message.Contents[index];
+                if (await ProcessAsync(content.Text).ConfigureAwait(false) is { } processed)
+                    message.Contents[index] = new TextContent(processed) { AdditionalProperties = content.AdditionalProperties };
             }
         }
         catch (PIIBlockedException blocked)
@@ -150,6 +154,33 @@ public class PIIMiddleware : IAgentMiddleware
 
         if (changed)
             context.ReplaceInput(append with { Message = message });
+
+        // The text without its private data, or null when it has none.
+        async Task<string?> ProcessAsync(string text)
+        {
+            if (text.Length == 0)
+                return null;
+            var processed = await ProcessTextCoreAsync(
+                text,
+                cancellationToken,
+                (piiType, strategy, count) => PublishDetectedAsync(context, append, piiType, strategy, count)).ConfigureAwait(false);
+            if (string.Equals(processed, text, StringComparison.Ordinal))
+                return null;
+            changed = true;
+            return processed;
+        }
+    }
+
+    // The texts from the one at start on that have nothing but reasoning between them.
+    private static List<int> TextsFrom(IList<AIContent> contents, int start)
+    {
+        var texts = new List<int>();
+        for (var index = start; index < contents.Count && contents[index] is TextContent or TextReasoningContent; index++)
+        {
+            if (contents[index] is TextContent)
+                texts.Add(index);
+        }
+        return texts;
     }
 
     private static async Task PublishDetectedAsync(
