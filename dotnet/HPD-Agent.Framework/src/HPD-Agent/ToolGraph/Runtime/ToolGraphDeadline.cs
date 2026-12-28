@@ -86,8 +86,11 @@ internal sealed class ToolGraphDeadline : IDisposable
 
     public void Dispose()
     {
+        // The clock stops here: a checkpoint of a step that ends after the plan still reads the time the plan used.
         lock (_gate)
         {
+            if (!_disposed && !_paused)
+                _remaining -= _time.GetElapsedTime(_runningSince);
             _disposed = true;
         }
         _source.Dispose();

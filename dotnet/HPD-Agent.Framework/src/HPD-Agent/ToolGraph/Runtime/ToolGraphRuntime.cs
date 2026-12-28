@@ -173,7 +173,7 @@ internal sealed class ToolGraphRuntime
             return;
         try
         {
-            await ledger.CheckpointAsync(clock.Active).ConfigureAwait(false);
+            await ledger.CheckpointAsync(() => clock.Active).ConfigureAwait(false);
         }
         catch (Exception)
         {
