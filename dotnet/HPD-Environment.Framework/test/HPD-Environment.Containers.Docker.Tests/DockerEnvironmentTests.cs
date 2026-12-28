@@ -82,6 +82,55 @@ public sealed class DockerEnvironmentTests : AgentEnvironmentConformanceTests
         Assert.True(await desktop.IsRunningAsync());
     }
 
+    [SkippableTheory]
+    [InlineData("Xvfb", true)]
+    [InlineData("dbus-daemon", true)]
+    [InlineData("at-spi-bus-laun", true)]
+    [InlineData("at-spi2-registr", false)]
+    [InlineData("openbox", false)]
+    public async Task ADesktopPartThatCrashes_EndsTheDesktop_WhenItsAppsDoNotSurviveIt(string process, bool ends)
+    {
+        RequireProvider();
+        string? image = System.Environment.GetEnvironmentVariable("HPD_DESKTOP_IMAGE");
+        Skip.If(string.IsNullOrWhiteSpace(image), "Set HPD_DESKTOP_IMAGE to an image built with Desktop/build-image.sh.");
+        var environment = Create();
+        environment.Desktops["qa"] = new()
+        {
+            Image = image,
+            Apps =
+            [
+                new("crash", ["/bin/sh", "-c",
+                    $"for p in /proc/[0-9]*; do if [ \"$(cat $p/comm 2>/dev/null)\" = {process} ]; then kill -9 ${{p#/proc/}} && echo killed; fi; done"]),
+            ],
+        };
+        await using var session = await OpenAsync(environment);
+        var access = (await session.ForAgentAsync(new() { Desktop = AgentPartChoice.Named("qa") })).Desktop!;
+        var desktop = await access.OpenAsync();
+
+        await using (var crash = await desktop.StartAppAsync("crash"))
+        {
+            var output = new System.Text.StringBuilder();
+            await foreach (var chunk in crash.ReadOutputAsync())
+                output.Append(System.Text.Encoding.UTF8.GetString(chunk.Bytes.Span));
+            Assert.Contains("killed", output.ToString());
+        }
+
+        for (var i = 0; i < (ends ? 100 : 20) && await desktop.IsRunningAsync(); i++)
+            await Task.Delay(100);
+        Assert.Equal(!ends, await desktop.IsRunningAsync());
+        if (!ends)
+        {
+            Assert.Same(desktop, await access.OpenAsync());
+            return;
+        }
+
+        var lost = await Assert.ThrowsAsync<AgentEnvironmentException>(async () => await access.OpenAsync());
+        Assert.Equal(EnvironmentErrorCodes.Lost, lost.Code);
+        var next = await (await session.ForAgentAsync(new() { Desktop = AgentPartChoice.Named("qa") })).Desktop!.OpenAsync();
+        Assert.NotSame(desktop, next);
+        Assert.True(await next.IsRunningAsync());
+    }
+
     [SkippableFact]
     public async Task AProcessWithLimitsOfItsOwn_IsRefusedByTheContainer()
     {

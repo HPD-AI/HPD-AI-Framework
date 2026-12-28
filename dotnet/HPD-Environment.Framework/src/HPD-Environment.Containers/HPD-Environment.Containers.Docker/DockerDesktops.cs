@@ -42,7 +42,9 @@ internal static class DockerDesktops
                             : new Dictionary<string, string>(),
                         ReadinessCommand = [Script, "ready", part],
                         ReadinessTimeout = TimeSpan.FromSeconds(30),
-                        Restart = SandboxServiceRestart.OnFailure,
+                        // Apps that are open survive these two. Without the display they are gone, and without either bus
+                        // their accessibility tree is, for good: then the desktop has ended, and is replaced.
+                        Restart = part is "a11y-registry" or "window-manager" ? SandboxServiceRestart.OnFailure : SandboxServiceRestart.Never,
                         MaxRestarts = 3,
                     }),
                     .. desktop.Apps.Where(app => app.StartWithDesktop)
