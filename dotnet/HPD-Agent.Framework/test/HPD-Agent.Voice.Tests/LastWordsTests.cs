@@ -528,6 +528,35 @@ public sealed class LastWordsTests
         Assert.Equal(1, chat.Calls);
     }
 
+    // The caller's own channel, on a thread its binding names: a message for it makes the thread when it is missing.
+    [Fact]
+    public async Task AConversationDeletedDuringTheCall_DoesNotComeBack()
+    {
+        await using var scene = await Scene.StartAsync(new StepClient("Hello"), ownThread: "support");
+        // The call has not read yet that its turn has ended, so it does not know the message was saved.
+        scene.Pipeline.Outbound.Stuck = true;
+        scene.Pipeline.Say(Words);
+        await scene.TurnEndedAsync(ThreadExecutionOutcome.Succeeded);
+        await scene.Runtime.SessionStore.DeleteThreadAsync(scene.Thread.SessionId, scene.Thread.ThreadId);
+
+        await scene.HangUpAsync();
+
+        Assert.DoesNotContain(await scene.EventsAsync(), static evt => evt is UserMessageEvent);
+    }
+
+    [Fact]
+    public async Task AFirstCallersFirstWords_AreSaved_WhenNoTurnWasSentYet()
+    {
+        var undecided = new Decides(0);
+        await using var scene = await Scene.StartAsync(new StepClient("Hello"), undecided, ownThread: "support");
+        scene.Pipeline.Say(Words);
+        await undecided.HeardAsync(1);
+
+        await scene.HangUpAsync();
+
+        Assert.Equal(["user:" + Words], await scene.HistoryAsync());
+    }
+
     [Fact]
     public async Task AMessageRemovedDuringTheCall_DoesNotComeBack()
     {
@@ -646,7 +675,8 @@ public sealed class LastWordsTests
             Action<VoiceOptions>? voice = null,
             IAgentMiddleware? middleware = null,
             IAgentMiddleware? first = null,
-            ISessionStore? store = null)
+            ISessionStore? store = null,
+            string? ownThread = null)
         {
             // No preemptive replies, so every model call is an answer to a turn.
             var agent = new AgentConfig { Name = AgentId }.WithChatClient(chat).WithVoice(static settings => settings with
@@ -654,7 +684,12 @@ public sealed class LastWordsTests
                 Turn = settings.Turn with { Preemptive = settings.Turn.Preemptive with { Enabled = false } }
             });
             configure?.Invoke(agent);
-            var builder = new AgentRuntimeBuilder().AddAgent(AgentId, agent, isDefault: true).WithPermissions().AddVoice(voice);
+            var builder = new AgentRuntimeBuilder().AddAgent(AgentId, agent, isDefault: true).WithPermissions().AddVoice(options =>
+            {
+                voice?.Invoke(options);
+                if (ownThread is not null)
+                    options.Binding = new ChannelBinding.Agent(AgentId, ownThread);
+            });
             if (store is not null)
                 builder.WithSessionStore(store);
             if (middleware is not null)
@@ -664,9 +699,14 @@ public sealed class LastWordsTests
             var scene = new Scene { Runtime = await builder.BuildAsync(), Pipeline = new FakePipeline { Reducer = reducer } };
             scene.Runtime.GetFeature<VoiceFeature>().Pipeline = scene.Pipeline;
             scene.Runtime.Subscribe<CallEndedEvent>(scene._ended.Enqueue);
-            scene.Thread = (await scene.Runtime.CreateSessionAsync()).Key;
-            scene._answering = scene.Runtime.AnswerCallAsync(scene._call, scene.Thread);
+            if (ownThread is null)
+                scene.Thread = (await scene.Runtime.CreateSessionAsync()).Key;
+            scene._answering = ownThread is null
+                ? scene.Runtime.AnswerCallAsync(scene._call, scene.Thread)
+                : scene.Runtime.AnswerCallAsync(scene._call);
             await WaitUntilAsync(() => !scene.Pipeline.Setups.IsEmpty, "the call is up");
+            if (ownThread is not null)
+                scene.Thread = (await OpenChannel(scene.Runtime, "+15550001111").ResolveAsync(null)).Thread;
             return scene;
         }
 
@@ -695,7 +735,8 @@ public sealed class LastWordsTests
         public async Task UntilAsync(Func<List<string>, bool> condition, string because)
         {
             var since = Stopwatch.GetTimestamp();
-            while (!condition(await HistoryAsync()))
+            // An answer is in the history from its start on, before it has any text.
+            while (await HistoryAsync() is var history && (history.Contains("assistant:") || !condition(history)))
             {
                 Assert.True(Stopwatch.GetElapsedTime(since) < Wait, $"Timed out waiting until {because}.");
                 await Task.Delay(10);

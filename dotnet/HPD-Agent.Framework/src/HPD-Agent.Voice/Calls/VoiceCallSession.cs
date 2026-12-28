@@ -1122,7 +1122,10 @@ internal sealed partial class VoiceCallSession : ICallSessionControl
 
             var history = await context.SessionStore.ProjectThreadAsync(
                 thread.SessionId, thread.ThreadId, ThreadProjectionPurpose.ThreadHistory, reading.Token).ConfigureAwait(false);
-            var saved = history?.Messages.Select(static message => message.MessageId).ToHashSet(StringComparer.Ordinal) ?? [];
+            // Every turn sent had its thread, so the application has deleted it since: what was said on it does not come back.
+            if (history is null)
+                return [];
+            var saved = history.Messages.Select(static message => message.MessageId).ToHashSet(StringComparer.Ordinal);
             if (sent.All(turn => saved.Contains(turn.Input.MessageId)))
                 return [];
 

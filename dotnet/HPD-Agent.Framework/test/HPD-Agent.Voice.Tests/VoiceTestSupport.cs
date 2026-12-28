@@ -305,10 +305,14 @@ internal sealed class FakeOutboundSpeech : IOutboundSpeech, IPlaybackTracker
 
     public string? PlayingMessageId => null;
 
-    public ValueTask OnOutputAsync(ChannelOutput output, CancellationToken cancellationToken)
+    /// <summary>Whether the reader of the output stands still at the next output until the call ends.</summary>
+    public bool Stuck { get; set; }
+
+    public async ValueTask OnOutputAsync(ChannelOutput output, CancellationToken cancellationToken)
     {
         Outputs.Enqueue(output);
-        return ValueTask.CompletedTask;
+        if (Stuck)
+            await Task.Delay(Timeout.Infinite, cancellationToken);
     }
 
     public ValueTask<SpeechCut?> InterruptAsync(CancellationToken cancellationToken)
