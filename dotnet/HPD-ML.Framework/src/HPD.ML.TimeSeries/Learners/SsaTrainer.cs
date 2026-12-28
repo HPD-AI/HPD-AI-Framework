@@ -78,6 +78,16 @@ internal static class SsaTrainer
             alpha[j] = sum / denominator;
         }
 
+        // How far off the recurrence is, one step ahead, on the series itself.
+        double squares = 0;
+        for (int t = L - 1; t < n; t++)
+        {
+            double predicted = 0;
+            for (int j = 0; j < L - 1; j++)
+                predicted += alpha[j] * series[t - (L - 1) + j];
+            squares += (series[t] - predicted) * (series[t] - predicted);
+        }
+
         // Initial state vector
         var lastWindow = new double[L];
         Array.Copy(series, n - L, lastWindow, 0, L);
@@ -97,7 +107,7 @@ internal static class SsaTrainer
         var eigenvectorSubset = new double[selectedRank * L];
         Array.Copy(eigenvectors, 0, eigenvectorSubset, 0, selectedRank * L);
 
-        return new SsaModelParameters(L, n, selectedRank, alpha, eigenvectorSubset, singularVals, stateVec);
+        return new SsaModelParameters(L, n, selectedRank, alpha, eigenvectorSubset, singularVals, stateVec, squares / (n - L + 1));
     }
 
     private static int SelectRank(double[] eigenvalues, RankSelectionMethod method)

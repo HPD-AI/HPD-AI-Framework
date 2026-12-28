@@ -15,6 +15,7 @@ public sealed class SsaForecaster : IScanTransform<SsaForecastState>, IRequiresC
     private readonly string _inputColumn;
     private readonly int _horizon;
     private readonly float _confidenceLevel;
+    private float[]? _margins;
 
     public SsaModelParameters Parameters => _params;
     public string InputColumn => _inputColumn;
@@ -27,6 +28,8 @@ public sealed class SsaForecaster : IScanTransform<SsaForecastState>, IRequiresC
         int horizon = 5,
         float confidenceLevel = 0.95f)
     {
+        if (confidenceLevel is not (> 0 and < 1))
+            throw new ArgumentOutOfRangeException(nameof(confidenceLevel), "The confidence level is between 0 and 1.");
         _params = parameters;
         _inputColumn = inputColumn;
         _horizon = horizon;
@@ -87,17 +90,13 @@ public sealed class SsaForecaster : IScanTransform<SsaForecastState>, IRequiresC
         for (int h = 0; h < _horizon; h++)
             forecast[h] = (float)extended[L + h];
 
-        // Confidence intervals
-        double residualVariance = ComputeResidualVariance(state, alpha, L);
-        double zScore = ConfidenceToZ(_confidenceLevel);
-
         var lower = new float[_horizon];
         var upper = new float[_horizon];
+        var margins = Margins();
         for (int h = 0; h < _horizon; h++)
         {
-            double margin = zScore * Math.Sqrt(residualVariance * (h + 1));
-            lower[h] = forecast[h] - (float)margin;
-            upper[h] = forecast[h] + (float)margin;
+            lower[h] = forecast[h] - margins[h];
+            upper[h] = forecast[h] + margins[h];
         }
 
         // Update SSA state vector
@@ -166,34 +165,54 @@ public sealed class SsaForecaster : IScanTransform<SsaForecastState>, IRequiresC
     public IDataHandle Apply(IDataHandle input)
         => new ScanDataHandle<SsaForecastState>(this, input);
 
-    private static double ComputeResidualVariance(SsaForecastState state, double[] alpha, int L)
+    /// <summary>
+    /// How far the range reaches to each side, at each step ahead. An error one step ahead is carried into the later
+    /// steps by the recurrence, so the variance at a step adds up the squares of how much of each earlier error is left.
+    /// </summary>
+    private float[] Margins()
     {
-        if (state.ObservationWindow.Count < L + 1)
-            return 1.0;
+        if (_margins is { } made)
+            return made;
 
-        double sumSq = 0;
-        int count = 0;
-        for (int t = L; t < state.ObservationWindow.Count; t++)
+        var alpha = _params.AutoRegressiveCoefficients;
+        int order = _params.WindowSize - 1;
+        var left = new double[_horizon]; // how much of an error is left after h steps
+        var margins = new float[_horizon];
+        double z = NormalQuantile(0.5 + _confidenceLevel / 2.0), sum = 0;
+        for (int h = 0; h < _horizon; h++)
         {
-            double predicted = 0;
-            for (int j = 0; j < L - 1; j++)
-                predicted += alpha[j] * state.ObservationWindow[t - L + 1 + j];
-            double residual = state.ObservationWindow[t] - predicted;
-            sumSq += residual * residual;
-            count++;
+            double share = h == 0 ? 1 : 0;
+            for (int lag = 1; lag <= Math.Min(h, order); lag++)
+                share += alpha[order - lag] * left[h - lag];
+            left[h] = share;
+            sum += share * share;
+            margins[h] = (float)(z * Math.Sqrt(_params.ResidualVariance * sum));
         }
 
-        return count > 0 ? sumSq / count : 1.0;
+        return _margins = margins;
     }
 
-    private static double ConfidenceToZ(float level) => level switch
+    /// <summary>The value that a normal number is below with this probability, after Acklam, to about 1e-9.</summary>
+    private static double NormalQuantile(double p)
     {
-        >= 0.99f => 2.576,
-        >= 0.95f => 1.96,
-        >= 0.90f => 1.645,
-        >= 0.80f => 1.282,
-        _ => 1.96
-    };
+        if (p is <= 0 or >= 1)
+            return p <= 0 ? double.NegativeInfinity : double.PositiveInfinity;
+
+        if (p is >= 0.02425 and <= 0.97575)
+        {
+            double q = p - 0.5, r = q * q;
+            return q * (((((-39.69683028665376 * r + 220.9460984245205) * r - 275.9285104469687) * r + 138.3577518672690) * r
+                    - 30.66479806614716) * r + 2.506628277459239)
+                / (((((-54.47609879822406 * r + 161.5858368580409) * r - 155.6989798598866) * r + 66.80131188771972) * r
+                    - 13.28068155288572) * r + 1);
+        }
+
+        double t = Math.Sqrt(-2 * Math.Log(Math.Min(p, 1 - p)));
+        double tail = (((((-0.007784894002430293 * t - 0.3223964580411365) * t - 2.400758277161838) * t - 2.549732539343734) * t
+                + 4.374664141464968) * t + 2.938163982698783)
+            / ((((0.007784695709041462 * t + 0.3224671290700398) * t + 2.445134137142996) * t + 3.754408661907416) * t + 1);
+        return p < 0.5 ? tail : -tail;
+    }
 
     private IRow MakeOutput(IRow input, float[] forecast, float[] lower, float[] upper)
     {
