@@ -426,8 +426,7 @@ public sealed partial class SqliteRecordStore
             await CheckpointWalAsync(cancellationToken).ConfigureAwait(false);
             pathGuard.RevalidateActive();
             await CloseKeepAliveForMaintenanceAsync().ConfigureAwait(false);
-            using (var anchor = new SqliteConnection(_connections.BuildConnectionString()))
-                SqliteConnection.ClearPool(anchor);
+            ClearConnectionPool();
             pathGuard.RevalidateActive();
             pathGuard.ValidateSibling(stagingPath, mustExist: true);
             pathGuard.ValidateSibling(recovery, mustExist: false);
@@ -1058,6 +1057,16 @@ public sealed partial class SqliteRecordStore
         finally { _keepAliveGate.Release(); }
     }
 
+    /// <summary>
+    /// Before a database is deleted or moved: a pooled connection still has it open. Windows would refuse, and a connection closed later
+    /// deletes the WAL by name, whichever database it then belongs to.
+    /// </summary>
+    private void ClearConnectionPool()
+    {
+        using var anchor = new SqliteConnection(_connections.BuildConnectionString());
+        SqliteConnection.ClearPool(anchor);
+    }
+
     private async ValueTask<bool> RecoverOriginalAsync(string activePath, string recovery, bool markerWritten, bool originalMoved, bool replacementInstalled)
     {
         try
@@ -1071,13 +1080,13 @@ public sealed partial class SqliteRecordStore
             if (!File.Exists(recovery))
                 return false;
             await CloseKeepAliveForMaintenanceAsync().ConfigureAwait(false);
+            ClearConnectionPool();
             if (replacementInstalled)
             {
                 MarkOriginalForReturn();
                 DeleteDatabaseSet(activePath);
             }
             MoveOriginalBack(recovery, activePath);
-            using (var anchor = new SqliteConnection(_connections.BuildConnectionString())) SqliteConnection.ClearPool(anchor);
             await ValidateDatabaseFileAsync(activePath, null, CancellationToken.None).ConfigureAwait(false);
             await EnsureKeepAliveAsync(CancellationToken.None).ConfigureAwait(false);
             DeleteRequiredFile(RestoreMarkerPath());
@@ -1216,6 +1225,7 @@ public sealed partial class SqliteRecordStore
         pathGuard.ValidateSibling(staging, mustExist: File.Exists(staging));
         pathGuard.ValidateSibling(recovery, mustExist: File.Exists(recovery));
         pathGuard.RevalidateDirectory();
+        ClearConnectionPool(); // an earlier store in this process may have left its connections there
         switch (marker.State)
         {
             case "Prepared" when !File.Exists(recovery):
