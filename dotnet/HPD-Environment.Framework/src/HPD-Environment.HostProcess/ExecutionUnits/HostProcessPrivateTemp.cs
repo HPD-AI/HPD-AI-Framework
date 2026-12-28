@@ -4,10 +4,10 @@ using System.Text;
 using HPD.Environment.Contracts;
 
 /// <summary>
-/// The private temporary directory of one Host Process execution unit. Every sandboxed process of the unit sees it as
-/// /tmp and /var/tmp, so the unit's processes (services, their readiness checks, the commands an agent runs) share
-/// temporary files and sockets with each other and with nothing else: the host's own /tmp is never mounted in. It is
-/// created with the unit and deleted with it.
+/// The temporary directory of one Host Process execution unit, created with the unit and deleted with it. On Linux every
+/// sandboxed process of the unit sees it as /tmp and /var/tmp, so the unit's processes (services, their readiness checks,
+/// the commands an agent runs) share temporary files and sockets with each other and with nothing else: the host's own
+/// /tmp is never mounted in. On macOS, whose sandbox cannot remap a path, TMPDIR points at it and /tmp is the host's.
 /// </summary>
 internal static class HostProcessPrivateTemp
 {
@@ -16,8 +16,9 @@ internal static class HostProcessPrivateTemp
     /// <summary>Creates the unit's directory (owner-only) with its tmp and var-tmp halves.</summary>
     public static string Create()
     {
-        var root = Path.Combine(Path.GetTempPath(), "hpd-unit-" + Guid.NewGuid().ToString("N"));
-        foreach (var path in new[] { root, Tmp(root), VarTmp(root) })
+        // A short name: a Unix socket's path holds about 100 characters, and macOS's own temp path takes half of them.
+        var root = Directory.CreateTempSubdirectory("hpd-unit-").FullName;
+        foreach (var path in new[] { Tmp(root), VarTmp(root) })
         {
             Directory.CreateDirectory(path);
             if (!OperatingSystem.IsWindows())

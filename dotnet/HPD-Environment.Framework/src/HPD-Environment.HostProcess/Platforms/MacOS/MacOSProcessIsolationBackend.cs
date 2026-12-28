@@ -137,8 +137,8 @@ internal sealed class MacOSProcessIsolationBackend : ISandboxBackend
 
         var effectivePlan = plan ?? _plan;
 
-        // The execution unit's private temp directory, shared by the unit's processes and nothing else (lessons
-        // ledger O51). The shared /tmp, /var/tmp and the user's TMPDIR are then off limits.
+        // The execution unit's temp directory, which TMPDIR points at. Seatbelt cannot put it at /tmp as the Linux
+        // sandbox does, and many programs name /tmp themselves, so the shared temp areas stay open beside it.
         var privateTemp = HostProcessPrivateTemp.Read(effectivePlan);
         // In another account's GUI session (ProcessInteractivePolicy.SessionAccount) the process is an AppKit app or
         // its helper: it needs the window server and the services AppKit looks up, and it writes its own account's
@@ -148,15 +148,9 @@ internal sealed class MacOSProcessIsolationBackend : ISandboxBackend
             builder.AllowGuiSession();
             builder.AllowWrite("/private/var/folders");
         }
-        if (privateTemp is null)
-        {
-            builder.AllowWrite(SandboxDefaults.DefaultWritePaths);
-        }
-        else
-        {
-            builder.AllowWrite(SandboxDefaults.DefaultWritePaths.Where(path => path is not ("/tmp" or "/private/tmp" or "/var/tmp")));
-            builder.WithPrivateTemp(privateTemp, SharedTempRoots());
-        }
+        builder.AllowWrite(SandboxDefaults.DefaultWritePaths);
+        if (privateTemp is not null)
+            builder.AllowWrite(privateTemp);
         builder.WithFilesystemPlan(
             effectivePlan.Filesystem,
             dangerousPaths.Concat(effectivePlan.Filesystem.DangerousPaths.AdditionalDeniedWrites.Select(path => path.Value)));
@@ -226,18 +220,6 @@ internal sealed class MacOSProcessIsolationBackend : ISandboxBackend
             dangerousPaths.Count);
 
         return Task.FromResult(wrappedCommand);
-    }
-
-    /// <summary>The temp areas every process of the user shares: /tmp, /var/tmp and the user's TMPDIR.</summary>
-    private static IEnumerable<string> SharedTempRoots()
-    {
-        yield return "/tmp";
-        yield return "/var/tmp";
-        var tmpdir = System.Environment.GetEnvironmentVariable("TMPDIR");
-        if (!string.IsNullOrEmpty(tmpdir))
-            yield return Path.GetFullPath(tmpdir);
-        else
-            yield return Path.GetTempPath();
     }
 
     private IReadOnlyDictionary<string, string> BuildEnvironment(SandboxIsolationPlan? plan = null)

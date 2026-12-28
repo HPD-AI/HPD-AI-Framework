@@ -15,7 +15,7 @@ public sealed class SavesTests : IDisposable
 
     private string Write(string path, TimeSpan? ago = null)
     {
-        var full = Path.Combine(_root, path);
+        var full = Path.GetFullPath(Path.Combine(_root, path)); // with the system's own separators
         Directory.CreateDirectory(Path.GetDirectoryName(full)!);
         File.WriteAllText(full, "x");
         if (ago is { } a) File.SetLastWriteTimeUtc(full, DateTime.UtcNow - a);

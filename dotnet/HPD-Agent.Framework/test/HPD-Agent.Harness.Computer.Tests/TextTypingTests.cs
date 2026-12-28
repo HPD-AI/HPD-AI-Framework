@@ -12,6 +12,8 @@ public class TextTypingTests
         public bool SetValueWorks = true;
         public string? WhenEmptied; // what the app puts there itself when it is emptied
         public int LateReads; // readings after typing that still show the old value, as an app that updates late
+        public TimeSpan LateFor; // or how long after typing they do
+        private readonly System.Diagnostics.Stopwatch _sinceTyped = new();
         public int Slow, Stalls = int.MaxValue; // each reading after typing shows this many letters more, up to there
         private int _reads;
         public string? Editor; // an open cell editor's text: typing goes there and the field shows it only once it closes
@@ -34,6 +36,7 @@ public class TextTypingTests
             var t = Sent[^1].Text;
             if (IsCell) { Editor = (Editor ?? "") + (Transform?.Invoke(t) ?? t); return new(new Outcome(Delivery.DeliveredUnverified, ActionEffect.Unverifiable, "fake.type", [])); }
             _old = Value;
+            _sinceTyped.Restart();
             if (Deaf) return new(new Outcome(Delivery.DeliveredUnverified, ActionEffect.Unverifiable, "fake.type", []));
             var (at, over) = Selected ?? (Value.Length, 0);
             Value = Shows ?? Value[..at] + (Transform?.Invoke(t) ?? t) + Value[(at + over)..];
@@ -41,7 +44,7 @@ public class TextTypingTests
         }
 
         public ValueTask<IReadOnlyDictionary<Property, Evidence<string>>> ReadPropertiesAsync(LiveElement element, IReadOnlyCollection<Property> properties, Deadline deadline, CancellationToken ct = default) =>
-            new(new Dictionary<Property, Evidence<string>> { [Property.Value] = element.Identity.NativeId == "editor" ? Evidence<string>.Known(Editor!) : element.Identity.NativeId is ['p', _] and var p ? Evidence<string>.Known(Lines![p[1] - '0']) : secure ? Evidence<string>.Absent(TextOperations.SecureReason) : Evidence<string>.Known(_old is not null && LateReads-- > 0 ? _old : _old is not null && Slow > 0 ? Value[..Math.Min(Value.Length, Math.Min(++_reads * Slow, Stalls))] : Value) });
+            new(new Dictionary<Property, Evidence<string>> { [Property.Value] = element.Identity.NativeId == "editor" ? Evidence<string>.Known(Editor!) : element.Identity.NativeId is ['p', _] and var p ? Evidence<string>.Known(Lines![p[1] - '0']) : secure ? Evidence<string>.Absent(TextOperations.SecureReason) : Evidence<string>.Known(_old is not null && (LateReads-- > 0 || _sinceTyped.Elapsed < LateFor) ? _old : _old is not null && Slow > 0 ? Value[..Math.Min(Value.Length, Math.Min(++_reads * Slow, Stalls))] : Value) });
 
         public ValueTask<Outcome> PerformAsync(LiveElement element, AccessibleActionRequest request, Deadline deadline, CancellationToken ct = default)
         {
@@ -233,7 +236,7 @@ public class TextTypingTests
     [InlineData(4, null)] // of a short text nothing is missing for long
     internal async Task An_app_that_shows_nothing_for_a_while_is_given_time_for_the_length_of_the_text(int length, TypingOutcome? typed)
     {
-        var o = await Type(new Field("") { LateReads = 35 }, new string('a', length));
+        var o = await Type(new Field("") { LateFor = TimeSpan.FromSeconds(2) }, new string('a', length));
         (o.Typing == TypingOutcome.Confirmed).Should().Be(typed == TypingOutcome.Confirmed);
     }
 
