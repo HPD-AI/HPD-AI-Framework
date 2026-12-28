@@ -83,6 +83,36 @@ var next = await sales.PushAsync(newDays, new() { ["horizon"] = 30 });
 - A session belongs to the version of the model that began it. After a replacement, delete it and begin again.
 - Without a runtime, `model.OpenSession("forecast")` does the same in your own code, with `Save` and `Restore`.
 
+## Learning
+
+A served model learns from the true answers to what it was asked. The model that answers is never changed: an update
+makes a new version, loaded as a shadow.
+
+```csharp
+var pipeline = ITransform.Concatenate("Features", "Size", "Rooms") | ILearner.OnlineGradientDescent("Price");
+await models.LoadAsync("price", "price.zip", new() { Learning = new() { Learner = pipeline, Label = "Price" } });
+
+var answer = await models["price"].PredictAsync(rows);
+await models["price"].FeedbackAsync(answer.Id!, actualPrices);   // days later
+var update = await models["price"].UpdateAsync();               // a shadow, with its error next to the serving one's
+await models.PromoteAsync("price", update.Version);
+```
+
+* **You give the learner.** A model file does not say what fitted it. It has to be able to train a model further:
+  online gradient descent, the averaged perceptron, a neural network, or a pipeline that ends in one. Another is refused
+  at load.
+* **Feedback** names the `Id` of an answer, and may name single rows of it. `AddExamplesAsync` takes rows that come with
+  their answers.
+* **An update learns from all the rows kept**, the newest share (`HoldOut`) excepted, so that it does not lose what the
+  newest do not show. Both versions are judged on that share.
+* `UpdateAfter` starts updates by itself, and `Promote` puts a version into service when it is better by your measure.
+* **Kept rows are what callers sent**, in many uses personal data. They leave with age (`Keep`) and number (`MaxRows`),
+  `ForgetAsync` removes them, and `Sample` keeps only some calls. They are in memory unless `Store` says otherwise
+  (`FileFeedbackStore` writes files, which are not encrypted). A model that has learned from a row keeps that.
+* Each update writes a new file beside the serving one. Old files are not removed, and which version serves is not
+  remembered over a restart.
+* `MaxRows` counts rows, not bytes, and an update takes what threads and memory the learner takes.
+
 ## To know
 
 - `ModelInfo.Bytes` is an estimate: the size of what the model file holds, unpacked. An engine that compiles a network

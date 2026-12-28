@@ -17,6 +17,12 @@ public sealed record ModelLoadOptions
     /// </summary>
     public bool Shadow { get; init; }
 
+    /// <summary>
+    /// Has the name learn from the true answers to what it is asked. It goes with the version that serves. A later file
+    /// of the same inputs and outputs learns on as this says.
+    /// </summary>
+    public LearningOptions? Learning { get; init; }
+
     /// <summary>True to never unload it on its own.</summary>
     public bool Pinned { get; init; }
 

@@ -65,7 +65,8 @@ public sealed class ZipSerializer : ISerializer
                     Parameters = parameters,
                     Components = components.Components,
                     Operations = transform is null || parameters is null ? null : ManifestContract.Write(request.Model.Contract),
-                    Reference = transform is null || parameters is null ? null : ManifestContract.WriteReference(request.Model.Contract)
+                    Reference = transform is null || parameters is null ? null : ManifestContract.WriteReference(request.Model.Contract),
+                    Origin = transform is null || parameters is null ? null : request.Model.Contract?.Origin
                 }, ManifestJsonContext.Default.Manifest);
 
             for (int i = 0; i < components.Payloads.Count; i++)
@@ -80,7 +81,7 @@ public sealed class ZipSerializer : ISerializer
 
     public IModel Load(LoadRequest request)
         => Read<IModel>(request, archive => new Model(
-            RootTransform(archive), RootParameters(archive), ManifestContract.Read(archive.Manifest.Operations, archive.Manifest.Reference)));
+            RootTransform(archive), RootParameters(archive), ManifestContract.Read(archive.Manifest.Operations, archive.Manifest.Reference) with { Origin = archive.Manifest.Origin }));
 
     public ITransform LoadTransform(LoadRequest request) => Read(request, RootTransform);
 

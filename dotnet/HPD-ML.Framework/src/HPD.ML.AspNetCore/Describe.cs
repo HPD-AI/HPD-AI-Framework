@@ -8,7 +8,7 @@ using HPD.ML.Runtime;
 /// <summary>What clients are told of the models. It leaves out where a file is and what the training data looked like.</summary>
 internal static class Describe
 {
-    public static void Model(Utf8JsonWriter json, ModelInfo info)
+    public static void Model(Utf8JsonWriter json, ModelInfo info, LearningStatus? learning = null)
     {
         json.WriteStartObject();
         json.WriteString("name", info.Name);
@@ -17,6 +17,21 @@ internal static class Describe
         json.WriteBoolean("loaded", info.Loaded);
         json.WriteBoolean("pinned", info.Pinned);
         Versions(json, info);
+        if (learning is not null)
+        {
+            json.WriteStartObject("learning");
+            json.WriteNumber("newRows", learning.NewRows);
+            json.WriteBoolean("updating", learning.Updating);
+            json.WriteBoolean("lastUpdateFailed", learning.LastError is not null);
+            if (learning.Last is { } last)
+            {
+                json.WritePropertyName("lastUpdate");
+                Update(json, last);
+            }
+
+            json.WriteEndObject();
+        }
+
         json.WriteStartArray("operations");
         foreach (var operation in info.Contract.Operations)
         {
@@ -74,6 +89,22 @@ internal static class Describe
         }
 
         json.WriteEndArray();
+    }
+
+    /// <summary>Without the path of the file.</summary>
+    public static void Update(Utf8JsonWriter json, ModelUpdate update)
+    {
+        json.WriteStartObject();
+        json.WriteString("version", update.Version);
+        json.WriteString("fromVersion", update.FromVersion);
+        json.WriteNumber("learnedRows", update.LearnedRows);
+        json.WriteNumber("judgedRows", update.JudgedRows);
+        if (update.ServingError is { } old && double.IsFinite(old))
+            json.WriteNumber("servingError", old);
+        if (update.NewError is { } made && double.IsFinite(made))
+            json.WriteNumber("newError", made);
+        json.WriteBoolean("promoted", update.Promoted);
+        json.WriteEndObject();
     }
 
     /// <summary>Distances and shares only: no value of the training data.</summary>

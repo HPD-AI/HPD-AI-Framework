@@ -242,6 +242,47 @@ public sealed class EndpointTests : IDisposable
     }
 
     [Fact]
+    public async Task Feedback_AndUpdate_OverHttp()
+    {
+        static ILearner Pipeline() => ITransform.Concatenate("Features", "Size")
+            | ILearner.OnlineGradientDescent("Price", options: new() { NumberOfIterations = 20 });
+        var sizes = Enumerable.Range(0, 100).Select(i => i / 100f).ToArray();
+        var data = InMemoryDataHandle.FromColumns(("Size", sizes), ("Price", sizes.Select(s => 2 * s).ToArray()));
+        string path = Saved(Pipeline().Fit(data), "price");
+        await using var app = await Start(
+            ml =>
+            {
+                ml.ModelFolder = System.IO.Path.GetDirectoryName(path);
+                ml.AddModel("price", path, new() { Learning = new() { Learner = Pipeline(), Label = "Price" } });
+            },
+            management: true);
+        var client = app.GetTestClient();
+
+        var (_, answer) = await Post(client, "/ml/models/price/predict",
+            JsonSerializer.Serialize(new { rows = sizes.Select(s => new { Size = s }) }));
+        string id = answer.GetProperty("id").GetString()!;
+        var told = await client.PostAsync("/ml/models/price/feedback", new StringContent(
+            JsonSerializer.Serialize(new { id, rows = sizes.Select(s => new { Price = 3 * s }) }),
+            System.Text.Encoding.UTF8, "application/json"));
+        Assert.True(told.StatusCode == HttpStatusCode.NoContent, await told.Content.ReadAsStringAsync());
+
+        var (status, update) = await Post(client, "/ml/models/price/update", "{}");
+        Assert.True(status == HttpStatusCode.OK, update.ToString());
+        Assert.Equal(80, update.GetProperty("learnedRows").GetInt32());
+        Assert.False(update.TryGetProperty("path", out _));
+        var (_, described) = await Read(client.GetAsync("/ml/models/price"));
+        Assert.Equal(update.GetProperty("version").GetString(),
+            described.GetProperty("learning").GetProperty("lastUpdate").GetProperty("version").GetString());
+
+        Assert.Equal(HttpStatusCode.NotFound,
+            (await Post(client, "/ml/models/price/feedback", """{"id": "none", "rows": [{"Price": 1}]}""")).Status);
+        Assert.Equal(HttpStatusCode.BadRequest,
+            (await Post(client, "/ml/models/price/feedback", $$"""{"id": "{{id}}", "rows": [{"Price": 1}]}""")).Status);
+        Assert.Equal(HttpStatusCode.NoContent, (await client.DeleteAsync($"/ml/models/price/feedback/{id}")).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await client.DeleteAsync($"/ml/models/price/feedback/{id}")).StatusCode);
+    }
+
+    [Fact]
     public async Task AModelThatKeepsNothing_HasNoSessions()
     {
         await using var app = await Start(ml => ml.AddModel("price", Priced()));

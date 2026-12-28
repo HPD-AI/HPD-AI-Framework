@@ -12,7 +12,7 @@ internal sealed class RuntimeMetrics : IDisposable
     private readonly Meter _meter;
     private readonly bool _own;
     private readonly Counter<long> _calls, _rows, _failures, _rejected, _loads, _unloads;
-    private readonly Counter<long> _shadowRows, _shadowDifferent, _shadowFailures, _shadowDropped;
+    private readonly Counter<long> _notKept, _updateFailures, _shadowRows, _shadowDifferent, _shadowFailures, _shadowDropped;
     private readonly Histogram<double> _duration;
 
     public RuntimeMetrics(
@@ -27,6 +27,8 @@ internal sealed class RuntimeMetrics : IDisposable
         _rejected = _meter.CreateCounter<long>("hpd.ml.rejected");
         _loads = _meter.CreateCounter<long>("hpd.ml.loads");
         _unloads = _meter.CreateCounter<long>("hpd.ml.unloads");
+        _notKept = _meter.CreateCounter<long>("hpd.ml.feedback.not_kept");
+        _updateFailures = _meter.CreateCounter<long>("hpd.ml.updates.failed");
         _shadowRows = _meter.CreateCounter<long>("hpd.ml.shadow.rows");
         _shadowDifferent = _meter.CreateCounter<long>("hpd.ml.shadow.different");
         _shadowFailures = _meter.CreateCounter<long>("hpd.ml.shadow.failures");
@@ -60,6 +62,8 @@ internal sealed class RuntimeMetrics : IDisposable
         => _shadowFailures.Add(1, new TagList { { "model", model }, { "version", version } });
 
     public void ShadowDropped(string model) => _shadowDropped.Add(1, new KeyValuePair<string, object?>("model", model));
+    public void NotKept(string model) => _notKept.Add(1, new KeyValuePair<string, object?>("model", model));
+    public void UpdateFailed(string model) => _updateFailures.Add(1, new KeyValuePair<string, object?>("model", model));
     public void Failed(TagList tags) => _failures.Add(1, tags);
     public void Rejected(string model) => _rejected.Add(1, new KeyValuePair<string, object?>("model", model));
     public void Loaded(string model) => _loads.Add(1, new KeyValuePair<string, object?>("model", model));

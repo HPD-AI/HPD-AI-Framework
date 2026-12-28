@@ -10,11 +10,13 @@ using HPD.ML.Abstractions;
 public sealed class DriftCounter
 {
     private readonly Counted[] _columns;
+    private readonly IReadOnlyList<ColumnSummary> _reference;
 
     /// <param name="reference">The summary, as <see cref="ModelContract.Reference"/> has it.</param>
     public DriftCounter(IReadOnlyList<ColumnSummary> reference)
     {
         ArgumentNullException.ThrowIfNull(reference);
+        _reference = reference;
         _columns = [.. reference.Where(c => c.Shares.Count > 0 && c.Rows > 0).Select(c => new Counted(c))];
     }
 
@@ -50,6 +52,12 @@ public sealed class DriftCounter
             for (int bin = 0; bin < _columns[i].Counts.Length; bin++)
                 _columns[i].Counts[bin] += Interlocked.Read(ref other._columns[i].Counts[bin]);
     }
+
+    /// <summary>
+    /// The summary with what was counted added to it, in the same ranges and values: the summary of its rows and these.
+    /// </summary>
+    public IReadOnlyList<ColumnSummary> Merged()
+        => [.. _reference.Select(summary => Array.Find(_columns, c => c.Reference == summary)?.Merged() ?? summary)];
 
     public void Clear()
     {
@@ -211,6 +219,27 @@ public sealed class DriftCounter
                 : Ranged(x.ToDouble(CultureInfo.InvariantCulture)),
             _ => Missing
         };
+
+        public ColumnSummary Merged()
+        {
+            long added = 0;
+            foreach (ref long count in Counts.AsSpan())
+                added += Interlocked.Read(ref count);
+            if (added == 0)
+                return Reference;
+
+            double missing = Reference.Missing * Reference.Rows + Interlocked.Read(ref Counts[Missing]);
+            double there = Reference.Rows + added - missing;
+            var shares = new double[Missing];
+            for (int i = 0; i < Missing; i++)
+            {
+                double held = Reference.Shares[i] * (1 - Reference.Missing) * Reference.Rows + Interlocked.Read(ref Counts[i]);
+                shares[i] = there <= 0 ? Reference.Shares[i] : held / there;
+            }
+
+            long rows = Reference.Rows + added;
+            return Reference with { Rows = rows, Missing = missing / rows, Shares = shares };
+        }
 
         public ColumnDrift Judge(DriftOptions options, double z)
         {

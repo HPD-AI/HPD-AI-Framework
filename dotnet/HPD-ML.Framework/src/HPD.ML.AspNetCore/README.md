@@ -62,6 +62,18 @@ Without a `key` the id is a long random one. **Anyone who may call the server ma
 do not name sessions so that one user can guess another's, or check who asks before the request gets here. To keep
 sessions across restarts: `ml.Runtime = new() { StateStore = new FileStateStore("sessions") }`.
 
+## Learning
+
+For a model loaded with `Learning`, each answer has an `id`, and:
+
+```
+POST /models/price/feedback   {"id": "…", "rows": [{"Price": 310000}], "which": [0]}
+```
+
+`which` is left out when there is a row for each row of the call. Numbers are taken as `float`.
+`POST /models/price/update` trains a new version and `DELETE /models/price/feedback/{id}` forgets the rows of a call; both
+are mapped with the management routes.
+
 ## Changing what is served
 
 Not mapped unless asked for. Give it a folder; callers name a file in it.

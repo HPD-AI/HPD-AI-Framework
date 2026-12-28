@@ -16,6 +16,30 @@ public sealed class ServedModel
     public string Name { get; }
     public ModelInfo Info => _runtime.InfoOf(Name);
 
+    /// <summary>Where the model stands with learning, or null if it does not learn.</summary>
+    public LearningStatus? Learning => _runtime.StatusOf(Name);
+
+    /// <summary>Tells the true answers to the rows of an earlier call.</summary>
+    /// <param name="id">The <see cref="ModelAnswer.Id"/> of the call.</param>
+    /// <param name="labels">The label column, a row for each row told.</param>
+    /// <param name="rows">The places, from 0, of those rows in the call. Null for all of its rows in order.</param>
+    /// <param name="ct">Stops.</param>
+    /// <exception cref="FeedbackNotFoundException">The rows of the call are not kept.</exception>
+    /// <exception cref="ArgumentException">The labels do not fit the rows.</exception>
+    public Task FeedbackAsync(string id, IDataHandle labels, IReadOnlyList<int>? rows = null, CancellationToken ct = default)
+        => _runtime.FeedbackAsync(Name, id, labels, rows, ct);
+
+    /// <summary>Keeps rows to learn from that come with their answers: the model's inputs and the label.</summary>
+    /// <returns>The id that <see cref="ForgetAsync"/> removes them by.</returns>
+    public Task<string> AddExamplesAsync(IDataHandle rows, CancellationToken ct = default)
+        => _runtime.AddExamplesAsync(Name, rows, ct);
+
+    /// <summary>Removes the rows kept of a call or of examples. A model that has learned from them keeps that.</summary>
+    public Task<bool> ForgetAsync(string id, CancellationToken ct = default) => _runtime.ForgetAsync(Name, id, ct);
+
+    /// <inheritdoc cref="ModelRuntime.UpdateAsync"/>
+    public Task<ModelUpdate> UpdateAsync(CancellationToken ct = default) => _runtime.UpdateAsync(Name, ct);
+
     /// <inheritdoc cref="ModelRuntime.Drift"/>
     public DriftReport Drift() => _runtime.Drift(Name);
 

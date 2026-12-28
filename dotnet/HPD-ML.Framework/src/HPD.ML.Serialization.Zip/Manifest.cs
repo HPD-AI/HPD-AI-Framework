@@ -1,5 +1,7 @@
 namespace HPD.ML.Serialization.Zip;
 
+using HPD.ML.Abstractions;
+
 using System.Text.Json.Serialization;
 
 /// <summary>
@@ -25,6 +27,9 @@ internal sealed class Manifest
 
     /// <summary>What the training data looked like, if the model keeps it.</summary>
     public List<ManifestSummary>? Reference { get; init; }
+
+    /// <summary>The model that this one continued from.</summary>
+    public ModelOrigin? Origin { get; init; }
 
     public static string EntryName(int index) => $"components/{index}.bin";
 }

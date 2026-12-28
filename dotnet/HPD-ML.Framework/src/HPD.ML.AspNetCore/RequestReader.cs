@@ -105,6 +105,61 @@ internal static class RequestReader
         return body;
     }
 
+    /// <summary>
+    /// <c>{"id": "...", "rows": [{"Price": 5}], "which": [0]}</c>: the true answers to rows of an earlier call. A number
+    /// becomes a <c>float</c>, as learners take it.
+    /// </summary>
+    public static (string Id, IDataHandle Labels, List<int>? Places) Feedback(JsonElement request, int mostRows)
+    {
+        const string Shape = "Feedback is an object with the 'id' of a call, 'rows' with one value each, and 'which' rows they are if not all.";
+        if (request.ValueKind != JsonValueKind.Object
+            || request.EnumerateObject().Any(p => p.Name is not ("id" or "rows" or "which"))
+            || !request.TryGetProperty("id", out var id) || id.ValueKind != JsonValueKind.String
+            || !request.TryGetProperty("rows", out var rows) || rows.ValueKind != JsonValueKind.Array)
+            throw new Problem(400, Shape);
+        int count = rows.GetArrayLength();
+        if (count > mostRows)
+            throw new Problem(413, $"One call may give at most {mostRows} rows.");
+
+        string? column = null;
+        var values = new List<JsonElement>(count);
+        foreach (var row in rows.EnumerateArray())
+        {
+            if (row.ValueKind != JsonValueKind.Object || row.EnumerateObject().Count() != 1)
+                throw new Problem(400, Shape);
+            var property = row.EnumerateObject().First();
+            column ??= property.Name;
+            if (property.Name != column)
+                throw new Problem(400, "Every row of feedback names the same column.");
+            values.Add(property.Value);
+        }
+
+        if (column is null)
+            throw new Problem(400, "'rows' is empty.");
+
+        (string, Array) labels = values[0].ValueKind switch
+        {
+            JsonValueKind.Number when values.All(v => v.ValueKind == JsonValueKind.Number)
+                => (column, values.Select(v => (float)v.GetDouble()).ToArray()),
+            JsonValueKind.True or JsonValueKind.False when values.All(v => v.ValueKind is JsonValueKind.True or JsonValueKind.False)
+                => (column, values.Select(v => v.GetBoolean()).ToArray()),
+            JsonValueKind.String when values.All(v => v.ValueKind == JsonValueKind.String)
+                => (column, values.Select(v => v.GetString()!).ToArray()),
+            _ => throw new Problem(400, $"The values of '{column}' are all numbers, all true or false, or all text.")
+        };
+
+        List<int>? places = null;
+        if (request.TryGetProperty("which", out var which))
+        {
+            if (which.ValueKind != JsonValueKind.Array
+                || which.EnumerateArray().Any(p => p.ValueKind != JsonValueKind.Number || !p.TryGetInt32(out _)))
+                throw new Problem(400, "'which' is a list of the places of rows, from 0.");
+            places = [.. which.EnumerateArray().Select(p => p.GetInt32())];
+        }
+
+        return (id.GetString()!, InMemoryDataHandle.FromColumns(labels), places);
+    }
+
     public static (IDataHandle Rows, Dictionary<string, object>? Settings, string? Key) Read(
         JsonElement request, ModelOperation operation, Dictionary<string, byte[]> files, int mostRows)
     {

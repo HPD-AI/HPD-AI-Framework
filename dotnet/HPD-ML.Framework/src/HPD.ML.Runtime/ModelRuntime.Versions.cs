@@ -202,6 +202,7 @@ public sealed partial class ModelRuntime
     private sealed class Served(Entry serving)
     {
         public Entry Serving = serving;
+        public Learning? Learning;
 
         /// <summary>The versions that do not serve, in the order loaded.</summary>
         public List<Entry> Others { get; } = [];

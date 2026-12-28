@@ -35,8 +35,67 @@ internal static class Handlers
     public static Task Model(HttpContext context) => Run(context, () =>
     {
         var info = Info(Find(context));
-        return Write(context, 200, json => Describe.Model(json, info));
+        var learning = Find(context).Learning;
+        return Write(context, 200, json => Describe.Model(json, info, learning));
     });
+
+    public static Task Feedback(HttpContext context) => Run(context, async () =>
+    {
+        var model = Learns(context);
+        var (document, _) = await RequestReader.ReadAsync(context, Builder(context).MaxRequestBytes).ConfigureAwait(false);
+        using (document)
+        {
+            var (id, labels, places) = RequestReader.Feedback(document.RootElement, Runtime(context).Options.MaxRowsPerCall);
+            try
+            {
+                await model.FeedbackAsync(id, labels, places, context.RequestAborted).ConfigureAwait(false);
+            }
+            catch (FeedbackNotFoundException ex)
+            {
+                throw new Problem(404, ex.Message);
+            }
+            catch (ArgumentException ex)
+            {
+                throw new Problem(400, ex.Message);
+            }
+        }
+
+        context.Response.StatusCode = 204;
+    });
+
+    public static Task Update(HttpContext context) => Run(context, async () =>
+    {
+        var model = Learns(context);
+        ModelUpdate update;
+        try
+        {
+            update = await model.UpdateAsync(context.RequestAborted).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or NotSupportedException or ArgumentException
+            && ex is not ObjectDisposedException)
+        {
+            // What training says may name things of the server, so it goes to the log only.
+            Log(context).LogWarning(ex, "Model {Model} could not be updated", model.Name);
+            throw new Problem(409, "The model could not be updated: too few labelled rows, an update that is running, " +
+                "or rows that do not fit the learner. The server's log says which.");
+        }
+
+        await Write(context, 200, json => Describe.Update(json, update)).ConfigureAwait(false);
+    });
+
+    public static Task Forget(HttpContext context) => Run(context, async () =>
+    {
+        var model = Learns(context);
+        if (!await model.ForgetAsync((string)context.Request.RouteValues["id"]!, context.RequestAborted).ConfigureAwait(false))
+            throw new Problem(404, "No rows are kept under that id.");
+        context.Response.StatusCode = 204;
+    });
+
+    private static ServedModel Learns(HttpContext context)
+    {
+        var model = Find(context);
+        return model.Learning is not null ? model : throw new Problem(404, $"Model '{model.Name}' does not learn.");
+    }
 
     public static Task Drift(HttpContext context) => Run(context, () =>
     {
@@ -167,6 +226,8 @@ internal static class Handlers
         {
             json.WriteStartObject();
             json.WriteString("version", answer.Version);
+            if (answer.Id is { } id)
+                json.WriteString("id", id);
             AnswerWriter.Rows(json, answer.Rows);
             json.WriteEndObject();
         }).ConfigureAwait(false);

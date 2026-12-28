@@ -126,6 +126,9 @@ public sealed partial class ModelRuntime : IAsyncDisposable
         if (options.Share is { } asked && (options.Shadow || asked is not (> 0 and <= 1)))
             throw new ArgumentException("A version has a share over 0 and at most 1, or is a shadow.", nameof(options));
 
+        if (options.Learning is not null && (options.Shadow || options.Share is not null))
+            throw new ArgumentException("Learning is of a name: set it with the version that serves.", nameof(options));
+
         var turn = Turn(name);
         await turn.WaitAsync(ct).ConfigureAwait(false);
         try
@@ -150,12 +153,18 @@ public sealed partial class ModelRuntime : IAsyncDisposable
                     throw new ModelContractException(
                         $"'{path}' does not take the inputs, or give the outputs, that model '{name}' does. " +
                         $"Set {nameof(ModelLoadOptions.AllowContractChange)} if callers are ready for that.");
+                if (options.Learning is { } asked2)
+                    CheckCanLearn(name, entry.Contract, asked2);
                 if (entry.Role == ModelRole.Serving)
                 {
+                    // Learning stays on for a new file of the same kind, unless it is set again.
+                    var learning = options.Learning is { } set ? new Learning(set)
+                        : served?.Learning is { } on && SameContract(served.Serving.Contract, entry.Contract) ? on
+                        : null;
                     List<Entry> old = served is null ? [] : [.. served.All];
                     MakeRoom(name, bytes, leaving: [.. old.Where(e => e is { Calls: 0, Model: not null })]);
                     old.ForEach(Retire);
-                    served = _models[name] = new(entry);
+                    served = _models[name] = new(entry) { Learning = learning };
                 }
                 else
                 {
@@ -228,6 +237,8 @@ public sealed partial class ModelRuntime : IAsyncDisposable
             var (answer, inputs) = await Task.Run(
                 () => Answer(entry, model, operation, rows, settings, tags, ct), ct).ConfigureAwait(false);
             Shadow(entry, operation, inputs, settings, answer.Rows);
+            if (operation == ModelContract.Predict && !entry.Contract.Find(operation)!.Stateful)
+                answer = answer with { Id = await RememberAsync(name, inputs, ct).ConfigureAwait(false) };
             return answer;
         }, ct);
     }
@@ -465,6 +476,7 @@ public sealed partial class ModelRuntime : IAsyncDisposable
     /// <summary>Refuses new calls, waits for those already made, and drops the models.</summary>
     public async ValueTask DisposeAsync()
     {
+        await _stopping.CancelAsync().ConfigureAwait(false);
         Task drained;
         lock (_gate)
         {

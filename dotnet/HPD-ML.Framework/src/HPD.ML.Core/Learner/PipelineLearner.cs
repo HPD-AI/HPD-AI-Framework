@@ -6,7 +6,7 @@ using HPD.ML.Abstractions;
 /// Fits an ordered list of learners and transforms as one learner. Created by <c>|</c>.
 /// <see cref="PipelineExtensions"/> documents the rules.
 /// </summary>
-internal sealed class PipelineLearner : ILearner, IHasGroups
+internal sealed class PipelineLearner : IContinuableLearner, IHasGroups
 {
     private readonly object[] _steps; // each an ILearner or an ITransform, at least one a learner, none a pipeline
     private readonly int _lastLearner;
@@ -36,6 +36,8 @@ internal sealed class PipelineLearner : ILearner, IHasGroups
     }
 
     public IObservable<ProgressEvent> Progress => _progress;
+
+    public bool CanContinue => _steps[_lastLearner] is IContinuableLearner { CanContinue: true };
 
     /// <summary>
     /// The groups of every learner, by the names their columns have in the data that goes into the pipeline, which

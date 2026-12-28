@@ -6,7 +6,7 @@ using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 
 /// <summary>Trains a network. Created by <c>ILearner.NeuralNetwork(...)</c>, which documents it.</summary>
-internal sealed class NeuralNetworkLearner : ILearner, IRequiresColumns
+internal sealed class NeuralNetworkLearner : IContinuableLearner, IRequiresColumns
 {
     private const int UsualEarlyStoppingRounds = 10;
 

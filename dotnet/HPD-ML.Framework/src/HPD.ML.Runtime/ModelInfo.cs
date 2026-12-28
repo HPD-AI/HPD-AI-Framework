@@ -57,7 +57,13 @@ public sealed record ColumnComparison(string Column, long Rows, long Different, 
 /// <summary>What a call gave back.</summary>
 /// <param name="Rows">The columns that the operation gives, in memory, in the order of the rows that were asked about.</param>
 /// <param name="Version">The version of the model that answered.</param>
-public sealed record ModelAnswer(IDataHandle Rows, string Version);
+public sealed record ModelAnswer(IDataHandle Rows, string Version)
+{
+    /// <summary>
+    /// What feedback names these rows by, where the model learns and the rows of this call were kept. Else null.
+    /// </summary>
+    public string? Id { get; init; }
+}
 
 /// <summary>A model has as many calls computing and waiting as it may.</summary>
 public sealed class ModelBusyException(string message) : InvalidOperationException(message);

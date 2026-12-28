@@ -18,7 +18,7 @@ public sealed record OnlineGradientDescentOptions
 /// Processes one sample at a time, supports weight averaging and warm-start: an InitialModel may come from
 /// any linear regression trained on the same features, but not from Poisson, whose score is an exponential.
 /// </summary>
-public sealed class OnlineGradientDescentLearner : ILearner, IRequiresColumns
+public sealed class OnlineGradientDescentLearner : IContinuableLearner, IRequiresColumns
 {
     private readonly string _labelColumn;
     private readonly string _featureColumn;

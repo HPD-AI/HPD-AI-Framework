@@ -5,6 +5,9 @@ namespace HPD.ML.Abstractions;
 /// <param name="Reference">What the training data looked like, to compare later data with. Null if it was not kept.</param>
 public sealed record ModelContract(IReadOnlyList<ModelOperation> Operations, IReadOnlyList<ColumnSummary>? Reference = null)
 {
+    /// <summary>Where the model came from, if it continued from another.</summary>
+    public ModelOrigin? Origin { get; init; }
+
     /// <summary>The name of the operation that predicts.</summary>
     public const string Predict = "predict";
 
@@ -49,6 +52,13 @@ public enum ValueKind
 /// does with it is up to its step.
 /// </param>
 public sealed record InputDetail(string Column, ValueKind Kind, IReadOnlyList<string>? Values = null);
+
+/// <summary>What a model continued from.</summary>
+/// <param name="FromVersion">The version of the model that it continued from.</param>
+/// <param name="Rows">The rows that it learned from since.</param>
+/// <param name="Through">When the newest of them was told, in UTC ticks,</param>
+/// <param name="ThroughRow">and its place among those told at that time.</param>
+public sealed record ModelOrigin(string FromVersion, long Rows, long Through = 0, int ThroughRow = -1);
 
 /// <summary>What a summary of a column counts.</summary>
 public enum SummaryOf
