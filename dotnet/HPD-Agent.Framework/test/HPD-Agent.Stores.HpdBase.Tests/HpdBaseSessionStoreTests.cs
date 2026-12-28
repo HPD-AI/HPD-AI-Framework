@@ -384,6 +384,42 @@ public sealed class HpdBaseSessionStoreTests
         };
     }
 
+    [Fact]
+    public async Task AppendedUserMessage_IsKeptAcrossARestart_AndWrittenOnce()
+    {
+        string database = TemporaryDatabase();
+        try
+        {
+            ThreadKey thread;
+            await using (ServiceProvider first = await CreateProviderAsync(database))
+            {
+                await using AgentRuntime runtime = await RuntimeAsync(first);
+                thread = (await runtime.CreateSessionAsync()).Key;
+                await runtime.AppendUserMessageAsync(thread, Said());
+            }
+
+            await using ServiceProvider restarted = await CreateProviderAsync(database);
+            await using AgentRuntime again = await RuntimeAsync(restarted);
+            await again.AppendUserMessageAsync(thread, Said());
+            HPD.Agent.Thread kept = (await again.SessionStore.ProjectThreadAsync(
+                thread.SessionId, thread.ThreadId, ThreadProjectionPurpose.ThreadHistory))!;
+            kept.Messages.Should().ContainSingle().Which.Text.Should().Be("last words");
+        }
+        finally
+        {
+            ClearDatabase(database);
+        }
+
+        static Microsoft.Extensions.AI.ChatMessage Said() =>
+            new(Microsoft.Extensions.AI.ChatRole.User, "last words") { MessageId = "m1" };
+
+        static Task<AgentRuntime> RuntimeAsync(ServiceProvider provider) => new AgentRuntimeBuilder()
+            .WithEventComposition(EventComposition.Value)
+            .WithSessionStore(provider.GetRequiredService<ISessionStore>())
+            .AddAgent("agent", new AgentConfig { Name = "agent" }, isDefault: true)
+            .BuildAsync();
+    }
+
     private static async Task StartAsync(
         ISessionStore store, ThreadKey thread, string executionId, string agentId, DateTimeOffset startedAt)
     {

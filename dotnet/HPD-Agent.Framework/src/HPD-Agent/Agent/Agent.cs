@@ -1973,8 +1973,31 @@ internal sealed partial class Agent : IAsyncDisposable
             CommitSaidAsync = (input, said, cancellationToken) =>
                 CommitSaidMessagesAsync(input, said, eventCoordinator, cancellationToken),
             ReplaceMessageAsync = (input, cancellationToken) =>
-                ReplaceThreadMessageAsync(input, eventCoordinator, cancellationToken)
+                ReplaceThreadMessageAsync(input, eventCoordinator, cancellationToken),
+            AppendUserMessageAsync = (input, cancellationToken) =>
+                AppendThreadMessageAsync(input, eventCoordinator, cancellationToken)
         };
+    }
+
+    /// <summary>
+    /// Commits the input's user message to its thread, as an event of the input's execution. The execution holds the
+    /// thread, so nothing writes between the look for the message's ID and the commit.
+    /// </summary>
+    /// <exception cref="SessionNotFoundException">The thread does not exist.</exception>
+    private async ValueTask AppendThreadMessageAsync(
+        AppendUserMessageInputEvent input,
+        HPD.Events.IEventCoordinator eventCoordinator,
+        CancellationToken cancellationToken)
+    {
+        if (input.Message.MessageId is { Length: > 0 } messageId &&
+            RuntimeOptions.SessionStore is { } store &&
+            input is { SessionId: { Length: > 0 } sessionId, ThreadId: { Length: > 0 } threadId } &&
+            (await store.ProjectThreadAsync(sessionId, threadId, ThreadProjectionPurpose.ThreadHistory, cancellationToken)
+                .ConfigureAwait(false))?.Messages.Any(message =>
+                    string.Equals(message.MessageId, messageId, StringComparison.Ordinal)) == true)
+            return;
+        await CommitSaidMessagesAsync(input, [CloneMessageForThread(input.Message)], eventCoordinator, cancellationToken)
+            .ConfigureAwait(false);
     }
 
     /// <summary>
