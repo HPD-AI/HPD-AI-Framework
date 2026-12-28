@@ -2,7 +2,7 @@ using HPD.Agent.ToolHarness.Computer.Remote;
 using System.Threading.Channels;
 using HPD.Environment.Contracts;
 
-namespace HPD.Agent.ToolHarness.Computer.Sandbox;
+namespace HPD.Agent.ToolHarness.Computer;
 
 // Stream adapters over an Environment process handle (the Coding harness has its own internal pair,
 // LanguageServer/EnvironmentProcessStreams.cs; kept separate so this package does not depend on it).

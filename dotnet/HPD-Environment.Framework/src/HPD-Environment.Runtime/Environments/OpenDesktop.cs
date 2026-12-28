@@ -21,7 +21,7 @@ internal sealed class OpenDesktop(
     public string Name => name;
     public SandboxEnforcementLocation EnforcementLocation => unit.Sandbox.EnforcementLocation;
     public string? Account => definition.Account;
-    public string Home => plan.Home;
+    public string? Home => plan.Home;
     public bool ClientsConfined => clientsConfined;
 
     // The unit can have more, such as an app's own files; those are not places to work in.

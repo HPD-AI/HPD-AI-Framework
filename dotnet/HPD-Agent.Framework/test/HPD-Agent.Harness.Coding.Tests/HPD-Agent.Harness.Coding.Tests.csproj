@@ -34,4 +34,8 @@
     <ProjectReference Include="../../src/HPD-Agent.Harness/HPD-Agent.Harness.Coding.SourceGenerator/HPD-Agent.Harness.Coding.SourceGenerator.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="true" />
   </ItemGroup>
 
+  <ItemGroup>
+    <Compile Include="../Shared/ScriptedProvider.cs" Link="Shared/ScriptedProvider.cs" />
+  </ItemGroup>
+
 </Project>

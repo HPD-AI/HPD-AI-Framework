@@ -22,7 +22,9 @@ public sealed class SavesTests : IDisposable
         return full;
     }
 
-    private DocumentFiles Files(params string[] opened) => new(() => new([_root], new HashSet<string> { Path.Combine(_root, "readonly") }), _ => opened);
+    private DocumentFiles Files(params string[] opened) => new(Scope, () => new([_root], new HashSet<string> { Path.Combine(_root, "readonly") }), _ => opened);
+
+    private DocumentScope Scope => new([_root]);
 
     private static async Task<string[]> Found(DocumentFiles files, string title, double seconds = 5) =>
         [.. (await files.WrittenAsync(1, [title], TimeSpan.FromSeconds(seconds), Soon)).Files.Select(f => f.Path)];
@@ -85,7 +87,7 @@ public sealed class SavesTests : IDisposable
     public async Task A_file_the_app_was_started_with_is_found_outside_the_roots()
     {
         var elsewhere = Write("in/notes.txt");
-        var files = new DocumentFiles(() => new([], new HashSet<string>()), _ => [elsewhere]);
+        var files = new DocumentFiles(Scope, () => new([], new HashSet<string>()), _ => [elsewhere]);
         (await Found(files, "notes.txt - Editor")).Should().Equal(elsewhere);
     }
 
@@ -101,20 +103,62 @@ public sealed class SavesTests : IDisposable
     }
 
     [Fact]
-    public void In_a_sandbox_only_writable_mounts_are_looked_at()
+    public void Only_what_is_on_a_writable_mount_is_looked_at()
     {
         const string mounts = """
             30 1 0:1 / / ro,relatime - ext4 /dev/vda ro
             31 30 0:2 / /tmp rw,nosuid - tmpfs tmpfs rw
-            32 30 0:3 / /proc rw - proc proc rw
-            33 30 0:4 / /dev rw - tmpfs tmpfs rw
             34 30 0:5 / /root/my\040work rw,relatime - ext4 /dev/vda rw
-            35 30 0:6 / /data ro - ext4 /dev/vdb rw
+            35 34 0:6 / /root/my\040work/data ro - ext4 /dev/vdb rw
             """;
-        var places = LinuxDocuments.Roots(mounts, "/root");
-        places.In.Should().Equal("/root/my work", "/tmp");
-        places.Except.Should().Contain("/data");
-        LinuxDocuments.Roots(mounts.Replace("35 30 0:6 / /data ro", "35 30 0:6 / /root rw"), "/root").In.Should().Equal("/root", "/root/my work", "/tmp");
+        var places = LinuxDocuments.Roots(mounts, ["/tmp/home", "/root", "/root/my work", "/root/my work/data"]);
+        places.In.Should().Equal("/tmp/home", "/root/my work");
+        places.Except.Should().Contain("/root/my work/data");
+    }
+
+    [Fact]
+    public async Task A_file_outside_the_desktops_directories_is_not_looked_at_however_its_path_is_given()
+    {
+        var elsewhere = Directory.CreateTempSubdirectory("hpd-elsewhere-").FullName;
+        try
+        {
+            var secret = Path.Combine(elsewhere, "secret.txt");
+            File.WriteAllText(secret, "x");
+            var files = new DocumentFiles(Scope, () => new([_root], new HashSet<string>()), _ => [secret]);
+            (await Found(files, "secret.txt - Editor")).Should().BeEmpty("it is on the command line");
+            (await Found(Files(), $"{secret} - Editor")).Should().BeEmpty("the title gives its path");
+            (await Found(Files(), $"{_root}/../{Path.GetFileName(elsewhere)}/secret.txt - Editor")).Should().BeEmpty();
+            if (OperatingSystem.IsWindows()) return; // links need a privilege there
+            File.CreateSymbolicLink(Path.Combine(_root, "secret.txt"), secret);
+            Directory.CreateSymbolicLink(Path.Combine(_root, "out"), elsewhere);
+            (await Found(Files(), "secret.txt - Editor")).Should().BeEmpty("the file is a link out");
+            (await Found(Files(), $"{_root}/out/secret.txt - Editor")).Should().BeEmpty("a directory on the way is a link out");
+            var inside = Write("real/notes.txt");
+            Directory.CreateSymbolicLink(Path.Combine(_root, "in"), Path.Combine(_root, "real"));
+            (await Found(Files(), $"{_root}/in/notes.txt - Editor")).Should().NotBeEmpty("a link that stays inside is followed").And.OnlyContain(p => p == inside || p == $"{_root}/in/notes.txt");
+            File.CreateSymbolicLink(Path.Combine(_root, "loop"), Path.Combine(_root, "loop"));
+            Scope.Contains(Path.Combine(_root, "loop")).Should().BeFalse();
+        }
+        finally { Directory.Delete(elsewhere, recursive: true); }
+    }
+
+    [Fact]
+    public void The_directories_are_given_and_read_whatever_is_in_their_names()
+    {
+        if (OperatingSystem.IsWindows()) return;
+        var (home, folder) = (Directory.CreateDirectory(Path.Combine(_root, "home")).FullName, Directory.CreateDirectory(Path.Combine(_root, "a:b;c\n\"d")).FullName);
+        var before = System.Environment.GetEnvironmentVariable(DocumentScope.Variable);
+        try
+        {
+            System.Environment.SetEnvironmentVariable(DocumentScope.Variable, DocumentScope.Write([home, folder]));
+            var scope = DocumentScope.FromEnvironment();
+            scope.Directories.Should().Equal(home, folder);
+            scope.Contains(folder + "/x").Should().BeTrue();
+            scope.Contains(home + "2/x").Should().BeFalse("it only begins like one");
+            System.Environment.SetEnvironmentVariable(DocumentScope.Variable, null);
+            DocumentScope.FromEnvironment().Directories.Should().Equal(System.Environment.GetFolderPath(System.Environment.SpecialFolder.UserProfile));
+        }
+        finally { System.Environment.SetEnvironmentVariable(DocumentScope.Variable, before); }
     }
 
     [Fact]
@@ -138,7 +182,7 @@ public sealed class SavesTests : IDisposable
     {
         var report = Write("work/report.docx");
         Write(".app/report.log"); // the app's own
-        DocumentFiles Bare(bool hidden) => new(() => new([_root], new HashSet<string>()), null, () => hidden);
+        DocumentFiles Bare(bool hidden) => new(Scope, () => new([_root], new HashSet<string>()), null, () => hidden);
         (await Found(Bare(true), "report - Editor")).Should().Equal(report);
         (await Found(Bare(false), "report - Editor")).Should().BeEmpty();
     }
@@ -147,7 +191,7 @@ public sealed class SavesTests : IDisposable
     public async Task A_full_path_in_the_title_is_looked_at_directly()
     {
         var path = Write("my work/notes.txt");
-        (await Found(new DocumentFiles(() => new([], new HashSet<string>())), $"*{path} - Editor")).Should().Equal(path);
+        (await Found(new DocumentFiles(Scope, () => new([], new HashSet<string>())), $"*{path} - Editor")).Should().Equal(path);
     }
 
     [Theory]

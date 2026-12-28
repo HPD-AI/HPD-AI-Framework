@@ -37,6 +37,9 @@ internal static class DockerDesktops
                         // A dot cannot be in the name of an app.
                         Name = $"desktop.{part}",
                         Command = [Script, part],
+                        Environment = part == "display" && desktop.Screen is { } screen
+                            ? new Dictionary<string, string> { ["HPD_SCREEN"] = $"{screen.Width}x{screen.Height}x24" }
+                            : new Dictionary<string, string>(),
                         ReadinessCommand = [Script, "ready", part],
                         ReadinessTimeout = TimeSpan.FromSeconds(30),
                         Restart = SandboxServiceRestart.OnFailure,

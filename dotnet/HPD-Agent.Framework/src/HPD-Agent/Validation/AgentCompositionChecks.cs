@@ -146,6 +146,16 @@ internal static class AgentCompositionChecks
                 else if (!settings.Grants(feature))
                     errors.Add($"{EnvironmentErrorCodes.SettingsInvalid}: harness '{harness.Name}' needs '{feature}', which 'environment' does not give the agent.");
             }
+            foreach (var conflict in ConflictsOf(reference, harness))
+                errors.Add($"{EnvironmentErrorCodes.SettingsInvalid}: {conflict}");
+        }
+
+        IEnumerable<string> ConflictsOf(ToolHarnessReference reference, ToolHarnessFactory harness)
+        {
+            if (reference.Config is not { } json || harness.Configuration is not { } contract || !contract.ConfigurationType.IsAssignableTo(typeof(IChecksEnvironment)))
+                return [];
+            try { return ((IChecksEnvironment)contract.Decode(json)).FindConflicts(settings, offered).ToArray(); }
+            catch (AgentRunConfigurationException) { return []; } // Settings that cannot be read are reported where the harness is composed.
         }
 
         // An agent can use everything on its desktop, so a limit of its own means nothing where the desktop has more.

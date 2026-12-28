@@ -13,10 +13,11 @@ internal sealed record DocumentPlaces(IReadOnlyList<string> In, IReadOnlySet<str
 /// Finds the file a window's title names among the directories an app can write, by name and time (physical-vocabulary.yaml
 /// <c>act.saves</c>). Where a name was found is remembered, so a later look at the same document reads one file's time.
 /// </summary>
+/// <param name="scope">Outside it no file is looked at, wherever its path came from.</param>
 /// <param name="places">Where to look, read again for each walk: mounts come and go.</param>
 /// <param name="opened">The files a process was started with; null when the OS does not say.</param>
 /// <param name="extensionsHidden">Whether titles leave a file's extension out, so "report" may be report.docx; null for never.</param>
-internal sealed class DocumentFiles(Func<DocumentPlaces> places, Func<int, IReadOnlyList<string>>? opened = null, Func<bool>? extensionsHidden = null) : IDocumentFiles
+internal sealed class DocumentFiles(DocumentScope scope, Func<DocumentPlaces> places, Func<int, IReadOnlyList<string>>? opened = null, Func<bool>? extensionsHidden = null) : IDocumentFiles
 {
     /// <summary>A file system stamps a write with the time of its last clock tick, a little before the write.</summary>
     private static readonly TimeSpan ClockTick = TimeSpan.FromMilliseconds(10);
@@ -31,7 +32,7 @@ internal sealed class DocumentFiles(Func<DocumentPlaces> places, Func<int, IRead
     /// <summary>The last walk that found nothing written: what it looked for, and when it ended.</summary>
     private (IReadOnlySet<string> Names, long EndedAt, string? Reason)? _walked;
 
-    private static StringComparer PathComparer => OperatingSystem.IsLinux() ? StringComparer.Ordinal : StringComparer.OrdinalIgnoreCase;
+    internal static StringComparer PathComparer => OperatingSystem.IsLinux() ? StringComparer.Ordinal : StringComparer.OrdinalIgnoreCase;
 
     public ValueTask<DocumentWrites> WrittenAsync(int processId, IReadOnlyList<string> titles, TimeSpan since, Deadline deadline, CancellationToken cancellationToken = default)
     {
@@ -46,15 +47,15 @@ internal sealed class DocumentFiles(Func<DocumentPlaces> places, Func<int, IRead
         if (names.Count == 0) return new([], true, null);
         var bare = extensionsHidden?.Invoke() == true;
         foreach (var path in opened?.Invoke(processId) ?? [])
-            if (names.Contains(Path.GetFileName(path)) || (bare && names.Contains(Path.GetFileNameWithoutExtension(path)))) Remember(path, bare);
+            if ((names.Contains(Path.GetFileName(path)) || (bare && names.Contains(Path.GetFileNameWithoutExtension(path)))) && scope.Contains(path)) Remember(path, bare);
         foreach (var path in titles.SelectMany(Paths).Take(MaxPlaces))
-            if (File.Exists(path)) Remember(path, bare);
-        var known = Written(names.SelectMany(n => _places.TryGetValue(n, out var at) ? at.Keys : []), from);
+            if (scope.Contains(path) && File.Exists(path)) Remember(path, bare);
+        var known = Written(names.SelectMany(n => _places.TryGetValue(n, out var at) ? at.Keys : []), from, scope);
         if (known.Count > 0) return new(known, true, null);
         // A file already found is looked at every time; only one that is new under its name needs another walk, so walks take turns with a rest.
         if (_walked is { } last && names.IsSubsetOf(last.Names) && System.Environment.TickCount64 - last.EndedAt < SaveRules.SearchMs) return new([], last.Reason is null, last.Reason);
         var (found, reason) = Walk(names, bare, from, deadline, ct);
-        var written = Written(found, from);
+        var written = Written(found, from, scope);
         _walked = written.Count == 0 ? (names, System.Environment.TickCount64, reason) : null;
         return new(written, reason is null, reason);
     }
@@ -102,7 +103,7 @@ internal sealed class DocumentFiles(Func<DocumentPlaces> places, Func<int, IRead
                     }
                     Remember(path, bare);
                     found.Add(path);
-                    if (Path.GetExtension(path).Length > 1 && WrittenAt(path) >= from) return (found, null);
+                    if (Path.GetExtension(path).Length > 1 && scope.Contains(path) && WrittenAt(path) >= from) return (found, null);
                 }
             }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException) { } // gone, or not this user's: not where its app saves
@@ -124,10 +125,10 @@ internal sealed class DocumentFiles(Func<DocumentPlaces> places, Func<int, IRead
         if (at.Count < MaxPlaces) at[path] = true;
     }
 
-    internal static List<DocumentWrite> Written(IEnumerable<string> paths, DateTime from)
+    internal static List<DocumentWrite> Written(IEnumerable<string> paths, DateTime from, DocumentScope scope)
     {
         var now = DateTime.UtcNow;
-        return [.. paths.Distinct(PathComparer).Select(p => (Path: p, At: WrittenAt(p) ?? DateTime.MinValue))
+        return [.. paths.Distinct(PathComparer).Where(scope.Contains).Select(p => (Path: p, At: WrittenAt(p) ?? DateTime.MinValue))
             .Where(f => f.At >= from && f.At <= now + ClockTick)
             .OrderByDescending(f => Path.GetFileName(f.Path).Length).ThenByDescending(f => f.At)
             .Select(f => new DocumentWrite(f.Path, now > f.At ? now - f.At : TimeSpan.Zero))];

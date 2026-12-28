@@ -27,6 +27,7 @@ internal static class LocalDesktops
             : desktop.HomeSize is not null ? nameof(desktop.HomeSize)
             : desktop.SharedMemory is not null ? nameof(desktop.SharedMemory)
             : desktop.SecurityProfile is not null ? nameof(desktop.SecurityProfile)
+            : desktop.Screen is not null && !OperatingSystem.IsLinux() ? nameof(desktop.Screen)
             : desktop.WindowManager is not null && !OperatingSystem.IsLinux() ? nameof(desktop.WindowManager)
             : (desktop.Account ?? desktop.AccountHome) is not null && !OperatingSystem.IsMacOS() ? nameof(desktop.Account)
             : null;
@@ -60,6 +61,18 @@ internal static class LocalDesktops
                 .SelectMany(app => new[] { "--app", $"{app.Name}={string.Join(' ', app.Command.Select(ShellQuote))}" }),
         ];
         var isolation = request.Isolation;
+        var variables = new Dictionary<string, string>(isolation.Environment.InjectedVariables, StringComparer.Ordinal)
+        {
+            ["DISPLAY"] = LinuxDisplay,
+            ["HOME"] = LinuxHome,
+            ["XDG_RUNTIME_DIR"] = LinuxRuntime,
+            ["DBUS_SESSION_BUS_ADDRESS"] = $"unix:path={LinuxRuntime}/bus",
+            ["NO_AT_BRIDGE"] = "0",
+            ["GTK_MODULES"] = "gail:atk-bridge",
+            ["HPD_APP_PIDS"] = LinuxAppPids,
+        };
+        if (desktop.Screen is { } screen)
+            variables["HPD_SCREEN"] = $"{screen.Width}x{screen.Height}x24";
         return new DesktopPlan(request with
         {
             Isolation = isolation with
@@ -75,19 +88,7 @@ internal static class LocalDesktops
                             .Select(path => Rule(PathAccessRuleKind.AllowRead, path, "the desktop needs it")),
                     ],
                 },
-                Environment = isolation.Environment with
-                {
-                    InjectedVariables = new Dictionary<string, string>(isolation.Environment.InjectedVariables, StringComparer.Ordinal)
-                    {
-                        ["DISPLAY"] = LinuxDisplay,
-                        ["HOME"] = LinuxHome,
-                        ["XDG_RUNTIME_DIR"] = LinuxRuntime,
-                        ["DBUS_SESSION_BUS_ADDRESS"] = $"unix:path={LinuxRuntime}/bus",
-                        ["NO_AT_BRIDGE"] = "0",
-                        ["GTK_MODULES"] = "gail:atk-bridge",
-                        ["HPD_APP_PIDS"] = LinuxAppPids,
-                    },
-                },
+                Environment = isolation.Environment with { InjectedVariables = variables },
             },
             Unit = new SandboxUnitRequest
             {
@@ -111,7 +112,7 @@ internal static class LocalDesktops
 
     /// <remarks>
     /// Windows draws and runs the desktop itself. A path the apps may read becomes a read-only folder of the unit, which is how an AppContainer
-    /// is given files. Foreground input cannot reach a desktop that is never shown, and there is no screen to copy; windows can be captured.
+    /// is given files, and it can save nowhere in the user's own profile. Foreground input cannot reach a desktop that is never shown, and there is no screen to copy; windows can be captured.
     /// </remarks>
     private static DesktopPlan Windows(DesktopDefinition desktop, SandboxSessionRequest request) => new(request with
     {
@@ -128,7 +129,7 @@ internal static class LocalDesktops
                 .Select((path, index) => SandboxWorkspaceRequest.HostDirectory(path, AccessMode.ReadOnly, $"desktop.readable.{index}")),
         ],
         Unit = new SandboxUnitRequest { Services = AppServices(desktop) },
-    }, System.Environment.GetFolderPath(System.Environment.SpecialFolder.UserProfile));
+    }, Home: null);
 
     /// <remarks>
     /// The account's session launcher starts the processes there, as that account. Its apps read nothing under /Users but the account's home and

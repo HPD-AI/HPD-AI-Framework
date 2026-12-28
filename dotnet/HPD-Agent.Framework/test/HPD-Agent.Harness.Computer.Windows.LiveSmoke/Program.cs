@@ -8,7 +8,7 @@ using HPD.Agent.ToolHarness.Computer.Windows;
 // FixtureSpec (HPD-Agent.Harness.Computer.LiveSmoke.Shared).
 //   hpd-computer-windows-smoke --fixture <hpd-uia-fixture.exe> [--record dump.json]
 //   hpd-computer-windows-smoke --host-desktop <hpd-computer-helper.exe> --fixture <hpd-uia-fixture.exe>
-//                              (a Windows desktop unit: the fixture sandboxed on a desktop that is never shown)
+//                              (a Windows desktop of its own: the fixture sandboxed on a desktop that is never shown)
 //   hpd-computer-windows-smoke --session-account <account> --host-desktop <installed helper> --fixture <staged fixture>
 //                              (a Windows agent session: the account's own Remote Desktop session, Windows Server)
 if (!OperatingSystem.IsWindowsVersionAtLeast(10)) { Console.Error.WriteLine("Windows 10 or later is required."); return 2; }
@@ -35,7 +35,7 @@ internal static class Main
             await using var screen = new Win32CaptureBackend();
             await using var keys = new Win32InputBackend(screen.Ledger);
             await using var system = new Win32WindowSystem();
-            return await SaveProbe.RunAsync(a11y, keys, system, screen, editor, WindowsDocuments.Create()) == 0 ? 0 : 1;
+            return await SaveProbe.RunAsync(a11y, keys, system, screen, editor, WindowsDocuments.Create(HPD.Agent.ToolHarness.Computer.Vocabulary.DocumentScope.FromEnvironment())) == 0 ? 0 : 1;
         }
         // A web page in a real browser (WebCheck).
         if (args is ["--web", var browser])

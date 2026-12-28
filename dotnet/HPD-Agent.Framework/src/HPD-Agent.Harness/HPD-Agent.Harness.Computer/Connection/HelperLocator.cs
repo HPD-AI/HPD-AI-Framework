@@ -1,20 +1,16 @@
 using System.Runtime.InteropServices;
-using HPD.Agent.Sandbox;
-using HPD.Agent.Sandbox.Desktop;
 using HPD.Environment.Contracts;
 
-namespace HPD.Agent.ToolHarness.Computer.Sandbox;
+namespace HPD.Agent.ToolHarness.Computer;
 
 /// <summary>
-/// Where hpd-computer-helper is, as a sandbox's processes see it, when the host does not say
-/// (<see cref="HPD.Agent.ToolHarness.Computer.ComputerBindingOptions.HelperPath"/> null). The helper must be reachable from inside the sandbox:
+/// Where hpd-computer-helper is, as a desktop's processes see it, when the application does not say (<see cref="ComputerHostOptions.HelperPath"/>):
 /// <list type="bullet">
-/// <item>A container desktop: the desktop image carries it (<see cref="SandboxDesktop.HelperPath"/>).</item>
-/// <item>An agent account (<see cref="ProcessInteractivePolicy.SessionAccount"/>): the copy
-/// <c>hpd-session-launcher setup --grant</c> installed (<see cref="SessionInstalledPath"/>); the account cannot read
-/// anyone's home (on macOS its permission grants also name that path).</item>
-/// <item>A host desktop: <c>HPD_COMPUTER_HELPER</c>, then next to the app, then the package's copy for this
-/// platform (<c>runtimes/&lt;rid&gt;/native</c>), then the <c>PATH</c>.</item>
+/// <item>In a container: the desktop image has it (<see cref="ImagePath"/>).</item>
+/// <item>For an agent account: the copy <c>hpd-session-launcher setup --grant</c> installed (<see cref="SessionInstalledPath"/>); the account
+/// cannot read anyone's home, and on macOS its permissions name that path.</item>
+/// <item>On this machine: <c>HPD_COMPUTER_HELPER</c>, then next to the app, then the package's copy for this platform
+/// (<c>runtimes/&lt;rid&gt;/native</c>), then the <c>PATH</c>.</item>
 /// </list>
 /// A virtual machine's guest has no known place: name it.
 /// </summary>
@@ -22,6 +18,9 @@ internal static class HelperLocator
 {
     /// <summary>The variable that names the helper on this machine, before any other place.</summary>
     public const string EnvironmentVariable = "HPD_COMPUTER_HELPER";
+
+    /// <summary>Where a desktop image has it.</summary>
+    public const string ImagePath = "/opt/hpd/bin/hpd-computer-helper";
 
     /// <summary>Where <c>hpd-session-launcher setup --grant</c> installs the helper on macOS.</summary>
     public const string MacInstalledPath = "/usr/local/libexec/hpd/hpd-computer-helper";
@@ -35,20 +34,20 @@ internal static class HelperLocator
     /// <summary>The helper's file name on this OS.</summary>
     public static string FileName => OperatingSystem.IsWindows() ? "hpd-computer-helper.exe" : "hpd-computer-helper";
 
-    /// <summary>The helper for this session's desktop, or an exception that lists where it looked and what to do.</summary>
-    public static string Find(ISandboxSession session)
+    /// <summary>The helper for a desktop, or an exception that lists where it looked and what to do.</summary>
+    public static string Find(IOpenDesktop desktop)
     {
-        ArgumentNullException.ThrowIfNull(session);
-        switch (session.EnforcementLocation)
+        ArgumentNullException.ThrowIfNull(desktop);
+        switch (desktop.EnforcementLocation)
         {
             case SandboxEnforcementLocation.Container:
-                return SandboxDesktop.HelperPath;
+                return ImagePath;
             case SandboxEnforcementLocation.Guest or SandboxEnforcementLocation.Hypervisor:
                 throw new InvalidOperationException(
-                    "The sandbox is a virtual machine, and the helper has no known place in its guest: name it (ComputerHarnessConfig.HelperPath).");
+                    "The desktop is in a virtual machine, and the helper has no known place there: name it (ComputerHostOptions.HelperPath).");
         }
 
-        if (session.Execution.Isolation.Interactive.SessionAccount is { } account)
+        if (desktop.Account is { } account)
             return File.Exists(SessionInstalledPath)
                 ? SessionInstalledPath
                 : throw new InvalidOperationException(
@@ -61,7 +60,7 @@ internal static class HelperLocator
             if (File.Exists(candidate)) return Executable(Path.GetFullPath(candidate));
         }
         throw new InvalidOperationException(
-            $"hpd-computer-helper was not found. Looked at: {string.Join(", ", tried)}. Set {EnvironmentVariable}, put the helper next to the app, or name it (ComputerHarnessConfig.HelperPath).");
+            $"hpd-computer-helper was not found. Looked at: {string.Join(", ", tried)}. Set {EnvironmentVariable}, put the helper next to the app, or name it (ComputerHostOptions.HelperPath).");
     }
 
     /// <summary>The places a host desktop's helper is looked for, in order.</summary>
@@ -75,30 +74,6 @@ internal static class HelperLocator
         if (OperatingSystem.IsMacOS()) yield return MacInstalledPath;
         foreach (var dir in (System.Environment.GetEnvironmentVariable("PATH") ?? "").Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries))
             yield return Path.Combine(dir, FileName);
-    }
-
-    /// <summary>
-    /// The helper's own policy: a desktop client's (<see cref="SandboxDesktop.ClientIsolation(ISandboxSession)"/>),
-    /// and, where it stays confined (a Linux host desktop shows the sandbox only the system directories and the paths
-    /// the request lists), its own directory readable by it alone, so that hosts need not list the helper.
-    /// </summary>
-    public static ProcessIsolationPolicy IsolationFor(ISandboxSession session, string helperPath)
-    {
-        var isolation = SandboxDesktop.ClientIsolation(session);
-        if (isolation.Mode is ProcessIsolationMode.Disabled || session.EnforcementLocation is not SandboxEnforcementLocation.Host)
-            return isolation;
-        var directory = Path.GetDirectoryName(Path.GetFullPath(helperPath))!;
-        return isolation with
-        {
-            Filesystem = isolation.Filesystem with
-            {
-                Rules =
-                [
-                    .. isolation.Filesystem.Rules,
-                    new PathAccessRule { Kind = PathAccessRuleKind.AllowRead, Path = new HostPath(directory), Reason = "the computer helper's own program" },
-                ],
-            },
-        };
     }
 
     /// <summary>A package's copy can arrive without its execute bit (NuGet does not always keep it): set it back when ours to set.</summary>

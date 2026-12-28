@@ -3,6 +3,7 @@ using System.Text.Json;
 using HPD.Agent.Permissions;
 using HPD.Agent.Sandbox;
 using HPD.Agent.ToolHarness.Coding.Tests;
+using HPD.Agent.Tests.Shared;
 using HPD.Environment.Contracts;
 using HPD.Environment.HostProcess;
 using Microsoft.Extensions.AI;
@@ -21,13 +22,13 @@ public sealed class CodingSubAgentWorkspaceInheritanceTests(Xunit.Abstractions.I
             var project = Directory.CreateDirectory(Path.Combine(root.FullName, "project")).FullName;
             var client = new BackgroundClient();
             await using var runtime = await new AgentRuntimeBuilder(
-                    CodingSubAgentInvocationTests.ScriptedProvider.Composition(client))
+                    ScriptedProvider.Composition(client))
                 .WithEventComposition(CodingEventTestCodec.Composition)
                 .WithFileSessionStore(Path.Combine(root.FullName, "sessions"))
                 .WithPermissions(AuthorizationMode.Bypass)
                 .WithEnvironment(new LocalEnvironment(project))
                 .AddAgent("parent", new AgentConfig { Name = "parent", MaxAgenticIterations = 8 }
-                    .WithProvider(CodingSubAgentInvocationTests.ScriptedProvider.Key, "scripted-model", "sk-test")
+                    .WithProvider(ScriptedProvider.Key, "scripted-model", "sk-test")
                     .WithToolHarness<CodingToolHarness>())
                 .BuildAsync();
 

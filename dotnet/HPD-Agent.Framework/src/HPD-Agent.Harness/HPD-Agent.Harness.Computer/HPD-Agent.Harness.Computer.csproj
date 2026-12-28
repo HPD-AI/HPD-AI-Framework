@@ -2,8 +2,8 @@
 
   <!--
     The computer harness, in one project like the coding harness:
-      ComputerToolHarness and its plumbing (Sandbox/): the harness an agent registers, the agent resource that starts
-        the helper in the sandbox, and where the helper is found.
+      ComputerToolHarness and its plumbing (Connection/): the harness an agent registers, what its agents share on a
+        desktop, how the helper starts there, and where it is found.
       Abstractions/, Vocabulary/: the platform-neutral layer (interfaces, evidence model, the cross-OS vocabulary and
         the resolvers over its generated rule tables). Vocabulary/Generated is produced by
         eng/HPD-Agent.ComputerUse.CodeGen from the pinned specs: plain C#, no YAML or reflection at runtime.
@@ -27,7 +27,7 @@
     <DisableRuntimeMarshalling>true</DisableRuntimeMarshalling>
     <CsWin32RunAsBuildTask>true</CsWin32RunAsBuildTask>
     <PackageId>HPD-Agent.ToolHarness.Computer</PackageId>
-    <Description>Computer tools for HPD-Agent: see and drive the apps on a sandbox's desktop through accessibility (UI Automation, AT-SPI2, macOS AX), input and capture, with a generated cross-OS vocabulary.</Description>
+    <Description>Computer tools for HPD-Agent: see and drive the apps on a desktop through accessibility (UI Automation, AT-SPI2, macOS AX), input and capture, with a generated cross-OS vocabulary.</Description>
     <PackageTags>ai;agent;computer-use;accessibility;uia;atspi;ax;sandbox;toolharness;hpd-agent</PackageTags>
   </PropertyGroup>
 
@@ -49,7 +49,6 @@
 
   <ItemGroup>
     <ProjectReference Include="../../HPD-Agent/HPD-Agent.csproj" />
-    <ProjectReference Include="../../HPD-Agent.Sandbox.Desktop/HPD-Agent.Sandbox.Desktop.csproj" />
     <ProjectReference Include="../../HPD-Agent.SourceGenerator/HPD-Agent.SourceGenerator.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="false" />
   </ItemGroup>
 

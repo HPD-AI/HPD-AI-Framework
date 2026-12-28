@@ -23,9 +23,13 @@ public sealed class LocalDesktopTests : IDisposable
         OperatingSystem.IsLinux() && File.Exists("/usr/bin/bwrap") && File.Exists("/usr/bin/Xvfb") && File.Exists("/usr/bin/xprop") &&
         File.Exists("/usr/bin/openbox") && File.Exists("/usr/libexec/at-spi2-registryd"), "Needs Linux with the parts of a desktop.");
 
-    private static async Task<string> ShellAsync(IOpenDesktop desktop, string script)
+    private static async Task<string> ShellAsync(IOpenDesktop desktop, string script, params (string Name, string? Value)[] environment)
     {
-        await using var process = await desktop.StartClientAsync(new DesktopClient("/bin/sh") { Arguments = ["-c", script] });
+        await using var process = await desktop.StartClientAsync(new DesktopClient("/bin/sh")
+        {
+            Arguments = ["-c", script],
+            Environment = environment.ToDictionary(variable => variable.Name, variable => variable.Value),
+        });
         await process.CloseStdinAsync();
         var output = new StringBuilder();
         await foreach (var chunk in process.ReadOutputAsync())
@@ -44,6 +48,9 @@ public sealed class LocalDesktopTests : IDisposable
 
         Refused(new() { Account = account, Image = "desktop" });
         Refused(new() { Account = account, HomeSize = new ByteSize(1024) });
+        if (!OperatingSystem.IsLinux())
+            Refused(new() { Account = account, Screen = new(800, 600) });
+        Assert.Throws<ArgumentOutOfRangeException>(() => new DesktopScreen(800, 100));
         Refused(OperatingSystem.IsMacOS() ? new() : new() { Account = "agent" });
         Assert.Throws<ArgumentException>(() => environment.Desktops["qa"] = new() { Account = account, Apps = [new("a", ["x"]), new("a", ["y"])] });
         Assert.Throws<ArgumentException>(() => environment.Desktops["qa"] = new() { Account = account, Apps = [new("a", [])] });
@@ -79,6 +86,7 @@ public sealed class LocalDesktopTests : IDisposable
         var granted = (await session.ForAgentAsync(nothing with { Desktop = AgentPartChoice.Named("qa") })).Desktop!;
         Assert.Equal("qa", granted.Name);
         Assert.Null(granted.Opened);
+        Assert.Null(granted.Running);
         var missing = await Assert.ThrowsAsync<AgentEnvironmentException>(async () =>
             await session.ForAgentAsync(nothing with { Desktop = AgentPartChoice.Default }));
         Assert.Equal(EnvironmentErrorCodes.PartMissing, missing.Code);
@@ -142,10 +150,14 @@ public sealed class LocalDesktopTests : IDisposable
         var two = await (await session.ForAgentAsync(Qa with { Commands = false })).Desktop!.OpenAsync();
 
         Assert.Same(one, two);
+        var idle = (await session.ForAgentAsync(Qa)).Desktop!;
+        Assert.Null(idle.Opened);
+        Assert.Same(one, idle.Running);
         Assert.Equal([project], one.Folders);
         Assert.Contains("window id", await ShellAsync(one, "xprop -root _NET_SUPPORTING_WM_CHECK"));
-        await WaitForAsync(Path.Combine(project, "it's first"), one.Home);
+        await WaitForAsync(Path.Combine(project, "it's first"), one.Home!);
         Assert.False(File.Exists(Path.Combine(project, "second")));
+        Assert.Equal("[\"a:b\"] :99", await ShellAsync(one, "echo $HPD_TOLD $DISPLAY", ("HPD_TOLD", "[\"a:b\"]")));
         using var turn = new CancellationTokenSource();
         await using (var app = await one.StartAppAsync("second", turn.Token))
         {
@@ -166,7 +178,7 @@ public sealed class LocalDesktopTests : IDisposable
         RequireDesktop();
         await using var session = await OpenAsync(new LocalEnvironment
         {
-            Desktops = { ["qa"] = new(), ["other"] = new() { WindowManager = false } },
+            Desktops = { ["qa"] = new(), ["other"] = new() { WindowManager = false, Screen = new(800, 600) } },
         });
 
         var opened = await Task.WhenAll(
@@ -177,6 +189,8 @@ public sealed class LocalDesktopTests : IDisposable
         await ShellAsync(opened[0], "xprop -root -f HPD_MARK 8s -set HPD_MARK here");
         Assert.Contains("here", await ShellAsync(opened[0], "xprop -root HPD_MARK"));
         Assert.DoesNotContain("here", await ShellAsync(opened[1], "xprop -root HPD_MARK"));
+        Assert.Contains("Width: 1280", await ShellAsync(opened[0], "xwininfo -root"));
+        Assert.Contains("Width: 800", await ShellAsync(opened[1], "xwininfo -root"));
         Assert.DoesNotContain("window id", await ShellAsync(opened[1], "xprop -root _NET_SUPPORTING_WM_CHECK"));
     }
 

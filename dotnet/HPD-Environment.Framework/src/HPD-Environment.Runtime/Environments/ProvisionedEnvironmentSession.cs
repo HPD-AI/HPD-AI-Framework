@@ -328,6 +328,7 @@ internal sealed class ProvisionedEnvironmentSession(
         public string Name => name;
         public IReadOnlyList<DesktopApp> Apps => apps;
         public IOpenDesktop? Opened => Volatile.Read(ref _opened);
+        public IOpenDesktop? Running => session._desktops[name].Desktop;
 
         public async ValueTask<IOpenDesktop> OpenAsync(CancellationToken cancellationToken = default)
         {
@@ -342,7 +343,10 @@ internal sealed class ProvisionedEnvironmentSession(
     private sealed class DesktopSlot
     {
         public SemaphoreSlim Gate { get; } = new(1, 1);
-        public OpenDesktop? Desktop { get; set; }
+        private OpenDesktop? _desktop;
+
+        /// <summary>Set under the gate; read without it by who only asks whether it runs.</summary>
+        public OpenDesktop? Desktop { get => Volatile.Read(ref _desktop); set => Volatile.Write(ref _desktop, value); }
     }
 
     private sealed class Slot

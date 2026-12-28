@@ -352,8 +352,8 @@ public abstract class ProvisionedEnvironment : IAgentEnvironment
 
 /// <summary>How one desktop starts: what <see cref="ProvisionedEnvironment"/> asks of a kind of environment.</summary>
 /// <param name="Request">The unit, with everything the desktop needs in it.</param>
-/// <param name="Home">The apps' home directory, as the desktop sees it.</param>
-public sealed record DesktopPlan(SandboxSessionRequest Request, string Home)
+/// <param name="Home">See <see cref="IOpenDesktop.Home"/>.</param>
+public sealed record DesktopPlan(SandboxSessionRequest Request, string? Home)
 {
     /// <summary>Services without which there is no desktop. When one of them fails, the desktop has ended.</summary>
     public IReadOnlyList<string> Essential { get; init; } = [];

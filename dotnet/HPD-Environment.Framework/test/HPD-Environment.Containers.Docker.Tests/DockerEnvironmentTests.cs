@@ -59,10 +59,11 @@ public sealed class DockerEnvironmentTests : AgentEnvironmentConformanceTests
         environment.Desktops["qa"] = new()
         {
             Image = image,
+            Screen = new(800, 600),
             Apps =
             [
                 new("first", ["/bin/sh", "-c", "xprop -root -f HPD_MARK 8s -set HPD_MARK here; exec sleep 600"]) { StartWithDesktop = true },
-                new("second", ["/bin/sh", "-c", "xprop -root HPD_MARK; cat /workspace/guide.txt; echo $HOME"]),
+                new("second", ["/bin/sh", "-c", "xprop -root HPD_MARK; xwininfo -root; cat /workspace/guide.txt; echo $HOME"]),
             ],
         };
         await using var session = await OpenAsync(environment);
@@ -73,8 +74,9 @@ public sealed class DockerEnvironmentTests : AgentEnvironmentConformanceTests
         await foreach (var chunk in second.ReadOutputAsync())
             output.Append(System.Text.Encoding.UTF8.GetString(chunk.Bytes.Span));
         Assert.Contains("here", output.ToString());
+        Assert.Contains("Width: 800", output.ToString());
         Assert.Contains("docs-content", output.ToString());
-        Assert.Contains(desktop.Home, output.ToString());
+        Assert.Contains(desktop.Home!, output.ToString());
         Assert.Equal(["/workspace"], desktop.Folders);
         Assert.True(desktop.ClientsConfined);
         Assert.True(await desktop.IsRunningAsync());

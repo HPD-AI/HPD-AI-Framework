@@ -1,7 +1,6 @@
-# A headless accessible Linux desktop for the computer harness, run as an HPD Environment
-# sandbox unit (Docker Containers). Nothing here starts on its own: the unit's services run
-# `hpd-desktop <part>` and gate on `hpd-desktop ready <part>` (see SandboxDesktop.cs), and the
-# harness starts hpd-computer-helper as a sidecar and speaks to it over stdin/stdout.
+# A headless accessible Linux desktop for DockerEnvironment.Desktops. Nothing here starts on its own: the container's
+# services run `hpd-desktop <part>` and gate on `hpd-desktop ready <part>` (see DockerDesktops.cs), and the computer
+# harness starts hpd-computer-helper beside the apps and speaks to it over stdin/stdout.
 #
 # Build with build-image.sh, which puts the Native AOT helper in the context:
 #   desktop   the desktop and the helper

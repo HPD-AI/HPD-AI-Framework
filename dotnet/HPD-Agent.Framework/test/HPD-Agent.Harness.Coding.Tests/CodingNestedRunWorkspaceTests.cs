@@ -3,6 +3,7 @@ using System.Text.Json;
 using HPD.Agent.Permissions;
 using HPD.Agent.Sandbox;
 using HPD.Agent.ToolHarness.Coding.Tests;
+using HPD.Agent.Tests.Shared;
 using HPD.Environment.Contracts;
 using HPD.Environment.HostProcess;
 using Microsoft.Extensions.AI;
@@ -31,13 +32,13 @@ public sealed class CodingNestedRunWorkspaceTests(Xunit.Abstractions.ITestOutput
             }, new() { Name = "FollowUp", Description = "Starts another run." });
 
             await using var built = await new AgentRuntimeBuilder(
-                    CodingSubAgentInvocationTests.ScriptedProvider.Composition(client))
+                    ScriptedProvider.Composition(client))
                 .WithEventComposition(CodingEventTestCodec.Composition)
                 .WithFileSessionStore(Path.Combine(root.FullName, "sessions"))
                 .WithPermissions(AuthorizationMode.Bypass)
                 .WithEnvironment(new LocalEnvironment(project))
                 .AddAgent("parent", new AgentConfig { Name = "parent", MaxAgenticIterations = 8 }
-                    .WithProvider(CodingSubAgentInvocationTests.ScriptedProvider.Key, "scripted-model", "sk-test")
+                    .WithProvider(ScriptedProvider.Key, "scripted-model", "sk-test")
                     .WithToolHarness<CodingToolHarness>()
                     .WithNativeFunction(followUp))
                 .BuildAsync();

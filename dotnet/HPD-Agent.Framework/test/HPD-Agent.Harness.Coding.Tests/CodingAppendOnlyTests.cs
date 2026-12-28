@@ -2,6 +2,7 @@ using System.Runtime.CompilerServices;
 using HPD.Agent.Permissions;
 using HPD.Agent.Sandbox;
 using HPD.Agent.ToolHarness.Coding.Tests;
+using HPD.Agent.Tests.Shared;
 using HPD.Environment.Contracts;
 using HPD.Environment.HostProcess;
 using Microsoft.Extensions.AI;
@@ -25,10 +26,10 @@ public sealed class CodingAppendOnlyTests
             await File.WriteAllTextAsync(Path.Combine(root.FullName, "a.txt"), "hello\n");
             var client = new Client();
             var config = new AgentConfig { Name = "coder", MaxAgenticIterations = 8 }
-                .WithProvider(CodingSubAgentInvocationTests.ScriptedProvider.Key, "scripted-model", "sk-test")
+                .WithProvider(ScriptedProvider.Key, "scripted-model", "sk-test")
                 .WithToolHarness<CodingToolHarness>()
                 .ConfigureHarnessCollapsing(settings => settings with { Enabled = collapsed });
-            await using var runtime = await new AgentRuntimeBuilder(CodingSubAgentInvocationTests.ScriptedProvider.Composition(client))
+            await using var runtime = await new AgentRuntimeBuilder(ScriptedProvider.Composition(client))
                 .WithEventComposition(CodingEventTestCodec.Composition)
                 .WithSessionStore(new InMemorySessionStore(CodingEventTestCodec.Codec))
                 .WithPermissions(AuthorizationMode.Bypass)

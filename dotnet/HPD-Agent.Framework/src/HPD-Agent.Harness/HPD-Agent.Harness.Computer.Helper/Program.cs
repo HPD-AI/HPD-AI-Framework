@@ -2,6 +2,7 @@ using HPD.Agent.ToolHarness.Computer;
 using HPD.Agent.ToolHarness.Computer.Linux;
 using HPD.Agent.ToolHarness.Computer.MacOS;
 using HPD.Agent.ToolHarness.Computer.Remote;
+using HPD.Agent.ToolHarness.Computer.Vocabulary;
 using HPD.Agent.ToolHarness.Computer.Windows;
 
 // hpd-computer-helper: serves this machine's desktop backends on stdin/stdout. Stdout carries only frames, so every
@@ -40,7 +41,7 @@ static async Task<int> ServeAsync()
             // backends which of an application's windows is meant. On X11 the server tells it where frame and client differ.
             var desk = await AtspiBackend.ConnectAsync(deadline, frames: string.IsNullOrEmpty(Environment.GetEnvironmentVariable("WAYLAND_DISPLAY")) ? X11WindowFrames.TryOpen() : null);
             a11y = desk;
-            documents = LinuxDocuments.Create();
+            documents = LinuxDocuments.Create(DocumentScope.FromEnvironment());
             if (!string.IsNullOrEmpty(Environment.GetEnvironmentVariable("WAYLAND_DISPLAY")))
             {
                 capture = WaylandCaptureBackend.TryOpen(desk);
@@ -56,7 +57,7 @@ static async Task<int> ServeAsync()
         else if (OperatingSystem.IsWindowsVersionAtLeast(10))
         {
             a11y = await UiaBackend.ConnectAsync(deadline);
-            documents = WindowsDocuments.Create();
+            documents = WindowsDocuments.Create(DocumentScope.FromEnvironment());
 #if WINDOWS
             // Windows.Graphics.Capture first (published for win-*): a window's own pixels, covered or GPU-drawn. It
             // answers for itself whether it works here; GDI is next when it does not.
@@ -74,7 +75,7 @@ static async Task<int> ServeAsync()
         else if (OperatingSystem.IsMacOS())
         {
             a11y = AxBackend.Connect();
-            documents = new MacDocuments();
+            documents = new MacDocuments(DocumentScope.FromEnvironment());
             capture = new AxCaptureBackend();
             keys = new AxInputBackend(capture.Ledger);
             windows = new AppKitWindowSystem();

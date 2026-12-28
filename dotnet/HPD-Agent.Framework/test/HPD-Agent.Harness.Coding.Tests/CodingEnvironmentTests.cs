@@ -6,6 +6,7 @@ using HPD.Agent.Sandbox;
 using HPD.Agent.ToolHarness.Coding.Tests;
 using HPD.Agent.Validation;
 using HPDOS.ToolHarnesses.Middleware;
+using HPD.Agent.Tests.Shared;
 using HPD.Environment.Contracts;
 using HPD.Environment.HostProcess;
 using Microsoft.Extensions.AI;
@@ -323,11 +324,11 @@ public sealed class CodingEnvironmentTests : IDisposable
     private Task<AgentRuntime> BuildAsync(IAgentEnvironment? environment, Script model, AgentConfig agent, IAgentStore? store = null)
     {
         agent.MaxAgenticIterations = 8;
-        var builder = new AgentRuntimeBuilder(CodingSubAgentInvocationTests.ScriptedProvider.Composition(model))
+        var builder = new AgentRuntimeBuilder(ScriptedProvider.Composition(model))
             .WithEventComposition(CodingEventTestCodec.Composition)
             .WithRuntimeId("runtime-1")
             .WithPermissions(AuthorizationMode.Bypass)
-            .AddAgent("coder", agent.WithProvider(CodingSubAgentInvocationTests.ScriptedProvider.Key, "scripted-model", "sk-test"));
+            .AddAgent("coder", agent.WithProvider(ScriptedProvider.Key, "scripted-model", "sk-test"));
         if (environment is not null) builder.WithEnvironment(environment);
         if (store is not null) builder.WithAgentStore(store);
         return builder.BuildAsync();

@@ -30,6 +30,9 @@ public sealed record DesktopDefinition : EnvironmentPartDefinition
     /// <summary>An image with a desktop in it, where the environment has images; null is the environment's own.</summary>
     public string? Image { get; init; }
 
+    /// <summary>Linux: the size of its screen; null is 1280 by 1024. Elsewhere the system decides it.</summary>
+    public DesktopScreen? Screen { get; init; }
+
     /// <summary>Linux: whether a window manager runs; null is yes. Without one, windows cannot be raised or moved.</summary>
     public bool? WindowManager { get; init; }
 
@@ -41,6 +44,22 @@ public sealed record DesktopDefinition : EnvironmentPartDefinition
 
     /// <summary>Linux image: whether a browser keeps its own sandbox.</summary>
     public SandboxSecurityProfile? SecurityProfile { get; init; }
+}
+
+/// <summary>The size of a screen, in pixels: 320 to 16384 each way.</summary>
+public sealed record DesktopScreen
+{
+    public DesktopScreen(int width, int height)
+    {
+        Width = Check(width, nameof(width));
+        Height = Check(height, nameof(height));
+    }
+
+    public int Width { get; }
+    public int Height { get; }
+
+    private static int Check(int pixels, string name) =>
+        pixels is >= 320 and <= 16384 ? pixels : throw new ArgumentOutOfRangeException(name, pixels, "A screen is 320 to 16384 pixels each way.");
 }
 
 /// <summary>An app on a desktop.</summary>
@@ -63,6 +82,9 @@ public interface IAgentDesktop
     /// <summary>The desktop <see cref="OpenAsync"/> returned; null before that.</summary>
     IOpenDesktop? Opened { get; }
 
+    /// <summary>The desktop when somebody has started it and it was not found ended; null otherwise. Asking starts nothing.</summary>
+    IOpenDesktop? Running { get; }
+
     /// <summary>
     /// The running desktop, started if needed. It is the same object for every agent granted it. Once this access has opened one that ended,
     /// it throws <see cref="EnvironmentErrorCodes.Lost"/> instead of quietly giving another; ask for access again to get a new one.
@@ -84,8 +106,8 @@ public interface IOpenDesktop
     /// <summary>The account whose session it is; null when the desktop has none.</summary>
     string? Account { get; }
 
-    /// <summary>The home directory of its apps, as the desktop sees it.</summary>
-    string Home { get; }
+    /// <summary>The home directory its apps save in, as the desktop sees it; null where they can save in <see cref="Folders"/> alone.</summary>
+    string? Home { get; }
 
     /// <summary>Its folders, as the desktop sees them.</summary>
     IReadOnlyList<string> Folders { get; }

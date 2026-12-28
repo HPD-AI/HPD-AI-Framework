@@ -62,33 +62,27 @@ public sealed class SeenRefsTests
     [Fact]
     public async Task After_the_app_restarts_an_old_ref_is_refused_and_its_number_is_not_given_again()
     {
-        var session = new SandboxBindingTests.FakeSession(SandboxBindingTests.MacSession);
         string w, e;
-        await using (var before = Desktops(new RefNumbers()))
-        {
-            var refs = (await before.GetSessionAsync(session)).Refs;
-            (w, e) = (refs.Window(new WindowId("w")), refs.Element(Element("save")));
-        }
+        await using (var before = Connection(new RefNumbers()))
+            (w, e) = (before.Refs.Window(new WindowId("w")), before.Refs.Element(Element("save")));
 
-        await using var after = Desktops(new RefNumbers());            // a new process: its numbers start at 1 again
-        after.Seen([new ChatMessage(ChatRole.Tool, [new FunctionResultContent("c", $"{w} Orders\n- button {e} Save")])]);
-        var resumed = (await after.GetSessionAsync(session)).Refs;
-        resumed.LookUp(e, out _).Should().Be(RefLookup.Expired);
-        resumed.TryWindow(w, out _).Should().BeFalse();
-        resumed.Element(Element("delete")).Should().NotBe(e);
-        resumed.Window(new WindowId("other")).Should().NotBe(w);
+        var numbers = new RefNumbers();                                  // a new process: its numbers start at 1 again
+        await using var after = Connection(numbers);
+        new ComputerDesktops(numbers).Seen([new ChatMessage(ChatRole.Tool, [new FunctionResultContent("c", $"{w} Orders\n- button {e} Save")])]);
+        after.Refs.LookUp(e, out _).Should().Be(RefLookup.Expired);
+        after.Refs.TryWindow(w, out _).Should().BeFalse();
+        after.Refs.Element(Element("delete")).Should().NotBe(e);
+        after.Refs.Window(new WindowId("other")).Should().NotBe(w);
     }
 
     [Fact]
-    public async Task Two_agents_on_one_desktop_never_give_the_same_ref()
+    public async Task Two_desktops_never_give_the_same_ref()
     {
-        var session = new SandboxBindingTests.FakeSession(SandboxBindingTests.MacSession);
-        await using var one = Desktops(null);
-        await using var two = Desktops(null);
-        var e = (await one.GetSessionAsync(session)).Refs.Element(Element("save"));
-        var other = (await two.GetSessionAsync(session)).Refs;
-        other.LookUp(e, out _).Should().Be(RefLookup.Expired, "the other agent gave it: this one says so, and acts on nothing");
-        other.Element(Element("delete")).Should().NotBe(e);
+        await using var one = Connection(null);
+        await using var two = Connection(null);
+        var e = one.Refs.Element(Element("save"));
+        two.Refs.LookUp(e, out _).Should().Be(RefLookup.Expired, "the other desktop gave it: this one says so, and acts on nothing");
+        two.Refs.Element(Element("delete")).Should().NotBe(e);
     }
 
     [Fact]
@@ -141,7 +135,7 @@ public sealed class SeenRefsTests
             .BuildAsync();
     }
 
-    private static ComputerDesktops Desktops(RefNumbers? numbers) => new(async (_, _, _) => (await RemoteTests.ConnectAsync()).Desktop, numbers);
+    private static DesktopConnection Connection(RefNumbers? numbers) => new(async _ => (await RemoteTests.ConnectAsync()).Desktop, numbers: numbers);
 
     private sealed class Quiet : IChatClient
     {

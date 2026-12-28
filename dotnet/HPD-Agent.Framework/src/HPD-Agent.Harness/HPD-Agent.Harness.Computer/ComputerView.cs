@@ -1,7 +1,7 @@
 using System.Text.Json;
 using HPD.Agent.Middleware;
-using HPD.Agent.Sandbox;
 using HPD.Agent.ToolHarness.Computer.Vocabulary;
+using HPD.Environment.Contracts;
 using Microsoft.Extensions.AI;
 
 namespace HPD.Agent.ToolHarness.Computer;
@@ -39,18 +39,19 @@ internal static class ComputerView
     {
         if (context.ToolOutcomes.Values.All(o => o.FunctionName != nameof(ComputerToolHarness))) return;
         if (ComputerHarnessConfig.In(context.AgentConfig) is not { AutomaticView: true, Opening: not OpeningView.None } settings
-            || !desktops.Offered.Act || !context.RuntimeCapabilities.TryGet<ISandboxSession>(out var sandbox)) return;
+            || !desktops.Offered.Act || !context.RuntimeCapabilities.TryGet<IAgentEnvironmentAccess>(out var access) || access.Desktop is not { } granted) return;
         (string Text, CaptureResult? Picture) opening;
         bool first;
         try
         {
-            var session = await desktops.GetSessionAsync(sandbox, settings.ToBindingOptions(), cancellationToken).ConfigureAwait(false);
-            if (session.Desktop.Accessibility is not { } a11y) return;
+            var connection = await DesktopConnection.OfAsync(await granted.OpenAsync(cancellationToken).ConfigureAwait(false), context.Services, cancellationToken).ConfigureAwait(false);
+            var helper = await connection.HelperAsync(cancellationToken).ConfigureAwait(false);
+            if (helper.Accessibility is not { } a11y) return;
             var model = await context.GetModelAsync(HPD.Agent.Providers.ProviderClientFamily.Chat, cancellationToken: cancellationToken).ConfigureAwait(false);
             var pictures = ComputerToolHarness.WithoutImages(model?.Key.ModelName, model?.Capabilities?.InputModalities) is null;
-            var conversation = session.Conversation(context.ThreadId);
+            var conversation = connection.Conversation(new(context.SessionId, context.ThreadId, context.AgentId));
             first = conversation.Work.Windows.Count == 0;
-            opening = await AutomaticView.OpenAsync(a11y, pictures ? session.Desktop.Capture : null, conversation, settings.Opening,
+            opening = await AutomaticView.OpenAsync(a11y, pictures ? helper.Capture : null, conversation, settings.Opening,
                 settings.ToObserveOptions(desktops.Offered.Observe), cancellationToken).ConfigureAwait(false);
         }
         catch (Exception e) when (e is not OperationCanceledException) { return; /* the first Act says why */ }

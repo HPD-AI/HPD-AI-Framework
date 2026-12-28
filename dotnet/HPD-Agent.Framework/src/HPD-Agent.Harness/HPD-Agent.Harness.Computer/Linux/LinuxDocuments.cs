@@ -4,17 +4,15 @@ using HPD.Agent.ToolHarness.Computer.Vocabulary;
 
 namespace HPD.Agent.ToolHarness.Computer.Linux;
 
-/// <summary>Where the apps beside this process can save: in a sandbox its writable mounts, else everything but the system's own directories.</summary>
+/// <summary>The files the apps beside this process save: in the desktop's home and folders, where those are writable.</summary>
 internal static class LinuxDocuments
 {
-    private static readonly string[] Kernel = ["/proc", "/sys", "/dev", "/run"];
-    private static readonly string[] System = [.. Kernel, "/usr", "/lib", "/lib32", "/lib64", "/bin", "/sbin", "/boot", "/etc", "/var", "/snap", "/nix"];
     private static readonly string[] NotFiles = ["proc", "sysfs", "devtmpfs", "devpts", "mqueue", "cgroup", "cgroup2", "debugfs", "tracefs", "securityfs", "bpf", "fusectl", "configfs", "autofs", "hugetlbfs", "pstore", "binfmt_misc"];
 
-    public static DocumentFiles Create() => new(() => Roots(Read("/proc/self/mountinfo"), global::System.Environment.GetFolderPath(global::System.Environment.SpecialFolder.UserProfile)), Arguments);
+    public static DocumentFiles Create(DocumentScope scope) => new(scope, () => Roots(Read("/proc/self/mountinfo"), scope.Directories), Arguments);
 
-    /// <summary>The home directory when it is writable, then the other writable mounts, the temporary directory last; not what is mounted read-only below them.</summary>
-    internal static DocumentPlaces Roots(string mountinfo, string home)
+    /// <summary>The directories that are on a writable mount; not what is mounted read-only below them.</summary>
+    internal static DocumentPlaces Roots(string mountinfo, IReadOnlyList<string> directories)
     {
         var mounts = new Dictionary<string, bool>(StringComparer.Ordinal); // a later mount covers an earlier one at the same place
         foreach (var line in mountinfo.Split('\n'))
@@ -24,15 +22,9 @@ internal static class LinuxDocuments
             if (dash < 6 || dash + 1 >= fields.Length) continue;
             mounts[Unescape(fields[4])] = fields[5].Split(',').Contains("rw") && !NotFiles.Contains(fields[dash + 1]);
         }
-        var roots = mounts.Where(m => m.Value && m.Key != "/" && !Kernel.Any(k => Below(m.Key, k))).Select(m => m.Key).ToList();
-        if (mounts.GetValueOrDefault("/"))
-        {
-            try { roots.AddRange(Directory.EnumerateDirectories("/").Where(d => !System.Any(s => Below(d, s)))); }
-            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
-        }
         // The mount a path is on: the longest one it lies below.
-        if (home.Length > 1 && mounts.Where(m => Below(home, m.Key)).OrderByDescending(m => m.Key.Length).Select(m => m.Value).FirstOrDefault()) roots.Add(home);
-        return new([.. roots.Distinct().OrderBy(r => r == home ? 0 : Below(r, "/tmp") ? 2 : 1)], mounts.Where(m => !m.Value).Select(m => m.Key).ToHashSet());
+        bool Writable(string path) => mounts.Where(m => Below(path, m.Key)).OrderByDescending(m => m.Key.Length).Select(m => (bool?)m.Value).FirstOrDefault() ?? true;
+        return new([.. directories.Where(Writable)], mounts.Where(m => !m.Value).Select(m => m.Key).ToHashSet());
     }
 
     /// <summary>The files a process was started with, from its command line.</summary>
