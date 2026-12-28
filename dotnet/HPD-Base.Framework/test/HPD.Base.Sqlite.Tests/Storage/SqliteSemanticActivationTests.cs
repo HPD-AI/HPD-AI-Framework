@@ -1099,7 +1099,8 @@ SELECT definition_id,binding_id,key_digest,3,slot_generation,$authority FROM hpd
                 await using SqliteCommand read = connection.CreateCommand();
                 read.CommandText = "SELECT sql FROM sqlite_master WHERE type='table' AND name=$table;";
                 read.Parameters.AddWithValue("$table", table);
-                string sql = (string)(await read.ExecuteScalarAsync())!;
+                // The statement has the line endings its source file was checked out with.
+                string sql = ((string)(await read.ExecuteScalarAsync())!).ReplaceLineEndings("\n");
                 string replacement = sql.Replace(oldText, newText, StringComparison.OrdinalIgnoreCase);
                 replacement.Should().NotBe(sql);
                 await using SqliteCommand rewrite = connection.CreateCommand();
