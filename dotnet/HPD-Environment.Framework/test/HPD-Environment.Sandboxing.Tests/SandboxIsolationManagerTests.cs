@@ -74,8 +74,7 @@ public sealed class SandboxIsolationManagerTests
         var commands = await Task.WhenAll(Enumerable.Range(0, 8).Select(_ =>
             Task.Run(() => manager.WrapCommandAsync(Curl("http://127.0.0.1/"), Plan("127.0.0.1"), null, time.Token))));
 
-        string proxy = commands.Select(command => command.Environment["HTTP_PROXY"]).Distinct().Should().ContainSingle().Subject;
-        BridgesTo(new Uri(proxy).Port).Should().Be(1);
+        commands.Select(Socket).Distinct().Should().ContainSingle();
     }
 
     [SkippableFact]
@@ -88,7 +87,7 @@ public sealed class SandboxIsolationManagerTests
         var first = await manager.WrapCommandAsync(Curl(origin.Url("fast")), Plan("127.0.0.1"), "first", time.Token);
         var second = await manager.WrapCommandAsync(Curl(origin.Url("fast")), Plan("127.0.0.1"), "second", time.Token);
         await manager.WrapCommandAsync(Curl(origin.Url("fast")), Plan("other.example"), "second", time.Token);
-        int port = new Uri(first.Environment["HTTP_PROXY"]).Port;
+        File.Exists(Socket(first)).Should().BeTrue();
         manager.ActiveCount.Should().Be(2);
 
         await manager.CloseSandboxAsync("first");
@@ -99,24 +98,18 @@ public sealed class SandboxIsolationManagerTests
         await manager.CloseSandboxAsync("second");
 
         manager.ActiveCount.Should().Be(0);
-        BridgesTo(port).Should().Be(0);
+        File.Exists(Socket(first)).Should().BeFalse();
         var again = await manager.WrapCommandAsync(Curl(origin.Url("fast")), Plan("127.0.0.1"), "third", time.Token);
         (await Run(again, time.Token)).Should().Be("fast");
     }
 
-    /// <summary>The running bridge processes that lead to this port.</summary>
-    private static int BridgesTo(int port) => Process.GetProcessesByName("socat").Count(process =>
-    {
-        using (process)
-        {
-            try { return File.ReadAllText($"/proc/{process.Id}/cmdline").Contains($":{port}"); }
-            catch (IOException) { return false; }
-        }
-    });
+    /// <summary>The socket behind which this command's filter listens.</summary>
+    private static string Socket(PreparedSandboxCommand command) =>
+        command.ArgumentList.TakeWhile(argument => argument != "/dev/hpd/http").Last();
 
     private static void RequireLinuxTools() => Skip.IfNot(
-        OperatingSystem.IsLinux() && new[] { "bwrap", "socat", "curl" }.All(tool => File.Exists($"/usr/bin/{tool}")),
-        "Needs bubblewrap, socat and curl.");
+        OperatingSystem.IsLinux() && new[] { "bwrap", "curl" }.All(tool => File.Exists($"/usr/bin/{tool}")),
+        "Needs bubblewrap and curl.");
 
     // curl does not use a proxy for a local address unless it is told to.
     private static CommandInvocation Curl(string url) => CommandInvocation.From("curl", ["-sS", "-N", "--noproxy", "", url], "/");

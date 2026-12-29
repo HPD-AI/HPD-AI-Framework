@@ -13,8 +13,8 @@
     <PackageId>HPD-Environment.Sandboxing</PackageId>
     <Description>The operating system's sandbox around one command: bubblewrap and seccomp on Linux, Seatbelt on macOS, AppContainer on Windows, with a filter for internet access by name.</Description>
     <PackageTags>environment;sandbox;seatbelt;bubblewrap;seccomp;appcontainer;network</PackageTags>
-    <BuildSeccompHelpers Condition="'$(BuildSeccompHelpers)' == ''">true</BuildSeccompHelpers>
-    <TargetsForTfmSpecificContentInPackage>$(TargetsForTfmSpecificContentInPackage);AddSeccompHelpersToPackage</TargetsForTfmSpecificContentInPackage>
+    <SandboxInitDirectory>$(MSBuildProjectDirectory)/obj/native</SandboxInitDirectory>
+    <TargetsForTfmSpecificContentInPackage>$(TargetsForTfmSpecificContentInPackage);AddSandboxInitToPackage</TargetsForTfmSpecificContentInPackage>
   </PropertyGroup>
 
   <ItemGroup>
@@ -28,36 +28,27 @@
     <InternalsVisibleTo Include="HPD-Environment.Sandboxing.Tests" />
   </ItemGroup>
 
-  <Target Name="BuildSeccompHelpersForLinux"
-          Condition="$([MSBuild]::IsOSPlatform('Linux')) and '$(BuildSeccompHelpers)' == 'true'">
-    <Exec Command="bash &quot;$(MSBuildProjectDirectory)/Platforms/Linux/Seccomp/native/build.sh&quot;" />
+  <!-- The first process in a Linux sandbox. It goes where a package puts it, so that LinuxSandboxInit finds both in the same place. -->
+  <Target Name="BuildSandboxInit" Condition="$([MSBuild]::IsOSPlatform('Linux'))"
+          Inputs="Platforms/Linux/Native/hpd-sandbox-init.c;Platforms/Linux/Native/build.sh" Outputs="$(SandboxInitDirectory)/built">
+    <Exec Command="sh &quot;$(MSBuildProjectDirectory)/Platforms/Linux/Native/build.sh&quot; &quot;$(SandboxInitDirectory)&quot;" />
+    <Touch Files="$(SandboxInitDirectory)/built" AlwaysCreate="true" />
   </Target>
 
-  <Target Name="AddSeccompHelpersToPackage"
-          DependsOnTargets="BuildSeccompHelpersForLinux"
-          Condition="$([MSBuild]::IsOSPlatform('Linux')) and '$(BuildSeccompHelpers)' == 'true' and '$(TargetFramework)' == 'net10.0'">
+  <Target Name="AddSandboxInit" DependsOnTargets="BuildSandboxInit" Condition="'$(TargetFramework)' != ''"
+          BeforeTargets="AssignTargetPaths;GetCopyToOutputDirectoryItems;GetCopyToPublishDirectoryItems">
     <ItemGroup>
-      <TfmSpecificPackageFile Include="$(MSBuildProjectDirectory)/Platforms/Linux/Seccomp/native/bin/apply-seccomp-x64"
-                              Condition="Exists('$(MSBuildProjectDirectory)/Platforms/Linux/Seccomp/native/bin/apply-seccomp-x64')">
-        <PackagePath>runtimes/linux-x64/native/</PackagePath>
-      </TfmSpecificPackageFile>
-      <TfmSpecificPackageFile Include="$(MSBuildProjectDirectory)/Platforms/Linux/Seccomp/native/bin/apply-seccomp-arm64"
-                              Condition="Exists('$(MSBuildProjectDirectory)/Platforms/Linux/Seccomp/native/bin/apply-seccomp-arm64')">
-        <PackagePath>runtimes/linux-arm64/native/</PackagePath>
-      </TfmSpecificPackageFile>
+      <SandboxInit Include="$(SandboxInitDirectory)/**/hpd-sandbox-init" />
+      <None Include="@(SandboxInit)" Link="%(RecursiveDir)%(Filename)" Pack="false"
+            CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     </ItemGroup>
   </Target>
 
-  <ItemGroup>
-    <Content Include="Platforms/Linux/Seccomp/native/*.c">
-      <CopyToOutputDirectory>Never</CopyToOutputDirectory>
-      <Pack>true</Pack>
-      <PackagePath>contentFiles/any/any/native-src</PackagePath>
-    </Content>
-    <Content Include="Platforms/Linux/Seccomp/native/build.sh">
-      <CopyToOutputDirectory>Never</CopyToOutputDirectory>
-      <Pack>true</Pack>
-      <PackagePath>contentFiles/any/any/native-src</PackagePath>
-    </Content>
-  </ItemGroup>
+  <Target Name="AddSandboxInitToPackage" DependsOnTargets="BuildSandboxInit" Condition="'$(TargetFramework)' == 'net10.0'">
+    <ItemGroup>
+      <SandboxInitToPack Include="$(SandboxInitDirectory)/**/hpd-sandbox-init" />
+      <!-- NuGet adds the folders that the pattern above matched. -->
+      <TfmSpecificPackageFile Include="@(SandboxInitToPack)" PackagePath="/" />
+    </ItemGroup>
+  </Target>
 </Project>

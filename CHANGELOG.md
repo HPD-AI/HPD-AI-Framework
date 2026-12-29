@@ -26,6 +26,7 @@ All notable changes to the HPD AI Framework are documented in this file.
 - **A Docker sandbox refuses a process that asks for limits of its own**: another network mode, filesystem rules or host sockets. It ignored them.
 - **The operating system's sandbox has its own package, `HPD-Environment.Sandboxing`**, which `HPD-Environment.HostProcess` depends on. Its public types, such as `SandboxDefaults`, `PathNormalizer` and `SandboxIsolationManager`, moved from `HPD.Environment.HostProcess` to `HPD.Environment.Sandboxing`.
 - **`HostProcessProviderModule.BindWindowsWorkspaces` is gone.** `PrepareSandbox` no longer changes anything: on Windows each execution unit is let into its own folders, under an account of its own, until it is deleted.
+- **The Linux sandbox no longer needs `socat`, nor a C compiler.** `HPD-Environment.Sandboxing` brings a small program, `hpd-sandbox-init`, which is the first process in every sandbox. `bwrap` is all that has to be installed. `BubblewrapBuilder` is internal.
 - **`IRtpSenderClock.TryGetRtpTimestamp` takes a `TimeProvider` timestamp**, not a `DateTimeOffset`; only the RTCP scheduler turns it into NTP time, from one anchor. Sender clocks read `RtpSender.TimeProvider`.
 - **A received video frame's `CaptureTime`** is no longer time since the stream started: it is time since the call connected, by the sender's clock, with `VideoPipelineOptions.CaptureTimeline`, and null without it. Audio frames have it with `AudioPipelineOptions.CaptureTimeline`.
 - **Sent video timestamps** keep the spacing of the source's `CaptureTime` near the sender report line; a capture time that does not rise no longer drops the frame, and `VideoSendStatistics.FramesSkippedTimestamp` is gone.
@@ -53,6 +54,9 @@ All notable changes to the HPD AI Framework are documented in this file.
 
 ### Fixes
 
+- **32-bit programs in a Linux sandbox could open Unix sockets**, and through one reach a program outside, such as a container engine. The rule covered only 64-bit programs. Programs that use `io_uring`, or 32-bit pointers on x64, are covered too.
+- **A command that root ran in a Linux sandbox kept root's powers**, and could unmount what hid a folder from it. It keeps only the ones over files.
+- **Programs that start their children through a socket pair**, such as Node, work in a Linux sandbox. Only a pair that can send to any path is refused.
 - **Internet access by name on Linux** (`SandboxInternet.Only`) works on machines and in containers without IPv6, where every request failed. The first command that used it no longer takes it away from the others when it is cancelled, and a command no longer starts before its proxy answers. A proxy ends with the last sandbox that used it.
 - **Keys in `appsettings.json` went missing in an application with many open agent runtimes**, on .NET 10 on Linux, and nothing was logged. Each runtime watched the files itself and used up the user's 128 inotify instances. Runtimes that are open together now share one configuration. A file that cannot be watched is read once, with a warning, and one that cannot be read is logged as an error by name, without its text; an unreadable file no longer hides the others.
 - **An agent runtime asks the application's own `IConfiguration` for secrets**, when its services have one, before `appsettings.json` and the user secrets it loads itself. Hosted runtimes therefore see sources such as `appsettings.Development.json`.

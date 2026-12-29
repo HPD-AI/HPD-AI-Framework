@@ -18,12 +18,12 @@ public sealed class SandboxIsolationPlatformProjectionTests
 
         builder.WithFilesystemPlan(filesystem, mandatoryDenyWritePaths: [temp.EnvFile]);
 
-        string rendered = builder.Build("/bin/true");
+        string rendered = string.Join(' ', builder.GetArguments());
 
-        rendered.Should().Contain($"'--bind' '{temp.Workspace}' '{temp.Workspace}'");
-        rendered.Should().Contain($"'--tmpfs' '{temp.SshDirectory}'");
-        rendered.Should().Contain($"'--ro-bind' '{temp.GitHooksDirectory}' '{temp.GitHooksDirectory}'");
-        rendered.Should().Contain($"'--ro-bind' '{temp.EnvFile}' '{temp.EnvFile}'");
+        rendered.Should().Contain($"--bind {temp.Workspace} {temp.Workspace}");
+        rendered.Should().Contain($"--tmpfs {temp.SshDirectory}");
+        rendered.Should().Contain($"--ro-bind {temp.GitHooksDirectory} {temp.GitHooksDirectory}");
+        rendered.Should().Contain($"--ro-bind {temp.EnvFile} {temp.EnvFile}");
     }
 
     [Fact]

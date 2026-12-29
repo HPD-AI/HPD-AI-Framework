@@ -10,7 +10,7 @@ public class BubblewrapBuilderTests
     public void Build_IncludesNewSession()
     {
         var builder = new BubblewrapBuilder();
-        var cmd = builder.Build("echo test");
+        var cmd = builder.GetArguments();
 
         Assert.Contains("--new-session", cmd);
     }
@@ -19,33 +19,30 @@ public class BubblewrapBuilderTests
     public void Build_IncludesDieWithParent()
     {
         var builder = new BubblewrapBuilder();
-        var cmd = builder.Build("echo test");
+        var cmd = builder.GetArguments();
 
         Assert.Contains("--die-with-parent", cmd);
     }
 
     [Fact]
-    public void BuildCommand_PreservesSandboxExecutableAndArgumentList()
+    public void BuildCommand_KeepsEveryArgumentAsItIs()
     {
-        var builder = new BubblewrapBuilder();
-        var command = builder.BuildCommand("'node' 'script.js' 'safe; touch /tmp/pwned'");
+        var command = new BubblewrapBuilder("/opt/bwrap").BuildCommand(["node", "script.js", "safe; touch /tmp/pwned"]);
 
-        Assert.Equal("bwrap", command.FileName);
-        Assert.Contains("--", command.ArgumentList);
-        Assert.Contains("/bin/sh", command.ArgumentList);
-        Assert.Contains("-c", command.ArgumentList);
-        Assert.Equal("'node' 'script.js' 'safe; touch /tmp/pwned'", command.ArgumentList[^1]);
+        Assert.Equal("/opt/bwrap", command.FileName);
+        Assert.Equal(["--", "node", "script.js", "safe; touch /tmp/pwned"], command.ArgumentList.TakeLast(4));
     }
+
 
     [Fact]
     public void WithReadOnlyRoot_AddsRoBind()
     {
         var builder = new BubblewrapBuilder();
         builder.WithReadOnlyRoot();
-        var cmd = builder.Build("echo test");
+        var cmd = builder.GetArguments();
 
         Assert.Contains("--ro-bind", cmd);
-        Assert.Contains("'/'", cmd);
+        Assert.Contains("/", cmd);
     }
 
     [Fact]
@@ -55,11 +52,11 @@ public class BubblewrapBuilderTests
         var existingPath = Path.GetTempPath().TrimEnd(Path.DirectorySeparatorChar);
         var builder = new BubblewrapBuilder();
         builder.WithWritablePath(existingPath);
-        var cmd = builder.Build("echo test");
+        var cmd = builder.GetArguments();
 
         Assert.Contains("--bind", cmd);
         // The path gets normalized and quoted
-        Assert.Contains(existingPath, cmd);
+        Assert.Contains(PathNormalizer.Normalize(existingPath), cmd);
     }
 
     [Fact]
@@ -67,10 +64,10 @@ public class BubblewrapBuilderTests
     {
         var builder = new BubblewrapBuilder();
         builder.WithTmpfs("/tmp");
-        var cmd = builder.Build("echo test");
+        var cmd = builder.GetArguments();
 
         Assert.Contains("--tmpfs", cmd);
-        Assert.Contains("'/tmp'", cmd);
+        Assert.Contains("/tmp", cmd);
     }
 
     [Fact]
@@ -79,10 +76,10 @@ public class BubblewrapBuilderTests
         var existingPath = Path.GetTempPath().TrimEnd(Path.DirectorySeparatorChar);
         var builder = new BubblewrapBuilder();
         builder.WithAllowedReadPath(existingPath);
-        var cmd = builder.Build("echo test");
+        var cmd = builder.GetArguments();
 
         Assert.Contains("--ro-bind", cmd);
-        Assert.Contains(existingPath, cmd);
+        Assert.Contains(PathNormalizer.Normalize(existingPath), cmd);
     }
 
     [Fact]
@@ -166,7 +163,7 @@ public class BubblewrapBuilderTests
     {
         var builder = new BubblewrapBuilder();
         builder.WithNetworkIsolation();
-        var cmd = builder.Build("echo test");
+        var cmd = builder.GetArguments();
 
         Assert.Contains("--unshare-net", cmd);
     }
@@ -176,7 +173,7 @@ public class BubblewrapBuilderTests
     {
         var builder = new BubblewrapBuilder();
         builder.WithPidIsolation();
-        var cmd = builder.Build("echo test");
+        var cmd = builder.GetArguments();
 
         Assert.Contains("--unshare-pid", cmd);
         Assert.Contains("--unshare-uts", cmd);
@@ -184,30 +181,25 @@ public class BubblewrapBuilderTests
     }
 
     [Fact]
-    public void WithWeakerNestedSandbox_AddsUserNamespaceAndProcBind()
+    public void WithPidIsolation_InAContainer_ShowsItsProcReadOnly()
     {
-        var builder = new BubblewrapBuilder();
-        builder.WithWeakerNestedSandbox();
-        var args = builder.GetArguments();
+        var args = new BubblewrapBuilder().WithPidIsolation(freshProc: false).GetArguments();
 
-        Assert.Contains("--unshare-user", args);
-        Assert.DoesNotContain("--unshare-pid", args);
-        Assert.Contains(args.Select((arg, index) => (arg, index)), item =>
-            item.arg == "--bind" &&
-            item.index + 2 < args.Count &&
-            args[item.index + 1] == "/proc" &&
-            args[item.index + 2] == "/proc");
+        Assert.Contains("--unshare-pid", args);
+        Assert.DoesNotContain("--proc", args);
+        Assert.Contains("--ro-bind /proc /proc", string.Join(' ', args));
     }
+
 
     [Fact]
     public void WithDevices_AddsDevMount()
     {
         var builder = new BubblewrapBuilder();
         builder.WithDevices();
-        var cmd = builder.Build("echo test");
+        var cmd = builder.GetArguments();
 
         Assert.Contains("--dev", cmd);
-        Assert.Contains("'/dev'", cmd);
+        Assert.Contains("/dev", cmd);
     }
 
     [Fact]
@@ -215,43 +207,15 @@ public class BubblewrapBuilderTests
     {
         var builder = new BubblewrapBuilder();
         builder.WithEnvironmentVariable("TEST_VAR", "test_value");
-        var cmd = builder.Build("echo test");
+        var cmd = builder.GetArguments();
 
         Assert.Contains("--setenv", cmd);
-        Assert.Contains("'TEST_VAR'", cmd);
-        Assert.Contains("'test_value'", cmd);
+        Assert.Contains("TEST_VAR", cmd);
+        Assert.Contains("test_value", cmd);
     }
 
-    [Fact]
-    public void Build_IncludesShellAndCommand()
-    {
-        var builder = new BubblewrapBuilder();
-        var cmd = builder.Build("echo hello", "/bin/bash");
 
-        Assert.Contains("'/bin/bash'", cmd);
-        Assert.Contains("-c", cmd);
-        Assert.Contains("'echo hello'", cmd);
-    }
 
-    [Fact]
-    public void BuildWithSetup_IncludesSetupScript()
-    {
-        var builder = new BubblewrapBuilder();
-        var cmd = builder.BuildWithSetup("export FOO=bar", "echo $FOO");
-
-        Assert.Contains("export FOO=bar", cmd);
-        Assert.Contains("echo $FOO", cmd);
-    }
-
-    [Fact]
-    public void BuildWithSeccomp_IncludesSeccompHelper()
-    {
-        var builder = new BubblewrapBuilder();
-        var cmd = builder.BuildWithSeccomp("# setup", "echo test", "/path/to/apply-seccomp");
-
-        Assert.Contains("/path/to/apply-seccomp", cmd);
-        Assert.Contains("exec", cmd);
-    }
 
     [Fact]
     public void FluentInterface_AllowsChaining()
@@ -262,7 +226,7 @@ public class BubblewrapBuilderTests
             .WithWritablePath(existingPath)
             .WithNetworkIsolation()
             .WithDevices()
-            .Build("echo test");
+            .GetArguments();
 
         Assert.Contains("--ro-bind", cmd);
         Assert.Contains("--bind", cmd);

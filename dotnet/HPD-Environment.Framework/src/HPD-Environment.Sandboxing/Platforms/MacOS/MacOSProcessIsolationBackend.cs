@@ -76,73 +76,31 @@ internal sealed class MacOSProcessIsolationBackend : ISandboxBackend
         });
     }
 
-    public async Task<bool> CheckDependenciesAsync(CancellationToken cancellationToken) =>
-        (await GetDependencyCheckAsync(cancellationToken)).IsAvailable;
-
-    public Task<PreparedSandboxCommand> WrapCommandAsync(CommandInvocation command, CancellationToken cancellationToken)
-    {
-        return WrapShellCommandAsync(
-            PosixShellQuoter.RenderCommand(command),
-            plan: null,
-            command.WorkingDirectory,
-            cancellationToken);
-    }
-
     public Task<PreparedSandboxCommand> WrapCommandAsync(
         CommandInvocation command,
         SandboxIsolationPlan plan,
         CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(plan);
-        return WrapShellCommandAsync(
-            PosixShellQuoter.RenderCommand(command),
-            plan,
-            command.WorkingDirectory,
-            cancellationToken);
-    }
-
-    public async Task<string> WrapCommandAsync(string command, CancellationToken cancellationToken)
-    {
-        var wrapped = await WrapShellCommandAsync(command, cancellationToken);
-        var envPrefix = BuildEnvironmentPrefix(wrapped.Environment);
-        return $"{wrapped.FileName} {string.Join(" ", wrapped.ArgumentList.Take(2).Select(QuoteArg))} " +
-            $"{QuoteArg(wrapped.ArgumentList[2])} {QuoteArg(wrapped.ArgumentList[3])} " +
-            $"{QuoteArg(envPrefix + command)}";
-    }
-
-    private Task<PreparedSandboxCommand> WrapShellCommandAsync(string command, CancellationToken cancellationToken)
-        => WrapShellCommandAsync(
-            command,
-            plan: null,
-            workingDirectory: null,
-            cancellationToken);
-
-    private Task<PreparedSandboxCommand> WrapShellCommandAsync(
-        string command,
-        SandboxIsolationPlan? plan,
-        string? workingDirectory,
-        CancellationToken cancellationToken)
-    {
         cancellationToken.ThrowIfCancellationRequested();
 
-        var logTag = GenerateLogTag(command);
+        var shellCommand = PosixShellQuoter.RenderCommand(command);
+        var logTag = GenerateLogTag(shellCommand);
 
         // Build the profile
         var builder = new SeatbeltProfileBuilder(logTag);
 
-        var dangerousPaths = plan?.Filesystem.DangerousPaths.ProtectSensitiveDefaults is false
+        var dangerousPaths = plan.Filesystem.DangerousPaths.ProtectSensitiveDefaults is false
             ? []
-            : GetMandatoryDenyPatterns(workingDirectory).ToList();
-
-        var effectivePlan = plan ?? _plan;
+            : GetMandatoryDenyPatterns(command.WorkingDirectory).ToList();
 
         // The execution unit's temp directory, which TMPDIR points at. Seatbelt cannot put it at /tmp as the Linux
         // sandbox does, and many programs name /tmp themselves, so the shared temp areas stay open beside it.
-        var privateTemp = SandboxPrivateTemp.Read(effectivePlan);
+        var privateTemp = SandboxPrivateTemp.Read(plan);
         // In another account's GUI session (ProcessInteractivePolicy.SessionAccount) the process is an AppKit app or
         // its helper: it needs the window server and the services AppKit looks up, and it writes its own account's
         // per-user temp and cache directories (under /private/var/folders, each its owner's alone).
-        if (effectivePlan.Interactive.SessionAccount is not null)
+        if (plan.Interactive.SessionAccount is not null)
         {
             builder.AllowGuiSession();
             builder.AllowWrite("/private/var/folders");
@@ -151,16 +109,16 @@ internal sealed class MacOSProcessIsolationBackend : ISandboxBackend
         if (privateTemp is not null)
             builder.AllowWrite(privateTemp);
         builder.WithFilesystemPlan(
-            effectivePlan.Filesystem,
-            dangerousPaths.Concat(effectivePlan.Filesystem.DangerousPaths.AdditionalDeniedWrites.Select(path => path.Value)));
+            plan.Filesystem,
+            dangerousPaths.Concat(plan.Filesystem.DangerousPaths.AdditionalDeniedWrites.Select(path => path.Value)));
 
-        if (effectivePlan.Filesystem.DangerousPaths.ProtectSensitiveDefaults)
+        if (plan.Filesystem.DangerousPaths.ProtectSensitiveDefaults)
             builder.DenyRead(SandboxDefaults.SensitiveDirectories);
 
-        builder.DenyRead(effectivePlan.Filesystem.DangerousPaths.AdditionalDeniedReads.Select(path => path.Value));
+        builder.DenyRead(plan.Filesystem.DangerousPaths.AdditionalDeniedReads.Select(path => path.Value));
 
         // 4. Configure network
-        var hasNetwork = effectivePlan.Network.Mode == NetworkEgressMode.Filtered;
+        var hasNetwork = plan.Network.Mode == NetworkEgressMode.Filtered;
 
         // Use external proxy ports if configured, otherwise use internal
         var httpProxyPort = _httpProxy?.Port;
@@ -168,26 +126,26 @@ internal sealed class MacOSProcessIsolationBackend : ISandboxBackend
 
         builder.WithNetwork(
             allowed: hasNetwork ||
-                effectivePlan.Network.Mode == NetworkEgressMode.Unrestricted,
+                plan.Network.Mode == NetworkEgressMode.Unrestricted,
             httpProxyPort: httpProxyPort,
             socksProxyPort: socksProxyPort);
 
-        if (effectivePlan.Interactive.AllowLocalBinding)
+        if (plan.Interactive.AllowLocalBinding)
             builder.AllowLocalBinding();
 
-        if (effectivePlan.Interactive.AllowPty)
+        if (plan.Interactive.AllowPty)
             builder.AllowPty();
 
-        builder.AllowMachLookup(effectivePlan.Interactive.AllowedMachLookups);
+        builder.AllowMachLookup(plan.Interactive.AllowedMachLookups);
 
         // 4b. Configure Unix socket access
-        if (effectivePlan.UnixSockets.AllowAll)
+        if (plan.UnixSockets.AllowAll)
         {
             builder.AllowAllUnixSockets();
         }
-        else if (effectivePlan.UnixSockets.AllowedSockets.Count > 0)
+        else if (plan.UnixSockets.AllowedSockets.Count > 0)
         {
-            builder.AllowUnixSockets(effectivePlan.UnixSockets.AllowedUnixSocketPaths());
+            builder.AllowUnixSockets(plan.UnixSockets.AllowedUnixSocketPaths());
         }
 
         // 5. Build profile
@@ -204,24 +162,24 @@ internal sealed class MacOSProcessIsolationBackend : ISandboxBackend
         // 8. Build final command. Inline -p avoids temp profile lifecycle leaks.
         var wrappedCommand = new PreparedSandboxCommand(
             "sandbox-exec",
-            ["-p", profile, shell, "-c", command],
+            ["-p", profile, shell, "-c", shellCommand],
             environment);
 
         // 9. Start violation monitoring if enabled
-        if (effectivePlan.Violations.Action is not ProcessViolationAction.ProviderDefault && _logStreamProcess == null)
+        if (plan.Violations.Action is not ProcessViolationAction.ProviderDefault && _logStreamProcess == null)
         {
             StartViolationMonitoring();
         }
 
         _logger?.LogDebug(
             "Created macOS sandbox profile with {WriteCount} write paths, {DenyCount} deny paths",
-            effectivePlan.Filesystem.AllowWritePaths().Count + SandboxDefaults.DefaultWritePaths.Count,
+            plan.Filesystem.AllowWritePaths().Count + SandboxDefaults.DefaultWritePaths.Count,
             dangerousPaths.Count);
 
         return Task.FromResult(wrappedCommand);
     }
 
-    private IReadOnlyDictionary<string, string> BuildEnvironment(SandboxIsolationPlan? plan = null)
+    private IReadOnlyDictionary<string, string> BuildEnvironment(SandboxIsolationPlan plan)
     {
         var environment = new Dictionary<string, string>
         {
@@ -254,30 +212,10 @@ internal sealed class MacOSProcessIsolationBackend : ISandboxBackend
         environment["NO_PROXY"] = noProxy;
         environment["no_proxy"] = noProxy;
 
-        if (plan is not null)
-        {
-            foreach (var (key, value) in plan.Environment.InjectedVariables)
-                environment[key] = value;
-        }
+        foreach (var (key, value) in plan.Environment.InjectedVariables)
+            environment[key] = value;
 
         return environment;
-    }
-
-    private static string BuildEnvironmentPrefix(IReadOnlyDictionary<string, string>? environment)
-    {
-        if (environment is null || environment.Count == 0)
-            return string.Empty;
-
-        var sb = new StringBuilder();
-        foreach (var (key, value) in environment)
-        {
-            sb.Append(key);
-            sb.Append('=');
-            sb.Append(value);
-            sb.Append(' ');
-        }
-
-        return sb.ToString();
     }
 
     /// <summary>
@@ -427,11 +365,6 @@ internal sealed class MacOSProcessIsolationBackend : ISandboxBackend
             return shell;
 
         return "/bin/zsh"; // macOS default
-    }
-
-    private static string QuoteArg(string arg)
-    {
-        return $"'{arg.Replace("'", "'\\''")}'";
     }
 
     public async ValueTask DisposeAsync()

@@ -48,13 +48,6 @@ public sealed class SandboxIsolationManager(ILogger? logger = null) : IAsyncDisp
         var environment = new Dictionary<string, string>(wrapped.Environment, StringComparer.Ordinal);
         foreach (var (key, value) in plan.Environment.InjectedVariables)
             environment[key] = value;
-        if (activation.HttpProxy is { } proxy)
-        {
-            string url = $"http://127.0.0.1:{proxy.Port}";
-            foreach (string name in new[] { "HTTP_PROXY", "HTTPS_PROXY", "http_proxy", "https_proxy" })
-                environment[name] = url;
-        }
-
         return wrapped with { Environment = environment };
     }
 
@@ -149,7 +142,7 @@ public sealed class SandboxIsolationManager(ILogger? logger = null) : IAsyncDisp
         private async Task StartCoreAsync(
             SandboxIsolationPlan plan, ProcessIsolationViolationStore violations, CancellationToken cancellationToken)
         {
-            // The proxies start before the backend, so that the Linux bridges and the macOS profile see the ports they got.
+            // The proxies start before the backend, so that the Linux sockets and the macOS profile see the ports they got.
             if (plan.Network.Mode == NetworkEgressMode.Filtered)
             {
                 string[] allowed = [.. plan.Network.AllowedDomainPatterns()];

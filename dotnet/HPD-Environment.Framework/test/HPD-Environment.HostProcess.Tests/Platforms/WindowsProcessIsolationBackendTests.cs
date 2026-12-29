@@ -448,6 +448,7 @@ public sealed class WindowsProcessIsolationBackendTests
                 new CommandInvocation(
                     "cmd.exe",
                     ["/c", "echo test"]),
+                plan,
                 default);
         await wrap.Should()
             .ThrowAsync<PlatformNotSupportedException>();
@@ -484,6 +485,7 @@ public sealed class WindowsProcessIsolationBackendTests
                 new CommandInvocation(
                     "cmd.exe",
                     ["/c", "echo test"]),
+                plan,
                 default);
         prepared.FileName.Should().Be("cmd.exe");
         prepared.ArgumentList.Should().Equal("/c", "echo test");
@@ -507,7 +509,7 @@ public sealed class WindowsProcessIsolationBackendTests
         dependencies.IsAvailable.Should().BeFalse();
         dependencies.Errors.Should().Contain(message => message.Contains("cannot enforce blocked or filtered network egress"));
 
-        Func<Task> wrap = () => backend.WrapCommandAsync(new CommandInvocation("cmd.exe", []), default);
+        Func<Task> wrap = () => backend.WrapCommandAsync(new CommandInvocation("cmd.exe", []), plan, default);
         await wrap.Should().ThrowAsync<PlatformNotSupportedException>();
     }
 
@@ -520,7 +522,7 @@ public sealed class WindowsProcessIsolationBackendTests
         var plan = SandboxIsolationCompiler.Compile(ProcessIsolationPolicy.Default);
         await using var backend = new WindowsProcessIsolationBackend(plan);
         var prepared = await backend.WrapCommandAsync(
-            new CommandInvocation("cmd", ["/d", "/c", "echo HPD_OK"]), default);
+            new CommandInvocation("cmd", ["/d", "/c", "echo HPD_OK"]), plan, default);
         prepared.UseWindowsAppContainer.Should().BeTrue();
         await using var invocation = new HostProcessInvocationHandle(new ProcessInvocationSpec
         {

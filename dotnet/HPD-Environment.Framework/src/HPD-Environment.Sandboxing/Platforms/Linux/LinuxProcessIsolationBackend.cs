@@ -1,217 +1,77 @@
 using System.Threading.Channels;
-using HPD.Environment.Sandboxing.Network;
-using HPD.Environment.Sandboxing.Platforms.Linux.Seccomp;
-using HPD.Environment.Sandboxing.Security;
 using HPD.Environment.Contracts;
+using HPD.Environment.Sandboxing.Network;
+using HPD.Environment.Sandboxing.Security;
 using Microsoft.Extensions.Logging;
 
 namespace HPD.Environment.Sandboxing.Platforms.Linux;
 
+/// <summary>What the machine a Linux sandbox starts on offers; the default is an ordinary host.</summary>
+internal sealed record LinuxSandboxHost
+{
+    public string Bubblewrap { get; init; } = "bwrap";
+
+    /// <summary>The path of <see cref="LinuxSandboxInit"/>; null looks for it next to the application.</summary>
+    public string? Init { get; init; }
+
+    /// <summary>
+    /// Inside a container, which may not mount a fresh <c>/proc</c>: a sandbox sees the container's, read-only, and with it the names of other
+    /// processes, but nothing else of them.
+    /// </summary>
+    public bool InContainer { get; init; }
+}
+
 /// <summary>
-/// Linux sandbox using bubblewrap (bwrap) with network isolation via Unix socket bridges
-/// and seccomp filtering to block Unix socket creation.
+/// The sandbox on Linux. bubblewrap gives a command its own view of the files, processes and network, without the powers root has.
+/// <c>hpd-sandbox-init</c> then keeps it from Unix sockets, which no other wall covers, such as that of a container engine.
 /// </summary>
 /// <remarks>
-/// <para><b>Architecture:</b></para>
-/// <code>
-/// ┌─────────────────────────────────────────────────────────────────┐
-/// │ HOST                                                            │
-/// │  ┌─────────────────┐    ┌──────────────────┐                   │
-/// │  │ HTTP Proxy      │    │ SOCKS5 Proxy     │                   │
-/// │  │ localhost:random│    │ localhost:random │                   │
-/// │  └────────┬────────┘    └────────┬─────────┘                   │
-/// │           │                      │                              │
-/// │  ┌────────▼────────┐    ┌────────▼─────────┐                   │
-/// │  │ socat bridge    │    │ socat bridge     │                   │
-/// │  │ → Unix socket   │    │ → Unix socket    │                   │
-/// │  └────────┬────────┘    └────────┬─────────┘                   │
-/// └───────────┼──────────────────────┼──────────────────────────────┘
-///             │ bind mount           │ bind mount
-/// ┌───────────▼──────────────────────▼──────────────────────────────┐
-/// │ SANDBOX (bwrap --unshare-net)                                   │
-/// │                                                                  │
-/// │  STAGE 1: Setup (no seccomp - can use Unix sockets)            │
-/// │  ┌────────────────┐    ┌─────────────────┐                      │
-/// │  │ socat listener │    │ socat listener  │                      │
-/// │  │ TCP:3128       │    │ TCP:1080        │                      │
-/// │  │ → Unix socket  │    │ → Unix socket   │                      │
-/// │  └────────────────┘    └─────────────────┘                      │
-/// │                                                                  │
-/// │  STAGE 2: apply-seccomp (blocks socket(AF_UNIX, ...))          │
-/// │  ┌─────────────────────────────────────────┐                    │
-/// │  │ USER COMMAND                            │                    │
-/// │  │ (isolated network namespace,            │                    │
-/// │  │  read-only filesystem,                  │                    │
-/// │  │  dangerous paths protected,             │                    │
-/// │  │  Unix socket creation BLOCKED)          │                    │
-/// │  └─────────────────────────────────────────┘                    │
-/// └──────────────────────────────────────────────────────────────────┘
-/// </code>
-///
-/// <para><b>Security Layers:</b></para>
-/// <list type="bullet">
-/// <item>Network namespace isolation (--unshare-net)</item>
-/// <item>PID namespace isolation (--unshare-pid)</item>
-/// <item>Read-only root filesystem</item>
-/// <item>Dangerous file write protection</item>
-/// <item>Seccomp filter blocking Unix socket creation</item>
-/// </list>
+/// A sandbox that may reach some internet names still has no network: the only way out is <see cref="FilterSockets"/>.
 /// </remarks>
-internal sealed class LinuxProcessIsolationBackend : ISandboxBackend
+internal sealed class LinuxProcessIsolationBackend(
+    SandboxIsolationPlan plan,
+    IHttpProxyServer? httpProxy,
+    ISocks5ProxyServer? socksProxy,
+    ILogger? logger = null,
+    LinuxSandboxHost? host = null) : ISandboxBackend
 {
-    private readonly SandboxIsolationPlan _plan;
-    private readonly IHttpProxyServer? _httpProxy;
-    private readonly ISocks5ProxyServer? _socksProxy;
-    private readonly ILogger? _logger;
-    private readonly DangerousPathScanner _pathScanner;
-    private readonly SeccompChildProcess _seccompHelper;
-    private UnixSocketBridge? _socketBridge;
-    private readonly SemaphoreSlim _initializing = new(1, 1);
-    private volatile bool _initialized;
-    private string? _seccompHelperPath;
-    private readonly BwrapMountPointCleaner _mountPointCleaner = new();
+    // Where a sandbox finds its own parts: /dev is new in each one, so nothing has to exist there before, and no path of the host shows.
+    private const string Init = "/dev/hpd/init";
+    private const string HttpSocket = "/dev/hpd/http";
+    private const string SocksSocket = "/dev/hpd/socks";
 
-    public LinuxProcessIsolationBackend(
-        SandboxIsolationPlan plan,
-        IHttpProxyServer? httpProxy,
-        ISocks5ProxyServer? socksProxy,
-        ILogger? logger = null)
-    {
-        _plan = plan;
-        _httpProxy = httpProxy;
-        _socksProxy = socksProxy;
-        _logger = logger;
-        _pathScanner = new DangerousPathScanner();
-        _seccompHelper = new SeccompChildProcess(logger, explicitHelperPath: null, allowRuntimeCompilation: true);
-    }
+    private readonly LinuxSandboxHost _host = host ?? new();
+    private readonly DangerousPathScanner _pathScanner = new();
+    private readonly BwrapMountPointCleaner _mountPointCleaner = new();
+    private readonly string? _init = host?.Init ?? LinuxSandboxInit.Find();
+    private readonly FilterSockets? _filter = plan.Network.Mode == NetworkEgressMode.Filtered && httpProxy is not null
+        ? new FilterSockets(httpProxy.Port, socksProxy?.Port ?? httpProxy.Port, logger)
+        : null;
 
     public ChannelReader<ProcessIsolationViolation>? Violations => null; // Not supported on Linux
 
-    public Task<PreparedSandboxCommand> WrapCommandAsync(CommandInvocation command, CancellationToken cancellationToken)
-    {
-        return WrapShellCommandAsync(
-            PosixShellQuoter.RenderCommand(command),
-            plan: null,
-            command.WorkingDirectory,
-            cancellationToken);
-    }
-
-    public Task<PreparedSandboxCommand> WrapCommandAsync(
-        CommandInvocation command,
-        SandboxIsolationPlan plan,
-        CancellationToken cancellationToken)
-    {
-        ArgumentNullException.ThrowIfNull(plan);
-        return WrapShellCommandAsync(
-            PosixShellQuoter.RenderCommand(command),
-            plan,
-            command.WorkingDirectory,
-            cancellationToken);
-    }
-
-    public async Task<string> WrapCommandAsync(string command, CancellationToken cancellationToken)
-    {
-        var wrapped = await WrapShellCommandAsync(command, cancellationToken);
-        return RenderCommand(wrapped);
-    }
-
-    public async Task<ProcessIsolationDependencyCheck> GetDependencyCheckAsync(CancellationToken cancellationToken)
+    public Task<ProcessIsolationDependencyCheck> GetDependencyCheckAsync(CancellationToken cancellationToken)
     {
         var issues = new List<ProcessIsolationDependencyIssue>();
-
-        // Check for bwrap
-        if (!await IsCommandAvailableAsync("bwrap", cancellationToken))
-        {
+        if (!IsInstalled(_host.Bubblewrap))
+            issues.Add(ProcessIsolationDependencyIssue.Error("linux.bwrap.missing", "bubblewrap", "bubblewrap (bwrap) is not installed"));
+        if (_init is null)
             issues.Add(ProcessIsolationDependencyIssue.Error(
-                "linux.bwrap.missing",
-                "bubblewrap",
-                "bubblewrap (bwrap) is not installed"));
-        }
-
-        // Check for socat (needed for network bridging)
-        if (_plan.Network.Mode == HPD.Environment.Contracts.NetworkEgressMode.Filtered)
-        {
-            if (!await UnixSocketBridge.IsSocatAvailableAsync(cancellationToken))
-            {
-                issues.Add(ProcessIsolationDependencyIssue.Error(
-                    "linux.socat.missing",
-                    "socat",
-                    "socat is not installed (required for network filtering)"));
-            }
-        }
-
-        // Check for seccomp support (unless AllowAllUnixSockets is true)
-        if (!_plan.UnixSockets.AllowAll)
-        {
-            if (!SeccompFilter.IsSupported)
-            {
-                issues.Add(ProcessIsolationDependencyIssue.Warning(
-                    "linux.seccomp.unsupported",
-                    "seccomp",
-                    "Seccomp is not supported on this system. Unix socket blocking will be disabled. " +
-                    "Set AllowAllUnixSockets=true to suppress this warning."));
-            }
-            else
-            {
-                var hasHelper = false;
-                try
-                {
-                    hasHelper = _seccompHelper.TryResolvePrebuiltHelper(out _);
-                }
-                catch (FileNotFoundException ex)
-                {
-                    issues.Add(ProcessIsolationDependencyIssue.Warning(
-                        "linux.seccomp.helper.invalid",
-                        "seccomp",
-                        ex.Message));
-                }
-
-                if (!hasHelper && !await IsCommandAvailableAsync("gcc", cancellationToken))
-                {
-                    issues.Add(ProcessIsolationDependencyIssue.Warning(
-                        "linux.seccomp.helper.missing",
-                        "seccomp",
-                        "No pre-built seccomp helper was found and gcc is not installed. " +
-                        "Unix socket blocking will be disabled unless a helper is provided or runtime compilation can run."));
-                }
-            }
-        }
-
-        var check = ProcessIsolationDependencyCheck.FromIssues(issues);
-
-        foreach (var error in check.Errors)
-            _logger?.LogError("{DependencyError}", error);
-        foreach (var warning in check.Warnings)
-            _logger?.LogWarning("{DependencyWarning}", warning);
-
-        return check;
+                "linux.init.missing", LinuxSandboxInit.FileName,
+                $"{LinuxSandboxInit.FileName}, which comes with the HPD-Environment.Sandboxing package, is not next to the application"));
+        return Task.FromResult(ProcessIsolationDependencyCheck.FromIssues(issues));
     }
 
-    public async Task<bool> CheckDependenciesAsync(CancellationToken cancellationToken) =>
-        (await GetDependencyCheckAsync(cancellationToken)).IsAvailable;
-
-    private async Task<PreparedSandboxCommand> WrapShellCommandAsync(string command, CancellationToken cancellationToken)
-        => await WrapShellCommandAsync(
-            command,
-            plan: null,
-            workingDirectory: null,
-            cancellationToken);
-
-    private async Task<PreparedSandboxCommand> WrapShellCommandAsync(
-        string command,
-        SandboxIsolationPlan? plan,
-        string? workingDirectory,
-        CancellationToken cancellationToken)
+    public async Task<PreparedSandboxCommand> WrapCommandAsync(
+        CommandInvocation command, SandboxIsolationPlan rules, CancellationToken cancellationToken)
     {
-        // Initialize socket bridge and seccomp helper if needed
-        await EnsureInitializedAsync(cancellationToken);
-
-        var builder = new BubblewrapBuilder();
-        var effectivePlan = plan ?? _plan;
+        ArgumentNullException.ThrowIfNull(rules);
+        string init = _init ?? throw new InvalidOperationException($"{LinuxSandboxInit.FileName} is missing.");
+        var builder = new BubblewrapBuilder(_host.Bubblewrap);
 
         // 1. Read-only root: the whole host, or only its system directories (and then no host socket outside them
         // exists for the process; a live socket inside them refuses the view).
-        if (effectivePlan.Filesystem.RootView == FilesystemRootView.SystemOnly)
+        if (rules.Filesystem.RootView == FilesystemRootView.SystemOnly)
         {
             if (LiveSocketInSystemDirectories() is { } socket)
                 throw new UnauthorizedAccessException(
@@ -226,7 +86,7 @@ internal sealed class LinuxProcessIsolationBackend : ISandboxBackend
         // A private /tmp and /var/tmp, mounted before the writable workspace binds so a workspace beneath /tmp is not
         // shadowed: the unit's own directory, shared by its processes, or a fresh in-memory one for a process outside
         // any unit. The host's /tmp is never bound in (lessons ledger O51).
-        if (SandboxPrivateTemp.Read(effectivePlan) is { } privateTemp)
+        if (SandboxPrivateTemp.Read(rules) is { } privateTemp)
         {
             builder.WithBind(SandboxPrivateTemp.Tmp(privateTemp), "/tmp");
             builder.WithBind(SandboxPrivateTemp.VarTmp(privateTemp), "/var/tmp");
@@ -237,211 +97,73 @@ internal sealed class LinuxProcessIsolationBackend : ISandboxBackend
             builder.WithTmpfs("/var/tmp");
         }
 
-        // 2. Prepare writable paths (user-specified + defaults; the temp directories are private mounts above)
-        var writePaths = effectivePlan.Filesystem.AllowWritePaths()
+        // 2. Writable paths (user-specified + defaults; the temp directories are private mounts above).
+        var writePaths = rules.Filesystem.AllowWritePaths()
             .Concat(SandboxDefaults.DefaultWritePaths.Where(path => path is not ("/tmp" or "/var/tmp" or "/private/tmp")))
             .DefaultIfEmpty(".")
             .Distinct()
             .ToArray();
 
-        // 3. Add mandatory deny paths (dangerous files)
-        // Bubblewrap cannot create bind destinations beneath read-only paths,
-        // so protect only dangerous paths that already exist in this workspace.
-        var dangerousPaths = effectivePlan.Filesystem.DangerousPaths.ProtectSensitiveDefaults is false
+        // 3. Bubblewrap cannot create bind destinations beneath read-only paths, so only dangerous files that already exist in this
+        // workspace are protected.
+        var dangerousPaths = rules.Filesystem.DangerousPaths.ProtectSensitiveDefaults is false
             ? []
             : await _pathScanner.GetDangerousPathsAsync(
-                workingDirectory ?? System.Environment.CurrentDirectory,
+                command.WorkingDirectory ?? System.Environment.CurrentDirectory,
                 allowGitConfig: false,
-                cancellationToken);
+                cancellationToken).ConfigureAwait(false);
 
-        var deniedReads = effectivePlan.Filesystem.DenyReadPaths()
-            .Concat(effectivePlan.Filesystem.DangerousPaths.AdditionalDeniedReads.Select(path => path.Value))
-            .ToArray();
-
-        var allowedReads = effectivePlan.Filesystem.AllowReadPaths();
-
-        var deniedWrites = dangerousPaths
-            .Concat(effectivePlan.Filesystem.DangerousPaths.AdditionalDeniedWrites.Select(path => path.Value))
-            .Concat(effectivePlan.Filesystem.DenyWritePaths());
-
-        // 5. Apply filesystem policy in reference-sensitive order:
-        // write allows, read denies, write allow rebinds, read allow-backs,
-        // and final write denies.
+        // 4. In this order: write allows, read denies, write allow rebinds, read allow-backs, and final write denies.
         builder.WithFilesystemPlan(
             writePaths,
-            deniedReads,
-            allowedReads,
-            deniedWrites);
+            rules.Filesystem.DenyReadPaths().Concat(rules.Filesystem.DangerousPaths.AdditionalDeniedReads.Select(path => path.Value)),
+            rules.Filesystem.AllowReadPaths(),
+            dangerousPaths
+                .Concat(rules.Filesystem.DangerousPaths.AdditionalDeniedWrites.Select(path => path.Value))
+                .Concat(rules.Filesystem.DenyWritePaths()));
         _mountPointCleaner.Track(builder.GetCleanupMountPoints());
         foreach (var warning in builder.GetFilesystemWarnings())
-            _logger?.LogWarning("Linux sandbox filesystem planning warning: {Warning}", warning);
+            logger?.LogWarning("Linux sandbox filesystem planning warning: {Warning}", warning);
 
-        _logger?.LogDebug("Protected {Count} dangerous paths", dangerousPaths.Count);
-
-        // 6. Essential system access
+        // 5. Devices, processes and environment.
         builder.WithDevices();
-
-        // 7. PID/proc isolation. In weaker nested mode, keep the reference-style
-        // user namespace and host /proc bind instead of dropping proc handling.
-        builder.WithPidIsolation(mountProc: true);
-
-        // 8. Pass through safe environment variables
+        builder.WithPidIsolation(freshProc: !_host.InContainer);
+        if (_host.InContainer)
+            builder.WithUserNamespace();
         builder.WithSafeEnvironmentVariables();
         // /tmp is the private one (above); a host TMPDIR passed through would point outside it.
         builder.WithEnvironmentVariable("TMPDIR", "/tmp");
-        builder.WithEnvironmentVariables(effectivePlan.Environment.InjectedVariables);
+        builder.WithEnvironmentVariables(rules.Environment.InjectedVariables);
 
-        // 9. Network isolation and proxy setup
-        var needsNetwork = effectivePlan.Network.Mode == HPD.Environment.Contracts.NetworkEgressMode.Filtered;
-        var shell = GetShellPath();
-
-        if (needsNetwork && _socketBridge != null)
+        // 6. Network.
+        var start = new List<string> { Init };
+        if (rules.Network.Mode is NetworkEgressMode.Filtered)
         {
-            // Isolate network namespace
+            if (_filter is null)
+                throw new InvalidOperationException("Internet access by name needs the filter, and it is not running.");
             builder.WithNetworkIsolation();
-
-            // Bind Unix sockets into the sandbox
-            var socketPaths = new List<string>();
-            if (_socketBridge.HttpSocketPath != null)
-                socketPaths.Add(_socketBridge.HttpSocketPath);
-            if (_socketBridge.SocksSocketPath != null)
-                socketPaths.Add(_socketBridge.SocksSocketPath);
-
-            builder.WithUnixSocketBinds(socketPaths);
-
-            // Set proxy environment variables
-            var proxyEnv = _socketBridge.GetProxyEnvironmentVariables();
-            builder.WithEnvironmentVariables(proxyEnv);
-
-            // Build command with setup script for internal socat listeners
-            var setupScript = _socketBridge.GetSandboxSetupScript();
-
-            // Use seccomp if available and not disabled
-            if (_seccompHelperPath != null && !AllowAllUnixSockets(plan))
-            {
-                // Bind the seccomp helper into the sandbox
-                builder.WithUnixSocketBinds([_seccompHelperPath]);
-
-                _logger?.LogDebug("Using seccomp to block Unix socket creation");
-                return builder.BuildWithSeccompCommand(setupScript, command, _seccompHelperPath, shell);
-            }
-            else
-            {
-                _logger?.LogDebug("Running without seccomp (Unix sockets allowed)");
-                return builder.BuildWithSetupCommand(setupScript, command, shell);
-            }
+            builder.WithBind(_filter.HttpSocket, HttpSocket);
+            builder.WithBind(_filter.SocksSocket, SocksSocket);
+            start.AddRange(["--forward", $"{FilterSockets.HttpPort}", HttpSocket, "--forward", $"{FilterSockets.SocksPort}", SocksSocket]);
+            builder.WithEnvironmentVariables(FilterSockets.Environment);
         }
-        else if (effectivePlan.Network.Mode == HPD.Environment.Contracts.NetworkEgressMode.Blocked)
+        else if (rules.Network.Mode is NetworkEgressMode.Blocked)
         {
-            // No network allowed at all
             builder.WithNetworkIsolation();
         }
 
-        // For non-network cases, still apply seccomp if available
-        if (_seccompHelperPath != null && !AllowAllUnixSockets(plan))
-        {
-            builder.WithUnixSocketBinds([_seccompHelperPath]);
-            var seccompCommand = $"{QuoteArg(_seccompHelperPath)} {shell} -c {QuoteArg(command)}";
-            return builder.BuildCommand(seccompCommand, shell);
-        }
-
-        return builder.BuildCommand(command, shell);
+        // 7. The command, under the first process.
+        builder.WithReadOnlyBind(init, Init);
+        if (rules.UnixSockets.AllowAll)
+            start.Add("--allow-unix-sockets");
+        return builder.BuildCommand([.. start, "--", command.FileName, .. command.ArgumentList]);
     }
 
-    private async Task EnsureInitializedAsync(CancellationToken cancellationToken)
-    {
-        if (_initialized) return;
-
-        // Commands that start together would each start a bridge otherwise.
-        await _initializing.WaitAsync(cancellationToken);
-        try
-        {
-            if (!_initialized)
-                await InitializeAsync(cancellationToken);
-        }
-        finally
-        {
-            _initializing.Release();
-        }
-    }
-
-    private async Task InitializeAsync(CancellationToken cancellationToken)
-    {
-        var needsNetwork = _plan.Network.Mode == HPD.Environment.Contracts.NetworkEgressMode.Filtered;
-
-        // Initialize network bridge if needed
-        if (needsNetwork)
-        {
-            // Determine proxy ports - use external if configured, otherwise use internal
-            int httpPort;
-            int socksPort;
-
-            if (_httpProxy != null)
-            {
-                httpPort = _httpProxy.Port;
-            }
-            else
-            {
-                _logger?.LogWarning("Network requested but no HTTP proxy available");
-                return;
-            }
-
-            socksPort = _socksProxy?.Port ?? httpPort;
-
-            _socketBridge = new UnixSocketBridge(_logger);
-            await _socketBridge.InitializeAsync(httpPort, socksPort, cancellationToken);
-
-            _logger?.LogInformation(
-                "Linux sandbox initialized with network bridges: HTTP={Http}, SOCKS={Socks}",
-                _socketBridge.HttpSocketPath,
-                _socketBridge.SocksSocketPath);
-        }
-
-        // Initialize seccomp helper if needed and available.
-        if (!_plan.UnixSockets.AllowAll && !SeccompFilter.IsSupported)
-        {
-            _logger?.LogWarning(
-                "Seccomp is not supported on this system. Unix socket blocking is degraded.");
-        }
-        else if (!_plan.UnixSockets.AllowAll)
-        {
-            try
-            {
-                _seccompHelperPath = await _seccompHelper.EnsureHelperAsync(cancellationToken);
-                _logger?.LogInformation("Seccomp helper ready: {Path}", _seccompHelperPath);
-            }
-            catch (Exception ex)
-            {
-                _logger?.LogWarning(ex,
-                    "Failed to initialize seccomp helper. Unix socket blocking will be disabled.");
-                _seccompHelperPath = null;
-            }
-        }
-
-        _initialized = true;
-    }
-
-    private static string QuoteArg(string arg)
-    {
-        return $"'{arg.Replace("'", "'\\''")}'";
-    }
-
-    private static string RenderCommand(PreparedSandboxCommand command)
-    {
-        return $"{command.FileName} {string.Join(" ", command.ArgumentList.Select(PosixShellQuoter.Quote))}";
-    }
-
-    private static string GetShellPath()
-    {
-        // Try to find a suitable shell
-        var shells = new[] { "/bin/bash", "/bin/sh", "/usr/bin/bash", "/usr/bin/sh" };
-        foreach (var shell in shells)
-        {
-            if (File.Exists(shell))
-                return shell;
-        }
-        return "/bin/sh";
-    }
+    private static bool IsInstalled(string program) => program.Contains('/')
+        ? File.Exists(program)
+        : (System.Environment.GetEnvironmentVariable("PATH") ?? string.Empty)
+            .Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries)
+            .Any(directory => File.Exists(Path.Combine(directory, program)));
 
     /// <summary>
     /// A live Unix socket inside the system directories, or null. Only a socket something listens on can be connected
@@ -486,43 +208,10 @@ internal sealed class LinuxProcessIsolationBackend : ISandboxBackend
         return null;
     }
 
-    private bool AllowAllUnixSockets(SandboxIsolationPlan? plan) =>
-        plan?.UnixSockets.AllowAll ?? _plan.UnixSockets.AllowAll;
-
-    private static async Task<bool> IsCommandAvailableAsync(string command, CancellationToken cancellationToken)
-    {
-        try
-        {
-            var process = new System.Diagnostics.Process
-            {
-                StartInfo = new System.Diagnostics.ProcessStartInfo
-                {
-                    FileName = "which",
-                    Arguments = command,
-                    RedirectStandardOutput = true,
-                    UseShellExecute = false,
-                    CreateNoWindow = true
-                }
-            };
-            process.Start();
-            await process.WaitForExitAsync(cancellationToken);
-            return process.ExitCode == 0;
-        }
-        catch
-        {
-            return false;
-        }
-    }
-
     public async ValueTask DisposeAsync()
     {
-        if (_socketBridge != null)
-        {
-            await _socketBridge.DisposeAsync();
-            _socketBridge = null;
-        }
-
-        _seccompHelper.Dispose();
+        if (_filter is not null)
+            await _filter.DisposeAsync().ConfigureAwait(false);
         _mountPointCleaner.ForceCleanup();
     }
 }

@@ -9,7 +9,7 @@ public sealed class SharedProviderTests
     [SkippableFact]
     public async Task ClosingOneSandbox_LeavesTheOthers_AndTheFilterTheyShare()
     {
-        Skip.IfNot(OperatingSystem.IsLinux() && File.Exists("/usr/bin/bwrap") && File.Exists("/usr/bin/socat"), "Needs bubblewrap and socat.");
+        Skip.IfNot(OperatingSystem.IsLinux() && File.Exists("/usr/bin/bwrap"), "Needs bubblewrap.");
         var module = new HostProcessProviderModule();
         var place = new ProvisionedPlace(() => module);
         var first = await place.OpenAsync(Request("example.com"));

@@ -24,42 +24,19 @@ internal sealed class WindowsProcessIsolationBackend(
 
     public Task<PreparedSandboxCommand> WrapCommandAsync(
         CommandInvocation command,
+        SandboxIsolationPlan plan,
         CancellationToken cancellationToken)
     {
+        ArgumentNullException.ThrowIfNull(plan);
         cancellationToken.ThrowIfCancellationRequested();
         if (CanUseAppContainer(plan))
             return Task.FromResult(new PreparedSandboxCommand(command.FileName, command.ArgumentList)
             {
                 UseWindowsAppContainer = true,
             });
-        RequireDegradedExecution();
+        RequireDegradedExecution(plan);
         LogDegradation();
-        return Task.FromResult(
-            new PreparedSandboxCommand(
-                command.FileName,
-                command.ArgumentList));
-    }
-
-    public Task<PreparedSandboxCommand> WrapCommandAsync(
-        CommandInvocation command,
-        SandboxIsolationPlan plan,
-        CancellationToken cancellationToken)
-    {
-        ArgumentNullException.ThrowIfNull(plan);
-        cancellationToken.ThrowIfCancellationRequested();
-        if (!CanUseAppContainer(plan))
-            RequireDegradedExecution(plan);
-        return WrapCommandAsync(command, cancellationToken);
-    }
-
-    public Task<string> WrapCommandAsync(
-        string command,
-        CancellationToken cancellationToken)
-    {
-        cancellationToken.ThrowIfCancellationRequested();
-        RequireDegradedExecution();
-        LogDegradation();
-        return Task.FromResult(command);
+        return Task.FromResult(new PreparedSandboxCommand(command.FileName, command.ArgumentList));
     }
 
     public Task<ProcessIsolationDependencyCheck>
@@ -101,11 +78,6 @@ internal sealed class WindowsProcessIsolationBackend(
             ]));
     }
 
-    public async Task<bool> CheckDependenciesAsync(
-        CancellationToken cancellationToken) =>
-        (await GetDependencyCheckAsync(cancellationToken)
-            .ConfigureAwait(false)).IsAvailable;
-
     public ValueTask DisposeAsync() =>
         ValueTask.CompletedTask;
 
@@ -129,8 +101,6 @@ internal sealed class WindowsProcessIsolationBackend(
         !plan.Interactive.AllowLocalBinding &&
         !plan.UnixSockets.AllowAll &&
         plan.UnixSockets.AllowedSockets.Count == 0;
-
-    private void RequireDegradedExecution() => RequireDegradedExecution(plan);
 
     private static void RequireDegradedExecution(SandboxIsolationPlan plan)
     {

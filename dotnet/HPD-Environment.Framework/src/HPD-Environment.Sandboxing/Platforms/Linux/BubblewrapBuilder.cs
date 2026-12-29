@@ -1,4 +1,3 @@
-using System.Text;
 using HPD.Environment.Sandboxing.Security;
 using HPD.Environment.Contracts;
 
@@ -21,8 +20,9 @@ namespace HPD.Environment.Sandboxing.Platforms.Linux;
 /// <item>--die-with-parent: Kill sandbox if parent dies</item>
 /// </list>
 /// </remarks>
-public sealed class BubblewrapBuilder
+internal sealed class BubblewrapBuilder
 {
+    private readonly string _program;
     private readonly List<string> _args = [];
     private readonly HashSet<string> _writablePaths = [];
     private readonly List<string> _cleanupMountPoints = [];
@@ -32,11 +32,16 @@ public sealed class BubblewrapBuilder
     /// <summary>
     /// Creates a new builder with secure defaults.
     /// </summary>
-    public BubblewrapBuilder()
+    /// <param name="program">bubblewrap, by name or by path.</param>
+    public BubblewrapBuilder(string program = "bwrap")
     {
-        // Essential safety options
-        _args.Add("--new-session");
-        _args.Add("--die-with-parent");
+        _program = program;
+        _args.AddRange(["--new-session", "--die-with-parent"]);
+        // Started by root, bubblewrap leaves a command root's powers, and with them it could unmount what hides a file. It keeps those over
+        // files, without which root could not write into the folders of others. Anyone else has none to begin with.
+        _args.AddRange(["--cap-drop", "ALL"]);
+        if (System.Environment.IsPrivilegedProcess)
+            _args.AddRange(["--cap-add", "CAP_DAC_OVERRIDE", "--cap-add", "CAP_CHOWN", "--cap-add", "CAP_FOWNER"]);
     }
 
     /// <summary>
@@ -204,21 +209,6 @@ public sealed class BubblewrapBuilder
     }
 
     /// <summary>
-    /// Adds Unix socket bind mounts for network proxy access.
-    /// </summary>
-    public BubblewrapBuilder WithUnixSocketBinds(IEnumerable<string> socketPaths)
-    {
-        foreach (var socketPath in socketPaths)
-        {
-            if (File.Exists(socketPath))
-            {
-                _args.AddRange(["--bind", socketPath, socketPath]);
-            }
-        }
-        return this;
-    }
-
-    /// <summary>
     /// Sets an environment variable in the sandbox.
     /// </summary>
     public BubblewrapBuilder WithEnvironmentVariable(string name, string value)
@@ -258,26 +248,19 @@ public sealed class BubblewrapBuilder
         return this;
     }
 
-    /// <summary>
-    /// Isolates the PID namespace.
-    /// </summary>
-    /// <param name="mountProc">Whether to mount a fresh /proc (required for full isolation)</param>
-    public BubblewrapBuilder WithPidIsolation(bool mountProc = true)
+    /// <summary>Gives the command process ids of its own; the first process it starts is process 1, on which the others depend.</summary>
+    /// <param name="freshProc">Whether <c>/proc</c> shows only these processes. Otherwise it is the surrounding one, read-only.</param>
+    public BubblewrapBuilder WithPidIsolation(bool freshProc = true)
     {
-        _args.Add("--unshare-pid");
-        _args.Add("--unshare-uts");
-        if (mountProc)
-            _args.AddRange(["--proc", "/proc"]);
+        _args.AddRange(["--unshare-pid", "--unshare-uts", "--as-pid-1"]);
+        _args.AddRange(freshProc ? ["--proc", "/proc"] : ["--ro-bind", "/proc", "/proc"]);
         return this;
     }
 
-    /// <summary>
-    /// Uses weaker isolation for nested sandbox environments (e.g., Docker).
-    /// </summary>
-    public BubblewrapBuilder WithWeakerNestedSandbox()
+    /// <summary>A user namespace also for root, who does not need one to start but has no other way to mount in a container.</summary>
+    public BubblewrapBuilder WithUserNamespace()
     {
         _args.Add("--unshare-user");
-        _args.AddRange(["--bind", "/proc", "/proc"]);
         return this;
     }
 
@@ -297,6 +280,13 @@ public sealed class BubblewrapBuilder
         return this;
     }
 
+    /// <summary>Binds a host path, read-only, at a path in the sandbox.</summary>
+    public BubblewrapBuilder WithReadOnlyBind(string source, string destination)
+    {
+        _args.AddRange(["--ro-bind", source, destination]);
+        return this;
+    }
+
     /// <summary>
     /// Sets up a tmpfs at /tmp.
     /// </summary>
@@ -306,84 +296,8 @@ public sealed class BubblewrapBuilder
         return this;
     }
 
-    /// <summary>
-    /// Builds the final bwrap command as structured argv.
-    /// </summary>
-    /// <param name="command">The user command to run</param>
-    /// <param name="shell">Shell to use (default: /bin/sh)</param>
-    /// <returns>Complete bwrap command as filename plus argument list</returns>
-    public PreparedSandboxCommand BuildCommand(string command, string shell = "/bin/sh")
-    {
-        var args = new List<string>(_args)
-        {
-            "--",
-            shell,
-            "-c",
-            command
-        };
-
-        return new PreparedSandboxCommand("bwrap", args);
-    }
-
-    /// <summary>
-    /// Builds the final bwrap command.
-    /// </summary>
-    /// <param name="command">The user command to run</param>
-    /// <param name="shell">Shell to use (default: /bin/sh)</param>
-    /// <returns>Complete bwrap command string</returns>
-    public string Build(string command, string shell = "/bin/sh")
-    {
-        var wrapped = BuildCommand(command, shell);
-        return $"{wrapped.FileName} {string.Join(" ", wrapped.ArgumentList.Select(QuoteArg))}";
-    }
-
-    /// <summary>
-    /// Builds the bwrap command with a setup script prefix.
-    /// </summary>
-    /// <param name="setupScript">Script to run before the user command</param>
-    /// <param name="command">The user command</param>
-    /// <param name="shell">Shell to use</param>
-    public string BuildWithSetup(string setupScript, string command, string shell = "/bin/sh")
-    {
-        return Render(BuildWithSetupCommand(setupScript, command, shell));
-    }
-
-    /// <summary>
-    /// Builds the bwrap command with a setup script prefix as structured argv.
-    /// </summary>
-    public PreparedSandboxCommand BuildWithSetupCommand(string setupScript, string command, string shell = "/bin/sh")
-    {
-        var fullScript = $"{setupScript}\n{command}";
-        return BuildCommand(fullScript, shell);
-    }
-
-    /// <summary>
-    /// Builds the bwrap command with seccomp filter applied to user command.
-    /// </summary>
-    /// <param name="setupScript">Script to run BEFORE seccomp (e.g., start socat bridges)</param>
-    /// <param name="command">User command to run AFTER seccomp is applied</param>
-    /// <param name="seccompHelperPath">Path to the apply-seccomp binary</param>
-    /// <param name="shell">Shell to use</param>
-    /// <remarks>
-    /// <para>The setup script runs without seccomp restrictions, allowing socat
-    /// to create Unix sockets for the network bridges.</para>
-    /// <para>The user command runs through apply-seccomp, which blocks Unix socket creation.</para>
-    /// </remarks>
-    public string BuildWithSeccomp(string setupScript, string command, string seccompHelperPath, string shell = "/bin/sh")
-    {
-        return Render(BuildWithSeccompCommand(setupScript, command, seccompHelperPath, shell));
-    }
-
-    /// <summary>
-    /// Builds the bwrap command with seccomp filter applied to user command as structured argv.
-    /// </summary>
-    public PreparedSandboxCommand BuildWithSeccompCommand(string setupScript, string command, string seccompHelperPath, string shell = "/bin/sh")
-    {
-        // Setup script runs first (can create Unix sockets)
-        // Then apply-seccomp applies the filter and execs the user command
-        var fullScript = $"{setupScript}\nexec {QuoteArg(seccompHelperPath)} {shell} -c {QuoteArg(command)}";
-        return BuildCommand(fullScript, shell);
-    }
+    /// <summary>The bubblewrap command that runs this one in the sandbox.</summary>
+    public PreparedSandboxCommand BuildCommand(IEnumerable<string> command) => new(_program, [.. _args, "--", .. command]);
 
     /// <summary>
     /// Gets the current arguments (for debugging).
@@ -422,19 +336,5 @@ public sealed class BubblewrapBuilder
 
         _cleanupMountPoints.AddRange(plan.CleanupPaths);
         _filesystemWarnings.AddRange(plan.Warnings);
-    }
-
-    /// <summary>
-    /// Safely quotes a shell argument.
-    /// </summary>
-    private static string QuoteArg(string arg)
-    {
-        // Use single quotes with escaped single quotes
-        return $"'{arg.Replace("'", "'\\''")}'";
-    }
-
-    private static string Render(PreparedSandboxCommand command)
-    {
-        return $"{command.FileName} {string.Join(" ", command.ArgumentList.Select(QuoteArg))}";
     }
 }

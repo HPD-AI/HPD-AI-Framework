@@ -84,7 +84,7 @@ jobs:
             10.0.x
             11.0.x
 
-      - name: Install Linux seccomp cross-compiler
+      - name: Install the arm64 compiler for hpd-sandbox-init
         run: |
           sudo apt-get update
           sudo apt-get install -y gcc-aarch64-linux-gnu
@@ -129,15 +129,15 @@ jobs:
             fi
           done
 
-      - name: Validate sandbox native helper package contents
+      - name: Validate that the sandbox package has hpd-sandbox-init
         run: |
           set -euo pipefail
           SANDBOX_PACKAGE="$(ls ./nupkg-environment/HPD-Environment.Sandboxing.*.nupkg | head -n 1)"
           test -n "$SANDBOX_PACKAGE"
 
           unzip -l "$SANDBOX_PACKAGE" | tee /tmp/hpd-environment-sandboxing-package.txt
-          grep -q "runtimes/linux-x64/native/apply-seccomp-x64" /tmp/hpd-environment-sandboxing-package.txt
-          grep -q "runtimes/linux-arm64/native/apply-seccomp-arm64" /tmp/hpd-environment-sandboxing-package.txt
+          grep -q "runtimes/linux-x64/native/hpd-sandbox-init" /tmp/hpd-environment-sandboxing-package.txt
+          grep -q "runtimes/linux-arm64/native/hpd-sandbox-init" /tmp/hpd-environment-sandboxing-package.txt
 
       - name: Validate bundled ripgrep package contents
         run: |

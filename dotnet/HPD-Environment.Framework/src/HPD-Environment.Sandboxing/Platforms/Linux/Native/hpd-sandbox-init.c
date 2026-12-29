@@ -1,0 +1,343 @@
+/*
+ * The first process inside a Linux sandbox. It starts one command that can open no Unix socket, collects the processes the command
+ * leaves behind, and carries connections to 127.0.0.1 inside the sandbox to Unix sockets that were bound into it, behind which the
+ * internet filter listens.
+ *
+ * Usage: hpd-sandbox-init [--allow-unix-sockets] [--forward PORT SOCKET]... -- COMMAND [ARGUMENT]...
+ *
+ * It is process 1 of the sandbox's process namespace (bwrap --as-pid-1), so everything else ends with it. It cannot be traced, because it
+ * is the one process here without the restriction. A signal it gets goes to the command.
+ */
+#define _GNU_SOURCE
+
+#include <arpa/inet.h>
+#include <errno.h>
+#include <fcntl.h>
+#include <poll.h>
+#include <signal.h>
+#include <stddef.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/prctl.h>
+#include <sys/signalfd.h>
+#include <sys/socket.h>
+#include <sys/un.h>
+#include <sys/wait.h>
+#include <unistd.h>
+#include <linux/audit.h>
+#include <linux/filter.h>
+#include <linux/seccomp.h>
+
+#define FAILED 126
+
+static void fail(const char *what) {
+    fprintf(stderr, "hpd-sandbox-init: %s: %s\n", what, strerror(errno));
+    _exit(FAILED);
+}
+
+/* ---- What the command may not do ---- */
+
+static struct sock_filter program[128];
+static unsigned short length;
+static unsigned short open_jumps[8];
+static int open_count;
+
+static void emit(uint16_t code, uint32_t k) {
+    program[length++] = (struct sock_filter){ .code = code, .k = k };
+}
+
+/* A rule is a list of needs and ends with refuse(). A need that is not met goes on to the next rule. */
+static void need(uint16_t comparison, uint32_t value) {
+    open_jumps[open_count++] = length;
+    emit(BPF_JMP | comparison | BPF_K, value);
+}
+
+static void load(size_t offset) {
+    emit(BPF_LD | BPF_W | BPF_ABS, (uint32_t)offset);
+}
+
+/* The low half: every architecture here is little-endian, and the kernel takes these arguments as int. */
+static void load_argument(int index) {
+    load(offsetof(struct seccomp_data, args) + (size_t)index * sizeof(uint64_t));
+}
+
+static void refuse(int error) {
+    emit(BPF_RET | BPF_K, SECCOMP_RET_ERRNO | (uint32_t)error);
+    while (open_count > 0) {
+        unsigned short jump = open_jumps[--open_count];
+        program[jump].jf = (uint8_t)(length - jump - 1);
+    }
+}
+
+static void need_call(uint32_t architecture, uint32_t call) {
+    load(offsetof(struct seccomp_data, arch));
+    need(BPF_JEQ, architecture);
+    load(offsetof(struct seccomp_data, nr));
+    need(BPF_JEQ, call);
+}
+
+static void refuse_unix_sockets(void) {
+    /* A machine also runs programs of its 32-bit predecessor, which have call numbers of their own. */
+    static const struct { uint32_t architecture, socket, socketpair, io_uring_setup; } kinds[] = {
+#if defined(__x86_64__)
+        { AUDIT_ARCH_X86_64, 41, 53, 425 },
+        { AUDIT_ARCH_I386, 359, 360, 425 },
+#elif defined(__aarch64__)
+        { AUDIT_ARCH_AARCH64, 198, 199, 425 },
+        { AUDIT_ARCH_ARM, 281, 288, 425 },
+#else
+#error "This architecture has no rules."
+#endif
+    };
+
+    for (size_t i = 0; i < sizeof kinds / sizeof kinds[0]; i++) {
+        need_call(kinds[i].architecture, kinds[i].socket);
+        load_argument(0);
+        need(BPF_JEQ, AF_UNIX);
+        refuse(EACCES);
+
+        /* The ends of a datagram pair can send to any path. Those of a stream pair cannot, and programs start their children with one. */
+        need_call(kinds[i].architecture, kinds[i].socketpair);
+        load_argument(0);
+        need(BPF_JEQ, AF_UNIX);
+        load_argument(1);
+        emit(BPF_ALU | BPF_AND | BPF_K, 0xf);
+        need(BPF_JEQ, SOCK_DGRAM);
+        refuse(EACCES);
+
+        /* Its requests open sockets without a call that could be refused. */
+        need_call(kinds[i].architecture, kinds[i].io_uring_setup);
+        refuse(ENOSYS);
+    }
+
+#if defined(__x86_64__)
+    /* The older 32-bit way: one call for every socket operation, with the domain out of reach in memory. */
+    static const uint32_t operations[] = { 1 /* socket */, 8 /* socketpair */ };
+    for (size_t i = 0; i < sizeof operations / sizeof operations[0]; i++) {
+        need_call(AUDIT_ARCH_I386, 102 /* socketcall */);
+        load_argument(0);
+        need(BPF_JEQ, operations[i]);
+        refuse(EACCES);
+    }
+
+    /* Programs with 32-bit pointers use the same calls under other numbers. */
+    load(offsetof(struct seccomp_data, arch));
+    need(BPF_JEQ, AUDIT_ARCH_X86_64);
+    load(offsetof(struct seccomp_data, nr));
+    need(BPF_JGE, 0x40000000);
+    refuse(ENOSYS);
+#endif
+
+    emit(BPF_RET | BPF_K, SECCOMP_RET_ALLOW);
+    struct sock_fprog filter = { .len = length, .filter = program };
+    if (prctl(PR_SET_SECCOMP, SECCOMP_MODE_FILTER, &filter, 0, 0) != 0)
+        fail("cannot refuse Unix sockets");
+}
+
+/* ---- Connections to the filter ---- */
+
+#define MAX_FORWARDS 4
+#define BUFFER_SIZE 65536
+
+static struct forward { int listener; const char *path; } forwards[MAX_FORWARDS];
+static int forward_count;
+
+/* Bytes read from ends[i] wait in buffers[i] until ends[!i] takes them. */
+struct link {
+    int ends[2];
+    int ended[2];
+    size_t start[2], stop[2];
+    char buffers[2][BUFFER_SIZE];
+};
+
+static struct link **links;
+static int link_count, link_room;
+
+static void add_forward(const char *port, const char *path) {
+    if (forward_count == MAX_FORWARDS) {
+        errno = E2BIG;
+        fail("--forward");
+    }
+
+    struct sockaddr_in address = { .sin_family = AF_INET, .sin_port = htons((uint16_t)atoi(port)) };
+    address.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    int listener = socket(AF_INET, SOCK_STREAM | SOCK_CLOEXEC | SOCK_NONBLOCK, 0);
+    int yes = 1;
+    if (listener < 0 || setsockopt(listener, SOL_SOCKET, SO_REUSEADDR, &yes, sizeof yes) != 0 ||
+        bind(listener, (struct sockaddr *)&address, sizeof address) != 0 || listen(listener, 128) != 0)
+        fail("cannot listen for the internet filter");
+    forwards[forward_count++] = (struct forward){ listener, path };
+}
+
+static void open_link(const struct forward *forward) {
+    int client = accept4(forward->listener, NULL, NULL, SOCK_CLOEXEC | SOCK_NONBLOCK);
+    if (client < 0)
+        return;
+
+    struct sockaddr_un address = { .sun_family = AF_UNIX };
+    strncpy(address.sun_path, forward->path, sizeof address.sun_path - 1);
+    int server = socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0);
+    struct link *link = calloc(1, sizeof *link);
+    if (link_count == link_room) {
+        int room = link_room == 0 ? 16 : link_room * 2;
+        struct link **larger = realloc(links, (size_t)room * sizeof *links);
+        if (larger != NULL) {
+            links = larger;
+            link_room = room;
+        }
+    }
+    if (server < 0 || link == NULL || link_count == link_room ||
+        connect(server, (struct sockaddr *)&address, sizeof address) != 0 || fcntl(server, F_SETFL, O_NONBLOCK) != 0) {
+        close(client);
+        if (server >= 0)
+            close(server);
+        free(link);
+        return;
+    }
+
+    link->ends[0] = client;
+    link->ends[1] = server;
+    links[link_count++] = link;
+}
+
+static int waiting(const struct link *link, int side) {
+    return link->stop[side] > link->start[side];
+}
+
+/* Moves what can be moved. Returns whether the link is still of use. */
+static int move(struct link *link) {
+    for (int side = 0; side < 2; side++) {
+        int from = link->ends[side], to = link->ends[!side];
+        if (!waiting(link, side) && !link->ended[side]) {
+            ssize_t got = read(from, link->buffers[side], BUFFER_SIZE);
+            if (got < 0 && errno != EAGAIN && errno != EINTR)
+                return 0;
+            link->start[side] = 0;
+            link->stop[side] = got > 0 ? (size_t)got : 0;
+            if (got == 0) {
+                link->ended[side] = 1;
+                shutdown(to, SHUT_WR);
+            }
+        }
+        if (waiting(link, side)) {
+            ssize_t sent = send(to, link->buffers[side] + link->start[side], link->stop[side] - link->start[side], MSG_NOSIGNAL);
+            if (sent < 0 && errno != EAGAIN && errno != EINTR)
+                return 0;
+            if (sent > 0)
+                link->start[side] += (size_t)sent;
+        }
+    }
+    return !(link->ended[0] && link->ended[1]);
+}
+
+/* ---- Process 1 ---- */
+
+static int code_of(int status) {
+    return WIFSIGNALED(status) ? 128 + WTERMSIG(status) : WEXITSTATUS(status);
+}
+
+static void serve(pid_t command, int signals) {
+    struct pollfd *polls = NULL;
+    int room = 0;
+    for (;;) {
+        int fixed = 1 + forward_count, count = fixed + 2 * link_count;
+        if (count > room) {
+            struct pollfd *larger = realloc(polls, (size_t)(count * 2) * sizeof *polls);
+            if (larger == NULL)
+                fail("poll");
+            polls = larger;
+            room = count * 2;
+        }
+
+        polls[0] = (struct pollfd){ .fd = signals, .events = POLLIN };
+        for (int i = 0; i < forward_count; i++)
+            polls[1 + i] = (struct pollfd){ .fd = forwards[i].listener, .events = POLLIN };
+        for (int i = 0; i < link_count; i++) {
+            const struct link *link = links[i];
+            for (int side = 0; side < 2; side++) {
+                short events = (short)((!waiting(link, side) && !link->ended[side] ? POLLIN : 0) | (waiting(link, !side) ? POLLOUT : 0));
+                /* An end nothing is wanted of is left out, or its hang-up would wake this loop without end. */
+                polls[fixed + 2 * i + side] = (struct pollfd){ .fd = events != 0 ? link->ends[side] : -1, .events = events };
+            }
+        }
+
+        if (poll(polls, (nfds_t)count, -1) < 0 && errno != EINTR)
+            fail("poll");
+
+        for (int i = link_count - 1; i >= 0; i--) {
+            if ((polls[fixed + 2 * i].revents | polls[fixed + 2 * i + 1].revents) == 0 || move(links[i]))
+                continue;
+            close(links[i]->ends[0]);
+            close(links[i]->ends[1]);
+            free(links[i]);
+            links[i] = links[--link_count];
+        }
+
+        for (int i = 0; i < forward_count; i++) {
+            if (polls[1 + i].revents != 0)
+                open_link(&forwards[i]);
+        }
+
+        struct signalfd_siginfo signal;
+        if ((polls[0].revents & POLLIN) == 0 || read(signals, &signal, sizeof signal) != sizeof signal)
+            continue;
+        if (signal.ssi_signo != SIGCHLD) {
+            kill(command, (int)signal.ssi_signo);
+            continue;
+        }
+
+        int status;
+        for (pid_t ended; (ended = waitpid(-1, &status, WNOHANG)) > 0;) {
+            if (ended == command)
+                exit(code_of(status));
+        }
+    }
+}
+
+int main(int argc, char *argv[]) {
+    int allow_unix_sockets = 0, next = 1;
+    for (; next < argc && strcmp(argv[next], "--") != 0; next++) {
+        if (strcmp(argv[next], "--allow-unix-sockets") == 0) {
+            allow_unix_sockets = 1;
+        } else if (strcmp(argv[next], "--forward") == 0 && next + 2 < argc) {
+            add_forward(argv[next + 1], argv[next + 2]);
+            next += 2;
+        } else {
+            break;
+        }
+    }
+    if (next + 1 >= argc || strcmp(argv[next], "--") != 0) {
+        fprintf(stderr, "Usage: %s [--allow-unix-sockets] [--forward PORT SOCKET]... -- COMMAND [ARGUMENT]...\n", argv[0]);
+        return FAILED;
+    }
+    char **command_line = &argv[next + 1];
+
+    if (prctl(PR_SET_DUMPABLE, 0, 0, 0, 0) != 0 || prctl(PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0) != 0)
+        fail("cannot protect the sandbox");
+
+    sigset_t handled, before;
+    sigemptyset(&handled);
+    int numbers[] = { SIGCHLD, SIGTERM, SIGINT, SIGHUP, SIGQUIT, SIGUSR1, SIGUSR2 };
+    for (size_t i = 0; i < sizeof numbers / sizeof numbers[0]; i++)
+        sigaddset(&handled, numbers[i]);
+    sigprocmask(SIG_BLOCK, &handled, &before);
+    int signals = signalfd(-1, &handled, SFD_CLOEXEC | SFD_NONBLOCK);
+    if (signals < 0)
+        fail("signalfd");
+
+    pid_t command = fork();
+    if (command < 0)
+        fail("fork");
+    if (command == 0) {
+        sigprocmask(SIG_SETMASK, &before, NULL);
+        if (!allow_unix_sockets)
+            refuse_unix_sockets();
+        execvp(command_line[0], command_line);
+        fprintf(stderr, "hpd-sandbox-init: %s: %s\n", command_line[0], strerror(errno));
+        _exit(errno == ENOENT ? 127 : FAILED);
+    }
+
+    serve(command, signals);
+}
