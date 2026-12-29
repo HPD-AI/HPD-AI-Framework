@@ -56,6 +56,40 @@ public sealed class ToolGraphResumeDeadlineTests
     }
 
     [Fact(Timeout = 120_000)]
+    public async Task AStepThatEndsAfterItsRunStopped_WritesNothing_AndThePlanGoesOnWithTheTimeItHadLeft()
+    {
+        var clock = new PlanClock();
+        var world = new DurablePlan { Time = clock };
+        var hold = new DurablePlan.Hold();
+        using var crash = new CancellationTokenSource();
+        var first = world.StartAsync(Chain(5), world.Answer(Slow(clock, "s3", hold)), ",\"timeout\":\"5s\"", crash.Token);
+        await DurablePlan.Held(hold, first);
+        await crash.CancelAsync();
+        await DurablePlan.Within(first);
+
+        // What such a step does: it records its time, or a call records that its body starts, which then does not run.
+        await Assert.ThrowsAsync<OperationCanceledException>(() => world.LastLedger!.CheckpointAsync(static () => TimeSpan.Zero));
+        await Assert.ThrowsAsync<OperationCanceledException>(() => world.LastLedger!.EffectStartedAsync("late"));
+
+        Assert.Equal(2 * Step, await ActiveOf(world));
+        var result = (await DurablePlan.Within(world.ResumeAsync(world.Answer(Slow(clock, null, hold))))).ToJson();
+        Assert.Equal("timeout", result.GetProperty("reason").GetString());
+        Assert.Equal(TimeSpan.FromSeconds(5), await ActiveOf(world));
+    }
+
+    [Fact]
+    public void TheTimeUsed_StaysAsItWasWhenTheDeadlineIsDisposed()
+    {
+        var clock = new PlanClock();
+        var deadline = new ToolGraphDeadline(TimeSpan.FromSeconds(5), CancellationToken.None, TimeSpan.FromSeconds(1), clock);
+        clock.Advance(Step);
+        deadline.Dispose();
+        clock.Advance(Step);
+        deadline.Dispose();
+        Assert.Equal(TimeSpan.FromSeconds(1) + Step, deadline.Active);
+    }
+
+    [Fact(Timeout = 120_000)]
     public async Task DowntimeDoesNotCount_AResumeAfterALongOutageDoesNotTimeOutAtOnce()
     {
         var clock = new PlanClock();

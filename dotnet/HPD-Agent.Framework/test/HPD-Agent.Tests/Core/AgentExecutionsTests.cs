@@ -204,12 +204,80 @@ public sealed class AgentExecutionsTests
         Assert.Equal((await store.GetThreadEventHeadAsync(thread))!.Cursor, state.Head);
     }
 
-    /// <summary>Passes everything on, and reports when an execution's finish was committed, before the caller hears of it.</summary>
+    [Fact]
+    public async Task ListAsync_WhenTheExecutionEndsBetweenItsTwoReads_ReportsItsFinish_AndLeavesOutOneThatStartedSince()
+    {
+        var client = new GatedChatClient();
+        var store = FinishObservingStore.Over(
+            new InMemorySessionStore(TestEventApplication.Composition.Codec), out var observing);
+        await using var agent = await BuildAsync(client, store);
+        var thread = (await agent.CreateSessionAsync()).Key;
+        var run = agent.RunAsync(Message(thread, "hello"));
+        var started = Assert.IsType<AgentAdmission.Started>(await run.Started.WaitAsync(TimeSpan.FromSeconds(10)));
+        await client.Entered.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        var reads = 0;
+        observing.HeadRead.Value = async read =>
+        {
+            if (++reads == 2)
+                await store.AppendThreadEventsAsync(thread, [new ThreadExecutionStartedEvent("later", "executions", DateTimeOffset.UtcNow)
+                {
+                    SessionId = thread.SessionId,
+                    ThreadId = thread.ThreadId
+                }]);
+            var head = await read();
+            await EndAsync(client, run);
+            return head;
+        };
+
+        var executions = await agent.Executions.ListAsync(thread);
+
+        var execution = Assert.Single(executions!);
+        Assert.Equal(started.ThreadExecutionId, execution.ThreadExecutionId);
+        Assert.Equal(ThreadExecutionStatus.Succeeded, execution.Status);
+        Assert.Equal(2, reads);
+    }
+
+    [Fact]
+    public async Task GetActivityAsync_WhenTheExecutionEndsBetweenItsTwoReads_ReportsItsFinish()
+    {
+        var client = new GatedChatClient();
+        var store = FinishObservingStore.Over(
+            new InMemorySessionStore(TestEventApplication.Composition.Codec), out var observing);
+        await using var agent = await BuildAsync(client, store);
+        var thread = (await agent.CreateSessionAsync()).Key;
+        var run = agent.RunAsync(Message(thread, "hello"));
+        var started = Assert.IsType<AgentAdmission.Started>(await run.Started.WaitAsync(TimeSpan.FromSeconds(10)));
+        await client.Entered.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        observing.HeadRead.Value = async read =>
+        {
+            var head = await read();
+            await EndAsync(client, run);
+            return head;
+        };
+
+        var activity = await agent.Executions.GetActivityAsync(thread);
+
+        Assert.Equal(started.ThreadExecutionId, activity.ExecutionId);
+        Assert.Equal("stopped without result", activity.Status);
+    }
+
+    private static async Task EndAsync(GatedChatClient client, AgentRun run)
+    {
+        client.Release();
+        await run.Completion.WaitAsync(TimeSpan.FromSeconds(10));
+    }
+
+    /// <summary>
+    /// Passes everything on, and reports when an execution's finish was committed, before the caller hears of it.
+    /// </summary>
     public class FinishObservingStore : DispatchProxy
     {
         private ISessionStore _inner = null!;
 
         internal Func<Task>? Finished { get; set; }
+
+        /// <summary>Runs around each look at a thread's head by the test itself, not by the running turn.</summary>
+        internal AsyncLocal<Func<Func<ValueTask<ThreadEventHead?>>, ValueTask<ThreadEventHead?>>?> HeadRead { get; } = new();
 
         internal static ISessionStore Over(ISessionStore inner, out FinishObservingStore observing)
         {
@@ -221,7 +289,9 @@ public sealed class AgentExecutionsTests
 
         protected override object? Invoke(MethodInfo? method, object?[]? args)
         {
-            var result = method!.Invoke(_inner, args);
+            if (method!.Name == nameof(ISessionStore.GetThreadEventHeadAsync) && HeadRead.Value is { } headRead)
+                return headRead(() => (ValueTask<ThreadEventHead?>)method.Invoke(_inner, args)!);
+            var result = method.Invoke(_inner, args);
             return method.Name == nameof(ISessionStore.AppendThreadEventsAsync) &&
                    ((IReadOnlyList<AgentEvent>)args![1]!).Any(static evt => evt is ThreadExecutionFinishedEvent)
                 ? ObserveAsync((ValueTask<ThreadEventAppendResult>)result!)
