@@ -96,11 +96,6 @@ public abstract class ProvisionedEnvironment : IAgentEnvironment
     /// <param name="request">Its folders, internet access and base policy.</param>
     protected virtual DesktopPlan PlanDesktop(DesktopDefinition desktop, SandboxSessionRequest request) => throw new NotSupportedException();
 
-    /// <summary>
-    /// Whether units with different rights can be kept apart. Where they cannot, agents that need different rights at the same time are refused.
-    /// </summary>
-    protected virtual bool SeparatesUnits => true;
-
     /// <summary>The processor, memory and storage of a unit; the provider decides what is left out.</summary>
     protected virtual ResourceQuotaPolicy UnitResources => ResourceQuotaPolicy.Default;
 
@@ -136,8 +131,6 @@ public abstract class ProvisionedEnvironment : IAgentEnvironment
     internal SandboxInternet InternetOf(SandboxDefinition sandbox) => sandbox.Internet ?? Internet;
 
     internal ProvisionedPlace CreatePlace() => new(CreateProvider);
-
-    internal bool KeepsUnitsApart => SeparatesUnits;
 
     /// <summary>Opens a sandbox with exactly these rights.</summary>
     internal Task<ProvisionedUnit> OpenUnitAsync(
@@ -265,9 +258,6 @@ public abstract class ProvisionedEnvironment : IAgentEnvironment
             throw new ArgumentException($"Part '{name}' calls itself '{feature}', which is empty, has spaces, or already has a meaning.", nameof(part));
         if (part.Sandbox is null)
             return;
-        if (!SeparatesUnits)
-            throw new AgentEnvironmentException(
-                EnvironmentErrorCodes.LimitNotEnforceable, $"Part '{name}' has a sandbox, and this environment cannot keep it apart from the agents.");
         if (part.Sandbox.Internet is { } internet)
             CheckInternet($"Part '{name}'", internet);
     }

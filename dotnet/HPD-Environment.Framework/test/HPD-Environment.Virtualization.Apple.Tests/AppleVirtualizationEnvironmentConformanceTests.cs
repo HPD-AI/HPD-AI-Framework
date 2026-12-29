@@ -1,6 +1,5 @@
 namespace HPD.Environment.Virtualization.Apple.Tests;
 
-using System.Text;
 using HPD.Environment.Contracts;
 using HPD.Environment.ProviderConformance;
 using HPD.Environment.Runtime;
@@ -8,7 +7,7 @@ using HPD.Environment.Virtualization.Apple;
 using Xunit;
 
 /// <summary>What every environment must enforce, in real guests. Needs a Mac, the signed helper and guest disks; see the variables below.</summary>
-public sealed class AppleVirtualizationEnvironmentConformanceTests : AgentEnvironmentConformanceTests
+public sealed class AppleVirtualizationEnvironmentConformanceTests : LinuxSandboxConformanceTests
 {
     private readonly RealGuest _guest = RealGuest.Parse(System.Environment.GetEnvironmentVariable);
     private int _guests;
@@ -19,44 +18,14 @@ public sealed class AppleVirtualizationEnvironmentConformanceTests : AgentEnviro
         Skip.IfNot(_guest.CanRun, _guest.SkipReason);
     }
 
+    protected override bool RunsOnLinux => true;
+
     protected override ProvisionedEnvironment Create(string? folder = null, SandboxInternet? internet = null) =>
         new AppleVirtualizationEnvironment(
             () => _guest.CreateProviderOptions(Path.Combine(Root, "disks-" + Interlocked.Increment(ref _guests))), folder)
         {
             Internet = internet ?? SandboxInternet.All,
         };
-
-    /// <summary>Of the guest agent alone: elsewhere a variable the command itself names is kept.</summary>
-    [SkippableFact]
-    public async Task AProcess_GetsTheVariablesItsIsolationGives_AndNoneItIsToStrip()
-    {
-        RequireProvider();
-        await using var session = await OpenAsync(Create(Project));
-        var commands = (await session.ForAgentAsync(new AgentEnvironmentSettings())).Commands!;
-
-        var result = await commands.Processes.RunAsync(new()
-        {
-            Target = commands.Target,
-            Command = new ProcessCommandSpec
-            {
-                FileName = "/usr/bin/env",
-                Environment = new Dictionary<string, string?> { ["HPD_STRIPPED"] = "secret" },
-            },
-            Isolation = commands.Isolation with
-            {
-                Environment = new EnvironmentAccessPolicy
-                {
-                    StripUnlistedVariables = true,
-                    InjectedVariables = new Dictionary<string, string> { ["HPD_GIVEN"] = "1" },
-                },
-            },
-        });
-
-        string output = Encoding.UTF8.GetString(result.Output.Stdout.CapturedBytes.Span);
-        Assert.True(result.ExitCode == 0, Encoding.UTF8.GetString(result.Output.Stderr.CapturedBytes.Span));
-        Assert.Contains("HPD_GIVEN=1", output);
-        Assert.DoesNotContain("HPD_STRIPPED", output);
-    }
 
     private sealed record RealGuest(
         bool CanRun,

@@ -4,8 +4,10 @@ using System.Text.Json;
 using System.Text.Json.Serialization;
 using HPD.Environment.Virtualization.Apple.Authority;
 using HPD.Environment.Virtualization.Apple.Handles;
+using HPD.Environment.Virtualization.Apple.Processes;
 using HPD.Environment.Virtualization.Apple.Projections;
 using HPD.Environment.Virtualization.Apple.Protocol;
+using HPD.Environment.Virtualization.Apple.Sandboxing;
 using HPD.Environment.Virtualization.Apple.State;
 using HPD.Environment.Contracts;
 
@@ -23,14 +25,17 @@ public sealed class AppleVirtualizationExecutionUnitProvider : IExecutionUnitPro
     private readonly IAppleVirtualizationHelperClient _helper;
     private readonly AppleVirtualizationContentProjectionProvider? _projectionProvider;
     private readonly AppleVirtualizationAuthorityBindingProvider? _authorityProvider;
+    private readonly SharedSandboxGuest? _shared;
     private long _requestSequence;
 
     internal AppleVirtualizationExecutionUnitProvider(
         AppleVirtualizationProviderStateLedger ledger,
         IAppleVirtualizationHelperClient helper,
         AppleVirtualizationContentProjectionProvider? projectionProvider = null,
-        AppleVirtualizationAuthorityBindingProvider? authorityProvider = null)
+        AppleVirtualizationAuthorityBindingProvider? authorityProvider = null,
+        SharedSandboxGuest? shared = null)
     {
+        _shared = shared;
         _ledger = ledger ?? throw new ArgumentNullException(nameof(ledger));
         _helper = helper ?? throw new ArgumentNullException(nameof(helper));
         _projectionProvider = projectionProvider;
@@ -117,6 +122,16 @@ public sealed class AppleVirtualizationExecutionUnitProvider : IExecutionUnitPro
                 projectionReadiness.Diagnostic!));
         }
 
+        SandboxUnitOptions? sandbox = SandboxUnitExtension.TryRead(spec);
+        AppleVirtualizationProcessHostRoute guest = GuestProcessRequests.Route(assignedHost.Value, hostLookup.Entry!.Status.Generations);
+        if (sandbox is not null)
+        {
+            if (_shared is null)
+                throw new SandboxRequestException(
+                    SandboxErrorCodes.CapabilityUnsupported, $"Sandboxes in a guest need the guest of an {nameof(AppleVirtualizationEnvironment)}.");
+            await _shared.OpenAsync(guest, metadata.Id.Value, sandbox.Rules, cancellationToken).ConfigureAwait(false);
+        }
+
         string workingDirectory = WorkingDirectoryFor(metadata);
         IReadOnlyDictionary<string, string> environment = EnvironmentFor(metadata, spec);
         AppleVirtualizationHelperEnvelope response = await _helper.SendAsync(
@@ -141,6 +156,8 @@ public sealed class AppleVirtualizationExecutionUnitProvider : IExecutionUnitPro
 
         if (response.ResponseStatus == AppleVirtualizationHelperResponseStatus.Error)
         {
+            if (sandbox is not null)
+                await _shared!.CloseAsync(guest, metadata.Id.Value, CancellationToken.None).ConfigureAwait(false);
             return Store(metadata, FailureStatus(metadata, assignedHost, ToDiagnostic(response.Error, "unit.ensure")));
         }
 
@@ -479,6 +496,11 @@ public sealed class AppleVirtualizationExecutionUnitProvider : IExecutionUnitPro
             return CleanupResult.Failed(diagnostics);
         }
 
+        if (await CloseSandboxAsync(entry, cancellationToken).ConfigureAwait(false) is { } open)
+        {
+            return CleanupResult.Failed([open]);
+        }
+
         for (int i = 0; i < entry.Status.ActiveProcesses.Count; i++)
         {
             ResourceRef<ProcessInvocation> process = entry.Status.ActiveProcesses[i];
@@ -516,6 +538,29 @@ public sealed class AppleVirtualizationExecutionUnitProvider : IExecutionUnitPro
         }
 
         return diagnostics is null ? CleanupResult.Success : CleanupResult.Failed(diagnostics);
+    }
+
+    /// <summary>Ends everything in the unit's sandbox. Returns why it could not.</summary>
+    private async ValueTask<Diagnostic?> CloseSandboxAsync(
+        AppleVirtualizationLedgerEntry<ExecutionUnit, ExecutionUnitStatus> entry, CancellationToken cancellationToken)
+    {
+        if (_shared is null || SandboxUnitExtension.TryRead(_ledger.TryGetExecutionUnitSpec(entry.Resource)) is null ||
+            entry.Status.AssignedHost is not { } assignedHost ||
+            _ledger.TryGetRuntimeHost(assignedHost) is not { Succeeded: true, Entry: { } host } || ValidateHostReady(host) is not null)
+        {
+            return null;
+        }
+
+        try
+        {
+            await _shared.CloseAsync(GuestProcessRequests.Route(assignedHost, host.Status.Generations), entry.Resource.Id.Value, cancellationToken)
+                .ConfigureAwait(false);
+            return null;
+        }
+        catch (InvalidOperationException error)
+        {
+            return UnitDiagnostics.CleanupFailed("execution-unit/" + entry.Resource.Id.Value, "The unit's sandbox did not close: " + error.Message);
+        }
     }
 
     private async ValueTask<Diagnostic?> RevokeOwnedAuthorityBindingAsync(
@@ -641,6 +686,11 @@ public sealed class AppleVirtualizationExecutionUnitProvider : IExecutionUnitPro
             return null;
         }
 
+        if (unit.Status.AssignedHost is not { } assignedHost || _ledger.TryGetRuntimeHost(assignedHost) is not { Succeeded: true, Entry: { } host })
+        {
+            return UnitDiagnostics.CleanupFailed("process-invocation/" + process.Id.Value, "The guest in which the process runs is not known.");
+        }
+
         AppleVirtualizationHelperEnvelope response = await _helper.SendAsync(
             Request(
                 AppleVirtualizationHelperOperation.ProcessStop,
@@ -652,6 +702,7 @@ public sealed class AppleVirtualizationExecutionUnitProvider : IExecutionUnitPro
                 ResourceGeneration = entry.Resource.Generation,
                 ProviderHandle = entry.ProviderHandle,
                 ProviderGeneration = _ledger.ProviderGeneration,
+                ProcessHost = GuestProcessRequests.Route(assignedHost, host.Status.Generations),
                 ProcessStopRequest = new AppleVirtualizationProcessStopRequest(
                     entry.Resource.Id.Value,
                     policy.Kind,
@@ -764,39 +815,6 @@ public sealed class AppleVirtualizationExecutionUnitProvider : IExecutionUnitPro
                     return failure;
                 }
             }
-        }
-
-        AppleVirtualizationHelperEnvelope response = await _helper.SendAsync(
-            Request(
-                AppleVirtualizationHelperOperation.ProjectionRelease,
-                AppleVirtualizationHelperProtocol.ProjectionRequestSchema) with
-            {
-                ResourceKind = ContentProjectionKind,
-                ResourceId = entry.Resource.Id.Value,
-                ResourceScope = entry.Resource.Scope,
-                ResourceGeneration = entry.Resource.Generation,
-                ProviderHandle = entry.ProviderHandle,
-                ProviderGeneration = _ledger.ProviderGeneration,
-                ProjectionLifecycleRequest = new AppleVirtualizationProjectionLifecycleRequest
-                {
-                    ProjectionId = entry.Resource.Id.Value,
-                    FinalizeBeforeRelease = false,
-                    Reason = reason,
-                },
-            },
-            cancellationToken).ConfigureAwait(false);
-
-        if (response.ResponseStatus == AppleVirtualizationHelperResponseStatus.Error)
-        {
-            Diagnostic diagnostic = ToDiagnostic(response.Error, "projection.release");
-            StoreProjection(entry, entry.Status with
-            {
-                Phase = ResourcePhase.Degraded,
-                ProjectionPhase = ContentProjectionPhase.Degraded,
-                Diagnostics = AppendDiagnostic(entry.Status.Diagnostics, diagnostic),
-                LastTransitionAt = DateTimeOffset.UtcNow,
-            });
-            return ProjectionCleanupResult.Failed(UnitDiagnostics.CleanupFailed("content-projection/" + projection.Id.Value, diagnostic.Message));
         }
 
         _ledger.RemoveContentProjection(entry.Resource);

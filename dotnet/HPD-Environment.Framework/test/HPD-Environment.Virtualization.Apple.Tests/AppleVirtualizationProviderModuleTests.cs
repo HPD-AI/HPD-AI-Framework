@@ -269,6 +269,7 @@ public sealed class AppleVirtualizationProviderModuleTests
                 new AppleVirtualizationProviderOptions
                 {
                     StateRoot = Path.Combine(hostPath, ".state"),
+                    GuestImage = new() { SharedDirectories = [new() { Tag = "hpd-share", HostPath = hostPath, ReadOnly = false }] },
                 },
                 helperClient: null,
                 ledger: new AppleVirtualizationProviderStateLedger(),
@@ -312,7 +313,7 @@ public sealed class AppleVirtualizationProviderModuleTests
             projection.ProjectionPhase.Should().Be(ContentProjectionPhase.Failed);
             projection.Diagnostics.Should().Contain(diagnostic =>
                 diagnostic.Code.Value == "AppleVirtualization.HelperUnavailable" &&
-                diagnostic.TargetPath == "projection.configure");
+                diagnostic.TargetPath == "projection.mount");
         }
         finally
         {
@@ -526,6 +527,7 @@ public sealed class AppleVirtualizationProviderModuleTests
                 {
                     HelperTransportMode = AppleVirtualizationHelperTransportMode.InMemoryFake,
                     StateRoot = Path.Combine(hostPath, ".state"),
+                    GuestImage = new() { SharedDirectories = [new() { Tag = "hpd-share", HostPath = hostPath, ReadOnly = false }] },
                 },
                 helper,
                 new AppleVirtualizationProviderStateLedger(),
@@ -543,7 +545,6 @@ public sealed class AppleVirtualizationProviderModuleTests
                 AppleVirtualizationContractFixtures.RuntimeHostSpec(),
                 observed: null);
 
-            helper.EnqueueResponse(ProjectionResponse(AppleVirtualizationHelperOperation.ProjectionConfigure, "projection-1", ContentProjectionPhase.Projecting));
             helper.EnqueueResponse(ProjectionResponse(
                 AppleVirtualizationHelperOperation.ProjectionMount,
                 "projection-1",
@@ -568,7 +569,7 @@ public sealed class AppleVirtualizationProviderModuleTests
                 observed: null);
 
             helper.EnqueueResponse(ProcessStatus(AppleVirtualizationHelperOperation.ProcessStart, "process-1", ProcessInvocationPhase.Running));
-            helper.EnqueueResponse(ProcessStatus(AppleVirtualizationHelperOperation.ProcessReadOutput, "process-1", ProcessInvocationPhase.Running));
+            helper.EnqueueResponse(ProcessStatus(AppleVirtualizationHelperOperation.ProcessReadOutput, "process-1", ProcessInvocationPhase.Exited));
             helper.EnqueueEvent(ProcessOutput("process-1", ProcessOutputStream.Stdout, new byte[] { 0x6f, 0x6b }, final: true));
             helper.EnqueueResponse(ProcessExited("process-1", exitCode: 0));
             var sink = new RecordingProcessOutputSink();
@@ -588,7 +589,6 @@ public sealed class AppleVirtualizationProviderModuleTests
                 AppleVirtualizationHelperOperation.HostStart,
                 AppleVirtualizationHelperOperation.HostStatus,
                 AppleVirtualizationHelperOperation.GuestAgentReadinessProbe,
-                AppleVirtualizationHelperOperation.ProjectionConfigure,
                 AppleVirtualizationHelperOperation.ProjectionMount,
                 AppleVirtualizationHelperOperation.UnitEnsure,
                 AppleVirtualizationHelperOperation.ProcessStart,

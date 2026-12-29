@@ -352,10 +352,6 @@ internal sealed class ProvisionedEnvironmentSession(
                 return null;
             if (_units.TryGetValue(rights, out var slot))
                 return slot;
-            if (_units.Count > 0 && !environment.KeepsUnitsApart)
-                throw new AgentEnvironmentException(
-                    EnvironmentErrorCodes.LimitNotEnforceable,
-                    "Another agent already works in this environment with other rights, and the environment cannot keep the two apart. Give them the same settings, or another environment.");
             _units.Add(rights, slot = new Slot());
             return slot;
         }

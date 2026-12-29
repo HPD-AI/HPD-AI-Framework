@@ -242,7 +242,6 @@ public sealed class AppleVirtualizationExecutionUnitProviderTests
         stopped.Handle.Should().Be(ensured.Handle);
         helper.Requests.Select(request => request.Operation).Should().Equal(
             AppleVirtualizationHelperOperation.UnitEnsure,
-            AppleVirtualizationHelperOperation.ProjectionRelease,
             AppleVirtualizationHelperOperation.UnitStop);
     }
 
@@ -273,7 +272,6 @@ public sealed class AppleVirtualizationExecutionUnitProviderTests
         helper.Requests.Select(request => request.Operation).Should().Equal(
             AppleVirtualizationHelperOperation.UnitEnsure,
             AppleVirtualizationHelperOperation.ProcessStop,
-            AppleVirtualizationHelperOperation.ProjectionRelease,
             AppleVirtualizationHelperOperation.UnitStop);
         ledger.TryGetProcessInvocation(process.Resource).Entry!.Status.ProcessPhase.Should().Be(ProcessInvocationPhase.Stopped);
         ledger.TryGetContentProjection(AppleVirtualizationContractFixtures.ContentProjectionRef()).Succeeded.Should().BeFalse();
@@ -312,7 +310,6 @@ public sealed class AppleVirtualizationExecutionUnitProviderTests
             AppleVirtualizationHelperOperation.AuthorityBind,
             AppleVirtualizationHelperOperation.AuthorityRevoke,
             AppleVirtualizationHelperOperation.ProcessStop,
-            AppleVirtualizationHelperOperation.ProjectionRelease,
             AppleVirtualizationHelperOperation.UnitStop);
         ledger.GetAuthorityAuditEvents(AuthorityRef()).Should().Contain(audit => audit.Kind == AuthorityAuditKind.Revoked);
     }
@@ -341,7 +338,6 @@ public sealed class AppleVirtualizationExecutionUnitProviderTests
             AppleVirtualizationHelperOperation.UnitEnsure,
             AppleVirtualizationHelperOperation.ProcessStart,
             AppleVirtualizationHelperOperation.ProcessStop,
-            AppleVirtualizationHelperOperation.ProjectionRelease,
             AppleVirtualizationHelperOperation.UnitStop);
     }
 
@@ -414,7 +410,6 @@ public sealed class AppleVirtualizationExecutionUnitProviderTests
 
         helper.Requests.Select(request => request.Operation).Should().Equal(
             AppleVirtualizationHelperOperation.UnitEnsure,
-            AppleVirtualizationHelperOperation.ProjectionRelease,
             AppleVirtualizationHelperOperation.UnitDelete);
         ledger.TryGetExecutionUnit(unit).Succeeded.Should().BeFalse();
         ledger.TryGetContentProjection(AppleVirtualizationContractFixtures.ContentProjectionRef()).Succeeded.Should().BeFalse();

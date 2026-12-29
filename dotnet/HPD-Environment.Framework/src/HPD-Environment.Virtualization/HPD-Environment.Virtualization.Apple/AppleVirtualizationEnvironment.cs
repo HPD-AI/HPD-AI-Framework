@@ -1,14 +1,16 @@
 namespace HPD.Environment.Virtualization.Apple;
 
+using System.Runtime.InteropServices;
 using HPD.Environment.Contracts;
 using HPD.Environment.Runtime;
+using HPD.Environment.Sandboxing.Programs;
 using HPD.Environment.Virtualization.Apple.Protocol;
+using HPD.Environment.Virtualization.Apple.Sandboxing;
 
 /// <summary>
-/// A Linux virtual machine on this Mac. Its agents need the same rights, because nothing in the guest keeps them apart yet; others are refused.
-/// The default folder is at <c>/workspace</c> and a named one at <c>/workspaces/{name}</c>.
-/// A guest reaches the network directly and nothing can limit it, so <see cref="ProvisionedEnvironment.Internet"/> must
-/// be set to <see cref="SandboxInternet.All"/>.
+/// A Linux virtual machine on this Mac. Its sandboxes are the operating system's, as on this machine: agents with the same rights share one, and
+/// an agent with fewer gets one of its own, in the same guest and over the same folders. The default folder is at <c>/workspace</c> and a named
+/// one at <c>/workspaces/{name}</c>.
 /// </summary>
 public sealed class AppleVirtualizationEnvironment : ProvisionedEnvironment
 {
@@ -26,26 +28,32 @@ public sealed class AppleVirtualizationEnvironment : ProvisionedEnvironment
     /// <summary>For tests: starts guests that are not real.</summary>
     internal Func<IAppleVirtualizationHelperClient>? PretendGuest { get; init; }
 
-    protected override IReadOnlyList<NetworkEgressMode> InternetModes { get; } = [NetworkEgressMode.Unrestricted];
+    protected override IReadOnlyList<NetworkEgressMode> InternetModes { get; } =
+        [NetworkEgressMode.Blocked, NetworkEgressMode.Filtered, NetworkEgressMode.Unrestricted];
 
-    // The guest holds only the granted folders, so there are no host paths to protect in it.
-    protected override ProcessIsolationPolicy BaseIsolation { get; } = ProcessIsolationPolicy.Default with
-    {
-        Mode = ProcessIsolationMode.Isolated,
-        Filesystem = FilesystemAccessPolicy.Default with
-        {
-            DangerousPaths = DangerousPathPolicy.Default with { ProtectSensitiveDefaults = false },
-        },
-    };
+    protected override ProcessIsolationPolicy BaseIsolation { get; } =
+        ProcessIsolationPolicy.Default with { Mode = ProcessIsolationMode.Isolated };
 
     protected override string? RejectFolder(string name, FolderDefinition folder) =>
         folder.Copy ? "it is shared with the guest, so it cannot be copied." : null;
 
-    protected override bool SeparatesUnits => false;
-
-    protected override ISandboxProvisioningProvider CreateProvider() =>
-        new AppleVirtualizationProviderModule(
-            _guest(), PretendGuest?.Invoke(), ledger: null, hostPlatformOverride: PretendGuest is null ? null : new PlatformSpec("macos", "arm64"));
+    protected override ISandboxProvisioningProvider CreateProvider()
+    {
+        var options = _guest();
+        return new AppleVirtualizationProviderModule(
+            options, PretendGuest?.Invoke(), ledger: null, hostPlatformOverride: PretendGuest is null ? null : new PlatformSpec("macos", "arm64"),
+            sandboxes: new SharedSandboxGuestDefinition
+            {
+                Programs = SandboxPrograms.Find(options.GuestImage.Architecture switch
+                {
+                    AppleVirtualizationGuestArchitectureExpectation.Arm64 => Architecture.Arm64,
+                    AppleVirtualizationGuestArchitectureExpectation.X64 => Architecture.X64,
+                    _ => RuntimeInformation.ProcessArchitecture,
+                }),
+                Folders = Folders.Select((folder, index) => new SharedSandboxGuestFolder(
+                    $"hpd-folder-{index}", folder.Value.Path, ExecutionPath(folder.Key, folder.Value), folder.Value.ReadOnly)).ToArray(),
+            });
+    }
 
     protected override string ExecutionPath(string name, FolderDefinition folder) =>
         name == EnvironmentPartNames.Default ? "/workspace" : $"/workspaces/{name}";

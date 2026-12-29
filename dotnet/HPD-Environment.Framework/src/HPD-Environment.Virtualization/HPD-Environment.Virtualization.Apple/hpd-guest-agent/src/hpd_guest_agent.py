@@ -6,6 +6,8 @@ import fcntl
 import hashlib
 import json
 import os
+import queue
+import re
 import signal
 import shutil
 import socket
@@ -21,6 +23,10 @@ DEFAULT_PROTOCOL_VERSION = "1.0"
 DEFAULT_AGENT_VERSION = "0.1.0"
 DEFAULT_PORT = 7777
 MAX_FRAME_BYTES = 1048576
+# The helper outside the guest takes answers of up to 64 KiB, and base64 adds a third.
+MAX_OUTPUT_CHUNK_BYTES = 32768
+MAX_RESULT_STREAM_BYTES = 16384
+MAX_PENDING_STDIN_BYTES = 1048576
 FS_IOC_FSGETXATTR = 0x801C581F
 FS_XFLAG_PROJINHERIT = 0x00000200
 
@@ -48,9 +54,7 @@ def capabilities():
         "AuthorityRevocation": True,
         "EngineStatus": True,
         "EngineProvisioning": False,
-        "Limitations": [
-            "readiness-only guest agent; process, projection, authority, and engine execution are implemented by later guest payloads"
-        ],
+        "Limitations": [],
     }
 
 
@@ -65,6 +69,7 @@ class GuestAgent:
         self.guest_agent_generation, self.engine_generations = self._load_generation_state()
         self.processes = {}
         self.processes_lock = threading.Lock()
+        self.projections_lock = threading.Lock()
         self.host_shutdown_executor = (
             host_shutdown_executor or self._request_poweroff)
 
@@ -269,6 +274,17 @@ class GuestAgent:
                     "Verified": True,
                 }
             return payload
+
+        if operation == 4:
+            with self.projections_lock:
+                return self.projection_mount(request)
+
+        if operation == 5:
+            return self.projection_status(request)
+
+        if operation == 6:
+            with self.projections_lock:
+                return self.projection_unmount(request)
 
         if operation == 22:
             return self.process_start(request)
@@ -2220,35 +2236,24 @@ class GuestAgent:
         working_directory = command.get("WorkingDirectory") or None
         io_spec = start.get("Io") or {}
         merge_standard_error = bool(io_spec.get("MergeStandardError", False))
-        isolation = start.get("Isolation") or {}
-        sandbox_plan = start.get("SandboxPlan") or {}
-        effective_isolation = self.effective_isolation(isolation, sandbox_plan)
-        environment_result = self.prepare_process_environment(command, effective_isolation)
-        if "error" in environment_result:
-            return self.error(
-                request,
-                22,
-                environment_result["code"],
-                environment_result["message"],
-                retryable=False)
-        environment = environment_result["environment"]
-        launch_result = self.prepare_process_launch(file_name, arguments, working_directory, effective_isolation)
-        if "error" in launch_result:
-            return self.error(
-                request,
-                22,
-                launch_result["code"],
-                launch_result["message"],
-                retryable=False)
+        # What keeps a command apart from the rest of the guest is hpd-sandbox-helper, which this agent only starts.
+        if self.is_isolation_required(start.get("Isolation")):
+            return self.error(request, 22, "AppleVirtualization.GuestAgentProcessIsolationUnsupported", "The guest agent starts commands without isolation; an isolated one needs an execution unit with a sandbox.", retryable=False)
+
+        environment = os.environ.copy()
+        for key, value in self.case_dict(command.get("Environment")).items():
+            if value is not None:
+                environment[key] = str(value)
 
         try:
             popen = subprocess.Popen(
-                launch_result["argv"],
-                cwd=launch_result["cwd"],
+                [file_name, *arguments],
+                cwd=working_directory,
                 env=environment,
-                stdin=subprocess.PIPE,
+                stdin=subprocess.DEVNULL if self.has_no_input(io_spec) else subprocess.PIPE,
                 stdout=subprocess.PIPE,
-                stderr=subprocess.STDOUT if merge_standard_error else subprocess.PIPE)
+                stderr=subprocess.STDOUT if merge_standard_error else subprocess.PIPE,
+                bufsize=0)
         except Exception as exc:
             return self.error(request, 22, "AppleVirtualization.GuestAgentProcessStartFailed", "Failed to start guest process: " + str(exc), retryable=False)
 
@@ -2265,6 +2270,12 @@ class GuestAgent:
             "output_replay_limit": self.process_replay_limit(start),
             "output_history_truncated": False,
             "output_sequence": 0,
+            "output_delivered": 0,
+            "output_room": None,
+            "output_asked": False,
+            "stdin_pending": 0,
+            "stdin_queue": None,
+            "stdin_lock": threading.Lock(),
             "output_readers": [],
             "output_readers_complete": False,
             "output_drain_timeout_seconds": self.process_output_drain_timeout(start),
@@ -2273,6 +2284,9 @@ class GuestAgent:
             "finalization_lock": threading.Lock(),
             "finalization_count": 0,
         }
+        if bool(start.get("HoldOutput", False)):
+            state["output_room"] = threading.Condition(state["output_lock"])
+            state["output_replay_limit"] = max(state["output_replay_limit"], 2 * MAX_OUTPUT_CHUNK_BYTES)
         if not self.add_process(process_id, state):
             try:
                 popen.terminate()
@@ -2311,26 +2325,18 @@ class GuestAgent:
         def read_stream(pipe, stream):
             try:
                 while True:
-                    chunk = pipe.read(4096)
+                    # Takes what is there: a command that waits for an answer has written its question.
+                    chunk = pipe.read(MAX_OUTPUT_CHUNK_BYTES)
                     if not chunk:
                         break
                     with state["output_lock"]:
+                        self.wait_for_output_room(state, stream)
                         accounting = state["output_accounting"][stream]
                         accounting["observed"] += len(chunk)
                         remaining_capture = max(0, accounting["limit"] - len(accounting["captured"]))
                         if accounting["capture"] and remaining_capture:
                             accounting["captured"].extend(chunk[:remaining_capture])
-                        state["output_sequence"] += 1
-                        state["output_chunks"].append({
-                            "ProcessId": "",
-                            "Stream": stream,
-                            "Sequence": state["output_sequence"],
-                            "ObservedAt": self.timestamp(),
-                            "_bytes": bytes(chunk),
-                            "Flags": 0,
-                        })
-                        state["output_replay_bytes"][stream] += len(chunk)
-                        self.prune_process_output_replay(state, stream)
+                        self.retain_output(state, stream, bytes(chunk))
             finally:
                 with state["output_lock"]:
                     remaining["count"] -= 1
@@ -2341,6 +2347,40 @@ class GuestAgent:
             reader = threading.Thread(target=read_stream, args=(pipe, stream), daemon=True)
             state["output_readers"].append(reader)
             reader.start()
+
+    def wait_for_output_room(self, state, stream):
+        """
+        Lets a command wait while its output is read too slowly, if it was started that way. One whose output nobody has asked for yet may
+        never be read, and goes on. Nothing is held once it has ended.
+        """
+        room = state.get("output_room")
+        if room is None:
+            return
+        while (state["output_asked"] and
+                state["output_replay_bytes"][stream] >= state["output_replay_limit"] and
+                state["popen"].poll() is None):
+            room.wait(timeout=0.05)
+
+    def retain_output(self, state, stream, value):
+        chunks = state["output_chunks"]
+        last = chunks[-1] if chunks else None
+        # Many small writes become one answer, as long as nobody has seen the first of them.
+        if (last is not None and last["Stream"] == stream and
+                last["Sequence"] > state["output_delivered"] and
+                len(last["_bytes"]) + len(value) <= MAX_OUTPUT_CHUNK_BYTES):
+            last["_bytes"] += value
+        else:
+            state["output_sequence"] += 1
+            chunks.append({
+                "ProcessId": "",
+                "Stream": stream,
+                "Sequence": state["output_sequence"],
+                "ObservedAt": self.timestamp(),
+                "_bytes": value,
+                "Flags": 0,
+            })
+        state["output_replay_bytes"][stream] += len(value)
+        self.prune_process_output_replay(state, stream)
 
     def process_status(self, request):
         status_request = request.get("ProcessStatusRequest") or {}
@@ -2356,18 +2396,44 @@ class GuestAgent:
         state = self.get_process(process_id)
         if state is None:
             return self.error(request, 24, "AppleVirtualization.GuestAgentProcessMissing", "Guest process was not found.", retryable=False)
-        pipe = getattr(state["popen"], "stdin", None)
         try:
             encoded = stdin_request.get("Bytes") or ""
             value = base64.b64decode(encoded) if encoded else b""
-            if value and pipe is not None:
-                pipe.write(value)
-                pipe.flush()
-            if stdin_request.get("CloseAfterWrite") and pipe is not None:
-                pipe.close()
-        except (OSError, ValueError, TypeError) as exc:
+        except (ValueError, TypeError) as exc:
             return self.error(request, 24, "AppleVirtualization.GuestAgentProcessStdinFailed", str(exc), retryable=False)
+        with state["stdin_lock"]:
+            if state["stdin_pending"] > 0 and state["stdin_pending"] + len(value) > MAX_PENDING_STDIN_BYTES:
+                return self.error(request, 24, "AppleVirtualization.GuestAgentProcessStdinFull", "The process has not read its earlier input yet.", retryable=True)
+            if state["stdin_queue"] is None:
+                state["stdin_queue"] = queue.Queue()
+                threading.Thread(target=self.write_process_stdin, args=(state,), daemon=True).start()
+            state["stdin_pending"] += len(value)
+            if value:
+                state["stdin_queue"].put(value)
+            if stdin_request.get("CloseAfterWrite"):
+                state["stdin_queue"].put(None)
         return self.process_status_payload(request, process_id, state, 24)
+
+    def write_process_stdin(self, state):
+        """Writes in the background, because a command may read late or never."""
+        pipe = getattr(state["popen"], "stdin", None)
+        while True:
+            value = state["stdin_queue"].get()
+            try:
+                if value is None:
+                    if pipe is not None:
+                        pipe.close()
+                    return
+                view = memoryview(value)
+                while pipe is not None and len(view) > 0:
+                    view = view[pipe.write(view):]
+            except (OSError, ValueError):
+                # The command has ended or closed its input, so the rest has nowhere to go.
+                pipe = None
+            finally:
+                if value is not None:
+                    with state["stdin_lock"]:
+                        state["stdin_pending"] -= len(value)
 
     def process_signal(self, request):
         signal_request = request.get("ProcessSignalRequest") or {}
@@ -2379,7 +2445,8 @@ class GuestAgent:
         signal_value = getattr(signal, str(signal_name), None)
         if not isinstance(signal_value, int):
             return self.error(request, 25, "AppleVirtualization.GuestAgentProcessSignalUnsupported", "Unsupported process signal.", retryable=False)
-        state["popen"].send_signal(signal_value)
+        if state["popen"].poll() is None:
+            state["popen"].send_signal(signal_value)
         return self.process_status_payload(request, process_id, state, 25)
 
     def process_stop(self, request):
@@ -2390,10 +2457,25 @@ class GuestAgent:
             return self.error(request, 26, "AppleVirtualization.GuestAgentProcessMissing", "Guest process was not found.", retryable=False)
         popen = state["popen"]
         if popen.poll() is None:
-            popen.terminate()
+            # 0 asks it to end, 1 ends it, 2 asks and ends it when it takes longer than its grace.
+            kind = self.int_value(stop_request.get("Kind"), 2)
+            if kind == 1:
+                popen.kill()
+            else:
+                popen.terminate()
+            if kind == 2:
+                grace = max(0, self.int_value(stop_request.get("GraceMilliseconds"), 2000)) / 1000.0
+                threading.Thread(target=self.kill_process_after, args=(popen, grace), daemon=True).start()
         return self.process_status_payload(request, process_id, state, 26)
 
-    def process_status_payload(self, request, process_id, state, operation):
+    @staticmethod
+    def kill_process_after(popen, seconds):
+        try:
+            popen.wait(timeout=seconds)
+        except subprocess.TimeoutExpired:
+            popen.kill()
+
+    def process_status_payload(self, request, process_id, state, operation, include_result=True):
         popen = state["popen"]
         return_code = popen.poll()
         if return_code is not None and (
@@ -2409,7 +2491,7 @@ class GuestAgent:
             "SystemProcessId": popen.pid,
             "Conditions": [],
         }
-        if state.get("result") is not None:
+        if include_result and state.get("result") is not None:
             status["Result"] = state["result"]
         payload["ProcessStatusResponse"] = status
         return payload
@@ -2444,7 +2526,13 @@ class GuestAgent:
             state["result"] = self.process_result(
                 process_id, state["popen"], state, exited_at)
             state["finalization_count"] = state.get("finalization_count", 0) + 1
-            for pipe_name in (("stdin", "stdout", "stderr") if readers_complete else ("stdin",)):
+            pipe_names = ["stdout", "stderr"] if readers_complete else []
+            if state.get("stdin_queue") is not None:
+                # Whoever writes to it closes it.
+                state["stdin_queue"].put(None)
+            else:
+                pipe_names.append("stdin")
+            for pipe_name in pipe_names:
                 pipe = getattr(state["popen"], pipe_name, None)
                 if pipe is not None and hasattr(pipe, "close"):
                     try:
@@ -2452,6 +2540,131 @@ class GuestAgent:
                     except Exception:
                         pass
             return state["result"]
+
+    def projection_mount(self, request):
+        """Mounts a folder that this Mac shares with the guest. Asked again for the same one, it only verifies it."""
+        mount = self.case_dict(request.get("ProjectionMountRequest"))
+        projection_id = str(mount.get("ProjectionId") or "")
+        tag = str(mount.get("Tag") or "")
+        guest_path = str(mount.get("GuestPath") or "")
+        read_only = self.int_value(mount.get("AccessMode"), 0) == 0
+        if (not projection_id or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,35}", tag) or
+                not guest_path.startswith("/") or guest_path == "/" or
+                os.path.normpath(guest_path) != guest_path):
+            return self.error(request, 4, "AppleVirtualization.GuestProjectionRequestInvalid", "A projection needs an identity, the tag of a shared folder and an absolute path other than '/'.")
+        if os.path.realpath(guest_path) != guest_path:
+            return self.error(request, 4, "AppleVirtualization.GuestProjectionPathInvalid", "'" + guest_path + "' leads through a link.")
+        try:
+            existing = self.projection_mount_at(guest_path)
+            if existing is None:
+                os.makedirs(guest_path, mode=0o755, exist_ok=True)
+                completed = subprocess.run(
+                    self.projection_mount_command(tag, guest_path, read_only),
+                    capture_output=True, text=True, timeout=20)
+                if completed.returncode != 0:
+                    return self.error(request, 4, "AppleVirtualization.GuestProjectionMountFailed", "Shared folder '" + tag + "' could not be mounted at '" + guest_path + "': " + completed.stderr.strip()[:1024])
+                existing = self.projection_mount_at(guest_path)
+        except (OSError, subprocess.SubprocessError) as exc:
+            return self.error(request, 4, "AppleVirtualization.GuestProjectionMountFailed", str(exc)[:1024])
+        if existing is None or not self.projection_is(existing, tag):
+            return self.error(request, 4, "AppleVirtualization.GuestProjectionPathInUse", "Something other than shared folder '" + tag + "' is mounted at '" + guest_path + "'.")
+        if existing["read_only"] != read_only:
+            return self.error(request, 4, "AppleVirtualization.GuestProjectionAccessMismatch", "Shared folder '" + tag + "' is already mounted at '" + guest_path + "' with other access.")
+        payload = self.response_base(request, 4)
+        payload["ProjectionStatusResponse"] = self.projection_status_payload(
+            projection_id, guest_path, existing)
+        return payload
+
+    def projection_status(self, request):
+        status = self.case_dict(request.get("ProjectionStatusRequest"))
+        guest_path = str(status.get("ExpectedGuestPath") or "")
+        payload = self.response_base(request, 5)
+        payload["ProjectionStatusResponse"] = self.projection_status_payload(
+            str(status.get("ProjectionId") or ""), guest_path, self.projection_mount_at(guest_path))
+        return payload
+
+    def projection_unmount(self, request):
+        unmount = self.case_dict(request.get("ProjectionUnmountRequest"))
+        projection_id = str(unmount.get("ProjectionId") or "")
+        guest_path = str(unmount.get("GuestPath") or "")
+        existing = self.projection_mount_at(guest_path)
+        detail = None
+        if existing is not None:
+            if not self.projection_is(existing, existing["source"]):
+                return self.error(request, 6, "AppleVirtualization.GuestProjectionPathInUse", "What is mounted at '" + guest_path + "' is no shared folder.")
+            try:
+                completed = subprocess.run(
+                    ["umount", *(["-l"] if unmount.get("Force") else []), guest_path],
+                    capture_output=True, text=True, timeout=20)
+                detail = completed.stderr.strip()[:1024] or None
+            except (OSError, subprocess.SubprocessError) as exc:
+                detail = str(exc)[:1024]
+        payload = self.response_base(request, 6)
+        payload["ProjectionUnmountResponse"] = {
+            "ProjectionId": projection_id,
+            "Unmounted": self.projection_mount_at(guest_path) is None,
+            "WasMounted": existing is not None,
+            "Detail": detail,
+        }
+        return payload
+
+    def projection_mount_command(self, tag, guest_path, read_only):
+        return ["mount", "-t", "virtiofs", "-o",
+                ("ro" if read_only else "rw") + ",nosuid,nodev", tag, guest_path]
+
+    def projection_is(self, mount, tag):
+        return mount["type"] == "virtiofs" and mount["source"] == tag
+
+    def projection_mount_at(self, guest_path):
+        """What is mounted there, or None. The last one hides those before it."""
+        found = None
+        with open("/proc/self/mountinfo", "r", encoding="utf-8") as stream:
+            for line in stream:
+                fields = line.split()
+                if "-" not in fields:
+                    continue
+                separator = fields.index("-")
+                if (len(fields) <= separator + 3 or
+                        self.decode_mountinfo_path(fields[4]) != guest_path):
+                    continue
+                found = {
+                    "type": fields[separator + 1],
+                    "source": self.decode_mountinfo_path(fields[separator + 2]),
+                    "read_only": "ro" in (fields[5].split(",")),
+                }
+        return found
+
+    def projection_status_payload(self, projection_id, guest_path, mount):
+        access = 0 if mount is None or mount["read_only"] else 1
+        return {
+            "ProjectionId": projection_id,
+            "GuestPath": guest_path,
+            "Tag": mount["source"] if mount is not None else "",
+            "Mounted": mount is not None,
+            "GuestMountVerified": mount is not None,
+            "HostShareState": 2 if mount is not None else 0,
+            "FrameworkShareState": 2 if mount is not None else 0,
+            # Ready for use, or not visible.
+            "VerificationState": 6 if mount is not None else 7,
+            "ExpectedGuestPath": guest_path,
+            "ActualGuestPath": guest_path if mount is not None else None,
+            "RequestedAccessMode": access,
+            "EffectiveAccessMode": access,
+            "ProjectionPhase": 2 if mount is not None else 9,
+            "EffectiveRealization": 1,
+            "EffectiveWriteEffect": 1 if access == 0 else 2,
+            "EffectiveCoherence": 5,
+            "EffectiveCache": 5,
+            "Generation": {
+                "GuestBootId": self.guest_boot_id,
+                "GuestBootGeneration": self.guest_boot_generation,
+                "GuestAgentGeneration": self.guest_agent_generation,
+            },
+        }
+
+    def has_no_input(self, io_spec):
+        """Whether the command is to find its input at its end, and not to wait for some that never comes."""
+        return self.case_dict(self.case_dict(io_spec).get("StandardInput")).get("Kind", None) in (0, "None")
 
     def is_isolation_required(self, isolation):
         if not isinstance(isolation, dict):
@@ -2464,364 +2677,10 @@ class GuestAgent:
             return int(mode) == 2
         return False
 
-    def effective_isolation(self, isolation, sandbox_plan):
-        if isinstance(sandbox_plan, dict):
-            plan = self.case_dict(sandbox_plan.get("Plan"))
-            if plan:
-                return {
-                    "Mode": 2,
-                    "Filesystem": plan.get("Filesystem") or {},
-                    "Network": plan.get("Network") or {},
-                    "UnixSockets": plan.get("UnixSockets") or {},
-                    "Environment": plan.get("Environment") or {},
-                    "TlsTrust": plan.get("Tls") or {},
-                    "Interactive": plan.get("Interactive") or {},
-                    "AuthorityBindings": plan.get("AuthorityBindings") or [],
-                }
-
-        return isolation if isinstance(isolation, dict) else {}
-
-    def prepare_process_environment(self, command, isolation):
-        requested_environment = command.get("Environment") or {}
-        if not isinstance(requested_environment, dict):
-            requested_environment = {}
-
-        if not self.is_isolation_required(isolation):
-            environment = os.environ.copy()
-            for key, value in requested_environment.items():
-                if isinstance(key, str) and value is not None:
-                    environment[key] = str(value)
-            return {"environment": environment}
-
-        unsupported = self.unsupported_isolation_features(isolation)
-        if unsupported:
-            return {
-                "error": True,
-                "code": "AppleVirtualization.GuestAgentProcessIsolationUnsupported",
-                "message": "ProcessIsolationPolicy.Mode=Isolated requested unsupported guest-side features: " + ", ".join(unsupported) + ".",
-            }
-
-        policy = self.case_dict(isolation.get("Environment"))
-        allowed = policy.get("AllowedVariables") or []
-        if not isinstance(allowed, list):
-            allowed = []
-        allowed_names = {str(name) for name in allowed if isinstance(name, str)}
-        strip_unlisted = bool(policy.get("StripUnlistedVariables", True))
-
-        environment = {} if strip_unlisted else os.environ.copy()
-        for key, value in requested_environment.items():
-            if not isinstance(key, str) or value is None:
-                continue
-            if not strip_unlisted or key in allowed_names:
-                environment[key] = str(value)
-
-        injected = policy.get("InjectedVariables") or {}
-        if isinstance(injected, dict):
-            for key, value in injected.items():
-                if isinstance(key, str) and value is not None:
-                    environment[key] = str(value)
-
-        return {"environment": environment}
-
-    def prepare_process_launch(self, file_name, arguments, working_directory, isolation):
-        if not self.is_isolation_required(isolation):
-            return {"argv": [file_name, *arguments], "cwd": working_directory}
-
-        filesystem = self.case_dict(isolation.get("Filesystem"))
-        rules = filesystem.get("Rules") or []
-        if not isinstance(rules, list) or not rules:
-            return {"argv": [file_name, *arguments], "cwd": working_directory}
-
-        bwrap_path = shutil.which("bwrap")
-        if not bwrap_path:
-            return {
-                "error": True,
-                "code": "AppleVirtualization.GuestAgentProcessIsolationUnavailable",
-                "message": "ProcessIsolationPolicy requested guest-side filesystem isolation, but bubblewrap (bwrap) is not installed in the guest.",
-            }
-
-        mount_plan = self.filesystem_mount_plan(filesystem)
-        if "error" in mount_plan:
-            return mount_plan
-
-        if not mount_plan["mounts"]:
-            return {"argv": [file_name, *arguments], "cwd": working_directory}
-
-        argv = [
-            bwrap_path,
-            "--new-session",
-            "--die-with-parent",
-            "--ro-bind",
-            "/",
-            "/",
-            "--tmpfs",
-            "/tmp",
-        ]
-
-        for mount in mount_plan["mounts"]:
-            kind = mount["kind"]
-            if kind == "bind":
-                argv.extend(["--bind", mount["source"], mount["destination"]])
-            elif kind == "ro-bind":
-                argv.extend(["--ro-bind", mount["source"], mount["destination"]])
-            elif kind == "tmpfs":
-                argv.extend(["--tmpfs", mount["destination"]])
-
-        argv.extend([
-            "--dev",
-            "/dev",
-            "--unshare-pid",
-            "--unshare-uts",
-            "--proc",
-            "/proc",
-        ])
-
-        if working_directory:
-            argv.extend(["--chdir", working_directory])
-
-        argv.extend(["--", file_name, *arguments])
-        return {"argv": argv, "cwd": None}
-
-    def filesystem_mount_plan(self, filesystem):
-        rules = filesystem.get("Rules") or []
-        writable_mounts = []
-        deny_read_mounts = []
-        allow_read_mounts = []
-        deny_write_mounts = []
-        dangerous = self.case_dict(filesystem.get("DangerousPaths"))
-
-        for rule in rules:
-            kind = self.path_rule_kind(rule)
-            path = self.path_rule_path(rule)
-            if kind is None or path is None:
-                continue
-
-            if kind == 0:
-                mount = self.read_allow_mount(path)
-                if mount is not None:
-                    allow_read_mounts.append(mount)
-            elif kind == 1:
-                deny_read_mounts.extend(self.read_deny_mounts(path))
-            elif kind == 2:
-                result = self.write_allow_mount(path)
-                if "error" in result:
-                    return result
-                if result.get("mount") is not None:
-                    writable_mounts.append(result["mount"])
-            elif kind == 3:
-                deny_write_mounts.extend(self.write_deny_mounts(path, writable_mounts))
-
-        for denied in self.host_path_values(dangerous.get("AdditionalDeniedReads")):
-            deny_read_mounts.extend(self.read_deny_mounts(denied))
-        for denied in self.host_path_values(dangerous.get("AdditionalDeniedWrites")):
-            deny_write_mounts.extend(self.write_deny_mounts(denied, writable_mounts))
-
-        mounts = []
-        seen = set()
-        self.add_unique_mounts(mounts, seen, writable_mounts)
-        self.add_unique_mounts(mounts, seen, deny_read_mounts)
-        self.add_unique_mounts(mounts, seen, writable_mounts)
-        self.add_unique_mounts(mounts, seen, allow_read_mounts)
-        self.add_unique_mounts(mounts, seen, deny_write_mounts)
-        return {"mounts": mounts}
-
-    def write_allow_mount(self, path):
-        if not os.path.exists(path):
-            return {
-                "error": True,
-                "code": "AppleVirtualization.GuestAgentProcessIsolationUnsupported",
-                "message": "ProcessIsolationPolicy requested writable path that does not exist in the guest: " + path + ".",
-            }
-        if path.startswith("/dev/"):
-            return {"mount": None}
-        return {"mount": {"kind": "bind", "source": path, "destination": path}}
-
-    def read_deny_mounts(self, path):
-        if self.is_root_path(path):
-            mounts = []
-            for name in os.listdir("/"):
-                child = self.normalize_path(os.path.join("/", name))
-                if child in ("/dev", "/proc", "/sys"):
-                    continue
-                mounts.extend(self.read_deny_mounts(child))
-            return mounts
-
-        if os.path.isdir(path):
-            return [{"kind": "tmpfs", "source": None, "destination": path}]
-        if os.path.isfile(path):
-            return [{"kind": "ro-bind", "source": "/dev/null", "destination": path}]
-        return []
-
-    def read_allow_mount(self, path):
-        if not os.path.exists(path):
-            return None
-        return {"kind": "ro-bind", "source": path, "destination": path}
-
-    def write_deny_mounts(self, path, writable_mounts):
-        writable_roots = [mount["destination"] for mount in writable_mounts]
-        if not any(self.is_within_path(path, root) for root in writable_roots):
-            return []
-
-        if os.path.exists(path):
-            return [{"kind": "ro-bind", "source": path, "destination": path}]
-
-        first_missing = self.first_missing_component(path)
-        if first_missing is None:
-            return []
-
-        if self.same_path(first_missing, path):
-            return [{"kind": "ro-bind", "source": "/dev/null", "destination": path}]
-
-        return [{"kind": "tmpfs", "source": None, "destination": first_missing}]
-
-    def path_rule_kind(self, rule):
-        if not isinstance(rule, dict):
-            return None
-
-        return self.enum_value(
-            rule.get("Kind"),
-            {
-                "allowread": 0,
-                "denyread": 1,
-                "allowwrite": 2,
-                "denywrite": 3,
-            })
-
-    def path_rule_path(self, rule):
-        if not isinstance(rule, dict):
-            return None
-        path = self.case_dict(rule.get("Path"))
-        value = path.get("Value")
-        if not isinstance(value, str) or not value:
-            return None
-        return self.normalize_path(value)
-
-    def host_path_values(self, values):
-        if not isinstance(values, list):
-            return []
-        paths = []
-        for value in values:
-            path = self.case_dict(value)
-            raw = path.get("Value")
-            if isinstance(raw, str) and raw:
-                paths.append(self.normalize_path(raw))
-        return paths
-
-    def add_unique_mounts(self, mounts, seen, candidates):
-        for mount in candidates:
-            key = (mount["kind"], mount.get("source"), mount["destination"])
-            if key not in seen:
-                seen.add(key)
-                mounts.append(mount)
-
-    def normalize_path(self, value):
-        return os.path.abspath(os.path.expandvars(os.path.expanduser(value)))
-
-    def is_root_path(self, path):
-        return self.same_path(path, os.path.abspath(os.sep))
-
-    def same_path(self, left, right):
-        return os.path.normcase(os.path.abspath(left)) == os.path.normcase(os.path.abspath(right))
-
-    def is_within_path(self, path, root):
-        normalized_path = os.path.normcase(os.path.abspath(path))
-        normalized_root = os.path.normcase(os.path.abspath(root))
-        return normalized_path == normalized_root or normalized_path.startswith(normalized_root.rstrip(os.sep) + os.sep)
-
-    def first_missing_component(self, path):
-        parts = [part for part in os.path.abspath(path).split(os.sep) if part]
-        current = os.sep
-        for part in parts:
-            current = os.path.join(current, part)
-            if not os.path.exists(current):
-                return current
-        return None
-
-    def unsupported_isolation_features(self, isolation):
-        unsupported = []
-
-        filesystem = self.case_dict(isolation.get("Filesystem"))
-        rules = filesystem.get("Rules") or []
-        dangerous = self.case_dict(filesystem.get("DangerousPaths"))
-        if isinstance(rules, list) and rules:
-            unsupported.extend(self.unsupported_filesystem_rules(rules))
-        if bool(dangerous.get("ProtectSensitiveDefaults", False)):
-            unsupported.append("filesystem.dangerous-paths")
-
-        network = self.case_dict(isolation.get("Network"))
-        network_mode = self.enum_value(network.get("Mode"), {"blocked": 0, "filtered": 1, "unrestricted": 2})
-        if network_mode is not None and network_mode != 2:
-            unsupported.append("network.egress")
-
-        unix_sockets = self.case_dict(isolation.get("UnixSockets"))
-        allowed_sockets = unix_sockets.get("AllowedSockets") or []
-        if bool(unix_sockets.get("AllowAll", False)) or (isinstance(allowed_sockets, list) and allowed_sockets):
-            unsupported.append("unix-sockets")
-
-        tls = self.case_dict(isolation.get("TlsTrust"))
-        tls_mode = self.enum_value(tls.get("Mode"), {"none": 0, "ephemeralauthority": 1, "ephemeralproviderauthority": 2, "authoritybinding": 3})
-        if (tls_mode is not None and tls_mode != 0) or bool(tls.get("InjectTrustEnvironmentVariables", False)):
-            unsupported.append("tls-trust")
-
-        interactive = self.case_dict(isolation.get("Interactive"))
-        mach_lookups = interactive.get("AllowedMachLookups") or []
-        if bool(interactive.get("AllowPty", False)) or bool(interactive.get("AllowLocalBinding", False)) or (isinstance(mach_lookups, list) and mach_lookups):
-            unsupported.append("interactive")
-
-        bindings = isolation.get("AuthorityBindings") or []
-        if isinstance(bindings, list) and bindings:
-            unsupported.append("authority-bindings")
-
-        return unsupported
-
-    def unsupported_filesystem_rules(self, rules):
-        unsupported = []
-        for rule in rules:
-            if not isinstance(rule, dict):
-                unsupported.append("filesystem.rule.invalid")
-                continue
-
-            kind = self.enum_value(
-                rule.get("Kind"),
-                {
-                    "allowread": 0,
-                    "denyread": 1,
-                    "allowwrite": 2,
-                    "denywrite": 3,
-                })
-            if kind not in (0, 1, 2, 3):
-                unsupported.append("filesystem.rule." + str(rule.get("Kind")))
-                continue
-
-            pattern_kind = self.enum_value(
-                rule.get("PatternKind"),
-                {
-                    "literal": 0,
-                    "literalorsubpath": 1,
-                    "glob": 2,
-                    "providervalidate": 3,
-                })
-            if pattern_kind is not None and pattern_kind not in (0, 1):
-                unsupported.append("filesystem.rule.pattern")
-
-            path = self.case_dict(rule.get("Path"))
-            value = path.get("Value")
-            if not isinstance(value, str) or not value:
-                unsupported.append("filesystem.rule.path")
-
-        return unsupported
-
     def case_dict(self, value):
         if not isinstance(value, dict):
             return {}
         return {str(key): item for key, item in value.items()}
-
-    def enum_value(self, value, names):
-        if isinstance(value, str):
-            return names.get(value.replace("_", "").replace("-", "").lower())
-        if isinstance(value, (int, float)):
-            return int(value)
-        return None
 
     def process_wait(self, request):
         lifecycle = request.get("ProcessLifecycleRequest") or {}
@@ -2874,10 +2733,11 @@ class GuestAgent:
         if state is None:
             return self.error(request, 28, "AppleVirtualization.GuestAgentProcessMissing", "Guest process was not found.", retryable=False)
 
-        payload = self.process_status_payload(request, process_id, state, 28)
+        payload = self.process_status_payload(request, process_id, state, 28, include_result=False)
         after_sequence = lifecycle.get("AfterOutputSequence")
         after_sequence = int(after_sequence) if isinstance(after_sequence, (int, float)) else 0
         with state["output_lock"]:
+            state["output_asked"] = True
             retained = state["output_chunks"]
             if retained:
                 earliest = retained[0]["Sequence"]
@@ -2889,6 +2749,8 @@ class GuestAgent:
                     state["output_chunks"] = [
                         item for item in retained if item["Sequence"] > after_sequence]
                     retained = state["output_chunks"]
+                    if state.get("output_room") is not None:
+                        state["output_room"].notify_all()
                 gap = after_sequence < earliest - 1
             else:
                 gap = state.get("output_history_truncated", False)
@@ -2896,6 +2758,8 @@ class GuestAgent:
                 (item.copy() for item in retained
                  if item["Sequence"] > after_sequence),
                 None)
+            if chunk is not None:
+                state["output_delivered"] = max(state.get("output_delivered", 0), chunk["Sequence"])
         if chunk is not None:
             chunk["ProcessId"] = process_id
             chunk["Bytes"] = base64.b64encode(chunk.pop("_bytes", b"")).decode("ascii")
@@ -2962,6 +2826,8 @@ class GuestAgent:
         capture = bool(spec.get("Capture", True))
         limit = spec.get("MaxCapturedBytes")
         limit = int(limit) if isinstance(limit, (int, float)) and limit >= 0 else 65536
+        # The whole of a long output is only in what process_read_output gives.
+        limit = min(limit, MAX_RESULT_STREAM_BYTES)
         return {"capture": capture, "limit": limit if capture else 0,
                 "captured": bytearray(), "observed": 0}
 
@@ -2972,6 +2838,9 @@ class GuestAgent:
 
     def prune_process_output_replay(self, state, stream):
         limit = state["output_replay_limit"]
+        if state.get("output_room") is not None:
+            # Room for the piece that was waited for, and for what was still in the pipe when the command ended.
+            limit += MAX_OUTPUT_CHUNK_BYTES + MAX_PENDING_STDIN_BYTES
         while state["output_replay_bytes"][stream] > limit:
             index = next(
                 (index for index, item in enumerate(state["output_chunks"])

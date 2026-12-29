@@ -14,8 +14,11 @@ public abstract class LinuxSandboxConformanceTests : AgentEnvironmentConformance
     private void RequireLinuxSandbox()
     {
         RequireProvider();
-        Skip.IfNot(OperatingSystem.IsLinux(), "The sandbox of another system.");
+        Skip.IfNot(RunsOnLinux, "The sandbox of another system.");
     }
+
+    /// <summary>Whether the sandboxes are on Linux, wherever the tests run.</summary>
+    protected virtual bool RunsOnLinux => OperatingSystem.IsLinux();
 
     [SkippableFact]
     public async Task ACommand_CannotUndoWhatItsSandboxHides()
@@ -69,7 +72,15 @@ public abstract class LinuxSandboxConformanceTests : AgentEnvironmentConformance
         RequireLinuxSandbox();
         await using var session = await OpenAsync(Create(Project, SandboxInternet.Only("allowed.example")));
         var access = await session.ForAgentAsync(new AgentEnvironmentSettings());
-        const string get = "get() { if command -v curl >/dev/null; then curl -s -m 20 -i \"$1\"; else wget -T 20 -O- \"$1\" 2>&1; fi; }; ";
+        const string get = """
+            get() {
+              if command -v curl >/dev/null; then curl -s -m 20 -i "$1"
+              elif command -v wget >/dev/null; then wget -T 20 -O- "$1" 2>&1
+              else python3 -c 'import sys, urllib.request; print(urllib.request.urlopen(sys.argv[1], timeout=20).status)' "$1" 2>&1
+              fi
+            }
+
+            """;
 
         Assert.Contains("403", (await RunAsync(access, get + "get http://refused.example/")).Output);
         // The name does not exist, so the filter lets it pass and then finds nothing there.

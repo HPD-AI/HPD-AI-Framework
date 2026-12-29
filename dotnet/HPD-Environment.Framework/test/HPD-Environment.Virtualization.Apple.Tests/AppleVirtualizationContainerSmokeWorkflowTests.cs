@@ -444,7 +444,6 @@ public sealed class AppleVirtualizationContainerSmokeWorkflowTests
             },
             Isolation = ProcessIsolationPolicy.Default with
             {
-                Mode = ProcessIsolationMode.Isolated,
                 Network = new NetworkEgressPolicy { Mode = NetworkEgressMode.Blocked },
             },
             Policy = ProcessInvocationPolicy.Default with
