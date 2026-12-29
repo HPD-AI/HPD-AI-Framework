@@ -554,9 +554,9 @@ public record MessageTurnStartedEvent : AgentTurnEvent
     public EnvironmentSettings? Environment { get; init; }
 
     /// <summary>
-    /// Gets where the run works, or null when that is the place of its session. Work the run causes stays there after a restart too.
+    /// Gets where the run works, or null when that is the runtime's default environment. Work the run causes stays there after a restart too.
     /// </summary>
-    public SessionPlace? Place { get; init; }
+    public RunPlace? Place { get; init; }
 }
 
 /// <summary>

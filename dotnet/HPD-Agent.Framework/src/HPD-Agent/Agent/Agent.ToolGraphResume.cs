@@ -75,7 +75,7 @@ internal sealed partial class Agent
                     CancellationToken.None).ConfigureAwait(false);
             }
             var capabilities = new RuntimeCapabilityRegistry(_runtimeContext?.RuntimeCapabilities);
-            var place = runConfig.Place = RunPlace.Of(Config?.Environment, runConfig.Place, session);
+            var place = runConfig.Place = RunPlace.Of(Config?.Environment, runConfig.Place);
             // Not for the thread: that its sandbox is a new one is for the agent's next turn to say.
             if (UsesEnvironment && Runtime.Environments.For(place, Config!, Runtime.Composition) is { } environment)
                 await environment.BindAsync(capabilities, thread: null, Config, runConfig, RuntimeOptions.RuntimeStopping).ConfigureAwait(false);

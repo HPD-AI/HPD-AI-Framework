@@ -133,8 +133,8 @@ public sealed class RunLimitsTests
         Assert.Equal(run.Security.PermissionOverrides.AsEnumerable(), limits.Security.PermissionOverrides);
         Assert.False(Settings.IsSet(limits.Security, "approval"));
 
-        var elsewhere = ReadBack(turn with { SessionId = "one", Place = new("gpu", "train") }, out _)!.Place;
-        Assert.Equal(new RunPlace("gpu", "train", "one", Follows: false), elsewhere);
+        var elsewhere = ReadBack(turn with { Place = new("gpu", "train") }, out _)!.Place;
+        Assert.Equal(new RunPlace("gpu", "train"), elsewhere);
 
         Assert.Null(ReadBack(turn, out var json));
         Assert.DoesNotContain("security", json, StringComparison.OrdinalIgnoreCase);

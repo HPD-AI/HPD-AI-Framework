@@ -10437,7 +10437,7 @@ export interface InlineHPDAgentMessageTurnStartedEventEnvironment {
 }
 
 export interface InlineHPDAgentMessageTurnStartedEventPlace {
-  environment?: string | null;
+  environment: string;
   sandbox?: string | null;
 }
 
@@ -20900,7 +20900,7 @@ export interface InlineSessionsSessionIdThreadsThreadIdInputsPostResponse202Appl
 }
 
 export interface InlineSessionsSessionIdThreadsThreadIdInputsPostResponse202ApplicationJsonResultAnyOf0TurnResultStartedPlace {
-  environment?: string | null;
+  environment: string;
   sandbox?: string | null;
 }
 

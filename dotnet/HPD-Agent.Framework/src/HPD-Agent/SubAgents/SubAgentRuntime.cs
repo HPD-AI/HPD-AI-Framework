@@ -1486,7 +1486,7 @@ internal static class SubAgentRuntime
         thread.SetParent(parent);
 
         session.LastActivity = thread.LastActivity;
-        await store.SaveRunningSessionAsync(session, cancellationToken).ConfigureAwait(false);
+        await store.SaveSessionAsync(session, cancellationToken).ConfigureAwait(false);
         if (handoff is null)
             await store.SaveInitialThreadAsync(sessionId, thread, cancellationToken).ConfigureAwait(false);
         else

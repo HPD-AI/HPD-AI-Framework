@@ -30,10 +30,10 @@ public sealed class RuntimeEnvironments : IReadOnlyCollection<RuntimeEnvironment
     public IEnumerator<RuntimeEnvironment> GetEnumerator() => _byName.Values.GetEnumerator();
     IEnumerator IEnumerable.GetEnumerator() => GetEnumerator();
 
-    /// <summary>The environment agents work in that name none, where the session names none either.</summary>
+    /// <summary>The environment of agents that name none and were started by no run that works elsewhere.</summary>
     internal RuntimeEnvironment? Default => _byName.GetValueOrDefault(EnvironmentPartNames.Default);
 
-    /// <summary>The environment one run of the agent works in; null when nothing named one and the runtime has no default one.</summary>
+    /// <summary>The environment one run of the agent works in; null when that is the default one and the runtime has none.</summary>
     /// <exception cref="AgentEnvironmentException">The place is gone, or does not have what the agent needs.</exception>
     internal RuntimeEnvironment? For(RunPlace place, AgentConfig agent, AgentRuntimeComposition composition)
     {
@@ -57,20 +57,6 @@ public sealed class RuntimeEnvironments : IReadOnlyCollection<RuntimeEnvironment
         }
 
         return environment;
-    }
-
-    /// <summary>Refuses a place the runtime does not have.</summary>
-    internal void Check(SessionPlace place)
-    {
-        var features = this[place.Environment ?? EnvironmentPartNames.Default].Features;
-        if (place.Sandbox is not { } sandbox)
-            return;
-        var known = features[EnvironmentFeatureIds.Commands]?.Parts.Select(static part => part.Name).ToArray() ?? [];
-        if (!known.Contains(sandbox) && (sandbox != EnvironmentPartNames.Default || known.Length > 0))
-        {
-            throw new AgentEnvironmentException(EnvironmentErrorCodes.PartMissing,
-                $"Environment '{place.Environment ?? EnvironmentPartNames.Default}' has no sandbox named '{sandbox}'. It has {(known.Length == 0 ? "none" : string.Join(", ", known))}.");
-        }
     }
 
     /// <summary>Forgets what a deleted thread had.</summary>

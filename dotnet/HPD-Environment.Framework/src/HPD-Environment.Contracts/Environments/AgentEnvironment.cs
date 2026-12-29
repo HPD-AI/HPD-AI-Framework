@@ -137,8 +137,6 @@ public static class EnvironmentPartKinds
     public const string Folder = "folder";
     public const string Sandbox = "sandbox";
     public const string Desktop = "desktop";
-    /// <summary>The whole environment: a thread whose agent was moved to another.</summary>
-    public const string Environment = "environment";
 }
 
 public readonly record struct EnvironmentPartRef(string Kind, string Name);

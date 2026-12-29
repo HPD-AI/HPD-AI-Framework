@@ -1062,7 +1062,7 @@ internal sealed partial class Agent : IAsyncDisposable
         if (session != null)
         {
             session.LastActivity = thread.LastActivity;
-            await store.SaveRunningSessionAsync(session, cancellationToken).ConfigureAwait(false);
+            await store.SaveSessionAsync(session, cancellationToken).ConfigureAwait(false);
         }
 
         var publisher = CreateEventPublisher(store, eventCoordinator);
@@ -1181,7 +1181,7 @@ internal sealed partial class Agent : IAsyncDisposable
         if (session != null)
         {
             session.LastActivity = thread.LastActivity;
-            await store.SaveRunningSessionAsync(session, cancellationToken).ConfigureAwait(false);
+            await store.SaveSessionAsync(session, cancellationToken).ConfigureAwait(false);
         }
 
         var replacements = replacementMessages
@@ -3723,7 +3723,7 @@ internal sealed partial class Agent : IAsyncDisposable
         errorScope ??= new TurnErrorScope(effectiveRunConfig);
         errorScope.RunConfig = effectiveRunConfig;
 
-        var place = effectiveRunConfig.Place = RunPlace.Of(Config?.Environment, effectiveRunConfig.Place, session);
+        var place = effectiveRunConfig.Place = RunPlace.Of(Config?.Environment, effectiveRunConfig.Place);
 
         try
         {
@@ -3738,7 +3738,7 @@ internal sealed partial class Agent : IAsyncDisposable
                 ParentSpanId = null,  // root span
                 Security     = effectiveRunConfig.Security,
                 Environment  = effectiveRunConfig.Environment,
-                Place        = UsesEnvironment && place is { Follows: false } ? new(place.Environment, place.Sandbox) : null
+                Place        = UsesEnvironment && place != RunPlace.Default ? place : null
             };
             using var providerAccountingScope = accountingBridge?.Collector is { } collector
                 ? ProviderOperationAccountingScope.Push(collector)
@@ -3911,15 +3911,6 @@ internal sealed partial class Agent : IAsyncDisposable
                 .ToArray();
 
             var environment = UsesEnvironment ? Runtime.Environments.For(place, Config!, Runtime.Composition) : null;
-            if (environment is not null && Config?.Environment is null or { Name: null, Sandbox: null } && thread is not null && place.Enter(thread))
-            {
-                await beforeTurnContext.NotifyAsync(
-                    new EnvironmentNotificationSource(HPD.Environment.Contracts.EnvironmentPartKinds.Environment, place.Environment),
-                    new ToolResultPayload(Text:
-                        "This conversation was moved, and you now work in another place. Files you made before, programs that were installed, and " +
-                        "commands that were running are not here, unless the file is in a folder that both places have. Look before you rely on them."),
-                    new AgentNotificationDelivery { WhenIdle = AgentNotificationWhenIdle.NextTurn }).ConfigureAwait(false);
-            }
 
             foreach (var replaced in environment is not null
                 ? await environment.BindAsync(
@@ -7614,7 +7605,7 @@ internal sealed partial class Agent : IAsyncDisposable
             ?? throw new InvalidOperationException(
                 "No session store configured. Use WithSessionStore() on AgentRuntimeBuilder to configure persistence.");
 
-        await store.SaveRunningSessionAsync(session, cancellationToken).ConfigureAwait(false);
+        await store.SaveSessionAsync(session, cancellationToken).ConfigureAwait(false);
 
         var descriptor = await store.GetThreadAsync(
             new ThreadKey(session.Id, thread.Id),

@@ -307,7 +307,7 @@ public partial class AgentRunConfig
     [JsonConverter(typeof(RunSettingsJsonConverter<EnvironmentSettings>))]
     public EnvironmentSettings? Environment { get; set; }
 
-    /// <summary>Where the run works. The runtime sets it; a caller that says where is an application that chose the session's place.</summary>
+    /// <summary>Where the run works. The runtime sets it; before that it is where the run works that caused this one.</summary>
     [JsonIgnore]
     internal RunPlace? Place { get; set; }
 

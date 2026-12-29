@@ -9,53 +9,22 @@ public sealed partial class AgentRuntime
     /// </summary>
     /// <param name="sessionId">Session identifier. If null, a new GUID is generated.</param>
     /// <param name="metadata">Optional metadata to attach to the session.</param>
-    /// <param name="place">
-    /// Where its agents work when their own definition names no place; omitted, the default environment. It is stored with the session.
-    /// </param>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>The session's first thread; <see cref="ThreadHandle.SessionId"/> is the session's id.</returns>
     /// <exception cref="InvalidOperationException">A session with the same ID already exists.</exception>
     public async Task<ThreadHandle> CreateSessionAsync(
         string? sessionId = null,
         Dictionary<string, object>? metadata = null,
-        SessionPlace? place = null,
         CancellationToken cancellationToken = default)
     {
         ThrowIfDisposed();
-        if (place is not null)
-            Environments.Check(place);
         var id = string.IsNullOrWhiteSpace(sessionId) ? Guid.NewGuid().ToString() : sessionId;
         var firstThreadId = Guid.NewGuid().ToString("N");
-        var session = await SessionStore.CreateSessionAsync(id, metadata, firstThreadId, place, cancellationToken)
+        var session = await SessionStore.CreateSessionAsync(id, metadata, firstThreadId, cancellationToken)
             .ConfigureAwait(false);
         await SessionStore.CreateThreadAsync(session.Id, firstThreadId, cancellationToken: cancellationToken)
             .ConfigureAwait(false);
         return new ThreadHandle(this, new ThreadKey(session.Id, firstThreadId));
-    }
-
-    /// <summary>
-    /// Chooses where a session's agents work from their next run on, when their own definition names no place. Their files do not move with
-    /// them; an agent that worked elsewhere before is told so in its next run. A run that is going on stays where it is.
-    /// </summary>
-    /// <param name="sessionId">Session identifier.</param>
-    /// <param name="place">The place; null is the default environment.</param>
-    /// <param name="cancellationToken">Cancellation token.</param>
-    /// <exception cref="SessionNotFoundException">The session does not exist.</exception>
-    /// <exception cref="HPD.Environment.Contracts.AgentEnvironmentException">The runtime does not have the place.</exception>
-    public async Task MoveSessionAsync(string sessionId, SessionPlace? place, CancellationToken cancellationToken = default)
-    {
-        ArgumentException.ThrowIfNullOrWhiteSpace(sessionId);
-        ThrowIfDisposed();
-        if (place is not null)
-            Environments.Check(place);
-        await SessionStoreQueryExtensions.WithSessionLockAsync(SessionStore, sessionId, async () =>
-        {
-            var session = await SessionStore.LoadSessionAsync(sessionId, cancellationToken).ConfigureAwait(false)
-                ?? throw new SessionNotFoundException(sessionId);
-            session.Place = place;
-            await SessionStore.SaveSessionAsync(session, cancellationToken).ConfigureAwait(false);
-            return true;
-        }, cancellationToken).ConfigureAwait(false);
     }
 
     /// <summary>Returns a handle on a known thread. Nothing is read: a missing thread fails on first use.</summary>
