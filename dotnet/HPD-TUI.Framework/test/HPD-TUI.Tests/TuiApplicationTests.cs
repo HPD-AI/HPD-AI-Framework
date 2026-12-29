@@ -40,7 +40,12 @@ public sealed class TuiApplicationTests
         using var terminal = new TestTerminal();
         using var app = new TuiApplication(terminal);
         var prompt = PromptView.Create();
-        using var cts = new CancellationTokenSource(TimeSpan.FromMilliseconds(40));
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        terminal.Wrote = () =>
+        {
+            if (prompt.Model.Value == "z")
+                _ = cts.CancelAsync();
+        };
 
         terminal.Enqueue(new KeyEvent(KeyCode.Character, new Rune('z')));
         app.SetRoot(prompt);
@@ -206,9 +211,10 @@ public sealed class TuiApplicationTests
     public async Task RunAsync_RoutesControlsAndFramesThroughOneBackpressureAwareTransport()
     {
         using var terminal = new TestTerminal();
-        var transport = new FrameBackpressureTransport();
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        // The app goes on for a moment, in which a frame too many would show.
+        var transport = new FrameBackpressureTransport { FrameWritten = () => cts.CancelAfter(20) };
         using var app = new TuiApplication(terminal, transport);
-        using var cts = new CancellationTokenSource(TimeSpan.FromMilliseconds(50));
         app.SetRoot(new Text("latest"));
 
         await app.RunAsync(cancellationToken: cts.Token);
@@ -225,9 +231,12 @@ public sealed class TuiApplicationTests
     {
         public List<string> Attempts { get; } = [];
         public int WaitCount { get; private set; }
+        public Action? FrameWritten { get; init; }
         public ValueTask<TerminalWriteResult> TryWriteFrameAsync(TerminalFrameLease frame, CancellationToken cancellationToken = default)
         {
             Attempts.Add(frame.Payload.ToString());
+            if (Attempts.Count == 3)
+                FrameWritten?.Invoke();
             return ValueTask.FromResult(Attempts.Count == 2
                 ? TerminalWriteResult.Backpressured
                 : TerminalWriteResult.Written);
@@ -246,6 +255,8 @@ public sealed class TuiApplicationTests
 
         public int WriteCount { get; private set; }
 
+        public Action? Wrote { get; set; }
+
         public string Output => _output.ToString();
 
         public bool CursorHidden { get; private set; }
@@ -262,6 +273,7 @@ public sealed class TuiApplicationTests
         {
             WriteCount++;
             _output.Append(text);
+            Wrote?.Invoke();
         }
 
         public void Flush()
