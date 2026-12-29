@@ -1023,7 +1023,12 @@ public sealed record ExecuteCommandPermissionWorkspaceScope
     public string? RelativeWorkingDirectory { get; init; }
 
     public string? ContentId { get; init; }
-    public string? EnvironmentId { get; init; }
+
+    /// <summary>The name of the environment the command runs in.</summary>
+    public string? Environment { get; init; }
+
+    /// <summary>The name of the sandbox in it: another sandbox can offer the same folder with other rights.</summary>
+    public string? Sandbox { get; init; }
 
     internal static ExecuteCommandPermissionWorkspaceScope From(
         RuntimeWorkspaceBinding? workspace, WorkspacePath? workingDirectory, RuntimeProcessExecutionBinding? process = null)
@@ -1040,8 +1045,10 @@ public sealed record ExecuteCommandPermissionWorkspaceScope
             RootPath = workspace.Paths.ToExecutionPath(new WorkspacePath(root.Id, string.Empty)).Value,
             RelativeWorkingDirectory = logical.RelativePath,
             ContentId = root.Content.Value,
-            // A saved rule must match after a restart, and the environment's own Id is new each time it opens.
-            EnvironmentId = process?.ExecutionTarget.Route.ProviderId?.Value ?? process?.EnvironmentId
+            // A saved rule must match after a restart. The environment's id is new each time it opens, so a rule given in one without a name
+            // is never used again.
+            Environment = process?.EnvironmentName ?? process?.EnvironmentId,
+            Sandbox = process?.SandboxName
         };
     }
 }

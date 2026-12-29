@@ -482,6 +482,8 @@ public sealed partial class FunctionExecutionContext : IConfigContext
         async ValueTask<AgentOperationReceipt> StartAsync()
         {
             var clientExecutionOwner = AcquireOperationExecutionOwner();
+            // The operation keeps them for the turn that reports it.
+            using var limits = RunLimits.Enter(RunConfig);
             try
             {
                 return await AgentLocalOperationScheduler.StartAsync(
@@ -493,7 +495,7 @@ public sealed partial class FunctionExecutionContext : IConfigContext
                     InvocationSnapshot,
                     metadata,
                     notification,
-                    work,
+                    WorkAsync,
                     _toolHarnessExecutionScope,
                     clientExecutionOwner,
                     cancellationToken,
@@ -505,6 +507,12 @@ public sealed partial class FunctionExecutionContext : IConfigContext
                     await clientExecutionOwner.DisposeAsync().ConfigureAwait(false);
                 throw;
             }
+        }
+        // The work outlives the function that started it.
+        async ValueTask<AgentOperationCompletion> WorkAsync(string id, CancellationToken token)
+        {
+            using var limits = RunLimits.Enter(RunConfig);
+            return await work(id, token).ConfigureAwait(false);
         }
         return _operationCommitGate is null
             ? StartAsync()

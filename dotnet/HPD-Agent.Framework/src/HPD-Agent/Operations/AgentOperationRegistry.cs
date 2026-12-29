@@ -39,6 +39,7 @@ internal sealed class AgentOperationRegistry : IAsyncDisposable
     {
         ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) != 0, this);
         ArgumentNullException.ThrowIfNull(initial);
+        initial = initial with { Limits = initial.Limits ?? RunLimits.Current };
         await _registrationLock.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {

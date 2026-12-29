@@ -733,6 +733,7 @@ internal sealed class FunctionExecutionCore
                                 : null);
                         if (preparation.ResolvedInvocation is { } preparedInvocation)
                             args.SetIngressProvenance(preparedInvocation.IngressProvenance);
+                        using var limits = RunLimits.Enter(effectiveRequest.RunConfig);
                         return effectiveRequest.Function is HPDAIFunctionFactory.HPDAIFunction hpdFunction
                             ? await hpdFunction.InvokeRawAsync(args, functionContext, effectiveRequest.CancellationToken ?? cancellationToken).ConfigureAwait(false)
                             : await effectiveRequest.Function.InvokeAsync(args, effectiveRequest.CancellationToken ?? cancellationToken).ConfigureAwait(false);

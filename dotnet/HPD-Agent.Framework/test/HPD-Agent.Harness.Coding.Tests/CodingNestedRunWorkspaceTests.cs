@@ -13,8 +13,15 @@ namespace HPD.Agent.Harness.Coding.Tests;
 public sealed class CodingNestedRunWorkspaceTests(Xunit.Abstractions.ITestOutputHelper output)
 {
     /// <summary>A function that starts a run without a config must not escape what its caller's run was limited to.</summary>
-    [Fact(Skip = "Open defect: derived work does not keep its origin run config yet (proposal 054).")]
-    public async Task RunStartedByAFunctionWithoutAConfig_KeepsTheCallersLimits()
+    [Fact]
+    public Task RunStartedByAFunctionWithoutAConfig_KeepsTheCallersLimits() => NestedRunStaysReadOnlyAsync(null);
+
+    /// <summary>A config of its own can take more away, but not give back what the caller's run lost.</summary>
+    [Fact]
+    public Task RunStartedByAFunctionThatAsksForMore_KeepsTheCallersLimits() =>
+        NestedRunStaysReadOnlyAsync(new AgentRunConfig { Environment = new() { Files = AgentFileAccess.ReadWrite } });
+
+    private async Task NestedRunStaysReadOnlyAsync(AgentRunConfig? nestedConfig)
     {
         var root = Directory.CreateTempSubdirectory("hpd-nested-workspace-");
         try
@@ -27,7 +34,7 @@ public sealed class CodingNestedRunWorkspaceTests(Xunit.Abstractions.ITestOutput
             {
                 callerAccess = context.RunConfig.Environment?.Files;
                 var other = (await runtime!.CreateSessionAsync()).SessionId;
-                await runtime.RunAsync("nested write", other, cancellationToken: token);
+                await runtime.RunAsync("nested write", other, runConfig: nestedConfig, cancellationToken: token);
                 return "followed up";
             }, new() { Name = "FollowUp", Description = "Starts another run." });
 

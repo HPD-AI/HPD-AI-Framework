@@ -350,6 +350,7 @@ public sealed partial class AgentRuntime : IAsyncDisposable
                 Admission = signal,
                 WhenBusy = options?.WhenBusy,
                 Scope = AgentRunScope.From(options) ?? input.Scope,
+                Limits = input.Limits ?? RunLimits.Current,
                 ResponseFormat = options?.ResponseFormat ?? input.ResponseFormat
             },
             cancellationToken);
@@ -454,6 +455,8 @@ public sealed partial class AgentRuntime : IAsyncDisposable
     {
         ArgumentNullException.ThrowIfNull(input);
         ThrowIfDisposed();
+        // Read before the first wait: the function that starts this run may not wait for it.
+        input = input with { Limits = input.Limits ?? RunLimits.Current };
         var agent = await GetAgentAsync(input.AgentId, cancellationToken).ConfigureAwait(false);
         return await agent.RunStructuredAsync<T>(input with { AgentId = null }, cancellationToken).ConfigureAwait(false);
     }

@@ -16,6 +16,8 @@ All notable changes to the HPD AI Framework are documented in this file.
 
 - **Desktops are part of the environment.** `Desktops = { ["editor"] = new() { Apps = [...] } }` on a `LocalEnvironment` (Linux, Windows, or an agent account on macOS) or a `DockerEnvironment`; `UseEnvironment(e => e.Desktop("editor"))` gives an agent one. Agents given the same desktop share its screen and apps, and can undo each other's work between two steps. The computer harness needs a desktop and stays connected to it between runs.
 - **`AppleVirtualizationEnvironment`** runs a runtime's agents in a Linux guest on a Mac. A guest cannot be kept off the internet yet, so it must be set to `Internet = SandboxInternet.All`, and cannot keep agents with different rights apart, so those are refused. Not yet run on a real Mac.
+- **A command allowed for good is saved with the names of its environment and sandbox** (`ExecuteCommandPermissionWorkspaceScope.Environment` and `Sandbox`, in place of `EnvironmentId`). It stays allowed when the environment opens again, and is asked about again in another sandbox. Rules saved before no longer match, so those commands are asked about once more.
+- **What a run was limited to holds for the runs it causes.** A run that a function or a workflow step starts, and the turn that reports finished background work, keep the caller's `Security` and `Environment` settings. A config of their own can only take more away. Automatic approval and waived permission checks are not passed on. They ran without those limits. After a restart the limits of unfinished background work are not known.
 
 ### Breaking changes
 

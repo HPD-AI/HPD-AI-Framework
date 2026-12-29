@@ -361,13 +361,16 @@ internal sealed class AgentNotificationDispatcher : IDisposable
             ? notification.Source.DefaultDeduplicationKey
             : notification.Delivery.DeduplicationKey;
 
-    /// <summary>Applies the delivery rules to one notification and delivers it, or records why it was not.</summary>
-    internal ValueTask NotifyAsync(AgentNotification notification, AgentNotificationAddress address)
+    /// <summary>
+    /// Applies the delivery rules to one notification and delivers it, or records why it was not. A turn it starts keeps
+    /// <paramref name="limits"/>, those of the run it comes from.
+    /// </summary>
+    internal ValueTask NotifyAsync(AgentNotification notification, AgentNotificationAddress address, RunLimits? limits = null)
     {
         ArgumentNullException.ThrowIfNull(notification);
         ArgumentNullException.ThrowIfNull(notification.Source);
         ArgumentNullException.ThrowIfNull(notification.Delivery);
-        return TrackAsync(() => HandleAsync(notification, address));
+        return TrackAsync(() => HandleAsync(notification, address, limits));
     }
 
     /// <summary>Records that a producer suppressed a notification before it reached the dispatcher's own rules.</summary>
@@ -401,7 +404,7 @@ internal sealed class AgentNotificationDispatcher : IDisposable
         }
     }
 
-    private async ValueTask HandleAsync(AgentNotification notification, AgentNotificationAddress address)
+    private async ValueTask HandleAsync(AgentNotification notification, AgentNotificationAddress address, RunLimits? limits)
     {
         var delivery = notification.Delivery;
         var decision = await EvaluateAsync(ScopedKey(address, KeyOf(notification)), delivery).ConfigureAwait(false);
@@ -437,7 +440,8 @@ internal sealed class AgentNotificationDispatcher : IDisposable
             SessionId = address.SessionId,
             ThreadId = address.ThreadId,
             RunConfig = runConfig,
-            SubAgentRunConfigs = subAgentRunConfigs
+            SubAgentRunConfigs = subAgentRunConfigs,
+            Limits = limits
         };
         var replaced = new List<AgentNotification>();
         try
