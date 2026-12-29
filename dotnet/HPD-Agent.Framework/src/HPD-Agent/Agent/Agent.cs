@@ -1062,7 +1062,7 @@ internal sealed partial class Agent : IAsyncDisposable
         if (session != null)
         {
             session.LastActivity = thread.LastActivity;
-            await store.SaveSessionAsync(session, cancellationToken).ConfigureAwait(false);
+            await store.SaveRunningSessionAsync(session, cancellationToken).ConfigureAwait(false);
         }
 
         var publisher = CreateEventPublisher(store, eventCoordinator);
@@ -1181,7 +1181,7 @@ internal sealed partial class Agent : IAsyncDisposable
         if (session != null)
         {
             session.LastActivity = thread.LastActivity;
-            await store.SaveSessionAsync(session, cancellationToken).ConfigureAwait(false);
+            await store.SaveRunningSessionAsync(session, cancellationToken).ConfigureAwait(false);
         }
 
         var replacements = replacementMessages
@@ -3905,7 +3905,19 @@ internal sealed partial class Agent : IAsyncDisposable
                 .Where(static message => message.GetSource() != AgentMessageSource.UserInput)
                 .ToArray();
 
-            foreach (var replaced in UsesEnvironment && Runtime.Environments.For(Config?.Environment) is { } environment
+            var place = effectiveRunConfig.Place = RunPlace.Of(Config?.Environment, effectiveRunConfig.Place, session);
+            var environment = UsesEnvironment ? Runtime.Environments.For(place, Config!, Runtime.Composition) : null;
+            if (environment is not null && Config?.Environment is null or { Name: null, Sandbox: null } && thread is not null && place.Enter(thread))
+            {
+                await beforeTurnContext.NotifyAsync(
+                    new EnvironmentNotificationSource(HPD.Environment.Contracts.EnvironmentPartKinds.Environment, place.Environment),
+                    new ToolResultPayload(Text:
+                        "This conversation was moved, and you now work in another place. Files you made before, programs that were installed, and " +
+                        "commands that were running are not here, unless the file is in a folder that both places have. Look before you rely on them."),
+                    new AgentNotificationDelivery { WhenIdle = AgentNotificationWhenIdle.NextTurn }).ConfigureAwait(false);
+            }
+
+            foreach (var replaced in environment is not null
                 ? await environment.BindAsync(
                     beforeTurnContext.RuntimeCapabilities,
                     thread is null ? null : new ThreadKey(thread.SessionId, thread.Id),
@@ -5369,8 +5381,8 @@ internal sealed partial class Agent : IAsyncDisposable
                         // A terminating function still owns a tool result. Commit and emit it before stopping.
                         if (state.IsTerminated) break;
 
-                        if (UsesEnvironment && Runtime.Environments.For(Config?.Environment) is { } used)
-                            await used.ThrowIfLostAsync(agentContext.RuntimeCapabilities, Config, effectiveRunConfig, effectiveCancellationToken).ConfigureAwait(false);
+                        if (environment is not null)
+                            await environment.ThrowIfLostAsync(agentContext.RuntimeCapabilities, Config, effectiveRunConfig, effectiveCancellationToken).ConfigureAwait(false);
                     }
                     else
                     {
@@ -6839,13 +6851,9 @@ internal sealed partial class Agent : IAsyncDisposable
                     $"Event type {input.GetType().Name} cannot be used as structured agent input.");
         }
 
-        if (input.Limits is { } limits)
-        {
-            // The caller's object is not ours to limit.
-            options = AgentRunConfigSnapshot.Capture(options, _chatClientResolver.Composition) ?? new AgentRunConfig();
-            limits.ApplyTo(options, Config?.Security);
-        }
-        options ??= new AgentRunConfig();
+        // The caller's object is not ours to change.
+        options = AgentRunConfigSnapshot.Capture(options, _chatClientResolver.Composition) ?? new AgentRunConfig();
+        input.Limits?.ApplyTo(options, Config?.Security);
         options.StructuredOutput ??= new StructuredOutputOptions();
 
         return (messages, session, thread, options);
@@ -7602,7 +7610,7 @@ internal sealed partial class Agent : IAsyncDisposable
             ?? throw new InvalidOperationException(
                 "No session store configured. Use WithSessionStore() on AgentRuntimeBuilder to configure persistence.");
 
-        await store.SaveSessionAsync(session, cancellationToken);
+        await store.SaveRunningSessionAsync(session, cancellationToken).ConfigureAwait(false);
 
         var descriptor = await store.GetThreadAsync(
             new ThreadKey(session.Id, thread.Id),

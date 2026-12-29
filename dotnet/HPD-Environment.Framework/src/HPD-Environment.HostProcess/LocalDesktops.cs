@@ -113,27 +113,10 @@ internal static class LocalDesktops
         };
     }
 
-    /// <summary>
-    /// Holds an account for one desktop, across processes: two would type over each other in the same session. The system lets go of the file
-    /// when the process ends, so nothing stale is left.
-    /// </summary>
-    internal static IDisposable ClaimAccount(string account, string? directory = null)
-    {
-        directory ??= Path.Combine(
-            System.Environment.GetFolderPath(System.Environment.SpecialFolder.LocalApplicationData, System.Environment.SpecialFolderOption.Create),
-            "HPD-Environment", "desktops");
-        Directory.CreateDirectory(directory);
-        try
-        {
-            return new FileStream(
-                Path.Combine(directory, Uri.EscapeDataString(account) + ".lock"), FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
-        }
-        catch (IOException error)
-        {
-            throw new AgentEnvironmentException(
-                EnvironmentErrorCodes.DesktopInUse, $"Another desktop already uses account '{account}'. Close it, or set up another account.", error);
-        }
-    }
+    /// <summary>Holds an account for one desktop, across processes: two would type over each other in the same session.</summary>
+    internal static IDisposable ClaimAccount(string account, string? directory = null) => HostClaim.Take("desktops", account, error =>
+        new AgentEnvironmentException(
+            EnvironmentErrorCodes.DesktopInUse, $"Another desktop already uses account '{account}'. Close it, or set up another account.", error), directory);
 
     private static SandboxServiceRequest[] AppServices(DesktopDefinition desktop) => desktop.Apps
         .Where(app => app.StartWithDesktop)

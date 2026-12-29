@@ -157,6 +157,18 @@ public static class SessionStoreQueryExtensions
             .ToArray();
     }
 
+    /// <summary>
+    /// Saves a session that a run has held since it began. A place chosen meanwhile stays: the run did not choose one.
+    /// </summary>
+    internal static Task SaveRunningSessionAsync(this ISessionStore store, Session session, CancellationToken cancellationToken) =>
+        WithSessionLockAsync(store, session.Id, async () =>
+        {
+            if (await store.LoadSessionAsync(session.Id, cancellationToken).ConfigureAwait(false) is { } stored)
+                session.Place = stored.Place;
+            await store.SaveSessionAsync(session, cancellationToken).ConfigureAwait(false);
+            return true;
+        }, cancellationToken);
+
     internal static async Task<T> WithSessionLockAsync<T>(
         ISessionStore store,
         string sessionId,

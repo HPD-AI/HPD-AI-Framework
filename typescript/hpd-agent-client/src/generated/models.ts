@@ -859,6 +859,7 @@ export interface DeclarativePIIDetector {
 }
 
 export interface EnvironmentSettings {
+  name?: string | null;
   sandbox?: string | null;
   files?: unknown;
   commands?: boolean | null;
@@ -1830,6 +1831,7 @@ export interface HPDAgentEnvironmentPartReplacedEvent {
   type: "ENVIRONMENT_PART_REPLACED";
   kind?: number | null;
   environmentId: string;
+  environmentName: string;
   partKind: string;
   partName: string;
   eventId?: string | null;
@@ -19573,6 +19575,7 @@ export interface InlineSubAgentRunConfigCollectionItemDescendantDefaultsContext 
 }
 
 export interface InlineSubAgentRunConfigCollectionItemDescendantDefaultsEnvironment {
+  name?: string | null;
   sandbox?: string | null;
   files?: unknown;
   commands?: boolean | null;
@@ -19962,6 +19965,7 @@ export interface InlineSubAgentRunConfigCollectionItemDescendantDefaultsVoiceUpl
 }
 
 export interface InlineSubAgentRunConfigCollectionItemEnvironment {
+  name?: string | null;
   sandbox?: string | null;
   files?: unknown;
   commands?: boolean | null;

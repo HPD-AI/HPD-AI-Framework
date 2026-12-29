@@ -243,12 +243,12 @@ public sealed class CodingEnvironmentTests : IDisposable
         using var subscription = runtime.Subscribe<EnvironmentPartReplacedEvent>(events.Enqueue);
         var worked = (await runtime.CreateSessionAsync()).SessionId;
 
-        await RunInAsync(worked);
-        await RunInAsync(worked);
+        await RunInAsync(runtime, worked);
+        await RunInAsync(runtime, worked);
         Assert.Empty(events);
         await runtime.Environment!.StopAsync();
         model.Requests.Clear();
-        await RunInAsync(worked);
+        await RunInAsync(runtime, worked);
 
         var replaced = Assert.Single(events);
         Assert.Equal((runtime.Environment.Id, "sandbox", "default"), (replaced.EnvironmentId, replaced.PartKind, replaced.PartName));
@@ -258,14 +258,8 @@ public sealed class CodingEnvironmentTests : IDisposable
         model.Requests.Clear();
         await RunAsync(runtime);
         Assert.DoesNotContain("agent_notification", Assert.Single(model.Requests), StringComparison.Ordinal);
-        await RunInAsync(worked);
+        await RunInAsync(runtime, worked);
         Assert.Single(events);
-
-        async Task RunInAsync(string session)
-        {
-            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
-            await runtime.RunAsync("Go.", session, cancellationToken: timeout.Token);
-        }
     }
 
     [RequiresBubblewrapTheory]
@@ -380,6 +374,141 @@ public sealed class CodingEnvironmentTests : IDisposable
         var error = await Assert.ThrowsAsync<ValidationException>(() => BuildAsync(null, new Script(), Coder()));
         Assert.Contains("needs 'files', but the runtime has no environment", error.Message, StringComparison.Ordinal);
     }
+
+    [RequiresBubblewrapFact]
+    public async Task ASessionChoosesWhereItsAgentsWork_AlsoAfterARestart()
+    {
+        var store = new FileSessionStore(_root.CreateSubdirectory("sessions").FullName, CodingEventTestCodec.Codec);
+        string session;
+        await using (var runtime = await TwoPlacesAsync(new Script(Command("echo x > one.txt")), Coder(), store))
+        {
+            session = (await runtime.CreateSessionAsync(place: new("docs"))).SessionId;
+            await RunInAsync(runtime, session);
+            Assert.Null(runtime.Environment!.Id);
+        }
+
+        var model = new Script(Command("echo x > one.txt"), Command("echo x > two.txt"));
+        await using (var runtime = await TwoPlacesAsync(model, Coder(), store))
+            await RunInAsync(runtime, session);
+
+        Assert.Equal(["one.txt", "two.txt"], Files(_docs));
+        Assert.Empty(Files(_project));
+        Assert.DoesNotContain("agent_notification", string.Join('\n', model.Requests), StringComparison.Ordinal);
+    }
+
+    [RequiresBubblewrapFact]
+    public async Task AnAgentThatNamesAPlace_StaysThere_WhateverItsSessionChose()
+    {
+        await using var runtime = await TwoPlacesAsync(new Script(Command("echo x > a.txt")), Coder().UseEnvironment(e => e.On("docs")));
+
+        await RunInAsync(runtime, (await runtime.CreateSessionAsync(place: new("default"))).SessionId);
+
+        Assert.Equal(["a.txt"], Files(_docs));
+        Assert.Empty(Files(_project));
+    }
+
+    [RequiresBubblewrapTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ASubAgentThatNamesNoPlace_WorksWhereItsCallerDoes(bool named)
+    {
+        var model = new Script(
+            new ScriptedCall("SubAgents", new
+            {
+                invocation = new { mode = "synchronous" },
+                arguments = new { request = new { action = "worker", input = "Write child.txt.", context = "fresh" } }
+            }))
+        { Child = [Call("WriteFile", new { path = "child.txt", content = "x" })] };
+        // Its caller works in "docs" because its definition says so, or because the session does.
+        await using var runtime = await TwoPlacesAsync(model, named ? Coder().UseEnvironment(e => e.On("docs")) : Coder());
+
+        await RunInAsync(runtime, (await runtime.CreateSessionAsync(place: named ? null : new("docs"))).SessionId);
+
+        Assert.Single(model.ChildResults);
+        Assert.Equal(["child.txt"], Files(_docs));
+        Assert.Empty(Files(_project));
+    }
+
+    [RequiresBubblewrapFact]
+    public async Task ASessionThatMoved_TellsItsAgentOnce_AndWorksThere()
+    {
+        var model = new Script(Command("echo x > one.txt"));
+        await using var runtime = await TwoPlacesAsync(model, Coder());
+        var session = (await runtime.CreateSessionAsync()).SessionId;
+        await RunInAsync(runtime, session);
+
+        await runtime.MoveSessionAsync(session, new("docs"));
+        model.Requests.Clear();
+        model.Restart(Command("echo x > one.txt"), Command("echo x > two.txt"));
+        await RunInAsync(runtime, session);
+        Assert.Contains("<agent_notification source=\"environment\" environment=\"docs\">", model.Requests[0], StringComparison.Ordinal);
+
+        await RunInAsync(runtime, session);
+        Assert.Equal(1, model.Requests[^1].Split("<agent_notification").Length - 1);
+        Assert.Equal(["one.txt"], Files(_project));
+        Assert.Equal(["two.txt"], Files(_docs));
+
+        await runtime.MoveSessionAsync(session, null);
+        await RunInAsync(runtime, session);
+        Assert.Equal(2, model.Requests[^1].Split("<agent_notification").Length - 1);
+    }
+
+    [RequiresBubblewrapFact]
+    public async Task ASessionThatMovesDuringARun_MovesAfterIt()
+    {
+        var model = new Script(Command("echo x > one.txt"), Command("echo x > two.txt"));
+        await using var runtime = await TwoPlacesAsync(model, Coder());
+        var session = (await runtime.CreateSessionAsync()).SessionId;
+        model.OnRequest = requests => requests == 3 ? runtime.MoveSessionAsync(session, new("docs")) : Task.CompletedTask;
+
+        await RunInAsync(runtime, session);
+        Assert.Equal(["one.txt", "two.txt"], Files(_project));
+
+        // What the run saved about its session did not take the move back.
+        model.Restart(Command("echo x > one.txt"), Command("echo x > two.txt"), Command("echo x > three.txt"));
+        await RunInAsync(runtime, session);
+        Assert.Equal(["three.txt"], Files(_docs));
+    }
+
+    [RequiresBubblewrapFact]
+    public async Task APlaceTheRuntimeDoesNotHave_OrThatLacksWhatTheAgentNeeds_IsRefused()
+    {
+        var store = new FileSessionStore(_root.CreateSubdirectory("sessions").FullName, CodingEventTestCodec.Codec);
+        string session;
+        await using (var runtime = await TwoPlacesAsync(new Script(), Coder().UseEnvironment(e => e.Files("project")), store,
+            new LocalEnvironment { Folders = { ["project"] = _project } }))
+        {
+            foreach (var place in new SessionPlace[] { new("gone"), new("docs", Sandbox: "gone"), new(Sandbox: "gone") })
+                Assert.Equal(EnvironmentErrorCodes.PartMissing,
+                    (await Assert.ThrowsAsync<AgentEnvironmentException>(() => runtime.CreateSessionAsync(place: place))).Code);
+
+            session = (await runtime.CreateSessionAsync(place: new("docs"))).SessionId;
+            var refused = await Assert.ThrowsAnyAsync<Exception>(() => RunInAsync(runtime, session));
+            Assert.Contains("'environment.files' names folder 'project', which environment 'docs' does not have", refused.ToString(), StringComparison.Ordinal);
+        }
+
+        // A runtime that no longer has the place does not use its default instead.
+        var model = new Script();
+        await using var other = await BuildAsync(new LocalEnvironment(_project), model, Coder(), configure: builder => builder.WithSessionStore(store));
+        var missing = await Assert.ThrowsAnyAsync<Exception>(() => RunInAsync(other, session));
+        Assert.Contains(EnvironmentErrorCodes.PartMissing, missing.ToString(), StringComparison.Ordinal);
+        Assert.Empty(model.Requests);
+    }
+
+    private Task<AgentRuntime> TwoPlacesAsync(Script model, AgentConfig agent, ISessionStore? store = null, IAgentEnvironment? first = null) =>
+        BuildAsync(first ?? new LocalEnvironment(_project), model, agent, configure: builder =>
+        {
+            builder.AddEnvironment("docs", new LocalEnvironment(_docs));
+            if (store is not null) builder.WithSessionStore(store);
+        });
+
+    private static async Task RunInAsync(AgentRuntime runtime, string session)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+        await runtime.RunAsync("Go.", session, cancellationToken: timeout.Token);
+    }
+
+    private static string[] Files(string folder) => [.. Directory.GetFiles(folder).Select(file => Path.GetFileName(file)).Order()];
 
     [RequiresBubblewrapFact]
     public async Task ACommandAllowedForGood_IsStillAllowedAfterARestart()
@@ -511,8 +640,9 @@ public sealed class CodingEnvironmentTests : IDisposable
 
                 if (tools.Contains(plan[index].Tool))
                     yield return Update($"call-{index}", plan[index].Tool, plan[index].Args);
-                else if (!results.ContainsKey("open"))
-                    yield return Update("open", nameof(CodingToolHarness), new { });
+                else if (!messages.Last().Contents.OfType<FunctionResultContent>().Any(last => last.CallId.StartsWith("open", StringComparison.Ordinal)))
+                    // The harness closes after each turn.
+                    yield return Update($"open-{results.Count}", nameof(CodingToolHarness), new { });
                 else
                     yield return Text("no tool " + plan[index].Tool);
                 yield break;

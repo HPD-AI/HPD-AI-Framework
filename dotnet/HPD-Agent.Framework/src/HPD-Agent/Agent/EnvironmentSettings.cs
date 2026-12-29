@@ -57,7 +57,7 @@ public sealed partial record EnvironmentSettings
         var settings = RunSections.Environment.Resolve(definition, run);
         return new AgentEnvironmentSettings
         {
-            Sandbox = settings.Sandbox,
+            Sandbox = run?.Place is { } place ? place.Sandbox : settings.Sandbox,
             Files = settings.Files,
             // A run that takes the files away takes the commands with them. A definition that contradicts itself was refused already.
             Commands = settings.Files is { GrantsNothing: true } ? false : settings.Commands,

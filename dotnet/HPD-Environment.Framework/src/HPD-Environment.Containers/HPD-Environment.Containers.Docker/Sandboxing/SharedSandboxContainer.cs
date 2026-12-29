@@ -1,6 +1,7 @@
 namespace HPD.Environment.Containers.Docker;
 
 using HPD.Environment.Contracts;
+using HPD.Environment.Runtime;
 using HPD.Environment.Sandboxing.Container;
 
 /// <summary>What the container of an environment's sandboxes holds.</summary>
@@ -29,6 +30,7 @@ internal sealed class SharedSandboxContainer(DockerContainersProviderState state
 
     private readonly SemaphoreSlim _gate = new(1, 1);
     private string? _running;
+    private readonly List<IDisposable> _claims = [];
 
     public IReadOnlyList<SharedSandboxFolder> Folders => definition.Folders;
 
@@ -46,16 +48,20 @@ internal sealed class SharedSandboxContainer(DockerContainersProviderState state
                 _running = null;
             }
 
-            string container = await CreateAsync(image, resources, cancellationToken).ConfigureAwait(false);
+            Claim();
+            string? container = null;
             try
             {
+                container = await CreateAsync(image, resources, cancellationToken).ConfigureAwait(false);
                 await StartAsync(container, cancellationToken).ConfigureAwait(false);
                 foreach (var folder in definition.Folders.Where(folder => folder.Copied))
                     await CopyInAsync(container, folder, cancellationToken).ConfigureAwait(false);
             }
             catch
             {
-                await RemoveAsync(container).ConfigureAwait(false);
+                if (container is not null)
+                    await RemoveAsync(container).ConfigureAwait(false);
+                Release();
                 throw;
             }
 
@@ -65,6 +71,34 @@ internal sealed class SharedSandboxContainer(DockerContainersProviderState state
         {
             _gate.Release();
         }
+    }
+
+    /// <summary>Holds the folders that are copied, until the copies are written back.</summary>
+    private void Claim()
+    {
+        if (_claims.Count > 0)
+            return;
+        try
+        {
+            foreach (var folder in definition.Folders.Where(folder => folder.Copied))
+            {
+                string path = Path.TrimEndingDirectorySeparator(Path.GetFullPath(folder.Source));
+                _claims.Add(HostClaim.Take("copied-folders", path, error => new AgentEnvironmentException(EnvironmentErrorCodes.FolderInUse,
+                    $"Folder '{path}' is already copied into another environment, and each would write its copy back over the other's. Close that one, " +
+                    "or give this one the folder without Copy.", error)));
+            }
+        }
+        catch
+        {
+            Release();
+            throw;
+        }
+    }
+
+    private void Release()
+    {
+        _claims.ForEach(static claim => claim.Dispose());
+        _claims.Clear();
     }
 
     /// <summary>Has the helper do something other than start a command. Returns whether the container still ran.</summary>
@@ -128,6 +162,7 @@ internal sealed class SharedSandboxContainer(DockerContainersProviderState state
         }
         finally
         {
+            Release();
             _gate.Release();
         }
     }

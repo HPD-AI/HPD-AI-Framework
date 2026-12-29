@@ -23,6 +23,7 @@ namespace HPD.Agent;
 )]
 // Session types
 [JsonSerializable(typeof(Session))]
+[JsonSerializable(typeof(SessionPlace))]
 [JsonSerializable(typeof(Thread))]
 [JsonSerializable(typeof(ThreadDescriptor))]
 [JsonSerializable(typeof(ThreadForkDescriptor))]

@@ -29,7 +29,7 @@ public sealed class AgentSessionService : IAgentSessionService
                 [SessionDto.TitleMetadataKey] = request.Title
             };
         }
-        var sessionId = (await _host.Runtime.CreateSessionAsync(request?.SessionId, metadata, cancellationToken)
+        var sessionId = (await _host.Runtime.CreateSessionAsync(request?.SessionId, metadata, cancellationToken: cancellationToken)
             .ConfigureAwait(false)).SessionId;
         var session = await Store.LoadSessionAsync(sessionId, cancellationToken).ConfigureAwait(false)
             ?? throw new InvalidOperationException($"Session '{sessionId}' not found after creation.");

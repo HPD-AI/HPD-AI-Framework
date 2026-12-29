@@ -47,6 +47,12 @@ public class Session
     /// </summary>
     public string? FirstThreadId { get; internal set; }
 
+    /// <summary>
+    /// Where the session's agents work when they name no place themselves; null is the runtime's default environment. Only application code
+    /// sets it: <see cref="AgentRuntime.CreateSessionAsync"/> and <see cref="AgentRuntime.MoveSessionAsync"/>.
+    /// </summary>
+    public SessionPlace? Place { get; internal set; }
+
     /// <summary>Session-level metadata (not thread-specific)</summary>
     public Dictionary<string, object> Metadata { get; init; }
 
@@ -107,10 +113,12 @@ public class Session
         DateTime lastActivity,
         Dictionary<string, object> metadata,
         Dictionary<string, string> middlewareState,
-        string? firstThreadId = null)
+        string? firstThreadId = null,
+        SessionPlace? place = null)
     {
         Id = id;
         FirstThreadId = firstThreadId;
+        Place = place;
         CreatedAt = createdAt;
         LastActivity = lastActivity;
         Metadata = metadata;

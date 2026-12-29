@@ -191,7 +191,7 @@ public sealed partial class AgentRuntime : IAsyncDisposable
     public string Id { get; }
 
     /// <summary>The environment of agents that name none, or null when the runtime was built without one.</summary>
-    public RuntimeEnvironment? Environment => Environments.For(null);
+    public RuntimeEnvironment? Environment => Environments.Default;
 
     /// <summary>Every environment the runtime was built with, the default one included.</summary>
     public RuntimeEnvironments Environments { get; }

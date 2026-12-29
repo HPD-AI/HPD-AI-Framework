@@ -1,8 +1,8 @@
 {
   "irVersion": "1.0",
   "generatorVersion": "0.1.0",
-  "sourceOpenApiSha256": "sha256:eceb7a9102fe8b90c193da98511ab1e03d580fd2e0cfbead725a50209c764390",
-  "eventDigest": "20bd46d0f348bff19cd93be283b017e695addff78f3b2b240a79368feb884310",
+  "sourceOpenApiSha256": "sha256:d3d9ebf11b7bb81dcd6f0817493bd03b180e9a829b9028c45fd809ca40480ff8",
+  "eventDigest": "a1ea886794c225ea666b1acd2961a946a5a02ff0e7452701c15a9badaba4e1fd",
   "inputDigest": "sha256:ee51e51b01558baa0f71e851c629fd436ef407364aa1ea7b054077e82178a9f5",
   "api": {
     "title": "HPD Agent API",
@@ -7238,6 +7238,18 @@
         "kind": "object",
         "nullable": false,
         "properties": [
+          {
+            "name": "name",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": true,
+              "annotations": {
+                "x-runSettable": false
+              }
+            }
+          },
           {
             "name": "sandbox",
             "required": false,
@@ -16769,6 +16781,15 @@
             }
           },
           {
+            "name": "environmentName",
+            "required": true,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": false
+            }
+          },
+          {
             "name": "partKind",
             "required": true,
             "type": {
@@ -16958,13 +16979,14 @@
         ],
         "requiredProperties": [
           "environmentId",
+          "environmentName",
           "partKind",
           "partName",
           "type"
         ],
         "objectModel": true,
         "annotations": {
-          "x-hpd-event-contract-digest": "5b375ba14e5b1d8663cd2f5422a5f3cae3a26e122018b2e57a1381e46609be53",
+          "x-hpd-event-contract-digest": "19543539f40236a6e6e0ae9164f4df6eb52633131084fadb93de330e632ee30f",
           "x-hpd-event-discriminator": "ENVIRONMENT_PART_REPLACED",
           "x-hpd-event-durability": "Durable",
           "x-hpd-event-family": "environment",
@@ -169643,6 +169665,18 @@
         "nullable": true,
         "properties": [
           {
+            "name": "name",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": true,
+              "annotations": {
+                "x-runSettable": false
+              }
+            }
+          },
+          {
             "name": "sandbox",
             "required": false,
             "type": {
@@ -172979,6 +173013,18 @@
         "kind": "object",
         "nullable": true,
         "properties": [
+          {
+            "name": "name",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": true,
+              "annotations": {
+                "x-runSettable": false
+              }
+            }
+          },
           {
             "name": "sandbox",
             "required": false,

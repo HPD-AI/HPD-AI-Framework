@@ -125,6 +125,30 @@ public sealed class DockerEnvironmentTests : LinuxSandboxConformanceTests
     };
 
     [SkippableFact]
+    public async Task AFolder_IsCopiedIntoOneEnvironmentAtATime()
+    {
+        RequireProvider();
+        ProvisionedEnvironment Copying()
+        {
+            var environment = Create(folder: null);
+            environment.Folders["project"] = new FolderDefinition(Project) { Copy = true };
+            return environment;
+        }
+
+        await using (var first = await OpenAsync(Copying()))
+        {
+            var (exit, output) = await RunAsync(await first.ForAgentAsync(new()), "echo first > /workspaces/project/a.txt");
+            Assert.True(exit == 0, output);
+            await using var second = await OpenAsync(Copying());
+            var refused = await Assert.ThrowsAsync<AgentEnvironmentException>(async () => await second.ForAgentAsync(new()));
+            Assert.Equal(EnvironmentErrorCodes.FolderInUse, refused.Code);
+        }
+
+        await using var next = await OpenAsync(Copying());
+        Assert.Equal((0, "first\n"), await RunAsync(await next.ForAgentAsync(new()), "cat /workspaces/project/a.txt"));
+    }
+
+    [SkippableFact]
     public async Task Desktops_ShareTheContainer_AndDoNotSeeEachOther()
     {
         RequireProvider();

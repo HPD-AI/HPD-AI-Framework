@@ -137,6 +137,8 @@ public static class EnvironmentPartKinds
     public const string Folder = "folder";
     public const string Sandbox = "sandbox";
     public const string Desktop = "desktop";
+    /// <summary>The whole environment: a thread whose agent was moved to another.</summary>
+    public const string Environment = "environment";
 }
 
 public readonly record struct EnvironmentPartRef(string Kind, string Name);
@@ -249,6 +251,9 @@ public static class EnvironmentErrorCodes
 
     /// <summary>Another desktop already uses the account.</summary>
     public const string DesktopInUse = "desktop_in_use";
+
+    /// <summary>Another environment has a copy of the folder, and both would write theirs back.</summary>
+    public const string FolderInUse = "folder_in_use";
 
     /// <summary>The environment cannot find the session it was asked to reconnect to.</summary>
     public const string ReconnectFailed = "environment_reconnect_failed";

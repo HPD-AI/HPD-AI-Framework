@@ -4,11 +4,11 @@ using HPD.Agent.Permissions;
 namespace HPD.Agent;
 
 /// <summary>
-/// What one run was limited to: its security and environment settings. Work the run causes keeps them: a run one of its functions starts, and
+/// What one run was limited to, its security and environment settings, and where it works. Work the run causes keeps them: a run one of its functions starts, and
 /// the turn that reports its background work. Only what takes something away is passed on: a run that approves everything by itself does not make
 /// the runs it causes do so.
 /// </summary>
-internal sealed record RunLimits(AgentSecuritySettings? Security, EnvironmentSettings? Environment)
+internal sealed record RunLimits(AgentSecuritySettings? Security, EnvironmentSettings? Environment, RunPlace? Place = null)
 {
     private static readonly AsyncLocal<Scope?> s_scope = new();
 
@@ -16,7 +16,7 @@ internal sealed record RunLimits(AgentSecuritySettings? Security, EnvironmentSet
     internal static RunLimits? Current => s_scope.Value?.Limits;
 
     internal static RunLimits? Of(AgentRunConfig? run) =>
-        run is { Security: null, Environment: null } or null ? null : new RunLimits(run.Security, run.Environment);
+        run is { Security: null, Environment: null, Place: null } or null ? null : new RunLimits(run.Security, run.Environment, run.Place);
 
     /// <summary>
     /// Makes the limits of <paramref name="run"/> current until the result is disposed. After that they are gone also for whatever still runs
@@ -28,8 +28,11 @@ internal sealed record RunLimits(AgentSecuritySettings? Security, EnvironmentSet
     /// Takes away from <paramref name="run"/> what these limits do not allow. What the run says itself still holds where it is stricter, and
     /// nothing here gives an agent more than <paramref name="definition"/> does.
     /// </summary>
-    internal void ApplyTo(AgentRunConfig run, AgentSecuritySettings? definition) =>
+    internal void ApplyTo(AgentRunConfig run, AgentSecuritySettings? definition)
+    {
         RunSections.Compose(run, new AgentRunConfig { Security = SecurityOver(run, definition), Environment = Environment });
+        run.Place = Place ?? run.Place;
+    }
 
     private AgentSecuritySettings? SecurityOver(AgentRunConfig run, AgentSecuritySettings? definition)
     {

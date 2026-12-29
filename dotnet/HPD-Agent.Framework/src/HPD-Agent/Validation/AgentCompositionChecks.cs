@@ -18,7 +18,7 @@ internal static class AgentCompositionChecks
         CheckProviders(config, composition, errors);
         CheckHarnesses(config, composition, errors);
         CheckMiddleware(config, composition, errors);
-        CheckEnvironment(config, composition, errors);
+        CheckEnvironment(config, config.Environment ?? new EnvironmentSettings(), composition, errors);
     }
 
     private static void CheckProviders(AgentConfig config, AgentRuntimeComposition composition, List<string> errors)
@@ -98,9 +98,8 @@ internal static class AgentCompositionChecks
         }
     }
 
-    private static void CheckEnvironment(AgentConfig config, AgentRuntimeComposition composition, List<string> errors)
+    internal static void CheckEnvironment(AgentConfig config, EnvironmentSettings settings, AgentRuntimeComposition composition, List<string> errors)
     {
-        var settings = config.Environment ?? new EnvironmentSettings();
         var environment = settings.Name ?? EnvironmentPartNames.Default;
         if (!composition.Environments.TryGetValue(environment, out var offered))
         {
