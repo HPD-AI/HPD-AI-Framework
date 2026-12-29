@@ -748,7 +748,10 @@ internal sealed partial class VoiceCallSession : ICallSessionControl
                 _unheard = false;
         }
 
-        /// <summary>The turn was sent or let go, with what was said before the caller speaks again.</summary>
+        /// <summary>
+        /// The turn was sent or let go, with what was said before the caller speaks again. With a provider that commits on its
+        /// own, a second sentence already spoken whose final is still to come is not known here: a hang-up before it loses it.
+        /// </summary>
         public void NothingOwed()
         {
             Owed.Clear();
@@ -757,9 +760,10 @@ internal sealed partial class VoiceCallSession : ICallSessionControl
     }
 
     // The turn loop ended, at a hang-up or because speech to text did: what the caller said that may not be saved yet, for
-    // KeepConversationAsync, next to the turns it sent: a turn whose send was broken off, and words already final whose end of
-    // turn was not decided, unless they would not have been a turn. A caller who hung up in mid-sentence is waited for, up to
-    // LastWordsWait: speech to text is told that the speech has ended, and gives the final it owes.
+    // KeepConversationAsync, next to the turns it sent: a turn whose send was broken off, and words whose end of turn was not
+    // decided, unless they would not have been a turn. A caller who hung up in mid-sentence is waited for, up to
+    // LastWordsWait: speech to text is told that the speech has ended, and gives the final it owes. Without it the interim
+    // text is kept, as in a turn whose wait for the final ran out.
     private async Task HandOverLastWordsAsync(
         VoiceCallSetup setup,
         PendingTurn pending,
@@ -808,7 +812,6 @@ internal sealed partial class VoiceCallSession : ICallSessionControl
                 _logger.LogDebug(exception, "Call {CallId}: speech to text failed after the hang-up.", _call.Id);
             }
         }
-        turn.DropInterim();
         // Words said while a permission request waits answer it and are not a turn.
         if (!turn.IsEmpty && !answering && !IsOnlyHesitation(setup.Voice, turn.Text) &&
             IsTurn(setup.Voice, turn.Text, pending.Over || pending.BargedIn, pending.Cut))

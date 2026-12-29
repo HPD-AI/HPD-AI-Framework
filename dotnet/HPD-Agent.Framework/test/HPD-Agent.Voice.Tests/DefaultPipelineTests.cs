@@ -204,6 +204,34 @@ public sealed class DefaultPipelineTests
         Assert.True(closesSlowly || stt.Disposed);
     }
 
+    // Final text wins over the text so far, also when it is empty; without it the text so far is kept.
+    [Theory]
+    [InlineData("please cancel my order", "please cancel my order")]
+    [InlineData("", null)]
+    [InlineData(null, "please cancer my")]
+    public async Task HangingUpInMidSentence_KeepsTheTextSoFar_OnlyWithoutAFinal(string? final, string? saved)
+    {
+        var provider = new VoiceFakeProvider();
+        provider.SpeechToText.Partial = "please cancer my";
+        if (final is null)
+            provider.SpeechToText.Finals = new TaskCompletionSource().Task;
+        else
+            provider.SpeechToText.Lines.Enqueue(final);
+        await using var runtime = await BuildAsync(provider, Agent(new ScriptedChatClient()));
+        var partials = new ConcurrentQueue<UserAudioTranscriptDeltaEvent>();
+        runtime.Subscribe<UserAudioTranscriptDeltaEvent>(partials.Enqueue);
+        var (call, answering, thread, speech) = await SpeakingAsync(runtime, provider);
+        await WaitUntilAsync(() => speech.Count == 1 && !partials.IsEmpty, "the caller is heard speaking");
+
+        await call.HangUpAsync();
+        await answering.WaitAsync(Wait);
+
+        var events = await Journal(runtime, thread);
+        string[] expected = saved is null ? [] : [saved];
+        Assert.Equal(expected, events.OfType<UserMessageEvent>().Select(static said => said.Text));
+        Assert.Equal(expected, events.OfType<UserAudioTranscriptCompletedEvent>().Select(static said => said.Text));
+    }
+
     [Fact]
     public async Task HangingUpInMidSentence_WaitsOnlySoLong_ForWordsThatDoNotCome()
     {
@@ -954,6 +982,9 @@ internal sealed class FakeStreamingSpeechToText : ISpeechToTextClient, IStreamin
     /// <summary>Whether the provider finds the end of speech itself: silence after a voice is answered by the next line.</summary>
     public bool EndsAtSilence { get; set; }
 
+    /// <summary>The text so far, given at the first voice.</summary>
+    public string? Partial { get; set; }
+
     /// <summary>How long after the silence that line comes.</summary>
     public TimeSpan LineDelay { get; set; }
 
@@ -1022,9 +1053,20 @@ internal sealed class FakeStreamingSpeechToText : ISpeechToTextClient, IStreamin
         public async ValueTask WriteAudioAsync(StreamingSpeechToTextAudioChunk chunk, CancellationToken cancellationToken = default)
         {
             await owner.StepAsync("write");
+            var silent = chunk.Payload.Span.IndexOfAnyExcept((byte)0) < 0;
+            if (!silent && owner.Partial is { } partial)
+            {
+                owner.Partial = null;
+                _observations.Writer.TryWrite(new StreamingSpeechToTextObservation
+                {
+                    ProviderSessionEpoch = 1,
+                    Sequence = Interlocked.Increment(ref _sequence),
+                    Kind = StreamingSpeechToTextObservationKind.PartialTranscript,
+                    Text = partial
+                });
+            }
             if (!owner.EndsAtSilence)
                 return;
-            var silent = chunk.Payload.Span.IndexOfAnyExcept((byte)0) < 0;
             if (silent && _voice && owner.Lines.TryDequeue(out var line))
                 _ = AnswerLaterAsync(line);
             _voice = !silent;

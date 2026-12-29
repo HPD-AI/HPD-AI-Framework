@@ -152,7 +152,7 @@ public class PIIMiddleware : IAgentMiddleware
                         split.AddRange(found);
                         // What is left of them is one text in the place of the first.
                         message.Contents[index] = new TextContent(
-                            await ReplaceAsync(joined, WithoutOverlaps(joined, split)).ConfigureAwait(false));
+                            await ReplaceAsync(joined, split).ConfigureAwait(false));
                         foreach (var text in texts.Skip(1).Reverse())
                             message.Contents.RemoveAt(text);
                         continue;
@@ -213,7 +213,9 @@ public class PIIMiddleware : IAgentMiddleware
             var length = Math.Max(before.StartIndex + before.Length, match.StartIndex + match.Length) - before.StartIndex;
             longest = Math.Max(longest, match.Length);
             var sameKind = match.Strategy == before.Strategy &&
-                (match.Strategy == PIIStrategy.Allow || match.PIIType == before.PIIType && length == Math.Max(before.Length, match.Length));
+                (match.Strategy == PIIStrategy.Allow ||
+                 length == Math.Max(before.Length, match.Length) &&
+                 (match.PIIType == before.PIIType || match.Strategy != PIIStrategy.Mask || kind.PIIType != "Email"));
             separate[^1] = kind with
             {
                 StartIndex = before.StartIndex,
@@ -445,7 +447,6 @@ public class PIIMiddleware : IAgentMiddleware
         List<PIIMatch> allMatches,
         Func<string, PIIStrategy, int, Task> emitAsync)
     {
-
         // Check for any Block strategies first
         var blockedMatch = allMatches.FirstOrDefault(m => m.Strategy == PIIStrategy.Block);
         if (blockedMatch != null)
@@ -457,7 +458,7 @@ public class PIIMiddleware : IAgentMiddleware
         }
 
         // Sort matches by position (descending) to replace from end to start
-        var sortedMatches = allMatches
+        var sortedMatches = WithoutOverlaps(text, allMatches)
             .OrderByDescending(m => m.StartIndex)
             .ToList();
 
