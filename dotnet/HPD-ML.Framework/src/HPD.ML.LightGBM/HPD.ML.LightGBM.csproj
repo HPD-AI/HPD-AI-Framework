@@ -15,9 +15,32 @@
   </ItemGroup>
 
   <ItemGroup>
-    <!-- The native library for win-x64, linux-x64 and osx-x64. Its build targets do not flow to consumers on purpose:
+    <!-- The native library for win-x64, linux-x64 and osx-x64; the two below are ours. Its build targets do not flow to consumers on purpose:
          they reject every other architecture, where scoring a trained model still works. -->
     <PackageReference Include="LightGBM" Version="4.7.0" />
+  </ItemGroup>
+
+  <!-- LightGBM's library for osx-arm64 and linux-arm64, which eng/lightgbm/build-native.sh builds (see there). What is in
+       this directory goes into the package. A project reference has no runtimes/ folder of a package, so the library for
+       the machine that builds is also copied next to the application. -->
+  <PropertyGroup>
+    <HpdLightGbmNativeDir Condition="'$(HpdLightGbmNativeDir)' == ''">$(MSBuildThisFileDirectory)../../artifacts/lightgbm</HpdLightGbmNativeDir>
+    <HpdLightGbmRid Condition="'$(HpdLightGbmRid)' == ''">$(NETCoreSdkRuntimeIdentifier)</HpdLightGbmRid>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <None Include="$(HpdLightGbmNativeDir)/runtimes/osx-arm64/native/lib_lightgbm.dylib" Condition="Exists('$(HpdLightGbmNativeDir)/runtimes/osx-arm64/native/lib_lightgbm.dylib')"
+          Link="lib_lightgbm.dylib" Pack="true" PackagePath="runtimes/osx-arm64/native/" Visible="false">
+      <CopyToOutputDirectory Condition="'$(HpdLightGbmRid)' == 'osx-arm64'">PreserveNewest</CopyToOutputDirectory>
+    </None>
+    <None Include="$(HpdLightGbmNativeDir)/notices/osx-arm64.txt" Condition="Exists('$(HpdLightGbmNativeDir)/notices/osx-arm64.txt')"
+          Pack="true" PackagePath="licenses/lightgbm/" Visible="false" />
+    <None Include="$(HpdLightGbmNativeDir)/runtimes/linux-arm64/native/lib_lightgbm.so" Condition="Exists('$(HpdLightGbmNativeDir)/runtimes/linux-arm64/native/lib_lightgbm.so')"
+          Link="lib_lightgbm.so" Pack="true" PackagePath="runtimes/linux-arm64/native/" Visible="false">
+      <CopyToOutputDirectory Condition="'$(HpdLightGbmRid)' == 'linux-arm64'">PreserveNewest</CopyToOutputDirectory>
+    </None>
+    <None Include="$(HpdLightGbmNativeDir)/notices/linux-arm64.txt" Condition="Exists('$(HpdLightGbmNativeDir)/notices/linux-arm64.txt')"
+          Pack="true" PackagePath="licenses/lightgbm/" Visible="false" />
   </ItemGroup>
 
   <ItemGroup>

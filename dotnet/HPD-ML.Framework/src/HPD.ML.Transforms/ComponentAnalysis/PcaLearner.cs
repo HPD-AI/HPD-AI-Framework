@@ -99,6 +99,6 @@ public sealed class PcaLearner : ILearner, IRequiresColumns
 
         var parameters = new PcaSolver(rows, _progress.OnNext, ct)
             .Solve(_options.Components, _options.VarianceToKeep ?? UsualVarianceToKeep);
-        return new Model(new PcaTransform(_columnName, parameters, _options.Whiten, _outputColumnName), parameters);
+        return new Model(new PcaTransform(_columnName, parameters, _options.Whiten, _outputColumnName), parameters, input.TrainData.Schema);
     }
 }

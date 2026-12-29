@@ -81,7 +81,7 @@ public class ContinuedTrainingTests
         var steps = ((ComposedTransform)old.Transform).Transforms;
         var before = steps[0] | steps[1] | steps[2];
         var byHand = Weights(new AveragedPerceptronLearner("Left").Fit(
-            before.Apply(wider), from: new Model(steps[3], ((PipelineParameters)old.Parameters).Learners[2])));
+            before.Apply(wider), from: new Model(steps[3], ((PipelineParameters)old.Parameters).Learners[2], Contract: null)));
 
         foreach (var from in new[] { old, SaveAndLoad(old) })
             foreach (var model in new[] { pipeline.Fit(wider, from: from), await pipeline.FitAsync(wider, from: from) })
@@ -93,7 +93,7 @@ public class ContinuedTrainingTests
         Assert.NotEqual(byHand, LastWeights(pipeline.Fit(wider)));
 
         static double[] LastWeights(IModel model)
-            => Weights(new Model(model.Transform, ((PipelineParameters)model.Parameters).Learners[^1]));
+            => Weights(new Model(model.Transform, ((PipelineParameters)model.Parameters).Learners[^1], Contract: null));
     }
 
     /// <summary>The checks cannot see these changes, so the changed step must be the one that is used.</summary>

@@ -43,7 +43,7 @@ public sealed class WordsLearner : ILearner, IRequiresColumns
         // Words that occur equally often go by the alphabet, so that the same texts always give the same numbers.
         var words = new WordList([.. counts.OrderByDescending(c => c.Value).ThenBy(c => c.Key, StringComparer.Ordinal)
             .Take(_max - WordList.First).Select(c => c.Key)]);
-        return new Model(new WordsTransform(_column, words, _output), words);
+        return new Model(new WordsTransform(_column, words, _output), words, input.TrainData.Schema);
     }
 }
 
@@ -56,7 +56,7 @@ public sealed class WordsTransform : ITransform, IRequiresColumns
     public WordList Words { get; }
     public string Output { get; }
 
-    public TransformProperties Properties => new() { PreservesRowCount = true };
+    public TransformProperties Properties => new() { PreservesRowCount = true, RowsIndependent = true };
 
     IEnumerable<ColumnRequirement> IRequiresColumns.RequiredColumns => [new(Column, ColumnKind.Text)];
 

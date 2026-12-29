@@ -94,7 +94,7 @@ public class BinaryClassificationJourneyTests
             .Fit(new LearnerInput(encoder.Transform.Apply(train)));
         return new Model(
             TransformComposer.Compose(encoder.Transform, classifier.Transform),
-            classifier.Parameters);
+            classifier.Parameters, train.Schema);
     }
 
     private static IModel SaveAndLoad(IModel model)

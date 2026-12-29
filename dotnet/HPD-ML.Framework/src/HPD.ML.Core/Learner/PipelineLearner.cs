@@ -6,7 +6,7 @@ using HPD.ML.Abstractions;
 /// Fits an ordered list of learners and transforms as one learner. Created by <c>|</c>.
 /// <see cref="PipelineExtensions"/> documents the rules.
 /// </summary>
-internal sealed class PipelineLearner : ILearner
+internal sealed class PipelineLearner : IContinuableLearner, IHasGroups
 {
     private readonly object[] _steps; // each an ILearner or an ITransform, at least one a learner, none a pipeline
     private readonly int _lastLearner;
@@ -36,6 +36,30 @@ internal sealed class PipelineLearner : ILearner
     }
 
     public IObservable<ProgressEvent> Progress => _progress;
+
+    public bool CanContinue => _steps[_lastLearner] is IContinuableLearner { CanContinue: true };
+
+    /// <summary>
+    /// The groups of every learner, by the names their columns have in the data that goes into the pipeline, which
+    /// is the data that is split.
+    /// </summary>
+    public IReadOnlyList<string> GroupColumns
+        => [.. _steps.SelectMany((step, i) => step is IHasGroups learner
+            ? learner.GroupColumns.Select(column => NameInInput(column, i))
+            : []).Distinct()];
+
+    /// <summary>Follows a column of a step back through the renames and copies before it.</summary>
+    private string NameInInput(string column, int step)
+    {
+        for (int i = step - 1; i >= 0; i--)
+            column = _steps[i] switch
+            {
+                ColumnRenameTransform rename => rename.Renames.FirstOrDefault(r => r.Value == column).Key ?? column,
+                ColumnCopyTransform copy when copy.DestinationName == column => copy.SourceName,
+                _ => column
+            };
+        return column;
+    }
 
     public ISchema GetOutputSchema(ISchema inputSchema) => CheckSteps(inputSchema, "input data");
 
@@ -92,7 +116,7 @@ internal sealed class PipelineLearner : ILearner
                 var validationRows = i == 0 || validation is null ? null : new StepOutput(validation, ct);
                 var stepInput = new LearnerInput(
                     trainRows ?? train, validationRows ?? validation,
-                    old is null ? null : new Model(old[i].Transform, old[i].Parameters!), input.Environment);
+                    old is null ? null : new Model(old[i].Transform, old[i].Parameters!, train.Schema), input.Environment);
 
                 IModel fitted;
                 using (learner.Progress.Subscribe(new Forwarder(_progress)))
@@ -112,12 +136,25 @@ internal sealed class PipelineLearner : ILearner
         }
 
         ct.ThrowIfCancellationRequested();
-        return new Model(new ComposedTransform([.. transforms]), new PipelineParameters(parameters));
+        return new Model(
+            new ComposedTransform([.. transforms]), new PipelineParameters(parameters), input.TrainData.Schema,
+            ReadInTrainingOnly(transforms));
     }
 
     /// <summary>
     /// What each step became in a model fitted earlier by the same steps. A transform step has no parameters.
     /// </summary>
+    /// <summary>Columns that a learner reads and the transform it gave does not, such as the label.</summary>
+    private HashSet<string> ReadInTrainingOnly(List<ITransform> fitted)
+    {
+        var columns = new HashSet<string>();
+        for (int i = 0; i < _steps.Length; i++)
+            if (_steps[i] is ILearner and IRequiresColumns learner)
+                columns.UnionWith(learner.RequiredColumns.Select(c => c.Name)
+                    .Except((fitted[i] as IRequiresColumns)?.RequiredColumns.Select(c => c.Name) ?? []));
+        return columns;
+    }
+
     private (ITransform Transform, ILearnedParameters? Parameters)[] FittedSteps(IModel model)
     {
         if (model is not { Transform: ComposedTransform { Transforms: var transforms }, Parameters: PipelineParameters { Learners: var learned } })

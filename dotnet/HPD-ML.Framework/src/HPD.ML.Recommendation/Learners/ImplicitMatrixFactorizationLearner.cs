@@ -111,7 +111,7 @@ public sealed class ImplicitMatrixFactorizationLearner : ILearner, IRequiresColu
         var parameters = new ImplicitMatrixFactorizationParameters(
             userIds, itemIds, _options.Factors, users.Factors(1), items.Factors(1), pairs.Starts, pairs.Others);
         _progress.OnCompleted();
-        return new Model(new RecommendationScoringTransform(parameters, _userColumn, _itemColumn), parameters);
+        return new Model(new RecommendationScoringTransform(parameters, _userColumn, _itemColumn), parameters, input.TrainData.Schema);
     }
 
     /// <summary>

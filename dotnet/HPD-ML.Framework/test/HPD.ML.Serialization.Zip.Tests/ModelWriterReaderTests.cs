@@ -20,7 +20,7 @@ public class ModelWriterReaderTests
         var serializer = new ZipSerializer();
         serializer.RegisterParameterCodec(probe);
         using var stream = new MemoryStream();
-        serializer.Save(new Model(new ColumnCopyTransform("a", "b"), probe), SaveContent.LearnedParameters, new ZipFormat(), stream);
+        serializer.Save(new Model(new ColumnCopyTransform("a", "b"), probe, Contract: ByHand.Contract), SaveContent.LearnedParameters, new ZipFormat(), stream);
         stream.Position = 0;
         serializer.LoadParameters(new ZipFormat(), stream);
     }

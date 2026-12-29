@@ -91,7 +91,7 @@ public sealed class IidChangePointDetector : IScanTransform<IidAnomalyState>, IR
         return (state, new DictionaryRow(schema, values));
     }
 
-    public IStateSerializer<IidAnomalyState>? StateSerializer => null;
+    public IStateSerializer<IidAnomalyState> StateSerializer => new IidAnomalyStateSerializer(_scoreWindowSize);
 
     public IDataHandle Apply(IDataHandle input)
         => new ScanDataHandle<IidAnomalyState>(this, input);

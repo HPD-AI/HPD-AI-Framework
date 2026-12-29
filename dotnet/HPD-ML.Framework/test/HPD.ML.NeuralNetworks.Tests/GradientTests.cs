@@ -41,7 +41,16 @@ public class GradientTests
         [Op.Sqrt] = new(x => Sqrt(x[0]), Between(0.8f, 1.8f, 2, 3)),
         [Op.Sigmoid] = new(x => Sigmoid(x[0]), Around0(2, 3)),
         [Op.Tanh] = new(x => Tanh(x[0]), Around0(2, 3)),
+        [Op.Cos] = new(x => Cos(x[0]), Around0(2, 3)),
         [Op.Relu] = new(x => Relu(x[0]), Apart(2, 3)),
+        [Op.Sin] = new(x => Sin(x[0]), Around0(2, 3)),
+        [Op.Power] = new(x => Pow(x[0], x[1]), Between(0.8f, 1.8f, 2, 3), Around0(3)),
+        [Op.Attend] = new(
+            x => new(Op.Attend, [2, 3, 2], [x[0], x[1], x[2]], [1, 0]), Around0(2, 3, 4), Around0(2, 3, 4), Around0(2, 3, 2)),
+        [Op.MatMulTransposed] = new(
+            x => new(Op.MatMulTransposed, [2, 3, 5], [x[0], x[1]]), Around0(2, 3, 4), Around0(5, 4)),
+        [Op.IsEqual] = new(x => x[0] * Equal(x[0], x[0]), Around0(2, 3)),
+        [Op.Order] = new(x => x[0] * new Tensor(Op.Order, [2, 3], [x[0]]), Apart(2, 3)),
         [Op.IsPositive] = new(x => x[0] * (x[0] > 0f), Apart(2, 3)),
         [Op.Sum] = new(x => Sum(x[0], 0, 2), Around0(2, 3, 2)),
         [Op.Max] = new(x => Max(x[0], 0, 2), Apart(2, 3, 2)),
@@ -52,13 +61,22 @@ public class GradientTests
         [Op.Pad] = new(x => Pad(x[0], 1, 1, 2), Around0(2, 2, 2)),
         [Op.MatMul] = new(x => MatMul(x[0], x[1]), Around0(2, 2, 3), Around0(2, 3, 2)),
         [Op.Conv] = new(x => Conv(x[0], x[1], stride: 2, padding: 1), Around0(2, 2, 4, 5), Around0(3, 2, 3, 3)),
-        [Op.ConvInput] = new(x => new(Op.ConvInput, [2, 2, 4, 5], [x[0], x[1]], [2, 1]), Around0(2, 3, 2, 3), Around0(3, 2, 3, 3)),
-        [Op.ConvWeight] = new(x => new(Op.ConvWeight, [3, 2, 3, 3], [x[0], x[1]], [2, 1]), Around0(2, 2, 4, 5), Around0(2, 3, 2, 3)),
+        [Op.ConvInput] = new(x => new(Op.ConvInput, [2, 2, 4, 5], [x[0], x[1]], [2, 1, 1, 1]), Around0(2, 3, 2, 3), Around0(3, 2, 3, 3)),
+        [Op.ConvWeight] = new(x => new(Op.ConvWeight, [3, 2, 3, 3], [x[0], x[1]], [2, 1, 1, 1]), Around0(2, 2, 4, 5), Around0(2, 3, 2, 3)),
+        [Op.CumSum] = new(x => CumSum(x[0], 1), Around0(2, 4, 3)),
         [Op.MaxPool] = new(x => MaxPool(x[0], 2), Apart(2, 2, 4, 5)),
         [Op.MaxPoolBack] = new(x => new(Op.MaxPoolBack, [2, 1, 4, 4], [Constant(Apart(2, 1, 4, 4).Item2, 2, 1, 4, 4), MaxPool(Constant(Apart(2, 1, 4, 4).Item2, 2, 1, 4, 4), 2), x[0]], [2]), Around0(2, 1, 2, 2)),
         [Op.Take] = new(x => Take(x[0], Ids), Around0(3, 2)),
+        [Op.Widen] = new(x => Widen(x[0]), Around0(2, 3)),
         [Op.AddAt] = new(x => new(Op.AddAt, [3, 2], [x[0], Ids]), Around0(3, 2, 2)),
+        // Neither rounding passes a gradient, so only what stands beside them has one.
+        [Op.Round] = new(x => x[0] * RoundToWhole(x[0] * 3f), Apart(2, 3)),
+        [Op.ByteMatMul] = new(x => x[0] * ByteMatMul(Constant([1, -2, 3, -4, 5, -6], 2, 3), Constant([1, 0, -1, 0, 1, 0, -1, 0, 1], 3, 3)), Around0(2, 3)),
+        // The places are whole numbers and have no gradient, as with IsPositive.
+        [Op.FirstAt] = new(x => x[0] * Reshape(new(Op.FirstAt, [6], [Reshape(Ids, 6)]), 2, 3), Around0(2, 3)),
         [Op.Select] = new(x => Where(x[0], x[1], x[2]), Apart(2, 3), Around0(2, 3), Around0(3)),
+        // The second input is the values, and the position is a fixed number: it has no gradient.
+        [Op.Put] = new(x => new(Op.Put, [3, 5], [x[0], x[1], 2f], [1]), Around0(3, 5), Around0(3, 2)),
         [Op.While] = new(
             x => While([x[0]], _ => 1f, s => [Tanh(MatMul(s[0], x[1])) + x[2]], max: 3)[0], Around0(2, 3), Around0(3, 3), Around0(3)),
     };
@@ -70,7 +88,7 @@ public class GradientTests
     [Fact]
     public void EveryOperation_HasACase_ThatUsesIt()
     {
-        Assert.Equal(31, Operations.Length);
+        Assert.Equal(44, Operations.Length);
         Assert.Equal(Operations, Cases.Keys.Order());
         Assert.All(Cases, c =>
         {
@@ -117,7 +135,7 @@ public class GradientTests
         var result = loss(x);
         var gradients = Gradients.Core(result, [.. x]);
 
-        var program = Engine.Current.Compile(new(x, [result, rounds?.Invoke(x) ?? 0f, .. x.Select(v => gradients.GetValueOrDefault(v) ?? Fill(0, v.Sizes))]));
+        var program = Engine.Current.Prepared(new(x, [result, rounds?.Invoke(x) ?? 0f, .. x.Select(v => gradients.GetValueOrDefault(v) ?? Fill(0, v.Sizes))]));
         float[][] numbers = [.. at.Select(a => (float[])[.. a.Numbers])];
         float[][] computed = program.Run(numbers)[2..];
         float largest = computed.Max(g => g.Max(MathF.Abs));
@@ -184,7 +202,7 @@ public class GradientTests
         (int[], float[])[] at = [Around0(3, 4), Around0(4, 4), Around0(4)];
 
         Tensor[] x = [.. at.Select(a => new Tensor(Op.Weight, a.Item1))];
-        float ran = Engine.Current.Compile(new(x, [Loop(x)[2]])).Run([.. at.Select(a => a.Item2)])[0][0];
+        float ran = Engine.Current.Prepared(new(x, [Loop(x)[2]])).Run([.. at.Select(a => a.Item2)])[0][0];
         Assert.InRange(ran, 3, 39);
 
         CheckSlopes(Loss, at, v => Loop(v)[2], mostSkipped: 8);

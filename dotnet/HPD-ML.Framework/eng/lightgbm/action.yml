@@ -1,0 +1,21 @@
+name: LightGBM for Arm
+description: >-
+  Puts LightGBM's native library for this runner (macOS or Linux on arm64) in dotnet/HPD-ML.Framework/artifacts/lightgbm,
+  built by build-native.sh or taken from the cache.
+
+runs:
+  using: composite
+  steps:
+    - id: cache
+      uses: actions/cache/restore@v4
+      with:
+        path: dotnet/HPD-ML.Framework/artifacts/lightgbm
+        key: hpd-lightgbm-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('dotnet/HPD-ML.Framework/eng/lightgbm/build-native.sh') }}
+    - if: steps.cache.outputs.cache-hit != 'true'
+      shell: bash
+      run: dotnet/HPD-ML.Framework/eng/lightgbm/build-native.sh dotnet/HPD-ML.Framework/artifacts/lightgbm
+    - if: steps.cache.outputs.cache-hit != 'true'
+      uses: actions/cache/save@v4
+      with:
+        path: dotnet/HPD-ML.Framework/artifacts/lightgbm
+        key: ${{ steps.cache.outputs.cache-primary-key }}

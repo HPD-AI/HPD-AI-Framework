@@ -10,6 +10,7 @@ public class PermutationFeatureImportanceTests
     {
         public ITransform Transform { get; } = new F1ScoreTransform();
         public ILearnedParameters Parameters { get; } = new EmptyParams();
+        public ModelContract? Contract => null;
     }
 
     private sealed class EmptyParams : ILearnedParameters;

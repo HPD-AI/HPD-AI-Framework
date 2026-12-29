@@ -5,20 +5,30 @@ using HPD.ML.Core;
 
 /// <summary>
 /// Cross-validation as a composition: split → fit → evaluate → aggregate.
-/// Not a special API — just a helper that uses data.Folds + ILearner + metrics transforms.
+/// Not a special API — just a helper that uses data.FoldsFor + ILearner + metrics transforms.
 /// </summary>
 public static class CrossValidator
 {
+    /// <summary>Trains and measures the learner once for each fold.</summary>
+    /// <param name="by">
+    /// How the folds are split. Default: at random, or by the learner's groups if it has some, such as the searches of
+    /// a ranker. With <see cref="SplitBy.Time"/> each fold trains on the rows before its test rows only.
+    /// </param>
+    /// <exception cref="InvalidOperationException">
+    /// The data cannot be split as asked, or <paramref name="by"/> would put a group of the learner on both sides.
+    /// </exception>
     public static CrossValidationResult Evaluate(
         IDataHandle data,
         ILearner learner,
         ITransform metricsTransform,
         int folds = 5,
+        SplitBy? by = null,
         int? seed = null,
         ITransform? featurePipeline = null,
         CancellationToken ct = default)
     {
-        var splits = data.Folds(folds, seed);
+        // The steps before the learner may rename the column of its groups.
+        var splits = data.FoldsFor(featurePipeline is null ? learner : featurePipeline | learner, folds, by, seed);
         var foldResults = new List<CrossValidationFold>(folds);
 
         for (int f = 0; f < folds; f++)
@@ -49,10 +59,11 @@ public static class CrossValidator
         ILearner learner,
         ITransform metricsTransform,
         int folds = 5,
+        SplitBy? by = null,
         int? seed = null,
         ITransform? featurePipeline = null,
         CancellationToken ct = default)
-        => Task.Run(() => Evaluate(data, learner, metricsTransform, folds, seed, featurePipeline, ct), ct);
+        => Task.Run(() => Evaluate(data, learner, metricsTransform, folds, by, seed, featurePipeline, ct), ct);
 
     private static IDataHandle AggregateFoldMetrics(List<CrossValidationFold> folds)
     {

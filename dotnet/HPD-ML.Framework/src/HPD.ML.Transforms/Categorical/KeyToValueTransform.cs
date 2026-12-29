@@ -27,7 +27,7 @@ public sealed class KeyToValueTransform : ITransform, IRequiresColumns
         _keyValues = keyValues;
     }
 
-    public TransformProperties Properties => new() { PreservesRowCount = true };
+    public TransformProperties Properties => new() { PreservesRowCount = true, RowsIndependent = true };
 
     IEnumerable<ColumnRequirement> IRequiresColumns.RequiredColumns
         => [new(_columnName, ColumnKind.Number)];

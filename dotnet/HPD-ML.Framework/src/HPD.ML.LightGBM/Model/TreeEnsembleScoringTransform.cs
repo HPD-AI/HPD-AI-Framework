@@ -43,7 +43,7 @@ public sealed class TreeEnsembleScoringTransform : ITransform, IRequiresColumns
         _numberOfClasses = numberOfClasses;
     }
 
-    public TransformProperties Properties => new() { PreservesRowCount = true };
+    public TransformProperties Properties => new() { PreservesRowCount = true, RowsIndependent = true };
 
     IEnumerable<ColumnRequirement> IRequiresColumns.RequiredColumns
         => [new(_featureColumn, ColumnKind.Features)];

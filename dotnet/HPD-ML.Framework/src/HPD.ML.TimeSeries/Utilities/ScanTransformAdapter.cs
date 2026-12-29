@@ -10,7 +10,7 @@ namespace HPD.ML.TimeSeries;
 /// Adapts an IScanTransform&lt;TState&gt; into an ITransform by managing state internally.
 /// The DataHandle returned by Apply() processes rows sequentially, maintaining state.
 /// </summary>
-public sealed class ScanTransformAdapter<TState> : ITransform, IRequiresColumns
+public sealed class ScanTransformAdapter<TState> : IScanning, IRequiresColumns, IProvidesSessions
 {
     private readonly IScanTransform<TState> _scan;
 
@@ -24,6 +24,24 @@ public sealed class ScanTransformAdapter<TState> : ITransform, IRequiresColumns
         => (_scan as IRequiresColumns)?.RequiredColumns ?? [];
 
     public ISchema GetOutputSchema(ISchema inputSchema) => _scan.GetOutputSchema(inputSchema);
+
+    public IReadOnlyList<string> OperationNames => (_scan as IProvidesOperations)?.OperationNames ?? [];
+
+    public IReadOnlyList<ModelOperation> Operations(ISchema trainedOn)
+        => (_scan as IProvidesOperations)?.Operations(trainedOn) ?? [];
+
+    public IDataHandle Invoke(string operation, IDataHandle rows, IReadOnlyDictionary<string, object> settings)
+        => ((IProvidesOperations)_scan).Invoke(operation, rows, settings);
+
+    public IScanning Scanning(string operation, IReadOnlyDictionary<string, object> settings)
+        => ((IProvidesSessions)_scan).Scanning(operation, settings);
+
+    public IDataHandle Answer(string operation, IRow? last, long rows)
+        => ((IProvidesSessions)_scan).Answer(operation, last, rows);
+
+    public IScanState Start() => _scan.Start();
+
+    public IScanState Resume(System.Buffers.ReadOnlySequence<byte> saved) => _scan.Resume(saved);
 
     public IDataHandle Apply(IDataHandle input)
         => new ScanDataHandle<TState>(_scan, input);

@@ -21,12 +21,20 @@ public sealed class MissingValueReplaceTransform : ITransform, IRequiresColumns
         _replacement = replacement;
     }
 
-    public TransformProperties Properties => new() { PreservesRowCount = true };
+    public TransformProperties Properties => new() { PreservesRowCount = true, RowsIndependent = true };
 
     IEnumerable<ColumnRequirement> IRequiresColumns.RequiredColumns
         => [new(_columnName)];
 
-    public ISchema GetOutputSchema(ISchema inputSchema) => inputSchema;
+    public ISchema GetOutputSchema(ISchema inputSchema)
+    {
+        // The column is made anew, as its values are not those that came in.
+        var column = inputSchema.FindByName(_columnName);
+        return column is null
+            ? inputSchema
+            : inputSchema.MergeHorizontal(
+                new Schema([new Column(column.Name, column.Type, column.Annotations)]), ConflictPolicy.LastWriterWins);
+    }
 
     public IDataHandle Apply(IDataHandle input)
     {
@@ -113,7 +121,7 @@ public sealed class MissingValueReplaceLearner : ILearner, IRequiresColumns
         };
 
         var transform = new MissingValueReplaceTransform(_columnName, ReplacementValue.Constant(replacement));
-        return new Model(transform, new MissingValueParameters(replacement));
+        return new Model(transform, new MissingValueParameters(replacement), input.TrainData.Schema);
     }
 
     private static float Median(List<float> vals)

@@ -29,7 +29,7 @@ public sealed class BinNormalizeTransform : ITransform, IRequiresColumns
         _outputColumnName = outputColumnName;
     }
 
-    public TransformProperties Properties => new() { PreservesRowCount = true };
+    public TransformProperties Properties => new() { PreservesRowCount = true, RowsIndependent = true };
 
     IEnumerable<ColumnRequirement> IRequiresColumns.RequiredColumns
         => [new(_columnName, ColumnKind.Features)];
@@ -114,7 +114,7 @@ public sealed class BinNormalizeLearner : ILearner, IRequiresColumns
         });
 
         var transform = new BinNormalizeTransform(_columnName, edges, _outputColumnName);
-        return new Model(transform, new BinParameters(edges));
+        return new Model(transform, new BinParameters(edges), input.TrainData.Schema);
     }
 }
 

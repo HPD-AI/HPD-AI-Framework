@@ -72,7 +72,7 @@ public sealed class LogisticRegressionLearner : ILearner, IRequiresColumns
         var transform = new LinearScoringTransform(parameters, _featureColumn);
         _progress.OnCompleted();
 
-        return new Model(transform, parameters);
+        return new Model(transform, parameters, input.TrainData.Schema);
     }
 }
 

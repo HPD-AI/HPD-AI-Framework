@@ -72,7 +72,7 @@ public sealed class MulticlassLogisticRegressionLearner : ILearner, IRequiresCol
 
         var parameters = new MulticlassLinearParameters(weights, biases);
         _progress.OnCompleted();
-        return new Model(new ClassScoringTransform(parameters, _featureColumn), parameters);
+        return new Model(new ClassScoringTransform(parameters, _featureColumn), parameters, input.TrainData.Schema);
     }
 }
 

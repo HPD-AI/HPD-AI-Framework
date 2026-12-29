@@ -148,7 +148,8 @@ public class AmountTests
         var data = Table([[1], [2]], [1000, 3000]);
         var model = Own((network, rows) =>
         {
-            Assert.Equal([1000, 3000], rows.Batches(2).Single().Target.Data.Order());
+            foreach (var epoch in rows.Epochs(1))
+                Assert.Equal([1000, 3000], epoch.Batches(2).Single().Target.Data.Order());
             var rule = new Plain();
             // Every update takes the input from the weight.
             new Step(x => { rule.Update(Gradients.Of(Sum(x[0] | network))); return []; }).Run(new Values([-500], 1, 1));

@@ -20,7 +20,7 @@ public sealed class MissingValueIndicateTransform : ITransform, IRequiresColumns
         _indicatorColumnName = indicatorColumnName ?? $"{columnName}_Missing";
     }
 
-    public TransformProperties Properties => new() { PreservesRowCount = true };
+    public TransformProperties Properties => new() { PreservesRowCount = true, RowsIndependent = true };
 
     IEnumerable<ColumnRequirement> IRequiresColumns.RequiredColumns
         => [new(_columnName)];

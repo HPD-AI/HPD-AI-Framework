@@ -18,7 +18,7 @@ internal sealed class Fake(Func<int, double> scoreOfFold, Action<LearnerInput, C
     {
         Seen.Add(input.TrainData);
         onFit?.Invoke(input, ct);
-        return new Model(new Scored(scoreOfFold(Seen.Count)), new Nothing());
+        return new Model(new Scored(scoreOfFold(Seen.Count)), new Nothing(), Contract: null);
     }
 
     public static Fake Always(double score) => new(_ => score);

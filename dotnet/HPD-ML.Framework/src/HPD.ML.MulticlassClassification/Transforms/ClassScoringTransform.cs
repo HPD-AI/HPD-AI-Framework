@@ -19,7 +19,7 @@ public sealed class ClassScoringTransform : ITransform, IRequiresColumns
     public ClassParameters Parameters { get; }
     public string FeatureColumn { get; }
 
-    public TransformProperties Properties => new() { PreservesRowCount = true };
+    public TransformProperties Properties => new() { PreservesRowCount = true, RowsIndependent = true };
 
     IEnumerable<ColumnRequirement> IRequiresColumns.RequiredColumns
         => [new(FeatureColumn, ColumnKind.Features)];

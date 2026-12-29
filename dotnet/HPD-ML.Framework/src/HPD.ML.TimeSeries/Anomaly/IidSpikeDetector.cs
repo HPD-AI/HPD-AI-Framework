@@ -87,7 +87,7 @@ public sealed class IidSpikeDetector : IScanTransform<IidAnomalyState>, IRequire
         return (state, new DictionaryRow(schema, values));
     }
 
-    public IStateSerializer<IidAnomalyState>? StateSerializer => null;
+    public IStateSerializer<IidAnomalyState> StateSerializer => new IidAnomalyStateSerializer(_scoreWindowSize);
 
     public IDataHandle Apply(IDataHandle input)
         => new ScanDataHandle<IidAnomalyState>(this, input);
