@@ -18,6 +18,18 @@ internal sealed record RunLimits(AgentSecuritySettings? Security, EnvironmentSet
     internal static RunLimits? Of(AgentRunConfig? run) =>
         run is { Security: null, Environment: null, Place: null } or null ? null : new RunLimits(run.Security, run.Environment, run.Place);
 
+    /// <summary>What the run of execution <paramref name="threadExecutionId"/> was limited to, by the events of its thread, or null.</summary>
+    internal static RunLimits? Of(IEnumerable<AgentEvent> events, string? threadExecutionId) =>
+        threadExecutionId is not null &&
+        events.OfType<MessageTurnStartedEvent>().LastOrDefault(turn => turn.ThreadExecutionId == threadExecutionId) is { } started
+            ? Of(started) : null;
+
+    private static RunLimits? Of(MessageTurnStartedEvent started) =>
+        started is { Security: null, Environment: null, Place: null } ? null : new RunLimits(started.Security, started.Environment,
+            started.Place is { } place
+                ? new RunPlace(place.Environment ?? HPD.Environment.Contracts.EnvironmentPartNames.Default, place.Sandbox, started.SessionId, Follows: false)
+                : null);
+
     /// <summary>
     /// Makes the limits of <paramref name="run"/> current until the result is disposed. After that they are gone also for whatever still runs
     /// from there: a loop that a function happened to start for the whole application must not keep the limits of that one run.

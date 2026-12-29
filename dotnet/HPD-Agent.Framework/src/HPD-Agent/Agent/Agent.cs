@@ -3723,6 +3723,8 @@ internal sealed partial class Agent : IAsyncDisposable
         errorScope ??= new TurnErrorScope(effectiveRunConfig);
         errorScope.RunConfig = effectiveRunConfig;
 
+        var place = effectiveRunConfig.Place = RunPlace.Of(Config?.Environment, effectiveRunConfig.Place, session);
+
         try
         {
             // Emit MESSAGE TURN started event
@@ -3733,7 +3735,10 @@ internal sealed partial class Agent : IAsyncDisposable
             {
                 TraceId      = traceId,
                 SpanId       = turnSpanId,
-                ParentSpanId = null   // root span
+                ParentSpanId = null,  // root span
+                Security     = effectiveRunConfig.Security,
+                Environment  = effectiveRunConfig.Environment,
+                Place        = UsesEnvironment && place is { Follows: false } ? new(place.Environment, place.Sandbox) : null
             };
             using var providerAccountingScope = accountingBridge?.Collector is { } collector
                 ? ProviderOperationAccountingScope.Push(collector)
@@ -3905,7 +3910,6 @@ internal sealed partial class Agent : IAsyncDisposable
                 .Where(static message => message.GetSource() != AgentMessageSource.UserInput)
                 .ToArray();
 
-            var place = effectiveRunConfig.Place = RunPlace.Of(Config?.Environment, effectiveRunConfig.Place, session);
             var environment = UsesEnvironment ? Runtime.Environments.For(place, Config!, Runtime.Composition) : null;
             if (environment is not null && Config?.Environment is null or { Name: null, Sandbox: null } && thread is not null && place.Enter(thread))
             {

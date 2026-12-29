@@ -174,7 +174,7 @@ public sealed record AgentOperationSnapshot
     public AgentOperationFailure? Failure { get; init; }
     /// <summary>Gets the protected recovery reference for non-terminal provider work.</summary>
     public AgentOperationRecoveryReference? Recovery { get; init; }
-    /// <summary>The limits of the run that started the operation. They are not saved with it.</summary>
+    /// <summary>The limits of the run that started the operation. After a restart they are read from the events of that run.</summary>
     internal RunLimits? Limits { get; init; }
     /// <summary>Gets the optimistic concurrency version.</summary>
     public required long Version { get; init; }

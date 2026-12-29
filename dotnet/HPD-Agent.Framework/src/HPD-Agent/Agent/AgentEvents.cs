@@ -542,6 +542,21 @@ public record MessageTurnStartedEvent : AgentTurnEvent
 
     public int? InputMessageCount { get; init; }
     public bool? IsResume { get; init; }
+
+    /// <summary>
+    /// Gets the security settings of the run, or null when it has none of its own. Work the run causes keeps them after a restart too.
+    /// </summary>
+    public AgentSecuritySettings? Security { get; init; }
+
+    /// <summary>
+    /// Gets the environment settings of the run, or null when it has none of its own. Work the run causes keeps them after a restart too.
+    /// </summary>
+    public EnvironmentSettings? Environment { get; init; }
+
+    /// <summary>
+    /// Gets where the run works, or null when that is the place of its session. Work the run causes stays there after a restart too.
+    /// </summary>
+    public SessionPlace? Place { get; init; }
 }
 
 /// <summary>

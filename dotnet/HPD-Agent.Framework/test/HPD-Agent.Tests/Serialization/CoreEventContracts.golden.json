@@ -1,6 +1,6 @@
 {
   "Version": "1.0",
-  "Digest": "a1ea886794c225ea666b1acd2961a946a5a02ff0e7452701c15a9badaba4e1fd",
+  "Digest": "ccf3c930a05589f6e1270f73e2dbd49b069f23f76bec31e2db14e7db0ebc26e4",
   "BehaviorDigest": "411fb6d181200c3598394f7dd2bc6a837daa9115c26c6377ac0a6e46369938d8",
   "EventCount": 133,
   "Events": [
@@ -440,7 +440,7 @@
     },
     {
       "Discriminator": "MESSAGE_TURN_STARTED",
-      "ContractDigest": "2b4f13ae10debcf020e3f55bb9d0c4c8d47d840066e1ea08c78e16fcb6d2cced",
+      "ContractDigest": "c6446a1a6a644801dcf8ce04f7e1f4b2a7308cb5304889650ea0c074b585a69c",
       "Durability": "Durable",
       "RequiresDurable": true,
       "ModuleId": "hpd.agent.core"

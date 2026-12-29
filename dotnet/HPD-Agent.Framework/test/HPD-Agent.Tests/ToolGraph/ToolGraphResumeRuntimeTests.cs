@@ -253,6 +253,45 @@ public sealed class ToolGraphResumeRuntimeTests : IDisposable
         return JsonSerializer.Deserialize<Dictionary<string, JsonElement>>(json)!.ToDictionary(pair => pair.Key, pair => (object?)pair.Value);
     }
 
+    [Fact(Timeout = 120_000)]
+    public async Task APlanOfARunThatAsks_AsksAgainAfterARestart_AlsoWhenTheAgentApprovesByItself()
+    {
+        var world = new World();
+        var directory = NewDirectory();
+        var client = new FakeChatClient();
+        client.EnqueueToolCall(ToolGraphTool.Name, "g1", Envelope("""{"steps":[{"id":"g","call":"Guarded","args":{"text":"one"}}]}""", "background"));
+        client.EnqueueTextResponse("started");
+        client.EnqueueTextResponse("noted");
+        var approves = new AgentSecuritySettings { Approval = AgentApprovalPolicy.AutoApprove };
+        string operationId;
+        string sessionId;
+        string threadId;
+        string disk;
+        await using (var first = await Process.StartAsync(directory, client, [world.Guarded(world.Writes)], approves))
+        {
+            using var requests = new Requests(first.Agent);
+            await first.RunAsync("go", new AgentRunConfig { Security = new() { Approval = AgentApprovalPolicy.ReviewProtectedActions } });
+            await requests.NextAsync();
+            operationId = Assert.Single(first.Runtime.ListOperations()).OperationId;
+            (sessionId, threadId) = (first.SessionId, first.ThreadId);
+            await first.WaitForStatusAsync(operationId, AgentOperationProviderStatus.InputRequired);
+            disk = Crash(directory);
+            await first.EndAsync(operationId);
+        }
+
+        var again = new FakeChatClient();
+        again.EnqueueTextResponse("noted");
+        await using var second = await Process.OpenAsync(disk, again, [world.Guarded(world.Writes)], sessionId, threadId, approves);
+        using var asked = new Requests(second.Agent);
+        await second.Runtime.RestoreThreadAsync(sessionId, threadId);
+        await Task.WhenAny(asked.NextAsync(), second.WaitForTerminalAsync(operationId));
+
+        Assert.Empty(world.Writes);
+        asked.Answer(await asked.NextAsync(), allow: true);
+        await second.WaitForTerminalAsync(operationId);
+        Assert.Equal(["one"], world.Writes.ToArray());
+    }
+
     private static AIFunctionPermissionDeclaration NoPermission(string name) => new()
     {
         RequiresPermission = false, Authority = "function/" + name, Source = PermissionDeclarationSource.FrameworkDefault
@@ -361,12 +400,13 @@ public sealed class ToolGraphResumeRuntimeTests : IDisposable
         public string SessionId { get; private init; } = "";
         public string ThreadId { get; private init; } = "";
 
-        public static Task<Process> StartAsync(string directory, FakeChatClient client, AIFunction[] tools) => BuildAsync(directory, client, tools, null, null);
+        public static Task<Process> StartAsync(string directory, FakeChatClient client, AIFunction[] tools, AgentSecuritySettings? security = null) =>
+            BuildAsync(directory, client, tools, null, null, security);
 
-        public static Task<Process> OpenAsync(string directory, FakeChatClient client, AIFunction[] tools, string sessionId, string threadId) =>
-            BuildAsync(directory, client, tools, sessionId, threadId);
+        public static Task<Process> OpenAsync(string directory, FakeChatClient client, AIFunction[] tools, string sessionId, string threadId, AgentSecuritySettings? security = null) =>
+            BuildAsync(directory, client, tools, sessionId, threadId, security);
 
-        private static async Task<Process> BuildAsync(string directory, FakeChatClient client, AIFunction[] tools, string? sessionId, string? threadId)
+        private static async Task<Process> BuildAsync(string directory, FakeChatClient client, AIFunction[] tools, string? sessionId, string? threadId, AgentSecuritySettings? security)
         {
             var config = new AgentConfig { Name = "tg-resume" }.WithToolGraph();
             config.Clients = config.Clients with { Chat = new ChatClientSettings
@@ -376,6 +416,7 @@ public sealed class ToolGraphResumeRuntimeTests : IDisposable
                 Override = ClientOverride<IChatClient>.Borrow(client, "test", "local", "test.chat")
             } };
             config.MaxAgenticIterations = 10;
+            if (security is not null) config.Security = security;
             foreach (var tool in tools)
                 config.Functions.Add(tool);
             var store = new FileSessionStore(directory, TestEventApplication.Codec);
@@ -394,8 +435,8 @@ public sealed class ToolGraphResumeRuntimeTests : IDisposable
             return new Process { Runtime = runtime, Agent = agent, Store = store, SessionId = sessionId, ThreadId = threadId! };
         }
 
-        public Task<AgentTurnResult> RunAsync(string text) =>
-            Runtime.RunAsync(text, SessionId, cancellationToken: new CancellationTokenSource(Limit).Token);
+        public Task<AgentTurnResult> RunAsync(string text, AgentRunConfig? run = null) =>
+            Runtime.RunAsync(text, SessionId, runConfig: run, cancellationToken: new CancellationTokenSource(Limit).Token);
 
         public AgentOperationSnapshot Operation(string id) => Runtime.ListOperations().Single(o => o.OperationId == id);
 

@@ -1,8 +1,8 @@
 {
   "irVersion": "1.0",
   "generatorVersion": "0.1.0",
-  "sourceOpenApiSha256": "sha256:d3d9ebf11b7bb81dcd6f0817493bd03b180e9a829b9028c45fd809ca40480ff8",
-  "eventDigest": "a1ea886794c225ea666b1acd2961a946a5a02ff0e7452701c15a9badaba4e1fd",
+  "sourceOpenApiSha256": "sha256:40a1f4098c4ddd2cfc18f052feb5279cbc79779b2313735d4ab371e9ad231f0e",
+  "eventDigest": "ccf3c930a05589f6e1270f73e2dbd49b069f23f76bec31e2db14e7db0ebc26e4",
   "inputDigest": "sha256:ee51e51b01558baa0f71e851c629fd436ef407364aa1ea7b054077e82178a9f5",
   "api": {
     "title": "HPD Agent API",
@@ -23462,6 +23462,33 @@
             }
           },
           {
+            "name": "security",
+            "required": false,
+            "type": {
+              "kind": "reference",
+              "nullable": true,
+              "reference": "#/components/schemas/Inline_HPD.Agent.MessageTurnStartedEvent_security"
+            }
+          },
+          {
+            "name": "environment",
+            "required": false,
+            "type": {
+              "kind": "reference",
+              "nullable": true,
+              "reference": "#/components/schemas/Inline_HPD.Agent.MessageTurnStartedEvent_environment"
+            }
+          },
+          {
+            "name": "place",
+            "required": false,
+            "type": {
+              "kind": "reference",
+              "nullable": true,
+              "reference": "#/components/schemas/Inline_HPD.Agent.MessageTurnStartedEvent_place"
+            }
+          },
+          {
             "name": "eventId",
             "required": false,
             "type": {
@@ -23639,7 +23666,7 @@
         ],
         "objectModel": true,
         "annotations": {
-          "x-hpd-event-contract-digest": "2b4f13ae10debcf020e3f55bb9d0c4c8d47d840066e1ea08c78e16fcb6d2cced",
+          "x-hpd-event-contract-digest": "c6446a1a6a644801dcf8ce04f7e1f4b2a7308cb5304889650ea0c074b585a69c",
           "x-hpd-event-discriminator": "MESSAGE_TURN_STARTED",
           "x-hpd-event-durability": "Durable",
           "x-hpd-event-family": "turn",
@@ -92741,6 +92768,283 @@
           }
         ],
         "objectModel": true
+      }
+    },
+    {
+      "componentId": "Inline_HPD.Agent.MessageTurnStartedEvent_environment",
+      "schema": {
+        "kind": "object",
+        "nullable": true,
+        "properties": [
+          {
+            "name": "name",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": true,
+              "annotations": {
+                "x-runSettable": false
+              }
+            }
+          },
+          {
+            "name": "sandbox",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": true,
+              "annotations": {
+                "x-runSettable": false
+              }
+            }
+          },
+          {
+            "name": "files",
+            "required": false,
+            "type": {
+              "kind": "any-json",
+              "nullable": true,
+              "annotations": {
+                "x-combine": "limit",
+                "x-runSettable": true
+              }
+            }
+          },
+          {
+            "name": "commands",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "boolean",
+              "nullable": true,
+              "annotations": {
+                "x-combine": "limit",
+                "x-runSettable": true
+              }
+            }
+          },
+          {
+            "name": "desktop",
+            "required": false,
+            "type": {
+              "kind": "any-json",
+              "nullable": true,
+              "annotations": {
+                "x-combine": "limit",
+                "x-runSettable": true
+              }
+            }
+          },
+          {
+            "name": "browser",
+            "required": false,
+            "type": {
+              "kind": "any-json",
+              "nullable": true,
+              "annotations": {
+                "x-combine": "limit",
+                "x-runSettable": true
+              }
+            }
+          },
+          {
+            "name": "internet",
+            "required": false,
+            "type": {
+              "kind": "enum",
+              "nullable": true,
+              "enumValues": [
+                "inherit",
+                "blocked"
+              ],
+              "annotations": {
+                "x-combine": "limit",
+                "x-runSettable": true
+              }
+            }
+          }
+        ],
+        "objectModel": true
+      }
+    },
+    {
+      "componentId": "Inline_HPD.Agent.MessageTurnStartedEvent_place",
+      "schema": {
+        "kind": "object",
+        "nullable": true,
+        "properties": [
+          {
+            "name": "environment",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": true
+            }
+          },
+          {
+            "name": "sandbox",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": true
+            }
+          }
+        ],
+        "objectModel": true
+      }
+    },
+    {
+      "componentId": "Inline_HPD.Agent.MessageTurnStartedEvent_security",
+      "schema": {
+        "kind": "object",
+        "nullable": true,
+        "properties": [
+          {
+            "name": "approval",
+            "required": false,
+            "type": {
+              "kind": "enum",
+              "nullable": true,
+              "enumValues": [
+                "reviewProtectedActions",
+                "autoApprove"
+              ],
+              "annotations": {
+                "x-combine": "replace",
+                "x-runSettable": true
+              }
+            }
+          },
+          {
+            "name": "sandbox",
+            "required": false,
+            "type": {
+              "kind": "reference",
+              "nullable": true,
+              "reference": "#/components/schemas/Inline_HPD.Agent.MessageTurnStartedEvent_security_sandbox"
+            }
+          },
+          {
+            "name": "permissionOverrides",
+            "required": false,
+            "type": {
+              "kind": "array",
+              "nullable": true,
+              "itemType": {
+                "kind": "reference",
+                "nullable": false,
+                "reference": "#/components/schemas/Inline_HPD.Agent.MessageTurnStartedEvent_security_permissionOverrides_Item"
+              },
+              "annotations": {
+                "x-combine": "narrow",
+                "x-runSettable": true
+              }
+            }
+          }
+        ],
+        "objectModel": true
+      }
+    },
+    {
+      "componentId": "Inline_HPD.Agent.MessageTurnStartedEvent_security_permissionOverrides_Item",
+      "schema": {
+        "kind": "object",
+        "nullable": false,
+        "properties": [
+          {
+            "name": "selector",
+            "required": true,
+            "type": {
+              "kind": "reference",
+              "nullable": false,
+              "reference": "#/components/schemas/Inline_HPD.Agent.MessageTurnStartedEvent_security_permissionOverrides_Item_selector"
+            }
+          },
+          {
+            "name": "requiresPermission",
+            "required": true,
+            "type": {
+              "kind": "primitive",
+              "primitive": "boolean",
+              "nullable": false
+            }
+          }
+        ],
+        "requiredProperties": [
+          "requiresPermission",
+          "selector"
+        ],
+        "objectModel": true
+      }
+    },
+    {
+      "componentId": "Inline_HPD.Agent.MessageTurnStartedEvent_security_permissionOverrides_Item_selector",
+      "schema": {
+        "kind": "object",
+        "nullable": false,
+        "properties": [
+          {
+            "name": "functionName",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": true
+            }
+          },
+          {
+            "name": "action",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": true
+            }
+          },
+          {
+            "name": "authority",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": true
+            }
+          }
+        ],
+        "objectModel": true
+      }
+    },
+    {
+      "componentId": "Inline_HPD.Agent.MessageTurnStartedEvent_security_sandbox",
+      "schema": {
+        "kind": "object",
+        "nullable": false,
+        "properties": [
+          {
+            "name": "escape",
+            "required": false,
+            "type": {
+              "kind": "enum",
+              "nullable": true,
+              "enumValues": [
+                "ask",
+                "deny"
+              ],
+              "annotations": {
+                "x-combine": "narrow",
+                "x-runSettable": true
+              }
+            }
+          }
+        ],
+        "objectModel": true,
+        "annotations": {
+          "x-runSettable": true
+        }
       }
     },
     {
@@ -180966,6 +181270,33 @@
             }
           },
           {
+            "name": "security",
+            "required": false,
+            "type": {
+              "kind": "reference",
+              "nullable": true,
+              "reference": "#/components/schemas/Inline_sessions__sessionId__threads__threadId__inputs_post_Response_202_application_json_result_anyOf_0_turnResult_started_security"
+            }
+          },
+          {
+            "name": "environment",
+            "required": false,
+            "type": {
+              "kind": "reference",
+              "nullable": true,
+              "reference": "#/components/schemas/Inline_sessions__sessionId__threads__threadId__inputs_post_Response_202_application_json_result_anyOf_0_turnResult_started_environment"
+            }
+          },
+          {
+            "name": "place",
+            "required": false,
+            "type": {
+              "kind": "reference",
+              "nullable": true,
+              "reference": "#/components/schemas/Inline_sessions__sessionId__threads__threadId__inputs_post_Response_202_application_json_result_anyOf_0_turnResult_started_place"
+            }
+          },
+          {
             "name": "eventId",
             "required": false,
             "type": {
@@ -181133,6 +181464,105 @@
       }
     },
     {
+      "componentId": "Inline_sessions__sessionId__threads__threadId__inputs_post_Response_202_application_json_result_anyOf_0_turnResult_started_environment",
+      "schema": {
+        "kind": "object",
+        "nullable": true,
+        "properties": [
+          {
+            "name": "name",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": true,
+              "annotations": {
+                "x-runSettable": false
+              }
+            }
+          },
+          {
+            "name": "sandbox",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": true,
+              "annotations": {
+                "x-runSettable": false
+              }
+            }
+          },
+          {
+            "name": "files",
+            "required": false,
+            "type": {
+              "kind": "any-json",
+              "nullable": true,
+              "annotations": {
+                "x-combine": "limit",
+                "x-runSettable": true
+              }
+            }
+          },
+          {
+            "name": "commands",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "boolean",
+              "nullable": true,
+              "annotations": {
+                "x-combine": "limit",
+                "x-runSettable": true
+              }
+            }
+          },
+          {
+            "name": "desktop",
+            "required": false,
+            "type": {
+              "kind": "any-json",
+              "nullable": true,
+              "annotations": {
+                "x-combine": "limit",
+                "x-runSettable": true
+              }
+            }
+          },
+          {
+            "name": "browser",
+            "required": false,
+            "type": {
+              "kind": "any-json",
+              "nullable": true,
+              "annotations": {
+                "x-combine": "limit",
+                "x-runSettable": true
+              }
+            }
+          },
+          {
+            "name": "internet",
+            "required": false,
+            "type": {
+              "kind": "enum",
+              "nullable": true,
+              "enumValues": [
+                "inherit",
+                "blocked"
+              ],
+              "annotations": {
+                "x-combine": "limit",
+                "x-runSettable": true
+              }
+            }
+          }
+        ],
+        "objectModel": true
+      }
+    },
+    {
       "componentId": "Inline_sessions__sessionId__threads__threadId__inputs_post_Response_202_application_json_result_anyOf_0_turnResult_started_metadata",
       "schema": {
         "kind": "object",
@@ -181197,6 +181627,184 @@
           "agentName"
         ],
         "objectModel": true
+      }
+    },
+    {
+      "componentId": "Inline_sessions__sessionId__threads__threadId__inputs_post_Response_202_application_json_result_anyOf_0_turnResult_started_place",
+      "schema": {
+        "kind": "object",
+        "nullable": true,
+        "properties": [
+          {
+            "name": "environment",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": true
+            }
+          },
+          {
+            "name": "sandbox",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": true
+            }
+          }
+        ],
+        "objectModel": true
+      }
+    },
+    {
+      "componentId": "Inline_sessions__sessionId__threads__threadId__inputs_post_Response_202_application_json_result_anyOf_0_turnResult_started_security",
+      "schema": {
+        "kind": "object",
+        "nullable": true,
+        "properties": [
+          {
+            "name": "approval",
+            "required": false,
+            "type": {
+              "kind": "enum",
+              "nullable": true,
+              "enumValues": [
+                "reviewProtectedActions",
+                "autoApprove"
+              ],
+              "annotations": {
+                "x-combine": "replace",
+                "x-runSettable": true
+              }
+            }
+          },
+          {
+            "name": "sandbox",
+            "required": false,
+            "type": {
+              "kind": "reference",
+              "nullable": true,
+              "reference": "#/components/schemas/Inline_sessions__sessionId__threads__threadId__inputs_post_Response_202_application_json_result_anyOf_0_turnResult_started_security_sandbox"
+            }
+          },
+          {
+            "name": "permissionOverrides",
+            "required": false,
+            "type": {
+              "kind": "array",
+              "nullable": true,
+              "itemType": {
+                "kind": "reference",
+                "nullable": false,
+                "reference": "#/components/schemas/Inline_sessions__sessionId__threads__threadId__inputs_post_Response_202_application_json_result_anyOf_0_turnResult_started_security_permissionOverrides_Item"
+              },
+              "annotations": {
+                "x-combine": "narrow",
+                "x-runSettable": true
+              }
+            }
+          }
+        ],
+        "objectModel": true
+      }
+    },
+    {
+      "componentId": "Inline_sessions__sessionId__threads__threadId__inputs_post_Response_202_application_json_result_anyOf_0_turnResult_started_security_permissionOverrides_Item",
+      "schema": {
+        "kind": "object",
+        "nullable": false,
+        "properties": [
+          {
+            "name": "selector",
+            "required": true,
+            "type": {
+              "kind": "reference",
+              "nullable": false,
+              "reference": "#/components/schemas/Inline_sessions__sessionId__threads__threadId__inputs_post_Response_202_application_json_result_anyOf_0_turnResult_started_security_permissionOverrides_Item_selector"
+            }
+          },
+          {
+            "name": "requiresPermission",
+            "required": true,
+            "type": {
+              "kind": "primitive",
+              "primitive": "boolean",
+              "nullable": false
+            }
+          }
+        ],
+        "requiredProperties": [
+          "requiresPermission",
+          "selector"
+        ],
+        "objectModel": true
+      }
+    },
+    {
+      "componentId": "Inline_sessions__sessionId__threads__threadId__inputs_post_Response_202_application_json_result_anyOf_0_turnResult_started_security_permissionOverrides_Item_selector",
+      "schema": {
+        "kind": "object",
+        "nullable": false,
+        "properties": [
+          {
+            "name": "functionName",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": true
+            }
+          },
+          {
+            "name": "action",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": true
+            }
+          },
+          {
+            "name": "authority",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": true
+            }
+          }
+        ],
+        "objectModel": true
+      }
+    },
+    {
+      "componentId": "Inline_sessions__sessionId__threads__threadId__inputs_post_Response_202_application_json_result_anyOf_0_turnResult_started_security_sandbox",
+      "schema": {
+        "kind": "object",
+        "nullable": false,
+        "properties": [
+          {
+            "name": "escape",
+            "required": false,
+            "type": {
+              "kind": "enum",
+              "nullable": true,
+              "enumValues": [
+                "ask",
+                "deny"
+              ],
+              "annotations": {
+                "x-combine": "narrow",
+                "x-runSettable": true
+              }
+            }
+          }
+        ],
+        "objectModel": true,
+        "annotations": {
+          "x-runSettable": true
+        }
       }
     },
     {
