@@ -79,7 +79,7 @@ internal sealed class ProvisionedEnvironmentSession(
         }
         catch (Exception error)
         {
-            // Nothing was opened, so it must not hold a copied folder.
+            // Nothing was opened, so it must not keep an agent with other rights out.
             slot.Abandoned = true;
             await _gate.WaitAsync(CancellationToken.None).ConfigureAwait(false);
             try { _units.Remove(rights); }
@@ -189,15 +189,6 @@ internal sealed class ProvisionedEnvironmentSession(
                 throw new AgentEnvironmentException(
                     EnvironmentErrorCodes.LimitNotEnforceable,
                     "Another agent already works in this environment with other rights, and the environment cannot keep the two apart. Give them the same settings, or another environment.");
-            foreach (string name in rights.Folders.Keys.Where(name => folders[name].Copy))
-            {
-                // Two copies of one folder would overwrite each other when they are written back.
-                if (_units.Keys.Any(other => other.Folders.ContainsKey(name)))
-                    throw new AgentEnvironmentException(
-                        EnvironmentErrorCodes.LimitNotEnforceable,
-                        $"Folder '{name}' is copied into a sandbox, and another agent with other rights already has that copy.");
-            }
-
             _units.Add(rights, slot = new Slot());
             return slot;
         }

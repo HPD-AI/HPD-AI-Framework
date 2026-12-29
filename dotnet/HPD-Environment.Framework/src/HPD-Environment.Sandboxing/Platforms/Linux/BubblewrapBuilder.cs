@@ -227,27 +227,6 @@ internal sealed class BubblewrapBuilder
         return this;
     }
 
-    /// <summary>
-    /// Passes through an environment variable from the host.
-    /// </summary>
-    public BubblewrapBuilder WithPassthroughEnvironmentVariable(string name)
-    {
-        var value = System.Environment.GetEnvironmentVariable(name);
-        if (value != null)
-            WithEnvironmentVariable(name, value);
-        return this;
-    }
-
-    /// <summary>
-    /// Passes through safe environment variables.
-    /// </summary>
-    public BubblewrapBuilder WithSafeEnvironmentVariables()
-    {
-        foreach (var name in SandboxDefaults.SafeEnvironmentVariables)
-            WithPassthroughEnvironmentVariable(name);
-        return this;
-    }
-
     /// <summary>Gives the command process ids of its own; the first process it starts is process 1, on which the others depend.</summary>
     /// <param name="freshProc">Whether <c>/proc</c> shows only these processes. Otherwise it is the surrounding one, read-only.</param>
     public BubblewrapBuilder WithPidIsolation(bool freshProc = true)
@@ -261,6 +240,13 @@ internal sealed class BubblewrapBuilder
     public BubblewrapBuilder WithUserNamespace()
     {
         _args.Add("--unshare-user");
+        return this;
+    }
+
+    /// <summary>Starts the command in a directory, or not at all: it must not run in another one because this one is hidden from it.</summary>
+    public BubblewrapBuilder WithWorkingDirectory(string path)
+    {
+        _args.AddRange(["--chdir", path]);
         return this;
     }
 

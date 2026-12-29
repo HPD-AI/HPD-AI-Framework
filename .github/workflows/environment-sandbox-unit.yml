@@ -23,6 +23,8 @@ on:
       - "dotnet/HPD-Environment.Framework/src/HPD-Environment.Containers/HPD-Environment.Containers.Docker/**"
       - "dotnet/HPD-Environment.Framework/src/HPD-Environment.HostProcess/**"
       - "dotnet/HPD-Environment.Framework/src/HPD-Environment.Sandboxing/**"
+      - "dotnet/HPD-Environment.Framework/src/HPD-Environment.Sandboxing.Helper/**"
+      - "dotnet/HPD-Environment.Framework/eng/build-sandbox-helper.sh"
       - "dotnet/HPD-Environment.Framework/test/HPD-Environment.Containers.Docker.Tests/**"
       - "dotnet/HPD-Environment.Framework/test/HPD-Environment.HostProcess.Tests/**"
       - "dotnet/HPD-Environment.Framework/test/HPD-Environment.Sandboxing.Tests/**"
@@ -52,9 +54,14 @@ jobs:
       - name: Pull the test image; install bubblewrap for the Host Process sandbox
         run: |
           docker pull -q "$HPD_CONTAINER_IMAGE"
-          sudo apt-get update -q && sudo apt-get install -y -q bubblewrap
+          sudo apt-get update -q && sudo apt-get install -y -q bubblewrap clang lld
           # Ubuntu 24.04 confines unprivileged user namespaces with AppArmor; bubblewrap needs them.
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
+      - name: What runs sandboxes inside a container, and its AppArmor profile
+        run: |
+          HPD-Environment.Framework/eng/build-sandbox-helper.sh x64
+          profile=HPD-Environment.Framework/src/HPD-Environment.Containers/HPD-Environment.Containers.Docker/Sandboxing/AppArmor/hpd-sandbox
+          sudo install -m 644 "$profile" /etc/apparmor.d/ && sudo apparmor_parser -r /etc/apparmor.d/hpd-sandbox
       - name: Provider and environment tests (fake and real engine)
         run: dotnet test HPD-Environment.Framework/test/HPD-Environment.Containers.Docker.Tests -f net11.0
       - name: Host Process provider, its OS sandbox and the service supervisor (real host processes)

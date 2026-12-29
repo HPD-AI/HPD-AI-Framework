@@ -40,9 +40,7 @@ internal sealed class ProvisionedPlace(Func<ISandboxProvisioningProvider> create
                 Workspaces = plan.Workspaces ?? request.Workspaces,
                 Isolation = plan.Isolation ?? request.Isolation,
             }, cancellationToken).ConfigureAwait(false);
-            if (plan.InitializeWorkspace is { } initialize && sandbox.Workspace is { } workspace)
-                await initialize(workspace.Files, cancellationToken).ConfigureAwait(false);
-            return new ProvisionedUnit(sandbox, plan, () => LeaveAsync(running));
+            return new ProvisionedUnit(sandbox, () => LeaveAsync(running));
         }
         catch
         {

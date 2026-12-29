@@ -573,14 +573,14 @@ public sealed class HostDirectoryWorkspaceFileStore
             string searchRoot,
             CancellationToken cancellationToken)
     {
-        if (_ripgrepExecutor is null)
+        // One file is as quickly read here.
+        if (_ripgrepExecutor is null || !Directory.Exists(searchRoot))
         {
             return null;
         }
         WorkspaceSearchResultSet? result =
             await _ripgrepExecutor.ExecuteAsync(
                     _rootId,
-                    searchRoot,
                     request,
                     cancellationToken)
                 .ConfigureAwait(false);

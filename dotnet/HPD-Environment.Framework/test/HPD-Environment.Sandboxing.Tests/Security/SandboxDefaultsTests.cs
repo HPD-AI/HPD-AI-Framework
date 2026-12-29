@@ -53,15 +53,4 @@ public class SandboxDefaultsTests
         Assert.Contains("/tmp", SandboxDefaults.DefaultWritePaths);
     }
 
-    [Fact]
-    public void SafeEnvironmentVariables_ContainsPath()
-    {
-        Assert.Contains("PATH", SandboxDefaults.SafeEnvironmentVariables);
-    }
-
-    [Fact]
-    public void SafeEnvironmentVariables_ContainsHome()
-    {
-        Assert.Contains("HOME", SandboxDefaults.SafeEnvironmentVariables);
-    }
 }

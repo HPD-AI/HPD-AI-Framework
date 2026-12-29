@@ -3,6 +3,7 @@ namespace HPD.Environment.Containers.Docker;
 using System.Text;
 using System.Text.Json;
 using HPD.Environment.Contracts;
+using HPD.Environment.Sandboxing.Container;
 
 /// <summary>Network profile applied to the retained sandbox container.</summary>
 public enum DockerContainersSandboxNetworkMode
@@ -149,6 +150,31 @@ public static class DockerContainersSandboxUnitExtension
             Decode(extension.Value.Payload);
         Validate(options);
         return options;
+    }
+
+    private static SchemaId RulesSchema { get; } = new("hpd.execution.docker-containers.sandbox-rules.v1");
+
+    /// <summary>Makes the unit a sandbox in the shared container, with these rules for every process.</summary>
+    internal static ExecutionUnitSpec WithRules(this ExecutionUnitSpec spec, SandboxIsolationPlan rules) => spec with
+    {
+        ProviderExtensions =
+        [
+            .. spec.ProviderExtensions,
+            new ProviderExtensionData(
+                DockerContainersProviderDescriptor.ProviderId, RulesSchema, new ContentType("application/json"),
+                JsonSerializer.SerializeToUtf8Bytes(rules, ContainerSandboxJson.Default.SandboxIsolationPlan)),
+        ],
+    };
+
+    internal static SandboxIsolationPlan? TryReadRules(ExecutionUnitSpec spec)
+    {
+        foreach (var extension in spec.ProviderExtensions)
+        {
+            if (extension.SchemaId.Equals(RulesSchema))
+                return JsonSerializer.Deserialize(extension.Payload.Span, ContainerSandboxJson.Default.SandboxIsolationPlan);
+        }
+
+        return null;
     }
 
     /// <summary>Validates all values before they reach a container-engine command.</summary>

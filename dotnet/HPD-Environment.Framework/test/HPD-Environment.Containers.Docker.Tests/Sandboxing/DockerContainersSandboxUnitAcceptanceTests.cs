@@ -15,7 +15,6 @@ public sealed class DockerContainersSandboxUnitAcceptanceTests
     private static ProcessIsolationPolicy ContainerIsolation { get; } =
         ProcessIsolationPolicy.Default with
         {
-            Mode = ProcessIsolationMode.Isolated,
             Violations = ProcessViolationPolicy.Default with { Action = ProcessViolationAction.ObserveOnly },
             Degradation = ProcessIsolationDegradationPolicy.FailClosed with
             {

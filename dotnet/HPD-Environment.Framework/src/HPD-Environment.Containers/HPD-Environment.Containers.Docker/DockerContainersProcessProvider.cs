@@ -7,6 +7,7 @@ using System.Text.Json;
 using System.Threading.Channels;
 using HPD.Environment.Contracts;
 using HPD.Environment.Runtime;
+using HPD.Environment.Sandboxing.Container;
 
 internal sealed class DockerContainersProcessProvider(DockerContainersProviderState state)
     : IProcessProvider, IRetainedProcessProvider
@@ -32,6 +33,8 @@ internal sealed class DockerContainersProcessProvider(DockerContainersProviderSt
         TargetHandleAuthority.Invoke,
         new SchemaId("hpd.execution.docker-containers.process.handle.v1"));
 
+    private static readonly TimeSpan DefaultGrace = TimeSpan.FromSeconds(2);
+
     private readonly ConcurrentDictionary<string, DockerContainersProcessOperation>
         _processes = new(StringComparer.Ordinal);
     private long _processSequence;
@@ -56,7 +59,9 @@ internal sealed class DockerContainersProcessProvider(DockerContainersProviderSt
         DockerContainersResolvedCommand command =
             sandboxContainer is null
                 ? ResolveCommand(spec)
-                : ResolveSandboxCommand(spec, sandboxContainer);
+                : sandboxContainer.Rules is { } rules
+                    ? ResolveSharedCommand(spec, sandboxContainer, rules)
+                    : ResolveSandboxCommand(spec, sandboxContainer);
         string id =
             $"local-process-{Interlocked.Increment(ref _processSequence)}";
         ResourceMetadata<ProcessInvocation> metadata = new()
@@ -207,9 +212,78 @@ internal sealed class DockerContainersProcessProvider(DockerContainersProviderSt
         return lookup.Entry!;
     }
 
-    private DockerContainersResolvedCommand ResolveSandboxCommand(
-        ProcessInvocationSpec spec,
-        DockerContainersSandboxContainer container)
+    /// <summary>A command in a sandbox of the shared container. The unit's rules hold for it whatever it asks for.</summary>
+    private DockerContainersResolvedCommand ResolveSharedCommand(
+        ProcessInvocationSpec spec, DockerContainersSandboxContainer sandbox, SandboxIsolationPlan rules)
+    {
+        string workingDirectory = RequireValidCommand(spec, sandbox);
+        if (spec.Identity is not null)
+            throw new NotSupportedException("DockerContainers.SandboxIdentityUnsupported: every process of a sandbox runs as the container's user.");
+        if (spec.Isolation.Mode is ProcessIsolationMode.Isolated)
+        {
+            var asked = SandboxIsolationCompiler.Compile(spec.Isolation);
+            if (!SameLimits(asked, rules))
+                throw new SandboxRequestException(
+                    SandboxErrorCodes.CapabilityUnsupported, "The process asks for other limits than its sandbox has. Those are set when it is opened.");
+            rules = rules with { Environment = asked.Environment };
+        }
+
+        string token = Guid.NewGuid().ToString("N");
+        var request = new RunInSandbox
+        {
+            Sandbox = sandbox.ExecutionUnitId,
+            Process = token,
+            Rules = rules,
+            FileName = spec.Command.FileName,
+            Arguments = spec.Command.Arguments,
+            WorkingDirectory = workingDirectory,
+            Environment = spec.Command.Environment,
+        };
+        return new DockerContainersResolvedCommand(
+            sandbox.DockerCliPath,
+            DockerContainersCli.EngineArguments(
+                sandbox.EngineSocketPath,
+                ["exec", "--interactive", "--workdir", "/", sandbox.ContainerId, SandboxHelperFiles.Run, SandboxHelperFiles.Socket]),
+            state.WorkloadStateRoot,
+            DockerConfigDirectory: null,
+            IsReviewedHostCommand: true,
+            Environment: EngineEnvironment(sandbox))
+        {
+            FirstInput = request.ToBytes(),
+            StopInContainer = async (stop, cancellationToken) =>
+            {
+                TimeSpan? grace = stop.Kind switch
+                {
+                    StopKind.Kill => TimeSpan.Zero,
+                    StopKind.GracefulThenKill => stop.GracePeriod ?? DefaultGrace,
+                    _ => null,
+                };
+                await state.Shared!.RequestAsync(
+                    sandbox.ContainerId, new StopInSandbox { Sandbox = sandbox.ExecutionUnitId, Process = token, Grace = grace },
+                    (grace ?? TimeSpan.Zero) + TimeSpan.FromSeconds(30), cancellationToken).ConfigureAwait(false);
+            },
+        };
+    }
+
+    private static bool SameLimits(SandboxIsolationPlan asked, SandboxIsolationPlan rules)
+    {
+        // Lists compare by reference, so what they hold is compared as text.
+        byte[] Text(SandboxIsolationPlan plan) => JsonSerializer.SerializeToUtf8Bytes(
+            rules with { Filesystem = plan.Filesystem, Network = plan.Network, UnixSockets = plan.UnixSockets, Tls = plan.Tls },
+            ContainerSandboxJson.Default.SandboxIsolationPlan);
+        return asked.Interactive.AllowLocalBinding == rules.Interactive.AllowLocalBinding && Text(asked).AsSpan().SequenceEqual(Text(rules));
+    }
+
+    private static Dictionary<string, string> EngineEnvironment(DockerContainersSandboxContainer container)
+    {
+        var environment = new Dictionary<string, string>(StringComparer.Ordinal);
+        if (container.EngineSocketPath is { } socket)
+            environment["DOCKER_HOST"] = $"unix://{socket}";
+        return environment;
+    }
+
+    /// <summary>Checks what every container needs of a command, and returns its working directory.</summary>
+    private static string RequireValidCommand(ProcessInvocationSpec spec, DockerContainersSandboxContainer container)
     {
         if (spec.Io.Terminal is not null ||
             spec.Isolation.Interactive.AllowPty)
@@ -217,7 +291,6 @@ internal sealed class DockerContainersProcessProvider(DockerContainersProviderSt
             throw new NotSupportedException(
                 "DockerContainers.SandboxPtyUnsupported: retained sandbox processes do not expose a PTY.");
         }
-        RequireContainerLimits(spec.Isolation, container.Options);
         if (spec.Command.FileName.Contains('\0') ||
             spec.Command.Arguments.Any(argument =>
                 argument.Contains('\0')))
@@ -235,6 +308,23 @@ internal sealed class DockerContainersProcessProvider(DockerContainersProviderSt
             throw new InvalidOperationException(
                 "DockerContainers.SandboxWorkingDirectoryInvalid: process working directories must be absolute container POSIX paths.");
         }
+        if (spec.Command.Environment.Any(variable =>
+                !IsEnvironmentName(variable.Key) ||
+                variable.Value?.Contains('\0') == true))
+        {
+            throw new InvalidOperationException(
+                "DockerContainers.SandboxEnvironmentInvalid: process environment entries require valid names and NUL-free values.");
+        }
+        return workingDirectory;
+    }
+
+    /// <summary>A command in a container of its own, which is its limit.</summary>
+    private DockerContainersResolvedCommand ResolveSandboxCommand(
+        ProcessInvocationSpec spec,
+        DockerContainersSandboxContainer container)
+    {
+        string workingDirectory = RequireValidCommand(spec, container);
+        RequireContainerLimits(spec.Isolation, container.Options);
         var arguments = new List<string>
         {
             "exec",
@@ -260,13 +350,9 @@ internal sealed class DockerContainersProcessProvider(DockerContainersProviderSt
                      pair => pair.Key,
                      StringComparer.Ordinal))
         {
-            if (!IsEnvironmentName(key) ||
-                value is null ||
-                value.Contains('\0'))
-            {
-                throw new InvalidOperationException(
-                    "DockerContainers.SandboxEnvironmentInvalid: process environment entries require valid non-null names and NUL-free values.");
-            }
+            if (value is null)
+                throw new NotSupportedException(
+                    $"DockerContainers.SandboxEnvironmentInvalid: '{key}' cannot be taken away from a process in a container of its own.");
             arguments.Add("--env");
             arguments.Add($"{key}={value}");
         }
@@ -281,13 +367,6 @@ internal sealed class DockerContainersProcessProvider(DockerContainersProviderSt
         arguments.Add("hpd-sandbox-process");
         arguments.Add(spec.Command.FileName);
         arguments.AddRange(spec.Command.Arguments);
-        var environment = new Dictionary<string, string>(
-            StringComparer.Ordinal);
-        if (container.EngineSocketPath is not null)
-        {
-            environment["DOCKER_HOST"] =
-                $"unix://{container.EngineSocketPath}";
-        }
         return new DockerContainersResolvedCommand(
             container.DockerCliPath,
             DockerContainersCli.EngineArguments(
@@ -296,10 +375,62 @@ internal sealed class DockerContainersProcessProvider(DockerContainersProviderSt
             state.WorkloadStateRoot,
             DockerConfigDirectory: null,
             IsReviewedHostCommand: true,
-            Environment: environment,
-            SandboxContainerId: container.ContainerId,
-            SandboxProcessToken: processToken);
+            Environment: EngineEnvironment(container))
+        {
+            StopInContainer = (stop, cancellationToken) =>
+                StopSandboxProcessAsync(container, processToken, stop, cancellationToken),
+        };
     }
+
+    private async ValueTask StopSandboxProcessAsync(
+        DockerContainersSandboxContainer container,
+        string processToken,
+        ProcessStopRequest request,
+        CancellationToken cancellationToken)
+    {
+        int graceTenths = Math.Clamp(
+            checked((int)Math.Ceiling(
+                (request.GracePeriod ??
+                    TimeSpan.FromSeconds(2)).TotalSeconds * 10)),
+            0,
+            3000);
+        string signal = request.Kind == StopKind.Kill
+            ? "KILL"
+            : "TERM";
+        string script =
+            "pid_file=\"/tmp/.hpd-exec-" + processToken +
+            ".pid\"; " +
+            "if [ -f \"$pid_file\" ]; then " +
+            "pid=$(cat \"$pid_file\"); " +
+            "kill -" + signal +
+            " \"$pid\" 2>/dev/null || true; ";
+        if (request.Kind == StopKind.GracefulThenKill)
+        {
+            script +=
+                "i=0; while kill -0 \"$pid\" 2>/dev/null && [ \"$i\" -lt " +
+                graceTenths.ToString(
+                    System.Globalization.CultureInfo.InvariantCulture) +
+                " ]; do sleep 0.1; i=$((i+1)); done; " +
+                "kill -KILL \"$pid\" 2>/dev/null || true; ";
+        }
+        script += "rm -f \"$pid_file\"; fi";
+        _ = await DockerContainersCli.RunAsync(
+                state.Options,
+                container.EngineSocketPath,
+                [
+                    "exec",
+                    container.ContainerId,
+                    "/bin/sh",
+                    "-c",
+                    script,
+                ],
+                TimeSpan.FromSeconds(
+                    request.Kind == StopKind.Kill
+                        ? 10
+                        : graceTenths / 10.0 + 10),
+                cancellationToken).ConfigureAwait(false);
+    }
+
 
     // Mounts and network belong to the container; a process in it cannot have others. Asking for them must not look as if
     // it worked. ProviderDefault asks for what the container has, and Disabled asks for no limits and gets those too.
@@ -775,9 +906,14 @@ internal sealed class DockerContainersProcessProvider(DockerContainersProviderSt
         string? WorkingDirectory,
         string? DockerConfigDirectory,
         bool IsReviewedHostCommand,
-        IReadOnlyDictionary<string, string> Environment,
-        string? SandboxContainerId = null,
-        string? SandboxProcessToken = null);
+        IReadOnlyDictionary<string, string> Environment)
+    {
+        /// <summary>Goes to the standard input before what the process's owner sends.</summary>
+        public ReadOnlyMemory<byte> FirstInput { get; init; }
+
+        /// <summary>Stops the process in the container: ending the engine's command line would leave it running there.</summary>
+        public Func<ProcessStopRequest, CancellationToken, ValueTask>? StopInContainer { get; init; }
+    }
 }
 
 internal sealed class DockerContainersProcessOperation :
@@ -803,6 +939,8 @@ internal sealed class DockerContainersProcessOperation :
     private long _stderrObserved;
     private int _stopRequested;
     private int _disposed;
+    private static readonly TimeSpan DefaultGrace = TimeSpan.FromSeconds(2);
+    private static readonly TimeSpan EndLimit = TimeSpan.FromSeconds(10);
 
     public DockerContainersProcessOperation(
         DockerContainersProviderState state,
@@ -906,6 +1044,13 @@ internal sealed class DockerContainersProcessOperation :
             ProcessOutputStream.Stderr,
             _stderr,
             Spec.Io.StandardError);
+        if (!_command.FirstInput.IsEmpty)
+        {
+            await process.StandardInput.BaseStream.WriteAsync(
+                    _command.FirstInput,
+                    cancellationToken)
+                .ConfigureAwait(false);
+        }
         if (Spec.Io.StandardInput.Kind == ProcessInputKind.InlineBytes)
         {
             await process.StandardInput.BaseStream.WriteAsync(
@@ -975,15 +1120,12 @@ internal sealed class DockerContainersProcessOperation :
     {
         cancellationToken.ThrowIfCancellationRequested();
         Interlocked.Exchange(ref _stopRequested, 1);
-        if (_command.SandboxContainerId is { } containerId &&
-            _command.SandboxProcessToken is { } processToken)
+        if (_command.StopInContainer is { } stop)
         {
-            await StopSandboxProcessAsync(
-                    containerId,
-                    processToken,
-                    request,
-                    cancellationToken)
-                .ConfigureAwait(false);
+            if (_process is { HasExited: false })
+                await StopInContainerAsync(stop, request, cancellationToken)
+                    .ConfigureAwait(false);
+            return;
         }
         Process? process = _process;
         if (process is null || process.HasExited)
@@ -1008,68 +1150,35 @@ internal sealed class DockerContainersProcessOperation :
         process.Kill(entireProcessTree: Spec.Policy.StopProcessTree);
     }
 
-    private async ValueTask StopSandboxProcessAsync(
-        string containerId,
-        string processToken,
-        ProcessStopRequest request,
-        CancellationToken cancellationToken)
+    /// <summary>Stops the process where it runs. Its command line at the engine then ends by itself.</summary>
+    private async ValueTask StopInContainerAsync(
+        Func<ProcessStopRequest, CancellationToken, ValueTask> stop, ProcessStopRequest request, CancellationToken cancellationToken)
     {
-        if (processToken.Length != 32 ||
-            processToken.Any(character =>
-                !char.IsAsciiHexDigit(character)))
+        Process process = _process!;
+        try
         {
-            throw new InvalidOperationException(
-                "DockerContainers.SandboxProcessTokenInvalid: process stop token is malformed.");
+            await stop(request, cancellationToken).ConfigureAwait(false);
         }
-        int graceTenths = Math.Clamp(
-            checked((int)Math.Ceiling(
-                (request.GracePeriod ??
-                    TimeSpan.FromSeconds(2)).TotalSeconds * 10)),
-            0,
-            3000);
-        string signal = request.Kind == StopKind.Kill
-            ? "KILL"
-            : "TERM";
-        string script =
-            "pid_file=\"/tmp/.hpd-exec-" + processToken +
-            ".pid\"; " +
-            "if [ -f \"$pid_file\" ]; then " +
-            "pid=$(cat \"$pid_file\"); " +
-            "kill -" + signal +
-            " \"$pid\" 2>/dev/null || true; ";
-        if (request.Kind == StopKind.GracefulThenKill)
+        catch
         {
-            script +=
-                "i=0; while kill -0 \"$pid\" 2>/dev/null && [ \"$i\" -lt " +
-                graceTenths.ToString(
-                    System.Globalization.CultureInfo.InvariantCulture) +
-                " ]; do sleep 0.1; i=$((i+1)); done; " +
-                "kill -KILL \"$pid\" 2>/dev/null || true; ";
+            if (request.Kind != StopKind.Graceful && !process.HasExited)
+                process.Kill(entireProcessTree: true);
+            throw;
         }
-        script += "rm -f \"$pid_file\"; fi";
-        string? socket = _command.Environment
-            .GetValueOrDefault("DOCKER_HOST");
-        if (socket?.StartsWith(
-                "unix://",
-                StringComparison.Ordinal) == true)
+
+        try
         {
-            socket = socket["unix://".Length..];
+            await process.WaitForExitAsync(cancellationToken)
+                .WaitAsync(request.Kind == StopKind.Graceful ? request.GracePeriod ?? DefaultGrace : EndLimit, cancellationToken).ConfigureAwait(false);
         }
-        _ = await DockerContainersCli.RunAsync(
-                _state.Options,
-                socket,
-                [
-                    "exec",
-                    containerId,
-                    "/bin/sh",
-                    "-c",
-                    script,
-                ],
-                TimeSpan.FromSeconds(
-                    request.Kind == StopKind.Kill
-                        ? 10
-                        : graceTenths / 10.0 + 10),
-                cancellationToken).ConfigureAwait(false);
+        catch (TimeoutException) when (request.Kind == StopKind.Graceful)
+        {
+            // It was only asked to.
+        }
+        catch (TimeoutException)
+        {
+            process.Kill(entireProcessTree: true);
+        }
     }
 
     public ValueTask ResizeTerminalAsync(
@@ -1148,6 +1257,12 @@ internal sealed class DockerContainersProcessOperation :
             return true;
         try
         {
+            if (!process.HasExited && _command.StopInContainer is { } stop)
+                await StopInContainerAsync(
+                        stop,
+                        new ProcessStopRequest(StopKind.Kill),
+                        CancellationToken.None)
+                    .ConfigureAwait(false);
             if (!process.HasExited)
                 process.Kill(entireProcessTree: true);
             using var deadline =
@@ -1239,6 +1354,21 @@ internal sealed class DockerContainersProcessOperation :
         catch (OperationCanceledException)
         {
             completion = ProcessCompletionKind.TimedOut;
+            if (_command.StopInContainer is { } stop)
+            {
+                try
+                {
+                    await StopInContainerAsync(
+                            stop,
+                            new ProcessStopRequest(StopKind.Kill),
+                            CancellationToken.None)
+                        .ConfigureAwait(false);
+                }
+                catch
+                {
+                    // The container does not answer; its command line has ended.
+                }
+            }
             if (!process.HasExited)
                 process.Kill(entireProcessTree: true);
             await process.WaitForExitAsync().ConfigureAwait(false);

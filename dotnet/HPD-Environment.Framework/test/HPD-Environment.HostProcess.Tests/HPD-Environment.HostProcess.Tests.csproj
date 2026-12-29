@@ -30,6 +30,8 @@
   <ItemGroup>
     <Compile Include="../HPD-Environment.ProviderConformance/AgentEnvironmentConformanceTests.cs"
              Link="ProviderConformance/AgentEnvironmentConformanceTests.cs" />
+    <Compile Include="../HPD-Environment.ProviderConformance/LinuxSandboxConformanceTests.cs"
+             Link="ProviderConformance/LinuxSandboxConformanceTests.cs" />
   </ItemGroup>
 
   <ItemGroup>

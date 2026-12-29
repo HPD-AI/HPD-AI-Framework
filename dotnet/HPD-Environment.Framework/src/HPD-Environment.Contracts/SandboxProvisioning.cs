@@ -114,8 +114,6 @@ public sealed record SandboxProvisioningPlan(
     public ProcessIsolationPolicy? Isolation { get; init; }
     public Func<ResourceRef<RuntimeHost>, ExecutionUnitSpec>? CreateUnit { get; init; }
     public ProviderActivationSpec? Activation { get; init; }
-    public Func<IWorkspaceFileStore, CancellationToken, Task>? InitializeWorkspace { get; init; }
-    public Func<IWorkspaceFileStore, Task>? FinalizeWorkspace { get; init; }
 }
 
 /// <summary>Optional provider contract for preparing a sandbox session.</summary>

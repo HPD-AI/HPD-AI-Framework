@@ -52,18 +52,23 @@ internal static class DockerContainersCli
         return result;
     }
 
+    /// <param name="input">Writes the command's standard input.</param>
+    /// <param name="output">Reads its standard output, which is then not returned.</param>
     public static async ValueTask<string> RunAsync(
         DockerContainersProviderOptions options,
         string? socketPath,
         IReadOnlyList<string> arguments,
         TimeSpan timeout,
         CancellationToken cancellationToken,
-        bool includeStandardError = false)
+        bool includeStandardError = false,
+        Func<Stream, CancellationToken, Task>? input = null,
+        Func<Stream, CancellationToken, Task>? output = null)
     {
         string docker = ResolvePath(options);
         var start = new ProcessStartInfo
         {
             FileName = docker,
+            RedirectStandardInput = input is not null,
             RedirectStandardOutput = true,
             RedirectStandardError = true,
             UseShellExecute = false,
@@ -97,14 +102,16 @@ internal static class DockerContainersCli
             throw new InvalidOperationException(
                 "DockerContainers.DockerCliStartFailed: the Docker CLI process did not start.");
         }
-        Task<string> stdout =
-            process.StandardOutput.ReadToEndAsync(cancellationToken);
         Task<string> stderr =
             process.StandardError.ReadToEndAsync(cancellationToken);
         using var deadline =
             CancellationTokenSource.CreateLinkedTokenSource(
                 cancellationToken);
         deadline.CancelAfter(timeout);
+        Task sent = input is null ? Task.CompletedTask : SendAsync();
+        Task<string> stdout = output is null
+            ? process.StandardOutput.ReadToEndAsync(deadline.Token)
+            : ReceiveAsync();
         try
         {
             await process.WaitForExitAsync(deadline.Token)
@@ -121,7 +128,6 @@ internal static class DockerContainersCli
             }
             throw;
         }
-        string output = await stdout.ConfigureAwait(false);
         string error = await stderr.ConfigureAwait(false);
         if (process.ExitCode != 0)
         {
@@ -132,9 +138,33 @@ internal static class DockerContainersCli
             throw new InvalidOperationException(
                 $"DockerContainers.DockerEngineOperationFailed: Docker exited with code {process.ExitCode}: {error.Trim()}");
         }
+        // Only now: when the command failed, that is why these did.
+        await sent.ConfigureAwait(false);
+        string text = await stdout.ConfigureAwait(false);
         return includeStandardError
-            ? (output.Trim() + "\n" + error.Trim()).Trim()
-            : output.Trim();
+            ? (text.Trim() + "\n" + error.Trim()).Trim()
+            : text.Trim();
+
+        async Task SendAsync()
+        {
+            await using Stream stream = process.StandardInput.BaseStream;
+            await input(stream, deadline.Token).ConfigureAwait(false);
+        }
+
+        async Task<string> ReceiveAsync()
+        {
+            Stream stream = process.StandardOutput.BaseStream;
+            try
+            {
+                await output(stream, deadline.Token).ConfigureAwait(false);
+            }
+            finally
+            {
+                // The command would otherwise wait for a reader that has stopped.
+                await stream.CopyToAsync(Stream.Null, deadline.Token).ConfigureAwait(false);
+            }
+            return string.Empty;
+        }
     }
 
     public static string ContainerName(

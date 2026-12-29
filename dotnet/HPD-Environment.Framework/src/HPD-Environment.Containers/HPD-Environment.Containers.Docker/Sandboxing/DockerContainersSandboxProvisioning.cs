@@ -1,6 +1,7 @@
 namespace HPD.Environment.Containers.Docker;
 
 using HPD.Environment.Contracts;
+using HPD.Environment.Runtime;
 
 public sealed partial class DockerContainersProviderModule
 {
@@ -10,6 +11,10 @@ public sealed partial class DockerContainersProviderModule
     {
         ArgumentNullException.ThrowIfNull(request);
         cancellationToken.ThrowIfCancellationRequested();
+        if (request.Isolation.Mode == ProcessIsolationMode.Isolated)
+            return PrepareSharedSandbox(request);
+        if (request.Workspaces.Any(workspace => workspace.CopyInOut))
+            throw new NotSupportedException("A container of its own mounts folders; only an environment's sandboxes can have a copy.");
         SandboxUnitRequest unit = request.Unit ?? SandboxUnitRequest.Default;
         unit.Validate();
         if (unit.ReadOnlyRootFilesystem && !unit.ScratchMounts.Any(mount => mount.Path == "/tmp" && !mount.NoExec))
@@ -21,25 +26,9 @@ public sealed partial class DockerContainersProviderModule
                 SandboxErrorCodes.CapabilityUnsupported,
                 "The browser sandbox needs a Linux engine host with user namespaces enabled; refusing to run without it.");
         (string image, SandboxImagePullPolicy pull) = ResolveImage(request.Image);
-        var staged = request.Workspaces.Where(workspace => workspace.CopyInOut).ToArray();
-        foreach (var workspace in staged)
-        {
-            if (workspace.Source is not { Kind: ContentSelectorKind.HostPath, HostPath.Kind: HostPathKind.Directory } ||
-                workspace.Root.Access != AccessMode.ReadWrite)
-                throw new NotSupportedException("Staged workspace copy-in/out requires a writable host directory.");
-        }
-
         var workspaces = request.Workspaces.Select(workspace => workspace with
         {
             ExecutionPath = new WorkspaceExecutionPath(NormalizeContainerPath(workspace.ExecutionPath.Value)),
-            Source = workspace.CopyInOut
-                ? new ContentSelector
-                {
-                    Kind = ContentSelectorKind.ProviderSource,
-                    ProviderSource = new ProviderSourceSelection(
-                        Descriptor.Id, $"copy-in-out:{workspace.Root.Id.Value}"),
-                }
-                : workspace.Source,
             Root = workspace.Root with { PathSemantics = new WorkspacePathSemantics(true, SymlinkEvaluationPolicy.DenySymlinks) },
             SecurityPolicy = workspace.SecurityPolicy with { ReadOnlyEnforcement = ReadOnlyEnforcementPolicy.GuestEnforced },
         }).ToArray();
@@ -54,22 +43,94 @@ public sealed partial class DockerContainersProviderModule
         {
             Workspaces = workspaces,
             CreateUnit = host => CreateUnitSpec(request with { Workspaces = workspaces }, host, image, pull, unit),
-            InitializeWorkspace = async (files, token) =>
-            {
-                foreach (var workspace in staged)
+        };
+    }
+
+    /// <summary>A sandbox in the shared container. Its rules are what separates it from the others there.</summary>
+    private SandboxProvisioningPlan PrepareSharedSandbox(SandboxProvisioningRequest request)
+    {
+        if (_state.Shared is not { } shared)
+            throw new SandboxRequestException(
+                SandboxErrorCodes.CapabilityUnsupported,
+                $"Sandboxes in a container need the container of a {nameof(DockerEnvironment)}. Leave the isolation at {nameof(ProcessIsolationMode.ProviderDefault)} for a container that is the limit itself.");
+        SandboxUnitSupport.RejectUnitFeatures("A sandbox in a container", request.Image, request.Unit, allowServices: true);
+        (string image, _) = ResolveImage(null);
+
+        var rules = new List<PathAccessRule>(request.Isolation.Filesystem.Rules);
+        var asked = request.Workspaces.ToDictionary(workspace => workspace.ExecutionPath.Value, StringComparer.Ordinal);
+        foreach (var folder in shared.Folders)
+        {
+            var access = asked.Remove(folder.Path, out var workspace) ? workspace.Root.Access : (AccessMode?)null;
+            rules.Add(Rule(access is null ? PathAccessRuleKind.DenyRead : PathAccessRuleKind.AllowRead));
+            rules.Add(Rule(access == AccessMode.ReadWrite ? PathAccessRuleKind.AllowWrite : PathAccessRuleKind.DenyWrite));
+
+            PathAccessRule Rule(PathAccessRuleKind kind) => new() { Kind = kind, Path = new HostPath(folder.Path) };
+        }
+
+        if (asked.Count > 0)
+            throw new SandboxRequestException(
+                SandboxErrorCodes.RequestInvalid, $"The container has no folder at {string.Join(", ", asked.Keys)}. Its folders are set when it starts.");
+
+        var isolation = request.Isolation with { Filesystem = request.Isolation.Filesystem with { Rules = rules } };
+        var workspaces = request.Workspaces.Select(workspace => workspace with
+        {
+            Source = workspace.CopyInOut
+                ? new ContentSelector
                 {
-                    await CopyHostDirectoryAsync(
-                        Path.GetFullPath(workspace.Source.HostPath!.Path.Value),
-                        files,
-                        new WorkspacePath(workspace.Root.Id, string.Empty),
-                        token).ConfigureAwait(false);
+                    Kind = ContentSelectorKind.ProviderSource,
+                    ProviderSource = new ProviderSourceSelection(Descriptor.Id, $"copy:{workspace.Root.Id.Value}"),
                 }
-            },
-            FinalizeWorkspace = async files =>
+                : workspace.Source,
+            Root = workspace.Root with { PathSemantics = new WorkspacePathSemantics(true, SymlinkEvaluationPolicy.DenySymlinks) },
+            SecurityPolicy = workspace.SecurityPolicy with { ReadOnlyEnforcement = ReadOnlyEnforcementPolicy.GuestEnforced },
+        }).ToArray();
+        var options = new DockerContainersSandboxUnitOptions
+        {
+            Image = image,
+            WorkingDirectory = new GuestPath(workspaces.FirstOrDefault()?.ExecutionPath.Value ?? "/"),
+            Mounts = workspaces.Where(workspace => workspace.Source.Kind == ContentSelectorKind.HostPath).Select(workspace => new DockerContainersSandboxMount
             {
-                foreach (var workspace in staged)
-                    await CopyWorkspaceFromEnvironmentAsync(workspace, files).ConfigureAwait(false);
-            },
+                HostSource = workspace.Source.HostPath!.Path,
+                ContainerPath = new GuestPath(workspace.ExecutionPath.Value),
+                Access = workspace.Root.Access,
+            }).ToArray(),
+        };
+        var plan = SandboxIsolationCompiler.Compile(isolation);
+        return new SandboxProvisioningPlan(new RuntimeHostSpec
+        {
+            PreferredProvider = Descriptor.Id,
+            Platform = DockerContainersProviderDescriptor.CurrentPlatform(),
+            Capacity = request.Resources,
+            LifecyclePolicy = request.Lifecycle,
+        }, SandboxEnforcementLocation.Container, WithSandboxRules)
+        {
+            Workspaces = workspaces,
+            Isolation = isolation,
+            CreateUnit = host => new ExecutionUnitSpec
+            {
+                PreferredHost = host,
+                QuotaPolicy = request.Resources,
+                LifecyclePolicy = request.Lifecycle,
+            }.WithSandbox(options).WithRules(plan),
+        };
+    }
+
+    /// <summary>What a sandbox can do that a container by itself cannot.</summary>
+    private static ProviderCapabilityReport WithSandboxRules(ProviderCapabilityReport report)
+    {
+        CapabilityId[] added =
+        [
+            StandardSandboxEnvironmentCapabilities.SymlinkHandling,
+            StandardSandboxEnvironmentCapabilities.NetworkAllowlist,
+            StandardSandboxEnvironmentCapabilities.NetworkFiltering,
+            StandardSandboxEnvironmentCapabilities.NetworkProxyMediation,
+        ];
+        var container = report.Capabilities.First(fact => fact.Id == StandardSandboxEnvironmentCapabilities.FilesystemReadRestrictions).State;
+        return report with
+        {
+            Capabilities = report.Capabilities.Select(fact => added.Contains(fact.Id)
+                ? fact with { State = container, Detail = "The operating system's sandbox inside the container enforces it." }
+                : fact).ToArray(),
         };
     }
 
@@ -101,7 +162,7 @@ public sealed partial class DockerContainersProviderModule
                 NetworkEgressMode.Unrestricted =>
                     DockerContainersSandboxNetworkMode.EngineDefault,
                 _ => throw new NotSupportedException(
-                    "Filtered container egress is not implemented by the retained Docker Containers sandbox."),
+                    "A container of its own has all of the internet or none; only a sandbox can be limited to some names."),
             };
         var options = new DockerContainersSandboxUnitOptions
         {
@@ -129,153 +190,6 @@ public sealed partial class DockerContainersProviderModule
             QuotaPolicy = request.Resources,
             LifecyclePolicy = request.Lifecycle,
         }.WithSandbox(options);
-    }
-
-    private static async Task CopyHostDirectoryAsync(
-        string hostDirectory,
-        IWorkspaceFileStore files,
-        WorkspacePath logicalDirectory,
-        CancellationToken cancellationToken)
-    {
-        await files.CreateDirectoryAsync(
-            logicalDirectory,
-            cancellationToken).ConfigureAwait(false);
-        foreach (string entry in Directory.EnumerateFileSystemEntries(
-                     hostDirectory))
-        {
-            cancellationToken.ThrowIfCancellationRequested();
-            FileAttributes attributes = File.GetAttributes(entry);
-            if ((attributes & FileAttributes.ReparsePoint) != 0)
-            {
-                throw new UnauthorizedAccessException(
-                    $"Copy-in workspace symlink '{entry}' is denied.");
-            }
-            WorkspacePath logical = new(
-                logicalDirectory.RootId,
-                logicalDirectory.RelativePath.Length == 0
-                    ? Path.GetFileName(entry)
-                    : logicalDirectory.RelativePath.TrimEnd('/') +
-                        "/" + Path.GetFileName(entry));
-            if ((attributes & FileAttributes.Directory) != 0)
-            {
-                await CopyHostDirectoryAsync(
-                    entry,
-                    files,
-                    logical,
-                    cancellationToken).ConfigureAwait(false);
-                continue;
-            }
-            byte[] content = await File.ReadAllBytesAsync(
-                entry,
-                cancellationToken).ConfigureAwait(false);
-            WorkspaceMutationResult write =
-                await files.WriteBytesAsync(
-                    logical,
-                    content,
-                    new WorkspaceWriteCondition(),
-                    cancellationToken).ConfigureAwait(false);
-            if (write.Outcome != WorkspaceMutationOutcome.Succeeded)
-            {
-                throw new IOException(
-                    write.Message ??
-                    $"Copy-in failed for '{logical}'.");
-            }
-        }
-    }
-
-    private static async Task CopyWorkspaceFromEnvironmentAsync(
-        SandboxWorkspaceRequest workspace,
-        IWorkspaceFileStore files)
-    {
-        string destination = Path.GetFullPath(
-            workspace.Source.HostPath?.Path.Value ??
-            throw new ArgumentException(
-                "A CopyInOut workspace requires Path.",
-                nameof(workspace)));
-        Directory.CreateDirectory(destination);
-        WorkspaceListResultSet listing =
-            await files.ListAsync(
-                new WorkspacePath(
-                    workspace.Root.Id,
-                    string.Empty),
-                new WorkspaceListOptions
-                {
-                    Recursive = true,
-                    IncludeHidden = true,
-                    RespectIgnoreFiles = false,
-                    MaxEntries = 100_000,
-                },
-                CancellationToken.None).ConfigureAwait(false);
-        if (listing.Status is
-            WorkspaceListStatus.Failed or
-            WorkspaceListStatus.TimedOut or
-            WorkspaceListStatus.Cancelled)
-        {
-            throw new IOException(
-                listing.Message ??
-                "Copy-out workspace enumeration did not complete.");
-        }
-        foreach (WorkspaceDirectoryEntry entry in listing.Entries)
-        {
-            string target = Path.GetFullPath(
-                Path.Combine(
-                    destination,
-                    entry.Path.RelativePath.Replace(
-                        '/',
-                        Path.DirectorySeparatorChar)));
-            string relative = Path.GetRelativePath(
-                destination,
-                target);
-            if (relative == ".." ||
-                relative.StartsWith(
-                    $"..{Path.DirectorySeparatorChar}",
-                    StringComparison.Ordinal) ||
-                Path.IsPathRooted(relative))
-            {
-                throw new UnauthorizedAccessException(
-                    $"Copy-out path '{entry.Path}' escapes the host workspace.");
-            }
-            if (entry.Kind == WorkspaceEntryKind.Directory)
-            {
-                Directory.CreateDirectory(target);
-                continue;
-            }
-            Directory.CreateDirectory(
-                Path.GetDirectoryName(target) ?? destination);
-            await using FileStream output = new(
-                target,
-                FileMode.Create,
-                FileAccess.Write,
-                FileShare.None,
-                bufferSize: 64 * 1024,
-                useAsync: true);
-            long offset = 0;
-            while (true)
-            {
-                WorkspaceBinarySnapshot? snapshot =
-                    await files.ReadBytesAsync(
-                        entry.Path,
-                        new WorkspaceByteReadOptions
-                        {
-                            Offset = offset,
-                            MaxBytes = 1024 * 1024,
-                        }).ConfigureAwait(false);
-                if (snapshot is null)
-                {
-                    throw new IOException(
-                        $"Copy-out source '{entry.Path}' disappeared.");
-                }
-                await output.WriteAsync(
-                    snapshot.Content,
-                    CancellationToken.None).ConfigureAwait(false);
-                offset += snapshot.Content.Length;
-                if (!snapshot.Truncated ||
-                    snapshot.Content.Length == 0)
-                {
-                    break;
-                }
-            }
-        }
     }
 
     /// <summary>

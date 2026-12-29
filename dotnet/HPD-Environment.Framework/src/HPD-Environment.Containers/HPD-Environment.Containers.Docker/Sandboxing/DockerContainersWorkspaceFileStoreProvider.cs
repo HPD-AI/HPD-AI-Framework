@@ -122,6 +122,7 @@ internal sealed class DockerContainersWorkspaceFileStoreProvider(
             new ProcessWorkspaceRipgrepExecutor(
                 processProvider,
                 unit.Value,
+                mount.ContainerPath.Value,
                 new BundledRipgrepToolProvisioner(
                     processProvider,
                     unit.Value),

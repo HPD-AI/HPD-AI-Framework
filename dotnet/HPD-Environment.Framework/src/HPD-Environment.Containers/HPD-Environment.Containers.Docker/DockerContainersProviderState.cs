@@ -31,15 +31,21 @@ internal sealed class DockerContainersProviderState
         _authorityAudit = new(32);
     private Action? _releaseStorage;
 
-    public DockerContainersProviderState(DockerContainersProviderOptions options)
+    /// <param name="shared">What all sandboxes with rules of their own run in, when there is a container for them.</param>
+    public DockerContainersProviderState(
+        DockerContainersProviderOptions options, SharedSandboxContainerDefinition? shared = null)
     {
         Options = options;
+        Shared = shared is null ? null : new SharedSandboxContainer(this, shared);
         Ledger = new ProviderResourceLedger(
             DockerContainersProviderDescriptor.ProviderId,
             DockerContainersProviderGeneration.Next(options.WorkloadStateRoot));
     }
 
     public DockerContainersProviderOptions Options { get; }
+
+    /// <summary>The container of the sandboxes; null when every unit has a container of its own.</summary>
+    public SharedSandboxContainer? Shared { get; }
     public ProviderResourceLedger Ledger { get; }
 
     public void RegisterStorageRelease(Action releaseStorage)
@@ -92,6 +98,9 @@ internal sealed class DockerContainersProviderState
                 return _engineGeneration;
         }
     }
+
+    /// <summary>The engine's socket, or null for the one the command line chooses.</summary>
+    public string? EngineSocket => IsEngineReady ? CurrentEngineSocketPath : DockerContainersCli.ResolveEngineSocket(Options);
 
     public bool IsEngineReady
     {
@@ -348,6 +357,9 @@ internal sealed record DockerContainersSandboxContainer(
     string? EngineSocketPath,
     ResourceGeneration Generation)
 {
+    /// <summary>The rules of every process of the unit, when it is a sandbox in the shared container. Otherwise the container is its limit.</summary>
+    public SandboxIsolationPlan? Rules { get; init; }
+
     public DockerContainersSandboxMount? FindMount(
         string hostSource,
         string containerPath) =>

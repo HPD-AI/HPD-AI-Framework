@@ -23,7 +23,9 @@ All notable changes to the HPD AI Framework are documented in this file.
 - **A harness that needs files, commands or a desktop is refused in a runtime without an environment**, when the runtime is built. The coding harness needs files.
 - **A run no longer chooses its sandbox.** `AgentRunConfig.Workspace`, `AgentWorkspaceReference`, and `workspace` in the HTTP API and the TypeScript client are gone. One runtime has one environment (`WithEnvironment`): give each agent its access with `UseEnvironment`, take some of it away for a run with `AgentRunConfig.Environment`, and use another runtime for another environment. A run that still sends `workspace` over HTTP is refused (400).
 - **The types that open a sandbox moved from `HPD.Agent.Sandbox` to `HPD.Environment.Runtime`** (package `HPD-Environment.Runtime`): `SandboxCapabilityAdmission`, `SandboxCapabilitiesQuery`, `SandboxBackendCapabilities` and `EnvironmentSandboxBackendDefinition`.
-- **A Docker sandbox refuses a process that asks for limits of its own**: another network mode, filesystem rules or host sockets. It ignored them.
+- **`DockerEnvironment` has one container with a sandbox for each set of rights**, not a container for each. The operating system's sandbox now works inside the container, so `SandboxInternet.Only` does too, and agents with different rights can share a copied folder. On a machine with AppArmor (Ubuntu), load the profile that comes with `HPD-Environment.Containers.Docker` once; the error gives the command. A process that asks for other limits than its sandbox has is refused.
+- **`SandboxProvisioningPlan.InitializeWorkspace` and `FinalizeWorkspace` are gone**: a copied folder belongs to the environment, and is written back when it closes.
+- **A sandboxed command does not start when its working directory is hidden from it** on Linux. It ran in another one.
 - **The operating system's sandbox has its own package, `HPD-Environment.Sandboxing`**, which `HPD-Environment.HostProcess` depends on. Its public types, such as `SandboxDefaults`, `PathNormalizer` and `SandboxIsolationManager`, moved from `HPD.Environment.HostProcess` to `HPD.Environment.Sandboxing`.
 - **`HostProcessProviderModule.BindWindowsWorkspaces` is gone.** `PrepareSandbox` no longer changes anything: on Windows each execution unit is let into its own folders, under an account of its own, until it is deleted.
 - **The Linux sandbox no longer needs `socat`, nor a C compiler.** `HPD-Environment.Sandboxing` brings a small program, `hpd-sandbox-init`, which is the first process in every sandbox. `bwrap` is all that has to be installed. `BubblewrapBuilder` is internal.
@@ -55,6 +57,8 @@ All notable changes to the HPD AI Framework are documented in this file.
 ### Fixes
 
 - **32-bit programs in a Linux sandbox could open Unix sockets**, and through one reach a program outside, such as a container engine. The rule covered only 64-bit programs. Programs that use `io_uring`, or 32-bit pointers on x64, are covered too.
+- **Searching file contents gave wrong paths** on this machine and in a container: a search that started in a subfolder left that folder out, and `.github/x` came back as `github/x`. In a container the fast search never ran.
+- **A copied folder that could not be written back was not reported.**
 - **A command that root ran in a Linux sandbox kept root's powers**, and could unmount what hid a folder from it. It keeps only the ones over files.
 - **Programs that start their children through a socket pair**, such as Node, work in a Linux sandbox. Only a pair that can send to any path is refused.
 - **Internet access by name on Linux** (`SandboxInternet.Only`) works on machines and in containers without IPv6, where every request failed. The first command that used it no longer takes it away from the others when it is cancelled, and a command no longer starts before its proxy answers. A proxy ends with the last sandbox that used it.

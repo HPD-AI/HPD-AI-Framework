@@ -4,12 +4,19 @@ using System.Runtime.InteropServices;
 using HPD.Environment.Contracts;
 using HPD.Environment.Runtime;
 
-public sealed partial class DockerContainersProviderModule : ISandboxProvisioningProvider
+public sealed partial class DockerContainersProviderModule : ISandboxProvisioningProvider, IAsyncDisposable
 {
     private readonly DockerContainersProviderOptions _options;
     private readonly IContainerEngineProbe _engineProbe;
     private readonly IContainerEngineNetworkClient _networkClient;
     private readonly DockerContainersProviderState _state;
+
+    /// <summary>Closes the container of the sandboxes. Its copied folders are written back here, however long that takes: the runtime gives a host seconds to end.</summary>
+    public async ValueTask DisposeAsync()
+    {
+        if (_state.Shared is { } shared)
+            await shared.CloseAsync().ConfigureAwait(false);
+    }
 
     public DockerContainersProviderModule()
         : this(new DockerContainersProviderOptions())
@@ -25,13 +32,14 @@ public sealed partial class DockerContainersProviderModule : ISandboxProvisionin
     internal DockerContainersProviderModule(
         DockerContainersProviderOptions options,
         IContainerEngineProbe? engineProbe,
-        IContainerEngineNetworkClient? networkClient = null)
+        IContainerEngineNetworkClient? networkClient = null,
+        SharedSandboxContainerDefinition? shared = null)
     {
         _options = options ?? throw new ArgumentNullException(nameof(options));
         _engineProbe = engineProbe ?? new DockerCompatibleEngineProbe(options);
         _networkClient =
             networkClient ?? new DockerCompatibleNetworkClient();
-        _state = new DockerContainersProviderState(_options);
+        _state = new DockerContainersProviderState(_options, shared);
     }
 
     public ProviderDescriptor Descriptor =>

@@ -78,6 +78,7 @@ internal sealed class HostProcessWorkspaceFileStoreProvider(
             new ProcessWorkspaceRipgrepExecutor(
                 processProvider,
                 unit.Value,
+                sourcePath,
                 new BundledRipgrepToolProvisioner(
                     processProvider,
                     unit.Value)));

@@ -125,7 +125,8 @@ public sealed class SandboxIsolationManagerTests
         },
     });
 
-    private static async Task<string> Run(PreparedSandboxCommand command, CancellationToken cancellationToken)
+    /// <summary>Waits on the thread that started the command, because the sandbox ends with that thread.</summary>
+    private static Task<string> Run(PreparedSandboxCommand command, CancellationToken cancellationToken) => Task.Factory.StartNew(() =>
     {
         var start = new ProcessStartInfo(command.FileName, command.ArgumentList)
         {
@@ -136,11 +137,12 @@ public sealed class SandboxIsolationManagerTests
         foreach (var (name, value) in command.Environment)
             start.Environment[name] = value;
         using var process = Process.Start(start)!;
-        var error = process.StandardError.ReadToEndAsync(cancellationToken);
-        string output = await process.StandardOutput.ReadToEndAsync(cancellationToken);
-        await process.WaitForExitAsync(cancellationToken);
-        return output.Length > 0 ? output : $"[{process.ExitCode}] {await error}";
-    }
+        using var ended = cancellationToken.Register(() => process.Kill(entireProcessTree: true));
+        var error = process.StandardError.ReadToEndAsync(CancellationToken.None);
+        string output = process.StandardOutput.ReadToEnd();
+        process.WaitForExit();
+        return output.Length > 0 ? output : $"[{process.ExitCode}] {error.GetAwaiter().GetResult()}";
+    }, cancellationToken, TaskCreationOptions.LongRunning, TaskScheduler.Default);
 
     /// <summary>A web server whose <c>/slow</c> sends the second half of its answer when it is told to.</summary>
     private sealed class Origin : IAsyncDisposable

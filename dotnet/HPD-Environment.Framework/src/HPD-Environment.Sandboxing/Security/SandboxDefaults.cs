@@ -90,37 +90,6 @@ public static class SandboxDefaults
     ];
 
     /// <summary>
-    /// Environment variables safe to pass through to isolated process invocations.
-    /// </summary>
-    public static readonly IReadOnlyList<string> SafeEnvironmentVariables =
-    [
-        "PATH",
-        "HOME",
-        "USER",
-        "LANG",
-        "LC_ALL",
-        "TERM",
-        "SHELL",
-        "EDITOR",
-        "VISUAL",
-        "TZ",
-        "TMPDIR",
-        "XDG_RUNTIME_DIR",
-        "XDG_CONFIG_HOME",
-        "XDG_DATA_HOME",
-        "XDG_CACHE_HOME",
-        // Development tools
-        "DOTNET_ROOT",
-        "DOTNET_CLI_HOME",
-        "NUGET_PACKAGES",
-        "NODE_PATH",
-        "NPM_CONFIG_PREFIX",
-        "GOPATH",
-        "CARGO_HOME",
-        "RUSTUP_HOME",
-    ];
-
-    /// <summary>
     /// Domains that should never be blocked (infrastructure).
     /// </summary>
     public static readonly IReadOnlyList<string> InfrastructureDomains =

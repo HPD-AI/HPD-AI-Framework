@@ -600,8 +600,8 @@ public sealed class ProvisionedSandboxFactory : IAsyncDisposable
         List<Exception> failures = [];
         try
         {
-            if (_runtime is not null)
-                await _runtime.DeleteHostAsync().ConfigureAwait(false);
+            if (_runtime is not null && await _runtime.DeleteHostAsync().ConfigureAwait(false) is { Deleted: false } kept)
+                failures.Add(new InvalidOperationException($"The host was not removed: {string.Join(" ", kept.Diagnostics.Select(diagnostic => diagnostic.Message))}"));
         }
         catch (Exception error) { failures.Add(error); }
         foreach (var (activator, handle) in _activations.AsEnumerable().Reverse())

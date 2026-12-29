@@ -10,10 +10,9 @@ using HPD.Environment.Contracts;
 /// </summary>
 internal interface IWorkspaceRipgrepExecutor
 {
-    /// <summary>Runs ripgrep against one provider-visible workspace root.</summary>
+    /// <summary>Runs ripgrep against the workspace the executor was made for.</summary>
     ValueTask<WorkspaceSearchResultSet?> ExecuteAsync(
         WorkspaceRootId rootId,
-        string executionRoot,
         WorkspaceSearchRequest request,
         CancellationToken cancellationToken);
 }
@@ -23,9 +22,11 @@ internal interface IWorkspaceRipgrepExecutor
 /// The selected provider owns isolation, shells, and path visibility. A provider whose unit already is the limit passes
 /// its own isolation; otherwise the search may read only the searched root.
 /// </summary>
+/// <param name="executionRoot">The workspace's root as the unit's processes see it.</param>
 internal sealed class ProcessWorkspaceRipgrepExecutor(
     IProcessProvider processProvider,
     TargetHandle<ExecutionUnit> unit,
+    string executionRoot,
     IWorkspaceRipgrepToolProvisioner? toolProvisioner = null,
     ProcessIsolationPolicy? isolation = null)
     : IWorkspaceRipgrepExecutor
@@ -36,7 +37,6 @@ internal sealed class ProcessWorkspaceRipgrepExecutor(
 
     public async ValueTask<WorkspaceSearchResultSet?> ExecuteAsync(
         WorkspaceRootId rootId,
-        string executionRoot,
         WorkspaceSearchRequest request,
         CancellationToken cancellationToken)
     {
@@ -46,6 +46,9 @@ internal sealed class ProcessWorkspaceRipgrepExecutor(
         {
             return null;
         }
+        // Patterns are relative to where the search starts, so it runs there. What it finds is named from the workspace's root.
+        string directory = request.Root.RelativePath.Trim('/');
+        string workingDirectory = directory.Length == 0 ? executionRoot : $"{executionRoot.TrimEnd('/')}/{directory}";
         IReadOnlyList<string> arguments =
             WorkspaceRipgrep.BuildArguments(request, ".");
         WorkspaceRipgrepTool? tool =
@@ -66,7 +69,7 @@ internal sealed class ProcessWorkspaceRipgrepExecutor(
                         {
                             FileName = "/bin/sh",
                             Arguments = ["-c", script],
-                            WorkingDirectory = executionRoot,
+                            WorkingDirectory = workingDirectory,
                         },
                         Io = new ProcessIoSpec
                         {
@@ -173,7 +176,7 @@ internal sealed class ProcessWorkspaceRipgrepExecutor(
                     cancelled: false,
                     Encoding.UTF8.GetString(
                         result.Output.Stderr.CapturedBytes.Span),
-                    path => MapRelativePath(rootId, path));
+                    path => MapPath(rootId, directory, path));
             WorkspaceSearchResultSet resultSet =
                 result.Output.Stdout.Truncated &&
                 parsed.ResultSet.Status is
@@ -234,12 +237,12 @@ internal sealed class ProcessWorkspaceRipgrepExecutor(
         return _tool;
     }
 
-    private static WorkspacePath? MapRelativePath(
+    private static WorkspacePath? MapPath(
         WorkspaceRootId rootId,
+        string directory,
         string path)
     {
-        string normalized = path.Replace('\\', '/')
-            .TrimStart('.', '/');
+        string normalized = $"{directory}/{path}";
         try
         {
             return new WorkspacePath(

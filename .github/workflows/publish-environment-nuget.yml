@@ -84,10 +84,13 @@ jobs:
             10.0.x
             11.0.x
 
-      - name: Install the arm64 compiler for hpd-sandbox-init
+      - name: Install the compilers for the sandbox programs
         run: |
           sudo apt-get update
-          sudo apt-get install -y gcc-aarch64-linux-gnu
+          sudo apt-get install -y gcc-aarch64-linux-gnu clang lld
+
+      - name: Build what runs sandboxes inside a container
+        run: dotnet/HPD-Environment.Framework/eng/build-sandbox-helper.sh x64 arm64
 
       - name: Prepare verified ripgrep bundles
         run: >-
@@ -138,6 +141,18 @@ jobs:
           unzip -l "$SANDBOX_PACKAGE" | tee /tmp/hpd-environment-sandboxing-package.txt
           grep -q "runtimes/linux-x64/native/hpd-sandbox-init" /tmp/hpd-environment-sandboxing-package.txt
           grep -q "runtimes/linux-arm64/native/hpd-sandbox-init" /tmp/hpd-environment-sandboxing-package.txt
+
+      - name: Validate that the Docker package has the programs for a container
+        run: |
+          set -euo pipefail
+          DOCKER_PACKAGE="$(ls ./nupkg-environment/HPD-Environment.Containers.Docker.*.nupkg | head -n 1)"
+          test -n "$DOCKER_PACKAGE"
+
+          unzip -l "$DOCKER_PACKAGE" | tee /tmp/hpd-environment-docker-package.txt
+          for FILE in linux-x64/hpd-sandbox-helper linux-x64/bwrap linux-arm64/hpd-sandbox-helper linux-arm64/bwrap apparmor/hpd-sandbox; do
+            grep -q "hpd-sandbox/$FILE" /tmp/hpd-environment-docker-package.txt
+          done
+          grep -q "buildTransitive/HPD-Environment.Containers.Docker.targets" /tmp/hpd-environment-docker-package.txt
 
       - name: Validate bundled ripgrep package contents
         run: |

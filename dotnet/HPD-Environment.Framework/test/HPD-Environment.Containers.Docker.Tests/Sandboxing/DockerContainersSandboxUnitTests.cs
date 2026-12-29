@@ -24,7 +24,7 @@ public sealed class DockerContainersSandboxUnitTests : IAsyncLifetime
 
     private static SandboxProvisioningRequest Request(SandboxImageRequest? image = null, SandboxUnitRequest? unit = null) => new()
     {
-        Isolation = ProcessIsolationPolicy.Default with { Mode = ProcessIsolationMode.Isolated },
+        Isolation = ProcessIsolationPolicy.Default,
         Image = image,
         Unit = unit ?? SandboxUnitRequest.Default,
     };

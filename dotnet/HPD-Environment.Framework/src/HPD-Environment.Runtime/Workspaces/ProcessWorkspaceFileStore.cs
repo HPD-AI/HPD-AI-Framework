@@ -863,13 +863,11 @@ internal sealed class ProcessWorkspaceFileStore
             Encoding.UTF8.GetString(result.Stderr),
             path =>
             {
-                string normalized = path.Replace('\\', '/')
-                    .TrimStart('.', '/');
                 try
                 {
                     return new WorkspacePath(
                         _rootId,
-                        NormalizeRelative(normalized));
+                        NormalizeRelative(path));
                 }
                 catch (UnauthorizedAccessException)
                 {

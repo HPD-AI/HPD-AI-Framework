@@ -10,7 +10,6 @@ public sealed class DockerContainersWorkspaceTests
     private static ProcessIsolationPolicy ContainerIsolation { get; } =
         ProcessIsolationPolicy.Default with
         {
-            Mode = ProcessIsolationMode.Isolated,
             Violations =
                 ProcessViolationPolicy.Default with
                 {
@@ -333,76 +332,6 @@ public sealed class DockerContainersWorkspaceTests
                 .Should()
                 .Contain("exec")
                 .And.NotContain("--volume");
-        }
-        finally
-        {
-            Directory.Delete(root, recursive: true);
-        }
-    }
-
-    [Fact]
-    public async Task Copy_in_out_workspace_materializes_and_finalizes_without_bind_mounting()
-    {
-        if (OperatingSystem.IsWindows())
-        {
-            return;
-        }
-        string root = Path.Combine(
-            Path.GetTempPath(),
-            "hpd-agent-copy-workspace-" + Guid.NewGuid().ToString("N"));
-        string hostWorkspace = Path.Combine(root, "host");
-        string containerWorkspace = Path.Combine(root, "container");
-        Directory.CreateDirectory(hostWorkspace);
-        Directory.CreateDirectory(containerWorkspace);
-        await File.WriteAllTextAsync(
-            Path.Combine(hostWorkspace, "source.txt"),
-            "copied-into-environment\n");
-        try
-        {
-            string socket = Path.Combine(root, "engine.sock");
-            await File.WriteAllTextAsync(socket, string.Empty);
-            string docker = await CreateFakeDockerAsync(
-                root,
-                containerWorkspace);
-            await using var unit = await new ProvisionedPlace(() => new DockerContainersProviderModule(new DockerContainersProviderOptions
-                    {
-                        SandboxImage = "hpd/test:latest",
-                        EngineSocketPath = socket,
-                        DockerCliPath = docker,
-                        WorkloadStateRoot =
-                            Path.Combine(root, "provider"),
-                    })).OpenAsync(
-                    new SandboxSessionRequest
-                    {
-                        Isolation = ContainerIsolation,
-                        Workspaces = [SandboxWorkspaceRequest.HostDirectory(hostWorkspace, executionPath: containerWorkspace) with { CopyInOut = true }],
-                    });
-            var session = unit.Sandbox;
-            (await File.ReadAllTextAsync(
-                Path.Combine(containerWorkspace, "source.txt")))
-                .Should().Be("copied-into-environment\n");
-
-            WorkspaceMutationResult write =
-                await session.Workspace!.Files.WriteTextAsync(
-                    new WorkspacePath(
-                        new WorkspaceRootId("workspace"),
-                        "result.txt"),
-                    "copied-back-to-host\n",
-                    WorkspaceWriteCondition.RequireCreate);
-            write.Outcome.Should().Be(
-                WorkspaceMutationOutcome.Succeeded);
-            File.Exists(
-                Path.Combine(hostWorkspace, "result.txt"))
-                .Should().BeFalse(
-                    "copy-out occurs before session disposal");
-
-            await unit.DisposeAsync();
-            (await File.ReadAllTextAsync(
-                Path.Combine(hostWorkspace, "result.txt")))
-                .Should().Be("copied-back-to-host\n");
-            (await File.ReadAllTextAsync(
-                Path.Combine(root, "docker.log")))
-                .Should().NotContain("--volume");
         }
         finally
         {

@@ -9,6 +9,12 @@ internal static class LinuxSandboxInit
 {
     public const string FileName = "hpd-sandbox-init";
 
+    /// <summary>Where it is in a sandbox. <c>/dev</c> is new in each one, so nothing has to exist there before, and no path of the host shows.</summary>
+    public const string InSandbox = "/dev/hpd/init";
+
+    /// <summary>Its argument to do nothing and succeed: a command that every sandbox has, to see whether one can start.</summary>
+    public const string Check = "--check";
+
     public static string? Find(string? directory = null)
     {
         directory ??= AppContext.BaseDirectory;
@@ -22,7 +28,7 @@ internal static class LinuxSandboxInit
 
     /// <summary>A package's files can arrive without the permission to run them.</summary>
     [System.Runtime.Versioning.UnsupportedOSPlatform("windows")]
-    private static void AllowRunning(string path)
+    internal static void AllowRunning(string path)
     {
         const UnixFileMode Run = UnixFileMode.UserExecute | UnixFileMode.GroupExecute | UnixFileMode.OtherExecute;
         UnixFileMode mode = File.GetUnixFileMode(path);

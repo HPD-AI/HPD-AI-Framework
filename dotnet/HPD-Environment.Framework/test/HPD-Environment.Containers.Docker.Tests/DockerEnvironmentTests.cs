@@ -5,7 +5,7 @@ using HPD.Environment.ProviderConformance;
 using HPD.Environment.Runtime;
 
 /// <summary>Needs a real engine and HPD_CONTAINER_IMAGE: any image with a POSIX shell.</summary>
-public sealed class DockerEnvironmentTests : AgentEnvironmentConformanceTests
+public sealed class DockerEnvironmentTests : LinuxSandboxConformanceTests
 {
     private const string Socket = "/var/run/docker.sock";
     private static readonly string? Image = System.Environment.GetEnvironmentVariable("HPD_CONTAINER_IMAGE");
@@ -27,12 +27,8 @@ public sealed class DockerEnvironmentTests : AgentEnvironmentConformanceTests
         };
 
     [Fact]
-    public void AccessByDomain_IsRefusedWhenItIsDeclared()
-    {
-        Assert.Throws<AgentEnvironmentException>(() => Create(internet: SandboxInternet.Only("example.com")));
-        Assert.Throws<AgentEnvironmentException>(() =>
-            Create().Sandboxes["web"] = new SandboxDefinition { Internet = SandboxInternet.Only("example.com") });
-    }
+    public void ADesktop_CannotHaveSomeNamesOfTheInternet() => Assert.Contains("all of the internet or none",
+        Assert.Throws<AgentEnvironmentException>(() => Create(internet: SandboxInternet.Only("example.com")).Desktops["qa"] = new()).Message);
 
     [Fact]
     public void ADesktop_LeavesOutAFolderThatIsCopied_AndCannotNameIt()
@@ -133,22 +129,16 @@ public sealed class DockerEnvironmentTests : AgentEnvironmentConformanceTests
     }
 
     [SkippableFact]
-    public async Task AProcessWithLimitsOfItsOwn_IsRefusedByTheContainer()
+    public async Task AProcessThatAsksForOtherLimitsThanItsSandboxHas_IsRefused()
     {
         RequireProvider();
         // Straight to the provider, without the check that an agent's access adds.
-        await using var unit = await new ProvisionedPlace(() => new DockerContainersProviderModule(new DockerContainersProviderOptions { EngineSocketPath = Socket, SandboxImage = Image })).OpenAsync(
+        await using var unit = await new ProvisionedPlace(() => new DockerContainersProviderModule(
+            new DockerContainersProviderOptions { EngineSocketPath = Socket, SandboxImage = Image }, null, null,
+            new SharedSandboxContainerDefinition { Folders = [new(Project, "/workspace", ReadOnly: false, Copied: false)] })).OpenAsync(
             new SandboxSessionRequest
             {
-                Isolation = ProcessIsolationPolicy.Default with
-                {
-                    Mode = ProcessIsolationMode.Isolated,
-                    Degradation = ProcessIsolationDegradationPolicy.FailClosed with
-                    {
-                        Mode = ProcessIsolationDegradationMode.AllowProviderDegraded,
-                        AllowDegradedFeatures = [StandardSandboxEnvironmentCapabilities.SymlinkHandling.Value],
-                    },
-                },
+                Isolation = ProcessIsolationPolicy.Default with { Mode = ProcessIsolationMode.Isolated },
                 Workspaces = [SandboxWorkspaceRequest.HostDirectory(Project, executionPath: "/workspace")],
             });
         var sandbox = unit.Sandbox;
@@ -177,24 +167,66 @@ public sealed class DockerEnvironmentTests : AgentEnvironmentConformanceTests
     }
 
     [SkippableFact]
-    public async Task ACopiedFolder_IsWrittenBack_AndBelongsToOneUnit()
+    public async Task Sandboxes_ShareOneContainer()
     {
         RequireProvider();
+        await using var session = await OpenAsync(Create(Project));
+        var writer = await session.ForAgentAsync(new AgentEnvironmentSettings());
+        var reader = await session.ForAgentAsync(new AgentEnvironmentSettings { Files = AgentFileAccess.ReadOnly });
+
+        Assert.NotEqual(writer.Commands!.Target, reader.Commands!.Target);
+        Assert.Equal((await RunAsync(writer, "cat /etc/hostname")).Output, (await RunAsync(reader, "cat /etc/hostname")).Output);
+    }
+
+    [SkippableFact]
+    public async Task ACopiedFolder_IsSharedByTheSandboxes_AndWrittenBackAtTheEnd()
+    {
+        RequireProvider();
+        Directory.CreateDirectory(Path.Combine(Project, "kept"));
+        string locked = Path.Combine(Project, "kept", "locked.txt");
+        File.WriteAllText(locked, "same");
+        File.SetAttributes(locked, FileAttributes.ReadOnly);
         var environment = Create();
         environment.Folders["project"] = new FolderDefinition(Project) { Copy = true };
         await using (var session = await OpenAsync(environment))
         {
-            var access = await session.ForAgentAsync(new AgentEnvironmentSettings());
-            var (exit, output) = await RunAsync(access, $"echo made > '{PathOf(access, "project", "made.txt")}'");
+            var writer = await session.ForAgentAsync(new AgentEnvironmentSettings());
+            var reader = await session.ForAgentAsync(new AgentEnvironmentSettings { Files = AgentFileAccess.ReadOnly });
+            var (exit, output) = await RunAsync(writer, $"cd '{PathOf(writer, "project", "")}' && echo made > made.txt && echo x > run.sh && chmod 750 run.sh && mkfifo pipe");
             Assert.True(exit == 0, output);
+
+            Assert.Equal("made\n", (await RunAsync(reader, $"cat '{PathOf(reader, "project", "made.txt")}'")).Output);
+            Assert.NotEqual(0, (await RunAsync(reader, $"echo more >> '{PathOf(reader, "project", "made.txt")}'")).Exit);
+            Assert.Equal("made\n", (await reader.Files!.Store.ReadTextAsync(new WorkspacePath(new WorkspaceRootId("project"), "made.txt"), new WorkspaceTextReadOptions())).Content);
             Assert.False(File.Exists(Path.Combine(Project, "made.txt")));
 
-            var error = await Assert.ThrowsAsync<AgentEnvironmentException>(async () =>
-                await session.ForAgentAsync(new AgentEnvironmentSettings { Files = AgentFileAccess.ReadOnly }));
-            Assert.Equal(EnvironmentErrorCodes.LimitNotEnforceable, error.Code);
+            var error = await Assert.ThrowsAsync<AggregateException>(async () => await session.DisposeAsync());
+            Assert.Contains("pipe (not a file)", error.ToString());
         }
 
         Assert.Equal("made\n", File.ReadAllText(Path.Combine(Project, "made.txt")));
+        Assert.Equal("same", File.ReadAllText(locked));
+        if (!OperatingSystem.IsWindows())
+            Assert.Equal(UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute | UnixFileMode.GroupRead | UnixFileMode.GroupExecute,
+                File.GetUnixFileMode(Path.Combine(Project, "run.sh")));
+    }
+
+    [SkippableFact]
+    public async Task ARootImage_CanWriteFilesOfAnotherUser()
+    {
+        RequireProvider();
+        Skip.IfNot(System.Environment.IsPrivilegedProcess && OperatingSystem.IsLinux(), "Only root can give a file away.");
+        string file = Path.Combine(Project, "code.txt");
+        using (var chown = System.Diagnostics.Process.Start("chown", ["4321:4321", file]))
+            await chown.WaitForExitAsync();
+        File.SetUnixFileMode(file, UnixFileMode.UserRead | UnixFileMode.UserWrite);
+        await using var session = await OpenAsync(Create(Project));
+
+        var (exit, output) = await RunAsync(await session.ForAgentAsync(new AgentEnvironmentSettings()), "echo changed > code.txt && stat -c %u code.txt");
+
+        Assert.True(exit == 0, output);
+        Assert.Equal("4321", output.Trim());
+        Assert.Equal("changed\n", File.ReadAllText(file));
     }
 
     [SkippableTheory]
@@ -213,6 +245,9 @@ public sealed class DockerEnvironmentTests : AgentEnvironmentConformanceTests
         Assert.Equal(0, (await RunAsync(first, "echo x > /tmp/inside.txt")).Exit);
         Assert.Equal(first.Commands!.Target, (await session.ForAgentAsync(settings)).Commands!.Target);
 
+        var otherSettings = new AgentEnvironmentSettings { Files = AgentFileAccess.ReadOnly };
+        var other = await session.ForAgentAsync(otherSettings);
+
         string container = (await RunAsync(first, "cat /etc/hostname")).Output.Trim();
         await DockerContainersCli.RunAsync(
             environment is DockerEnvironment docker ? docker.Engine : throw new InvalidOperationException(),
@@ -220,6 +255,8 @@ public sealed class DockerEnvironmentTests : AgentEnvironmentConformanceTests
         var second = await session.ForAgentAsync(settings);
 
         Assert.NotEqual(first.Commands.Target, second.Commands!.Target);
+        // It took every sandbox with it.
+        Assert.NotEqual(other.Commands!.Target, (await session.ForAgentAsync(otherSettings)).Commands!.Target);
         Assert.Equal(EnvironmentHealthState.Ready, session.Health.State);
         Assert.Equal("project-content", File.ReadAllText(Path.Combine(Project, "code.txt")));
         var (exit, output) = await RunAsync(second, "cat code.txt; test ! -e /tmp/inside.txt");
@@ -228,7 +265,7 @@ public sealed class DockerEnvironmentTests : AgentEnvironmentConformanceTests
     }
 
     [SkippableFact]
-    public async Task ACopiedFolderThatCouldNotBeOpened_IsNotHeld()
+    public async Task AContainerThatCouldNotStart_IsTriedAgain()
     {
         RequireProvider();
         string late = Path.Combine(Root, "late");

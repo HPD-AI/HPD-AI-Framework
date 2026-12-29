@@ -24,6 +24,8 @@ internal static class DockerDesktops
         string[] parts = ["display", "session-bus", "a11y-bus", "a11y-registry", .. desktop.WindowManager == false ? [] : new[] { "window-manager" }];
         return new DesktopPlan(request with
         {
+            // Its container is its limit.
+            Isolation = request.Isolation with { Mode = ProcessIsolationMode.ProviderDefault },
             Unit = new SandboxUnitRequest
             {
                 ReadOnlyRootFilesystem = true,

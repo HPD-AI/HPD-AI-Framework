@@ -4,7 +4,7 @@ using HPD.Environment.Contracts;
 using HPD.Environment.ProviderConformance;
 using HPD.Environment.Runtime;
 
-public sealed class LocalEnvironmentTests : AgentEnvironmentConformanceTests
+public sealed class LocalEnvironmentTests : LinuxSandboxConformanceTests
 {
     protected override void RequireProvider()
     {

@@ -20,6 +20,12 @@ public sealed record DockerContainersProviderOptions
     /// <c>/</c> or <c>/*</c> admits a namespace. Empty admits any repository.
     /// </summary>
     public IReadOnlyList<string> AllowedImageRepositories { get; init; } = Array.Empty<string>();
+    /// <summary>
+    /// The AppArmor profile of a container with sandboxes, on a machine that has AppArmor. The engine's own profile refuses every sandbox.
+    /// The default one comes with this package (<c>hpd-sandbox/apparmor</c>), and the machine's owner loads it once. <c>unconfined</c> goes
+    /// without: then the sandboxes themselves, seccomp and the container still hold.
+    /// </summary>
+    public string SandboxAppArmorProfile { get; init; } = SecurityProfiles.AppArmorName;
     public string? EngineSocketPath { get; init; }
     public string? WorkloadStateRoot { get; init; }
     public string? StorageRoot { get; init; }

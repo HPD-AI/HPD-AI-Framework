@@ -19,13 +19,20 @@ namespace HPD.Environment.Sandboxing;
 /// neither ends the other's. What was started stays until the last sandbox that used it closes, or until the manager is disposed when a
 /// command belonged to no sandbox. Safe to use from several threads.
 /// </remarks>
-public sealed class SandboxIsolationManager(ILogger? logger = null) : IAsyncDisposable
+public sealed class SandboxIsolationManager : IAsyncDisposable
 {
     private const string NoSandbox = "";
 
     private readonly SemaphoreSlim _gate = new(1, 1);
     private readonly ConcurrentDictionary<SandboxActivationKey, Activation> _active = [];
+    private readonly ILogger? _logger;
+    private readonly LinuxSandboxHost? _linux;
     private volatile bool _disposed;
+
+    public SandboxIsolationManager(ILogger? logger = null) => _logger = logger;
+
+    /// <param name="linux">What this Linux machine offers, when it is not an ordinary host.</param>
+    internal SandboxIsolationManager(LinuxSandboxHost linux, ILogger? logger = null) => (_linux, _logger) = (linux, logger);
 
     internal ProcessIsolationViolationStore ViolationStore { get; } = new();
 
@@ -80,7 +87,7 @@ public sealed class SandboxIsolationManager(ILogger? logger = null) : IAsyncDisp
         {
             ObjectDisposedException.ThrowIf(_disposed, this);
             if (!_active.TryGetValue(key, out active))
-                _active[key] = active = await Activation.StartAsync(plan, ViolationStore, logger, cancellationToken).ConfigureAwait(false);
+                _active[key] = active = await Activation.StartAsync(plan, ViolationStore, _linux, _logger, cancellationToken).ConfigureAwait(false);
             active.Sandboxes[sandbox] = 0;
             return active;
         }
@@ -124,12 +131,13 @@ public sealed class SandboxIsolationManager(ILogger? logger = null) : IAsyncDisp
         public ISandboxBackend Backend => _backend!;
 
         public static async Task<Activation> StartAsync(
-            SandboxIsolationPlan plan, ProcessIsolationViolationStore violations, ILogger? logger, CancellationToken cancellationToken)
+            SandboxIsolationPlan plan, ProcessIsolationViolationStore violations, LinuxSandboxHost? linux, ILogger? logger,
+            CancellationToken cancellationToken)
         {
             var activation = new Activation(logger);
             try
             {
-                await activation.StartCoreAsync(plan, violations, cancellationToken).ConfigureAwait(false);
+                await activation.StartCoreAsync(plan, violations, linux, cancellationToken).ConfigureAwait(false);
                 return activation;
             }
             catch
@@ -140,7 +148,7 @@ public sealed class SandboxIsolationManager(ILogger? logger = null) : IAsyncDisp
         }
 
         private async Task StartCoreAsync(
-            SandboxIsolationPlan plan, ProcessIsolationViolationStore violations, CancellationToken cancellationToken)
+            SandboxIsolationPlan plan, ProcessIsolationViolationStore violations, LinuxSandboxHost? linux, CancellationToken cancellationToken)
         {
             // The proxies start before the backend, so that the Linux sockets and the macOS profile see the ports they got.
             if (plan.Network.Mode == NetworkEgressMode.Filtered)
@@ -159,7 +167,7 @@ public sealed class SandboxIsolationManager(ILogger? logger = null) : IAsyncDisp
 
             _backend = PlatformDetector.Current switch
             {
-                PlatformType.Linux => new LinuxProcessIsolationBackend(plan, HttpProxy, _socksProxy, logger),
+                PlatformType.Linux => new LinuxProcessIsolationBackend(plan, HttpProxy, _socksProxy, logger, linux),
                 PlatformType.MacOS => new MacOSProcessIsolationBackend(plan, HttpProxy, _socksProxy, logger),
                 PlatformType.Windows => new WindowsProcessIsolationBackend(plan, logger),
                 _ => throw new PlatformNotSupportedException(

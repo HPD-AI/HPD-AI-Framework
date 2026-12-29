@@ -5,6 +5,8 @@
  *
  * Usage: hpd-sandbox-init [--allow-unix-sockets] [--forward PORT SOCKET]... -- COMMAND [ARGUMENT]...
  *
+ *        hpd-sandbox-init --check, which only succeeds
+ *
  * It is process 1 of the sandbox's process namespace (bwrap --as-pid-1), so everything else ends with it. It cannot be traced, because it
  * is the one process here without the restriction. A signal it gets goes to the command.
  */
@@ -23,6 +25,7 @@
 #include <sys/prctl.h>
 #include <sys/signalfd.h>
 #include <sys/socket.h>
+#include <sys/syscall.h>
 #include <sys/un.h>
 #include <sys/wait.h>
 #include <unistd.h>
@@ -297,6 +300,12 @@ static void serve(pid_t command, int signals) {
 }
 
 int main(int argc, char *argv[]) {
+    if (argc == 2 && strcmp(argv[1], "--check") == 0)
+        return 0;
+
+    /* What was left open outside is not for the command. Kernels before 5.9 cannot do this; there it is only a pipe of bubblewrap's. */
+    syscall(SYS_close_range, 3, ~0U, 0);
+
     int allow_unix_sockets = 0, next = 1;
     for (; next < argc && strcmp(argv[next], "--") != 0; next++) {
         if (strcmp(argv[next], "--allow-unix-sockets") == 0) {

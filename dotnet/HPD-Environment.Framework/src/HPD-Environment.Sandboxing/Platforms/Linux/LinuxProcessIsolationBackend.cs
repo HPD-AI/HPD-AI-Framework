@@ -35,8 +35,7 @@ internal sealed class LinuxProcessIsolationBackend(
     ILogger? logger = null,
     LinuxSandboxHost? host = null) : ISandboxBackend
 {
-    // Where a sandbox finds its own parts: /dev is new in each one, so nothing has to exist there before, and no path of the host shows.
-    private const string Init = "/dev/hpd/init";
+    // Where a sandbox finds the filter, next to its first process.
     private const string HttpSocket = "/dev/hpd/http";
     private const string SocksSocket = "/dev/hpd/socks";
 
@@ -130,13 +129,14 @@ internal sealed class LinuxProcessIsolationBackend(
         builder.WithPidIsolation(freshProc: !_host.InContainer);
         if (_host.InContainer)
             builder.WithUserNamespace();
-        builder.WithSafeEnvironmentVariables();
+        if (command.WorkingDirectory is { } directory)
+            builder.WithWorkingDirectory(directory);
         // /tmp is the private one (above); a host TMPDIR passed through would point outside it.
         builder.WithEnvironmentVariable("TMPDIR", "/tmp");
         builder.WithEnvironmentVariables(rules.Environment.InjectedVariables);
 
         // 6. Network.
-        var start = new List<string> { Init };
+        var start = new List<string> { LinuxSandboxInit.InSandbox };
         if (rules.Network.Mode is NetworkEgressMode.Filtered)
         {
             if (_filter is null)
@@ -153,7 +153,7 @@ internal sealed class LinuxProcessIsolationBackend(
         }
 
         // 7. The command, under the first process.
-        builder.WithReadOnlyBind(init, Init);
+        builder.WithReadOnlyBind(init, LinuxSandboxInit.InSandbox);
         if (rules.UnixSockets.AllowAll)
             start.Add("--allow-unix-sockets");
         return builder.BuildCommand([.. start, "--", command.FileName, .. command.ArgumentList]);

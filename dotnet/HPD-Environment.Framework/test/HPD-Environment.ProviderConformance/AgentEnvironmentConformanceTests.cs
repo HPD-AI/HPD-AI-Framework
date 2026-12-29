@@ -88,6 +88,28 @@ public abstract class AgentEnvironmentConformanceTests : IDisposable
     }
 
     [SkippableFact]
+    public async Task ASearch_NamesWhatItFindsFromTheFolder()
+    {
+        RequireProvider();
+        Directory.CreateDirectory(Path.Combine(Project, "src", ".hidden"));
+        File.WriteAllText(Path.Combine(Project, "src", ".hidden", "deep.txt"), "needle");
+        await using var session = await OpenAsync(Create(Project));
+        var files = (await session.ForAgentAsync(new AgentEnvironmentSettings())).Files!;
+
+        foreach (string start in (string[])["", "src", "src/.hidden", "src/.hidden/deep.txt"])
+        {
+            var found = await files.Store.SearchTextAsync(new WorkspaceSearchRequest
+            {
+                Root = new WorkspacePath(new WorkspaceRootId(EnvironmentPartNames.Default), start),
+                Query = "needle",
+                IncludeHidden = true,
+            });
+            Assert.True(found.Results.Count == 1, $"From '{start}': {found.Status} {found.Message}");
+            Assert.Equal("src/.hidden/deep.txt", found.Results[0].Path.RelativePath);
+        }
+    }
+
+    [SkippableFact]
     public async Task AReadOnlyAgent_CannotWriteWithAFileToolOrACommand()
     {
         RequireProvider();

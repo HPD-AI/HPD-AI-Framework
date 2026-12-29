@@ -2,6 +2,7 @@ namespace HPD.Environment.Containers.Docker;
 
 using HPD.Environment.Contracts;
 using HPD.Environment.Runtime;
+using HPD.Environment.Sandboxing.Container;
 
 internal sealed class DockerContainersExecutionUnitProvider(DockerContainersProviderState state)
     : IExecutionUnitProvider
@@ -81,11 +82,18 @@ internal sealed class DockerContainersExecutionUnitProvider(DockerContainersProv
         try
         {
             DockerContainersSandboxContainer container =
-                await CreateSandboxContainerAsync(
-                    metadata,
-                    sandboxOptions,
-                    spec.QuotaPolicy,
-                    cancellationToken).ConfigureAwait(false);
+                DockerContainersSandboxUnitExtension.TryReadRules(spec) is { } rules
+                    ? await OpenSandboxAsync(
+                        metadata,
+                        sandboxOptions,
+                        rules,
+                        spec.QuotaPolicy,
+                        cancellationToken).ConfigureAwait(false)
+                    : await CreateSandboxContainerAsync(
+                        metadata,
+                        sandboxOptions,
+                        spec.QuotaPolicy,
+                        cancellationToken).ConfigureAwait(false);
             state.RegisterSandboxContainer(container);
             return status;
         }
@@ -110,6 +118,12 @@ internal sealed class DockerContainersExecutionUnitProvider(DockerContainersProv
             ExecutionUnitSpec,
             ExecutionUnitStatus> entry = Require(unit);
         if (state.GetSandboxContainer(
+                entry.Resource.Id.Value) is { Rules: not null } sandbox)
+        {
+            await CloseSandboxAsync(sandbox, cancellationToken)
+                .ConfigureAwait(false);
+        }
+        else if (state.GetSandboxContainer(
                 entry.Resource.Id.Value) is { } container)
         {
             int timeoutSeconds = Math.Clamp(
@@ -160,7 +174,13 @@ internal sealed class DockerContainersExecutionUnitProvider(DockerContainersProv
                     ExecutionUnitStatus>(unit);
         DockerContainersSandboxContainer? container =
             state.GetSandboxContainer(unit.Id.Value);
-        if (container is not null)
+        if (container is { Rules: not null })
+        {
+            await CloseSandboxAsync(container, cancellationToken)
+                .ConfigureAwait(false);
+            _ = state.RemoveSandboxContainer(unit.Id.Value);
+        }
+        else if (container is not null)
         {
             await DockerContainersCli.RunAsync(
                     state.Options,
@@ -185,6 +205,43 @@ internal sealed class DockerContainersExecutionUnitProvider(DockerContainersProv
         return;
     }
 
+    /// <summary>
+    /// Opens a sandbox in the shared container, and starts nothing in it once: where the container cannot hold it, that must show now and not
+    /// at the agent's first command.
+    /// </summary>
+    private async Task<DockerContainersSandboxContainer> OpenSandboxAsync(
+        ResourceMetadata<ExecutionUnit> metadata,
+        DockerContainersSandboxUnitOptions options,
+        SandboxIsolationPlan rules,
+        ResourceQuotaPolicy quota,
+        CancellationToken cancellationToken)
+    {
+        SharedSandboxContainer shared = state.Shared!;
+        string id = await shared.EnsureAsync(options.Image, quota, cancellationToken).ConfigureAwait(false);
+        var sandbox = new DockerContainersSandboxContainer(
+            metadata.Id.Value, metadata.Scope, id, id, options,
+            DockerContainersCli.ResolvePath(state.Options), state.EngineSocket, metadata.Generation) { Rules = rules };
+        try
+        {
+            var check = new RunInSandbox { Sandbox = metadata.Id.Value, Process = "check", Rules = rules };
+            if (!await shared.RequestAsync(id, check, TimeSpan.FromSeconds(30), cancellationToken).ConfigureAwait(false))
+                throw new SandboxRequestException(SandboxErrorCodes.UnitExited, "The container of the sandboxes ended while one was opened.");
+            return sandbox;
+        }
+        catch (InvalidOperationException error)
+        {
+            await CloseSandboxAsync(sandbox, CancellationToken.None).ConfigureAwait(false);
+            if (error is SandboxRequestException)
+                throw;
+            throw new SandboxRequestException(
+                SandboxErrorCodes.CapabilityUnsupported, $"The container cannot hold a sandbox with these rules: {error.Message}");
+        }
+    }
+
+    private Task CloseSandboxAsync(DockerContainersSandboxContainer sandbox, CancellationToken cancellationToken) =>
+        state.Shared!.RequestAsync(
+            sandbox.ContainerId, new CloseSandbox { Sandbox = sandbox.ExecutionUnitId }, TimeSpan.FromSeconds(30), cancellationToken);
+
     private async ValueTask<DockerContainersSandboxContainer>
         CreateSandboxContainerAsync(
             ResourceMetadata<ExecutionUnit> metadata,
@@ -194,10 +251,7 @@ internal sealed class DockerContainersExecutionUnitProvider(DockerContainersProv
     {
         string docker = DockerContainersCli.ResolvePath(
             state.Options);
-        string? socket = state.IsEngineReady
-            ? state.CurrentEngineSocketPath
-            : DockerContainersCli.ResolveEngineSocket(
-                state.Options);
+        string? socket = state.EngineSocket;
         string name = DockerContainersCli.ContainerName(
             metadata.Id.Value);
         if (options.Pull == SandboxImagePullPolicy.Never)
@@ -388,7 +442,7 @@ internal sealed class DockerContainersExecutionUnitProvider(DockerContainersProv
             SandboxSecurityProfile.BrowserSandbox)
         {
             arguments.Add("--security-opt");
-            arguments.Add("seccomp=" + BrowserSeccompProfilePath());
+            arguments.Add("seccomp=" + SecurityProfiles.WriteSeccomp(state.WorkloadStateRoot, "browser-sandbox.json"));
         }
         arguments.Add("--pull");
         arguments.Add(options.Pull == SandboxImagePullPolicy.Never
@@ -407,57 +461,23 @@ internal sealed class DockerContainersExecutionUnitProvider(DockerContainersProv
             arguments.Add("--user");
             arguments.Add(options.User);
         }
-        if (quota.CpuCores is { } cpu)
-        {
-            arguments.Add("--cpus");
-            arguments.Add(cpu.ToString(
-                System.Globalization.CultureInfo
-                    .InvariantCulture));
-        }
-        if (quota.MemoryBytes is { } memory)
-        {
-            arguments.Add("--memory");
-            arguments.Add(memory.ToString(
-                System.Globalization.CultureInfo
-                    .InvariantCulture));
-        }
-        if (quota.ProcessCount is { } processes)
-        {
-            arguments.Add("--pids-limit");
-            arguments.Add(processes.ToString(
-                System.Globalization.CultureInfo
-                    .InvariantCulture));
-        }
+        arguments.AddRange(ResourceArguments(quota));
         arguments.Add(options.Image);
         arguments.AddRange(options.StartCommand);
         return arguments;
     }
 
-    /// <summary>Writes the shipped browser-sandbox seccomp profile once and returns its host path.</summary>
-    private string BrowserSeccompProfilePath()
+    /// <summary>What a container may use of the machine.</summary>
+    internal static IEnumerable<string> ResourceArguments(ResourceQuotaPolicy quota)
     {
-        string directory = Path.Combine(state.WorkloadStateRoot, "seccomp");
-        string path = Path.Combine(directory, "browser-sandbox.json");
-        using Stream resource =
-            typeof(DockerContainersExecutionUnitProvider).Assembly
-                .GetManifestResourceStream(
-                    "HPD.Environment.Containers.Docker.browser-sandbox.json") ??
-            throw new InvalidOperationException(
-                "DockerContainers.SeccompProfileMissing: the browser-sandbox profile is not embedded in the provider.");
-        using var buffer = new MemoryStream();
-        resource.CopyTo(buffer);
-        byte[] bytes = buffer.ToArray();
-        if (!File.Exists(path) ||
-            !File.ReadAllBytes(path).AsSpan().SequenceEqual(bytes))
-        {
-            Directory.CreateDirectory(directory);
-            string temporary = path + "." + Guid.NewGuid().ToString("N");
-            File.WriteAllBytes(temporary, bytes);
-            File.Move(temporary, path, overwrite: true);
-        }
-        return path;
+        var invariant = System.Globalization.CultureInfo.InvariantCulture;
+        if (quota.CpuCores is { } cpu)
+            yield return $"--cpus={cpu.ToString(invariant)}";
+        if (quota.MemoryBytes is { } memory)
+            yield return $"--memory={memory.ToString(invariant)}";
+        if (quota.ProcessCount is { } processes)
+            yield return $"--pids-limit={processes.ToString(invariant)}";
     }
-
 
     private void DeleteOwnedStorage(string effectivePath)
     {
