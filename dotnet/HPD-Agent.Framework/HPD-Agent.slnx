@@ -198,6 +198,7 @@
     <Project Path="test/HPD-Agent.Harness.Computer.Tests/HPD-Agent.Harness.Computer.Tests.csproj" />
     <Project Path="test/HPD-Agent.Harness.Coding.TUI.Tests/HPD-Agent.Harness.Coding.TUI.Tests.csproj" />
     <Project Path="test/HPD-Agent.TUI.Tests/HPD-Agent.TUI.Tests.csproj" />
+    <Project Path="../HPD-TUI.Framework/test/HPD-TUI.Tests/HPD-TUI.Tests.csproj" />
     <Project Path="test/HPD-Agent.TUI.Sample.Tests/HPD-Agent.TUI.Sample.Tests.csproj" />
     <Project Path="test/HPD-Agent.ModelsDev.Tests/HPD-Agent.ModelsDev.Tests.csproj" />
     <Project Path="test/HPD-Agent.DevApp/HPD-Agent.DevApp.csproj" />
