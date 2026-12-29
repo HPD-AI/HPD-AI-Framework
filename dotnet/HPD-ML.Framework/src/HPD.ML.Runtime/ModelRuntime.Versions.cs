@@ -37,8 +37,13 @@ public sealed partial class ModelRuntime
             lock (_gate)
             {
                 var served = Find(name);
-                if (!served.Others.Remove(next))
+                if (!served.Others.Contains(next))
                     throw NoVersion(name, version);
+                // Written with the change, under one lock, so that nothing comes between: if it fails, nothing changes.
+                if (_options.ServingStore is { } store)
+                    store.Write(name, new(
+                        store.Read(name)?.LoadedVersion ?? served.Serving.Version, next.Path, next.Version));
+                served.Others.Remove(next);
                 foreach (var former in served.Others.Where(e => e.Role == ModelRole.Former).ToList())
                 {
                     served.Others.Remove(former);

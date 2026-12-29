@@ -138,18 +138,27 @@ public sealed partial class ModelRuntime : IAsyncDisposable
         {
             path = System.IO.Path.GetFullPath(path);
             var (model, version, bytes) = await ReadAsync(path, ct).ConfigureAwait(false);
-            var entry = new Entry(name, path, version, bytes, options.Pinned, model.Contract!, _options.MaxConcurrentCalls)
+            var entry = Loaded(name, path, model, version, bytes, options);
+
+            // A name that is loaded for the first time, with the file it was first loaded with before, serves what it was
+            // changed to since.
+            Entry? configured = null;
+            if (_options.ServingStore is { } store && entry.Role == ModelRole.Serving)
             {
-                Model = model,
-                LastUsed = _options.Time.GetTimestamp(),
-                Role = options.Shadow ? ModelRole.Shadow : options.Share is null ? ModelRole.Serving : ModelRole.Share,
-                Share = options.Share ?? 0,
-                Grouping = _options.MaxGroupRows > 1 && Groupable(model, options.Group),
-                Asked = options.Group == true,
-                Drift = _options.DriftWindow is { } window && model.Contract!.Reference is { Count: > 0 } reference
-                    ? new(reference, window, _options.Time)
-                    : null
-            };
+                bool first;
+                lock (_gate)
+                    first = !_models.ContainsKey(name);
+                if (first && store.Read(name) is { } before && before.LoadedVersion == version && before.Version != version)
+                {
+                    configured = entry;
+                    (configured.Role, configured.Share) = (ModelRole.Former, 0);
+                    entry = await RestoreAsync(name, before, options, ct).ConfigureAwait(false);
+                    // It loads when it is promoted back, and takes no memory until then. A pinned model stays loaded.
+                    if (!configured.Pinned)
+                        configured.Model = null;
+                }
+            }
+
             lock (_gate)
             {
                 ObjectDisposedException.ThrowIf(_disposed, this);
@@ -167,9 +176,30 @@ public sealed partial class ModelRuntime : IAsyncDisposable
                         : served?.Learning is { } on && SameContract(served.Serving.Contract, entry.Contract) ? on
                         : null;
                     List<Entry> old = served is null ? [] : [.. served.All];
-                    MakeRoom(name, bytes, leaving: [.. old.Where(e => e is { Calls: 0, Model: not null })]);
+                    // What is served is written before anything changes, and put back if there is no room after all.
+                    var written = _options.ServingStore?.Read(name);
+                    _options.ServingStore?.Write(name, new(
+                        served is null ? configured?.Version ?? entry.Version : written?.LoadedVersion ?? entry.Version,
+                        entry.Path, entry.Version));
+                    try
+                    {
+                        MakeRoom(
+                            name, entry.Bytes + (configured is { Model: not null } ? configured.Bytes : 0),
+                            leaving: [.. old.Where(e => e is { Calls: 0, Model: not null })]);
+                    }
+                    catch
+                    {
+                        if (written is null)
+                            _options.ServingStore?.Remove(name);
+                        else
+                            _options.ServingStore?.Write(name, written);
+                        throw;
+                    }
+
                     old.ForEach(Retire);
                     served = _models[name] = new(entry) { Learning = learning };
+                    if (configured is not null)
+                        served.Others.Add(configured); // to be promoted back
                 }
                 else
                 {
@@ -185,6 +215,34 @@ public sealed partial class ModelRuntime : IAsyncDisposable
         {
             turn.Release();
         }
+    }
+
+    private Entry Loaded(
+        string name, string path, IModel model, string version, long bytes, ModelLoadOptions options)
+        => new(name, path, version, bytes, options.Pinned, model.Contract!, _options.MaxConcurrentCalls)
+        {
+            Model = model,
+            LastUsed = _options.Time.GetTimestamp(),
+            Role = options.Shadow ? ModelRole.Shadow : options.Share is null ? ModelRole.Serving : ModelRole.Share,
+            Share = options.Share ?? 0,
+            Grouping = _options.MaxGroupRows > 1 && Groupable(model, options.Group),
+            Asked = options.Group == true,
+            Drift = _options.DriftWindow is { } window && model.Contract!.Reference is { Count: > 0 } reference
+                ? new(reference, window, _options.Time)
+                : null
+        };
+
+    /// <summary>The model that a record names, which has to be there as it was: an older one does not stand in.</summary>
+    private async Task<Entry> RestoreAsync(
+        string name, ServingRecord record, ModelLoadOptions options, CancellationToken ct)
+    {
+        const string Way = "Put the file back, or call Remove for the name to forget it and serve the file it is loaded with.";
+        if (!File.Exists(record.Path))
+            throw new InvalidOperationException($"Model '{name}' was serving '{record.Path}', which is gone. {Way}");
+        var (model, version, bytes) = await ReadAsync(record.Path, ct).ConfigureAwait(false);
+        if (version != record.Version)
+            throw new InvalidOperationException($"Model '{name}' was serving '{record.Path}', which has changed since. {Way}");
+        return Loaded(name, record.Path, model, version, bytes, options);
     }
 
     private static bool Groupable(IModel model, bool? asked)
@@ -213,12 +271,16 @@ public sealed partial class ModelRuntime : IAsyncDisposable
         served.Others[at] = entry; // in its place, so that keys keep the version they had
     }
 
-    /// <summary>Stops serving a name. Calls already made still finish.</summary>
+    /// <summary>
+    /// Stops serving a name, and forgets its record in the <see cref="ModelRuntimeOptions.ServingStore"/>, also if the name
+    /// is not loaded. Calls already made still finish.
+    /// </summary>
     /// <returns>False if there was no such name.</returns>
     public bool Remove(string name)
     {
         lock (_gate)
         {
+            _options.ServingStore?.Remove(name); // a name that was removed starts over when it is loaded again
             if (!_models.Remove(name, out var served))
                 return false;
             foreach (var entry in served.All)

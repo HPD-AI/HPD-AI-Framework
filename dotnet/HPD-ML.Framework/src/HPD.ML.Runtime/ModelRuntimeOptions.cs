@@ -36,6 +36,12 @@ public sealed record ModelRuntimeOptions
     /// </summary>
     public TimeSpan GroupAbove { get; init; } = TimeSpan.FromMicroseconds(50);
 
+    /// <summary>
+    /// Where what each name serves is kept, so that a promotion still holds after a restart. Null to not keep it: every
+    /// name then serves the file that it is loaded with.
+    /// </summary>
+    public IServingStore? ServingStore { get; init; }
+
     /// <summary>The most sessions that are kept in memory.</summary>
     public int MaxSessions { get; init; } = 10_000;
 

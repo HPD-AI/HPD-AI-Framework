@@ -193,6 +193,29 @@ public class GroupingTests : ModelFiles
         await first;
         Assert.Equal([[2f], [4f], [6f], [2f, 8f]], answers.Select(Rounded));
         Assert.DoesNotContain(-1, sizes); // the step was never given rows of two lengths from different calls
+        // Two rows were seen twice: by the two calls of one length together, and by the last call, which has two.
+        Assert.Equal(2, sizes.Count(rows => rows == 2));
+    }
+
+    [Fact]
+    public async Task OnlyFailuresInARow_StopGrouping()
+    {
+        var sizes = new List<int>();
+        bool refuses = true;
+        var serializer = Gate.Serializer();
+        serializer.RegisterTransformCodec(new Step.Codec("test.alone", () => new Step(sizes, alone: true, () => refuses)));
+        using var groups = new Groups();
+        await using var models = new ModelRuntime(new() { MaxConcurrentCalls = 1, Serializer = serializer });
+        var path = Priced(2, "alone", serializer, new Gate() | new Step(sizes, alone: true, () => false));
+        await models.LoadAsync("price", path, new() { Group = true });
+
+        foreach (bool refuse in new[] { true, true, false, true, true })
+        {
+            refuses = refuse;
+            await Together(models, Sizes(1), Sizes(2));
+        }
+
+        Assert.Equal(0, groups.Stopped);
     }
 
     [Fact]
@@ -221,7 +244,7 @@ public class GroupingTests : ModelFiles
     /// A step that notes the rows it is given. With Tokens it adds them into Size, and notes -1 for rows of two lengths.
     /// With <c>alone</c> it refuses two rows, which a group of two calls has and the training data has not.
     /// </summary>
-    private sealed class Step(List<int> seen, bool alone = false) : ITransform, IRequiresColumns
+    private sealed class Step(List<int> seen, bool alone = false, Func<bool>? refuses = null) : ITransform, IRequiresColumns
     {
         public IEnumerable<ColumnRequirement> RequiredColumns => alone ? [] : [new("Tokens")];
         public TransformProperties Properties => new() { PreservesRowCount = true };
@@ -236,7 +259,7 @@ public class GroupingTests : ModelFiles
                 int rows = Column<float>(input, "Size").Length;
                 lock (seen)
                     seen.Add(rows);
-                return rows == 2 ? throw new InvalidOperationException("One row at a time.") : input;
+                return rows == 2 && (refuses?.Invoke() ?? true) ? throw new InvalidOperationException("One row at a time.") : input;
             }
 
             var tokens = Column<float[]>(input, "Tokens");
