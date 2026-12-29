@@ -218,6 +218,29 @@ public sealed class AppendUserMessageTests
         }
     }
 
+    // Alone, the first part of the number reads as a phone number, which is only masked.
+    [Theory]
+    [InlineData(PIIStrategy.Block, "")]
+    [InlineData(PIIStrategy.Block, "thinking")]
+    [InlineData(PIIStrategy.Redact, "")]
+    [InlineData(PIIStrategy.Redact, "thinking")]
+    public async Task Append_FindsACardNumberSplitOverTexts_WhosePartIsAPhoneNumber(PIIStrategy strategy, string reasoningBetween)
+    {
+        await using var runtime = await BuildAsync(new FakeChatClient(), hooks: new PIIMiddleware { CreditCardStrategy = strategy });
+        var thread = (await runtime.CreateSessionAsync()).Key;
+
+        await runtime.AppendUserMessageAsync(thread, new ChatMessage(
+            ChatRole.User,
+            [new TextContent("pay 4111111"), new TextReasoningContent(reasoningBetween), new TextContent("111111111 or mail ada@example.com")]))
+            .AsTask().WaitAsync(Timeout);
+
+        var saved = await MessagesAsync(runtime, thread);
+        if (strategy is PIIStrategy.Block)
+            Assert.Empty(saved);
+        else
+            Assert.Equal("pay [CREDITCARD_REDACTED] or mail [EMAIL_REDACTED]", Assert.Single(saved).Text);
+    }
+
     [Fact]
     public async Task Append_FindsPrivateDataInOneTextBesideReasoning_AndDoesNotJoinTextsOverAnImage()
     {
