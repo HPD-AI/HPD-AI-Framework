@@ -557,6 +557,51 @@ public sealed class LastWordsTests
         Assert.Equal(["user:" + Words], await scene.HistoryAsync());
     }
 
+    // The words were said before the application deleted the conversation, or after it, and no turn was sent with them.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task UndecidedWords_DoNotBringADeletedConversationBack(bool conversationBeforeTheCall)
+    {
+        var decides = new Decides(conversationBeforeTheCall ? 0 : 1);
+        await using var scene = await Scene.StartAsync(
+            new StepClient("Hello"), decides, ownThread: "support", threadBefore: conversationBeforeTheCall);
+        if (!conversationBeforeTheCall)
+        {
+            scene.Pipeline.Say("first");
+            await scene.UntilAsync(static history => history.Count == 2, "the turn is answered");
+            await scene.TurnEndedAsync(ThreadExecutionOutcome.Succeeded);
+        }
+        scene.Pipeline.Say(Words);
+        await decides.HeardAsync(conversationBeforeTheCall ? 1 : 2);
+        await scene.Runtime.SessionStore.DeleteThreadAsync(scene.Thread.SessionId, scene.Thread.ThreadId);
+
+        await scene.HangUpAsync();
+
+        // What is left is the call's own record of its end.
+        Assert.Empty(await scene.HistoryAsync());
+        Assert.All(await scene.EventsAsync(), static evt => Assert.IsAssignableFrom<AgentCallEvent>(evt));
+    }
+
+    [Fact]
+    public async Task UndecidedWords_AreSaved_WhenTheCallerWentOnAfterTheDeletion()
+    {
+        var decides = new Decides(2);
+        await using var scene = await Scene.StartAsync(new StepClient("Hello"), decides, ownThread: "support");
+        scene.Pipeline.Say("first");
+        await scene.UntilAsync(static history => history.Count == 2, "the turn is answered");
+        await scene.TurnEndedAsync(ThreadExecutionOutcome.Succeeded);
+        await scene.Runtime.SessionStore.DeleteThreadAsync(scene.Thread.SessionId, scene.Thread.ThreadId);
+        scene.Pipeline.Say("second");
+        await scene.TurnEndedAsync(ThreadExecutionOutcome.Succeeded);
+        scene.Pipeline.Say(Words);
+        await decides.HeardAsync(3);
+
+        await scene.HangUpAsync();
+
+        Assert.Equal(["user:second", "assistant:Hello", "user:" + Words], await scene.HistoryAsync());
+    }
+
     [Fact]
     public async Task AMessageRemovedDuringTheCall_DoesNotComeBack()
     {
@@ -676,7 +721,8 @@ public sealed class LastWordsTests
             IAgentMiddleware? middleware = null,
             IAgentMiddleware? first = null,
             ISessionStore? store = null,
-            string? ownThread = null)
+            string? ownThread = null,
+            bool threadBefore = false)
         {
             // No preemptive replies, so every model call is an answer to a turn.
             var agent = new AgentConfig { Name = AgentId }.WithChatClient(chat).WithVoice(static settings => settings with
@@ -699,6 +745,12 @@ public sealed class LastWordsTests
             var scene = new Scene { Runtime = await builder.BuildAsync(), Pipeline = new FakePipeline { Reducer = reducer } };
             scene.Runtime.GetFeature<VoiceFeature>().Pipeline = scene.Pipeline;
             scene.Runtime.Subscribe<CallEndedEvent>(scene._ended.Enqueue);
+            if (threadBefore)
+            {
+                var channel = await scene.Runtime.Channels.GetOrOpenAsync(
+                    new ChannelKey("call", "+15550001111"), new ChannelOptions { Binding = new ChannelBinding.Agent(AgentId, ownThread) });
+                await channel.AppendUserMessageAsync(new ChannelInput { Sender = new ChannelParticipant("+15550001111"), Text = "before" });
+            }
             if (ownThread is null)
                 scene.Thread = (await scene.Runtime.CreateSessionAsync()).Key;
             scene._answering = ownThread is null

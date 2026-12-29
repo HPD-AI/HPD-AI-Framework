@@ -719,6 +719,8 @@ internal sealed partial class VoiceCallSession : ICallSessionControl
             Interlocked.Increment(ref _callerTurns);
         }
         _lastWords.TrySetResult(last);
+        if (untranscribed.Count == 0 || await ThreadWasDeletedAsync(_closing).ConfigureAwait(false))
+            return;
         foreach (var words in untranscribed)
             await QuietlyAsync(
                     setup.Events.PublishAsync(new UserAudioTranscriptCompletedEvent(words.Text!, words.MessageId!), _closing).AsTask(),
@@ -1091,8 +1093,36 @@ internal sealed partial class VoiceCallSession : ICallSessionControl
     private async Task SaveAllAsync(
         VoiceCallSetup setup, IReadOnlyList<SentTurn> sent, HashSet<string> cancelled, IReadOnlyList<ChannelInput> last)
     {
-        foreach (var words in (ChannelInput[])[.. await LostAsync(sent, cancelled).ConfigureAwait(false), .. last])
+        var lost = await LostAsync(sent, cancelled).ConfigureAwait(false);
+        // Not _closing, as in LostAsync.
+        using var reading = new CancellationTokenSource(HangUpWait);
+        if (await ThreadWasDeletedAsync(reading.Token).ConfigureAwait(false))
+            return;
+        foreach (var words in (ChannelInput[])[.. lost, .. last])
             await SaveAsync(setup, words).ConfigureAwait(false);
+    }
+
+    // Whether the application deleted the conversation during the call and nobody has gone on with it: saving words would bring
+    // it back. The call recorded its start on the thread, so a thread without that is another than the call began on. What the
+    // call and a turn that was still ending record after the deletion makes no conversation.
+    private async Task<bool> ThreadWasDeletedAsync(CancellationToken cancellationToken)
+    {
+        if (_thread is not { } thread)
+            return false;
+        try
+        {
+            var events = await _feature.Context.Runtime.SessionStore.CollectThreadEventsAsync(thread, cancellationToken)
+                .ConfigureAwait(false) ?? [];
+            return !events.Any(evt =>
+                evt is ThreadCreatedEvent or ThreadExecutionStartedEvent or UserMessageEvent ||
+                evt is CallStartedEvent started && started.CallId == _call.Id);
+        }
+        catch (Exception exception)
+        {
+            _logger.LogWarning(exception,
+                "Call {CallId}: could not tell whether its thread was deleted; what the caller said last is saved.", _call.Id);
+            return false;
+        }
     }
 
     // Of the turns sent, those whose message was lost because the hang-up came first. The thread's events say so: a message
