@@ -15,7 +15,7 @@ All notable changes to the HPD AI Framework are documented in this file.
 - **A sandbox that ended is replaced before the next run.** A container that was killed or removed no longer breaks every later run. The thread gets an `EnvironmentPartReplacedEvent` (family `environment`), and its agent is told, before it answers, that files outside the environment's folders and running commands are gone. `IEnvironmentSession.Health` names a sandbox that could not be replaced. A run whose sandbox ends while it works fails with `environment_lost` before the next model call; it is not repeated, and the thread's next run gets a new sandbox.
 
 - **Desktops are part of the environment.** `Desktops = { ["editor"] = new() { Apps = [...] } }` on a `LocalEnvironment` (Linux, Windows, or an agent account on macOS) or a `DockerEnvironment`; `UseEnvironment(e => e.Desktop("editor"))` gives an agent one. Agents given the same desktop share its screen and apps, and can undo each other's work between two steps. The computer harness needs a desktop and stays connected to it between runs.
-- **`AppleVirtualizationEnvironment`** runs a runtime's agents in Linux guests on a Mac. A guest cannot be kept off the internet yet, so it must be set to `Internet = SandboxInternet.All`. Not yet run on a real Mac.
+- **`AppleVirtualizationEnvironment`** runs a runtime's agents in a Linux guest on a Mac. A guest cannot be kept off the internet yet, so it must be set to `Internet = SandboxInternet.All`, and cannot keep agents with different rights apart, so those are refused. Not yet run on a real Mac.
 
 ### Breaking changes
 
@@ -25,6 +25,7 @@ All notable changes to the HPD AI Framework are documented in this file.
 - **The types that open a sandbox moved from `HPD.Agent.Sandbox` to `HPD.Environment.Runtime`** (package `HPD-Environment.Runtime`): `SandboxCapabilityAdmission`, `SandboxCapabilitiesQuery`, `SandboxBackendCapabilities` and `EnvironmentSandboxBackendDefinition`.
 - **A Docker sandbox refuses a process that asks for limits of its own**: another network mode, filesystem rules or host sockets. It ignored them.
 - **The operating system's sandbox has its own package, `HPD-Environment.Sandboxing`**, which `HPD-Environment.HostProcess` depends on. Its public types, such as `SandboxDefaults`, `PathNormalizer` and `SandboxIsolationManager`, moved from `HPD.Environment.HostProcess` to `HPD.Environment.Sandboxing`.
+- **`HostProcessProviderModule.BindWindowsWorkspaces` is gone.** `PrepareSandbox` no longer changes anything: on Windows each execution unit is let into its own folders, under an account of its own, until it is deleted.
 - **`IRtpSenderClock.TryGetRtpTimestamp` takes a `TimeProvider` timestamp**, not a `DateTimeOffset`; only the RTCP scheduler turns it into NTP time, from one anchor. Sender clocks read `RtpSender.TimeProvider`.
 - **A received video frame's `CaptureTime`** is no longer time since the stream started: it is time since the call connected, by the sender's clock, with `VideoPipelineOptions.CaptureTimeline`, and null without it. Audio frames have it with `AudioPipelineOptions.CaptureTimeline`.
 - **Sent video timestamps** keep the spacing of the source's `CaptureTime` near the sender report line; a capture time that does not rise no longer drops the frame, and `VideoSendStatistics.FramesSkippedTimestamp` is gone.
@@ -52,7 +53,7 @@ All notable changes to the HPD AI Framework are documented in this file.
 
 ### Fixes
 
-- **Internet access by name on Linux** (`SandboxInternet.Only`) works on machines and in containers without IPv6, where every request failed. The first command that used it no longer takes it away from the others when it is cancelled, and a command no longer starts before its proxy answers.
+- **Internet access by name on Linux** (`SandboxInternet.Only`) works on machines and in containers without IPv6, where every request failed. The first command that used it no longer takes it away from the others when it is cancelled, and a command no longer starts before its proxy answers. A proxy ends with the last sandbox that used it.
 - **Keys in `appsettings.json` went missing in an application with many open agent runtimes**, on .NET 10 on Linux, and nothing was logged. Each runtime watched the files itself and used up the user's 128 inotify instances. Runtimes that are open together now share one configuration. A file that cannot be watched is read once, with a warning, and one that cannot be read is logged as an error by name, without its text; an unreadable file no longer hides the others.
 - **An agent runtime asks the application's own `IConfiguration` for secrets**, when its services have one, before `appsettings.json` and the user secrets it loads itself. Hosted runtimes therefore see sources such as `appsettings.Development.json`.
 - **The SQLite store of HPD-Base left a database connection open** when a call was cancelled, or failed, while the connection was being checked. The connections added up, and on Windows the database file stayed in use after the store was disposed.

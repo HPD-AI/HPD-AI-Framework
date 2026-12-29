@@ -2,13 +2,14 @@ namespace HPD.Environment.HostProcess;
 
 using HPD.Environment.Contracts;
 using HPD.Environment.Runtime;
+using HPD.Environment.Sandboxing;
 
 /// <summary>
 /// Owns the logical namespace used to associate sandboxed processes with one
 /// Host Process execution unit.
 /// </summary>
 internal sealed class HostProcessExecutionUnitProvider(
-    HostProcessProviderState state)
+    HostProcessProviderState state, SandboxIsolationManager isolation)
     : IExecutionUnitProvider
 {
     private static readonly ProviderResourceShape Shape = new(
@@ -55,6 +56,9 @@ internal sealed class HostProcessExecutionUnitProvider(
                 hostLookup.Diagnostic?.Message ??
                 "The Host Process runtime host is not ready."));
         }
+
+        if (OperatingSystem.IsWindows() && WindowsUnitWorkspaces.Read(spec) is { Count: > 0 } workspaces)
+            state.GrantWorkspaces(metadata.Id.Value, workspaces);
 
         ProviderResourceEntry<
             ExecutionUnit,
@@ -109,9 +113,11 @@ internal sealed class HostProcessExecutionUnitProvider(
             ExecutionUnit,
             ExecutionUnitSpec,
             ExecutionUnitStatus>(unit);
+        await isolation.CloseSandboxAsync(unit.Id.Value).ConfigureAwait(false);
         state.ReleasePrivateTemp(unit.Id.Value);
         state.ReleaseUnitDesktop(unit.Id.Value);
         await state.ReleaseUnitSessionAsync(unit.Id.Value).ConfigureAwait(false);
+        state.ReleaseWorkspaces(unit.Id.Value);
     }
 
     public ValueTask<ExecutionUnitStatus> GetStatusAsync(

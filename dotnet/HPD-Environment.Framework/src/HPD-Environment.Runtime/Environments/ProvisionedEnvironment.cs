@@ -3,7 +3,7 @@ namespace HPD.Environment.Runtime;
 using HPD.Environment.Contracts;
 
 /// <summary>
-/// An environment over a sandbox provider. Agents with the same rights share an execution unit; an agent with other
+/// An environment over one sandbox provider. Agents with the same rights share an execution unit; an agent with other
 /// rights gets a unit of its own, created with only the folders and the internet access it was granted. The limits are
 /// therefore part of the unit, and no single process has to be trusted to carry them.
 /// </summary>
@@ -33,7 +33,7 @@ public abstract class ProvisionedEnvironment : IAgentEnvironment
     /// <summary>Sandboxes besides the default one, which always exists and has the environment's own settings.</summary>
     public EnvironmentParts<SandboxDefinition> Sandboxes { get; }
 
-    /// <summary>Desktops, each a unit of its own. An agent uses one only when its settings say so.</summary>
+    /// <summary>Desktops, each a unit of its own beside the sandboxes. An agent uses one only when its settings say so.</summary>
     public EnvironmentParts<DesktopDefinition> Desktops { get; }
 
     /// <summary>Internet access of every sandbox that sets none of its own.</summary>
@@ -62,9 +62,6 @@ public abstract class ProvisionedEnvironment : IAgentEnvironment
     /// <summary>Why the environment cannot hold this folder; null when it can.</summary>
     protected virtual string? RejectFolder(string name, FolderDefinition folder) => null;
 
-    /// <summary>Why the environment cannot hold this sandbox; null when it can.</summary>
-    protected virtual string? RejectSandbox(string name, SandboxDefinition sandbox) => null;
-
     /// <summary>Why the environment cannot hold this desktop; null when it can.</summary>
     protected virtual string? RejectDesktop(string name, DesktopDefinition desktop) => "it offers no desktops.";
 
@@ -81,8 +78,16 @@ public abstract class ProvisionedEnvironment : IAgentEnvironment
     /// <param name="request">Its folders, internet access and base policy.</param>
     protected virtual DesktopPlan PlanDesktop(DesktopDefinition desktop, SandboxSessionRequest request) => throw new NotSupportedException();
 
-    /// <summary>A provider for one unit. The unit owns it.</summary>
-    protected abstract ISandboxProvisioningProvider CreateProvider(SandboxDefinition sandbox);
+    /// <summary>
+    /// Whether units with different rights can be kept apart. Where they cannot, agents that need different rights at the same time are refused.
+    /// </summary>
+    protected virtual bool SeparatesUnits => true;
+
+    /// <summary>The processor, memory and storage of a unit; the provider decides what is left out.</summary>
+    protected virtual ResourceQuotaPolicy UnitResources => ResourceQuotaPolicy.Default;
+
+    /// <summary>The provider of every sandbox and desktop of one open environment.</summary>
+    protected abstract ISandboxProvisioningProvider CreateProvider();
 
     /// <summary>Where a folder is inside a unit.</summary>
     protected abstract string ExecutionPath(string name, FolderDefinition folder);
@@ -117,24 +122,24 @@ public abstract class ProvisionedEnvironment : IAgentEnvironment
 
     internal SandboxInternet InternetOf(SandboxDefinition sandbox) => sandbox.Internet ?? Internet;
 
-    /// <summary>Opens a unit with exactly these rights.</summary>
-    internal async Task<ProvisionedUnit> OpenUnitAsync(
-        SandboxDefinition sandbox,
+    internal ProvisionedPlace CreatePlace() => new(CreateProvider);
+
+    internal bool KeepsUnitsApart => SeparatesUnits;
+
+    /// <summary>Opens a sandbox with exactly these rights.</summary>
+    internal Task<ProvisionedUnit> OpenUnitAsync(
+        ProvisionedPlace place,
         IReadOnlyList<GrantedFolder> granted,
         IReadOnlyList<FolderDefinition> notGranted,
         SandboxInternet internet,
-        CancellationToken cancellationToken)
-    {
-        var request = Request(granted, notGranted, internet) with
+        CancellationToken cancellationToken) => place.OpenAsync(Request(granted, notGranted, internet) with
         {
-            Resources = sandbox.Resources ?? ResourceQuotaPolicy.Default,
             Unit = UnitFor(granted.Select(folder => KeyValuePair.Create(folder.Name, folder.Definition))),
-        };
-        return await ProvisionedUnit.OpenAsync(CreateProvider(sandbox), request, cancellationToken).ConfigureAwait(false);
-    }
+        }, cancellationToken);
 
     /// <summary>Starts a desktop.</summary>
-    internal async Task<OpenDesktop> OpenDesktopAsync(string name, DesktopDefinition desktop, CancellationToken cancellationToken)
+    internal async Task<OpenDesktop> OpenDesktopAsync(
+        ProvisionedPlace place, string name, DesktopDefinition desktop, CancellationToken cancellationToken)
     {
         var has = FoldersOf(desktop).ToHashSet(StringComparer.Ordinal);
         var plan = PlanDesktop(desktop, Request(
@@ -145,8 +150,7 @@ public abstract class ProvisionedEnvironment : IAgentEnvironment
         IDisposable? claim = plan.Claim?.Invoke();
         try
         {
-            var unit = await ProvisionedUnit.OpenAsync(
-                CreateProvider(new SandboxDefinition { Image = desktop.Image }), plan.Request, cancellationToken).ConfigureAwait(false);
+            var unit = await place.OpenAsync(plan.Request, cancellationToken).ConfigureAwait(false);
             return new OpenDesktop(name, desktop, plan, unit, claim, has, DesktopClientsConfined);
         }
         catch
@@ -165,6 +169,7 @@ public abstract class ProvisionedEnvironment : IAgentEnvironment
     private SandboxSessionRequest Request(
         IReadOnlyList<GrantedFolder> granted, IReadOnlyList<FolderDefinition> notGranted, SandboxInternet internet) => new()
     {
+        Resources = UnitResources,
         Isolation = Hide(BaseIsolation, notGranted) with
         {
             Network = new NetworkEgressPolicy
@@ -196,8 +201,6 @@ public abstract class ProvisionedEnvironment : IAgentEnvironment
             throw new ArgumentException("The default sandbox has the environment's own settings; set those instead.", nameof(name));
         if (sandbox.Internet is { } internet)
             CheckInternet(name, internet);
-        if (RejectSandbox(name, sandbox) is { } reason)
-            throw new AgentEnvironmentException(EnvironmentErrorCodes.FeatureMissing, $"Sandbox '{name}': {reason}");
     }
 
     private void CheckDesktop(string name, DesktopDefinition desktop)

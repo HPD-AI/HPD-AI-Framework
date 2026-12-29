@@ -28,7 +28,7 @@ public sealed class HostProcessSandboxTests
                 .Order(StringComparer.Ordinal)
                 .ToArray();
             string[] originalAces = ReadAceIdentities();
-            await using var unit = await ProvisionedUnit.OpenAsync(new HostProcessProviderModule(), ObservationOnlyOptions() with
+            await using var unit = await new ProvisionedPlace(() => new HostProcessProviderModule()).OpenAsync(ObservationOnlyOptions() with
             {
                 Workspaces = [
                     SandboxWorkspaceRequest.HostDirectory(project.FullName),
@@ -81,7 +81,7 @@ public sealed class HostProcessSandboxTests
     public async Task Windows_admits_a_supported_policy_without_workspace_bindings()
     {
         Skip.IfNot(OperatingSystem.IsWindows());
-        await using var unit = await ProvisionedUnit.OpenAsync(new HostProcessProviderModule(), ObservationOnlyOptions());
+        await using var unit = await new ProvisionedPlace(() => new HostProcessProviderModule()).OpenAsync(ObservationOnlyOptions());
         unit.Sandbox.Should().NotBeNull();
     }
 
@@ -235,7 +235,7 @@ public sealed class HostProcessSandboxTests
         Skip.If(OperatingSystem.IsWindows(), "Host Process sandboxing is unavailable on Windows.");
         Skip.If(OperatingSystem.IsLinux() && !File.Exists("/usr/bin/bwrap"), "Needs bubblewrap.");
 
-        await using var unit = await ProvisionedUnit.OpenAsync(new HostProcessProviderModule(), ObservationOnlyOptions());
+        await using var unit = await new ProvisionedPlace(() => new HostProcessProviderModule()).OpenAsync(ObservationOnlyOptions());
 
         var sandbox = unit.Sandbox;
         sandbox.ProviderId.Should().Be(HostProcessProviderDescriptor.ProviderId);
@@ -250,7 +250,7 @@ public sealed class HostProcessSandboxTests
         Skip.If(OperatingSystem.IsWindows(), "Host Process sandboxing is unavailable on Windows.");
         Skip.If(OperatingSystem.IsLinux() && !File.Exists("/usr/bin/bwrap"), "Needs bubblewrap.");
 
-        var unit = await ProvisionedUnit.OpenAsync(new HostProcessProviderModule(), ObservationOnlyOptions());
+        var unit = await new ProvisionedPlace(() => new HostProcessProviderModule()).OpenAsync(ObservationOnlyOptions());
         InMemoryEnvironmentRuntime runtime =
             (InMemoryEnvironmentRuntime)unit.Sandbox.Runtime;
 

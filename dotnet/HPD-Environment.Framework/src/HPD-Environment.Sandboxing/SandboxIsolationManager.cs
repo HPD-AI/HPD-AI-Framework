@@ -16,26 +16,33 @@ namespace HPD.Environment.Sandboxing;
 /// </summary>
 /// <remarks>
 /// Commands with the same rules share what enforces them, such as the filter for internet access. Commands with other rules get their own, and
-/// neither ends the other's. What was started stays until the manager is disposed. Safe to use from several threads.
+/// neither ends the other's. What was started stays until the last sandbox that used it closes, or until the manager is disposed when a
+/// command belonged to no sandbox. Safe to use from several threads.
 /// </remarks>
 public sealed class SandboxIsolationManager(ILogger? logger = null) : IAsyncDisposable
 {
+    private const string NoSandbox = "";
+
     private readonly SemaphoreSlim _gate = new(1, 1);
     private readonly ConcurrentDictionary<SandboxActivationKey, Activation> _active = [];
     private volatile bool _disposed;
 
     internal ProcessIsolationViolationStore ViolationStore { get; } = new();
 
+    /// <summary>How many sets of rules are being enforced.</summary>
+    internal int ActiveCount => _active.Count;
+
     internal async Task<PreparedSandboxCommand> WrapCommandAsync(
         CommandInvocation invocation,
         SandboxIsolationPlan plan,
+        string? sandbox = null,
         CancellationToken cancellationToken = default)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
         ArgumentNullException.ThrowIfNull(invocation);
         ArgumentNullException.ThrowIfNull(plan);
 
-        var activation = await ActivateAsync(plan, cancellationToken).ConfigureAwait(false);
+        var activation = await ActivateAsync(plan, sandbox ?? NoSandbox, cancellationToken).ConfigureAwait(false);
         var wrapped = await activation.Backend.WrapCommandAsync(invocation, plan, cancellationToken).ConfigureAwait(false);
 
         var environment = new Dictionary<string, string>(wrapped.Environment, StringComparer.Ordinal);
@@ -51,10 +58,28 @@ public sealed class SandboxIsolationManager(ILogger? logger = null) : IAsyncDisp
         return wrapped with { Environment = environment };
     }
 
-    private async ValueTask<Activation> ActivateAsync(SandboxIsolationPlan plan, CancellationToken cancellationToken)
+    /// <summary>Ends what only this sandbox used. It starts no more commands.</summary>
+    internal async ValueTask CloseSandboxAsync(string sandbox)
+    {
+        await _gate.WaitAsync().ConfigureAwait(false);
+        try
+        {
+            foreach (var (key, active) in _active)
+            {
+                if (active.Sandboxes.TryRemove(sandbox, out _) && active.Sandboxes.IsEmpty && _active.TryRemove(key, out _))
+                    await active.DisposeAsync().ConfigureAwait(false);
+            }
+        }
+        finally
+        {
+            _gate.Release();
+        }
+    }
+
+    private async ValueTask<Activation> ActivateAsync(SandboxIsolationPlan plan, string sandbox, CancellationToken cancellationToken)
     {
         var key = plan.CreateActivationKey();
-        if (_active.TryGetValue(key, out var active))
+        if (_active.TryGetValue(key, out var active) && active.Sandboxes.ContainsKey(sandbox))
             return active;
 
         await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
@@ -63,6 +88,7 @@ public sealed class SandboxIsolationManager(ILogger? logger = null) : IAsyncDisp
             ObjectDisposedException.ThrowIf(_disposed, this);
             if (!_active.TryGetValue(key, out active))
                 _active[key] = active = await Activation.StartAsync(plan, ViolationStore, logger, cancellationToken).ConfigureAwait(false);
+            active.Sandboxes[sandbox] = 0;
             return active;
         }
         finally
@@ -96,6 +122,9 @@ public sealed class SandboxIsolationManager(ILogger? logger = null) : IAsyncDisp
         private ISocks5ProxyServer? _socksProxy;
         private ISandboxBackend? _backend;
         private Task _violations = Task.CompletedTask;
+
+        /// <summary>The sandboxes that use it. Changed under the manager's gate.</summary>
+        public ConcurrentDictionary<string, byte> Sandboxes { get; } = new(StringComparer.Ordinal);
 
         public IHttpProxyServer? HttpProxy { get; private set; }
 

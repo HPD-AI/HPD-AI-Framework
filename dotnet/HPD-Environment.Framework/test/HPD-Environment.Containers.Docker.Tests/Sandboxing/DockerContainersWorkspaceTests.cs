@@ -73,8 +73,7 @@ public sealed class DockerContainersWorkspaceTests
         Directory.CreateDirectory(root);
         try
         {
-            await using var unit = await ProvisionedUnit.OpenAsync(
-                    new DockerContainersProviderModule(new DockerContainersProviderOptions
+            await using var unit = await new ProvisionedPlace(() => new DockerContainersProviderModule(new DockerContainersProviderOptions
                     {
                         SandboxImage = image!,
                         EngineSocketPath = socket!,
@@ -83,7 +82,7 @@ public sealed class DockerContainersWorkspaceTests
                                 "HPD_DOCKER_CLI"),
                         WorkloadStateRoot =
                             Path.Combine(root, "provider"),
-                    }),
+                    })).OpenAsync(
                     new SandboxSessionRequest
                     {
                         Isolation = ContainerIsolation,
@@ -152,15 +151,14 @@ public sealed class DockerContainersWorkspaceTests
             string docker = await CreateFakeDockerAsync(
                 root,
                 workspace);
-            await using var unit = await ProvisionedUnit.OpenAsync(
-                    new DockerContainersProviderModule(new DockerContainersProviderOptions
+            await using var unit = await new ProvisionedPlace(() => new DockerContainersProviderModule(new DockerContainersProviderOptions
                     {
                         SandboxImage = "hpd/test:latest",
                         EngineSocketPath = socket,
                         DockerCliPath = docker,
                         WorkloadStateRoot =
                             Path.Combine(root, "provider"),
-                    }),
+                    })).OpenAsync(
                     new SandboxSessionRequest
                     {
                         Isolation = ContainerIsolation,
@@ -242,15 +240,14 @@ public sealed class DockerContainersWorkspaceTests
             string docker = await CreateFakeDockerAsync(
                 root,
                 workspace);
-            await using var unit = await ProvisionedUnit.OpenAsync(
-                    new DockerContainersProviderModule(new DockerContainersProviderOptions
+            await using var unit = await new ProvisionedPlace(() => new DockerContainersProviderModule(new DockerContainersProviderOptions
                     {
                         SandboxImage = "hpd/test:latest",
                         EngineSocketPath = socket,
                         DockerCliPath = docker,
                         WorkloadStateRoot =
                             Path.Combine(root, "provider"),
-                    }),
+                    })).OpenAsync(
                     new SandboxSessionRequest
                     {
                         Isolation = ContainerIsolation,
@@ -367,15 +364,14 @@ public sealed class DockerContainersWorkspaceTests
             string docker = await CreateFakeDockerAsync(
                 root,
                 containerWorkspace);
-            await using var unit = await ProvisionedUnit.OpenAsync(
-                    new DockerContainersProviderModule(new DockerContainersProviderOptions
+            await using var unit = await new ProvisionedPlace(() => new DockerContainersProviderModule(new DockerContainersProviderOptions
                     {
                         SandboxImage = "hpd/test:latest",
                         EngineSocketPath = socket,
                         DockerCliPath = docker,
                         WorkloadStateRoot =
                             Path.Combine(root, "provider"),
-                    }),
+                    })).OpenAsync(
                     new SandboxSessionRequest
                     {
                         Isolation = ContainerIsolation,

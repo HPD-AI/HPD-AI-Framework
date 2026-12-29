@@ -20,7 +20,6 @@ public sealed class LocalEnvironmentTests : AgentEnvironmentConformanceTests
     {
         var environment = new LocalEnvironment();
 
-        Assert.Throws<AgentEnvironmentException>(() => environment.Sandboxes["gpu"] = new SandboxDefinition { Image = "cuda" });
         Assert.Throws<AgentEnvironmentException>(() => environment.Folders["copied"] = new FolderDefinition(Project) { Copy = true });
         Assert.True(environment.Features.Has(EnvironmentFeatureIds.Escape));
     }

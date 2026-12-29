@@ -2,62 +2,13 @@ namespace HPD.Environment.Runtime;
 
 using HPD.Environment.Contracts;
 
-/// <summary>A sandbox with the provider that made it. Closing it writes copied folders back and ends its processes.</summary>
-internal sealed class ProvisionedUnit : IAsyncDisposable
+/// <summary>An open sandbox or desktop. Closing it writes copied folders back and ends its processes.</summary>
+/// <param name="leave">Leaves the place it runs in.</param>
+internal sealed class ProvisionedUnit(ProvisionedSandbox sandbox, SandboxProvisioningPlan plan, Func<ValueTask> leave) : IAsyncDisposable
 {
-    private readonly ProvisionedSandboxFactory _factory;
-    private readonly SandboxProvisioningPlan _plan;
     private int _closed;
 
-    private ProvisionedUnit(ProvisionedSandboxFactory factory, SandboxProvisioningPlan plan, ProvisionedSandbox sandbox) =>
-        (_factory, _plan, Sandbox) = (factory, plan, sandbox);
-
-    public ProvisionedSandbox Sandbox { get; }
-
-    public static async Task<ProvisionedUnit> OpenAsync(
-        ISandboxProvisioningProvider provider, SandboxSessionRequest request, CancellationToken cancellationToken = default)
-    {
-        ProvisionedSandboxFactory? factory = null;
-        ProvisionedSandbox? sandbox = null;
-        try
-        {
-            var plan = provider.PrepareSandbox(new SandboxProvisioningRequest
-            {
-                Isolation = request.Isolation,
-                Workspaces = request.Workspaces,
-                Resources = request.Resources,
-                Lifecycle = request.Lifecycle,
-                Image = request.Image,
-                Unit = request.Unit,
-            }, cancellationToken);
-            factory = ProvisionedSandboxFactory.Compose(provider, plan);
-            sandbox = await factory.CreateSessionAsync(request with
-            {
-                Workspaces = plan.Workspaces ?? request.Workspaces,
-                Isolation = plan.Isolation ?? request.Isolation,
-            }, cancellationToken).ConfigureAwait(false);
-            if (plan.InitializeWorkspace is { } initialize && sandbox.Workspace is { } workspace)
-                await initialize(workspace.Files, cancellationToken).ConfigureAwait(false);
-            return new ProvisionedUnit(factory, plan, sandbox);
-        }
-        catch
-        {
-            try
-            {
-                if (sandbox is not null)
-                    await sandbox.DisposeAsync().ConfigureAwait(false);
-            }
-            finally
-            {
-                if (factory is not null)
-                    await factory.DisposeAsync().ConfigureAwait(false);
-                else if (provider is IAsyncDisposable disposable)
-                    await disposable.DisposeAsync().ConfigureAwait(false);
-            }
-
-            throw;
-        }
-    }
+    public ProvisionedSandbox Sandbox => sandbox;
 
     public async ValueTask DisposeAsync()
     {
@@ -65,14 +16,14 @@ internal sealed class ProvisionedUnit : IAsyncDisposable
             return;
         List<Exception> failures = [];
         // Services stop before a copied folder is written back.
-        await Try(Sandbox.StopServicesAsync).ConfigureAwait(false);
+        await Try(sandbox.StopServicesAsync).ConfigureAwait(false);
         await Try(async () =>
         {
-            if (_plan.FinalizeWorkspace is { } finalize && Sandbox.Workspace is { } workspace)
+            if (plan.FinalizeWorkspace is { } finalize && sandbox.Workspace is { } workspace)
                 await finalize(workspace.Files).ConfigureAwait(false);
         }).ConfigureAwait(false);
-        await Try(Sandbox.DisposeAsync).ConfigureAwait(false);
-        await Try(_factory.DisposeAsync).ConfigureAwait(false);
+        await Try(sandbox.DisposeAsync).ConfigureAwait(false);
+        await Try(leave).ConfigureAwait(false);
         if (failures.Count > 0)
             throw new AggregateException("The sandbox did not close cleanly.", failures);
 

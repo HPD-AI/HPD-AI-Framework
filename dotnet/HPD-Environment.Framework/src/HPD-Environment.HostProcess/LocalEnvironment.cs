@@ -29,9 +29,6 @@ public sealed class LocalEnvironment(string? folder = null, ILogger<HostProcessP
     protected override string? RejectFolder(string name, FolderDefinition folder) =>
         folder.Copy ? "this machine's folders are used directly, so it cannot be copied." : null;
 
-    protected override string? RejectSandbox(string name, SandboxDefinition sandbox) =>
-        sandbox.Image is not null ? "commands run on this machine, so it cannot have an image." : null;
-
     protected override string? RejectDesktop(string name, DesktopDefinition desktop) => LocalDesktops.Reject(desktop);
 
     protected override string? RejectDesktopFolder(string name, FolderDefinition folder) => OperatingSystem.IsMacOS()
@@ -43,7 +40,7 @@ public sealed class LocalEnvironment(string? folder = null, ILogger<HostProcessP
 
     protected override DesktopPlan PlanDesktop(DesktopDefinition desktop, SandboxSessionRequest request) => LocalDesktops.Plan(desktop, request);
 
-    protected override ISandboxProvisioningProvider CreateProvider(SandboxDefinition sandbox) =>
+    protected override ISandboxProvisioningProvider CreateProvider() =>
         new HostProcessProviderModule(logger);
 
     protected override string ExecutionPath(string name, FolderDefinition folder) => folder.Path;

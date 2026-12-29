@@ -12,6 +12,7 @@ internal sealed class ProvisionedEnvironmentSession(
     private static readonly SandboxDefinition DefaultSandbox = new();
 
     private readonly SemaphoreSlim _gate = new(1, 1);
+    private readonly ProvisionedPlace _place = environment.CreatePlace();
     private readonly Dictionary<Rights, Slot> _units = [];
     private readonly Dictionary<string, DesktopSlot> _desktops = desktops.Keys.ToDictionary(name => name, _ => new DesktopSlot(), StringComparer.Ordinal);
 
@@ -70,7 +71,7 @@ internal sealed class ProvisionedEnvironmentSession(
         try
         {
             return await environment.OpenUnitAsync(
-                SandboxOf(rights.Sandbox),
+                _place,
                 rights.Folders.Select(folder => new GrantedFolder(folder.Key, folders[folder.Key], folder.Value)).ToArray(),
                 folders.Where(folder => !rights.Folders.ContainsKey(folder.Key)).Select(folder => folder.Value).ToArray(),
                 rights.Internet,
@@ -111,7 +112,7 @@ internal sealed class ProvisionedEnvironmentSession(
                 catch (AggregateException) { }
             }
 
-            try { slot.Desktop = await environment.OpenDesktopAsync(name, desktops[name], cancellationToken).ConfigureAwait(false); }
+            try { slot.Desktop = await environment.OpenDesktopAsync(_place, name, desktops[name], cancellationToken).ConfigureAwait(false); }
             catch (Exception error) when (!cancellationToken.IsCancellationRequested)
             {
                 _failed[name] = new(new(EnvironmentPartKinds.Desktop, name), error.Message);
@@ -184,6 +185,10 @@ internal sealed class ProvisionedEnvironmentSession(
             ObjectDisposedException.ThrowIf(_closed, this);
             if (_units.TryGetValue(rights, out var slot))
                 return slot;
+            if (_units.Count > 0 && !environment.KeepsUnitsApart)
+                throw new AgentEnvironmentException(
+                    EnvironmentErrorCodes.LimitNotEnforceable,
+                    "Another agent already works in this environment with other rights, and the environment cannot keep the two apart. Give them the same settings, or another environment.");
             foreach (string name in rights.Folders.Keys.Where(name => folders[name].Copy))
             {
                 // Two copies of one folder would overwrite each other when they are written back.

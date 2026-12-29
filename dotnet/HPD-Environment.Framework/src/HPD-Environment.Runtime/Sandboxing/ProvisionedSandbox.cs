@@ -141,14 +141,6 @@ public sealed class ProvisionedSandbox : IAsyncDisposable
         {
             failures.Add(exception);
         }
-        try
-        {
-            await runtime.DeleteHostAsync().ConfigureAwait(false);
-        }
-        catch (Exception exception)
-        {
-            failures.Add(exception);
-        }
 
         if (failures.Count > 0)
         {

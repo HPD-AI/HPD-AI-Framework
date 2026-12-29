@@ -46,7 +46,6 @@ public sealed class LocalDesktopTests : IDisposable
         void Refused(DesktopDefinition desktop) => Assert.Equal(EnvironmentErrorCodes.FeatureMissing,
             Assert.Throws<AgentEnvironmentException>(() => environment.Desktops["qa"] = desktop).Code);
 
-        Refused(new() { Account = account, Image = "desktop" });
         Refused(new() { Account = account, HomeSize = new ByteSize(1024) });
         if (!OperatingSystem.IsLinux())
             Refused(new() { Account = account, Screen = new(800, 600) });

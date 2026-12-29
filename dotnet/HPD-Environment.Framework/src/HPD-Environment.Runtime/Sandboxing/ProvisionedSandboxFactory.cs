@@ -41,18 +41,20 @@ public sealed record EnvironmentSandboxBackendDefinition
 }
 
 /// <summary>
-/// Composes one Environment-backed sandbox session. The same lifecycle is used
-/// for Host Process, Docker Containers, and Virtual Machine providers.
+/// Opens sandboxes on one provider. They share its runtime host, which is made for the first of them and deleted with the
+/// factory; each has an execution unit, folders and rules of its own.
 /// </summary>
 public sealed class ProvisionedSandboxFactory : IAsyncDisposable
 {
     private readonly EnvironmentSandboxBackendDefinition _definition;
     private readonly SemaphoreSlim _initLock = new(1, 1);
+    private readonly SemaphoreSlim _hostLock = new(1, 1);
     private readonly List<(
         IProviderActivator Activator,
         TargetHandle<ProviderActivation> Handle)> _activations = [];
     private EnvironmentProviderRegistry? _registry;
     private InMemoryEnvironmentRuntime? _runtime;
+    private ResourceSnapshot<RuntimeHost, RuntimeHostSpec, RuntimeHostStatus>? _host;
     private bool _disposed;
 
     public ProvisionedSandboxFactory(
@@ -66,7 +68,10 @@ public sealed class ProvisionedSandboxFactory : IAsyncDisposable
         ISandboxProvisioningProvider provider,
         SandboxProvisioningPlan plan,
         Action<string>? serviceDiagnostics = null) =>
-        new(new EnvironmentSandboxBackendDefinition
+        new(Define(provider, plan, serviceDiagnostics));
+
+    private static EnvironmentSandboxBackendDefinition Define(
+        IProviderModule provider, SandboxProvisioningPlan plan, Action<string>? serviceDiagnostics) => new()
         {
             Module = provider,
             EnforcementLocation = plan.EnforcementLocation,
@@ -75,7 +80,7 @@ public sealed class ProvisionedSandboxFactory : IAsyncDisposable
             ActivationSpecFactory = plan.Activation is { } activation ? _ => activation : null,
             RefineCapabilities = (_, report) => plan.RefineCapabilities?.Invoke(report) ?? report,
             ServiceDiagnostics = serviceDiagnostics,
-        });
+        };
 
     /// <summary>Component that enforces the policy.</summary>
     public SandboxEnforcementLocation EnforcementLocation => _definition.EnforcementLocation;
@@ -98,10 +103,17 @@ public sealed class ProvisionedSandboxFactory : IAsyncDisposable
         EnsureInitializedAsync(cancellationToken);
 
     /// <summary>Reports what the provider can enforce for a prospective sandbox.</summary>
-    public async ValueTask<SandboxBackendCapabilities>
+    public ValueTask<SandboxBackendCapabilities>
         GetCapabilitiesAsync(
             SandboxCapabilitiesQuery query,
-            CancellationToken cancellationToken = default)
+            CancellationToken cancellationToken = default) =>
+        GetCapabilitiesAsync(_definition, query, cancellationToken);
+
+    private async ValueTask<SandboxBackendCapabilities>
+        GetCapabilitiesAsync(
+            EnvironmentSandboxBackendDefinition definition,
+            SandboxCapabilitiesQuery query,
+            CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(query);
         await EnsureInitializedAsync(cancellationToken).ConfigureAwait(false);
@@ -114,7 +126,7 @@ public sealed class ProvisionedSandboxFactory : IAsyncDisposable
                     Scope: null),
                 cancellationToken)
             .ConfigureAwait(false);
-        report = _definition.RefineCapabilities?.Invoke(query, report) ?? report;
+        report = definition.RefineCapabilities?.Invoke(query, report) ?? report;
         return new SandboxBackendCapabilities(
             report,
             report.Capabilities
@@ -127,14 +139,27 @@ public sealed class ProvisionedSandboxFactory : IAsyncDisposable
                         StringComparison.Ordinal))
                 .Select(fact => new SandboxCapabilityFact(
                     fact,
-                    _definition.EnforcementLocation))
+                    definition.EnforcementLocation))
                 .ToArray());
     }
 
     /// <summary>Opens a sandbox, or throws before creating anything when a requirement cannot be enforced.</summary>
-    public async ValueTask<ProvisionedSandbox> CreateSessionAsync(
+    public ValueTask<ProvisionedSandbox> CreateSessionAsync(
         SandboxSessionRequest request,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default) =>
+        CreateSessionAsync(_definition, request, cancellationToken);
+
+    /// <summary>Opens a sandbox the provider planned separately. Its host is the factory's, whatever the plan says of one.</summary>
+    internal ValueTask<ProvisionedSandbox> CreateSessionAsync(
+        SandboxProvisioningPlan plan,
+        SandboxSessionRequest request,
+        CancellationToken cancellationToken) =>
+        CreateSessionAsync(Define(_definition.Module, plan, _definition.ServiceDiagnostics), request, cancellationToken);
+
+    private async ValueTask<ProvisionedSandbox> CreateSessionAsync(
+        EnvironmentSandboxBackendDefinition definition,
+        SandboxSessionRequest request,
+        CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(request);
         ValidateWorkspaceRequests(request.Workspaces);
@@ -149,23 +174,16 @@ public sealed class ProvisionedSandboxFactory : IAsyncDisposable
         };
         SandboxBackendCapabilities capabilities =
             await GetCapabilitiesAsync(
+                definition,
                 capabilityQuery,
                 cancellationToken).ConfigureAwait(false);
         SandboxCapabilityAdmission.EnsureAdmitted(request, capabilities);
         await EnsureInitializedAsync(cancellationToken).ConfigureAwait(false);
 
         RuntimeHostSpec hostSpec =
-            _definition.HostSpecFactory(request);
+            definition.HostSpecFactory(request);
         ensurePreferredProvider(hostSpec);
-        ResourceSnapshot<
-            RuntimeHost,
-            RuntimeHostSpec,
-            RuntimeHostStatus> host =
-            await _runtime!.EnsureHostAsync(
-                hostSpec,
-                cancellationToken).ConfigureAwait(false);
-        RuntimeHostStatus ready = await WaitUntilReadyAsync(hostSpec, host.Status, cancellationToken).ConfigureAwait(false);
-        EnsureHostReady(host.Metadata.Id, ready);
+        var host = await HostAsync(hostSpec, cancellationToken).ConfigureAwait(false);
         ResourceRef<RuntimeHost> hostRef = new(
             host.Metadata.Id,
             host.Metadata.Scope,
@@ -177,7 +195,7 @@ public sealed class ProvisionedSandboxFactory : IAsyncDisposable
         try
         {
             ExecutionUnitSpec unitSpec =
-                _definition.UnitSpecFactory(request, hostRef);
+                definition.UnitSpecFactory(request, hostRef);
             ResourceSnapshot<
                 ExecutionUnit,
                 ExecutionUnitSpec,
@@ -214,16 +232,16 @@ public sealed class ProvisionedSandboxFactory : IAsyncDisposable
                         request.Isolation,
                         request.Unit.Services,
                         user: null,
-                        _definition.ServiceDiagnostics,
+                        definition.ServiceDiagnostics,
                         cancellationToken)
                     .ConfigureAwait(false);
             }
             return new ProvisionedSandbox(_runtime, unitRef.Value, projections, attachments, services)
             {
                 ProviderId = ProviderId,
-                EnforcementLocation = _definition.EnforcementLocation,
+                EnforcementLocation = definition.EnforcementLocation,
                 Revision = host.Metadata.Generation.Value,
-                Platform = hostSpec.Platform,
+                Platform = host.Spec.Platform,
                 Processes = processProvider,
                 Target = target,
                 Isolation = request.Isolation,
@@ -257,9 +275,27 @@ public sealed class ProvisionedSandboxFactory : IAsyncDisposable
                                     .ProcessExecution,
                                 CapabilityState.Unsupported,
                                 $"Backend factory '{ProviderId.Value}' cannot create the requested provider '{preferred.Value}'.",
-                                _definition.EnforcementLocation),
+                                definition.EnforcementLocation),
                         ]));
             }
+        }
+    }
+
+    private async ValueTask<ResourceSnapshot<RuntimeHost, RuntimeHostSpec, RuntimeHostStatus>> HostAsync(
+        RuntimeHostSpec spec, CancellationToken cancellationToken)
+    {
+        await _hostLock.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            if (_host is not null)
+                return _host;
+            var host = await _runtime!.EnsureHostAsync(spec, cancellationToken).ConfigureAwait(false);
+            EnsureHostReady(host.Metadata.Id, await WaitUntilReadyAsync(spec, host.Status, cancellationToken).ConfigureAwait(false));
+            return _host = host;
+        }
+        finally
+        {
+            _hostLock.Release();
         }
     }
 
@@ -441,7 +477,6 @@ public sealed class ProvisionedSandboxFactory : IAsyncDisposable
             await _runtime!.DeleteExecutionUnitAsync(unitRef)
                 .ConfigureAwait(false);
         }
-        await _runtime!.DeleteHostAsync().ConfigureAwait(false);
     }
 
     private async Task EnsureInitializedAsync(
@@ -563,6 +598,12 @@ public sealed class ProvisionedSandboxFactory : IAsyncDisposable
 
         _disposed = true;
         List<Exception> failures = [];
+        try
+        {
+            if (_runtime is not null)
+                await _runtime.DeleteHostAsync().ConfigureAwait(false);
+        }
+        catch (Exception error) { failures.Add(error); }
         foreach (var (activator, handle) in _activations.AsEnumerable().Reverse())
         {
             try
@@ -581,13 +622,18 @@ public sealed class ProvisionedSandboxFactory : IAsyncDisposable
         _activations.Clear();
         _runtime = null;
         _registry = null;
+        _host = null;
         try
         {
             if (_definition.Module is IAsyncDisposable disposable)
                 await disposable.DisposeAsync().ConfigureAwait(false);
         }
         catch (Exception error) { failures.Add(error); }
-        finally { _initLock.Dispose(); }
+        finally
+        {
+            _initLock.Dispose();
+            _hostLock.Dispose();
+        }
 
         if (failures.Count != 0)
             throw new AggregateException("Sandbox provider cleanup did not complete.", failures);

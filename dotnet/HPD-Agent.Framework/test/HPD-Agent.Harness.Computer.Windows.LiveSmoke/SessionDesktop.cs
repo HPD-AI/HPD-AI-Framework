@@ -91,7 +91,7 @@ internal static partial class SessionDesktop
             },
         }, Home: null);
 
-        protected override ISandboxProvisioningProvider CreateProvider(SandboxDefinition sandbox) => new HostProcessProviderModule();
+        protected override ISandboxProvisioningProvider CreateProvider() => new HostProcessProviderModule();
         protected override string ExecutionPath(string name, FolderDefinition folder) => folder.Path;
     }
 

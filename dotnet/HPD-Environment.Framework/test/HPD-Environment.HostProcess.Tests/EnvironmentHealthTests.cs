@@ -84,7 +84,7 @@ public sealed class EnvironmentHealthTests : IDisposable
         protected override IReadOnlyList<NetworkEgressMode> InternetModes { get; } = [NetworkEgressMode.Blocked];
         protected override ProcessIsolationPolicy BaseIsolation { get; } =
             ProcessIsolationPolicy.Default with { Mode = ProcessIsolationMode.Isolated };
-        protected override ISandboxProvisioningProvider CreateProvider(SandboxDefinition sandbox) =>
+        protected override ISandboxProvisioningProvider CreateProvider() =>
             new FragileProvider(new HostProcessProviderModule(), units);
         protected override string ExecutionPath(string name, FolderDefinition folder) => folder.Path;
     }

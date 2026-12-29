@@ -27,9 +27,6 @@ public sealed record DesktopDefinition : EnvironmentPartDefinition
     /// <summary>macOS: the account's home when it is not <c>/Users/{account}</c>.</summary>
     public string? AccountHome { get; init; }
 
-    /// <summary>An image with a desktop in it, where the environment has images; null is the environment's own.</summary>
-    public string? Image { get; init; }
-
     /// <summary>Linux: the size of its screen; null is 1280 by 1024. Elsewhere the system decides it.</summary>
     public DesktopScreen? Screen { get; init; }
 

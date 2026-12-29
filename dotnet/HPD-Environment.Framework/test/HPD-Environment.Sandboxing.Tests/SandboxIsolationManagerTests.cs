@@ -20,10 +20,10 @@ public sealed class SandboxIsolationManagerTests
         await using var origin = new Origin();
         await using var manager = new SandboxIsolationManager();
         using var time = new CancellationTokenSource(Limit);
-        var download = Run(await manager.WrapCommandAsync(Curl(origin.Url("slow")), Plan("127.0.0.1"), time.Token), time.Token);
+        var download = Run(await manager.WrapCommandAsync(Curl(origin.Url("slow")), Plan("127.0.0.1"), null, time.Token), time.Token);
         await origin.SlowStarted.WaitAsync(time.Token);
 
-        await manager.WrapCommandAsync(Curl(origin.Url("fast")), Plan("other.example"), time.Token);
+        await manager.WrapCommandAsync(Curl(origin.Url("fast")), Plan("other.example"), null, time.Token);
         origin.FinishSlow();
 
         (await download).Should().Be("first second");
@@ -36,8 +36,8 @@ public sealed class SandboxIsolationManagerTests
         await using var origin = new Origin();
         await using var manager = new SandboxIsolationManager();
         using var time = new CancellationTokenSource(Limit);
-        var allowed = await manager.WrapCommandAsync(Curl(origin.Url("fast")), Plan("127.0.0.1"), time.Token);
-        var refused = await manager.WrapCommandAsync(Curl(origin.Url("fast")), Plan("other.example"), time.Token);
+        var allowed = await manager.WrapCommandAsync(Curl(origin.Url("fast")), Plan("127.0.0.1"), null, time.Token);
+        var refused = await manager.WrapCommandAsync(Curl(origin.Url("fast")), Plan("other.example"), null, time.Token);
 
         string[] output = await Task.WhenAll(Run(allowed, time.Token), Run(refused, time.Token), Run(allowed, time.Token));
 
@@ -55,11 +55,11 @@ public sealed class SandboxIsolationManagerTests
         using var time = new CancellationTokenSource(Limit);
         using (var first = new CancellationTokenSource())
         {
-            await manager.WrapCommandAsync(Curl(origin.Url("fast")), Plan("127.0.0.1"), first.Token);
+            await manager.WrapCommandAsync(Curl(origin.Url("fast")), Plan("127.0.0.1"), null, first.Token);
             await first.CancelAsync();
         }
 
-        var second = await manager.WrapCommandAsync(Curl(origin.Url("fast")), Plan("127.0.0.1"), time.Token);
+        var second = await manager.WrapCommandAsync(Curl(origin.Url("fast")), Plan("127.0.0.1"), null, time.Token);
 
         (await Run(second, time.Token)).Should().Be("fast");
     }
@@ -72,10 +72,36 @@ public sealed class SandboxIsolationManagerTests
         using var time = new CancellationTokenSource(Limit);
 
         var commands = await Task.WhenAll(Enumerable.Range(0, 8).Select(_ =>
-            Task.Run(() => manager.WrapCommandAsync(Curl("http://127.0.0.1/"), Plan("127.0.0.1"), time.Token))));
+            Task.Run(() => manager.WrapCommandAsync(Curl("http://127.0.0.1/"), Plan("127.0.0.1"), null, time.Token))));
 
         string proxy = commands.Select(command => command.Environment["HTTP_PROXY"]).Distinct().Should().ContainSingle().Subject;
         BridgesTo(new Uri(proxy).Port).Should().Be(1);
+    }
+
+    [SkippableFact]
+    public async Task A_filter_stays_until_its_last_sandbox_closes()
+    {
+        RequireLinuxTools();
+        await using var origin = new Origin();
+        await using var manager = new SandboxIsolationManager();
+        using var time = new CancellationTokenSource(Limit);
+        var first = await manager.WrapCommandAsync(Curl(origin.Url("fast")), Plan("127.0.0.1"), "first", time.Token);
+        var second = await manager.WrapCommandAsync(Curl(origin.Url("fast")), Plan("127.0.0.1"), "second", time.Token);
+        await manager.WrapCommandAsync(Curl(origin.Url("fast")), Plan("other.example"), "second", time.Token);
+        int port = new Uri(first.Environment["HTTP_PROXY"]).Port;
+        manager.ActiveCount.Should().Be(2);
+
+        await manager.CloseSandboxAsync("first");
+
+        (await Run(second, time.Token)).Should().Be("fast");
+        manager.ActiveCount.Should().Be(2);
+
+        await manager.CloseSandboxAsync("second");
+
+        manager.ActiveCount.Should().Be(0);
+        BridgesTo(port).Should().Be(0);
+        var again = await manager.WrapCommandAsync(Curl(origin.Url("fast")), Plan("127.0.0.1"), "third", time.Token);
+        (await Run(again, time.Token)).Should().Be("fast");
     }
 
     /// <summary>The running bridge processes that lead to this port.</summary>

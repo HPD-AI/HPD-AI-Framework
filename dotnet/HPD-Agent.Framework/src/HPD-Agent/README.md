@@ -447,7 +447,7 @@ await using var runtime = await new AgentRuntimeBuilder()
     .BuildAsync();
 ```
 
-`LocalEnvironment` uses this computer, `DockerEnvironment` containers and `AppleVirtualizationEnvironment` virtual machines. A runtime with an
+`LocalEnvironment` uses this computer, `DockerEnvironment` containers and `AppleVirtualizationEnvironment` a virtual machine. A runtime with an
 agent whose harness needs files, commands or a desktop that the environment does not have is refused when it is built.
 
 ## Documentation and source

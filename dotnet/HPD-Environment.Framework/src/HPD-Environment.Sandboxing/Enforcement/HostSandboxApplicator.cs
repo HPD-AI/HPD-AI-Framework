@@ -23,7 +23,7 @@ public sealed class HostSandboxApplicator : ISandboxApplicator
             throw new InvalidOperationException($"Host sandbox applicator cannot apply a {plan.EnforcementLocation} sandbox plan.");
 
         return new ValueTask<PreparedSandboxCommand>(
-            _isolationManager.WrapCommandAsync(command, plan.Plan, cancellationToken));
+            _isolationManager.WrapCommandAsync(command, plan.Plan, plan.Sandbox, cancellationToken));
     }
 }
 

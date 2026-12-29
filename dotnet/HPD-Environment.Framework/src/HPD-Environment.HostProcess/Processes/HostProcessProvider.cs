@@ -20,14 +20,6 @@ internal sealed class HostProcessProcessProvider : IProcessProvider
     private readonly HostProcessProviderState _state;
     private readonly ISandboxPlanner? _sandboxPlanner;
     private readonly ISandboxApplicator? _sandboxApplicator;
-    private WindowsAppContainerProfile? _workspaceProfile;
-    private IReadOnlyList<string>? _workspacePaths;
-
-    internal void SetWindowsWorkspaces(WindowsAppContainerProfile profile, IReadOnlyList<string> paths)
-    {
-        _workspaceProfile = profile;
-        _workspacePaths = paths;
-    }
 
     public HostProcessProcessProvider(
         HostProcessProviderState state,
@@ -99,7 +91,11 @@ internal sealed class HostProcessProcessProvider : IProcessProvider
             HostProcessExecutionUnitProvider.Lookup(_state, spec.Target) is { Succeeded: true } unit)
             handle.SharedDesktop = _state.UnitDesktop(unit.Entry!.Resource.Id.Value);
         if (OperatingSystem.IsWindows() && appContainerPlan is not null)
-            await handle.StartAppContainerAsync(appContainerPlan, cancellationToken, _workspaceProfile, _workspacePaths).ConfigureAwait(false);
+        {
+            var workspaces = HostProcessExecutionUnitProvider.Lookup(_state, spec.Target) is { Succeeded: true } owner
+                ? _state.Workspaces(owner.Entry!.Resource.Id.Value) : null;
+            await handle.StartAppContainerAsync(appContainerPlan, cancellationToken, workspaces?.Profile, workspaces?.Paths).ConfigureAwait(false);
+        }
         else
             await handle.StartAsync(cancellationToken).ConfigureAwait(false);
         return handle;
@@ -142,11 +138,12 @@ internal sealed class HostProcessProcessProvider : IProcessProvider
             },
             cancellationToken).ConfigureAwait(false);
 
+        string? unitId = HostProcessExecutionUnitProvider.Lookup(_state, spec.Target) is { Succeeded: true } unit
+            ? unit.Entry!.Resource.Id.Value : null;
+        plan = plan with { Sandbox = unitId };
         // The unit's processes share one private /tmp, and only it (see SandboxPrivateTemp).
         // Not for a process in another account's session: that account could not use a directory of this one's.
-        if (spec.Isolation.Interactive.SessionAccount is null &&
-            HostProcessExecutionUnitProvider.Lookup(_state, spec.Target) is { Succeeded: true } unit &&
-            _state.PrivateTemp(unit.Entry!.Resource.Id.Value) is { } privateTemp)
+        if (spec.Isolation.Interactive.SessionAccount is null && unitId is not null && _state.PrivateTemp(unitId) is { } privateTemp)
         {
             plan = plan with
             {

@@ -167,18 +167,13 @@ public sealed record FolderDefinition : EnvironmentPartDefinition
     public static implicit operator FolderDefinition(string path) => new(path);
 }
 
-/// <summary>A walled-off place where commands run. Settings left out are the environment's own.</summary>
+/// <summary>A walled-off part of the environment where commands run. Settings left out are the environment's own.</summary>
 public sealed record SandboxDefinition : EnvironmentPartDefinition
 {
     public override string Kind => EnvironmentPartKinds.Sandbox;
 
-    /// <summary>An image of its own, where the environment supports it.</summary>
-    public string? Image { get; init; }
-
     /// <summary>Its internet access; null is the environment's.</summary>
     public SandboxInternet? Internet { get; init; }
-
-    public ResourceQuotaPolicy? Resources { get; init; }
 }
 
 /// <summary>The internet access of a sandbox: the most an agent in it can have.</summary>

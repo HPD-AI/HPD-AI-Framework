@@ -31,6 +31,33 @@ internal sealed class HostProcessProviderState
             ? _privateTemp.GetOrAdd(unitId, _ => SandboxPrivateTemp.Create())
             : null;
 
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, WindowsUnitWorkspaces> _workspaces =
+        new(StringComparer.Ordinal);
+
+    /// <summary>Lets the unit's processes, and no other unit's, into these folders until the unit is deleted (Windows).</summary>
+    [System.Runtime.Versioning.SupportedOSPlatform("windows")]
+    public void GrantWorkspaces(string unitId, IReadOnlyList<(string Path, bool Writable)> roots)
+    {
+        if (!_workspaces.ContainsKey(unitId))
+            _workspaces[unitId] = new WindowsUnitWorkspaces(roots);
+    }
+
+    /// <summary>The folders the unit's processes were let into, and as whom; null when there are none (Windows).</summary>
+    public WindowsUnitWorkspaces? Workspaces(string unitId) => _workspaces.GetValueOrDefault(unitId);
+
+    /// <summary>Takes back what units that were never deleted were given.</summary>
+    public void ReleaseAllWorkspaces()
+    {
+        foreach (string unitId in _workspaces.Keys)
+            ReleaseWorkspaces(unitId);
+    }
+
+    public void ReleaseWorkspaces(string unitId)
+    {
+        if (_workspaces.TryRemove(unitId, out var workspaces) && OperatingSystem.IsWindows())
+            workspaces.Dispose();
+    }
+
     private readonly System.Collections.Concurrent.ConcurrentDictionary<string, (string Name, IDisposable Handle)> _desktops =
         new(StringComparer.Ordinal);
 

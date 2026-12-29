@@ -11,7 +11,7 @@ public sealed class DockerEnvironment : ProvisionedEnvironment
 {
     private readonly string _image;
 
-    /// <param name="image">The image of every sandbox and desktop that has none of its own.</param>
+    /// <param name="image">The image of its sandboxes and desktops. A desktop needs one that has the desktop's parts (<c>Desktop/Dockerfile</c>).</param>
     /// <param name="folder">The only folder; name several in <see cref="ProvisionedEnvironment.Folders"/> instead.</param>
     public DockerEnvironment(string image, string? folder = null)
         : base(folder)
@@ -22,6 +22,11 @@ public sealed class DockerEnvironment : ProvisionedEnvironment
 
     /// <summary>The engine to use and how. Its <see cref="DockerContainersProviderOptions.SandboxImage"/> is not used.</summary>
     public DockerContainersProviderOptions Engine { get; init; } = new();
+
+    /// <summary>The processor, memory and storage of a container; the engine decides what is left out.</summary>
+    public ResourceQuotaPolicy Resources { get; init; } = ResourceQuotaPolicy.Default;
+
+    protected override ResourceQuotaPolicy UnitResources => Resources;
 
     protected override IReadOnlyList<NetworkEgressMode> InternetModes { get; } =
         [NetworkEgressMode.Blocked, NetworkEgressMode.Unrestricted];
@@ -50,8 +55,8 @@ public sealed class DockerEnvironment : ProvisionedEnvironment
 
     protected override DesktopPlan PlanDesktop(DesktopDefinition desktop, SandboxSessionRequest request) => DockerDesktops.Plan(desktop, request);
 
-    protected override ISandboxProvisioningProvider CreateProvider(SandboxDefinition sandbox) =>
-        new DockerContainersProviderModule(Engine with { SandboxImage = sandbox.Image ?? _image });
+    protected override ISandboxProvisioningProvider CreateProvider() =>
+        new DockerContainersProviderModule(Engine with { SandboxImage = _image });
 
     // The root filesystem is read-only, so a copied folder needs a writable place. It is held in memory.
     protected override SandboxUnitRequest UnitFor(IEnumerable<KeyValuePair<string, FolderDefinition>> folders) =>

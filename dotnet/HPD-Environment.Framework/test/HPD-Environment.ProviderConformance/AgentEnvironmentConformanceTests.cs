@@ -147,6 +147,21 @@ public abstract class AgentEnvironmentConformanceTests : IDisposable
     }
 
     [SkippableFact]
+    public async Task AgentsWithDifferentRights_DoNotShareTemporaryFiles()
+    {
+        RequireProvider();
+        await using var session = await OpenAsync(Create(Project));
+        var writer = await session.ForAgentAsync(new AgentEnvironmentSettings());
+        var reader = await session.ForAgentAsync(new AgentEnvironmentSettings { Files = AgentFileAccess.ReadOnly });
+        const string path = "\"${TMPDIR:-/tmp}/note\"";
+
+        await RunAsync(writer, $"printf secret > {path}; printf secret > /var/tmp/note-{session.Id}");
+
+        Assert.Contains("secret", (await RunAsync(writer, $"cat {path}")).Output);
+        Assert.DoesNotContain("secret", (await RunAsync(reader, $"cat {path} /var/tmp/note-{session.Id}")).Output);
+    }
+
+    [SkippableFact]
     public async Task ABlockedAgent_CannotConnect_WhenItsSandboxCan()
     {
         RequireProvider();

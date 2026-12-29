@@ -17,7 +17,10 @@ public sealed class DockerEnvironmentTests : AgentEnvironmentConformanceTests
     }
 
     protected override ProvisionedEnvironment Create(string? folder = null, SandboxInternet? internet = null) =>
-        new DockerEnvironment(string.IsNullOrWhiteSpace(Image) ? "unused" : Image, folder)
+        Create(Image, folder, internet);
+
+    private static DockerEnvironment Create(string? image, string? folder, SandboxInternet? internet = null) =>
+        new(string.IsNullOrWhiteSpace(image) ? "unused" : image, folder)
         {
             Internet = internet ?? SandboxInternet.Blocked,
             Engine = new DockerContainersProviderOptions { EngineSocketPath = Socket },
@@ -55,10 +58,9 @@ public sealed class DockerEnvironmentTests : AgentEnvironmentConformanceTests
         RequireProvider();
         string? image = System.Environment.GetEnvironmentVariable("HPD_DESKTOP_IMAGE");
         Skip.If(string.IsNullOrWhiteSpace(image), "Set HPD_DESKTOP_IMAGE to an image built with Desktop/build-image.sh.");
-        var environment = Create(Docs);
+        var environment = Create(image, Docs);
         environment.Desktops["qa"] = new()
         {
-            Image = image,
             Screen = new(800, 600),
             Apps =
             [
@@ -93,10 +95,9 @@ public sealed class DockerEnvironmentTests : AgentEnvironmentConformanceTests
         RequireProvider();
         string? image = System.Environment.GetEnvironmentVariable("HPD_DESKTOP_IMAGE");
         Skip.If(string.IsNullOrWhiteSpace(image), "Set HPD_DESKTOP_IMAGE to an image built with Desktop/build-image.sh.");
-        var environment = Create();
+        var environment = Create(image, folder: null);
         environment.Desktops["qa"] = new()
         {
-            Image = image,
             Apps =
             [
                 new("crash", ["/bin/sh", "-c",
@@ -136,8 +137,7 @@ public sealed class DockerEnvironmentTests : AgentEnvironmentConformanceTests
     {
         RequireProvider();
         // Straight to the provider, without the check that an agent's access adds.
-        await using var unit = await ProvisionedUnit.OpenAsync(
-            new DockerContainersProviderModule(new DockerContainersProviderOptions { EngineSocketPath = Socket, SandboxImage = Image }),
+        await using var unit = await new ProvisionedPlace(() => new DockerContainersProviderModule(new DockerContainersProviderOptions { EngineSocketPath = Socket, SandboxImage = Image })).OpenAsync(
             new SandboxSessionRequest
             {
                 Isolation = ProcessIsolationPolicy.Default with

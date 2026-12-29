@@ -38,7 +38,7 @@ public sealed class HostProcessServicesTests
             {
                 Unit = new SandboxUnitRequest { Services = [Service(root, "first", "first.ready"), Service(root, "second")] },
             };
-            await using (var unit = await ProvisionedUnit.OpenAsync(new HostProcessProviderModule(), request))
+            await using (var unit = await new ProvisionedPlace(() => new HostProcessProviderModule()).OpenAsync(request))
             {
                 var session = unit.Sandbox;
                 session.Capabilities.SandboxCapabilities.Should().Contain(f =>
@@ -70,7 +70,7 @@ public sealed class HostProcessServicesTests
                          Request(root) with { Unit = new SandboxUnitRequest { StartCommand = ["/bin/true"] } },
                      })
             {
-                var act = () => ProvisionedUnit.OpenAsync(new HostProcessProviderModule(), request);
+                var act = () => new ProvisionedPlace(() => new HostProcessProviderModule()).OpenAsync(request);
                 (await act.Should().ThrowAsync<SandboxRequestException>()).Which.Code.Should().Be(SandboxErrorCodes.CapabilityUnsupported);
             }
         }

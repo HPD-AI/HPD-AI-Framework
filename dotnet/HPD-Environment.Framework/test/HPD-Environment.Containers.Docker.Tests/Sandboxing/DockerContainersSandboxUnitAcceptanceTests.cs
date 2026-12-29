@@ -138,13 +138,12 @@ public sealed class DockerContainersSandboxUnitAcceptanceTests
                     ],
                 },
             };
-            await using (var unit = await ProvisionedUnit.OpenAsync(
-                new DockerContainersProviderModule(new DockerContainersProviderOptions
+            await using (var unit = await new ProvisionedPlace(() => new DockerContainersProviderModule(new DockerContainersProviderOptions
                 {
                     EngineSocketPath = socket,
                     WorkloadStateRoot = Path.Combine(root, "provider"),
                     AllowUnpinnedImages = true,
-                }),
+                })).OpenAsync(
                 request))
             {
                 var session = unit.Sandbox;
@@ -188,13 +187,12 @@ public sealed class DockerContainersSandboxUnitAcceptanceTests
         try
         {
             var (isolation, marker) = Tagged();
-            var act = () => ProvisionedUnit.OpenAsync(
-                new DockerContainersProviderModule(new DockerContainersProviderOptions
+            var act = () => new ProvisionedPlace(() => new DockerContainersProviderModule(new DockerContainersProviderOptions
                 {
                     SandboxImage = image,
                     EngineSocketPath = socket,
                     WorkloadStateRoot = Path.Combine(root, "provider"),
-                }),
+                })).OpenAsync(
                 new SandboxSessionRequest
                 {
                     Isolation = isolation,
@@ -231,13 +229,12 @@ public sealed class DockerContainersSandboxUnitAcceptanceTests
         Directory.CreateDirectory(root);
         try
         {
-            var act = () => ProvisionedUnit.OpenAsync(
-                new DockerContainersProviderModule(new DockerContainersProviderOptions
+            var act = () => new ProvisionedPlace(() => new DockerContainersProviderModule(new DockerContainersProviderOptions
                 {
                     SandboxImage = image,
                     EngineSocketPath = socket,
                     WorkloadStateRoot = Path.Combine(root, "provider"),
-                }),
+                })).OpenAsync(
                 new SandboxSessionRequest
                 {
                     Isolation = ContainerIsolation,
@@ -262,13 +259,12 @@ public sealed class DockerContainersSandboxUnitAcceptanceTests
         Directory.CreateDirectory(root);
         try
         {
-            await using var unit = await ProvisionedUnit.OpenAsync(
-                new DockerContainersProviderModule(new DockerContainersProviderOptions
+            await using var unit = await new ProvisionedPlace(() => new DockerContainersProviderModule(new DockerContainersProviderOptions
                 {
                     SandboxImage = image,
                     EngineSocketPath = socket,
                     WorkloadStateRoot = Path.Combine(root, "provider"),
-                }),
+                })).OpenAsync(
                 new SandboxSessionRequest { Isolation = ContainerIsolation, Workspaces = [ProviderWorkspace()] });
             var session = unit.Sandbox;
             await using var process = await session.Processes.StartAsync(new ProcessInvocationSpec

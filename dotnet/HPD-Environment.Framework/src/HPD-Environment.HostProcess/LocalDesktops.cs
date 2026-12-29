@@ -23,8 +23,7 @@ internal static class LocalDesktops
         if (!OperatingSystem.IsLinux() && !OperatingSystem.IsWindows() && !OperatingSystem.IsMacOS())
             return "a desktop on this machine needs Linux, Windows or macOS.";
         string? extra =
-            desktop.Image is not null ? nameof(desktop.Image)
-            : desktop.HomeSize is not null ? nameof(desktop.HomeSize)
+            desktop.HomeSize is not null ? nameof(desktop.HomeSize)
             : desktop.SharedMemory is not null ? nameof(desktop.SharedMemory)
             : desktop.SecurityProfile is not null ? nameof(desktop.SecurityProfile)
             : desktop.Screen is not null && !OperatingSystem.IsLinux() ? nameof(desktop.Screen)

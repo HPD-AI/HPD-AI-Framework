@@ -60,23 +60,19 @@ public sealed class AppleVirtualizationEnvironmentTests : IDisposable
     }
 
     [Fact]
-    public async Task AgentsWithOtherRights_GetAnotherGuest()
+    public async Task AgentsWithOtherRights_AreRefusedWhileTheGuestIsUsed()
     {
         await using var session = await OpenAsync(TwoFolders());
+        var settings = new AgentEnvironmentSettings { Files = AgentFileAccess.For([new("project", FolderAccess.ReadOnly)]) };
 
-        await session.ForAgentAsync(new AgentEnvironmentSettings());
-        await session.ForAgentAsync(new AgentEnvironmentSettings());
-        Assert.Single(_guests);
-        var one = await session.ForAgentAsync(new AgentEnvironmentSettings
-        {
-            Files = AgentFileAccess.For([new("project", FolderAccess.ReadOnly)]),
-        });
+        var one = await session.ForAgentAsync(settings);
+        await session.ForAgentAsync(settings);
+        var refused = await Assert.ThrowsAsync<AgentEnvironmentException>(async () => await session.ForAgentAsync(new AgentEnvironmentSettings()));
 
-        Assert.Equal(2, _guests.Count);
+        Assert.Equal(EnvironmentErrorCodes.LimitNotEnforceable, refused.Code);
         Assert.Equal("project", Assert.Single(one.Files!.Folders).Id.Value);
-        Assert.Equal(AccessMode.ReadOnly, one.Files.Folders[0].Access);
-        // The other folder is not in this guest at all, and it cannot write to the one it has.
-        var mount = Assert.Single(_guests[1].Mounts);
+        // The other folder is not in the guest at all, and it cannot write to the one it has.
+        var mount = Assert.Single(Assert.Single(_guests).Mounts);
         Assert.Equal((_project.FullName, AccessMode.ReadOnly), (mount.HostPath, mount.AccessMode));
     }
 
@@ -105,8 +101,6 @@ public sealed class AppleVirtualizationEnvironmentTests : IDisposable
 
         Assert.Equal(EnvironmentErrorCodes.FeatureMissing, Assert.Throws<AgentEnvironmentException>(() =>
             environment.Folders["copied"] = new FolderDefinition(_docs.FullName) { Copy = true }).Code);
-        Assert.Equal(EnvironmentErrorCodes.FeatureMissing, Assert.Throws<AgentEnvironmentException>(() =>
-            environment.Sandboxes["other"] = new SandboxDefinition { Image = "image" }).Code);
         Assert.Equal(EnvironmentErrorCodes.FeatureMissing, Assert.Throws<AgentEnvironmentException>(() =>
             environment.Desktops["screen"] = new DesktopDefinition()).Code);
     }
