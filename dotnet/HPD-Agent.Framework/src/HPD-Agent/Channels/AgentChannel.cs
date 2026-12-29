@@ -182,6 +182,47 @@ public sealed partial class AgentChannel : IAsyncDisposable
     }
 
     /// <summary>
+    /// Writes <paramref name="input"/> to the conversation as a user message, without an answer: no model is called and no
+    /// package binding runs. Use it for something the sender said that nobody is to answer, such as the last words of a
+    /// call that was hung up. It goes to the thread <see cref="ResolveAsync"/> chooses for the input, with the sender as
+    /// its author, and waits behind any running turn. Returns when the message is committed.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// The agent's input hooks see it as an <see cref="AppendUserMessageInputEvent"/>, and one that cancels the input drops
+    /// the message. With a <see cref="ChannelInput.MessageId"/> the thread already has, nothing is written and the first
+    /// message stays; without one the message gets a new ID. <see cref="ChannelInput.WhenBusy"/> is not used.
+    /// </para>
+    /// <para>Do not await it inside a run of this channel: it would wait for that run to end.</para>
+    /// </remarks>
+    /// <param name="input">What was said, and by whom.</param>
+    /// <param name="cancellationToken">
+    /// Stops waiting. Once the message waits for the thread it is not withdrawn: it is still written when the thread is
+    /// free, also after the channel has closed, unless the runtime is disposed first.
+    /// </param>
+    /// <exception cref="ArgumentException">The input has no content.</exception>
+    /// <exception cref="ObjectDisposedException">The channel is closed.</exception>
+    public async ValueTask AppendUserMessageAsync(ChannelInput input, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(input);
+        ArgumentNullException.ThrowIfNull(input.Sender);
+        var message = input.ToUserMessage();
+        AppendUserMessageInputHandler.Check(message, nameof(input));
+        await WaitUntilOpenedAsync(cancellationToken).ConfigureAwait(false);
+        var resolution = await ResolveAsync(input, cancellationToken).ConfigureAwait(false);
+        if (Scope is ChannelScope.Session)
+            await EnsureThreadAsync(resolution.Thread, cancellationToken).ConfigureAwait(false);
+        await _runtime.AppendUserMessageAsync(
+                resolution.Thread,
+                message,
+                input.ClientInputId,
+                new AgentRunOptions { Labels = _labels, Channel = new AgentRunChannel(Key, input.Sender) },
+                resolution.Binding is ChannelBinding.Agent agent ? agent.AgentId : null,
+                cancellationToken)
+            .ConfigureAwait(false);
+    }
+
+    /// <summary>
     /// Replaces the text of an assistant message already written to the channel's conversation, such as the part of a
     /// spoken reply the caller actually heard. The model sees the new text on the next turn, and readers get
     /// <c>TextReplaced</c>. It waits behind any running turn and returns when the replacement is committed.

@@ -364,21 +364,41 @@ public sealed partial class DiscordBotChannelsTests
         await using var bot = Bot(runtime, discord);
 
         await SendAsync(bot, Mention("m1"));
-        await BotTestRuntime.WaitUntilAsync(() => client.Calls >= 1, "the turn called the model");
-        var response = await RespondAsync(bot, """
-            {
-              "id":"i5","application_id":"app1","type":2,"token":"tok5","version":1,
-              "data":{"name":"stop"},
-              "guild_id":"g1","channel_id":"t1","channel":{"id":"t1","type":11,"parent_id":"c1"},
-              "user":{"id":"u1","username":"ada","global_name":"Ada"}
-            }
-            """);
+        await WaitForEditAsync(discord, $"{Api}/channels/t1/messages/p1", "Hel");
+        var response = await RespondAsync(bot, StopCommand);
 
         response.Should().Contain("\"type\":5");
         await discord.WaitForAsync(call => call.Method == "POST" && Content(call) == "(stopped)", "the turn ended stopped");
         await WaitForEditAsync(discord, $"{Api}/webhooks/app1/tok5/messages/@original", "Stopped.");
         client.Calls.Should().Be(1, "/stop is not sent to the agent");
     }
+
+    [Fact]
+    public async Task StopCommand_BeforeAnyText_ShowsItInThePlaceholder()
+    {
+        var client = new ScriptedChatClient { HeldBeforeText = true };
+        await using var runtime = await BotTestRuntime.BuildAsync(client);
+        var discord = Discord();
+        await using var bot = Bot(runtime, discord);
+
+        await SendAsync(bot, Mention("m1"));
+        await BotTestRuntime.WaitUntilAsync(() => client.Calls >= 1, "the turn called the model");
+        await RespondAsync(bot, StopCommand);
+
+        await WaitForEditAsync(discord, $"{Api}/channels/t1/messages/p1", "(stopped)");
+        await WaitForEditAsync(discord, $"{Api}/webhooks/app1/tok5/messages/@original", "Stopped.");
+        discord.Calls.Should().NotContain(call => call.Method == "POST" && Content(call) == "(stopped)");
+        client.Calls.Should().Be(1, "/stop is not sent to the agent");
+    }
+
+    private const string StopCommand = """
+        {
+          "id":"i5","application_id":"app1","type":2,"token":"tok5","version":1,
+          "data":{"name":"stop"},
+          "guild_id":"g1","channel_id":"t1","channel":{"id":"t1","type":11,"parent_id":"c1"},
+          "user":{"id":"u1","username":"ada","global_name":"Ada"}
+        }
+        """;
 
     [Fact]
     public async Task Attachments_AreDownloadedIntoTheInput_AndOneTooLargeIsNamed()

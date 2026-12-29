@@ -106,6 +106,10 @@ internal sealed class AgentInputHandlingContext
     /// <summary>Replaces a committed message of the input's thread as part of its execution.</summary>
     public Func<ReplaceMessageInputEvent, CancellationToken, ValueTask> ReplaceMessageAsync { get; init; }
         = (_, _) => throw new NotSupportedException("This input context does not replace messages.");
+
+    /// <summary>Adds a user message to the input's thread as part of its execution, unless the thread has its ID.</summary>
+    public Func<AppendUserMessageInputEvent, CancellationToken, ValueTask> AppendUserMessageAsync { get; init; }
+        = (_, _) => throw new NotSupportedException("This input context does not append messages.");
 }
 
 internal sealed class AgentInputDispatcher
@@ -258,6 +262,7 @@ internal sealed class AgentInputDispatcher
         yield return Register(AgentInputRoutingClass.Work, new RuntimeAgentInputHandler());
         yield return Register(AgentInputRoutingClass.Work, new SayInputHandler());
         yield return Register(AgentInputRoutingClass.Work, new ReplaceMessageInputHandler());
+        yield return Register(AgentInputRoutingClass.Work, new AppendUserMessageInputHandler());
         yield return Register(AgentInputRoutingClass.ActiveControl, new ClientToolOperationOutcomeInputHandler());
         yield return Register(AgentInputRoutingClass.ActiveControl, new RespondInputHandler());
         yield return Register(AgentInputRoutingClass.ActiveControl, new CancelInputHandler());

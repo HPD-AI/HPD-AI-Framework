@@ -229,6 +229,21 @@ public sealed class AgentStreamingServiceLifecycleTests : IClassFixture<TestWebA
     }
 
     [Fact]
+    public async Task SubmitInputAsync_AMessageNobodyAnswers_IsRefused()
+    {
+        var session = await CreateSessionAsync("sc-append-session");
+
+        var refused = await SubmitAgentInputAsync(session, InputCodec.Serialize(new AppendUserMessageInputEvent
+        {
+            Message = new ChatMessage(ChatRole.User, "x")
+        }));
+
+        ((int)refused.StatusCode).Should().BeInRange(400, 499, await refused.Content.ReadAsStringAsync());
+        (await _host.Store.CollectThreadEventsAsync(new ThreadKey(session.SessionId, session.ThreadId)))!
+            .OfType<UserMessageEvent>().Should().BeEmpty();
+    }
+
+    [Fact]
     public async Task SubmitInputAsync_CancelNamingNoExecution_CancelsTheRunningTurnWithItsReason()
     {
         _factory.FakeChatClient.Clear();
