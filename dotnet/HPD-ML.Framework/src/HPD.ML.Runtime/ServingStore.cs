@@ -38,9 +38,17 @@ public sealed class FileServingStore : IServingStore
     public ServingRecord? Read(string model)
     {
         string file = Name(model);
-        if (!File.Exists(file))
+        byte[] bytes;
+        try
+        {
+            bytes = File.ReadAllBytes(file);
+        }
+        catch (FileNotFoundException)
+        {
             return null;
-        using var document = JsonDocument.Parse(File.ReadAllBytes(file));
+        }
+
+        using var document = JsonDocument.Parse(bytes);
         string Text(string property)
             => document.RootElement.TryGetProperty(property, out var value) && value.GetString() is { } text
                 ? text

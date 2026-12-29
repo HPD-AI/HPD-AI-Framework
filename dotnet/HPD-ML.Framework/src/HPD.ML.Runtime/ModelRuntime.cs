@@ -143,22 +143,17 @@ public sealed partial class ModelRuntime : IAsyncDisposable
             // A name that is loaded for the first time, with the file it was first loaded with before, serves what it was
             // changed to since.
             Entry? configured = null;
-            ServingRecord? record = null;
             if (_options.ServingStore is { } store && entry.Role == ModelRole.Serving)
             {
                 bool first;
                 lock (_gate)
                     first = !_models.ContainsKey(name);
-                var before = store.Read(name);
-                if (first && before is not null && before.LoadedVersion == version && before.Version != version)
+                if (first && store.Read(name) is { } before && before.LoadedVersion == version && before.Version != version)
                 {
                     configured = entry;
                     (configured.Role, configured.Share) = (ModelRole.Former, 0);
                     entry = await RestoreAsync(name, before, options, ct).ConfigureAwait(false);
-                }
-                else
-                {
-                    record = new(!first && before is not null ? before.LoadedVersion : version, path, version);
+                    configured.Model = null; // it loads when it is promoted back, and takes no memory until then
                 }
             }
 
@@ -179,11 +174,24 @@ public sealed partial class ModelRuntime : IAsyncDisposable
                         : served?.Learning is { } on && SameContract(served.Serving.Contract, entry.Contract) ? on
                         : null;
                     List<Entry> old = served is null ? [] : [.. served.All];
-                    MakeRoom(
-                        name, entry.Bytes + (configured?.Bytes ?? 0),
-                        leaving: [.. old.Where(e => e is { Calls: 0, Model: not null })]);
-                    if (record is not null)
-                        _options.ServingStore!.Write(name, record); // before the change, which does not happen if it fails
+                    // What is served is written before anything changes, and put back if there is no room after all.
+                    var written = _options.ServingStore?.Read(name);
+                    _options.ServingStore?.Write(name, new(
+                        served is null ? configured?.Version ?? entry.Version : written?.LoadedVersion ?? entry.Version,
+                        entry.Path, entry.Version));
+                    try
+                    {
+                        MakeRoom(name, entry.Bytes, leaving: [.. old.Where(e => e is { Calls: 0, Model: not null })]);
+                    }
+                    catch
+                    {
+                        if (written is null)
+                            _options.ServingStore?.Remove(name);
+                        else
+                            _options.ServingStore?.Write(name, written);
+                        throw;
+                    }
+
                     old.ForEach(Retire);
                     served = _models[name] = new(entry) { Learning = learning };
                     if (configured is not null)
@@ -224,7 +232,7 @@ public sealed partial class ModelRuntime : IAsyncDisposable
     private async Task<Entry> RestoreAsync(
         string name, ServingRecord record, ModelLoadOptions options, CancellationToken ct)
     {
-        const string Way = "Put the file back, or remove the model's record from the serving store to serve the file it is loaded with.";
+        const string Way = "Put the file back, or call Remove for the name to forget it and serve the file it is loaded with.";
         if (!File.Exists(record.Path))
             throw new InvalidOperationException($"Model '{name}' was serving '{record.Path}', which is gone. {Way}");
         var (model, version, bytes) = await ReadAsync(record.Path, ct).ConfigureAwait(false);
@@ -259,17 +267,19 @@ public sealed partial class ModelRuntime : IAsyncDisposable
         served.Others[at] = entry; // in its place, so that keys keep the version they had
     }
 
-    /// <summary>Stops serving a name. Calls already made still finish.</summary>
+    /// <summary>
+    /// Stops serving a name, and forgets its record in the <see cref="ModelRuntimeOptions.ServingStore"/>, also if the name
+    /// is not loaded. Calls already made still finish.
+    /// </summary>
     /// <returns>False if there was no such name.</returns>
     public bool Remove(string name)
     {
         lock (_gate)
         {
-            if (!_models.ContainsKey(name))
-                return false;
             _options.ServingStore?.Remove(name); // a name that was removed starts over when it is loaded again
-            _models.Remove(name, out var served);
-            foreach (var entry in served!.All)
+            if (!_models.Remove(name, out var served))
+                return false;
+            foreach (var entry in served.All)
                 Retire(entry);
             foreach (var session in _sessions.Values.Where(s => s.Id.Model == name).ToList())
                 Drop(session);

@@ -57,7 +57,8 @@ With a serving store, a promotion still holds after a restart: the application l
 name serves what it was changed to, with the loaded file kept to be promoted back.
 
 * Without a store, which is the default, a name serves the file it is loaded with.
-* Loading a different file at start wins over what was promoted. `Remove` forgets the name's record.
+* Loading a different file at start wins over what was promoted. `Remove` forgets the name's record, also
+  for a name that did not load.
 * The promoted file has to be there, unchanged. If it is not, the load fails; an older model does not stand in.
 * Shares and shadows are not kept. One application uses a store at a time.
 

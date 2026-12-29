@@ -193,7 +193,8 @@ public class GroupingTests : ModelFiles
         await first;
         Assert.Equal([[2f], [4f], [6f], [2f, 8f]], answers.Select(Rounded));
         Assert.DoesNotContain(-1, sizes); // the step was never given rows of two lengths from different calls
-        Assert.Contains(2, sizes); // and the two calls of one length did run together
+        // Two rows were seen twice: by the two calls of one length together, and by the last call, which has two.
+        Assert.Equal(2, sizes.Count(rows => rows == 2));
     }
 
     [Fact]

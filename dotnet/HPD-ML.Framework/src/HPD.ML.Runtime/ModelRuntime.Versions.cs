@@ -34,49 +34,31 @@ public sealed partial class ModelRuntime
             // Before it serves, so that a version whose file has changed or gone does not take over.
             if (next.Model is null)
                 await ReloadAsync(next, ct).ConfigureAwait(false);
-            var turn = Turn(name); // so that no load comes between what is written and what is done
-            await turn.WaitAsync(ct).ConfigureAwait(false);
-            try
+            lock (_gate)
             {
+                var served = Find(name);
+                if (!served.Others.Contains(next))
+                    throw NoVersion(name, version);
+                // Written with the change, under one lock, so that nothing comes between: if it fails, nothing changes.
                 if (_options.ServingStore is { } store)
+                    store.Write(name, new(
+                        store.Read(name)?.LoadedVersion ?? served.Serving.Version, next.Path, next.Version));
+                served.Others.Remove(next);
+                foreach (var former in served.Others.Where(e => e.Role == ModelRole.Former).ToList())
                 {
-                    Entry serving;
-                    lock (_gate)
-                    {
-                        var now = Find(name);
-                        if (!now.Others.Contains(next))
-                            throw NoVersion(name, version);
-                        serving = now.Serving;
-                    }
-
-                    store.Write(name, new(store.Read(name)?.LoadedVersion ?? serving.Version, next.Path, next.Version));
+                    served.Others.Remove(former);
+                    Retire(former);
                 }
 
-                lock (_gate)
-                {
-                    var served = Find(name);
-                    if (!served.Others.Remove(next))
-                        throw NoVersion(name, version);
-                    foreach (var former in served.Others.Where(e => e.Role == ModelRole.Former).ToList())
-                    {
-                        served.Others.Remove(former);
-                        Retire(former);
-                    }
-
-                    var before = served.Serving;
-                    (before.Role, before.Share) = (ModelRole.Former, 0);
-                    (next.Role, next.Share) = (ModelRole.Serving, 0);
-                    served.Others.Add(before);
-                    served.Serving = next;
-                    // What the shadows were compared with serves no more.
-                    foreach (var entry in served.All)
-                        entry.Compared = new();
-                    return served.Info;
-                }
-            }
-            finally
-            {
-                turn.Release();
+                var before = served.Serving;
+                (before.Role, before.Share) = (ModelRole.Former, 0);
+                (next.Role, next.Share) = (ModelRole.Serving, 0);
+                served.Others.Add(before);
+                served.Serving = next;
+                // What the shadows were compared with serves no more.
+                foreach (var entry in served.All)
+                    entry.Compared = new();
+                return served.Info;
             }
         }
         finally

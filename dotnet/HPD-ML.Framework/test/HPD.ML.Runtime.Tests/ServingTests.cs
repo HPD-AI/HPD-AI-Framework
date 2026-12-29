@@ -75,6 +75,23 @@ public class ServingTests : ModelFiles
     }
 
     [Fact]
+    public async Task AfterARestart_TheFormerModelTakesNoMemory_UntilItIsPromotedBack()
+    {
+        var (a, b) = await Promoted();
+        long bytes;
+        await using (var probe = new ModelRuntime())
+            bytes = (await probe.LoadAsync("price", b)).Bytes; // room for one of the two models, not both
+        await using var models = new ModelRuntime(Kept() with { MemoryLimit = bytes + bytes / 2 });
+
+        var info = await models.LoadAsync("price", a);
+        Assert.Equal(3, await PriceOfOne(models));
+        Assert.Equal(info.Bytes, models.MemoryUsed);
+
+        await models.PromoteAsync("price", info.Versions.Single(v => v.Role == ModelRole.Former).Version);
+        Assert.Equal(2, await PriceOfOne(models));
+    }
+
+    [Fact]
     public async Task APromotedFileThatIsGone_IsSaid_AndTheOlderOneDoesNotStandIn()
     {
         var (a, b) = await Promoted();
@@ -85,5 +102,9 @@ public class ServingTests : ModelFiles
 
         Assert.Contains("is gone", gone.Message);
         Assert.Empty(models.Models);
+
+        Assert.False(models.Remove("price")); // nothing is loaded, and the record is forgotten
+        await models.LoadAsync("price", a);
+        Assert.Equal(2, await PriceOfOne(models));
     }
 }
