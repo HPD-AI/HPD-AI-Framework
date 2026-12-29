@@ -21,14 +21,15 @@ public sealed class LinuxSandboxInitTests : IDisposable
     [InlineData("-m64", 0)]
     [InlineData("-m32", 0)]
     [InlineData("-m32", 1)]
-    public async Task A_command_opens_no_Unix_socket(string size, int socketcall)
+    public async Task A_command_opens_no_Unix_or_virtual_machine_socket(string size, int socketcall)
     {
         string program = await CompileAsync(size, socketcall);
 
         // The older call hides what kind of socket it is for, so it opens none.
-        string others = socketcall == 0 ? "stream pair 0, internet 0" : "stream pair 13, internet 13";
+        string others = socketcall == 0 ? "stream pair 0, internet 0, machine 13" : "stream pair 13, internet 13, machine 13";
         (await RunAsync(ProcessIsolationPolicy.Default.UnixSockets, program)).Should().Be((0, $"unix 13, datagram pair 13, {others}\n"));
-        (await RunAsync(new UnixSocketAccessPolicy { AllowAll = true }, program)).Output.Should().StartWith("unix 0, datagram pair 0");
+        (await RunAsync(new UnixSocketAccessPolicy { AllowAll = true }, program))
+            .Should().Be((0, (socketcall == 0 ? "unix 0, datagram pair 0" : "unix 13, datagram pair 13") + $", {others}\n"));
     }
 
     [SkippableFact]
@@ -139,7 +140,8 @@ public sealed class LinuxSandboxInitTests : IDisposable
             }
             void _start(void) {
                 say("unix ", use(0, 1, 1)); say(", datagram pair ", use(1, 1, 2 | 02000000)); say(", stream pair ", use(1, 1, 1));
-                say(", internet ", use(0, 2, 1)); call(WRITE, 1, (long)"\n", 1, 0); call(EXIT, 0, 0, 0, 0);
+                say(", internet ", use(0, 2, 1)); say(", machine ", use(0, 40, 1));
+                call(WRITE, 1, (long)"\n", 1, 0); call(EXIT, 0, 0, 0, 0);
             }
             """);
         var (code, _) = await StartAsync(new PreparedSandboxCommand("gcc",

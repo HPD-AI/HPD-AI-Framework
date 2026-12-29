@@ -1,6 +1,7 @@
 namespace HPD.Environment.Containers.Docker;
 
 using HPD.Environment.Contracts;
+using HPD.Environment.Sandboxing.Programs;
 using HPD.Environment.Runtime;
 
 public sealed partial class DockerContainersProviderModule
@@ -19,22 +20,7 @@ public sealed partial class DockerContainersProviderModule
         if (_options.SandboxImage is not { Length: > 0 } image)
             throw new SandboxRequestException(SandboxErrorCodes.RequestInvalid, $"The container of the sandboxes needs a {nameof(_options.SandboxImage)}.");
 
-        var rules = new List<PathAccessRule>(request.Isolation.Filesystem.Rules);
-        var asked = request.Workspaces.ToDictionary(workspace => workspace.ExecutionPath.Value, StringComparer.Ordinal);
-        foreach (var folder in shared.Folders)
-        {
-            var access = asked.Remove(folder.Path, out var workspace) ? workspace.Root.Access : (AccessMode?)null;
-            rules.Add(Rule(access is null ? PathAccessRuleKind.DenyRead : PathAccessRuleKind.AllowRead));
-            rules.Add(Rule(access == AccessMode.ReadWrite ? PathAccessRuleKind.AllowWrite : PathAccessRuleKind.DenyWrite));
-
-            PathAccessRule Rule(PathAccessRuleKind kind) => new() { Kind = kind, Path = new HostPath(folder.Path) };
-        }
-
-        if (asked.Count > 0)
-            throw new SandboxRequestException(
-                SandboxErrorCodes.RequestInvalid, $"The container has no folder at {string.Join(", ", asked.Keys)}. Its folders are set when it starts.");
-
-        var isolation = request.Isolation with { Filesystem = request.Isolation.Filesystem with { Rules = rules } };
+        var isolation = SandboxRules.WithFolders(request.Isolation, shared.Folders.Select(folder => folder.Path), request.Workspaces, "container");
         var workspaces = request.Workspaces.Select(workspace => workspace with
         {
             Source = workspace.CopyInOut

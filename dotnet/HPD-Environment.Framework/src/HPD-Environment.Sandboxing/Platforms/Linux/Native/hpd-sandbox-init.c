@@ -1,7 +1,7 @@
 /*
- * The first process inside a Linux sandbox. It starts one command that can open no Unix socket, collects the processes the command
- * leaves behind, and carries connections to 127.0.0.1 inside the sandbox to Unix sockets that were bound into it, behind which the
- * internet filter listens.
+ * The first process inside a Linux sandbox. It starts one command that can open no Unix socket and no socket of a virtual machine,
+ * collects the processes the command leaves behind, and carries connections to 127.0.0.1 inside the sandbox to Unix sockets that were
+ * bound into it, behind which the internet filter listens.
  *
  * Usage: hpd-sandbox-init [--allow-unix-sockets] [--forward PORT SOCKET]... -- COMMAND [ARGUMENT]...
  *
@@ -81,7 +81,11 @@ static void need_call(uint32_t architecture, uint32_t call) {
     need(BPF_JEQ, call);
 }
 
-static void refuse_unix_sockets(void) {
+/*
+ * A socket of a virtual machine (AF_VSOCK) leaves every network namespace: it reaches the machine around this one, and what serves it in
+ * this one. No sandbox may have one. Unix sockets are for those that are allowed them.
+ */
+static void refuse_sockets(int allow_unix_sockets) {
     /* A machine also runs programs of its 32-bit predecessor, which have call numbers of their own. */
     static const struct { uint32_t architecture, socket, socketpair, io_uring_setup; } kinds[] = {
 #if defined(__x86_64__)
@@ -98,17 +102,24 @@ static void refuse_unix_sockets(void) {
     for (size_t i = 0; i < sizeof kinds / sizeof kinds[0]; i++) {
         need_call(kinds[i].architecture, kinds[i].socket);
         load_argument(0);
-        need(BPF_JEQ, AF_UNIX);
+        need(BPF_JEQ, AF_VSOCK);
         refuse(EACCES);
 
-        /* The ends of a datagram pair can send to any path. Those of a stream pair cannot, and programs start their children with one. */
-        need_call(kinds[i].architecture, kinds[i].socketpair);
-        load_argument(0);
-        need(BPF_JEQ, AF_UNIX);
-        load_argument(1);
-        emit(BPF_ALU | BPF_AND | BPF_K, 0xf);
-        need(BPF_JEQ, SOCK_DGRAM);
-        refuse(EACCES);
+        if (!allow_unix_sockets) {
+            need_call(kinds[i].architecture, kinds[i].socket);
+            load_argument(0);
+            need(BPF_JEQ, AF_UNIX);
+            refuse(EACCES);
+
+            /* The ends of a datagram pair can send to any path. Those of a stream pair cannot, and programs start their children with one. */
+            need_call(kinds[i].architecture, kinds[i].socketpair);
+            load_argument(0);
+            need(BPF_JEQ, AF_UNIX);
+            load_argument(1);
+            emit(BPF_ALU | BPF_AND | BPF_K, 0xf);
+            need(BPF_JEQ, SOCK_DGRAM);
+            refuse(EACCES);
+        }
 
         /* Its requests open sockets without a call that could be refused. */
         need_call(kinds[i].architecture, kinds[i].io_uring_setup);
@@ -136,7 +147,7 @@ static void refuse_unix_sockets(void) {
     emit(BPF_RET | BPF_K, SECCOMP_RET_ALLOW);
     struct sock_fprog filter = { .len = length, .filter = program };
     if (prctl(PR_SET_SECCOMP, SECCOMP_MODE_FILTER, &filter, 0, 0) != 0)
-        fail("cannot refuse Unix sockets");
+        fail("cannot refuse sockets");
 }
 
 /* ---- Connections to the filter ---- */
@@ -341,8 +352,7 @@ int main(int argc, char *argv[]) {
         fail("fork");
     if (command == 0) {
         sigprocmask(SIG_SETMASK, &before, NULL);
-        if (!allow_unix_sockets)
-            refuse_unix_sockets();
+        refuse_sockets(allow_unix_sockets);
         execvp(command_line[0], command_line);
         fprintf(stderr, "hpd-sandbox-init: %s: %s\n", command_line[0], strerror(errno));
         _exit(errno == ENOENT ? 127 : FAILED);

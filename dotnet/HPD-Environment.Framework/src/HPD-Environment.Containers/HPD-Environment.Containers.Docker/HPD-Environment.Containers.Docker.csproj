@@ -17,6 +17,7 @@
     <ProjectReference Include="../../HPD-Environment.Contracts/HPD-Environment.Contracts.csproj" />
     <ProjectReference Include="../../HPD-Environment.Runtime/HPD-Environment.Runtime.csproj" />
     <ProjectReference Include="../../HPD-Environment.Sandboxing/HPD-Environment.Sandboxing.csproj" />
+    <ProjectReference Include="../../HPD-Environment.Sandboxing.Programs/HPD-Environment.Sandboxing.Programs.csproj" />
     <ProjectReference Include="../../HPD-Environment.Search.Ripgrep/HPD-Environment.Search.Ripgrep.csproj" />
   </ItemGroup>
 
@@ -25,25 +26,17 @@
   </ItemGroup>
 
   <!--
-    What a container with sandboxes needs, next to the app: the programs for both architectures, because the engine's need not be this
-    machine's, and the AppArmor profile. An app that has the package gets them from its .targets, on every system.
+    What a container with sandboxes needs besides the programs of HPD-Environment.Sandboxing.Programs, next to the app: the script that
+    starts a desktop, and the AppArmor profile. An app that has the package gets them from its .targets, on every system.
   -->
   <ItemGroup>
-    <!-- NuGet itself adds the folders a wildcard matched. -->
-    <SandboxFile Include="helpers/**" Folder="%(RecursiveDir)" />
     <SandboxFile Include="$(MSBuildThisFileDirectory)../../HPD-Environment.HostProcess/Desktop/hpd-desktop" Folder="" />
     <SandboxFile Include="Sandboxing/AppArmor/hpd-sandbox" Folder="apparmor/" PackageFolder="apparmor/" />
-    <SandboxFile Include="Sandboxing/THIRD-PARTY-NOTICES.txt" Folder="" />
-    <None Remove="helpers/**;Sandboxing/AppArmor/**;Sandboxing/THIRD-PARTY-NOTICES.txt;Sandboxing/Seccomp/derive.py" />
+    <None Remove="Sandboxing/AppArmor/**;Sandboxing/Seccomp/derive.py" />
     <None Include="@(SandboxFile)" Link="hpd-sandbox/%(Folder)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest"
           ExcludeFromSingleFile="true" Pack="true" PackagePath="hpd-sandbox/%(PackageFolder)" Visible="false" />
     <None Include="HPD-Environment.Containers.Docker.targets" Pack="true" PackagePath="buildTransitive/" />
   </ItemGroup>
-
-  <Target Name="RequireSandboxHelper" BeforeTargets="GenerateNuspec">
-    <Error Condition="!Exists('helpers/linux-x64/hpd-sandbox-helper') Or !Exists('helpers/linux-arm64/hpd-sandbox-helper')"
-           Text="Run eng/build-sandbox-helper.sh first: without its programs a container can hold no sandbox." />
-  </Target>
 
   <ItemGroup>
     <InternalsVisibleTo Include="HPD-Environment.Containers.Docker.Tests" />

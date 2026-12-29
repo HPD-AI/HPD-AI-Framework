@@ -6,6 +6,7 @@ using System.Runtime.CompilerServices;
 using System.Text.Json;
 using System.Threading.Channels;
 using HPD.Environment.Contracts;
+using HPD.Environment.Sandboxing.Programs;
 using HPD.Environment.Runtime;
 using HPD.Environment.Sandboxing.Container;
 
@@ -32,8 +33,6 @@ internal sealed class DockerContainersProcessProvider(DockerContainersProviderSt
         TargetHandleAuthority.Control |
         TargetHandleAuthority.Invoke,
         new SchemaId("hpd.execution.docker-containers.process.handle.v1"));
-
-    private static readonly TimeSpan DefaultGrace = TimeSpan.FromSeconds(2);
 
     private readonly ConcurrentDictionary<string, DockerContainersProcessOperation>
         _processes = new(StringComparer.Ordinal);
@@ -213,19 +212,11 @@ internal sealed class DockerContainersProcessProvider(DockerContainersProviderSt
     /// <summary>A command in a sandbox of the shared container. The unit's rules hold for it whatever it asks for.</summary>
     private DockerContainersResolvedCommand ResolveSandboxCommand(ProcessInvocationSpec spec, DockerContainersSandboxContainer sandbox)
     {
-        var rules = sandbox.Options.Rules;
         string workingDirectory = RequireValidCommand(spec, sandbox);
         if (spec.Identity is not null)
             throw new NotSupportedException("DockerContainers.SandboxIdentityUnsupported: every process of a sandbox runs as the container's user.");
-        if (spec.Isolation.Mode is ProcessIsolationMode.Isolated)
-        {
-            var asked = SandboxIsolationCompiler.Compile(spec.Isolation);
-            if (!SameLimits(asked, rules))
-                throw new SandboxRequestException(
-                    SandboxErrorCodes.CapabilityUnsupported, "The process asks for other limits than its sandbox has. Those are set when it is opened.");
-            rules = rules with { Environment = asked.Environment };
-        }
-
+        var rules = SandboxRules.ForProcess(
+            sandbox.Options.Rules, spec.Isolation.Mode is ProcessIsolationMode.Isolated ? SandboxIsolationCompiler.Compile(spec.Isolation) : null);
         string token = Guid.NewGuid().ToString("N");
         var request = new RunInSandbox
         {
@@ -241,7 +232,7 @@ internal sealed class DockerContainersProcessProvider(DockerContainersProviderSt
             sandbox.DockerCliPath,
             DockerContainersCli.EngineArguments(
                 sandbox.EngineSocketPath,
-                ["exec", "--interactive", "--workdir", "/", sandbox.ContainerId, SandboxHelperFiles.Run, SandboxHelperFiles.Socket]),
+                ["exec", "--interactive", "--workdir", "/", sandbox.ContainerId, SandboxPrograms.Run, SandboxPrograms.Socket]),
             state.WorkloadStateRoot,
             DockerConfigDirectory: null,
             IsReviewedHostCommand: true,
@@ -250,26 +241,12 @@ internal sealed class DockerContainersProcessProvider(DockerContainersProviderSt
             FirstInput = request.ToBytes(),
             StopInContainer = async (stop, cancellationToken) =>
             {
-                TimeSpan? grace = stop.Kind switch
-                {
-                    StopKind.Kill => TimeSpan.Zero,
-                    StopKind.GracefulThenKill => stop.GracePeriod ?? DefaultGrace,
-                    _ => null,
-                };
+                var grace = SandboxRules.Grace(stop.Kind, stop.GracePeriod);
                 await state.Shared!.RequestAsync(
                     sandbox.ContainerId, new StopInSandbox { Sandbox = sandbox.ExecutionUnitId, Process = token, Grace = grace },
                     (grace ?? TimeSpan.Zero) + TimeSpan.FromSeconds(30), cancellationToken).ConfigureAwait(false);
             },
         };
-    }
-
-    private static bool SameLimits(SandboxIsolationPlan asked, SandboxIsolationPlan rules)
-    {
-        // Lists compare by reference, so what they hold is compared as text.
-        byte[] Text(SandboxIsolationPlan plan) => JsonSerializer.SerializeToUtf8Bytes(
-            rules with { Filesystem = plan.Filesystem, Network = plan.Network, UnixSockets = plan.UnixSockets, Tls = plan.Tls },
-            ContainerSandboxJson.Default.SandboxIsolationPlan);
-        return asked.Interactive.AllowLocalBinding == rules.Interactive.AllowLocalBinding && Text(asked).AsSpan().SequenceEqual(Text(rules));
     }
 
     private static Dictionary<string, string> EngineEnvironment(DockerContainersSandboxContainer container)

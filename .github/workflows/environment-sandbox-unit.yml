@@ -23,6 +23,7 @@ on:
       - "dotnet/HPD-Environment.Framework/src/HPD-Environment.HostProcess/**"
       - "dotnet/HPD-Environment.Framework/src/HPD-Environment.Sandboxing/**"
       - "dotnet/HPD-Environment.Framework/src/HPD-Environment.Sandboxing.Helper/**"
+      - "dotnet/HPD-Environment.Framework/src/HPD-Environment.Sandboxing.Programs/**"
       - "dotnet/HPD-Environment.Framework/eng/build-sandbox-helper.sh"
       - "dotnet/HPD-Environment.Framework/test/HPD-Environment.Containers.Docker.Tests/**"
       - "dotnet/HPD-Environment.Framework/test/HPD-Environment.HostProcess.Tests/**"

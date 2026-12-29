@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
-# Builds what HPD-Environment.Containers.Docker puts into a container to run sandboxes there, for both architectures, on any Linux machine
+# Builds what HPD-Environment.Sandboxing.Programs puts into a container or virtual machine to run sandboxes there, for both architectures, on any Linux machine
 # with clang, lld and the .NET SDK: hpd-sandbox-helper (Native AOT), hpd-sandbox-run, hpd-sandbox-init and bubblewrap. All are static, so
 # they run in every Linux image.
 #   build-sandbox-helper.sh [x64|arm64]...     both when none is named
 set -euo pipefail
 root="$(cd "$(dirname "$0")/.." && pwd)"
-output="$root/src/HPD-Environment.Containers/HPD-Environment.Containers.Docker/helpers"
+output="$root/src/HPD-Environment.Sandboxing.Programs/helpers"
 cache="${HPD_BUILD_CACHE:-${XDG_CACHE_HOME:-$HOME/.cache}/hpd/sandbox-helper}"
 
 alpine=https://dl-cdn.alpinelinux.org/alpine/v3.20/main

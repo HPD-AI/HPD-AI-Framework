@@ -27,8 +27,11 @@
     <InternalsVisibleTo Include="HPD-Environment.HostProcess.Tests" />
     <InternalsVisibleTo Include="HPD-Environment.Sandboxing.Tests" />
     <InternalsVisibleTo Include="hpd-sandbox-helper" />
+    <InternalsVisibleTo Include="HPD-Environment.Sandboxing.Programs" />
     <InternalsVisibleTo Include="HPD-Environment.Containers.Docker" />
     <InternalsVisibleTo Include="HPD-Environment.Containers.Docker.Tests" />
+    <InternalsVisibleTo Include="HPD-Environment.Virtualization.Apple" />
+    <InternalsVisibleTo Include="HPD-Environment.Virtualization.Apple.Tests" />
   </ItemGroup>
 
   <!-- The first process in a Linux sandbox. It goes where a package puts it, so that LinuxSandboxInit finds both in the same place. -->

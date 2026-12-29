@@ -1,6 +1,8 @@
 namespace HPD.Environment.Containers.Docker;
 
+using System.Runtime.InteropServices;
 using HPD.Environment.Contracts;
+using HPD.Environment.Sandboxing.Programs;
 using HPD.Environment.Runtime;
 using HPD.Environment.Sandboxing.Container;
 
@@ -133,7 +135,7 @@ internal sealed class SharedSandboxContainer(DockerContainersProviderState state
         try
         {
             await DockerAsync(
-                ["exec", "--interactive", "--workdir", "/", container, SandboxHelperFiles.Run, SandboxHelperFiles.Socket], timeout, cancellationToken,
+                ["exec", "--interactive", "--workdir", "/", container, SandboxPrograms.Run, SandboxPrograms.Socket], timeout, cancellationToken,
                 input: (stream, token) => stream.WriteAsync(bytes, token).AsTask()).ConfigureAwait(false);
             return true;
         }
@@ -194,7 +196,7 @@ internal sealed class SharedSandboxContainer(DockerContainersProviderState state
 
     private async Task<string> CreateAsync(string image, ResourceQuotaPolicy resources, CancellationToken cancellationToken)
     {
-        string architecture;
+        Architecture architecture;
         try { architecture = await ArchitectureAsync().ConfigureAwait(false); }
         catch (InvalidOperationException error) when (error.Message.Contains("No such image", StringComparison.OrdinalIgnoreCase))
         {
@@ -210,8 +212,8 @@ internal sealed class SharedSandboxContainer(DockerContainersProviderState state
             "--network", "none",
             "--security-opt", "no-new-privileges",
             "--security-opt", "seccomp=" + SecurityProfiles.WriteSeccomp(state.WorkloadStateRoot, "container-sandbox.json"),
-            "--volume", Volume(SandboxHelperFiles.Find(architecture), SandboxHelperFiles.InContainer, readOnly: true),
-            "--volume", Volume(SandboxHelperFiles.DesktopPath, SandboxHelperFiles.Desktop, readOnly: true),
+            "--volume", Volume(SandboxPrograms.Find(architecture), SandboxPrograms.Inside, readOnly: true),
+            "--volume", Volume(DesktopScript.HostPath, DesktopScript.InContainer, readOnly: true),
         ];
         if (await HasAppArmorAsync(cancellationToken).ConfigureAwait(false))
             arguments.AddRange(["--security-opt", $"apparmor={state.Options.SandboxAppArmorProfile}"]);
@@ -224,12 +226,19 @@ internal sealed class SharedSandboxContainer(DockerContainersProviderState state
         }
 
         arguments.AddRange(DockerContainersExecutionUnitProvider.ResourceArguments(resources));
-        arguments.AddRange([image, SandboxHelperFiles.Helper, "serve", SandboxHelperFiles.Socket]);
+        arguments.AddRange([image, SandboxPrograms.Helper, "serve", SandboxPrograms.Socket]);
         // The image's own first program would run in front of the helper.
         arguments.InsertRange(1, ["--entrypoint", ""]);
         return await DockerAsync(arguments, Slow, cancellationToken).ConfigureAwait(false);
 
-        Task<string> ArchitectureAsync() => DockerAsync(["image", "inspect", "--format", "{{.Architecture}}", image], Quick, cancellationToken);
+        async Task<Architecture> ArchitectureAsync() =>
+            await DockerAsync(["image", "inspect", "--format", "{{.Architecture}}", image], Quick, cancellationToken).ConfigureAwait(false) switch
+            {
+                "amd64" => Architecture.X64,
+                "arm64" => Architecture.Arm64,
+                var other => throw new SandboxRequestException(
+                    SandboxErrorCodes.CapabilityUnsupported, $"Sandboxes in a container need an amd64 or arm64 Linux image, and '{image}' is for '{other}'."),
+            };
     }
 
     private static string Volume(string source, string path, bool readOnly)
@@ -263,7 +272,7 @@ internal sealed class SharedSandboxContainer(DockerContainersProviderState state
             throw new DirectoryNotFoundException($"Folder '{folder.Source}', which is to be copied, does not exist.");
         IReadOnlyList<string> leftOut = [];
         await DockerAsync(
-            ["exec", "--interactive", "--workdir", "/", container, SandboxHelperFiles.Helper, "unpack", folder.Path], Slow, cancellationToken,
+            ["exec", "--interactive", "--workdir", "/", container, SandboxPrograms.Helper, "unpack", folder.Path], Slow, cancellationToken,
             input: async (stream, token) => leftOut = await FolderArchive.WriteAsync(folder.Source, stream, token).ConfigureAwait(false)).ConfigureAwait(false);
         if (leftOut.Count > 0)
             throw new IOException($"Folder '{folder.Source}' cannot be copied, because of {Names(leftOut)}.");
@@ -273,7 +282,7 @@ internal sealed class SharedSandboxContainer(DockerContainersProviderState state
     {
         IReadOnlyList<string> leftOut = [];
         await DockerAsync(
-            ["exec", "--workdir", "/", container, SandboxHelperFiles.Helper, "pack", folder.Path], Slow, CancellationToken.None,
+            ["exec", "--workdir", "/", container, SandboxPrograms.Helper, "pack", folder.Path], Slow, CancellationToken.None,
             output: async (stream, token) => leftOut = await FolderArchive.ReadAsync(stream, folder.Source, token).ConfigureAwait(false)).ConfigureAwait(false);
         if (leftOut.Count > 0)
             throw new IOException($"these stayed behind: {Names(leftOut)}.");

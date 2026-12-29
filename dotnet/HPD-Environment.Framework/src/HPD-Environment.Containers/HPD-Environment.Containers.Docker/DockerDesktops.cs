@@ -11,5 +11,5 @@ internal static class DockerDesktops
         : (desktop.Account ?? desktop.AccountHome) is not null ? "Account does not apply to a container."
         : null;
 
-    internal static DesktopPlan Plan(DesktopDefinition desktop, SandboxSessionRequest request) => LinuxDesktop.Plan(desktop, request, SandboxHelperFiles.Desktop);
+    internal static DesktopPlan Plan(DesktopDefinition desktop, SandboxSessionRequest request) => LinuxDesktop.Plan(desktop, request, DesktopScript.InContainer);
 }
