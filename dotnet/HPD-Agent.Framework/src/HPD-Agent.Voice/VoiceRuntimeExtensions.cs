@@ -185,6 +185,8 @@ public static partial class VoiceRuntimeExtensions
         {
             builder.WithMiddleware(new GreetingMiddleware());
             builder.WithMiddleware(new ReadAloudMiddleware());
+            // First, so it knows a turn by the message the call sent, before another hook replaces that.
+            builder.InsertMiddlewareBefore<HPD.Agent.Middleware.IAgentMiddleware>(feature.TurnGate);
         }
         return feature;
     }

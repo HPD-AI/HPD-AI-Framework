@@ -110,6 +110,105 @@ public class PIIMiddleware : IAgentMiddleware
             cancellationToken).ConfigureAwait(false);
     }
 
+    /// <summary>
+    /// Scans a user message that is written without a turn (<see cref="AppendUserMessageInputEvent"/>), with the same
+    /// strategies: <see cref="PIIStrategy.Block"/> drops it, because a stored message would block every later turn too.
+    /// </summary>
+    public async Task BeforeInputAsync(BeforeInputContext context, CancellationToken cancellationToken)
+    {
+        if (!ApplyToInput || context.Cancelled || context.Input is not AppendUserMessageInputEvent append)
+            return;
+
+        // The caller keeps its own message, which this must not change.
+        var message = append.Message.Clone();
+        // Neighbouring texts are joined, as the thread stores them.
+        message.Contents = ThreadMessageEventConverter.CoalesceTextContents([.. message.Contents]);
+        var changed = false;
+        try
+        {
+            for (var index = 0; index < message.Contents.Count; index++)
+            {
+                if (message.Contents[index] is not TextContent)
+                    continue;
+                var texts = TextsFrom(message.Contents, index);
+                // Each alone first: joined, the next text can hide the end of an address.
+                foreach (var text in texts)
+                {
+                    var content = (TextContent)message.Contents[text];
+                    if (await ProcessAsync(content.Text).ConfigureAwait(false) is { } processed)
+                        message.Contents[text] = new TextContent(processed) { AdditionalProperties = content.AdditionalProperties };
+                }
+                // The model may read them without the reasoning between them, as one: an address split over them is found then
+                // too, and what is left of them is one text in the place of the first.
+                if (texts.Count > 1 &&
+                    await ProcessAsync(string.Concat(texts.Select(text => ((TextContent)message.Contents[text]).Text))).ConfigureAwait(false) is { } joined)
+                {
+                    message.Contents[index] = new TextContent(joined);
+                    foreach (var text in texts.Skip(1).Reverse())
+                        message.Contents.RemoveAt(text);
+                }
+                else
+                {
+                    index = texts[^1];
+                }
+            }
+        }
+        catch (PIIBlockedException blocked)
+        {
+            context.CancelInput(blocked.Message);
+            return;
+        }
+
+        if (changed)
+            context.ReplaceInput(append with { Message = message });
+
+        // The text without its private data, or null when it has none.
+        async Task<string?> ProcessAsync(string text)
+        {
+            if (text.Length == 0)
+                return null;
+            var processed = await ProcessTextCoreAsync(
+                text,
+                cancellationToken,
+                (piiType, strategy, count) => PublishDetectedAsync(context, append, piiType, strategy, count)).ConfigureAwait(false);
+            if (string.Equals(processed, text, StringComparison.Ordinal))
+                return null;
+            changed = true;
+            return processed;
+        }
+    }
+
+    // The texts from the one at start on that have nothing but reasoning between them.
+    private static List<int> TextsFrom(IList<AIContent> contents, int start)
+    {
+        var texts = new List<int>();
+        for (var index = start; index < contents.Count && contents[index] is TextContent or TextReasoningContent; index++)
+        {
+            if (contents[index] is TextContent)
+                texts.Add(index);
+        }
+        return texts;
+    }
+
+    private static async Task PublishDetectedAsync(
+        BeforeInputContext context,
+        AppendUserMessageInputEvent input,
+        string piiType,
+        PIIStrategy strategy,
+        int count)
+    {
+        if (context.SessionStore is not { } store || input.SessionId is not { } sessionId || input.ThreadId is not { } threadId)
+            return;
+        await new AgentEventPublisher(store, context.Handling.EventCoordinator).PublishAsync(
+            new ThreadKey(sessionId, threadId),
+            new PIIDetectedEvent(context.AgentName, piiType, strategy, count)
+            {
+                SessionId = sessionId,
+                ThreadId = threadId,
+                ThreadExecutionId = input.ThreadExecutionId
+            }).ConfigureAwait(false);
+    }
+
     public IAsyncEnumerable<AgentModelUpdate>? WrapModelTurnStreamingAsync(
         AgentModelTurnRequest request,
         Func<AgentModelTurnRequest, IAsyncEnumerable<AgentModelUpdate>> next,

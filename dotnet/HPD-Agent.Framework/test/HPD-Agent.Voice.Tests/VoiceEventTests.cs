@@ -6,7 +6,7 @@ namespace HPD.Agent.Voice.Tests;
 /// <summary>The voice events are in the application's event composition, with their durability, and round-trip.</summary>
 public sealed class VoiceEventTests
 {
-    private static AgentEventComposition Composition =>
+    internal static AgentEventComposition Composition =>
         AgentEventCompositionHost.TryGetApplication(typeof(VoiceEventTests).Assembly.GetName().Name!, out var composition)
             ? composition
             : throw new InvalidOperationException("The generated test event composition was not initialized.");

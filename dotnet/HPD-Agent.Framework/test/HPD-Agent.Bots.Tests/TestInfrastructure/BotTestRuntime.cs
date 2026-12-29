@@ -68,7 +68,7 @@ internal sealed class RequestFeature : IAgentRuntimeFeature
 
 /// <summary>
 /// Streams <see cref="Chunks"/> as the assistant's reply. When <see cref="Held"/>, it stops after the first chunk until
-/// <see cref="Release"/>, so a turn stays running.
+/// <see cref="Release"/>, so a turn stays running; when <see cref="HeldBeforeText"/>, it stops before the first chunk.
 /// </summary>
 internal sealed class ScriptedChatClient : IChatClient
 {
@@ -76,6 +76,8 @@ internal sealed class ScriptedChatClient : IChatClient
     private int _calls;
 
     public bool Held { get; init; }
+
+    public bool HeldBeforeText { get; init; }
 
     public string[] Chunks { get; init; } = ["Hel", "lo"];
 
@@ -90,7 +92,7 @@ internal sealed class ScriptedChatClient : IChatClient
     {
         Requests.Enqueue([.. messages]);
         Interlocked.Increment(ref _calls);
-        if (Held)
+        if (Held || HeldBeforeText)
             await _release.Task.WaitAsync(cancellationToken);
         return new ChatResponse(new ChatMessage(ChatRole.Assistant, string.Concat(Chunks)));
     }
@@ -102,6 +104,8 @@ internal sealed class ScriptedChatClient : IChatClient
     {
         Requests.Enqueue([.. messages]);
         Interlocked.Increment(ref _calls);
+        if (HeldBeforeText)
+            await _release.Task.WaitAsync(cancellationToken);
         yield return new ChatResponseUpdate(ChatRole.Assistant, Chunks[0]);
         if (Held)
             await _release.Task.WaitAsync(cancellationToken);

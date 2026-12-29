@@ -64,6 +64,7 @@ internal sealed class DurablePlan
         var fake = new FakePlanScope(answer);
         scope?.Invoke(fake);
         LastScope = fake;
+        LastLedger = ledger;
         return await ToolGraphRun.RunAsync(plan, ToolGraphCompilerCatalog.Instance, fake, new ToolGraphRunOptions
         {
             Compile = new ToolGraphCompileOptions { Config = config },
@@ -93,6 +94,9 @@ internal sealed class DurablePlan
     }
 
     public FakePlanScope? LastScope { get; private set; }
+
+    /// <summary>The ledger the first life of the last plan started wrote to.</summary>
+    public ToolGraphPlanLedger? LastLedger { get; private set; }
 
     /// <summary>The clock of the plan's deadline in every life; the system's when null.</summary>
     public TimeProvider? Time { get; init; }

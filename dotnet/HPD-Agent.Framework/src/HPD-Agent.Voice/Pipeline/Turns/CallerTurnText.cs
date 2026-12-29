@@ -96,6 +96,9 @@ internal sealed class CallerTurnText
         return true;
     }
 
+    /// <summary>Drops text that is not final: the call is over, and no final will replace it.</summary>
+    public void DropInterim() => _interim = null;
+
     /// <summary>
     /// The turn was sent: clears it, and keeps its utterances' message ids and its commits so a later transcript of the
     /// same speech is refused and a later turn does not reuse the id.

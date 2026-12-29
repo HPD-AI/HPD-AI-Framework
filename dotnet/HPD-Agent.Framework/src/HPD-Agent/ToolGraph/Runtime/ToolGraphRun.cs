@@ -68,6 +68,8 @@ internal static class ToolGraphRun
         // The active time the plan used before this run: downtime and approval waits are not in it.
         using var deadline = new ToolGraphDeadline(deadlineLimit, cancellationToken, durable?.Ledger.Active ?? TimeSpan.Zero, options.Time);
         runtime.Clock = deadline;
+        // Graph does not wait for the steps it cancelled, so one can end after this run has.
+        await using var closing = durable?.Ledger;
         var waits = new ToolGraphApprovalWaits(options.Compile.Config.CountApprovalWaits ? null : deadline, options.ApprovalWaiting);
         // Cancelled when the plan ends (deadline, caller's token, a stopping step, or the graph simply returning): an approval one of
         // its calls still has pending is cancelled with it, and that call does not run.
