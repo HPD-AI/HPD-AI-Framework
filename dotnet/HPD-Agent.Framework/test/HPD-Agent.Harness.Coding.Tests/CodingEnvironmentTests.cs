@@ -582,7 +582,9 @@ public sealed class CodingEnvironmentTests : IDisposable
             {
                 arguments = new
                 {
-                    steps = new object[] { new { id = "wait", call = "Wait", args = new { } } }
+                    steps = (object[])[
+                        new { id = "wait", call = "Wait", args = new { } },
+                        .. limited ? (object[])[] : [new { id = "write", call = "WriteFile", args = new { path = "during.txt", content = "x" }, after = new[] { "wait" } }]]
                 },
                 invocation = new { mode = "background" }
             })
@@ -623,7 +625,7 @@ public sealed class CodingEnvironmentTests : IDisposable
         await ended.Task.WaitAsync(timeout.Token);
 
         Assert.Equal(3, model.Results.Count);
-        Assert.Equal(limited ? [] : ["after.txt", "before.txt"], Directory.GetFiles(_project).Select(Path.GetFileName).Order());
+        Assert.Equal(limited ? [] : ["after.txt", "before.txt", "during.txt"], Directory.GetFiles(_project).Select(Path.GetFileName).Order());
     }
 
     private static AgentConfig Coder() => new AgentConfig { Name = "coder" }.WithToolHarness<CodingToolHarness>();
