@@ -209,6 +209,7 @@ public sealed class CodingEnvironmentTests : IDisposable
 
         await Assert.ThrowsAnyAsync<Exception>(() => RunInAsync());
 
+        await ArrivedAsync(errors);
         var error = Assert.Single(errors);
         Assert.StartsWith(EnvironmentErrorCodes.Lost, error.ErrorMessage, StringComparison.Ordinal);
         Assert.Equal(EnvironmentErrorCodes.Lost, error.ErrorCode);
@@ -219,8 +220,16 @@ public sealed class CodingEnvironmentTests : IDisposable
         model.OnRequest = null;
         model.Restart();
         await RunInAsync();
+        await ArrivedAsync(notices);
         Assert.Single(notices);
         Assert.Contains("source=\"environment\"", model.Requests[3], StringComparison.Ordinal);
+
+        // A subscriber is called on its own task, so it can get an event after the run that caused it has ended.
+        static async Task ArrivedAsync<T>(System.Collections.Concurrent.ConcurrentQueue<T> events)
+        {
+            for (var wait = System.Diagnostics.Stopwatch.StartNew(); events.IsEmpty && wait.Elapsed < TimeSpan.FromSeconds(10);)
+                await Task.Delay(10);
+        }
 
         async Task RunInAsync()
         {
