@@ -126,6 +126,8 @@ is not busy answers as it did.
 * The first group of each version is also run call by call. If the answers differ, that version is not grouped again, and
   `hpd.ml.group.stopped` counts it. This catches a network whose rows see each other; it cannot catch every one, so set
   `Group = false` for such a network.
+* Rows are only grouped with rows whose arrays have the same lengths. A model that fails on three groups in a row, while
+  each of their calls runs alone, is not grouped again.
 * Only `predict` without settings is grouped. A group holds at most `MaxGroupRows` (64) rows.
 
 ## To know

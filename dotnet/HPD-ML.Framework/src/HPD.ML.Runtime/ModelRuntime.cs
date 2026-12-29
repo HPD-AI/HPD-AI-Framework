@@ -555,6 +555,7 @@ public sealed partial class ModelRuntime : IAsyncDisposable
         public volatile bool Proven; // a group of it has answered as its calls did alone
         public Queue<GroupedCall> Queue { get; } = new();
         public int Workers; // guarded by Queue
+        public int Failures; // groups in a row that only ran call by call
         public bool Asked;
         private long _cheapest = long.MaxValue;
         private int _timed;
