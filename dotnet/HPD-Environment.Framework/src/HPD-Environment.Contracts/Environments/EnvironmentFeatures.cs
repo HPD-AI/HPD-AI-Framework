@@ -47,8 +47,11 @@ public static class EnvironmentFeatureIds
     /// <summary>Desktops agents can use. Its parts are the desktops.</summary>
     public const string Desktop = "desktop";
 
-    /// <summary>Reserved: no environment offers one yet.</summary>
-    public const string Browser = "browser";
+    /// <summary>
+    /// Things of the application's own that agents can use (<see cref="CustomPartDefinition"/>). Those that say what they are are also offered
+    /// under that id, such as <c>database</c>.
+    /// </summary>
+    public const string Parts = "parts";
 
     /// <summary>Internet access of commands. The fact <c>modes</c> lists <c>none</c>, <c>all</c> and <c>domains</c>.</summary>
     public const string Internet = "internet";
@@ -62,13 +65,13 @@ public static class EnvironmentFeatureFacts
     /// <summary>On <see cref="EnvironmentFeatureIds.Internet"/>: the modes a sandbox can have.</summary>
     public const string Modes = "modes";
 
-    /// <summary>On a sandbox or a desktop: its internet mode.</summary>
+    /// <summary>On a sandbox, a desktop or a part with a sandbox: its internet mode.</summary>
     public const string Internet = "internet";
 
     /// <summary>On a folder or a sandbox: the most access an agent can have.</summary>
     public const string Access = "access";
 
-    /// <summary>On a sandbox or a desktop: the names of the folders it has.</summary>
+    /// <summary>On a sandbox, a desktop or a part with a sandbox: the names of the folders it has.</summary>
     public const string Folders = "folders";
 
     /// <summary>On a desktop: the names of the folders the environment cannot share with it.</summary>

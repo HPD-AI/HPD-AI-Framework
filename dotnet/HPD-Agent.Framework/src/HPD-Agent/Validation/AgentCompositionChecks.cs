@@ -127,11 +127,11 @@ internal static class AgentCompositionChecks
         var place = settings.Name is null ? "the runtime's environment" : $"environment '{environment}'";
         if (settings.Sandbox is { } sandbox)
             CheckPart("environment.sandbox", "sandbox", sandbox, EnvironmentFeatureIds.Commands);
-        CheckChoice("environment.desktop", "desktop", settings.Desktop, EnvironmentFeatureIds.Desktop);
         if (settings.Desktop?.Name is { } desktop &&
-            offered[EnvironmentFeatureIds.Desktop]?.Parts.FirstOrDefault(part => part.Name == desktop) is { } screen)
+            CheckPart("environment.desktop", "desktop", desktop, EnvironmentFeatureIds.Desktop) is { } screen)
             CheckLimitsReach(desktop, screen);
-        CheckChoice("environment.browser", "browser", settings.Browser, EnvironmentFeatureIds.Browser);
+        foreach (var part in settings.Parts ?? [])
+            CheckPart("environment.parts", "part", part, EnvironmentFeatureIds.Parts);
         if (settings.Commands == true && !offered.Has(EnvironmentFeatureIds.Commands))
             Missing("environment.commands", "commands");
 
@@ -161,7 +161,7 @@ internal static class AgentCompositionChecks
             {
                 if (!offered.Has(feature))
                     errors.Add($"{EnvironmentErrorCodes.FeatureMissing}: harness '{harness.Name}' needs '{feature}', which {place} does not offer.");
-                else if (!settings.Grants(feature))
+                else if (!settings.Grants(feature, offered))
                     errors.Add($"{EnvironmentErrorCodes.SettingsInvalid}: harness '{harness.Name}' needs '{feature}', which 'environment' does not give the agent.");
             }
             foreach (var conflict in ConflictsOf(reference, harness))
@@ -198,12 +198,6 @@ internal static class AgentCompositionChecks
 
         void Missing(string path, string feature) =>
             errors.Add($"{EnvironmentErrorCodes.FeatureMissing}: '{path}' asks for {feature}, which {place} does not offer.");
-
-        void CheckChoice(string path, string kind, AgentPartChoice? choice, string feature)
-        {
-            if (choice?.Name is { } name)
-                CheckPart(path, kind, name, feature);
-        }
 
         EnvironmentFeaturePart? CheckPart(string path, string kind, string name, string feature)
         {

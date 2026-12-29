@@ -1730,7 +1730,7 @@ internal sealed partial class AgentInstanceBuilder
                 _ownedCapabilitySources);
         agent.SetToolHarnessInspections(InspectSelectedHarnesses());
         agent.UsesEnvironment = CreateSelectedHarnessCatalog().Values.Any(static factory =>
-            factory.RequiredEnvironmentFeatures.Count + factory.OptionalEnvironmentFeatures.Count > 0);
+            factory.RequiredEnvironmentFeatures.Count + factory.OptionalEnvironmentFeatures.Count > 0) || _config.Environment?.Parts is { Count: > 0 };
         agent.SetHarnessConfigurationCatalog(_harnessConfigurationCatalog ?? new(_builtAgentToken));
         agent.SetHarnessOwnerLifetime(_harnessOwnerLifetime);
         agent.SetSubAgentDeclarationCatalog(_subAgentDeclarationCatalog);

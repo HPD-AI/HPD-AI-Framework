@@ -576,6 +576,55 @@ public sealed class CodingEnvironmentTests : IDisposable
         }
     }
 
+    private sealed record CounterDefinition : CustomPartDefinition<System.Runtime.CompilerServices.StrongBox<int>>
+    {
+        public override string? Feature => "counter";
+
+        public override ValueTask<System.Runtime.CompilerServices.StrongBox<int>> StartAsync(
+            IEnvironmentPartStart start, CancellationToken cancellationToken = default) => ValueTask.FromResult(new System.Runtime.CompilerServices.StrongBox<int>());
+    }
+
+    /// <summary>A tool reaches a part of the application's own only when its agent was given it. The agent needs no harness for it.</summary>
+    [Fact]
+    public async Task ATool_UsesAPartOfTheApplicationsOwn()
+    {
+        var count = HPDAIFunctionFactory.Create(async (_, context, token) =>
+        {
+            try { return $"count {++(await context.OpenPartAsync<System.Runtime.CompilerServices.StrongBox<int>>(cancellationToken: token)).Value}"; }
+            catch (AgentEnvironmentException error) { return error.Code; }
+        }, new HPDAIFunctionFactoryOptions { Name = "Count" });
+        AgentConfig Agent() => new AgentConfig { Name = "coder" }.WithNativeFunction(count);
+        var model = new Script(Call("Count", new { }), Call("Count", new { }));
+        IAgentEnvironment Environment() => new LocalEnvironment(_project) { Parts = { ["visits"] = new CounterDefinition() } };
+        var replaced = new System.Collections.Concurrent.ConcurrentQueue<EnvironmentPartReplacedEvent>();
+        await using var runtime = await BuildAsync(Environment(), model, Agent().UseEnvironment(e => e.Use("visits")));
+        using var events = runtime.Subscribe<EnvironmentPartReplacedEvent>(replaced.Enqueue);
+
+        var one = (await runtime.CreateSessionAsync()).SessionId;
+        await RunInAsync(runtime, one);
+        Assert.Equal(["count 1", "count 2"], model.Results);
+
+        // A run can take it away.
+        model.Restart(Call("Count", new { }));
+        await RunInAsync(runtime, (await runtime.CreateSessionAsync()).SessionId, new() { Environment = new() { Parts = [] } });
+        Assert.Equal([EnvironmentErrorCodes.PartMissing], model.Results);
+
+        // It is new after it was started again, and the thread that had used it is told.
+        await runtime.Environment!.Parts.RestartAsync("visits");
+        model.Restart(Call("Count", new { }));
+        await RunInAsync(runtime, one);
+        Assert.Equal(["count 1"], model.Results);
+        await ArrivedAsync(replaced);
+        Assert.Equal((EnvironmentPartKinds.Custom, "visits"), (Assert.Single(replaced).PartKind, replaced.Single().PartName));
+
+        // One created now is used by an agent that names it, and an agent that names one that is not there is refused.
+        await runtime.Environment.Parts.CreateAsync("clicks", new CounterDefinition());
+        Assert.Equal(["visits", "clicks"], runtime.Environment.Features["counter"]!.Parts.Select(part => part.Name));
+        await runtime.Environment.Parts.DeleteAsync("clicks");
+        var missing = await Assert.ThrowsAnyAsync<Exception>(async () => await BuildAsync(Environment(), model, Agent().UseEnvironment(e => e.Use("clicks"))));
+        Assert.Contains(EnvironmentErrorCodes.PartMissing, missing.Message, StringComparison.Ordinal);
+    }
+
     [RequiresBubblewrapFact]
     public async Task ARunWhoseSandboxIsDeletedByForce_Fails()
     {

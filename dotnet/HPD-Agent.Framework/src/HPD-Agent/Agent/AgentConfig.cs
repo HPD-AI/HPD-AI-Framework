@@ -184,7 +184,7 @@ public class AgentConfig
 
     /// <summary>
     /// Which of its runtime's environments the agent works in, and what it takes from it. Null means the default one
-    /// (<see cref="AgentRuntimeBuilder.WithEnvironment"/>), files and commands as it offers them, and no desktop or browser.
+    /// (<see cref="AgentRuntimeBuilder.WithEnvironment"/>), files and commands as it offers them, and no desktop or other parts.
     /// </summary>
     public EnvironmentSettings? Environment { get; set; }
 

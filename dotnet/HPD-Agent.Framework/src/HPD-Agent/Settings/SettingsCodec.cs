@@ -72,16 +72,23 @@ public static class SettingsCodecs
                 new JsonObject { ["type"] = "object", ["additionalProperties"] = FolderAccessSchema() }),
         });
 
-    /// <summary>A desktop or browser: <c>false</c>, <c>true</c> for the default one, or a name.</summary>
+    /// <summary>The names of the parts an agent may use.</summary>
+    public static SettingsCodec<AgentPartNames> PartNames { get; } = new(
+        (e, path) => ReadWith(e, path, PartNamesConverter),
+        (w, v) => PartNamesConverter.Write(w, v, ConverterOptions),
+        () => new JsonObject { ["type"] = "array", ["items"] = new JsonObject { ["type"] = "string" } });
+
+    /// <summary>A desktop: <c>false</c>, <c>true</c> for the default one, or a name.</summary>
     public static SettingsCodec<AgentPartChoice> PartChoice { get; } = new(
         (e, path) => ReadWith(e, path, PartChoiceConverter),
         (w, v) => PartChoiceConverter.Write(w, v, ConverterOptions),
         () => new JsonObject { ["oneOf"] = new JsonArray(new JsonObject { ["type"] = "boolean" }, new JsonObject { ["type"] = "string" }) });
 
-    // The two converters do not read their options; the default ones need code generated while running.
+    // The converters do not read their options; the default ones need code generated while running.
     private static JsonSerializerOptions ConverterOptions { get; } = new();
     private static AgentFileAccessJsonConverter FileAccessConverter { get; } = new();
     private static AgentPartChoiceJsonConverter PartChoiceConverter { get; } = new();
+    private static AgentPartNamesJsonConverter PartNamesConverter { get; } = new();
 
     private static JsonObject FolderAccessSchema() =>
         new() { ["type"] = "string", ["enum"] = new JsonArray("none", "readOnly", "readWrite") };

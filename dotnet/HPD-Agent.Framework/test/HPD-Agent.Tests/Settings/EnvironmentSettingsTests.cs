@@ -13,12 +13,13 @@ public sealed class EnvironmentSettingsTests
     [Fact]
     public void TheBuilder_WritesWhatADefinitionStores()
     {
-        var config = new AgentConfig().UseEnvironment(e => e.On("box").In("gpu").Files("project").Files("docs", readOnly: true).Commands().NoInternet());
+        var config = new AgentConfig().UseEnvironment(e => e.On("box").In("gpu").Files("project").Files("docs", readOnly: true).Commands()
+            .Use("db").Use("cache", "db").NoInternet());
 
         var json = JsonSerializer.SerializeToElement(config, HPDJsonContext.Default.AgentConfig).GetProperty("environment");
 
         Assert.Equal(
-            """{"name":"box","sandbox":"gpu","files":{"docs":"readOnly","project":"readWrite"},"commands":true,"internet":"blocked"}""",
+            """{"name":"box","sandbox":"gpu","files":{"docs":"readOnly","project":"readWrite"},"commands":true,"parts":["cache","db"],"internet":"blocked"}""",
             JsonSerializer.Serialize(json));
         Assert.Equal(config.Environment, Settings.FromJson<EnvironmentSettings>(json));
     }
@@ -27,6 +28,8 @@ public sealed class EnvironmentSettingsTests
     [InlineData("""{"files":"all"}""")]
     [InlineData("""{"files":{"docs":"write"}}""")]
     [InlineData("""{"desktop":1}""")]
+    [InlineData("""{"parts":"db"}""")]
+    [InlineData("""{"parts":[""]}""")]
     [InlineData("""{"internet":"open"}""")]
     [InlineData("""{"image":"debian"}""")]
     public void AValueThatIsNotOne_IsRefused(string json) =>
@@ -65,6 +68,16 @@ public sealed class EnvironmentSettingsTests
 
         // Taking the files away takes the commands with them, because a command can read files.
         Assert.False(Resolve(new() { Commands = true }, new() { Files = AgentFileAccess.None }).Commands);
+    }
+
+    [Fact]
+    public void ARunKeepsOnlyThePartsItsAgentHas()
+    {
+        Assert.Equal<string>(["db"], Resolve(new() { Parts = ["db", "cache"] }, new() { Parts = ["db", "mail"] }).Parts!);
+        Assert.Equal<string>(["db"], Resolve(new() { Parts = ["db"] }, new()).Parts!);
+        Assert.Empty(Resolve(new() { Parts = ["db"] }, new() { Parts = [] }).Parts!);
+        // A definition that names none gives none.
+        Assert.Null(Resolve(new(), new() { Parts = ["db"] }).Parts);
     }
 
     [Fact]

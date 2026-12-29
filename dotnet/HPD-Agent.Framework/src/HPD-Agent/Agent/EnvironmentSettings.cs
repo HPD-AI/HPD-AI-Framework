@@ -8,7 +8,7 @@ namespace HPD.Agent;
 /// that is, so the same definition works in every runtime whose environment has what it asks for.
 /// </summary>
 /// <remarks>
-/// A member left out means "as offered" for files, commands and internet, and "not used" for a desktop and a browser. A run
+/// A member left out means "as offered" for files, commands and internet, and "not used" for a desktop and other parts. A run
 /// (<see cref="AgentRunConfig.Environment"/>) may choose another place, in code, and of what the agent uses it can only take away
 /// (<see cref="Combine.Limit"/>).
 /// </remarks>
@@ -34,8 +34,8 @@ public sealed partial record EnvironmentSettings : ISettingsLayering<Environment
     /// <summary>The desktop the agent may use, with everything on it. A run can only take it away.</summary>
     [RunConfig(Combine.Limit)] public partial AgentPartChoice? Desktop { get; init; }
 
-    /// <summary>The browser the agent may use, with everything in it. A run can only take it away.</summary>
-    [RunConfig(Combine.Limit)] public partial AgentPartChoice? Browser { get; init; }
+    /// <summary>The names of the environment's other parts the agent's tools may use, such as a database; null is none.</summary>
+    [RunConfig(Combine.Limit)] public partial AgentPartNames? Parts { get; init; }
 
     /// <summary>Whether the agent's commands may use the internet access of its sandbox.</summary>
     [RunConfig(Combine.Limit)] public partial AgentInternetAccess? Internet { get; init; }
@@ -53,17 +53,18 @@ public sealed partial record EnvironmentSettings : ISettingsLayering<Environment
 
     /// <summary>Whether a runtime without a default environment cannot satisfy the settings.</summary>
     internal bool AsksForSomething() =>
-        Name is not null || Sandbox is not null || Files is { GrantsNothing: false } || Commands == true || Desktop?.Name is not null || Browser?.Name is not null;
+        Name is not null || Sandbox is not null || Files is { GrantsNothing: false } || Commands == true || Desktop?.Name is not null ||
+        Parts is { Count: > 0 };
 
-    /// <summary>Whether the settings give the agent a feature its environment offers.</summary>
-    internal bool Grants(string feature) => feature switch
+    /// <summary>Whether the settings give the agent this feature of its environment.</summary>
+    internal bool Grants(string feature, EnvironmentFeatures offered) => feature switch
     {
         EnvironmentFeatureIds.Files => Files is not { GrantsNothing: true },
         EnvironmentFeatureIds.Commands => Commands ?? Files is not { GrantsNothing: true },
         EnvironmentFeatureIds.Desktop => Desktop?.Name is not null,
-        EnvironmentFeatureIds.Browser => Browser?.Name is not null,
         EnvironmentFeatureIds.Internet => Internet != AgentInternetAccess.Blocked,
-        _ => true,
+        // What a part of the application's own is.
+        _ => offered[feature]?.Parts is not { Count: > 0 } parts || parts.Any(part => Parts?.Contains(part.Name) == true),
     };
 
     /// <summary>What an agent gets in one run, in the environment's own terms.</summary>
@@ -77,7 +78,8 @@ public sealed partial record EnvironmentSettings : ISettingsLayering<Environment
             // A run that takes the files away takes the commands with them. A definition that contradicts itself was refused already.
             Commands = settings.Files is { GrantsNothing: true } ? false : settings.Commands,
             Desktop = settings.Desktop,
-            Browser = settings.Browser,
+            // Left out means none, so what a run names is nothing when the definition names nothing.
+            Parts = definition?.Parts is null ? null : settings.Parts,
             Internet = settings.Internet,
         };
     }
@@ -88,7 +90,7 @@ public static class AgentConfigEnvironmentExtensions
 {
     /// <summary>
     /// Says where the agent works and what it uses there. What is not mentioned stays as the environment offers it for files, commands and
-    /// internet, and unused for a desktop and a browser: <c>e =&gt; e.Files(readOnly: true)</c> still lets the agent run commands, which cannot
+    /// internet, and unused for a desktop and other parts: <c>e =&gt; e.Files(readOnly: true)</c> still lets the agent run commands, which cannot
     /// write either. A tool harness gives the agent the tools; this gives it the permission.
     /// </summary>
     public static AgentConfig UseEnvironment(this AgentConfig config, Action<EnvironmentAccessBuilder> configure)
@@ -157,11 +159,12 @@ public sealed class EnvironmentAccessBuilder
     /// <summary>Uses the desktop with this name.</summary>
     public EnvironmentAccessBuilder Desktop(string name) => With(_settings with { Desktop = AgentPartChoice.Named(name) });
 
-    /// <summary>Uses the default browser.</summary>
-    public EnvironmentAccessBuilder Browser() => With(_settings with { Browser = AgentPartChoice.Default });
-
-    /// <summary>Uses the browser with this name.</summary>
-    public EnvironmentAccessBuilder Browser(string name) => With(_settings with { Browser = AgentPartChoice.Named(name) });
+    /// <summary>Uses the parts of the application's own with these names, such as a database (<see cref="CustomPartDefinition"/>).</summary>
+    public EnvironmentAccessBuilder Use(params string[] parts)
+    {
+        ArgumentNullException.ThrowIfNull(parts);
+        return With(_settings with { Parts = [.. _settings.Parts ?? [], .. parts] });
+    }
 
     /// <summary>Blocks the internet for the agent's commands, whatever its sandbox allows.</summary>
     public EnvironmentAccessBuilder NoInternet() => With(_settings with { Internet = AgentInternetAccess.Blocked });

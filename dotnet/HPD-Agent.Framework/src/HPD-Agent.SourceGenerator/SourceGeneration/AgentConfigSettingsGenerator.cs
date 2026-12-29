@@ -260,7 +260,7 @@ public sealed class AgentConfigSettingsGenerator : IIncrementalGenerator
             {
                 var name = CombineNames[Math.Min(Math.Max(member.Combine, 0), 3)];
                 diagnostics.Add(new DiagnosticInfo(InvalidCombine, where, property.Name, name,
-                    member.Combine switch { 1 => "ImmutableArray<T> or non-nullable enum members", 3 => "nullable bool, enum, AgentFileAccess or AgentPartChoice members", _ => "ImmutableArray<T> members" }));
+                    member.Combine switch { 1 => "ImmutableArray<T> or non-nullable enum members", 3 => "nullable bool, enum, AgentFileAccess, AgentPartNames or AgentPartChoice members", _ => "ImmutableArray<T> members" }));
                 continue;
             }
             members.Add(member);
@@ -379,12 +379,16 @@ public sealed class AgentConfigSettingsGenerator : IIncrementalGenerator
     private static bool IsFileAccess(ITypeSymbol type) =>
         type.WithNullableAnnotation(NullableAnnotation.NotAnnotated).ToDisplayString() == "HPD.Environment.Contracts.AgentFileAccess";
 
+    private static bool IsPartNames(ITypeSymbol type) =>
+        type.WithNullableAnnotation(NullableAnnotation.NotAnnotated).ToDisplayString() == "HPD.Environment.Contracts.AgentPartNames";
+
     /// <summary>The Combine.Limit rule of a nullable member, or null when the type has none.</summary>
     private static string? LimitRule(ITypeSymbol inner) =>
         inner.SpecialType == SpecialType.System_Boolean ? "global::HPD.Agent.SettingsLimits.Boolean"
         : inner.TypeKind == TypeKind.Enum ? $"global::HPD.Agent.SettingsLimits.Enum<{inner.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat)}>"
         : inner.ToDisplayString() == PartChoice ? "global::HPD.Agent.SettingsLimits.Part"
         : IsFileAccess(inner) ? "global::HPD.Agent.SettingsLimits.Files"
+        : IsPartNames(inner) ? "global::HPD.Agent.SettingsLimits.Parts"
         : null;
 
     private static string? ScalarCodec(ITypeSymbol type)
@@ -408,6 +412,7 @@ public sealed class AgentConfigSettingsGenerator : IIncrementalGenerator
         if (type.TypeKind == TypeKind.Enum) return $"global::HPD.Agent.SettingsCodecs.Enum<{type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat)}>()";
         if (type.ToDisplayString() == "System.TimeSpan") return "global::HPD.Agent.SettingsCodecs.TimeSpan";
         if (IsFileAccess(type)) return "global::HPD.Agent.SettingsCodecs.FileAccess";
+        if (IsPartNames(type)) return "global::HPD.Agent.SettingsCodecs.PartNames";
         if (type.ToDisplayString() == PartChoice) return "global::HPD.Agent.SettingsCodecs.PartChoice";
         return null;
     }

@@ -25,7 +25,7 @@ public enum AgentInternetAccess
 /// <summary>
 /// What one agent takes from its runtime's environment. It can only take less than the environment offers, and it never
 /// says which kind of environment that is. A setting left out means "as offered" for files, commands and internet, and
-/// "not used" for a desktop and a browser.
+/// "not used" for a desktop and other parts.
 /// </summary>
 public sealed record AgentEnvironmentSettings
 {
@@ -45,9 +45,9 @@ public sealed record AgentEnvironmentSettings
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public AgentPartChoice? Desktop { get; init; }
 
-    /// <summary>The browser the agent may use, with everything in it.</summary>
+    /// <summary>The names of the <see cref="CustomPartDefinition"/> parts the agent may use; null is none.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-    public AgentPartChoice? Browser { get; init; }
+    public AgentPartNames? Parts { get; init; }
 
     /// <summary>Whether the agent's commands may use the sandbox's internet access; null is <see cref="AgentInternetAccess.Inherit"/>.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
@@ -140,7 +140,52 @@ public sealed class AgentFileAccess : IEquatable<AgentFileAccess>
         : string.Join(", ", _folders.Select(folder => $"{folder.Key}: {folder.Value}"));
 }
 
-/// <summary>A desktop or browser: none, the default one, or one by name.</summary>
+/// <summary>The names of parts, each once and in order, so that two with the same names are equal.</summary>
+[JsonConverter(typeof(AgentPartNamesJsonConverter))]
+[System.Runtime.CompilerServices.CollectionBuilder(typeof(AgentPartNames), nameof(Create))]
+public sealed class AgentPartNames : IReadOnlyList<string>, IEquatable<AgentPartNames>
+{
+    private readonly string[] _names;
+
+    private AgentPartNames(string[] names) => _names = names;
+
+    public static AgentPartNames None { get; } = new([]);
+
+    public static AgentPartNames Create(ReadOnlySpan<string> names)
+    {
+        foreach (string name in names)
+            ArgumentException.ThrowIfNullOrWhiteSpace(name, nameof(names));
+        return new([.. names.ToArray().Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal)]);
+    }
+
+    public int Count => _names.Length;
+    public string this[int index] => _names[index];
+
+    /// <summary>The names that are also in <paramref name="limit"/>.</summary>
+    public AgentPartNames LimitTo(AgentPartNames limit)
+    {
+        ArgumentNullException.ThrowIfNull(limit);
+        return new([.. _names.Where(limit._names.Contains)]);
+    }
+
+    public IEnumerator<string> GetEnumerator() => _names.AsEnumerable().GetEnumerator();
+    System.Collections.IEnumerator System.Collections.IEnumerable.GetEnumerator() => GetEnumerator();
+
+    public bool Equals(AgentPartNames? other) => other is not null && _names.SequenceEqual(other._names);
+    public override bool Equals(object? obj) => Equals(obj as AgentPartNames);
+
+    public override int GetHashCode()
+    {
+        var hash = new HashCode();
+        foreach (string name in _names)
+            hash.Add(name, StringComparer.Ordinal);
+        return hash.ToHashCode();
+    }
+
+    public override string ToString() => string.Join(", ", _names);
+}
+
+/// <summary>A desktop: none, the default one, or one by name.</summary>
 [JsonConverter(typeof(AgentPartChoiceJsonConverter))]
 public readonly record struct AgentPartChoice
 {
@@ -261,4 +306,31 @@ public sealed class AgentInternetAccessJsonConverter : JsonConverter<AgentIntern
 
     public override void Write(Utf8JsonWriter writer, AgentInternetAccess value, JsonSerializerOptions options) =>
         writer.WriteStringValue(value == AgentInternetAccess.Blocked ? "blocked" : "inherit");
+}
+
+/// <summary>The saved form of <see cref="AgentPartNames"/>. Public so that generated serializers in other assemblies can use it.</summary>
+public sealed class AgentPartNamesJsonConverter : JsonConverter<AgentPartNames>
+{
+    public override AgentPartNames Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
+    {
+        var names = new List<string>();
+        if (reader.TokenType != JsonTokenType.StartArray)
+            throw new JsonException("Expected a list of names.");
+        while (reader.Read() && reader.TokenType != JsonTokenType.EndArray)
+        {
+            if (reader.TokenType != JsonTokenType.String || string.IsNullOrWhiteSpace(reader.GetString()))
+                throw new JsonException("Expected a list of names.");
+            names.Add(reader.GetString()!);
+        }
+
+        return [.. names];
+    }
+
+    public override void Write(Utf8JsonWriter writer, AgentPartNames value, JsonSerializerOptions options)
+    {
+        writer.WriteStartArray();
+        foreach (string name in value)
+            writer.WriteStringValue(name);
+        writer.WriteEndArray();
+    }
 }

@@ -10,7 +10,7 @@ internal sealed class OpenDesktop(
     ProvisionedUnit unit,
     IDisposable? claim,
     IReadOnlySet<string> folders,
-    bool clientsConfined) : IOpenDesktop, IAsyncDisposable
+    bool clientsConfined) : IOpenDesktop, IOpenPart
 {
     private readonly Lock _gate = new();
     private readonly Dictionary<Type, Task<IAsyncDisposable>> _attached = [];
@@ -34,8 +34,7 @@ internal sealed class OpenDesktop(
     public async ValueTask<bool> IsRunningAsync(CancellationToken cancellationToken = default) =>
         await FindEndAsync(cancellationToken).ConfigureAwait(false) is null;
 
-    /// <summary>Why it has ended; null while it runs.</summary>
-    internal async ValueTask<string?> FindEndAsync(CancellationToken cancellationToken)
+    public async ValueTask<string?> FindEndAsync(CancellationToken cancellationToken)
     {
         if (_closing.IsCancellationRequested)
             return "The desktop was closed.";

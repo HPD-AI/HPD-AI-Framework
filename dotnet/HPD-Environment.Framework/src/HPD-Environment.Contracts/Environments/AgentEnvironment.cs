@@ -44,6 +44,9 @@ public interface IAgentEnvironmentAccess
     EnvironmentCommandAccess? Commands { get; }
 
     IAgentDesktop? Desktop { get; }
+
+    /// <summary>The <see cref="CustomPartDefinition"/> parts it was given.</summary>
+    IReadOnlyList<IAgentEnvironmentPart> Parts { get; }
 }
 
 /// <summary>The folders an agent may use.</summary>
@@ -137,6 +140,9 @@ public static class EnvironmentPartKinds
     public const string Folder = "folder";
     public const string Sandbox = "sandbox";
     public const string Desktop = "desktop";
+
+    /// <summary>Every <see cref="CustomPartDefinition"/>, whatever it is.</summary>
+    public const string Custom = "part";
 }
 
 public readonly record struct EnvironmentPartRef(string Kind, string Name);

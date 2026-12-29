@@ -565,7 +565,7 @@ internal sealed partial class Agent : IAsyncDisposable
     /// </summary>
     public ChatOptions? DefaultOptions => _messageProcessor.DefaultOptions;
 
-    /// <summary>Whether a harness of the agent uses the runtime's environment. A run of one that does not never opens it.</summary>
+    /// <summary>Whether a harness of the agent, or a part its definition names, uses the runtime's environment. A run of one that does not never opens it.</summary>
     internal bool UsesEnvironment { get; set; }
 
     /// <summary>The environment a run works in, or null when the agent has no tools for one. A place the run names must exist either way.</summary>
@@ -3935,11 +3935,16 @@ internal sealed partial class Agent : IAsyncDisposable
                 await beforeTurnContext.PublishAsync(replaced, effectiveCancellationToken).ConfigureAwait(false);
                 await beforeTurnContext.NotifyAsync(
                     new EnvironmentNotificationSource(replaced.PartKind, replaced.PartName),
-                    new ToolResultPayload(Text: replaced.PartKind == HPD.Environment.Contracts.EnvironmentPartKinds.Desktop
-                        ? "The desktop you worked on before ended, and you now have a new one. The windows and apps that were open are gone, and so is " +
-                          "what was not saved in one of its folders. Look at it again before you act on it."
-                        : "The sandbox you worked in before ended, and you now have a new one. Its folders are the same, but files outside them, " +
-                        "programs that were installed, and commands that were still running are gone. Work you had not saved in a folder must be done again."),
+                    new ToolResultPayload(Text: replaced.PartKind switch
+                    {
+                        HPD.Environment.Contracts.EnvironmentPartKinds.Desktop =>
+                            "The desktop you worked on before ended, and you now have a new one. The windows and apps that were open are gone, and so is " +
+                            "what was not saved in one of its folders. Look at it again before you act on it.",
+                        HPD.Environment.Contracts.EnvironmentPartKinds.Custom =>
+                            $"'{replaced.PartName}', which your tools used before, ended, and you now have a new one. What it had not saved is gone.",
+                        _ => "The sandbox you worked in before ended, and you now have a new one. Its folders are the same, but files outside them, " +
+                            "programs that were installed, and commands that were still running are gone. Work you had not saved in a folder must be done again.",
+                    }),
                     new AgentNotificationDelivery { WhenIdle = AgentNotificationWhenIdle.NextTurn }).ConfigureAwait(false);
             }
 

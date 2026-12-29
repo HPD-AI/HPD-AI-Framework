@@ -34,6 +34,7 @@ public sealed class RuntimeEnvironment
         _forgotAt = _time.GetTimestamp();
         Sandboxes = new(this, EnvironmentPartKinds.Sandbox);
         Desktops = new(this, EnvironmentPartKinds.Desktop);
+        Parts = new(this, EnvironmentPartKinds.Custom);
     }
 
     /// <summary>
@@ -56,6 +57,9 @@ public sealed class RuntimeEnvironment
 
     /// <summary>Its desktops.</summary>
     public RuntimeEnvironmentParts<DesktopDefinition> Desktops { get; }
+
+    /// <summary>Its parts of the application's own.</summary>
+    public RuntimeEnvironmentParts<CustomPartDefinition> Parts { get; }
 
     /// <summary>The id of the open environment; null while it is not open.</summary>
     public string? Id => Volatile.Read(ref _session)?.Id;
@@ -95,8 +99,8 @@ public sealed class RuntimeEnvironment
 
     /// <summary>Gives one run the access its agent has, as the capabilities tools read.</summary>
     /// <returns>
-    /// That the run works here, to be disposed when it ends, and an event for the sandbox and one for the desktop when it is not the one the
-    /// thread's last run with these settings had.
+    /// That the run works here, to be disposed when it ends, and an event for each part, the sandbox included, that is not the one the thread's
+    /// last run with these settings had.
     /// </returns>
     internal async ValueTask<(EnvironmentUse Use, IReadOnlyList<EnvironmentPartReplacedEvent> Replaced)> BindAsync(
         IRuntimeCapabilityRegistry capabilities, ThreadKey? thread, AgentConfig? agent, AgentRunConfig? run, CancellationToken cancellationToken)
@@ -139,7 +143,7 @@ public sealed class RuntimeEnvironment
             return [];
         ForgetIdle();
         List<EnvironmentPartReplacedEvent> replaced = [];
-        var used = new LastUsed((access.Commands?.Target, access.Files?.Content), access.Desktop, null, _time.GetTimestamp());
+        var used = new LastUsed((access.Commands?.Target, access.Files?.Content), access.Desktop, null, access.Parts.Select(static part => new LastPart(part, null)).ToArray(), _time.GetTimestamp());
         if (_lastUsed.TryGetValue((key, settings), out var last))
         {
             if (!last.Sandbox.Equals(used.Sandbox))
@@ -152,6 +156,20 @@ public sealed class RuntimeEnvironment
                 else
                     Replaced(EnvironmentPartKinds.Desktop, desktop.Name);
             }
+
+            var parts = used.Parts.ToArray();
+            for (var index = 0; index < parts.Length; index++)
+            {
+                var name = parts[index].Part.Name;
+                if (last.Parts.FirstOrDefault(part => part.Part.Name == name)?.LastOpened is not { } opened)
+                    continue;
+                if (await opened.IsRunningAsync(cancellationToken).ConfigureAwait(false))
+                    parts[index] = new(parts[index].Part, opened);
+                else
+                    Replaced(EnvironmentPartKinds.Custom, name);
+            }
+
+            used = used with { Parts = parts };
         }
 
         _lastUsed[(key, settings)] = used;
@@ -192,6 +210,10 @@ public sealed class RuntimeEnvironment
         if (used.Desktop?.Opened is { } desktop && !await desktop.IsRunningAsync(cancellationToken).ConfigureAwait(false))
             throw new AgentEnvironmentException(EnvironmentErrorCodes.Lost,
                 $"Desktop '{desktop.Name}' ended while the agent worked on it. The next run gets a new one.");
+        foreach (var part in used.Parts)
+            if (part.Opened && !await part.IsRunningAsync(cancellationToken).ConfigureAwait(false))
+                throw new AgentEnvironmentException(EnvironmentErrorCodes.Lost,
+                    $"Part '{part.Name}' ended while the agent worked with it. The next run gets a new one.");
         if ((used.Files ?? (object?)used.Commands) is null)
             return;
         Exception? reason = null;
@@ -210,12 +232,20 @@ public sealed class RuntimeEnvironment
             $"Sandbox '{used.Sandbox}' ended while the agent worked in it. The next run gets a new one.", reason);
     }
 
-    private static bool GrantsSomething(IAgentEnvironmentAccess access) => (access.Files ?? access.Commands ?? (object?)access.Desktop) is not null;
+    private static bool GrantsSomething(IAgentEnvironmentAccess access) => (access.Files ?? access.Commands ?? (object?)access.Desktop) is not null || access.Parts.Count > 0;
 
     /// <summary>What a thread's last run had.</summary>
     /// <param name="OpenedBefore">The desktop an earlier run opened, when the last one did not.</param>
+    /// <param name="Parts">The other parts it was given.</param>
     /// <param name="At">When that run began.</param>
-    private sealed record LastUsed((object? Target, object? Content) Sandbox, IAgentDesktop? Desktop, IOpenDesktop? OpenedBefore, long At);
+    private sealed record LastUsed(
+        (object? Target, object? Content) Sandbox, IAgentDesktop? Desktop, IOpenDesktop? OpenedBefore, IReadOnlyList<LastPart> Parts, long At);
+
+    /// <param name="OpenedBefore">The one an earlier run opened, when the last one did not.</param>
+    private sealed record LastPart(IAgentEnvironmentPart Part, IAgentEnvironmentPart? OpenedBefore)
+    {
+        internal IAgentEnvironmentPart? LastOpened => Part.Opened ? Part : OpenedBefore;
+    }
 
     private async ValueTask<IEnvironmentSession> OpenLockedAsync(CancellationToken cancellationToken)
     {
@@ -324,7 +354,12 @@ public sealed class RuntimeEnvironment
         finally { _gate.Release(); }
     }
 
-    private static string FeatureOf(string kind) => kind == EnvironmentPartKinds.Desktop ? EnvironmentFeatureIds.Desktop : EnvironmentFeatureIds.Commands;
+    private static string FeatureOf(string kind) => kind switch
+    {
+        EnvironmentPartKinds.Desktop => EnvironmentFeatureIds.Desktop,
+        EnvironmentPartKinds.Custom => EnvironmentFeatureIds.Parts,
+        _ => EnvironmentFeatureIds.Commands,
+    };
 
     private static AgentEnvironmentException InUse(string what, IEnumerable<string> users) => new(
         EnvironmentErrorCodes.PartInUse, $"{what} is in use by {string.Join(", ", users.Distinct().Order(StringComparer.Ordinal))}. Wait for it, or delete by force, which ends its work.");
@@ -334,6 +369,7 @@ public sealed class RuntimeEnvironment
         List<EnvironmentPartRef> parts = [new(EnvironmentPartKinds.Sandbox, settings.Sandbox ?? EnvironmentPartNames.Default)];
         if (settings.Desktop?.Name is { } desktop)
             parts.Add(new(EnvironmentPartKinds.Desktop, desktop));
+        parts.AddRange((settings.Parts ?? []).Select(static part => new EnvironmentPartRef(EnvironmentPartKinds.Custom, part)));
         return Use(new EnvironmentUse(this, parts, by));
     }
 

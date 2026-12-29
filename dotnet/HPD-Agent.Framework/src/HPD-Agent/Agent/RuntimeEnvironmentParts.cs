@@ -3,7 +3,7 @@ using HPD.Environment.Contracts;
 namespace HPD.Agent;
 
 /// <summary>
-/// The sandboxes or the desktops of one <see cref="RuntimeEnvironment"/>. Application code adds to them while the runtime runs; an agent and a
+/// The sandboxes, the desktops or the other parts of one <see cref="RuntimeEnvironment"/>. Application code adds to them while the runtime runs; an agent and a
 /// web client cannot. What is created here lasts as long as the runtime, and gives nobody access: an agent or a run must name it.
 /// </summary>
 public sealed class RuntimeEnvironmentParts<TDefinition> where TDefinition : EnvironmentPartDefinition
@@ -38,14 +38,14 @@ public sealed class RuntimeEnvironmentParts<TDefinition> where TDefinition : Env
         _environment.DeleteAsync(new(_kind, EnvironmentPartNames.Validate(name)), force, cancellationToken);
 }
 
-/// <summary>One sandbox or desktop of a <see cref="RuntimeEnvironment"/>.</summary>
+/// <summary>One sandbox, desktop or other part of a <see cref="RuntimeEnvironment"/>.</summary>
 /// <param name="Name">Its name in the environment.</param>
 /// <param name="Declared">Whether it was declared in code, and so cannot be deleted.</param>
 /// <param name="InUse">Whether a run or a background command uses it now.</param>
 /// <param name="Facts">What is known about it, by <see cref="EnvironmentFeatureFacts"/>.</param>
 public sealed record RuntimeEnvironmentPart(string Name, bool Declared, bool InUse, IReadOnlyDictionary<string, string> Facts);
 
-/// <summary>That a run, or work it left in the background, uses a sandbox and maybe a desktop. They are not deleted before it is disposed.</summary>
+/// <summary>That a run, or work it left in the background, uses a sandbox and maybe a desktop and other parts. They are not deleted before it is disposed.</summary>
 internal sealed class EnvironmentUse(RuntimeEnvironment environment, IReadOnlyList<EnvironmentPartRef> parts, string by) : IDisposable
 {
     internal IReadOnlyList<EnvironmentPartRef> Parts => parts;

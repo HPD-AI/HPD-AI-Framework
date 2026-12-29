@@ -410,4 +410,126 @@ public abstract class AgentEnvironmentConformanceTests : IDisposable
         Assert.Equal(EnvironmentErrorCodes.FeatureMissing, await RefusedAsync(
             manager.CreateAsync("more", new FolderDefinition(Directory.CreateDirectory(Path.Combine(Root, "more")).FullName))));
     }
+
+    /// <summary>What a tool gets from <see cref="ClockDefinition"/>.</summary>
+    private sealed class Clock(string saw) : IAsyncDisposable
+    {
+        public string Saw => saw;
+        public bool Disposed { get; private set; }
+
+        public ValueTask DisposeAsync()
+        {
+            Disposed = true;
+            return ValueTask.CompletedTask;
+        }
+    }
+
+    private sealed record ClockDefinition : CustomPartDefinition<Clock>
+    {
+        public override string? Feature => "clock";
+        public IReadOnlyList<SandboxServiceRequest>? Services { get; init; }
+
+        public override async ValueTask<Clock> StartAsync(IEnvironmentPartStart start, CancellationToken cancellationToken = default)
+        {
+            if (Sandbox is null)
+                return new Clock(start.Name);
+            var access = await start.OpenSandboxAsync(Services, cancellationToken);
+            var (_, output) = await RunAsync(access,
+                $"cat '{PathOf(access, "docs", "guide.txt")}'; echo changed > '{PathOf(access, "docs", "guide.txt")}'; echo folders {access.Files!.Folders.Count}");
+            return new Clock(output);
+        }
+    }
+
+    private static AgentEnvironmentSettings Uses(params string[] parts) => new() { Files = AgentFileAccess.None, Parts = [.. parts] };
+
+    [Fact]
+    public async Task APartOfTheApplicationsOwn_IsStartedOnce_AndSharedByTheAgentsGivenIt()
+    {
+        var environment = Create(Project);
+        environment.Parts["wall"] = new ClockDefinition();
+        environment.Parts["wrist"] = new ClockDefinition();
+        Assert.Equal(["wall", "wrist"], environment.Features[EnvironmentFeatureIds.Parts]!.Parts.Select(part => part.Name));
+        Assert.Equal(["wall", "wrist"], environment.Features["clock"]!.Parts.Select(part => part.Name));
+
+        Clock clock;
+        await using (var session = await OpenAsync(environment))
+        {
+            Assert.Empty((await session.ForAgentAsync(new() { Files = AgentFileAccess.None })).Parts);
+            var one = Assert.Single((await session.ForAgentAsync(Uses("wall"))).Parts);
+            var other = Assert.Single((await session.ForAgentAsync(Uses("wall"))).Parts);
+            Assert.Equal((typeof(Clock), false, false), (one.Type, one.Opened, await one.IsRunningAsync()));
+
+            clock = Assert.IsType<Clock>(await one.OpenAsync());
+            Assert.Same(clock, await other.OpenAsync());
+            Assert.Equal(("wall", true, true), (clock.Saw, one.Opened, await one.IsRunningAsync()));
+            Assert.Equal(EnvironmentErrorCodes.PartMissing,
+                (await Assert.ThrowsAsync<AgentEnvironmentException>(async () => await session.ForAgentAsync(Uses("tower")))).Code);
+            Assert.False(clock.Disposed);
+        }
+
+        Assert.True(clock.Disposed);
+    }
+
+    [SkippableFact]
+    public async Task APart_WorksInASandboxOfItsOwn_AndHasEndedWhenThatHas()
+    {
+        RequireProvider();
+        var environment = TwoFolders();
+        environment.Parts["wall"] = new ClockDefinition { Sandbox = new() { Folders = ["docs"], ReadOnly = true } };
+        environment.Parts["broken"] = new ClockDefinition
+        {
+            Sandbox = new() { Folders = ["docs"] },
+            Services = [new() { Name = "stops", Command = ["/bin/sh", "-c", "sleep 1; exit 1"], Restart = SandboxServiceRestart.Never }],
+        };
+        await using var session = await OpenAsync(environment);
+
+        var part = Assert.Single((await session.ForAgentAsync(Uses("wall"))).Parts);
+        var clock = (Clock)await part.OpenAsync();
+        Assert.Contains("docs-content", clock.Saw);
+        Assert.Contains("folders 1", clock.Saw);
+        Assert.Equal("docs-content", File.ReadAllText(Path.Combine(Docs, "guide.txt")));
+
+        await ((IEnvironmentManager)session).RestartAsync(new(EnvironmentPartKinds.Custom, "wall"));
+        Assert.True(clock.Disposed);
+        Assert.False(await part.IsRunningAsync());
+        Assert.Equal(EnvironmentErrorCodes.Lost, (await Assert.ThrowsAsync<AgentEnvironmentException>(async () => await part.OpenAsync())).Code);
+        Assert.NotSame(clock, await Assert.Single((await session.ForAgentAsync(Uses("wall"))).Parts).OpenAsync());
+
+        var broken = Assert.Single((await session.ForAgentAsync(Uses("broken"))).Parts);
+        await broken.OpenAsync();
+        for (var wait = System.Diagnostics.Stopwatch.StartNew(); await broken.IsRunningAsync() && wait.Elapsed < TimeSpan.FromSeconds(20);)
+            await Task.Delay(50);
+        Assert.False(await broken.IsRunningAsync());
+    }
+
+    [Fact]
+    public async Task APart_CanBeCreatedLater_AndDeleted()
+    {
+        var environment = Create(Project);
+        environment.Parts["wall"] = new ClockDefinition();
+        await using var session = await OpenAsync(environment);
+        var manager = (IEnvironmentManager)session;
+
+        await manager.CreateAsync("wrist", new ClockDefinition());
+        var clock = (Clock)await Assert.Single((await session.ForAgentAsync(Uses("wrist"))).Parts).OpenAsync();
+        await manager.DeleteAsync(new(EnvironmentPartKinds.Custom, "wrist"));
+
+        Assert.True(clock.Disposed);
+        Assert.Equal(["wall"], manager.Features["clock"]!.Parts.Select(part => part.Name));
+        Assert.Equal(EnvironmentErrorCodes.PartDeclared, (await Assert.ThrowsAsync<AgentEnvironmentException>(
+            async () => await manager.DeleteAsync(new(EnvironmentPartKinds.Custom, "wall")))).Code);
+        Assert.Equal(EnvironmentErrorCodes.PartExists, (await Assert.ThrowsAsync<AgentEnvironmentException>(
+            async () => await manager.CreateAsync("wall", new ClockDefinition()))).Code);
+    }
+
+    [SkippableFact]
+    public async Task APartWhoseSandboxNamesAFolderNobodyHas_IsRefused()
+    {
+        RequireProvider();
+        await using var session = await OpenAsync(Create(Project));
+
+        Assert.Equal(EnvironmentErrorCodes.PartMissing, (await Assert.ThrowsAsync<AgentEnvironmentException>(
+            async () => await ((IEnvironmentManager)session).CreateAsync(
+                "tower", new ClockDefinition { Sandbox = new() { Folders = ["attic"] } }))).Code);
+    }
 }

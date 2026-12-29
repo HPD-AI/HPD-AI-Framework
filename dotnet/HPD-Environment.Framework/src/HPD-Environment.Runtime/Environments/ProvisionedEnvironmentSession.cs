@@ -7,7 +7,8 @@ internal sealed class ProvisionedEnvironmentSession(
     ProvisionedEnvironment environment,
     IReadOnlyDictionary<string, FolderDefinition> folders,
     IReadOnlyDictionary<string, SandboxDefinition> declaredSandboxes,
-    IReadOnlyDictionary<string, DesktopDefinition> declaredDesktops) : IEnvironmentSession, IEnvironmentManager
+    IReadOnlyDictionary<string, DesktopDefinition> declaredDesktops,
+    IReadOnlyDictionary<string, CustomPartDefinition> declaredParts) : IEnvironmentSession, IEnvironmentManager
 {
     private static readonly SandboxDefinition DefaultSandbox = new();
 
@@ -17,10 +18,14 @@ internal sealed class ProvisionedEnvironmentSession(
 
     // Replaced as a whole under the gate, and read without it.
     private volatile IReadOnlyDictionary<string, SandboxDefinition> _sandboxes = declaredSandboxes;
-    private volatile IReadOnlyDictionary<string, DesktopSlot> _desktops =
-        declaredDesktops.ToDictionary(desktop => desktop.Key, desktop => new DesktopSlot(desktop.Value), StringComparer.Ordinal);
+    private volatile IReadOnlyDictionary<string, PartSlot<DesktopDefinition, OpenDesktop>> _desktops =
+        declaredDesktops.ToDictionary(
+            static desktop => desktop.Key, static desktop => new PartSlot<DesktopDefinition, OpenDesktop>(desktop.Value), StringComparer.Ordinal);
+    private volatile IReadOnlyDictionary<string, PartSlot<CustomPartDefinition, OpenCustomPart>> _parts =
+        declaredParts.ToDictionary(
+            static part => part.Key, static part => new PartSlot<CustomPartDefinition, OpenCustomPart>(part.Value), StringComparer.Ordinal);
 
-    /// <summary>What failed, by the rights of a sandbox or the name of a desktop.</summary>
+    /// <summary>What failed, by the rights of a sandbox or the kind and name of another part.</summary>
     private readonly ConcurrentDictionary<object, EnvironmentPartHealth> _failed = [];
     private bool _closed;
 
@@ -41,8 +46,9 @@ internal sealed class ProvisionedEnvironmentSession(
             var sandbox = SandboxOf(settings.Sandbox ?? EnvironmentPartNames.Default);
             var (rights, commands) = Resolve(settings, sandbox);
             var desktop = DesktopFor(settings, sandbox, rights);
+            var parts = PartsFor(settings);
             if (rights.Folders.Count == 0 && !commands)
-                return new Access(rights.Sandbox, null, null, desktop);
+                return new Access(rights.Sandbox, null, null, desktop, parts);
 
             if (await SlotAsync(rights, sandbox, cancellationToken).ConfigureAwait(false) is not { } slot)
                 continue;
@@ -63,7 +69,7 @@ internal sealed class ProvisionedEnvironmentSession(
 
                 slot.Unit ??= await OpenUnitAsync(rights, slot, cancellationToken).ConfigureAwait(false);
                 _failed.TryRemove(rights, out _);
-                return Grant(rights.Sandbox, slot.Unit.Sandbox, commands, desktop);
+                return Grant(rights.Sandbox, slot.Unit.Sandbox, commands, environment.AllowsEscape, desktop, parts);
             }
             finally
             {
@@ -103,35 +109,39 @@ internal sealed class ProvisionedEnvironmentSession(
         }
     }
 
-    /// <summary>The running desktop with this name, started when it is not running.</summary>
-    private async ValueTask<OpenDesktop> OpenDesktopAsync(string name, DesktopSlot slot, CancellationToken cancellationToken)
+    /// <summary>The running part in the slot, started when it is not running.</summary>
+    private async ValueTask<TOpen> OpenAsync<TDefinition, TOpen>(
+        string name, PartSlot<TDefinition, TOpen> slot, Func<ProvisionedPlace, string, TDefinition, CancellationToken, Task<TOpen>> start,
+        CancellationToken cancellationToken)
+        where TDefinition : EnvironmentPartDefinition where TOpen : class, IOpenPart
     {
+        var part = new EnvironmentPartRef(slot.Definition.Kind, name);
         await slot.Gate.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
             ObjectDisposedException.ThrowIf(Volatile.Read(ref _closed), this);
             if (slot.Deleted)
-                throw Missing("desktop", name, _desktops.Keys);
-            if (slot.Desktop is { } running)
+                throw new AgentEnvironmentException(EnvironmentErrorCodes.PartMissing, $"The {part.Kind} '{name}' was deleted.");
+            if (slot.Open is { } running)
             {
                 if (await running.FindEndAsync(cancellationToken).ConfigureAwait(false) is not { } reason)
                     return running;
-                _failed[name] = new(new(EnvironmentPartKinds.Desktop, name), reason);
-                slot.Desktop = null;
+                _failed[part] = new(part, reason);
+                slot.Open = null;
                 // What is left of it may not close any more.
                 try { await running.DisposeAsync().ConfigureAwait(false); }
                 catch (AggregateException) { }
             }
 
-            try { slot.Desktop = await environment.OpenDesktopAsync(_place, name, slot.Definition, cancellationToken).ConfigureAwait(false); }
+            try { slot.Open = await start(_place, name, slot.Definition, cancellationToken).ConfigureAwait(false); }
             catch (Exception error) when (!cancellationToken.IsCancellationRequested)
             {
-                _failed[name] = new(new(EnvironmentPartKinds.Desktop, name), error.Message);
+                _failed[part] = new(part, error.Message);
                 throw;
             }
 
-            _failed.TryRemove(name, out _);
-            return slot.Desktop;
+            _failed.TryRemove(part, out _);
+            return slot.Open;
         }
         finally
         {
@@ -140,7 +150,9 @@ internal sealed class ProvisionedEnvironmentSession(
     }
 
     public EnvironmentFeatures Features => environment.Describe(
-        _sandboxes, _desktops.ToDictionary(static desktop => desktop.Key, static desktop => desktop.Value.Definition, StringComparer.Ordinal));
+        _sandboxes,
+        _desktops.ToDictionary(static desktop => desktop.Key, static desktop => desktop.Value.Definition, StringComparer.Ordinal),
+        _parts.ToDictionary(static part => part.Key, static part => part.Value.Definition, StringComparer.Ordinal));
 
     public async ValueTask CreateAsync(string name, EnvironmentPartDefinition part, CancellationToken cancellationToken = default)
     {
@@ -162,7 +174,13 @@ internal sealed class ProvisionedEnvironmentSession(
                     if (_desktops.ContainsKey(name))
                         throw Exists();
                     environment.CheckCreated(name, desktop, _desktops.Select(static other => KeyValuePair.Create(other.Key, other.Value.Definition)));
-                    _desktops = With(_desktops, name, new DesktopSlot(desktop));
+                    _desktops = With(_desktops, name, new(desktop));
+                    break;
+                case CustomPartDefinition custom:
+                    if (_parts.ContainsKey(name))
+                        throw Exists();
+                    environment.CheckCreated(name, custom);
+                    _parts = With(_parts, name, new(custom));
                     break;
                 default:
                     throw Fixed(part.Kind);
@@ -186,7 +204,7 @@ internal sealed class ProvisionedEnvironmentSession(
     {
         ArgumentNullException.ThrowIfNull(part.Name);
         KeyValuePair<Rights, Slot>[] slots = [];
-        DesktopSlot? desktop = null;
+        IPartSlot? other = null;
         await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
@@ -210,15 +228,10 @@ internal sealed class ProvisionedEnvironmentSession(
 
                     break;
                 case EnvironmentPartKinds.Desktop:
-                    if (!_desktops.TryGetValue(part.Name, out desktop))
-                        throw Missing(part.Kind, part.Name, _desktops.Keys);
-                    if (delete)
-                    {
-                        RefuseDeclared(declaredDesktops.ContainsKey(part.Name));
-                        _desktops = Without(_desktops, part.Name);
-                    }
-
-                    _failed.TryRemove(part.Name, out _);
+                    _desktops = Taken(_desktops, declaredDesktops.ContainsKey(part.Name));
+                    break;
+                case EnvironmentPartKinds.Custom:
+                    _parts = Taken(_parts, declaredParts.ContainsKey(part.Name));
                     break;
                 default:
                     throw Fixed(part.Kind);
@@ -242,19 +255,22 @@ internal sealed class ProvisionedEnvironmentSession(
             finally { slot.Gate.Release(); }
         }
 
-        if (desktop is not null)
-        {
-            await desktop.Gate.WaitAsync(CancellationToken.None).ConfigureAwait(false);
-            try
-            {
-                desktop.Deleted = delete;
-                await CloseAsync(desktop, failures).ConfigureAwait(false);
-            }
-            finally { desktop.Gate.Release(); }
-        }
+        if (other is not null)
+            await other.CloseAsync(delete, failures).ConfigureAwait(false);
 
         if (failures.Count > 0)
             throw new AggregateException($"The {part.Kind} '{part.Name}' did not close cleanly.", failures);
+
+        IReadOnlyDictionary<string, TSlot> Taken<TSlot>(IReadOnlyDictionary<string, TSlot> parts, bool declared) where TSlot : IPartSlot
+        {
+            if (!parts.TryGetValue(part.Name, out var slot))
+                throw Missing(part.Kind, part.Name, parts.Keys);
+            if (delete)
+                RefuseDeclared(declared);
+            other = slot;
+            _failed.TryRemove(part, out _);
+            return delete ? Without(parts, part.Name) : parts;
+        }
 
         void RefuseDeclared(bool declared)
         {
@@ -268,7 +284,7 @@ internal sealed class ProvisionedEnvironmentSession(
         EnvironmentErrorCodes.FeatureMissing,
         $"A {kind} cannot be changed while the environment is open. " + (kind == EnvironmentPartKinds.Folder
             ? "Add another environment that has the folder."
-            : "Sandboxes and desktops can."));
+            : "Sandboxes, desktops and parts of your own can."));
 
     private static Dictionary<string, T> With<T>(IReadOnlyDictionary<string, T> parts, string name, T part) =>
         new(parts, StringComparer.Ordinal) { [name] = part };
@@ -292,18 +308,6 @@ internal sealed class ProvisionedEnvironmentSession(
         finally { slot.Unit = null; }
     }
 
-    /// <summary>Ends the desktop in the slot. The caller holds its gate.</summary>
-    private static async ValueTask CloseAsync(DesktopSlot slot, List<Exception> failures)
-    {
-        try
-        {
-            if (slot.Desktop is { } desktop)
-                await desktop.DisposeAsync().ConfigureAwait(false);
-        }
-        catch (Exception error) { failures.Add(error); }
-        finally { slot.Desktop = null; }
-    }
-
     public async ValueTask DisposeAsync()
     {
         Slot[] slots;
@@ -322,12 +326,8 @@ internal sealed class ProvisionedEnvironmentSession(
         }
 
         List<Exception> failures = [];
-        foreach (var slot in _desktops.Values)
-        {
-            await slot.Gate.WaitAsync().ConfigureAwait(false);
-            try { await CloseAsync(slot, failures).ConfigureAwait(false); }
-            finally { slot.Gate.Release(); }
-        }
+        foreach (var slot in _desktops.Values.Concat<IPartSlot>(_parts.Values))
+            await slot.CloseAsync(delete: false, failures).ConfigureAwait(false);
 
         foreach (var slot in slots)
         {
@@ -373,9 +373,6 @@ internal sealed class ProvisionedEnvironmentSession(
     /// <summary>The lesser of what the agent asks for and what the sandbox has.</summary>
     private (Rights Rights, bool Commands) Resolve(AgentEnvironmentSettings settings, SandboxDefinition sandbox)
     {
-        if (settings.Browser?.Name is not null)
-            throw new AgentEnvironmentException(
-                EnvironmentErrorCodes.FeatureMissing, "The agent uses a browser, but this runtime's environment has none.");
         var granted = new SortedDictionary<string, FolderAccess>(StringComparer.Ordinal);
         if (settings.Files is null or { Every: not null })
         {
@@ -455,6 +452,14 @@ internal sealed class ProvisionedEnvironmentSession(
             $"The agent's settings or its sandbox limit its access to {what}, but desktop '{name}' has more, and an agent can use everything on its desktop.");
     }
 
+    private IReadOnlyList<IAgentEnvironmentPart> PartsFor(AgentEnvironmentSettings settings)
+    {
+        var parts = _parts;
+        return settings.Parts is not { Count: > 0 } names ? [] : names.Select(name => parts.TryGetValue(name, out var slot)
+            ? new AgentPart(this, name, slot)
+            : throw Missing(EnvironmentPartKinds.Custom, name, parts.Keys)).ToArray();
+    }
+
     private static AgentEnvironmentException Missing(string kind, string name, IEnumerable<string> known)
     {
         string names = string.Join(", ", known.Order(StringComparer.Ordinal));
@@ -462,7 +467,8 @@ internal sealed class ProvisionedEnvironmentSession(
             $"There is no {kind} named '{name}'. " + (names.Length == 0 ? $"The environment has no {kind}." : $"There is: {names}."));
     }
 
-    private Access Grant(string name, ProvisionedSandbox sandbox, bool commands, IAgentDesktop? desktop) => new(
+    internal static IAgentEnvironmentAccess Grant(
+        string name, ProvisionedSandbox sandbox, bool commands, bool escape, IAgentDesktop? desktop, IReadOnlyList<IAgentEnvironmentPart> parts) => new Access(
         name,
         sandbox.Workspace is { } workspace
             ? new EnvironmentFileAccess
@@ -482,31 +488,34 @@ internal sealed class ProvisionedEnvironmentSession(
                     sandbox.Target,
                     sandbox.Isolation,
                     sandbox.Workspace is { } folders ? folders.Paths.ToExecutionPath(folders.WorkingDirectory).Value : null,
-                    environment.AllowsEscape),
+                    escape),
                 Target = sandbox.Target,
                 Isolation = sandbox.Isolation,
                 EnforcementLocation = sandbox.EnforcementLocation,
                 Platform = sandbox.Platform,
-                EscapeAllowed = environment.AllowsEscape,
+                EscapeAllowed = escape,
             }
             : null,
-        desktop);
+        desktop,
+        parts);
 
-    private sealed record Access(string Sandbox, EnvironmentFileAccess? Files, EnvironmentCommandAccess? Commands, IAgentDesktop? Desktop)
-        : IAgentEnvironmentAccess;
+    private sealed record Access(
+        string Sandbox, EnvironmentFileAccess? Files, EnvironmentCommandAccess? Commands, IAgentDesktop? Desktop,
+        IReadOnlyList<IAgentEnvironmentPart> Parts) : IAgentEnvironmentAccess;
 
-    private sealed class AgentDesktop(ProvisionedEnvironmentSession session, string name, DesktopSlot slot) : IAgentDesktop
+    private sealed class AgentDesktop(
+        ProvisionedEnvironmentSession session, string name, PartSlot<DesktopDefinition, OpenDesktop> slot) : IAgentDesktop
     {
         private OpenDesktop? _opened;
 
         public string Name => name;
         public IReadOnlyList<DesktopApp> Apps => slot.Definition.Apps;
         public IOpenDesktop? Opened => Volatile.Read(ref _opened);
-        public IOpenDesktop? Running => slot.Desktop;
+        public IOpenDesktop? Running => slot.Open;
 
         public async ValueTask<IOpenDesktop> OpenAsync(CancellationToken cancellationToken = default)
         {
-            var desktop = await session.OpenDesktopAsync(name, slot, cancellationToken).ConfigureAwait(false);
+            var desktop = await session.OpenAsync(name, slot, session.StartDesktopAsync, cancellationToken).ConfigureAwait(false);
             if (Interlocked.CompareExchange(ref _opened, desktop, null) is { } used && used != desktop)
                 throw new AgentEnvironmentException(
                     EnvironmentErrorCodes.Lost, $"Desktop '{name}' ended while the agent worked on it. The next run gets a new one.");
@@ -514,17 +523,72 @@ internal sealed class ProvisionedEnvironmentSession(
         }
     }
 
-    private sealed class DesktopSlot(DesktopDefinition definition)
-    {
-        public DesktopDefinition Definition => definition;
+    private Task<OpenDesktop> StartDesktopAsync(ProvisionedPlace place, string name, DesktopDefinition desktop, CancellationToken cancellationToken) =>
+        environment.OpenDesktopAsync(place, name, desktop, cancellationToken);
 
-        /// <summary>The desktop was deleted; an agent may still hold the slot.</summary>
-        public bool Deleted { get; set; }
+    private Task<OpenCustomPart> StartPartAsync(ProvisionedPlace place, string name, CustomPartDefinition part, CancellationToken cancellationToken) =>
+        environment.OpenPartAsync(place, name, part, cancellationToken);
+
+    private sealed class AgentPart(
+        ProvisionedEnvironmentSession session, string name, PartSlot<CustomPartDefinition, OpenCustomPart> slot) : IAgentEnvironmentPart
+    {
+        private OpenCustomPart? _opened;
+
+        public string Name => name;
+        public Type Type => slot.Definition.Type;
+        public bool Opened => Volatile.Read(ref _opened) is not null;
+
+        public async ValueTask<object> OpenAsync(CancellationToken cancellationToken = default)
+        {
+            var part = await session.OpenAsync(name, slot, session.StartPartAsync, cancellationToken).ConfigureAwait(false);
+            if (Interlocked.CompareExchange(ref _opened, part, null) is { } used && used != part)
+                throw new AgentEnvironmentException(
+                    EnvironmentErrorCodes.Lost, $"Part '{name}' ended while the agent worked with it. The next run gets a new one.");
+            return part.Value;
+        }
+
+        public async ValueTask<bool> IsRunningAsync(CancellationToken cancellationToken = default) =>
+            Volatile.Read(ref _opened) is { } part && await part.FindEndAsync(cancellationToken).ConfigureAwait(false) is null;
+    }
+
+    private interface IPartSlot
+    {
+        /// <summary>Ends what runs in it, and keeps it from starting again when it was deleted.</summary>
+        ValueTask CloseAsync(bool delete, List<Exception> failures);
+    }
+
+    /// <summary>A desktop or a part of the application's own, started or not.</summary>
+    private sealed class PartSlot<TDefinition, TOpen>(TDefinition definition) : IPartSlot
+        where TDefinition : EnvironmentPartDefinition where TOpen : class, IOpenPart
+    {
+        private TOpen? _open;
+
+        public TDefinition Definition => definition;
+
+        /// <summary>It was deleted; an agent may still hold the slot.</summary>
+        public bool Deleted { get; private set; }
         public SemaphoreSlim Gate { get; } = new(1, 1);
-        private OpenDesktop? _desktop;
 
         /// <summary>Set under the gate; read without it by who only asks whether it runs.</summary>
-        public OpenDesktop? Desktop { get => Volatile.Read(ref _desktop); set => Volatile.Write(ref _desktop, value); }
+        public TOpen? Open { get => Volatile.Read(ref _open); set => Volatile.Write(ref _open, value); }
+
+        public async ValueTask CloseAsync(bool delete, List<Exception> failures)
+        {
+            // Who is starting it finishes first, so that what it started is closed too.
+            await Gate.WaitAsync().ConfigureAwait(false);
+            try
+            {
+                Deleted |= delete;
+                if (Open is { } open)
+                    await open.DisposeAsync().ConfigureAwait(false);
+            }
+            catch (Exception error) { failures.Add(error); }
+            finally
+            {
+                Open = null;
+                Gate.Release();
+            }
+        }
     }
 
     private sealed class Slot

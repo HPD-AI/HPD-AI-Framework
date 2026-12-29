@@ -18,6 +18,7 @@ public abstract class ProvisionedEnvironment : IAgentEnvironment
         Folders = new EnvironmentParts<FolderDefinition>(CheckNewFolder);
         Sandboxes = new EnvironmentParts<SandboxDefinition>(CheckSandbox);
         Desktops = new EnvironmentParts<DesktopDefinition>((name, desktop) => CheckDesktop(name, desktop, Desktops!));
+        Parts = new EnvironmentParts<CustomPartDefinition>(CheckPart);
         if (folder is not null)
         {
             Folders.AddUnchecked(EnvironmentPartNames.Default, new FolderDefinition(folder));
@@ -28,7 +29,7 @@ public abstract class ProvisionedEnvironment : IAgentEnvironment
         {
             CheckParts();
             Folders.Close();
-            return Describe(Sandboxes.Close(), Desktops.Close());
+            return Describe(Sandboxes.Close(), Desktops.Close(), Parts.Close());
         });
     }
 
@@ -47,6 +48,12 @@ public abstract class ProvisionedEnvironment : IAgentEnvironment
     /// </summary>
     public EnvironmentParts<DesktopDefinition> Desktops { get; }
 
+    /// <summary>
+    /// Things of the application's own, such as a database. An agent's tools reach one only when the agent's settings name it. More can be created
+    /// while the environment is open.
+    /// </summary>
+    public EnvironmentParts<CustomPartDefinition> Parts { get; }
+
     /// <summary>Internet access of every sandbox that sets none of its own.</summary>
     public SandboxInternet Internet
     {
@@ -54,7 +61,7 @@ public abstract class ProvisionedEnvironment : IAgentEnvironment
         init
         {
             ArgumentNullException.ThrowIfNull(value);
-            CheckInternet(EnvironmentPartNames.Default, value);
+            CheckInternet($"Sandbox '{EnvironmentPartNames.Default}'", value);
             field = value;
         }
     } = SandboxInternet.Blocked;
@@ -119,7 +126,7 @@ public abstract class ProvisionedEnvironment : IAgentEnvironment
         CheckFoldersApart();
         CheckParts();
         return ValueTask.FromResult<IEnvironmentSession>(
-            new ProvisionedEnvironmentSession(this, Folders.Close(), Sandboxes.Close(), Desktops.Close()));
+            new ProvisionedEnvironmentSession(this, Folders.Close(), Sandboxes.Close(), Desktops.Close(), Parts.Close()));
     }
 
     internal bool AllowsEscape => EscapeOffered;
@@ -163,6 +170,52 @@ public abstract class ProvisionedEnvironment : IAgentEnvironment
         }
     }
 
+    /// <summary>Starts a part of the application's own.</summary>
+    internal async Task<OpenCustomPart> OpenPartAsync(
+        ProvisionedPlace place, string name, CustomPartDefinition part, CancellationToken cancellationToken)
+    {
+        var start = new PartStart(name, async (services, token) =>
+        {
+            var sandbox = part.Sandbox ?? throw new InvalidOperationException(
+                $"Part '{name}' opens a sandbox and does not say which one. Set {nameof(CustomPartDefinition.Sandbox)} in its definition.");
+            var has = (sandbox.Folders ?? Folders.Select(static folder => folder.Key)).ToHashSet(StringComparer.Ordinal);
+            var request = Request(
+                Folders.Where(folder => has.Contains(folder.Key)).Select(folder => new GrantedFolder(
+                    folder.Key, folder.Value, folder.Value.ReadOnly || sandbox.ReadOnly ? FolderAccess.ReadOnly : FolderAccess.ReadWrite)).ToArray(),
+                Folders.Where(folder => !has.Contains(folder.Key)).Select(static folder => folder.Value).ToArray(),
+                InternetOf(sandbox));
+            return await place.OpenAsync(request with { Services = services ?? [] }, token).ConfigureAwait(false);
+        });
+        try
+        {
+            var value = await part.StartObjectAsync(start, cancellationToken).ConfigureAwait(false) ??
+                throw new InvalidOperationException($"Part '{name}' started as null.");
+            return new OpenCustomPart(name, value, start.Unit);
+        }
+        catch
+        {
+            if (start.Unit is { } unit)
+                await unit.DisposeAsync().ConfigureAwait(false);
+            throw;
+        }
+    }
+
+    private sealed class PartStart(
+        string name, Func<IReadOnlyList<SandboxServiceRequest>?, CancellationToken, Task<ProvisionedUnit>> open) : IEnvironmentPartStart
+    {
+        public string Name => name;
+        public ProvisionedUnit? Unit { get; private set; }
+
+        public async ValueTask<IAgentEnvironmentAccess> OpenSandboxAsync(
+            IReadOnlyList<SandboxServiceRequest>? services = null, CancellationToken cancellationToken = default)
+        {
+            if (Unit is not null)
+                throw new InvalidOperationException($"Part '{name}' already opened its sandbox.");
+            Unit = await open(services, cancellationToken).ConfigureAwait(false);
+            return ProvisionedEnvironmentSession.Grant(name, Unit.Sandbox, commands: true, escape: false, desktop: null, parts: []);
+        }
+    }
+
     internal SandboxInternet InternetOfDesktops => DesktopInternet;
 
     /// <summary>The names of the folders a desktop has.</summary>
@@ -203,14 +256,40 @@ public abstract class ProvisionedEnvironment : IAgentEnvironment
         if (name == EnvironmentPartNames.Default)
             throw new ArgumentException("The default sandbox has the environment's own settings; set those instead.", nameof(name));
         if (sandbox.Internet is { } internet)
-            CheckInternet(name, internet);
+            CheckInternet($"Sandbox '{name}'", internet);
     }
+
+    private void CheckPart(string name, CustomPartDefinition part)
+    {
+        if (part.Feature is { } feature && (string.IsNullOrWhiteSpace(feature) || feature.Any(char.IsWhiteSpace) || ReservedFeatures.Contains(feature)))
+            throw new ArgumentException($"Part '{name}' calls itself '{feature}', which is empty, has spaces, or already has a meaning.", nameof(part));
+        if (part.Sandbox is null)
+            return;
+        if (!SeparatesUnits)
+            throw new AgentEnvironmentException(
+                EnvironmentErrorCodes.LimitNotEnforceable, $"Part '{name}' has a sandbox, and this environment cannot keep it apart from the agents.");
+        if (part.Sandbox.Internet is { } internet)
+            CheckInternet($"Part '{name}'", internet);
+    }
+
+    private static readonly string[] ReservedFeatures =
+    [
+        EnvironmentFeatureIds.Files, EnvironmentFeatureIds.Commands, EnvironmentFeatureIds.Desktop, EnvironmentFeatureIds.Parts,
+        EnvironmentFeatureIds.Internet, EnvironmentFeatureIds.Escape,
+    ];
 
     /// <summary>Refuses a sandbox that is to be added while the environment is open.</summary>
     internal void CheckCreated(string name, SandboxDefinition sandbox)
     {
         CheckSandbox(name, sandbox);
-        CheckSandboxFolders(name, sandbox);
+        CheckSandboxFolders($"Sandbox '{name}'", sandbox);
+    }
+
+    /// <summary>Refuses a part that is to be added while the environment is open.</summary>
+    internal void CheckCreated(string name, CustomPartDefinition part)
+    {
+        CheckPart(name, part);
+        CheckSandboxFolders($"Part '{name}'", part.Sandbox);
     }
 
     /// <summary>Refuses a desktop that is to be added while the environment is open.</summary>
@@ -241,17 +320,19 @@ public abstract class ProvisionedEnvironment : IAgentEnvironment
     // Folders can be declared after what names them. Nobody may have set the internet access, and the environment may not offer what it then is.
     private void CheckParts()
     {
-        CheckInternet(EnvironmentPartNames.Default, Internet);
+        CheckInternet($"Sandbox '{EnvironmentPartNames.Default}'", Internet);
         foreach (var (name, sandbox) in Sandboxes)
-            CheckSandboxFolders(name, sandbox);
+            CheckSandboxFolders($"Sandbox '{name}'", sandbox);
+        foreach (var (name, part) in Parts)
+            CheckSandboxFolders($"Part '{name}'", part.Sandbox);
         foreach (var (name, desktop) in Desktops)
             CheckDesktopFolders(name, desktop);
     }
 
-    private void CheckSandboxFolders(string name, SandboxDefinition sandbox)
+    private void CheckSandboxFolders(string what, SandboxDefinition? sandbox)
     {
-        foreach (string folder in sandbox.Folders ?? [])
-            FolderNamed(folder, $"Sandbox '{name}'");
+        foreach (string folder in sandbox?.Folders ?? [])
+            FolderNamed(folder, what);
     }
 
     private void CheckDesktopFolders(string name, DesktopDefinition desktop)
@@ -268,12 +349,12 @@ public abstract class ProvisionedEnvironment : IAgentEnvironment
         Folders.FirstOrDefault(known => known.Key == folder).Value ?? throw new AgentEnvironmentException(
             EnvironmentErrorCodes.PartMissing, $"{by} names folder '{folder}', which the environment does not have.");
 
-    private void CheckInternet(string sandbox, SandboxInternet internet)
+    private void CheckInternet(string what, SandboxInternet internet)
     {
         if (!InternetModes.Contains(internet.Mode))
             throw new AgentEnvironmentException(
                 EnvironmentErrorCodes.FeatureMissing,
-                $"Sandbox '{sandbox}' asks for internet access '{ModeName(internet.Mode)}', and this environment offers {string.Join(", ", InternetModes.Select(ModeName))}.");
+                $"{what} asks for internet access '{ModeName(internet.Mode)}', and this environment offers {string.Join(", ", InternetModes.Select(ModeName))}.");
     }
 
     // An agent granted only the outer folder would reach the inner one through it, whatever the inner one's own access.
@@ -316,9 +397,10 @@ public abstract class ProvisionedEnvironment : IAgentEnvironment
             inner.StartsWith(Path.EndsInDirectorySeparator(boundary) ? boundary : boundary + Path.DirectorySeparatorChar, comparison);
     }
 
-    /// <summary>What it offers with these sandboxes, besides the default one, and desktops.</summary>
+    /// <summary>What it offers with these sandboxes, besides the default one, desktops and other parts.</summary>
     internal EnvironmentFeatures Describe(
-        IReadOnlyDictionary<string, SandboxDefinition> sandboxes, IReadOnlyDictionary<string, DesktopDefinition> desktops)
+        IReadOnlyDictionary<string, SandboxDefinition> sandboxes, IReadOnlyDictionary<string, DesktopDefinition> desktops,
+        IReadOnlyDictionary<string, CustomPartDefinition> parts)
     {
         var features = new List<EnvironmentFeature>
         {
@@ -353,9 +435,25 @@ public abstract class ProvisionedEnvironment : IAgentEnvironment
             });
         }
 
+        if (parts.Count > 0)
+        {
+            features.Add(Offer(EnvironmentFeatureIds.Parts, parts));
+            features.AddRange(parts.Where(static part => part.Value.Feature is not null)
+                .GroupBy(static part => part.Value.Feature!, StringComparer.Ordinal).Select(same => Offer(same.Key, same)));
+        }
+
         if (EscapeOffered)
             features.Add(new(EnvironmentFeatureIds.Escape));
         return new EnvironmentFeatures(features);
+
+        EnvironmentFeature Offer(string id, IEnumerable<KeyValuePair<string, CustomPartDefinition>> of) => new(id)
+        {
+            CanCreate = true,
+            Parts = of.Select(part => new EnvironmentFeaturePart(part.Key)
+            {
+                Facts = part.Value.Sandbox is { } sandbox ? SandboxFacts(sandbox) : new Dictionary<string, string>(),
+            }).ToArray(),
+        };
 
         Dictionary<string, string> SandboxFacts(SandboxDefinition sandbox)
         {
