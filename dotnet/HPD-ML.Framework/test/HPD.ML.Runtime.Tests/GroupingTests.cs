@@ -3,6 +3,9 @@ namespace HPD.ML.Runtime.Tests;
 using System.Diagnostics.Metrics;
 using HPD.ML.Abstractions;
 using HPD.ML.Core;
+using HPD.ML.Regression;
+using HPD.ML.Serialization.Zip;
+using HPD.ML.Transforms;
 
 [Collection("gate")]
 public class GroupingTests : ModelFiles
@@ -149,6 +152,109 @@ public class GroupingTests : ModelFiles
         for (int round = 0; round < 20 && groups.Sizes.Count == 0; round++)
             await Task.WhenAll(Enumerable.Range(0, 100).Select(_ => Task.Run(() => own["price"].PredictAsync(Sizes(1)))));
         Assert.Equal(grouped, groups.Sizes.Count > 0);
+    }
+
+    [Fact]
+    public async Task RowsOfDifferentLengths_AreNotPutTogether()
+    {
+        var sizes = new List<int>();
+        var serializer = Gate.Serializer();
+        serializer.RegisterTransformCodec(new Step.Codec("test.sum", () => new Step(sizes)));
+        await using var models = new ModelRuntime(new() { MaxConcurrentCalls = 1, Serializer = serializer });
+        var data = InMemoryDataHandle.FromColumns(
+            ("Tokens", Enumerable.Range(0, 20).Select(i => new float[] { i, 0 }).ToArray()),
+            ("Price", Enumerable.Range(0, 20).Select(i => 2f * i).ToArray()));
+        var learner = new Gate() | new Step(sizes) | ITransform.Concatenate("Features", "Size")
+            | ILearner.OrdinaryLeastSquares("Price", options: new() { L2Regularization = 0 });
+        await models.LoadAsync("price", Saved(learner.Fit(data), "tokens", serializer), new() { Group = true });
+        static IDataHandle Tokens(params float[][] rows) => InMemoryDataHandle.FromColumns(("Tokens", rows));
+        sizes.Clear();
+
+        Gate.Open.Reset();
+        Task<ModelAnswer> first;
+        Task<ModelAnswer>[] rest;
+        try
+        {
+            first = models["price"].PredictAsync(Tokens([0, 0]));
+            Assert.True(await Gate.Entered.WaitAsync(TimeSpan.FromSeconds(30)));
+            rest =
+            [
+                models["price"].PredictAsync(Tokens([1, 0])), models["price"].PredictAsync(Tokens([2, 0])),
+                models["price"].PredictAsync(Tokens([1, 1, 1])),
+                models["price"].PredictAsync(Tokens([1], [1, 3])) // of two lengths itself
+            ];
+        }
+        finally
+        {
+            Gate.Open.Set();
+        }
+
+        var answers = await Task.WhenAll(rest);
+        await first;
+        Assert.Equal([[2f], [4f], [6f], [2f, 8f]], answers.Select(Rounded));
+        Assert.DoesNotContain(-1, sizes); // the step was never given rows of two lengths from different calls
+    }
+
+    [Fact]
+    public async Task AModelThatKeepsFailingOnGroups_IsNotGroupedAgain()
+    {
+        var sizes = new List<int>();
+        var serializer = Gate.Serializer();
+        serializer.RegisterTransformCodec(new Step.Codec("test.alone", () => new Step(sizes, alone: true)));
+        using var groups = new Groups();
+        await using var models = new ModelRuntime(new() { MaxConcurrentCalls = 1, Serializer = serializer });
+        var path = Priced(2, "alone", serializer, new Gate() | new Step(sizes, alone: true));
+        await models.LoadAsync("price", path, new() { Group = true });
+        sizes.Clear();
+
+        for (int round = 0; round < 5; round++)
+        {
+            var answers = await Together(models, Sizes(1), Sizes(2));
+            Assert.Equal([[2f], [4f]], answers.Select(Rounded));
+        }
+
+        Assert.Equal(3, sizes.Count(rows => rows == 2));
+        Assert.Equal(1, groups.Stopped);
+    }
+
+    /// <summary>
+    /// A step that notes the rows it is given. With Tokens it adds them into Size, and notes -1 for rows of two lengths.
+    /// With <c>alone</c> it refuses two rows, which a group of two calls has and the training data has not.
+    /// </summary>
+    private sealed class Step(List<int> seen, bool alone = false) : ITransform, IRequiresColumns
+    {
+        public IEnumerable<ColumnRequirement> RequiredColumns => alone ? [] : [new("Tokens")];
+        public TransformProperties Properties => new() { PreservesRowCount = true };
+
+        public ISchema GetOutputSchema(ISchema inputSchema)
+            => alone ? inputSchema : new Schema([.. inputSchema.Columns, new Column("Size", new FieldType(typeof(float)))]);
+
+        public IDataHandle Apply(IDataHandle input)
+        {
+            if (alone)
+            {
+                int rows = Column<float>(input, "Size").Length;
+                lock (seen)
+                    seen.Add(rows);
+                return rows == 2 ? throw new InvalidOperationException("One row at a time.") : input;
+            }
+
+            var tokens = Column<float[]>(input, "Tokens");
+            lock (seen)
+                seen.Add(tokens.Select(t => t.Length).Distinct().Count() > 1 && tokens.Length > 2 ? -1 : tokens.Length);
+            var sums = tokens.Select(t => t.Sum()).ToArray();
+            return input.Schema.FindByName("Price") is null
+                ? InMemoryDataHandle.FromColumns(("Tokens", tokens), ("Size", sums))
+                : InMemoryDataHandle.FromColumns(("Tokens", tokens), ("Size", sums), ("Price", Column<float>(input, "Price")));
+        }
+
+        public sealed class Codec(string id, Func<Step> make) : IModelCodec<Step>
+        {
+            public string TypeId => id;
+            public int Version => 1;
+            public void Write(Step value, ModelWriter writer) { }
+            public Step Read(ModelReader reader) => make();
+        }
     }
 
     [Fact]

@@ -117,10 +117,38 @@ public sealed partial class ModelRuntime
         return group;
     }
 
+    /// <summary>
+    /// The same columns, and arrays in them of the same lengths: rows of different lengths cannot be computed as one.
+    /// </summary>
     private static bool Alike(GroupedCall first, GroupedCall next)
-        => first.Inputs.Schema.Columns.All(a => next.Inputs.Schema.FindByName(a.Name) is { } b
-            && a.Type.ClrType == b.Type.ClrType
-            && (a.Type.Dimensions ?? []).SequenceEqual(b.Type.Dimensions ?? []));
+        => first.Lengths is { } lengths && next.Lengths is { } others && lengths.SequenceEqual(others)
+            && first.Inputs.Schema.Columns.All(a => next.Inputs.Schema.FindByName(a.Name) is { } b
+                && a.Type.ClrType == b.Type.ClrType
+                && (a.Type.Dimensions ?? []).SequenceEqual(b.Type.Dimensions ?? []));
+
+    /// <summary>The length of the arrays in each column that holds arrays, or null if they differ within a column.</summary>
+    private static int[]? LengthsOf(InMemoryDataHandle rows, ModelOperation asked)
+    {
+        var lengths = new List<int>();
+        foreach (var name in asked.Inputs.Columns.Select(c => c.Name).Distinct())
+        {
+            var values = rows.Column(name);
+            if (values.GetType().GetElementType() is not { IsArray: true })
+                continue;
+            int length = -1;
+            foreach (var value in values)
+            {
+                int here = value is Array one ? one.Length : -1;
+                if (here < 0 || (length >= 0 && here != length))
+                    return null;
+                length = here;
+            }
+
+            lengths.Add(length);
+        }
+
+        return [.. lengths];
+    }
 
     private void Run(Entry entry, IModel model, List<GroupedCall> group)
     {
@@ -142,6 +170,7 @@ public sealed partial class ModelRuntime
 
         if (together is not null && entry.Proven)
         {
+            entry.Failures = 0;
             _metrics.Grouped(entry.Name, group.Count);
             for (int i = 0; i < group.Count; i++)
                 group[i].Done.TrySetResult(together[i]);
@@ -149,19 +178,36 @@ public sealed partial class ModelRuntime
         }
 
         // The first group of a version is also run apart, and grouping is only kept if the answers are the same.
-        bool same = together is not null;
+        bool same = together is not null, allAlone = true;
         for (int i = 0; i < group.Count; i++)
-            if (Alone(entry, model, group[i]) is { } alone && same)
-                same = Same(alone, together![i].Rows);
-        if (entry.Proven)
-            return;
-        if (same)
-            entry.Proven = true;
-        else if (together is not null)
         {
-            entry.Grouping = false;
-            _metrics.GroupingStopped(entry.Name);
+            var alone = Alone(entry, model, group[i]);
+            allAlone &= alone is not null;
+            if (alone is not null && same)
+                same = Same(alone, together![i].Rows);
         }
+
+        if (together is null)
+        {
+            // Every call ran alone but not with the others: after a few such groups there is no use in trying.
+            if (allAlone && Interlocked.Increment(ref entry.Failures) == FailedGroups)
+                Stop(entry);
+        }
+        else if (!entry.Proven)
+        {
+            if (same)
+                entry.Proven = true;
+            else
+                Stop(entry);
+        }
+    }
+
+    private const int FailedGroups = 3;
+
+    private void Stop(Entry entry)
+    {
+        entry.Grouping = false;
+        _metrics.GroupingStopped(entry.Name);
     }
 
     private IDataHandle? Alone(Entry entry, IModel model, GroupedCall call)
@@ -269,6 +315,7 @@ public sealed partial class ModelRuntime
     {
         public InMemoryDataHandle Inputs { get; } = inputs;
         public ModelOperation Asked { get; } = asked;
+        public int[]? Lengths { get; } = LengthsOf(inputs, asked);
         public TaskCompletionSource<(IDataHandle Rows, TimeSpan Took)> Done { get; } =
             new(TaskCreationOptions.RunContinuationsAsynchronously);
     }
