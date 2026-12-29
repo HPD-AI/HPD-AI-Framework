@@ -104,7 +104,7 @@ public sealed class SsaChangePointDetector : IScanTransform<SsaAnomalyState>, IR
             (float)Math.Exp(state.LogMartingale)));
     }
 
-    public IStateSerializer<SsaAnomalyState>? StateSerializer => null;
+    public IStateSerializer<SsaAnomalyState> StateSerializer => new SsaAnomalyStateSerializer(_params, _scoreWindowSize);
 
     public IDataHandle Apply(IDataHandle input)
         => new ScanDataHandle<SsaAnomalyState>(this, input);

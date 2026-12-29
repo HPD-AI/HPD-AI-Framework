@@ -32,6 +32,8 @@ public sealed partial class Tensor
     public static Tensor Log(Tensor x) => Each(Op.Log, x);
     /// <summary>The square root of each number, which must not be below 0. Its slope at 0 is infinite.</summary>
     public static Tensor Sqrt(Tensor x) => Each(Op.Sqrt, x);
+    /// <summary>The cosine of each number.</summary>
+    public static Tensor Cos(Tensor x) => Each(Op.Cos, x);
     /// <summary>Squeezes each number to between 0 and 1. 0 becomes 0.5.</summary>
     public static Tensor Sigmoid(Tensor x) => Each(Op.Sigmoid, x);
     /// <summary>Squeezes each number to between -1 and 1. 0 stays 0.</summary>
@@ -48,6 +50,25 @@ public sealed partial class Tensor
     }
 
     private static Tensor Named(string function, Tensor x) => new(x.Op, x.Sizes, x.Inputs, x.Args, x.Value) { Custom = x.Custom, Function = function };
+
+    /// <summary>
+    /// The nearest whole number of each, and of two as near, the even one. NaN stays NaN. No gradient goes through it,
+    /// because it hardly ever changes: give it one of your own with <see cref="WithGradient"/>.
+    /// </summary>
+    public static Tensor RoundToWhole(Tensor x) => Each(Op.Round, x);
+
+    // The most numbers of a row whose sum of products of bytes and -1, 0 or 1 is still exact as a float.
+    internal const int MostByteInner = 1 << 17;
+
+    /// <summary>See <see cref="Op.ByteMatMul"/>.</summary>
+    internal static Tensor ByteMatMul(Tensor rows, Tensor matrix)
+    {
+        if (rows.Sizes.Length != 2 || matrix.Sizes.Length != 2 || rows.Sizes[1] != matrix.Sizes[0])
+            throw new ArgumentException($"Cannot multiply {rows} by {matrix}.");
+        if (rows.Sizes[1] > MostByteInner)
+            throw new ArgumentException($"A row of {rows} is too long for ternary weights: at most {MostByteInner} numbers.");
+        return new(Op.ByteMatMul, [rows.Sizes[0], matrix.Sizes[1]], [rows, matrix]);
+    }
 
     /// <summary>Cuts everything to between -limit and limit. NaN stays NaN.</summary>
     public static Tensor Clamp(Tensor x, float limit)
@@ -178,29 +199,51 @@ public sealed partial class Tensor
 
         int[] lead = Common(a, b, a.Sizes[..^2], b.Sizes[..^2]);
         return new(Op.MatMul, [.. lead, a.Sizes[^2], b.Sizes[^1]],
-            [Expand(a, [.. lead, .. a.Sizes[^2..]]), Expand(b, [.. lead, .. b.Sizes[^2..]])]);
+            [Expand(a, [.. lead, .. a.Sizes[^2..]]), Expand(b, [.. lead, .. b.Sizes[^2..]])],
+            PrecisionArgs());
     }
 
     /// <summary>
     /// Moves every filter over the images. x is rows, channels, height, width; filters is out, in, height, width.
     /// </summary>
-    public static Tensor Conv(Tensor x, Tensor filters, int stride = 1, int padding = 0)
+    /// <param name="stride">How far a filter moves from one place to the next.</param>
+    /// <param name="padding">How many zeros are around an image, on every side.</param>
+    /// <param name="dilation">How far apart the pixels are that neighbours in a filter meet. Above 1, a filter covers more of an image.</param>
+    /// <param name="groups">
+    /// Divides the channels and the filters into so many parts, and each part of the filters only looks at its part of
+    /// the channels. So the second size of the filters is the channels / groups. With as many groups as channels, every
+    /// channel has filters of its own.
+    /// </param>
+    public static Tensor Conv(Tensor x, Tensor filters, int stride = 1, int padding = 0, int dilation = 1, int groups = 1)
     {
         if (x.Sizes.Length != 4)
             throw new ArgumentException(
                 $"An image is rows, channels, height and width, not {x}. Declare the column's size as (channels, height, width), or use Reshape.");
         if (filters.Sizes.Length != 4)
             throw new ArgumentException($"Filters are out, in, height and width, not {filters}.");
-        if (stride < 1 || padding < 0)
-            throw new ArgumentException($"The stride must be at least 1 and the padding at least 0, not {stride} and {padding}.");
-
-        int height = x.Sizes[2] + 2 * padding - filters.Sizes[2];
-        int width = x.Sizes[3] + 2 * padding - filters.Sizes[3];
-        if (x.Sizes[1] != filters.Sizes[1] || height < 0 || width < 0)
+        if (stride < 1 || padding < 0 || dilation < 1 || groups < 1)
             throw new ArgumentException(
-                $"Filters of {filters} do not fit {x} with a padding of {padding}. The second sizes must be the same, and a filter cannot be larger than the image.");
-        return new(Op.Conv, [x.Sizes[0], filters.Sizes[0], height / stride + 1, width / stride + 1], [x, filters], [stride, padding]);
+                $"The stride, dilation and groups must be at least 1 and the padding at least 0, not stride {stride}, dilation {dilation}, " +
+                $"groups {groups} and padding {padding}.");
+        if (x.Sizes[1] != (long)filters.Sizes[1] * groups || filters.Sizes[0] % groups != 0)
+            throw new ArgumentException(
+                $"Filters of {filters} do not fit {x} in {groups} groups. The channels must be the second size of the filters " +
+                "times the groups, and the groups must divide the number of filters.");
+
+        // How much of an image a filter covers. In long, because a large dilation reaches far.
+        long height = x.Sizes[2] + 2L * padding - (dilation * (filters.Sizes[2] - 1L) + 1);
+        long width = x.Sizes[3] + 2L * padding - (dilation * (filters.Sizes[3] - 1L) + 1);
+        if (height < 0 || width < 0)
+            throw new ArgumentException(
+                $"Filters of {filters} with a dilation of {dilation} are larger than {x} with a padding of {padding}.");
+        return new(Op.Conv, [x.Sizes[0], filters.Sizes[0], (int)(height / stride) + 1, (int)(width / stride) + 1], [x, filters],
+            [stride, padding, dilation, groups]);
     }
+
+    /// <summary>
+    /// Adds up along one axis, each number with all before it: 1, 2, 3 becomes 1, 3, 6. The shape stays.
+    /// </summary>
+    public static Tensor CumSum(Tensor x, int axis = -1) => new(Op.CumSum, x.Sizes, [x], [Axis(x, axis), 0]);
 
     /// <summary>The largest value in every square of the images. A rest at the right or bottom edge is dropped.</summary>
     public static Tensor MaxPool(Tensor x, int size)
@@ -291,6 +334,19 @@ public sealed partial class Tensor
         }
 
         return Unpack(Loop.Run(Pack(start, 0f), max, Going, Round));
+    }
+
+    /// <summary>The target with a slice along one axis replaced by these values, from a position on. See <see cref="Cache.Write"/>.</summary>
+    internal static Tensor Put(Tensor target, Tensor values, int axis, Tensor at)
+    {
+        axis = Axis(target, axis);
+        if (at.Length != 1)
+            throw new ArgumentException($"The position is one number, not {at}.");
+        if (values.Sizes.Length != target.Sizes.Length
+            || Enumerable.Range(0, target.Sizes.Length).Any(d => d == axis ? values.Sizes[d] > target.Sizes[d] : values.Sizes[d] != target.Sizes[d]))
+            throw new ArgumentException(
+                $"{values} cannot be written into {target} along axis {axis}. All other sizes must be the same, and that one not larger.");
+        return new(Op.Put, target.Sizes, [target, values, at], [axis]);
     }
 
     /// <summary>The numbers of value, but with your own gradient for x.</summary>

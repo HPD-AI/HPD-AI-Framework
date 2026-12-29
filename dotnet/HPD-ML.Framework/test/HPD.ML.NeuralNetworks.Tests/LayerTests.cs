@@ -82,6 +82,45 @@ public class LayerTests
     }
 
     [Fact]
+    public void Conv2D_InGroupsAndSpreadOut_KeepsTheSize_AndIsSavedAndLoaded()
+    {
+        var photo = new Values([.. Enumerable.Range(0, 2 * 4 * 6 * 5).Select(i => i % 7 * 0.25f - 0.5f)], 2, 4, 6, 5);
+        Values Gives(Module layer) => new Step(x => [layer.Forward(x[0])], training: false).Run(photo)[0];
+        Assert.Equal([2, 6, 6, 5], Gives(new Conv2D(6, dilation: 2, groups: 2)).Shape);
+        Assert.Equal([2, 4, 3, 3], Gives(new Conv2D(4, stride: 2, groups: 4)).Shape);
+        foreach (var (layer, message) in new[] { (new Conv2D(4, groups: 3), "divide"), (new Conv2D(3, groups: 2), "divide"), (new Conv2D(4, groups: 0), "at least 1"), (new Conv2D(4, dilation: 0), "at least 1") })
+            Assert.Contains(message, Assert.ThrowsAny<Exception>(() => Gives(layer)).ToString());
+
+        var network = new SpreadNet(groups: 4, dilation: 3);
+        var before = Gives(network).Data;
+        string path = Path.GetTempFileName();
+        try
+        {
+            network.Save(path);
+            var loaded = Module.Load<SpreadNet>(path);
+            Assert.Equal(before, Gives(loaded).Data);
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
+    /// <summary>
+    /// Along one axis, a convolution is one of images of height 1, rows x channels x 1 x length. Padding goes on both
+    /// axes, so here it is added beside the images instead. All of it in front, no place sees what comes later.
+    /// </summary>
+    [Fact]
+    public void Conv_OfImagesOfHeight1_IsOneAlongOneAxis()
+    {
+        var x = new Values([1, 2, 3, 4, 5], 1, 1, 1, 5);
+        float[] Of(int before, int after) => new Step(v =>
+            [Conv(Pad(v[0], 3, before, after), Fill(1, 1, 1, 1, 3), dilation: 2)]).Run(x)[0].Data;
+        Assert.Equal([4, 6, 9, 6, 8], Of(2, 2)); // the same length
+        Assert.Equal([1, 2, 4, 6, 9], Of(4, 0));  // only what came before
+    }
+
+    [Fact]
     public void Losses_AreWhatTheyShouldBe()
     {
         float[] Of(Func<Tensor, Tensor, Tensor> loss, Values predicted, Values target)
@@ -102,4 +141,13 @@ public class LayerTests
         float[] lines = Run(layer, new([0, 1, 2], 1, 3), training: false);
         Assert.Equal([.. lines[4..], .. lines[..2]], Run(layer, new([2, 0], 2, 1), training: false));
     }
+}
+
+/// <summary>A layer whose groups and dilation are settings of the network.</summary>
+public partial class SpreadNet(int groups, int dilation) : Module
+{
+    readonly Conv2D look = new(8, dilation: dilation, groups: groups);
+    readonly Conv2D each = new(8, stride: 2, groups: 8);
+
+    public override Tensor Forward(Tensor x) => x | look | Tensor.Relu | each;
 }

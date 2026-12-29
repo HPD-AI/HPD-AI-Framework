@@ -116,8 +116,8 @@ public class MulticlassSwapTests
         var bayes = (NaiveBayesParameters)ILearner.NaiveBayes("Count", "Inputs", new() { NumberOfClasses = 9 }).Fit(data).Parameters;
         Assert.Equal((double.NegativeInfinity, 0.0), (linear.Biases[0], bayes.ClassProbabilities[0]));
 
-        var linear2 = (MulticlassLinearParameters)RoundTrip.SaveAndLoad(new Model(new ClassScoringTransform(linear), linear)).Parameters;
-        var bayes2 = (NaiveBayesParameters)RoundTrip.SaveAndLoad(new Model(new ClassScoringTransform(bayes), bayes)).Parameters;
+        var linear2 = (MulticlassLinearParameters)RoundTrip.SaveAndLoad(new Model(new ClassScoringTransform(linear), linear, Contract: ByHand.Contract)).Parameters;
+        var bayes2 = (NaiveBayesParameters)RoundTrip.SaveAndLoad(new Model(new ClassScoringTransform(bayes), bayes, Contract: ByHand.Contract)).Parameters;
 
         Assert.Equal(linear.Weights, linear2.Weights);
         Assert.Equal(linear.Biases, linear2.Biases);

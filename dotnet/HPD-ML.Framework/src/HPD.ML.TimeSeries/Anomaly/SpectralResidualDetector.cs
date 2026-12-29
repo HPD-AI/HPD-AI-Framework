@@ -135,7 +135,7 @@ public sealed class SpectralResidualDetector : IScanTransform<SpectralResidualSt
         return (state, MakeOutput(input, alert, (float)score, (float)saliency[last]));
     }
 
-    public IStateSerializer<SpectralResidualState>? StateSerializer => null;
+    public IStateSerializer<SpectralResidualState> StateSerializer => new SpectralResidualStateSerializer(_windowSize);
 
     public IDataHandle Apply(IDataHandle input)
         => new ScanDataHandle<SpectralResidualState>(this, input);

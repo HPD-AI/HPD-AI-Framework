@@ -7,8 +7,11 @@ public sealed record SsaAnomalyOptions
 {
     public int WindowSize { get; init; } = 8;
     public int SeriesLength { get; init; } = 0;
+    /// <summary>
+    /// How many patterns of the series the model follows, at most one less than the window. 0 to choose it: the number
+    /// that predicts the end of the series best after learning from what comes before.
+    /// </summary>
     public int Rank { get; init; } = 0;
-    public RankSelectionMethod RankSelection { get; init; } = RankSelectionMethod.Exact;
     public ErrorFunction ErrorFunction { get; init; } = ErrorFunction.SignedDifference;
     public AlertingMode Alerting { get; init; } = AlertingMode.PValueScore;
     public double Threshold { get; init; } = 0.01;
@@ -62,7 +65,7 @@ public sealed class SsaAnomalyLearner : ILearner, IRequiresColumns
             _options.WindowSize,
             _options.SeriesLength,
             _options.Rank,
-            _options.RankSelection,
+            horizon: 1,
             ct);
 
         IScanTransform<SsaAnomalyState> transform = _options.IsChangePoint
@@ -84,6 +87,6 @@ public sealed class SsaAnomalyLearner : ILearner, IRequiresColumns
                 _options.ScoreWindowSize);
 
         _progress.OnCompleted();
-        return new Model(new ScanTransformAdapter<SsaAnomalyState>(transform), ssaParams);
+        return new Model(new ScanTransformAdapter<SsaAnomalyState>(transform), ssaParams, input.TrainData.Schema);
     }
 }

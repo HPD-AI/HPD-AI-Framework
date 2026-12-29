@@ -32,6 +32,15 @@ public enum ColumnKind
 /// <summary>A column that must exist and hold values of a kind.</summary>
 public sealed record ColumnRequirement(string Name, ColumnKind Kind = ColumnKind.Any)
 {
+    /// <summary>
+    /// False if the column is still part of the answer after the step has read it. It is true for a step that turns
+    /// columns into others, after which the columns it read are of no more interest to the caller.
+    /// </summary>
+    public bool UsesUp { get; init; } = true;
+
+    /// <summary>The values that the step knows, where the column is one of a set.</summary>
+    public IReadOnlyList<string>? Values { get; init; }
+
     /// <summary>What is wrong with the schema, or null if it meets this requirement.</summary>
     internal string? FindProblem(ISchema schema)
     {

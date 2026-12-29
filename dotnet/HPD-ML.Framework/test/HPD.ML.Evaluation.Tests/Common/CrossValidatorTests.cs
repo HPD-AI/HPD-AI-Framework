@@ -29,7 +29,7 @@ public class CrossValidatorTests
 
             var transform = new ConstantScoreTransform(mean);
             _progress.OnCompleted();
-            return new Model(transform, new EmptyParameters());
+            return new Model(transform, new EmptyParameters(), Contract: null);
         }
     }
 
@@ -152,7 +152,7 @@ public class CrossValidatorTests
     /// <summary>One fold for each value, with models that can be told apart.</summary>
     private static CrossValidationResult Folds(string metric, params double[] values)
         => new([.. values.Select((value, i) => new CrossValidationFold(
-                i, new Model(new IdentityTransform(), new EmptyParameters()), InMemoryDataHandle.FromColumns((metric, new[] { value }))))],
+                i, new Model(new IdentityTransform(), new EmptyParameters(), Contract: null), InMemoryDataHandle.FromColumns((metric, new[] { value }))))],
             InMemoryDataHandle.FromColumns(("Metric", Array.Empty<string>())));
 
     [Theory]

@@ -17,6 +17,11 @@
   </ItemGroup>
 
   <ItemGroup>
+    <!-- What the conformance suite compares with, and writes again when asked to. -->
+    <None Update="Conformance/Bits.txt;Conformance/*.md" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+  <ItemGroup>
     <Using Include="Xunit" />
   </ItemGroup>
 
@@ -28,6 +33,10 @@
     <ProjectReference Include="..\..\src\HPD.ML.Transforms\HPD.ML.Transforms.csproj" />
     <ProjectReference Include="..\..\src\HPD.ML.Serialization.Zip\HPD.ML.Serialization.Zip.csproj" />
     <ProjectReference Include="..\..\src\HPD.ML.Core\HPD.ML.Core.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <None Include="Gpt2Gold/*.json;Gpt2Gold/*.safetensors" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
 </Project>

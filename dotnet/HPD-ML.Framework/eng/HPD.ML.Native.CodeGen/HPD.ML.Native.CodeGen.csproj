@@ -1,0 +1,22 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- Writes the C# declarations of the native engines from pinned headers. Not in the solution: building HPD ML needs
+       neither this tool nor Clang. -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <RollForward>Major</RollForward>
+    <IsPackable>false</IsPackable>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <!-- Run on a developer's machine, never ahead of time. -->
+    <IsAotCompatible>false</IsAotCompatible>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="HPD.ML.Native.CodeGen.Tests" />
+    <PackageReference Include="ClangSharp.PInvokeGenerator" Version="22.1.8" />
+    <PackageReference Include="libclang.runtime.$(NETCoreSdkPortableRuntimeIdentifier)" Version="22.1.8" />
+    <PackageReference Include="libClangSharp.runtime.$(NETCoreSdkPortableRuntimeIdentifier)" Version="22.1.8.2" />
+  </ItemGroup>
+
+</Project>

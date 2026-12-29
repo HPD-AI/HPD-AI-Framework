@@ -68,7 +68,7 @@ public sealed class TextFeaturizeLearner : ILearner, IRequiresColumns
         var transform = new TextFeaturizeTransform(
             _columnName, _outputColumnName, featureIndex, idfWeights, _options);
 
-        return new Model(transform, new TextFeaturizeParameters(featureIndex, idfWeights));
+        return new Model(transform, new TextFeaturizeParameters(featureIndex, idfWeights), input.TrainData.Schema);
     }
 
     internal static string[] Tokenize(string text, TextFeaturizeOptions options)
@@ -121,7 +121,7 @@ public sealed class TextFeaturizeTransform : ITransform, IRequiresColumns
         _options = options;
     }
 
-    public TransformProperties Properties => new() { PreservesRowCount = true };
+    public TransformProperties Properties => new() { PreservesRowCount = true, RowsIndependent = true };
 
     IEnumerable<ColumnRequirement> IRequiresColumns.RequiredColumns
         => [new(_columnName, ColumnKind.Text)];

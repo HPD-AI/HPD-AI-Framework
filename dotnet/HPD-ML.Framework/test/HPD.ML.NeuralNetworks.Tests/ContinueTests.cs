@@ -25,7 +25,7 @@ public class ContinueTests
         var from = way switch
         {
             "loaded from a file" => Fits.SaveAndLoad(Old),
-            "only its transform" => new Model(Old.Transform, new PipelineParameters([])),
+            "only its transform" => new Model(Old.Transform, new PipelineParameters([]), Contract: null),
             _ => Old
         };
         var started = Start(from);
@@ -136,7 +136,7 @@ public class ContinueTests
         Says("the settings after the class name Forgetful have other values", ILearner.NeuralNetwork("Amount", () => new Forgetful(0.2f), options: options), amounts, few);
 
         Says("it is a ComposedTransform, not a neural network", ILearner.NeuralNetwork("Amount", () => new ChurnNet(8), options: options), amounts,
-            new Model(new ComposedTransform([]), old.Parameters));
+            new Model(new ComposedTransform([]), old.Parameters, Contract: null));
     }
 }
 

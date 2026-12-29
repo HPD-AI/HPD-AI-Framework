@@ -20,7 +20,7 @@ public sealed class DbscanScoringTransform : ITransform, IRequiresColumns
     public DbscanScoringTransform(DbscanParameters parameters, string featureColumn = "Features")
         => (Parameters, FeatureColumn) = (parameters, featureColumn);
 
-    public TransformProperties Properties => new() { PreservesRowCount = true };
+    public TransformProperties Properties => new() { PreservesRowCount = true, RowsIndependent = true };
 
     IEnumerable<ColumnRequirement> IRequiresColumns.RequiredColumns
         => [new(FeatureColumn, ColumnKind.Features)];

@@ -87,7 +87,7 @@ public sealed class IsolationForestLearner : ILearner, IRequiresColumns
 
         var parameters = new IsolationForestParameters(trees, rows.FeatureCount, rowsPerTree, threshold);
         _progress.OnCompleted();
-        return new Model(new IsolationForestScoringTransform(parameters, _featureColumn), parameters);
+        return new Model(new IsolationForestScoringTransform(parameters, _featureColumn), parameters, input.TrainData.Schema);
     }
 
     private IsolationTree[] Grow(FeatureRows rows, CancellationToken ct)

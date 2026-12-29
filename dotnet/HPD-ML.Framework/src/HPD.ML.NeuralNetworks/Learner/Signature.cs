@@ -89,7 +89,11 @@ internal sealed class Signature(Feature[] features, Answer answer, int outputs)
             throw new InvalidOperationException(
                 $"The network uses numbers of {lost.Leaf} that would not be saved. Keep every layer, weight and state in a field of " +
                 "its class, and create none in Forward.");
-        Tensor[] others = [.. recording.Randoms.Select(r => r.Numbers), .. recording.Now.Keys.Select(s => s.Leaf!)];
+        Tensor[] others =
+        [
+            .. recording.Randoms.Select(r => r.Numbers), .. recording.Now.Keys.Select(s => s.Leaf!),
+            .. recording.Caches.Values.Select(c => c.Leaf)
+        ];
         var sizes = new Graph([.. inputs, .. others], [output]).TableSizes();
         _tableSizes = [.. inputs.Select(x => sizes.TryGetValue(x, out int size) ? size : (int?)null)];
         recording.Complete();

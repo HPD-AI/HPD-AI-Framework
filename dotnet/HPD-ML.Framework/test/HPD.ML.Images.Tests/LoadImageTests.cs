@@ -208,7 +208,7 @@ public sealed class LoadImageTests : IDisposable
         string file = _folder.Save("a.png", PhotoFolder.Draw(9, 7, (x, y) => new((byte)(x * 20), (byte)(y * 30), 7)));
         var stream = new MemoryStream();
         var step = ITransform.LoadImage("File", width: 5, height: 3, output: "Picture");
-        new ZipSerializer().Save(new Model(step, new PipelineParameters([])), SaveContent.PipelineTopology, new ZipFormat(), stream);
+        new ZipSerializer().Save(new Model(step, new PipelineParameters([]), Contract: null), SaveContent.PipelineTopology, new ZipFormat(), stream);
         stream.Position = 0;
         var loaded = Assert.IsType<LoadImageTransform>(new ZipSerializer().LoadTransform(new ZipFormat(), stream));
         Assert.Equal(("File", 5, 3, "Picture"), (loaded.Column, loaded.Width, loaded.Height, loaded.Output));

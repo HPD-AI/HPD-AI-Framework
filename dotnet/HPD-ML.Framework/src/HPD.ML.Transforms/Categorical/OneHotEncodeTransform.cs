@@ -29,10 +29,10 @@ public sealed class OneHotEncodeTransform : ITransform, IRequiresColumns
         _categoryCount = keyMapping.Count;
     }
 
-    public TransformProperties Properties => new() { PreservesRowCount = true };
+    public TransformProperties Properties => new() { PreservesRowCount = true, RowsIndependent = true };
 
     IEnumerable<ColumnRequirement> IRequiresColumns.RequiredColumns
-        => [new(_columnName)];
+        => [new(_columnName) { Values = [.. _keyMapping.OrderBy(k => k.Value).Select(k => k.Key)] }];
 
     public ISchema GetOutputSchema(ISchema inputSchema)
     {
@@ -103,7 +103,7 @@ public sealed class OneHotEncodeLearner : ILearner, IRequiresColumns
         }
 
         var transform = new OneHotEncodeTransform(_columnName, mapping, _outputColumnName);
-        return new Model(transform, new OneHotParameters(mapping));
+        return new Model(transform, new OneHotParameters(mapping), input.TrainData.Schema);
     }
 }
 

@@ -143,6 +143,6 @@ public sealed class KMeansLearner : ILearner, IRequiresColumns
         var transform = new ClusteringScoringTransform(parameters, _featureColumn);
 
         _progress.OnCompleted();
-        return new Model(transform, parameters);
+        return new Model(transform, parameters, input.TrainData.Schema);
     }
 }

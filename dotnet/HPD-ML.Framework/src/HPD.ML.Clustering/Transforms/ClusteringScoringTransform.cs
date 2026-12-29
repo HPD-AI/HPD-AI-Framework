@@ -21,7 +21,7 @@ public sealed class ClusteringScoringTransform : ITransform, IRequiresColumns
         _featureColumn = featureColumn;
     }
 
-    public TransformProperties Properties => new() { PreservesRowCount = true };
+    public TransformProperties Properties => new() { PreservesRowCount = true, RowsIndependent = true };
 
     IEnumerable<ColumnRequirement> IRequiresColumns.RequiredColumns
         => [new(_featureColumn, ColumnKind.Features)];

@@ -3,23 +3,6 @@ namespace HPD.ML.NeuralNetworks;
 using System.Diagnostics;
 using System.Runtime.ExceptionServices;
 
-/// <summary>Where one operation finds its numbers and puts its result.</summary>
-/// <param name="A">The first input, if there is one.</param>
-/// <param name="B">The second one.</param>
-/// <param name="C">The third one.</param>
-/// <param name="Result">Whatever is in it is written over.</param>
-/// <param name="Scratch">Room to work in, as much as the operation asked for.</param>
-/// <param name="All">Only for a <see cref="Chain"/>: the numbers of every step.</param>
-internal readonly record struct Places(
-    ArraySegment<float> A, ArraySegment<float> B, ArraySegment<float> C, ArraySegment<float> Result, ArraySegment<float> Scratch,
-    ArraySegment<float>[]? All = null);
-
-/// <summary>Work in parts that do not need each other.</summary>
-internal interface IParts
-{
-    void Do(in Places places, int part);
-}
-
 /// <summary>
 /// Shares the parts of an operation between the cores. The calling thread always works too, and does everything
 /// itself when no other thread comes to help, so it never waits for a thread that has not started.
@@ -50,14 +33,14 @@ internal static class Cores
     /// <summary>How many there are. No result depends on it, and the tests change it to show that.</summary>
     public static int Count { get; set; } = Environment.ProcessorCount;
 
-    public static void Run(IParts work, int parts, in Places places)
+    public static void Run(IParts work, int parts, in KernelCall call)
     {
         // A thread has more than one job only when a part shares work again.
         if (parts > 1 && Count > 1 && Array.Find(_jobs ??= [new(), new(), new(), new()], static j => j.IsFree) is { } job)
-            job.Run(work, parts, places);
+            job.Run(work, parts, call);
         else
             for (int part = 0; part < parts; part++)
-                work.Do(places, part);
+                work.Run(call, part);
     }
 
     /// <summary>
@@ -131,18 +114,18 @@ internal static class Cores
     private sealed class Job
     {
         private IParts? _work;
-        private Places _places;
+        private KernelCall _call;
         private int _parts, _next, _unfinished, _seats, _inside;
         private ExceptionDispatchInfo? _error;
 
         // Only its own thread asks.
         public bool IsFree => _work is null;
 
-        public void Run(IParts work, int parts, in Places places)
+        public void Run(IParts work, int parts, in KernelCall call)
         {
             if (!Volatile.Read(ref _started))
                 Start();
-            (_work, _parts, _places) = (work, parts, places);
+            (_work, _parts, _call) = (work, parts, call);
             _next = 0;
             _unfinished = parts;
             _seats = Math.Min(parts, Count) - 1;
@@ -164,7 +147,7 @@ internal static class Cores
                 wait.SpinOnce(sleep1Threshold: -1);
 
             var error = _error;
-            (_work, _places, _error) = (null, default, null);
+            (_work, _call, _error) = (null, default, null);
             error?.Throw();
         }
 
@@ -183,7 +166,7 @@ internal static class Cores
             {
                 try
                 {
-                    _work!.Do(_places, part);
+                    _work!.Run(_call, part);
                 }
                 catch (Exception error)
                 {
