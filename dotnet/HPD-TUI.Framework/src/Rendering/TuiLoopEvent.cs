@@ -6,7 +6,8 @@ internal readonly record struct TuiLoopEvent(
     TuiLoopEventKind Kind,
     TerminalInputEvent Input = default,
     Func<ValueTask>? Callback = null,
-    string? OperationName = null);
+    string? OperationName = null,
+    bool IsAsync = false);
 
 internal enum TuiLoopEventKind
 {
