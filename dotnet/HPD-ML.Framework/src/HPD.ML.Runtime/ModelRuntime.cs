@@ -153,7 +153,9 @@ public sealed partial class ModelRuntime : IAsyncDisposable
                     configured = entry;
                     (configured.Role, configured.Share) = (ModelRole.Former, 0);
                     entry = await RestoreAsync(name, before, options, ct).ConfigureAwait(false);
-                    configured.Model = null; // it loads when it is promoted back, and takes no memory until then
+                    // It loads when it is promoted back, and takes no memory until then. A pinned model stays loaded.
+                    if (!configured.Pinned)
+                        configured.Model = null;
                 }
             }
 
@@ -181,7 +183,9 @@ public sealed partial class ModelRuntime : IAsyncDisposable
                         entry.Path, entry.Version));
                     try
                     {
-                        MakeRoom(name, entry.Bytes, leaving: [.. old.Where(e => e is { Calls: 0, Model: not null })]);
+                        MakeRoom(
+                            name, entry.Bytes + (configured is { Model: not null } ? configured.Bytes : 0),
+                            leaving: [.. old.Where(e => e is { Calls: 0, Model: not null })]);
                     }
                     catch
                     {

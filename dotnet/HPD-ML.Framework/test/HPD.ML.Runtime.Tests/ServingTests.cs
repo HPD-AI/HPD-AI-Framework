@@ -92,6 +92,18 @@ public class ServingTests : ModelFiles
     }
 
     [Fact]
+    public async Task APinnedFormerModel_StaysInMemory_AfterARestart()
+    {
+        var (a, _) = await Promoted();
+        await using var models = new ModelRuntime(Kept());
+
+        var info = await models.LoadAsync("price", a, new() { Pinned = true });
+
+        Assert.All(info.Versions, version => Assert.True(version.Loaded));
+        Assert.Equal(info.Versions.Sum(version => version.Bytes), models.MemoryUsed);
+    }
+
+    [Fact]
     public async Task APromotedFileThatIsGone_IsSaid_AndTheOlderOneDoesNotStandIn()
     {
         var (a, b) = await Promoted();
