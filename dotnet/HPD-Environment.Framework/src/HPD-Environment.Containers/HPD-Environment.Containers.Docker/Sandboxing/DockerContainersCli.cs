@@ -60,7 +60,6 @@ internal static class DockerContainersCli
         IReadOnlyList<string> arguments,
         TimeSpan timeout,
         CancellationToken cancellationToken,
-        bool includeStandardError = false,
         Func<Stream, CancellationToken, Task>? input = null,
         Func<Stream, CancellationToken, Task>? output = null)
     {
@@ -140,10 +139,7 @@ internal static class DockerContainersCli
         }
         // Only now: when the command failed, that is why these did.
         await sent.ConfigureAwait(false);
-        string text = await stdout.ConfigureAwait(false);
-        return includeStandardError
-            ? (text.Trim() + "\n" + error.Trim()).Trim()
-            : text.Trim();
+        return (await stdout.ConfigureAwait(false)).Trim();
 
         async Task SendAsync()
         {
@@ -165,15 +161,5 @@ internal static class DockerContainersCli
             }
             return string.Empty;
         }
-    }
-
-    public static string ContainerName(
-        string executionUnitId)
-    {
-        string identity = Convert.ToHexString(
-                System.Security.Cryptography.SHA256.HashData(
-                    Encoding.UTF8.GetBytes(executionUnitId)))
-            .ToLowerInvariant()[..24];
-        return $"hpd-sandbox-{identity}";
     }
 }

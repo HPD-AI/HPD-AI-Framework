@@ -111,11 +111,12 @@ public sealed class SandboxServiceSupervisorTests : IAsyncLifetime
     public async Task A_ready_service_that_crashes_is_restarted_and_reported()
     {
         Skip.If(OperatingSystem.IsWindows(), "POSIX shell services.");
-        // First run stays up (ready), then dies; later runs stay up.
-        var flaky = Sh("flaky", "if [ ! -f \"$ROOT/ran\" ]; then touch \"$ROOT/ran\"; sleep 1; exit 7; fi; while :; do sleep 0.1; done");
+        // The first run stays up (ready) until the test listens, then dies; later runs stay up.
+        var flaky = Sh("flaky", "if [ ! -f \"$ROOT/ran\" ]; then touch \"$ROOT/ran\"; until [ -f \"$ROOT/die\" ]; do sleep 0.1; done; exit 7; fi; while :; do sleep 0.1; done");
         await using var supervisor = await StartAsync(flaky);
         var changes = new ConcurrentQueue<SandboxServiceStatus>();
         supervisor.ServiceChanged += changes.Enqueue;
+        File.WriteAllText(Path.Combine(_root, "die"), "");
 
         await Eventually(() => supervisor.Services[0] is { Restarts: 1, State: SandboxServiceState.Ready });
         changes.Should().Contain(s => s.State == SandboxServiceState.Restarting && s.LastExitCode == 7);

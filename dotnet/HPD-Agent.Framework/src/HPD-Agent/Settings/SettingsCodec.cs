@@ -62,11 +62,10 @@ public static class SettingsCodecs
         (e, path) => e.ValueKind == JsonValueKind.String && System.TimeSpan.TryParseExact(e.GetString(), "c", CultureInfo.InvariantCulture, out var v) ? v : throw Invalid(path),
         (w, v) => w.WriteStringValue(v.ToString("c", CultureInfo.InvariantCulture)), () => new JsonObject { ["type"] = "string", ["format"] = "duration" });
 
-    /// <summary>An enum written by camel-case member name; numbers are refused and names match in any letter case.</summary>
     /// <summary>The folders an agent may use: one access for all of them, or an access per folder name.</summary>
     public static SettingsCodec<AgentFileAccess> FileAccess { get; } = new(
         (e, path) => ReadWith(e, path, FileAccessConverter),
-        (w, v) => FileAccessConverter.Write(w, v, JsonSerializerOptions.Default),
+        (w, v) => FileAccessConverter.Write(w, v, ConverterOptions),
         () => new JsonObject
         {
             ["oneOf"] = new JsonArray(FolderAccessSchema(),
@@ -76,9 +75,11 @@ public static class SettingsCodecs
     /// <summary>A desktop or browser: <c>false</c>, <c>true</c> for the default one, or a name.</summary>
     public static SettingsCodec<AgentPartChoice> PartChoice { get; } = new(
         (e, path) => ReadWith(e, path, PartChoiceConverter),
-        (w, v) => PartChoiceConverter.Write(w, v, JsonSerializerOptions.Default),
+        (w, v) => PartChoiceConverter.Write(w, v, ConverterOptions),
         () => new JsonObject { ["oneOf"] = new JsonArray(new JsonObject { ["type"] = "boolean" }, new JsonObject { ["type"] = "string" }) });
 
+    // The two converters do not read their options; the default ones need code generated while running.
+    private static JsonSerializerOptions ConverterOptions { get; } = new();
     private static AgentFileAccessJsonConverter FileAccessConverter { get; } = new();
     private static AgentPartChoiceJsonConverter PartChoiceConverter { get; } = new();
 
@@ -89,10 +90,11 @@ public static class SettingsCodecs
     {
         var reader = new Utf8JsonReader(System.Text.Encoding.UTF8.GetBytes(element.GetRawText()));
         reader.Read();
-        try { return converter.Read(ref reader, typeof(V), JsonSerializerOptions.Default)!; }
+        try { return converter.Read(ref reader, typeof(V), ConverterOptions)!; }
         catch (JsonException exception) { throw Settings.Error("override_invalid_value", path, $"{path}: {exception.Message}"); }
     }
 
+    /// <summary>An enum written by camel-case member name; numbers are refused and names match in any letter case.</summary>
     public static SettingsCodec<E> Enum<E>() where E : struct, Enum => new(
         (e, path) => e.ValueKind == JsonValueKind.String && System.Enum.TryParse<E>(e.GetString(), true, out var v) && System.Enum.IsDefined(v) ? v : throw Invalid(path),
         (w, v) => w.WriteStringValue(EnumName(v)),
