@@ -4,6 +4,7 @@ using HPD.ML.Abstractions;
 using HPD.ML.Core;
 using HPD.ML.TimeSeries;
 
+[Collection("gate")]
 public class VersionTests : ModelFiles
 {
     private static ModelLoadOptions Sharing(double share) => new() { Share = share };

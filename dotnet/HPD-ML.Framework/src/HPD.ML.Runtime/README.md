@@ -113,6 +113,21 @@ await models.PromoteAsync("price", update.Version);
   remembered over a restart.
 * `MaxRows` counts rows, not bytes, and an update takes what threads and memory the learner takes.
 
+## Grouping
+
+While a model computes, calls that arrive wait, and then run together. Nothing waits for a group to fill, so a model that
+is not busy answers as it did.
+
+* It is on by itself for a model whose call takes at least `GroupAbove` (50 µs) to compute and whose steps all say that
+  their rows are independent, as the built-in ones do. In a measurement on 4 cores with 64 callers, a network of three
+  layers of 1024 answered 2 to 2.8 times as many calls a second; linear, tree and small network models gained 12 to 20 percent
+  but their slowest calls waited three times longer, so they are left apart.
+* `Group = true` in the load options groups from the first call, also with steps of your own; `false` never does.
+* The first group of each version is also run call by call. If the answers differ, that version is not grouped again, and
+  `hpd.ml.group.stopped` counts it. This catches a network whose rows see each other; it cannot catch every one, so set
+  `Group = false` for such a network.
+* Only `predict` without settings is grouped. A group holds at most `MaxGroupRows` (64) rows.
+
 ## To know
 
 - `ModelInfo.Bytes` is an estimate: the size of what the model file holds, unpacked. An engine that compiles a network

@@ -21,6 +21,7 @@ public sealed class ComposedTransform : ITransform
             IsStateful = transforms.Any(t => t.Properties.IsStateful),
             RequiresOrdering = transforms.Any(t => t.Properties.RequiresOrdering),
             PreservesRowCount = transforms.All(t => t.Properties.PreservesRowCount),
+            RowsIndependent = transforms.All(t => t.Properties.RowsIndependent),
             DevicePreference = transforms
                 .Select(t => t.Properties.DevicePreference)
                 .LastOrDefault(d => d is not null),

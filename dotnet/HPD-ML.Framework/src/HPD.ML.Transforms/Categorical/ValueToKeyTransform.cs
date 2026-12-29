@@ -27,7 +27,7 @@ public sealed class ValueToKeyTransform : ITransform, IRequiresColumns
         _mapping = mapping;
     }
 
-    public TransformProperties Properties => new() { PreservesRowCount = true };
+    public TransformProperties Properties => new() { PreservesRowCount = true, RowsIndependent = true };
 
     IEnumerable<ColumnRequirement> IRequiresColumns.RequiredColumns
         => [new(_columnName) { Values = [.. _mapping.OrderBy(k => k.Value).Select(k => k.Key)] }];

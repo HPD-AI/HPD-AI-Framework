@@ -29,7 +29,7 @@ public sealed class BinNormalizeTransform : ITransform, IRequiresColumns
         _outputColumnName = outputColumnName;
     }
 
-    public TransformProperties Properties => new() { PreservesRowCount = true };
+    public TransformProperties Properties => new() { PreservesRowCount = true, RowsIndependent = true };
 
     IEnumerable<ColumnRequirement> IRequiresColumns.RequiredColumns
         => [new(_columnName, ColumnKind.Features)];

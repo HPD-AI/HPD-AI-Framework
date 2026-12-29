@@ -23,7 +23,7 @@ public sealed class RecommendationScoringTransform : ITransform, IRequiresColumn
     public RecommendationScoringTransform(RecommendationParameters parameters, string userColumn, string itemColumn)
         => (Parameters, UserColumn, ItemColumn) = (parameters, userColumn, itemColumn);
 
-    public TransformProperties Properties => new() { PreservesRowCount = true };
+    public TransformProperties Properties => new() { PreservesRowCount = true, RowsIndependent = true };
 
     IEnumerable<ColumnRequirement> IRequiresColumns.RequiredColumns
         => [new(UserColumn, ColumnKind.Id), new(ItemColumn, ColumnKind.Id)];

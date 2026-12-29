@@ -25,7 +25,7 @@ public sealed class ColumnSelectTransform : ITransform, IRequiresColumns
     public static ColumnSelectTransform Drop(params string[] columns)
         => new(columns, false);
 
-    public TransformProperties Properties => new() { PreservesRowCount = true };
+    public TransformProperties Properties => new() { PreservesRowCount = true, RowsIndependent = true };
 
     IEnumerable<ColumnRequirement> IRequiresColumns.RequiredColumns
         => _keep ? _columns.Select(name => new ColumnRequirement(name)) : [];

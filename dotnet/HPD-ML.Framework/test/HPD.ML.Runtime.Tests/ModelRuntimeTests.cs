@@ -3,6 +3,7 @@ namespace HPD.ML.Runtime.Tests;
 using System.Diagnostics.Metrics;
 using HPD.ML.Core;
 
+[Collection("gate")]
 public class ModelRuntimeTests : ModelFiles
 {
     [Fact]

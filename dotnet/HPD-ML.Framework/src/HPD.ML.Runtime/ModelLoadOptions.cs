@@ -23,6 +23,14 @@ public sealed record ModelLoadOptions
     /// </summary>
     public LearningOptions? Learning { get; init; }
 
+    /// <summary>
+    /// Whether rows of calls that wait at the same time may run together. Null for yes if every step of the model says
+    /// that its rows are independent (<see cref="HPD.ML.Abstractions.TransformProperties.RowsIndependent"/>), as the
+    /// built-in ones do, and a call takes long enough to compute (<see cref="ModelRuntimeOptions.GroupAbove"/>). True to
+    /// group from the first call, also with steps of your own whose rows you know are independent; false to never.
+    /// </summary>
+    public bool? Group { get; init; }
+
     /// <summary>True to never unload it on its own.</summary>
     public bool Pinned { get; init; }
 

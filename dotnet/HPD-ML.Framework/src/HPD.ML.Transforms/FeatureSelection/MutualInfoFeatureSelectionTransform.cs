@@ -25,7 +25,7 @@ public sealed class MutualInfoFeatureSelectionTransform : ITransform, IRequiresC
         _selectedColumns = selectedColumns;
     }
 
-    public TransformProperties Properties => new() { PreservesRowCount = true };
+    public TransformProperties Properties => new() { PreservesRowCount = true, RowsIndependent = true };
 
     IEnumerable<ColumnRequirement> IRequiresColumns.RequiredColumns
         => _selectedColumns.Select(name => new ColumnRequirement(name));

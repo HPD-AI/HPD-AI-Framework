@@ -36,7 +36,7 @@ public sealed class MeanVarianceNormalizeTransform : ITransform, IRequiresColumn
         _stdDev = [.. stdDev.Select(s => s == 0 ? 1.0 : s)];
     }
 
-    public TransformProperties Properties => new() { PreservesRowCount = true };
+    public TransformProperties Properties => new() { PreservesRowCount = true, RowsIndependent = true };
 
     IEnumerable<ColumnRequirement> IRequiresColumns.RequiredColumns
         => [new(_columnName, ColumnKind.Features)];

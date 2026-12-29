@@ -21,7 +21,7 @@ public sealed class MissingValueReplaceTransform : ITransform, IRequiresColumns
         _replacement = replacement;
     }
 
-    public TransformProperties Properties => new() { PreservesRowCount = true };
+    public TransformProperties Properties => new() { PreservesRowCount = true, RowsIndependent = true };
 
     IEnumerable<ColumnRequirement> IRequiresColumns.RequiredColumns
         => [new(_columnName)];

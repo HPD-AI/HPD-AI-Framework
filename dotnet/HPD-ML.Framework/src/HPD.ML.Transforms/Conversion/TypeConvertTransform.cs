@@ -22,7 +22,7 @@ public sealed class TypeConvertTransform : ITransform, IRequiresColumns
 
     public static TypeConvertTransform To<T>(string columnName) => new(columnName, typeof(T));
 
-    public TransformProperties Properties => new() { PreservesRowCount = true };
+    public TransformProperties Properties => new() { PreservesRowCount = true, RowsIndependent = true };
 
     IEnumerable<ColumnRequirement> IRequiresColumns.RequiredColumns
         => [new(_columnName)];

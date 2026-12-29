@@ -45,7 +45,7 @@ public sealed class TokenizeTransform : ITransform, IRequiresColumns
     public Tokenizer Tokenizer { get; }
     public string Output { get; }
 
-    public TransformProperties Properties => new() { PreservesRowCount = true };
+    public TransformProperties Properties => new() { PreservesRowCount = true, RowsIndependent = true };
 
     IEnumerable<ColumnRequirement> IRequiresColumns.RequiredColumns => [new(Column, ColumnKind.Text)];
 

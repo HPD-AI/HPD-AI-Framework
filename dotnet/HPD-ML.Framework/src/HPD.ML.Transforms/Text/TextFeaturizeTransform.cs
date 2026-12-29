@@ -121,7 +121,7 @@ public sealed class TextFeaturizeTransform : ITransform, IRequiresColumns
         _options = options;
     }
 
-    public TransformProperties Properties => new() { PreservesRowCount = true };
+    public TransformProperties Properties => new() { PreservesRowCount = true, RowsIndependent = true };
 
     IEnumerable<ColumnRequirement> IRequiresColumns.RequiredColumns
         => [new(_columnName, ColumnKind.Text)];

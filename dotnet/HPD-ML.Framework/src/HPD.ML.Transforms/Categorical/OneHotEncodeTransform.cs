@@ -29,7 +29,7 @@ public sealed class OneHotEncodeTransform : ITransform, IRequiresColumns
         _categoryCount = keyMapping.Count;
     }
 
-    public TransformProperties Properties => new() { PreservesRowCount = true };
+    public TransformProperties Properties => new() { PreservesRowCount = true, RowsIndependent = true };
 
     IEnumerable<ColumnRequirement> IRequiresColumns.RequiredColumns
         => [new(_columnName) { Values = [.. _keyMapping.OrderBy(k => k.Value).Select(k => k.Key)] }];

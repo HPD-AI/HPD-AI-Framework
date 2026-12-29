@@ -20,7 +20,7 @@ public sealed class LoadImageTransform : ITransform, IRequiresColumns
     public int Height { get; }
     public string Output { get; }
 
-    public TransformProperties Properties => new() { PreservesRowCount = true };
+    public TransformProperties Properties => new() { PreservesRowCount = true, RowsIndependent = true };
 
     IEnumerable<ColumnRequirement> IRequiresColumns.RequiredColumns => [new(Column, ColumnKind.File)];
 

@@ -12,7 +12,8 @@ internal sealed class RuntimeMetrics : IDisposable
     private readonly Meter _meter;
     private readonly bool _own;
     private readonly Counter<long> _calls, _rows, _failures, _rejected, _loads, _unloads;
-    private readonly Counter<long> _notKept, _updateFailures, _shadowRows, _shadowDifferent, _shadowFailures, _shadowDropped;
+    private readonly Histogram<int> _group;
+    private readonly Counter<long> _groupStopped, _notKept, _updateFailures, _shadowRows, _shadowDifferent, _shadowFailures, _shadowDropped;
     private readonly Histogram<double> _duration;
 
     public RuntimeMetrics(
@@ -27,6 +28,8 @@ internal sealed class RuntimeMetrics : IDisposable
         _rejected = _meter.CreateCounter<long>("hpd.ml.rejected");
         _loads = _meter.CreateCounter<long>("hpd.ml.loads");
         _unloads = _meter.CreateCounter<long>("hpd.ml.unloads");
+        _group = _meter.CreateHistogram<int>("hpd.ml.group.calls");
+        _groupStopped = _meter.CreateCounter<long>("hpd.ml.group.stopped");
         _notKept = _meter.CreateCounter<long>("hpd.ml.feedback.not_kept");
         _updateFailures = _meter.CreateCounter<long>("hpd.ml.updates.failed");
         _shadowRows = _meter.CreateCounter<long>("hpd.ml.shadow.rows");
@@ -64,6 +67,8 @@ internal sealed class RuntimeMetrics : IDisposable
     public void ShadowDropped(string model) => _shadowDropped.Add(1, new KeyValuePair<string, object?>("model", model));
     public void NotKept(string model) => _notKept.Add(1, new KeyValuePair<string, object?>("model", model));
     public void UpdateFailed(string model) => _updateFailures.Add(1, new KeyValuePair<string, object?>("model", model));
+    public void Grouped(string model, int calls) => _group.Record(calls, new KeyValuePair<string, object?>("model", model));
+    public void GroupingStopped(string model) => _groupStopped.Add(1, new KeyValuePair<string, object?>("model", model));
     public void Failed(TagList tags) => _failures.Add(1, tags);
     public void Rejected(string model) => _rejected.Add(1, new KeyValuePair<string, object?>("model", model));
     public void Loaded(string model) => _loads.Add(1, new KeyValuePair<string, object?>("model", model));

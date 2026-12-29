@@ -17,7 +17,7 @@ public sealed class ColumnRenameTransform : ITransform, IRequiresColumns
     public ColumnRenameTransform(string oldName, string newName)
         : this(new Dictionary<string, string> { [oldName] = newName }) { }
 
-    public TransformProperties Properties => new() { PreservesRowCount = true };
+    public TransformProperties Properties => new() { PreservesRowCount = true, RowsIndependent = true };
 
     IEnumerable<ColumnRequirement> IRequiresColumns.RequiredColumns
         => _renames.Keys.Select(name => new ColumnRequirement(name));

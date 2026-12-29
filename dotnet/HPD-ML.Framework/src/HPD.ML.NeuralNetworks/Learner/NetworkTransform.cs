@@ -54,7 +54,7 @@ internal sealed class NetworkTransform : ITransform, IRequiresColumns
     /// <summary>Every weight and state. One that never got a shape or numbers, because nothing uses it, has null.</summary>
     public (string Name, Tensor? Leaf, IReadOnlyList<float>? Values)[] Numbers { get; }
 
-    public TransformProperties Properties => new() { PreservesRowCount = true };
+    public TransformProperties Properties => new() { PreservesRowCount = true, RowsIndependent = true };
 
     IEnumerable<ColumnRequirement> IRequiresColumns.RequiredColumns
         => Signature.Features.Select(f => new ColumnRequirement(f.Name));

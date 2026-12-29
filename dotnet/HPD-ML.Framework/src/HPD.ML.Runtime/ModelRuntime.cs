@@ -28,6 +28,7 @@ public sealed partial class ModelRuntime : IAsyncDisposable
     private readonly Dictionary<string, SemaphoreSlim> _loading = new(StringComparer.Ordinal);
     private readonly List<Entry> _retired = []; // replaced or removed, but still answering
     private int _calls;
+    private int _workers; // those that run groups
     private TaskCompletionSource? _drained;
     private bool _disposed;
 
@@ -37,6 +38,8 @@ public sealed partial class ModelRuntime : IAsyncDisposable
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(_options.MaxRowsPerCall);
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(_options.MaxConcurrentCalls);
         ArgumentOutOfRangeException.ThrowIfNegative(_options.MaxWaiting);
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(_options.MaxGroupRows);
+        ArgumentOutOfRangeException.ThrowIfLessThan(_options.GroupAbove, TimeSpan.Zero);
         _serializer = _options.Serializer ?? new ZipSerializer();
         _metrics = new(_options.MeterFactory, () => MemoryUsed, () => Volatile.Read(ref _calls), () => Sessions, Distances);
 
@@ -141,6 +144,8 @@ public sealed partial class ModelRuntime : IAsyncDisposable
                 LastUsed = _options.Time.GetTimestamp(),
                 Role = options.Shadow ? ModelRole.Shadow : options.Share is null ? ModelRole.Serving : ModelRole.Share,
                 Share = options.Share ?? 0,
+                Grouping = _options.MaxGroupRows > 1 && Groupable(model, options.Group),
+                Asked = options.Group == true,
                 Drift = _options.DriftWindow is { } window && model.Contract!.Reference is { Count: > 0 } reference
                     ? new(reference, window, _options.Time)
                     : null
@@ -181,6 +186,10 @@ public sealed partial class ModelRuntime : IAsyncDisposable
             turn.Release();
         }
     }
+
+    private static bool Groupable(IModel model, bool? asked)
+        => model.Contract!.Find(ModelContract.Predict) is { Stateful: false, Inputs.Columns.Count: > 0 }
+            && (asked ?? (model.Transform.Properties is { RowsIndependent: true, PreservesRowCount: true }));
 
     /// <summary>Puts a version beside the serving one, in the place of what it was before. The gate is held.</summary>
     private void Add(Served served, Entry entry)
@@ -232,21 +241,35 @@ public sealed partial class ModelRuntime : IAsyncDisposable
     {
         ArgumentNullException.ThrowIfNull(rows);
         settings = settings is null ? null : new(settings);
+        bool Groups(Entry entry) => entry.Grouping && operation == ModelContract.Predict && settings is null
+            && (entry.Asked || entry.Slow(_options.GroupAbove))
+            && entry.Busy(); // a call that finds a turn free takes it, as if there were no groups
         return CallAsync(name, operation, served => Pick(served, key), async (entry, model, tags) =>
         {
-            var (answer, inputs) = await Task.Run(
-                () => Answer(entry, model, operation, rows, settings, tags, ct), ct).ConfigureAwait(false);
+            ModelAnswer answer;
+            IDataHandle inputs;
+            if (model is null) // its turn is taken by what runs the group
+            {
+                var loaded = entry.Model ?? await ReloadAsync(entry, ct).ConfigureAwait(false);
+                (answer, inputs) = await InvokeInGroupAsync(entry, loaded, rows, tags, ct).ConfigureAwait(false);
+            }
+            else
+            {
+                (answer, inputs) = await Task.Run(
+                    () => Answer(entry, model, operation, rows, settings, tags, ct), ct).ConfigureAwait(false);
+            }
+
             Shadow(entry, operation, inputs, settings, answer.Rows);
             if (operation == ModelContract.Predict && !entry.Contract.Find(operation)!.Stateful)
                 answer = answer with { Id = await RememberAsync(name, inputs, ct).ConfigureAwait(false) };
             return answer;
-        }, ct);
+        }, ct, Groups);
     }
 
     /// <summary>Runs something with a model, within the limits: it is counted, it waits its turn, and it is loaded.</summary>
     private async Task<T> CallAsync<T>(
         string name, string operation, Func<Served, Entry> pick, Func<Entry, IModel, TagList, Task<T>> call,
-        CancellationToken ct)
+        CancellationToken ct, Func<Entry, bool>? takesNoTurn = null)
     {
         ct.ThrowIfCancellationRequested();
 
@@ -268,6 +291,9 @@ public sealed partial class ModelRuntime : IAsyncDisposable
         var tags = new TagList { { "model", name }, { "operation", operation }, { "version", entry.Version } };
         try
         {
+            if (takesNoTurn?.Invoke(entry) == true)
+                return await call(entry, null!, tags).ConfigureAwait(false);
+
             await entry.Slots.WaitAsync(ct).ConfigureAwait(false);
             try
             {
@@ -305,7 +331,7 @@ public sealed partial class ModelRuntime : IAsyncDisposable
             entry.LastUsed = _options.Time.GetTimestamp();
             if (entry.Calls == 0)
                 _retired.Remove(entry);
-            if (--_calls == 0)
+            if (--_calls == 0 && _workers == 0)
                 _drained?.TrySetResult();
         }
     }
@@ -325,11 +351,14 @@ public sealed partial class ModelRuntime : IAsyncDisposable
         var inputs = Inputs(rows, asked, ct);
 
         ct.ThrowIfCancellationRequested();
+        long computing = _options.Time.GetTimestamp();
         var given = model.Invoke(operation, inputs, settings);
         var answered = Only(
             given, [.. asked.Outputs.Columns.Select(c => c.Name).Distinct()], ct.ThrowIfCancellationRequested);
         ct.ThrowIfCancellationRequested();
 
+        if (operation == ModelContract.Predict)
+            entry.Took(_options.Time.GetElapsedTime(computing));
         if (operation == ModelContract.Predict)
             entry.Drift?.Add(inputs, answered);
         _metrics.Answered(tags, inputs.RowCount ?? 0, _options.Time.GetElapsedTime(started));
@@ -484,7 +513,7 @@ public sealed partial class ModelRuntime : IAsyncDisposable
             {
                 _disposed = true;
                 _drained = new(TaskCreationOptions.RunContinuationsAsynchronously);
-                if (_calls == 0)
+                if (_calls == 0 && _workers == 0)
                     _drained.SetResult();
             }
 
@@ -522,5 +551,42 @@ public sealed partial class ModelRuntime : IAsyncDisposable
         public double Share;
         public Compared Compared = new();
         public DriftWindow? Drift;
+        public volatile bool Grouping;
+        public volatile bool Proven; // a group of it has answered as its calls did alone
+        public Queue<GroupedCall> Queue { get; } = new();
+        public int Workers; // guarded by Queue
+        public bool Asked;
+        private long _cheapest = long.MaxValue;
+        private int _timed;
+
+        // The least that a call has taken is what it costs: waiting for processors and first runs only add to it.
+        public void Took(TimeSpan took)
+        {
+            long seen = Volatile.Read(ref _cheapest);
+            while (took.Ticks < seen)
+            {
+                long was = Interlocked.CompareExchange(ref _cheapest, took.Ticks, seen);
+                if (was == seen)
+                    break;
+                seen = was;
+            }
+
+            if (_timed < TimedCalls)
+                Interlocked.Increment(ref _timed);
+        }
+
+        public bool Slow(TimeSpan above)
+            => Volatile.Read(ref _timed) >= TimedCalls && Volatile.Read(ref _cheapest) >= above.Ticks
+                || above == TimeSpan.Zero;
+
+        private const int TimedCalls = 16;
+
+        public bool Busy()
+        {
+            if (Slots.CurrentCount == 0)
+                return true;
+            lock (Queue)
+                return Workers > 0; // while groups run, calls join them rather than take turns from them
+        }
     }
 }

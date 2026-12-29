@@ -25,6 +25,17 @@ public sealed record ModelRuntimeOptions
     /// <summary>The most calls that may wait for one model. One more fails at once with <see cref="ModelBusyException"/>.</summary>
     public int MaxWaiting { get; init; } = 100;
 
+    /// <summary>
+    /// The most rows that calls which waited run together. 1 to never group. A call with more rows runs by itself.
+    /// </summary>
+    public int MaxGroupRows { get; init; } = 64;
+
+    /// <summary>
+    /// A model is grouped on its own only if a call of it takes at least this long to compute: for one that answers
+    /// faster, handing rows to a group costs about what it saves, and calls wait longer.
+    /// </summary>
+    public TimeSpan GroupAbove { get; init; } = TimeSpan.FromMicroseconds(50);
+
     /// <summary>The most sessions that are kept in memory.</summary>
     public int MaxSessions { get; init; } = 10_000;
 
