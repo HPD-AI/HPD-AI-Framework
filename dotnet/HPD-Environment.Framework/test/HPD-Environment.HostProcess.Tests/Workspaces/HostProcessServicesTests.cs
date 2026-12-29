@@ -36,7 +36,7 @@ public sealed class HostProcessServicesTests
         {
             var request = Request(root) with
             {
-                Unit = new SandboxUnitRequest { Services = [Service(root, "first", "first.ready"), Service(root, "second")] },
+                Services = [Service(root, "first", "first.ready"), Service(root, "second")],
             };
             await using (var unit = await new ProvisionedPlace(() => new HostProcessProviderModule()).OpenAsync(request))
             {
@@ -49,30 +49,6 @@ public sealed class HostProcessServicesTests
             }
             File.ReadAllLines(Path.Combine(root, "log"))
                 .Should().Equal("first started", "second started", "second stopped", "first stopped");
-        }
-        finally
-        {
-            Directory.Delete(root, recursive: true);
-        }
-    }
-
-    [Fact]
-    public async Task Host_process_still_refuses_what_only_an_image_or_a_unit_of_its_own_can_honour()
-    {
-        string root = Path.Combine(Path.GetTempPath(), "hpd-hostprocess-refusals-" + Guid.NewGuid().ToString("N"));
-        Directory.CreateDirectory(root);
-        try
-        {
-            foreach (var request in new[]
-                     {
-                         Request(root) with { Image = new SandboxImageRequest { Reference = "img" } },
-                         Request(root) with { Unit = new SandboxUnitRequest { User = "1000" } },
-                         Request(root) with { Unit = new SandboxUnitRequest { StartCommand = ["/bin/true"] } },
-                     })
-            {
-                var act = () => new ProvisionedPlace(() => new HostProcessProviderModule()).OpenAsync(request);
-                (await act.Should().ThrowAsync<SandboxRequestException>()).Which.Code.Should().Be(SandboxErrorCodes.CapabilityUnsupported);
-            }
         }
         finally
         {

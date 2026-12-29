@@ -76,9 +76,9 @@ public sealed class ProvisionedSandboxFactory : IAsyncDisposable
             Module = provider,
             EnforcementLocation = plan.EnforcementLocation,
             HostSpecFactory = _ => plan.Host,
+            RefineCapabilities = (_, report) => plan.RefineCapabilities?.Invoke(report) ?? report,
             UnitSpecFactory = (_, host) => plan.CreateUnit?.Invoke(host) ?? new ExecutionUnitSpec { PreferredHost = host },
             ActivationSpecFactory = plan.Activation is { } activation ? _ => activation : null,
-            RefineCapabilities = (_, report) => plan.RefineCapabilities?.Invoke(report) ?? report,
             ServiceDiagnostics = serviceDiagnostics,
         };
 
@@ -223,15 +223,14 @@ public sealed class ProvisionedSandboxFactory : IAsyncDisposable
                         cancellationToken)
                     .ConfigureAwait(false);
             TargetHandle<ExecutionUnit> target = unit.Status.Handle!.Value;
-            if (request.Unit.Services.Count > 0)
+            if (request.Services.Count > 0)
             {
                 // After the unit and its workspaces exist, before the session is returned.
                 services = await SandboxServiceSupervisor.StartAsync(
                         processProvider,
                         target,
                         request.Isolation,
-                        request.Unit.Services,
-                        user: null,
+                        request.Services,
                         definition.ServiceDiagnostics,
                         cancellationToken)
                     .ConfigureAwait(false);

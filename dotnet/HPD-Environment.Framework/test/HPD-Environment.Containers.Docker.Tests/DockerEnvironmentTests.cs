@@ -113,28 +113,136 @@ public sealed class DockerEnvironmentTests : LinuxSandboxConformanceTests
         Assert.True(await next.IsRunningAsync());
     }
 
+    /// <summary>The provider without the checks that an agent's access adds.</summary>
+    private ProvisionedPlace Place() => new(() => new DockerContainersProviderModule(
+        new DockerContainersProviderOptions { EngineSocketPath = Socket, SandboxImage = Image }, null, null,
+        new SharedSandboxContainerDefinition { Folders = [new(Project, "/workspace", ReadOnly: false, Copied: false)] }));
+
+    private SandboxSessionRequest Asking() => new()
+    {
+        Isolation = ProcessIsolationPolicy.Default with { Mode = ProcessIsolationMode.Isolated },
+        Workspaces = [SandboxWorkspaceRequest.HostDirectory(Project, executionPath: "/workspace")],
+    };
+
+    [SkippableFact]
+    public async Task Desktops_ShareTheContainer_AndDoNotSeeEachOther()
+    {
+        RequireProvider();
+        string? image = System.Environment.GetEnvironmentVariable("HPD_DESKTOP_IMAGE");
+        Skip.If(string.IsNullOrWhiteSpace(image), "Set HPD_DESKTOP_IMAGE to an image built with Desktop/build-image.sh.");
+        var environment = Create(image, folder: null, SandboxInternet.All);
+        environment.Folders["project"] = new FolderDefinition(Project) { Copy = true };
+        foreach (string name in (string[])["one", "two"])
+        {
+            environment.Desktops[name] = new()
+            {
+                Apps =
+                [
+                    new("mark", ["/bin/sh", "-c", $"xprop -root -f HPD_MARK 8s -set HPD_MARK {name}; echo {name} >> /workspaces/project/marks.txt"]),
+                    new("look", ["/bin/sh", "-c", "xprop -root HPD_MARK; cat /etc/hostname"]),
+                ],
+            };
+        }
+
+        await using var session = await OpenAsync(environment);
+        var one = await (await session.ForAgentAsync(new() { Desktop = AgentPartChoice.Named("one") })).Desktop!.OpenAsync();
+        var two = await (await session.ForAgentAsync(new() { Desktop = AgentPartChoice.Named("two") })).Desktop!.OpenAsync();
+        await OutputAsync(one, "mark");
+        await OutputAsync(two, "mark");
+
+        var (first, second) = (await OutputAsync(one, "look"), await OutputAsync(two, "look"));
+        Assert.Contains("\"one\"", first);
+        Assert.Contains("\"two\"", second);
+        Assert.Equal(first.TrimEnd().Split('\n')[^1], second.TrimEnd().Split('\n')[^1]);
+        var sandbox = await session.ForAgentAsync(new());
+        var (exit, output) = await RunAsync(sandbox, "cat /workspaces/project/marks.txt; test ! -e /tmp/.X11-unix");
+        Assert.True(exit == 0, output);
+        Assert.Equal("one\ntwo\n", output);
+
+        static async Task<string> OutputAsync(IOpenDesktop desktop, string app)
+        {
+            await using var process = await desktop.StartAppAsync(app);
+            var output = new System.Text.StringBuilder();
+            await foreach (var chunk in process.ReadOutputAsync())
+                output.Append(System.Text.Encoding.UTF8.GetString(chunk.Bytes.Span));
+            return output.ToString();
+        }
+    }
+
+    [SkippableFact]
+    public async Task AServiceThatIsNeverReady_FailsTheSandbox_AndLeavesNothingBehind()
+    {
+        RequireProvider();
+        string file = Path.Combine(Project, "ended.txt");
+        var place = Place();
+        var error = await Assert.ThrowsAsync<SandboxRequestException>(async () => await place.OpenAsync(Asking() with
+        {
+            Services =
+            [
+                new SandboxServiceRequest { Name = "first", Command = ["/bin/sh", "-c", "trap 'echo first >> /workspace/ended.txt; exit' TERM; while :; do sleep 0.1; done"] },
+                new SandboxServiceRequest
+                {
+                    Name = "second", Command = ["/bin/sleep", "600"], ReadinessCommand = ["/bin/false"], ReadinessTimeout = TimeSpan.FromSeconds(1),
+                },
+            ],
+        }));
+
+        Assert.Equal(SandboxErrorCodes.ServiceNotReady, error.Code);
+        Assert.Equal("first\n", File.ReadAllText(file));
+    }
+
+    [SkippableFact]
+    public async Task AProcess_AnswersWhileItRuns()
+    {
+        RequireProvider();
+        await using var unit = await Place().OpenAsync(Asking());
+        var sandbox = unit.Sandbox;
+        await using var process = await sandbox.Processes.StartAsync(new ProcessInvocationSpec
+        {
+            Target = sandbox.Target,
+            Role = ProcessRole.Sidecar,
+            Command = new ProcessCommandSpec { FileName = "/bin/sh", Arguments = ["-c", "while read line; do echo \"got:$line\"; done"] },
+            Io = new ProcessIoSpec
+            {
+                StandardInput = new ProcessInputSpec { Kind = ProcessInputKind.Stream },
+                StandardOutput = new ProcessOutputSpec { Capture = false, Stream = true },
+                StandardError = new ProcessOutputSpec { Capture = false, Stream = true },
+            },
+            Policy = new ProcessInvocationPolicy { AllowBackground = true, StopOnRunCancellation = false },
+            Isolation = sandbox.Isolation,
+            ObservationRetention = ObservationRetentionPolicy.None,
+        });
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        await using var output = process.ReadOutputAsync(timeout.Token).GetAsyncEnumerator(timeout.Token);
+        foreach (string word in (string[])["one", "two"])
+        {
+            await process.WriteStdinAsync(System.Text.Encoding.UTF8.GetBytes(word + "\n"), timeout.Token);
+            var seen = new System.Text.StringBuilder();
+            while (!seen.ToString().Contains("got:" + word))
+            {
+                Assert.True(await output.MoveNextAsync());
+                seen.Append(System.Text.Encoding.UTF8.GetString(output.Current.Bytes.Span));
+            }
+        }
+
+        await process.CloseStdinAsync();
+        Assert.Equal(0, (await process.WaitAsync(timeout.Token)).ExitCode);
+    }
+
     [SkippableFact]
     public async Task AProcessThatAsksForOtherLimitsThanItsSandboxHas_IsRefused()
     {
         RequireProvider();
-        // Straight to the provider, without the check that an agent's access adds.
-        await using var unit = await new ProvisionedPlace(() => new DockerContainersProviderModule(
-            new DockerContainersProviderOptions { EngineSocketPath = Socket, SandboxImage = Image }, null, null,
-            new SharedSandboxContainerDefinition { Folders = [new(Project, "/workspace", ReadOnly: false, Copied: false)] })).OpenAsync(
-            new SandboxSessionRequest
-            {
-                Isolation = ProcessIsolationPolicy.Default with { Mode = ProcessIsolationMode.Isolated },
-                Workspaces = [SandboxWorkspaceRequest.HostDirectory(Project, executionPath: "/workspace")],
-            });
+        await using var unit = await Place().OpenAsync(Asking());
         var sandbox = unit.Sandbox;
-        ProcessInvocationSpec Asking(ProcessIsolationPolicy isolation) => new()
+        ProcessInvocationSpec Process(ProcessIsolationPolicy isolation) => new()
         {
             Target = sandbox.Target,
             Command = new ProcessCommandSpec { FileName = "/bin/sh", Arguments = ["-c", "true"] },
             Isolation = isolation,
         };
 
-        Assert.Equal(0, (await sandbox.Processes.RunAsync(Asking(sandbox.Isolation))).ExitCode);
+        Assert.Equal(0, (await sandbox.Processes.RunAsync(Process(sandbox.Isolation))).ExitCode);
         foreach (var isolation in new[]
         {
             sandbox.Isolation with { Network = new NetworkEgressPolicy { Mode = NetworkEgressMode.Unrestricted } },
@@ -147,7 +255,7 @@ public sealed class DockerEnvironmentTests : LinuxSandboxConformanceTests
             },
         })
         {
-            await Assert.ThrowsAsync<SandboxRequestException>(async () => await sandbox.Processes.RunAsync(Asking(isolation)));
+            await Assert.ThrowsAsync<SandboxRequestException>(async () => await sandbox.Processes.RunAsync(Process(isolation)));
         }
     }
 

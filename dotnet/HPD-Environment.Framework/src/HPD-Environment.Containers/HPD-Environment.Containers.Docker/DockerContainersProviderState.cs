@@ -44,7 +44,7 @@ internal sealed class DockerContainersProviderState
 
     public DockerContainersProviderOptions Options { get; }
 
-    /// <summary>The container of the sandboxes; null when every unit has a container of its own.</summary>
+    /// <summary>The container of the sandboxes; null without an environment.</summary>
     public SharedSandboxContainer? Shared { get; }
     public ProviderResourceLedger Ledger { get; }
 
@@ -357,21 +357,18 @@ internal sealed record DockerContainersSandboxContainer(
     string? EngineSocketPath,
     ResourceGeneration Generation)
 {
-    /// <summary>The rules of every process of the unit, when it is a sandbox in the shared container. Otherwise the container is its limit.</summary>
-    public SandboxIsolationPlan? Rules { get; init; }
-
     public DockerContainersSandboxMount? FindMount(
         string hostSource,
         string containerPath) =>
         Options.Mounts.SingleOrDefault(mount =>
             string.Equals(
-                Path.GetFullPath(mount.HostSource.Value),
+                Path.GetFullPath(mount.HostSource),
                 Path.GetFullPath(hostSource),
                 OperatingSystem.IsLinux()
                     ? StringComparison.Ordinal
                     : StringComparison.OrdinalIgnoreCase) &&
             string.Equals(
-                mount.ContainerPath.Value,
+                mount.ContainerPath,
                 containerPath,
                 StringComparison.Ordinal));
 }

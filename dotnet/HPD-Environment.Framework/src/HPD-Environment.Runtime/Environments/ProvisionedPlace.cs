@@ -29,8 +29,6 @@ internal sealed class ProvisionedPlace(Func<ISandboxProvisioningProvider> create
                 Workspaces = request.Workspaces,
                 Resources = request.Resources,
                 Lifecycle = request.Lifecycle,
-                Image = request.Image,
-                Unit = request.Unit,
             }, cancellationToken);
             ProvisionedSandboxFactory factory;
             lock (_lock)

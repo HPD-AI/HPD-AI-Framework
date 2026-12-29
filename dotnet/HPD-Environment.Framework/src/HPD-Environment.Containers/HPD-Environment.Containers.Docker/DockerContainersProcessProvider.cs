@@ -59,9 +59,7 @@ internal sealed class DockerContainersProcessProvider(DockerContainersProviderSt
         DockerContainersResolvedCommand command =
             sandboxContainer is null
                 ? ResolveCommand(spec)
-                : sandboxContainer.Rules is { } rules
-                    ? ResolveSharedCommand(spec, sandboxContainer, rules)
-                    : ResolveSandboxCommand(spec, sandboxContainer);
+                : ResolveSandboxCommand(spec, sandboxContainer);
         string id =
             $"local-process-{Interlocked.Increment(ref _processSequence)}";
         ResourceMetadata<ProcessInvocation> metadata = new()
@@ -213,9 +211,9 @@ internal sealed class DockerContainersProcessProvider(DockerContainersProviderSt
     }
 
     /// <summary>A command in a sandbox of the shared container. The unit's rules hold for it whatever it asks for.</summary>
-    private DockerContainersResolvedCommand ResolveSharedCommand(
-        ProcessInvocationSpec spec, DockerContainersSandboxContainer sandbox, SandboxIsolationPlan rules)
+    private DockerContainersResolvedCommand ResolveSandboxCommand(ProcessInvocationSpec spec, DockerContainersSandboxContainer sandbox)
     {
+        var rules = sandbox.Options.Rules;
         string workingDirectory = RequireValidCommand(spec, sandbox);
         if (spec.Identity is not null)
             throw new NotSupportedException("DockerContainers.SandboxIdentityUnsupported: every process of a sandbox runs as the container's user.");
@@ -282,7 +280,7 @@ internal sealed class DockerContainersProcessProvider(DockerContainersProviderSt
         return environment;
     }
 
-    /// <summary>Checks what every container needs of a command, and returns its working directory.</summary>
+    /// <summary>Checks a command, and returns its working directory.</summary>
     private static string RequireValidCommand(ProcessInvocationSpec spec, DockerContainersSandboxContainer container)
     {
         if (spec.Io.Terminal is not null ||
@@ -300,7 +298,7 @@ internal sealed class DockerContainersProcessProvider(DockerContainersProviderSt
         }
         string workingDirectory =
             spec.Command.WorkingDirectory ??
-            container.Options.WorkingDirectory.Value;
+            container.Options.WorkingDirectory;
         if (!workingDirectory.StartsWith('/') ||
             workingDirectory.Contains('\0') ||
             workingDirectory.Contains('\\'))
@@ -316,140 +314,6 @@ internal sealed class DockerContainersProcessProvider(DockerContainersProviderSt
                 "DockerContainers.SandboxEnvironmentInvalid: process environment entries require valid names and NUL-free values.");
         }
         return workingDirectory;
-    }
-
-    /// <summary>A command in a container of its own, which is its limit.</summary>
-    private DockerContainersResolvedCommand ResolveSandboxCommand(
-        ProcessInvocationSpec spec,
-        DockerContainersSandboxContainer container)
-    {
-        string workingDirectory = RequireValidCommand(spec, container);
-        RequireContainerLimits(spec.Isolation, container.Options);
-        var arguments = new List<string>
-        {
-            "exec",
-            "--interactive",
-            "--workdir",
-            workingDirectory,
-        };
-        if (spec.Identity is { } identity)
-        {
-            string? user = identity.User is null
-                ? identity.Group
-                : identity.Group is null
-                    ? identity.User
-                    : $"{identity.User}:{identity.Group}";
-            if (user is not null)
-            {
-                arguments.Add("--user");
-                arguments.Add(user);
-            }
-        }
-        foreach ((string key, string? value) in
-                 spec.Command.Environment.OrderBy(
-                     pair => pair.Key,
-                     StringComparer.Ordinal))
-        {
-            if (value is null)
-                throw new NotSupportedException(
-                    $"DockerContainers.SandboxEnvironmentInvalid: '{key}' cannot be taken away from a process in a container of its own.");
-            arguments.Add("--env");
-            arguments.Add($"{key}={value}");
-        }
-        arguments.Add(container.ContainerId);
-        string processToken = Guid.NewGuid().ToString("N");
-        arguments.Add("/bin/sh");
-        arguments.Add("-c");
-        arguments.Add(
-            "pid_file=\"/tmp/.hpd-exec-" + processToken +
-            ".pid\"; printf '%s\\n' \"$$\" > \"$pid_file\"; " +
-            "exec \"$@\"");
-        arguments.Add("hpd-sandbox-process");
-        arguments.Add(spec.Command.FileName);
-        arguments.AddRange(spec.Command.Arguments);
-        return new DockerContainersResolvedCommand(
-            container.DockerCliPath,
-            DockerContainersCli.EngineArguments(
-                container.EngineSocketPath,
-                arguments),
-            state.WorkloadStateRoot,
-            DockerConfigDirectory: null,
-            IsReviewedHostCommand: true,
-            Environment: EngineEnvironment(container))
-        {
-            StopInContainer = (stop, cancellationToken) =>
-                StopSandboxProcessAsync(container, processToken, stop, cancellationToken),
-        };
-    }
-
-    private async ValueTask StopSandboxProcessAsync(
-        DockerContainersSandboxContainer container,
-        string processToken,
-        ProcessStopRequest request,
-        CancellationToken cancellationToken)
-    {
-        int graceTenths = Math.Clamp(
-            checked((int)Math.Ceiling(
-                (request.GracePeriod ??
-                    TimeSpan.FromSeconds(2)).TotalSeconds * 10)),
-            0,
-            3000);
-        string signal = request.Kind == StopKind.Kill
-            ? "KILL"
-            : "TERM";
-        string script =
-            "pid_file=\"/tmp/.hpd-exec-" + processToken +
-            ".pid\"; " +
-            "if [ -f \"$pid_file\" ]; then " +
-            "pid=$(cat \"$pid_file\"); " +
-            "kill -" + signal +
-            " \"$pid\" 2>/dev/null || true; ";
-        if (request.Kind == StopKind.GracefulThenKill)
-        {
-            script +=
-                "i=0; while kill -0 \"$pid\" 2>/dev/null && [ \"$i\" -lt " +
-                graceTenths.ToString(
-                    System.Globalization.CultureInfo.InvariantCulture) +
-                " ]; do sleep 0.1; i=$((i+1)); done; " +
-                "kill -KILL \"$pid\" 2>/dev/null || true; ";
-        }
-        script += "rm -f \"$pid_file\"; fi";
-        _ = await DockerContainersCli.RunAsync(
-                state.Options,
-                container.EngineSocketPath,
-                [
-                    "exec",
-                    container.ContainerId,
-                    "/bin/sh",
-                    "-c",
-                    script,
-                ],
-                TimeSpan.FromSeconds(
-                    request.Kind == StopKind.Kill
-                        ? 10
-                        : graceTenths / 10.0 + 10),
-                cancellationToken).ConfigureAwait(false);
-    }
-
-
-    // Mounts and network belong to the container; a process in it cannot have others. Asking for them must not look as if
-    // it worked. ProviderDefault asks for what the container has, and Disabled asks for no limits and gets those too.
-    private static void RequireContainerLimits(ProcessIsolationPolicy asked, DockerContainersSandboxUnitOptions container)
-    {
-        if (asked.Mode is ProcessIsolationMode.ProviderDefault or ProcessIsolationMode.Disabled)
-            return;
-        var network = container.NetworkMode == DockerContainersSandboxNetworkMode.None
-            ? NetworkEgressMode.Blocked
-            : NetworkEgressMode.Unrestricted;
-        string? difference =
-            asked.Network.Mode != network ? $"for network access '{asked.Network.Mode}' where the container has '{network}'"
-            : asked.Filesystem.Rules.Count > 0 ? "for filesystem rules of its own"
-            : asked.UnixSockets.AllowAll || asked.UnixSockets.AllowedSockets.Count > 0 ? "for host sockets"
-            : null;
-        if (difference is not null)
-            throw new SandboxRequestException(
-                SandboxErrorCodes.CapabilityUnsupported,
-                $"The process asks {difference}. A container's limits are set when it is created.");
     }
 
     private DockerContainersResolvedCommand ResolveCommand(ProcessInvocationSpec spec)

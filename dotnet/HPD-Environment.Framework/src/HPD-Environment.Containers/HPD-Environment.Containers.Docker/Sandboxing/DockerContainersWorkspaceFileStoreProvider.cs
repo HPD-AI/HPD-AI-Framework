@@ -122,7 +122,7 @@ internal sealed class DockerContainersWorkspaceFileStoreProvider(
             new ProcessWorkspaceRipgrepExecutor(
                 processProvider,
                 unit.Value,
-                mount.ContainerPath.Value,
+                mount.ContainerPath,
                 new BundledRipgrepToolProvisioner(
                     processProvider,
                     unit.Value),
@@ -133,7 +133,7 @@ internal sealed class DockerContainersWorkspaceFileStoreProvider(
             Paths = new DockerContainersWorkspacePathMapper(
                 spec.RootId,
                 new WorkspaceExecutionPath(
-                    mount.ContainerPath.Value)),
+                    mount.ContainerPath)),
             PathSemantics = spec.PathSemantics,
             Lifetime = store,
         });

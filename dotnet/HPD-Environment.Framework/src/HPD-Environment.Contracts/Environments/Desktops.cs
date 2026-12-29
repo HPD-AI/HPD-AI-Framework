@@ -3,7 +3,8 @@ namespace HPD.Environment.Contracts;
 /// <summary>
 /// A screen with apps on it. It runs in a sandbox of its own, apart from the others, and shares files with them through folders. Every agent granted
 /// it can use everything on it, and agents that share it can undo each other's work between two actions; give agents that must not do that a
-/// desktop each. A setting that does not apply to the environment is refused.
+/// desktop each. A setting that does not apply to the environment is refused. In a container a browser cannot make its own sandbox inside the
+/// desktop's; start it with <c>--no-sandbox</c>.
 /// </summary>
 public sealed record DesktopDefinition : EnvironmentPartDefinition
 {

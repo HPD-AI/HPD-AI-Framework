@@ -17,7 +17,6 @@ public sealed class SandboxServiceSupervisor : ISandboxServiceMonitor, IAsyncDis
     private readonly IProcessProvider _provider;
     private readonly TargetHandle<ExecutionUnit> _target;
     private readonly ProcessIsolationPolicy _isolation;
-    private readonly string? _user;
     private readonly Action<string>? _diagnostics;
     private readonly List<Supervised> _services = [];
     private readonly object _gate = new();
@@ -25,12 +24,11 @@ public sealed class SandboxServiceSupervisor : ISandboxServiceMonitor, IAsyncDis
 
     private SandboxServiceSupervisor(
         IProcessProvider provider, TargetHandle<ExecutionUnit> target, ProcessIsolationPolicy isolation,
-        string? user, Action<string>? diagnostics)
+        Action<string>? diagnostics)
     {
         _provider = provider;
         _target = target;
         _isolation = isolation;
-        _user = user;
         _diagnostics = diagnostics;
     }
 
@@ -50,15 +48,14 @@ public sealed class SandboxServiceSupervisor : ISandboxServiceMonitor, IAsyncDis
         TargetHandle<ExecutionUnit> target,
         ProcessIsolationPolicy isolation,
         IReadOnlyList<SandboxServiceRequest> services,
-        string? user = null,
         Action<string>? diagnostics = null,
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(provider);
         ArgumentNullException.ThrowIfNull(isolation);
         ArgumentNullException.ThrowIfNull(services);
-        new SandboxUnitRequest { Services = services }.Validate();
-        var supervisor = new SandboxServiceSupervisor(provider, target, isolation, user, diagnostics);
+        Validate(services);
+        var supervisor = new SandboxServiceSupervisor(provider, target, isolation, diagnostics);
         try
         {
             foreach (var request in services)
@@ -105,7 +102,6 @@ public sealed class SandboxServiceSupervisor : ISandboxServiceMonitor, IAsyncDis
             Arguments = command.Skip(1).ToArray(),
             Environment = environment.ToDictionary(pair => pair.Key, pair => (string?)pair.Value, StringComparer.Ordinal),
         },
-        Identity = _user is null ? null : new ProcessIdentitySpec(_user),
         Io = new ProcessIoSpec
         {
             StandardInput = ProcessInputSpec.None,
@@ -298,6 +294,26 @@ public sealed class SandboxServiceSupervisor : ISandboxServiceMonitor, IAsyncDis
             if (!chunk.Bytes.IsEmpty)
                 diagnostics($"[{name}] {Encoding.UTF8.GetString(chunk.Bytes.Span).TrimEnd()}");
             return default;
+        }
+    }
+
+    /// <summary>Checks what can be known before anything starts.</summary>
+    private static void Validate(IReadOnlyList<SandboxServiceRequest> services)
+    {
+        var names = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var service in services)
+        {
+            string? wrong =
+                string.IsNullOrWhiteSpace(service.Name) || service.Name.Length > 64 || service.Name.Any(c => !(char.IsAsciiLetterOrDigit(c) || c is '-' or '_' or '.'))
+                    ? "must have a name of 1-64 letters, digits, '-', '_' or '.'"
+                : !names.Add(service.Name) ? "is declared twice"
+                : service.Command.Count == 0 || service.Command.Any(a => a.Contains('\0')) ? "needs a NUL-free command"
+                : service.ReadinessCommand is { } ready && (ready.Count == 0 || ready.Any(a => a.Contains('\0'))) ? "has an invalid readiness command"
+                : service.MaxRestarts < 0 ? "cannot have a negative MaxRestarts"
+                : service.ReadinessTimeout is { } timeout && timeout <= TimeSpan.Zero ? "must have a positive readiness timeout"
+                : null;
+            if (wrong is not null)
+                throw new SandboxRequestException(SandboxErrorCodes.RequestInvalid, $"Service '{service.Name}' {wrong}.");
         }
     }
 }

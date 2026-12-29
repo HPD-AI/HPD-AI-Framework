@@ -46,7 +46,6 @@ public sealed class HostProcessProviderModule : ISandboxProvisioningProvider, IA
 
         if (request.Workspaces.Any(workspace => workspace.CopyInOut))
             throw new NotSupportedException("Host Process requires live workspace projection.");
-        SandboxUnitSupport.RejectUnitFeatures("Host Process", request.Image, request.Unit, allowServices: true);
         if (request.Isolation.Interactive.PrivateDesktop && !OperatingSystem.IsWindows())
             throw new SandboxRequestException(
                 SandboxErrorCodes.CapabilityUnsupported,

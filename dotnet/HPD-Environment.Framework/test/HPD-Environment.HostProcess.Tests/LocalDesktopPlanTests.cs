@@ -23,7 +23,7 @@ public sealed class LocalDesktopPlanTests
         }, Request);
 
         // One service, so that the process ids of the desktop and its apps share a namespace.
-        var service = plan.Request.Unit.Services.Should().ContainSingle().Subject;
+        var service = plan.Request.Services.Should().ContainSingle().Subject;
         service.Command.Should().ContainInOrder("--app", "editor='gedit' '--new-window'");
         string.Join(' ', service.Command).Should().NotContain("later");
         plan.Essential.Should().Equal(service.Name);
@@ -48,7 +48,7 @@ public sealed class LocalDesktopPlanTests
 
         plan.Request.Isolation.Interactive.PrivateDesktop.Should().BeTrue();
         plan.Request.Isolation.Network.Mode.Should().Be(NetworkEgressMode.Blocked);
-        plan.Request.Unit.Services.Should().ContainSingle().Which.Command.Should().Equal(@"C:\apps\editor.exe", "--new");
+        plan.Request.Services.Should().ContainSingle().Which.Command.Should().Equal(@"C:\apps\editor.exe", "--new");
         plan.Request.Workspaces.Should().ContainSingle().Which.Root.Access.Should().Be(AccessMode.ReadOnly);
         SandboxCapabilityAdmission.RequiredFor(plan.Request).Should().Contain(StandardSandboxEnvironmentCapabilities.PrivateDesktop);
     }

@@ -348,21 +348,19 @@ internal sealed class DockerContainersCapabilityReporter(
                 SandboxFact(
                     StandardSandboxEnvironmentCapabilities.FilesystemReadRestrictions,
                     sandboxAvailable,
-                    "The container root filesystem and validated bind mounts define visible content."),
+                    "The operating system's sandbox inside the container enforces it."),
                 SandboxFact(
                     StandardSandboxEnvironmentCapabilities.FilesystemWriteRestrictions,
                     sandboxAvailable,
-                    "A read-only root filesystem and mount flags enforce writes."),
+                    "The operating system's sandbox inside the container enforces it."),
                 SandboxFact(
                     StandardSandboxEnvironmentCapabilities.SymlinkHandling,
-                    sandboxAvailable == CapabilityState.Supported
-                        ? CapabilityState.Degraded
-                        : sandboxAvailable,
-                    "Workspace file access denies symlinks; the container process view preserves mount-provided symlinks."),
+                    sandboxAvailable,
+                    "The operating system's sandbox inside the container enforces it."),
                 SandboxFact(
                     StandardSandboxEnvironmentCapabilities.NetworkBlock,
                     sandboxAvailable,
-                    "Network-none containers provide a blocked network namespace."),
+                    "The operating system's sandbox inside the container enforces it."),
                 SandboxFact(
                     StandardSandboxEnvironmentCapabilities.UnixSocketRestriction,
                     sandboxAvailable,
@@ -371,10 +369,9 @@ internal sealed class DockerContainersCapabilityReporter(
                     StandardSandboxEnvironmentCapabilities.EnvironmentFiltering,
                     sandboxAvailable,
                     "Only provider-validated environment entries are injected."),
-                SandboxFact(
+                .. UnsupportedSandboxFact(
                     StandardSandboxEnvironmentCapabilities.ProcessIdentity,
-                    sandboxAvailable,
-                    "Docker exec applies the requested container user."),
+                    "Every process of a sandbox runs as the container's user."),
                 SandboxFact(
                     StandardSandboxEnvironmentCapabilities.StandardInput,
                     sandboxAvailable,
@@ -390,48 +387,23 @@ internal sealed class DockerContainersCapabilityReporter(
                 SandboxFact(
                     StandardSandboxEnvironmentCapabilities.SessionCleanup,
                     sandboxAvailable,
-                    "Processes, projections, and the retained container are released in order."),
-                SandboxFact(
-                    StandardSandboxEnvironmentCapabilities.UnitImage,
-                    sandboxAvailable,
-                    "A request may name its image; digest pinning and the repository allow-list are host policy."),
-                SandboxFact(
-                    StandardSandboxEnvironmentCapabilities.UnitStartCommand,
-                    sandboxAvailable,
-                    "The start command is the container's primary process; its exit fails the unit."),
-                SandboxFact(
-                    StandardSandboxEnvironmentCapabilities.UnitScratchMounts,
-                    sandboxAvailable,
-                    "Scratch mounts are private tmpfs mounts with optional size and noexec."),
-                SandboxFact(
-                    StandardSandboxEnvironmentCapabilities.UnitSharedMemory,
-                    sandboxAvailable,
-                    "Shared memory is sized with the engine's shm-size."),
-                SandboxFact(
-                    StandardSandboxEnvironmentCapabilities.UnitUser,
-                    sandboxAvailable,
-                    "The container and its exec processes run as the requested user."),
-                SandboxFact(
-                    StandardSandboxEnvironmentCapabilities.BrowserSandbox,
-                    DockerContainersProviderModule.BrowserSandboxAvailable()
-                        ? sandboxAvailable
-                        : CapabilityState.Unsupported,
-                    DockerContainersProviderModule.BrowserSandboxAvailable()
-                        ? "A shipped seccomp profile allows namespace creation; no privileged mode, no added capabilities."
-                        : "User namespaces in the engine's kernel cannot be proven on this host."),
+                    "Processes, projections, and the sandbox are released in order."),
                 SandboxFact(
                     StandardSandboxEnvironmentCapabilities.Services,
                     sandboxAvailable,
                     "Services run as sidecar exec processes, gated on readiness and restarted per policy."),
-                .. UnsupportedSandboxFact(
+                SandboxFact(
                     StandardSandboxEnvironmentCapabilities.NetworkAllowlist,
-                    "Container sandboxing currently supports blocked or engine-default networks only."),
-                .. UnsupportedSandboxFact(
+                    sandboxAvailable,
+                    "The operating system's sandbox inside the container enforces it."),
+                SandboxFact(
                     StandardSandboxEnvironmentCapabilities.NetworkFiltering,
-                    "Container sandboxing does not mediate filtered egress."),
-                .. UnsupportedSandboxFact(
+                    sandboxAvailable,
+                    "The operating system's sandbox inside the container enforces it."),
+                SandboxFact(
                     StandardSandboxEnvironmentCapabilities.NetworkProxyMediation,
-                    "Container sandboxing does not inject an HPD egress proxy."),
+                    sandboxAvailable,
+                    "The operating system's sandbox inside the container enforces it."),
                 .. UnsupportedSandboxFact(
                     StandardSandboxEnvironmentCapabilities.Pty,
                     "Retained-process Docker exec does not expose a PTY in this provider."),

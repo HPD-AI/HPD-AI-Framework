@@ -41,26 +41,23 @@ internal static class LinuxDesktop
                 UnixSockets = new UnixSocketAccessPolicy { AllowAll = true },
                 Environment = isolation.Environment with { InjectedVariables = variables },
             },
-            Unit = new SandboxUnitRequest
-            {
-                Services =
-                [
-                    new SandboxServiceRequest
-                    {
-                        Name = "desktop",
-                        Command =
-                        [
-                            "/bin/sh", script, "session",
-                            .. desktop.WindowManager == false ? ["--no-window-manager"] : Array.Empty<string>(),
-                            .. desktop.Apps.Where(app => app.StartWithDesktop)
-                                .SelectMany(app => new[] { "--app", $"{app.Name}={string.Join(' ', app.Command.Select(Quote))}" }),
-                        ],
-                        ReadinessCommand = ["/bin/sh", script, "ready", "session"],
-                        ReadinessTimeout = TimeSpan.FromSeconds(60),
-                        Restart = SandboxServiceRestart.Never,
-                    },
-                ],
-            },
+            Services =
+            [
+                new SandboxServiceRequest
+                {
+                    Name = "desktop",
+                    Command =
+                    [
+                        "/bin/sh", script, "session",
+                        .. desktop.WindowManager == false ? ["--no-window-manager"] : Array.Empty<string>(),
+                        .. desktop.Apps.Where(app => app.StartWithDesktop)
+                            .SelectMany(app => new[] { "--app", $"{app.Name}={string.Join(' ', app.Command.Select(Quote))}" }),
+                    ],
+                    ReadinessCommand = ["/bin/sh", script, "ready", "session"],
+                    ReadinessTimeout = TimeSpan.FromSeconds(60),
+                    Restart = SandboxServiceRestart.Never,
+                },
+            ],
         }, Home)
         {
             Essential = ["desktop"],

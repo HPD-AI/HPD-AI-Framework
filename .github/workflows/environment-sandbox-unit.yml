@@ -1,8 +1,7 @@
 name: Environment sandbox unit
 
-# Sandbox-unit features (per-request image, unit settings, supervised services) against a real
-# Docker engine, plus the fake-engine tests, and the Host Process provider under its real OS
-# sandbox (bubblewrap), where services also run.
+# Sandboxes in a container against a real Docker engine, and on the machine itself under its real
+# OS sandbox, with the services that run in them.
 #
 # Runs by hand (workflow_dispatch). The push trigger is limited to the development branch and to
 # the files these features live in, because workflow_dispatch cannot start a workflow until its

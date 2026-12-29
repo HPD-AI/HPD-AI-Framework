@@ -71,7 +71,11 @@ the environment closes; its sandboxes share the copy. The copy is held in the
 container's memory. A folder with links in it is refused. A container that is
 killed takes its copies with it, and your folder stays as it was.
 
-A desktop has a container of its own, which has all of the internet or none.
+A desktop runs in a sandbox of its own in the same container, so it sees the
+folders you gave it, a copied one included. The image needs the programs of a
+desktop; `Desktop/Dockerfile` installs them. A desktop has all of the internet
+or none. A browser on it must be started with `--no-sandbox`: it cannot make its
+own sandbox inside ours, which confines the browser instead.
 
 The rest of this section is about the provider itself.
 
@@ -83,9 +87,8 @@ mounts, provider-owned content already present in the container, retained
 command execution, and read-only container roots. Provider-owned workspaces use
 bounded container-side file operations and do not require a host path.
 
-A unit with a container of its own cannot be limited to some names of the
-internet. Public endpoint publication, PTY execution, detached process adoption,
-and non-Unix-socket engine transports are unsupported.
+Public endpoint publication, PTY execution, detached process adoption, and
+non-Unix-socket engine transports are unsupported.
 
 In this repository, `eng/build-sandbox-helper.sh` builds the programs; the tests
 with a real engine and `dotnet pack` need them.

@@ -77,7 +77,7 @@ internal static class LocalDesktops
             .. desktop.ReadablePaths.Select(Path.GetFullPath).Distinct(StringComparer.OrdinalIgnoreCase)
                 .Select((path, index) => SandboxWorkspaceRequest.HostDirectory(path, AccessMode.ReadOnly, $"desktop.readable.{index}")),
         ],
-        Unit = new SandboxUnitRequest { Services = AppServices(desktop) },
+        Services = AppServices(desktop),
     }, Home: null);
 
     /// <remarks>
@@ -106,7 +106,7 @@ internal static class LocalDesktops
                     ],
                 },
             },
-            Unit = new SandboxUnitRequest { Services = AppServices(desktop) },
+            Services = AppServices(desktop),
         }, home)
         {
             Claim = () => ClaimAccount(account),

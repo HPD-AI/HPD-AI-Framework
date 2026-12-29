@@ -1,7 +1,4 @@
-"""Derives the seccomp profiles from Moby's default one.
-
-Usage: derive.py default.json, which writes browser-sandbox.json and container-sandbox.json next to this script.
-"""
+"""Derives container-sandbox.json, next to this script, from Moby's default seccomp profile: derive.py default.json"""
 import copy
 import json
 import pathlib
@@ -29,8 +26,6 @@ def write(name, *allowed):
 
 
 default = json.loads(pathlib.Path(sys.argv[1]).read_text())
-namespaces = (NAMESPACES, "hpd browser-sandbox: namespace creation a browser's own sandbox uses, without CAP_SYS_ADMIN")
-write("browser-sandbox.json", namespaces)
 write(
     "container-sandbox.json",
     (NAMESPACES, "hpd container-sandbox: the namespaces of a sandbox inside the container, without CAP_SYS_ADMIN"),

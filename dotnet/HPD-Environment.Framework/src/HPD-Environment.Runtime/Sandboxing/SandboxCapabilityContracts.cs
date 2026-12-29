@@ -117,11 +117,10 @@ public static class SandboxCapabilityAdmission
         {
             required.Add(StandardSandboxEnvironmentCapabilities.FilesystemSystemRootView);
         }
-        if (request.Image is not null)
+        if (request.Services.Count > 0)
         {
-            required.Add(StandardSandboxEnvironmentCapabilities.UnitImage);
+            required.Add(StandardSandboxEnvironmentCapabilities.Services);
         }
-        required.UnionWith(request.Unit.RequiredCapabilities());
         if (HasResourceRequirements(request.Resources))
         {
             required.Add(StandardSandboxEnvironmentCapabilities.ResourceLimits);

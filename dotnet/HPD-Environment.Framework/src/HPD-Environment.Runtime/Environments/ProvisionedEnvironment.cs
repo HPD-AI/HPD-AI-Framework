@@ -92,10 +92,6 @@ public abstract class ProvisionedEnvironment : IAgentEnvironment
     /// <summary>Where a folder is inside a unit.</summary>
     protected abstract string ExecutionPath(string name, FolderDefinition folder);
 
-    /// <summary>Unit settings for these folders, such as room for a copied one.</summary>
-    protected virtual SandboxUnitRequest UnitFor(IEnumerable<KeyValuePair<string, FolderDefinition>> folders) =>
-        SandboxUnitRequest.Default;
-
     /// <summary>Hides folders the unit's agent was not granted, where a unit could otherwise see them.</summary>
     protected virtual ProcessIsolationPolicy Hide(
         ProcessIsolationPolicy isolation, IReadOnlyList<FolderDefinition> notGranted) => isolation;
@@ -134,7 +130,6 @@ public abstract class ProvisionedEnvironment : IAgentEnvironment
         SandboxInternet internet,
         CancellationToken cancellationToken) => place.OpenAsync(Request(granted, notGranted, internet) with
         {
-            Unit = UnitFor(granted.Select(folder => KeyValuePair.Create(folder.Name, folder.Definition))),
         }, cancellationToken);
 
     /// <summary>Starts a desktop.</summary>
