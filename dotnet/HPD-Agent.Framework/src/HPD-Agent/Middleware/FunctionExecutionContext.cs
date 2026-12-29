@@ -512,6 +512,10 @@ public sealed partial class FunctionExecutionContext : IConfigContext
         async ValueTask<AgentOperationCompletion> WorkAsync(string id, CancellationToken token)
         {
             using var limits = RunLimits.Enter(RunConfig);
+            // A subagent and a workflow run are runs of their own, wherever they work.
+            using var use = sourceKind == AgentOperationSourceKind.LocalTool && RuntimeCapabilities.TryGet<EnvironmentUse>(out var run)
+                ? run.For($"background work '{name}'")
+                : null;
             return await work(id, token).ConfigureAwait(false);
         }
         return _operationCommitGate is null

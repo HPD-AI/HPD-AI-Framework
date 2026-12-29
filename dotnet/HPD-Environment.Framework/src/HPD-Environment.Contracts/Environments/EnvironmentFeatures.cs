@@ -21,7 +21,7 @@ public sealed class EnvironmentFeatures(IEnumerable<EnvironmentFeature> features
 /// <summary>One thing an environment offers.</summary>
 public sealed record EnvironmentFeature(string Id)
 {
-    /// <summary>The names declared in code, each with its own facts; empty for a feature that occurs once.</summary>
+    /// <summary>What there is of it by name, each with its own facts; empty for a feature that occurs once.</summary>
     public IReadOnlyList<EnvironmentFeaturePart> Parts { get; init; } = [];
 
     /// <summary>Whether more can be created while the environment is open.</summary>
@@ -65,10 +65,10 @@ public static class EnvironmentFeatureFacts
     /// <summary>On a sandbox or a desktop: its internet mode.</summary>
     public const string Internet = "internet";
 
-    /// <summary>On a folder: the most access an agent can have.</summary>
+    /// <summary>On a folder or a sandbox: the most access an agent can have.</summary>
     public const string Access = "access";
 
-    /// <summary>On a desktop: the names of the folders it has.</summary>
+    /// <summary>On a sandbox or a desktop: the names of the folders it has.</summary>
     public const string Folders = "folders";
 
     /// <summary>On a desktop: the names of the folders the environment cannot share with it.</summary>

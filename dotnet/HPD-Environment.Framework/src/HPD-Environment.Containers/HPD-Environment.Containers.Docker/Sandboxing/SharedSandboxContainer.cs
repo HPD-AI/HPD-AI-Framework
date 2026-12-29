@@ -9,9 +9,6 @@ internal sealed record SharedSandboxContainerDefinition
 {
     /// <summary>Every folder of the environment. What a sandbox may do with each is up to its rules.</summary>
     public IReadOnlyList<SharedSandboxFolder> Folders { get; init; } = [];
-
-    /// <summary>Whether any sandbox may reach something on the internet.</summary>
-    public bool Internet { get; init; }
 }
 
 /// <param name="Source">The folder on this machine.</param>
@@ -30,12 +27,19 @@ internal sealed class SharedSandboxContainer(DockerContainersProviderState state
 
     private readonly SemaphoreSlim _gate = new(1, 1);
     private string? _running;
+
+    /// <summary>Whether the running container has a network.</summary>
+    private bool _connected;
     private readonly List<IDisposable> _claims = [];
 
     public IReadOnlyList<SharedSandboxFolder> Folders => definition.Folders;
 
     /// <summary>The container's id, once it runs.</summary>
-    public async Task<string> EnsureAsync(string image, ResourceQuotaPolicy resources, CancellationToken cancellationToken)
+    /// <param name="internet">
+    /// Whether the sandbox to be opened may reach something on the internet. The container has no network until the first that may, so one that
+    /// never needs it cannot be used to get out.
+    /// </param>
+    public async Task<string> EnsureAsync(string image, ResourceQuotaPolicy resources, bool internet, CancellationToken cancellationToken)
     {
         await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
@@ -43,19 +47,25 @@ internal sealed class SharedSandboxContainer(DockerContainersProviderState state
             if (_running is { } existing)
             {
                 if (await IsRunningAsync(existing, cancellationToken).ConfigureAwait(false))
+                {
+                    await ConnectAsync(existing).ConfigureAwait(false);
                     return existing;
+                }
+
                 await RemoveAsync(existing).ConfigureAwait(false);
                 _running = null;
             }
 
             Claim();
             string? container = null;
+            _connected = false;
             try
             {
                 container = await CreateAsync(image, resources, cancellationToken).ConfigureAwait(false);
                 await StartAsync(container, cancellationToken).ConfigureAwait(false);
                 foreach (var folder in definition.Folders.Where(folder => folder.Copied))
                     await CopyInAsync(container, folder, cancellationToken).ConfigureAwait(false);
+                await ConnectAsync(container).ConfigureAwait(false);
             }
             catch
             {
@@ -70,6 +80,21 @@ internal sealed class SharedSandboxContainer(DockerContainersProviderState state
         finally
         {
             _gate.Release();
+        }
+
+        async Task ConnectAsync(string container)
+        {
+            if (!internet || _connected)
+                return;
+            // The engine lets a container without a network have one only after it has left "none", which counts as one.
+            try { await DockerAsync(["network", "disconnect", "none", container], Quick, CancellationToken.None).ConfigureAwait(false); }
+            catch (InvalidOperationException error) when (error.Message.Contains("not connected", StringComparison.OrdinalIgnoreCase))
+            {
+                // An earlier attempt came this far.
+            }
+
+            await DockerAsync(["network", "connect", "bridge", container], Quick, CancellationToken.None).ConfigureAwait(false);
+            _connected = true;
         }
     }
 
@@ -182,7 +207,7 @@ internal sealed class SharedSandboxContainer(DockerContainersProviderState state
             "create", "--pull", "never",
             "--label", $"io.hpd.provider={DockerContainersProviderDescriptor.ProviderId.Value}",
             "--read-only", "--tmpfs", "/tmp:rw,nosuid,nodev",
-            "--network", definition.Internet ? "bridge" : "none",
+            "--network", "none",
             "--security-opt", "no-new-privileges",
             "--security-opt", "seccomp=" + SecurityProfiles.WriteSeccomp(state.WorkloadStateRoot, "container-sandbox.json"),
             "--volume", Volume(SandboxHelperFiles.Find(architecture), SandboxHelperFiles.InContainer, readOnly: true),

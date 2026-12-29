@@ -19,10 +19,21 @@ public sealed class RuntimeEnvironment
     private IEnvironmentSession? _session;
     private bool _closed;
 
+    /// <summary>What was created while the runtime runs. It is created again when the environment is opened again.</summary>
+    private readonly Dictionary<EnvironmentPartRef, EnvironmentPartDefinition> _created = [];
+    private EnvironmentFeatures? _features;
+
+    /// <summary>Who works in it now. Its lock also keeps a part from getting a new user while it is deleted.</summary>
+    private readonly HashSet<EnvironmentUse> _uses = [];
+    private readonly HashSet<EnvironmentPartRef> _deleting = [];
+    private bool _retired;
+
     internal RuntimeEnvironment(string name, IAgentEnvironment environment, string runtimeId, TimeProvider? time = null)
     {
         (Name, _environment, _runtimeId, _time) = (name, environment, runtimeId, time ?? TimeProvider.System);
         _forgotAt = _time.GetTimestamp();
+        Sandboxes = new(this, EnvironmentPartKinds.Sandbox);
+        Desktops = new(this, EnvironmentPartKinds.Desktop);
     }
 
     /// <summary>
@@ -37,8 +48,14 @@ public sealed class RuntimeEnvironment
     /// <summary>Its name in the runtime.</summary>
     public string Name { get; }
 
-    /// <summary>What it offers and what it was declared with.</summary>
-    public EnvironmentFeatures Features => _environment.Features;
+    /// <summary>What it offers now: what it was declared with and what was created since.</summary>
+    public EnvironmentFeatures Features => Volatile.Read(ref _features) ?? _environment.Features;
+
+    /// <summary>Its sandboxes. One that is created here can be used at once by an agent or a run that names it.</summary>
+    public RuntimeEnvironmentParts<SandboxDefinition> Sandboxes { get; }
+
+    /// <summary>Its desktops.</summary>
+    public RuntimeEnvironmentParts<DesktopDefinition> Desktops { get; }
 
     /// <summary>The id of the open environment; null while it is not open.</summary>
     public string? Id => Volatile.Read(ref _session)?.Id;
@@ -77,11 +94,31 @@ public sealed class RuntimeEnvironment
     }
 
     /// <summary>Gives one run the access its agent has, as the capabilities tools read.</summary>
-    /// <returns>An event for the sandbox and one for the desktop when it is not the one the thread's last run with these settings had.</returns>
-    internal async ValueTask<IReadOnlyList<EnvironmentPartReplacedEvent>> BindAsync(
+    /// <returns>
+    /// That the run works here, to be disposed when it ends, and an event for the sandbox and one for the desktop when it is not the one the
+    /// thread's last run with these settings had.
+    /// </returns>
+    internal async ValueTask<(EnvironmentUse Use, IReadOnlyList<EnvironmentPartReplacedEvent> Replaced)> BindAsync(
         IRuntimeCapabilityRegistry capabilities, ThreadKey? thread, AgentConfig? agent, AgentRunConfig? run, CancellationToken cancellationToken)
     {
         var settings = EnvironmentSettings.ForRun(agent?.Environment, run);
+        var use = Use(settings, $"agent '{agent?.Name}'" + (thread is { } on ? $" on thread '{on.ThreadId}' of session '{on.SessionId}'" : ""));
+        try
+        {
+            var replaced = await BindAsync(capabilities, thread, settings, cancellationToken).ConfigureAwait(false);
+            capabilities.Set(use);
+            return (use, replaced);
+        }
+        catch
+        {
+            use.Dispose();
+            throw;
+        }
+    }
+
+    private async ValueTask<IReadOnlyList<EnvironmentPartReplacedEvent>> BindAsync(
+        IRuntimeCapabilityRegistry capabilities, ThreadKey? thread, AgentEnvironmentSettings settings, CancellationToken cancellationToken)
+    {
         Bound bound;
         await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
@@ -187,6 +224,17 @@ public sealed class RuntimeEnvironment
             return open;
         await EndLockedAsync().ConfigureAwait(false);
         var session = await _environment.OpenAsync(new EnvironmentOpenRequest { RuntimeId = _runtimeId }, cancellationToken).ConfigureAwait(false);
+        try
+        {
+            foreach (var (part, definition) in _created)
+                await ManagerOf(session).CreateAsync(part.Name, definition, cancellationToken).ConfigureAwait(false);
+        }
+        catch
+        {
+            await session.DisposeAsync().ConfigureAwait(false);
+            throw;
+        }
+
         Volatile.Write(ref _session, session);
         return session;
     }
@@ -196,6 +244,116 @@ public sealed class RuntimeEnvironment
         _bound.Clear();
         if (Interlocked.Exchange(ref _session, null) is { } session)
             await session.DisposeAsync().ConfigureAwait(false);
+    }
+
+    // The object the application gave says what it is; not every environment can be changed.
+    private IEnvironmentManager ManagerOf(IEnvironmentSession session) => session as IEnvironmentManager ?? throw new AgentEnvironmentException(
+        EnvironmentErrorCodes.FeatureMissing, $"Nothing can be added to environment '{Name}' while it is open.");
+
+    internal async ValueTask CreateAsync(EnvironmentPartRef part, EnvironmentPartDefinition definition, CancellationToken cancellationToken)
+    {
+        await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            var manager = ManagerOf(await OpenLockedAsync(cancellationToken).ConfigureAwait(false));
+            await manager.CreateAsync(part.Name, definition, cancellationToken).ConfigureAwait(false);
+            _created.Add(part, definition);
+            Volatile.Write(ref _features, manager.Features);
+        }
+        finally { _gate.Release(); }
+    }
+
+    internal async ValueTask RestartAsync(EnvironmentPartRef part, CancellationToken cancellationToken) =>
+        // Ending a part can take long, and other agents' runs must not wait for it.
+        await (await ManagerAsync(cancellationToken).ConfigureAwait(false)).RestartAsync(part, cancellationToken).ConfigureAwait(false);
+
+    internal async ValueTask DeleteAsync(EnvironmentPartRef part, bool force, CancellationToken cancellationToken)
+    {
+        var manager = await ManagerAsync(cancellationToken).ConfigureAwait(false);
+        lock (_uses)
+        {
+            var users = _uses.Where(use => use.Parts.Contains(part)).Select(static use => use.By).ToArray();
+            if (users.Length > 0 && !force)
+                throw InUse($"The {part.Kind} '{part.Name}'", users);
+            _deleting.Add(part);
+        }
+
+        try { await manager.DeleteAsync(part, cancellationToken).ConfigureAwait(false); }
+        finally
+        {
+            // It is gone, also when it did not close cleanly.
+            if (manager.Features[FeatureOf(part.Kind)]?.Parts.Any(left => left.Name == part.Name) != true)
+            {
+                await _gate.WaitAsync(CancellationToken.None).ConfigureAwait(false);
+                try
+                {
+                    _created.Remove(part);
+                    Volatile.Write(ref _features, manager.Features);
+                }
+                finally { _gate.Release(); }
+            }
+
+            lock (_uses)
+                _deleting.Remove(part);
+        }
+    }
+
+    internal IReadOnlyList<RuntimeEnvironmentPart> List(string kind)
+    {
+        var declared = _environment.Features[FeatureOf(kind)]?.Parts.Select(static part => part.Name).ToHashSet(StringComparer.Ordinal) ?? [];
+        lock (_uses)
+            return (Features[FeatureOf(kind)]?.Parts ?? []).Select(part => new RuntimeEnvironmentPart(
+                part.Name, declared.Contains(part.Name), _uses.Any(use => use.Parts.Contains(new(kind, part.Name))), part.Facts)).ToArray();
+    }
+
+    /// <summary>Refuses new users and names those there are, unless <paramref name="force"/>.</summary>
+    internal void Retire(bool force)
+    {
+        lock (_uses)
+        {
+            if (_uses.Count > 0 && !force)
+                throw InUse($"Environment '{Name}'", _uses.Select(static use => use.By));
+            _retired = true;
+        }
+    }
+
+    private async ValueTask<IEnvironmentManager> ManagerAsync(CancellationToken cancellationToken)
+    {
+        await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try { return ManagerOf(await OpenLockedAsync(cancellationToken).ConfigureAwait(false)); }
+        finally { _gate.Release(); }
+    }
+
+    private static string FeatureOf(string kind) => kind == EnvironmentPartKinds.Desktop ? EnvironmentFeatureIds.Desktop : EnvironmentFeatureIds.Commands;
+
+    private static AgentEnvironmentException InUse(string what, IEnumerable<string> users) => new(
+        EnvironmentErrorCodes.PartInUse, $"{what} is in use by {string.Join(", ", users.Distinct().Order(StringComparer.Ordinal))}. Wait for it, or delete by force, which ends its work.");
+
+    private EnvironmentUse Use(AgentEnvironmentSettings settings, string by)
+    {
+        List<EnvironmentPartRef> parts = [new(EnvironmentPartKinds.Sandbox, settings.Sandbox ?? EnvironmentPartNames.Default)];
+        if (settings.Desktop?.Name is { } desktop)
+            parts.Add(new(EnvironmentPartKinds.Desktop, desktop));
+        return Use(new EnvironmentUse(this, parts, by));
+    }
+
+    internal EnvironmentUse Use(EnvironmentUse use)
+    {
+        lock (_uses)
+        {
+            if (_retired)
+                throw new AgentEnvironmentException(EnvironmentErrorCodes.PartMissing, $"Environment '{Name}' was removed.");
+            if (use.Parts.FirstOrDefault(_deleting.Contains) is { Name: not null } deleting)
+                throw new AgentEnvironmentException(EnvironmentErrorCodes.PartMissing, $"The {deleting.Kind} '{deleting.Name}' is being deleted.");
+            _uses.Add(use);
+            return use;
+        }
+    }
+
+    internal void Leave(EnvironmentUse use)
+    {
+        lock (_uses)
+            _uses.Remove(use);
     }
 
     /// <summary>

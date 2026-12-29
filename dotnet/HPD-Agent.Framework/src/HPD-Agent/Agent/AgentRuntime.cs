@@ -149,6 +149,7 @@ public sealed partial class AgentRuntime : IAsyncDisposable
         SharedMiddlewares = composition.SharedMiddlewares;
         ToolGraphFunctions = composition.ToolGraphFunctions;
         Composition = composition.AgentComposition;
+        Composition.Follow(Environments);
         ChatClientMiddleware = composition.ChatClientMiddleware;
         Logging = composition.Logging;
         SensitiveLogging = composition.SensitiveLogging;
@@ -813,7 +814,7 @@ public sealed partial class AgentRuntime : IAsyncDisposable
         foreach (var middleware in SharedMiddlewares.OfType<IAgentOwnedMiddleware>().Reverse())
             await AttemptAsync(middleware.DisposeAsync).ConfigureAwait(false);
         // Nothing can use the environments any more.
-        foreach (var environment in Environments)
+        foreach (var environment in Environments.Close())
             await AttemptAsync(environment.CloseAsync).ConfigureAwait(false);
         _runtimeCancellation.Dispose();
         _stopping.Dispose();

@@ -396,4 +396,27 @@ public sealed class DockerEnvironmentTests : LinuxSandboxConformanceTests
 
         Assert.Equal(0, (await RunAsync(other, "true")).Exit);
     }
+
+    [SkippableFact]
+    public async Task TheContainer_HasANetwork_OnlyOnceASandboxMayUseIt()
+    {
+        RequireProvider();
+        await using var session = await OpenAsync(Create(Project));
+        var blocked = await session.ForAgentAsync(new AgentEnvironmentSettings());
+        string container = (await RunAsync(blocked, "cat /etc/hostname")).Output.Trim();
+        Assert.DoesNotContain("eth0", await InContainerAsync("/proc/net/route"));
+
+        await ((IEnvironmentManager)session).CreateAsync("online", new SandboxDefinition { Internet = SandboxInternet.All });
+        var online = await session.ForAgentAsync(new AgentEnvironmentSettings { Sandbox = "online" });
+
+        Assert.Contains("eth0", (await RunAsync(online, "cat /proc/net/route")).Output);
+        Assert.Contains("nameserver", (await RunAsync(online, "cat /etc/resolv.conf")).Output);
+        Assert.DoesNotContain("eth0", (await RunAsync(blocked, "cat /proc/net/route")).Output);
+        // It is the same container, so what ran in it went on.
+        Assert.Equal(blocked.Commands!.Target, (await session.ForAgentAsync(new AgentEnvironmentSettings())).Commands!.Target);
+        Assert.Equal(container, (await RunAsync(online, "cat /etc/hostname")).Output.Trim());
+
+        ValueTask<string> InContainerAsync(string file) => DockerContainersCli.RunAsync(
+            new DockerContainersProviderOptions(), Socket, ["exec", container, "cat", file], TimeSpan.FromSeconds(20), CancellationToken.None);
+    }
 }

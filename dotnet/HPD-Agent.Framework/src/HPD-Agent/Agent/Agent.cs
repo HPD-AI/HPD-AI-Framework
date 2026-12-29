@@ -3733,6 +3733,7 @@ internal sealed partial class Agent : IAsyncDisposable
         errorScope.RunConfig = effectiveRunConfig;
 
         var place = effectiveRunConfig.Place = RunPlace.Of(effectiveRunConfig, Config?.Environment);
+        EnvironmentUse? environmentUse = null;
 
         try
         {
@@ -3922,12 +3923,14 @@ internal sealed partial class Agent : IAsyncDisposable
 
             var environment = EnvironmentFor(place, effectiveRunConfig);
 
-            foreach (var replaced in environment is not null
-                ? await environment.BindAsync(
+            IReadOnlyList<EnvironmentPartReplacedEvent> replacedParts = [];
+            if (environment is not null)
+                (environmentUse, replacedParts) = await environment.BindAsync(
                     beforeTurnContext.RuntimeCapabilities,
                     thread is null ? null : new ThreadKey(thread.SessionId, thread.Id),
-                    Config, effectiveRunConfig, effectiveCancellationToken).ConfigureAwait(false)
-                : [])
+                    Config, effectiveRunConfig, effectiveCancellationToken).ConfigureAwait(false);
+
+            foreach (var replaced in replacedParts)
             {
                 await beforeTurnContext.PublishAsync(replaced, effectiveCancellationToken).ConfigureAwait(false);
                 await beforeTurnContext.NotifyAsync(
@@ -5663,6 +5666,7 @@ internal sealed partial class Agent : IAsyncDisposable
                 toolHarnessDeactivationReason = ToolHarnessDeactivationReason.Cancelled;
             try { await toolHarnessExecutionScope.ReleaseForegroundAsync(toolHarnessDeactivationReason).ConfigureAwait(false); }
             catch (Exception ex) { cleanupFailures.Add(ex); }
+            environmentUse?.Dispose();
             _activeTurnCancellations.TryRemove(activeTurnId, out _);
             if (chatClientLease is not null)
                 try { await chatClientLease.DisposeAsync().ConfigureAwait(false); } catch (Exception ex) { cleanupFailures.Add(ex); }

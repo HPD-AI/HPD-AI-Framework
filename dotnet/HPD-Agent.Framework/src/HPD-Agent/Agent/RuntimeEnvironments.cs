@@ -10,11 +10,82 @@ namespace HPD.Agent;
 /// </summary>
 public sealed class RuntimeEnvironments : IReadOnlyCollection<RuntimeEnvironment>
 {
-    private readonly Dictionary<string, RuntimeEnvironment> _byName;
+    private readonly string _runtimeId;
+    private readonly TimeProvider? _time;
+    private readonly HashSet<string> _declared;
+    private readonly Lock _changing = new();
+    private bool _closed;
 
-    internal RuntimeEnvironments(IReadOnlyDictionary<string, IAgentEnvironment> environments, string runtimeId, TimeProvider? time) =>
-        _byName = environments.ToDictionary(
-            entry => entry.Key, entry => new RuntimeEnvironment(entry.Key, entry.Value, runtimeId, time), StringComparer.Ordinal);
+    // Replaced as a whole under the lock, and read without it.
+    private volatile IReadOnlyDictionary<string, RuntimeEnvironment> _byName;
+
+    internal RuntimeEnvironments(IReadOnlyDictionary<string, IAgentEnvironment> environments, string runtimeId, TimeProvider? time)
+    {
+        (_runtimeId, _time) = (runtimeId, time);
+        _byName = environments.ToDictionary(entry => entry.Key, entry => Create(entry.Key, entry.Value), StringComparer.Ordinal);
+        _declared = _byName.Keys.ToHashSet(StringComparer.Ordinal);
+    }
+
+    private RuntimeEnvironment Create(string name, IAgentEnvironment environment) => new(name, environment, _runtimeId, _time);
+
+    /// <summary>
+    /// Adds an environment while the runtime runs. Its settings are checked at once, and it opens when an agent first needs it. The agents that
+    /// were declared in code do not know it; a run, a stored agent, or a subagent of a run there works in it.
+    /// </summary>
+    /// <exception cref="AgentEnvironmentException">The name exists, or the environment's settings contradict each other.</exception>
+    public RuntimeEnvironment Add(string name, IAgentEnvironment environment)
+    {
+        ArgumentNullException.ThrowIfNull(environment);
+        if (EnvironmentPartNames.Validate(name) == EnvironmentPartNames.Default)
+            throw new ArgumentException("The default environment is set when the runtime is built, with WithEnvironment.", nameof(name));
+        _ = environment.Features;
+        lock (_changing)
+        {
+            ObjectDisposedException.ThrowIf(_closed, typeof(AgentRuntime));
+            if (_byName.ContainsKey(name))
+                throw new AgentEnvironmentException(EnvironmentErrorCodes.PartExists, $"The runtime already has an environment named '{name}'.");
+            var added = Create(name, environment);
+            _byName = new Dictionary<string, RuntimeEnvironment>(_byName, StringComparer.Ordinal) { [name] = added };
+            return added;
+        }
+    }
+
+    /// <summary>Removes an environment that was added while the runtime runs, and closes what the runtime opened of it.</summary>
+    /// <param name="name">Its name in the runtime. One declared in code stays.</param>
+    /// <param name="force">Also when a run or a background command works in it, which then fails. Without it that is refused.</param>
+    /// <param name="cancellationToken">Not observed once the environment is closing.</param>
+    public async ValueTask RemoveAsync(string name, bool force = false, CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        RuntimeEnvironment removed;
+        lock (_changing)
+        {
+            removed = this[name];
+            if (_declared.Contains(name))
+                throw new AgentEnvironmentException(
+                    EnvironmentErrorCodes.PartDeclared, $"Environment '{name}' was declared in code, so it stays while the runtime runs.");
+            removed.Retire(force);
+            var left = new Dictionary<string, RuntimeEnvironment>(_byName, StringComparer.Ordinal);
+            left.Remove(name);
+            _byName = left;
+        }
+
+        await removed.CloseAsync().ConfigureAwait(false);
+    }
+
+    /// <summary>Adds nothing from now on, and lists what is to be closed.</summary>
+    internal IReadOnlyCollection<RuntimeEnvironment> Close()
+    {
+        lock (_changing)
+        {
+            _closed = true;
+            return [.. _byName.Values];
+        }
+    }
+
+    /// <summary>What each offers now.</summary>
+    internal IReadOnlyDictionary<string, EnvironmentFeatures> Offered() =>
+        _byName.ToDictionary(static entry => entry.Key, static entry => entry.Value.Features, StringComparer.Ordinal);
 
     public int Count => _byName.Count;
 

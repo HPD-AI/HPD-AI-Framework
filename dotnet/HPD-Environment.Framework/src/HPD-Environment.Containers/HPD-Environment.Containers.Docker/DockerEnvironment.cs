@@ -49,7 +49,6 @@ public sealed class DockerEnvironment : ProvisionedEnvironment
         {
             Folders = Folders.Select(folder =>
                 new SharedSandboxFolder(folder.Value.Path, ExecutionPath(folder.Key, folder.Value), folder.Value.ReadOnly, folder.Value.Copy)).ToArray(),
-            Internet = Sandboxes.Select(sandbox => sandbox.Value.Internet ?? Internet).Append(Internet).Any(internet => internet.Mode != NetworkEgressMode.Blocked),
         });
 
     protected override string ExecutionPath(string name, FolderDefinition folder) =>

@@ -64,6 +64,9 @@ public abstract class AgentEnvironmentConformanceTests : IDisposable
     private static async Task<string> RefusedAsync(ValueTask<IAgentEnvironmentAccess> access) =>
         (await Assert.ThrowsAsync<AgentEnvironmentException>(async () => await access)).Code;
 
+    private static async Task<string> RefusedAsync(ValueTask change) =>
+        (await Assert.ThrowsAsync<AgentEnvironmentException>(async () => await change)).Code;
+
     [SkippableFact]
     public async Task AnAgentThatSaysNothing_GetsFilesAndCommands()
     {
@@ -302,5 +305,109 @@ public abstract class AgentEnvironmentConformanceTests : IDisposable
         Assert.Equal(["default", "second"], environment.Features[EnvironmentFeatureIds.Commands]!.Parts.Select(part => part.Name).Order());
         Assert.False(environment.Features.Has(EnvironmentFeatureIds.Desktop));
         Assert.Throws<InvalidOperationException>(() => environment.Sandboxes["late"] = new SandboxDefinition());
+    }
+
+    [SkippableFact]
+    public async Task ASandbox_IsTheMostAnAgentInItCanHave()
+    {
+        RequireProvider();
+        var environment = TwoFolders();
+        environment.Sandboxes["review"] = new SandboxDefinition { Folders = ["project"], ReadOnly = true };
+        await using var session = await OpenAsync(environment);
+
+        // It asks for more than the sandbox has, and an application may have put it there.
+        var reviewer = await session.ForAgentAsync(new AgentEnvironmentSettings
+        {
+            Sandbox = "review",
+            Files = AgentFileAccess.For([new("project", FolderAccess.ReadWrite), new("docs", FolderAccess.ReadWrite)]),
+        });
+
+        Assert.Equal("project", Assert.Single(reviewer.Files!.Folders).Id.Value);
+        Assert.Contains("project-content", (await RunAsync(reviewer, $"cat '{PathOf(reviewer, "project", "code.txt")}'")).Output);
+        await RunAsync(reviewer, $"echo changed > '{PathOf(reviewer, "project", "code.txt")}'");
+        Assert.Equal("project-content", File.ReadAllText(Path.Combine(Project, "code.txt")));
+        var write = await reviewer.Files.Store.WriteTextAsync(
+            new WorkspacePath(new WorkspaceRootId("project"), "code.txt"), "changed", new WorkspaceWriteCondition());
+        Assert.NotEqual(WorkspaceMutationOutcome.Succeeded, write.Outcome);
+        Assert.Equal("project-content", File.ReadAllText(Path.Combine(Project, "code.txt")));
+        var part = environment.Features[EnvironmentFeatureIds.Commands]!.Parts.Single(sandbox => sandbox.Name == "review");
+        Assert.Equal(("project", "readOnly"), (part.Facts[EnvironmentFeatureFacts.Folders], part.Facts[EnvironmentFeatureFacts.Access]));
+    }
+
+    [Fact]
+    public async Task ASandboxThatNamesAnUnknownFolder_IsRefused()
+    {
+        var environment = Create(Project);
+        environment.Sandboxes["review"] = new SandboxDefinition { Folders = ["docs"] };
+
+        var error = await Assert.ThrowsAsync<AgentEnvironmentException>(async () => await OpenAsync(environment));
+
+        Assert.Equal(EnvironmentErrorCodes.PartMissing, error.Code);
+    }
+
+    [SkippableFact]
+    public async Task ASandboxCreatedLater_WorksBesideTheOthers_UntilItIsDeleted()
+    {
+        RequireProvider();
+        await using var session = await OpenAsync(TwoFolders());
+        var manager = Assert.IsAssignableFrom<IEnvironmentManager>(session);
+        var first = await session.ForAgentAsync(new AgentEnvironmentSettings());
+        await RunAsync(first, "printf mine > \"${TMPDIR:-/tmp}/note\"");
+        var inAnna = new AgentEnvironmentSettings { Sandbox = "anna" };
+        Assert.Equal(EnvironmentErrorCodes.PartMissing, await RefusedAsync(session.ForAgentAsync(inAnna)));
+
+        await manager.CreateAsync("anna", new SandboxDefinition { Folders = ["docs"] });
+
+        Assert.Contains(manager.Features[EnvironmentFeatureIds.Commands]!.Parts, part => part.Name == "anna");
+        var anna = await session.ForAgentAsync(inAnna);
+        Assert.Equal("docs", Assert.Single(anna.Files!.Folders).Id.Value);
+        Assert.DoesNotContain("project-content", (await RunAsync(anna, $"cat '{PathOf(first, "project", "code.txt")}'")).Output);
+        Assert.Equal(EnvironmentErrorCodes.PartExists, await RefusedAsync(manager.CreateAsync("anna", new SandboxDefinition())));
+
+        await manager.DeleteAsync(new(EnvironmentPartKinds.Sandbox, "anna"));
+
+        Assert.Equal(EnvironmentErrorCodes.PartMissing, await RefusedAsync(session.ForAgentAsync(inAnna)));
+        Assert.DoesNotContain(manager.Features[EnvironmentFeatureIds.Commands]!.Parts, part => part.Name == "anna");
+        await Assert.ThrowsAnyAsync<Exception>(() => RunAsync(anna, "true"));
+        // The others went on.
+        Assert.Equal(first.Commands!.Target, (await session.ForAgentAsync(new AgentEnvironmentSettings())).Commands!.Target);
+        Assert.Contains("mine", (await RunAsync(first, "cat \"${TMPDIR:-/tmp}/note\"")).Output);
+
+        // One with the same name later has nothing of it, and its own rules.
+        await manager.CreateAsync("anna", new SandboxDefinition { Folders = ["project"] });
+        Assert.Equal("project", Assert.Single((await session.ForAgentAsync(inAnna)).Files!.Folders).Id.Value);
+    }
+
+    [SkippableFact]
+    public async Task ARestartedSandbox_IsANewOne()
+    {
+        RequireProvider();
+        await using var session = await OpenAsync(Create(Project));
+        var before = await session.ForAgentAsync(new AgentEnvironmentSettings());
+        await RunAsync(before, "printf old > \"${TMPDIR:-/tmp}/note\"");
+
+        await ((IEnvironmentManager)session).RestartAsync(new(EnvironmentPartKinds.Sandbox, EnvironmentPartNames.Default));
+
+        var after = await session.ForAgentAsync(new AgentEnvironmentSettings());
+        Assert.NotEqual(before.Commands!.Target, after.Commands!.Target);
+        Assert.DoesNotContain("old", (await RunAsync(after, "cat \"${TMPDIR:-/tmp}/note\"")).Output);
+        Assert.Equal(EnvironmentHealthState.Ready, session.Health.State);
+    }
+
+    [Fact]
+    public async Task WhatCodeDeclared_CannotBeDeleted_AndAFolderCannotBeAdded()
+    {
+        var environment = TwoFolders();
+        environment.Sandboxes["second"] = new SandboxDefinition();
+        await using var session = await OpenAsync(environment);
+        var manager = (IEnvironmentManager)session;
+
+        Assert.Equal(EnvironmentErrorCodes.PartDeclared, await RefusedAsync(manager.DeleteAsync(new(EnvironmentPartKinds.Sandbox, "second"))));
+        Assert.Equal(EnvironmentErrorCodes.PartDeclared, await RefusedAsync(manager.DeleteAsync(new(EnvironmentPartKinds.Sandbox, "default"))));
+        Assert.Equal(EnvironmentErrorCodes.PartMissing, await RefusedAsync(manager.DeleteAsync(new(EnvironmentPartKinds.Sandbox, "other"))));
+        Assert.Equal(EnvironmentErrorCodes.PartMissing, await RefusedAsync(
+            manager.CreateAsync("anna", new SandboxDefinition { Folders = ["unknown"] })));
+        Assert.Equal(EnvironmentErrorCodes.FeatureMissing, await RefusedAsync(
+            manager.CreateAsync("more", new FolderDefinition(Directory.CreateDirectory(Path.Combine(Root, "more")).FullName))));
     }
 }

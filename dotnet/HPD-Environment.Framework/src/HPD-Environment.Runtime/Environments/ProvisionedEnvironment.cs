@@ -16,24 +16,35 @@ public abstract class ProvisionedEnvironment : IAgentEnvironment
     protected ProvisionedEnvironment(string? folder)
     {
         Folders = new EnvironmentParts<FolderDefinition>(CheckNewFolder);
-        Sandboxes = new EnvironmentParts<SandboxDefinition>((name, sandbox) => CheckSandbox(name, sandbox));
-        Desktops = new EnvironmentParts<DesktopDefinition>(CheckDesktop);
+        Sandboxes = new EnvironmentParts<SandboxDefinition>(CheckSandbox);
+        Desktops = new EnvironmentParts<DesktopDefinition>((name, desktop) => CheckDesktop(name, desktop, Desktops!));
         if (folder is not null)
         {
             Folders.AddUnchecked(EnvironmentPartNames.Default, new FolderDefinition(folder));
             _singleFolder = true;
         }
 
-        _features = new Lazy<EnvironmentFeatures>(DescribeFeatures);
+        _features = new Lazy<EnvironmentFeatures>(() =>
+        {
+            CheckParts();
+            Folders.Close();
+            return Describe(Sandboxes.Close(), Desktops.Close());
+        });
     }
 
     /// <summary>The folders agents can be granted. Use it, or the constructor's single folder, not both.</summary>
     public EnvironmentParts<FolderDefinition> Folders { get; }
 
-    /// <summary>Sandboxes besides the default one, which always exists and has the environment's own settings.</summary>
+    /// <summary>
+    /// Sandboxes besides the default one, which always exists and has the environment's own settings. More can be created while the environment
+    /// is open.
+    /// </summary>
     public EnvironmentParts<SandboxDefinition> Sandboxes { get; }
 
-    /// <summary>Desktops, each a unit of its own beside the sandboxes. An agent uses one only when its settings say so.</summary>
+    /// <summary>
+    /// Desktops, each a unit of its own beside the sandboxes. An agent uses one only when its settings say so. More can be created while the
+    /// environment is open.
+    /// </summary>
     public EnvironmentParts<DesktopDefinition> Desktops { get; }
 
     /// <summary>Internet access of every sandbox that sets none of its own.</summary>
@@ -106,8 +117,7 @@ public abstract class ProvisionedEnvironment : IAgentEnvironment
             throw new AgentEnvironmentException(
                 EnvironmentErrorCodes.ReconnectFailed, $"This environment does not keep sessions, so '{previous}' cannot be reopened.");
         CheckFoldersApart();
-        CheckDefaultInternet();
-        CheckDesktops();
+        CheckParts();
         return ValueTask.FromResult<IEnvironmentSession>(
             new ProvisionedEnvironmentSession(this, Folders.Close(), Sandboxes.Close(), Desktops.Close()));
     }
@@ -128,9 +138,7 @@ public abstract class ProvisionedEnvironment : IAgentEnvironment
         IReadOnlyList<GrantedFolder> granted,
         IReadOnlyList<FolderDefinition> notGranted,
         SandboxInternet internet,
-        CancellationToken cancellationToken) => place.OpenAsync(Request(granted, notGranted, internet) with
-        {
-        }, cancellationToken);
+        CancellationToken cancellationToken) => place.OpenAsync(Request(granted, notGranted, internet), cancellationToken);
 
     /// <summary>Starts a desktop.</summary>
     internal async Task<OpenDesktop> OpenDesktopAsync(
@@ -198,7 +206,21 @@ public abstract class ProvisionedEnvironment : IAgentEnvironment
             CheckInternet(name, internet);
     }
 
-    private void CheckDesktop(string name, DesktopDefinition desktop)
+    /// <summary>Refuses a sandbox that is to be added while the environment is open.</summary>
+    internal void CheckCreated(string name, SandboxDefinition sandbox)
+    {
+        CheckSandbox(name, sandbox);
+        CheckSandboxFolders(name, sandbox);
+    }
+
+    /// <summary>Refuses a desktop that is to be added while the environment is open.</summary>
+    internal void CheckCreated(string name, DesktopDefinition desktop, IEnumerable<KeyValuePair<string, DesktopDefinition>> others)
+    {
+        CheckDesktop(name, desktop, others);
+        CheckDesktopFolders(name, desktop);
+    }
+
+    private void CheckDesktop(string name, DesktopDefinition desktop, IEnumerable<KeyValuePair<string, DesktopDefinition>> others)
     {
         if (RejectDesktop(name, desktop) is { } reason)
             throw new AgentEnvironmentException(EnvironmentErrorCodes.FeatureMissing, $"Desktop '{name}': {reason}");
@@ -211,30 +233,40 @@ public abstract class ProvisionedEnvironment : IAgentEnvironment
                 throw new ArgumentException($"App '{app.Name}' of desktop '{name}' has no command.", nameof(desktop));
         }
 
-        if (desktop.Account is { } account && Desktops.FirstOrDefault(other => other.Key != name && other.Value.Account == account).Key is { } holder)
+        if (desktop.Account is { } account && others.FirstOrDefault(other => other.Key != name && other.Value.Account == account).Key is { } holder)
             throw new AgentEnvironmentException(
                 EnvironmentErrorCodes.DesktopInUse, $"Desktop '{name}' uses account '{account}', which desktop '{holder}' already uses.");
     }
 
-    // Folders can be declared after the desktop that names them.
-    private void CheckDesktops()
+    // Folders can be declared after what names them. Nobody may have set the internet access, and the environment may not offer what it then is.
+    private void CheckParts()
     {
+        CheckInternet(EnvironmentPartNames.Default, Internet);
+        foreach (var (name, sandbox) in Sandboxes)
+            CheckSandboxFolders(name, sandbox);
         foreach (var (name, desktop) in Desktops)
+            CheckDesktopFolders(name, desktop);
+    }
+
+    private void CheckSandboxFolders(string name, SandboxDefinition sandbox)
+    {
+        foreach (string folder in sandbox.Folders ?? [])
+            FolderNamed(folder, $"Sandbox '{name}'");
+    }
+
+    private void CheckDesktopFolders(string name, DesktopDefinition desktop)
+    {
+        foreach (string folder in desktop.Folders ?? [])
         {
-            foreach (string folder in desktop.Folders ?? [])
-            {
-                if (Folders.FirstOrDefault(known => known.Key == folder).Value is not { } definition)
-                    throw new AgentEnvironmentException(
-                        EnvironmentErrorCodes.PartMissing, $"Desktop '{name}' names folder '{folder}', which the environment does not have.");
-                if (RejectDesktopFolder(folder, definition) is { } reason)
-                    throw new AgentEnvironmentException(
-                        EnvironmentErrorCodes.FeatureMissing, $"Desktop '{name}' cannot have folder '{folder}': {reason}");
-            }
+            if (RejectDesktopFolder(folder, FolderNamed(folder, $"Desktop '{name}'")) is { } reason)
+                throw new AgentEnvironmentException(
+                    EnvironmentErrorCodes.FeatureMissing, $"Desktop '{name}' cannot have folder '{folder}': {reason}");
         }
     }
 
-    // Nobody may have set it, and the environment may not offer what it then is.
-    private void CheckDefaultInternet() => CheckInternet(EnvironmentPartNames.Default, Internet);
+    private FolderDefinition FolderNamed(string folder, string by) =>
+        Folders.FirstOrDefault(known => known.Key == folder).Value ?? throw new AgentEnvironmentException(
+            EnvironmentErrorCodes.PartMissing, $"{by} names folder '{folder}', which the environment does not have.");
 
     private void CheckInternet(string sandbox, SandboxInternet internet)
     {
@@ -284,19 +316,17 @@ public abstract class ProvisionedEnvironment : IAgentEnvironment
             inner.StartsWith(Path.EndsInDirectorySeparator(boundary) ? boundary : boundary + Path.DirectorySeparatorChar, comparison);
     }
 
-    private EnvironmentFeatures DescribeFeatures()
+    /// <summary>What it offers with these sandboxes, besides the default one, and desktops.</summary>
+    internal EnvironmentFeatures Describe(
+        IReadOnlyDictionary<string, SandboxDefinition> sandboxes, IReadOnlyDictionary<string, DesktopDefinition> desktops)
     {
-        CheckDefaultInternet();
-        CheckDesktops();
-        var sandboxes = Sandboxes.Prepend(new(EnvironmentPartNames.Default, new SandboxDefinition()));
         var features = new List<EnvironmentFeature>
         {
             new(EnvironmentFeatureIds.Commands)
             {
-                Parts = sandboxes.Select(sandbox => new EnvironmentFeaturePart(sandbox.Key)
-                {
-                    Facts = Fact(EnvironmentFeatureFacts.Internet, ModeName(InternetOf(sandbox.Value).Mode)),
-                }).ToArray(),
+                CanCreate = true,
+                Parts = sandboxes.Prepend(new(EnvironmentPartNames.Default, new SandboxDefinition()))
+                    .Select(sandbox => new EnvironmentFeaturePart(sandbox.Key) { Facts = SandboxFacts(sandbox.Value) }).ToArray(),
             },
             new(EnvironmentFeatureIds.Internet)
             {
@@ -314,20 +344,30 @@ public abstract class ProvisionedEnvironment : IAgentEnvironment
             });
         }
 
-        if (Desktops.Count > 0)
+        if (desktops.Count > 0)
         {
             features.Add(new(EnvironmentFeatureIds.Desktop)
             {
-                Parts = Desktops.Select(desktop => new EnvironmentFeaturePart(desktop.Key) { Facts = DesktopFacts(desktop.Value) }).ToArray(),
+                CanCreate = true,
+                Parts = desktops.Select(desktop => new EnvironmentFeaturePart(desktop.Key) { Facts = DesktopFacts(desktop.Value) }).ToArray(),
             });
         }
 
         if (EscapeOffered)
             features.Add(new(EnvironmentFeatureIds.Escape));
-        Folders.Close();
-        Sandboxes.Close();
-        Desktops.Close();
         return new EnvironmentFeatures(features);
+
+        Dictionary<string, string> SandboxFacts(SandboxDefinition sandbox)
+        {
+            var facts = Fact(EnvironmentFeatureFacts.Internet, ModeName(InternetOf(sandbox).Mode));
+            if (Folders.Count > 0)
+            {
+                facts.Add(EnvironmentFeatureFacts.Folders, string.Join(' ', sandbox.Folders ?? Folders.Select(static folder => folder.Key)));
+                facts.Add(EnvironmentFeatureFacts.Access, sandbox.ReadOnly ? "readOnly" : "readWrite");
+            }
+
+            return facts;
+        }
 
         Dictionary<string, string> DesktopFacts(DesktopDefinition desktop)
         {

@@ -6,15 +6,19 @@ using HPD.Environment.Contracts;
 internal sealed class ProvisionedEnvironmentSession(
     ProvisionedEnvironment environment,
     IReadOnlyDictionary<string, FolderDefinition> folders,
-    IReadOnlyDictionary<string, SandboxDefinition> sandboxes,
-    IReadOnlyDictionary<string, DesktopDefinition> desktops) : IEnvironmentSession
+    IReadOnlyDictionary<string, SandboxDefinition> declaredSandboxes,
+    IReadOnlyDictionary<string, DesktopDefinition> declaredDesktops) : IEnvironmentSession, IEnvironmentManager
 {
     private static readonly SandboxDefinition DefaultSandbox = new();
 
     private readonly SemaphoreSlim _gate = new(1, 1);
     private readonly ProvisionedPlace _place = environment.CreatePlace();
     private readonly Dictionary<Rights, Slot> _units = [];
-    private readonly Dictionary<string, DesktopSlot> _desktops = desktops.Keys.ToDictionary(name => name, _ => new DesktopSlot(), StringComparer.Ordinal);
+
+    // Replaced as a whole under the gate, and read without it.
+    private volatile IReadOnlyDictionary<string, SandboxDefinition> _sandboxes = declaredSandboxes;
+    private volatile IReadOnlyDictionary<string, DesktopSlot> _desktops =
+        declaredDesktops.ToDictionary(desktop => desktop.Key, desktop => new DesktopSlot(desktop.Value), StringComparer.Ordinal);
 
     /// <summary>What failed, by the rights of a sandbox or the name of a desktop.</summary>
     private readonly ConcurrentDictionary<object, EnvironmentPartHealth> _failed = [];
@@ -32,14 +36,16 @@ internal sealed class ProvisionedEnvironmentSession(
         AgentEnvironmentSettings settings, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(settings);
-        var (rights, commands) = Resolve(settings);
-        var desktop = DesktopFor(settings, rights);
-        if (rights.Folders.Count == 0 && !commands)
-            return new Access(rights.Sandbox, null, null, desktop);
-
         while (true)
         {
-            var slot = await SlotAsync(rights, cancellationToken).ConfigureAwait(false);
+            var sandbox = SandboxOf(settings.Sandbox ?? EnvironmentPartNames.Default);
+            var (rights, commands) = Resolve(settings, sandbox);
+            var desktop = DesktopFor(settings, sandbox, rights);
+            if (rights.Folders.Count == 0 && !commands)
+                return new Access(rights.Sandbox, null, null, desktop);
+
+            if (await SlotAsync(rights, sandbox, cancellationToken).ConfigureAwait(false) is not { } slot)
+                continue;
             await slot.Gate.WaitAsync(cancellationToken).ConfigureAwait(false);
             try
             {
@@ -82,7 +88,11 @@ internal sealed class ProvisionedEnvironmentSession(
             // Nothing was opened, so it must not keep an agent with other rights out.
             slot.Abandoned = true;
             await _gate.WaitAsync(CancellationToken.None).ConfigureAwait(false);
-            try { _units.Remove(rights); }
+            try
+            {
+                if (_units.TryGetValue(rights, out var listed) && listed == slot)
+                    _units.Remove(rights);
+            }
             finally { _gate.Release(); }
 
             if (error is NotSupportedException or SandboxRequestException or SandboxCapabilityAdmissionException)
@@ -94,13 +104,14 @@ internal sealed class ProvisionedEnvironmentSession(
     }
 
     /// <summary>The running desktop with this name, started when it is not running.</summary>
-    private async ValueTask<OpenDesktop> OpenDesktopAsync(string name, CancellationToken cancellationToken)
+    private async ValueTask<OpenDesktop> OpenDesktopAsync(string name, DesktopSlot slot, CancellationToken cancellationToken)
     {
-        var slot = _desktops[name];
         await slot.Gate.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
             ObjectDisposedException.ThrowIf(Volatile.Read(ref _closed), this);
+            if (slot.Deleted)
+                throw Missing("desktop", name, _desktops.Keys);
             if (slot.Desktop is { } running)
             {
                 if (await running.FindEndAsync(cancellationToken).ConfigureAwait(false) is not { } reason)
@@ -112,7 +123,7 @@ internal sealed class ProvisionedEnvironmentSession(
                 catch (AggregateException) { }
             }
 
-            try { slot.Desktop = await environment.OpenDesktopAsync(_place, name, desktops[name], cancellationToken).ConfigureAwait(false); }
+            try { slot.Desktop = await environment.OpenDesktopAsync(_place, name, slot.Definition, cancellationToken).ConfigureAwait(false); }
             catch (Exception error) when (!cancellationToken.IsCancellationRequested)
             {
                 _failed[name] = new(new(EnvironmentPartKinds.Desktop, name), error.Message);
@@ -126,6 +137,171 @@ internal sealed class ProvisionedEnvironmentSession(
         {
             slot.Gate.Release();
         }
+    }
+
+    public EnvironmentFeatures Features => environment.Describe(
+        _sandboxes, _desktops.ToDictionary(static desktop => desktop.Key, static desktop => desktop.Value.Definition, StringComparer.Ordinal));
+
+    public async ValueTask CreateAsync(string name, EnvironmentPartDefinition part, CancellationToken cancellationToken = default)
+    {
+        EnvironmentPartNames.Validate(name);
+        ArgumentNullException.ThrowIfNull(part);
+        await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            ObjectDisposedException.ThrowIf(_closed, this);
+            switch (part)
+            {
+                case SandboxDefinition sandbox:
+                    if (name == EnvironmentPartNames.Default || _sandboxes.ContainsKey(name))
+                        throw Exists();
+                    environment.CheckCreated(name, sandbox);
+                    _sandboxes = With(_sandboxes, name, sandbox);
+                    break;
+                case DesktopDefinition desktop:
+                    if (_desktops.ContainsKey(name))
+                        throw Exists();
+                    environment.CheckCreated(name, desktop, _desktops.Select(static other => KeyValuePair.Create(other.Key, other.Value.Definition)));
+                    _desktops = With(_desktops, name, new DesktopSlot(desktop));
+                    break;
+                default:
+                    throw Fixed(part.Kind);
+            }
+        }
+        finally
+        {
+            _gate.Release();
+        }
+
+        AgentEnvironmentException Exists() => new(EnvironmentErrorCodes.PartExists, $"There already is a {part.Kind} named '{name}'.");
+    }
+
+    public ValueTask RestartAsync(EnvironmentPartRef part, CancellationToken cancellationToken = default) =>
+        EndAsync(part, delete: false, cancellationToken);
+
+    public ValueTask DeleteAsync(EnvironmentPartRef part, CancellationToken cancellationToken = default) =>
+        EndAsync(part, delete: true, cancellationToken);
+
+    private async ValueTask EndAsync(EnvironmentPartRef part, bool delete, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(part.Name);
+        KeyValuePair<Rights, Slot>[] slots = [];
+        DesktopSlot? desktop = null;
+        await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            ObjectDisposedException.ThrowIf(_closed, this);
+            switch (part.Kind)
+            {
+                case EnvironmentPartKinds.Sandbox:
+                    SandboxOf(part.Name);
+                    if (delete)
+                    {
+                        RefuseDeclared(part.Name == EnvironmentPartNames.Default || declaredSandboxes.ContainsKey(part.Name));
+                        _sandboxes = Without(_sandboxes, part.Name);
+                    }
+
+                    slots = _units.Where(unit => unit.Key.Sandbox == part.Name).ToArray();
+                    foreach (var (rights, _) in slots)
+                    {
+                        _units.Remove(rights);
+                        _failed.TryRemove(rights, out _);
+                    }
+
+                    break;
+                case EnvironmentPartKinds.Desktop:
+                    if (!_desktops.TryGetValue(part.Name, out desktop))
+                        throw Missing(part.Kind, part.Name, _desktops.Keys);
+                    if (delete)
+                    {
+                        RefuseDeclared(declaredDesktops.ContainsKey(part.Name));
+                        _desktops = Without(_desktops, part.Name);
+                    }
+
+                    _failed.TryRemove(part.Name, out _);
+                    break;
+                default:
+                    throw Fixed(part.Kind);
+            }
+        }
+        finally
+        {
+            _gate.Release();
+        }
+
+        // Nothing leads to them any more, so they are ended whatever happens to the caller.
+        List<Exception> failures = [];
+        foreach (var (_, slot) in slots)
+        {
+            await slot.Gate.WaitAsync(CancellationToken.None).ConfigureAwait(false);
+            try
+            {
+                slot.Abandoned = true;
+                await CloseAsync(slot, failures).ConfigureAwait(false);
+            }
+            finally { slot.Gate.Release(); }
+        }
+
+        if (desktop is not null)
+        {
+            await desktop.Gate.WaitAsync(CancellationToken.None).ConfigureAwait(false);
+            try
+            {
+                desktop.Deleted = delete;
+                await CloseAsync(desktop, failures).ConfigureAwait(false);
+            }
+            finally { desktop.Gate.Release(); }
+        }
+
+        if (failures.Count > 0)
+            throw new AggregateException($"The {part.Kind} '{part.Name}' did not close cleanly.", failures);
+
+        void RefuseDeclared(bool declared)
+        {
+            if (declared)
+                throw new AgentEnvironmentException(
+                    EnvironmentErrorCodes.PartDeclared, $"The {part.Kind} '{part.Name}' was declared in code, so it stays while the application runs.");
+        }
+    }
+
+    private static AgentEnvironmentException Fixed(string kind) => new(
+        EnvironmentErrorCodes.FeatureMissing,
+        $"A {kind} cannot be changed while the environment is open. " + (kind == EnvironmentPartKinds.Folder
+            ? "Add another environment that has the folder."
+            : "Sandboxes and desktops can."));
+
+    private static Dictionary<string, T> With<T>(IReadOnlyDictionary<string, T> parts, string name, T part) =>
+        new(parts, StringComparer.Ordinal) { [name] = part };
+
+    private static Dictionary<string, T> Without<T>(IReadOnlyDictionary<string, T> parts, string name)
+    {
+        var left = new Dictionary<string, T>(parts, StringComparer.Ordinal);
+        left.Remove(name);
+        return left;
+    }
+
+    /// <summary>Ends the sandbox in the slot. The caller holds its gate.</summary>
+    private static async ValueTask CloseAsync(Slot slot, List<Exception> failures)
+    {
+        try
+        {
+            if (slot.Unit is { } unit)
+                await unit.DisposeAsync().ConfigureAwait(false);
+        }
+        catch (Exception error) { failures.Add(error); }
+        finally { slot.Unit = null; }
+    }
+
+    /// <summary>Ends the desktop in the slot. The caller holds its gate.</summary>
+    private static async ValueTask CloseAsync(DesktopSlot slot, List<Exception> failures)
+    {
+        try
+        {
+            if (slot.Desktop is { } desktop)
+                await desktop.DisposeAsync().ConfigureAwait(false);
+        }
+        catch (Exception error) { failures.Add(error); }
+        finally { slot.Desktop = null; }
     }
 
     public async ValueTask DisposeAsync()
@@ -149,13 +325,7 @@ internal sealed class ProvisionedEnvironmentSession(
         foreach (var slot in _desktops.Values)
         {
             await slot.Gate.WaitAsync().ConfigureAwait(false);
-            try
-            {
-                if (slot.Desktop is { } desktop)
-                    await desktop.DisposeAsync().ConfigureAwait(false);
-                slot.Desktop = null;
-            }
-            catch (Exception error) { failures.Add(error); }
+            try { await CloseAsync(slot, failures).ConfigureAwait(false); }
             finally { slot.Gate.Release(); }
         }
 
@@ -163,13 +333,7 @@ internal sealed class ProvisionedEnvironmentSession(
         {
             // An agent that is opening this unit finishes first, so that what it opened is closed too.
             await slot.Gate.WaitAsync().ConfigureAwait(false);
-            try
-            {
-                if (slot.Unit is { } unit)
-                    await unit.DisposeAsync().ConfigureAwait(false);
-                slot.Unit = null;
-            }
-            catch (Exception error) { failures.Add(error); }
+            try { await CloseAsync(slot, failures).ConfigureAwait(false); }
             finally { slot.Gate.Release(); }
         }
 
@@ -177,12 +341,15 @@ internal sealed class ProvisionedEnvironmentSession(
             throw new AggregateException("The environment did not close cleanly.", failures);
     }
 
-    private async Task<Slot> SlotAsync(Rights rights, CancellationToken cancellationToken)
+    /// <summary>The slot of these rights; null when the sandbox is not the one they were worked out from any more.</summary>
+    private async Task<Slot?> SlotAsync(Rights rights, SandboxDefinition sandbox, CancellationToken cancellationToken)
     {
         await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
             ObjectDisposedException.ThrowIf(_closed, this);
+            if (SandboxOf(rights.Sandbox) != sandbox)
+                return null;
             if (_units.TryGetValue(rights, out var slot))
                 return slot;
             if (_units.Count > 0 && !environment.KeepsUnitsApart)
@@ -199,17 +366,16 @@ internal sealed class ProvisionedEnvironmentSession(
     }
 
     private SandboxDefinition SandboxOf(string name) =>
-        name == EnvironmentPartNames.Default ? DefaultSandbox : sandboxes[name];
+        name == EnvironmentPartNames.Default ? DefaultSandbox
+        : _sandboxes.TryGetValue(name, out var sandbox) ? sandbox
+        : throw Missing("sandbox", name, _sandboxes.Keys.Prepend(EnvironmentPartNames.Default));
 
-    private (Rights Rights, bool Commands) Resolve(AgentEnvironmentSettings settings)
+    /// <summary>The lesser of what the agent asks for and what the sandbox has.</summary>
+    private (Rights Rights, bool Commands) Resolve(AgentEnvironmentSettings settings, SandboxDefinition sandbox)
     {
         if (settings.Browser?.Name is not null)
             throw new AgentEnvironmentException(
                 EnvironmentErrorCodes.FeatureMissing, "The agent uses a browser, but this runtime's environment has none.");
-        string sandbox = settings.Sandbox ?? EnvironmentPartNames.Default;
-        if (sandbox != EnvironmentPartNames.Default && !sandboxes.ContainsKey(sandbox))
-            throw Missing("sandbox", sandbox, sandboxes.Keys.Prepend(EnvironmentPartNames.Default));
-
         var granted = new SortedDictionary<string, FolderAccess>(StringComparer.Ordinal);
         if (settings.Files is null or { Every: not null })
         {
@@ -220,7 +386,7 @@ internal sealed class ProvisionedEnvironmentSession(
             if (every != FolderAccess.None)
             {
                 foreach (var (name, folder) in folders)
-                    granted.Add(name, folder.ReadOnly ? FolderAccess.ReadOnly : every);
+                    Grant(name, folder.ReadOnly ? FolderAccess.ReadOnly : every);
             }
         }
         else
@@ -232,13 +398,12 @@ internal sealed class ProvisionedEnvironmentSession(
                 if (access == FolderAccess.ReadWrite && folder.ReadOnly)
                     throw new AgentEnvironmentException(
                         EnvironmentErrorCodes.FeatureMissing, $"The agent asks to write to folder '{name}', which is read-only here.");
-                if (access != FolderAccess.None)
-                    granted.Add(name, access);
+                Grant(name, access);
             }
         }
 
         // An environment without folders can still run commands; an agent that was refused every folder cannot.
-        bool refusedFiles = settings.Files is not null && granted.Count == 0;
+        bool refusedFiles = settings.Files is { GrantsNothing: true };
         if (refusedFiles && settings.Commands == true)
             throw new AgentEnvironmentException(
                 EnvironmentErrorCodes.SettingsInvalid, "The agent has commands but no files, and a command can read files.");
@@ -250,35 +415,44 @@ internal sealed class ProvisionedEnvironmentSession(
         // Without commands nothing can use the internet, so such an agent shares the unit that has none.
         var internet = (blocked || !commands) && environment.CanBlockInternet
             ? SandboxInternet.Blocked
-            : environment.InternetOf(SandboxOf(sandbox));
-        return (new Rights(sandbox, granted, internet), commands);
+            : environment.InternetOf(sandbox);
+        return (new Rights(settings.Sandbox ?? EnvironmentPartNames.Default, granted, internet), commands);
+
+        void Grant(string folder, FolderAccess access)
+        {
+            if (access != FolderAccess.None && sandbox.Folders?.Contains(folder) != false)
+                granted.Add(folder, sandbox.ReadOnly ? FolderAccess.ReadOnly : access);
+        }
     }
 
-    private AgentDesktop? DesktopFor(AgentEnvironmentSettings settings, Rights rights)
+    private AgentDesktop? DesktopFor(AgentEnvironmentSettings settings, SandboxDefinition sandbox, Rights rights)
     {
         if (settings.Desktop?.Name is not { } name)
             return null;
+        var desktops = _desktops;
         if (desktops.Count == 0)
             throw new AgentEnvironmentException(
                 EnvironmentErrorCodes.FeatureMissing, "The agent uses a desktop, but this runtime's environment has none.");
-        if (!desktops.TryGetValue(name, out var desktop))
+        if (!desktops.TryGetValue(name, out var slot))
             throw Missing("desktop", name, desktops.Keys);
 
         // Everything on a screen is within reach of who can use it, so a limit on files or the internet must hold for the desktop too.
-        foreach (string folder in environment.FoldersOf(desktop))
+        foreach (string folder in environment.FoldersOf(slot.Definition))
         {
             var most = folders[folder].ReadOnly ? FolderAccess.ReadOnly : FolderAccess.ReadWrite;
             if (rights.Folders.GetValueOrDefault(folder) < most)
                 throw Bypassed($"folder '{folder}'");
         }
 
-        if (settings.Internet == AgentInternetAccess.Blocked && environment.InternetOfDesktops.Mode != NetworkEgressMode.Blocked)
+        var internet = environment.InternetOfDesktops;
+        if (internet.Mode != NetworkEgressMode.Blocked && (settings.Internet == AgentInternetAccess.Blocked ||
+            sandbox.Internet is { } allowed && allowed.Mode != NetworkEgressMode.Unrestricted && !allowed.Equals(internet)))
             throw Bypassed("the internet");
-        return new AgentDesktop(this, name, desktop.Apps);
+        return new AgentDesktop(this, name, slot);
 
         AgentEnvironmentException Bypassed(string what) => new(
             EnvironmentErrorCodes.LimitNotEnforceable,
-            $"The agent's settings limit its access to {what}, but desktop '{name}' has more, and an agent can use everything on its desktop.");
+            $"The agent's settings or its sandbox limit its access to {what}, but desktop '{name}' has more, and an agent can use everything on its desktop.");
     }
 
     private static AgentEnvironmentException Missing(string kind, string name, IEnumerable<string> known)
@@ -321,18 +495,18 @@ internal sealed class ProvisionedEnvironmentSession(
     private sealed record Access(string Sandbox, EnvironmentFileAccess? Files, EnvironmentCommandAccess? Commands, IAgentDesktop? Desktop)
         : IAgentEnvironmentAccess;
 
-    private sealed class AgentDesktop(ProvisionedEnvironmentSession session, string name, IReadOnlyList<DesktopApp> apps) : IAgentDesktop
+    private sealed class AgentDesktop(ProvisionedEnvironmentSession session, string name, DesktopSlot slot) : IAgentDesktop
     {
         private OpenDesktop? _opened;
 
         public string Name => name;
-        public IReadOnlyList<DesktopApp> Apps => apps;
+        public IReadOnlyList<DesktopApp> Apps => slot.Definition.Apps;
         public IOpenDesktop? Opened => Volatile.Read(ref _opened);
-        public IOpenDesktop? Running => session._desktops[name].Desktop;
+        public IOpenDesktop? Running => slot.Desktop;
 
         public async ValueTask<IOpenDesktop> OpenAsync(CancellationToken cancellationToken = default)
         {
-            var desktop = await session.OpenDesktopAsync(name, cancellationToken).ConfigureAwait(false);
+            var desktop = await session.OpenDesktopAsync(name, slot, cancellationToken).ConfigureAwait(false);
             if (Interlocked.CompareExchange(ref _opened, desktop, null) is { } used && used != desktop)
                 throw new AgentEnvironmentException(
                     EnvironmentErrorCodes.Lost, $"Desktop '{name}' ended while the agent worked on it. The next run gets a new one.");
@@ -340,8 +514,12 @@ internal sealed class ProvisionedEnvironmentSession(
         }
     }
 
-    private sealed class DesktopSlot
+    private sealed class DesktopSlot(DesktopDefinition definition)
     {
+        public DesktopDefinition Definition => definition;
+
+        /// <summary>The desktop was deleted; an agent may still hold the slot.</summary>
+        public bool Deleted { get; set; }
         public SemaphoreSlim Gate { get; } = new(1, 1);
         private OpenDesktop? _desktop;
 
@@ -354,7 +532,7 @@ internal sealed class ProvisionedEnvironmentSession(
         public SemaphoreSlim Gate { get; } = new(1, 1);
         public ProvisionedUnit? Unit { get; set; }
 
-        /// <summary>Opening failed and the slot is no longer listed.</summary>
+        /// <summary>The slot is no longer listed: opening failed, or the sandbox was ended.</summary>
         public bool Abandoned { get; set; }
     }
 

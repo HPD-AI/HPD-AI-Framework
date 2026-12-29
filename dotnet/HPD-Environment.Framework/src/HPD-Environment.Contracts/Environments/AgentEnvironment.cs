@@ -167,10 +167,19 @@ public sealed record FolderDefinition : EnvironmentPartDefinition
     public static implicit operator FolderDefinition(string path) => new(path);
 }
 
-/// <summary>A walled-off part of the environment where commands run. Settings left out are the environment's own.</summary>
+/// <summary>
+/// A walled-off part of the environment where agents work. It is the most an agent in it can have: the agent's own settings can take away
+/// from it and never add. Settings left out are the environment's own.
+/// </summary>
 public sealed record SandboxDefinition : EnvironmentPartDefinition
 {
     public override string Kind => EnvironmentPartKinds.Sandbox;
+
+    /// <summary>The names of the folders it has; null is every folder of the environment.</summary>
+    public IReadOnlyList<string>? Folders { get; init; }
+
+    /// <summary>No agent in it may write to a folder.</summary>
+    public bool ReadOnly { get; init; }
 
     /// <summary>Its internet access; null is the environment's.</summary>
     public SandboxInternet? Internet { get; init; }
@@ -204,27 +213,22 @@ public sealed class SandboxInternet : IEquatable<SandboxInternet>
 }
 
 /// <summary>
-/// Optional, on a session: things can be added while it is open. An environment with fixed contents does not implement it.
+/// Optional, on a session: things can be added while it is open. An environment with fixed contents does not implement it. It does not know who
+/// uses a part; the runtime asks before it deletes one that is in use.
 /// </summary>
 public interface IEnvironmentManager
 {
-    /// <summary>Checks the definition at once; what it describes starts when an agent first uses it.</summary>
-    ValueTask<EnvironmentChange> CreateAsync(
-        string name, EnvironmentPartDefinition part, CancellationToken cancellationToken = default);
+    /// <summary>What the environment offers now: what it was declared with and what was created.</summary>
+    EnvironmentFeatures Features { get; }
+
+    /// <summary>Checks the definition at once, and refuses a name that exists. What it describes starts when an agent first uses it.</summary>
+    ValueTask CreateAsync(string name, EnvironmentPartDefinition part, CancellationToken cancellationToken = default);
 
     /// <summary>Ends what runs in the part; its next use starts it again.</summary>
     ValueTask RestartAsync(EnvironmentPartRef part, CancellationToken cancellationToken = default);
 
-    /// <summary>Removes a part that was created. One declared in code, or one in use without <paramref name="force"/>, is refused.</summary>
-    ValueTask<EnvironmentChange> DeleteAsync(
-        EnvironmentPartRef part, bool force = false, CancellationToken cancellationToken = default);
-}
-
-/// <summary>What a change affects besides the part itself.</summary>
-public sealed record EnvironmentChange
-{
-    /// <summary>Parts that must restart to see the change. Nothing is restarted without being asked.</summary>
-    public IReadOnlyList<EnvironmentPartRef> NeedRestart { get; init; } = [];
+    /// <summary>Removes a part that was created and ends what runs in it. One declared in code is refused.</summary>
+    ValueTask DeleteAsync(EnvironmentPartRef part, CancellationToken cancellationToken = default);
 }
 
 public static class EnvironmentErrorCodes
@@ -234,6 +238,15 @@ public static class EnvironmentErrorCodes
 
     /// <summary>The settings name a sandbox, folder or other part that does not exist.</summary>
     public const string PartMissing = "environment_part_missing";
+
+    /// <summary>There already is a part with this name.</summary>
+    public const string PartExists = "environment_part_exists";
+
+    /// <summary>The part cannot be deleted while a run or a command uses it.</summary>
+    public const string PartInUse = "environment_part_in_use";
+
+    /// <summary>The part was declared in code, so it cannot be deleted while the application runs.</summary>
+    public const string PartDeclared = "environment_part_declared";
 
     /// <summary>The environment cannot enforce the settings.</summary>
     public const string LimitNotEnforceable = "environment_limit_not_enforceable";

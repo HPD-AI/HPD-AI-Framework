@@ -164,7 +164,8 @@ internal sealed class DockerContainersExecutionUnitProvider(DockerContainersProv
         CancellationToken cancellationToken)
     {
         SharedSandboxContainer shared = state.Shared!;
-        string id = await shared.EnsureAsync(options.Image, quota, cancellationToken).ConfigureAwait(false);
+        string id = await shared.EnsureAsync(
+            options.Image, quota, internet: options.Rules.Network.Mode != NetworkEgressMode.Blocked, cancellationToken).ConfigureAwait(false);
         var sandbox = new DockerContainersSandboxContainer(
             metadata.Id.Value, metadata.Scope, id, id, options,
             DockerContainersCli.ResolvePath(state.Options), state.EngineSocket, metadata.Generation);

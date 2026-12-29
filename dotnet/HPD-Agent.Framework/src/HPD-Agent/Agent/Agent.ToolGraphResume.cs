@@ -66,6 +66,7 @@ internal sealed partial class Agent
         var coordinator = GetActiveEventCoordinator();
         var clientLease = _clientSet?.AcquireBorrowedLease();
         AgentChatClientLease? chatLease = null;
+        EnvironmentUse? environmentUse = null;
         try
         {
             if (runConfig.Clients.Chat?.Override is not null || runConfig.Clients.GetFamilyConfig(HPD.Agent.Providers.ProviderClientFamily.Chat) is not null || Config?.Clients.Chat?.Override is not null || _defaultChatClientHandle is not null)
@@ -78,7 +79,7 @@ internal sealed partial class Agent
             var place = runConfig.Place = RunPlace.Of(runConfig, Config?.Environment);
             // Not for the thread: that its sandbox is a new one is for the agent's next turn to say.
             if (EnvironmentFor(place, runConfig) is { } environment)
-                await environment.BindAsync(capabilities, thread: null, Config, runConfig, RuntimeOptions.RuntimeStopping).ConfigureAwait(false);
+                (environmentUse, _) = await environment.BindAsync(capabilities, thread: null, Config, runConfig, RuntimeOptions.RuntimeStopping).ConfigureAwait(false);
             capabilities.Seal();
             var context = new AgentContext(
                 agentName: _name,
@@ -127,6 +128,7 @@ internal sealed partial class Agent
                 finally
                 {
                     scope.EndOperation();
+                    environmentUse?.Dispose();
                     if (chatLease is not null)
                         await chatLease.DisposeAsync().ConfigureAwait(false);
                     if (clientLease is not null)
@@ -137,6 +139,7 @@ internal sealed partial class Agent
         }
         catch
         {
+            environmentUse?.Dispose();
             if (chatLease is not null)
                 await chatLease.DisposeAsync().ConfigureAwait(false);
             if (clientLease is not null)

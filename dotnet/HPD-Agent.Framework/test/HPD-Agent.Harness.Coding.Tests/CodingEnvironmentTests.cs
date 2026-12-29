@@ -472,6 +472,129 @@ public sealed class CodingEnvironmentTests : IDisposable
         Assert.Equal(expected == "docs" ? [] : ["child.txt"], Files(_project));
     }
 
+    [RequiresBubblewrapFact]
+    public async Task ASandboxCreatedWhileTheRuntimeRuns_IsWorkedIn_AndDeleted()
+    {
+        var model = new Script(Command("echo x > one.txt"));
+        await using var runtime = await BuildAsync(new LocalEnvironment(_project), model, Coder());
+        var sandboxes = runtime.Environment!.Sandboxes;
+        var inReview = new AgentRunConfig { Environment = new() { Sandbox = "review" } };
+        Assert.Equal(EnvironmentErrorCodes.PartMissing, (await Assert.ThrowsAsync<AgentEnvironmentException>(() => RunAsync(runtime, inReview))).Code);
+
+        await sandboxes.CreateAsync("review", new() { ReadOnly = true });
+
+        Assert.Equal([("default", true, false), ("review", false, false)], sandboxes.List().Select(part => (part.Name, part.Declared, part.InUse)));
+        await RunAsync(runtime, inReview);
+        Assert.Single(model.Results);
+        Assert.Empty(Files(_project));
+
+        // It is there again after the environment was stopped, as long as the runtime lives.
+        await runtime.Environment.StopAsync();
+        Assert.Equal(2, sandboxes.List().Count);
+        model.Restart(Command("echo x > two.txt"));
+        await RunAsync(runtime, inReview);
+        Assert.Single(model.Results);
+        Assert.Empty(Files(_project));
+
+        await sandboxes.DeleteAsync("review");
+        Assert.Single(sandboxes.List());
+        Assert.Equal(EnvironmentErrorCodes.PartMissing, (await Assert.ThrowsAsync<AgentEnvironmentException>(() => RunAsync(runtime, inReview))).Code);
+        Assert.Equal(EnvironmentErrorCodes.PartDeclared,
+            (await Assert.ThrowsAsync<AgentEnvironmentException>(async () => await sandboxes.DeleteAsync("default"))).Code);
+    }
+
+    [RequiresBubblewrapFact]
+    public async Task AnEnvironmentAddedWhileTheRuntimeRuns_IsWorkedIn_AndRemoved()
+    {
+        var model = new Script(Command("echo x > one.txt"));
+        await using var runtime = await BuildAsync(new LocalEnvironment(_project), model, Coder());
+        var onDocs = new AgentRunConfig { Environment = new() { Name = "docs" } };
+
+        var docs = runtime.Environments.Add("docs", new LocalEnvironment(_docs));
+        Assert.Contains("docs", runtime.Composition.Environments.Keys);
+        await RunAsync(runtime, onDocs);
+        Assert.Equal(["one.txt"], Files(_docs));
+        Assert.Equal(EnvironmentErrorCodes.PartExists,
+            Assert.Throws<AgentEnvironmentException>(() => runtime.Environments.Add("docs", new LocalEnvironment(_docs))).Code);
+
+        await runtime.Environments.RemoveAsync("docs");
+        Assert.Equal(EnvironmentHealthState.Closed, docs.Health.State);
+        Assert.Equal(EnvironmentErrorCodes.PartMissing, (await Assert.ThrowsAsync<AgentEnvironmentException>(() => RunAsync(runtime, onDocs))).Code);
+        Assert.Equal(EnvironmentErrorCodes.PartDeclared,
+            (await Assert.ThrowsAsync<AgentEnvironmentException>(async () => await runtime.Environments.RemoveAsync("default"))).Code);
+    }
+
+    /// <summary>A run, and work it left in the background, keep what they use until they end.</summary>
+    [RequiresBubblewrapTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task WhatIsInUse_IsDeletedOnlyByForce(bool inTheBackground)
+    {
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var wait = HPDAIFunctionFactory.Create(async (_, context, token) =>
+        {
+            if (!inTheBackground)
+                await WaitAsync(token);
+            else
+                await context.StartOperationAsync("wait", null, new AgentOperationNotificationPolicy(), async (_, stop) =>
+                {
+                    await WaitAsync(stop);
+                    return new AgentOperationCompletion("waited");
+                }, CancellationToken.None);
+            return "waited";
+        }, new HPDAIFunctionFactoryOptions { Name = "Wait" });
+        await using var runtime = await BuildAsync(
+            new LocalEnvironment(_project), new Script(Call("Wait", new { })), Coder().WithNativeFunction(wait),
+            configure: builder => builder.AddEnvironment("other", new LocalEnvironment(_docs)));
+        await runtime.Environment!.Sandboxes.CreateAsync("anna", new());
+        var added = runtime.Environments.Add("box", new LocalEnvironment(_root.CreateSubdirectory("box").FullName));
+
+        var run = RunAsync(runtime, new() { Environment = new() { Sandbox = "anna" } });
+        await entered.Task.WaitAsync(TimeSpan.FromSeconds(60));
+        if (inTheBackground)
+            await run;
+
+        var refused = await Assert.ThrowsAsync<AgentEnvironmentException>(async () => await runtime.Environment.Sandboxes.DeleteAsync("anna"));
+        Assert.Equal(EnvironmentErrorCodes.PartInUse, refused.Code);
+        Assert.Contains("agent 'coder'", refused.Message, StringComparison.Ordinal);
+        Assert.True(runtime.Environment.Sandboxes.List().Single(part => part.Name == "anna").InUse);
+        // Nobody works in the other one.
+        await runtime.Environments.RemoveAsync(added.Name);
+
+        release.SetResult();
+        await run;
+        for (var watch = System.Diagnostics.Stopwatch.StartNew();
+             runtime.Environment.Sandboxes.List().Any(part => part.InUse) && watch.Elapsed < TimeSpan.FromSeconds(10);)
+            await Task.Delay(10);
+        await runtime.Environment.Sandboxes.DeleteAsync("anna");
+
+        async Task WaitAsync(CancellationToken token)
+        {
+            entered.TrySetResult();
+            await release.Task.WaitAsync(token);
+        }
+    }
+
+    [RequiresBubblewrapFact]
+    public async Task ARunWhoseSandboxIsDeletedByForce_Fails()
+    {
+        AgentRuntime? running = null;
+        var delete = HPDAIFunctionFactory.Create(async (_, _, token) =>
+        {
+            await running!.Environment!.Sandboxes.DeleteAsync("anna", force: true, token);
+            return "deleted";
+        }, new HPDAIFunctionFactoryOptions { Name = "Delete" });
+        await using var runtime = running = await BuildAsync(
+            new LocalEnvironment(_project), new Script(Call("Delete", new { }), Command("echo x > late.txt")), Coder().WithNativeFunction(delete));
+        await runtime.Environment!.Sandboxes.CreateAsync("anna", new());
+
+        var error = await Assert.ThrowsAsync<AgentEnvironmentException>(() => RunAsync(runtime, new() { Environment = new() { Sandbox = "anna" } }));
+
+        Assert.Equal(EnvironmentErrorCodes.Lost, error.Code);
+        Assert.Empty(Files(_project));
+    }
+
     [Fact]
     public async Task APlaceThatIsGone_OrLacksWhatTheAgentNeeds_IsRefused_InsteadOfUsingTheDefault()
     {
