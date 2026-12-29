@@ -26,7 +26,17 @@ public sealed class CommandRouter
         _ready = ready;
     }
 
-    /// <summary>Raised when an asynchronous command started by <see cref="TryExecute"/> or <see cref="TryHandleKey"/> fails.</summary>
+    /// <summary>
+    /// Where commands that waited for <see cref="MarkReady"/> start and <see cref="Failed"/> is raised, usually the
+    /// application. Set it when commands or listeners change the screen: without one, both can run outside the event
+    /// loop. A command holds the event loop only until its first await.
+    /// </summary>
+    public ITuiDispatcher? Dispatcher { get; set; }
+
+    /// <summary>
+    /// Raised when an asynchronous command started by <see cref="TryExecute"/> or <see cref="TryHandleKey"/> fails; on the
+    /// <see cref="Dispatcher"/> when there is one.
+    /// </summary>
     public event Action<CommandDescriptor, Exception>? Failed;
 
     /// <summary>Whether <see cref="ExecuteAsync"/> runs commands at once instead of queuing them.</summary>
@@ -135,7 +145,6 @@ public sealed class CommandRouter
     {
         while (true)
         {
-            QueuedCommand next;
             lock (_gate)
             {
                 if (_queued.Count == 0)
@@ -143,12 +152,64 @@ public sealed class CommandRouter
                     _draining = false;
                     return;
                 }
-
-                next = _queued[0];
-                _queued.RemoveAt(0);
             }
 
-            await RunQueuedAsync(next).ConfigureAwait(false);
+            // Only the start is a turn of the event loop, which must stay free while the command awaits, say, a dialog.
+            // The command stays in the queue until then, so it can still be cancelled.
+            Task? running = null;
+            if (Dispatcher is { } dispatcher)
+            {
+                try
+                {
+                    await dispatcher.InvokeAsync(() => { running = StartNext(); }).ConfigureAwait(false);
+                }
+                catch (Exception exception)
+                {
+                    FailQueued(exception);
+                    return;
+                }
+            }
+            else
+            {
+                running = StartNext();
+            }
+
+            if (running is not null)
+                await running.ConfigureAwait(false);
+        }
+    }
+
+    // Null when the commands still queued have been cancelled.
+    private Task? StartNext()
+    {
+        QueuedCommand next;
+        lock (_gate)
+        {
+            if (_queued.Count == 0)
+                return null;
+
+            next = _queued[0];
+            _queued.RemoveAt(0);
+        }
+
+        return RunQueuedAsync(next);
+    }
+
+    // The application takes no more work, so nothing that waits can start.
+    private void FailQueued(Exception exception)
+    {
+        QueuedCommand[] waiting;
+        lock (_gate)
+        {
+            waiting = [.. _queued];
+            _queued.Clear();
+            _draining = false;
+        }
+
+        foreach (var queued in waiting)
+        {
+            queued.Registration.Dispose();
+            queued.Completion.TrySetException(exception);
         }
     }
 
@@ -191,7 +252,7 @@ public sealed class CommandRouter
         }
         catch (Exception exception)
         {
-            Failed?.Invoke(command, exception);
+            RaiseFailed(command, exception);
             return;
         }
 
@@ -209,7 +270,25 @@ public sealed class CommandRouter
         }
         catch (Exception exception)
         {
+            RaiseFailed(command, exception);
+        }
+    }
+
+    private void RaiseFailed(CommandDescriptor command, Exception exception)
+    {
+        if (Dispatcher is not { } dispatcher || dispatcher.CheckAccess())
+        {
             Failed?.Invoke(command, exception);
+            return;
+        }
+
+        try
+        {
+            dispatcher.Post(() => Failed?.Invoke(command, exception));
+        }
+        catch (InvalidOperationException)
+        {
+            // The application stopped; nothing is left to show the failure.
         }
     }
 
