@@ -44,7 +44,7 @@ public sealed class SqliteStudioEvidenceTests
             indexes.CommandText = "SELECT COUNT(*) FROM sqlite_master WHERE type='index' AND name='ix_hpd_base_mutation_journal_scope_position';";
             Convert.ToInt32(await indexes.ExecuteScalarAsync()).Should().Be(1);
         }
-        finally { File.Delete(database); }
+        finally { TestFiles.Delete(database); }
     }
 
     [Theory]
@@ -73,7 +73,7 @@ public sealed class SqliteStudioEvidenceTests
             result.Value!.Items.Should().ContainSingle().Which.Should().BeOfType<StudioRecordMutationEvidenceItem>()
                 .Which.EvidenceId.Should().Be(expected);
         }
-        finally { File.Delete(database); }
+        finally { TestFiles.Delete(database); }
     }
 
     private static async Task InsertAsync(SqliteConnection connection, SqliteTransaction transaction, int position,

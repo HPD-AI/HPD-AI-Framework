@@ -70,7 +70,7 @@ public sealed partial class SqliteModuleMutationTests
         finally
         {
             SqliteConnection.ClearAllPools();
-            foreach (string suffix in new[] { "", "-wal", "-shm" }) if (File.Exists(path + suffix)) File.Delete(path + suffix);
+            foreach (string suffix in new[] { "", "-wal", "-shm" }) if (File.Exists(path + suffix)) TestFiles.Delete(path + suffix);
         }
     }
 
@@ -105,7 +105,7 @@ public sealed partial class SqliteModuleMutationTests
         finally
         {
             SqliteConnection.ClearAllPools();
-            foreach (string suffix in new[] { "", "-wal", "-shm" }) if (File.Exists(path + suffix)) File.Delete(path + suffix);
+            foreach (string suffix in new[] { "", "-wal", "-shm" }) if (File.Exists(path + suffix)) TestFiles.Delete(path + suffix);
         }
     }
 
@@ -174,7 +174,7 @@ public sealed partial class SqliteModuleMutationTests
         finally
         {
             SqliteConnection.ClearAllPools();
-            foreach (string suffix in new[] { "", "-wal", "-shm" }) if (File.Exists(path + suffix)) File.Delete(path + suffix);
+            foreach (string suffix in new[] { "", "-wal", "-shm" }) if (File.Exists(path + suffix)) TestFiles.Delete(path + suffix);
         }
     }
 
@@ -252,7 +252,7 @@ public sealed partial class SqliteModuleMutationTests
         finally
         {
             SqliteConnection.ClearAllPools();
-            foreach (string suffix in new[] { "", "-wal", "-shm" }) if (File.Exists(path + suffix)) File.Delete(path + suffix);
+            foreach (string suffix in new[] { "", "-wal", "-shm" }) if (File.Exists(path + suffix)) TestFiles.Delete(path + suffix);
         }
     }
 
@@ -338,7 +338,7 @@ FROM hpd_base_semantic_activation_slots WHERE state=2;
         finally
         {
             SqliteConnection.ClearAllPools();
-            foreach (string suffix in new[] { "", "-wal", "-shm" }) if (File.Exists(path + suffix)) File.Delete(path + suffix);
+            foreach (string suffix in new[] { "", "-wal", "-shm" }) if (File.Exists(path + suffix)) TestFiles.Delete(path + suffix);
         }
     }
 
@@ -428,7 +428,7 @@ SELECT definition_id,binding_id,key_digest,3,slot_generation,$authority FROM hpd
         finally
         {
             SqliteConnection.ClearAllPools();
-            foreach (string suffix in new[] { "", "-wal", "-shm" }) if (File.Exists(path + suffix)) File.Delete(path + suffix);
+            foreach (string suffix in new[] { "", "-wal", "-shm" }) if (File.Exists(path + suffix)) TestFiles.Delete(path + suffix);
         }
     }
 
@@ -459,7 +459,7 @@ SELECT definition_id,binding_id,key_digest,3,slot_generation,$authority FROM hpd
                 throw new IOException("Injected semantic rotation interruption.");
             return ValueTask.CompletedTask;
         }
-        public void DeleteFile(string path) => File.Delete(path);
+        public void DeleteFile(string path) => TestFiles.Delete(path);
     }
 
     [Theory]
@@ -495,7 +495,7 @@ SELECT definition_id,binding_id,key_digest,3,slot_generation,$authority FROM hpd
         finally
         {
             SqliteConnection.ClearAllPools();
-            foreach (string suffix in new[] { "", "-wal", "-shm" }) if (File.Exists(path + suffix)) File.Delete(path + suffix);
+            foreach (string suffix in new[] { "", "-wal", "-shm" }) if (File.Exists(path + suffix)) TestFiles.Delete(path + suffix);
         }
     }
 
@@ -698,7 +698,7 @@ SELECT definition_id,binding_id,key_digest,3,slot_generation,$authority FROM hpd
                 await AssertOneSemanticActivationAsync(path);
             }
         }
-        finally { foreach (string suffix in new[] { "", "-wal", "-shm" }) if (File.Exists(path + suffix)) File.Delete(path + suffix); }
+        finally { foreach (string suffix in new[] { "", "-wal", "-shm" }) if (File.Exists(path + suffix)) TestFiles.Delete(path + suffix); }
     }
 
     [Fact]
@@ -738,7 +738,7 @@ SELECT definition_id,binding_id,key_digest,3,slot_generation,$authority FROM hpd
         }
         finally
         {
-            foreach (string suffix in new[] { "", "-wal", "-shm" }) if (File.Exists(path + suffix)) File.Delete(path + suffix);
+            foreach (string suffix in new[] { "", "-wal", "-shm" }) if (File.Exists(path + suffix)) TestFiles.Delete(path + suffix);
         }
     }
 
@@ -763,7 +763,7 @@ SELECT definition_id,binding_id,key_digest,3,slot_generation,$authority FROM hpd
                 [BaseSemanticActivationCapturedState.Missing, BaseSemanticActivationCapturedState.Live]);
             first.Provisional!.ActivationId.Should().Be(second.Provisional!.ActivationId);
         }
-        finally { foreach (string suffix in new[] { "", "-wal", "-shm" }) if (File.Exists(path + suffix)) File.Delete(path + suffix); }
+        finally { foreach (string suffix in new[] { "", "-wal", "-shm" }) if (File.Exists(path + suffix)) TestFiles.Delete(path + suffix); }
     }
 
     [Fact]
@@ -784,7 +784,7 @@ SELECT definition_id,binding_id,key_digest,3,slot_generation,$authority FROM hpd
             second.CapturedState.Should().Be(BaseSemanticActivationCapturedState.Live);
             second.Provisional!.ActivationId.Should().Be(first.Provisional!.ActivationId);
         }
-        finally { foreach (string suffix in new[] { "", "-wal", "-shm" }) if (File.Exists(path + suffix)) File.Delete(path + suffix); }
+        finally { foreach (string suffix in new[] { "", "-wal", "-shm" }) if (File.Exists(path + suffix)) TestFiles.Delete(path + suffix); }
     }
 
     [Fact]
@@ -803,7 +803,7 @@ SELECT definition_id,binding_id,key_digest,3,slot_generation,$authority FROM hpd
             rejected.Outcome.Should().Be(RecordMutationExecutionOutcome.RollbackConfirmed);
             second.RejectedCode.Should().Contain(BaseSemanticActivationErrorCodes.BudgetExceeded);
         }
-        finally { foreach (string suffix in new[] { "", "-wal", "-shm" }) if (File.Exists(path + suffix)) File.Delete(path + suffix); }
+        finally { foreach (string suffix in new[] { "", "-wal", "-shm" }) if (File.Exists(path + suffix)) TestFiles.Delete(path + suffix); }
     }
 
     [Fact]
@@ -823,7 +823,7 @@ SELECT definition_id,binding_id,key_digest,3,slot_generation,$authority FROM hpd
             Action reopen = () => _ = SemanticStore(path);
             reopen.Should().Throw<InvalidOperationException>().WithMessage("*terminal_receipt_checksum*");
         }
-        finally { foreach (string suffix in new[] { "", "-wal", "-shm" }) if (File.Exists(path + suffix)) File.Delete(path + suffix); }
+        finally { foreach (string suffix in new[] { "", "-wal", "-shm" }) if (File.Exists(path + suffix)) TestFiles.Delete(path + suffix); }
     }
 
     [Fact]
@@ -848,7 +848,7 @@ SELECT definition_id,binding_id,key_digest,3,slot_generation,$authority FROM hpd
             RejectsSubstitutedResultingSlotChecksum(retire);
             RejectsSubstitutedResultingSlotChecksum(duplicate);
         }
-        finally { foreach (string suffix in new[] { "", "-wal", "-shm" }) if (File.Exists(path + suffix)) File.Delete(path + suffix); }
+        finally { foreach (string suffix in new[] { "", "-wal", "-shm" }) if (File.Exists(path + suffix)) TestFiles.Delete(path + suffix); }
     }
 
     [Fact]
@@ -900,7 +900,7 @@ SELECT definition_id,binding_id,key_digest,3,slot_generation,$authority FROM hpd
             oversized.IsSuccess().Should().BeFalse();
             oversized.Error!.Code.Should().Be(BaseSemanticActivationErrorCodes.BudgetExceeded);
         }
-        finally { foreach (string suffix in new[] { "", "-wal", "-shm" }) if (File.Exists(path + suffix)) File.Delete(path + suffix); }
+        finally { foreach (string suffix in new[] { "", "-wal", "-shm" }) if (File.Exists(path + suffix)) TestFiles.Delete(path + suffix); }
     }
 
     [Fact]
@@ -920,7 +920,7 @@ SELECT definition_id,binding_id,key_digest,3,slot_generation,$authority FROM hpd
             result.Outcome.Should().Be(RecordMutationExecutionOutcome.RollbackConfirmed);
             retire.RejectedCode.Should().Contain(BaseSemanticActivationErrorCodes.BudgetExceeded);
         }
-        finally { foreach (string suffix in new[] { "", "-wal", "-shm" }) if (File.Exists(path + suffix)) File.Delete(path + suffix); }
+        finally { foreach (string suffix in new[] { "", "-wal", "-shm" }) if (File.Exists(path + suffix)) TestFiles.Delete(path + suffix); }
     }
 
     private static async Task CompleteSemanticActivationAsync(
@@ -1038,7 +1038,7 @@ SELECT definition_id,binding_id,key_digest,3,slot_generation,$authority FROM hpd
             result.Outcome.Should().Be(RecordMutationExecutionOutcome.RollbackConfirmed);
             hostile.RejectedCode.Should().Contain(BaseSubjectErrorCodes.ProviderContractInvalid);
         }
-        finally { foreach (string suffix in new[] { "", "-wal", "-shm" }) if (File.Exists(path + suffix)) File.Delete(path + suffix); }
+        finally { foreach (string suffix in new[] { "", "-wal", "-shm" }) if (File.Exists(path + suffix)) TestFiles.Delete(path + suffix); }
     }
 
     [Theory]
@@ -1059,7 +1059,7 @@ SELECT definition_id,binding_id,key_digest,3,slot_generation,$authority FROM hpd
             result.Outcome.Should().Be(RecordMutationExecutionOutcome.RollbackConfirmed);
             hostile.RejectedCode.Should().Contain(BaseSubjectErrorCodes.ProviderContractInvalid);
         }
-        finally { foreach (string suffix in new[] { "", "-wal", "-shm" }) if (File.Exists(path + suffix)) File.Delete(path + suffix); }
+        finally { foreach (string suffix in new[] { "", "-wal", "-shm" }) if (File.Exists(path + suffix)) TestFiles.Delete(path + suffix); }
     }
 
     [Fact]
@@ -1078,7 +1078,7 @@ SELECT definition_id,binding_id,key_digest,3,slot_generation,$authority FROM hpd
             Action reopen = () => _ = SemanticStore(path);
             reopen.Should().Throw<InvalidOperationException>().WithMessage("*index-shape:hpd_base_semantic_activation_live_idx*");
         }
-        finally { foreach (string suffix in new[] { "", "-wal", "-shm" }) if (File.Exists(path + suffix)) File.Delete(path + suffix); }
+        finally { foreach (string suffix in new[] { "", "-wal", "-shm" }) if (File.Exists(path + suffix)) TestFiles.Delete(path + suffix); }
     }
 
     [Theory]
@@ -1099,7 +1099,8 @@ SELECT definition_id,binding_id,key_digest,3,slot_generation,$authority FROM hpd
                 await using SqliteCommand read = connection.CreateCommand();
                 read.CommandText = "SELECT sql FROM sqlite_master WHERE type='table' AND name=$table;";
                 read.Parameters.AddWithValue("$table", table);
-                string sql = (string)(await read.ExecuteScalarAsync())!;
+                // The statement has the line endings its source file was checked out with.
+                string sql = ((string)(await read.ExecuteScalarAsync())!).ReplaceLineEndings("\n");
                 string replacement = sql.Replace(oldText, newText, StringComparison.OrdinalIgnoreCase);
                 replacement.Should().NotBe(sql);
                 await using SqliteCommand rewrite = connection.CreateCommand();
@@ -1112,7 +1113,7 @@ SELECT definition_id,binding_id,key_digest,3,slot_generation,$authority FROM hpd
         finally
         {
             SqliteConnection.ClearAllPools();
-            foreach (string suffix in new[] { "", "-wal", "-shm" }) if (File.Exists(path + suffix)) File.Delete(path + suffix);
+            foreach (string suffix in new[] { "", "-wal", "-shm" }) if (File.Exists(path + suffix)) TestFiles.Delete(path + suffix);
         }
     }
 
@@ -1146,7 +1147,7 @@ SELECT definition_id,binding_id,key_digest,3,slot_generation,$authority FROM hpd
         finally
         {
             SqliteConnection.ClearAllPools();
-            foreach (string suffix in new[] { "", "-wal", "-shm" }) if (File.Exists(path + suffix)) File.Delete(path + suffix);
+            foreach (string suffix in new[] { "", "-wal", "-shm" }) if (File.Exists(path + suffix)) TestFiles.Delete(path + suffix);
         }
     }
 
@@ -1174,7 +1175,7 @@ SELECT definition_id,binding_id,key_digest,3,slot_generation,$authority FROM hpd
             result.Outcome.Should().Be(RecordMutationExecutionOutcome.RollbackConfirmed);
             retire.RejectedCode.Should().Contain(BaseSubjectErrorCodes.ProviderContractInvalid);
         }
-        finally { foreach (string suffix in new[] { "", "-wal", "-shm" }) if (File.Exists(path + suffix)) File.Delete(path + suffix); }
+        finally { foreach (string suffix in new[] { "", "-wal", "-shm" }) if (File.Exists(path + suffix)) TestFiles.Delete(path + suffix); }
     }
 
     [Fact]
@@ -1282,7 +1283,7 @@ SELECT definition_id,binding_id,key_digest,3,slot_generation,$authority FROM hpd
             };
             await reopenCorrupt.Should().ThrowAsync<InvalidOperationException>();
         }
-        finally { foreach (string suffix in new[] { "", "-wal", "-shm" }) if (File.Exists(path + suffix)) File.Delete(path + suffix); }
+        finally { foreach (string suffix in new[] { "", "-wal", "-shm" }) if (File.Exists(path + suffix)) TestFiles.Delete(path + suffix); }
     }
 
     [Fact]
@@ -1386,7 +1387,7 @@ SELECT definition_id,binding_id,key_digest,3,slot_generation,$authority FROM hpd
             await using SqliteRecordStore restarted = SemanticStore(path, installedDefinition: retained,
                 ownerGeneration: 2, definitionSetChecksum: resultingSet, removals: [removal]);
         }
-        finally { foreach (string suffix in new[] { "", "-wal", "-shm" }) if (File.Exists(path + suffix)) File.Delete(path + suffix); }
+        finally { foreach (string suffix in new[] { "", "-wal", "-shm" }) if (File.Exists(path + suffix)) TestFiles.Delete(path + suffix); }
     }
 
     [Fact]
@@ -1525,7 +1526,7 @@ SELECT definition_id,binding_id,key_digest,3,slot_generation,$authority FROM hpd
             await using SqliteDataReader reader = await command.ExecuteReaderAsync(); (await reader.ReadAsync()).Should().BeTrue();
             reader.GetInt32(0).Should().Be(3); reader.GetInt32(1).Should().Be(3); reader.IsDBNull(2).Should().BeTrue();
         }
-        finally { SqliteConnection.ClearAllPools(); foreach (string suffix in new[] { "", "-wal", "-shm" }) if (File.Exists(path + suffix)) File.Delete(path + suffix); }
+        finally { SqliteConnection.ClearAllPools(); foreach (string suffix in new[] { "", "-wal", "-shm" }) if (File.Exists(path + suffix)) TestFiles.Delete(path + suffix); }
     }
 
     private static async Task<BaseActivationPruneEvidence> ReadPruneEvidenceAsync(
@@ -1782,7 +1783,7 @@ SELECT definition_id,binding_id,key_digest,3,slot_generation,$authority FROM hpd
                 Convert.ToInt64(await command.ExecuteScalarAsync()).Should().Be(1);
             }
         }
-        finally { Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools(); foreach (string suffix in new[] { "", "-wal", "-shm" }) if (File.Exists(path + suffix)) File.Delete(path + suffix); }
+        finally { Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools(); foreach (string suffix in new[] { "", "-wal", "-shm" }) if (File.Exists(path + suffix)) TestFiles.Delete(path + suffix); }
     }
 
     private static SqliteRecordStore SemanticStore(string path, long maximumLiveSlots = 100,

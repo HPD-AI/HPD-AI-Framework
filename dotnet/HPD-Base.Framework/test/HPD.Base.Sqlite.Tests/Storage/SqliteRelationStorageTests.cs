@@ -55,7 +55,7 @@ public sealed class SqliteRelationStorageTests
         }
         finally
         {
-            foreach (var candidate in new[] { path, path + "-wal", path + "-shm" }) if (File.Exists(candidate)) File.Delete(candidate);
+            foreach (var candidate in new[] { path, path + "-wal", path + "-shm" }) if (File.Exists(candidate)) TestFiles.Delete(candidate);
         }
     }
 
@@ -101,7 +101,7 @@ public sealed class SqliteRelationStorageTests
         finally
         {
             SqliteConnection.ClearAllPools();
-            foreach (string candidate in new[] { path, path + "-wal", path + "-shm" }) if (File.Exists(candidate)) File.Delete(candidate);
+            foreach (string candidate in new[] { path, path + "-wal", path + "-shm" }) if (File.Exists(candidate)) TestFiles.Delete(candidate);
         }
     }
 

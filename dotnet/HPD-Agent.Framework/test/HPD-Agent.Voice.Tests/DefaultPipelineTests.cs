@@ -63,6 +63,90 @@ public sealed class DefaultPipelineTests
     }
 
     [Fact]
+    public async Task HangUp_WaitsUntilTheSpeechToTextSessionIsClosed()
+    {
+        var provider = new VoiceFakeProvider();
+        provider.SpeechToText.StopTime = TimeSpan.FromMilliseconds(300);
+        await using var runtime = await BuildAsync(provider, Agent(new ScriptedChatClient()));
+        var call = new LiveCall(Caller);
+        var answering = runtime.AnswerCallAsync(call);
+        await WaitUntilAsync(() => provider.SpeechToText.Participants.Count == 1, "speech to text connects");
+
+        await call.HangUpAsync();
+        await answering.WaitAsync(Wait);
+
+        Assert.True(provider.SpeechToText.Participants.Single().Disposed);
+    }
+
+    [Theory]
+    [InlineData("connect")]
+    [InlineData("write")]
+    [InlineData("stop")]
+    [InlineData("dispose")]
+    public async Task HangUp_EndsTheCall_WhenTheSpeechToTextSessionDoesNotClose_AndHoldsItsClientsUntilItDoes(string hangs)
+    {
+        var provider = new VoiceFakeProvider();
+        var stt = provider.SpeechToText;
+        var chat = new ScriptedChatClient { Reply = "It is noon." };
+        await using var runtime = await BuildAsync(provider, Agent(chat));
+        var ended = new ConcurrentQueue<CallEndedEvent>();
+        using var watch = runtime.Subscribe<CallEndedEvent>(ended.Enqueue);
+        if (hangs is "connect")
+            stt.Hangs = hangs;
+        var call = new LiveCall(Caller);
+        var answering = runtime.AnswerCallAsync(call);
+        await WaitUntilAsync(() => stt.Participants.Count == 1 && provider.VoiceActivityCreated == 1, "speech to text connects");
+        if (hangs is not "connect")
+        {
+            stt.Lines.Enqueue("What time is it?");
+            await call.SpeakAsync(Speech, voice: true);
+            await call.SpeakAsync(Pause, voice: false);
+            await WaitUntilAsync(() => !chat.Requests.IsEmpty, "the turn reaches the agent");
+            stt.Hangs = hangs;
+            await call.SpeakAsync(TimeSpan.FromMilliseconds(100), voice: false);
+        }
+        var thread = (await OpenChannel(runtime, Caller).ResolveAsync(null)).Thread;
+
+        var since = System.Diagnostics.Stopwatch.GetTimestamp();
+        await call.HangUpAsync();
+        await answering.WaitAsync(Wait);
+        Assert.InRange(System.Diagnostics.Stopwatch.GetElapsedTime(since), TimeSpan.FromSeconds(1.5), TimeSpan.FromSeconds(4.5));
+        await WaitUntilAsync(() => ended.Count == 1, "the call has ended");
+        if (hangs is not "connect")
+            Assert.Single(await Journal(runtime, thread), static evt => evt is UserMessageEvent { Text: "What time is it?" });
+
+        // The same caller calls again while the first session is still closing, and that one's clients are still held.
+        stt.Hangs = null;
+        var again = new LiveCall(Caller);
+        var answeringAgain = runtime.AnswerCallAsync(again);
+        await WaitUntilAsync(() => stt.Participants.Count == 2, "speech to text connects for the second call");
+        await again.HangUpAsync();
+        await answeringAgain.WaitAsync(Wait);
+        var first = stt.Participants.First();
+        await WaitUntilAsync(() => first.Disposals == 1, "the session is disposed although a step before hangs");
+        Assert.False(provider.VoiceActivity.First().Disposed);
+
+        stt.Closes.SetResult();
+        await WaitUntilAsync(() => provider.VoiceActivity.First().Disposed, "the clients are released once the session has closed");
+        Assert.Equal((hangs is "connect" ? 0 : 1, 1), (first.Stops, first.Disposals));
+    }
+
+    [Fact]
+    public async Task TheRuntimeStops_WhileASpeechToTextSessionNeverCloses()
+    {
+        var provider = new VoiceFakeProvider();
+        var runtime = await BuildAsync(provider, Agent(new ScriptedChatClient()));
+        var call = new LiveCall(Caller);
+        var answering = runtime.AnswerCallAsync(call);
+        await WaitUntilAsync(() => provider.SpeechToText.Participants.Count == 1, "speech to text connects");
+        provider.SpeechToText.Hangs = "dispose";
+        await call.HangUpAsync();
+        await answering.WaitAsync(Wait);
+
+        await runtime.DisposeAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(20));
+    }
+
+    [Fact]
     public async Task BargeIn_CutsThePlayback_StoresWhatWasHeard_AndTheCallersTurnFollows()
     {
         var provider = new VoiceFakeProvider();
@@ -596,6 +680,16 @@ internal sealed class FakeStreamingSpeechToText : ISpeechToTextClient, IStreamin
 
     public ConcurrentQueue<Participant> Participants { get; } = new();
 
+    /// <summary>How long a session takes to stop.</summary>
+    public TimeSpan StopTime { get; set; }
+
+    /// <summary>The step (connect, write, stop or dispose) that does not end before <see cref="Closes"/>, whatever its token says.</summary>
+    public string? Hangs { get; set; }
+
+    public TaskCompletionSource Closes { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+    private Task StepAsync(string step) => Hangs == step ? Closes.Task : Task.CompletedTask;
+
     public StreamingSpeechToTextParticipantConfiguration Configuration { get; } = new()
     {
         ProviderKey = VoiceFakeProvider.Key,
@@ -628,25 +722,33 @@ internal sealed class FakeStreamingSpeechToText : ISpeechToTextClient, IStreamin
         private ulong _sequence;
         private ulong _commits;
 
+        private int _stops;
+        private int _disposals;
+
         public bool Disposed { get; private set; }
+
+        public int Stops => Volatile.Read(ref _stops);
+
+        public int Disposals => Volatile.Read(ref _disposals);
 
         public StreamingSpeechToTextParticipantState State { get; private set; }
 
         public ulong ProviderSessionEpoch => 1;
 
-        public ValueTask<StreamingSpeechToTextReady> ConnectAsync(StreamingSpeechToTextConnectRequest request, CancellationToken cancellationToken = default)
+        public async ValueTask<StreamingSpeechToTextReady> ConnectAsync(StreamingSpeechToTextConnectRequest request, CancellationToken cancellationToken = default)
         {
+            await owner.StepAsync("connect");
             State = StreamingSpeechToTextParticipantState.Ready;
-            return ValueTask.FromResult(new StreamingSpeechToTextReady
+            return new StreamingSpeechToTextReady
             {
                 ProviderSessionEpoch = 1,
                 ProviderSessionId = "session",
                 EffectiveAudioFormat = request.AudioFormat
-            });
+            };
         }
 
-        public ValueTask WriteAudioAsync(StreamingSpeechToTextAudioChunk chunk, CancellationToken cancellationToken = default) =>
-            ValueTask.CompletedTask;
+        public async ValueTask WriteAudioAsync(StreamingSpeechToTextAudioChunk chunk, CancellationToken cancellationToken = default) =>
+            await owner.StepAsync("write");
 
         public ValueTask<StreamingSpeechToTextCommitDispatch> CommitAsync(StreamingSpeechToTextCommitRequest request, CancellationToken cancellationToken = default)
         {
@@ -676,17 +778,20 @@ internal sealed class FakeStreamingSpeechToText : ISpeechToTextClient, IStreamin
         public ValueTask<StreamingSpeechToTextUpdateDisposition> UpdateAsync(StreamingSpeechToTextUpdateRequest request, CancellationToken cancellationToken = default) =>
             ValueTask.FromResult(StreamingSpeechToTextUpdateDisposition.Unchanged);
 
-        public ValueTask StopAsync(CancellationToken cancellationToken = default)
+        public async ValueTask StopAsync(CancellationToken cancellationToken = default)
         {
+            Interlocked.Increment(ref _stops);
+            await owner.StepAsync("stop");
+            await Task.Delay(owner.StopTime, cancellationToken);
             State = StreamingSpeechToTextParticipantState.Stopped;
             _observations.Writer.TryComplete();
-            return ValueTask.CompletedTask;
         }
 
-        public ValueTask DisposeAsync()
+        public async ValueTask DisposeAsync()
         {
+            Interlocked.Increment(ref _disposals);
+            await owner.StepAsync("dispose");
             Disposed = true;
-            return ValueTask.CompletedTask;
         }
     }
 }

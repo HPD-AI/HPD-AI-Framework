@@ -465,25 +465,27 @@ public sealed class ToolGraphExecutionTests
     [Fact(Timeout = 60_000)]
     public async Task ThePlansDeadline_CancelsRunningCalls_AndTheStepsNotStartedAreNotRun()
     {
-        var cancelled = false;
+        var cancelled = new TaskCompletionSource();
+        var clock = new PlanClock();
         var (result, _) = await PlanRun.RunAsync(
             """{"id":"w1","call":"AddComment","args":{"id":"1","text":"a"}},{"id":"w2","call":"AddComment","args":{"id":"2","text":"b"}}""",
             async (call, token) =>
             {
                 try
                 {
+                    clock.Advance(TimeSpan.FromMilliseconds(300)); // the plan's time runs out while the call runs
                     await Task.Delay(10_000, token);
                 }
                 catch (OperationCanceledException)
                 {
-                    cancelled = true;
+                    cancelled.TrySetResult();
                     throw;
                 }
                 return await PlanRun.Default(call, token);
             },
-            options: new ToolGraphRunOptions { Compile = new ToolGraphCompileOptions { Config = new ToolGraphSettings { Timeout = TimeSpan.FromMilliseconds(300) } } });
+            options: new ToolGraphRunOptions { Time = clock, Compile = new ToolGraphCompileOptions { Config = new ToolGraphSettings { Timeout = TimeSpan.FromMilliseconds(300) } } });
 
-        Assert.True(cancelled);
+        await cancelled.Task;
         Assert.Equal("failed", result.GetProperty("status").GetString());
         Assert.Equal("timeout", result.GetProperty("reason").GetString());
         Assert.Equal("failed", PlanRun.Status(result, "w1"));
@@ -494,15 +496,20 @@ public sealed class ToolGraphExecutionTests
     [Fact(Timeout = 60_000)]
     public async Task APlansOwnTimeout_LowersTheDeadline_AndFinishedStepsKeepTheirResults()
     {
+        var clock = new PlanClock();
         var (result, _) = await PlanRun.RunAsync(
             """{"id":"r","call":"SearchIssues","args":{"query":"q"}},{"id":"slow","call":"AddComment","args":{"id":"1","text":"a"},"after":["r"]}""",
             async (call, token) =>
             {
                 if (call.Name == "AddComment")
+                {
+                    clock.Advance(TimeSpan.FromSeconds(1)); // the plan's time runs out while the second step runs
                     await Task.Delay(10_000, token);
+                }
                 return await PlanRun.Default(call, token);
             },
-            tail: ",\"timeout\":\"1s\"");
+            tail: ",\"timeout\":\"1s\"",
+            options: new ToolGraphRunOptions { Time = clock });
 
         Assert.Equal("partial", result.GetProperty("status").GetString());
         Assert.Equal("timeout", result.GetProperty("reason").GetString());
@@ -524,11 +531,12 @@ public sealed class ToolGraphExecutionTests
     [Fact(Timeout = 60_000)]
     public async Task CancellingTheRun_EndsItCancelled_WithTheRunningStepCancelled()
     {
-        using var source = new CancellationTokenSource(TimeSpan.FromMilliseconds(300));
+        using var source = new CancellationTokenSource();
         var (result, _) = await PlanRun.RunAsync(
             """{"id":"w1","call":"AddComment","args":{"id":"1","text":"a"}},{"id":"w2","call":"AddComment","args":{"id":"2","text":"b"}}""",
             async (call, token) =>
             {
+                _ = source.CancelAsync(); // while the call runs
                 await Task.Delay(10_000, token);
                 return await PlanRun.Default(call, token);
             },

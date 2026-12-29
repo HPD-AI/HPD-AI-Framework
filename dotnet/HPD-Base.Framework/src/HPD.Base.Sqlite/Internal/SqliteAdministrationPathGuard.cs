@@ -159,7 +159,11 @@ internal static unsafe partial class SqliteNativeFileIdentity
     private static SqliteFileIdentity ReadUnix(string path)
     {
         byte* buffer = stackalloc byte[512];
-        if (LStat(path, (nint)buffer) != 0)
+        // On Intel Macs plain "lstat" is the old variant, which has no 64-bit file id at offset 8.
+        int result = OperatingSystem.IsMacOS() && RuntimeInformation.ProcessArchitecture == Architecture.X64
+            ? LStatInode64(path, (nint)buffer)
+            : LStat(path, (nint)buffer);
+        if (result != 0)
             throw new IOException("SQLite administration filesystem identity could not be read.", new Win32Exception(Marshal.GetLastPInvokeError()));
         ulong device = OperatingSystem.IsMacOS() ? *(uint*)buffer : *(ulong*)buffer;
         ulong fileId = *(ulong*)(buffer + 8);
@@ -202,4 +206,7 @@ internal static unsafe partial class SqliteNativeFileIdentity
 
     [LibraryImport("libc", EntryPoint = "lstat", SetLastError = true, StringMarshalling = StringMarshalling.Utf8)]
     private static partial int LStat(string path, nint buffer);
+
+    [LibraryImport("libc", EntryPoint = "lstat$INODE64", SetLastError = true, StringMarshalling = StringMarshalling.Utf8)]
+    private static partial int LStatInode64(string path, nint buffer);
 }

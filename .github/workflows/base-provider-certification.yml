@@ -7,6 +7,28 @@ permissions:
   contents: read
 
 jobs:
+  sqlite-tests:
+    name: SQLite tests (${{ matrix.runtime }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: windows-latest, runtime: win-x64 }
+          - { os: macos-15-intel, runtime: osx-x64 }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Setup .NET 10
+        uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: |
+            10.0.x
+            11.0.x
+      - name: Run the SQLite provider tests
+        shell: bash
+        run: dotnet test dotnet/HPD-Base.Framework/test/HPD.Base.Sqlite.Tests/HPD.Base.Sqlite.Tests.csproj --configuration Release --nologo
+
   inmemory-capacity:
     name: InMemory capacity (${{ matrix.runtime }})
     strategy:

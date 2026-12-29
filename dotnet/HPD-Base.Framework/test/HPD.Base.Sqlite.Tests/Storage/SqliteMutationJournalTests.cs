@@ -232,7 +232,7 @@ public sealed class SqliteMutationJournalTests
             foreach (var candidate in new[] { path, path + "-wal", path + "-shm" })
             {
                 if (File.Exists(candidate))
-                    File.Delete(candidate);
+                    TestFiles.Delete(candidate);
             }
         }
     }
@@ -401,7 +401,7 @@ public sealed class SqliteMutationJournalTests
             foreach (var candidate in new[] { path, path + "-wal", path + "-shm" })
             {
                 if (File.Exists(candidate))
-                    File.Delete(candidate);
+                    TestFiles.Delete(candidate);
             }
         }
     }

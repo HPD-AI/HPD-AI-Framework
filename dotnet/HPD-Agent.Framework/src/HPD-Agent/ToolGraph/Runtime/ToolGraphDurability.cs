@@ -132,7 +132,7 @@ internal sealed record ToolGraphPlanRecord
 /// carries a value and no meaning of its own to the orchestrator; nothing but this class reads them. The Graph execution of the
 /// plan itself is <c>{operationId}</c>.
 /// </remarks>
-internal sealed class ToolGraphPlanLedger
+internal sealed class ToolGraphPlanLedger : IAsyncDisposable
 {
     /// <summary>The <see cref="ExecutionStartedEntry.GraphId"/> of a plan ledger (what tells it from the plan's graph executions).</summary>
     public const string GraphId = "toolgraph.plan";
@@ -144,6 +144,7 @@ internal sealed class ToolGraphPlanLedger
     private readonly HashSet<string> _effects = new(StringComparer.Ordinal);
     private readonly List<(string Id, string Items)> _inner = [];
     private long _length;
+    private bool _closed;
 
     private ToolGraphPlanLedger(IGraphJournalStore store, ToolGraphPlanRecord record)
     {
@@ -243,10 +244,15 @@ internal sealed class ToolGraphPlanLedger
     }
 
     /// <summary>Records the active running time so far. The time between two checkpoints is lost by a crash: the plan gets that much more.</summary>
-    public Task CheckpointAsync(TimeSpan active) => AppendAsync("active", Number((long)active.TotalMilliseconds), () => Active = active);
+    /// <param name="clock">Read when it is this checkpoint's turn to be written, so of two at once the later one has the later time.</param>
+    public Task CheckpointAsync(Func<TimeSpan> clock)
+    {
+        TimeSpan active = default;
+        return AppendAsync("active", () => Number((long)(active = clock()).TotalMilliseconds), () => Active = active);
+    }
 
     /// <summary>Records that the tool body of a call is about to run. Awaited before the body: it is on disk before the effect can exist.</summary>
-    public Task EffectStartedAsync(string key) => AppendAsync("effect", Text(key), () => _effects.Add(key));
+    public Task EffectStartedAsync(string key) => AppendAsync("effect", () => Text(key), () => _effects.Add(key));
 
     /// <summary>Records a graph a group or fallback is about to run.</summary>
     public Task InnerAsync(string id, string items)
@@ -256,20 +262,20 @@ internal sealed class ToolGraphPlanLedger
             if (_inner.Any(known => known.Id == id))
                 return Task.CompletedTask;
         }
-        return AppendAsync("inner", Object(("id", id), ("items", items)), () =>
+        return AppendAsync("inner", () => Object(("id", id), ("items", items)), () =>
         {
             lock (_inner)
                 _inner.Add((id, items));
         });
     }
 
-    public Task ResumedAsync() => AppendAsync("resumed", Number(Resumes + 1), () =>
+    public Task ResumedAsync() => AppendAsync("resumed", () => Number(Resumes + 1), () =>
     {
         Resumes++;
         Interrupted = false;
     });
 
-    public Task InterruptedAsync() => AppendAsync("interrupted", Text("interrupted"), () => Interrupted = true);
+    public Task InterruptedAsync() => AppendAsync("interrupted", () => Text("interrupted"), () => Interrupted = true);
 
     /// <summary>The plan is over for good (finished, failed, cancelled, timed out): it is never resumed.</summary>
     public async Task EndAsync(GraphExecutionStatus status, string? code = null)
@@ -298,16 +304,29 @@ internal sealed class ToolGraphPlanLedger
         }
     }
 
-    private async Task AppendAsync(string kind, JsonElement value, Action applied)
+    /// <summary>
+    /// The run that wrote here is over, whether the plan is or not. A step it no longer waits for writes nothing more: the plan may
+    /// be running again, with this ledger opened anew. Such a write fails, so a call whose body would start now does not run.
+    /// </summary>
+    public async ValueTask DisposeAsync()
+    {
+        await _gate.WaitAsync().ConfigureAwait(false);
+        _closed = true;
+        _gate.Release();
+    }
+
+    private async Task AppendAsync(string kind, Func<JsonElement> value, Action applied)
     {
         await _gate.WaitAsync().ConfigureAwait(false);
         try
         {
+            if (_closed)
+                throw new OperationCanceledException("The run of this plan is over.");
             if (Ended)
                 return;
             await _store.AppendAsync(IdOf(Record.OperationId), _length,
             [
-                new ExpressionValueRecordedEntry { Sequence = _length, At = DateTimeOffset.UtcNow, Key = kind, Function = Function, Value = value }
+                new ExpressionValueRecordedEntry { Sequence = _length, At = DateTimeOffset.UtcNow, Key = kind, Function = Function, Value = value() }
             ]).ConfigureAwait(false);
             _length++;
             applied();

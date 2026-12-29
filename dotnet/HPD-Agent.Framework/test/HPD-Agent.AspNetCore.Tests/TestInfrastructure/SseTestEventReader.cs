@@ -44,9 +44,11 @@ internal static class SseTestEventReader
                         events.Add(DeserializeDeliveryEvent(line[6..]));
                 }
             }
-            catch (OperationCanceledException) when (cancellation.IsCancellationRequested)
+            catch (Exception exception)
+                when (exception is OperationCanceledException or IOException && cancellation.IsCancellationRequested)
             {
-                    break;
+                // The time is over. The test host may report the read it ended as an aborted request.
+                break;
             }
             catch (IOException exception)
                 when (exception.InnerException is OperationCanceledException &&

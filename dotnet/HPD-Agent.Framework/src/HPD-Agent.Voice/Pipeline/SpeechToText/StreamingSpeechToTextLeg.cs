@@ -50,6 +50,18 @@ internal sealed record StreamingSpeechToTextLegOptions
 
     /// <summary>How long stopping the provider session may take.</summary>
     public TimeSpan StopTimeout { get; init; } = TimeSpan.FromSeconds(5);
+
+    /// <summary>
+    /// How long the leg waits for the provider session to close once the call has ended (cancellation), all steps together.
+    /// A session that ends for another reason has this on top of <see cref="StopTimeout"/>.
+    /// </summary>
+    public TimeSpan CloseTimeout { get; init; } = TimeSpan.FromSeconds(2);
+
+    /// <summary>
+    /// Given the provider's key and the rest of the close when the leg stops waiting for it. The provider's client is in use
+    /// until that task ends; it does not fail. Null: the leg logs it.
+    /// </summary>
+    public Action<string, Task>? StillClosing { get; init; }
 }
 
 /// <summary>
@@ -97,6 +109,11 @@ internal sealed record StreamingSpeechToTextLegOptions
 /// <c>ManagedStreamingSpeechToTextSource</c> had none). When the call ends (cancellation) or the leg is disposed, the
 /// leg stops quietly. When the audio completes, it waits up to <see cref="StreamingSpeechToTextLegOptions.DrainTimeout"/>
 /// for a final still owed, stops the provider session and ends.
+/// </para>
+/// <para>
+/// <b>Closing.</b> The provider session is stopped and disposed once each, also when a step before hangs. The leg waits for
+/// that only so long (<see cref="StreamingSpeechToTextLegOptions.CloseTimeout"/>); the rest goes on without it
+/// (<see cref="StreamingSpeechToTextLegOptions.StillClosing"/>), and nothing the session still delivers is used.
 /// </para>
 /// </remarks>
 internal sealed class StreamingSpeechToTextLeg : ISpeechToTextLeg
@@ -177,6 +194,7 @@ internal sealed class StreamingSpeechToTextLeg : ISpeechToTextLeg
         options ??= new StreamingSpeechToTextLegOptions();
         if (options.LanguageCode is null && config?.SpeechLanguage is { Length: > 0 } language)
             options = options with { LanguageCode = language };
+        options = options with { StillClosing = options.StillClosing ?? call.StillClosing };
         source ??= call.Clients is { } clients
             ? cancellationToken => clients.GetSpeechToTextAsync(cancellationToken)
             : OverrideSource(config);
@@ -231,11 +249,14 @@ internal sealed class StreamingSpeechToTextLeg : ISpeechToTextLeg
             throw new InvalidOperationException("A speech-to-text leg transcribes one call once.");
         using var lifetime = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, _disposed.Token);
 
-        IStreamingSpeechToTextParticipant? participant = null;
+        var session = new ProviderSession();
+        var connected = false;
         SpeechToTextLegException? connectFailure = null;
+        var connecting = ConnectAsync(session, lifetime.Token);
         try
         {
-            participant = await ConnectAsync(lifetime.Token).ConfigureAwait(false);
+            await connecting.WaitAsync(lifetime.Token).ConfigureAwait(false);
+            connected = true;
         }
         catch (OperationCanceledException) when (lifetime.IsCancellationRequested)
         {
@@ -246,20 +267,27 @@ internal sealed class StreamingSpeechToTextLeg : ISpeechToTextLeg
                 new SpeechToTextLegException("stt.connect_failed", $"Speech-to-text could not connect: {exception.Message}", exception);
         }
 
-        if (connectFailure is not null || participant is null)
+        if (!connected)
+        {
             lock (_gate)
                 _ended = true;
-        if (connectFailure is not null)
-        {
-            _logger.LogWarning(connectFailure, "Speech-to-text did not start ({Code}).", connectFailure.Code);
-            await PublishFailedAsync(events, _newMessageId(), connectFailure.Code, connectFailure.Message, null, cancellationToken)
-                .ConfigureAwait(false);
+            try
+            {
+                if (connectFailure is not null)
+                {
+                    _logger.LogWarning(connectFailure, "Speech-to-text did not start ({Code}).", connectFailure.Code);
+                    await PublishFailedAsync(events, _newMessageId(), connectFailure.Code, connectFailure.Message, null, cancellationToken)
+                        .ConfigureAwait(false);
+                }
+            }
+            finally
+            {
+                await CloseAsync(session, lifetime.Token, connecting).ConfigureAwait(false);
+            }
             yield break;
         }
-        if (participant is null)
-            yield break;
 
-        var run = new Run(participant, new SpeechToTextAudioClock(SampleRate));
+        var run = new Run(session, new SpeechToTextAudioClock(SampleRate));
         Clock = run.Clock;
         // The writer stops on its own token; the pump runs until the provider's observations end (after a stop, or a
         // failure), so observations already sent are still read.
@@ -357,14 +385,7 @@ internal sealed class StreamingSpeechToTextLeg : ISpeechToTextLeg
                 _ended = true;
             await writer.CancelAsync().ConfigureAwait(false);
             await reading.CancelAsync().ConfigureAwait(false);
-            try { await writing.ConfigureAwait(false); }
-            catch (Exception exception) { _logger.LogDebug(exception, "Speech-to-text writer ended with an error."); }
-            try { await pumping.ConfigureAwait(false); }
-            catch (Exception exception) { _logger.LogDebug(exception, "Speech-to-text reader ended with an error."); }
-            if (!run.Stopping)
-                await StopAsync(participant).ConfigureAwait(false);
-            try { await participant.DisposeAsync().ConfigureAwait(false); }
-            catch (Exception exception) { _logger.LogDebug(exception, "Disposing the speech-to-text participant failed."); }
+            await CloseAsync(session, lifetime.Token, writing, pumping).ConfigureAwait(false);
         }
     }
 
@@ -374,7 +395,8 @@ internal sealed class StreamingSpeechToTextLeg : ISpeechToTextLeg
         return ValueTask.CompletedTask;
     }
 
-    private async ValueTask<IStreamingSpeechToTextParticipant> ConnectAsync(CancellationToken cancellationToken)
+    // Leaves what it created in the session, also when it fails: the caller closes it.
+    private async Task ConnectAsync(ProviderSession session, CancellationToken cancellationToken)
     {
         var client = await _source(cancellationToken).ConfigureAwait(false) ??
             throw new SpeechToTextLegException("stt.client_missing", "The call has no speech-to-text client.");
@@ -384,22 +406,16 @@ internal sealed class StreamingSpeechToTextLeg : ISpeechToTextLeg
                 "The agent's speech-to-text client does not stream (it has no IStreamingSpeechToTextParticipantFactory).");
 
         var strategy = _commitStrategy;
+        session.Provider = factory.Configuration.ProviderKey;
         var participant = await factory.CreateAsync(cancellationToken).ConfigureAwait(false);
-        try
-        {
-            await participant.ConnectAsync(Request(factory.Configuration, strategy), cancellationToken).ConfigureAwait(false);
-            lock (_gate)
-                _strategy = strategy;
-            _logger.LogDebug(
-                "Speech-to-text connected: {Provider} {Model}, commit {Strategy}.",
-                factory.Configuration.ProviderKey, factory.Configuration.ModelId, strategy);
-            return participant;
-        }
-        catch
-        {
-            await DisposeQuietlyAsync(participant).ConfigureAwait(false);
-            throw;
-        }
+        session.Participant = participant;
+        await participant.ConnectAsync(Request(factory.Configuration, strategy), cancellationToken).ConfigureAwait(false);
+        session.Connected = true;
+        lock (_gate)
+            _strategy = strategy;
+        _logger.LogDebug(
+            "Speech-to-text connected: {Provider} {Model}, commit {Strategy}.",
+            factory.Configuration.ProviderKey, factory.Configuration.ModelId, strategy);
     }
 
     // Reads the provider's observations into the run's notes, where the writer adds its empty-commit answers.
@@ -486,7 +502,7 @@ internal sealed class StreamingSpeechToTextLeg : ISpeechToTextLeg
                 _logger.LogDebug("Speech-to-text stopped with a final still owed after the call's audio ended.");
             }
             run.Stopping = true;
-            await StopAsync(run.Participant).ConfigureAwait(false);
+            await StopAsync(run.Session).ConfigureAwait(false);
             // A stopped participant ends its observations; one that does not is cut off.
             reading.CancelAfter(_options.StopTimeout);
         }
@@ -674,23 +690,64 @@ internal sealed class StreamingSpeechToTextLeg : ISpeechToTextLeg
         return commitPosition ?? run.Clock.End;
     }
 
-    private async ValueTask StopAsync(IStreamingSpeechToTextParticipant participant)
+    // Closes the provider session, whose work (running) has been told to end. A provider that does not close must not keep the
+    // call from ending, so after a while the leg goes on without it.
+    private async Task CloseAsync(ProviderSession session, CancellationToken callEnded, params Task[] running)
     {
-        using var timeout = new CancellationTokenSource(_options.StopTimeout);
+        // On its own thread: a provider may also block instead of awaiting.
+        var closing = Task.Run(() => CloseSessionAsync(session, Task.WhenAll(running)), CancellationToken.None);
+        using var limit = new CancellationTokenSource(_options.StopTimeout + _options.CloseTimeout);
+        using var hangUp = callEnded.Register(() => limit.CancelAfter(_options.CloseTimeout));
         try
         {
-            await participant.StopAsync(timeout.Token).AsTask().WaitAsync(_options.StopTimeout).ConfigureAwait(false);
+            await closing.WaitAsync(limit.Token).ConfigureAwait(false);
         }
-        catch (Exception exception)
+        catch (OperationCanceledException)
         {
-            _logger.LogDebug(exception, "Stopping the speech-to-text session failed.");
+            if (_options.StillClosing is { } stillClosing)
+                stillClosing(session.Provider, closing);
+            else
+                _logger.LogWarning("The speech-to-text session of {Provider} did not close in time; it closes in the background.", session.Provider);
         }
     }
 
-    private async ValueTask DisposeQuietlyAsync(IStreamingSpeechToTextParticipant participant)
+    // Ends when nothing of the session runs any more, so the provider's client is free then. Does not throw.
+    private async Task CloseSessionAsync(ProviderSession session, Task running)
     {
+        await QuietlyAsync(running.WaitAsync(_options.StopTimeout), "Ending the speech-to-text session's work").ConfigureAwait(false);
+        await StopAndDisposeAsync(session).ConfigureAwait(false);
+        await QuietlyAsync(running, "The speech-to-text session's work").ConfigureAwait(false);
+        // One that was still being created is there only now.
+        await StopAndDisposeAsync(session).ConfigureAwait(false);
+        await QuietlyAsync(session.Stopping, "Stopping the speech-to-text session").ConfigureAwait(false);
+    }
+
+    private async Task StopAndDisposeAsync(ProviderSession session)
+    {
+        if (session.Participant is not { } participant || !session.TryDispose())
+            return;
+        if (session.Connected)
+            await StopAsync(session).ConfigureAwait(false);
         try { await participant.DisposeAsync().ConfigureAwait(false); }
-        catch (Exception exception) { _logger.LogDebug(exception, "Disposing a speech-to-text participant failed."); }
+        catch (Exception exception) { _logger.LogDebug(exception, "Disposing the speech-to-text participant failed."); }
+    }
+
+    // Asks once, and waits StopTimeout at most.
+    private Task StopAsync(ProviderSession session)
+    {
+        return QuietlyAsync(session.Stop(StopParticipantAsync).WaitAsync(_options.StopTimeout), "Stopping the speech-to-text session");
+
+        async Task StopParticipantAsync()
+        {
+            using var timeout = new CancellationTokenSource(_options.StopTimeout);
+            await session.Participant!.StopAsync(timeout.Token).ConfigureAwait(false);
+        }
+    }
+
+    private async Task QuietlyAsync(Task task, string what)
+    {
+        try { await task.ConfigureAwait(false); }
+        catch (Exception exception) { _logger.LogDebug(exception, "{What} failed.", what); }
     }
 
     private static async ValueTask PublishFailedAsync(
@@ -711,11 +768,38 @@ internal sealed class StreamingSpeechToTextLeg : ISpeechToTextLeg
             cancellationToken).ConfigureAwait(false);
     }
 
+    // The provider's side of one transcription, which can outlive the leg: see CloseAsync.
+    private sealed class ProviderSession
+    {
+        private readonly object _gate = new();
+        private Task? _stopping;
+        private int _disposed;
+
+        public volatile string Provider = "unknown";
+        public volatile IStreamingSpeechToTextParticipant? Participant;
+        public volatile bool Connected;
+
+        /// <summary>The one stop of the participant; it does not end before the provider does.</summary>
+        public Task Stopping
+        {
+            get { lock (_gate) return _stopping ?? Task.CompletedTask; }
+        }
+
+        public Task Stop(Func<Task> stop)
+        {
+            lock (_gate)
+                return _stopping ??= stop();
+        }
+
+        public bool TryDispose() => Interlocked.Exchange(ref _disposed, 1) == 0;
+    }
+
     // One transcription's state: the writer and the reader share it under Gate.
-    private sealed class Run(IStreamingSpeechToTextParticipant participant, SpeechToTextAudioClock clock)
+    private sealed class Run(ProviderSession session, SpeechToTextAudioClock clock)
     {
         public object Gate { get; } = new();
-        public IStreamingSpeechToTextParticipant Participant { get; } = participant;
+        public ProviderSession Session { get; } = session;
+        public IStreamingSpeechToTextParticipant Participant { get; } = session.Participant!;
         public SpeechToTextAudioClock Clock { get; } = clock;
 
         /// <summary>The provider's observations and the writer's empty-commit answers, in the order they happened.</summary>

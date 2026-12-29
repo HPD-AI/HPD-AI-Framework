@@ -28,7 +28,7 @@ public sealed class SqliteStudioInfrastructureInventoryTests
             item.MaintenanceKind.Should().Be("vectorRebuild"); item.OperationIdentity.Should().Be("collection:index:2");
             item.State.Should().Be(StudioInfrastructureState.Completed); item.ProgressBasisPoints.Should().Be(10_000);
         }
-        finally { File.Delete(database); }
+        finally { TestFiles.Delete(database); }
     }
 
     [Fact]
@@ -58,7 +58,7 @@ public sealed class SqliteStudioInfrastructureInventoryTests
             command.CommandText = "SELECT COUNT(*) FROM sqlite_master WHERE type='index' AND name='ix_hpd_base_studio_infrastructure_inventory_kind_sequence';";
             Convert.ToInt32(await command.ExecuteScalarAsync()).Should().Be(1);
         }
-        finally { File.Delete(database); }
+        finally { TestFiles.Delete(database); }
     }
 
     [Fact]
@@ -88,7 +88,7 @@ VALUES('app',1,'baseline','0123456789abcdef0123456789abcdef0123456789abcdef01234
                 .Which.Should().BeOfType<StudioMigrationItem>().Subject;
             item.PlanChecksum.Should().Equal(Convert.FromHexString("0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"));
         }
-        finally { File.Delete(database); }
+        finally { TestFiles.Delete(database); }
     }
 
     private static StudioInfrastructureInventoryRequirement Requirement() => new()

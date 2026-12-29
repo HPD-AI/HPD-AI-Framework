@@ -103,6 +103,12 @@ internal sealed record VoiceCallSetup(
     /// </summary>
     public ISpeechPlayer? Player { get; init; }
 
+    /// <summary>
+    /// Given the provider's key and the rest of its close by a part that stops waiting for a provider's session to close. The
+    /// call then ends without it, and holds the call's clients (<see cref="Clients"/>) until that task ends; it must not fail.
+    /// </summary>
+    public Action<string, Task>? StillClosing { get; init; }
+
     /// <summary>Keeps the audio of each spoken reply (<see cref="VoiceRecordingSettings.ReplyAudio"/>); null when off.</summary>
     public Recording.ReplyAudioRecorder? ReplyAudio { get; init; }
 }

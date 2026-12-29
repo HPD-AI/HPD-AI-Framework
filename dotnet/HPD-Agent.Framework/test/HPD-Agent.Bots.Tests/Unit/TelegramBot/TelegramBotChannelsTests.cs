@@ -234,12 +234,29 @@ public sealed class TelegramBotChannelsTests
         await using var bot = Bot(runtime, telegram);
 
         await SendAsync(bot, Message(42, "hi"));
-        await BotTestRuntime.WaitUntilAsync(() => client.Calls >= 1, "the turn called the model");
+        await WaitForReplyAsync(telegram, "Hel");
         await SendAsync(bot, Message(43, "/stop"));
 
         await telegram.WaitUntilAsync(() => telegram.Requests.OfType<SendMessageRequest>().Any(send => send.Text == "(stopped)"), "the turn ended stopped");
         client.Calls.Should().Be(1);
         telegram.Requests.OfType<SetMessageReactionRequest>().Should().BeEmpty("/stop is not a message to the agent");
+    }
+
+    [Fact]
+    public async Task StopCommand_BeforeAnyText_ShowsItInThePlaceholder()
+    {
+        var client = new ScriptedChatClient { HeldBeforeText = true };
+        await using var runtime = await BotTestRuntime.BuildAsync(client);
+        var telegram = new FakeTelegram();
+        await using var bot = Bot(runtime, telegram);
+
+        await SendAsync(bot, Message(42, "hi"));
+        await BotTestRuntime.WaitUntilAsync(() => client.Calls >= 1, "the turn called the model");
+        await SendAsync(bot, Message(43, "/stop"));
+
+        await WaitForReplyAsync(telegram, "(stopped)");
+        telegram.Requests.OfType<SendMessageRequest>().Should().ContainSingle("only the placeholder is a message of its own");
+        client.Calls.Should().Be(1);
     }
 
     [Fact]

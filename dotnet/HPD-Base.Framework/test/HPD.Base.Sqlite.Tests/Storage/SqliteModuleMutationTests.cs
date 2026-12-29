@@ -63,7 +63,7 @@ public sealed partial class SqliteModuleMutationTests
         finally
         {
             foreach (string suffix in new[] { "", "-wal", "-shm" })
-                if (File.Exists(path + suffix)) File.Delete(path + suffix);
+                if (File.Exists(path + suffix)) TestFiles.Delete(path + suffix);
         }
     }
 
@@ -177,7 +177,7 @@ public sealed partial class SqliteModuleMutationTests
         finally
         {
             foreach (string suffix in new[] { "", "-wal", "-shm" })
-                if (File.Exists(path + suffix)) File.Delete(path + suffix);
+                if (File.Exists(path + suffix)) TestFiles.Delete(path + suffix);
         }
     }
 
@@ -260,7 +260,7 @@ public sealed partial class SqliteModuleMutationTests
         finally
         {
             foreach (string suffix in new[] { "", "-wal", "-shm" })
-                if (File.Exists(path + suffix)) File.Delete(path + suffix);
+                if (File.Exists(path + suffix)) TestFiles.Delete(path + suffix);
         }
     }
 
@@ -380,7 +380,7 @@ public sealed partial class SqliteModuleMutationTests
         finally
         {
             foreach (string suffix in new[] { "", "-wal", "-shm" })
-                if (File.Exists(path + suffix)) File.Delete(path + suffix);
+                if (File.Exists(path + suffix)) TestFiles.Delete(path + suffix);
         }
     }
 
@@ -439,7 +439,7 @@ public sealed partial class SqliteModuleMutationTests
         }
         finally
         {
-            foreach (string suffix in new[] { "", "-wal", "-shm" }) if (File.Exists(path + suffix)) File.Delete(path + suffix);
+            foreach (string suffix in new[] { "", "-wal", "-shm" }) if (File.Exists(path + suffix)) TestFiles.Delete(path + suffix);
         }
     }
 
@@ -499,7 +499,7 @@ public sealed partial class SqliteModuleMutationTests
         finally
         {
             foreach (string suffix in new[] { "", "-wal", "-shm" })
-                if (File.Exists(path + suffix)) File.Delete(path + suffix);
+                if (File.Exists(path + suffix)) TestFiles.Delete(path + suffix);
         }
     }
 
@@ -602,7 +602,7 @@ public sealed partial class SqliteModuleMutationTests
         finally
         {
             foreach (string suffix in new[] { "", "-wal", "-shm" })
-                if (File.Exists(path + suffix)) File.Delete(path + suffix);
+                if (File.Exists(path + suffix)) TestFiles.Delete(path + suffix);
         }
     }
 
@@ -676,7 +676,7 @@ public sealed partial class SqliteModuleMutationTests
         finally
         {
             foreach (string suffix in new[] { "", "-wal", "-shm" })
-                if (File.Exists(path + suffix)) File.Delete(path + suffix);
+                if (File.Exists(path + suffix)) TestFiles.Delete(path + suffix);
         }
     }
 
@@ -705,7 +705,7 @@ public sealed partial class SqliteModuleMutationTests
         finally
         {
             foreach (string suffix in new[] { "", "-wal", "-shm" })
-                if (File.Exists(path + suffix)) File.Delete(path + suffix);
+                if (File.Exists(path + suffix)) TestFiles.Delete(path + suffix);
         }
     }
 
@@ -759,7 +759,7 @@ public sealed partial class SqliteModuleMutationTests
         }
         finally
         {
-            foreach (string suffix in new[] { "", "-wal", "-shm" }) if (File.Exists(path + suffix)) File.Delete(path + suffix);
+            foreach (string suffix in new[] { "", "-wal", "-shm" }) if (File.Exists(path + suffix)) TestFiles.Delete(path + suffix);
         }
     }
 
@@ -814,7 +814,7 @@ public sealed partial class SqliteModuleMutationTests
         finally
         {
             foreach (string suffix in new[] { "", "-wal", "-shm" })
-                if (File.Exists(path + suffix)) File.Delete(path + suffix);
+                if (File.Exists(path + suffix)) TestFiles.Delete(path + suffix);
         }
     }
 
@@ -847,7 +847,7 @@ public sealed partial class SqliteModuleMutationTests
         }
         finally
         {
-            foreach (string suffix in new[] { "", "-wal", "-shm" }) if (File.Exists(path + suffix)) File.Delete(path + suffix);
+            foreach (string suffix in new[] { "", "-wal", "-shm" }) if (File.Exists(path + suffix)) TestFiles.Delete(path + suffix);
         }
     }
 
@@ -912,7 +912,7 @@ public sealed partial class SqliteModuleMutationTests
         }
         finally
         {
-            foreach (string suffix in new[] { "", "-wal", "-shm" }) if (File.Exists(path + suffix)) File.Delete(path + suffix);
+            foreach (string suffix in new[] { "", "-wal", "-shm" }) if (File.Exists(path + suffix)) TestFiles.Delete(path + suffix);
         }
     }
 
@@ -1063,7 +1063,7 @@ public sealed partial class SqliteModuleMutationTests
             })).IsSuccess().Should().BeTrue();
             await AssertStoredPruneFloorsValidAsync(path, expectedCount: 2);
         }
-        finally { foreach (string suffix in new[] { "", "-wal", "-shm" }) if (File.Exists(path + suffix)) File.Delete(path + suffix); }
+        finally { foreach (string suffix in new[] { "", "-wal", "-shm" }) if (File.Exists(path + suffix)) TestFiles.Delete(path + suffix); }
     }
 
     private static BaseScheduleMutationRequest ScheduleMutation(BaseScheduleDefinition definition, long now, string key) => new()
@@ -1134,7 +1134,7 @@ public sealed partial class SqliteModuleMutationTests
         }
         finally
         {
-            foreach (string suffix in new[] { "", "-wal", "-shm" }) if (File.Exists(path + suffix)) File.Delete(path + suffix);
+            foreach (string suffix in new[] { "", "-wal", "-shm" }) if (File.Exists(path + suffix)) TestFiles.Delete(path + suffix);
         }
     }
 
@@ -1161,7 +1161,7 @@ public sealed partial class SqliteModuleMutationTests
         }
         finally
         {
-            foreach (string suffix in new[] { "", "-wal", "-shm" }) if (File.Exists(path + suffix)) File.Delete(path + suffix);
+            foreach (string suffix in new[] { "", "-wal", "-shm" }) if (File.Exists(path + suffix)) TestFiles.Delete(path + suffix);
         }
     }
 
@@ -1217,7 +1217,7 @@ public sealed partial class SqliteModuleMutationTests
         }
         finally
         {
-            foreach (string suffix in new[] { "", "-wal", "-shm" }) if (File.Exists(path + suffix)) File.Delete(path + suffix);
+            foreach (string suffix in new[] { "", "-wal", "-shm" }) if (File.Exists(path + suffix)) TestFiles.Delete(path + suffix);
         }
     }
 
@@ -1253,7 +1253,7 @@ public sealed partial class SqliteModuleMutationTests
         finally
         {
             foreach (string target in new[] { path, cellPath })
-                foreach (string suffix in new[] { "", "-wal", "-shm" }) if (File.Exists(target + suffix)) File.Delete(target + suffix);
+                foreach (string suffix in new[] { "", "-wal", "-shm" }) if (File.Exists(target + suffix)) TestFiles.Delete(target + suffix);
         }
     }
 
@@ -1273,7 +1273,7 @@ public sealed partial class SqliteModuleMutationTests
         }
         finally
         {
-            foreach (string suffix in new[] { "", "-wal", "-shm" }) if (File.Exists(path + suffix)) File.Delete(path + suffix);
+            foreach (string suffix in new[] { "", "-wal", "-shm" }) if (File.Exists(path + suffix)) TestFiles.Delete(path + suffix);
         }
     }
 
@@ -1338,7 +1338,7 @@ public sealed partial class SqliteModuleMutationTests
             Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
             foreach (string candidate in Directory.GetFiles(Path.GetDirectoryName(path)!)
                 .Where(file => Path.GetFileName(file).Contains(Path.GetFileName(path), StringComparison.Ordinal)))
-                File.Delete(candidate);
+                TestFiles.Delete(candidate);
         }
     }
 
@@ -1387,7 +1387,7 @@ public sealed partial class SqliteModuleMutationTests
             Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
             foreach (string candidate in Directory.GetFiles(Path.GetDirectoryName(path)!)
                 .Where(file => Path.GetFileName(file).Contains(Path.GetFileName(path), StringComparison.Ordinal)))
-                File.Delete(candidate);
+                TestFiles.Delete(candidate);
         }
     }
 
@@ -1449,7 +1449,7 @@ public sealed partial class SqliteModuleMutationTests
         {
             Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
             foreach (string candidate in Directory.GetFiles(Path.GetDirectoryName(path)!)
-                .Where(file => Path.GetFileName(file).Contains(Path.GetFileName(path), StringComparison.Ordinal))) File.Delete(candidate);
+                .Where(file => Path.GetFileName(file).Contains(Path.GetFileName(path), StringComparison.Ordinal))) TestFiles.Delete(candidate);
         }
     }
 
