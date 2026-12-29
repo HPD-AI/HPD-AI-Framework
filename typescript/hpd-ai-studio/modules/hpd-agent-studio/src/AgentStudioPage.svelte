@@ -12,6 +12,7 @@
     StudioPageHeader, StudioSection, StudioStats, StudioStatusBadge, StudioTable, StudioTabs
   } from '@hpd-research/hpd-studio-design';
   import type { StudioOutwardResourceAuthority, StudioPageProps } from '@hpd-research/hpd-studio-core';
+  import { pageRead } from './page-read.ts';
   import { readEventCatalog, readEventPayload, readExecution,
     readLiveEvent, readMetrics, readSession, readThreadDetail, readThreadKey, readTrace } from './read-model.ts';
   import type { AgentPendingRequestProjection, AgentTraceEventProjection } from './read-model.ts';
@@ -19,7 +20,7 @@
   import { agentHref, agentsHref } from './routes.ts';
   import { readAgentTabs, scopeOf, showAgent, writeAgentTabs, type AgentTabs as Tabs } from './scope.ts';
 
-  let { route, resource, commands }: StudioPageProps = $props();
+  let { route, resource, observation, commands }: StudioPageProps = $props();
   const agentRuntime = requireAgentStudioRuntime();
   const client: AgentStudioClient = agentRuntime.client;
   const pageId = $derived(route.routeId.endsWith('.route') ? route.routeId.slice(0, -6) : route.routeId);
@@ -113,17 +114,35 @@
     if (agentId) untrack(() => { tabs = showAgent(tabs, agentId); writeAgentTabs(tabs); });
     else if (pageId === "agent.catalog" && scope) globalThis.location.replace(agentHref(agentRuntime.applicationId, scope));
   });
-  onMount(() => {
+  const read = $derived(pageRead(route.parameters, resource, observation));
+  const readKind = $derived(read.kind);
+  const readKey = $derived(read.kind === "read" ? read.key : null);
+  // Reads the page once what it is about is known, and again when it is about another record.
+  $effect(() => {
+    void readKey;
+    if (readKind !== "read") {
+      payload = null;
+      phase = readKind === "waiting" ? "loading" : "failed";
+      failure = "It does not exist any more, or you are not allowed to see it.";
+      return;
+    }
     const controller = new AbortController();
-    const unsubscribe = commands.subscribe(value => commandState = value);
-    savedViews = readSavedViews();
-    void load(controller.signal);
+    untrack(() => void load(controller.signal));
+    return () => controller.abort();
+  });
+  // The shell replaces the commands with each authority renewal, so the page follows the ones it has now.
+  const activeCommands = $derived(commands);
+  $effect(() => {
+    const current = activeCommands;
+    const unsubscribe = current.subscribe(value => commandState = value);
     return () => {
-      controller.abort();
-      stopEventStream();
       unsubscribe();
-      commands.close();
+      current.close();
     };
+  });
+  onMount(() => {
+    savedViews = readSavedViews();
+    return stopEventStream;
   });
 
   async function load(signal: AbortSignal): Promise<void> {
