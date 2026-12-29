@@ -1,8 +1,8 @@
 {
   "irVersion": "1.0",
   "generatorVersion": "0.1.0",
-  "sourceOpenApiSha256": "sha256:eceb7a9102fe8b90c193da98511ab1e03d580fd2e0cfbead725a50209c764390",
-  "eventDigest": "20bd46d0f348bff19cd93be283b017e695addff78f3b2b240a79368feb884310",
+  "sourceOpenApiSha256": "sha256:db13e6c435068345d467839fbf1f9c73e6494f99cfa9e597bf23019319962b9d",
+  "eventDigest": "50023c28dc797a5f889fc8f7f534fd66fe33210b52beb34139e1d5c631dd3fe5",
   "inputDigest": "sha256:ee51e51b01558baa0f71e851c629fd436ef407364aa1ea7b054077e82178a9f5",
   "api": {
     "title": "HPD Agent API",
@@ -23440,6 +23440,24 @@
             }
           },
           {
+            "name": "security",
+            "required": false,
+            "type": {
+              "kind": "reference",
+              "nullable": true,
+              "reference": "#/components/schemas/Inline_HPD.Agent.MessageTurnStartedEvent_security"
+            }
+          },
+          {
+            "name": "environment",
+            "required": false,
+            "type": {
+              "kind": "reference",
+              "nullable": true,
+              "reference": "#/components/schemas/Inline_HPD.Agent.MessageTurnStartedEvent_environment"
+            }
+          },
+          {
             "name": "eventId",
             "required": false,
             "type": {
@@ -23617,7 +23635,7 @@
         ],
         "objectModel": true,
         "annotations": {
-          "x-hpd-event-contract-digest": "2b4f13ae10debcf020e3f55bb9d0c4c8d47d840066e1ea08c78e16fcb6d2cced",
+          "x-hpd-event-contract-digest": "5d5aa629608d09ed4054c7e5cd9346722e68d10c85576207fde4df54ddac470f",
           "x-hpd-event-discriminator": "MESSAGE_TURN_STARTED",
           "x-hpd-event-durability": "Durable",
           "x-hpd-event-family": "turn",
@@ -92719,6 +92737,243 @@
           }
         ],
         "objectModel": true
+      }
+    },
+    {
+      "componentId": "Inline_HPD.Agent.MessageTurnStartedEvent_environment",
+      "schema": {
+        "kind": "object",
+        "nullable": true,
+        "properties": [
+          {
+            "name": "sandbox",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": true,
+              "annotations": {
+                "x-runSettable": false
+              }
+            }
+          },
+          {
+            "name": "files",
+            "required": false,
+            "type": {
+              "kind": "any-json",
+              "nullable": true,
+              "annotations": {
+                "x-combine": "limit",
+                "x-runSettable": true
+              }
+            }
+          },
+          {
+            "name": "commands",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "boolean",
+              "nullable": true,
+              "annotations": {
+                "x-combine": "limit",
+                "x-runSettable": true
+              }
+            }
+          },
+          {
+            "name": "desktop",
+            "required": false,
+            "type": {
+              "kind": "any-json",
+              "nullable": true,
+              "annotations": {
+                "x-combine": "limit",
+                "x-runSettable": true
+              }
+            }
+          },
+          {
+            "name": "browser",
+            "required": false,
+            "type": {
+              "kind": "any-json",
+              "nullable": true,
+              "annotations": {
+                "x-combine": "limit",
+                "x-runSettable": true
+              }
+            }
+          },
+          {
+            "name": "internet",
+            "required": false,
+            "type": {
+              "kind": "enum",
+              "nullable": true,
+              "enumValues": [
+                "inherit",
+                "blocked"
+              ],
+              "annotations": {
+                "x-combine": "limit",
+                "x-runSettable": true
+              }
+            }
+          }
+        ],
+        "objectModel": true
+      }
+    },
+    {
+      "componentId": "Inline_HPD.Agent.MessageTurnStartedEvent_security",
+      "schema": {
+        "kind": "object",
+        "nullable": true,
+        "properties": [
+          {
+            "name": "approval",
+            "required": false,
+            "type": {
+              "kind": "enum",
+              "nullable": true,
+              "enumValues": [
+                "reviewProtectedActions",
+                "autoApprove"
+              ],
+              "annotations": {
+                "x-combine": "replace",
+                "x-runSettable": true
+              }
+            }
+          },
+          {
+            "name": "sandbox",
+            "required": false,
+            "type": {
+              "kind": "reference",
+              "nullable": true,
+              "reference": "#/components/schemas/Inline_HPD.Agent.MessageTurnStartedEvent_security_sandbox"
+            }
+          },
+          {
+            "name": "permissionOverrides",
+            "required": false,
+            "type": {
+              "kind": "array",
+              "nullable": true,
+              "itemType": {
+                "kind": "reference",
+                "nullable": false,
+                "reference": "#/components/schemas/Inline_HPD.Agent.MessageTurnStartedEvent_security_permissionOverrides_Item"
+              },
+              "annotations": {
+                "x-combine": "narrow",
+                "x-runSettable": true
+              }
+            }
+          }
+        ],
+        "objectModel": true
+      }
+    },
+    {
+      "componentId": "Inline_HPD.Agent.MessageTurnStartedEvent_security_permissionOverrides_Item",
+      "schema": {
+        "kind": "object",
+        "nullable": false,
+        "properties": [
+          {
+            "name": "selector",
+            "required": true,
+            "type": {
+              "kind": "reference",
+              "nullable": false,
+              "reference": "#/components/schemas/Inline_HPD.Agent.MessageTurnStartedEvent_security_permissionOverrides_Item_selector"
+            }
+          },
+          {
+            "name": "requiresPermission",
+            "required": true,
+            "type": {
+              "kind": "primitive",
+              "primitive": "boolean",
+              "nullable": false
+            }
+          }
+        ],
+        "requiredProperties": [
+          "requiresPermission",
+          "selector"
+        ],
+        "objectModel": true
+      }
+    },
+    {
+      "componentId": "Inline_HPD.Agent.MessageTurnStartedEvent_security_permissionOverrides_Item_selector",
+      "schema": {
+        "kind": "object",
+        "nullable": false,
+        "properties": [
+          {
+            "name": "functionName",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": true
+            }
+          },
+          {
+            "name": "action",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": true
+            }
+          },
+          {
+            "name": "authority",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": true
+            }
+          }
+        ],
+        "objectModel": true
+      }
+    },
+    {
+      "componentId": "Inline_HPD.Agent.MessageTurnStartedEvent_security_sandbox",
+      "schema": {
+        "kind": "object",
+        "nullable": false,
+        "properties": [
+          {
+            "name": "escape",
+            "required": false,
+            "type": {
+              "kind": "enum",
+              "nullable": true,
+              "enumValues": [
+                "ask",
+                "deny"
+              ],
+              "annotations": {
+                "x-combine": "narrow",
+                "x-runSettable": true
+              }
+            }
+          }
+        ],
+        "objectModel": true,
+        "annotations": {
+          "x-runSettable": true
+        }
       }
     },
     {
@@ -180920,6 +181175,24 @@
             }
           },
           {
+            "name": "security",
+            "required": false,
+            "type": {
+              "kind": "reference",
+              "nullable": true,
+              "reference": "#/components/schemas/Inline_sessions__sessionId__threads__threadId__inputs_post_Response_202_application_json_result_anyOf_0_turnResult_started_security"
+            }
+          },
+          {
+            "name": "environment",
+            "required": false,
+            "type": {
+              "kind": "reference",
+              "nullable": true,
+              "reference": "#/components/schemas/Inline_sessions__sessionId__threads__threadId__inputs_post_Response_202_application_json_result_anyOf_0_turnResult_started_environment"
+            }
+          },
+          {
             "name": "eventId",
             "required": false,
             "type": {
@@ -181087,6 +181360,93 @@
       }
     },
     {
+      "componentId": "Inline_sessions__sessionId__threads__threadId__inputs_post_Response_202_application_json_result_anyOf_0_turnResult_started_environment",
+      "schema": {
+        "kind": "object",
+        "nullable": true,
+        "properties": [
+          {
+            "name": "sandbox",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": true,
+              "annotations": {
+                "x-runSettable": false
+              }
+            }
+          },
+          {
+            "name": "files",
+            "required": false,
+            "type": {
+              "kind": "any-json",
+              "nullable": true,
+              "annotations": {
+                "x-combine": "limit",
+                "x-runSettable": true
+              }
+            }
+          },
+          {
+            "name": "commands",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "boolean",
+              "nullable": true,
+              "annotations": {
+                "x-combine": "limit",
+                "x-runSettable": true
+              }
+            }
+          },
+          {
+            "name": "desktop",
+            "required": false,
+            "type": {
+              "kind": "any-json",
+              "nullable": true,
+              "annotations": {
+                "x-combine": "limit",
+                "x-runSettable": true
+              }
+            }
+          },
+          {
+            "name": "browser",
+            "required": false,
+            "type": {
+              "kind": "any-json",
+              "nullable": true,
+              "annotations": {
+                "x-combine": "limit",
+                "x-runSettable": true
+              }
+            }
+          },
+          {
+            "name": "internet",
+            "required": false,
+            "type": {
+              "kind": "enum",
+              "nullable": true,
+              "enumValues": [
+                "inherit",
+                "blocked"
+              ],
+              "annotations": {
+                "x-combine": "limit",
+                "x-runSettable": true
+              }
+            }
+          }
+        ],
+        "objectModel": true
+      }
+    },
+    {
       "componentId": "Inline_sessions__sessionId__threads__threadId__inputs_post_Response_202_application_json_result_anyOf_0_turnResult_started_metadata",
       "schema": {
         "kind": "object",
@@ -181151,6 +181511,156 @@
           "agentName"
         ],
         "objectModel": true
+      }
+    },
+    {
+      "componentId": "Inline_sessions__sessionId__threads__threadId__inputs_post_Response_202_application_json_result_anyOf_0_turnResult_started_security",
+      "schema": {
+        "kind": "object",
+        "nullable": true,
+        "properties": [
+          {
+            "name": "approval",
+            "required": false,
+            "type": {
+              "kind": "enum",
+              "nullable": true,
+              "enumValues": [
+                "reviewProtectedActions",
+                "autoApprove"
+              ],
+              "annotations": {
+                "x-combine": "replace",
+                "x-runSettable": true
+              }
+            }
+          },
+          {
+            "name": "sandbox",
+            "required": false,
+            "type": {
+              "kind": "reference",
+              "nullable": true,
+              "reference": "#/components/schemas/Inline_sessions__sessionId__threads__threadId__inputs_post_Response_202_application_json_result_anyOf_0_turnResult_started_security_sandbox"
+            }
+          },
+          {
+            "name": "permissionOverrides",
+            "required": false,
+            "type": {
+              "kind": "array",
+              "nullable": true,
+              "itemType": {
+                "kind": "reference",
+                "nullable": false,
+                "reference": "#/components/schemas/Inline_sessions__sessionId__threads__threadId__inputs_post_Response_202_application_json_result_anyOf_0_turnResult_started_security_permissionOverrides_Item"
+              },
+              "annotations": {
+                "x-combine": "narrow",
+                "x-runSettable": true
+              }
+            }
+          }
+        ],
+        "objectModel": true
+      }
+    },
+    {
+      "componentId": "Inline_sessions__sessionId__threads__threadId__inputs_post_Response_202_application_json_result_anyOf_0_turnResult_started_security_permissionOverrides_Item",
+      "schema": {
+        "kind": "object",
+        "nullable": false,
+        "properties": [
+          {
+            "name": "selector",
+            "required": true,
+            "type": {
+              "kind": "reference",
+              "nullable": false,
+              "reference": "#/components/schemas/Inline_sessions__sessionId__threads__threadId__inputs_post_Response_202_application_json_result_anyOf_0_turnResult_started_security_permissionOverrides_Item_selector"
+            }
+          },
+          {
+            "name": "requiresPermission",
+            "required": true,
+            "type": {
+              "kind": "primitive",
+              "primitive": "boolean",
+              "nullable": false
+            }
+          }
+        ],
+        "requiredProperties": [
+          "requiresPermission",
+          "selector"
+        ],
+        "objectModel": true
+      }
+    },
+    {
+      "componentId": "Inline_sessions__sessionId__threads__threadId__inputs_post_Response_202_application_json_result_anyOf_0_turnResult_started_security_permissionOverrides_Item_selector",
+      "schema": {
+        "kind": "object",
+        "nullable": false,
+        "properties": [
+          {
+            "name": "functionName",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": true
+            }
+          },
+          {
+            "name": "action",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": true
+            }
+          },
+          {
+            "name": "authority",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": true
+            }
+          }
+        ],
+        "objectModel": true
+      }
+    },
+    {
+      "componentId": "Inline_sessions__sessionId__threads__threadId__inputs_post_Response_202_application_json_result_anyOf_0_turnResult_started_security_sandbox",
+      "schema": {
+        "kind": "object",
+        "nullable": false,
+        "properties": [
+          {
+            "name": "escape",
+            "required": false,
+            "type": {
+              "kind": "enum",
+              "nullable": true,
+              "enumValues": [
+                "ask",
+                "deny"
+              ],
+              "annotations": {
+                "x-combine": "narrow",
+                "x-runSettable": true
+              }
+            }
+          }
+        ],
+        "objectModel": true,
+        "annotations": {
+          "x-runSettable": true
+        }
       }
     },
     {

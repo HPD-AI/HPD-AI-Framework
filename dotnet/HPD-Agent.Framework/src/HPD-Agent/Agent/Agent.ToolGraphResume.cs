@@ -57,7 +57,8 @@ internal sealed partial class Agent
             return;
 
         var record = ledger.Record;
-        var runConfig = _runtimeContext?.RunConfig ?? new AgentRunConfig();
+        var runConfig = AgentRunConfigSnapshot.Capture(_runtimeContext?.RunConfig, _chatClientResolver.Composition) ?? new AgentRunConfig();
+        operation.Snapshot.Limits?.ApplyTo(runConfig, Config?.Security);
         var cancellation = new CancellationTokenSource();
         var sessionState = MiddlewareState.LoadFromSession(session, _stateFactories);
         var threadState = MiddlewareState.LoadFromThread(thread, _stateFactories);
@@ -106,6 +107,7 @@ internal sealed partial class Agent
 
             await AgentLocalOperationScheduler.ResumeAsync(operation, async (_, token) =>
             {
+                using var limits = RunLimits.Enter(runConfig);
                 // Cancelling the operation cancels what the plan's steps wait for (an approval), as it does for a plan that was never stopped.
                 using var cancelling = token.Register(static state => ((BodyInvocationScope)state!).CancelOperation(), scope);
                 try

@@ -351,6 +351,72 @@ public sealed class CodingEnvironmentTests : IDisposable
         return Assert.NotNull(found);
     }
 
+    /// <summary>The turn that reports background work a restart interrupted is limited like the run that started the work.</summary>
+    [RequiresBubblewrapTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ATurnThatReportsWorkAfterARestart_KeepsTheLimitsOfItsRun(bool limited)
+    {
+        var disk = Path.Combine(_root.FullName, "disk");
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var wait = HPDAIFunctionFactory.Create(async (_, _, token) =>
+        {
+            entered.TrySetResult();
+            await release.Task.WaitAsync(token);
+            return "done";
+        }, new() { Name = "Wait", Description = "Waits.", ReadOnly = true, Replay = ReplayPolicy.Idempotent });
+        ScriptedCall[] calls =
+        [
+            Call("WriteFile", new { path = "before.txt", content = "x" }),
+            Call(HPD.Agent.ToolGraph.ToolGraphTool.Name, new
+            {
+                arguments = new
+                {
+                    steps = new object[] { new { id = "wait", call = "Wait", args = new { } } }
+                },
+                invocation = new { mode = "background" }
+            })
+        ];
+        Task<AgentRuntime> OpenAsync(string sessions, Script model) => new AgentRuntimeBuilder(ScriptedProvider.Composition(model))
+            .WithEventComposition(CodingEventTestCodec.Composition)
+            .WithFileSessionStore(sessions)
+            .WithPermissions(AuthorizationMode.Bypass)
+            .WithEnvironment(new LocalEnvironment(_project))
+            .AddAgent("coder", Coder().WithNativeFunction(wait).WithToolGraph().WithProvider(ScriptedProvider.Key, "scripted-model", "sk-test"))
+            .BuildAsync();
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+
+        ThreadKey thread;
+        var first = await OpenAsync(Path.Combine(_root.FullName, "sessions"), new Script(calls));
+        await using (first)
+        {
+            thread = (await first.CreateSessionAsync()).Key;
+            await first.RunAsync("Go.", thread.SessionId, cancellationToken: timeout.Token,
+                runConfig: limited ? new AgentRunConfig { Environment = new() { Files = AgentFileAccess.ReadOnly } } : null);
+            await entered.Task.WaitAsync(timeout.Token);
+            // What another process would find if this one stopped now. A claim would only end with its lease.
+            foreach (var file in Directory.EnumerateFiles(Path.Combine(_root.FullName, "sessions"), "*", SearchOption.AllDirectories))
+            {
+                if (Path.GetFileName(file) == "claim.json") continue;
+                var copy = Path.Combine(disk, Path.GetRelativePath(Path.Combine(_root.FullName, "sessions"), file));
+                Directory.CreateDirectory(Path.GetDirectoryName(copy)!);
+                File.Copy(file, copy);
+            }
+            release.SetResult();
+        }
+
+        var ended = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var model = new Script([.. calls, Call("WriteFile", new { path = "after.txt", content = "x" })]) { Open = "open-again" };
+        await using var second = await OpenAsync(disk, model);
+        using var onEnd = second.Subscribe<MessageTurnFinishedEvent>(_ => ended.TrySetResult());
+        await second.RestoreThreadAsync(thread.SessionId, thread.ThreadId, cancellationToken: timeout.Token);
+        await ended.Task.WaitAsync(timeout.Token);
+
+        Assert.Equal(3, model.Results.Count);
+        Assert.Equal(limited ? [] : ["after.txt", "before.txt"], Directory.GetFiles(_project).Select(Path.GetFileName).Order());
+    }
+
     private static AgentConfig Coder() => new AgentConfig { Name = "coder" }.WithToolHarness<CodingToolHarness>();
 
     private Task<AgentRuntime> BuildAsync(IAgentEnvironment? environment, Script model, AgentConfig agent, IAgentStore? store = null)
@@ -385,6 +451,9 @@ public sealed class CodingEnvironmentTests : IDisposable
         private ScriptedCall[] _calls = calls;
 
         internal ScriptedCall[] Child { get; init; } = [];
+
+        /// <summary>The id of the call that opens the harness; a later turn of the same thread needs another one.</summary>
+        internal string Open { get; init; } = "open";
         internal List<string> Results => _results;
         internal List<string> ChildResults { get; } = [];
 
@@ -424,8 +493,8 @@ public sealed class CodingEnvironmentTests : IDisposable
 
                 if (tools.Contains(plan[index].Tool))
                     yield return Update($"call-{index}", plan[index].Tool, plan[index].Args);
-                else if (!results.ContainsKey("open"))
-                    yield return Update("open", nameof(CodingToolHarness), new { });
+                else if (!results.ContainsKey(Open))
+                    yield return Update(Open, nameof(CodingToolHarness), new { });
                 else
                     yield return Text("no tool " + plan[index].Tool);
                 yield break;

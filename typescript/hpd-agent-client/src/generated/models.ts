@@ -2523,6 +2523,8 @@ export interface HPDAgentMessageTurnStartedEvent {
   kind?: number | null;
   inputMessageCount?: number | null;
   isResume?: boolean | null;
+  security?: InlineHPDAgentMessageTurnStartedEventSecurity | null;
+  environment?: InlineHPDAgentMessageTurnStartedEventEnvironment | null;
   eventId?: string | null;
   threadSequenceNumber?: number | null;
   sessionId?: string | null;
@@ -10419,6 +10421,36 @@ export interface InlineHPDAgentMessageTurnFinishedEventUsageOperationsItemUsage 
   cachedInputTokenCount?: number | null;
   reasoningTokenCount?: number | null;
   additionalCounts?: Record<string, number> | null;
+}
+
+export interface InlineHPDAgentMessageTurnStartedEventEnvironment {
+  sandbox?: string | null;
+  files?: unknown;
+  commands?: boolean | null;
+  desktop?: unknown;
+  browser?: unknown;
+  internet?: "inherit" | "blocked" | null;
+}
+
+export interface InlineHPDAgentMessageTurnStartedEventSecurity {
+  approval?: "reviewProtectedActions" | "autoApprove" | null;
+  sandbox?: InlineHPDAgentMessageTurnStartedEventSecuritySandbox | null;
+  permissionOverrides?: Array<InlineHPDAgentMessageTurnStartedEventSecurityPermissionOverridesItem> | null;
+}
+
+export interface InlineHPDAgentMessageTurnStartedEventSecurityPermissionOverridesItem {
+  selector: InlineHPDAgentMessageTurnStartedEventSecurityPermissionOverridesItemSelector;
+  requiresPermission: boolean;
+}
+
+export interface InlineHPDAgentMessageTurnStartedEventSecurityPermissionOverridesItemSelector {
+  functionName?: string | null;
+  action?: string | null;
+  authority?: string | null;
+}
+
+export interface InlineHPDAgentMessageTurnStartedEventSecuritySandbox {
+  escape?: "ask" | "deny" | null;
 }
 
 export interface InlineHPDAgentMiddlewareStateChangedEventChangesItem {
@@ -20817,6 +20849,8 @@ export interface InlineSessionsSessionIdThreadsThreadIdInputsPostResponse202Appl
   kind?: number | null;
   inputMessageCount?: number | null;
   isResume?: boolean | null;
+  security?: InlineSessionsSessionIdThreadsThreadIdInputsPostResponse202ApplicationJsonResultAnyOf0TurnResultStartedSecurity | null;
+  environment?: InlineSessionsSessionIdThreadsThreadIdInputsPostResponse202ApplicationJsonResultAnyOf0TurnResultStartedEnvironment | null;
   eventId?: string | null;
   threadSequenceNumber?: number | null;
   sessionId?: string | null;
@@ -20835,12 +20869,42 @@ export interface InlineSessionsSessionIdThreadsThreadIdInputsPostResponse202Appl
   exchangeTimestampNs?: number | null;
 }
 
+export interface InlineSessionsSessionIdThreadsThreadIdInputsPostResponse202ApplicationJsonResultAnyOf0TurnResultStartedEnvironment {
+  sandbox?: string | null;
+  files?: unknown;
+  commands?: boolean | null;
+  desktop?: unknown;
+  browser?: unknown;
+  internet?: "inherit" | "blocked" | null;
+}
+
 export interface InlineSessionsSessionIdThreadsThreadIdInputsPostResponse202ApplicationJsonResultAnyOf0TurnResultStartedMetadata {
   agentName: string;
   agentId: string;
   parentAgentId?: string | null;
   agentChain?: Array<string> | null;
   depth?: number | null;
+}
+
+export interface InlineSessionsSessionIdThreadsThreadIdInputsPostResponse202ApplicationJsonResultAnyOf0TurnResultStartedSecurity {
+  approval?: "reviewProtectedActions" | "autoApprove" | null;
+  sandbox?: InlineSessionsSessionIdThreadsThreadIdInputsPostResponse202ApplicationJsonResultAnyOf0TurnResultStartedSecuritySandbox | null;
+  permissionOverrides?: Array<InlineSessionsSessionIdThreadsThreadIdInputsPostResponse202ApplicationJsonResultAnyOf0TurnResultStartedSecurityPermissionOverridesItem> | null;
+}
+
+export interface InlineSessionsSessionIdThreadsThreadIdInputsPostResponse202ApplicationJsonResultAnyOf0TurnResultStartedSecurityPermissionOverridesItem {
+  selector: InlineSessionsSessionIdThreadsThreadIdInputsPostResponse202ApplicationJsonResultAnyOf0TurnResultStartedSecurityPermissionOverridesItemSelector;
+  requiresPermission: boolean;
+}
+
+export interface InlineSessionsSessionIdThreadsThreadIdInputsPostResponse202ApplicationJsonResultAnyOf0TurnResultStartedSecurityPermissionOverridesItemSelector {
+  functionName?: string | null;
+  action?: string | null;
+  authority?: string | null;
+}
+
+export interface InlineSessionsSessionIdThreadsThreadIdInputsPostResponse202ApplicationJsonResultAnyOf0TurnResultStartedSecuritySandbox {
+  escape?: "ask" | "deny" | null;
 }
 
 export interface InlineSessionsSessionIdThreadsThreadIdInputsPostResponse202ApplicationJsonResultAnyOf0TurnResultThread {

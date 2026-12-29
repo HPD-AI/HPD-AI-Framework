@@ -3733,7 +3733,9 @@ internal sealed partial class Agent : IAsyncDisposable
             {
                 TraceId      = traceId,
                 SpanId       = turnSpanId,
-                ParentSpanId = null   // root span
+                ParentSpanId = null,  // root span
+                Security     = effectiveRunConfig.Security,
+                Environment  = effectiveRunConfig.Environment
             };
             using var providerAccountingScope = accountingBridge?.Collector is { } collector
                 ? ProviderOperationAccountingScope.Push(collector)

@@ -1,4 +1,5 @@
 using HPD.Agent.Permissions;
+using HPD.Agent.Serialization;
 using HPD.Environment.Contracts;
 
 namespace HPD.Agent.Tests.Core;
@@ -108,5 +109,32 @@ public sealed class RunLimitsTests
         ended.SetResult();
         Assert.Null(await loop);
         Assert.Null(RunLimits.Current);
+    }
+
+    [Fact]
+    public void WhatATurnWasLimitedTo_IsReadBackFromItsEvent_AndAnEventWithoutItHasNone()
+    {
+        var codec = CoreAgentEventComposition.Instance.Codec;
+        var run = new AgentRunConfig
+        {
+            Security = Security(Decide("Files", true, "delete")) with { Sandbox = new() { Escape = AgentSandboxEscapePolicy.Deny } },
+            Environment = new() { Files = AgentFileAccess.ReadOnly, Internet = AgentInternetAccess.Blocked }
+        };
+        RunLimits? ReadBack(MessageTurnStartedEvent started, out string json)
+        {
+            json = codec.Serialize(started);
+            return RunLimits.Of([codec.DeserializeStoredEvent(json)], "run");
+        }
+        var turn = new MessageTurnStartedEvent("turn", "agent", "Agent") { ThreadExecutionId = "run" };
+
+        var limits = ReadBack(turn with { Security = run.Security, Environment = run.Environment }, out _);
+        Assert.Equal(RunLimits.Of(run)!.Environment, limits!.Environment);
+        Assert.Equal(run.Security.Sandbox, limits.Security!.Sandbox);
+        Assert.Equal(run.Security.PermissionOverrides.AsEnumerable(), limits.Security.PermissionOverrides);
+        Assert.False(Settings.IsSet(limits.Security, "approval"));
+
+        Assert.Null(ReadBack(turn, out var json));
+        Assert.DoesNotContain("security", json, StringComparison.OrdinalIgnoreCase);
+        Assert.Null(RunLimits.Of([turn with { Security = run.Security }], "another run"));
     }
 }
