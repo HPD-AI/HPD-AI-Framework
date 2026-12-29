@@ -12,7 +12,7 @@
     StudioPageHeader, StudioSection, StudioStats, StudioStatusBadge, StudioTable, StudioTabs
   } from '@hpd-research/hpd-studio-design';
   import type { StudioOutwardResourceAuthority, StudioPageProps } from '@hpd-research/hpd-studio-core';
-  import { pageRead } from './page-read.ts';
+  import { pageRead, pageReads } from './page-read.ts';
   import { readEventCatalog, readEventPayload, readExecution,
     readLiveEvent, readMetrics, readSession, readThreadDetail, readThreadKey, readTrace } from './read-model.ts';
   import type { AgentPendingRequestProjection, AgentTraceEventProjection } from './read-model.ts';
@@ -117,6 +117,7 @@
   const read = $derived(pageRead(route.parameters, resource, observation));
   const readKind = $derived(read.kind);
   const readKey = $derived(read.kind === "read" ? read.key : null);
+  const reads = pageReads();
   // Reads the page once what it is about is known, and again when it is about another record.
   $effect(() => {
     void readKey;
@@ -124,11 +125,10 @@
       payload = null;
       phase = readKind === "waiting" ? "loading" : "failed";
       failure = "It does not exist any more, or you are not allowed to see it.";
-      return;
+      return reads.stop;
     }
-    const controller = new AbortController();
-    untrack(() => void load(controller.signal));
-    return () => controller.abort();
+    untrack(() => void load());
+    return reads.stop;
   });
   // The shell replaces the commands with each authority renewal, so the page follows the ones it has now.
   const activeCommands = $derived(commands);
@@ -145,15 +145,16 @@
     return stopEventStream;
   });
 
-  async function load(signal: AbortSignal): Promise<void> {
+  async function load(): Promise<void> {
+    const signal = reads.start();
     phase = "loading";
     failure = "";
     try {
-      payload = await readPage(client, pageId, route.parameters, resource, signal);
-      if (!signal.aborted) {
-        phase = "ready";
-        if (pageId === "observability.events") startEventStream();
-      }
+      const page = await readPage(client, pageId, route.parameters, resource, signal);
+      if (signal.aborted) return;
+      payload = page;
+      phase = "ready";
+      if (pageId === "observability.events") startEventStream();
     } catch (error) {
       if (signal.aborted) return;
       failure = error instanceof Error ? error.message : "Agent Studio observation failed.";
@@ -895,7 +896,7 @@
       <StudioPageHeader title={title()} back={back()}>
         {#snippet actions()}
           {#if observabilityViewSection}<StudioButton variant="ghost" type="button" onclick={exportCurrentProjection}>Export JSON</StudioButton>{/if}
-          <StudioButton variant="ghost" type="button" onclick={() => void load(new AbortController().signal)}>Refresh</StudioButton>
+          <StudioButton variant="ghost" type="button" onclick={() => void load()}>Refresh</StudioButton>
         {/snippet}
       </StudioPageHeader>
     {/if}

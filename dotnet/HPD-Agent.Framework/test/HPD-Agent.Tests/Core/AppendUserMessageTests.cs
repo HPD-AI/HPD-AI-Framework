@@ -241,6 +241,46 @@ public sealed class AppendUserMessageTests
             Assert.Equal("pay [CREDITCARD_REDACTED] or mail [EMAIL_REDACTED]", Assert.Single(saved).Text);
     }
 
+    // The digits are private only because of what the text before them says.
+    [Theory]
+    [InlineData(PIIStrategy.Block)]
+    [InlineData(PIIStrategy.Redact)]
+    public async Task Append_FindsPrivateDataThatOnlyTheTextBeforeItShows(PIIStrategy strategy)
+    {
+        await using var runtime = await BuildAsync(
+            new FakeChatClient(), hooks: new PIIMiddleware().AddCustomDetector("Pin", @"(?<=code is )\d{4}", strategy));
+        var thread = (await runtime.CreateSessionAsync()).Key;
+
+        await runtime.AppendUserMessageAsync(thread, new ChatMessage(
+            ChatRole.User, [new TextContent("my code is "), new TextReasoningContent("thinking"), new TextContent("1234 now")]))
+            .AsTask().WaitAsync(Timeout);
+
+        var saved = await MessagesAsync(runtime, thread);
+        if (strategy is PIIStrategy.Block)
+            Assert.Empty(saved);
+        else
+            Assert.Equal("my code is [PIN_REDACTED] now", Assert.Single(saved).Text);
+    }
+
+    // The address found over both texts holds the card number: masked or let through as an address, it would show the number.
+    [Theory]
+    [InlineData(PIIStrategy.Mask, PIIStrategy.Redact)]
+    [InlineData(PIIStrategy.Mask, PIIStrategy.Mask)]
+    [InlineData(PIIStrategy.Allow, PIIStrategy.Redact)]
+    public async Task Append_DoesNotShowACardNumberInsideAnAddressSplitOverTexts(PIIStrategy email, PIIStrategy card)
+    {
+        await using var runtime = await BuildAsync(
+            new FakeChatClient(), hooks: new PIIMiddleware { EmailStrategy = email, CreditCardStrategy = card });
+        var thread = (await runtime.CreateSessionAsync()).Key;
+
+        await runtime.AppendUserMessageAsync(thread, new ChatMessage(
+            ChatRole.User,
+            [new TextContent("mail user@"), new TextReasoningContent("thinking"), new TextContent("4111111111111111.com now")]))
+            .AsTask().WaitAsync(Timeout);
+
+        Assert.Equal("mail [EMAIL_REDACTED] now", Assert.Single(await MessagesAsync(runtime, thread)).Text);
+    }
+
     [Fact]
     public async Task Append_FindsPrivateDataInOneTextBesideReasoning_AndDoesNotJoinTextsOverAnImage()
     {

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { pageRead } from "../src/page-read.ts";
+import { pageRead, pageReads } from "../src/page-read.ts";
 
 const session = { resource: "token" };
 
@@ -24,4 +24,15 @@ test("a renewal of the same record keeps the key, another record changes it", ()
 test("a record the shell could not resolve is unavailable, not waited for", () => {
   for (const state of ["denied", "failed", "unavailable", "unsupported"])
     assert.deepEqual(pageRead(session, null, { state, code: "x" }), { kind: "unavailable" });
+});
+
+test("a new read, or leaving the page, ends the read before", () => {
+  const reads = pageReads();
+  const first = reads.start();
+  assert.equal(first.aborted, false);
+  const refresh = reads.start();
+  assert.deepEqual([first.aborted, refresh.aborted], [true, false]);
+  reads.stop();
+  assert.equal(refresh.aborted, true);
+  assert.equal(reads.start().aborted, false);
 });

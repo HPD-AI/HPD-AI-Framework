@@ -143,13 +143,13 @@ public class PIIMiddleware : IAgentMiddleware
                     var starts = new List<int>(texts.Count);
                     foreach (var text in texts)
                         starts.Add(starts.Count == 0 ? 0 : starts[^1] + TextAt(texts[starts.Count - 1]).Length);
-                    var split = (await DetectPIIAsync(joined, cancellationToken).ConfigureAwait(false))
-                        .Where(match => starts.Any(start => match.StartIndex < start && start < match.StartIndex + match.Length))
-                        .ToList();
+                    var found = alone.SelectMany((matches, text) =>
+                        matches.Select(match => match with { StartIndex = match.StartIndex + starts[text] })).ToList();
+                    // Also what lies in one text, if only the texts beside it show that it is private.
+                    var split = (await DetectPIIAsync(joined, cancellationToken).ConfigureAwait(false)).Except(found).ToList();
                     if (split.Count > 0)
                     {
-                        split.AddRange(alone.SelectMany((matches, text) =>
-                            matches.Select(match => match with { StartIndex = match.StartIndex + starts[text] })));
+                        split.AddRange(found);
                         // What is left of them is one text in the place of the first.
                         message.Contents[index] = new TextContent(
                             await ReplaceAsync(joined, WithoutOverlaps(joined, split)).ConfigureAwait(false));
@@ -193,7 +193,8 @@ public class PIIMiddleware : IAgentMiddleware
     }
 
     // Matches that share characters as one, of the kind of the longest: replaced one after another, a part could be left.
-    // One that blocks stays the kind of what it shares characters with.
+    // One that blocks stays the kind of what it shares characters with. Redacted where they differ: a masked address still
+    // shows its domain, and with it a card number found there.
     private static List<PIIMatch> WithoutOverlaps(string text, List<PIIMatch> matches)
     {
         var separate = new List<PIIMatch>(matches.Count);
@@ -211,7 +212,15 @@ public class PIIMiddleware : IAgentMiddleware
             var kind = blocks != (before.Strategy == PIIStrategy.Block) ? (blocks ? match : before) : match.Length > longest ? match : before;
             var length = Math.Max(before.StartIndex + before.Length, match.StartIndex + match.Length) - before.StartIndex;
             longest = Math.Max(longest, match.Length);
-            separate[^1] = kind with { StartIndex = before.StartIndex, Length = length, Value = text.Substring(before.StartIndex, length) };
+            var sameKind = match.Strategy == before.Strategy &&
+                (match.Strategy == PIIStrategy.Allow || match.PIIType == before.PIIType && length == Math.Max(before.Length, match.Length));
+            separate[^1] = kind with
+            {
+                StartIndex = before.StartIndex,
+                Length = length,
+                Value = text.Substring(before.StartIndex, length),
+                Strategy = sameKind || kind.Strategy == PIIStrategy.Block ? kind.Strategy : PIIStrategy.Redact
+            };
         }
         return separate;
     }

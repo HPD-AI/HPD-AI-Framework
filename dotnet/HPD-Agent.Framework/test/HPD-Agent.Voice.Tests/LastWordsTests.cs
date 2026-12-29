@@ -518,6 +518,22 @@ public sealed class LastWordsTests
     }
 
     [Fact]
+    public async Task ASlowLookAtTheThread_DoesNotCostTheLastWordsTheirTranscript()
+    {
+        var undecided = new Decides(0);
+        var (store, slow) = SlowStore.Create();
+        await using var scene = await Scene.StartAsync(new StepClient("Hello"), undecided, store: store);
+        scene.Pipeline.Say(Words);
+        await undecided.HeardAsync(1);
+        slow.EventsTime = TimeSpan.FromSeconds(30);
+
+        await scene.HangUpAsync();
+        slow.EventsTime = TimeSpan.Zero;
+
+        Assert.Equal(Words, Assert.Single((await scene.EventsAsync()).OfType<UserAudioTranscriptCompletedEvent>()).Text);
+    }
+
+    [Fact]
     public async Task ASlowStore_DoesNotMakeTheCallWaitLonger_AndTheWordsAreSavedLater_Once()
     {
         var chat = new StepClient("for the text client");
@@ -871,6 +887,9 @@ public sealed class LastWordsTests
 
         public TimeSpan ReadTime { get; set; }
 
+        /// <summary>How much longer it takes to read a thread's events.</summary>
+        public TimeSpan EventsTime { get; set; }
+
         public static (ISessionStore Store, SlowStore Control) Create()
         {
             var store = Create<ISessionStore, SlowStore>();
@@ -882,6 +901,8 @@ public sealed class LastWordsTests
             // The last thing read when a thread's messages are read.
             if (ReadTime > TimeSpan.Zero && method!.Name == nameof(ISessionStore.LoadSessionAsync))
                 return LaterAsync((string)arguments![0]!, (CancellationToken)arguments[1]!);
+            if (EventsTime > TimeSpan.Zero && method!.Name == nameof(ISessionStore.ReadThreadEventsAsync))
+                return EventsLaterAsync((ThreadKey)arguments![0]!, (ThreadEventReadRequest)arguments[1]!, (CancellationToken)arguments[2]!);
             try
             {
                 return method!.Invoke(_inner, arguments);
@@ -891,6 +912,14 @@ public sealed class LastWordsTests
                 System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(exception.InnerException!).Throw();
                 throw;
             }
+        }
+
+        private async IAsyncEnumerable<ThreadEventBatch> EventsLaterAsync(
+            ThreadKey thread, ThreadEventReadRequest request, [EnumeratorCancellation] CancellationToken cancellationToken)
+        {
+            await Task.Delay(EventsTime, cancellationToken);
+            await foreach (var batch in _inner.ReadThreadEventsAsync(thread, request, cancellationToken))
+                yield return batch;
         }
 
         private async Task<Session?> LaterAsync(string sessionId, CancellationToken cancellationToken)

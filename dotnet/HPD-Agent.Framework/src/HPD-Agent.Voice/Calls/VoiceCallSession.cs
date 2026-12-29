@@ -800,7 +800,12 @@ internal sealed partial class VoiceCallSession : ICallSessionControl
             Interlocked.Increment(ref _callerTurns);
         }
         _lastWords.TrySetResult(last);
-        if (untranscribed.Count == 0 || await ThreadWasDeletedAsync(_closing).ConfigureAwait(false))
+        if (untranscribed.Count == 0)
+            return;
+        // A slow look at the thread leaves time to publish.
+        using var reading = CancellationTokenSource.CreateLinkedTokenSource(_closing);
+        reading.CancelAfter(LastWordsWait);
+        if (await ThreadWasDeletedAsync(reading.Token).ConfigureAwait(false))
             return;
         foreach (var words in untranscribed)
             await QuietlyAsync(

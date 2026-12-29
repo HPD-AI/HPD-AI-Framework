@@ -11,6 +11,21 @@ const waiting = Object.freeze({ kind: "waiting" } as const);
 const unavailable = Object.freeze({ kind: "unavailable" } as const);
 const endedWithoutRecord = new Set(["denied", "failed", "unavailable", "unsupported"]);
 
+/** The reads of one page: a new one ends the one before, so that an older answer never replaces a newer one. */
+export function pageReads(): Readonly<{ start(): AbortSignal; stop(): void }> {
+  let current: AbortController | null = null;
+  return Object.freeze({
+    start() {
+      current?.abort();
+      current = new AbortController();
+      return current.signal;
+    },
+    stop() {
+      current?.abort();
+    },
+  });
+}
+
 /** The key changes when the page is about something else, and stays the same when the shell only renews its authority. */
 export function pageRead(
   parameters: Readonly<Record<string, string>>,
