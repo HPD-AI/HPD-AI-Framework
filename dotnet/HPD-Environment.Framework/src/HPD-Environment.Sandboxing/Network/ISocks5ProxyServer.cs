@@ -22,7 +22,7 @@ internal interface ISocks5ProxyServer : IAsyncDisposable
     /// <summary>
     /// Starts the SOCKS5 proxy server.
     /// </summary>
-    /// <param name="cancellationToken">Cancellation token</param>
+    /// <param name="cancellationToken">Only for starting; the server runs until it is disposed.</param>
     /// <returns>The port the proxy is listening on</returns>
     Task<int> StartAsync(CancellationToken cancellationToken = default);
 }

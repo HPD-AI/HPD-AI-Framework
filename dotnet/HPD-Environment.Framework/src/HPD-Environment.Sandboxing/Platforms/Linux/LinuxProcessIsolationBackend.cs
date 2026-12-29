@@ -66,7 +66,8 @@ internal sealed class LinuxProcessIsolationBackend : ISandboxBackend
     private readonly DangerousPathScanner _pathScanner;
     private readonly SeccompChildProcess _seccompHelper;
     private UnixSocketBridge? _socketBridge;
-    private bool _initialized;
+    private readonly SemaphoreSlim _initializing = new(1, 1);
+    private volatile bool _initialized;
     private string? _seccompHelperPath;
     private readonly BwrapMountPointCleaner _mountPointCleaner = new();
 
@@ -351,6 +352,21 @@ internal sealed class LinuxProcessIsolationBackend : ISandboxBackend
     {
         if (_initialized) return;
 
+        // Commands that start together would each start a bridge otherwise.
+        await _initializing.WaitAsync(cancellationToken);
+        try
+        {
+            if (!_initialized)
+                await InitializeAsync(cancellationToken);
+        }
+        finally
+        {
+            _initializing.Release();
+        }
+    }
+
+    private async Task InitializeAsync(CancellationToken cancellationToken)
+    {
         var needsNetwork = _plan.Network.Mode == HPD.Environment.Contracts.NetworkEgressMode.Filtered;
 
         // Initialize network bridge if needed

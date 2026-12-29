@@ -12,7 +12,7 @@ public class UnixSocketBridgeTests
 
         Assert.Equal(2, args.Length);
         Assert.Equal("UNIX-LISTEN:/tmp/hpd test.sock,fork,reuseaddr", args[0]);
-        Assert.Equal("TCP:localhost:3128,keepalive", args[1]);
+        Assert.Equal("TCP4:127.0.0.1:3128,keepalive", args[1]);
     }
 
     [Fact]
@@ -20,7 +20,7 @@ public class UnixSocketBridgeTests
     {
         var command = UnixSocketBridge.BuildSandboxSocatCommand(3128, "/tmp/hpd 'quoted'.sock");
 
-        Assert.Contains("TCP-LISTEN:3128,fork,reuseaddr,keepalive", command);
+        Assert.Contains("TCP4-LISTEN:3128,fork,reuseaddr,keepalive", command);
         Assert.Contains("UNIX-CONNECT:'/tmp/hpd '\\''quoted'\\''.sock'", command);
         Assert.EndsWith(" &", command);
     }

@@ -4,11 +4,11 @@ using HPD.Environment.Contracts;
 
 internal static class SandboxPlanActivation
 {
-    public static string CreateActivationKey(this SandboxIsolationPlan plan)
+    public static SandboxActivationKey CreateActivationKey(this SandboxIsolationPlan plan)
     {
         ArgumentNullException.ThrowIfNull(plan);
 
-        return string.Join(
+        return new SandboxActivationKey(string.Join(
             '\u001f',
             plan.Network.Mode,
             string.Join('\u001e', plan.Network.AllowedDomainPatterns()),
@@ -21,6 +21,9 @@ internal static class SandboxPlanActivation
             string.Join('\u001e', plan.UnixSockets.AllowedUnixSocketPaths()),
             plan.Interactive.AllowPty.ToString(),
             plan.Interactive.AllowLocalBinding.ToString(),
-            string.Join('\u001e', plan.Interactive.AllowedMachLookups));
+            string.Join('\u001e', plan.Interactive.AllowedMachLookups)), plan.Network.RequestFilter, plan.Network.ParentProxy?.Credential);
     }
 }
+
+/// <summary>What must be equal for two commands to share what enforces their rules.</summary>
+internal readonly record struct SandboxActivationKey(string Rules, RequestFilterPolicy? RequestFilter, CredentialRef? ParentProxyCredential);

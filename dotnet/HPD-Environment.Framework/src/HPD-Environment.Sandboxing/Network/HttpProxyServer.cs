@@ -64,7 +64,9 @@ internal sealed class HttpProxyServer : IHttpProxyServer
 
     public Task<int> StartAsync(CancellationToken cancellationToken = default)
     {
-        _cts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        cancellationToken.ThrowIfCancellationRequested();
+        // It serves until it is disposed, also when who started it is cancelled.
+        _cts = new CancellationTokenSource();
         _listener = new TcpListener(IPAddress.Loopback, 0);
         _listener.Start();
         _port = ((IPEndPoint)_listener.LocalEndpoint).Port;

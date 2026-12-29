@@ -230,6 +230,12 @@ public sealed class UnixSocketBridge : IAsyncDisposable
         if (SocksSocketPath != null)
             commands.Add(BuildSandboxSocatCommand(socksPort, SocksSocketPath));
 
+        // The command must not start before its proxies answer.
+        if (HttpSocketPath != null)
+            commands.Add(BuildWaitForListener(httpPort));
+        if (SocksSocketPath != null)
+            commands.Add(BuildWaitForListener(socksPort));
+
         commands.Add("trap 'kill $(jobs -p) 2>/dev/null' EXIT");
         return string.Join("\n", commands);
     }
@@ -237,11 +243,16 @@ public sealed class UnixSocketBridge : IAsyncDisposable
     internal static string[] BuildHostSocatArguments(string socketPath, int targetPort) =>
     [
         $"UNIX-LISTEN:{socketPath},fork,reuseaddr",
-        $"TCP:localhost:{targetPort},keepalive",
+        $"TCP4:127.0.0.1:{targetPort},keepalive",
     ];
 
+    // IPv4 by name: without it socat wants IPv6, which many containers do not have.
     internal static string BuildSandboxSocatCommand(int listenPort, string socketPath) =>
-        $"socat TCP-LISTEN:{listenPort},fork,reuseaddr,keepalive UNIX-CONNECT:{QuoteShellArg(socketPath)} &";
+        $"socat TCP4-LISTEN:{listenPort},fork,reuseaddr,keepalive UNIX-CONNECT:{QuoteShellArg(socketPath)} &";
+
+    /// <summary>Waits up to about two seconds until something listens on the port. 0A is the state "listening".</summary>
+    internal static string BuildWaitForListener(int port) =>
+        $"n=0; until grep -q ':{port:X4} 00000000:0000 0A' /proc/net/tcp || [ $n -ge 200 ]; do n=$((n+1)); sleep 0.01; done; unset n";
 
     /// <summary>
     /// Generates environment variables for the sandboxed process.

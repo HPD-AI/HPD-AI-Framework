@@ -79,7 +79,9 @@ internal sealed class Socks5ProxyServer : ISocks5ProxyServer
 
     public Task<int> StartAsync(CancellationToken cancellationToken = default)
     {
-        _cts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        cancellationToken.ThrowIfCancellationRequested();
+        // It serves until it is disposed, also when who started it is cancelled.
+        _cts = new CancellationTokenSource();
 
         // Listen on random port
         _listener = new TcpListener(IPAddress.Loopback, 0);
