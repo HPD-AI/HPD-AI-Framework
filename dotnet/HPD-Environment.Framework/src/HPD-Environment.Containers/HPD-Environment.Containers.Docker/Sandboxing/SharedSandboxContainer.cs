@@ -151,6 +151,7 @@ internal sealed class SharedSandboxContainer(DockerContainersProviderState state
             "--security-opt", "no-new-privileges",
             "--security-opt", "seccomp=" + SecurityProfiles.WriteSeccomp(state.WorkloadStateRoot, "container-sandbox.json"),
             "--volume", Volume(SandboxHelperFiles.Find(architecture), SandboxHelperFiles.InContainer, readOnly: true),
+            "--volume", Volume(SandboxHelperFiles.DesktopPath, SandboxHelperFiles.Desktop, readOnly: true),
         ];
         if (await HasAppArmorAsync(cancellationToken).ConfigureAwait(false))
             arguments.AddRange(["--security-opt", $"apparmor={state.Options.SandboxAppArmorProfile}"]);

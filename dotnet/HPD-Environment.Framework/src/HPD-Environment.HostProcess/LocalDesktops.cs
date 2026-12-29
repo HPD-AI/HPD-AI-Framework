@@ -12,21 +12,12 @@ internal static class LocalDesktops
     /// <summary>The script that starts a Linux desktop's parts; it is copied next to the application.</summary>
     internal static string ScriptPath => Path.Combine(AppContext.BaseDirectory, "Desktop", "hpd-desktop");
 
-    // Private to each unit, like the /tmp these are in.
-    private const string LinuxHome = "/tmp/home", LinuxRuntime = "/tmp/xdg", LinuxAppPids = "/tmp/hpd-apps", LinuxDisplay = ":99";
-
-    /// <summary>Where a Linux desktop writes the process id of an app that starts with it.</summary>
-    internal static string LinuxPidFile(string app) => $"{LinuxAppPids}/{app}.pid";
-
     internal static string? Reject(DesktopDefinition desktop)
     {
         if (!OperatingSystem.IsLinux() && !OperatingSystem.IsWindows() && !OperatingSystem.IsMacOS())
             return "a desktop on this machine needs Linux, Windows or macOS.";
         string? extra =
-            desktop.HomeSize is not null ? nameof(desktop.HomeSize)
-            : desktop.SharedMemory is not null ? nameof(desktop.SharedMemory)
-            : desktop.SecurityProfile is not null ? nameof(desktop.SecurityProfile)
-            : desktop.Screen is not null && !OperatingSystem.IsLinux() ? nameof(desktop.Screen)
+            desktop.Screen is not null && !OperatingSystem.IsLinux() ? nameof(desktop.Screen)
             : desktop.WindowManager is not null && !OperatingSystem.IsLinux() ? nameof(desktop.WindowManager)
             : (desktop.Account ?? desktop.AccountHome) is not null && !OperatingSystem.IsMacOS() ? nameof(desktop.Account)
             : null;
@@ -43,70 +34,29 @@ internal static class LocalDesktops
         : Linux(desktop, request);
 
     /// <remarks>
-    /// The unit's processes do not share a PID namespace, so the desktop and the apps that start with it are one service: the process ids D-Bus
-    /// reports and the ones X11 windows carry then match. X11 and D-Bus are Unix sockets, which the sandbox otherwise forbids. They are allowed
-    /// only because nothing of the host can be reached with them: the network is blocked, which covers abstract sockets, and the unit sees the
-    /// system directories and its own paths, not /run, /var, or the host's /tmp and homes.
+    /// Nothing of the host can be reached with the Unix sockets a desktop needs: the network is blocked, which covers abstract sockets, and the
+    /// unit sees the system directories and its own paths, not /run, /var, or the host's /tmp and homes.
     /// </remarks>
     internal static DesktopPlan Linux(DesktopDefinition desktop, SandboxSessionRequest request)
     {
         if (!File.Exists(ScriptPath))
             throw new FileNotFoundException("The script that starts a desktop is not next to the application.", ScriptPath);
-        IReadOnlyList<string> session =
-        [
-            "/bin/sh", ScriptPath, "session",
-            .. desktop.WindowManager == false ? ["--no-window-manager"] : Array.Empty<string>(),
-            .. desktop.Apps.Where(app => app.StartWithDesktop)
-                .SelectMany(app => new[] { "--app", $"{app.Name}={string.Join(' ', app.Command.Select(ShellQuote))}" }),
-        ];
-        var isolation = request.Isolation;
-        var variables = new Dictionary<string, string>(isolation.Environment.InjectedVariables, StringComparer.Ordinal)
+        return LinuxDesktop.Plan(desktop, request with
         {
-            ["DISPLAY"] = LinuxDisplay,
-            ["HOME"] = LinuxHome,
-            ["XDG_RUNTIME_DIR"] = LinuxRuntime,
-            ["DBUS_SESSION_BUS_ADDRESS"] = $"unix:path={LinuxRuntime}/bus",
-            ["NO_AT_BRIDGE"] = "0",
-            ["GTK_MODULES"] = "gail:atk-bridge",
-            ["HPD_APP_PIDS"] = LinuxAppPids,
-        };
-        if (desktop.Screen is { } screen)
-            variables["HPD_SCREEN"] = $"{screen.Width}x{screen.Height}x24";
-        return new DesktopPlan(request with
-        {
-            Isolation = isolation with
+            Isolation = request.Isolation with
             {
-                UnixSockets = new UnixSocketAccessPolicy { AllowAll = true },
-                Filesystem = isolation.Filesystem with
+                Filesystem = request.Isolation.Filesystem with
                 {
                     RootView = FilesystemRootView.SystemOnly,
                     Rules =
                     [
-                        .. isolation.Filesystem.Rules,
+                        .. request.Isolation.Filesystem.Rules,
                         .. desktop.ReadablePaths.Prepend(Path.GetDirectoryName(ScriptPath)!).Select(Path.GetFullPath).Distinct(StringComparer.Ordinal)
                             .Select(path => Rule(PathAccessRuleKind.AllowRead, path, "the desktop needs it")),
                     ],
                 },
-                Environment = isolation.Environment with { InjectedVariables = variables },
             },
-            Unit = new SandboxUnitRequest
-            {
-                Services =
-                [
-                    new SandboxServiceRequest
-                    {
-                        Name = "desktop",
-                        Command = session,
-                        ReadinessCommand = ["/bin/sh", ScriptPath, "ready", "session"],
-                        ReadinessTimeout = TimeSpan.FromSeconds(60),
-                        Restart = SandboxServiceRestart.Never,
-                    },
-                ],
-            },
-        }, LinuxHome)
-        {
-            Essential = ["desktop"],
-        };
+        }, ScriptPath);
     }
 
     /// <remarks>
@@ -192,6 +142,4 @@ internal static class LocalDesktops
 
     private static PathAccessRule Rule(PathAccessRuleKind kind, string path, string reason) =>
         new() { Kind = kind, Path = new HostPath(path), Reason = reason };
-
-    private static string ShellQuote(string argument) => "'" + argument.Replace("'", "'\\''", StringComparison.Ordinal) + "'";
 }

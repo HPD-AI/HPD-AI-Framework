@@ -15,6 +15,12 @@ internal static class SandboxHelperFiles
     public const string Helper = $"{InContainer}/hpd-sandbox-helper";
     public const string Run = $"{InContainer}/hpd-sandbox-run";
 
+    /// <summary>Starts the parts of a desktop, whose programs the image has.</summary>
+    public const string Desktop = "/opt/hpd-desktop";
+
+    /// <summary>The script on this machine.</summary>
+    public static string DesktopPath => Path.Combine(AppContext.BaseDirectory, "hpd-sandbox", "hpd-desktop");
+
     /// <summary>The socket of the helper. No sandbox sees the container's <c>/tmp</c>.</summary>
     public const string Socket = "/tmp/.hpd-sandbox";
 

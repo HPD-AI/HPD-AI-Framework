@@ -1,7 +1,7 @@
 namespace HPD.Environment.Contracts;
 
 /// <summary>
-/// A screen with apps on it. It is a unit of its own, apart from the sandboxes, and shares files with them through folders. Every agent granted
+/// A screen with apps on it. It runs in a sandbox of its own, apart from the others, and shares files with them through folders. Every agent granted
 /// it can use everything on it, and agents that share it can undo each other's work between two actions; give agents that must not do that a
 /// desktop each. A setting that does not apply to the environment is refused.
 /// </summary>
@@ -32,15 +32,6 @@ public sealed record DesktopDefinition : EnvironmentPartDefinition
 
     /// <summary>Linux: whether a window manager runs; null is yes. Without one, windows cannot be raised or moved.</summary>
     public bool? WindowManager { get; init; }
-
-    /// <summary>Linux image: the size of the home directory, which is gone when the desktop ends.</summary>
-    public ByteSize? HomeSize { get; init; }
-
-    /// <summary>Linux image: the size of <c>/dev/shm</c>, of which browsers need much.</summary>
-    public ByteSize? SharedMemory { get; init; }
-
-    /// <summary>Linux image: whether a browser keeps its own sandbox.</summary>
-    public SandboxSecurityProfile? SecurityProfile { get; init; }
 }
 
 /// <summary>The size of a screen, in pixels: 320 to 16384 each way.</summary>

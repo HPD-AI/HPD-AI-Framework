@@ -4,13 +4,16 @@
 #   hpd-desktop ready <part>    exit 0 once the part answers (its readiness command)
 #   hpd-desktop session [--no-window-manager] [--app NAME=COMMAND]...
 #                               every part in order, each gated on its readiness, then the apps (each writes its
-#                               process id to $HPD_APP_PIDS/NAME.pid); stops them in reverse on TERM. For units whose
-#                               processes do not share a PID namespace (the Host Process sandbox): one process tree
-#                               keeps the ids D-Bus reports and the ids X11 windows carry in the same namespace.
+#                               process id to $HPD_APP_PIDS/NAME.pid); stops them in reverse on TERM. A sandbox's
+#                               commands do not share a PID namespace: one process tree keeps the ids D-Bus reports
+#                               and the ids X11 windows carry in the same one. Apps that are open survive when the
+#                               registry or the window manager ends, so those start again, three times at most.
+#                               Without the display the apps are gone, and without either bus their accessibility tree
+#                               is, for good: then the session ends.
 #   hpd-desktop ready session   exit 0 once the session has started everything
 # Parts: display (Xvfb), session-bus (D-Bus), a11y-bus (AT-SPI bus launcher),
 #        a11y-registry (AT-SPI registry), window-manager (Openbox).
-# The environment (DISPLAY, DBUS_SESSION_BUS_ADDRESS, XDG_RUNTIME_DIR, HOME) comes from the image or the unit.
+# The environment (DISPLAY, DBUS_SESSION_BUS_ADDRESS, XDG_RUNTIME_DIR, HOME) comes from the sandbox.
 set -eu
 
 # Readiness must never start what it checks: both buses activate names on demand, and a probe that called a method
@@ -78,13 +81,14 @@ $2"; shift ;;
   done
   mkdir -p "$HOME" "${HPD_APP_PIDS:?}"
   rm -f "$HPD_APP_PIDS/.started"
-  pids=""
+  pids="" watched=""
   trap 'for p in $pids; do kill -TERM "$p" 2>/dev/null; done; wait; exit 0' TERM INT
   for part in $parts; do
-    "$0" "$part" &
+    sh "$0" "$part" &
     pids="$! $pids"
+    watched="$watched $part:$!"
     i=0
-    until "$0" ready "$part"; do
+    until sh "$0" ready "$part"; do
       i=$((i + 1))
       if [ "$i" -gt 300 ]; then echo "hpd-desktop session: $part not ready after 30 s" >&2; exit 1; fi
       sleep 0.1
@@ -99,10 +103,27 @@ $2"; shift ;;
     sh -c 'echo $$ > "$1"; eval "exec $2"' sh "$HPD_APP_PIDS/$name.pid" "$command" &
   done
   touch "$HPD_APP_PIDS/.started"
-  # Children of the subshell above are ours too: wait for everything.
-  while :; do sleep 1; done &
-  pids="$! $pids"
-  wait
+  restarts=0
+  while :; do
+    sleep 1 &
+    wait "$!" || true # Unlike sleep itself, this ends at once on TERM.
+    still=""
+    for entry in $watched; do
+      part=${entry%:*} pid=${entry#*:}
+      # The wait above also took note of every other child that ended. (/proc may show another PID namespace than ours.)
+      if ! kill -0 "$pid" 2>/dev/null; then
+        echo "hpd-desktop session: $part ended" >&2
+        case "$part" in display | session-bus | a11y-bus) kill -TERM "$$"; continue 2 ;; esac
+        [ "$restarts" -lt 3 ] || continue
+        restarts=$((restarts + 1))
+        sh "$0" "$part" &
+        pid=$!
+        pids="$pid $pids"
+      fi
+      still="$still $part:$pid"
+    done
+    watched=$still
+  done
 }
 
 case "${1:-}" in

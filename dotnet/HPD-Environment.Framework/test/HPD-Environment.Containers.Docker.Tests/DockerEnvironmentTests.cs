@@ -27,26 +27,8 @@ public sealed class DockerEnvironmentTests : LinuxSandboxConformanceTests
         };
 
     [Fact]
-    public void ADesktop_CannotHaveSomeNamesOfTheInternet() => Assert.Contains("all of the internet or none",
-        Assert.Throws<AgentEnvironmentException>(() => Create(internet: SandboxInternet.Only("example.com")).Desktops["qa"] = new()).Message);
-
-    [Fact]
-    public void ADesktop_LeavesOutAFolderThatIsCopied_AndCannotNameIt()
-    {
-        var environment = Create();
-        environment.Folders["project"] = new FolderDefinition(Project) { Copy = true };
-        environment.Folders["docs"] = Docs;
-        environment.Desktops["qa"] = new();
-        var facts = Assert.Single(environment.Features[EnvironmentFeatureIds.Desktop]!.Parts).Facts;
-        Assert.Equal("docs", facts[EnvironmentFeatureFacts.Folders]);
-        Assert.Equal("project", facts[EnvironmentFeatureFacts.FoldersLeftOut]);
-
-        var naming = Create();
-        naming.Folders["project"] = new FolderDefinition(Project) { Copy = true };
-        naming.Desktops["qa"] = new() { Folders = ["project"] };
-        Assert.Contains("'project'", Assert.Throws<AgentEnvironmentException>(() => naming.Features).Message);
+    public void WhatADesktopHereCannotHave_IsRefusedWhenItIsDeclared() =>
         Assert.Throws<AgentEnvironmentException>(() => Create().Desktops["qa"] = new() { ReadablePaths = ["/opt/app"] });
-    }
 
     [SkippableFact]
     public async Task ADesktop_RunsItsAppsWithItsFolders()
@@ -96,8 +78,11 @@ public sealed class DockerEnvironmentTests : LinuxSandboxConformanceTests
         {
             Apps =
             [
-                new("crash", ["/bin/sh", "-c",
-                    $"for p in /proc/[0-9]*; do if [ \"$(cat $p/comm 2>/dev/null)\" = {process} ]; then kill -9 ${{p#/proc/}} && echo killed; fi; done"]),
+                // Only what starts with the desktop sees its processes.
+                new("killer", ["/bin/sh", "-c", "until [ -e /tmp/crash ]; do sleep 0.1; done; " +
+                    // /proc is the container's; the last of these ids is the one in here.
+                    $"for p in /proc/[0-9]*; do if [ \"$(cat $p/comm 2>/dev/null)\" = {process} ]; then kill -9 $(sed -n 's/^NSpid:.*[[:space:]]//p' $p/status) && touch /tmp/killed; fi; done"]) { StartWithDesktop = true },
+                new("crash", ["/bin/sh", "-c", "touch /tmp/crash; for i in $(seq 100); do if [ -e /tmp/killed ]; then echo killed; exit; fi; sleep 0.1; done"]),
             ],
         };
         await using var session = await OpenAsync(environment);

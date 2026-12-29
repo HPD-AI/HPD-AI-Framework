@@ -1,6 +1,6 @@
-# A headless accessible Linux desktop for DockerEnvironment.Desktops. Nothing here starts on its own: the container's
-# services run `hpd-desktop <part>` and gate on `hpd-desktop ready <part>` (see DockerDesktops.cs), and the computer
-# harness starts hpd-computer-helper beside the apps and speaks to it over stdin/stdout.
+# What DockerEnvironment.Desktops needs in an image: the programs of a headless accessible Linux desktop. Nothing here
+# starts on its own. The package brings the script that starts them (hpd-desktop), and the computer harness starts
+# hpd-computer-helper beside the apps and speaks to it over stdin/stdout.
 #
 # Build with build-image.sh, which puts the Native AOT helper in the context:
 #   desktop   the desktop and the helper
@@ -17,15 +17,8 @@ RUN apt-get update \
 # The base image's uid 1000 account is replaced by the agent account.
 RUN if id ubuntu >/dev/null 2>&1; then userdel --remove ubuntu; fi
 RUN useradd --uid 1000 --create-home --home-dir /home/agent --shell /bin/sh agent
-COPY hpd-desktop /opt/hpd/bin/hpd-desktop
 COPY hpd-computer-helper /opt/hpd/bin/hpd-computer-helper
-ENV DISPLAY=:99 \
-    HOME=/home/agent \
-    XDG_RUNTIME_DIR=/tmp/xdg \
-    DBUS_SESSION_BUS_ADDRESS=unix:path=/tmp/xdg/bus \
-    NO_AT_BRIDGE=0 \
-    GTK_MODULES=gail:atk-bridge \
-    PATH=/opt/hpd/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+ENV PATH=/opt/hpd/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 USER 1000:1000
 WORKDIR /home/agent
 

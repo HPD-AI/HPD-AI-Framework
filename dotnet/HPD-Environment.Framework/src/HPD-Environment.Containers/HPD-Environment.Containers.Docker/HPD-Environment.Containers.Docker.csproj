@@ -31,6 +31,7 @@
   <ItemGroup>
     <!-- NuGet itself adds the folders a wildcard matched. -->
     <SandboxFile Include="helpers/**" Folder="%(RecursiveDir)" />
+    <SandboxFile Include="$(MSBuildThisFileDirectory)../../HPD-Environment.HostProcess/Desktop/hpd-desktop" Folder="" />
     <SandboxFile Include="Sandboxing/AppArmor/hpd-sandbox" Folder="apparmor/" PackageFolder="apparmor/" />
     <SandboxFile Include="Sandboxing/THIRD-PARTY-NOTICES.txt" Folder="" />
     <None Remove="helpers/**;Sandboxing/AppArmor/**;Sandboxing/THIRD-PARTY-NOTICES.txt;Sandboxing/Seccomp/derive.py" />

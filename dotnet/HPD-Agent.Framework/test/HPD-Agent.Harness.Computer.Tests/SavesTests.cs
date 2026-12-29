@@ -103,6 +103,12 @@ public sealed class SavesTests : IDisposable
         (await Found(Files(), "notes.txt - Editor")).Should().Equal(Path.Combine(_root, "notes.txt"));
     }
 
+    [Theory]
+    [InlineData("Name:\tx\nNSpid:\t42\n", true)]
+    [InlineData("Name:\tx\nNSpid:\t42\t7\n", false)] // a sandbox that sees the /proc of its container
+    [InlineData("Name:\tx\n", true)]
+    public void ProcessesAreReadOnlyFromAProcThatCountsAsWeDo(string status, bool ours) => Assert.Equal(ours, ProcessFiles.IsOurs(status));
+
     [Fact]
     public void Only_what_is_on_a_writable_mount_is_looked_at()
     {

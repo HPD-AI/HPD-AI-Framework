@@ -13,8 +13,6 @@ internal static class ContainerDesktop
         Engine = new DockerContainersProviderOptions
         {
             EngineSocketPath = System.Environment.GetEnvironmentVariable("HPD_CONTAINER_ENGINE_SOCKET") ?? "/var/run/docker.sock",
-            // The image was built on this host a moment ago and has no registry digest; trusting a local tag is this host's decision.
-            AllowUnpinnedImages = true,
         },
         Desktops =
         {

@@ -1,4 +1,3 @@
-using System.Globalization;
 using System.Text;
 using HPD.Agent.ToolHarness.Computer.Vocabulary;
 
@@ -30,7 +29,7 @@ internal static class LinuxDocuments
     /// <summary>The files a process was started with, from its command line.</summary>
     internal static IReadOnlyList<string> Arguments(int processId)
     {
-        var process = $"/proc/{processId.ToString(CultureInfo.InvariantCulture)}";
+        if (ProcessFiles.Folder(processId) is not { } process) return [];
         string? directory;
         try { directory = new FileInfo($"{process}/cwd").LinkTarget; }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { directory = null; }

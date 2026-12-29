@@ -96,9 +96,11 @@ internal sealed class X11InputBackend : IInputBackend
     /// </summary>
     internal static string? DropsSendEvent(int pid)
     {
+        const string unknown = "the target's libraries cannot be read, so its toolkit is unknown";
+        if (ProcessFiles.Folder(pid) is not { } process) return unknown;
         string maps;
-        try { maps = File.ReadAllText($"/proc/{pid.ToString(CultureInfo.InvariantCulture)}/maps"); }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return "the target's libraries cannot be read, so its toolkit is unknown"; }
+        try { maps = File.ReadAllText($"{process}/maps"); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return unknown; }
         foreach (var (lib, name) in new[] { ("libgtk-3", "GTK 3"), ("libgtk-4", "GTK 4"), ("libcef", "CEF"), ("libelectron", "Electron"), ("/chrome", "Chromium"), ("libQt6WebEngine", "Chromium (QtWebEngine)"), ("libQt5WebEngine", "Chromium (QtWebEngine)") })
             if (maps.Contains(lib, StringComparison.Ordinal)) return $"{name} drops synthetic send_event input";
         return null;
