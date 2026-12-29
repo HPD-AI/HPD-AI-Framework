@@ -13,12 +13,12 @@ public sealed class EnvironmentSettingsTests
     [Fact]
     public void TheBuilder_WritesWhatADefinitionStores()
     {
-        var config = new AgentConfig().UseEnvironment(e => e.In("gpu").Files("project").Files("docs", readOnly: true).Commands().NoInternet());
+        var config = new AgentConfig().UseEnvironment(e => e.On("box").In("gpu").Files("project").Files("docs", readOnly: true).Commands().NoInternet());
 
         var json = JsonSerializer.SerializeToElement(config, HPDJsonContext.Default.AgentConfig).GetProperty("environment");
 
         Assert.Equal(
-            """{"sandbox":"gpu","files":{"docs":"readOnly","project":"readWrite"},"commands":true,"internet":"blocked"}""",
+            """{"name":"box","sandbox":"gpu","files":{"docs":"readOnly","project":"readWrite"},"commands":true,"internet":"blocked"}""",
             JsonSerializer.Serialize(json));
         Assert.Equal(config.Environment, Settings.FromJson<EnvironmentSettings>(json));
     }
@@ -72,6 +72,7 @@ public sealed class EnvironmentSettingsTests
     {
         Assert.Throws<AgentRunConfigurationException>(() => Resolve(new(), new() { Desktop = AgentPartChoice.Named("qa") }));
         Assert.Throws<AgentRunConfigurationException>(() => Resolve(new(), new() { Sandbox = "gpu" }));
+        Assert.Throws<AgentRunConfigurationException>(() => Resolve(new(), new() { Name = "gpu" }));
     }
 
     [Fact]

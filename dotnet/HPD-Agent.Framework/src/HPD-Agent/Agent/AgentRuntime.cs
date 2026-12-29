@@ -136,7 +136,7 @@ public sealed partial class AgentRuntime : IAsyncDisposable
         ChannelOpenedTimeout = composition.ChannelOpenedTimeout;
         DefaultTransport = composition.DefaultTransport;
         Id = composition.RuntimeId;
-        Environment = composition.Environment is { } environment ? new RuntimeEnvironment(environment, Id, composition.HostServices?.GetService(typeof(TimeProvider)) as TimeProvider) : null;
+        Environments = new RuntimeEnvironments(composition.Environments, Id, composition.HostServices?.GetService(typeof(TimeProvider)) as TimeProvider);
         ContentStore = composition.ContentStore;
         Models = new RuntimeModels(composition.DeclaredModels, composition.HostServices?.GetService(typeof(TimeProvider)) as TimeProvider);
         _ownsSessionStore = composition.OwnsSessionStore;
@@ -190,8 +190,11 @@ public sealed partial class AgentRuntime : IAsyncDisposable
     /// <summary>The runtime's id: the one given to <see cref="AgentRuntimeBuilder.WithRuntimeId"/>, or a new one.</summary>
     public string Id { get; }
 
-    /// <summary>The environment the runtime's agents work in, or null when it was built without one.</summary>
-    public RuntimeEnvironment? Environment { get; }
+    /// <summary>The environment of agents that name none, or null when the runtime was built without one.</summary>
+    public RuntimeEnvironment? Environment => Environments.For(null);
+
+    /// <summary>Every environment the runtime was built with, the default one included.</summary>
+    public RuntimeEnvironments Environments { get; }
 
     /// <summary>
     /// The agents this runtime runs: code agents (registered on the runtime builder and by harness subagents,
@@ -809,9 +812,9 @@ public sealed partial class AgentRuntime : IAsyncDisposable
         await StopSharedMiddlewareAsync(failures).ConfigureAwait(false);
         foreach (var middleware in SharedMiddlewares.OfType<IAgentOwnedMiddleware>().Reverse())
             await AttemptAsync(middleware.DisposeAsync).ConfigureAwait(false);
-        // Nothing can use the environment any more.
-        if (Environment is not null)
-            await AttemptAsync(Environment.CloseAsync).ConfigureAwait(false);
+        // Nothing can use the environments any more.
+        foreach (var environment in Environments)
+            await AttemptAsync(environment.CloseAsync).ConfigureAwait(false);
         _runtimeCancellation.Dispose();
         _stopping.Dispose();
 

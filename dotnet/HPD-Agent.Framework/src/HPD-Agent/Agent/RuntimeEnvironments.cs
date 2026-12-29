@@ -1,0 +1,49 @@
+using System.Collections;
+using System.Diagnostics.CodeAnalysis;
+using HPD.Environment.Contracts;
+
+namespace HPD.Agent;
+
+/// <summary>
+/// The environments of a runtime, by name. The one given to <see cref="AgentRuntimeBuilder.WithEnvironment"/> is named <c>default</c>; an agent
+/// that names none works there. Each opens, fails and closes by itself.
+/// </summary>
+public sealed class RuntimeEnvironments : IReadOnlyCollection<RuntimeEnvironment>
+{
+    private readonly Dictionary<string, RuntimeEnvironment> _byName;
+
+    internal RuntimeEnvironments(IReadOnlyDictionary<string, IAgentEnvironment> environments, string runtimeId, TimeProvider? time) =>
+        _byName = environments.ToDictionary(
+            entry => entry.Key, entry => new RuntimeEnvironment(entry.Key, entry.Value, runtimeId, time), StringComparer.Ordinal);
+
+    public int Count => _byName.Count;
+
+    /// <summary>The environment with this name; throws when the runtime does not have it.</summary>
+    public RuntimeEnvironment this[string name] => TryGet(name, out var environment) ? environment : throw Missing(name, _byName.Keys);
+
+    public bool TryGet(string name, [NotNullWhen(true)] out RuntimeEnvironment? environment)
+    {
+        ArgumentNullException.ThrowIfNull(name);
+        return _byName.TryGetValue(name, out environment);
+    }
+
+    public IEnumerator<RuntimeEnvironment> GetEnumerator() => _byName.Values.GetEnumerator();
+    IEnumerator IEnumerable.GetEnumerator() => GetEnumerator();
+
+    /// <summary>Where an agent with these settings works; null when it names no environment and the runtime has no default one.</summary>
+    internal RuntimeEnvironment? For(EnvironmentSettings? settings) =>
+        settings?.Name is { } name ? this[name] : _byName.GetValueOrDefault(EnvironmentPartNames.Default);
+
+    /// <summary>Forgets what a deleted thread had.</summary>
+    internal void Forget(ThreadKey thread)
+    {
+        foreach (var environment in _byName.Values)
+            environment.Forget(thread);
+    }
+
+    internal static AgentEnvironmentException Missing(string name, IEnumerable<string> known) =>
+        new(EnvironmentErrorCodes.PartMissing, MissingText(name, known));
+
+    internal static string MissingText(string name, IEnumerable<string> known) =>
+        $"The runtime has no environment named '{name}'. It has {(known.Any() ? string.Join(", ", known.Order(StringComparer.Ordinal)) : "none")}.";
+}

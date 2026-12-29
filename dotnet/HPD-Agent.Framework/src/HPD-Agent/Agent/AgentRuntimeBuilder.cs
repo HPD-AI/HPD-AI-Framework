@@ -62,7 +62,7 @@ public sealed partial class AgentRuntimeBuilder
     private IAgentStore? _agentStore;
     private HPD.Agent.Channels.IChannelStore? _channelStore;
     private TimeSpan _channelOpenedTimeout = TimeSpan.FromSeconds(5);
-    private HPD.Environment.Contracts.IAgentEnvironment? _environment;
+    private readonly Dictionary<string, HPD.Environment.Contracts.IAgentEnvironment> _environments = new(StringComparer.Ordinal);
     private string? _runtimeId;
     private AgentModelTransportMode? _defaultTransport;
     private AgentConfigValidationLimits? _validationLimits;
@@ -291,13 +291,29 @@ public sealed partial class AgentRuntimeBuilder
     }
 
     /// <summary>
-    /// Sets the environment the runtime's agents work in: their folders, commands and desktops. A runtime has one. It is opened when an agent
+    /// Sets the environment the runtime's agents work in: their folders, commands and desktops. It is opened when an agent
     /// first needs it (<see cref="AgentRuntime.Environment"/>), and the runtime closes what it opened; the object given here stays the
     /// application's. Each agent says what it uses with <see cref="AgentConfigEnvironmentExtensions.UseEnvironment"/>.
+    /// <see cref="AddEnvironment"/> adds more places.
     /// </summary>
     public AgentRuntimeBuilder WithEnvironment(HPD.Environment.Contracts.IAgentEnvironment environment)
     {
-        _environment = environment ?? throw new ArgumentNullException(nameof(environment));
+        ArgumentNullException.ThrowIfNull(environment);
+        _environments[HPD.Environment.Contracts.EnvironmentPartNames.Default] = environment;
+        return this;
+    }
+
+    /// <summary>
+    /// Adds an environment beside the one of <see cref="WithEnvironment"/>, such as a container with another image. Agents work in it when their
+    /// definition names it: <c>UseEnvironment(e =&gt; e.On("gpu"))</c>.
+    /// </summary>
+    public AgentRuntimeBuilder AddEnvironment(string name, HPD.Environment.Contracts.IAgentEnvironment environment)
+    {
+        ArgumentNullException.ThrowIfNull(environment);
+        if (HPD.Environment.Contracts.EnvironmentPartNames.Validate(name) == HPD.Environment.Contracts.EnvironmentPartNames.Default)
+            throw new ArgumentException("The default environment is set with WithEnvironment.", nameof(name));
+        if (!_environments.TryAdd(name, environment))
+            throw new ArgumentException($"The runtime already has an environment named '{name}'.", nameof(name));
         return this;
     }
 
@@ -799,7 +815,7 @@ public sealed partial class AgentRuntimeBuilder
             AgentComponentCatalog.Capture(_catalogAssemblies, _stateFactories, _loggerFactory?.CreateLogger<AgentRuntimeBuilder>()),
             eventComposition.Catalog,
             (_inputComposition ?? AgentInputCompositionHost.ResolveDefault()).Catalog,
-            _environment?.Features);
+            _environments.ToDictionary(environment => environment.Key, environment => environment.Value.Features, StringComparer.Ordinal));
         foreach (var agent in _agents)
         {
             // MCP declarations are checked first so their mistakes carry their codes and source locations.
@@ -880,7 +896,7 @@ public sealed partial class AgentRuntimeBuilder
                     ?? _serviceProvider?.GetService<HPD.Agent.Channels.IChannelStore>()
                     ?? new HPD.Agent.Channels.InMemoryChannelStore(),
                 ChannelOpenedTimeout = _channelOpenedTimeout,
-                Environment = _environment,
+                Environments = new Dictionary<string, HPD.Environment.Contracts.IAgentEnvironment>(_environments, StringComparer.Ordinal),
                 RuntimeId = _runtimeId ?? Guid.NewGuid().ToString("N"),
                 DefaultTransport = _defaultTransport,
                 ValidationLimits = _validationLimits,
@@ -1118,7 +1134,7 @@ public sealed partial class AgentRuntimeBuilder
         public required IAgentStore AgentStore { get; init; }
         public required HPD.Agent.Channels.IChannelStore ChannelStore { get; init; }
         public TimeSpan ChannelOpenedTimeout { get; init; } = TimeSpan.FromSeconds(5);
-        public HPD.Environment.Contracts.IAgentEnvironment? Environment { get; init; }
+        public required IReadOnlyDictionary<string, HPD.Environment.Contracts.IAgentEnvironment> Environments { get; init; }
         public required string RuntimeId { get; init; }
         public AgentModelTransportMode? DefaultTransport { get; init; }
         public AgentConfigValidationLimits? ValidationLimits { get; init; }

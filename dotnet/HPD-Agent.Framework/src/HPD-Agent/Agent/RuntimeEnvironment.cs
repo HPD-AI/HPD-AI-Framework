@@ -5,7 +5,7 @@ using HPD.Environment.Contracts;
 namespace HPD.Agent;
 
 /// <summary>
-/// The environment a runtime's agents work in. The runtime opens it when an agent first needs it and closes what it opened when it is disposed.
+/// One environment of a runtime. The runtime opens it when an agent first needs it and closes what it opened when it is disposed.
 /// </summary>
 public sealed class RuntimeEnvironment
 {
@@ -19,9 +19,9 @@ public sealed class RuntimeEnvironment
     private IEnvironmentSession? _session;
     private bool _closed;
 
-    internal RuntimeEnvironment(IAgentEnvironment environment, string runtimeId, TimeProvider? time = null)
+    internal RuntimeEnvironment(string name, IAgentEnvironment environment, string runtimeId, TimeProvider? time = null)
     {
-        (_environment, _runtimeId, _time) = (environment, runtimeId, time ?? TimeProvider.System);
+        (Name, _environment, _runtimeId, _time) = (name, environment, runtimeId, time ?? TimeProvider.System);
         _forgotAt = _time.GetTimestamp();
     }
 
@@ -33,6 +33,9 @@ public sealed class RuntimeEnvironment
 
     /// <summary>How many threads' last access is kept.</summary>
     internal int RememberedCount => _lastUsed.Count;
+
+    /// <summary>Its name in the runtime.</summary>
+    public string Name { get; }
 
     /// <summary>What it offers and what it was declared with.</summary>
     public EnvironmentFeatures Features => _environment.Features;
@@ -85,7 +88,7 @@ public sealed class RuntimeEnvironment
         {
             var session = await OpenLockedAsync(cancellationToken).ConfigureAwait(false);
             if (!_bound.TryGetValue(settings, out bound!))
-                _bound.Add(settings, bound = new Bound(session));
+                _bound.Add(settings, bound = new Bound(Name, session));
         }
         finally { _gate.Release(); }
 
@@ -118,7 +121,7 @@ public sealed class RuntimeEnvironment
         return replaced;
 
         void Replaced(string kind, string name) =>
-            replaced.Add(new() { EnvironmentId = bound.SessionId, PartKind = kind, PartName = name });
+            replaced.Add(new() { EnvironmentId = bound.SessionId, EnvironmentName = Name, PartKind = kind, PartName = name });
     }
 
     /// <summary>Forgets what a deleted thread had.</summary>
@@ -199,7 +202,7 @@ public sealed class RuntimeEnvironment
     /// The access of every agent with the same settings. The bindings are kept while the sandbox behind them is the same, because language
     /// servers and debuggers are kept by binding.
     /// </summary>
-    private sealed class Bound(IEnvironmentSession session)
+    private sealed class Bound(string name, IEnvironmentSession session)
     {
         internal string SessionId => session.Id;
 
@@ -231,8 +234,7 @@ public sealed class RuntimeEnvironment
                     _process = new RuntimeProcessExecutionBinding
                     {
                         EnvironmentId = session.Id,
-                        // A runtime has one environment, and nobody named it.
-                        EnvironmentName = EnvironmentPartNames.Default,
+                        EnvironmentName = name,
                         SandboxName = access.Sandbox,
                         EnvironmentRevision = 1,
                         Platform = commands.Platform,

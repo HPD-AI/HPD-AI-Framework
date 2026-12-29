@@ -21,9 +21,9 @@ public sealed class AgentRuntimeComposition
         AgentComponentCatalog components,
         AgentEventCatalog events,
         AgentInputCatalog inputs,
-        HPD.Environment.Contracts.EnvironmentFeatures? environment = null)
+        IReadOnlyDictionary<string, HPD.Environment.Contracts.EnvironmentFeatures>? environments = null)
     {
-        Environment = environment;
+        Environments = environments ?? new Dictionary<string, HPD.Environment.Contracts.EnvironmentFeatures>();
         Providers = providers;
         Components = components;
         ToolHarnesses = components.Harnesses.Values
@@ -54,8 +54,8 @@ public sealed class AgentRuntimeComposition
     /// <summary>The middleware agents can declare in <c>middlewares[].name</c>, by identity.</summary>
     public IReadOnlyList<MiddlewareDescriptor> Middleware { get; }
 
-    /// <summary>What the runtime's environment offers and was declared with, or null when the runtime has none.</summary>
-    public HPD.Environment.Contracts.EnvironmentFeatures? Environment { get; }
+    /// <summary>What each of the runtime's environments offers and was declared with, by the name agents use in <c>environment.name</c>.</summary>
+    public IReadOnlyDictionary<string, HPD.Environment.Contracts.EnvironmentFeatures> Environments { get; }
 
     /// <summary>The events the runtime's agents emit and its session store keeps.</summary>
     public AgentEventCatalog Events { get; }

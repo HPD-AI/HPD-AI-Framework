@@ -3905,7 +3905,7 @@ internal sealed partial class Agent : IAsyncDisposable
                 .Where(static message => message.GetSource() != AgentMessageSource.UserInput)
                 .ToArray();
 
-            foreach (var replaced in UsesEnvironment && Runtime.Environment is { } environment
+            foreach (var replaced in UsesEnvironment && Runtime.Environments.For(Config?.Environment) is { } environment
                 ? await environment.BindAsync(
                     beforeTurnContext.RuntimeCapabilities,
                     thread is null ? null : new ThreadKey(thread.SessionId, thread.Id),
@@ -5369,7 +5369,7 @@ internal sealed partial class Agent : IAsyncDisposable
                         // A terminating function still owns a tool result. Commit and emit it before stopping.
                         if (state.IsTerminated) break;
 
-                        if (UsesEnvironment && Runtime.Environment is { } used)
+                        if (UsesEnvironment && Runtime.Environments.For(Config?.Environment) is { } used)
                             await used.ThrowIfLostAsync(agentContext.RuntimeCapabilities, Config, effectiveRunConfig, effectiveCancellationToken).ConfigureAwait(false);
                     }
                     else

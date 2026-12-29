@@ -4,7 +4,7 @@ using HPD.Environment.Contracts;
 namespace HPD.Agent;
 
 /// <summary>
-/// What an agent takes from its runtime's environment: the <c>environment</c> section of a definition. It never says which kind of environment
+/// Where an agent works and what it takes from there: the <c>environment</c> section of a definition. It never says which kind of environment
 /// that is, so the same definition works in every runtime whose environment has what it asks for.
 /// </summary>
 /// <remarks>
@@ -15,7 +15,10 @@ namespace HPD.Agent;
 [JsonConverter(typeof(SettingsJsonConverter<EnvironmentSettings>))]
 public sealed partial record EnvironmentSettings
 {
-    /// <summary>The sandbox the agent works in; null is the default one. A run cannot choose it.</summary>
+    /// <summary>The environment the agent works in; null is the default one. A run cannot choose it.</summary>
+    public partial string? Name { get; init; }
+
+    /// <summary>The sandbox in it the agent works in; null is the default one. A run cannot choose it.</summary>
     public partial string? Sandbox { get; init; }
 
     /// <summary>The folders the agent may use; null is every folder as offered.</summary>
@@ -33,9 +36,9 @@ public sealed partial record EnvironmentSettings
     /// <summary>Whether the agent's commands may use the internet access of its sandbox.</summary>
     [RunConfig(Combine.Limit)] public partial AgentInternetAccess? Internet { get; init; }
 
-    /// <summary>Whether a runtime without an environment cannot satisfy the settings.</summary>
+    /// <summary>Whether a runtime without a default environment cannot satisfy the settings.</summary>
     internal bool AsksForSomething() =>
-        Sandbox is not null || Files is { GrantsNothing: false } || Commands == true || Desktop?.Name is not null || Browser?.Name is not null;
+        Name is not null || Sandbox is not null || Files is { GrantsNothing: false } || Commands == true || Desktop?.Name is not null || Browser?.Name is not null;
 
     /// <summary>Whether the settings give the agent a feature its environment offers.</summary>
     internal bool Grants(string feature) => feature switch
@@ -69,7 +72,7 @@ public sealed partial record EnvironmentSettings
 public static class AgentConfigEnvironmentExtensions
 {
     /// <summary>
-    /// Says what the agent uses of its runtime's environment. What is not mentioned stays as the environment offers it for files, commands and
+    /// Says where the agent works and what it uses there. What is not mentioned stays as the environment offers it for files, commands and
     /// internet, and unused for a desktop and a browser: <c>e =&gt; e.Files(readOnly: true)</c> still lets the agent run commands, which cannot
     /// write either. A tool harness gives the agent the tools; this gives it the permission.
     /// </summary>
@@ -84,7 +87,7 @@ public static class AgentConfigEnvironmentExtensions
     }
 }
 
-/// <summary>Collects what an agent uses of its runtime's environment.</summary>
+/// <summary>Collects where an agent works and what it uses there.</summary>
 public sealed class EnvironmentAccessBuilder
 {
     private readonly Dictionary<string, FolderAccess> _folders = new(StringComparer.Ordinal);
@@ -92,7 +95,14 @@ public sealed class EnvironmentAccessBuilder
 
     internal EnvironmentAccessBuilder() { }
 
-    /// <summary>Works in the sandbox with this name instead of the default one.</summary>
+    /// <summary>Works in the environment with this name (<see cref="AgentRuntimeBuilder.AddEnvironment"/>) instead of the default one.</summary>
+    public EnvironmentAccessBuilder On(string environment)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(environment);
+        return With(_settings with { Name = environment });
+    }
+
+    /// <summary>Works in the sandbox with this name instead of the environment's default one.</summary>
     public EnvironmentAccessBuilder In(string sandbox)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(sandbox);

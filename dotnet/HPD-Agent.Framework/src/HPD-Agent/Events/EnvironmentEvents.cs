@@ -13,6 +13,8 @@ public sealed record EnvironmentPartReplacedEvent : AgentEnvironmentEvent
     public override HPD.Events.EventKind Kind { get; init; } = HPD.Events.EventKind.Lifecycle;
     /// <summary>Gets the id of the open environment.</summary>
     public required string EnvironmentId { get; init; }
+    /// <summary>Gets the environment's name in the runtime.</summary>
+    public required string EnvironmentName { get; init; }
     /// <summary>Gets what was replaced, such as <c>sandbox</c>.</summary>
     public required string PartKind { get; init; }
     /// <summary>Gets its name in the environment.</summary>

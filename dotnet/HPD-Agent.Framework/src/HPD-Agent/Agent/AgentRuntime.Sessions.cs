@@ -312,7 +312,7 @@ public sealed partial class AgentRuntime
                 }
                 await store.DeleteThreadAsync(sessionId, member.Id, cancellationToken).ConfigureAwait(false);
                 AgentEventRoutes.Forget(_eventCoordinator, new ThreadKey(sessionId, member.Id));
-                Environment?.Forget(new ThreadKey(sessionId, member.Id));
+                Environments.Forget(new ThreadKey(sessionId, member.Id));
             }
             await DeleteThreadContentAsync(sessionId, subtree.Select(static member => member.Id), cancellationToken)
                 .ConfigureAwait(false);
@@ -354,7 +354,7 @@ public sealed partial class AgentRuntime
         foreach (var thread in threads)
         {
             AgentEventRoutes.Forget(_eventCoordinator, thread.Key);
-            Environment?.Forget(thread.Key);
+            Environments.Forget(thread.Key);
         }
         if (ContentStore is IContentStoreLifecycle lifecycle)
         {
