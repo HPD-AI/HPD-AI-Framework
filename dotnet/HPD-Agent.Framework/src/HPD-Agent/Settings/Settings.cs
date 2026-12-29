@@ -112,6 +112,14 @@ public static class Settings
         return found;
     }
 
+    /// <summary>Lists each member the instance sets that a run may set only in code (<see cref="RunConfigAttribute.CodeOnly"/>), by <c>path.member</c>.</summary>
+    internal static IReadOnlyList<ProcessLocalValue> CodeOnlyValues<T>(T settings, string path) where T : class, ISettings<T>
+    {
+        var found = new List<ProcessLocalValue>();
+        foreach (var member in T.Members) member.CollectCodeOnly(settings, path + ".", found);
+        return found;
+    }
+
     /// <summary>Returns the instance without its process-local members, at any depth of nested groups; out-of-band members stay.</summary>
     internal static T ClearProcessLocal<T>(T settings) where T : class, ISettings<T>
     {
@@ -286,6 +294,8 @@ public static class Settings
                 ?? throw Error("override_unknown_member", location, $"{location} is not a known setting; names are case-sensitive.");
             if (run && !member.RunSettable)
                 throw Error("override_not_overridable", location, $"{location} cannot be changed for a run.");
+            if (run && member.CodeOnly)
+                throw Error("override_not_overridable", location, $"{location} can only be chosen in code, not by a run configuration that is sent or stored.");
             if (property.Value.ValueKind == JsonValueKind.Null)
             {
                 if (!member.Nullable) throw Error("override_null_not_allowed", location, $"{location} cannot be null.");

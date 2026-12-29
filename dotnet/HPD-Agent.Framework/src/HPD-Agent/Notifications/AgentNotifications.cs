@@ -441,7 +441,7 @@ internal sealed class AgentNotificationDispatcher : IDisposable
             ThreadId = address.ThreadId,
             RunConfig = runConfig,
             SubAgentRunConfigs = subAgentRunConfigs,
-            Limits = limits
+            Limits = limits?.ToContinue()
         };
         var replaced = new List<AgentNotification>();
         try

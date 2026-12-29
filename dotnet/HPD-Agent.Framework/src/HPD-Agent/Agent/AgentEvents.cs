@@ -549,12 +549,12 @@ public record MessageTurnStartedEvent : AgentTurnEvent
     public AgentSecuritySettings? Security { get; init; }
 
     /// <summary>
-    /// Gets the environment settings of the run, or null when it has none of its own. Work the run causes keeps them after a restart too.
+    /// Gets what the run's own environment settings take away, or null when that is nothing; <see cref="Place"/> says where it works. Work the run causes keeps them after a restart too.
     /// </summary>
     public EnvironmentSettings? Environment { get; init; }
 
     /// <summary>
-    /// Gets where the run works, or null when that is the runtime's default environment. Work the run causes stays there after a restart too.
+    /// Gets where the run works, or null when nobody said and that is the runtime's default environment. Work the run causes stays there after a restart too.
     /// </summary>
     public RunPlace? Place { get; init; }
 }

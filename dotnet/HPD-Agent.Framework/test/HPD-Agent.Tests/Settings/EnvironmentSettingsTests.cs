@@ -68,12 +68,8 @@ public sealed class EnvironmentSettingsTests
     }
 
     [Fact]
-    public void ARunCannotChoose()
-    {
+    public void ARunCannotChooseADesktop() =>
         Assert.Throws<AgentRunConfigurationException>(() => Resolve(new(), new() { Desktop = AgentPartChoice.Named("qa") }));
-        Assert.Throws<AgentRunConfigurationException>(() => Resolve(new(), new() { Sandbox = "gpu" }));
-        Assert.Throws<AgentRunConfigurationException>(() => Resolve(new(), new() { Name = "gpu" }));
-    }
 
     [Fact]
     public void AHigherLayer_CannotUndoWhatALowerOneTookAway()

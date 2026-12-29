@@ -177,6 +177,28 @@ public sealed class RunConfigTrustBoundaryTests : IDisposable
         (await response.Content.ReadAsStringAsync()).Should().Contain("workspace");
     }
 
+    // Code may choose where a run works. A caller may not, for the agent, its subagents or theirs.
+    [Theory]
+    [InlineData("name")]
+    [InlineData("sandbox")]
+    public async Task ACallerCannotChooseWhereARunWorks(string member)
+    {
+        JsonObject Place() => new() { ["environment"] = new JsonObject { [member] = "another" } };
+        Action<JsonObject>[] changes =
+        [
+            input => input["runConfig"] = Place(),
+            input => input["subAgentRunConfigs"] = new JsonArray(Place()),
+            input => input["subAgentRunConfigs"] = new JsonArray(new JsonObject { ["descendantDefaults"] = Place() }),
+        ];
+        foreach (var change in changes)
+        {
+            var response = await PostAsync(GuardedAgent, new AgentRunConfig(), subAgentRunConfigs: null, change);
+
+            response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+            (await response.Content.ReadAsStringAsync()).Should().Contain($"environment.{member} can only be chosen in code");
+        }
+    }
+
     // A caller may make security stricter: requiring permission for a tool is accepted.
     [Fact]
     public async Task CallerTighteningOverride_IsAccepted()

@@ -301,15 +301,28 @@ public partial class AgentRunConfig
     #region Environment
 
     /// <summary>
-    /// Gets or sets the most this run may use of the runtime's environment. It can only take away from the agent's
-    /// <see cref="AgentConfig.Environment"/>, and what it takes away is also gone for the subagents the run starts.
+    /// Gets or sets where this run works and the most it may use there. A <see cref="EnvironmentSettings.Name"/> or
+    /// <see cref="EnvironmentSettings.Sandbox"/> wins over the agent's own <see cref="AgentConfig.Environment"/>, for this run and the work it
+    /// starts; the session does not remember it, and files do not move. A subagent that names its own place keeps it; one that names none
+    /// works where the run does, and <see cref="SubAgentRunConfig"/> can choose for either.
     /// </summary>
+    /// <remarks>
+    /// Only code can choose the place: a run configuration sent over the web API that names one is refused. Everything else here can only take
+    /// away from what the agent's definition has, and is also gone for the subagents the run starts.
+    /// </remarks>
     [JsonConverter(typeof(RunSettingsJsonConverter<EnvironmentSettings>))]
     public EnvironmentSettings? Environment { get; set; }
 
     /// <summary>Where the run works. The runtime sets it; before that it is where the run works that caused this one.</summary>
     [JsonIgnore]
     internal RunPlace? Place { get; set; }
+
+    /// <summary>
+    /// Whether the place in the agent's definition does not count: the run carries on for one that worked in <see cref="Place"/>, or its agent
+    /// is a copy of the one that did, with that one's definition.
+    /// </summary>
+    [JsonIgnore]
+    internal bool FollowsCaller { get; set; }
 
     #endregion
 

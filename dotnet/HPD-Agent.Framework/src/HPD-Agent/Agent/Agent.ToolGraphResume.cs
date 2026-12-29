@@ -58,7 +58,7 @@ internal sealed partial class Agent
 
         var record = ledger.Record;
         var runConfig = CaptureRunConfig(_runtimeContext?.RunConfig);
-        operation.Snapshot.Limits?.ApplyTo(runConfig, Config?.Security);
+        operation.Snapshot.Limits?.ToContinue().ApplyTo(runConfig, Config?.Security);
         var cancellation = new CancellationTokenSource();
         var sessionState = MiddlewareState.LoadFromSession(session, _stateFactories);
         var threadState = MiddlewareState.LoadFromThread(thread, _stateFactories);
@@ -75,9 +75,9 @@ internal sealed partial class Agent
                     CancellationToken.None).ConfigureAwait(false);
             }
             var capabilities = new RuntimeCapabilityRegistry(_runtimeContext?.RuntimeCapabilities);
-            var place = runConfig.Place = RunPlace.Of(Config?.Environment, runConfig.Place);
+            var place = runConfig.Place = RunPlace.Of(runConfig, Config?.Environment);
             // Not for the thread: that its sandbox is a new one is for the agent's next turn to say.
-            if (UsesEnvironment && Runtime.Environments.For(place, Config!, Runtime.Composition) is { } environment)
+            if (EnvironmentFor(place, runConfig) is { } environment)
                 await environment.BindAsync(capabilities, thread: null, Config, runConfig, RuntimeOptions.RuntimeStopping).ConfigureAwait(false);
             capabilities.Seal();
             var context = new AgentContext(

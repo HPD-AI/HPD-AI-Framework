@@ -62,6 +62,12 @@ public sealed class RunConfigAttribute : Attribute
 
     /// <summary>Gets the combine rule.</summary>
     public Combine Combine { get; }
+
+    /// <summary>
+    /// Gets or sets whether only code may set the member for a run. A run configuration that arrives as a document (over the web API, for
+    /// example) and names it is refused, because whoever sends one must not decide it.
+    /// </summary>
+    public bool CodeOnly { get; set; }
 }
 
 /// <summary>

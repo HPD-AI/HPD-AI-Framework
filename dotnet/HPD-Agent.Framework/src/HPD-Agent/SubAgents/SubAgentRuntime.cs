@@ -1036,7 +1036,7 @@ internal static class SubAgentRuntime
         child.Security = boundary.Security;
 
         // The child has its own definition's environment access; what the parent's run took away is gone for it too.
-        boundary.Environment = parent.Environment;
+        boundary.Environment = EnvironmentSettings.LimitsOf(parent.Environment);
         resets = System.Collections.Immutable.ImmutableArray<string>.Empty;
         RunSections.Environment.Compose(boundary, ref resets, child, RunSections.LocalResets(child, "environment"));
         child.Environment = boundary.Environment;
@@ -1063,6 +1063,10 @@ internal static class SubAgentRuntime
         var runConfig = AgentRunConfigSnapshot.Capture((AgentRunConfig?)childRun, childAgent.ProviderComposition)
             ?? new AgentRunConfig();
         InheritControllerBoundary(runConfig, controllingContext?.RunConfig);
+        // A copy of its parent has the place of the parent's definition, which says nothing about the copy.
+        if (controllingContext?.RunConfig.SubAgentCatalogPin is { } pin &&
+            pin.Catalog.Declarations.TryGetValue(capabilityId, out var declaration) && declaration.Definition.Configuration is ParentAgentConfiguration)
+            runConfig.FollowsCaller = true;
         // Subagent settings reach every matching child; a child that does not use ToolGraph has no limits to override.
         if (childAgent.Config?.ToolGraph is null)
             runConfig.ToolGraph = null;

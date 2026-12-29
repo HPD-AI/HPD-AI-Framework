@@ -8,7 +8,7 @@ namespace HPD.Agent;
 /// the turn that reports its background work. Only what takes something away is passed on: a run that approves everything by itself does not make
 /// the runs it causes do so.
 /// </summary>
-internal sealed record RunLimits(AgentSecuritySettings? Security, EnvironmentSettings? Environment, RunPlace? Place = null)
+internal sealed record RunLimits(AgentSecuritySettings? Security, EnvironmentSettings? Environment, RunPlace? Place = null, bool Continues = false)
 {
     private static readonly AsyncLocal<Scope?> s_scope = new();
 
@@ -16,7 +16,7 @@ internal sealed record RunLimits(AgentSecuritySettings? Security, EnvironmentSet
     internal static RunLimits? Current => s_scope.Value?.Limits;
 
     internal static RunLimits? Of(AgentRunConfig? run) =>
-        run is { Security: null, Environment: null, Place: null } or null ? null : new RunLimits(run.Security, run.Environment, run.Place);
+        run is null ? null : Of(run.Security, run.Environment, run.Place);
 
     /// <summary>What the run of execution <paramref name="threadExecutionId"/> was limited to, by the events of its thread, or null.</summary>
     internal static RunLimits? Of(IEnumerable<AgentEvent> events, string? threadExecutionId) =>
@@ -25,7 +25,14 @@ internal sealed record RunLimits(AgentSecuritySettings? Security, EnvironmentSet
             ? Of(started) : null;
 
     private static RunLimits? Of(MessageTurnStartedEvent started) =>
-        started is { Security: null, Environment: null, Place: null } ? null : new RunLimits(started.Security, started.Environment, started.Place);
+        Of(started.Security, started.Environment, started.Place);
+
+    // A place the run configuration names is part of Place. Passed on as a choice, it would win over what the agent of the other run says.
+    private static RunLimits? Of(AgentSecuritySettings? security, EnvironmentSettings? environment, RunPlace? place)
+    {
+        environment = EnvironmentSettings.LimitsOf(environment);
+        return security is null && environment is null && place is null ? null : new RunLimits(security, environment, place);
+    }
 
     /// <summary>
     /// Makes the limits of <paramref name="run"/> current until the result is disposed. After that they are gone also for whatever still runs
@@ -41,7 +48,14 @@ internal sealed record RunLimits(AgentSecuritySettings? Security, EnvironmentSet
     {
         RunSections.Compose(run, new AgentRunConfig { Security = SecurityOver(run, definition), Environment = Environment });
         run.Place = Place ?? run.Place;
+        run.FollowsCaller |= Continues && Place is not null;
     }
+
+    /// <summary>
+    /// The limits for a run that carries on for this one: the same agent on the same thread, which reports its background work or goes on with
+    /// its goal. It works in the same place, whatever the agent's definition says.
+    /// </summary>
+    internal RunLimits ToContinue() => this with { Continues = true };
 
     private AgentSecuritySettings? SecurityOver(AgentRunConfig run, AgentSecuritySettings? definition)
     {

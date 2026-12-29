@@ -144,7 +144,7 @@ public sealed class AgentConfigSettingsGenerator : IIncrementalGenerator
     private sealed class Member
     {
         public string Name = "", Camel = "", Accessibility = "public", TypeText = "", ItemTypeText = "", Codec = "", PropertyType = "";
-        public Kind Kind; public bool Run, Nullable, OutOfBand; public int Combine; public bool IsEnum; public string GroupType = ""; public string? LimitRule; public bool GroupRun;
+        public Kind Kind; public bool Run, CodeOnly, Nullable, OutOfBand; public int Combine; public bool IsEnum; public string GroupType = ""; public string? LimitRule; public bool GroupRun;
     }
 
     private static readonly SymbolDisplayFormat TypeFormat = SymbolDisplayFormat.FullyQualifiedFormat
@@ -252,6 +252,7 @@ public sealed class AgentConfigSettingsGenerator : IIncrementalGenerator
                 continue;
             }
             member.Run = run is not null;
+            member.CodeOnly = run?.NamedArguments.FirstOrDefault(pair => pair.Key == "CodeOnly").Value.Value is true;
             if (member.Kind == Kind.ProcessLocal && run is { ConstructorArguments: { Length: 1 } localArguments } && localArguments[0].Value is int localRule && localRule != 0)
             { diagnostics.Add(new DiagnosticInfo(InvalidMember, where, property.Name, "is a [ProcessLocal] member, which a run replaces as a whole; only Combine.Replace is valid")); continue; }
             if (run is { ConstructorArguments: { Length: 1 } arguments } && arguments[0].Value is int rule) member.Combine = rule;
@@ -570,7 +571,7 @@ public sealed class AgentConfigSettingsGenerator : IIncrementalGenerator
                     }
                     call = $"global::HPD.Agent.SettingsMember.Value<{self}, {m.TypeText}>(\"{m.Camel}\", \"{m.Name}\", {run}, {bit}, {(m.Nullable ? "true" : "false")}, {get}, {set}, {clear}, {isSet}, {m.Codec})"; break;
             }
-            sb.AppendLine($"        {call},");
+            sb.AppendLine($"        {call}{(m.CodeOnly ? ".OnlyInCode()" : "")},");
         }
         sb.AppendLine("    };");
         sb.AppendLine("}");

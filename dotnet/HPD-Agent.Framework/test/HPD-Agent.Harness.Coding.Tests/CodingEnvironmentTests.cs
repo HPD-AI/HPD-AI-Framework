@@ -413,6 +413,65 @@ public sealed class CodingEnvironmentTests : IDisposable
         Assert.Empty(Files(_project));
     }
 
+    [RequiresBubblewrapFact]
+    public async Task ARunConfigChoosesThePlace_ForThatRunOnly_AndAddsNoRights()
+    {
+        var model = new Script(Command("echo x > one.txt"));
+        await using var runtime = await TwoPlacesAsync(model, Coder().UseEnvironment(e => e.On("default")));
+        var session = (await runtime.CreateSessionAsync()).SessionId;
+        System.Collections.Concurrent.ConcurrentQueue<RunPlace?> places = [];
+        using var started = runtime.Subscribe<MessageTurnStartedEvent>(turn => places.Enqueue(turn.Place));
+
+        await RunInAsync(runtime, session, new() { Environment = new() { Name = "docs" } });
+        Assert.Equal(["one.txt"], Files(_docs));
+
+        model.Restart(Command("echo x > two.txt"));
+        await RunInAsync(runtime, session);
+        Assert.Equal(["two.txt"], Files(_project));
+
+        model.Restart(Call("WriteFile", new { path = "three.txt", content = "x" }));
+        await RunInAsync(runtime, session, new() { Environment = new() { Name = "docs", Files = AgentFileAccess.ReadOnly } });
+        Assert.Single(model.Results);
+        Assert.Equal(["one.txt"], Files(_docs));
+        await ArrivedAsync(places, 3);
+        Assert.Equal([new RunPlace("docs"), null, new RunPlace("docs")], places);
+    }
+
+    [Fact]
+    public async Task ARunConfigThatNamesAPlaceThatIsNotThere_FailsTheRun()
+    {
+        await using var runtime = await TwoPlacesAsync(new Script(), Coder(), first: new LocalEnvironment(_project));
+
+        var error = await Assert.ThrowsAsync<AgentEnvironmentException>(() => RunAsync(runtime, new() { Environment = new() { Name = "gone" } }));
+        Assert.Equal(EnvironmentErrorCodes.PartMissing, error.Code);
+        Assert.Contains("docs", error.Message, StringComparison.Ordinal);
+    }
+
+    /// <summary>The worker names no place. The agent's own definition says "default".</summary>
+    [RequiresBubblewrapTheory]
+    [InlineData(null, "docs")]
+    [InlineData("default", "default")]
+    public async Task ASubAgentWritesWhereItsConfigSays_OrElseWithItsCaller(string? subAgents, string expected)
+    {
+        var model = new Script(
+            new ScriptedCall("SubAgents", new
+            {
+                invocation = new { mode = "synchronous" },
+                arguments = new { request = new { action = "worker", input = "Write child.txt.", context = "fresh" } }
+            }))
+        { Child = [Call("WriteFile", new { path = "child.txt", content = "x" })] };
+        await using var runtime = await TwoPlacesAsync(model, Coder().UseEnvironment(e => e.On("default")));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+
+        await runtime.RunAsync("Go.", (await runtime.CreateSessionAsync()).SessionId, cancellationToken: timeout.Token,
+            runConfig: new() { Environment = new() { Name = "docs" } },
+            subAgentRunConfigs: subAgents is null ? null : [new() { Target = SubAgentTarget.All, Environment = new() { Name = subAgents } }]);
+
+        Assert.Single(model.ChildResults);
+        Assert.Equal(expected == "docs" ? ["child.txt"] : [], Files(_docs));
+        Assert.Equal(expected == "docs" ? [] : ["child.txt"], Files(_project));
+    }
+
     [Fact]
     public async Task APlaceThatIsGone_OrLacksWhatTheAgentNeeds_IsRefused_InsteadOfUsingTheDefault()
     {
@@ -440,10 +499,10 @@ public sealed class CodingEnvironmentTests : IDisposable
             if (store is not null) builder.WithSessionStore(store);
         });
 
-    private static async Task RunInAsync(AgentRuntime runtime, string session)
+    private static async Task RunInAsync(AgentRuntime runtime, string session, AgentRunConfig? run = null)
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
-        await runtime.RunAsync("Go.", session, cancellationToken: timeout.Token);
+        await runtime.RunAsync("Go.", session, runConfig: run, cancellationToken: timeout.Token);
     }
 
     private static string[] Files(string folder) => [.. Directory.GetFiles(folder).Select(file => Path.GetFileName(file)).Order()];
@@ -492,17 +551,18 @@ public sealed class CodingEnvironmentTests : IDisposable
     }
 
     // A subscriber is called on its own task, so it can get an event after the run that caused it has ended.
-    private static async Task ArrivedAsync<T>(System.Collections.Concurrent.ConcurrentQueue<T> events)
+    private static async Task ArrivedAsync<T>(System.Collections.Concurrent.ConcurrentQueue<T> events, int count = 1)
     {
-        for (var wait = System.Diagnostics.Stopwatch.StartNew(); events.IsEmpty && wait.Elapsed < TimeSpan.FromSeconds(10);)
+        for (var wait = System.Diagnostics.Stopwatch.StartNew(); events.Count < count && wait.Elapsed < TimeSpan.FromSeconds(10);)
             await Task.Delay(10);
     }
 
     /// <summary>The turn that reports background work a restart interrupted is limited like the run that started the work.</summary>
     [RequiresBubblewrapTheory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task ATurnThatReportsWorkAfterARestart_KeepsTheLimitsOfItsRun(bool limited)
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    public async Task ATurnThatReportsWorkAfterARestart_KeepsTheLimitsAndThePlaceOfItsRun(bool limited, bool elsewhere)
     {
         var disk = Path.Combine(_root.FullName, "disk");
         var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -532,7 +592,8 @@ public sealed class CodingEnvironmentTests : IDisposable
             .WithFileSessionStore(sessions)
             .WithPermissions(AuthorizationMode.Bypass)
             .WithEnvironment(new LocalEnvironment(_project))
-            .AddAgent("coder", Coder().WithNativeFunction(wait).WithToolGraph().WithProvider(ScriptedProvider.Key, "scripted-model", "sk-test"))
+            .AddEnvironment("docs", new LocalEnvironment(_docs))
+            .AddAgent("coder", Coder().UseEnvironment(e => e.On("default")).WithNativeFunction(wait).WithToolGraph().WithProvider(ScriptedProvider.Key, "scripted-model", "sk-test"))
             .BuildAsync();
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
 
@@ -542,7 +603,8 @@ public sealed class CodingEnvironmentTests : IDisposable
         {
             thread = (await first.CreateSessionAsync()).Key;
             await first.RunAsync("Go.", thread.SessionId, cancellationToken: timeout.Token,
-                runConfig: limited ? new AgentRunConfig { Environment = new() { Files = AgentFileAccess.ReadOnly } } : null);
+                runConfig: limited ? new() { Environment = new() { Files = AgentFileAccess.ReadOnly } }
+                    : elsewhere ? new() { Environment = new() { Name = "docs" } } : null);
             await entered.Task.WaitAsync(timeout.Token);
             // What another process would find if this one stopped now. A claim would only end with its lease.
             foreach (var file in Directory.EnumerateFiles(Path.Combine(_root.FullName, "sessions"), "*", SearchOption.AllDirectories))
@@ -563,7 +625,9 @@ public sealed class CodingEnvironmentTests : IDisposable
         await ended.Task.WaitAsync(timeout.Token);
 
         Assert.Equal(3, model.Results.Count);
-        Assert.Equal(limited ? [] : ["after.txt", "before.txt", "during.txt"], Directory.GetFiles(_project).Select(Path.GetFileName).Order());
+        string[] written = limited ? [] : ["after.txt", "before.txt", "during.txt"];
+        Assert.Equal(elsewhere ? [] : written, Files(_project));
+        Assert.Equal(elsewhere ? written : [], Files(_docs));
     }
 
     private static AgentConfig Coder() => new AgentConfig { Name = "coder" }.WithToolHarness<CodingToolHarness>();
@@ -605,6 +669,7 @@ public sealed class CodingEnvironmentTests : IDisposable
     {
         private readonly List<string> _results = [];
         private ScriptedCall[] _calls = calls;
+        private int _round;
 
         internal ScriptedCall[] Child { get; init; } = [];
         internal List<string> Results => _results;
@@ -619,6 +684,7 @@ public sealed class CodingEnvironmentTests : IDisposable
         internal void Restart(params ScriptedCall[] next)
         {
             _calls = next;
+            _round++;
             _results.Clear();
         }
 
@@ -638,14 +704,14 @@ public sealed class CodingEnvironmentTests : IDisposable
 
             for (var index = 0; index < plan.Length; index++)
             {
-                if (results.TryGetValue($"call-{index}", out var result))
+                if (results.TryGetValue($"call-{_round}-{index}", out var result))
                 {
                     if (collected.Count == index) collected.Add(result.Result?.ToString() ?? "");
                     continue;
                 }
 
                 if (tools.Contains(plan[index].Tool))
-                    yield return Update($"call-{index}", plan[index].Tool, plan[index].Args);
+                    yield return Update($"call-{_round}-{index}", plan[index].Tool, plan[index].Args);
                 else if (!messages.Last().Contents.OfType<FunctionResultContent>().Any(last => last.CallId.StartsWith("open", StringComparison.Ordinal)))
                     // The harness closes after each turn.
                     yield return Update($"open-{results.Count}", nameof(CodingToolHarness), new { });

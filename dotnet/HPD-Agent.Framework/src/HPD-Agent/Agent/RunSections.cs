@@ -40,10 +40,10 @@ internal abstract class RunSection
     /// <summary>Carries this section of a run to sub-agent defaults; a no-op for a section the defaults do not carry.</summary>
     internal abstract void ToDefaults(AgentRunConfig run, SubAgentRunDefaults defaults);
 
-    /// <summary>Names the first process-local member of this section that <paramref name="defaults"/> sets, or null.</summary>
+    /// <summary>Names the first member of this section that <paramref name="defaults"/> sets and only code can, or null.</summary>
     internal abstract string? LocalSetInDefaults(SubAgentRunDefaults defaults);
 
-    /// <summary>Lists the process-local members of this section that <paramref name="run"/> sets, by <c>section.member</c> path.</summary>
+    /// <summary>Lists the members of this section that <paramref name="run"/> sets and only code can (process-local or code-only), by <c>section.member</c> path.</summary>
     internal abstract IReadOnlyList<ProcessLocalValue> LocalSet(AgentRunConfig run);
 }
 
@@ -86,10 +86,11 @@ internal sealed class RunSection<T> : RunSection where T : class, ISettings<T>, 
     }
 
     internal override string? LocalSetInDefaults(SubAgentRunDefaults defaults)
-        => _getDefaults?.Invoke(defaults) is { } value ? Settings.FirstProcessLocalSet(value) : null;
+        => _getDefaults?.Invoke(defaults) is { } value
+            ? Settings.FirstProcessLocalSet(value) ?? Settings.CodeOnlyValues(value, Name).Select(local => local.Path[(Name.Length + 1)..]).FirstOrDefault() : null;
 
     internal override IReadOnlyList<ProcessLocalValue> LocalSet(AgentRunConfig run)
-        => _get(run) is { } value ? Settings.ProcessLocalValues(value, Name) : [];
+        => _get(run) is { } value ? [.. Settings.ProcessLocalValues(value, Name), .. Settings.CodeOnlyValues(value, Name)] : [];
 
     internal override void Capture(AgentRunConfig run, ProviderComposition? composition)
     {
@@ -211,7 +212,7 @@ internal static class RunSections
             static defaults => defaults.ToolGraph, static (defaults, value) => defaults.ToolGraph = value,
             check: static value => value.Validate("ToolGraph"));
 
-    /// <summary>What a run takes away from the agent's access to the environment.</summary>
+    /// <summary>Where a run works, and what it takes away from the agent's access there.</summary>
     internal static RunSection<EnvironmentSettings> Environment { get; } =
         new("environment", static run => run.Environment, static (run, value) => run.Environment = value,
             static defaults => defaults.Environment, static (defaults, value) => defaults.Environment = value);
@@ -250,7 +251,7 @@ internal static class RunSections
         return run;
     }
 
-    /// <summary>Refuses defaults that set a definition-only member, a process-local member, or a reset the defaults cannot carry.</summary>
+    /// <summary>Refuses defaults that set a definition-only member, one only code can set, or a reset the defaults cannot carry.</summary>
     internal static void ValidateDefaults(SubAgentRunDefaults defaults)
     {
         const string location = "descendantDefaults.resets";
@@ -264,7 +265,7 @@ internal static class RunSections
         foreach (var section in All)
             if (section.LocalSetInDefaults(defaults) is { } local)
                 throw Settings.Error("override_not_portable", "descendantDefaults." + section.Name + "." + local,
-                    $"descendantDefaults.{section.Name}.{local} is process-local and has no wire form, so descendant defaults cannot carry it.");
+                    $"descendantDefaults.{section.Name}.{local} can only be set in code for a run and has no wire form, so descendant defaults cannot carry it.");
     }
 
     /// <summary>Writes the sections of a run that sub-agent defaults carry, and the resets that name them, to the defaults.</summary>

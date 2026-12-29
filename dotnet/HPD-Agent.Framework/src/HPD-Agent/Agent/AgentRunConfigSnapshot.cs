@@ -38,6 +38,7 @@ internal static class AgentRunConfigSnapshot
         nameof(AgentRunConfig.ToolGraph),
         nameof(AgentRunConfig.Environment),
         nameof(AgentRunConfig.Place),
+        nameof(AgentRunConfig.FollowsCaller),
         nameof(AgentRunConfig.StructuredOutput),
         nameof(AgentRunConfig.RuntimeTools),
         nameof(AgentRunConfig.RuntimeToolMode),
@@ -97,6 +98,7 @@ internal static class AgentRunConfigSnapshot
             AllowUserQuestions = core.AllowUserQuestions,
             EnableParentCommunication = core.EnableParentCommunication,
             Place = core.Place,
+            FollowsCaller = core.FollowsCaller,
             StructuredOutput = core.StructuredOutput,
             Evaluations = core.Evaluations,
             ClientPropagation = propagation ?? SubAgentClientPropagation.DirectChildren
@@ -122,6 +124,7 @@ internal static class AgentRunConfigSnapshot
             EnableParentCommunication = source.EnableParentCommunication,
             SubAgentCatalogPin = source.SubAgentCatalogPin,
             Place = source.Place,
+            FollowsCaller = source.FollowsCaller,
             StructuredOutput = CloneStructuredOutput(source.StructuredOutput),
             RuntimeTools = source.RuntimeTools is null ? null : new(source.RuntimeTools),
             RuntimeToolMode = source.RuntimeToolMode

@@ -8,18 +8,22 @@ namespace HPD.Agent;
 /// that is, so the same definition works in every runtime whose environment has what it asks for.
 /// </summary>
 /// <remarks>
-/// A member left out means "as offered" for files, commands and internet, and "not used" for a desktop and a browser. The definition chooses;
-/// a run (<see cref="AgentRunConfig.Environment"/>) can only take away (<see cref="Combine.Limit"/>).
+/// A member left out means "as offered" for files, commands and internet, and "not used" for a desktop and a browser. A run
+/// (<see cref="AgentRunConfig.Environment"/>) may choose another place, in code, and of what the agent uses it can only take away
+/// (<see cref="Combine.Limit"/>).
 /// </remarks>
 [AgentConfig(Section = "environment")]
 [JsonConverter(typeof(SettingsJsonConverter<EnvironmentSettings>))]
-public sealed partial record EnvironmentSettings
+public sealed partial record EnvironmentSettings : ISettingsLayering<EnvironmentSettings>
 {
-    /// <summary>The environment the agent works in; null is the default one. A run cannot choose it.</summary>
-    public partial string? Name { get; init; }
+    /// <summary>
+    /// The environment the agent works in. When neither the run nor the definition names one, it is that of the run that caused this one, or
+    /// the default one.
+    /// </summary>
+    [RunConfig(CodeOnly = true)] public partial string? Name { get; init; }
 
-    /// <summary>The sandbox in it the agent works in; null is the default one. A run cannot choose it.</summary>
-    public partial string? Sandbox { get; init; }
+    /// <summary>The sandbox in it the agent works in; null is the default one. A run that names only a sandbox stays in its environment.</summary>
+    [RunConfig(CodeOnly = true)] public partial string? Sandbox { get; init; }
 
     /// <summary>The folders the agent may use; null is every folder as offered.</summary>
     [RunConfig(Combine.Limit)] public partial AgentFileAccess? Files { get; init; }
@@ -35,6 +39,17 @@ public sealed partial record EnvironmentSettings
 
     /// <summary>Whether the agent's commands may use the internet access of its sandbox.</summary>
     [RunConfig(Combine.Limit)] public partial AgentInternetAccess? Internet { get; init; }
+
+    /// <summary>Whether the settings say where to work.</summary>
+    internal bool NamesPlace() => Name is not null || Sandbox is not null;
+
+    /// <summary>What the settings take away, without where to work, or null when that is nothing.</summary>
+    internal static EnvironmentSettings? LimitsOf(EnvironmentSettings? settings) =>
+        settings is null || Settings.Unset(settings, nameof(Name), nameof(Sandbox)) is var limits && !Settings.AnySet(limits) ? null : limits;
+
+    /// <summary>A sandbox belongs to the environment it was named with: a layer that names another environment does not keep it.</summary>
+    EnvironmentSettings? ISettingsLayering<EnvironmentSettings>.LayerOver(EnvironmentSettings lower, string path) =>
+        Name is null || Settings.IsSet(this, "sandbox") ? null : Settings.LayerMembers(Settings.Unset(lower, nameof(Sandbox)), this, path);
 
     /// <summary>Whether a runtime without a default environment cannot satisfy the settings.</summary>
     internal bool AsksForSomething() =>

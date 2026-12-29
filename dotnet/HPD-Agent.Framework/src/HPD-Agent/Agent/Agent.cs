@@ -568,6 +568,15 @@ internal sealed partial class Agent : IAsyncDisposable
     /// <summary>Whether a harness of the agent uses the runtime's environment. A run of one that does not never opens it.</summary>
     internal bool UsesEnvironment { get; set; }
 
+    /// <summary>The environment a run works in, or null when the agent has no tools for one. A place the run names must exist either way.</summary>
+    private RuntimeEnvironment? EnvironmentFor(RunPlace place, AgentRunConfig run)
+    {
+        if (!UsesEnvironment && run.Environment?.NamesPlace() != true)
+            return null;
+        var environment = Runtime.Environments.For(place, Config!, Runtime.Composition);
+        return UsesEnvironment ? environment : null;
+    }
+
     internal void SetToolHarnessInspections(IReadOnlyList<AgentToolHarnessInspection> harnesses) =>
         _toolHarnessInspections = harnesses ?? throw new ArgumentNullException(nameof(harnesses));
 
@@ -3723,7 +3732,7 @@ internal sealed partial class Agent : IAsyncDisposable
         errorScope ??= new TurnErrorScope(effectiveRunConfig);
         errorScope.RunConfig = effectiveRunConfig;
 
-        var place = effectiveRunConfig.Place = RunPlace.Of(Config?.Environment, effectiveRunConfig.Place);
+        var place = effectiveRunConfig.Place = RunPlace.Of(effectiveRunConfig, Config?.Environment);
 
         try
         {
@@ -3737,8 +3746,9 @@ internal sealed partial class Agent : IAsyncDisposable
                 SpanId       = turnSpanId,
                 ParentSpanId = null,  // root span
                 Security     = effectiveRunConfig.Security,
-                Environment  = effectiveRunConfig.Environment,
-                Place        = UsesEnvironment && place != RunPlace.Default ? place : null
+                Environment  = EnvironmentSettings.LimitsOf(effectiveRunConfig.Environment),
+                // Also the default one, when the definition says another.
+                Place        = place == RunPlace.Default && RunPlace.OfAgent(Config?.Environment, null) == place ? null : place
             };
             using var providerAccountingScope = accountingBridge?.Collector is { } collector
                 ? ProviderOperationAccountingScope.Push(collector)
@@ -3910,7 +3920,7 @@ internal sealed partial class Agent : IAsyncDisposable
                 .Where(static message => message.GetSource() != AgentMessageSource.UserInput)
                 .ToArray();
 
-            var environment = UsesEnvironment ? Runtime.Environments.For(place, Config!, Runtime.Composition) : null;
+            var environment = EnvironmentFor(place, effectiveRunConfig);
 
             foreach (var replaced in environment is not null
                 ? await environment.BindAsync(

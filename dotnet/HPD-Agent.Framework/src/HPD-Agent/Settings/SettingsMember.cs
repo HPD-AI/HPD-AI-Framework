@@ -24,6 +24,16 @@ public abstract class SettingsMember<T> where T : class
     /// <summary>Gets whether a run may set the member (it carries <c>[RunConfig]</c>).</summary>
     public bool RunSettable { get; }
 
+    /// <summary>Gets whether a run may set the member only in code (<see cref="RunConfigAttribute.CodeOnly"/>).</summary>
+    public bool CodeOnly { get; private set; }
+
+    /// <summary>Marks the member as one a run may set only in code. For generated tables.</summary>
+    public SettingsMember<T> OnlyInCode()
+    {
+        CodeOnly = true;
+        return this;
+    }
+
     /// <summary>Gets the rule that combines a run's value with the value beneath it.</summary>
     public Combine Combine { get; }
 
@@ -65,6 +75,12 @@ public abstract class SettingsMember<T> where T : class
 
     /// <summary>Adds each process-local member <paramref name="value"/> sets, by wire path; a nested group contributes the ones inside it.</summary>
     internal virtual void CollectProcessLocal(T value, string prefix, ICollection<ProcessLocalValue> into) { }
+
+    /// <summary>Adds each member <paramref name="value"/> sets that a run may set only in code, by wire path.</summary>
+    internal virtual void CollectCodeOnly(T value, string prefix, ICollection<ProcessLocalValue> into)
+    {
+        if (CodeOnly && IsSet(value)) into.Add(new ProcessLocalValue(prefix + Name, PropertyName, null));
+    }
 
     internal abstract T Clear(T target);
     internal abstract T CopyFrom(T target, T source);
@@ -124,8 +140,10 @@ public abstract class SettingsMember<T> where T : class
     internal JsonObject SchemaWithFlags()
     {
         var schema = PlainSchema();
-        schema["x-runSettable"] = RunSettable;
-        if (RunSettable && !IsGroup) schema["x-combine"] = JsonNamingPolicy.CamelCase.ConvertName(Combine.ToString());
+        // The schema describes documents, and a document cannot set for a run what only code may.
+        var runSettable = RunSettable && !CodeOnly;
+        schema["x-runSettable"] = runSettable;
+        if (runSettable && !IsGroup) schema["x-combine"] = JsonNamingPolicy.CamelCase.ConvertName(Combine.ToString());
         return schema;
     }
 
@@ -302,6 +320,11 @@ public static class SettingsMember
         internal override void CollectProcessLocal(T value, string prefix, ICollection<ProcessLocalValue> into)
         {
             foreach (var member in G.Members) member.CollectProcessLocal(_get(value), prefix + Name + ".", into);
+        }
+
+        internal override void CollectCodeOnly(T value, string prefix, ICollection<ProcessLocalValue> into)
+        {
+            foreach (var member in G.Members) member.CollectCodeOnly(_get(value), prefix + Name + ".", into);
         }
 
         internal override void CollectLeaves(string prefix, ICollection<SettingsLeaf> into)

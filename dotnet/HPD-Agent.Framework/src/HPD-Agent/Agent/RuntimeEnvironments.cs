@@ -37,11 +37,8 @@ public sealed class RuntimeEnvironments : IReadOnlyCollection<RuntimeEnvironment
     /// <exception cref="AgentEnvironmentException">The place is gone, or does not have what the agent needs.</exception>
     internal RuntimeEnvironment? For(RunPlace place, AgentConfig agent, AgentRuntimeComposition composition)
     {
-        if (place is { Environment: EnvironmentPartNames.Default, Sandbox: null })
-            return Default;
-        var environment = this[place.Environment];
-        // The definition was checked when the agent was added, against the place it names itself.
-        if (agent.Environment is null or { Name: null, Sandbox: null })
+        // The agent was checked against the place its definition says when it was added.
+        if (place != RunPlace.OfAgent(agent.Environment, null))
         {
             var errors = new List<string>();
             Validation.AgentCompositionChecks.CheckEnvironment(
@@ -56,7 +53,7 @@ public sealed class RuntimeEnvironments : IReadOnlyCollection<RuntimeEnvironment
             }
         }
 
-        return environment;
+        return place == RunPlace.Default ? Default : this[place.Environment];
     }
 
     /// <summary>Forgets what a deleted thread had.</summary>
