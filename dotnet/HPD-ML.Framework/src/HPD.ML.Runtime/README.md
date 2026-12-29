@@ -47,6 +47,20 @@ models.Remove("price", version);
 * Every version that is held counts towards `MemoryLimit`.
 * Which versions are held is not saved: after a restart, load them again.
 
+### After a restart
+
+```csharp
+new ModelRuntime(new() { ServingStore = new FileServingStore("serving") });
+```
+
+With a serving store, a promotion still holds after a restart: the application loads the file it always loads, and the
+name serves what it was changed to, with the loaded file kept to be promoted back.
+
+* Without a store, which is the default, a name serves the file it is loaded with.
+* Loading a different file at start wins over what was promoted. `Remove` forgets the name's record.
+* The promoted file has to be there, unchanged. If it is not, the load fails; an older model does not stand in.
+* Shares and shadows are not kept. One application uses a store at a time.
+
 ## Drift
 
 A model keeps a summary of what it was trained on. The runtime counts what it is asked and what it answers the same way,
@@ -109,8 +123,8 @@ await models.PromoteAsync("price", update.Version);
 * **Kept rows are what callers sent**, in many uses personal data. They leave with age (`Keep`) and number (`MaxRows`),
   `ForgetAsync` removes them, and `Sample` keeps only some calls. They are in memory unless `Store` says otherwise
   (`FileFeedbackStore` writes files, which are not encrypted). A model that has learned from a row keeps that.
-* Each update writes a new file beside the serving one. Old files are not removed, and which version serves is not
-  remembered over a restart.
+* Each update writes a new file beside the serving one. Old files are not removed. A promoted update serves after a
+  restart only with a serving store.
 * `MaxRows` counts rows, not bytes, and an update takes what threads and memory the learner takes.
 
 ## Grouping

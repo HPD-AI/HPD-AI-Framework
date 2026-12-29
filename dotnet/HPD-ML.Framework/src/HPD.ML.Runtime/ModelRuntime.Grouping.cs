@@ -133,18 +133,28 @@ public sealed partial class ModelRuntime
         foreach (var name in asked.Inputs.Columns.Select(c => c.Name).Distinct())
         {
             var values = rows.Column(name);
-            if (values.GetType().GetElementType() is not { IsArray: true })
+            var element = values.GetType().GetElementType()!;
+            if (element != typeof(object) && !element.IsArray)
                 continue;
-            int length = -1;
+            int length = -1, others = 0;
             foreach (var value in values)
             {
-                int here = value is Array one ? one.Length : -1;
-                if (here < 0 || (length >= 0 && here != length))
+                if (value is not Array one)
+                {
+                    others++;
+                    continue;
+                }
+
+                if (length >= 0 && one.Length != length)
                     return null;
-                length = here;
+                length = one.Length;
             }
 
-            lengths.Add(length);
+            // A column of objects may hold no arrays at all. A column of arrays holds nothing else.
+            if (others > 0 && (length >= 0 || element.IsArray))
+                return null;
+            if (length >= 0)
+                lengths.Add(length);
         }
 
         return [.. lengths];
@@ -190,11 +200,14 @@ public sealed partial class ModelRuntime
         if (together is null)
         {
             // Every call ran alone but not with the others: after a few such groups there is no use in trying.
-            if (allAlone && Interlocked.Increment(ref entry.Failures) == FailedGroups)
+            if (!allAlone)
+                entry.Failures = 0;
+            else if (Interlocked.Increment(ref entry.Failures) == FailedGroups)
                 Stop(entry);
         }
         else if (!entry.Proven)
         {
+            entry.Failures = 0;
             if (same)
                 entry.Proven = true;
             else
@@ -206,7 +219,13 @@ public sealed partial class ModelRuntime
 
     private void Stop(Entry entry)
     {
-        entry.Grouping = false;
+        lock (entry.Queue)
+        {
+            if (!entry.Grouping)
+                return; // another worker stopped it, and counted it
+            entry.Grouping = false;
+        }
+
         _metrics.GroupingStopped(entry.Name);
     }
 
