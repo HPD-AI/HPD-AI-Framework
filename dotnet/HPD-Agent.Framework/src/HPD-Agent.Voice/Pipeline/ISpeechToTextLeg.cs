@@ -25,7 +25,8 @@ internal interface ISpeechToTextLeg : IAsyncDisposable
     /// not the end of the turn). A leg that commits (manual commit, decision D16) commits the audio up to there and
     /// returns the commit's id: the final transcript that answers it carries that <see cref="CallerTranscript.CommitId"/>
     /// (an empty commit is answered by an empty final). A leg whose provider commits on its own, or that is not
-    /// transcribing, returns null. Never throws for a leg that is not transcribing.
+    /// transcribing, returns null. <see cref="TimeSpan.MaxValue"/> says that the call ended while the caller spoke: the leg
+    /// still gives the final of what they said, if it comes in time. Never throws for a leg that is not transcribing.
     /// </summary>
     ValueTask<string?> EndOfSpeechAsync(TimeSpan position, CancellationToken cancellationToken) =>
         ValueTask.FromResult<string?>(null);
