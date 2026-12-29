@@ -13,7 +13,7 @@ namespace HPD.Agent.Harness.Coding.Tests;
 public sealed class CodingSubAgentWorkspaceInheritanceTests(Xunit.Abstractions.ITestOutputHelper output)
 {
     /// <summary>The turn a finished background subagent starts must keep the originating run's limits.</summary>
-    [Fact(Skip = "Open defect: derived work does not keep its origin run config yet (proposal 054).")]
+    [Fact]
     public async Task BackgroundCompletionTurn_KeepsTheRunsLimits()
     {
         var root = Directory.CreateTempSubdirectory("hpd-background-workspace-");

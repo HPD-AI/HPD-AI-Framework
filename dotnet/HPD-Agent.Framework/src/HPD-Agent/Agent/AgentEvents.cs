@@ -206,6 +206,8 @@ public abstract record AgentInputEvent
     internal AgentRunAdmissionSignal? Admission { get; init; }
     internal AgentBusyBehavior? WhenBusy { get; init; }
     internal AgentRunScope? Scope { get; init; }
+    /// <summary>The limits of the run that caused this input. They become part of <see cref="RunConfig"/> when the input is captured.</summary>
+    internal RunLimits? Limits { get; init; }
     internal ChatResponseFormat? ResponseFormat { get; init; }
     /// <summary>
     /// Client-owned identifier for one input. It reconciles submitted input with admitted transcript messages, and

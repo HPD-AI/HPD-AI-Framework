@@ -2752,6 +2752,7 @@ internal sealed partial class Agent : IAsyncDisposable
             {
                 Admission = signal,
                 WhenBusy = options?.WhenBusy,
+                Limits = input.Limits ?? RunLimits.Current,
                 ResponseFormat = options?.ResponseFormat ?? input.ResponseFormat
             },
             cancellationToken);
@@ -3508,6 +3509,7 @@ internal sealed partial class Agent : IAsyncDisposable
                 $"Input '{input.GetType().Name}' cannot invoke model tools and does not accept subagent run configuration.");
         }
         var runConfig = AgentRunConfigSnapshot.Capture(input.RunConfig, _chatClientResolver.Composition) ?? new AgentRunConfig();
+        input.Limits?.ApplyTo(runConfig, Config?.Security);
         // A run that would widen what the agent narrowed (drop a permission decision, lift a sandbox denial, drop an excluded tool) is
         // refused when the run is captured, not when the setting is first read.
         _ = RunSections.Security.Resolve(Config?.Security, runConfig);
@@ -6741,6 +6743,7 @@ internal sealed partial class Agent : IAsyncDisposable
         CancellationToken cancellationToken = default) where T : class
     {
         ArgumentNullException.ThrowIfNull(input);
+        input = input with { Limits = input.Limits ?? RunLimits.Current };
         StructuredResultEvent<T>? finalResult = null;
         StructuredOutputErrorEvent? outputError = null;
 
@@ -6836,6 +6839,12 @@ internal sealed partial class Agent : IAsyncDisposable
                     $"Event type {input.GetType().Name} cannot be used as structured agent input.");
         }
 
+        if (input.Limits is { } limits)
+        {
+            // The caller's object is not ours to limit.
+            options = AgentRunConfigSnapshot.Capture(options, _chatClientResolver.Composition) ?? new AgentRunConfig();
+            limits.ApplyTo(options, Config?.Security);
+        }
         options ??= new AgentRunConfig();
         options.StructuredOutput ??= new StructuredOutputOptions();
 
