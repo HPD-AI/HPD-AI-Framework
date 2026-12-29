@@ -40,6 +40,67 @@ internal sealed class ActiveRuntimeInput
 
     internal AgentInputEvent Input { get; }
     internal CancellationTokenSource Cancellation { get; }
+
+    // How long a superseded input may take to write the user's messages, its hooks included.
+    private static readonly TimeSpan WritingWait = TimeSpan.FromSeconds(5);
+
+    private readonly object _writingGate = new();
+    private bool _written;
+
+    /// <summary>Whether a newer input took this one's place.</summary>
+    internal bool Superseded { get; private set; }
+
+    /// <summary>Whether the user's messages are in the thread, or there are none.</summary>
+    internal bool Written
+    {
+        get { lock (_writingGate) return _written; }
+    }
+
+    /// <summary>
+    /// Cancels the input for a newer one. What the user said stays in the conversation: its hooks finish and its
+    /// messages are written first, for at most <see cref="WritingWait"/>. An input that only writes ends by itself then.
+    /// Any other cancellation is at once.
+    /// </summary>
+    internal void Supersede()
+    {
+        lock (_writingGate)
+        {
+            Superseded = true;
+            if (OnlyWrites || (!_written && Input.UserMessages.Count > 0))
+            {
+                CancelQuietly(static cancellation => cancellation.CancelAfter(WritingWait));
+                return;
+            }
+        }
+        CancelQuietly(static cancellation => cancellation.Cancel());
+    }
+
+    /// <summary>The user's messages are in the thread: a newer input that waits for that takes over now.</summary>
+    internal void MarkWritten()
+    {
+        lock (_writingGate)
+        {
+            _written = true;
+            if (!Superseded || OnlyWrites)
+                return;
+        }
+        CancelQuietly(static cancellation => cancellation.Cancel());
+    }
+
+    private bool OnlyWrites => Input is AppendUserMessageInputEvent;
+
+    private void CancelQuietly(Action<CancellationTokenSource> cancel)
+    {
+        try
+        {
+            cancel(Cancellation);
+        }
+        catch (ObjectDisposedException)
+        {
+            // The input ended.
+        }
+    }
+
     internal ActiveRuntimeInputState State { get; set; } = ActiveRuntimeInputState.Accepting;
     internal string? ThreadExecutionId => Input.ThreadExecutionId;
 

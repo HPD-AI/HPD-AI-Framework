@@ -1,4 +1,5 @@
 using HPD.Agent.Providers;
+using HPD.Agent.Middleware;
 using HPD.Agent.Tests.Infrastructure;
 using Microsoft.Extensions.AI;
 using System.Runtime.CompilerServices;
@@ -127,6 +128,188 @@ public sealed class RuntimeThreadConcurrencyTests
         await Task.WhenAny(first).WaitAsync(TimeSpan.FromSeconds(10));
         Assert.Equal(2, client.Calls);
         Assert.Equal(1, client.MaxConcurrent);
+    }
+
+    // What a user says stays when a newer message takes its place before the turn has written it, as the turn's filters
+    // leave it.
+    [Theory]
+    [InlineData("my mail is ada@example.com", "my mail is [EMAIL_REDACTED]")]
+    [InlineData("first", "first")]
+    [InlineData("refuse", null)]
+    public async Task Interrupt_BeforeTheMessageIsWritten_KeepsWhatItsFiltersLeaveOfIt(string said, string? kept)
+    {
+        var hook = new HeldHook();
+        var client = new AnswersLastClient();
+        await using var runtime = await HookedAsync(client, hook);
+        var thread = (await runtime.CreateSessionAsync()).Key;
+        var first = Interrupt(runtime, thread, said);
+        await hook.Entered.Task.WaitAsync(TimeSpan.FromSeconds(10));
+
+        var last = Interrupt(runtime, thread, "last");
+        await Task.Delay(200);
+        hook.Release.TrySetResult();
+
+        Assert.IsType<AgentInputResult.Completed>(await last.Completion.WaitAsync(TimeSpan.FromSeconds(10)));
+        await Assert.ThrowsAnyAsync<Exception>(() => first.Completion.WaitAsync(TimeSpan.FromSeconds(10)));
+        string[] history = kept is null ? ["last"] : [kept, "last"];
+        Assert.Equal(history, await SaidAsync(runtime, thread));
+        Assert.Equal(history, client.Answered);
+    }
+
+    [Fact]
+    public async Task Interrupt_SeveralInQuickSuccession_KeepsEachMessage_AndAnswersTheLast()
+    {
+        var hook = new HeldHook();
+        var client = new AnswersLastClient();
+        await using var runtime = await HookedAsync(client, hook);
+        var thread = (await runtime.CreateSessionAsync()).Key;
+        var first = Interrupt(runtime, thread, "first");
+        await hook.Entered.Task.WaitAsync(TimeSpan.FromSeconds(10));
+
+        // Both wait for the first to be written. The client never answers the second, so only the last can end it.
+        var second = Interrupt(runtime, thread, "second");
+        await Task.Delay(200);
+        var last = Interrupt(runtime, thread, "last");
+        await Task.Delay(200);
+        hook.Release.TrySetResult();
+
+        Assert.IsType<AgentInputResult.Completed>(await last.Completion.WaitAsync(TimeSpan.FromSeconds(10)));
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => first.Completion.WaitAsync(TimeSpan.FromSeconds(10)));
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => second.Completion.WaitAsync(TimeSpan.FromSeconds(10)));
+        Assert.Equal(["first", "second", "last"], await SaidAsync(runtime, thread));
+        Assert.Equal(["first", "second", "last"], client.Answered);
+    }
+
+    [Fact]
+    public async Task Interrupt_AHookThatDoesNotEnd_HoldsTheNewerMessageOnlySoLong()
+    {
+        var hook = new HeldHook();
+        var client = new AnswersLastClient();
+        await using var runtime = await HookedAsync(client, hook);
+        var thread = (await runtime.CreateSessionAsync()).Key;
+        _ = Interrupt(runtime, thread, "first");
+        await hook.Entered.Task.WaitAsync(TimeSpan.FromSeconds(10));
+
+        var last = Interrupt(runtime, thread, "last");
+
+        Assert.IsType<AgentInputResult.Completed>(await last.Completion.WaitAsync(TimeSpan.FromSeconds(20)));
+        Assert.Equal(["last"], await SaidAsync(runtime, thread));
+    }
+
+    [Fact]
+    public async Task Cancel_BeforeTheMessageIsWritten_EndsTheTurnAtOnce_AlsoAfterAnInterrupt()
+    {
+        var hook = new HeldHook();
+        await using var runtime = await HookedAsync(new AnswersLastClient(), hook);
+        var thread = (await runtime.CreateSessionAsync()).Key;
+        var first = Interrupt(runtime, thread, "first");
+        await hook.Entered.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        var last = Interrupt(runtime, thread, "last");
+        await Task.Delay(200);
+        Assert.False(first.Completion.IsCompleted);
+
+        var controller = ThreadExecutionControllerRegistry.For(runtime.SessionStore);
+        var active = (await controller.FindActiveAsync(thread)).ThreadExecutionId!;
+        Assert.True((await controller.CancelAsync(thread, active, "stop")).Accepted);
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => first.Completion.WaitAsync(TimeSpan.FromSeconds(3)));
+        await last.Completion.WaitAsync(TimeSpan.FromSeconds(10));
+        Assert.Equal(["last"], await SaidAsync(runtime, thread));
+    }
+
+    [Fact]
+    public async Task Interrupt_WhileAMessageIsAppended_LetsItBeWritten_AndSaysSo()
+    {
+        var hook = new HeldHook();
+        await using var runtime = await HookedAsync(new AnswersLastClient(), hook);
+        var thread = (await runtime.CreateSessionAsync()).Key;
+        var appending = runtime.AppendUserMessageAsync(thread, new ChatMessage(ChatRole.User, "noted")).AsTask();
+        await hook.Entered.Task.WaitAsync(TimeSpan.FromSeconds(10));
+
+        var last = Interrupt(runtime, thread, "last");
+        await Task.Delay(200);
+        hook.Release.TrySetResult();
+
+        await appending.WaitAsync(TimeSpan.FromSeconds(10));
+        Assert.IsType<AgentInputResult.Completed>(await last.Completion.WaitAsync(TimeSpan.FromSeconds(10)));
+        Assert.Equal(["noted", "last"], await SaidAsync(runtime, thread));
+    }
+
+    private static AgentRun Interrupt(AgentRuntime runtime, ThreadKey thread, string text) => runtime.RunAsync(
+        new UserMessagesInputEvent
+        {
+            Messages = [new ChatMessage(ChatRole.User, text)],
+            SessionId = thread.SessionId,
+            ThreadId = thread.ThreadId
+        },
+        new AgentRunOptions { WhenBusy = AgentBusyBehavior.Interrupt });
+
+    private static async Task<string[]> SaidAsync(AgentRuntime runtime, ThreadKey thread) =>
+        [.. (await runtime.SessionStore.ProjectThreadAsync(
+                thread.SessionId, thread.ThreadId, ThreadProjectionPurpose.ThreadHistory, CancellationToken.None))!.Messages
+            .Where(static message => message.Role == ChatRole.User).Select(static message => message.Text)];
+
+    private static Task<AgentRuntime> HookedAsync(IChatClient client, IAgentMiddleware hook) =>
+        new AgentRuntimeBuilder(TestChatProviderComposition.Create(client))
+            .WithEventComposition(TestEventApplication.Composition)
+            .AddAgent("concurrency", Config("concurrency"), isDefault: true)
+            .WithMiddleware(hook)
+            .WithMiddleware(new PIIMiddleware())
+            .BuildAsync();
+
+    // Holds the first turn before its message is written, and refuses some.
+    private sealed class HeldHook : IAgentMiddleware
+    {
+        private int _turns;
+
+        public TaskCompletionSource Entered { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public TaskCompletionSource Release { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public Task BeforeInputAsync(BeforeInputContext context, CancellationToken cancellationToken) =>
+            context.Input is AppendUserMessageInputEvent ? HoldFirstAsync(cancellationToken) : Task.CompletedTask;
+
+        private async Task HoldFirstAsync(CancellationToken cancellationToken)
+        {
+            if (Interlocked.Increment(ref _turns) > 1)
+                return;
+            Entered.TrySetResult();
+            await Release.Task.WaitAsync(cancellationToken);
+        }
+
+        public async Task BeforeMessageTurnAsync(BeforeMessageTurnContext context, CancellationToken cancellationToken)
+        {
+            await HoldFirstAsync(cancellationToken);
+            if (context.UserInputMessages.Any(static message => message.Text == "refuse"))
+                throw new InvalidOperationException("refused");
+        }
+    }
+
+    // Answers only "last"; any other call waits until it is cancelled.
+    private sealed class AnswersLastClient : IChatClient
+    {
+        public string[] Answered { get; private set; } = [];
+
+        public async Task<ChatResponse> GetResponseAsync(
+            IEnumerable<ChatMessage> messages, ChatOptions? options = null, CancellationToken cancellationToken = default) =>
+            await GetStreamingResponseAsync(messages, options, cancellationToken).ToChatResponseAsync(cancellationToken);
+
+        public async IAsyncEnumerable<ChatResponseUpdate> GetStreamingResponseAsync(
+            IEnumerable<ChatMessage> messages,
+            ChatOptions? options = null,
+            [EnumeratorCancellation] CancellationToken cancellationToken = default)
+        {
+            string[] said = [.. messages.Where(static message => message.Role == ChatRole.User).Select(static message => message.Text)];
+            if (said[^1] != "last")
+                await Task.Delay(Timeout.Infinite, cancellationToken);
+            Answered = said;
+            yield return new ChatResponseUpdate(ChatRole.Assistant, "ok");
+        }
+
+        public object? GetService(Type serviceType, object? serviceKey = null) =>
+            serviceType == typeof(ChatClientMetadata) ? new ChatClientMetadata("last", null, "test-model") : null;
+
+        public void Dispose() { }
     }
 
     [Fact]

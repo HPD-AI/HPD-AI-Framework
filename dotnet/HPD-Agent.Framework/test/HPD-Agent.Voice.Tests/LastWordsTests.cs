@@ -39,6 +39,24 @@ public sealed class LastWordsTests
     }
 
     [Fact]
+    public async Task ASecondTurnBeforeTheFirstIsSaved_KeepsBoth_AndTheAgentAnswersThemTogether()
+    {
+        var turn = new HeldTurn { FirstOnly = true };
+        var chat = new StepClient("Hello");
+        await using var scene = await Scene.StartAsync(chat, middleware: turn);
+        scene.Pipeline.Say("please cancel");
+        await turn.Entered.Task.WaitAsync(Wait);
+        scene.Pipeline.Say("my order");
+        await Task.Delay(200);
+        turn.Release.SetResult();
+
+        await scene.UntilAsync(static history => history.Count == 3, "the agent answers");
+
+        Assert.Equal(["user:please cancel", "user:my order", "assistant:Hello"], await scene.HistoryAsync());
+        Assert.Equal(1, chat.Calls);
+    }
+
+    [Fact]
     public async Task HangingUp_WhileTheModelAnswers_KeepsTheMessageOnce()
     {
         var chat = new StepClient("Hello") { Hold = true };
@@ -885,12 +903,19 @@ public sealed class LastWordsTests
     // Holds the turn before its user message is saved.
     private sealed class HeldTurn : IAgentMiddleware
     {
+        private int _turns;
+
+        public bool FirstOnly { get; init; }
+
+        public TaskCompletionSource Release { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
         public TaskCompletionSource Entered { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
         public async Task BeforeMessageTurnAsync(BeforeMessageTurnContext context, CancellationToken cancellationToken)
         {
             Entered.TrySetResult();
-            await Task.Delay(Timeout.Infinite, cancellationToken);
+            if (Interlocked.Increment(ref _turns) == 1 || !FirstOnly)
+                await Release.Task.WaitAsync(cancellationToken);
         }
     }
 
