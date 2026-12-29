@@ -303,26 +303,43 @@ public sealed class CodingEnvironmentTests : IDisposable
     public async Task ACommandAllowedForGood_IsStillAllowedAfterARestart()
     {
         // A saved rule is only used where it was given: its scope must be the same each time the environment opens.
-        var scopes = new List<ExecuteCommandPermissionWorkspaceScope>();
-        var ids = new List<string>();
-        for (var start = 0; start < 2; start++)
-        {
-            var probe = HPDAIFunctionFactory.Create((_, context, _) =>
-            {
-                var process = context.RuntimeCapabilities.GetRequired<RuntimeProcessExecutionBinding>();
-                var workspace = context.RuntimeCapabilities.GetRequired<RuntimeWorkspaceBinding>();
-                scopes.Add(ExecuteCommandPermissionWorkspaceScope.From(workspace, workspace.WorkingDirectory, process));
-                ids.Add(process.EnvironmentId);
-                return Task.FromResult<object?>("ok");
-            }, new() { Name = "Probe", Description = "Reads the bindings." });
-            await using var runtime = await BuildAsync(
-                new LocalEnvironment(_project), new Script(Call("Probe", new { })), Coder().WithNativeFunction(probe));
-            await RunAsync(runtime);
-        }
+        var first = await ScopeAsync(new LocalEnvironment(_project), Coder());
+        var second = await ScopeAsync(new LocalEnvironment(_project), Coder());
 
-        Assert.Equal(2, ids.Distinct().Count());
-        Assert.Equal(scopes[0], scopes[1]);
-        Assert.False(string.IsNullOrEmpty(scopes[0].EnvironmentId));
+        Assert.NotEqual(first.OpenedId, second.OpenedId);
+        Assert.Equal(first.Scope, second.Scope);
+        Assert.Equal((EnvironmentPartNames.Default, EnvironmentPartNames.Default), (first.Scope.Environment, first.Scope.Sandbox));
+    }
+
+    [RequiresBubblewrapFact]
+    public async Task ACommandAllowedForGood_IsNotAllowedInAnotherSandbox()
+    {
+        // The same folder, but what a sandbox may do is its own, so an answer given for one says nothing about the other.
+        LocalEnvironment Environment() => new(_project)
+        {
+            Sandboxes = { ["closed"] = new() { Internet = SandboxInternet.Blocked }, ["open"] = new() { Internet = SandboxInternet.Only("example.com") } }
+        };
+        var closed = await ScopeAsync(Environment(), Coder().UseEnvironment(e => e.In("closed")));
+        var open = await ScopeAsync(Environment(), Coder().UseEnvironment(e => e.In("open")));
+
+        Assert.Equal(closed.Scope.RootPath, open.Scope.RootPath);
+        Assert.NotEqual(closed.Scope, open.Scope);
+    }
+
+    /// <summary>What a command allowed for good is saved with, and the id of the opened environment it ran in.</summary>
+    private async Task<(ExecuteCommandPermissionWorkspaceScope Scope, string OpenedId)> ScopeAsync(IAgentEnvironment environment, AgentConfig agent)
+    {
+        (ExecuteCommandPermissionWorkspaceScope, string)? found = null;
+        var probe = HPDAIFunctionFactory.Create((_, context, _) =>
+        {
+            var process = context.RuntimeCapabilities.GetRequired<RuntimeProcessExecutionBinding>();
+            var workspace = context.RuntimeCapabilities.GetRequired<RuntimeWorkspaceBinding>();
+            found = (ExecuteCommandPermissionWorkspaceScope.From(workspace, workspace.WorkingDirectory, process), process.EnvironmentId);
+            return Task.FromResult<object?>("ok");
+        }, new() { Name = "Probe", Description = "Reads the bindings." });
+        await using var runtime = await BuildAsync(environment, new Script(Call("Probe", new { })), agent.WithNativeFunction(probe));
+        await RunAsync(runtime);
+        return Assert.NotNull(found);
     }
 
     private static AgentConfig Coder() => new AgentConfig { Name = "coder" }.WithToolHarness<CodingToolHarness>();

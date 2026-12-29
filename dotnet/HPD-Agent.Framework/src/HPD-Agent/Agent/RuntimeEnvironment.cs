@@ -231,6 +231,9 @@ public sealed class RuntimeEnvironment
                     _process = new RuntimeProcessExecutionBinding
                     {
                         EnvironmentId = session.Id,
+                        // A runtime has one environment, and nobody named it.
+                        EnvironmentName = EnvironmentPartNames.Default,
+                        SandboxName = access.Sandbox,
                         EnvironmentRevision = 1,
                         Platform = commands.Platform,
                         EnforcementLocation = commands.EnforcementLocation,

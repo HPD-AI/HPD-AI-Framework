@@ -16,6 +16,7 @@ All notable changes to the HPD AI Framework are documented in this file.
 
 - **Desktops are part of the environment.** `Desktops = { ["editor"] = new() { Apps = [...] } }` on a `LocalEnvironment` (Linux, Windows, or an agent account on macOS) or a `DockerEnvironment`; `UseEnvironment(e => e.Desktop("editor"))` gives an agent one. Agents given the same desktop share its screen and apps, and can undo each other's work between two steps. The computer harness needs a desktop and stays connected to it between runs.
 - **`AppleVirtualizationEnvironment`** runs a runtime's agents in Linux guests on a Mac. A guest cannot be kept off the internet yet, so it must be set to `Internet = SandboxInternet.All`. Not yet run on a real Mac.
+- **A command allowed for good is saved with the names of its environment and sandbox** (`ExecuteCommandPermissionWorkspaceScope.Environment` and `Sandbox`, in place of `EnvironmentId`). It stays allowed when the environment opens again, and is asked about again in another sandbox. Rules saved before no longer match, so those commands are asked about once more.
 
 ### Breaking changes
 
