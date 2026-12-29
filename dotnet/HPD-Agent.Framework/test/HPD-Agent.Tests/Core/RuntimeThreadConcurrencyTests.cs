@@ -197,6 +197,35 @@ public sealed class RuntimeThreadConcurrencyTests
     }
 
     [Fact]
+    public async Task Interrupt_ByMoreAndMoreMessages_DoesNotMakeAHookThatDoesNotEndHoldThemLonger()
+    {
+        var hook = new HeldHook();
+        await using var runtime = await HookedAsync(new AnswersLastClient(), hook);
+        var thread = (await runtime.CreateSessionAsync()).Key;
+        var first = Interrupt(runtime, thread, "first");
+        await hook.Entered.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        var since = System.Diagnostics.Stopwatch.GetTimestamp();
+        using var stop = new CancellationTokenSource();
+
+        // One a second for as long as the first is held: if each started the wait again, it would not end.
+        var talking = Task.Run(async () =>
+        {
+            for (var i = 0; !stop.IsCancellationRequested; i++)
+            {
+                _ = Interrupt(runtime, thread, "more " + i);
+                await Task.Delay(1000);
+            }
+        });
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => first.Completion.WaitAsync(TimeSpan.FromSeconds(12)));
+        stop.Cancel();
+        await talking;
+
+        Assert.InRange(System.Diagnostics.Stopwatch.GetElapsedTime(since).TotalSeconds, 4.5, 9);
+        var last = Interrupt(runtime, thread, "last");
+        Assert.IsType<AgentInputResult.Completed>(await last.Completion.WaitAsync(TimeSpan.FromSeconds(10)));
+    }
+
+    [Fact]
     public async Task Cancel_BeforeTheMessageIsWritten_EndsTheTurnAtOnce_AlsoAfterAnInterrupt()
     {
         var hook = new HeldHook();

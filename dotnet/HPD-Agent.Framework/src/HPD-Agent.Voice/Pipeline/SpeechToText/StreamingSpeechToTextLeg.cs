@@ -132,6 +132,8 @@ internal sealed class StreamingSpeechToTextLeg : ISpeechToTextLeg
     private readonly Queue<(string Id, TimeSpan Target)> _requested = new();
     // The call ended while the caller spoke, and the provider finds the end of speech.
     private bool _cut;
+    // Released after each request and each observation: the writer looks at what is due without waiting for more audio.
+    private readonly SemaphoreSlim _progress = new(0);
     private int _commits;
     private bool _ended;
     private int _running;
@@ -237,6 +239,7 @@ internal sealed class StreamingSpeechToTextLeg : ISpeechToTextLeg
             }
             var id = NextCommitId();
             _requested.Enqueue((id, position));
+            _progress.Release();
             return ValueTask.FromResult<string?>(id);
         }
     }
@@ -319,7 +322,7 @@ internal sealed class StreamingSpeechToTextLeg : ISpeechToTextLeg
                 if (note is { EmptyCommit: { } emptyCommit })
                 {
                     // A commit with nothing to transcribe: the turn waiting on it learns so at once. No event.
-                    run.Progress.Release();
+                    _progress.Release();
                     yield return new CallerTranscript(_newMessageId(), string.Empty, IsFinal: true, run.Clock.End, emptyCommit);
                     continue;
                 }
@@ -354,7 +357,7 @@ internal sealed class StreamingSpeechToTextLeg : ISpeechToTextLeg
                     if (observation.CommitOperationId is { } answered)
                         lock (run.Gate)
                             run.Pending.RemoveAll(pending => pending.Id == answered);
-                    run.Progress.Release();
+                    _progress.Release();
                     continue;
                 }
 
@@ -370,12 +373,7 @@ internal sealed class StreamingSpeechToTextLeg : ISpeechToTextLeg
                 }
 
                 var (transcript, publish) = Map(run, observation);
-                if (observation.Kind is StreamingSpeechToTextObservationKind.FinalTranscript or
-                    StreamingSpeechToTextObservationKind.CommittedTranscript or
-                    StreamingSpeechToTextObservationKind.CommittedTranscriptWithTimestamps)
-                    lock (run.Gate)
-                        run.Cut = false;
-                run.Progress.Release();
+                _progress.Release();
                 if (transcript is null)
                     continue;
 
@@ -476,8 +474,27 @@ internal sealed class StreamingSpeechToTextLeg : ISpeechToTextLeg
         try
         {
             ulong sequence = 0;
-            while (await audio.WaitToReadAsync(cancellationToken).ConfigureAwait(false))
+            Task<bool>? more = null;
+            Task? progress = null;
+            while (true)
             {
+                more ??= audio.WaitToReadAsync(cancellationToken).AsTask();
+                progress ??= _progress.WaitAsync(cancellationToken);
+                if (!more.IsCompleted)
+                    await Task.WhenAny(more, progress).ConfigureAwait(false);
+                if (progress.IsCompleted)
+                {
+                    // An end of speech may be found after the last frame before it was written.
+                    await progress.ConfigureAwait(false);
+                    progress = null;
+                    await CommitDueAsync(run, atEnd: false, cancellationToken).ConfigureAwait(false);
+                    ExpireCommits(run);
+                }
+                if (!more.IsCompleted)
+                    continue;
+                if (!await more.ConfigureAwait(false))
+                    break;
+                more = null;
                 while (audio.TryRead(out var frame))
                 {
                     if (frame.Pcm.IsEmpty || frame.SamplesPerChannel <= 0)
@@ -505,8 +522,13 @@ internal sealed class StreamingSpeechToTextLeg : ISpeechToTextLeg
             drain.CancelAfter(_options.DrainTimeout);
             try
             {
+                progress ??= _progress.WaitAsync(cancellationToken);
                 while (run.OwesFinal)
-                    await run.Progress.WaitAsync(drain.Token).ConfigureAwait(false);
+                {
+                    await progress.WaitAsync(drain.Token).ConfigureAwait(false);
+                    await CommitDueAsync(run, atEnd: true, cancellationToken).ConfigureAwait(false);
+                    progress = _progress.WaitAsync(cancellationToken);
+                }
             }
             catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
             {
@@ -844,13 +866,13 @@ internal sealed class StreamingSpeechToTextLeg : ISpeechToTextLeg
         /// <summary>The provider's observations and the writer's empty-commit answers, in the order they happened.</summary>
         public Pipe.Channel<Note> Notes { get; } = Pipe.Channel.CreateUnbounded<Note>(new Pipe.UnboundedChannelOptions { SingleReader = true });
 
-        /// <summary>Released after each observation, so the drain can wait for the final owed.</summary>
-        public SemaphoreSlim Progress { get; } = new(0);
-
         /// <summary>Commits sent whose final has not arrived, oldest first.</summary>
         public List<PendingCommit> Pending { get; } = [];
 
-        /// <summary>The final of speech the call's end cut is still to come from a provider that commits on its own.</summary>
+        /// <summary>
+        /// The call's end cut speech whose final a provider that commits on its own still owes. It does not say which speech a
+        /// final is of, so none settles it.
+        /// </summary>
         public bool Cut;
 
         public string? OpenMessageId;

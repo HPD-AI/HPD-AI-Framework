@@ -710,7 +710,7 @@ public sealed class LastWordsTests
         await Record.ExceptionAsync(() => typed.WaitAsync(Wait));
     }
 
-    private static AIFunction Tool(
+    internal static AIFunction Tool(
         string name, Func<FunctionExecutionContext, CancellationToken, Task<object?>> run, bool permission = false) =>
         HPDAIFunctionFactory.Create(
             (_, context, token) => run(context, token),
@@ -838,7 +838,7 @@ public sealed class LastWordsTests
     }
 
     /// <summary>Answers with its steps in turn, the last one again and again: text, or <c>call:Name</c> for a tool call.</summary>
-    private sealed class StepClient(params string[] steps) : IChatClient
+    internal sealed class StepClient(params string[] steps) : IChatClient
     {
         private int _calls;
 

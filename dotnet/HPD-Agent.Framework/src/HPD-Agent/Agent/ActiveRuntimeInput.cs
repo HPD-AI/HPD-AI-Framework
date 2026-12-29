@@ -65,9 +65,13 @@ internal sealed class ActiveRuntimeInput
     {
         lock (_writingGate)
         {
+            var waits = Superseded;
             Superseded = true;
             if (OnlyWrites || (!_written && Input.UserMessages.Count > 0))
             {
+                // A still newer input does not start the wait again.
+                if (waits)
+                    return;
                 CancelQuietly(static cancellation => cancellation.CancelAfter(WritingWait));
                 return;
             }
