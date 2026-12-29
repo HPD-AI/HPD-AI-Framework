@@ -1,6 +1,7 @@
 namespace HPD.Environment.HostProcess;
 
 using HPD.Environment.Contracts;
+using HPD.Environment.Sandboxing;
 using HPD.Environment.Runtime;
 
 /// <summary>
@@ -27,7 +28,7 @@ internal sealed class HostProcessProviderState
     /// <summary>The unit's private temporary directory, created on first use (the Linux and macOS sandboxes).</summary>
     public string? PrivateTemp(string unitId) =>
         OperatingSystem.IsLinux() || OperatingSystem.IsMacOS()
-            ? _privateTemp.GetOrAdd(unitId, _ => HostProcessPrivateTemp.Create())
+            ? _privateTemp.GetOrAdd(unitId, _ => SandboxPrivateTemp.Create())
             : null;
 
     private readonly System.Collections.Concurrent.ConcurrentDictionary<string, (string Name, IDisposable Handle)> _desktops =
@@ -39,7 +40,7 @@ internal sealed class HostProcessProviderState
         _desktops.GetOrAdd(unitId, _ =>
         {
             var name = "HPD-Unit-" + Guid.NewGuid().ToString("N");
-            return (name, HPD.Environment.HostProcess.Platforms.Windows.WindowsLaunchSecurity.CreateSharedDesktop(name));
+            return (name, HPD.Environment.Sandboxing.Platforms.Windows.WindowsLaunchSecurity.CreateSharedDesktop(name));
         }).Name;
 
     private readonly System.Collections.Concurrent.ConcurrentDictionary<string, Lazy<Task<HPD.Environment.HostProcess.Sessions.WindowsAgentSession>>> _sessions =
@@ -86,6 +87,6 @@ internal sealed class HostProcessProviderState
     public void ReleasePrivateTemp(string unitId)
     {
         if (_privateTemp.TryRemove(unitId, out var root))
-            HostProcessPrivateTemp.Delete(root);
+            SandboxPrivateTemp.Delete(root);
     }
 }

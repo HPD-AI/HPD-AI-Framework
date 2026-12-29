@@ -6,9 +6,9 @@ using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Threading.Channels;
 using HPD.Environment.HostProcess;
-using HPD.Environment.HostProcess.ProcessIsolation;
+using HPD.Environment.Sandboxing;
 using HPD.Environment.HostProcess.Sessions;
-using HPD.Environment.HostProcess.Platforms.Windows;
+using HPD.Environment.Sandboxing.Platforms.Windows;
 using HPD.Environment.Contracts;
 using HPD.Environment.Runtime;
 
@@ -142,7 +142,7 @@ internal sealed class HostProcessProcessProvider : IProcessProvider
             },
             cancellationToken).ConfigureAwait(false);
 
-        // The unit's processes share one private /tmp, and only it (see HostProcessPrivateTemp).
+        // The unit's processes share one private /tmp, and only it (see SandboxPrivateTemp).
         // Not for a process in another account's session: that account could not use a directory of this one's.
         if (spec.Isolation.Interactive.SessionAccount is null &&
             HostProcessExecutionUnitProvider.Lookup(_state, spec.Target) is { Succeeded: true } unit &&
@@ -152,7 +152,7 @@ internal sealed class HostProcessProcessProvider : IProcessProvider
             {
                 Plan = plan.Plan with
                 {
-                    ProviderExtensions = [.. plan.Plan.ProviderExtensions, HostProcessPrivateTemp.Extension(privateTemp)],
+                    ProviderExtensions = [.. plan.Plan.ProviderExtensions, SandboxPrivateTemp.Extension(privateTemp)],
                 },
             };
         }

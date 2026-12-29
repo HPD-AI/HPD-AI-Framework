@@ -5,7 +5,7 @@ using System.Runtime.InteropServices;
 using System.Text;
 using FluentAssertions;
 using HPD.Environment.HostProcess;
-using HPD.Environment.HostProcess.ProcessIsolation;
+using HPD.Environment.Sandboxing;
 using HPD.Environment.Contracts;
 using HPD.Environment.Runtime;
 using HPD.Environment.Runtime.Workspaces;

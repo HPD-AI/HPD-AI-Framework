@@ -1,10 +1,10 @@
 namespace HPD.Environment.HostProcess;
 
 using HPD.Environment.Contracts;
-using HPD.Environment.HostProcess.Platforms;
-using HPD.Environment.HostProcess.Platforms.Linux;
-using HPD.Environment.HostProcess.Platforms.MacOS;
-using HPD.Environment.HostProcess.Platforms.Windows;
+using HPD.Environment.Sandboxing.Platforms;
+using HPD.Environment.Sandboxing.Platforms.Linux;
+using HPD.Environment.Sandboxing.Platforms.MacOS;
+using HPD.Environment.Sandboxing.Platforms.Windows;
 using HPD.Environment.Runtime;
 
 /// <summary>

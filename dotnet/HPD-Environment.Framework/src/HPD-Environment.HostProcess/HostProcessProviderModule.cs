@@ -2,10 +2,10 @@ namespace HPD.Environment.HostProcess;
 
 using System.Runtime.InteropServices;
 using HPD.Environment.Contracts;
-using HPD.Environment.HostProcess.ProcessIsolation;
-using HPD.Environment.HostProcess.Security;
+using HPD.Environment.Sandboxing;
+using HPD.Environment.Sandboxing.Security;
 using HPD.Environment.Runtime;
-using HPD.Environment.HostProcess.Platforms.Windows;
+using HPD.Environment.Sandboxing.Platforms.Windows;
 using Microsoft.Extensions.Logging;
 
 /// <summary>

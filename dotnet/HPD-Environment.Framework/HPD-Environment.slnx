@@ -3,6 +3,7 @@
     <Project Path="src/HPD-Environment.Contracts/HPD-Environment.Contracts.csproj" />
     <Project Path="src/HPD-Environment.Runtime/HPD-Environment.Runtime.csproj" />
     <Project Path="src/HPD-Environment.Search.Ripgrep/HPD-Environment.Search.Ripgrep.csproj" />
+    <Project Path="src/HPD-Environment.Sandboxing/HPD-Environment.Sandboxing.csproj" />
     <Project Path="src/HPD-Environment.HostProcess/HPD-Environment.HostProcess.csproj" />
     <Project Path="src/HPD-Environment.SessionLauncher/HPD-Environment.SessionLauncher.csproj" />
     <Project Path="src/HPD-Environment.Virtualization/HPD-Environment.Virtualization.Contracts/HPD-Environment.Virtualization.Contracts.csproj" />
@@ -13,6 +14,7 @@
   <Folder Name="/test/">
     <Project Path="test/HPD-Environment.Contracts.Tests/HPD-Environment.Contracts.Tests.csproj" />
     <Project Path="test/HPD-Environment.Runtime.Tests/HPD-Environment.Runtime.Tests.csproj" />
+    <Project Path="test/HPD-Environment.Sandboxing.Tests/HPD-Environment.Sandboxing.Tests.csproj" />
     <Project Path="test/HPD-Environment.HostProcess.Tests/HPD-Environment.HostProcess.Tests.csproj" />
     <Project Path="test/HPD-Environment.Virtualization.Apple.Tests/HPD-Environment.Virtualization.Apple.Tests.csproj" />
     <Project Path="test/HPD-Environment.Containers.Docker.Tests/HPD-Environment.Containers.Docker.Tests.csproj" />

@@ -32,6 +32,7 @@ for project in \
   HPD-Environment.Framework/src/HPD-Environment.Contracts/HPD-Environment.Contracts.csproj \
   HPD-Environment.Framework/src/HPD-Environment.Runtime/HPD-Environment.Runtime.csproj \
   HPD-Environment.Framework/src/HPD-Environment.Search.Ripgrep/HPD-Environment.Search.Ripgrep.csproj \
+  HPD-Environment.Framework/src/HPD-Environment.Sandboxing/HPD-Environment.Sandboxing.csproj \
   HPD-Environment.Framework/src/HPD-Environment.HostProcess/HPD-Environment.HostProcess.csproj \
   HPD-Agent.Framework/src/HPD-Agent/HPD-Agent.csproj \
   HPD-Agent.Framework/src/HPD-Agent.Harness/HPD-Agent.Harness.Computer/HPD-Agent.Harness.Computer.csproj

@@ -104,6 +104,7 @@ jobs:
             "dotnet/HPD-Environment.Framework/src/HPD-Environment.Contracts/HPD-Environment.Contracts.csproj"
             "dotnet/HPD-Environment.Framework/src/HPD-Environment.Runtime/HPD-Environment.Runtime.csproj"
             "dotnet/HPD-Environment.Framework/src/HPD-Environment.Search.Ripgrep/HPD-Environment.Search.Ripgrep.csproj"
+            "dotnet/HPD-Environment.Framework/src/HPD-Environment.Sandboxing/HPD-Environment.Sandboxing.csproj"
             "dotnet/HPD-Environment.Framework/src/HPD-Environment.HostProcess/HPD-Environment.HostProcess.csproj"
             "dotnet/HPD-Environment.Framework/src/HPD-Environment.Containers/HPD-Environment.Containers.Docker/HPD-Environment.Containers.Docker.csproj"
             "dotnet/HPD-Environment.Framework/src/HPD-Environment.Virtualization/HPD-Environment.Virtualization.Contracts/HPD-Environment.Virtualization.Contracts.csproj"
@@ -128,15 +129,15 @@ jobs:
             fi
           done
 
-      - name: Validate Host Process native helper package contents
+      - name: Validate sandbox native helper package contents
         run: |
           set -euo pipefail
-          SANDBOX_PACKAGE="$(ls ./nupkg-environment/HPD-Environment.HostProcess.*.nupkg | head -n 1)"
+          SANDBOX_PACKAGE="$(ls ./nupkg-environment/HPD-Environment.Sandboxing.*.nupkg | head -n 1)"
           test -n "$SANDBOX_PACKAGE"
 
-          unzip -l "$SANDBOX_PACKAGE" | tee /tmp/hpd-environment-host-process-package.txt
-          grep -q "runtimes/linux-x64/native/apply-seccomp-x64" /tmp/hpd-environment-host-process-package.txt
-          grep -q "runtimes/linux-arm64/native/apply-seccomp-arm64" /tmp/hpd-environment-host-process-package.txt
+          unzip -l "$SANDBOX_PACKAGE" | tee /tmp/hpd-environment-sandboxing-package.txt
+          grep -q "runtimes/linux-x64/native/apply-seccomp-x64" /tmp/hpd-environment-sandboxing-package.txt
+          grep -q "runtimes/linux-arm64/native/apply-seccomp-arm64" /tmp/hpd-environment-sandboxing-package.txt
 
       - name: Validate bundled ripgrep package contents
         run: |
@@ -174,6 +175,7 @@ jobs:
             "HPD-Environment.Contracts"
             "HPD-Environment.Runtime"
             "HPD-Environment.Search.Ripgrep"
+            "HPD-Environment.Sandboxing"
             "HPD-Environment.HostProcess"
             "HPD-Environment.Containers.Docker"
             "HPD-Environment.Virtualization.Contracts"

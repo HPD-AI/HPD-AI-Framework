@@ -139,6 +139,7 @@
     <Project Path="../HPD-Environment.Framework/src/HPD-Environment.Contracts/HPD-Environment.Contracts.csproj" />
     <Project Path="../HPD-Environment.Framework/src/HPD-Environment.Runtime/HPD-Environment.Runtime.csproj" />
     <Project Path="../HPD-Environment.Framework/src/HPD-Environment.HostProcess/HPD-Environment.HostProcess.csproj" />
+    <Project Path="../HPD-Environment.Framework/src/HPD-Environment.Sandboxing/HPD-Environment.Sandboxing.csproj" />
     <Project Path="../HPD-Environment.Framework/src/HPD-Environment.Virtualization/HPD-Environment.Virtualization.Contracts/HPD-Environment.Virtualization.Contracts.csproj" />
     <Project Path="../HPD-Environment.Framework/src/HPD-Environment.Virtualization/HPD-Environment.Virtualization.GuestAgent/HPD-Environment.Virtualization.GuestAgent.csproj" />
     <Project Path="../HPD-Environment.Framework/src/HPD-Environment.Virtualization/HPD-Environment.Virtualization.Apple/HPD-Environment.Virtualization.Apple.csproj" />

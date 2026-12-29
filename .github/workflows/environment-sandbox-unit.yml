@@ -22,8 +22,10 @@ on:
       - "dotnet/HPD-Environment.Framework/src/HPD-Environment.Runtime/Environments/**"
       - "dotnet/HPD-Environment.Framework/src/HPD-Environment.Containers/HPD-Environment.Containers.Docker/**"
       - "dotnet/HPD-Environment.Framework/src/HPD-Environment.HostProcess/**"
+      - "dotnet/HPD-Environment.Framework/src/HPD-Environment.Sandboxing/**"
       - "dotnet/HPD-Environment.Framework/test/HPD-Environment.Containers.Docker.Tests/**"
       - "dotnet/HPD-Environment.Framework/test/HPD-Environment.HostProcess.Tests/**"
+      - "dotnet/HPD-Environment.Framework/test/HPD-Environment.Sandboxing.Tests/**"
 
 permissions:
   contents: read
@@ -57,6 +59,8 @@ jobs:
         run: dotnet test HPD-Environment.Framework/test/HPD-Environment.Containers.Docker.Tests -f net11.0
       - name: Host Process provider, its OS sandbox and the service supervisor (real host processes)
         run: dotnet test HPD-Environment.Framework/test/HPD-Environment.HostProcess.Tests -f net11.0
+      - name: The OS sandbox itself
+        run: dotnet test HPD-Environment.Framework/test/HPD-Environment.Sandboxing.Tests -f net11.0
       - name: No unit left behind
         if: always()
         run: test -z "$(docker ps -aq --filter label=io.hpd.provider=hpd.execution.docker-containers)"
@@ -76,6 +80,8 @@ jobs:
             11.0.x
       - name: Host Process provider, its AppContainer sandbox and the service supervisor
         run: dotnet test HPD-Environment.Framework/test/HPD-Environment.HostProcess.Tests -f net11.0
+      - name: The OS sandbox itself
+        run: dotnet test HPD-Environment.Framework/test/HPD-Environment.Sandboxing.Tests -f net11.0
 
   macos-host-process:
     name: Host Process sandbox (macOS, Seatbelt)
@@ -92,3 +98,5 @@ jobs:
             11.0.x
       - name: Host Process provider, its Seatbelt sandbox and the service supervisor
         run: dotnet test HPD-Environment.Framework/test/HPD-Environment.HostProcess.Tests -f net11.0
+      - name: The OS sandbox itself
+        run: dotnet test HPD-Environment.Framework/test/HPD-Environment.Sandboxing.Tests -f net11.0

@@ -40,6 +40,7 @@ on:
       - "dotnet/HPD-Agent.Framework/test/HPD-Agent.Harness.Computer*/**"
       - "dotnet/HPD-Environment.Framework/src/HPD-Environment.Containers/HPD-Environment.Containers.Docker/**"
       - "dotnet/HPD-Environment.Framework/src/HPD-Environment.HostProcess/**"
+      - "dotnet/HPD-Environment.Framework/src/HPD-Environment.Sandboxing/**"
       - "dotnet/HPD-Environment.Framework/src/HPD-Environment.SessionLauncher/**"
       - "dotnet/eng/macos/**"
       - "dotnet/HPD-Environment.Framework/src/HPD-Environment.Contracts/**"

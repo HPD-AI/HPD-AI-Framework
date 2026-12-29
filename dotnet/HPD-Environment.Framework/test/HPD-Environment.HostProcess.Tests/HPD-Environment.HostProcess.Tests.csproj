@@ -37,5 +37,6 @@
     <ProjectReference Include="../../src/HPD-Environment.Runtime/HPD-Environment.Runtime.csproj" />
     <ProjectReference Include="../../src/HPD-Environment.Search.Ripgrep/HPD-Environment.Search.Ripgrep.csproj" />
     <ProjectReference Include="../../src/HPD-Environment.HostProcess/HPD-Environment.HostProcess.csproj" />
+    <ProjectReference Include="../../src/HPD-Environment.Sandboxing/HPD-Environment.Sandboxing.csproj" />
   </ItemGroup>
 </Project>

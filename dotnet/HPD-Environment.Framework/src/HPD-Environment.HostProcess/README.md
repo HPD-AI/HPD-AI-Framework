@@ -1,9 +1,9 @@
 # HPD Environment Host Process
 
 `HPD-Environment.HostProcess` executes sandboxed processes directly on the
-current host. It owns runtime-host and execution-unit identity, operating-system
-enforcement, network mediation, violation observation, process launch, and the
-initial host-path content-projection behavior.
+current host. It owns runtime-host and execution-unit identity, process launch,
+and the initial host-path content-projection behavior. The operating system's
+sandbox around each process comes from `HPD-Environment.Sandboxing`.
 
 ## Agent environment
 

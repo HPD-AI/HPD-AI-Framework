@@ -6,9 +6,9 @@ using System.Runtime.InteropServices;
 
 using System.Security.Principal;
 using HPD.Environment.Contracts;
-using HPD.Environment.HostProcess.Platforms;
-using HPD.Environment.HostProcess.Platforms.Windows;
-using HPD.Environment.HostProcess.ProcessIsolation;
+using HPD.Environment.Sandboxing.Platforms;
+using HPD.Environment.Sandboxing.Platforms.Windows;
+using HPD.Environment.Sandboxing;
 using HPD.Environment.Runtime;
 
 public sealed class WindowsProcessIsolationBackendTests
