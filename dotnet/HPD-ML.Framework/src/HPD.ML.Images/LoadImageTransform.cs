@@ -28,6 +28,6 @@ public sealed class LoadImageTransform : ITransform, IRequiresColumns
         => OutputColumn.AddTo(inputSchema, new Column(Output, FieldType.Vector<float>(3, Height, Width)));
 
     public IDataHandle Apply(IDataHandle input)
-        => new ColumnsDataHandle(input, GetOutputSchema(input.Schema), ComputedColumns.One<object?>(
+        => new ColumnsDataHandle(input, this.OutputSchemaFor(input.Schema), ComputedColumns.One<object?>(
             Output, Column, row => new Photo(LateValue.Of(row, Column), Width, Height)));
 }

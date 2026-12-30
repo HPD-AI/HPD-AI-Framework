@@ -134,7 +134,7 @@ public sealed class TextFeaturizeTransform : ITransform, IRequiresColumns
     }
 
     public IDataHandle Apply(IDataHandle input)
-        => new ColumnsDataHandle(input, GetOutputSchema(input.Schema), ComputedColumns.One(_outputColumnName, _columnName, row =>
+        => new ColumnsDataHandle(input, this.OutputSchemaFor(input.Schema), ComputedColumns.One(_outputColumnName, _columnName, row =>
         {
             var counts = new Dictionary<string, int>();
             var tokens = TextFeaturizeLearner.Tokenize(row.GetValue<string>(_columnName) ?? "", _options);

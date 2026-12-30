@@ -414,9 +414,11 @@ public sealed partial class ModelRuntime : IAsyncDisposable
 
         ct.ThrowIfCancellationRequested();
         long computing = _options.Time.GetTimestamp();
-        var given = model.Invoke(operation, inputs, settings);
-        var answered = Only(
-            given, [.. asked.Outputs.Columns.Select(c => c.Name).Distinct()], ct.ThrowIfCancellationRequested);
+        // What predicts is the whole transform, and the call has been checked above.
+        var given = operation == ModelContract.Predict
+            ? model.Transform.Apply(inputs)
+            : model.Invoke(operation, inputs, settings);
+        var answered = Only(given, Selection.Of(asked.Outputs), ct.ThrowIfCancellationRequested);
         ct.ThrowIfCancellationRequested();
 
         if (operation == ModelContract.Predict)
@@ -432,12 +434,12 @@ public sealed partial class ModelRuntime : IAsyncDisposable
     {
         if (rows.RowCount > _options.MaxRowsPerCall)
             throw TooManyRows();
-        var names = asked.Inputs.Columns.Select(c => c.Name).Distinct().ToList();
-        if (names.Count == 0)
+        var taken = Selection.Of(asked.Inputs);
+        if (taken.Names.Length == 0)
             return rows;
 
         long read = 0;
-        var inputs = Only(rows, names, () =>
+        var inputs = Only(rows, taken, () =>
         {
             ct.ThrowIfCancellationRequested();
             if (++read > _options.MaxRowsPerCall)
@@ -450,13 +452,14 @@ public sealed partial class ModelRuntime : IAsyncDisposable
     }
 
     /// <summary>These columns and no others, read into memory.</summary>
-    private static InMemoryDataHandle Only(IDataHandle source, List<string> names, Action beforeEachRow)
+    private static InMemoryDataHandle Only(IDataHandle source, Selection selection, Action beforeEachRow)
     {
+        var names = selection.Names;
         var read = Materializer.Read(source, names, beforeEachRow);
-        return Materializer.Create(
-            new Schema([.. names.Select(name => source.Schema.FindByName(name)!)]),
-            names.ToDictionary(name => name, read.Column),
-            read.RowCount!.Value);
+        var columns = new Dictionary<string, Array>(names.Length);
+        foreach (string name in names)
+            columns.Add(name, read.Column(name));
+        return Materializer.Create(selection.SchemaFrom(source.Schema), columns, read.RowCount!.Value);
     }
 
     /// <summary>Loads a model again that was unloaded. Its caller is counted, so it stays loaded once it is.</summary>

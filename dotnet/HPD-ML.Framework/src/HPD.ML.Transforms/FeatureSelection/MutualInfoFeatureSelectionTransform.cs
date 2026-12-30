@@ -37,7 +37,7 @@ public sealed class MutualInfoFeatureSelectionTransform : ITransform, IRequiresC
         return new Schema(columns, inputSchema.Level);
     }
 
-    public IDataHandle Apply(IDataHandle input) => new ColumnsDataHandle(input, GetOutputSchema(input.Schema));
+    public IDataHandle Apply(IDataHandle input) => new ColumnsDataHandle(input, this.OutputSchemaFor(input.Schema));
 }
 
 /// <summary>

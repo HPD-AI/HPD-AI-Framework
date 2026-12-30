@@ -67,7 +67,7 @@ internal sealed class NetworkTransform : ITransform, IRequiresColumns
     }
 
     public IDataHandle Apply(IDataHandle input)
-        => new ColumnsDataHandle(input, GetOutputSchema(input.Schema), new Answers(this));
+        => new ColumnsDataHandle(input, this.OutputSchemaFor(input.Schema), new Answers(this));
 
     /// <summary>The columns that the network adds.</summary>
     private sealed class Answers(NetworkTransform transform) : ComputedColumns([.. transform.Signature.Features.Select(f => f.Name)])

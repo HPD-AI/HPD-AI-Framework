@@ -46,7 +46,7 @@ public sealed class MeanVarianceNormalizeTransform : ITransform, IRequiresColumn
 
     public IDataHandle Apply(IDataHandle input)
         => ColumnNormalizer.Apply(
-            input, GetOutputSchema(input.Schema), _columnName, _outputColumnName, _mean.Length,
+            input, this.OutputSchemaFor(input.Schema), _columnName, _outputColumnName, _mean.Length,
             (i, value) => (float)((value - _mean[i]) / _stdDev[i]));
 }
 

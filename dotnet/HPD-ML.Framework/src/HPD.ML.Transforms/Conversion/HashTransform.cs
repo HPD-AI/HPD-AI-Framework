@@ -48,7 +48,7 @@ public sealed class HashTransform : ITransform, IRequiresColumns
     public IDataHandle Apply(IDataHandle input)
     {
         uint mask = (1u << _numBits) - 1;
-        return new ColumnsDataHandle(input, GetOutputSchema(input.Schema), ComputedColumns.One(_outputColumnName ?? _columnName, _columnName,
+        return new ColumnsDataHandle(input, this.OutputSchemaFor(input.Schema), ComputedColumns.One(_outputColumnName ?? _columnName, _columnName,
             row => MurmurHash3(row.GetValue<object>(_columnName)?.ToString() ?? "", _seed) & mask));
     }
 

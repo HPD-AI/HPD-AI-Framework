@@ -32,6 +32,6 @@ public sealed class ColumnRenameTransform : ITransform, IRequiresColumns
     }
 
     public IDataHandle Apply(IDataHandle input)
-        => new ColumnsDataHandle(input, GetOutputSchema(input.Schema),
+        => new ColumnsDataHandle(input, this.OutputSchemaFor(input.Schema),
             renamed: _renames.ToDictionary(kv => kv.Value, kv => kv.Key));
 }

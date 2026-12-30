@@ -36,7 +36,7 @@ public sealed class ClusteringScoringTransform : ITransform, IRequiresColumns
     }
 
     public IDataHandle Apply(IDataHandle input)
-        => new ColumnsDataHandle(input, GetOutputSchema(input.Schema),
+        => new ColumnsDataHandle(input, this.OutputSchemaFor(input.Schema),
             new ComputedColumns<(uint Cluster, float[] Distances)>([_featureColumn], () => row =>
             {
                 var features = ExtractFeatures(row);

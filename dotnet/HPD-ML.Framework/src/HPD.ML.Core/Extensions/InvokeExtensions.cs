@@ -49,18 +49,28 @@ public static class InvokeExtensions
             nameof(operation));
 
         var problems = new List<string>();
-        foreach (var input in asked.Inputs.Columns)
+        var inputs = asked.Inputs.Columns;
+        for (int i = 0; i < inputs.Count; i++)
         {
+            var input = inputs[i];
             if (rows.FindByName(input.Name) is not { } column)
                 problems.Add($"column '{input.Name}' is missing");
-            else if (!Fits(column.Type, input.Type, asked.Details.FirstOrDefault(d => d.Column == input.Name)?.Kind))
+            else if (!Fits(column.Type, input.Type, Kind(asked, input.Name)))
                 problems.Add($"column '{input.Name}' holds {Said(column.Type)}, but {Said(input.Type)} is needed");
         }
 
-        var values = Settings(asked, settings, problems);
+        var values = asked.Settings.Count == 0 && settings is not { Count: > 0 } ? [] : Settings(asked, settings, problems);
         if (problems.Count > 0)
             throw new ArgumentException($"'{operation}' cannot be asked: {string.Join("; ", problems)}.");
         return (asked, values);
+    }
+
+    private static ValueKind? Kind(ModelOperation operation, string column)
+    {
+        for (int i = 0; i < operation.Details.Count; i++)
+            if (operation.Details[i].Column == column)
+                return operation.Details[i].Kind;
+        return null;
     }
 
     /// <summary>Whether a value of one type can be given where the model was trained on another.</summary>
@@ -73,12 +83,12 @@ public static class InvokeExtensions
             return type == typeof(string) || type == typeof(byte[]);
         return Group(given) == Group(trained);
 
-        static string Group(IFieldType field)
+        static (bool Several, string Scalar) Group(IFieldType field)
         {
             var clr = Element(field);
             if (clr.IsArray || field.IsVector)
-                return "several " + Scalar(clr.IsArray ? clr.GetElementType()! : clr);
-            return Scalar(clr);
+                return (true, Scalar(clr.IsArray ? clr.GetElementType()! : clr));
+            return (false, Scalar(clr));
         }
 
         static string Scalar(Type clr)

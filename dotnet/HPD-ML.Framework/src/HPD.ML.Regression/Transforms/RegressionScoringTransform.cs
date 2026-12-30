@@ -42,7 +42,7 @@ public sealed class RegressionScoringTransform : ITransform, IRequiresColumns
     }
 
     public IDataHandle Apply(IDataHandle input)
-        => new ColumnsDataHandle(input, GetOutputSchema(input.Schema), ComputedColumns.One("Score", _featureColumn, row =>
+        => new ColumnsDataHandle(input, this.OutputSchemaFor(input.Schema), ComputedColumns.One("Score", _featureColumn, row =>
         {
             double score = _params.Score(row, _featureColumn);
             return (float)(_applyExp ? Math.Exp(score) : score);

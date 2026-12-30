@@ -33,6 +33,6 @@ public sealed class MissingValueIndicateTransform : ITransform, IRequiresColumns
     }
 
     public IDataHandle Apply(IDataHandle input)
-        => new ColumnsDataHandle(input, GetOutputSchema(input.Schema), ComputedColumns.One(_indicatorColumnName, _columnName,
+        => new ColumnsDataHandle(input, this.OutputSchemaFor(input.Schema), ComputedColumns.One(_indicatorColumnName, _columnName,
             row => MissingValueReplaceTransform.IsMissing(row.GetValue<object>(_columnName))));
 }

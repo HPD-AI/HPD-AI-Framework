@@ -39,7 +39,7 @@ public sealed class BinNormalizeTransform : ITransform, IRequiresColumns
 
     public IDataHandle Apply(IDataHandle input)
         => ColumnNormalizer.Apply(
-            input, GetOutputSchema(input.Schema), _columnName, _outputColumnName, _binEdges.Length,
+            input, this.OutputSchemaFor(input.Schema), _columnName, _outputColumnName, _binEdges.Length,
             (i, value) =>
             {
                 var edges = _binEdges[i];

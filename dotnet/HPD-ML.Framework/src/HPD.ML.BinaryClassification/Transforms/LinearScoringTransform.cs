@@ -42,7 +42,7 @@ public sealed class LinearScoringTransform : ITransform, IRequiresColumns
     }
 
     public IDataHandle Apply(IDataHandle input)
-        => new ColumnsDataHandle(input, GetOutputSchema(input.Schema),
+        => new ColumnsDataHandle(input, this.OutputSchemaFor(input.Schema),
             new ComputedColumns<(double Score, double Probability)>([_featureColumn], () => row =>
             {
                 double score = _params.Score(row, _featureColumn);

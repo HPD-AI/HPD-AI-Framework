@@ -420,7 +420,7 @@ public sealed partial class ModelRuntime
         public static Table Read(IDataHandle data, IEnumerable<IColumn> columns)
         {
             var wanted = columns.ToList();
-            var read = Materializer.Read(Only(data, [.. wanted.Select(c => c.Name)], static () => { }));
+            var read = Materializer.Read(Only(data, Selection.Of(new Schema(wanted)), static () => { }));
             var values = wanted.ConvertAll(c => read.Column(c.Name));
             var rows = new List<object?[]>((int)read.RowCount!.Value);
             for (int i = 0; i < read.RowCount; i++)

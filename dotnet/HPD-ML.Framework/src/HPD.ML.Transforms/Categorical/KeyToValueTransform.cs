@@ -47,7 +47,7 @@ public sealed class KeyToValueTransform : ITransform, IRequiresColumns
     }
 
     public IDataHandle Apply(IDataHandle input)
-        => new ColumnsDataHandle(input, GetOutputSchema(input.Schema), ComputedColumns.One(_outputColumnName ?? _columnName, _columnName, row =>
+        => new ColumnsDataHandle(input, this.OutputSchemaFor(input.Schema), ComputedColumns.One(_outputColumnName ?? _columnName, _columnName, row =>
         {
             int key = row.GetValue<int>(_columnName);
             return key >= 0 && key < _keyValues.Count ? _keyValues[key] : "";
