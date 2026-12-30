@@ -278,6 +278,53 @@ public abstract partial class ProvisionedEnvironment : IAgentEnvironment
         public ValueTask<Stream> ConnectAsync(int port, CancellationToken cancellationToken = default) => sandbox.ConnectAsync(port, cancellationToken);
     }
 
+    /// <summary>Starts a program that works for an agent, in a sandbox of its own with these rights.</summary>
+    internal async Task<ProvisionedUnit> OpenCompanionAsync(
+        ProvisionedPlace place,
+        IReadOnlyList<GrantedFolder> granted,
+        IReadOnlyList<FolderDefinition> notGranted,
+        SandboxInternet internet,
+        IReadOnlyList<string>? programs,
+        AgentCompanionRequest companion,
+        CancellationToken cancellationToken)
+    {
+        string? start = granted.Count > 0 ? ExecutionPath(granted[0].Name, granted[0].Definition) : null;
+        string? directory = companion.WorkingDirectory switch
+        {
+            null or "" => start,
+            { } path when (RunsHere ? Path.IsPathFullyQualified(path) : path.StartsWith('/')) => path,
+            { } path when start is null => throw new AgentEnvironmentException(
+                EnvironmentErrorCodes.SettingsInvalid,
+                $"'{companion.Name}' starts in '{path}', but its agent has no folder that this could be in. Give the full path."),
+            { } path => RunsHere ? Path.GetFullPath(path, start) : $"{start.TrimEnd('/')}/{path}",
+        };
+        var variables = new Dictionary<string, string>(companion.Environment, StringComparer.Ordinal);
+        // On this machine the provider does it, because the folder is not at the same path on every system.
+        if (!RunsHere)
+            variables.TryAdd("HOME", "/tmp");
+        return await place.OpenAsync(Request(granted, notGranted, internet, programs) with
+        {
+            Services =
+            [
+                new SandboxServiceRequest
+                {
+                    Name = CompanionService,
+                    Command = PrepareCompanion(companion.Command),
+                    Environment = variables,
+                    InheritEnvironment = false,
+                    WorkingDirectory = directory,
+                    Pipe = true,
+                    Restart = SandboxServiceRestart.Never,
+                },
+            ],
+        }, cancellationToken).ConfigureAwait(false);
+    }
+
+    internal const string CompanionService = "companion";
+
+    /// <summary>The command that starts a companion here, when the system needs another one for it.</summary>
+    protected virtual IReadOnlyList<string> PrepareCompanion(IReadOnlyList<string> command) => command;
+
     internal SandboxInternet InternetOfDesktops => DesktopInternet;
 
     /// <summary>The names of the folders a desktop has.</summary>
@@ -335,7 +382,8 @@ public abstract partial class ProvisionedEnvironment : IAgentEnvironment
     private static readonly string[] ReservedFeatures =
     [
         EnvironmentFeatureIds.Files, EnvironmentFeatureIds.Commands, EnvironmentFeatureIds.Desktop, EnvironmentFeatureIds.Parts,
-        EnvironmentFeatureIds.Internet, EnvironmentFeatureIds.Programs, EnvironmentFeatureIds.Escape,
+        EnvironmentFeatureIds.Internet, EnvironmentFeatureIds.Programs, EnvironmentFeatureIds.Companions,
+        EnvironmentFeatureIds.Escape,
     ];
 
     /// <summary>Refuses a sandbox that is to be added while the environment is open.</summary>
@@ -502,6 +550,7 @@ public abstract partial class ProvisionedEnvironment : IAgentEnvironment
                 .GroupBy(static part => part.Value.Feature!, StringComparer.Ordinal).Select(same => Offer(same.Key, same)));
         }
 
+        features.Add(new(EnvironmentFeatureIds.Companions));
         if (EscapeOffered)
             features.Add(new(EnvironmentFeatureIds.Escape));
         return new EnvironmentFeatures(features);

@@ -186,7 +186,8 @@ internal sealed class HostProcessProcessProvider : IProcessProvider, IProcessPor
             {
                 FileName = command.FileName,
                 Arguments = command.ArgumentList,
-                Environment = WithPrograms(MergeEnvironment(spec.Command.Environment, command.Environment), plan.Plan.Programs),
+                Environment = WithHome(spec.Command, WithPrograms(
+                    MergeEnvironment(spec.Command.Environment, command.Environment), plan.Plan.Programs)),
             },
             ProviderExtensions = spec.ProviderExtensions.Concat(plan.ProviderExtensions).ToArray(),
         }, command.UseWindowsAppContainer ? plan.Plan : null, command.WindowsFilterPort);
@@ -203,6 +204,18 @@ internal sealed class HostProcessProcessProvider : IProcessProvider, IProcessPor
             ["PATH"] = $"{ProgramFiles.LinksTo(programs)}:{(string.IsNullOrEmpty(path) ? "/usr/bin:/bin:/usr/sbin:/sbin" : path)}",
         };
     }
+
+    /// <summary>
+    /// A process without the application's variables has a home of its own too: the sandbox's temporary folder, which it can write to. On
+    /// Windows an AppContainer has its own folders already.
+    /// </summary>
+    private static IReadOnlyDictionary<string, string?> WithHome(ProcessCommandSpec command, IReadOnlyDictionary<string, string?> environment) =>
+        command.InheritEnvironment || OperatingSystem.IsWindows() || environment.ContainsKey("HOME")
+            ? environment
+            : new Dictionary<string, string?>(environment, StringComparer.Ordinal)
+            {
+                ["HOME"] = environment.GetValueOrDefault("TMPDIR")?.TrimEnd('/') is { Length: > 0 } temporary ? temporary : "/tmp",
+            };
 
     private static IReadOnlyDictionary<string, string?> MergeEnvironment(
         IReadOnlyDictionary<string, string?> invocation,
@@ -320,6 +333,16 @@ internal sealed class HostProcessInvocationHandle : IProcessInvocationHandle
             ProviderGeneration: 0);
     }
 
+    /// <summary>What a program needs to run at all, and nothing an application keeps a secret in.</summary>
+    private static readonly HashSet<string> BasicVariables = OperatingSystem.IsWindows()
+        ? new(StringComparer.OrdinalIgnoreCase)
+        {
+            "ALLUSERSPROFILE", "APPDATA", "COMMONPROGRAMFILES", "COMMONPROGRAMFILES(X86)", "COMSPEC", "HOMEDRIVE", "HOMEPATH", "LOCALAPPDATA",
+            "NUMBER_OF_PROCESSORS", "OS", "PATH", "PATHEXT", "PROCESSOR_ARCHITECTURE", "PROGRAMDATA", "PROGRAMFILES", "PROGRAMFILES(X86)",
+            "PROGRAMW6432", "SYSTEMDRIVE", "SYSTEMROOT", "TEMP", "TMP", "USERDOMAIN", "USERNAME", "USERPROFILE", "WINDIR",
+        }
+        : new(StringComparer.Ordinal) { "HOME", "LANG", "LC_ALL", "LC_CTYPE", "LOGNAME", "PATH", "SHELL", "TERM", "TMPDIR", "TZ", "USER" };
+
     public TargetHandle<ProcessInvocation> Handle { get; }
 
     public ResourceRef<ProcessInvocation>? Resource => null;
@@ -350,6 +373,12 @@ internal sealed class HostProcessInvocationHandle : IProcessInvocationHandle
 
         if (!string.IsNullOrWhiteSpace(_spec.Command.WorkingDirectory))
             startInfo.WorkingDirectory = _spec.Command.WorkingDirectory;
+
+        if (!_spec.Command.InheritEnvironment)
+        {
+            foreach (string name in startInfo.Environment.Keys.Where(static name => !BasicVariables.Contains(name)).ToArray())
+                startInfo.Environment.Remove(name);
+        }
 
         foreach (var (key, value) in _spec.Command.Environment)
         {
@@ -396,7 +425,10 @@ internal sealed class HostProcessInvocationHandle : IProcessInvocationHandle
     {
         var environment = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         foreach (System.Collections.DictionaryEntry entry in System.Environment.GetEnvironmentVariables())
-            environment[(string)entry.Key] = (string)entry.Value!;
+        {
+            if (_spec.Command.InheritEnvironment || BasicVariables.Contains((string)entry.Key))
+                environment[(string)entry.Key] = (string)entry.Value!;
+        }
         foreach (var (name, value) in _spec.Command.Environment)
         {
             if (value is null) environment.Remove(name);
@@ -428,12 +460,13 @@ internal sealed class HostProcessInvocationHandle : IProcessInvocationHandle
         foreach (System.Collections.DictionaryEntry entry in System.Environment.GetEnvironmentVariables())
         {
             string name = (string)entry.Key;
-            if (!plan.Environment.StripUnlistedVariables || allowed.Contains(name))
+            if (!_spec.Command.InheritEnvironment ? BasicVariables.Contains(name) : !plan.Environment.StripUnlistedVariables || allowed.Contains(name))
                 environment[name] = (string)entry.Value!;
         }
         foreach (var (name, value) in _spec.Command.Environment)
         {
-            if (plan.Environment.StripUnlistedVariables && !allowed.Contains(name) &&
+            // Without the application's variables there is nothing to take out: what is left are its own.
+            if (_spec.Command.InheritEnvironment && plan.Environment.StripUnlistedVariables && !allowed.Contains(name) &&
                 !plan.Environment.InjectedVariables.ContainsKey(name))
                 continue;
             if (value is null)

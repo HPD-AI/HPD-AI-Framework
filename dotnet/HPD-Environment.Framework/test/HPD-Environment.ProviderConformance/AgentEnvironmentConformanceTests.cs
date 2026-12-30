@@ -846,6 +846,143 @@ public abstract class AgentEnvironmentConformanceTests : IDisposable
         await Assert.ThrowsAsync<IOException>(async () => await pipe.WriteAsync(new byte[1]));
     }
 
+    private static AgentCompanionRequest ShellCompanion(string script) => new() { Name = "helper", Command = ["/bin/sh", "-c", script] };
+
+    /// <summary>Sends a line to a companion and reads one.</summary>
+    private static async Task<string> AskAsync(IAgentCompanion companion, string line = "")
+    {
+        await companion.Pipe.WriteAsync(Encoding.UTF8.GetBytes(line + "\n"));
+        var answer = new List<byte>();
+        byte[] next = new byte[1];
+        while (await companion.Pipe.ReadAsync(next).AsTask().WaitAsync(TimeSpan.FromSeconds(30)) == 1 && next[0] != '\n')
+            answer.Add(next[0]);
+        return Encoding.UTF8.GetString([.. answer]);
+    }
+
+    private static async Task<string> EndOfAsync(IAgentCompanion companion)
+    {
+        for (var wait = System.Diagnostics.Stopwatch.StartNew(); wait.Elapsed < TimeSpan.FromSeconds(30); await Task.Delay(50))
+        {
+            if (await companion.FindEndAsync() is { } reason)
+                return reason;
+        }
+
+        return "it still runs";
+    }
+
+    private const string Answers = "while read -r line; do eval \"$line\"; done";
+
+    [SkippableFact]
+    public async Task ACompanion_HasTheFoldersOfItsAgent_AndNoMore()
+    {
+        RequireProvider();
+        var environment = TwoFolders();
+        Assert.True(environment.Features.Has(EnvironmentFeatureIds.Companions));
+        await using var session = await OpenAsync(environment);
+        var settings = new AgentEnvironmentSettings { Files = AgentFileAccess.For([new("project", FolderAccess.ReadOnly)]) };
+        var access = await session.ForAgentAsync(settings);
+
+        await using var companion = await ((IAgentCompanionHost)session).StartCompanionAsync(settings, ShellCompanion(Answers));
+
+        Assert.Equal("project-content", await AskAsync(companion, "cat code.txt; echo"));
+        Assert.Equal("refused", await AskAsync(companion, "touch made.txt 2>/dev/null && echo made || echo refused"));
+        Assert.Equal("hidden", await AskAsync(companion, $"cat '{Path.Combine(Docs, "guide.txt")}' /workspaces/docs/guide.txt 2>/dev/null | grep -q docs && echo seen || echo hidden"));
+        Assert.Equal("home", await AskAsync(companion, "echo kept > \"$HOME/file\" && test -s \"$HOME/file\" && echo home"));
+        Assert.Null(await companion.FindEndAsync());
+
+        // The same settings, and still not the same sandbox.
+        Assert.Equal((0, "apart\n"), await RunAsync(access, "test -e /tmp/file && echo together || echo apart"));
+    }
+
+    [SkippableFact]
+    public async Task ACompanion_HasItsOwnVariables_WhichNobodyElseSees()
+    {
+        RequireProvider();
+        string key = $"HPD_TEST_{Guid.NewGuid():N}";
+        System.Environment.SetEnvironmentVariable(key, "of-the-application");
+        try
+        {
+            await using var session = await OpenAsync(Create(Project));
+            var access = await session.ForAgentAsync(new());
+            await using var companion = await ((IAgentCompanionHost)session).StartCompanionAsync(
+                new(), ShellCompanion(Answers) with { Environment = new Dictionary<string, string> { ["TOKEN"] = "of-the-companion" } });
+
+            Assert.Equal("of-the-companion none", await AskAsync(companion, $"echo \"$TOKEN ${{{key}:-none}}\""));
+            Assert.NotEqual("", await AskAsync(companion, "echo \"$PATH\""));
+
+            var (_, seen) = await RunAsync(access,
+                "cat /proc/[0-9]*/environ /proc/[0-9]*/cmdline 2>/dev/null | tr '\\0' '\\n'; ps axeww -o command 2>/dev/null; env");
+            Assert.DoesNotContain("of-the-companion", seen);
+        }
+        finally { System.Environment.SetEnvironmentVariable(key, null); }
+    }
+
+    [SkippableFact]
+    public async Task ACompanion_WorksForAnAgentWithoutCommands_AndWithoutFiles()
+    {
+        RequireProvider();
+        await using var session = await OpenAsync(Create(Project));
+        var host = (IAgentCompanionHost)session;
+
+        await using (var companion = await host.StartCompanionAsync(new() { Commands = false }, ShellCompanion(Answers)))
+            Assert.Equal("project-content", await AskAsync(companion, "cat code.txt; echo"));
+        await using (var companion = await host.StartCompanionAsync(new() { Files = AgentFileAccess.None }, ShellCompanion(Answers)))
+            Assert.Equal("works", await AskAsync(companion, "echo works"));
+    }
+
+    [SkippableFact]
+    public async Task ACompanion_SaysWhyItEnded()
+    {
+        RequireProvider();
+        await using var session = await OpenAsync(Create(Project));
+        var host = (IAgentCompanionHost)session;
+
+        await using (var companion = await host.StartCompanionAsync(new(), ShellCompanion("read -r line; echo 'no such account' >&2; exit 3")))
+        {
+            Assert.Equal("", await AskAsync(companion));
+            string reason = Assert.IsType<string>(await companion.FindEndAsync());
+            Assert.Contains("code 3", reason);
+            Assert.Contains("no such account", reason);
+        }
+
+        // Whether it was started at all is known at once or a moment later.
+        string missing;
+        try
+        {
+            await using var companion = await host.StartCompanionAsync(new(), new() { Name = "helper", Command = ["hpd-no-such-program"] });
+            missing = await EndOfAsync(companion);
+        }
+        catch (AgentEnvironmentException refused)
+        {
+            Assert.Equal(EnvironmentErrorCodes.CompanionFailed, refused.Code);
+            missing = refused.Message;
+        }
+
+        Assert.Contains("hpd-no-such-program", missing);
+    }
+
+    [SkippableFact]
+    public async Task ACompanion_EndsWithItsSandbox_AndWithTheEnvironment()
+    {
+        RequireProvider();
+        var environment = Create(Project);
+        environment.Sandboxes["locked"] = new() { ReadOnly = true };
+        await using var session = await OpenAsync(environment);
+        var host = (IAgentCompanionHost)session;
+        await using var locked = await host.StartCompanionAsync(new() { Sandbox = "locked" }, ShellCompanion(Answers));
+        await using var other = await host.StartCompanionAsync(new(), ShellCompanion(Answers));
+        Assert.Equal("refused", await AskAsync(locked, "touch made.txt 2>/dev/null && echo made || echo refused"));
+
+        await ((IEnvironmentManager)session).RestartAsync(new(EnvironmentPartKinds.Sandbox, "locked"));
+        Assert.Equal(0, await locked.Pipe.ReadAsync(new byte[1]).AsTask().WaitAsync(TimeSpan.FromSeconds(20)));
+        Assert.NotNull(await locked.FindEndAsync());
+        Assert.Equal("works", await AskAsync(other, "echo works"));
+
+        await session.DisposeAsync();
+        Assert.NotNull(await other.FindEndAsync());
+        await Assert.ThrowsAsync<ObjectDisposedException>(async () => await host.StartCompanionAsync(new(), ShellCompanion(Answers)));
+    }
+
     [SkippableFact]
     public async Task AServiceThatStartsAgain_HasANewPipe()
     {

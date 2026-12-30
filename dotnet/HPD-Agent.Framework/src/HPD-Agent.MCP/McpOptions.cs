@@ -1,4 +1,3 @@
-using HPD.Environment.Contracts;
 using System.Text.Json;
 
 namespace HPD.Agent.MCP;
@@ -8,8 +7,12 @@ public sealed record McpProtocolOptions
 {
     /// <summary>Gets an optional exact protocol revision; null enables SDK negotiation and fallback.</summary>
     public string? ExactVersion { get; set; }
-    /// <summary>Gets the maximum duration of discovery-first negotiation.</summary>
+    /// <summary>Gets the maximum duration of discovery-first negotiation with a remote server.</summary>
     public TimeSpan DiscoveryTimeout { get; set; } = TimeSpan.FromSeconds(5);
+    /// <summary>
+    /// Gets how long a local server may take until it answers. One that is started with a command such as <c>npx</c> is downloaded first.
+    /// </summary>
+    public TimeSpan StartupTimeout { get; set; } = TimeSpan.FromSeconds(60);
 }
 
 /// <summary>Configures policy surrounding ordinary, MRTR, and task-enabled invocations.</summary>
@@ -100,8 +103,28 @@ public sealed class McpOptions : IDescribesProcessLocalPart
     public McpSubscriptionOptions Subscriptions { get; } = new();
     /// <summary>Gets OAuth options.</summary>
     public McpOAuthOptions OAuth { get; } = new();
-    /// <summary>Gets or sets the application-owned isolated-process provider.</summary>
-    public IProcessProvider? ProcessProvider { get; set; }
+    /// <summary>
+    /// Lets a local server run on the application's machine, with the rights of the application and outside of every sandbox, wherever its agent
+    /// works. Without this, a local server runs where its agent works, in a sandbox of its own. Only code can say this, never a manifest.
+    /// </summary>
+    /// <param name="serverName">The server's registration name.</param>
+    /// <returns>The same options.</returns>
+    public McpOptions AllowOnHost(string serverName)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(serverName);
+        lock (_onHost)
+            _onHost.Add(serverName);
+        return this;
+    }
+
+    private readonly SortedSet<string> _onHost = new(StringComparer.Ordinal);
+
+    internal bool IsAllowedOnHost(string serverName)
+    {
+        lock (_onHost)
+            return _onHost.Contains(serverName);
+    }
+
     /// <summary>Gets or sets an application-owned HTTP client factory for MCP transports.</summary>
     /// <remarks>The returned client is not disposed by HPD; revision disposal releases only the MCP transport.</remarks>
     public Func<McpServerConfig, HttpClient>? HttpClientFactory { get; set; }
@@ -112,8 +135,11 @@ public sealed class McpOptions : IDescribesProcessLocalPart
     string IDescribesProcessLocalPart.Describe(IDictionary<string, string> details)
     {
         details["failOnServerError"] = FailOnServerError ? "true" : "false";
-        if (ProcessProvider is not null)
-            details["processProvider"] = ProcessLocalDescriptions.TypeName(ProcessProvider.GetType());
+        lock (_onHost)
+        {
+            if (_onHost.Count > 0)
+                details["allowedOnHost"] = string.Join(", ", _onHost);
+        }
         if (HttpClientFactory is not null)
         {
             var (declaringType, method) = ProcessLocalDescriptions.DelegateTarget(HttpClientFactory);
@@ -128,6 +154,8 @@ public sealed class McpOptions : IDescribesProcessLocalPart
     {
         if (Protocol.DiscoveryTimeout <= TimeSpan.Zero)
             throw new ArgumentOutOfRangeException(nameof(Protocol.DiscoveryTimeout));
+        if (Protocol.StartupTimeout <= TimeSpan.Zero)
+            throw new ArgumentOutOfRangeException(nameof(Protocol.StartupTimeout));
         if (Invocation.MaxInputPayloadCharacters <= 0)
             throw new ArgumentOutOfRangeException(nameof(Invocation.MaxInputPayloadCharacters));
         if (Invocation.HandlerTimeout <= TimeSpan.Zero)

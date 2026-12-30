@@ -89,6 +89,9 @@ public sealed class RuntimeEnvironments : IReadOnlyCollection<RuntimeEnvironment
 
     public int Count => _byName.Count;
 
+    /// <summary>Whether the application declared one. Without, its agents work on its machine.</summary>
+    internal bool AnyDeclared => _declared.Count > 0;
+
     /// <summary>The environment with this name; throws when the runtime does not have it.</summary>
     public RuntimeEnvironment this[string name] => TryGet(name, out var environment) ? environment : throw Missing(name, _byName.Keys);
 

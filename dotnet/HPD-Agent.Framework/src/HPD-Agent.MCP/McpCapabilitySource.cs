@@ -19,7 +19,7 @@ public sealed class McpCapabilitySourceFactory : IAgentCapabilitySourceFactory
 {
     private readonly string? _manifestPath;
     private readonly string? _manifestContent;
-    private readonly McpOptions _options;
+    private readonly McpOptions? _options;
     private readonly ILoggerFactory? _loggerFactory;
     private readonly ISecretResolver? _secretResolver;
     private readonly McpServerConfig? _serverConfig;
@@ -34,7 +34,7 @@ public sealed class McpCapabilitySourceFactory : IAgentCapabilitySourceFactory
         CapabilitySourceId id,
         string? manifestPath,
         string? manifestContent,
-        McpOptions options,
+        McpOptions? options,
         ILoggerFactory? loggerFactory,
         ISecretResolver? secretResolver,
         McpServerConfig? serverConfig = null,
@@ -56,7 +56,7 @@ public sealed class McpCapabilitySourceFactory : IAgentCapabilitySourceFactory
         _parentCapabilityId = parentCapabilityId;
         _collapseWithinToolHarness = collapseWithinToolHarness;
         _permissionOverride = SnapshotPermission(permissionOverride);
-        _catalogPages = new McpCatalogPageCache(options.Catalog);
+        _catalogPages = new McpCatalogPageCache((options ?? new McpOptions()).Catalog);
     }
 
     /// <summary>Creates a source factory for one generated inline server registration.</summary>
@@ -82,7 +82,7 @@ public sealed class McpCapabilitySourceFactory : IAgentCapabilitySourceFactory
             CapabilitySourceId.Create(sourceId),
             null,
             null,
-            options ?? new McpOptions(),
+            options,
             null,
             null,
             PrepareServer(server, parentToolHarness, collapseWithinToolHarness, permissionOverride,
@@ -113,7 +113,7 @@ public sealed class McpCapabilitySourceFactory : IAgentCapabilitySourceFactory
             CapabilitySourceId.Create(sourceId),
             Path.GetFullPath(manifestPath),
             null,
-            options ?? new McpOptions(),
+            options,
             null,
             null,
             selectedServerName: serverName,
@@ -221,7 +221,7 @@ internal sealed class McpCapabilitySource : IAgentCapabilitySource
         });
     private readonly string? _manifestPath;
     private readonly string? _manifestContent;
-    private readonly McpOptions _options;
+    private readonly McpOptions? _options;
     private readonly ILogger _logger;
     private readonly ISecretResolver? _secretResolver;
     private readonly McpServerConfig? _serverConfig;
@@ -231,6 +231,7 @@ internal sealed class McpCapabilitySource : IAgentCapabilitySource
     private readonly bool _collapseWithinToolHarness;
     private readonly McpPermissionConfig? _permissionOverride;
     private readonly McpCatalogPageCache _catalogPages;
+    private McpCatalogPageCache? _policyPages;
     private long _revision = -1;
     private int _disposed;
 
@@ -238,7 +239,7 @@ internal sealed class McpCapabilitySource : IAgentCapabilitySource
         CapabilitySourceId id,
         string? manifestPath,
         string? manifestContent,
-        McpOptions options,
+        McpOptions? options,
         ILogger logger,
         ISecretResolver? secretResolver,
         McpServerConfig? serverConfig,
@@ -273,7 +274,10 @@ internal sealed class McpCapabilitySource : IAgentCapabilitySource
         CancellationToken cancellationToken)
     {
         ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) != 0, this);
-        var runtime = new McpRuntime(_logger, _options, _catalogPages);
+        // A server that a tool harness declares follows the policy of the agent that has the harness.
+        var options = _options ?? context.Agent?.McpOptions as McpOptions ?? new McpOptions();
+        var pages = _options is null ? _policyPages ??= new McpCatalogPageCache(options.Catalog) : _catalogPages;
+        var runtime = new McpRuntime(_logger, options, pages, context.Companions);
         try
         {
             List<AIFunction> functions;
@@ -321,8 +325,8 @@ internal sealed class McpCapabilitySource : IAgentCapabilitySource
             var revision = CapabilitySourceRevision.Create(Interlocked.Increment(ref _revision));
             return new(new McpCapabilityRevisionOwner(
                 Id, revision, functions, runtime,
-                _options.Invocation.RecoveryReferenceProtector,
-                _options.Invocation.RemoteTaskAdapter));
+                options.Invocation.RecoveryReferenceProtector,
+                options.Invocation.RemoteTaskAdapter));
         }
         catch
         {

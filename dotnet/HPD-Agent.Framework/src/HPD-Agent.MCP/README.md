@@ -182,9 +182,32 @@ them directly.
 
 Client ID Metadata Documents and pre-registration are the normal modes. Dynamic Client Registration requires both `DynamicRegistration` mode and `AllowDynamicRegistration = true`. Durable authorization records are application-owned through `IMcpAuthorizationStore` and are bound to resource identity, authorization-server issuer, client identity, and normalized scopes. Secrets are resolved from secret keys and are never serialized into manifests or projected into events.
 
-## Isolated stdio
+## Where a local server runs
 
-When `processIsolation.enabled` is true, an application-provided `IProcessProvider` is required and HPD fails closed when it is absent. The custom transport changes process launch and byte ownership only; JSON-RPC framing and MCP semantics remain SDK-owned.
+A `stdio` server is a program. It runs where its agent works, with the same folders and internet access, in a sandbox of its own there, so the agent's commands cannot read its variables:
+
+```csharp
+await using var runtime = await new AgentRuntimeBuilder()
+    .WithEnvironment(new DockerEnvironment("my-image") { Folders = { ["project"] = "./project" } })
+    .AddAgent("assistant", config.WithMcp("mcp.json"))   // its local servers run in the container too
+    .BuildAsync();
+```
+
+- A run that works somewhere else, or with less access, gets a server of its own there.
+- The program must exist there: a container needs Node for `npx`, and the internet for what `npx` downloads.
+- It starts in the agent's first folder, unless `workingDirectory` says otherwise.
+- It has basic variables such as `PATH` and `HOME`, and those in its `environment`. It never gets the application's other variables.
+- Where it cannot run, it is refused. It is never moved to the application's machine instead.
+
+To run a server on the application's machine, with the application's own rights and outside of every sandbox, allow it by name. Only code can do this; a manifest cannot:
+
+```csharp
+config.WithMcpOptions(options => options.AllowOnHost("github"));
+```
+
+In a runtime without an environment, every local server runs on the application's machine. A bare command such as `npx` is looked up in the folders of the application's `PATH` there, never in the current folder.
+
+The application itself calls remote `http` servers, so what an environment says about the internet does not cover them.
 
 ## Native AOT
 

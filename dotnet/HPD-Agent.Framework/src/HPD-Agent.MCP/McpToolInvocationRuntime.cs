@@ -2,7 +2,6 @@ using System.ComponentModel;
 using System.Text.Json;
 using HPD.Agent.Middleware;
 using Microsoft.Extensions.AI;
-using ModelContextProtocol.Client;
 
 namespace HPD.Agent.MCP;
 
@@ -37,8 +36,8 @@ internal static class McpToolInvocationRuntime
         /// </summary>
         public FunctionExecutionContext? ParentContext { get; init; }
 
-        /// <summary>Gets the owning SDK client for Tasks-enabled calls.</summary>
-        public required McpClient Client { get; init; }
+        /// <summary>Gets what has the server's connections, for Tasks-enabled calls.</summary>
+        public required McpRuntime Runtime { get; init; }
 
         /// <summary>Gets final invocation policy.</summary>
         public required McpInvocationOptions InvocationOptions { get; init; }

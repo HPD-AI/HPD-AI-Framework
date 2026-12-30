@@ -29,6 +29,15 @@ public sealed record SandboxServiceRequest
         new Dictionary<string, string>(StringComparer.Ordinal);
 
     /// <summary>
+    /// Whether it also has the application's variables, where it runs on the application's machine. Without, it has only <see cref="Environment"/>
+    /// and the ones every program needs, such as <c>PATH</c>, and its home is a temporary folder of the unit. A unit elsewhere never has them.
+    /// </summary>
+    public bool InheritEnvironment { get; init; } = true;
+
+    /// <summary>Where it starts, as a path inside the unit; null leaves it to the provider.</summary>
+    public string? WorkingDirectory { get; init; }
+
+    /// <summary>
     /// The ports of 127.0.0.1 it listens at that whoever opened the sandbox may connect to, each offered by one service of the sandbox only.
     /// It is ready when all of them answer. Nothing else can reach a port of a sandbox with a network of its own.
     /// </summary>

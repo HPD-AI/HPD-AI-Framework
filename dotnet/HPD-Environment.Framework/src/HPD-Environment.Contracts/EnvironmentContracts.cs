@@ -942,7 +942,22 @@ public sealed record ProcessInvocationStatus : ResourceStatus { public required 
 public enum ProcessRole { Primary, Exec, Task, Sidecar }
 public enum ProcessInvocationPhase { Unknown, Created, Prepared, Running, Stopping, Stopped, Exited, Failed }
 public enum ObservationRetentionPolicy { None, ResultAndDiagnostics, EventsAndResult, DurableResource }
-public sealed record ProcessCommandSpec { public required string FileName { get; init; } public IReadOnlyList<string> Arguments { get; init; } = Array.Empty<string>(); public string? WorkingDirectory { get; init; } public IReadOnlyDictionary<string, string?> Environment { get; init; } = Empty.NullableStringDictionary; }
+/// <summary>What a process runs.</summary>
+public sealed record ProcessCommandSpec
+{
+    public required string FileName { get; init; }
+    public IReadOnlyList<string> Arguments { get; init; } = Array.Empty<string>();
+    public string? WorkingDirectory { get; init; }
+
+    /// <summary>Variables to set, or with a null value to leave out.</summary>
+    public IReadOnlyDictionary<string, string?> Environment { get; init; } = Empty.NullableStringDictionary;
+
+    /// <summary>
+    /// Whether a process on the application's own machine also has the application's variables. Without, it has only the ones every program
+    /// needs, such as <c>PATH</c>, and in a sandbox its home is a temporary folder. A process elsewhere never has them.
+    /// </summary>
+    public bool InheritEnvironment { get; init; } = true;
+}
 public sealed record ProcessIdentitySpec(string? User = null, string? Group = null, IReadOnlyList<string>? SupplementalGroups = null);
 public sealed record ProcessLimitSpec(int? ProcessCount = null, long? MemoryBytes = null, TimeSpan? CpuTime = null);
 public sealed record ProcessIoSpec { public static ProcessIoSpec Default { get; } = new(); public ProcessInputSpec StandardInput { get; init; } = ProcessInputSpec.None; public ProcessOutputSpec StandardOutput { get; init; } = ProcessOutputSpec.CaptureAndStream; public ProcessOutputSpec StandardError { get; init; } = ProcessOutputSpec.CaptureAndStream; public bool MergeStandardError { get; init; } public TerminalSpec? Terminal { get; init; } public ProcessLogPolicy LogPolicy { get; init; } = ProcessLogPolicy.Default; }

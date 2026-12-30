@@ -2515,7 +2515,6 @@ import type {
   McpManifestReference,
   McpOAuthOptions,
   McpPermissionConfig,
-  McpProcessIsolationOptions,
   McpServerConfig,
   McpToolPermissionOverride,
   MiddlewareDescriptorDto,

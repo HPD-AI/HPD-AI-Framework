@@ -111,7 +111,6 @@ using Microsoft.Extensions.AI;
 [JsonSerializable(typeof(McpPermissionConfig))]
 [JsonSerializable(typeof(McpToolPermissionOverride))]
 [JsonSerializable(typeof(Dictionary<string, McpToolPermissionOverride>))]
-[JsonSerializable(typeof(McpProcessIsolationOptions))]
 [JsonSerializable(typeof(McpOAuthOptions))]
 [JsonSerializable(typeof(McpOAuthClientRegistrationMode))]
 [JsonSerializable(typeof(MiddlewareReference))]

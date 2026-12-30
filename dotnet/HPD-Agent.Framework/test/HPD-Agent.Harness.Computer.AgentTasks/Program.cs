@@ -137,7 +137,7 @@ var report = await RunEvals.ExecuteAsync(
                     .WithDeepSeek(model: model, endpoint: endpoint)
                     .WithReasoning(reasoning)
                     .WithInstructions(guide is null ? Instructions : $"{Instructions}\n{guide}");
-                agent = mcp is null ? agent.WithToolHarness<ComputerToolHarness>(o => o.Configure(settings with { DesktopAwareness = awareness })).UseEnvironment(e => e.Desktop(Desk.Name)) : agent.WithMcpDesktop(mcp, desk.Desktop);
+                agent = mcp is null ? agent.WithToolHarness<ComputerToolHarness>(o => o.Configure(settings with { DesktopAwareness = awareness })).UseEnvironment(e => e.Desktop(Desk.Name)) : agent.WithMcpDesktop(mcp);
                 foreach (var function in only) agent = agent.WithTool<ComputerToolHarness>(function);
                 if (toolGraph) agent = agent.WithToolGraph();
                 if (compact.Count > 0) agent = agent.WithToolInputs(t => t.Use(InputSchemaMode.Compact, [.. compact]));

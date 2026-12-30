@@ -128,23 +128,24 @@ public sealed class SandboxServiceSupervisor : ISandboxServiceMonitor, IAsyncDis
         catch (Exception error) { _diagnostics?.Invoke($"service-changed handler failed: {error.Message}"); }
     }
 
-    private ProcessInvocationSpec Spec(
-        IReadOnlyList<string> command, IReadOnlyDictionary<string, string> environment, bool background, IReadOnlyList<int>? ports = null, bool pipe = false) => new()
+    private ProcessInvocationSpec Spec(SandboxServiceRequest service, IReadOnlyList<string> command, bool background) => new()
     {
         Target = _target,
-        Ports = ports ?? [],
+        Ports = background ? service.Ports : [],
         Role = background ? ProcessRole.Sidecar : ProcessRole.Exec,
         Command = new ProcessCommandSpec
         {
             FileName = command[0],
             Arguments = command.Skip(1).ToArray(),
-            Environment = environment.ToDictionary(pair => pair.Key, pair => (string?)pair.Value, StringComparer.Ordinal),
+            WorkingDirectory = service.WorkingDirectory,
+            Environment = service.Environment.ToDictionary(pair => pair.Key, pair => (string?)pair.Value, StringComparer.Ordinal),
+            InheritEnvironment = service.InheritEnvironment,
         },
         Io = new ProcessIoSpec
         {
-            StandardInput = pipe ? new ProcessInputSpec { Kind = ProcessInputKind.Stream } : ProcessInputSpec.None,
-            StandardOutput = new ProcessOutputSpec { Capture = false, Stream = pipe || _diagnostics is not null },
-            StandardError = new ProcessOutputSpec { Capture = false, Stream = _diagnostics is not null },
+            StandardInput = background && service.Pipe ? new ProcessInputSpec { Kind = ProcessInputKind.Stream } : ProcessInputSpec.None,
+            StandardOutput = new ProcessOutputSpec { Capture = false, Stream = background && service.Pipe || _diagnostics is not null },
+            StandardError = new ProcessOutputSpec { Capture = false, Stream = background && service.Pipe || _diagnostics is not null },
         },
         Policy = new ProcessInvocationPolicy
         {
@@ -226,11 +227,12 @@ public sealed class SandboxServiceSupervisor : ISandboxServiceMonitor, IAsyncDis
                 ProcessInvocationResult? result = null;
                 string? failure = null;
                 var pipe = Pipe = request.Pipe ? new ServicePipe(request.Name) : null;
+                var output = new ServiceOutput(request.Name, pipe, owner._diagnostics);
                 try
                 {
                     var process = await owner._provider.StartAsync(
-                        owner.Spec(request.Command, request.Environment, background: true, request.Ports, request.Pipe),
-                        pipe is null && owner._diagnostics is null ? null : new ServiceOutput(request.Name, pipe, owner._diagnostics),
+                        owner.Spec(request, request.Command, background: true),
+                        output,
                         // Not the stop token: a provider may tie the process's wait to it, and stopping must be a
                         // graceful stop of the process, not a cancelled wait followed by a disposal that kills it.
                         CancellationToken.None).ConfigureAwait(false);
@@ -252,22 +254,29 @@ public sealed class SandboxServiceSupervisor : ISandboxServiceMonitor, IAsyncDis
                         await process.DisposeAsync().ConfigureAwait(false);
                     }
                 }
-                catch (OperationCanceledException) when (token.IsCancellationRequested) { break; }
+                catch (OperationCanceledException) when (token.IsCancellationRequested) { }
                 catch (SandboxRequestException refused) when (refused.Code is SandboxErrorCodes.CapabilityUnsupported or SandboxErrorCodes.RequestInvalid)
                 {
                     // It would be refused every time.
                     Set(SandboxServiceState.Failed, restarts, null, refused.Message);
+                    pipe?.End();
                     _ready.TrySetException(refused);
                     return;
                 }
                 catch (Exception error) { failure = error.Message; }
-                finally { pipe?.End(); }
-                if (token.IsCancellationRequested) break;
+                if (token.IsCancellationRequested)
+                {
+                    pipe?.End();
+                    break;
+                }
 
                 int? exit = result?.ExitCode;
                 bool clean = failure is null && exit == 0 &&
                     result!.CompletionKind is ProcessCompletionKind.Exited or ProcessCompletionKind.Completed;
                 string message = failure ?? $"exited ({result!.CompletionKind}{(exit is { } c ? $", code {c}" : "")})";
+                if (output.LastErrors is { Length: > 0 } errors)
+                    message = $"{message}: {errors}";
+                // Who reads the end of the pipe can ask why it ended, so that is said first.
                 bool restart = request.Restart switch
                 {
                     SandboxServiceRestart.Always => true,
@@ -277,17 +286,20 @@ public sealed class SandboxServiceSupervisor : ISandboxServiceMonitor, IAsyncDis
                 if (!restart)
                 {
                     Set(clean ? SandboxServiceState.Stopped : SandboxServiceState.Failed, restarts, exit, message);
+                    pipe?.End();
                     Fail(message);
                     return;
                 }
                 if (restarts >= request.MaxRestarts)
                 {
                     Set(SandboxServiceState.Failed, restarts, exit, $"{message}; restart limit {request.MaxRestarts} reached");
+                    pipe?.End();
                     Fail(message);
                     return;
                 }
                 restarts++;
                 Set(SandboxServiceState.Restarting, restarts, exit, message);
+                pipe?.End();
                 var backoff = TimeSpan.FromMilliseconds(Math.Min(5000, 250 * (1 << Math.Min(restarts - 1, 5))));
                 try { await Task.Delay(backoff, token).ConfigureAwait(false); }
                 catch (OperationCanceledException) { break; }
@@ -306,7 +318,7 @@ public sealed class SandboxServiceSupervisor : ISandboxServiceMonitor, IAsyncDis
                     {
                         if (Volatile.Read(ref _incarnation) != incarnation) return;
                         var result = await owner._provider.RunAsync(
-                            owner.Spec(probe, request.Environment, background: false), null, token).ConfigureAwait(false);
+                            owner.Spec(request, probe, background: false), null, token).ConfigureAwait(false);
                         if (result.ExitCode == 0 && result.CompletionKind is ProcessCompletionKind.Exited or ProcessCompletionKind.Completed)
                             break;
                         await Task.Delay(ProbeInterval, token).ConfigureAwait(false);
@@ -360,10 +372,27 @@ public sealed class SandboxServiceSupervisor : ISandboxServiceMonitor, IAsyncDis
 
     private sealed class ServiceOutput(string name, ServicePipe? pipe, Action<string>? diagnostics) : IProcessOutputSink
     {
+        private const int MostErrors = 2048;
+        private byte[] _errors = [];
+
+        /// <summary>The end of what a service with a pipe wrote as errors, to say why it ended.</summary>
+        public string LastErrors => Encoding.UTF8.GetString(Volatile.Read(ref _errors)).Trim().TrimStart('\uFFFD');
+
+        private void Keep(ReadOnlySpan<byte> written)
+        {
+            var last = written.Length > MostErrors ? written[^MostErrors..] : written;
+            var before = _errors.AsSpan();
+            if (before.Length + last.Length > MostErrors)
+                before = before[(before.Length + last.Length - MostErrors)..];
+            Volatile.Write(ref _errors, [.. before, .. last]);
+        }
+
         public ValueTask OnOutputAsync(ProcessOutputChunk chunk, CancellationToken cancellationToken = default)
         {
             if (pipe is not null && chunk.Stream == ProcessOutputStream.Stdout)
                 return pipe.ReceiveAsync(chunk, cancellationToken);
+            if (pipe is not null)
+                Keep(chunk.Bytes.Span);
             if (!chunk.Bytes.IsEmpty)
                 diagnostics?.Invoke($"[{name}] {Encoding.UTF8.GetString(chunk.Bytes.Span).TrimEnd()}");
             return default;

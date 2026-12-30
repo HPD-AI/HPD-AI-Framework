@@ -8,13 +8,14 @@ internal sealed class ProvisionedEnvironmentSession(
     IReadOnlyDictionary<string, FolderDefinition> folders,
     IReadOnlyDictionary<string, SandboxDefinition> declaredSandboxes,
     IReadOnlyDictionary<string, DesktopDefinition> declaredDesktops,
-    IReadOnlyDictionary<string, CustomPartDefinition> declaredParts) : IEnvironmentSession, IEnvironmentManager
+    IReadOnlyDictionary<string, CustomPartDefinition> declaredParts) : IEnvironmentSession, IEnvironmentManager, IAgentCompanionHost
 {
     private static readonly SandboxDefinition DefaultSandbox = new();
 
     private readonly SemaphoreSlim _gate = new(1, 1);
     private readonly ProvisionedPlace _place = environment.CreatePlace();
     private readonly Dictionary<Rights, Slot> _units = [];
+    private readonly HashSet<Companion> _companions = [];
 
     // Replaced as a whole under the gate, and read without it.
     private volatile IReadOnlyDictionary<string, SandboxDefinition> _sandboxes = declaredSandboxes;
@@ -84,8 +85,8 @@ internal sealed class ProvisionedEnvironmentSession(
         {
             return await environment.OpenUnitAsync(
                 _place,
-                rights.Folders.Select(folder => new GrantedFolder(folder.Key, folders[folder.Key], folder.Value)).ToArray(),
-                folders.Where(folder => !rights.Folders.ContainsKey(folder.Key)).Select(folder => folder.Value).ToArray(),
+                Granted(rights),
+                NotGranted(rights),
                 rights.Internet,
                 sandbox.Programs,
                 cancellationToken).ConfigureAwait(false);
@@ -102,13 +103,126 @@ internal sealed class ProvisionedEnvironmentSession(
             }
             finally { _gate.Release(); }
 
-            if (error is NotSupportedException or SandboxRequestException or SandboxCapabilityAdmissionException)
-                throw new AgentEnvironmentException(
-                    EnvironmentErrorCodes.LimitNotEnforceable,
-                    $"The environment cannot enforce these settings: {error.Message}", error);
+            if (IsRefusal(error))
+                throw NotEnforceable(error);
             throw;
         }
     }
+
+    private static bool IsRefusal(Exception error) => error is NotSupportedException or SandboxRequestException or SandboxCapabilityAdmissionException;
+
+    private static AgentEnvironmentException NotEnforceable(Exception error) => new(
+        EnvironmentErrorCodes.LimitNotEnforceable, $"The environment cannot enforce these settings: {error.Message}", error);
+
+    public async ValueTask<IAgentCompanion> StartCompanionAsync(
+        AgentEnvironmentSettings settings, AgentCompanionRequest request, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(settings);
+        ArgumentNullException.ThrowIfNull(request);
+        if (request.Command.Count == 0 || string.IsNullOrWhiteSpace(request.Command[0]))
+            throw new ArgumentException($"'{request.Name}' has no command.", nameof(request));
+        var sandbox = SandboxOf(settings.Sandbox ?? EnvironmentPartNames.Default);
+        var (rights, _) = Resolve(settings, sandbox, companion: true);
+        var companion = new Companion(this, request.Name, rights.Sandbox);
+        await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            ObjectDisposedException.ThrowIf(_closed, this);
+            if (SandboxOf(rights.Sandbox) != sandbox)
+                throw Missing(EnvironmentPartKinds.Sandbox, rights.Sandbox, _sandboxes.Keys.Prepend(EnvironmentPartNames.Default));
+            _companions.Add(companion);
+        }
+        finally { _gate.Release(); }
+
+        try
+        {
+            await companion.StartAsync(() => environment.OpenCompanionAsync(
+                _place, Granted(rights), NotGranted(rights), rights.Internet, sandbox.Programs, request, cancellationToken)).ConfigureAwait(false);
+            return companion;
+        }
+        catch (Exception error)
+        {
+            await companion.DisposeAsync().ConfigureAwait(false);
+            if (error is SandboxRequestException { Code: SandboxErrorCodes.ServiceNotReady })
+                throw new AgentEnvironmentException(EnvironmentErrorCodes.CompanionFailed, $"'{request.Name}' did not start: {error.Message}", error);
+            if (IsRefusal(error))
+                throw NotEnforceable(error);
+            throw;
+        }
+    }
+
+    /// <summary>Ends the program in it, and is not started again.</summary>
+    private sealed class Companion(ProvisionedEnvironmentSession session, string name, string sandbox) : IAgentCompanion
+    {
+        private readonly SemaphoreSlim _gate = new(1, 1);
+        private ProvisionedUnit? _unit;
+        private Stream? _pipe;
+        private bool _ended;
+
+        public string Sandbox => sandbox;
+        public Stream Pipe => _pipe ?? throw new InvalidOperationException($"'{name}' was not started.");
+
+        public async Task StartAsync(Func<Task<ProvisionedUnit>> open)
+        {
+            await _gate.WaitAsync().ConfigureAwait(false);
+            try
+            {
+                if (!_ended)
+                {
+                    _unit = await open().ConfigureAwait(false);
+                    _pipe = _unit.Sandbox.OpenPipe(ProvisionedEnvironment.CompanionService);
+                }
+            }
+            finally { _gate.Release(); }
+
+            // Who ends it while it starts waits for the gate, so it is seen here or there.
+            if (Volatile.Read(ref _ended))
+                throw new AgentEnvironmentException(EnvironmentErrorCodes.Lost, $"The sandbox of '{name}' was ended while it started.");
+        }
+
+        public async ValueTask<string?> FindEndAsync(CancellationToken cancellationToken = default)
+        {
+            if (Volatile.Read(ref _ended) || _unit is not { } unit)
+                return $"'{name}' was ended.";
+            return unit.Sandbox.Services?.Services.SingleOrDefault() is { State: SandboxServiceState.Failed or SandboxServiceState.Stopped } status
+                ? $"'{name}' {status.Message ?? "ended"}"
+                : await unit.Sandbox.FindEndAsync(cancellationToken).ConfigureAwait(false);
+        }
+
+        public async ValueTask DisposeAsync()
+        {
+            await session._gate.WaitAsync().ConfigureAwait(false);
+            try { session._companions.Remove(this); }
+            finally { session._gate.Release(); }
+
+            List<Exception> failures = [];
+            await EndAsync(failures).ConfigureAwait(false);
+            if (failures.Count > 0)
+                throw new AggregateException($"'{name}' did not close cleanly.", failures);
+        }
+
+        /// <summary>Who starts it finishes first, so that what was started is closed too.</summary>
+        public async ValueTask EndAsync(List<Exception> failures)
+        {
+            await _gate.WaitAsync().ConfigureAwait(false);
+            try
+            {
+                if (_ended)
+                    return;
+                Volatile.Write(ref _ended, true);
+                if (_unit is { } unit)
+                    await unit.DisposeAsync().ConfigureAwait(false);
+            }
+            catch (Exception error) { failures.Add(error); }
+            finally { _gate.Release(); }
+        }
+    }
+
+    private GrantedFolder[] Granted(Rights rights) =>
+        rights.Folders.Select(folder => new GrantedFolder(folder.Key, folders[folder.Key], folder.Value)).ToArray();
+
+    private FolderDefinition[] NotGranted(Rights rights) =>
+        folders.Where(folder => !rights.Folders.ContainsKey(folder.Key)).Select(folder => folder.Value).ToArray();
 
     /// <summary>The running part in the slot, started when it is not running.</summary>
     private async ValueTask<TOpen> OpenAsync<TDefinition, TOpen>(
@@ -205,6 +319,7 @@ internal sealed class ProvisionedEnvironmentSession(
     {
         ArgumentNullException.ThrowIfNull(part.Name);
         KeyValuePair<Rights, Slot>[] slots = [];
+        Companion[] companions = [];
         IPartSlot? other = null;
         await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
@@ -221,6 +336,8 @@ internal sealed class ProvisionedEnvironmentSession(
                     }
 
                     slots = _units.Where(unit => unit.Key.Sandbox == part.Name).ToArray();
+                    companions = _companions.Where(companion => companion.Sandbox == part.Name).ToArray();
+                    _companions.ExceptWith(companions);
                     foreach (var (rights, _) in slots)
                     {
                         _units.Remove(rights);
@@ -245,6 +362,8 @@ internal sealed class ProvisionedEnvironmentSession(
 
         // Nothing leads to them any more, so they are ended whatever happens to the caller.
         List<Exception> failures = [];
+        foreach (var companion in companions)
+            await companion.EndAsync(failures).ConfigureAwait(false);
         foreach (var (_, slot) in slots)
         {
             await slot.Gate.WaitAsync(CancellationToken.None).ConfigureAwait(false);
@@ -313,6 +432,7 @@ internal sealed class ProvisionedEnvironmentSession(
     public async ValueTask DisposeAsync()
     {
         Slot[] slots;
+        Companion[] companions;
         await _gate.WaitAsync().ConfigureAwait(false);
         try
         {
@@ -321,6 +441,8 @@ internal sealed class ProvisionedEnvironmentSession(
             Volatile.Write(ref _closed, true);
             slots = [.. _units.Values];
             _units.Clear();
+            companions = [.. _companions];
+            _companions.Clear();
         }
         finally
         {
@@ -328,6 +450,8 @@ internal sealed class ProvisionedEnvironmentSession(
         }
 
         List<Exception> failures = [];
+        foreach (var companion in companions)
+            await companion.EndAsync(failures).ConfigureAwait(false);
         foreach (var slot in _desktops.Values.Concat<IPartSlot>(_parts.Values))
             await slot.CloseAsync(delete: false, failures).ConfigureAwait(false);
 
@@ -369,7 +493,8 @@ internal sealed class ProvisionedEnvironmentSession(
         : throw Missing("sandbox", name, _sandboxes.Keys.Prepend(EnvironmentPartNames.Default));
 
     /// <summary>The lesser of what the agent asks for and what the sandbox has.</summary>
-    private (Rights Rights, bool Commands) Resolve(AgentEnvironmentSettings settings, SandboxDefinition sandbox)
+    /// <param name="companion">For a program beside the agent, which runs whether or not the agent has commands.</param>
+    private (Rights Rights, bool Commands) Resolve(AgentEnvironmentSettings settings, SandboxDefinition sandbox, bool companion = false)
     {
         var granted = new SortedDictionary<string, FolderAccess>(StringComparer.Ordinal);
         if (settings.Files is null or { Every: not null })
@@ -399,10 +524,10 @@ internal sealed class ProvisionedEnvironmentSession(
 
         // An environment without folders can still run commands; an agent that was refused every folder cannot.
         bool refusedFiles = settings.Files is { GrantsNothing: true };
-        if (refusedFiles && settings.Commands == true)
+        if (refusedFiles && settings.Commands == true && !companion)
             throw new AgentEnvironmentException(
                 EnvironmentErrorCodes.SettingsInvalid, "The agent has commands but no files, and a command can read files.");
-        bool commands = settings.Commands ?? !refusedFiles;
+        bool commands = companion || (settings.Commands ?? !refusedFiles);
         bool blocked = settings.Internet == AgentInternetAccess.Blocked;
         if (blocked && commands && !environment.CanBlockInternet)
             throw new AgentEnvironmentException(

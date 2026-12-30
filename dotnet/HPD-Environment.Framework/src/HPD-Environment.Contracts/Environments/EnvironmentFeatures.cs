@@ -59,6 +59,9 @@ public static class EnvironmentFeatureIds
     /// <summary>Programs the environment's sandboxes can run by name. Its parts are the programs.</summary>
     public const string Programs = "programs";
 
+    /// <summary>Programs that work for an agent from a sandbox of their own (<see cref="IAgentCompanionHost"/>).</summary>
+    public const string Companions = "companions";
+
     /// <summary>A client may approve a command that needs more than its agent was granted.</summary>
     public const string Escape = "escape";
 }

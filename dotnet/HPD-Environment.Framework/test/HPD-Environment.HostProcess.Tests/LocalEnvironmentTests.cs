@@ -51,6 +51,31 @@ public sealed class LocalEnvironmentTests : LinuxSandboxConformanceTests
         }
     }
 
+    [SkippableFact]
+    public async Task OnWindows_ACompanionCanBeABatchFile_AndHasItsOwnVariables()
+    {
+        Skip.IfNot(OperatingSystem.IsWindows(), "Batch files are for Windows.");
+        string? path = System.Environment.GetEnvironmentVariable("PATH");
+        File.WriteAllText(Path.Combine(Project, "hpd-greet.cmd"), "@echo %1 %TOKEN% [%HPD_TEST_KEY%]\r\n");
+        System.Environment.SetEnvironmentVariable("PATH", $"{path};{Project}");
+        System.Environment.SetEnvironmentVariable("HPD_TEST_KEY", "of-the-application");
+        try
+        {
+            await using var session = await OpenAsync(Create(Project));
+            await using var companion = await ((IAgentCompanionHost)session).StartCompanionAsync(new(), new()
+            {
+                Name = "greeter", Command = ["hpd-greet", "hello"], Environment = new Dictionary<string, string> { ["TOKEN"] = "own" },
+            });
+            using var output = new StreamReader(companion.Pipe);
+            Assert.Equal("hello own []", await output.ReadLineAsync().WaitAsync(TimeSpan.FromSeconds(30)));
+        }
+        finally
+        {
+            System.Environment.SetEnvironmentVariable("PATH", path);
+            System.Environment.SetEnvironmentVariable("HPD_TEST_KEY", null);
+        }
+    }
+
     [SkippableTheory]
     [InlineData("*")]
     [InlineData("org.*")]

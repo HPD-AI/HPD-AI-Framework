@@ -120,7 +120,14 @@ internal interface IAgentOperationRecoveryProvider
 /// <summary>Transfers a successfully loaded revision owner to the catalog candidate.</summary>
 public sealed record CapabilitySourceLoadResult(ICapabilitySourceRevisionOwner Owner);
 /// <summary>Supplies source-independent facts for one candidate load.</summary>
-public sealed record CapabilityLoadContext(long CandidateEpoch, IServiceProvider? Services);
+public sealed record CapabilityLoadContext(long CandidateEpoch, IServiceProvider? Services)
+{
+    /// <summary>The definition of the agent it is for.</summary>
+    internal AgentConfig? Agent { get; init; }
+
+    /// <summary>Where a program runs that a source needs to load its capabilities: where the agent's definition puts it.</summary>
+    internal AgentCompanions? Companions { get; init; }
+}
 /// <summary>Signals that a source partition is eligible for refresh.</summary>
 public sealed record CapabilityInvalidation(CapabilitySourceId SourceId, string Reason);
 

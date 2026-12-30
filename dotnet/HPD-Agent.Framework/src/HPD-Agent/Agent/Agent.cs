@@ -3949,6 +3949,7 @@ internal sealed partial class Agent : IAsyncDisposable
                 .ToArray();
 
             var environment = EnvironmentFor(place, effectiveRunConfig);
+            beforeTurnContext.RuntimeCapabilities.Set(new AgentCompanions(Runtime, Config!, effectiveRunConfig));
 
             IReadOnlyList<EnvironmentPartReplacedEvent> replacedParts = [];
             if (environment is not null)

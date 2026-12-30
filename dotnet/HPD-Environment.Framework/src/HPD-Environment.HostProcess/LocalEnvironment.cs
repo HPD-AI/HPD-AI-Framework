@@ -77,6 +77,15 @@ public sealed class LocalEnvironment : ProvisionedEnvironment
 
     protected override string ExecutionPath(string name, FolderDefinition folder) => folder.Path;
 
+    // Windows starts a batch file only through cmd.exe. Everything else is found inside the sandbox, which can have programs of its own.
+    protected override IReadOnlyList<string> PrepareCompanion(IReadOnlyList<string> command)
+    {
+        if (!OperatingSystem.IsWindows())
+            return command;
+        try { return HostCommand.Resolve(command) is { Count: > 4 } batch && batch[3] == "call" ? batch : command; }
+        catch (FileNotFoundException) { return command; }
+    }
+
     // On Windows an AppContainer sees only what it was granted.
     protected override ProcessIsolationPolicy Hide(
         ProcessIsolationPolicy isolation, IReadOnlyList<FolderDefinition> notGranted) =>

@@ -51,7 +51,7 @@ internal sealed class Desk : IAsyncDisposable
             var desktop = await access.Desktop!.OpenAsync(ct).ConfigureAwait(false);
             await ReadyAsync(desktop, run.Ready, ct).ConfigureAwait(false);
             await run.OpenAsync(ct).ConfigureAwait(false);
-            return new Desk(dir, run, new OpenedEnvironment(environment, session), desktop);
+            return new Desk(dir, run, new OpenedEnvironment(environment, session, desktop), desktop);
         }
         catch
         {
@@ -90,7 +90,7 @@ internal sealed class Desk : IAsyncDisposable
     }
 
     /// <summary>An environment that is open already, because the task prepares it before the agent starts and judges it after; closing a runtime does not close it.</summary>
-    private sealed class OpenedEnvironment(IAgentEnvironment environment, IEnvironmentSession session) : IAgentEnvironment, IEnvironmentSession
+    private sealed class OpenedEnvironment(IAgentEnvironment environment, IEnvironmentSession session, IOpenDesktop desktop) : IAgentEnvironment, IEnvironmentSession, IAgentCompanionHost
     {
         public IEnvironmentSession Session => session;
         public EnvironmentFeatures Features => environment.Features;
@@ -98,6 +98,7 @@ internal sealed class Desk : IAsyncDisposable
         public EnvironmentHealth Health => session.Health;
         public ValueTask<IEnvironmentSession> OpenAsync(EnvironmentOpenRequest request, CancellationToken cancellationToken = default) => new(this);
         public ValueTask<IAgentEnvironmentAccess> ForAgentAsync(AgentEnvironmentSettings settings, CancellationToken cancellationToken = default) => session.ForAgentAsync(settings, cancellationToken);
+        public ValueTask<IAgentCompanion> StartCompanionAsync(AgentEnvironmentSettings settings, AgentCompanionRequest request, CancellationToken cancellationToken = default) => McpDesktop.ConnectAsync(desktop, cancellationToken);
         public ValueTask DisposeAsync() => default;
     }
 }

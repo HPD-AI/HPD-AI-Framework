@@ -1,7 +1,7 @@
 {
   "irVersion": "1.0",
   "generatorVersion": "0.1.0",
-  "sourceOpenApiSha256": "sha256:62e8f1d7d70c40414e90ff27a25208aecf192c7eb119a5b76afe57723aaab7f3",
+  "sourceOpenApiSha256": "sha256:c69bdda71a3c84a4679b38a5f999ddad4a11af4ccb3b9eda9ca4a32f581ac414",
   "eventDigest": "fceb8842866e4b3b0361c699b9d230b01f7723e96cb1d9ac3db902e5e5f96184",
   "inputDigest": "sha256:ee51e51b01558baa0f71e851c629fd436ef407364aa1ea7b054077e82178a9f5",
   "api": {
@@ -184572,60 +184572,6 @@
       }
     },
     {
-      "componentId": "McpProcessIsolationOptions",
-      "schema": {
-        "kind": "object",
-        "nullable": true,
-        "properties": [
-          {
-            "name": "enabled",
-            "required": false,
-            "type": {
-              "kind": "primitive",
-              "primitive": "boolean",
-              "nullable": true
-            }
-          },
-          {
-            "name": "allowNetwork",
-            "required": false,
-            "type": {
-              "kind": "primitive",
-              "primitive": "boolean",
-              "nullable": true
-            }
-          },
-          {
-            "name": "allowedPaths",
-            "required": false,
-            "type": {
-              "kind": "array",
-              "nullable": true,
-              "itemType": {
-                "kind": "primitive",
-                "primitive": "string",
-                "nullable": false
-              }
-            }
-          },
-          {
-            "name": "maxMessageBytes",
-            "required": false,
-            "type": {
-              "kind": "primitive",
-              "primitive": "integer",
-              "format": "int32",
-              "nullable": true,
-              "annotations": {
-                "pattern": "^-?(?:0|[1-9]\\d*)$"
-              }
-            }
-          }
-        ],
-        "objectModel": true
-      }
-    },
-    {
       "componentId": "McpServerConfig",
       "schema": {
         "kind": "object",
@@ -184681,24 +184627,6 @@
             }
           },
           {
-            "name": "inheritEnvironmentVariables",
-            "required": false,
-            "type": {
-              "kind": "primitive",
-              "primitive": "boolean",
-              "nullable": true
-            }
-          },
-          {
-            "name": "useDefaultEnvironmentVariables",
-            "required": false,
-            "type": {
-              "kind": "primitive",
-              "primitive": "boolean",
-              "nullable": true
-            }
-          },
-          {
             "name": "environment",
             "required": false,
             "type": {
@@ -184724,27 +184652,6 @@
                 "nullable": false
               },
               "objectModel": true
-            }
-          },
-          {
-            "name": "processIsolation",
-            "required": false,
-            "type": {
-              "kind": "union",
-              "nullable": true,
-              "composition": "oneOf",
-              "branches": [
-                {
-                  "kind": "primitive",
-                  "primitive": "null",
-                  "nullable": false
-                },
-                {
-                  "kind": "reference",
-                  "nullable": false,
-                  "reference": "#/components/schemas/McpProcessIsolationOptions"
-                }
-              ]
             }
           },
           {

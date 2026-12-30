@@ -21261,24 +21261,14 @@ export interface McpPermissionConfig {
   tools?: Record<string, McpToolPermissionOverride> | null;
 }
 
-export interface McpProcessIsolationOptions {
-  enabled?: boolean | null;
-  allowNetwork?: boolean | null;
-  allowedPaths?: Array<string> | null;
-  maxMessageBytes?: number | null;
-}
-
 export interface McpServerConfig {
   name?: string | null;
   transport?: string | null;
   command?: string | null;
   arguments?: Array<string> | null;
   workingDirectory?: string | null;
-  inheritEnvironmentVariables?: boolean | null;
-  useDefaultEnvironmentVariables?: boolean | null;
   environment?: Record<string, string> | null;
   environmentSecretKeys?: Record<string, string> | null;
-  processIsolation?: null | McpProcessIsolationOptions;
   endpoint?: string | null;
   headers?: Record<string, string> | null;
   headerSecretKeys?: Record<string, string> | null;

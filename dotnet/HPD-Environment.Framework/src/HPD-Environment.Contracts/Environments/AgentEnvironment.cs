@@ -273,6 +273,9 @@ public static class EnvironmentErrorCodes
     /// <summary>The sandbox or desktop a run worked in ended before the run did.</summary>
     public const string Lost = "environment_lost";
 
+    /// <summary>A program that works for an agent did not start.</summary>
+    public const string CompanionFailed = "environment_companion_failed";
+
     /// <summary>Another desktop already uses the account.</summary>
     public const string DesktopInUse = "desktop_in_use";
 

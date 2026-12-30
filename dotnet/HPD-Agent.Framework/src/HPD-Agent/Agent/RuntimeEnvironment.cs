@@ -179,6 +179,21 @@ public sealed class RuntimeEnvironment
             replaced.Add(new() { EnvironmentId = bound.SessionId, EnvironmentName = Name, PartKind = kind, PartName = name });
     }
 
+    /// <summary>Starts a program that works for an agent with these settings, in a sandbox of its own.</summary>
+    internal async ValueTask<IAgentCompanion> StartCompanionAsync(
+        AgentEnvironmentSettings settings, AgentCompanionRequest request, CancellationToken cancellationToken)
+    {
+        IEnvironmentSession session;
+        await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try { session = await OpenLockedAsync(cancellationToken).ConfigureAwait(false); }
+        finally { _gate.Release(); }
+
+        if (session is not IAgentCompanionHost host)
+            throw new AgentEnvironmentException(
+                EnvironmentErrorCodes.FeatureMissing, $"Environment '{Name}' cannot run programs beside an agent, which '{request.Name}' would be.");
+        return await host.StartCompanionAsync(settings, request, cancellationToken).ConfigureAwait(false);
+    }
+
     /// <summary>Forgets what a deleted thread had.</summary>
     internal void Forget(ThreadKey thread)
     {
@@ -364,7 +379,7 @@ public sealed class RuntimeEnvironment
     private static AgentEnvironmentException InUse(string what, IEnumerable<string> users) => new(
         EnvironmentErrorCodes.PartInUse, $"{what} is in use by {string.Join(", ", users.Distinct().Order(StringComparer.Ordinal))}. Wait for it, or delete by force, which ends its work.");
 
-    private EnvironmentUse Use(AgentEnvironmentSettings settings, string by)
+    internal EnvironmentUse Use(AgentEnvironmentSettings settings, string by)
     {
         List<EnvironmentPartRef> parts = [new(EnvironmentPartKinds.Sandbox, settings.Sandbox ?? EnvironmentPartNames.Default)];
         if (settings.Desktop?.Name is { } desktop)
