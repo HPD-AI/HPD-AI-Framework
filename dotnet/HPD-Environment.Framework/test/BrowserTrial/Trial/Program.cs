@@ -8,6 +8,7 @@ using HPD.Environment.Contracts;
 using HPD.Environment.Sandboxing.Network;
 using HPD.Environment.Sandboxing.Platforms.MacOS;
 using HPD.Environment.Sandboxing.Platforms.Windows;
+using HPD.Environment.Sandboxing.Security;
 using WebDriverBiDi;
 using WebDriverBiDi.BrowsingContext;
 using WebDriverBiDi.Protocol;
@@ -83,7 +84,8 @@ else
     var work = Directory.CreateTempSubdirectory("hpd-trial-").FullName;
     string Profile(Action<SeatbeltProfileBuilder>? more, string extra = "")
     {
-        var builder = new SeatbeltProfileBuilder(tag).AllowWrite(work).WithNetwork(true, filterPort);
+        var builder = new SeatbeltProfileBuilder(tag).AllowWrite(SandboxDefaults.DefaultWritePaths).AllowWrite(work)
+            .DenyRead(SandboxDefaults.SensitiveDirectories).WithNetwork(true, filterPort);
         more?.Invoke(builder);
         return builder.Build() + extra;
     }
@@ -113,27 +115,62 @@ else
         Say($"   not allowed: {await no.Line()}");
     }
     foreach (var browser in browsers)
+    {
+        var small = false;
         foreach (var (name, rules, flags) in ways)
+            small |= await Once(browser, name, rules, flags) is { Worked: true } && rules is not null && !name.Contains("windowed");
+        if (!OperatingSystem.IsMacOS() || small)
+            continue;
+        // Learn the smallest set: allow by name only what was refused, and try again.
+        var learned = new SortedSet<string>(StringComparer.Ordinal);
+        for (var round = 1; round <= 6; round++)
         {
-            string[] line = [browser, .. Flags(Path.Combine(work, Guid.NewGuid().ToString("N")), filterPort), "--remote-debugging-pipe", .. flags];
-            string[] shell = ["-c", "exec \"$0\" \"$@\" 3<&0 4>&1 >/dev/null </dev/null", .. line];
-            var from = DateTime.Now;
-            var worked = await Try($"{Path.GetFileName(browser)}, {name}", () => rules is null
-                ? Child.Of("/bin/sh", shell) : Child.Of("/usr/bin/sandbox-exec", ["-p", rules, "/bin/sh", .. shell]));
-            if (rules is not null)
-                await Denied(from, worked);
+            var (worked, refused) = await Once(browser, $"our box, learning, round {round}", Profile(null, own + string.Join('\n', learned)), ["--no-sandbox"]);
+            if (worked || !refused.Select(Rule).OfType<string>().Aggregate(false, (added, rule) => learned.Add(rule) || added))
+                break;
         }
+        foreach (var rule in learned)
+            Say($"      rule {rule}");
+    }
+
+    async Task<(bool Worked, string[] Refused)> Once(string browser, string name, string? rules, string[] flags)
+    {
+        string[] line = [browser, .. Flags(Path.Combine(work, Guid.NewGuid().ToString("N")), filterPort), "--remote-debugging-pipe", .. flags];
+        string[] shell = ["-c", "exec \"$0\" \"$@\" 3<&0 4>&1 >/dev/null </dev/null", .. line];
+        var from = DateTime.Now;
+        var worked = await Try($"{Path.GetFileName(browser)}, {name}", () => rules is null
+            ? Child.Of("/bin/sh", shell) : Child.Of("/usr/bin/sandbox-exec", ["-p", rules, "/bin/sh", .. shell]));
+        return (worked, rules is null ? [] : await Denied(from));
+    }
+
+    static string? Rule(string refused)
+    {
+        var parts = refused.Split(' ', 2);
+        if (parts.Length < 2) return null;
+        var what = parts[1].Trim();
+        return parts[0] switch
+        {
+            "mach-lookup" => $"(allow mach-lookup (global-name \"{what}\"))",
+            "mach-register" => $"(allow mach-register (global-name-prefix \"{what.TrimEnd('N')}\"))",
+            "sysctl-read" => $"(allow sysctl-read (sysctl-name \"{what}\"))",
+            "iokit-open" or "iokit-open-user-client" => $"(allow iokit-open (iokit-user-client-class \"{what}\"))",
+            "iokit-open-service" => $"(allow iokit-open (iokit-registry-entry-class \"{what}\"))",
+            "file-ioctl" => $"(allow file-ioctl (literal \"{what}\"))",
+            _ => null,
+        };
+    }
 
     // What the operating system refused, which is what a rule would have to allow.
-    async Task Denied(DateTime from, bool worked)
+    async Task<string[]> Denied(DateTime from)
     {
         await Task.Delay(1500);
         using var log = Child.Of("/usr/bin/log", ["show", "--style", "compact", "--start", from.ToString("yyyy-MM-dd HH:mm:ss"), "--predicate", $"eventMessage CONTAINS '{tag}'"]);
         var text = await new StreamReader(log.Output).ReadToEndAsync();
-        var refused = text.Split('\n').Select(line => System.Text.RegularExpressions.Regex.Match(line, @"deny\(\d+\) (.*)$").Groups[1].Value)
-            .Where(line => line.Length > 0).Select(line => System.Text.RegularExpressions.Regex.Replace(line, @"\d{3,}", "N")).GroupBy(line => line).OrderByDescending(group => group.Count());
+        var refused = text.Split('\n').Select(line => System.Text.RegularExpressions.Regex.Match(line, @"deny\(\d+\) (.*)$").Groups[1].Value.Trim())
+            .Where(line => line.Length > 0).Select(line => System.Text.RegularExpressions.Regex.Replace(line, @"\d{3,}", "N")).GroupBy(line => line).OrderByDescending(group => group.Count()).ToArray();
         foreach (var group in refused.Take(25))
             Say($"      refused {group.Count(),3}x {group.Key}");
+        return refused.Select(group => group.Key).ToArray();
     }
 }
 
