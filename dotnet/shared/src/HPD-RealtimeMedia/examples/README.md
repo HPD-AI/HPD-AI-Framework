@@ -59,6 +59,8 @@ LiveKit example defaults to it (`ws://127.0.0.1:7880`, key `devkey`, secret `sec
 | [`livekit-dial.cs`](livekit-dial.cs) | Place a phone call through LiveKit SIP and print its progress and end; `--check` tests the setup without calling. Needs LiveKit SIP and an outbound trunk. | 5223 (no listener) |
 | [`livekit-data.cs`](livekit-data.cs) | Data to one participant and to the room, reliable and lossy; DTMF from phone participants; chat and other room events. | 5224 |
 | [`livekit-broadcast.cs`](livekit-broadcast.cs) | One voice and one picture for everyone in a room, in several sizes; the page takes the tracks by their name. Needs libvpx. | 5225 |
+| [`livekit-avatar.cs`](livekit-avatar.cs) | An avatar for a room: a face drawn in code and a voice in step, broadcast once to everyone. Needs libvpx. | 5226 |
+| [`livekit-watch-screen.cs`](livekit-watch-screen.cs) | An agent that watches a shared screen, a picture a second, and says when the server holds it back. Needs libvpx. | 5227 |
 
 ## Clients And Networks
 

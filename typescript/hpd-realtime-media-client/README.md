@@ -125,6 +125,23 @@ negotiated no telephone-event. `close()` first sends the hang-up (`DELETE` with 
 `keepalive` so it outlives the page), so the server ends the call at once; the hang-up is best effort
 and never makes `close()` reject.
 
+## Where browsers differ
+
+The client decides by what a browser reports, not by its name.
+
+- To scale down to the size the server asks for, it needs the size of the captured picture. It reads it from the
+  `media-source` report of `getStats()`; a browser without that report is asked for the track's settings.
+- Firefox: the build on the CI's Linux runner offers no H.264. Safari offers H.264 before VP8. A server
+  with VP8, HPD's default, works with both; one with H.264 alone gets no video from a Firefox without it.
+- Turning an encoding off (`active: false`), which a pause uses, stopped the picture in Chrome, Firefox 161
+  and Safari 27.2, measured between two connections in one page.
+- The CI has one call with Firefox and one with Safari. Nothing else is verified in them.
+
+## What does not work
+
+The server receives one size of each picture: the client sends no simulcast. Data channels of your own on
+the same connection get no answer.
+
 ## A page with its own `RTCPeerConnection`
 
 The server tells sections apart by kind and order: the first video section is the camera, the second
