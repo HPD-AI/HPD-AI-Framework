@@ -438,7 +438,8 @@ public sealed class PlacementMapTests : IDisposable
         Assert.Equal(16 * 4 * 4, report.MovedBytes);
         Assert.Contains(report.Numbers, n => n.Kept.SequenceEqual([4, 4]));
         Assert.True(report.Fits, report.ToString());
-        Assert.Null(report.DeviceLimit);
+        // A GPU says how much memory it has, and the CPU plugin does not.
+        Assert.Equal(engine.MemoryLimit(0), report.DeviceLimit);
 
         using var small = Engine.Use(new PjrtEngine { Limit = 100 });
         var tooMuch = step.Report(x);
