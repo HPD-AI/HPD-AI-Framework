@@ -43,6 +43,8 @@ internal static class Errors
 
     public static readonly DiagnosticDescriptor BadGpuCode = Operation("HPDNN017", "The GPU code of '{0}' cannot be used: {1}");
 
+    public static readonly DiagnosticDescriptor CannotTranslate = Operation("HPDNN018", "'{0}' cannot be translated for a GPU: {1}");
+
     private static DiagnosticDescriptor Operation(string id, string text) => new(id, "This operation cannot be built", text, "HPD.ML", DiagnosticSeverity.Error, true);
 
     private static DiagnosticDescriptor Error(string id, string text) => new(id, "This network cannot be built", text, "HPD.ML", DiagnosticSeverity.Error, true);

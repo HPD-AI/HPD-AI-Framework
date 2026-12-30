@@ -32,6 +32,26 @@ public static partial class GpuOperations
             result[row] = sum;
         }
         """;
+
+    /// <summary>No GPU code is written for it: the C# is translated.</summary>
+    [Operation("rk, rk -> r", Adds = "k", NoGradient = true, Gpu = true)]
+    public static partial Tensor Clipped(Tensor a, Tensor b);
+
+    private static void ClippedCpu(ReadOnlySpan<float> a, ReadOnlySpan<float> b, Span<float> result, int k)
+    {
+        const float limit = 0.25f;
+        for (int r = 0; r < result.Length; r++)
+        {
+            float sum = 0;
+            for (int i = r * k; i < (r + 1) * k; i++)
+            {
+                if (a[i] < 0)
+                    continue;
+                sum += MathF.Tanh(a[i]) * b[i];
+            }
+            result[r] = MathF.Max(-limit, MathF.Min(limit, sum)) + (r % 3) / 8f;
+        }
+    }
 }
 
 /// <summary>An operation of one's own in a program that XLA compiled, which calls its C# or its CUDA code.</summary>
@@ -118,6 +138,17 @@ public class UserOperationXlaTests
         Assert.Contains("identifier \"y\" is undefined", refused.Message);
     }
 
+    /// <summary>With NVIDIA's runtime compiler: what the generator wrote from the C# is right CUDA.</summary>
+    [Fact]
+    public void TheTranslatedCode_Compiles()
+    {
+        if (Environment.GetEnvironmentVariable(Cuda.CompilerPath) is not { Length: > 0 })
+            return;
+        var code = GpuOperations.ClippedOperation.Operation.Cuda!;
+        Assert.Equal("r", code.Threads);
+        Assert.NotEmpty(Cuda.Compile("Clipped", code.Source, 75));
+    }
+
     /// <summary>On an NVIDIA GPU only: Check compares the CUDA code with the C#, and so does a step with more rows.</summary>
     [PjrtFact]
     public void OnAGpu_TheCudaCodeGivesWhatTheCSharpGives()
@@ -127,6 +158,7 @@ public class UserOperationXlaTests
         var engine = new PjrtEngine();
         using var used = Engine.Use(engine);
         GpuOperations.RowDotOperation.Check();
+        GpuOperations.ClippedOperation.Check();
 
         Values a = Random(1, 4000, 32), b = Random(2, 4000, 32);
         foreach (var devices in new[] { Devices.One, Devices.All })

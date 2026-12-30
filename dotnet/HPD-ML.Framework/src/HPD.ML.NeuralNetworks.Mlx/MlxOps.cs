@@ -318,7 +318,7 @@ internal sealed unsafe class MlxOps(MlxLibrary library) : IDisposable
                     MlxLibrary.Check(mlx_vector_string_append_value(names, (sbyte*)name), "name an input");
                 MlxLibrary.Check(mlx_vector_array_append_value(given, inputs[i]), "give an argument");
             }
-            fixed (byte* output = "output\0"u8, header = "\0"u8, name = Utf8(operation.Name), source = Utf8(code.Source))
+            fixed (byte* output = "output\0"u8, header = Utf8(code.Header), name = Utf8(operation.Name), source = Utf8(code.Source))
             {
                 MlxLibrary.Check(mlx_vector_string_append_value(made, (sbyte*)output), "name the output");
                 kernel = mlx_fast_metal_kernel_new((sbyte*)name, names, made, (sbyte*)source, (sbyte*)header, true, false);

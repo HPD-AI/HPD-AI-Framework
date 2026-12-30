@@ -45,6 +45,48 @@ public class OperationTests
             }
             """).Generated);
 
+    private static string Translated(string body)
+        => $$"""
+            public static partial class Mine
+            {
+                [Operation("rk, rk -> r", Adds = "k", NoGradient = true, Gpu = true)] public static partial Tensor F(Tensor a, Tensor b);
+                static void FCpu(ReadOnlySpan<float> a, ReadOnlySpan<float> b, Span<float> result, int k)
+                {
+                    {{body}}
+                }
+            }
+            """;
+
+    [Fact]
+    public void PlainCode_IsTranslatedForBothGpus()
+    {
+        string made = Build.Good(Translated("""
+            const float scale = 2f;
+            for (int r = 0; r < result.Length; r++)
+            {
+                float sum = 0;
+                for (int i = r * k; i < (r + 1) * k; i++)
+                    sum += a[i] * b[i];
+                result[r] = MathF.Max(sum * scale, -1f);
+            }
+            """)).Generated;
+        Assert.Contains("cuda: new(", made);
+        Assert.Contains("metal: new(", made);
+        Assert.Contains("thread_position_in_grid", made);
+    }
+
+    [Theory]
+    [InlineData("for (int r = 0; r < result.Length; r++) result[0] = a[r];")]
+    [InlineData("float all = 0; for (int r = 0; r < result.Length; r++) { all += a[r]; result[r] = all; }")]
+    [InlineData("for (int r = 0; r < result.Length; r++) { if (a[r] > 0) break; result[r] = 1f; }")]
+    [InlineData("for (int r = 0; r < result.Length; r++) result[r] = (float)(a[r] * 2.0);")]
+    [InlineData("for (int r = 0; r < result.Length; r++) result[r] = float.Parse(\"1\");")]
+    [InlineData("for (int r = 0; r < result.Length; r++) result[r] = result[r + 1];")]
+    [InlineData("for (int r = 1; r < result.Length; r++) result[r] = 0f;")]
+    [InlineData("result.Clear();")]
+    public void WhatAThreadCannotDo_DoesNotBuild(string body)
+        => Assert.Contains("HPDNN018", Build.Of(Translated(body)).Messages.Select(e => e.Id));
+
     [Theory]
     [InlineData("""[Operation("r, r")] private static partial Tensor F(Tensor a);""", "HPDNN013")]
     [InlineData("""[Operation("r -> r", Adds = "r")] private static partial Tensor F(Tensor a);""", "HPDNN013")]

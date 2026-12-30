@@ -48,6 +48,8 @@ public sealed class OperationGenerator : IIncrementalGenerator
         string threads = attribute.NamedArguments.FirstOrDefault(a => a.Key == "Threads").Value.Value as string ?? "";
         int group = attribute.NamedArguments.FirstOrDefault(a => a.Key == "Group").Value.Value as int? ?? 256;
 
+        bool translate = attribute.NamedArguments.FirstOrDefault(a => a.Key == "Gpu").Value.Value is true;
+
         // The same rules as the library has for a shape.
         var sides = shape.Split(new[] { "->" }, StringSplitOptions.None);
         string[] inputs = sides.Length == 2 ? sides[0].Split(',').Select(x => x.Trim()).ToArray() : new string[0];
@@ -138,6 +140,21 @@ public sealed class OperationGenerator : IIncrementalGenerator
 
         string code = string.Concat(written.Select(c =>
             $",\n        {c.Parameter}: new({SymbolText.Escape(c.Constant)}, {SymbolDisplay.FormatLiteral(threads, true)}) {{ Group = {group} }}"));
+        // For a GPU that no code was written for, the processor code is translated.
+        if (translate && written.Count < 2)
+        {
+            var body = cpu!.DeclaringSyntaxReferences[0].GetSyntax(cancel) as MethodDeclarationSyntax;
+            var model = context.SemanticModel.Compilation.GetSemanticModel(body!.SyntaxTree);
+            var translated = GpuTranslation.Of(body, model, cpu, inputs, result, name, problems);
+            if (translated is null)
+                return Refused();
+            string start = SymbolDisplay.FormatLiteral(translated.Threads, true);
+            if (written.All(c => c.Parameter != "cuda"))
+                code += $",\n        cuda: new({SymbolDisplay.FormatLiteral(translated.Cuda, true)}, {start}) {{ Group = {group} }}";
+            if (written.All(c => c.Parameter != "metal"))
+                code += $",\n        metal: new({SymbolDisplay.FormatLiteral(translated.Metal, true)}, {start}) " +
+                    $"{{ Group = {group}, Header = {SymbolDisplay.FormatLiteral(translated.MetalHeader, true)} }}";
+        }
         return new(FileName(type, name), Write(method, owners, shape, adds, noGradient, inputs.Length, sizes, code), new(new Problem[0]));
     }
 

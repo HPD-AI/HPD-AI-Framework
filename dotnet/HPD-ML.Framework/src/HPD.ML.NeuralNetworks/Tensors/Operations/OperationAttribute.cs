@@ -30,6 +30,13 @@ public sealed class OperationAttribute(string shape) : Attribute
     public bool NoGradient { get; set; }
 
     /// <summary>
+    /// Translates the processor code into CUDA and Metal, when the program is built. For work that one loop over the output
+    /// does, each turn alone: each turn is a thread. What cannot be translated does not build. A <c>...Cuda</c> or
+    /// <c>...Metal</c> constant that is written is used instead.
+    /// </summary>
+    public bool Gpu { get; set; }
+
+    /// <summary>
     /// With a <c>const string RowDotCuda</c> or <c>RowDotMetal</c>: the axes whose sizes give how many threads it runs on. See <see cref="GpuCode"/>.
     /// </summary>
     public string Threads { get; set; } = "";

@@ -73,6 +73,9 @@ public sealed record GpuCode(string Source, string Threads)
 {
     /// <summary>How many threads are in a group.</summary>
     public int Group { get; init; } = 256;
+
+    /// <summary>In Metal, functions that stand before the kernel, which its body uses.</summary>
+    public string Header { get; init; } = "";
 }
 
 /// <summary>

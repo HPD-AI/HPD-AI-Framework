@@ -373,6 +373,33 @@ been run on a GPU.**
 **For a Mac's graphics processor**, give a `const string HalvedMetal` with the same `Threads`. It is the body of the kernel
 alone, as MLX takes it: `input0`, `input1` and so on, `output`, and each axis as a constant of its name. **This has not yet been run on a Mac.** A step whose operation has no code for the GPU it runs on is refused.
 
+**Or write no GPU code.** With `Gpu = true` your C# is translated into both when the program is built:
+
+```csharp
+public static partial class MyPlainOperations
+{
+    [Operation("n -> n", NoGradient = true, Gpu = true)]
+    public static partial Tensor Clipped(Tensor x);
+
+    static void ClippedCpu(ReadOnlySpan<float> x, Span<float> result)
+    {
+        for (int i = 0; i < result.Length; i++)
+            result[i] = MathF.Max(-1f, MathF.Min(1f, x[i]));
+    }
+}
+```
+
+This is for work that one loop over the output does, each turn alone, since each turn becomes a thread:
+
+- The body is local values, then one `for (int i = 0; i < ...; i++)`. It ends at the length of the output or of an input, a
+  size, or a product of sizes.
+- A turn writes only `result[i]`, and changes only values declared inside the loop.
+- It uses `float`, `int` and `bool`, `if`, `for`, `continue`, `break` in an inner loop, and the usual methods of `MathF`.
+
+Anything else does not build, and the message is on the line that has it. It is not for fast matrix work, which needs
+tiles of memory that a plain loop says nothing about. A GPU does not check places: reading past the end of an input gives
+a wrong number there, not an error, so run `Check` on your C# first.
+
 ## Another way to learn
 
 The *loss* says how wrong an answer is. Training makes it smaller. Override `Loss` to count mistakes differently, or `TrainStep` to
@@ -663,6 +690,7 @@ complete.
 | `HPDNN015` | The operation has no `...Cpu`, or one that does not fit | Each input, the output, then the sizes it needs |
 | `HPDNN016` | The operation has no `...Gradient`, or one that does not fit | Write it, or say `NoGradient = true` |
 | `HPDNN017` | The GPU code of an operation cannot be used | A `const string ...Cuda` or `...Metal`, and `Threads` naming axes of the shape |
+| `HPDNN018` | `Gpu = true`, but the C# cannot be translated | Write it as one loop over the output, or give the CUDA or Metal yourself |
 
 Some layers only show up while the program runs. For a list of layers in a field of type `object`, training in a pipeline and `network.Save`
 stop with an error. For a layer inside an object of yours that you only know by its interface or base type, or one that a function has
