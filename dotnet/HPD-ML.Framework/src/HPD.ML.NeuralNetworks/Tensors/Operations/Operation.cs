@@ -28,7 +28,8 @@ internal abstract class Operation(Op op)
     public virtual (Tensor, Layout) Plan(Tensor node, Planner planner)
         => throw new NotSupportedException($"{Name} does not say yet how several devices compute it.");
 
-    public static Operation Of(Op op) => BuiltIn[(int)op] ?? throw new ArgumentException($"{op} is not a built-in operation.");
+    public static Operation Of(Op op)
+        => BuiltIn[(int)op] ?? throw new ArgumentException($"{op} is not a built-in operation: each user's one is its own object.");
 
     private static Operation[] Make()
     {

@@ -81,7 +81,7 @@ public class GradientTests
             x => While([x[0]], _ => 1f, s => [Tanh(MatMul(s[0], x[1])) + x[2]], max: 3)[0], Around0(2, 3), Around0(3, 3), Around0(3)),
     };
 
-    private static readonly Op[] Operations = [.. Enum.GetValues<Op>().Except([Op.Input, Op.Weight, .. Ops.BetweenDevices])];
+    private static readonly Op[] Operations = [.. Enum.GetValues<Op>().Except([Op.Input, Op.Weight, .. Ops.BetweenDevices, Op.User])];
 
     public static TheoryData<string> OperationNames => [.. Operations.Select(o => o.ToString())];
 

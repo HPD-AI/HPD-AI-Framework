@@ -69,6 +69,9 @@ internal enum Op
     /// </summary>
     Widen,
 
+    /// <summary>One that a <see cref="TensorOperation"/> declares. What it means is in its <see cref="UserOperation"/>.</summary>
+    User,
+
     // Only in what <see cref="Planner"/> makes for several devices that run one program together.
 
     /// <summary>This device's share of a value along the axis that is Args[0], the devices taking them in order.</summary>
