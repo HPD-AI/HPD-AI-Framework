@@ -232,14 +232,15 @@ public sealed class HpdBaseSessionStoreTests
     private static readonly DateTimeOffset ReceivedAt = new(2026, 1, 1, 0, 0, 0, TimeSpan.Zero);
     private static readonly InputReceiptRetention ReceiptRetention = new(TimeSpan.FromHours(1), 100);
 
-    private static async Task WithFaultsAsync(Func<ISessionStore, FaultyRecordRuntime, Task> test)
+    private static async Task WithFaultsAsync(
+        Func<ISessionStore, FaultyRecordRuntime, Task> test, int maxPageSize = 500)
     {
         string database = TemporaryDatabase();
         try
         {
             FaultyRecordRuntime? faults = null;
             await using ServiceProvider provider = await CreateProviderAsync(
-                database, runtime => FaultyRecordRuntime.Over(runtime, out faults));
+                database, runtime => FaultyRecordRuntime.Over(runtime, out faults), maxPageSize);
             ISessionStore store = provider.GetRequiredService<ISessionStore>();
             await test(store, faults!);
         }
@@ -791,6 +792,198 @@ public sealed class HpdBaseSessionStoreTests
         }
     }
 
+    [Theory]
+    [InlineData(5)]
+    [InlineData(40)]
+    public async Task SessionStore_AnAppend_CostsTheSameHoweverLongTheThreadIs(int appends)
+    {
+        await WithFaultsAsync(async (store, faults) =>
+        {
+            ThreadKey thread = await JournalAsync(store, appends);
+            List<string> calls = Record(faults);
+
+            await store.AppendThreadEventsAsync(thread, [Started(thread, "next")]);
+
+            calls.Should().Equal(nameof(IBaseRecordRuntime.GetAsync), nameof(IBaseRecordRuntime.BatchAsync));
+        });
+    }
+
+    [Theory]
+    [InlineData(5)]
+    [InlineData(40)]
+    public async Task SessionStore_ReadingTheNewestEvents_DoesNotReadTheOlderOnes(int appends)
+    {
+        await WithFaultsAsync(async (store, faults) =>
+        {
+            ThreadKey thread = await JournalAsync(store, appends);
+            long head = (await store.GetThreadEventHeadAsync(thread))!.ThreadSequenceNumber;
+            List<string> calls = Record(faults);
+
+            // The last append had three events. A reader that follows the thread continues where an append ended.
+            (await ReadAllAsync(store.ReadThreadEventsAsync(thread, new ThreadEventReadRequest(new(head - 3)))))
+                .Select(static evt => evt.ThreadSequenceNumber).Should().Equal(head - 2, head - 1, head);
+            calls.Should().Equal(nameof(IBaseRecordRuntime.GetAsync), nameof(IBaseRecordRuntime.GetAsync));
+
+            // One that stopped inside an append needs one query to find it.
+            calls.Clear();
+            (await ReadAllAsync(store.ReadThreadEventsAsync(thread, new ThreadEventReadRequest(new(head - 1)))))
+                .Select(static evt => evt.ThreadSequenceNumber).Should().Equal(head);
+            calls.Should().HaveCountLessThanOrEqualTo(3);
+        });
+    }
+
+    [Fact]
+    public async Task SessionStore_ReadsEveryRangeOfAJournal()
+    {
+        await WithFaultsAsync(async (store, _) =>
+        {
+            ThreadKey thread = await JournalAsync(store, 3);
+            // Its neighbour's blocks are never this thread's.
+            await JournalAsync(store, 4, "other");
+            string[] ids = (await ReadAllAsync(store.ReadThreadEventsAsync(
+                thread, new ThreadEventReadRequest(ThreadJournalCursor.Start)))).Select(static evt => evt.EventId).ToArray();
+            ids.Should().HaveCount(10);
+
+            for (var after = 0; after <= ids.Length; after++)
+                for (var through = after; through <= ids.Length; through++)
+                    foreach (int batch in new[] { 1, 2, 100 })
+                    {
+                        var read = new List<string>();
+                        await foreach (ThreadEventBatch events in store.ReadThreadEventsAsync(
+                            thread, new ThreadEventReadRequest(new(after), through, batch)))
+                        {
+                            events.Events.Count.Should().BeLessThanOrEqualTo(batch);
+                            read.AddRange(events.Events.Select(static evt => evt.EventId));
+                        }
+                        read.Should().Equal(ids[after..through], "after {0} through {1}", after, through);
+                    }
+        });
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task SessionStore_AnEventIdAlreadyInTheThread_IsRefused(bool expectsTheHead)
+    {
+        await WithFaultsAsync(async (store, _) =>
+        {
+            ThreadKey thread = await JournalAsync(store, 3);
+            ThreadEventHead head = (await store.GetThreadEventHeadAsync(thread))!;
+            AgentEvent old = (await ReadAllAsync(store.ReadThreadEventsAsync(
+                thread, new ThreadEventReadRequest(ThreadJournalCursor.Start))))[4];
+            ThreadAppendCondition condition = expectsTheHead ? new(head.Cursor) : default;
+
+            Func<Task> again = async () => await store.AppendThreadEventsAsync(
+                thread, [Started(thread, "new"), Started(thread, "again") with { EventId = old.EventId }], condition);
+
+            (await again.Should().ThrowExactlyAsync<InvalidOperationException>())
+                .WithMessage($"*'{old.EventId}' is already committed*");
+            (await store.GetThreadEventHeadAsync(thread))!.Cursor.Should().Be(head.Cursor);
+
+            // The ID is taken in its own thread only.
+            ThreadKey other = await JournalAsync(store, 1, "other");
+            await store.AppendThreadEventsAsync(other, [Started(other, "again") with { EventId = old.EventId }]);
+        });
+    }
+
+    [Fact]
+    public async Task SessionStore_TwoWritersOfOneThread_LoseNothing()
+    {
+        string database = TemporaryDatabase();
+        try
+        {
+            await using ServiceProvider first = await CreateProviderAsync(database);
+            FaultyRecordRuntime? faults = null;
+            await using ServiceProvider second = await CreateProviderAsync(
+                database, runtime => FaultyRecordRuntime.Over(runtime, out faults));
+            ISessionStore a = first.GetRequiredService<ISessionStore>();
+            ISessionStore b = second.GetRequiredService<ISessionStore>();
+            ThreadKey thread = await JournalAsync(a, 1);
+            ThreadJournalCursor head = (await a.GetThreadEventHeadAsync(thread))!.Cursor;
+
+            // Writer A commits after B has read the head and before B commits.
+            OvertakenBy("a1");
+            await b.AppendThreadEventsAsync(thread, [Started(thread, "b1")]);
+            OvertakenBy("a2");
+            ThreadJournalCursor expected = (await b.GetThreadEventHeadAsync(thread))!.Cursor;
+            Func<Task> conditional = async () => await b.AppendThreadEventsAsync(
+                thread, [Started(thread, "b2")], new ThreadAppendCondition(expected));
+            ThreadAppendConflictException conflict =
+                (await conditional.Should().ThrowAsync<ThreadAppendConflictException>()).Which;
+            conflict.ActualCursor.SequenceNumber.Should().Be(expected.SequenceNumber + 1);
+
+            (await ReadAllAsync(b.ReadThreadEventsAsync(thread, new ThreadEventReadRequest(head))))
+                .Cast<TextMessageStartEvent>().Select(static evt => evt.MessageId).Should().Equal("a1", "b1", "a2");
+
+            void OvertakenBy(string messageId) => faults!.BeforeCall = (name, _) =>
+            {
+                if (name != nameof(IBaseRecordRuntime.BatchAsync))
+                    return;
+                faults.BeforeCall = null;
+                Task.Run(async () => await a.AppendThreadEventsAsync(thread, [Started(thread, messageId)])).GetAwaiter().GetResult();
+            };
+        }
+        finally
+        {
+            ClearDatabase(database);
+        }
+    }
+
+    [Fact]
+    public async Task SessionStore_AMessageOfManyDeltas_IsSavedWhole()
+    {
+        await WithFaultsAsync(async (store, _) =>
+        {
+            ThreadKey thread = await JournalAsync(store, 1);
+            var deltas = (IThreadDeltaStore)store;
+            string[] words = Enumerable.Range(0, 70).Select(static index => index + " ").ToArray();
+            foreach (string word in words)
+                await deltas.StageThreadDeltaAsync(thread, Delta(thread, "long", word));
+
+            ThreadEventAppendResult finished = await deltas.FinalizeThreadDeltasAsync(thread, End(thread, "long"));
+
+            string.Concat(finished.CommittedEvents.OfType<TextDeltaEvent>().Select(static evt => evt.Text))
+                .Should().Be(string.Concat(words));
+        }, maxPageSize: 20);
+    }
+
+    [Fact]
+    public async Task SessionStore_AThreadOfManyAppends_IsReadWhole()
+    {
+        await WithFaultsAsync(async (store, _) =>
+        {
+            // Pages without a cursor, which SQLite gives only to a host that configured token protection.
+            ThreadKey thread = await JournalAsync(store, 65);
+
+            (await ReadAllAsync(store.ReadThreadEventsAsync(thread, new ThreadEventReadRequest(ThreadJournalCursor.Start))))
+                .Select(static evt => evt.ThreadSequenceNumber).Should().Equal(Enumerable.Range(1, 196).Select(static n => (long)n));
+
+            await store.DeleteThreadAsync(thread.SessionId, thread.ThreadId);
+            (await store.GetThreadEventHeadAsync(thread)).Should().BeNull();
+        }, maxPageSize: 20);
+    }
+
+    /// <summary>A thread whose journal is its created event and then three events in each append.</summary>
+    private static async Task<ThreadKey> JournalAsync(ISessionStore store, int appends, string threadId = "main")
+    {
+        ThreadKey thread = new("session-journal", threadId);
+        await store.AppendThreadEventsAsync(thread, [Created(thread)]);
+        for (var index = 0; index < appends; index++)
+        {
+            string id = $"{threadId}-m{index}";
+            await store.AppendThreadEventsAsync(
+                thread, [Started(thread, id), Delta(thread, id, "text " + index), End(thread, id)]);
+        }
+        return thread;
+    }
+
+    private static List<string> Record(FaultyRecordRuntime faults)
+    {
+        var calls = new List<string>();
+        faults.BeforeCall = (name, _) => calls.Add(name);
+        return calls;
+    }
+
     private static ThreadCreatedEvent Created(ThreadKey thread) => new(
         "Main",
         "Session store test",
@@ -853,7 +1046,7 @@ public sealed class HpdBaseSessionStoreTests
             : throw new InvalidOperationException("The HPD Agent generated event modules were not registered."));
 
     private static async Task<ServiceProvider> CreateProviderAsync(
-        string database, Func<IBaseRecordRuntime, IBaseRecordRuntime>? decorate = null)
+        string database, Func<IBaseRecordRuntime, IBaseRecordRuntime>? decorate = null, int maxPageSize = 500)
     {
         var services = new ServiceCollection().AddLogging();
         services.AddHPDBase(builder => builder
@@ -875,6 +1068,7 @@ public sealed class HpdBaseSessionStoreTests
             // finish, and the other writers wait that long for their turn.
             .ConfigureRuntime(options =>
             {
+                options.Limits.MaxPageSize = maxPageSize;
                 options.Mutations.CommitCompletionTimeout = TimeSpan.FromSeconds(60);
                 options.Mutations.StoreAcquisitionTimeout = TimeSpan.FromSeconds(30);
             })
