@@ -65,6 +65,8 @@ internal sealed class GrantedProcessProvider(
         asked.UnixSockets == granted.UnixSockets &&
         asked.TlsTrust == granted.TlsTrust &&
         asked.Interactive.AllowLocalBinding == granted.Interactive.AllowLocalBinding &&
+        asked.Interactive.AllowedMachLookups == granted.Interactive.AllowedMachLookups &&
+        asked.Interactive.OwnMachNames == granted.Interactive.OwnMachNames &&
         asked.Interactive.SessionAccount == granted.Interactive.SessionAccount &&
         asked.Interactive.PrivateDesktop == granted.Interactive.PrivateDesktop &&
         asked.Degradation == granted.Degradation;

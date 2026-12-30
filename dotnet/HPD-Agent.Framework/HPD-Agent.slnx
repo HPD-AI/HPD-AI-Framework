@@ -188,6 +188,8 @@
     <Project Path="test/HPD-Agent.Bots.Tests/HPD-Agent.Bots.Tests.csproj" />
     <Project Path="test/HPD-Agent.Voice.Tests/HPD-Agent.Voice.Tests.csproj" />
     <Project Path="../HPD-Environment.Framework/test/HPD-Environment.Contracts.Tests/HPD-Environment.Contracts.Tests.csproj" />
+    <Project Path="../HPD-Environment.Framework/test/HPD-Environment.HostProcess.Tests/HPD-Environment.HostProcess.Tests.csproj" />
+    <Project Path="../HPD-Environment.Framework/test/HPD-Environment.Sandboxing.Tests/HPD-Environment.Sandboxing.Tests.csproj" />
     <Project Path="../HPD-Environment.Framework/test/HPD-Environment.Runtime.Tests/HPD-Environment.Runtime.Tests.csproj" />
     <Project Path="../HPD-Environment.Framework/test/HPD-Environment.Virtualization.Apple.Tests/HPD-Environment.Virtualization.Apple.Tests.csproj" />
     <Project Path="test/HPD-Agent.Harness.Coding.Tests/HPD-Agent.Harness.Coding.Tests.csproj" />

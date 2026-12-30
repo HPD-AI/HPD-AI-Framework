@@ -104,6 +104,7 @@ public sealed class SeatbeltProfileBuilder
     private readonly HashSet<string> _allowedReadPaths = [];
     private readonly HashSet<string> _allowedUnixSockets = [];
     private readonly HashSet<string> _allowedMachLookups = [];
+    private readonly HashSet<string> _ownMachNames = [];
     private bool _networkAllowed = true;
     private int? _httpProxyPort;
     private int? _socksProxyPort;
@@ -317,6 +318,17 @@ public sealed class SeatbeltProfileBuilder
     }
 
     /// <summary>
+    /// Allows programs of the sandbox to register these names and to look them up, which is how they reach each other. A name that ends in
+    /// <c>.*</c> stands for all that start so.
+    /// </summary>
+    public SeatbeltProfileBuilder AllowMachNames(IEnumerable<string> names)
+    {
+        foreach (var name in names)
+            _ownMachNames.Add(name);
+        return this;
+    }
+
+    /// <summary>
     /// Builds the complete sandbox profile.
     /// </summary>
     public string Build()
@@ -351,6 +363,13 @@ public sealed class SeatbeltProfileBuilder
 
         // Additional Mach lookup rules
         AddConfiguredMachLookupRules();
+
+        if (_ownMachNames.Count > 0)
+        {
+            _profile.AppendLine();
+            _profile.AppendLine("; Names of its own");
+            AddMachNames("(allow mach-register mach-lookup", _ownMachNames);
+        }
 
         if (_allowGuiSession)
             AddGuiSessionRules();
@@ -676,19 +695,17 @@ public sealed class SeatbeltProfileBuilder
             return;
         }
 
-        _profile.AppendLine("(allow mach-lookup");
-        foreach (var pattern in _allowedMachLookups.Order(StringComparer.Ordinal))
+        AddMachNames("(allow mach-lookup", _allowedMachLookups);
+    }
+
+    private void AddMachNames(string rule, IEnumerable<string> names)
+    {
+        _profile.AppendLine(rule);
+        foreach (var name in names.Order(StringComparer.Ordinal))
         {
-            if (pattern.EndsWith(".*", StringComparison.Ordinal))
-            {
-                var prefix = pattern[..^1];
-                var regex = "^" + System.Text.RegularExpressions.Regex.Escape(prefix) + ".*$";
-                _profile.AppendLine($"  (regex #\"{regex}\")");
-            }
-            else
-            {
-                _profile.AppendLine($"  (global-name \"{pattern}\")");
-            }
+            _profile.AppendLine(name.EndsWith(".*", StringComparison.Ordinal)
+                ? $"  (global-name-prefix \"{name[..^1]}\")"
+                : $"  (global-name \"{name}\")");
         }
         _profile.AppendLine(")");
     }

@@ -66,6 +66,14 @@ public sealed record PartSandboxRequest
     /// where that is not possible.
     /// </summary>
     public bool UnixSockets { get; init; }
+
+    /// <summary>
+    /// The names under which its programs find each other on macOS, where those of a browser use the system's name service, such as
+    /// <c>org.example.Browser.Rendezvous.*</c>; <c>.*</c> at the end stands for anything. Name as little as the program needs: everything
+    /// of the same user can look a name up, and whoever takes it first has it. It has no effect on other systems, or in a container or a
+    /// virtual machine.
+    /// </summary>
+    public IReadOnlyList<string> OwnMachNames { get; init; } = [];
 }
 
 /// <summary>The sandbox of a part. Only the part gets it; what tools get is up to the part.</summary>

@@ -224,13 +224,13 @@ public class SeatbeltProfileBuilderTests
     }
 
     [Fact]
-    public void AllowMachLookup_TrailingWildcard_AddsRegex()
+    public void AllowMachLookup_TrailingWildcard_AddsPrefix()
     {
         var builder = new SeatbeltProfileBuilder("test");
         builder.AllowMachLookup("com.example.*");
         var profile = builder.Build();
 
-        Assert.Contains("(regex #\"^com\\.example\\..*$\")", profile);
+        Assert.Contains("(global-name-prefix \"com.example.\")", profile);
     }
 
     [Fact]
@@ -241,6 +241,18 @@ public class SeatbeltProfileBuilderTests
         var profile = builder.Build();
 
         Assert.Contains("(allow mach-lookup)", profile);
+    }
+
+    [Fact]
+    public void AllowMachNames_AllowsBothToRegisterAndToLookUp()
+    {
+        var builder = new SeatbeltProfileBuilder("test");
+        builder.AllowMachNames(["org.example.App.Rendezvous.*"]);
+
+        var lines = builder.Build().ReplaceLineEndings("\n");
+
+        Assert.Contains("(allow mach-register mach-lookup\n  (global-name-prefix \"org.example.App.Rendezvous.\")\n)", lines);
+        Assert.DoesNotContain("mach-register", new SeatbeltProfileBuilder("test").Build());
     }
 
     [Fact]

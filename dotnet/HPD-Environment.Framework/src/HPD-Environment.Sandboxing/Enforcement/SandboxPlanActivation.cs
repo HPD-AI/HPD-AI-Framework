@@ -21,7 +21,8 @@ internal static class SandboxPlanActivation
             string.Join('\u001e', plan.UnixSockets.AllowedUnixSocketPaths()),
             plan.Interactive.AllowPty.ToString(),
             plan.Interactive.AllowLocalBinding.ToString(),
-            string.Join('\u001e', plan.Interactive.AllowedMachLookups)), plan.Network.RequestFilter, plan.Network.ParentProxy?.Credential);
+            string.Join('\u001e', plan.Interactive.AllowedMachLookups),
+            string.Join('\u001e', plan.Interactive.OwnMachNames)), plan.Network.RequestFilter, plan.Network.ParentProxy?.Credential);
     }
 }
 

@@ -511,9 +511,10 @@ public abstract class AgentEnvironmentConformanceTests : IDisposable
         public IReadOnlyList<SandboxServiceRequest> Services { get; init; } = [];
 
         public bool UnixSockets { get; init; }
+        public IReadOnlyList<string> OwnMachNames { get; init; } = [];
 
         public override ValueTask<IEnvironmentPartSandbox> StartAsync(IEnvironmentPartStart start, CancellationToken cancellationToken = default) =>
-            start.OpenSandboxAsync(new() { Services = Services, UnixSockets = UnixSockets }, cancellationToken);
+            start.OpenSandboxAsync(new() { Services = Services, UnixSockets = UnixSockets, OwnMachNames = OwnMachNames }, cancellationToken);
 
         public static SandboxServiceRequest Service(string name, int port, string before = "") => new()
         {

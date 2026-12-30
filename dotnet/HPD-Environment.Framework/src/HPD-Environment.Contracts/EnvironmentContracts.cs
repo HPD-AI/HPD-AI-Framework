@@ -987,7 +987,10 @@ public sealed record UnixSocketAccessRule { public required UnixSocketPath Path 
 public sealed record EnvironmentAccessPolicy { public static EnvironmentAccessPolicy Default { get; } = new(); public IReadOnlyList<string> AllowedVariables { get; init; } = Array.Empty<string>(); public IReadOnlyDictionary<string, string> InjectedVariables { get; init; } = Empty.StringDictionary; public bool StripUnlistedVariables { get; init; } = true; }
 public sealed record TlsTrustPolicy { public static TlsTrustPolicy None { get; } = new(); public TlsTrustMode Mode { get; init; } = TlsTrustMode.None; public ResourceRef<AuthorityBinding>? TrustAuthority { get; init; } public bool InjectTrustEnvironmentVariables { get; init; } }
 public enum TlsTrustMode { None, ExistingAuthority, EphemeralProviderAuthority, ExternalMitmProxy }
-public sealed record ProcessInteractivePolicy { public static ProcessInteractivePolicy Default { get; } = new(); public bool AllowPty { get; init; } public bool AllowStdin { get; init; } = true; public bool AllowLocalBinding { get; init; } public IReadOnlyList<string> AllowedMachLookups { get; init; } = Array.Empty<string>(); /// <summary>The execution unit's processes share one desktop that is never shown, instead of the user's (Windows: a desktop of their own in the window station). Providers that cannot give one refuse it.</summary>
+public sealed record ProcessInteractivePolicy { public static ProcessInteractivePolicy Default { get; } = new(); public bool AllowPty { get; init; } public bool AllowStdin { get; init; } = true; public bool AllowLocalBinding { get; init; } public IReadOnlyList<string> AllowedMachLookups { get; init; } = Array.Empty<string>();
+/// <summary>The names under which the sandbox's programs may offer services to each other (macOS); one that ends in <c>.*</c> stands for all that start so.</summary>
+public IReadOnlyList<string> OwnMachNames { get; init; } = Array.Empty<string>();
+/// <summary>The execution unit's processes share one desktop that is never shown, instead of the user's (Windows: a desktop of their own in the window station). Providers that cannot give one refuse it.</summary>
 public bool PrivateDesktop { get; init; }
 /// <summary>
 /// The processes run in the GUI session of this local account, as that account and on its desktop, not the user's,

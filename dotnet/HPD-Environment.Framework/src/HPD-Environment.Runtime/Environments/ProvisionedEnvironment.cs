@@ -196,6 +196,21 @@ public abstract class ProvisionedEnvironment : IAgentEnvironment
                 request = request with { Isolation = AllowUnixSockets(request.Isolation) };
             }
 
+            if (needs.OwnMachNames.Count > 0)
+            {
+                if (needs.OwnMachNames.FirstOrDefault(static own => !IsOwnMachName(own)) is { } wrong)
+                    throw new SandboxRequestException(
+                        SandboxErrorCodes.RequestInvalid,
+                        $"Part '{name}': '{wrong}' is not a name of its programs. It takes at least three parts, as in 'org.example.Browser.*', and none of the system's.");
+                request = request with
+                {
+                    Isolation = request.Isolation with
+                    {
+                        Interactive = request.Isolation.Interactive with { OwnMachNames = [.. needs.OwnMachNames] },
+                    },
+                };
+            }
+
             if (needs.Services.Any(static service => service.Ports.Count > 0) && RejectPorts(InternetOf(sandbox)) is { } refusal)
                 throw new AgentEnvironmentException(
                     EnvironmentErrorCodes.FeatureMissing, $"Part '{name}': its services cannot offer ports: {refusal}");
@@ -213,6 +228,14 @@ public abstract class ProvisionedEnvironment : IAgentEnvironment
                 await unit.DisposeAsync().ConfigureAwait(false);
             throw;
         }
+    }
+
+    private static bool IsOwnMachName(string name)
+    {
+        string own = name.EndsWith(".*", StringComparison.Ordinal) ? name[..^2] : name;
+        string[] parts = own.Split('.');
+        return parts.Length >= 3 && !own.StartsWith("com.apple.", StringComparison.OrdinalIgnoreCase) &&
+            parts.All(static part => part.Length > 0 && part.All(static c => char.IsAsciiLetterOrDigit(c) || c is '-' or '_'));
     }
 
     private sealed class PartStart(

@@ -51,6 +51,58 @@ public sealed class LocalEnvironmentTests : LinuxSandboxConformanceTests
         }
     }
 
+    [SkippableTheory]
+    [InlineData("*")]
+    [InlineData("org.*")]
+    [InlineData("org.example.*")]
+    [InlineData("com.apple.windowserver.active")]
+    [InlineData("org.example.App\") (global-name-prefix \"")]
+    public async Task ANameThatIsNotOnesOwn_IsRefused(string name)
+    {
+        RequireSandbox();
+        var environment = Create(Project);
+        environment.Parts["echo"] = new EchoDefinition { Sandbox = EchoSandbox, OwnMachNames = [name] };
+        await using var session = await OpenAsync(environment);
+
+        Assert.Equal(SandboxErrorCodes.RequestInvalid,
+            (await Assert.ThrowsAsync<SandboxRequestException>(() => OpenEchoAsync(session))).Code);
+    }
+
+    [SkippableFact]
+    public async Task OnMacOS_AProgramCanOfferAService_OnlyUnderTheNamesOfItsPart()
+    {
+        Skip.IfNot(OperatingSystem.IsMacOS() && File.Exists("/usr/bin/cc"), "The name service of macOS, and a compiler for a program that uses it.");
+        string source = Path.Combine(Project, "register.c"), program = Path.Combine(Project, "register");
+        // It takes a name and then looks it up, as two programs of one browser do.
+        await File.WriteAllTextAsync(source, """
+            #include <mach/mach.h>
+            #include <servers/bootstrap.h>
+            #include <stdio.h>
+            int main(int argc, char **argv) {
+                mach_port_t offered, found;
+                if (bootstrap_check_in(bootstrap_port, argv[1], &offered) != KERN_SUCCESS) { puts("refused"); return 0; }
+                puts(bootstrap_look_up(bootstrap_port, argv[1], &found) == KERN_SUCCESS ? "works" : "not found");
+                return 0;
+            }
+            """);
+        using (var compiler = System.Diagnostics.Process.Start("/usr/bin/cc", ["-o", program, source]))
+        {
+            await compiler.WaitForExitAsync();
+            Assert.Equal(0, compiler.ExitCode);
+        }
+
+        string mine = $"org.example.Test{System.Environment.ProcessId}.Rendezvous";
+        var environment = Create(Project);
+        environment.Parts["named"] = new EchoDefinition { Sandbox = EchoSandbox, OwnMachNames = [$"{mine}.*"] };
+        environment.Parts["plain"] = new EchoDefinition { Sandbox = EchoSandbox };
+        await using var session = await OpenAsync(environment);
+        IEnvironmentPartSandbox named = await OpenEchoAsync(session, "named"), plain = await OpenEchoAsync(session, "plain");
+
+        Assert.Equal("works", (await RunProgramAsync(named, program, [$"{mine}.1"])).Output);
+        Assert.Equal("refused", (await RunProgramAsync(named, program, ["org.example.Another.1"])).Output);
+        Assert.Equal("refused", (await RunProgramAsync(plain, program, [$"{mine}.2"])).Output);
+    }
+
     private static readonly string Curl = Path.Combine(System.Environment.SystemDirectory, "curl.exe");
 
     /// <summary>The exit code and the output of a program in a sandbox, without a shell.</summary>
