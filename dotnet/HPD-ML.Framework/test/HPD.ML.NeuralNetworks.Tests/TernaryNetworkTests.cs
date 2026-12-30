@@ -203,7 +203,7 @@ public class TernaryNetworkTests
             }
             // The saved format is that of the layer: its weights are still only used with Multiply.
             var ternary = loaded.Numbers().Where(n => n.Name.StartsWith("attention.", StringComparison.Ordinal)).ToList();
-            Assert.Equal(2, ternary.Count);
+            Assert.Equal(4, ternary.Count);
             Assert.All(ternary, n => Assert.Equal(WeightFormat.Ternary, Assert.IsType<Weight>(n.Stored).Format));
         }
         finally

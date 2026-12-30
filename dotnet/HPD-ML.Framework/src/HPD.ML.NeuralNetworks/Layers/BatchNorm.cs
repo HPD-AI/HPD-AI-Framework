@@ -9,6 +9,9 @@ public sealed partial class BatchNorm : Module
     private readonly Weight scale = new(Start.Ones), shift = new(Start.Zeros);
     private readonly State mean = new(), spread = new(Start.Ones);
 
+    /// <summary>The split by channels: each device has the numbers of some.</summary>
+    internal (Stored Stored, int Axis)[] ByChannels => [(scale, 0), (shift, 0), (mean, 1), (spread, 1)];
+
     protected override Tensor Compute(Tensor x)
     {
         if (x.Shape.Count < 2)

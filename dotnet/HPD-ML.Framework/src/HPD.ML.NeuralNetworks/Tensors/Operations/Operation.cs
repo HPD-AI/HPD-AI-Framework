@@ -31,6 +31,12 @@ internal abstract class Operation(Op op)
     public virtual Way Plan(Tensor node, ReadOnlySpan<Entry> inputs)
         => throw new NotSupportedException($"{Name} does not say yet how several devices compute it.");
 
+    /// <summary>
+    /// The arguments of a node as one device of several runs it, on the inputs that it has: the node's own, unless one of
+    /// them counts something along an axis that may be split.
+    /// </summary>
+    public virtual int[] ArgsOn(Tensor node, Tensor[] inputs) => node.Args;
+
     public static Operation Of(Op op)
         => BuiltIn[(int)op] ?? throw new ArgumentException($"{op} is not a built-in operation: each user's one is its own object.");
 

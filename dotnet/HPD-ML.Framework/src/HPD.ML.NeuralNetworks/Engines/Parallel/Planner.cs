@@ -43,6 +43,12 @@ internal sealed record Way(Use Result, params Use[] Inputs)
     /// <summary>An input whose padding must be 0 although nothing is added up along it, such as row numbers that are checked.</summary>
     public int Cleared { get; init; } = -1;
 
+    /// <summary>
+    /// Above 0, every split axis in it is made of so many blocks, such as the groups of a convolution, and only a cut
+    /// between blocks will do.
+    /// </summary>
+    public int Blocks { get; init; }
+
     /// <summary>Every device computes the whole.</summary>
     public static Way Whole(Tensor node) => new(Use.Whole, new Use[node.Inputs.Length]);
 }
@@ -211,7 +217,7 @@ internal sealed class Planner
         var cut = t.Op == Op.ByteMatMul && Enumerable.Range(0, _mesh.Rank).Any(d => targets[1][d].On(0))
             ? new Moving(t.Inputs[1].Sizes, Layout.Whole(_mesh), targets[1])
             : null;
-        return (t.Resized(result.Sizes(t.Sizes), inputs, t.Args, cut), result);
+        return (t.Resized(result.Sizes(t.Sizes), inputs, t.Operation.ArgsOn(t, inputs), cut), result);
     }
 
     // The cut of each split input, and of the result, along one direction; null if there is no cut that suits all.
@@ -226,15 +232,24 @@ internal sealed class Planner
         if (extents.Count == 0)
             return way.Result.Kind == UseKind.Split ? (null, null) : (cuts, null);
 
+        // How many blocks there are in what is left to cut here: an earlier direction may have cut the same axis.
+        int blocks = 0;
+        if (way.Blocks > 0)
+        {
+            var (input, extent) = extents[0];
+            blocks = extent / (t.Inputs[input].Sizes[way.Inputs[input].Axis] / way.Blocks);
+        }
+
         // The cut that an input already has, so that it need not move; else parts as equal as can be.
         Cut? one = null;
         foreach (var (i, extent) in extents)
-            if (held[i].On(way.Inputs[i].Axis) && held[i].Cut!.Extent == extent)
+            if (held[i].On(way.Inputs[i].Axis) && held[i].Cut!.Extent == extent
+                && (blocks == 0 || held[i].Cut!.Scaled(blocks) is not null))
             {
                 one = held[i].Cut;
                 break;
             }
-        one ??= Cut.Of(extents.Min(e => e.Extent), _mesh.Size(direction));
+        one ??= Cut.Of(blocks > 0 ? blocks : extents.Min(e => e.Extent), _mesh.Size(direction));
         if (way.EvenOnly && one.Padded)
             return (null, null);
         foreach (var (i, extent) in extents)

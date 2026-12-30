@@ -14,7 +14,24 @@ namespace HPD.ML.NeuralNetworks;
 /// </param>
 public sealed partial class Conv2D(int filters, int size = 3, int stride = 1, int dilation = 1, int groups = 1) : Module
 {
-    private readonly Weight weights = new(), bias = new(Start.Zeros);
+    // A split of the filters that come out falls between two groups.
+    private readonly Weight weights = new() { Home = new() { Blocks = new(0, groups) } },
+        bias = new(Start.Zeros) { Home = new() { Blocks = new(0, groups) } };
+
+    /// <summary>
+    /// The split by the channels that come out: each device has the filters of some. With groups it has whole groups, and
+    /// of the channels that go in those of its groups.
+    /// </summary>
+    internal (Stored Stored, int Axis)[] ByOutputChannels => [(weights, 0), (bias, 0)];
+
+    /// <summary>
+    /// The split by the channels that go in: each device has a part of every sum. With groups there is no such split
+    /// beside <see cref="ByOutputChannels"/>, which shares those channels too.
+    /// </summary>
+    internal (Stored Stored, int Axis)[] ByInputChannels
+        => groups == 1
+            ? [(weights, 1)]
+            : throw new NotSupportedException("A convolution with groups is split by the channels that come out.");
 
     protected override Tensor Compute(Tensor x)
     {

@@ -47,7 +47,7 @@ public class ScopeTests
         var weights = network.Numbers().ToDictionary(n => n.Stored.Leaf!, n => n.Name);
         var reads = steps.Where(t => !t.IsBackward)
             .SelectMany(t => t.Inputs.Where(weights.ContainsKey).Select(w => (Step: t, Weight: weights[w]))).ToArray();
-        Assert.Contains(reads, r => r.Weight == "blocks[1].attention.inputs");
+        Assert.Contains(reads, r => r.Weight == "blocks[1].attention.query");
         Assert.All(reads, r => Assert.Equal(
             r.Weight[..Math.Max(r.Weight.LastIndexOf('.'), 0)], r.Step.Scope!.Name));
 

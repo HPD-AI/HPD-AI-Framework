@@ -10,6 +10,14 @@ internal enum Memory
     Host
 }
 
+/// <summary>
+/// An axis of a weight that is made of equal blocks, one after another, such as the heads of attention or the groups of a
+/// convolution. A split of that axis falls between blocks, so that each device has whole ones and nothing has to move.
+/// </summary>
+/// <param name="Axis">The axis.</param>
+/// <param name="Count">How many blocks it is made of; below 2 it says nothing.</param>
+internal readonly record struct Blocks(int Axis, int Count);
+
 /// <summary>Where a stored value lives from run to run, said before there is a mesh.</summary>
 /// <param name="Split">
 /// The axis along which the devices of <see cref="Mesh.Model"/> each have a part, to keep it and to compute with it, or
@@ -25,7 +33,11 @@ internal enum Memory
 /// Whether it is a sum that each device may have a part of until it is read, as the added up gradients of several
 /// batches. Not for what is kept in pieces, which would take the memory of the whole.
 /// </param>
-internal readonly record struct Home(int? Split = null, int? Pieces = null, Memory Memory = Memory.Device, bool Summed = false)
+/// <param name="Blocks">
+/// What the module that made the weight says about one of its axes, whatever it is split along.
+/// </param>
+internal readonly record struct Home(
+    int? Split = null, int? Pieces = null, Memory Memory = Memory.Device, bool Summed = false, Blocks Blocks = default)
 {
     /// <summary>How a value of this shape is spread on a mesh.</summary>
     /// <param name="weight">What stands for it in the step.</param>
@@ -35,7 +47,7 @@ internal readonly record struct Home(int? Split = null, int? Pieces = null, Memo
     /// </param>
     public Placed On(Tensor weight, Mesh mesh, bool used)
     {
-        var split = Layout.Declared(weight, Split ?? -1, mesh);
+        var split = Layout.Declared(weight, Split ?? -1, mesh, Blocks);
         var stored = split;
         if (Pieces is { } axis)
         {

@@ -1,5 +1,6 @@
 namespace HPD.ML.NeuralNetworks;
 
+using System.Numerics;
 using System.Numerics.Tensors;
 
 /// <summary>
@@ -120,7 +121,8 @@ internal sealed class Layout : IEquatable<Layout>
     /// form can be cut.
     /// </summary>
     /// <param name="axis">The declared axis, or -1 for none.</param>
-    public static Layout Declared(Tensor weight, int axis, Mesh mesh)
+    /// <param name="blocks">An axis of the weight that is made of blocks, which stay whole where it is the split one.</param>
+    public static Layout Declared(Tensor weight, int axis, Mesh mesh, Blocks blocks = default)
     {
         if (axis < 0 || mesh.Size(Mesh.Model) == 1)
             return Whole(mesh);
@@ -130,7 +132,14 @@ internal sealed class Layout : IEquatable<Layout>
         // in a byte, one row after another, so that a part of columns, or of rows, begins with a byte of its own. Both
         // axes are cut alike, so that the outputs of one layer and the inputs of the next have the same parts.
         int align = SmallWeights.Is(weight.Type) ? SmallWeights.Block : weight.Type == ElementType.Ternary ? 4 : 1;
-        return Whole(mesh).With(Mesh.Model, Entry.Split(axis, Cut.Of(weight.Sizes[axis], mesh.Size(Mesh.Model), align)));
+        int extent = weight.Sizes[axis];
+        if (blocks.Count > 1 && blocks.Axis == axis && extent % blocks.Count == 0)
+        {
+            // Both kinds of places at once: a block of the module that begins where a block of the form does.
+            int block = extent / blocks.Count;
+            align = (int)BigInteger.Min(extent, align / BigInteger.GreatestCommonDivisor(align, block) * block);
+        }
+        return Whole(mesh).With(Mesh.Model, Entry.Split(axis, Cut.Of(extent, mesh.Size(Mesh.Model), align)));
     }
 
     public int Rank => _entries.Length;

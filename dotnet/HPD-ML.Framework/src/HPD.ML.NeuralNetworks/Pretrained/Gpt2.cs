@@ -92,17 +92,23 @@ public sealed partial class Gpt2(int words, int positions, int width, int layers
         if (name.StartsWith("last.", StringComparison.Ordinal))
             return new(prefix + "ln_f." + (name.EndsWith("scale", StringComparison.Ordinal) ? "weight" : "bias"));
 
-        // blocks[3].attention.inputBias
+        // blocks[3].attention.queryBias
         int close = name.IndexOf(']');
         string block = $"{prefix}h.{name["blocks[".Length..close]}.";
+        // Queries, keys and values lie side by side in one tensor of the file.
+        FromFile Third(string tensor, int which) => new(block + "attn.c_attn." + tensor, which, 3);
         return name[(close + 2)..] switch
         {
             "first.scale" => new(block + "ln_1.weight"),
             "first.shift" => new(block + "ln_1.bias"),
             "second.scale" => new(block + "ln_2.weight"),
             "second.shift" => new(block + "ln_2.bias"),
-            "attention.inputs" => new(block + "attn.c_attn.weight"),
-            "attention.inputBias" => new(block + "attn.c_attn.bias"),
+            "attention.query" => Third("weight", 0),
+            "attention.queryBias" => Third("bias", 0),
+            "attention.key" => Third("weight", 1),
+            "attention.keyBias" => Third("bias", 1),
+            "attention.value" => Third("weight", 2),
+            "attention.valueBias" => Third("bias", 2),
             "attention.output" => new(block + "attn.c_proj.weight"),
             "attention.outputBias" => new(block + "attn.c_proj.bias"),
             "wide.weights" => new(block + "mlp.c_fc.weight"),
