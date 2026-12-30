@@ -59,6 +59,19 @@ internal sealed class RtpRetransmissionBudget
         }
     }
 
+    /// <summary>
+    /// Starts the window anew. For a sender that turns one of its encodings off: what was resent of it, at the rate before, would otherwise leave
+    /// the sizes that stay on without resends for the length of the window, just when the rate fell and their losses are asked for.
+    /// </summary>
+    public void Reset()
+    {
+        lock (gate)
+        {
+            Array.Clear(bins);
+            total = 0;
+        }
+    }
+
     private void Advance(long now)
     {
         long bin = now / binTicks;

@@ -114,17 +114,27 @@ and `RefreshSubscriptionsAsync` applies a selection that changed.
 ## Video
 
 Video needs video codecs in `PeerConnection`. A camera or screen share is published with `LiveKitVideoTrackOptions`, once
-its size is known: it is declared with one size, one layer and the first of the video codecs, and sent with that codec only.
+its sizes are known: up to three, smallest first, with the first of the video codecs, and sent with that codec only. With
+several, the track's sender has one encoding for each, with the rids `q`, `h` and `f` (two sizes are `q` and `h`), and
+media is sent in each as simulcast; one size has no rid.
 
 ```csharp
 LiveKitLocalTrack camera = await room.PublishTrackAsync(new LiveKitVideoTrackOptions
 {
     Cid = "call-42-camera",
     StreamId = "call-42",     // the voice's stream, so that a browser may keep the two in step
-    Width = 640,
-    Height = 360
+    Sizes =
+    [
+        new LiveKitVideoSize { Width = 640, Height = 360, ScaleResolutionDownBy = 2 },
+        new LiveKitVideoSize { Width = 1280, Height = 720 }
+    ]
 });
 ```
+
+The server asks for the sizes somebody watches (`SubscribedQualityUpdate`). The room client turns the other encodings off
+on the sender (`RtpSuspendReason.NotWatched`), and reports when nobody watches the track at all
+(`LiveKitLocalTrack.IsWatched`, `LiveKitLocalTrackWatchedChangedEvent`). After a rejoin every size is on until the server
+says otherwise.
 
 A subscribed video track starts disabled: the server sends nothing until `SetTrackSettingsAsync` says what is wanted
 (disabled, largest width and height, highest frame rate). Each message replaces the one before, so the settings are always

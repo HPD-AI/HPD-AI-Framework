@@ -126,6 +126,9 @@ internal sealed partial class LiveKitRoomEngine
             case SignalResponse.MessageOneofCase.StreamStateUpdate:
                 OnStreamState(message.StreamStateUpdate!);
                 break;
+            case SignalResponse.MessageOneofCase.SubscribedQualityUpdate:
+                OnSubscribedQualities(message.SubscribedQualityUpdate!);
+                break;
             case SignalResponse.MessageOneofCase.TrackSubscribed:
                 // The server bound the track to its m-line; the answer's mid_to_track_id already mapped it.
                 break;
@@ -178,6 +181,8 @@ internal sealed partial class LiveKitRoomEngine
                 LiveKitLog.AnswerApplied(logger, answer.Id, answer.MidToTrackId.Count);
                 foreach (LocalTrackState local in localTracks.Values)
                 {
+                    // A negotiation can change which encodings are sent (an answer without simulcast keeps the largest alone).
+                    ApplyQualities(local);
                     CompletePublishWhenReady(local);
                 }
 

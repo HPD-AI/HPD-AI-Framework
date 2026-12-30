@@ -165,7 +165,9 @@ public readonly struct EncodingAllocation
 /// to the largest one that is on, up to its maximum, so a sender's only encoding gets all of it. An encoding after the first active one is
 /// turned on only when the rate has covered <see cref="BitrateAllocator.EnableFactor"/> times its minimum, or its target when that is less,
 /// for <see cref="BitrateAllocator.EnableAfter"/> without a break, and stays on while its minimum fits. An encoding that was on when
-/// <see cref="EncodingRange.Active"/> was taken from it is on again as soon as its minimum fits: the rate was never found to lack.
+/// <see cref="EncodingRange.Active"/> was taken from it is on again as soon as its minimum fits, when that is within
+/// <see cref="BitrateAllocator.EnableAfter"/> of its return: the rate was never found to lack, and the target, which was limited by what was
+/// asked for, needs a moment to follow. Later it is turned on like any other.
 /// </para>
 /// <para>The allocator holds one leaf lock and never calls out while holding it.</para>
 /// </remarks>
@@ -220,6 +222,9 @@ public sealed class BitrateAllocator
         // Whether the rate last found room for each encoding, and since when it has covered one that is not on.
         public bool[] On = [];
         public long?[] CoveredSince = [];
+        // Whether an encoding was on when it was taken away and has not fitted since, and since when it is back.
+        public bool[] Taken = [];
+        public long?[] BackSince = [];
         public long Min;
         public long Max;
         public double Weight;
@@ -445,6 +450,8 @@ public sealed class BitrateAllocator
         {
             sender.On = new bool[source.Length];
             sender.CoveredSince = new long?[source.Length];
+            sender.Taken = new bool[source.Length];
+            sender.BackSince = new long?[source.Length];
             sender.LastAllocated = -1;
         }
         else
@@ -849,6 +856,8 @@ public sealed class BitrateAllocator
             {
                 // What the rate said of it stands for when it is wanted again.
                 sender.CoveredSince[e] = null;
+                sender.BackSince[e] = null;
+                sender.Taken[e] |= sender.On[e];
             }
             else
             {
@@ -859,6 +868,7 @@ public sealed class BitrateAllocator
                     firstActive = e;
                     sender.On[e] = total > 0;
                     sender.CoveredSince[e] = null;
+                    sender.Taken[e] = false;
                 }
                 else
                 {
@@ -899,6 +909,20 @@ public sealed class BitrateAllocator
     private static void UpdateOn(Sender sender, int encoding, long available, double factor, long now, TimeProvider time, ref long? next)
     {
         EncodingRange range = sender.Encodings[encoding];
+        if (sender.Taken[encoding])
+        {
+            long back = sender.BackSince[encoding] ??= now;
+            bool fits = available >= range.MinBitrate && available > 0;
+            sender.On[encoding] = fits;
+            if (fits || time.GetElapsedTime(back, now) >= EnableAfter)
+            {
+                sender.Taken[encoding] = false;
+                sender.BackSince[encoding] = null;
+            }
+
+            return;
+        }
+
         if (sender.On[encoding])
         {
             sender.On[encoding] = available >= range.MinBitrate && available > 0;

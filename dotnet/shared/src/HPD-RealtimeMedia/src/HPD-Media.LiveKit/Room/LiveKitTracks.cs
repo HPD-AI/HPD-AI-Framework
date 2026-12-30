@@ -71,23 +71,26 @@ public record LiveKitTrackOptions
 }
 
 /// <summary>
-/// Describes a camera or screen share track of one size. It is published once its size is known, so the size is that of its
-/// first picture. <see cref="LiveKitTrackOptions.Dtx"/> and <see cref="LiveKitTrackOptions.Stereo"/> are audio's and must keep
-/// their defaults.
+/// Describes a camera or screen share track: the size or sizes it is sent in, and the one codec. It is published once its size
+/// is known, so the sizes are those of its first picture. <see cref="LiveKitTrackOptions.Dtx"/> and
+/// <see cref="LiveKitTrackOptions.Stereo"/> are audio's and must keep their defaults.
 /// </summary>
+/// <remarks>
+/// With more than one size the track is simulcast (RFC 8853): the sender gets one encoding for each size, with the rids
+/// <c>q</c>, <c>h</c>, <c>f</c> of as many sizes (two sizes are <c>q</c> and <c>h</c>), and the server is told of one layer for each.
+/// The server says which sizes are watched (<c>SubscribedQualityUpdate</c>); the connection turns the others off on the sender
+/// (<see cref="RtpSuspendReason.NotWatched"/>). A size that is turned on again needs a keyframe of it.
+/// </remarks>
 public sealed record LiveKitVideoTrackOptions : LiveKitTrackOptions
 {
     /// <summary>Initializes the options of a camera track.</summary>
     public LiveKitVideoTrackOptions() => Source = LiveKitTrackSource.Camera;
 
-    /// <summary>Gets the width of the picture in pixels.</summary>
-    public required int Width { get; init; }
-
-    /// <summary>Gets the height of the picture in pixels.</summary>
-    public required int Height { get; init; }
-
-    /// <summary>Gets the highest bit rate the track is sent at, in bits per second, or null when not stated.</summary>
-    public int? Bitrate { get; init; }
+    /// <summary>
+    /// Gets the sizes the track is sent in, one to three, smallest first: encoding <c>i</c> of the track's sender sends size
+    /// <c>i</c>, and the last one is the size of the track.
+    /// </summary>
+    public required IReadOnlyList<LiveKitVideoSize> Sizes { get; init; }
 
     internal override void Validate()
     {
@@ -97,18 +100,60 @@ public sealed record LiveKitVideoTrackOptions : LiveKitTrackOptions
             throw new ArgumentException("A video track's source must be Camera or ScreenShare.", "options.Source");
         }
 
-        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(Width, "options.Width");
-        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(Height, "options.Height");
-        ArgumentOutOfRangeException.ThrowIfGreaterThan(Width, 8192, "options.Width");
-        ArgumentOutOfRangeException.ThrowIfGreaterThan(Height, 8192, "options.Height");
-        if (Bitrate is <= 0)
+        ArgumentNullException.ThrowIfNull(Sizes, "options.Sizes");
+        ArgumentOutOfRangeException.ThrowIfLessThan(Sizes.Count, 1, "options.Sizes");
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(Sizes.Count, 3, "options.Sizes");
+        long area = 0;
+        foreach (LiveKitVideoSize size in Sizes)
         {
-            throw new ArgumentOutOfRangeException("options.Bitrate", Bitrate, "The bit rate must be above zero.");
+            ArgumentNullException.ThrowIfNull(size, "options.Sizes");
+            size.Validate();
+            if ((long)size.Width * size.Height <= area)
+            {
+                throw new ArgumentException("The sizes must be given smallest first, each larger than the one before.", "options.Sizes");
+            }
+
+            area = (long)size.Width * size.Height;
         }
 
         if (!Dtx || Stereo)
         {
             throw new ArgumentException("DTX and stereo are settings of audio tracks.", "options");
+        }
+    }
+}
+
+/// <summary>One size a video track is sent in.</summary>
+public sealed record LiveKitVideoSize
+{
+    /// <summary>Gets the width of the size in pixels.</summary>
+    public required int Width { get; init; }
+
+    /// <summary>Gets the height of the size in pixels.</summary>
+    public required int Height { get; init; }
+
+    /// <summary>
+    /// Gets how far the sender's encoding scales the source down to this size (<c>scaleResolutionDownBy</c>), at least 1.
+    /// </summary>
+    public double ScaleResolutionDownBy { get; init; } = 1;
+
+    /// <summary>Gets the highest bit rate the size is sent at, in bits per second, as the server is told, or null when not stated.</summary>
+    public int? Bitrate { get; init; }
+
+    internal void Validate()
+    {
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(Width, "options.Sizes.Width");
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(Height, "options.Sizes.Height");
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(Width, 8192, "options.Sizes.Width");
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(Height, 8192, "options.Sizes.Height");
+        if (!(ScaleResolutionDownBy >= 1) || double.IsInfinity(ScaleResolutionDownBy))
+        {
+            throw new ArgumentOutOfRangeException("options.Sizes.ScaleResolutionDownBy", ScaleResolutionDownBy, "The scale must be at least 1.");
+        }
+
+        if (Bitrate is <= 0)
+        {
+            throw new ArgumentOutOfRangeException("options.Sizes.Bitrate", Bitrate, "The bit rate must be above zero.");
         }
     }
 }
@@ -180,6 +225,15 @@ public sealed class LiveKitLocalTrack
 
     /// <summary>Gets a value indicating whether the track is muted.</summary>
     public bool Muted { get; internal set; }
+
+    /// <summary>
+    /// Gets a value indicating whether the server asks for any of the track: false once it said that nobody watches a video track,
+    /// and every encoding of the sender is turned off (<see cref="RtpSuspendReason.NotWatched"/>). True until the server says
+    /// otherwise, and for audio. <see cref="LiveKitLocalTrackWatchedChangedEvent"/> says when it changes.
+    /// </summary>
+    public bool IsWatched { get => Volatile.Read(ref watched); internal set => Volatile.Write(ref watched, value); }
+
+    private bool watched = true;
 
     /// <summary>Gets a value indicating whether the track is unpublished (by this side or the server).</summary>
     public bool IsUnpublished { get; internal set; }

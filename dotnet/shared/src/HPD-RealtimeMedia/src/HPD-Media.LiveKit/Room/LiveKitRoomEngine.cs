@@ -754,6 +754,12 @@ internal sealed partial class LiveKitRoomEngine : IAsyncDisposable
 
         /// <summary>Gets or sets the track id it had before a full rejoin while it is published again; otherwise null.</summary>
         public string? RepublishingFrom { get; set; }
+
+        /// <summary>
+        /// Gets or sets the qualities the server last asked for, a bit for each <see cref="VideoQuality"/> up to high, or null while it
+        /// has said nothing about the track as it is published now.
+        /// </summary>
+        public int? Qualities { get; set; }
     }
 
     /// <summary>Participant ids that no longer belong to a live participant, so late updates of them are dropped. Bounded.</summary>

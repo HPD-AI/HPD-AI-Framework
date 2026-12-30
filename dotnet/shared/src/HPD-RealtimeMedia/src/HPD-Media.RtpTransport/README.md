@@ -11,7 +11,8 @@ and nothing that belongs to one codec or one signaling protocol:
   whether it sends the audio level (`SendsAudioLevel`) and which codec it was applied with (`NegotiatedCodec`).
 - **Simulcast** (RFC 8853). A video sender takes one to three encodings, each with its own SSRC, RTX stream, history, reports,
   statistics and key frame requests; they share the sender's timestamp line and one turn in the pacer, where the first encoding
-  leaves first. With several, each packet names its stream by `mid` and `rid` (RFC 8852) until a report block about its SSRC
+  leaves first, its new video also ahead of resends of the others. What the allocator turns off leaves the pacer and is not
+  resent, and the resend budget's window starts anew. With several, each packet names its stream by `mid` and `rid` (RFC 8852) until a report block about its SSRC
   arrives. `SetSuspended` turns an encoding off for a reason, `MaxTotalBitrate` limits them together. Receiving simulcast is not
   negotiated.
 - **Sending.** `RtpSender.Send(encoding, payload)` never waits. It returns `Queued`, which does not promise delivery, or `Suppressed` when

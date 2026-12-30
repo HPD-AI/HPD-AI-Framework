@@ -19,7 +19,7 @@ public sealed class ExampleBuildTests
         Assert.Equal(
             [
                 "answer-phone-call.cs", "bridge-call.cs", "browser-client.cs", "dial-and-bridge.cs", "dtmf-ivr.cs", "echo-call.cs",
-                "livekit-agent.cs", "livekit-data.cs", "livekit-dial.cs", "livekit-join-on-demand.cs", "native-aot.cs",
+                "livekit-agent.cs", "livekit-broadcast.cs", "livekit-data.cs", "livekit-dial.cs", "livekit-join-on-demand.cs", "native-aot.cs",
                 "observability.cs", "own-signaling.cs", "phone-agent.cs", "play-file.cs", "record-call.cs", "relay-only.cs",
                 "sip-answer.cs", "sip-dial.cs", "sip-transfer.cs", "tone-call.cs", "two-calls.cs"
             ],

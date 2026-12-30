@@ -619,6 +619,18 @@ public sealed class CongestionController
         if (probeBitrate.HasValue)
         {
             probes.OnProbeResult();
+        }
+
+        // A cluster that arrived as fast as it left shows that the path carries at least its rate, and nothing about more. Below the
+        // delay-based estimate that is no news, and taking it would lower the estimate to the rate the cluster was sent at: the
+        // target is capped by what the senders ask for, so a probe for senders turned on again is that slow.
+        if (probeBitrate < delay.LastEstimate && !probeEstimator.Saturated)
+        {
+            probeBitrate = null;
+        }
+
+        if (probeBitrate.HasValue)
+        {
             acknowledged.ExpectFastChange();
 
             // The pinned libwebrtc defines LinkCapacityEstimator::OnProbeRate but never calls it; HPD wires it on purpose (design section 4.2).
@@ -626,7 +638,7 @@ public sealed class CongestionController
         }
 
         bool wasDraining = queue.Draining;
-        queue.Update(sorted, feedbackTime);
+        queue.Update(sorted, feedbackTime, lostPackets);
         DelayBasedEstimator.Result result = delay.Process(sorted, feedbackTime, acked, probeBitrate, queue.Delay);
         if (result.Updated)
         {
@@ -829,6 +841,8 @@ public sealed class CongestionController
     }
 
     // While the loss model tries a higher rate, padding fills what the encoder leaves, so that the rate is really tried.
+    // It goes on while the path is overused or its queue drained: when every video is paused it is all that is sent, and without feedback
+    // about it neither would ever end.
     private long PaddingRate(long target) => loss.IncreasingWithPadding ? target : Math.Min(limits.MaxPaddingBitrate, target);
 
     private long PacingRate(long target)

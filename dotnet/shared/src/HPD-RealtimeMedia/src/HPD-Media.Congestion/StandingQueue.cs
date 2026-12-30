@@ -89,8 +89,11 @@ internal sealed class StandingQueue
         DeliveredBitrate = 0;
     }
 
-    /// <summary>Takes the received packets of one feedback report, in arrival order, that came at <paramref name="now"/>.</summary>
-    public void Update(ReadOnlySpan<AckedPacket> packets, long now)
+    /// <summary>
+    /// Takes the received packets of one feedback report, in arrival order, that came at <paramref name="now"/>. <paramref name="lost"/> is how
+    /// many packets the report was the first to call lost.
+    /// </summary>
+    public void Update(ReadOnlySpan<AckedPacket> packets, long now, long lost = 0)
     {
         if (packets.IsEmpty)
         {
@@ -141,9 +144,10 @@ internal sealed class StandingQueue
         {
             Draining = !wasGone && now - drainStarted < LongestDrainMicroseconds;
         }
-        else if (measured && isLong && wasLong && wasGone && DeliveredBitrate < FallFactor * recentPeak)
+        else if (measured && isLong && (wasLong || lost > packets.Length) && wasGone && DeliveredBitrate < FallFactor * recentPeak)
         {
-            // Two reports in a row, so that one late packet starts nothing.
+            // Two reports in a row, so that one late packet starts nothing. One is enough when it lost more than it delivered: that is no
+            // late packet, and the next report is long in coming on a path that now carries few packets.
             Draining = true;
             wasGone = false;
             drainStarted = now;

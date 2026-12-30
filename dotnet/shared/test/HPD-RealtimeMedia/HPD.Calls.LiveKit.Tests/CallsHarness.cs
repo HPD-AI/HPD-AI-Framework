@@ -550,7 +550,7 @@ internal sealed class ScriptedSfu : IAsyncDisposable
         }
 
         WebRtcSessionDescription answer = await Sfu.CreateAnswerAsync();
-        var message = new SessionDescription { Type = "answer", Sdp = answer.Sdp, Id = offer.Id };
+        var message = new SessionDescription { Type = "answer", Sdp = RoomHarness.TakingSimulcast(offer.Sdp, answer.Sdp), Id = offer.Id };
         foreach ((string mid, string sid) in mapping)
         {
             message.MidToTrackId[mid] = sid;

@@ -541,7 +541,9 @@ internal sealed partial class VideoSendHalf : IEncodedVideoFrameSink
 
         layer.Took = layer.ScaleTook + time.GetElapsedTime(encodeStarted);
         layer.Picture = default;
-        if (status != VideoCodecStatus.Success)
+        // SinkBackpressure is the answer of TryWrite here: the frame was not sent whole, as when the size is turned off while it is
+        // sent. It has said so and broken the stream already, and the encoder has not failed.
+        if (status is not (VideoCodecStatus.Success or VideoCodecStatus.SinkBackpressure))
         {
             lock (gate)
             {
