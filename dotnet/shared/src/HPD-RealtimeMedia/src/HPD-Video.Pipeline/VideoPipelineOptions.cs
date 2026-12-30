@@ -55,6 +55,13 @@ public sealed class VideoPipelineOptions
     public VideoSendOptions Send { get; init; } = new();
 
     /// <summary>
+    /// Gets a value indicating whether each size of a sender with several is kept from going quiet, for a server that drops a size that
+    /// does (LiveKit): each then has at least 15 pictures a second, the last picture sent again when the source is slower or still, and the
+    /// smallest alone at least 4. False by default: a still source is then repeated once a second.
+    /// </summary>
+    public bool KeepSizesAlive { get; init; }
+
+    /// <summary>
     /// Gets the receiver the pipeline reads video from, or null to receive none. It needs the codecs of <see cref="MediaMap"/> negotiated
     /// (<see cref="RtpTransport.Apply"/>). The pipeline is its only reader, sets its
     /// <see cref="RtpReceiver.RepairHorizon"/>, and does not remove it from its transport.

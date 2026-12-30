@@ -55,7 +55,7 @@ public sealed record VideoOutboundStatistics
     /// <summary>Gets what the application gave to send.</summary>
     public VideoSourceStatistics Source { get; init; } = new();
 
-    /// <summary>Gets the encodings made of the source: one entry.</summary>
+    /// <summary>Gets the encodings made of the source: one entry for each size it is sent in, smallest first.</summary>
     public IReadOnlyList<VideoEncodingStatistics> Encodings { get; init; } = [new()];
 }
 
@@ -147,6 +147,12 @@ internal static class VideoStatisticsTotals
 
         foreach (VideoEncodingStatistics old in retired.Outbound.Encodings)
         {
+            // The entry that stands for no encoding yet is no size beside those there are.
+            if (old.Rid is null && old.Ssrc == 0 && old.Frames == 0 && encodings.Count != 0)
+            {
+                continue;
+            }
+
             int at = encodings.FindIndex(entry => entry.Rid == old.Rid);
             if (at < 0)
             {

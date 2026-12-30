@@ -20,8 +20,8 @@ public sealed class SendCaptureTests
         Assert.Equal(15, rig.Frames.Count);
         Assert.True(rig.IsKeyFrame(rig.Frames[0]));
         Assert.All(rig.Frames.Skip(1), frame => Assert.False(rig.IsKeyFrame(frame)));
-        Assert.Equal(15, rig.Half.Statistics.FramesSent);
-        Assert.Equal(1, rig.Half.Statistics.KeyFramesEncoded);
+        Assert.Equal(15, rig.Half.Statistics.Encodings[0].FramesSent);
+        Assert.Equal(1, rig.Half.Statistics.Encodings[0].KeyFramesEncoded);
     }
 
     [Fact]
@@ -37,7 +37,7 @@ public sealed class SendCaptureTests
         WireFrame again = Assert.Single(rig.Frames);
         Assert.True(rig.IsKeyFrame(again));
         Assert.Equal(9, rig.Codecs.Inputs[^1].FirstSample);
-        Assert.Equal((0, 1), ((int)rig.Half.Statistics.FramesCaptured, (int)rig.Half.Statistics.FramesSent));
+        Assert.Equal((0, 1), ((int)rig.Half.Statistics.FramesCaptured, (int)rig.Half.Statistics.Encodings[0].FramesSent));
         Assert.InRange((again.At - given).TotalMilliseconds, 0, 5);
 
         // Its capture time is not a mapping of the source: a frame captured right after it, written 440 ms later, is stamped

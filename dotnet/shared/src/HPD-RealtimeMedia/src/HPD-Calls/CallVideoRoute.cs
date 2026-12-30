@@ -112,6 +112,12 @@ public sealed class CallVideoRoute
     public Task<(int Width, int Height)?> WaitForFrameToSendAsync(CancellationToken cancellationToken = default) =>
         video.WaitForFrameToSendAsync(cancellationToken);
 
+    /// <summary>
+    /// Sets what is told the size of the frames written, when it changes and once as it is set when one was written, or null. It is
+    /// called under the video's lock: it must not block or call back into the call.
+    /// </summary>
+    public void AttachSourceSize(Action<int, int>? changed) => video.AttachSourceSize(changed);
+
     /// <summary>Ends receiving for good: <see cref="CallVideoState.CanReceive"/> stays false and a reader's enumeration ends.</summary>
     public void FailReceive() => video.FailReceive();
 

@@ -65,7 +65,7 @@ public sealed class VideoPipeline : IAsyncDisposable
         {
             Send = new VideoSendHalf(
                 options.Sender, map, options.Codecs, options.Send, options.TimeProvider, logger, metrics, WakeEncoder, options.Stepped,
-                pausedChanged: options.SendPausedChanged, failed: options.SendFailed);
+                pausedChanged: options.SendPausedChanged, failed: options.SendFailed, keepSizesAlive: options.KeepSizesAlive);
             outbound = new OutboundSink(this, Send);
         }
     }

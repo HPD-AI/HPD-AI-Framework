@@ -97,6 +97,10 @@ public sealed class CongestionSimulation : IDisposable
     private readonly AllocationObserver videoObserver = new();
     private readonly VideoPipeline? sendingPipeline;
     private readonly VideoPipeline? receivingPipeline;
+
+    // The receiving pipelines of the larger sizes, and when each receiving one's next step is due.
+    private readonly List<VideoPipeline> largerPipelines = [];
+    private readonly List<RtpReceiver> largerReceivers = [];
     private readonly RtpReceiver? videoInbound;
     private readonly List<SimulationLoss> losses = [];
     private long? sendDue;
@@ -186,7 +190,8 @@ public sealed class CongestionSimulation : IDisposable
             : new RtpCodecParameters { PayloadType = AudioPayloadType, MimeType = "audio/opus", ClockRate = 48000, Channels = 2, SdpFmtpLine = "minptime=10;useinbandfec=1", RtcpFeedback = Feedback(mechanism) };
         var videoCodec = new RtpCodecParameters { PayloadType = VideoPayloadType, MimeType = "video/VP8", ClockRate = VideoClockRate, RtcpFeedback = Feedback(mechanism) };
         var rtxCodec = new RtpCodecParameters { PayloadType = VideoRtxPayloadType, MimeType = "video/rtx", ClockRate = VideoClockRate, SdpFmtpLine = $"apt={VideoPayloadType}" };
-        List<RtpHeaderExtension> extensions = [new RtpHeaderExtension { Id = 4, Uri = RtpHeaderExtension.MidUri }];
+        int sizes = 1 + (pipelines?.LargerSizeSinks.Count ?? 0);
+        List<RtpHeaderExtension> extensions = sizes == 1 ? [new RtpHeaderExtension { Id = 4, Uri = RtpHeaderExtension.MidUri }] : [];
         if (options.Feedback == SimulatedFeedback.TransportCc)
         {
             extensions.Add(new RtpHeaderExtension { Id = 3, Uri = RtpHeaderExtension.TransportSequenceNumberUri });
@@ -225,7 +230,9 @@ public sealed class CongestionSimulation : IDisposable
                 Ssrc = VideoSsrc,
 
                 // A pipeline sets the sender's allocation itself, and its encoding has no maximum of its own, so the maximum follows the picture.
-                Encodings = [new RtpEncodingParameters { MaxBitrate = pipelines is null ? (int)options.VideoMaxBitrate : null, Priority = RtpPriority.Low }],
+                Encodings = sizes == 1
+                    ? [new RtpEncodingParameters { MaxBitrate = pipelines is null ? (int)options.VideoMaxBitrate : null, Priority = RtpPriority.Low }]
+                    : [.. Enumerable.Range(0, sizes).Select(static i => new RtpEncodingParameters { Rid = "q" + i, Priority = RtpPriority.Low })],
                 Allocation = pipelines is null
                     ? new RtpAllocationParameters { MinBitrate = options.VideoMinBitrate, PriorityBitrate = options.VideoMinBitrate, EnforceMinimum = false, Elastic = true }
                     : null
@@ -266,7 +273,18 @@ public sealed class CongestionSimulation : IDisposable
             RtpReceiverParameters video = receivingMap is null
                 ? new RtpReceiverParameters { Receiver = videoReceiver, Codecs = [videoCodec, rtxCodec] }
                 : receivingMap.CreateTransportParameters(null, videoReceiver).Receivers[0];
-            receiverParameters.Add(video with { Mid = "1", RemoteSources = [new RtpRemoteSource(VideoSsrc, rtxSsrc)] });
+            receiverParameters.Add(video with { Mid = sizes == 1 ? "1" : null, RemoteSources = [new RtpRemoteSource(videoSender.GetParameters().Encodings[0].Ssrc ?? VideoSsrc, rtxSsrc)] });
+            for (int i = 1; i < sizes; i++)
+            {
+                RtpEncodingParameters encoding = videoSender.GetParameters().Encodings[i];
+                RtpReceiver larger = receiver.AddReceiver(new RtpReceiverInit { Kind = RtpMediaKind.Video });
+                largerReceivers.Add(larger);
+                receiverParameters.Add(receivingMap!.CreateTransportParameters(null, larger).Receivers[0] with
+                {
+                    Mid = null,
+                    RemoteSources = [new RtpRemoteSource(encoding.Ssrc!.Value, encoding.RtxSsrc ?? 0)]
+                });
+            }
         }
 
         receiver.Apply(new RtpTransportParameters { HeaderExtensions = extensions, Receivers = receiverParameters });
@@ -277,6 +295,7 @@ public sealed class CongestionSimulation : IDisposable
             sendingPipeline = VideoPipeline.Start(new VideoPipelineOptions
             {
                 Sender = videoSender,
+                KeepSizesAlive = pipelines.KeepSizesAlive,
                 MediaMap = sendingMap!,
                 Codecs = pipelines.Codecs,
                 TimeProvider = clock,
@@ -295,6 +314,20 @@ public sealed class CongestionSimulation : IDisposable
                 MeterFactory = options.MeterFactory,
                 Stepped = true
             });
+            for (int i = 0; i < largerReceivers.Count; i++)
+            {
+                largerPipelines.Add(VideoPipeline.Start(new VideoPipelineOptions
+                {
+                    Receiver = largerReceivers[i],
+                    MediaMap = receivingMap!,
+                    Codecs = pipelines.Codecs,
+                    InboundSink = pipelines.LargerSizeSinks[i],
+                    TimeProvider = clock,
+                    LoggerFactory = options.LoggerFactory,
+                    MeterFactory = options.MeterFactory,
+                    Stepped = true
+                }));
+            }
         }
 
         if (options.CompetingFlow)
@@ -485,6 +518,16 @@ public sealed class CongestionSimulation : IDisposable
             Release();
             Settle();
             Collect();
+            foreach (VideoPipeline larger in largerPipelines)
+            {
+                Hold();
+                long? due = larger.Receive!.Step();
+                Release();
+                Settle();
+                Collect();
+                receiveDue = receiveDue is { } first && due is { } other ? Math.Min(first, other) : receiveDue ?? due;
+            }
+
             if (!(sendDue <= now) && !(receiveDue <= now))
             {
                 return;
@@ -503,6 +546,11 @@ public sealed class CongestionSimulation : IDisposable
         disposed = true;
         sendingPipeline?.DisposeAsync().AsTask().GetAwaiter().GetResult();
         receivingPipeline?.DisposeAsync().AsTask().GetAwaiter().GetResult();
+        foreach (VideoPipeline larger in largerPipelines)
+        {
+            larger.DisposeAsync().AsTask().GetAwaiter().GetResult();
+        }
+
         sender.DisposeAsync().AsTask().GetAwaiter().GetResult();
         receiver.DisposeAsync().AsTask().GetAwaiter().GetResult();
     }
@@ -751,9 +799,18 @@ public sealed class CongestionSimulation : IDisposable
             return;
         }
 
+        Deliver(videoInbound, receivingPipeline!);
+        for (int i = 0; i < largerReceivers.Count; i++)
+        {
+            Deliver(largerReceivers[i], largerPipelines[i]);
+        }
+    }
+
+    private static void Deliver(RtpReceiver inbound, VideoPipeline pipeline)
+    {
         while (true)
         {
-            ValueTask<RtpIncomingPacket?> read = videoInbound.ReadAsync(new CancellationToken(canceled: true));
+            ValueTask<RtpIncomingPacket?> read = inbound.ReadAsync(new CancellationToken(canceled: true));
             if (!read.IsCompletedSuccessfully)
             {
                 _ = read.AsTask().Exception;
@@ -766,7 +823,7 @@ public sealed class CongestionSimulation : IDisposable
             }
 
             using RtpIncomingPacket packet = next;
-            receivingPipeline!.Receive!.OnPacket(packet);
+            pipeline.Receive!.OnPacket(packet);
         }
     }
 
@@ -774,7 +831,7 @@ public sealed class CongestionSimulation : IDisposable
     private void AwaitKeyFrameRequests()
     {
         long started = Environment.TickCount64;
-        while (sendingPipeline!.Send!.KeyFrameRequestsReceived < videoSender!.GetStatistics(0).KeyFrameRequestsServed)
+        while (sendingPipeline!.Send!.KeyFrameRequestsReceived < KeyFrameRequestsServed())
         {
             Thread.Yield();
             if (Environment.TickCount64 - started > 20_000)
@@ -782,6 +839,17 @@ public sealed class CongestionSimulation : IDisposable
                 throw new TimeoutException("A keyframe request did not reach the sending pipeline.");
             }
         }
+    }
+
+    private long KeyFrameRequestsServed()
+    {
+        long served = 0;
+        for (int i = 0; i < videoSender!.EncodingCount; i++)
+        {
+            served += videoSender.GetStatistics(i).KeyFrameRequestsServed;
+        }
+
+        return served;
     }
 
     private static uint Ssrc(byte[] datagram) =>

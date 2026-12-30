@@ -70,6 +70,7 @@ public sealed class CallVideo
     private long pictureMark;
     private Action? askKeyFrame;
     private TaskCompletionSource<(int Width, int Height)?>? frameToSend;
+    private Action<int, int>? sourceSizeChanged;
     private Func<VideoStatistics>? statisticsSource;
     private VideoStatistics retired = new() { Outbound = new VideoOutboundStatistics { Encodings = [] } };
     private long retiredInboxDrops;
@@ -562,6 +563,18 @@ public sealed class CallVideo
         changed?.Invoke();
     }
 
+    internal void AttachSourceSize(Action<int, int>? changed)
+    {
+        lock (gate)
+        {
+            sourceSizeChanged = changed;
+            if (changed is not null && lastWidth != 0)
+            {
+                changed(lastWidth, lastHeight);
+            }
+        }
+    }
+
     internal void AttachReceiver(Action? requestKeyFrame)
     {
         lock (gate)
@@ -881,8 +894,13 @@ public sealed class CallVideo
     private void Wrote(in VideoFrame frame)
     {
         framesWritten++;
-        lastWidth = frame.Format.Width;
-        lastHeight = frame.Format.Height;
+        if (lastWidth != frame.Format.Width || lastHeight != frame.Format.Height)
+        {
+            lastWidth = frame.Format.Width;
+            lastHeight = frame.Format.Height;
+            sourceSizeChanged?.Invoke(lastWidth, lastHeight);
+        }
+
         SignalFrameToSendLocked();
     }
 

@@ -24,18 +24,6 @@ public sealed record VideoSendStatistics
     /// <summary>Gets the frames the application wrote.</summary>
     public long FramesCaptured { get; internal set; }
 
-    /// <summary>Gets the frames the encoder produced, repeats of a still source included.</summary>
-    public long FramesEncoded { get; internal set; }
-
-    /// <summary>Gets the keyframes among <see cref="FramesEncoded"/>.</summary>
-    public long KeyFramesEncoded { get; internal set; }
-
-    /// <summary>Gets the frames of which every packet was queued to be sent.</summary>
-    public long FramesSent { get; internal set; }
-
-    /// <summary>Gets the encoded frames at least 2.5 times the average size the target bitrate and frame rate give.</summary>
-    public long HugeFramesSent { get; internal set; }
-
     /// <summary>Gets the frames a newer one replaced before they were encoded.</summary>
     public long FramesSkippedReplaced { get; internal set; }
 
@@ -49,10 +37,38 @@ public sealed record VideoSendStatistics
     public long FramesSkippedFrameRate { get; internal set; }
 
     /// <summary>
-    /// Gets the frames the encoder did not produce: it dropped them to hold its rate, it failed, or the frame is too small to
-    /// encode.
+    /// Gets the frames of which no encoder produced any size: it dropped them to hold its rate, it failed, or the frame is too
+    /// small to encode.
     /// </summary>
     public long FramesSkippedEncoder { get; internal set; }
+
+    /// <summary>Gets what was made of the frames for each encoding of the sender, in the order of its encodings.</summary>
+    public IReadOnlyList<VideoSendEncodingStatistics> Encodings { get; internal set; } = [];
+}
+
+/// <summary>The statistics of one encoding, a size, of the sending side of a video pipeline.</summary>
+public sealed record VideoSendEncodingStatistics
+{
+    /// <summary>Gets the encoding's rid, or null when the sender has one encoding.</summary>
+    public string? Rid { get; internal set; }
+
+    /// <summary>
+    /// Gets a value indicating whether the size is being sent: its encoding is active, no reason holds it off
+    /// (<see cref="HPD.Media.RtpTransport.RtpSender.IsSuspended"/>) and the bit rate carries it.
+    /// </summary>
+    public bool Active { get; internal set; }
+
+    /// <summary>Gets the frames the encoder produced, repeats of a still source included.</summary>
+    public long FramesEncoded { get; internal set; }
+
+    /// <summary>Gets the keyframes among <see cref="FramesEncoded"/>.</summary>
+    public long KeyFramesEncoded { get; internal set; }
+
+    /// <summary>Gets the frames of which every packet was queued to be sent.</summary>
+    public long FramesSent { get; internal set; }
+
+    /// <summary>Gets the encoded frames at least 2.5 times the average size the target bitrate and frame rate give.</summary>
+    public long HugeFramesSent { get; internal set; }
 
     /// <summary>Gets the width of the last encoded frame.</summary>
     public int FrameWidth { get; internal set; }

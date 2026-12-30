@@ -98,7 +98,7 @@ public sealed partial class RtpTransport : IAsyncDisposable, IRtpDeliverySink
         bandwidthSignal = new RtpCoalescedWorkItem(RunBandwidthChanged);
         alertSignal = new RtpCoalescedWorkItem(RunAlert);
         pacer = new RtpPacer(options.Pacer, time.TimestampFrequency, InitialPacingRate(), options.MaxPacketSize);
-        allocator = new BitrateAllocator(options.LoggerFactory?.CreateLogger(AllocatorCategory));
+        allocator = new BitrateAllocator(time, options.LoggerFactory?.CreateLogger(AllocatorCategory));
         if (!options.Congestion.CircuitBreaker.DisabledForTesting)
         {
             breaker = new RtcpCircuitBreaker(new RtcpCircuitBreakerOptions

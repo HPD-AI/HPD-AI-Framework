@@ -21,8 +21,9 @@ public sealed class SendAllocationTests(ITestOutputHelper output)
     private static readonly TimeSpan HostResultBatchSettle = TimeSpan.FromSeconds(2);
 
     /// <summary>An encoder that allocates nothing: a keyframe of many packets every half a second or so, small frames between.</summary>
-    internal sealed class Encoder(int keySize = 40_000, int deltaSize = 1_500) : IVideoEncoder, IVideoCodecFactory
+    internal sealed class Encoder(int keySize = 40_000, int deltaSize = 1_500, Encoder? counter = null) : IVideoEncoder, IVideoCodecFactory
     {
+        private int sizes;
         private readonly byte[] key = TestCodec.Vp8(1, [], keyFrame: true, keySize);
         private readonly byte[] delta = TestCodec.Vp8(2, [1], keyFrame: false, deltaSize);
         private VideoEncoderConfiguration configuration;
@@ -47,8 +48,9 @@ public sealed class SendAllocationTests(ITestOutputHelper output)
 
         public bool TryCreateEncoder(in EncodedVideoFormat format, in VideoEncoderConfiguration wanted, [NotNullWhen(true)] out IVideoEncoder? encoder, [NotNullWhen(false)] out string? reason)
         {
-            configuration = wanted;
-            encoder = this;
+            // An encoder for each size, all counted here.
+            encoder = sizes++ == 0 ? this : new Encoder(keySize, deltaSize, this);
+            ((Encoder)encoder).configuration = wanted;
             reason = null;
             return true;
         }
@@ -75,7 +77,7 @@ public sealed class SendAllocationTests(ITestOutputHelper output)
         public VideoCodecStatus Encode(in VideoFrame frame, IEncodedVideoFrameSink sink)
         {
             bool isKey = count++ % KeyFrameEvery == 0;
-            KeyFrames += isKey ? 1 : 0;
+            (counter ?? this).KeyFrames += isKey ? 1 : 0;
             sink.TryWrite(new EncodedVideoFrame
             {
                 Format = configuration.Format,
@@ -98,9 +100,13 @@ public sealed class SendAllocationTests(ITestOutputHelper output)
     public Task AFrameThatIsScaledAndTurned_AllocatesNothing() =>
         MeasureAsync(new RigOptions { Orientation = false }, 640, 360, VideoRotation.Clockwise90, scale: 2);
 
-    private async Task MeasureAsync(RigOptions options, int width, int height, VideoRotation rotation, double? scale = null)
+    [ReleaseOnlyFact]
+    public Task AFrameInThreeSizes_AllocatesNothing() =>
+        MeasureAsync(new RigOptions { Encodings = 3 }, 960, 540, VideoRotation.None, sizes: 3);
+
+    private async Task MeasureAsync(RigOptions options, int width, int height, VideoRotation rotation, double? scale = null, int sizes = 1)
     {
-        var encoder = new Encoder();
+        var encoder = new Encoder(sizes == 1 ? 40_000 : 12_000);
         await using SendRig rig = await SendRig.CreateAsync(options with { Factory = encoder });
         rig.Path.Records = false;
         if (scale is not null)
@@ -123,22 +129,25 @@ public sealed class SendAllocationTests(ITestOutputHelper output)
         Frames(Warmup);
         await Task.Delay(HostResultBatchSettle);
         GC.Collect();
-        long sent = rig.Half.Statistics.FramesSent;
+        long Sent() => rig.Half.Statistics.Encodings.Sum(static encoding => encoding.FramesSent);
+        long sent = Sent();
         long datagrams = rig.Path.Datagrams;
         long keys = encoder.KeyFrames;
         long before = GC.GetTotalAllocatedBytes(precise: true);
         Frames(Measured);
         long allocated = GC.GetTotalAllocatedBytes(precise: true) - before;
-        sent = rig.Half.Statistics.FramesSent - sent;
+        sent = Sent() - sent;
         datagrams = rig.Path.Datagrams - datagrams;
         keys = encoder.KeyFrames - keys;
 
         output.WriteLine($"{allocated} bytes over {sent} frames ({keys} keyframes, {datagrams} packets).");
-        Assert.InRange(sent, Measured - 5, Measured);
+        Assert.InRange(sent, sizes * (Measured - 5), sizes * Measured);
         Assert.True(keys >= 290 && datagrams > 27000, $"{keys} keyframes, {datagrams} packets.");
 
-        // One object of the smallest size per frame would be 216 KB. A run also has a few tens of KB of one-off allocations
-        // (RTCP, the test host): they do not grow with the frames.
-        Assert.True(allocated <= 64 * 1024, $"{allocated} bytes were allocated over {sent} frames.");
+        // One object of the smallest size per source frame would be 216 KB. A run also has a few tens of KB of one-off allocations
+        // (RTCP, the test host): they do not grow with the frames. The test host also makes about 2 KB a second even when nothing is
+        // sent, so the case of three sizes, which takes several times as long, has a higher bound.
+        long bound = sizes == 1 ? 64 * 1024 : 150 * 1024;
+        Assert.True(allocated <= bound, $"{allocated} bytes were allocated over {sent} frames.");
     }
 }
