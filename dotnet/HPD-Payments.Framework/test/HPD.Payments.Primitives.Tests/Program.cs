@@ -65,7 +65,7 @@ static void RevisionTimeCut()
     False(OwnerGeneration.Create(ulong.MaxValue).TryNext(out _));
     var revision = Revision.Create("policy", 7); Equal(7UL, revision.Value);
     var record = NamedTime.Create(TimeKind.Record, DateTimeOffset.UnixEpoch);
-    Throws<ArgumentException>(() => NamedTime.Create(TimeKind.Record, DateTimeOffset.Now));
+    Throws<ArgumentException>(() => NamedTime.Create(TimeKind.Record, new DateTimeOffset(2026, 1, 1, 0, 0, 0, TimeSpan.FromHours(1))));
     var scope = ScopeId.Create("tenant-a", "live", "owner");
     var id = SemanticId.Create(scope, "facts", "fact", "f1");
     var input = new[] { new OwnerCut(scope, id, generation) };

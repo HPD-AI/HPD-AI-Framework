@@ -132,7 +132,7 @@ static async Task<OutOfProcessTransportResult> ExchangeWithProductionHostAsync(O
 {
     string? nativeHost = Environment.GetEnvironmentVariable("HPD_PAYMENTS_PRODUCTION_HOST_PATH");
     string hostAssembly = Path.Combine(AppContext.BaseDirectory, "HPD.Payments.Extensions.OutOfProcess.Host.dll");
-    var start = new ProcessStartInfo(nativeHost ?? "/usr/local/share/dotnet/dotnet")
+    var start = new ProcessStartInfo(nativeHost ?? "dotnet")
     {
         RedirectStandardInput = true, RedirectStandardOutput = true, RedirectStandardError = true,
         UseShellExecute = false, CreateNoWindow = true,
