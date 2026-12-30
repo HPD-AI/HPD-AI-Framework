@@ -67,5 +67,16 @@ internal enum Op
     /// The floats that a stored matrix in 8 or 4 bits stands for (<see cref="SmallWeights"/>), and of floats the floats
     /// themselves. The built-in engine lets MatMul, MatMulTransposed and Take read a stored matrix as it is.
     /// </summary>
-    Widen
+    Widen,
+
+    // Only in what <see cref="Planner"/> makes for several devices that run one program together.
+
+    /// <summary>This device's share of a value along the axis that is Args[0], the devices taking them in order.</summary>
+    Share,
+
+    /// <summary>The shares of all devices put side by side along the axis that is Args[0].</summary>
+    Gather,
+
+    /// <summary>The numbers of all devices added up, each with its partner.</summary>
+    AddUp
 }

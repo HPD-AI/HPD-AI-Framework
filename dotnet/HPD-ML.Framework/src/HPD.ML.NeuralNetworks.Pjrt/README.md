@@ -24,10 +24,25 @@ Compiled steps are kept in `HPD-ML/pjrt` under the local application data folder
 them again. `HPD_ML_PJRT_CACHE` names another folder, or `0` to keep nothing. A kept step is code that will be run, so a
 folder that other users can write to is not used.
 
+## Several GPUs
+
+Training uses every GPU of the machine. Nothing has to be said, and `NetworkOptions.Devices` or the `devices:` of a `Step`
+says otherwise: `Devices.One`, or `Devices.First(2)`. A batch keeps its meaning. Its rows are shared among the GPUs, which
+add up their gradients, so the weights are those of one GPU, up to the order in which numbers are added. Predicting uses
+one GPU unless told otherwise.
+
+- **It has only run on the several devices that the CPU plugin offers, never on two GPUs.** Nothing was measured, so no
+  speed is claimed.
+- Choose a `BatchSize` that the number of GPUs divides. Another batch, such as a smaller last one, is computed by each
+  GPU whole: as right, and no faster.
+- Every GPU holds all the weights. A model that does not fit on one does not fit on several this way.
+- One machine only, and at most 127 devices.
+
 ## What is different from the built-in engine
 
 - Results are close, not the same to the last bit. A model whose training depends on the last bits, such as one with a
-  weight that has no effect on the loss, ends up with other numbers.
+  weight that has no effect on the loss, ends up with other numbers. So does a bias right before `BatchNorm`, between one
+  GPU and several too.
 - On a GPU, a row can differ in its last digits between alone and in a batch.
 - On the CPU plugin, a number smaller than the smallest normal float (about 1.2e-38) is taken for 0. So 0 times infinity,
   and NaN, can come out where the built-in engine gives infinity. The GPU plugin keeps such numbers.

@@ -25,7 +25,10 @@ internal sealed unsafe class PjrtLibrary
 
     private readonly PJRT_Api* _api;
     private readonly PJRT_Client* _client;
-    private readonly PJRT_Device* _device;
+    private readonly nint[] _devices;
+
+    /// <summary>How many devices of this machine the plugin offers.</summary>
+    public int Devices => _devices.Length;
 
     /// <summary>Everything about the plugin and the device that a compiled program could depend on.</summary>
     public string Identity { get; }
@@ -33,13 +36,14 @@ internal sealed unsafe class PjrtLibrary
     /// <summary>What the plugin calls its platform, such as "cpu" or "cuda".</summary>
     public string Platform { get; }
 
-    // The settings of a compiled program, as a CompileOptionsProto: one replica and one partition, and XLA's
-    // xla_gpu_deterministic_ops set to true. Without it a GPU may give other last bits from one run to the next.
-    public static ReadOnlySpan<byte> CompileOptions => Settings;
+    /// <summary>The most devices one program runs on: one byte of its settings says how many.</summary>
+    public const int MostDevices = 127;
 
-    private static readonly byte[] Settings =
+    // The settings of a compiled program, as a CompileOptionsProto: so many replicas, one for each device, one partition,
+    // and XLA's xla_gpu_deterministic_ops set to true. Without it a GPU may give other last bits from one run to the next.
+    public static byte[] CompileOptions(int devices) =>
     [
-        0x1A, 0x04, 0x20, 0x01, 0x28, 0x01,
+        0x1A, 0x04, 0x20, checked((byte)devices), 0x28, 0x01,
         0x3A, 0x1F, 0x0A, 0x19, .. "xla_gpu_deterministic_ops"u8, 0x12, 0x02, 0x10, 0x01
     ];
 
@@ -121,7 +125,9 @@ internal sealed unsafe class PjrtLibrary
         Check(_api->PJRT_Client_AddressableDevices(&devices), "list the devices");
         if (devices.num_addressable_devices == 0)
             throw new NotSupportedException($"The PJRT plugin '{file}' finds no device.");
-        _device = devices.addressable_devices[0];
+        _devices = new nint[Math.Min((int)devices.num_addressable_devices, MostDevices)];
+        for (int i = 0; i < _devices.Length; i++)
+            _devices[i] = (nint)devices.addressable_devices[i];
 
         var name = new PJRT_Client_PlatformName_Args { struct_size = (nuint)PjrtStructSizes.PJRT_Client_PlatformName_Args, client = _client };
         Check(_api->PJRT_Client_PlatformName(&name), "name the platform");
@@ -134,7 +140,7 @@ internal sealed unsafe class PjrtLibrary
 
         var described = new PJRT_Device_GetDescription_Args
         {
-            struct_size = (nuint)PjrtStructSizes.PJRT_Device_GetDescription_Args, device = _device
+            struct_size = (nuint)PjrtStructSizes.PJRT_Device_GetDescription_Args, device = (PJRT_Device*)_devices[0]
         };
         Check(_api->PJRT_Device_GetDescription(&described), "describe the device");
         var debug = new PJRT_DeviceDescription_DebugString_Args
@@ -147,7 +153,7 @@ internal sealed unsafe class PjrtLibrary
         var info = new FileInfo(file);
         Identity = string.Join('\n',
             $"{version.major_version}.{version.minor_version}", Platform, Text(build.platform_version, build.platform_version_size),
-            Text(debug.debug_string, debug.debug_string_size), info.Length, info.LastWriteTimeUtc.Ticks, RuntimeInformation.ProcessArchitecture);
+            Text(debug.debug_string, debug.debug_string_size), _devices.Length, info.Length, info.LastWriteTimeUtc.Ticks, RuntimeInformation.ProcessArchitecture);
     }
 
     private static string Text(sbyte* text, nuint length) => Encoding.UTF8.GetString((byte*)text, checked((int)length));
@@ -177,8 +183,8 @@ internal sealed unsafe class PjrtLibrary
 
     // Buffers.
 
-    /// <summary>A copy of these numbers on the device, which the caller frees with <see cref="Destroy(nint)"/>.</summary>
-    public nint Send(ReadOnlySpan<float> numbers, ReadOnlySpan<int> sizes)
+    /// <summary>A copy of these numbers on a device, which the caller frees with <see cref="Destroy(nint)"/>.</summary>
+    public nint Send(ReadOnlySpan<float> numbers, ReadOnlySpan<int> sizes, int device = 0)
     {
         long* dims = stackalloc long[Math.Max(sizes.Length, 1)];
         for (int i = 0; i < sizes.Length; i++)
@@ -188,7 +194,7 @@ internal sealed unsafe class PjrtLibrary
             var args = new PJRT_Client_BufferFromHostBuffer_Args
             {
                 struct_size = (nuint)PjrtStructSizes.PJRT_Client_BufferFromHostBuffer_Args, client = _client, data = data,
-                type = PJRT_Buffer_Type.PJRT_Buffer_Type_F32, dims = dims, num_dims = (nuint)sizes.Length, device = _device,
+                type = PJRT_Buffer_Type.PJRT_Buffer_Type_F32, dims = dims, num_dims = (nuint)sizes.Length, device = (PJRT_Device*)_devices[device],
                 host_buffer_semantics = PJRT_HostBufferSemantics.PJRT_HostBufferSemantics_kImmutableOnlyDuringCall
             };
             Check(_api->PJRT_Client_BufferFromHostBuffer(&args), "put numbers on the device");
@@ -207,8 +213,8 @@ internal sealed unsafe class PjrtLibrary
     }
 
     /// <summary>A copy that lasts.</summary>
-    public PjrtBuffer Buffer(ReadOnlySpan<float> numbers, ReadOnlySpan<int> sizes)
-        => new(this, Send(numbers, sizes), (long)numbers.Length * sizeof(float));
+    public PjrtBuffer Buffer(ReadOnlySpan<float> numbers, ReadOnlySpan<int> sizes, int device = 0)
+        => new(this, Send(numbers, sizes, device), (long)numbers.Length * sizeof(float));
 
     /// <summary>Copies what a buffer of 4-byte numbers holds into this memory, which has to be as large.</summary>
     public void Read<T>(nint buffer, Span<T> into) where T : unmanaged
@@ -236,11 +242,12 @@ internal sealed unsafe class PjrtLibrary
 
     // Programs.
 
-    public PjrtExecutable Compile(string module)
+    public PjrtExecutable Compile(string module, int devices)
     {
+        byte[] settings = CompileOptions(devices);
         byte[] code = Encoding.UTF8.GetBytes(module);
         var format = "mlir"u8;
-        fixed (byte* text = code, kind = format, options = CompileOptions)
+        fixed (byte* text = code, kind = format, options = settings)
         {
             var program = new PJRT_Program
             {
@@ -250,7 +257,7 @@ internal sealed unsafe class PjrtLibrary
             var args = new PJRT_Client_Compile_Args
             {
                 struct_size = (nuint)PjrtStructSizes.PJRT_Client_Compile_Args, client = _client, program = &program,
-                compile_options = (sbyte*)options, compile_options_size = (nuint)CompileOptions.Length
+                compile_options = (sbyte*)options, compile_options_size = (nuint)settings.Length
             };
             Check(_api->PJRT_Client_Compile(&args), "compile a step");
             return new(this, args.executable);
@@ -301,20 +308,46 @@ internal sealed unsafe class PjrtLibrary
         }
     }
 
-    /// <summary>Runs a program and waits for it. The caller owns what is put into results.</summary>
-    public void Execute(PjrtExecutable executable, PJRT_Buffer** arguments, int count, PJRT_Buffer** results)
+    /// <summary>
+    /// Runs a program on the first devices, as many as it was compiled for, and waits for all of them. The caller owns
+    /// what is put into the results.
+    /// </summary>
+    /// <param name="arguments">For each device one after the other, <paramref name="count"/> buffers on it.</param>
+    /// <param name="results">For each device one after the other, room for <paramref name="made"/> buffers.</param>
+    public void Execute(PjrtExecutable executable, int devices, nint* arguments, int count, nint* results, int made)
     {
+        PJRT_Buffer*** lists = stackalloc PJRT_Buffer**[devices];
+        PJRT_Buffer*** outputs = stackalloc PJRT_Buffer**[devices];
+        PJRT_Event** done = stackalloc PJRT_Event*[devices];
+        for (int d = 0; d < devices; d++)
+        {
+            lists[d] = (PJRT_Buffer**)(arguments + (long)d * count);
+            outputs[d] = (PJRT_Buffer**)(results + (long)d * made);
+            done[d] = null;
+        }
+
         var options = new PJRT_ExecuteOptions { struct_size = (nuint)PjrtStructSizes.PJRT_ExecuteOptions };
-        PJRT_Event* done = null;
         var args = new PJRT_LoadedExecutable_Execute_Args
         {
             struct_size = (nuint)PjrtStructSizes.PJRT_LoadedExecutable_Execute_Args, executable = executable.Pointer,
-            options = &options, argument_lists = &arguments, num_devices = 1, num_args = (nuint)count,
-            output_lists = &results, device_complete_events = &done
+            options = &options, argument_lists = lists, num_devices = (nuint)devices, num_args = (nuint)count,
+            output_lists = outputs, device_complete_events = done
         };
         Check(_api->PJRT_LoadedExecutable_Execute(&args), "run a step");
-        Await(done, "run a step");
+        // Every one is waited for, so that none goes on after a buffer of this run is freed.
+        Exception? failed = null;
+        for (int d = 0; d < devices; d++)
+            try
+            {
+                Await(done[d], "run a step");
+            }
+            catch (PjrtException error)
+            {
+                failed ??= error;
+            }
         GC.KeepAlive(executable);
+        if (failed is not null)
+            throw failed;
     }
 
     public void Destroy(PJRT_LoadedExecutable* executable)

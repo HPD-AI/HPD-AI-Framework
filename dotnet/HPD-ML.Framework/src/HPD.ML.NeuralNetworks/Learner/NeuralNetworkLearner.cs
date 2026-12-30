@@ -235,10 +235,10 @@ internal sealed class NeuralNetworkLearner : IContinuableLearner, IRequiresColum
                         "not call. Call it, or leave them out.");
                 return [loss];
             },
-            seed: seed, precision: _options.Precision);
+            seed: seed, precision: _options.Precision, devices: _options.Devices);
         Values addUp = 0f, use = 1f;
         var check = new Step(
-            x => [trainer.LossOf(network, network.Forward(signature.Columns(x)), trainer.TargetOf(x[^1]))], training: false, seed: seed);
+            x => [trainer.LossOf(network, network.Forward(signature.Columns(x)), trainer.TargetOf(x[^1]))], training: false, seed: seed, devices: _options.Devices);
 
         // The average over the rows: a smaller last batch counts for less.
         (double Loss, int Rows) Run(Step step, IEnumerable<Batch> batches, (int Batches, double Sum, int Rows) done = default)

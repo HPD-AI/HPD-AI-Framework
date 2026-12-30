@@ -10,7 +10,9 @@ using System.Buffers;
 /// <param name="kernels">The kernels to choose from, or null for <see cref="Kernels.InUse"/>.</param>
 internal sealed class CpuEngine(IKernel[]? kernels = null) : IEngine
 {
-    public ICompiled Compile(Graph graph) => new Compiled(graph, kernels);
+    public int Devices => 1;
+
+    public ICompiled Compile(Graph graph, Together together = default) => new Compiled(graph, kernels);
 
     public IHeldValue Hold(ElementType type, int length)
         => type == ElementType.Float32

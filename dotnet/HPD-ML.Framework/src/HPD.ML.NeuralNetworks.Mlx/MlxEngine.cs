@@ -21,7 +21,10 @@ internal sealed unsafe class MlxEngine(string? library = null) : IEngine
 
     internal MlxLibrary Library => _library ??= MlxLibrary.Load(library);
 
-    public ICompiled Compile(Graph graph) => new Compiled(this, graph);
+    // A Mac has one graphics processor.
+    public int Devices => 1;
+
+    public ICompiled Compile(Graph graph, Together together = default) => new Compiled(this, graph);
 
     public IHeldValue Hold(ElementType type, int length)
         => type == ElementType.Float32

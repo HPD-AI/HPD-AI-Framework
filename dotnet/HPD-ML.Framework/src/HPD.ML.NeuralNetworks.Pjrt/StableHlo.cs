@@ -47,17 +47,21 @@ internal sealed class StableHlo
     private int _last;
     private readonly IReadOnlyDictionary<Tensor, Tensor> _scales;
 
-    private StableHlo(IReadOnlyDictionary<Tensor, Tensor>? scales = null) => _scales = scales ?? new Dictionary<Tensor, Tensor>();
+    private readonly int _devices; // that run the program together
+
+    private StableHlo(int devices, IReadOnlyDictionary<Tensor, Tensor>? scales = null)
+        => (_devices, _scales) = (devices, scales ?? new Dictionary<Tensor, Tensor>());
 
     /// <summary>The main program of a step.</summary>
     /// <param name="results">What it gives, each flat or in its shape.</param>
     /// <param name="rows">Row numbers that are to be checked against the lines of their table.</param>
     /// <param name="scales">For each ternary weight, the parameter that is its scale.</param>
+    /// <param name="devices">How many run it at once: the steps may then be those between devices too.</param>
     public static Module Write(
         IReadOnlyList<Parameter> parameters, IReadOnlyList<(Tensor Tensor, bool Flat)> results, Tensor[] steps,
-        IReadOnlyList<(Tensor Rows, int Lines)> rows, IReadOnlyDictionary<Tensor, Tensor> scales)
+        IReadOnlyList<(Tensor Rows, int Lines)> rows, IReadOnlyDictionary<Tensor, Tensor> scales, int devices = 1)
     {
-        var writer = new StableHlo(scales);
+        var writer = new StableHlo(devices, scales);
         var scope = new Scope(null);
         var head = new StringBuilder();
         foreach (var (parameter, i) in parameters.Select((p, i) => (p, i)))
@@ -88,7 +92,9 @@ internal sealed class StableHlo
         }
         if (writer._checks.Count > 0)
         {
-            names.Add(scope.Flag ?? writer.Let("stablehlo.constant dense<0> : tensor<i32>"));
+            string flag = scope.Flag ?? writer.Let("stablehlo.constant dense<0> : tensor<i32>");
+            // A device checks its share of the rows, so all have to hear what any of them found.
+            names.Add(devices > 1 ? writer.AmongDevices(flag, [], "maximum", "i32") : flag);
             types.Add("tensor<i32>");
         }
         return writer.Finish(head.ToString(), names, types);
@@ -98,9 +104,9 @@ internal sealed class StableHlo
     /// Writes rows into a table: the table, the row numbers and the new numbers of those rows, all flat. The table's
     /// memory is taken for the result, so only the rows are written.
     /// </summary>
-    public static Module WriteRows(int[] table, int rows)
+    public static Module WriteRows(int[] table, int rows, int devices = 1)
     {
-        var writer = new StableHlo();
+        var writer = new StableHlo(devices);
         int length = Tensor.Count(table), width = length / table[0];
         string flat = Type([length]), head = $"%arg0: {flat} {{tf.aliasing_output = 0 : i32}}, %arg1: {Type([rows])}, %arg2: {Type([rows * width])}";
         string now = writer.Reshape("%arg0", [length], [table[0], width]);
@@ -113,7 +119,7 @@ internal sealed class StableHlo
     private Module Finish(string head, List<string> names, List<string> types)
     {
         var text = new StringBuilder();
-        text.Append("module @hpd attributes {mhlo.num_partitions = 1 : i32, mhlo.num_replicas = 1 : i32} {\n");
+        text.Append($"module @hpd attributes {{mhlo.num_partitions = 1 : i32, mhlo.num_replicas = {_devices} : i32}} {{\n");
         text.Append($"func.func public @main({head}) -> ({string.Join(", ", types)}) {{\n");
         text.Append(_code);
         text.Append(names.Count > 0 ? $"return {string.Join(", ", names)} : {string.Join(", ", types)}\n" : "return\n");
@@ -251,6 +257,32 @@ internal sealed class StableHlo
             $"({Type(sizes)}, tensor<f32>) -> {Type(to)}");
     }
 
+    // Between devices. All of them are one group.
+
+    private string Group => $"dense<[[{List(Enumerable.Range(0, _devices))}]]> : tensor<1x{_devices}xi64>";
+
+    /// <summary>The numbers of all devices added up, or the largest of each taken.</summary>
+    private string AmongDevices(string x, IReadOnlyList<int> sizes, string how, string element = "f32")
+        => Let(
+            $"\"stablehlo.all_reduce\"({x}) ({{\n^bb0(%x: tensor<{element}>, %y: tensor<{element}>):\n" +
+            $"%z = stablehlo.{how} %x, %y : tensor<{element}>\nstablehlo.return %z : tensor<{element}>\n}}) " +
+            $"{{replica_groups = {Group}}} : ({Type(sizes, element)}) -> {Type(sizes, element)}");
+
+    private string GatherShares(string x, int[] share, int[] whole, int axis)
+        => Let(
+            $"\"stablehlo.all_gather\"({x}) {{all_gather_dim = {axis} : i64, replica_groups = {Group}}} : ({Type(share)}) -> {Type(whole)}");
+
+    /// <summary>This device's share: it starts at its number, counted from 0, times what one share holds.</summary>
+    private string Share(string x, int[] whole, int[] share, int axis)
+    {
+        string device = Let("\"stablehlo.replica_id\"() : () -> tensor<ui32>");
+        string start = Two("multiply", Convert(device, [], "ui32", "i32"), Int(share[axis]), [], "i32");
+        string zero = Int(0);
+        return Let(
+            $"stablehlo.dynamic_slice {x}, {List(share.Select((_, d) => d == axis ? start : zero))}, sizes = [{List(share)}] : " +
+            $"({Type(whole)}, {List(share.Select(_ => "tensor<i32>"))}) -> {Type(share)}");
+    }
+
     // Checks. The flag of a scope is the largest code of a check that failed in it.
 
     private void Check(Scope scope, string good, IReadOnlyList<int> sizes, string message)
@@ -326,6 +358,12 @@ internal sealed class StableHlo
         {
             case Op.Widen: // the engine gave the floats already
                 return In(0);
+            case Op.AddUp:
+                return AmongDevices(In(0), sizes, "add");
+            case Op.Gather:
+                return GatherShares(In(0), Of(0), sizes, t.Args[0]);
+            case Op.Share:
+                return Share(In(0), Of(0), sizes, t.Args[0]);
             case Op.Fill:
                 return Number(t.Value, sizes);
             case Op.Constant:

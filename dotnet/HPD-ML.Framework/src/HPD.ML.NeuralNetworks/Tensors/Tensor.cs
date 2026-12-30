@@ -47,6 +47,10 @@ public sealed partial class Tensor
     internal Tensor With(Tensor[] inputs, (Tensor[], Func<Tensor, Tensor[]>)? custom)
         => new(Op, Sizes, inputs, Args, Value) { Type = Type, Data = Data, Loop = Loop, Custom = custom };
 
+    /// <summary>The same operation with other sizes on other inputs, as one device of several runs it.</summary>
+    internal Tensor Resized(int[] sizes, Tensor[] inputs, int[] args)
+        => new(Op, sizes, inputs, args, Value) { Type = Type, Data = Data, Loop = Loop };
+
     /// <summary>One fixed number.</summary>
     public static implicit operator Tensor(float value) => Fill(value);
 

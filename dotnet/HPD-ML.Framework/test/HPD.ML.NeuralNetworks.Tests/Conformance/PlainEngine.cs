@@ -6,7 +6,9 @@ namespace HPD.ML.NeuralNetworks.Tests.Conformance;
 /// </summary>
 internal sealed class PlainEngine : IEngine
 {
-    public ICompiled Compile(Graph graph) => new Program(graph, Weights.None);
+    public int Devices => 1;
+
+    public ICompiled Compile(Graph graph, Together together = default) => new Program(graph, Weights.None);
 
     public IHeldValue Hold(ElementType type, int length) => new Value(type, length);
 

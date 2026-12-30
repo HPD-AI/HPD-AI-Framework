@@ -21,7 +21,12 @@ using System.Globalization;
 /// start with equal weights. To train several and combine them, give each its own seed.
 /// </param>
 /// <param name="precision">In how many bits an engine may compute matrix products.</param>
-public sealed class Step(Func<Tensor[], Tensor[]> body, bool training = true, int seed = 0, Precision precision = Precision.Float32)
+/// <param name="devices">
+/// Which of the engine's devices run it together. If not given: all of them to train, and one to predict.
+/// </param>
+public sealed class Step(
+    Func<Tensor[], Tensor[]> body, bool training = true, int seed = 0, Precision precision = Precision.Float32,
+    Devices? devices = null)
 {
     // Two threads may be the first to use a network, and only one may decide the shapes and the first weights.
     private static readonly Lock OneRecording = new();
@@ -240,7 +245,11 @@ public sealed class Step(Func<Tensor[], Tensor[]> body, bool training = true, in
         foreach (var stored in used)
             if (stored.Small is { } small)
                 frozen.Add(stored.Leaf!, small);
-        var program = Engine.Current.Compile(graph).Prepare(frozen);
+        // A step with a cache writes a text bit by bit, which more devices would not make faster.
+        var engine = Engine.Current;
+        int count = (devices ?? (training ? Devices.All : Devices.One)).Of(engine.Devices);
+        int rows = inputs.Length > 0 && inputs[0].Shape.Length > 0 ? inputs[0].Shape[0] : 0;
+        var program = engine.Compile(graph, new(caches.Length > 0 ? 1 : count, rows)).Prepare(frozen);
         var tableSizes = graph.TableSizes();
 
         // A weight or what is remembered about it, a state of the network, or gradients that are being added up.

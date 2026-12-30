@@ -3,7 +3,12 @@ namespace HPD.ML.NeuralNetworks;
 /// <summary>Turns a recorded computation into something that runs. Users never see which one does it.</summary>
 internal interface IEngine
 {
-    ICompiled Compile(Graph graph);
+    /// <summary>On how many devices it can run one program together.</summary>
+    int Devices { get; }
+
+    /// <param name="graph">What to compute.</param>
+    /// <param name="together">On how many devices, and how its rows are shared; one device if not given.</param>
+    ICompiled Compile(Graph graph, Together together = default);
 
     /// <summary>
     /// A new value that lasts from one run to the next, in the engine's memory or on its device. It belongs to no
@@ -12,6 +17,10 @@ internal interface IEngine
     /// <param name="length">How many numbers it holds.</param>
     IHeldValue Hold(ElementType type, int length);
 }
+
+/// <param name="Devices">How many devices run the program together: at most <see cref="IEngine.Devices"/>.</param>
+/// <param name="Rows">How many rows a batch has, which <see cref="Planner"/> splits among them.</param>
+internal readonly record struct Together(int Devices, int Rows);
 
 internal interface ICompiled
 {
@@ -86,9 +95,23 @@ internal static class Engine
 {
     private static readonly IEngine BuiltIn = new CpuEngine();
     private static IEngine _current = BuiltIn;
+    private static readonly AsyncLocal<IEngine?> Here = new();
 
     /// <summary>The built-in engine, or that of the engine package that is installed.</summary>
-    public static IEngine Current => Volatile.Read(ref _current);
+    public static IEngine Current => Here.Value ?? Volatile.Read(ref _current);
+
+    /// <summary>Another engine for what this thread of work does until the result is disposed, so that a test can try one.</summary>
+    public static IDisposable Use(IEngine engine)
+    {
+        var before = Here.Value;
+        Here.Value = engine;
+        return new Back(before);
+    }
+
+    private sealed class Back(IEngine? before) : IDisposable
+    {
+        public void Dispose() => Here.Value = before;
+    }
 
     /// <summary>Takes the place of the built-in engine. One program has one: of another type it is refused.</summary>
     public static void Install(IEngine engine)

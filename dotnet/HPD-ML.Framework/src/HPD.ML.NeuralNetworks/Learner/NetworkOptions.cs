@@ -31,6 +31,12 @@ public sealed record NetworkOptions
     public int BatchParts { get; init; } = 1;
 
     /// <summary>
+    /// Which of the engine's devices train together: all of them, unless you say otherwise. Each batch is shared among
+    /// them, so use a BatchSize that their number divides. An engine for the processor or for a Mac has one.
+    /// </summary>
+    public Devices Devices { get; init; } = Devices.All;
+
+    /// <summary>
     /// In how many bits an engine may compute matrix products while training. With <see cref="NeuralNetworks.Precision.Float16"/>,
     /// an engine that has hardware for it, such as one for NVIDIA cards, computes them in 16 bits, which is faster for large
     /// layers and less exact. Weights and sums stay in 32 bits. The processor engine computes in 32 bits either way.
@@ -73,6 +79,7 @@ public sealed record NetworkOptions
             throw new ArgumentOutOfRangeException(
                 nameof(EarlyStoppingRounds), EarlyStoppingRounds, "Use 0 to never stop early, or leave it out for 10.");
         ArgumentNullException.ThrowIfNull(Rate);
+        ArgumentNullException.ThrowIfNull(Devices);
         if (!(Rate.Peak > 0))
             throw new ArgumentOutOfRangeException(nameof(Rate), Rate, "The rate must be above 0.");
         if (ClipTotal is { } limit && !(limit > 0 && float.IsFinite(limit)))
