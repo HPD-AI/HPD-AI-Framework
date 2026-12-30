@@ -163,7 +163,7 @@ channels and forwarding DTMF, and hangs up both when either leaves.
 
 ## Signaling
 
-`MapCalls` serves signaling contract 3.1.0 for each WebRTC route. Offers and candidates use
+`MapCalls` serves signaling contract 3.2.0 for each WebRTC route. Offers and candidates use
 pipecat's SmallWebRTC JSON, so its clients also work unchanged:
 
 - `POST /offer` with `{sdp, type, pc_id, restart_pc}` answers a new call, or renegotiates the

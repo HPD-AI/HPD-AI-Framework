@@ -15,9 +15,12 @@ internal sealed class VideoCalls
 {
     private readonly ConcurrentDictionary<string, TaskCompletionSource<VideoProbe>> calls = new();
 
+    /// <summary>Whether the next calls read the page's camera from the start; a call that does not, reads once told to.</summary>
+    public volatile bool ReadCameraAtStart = true;
+
     public Task RunAsync(WebRtcCall call, CancellationToken cancellationToken)
     {
-        var probe = new VideoProbe(call);
+        var probe = new VideoProbe(call, ReadCameraAtStart);
         Entry(call.Id).TrySetResult(probe);
         return probe.RunAsync(cancellationToken);
     }
@@ -41,7 +44,7 @@ internal sealed class VideoCalls
     private TaskCompletionSource<VideoProbe> Entry(string id) => calls.GetOrAdd(id, _ => new(TaskCreationOptions.RunContinuationsAsynchronously));
 }
 
-internal sealed class VideoProbe(WebRtcCall call)
+internal sealed class VideoProbe(WebRtcCall call, bool readCameraAtStart)
 {
     private const int SoundRate = 48000;
 
@@ -52,6 +55,7 @@ internal sealed class VideoProbe(WebRtcCall call)
     private readonly Tone tone = new();
     private volatile bool writeCamera;
     private volatile bool writeScreen;
+    private readonly TaskCompletionSource readCamera = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private int cameraWritten;
     private int avatarSeconds;
     private int screenWritten;
@@ -63,11 +67,16 @@ internal sealed class VideoProbe(WebRtcCall call)
     {
         try
         {
+            if (readCameraAtStart)
+            {
+                readCamera.TrySetResult();
+            }
+
             await call.WaitForConnectedAsync(cancellationToken);
             using var ended = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
             Task[] work =
             [
-                ReadVideoAsync(call.Video, camera, ended.Token),
+                ReadCameraAsync(ended.Token),
                 ReadVideoAsync(call.Screen, screen, ended.Token),
                 ReadAudioAsync(ended.Token),
                 Task.Run(() => WriteVideoAsync(ended.Token), CancellationToken.None),
@@ -92,6 +101,11 @@ internal sealed class VideoProbe(WebRtcCall call)
         {
             case "camera": writeCamera = value != 0; break;
             case "screen": writeScreen = value != 0; break;
+            case "read": readCamera.TrySetResult(); break;
+            // What the application wants of the page's camera: this width at 10 pictures a second, or all of it for 0.
+            case "want":
+                call.Video.ReceiveRequest = value == 0 ? VideoReceiveRequest.Full : new VideoReceiveRequest { MaxWidth = value, MaxFrameRate = 10 };
+                break;
             case "pause": return new { paused = (await call.Audio.PauseAsync()).Paused };
             case "resume": return new { resumed = call.Audio.Resume() };
             case "clear": return new { discardedMs = (await call.Audio.ClearAsync()).Discarded.TotalMilliseconds };
@@ -135,6 +149,20 @@ internal sealed class VideoProbe(WebRtcCall call)
                     .ToArray()
             };
         }
+    }
+
+    private async Task ReadCameraAsync(CancellationToken cancellationToken)
+    {
+        try
+        {
+            await readCamera.Task.WaitAsync(cancellationToken);
+        }
+        catch (OperationCanceledException)
+        {
+            return;
+        }
+
+        await ReadVideoAsync(call.Video, camera, cancellationToken);
     }
 
     private async Task ReadVideoAsync(CallVideo video, Received received, CancellationToken cancellationToken)

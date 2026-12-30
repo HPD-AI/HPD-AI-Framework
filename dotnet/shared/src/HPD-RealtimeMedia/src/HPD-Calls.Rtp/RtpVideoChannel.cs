@@ -38,6 +38,7 @@ public enum RtpVideoRole
 /// What the application wants to receive (<see cref="CallVideoRoute.ReceiveWanted"/>) is followed by one loop, so that the
 /// newest value is the one in force: a paused or unread video is not decoded and no keyframes are asked for, and frames above
 /// its frame rate are dropped after decoding. A call kind that can ask the peer for less gives the channel the way to.
+/// What a peer asks for in turn goes to <see cref="SetPeerRequest"/>.
 /// </para>
 /// <para>All members may be called from any thread; <see cref="UpdateAsync"/> and disposal one at a time.</para>
 /// </remarks>
@@ -94,6 +95,11 @@ public sealed class RtpVideoChannel : IAsyncDisposable
     // its video's lock.
     private readonly Lock sizes = new();
     private readonly Action<int, int>? outgrown;
+
+    // What the peer asked of the picture it is sent, and the sender it applies to; under the sizes lock, since the scale follows the
+    // size of the frames written.
+    private VideoReceiveRequest peerRequest = VideoReceiveRequest.Full;
+    private RtpSender? peerSender;
     private ITimer? outgrowTimer;
     private (int Width, int Height) published;
     private (int Width, int Height) written;
@@ -170,8 +176,9 @@ public sealed class RtpVideoChannel : IAsyncDisposable
             this.outgrown = outgrown;
             outgrowTimer = time.CreateTimer(
                 static channel => ((RtpVideoChannel)channel!).OnOutgrown(), this, Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
-            route.AttachSourceSize(OnSourceSize);
         }
+
+        route.AttachSourceSize(OnSourceSize);
 
         route.SetReceiveOptions(
             role == RtpVideoRole.Camera ? options.Receive : options.ScreenReceive,
@@ -207,8 +214,94 @@ public sealed class RtpVideoChannel : IAsyncDisposable
         lock (sizes)
         {
             written = (width, height);
-            JudgeSizeLocked();
+            if (outgrown is not null)
+            {
+                JudgeSizeLocked();
+            }
+
+            ApplyPeerSizeLocked();
         }
+    }
+
+    /// <summary>
+    /// Applies what the peer asks of the picture it is sent, for a call kind whose signaling can carry it: the newest value
+    /// replaces the one before, and it is kept until there is a picture and across negotiations. A paused one holds the
+    /// sending side with <see cref="VideoPause.Requested"/> and sends nothing; a largest width or height scales the picture down,
+    /// computed again whenever the frames written change size; a frame rate limits it. A value of 0 or less is no limit.
+    /// </summary>
+    /// <param name="request">What the peer asks for.</param>
+    public void SetPeerRequest(VideoReceiveRequest request)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        lock (gate)
+        {
+            if (disposed)
+            {
+                return;
+            }
+
+            bool resumed;
+            lock (sizes)
+            {
+                resumed = peerRequest.IsPaused && !request.IsPaused;
+                peerRequest = request;
+                ApplyPeerSizeLocked();
+            }
+
+            ApplyPeerPauseLocked();
+            route.SetSendPaused(VideoPause.Requested, request.IsPaused);
+
+            // The peer may have dropped what it had: it starts again at once, also from a picture that stands still.
+            if (resumed)
+            {
+                sending?.Pipeline.ForceKeyFrame();
+            }
+        }
+    }
+
+    // Called with the gate held, under which the sender and the request are written.
+    private void ApplyPeerPauseLocked()
+    {
+        for (int i = 0; peerSender is not null && i < peerSender.EncodingCount; i++)
+        {
+            peerSender.SetSuspended(i, RtpSuspendReason.PeerRequest, peerRequest.IsPaused);
+        }
+    }
+
+    // Called with the sizes lock held, from under the video's lock too.
+    private void ApplyPeerSizeLocked()
+    {
+        if (peerSender is null)
+        {
+            return;
+        }
+
+        double? rate = peerRequest.MaxFrameRate is > 0 ? peerRequest.MaxFrameRate : null;
+        peerSender.PeerRequest = new RtpPeerVideoRequest(PeerScale(peerRequest, written.Width, written.Height), rate);
+    }
+
+    // How much the source is scaled down to fit what the peer asked for, or null for not at all.
+    private static double? PeerScale(VideoReceiveRequest request, int width, int height)
+    {
+        // The encoder takes even sizes.
+        width &= ~1;
+        height &= ~1;
+        double scale = 1;
+        if (request.MaxWidth is int widest && widest > 0)
+        {
+            scale = Math.Max(scale, width / (double)widest);
+        }
+
+        if (request.MaxHeight is int highest && highest > 0)
+        {
+            scale = Math.Max(scale, height / (double)highest);
+        }
+
+        // Not below what is encoded at all.
+        scale = Math.Min(scale, Math.Min(width, height) / 16.0);
+
+        // A hair under, so that a division that rounds up does not lose two columns of the size asked for.
+        return scale > 1 ? scale * (1 - 1e-9) : null;
     }
 
     private bool IsOutgrownLocked()
@@ -290,6 +383,15 @@ public sealed class RtpVideoChannel : IAsyncDisposable
                     RtpSendParameters parameters = sender.GetParameters();
                     sender.SetParameters(parameters with { Encodings = [.. parameters.Encodings.Select(encoding => encoding with { Priority = PriorityOf(role) })] });
                 }
+
+                lock (sizes)
+                {
+                    // A sender of another kind is refused when the pipeline starts; it is asked nothing here.
+                    peerSender = sender is { Kind: RtpMediaKind.Video } ? sender : null;
+                    ApplyPeerSizeLocked();
+                }
+
+                ApplyPeerPauseLocked();
             }
 
             if (!ReferenceEquals(receive?.Receiver, receiver))
@@ -429,9 +531,9 @@ public sealed class RtpVideoChannel : IAsyncDisposable
         }
 
         route.AttachReceiveWanted(null);
+        route.AttachSourceSize(null);
         if (outgrowTimer is not null)
         {
-            route.AttachSourceSize(null);
             lock (sizes)
             {
                 outgrowing = false;

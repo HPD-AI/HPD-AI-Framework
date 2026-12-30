@@ -115,9 +115,12 @@ public sealed class TypeScriptSdkGenerator
         "src/queue.ts",
         "src/candidates.ts",
         "src/dtmf.ts",
+        "src/control.ts",
+        "src/browser.ts",
         "src/index.ts",
         "test/call.test.mjs",
         "test/media.test.mjs",
+        "test/control.test.mjs",
         "test/fake-webrtc.mjs",
         "test/chromium.mjs",
         "test/chromium-peer.js",
@@ -329,8 +332,7 @@ public sealed class TypeScriptSdkGenerator
         | `playback` | `true` | a hidden audio element, or your own; `false`: the client plays nothing, in no element |
         | `on` | | handlers subscribed before `connect` does anything |
 
-        `receiveAudio` and `receiveVideo` are set at `connect`. `connect` rejects at once when nothing would
-        be offered. `iceServers`, `headers`, `fetch`, `gatheringTimeoutMs`, `reconnect`, `closeOnPageHide`,
+        `connect` rejects at once when nothing would be offered. `iceServers`, `headers`, `fetch`, `gatheringTimeoutMs`, `reconnect`, `closeOnPageHide`,
         `createPeerConnection`, `getUserMedia` and `getDisplayMedia` are there as well.
 
         ## Turning things on and off
@@ -345,6 +347,28 @@ public sealed class TypeScriptSdkGenerator
         - If turning something on fails, its track is stopped and the promise rejects.
         - `localCamera` and `localScreen` are for a self view; `local` events (`{ kind, stream | null }`, kind
           `audio`, `video` or `screen`) report every change, also a camera that was unplugged.
+
+        `setReceiveVideo(true)` and `setReceiveAudio(false)` change during the call what `receiveVideo` and
+        `receiveAudio` set at `connect`. Sections are added or change direction and are offered; ICE is not
+        restarted and the voice goes on.
+
+        ## Asking for less
+
+        ```ts
+        call.setVideoRequest('camera', { maxWidth: 640, maxHeight: 360 });
+        call.setVideoRequest('screen', { paused: true });
+        call.setVideoRequest('screen', {});   // everything again
+        ```
+
+        A request is the whole wish for one of the server's pictures (`maxWidth`, `maxHeight`, `maxFrameRate`,
+        `paused`): the newest one wins, it is kept before there is a picture, and it is sent again when the
+        call starts over. Nothing is measured from the page's elements.
+
+        The server asks in the same way, and the client follows with `setParameters`: it sends a smaller
+        picture or fewer frames, or nothing while the server's application does not read the picture. This
+        goes over the data channel `hpd` (negotiated, id 100), which the client opens on calls with video.
+        A size is the most that is sent: a browser that has made its picture smaller by itself, for its link or
+        its processor, scales down from there and can send fewer pixels for a while.
 
         ## The server's media
 
@@ -390,7 +414,8 @@ public sealed class TypeScriptSdkGenerator
         The server tells sections apart by kind and order: the first video section is the camera, the second
         the screen. Such a page must add the camera section before the screen section, and turn a camera off
         by changing the transceiver's `direction`, not by calling `stop()`. Lip sync, and turning video off
-        and on, are verified in Chromium only.
+        and on, are verified in Chromium only. Without the data channel `hpd` such a page is asked nothing and
+        sends as it decides; the server still drops what it does not want.
 
         ## Breaking changes from 0.2.2
 
@@ -403,6 +428,9 @@ public sealed class TypeScriptSdkGenerator
         - A `microphone` stream sends its first audio track only, and a stream without one is refused.
         - `ontrack` is no longer used: sections are offered with `addTransceiver` and read by the reference
           kept, so a custom `createPeerConnection` must provide transceivers.
+        - On a call with video the client opens the data channel `hpd`, so a custom `createPeerConnection`
+          must provide `createDataChannel`, and `RTCRtpSender.getParameters` and `setParameters`.
+        - A camera or screen is sent only while the server's application reads it (contract 3.2.0).
 
         ## Contract
 

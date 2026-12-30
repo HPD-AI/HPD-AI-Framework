@@ -1,5 +1,6 @@
 #nullable enable
 
+using System.Text;
 using System.Net;
 using HPD.Audio.Primitives;
 using HPD.Calls;
@@ -28,6 +29,55 @@ public sealed class WebRtcCallVideoNegotiationTests
         Codecs = [RtpAudioCodec.Pcmu()],
         Video = new RtpVideoOptions { Codecs = codecs }
     };
+
+    /// <summary>
+    /// Safari 27.2 lists H.264 first, then H.265, VP8, VP9 and AV1 (measured, V-S6-seeds/Z0-browsers.md). A server without an
+    /// H.264 codec takes VP8 from further down the list, with its retransmissions, and nothing else.
+    /// </summary>
+    [Fact]
+    public async Task AnOfferWithH264First_IsAnsweredWithVp8_ByAServerWithoutH264()
+    {
+        const string Feedback = "goog-remb|transport-cc|ccm fir|nack|nack pli";
+        (int Payload, string Name, string? Fmtp)[] listed =
+        [
+            (96, "H264", "level-asymmetry-allowed=1;packetization-mode=1;profile-level-id=640c1f"),
+            (98, "H264", "level-asymmetry-allowed=1;packetization-mode=1;profile-level-id=42e01f"),
+            (100, "H264", "level-asymmetry-allowed=1;packetization-mode=0;profile-level-id=42e01f"),
+            (102, "H265", null),
+            (104, "VP8", null),
+            (106, "VP9", "profile-id=0"),
+            (108, "AV1", null),
+        ];
+        var video = new StringBuilder("m=video 9 UDP/TLS/RTP/SAVPF " + string.Join(' ', listed.Select(codec => $"{codec.Payload} {codec.Payload + 1}")) + "\r\n");
+        video.Append("c=IN IP4 0.0.0.0\r\na=ice-ufrag:safa\r\na=ice-pwd:safarisafarisafarisafari\r\n");
+        video.Append("a=fingerprint:sha-256 " + string.Join(':', Enumerable.Repeat("AB", 32)) + "\r\n");
+        video.Append("a=setup:actpass\r\na=mid:0\r\na=extmap:4 urn:ietf:params:rtp-hdrext:sdes:mid\r\na=sendrecv\r\na=rtcp-mux\r\na=rtcp-rsize\r\n");
+        foreach ((int payload, string name, string? fmtp) in listed)
+        {
+            video.Append($"a=rtpmap:{payload} {name}/90000\r\n");
+            foreach (string feedback in Feedback.Split('|'))
+            {
+                video.Append($"a=rtcp-fb:{payload} {feedback}\r\n");
+            }
+
+            if (fmtp is not null)
+            {
+                video.Append($"a=fmtp:{payload} {fmtp}\r\n");
+            }
+
+            video.Append($"a=rtpmap:{payload + 1} rtx/90000\r\na=fmtp:{payload + 1} apt={payload}\r\n");
+        }
+
+        string offer = "v=0\r\no=- 1 2 IN IP4 127.0.0.1\r\ns=-\r\nt=0 0\r\na=group:BUNDLE 0\r\n" + video;
+
+        await using WebRtcCall call = await WebRtcCall.AnswerAsync(offer, Options(new FakeVideoCodecs()));
+
+        string answered = call.LocalDescription[call.LocalDescription.IndexOf("m=video", StringComparison.Ordinal)..];
+        Assert.StartsWith("m=video 9 UDP/TLS/RTP/SAVPF 104 105\r\n", answered, StringComparison.Ordinal);
+        Assert.Contains("a=rtpmap:104 VP8/90000\r\n", answered, StringComparison.Ordinal);
+        Assert.Contains("a=sendrecv\r\n", answered, StringComparison.Ordinal);
+        Assert.Equal(CallMediaKinds.Video, call.Media);
+    }
 
     [Fact]
     public async Task VideoAddedLater_FlowsBothWays()

@@ -143,6 +143,31 @@ class FakeTransceiver {
         this.replaced.push(next);
       },
       async getStats() { return this.stats; },
+      parameters: { encodings: [{ ...(init.sendEncodings?.[0] ?? {}), active: true }] },
+      /** Every setParameters, in order; `hold` keeps each waiting until the test settles it, `fail` refuses them. */
+      applied: [],
+      held: [],
+      hold: false,
+      fail: 0,
+      reads: 0,
+      getParameters() {
+        this.read = ++this.reads;
+        return structuredClone({ ...this.parameters, transactionId: String(this.read) });
+      },
+      async setParameters(parameters) {
+        // As in a browser: only what was read last, and one change at a time.
+        if (parameters.transactionId !== String(this.read)) throw Object.assign(new Error('stale'), { name: 'InvalidModificationError' });
+        if (this.setting) throw Object.assign(new Error('busy'), { name: 'InvalidStateError' });
+        if (this.fail > 0) { this.fail--; throw Object.assign(new Error('refused'), { name: 'InvalidStateError' }); }
+        this.setting = true;
+        try {
+          if (this.hold) await new Promise(resolve => this.held.push(resolve));
+          this.parameters = { encodings: structuredClone(parameters.encodings) };
+          this.applied.push(structuredClone(parameters.encodings[0]));
+        } finally {
+          this.setting = false;
+        }
+      },
     };
     this.receiver = { track: new FakeTrack(this.kind, { muted: true }), stats: new Map(), async getStats() { return this.stats; } };
   }
@@ -150,6 +175,33 @@ class FakeTransceiver {
   set direction(value) {
     if (this.stopped) throw invalidState();
     this.wanted = value;
+  }
+}
+
+/** A data channel the test opens, reads and writes to. */
+export class FakeDataChannel extends EventTarget {
+  constructor(label, init) {
+    super();
+    this.label = label;
+    this.init = init;
+    this.readyState = 'connecting';
+    this.sent = [];
+  }
+  open() { this.readyState = 'open'; this.dispatchEvent(new Event('open')); }
+  send(message) {
+    if (this.readyState !== 'open') throw Object.assign(new Error('not open'), { name: 'InvalidStateError' });
+    this.sent.push(message);
+  }
+  /** A message from the server. */
+  receive(data) {
+    const event = new Event('message');
+    event.data = typeof data === 'string' ? data : JSON.stringify(data);
+    this.dispatchEvent(event);
+  }
+  close() {
+    if (this.readyState === 'closed') return;
+    this.readyState = 'closed';
+    this.dispatchEvent(new Event('close'));
   }
 }
 
@@ -168,6 +220,7 @@ export class FakePeerConnection extends EventTarget {
     this.localDescription = null;
     this.remoteDescription = null;
     this.transceivers = [];
+    this.channels = [];
     this.offered = [];
     this.restarts = 0;
     this.offers = 0;
@@ -175,6 +228,12 @@ export class FakePeerConnection extends EventTarget {
     // Candidates found while gathering; they end up in the offer SDP.
     this.gathering = ['candidate:1 1 udp 2122260223 192.0.2.10 50000 typ host'];
     FakePeerConnection.instances.push(this);
+  }
+
+  createDataChannel(label, init) {
+    const channel = new FakeDataChannel(label, init);
+    this.channels.push(channel);
+    return channel;
   }
 
   addTransceiver(trackOrKind, init) {
