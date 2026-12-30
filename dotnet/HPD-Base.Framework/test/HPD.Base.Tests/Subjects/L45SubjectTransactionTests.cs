@@ -1846,7 +1846,8 @@ public sealed class L45SubjectTransactionTests
             [invalid],
             new BaseSubjectContractRegistry([L45SqliteUserSubject.HPDBaseSubjectRegistration]),
             new HPDBaseRelationalOptions(),
-            new HPDBaseSchemaOptions());
+            new HPDBaseSchemaOptions(),
+            new HPDBaseRuntimeMutationOptions());
 
         InvalidOperationException exception = Assert.Throws<InvalidOperationException>(validate);
         Assert.Contains("invalid operand reference", exception.Message, StringComparison.Ordinal);

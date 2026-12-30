@@ -34,6 +34,20 @@ public sealed partial record HpdBaseWorkflowRun
     [BaseField("workflow-run-ended")]
     public required bool Ended { get; init; }
 
+    /// <summary>
+    /// The journal's own token, which its blocks' IDs have too: a run started under the ID of a deleted one shares nothing
+    /// with it.
+    /// </summary>
+    [BaseField("workflow-run-incarnation")]
+    public required string Incarnation { get; init; }
+
+    /// <summary>
+    /// The journal is being deleted: nothing is read from or added to it any more, and its blocks may be partly gone.
+    /// Deleting the run again, or starting it anew, finishes the deletion.
+    /// </summary>
+    [BaseField("workflow-run-deleting")]
+    public required bool Deleting { get; init; }
+
     [BaseField("workflow-run-claimed-by")]
     public required string ClaimedBy { get; init; }
 
@@ -49,7 +63,8 @@ public sealed partial record HpdBaseWorkflowRun
 [BaseCollection(
     "hpd.agent.workflow-run-blocks",
     typeof(HpdWorkflowStoreJsonContext),
-    Name = "HPD Agent workflow run journal blocks")]
+    Name = "HPD Agent workflow run journal blocks",
+    MaximumPayloadBytes = 16_777_216)]
 public sealed partial record HpdBaseWorkflowRunBlock
 {
     [BaseField(

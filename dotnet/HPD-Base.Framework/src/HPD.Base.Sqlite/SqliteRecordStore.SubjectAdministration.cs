@@ -10,10 +10,11 @@ namespace HPD.Base.Sqlite;
 public sealed partial class SqliteRecordStore
 {
     /// <inheritdoc />
-    public ValueTask<OperationResult<BaseSubjectValidationPlanReceipt[]>> ReadSubjectValidationPlanReceiptsAsync(
+    public async ValueTask<OperationResult<BaseSubjectValidationPlanReceipt[]>> ReadSubjectValidationPlanReceiptsAsync(
         CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();
+        string storeInstanceId = await LoadStoreInstanceIdAsync(cancellationToken).ConfigureAwait(false);
         long schemaGeneration = Volatile.Read(ref _schemaGeneration);
         BaseSubjectValidationPlanReceipt[] receipts = _options.ExportedSubjects
             .OrderBy(static value => value.ValidationPlan.Id, StringComparer.Ordinal)
@@ -23,13 +24,13 @@ public sealed partial class SqliteRecordStore
                 PlanId = new string(value.ValidationPlan.Id.AsSpan()),
                 PlanVersion = value.ValidationPlan.Version,
                 PlanChecksum = BaseSubjectContractNormalizer.NormalizePlan(value.ValidationPlan).Checksum,
-                StoreInstanceId = new string(CurrentStoreInstanceId.AsSpan()),
+                StoreInstanceId = new string(storeInstanceId.AsSpan()),
                 SchemaGeneration = schemaGeneration,
                 Access = value.ValidationPlan.Access,
                 LoweringFormatVersion = 1,
             })
             .ToArray();
-        return ValueTask.FromResult(OperationResults.Ok(receipts));
+        return OperationResults.Ok(receipts);
     }
 
     /// <inheritdoc />

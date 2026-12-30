@@ -34,6 +34,7 @@ public sealed class InMemoryConformanceFixture :
         Kind = BaseCollectionKinds.Document,
         SchemaMode = SchemaMode.Loose,
         UnknownFields = UnknownFieldPolicy.Preserve,
+        MaximumPayloadBytes = 16_777_216,
         MutationMode = BaseCollectionMutationMode.Mutable
     };
 

@@ -9,7 +9,8 @@ namespace HPD.Agent.Stores.HpdBase;
 [BaseCollection(
     "hpd.agent.sessions",
     typeof(HpdAgentStoreJsonContext),
-    Name = "HPD Agent sessions")]
+    Name = "HPD Agent sessions",
+    MaximumPayloadBytes = 16_777_216)]
 public sealed partial record HpdBaseSessionRecord
 {
     [BaseField(
@@ -113,7 +114,8 @@ public sealed partial record HpdBaseThreadMessage
 [BaseCollection(
     "hpd.agent.thread-event-blocks",
     typeof(HpdAgentStoreJsonContext),
-    Name = "HPD Agent thread event blocks")]
+    Name = "HPD Agent thread event blocks",
+    MaximumPayloadBytes = 16_777_216)]
 public sealed partial record HpdBaseThreadEventBlock
 {
     [BaseField(

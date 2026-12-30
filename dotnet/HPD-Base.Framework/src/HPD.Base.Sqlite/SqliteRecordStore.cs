@@ -74,9 +74,7 @@ public sealed partial class SqliteRecordStore :
             throw new ArgumentException("Collection authority requests must be unique.", nameof(collections));
         try
         {
-        string storeInstanceId = Volatile.Read(ref _storeInstanceIdentityLoaded) == 1
-            ? Volatile.Read(ref _currentStoreInstanceId)
-            : await GetOrCreateStoreInstanceIdAsync(cancellationToken).ConfigureAwait(false);
+        string storeInstanceId = await LoadStoreInstanceIdAsync(cancellationToken).ConfigureAwait(false);
         await using SqliteConnection connection = await _connections.OpenAsync(cancellationToken).ConfigureAwait(false);
         await using SqliteTransaction transaction = (SqliteTransaction)await connection.BeginTransactionAsync(cancellationToken).ConfigureAwait(false);
         BaseSchemaAuthorityChecksum logicalSchemaChecksum = BaseSchemaAuthorityChecksum.Create(

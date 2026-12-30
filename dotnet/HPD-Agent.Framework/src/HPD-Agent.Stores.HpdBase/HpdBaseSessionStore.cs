@@ -22,10 +22,10 @@ public sealed class HpdBaseSessionStore : ISessionStore, IThreadDeltaStore
         new(StringComparer.Ordinal);
     private const int AppendAttempts = 25;
     private const int ReceiptAttempts = 5;
-    private const int MaximumAtomicAppendEvents = 98;
+    // An HPD Base batch also changes the append's block and the thread's own record.
+    private int MaximumAppendRecords => Math.Max(1, _session.MaxAtomicOperations - 2);
 
-    // An HPD Base batch takes 16 MiB. Smaller ones let other writers have their turn, and leave room for the thread's own
-    // record.
+    // Blocks may take 16 MiB. Smaller ones let other writers have their turn.
     private const int PartitionPayloadBytes = 4 * 1024 * 1024;
     private const int EventIdentityBytes = 1024;
 
@@ -232,13 +232,12 @@ public sealed class HpdBaseSessionStore : ISessionStore, IThreadDeltaStore
         ArgumentNullException.ThrowIfNull(session);
         ArgumentException.ThrowIfNullOrWhiteSpace(session.Id);
         HpdBaseSessionRecord stored = ToRecord(session);
-        await _session.Collection(HpdBaseSessionRecord.Collection)
+        (await RetryAsync(() => _session.Collection(HpdBaseSessionRecord.Collection)
             .UpsertAsync(
                 SessionRecordId(session.Id),
                 stored,
                 stored,
-                cancellationToken: cancellationToken)
-            .ConfigureAwait(false);
+                cancellationToken: cancellationToken)).ConfigureAwait(false)).RequireValue();
     }
 
     /// <inheritdoc />
@@ -288,8 +287,7 @@ public sealed class HpdBaseSessionStore : ISessionStore, IThreadDeltaStore
         CancellationToken cancellationToken = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(sessionId);
-        await _session.Collection(HpdBaseSessionRecord.Collection)
-            .DeleteAsync(SessionRecordId(sessionId), cancellationToken: cancellationToken)
+        await RemoveAsync(_session.Collection(HpdBaseSessionRecord.Collection), SessionRecordId(sessionId), cancellationToken)
             .ConfigureAwait(false);
 
         var threads = new List<ThreadKey>();
@@ -448,13 +446,6 @@ public sealed class HpdBaseSessionStore : ISessionStore, IThreadDeltaStore
         ArgumentNullException.ThrowIfNull(events);
         if (events.Count == 0)
             throw new ArgumentException("At least one event is required.", nameof(events));
-        if (events.Count > MaximumAtomicAppendEvents)
-        {
-            throw new ArgumentException(
-                $"HPD Base atomic thread appends support at most {MaximumAtomicAppendEvents} events per batch.",
-                nameof(events));
-        }
-
         AgentEvent[] proposed = events
             .Select(evt => ThreadEventValidation.PrepareForAppend(
                 thread.SessionId, thread.ThreadId, evt))
@@ -509,6 +500,15 @@ public sealed class HpdBaseSessionStore : ISessionStore, IThreadDeltaStore
             RecordId blockId = BlockRecordId(
                 thread,
                 committed[0].ThreadSequenceNumber);
+
+            int records = committed.Length + newMessages.Count +
+                committed.Count(evt => ThreadExecutionStart.From(thread, evt) is not null);
+            if (records > MaximumAppendRecords)
+            {
+                throw new ArgumentException(
+                    $"An atomic thread append writes one record for each event, new message and execution start, and at most {MaximumAppendRecords}; this one needs {records}. {nameof(PartitionForAppend)} divides events into appends that fit.",
+                    nameof(events));
+            }
 
             BaseBatchBuilder batch = _session.Atomic();
             batch.Create(HpdBaseThreadEventBlock.Collection, blockId, block);
@@ -619,7 +619,7 @@ public sealed class HpdBaseSessionStore : ISessionStore, IThreadDeltaStore
             long eventBytes = EventIdentityBytes * eventRecords + JsonEncodedText.Encode(
                 JsonEncodedText.Encode(EventCodec.Serialize(evt)).Value).EncodedUtf8Bytes.Length;
             if (part.Count > 0 &&
-                (records + eventRecords > MaximumAtomicAppendEvents || bytes + eventBytes > PartitionPayloadBytes))
+                (records + eventRecords > MaximumAppendRecords || bytes + eventBytes > PartitionPayloadBytes))
             {
                 parts.Add(part);
                 part = [];
@@ -878,10 +878,7 @@ public sealed class HpdBaseSessionStore : ISessionStore, IThreadDeltaStore
     {
         var thread = new ThreadKey(sessionId, threadId);
         ValidateThreadKey(thread);
-        await _session.Collection(HpdBaseThreadRecord.Collection)
-            .DeleteAsync(
-                ThreadRecordId(thread),
-                cancellationToken: cancellationToken)
+        await RemoveAsync(_session.Collection(HpdBaseThreadRecord.Collection), ThreadRecordId(thread), cancellationToken)
             .ConfigureAwait(false);
         await DeleteEventIdentitiesAsync(thread, cancellationToken)
             .ConfigureAwait(false);
@@ -981,11 +978,7 @@ public sealed class HpdBaseSessionStore : ISessionStore, IThreadDeltaStore
         BaseCollectionSession<HpdBaseThreadDelta> collection =
             _session.Collection(HpdBaseThreadDelta.Collection);
         foreach (BaseRecord<HpdBaseThreadDelta> record in records)
-        {
-            await collection.DeleteAsync(
-                record.Id,
-                cancellationToken: cancellationToken).ConfigureAwait(false);
-        }
+            await RemoveAsync(collection, record.Id, cancellationToken).ConfigureAwait(false);
     }
 
     /// <summary>The messages the events are the first of. The append is refused if the thread has changed since.</summary>
@@ -1118,8 +1111,7 @@ public sealed class HpdBaseSessionStore : ISessionStore, IThreadDeltaStore
             BaseCollectionSession<HpdBaseThreadEventBlock> collection =
                 _session.Collection(HpdBaseThreadEventBlock.Collection);
             foreach (RecordId id in ids)
-                await collection.DeleteAsync(id, cancellationToken: cancellationToken)
-                    .ConfigureAwait(false);
+                await RemoveAsync(collection, id, cancellationToken).ConfigureAwait(false);
         }
     }
 
@@ -1169,7 +1161,7 @@ public sealed class HpdBaseSessionStore : ISessionStore, IThreadDeltaStore
             BaseCollectionSession<HpdBaseThreadExecutionStart> collection =
                 _session.Collection(HpdBaseThreadExecutionStart.Collection);
             foreach (RecordId id in ids)
-                await collection.DeleteAsync(id, cancellationToken: cancellationToken).ConfigureAwait(false);
+                await RemoveAsync(collection, id, cancellationToken).ConfigureAwait(false);
         }
     }
 
@@ -1189,7 +1181,25 @@ public sealed class HpdBaseSessionStore : ISessionStore, IThreadDeltaStore
 
         BaseCollectionSession<HpdBaseThreadMessage> collection = _session.Collection(HpdBaseThreadMessage.Collection);
         foreach (RecordId id in ids)
-            await collection.DeleteAsync(id, cancellationToken: cancellationToken).ConfigureAwait(false);
+            await RemoveAsync(collection, id, cancellationToken).ConfigureAwait(false);
+    }
+
+    // A record that stayed would be part of a thread that is created again under its ID.
+    private static async Task RemoveAsync<T>(BaseCollectionSession<T> collection, RecordId id, CancellationToken cancellationToken)
+    {
+        BaseResult<DeleteResult> deleted = await RetryAsync(
+            () => collection.DeleteAsync(id, cancellationToken: cancellationToken)).ConfigureAwait(false);
+        if (deleted is not BaseFailure<DeleteResult> { Status: OperationStatus.NotFound })
+            deleted.RequireValue();
+    }
+
+    // A write that asks for no revision conflicts only with one that ran at the same moment, of whatever record.
+    private static async Task<BaseResult<T>> RetryAsync<T>(Func<ValueTask<BaseResult<T>>> write)
+    {
+        BaseResult<T> result = await write().ConfigureAwait(false);
+        for (var attempt = 1; attempt < AppendAttempts && result is BaseFailure<T> { Status: OperationStatus.Conflict }; attempt++)
+            result = await write().ConfigureAwait(false);
+        return result;
     }
 
     private async Task DeleteEventIdentitiesAsync(
@@ -1221,11 +1231,7 @@ public sealed class HpdBaseSessionStore : ISessionStore, IThreadDeltaStore
             BaseCollectionSession<HpdBaseThreadEventIdentity> collection =
                 _session.Collection(HpdBaseThreadEventIdentity.Collection);
             foreach (RecordId id in ids)
-            {
-                await collection.DeleteAsync(
-                    id,
-                    cancellationToken: cancellationToken).ConfigureAwait(false);
-            }
+                await RemoveAsync(collection, id, cancellationToken).ConfigureAwait(false);
         }
     }
 

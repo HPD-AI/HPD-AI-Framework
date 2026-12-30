@@ -1,6 +1,7 @@
 using System.Collections.Immutable;
 using System.Text.Json.Serialization;
 using HPD.Base;
+using Node = HPD.Base.BaseModuleMutationTemplateBuilder;
 
 namespace HPD.Payments.Runtime.Base;
 
@@ -9,7 +10,7 @@ namespace HPD.Payments.Runtime.Base;
 public sealed partial record PaymentsOwnerFactEvent
 {
     /// <summary>Gets the canonical authority and subject owner key.</summary>
-    [BaseField("hpd.payments.owner-fact.owner-key", Operators = BaseFieldOperator.Equal)]
+    [BaseField("hpd.payments.owner-fact.owner-key", Operators = BaseFieldOperator.Equal, MinimumUtf8Bytes = 1, MaximumUtf8Bytes = 128)]
     public required string OwnerKey { get; init; }
     /// <summary>Gets the resulting Payments owner generation.</summary>
     [BaseField("hpd.payments.owner-fact.generation", Operators = BaseFieldOperator.Equal | BaseFieldOperator.Order)]
@@ -30,7 +31,7 @@ public sealed partial record PaymentsOwnerFactEvent
 public sealed partial record PaymentsOwnerFactHead
 {
     /// <summary>Gets the canonical authority and subject owner key.</summary>
-    [BaseField("hpd.payments.owner-fact-head.owner-key")]
+    [BaseField("hpd.payments.owner-fact-head.owner-key", MinimumUtf8Bytes = 1, MaximumUtf8Bytes = 128)]
     public required string OwnerKey { get; init; }
     /// <summary>Gets the latest committed Payments owner generation.</summary>
     [BaseField("hpd.payments.owner-fact-head.generation")]
@@ -76,81 +77,58 @@ public static partial class PaymentsOwnerFactMutation
         Checksum = BaseModuleMutationChecksum.Create(new byte[BaseModuleMutationChecksum.Length]),
     });
 
-    private static BaseModuleMutationTemplate Template()
+    private static BaseModuleMutationTemplate Template() => new()
     {
-        BaseModuleValueExpression Request(string id, string path, string type) => new BaseModuleRequestPropertyExpression
-        {
-            Id = id, ResultTypeId = type,
-            Property = new BaseModuleRequestPropertyReference { StablePropertyPath = [path], DeclaredTypeId = type },
-        };
-        BaseModuleObjectExpression Event(string id) => new()
-        {
-            Id = id, ResultTypeId = "hpd.payments.owner-fact",
-            Properties =
-            [
-                Property("hpd.payments.owner-fact.digest", Request(id + ".digest", "hpd.payments.owner-fact.append.digest", "string")),
-                Property("hpd.payments.owner-fact.generation", Request(id + ".generation", "hpd.payments.owner-fact.append.result-generation", "string")),
-                Property("hpd.payments.owner-fact.owner-key", Request(id + ".owner", "hpd.payments.owner-fact.append.owner-key", "string")),
-                Property("hpd.payments.owner-fact.payload", Request(id + ".payload", "hpd.payments.owner-fact.append.payload", "string")),
-                Property("hpd.payments.owner-fact.type", Request(id + ".type", "hpd.payments.owner-fact.append.fact-type", "string")),
-            ],
-        };
-        BaseModuleObjectExpression Head(string id) => new()
-        {
-            Id = id, ResultTypeId = "hpd.payments.owner-fact-head",
-            Properties =
-            [
-                Property("hpd.payments.owner-fact-head.digest", Request(id + ".digest", "hpd.payments.owner-fact.append.digest", "string")),
-                Property("hpd.payments.owner-fact-head.generation", Request(id + ".generation", "hpd.payments.owner-fact.append.result-generation", "string")),
-                Property("hpd.payments.owner-fact-head.owner-key", Request(id + ".owner", "hpd.payments.owner-fact.append.owner-key", "string")),
-            ],
-        };
-        return new BaseModuleMutationTemplate
-        {
-            Preconditions = [],
-            Captures =
-            [
-                new BaseModuleRecordCapture { Id = "event", CollectionId = PaymentsOwnerFactEvent.Collection.Id, RecordId = Request("capture-event-id", "hpd.payments.owner-fact.append.event-id", "string"), Presence = BaseModuleCapturePresence.RequireMissing },
-                new BaseModuleGenerationCapture { Id = "generation", CellId = CellId, Key = Request("capture-generation-key", "hpd.payments.owner-fact.append.owner-key", "string"), Absence = BaseModuleGenerationAbsenceBehavior.AllowEither },
-                new BaseModuleRecordCapture { Id = "head", CollectionId = PaymentsOwnerFactHead.Collection.Id, RecordId = Request("capture-head-id", "hpd.payments.owner-fact.append.owner-key", "string"), Presence = BaseModuleCapturePresence.AllowEither },
-            ],
-            Guards =
-            [
-                new BaseModuleLogicalGuard { Id = "generation-admitted", Kind = BaseModuleLogicalGuardKind.Or, ChildGuardIds = ["generation-equal", "generation-missing"] },
-                new BaseModuleGenerationGuard { Id = "generation-equal", CaptureId = "generation", Comparison = BaseModuleGenerationComparisonKind.MustEqual, Expected = Request("guard-expected-generation", "hpd.payments.owner-fact.append.expected-generation", "base.moduleGeneration?") },
-                new BaseModuleGenerationGuard { Id = "generation-missing", CaptureId = "generation", Comparison = BaseModuleGenerationComparisonKind.MustBeMissing },
-            ],
-            Body = new BaseModuleMutationBlock
-            {
-                Statements =
-                [
-                    new BaseModuleRequireStatement { Id = "require-generation", GuardId = "generation-admitted", RequirementId = "hpd.payments.owner-fact.generation-conflict" },
-                    new BaseModuleCreateStatement { Id = "create-event", CollectionId = PaymentsOwnerFactEvent.Collection.Id, RecordId = Request("write-event-id", "hpd.payments.owner-fact.append.event-id", "string"), Payload = Event("event-payload") },
-                    new BaseModuleUpsertStatement { Id = "write-head", CollectionId = PaymentsOwnerFactHead.Collection.Id, RecordId = Request("write-head-id", "hpd.payments.owner-fact.append.owner-key", "string"), Create = Head("head-create"), Update = Head("head-update"), UpdateMode = RecordUpsertUpdateMode.Replace },
-                    new BaseModuleIncrementGenerationStatement { Id = "advance-generation", CaptureId = "generation", CreateIfAbsent = true },
-                ],
-            },
-            Result = new BaseModuleResultProjection
-            {
-                Value = new BaseModuleObjectExpression
-                {
-                    Id = "result", ResultTypeId = "hpd.payments.owner-fact.append.result",
-                    Properties =
-                    [
-                        Property("hpd.payments.owner-fact.result.generation", new BaseModuleResultingGenerationExpression { Id = "result-generation", ResultTypeId = "base.moduleGeneration", CaptureId = "generation" }),
-                    ],
-                },
-            },
-        };
-    }
+        Preconditions = [],
+        Captures =
+        [
+            Node.CaptureRecord("event", EventId("capture-event-id"), BaseModuleCapturePresence.RequireMissing),
+            Node.CaptureGeneration("generation", CellId, Request("capture-generation-key", RequestProperties.OwnerKey), BaseModuleGenerationAbsenceBehavior.AllowEither),
+            Node.CaptureRecord("head", HeadId("capture-head-id"), BaseModuleCapturePresence.AllowEither),
+        ],
+        Guards =
+        [
+            Node.Or("generation-admitted", "generation-equal", "generation-missing"),
+            Node.Generation("generation-equal", "generation", BaseModuleGenerationComparisonKind.MustEqual, Request("guard-expected-generation", RequestProperties.ExpectedGeneration)!),
+            Node.Generation("generation-missing", "generation", BaseModuleGenerationComparisonKind.MustBeMissing),
+        ],
+        Body = Node.Block(
+            Node.Require("require-generation", "generation-admitted", "hpd.payments.owner-fact.generation-conflict"),
+            Node.Create("create-event", EventId("write-event-id"), Event("event-payload")),
+            Node.Upsert("write-head", HeadId("write-head-id"), Head("head-create"), Head("head-update"), RecordUpsertUpdateMode.Replace),
+            Node.IncrementGeneration("advance-generation", "generation", createIfAbsent: true)),
+        Result = Node.Result(Node.ResultObject("result",
+            Node.Property(ResultProperties.Generation, Node.ResultingGeneration("result-generation", "generation")))),
+    };
 
-    private static BaseModuleObjectPropertyExpression Property(string id, BaseModuleValueExpression value) => new() { StablePropertyId = id, Value = value };
+    private static BaseModuleRecordObject<PaymentsOwnerFactEvent> Event(string id) => Node.Object(id,
+        Node.Field(PaymentsOwnerFactEvent.Fields.SemanticDigest, Request(id + ".digest", RequestProperties.SemanticDigest)),
+        Node.Field(PaymentsOwnerFactEvent.Fields.Generation, Request(id + ".generation", RequestProperties.ResultGeneration)),
+        Node.Field(PaymentsOwnerFactEvent.Fields.OwnerKey, Request(id + ".owner", RequestProperties.OwnerKey)),
+        Node.Field(PaymentsOwnerFactEvent.Fields.Payload, Request(id + ".payload", RequestProperties.Payload)),
+        Node.Field(PaymentsOwnerFactEvent.Fields.FactType, Request(id + ".type", RequestProperties.FactType)));
+
+    private static BaseModuleRecordObject<PaymentsOwnerFactHead> Head(string id) => Node.Object(id,
+        Node.Field(PaymentsOwnerFactHead.Fields.SemanticDigest, Request(id + ".digest", RequestProperties.SemanticDigest)),
+        Node.Field(PaymentsOwnerFactHead.Fields.Generation, Request(id + ".generation", RequestProperties.ResultGeneration)),
+        Node.Field(PaymentsOwnerFactHead.Fields.OwnerKey, Request(id + ".owner", RequestProperties.OwnerKey)));
+
+    private static BaseModuleValue<BaseRecordId<PaymentsOwnerFactEvent>> EventId(string id) =>
+        Node.RecordIdFromString<PaymentsOwnerFactEvent>(id, Request(id + ".source", RequestProperties.EventId));
+
+    private static BaseModuleValue<BaseRecordId<PaymentsOwnerFactHead>> HeadId(string id) =>
+        Node.RecordIdFromString<PaymentsOwnerFactHead>(id, Request(id + ".source", RequestProperties.OwnerKey));
+
+    private static BaseModuleValue<TValue> Request<TValue>(string id, BaseModuleRequestProperty<AppendOwnerFactRequest, TValue> property) =>
+        Node.Request(id, property);
 
     private static BaseModuleMutationLimits Limits() => new()
     {
         MaximumCaptures = 3, MaximumRecordCaptures = 2, MaximumRelationTargetCaptures = 1, MaximumGenerationCaptures = 1,
         MaximumRecordMutations = 2, MaximumGenerationReads = 1, MaximumGenerationComparisons = 2, MaximumGenerationIncrements = 1,
         MaximumGuardNodes = 3, MaximumGuardDepth = 2, MaximumStatements = 4, MaximumBranches = 1, MaximumExpressionNodes = 48,
+        MaximumPreconditions = 0, MaximumRequestGuardEvaluations = 0, MaximumStaticSetMembers = 0, MaximumStaticSetComparisons = 0,
+        MaximumDisabledCaptures = 0, MaximumRemovedFields = 0,
         MaximumReadIntervals = 4, MaximumSubjectValidations = 1, MaximumAuthorityReads = 8, MaximumRelationChecks = 1,
         MaximumUniqueConstraintChecks = 1, MaximumRequestBytes = 65_536, MaximumSelectedBytes = 65_536,
         MaximumGenerationBytes = 4096, MaximumEvidenceBytes = 65_536, MaximumWrittenBytes = 65_536,
@@ -182,7 +160,7 @@ public static class PaymentsOwnerFactModuleExtensions
 public sealed record AppendOwnerFactRequest
 {
     /// <summary>Gets the canonical owner key.</summary>
-    [BaseField("hpd.payments.owner-fact.append.owner-key")] public required string OwnerKey { get; init; }
+    [BaseField("hpd.payments.owner-fact.append.owner-key", MinimumUtf8Bytes = 1, MaximumUtf8Bytes = 128)] public required string OwnerKey { get; init; }
     /// <summary>Gets the immutable event record identity.</summary>
     [BaseField("hpd.payments.owner-fact.append.event-id")] public required string EventId { get; init; }
     /// <summary>Gets the semantic digest.</summary>

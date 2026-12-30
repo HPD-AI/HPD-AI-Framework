@@ -641,7 +641,8 @@ public sealed class HpdBaseSessionStoreTests
     private static async Task<ThreadKey> LongThreadAsync(AgentRuntime runtime, int messages, int textLength)
     {
         ThreadKey thread = (await runtime.CreateSessionAsync()).Key;
-        foreach (int[] some in Enumerable.Range(0, messages).Chunk(textLength > 1000 ? 1 : 30))
+        // Three events and a message's own record each, of the 98 records an append takes.
+        foreach (int[] some in Enumerable.Range(0, messages).Chunk(textLength > 1000 ? 1 : 24))
         {
             await runtime.SessionStore.AppendThreadEventsAsync(thread, some.SelectMany(index =>
             {
@@ -1005,6 +1006,28 @@ public sealed class HpdBaseSessionStoreTests
     }
 
     [Fact]
+    public async Task Append_OfMoreRecordsThanABatchTakes_NamesTheMethodThatDividesThem()
+    {
+        await WithFaultsAsync(async (store, _) =>
+        {
+            ThreadKey thread = await JournalAsync(store, 0);
+            int before = (await store.GetThreadAsync(thread))!.MessageCount;
+            // A message is two records: the event's and its own.
+            AgentEvent[] events = Enumerable.Range(0, 50).Select(index => (AgentEvent)Started(thread, $"message-{index}")).ToArray();
+
+            Func<Task> whole = async () => await store.AppendThreadEventsAsync(thread, events);
+            (await whole.Should().ThrowAsync<ArgumentException>()).WithMessage("*PartitionForAppend*");
+            (await store.GetThreadAsync(thread))!.MessageCount.Should().Be(before);
+
+            IReadOnlyList<IReadOnlyList<AgentEvent>> parts = store.PartitionForAppend(thread, events);
+            parts.Should().HaveCount(2);
+            foreach (IReadOnlyList<AgentEvent> part in parts)
+                await store.AppendThreadEventsAsync(thread, part);
+            (await store.GetThreadAsync(thread))!.MessageCount.Should().Be(before + events.Length);
+        });
+    }
+
+    [Fact]
     public async Task Append_CountsAMessageOnce_InALongThread()
     {
         await WithFaultsAsync(async (store, _) =>
@@ -1013,7 +1036,7 @@ public sealed class HpdBaseSessionStoreTests
             int before = (await store.GetThreadAsync(thread))!.MessageCount;
             // The IDs alone are more than one mebibyte.
             string[] ids = Enumerable.Range(0, 1470).Select(static index => $"message-{index}-" + new string('x', 900)).ToArray();
-            foreach (string[] part in ids.Chunk(98))
+            foreach (string[] part in ids.Chunk(49))
                 await store.AppendThreadEventsAsync(thread, part.Select(id => (AgentEvent)Started(thread, id)).ToArray());
             await store.AppendThreadEventsAsync(
                 thread, [Started(thread, ids[0]) with { EventId = "again-1" }, Started(thread, "last"), Started(thread, "last") with { EventId = "again-2" }]);

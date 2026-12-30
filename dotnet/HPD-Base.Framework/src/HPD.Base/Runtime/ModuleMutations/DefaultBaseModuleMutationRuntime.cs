@@ -21,12 +21,14 @@ internal sealed class DefaultBaseModuleMutationRuntime(
     BaseActivationRegistry? activationRegistry = null,
     BaseActivationAcceptedTimeAuthority? acceptedTimeAuthority = null,
     BaseSemanticRecoveryAuthorityRegistry? semanticRecoveryRegistry = null,
-    BaseSemanticActivationMigrationRegistry? semanticMigrationRegistry = null) : IBaseModuleMutationRuntime
+    BaseSemanticActivationMigrationRegistry? semanticMigrationRegistry = null,
+    Microsoft.Extensions.Options.IOptions<HPDBaseRuntimeOptions>? runtimeOptions = null) : IBaseModuleMutationRuntime
 {
     private readonly BaseSubjectLifecycleRegistry lifecycleConsumers = lifecycleRegistry ?? new([], subjects);
     private readonly BaseSubjectRetirementRegistry retirement = retirementRegistry ?? new([], [], lifecycleRegistry ?? new([], subjects));
     private readonly BaseActivationAcceptedTimeAuthority acceptedTimes = acceptedTimeAuthority ?? new(timeProvider);
     private readonly BaseSemanticActivationMigrationRegistry semanticMigrations = semanticMigrationRegistry ?? new([]);
+    private readonly HPDBaseRuntimeMutationOptions hostLimits = runtimeOptions?.Value.Mutations ?? new();
     public ValueTask<BaseResult<BaseModuleMutationExecutionResult<TResult>>> ExecuteAsync<TRequest, TResult>(
         BaseSession session,
         BaseRegisteredModuleMutationDefinition definition,
@@ -259,7 +261,7 @@ internal sealed class DefaultBaseModuleMutationRuntime(
             (semanticDefinition?.Compaction as BaseSemanticActivationSubjectRetirementCompaction)?.SubjectReferenceRequestPropertyId,
             limits, installed,
             session.Principal, moduleOperation, operationPolicy.Value, requestEvaluator.EstablishedRequestGuards,
-            schemaValidator, policy, normalizer, subjects, lifecycleConsumers, retirement, semanticMigrations, transactionalActivation);
+            schemaValidator, policy, normalizer, subjects, lifecycleConsumers, retirement, semanticMigrations, hostLimits, transactionalActivation);
         var executionRequest = new RecordMutationExecutionRequest
         {
             AcquisitionTimeout = definition.Limits.Deadlines.AcquisitionTimeout,

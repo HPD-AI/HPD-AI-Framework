@@ -3452,6 +3452,9 @@ WHERE excluded.slot_generation>=slot_generation;
             }
             long journalBytes = materialized.Sum(static fact =>
                 (long)JsonSerializer.SerializeToUtf8Bytes(fact, HPDBaseJsonSerializerContext.Default.BaseRecordMutationFact).LongLength);
+            // A plan names the targets it captured. A selection names none, and reports each check that it made.
+            if (_capturedMutation?.Selection is null)
+                _relationChecks = _capturedMutation?.Items.Sum(static item => item.RelationTargets.Length) ?? 0;
             long transient = checked(prepared.Accounting.TransientBytes + writtenBytes + factBytes + journalBytes + _attributionTransientBytes);
             ImmutableArray<BaseModuleCommittedGeneration> generations = CommittedGenerations(prepared);
             var applied = new BaseProvisionalAtomicExecution
@@ -5317,7 +5320,7 @@ WHERE excluded.slot_generation>=slot_generation;
             long appendPosition = await AllocateAppendPositionAsync(collection.Id, cancellationToken).ConfigureAwait(false);
             await using var command = _connection.CreateCommand();
             command.Transaction = _transaction;
-            command.CommandText = $"INSERT INTO {physical.Table}(record_id, revision, created_at, updated_at, append_position{physical.PayloadColumnClause}) VALUES ($id, 1, $created, $updated, $appendPosition{physical.PayloadParameterClause});";
+            command.CommandText = $"INSERT INTO {physical.Table}(record_id, revision, created_at, updated_at, append_position{physical.PayloadColumnClause}) VALUES ($id, $appendPosition, $created, $updated, $appendPosition{physical.PayloadParameterClause});";
             command.CommandTimeout = CommandTimeoutSeconds();
             command.Parameters.AddWithValue("$id", id.Value);
             command.Parameters.AddWithValue("$created", now.ToString("O"));
@@ -5330,7 +5333,7 @@ WHERE excluded.slot_generation>=slot_generation;
             _uniqueChecks = checked(_uniqueChecks + physical.Indexes.Count(index => index.Definition.Unique));
             await SyncRelationsAsync(collection.Id, id.Value, normalizedPayload, cancellationToken).ConfigureAwait(false);
 
-            var metadata = SqliteRecordMapper.Metadata(1, now, now, _owner._options.StoreId);
+            var metadata = SqliteRecordMapper.Metadata(appendPosition, now, now, _owner._options.StoreId);
             var after = new RecordEnvelope
             {
                 CollectionId = collection.Id,
@@ -5378,6 +5381,21 @@ WHERE excluded.slot_generation>=slot_generation;
             return value is long position && position > 0
                 ? position
                 : throw new InvalidOperationException("SQLite collection append-position state is unavailable.");
+        }
+
+        // A record starts at its append position as its revision. Positions pass every revision a deleted record had, so that
+        // one created again under its ID is never taken for it.
+        private async ValueTask PassRevisionAsync(string collectionId, RevisionToken? revision, CancellationToken cancellationToken)
+        {
+            if (!SqliteRecordMapper.TryParseRevision(revision, out long last))
+                throw new InvalidOperationException("SQLite record revision state is unavailable.");
+            await using var command = _connection.CreateCommand();
+            command.Transaction = _transaction;
+            command.CommandText = $"UPDATE {_owner._names.Collections} SET next_append_position = $last WHERE collection_id = $collection AND next_append_position < $last;";
+            command.CommandTimeout = CommandTimeoutSeconds();
+            command.Parameters.AddWithValue("$collection", collectionId);
+            command.Parameters.AddWithValue("$last", last);
+            await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
         }
 
         private async ValueTask<OperationResult<long>> AdvancePurgeGenerationCoreAsync(
@@ -5647,6 +5665,7 @@ WHERE excluded.slot_generation>=slot_generation;
             command.Parameters.AddWithValue("$id", id.Value);
             await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
             await DeleteOutgoingRelationsAsync(collection.Id, id.Value, cancellationToken).ConfigureAwait(false);
+            await PassRevisionAsync(collection.Id, before.Metadata.Revision, cancellationToken).ConfigureAwait(false);
 
             var delete = new DeleteResult
             {
@@ -5747,14 +5766,17 @@ WHERE excluded.slot_generation>=slot_generation;
 
         private async ValueTask<bool> HasRestrictedIncomingReferenceAsync(string collectionId, string targetRecordId, CancellationToken cancellationToken)
         {
-            foreach (SqlitePhysicalModel.RelationModel relation in _owner._physical.RelationsTo(collectionId)
-                .Where(static relation => relation.Definition.DeleteBehavior == BaseRelationDeleteBehavior.Restrict))
+            IEnumerable<(RelationDefinition Definition, string Table, string Column)> sources = _owner._physical.Relations
+                .Select(static relation => (relation.Definition, relation.Table, "target_record_id"))
+                .Concat(_owner._physical.References.Select(static reference => (reference.Definition, reference.Table, reference.Column)));
+            foreach ((_, string table, string column) in sources.Where(source =>
+                source.Definition.TargetCollectionId == collectionId && source.Definition.DeleteBehavior == BaseRelationDeleteBehavior.Restrict))
             {
                 _relationChecks = checked(_relationChecks + 1);
                 await using var command = _connection.CreateCommand();
                 command.Transaction = _transaction;
                 command.CommandTimeout = CommandTimeoutSeconds();
-                command.CommandText = $"SELECT 1 FROM {relation.Table} WHERE target_record_id = $target LIMIT 1;";
+                command.CommandText = $"SELECT 1 FROM {table} WHERE {column} = $target LIMIT 1;";
                 command.Parameters.AddWithValue("$target", targetRecordId);
                 if (await command.ExecuteScalarAsync(cancellationToken).ConfigureAwait(false) is not null) return true;
             }

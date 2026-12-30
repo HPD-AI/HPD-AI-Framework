@@ -79,7 +79,8 @@ public sealed class BaseSession
         int maxQueryPageSize = 500,
         IServiceProvider? services = null,
         string applicationId = "hpd.base.application",
-        BaseActivationSessionProvenance? activationProvenance = null)
+        BaseActivationSessionProvenance? activationProvenance = null,
+        int maxAtomicOperations = 100)
     {
         _runtime = runtime;
         _timeProvider = timeProvider;
@@ -94,6 +95,7 @@ public sealed class BaseSession
         _applicationId = new string(applicationId.AsSpan());
         _activationProvenance = activationProvenance;
         MaxQueryPageSize = maxQueryPageSize;
+        MaxAtomicOperations = maxAtomicOperations;
     }
 
     /// <summary>
@@ -104,6 +106,11 @@ public sealed class BaseSession
         ArgumentNullException.ThrowIfNull(collection);
         return new BaseCollectionSession<T>(this, collection);
     }
+
+    /// <summary>
+    /// Gets how many operations one atomic batch may have: what the host allows, or less where a registered store takes less.
+    /// </summary>
+    public int MaxAtomicOperations { get; }
 
     /// <summary>Begins a provider-required atomic mutation batch.</summary>
     public BaseBatchBuilder Atomic() =>
@@ -205,7 +212,7 @@ public sealed class BaseSession
     }
     internal BaseSession WithActivationProvenance(BaseActivationClaimAuthority claim) => new(
         _runtime, _timeProvider, _principal, _options, _files, _dependencies, _realtime, _liveQueries, _reads,
-        MaxQueryPageSize, _services, _applicationId, BaseActivationSessionProvenance.From(claim));
+        MaxQueryPageSize, _services, _applicationId, BaseActivationSessionProvenance.From(claim), MaxAtomicOperations);
     internal BaseOwnedSubjectScopeEvidence ActivationScope => _options.ProjectId is not null
         ? new BaseOwnedSubjectScopeEvidence { Kind = BaseSubjectScopeKind.Project, Value = new string(_options.ProjectId.AsSpan()) }
         : _options.TenantId is not null

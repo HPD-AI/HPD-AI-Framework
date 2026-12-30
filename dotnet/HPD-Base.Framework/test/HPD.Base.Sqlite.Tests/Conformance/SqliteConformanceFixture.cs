@@ -34,6 +34,7 @@ public sealed class SqliteConformanceFixture : IConfigurableRuntimeStoreConforma
         Kind = BaseCollectionKinds.Document,
         SchemaMode = SchemaMode.Loose,
         UnknownFields = UnknownFieldPolicy.Preserve,
+        MaximumPayloadBytes = 16_777_216,
         Fields =
         [
             new FieldDefinition { Id = "title", ApplicationName = "title", WireName = "title", Type = BaseFieldTypes.String },

@@ -52,6 +52,8 @@ internal sealed record BaseMutationCommand
     public BaseValidatedPayload? UpdatePayload { get; init; }
     /// <summary>Gets the generated lifecycle CAS precondition.</summary>
     public BaseSubjectLifecycleTransitionPrecondition? SubjectLifecycleTransition { get; init; }
+    /// <summary>Gets the most payload bytes the mutation may leave in the record.</summary>
+    public long MaximumPayloadBytes { get; init; } = BaseMutationRecordCapacity.MaximumPayloadBytes;
 }
 
 internal sealed record BaseMutationAttempt

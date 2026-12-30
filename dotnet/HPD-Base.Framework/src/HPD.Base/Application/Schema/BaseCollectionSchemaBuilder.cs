@@ -14,6 +14,7 @@ public sealed class BaseCollectionSchemaBuilder<T>
     private SchemaMode _schemaMode = SchemaMode.Strict;
     private UnknownFieldPolicy _unknownFields = UnknownFieldPolicy.Reject;
     private BaseCollectionMutationMode _mutationMode = BaseCollectionMutationMode.Mutable;
+    private long? _maximumPayloadBytes;
     private bool _system;
     private string? _systemOwnerModuleId;
     private readonly Dictionary<string, BaseStorageProtectionRequirement> _storageRequirements = new(StringComparer.Ordinal);
@@ -59,6 +60,15 @@ public sealed class BaseCollectionSchemaBuilder<T>
         _mutationMode = allowAdministrativePurge
             ? BaseCollectionMutationMode.AppendOnlyWithAdministrativePurge
             : BaseCollectionMutationMode.AppendOnly;
+        return this;
+    }
+
+    /// <summary>
+    /// Sets how many canonical payload bytes one mutation request may carry in this collection, from 1,024 to 16,777,216.
+    /// </summary>
+    public BaseCollectionSchemaBuilder<T> MaximumPayload(long bytes)
+    {
+        _maximumPayloadBytes = bytes;
         return this;
     }
 
@@ -205,6 +215,7 @@ public sealed class BaseCollectionSchemaBuilder<T>
             SystemOwnerModuleId = _systemOwnerModuleId,
             Exposed = !_system,
             MutationMode = _mutationMode,
+            MaximumPayloadBytes = _maximumPayloadBytes,
             SchemaMode = _schemaMode,
             UnknownFields = _unknownFields,
             Fields = fields,

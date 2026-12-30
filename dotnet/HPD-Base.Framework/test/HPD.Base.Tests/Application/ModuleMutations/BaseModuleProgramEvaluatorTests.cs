@@ -1564,6 +1564,113 @@ public sealed class BaseModuleProgramEvaluatorTests
     }
 
     [Fact]
+    public async Task A_module_leaves_no_record_larger_than_its_collection_takes()
+    {
+        CollectionDefinition collection = ModuleCollection() with { MaximumPayloadBytes = 20 };
+        var store = new InMemoryRecordStore(new HPDBaseInMemoryStoreOptions { StoreId = "module-store", Collections = [collection] });
+        var stores = new DefaultRecordStoreRegistry();
+        stores.Add(new RecordStoreRegistration { StoreId = "module-store", Store = store, CollectionIds = [collection.Id] });
+        BaseRegisteredModuleMutationDefinition definition = CreateDefinition();
+        DefaultBasePolicyOrchestrator policy = Policy("module.create", "module.records.source");
+        var runtime = new DefaultBaseModuleMutationRuntime(
+            stores, new BaseCollectionRegistry(new Dictionary<string, CollectionDefinition> { [collection.Id] = collection }),
+            new BaseModuleMutationRegistry([definition], []), new DefaultBaseSchemaValidator(), policy,
+            new DefaultBaseResultNormalizer(NullLogger<DefaultBaseResultNormalizer>.Instance),
+            new BaseSubjectContractRegistry([]), TimeProvider.System);
+        var session = new BaseSession(null!, TimeProvider.System,
+            new PrincipalContext { AuthenticationState = PrincipalAuthenticationState.System, SubjectKind = AccessSubjectKind.System, SubjectId = "system" },
+            new BaseSessionOptions { Audience = HPDBaseEndpointAudience.ControlPlane }, applicationId: "module.application");
+
+        BaseResult<BaseModuleMutationExecutionResult<CreateResult>> result = await runtime.ExecuteAsync(
+            session, definition, CreateIdentity(), new CreateRequest { Id = "record-1", Name = "Ada" },
+            BaseMutationRequestIdentity.Create("module", "create", "one", BaseMutationRequestFingerprint.Create(new byte[32])), null, default);
+
+        result.Should().BeOfType<BaseFailure<BaseModuleMutationExecutionResult<CreateResult>>>()
+            .Which.Error.Should().Match<BaseError>(error =>
+                error.Code == BaseMutationErrorCodes.BatchPayloadLimitExceeded && error.Category == ErrorCategory.Validation);
+    }
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public async Task A_module_deletes_the_target_of_a_relation_once_nothing_refers_to_it(bool sqlite, bool many)
+    {
+        CollectionDefinition collection = IndexedModuleCollection() with { Indexes = [] };
+        CollectionDefinition references = new()
+        {
+            Id = "references", Name = "references", Kind = BaseCollectionKinds.Document, SchemaMode = SchemaMode.Strict,
+            UnknownFields = UnknownFieldPolicy.Reject, MutationMode = BaseCollectionMutationMode.Mutable,
+            Fields = [new FieldDefinition
+            {
+                Id = "reference.target", ApplicationName = "Target", WireName = "target", Type = many ? BaseFieldTypes.Array : BaseFieldTypes.String,
+                Presence = BaseFieldPresence.Optional, Nullability = BaseFieldNullability.Nullable,
+                Relation = new RelationDefinition
+                {
+                    Id = "reference-target", SourceCollectionId = "references", SourceFieldId = "reference.target", TargetCollectionId = collection.Id,
+                    LocalMultiplicity = many ? BaseRelationMultiplicity.Many : BaseRelationMultiplicity.ZeroOrOne,
+                    InverseMultiplicity = BaseRelationMultiplicity.Many, DeleteBehavior = BaseRelationDeleteBehavior.Restrict,
+                },
+            }],
+        };
+        string path = Path.Combine(Path.GetTempPath(), "hpd-base-module-delete-" + Guid.NewGuid().ToString("N") + ".db");
+        HPD.Base.Sqlite.SqliteRecordStore? database = null;
+        try
+        {
+            if (sqlite)
+            {
+                database = new(new HPD.Base.Sqlite.HPDBaseSqliteOptions { DataSource = path, StoreId = "module-store", Collections = [collection, references] }, NullLoggerFactory.Instance);
+                await database.InitializeUnacceptedSchemaForTestsAsync();
+            }
+            IRecordStore store = database is not null ? database
+                : new InMemoryRecordStore(new HPDBaseInMemoryStoreOptions { StoreId = "module-store", Collections = [collection, references] });
+            var stores = new DefaultRecordStoreRegistry();
+            stores.Add(new RecordStoreRegistration { StoreId = "module-store", Store = store, CollectionIds = [collection.Id, references.Id] });
+            BaseRegisteredModuleMutationDefinition source = CreateDefinition();
+            BaseRegisteredModuleMutationDefinition create = BaseModuleMutationContract.Seal(source with
+            {
+                Limits = source.Limits with { MaximumFactBytes = 8_192, MaximumJournalBytes = 8_192, MaximumReceiptBytes = 16_384, MaximumTransientBytes = 131_072 },
+            });
+            BaseRegisteredModuleMutationDefinition delete = IndexedTransitionDefinition("module.indexed-delete", delete: true);
+            var runtime = new DefaultBaseModuleMutationRuntime(
+                stores, new BaseCollectionRegistry(new Dictionary<string, CollectionDefinition> { [collection.Id] = collection, [references.Id] = references }),
+                new BaseModuleMutationRegistry([create, delete], []), new DefaultBaseSchemaValidator(),
+                Policy("module.create", "module.indexed-delete", "module.records.source"),
+                new DefaultBaseResultNormalizer(NullLogger<DefaultBaseResultNormalizer>.Instance), new BaseSubjectContractRegistry([]), TimeProvider.System);
+            var session = new BaseSession(null!, TimeProvider.System,
+                new PrincipalContext { AuthenticationState = PrincipalAuthenticationState.System, SubjectKind = AccessSubjectKind.System, SubjectId = "system" },
+                new BaseSessionOptions { Audience = HPDBaseEndpointAudience.ControlPlane }, applicationId: "module.application");
+            async Task<string?> RunAsync(BaseRegisteredModuleMutationDefinition definition, string key) =>
+                (await runtime.ExecuteAsync(session, definition, CreateIdentity(), new CreateRequest { Id = "target", Name = "Ada" },
+                    BaseMutationRequestIdentity.Create("module", definition.Id, key, BaseMutationRequestFingerprint.Create(new byte[32])), null, default)
+                    as BaseFailure<BaseModuleMutationExecutionResult<CreateResult>>)?.Error.Code;
+            OperationContext Reference(BaseOperationKind kind) => new() { Operation = kind, CollectionId = references.Id };
+
+            (await RunAsync(create, "one")).Should().BeNull();
+            (await store.CreateAsync(references, new RecordCreateRequest
+            {
+                RequestedId = RecordId.Create("reference"),
+                Payload = new RecordPayload
+                {
+                    Kind = RecordPayloadKind.Json,
+                    Json = many ? JsonSerializer.SerializeToElement(new { target = new[] { "target" } }) : JsonSerializer.SerializeToElement(new { target = "target" }),
+                },
+            }, Reference(BaseOperationKind.Create))).Status.Should().Be(OperationStatus.Created);
+            (await RunAsync(delete, "refused")).Should().Be("base.relation.deleteRestricted");
+            (await store.DeleteAsync(references, RecordId.Create("reference"), new RecordDeleteRequest(), Reference(BaseOperationKind.Delete)))
+                .Status.Should().Be(OperationStatus.Deleted);
+            (await RunAsync(delete, "one")).Should().BeNull();
+        }
+        finally
+        {
+            if (database is not null) await database.DisposeAsync();
+            Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
+            foreach (string suffix in new[] { "", "-wal", "-shm" }) File.Delete(path + suffix);
+        }
+    }
+
+    [Fact]
     public async Task Required_logical_index_tracks_L50_final_overlay_key_moves_and_delete()
     {
         CollectionDefinition collection = IndexedModuleCollection();

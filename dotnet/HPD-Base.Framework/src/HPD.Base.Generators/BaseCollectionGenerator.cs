@@ -1102,6 +1102,7 @@ internal static class BaseCollectionGenerator
             CollectionKind = GetNamedString(collection, "Kind") ?? "record",
             Strict = GetNamedBoolean(collection, "Strict", true),
             MutationMode = mutationMode,
+            MaximumPayloadBytes = GetNamedInt64(collection, "MaximumPayloadBytes"),
             SystemOwnerModuleId = systemOwnerModuleId,
             Fields = fields,
             Indexes = indexes,
@@ -1282,6 +1283,9 @@ internal static class BaseCollectionGenerator
             .Append(model.Strict ? "Reject" : "Preserve").AppendLine(",");
         source.Append("                MutationMode = global::HPD.Base.BaseCollectionMutationMode.")
             .Append(model.MutationMode).AppendLine(",");
+        if (model.MaximumPayloadBytes != 0)
+            source.Append("                MaximumPayloadBytes = ")
+                .Append(model.MaximumPayloadBytes.ToString(System.Globalization.CultureInfo.InvariantCulture)).AppendLine("L,");
         if (model.SystemOwnerModuleId != null)
         {
             source.AppendLine("                System = true,");
@@ -1994,6 +1998,14 @@ internal static class BaseCollectionGenerator
         return fallback;
     }
 
+    private static long GetNamedInt64(AttributeData attribute, string name)
+    {
+        foreach (KeyValuePair<string, TypedConstant> argument in attribute.NamedArguments)
+            if (argument.Key == name && argument.Value.Value is long value)
+                return value;
+        return 0;
+    }
+
     private static bool TryGetMutationMode(
         AttributeData attribute,
         out string mutationMode,
@@ -2357,6 +2369,7 @@ internal static class BaseCollectionGenerator
         public bool Strict;
         /// <summary>Provides the collection mutation mode value.</summary>
         public string MutationMode;
+        public long MaximumPayloadBytes;
         /// <summary>Provides the owning installed module for a generated system collection.</summary>
         public string SystemOwnerModuleId;
         /// <summary>Provides the fields value.</summary>

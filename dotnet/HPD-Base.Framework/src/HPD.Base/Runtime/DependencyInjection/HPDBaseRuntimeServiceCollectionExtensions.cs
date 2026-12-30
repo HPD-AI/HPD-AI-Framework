@@ -158,6 +158,8 @@ public static class HPDBaseRuntimeServiceCollectionExtensions
             throw new ArgumentOutOfRangeException(parameterName, "Maximum mutation operations must be between 1 and 1,000.");
         if (options.MaxCanonicalPayloadBytes is < 1_024 or > 16_777_216)
             throw new ArgumentOutOfRangeException(parameterName, "Maximum canonical mutation payload bytes must be between 1,024 and 16,777,216.");
+        if (options.MaxCollectionPayloadBytes is < 1_024 or > 16_777_216)
+            throw new ArgumentOutOfRangeException(parameterName, "Maximum collection payload bytes must be between 1,024 and 16,777,216.");
         if (options.MaxItemIdLength is < 1 or > 256)
             throw new ArgumentOutOfRangeException(parameterName, "Maximum batch item identifier length must be between 1 and 256.");
         if (options.ReceiptLifetime < TimeSpan.FromHours(1) || options.ReceiptLifetime > TimeSpan.FromDays(90))

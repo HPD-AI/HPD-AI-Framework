@@ -33,7 +33,8 @@ internal class FakeRecordStore : IAtomicRecordStore
         RevisionCapability? revision = null,
         bool includeAtomicBatchCapability = true,
         TimeSpan? minimumTimeout = null,
-        bool includeAtomicRequestCapability = false)
+        bool includeAtomicRequestCapability = false,
+        long maximumPayloadBytes = 16_777_216)
     {
         Capabilities = new StoreCapabilityDescriptor
         {
@@ -58,7 +59,7 @@ internal class FakeRecordStore : IAtomicRecordStore
             {
                 Modes = [BaseRecordBatchExecutionMode.Atomic],
                 MaxOperations = 1_000,
-                MaxCanonicalPayloadBytes = 16_777_216,
+                MaxCanonicalPayloadBytes = maximumPayloadBytes,
                 MinimumAcquisitionTimeout = minimumTimeout ?? TimeSpan.FromMilliseconds(10),
                 MinimumTransactionTimeout = minimumTimeout ?? TimeSpan.FromMilliseconds(10),
                 MinimumCommitCompletionTimeout = minimumTimeout ?? TimeSpan.FromMilliseconds(10),

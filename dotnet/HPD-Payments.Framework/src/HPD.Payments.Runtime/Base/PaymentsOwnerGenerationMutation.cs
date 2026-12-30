@@ -1,6 +1,7 @@
 using System.Collections.Immutable;
 using System.Text.Json.Serialization;
 using HPD.Base;
+using Node = HPD.Base.BaseModuleMutationTemplateBuilder;
 
 namespace HPD.Payments.Runtime.Base;
 
@@ -9,7 +10,7 @@ namespace HPD.Payments.Runtime.Base;
 public sealed partial record PaymentsOwnerState
 {
     /// <summary>Gets the canonical Payments owner identity.</summary>
-    [BaseField("hpd.payments.owner-state.owner-id")]
+    [BaseField("hpd.payments.owner-state.owner-id", MinimumUtf8Bytes = 1, MaximumUtf8Bytes = 128)]
     public required string OwnerId { get; init; }
 
     /// <summary>Gets the last identified operation applied to this owner.</summary>
@@ -22,7 +23,7 @@ public sealed partial record PaymentsOwnerState
 public sealed partial record PaymentsLedgerHead
 {
     /// <summary>Gets the canonical Payments owner identity.</summary>
-    [BaseField("hpd.payments.ledger-head.owner-id")]
+    [BaseField("hpd.payments.ledger-head.owner-id", MinimumUtf8Bytes = 1, MaximumUtf8Bytes = 128)]
     public required string OwnerId { get; init; }
 
     /// <summary>Gets the last identified operation applied to this ledger head.</summary>
@@ -80,90 +81,61 @@ public static partial class PaymentsOwnerGenerationMutation
         Scope = BaseModuleGenerationScope.TenantAndKey, MaximumKeyUtf8Bytes = 128, MaximumCellsPerOperation = 2,
     };
 
-    private static BaseModuleMutationTemplate Template()
+    private static BaseModuleMutationTemplate Template() => new()
     {
-        BaseModuleValueExpression OwnerId(string id) => Request(id, "hpd.payments.owner-ledger.owner-id", "string");
-        BaseModuleValueExpression OperationId(string id) => Request(id, "hpd.payments.owner-ledger.operation-id", "string");
-        BaseModuleValueExpression Expected(string id, string path) => Request(id, path, "base.moduleGeneration?");
-        BaseModuleObjectExpression Payload(string id, string ownerField, string operationField) => new()
-        {
-            Id = id, ResultTypeId = id,
-            Properties =
-            [
-                new() { StablePropertyId = operationField, Value = OperationId(id + ".operation") },
-                new() { StablePropertyId = ownerField, Value = OwnerId(id + ".owner") },
-            ],
-        };
-
-        return new BaseModuleMutationTemplate
-        {
-            Preconditions = [],
-            Captures =
-            [
-                new BaseModuleGenerationCapture { Id = "ledger-generation", CellId = LedgerCellId, Key = OwnerId("capture.ledger-generation"), Absence = BaseModuleGenerationAbsenceBehavior.AllowEither },
-                new BaseModuleRecordCapture { Id = "ledger-record", CollectionId = PaymentsLedgerHead.Collection.Id, RecordId = OwnerId("capture.ledger-record"), Presence = BaseModuleCapturePresence.AllowEither },
-                new BaseModuleGenerationCapture { Id = "owner-generation", CellId = OwnerCellId, Key = OwnerId("capture.owner-generation"), Absence = BaseModuleGenerationAbsenceBehavior.AllowEither },
-                new BaseModuleRecordCapture { Id = "owner-record", CollectionId = PaymentsOwnerState.Collection.Id, RecordId = OwnerId("capture.owner-record"), Presence = BaseModuleCapturePresence.AllowEither },
-            ],
-            Guards =
-            [
-                new BaseModuleLogicalGuard { Id = "ledger-admitted", Kind = BaseModuleLogicalGuardKind.Or, ChildGuardIds = ["ledger-missing", "ledger-equal"] },
-                new BaseModuleGenerationGuard { Id = "ledger-equal", CaptureId = "ledger-generation", Comparison = BaseModuleGenerationComparisonKind.MustEqual, Expected = Expected("guard.ledger.expected", "hpd.payments.owner-ledger.expected-ledger-generation") },
-                new BaseModuleGenerationGuard { Id = "ledger-missing", CaptureId = "ledger-generation", Comparison = BaseModuleGenerationComparisonKind.MustBeMissing },
-                new BaseModuleLogicalGuard { Id = "owner-admitted", Kind = BaseModuleLogicalGuardKind.Or, ChildGuardIds = ["owner-missing", "owner-equal"] },
-                new BaseModuleGenerationGuard { Id = "owner-equal", CaptureId = "owner-generation", Comparison = BaseModuleGenerationComparisonKind.MustEqual, Expected = Expected("guard.owner.expected", "hpd.payments.owner-ledger.expected-owner-generation") },
-                new BaseModuleGenerationGuard { Id = "owner-missing", CaptureId = "owner-generation", Comparison = BaseModuleGenerationComparisonKind.MustBeMissing },
-            ],
-            Body = new BaseModuleMutationBlock
-            {
-                Statements =
-                [
-                    new BaseModuleRequireStatement { Id = "require-owner", GuardId = "owner-admitted", RequirementId = "hpd.payments.owner-generation.conflict" },
-                    new BaseModuleRequireStatement { Id = "require-ledger", GuardId = "ledger-admitted", RequirementId = "hpd.payments.ledger-generation.conflict" },
-                    new BaseModuleUpsertStatement
-                    {
-                        Id = "write-owner", CollectionId = PaymentsOwnerState.Collection.Id, RecordId = OwnerId("write.owner.id"),
-                        Create = Payload("owner.create", "hpd.payments.owner-state.owner-id", "hpd.payments.owner-state.last-operation"),
-                        Update = Payload("owner.update", "hpd.payments.owner-state.owner-id", "hpd.payments.owner-state.last-operation"),
-                        UpdateMode = RecordUpsertUpdateMode.Replace,
-                    },
-                    new BaseModuleUpsertStatement
-                    {
-                        Id = "write-ledger", CollectionId = PaymentsLedgerHead.Collection.Id, RecordId = OwnerId("write.ledger.id"),
-                        Create = Payload("ledger.create", "hpd.payments.ledger-head.owner-id", "hpd.payments.ledger-head.last-operation"),
-                        Update = Payload("ledger.update", "hpd.payments.ledger-head.owner-id", "hpd.payments.ledger-head.last-operation"),
-                        UpdateMode = RecordUpsertUpdateMode.Replace,
-                    },
-                    new BaseModuleIncrementGenerationStatement { Id = "advance-owner", CaptureId = "owner-generation", CreateIfAbsent = true },
-                    new BaseModuleIncrementGenerationStatement { Id = "advance-ledger", CaptureId = "ledger-generation", CreateIfAbsent = true },
-                ],
-            },
-            Result = new BaseModuleResultProjection
-            {
-                Value = new BaseModuleObjectExpression
-                {
-                    Id = "result", ResultTypeId = "hpd.payments.owner-ledger.advance.result",
-                    Properties =
-                    [
-                        new() { StablePropertyId = "hpd.payments.owner-ledger.result.ledger-generation", Value = new BaseModuleResultingGenerationExpression { Id = "result.ledger-generation", ResultTypeId = "base.moduleGeneration", CaptureId = "ledger-generation" } },
-                        new() { StablePropertyId = "hpd.payments.owner-ledger.result.owner-generation", Value = new BaseModuleResultingGenerationExpression { Id = "result.owner-generation", ResultTypeId = "base.moduleGeneration", CaptureId = "owner-generation" } },
-                    ],
-                },
-            },
-        };
-    }
-
-    private static BaseModuleRequestPropertyExpression Request(string id, string path, string type) => new()
-    {
-        Id = id, ResultTypeId = type,
-        Property = new BaseModuleRequestPropertyReference { StablePropertyPath = [path], DeclaredTypeId = type },
+        Preconditions = [],
+        Captures =
+        [
+            Node.CaptureGeneration("ledger-generation", LedgerCellId, Request("capture.ledger-generation", RequestProperties.OwnerId), BaseModuleGenerationAbsenceBehavior.AllowEither),
+            Node.CaptureRecord("ledger-record", LedgerId("capture.ledger-record"), BaseModuleCapturePresence.AllowEither),
+            Node.CaptureGeneration("owner-generation", OwnerCellId, Request("capture.owner-generation", RequestProperties.OwnerId), BaseModuleGenerationAbsenceBehavior.AllowEither),
+            Node.CaptureRecord("owner-record", OwnerId("capture.owner-record"), BaseModuleCapturePresence.AllowEither),
+        ],
+        Guards =
+        [
+            Node.Or("ledger-admitted", "ledger-missing", "ledger-equal"),
+            Node.Generation("ledger-equal", "ledger-generation", BaseModuleGenerationComparisonKind.MustEqual, Request("guard.ledger.expected", RequestProperties.ExpectedLedgerGeneration)!),
+            Node.Generation("ledger-missing", "ledger-generation", BaseModuleGenerationComparisonKind.MustBeMissing),
+            Node.Or("owner-admitted", "owner-missing", "owner-equal"),
+            Node.Generation("owner-equal", "owner-generation", BaseModuleGenerationComparisonKind.MustEqual, Request("guard.owner.expected", RequestProperties.ExpectedOwnerGeneration)!),
+            Node.Generation("owner-missing", "owner-generation", BaseModuleGenerationComparisonKind.MustBeMissing),
+        ],
+        Body = Node.Block(
+            Node.Require("require-owner", "owner-admitted", "hpd.payments.owner-generation.conflict"),
+            Node.Require("require-ledger", "ledger-admitted", "hpd.payments.ledger-generation.conflict"),
+            Node.Upsert("write-owner", OwnerId("write.owner.id"), Owner("owner.create"), Owner("owner.update"), RecordUpsertUpdateMode.Replace),
+            Node.Upsert("write-ledger", LedgerId("write.ledger.id"), Ledger("ledger.create"), Ledger("ledger.update"), RecordUpsertUpdateMode.Replace),
+            Node.IncrementGeneration("advance-owner", "owner-generation", createIfAbsent: true),
+            Node.IncrementGeneration("advance-ledger", "ledger-generation", createIfAbsent: true)),
+        Result = Node.Result(Node.ResultObject("result",
+            Node.Property(ResultProperties.LedgerGeneration, Node.ResultingGeneration("result.ledger-generation", "ledger-generation")),
+            Node.Property(ResultProperties.OwnerGeneration, Node.ResultingGeneration("result.owner-generation", "owner-generation")))),
     };
+
+    private static BaseModuleRecordObject<PaymentsOwnerState> Owner(string id) => Node.Object(id,
+        Node.Field(PaymentsOwnerState.Fields.LastOperation, Request(id + ".operation", RequestProperties.OperationId)),
+        Node.Field(PaymentsOwnerState.Fields.OwnerId, Request(id + ".owner", RequestProperties.OwnerId)));
+
+    private static BaseModuleRecordObject<PaymentsLedgerHead> Ledger(string id) => Node.Object(id,
+        Node.Field(PaymentsLedgerHead.Fields.LastOperation, Request(id + ".operation", RequestProperties.OperationId)),
+        Node.Field(PaymentsLedgerHead.Fields.OwnerId, Request(id + ".owner", RequestProperties.OwnerId)));
+
+    private static BaseModuleValue<BaseRecordId<PaymentsOwnerState>> OwnerId(string id) =>
+        Node.RecordIdFromString<PaymentsOwnerState>(id, Request(id + ".source", RequestProperties.OwnerId));
+
+    private static BaseModuleValue<BaseRecordId<PaymentsLedgerHead>> LedgerId(string id) =>
+        Node.RecordIdFromString<PaymentsLedgerHead>(id, Request(id + ".source", RequestProperties.OwnerId));
+
+    private static BaseModuleValue<TValue> Request<TValue>(string id, BaseModuleRequestProperty<AdvanceOwnerGenerationRequest, TValue> property) =>
+        Node.Request(id, property);
 
     private static BaseModuleMutationLimits Limits() => new()
     {
         MaximumCaptures = 4, MaximumRecordCaptures = 2, MaximumRelationTargetCaptures = 1, MaximumGenerationCaptures = 2, MaximumRecordMutations = 2,
         MaximumGenerationReads = 2, MaximumGenerationComparisons = 4, MaximumGenerationIncrements = 2, MaximumGuardNodes = 8, MaximumGuardDepth = 4,
-        MaximumStatements = 8, MaximumBranches = 2, MaximumExpressionNodes = 64, MaximumReadIntervals = 8, MaximumSubjectValidations = 1,
+        MaximumStatements = 8, MaximumBranches = 2, MaximumExpressionNodes = 64, MaximumPreconditions = 0, MaximumRequestGuardEvaluations = 0, MaximumStaticSetMembers = 0, MaximumStaticSetComparisons = 0,
+        MaximumDisabledCaptures = 0, MaximumRemovedFields = 0,
+        MaximumReadIntervals = 8, MaximumSubjectValidations = 1,
         MaximumAuthorityReads = 16, MaximumRelationChecks = 1, MaximumUniqueConstraintChecks = 1, MaximumRequestBytes = 4096,
         MaximumSelectedBytes = 65_536, MaximumGenerationBytes = 4096, MaximumEvidenceBytes = 65_536, MaximumWrittenBytes = 65_536,
         MaximumFactBytes = 65_536, MaximumJournalBytes = 65_536, MaximumReceiptBytes = 65_536, MaximumResultBytes = 4096, MaximumTransientBytes = 262_144,
@@ -214,7 +186,7 @@ public sealed class PaymentsOwnerLedgerMutationClient
 public sealed record AdvanceOwnerGenerationRequest
 {
     /// <summary>Gets the canonical Payments owner identity.</summary>
-    [BaseField("hpd.payments.owner-ledger.owner-id")]
+    [BaseField("hpd.payments.owner-ledger.owner-id", MinimumUtf8Bytes = 1, MaximumUtf8Bytes = 128)]
     public required string OwnerId { get; init; }
 
     /// <summary>Gets the module-owned semantic operation identity.</summary>

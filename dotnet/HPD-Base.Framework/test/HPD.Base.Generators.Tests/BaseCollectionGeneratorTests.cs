@@ -41,6 +41,33 @@ public sealed class BaseCollectionGeneratorTests
         result.GeneratedSource.Should().NotContain("BaseCanonicalJson.Utf8");
     }
 
+    [Theory]
+    [InlineData("", "MaximumPayloadBytes")]
+    [InlineData(", MaximumPayloadBytes = 16_777_216", null)]
+    public void ACollectionCarriesThePayloadItDeclares(string argument, string? absent)
+    {
+        GeneratorResult result = Run($$"""
+            using HPD.Base;
+            using System.Text.Json.Serialization;
+
+            [BaseCollection("documents", typeof(AppJsonContext){{argument}})]
+            public sealed partial record Document
+            {
+                [BaseField("title")]
+                public required string Title { get; init; }
+            }
+
+            [JsonSerializable(typeof(Document))]
+            public sealed partial class AppJsonContext : JsonSerializerContext;
+            """);
+
+        result.Diagnostics.Should().BeEmpty();
+        if (absent is null)
+            result.GeneratedSource.Should().Contain("MaximumPayloadBytes = 16777216L");
+        else
+            result.GeneratedSource.Should().NotContain(absent);
+    }
+
     [Fact]
     public void ClosedEnumAdmitsExactRenamedWireLiteralsThroughTheBaseConverter()
     {

@@ -45,7 +45,10 @@ internal sealed class DefaultBaseSessionFactory(
             services.GetService<IBaseRegisteredReadRuntime>(),
             runtimeOptions.Value.Limits.MaxPageSize,
             services,
-            schemaOptions.Value.ApplicationId);
+            schemaOptions.Value.ApplicationId,
+            maxAtomicOperations: services.GetServices<IRecordStore>()
+                .Select(static store => store.Capabilities.Batch?.MaxOperations ?? int.MaxValue)
+                .Append(runtimeOptions.Value.Mutations.MaxOperations).Min());
     }
 
     private static PrincipalContext Snapshot(PrincipalContext principal) =>

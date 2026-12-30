@@ -65,6 +65,96 @@ public sealed class SqliteSchemaApplyAdversarialTests
     }
 
     [Fact]
+    public async Task ARelationWithOneTargetIsIndexed_WhenItIsAddedToRecords_KeptByARebuild_AndRemoved()
+    {
+        string path = Path.Combine(Path.GetTempPath(), "hpd-base-schema-reference-evolution-" + Guid.NewGuid().ToString("N") + ".db");
+        const string applicationId = "schema-reference-evolution";
+        CollectionDefinition plain = IndexedCollection([]);
+        CollectionDefinition related = plain with { Fields = [.. plain.Fields!, ParentField(related: true), NoteField()] };
+        CollectionDefinition rebuilt = plain with { Fields = [.. plain.Fields!, ParentField(related: true)] };
+        CollectionDefinition unrelated = plain with { Fields = [.. plain.Fields!, ParentField(related: false)] };
+        SqliteRecordStore Open(CollectionDefinition collection) => SqliteTestFactory.Create(new HPDBaseSqliteOptions
+        {
+            DataSource = path, StoreId = "sqlite", Collections = [collection],
+        }, initializeSchema: false);
+        async Task<string?> DeleteSeedAsync(CollectionDefinition collection)
+        {
+            await using SqliteRecordStore store = Open(collection);
+            return (await store.DeleteAsync(collection, RecordId.Create("seed"), new RecordDeleteRequest(), OperationContext(BaseOperationKind.Delete))).Error?.Code;
+        }
+
+        try
+        {
+            await using (SqliteRecordStore initial = Open(plain))
+            {
+                BaseSchemaPreparedPlan prepared = (await initial.PrepareSchemaPlanAsync(Preparation(applicationId))).Value!;
+                (await ApplyAsync(initial, prepared, applicationId)).IsSuccess().Should().BeTrue();
+                (await initial.CreateAsync(plain, new RecordCreateRequest
+                {
+                    RequestedId = RecordId.Create("seed"), Payload = Payload("alpha"),
+                }, OperationContext(BaseOperationKind.Create))).IsSuccess().Should().BeTrue();
+            }
+
+            await ApplyEvolutionAsync(path, applicationId, related,
+                [(BaseSchemaOperationKind.AddField, "f:items:item.note"), (BaseSchemaOperationKind.AddField, "f:items:item.parent"), (BaseSchemaOperationKind.AddRelation, "r:item-parent")],
+                1, "target", "target-2");
+            await using (SqliteRecordStore store = Open(related))
+            {
+                RecordPayload child = Payload("beta");
+                child.Fields!["parent"] = JsonSerializer.SerializeToElement("seed");
+                (await store.CreateAsync(related, new RecordCreateRequest { RequestedId = RecordId.Create("child"), Payload = child },
+                    OperationContext(BaseOperationKind.Create))).IsSuccess().Should().BeTrue();
+            }
+            (await DeleteSeedAsync(related)).Should().Be("base.relation.deleteRestricted");
+            (await ReferencePlanAsync(path)).Should().Contain(SqlitePhysicalModel.ReferenceIndex("item-parent"));
+
+            await ApplyEvolutionAsync(path, applicationId, rebuilt, [(BaseSchemaOperationKind.RemoveField, "f:items:item.note")], 2, "target-2", "target-3");
+            (await DeleteSeedAsync(rebuilt)).Should().Be("base.relation.deleteRestricted");
+            (await ReferencePlanAsync(path)).Should().Contain(SqlitePhysicalModel.ReferenceIndex("item-parent"));
+
+            await ApplyEvolutionAsync(path, applicationId, unrelated, [(BaseSchemaOperationKind.RemoveRelation, "r:item-parent")], 3, "target-3", "target-4");
+            (await ReferencePlanAsync(path)).Should().NotContain(SqlitePhysicalModel.ReferenceIndex("item-parent"));
+            (await DeleteSeedAsync(unrelated)).Should().BeNull();
+        }
+        finally
+        {
+            SqliteConnection.ClearAllPools();
+            foreach (string candidate in new[] { path, path + "-wal", path + "-shm" }) if (File.Exists(candidate)) TestFiles.Delete(candidate);
+        }
+    }
+
+    private static async Task<string> ReferencePlanAsync(string path)
+    {
+        // EXPLAIN does not notice that another connection changed the schema, so a pooled one could answer with the old one.
+        await using var connection = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = path, Pooling = false }.ToString());
+        await connection.OpenAsync();
+        await using SqliteCommand command = connection.CreateCommand();
+        string column = "f_" + Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData("item.parent"u8))[..32];
+        command.CommandText = $"EXPLAIN QUERY PLAN SELECT 1 FROM {PhysicalTable("items")} WHERE {column} = 'seed' LIMIT 1;";
+        await using SqliteDataReader reader = await command.ExecuteReaderAsync();
+        (await reader.ReadAsync()).Should().BeTrue();
+        return reader.GetString(3);
+    }
+
+    private static FieldDefinition NoteField() => new()
+    {
+        Id = "item.note", ApplicationName = "Note", WireName = "note", Type = BaseFieldTypes.String,
+        Presence = BaseFieldPresence.Optional, Nullability = BaseFieldNullability.NonNullable,
+    };
+
+    private static FieldDefinition ParentField(bool related) => new()
+    {
+        Id = "item.parent", ApplicationName = "Parent", WireName = "parent", Type = BaseFieldTypes.String,
+        Presence = BaseFieldPresence.Optional, Nullability = BaseFieldNullability.NonNullable,
+        Relation = !related ? null : new RelationDefinition
+        {
+            Id = "item-parent", SourceCollectionId = "items", SourceFieldId = "item.parent", TargetCollectionId = "items",
+            LocalMultiplicity = BaseRelationMultiplicity.ZeroOrOne, InverseMultiplicity = BaseRelationMultiplicity.Many,
+            DeleteBehavior = BaseRelationDeleteBehavior.Restrict,
+        },
+    };
+
+    [Fact]
     public async Task BusyFailureWithFailedRollbackReturnsIndeterminate()
     {
         string path = Path.Combine(Path.GetTempPath(), "hpd-base-schema-busy-" + Guid.NewGuid().ToString("N") + ".db");
@@ -248,6 +338,11 @@ public sealed class SqliteSchemaApplyAdversarialTests
 
     private static async ValueTask ApplyEvolutionAsync(
         string path, string applicationId, CollectionDefinition collection, BaseSchemaOperationKind kind,
+        long generation, string baseline, string target) =>
+        await ApplyEvolutionAsync(path, applicationId, collection, [(kind, "i:items:item.by-title")], generation, baseline, target);
+
+    private static async ValueTask ApplyEvolutionAsync(
+        string path, string applicationId, CollectionDefinition collection, (BaseSchemaOperationKind Kind, string LogicalId)[] delta,
         long generation, string baseline, string target)
     {
         await using SqliteRecordStore store = SqliteTestFactory.Create(new HPDBaseSqliteOptions
@@ -261,7 +356,7 @@ public sealed class SqliteSchemaApplyAdversarialTests
         BaseSchemaPreparedPlan prepared = (await store.PrepareSchemaPlanAsync(new BaseSchemaPreparationRequest
         {
             ApplicationId = applicationId,
-            LogicalDelta = [new BaseSchemaLogicalOperation { Kind = kind, LogicalId = "i:items:item.by-title" }],
+            LogicalDelta = delta.Select(static item => new BaseSchemaLogicalOperation { Kind = item.Kind, LogicalId = item.LogicalId }).ToArray(),
             ObservedState = observed, Classification = BaseSchemaPlanClassification.SafeStructural,
             ExpectedGeneration = generation, BaselineChecksum = baseline, TargetChecksum = target,
             PreparationTimeout = TimeSpan.FromSeconds(5),

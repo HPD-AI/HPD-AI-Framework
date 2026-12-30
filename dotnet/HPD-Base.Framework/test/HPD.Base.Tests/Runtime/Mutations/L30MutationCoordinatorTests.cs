@@ -67,6 +67,22 @@ public sealed class L30MutationCoordinatorTests
         Assert.Equal(0, store.AtomicExecutionCalls);
     }
 
+    [Fact]
+    public async Task ASingleWriteObeysTheProvidersPayloadLimitAsABatchDoes()
+    {
+        var store = new FakeRecordStore("primary", maximumPayloadBytes: 1_024);
+        using var provider = OperationTestServices.Build(store);
+
+        var refused = await provider.GetRequiredService<IBaseRecordRuntime>().CreateAsync(
+            "items",
+            Create("single") with { Payload = Payload(("title", new string('a', 1_024))) },
+            RuntimeTestData.AnonymousPrincipal,
+            RuntimeTestData.Operation(BaseOperationKind.Create));
+
+        Assert.Equal(BaseMutationErrorCodes.BatchPayloadLimitExceeded, refused.Error?.Code);
+        Assert.Equal(0, store.SingleExecutionCalls);
+    }
+
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
