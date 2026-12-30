@@ -15,7 +15,7 @@ public sealed class ColumnSelectTransform : ITransform, IRequiresColumns
 
     private ColumnSelectTransform(string[] columns, bool keep)
     {
-        _columns = columns;
+        _columns = [.. columns];
         _keep = keep;
     }
 
@@ -38,5 +38,5 @@ public sealed class ColumnSelectTransform : ITransform, IRequiresColumns
         return new Schema(filtered, inputSchema.Level);
     }
 
-    public IDataHandle Apply(IDataHandle input) => new ColumnsDataHandle(input, GetOutputSchema(input.Schema));
+    public IDataHandle Apply(IDataHandle input) => new ColumnsDataHandle(input, this.OutputSchemaFor(input.Schema));
 }

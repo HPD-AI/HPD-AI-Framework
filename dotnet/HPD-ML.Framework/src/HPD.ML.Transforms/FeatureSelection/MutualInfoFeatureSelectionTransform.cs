@@ -22,7 +22,7 @@ public sealed class MutualInfoFeatureSelectionTransform : ITransform, IRequiresC
         IReadOnlyList<string> selectedColumns)
     {
         _labelColumn = labelColumn;
-        _selectedColumns = selectedColumns;
+        _selectedColumns = [.. selectedColumns];
     }
 
     public TransformProperties Properties => new() { PreservesRowCount = true, RowsIndependent = true };
@@ -37,7 +37,7 @@ public sealed class MutualInfoFeatureSelectionTransform : ITransform, IRequiresC
         return new Schema(columns, inputSchema.Level);
     }
 
-    public IDataHandle Apply(IDataHandle input) => new ColumnsDataHandle(input, GetOutputSchema(input.Schema));
+    public IDataHandle Apply(IDataHandle input) => new ColumnsDataHandle(input, this.OutputSchemaFor(input.Schema));
 }
 
 /// <summary>

@@ -31,7 +31,7 @@ public sealed class DbscanScoringTransform : ITransform, IRequiresColumns
         => inputSchema.MergeHorizontal(Added, ConflictPolicy.LastWriterWins);
 
     public IDataHandle Apply(IDataHandle input)
-        => new ColumnsDataHandle(input, GetOutputSchema(input.Schema),
+        => new ColumnsDataHandle(input, this.OutputSchemaFor(input.Schema),
             ComputedColumns.One("PredictedLabel", FeatureColumn, Cluster));
 
     private uint Cluster(IRow row)

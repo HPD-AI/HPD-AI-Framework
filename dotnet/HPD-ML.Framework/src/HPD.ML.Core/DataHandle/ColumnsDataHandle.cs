@@ -18,9 +18,8 @@ internal sealed class ColumnsDataHandle(
     IReadOnlyDictionary<string, string>? renamed = null) : IDataHandle, IColumnSource
 {
     /// <summary>For every column that is not computed, its name in the input.</summary>
-    private readonly Dictionary<string, string> _kept = schema.Columns
-        .Select(c => c.Name).Distinct().Where(name => computed?.Names.Contains(name) is not true)
-        .ToDictionary(name => name, name => renamed?.GetValueOrDefault(name) ?? name);
+    private readonly Layout _layout = Layout.Of(schema, computed, renamed);
+    private Dictionary<string, string> _kept => _layout.Kept;
 
     public ISchema Schema => schema;
     public long? RowCount => input.RowCount;
@@ -79,9 +78,9 @@ internal sealed class ColumnsDataHandle(
     /// <summary>Whole columns at once, on all cores.</summary>
     public InMemoryDataHandle Read(IReadOnlyList<string> names, Action? beforeEachRow)
     {
-        string[] compute = ToCompute(names);
-        var rows = Materializer.Read(input, FromInput(names, compute), beforeEachRow);
-        var columns = compute.Length > 0 ? computed!.Fill(rows, schema, compute, beforeEachRow) : [];
+        var (_, compute, from) = _layout.Plan(names, this);
+        var rows = Materializer.Read(input, from, beforeEachRow);
+        var columns = compute.Length > 0 ? computed!.Fill(rows, schema, compute, beforeEachRow) : new(names.Count);
         foreach (string name in names)
             if (_kept.TryGetValue(name, out var source))
                 columns[name] = rows.Column(source);
@@ -93,6 +92,78 @@ internal sealed class ColumnsDataHandle(
 
     private string[] FromInput(IEnumerable<string> asked, string[] compute)
         => [.. asked.Where(_kept.ContainsKey).Select(name => _kept[name]).Union(compute.Length > 0 ? computed!.Reads : [])];
+
+    /// <summary>
+    /// What follows from a schema and the names that a step computes: where each other column comes from, and what has
+    /// to be read for the columns that are asked for. Kept with the schema, so that it is worked out once.
+    /// </summary>
+    private sealed class Layout
+    {
+        private static readonly ConditionalWeakTable<ISchema, Layout> Known = new();
+
+        private readonly string[] _computed, _reads;
+        private readonly IReadOnlyDictionary<string, string>? _renamed;
+        private volatile ReadPlan? _read;
+
+        private Layout(ISchema schema, string[] computed, string[] reads, IReadOnlyDictionary<string, string>? renamed)
+        {
+            _computed = computed;
+            _reads = reads;
+            _renamed = renamed;
+            Kept = schema.Columns
+                .Select(c => c.Name).Distinct().Where(name => Array.IndexOf(computed, name) < 0)
+                .ToDictionary(name => name, name => renamed?.GetValueOrDefault(name) ?? name);
+        }
+
+        public Dictionary<string, string> Kept { get; }
+
+        public static Layout Of(ISchema schema, ComputedColumns? computed, IReadOnlyDictionary<string, string>? renamed)
+        {
+            if (Known.TryGetValue(schema, out var known) && known.Fits(computed, renamed))
+                return known;
+            var layout = new Layout(
+                schema, computed is null ? [] : [.. computed.Names], computed is null ? [] : [.. computed.Reads], renamed);
+            Known.AddOrUpdate(schema, layout);
+            return layout;
+        }
+
+        // Steps that give their input's schema back share it, so what was kept has to be checked, the columns that are
+        // read to compute included.
+        private bool Fits(ComputedColumns? computed, IReadOnlyDictionary<string, string>? renamed)
+        {
+            if (!ReferenceEquals(renamed, _renamed) || (computed?.Names.Count ?? 0) != _computed.Length
+                || !(computed?.Reads ?? []).AsSpan().SequenceEqual(_reads))
+                return false;
+            int i = 0;
+            if (computed is not null)
+                foreach (string name in computed.Names)
+                    if (name != _computed[i++])
+                        return false;
+            return true;
+        }
+
+        /// <summary>The plan for the columns asked for last, which is most often the one asked for next.</summary>
+        public ReadPlan Plan(IReadOnlyList<string> names, ColumnsDataHandle handle)
+        {
+            if (_read is { } last && Same(last.Names, names))
+                return last;
+            string[] asked = [.. names];
+            string[] compute = handle.ToCompute(asked);
+            return _read = new(asked, compute, handle.FromInput(asked, compute));
+        }
+
+        private static bool Same(string[] a, IReadOnlyList<string> b)
+        {
+            if (a.Length != b.Count)
+                return false;
+            for (int i = 0; i < a.Length; i++)
+                if (a[i] != b[i])
+                    return false;
+            return true;
+        }
+    }
+
+    private sealed record ReadPlan(string[] Names, string[] Compute, string[] From);
 
     public async IAsyncEnumerable<IRow> StreamRows([EnumeratorCancellation] CancellationToken ct = default)
     {

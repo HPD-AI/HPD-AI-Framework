@@ -54,7 +54,7 @@ public class GroupingTests : ModelFiles
     /// <summary>Runs what is given while a first call has the model's one turn.</summary>
     private static async Task<(Task<ModelAnswer> First, T Then)> Hold<T>(ModelRuntime models, Func<T> then)
     {
-        Gate.Open.Reset();
+        Gate.Close();
         try
         {
             var first = models["price"].PredictAsync(Sizes(0));
@@ -149,8 +149,15 @@ public class GroupingTests : ModelFiles
         await own.LoadAsync("price", Priced(2));
         for (int i = 0; i < 20; i++)
             await own["price"].PredictAsync(Sizes(1));
-        for (int round = 0; round < 20 && groups.Sizes.Count == 0; round++)
-            await Task.WhenAll(Enumerable.Range(0, 100).Select(_ => Task.Run(() => own["price"].PredictAsync(Sizes(1)))));
+        // Calls are grouped when they find the model busy, which takes two that overlap. A fast model on few processors
+        // may answer many in turn, so callers keep calling until that happens, or for long enough to say that it does not.
+        var until = System.Diagnostics.Stopwatch.StartNew();
+        var patience = TimeSpan.FromSeconds(grouped ? 30 : 1);
+        await Task.WhenAll(Enumerable.Range(0, 100).Select(_ => Task.Run(async () =>
+        {
+            while (groups.Sizes.Count == 0 && until.Elapsed < patience)
+                await own["price"].PredictAsync(Sizes(1));
+        })));
         Assert.Equal(grouped, groups.Sizes.Count > 0);
     }
 
@@ -170,7 +177,7 @@ public class GroupingTests : ModelFiles
         static IDataHandle Tokens(params float[][] rows) => InMemoryDataHandle.FromColumns(("Tokens", rows));
         sizes.Clear();
 
-        Gate.Open.Reset();
+        Gate.Close();
         Task<ModelAnswer> first;
         Task<ModelAnswer>[] rest;
         try

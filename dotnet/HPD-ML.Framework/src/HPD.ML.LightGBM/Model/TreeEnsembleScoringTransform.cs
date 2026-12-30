@@ -73,7 +73,7 @@ public sealed class TreeEnsembleScoringTransform : ITransform, IRequiresColumns
     }
 
     public IDataHandle Apply(IDataHandle input)
-        => new ColumnsDataHandle(input, GetOutputSchema(input.Schema), _mode switch
+        => new ColumnsDataHandle(input, this.OutputSchemaFor(input.Schema), _mode switch
         {
             OutputMode.BinaryClassification => Scores(raw => (Score: (float)raw[0], Probability: Sigmoid(raw[0])))
                 .Give("Score", s => s.Score)

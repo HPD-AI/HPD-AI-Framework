@@ -248,7 +248,7 @@ public sealed partial class ModelRuntime
 
     private static InMemoryDataHandle Compute(IModel model, IDataHandle inputs, ModelOperation asked)
         => Only(
-            model.Invoke(ModelContract.Predict, inputs), [.. asked.Outputs.Columns.Select(c => c.Name).Distinct()],
+            model.Transform.Apply(inputs), Selection.Of(asked.Outputs),
             static () => { });
 
     /// <summary>The answers of a group, one for each call, or null if the model did not give a row for each row.</summary>

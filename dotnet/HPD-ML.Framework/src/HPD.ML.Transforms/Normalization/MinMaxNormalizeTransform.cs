@@ -59,7 +59,7 @@ public sealed class MinMaxNormalizeTransform : ITransform, IRequiresColumns
 
     public IDataHandle Apply(IDataHandle input)
         => ColumnNormalizer.Apply(
-            input, GetOutputSchema(input.Schema), _columnName, _outputColumnName, _dataMin.Length,
+            input, this.OutputSchemaFor(input.Schema), _columnName, _outputColumnName, _dataMin.Length,
             (i, value) =>
             {
                 float range = _dataMax[i] - _dataMin[i];

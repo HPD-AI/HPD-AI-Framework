@@ -187,7 +187,7 @@ public sealed partial class ModelRuntime
         {
             var model = shadow.Model ?? await ReloadAsync(shadow, CancellationToken.None).ConfigureAwait(false);
             var names = answer.Schema.Columns.Select(c => c.Name).ToList();
-            var given = Only(model.Invoke(operation, inputs, settings), names, static () => { });
+            var given = Only(model.Invoke(operation, inputs, settings), Selection.Of(answer.Schema), static () => { });
             var (rows, different) = counts.Add(names, answer, given);
             _metrics.Shadowed(shadow.Name, shadow.Version, rows, different);
         }

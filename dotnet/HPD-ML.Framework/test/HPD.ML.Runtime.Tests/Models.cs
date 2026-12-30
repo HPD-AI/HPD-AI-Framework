@@ -52,6 +52,16 @@ internal sealed class Gate : ITransform, IRequiresColumns
     public static readonly ManualResetEventSlim Open = new(initialState: true);
     public static readonly SemaphoreSlim Entered = new(0);
 
+    /// <summary>Makes the next rows wait, and forgets those that arrived at an earlier closing and were not waited for.</summary>
+    public static void Close()
+    {
+        while (Entered.Wait(0))
+        {
+        }
+
+        Open.Reset();
+    }
+
     public IEnumerable<ColumnRequirement> RequiredColumns => [];
     public TransformProperties Properties => new() { PreservesRowCount = true };
     public ISchema GetOutputSchema(ISchema inputSchema) => inputSchema;

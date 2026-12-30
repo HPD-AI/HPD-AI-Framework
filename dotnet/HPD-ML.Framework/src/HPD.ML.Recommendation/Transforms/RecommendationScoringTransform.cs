@@ -34,7 +34,7 @@ public sealed class RecommendationScoringTransform : ITransform, IRequiresColumn
         => inputSchema.MergeHorizontal(Added, ConflictPolicy.LastWriterWins);
 
     public IDataHandle Apply(IDataHandle input)
-        => new ColumnsDataHandle(input, GetOutputSchema(input.Schema),
+        => new ColumnsDataHandle(input, this.OutputSchemaFor(input.Schema),
             new ComputedColumns<(float Score, bool Known)>([UserColumn, ItemColumn], () => Score)
                 .Give("Score", result => result.Score)
                 .Give("Known", result => result.Known));
