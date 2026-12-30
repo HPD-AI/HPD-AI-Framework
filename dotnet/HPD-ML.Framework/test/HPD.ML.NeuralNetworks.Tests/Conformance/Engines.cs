@@ -60,7 +60,7 @@ internal static class Engines
     public static EngineUnderTest Named(string name) => All.Single(e => e.Name == name);
 
     // Without those between devices, which only a planned program has: DevicesTests covers them.
-    public static readonly Op[] Operations = [.. Enum.GetValues<Op>().Except([Op.Input, Op.Weight, Op.Share, Op.Gather, Op.AddUp])];
+    public static readonly Op[] Operations = [.. Enum.GetValues<Op>().Except([Op.Input, Op.Weight, .. Ops.BetweenDevices])];
 }
 
 /// <summary>A row of a theory for every engine that can run here, and for each of the values, if there are any.</summary>

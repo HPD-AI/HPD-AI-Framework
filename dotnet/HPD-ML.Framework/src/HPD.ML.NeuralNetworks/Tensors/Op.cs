@@ -80,3 +80,12 @@ internal enum Op
     /// <summary>The numbers of all devices added up, each with its partner.</summary>
     AddUp
 }
+
+internal static class Ops
+{
+    /// <summary>
+    /// What moves numbers between devices. <see cref="Planner"/> puts these into what each device runs, after gradients are
+    /// found: no step records them, no engine for one device computes them, and they have no gradient.
+    /// </summary>
+    public static readonly Op[] BetweenDevices = [Op.Share, Op.Gather, Op.AddUp];
+}
