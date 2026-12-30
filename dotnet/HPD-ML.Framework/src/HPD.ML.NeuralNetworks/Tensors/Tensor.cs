@@ -7,8 +7,13 @@ namespace HPD.ML.NeuralNetworks;
 public sealed partial class Tensor
 {
     internal Tensor(Op op, int[] sizes, Tensor[]? inputs = null, int[]? args = null, float value = 0)
+        : this(Operation.Of(op), sizes, inputs, args, value)
     {
-        Op = op;
+    }
+
+    internal Tensor(Operation operation, int[] sizes, Tensor[]? inputs = null, int[]? args = null, float value = 0)
+    {
+        Operation = operation;
         Sizes = sizes;
         Inputs = inputs ?? [];
         Args = args ?? [];
@@ -19,7 +24,8 @@ public sealed partial class Tensor
     /// <summary>How many numbers it has on each axis: for a table, rows and columns.</summary>
     public IReadOnlyList<int> Shape => Sizes;
 
-    internal Op Op { get; }
+    internal Operation Operation { get; }
+    internal Op Op => Operation.Op;
 
     /// <summary>The kind of its numbers.</summary>
     internal ElementType Type { get; init; }
@@ -45,11 +51,11 @@ public sealed partial class Tensor
     internal IEnumerable<Tensor> Links => Custom is { } custom ? Inputs.Concat(custom.Of) : Inputs;
 
     internal Tensor With(Tensor[] inputs, (Tensor[], Func<Tensor, Tensor[]>)? custom)
-        => new(Op, Sizes, inputs, Args, Value) { Type = Type, Data = Data, Loop = Loop, Custom = custom };
+        => new(Operation, Sizes, inputs, Args, Value) { Type = Type, Data = Data, Loop = Loop, Custom = custom };
 
     /// <summary>The same operation with other sizes on other inputs, as one device of several runs it.</summary>
     internal Tensor Resized(int[] sizes, Tensor[] inputs, int[] args)
-        => new(Op, sizes, inputs, args, Value) { Type = Type, Data = Data, Loop = Loop };
+        => new(Operation, sizes, inputs, args, Value) { Type = Type, Data = Data, Loop = Loop };
 
     /// <summary>One fixed number.</summary>
     public static implicit operator Tensor(float value) => Fill(value);

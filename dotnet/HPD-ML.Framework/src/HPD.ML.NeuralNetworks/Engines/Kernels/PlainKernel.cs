@@ -22,10 +22,6 @@ internal sealed class PlainKernel : IKernel
     public IKernelPlan Plan(Tensor node, int mostTiles, bool prepared)
         => node.Op == Op.ByteMatMul ? new PlainByteMatMulPlan(node, prepared) : new PlainPlan(node, mostTiles);
 
-    /// <summary>Whether the result may take the place of an input of the same length: each number only needs those at its own place.</summary>
-    public static bool IsInPlace(Op op) => op is Op.Add or Op.Subtract or Op.Multiply or Op.Divide or Op.Scale
-        or Op.Exp or Op.Log or Op.Sqrt or Op.Sigmoid or Op.Tanh or Op.Relu or Op.IsPositive or Op.Cos or Op.Select or Op.Round or Op.Sin or Op.Power or Op.IsEqual;
-
     /// <summary>The one number that all of these are, if that is known.</summary>
     public static float? Same(Tensor x) => x.Op switch
     {
@@ -101,7 +97,7 @@ internal sealed class PlainPlan : IKernelPlan
         }
 
         // Parts must not write the same number, so they cannot divide an axis that is summed away. The others can be.
-        int most = PlainKernel.IsInPlace(tensor.Op) ? mostTiles : 1;
+        int most = tensor.Operation.InPlace ? mostTiles : 1;
         for (int d = 0; d < _axes.Length; d++)
             if ((_axes[d].Step != 0 || tensor.Op is not (Op.Sum or Op.Max)) && _axes[d].Size > most && most < mostTiles)
                 (_shared, most) = (d, Math.Min(_axes[d].Size, mostTiles));
@@ -120,7 +116,7 @@ internal sealed class PlainPlan : IKernelPlan
 
     public bool Adds => PlainMatrices.Does(_tensor.Op) && _tensor.Op != Op.ConvWeight;
 
-    public bool WritesOver(int input) => PlainKernel.IsInPlace(_tensor.Op) || (_tensor.Op is Op.Put or Op.CumSum && input == 0);
+    public bool WritesOver(int input) => _tensor.Operation.InPlace || (_tensor.Op is Op.Put or Op.CumSum && input == 0);
 
     /// <summary>It does not need an input of a Select if its numbers are all the same and it knows which.</summary>
     public bool Reads(int input) => _tensor.Op != Op.Select || input == 0 || _same[input - 1] is null;
