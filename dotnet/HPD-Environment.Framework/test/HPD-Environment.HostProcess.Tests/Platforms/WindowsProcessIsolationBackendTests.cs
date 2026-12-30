@@ -701,20 +701,40 @@ public sealed class WindowsProcessIsolationBackendTests
 
         WaitForSingleObject(process, 10_000).Should().Be(0);
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
-        nuint[] ids = new nuint[8];
-        while (true)
-        {
-            QueryInformationJobObject(job, 3, ids, ids.Length * IntPtr.Size, out _).Should().BeTrue();
-            if (System.Runtime.InteropServices.MemoryMarshal.Cast<nuint, uint>(ids.AsSpan())[1] > 0)
-                break;
+        System.Diagnostics.Process? found;
+        while ((found = Running("PING")) is null)
             await Task.Delay(25, timeout.Token);
-        }
 
-        using var descendant = System.Diagnostics.Process.GetProcessById(checked((int)ids[8 / IntPtr.Size]));
-        descendant.HasExited.Should().BeFalse();
+        using var descendant = found;
         job.Dispose();
         await descendant.WaitForExitAsync(timeout.Token);
         descendant.HasExited.Should().BeTrue();
+
+        // A job lists a process that has just ended, such as the parent, for a moment longer.
+        System.Diagnostics.Process? Running(string name)
+        {
+            nuint[] ids = new nuint[16];
+            QueryInformationJobObject(job, 3, ids, ids.Length * IntPtr.Size, out _).Should().BeTrue();
+            int count = checked((int)System.Runtime.InteropServices.MemoryMarshal.Cast<nuint, uint>(ids.AsSpan())[1]);
+            foreach (nuint id in ids.AsSpan(8 / IntPtr.Size, count))
+            {
+                System.Diagnostics.Process? listed = null;
+                try
+                {
+                    listed = System.Diagnostics.Process.GetProcessById(checked((int)id));
+                    if (listed.ProcessName.Equals(name, StringComparison.OrdinalIgnoreCase) && !listed.HasExited)
+                        return listed;
+                }
+                catch (Exception e) when (e is ArgumentException or InvalidOperationException)
+                {
+                    // It ended in between.
+                }
+
+                listed?.Dispose();
+            }
+
+            return null;
+        }
     }
 
     [Fact]
