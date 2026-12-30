@@ -181,6 +181,48 @@ internal sealed unsafe class PjrtLibrary
         Check(other, doing);
     }
 
+    // A user's operations.
+
+    private bool _takesOperations;
+
+    /// <summary>Gives the plugin the handler that runs the C# of a <see cref="TensorOperation"/>. Once for each plugin.</summary>
+    /// <param name="name">The operation that needs it.</param>
+    public void TakeUserOperations(string name)
+    {
+        lock (Loading)
+        {
+            if (_takesOperations)
+                return;
+            if (Platform != "cpu")
+                throw new NotSupportedException(
+                    $"{name} has no version for this device. The PJRT engine runs an operation of your own with its C#, which " +
+                    "only the plugin for the processor can do.");
+
+            // The FFI extension, in the chain of what the plugin offers beside its main table.
+            byte* extension = (byte*)_api->extension_start;
+            const int ffi = 5, registerAt = 40;
+            while (extension != null && *(int*)(extension + 8) != ffi)
+                extension = *(byte**)(extension + 16);
+            if (extension == null || *(nuint*)extension < registerAt + (nuint)sizeof(nint))
+                throw new NotSupportedException($"The PJRT plugin cannot call C#, which {name} needs: it has no FFI extension.");
+
+            var register = (delegate* unmanaged[Cdecl]<byte*, PJRT_Error*>)*(nint*)(extension + registerAt);
+            byte* arguments = stackalloc byte[56];
+            new Span<byte>(arguments, 56).Clear();
+            fixed (byte* handler = "hpd_user"u8, host = "host"u8)
+            {
+                *(nuint*)arguments = 52;
+                *(byte**)(arguments + 8) = handler;
+                *(nuint*)(arguments + 16) = (nuint)UserOperations.Handler.Length;
+                *(nint*)(arguments + 24) = UserOperations.Address;
+                *(byte**)(arguments + 32) = host;
+                *(nuint*)(arguments + 40) = 4;
+                Check(register(arguments), $"register what runs {name}");
+            }
+            _takesOperations = true;
+        }
+    }
+
     // Buffers.
 
     /// <summary>A copy of these numbers on a device, which the caller frees with <see cref="Destroy(nint)"/>.</summary>

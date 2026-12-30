@@ -25,7 +25,8 @@ internal sealed class StableHlo
     internal sealed record Parameter(Tensor Tensor, int Alias = -1);
 
     /// <param name="Checks">What each code in the flag means, from 1 on. With none, there is no flag among the results.</param>
-    internal sealed record Module(string Text, IReadOnlyList<string> Checks);
+    /// <param name="Calls">A user's operation that it calls, if it calls any.</param>
+    internal sealed record Module(string Text, IReadOnlyList<string> Checks, string? Calls = null);
 
     /// <summary>The names of the values in one region, and where they come from.</summary>
     private sealed class Scope(Scope? outer)
@@ -44,6 +45,7 @@ internal sealed class StableHlo
 
     private readonly StringBuilder _code = new();
     private readonly List<string> _checks = [];
+    private string? _calls;
     private int _last;
     private readonly IReadOnlyDictionary<Tensor, Tensor> _scales;
 
@@ -124,7 +126,7 @@ internal sealed class StableHlo
         text.Append(_code);
         text.Append(names.Count > 0 ? $"return {string.Join(", ", names)} : {string.Join(", ", types)}\n" : "return\n");
         text.Append("}\n}\n");
-        return new(text.ToString(), _checks);
+        return new(text.ToString(), _checks, _calls);
     }
 
     /// <summary>Only floats go through a program. Stored ternary, 8 and 4-bit forms are unpacked before they get here.</summary>
@@ -356,6 +358,8 @@ internal sealed class StableHlo
 
         switch (t.Op)
         {
+            case Op.User:
+                return Call(t, scope);
             case Op.Widen: // the engine gave the floats already
                 return In(0);
             case Op.AddUp:
@@ -541,6 +545,17 @@ internal sealed class StableHlo
             default:
                 throw new NotSupportedException($"The PJRT engine does not know {t.Op}.");
         }
+    }
+
+    /// <summary>A call of the C# of a user's operation. See <see cref="UserOperations"/>.</summary>
+    private string Call(Tensor t, Scope scope)
+    {
+        var operation = (UserOperation)t.Operation;
+        _calls ??= operation.Name;
+        string values = string.Join(", ", t.Inputs.Select(x => scope[x]));
+        string types = string.Join(", ", t.Inputs.Select(x => Type(x.Sizes)));
+        return Let($"stablehlo.custom_call @{UserOperations.Handler}({values}) {{api_version = 4 : i32, " +
+            $"backend_config = {{operation = {UserOperations.Id(operation)} : i64}}}} : ({types}) -> {Type(t.Sizes)}");
     }
 
     /// <summary>
