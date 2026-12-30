@@ -110,20 +110,7 @@ internal sealed class WindowsNetworkRelay : IDisposable
 
     private static void Delete(WindowsSandboxWorkspace folder)
     {
-        // Windows keeps a program's file for a moment after the program has ended.
-        for (int attempt = 0; ; attempt++)
-        {
-            try
-            {
-                folder.Dispose();
-                return;
-            }
-            catch (Exception error) when (error is IOException or UnauthorizedAccessException)
-            {
-                if (attempt == 20)
-                    return;
-                Thread.Sleep(50);
-            }
-        }
+        try { folder.Dispose(); }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException) { }
     }
 }

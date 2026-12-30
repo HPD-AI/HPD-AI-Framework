@@ -79,7 +79,18 @@ internal sealed class WindowsSandboxWorkspace : IDisposable
 
     public void Dispose()
     {
-        if (Directory.Exists(Path))
-            _directory.Delete(recursive: true);
+        // Windows lets go of an ended process's program file and working directory a moment after the process itself.
+        for (var waited = Stopwatch.StartNew(); Directory.Exists(Path);)
+        {
+            try
+            {
+                _directory.Delete(recursive: true);
+                return;
+            }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException && waited.Elapsed < TimeSpan.FromSeconds(2))
+            {
+                Thread.Sleep(20);
+            }
+        }
     }
 }

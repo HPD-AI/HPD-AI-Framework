@@ -28,6 +28,7 @@ public sealed class AppleVirtualizationEnvironmentTests : IDisposable
     {
         Internet = internet ?? SandboxInternet.All,
         PretendGuest = Pretend,
+        PretendPrograms = AppContext.BaseDirectory,
     };
 
     private PretendGuest Pretend()
@@ -98,7 +99,7 @@ public sealed class AppleVirtualizationEnvironmentTests : IDisposable
     [Fact]
     public async Task InternetIsBlocked_UnlessItIsAllowedByName()
     {
-        await using var session = await OpenAsync(new AppleVirtualizationEnvironment(Guest, _project.FullName) { PretendGuest = Pretend });
+        await using var session = await OpenAsync(new AppleVirtualizationEnvironment(Guest, _project.FullName) { PretendGuest = Pretend, PretendPrograms = AppContext.BaseDirectory });
 
         var access = await session.ForAgentAsync(new AgentEnvironmentSettings());
 

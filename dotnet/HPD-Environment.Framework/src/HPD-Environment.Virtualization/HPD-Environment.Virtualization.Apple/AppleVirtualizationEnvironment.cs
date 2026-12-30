@@ -28,6 +28,9 @@ public sealed class AppleVirtualizationEnvironment : ProvisionedEnvironment
     /// <summary>For tests: starts guests that are not real.</summary>
     internal Func<IAppleVirtualizationHelperClient>? PretendGuest { get; init; }
 
+    /// <summary>For tests whose guest starts nothing: any folder, in place of the sandbox programs.</summary>
+    internal string? PretendPrograms { get; init; }
+
     protected override IReadOnlyList<NetworkEgressMode> InternetModes { get; } =
         [NetworkEgressMode.Blocked, NetworkEgressMode.Filtered, NetworkEgressMode.Unrestricted];
 
@@ -44,7 +47,7 @@ public sealed class AppleVirtualizationEnvironment : ProvisionedEnvironment
             options, PretendGuest?.Invoke(), ledger: null, hostPlatformOverride: PretendGuest is null ? null : new PlatformSpec("macos", "arm64"),
             sandboxes: new SharedSandboxGuestDefinition
             {
-                Programs = PretendGuest is not null ? AppContext.BaseDirectory : SandboxPrograms.Find(options.GuestImage.Architecture switch
+                Programs = PretendPrograms ?? SandboxPrograms.Find(options.GuestImage.Architecture switch
                 {
                     AppleVirtualizationGuestArchitectureExpectation.Arm64 => Architecture.Arm64,
                     AppleVirtualizationGuestArchitectureExpectation.X64 => Architecture.X64,
