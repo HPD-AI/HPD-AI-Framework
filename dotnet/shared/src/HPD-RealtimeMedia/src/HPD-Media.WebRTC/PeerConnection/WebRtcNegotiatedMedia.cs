@@ -515,10 +515,11 @@ internal static class WebRtcDescriptionValidator
     }
 
     /// <summary>
-    /// The same media type, encoding name, clock rate, channels, and RTCP feedback for one payload type in two sections (RFC 9143
-    /// section 9.1.1, RFC 8859), and for video the same <c>apt</c> and <c>packetization-mode</c>. Other format parameters are not
-    /// compared: codecs differ in encoder-side parameters per section in practice (a server's answer carries <c>usedtx</c> on the
-    /// published section only), and none of them changes how packets are parsed or demultiplexed.
+    /// The same media type, encoding name, clock rate and channels for one payload type in two sections (RFC 9143 section 9.1.1),
+    /// and for video the same <c>apt</c> and <c>packetization-mode</c>. Other format parameters and the RTCP feedback are not
+    /// compared, although the RFC has them alike: a server's answer carries <c>usedtx</c>, and <c>transport-cc</c>, on the
+    /// published sections only. None of them changes how packets are parsed or demultiplexed, and feedback is agreed for each section.
+    /// The offers of this side list the same feedback in every section.
     /// </summary>
     private static bool SameConfiguration(in SdpMediaSection left, in SdpMediaSection right, byte payloadType)
     {
@@ -539,12 +540,7 @@ internal static class WebRtcDescriptionValidator
 
         // RTX is parsed through its apt, and H.264 packets through their packetization mode (RFC 6184 section 6): video sections that share
         // a number must say the same.
-        if (left.Kind == SdpMediaKind.Video && !SamePacketFormat(left, right, payloadType))
-        {
-            return false;
-        }
-
-        return SameFeedback(left, right, payloadType);
+        return left.Kind != SdpMediaKind.Video || SamePacketFormat(left, right, payloadType);
     }
 
     private static bool SamePacketFormat(in SdpMediaSection left, in SdpMediaSection right, byte payloadType)
@@ -579,25 +575,5 @@ internal static class WebRtcDescriptionValidator
 
         map = default;
         return false;
-    }
-
-    private static bool SameFeedback(in SdpMediaSection left, in SdpMediaSection right, byte payloadType)
-    {
-        static List<string> Collect(in SdpMediaSection section, byte payloadType)
-        {
-            var items = new List<string>();
-            foreach (SdpRtcpFeedback item in section.RtcpFeedback.Span)
-            {
-                if (item.PayloadType == payloadType)
-                {
-                    items.Add(item.Type + " " + item.Parameters);
-                }
-            }
-
-            items.Sort(StringComparer.Ordinal);
-            return items;
-        }
-
-        return Collect(left, payloadType).SequenceEqual(Collect(right, payloadType), StringComparer.Ordinal);
     }
 }

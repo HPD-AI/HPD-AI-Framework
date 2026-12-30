@@ -163,6 +163,22 @@
         return ufrag() !== before;
       },
       close: () => call.close(),
+      wish: (source, request) => call.setVideoRequest(source, request),
+      receiveVideo: on => call.setReceiveVideo(on),
+      // What this page sends of its camera and what it was told, the ICE credentials, and whether there is a data channel.
+      async sending() {
+        const sender = call.peerConnection.getTransceivers().filter(t => t.receiver.track.kind === 'video')[0]?.sender;
+        let report = {};
+        (await sender?.getStats())?.forEach(r => { if (r.type === 'outbound-rtp') report = r; });
+        const encoding = sender?.getParameters().encodings[0];
+        const local = call.peerConnection.localDescription.sdp;
+        return {
+          frames: report.framesEncoded ?? 0, packets: report.packetsSent ?? 0, width: report.frameWidth ?? 0,
+          perSecond: report.framesPerSecond ?? 0, active: encoding?.active, scale: encoding?.scaleResolutionDownBy,
+          rate: encoding?.maxFramerate, ufrag: local.match(/a=ice-ufrag:(\S+)/)[1], channel: /^m=application /m.test(local),
+          video: /^m=video /m.test(local),
+        };
+      },
       // The sections of the server's answer: lines that carry no credentials.
       sdp: () => call.peerConnection.remoteDescription.sdp.split('\r\n')
         .filter(line => /^(m=|a=(mid|sendrecv|sendonly|recvonly|inactive|msid|group))/.test(line)),

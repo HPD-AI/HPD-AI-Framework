@@ -128,6 +128,9 @@ public sealed class WebRtcCallVideoTests
             await using (WebRtcCall offerer = await WebRtcCall.OfferAsync(Options(offererCodecs)))
             await using (WebRtcCall answerer = await WebRtcCall.AnswerAsync(offerer.LocalDescription, Options(answererCodecs)))
             {
+                // Both are read, so that the offerer is asked for them and makes its encoders.
+                await ReadOnceAsync(answerer.Video);
+                await ReadOnceAsync(answerer.Screen);
                 offerer.Video.Outbound.TryWrite(Picture(1));
                 offerer.Screen.Outbound.TryWrite(Picture(2));
                 await offerer.AcceptAnswerAsync(answerer.LocalDescription);
@@ -159,6 +162,7 @@ public sealed class WebRtcCallVideoTests
         await Task.WhenAll(offerer.WaitForConnectedAsync(), answerer.WaitForConnectedAsync()).WaitAsync(Timeout);
 
         await using var back = new Pictures(offerer.Video);
+        await ReadOnceAsync(answerer.Video);
         await SendUntilAsync(() => !offerer.Video.State.CanSend, (offerer.Video, 31));
         Assert.True(offerer.Video.State.CanReceive);
         Assert.True(offerer.Screen.State.CanSend);
@@ -216,6 +220,7 @@ public sealed class WebRtcCallVideoTests
         await using WebRtcCall answerer = await WebRtcCall.AnswerAsync(offerer.LocalDescription, Options(new FakeVideoCodecs()));
         await offerer.AcceptAnswerAsync(answerer.LocalDescription);
         await Task.WhenAll(offerer.WaitForConnectedAsync(), answerer.WaitForConnectedAsync()).WaitAsync(Timeout);
+        await ReadOnceAsync(answerer.Video);
         await SendUntilAsync(() => codecs.EncodersMade == 1 && offerer.Video.Statistics.Outbound.Encodings[0].Frames >= 10, (offerer.Video, 1));
 
         CallVideo video = offerer.Video;

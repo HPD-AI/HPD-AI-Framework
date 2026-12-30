@@ -7,7 +7,9 @@ using HPD.Calls.Rtp;
 using HPD.Calls.WebRTC;
 using HPD.Media.Rtp;
 using HPD.Media.RtpTransport;
+using HPD.Media.WebRTC;
 using HPD.RealtimeMedia;
+using HPD.Video.Pipeline;
 using HPD.Video.Primitives;
 using Xunit;
 
@@ -30,7 +32,7 @@ public sealed class WebRtcCallVideoReceiveTests
     };
 
     [Fact]
-    public async Task APictureThatNobodyReadIsNotDecoded_AndComesWithTheFirstRead_AndAfterAPause()
+    public async Task APictureThatNobodyReads_IsNotSent_AndComesWithTheFirstRead_AndAfterAPause()
     {
         await using WebRtcCall offerer = await WebRtcCall.OfferAsync(Options());
         await using WebRtcCall answerer = await WebRtcCall.AnswerAsync(offerer.LocalDescription, Options());
@@ -38,64 +40,110 @@ public sealed class WebRtcCallVideoReceiveTests
         await Task.WhenAll(offerer.WaitForConnectedAsync(), answerer.WaitForConnectedAsync()).WaitAsync(Timeout);
         await using var sending = new Sending(offerer.Video);
 
-        await UntilAsync(() => offerer.Video.Statistics.Outbound.Encodings[0].Frames >= 25);
+        // The answerer says over the control channel that nobody reads, and the offerer encodes nothing more.
+        await UntilAsync(() => offerer.Video.State.SendPause == VideoPause.Requested);
+        await NothingIsEncodedAsync(offerer.Video);
         Assert.Equal(VideoPause.NotRead, answerer.Video.State.ReceivePause);
         Assert.Equal(0, answerer.Video.Statistics.Inbound.Frames);
 
-        // The first read: a keyframe is asked for and comes, and pictures follow.
+        // The first read: the offerer is asked again, and a keyframe comes first.
         await using IAsyncEnumerator<OwnedVideoFrame> reader = answerer.Video.ReadAsync().GetAsyncEnumerator();
         Assert.True(await reader.MoveNextAsync().AsTask().WaitAsync(Timeout));
         reader.Current.Dispose();
         Assert.Equal(VideoPause.None, answerer.Video.State.ReceivePause);
-        Assert.Equal(1, answerer.Video.Statistics.Inbound.KeyFrames);
+        Assert.Equal(VideoPause.None, offerer.Video.State.SendPause);
+        Assert.True(answerer.Video.Statistics.Inbound.KeyFrames >= 1);
 
-        // Paused by this side, the peer still sends, and nothing is made of it.
         answerer.Video.ReceiveRequest = VideoReceiveRequest.Paused;
         Assert.Equal(VideoPause.Requested, answerer.Video.State.ReceivePause);
-        long sent = offerer.Video.Statistics.Outbound.Encodings[0].Frames;
-        await UntilAsync(() => offerer.Video.Statistics.Outbound.Encodings[0].Frames >= sent + 10);
+        await UntilAsync(() => offerer.Video.State.SendPause == VideoPause.Requested);
+        await NothingIsEncodedAsync(offerer.Video);
         VideoInboundStatistics before = answerer.Video.Statistics.Inbound;
-        await UntilAsync(() => offerer.Video.Statistics.Outbound.Encodings[0].Frames >= sent + 50);
-        VideoInboundStatistics after = answerer.Video.Statistics.Inbound;
-        Assert.Equal(
-            (before.Frames, before.DroppedFrames, before.KeyFrames, before.FreezeCount),
-            (after.Frames, after.DroppedFrames, after.KeyFrames, after.FreezeCount));
 
         answerer.Video.ReceiveRequest = VideoReceiveRequest.Full;
         Assert.True(await reader.MoveNextAsync().AsTask().WaitAsync(Timeout));
         Assert.True((reader.Current.Frame.Flags & VideoFrameFlags.Discontinuity) != 0);
         reader.Current.Dispose();
-        Assert.Equal(before.KeyFrames + 1, answerer.Video.Statistics.Inbound.KeyFrames);
+        Assert.True(answerer.Video.Statistics.Inbound.KeyFrames > before.KeyFrames);
         Assert.Equal(0, answerer.Video.Statistics.Inbound.FreezeCount);
     }
 
+    /// <summary>
+    /// What one side asks holds at the other: before there is a picture, when the source changes its size, and with several
+    /// wishes at once, the last of which wins.
+    /// </summary>
     [Fact]
-    public async Task ARequestOfTheOptionsOrSetWhileConnecting_HoldsWhenThePictureComes_AndItsFrameRateIsKept()
+    public async Task ARequestSetBeforeThePicture_IsKeptByTheSender_AlsoWhenTheSourceChangesItsSize()
     {
         await using WebRtcCall offerer = await WebRtcCall.OfferAsync(Options(new VideoReceiveRequest { MaxFrameRate = 5 }));
         await using WebRtcCall answerer = await WebRtcCall.AnswerAsync(offerer.LocalDescription, Options(VideoReceiveRequest.Paused));
         Assert.Equal(VideoReceiveRequest.Paused, answerer.Video.ReceiveRequest);
-        answerer.Video.ReceiveRequest = VideoReceiveRequest.Paused;
-        answerer.Screen.ReceiveRequest = new VideoReceiveRequest { MaxWidth = 160 };
+        answerer.Video.ReceiveRequest = new VideoReceiveRequest { MaxWidth = 160 };
         await using var seen = new WebRtcCallVideoTests.Pictures(answerer.Video);
         await using var back = new WebRtcCallVideoTests.Pictures(offerer.Video);
         await offerer.AcceptAnswerAsync(answerer.LocalDescription);
         await Task.WhenAll(offerer.WaitForConnectedAsync(), answerer.WaitForConnectedAsync()).WaitAsync(Timeout);
-        await using var sending = new Sending(offerer.Video);
         await using var returning = new Sending(answerer.Video);
 
-        await UntilAsync(() => offerer.Video.Statistics.Outbound.Encodings[0].Frames >= 25 && back.Count >= 2);
-        Assert.Equal(0, seen.Count);
+        // Five pictures a second are asked of the answerer: of twenty-five written, about five are encoded.
+        await UntilAsync(() => back.Count >= 3);
+        long written = answerer.Video.Statistics.Outbound.Source.Frames;
+        long encoded = answerer.Video.Statistics.Outbound.Encodings[0].Frames;
+        await UntilAsync(() => answerer.Video.Statistics.Outbound.Source.Frames >= written + 100);
+        Assert.InRange(answerer.Video.Statistics.Outbound.Encodings[0].Frames - encoded, 10, 40);
 
-        // Twenty-five pictures a second are sent; five a second are shown.
-        int from = back.Count;
-        long sent = answerer.Video.Statistics.Outbound.Encodings[0].Frames;
-        await UntilAsync(() => answerer.Video.Statistics.Outbound.Encodings[0].Frames >= sent + 75);
-        long encoded = answerer.Video.Statistics.Outbound.Encodings[0].Frames - sent;
-        Assert.InRange(back.Count - from, 5, (int)(encoded / 3));
+        // 320 wide is written, 160 arrives; then 640 wide, and still 160.
+        var sending = new Sending(offerer.Video);
+        try
+        {
+            await UntilAsync(() => seen.Count >= 3);
+            Assert.Equal(160, seen.Width);
+            Assert.Equal(160, offerer.Video.Statistics.Outbound.Encodings[0].Width);
+        }
+        finally
+        {
+            await sending.DisposeAsync();
+        }
+
+        await using var larger = new Sending(offerer.Video, width: 640, height: 480);
+        await UntilAsync(() => offerer.Video.Statistics.Outbound.Source.Width == 640 && offerer.Video.Statistics.Outbound.Encodings[0].Width == 160);
+        int from = seen.Count;
+        await UntilAsync(() => seen.Count >= from + 5);
+        Assert.Equal(160, seen.Width);
+        Assert.Equal(120, offerer.Video.Statistics.Outbound.Encodings[0].Height);
+
+        // Twice at once, and many times over: the last wish is the one that holds, and no limit gives the source's size again.
+        for (int i = 0; i < 50; i++)
+        {
+            answerer.Video.ReceiveRequest = new VideoReceiveRequest { MaxWidth = 32 + i, IsPaused = i % 2 == 0 };
+        }
 
         answerer.Video.ReceiveRequest = VideoReceiveRequest.Full;
-        await UntilAsync(() => seen.Count >= 3);
+        await UntilAsync(() => offerer.Video.Statistics.Outbound.Encodings[0].Width == 640 && seen.Width == 640);
+        Assert.Equal(VideoPause.None, offerer.Video.State.SendPause);
+    }
+
+    /// <summary>A request made while the calls renegotiate holds, and the channel outlives the exchange.</summary>
+    [Fact]
+    public async Task ARequestDuringARenegotiation_Holds()
+    {
+        await using var peer = new BrowserPeer(data: true);
+        WebRtcTransceiver camera = peer.AddVideo();
+        ControlPeer control = ControlPeer.Open(peer.Connection);
+        WebRtcCall call = await peer.OfferAsync(Options());
+        await peer.ConnectedAsync();
+        await control.OpenedAsync();
+        await using var sending = new Sending(call.Video);
+        VideoPipeline receiving = peer.SendVideo(camera);
+        Assert.NotNull(receiving);
+        BrowserPeer.Received seen = peer.ReceiveVideo(camera);
+        await UntilAsync(() => seen.Marks.Length >= 1);
+
+        Task renegotiation = peer.OfferAsync();
+        await control.SendAsync("""{"type":"video-request","source":"camera","paused":true}""");
+        await renegotiation;
+        await UntilAsync(() => call.Video.State.SendPause == VideoPause.Requested);
+        await NothingIsEncodedAsync(call.Video);
     }
 
     /// <summary>
@@ -252,15 +300,26 @@ public sealed class WebRtcCallVideoReceiveTests
         }
     }
 
+    // Over 25 pictures written, none is encoded; what was on its way when the pause came has been waited out first.
+    private static async Task NothingIsEncodedAsync(CallVideo video)
+    {
+        long written = video.Statistics.Outbound.Source.Frames;
+        await UntilAsync(() => video.Statistics.Outbound.Source.Frames >= written + 5);
+        long encoded = video.Statistics.Outbound.Encodings[0].Frames;
+        written = video.Statistics.Outbound.Source.Frames;
+        await UntilAsync(() => video.Statistics.Outbound.Source.Frames >= written + 25);
+        Assert.Equal(encoded, video.Statistics.Outbound.Encodings[0].Frames);
+    }
+
     // Writes a picture every 40 ms until disposed.
     private sealed class Sending : IAsyncDisposable
     {
         private readonly CancellationTokenSource stop = new();
         private readonly Task writing;
 
-        public Sending(CallVideo video) => writing = Task.Run(async () =>
+        public Sending(CallVideo video, int width = 320, int height = 240) => writing = Task.Run(async () =>
         {
-            VideoFrame picture = WebRtcCallVideoTests.Picture(1);
+            VideoFrame picture = WebRtcCallVideoTests.Picture(1, width, height);
             using var timer = new PeriodicTimer(TimeSpan.FromMilliseconds(40));
             while (!stop.IsCancellationRequested)
             {

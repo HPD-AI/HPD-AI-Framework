@@ -57,8 +57,28 @@ export class Playback {
   private hidden: HTMLAudioElement | null = null;
   private readonly blocked = new Set<Output>();
   private state: PlaybackState | null = null;
+  // Nothing is received to be heard, so the voice's element is muted.
+  private silent: boolean;
 
-  constructor(private readonly options: RealtimeCallOptions, private readonly report: (state: PlaybackState) => void) {}
+  constructor(private readonly options: RealtimeCallOptions, private readonly report: (state: PlaybackState) => void) {
+    this.silent = options.receiveAudio === false;
+  }
+
+  /** Follows whether the server's voice is received. Only a mute of this client's own is taken back. */
+  setSilent(silent: boolean): void {
+    if (silent === this.silent) {
+      return;
+    }
+    this.silent = silent;
+    if (!this.voice) {
+      return;
+    }
+    this.voice.element.muted = silent;
+    // A browser that would not play it with sound says so now.
+    if (!silent && this.voice.playing) {
+      void this.play(this.voice);
+    }
+  }
 
   update(tracks: RemoteTracks): void {
     if ((this.options.playback ?? true) === false) {
@@ -89,7 +109,7 @@ export class Playback {
   }
 
   private createVoice(): Output | null {
-    const silent = this.options.receiveAudio === false;
+    const silent = this.silent;
     if (this.options.videoElement) {
       return this.prepare(this.options.videoElement, silent);
     }

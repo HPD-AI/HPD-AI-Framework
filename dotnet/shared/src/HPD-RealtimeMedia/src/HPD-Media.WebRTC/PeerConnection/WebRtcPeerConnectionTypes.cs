@@ -125,6 +125,13 @@ public sealed record WebRtcPeerConnectionOptions
     public bool EnableDataChannelSection { get; init; }
 
     /// <summary>
+    /// Gets a value indicating whether the data channel section of <see cref="EnableDataChannelSection"/> comes only with video:
+    /// a local offer adds it once it has a video section, and a remote offer's is accepted only when that offer has a video
+    /// section. A section once negotiated stays. False by default.
+    /// </summary>
+    public bool DataChannelSectionRequiresVideo { get; init; }
+
+    /// <summary>
     /// Gets the SCTP settings of the data channel association (retransmission timeouts, receive buffer, and the like). The
     /// connection sets the ports, <see cref="MaxMessageSize"/>, the peer's <c>a=max-message-size</c>, the clock, the logger
     /// and the meter factory from its own options. Used with <see cref="EnableDataChannelSection"/>.
