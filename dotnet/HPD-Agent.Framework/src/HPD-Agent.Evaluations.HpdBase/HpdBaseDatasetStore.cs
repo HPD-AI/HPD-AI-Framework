@@ -19,7 +19,6 @@ namespace HPD.Agent.Evaluations.HpdBase;
 public sealed class HpdBaseDatasetStore : IDatasetStore
 {
     private const string PayloadSchema = "hpd.agent.evaluation-dataset.v1";
-    private const int PageSize = 250;
     private static readonly PrincipalContext StorePrincipal = new()
     {
         AuthenticationState = PrincipalAuthenticationState.System,
@@ -146,8 +145,7 @@ public sealed class HpdBaseDatasetStore : IDatasetStore
         await foreach (HpdBaseDatasetHead head in QueryRecordsAsync(
                            HpdBaseDatasetHead.Collection,
                            query => query
-                               .OrderBy(HpdBaseDatasetHead.Fields.DatasetId)
-                               .Take(PageSize),
+                               .OrderBy(HpdBaseDatasetHead.Fields.DatasetId),
                            ct).ConfigureAwait(false))
         {
             yield return ToDatasetRecord(head);
@@ -183,8 +181,7 @@ public sealed class HpdBaseDatasetStore : IDatasetStore
                                    HpdBaseDatasetVersion.Fields.DatasetId,
                                    datasetId)
                                .OrderBy(
-                                   HpdBaseDatasetVersion.Fields.RegisteredAt)
-                               .Take(PageSize),
+                                   HpdBaseDatasetVersion.Fields.RegisteredAt),
                            ct).ConfigureAwait(false))
         {
             yield return ToVersionRecord(version);
@@ -266,8 +263,7 @@ public sealed class HpdBaseDatasetStore : IDatasetStore
                                    HpdBaseDatasetVersion.Fields.DatasetId,
                                    datasetId)
                                .OrderBy(
-                                   HpdBaseDatasetVersion.Fields.RegisteredAt)
-                               .Take(PageSize),
+                                   HpdBaseDatasetVersion.Fields.RegisteredAt),
                            ct).ConfigureAwait(false))
         {
             Dataset<TInput> dataset = DeserializeDataset(record, codec);
@@ -654,22 +650,9 @@ public sealed class HpdBaseDatasetStore : IDatasetStore
         Func<BaseQuery<T>, BaseQuery<T>> configure,
         [EnumeratorCancellation] CancellationToken cancellationToken)
     {
-        BaseQuery<T> query = configure(_session.Collection(collection).Query());
-        while (true)
-        {
-            BasePage<BaseRecord<T>> page = (await query.PageAsync(
-                    cancellationToken).ConfigureAwait(false))
-                .RequireValue();
-            foreach (BaseRecord<T> item in page.Items)
-                yield return item.Value;
-
-            if (!page.Page.HasMore ||
-                string.IsNullOrWhiteSpace(page.Page.NextCursor))
-            {
-                yield break;
-            }
-            query = query.ContinueFrom(page.Page.NextCursor);
-        }
+        await foreach (BaseRecord<T> item in configure(_session.Collection(collection).Query())
+                           .StreamAsync(int.MaxValue, cancellationToken).ConfigureAwait(false))
+            yield return item.Value;
     }
 
     private static RecordId HeadRecordId(string datasetId) =>

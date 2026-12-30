@@ -161,6 +161,84 @@ public sealed class HpdBaseWorkflowStoreTests
         }
     }
 
+    [Fact]
+    public async Task WorkflowStore_ListsMoreWorkflowsAndRunsThanOnePage()
+    {
+        string database = TemporaryDatabase();
+        try
+        {
+            await using ServiceProvider services = await CreateProviderAsync(database);
+            var graphs = services.GetRequiredService<IGraphDefinitionStore>();
+            var journals = (IGraphJournalStore)graphs;
+            string[] ids = Enumerable.Range(0, 45).Select(static index => $"id-{index:D3}").ToArray();
+            foreach (string id in ids)
+            {
+                (await graphs.CreateAsync(Graph("v1") with { GraphId = id })).Should().BeTrue();
+                await journals.AppendAsync(id, 0,
+                [
+                    new ExecutionStartedEntry
+                    {
+                        Sequence = 0, At = DateTimeOffset.UtcNow, GraphId = "post", GraphVersion = "1", GraphChecksum = "c",
+                        OwnerKey = "s"
+                    }
+                ]);
+            }
+
+            (await graphs.ListAsync()).Select(static graph => graph.GraphId).Should().Equal(ids);
+            (await journals.ListUnfinishedAsync("s")).Select(static run => run.ExecutionId).Should().BeEquivalentTo(ids);
+            await journals.DeleteOwnedAsync("s");
+            (await journals.ListUnfinishedAsync()).Should().BeEmpty();
+        }
+        finally
+        {
+            ClearDatabase(database);
+        }
+    }
+
+    [Fact]
+    public async Task WorkflowQueue_RunsMoreJobsThanOnePage()
+    {
+        string database = TemporaryDatabase();
+        try
+        {
+            await using ServiceProvider services = await CreateProviderAsync(database);
+            var queue = new HpdBaseWorkflowQueue(services.GetRequiredService<IBaseSessionFactory>())
+                { PollInterval = TimeSpan.FromMilliseconds(50) };
+            string[] ids = Enumerable.Range(0, 45).Select(static index => $"run-{index}").ToArray();
+            foreach (string id in ids)
+                await queue.EnqueueAsync(new QueuedWorkflowRun
+                {
+                    RunId = id, WorkflowId = "post", SessionId = "s", RootThreadId = "t", RequestHash = "h"
+                });
+
+            // No job ends, so none makes room on the first page for the others.
+            var started = new System.Collections.Concurrent.ConcurrentDictionary<string, bool>();
+            var all = new TaskCompletionSource();
+            var end = new TaskCompletionSource();
+            var runner = new Runner(async (job, _) =>
+            {
+                started[job.RunId] = true;
+                if (started.Count == ids.Length)
+                    all.TrySetResult();
+                await end.Task;
+            });
+            await using IAsyncDisposable worker = await queue.StartAsync(runner);
+            try
+            {
+                await Task.WhenAny(all.Task, Task.Delay(TimeSpan.FromSeconds(30)));
+                started.Keys.Should().BeEquivalentTo(ids);
+            }
+            finally
+            {
+                end.SetResult();
+            }
+        }
+        finally
+        {
+            ClearDatabase(database);
+        }
+    }
+
     private static StoredGraph Graph(string version) => new()
     {
         GraphId = "post",
@@ -202,6 +280,8 @@ public sealed class HpdBaseWorkflowStoreTests
             // finish, and the other writers wait that long for their turn.
             .ConfigureRuntime(options =>
             {
+                // Small, so that a test needs few records for more than one page.
+                options.Limits.MaxPageSize = 20;
                 options.Mutations.CommitCompletionTimeout = TimeSpan.FromSeconds(60);
                 options.Mutations.StoreAcquisitionTimeout = TimeSpan.FromSeconds(30);
             })

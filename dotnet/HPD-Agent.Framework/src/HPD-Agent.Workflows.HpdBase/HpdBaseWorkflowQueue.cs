@@ -14,7 +14,6 @@ namespace HPD.Agent.Workflows.HpdBase;
 /// </summary>
 public sealed class HpdBaseWorkflowQueue : IWorkflowQueue
 {
-    private const int PageSize = 250;
     private const string Waiting = "waiting";
     private const string Cancelled = "cancelled";
     private const string Key = "key";
@@ -110,15 +109,10 @@ public sealed class HpdBaseWorkflowQueue : IWorkflowQueue
     private async Task<List<BaseRecord<HpdBaseWorkflowJob>>> ListAsync(CancellationToken cancellationToken)
     {
         var jobs = new List<BaseRecord<HpdBaseWorkflowJob>>();
-        var query = Jobs.Query().OrderBy(HpdBaseWorkflowJob.Fields.JobId).Take(PageSize);
-        while (true)
-        {
-            var page = (await query.PageAsync(cancellationToken).ConfigureAwait(false)).RequireValue();
-            jobs.AddRange(page.Items);
-            if (!page.Page.HasMore || string.IsNullOrWhiteSpace(page.Page.NextCursor))
-                return jobs;
-            query = query.ContinueFrom(page.Page.NextCursor);
-        }
+        await foreach (var item in Jobs.Query().OrderBy(HpdBaseWorkflowJob.Fields.JobId)
+                           .StreamAsync(int.MaxValue, cancellationToken).ConfigureAwait(false))
+            jobs.Add(item);
+        return jobs;
     }
 
     private async Task<BaseRecord<HpdBaseWorkflowJob>?> ReadAsync(string id, CancellationToken cancellationToken)

@@ -141,15 +141,10 @@ public sealed partial class HpdBaseWorkflowStore : IGraphJournalStore
     private async Task<List<HpdBaseWorkflowRun>> ListRunsAsync(CancellationToken ct)
     {
         var runs = new List<HpdBaseWorkflowRun>();
-        var query = Runs.Query().OrderBy(HpdBaseWorkflowRun.Fields.RunId).Take(PageSize);
-        while (true)
-        {
-            var page = (await query.PageAsync(ct).ConfigureAwait(false)).RequireValue();
-            runs.AddRange(page.Items.Select(item => item.Value));
-            if (!page.Page.HasMore || string.IsNullOrWhiteSpace(page.Page.NextCursor))
-                return runs;
-            query = query.ContinueFrom(page.Page.NextCursor);
-        }
+        await foreach (var item in Runs.Query().OrderBy(HpdBaseWorkflowRun.Fields.RunId)
+                           .StreamAsync(int.MaxValue, ct).ConfigureAwait(false))
+            runs.Add(item.Value);
+        return runs;
     }
 
     // Reads the record, changes it, and writes it only if nobody else has since; tries again when somebody has.

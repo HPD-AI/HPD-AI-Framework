@@ -181,6 +181,38 @@ public sealed class HpdBaseDatasetStoreTests
         }
     }
 
+    [Fact]
+    public async Task DatasetStore_ListsMoreDatasetsAndVersionsThanOnePage()
+    {
+        string database = TemporaryDatabase();
+        DateTimeOffset start = new(2026, 1, 1, 0, 0, 0, TimeSpan.Zero);
+        try
+        {
+            await using ServiceProvider provider = await CreateProviderAsync(database);
+            IDatasetStore store = provider.GetRequiredService<IDatasetStore>();
+            string[] ids = Enumerable.Range(0, 45).Select(static index => $"id-{index:D3}").ToArray();
+            for (var index = 0; index < ids.Length; index++)
+            {
+                var options = new DatasetRegistrationOptions<string> { RegisteredAt = start.AddDays(index) };
+                Dataset<string> version = Dataset(ids[index], [Case("case-a", "input " + index, "truth")]);
+                await store.RegisterDatasetVersionAsync(version, options);
+                await store.RegisterDatasetVersionAsync(
+                    new Dataset<string> { DatasetId = ids[index], Version = "v1", Cases = version.Cases }, options);
+            }
+
+            (await store.ListDatasetsAsync().Select(static dataset => dataset.DatasetId).ToArrayAsync())
+                .Should().Equal([.. ids, "support"]);
+            (await store.GetDatasetVersionsAsync("support").Select(static version => version.Version).ToArrayAsync())
+                .Should().Equal(ids);
+            (await store.GetActiveCasesAsync<string>("support", start.AddDays(100)).ToArrayAsync())
+                .Should().ContainSingle().Which.Input.Should().Be("input 44");
+        }
+        finally
+        {
+            ClearDatabase(database);
+        }
+    }
+
     private static Dataset<string> Dataset(
         string version,
         IReadOnlyList<EvalCase<string>> cases) => new()
@@ -231,6 +263,8 @@ public sealed class HpdBaseDatasetStoreTests
             // finish, and the other writers wait that long for their turn.
             .ConfigureRuntime(options =>
             {
+                // Small, so that a test needs few records for more than one page.
+                options.Limits.MaxPageSize = 20;
                 options.Mutations.CommitCompletionTimeout = TimeSpan.FromSeconds(60);
                 options.Mutations.StoreAcquisitionTimeout = TimeSpan.FromSeconds(30);
             })

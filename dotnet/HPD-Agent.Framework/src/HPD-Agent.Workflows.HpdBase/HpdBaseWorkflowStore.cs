@@ -11,7 +11,6 @@ namespace HPD.Agent.Workflows.HpdBase;
 /// <summary>Keeps saved workflows, and the journals of their runs, in HPD Base collections.</summary>
 public sealed partial class HpdBaseWorkflowStore : IGraphDefinitionStore
 {
-    private const int PageSize = 250;
     private static readonly PrincipalContext StorePrincipal = new()
     {
         AuthenticationState = PrincipalAuthenticationState.System,
@@ -95,28 +94,21 @@ public sealed partial class HpdBaseWorkflowStore : IGraphDefinitionStore
     public async Task<IReadOnlyList<StoredGraphSummary>> ListAsync(CancellationToken ct = default)
     {
         var summaries = new List<StoredGraphSummary>();
-        var query = Collection.Query().OrderBy(HpdBaseWorkflowDefinition.Fields.WorkflowId).Take(PageSize);
-        while (true)
+        await foreach (var item in Collection.Query().OrderBy(HpdBaseWorkflowDefinition.Fields.WorkflowId)
+                           .StreamAsync(int.MaxValue, ct).ConfigureAwait(false))
         {
-            var page = (await query.PageAsync(ct).ConfigureAwait(false)).RequireValue();
-            foreach (var item in page.Items)
+            var graph = Read(item.Value.Payload, item.Value.WorkflowId);
+            summaries.Add(new StoredGraphSummary
             {
-                var graph = Read(item.Value.Payload, item.Value.WorkflowId);
-                summaries.Add(new StoredGraphSummary
-                {
-                    GraphId = graph.GraphId,
-                    Name = graph.Name,
-                    GraphVersion = graph.GraphVersion,
-                    CreatedAt = graph.CreatedAt,
-                    UpdatedAt = graph.UpdatedAt,
-                    Description = graph.Description
-                });
-            }
-
-            if (!page.Page.HasMore || string.IsNullOrWhiteSpace(page.Page.NextCursor))
-                return summaries;
-            query = query.ContinueFrom(page.Page.NextCursor);
+                GraphId = graph.GraphId,
+                Name = graph.Name,
+                GraphVersion = graph.GraphVersion,
+                CreatedAt = graph.CreatedAt,
+                UpdatedAt = graph.UpdatedAt,
+                Description = graph.Description
+            });
         }
+        return summaries;
     }
 
     private async Task<BaseRecord<HpdBaseWorkflowDefinition>?> FindAsync(string graphId, CancellationToken ct)

@@ -222,6 +222,31 @@ public sealed class GraphJournalStoreTests : IAsyncLifetime
         new FileInfo(path).Length.Should().Be(length);
     }
 
+    [Fact(Timeout = 60_000)]
+    public async Task ABaseStoreOnSqliteListsMoreExecutionsThanOnePage()
+    {
+        var database = Path.Combine(Path.GetTempPath(), $"hpd-graph-pages-{Guid.NewGuid():N}.db");
+        try
+        {
+            await using var host = await BaseGraphTestHost.CreateAsync(
+                configure: builder => builder.ConfigureRuntime(options => options.Limits.MaxPageSize = 20), sqlite: database);
+            var store = new BaseGraphJournalStore(host.GetRequiredService<IBaseSessionFactory>(), _time);
+            var ids = Enumerable.Range(0, 45).Select(index => $"run-{index:D3}").ToArray();
+            foreach (var id in ids)
+                await store.AppendAsync(id, 0, [Started()]);
+
+            (await store.ListUnfinishedAsync()).Select(execution => execution.ExecutionId).Should().BeEquivalentTo(ids);
+            await store.DeleteOwnedAsync("session-1");
+            (await store.ListUnfinishedAsync()).Should().BeEmpty();
+        }
+        finally
+        {
+            Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
+            foreach (var file in new[] { database, database + "-wal", database + "-shm" })
+                File.Delete(file);
+        }
+    }
+
     private sealed class ManualTime : TimeProvider
     {
         private DateTimeOffset _now = new(2026, 1, 1, 0, 0, 0, TimeSpan.Zero);
