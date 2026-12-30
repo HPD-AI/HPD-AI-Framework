@@ -194,12 +194,13 @@ public sealed class TurnAllocationRefreshTests
     [Fact]
     public async Task RefreshLoop_ReportsFailureThenExpiryWhenTheServerStopsAnswering()
     {
-        await using var server = new FakeTurnServer { LifetimeSeconds = 1 };
+        // The first refresh fails after half a second, long before the allocation ends: a busy machine must not turn the order round.
+        await using var server = new FakeTurnServer { LifetimeSeconds = 3 };
         await using TurnRelayAllocation allocation = await AllocateAsync(
             server,
             new TurnRefreshPolicy
             {
-                AllocationRefreshMargin = TimeSpan.FromMilliseconds(700),
+                AllocationRefreshMargin = TimeSpan.FromMilliseconds(2700),
                 BindingRefreshInterval = TimeSpan.FromHours(1),
                 RetryInterval = TimeSpan.FromMilliseconds(100)
             },
