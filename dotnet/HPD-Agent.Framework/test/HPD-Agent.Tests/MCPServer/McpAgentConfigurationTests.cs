@@ -775,6 +775,36 @@ public sealed class McpAgentConfigurationTests
     }
 
     [Fact]
+    public async Task Runtime_CollapsedMcp_CalledWithAToolsArguments_IsOpened_NotShownAsFailed()
+    {
+        var handler = new DeclarativeMcpHandler();
+        using var http = new HttpClient(handler);
+        var chat = new FakeChatClient();
+        chat.EnqueueToolCalls(("MCP_inline", "expand", new Dictionary<string, object?> { ["request"] = "inline_echo" }));
+        chat.EnqueueToolCalls(("inline_echo", "invoke", new Dictionary<string, object?>()));
+        chat.EnqueueTextResponse("Completed.");
+        var config = new AgentConfig
+        {
+            Mcp = new AgentMcpConfig { Servers = [new McpServerConfig
+            {
+                Name = "inline", Transport = "http", Endpoint = new Uri("https://inline.test/mcp"), EnableCollapsing = true
+            }] }
+        };
+        await using var agent = await new AgentRuntimeBuilder()
+            .WithEventComposition(TestEventComposition.Current)
+            .AddAgent(config.Name, config.WithChatClient(chat).WithMcpOptions(options => options.HttpClientFactory = _ => http))
+            .BuildAsync();
+        var session = await agent.CreateSessionAsync("opened-with-arguments");
+
+        await session.RunAsync("Use the inline tool.");
+
+        Assert.Single(handler.InvokedTools);
+        var opened = (await agent.SessionStore!.CollectThreadEventsAsync(session.Key))!.OfType<ToolCallResultEvent>().Single(e => e.CallId == "expand");
+        Assert.Contains("inline server expanded", opened.Result.Text);
+        Assert.DoesNotContain("error", opened.Result.Text);
+    }
+
+    [Fact]
     public async Task Runtime_CollapsedMcp_ContainerActivationIsExemptFromPermissionResolution()
     {
         var handler = new DeclarativeMcpHandler();

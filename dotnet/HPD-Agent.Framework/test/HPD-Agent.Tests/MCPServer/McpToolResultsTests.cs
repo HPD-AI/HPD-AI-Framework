@@ -53,6 +53,31 @@ public sealed class McpToolResultsTests
         Assert.Equal(["two files", """{"count":2}"""], Assert.IsAssignableFrom<IEnumerable<AIContent>>(McpToolResults.ToModel(result)).Cast<TextContent>().Select(t => t.Text));
     }
 
+    [Theory]
+    [InlineData("""{"content":"buy milk\n"}""", "buy milk\n")]
+    [InlineData("""{"result":"42"}""", "42")]
+    [InlineData("""{"result":42}""", "42")]
+    [InlineData("""{"result":["a","b"]}""", "a", "b")]
+    public void AWrapperAroundTheText_IsNotSentToo(string structured, params string[] texts)
+    {
+        var result = new CallToolResult { Content = [.. texts.Select(static text => new TextContentBlock { Text = text })], StructuredContent = Json(structured) };
+
+        var model = McpToolResults.ToModel(result);
+
+        Assert.Equal(texts, (model as IEnumerable<AIContent> ?? [Assert.IsType<TextContent>(model)]).Cast<TextContent>().Select(static t => t.Text));
+    }
+
+    [Theory]
+    [InlineData("""{"result":["a","c"]}""")]
+    [InlineData("""{"result":["a"]}""")]
+    [InlineData("""{"result":"a","more":1}""")]
+    public void AWrapperThatSaysMore_IsSentToo(string structured)
+    {
+        var result = new CallToolResult { Content = [new TextContentBlock { Text = "a" }, new TextContentBlock { Text = "b" }], StructuredContent = Json(structured) };
+
+        Assert.Equal(3, Assert.IsAssignableFrom<IEnumerable<AIContent>>(McpToolResults.ToModel(result)).Count());
+    }
+
     [Fact]
     public void ATextResult_IsItsText_AndAnEmptyOneIsNothing()
     {

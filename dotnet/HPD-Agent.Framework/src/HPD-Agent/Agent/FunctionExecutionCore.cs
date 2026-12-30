@@ -364,7 +364,12 @@ internal sealed class FunctionExecutionCore
         {
             var ingressProvenance = FunctionArgumentIngressProvenance.Original;
             AIFunctionArguments source;
-            if (functionCall.Arguments is AIFunctionArguments supplied &&
+            if (ContainerMiddleware.OpensWithoutItsArguments(agentContext.State, functionCall.CallId))
+            {
+                source = CreateInvocationArguments(new Dictionary<string, object?>());
+                ingressProvenance = FunctionArgumentIngressProvenance.Canonicalized;
+            }
+            else if (functionCall.Arguments is AIFunctionArguments supplied &&
                 supplied.GetJson().ValueKind != JsonValueKind.Undefined)
             {
                 source = supplied;

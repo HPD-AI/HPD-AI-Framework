@@ -434,8 +434,8 @@ internal static class ThreadProjector
 
     private static object? ToResultObject(ToolResultPayload payload, string sessionId)
     {
-        if (payload.Json is { } json)
-            return json.Clone();
+        if (payload.Json is { } whole)
+            return whole.Clone();
 
         if (payload.Content is { Count: > 0 } content &&
             content.Any(part => part is ClientTools.BinaryContent { Data: not null } binary &&
@@ -448,6 +448,9 @@ internal static class ThreadProjector
                 {
                     case ClientTools.TextContent text:
                         parts.Add(new TextContent(text.Text));
+                        break;
+                    case ClientTools.JsonContent json:
+                        parts.Add(new TextContent(json.Value.GetRawText()));
                         break;
                     case ClientTools.BinaryContent stored when IsStored(stored):
                         // Stored media: the session's content id, materialized for the provider at each request.

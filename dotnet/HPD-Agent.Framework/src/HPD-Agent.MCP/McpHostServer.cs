@@ -19,6 +19,7 @@ internal sealed class McpHostServer : IAgentCompanion
     private readonly StringBuilder _errors = new();
     private readonly Task _readErrors;
     private volatile bool _outputEnded;
+    private volatile string? _reason;
     private int _disposed;
 
     private McpHostServer(Process process)
@@ -56,7 +57,7 @@ internal sealed class McpHostServer : IAgentCompanion
     public async ValueTask<string?> FindEndAsync(CancellationToken cancellationToken = default)
     {
         if (Volatile.Read(ref _disposed) != 0)
-            return "It was ended.";
+            return _reason ?? "It was ended.";
         if (!_process.HasExited)
         {
             if (!_outputEnded)
@@ -78,6 +79,8 @@ internal sealed class McpHostServer : IAgentCompanion
 
     public async ValueTask DisposeAsync()
     {
+        // Who closes one that ended by itself can still ask why.
+        _reason ??= await FindEndAsync().ConfigureAwait(false);
         if (Interlocked.Exchange(ref _disposed, 1) != 0)
             return;
         // The end of its input tells it to end.

@@ -175,6 +175,19 @@ public sealed class McpServerPlaceTests : IDisposable
         finally { System.Environment.SetEnvironmentVariable("HPD_TEST_APP_KEY", null); }
     }
 
+    [Fact]
+    public async Task OneThatEndsWhileItStarts_SaysWhy()
+    {
+        if (OperatingSystem.IsWindows())
+            return; // The server is a shell script.
+        await using var runtime = await Runtime(Client("where"), static _ => { }, manifest:
+            """{"servers":[{"name":"shell","transport":"stdio","command":"sh","arguments":["-c","echo 'no such module' >&2; exit 3"]}]}""").BuildAsync();
+
+        var error = await RefusalAsync(runtime);
+        Assert.Contains("ended while it started", error);
+        Assert.Contains("code 3: no such module", error);
+    }
+
     private static FakeChatClient Client(params string[] tools)
     {
         var client = new FakeChatClient();

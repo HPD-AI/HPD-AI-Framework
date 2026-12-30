@@ -990,6 +990,8 @@ public abstract class AgentEnvironmentConformanceTests : IDisposable
             string reason = Assert.IsType<string>(await companion.FindEndAsync());
             Assert.Contains("code 3", reason);
             Assert.Contains("no such account", reason);
+            await companion.DisposeAsync();
+            Assert.Equal(reason, await companion.FindEndAsync());
         }
 
         // Whether it was started at all is known at once or a moment later.

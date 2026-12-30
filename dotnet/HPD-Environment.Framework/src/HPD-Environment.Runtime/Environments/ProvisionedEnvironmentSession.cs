@@ -157,6 +157,7 @@ internal sealed class ProvisionedEnvironmentSession(
         private readonly SemaphoreSlim _gate = new(1, 1);
         private ProvisionedUnit? _unit;
         private Stream? _pipe;
+        private string? _reason;
         private bool _ended;
 
         public string Sandbox => sandbox;
@@ -183,11 +184,13 @@ internal sealed class ProvisionedEnvironmentSession(
         public async ValueTask<string?> FindEndAsync(CancellationToken cancellationToken = default)
         {
             if (Volatile.Read(ref _ended) || _unit is not { } unit)
-                return $"'{name}' was ended.";
-            return unit.Sandbox.Services?.Services.SingleOrDefault() is { State: SandboxServiceState.Failed or SandboxServiceState.Stopped } status
-                ? $"'{name}' {status.Message ?? "ended"}"
-                : await unit.Sandbox.FindEndAsync(cancellationToken).ConfigureAwait(false);
+                return _reason ?? $"'{name}' was ended.";
+            return EndOf(unit) ?? await unit.Sandbox.FindEndAsync(cancellationToken).ConfigureAwait(false);
         }
+
+        private string? EndOf(ProvisionedUnit unit) =>
+            unit.Sandbox.Services?.Services.SingleOrDefault() is { State: SandboxServiceState.Failed or SandboxServiceState.Stopped } status
+                ? $"'{name}' {status.Message ?? "ended"}" : null;
 
         public async ValueTask DisposeAsync()
         {
@@ -209,6 +212,8 @@ internal sealed class ProvisionedEnvironmentSession(
             {
                 if (_ended)
                     return;
+                // Who closes one that ended by itself can still ask why.
+                _reason = _unit is { } running ? EndOf(running) : null;
                 Volatile.Write(ref _ended, true);
                 if (_unit is { } unit)
                     await unit.DisposeAsync().ConfigureAwait(false);
