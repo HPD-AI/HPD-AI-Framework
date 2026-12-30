@@ -286,6 +286,69 @@ internal sealed unsafe class MlxOps(MlxLibrary library) : IDisposable
     /// <summary>One operation. Gives its result, in its shape.</summary>
     /// <param name="inputs">The values of its inputs, each in its shape.</param>
     /// <param name="scale">For a product with a ternary weight, its scale.</param>
+    /// <summary>A user's operation: its Metal code, as a kernel of MLX.</summary>
+    private mlx_array_ User(UserOperation operation, Tensor t, ReadOnlySpan<mlx_array_> inputs)
+    {
+        if (operation.Metal is not { } code)
+            throw new NotSupportedException($"{operation.Name} has no Metal code, which it needs to run on a Mac's graphics processor.");
+        if (!library.Gpu)
+            throw new NotSupportedException(
+                $"{operation.Name} cannot run here: MLX has no graphics processor, and runs no code of yours without one.");
+
+        var shape = operation.Shape;
+        var sizes = new int[shape.Names.Length];
+        for (int i = 0; i < shape.Inputs.Length; i++)
+            for (int d = 0; d < shape.Inputs[i].Length; d++)
+                sizes[shape.Names.IndexOf(shape.Inputs[i][d])] = t.Inputs[i].Sizes[d];
+        int threads = 1;
+        foreach (char axis in code.Threads)
+            threads = checked(threads * sizes[shape.Names.IndexOf(axis)]);
+
+        var names = mlx_vector_string_new();
+        var made = mlx_vector_string_new();
+        var given = mlx_vector_array_new();
+        var taken = mlx_vector_array_new();
+        var config = mlx_fast_metal_kernel_config_new();
+        mlx_fast_metal_kernel_ kernel = default;
+        try
+        {
+            for (int i = 0; i < shape.Inputs.Length; i++)
+            {
+                fixed (byte* name = Utf8($"input{i}"))
+                    MlxLibrary.Check(mlx_vector_string_append_value(names, (sbyte*)name), "name an input");
+                MlxLibrary.Check(mlx_vector_array_append_value(given, inputs[i]), "give an argument");
+            }
+            fixed (byte* output = "output\0"u8, header = "\0"u8, name = Utf8(operation.Name), source = Utf8(code.Source))
+            {
+                MlxLibrary.Check(mlx_vector_string_append_value(made, (sbyte*)output), "name the output");
+                kernel = mlx_fast_metal_kernel_new((sbyte*)name, names, made, (sbyte*)source, (sbyte*)header, true, false);
+            }
+            for (int i = 0; i < sizes.Length; i++)
+                fixed (byte* name = Utf8(shape.Names[i].ToString()))
+                    MlxLibrary.Check(mlx_fast_metal_kernel_config_add_template_arg_int(config, (sbyte*)name, sizes[i]), "give a size");
+            fixed (int* result = t.Sizes)
+                MlxLibrary.Check(mlx_fast_metal_kernel_config_add_output_arg(config, result, (nuint)t.Sizes.Length, mlx_dtype_.MLX_FLOAT32), "shape the output");
+            MlxLibrary.Check(mlx_fast_metal_kernel_config_set_grid(config, threads, 1, 1), "set the threads");
+            MlxLibrary.Check(mlx_fast_metal_kernel_config_set_thread_group(config, Math.Min(code.Group, threads), 1, 1), "set the threads");
+            MlxLibrary.Check(mlx_fast_metal_kernel_apply(&taken, kernel, given, config, _s), $"run the Metal code of {operation.Name}");
+
+            var one = mlx_array_new();
+            return Made(one, mlx_vector_array_get(&one, taken, 0), "take a result");
+        }
+        finally
+        {
+            if (kernel.ctx != null)
+                mlx_fast_metal_kernel_free(kernel);
+            mlx_fast_metal_kernel_config_free(config);
+            mlx_vector_array_free(given);
+            mlx_vector_array_free(taken);
+            mlx_vector_string_free(names);
+            mlx_vector_string_free(made);
+        }
+
+        static byte[] Utf8(string text) => System.Text.Encoding.UTF8.GetBytes(text + "\0");
+    }
+
     public mlx_array_ Step(Tensor t, ReadOnlySpan<mlx_array_> inputs, mlx_array_ scale)
     {
         int[] sizes = t.Sizes;
@@ -294,6 +357,8 @@ internal sealed unsafe class MlxOps(MlxLibrary library) : IDisposable
 
         switch (t.Op)
         {
+            case Op.User:
+                return User((UserOperation)t.Operation, t, inputs);
             case Op.Fill:
                 return Full(sizes, t.Value);
             case Op.Constant:

@@ -59,6 +59,12 @@ public readonly ref struct OperationCall
 /// <c>const float*</c> for each input, a <c>float*</c> for the output, and then an <c>int</c> for each axis, in the order in
 /// which the shape first names them.
 /// </param>
+/// <para>
+/// In Metal, the body of the kernel alone, as MLX takes it: the inputs are <c>input0</c>, <c>input1</c> and so on, the
+/// output is <c>output</c>, each axis of the shape is a constant <c>int</c> of its own name, and where a thread is comes from
+/// Metal's attributes, such as <c>thread_position_in_grid</c>. The number of threads is not rounded up.
+/// </para>
+/// </param>
 /// <param name="Threads">
 /// The axes whose sizes, multiplied, are how many threads are wanted, such as "rn". The number launched is that rounded
 /// up to whole groups, so the code checks its bounds.
@@ -97,21 +103,24 @@ public sealed class TensorOperation
     /// </param>
     /// <param name="cuda">The code for an NVIDIA GPU, or null if there is none: a step that runs there is then refused.</param>
     public TensorOperation(
-        string name, string shape, ProcessorCode cpu, GradientRule gradient, string adds = "", GpuCode? cuda = null)
+        string name, string shape, ProcessorCode cpu, GradientRule gradient, string adds = "", GpuCode? cuda = null,
+        GpuCode? metal = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(name);
         ArgumentNullException.ThrowIfNull(cpu);
         ArgumentNullException.ThrowIfNull(gradient);
         var read = OperationShape.Read(shape, adds);
-        if (cuda is not null)
+        foreach (var code in new[] { cuda, metal })
         {
-            ArgumentException.ThrowIfNullOrWhiteSpace(cuda.Source);
-            if (string.IsNullOrEmpty(cuda.Threads) || cuda.Threads.Any(c => !read.Names.Contains(c)))
-                throw new ArgumentException($"The threads of {name}'s GPU code are \"{cuda.Threads}\". Name axes of its shape, \"{shape}\".");
-            if (cuda.Group is < 1 or > 1024)
-                throw new ArgumentException($"A group of threads has from 1 to 1024, not {cuda.Group}.");
+            if (code is null)
+                continue;
+            ArgumentException.ThrowIfNullOrWhiteSpace(code.Source);
+            if (string.IsNullOrEmpty(code.Threads) || code.Threads.Any(c => !read.Names.Contains(c)))
+                throw new ArgumentException($"The threads of {name}'s GPU code are \"{code.Threads}\". Name axes of its shape, \"{shape}\".");
+            if (code.Group is < 1 or > 1024)
+                throw new ArgumentException($"A group of threads has from 1 to 1024, not {code.Group}.");
         }
-        Operation = new(name, read, cpu, gradient, cuda);
+        Operation = new(name, read, cpu, gradient, cuda, metal);
     }
 
     public string Name => Operation.Name;
@@ -193,10 +202,12 @@ internal sealed record OperationShape(string[] Inputs, string Result, string Add
 }
 
 /// <summary>A user's operation as the rest of the library sees one: the same kind of object as each built-in one.</summary>
-internal sealed class UserOperation(string name, OperationShape shape, ProcessorCode cpu, GradientRule gradient, GpuCode? cuda)
+internal sealed class UserOperation(string name, OperationShape shape, ProcessorCode cpu, GradientRule gradient, GpuCode? cuda, GpuCode? metal)
     : Operation(Op.User)
 {
     public GpuCode? Cuda => cuda;
+
+    public GpuCode? Metal => metal;
 
     public override string Name => name;
 

@@ -357,13 +357,21 @@ public static partial class MyGpuOperations
                 result[i] = x[i] * 0.5f;
         }
         """;
+
+    const string HalvedMetal = """
+        uint i = thread_position_in_grid.x;
+        output[i] = input0[i] * 0.5f;
+        """;
 }
 ```
 
 The kernel is named `kernel` and takes each input, the output, and an `int` for every axis of the shape, in the order in
 which the shape first names them. NVIDIA's runtime compiler (NVRTC) compiles it when it first runs; `pip install jax[cuda12]`
 brings it, or set `HPD_ML_NVRTC`. `Check` compares it with your C# when the installed engine runs on the GPU. **It has not yet
-been run on a GPU.** On Apple's engine a step that uses an operation of your own is refused.
+been run on a GPU.**
+
+**For a Mac's graphics processor**, give a `const string HalvedMetal` with the same `Threads`. It is the body of the kernel
+alone, as MLX takes it: `input0`, `input1` and so on, `output`, and each axis as a constant of its name. **This has not yet been run on a Mac.** A step whose operation has no code for the GPU it runs on is refused.
 
 ## Another way to learn
 
@@ -654,7 +662,7 @@ complete.
 | `HPDNN014` | The method of an `[Operation]` is not the partial method that the build can write | `static partial Tensor`, one `Tensor` for each input |
 | `HPDNN015` | The operation has no `...Cpu`, or one that does not fit | Each input, the output, then the sizes it needs |
 | `HPDNN016` | The operation has no `...Gradient`, or one that does not fit | Write it, or say `NoGradient = true` |
-| `HPDNN017` | The GPU code of an operation cannot be used | A `const string ...Cuda`, and `Threads` naming axes of the shape |
+| `HPDNN017` | The GPU code of an operation cannot be used | A `const string ...Cuda` or `...Metal`, and `Threads` naming axes of the shape |
 
 Some layers only show up while the program runs. For a list of layers in a field of type `object`, training in a pipeline and `network.Save`
 stop with an error. For a layer inside an object of yours that you only know by its interface or base type, or one that a function has

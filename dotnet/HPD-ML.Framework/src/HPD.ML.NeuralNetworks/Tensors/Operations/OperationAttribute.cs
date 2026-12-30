@@ -30,7 +30,7 @@ public sealed class OperationAttribute(string shape) : Attribute
     public bool NoGradient { get; set; }
 
     /// <summary>
-    /// With a <c>const string RowDotCuda</c>: the axes whose sizes give how many threads it runs on. See <see cref="GpuCode"/>.
+    /// With a <c>const string RowDotCuda</c> or <c>RowDotMetal</c>: the axes whose sizes give how many threads it runs on. See <see cref="GpuCode"/>.
     /// </summary>
     public string Threads { get; set; } = "";
 

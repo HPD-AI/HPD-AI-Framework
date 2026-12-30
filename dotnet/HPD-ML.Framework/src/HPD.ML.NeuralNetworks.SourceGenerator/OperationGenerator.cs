@@ -116,23 +116,28 @@ public sealed class OperationGenerator : IIncrementalGenerator
                     inputs.Length == 1 ? "Tensor?" : "(" + string.Join(", ", inputs.Select(_ => "Tensor?")) + ")",
                     string.Join(", ", given.Select(p => $"Tensor {p}")) + ", Tensor output, Tensor gradient");
         }
-        // The GPU code: a constant beside the method, and how many threads it runs on.
-        var cuda = type.GetMembers(name + "Cuda").OfType<IFieldSymbol>().SingleOrDefault();
-        bool given2 = cuda is { IsConst: true, Type.SpecialType: SpecialType.System_String };
-        if (cuda is not null && !given2)
-            Wrong(Errors.BadGpuCode, name, $"'{name}Cuda' must be a 'const string'");
-        else if (given2 && (threads.Length == 0 || threads.Any(c => axes.IndexOf(c) < 0)))
+        // The GPU code: a constant for each kind of GPU beside the method, and how many threads it runs on.
+        var written = new List<(string Parameter, string Constant)>();
+        foreach (var (parameter, suffix) in new[] { ("cuda", "Cuda"), ("metal", "Metal") })
+        {
+            if (type.GetMembers(name + suffix).OfType<IFieldSymbol>().SingleOrDefault() is not { } constant)
+                continue;
+            if (constant is { IsConst: true, Type.SpecialType: SpecialType.System_String })
+                written.Add((parameter, name + suffix));
+            else
+                Wrong(Errors.BadGpuCode, name, $"'{name + suffix}' must be a 'const string'");
+        }
+        if (written.Count > 0 && (threads.Length == 0 || threads.Any(c => axes.IndexOf(c) < 0)))
             Wrong(Errors.BadGpuCode, name, "say with Threads = \"...\" which axes of the shape give the number of threads");
-        else if (!given2 && threads.Length > 0)
-            Wrong(Errors.BadGpuCode, name, $"Threads is given, but there is no 'const string {name}Cuda'");
+        else if (written.Count == 0 && threads.Length > 0 && problems.Count == 0)
+            Wrong(Errors.BadGpuCode, name, $"Threads is given, but there is no 'const string {name}Cuda' or '{name}Metal'");
         else if (group is < 1 or > 1024)
             Wrong(Errors.BadGpuCode, name, "a Group has from 1 to 1024 threads");
         if (problems.Count > 0)
             return Refused();
 
-        string code = given2
-            ? $",\n        cuda: new({SymbolText.Escape(name)}Cuda, {SymbolDisplay.FormatLiteral(threads, true)}) {{ Group = {group} }}"
-            : "";
+        string code = string.Concat(written.Select(c =>
+            $",\n        {c.Parameter}: new({SymbolText.Escape(c.Constant)}, {SymbolDisplay.FormatLiteral(threads, true)}) {{ Group = {group} }}"));
         return new(FileName(type, name), Write(method, owners, shape, adds, noGradient, inputs.Length, sizes, code), new(new Problem[0]));
     }
 

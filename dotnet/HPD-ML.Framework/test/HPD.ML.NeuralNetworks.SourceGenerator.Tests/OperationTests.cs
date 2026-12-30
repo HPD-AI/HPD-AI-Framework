@@ -34,6 +34,17 @@ public class OperationTests
             }
             """).Generated);
 
+    [Fact]
+    public void MetalCode_IsPassedOn()
+        => Assert.Contains("metal: new(FMetal, \"r\") { Group = 256 }", Build.Good($$"""
+            public static partial class Mine
+            {
+                [Operation("r -> r", NoGradient = true, Threads = "r")] public static partial Tensor F(Tensor a);
+                {{Cpu}}
+                private const string FMetal = "";
+            }
+            """).Generated);
+
     [Theory]
     [InlineData("""[Operation("r, r")] private static partial Tensor F(Tensor a);""", "HPDNN013")]
     [InlineData("""[Operation("r -> r", Adds = "r")] private static partial Tensor F(Tensor a);""", "HPDNN013")]
