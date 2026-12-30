@@ -113,11 +113,18 @@ internal sealed class HostProcessExecutionUnitProvider(
             ExecutionUnit,
             ExecutionUnitSpec,
             ExecutionUnitStatus>(unit);
-        await isolation.CloseSandboxAsync(unit.Id.Value).ConfigureAwait(false);
-        state.ReleasePrivateTemp(unit.Id.Value);
-        state.ReleaseUnitDesktop(unit.Id.Value);
-        await state.ReleaseUnitSessionAsync(unit.Id.Value).ConfigureAwait(false);
-        state.ReleaseWorkspaces(unit.Id.Value);
+        try
+        {
+            // On Windows its way out ends here, before the filter it leads to: another one could get the same port.
+            state.ReleaseWorkspaces(unit.Id.Value);
+        }
+        finally
+        {
+            await isolation.CloseSandboxAsync(unit.Id.Value).ConfigureAwait(false);
+            state.ReleasePrivateTemp(unit.Id.Value);
+            state.ReleaseUnitDesktop(unit.Id.Value);
+            await state.ReleaseUnitSessionAsync(unit.Id.Value).ConfigureAwait(false);
+        }
     }
 
     public ValueTask<ExecutionUnitStatus> GetStatusAsync(

@@ -86,15 +86,9 @@ public abstract class ProvisionedEnvironment : IAgentEnvironment
     /// <summary>Why a desktop cannot have this folder; null when it can.</summary>
     protected virtual string? RejectDesktopFolder(string name, FolderDefinition folder) => null;
 
-    /// <summary>Whether services of a sandbox can offer ports at all.</summary>
-    protected virtual bool PortsOffered => true;
-
-    /// <summary>Why other programs could reach the ports of a sandbox with this internet access; null when it has a network of its own.</summary>
-    protected virtual string? SharesPorts(SandboxInternet internet) => internet.Mode == NetworkEgressMode.Unrestricted
-        ? "a sandbox with all of the internet has no network of its own" : null;
-
-    /// <summary>Lets the services of a sandbox without a network of its own listen at ports, where that is not allowed anyway.</summary>
-    protected virtual ProcessIsolationPolicy SharePorts(ProcessIsolationPolicy isolation) => isolation;
+    /// <summary>Why services of a sandbox cannot offer ports; null when it has a network of its own, where nothing else reaches them.</summary>
+    protected virtual string? RejectPorts(SandboxInternet internet) => internet.Mode == NetworkEgressMode.Unrestricted
+        ? "a sandbox with all of the internet has no network of its own, so other programs could use them. Name the domains instead." : null;
 
     /// <summary>Why programs of a sandbox cannot be let use Unix sockets among each other without reaching others; null when they can.</summary>
     protected virtual string? RejectUnixSockets(SandboxInternet internet) => null;
@@ -202,8 +196,9 @@ public abstract class ProvisionedEnvironment : IAgentEnvironment
                 request = request with { Isolation = AllowUnixSockets(request.Isolation) };
             }
 
-            if (needs.Services.Any(static service => service.Ports.Count > 0))
-                request = WithPorts(name, sandbox, request);
+            if (needs.Services.Any(static service => service.Ports.Count > 0) && RejectPorts(InternetOf(sandbox)) is { } refusal)
+                throw new AgentEnvironmentException(
+                    EnvironmentErrorCodes.FeatureMissing, $"Part '{name}': its services cannot offer ports: {refusal}");
             return await place.OpenAsync(request with { Services = needs.Services }, token).ConfigureAwait(false);
         });
         try
@@ -244,24 +239,8 @@ public abstract class ProvisionedEnvironment : IAgentEnvironment
         public EnvironmentCommandAccess? Commands => access.Commands;
         public IAgentDesktop? Desktop => access.Desktop;
         public IReadOnlyList<IAgentEnvironmentPart> Parts => access.Parts;
+        public Stream OpenPipe(string service) => sandbox.OpenPipe(service);
         public ValueTask<Stream> ConnectAsync(int port, CancellationToken cancellationToken = default) => sandbox.ConnectAsync(port, cancellationToken);
-    }
-
-    /// <summary>Lets a part's services offer ports, or refuses when others could use them and the definition does not accept that.</summary>
-    private SandboxSessionRequest WithPorts(string name, SandboxDefinition sandbox, SandboxSessionRequest request)
-    {
-        if (!PortsOffered)
-            throw new AgentEnvironmentException(
-                EnvironmentErrorCodes.FeatureMissing,
-                $"Part '{name}': services cannot offer ports in a sandbox here. Use an environment that is a container or a virtual machine.");
-        if (SharesPorts(InternetOf(sandbox)) is not { } reason)
-            return request;
-        if (!sandbox.AllowSharedPorts)
-            throw new AgentEnvironmentException(
-                EnvironmentErrorCodes.FeatureMissing,
-                $"Part '{name}': {reason}, so other programs could use the ports of its services. Set {nameof(SandboxDefinition.AllowSharedPorts)} " +
-                "in its sandbox to accept that, or use an environment that is a container or a virtual machine, with less than all of the internet.");
-        return request with { Isolation = SharePorts(request.Isolation) };
     }
 
     internal SandboxInternet InternetOfDesktops => DesktopInternet;

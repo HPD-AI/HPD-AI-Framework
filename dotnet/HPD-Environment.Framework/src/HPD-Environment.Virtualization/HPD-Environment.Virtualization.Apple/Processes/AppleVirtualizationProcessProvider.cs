@@ -22,8 +22,10 @@ public sealed class AppleVirtualizationProcessProvider : IProcessProvider, IReta
     /// <summary>How long one request may wait in the guest: the helper answers the next one only after it.</summary>
     private static readonly TimeSpan LongestRequest = TimeSpan.FromMilliseconds(20);
 
-    /// <summary>How long nobody asks for what a connection brought: at first, and when it has brought nothing for a while.</summary>
-    private static readonly TimeSpan ShortestPause = TimeSpan.FromMilliseconds(2), LongestPause = TimeSpan.FromMilliseconds(50);
+    /// <summary>How long nobody asks for output: at first, and when there has been none for a while.</summary>
+    private static readonly (TimeSpan Shortest, TimeSpan Longest)
+        Pauses = (TimeSpan.FromMilliseconds(5), TimeSpan.FromMilliseconds(200)),
+        PausesOfOneThatAnswers = (TimeSpan.FromMilliseconds(2), TimeSpan.FromMilliseconds(50));
 
     private static readonly SchemaVersion SchemaVersion = new("v1");
     private static readonly ResourceKind ProcessKind = new("process-invocation");
@@ -58,12 +60,33 @@ public sealed class AppleVirtualizationProcessProvider : IProcessProvider, IReta
         CancellationToken cancellationToken = default)
     {
         AppleVirtualizationProcessInvocationHandle handle = await StartUnlimitedAsync(spec, cancellationToken).ConfigureAwait(false);
-        if (spec.Policy.Timeout is { } timeout && _processes.TryGetValue(ResolveProcess(handle.Handle).Resource.Id.Value, out GuestProcess? process))
-        {
+        AppleVirtualizationLedgerEntry<ProcessInvocation, ProcessInvocationStatus> entry = ResolveProcess(handle.Handle);
+        if (!_processes.TryGetValue(entry.Resource.Id.Value, out GuestProcess? process))
+            return handle;
+        if (output is not null && !IsTerminal(entry.Status))
+            process.Delivery = DeliverAsync(entry, process, output);
+        if (spec.Policy.Timeout is { } timeout)
             _ = EndAfterAsync(handle.Handle, process, timeout);
-        }
-
         return handle;
+    }
+
+    /// <summary>Gives the output to the one who asked for it at the start. The process has to wait while that one does.</summary>
+    private async Task DeliverAsync(
+        AppleVirtualizationLedgerEntry<ProcessInvocation, ProcessInvocationStatus> entry, GuestProcess process, IProcessOutputSink output)
+    {
+        await Task.Yield();
+        try
+        {
+            await foreach (ProcessOutputChunk chunk in ReadAsync(entry, process, CancellationToken.None).ConfigureAwait(false))
+            {
+                if (ShouldStream(process.Spec.Io, chunk.Stream))
+                    await output.OnOutputAsync(chunk, CancellationToken.None).ConfigureAwait(false);
+            }
+        }
+        catch (InvalidOperationException)
+        {
+            // The guest cannot be asked anymore; whoever waits for the process learns that.
+        }
     }
 
     /// <summary>Ends a process that runs for longer than it may, whether anybody waits for it or not.</summary>
@@ -112,8 +135,6 @@ public sealed class AppleVirtualizationProcessProvider : IProcessProvider, IReta
 
         GuestProcess process = Process(entry);
         Interlocked.Increment(ref process.Readers);
-        // Whoever has just written usually waits for an answer.
-        var wrote = new SemaphoreSlim(0, 1);
         ReadOnlyMemory<byte> rest = default;
         var said = new StringBuilder();
         var reason = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -122,38 +143,24 @@ public sealed class AppleVirtualizationProcessProvider : IProcessProvider, IReta
 
         async ValueTask<int> ReadAsync(Memory<byte> into, CancellationToken token)
         {
-            TimeSpan pause = ShortestPause;
-            while (true)
+            while (rest.IsEmpty)
             {
-                if (!rest.IsEmpty)
-                {
-                    int size = Math.Min(rest.Length, into.Length);
-                    rest[..size].CopyTo(into);
-                    rest = rest[size..];
-                    return size;
-                }
-
-                if (process.Unread.TryDequeue(out ProcessOutputChunk chunk))
-                {
-                    if (chunk.Stream == ProcessOutputStream.Stderr)
-                        said.Append(Encoding.UTF8.GetString(chunk.Bytes.Span));
-                    else
-                        rest = chunk.Bytes;
-                    continue;
-                }
-
-                if (process.OutputEnded)
+                if (await NextOutputAsync(entry, process, token).ConfigureAwait(false) is not { } chunk)
                 {
                     reason.TrySetResult(said.ToString());
                     return 0;
                 }
 
-                await TakeOutputAsync(entry, process, token).ConfigureAwait(false);
-                if (!process.Unread.IsEmpty || process.OutputEnded)
-                    continue;
-                pause = await wrote.WaitAsync(pause, token).ConfigureAwait(false) ? ShortestPause
-                    : pause * 1.5 < LongestPause ? pause * 1.5 : LongestPause;
+                if (chunk.Stream == ProcessOutputStream.Stderr)
+                    said.Append(Encoding.UTF8.GetString(chunk.Bytes.Span));
+                else
+                    rest = chunk.Bytes;
             }
+
+            int size = Math.Min(rest.Length, into.Length);
+            rest[..size].CopyTo(into);
+            rest = rest[size..];
+            return size;
         }
 
         async ValueTask WriteAsync(ReadOnlyMemory<byte> bytes, CancellationToken token)
@@ -166,9 +173,6 @@ public sealed class AppleVirtualizationProcessProvider : IProcessProvider, IReta
             {
                 throw new IOException($"The connection to port {port} has ended.", error);
             }
-
-            if (wrote.CurrentCount == 0)
-                wrote.Release();
         }
 
         async Task CloseAsync()
@@ -589,6 +593,15 @@ public sealed class AppleVirtualizationProcessProvider : IProcessProvider, IReta
                 await TakeOutputAsync(entry, guestProcess, cancellationToken).ConfigureAwait(false);
         }
 
+        if (guestProcess.Delivery is { } delivery)
+        {
+            try { await delivery.WaitAsync(guestProcess.Spec.Policy.OutputDrainTimeout, cancellationToken).ConfigureAwait(false); }
+            catch (TimeoutException)
+            {
+                // The one who asked for the output does not take it.
+            }
+        }
+
         guestProcess.Finish();
         if (guestProcess.TimedOut)
         {
@@ -640,28 +653,53 @@ public sealed class AppleVirtualizationProcessProvider : IProcessProvider, IReta
     {
         AppleVirtualizationLedgerEntry<ProcessInvocation, ProcessInvocationStatus> entry = ResolveProcess(process);
         GuestProcess guestProcess = Process(entry);
-        Interlocked.Increment(ref guestProcess.Readers);
+        if (guestProcess.Delivery is { } delivery)
+        {
+            await delivery.WaitAsync(cancellationToken).ConfigureAwait(false);
+            yield break;
+        }
+
+        await foreach (ProcessOutputChunk chunk in ReadAsync(entry, guestProcess, cancellationToken).ConfigureAwait(false))
+            yield return chunk;
+    }
+
+    private async IAsyncEnumerable<ProcessOutputChunk> ReadAsync(
+        AppleVirtualizationLedgerEntry<ProcessInvocation, ProcessInvocationStatus> entry,
+        GuestProcess process,
+        [EnumeratorCancellation] CancellationToken cancellationToken)
+    {
+        Interlocked.Increment(ref process.Readers);
         try
         {
-            for (var pause = new GuestProcessRequests.Pause(); ; await pause.WaitAsync(cancellationToken).ConfigureAwait(false))
-            {
-                while (true)
-                {
-                    if (guestProcess.Unread.IsEmpty)
-                        await TakeOutputAsync(entry, guestProcess, cancellationToken).ConfigureAwait(false);
-                    if (!guestProcess.Unread.TryDequeue(out ProcessOutputChunk chunk))
-                        break;
-                    pause = new GuestProcessRequests.Pause();
-                    yield return chunk;
-                }
-
-                if (guestProcess.OutputEnded && guestProcess.Unread.IsEmpty)
-                    yield break;
-            }
+            while (await NextOutputAsync(entry, process, cancellationToken).ConfigureAwait(false) is { } chunk)
+                yield return chunk;
         }
         finally
         {
-            Interlocked.Decrement(ref guestProcess.Readers);
+            Interlocked.Decrement(ref process.Readers);
+        }
+    }
+
+    /// <summary>Waits for the next piece of output, or for the end of it: null.</summary>
+    private async ValueTask<ProcessOutputChunk?> NextOutputAsync(
+        AppleVirtualizationLedgerEntry<ProcessInvocation, ProcessInvocationStatus> entry, GuestProcess process, CancellationToken cancellationToken)
+    {
+        (TimeSpan shortest, TimeSpan longest) = process.Spec.Io.StandardInput.Kind == ProcessInputKind.Stream ? PausesOfOneThatAnswers : Pauses;
+        TimeSpan pause = shortest;
+        while (true)
+        {
+            // In this order: the last piece is there before the end is.
+            bool ended = process.OutputEnded;
+            if (process.Unread.TryDequeue(out ProcessOutputChunk chunk))
+                return chunk;
+            if (ended)
+                return null;
+            await TakeOutputAsync(entry, process, cancellationToken).ConfigureAwait(false);
+            if (!process.Unread.IsEmpty || process.OutputEnded)
+                continue;
+            // Whoever has just written usually waits for an answer.
+            pause = await process.Wrote.WaitAsync(pause, cancellationToken).ConfigureAwait(false) ? shortest
+                : pause * 1.5 < longest ? pause * 1.5 : longest;
         }
     }
 
@@ -698,8 +736,8 @@ public sealed class AppleVirtualizationProcessProvider : IProcessProvider, IReta
             if (TryCreateOutputChunk(entry, response.ProcessOutputEvent, out ProcessOutputChunk chunk))
             {
                 process.LastSequence = chunk.Sequence;
-                process.OutputEnded = (chunk.Flags & ProcessOutputChunkFlags.Final) != 0;
                 process.Unread.Enqueue(process.Capture.Record(chunk));
+                process.OutputEnded = (chunk.Flags & ProcessOutputChunkFlags.Final) != 0;
             }
             else
             {
@@ -912,6 +950,9 @@ public sealed class AppleVirtualizationProcessProvider : IProcessProvider, IReta
         {
             throw ProcessDiagnostics.ToException(diagnostic);
         }
+
+        if (Process(entry).Wrote is { CurrentCount: 0 } wrote)
+            wrote.Release();
     }
 
     private async ValueTask TryStopForRunCancellationAsync(
@@ -1539,10 +1580,16 @@ public sealed class AppleVirtualizationProcessProvider : IProcessProvider, IReta
         /// <summary>How many are reading. They set the pace: a command waits when nobody takes its output.</summary>
         public int Readers;
 
+        /// <summary>It got input.</summary>
+        public SemaphoreSlim Wrote { get; } = new(0);
+
+        /// <summary>Ends when all output was given to the one who asked for it at the start; null when nobody did.</summary>
+        public Task? Delivery { get; set; }
+
         public ConcurrentQueue<ProcessOutputChunk> Unread { get; } = new();
         public ProcessOutputCapture Capture { get; } = new(spec.Io, spec.Policy.OutputDrainTimeout);
         public long? LastSequence { get; set; }
-        public bool OutputEnded { get; set; }
+        public volatile bool OutputEnded;
 
         /// <summary>It was ended because its time was over.</summary>
         public volatile bool TimedOut;

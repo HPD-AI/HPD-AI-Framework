@@ -22,6 +22,19 @@
     <PackageReference Include="Microsoft.Extensions.Logging" Version="10.0.16" />
   </ItemGroup>
 
+  <!-- The way out of a Windows sandbox, which WindowsNetworkRelay writes to a file and starts. -->
+  <ItemGroup>
+    <ProjectReference Include="../HPD-Environment.Sandboxing.Relay/HPD-Environment.Sandboxing.Relay.csproj"
+                      ReferenceOutputAssembly="false" SkipGetTargetFrameworkProperties="true" GlobalPropertiesToRemove="TargetFramework;RuntimeIdentifier;SelfContained;PublishAot"
+                      OutputItemType="SandboxRelay" PrivateAssets="all" />
+  </ItemGroup>
+
+  <Target Name="EmbedSandboxRelay" AfterTargets="ResolveProjectReferences" BeforeTargets="AssignTargetPaths;SplitResourcesByCulture;CreateManifestResourceNames;CoreCompile">
+    <ItemGroup>
+      <EmbeddedResource Include="@(SandboxRelay)" LogicalName="hpd-sandbox-relay.exe" Type="Non-Resx" WithCulture="false" />
+    </ItemGroup>
+  </Target>
+
   <ItemGroup>
     <InternalsVisibleTo Include="HPD-Environment.HostProcess" />
     <InternalsVisibleTo Include="HPD-Environment.HostProcess.Tests" />

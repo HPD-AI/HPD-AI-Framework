@@ -507,7 +507,7 @@ public sealed class WindowsProcessIsolationBackendTests
 
         var dependencies = await backend.GetDependencyCheckAsync(default);
         dependencies.IsAvailable.Should().BeFalse();
-        dependencies.Errors.Should().Contain(message => message.Contains("cannot enforce blocked or filtered network egress"));
+        dependencies.Errors.Should().Contain(message => message.Contains("blocked or filtered network egress needs an AppContainer"));
 
         Func<Task> wrap = () => backend.WrapCommandAsync(new CommandInvocation("cmd.exe", []), plan, default);
         await wrap.Should().ThrowAsync<PlatformNotSupportedException>();
@@ -537,7 +537,8 @@ public sealed class WindowsProcessIsolationBackendTests
         }, sink: null);
 
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
-        await invocation.StartAppContainerAsync(plan, timeout.Token);
+        using var profile = new WindowsAppContainerProfile();
+        await invocation.StartAppContainerAsync(plan, profile, [], wayOut: null, timeout.Token);
         var result = await invocation.WaitAsync(timeout.Token);
         result.ExitCode.Should().Be(0);
         System.Text.Encoding.UTF8.GetString(result.Output.Stdout.CapturedBytes.Span).Trim().Should().Be("HPD_OK");

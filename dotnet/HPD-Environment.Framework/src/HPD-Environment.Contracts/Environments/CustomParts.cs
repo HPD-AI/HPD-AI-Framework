@@ -72,6 +72,14 @@ public sealed record PartSandboxRequest
 public interface IEnvironmentPartSandbox : IAgentEnvironmentAccess
 {
     /// <summary>
+    /// Opens the pipe of a service with <see cref="SandboxServiceRequest.Pipe"/>, which can be done once. Reading gives what the service
+    /// writes, and nothing once it has ended; writing gives it input; disposing ends its input. When the service has started again, this
+    /// opens the pipe of the new one.
+    /// </summary>
+    /// <exception cref="SandboxRequestException">There is no such service, it has no pipe or an open one, or it is not running.</exception>
+    Stream OpenPipe(string service);
+
+    /// <summary>
     /// Connects to a port that one of the services named in <see cref="SandboxServiceRequest.Ports"/>. Each call is a connection of its own,
     /// which ends when the service does. Nothing is opened on this machine for it, so nobody else can use it.
     /// </summary>

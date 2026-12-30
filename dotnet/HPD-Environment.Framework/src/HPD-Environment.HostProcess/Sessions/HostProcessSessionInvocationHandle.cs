@@ -127,8 +127,8 @@ internal sealed class HostProcessSessionInvocationHandle : IProcessInvocationHan
         (stream == ProcessOutputStream.Stdout ? _stdout : _stderr).Add(bytes, spec.Capture ? spec.MaxCapturedBytes ?? int.MaxValue : 0);
         if (!spec.Stream) return;
         var chunk = new ProcessOutputChunk(Handle, stream, Interlocked.Increment(ref _sequence) - 1, DateTimeOffset.UtcNow, bytes, ProcessOutputChunkFlags.None);
-        await _output.Writer.WriteAsync(chunk, ct).ConfigureAwait(false);
         if (_sink is not null) await _sink.OnOutputAsync(chunk, ct).ConfigureAwait(false);
+        else await _output.Writer.WriteAsync(chunk, ct).ConfigureAwait(false);
     }
 
     private ProcessInvocationResult Result(ProcessCompletionKind kind, int? code, string? diagnostic)

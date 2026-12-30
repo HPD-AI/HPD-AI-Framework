@@ -1,0 +1,29 @@
+<!-- How the app that this ends up in is published says nothing about this program. -->
+<Project Sdk="Microsoft.NET.Sdk" TreatAsLocalProperty="PublishAot;PublishTrimmed;PublishSingleFile;PublishReadyToRun;SelfContained;RuntimeIdentifier;RuntimeIdentifiers">
+  <!--
+    The way out of a Windows sandbox to the filter outside it. It runs on the .NET Framework that is part of Windows, so it is one small file for
+    every processor and builds on every system. HPD-Environment.Sandboxing carries it as a resource.
+  -->
+  <PropertyGroup>
+    <TargetFramework>net472</TargetFramework>
+    <OutputType>Exe</OutputType>
+    <AssemblyName>hpd-sandbox-relay</AssemblyName>
+    <RootNamespace>HPD.Environment.Sandboxing.Relay</RootNamespace>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <DebugType>none</DebugType>
+    <GenerateDocumentationFile>false</GenerateDocumentationFile>
+    <IsPackable>false</IsPackable>
+    <PublishAot>false</PublishAot>
+    <PublishTrimmed>false</PublishTrimmed>
+    <PublishSingleFile>false</PublishSingleFile>
+    <PublishReadyToRun>false</PublishReadyToRun>
+    <SelfContained>false</SelfContained>
+    <RuntimeIdentifier></RuntimeIdentifier>
+    <RuntimeIdentifiers></RuntimeIdentifiers>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Compile Include="../HPD-Environment.Sandboxing/Network/ConnectionCarrier.cs" Link="ConnectionCarrier.cs" />
+  </ItemGroup>
+</Project>

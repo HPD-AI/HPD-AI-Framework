@@ -2,20 +2,22 @@ namespace HPD.Environment.Sandboxing.Platforms.Windows;
 
 using System.Threading.Channels;
 using HPD.Environment.Contracts;
+using HPD.Environment.Sandboxing.Network;
 using Microsoft.Extensions.Logging;
 
 /// <summary>
-/// Windows Host Process execution without OS confinement. The backend is
-/// available only when the caller explicitly permits provider degradation;
+/// Windows Host Process execution in an AppContainer. What that cannot enforce runs
+/// without confinement when the caller explicitly permits provider degradation;
 /// otherwise dependency validation fails closed.
 /// </summary>
 internal sealed class WindowsProcessIsolationBackend(
     SandboxIsolationPlan plan,
+    IHttpProxyServer? httpProxy = null,
     ILogger? logger = null)
     : ISandboxBackend
 {
     private const string NetworkUnavailable =
-        "Windows Host Process cannot enforce blocked or filtered network egress. Use a provider that enforces the requested network policy.";
+        "On Windows, blocked or filtered network egress needs an AppContainer, which cannot enforce the other limits that were asked for. Ask for fewer, or use a provider that enforces them.";
 
     private bool _warningLogged;
 
@@ -33,6 +35,7 @@ internal sealed class WindowsProcessIsolationBackend(
             return Task.FromResult(new PreparedSandboxCommand(command.FileName, command.ArgumentList)
             {
                 UseWindowsAppContainer = true,
+                WindowsFilterPort = httpProxy?.Port,
             });
         RequireDegradedExecution(plan);
         LogDegradation();
@@ -92,7 +95,7 @@ internal sealed class WindowsProcessIsolationBackend(
 
     internal static bool CanUseAppContainer(SandboxIsolationPlan plan) =>
         OperatingSystem.IsWindows() &&
-        plan.Network.Mode == NetworkEgressMode.Blocked &&
+        plan.Network.Mode is NetworkEgressMode.Blocked or NetworkEgressMode.Filtered &&
         plan.Filesystem.Rules.Count == 0 &&
         plan.AuthorityBindings.Count == 0 &&
         plan.Tls.Mode == TlsTrustMode.None &&

@@ -25,6 +25,9 @@ public abstract class AgentEnvironmentConformanceTests : IDisposable
     /// <summary>Skips the test where the provider cannot run.</summary>
     protected abstract void RequireProvider();
 
+    /// <summary>What a test needs that uses no POSIX shell.</summary>
+    protected virtual void RequireSandbox() => RequireProvider();
+
     protected abstract ProvisionedEnvironment Create(string? folder = null, SandboxInternet? internet = null);
 
     public void Dispose()
@@ -545,13 +548,10 @@ public abstract class AgentEnvironmentConformanceTests : IDisposable
         };
     }
 
-    /// <summary>Whether a sandbox has a network of its own. On macOS it uses that of the machine.</summary>
-    protected virtual bool HasOwnNetwork => !OperatingSystem.IsMacOS();
+    /// <summary>Whether a sandbox has a network of its own that can be reached, so that services can offer ports.</summary>
+    protected virtual bool OffersPorts => OperatingSystem.IsLinux();
 
-    /// <summary>Whether services can offer ports here at all.</summary>
-    protected virtual bool OffersPorts => !OperatingSystem.IsWindows();
-
-    protected SandboxDefinition EchoSandbox => new() { Folders = [], Internet = SandboxInternet.Blocked, AllowSharedPorts = !HasOwnNetwork };
+    protected static SandboxDefinition EchoSandbox => new() { Folders = [], Internet = SandboxInternet.Blocked };
 
     protected static async Task<IEnvironmentPartSandbox> OpenEchoAsync(IEnvironmentSession session, string name = "echo") =>
         (IEnvironmentPartSandbox)await Assert.Single((await session.ForAgentAsync(Uses(name))).Parts).OpenAsync();
@@ -596,15 +596,12 @@ public abstract class AgentEnvironmentConformanceTests : IDisposable
 
         Assert.Equal(SandboxErrorCodes.RequestInvalid,
             (await Assert.ThrowsAsync<SandboxRequestException>(async () => await sandbox.ConnectAsync(19517))).Code);
-        if (HasOwnNetwork)
-        {
-            const string Knock =
-                "if command -v perl > /dev/null; then perl -e 'use Socket; socket(S, PF_INET, SOCK_STREAM, 0); print connect(S, sockaddr_in(19515, INADDR_LOOPBACK)) ? \"in\" : \"out\"'; " +
-                "else nc 127.0.0.1 19515 < /dev/null 2> /dev/null && printf in || printf out; fi";
-            Assert.Equal("out", (await RunAsync(await session.ForAgentAsync(new AgentEnvironmentSettings()), Knock)).Output);
-            using var here = new System.Net.Sockets.TcpClient();
-            await Assert.ThrowsAsync<System.Net.Sockets.SocketException>(async () => await here.ConnectAsync(System.Net.IPAddress.Loopback, 19515));
-        }
+        const string Knock =
+            "if command -v perl > /dev/null; then perl -e 'use Socket; socket(S, PF_INET, SOCK_STREAM, 0); print connect(S, sockaddr_in(19515, INADDR_LOOPBACK)) ? \"in\" : \"out\"'; " +
+            "else nc 127.0.0.1 19515 < /dev/null 2> /dev/null && printf in || printf out; fi";
+        Assert.Equal("out", (await RunAsync(await session.ForAgentAsync(new AgentEnvironmentSettings()), Knock)).Output);
+        using var here = new System.Net.Sockets.TcpClient();
+        await Assert.ThrowsAsync<System.Net.Sockets.SocketException>(async () => await here.ConnectAsync(System.Net.IPAddress.Loopback, 19515));
     }
 
     [SkippableFact]
@@ -645,32 +642,98 @@ public abstract class AgentEnvironmentConformanceTests : IDisposable
     }
 
     [SkippableFact]
-    public async Task PortsThatOthersCouldUse_AreRefused_UnlessThePartAcceptsIt()
+    public async Task PortsThatOthersCouldUse_AreRefused()
     {
         RequireProvider();
-        var internet = HasOwnNetwork ? SandboxInternet.All : SandboxInternet.Blocked;
+        var internet = OffersPorts ? SandboxInternet.All : SandboxInternet.Blocked;
         ProvisionedEnvironment environment;
         try { environment = Create(Project, internet); }
-        catch (ArgumentException) { environment = Create(Project); }
+        catch (ArgumentException) { throw new SkipException("Every sandbox here has a network of its own."); }
+        Skip.If(environment.Internet != internet, "Every sandbox here has a network of its own.");
         environment.Parts["echo"] = new EchoDefinition { Sandbox = new() { Folders = [] }, Services = [EchoDefinition.Service("one", 19519)] };
-        environment.Parts["accepted"] = new EchoDefinition
-        {
-            Sandbox = new() { Folders = [], AllowSharedPorts = true }, Services = [EchoDefinition.Service("one", 19519)],
-        };
         await using var session = await OpenAsync(environment);
 
-        if (!OffersPorts)
+        Assert.Equal(EnvironmentErrorCodes.FeatureMissing,
+            (await Assert.ThrowsAsync<AgentEnvironmentException>(() => OpenEchoAsync(session))).Code);
+    }
+
+    /// <summary>A service that sends back what it gets, and ends when its input does.</summary>
+    protected static SandboxServiceRequest PipeService(string name) => new()
+    {
+        Name = name,
+        Command = OperatingSystem.IsWindows()
+            ? ["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", "[Console]::OpenStandardInput().CopyTo([Console]::OpenStandardOutput())"]
+            : ["/bin/sh", "-c", "echo not-in-the-pipe >&2; exec cat"],
+        Pipe = true,
+        Restart = SandboxServiceRestart.Never,
+    };
+
+    [SkippableFact]
+    public async Task APart_HasAPipeToItsService_WhichEndsWithIt()
+    {
+        RequireSandbox();
+        var environment = Create(Project);
+        environment.Parts["echo"] = new EchoDefinition
         {
-            Assert.Equal(EnvironmentErrorCodes.FeatureMissing,
-                (await Assert.ThrowsAsync<AgentEnvironmentException>(() => OpenEchoAsync(session, "accepted"))).Code);
-            return;
+            Sandbox = EchoSandbox,
+            Services =
+            [
+                PipeService("one"),
+                new()
+                {
+                    Name = "two",
+                    Command = OperatingSystem.IsWindows() ? ["powershell.exe", "-NoProfile", "-Command", "Start-Sleep 60"] : ["/bin/sh", "-c", "sleep 60"],
+                },
+            ],
+        };
+        await using var session = await OpenAsync(environment);
+        var sandbox = await OpenEchoAsync(session);
+
+        await using var pipe = sandbox.OpenPipe("one");
+        foreach (string refused in new[] { "one", "two", "three" })
+            Assert.Equal(SandboxErrorCodes.RequestInvalid, Assert.Throws<SandboxRequestException>(() => sandbox.OpenPipe(refused)).Code);
+        byte[] answer = new byte[2];
+        await pipe.WriteAsync("hi"u8.ToArray());
+        await pipe.ReadExactlyAsync(answer).AsTask().WaitAsync(TimeSpan.FromSeconds(30));
+        Assert.Equal("hi"u8.ToArray(), answer);
+
+        // Larger than any buffer on the way.
+        byte[] sent = System.Security.Cryptography.RandomNumberGenerator.GetBytes(3_000_001), back = new byte[sent.Length];
+        var writing = pipe.WriteAsync(sent).AsTask();
+        await pipe.ReadExactlyAsync(back).AsTask().WaitAsync(TimeSpan.FromSeconds(60));
+        await writing;
+        Assert.True(sent.AsSpan().SequenceEqual(back));
+
+        await session.DisposeAsync();
+        Assert.Equal(0, await pipe.ReadAsync(new byte[1]).AsTask().WaitAsync(TimeSpan.FromSeconds(20)));
+        await Assert.ThrowsAsync<IOException>(async () => await pipe.WriteAsync(new byte[1]));
+    }
+
+    [SkippableFact]
+    public async Task AServiceThatStartsAgain_HasANewPipe()
+    {
+        RequireSandbox();
+        var environment = Create(Project);
+        environment.Parts["echo"] = new EchoDefinition
+        {
+            Sandbox = EchoSandbox, Services = [PipeService("one") with { Restart = SandboxServiceRestart.Always }],
+        };
+        await using var session = await OpenAsync(environment);
+        var sandbox = await OpenEchoAsync(session);
+        await sandbox.OpenPipe("one").DisposeAsync();
+
+        Stream? pipe = null;
+        for (var wait = System.Diagnostics.Stopwatch.StartNew(); pipe is null;)
+        {
+            try { pipe = sandbox.OpenPipe("one"); }
+            catch (SandboxRequestException) when (wait.Elapsed < TimeSpan.FromSeconds(30)) { await Task.Delay(50); }
         }
 
-        Skip.If(environment.Internet != internet, "Every sandbox here has a network of its own.");
-        var refused = await Assert.ThrowsAsync<AgentEnvironmentException>(() => OpenEchoAsync(session));
-        Assert.Equal(EnvironmentErrorCodes.FeatureMissing, refused.Code);
-        Assert.Contains(nameof(SandboxDefinition.AllowSharedPorts), refused.Message);
-        Assert.Equal("hello", await EchoAsync(await OpenEchoAsync(session, "accepted"), 19519, "hello"));
+        byte[] answer = new byte[5];
+        await pipe.WriteAsync("again"u8.ToArray());
+        await pipe.ReadExactlyAsync(answer).AsTask().WaitAsync(TimeSpan.FromSeconds(30));
+        Assert.Equal("again"u8.ToArray(), answer);
+        await pipe.DisposeAsync();
     }
 
     [Fact]

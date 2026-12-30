@@ -193,11 +193,8 @@ internal sealed class MacOSProcessIsolationBackend : ISandboxBackend
         // Proxy environment variables
         if (httpProxyPort.HasValue)
         {
-            var httpProxy = $"http://127.0.0.1:{httpProxyPort.Value}";
-            environment["HTTP_PROXY"] = httpProxy;
-            environment["HTTPS_PROXY"] = httpProxy;
-            environment["http_proxy"] = httpProxy;
-            environment["https_proxy"] = httpProxy;
+            foreach (var (name, value) in ProxyVariables.At(httpProxyPort.Value))
+                environment[name] = value;
         }
 
         if (socksProxyPort.HasValue)
@@ -206,11 +203,6 @@ internal sealed class MacOSProcessIsolationBackend : ISandboxBackend
             environment["ALL_PROXY"] = socksProxy;
             environment["all_proxy"] = socksProxy;
         }
-
-        // NO_PROXY for local addresses
-        var noProxy = "localhost,127.0.0.1,::1,*.local,.local";
-        environment["NO_PROXY"] = noProxy;
-        environment["no_proxy"] = noProxy;
 
         foreach (var (key, value) in plan.Environment.InjectedVariables)
             environment[key] = value;

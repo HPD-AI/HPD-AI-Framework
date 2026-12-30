@@ -169,7 +169,7 @@ public sealed class SandboxIsolationManager : IAsyncDisposable
             {
                 PlatformType.Linux => new LinuxProcessIsolationBackend(plan, HttpProxy, _socksProxy, logger, linux),
                 PlatformType.MacOS => new MacOSProcessIsolationBackend(plan, HttpProxy, _socksProxy, logger),
-                PlatformType.Windows => new WindowsProcessIsolationBackend(plan, logger),
+                PlatformType.Windows => new WindowsProcessIsolationBackend(plan, HttpProxy, logger),
                 _ => throw new PlatformNotSupportedException(
                     $"Process isolation is not supported on {PlatformDetector.Current}"),
             };

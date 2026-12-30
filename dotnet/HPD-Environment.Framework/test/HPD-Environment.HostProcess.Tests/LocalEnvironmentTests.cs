@@ -9,8 +9,11 @@ public sealed class LocalEnvironmentTests : LinuxSandboxConformanceTests
     protected override void RequireProvider()
     {
         Skip.If(OperatingSystem.IsWindows(), "The shared tests use a POSIX shell.");
-        Skip.If(OperatingSystem.IsLinux() && !File.Exists("/usr/bin/bwrap"), "Needs bubblewrap.");
+        RequireSandbox();
     }
+
+    protected override void RequireSandbox() =>
+        Skip.If(OperatingSystem.IsLinux() && !File.Exists("/usr/bin/bwrap"), "Needs bubblewrap.");
 
     protected override ProvisionedEnvironment Create(string? folder = null, SandboxInternet? internet = null) =>
         new LocalEnvironment(folder) { Internet = internet ?? SandboxInternet.Blocked, AllowEscape = false };
@@ -46,6 +49,50 @@ public sealed class LocalEnvironmentTests : LinuxSandboxConformanceTests
         {
             File.Delete(path);
         }
+    }
+
+    private static readonly string Curl = Path.Combine(System.Environment.SystemDirectory, "curl.exe");
+
+    /// <summary>The exit code and the output of a program in a sandbox, without a shell.</summary>
+    private static async Task<(int? Exit, string Output)> RunProgramAsync(
+        IAgentEnvironmentAccess access, string program, string[] arguments, ProcessIsolationPolicy? isolation = null)
+    {
+        var commands = access.Commands!;
+        var result = await commands.Processes.RunAsync(new ProcessInvocationSpec
+        {
+            Target = commands.Target,
+            Command = new ProcessCommandSpec { FileName = program, Arguments = arguments },
+            Policy = new ProcessInvocationPolicy { Timeout = TimeSpan.FromSeconds(60) },
+            Isolation = isolation ?? commands.Isolation,
+        });
+        return (result.ExitCode, System.Text.Encoding.UTF8.GetString(result.Output.Stdout.CapturedBytes.Span).Trim());
+    }
+
+    [SkippableFact]
+    public async Task OnWindows_ASandboxThatMayReachSomeNames_HasNoOtherWayOut_AndSharesItWithNobody()
+    {
+        Skip.IfNot(OperatingSystem.IsWindows(), "The way out of an AppContainer.");
+        var environment = Create(Project, SandboxInternet.Only("allowed.example"));
+        environment.Sandboxes["closed"] = new() { Internet = SandboxInternet.Blocked };
+        await using var session = await OpenAsync(environment);
+        var open = await session.ForAgentAsync(new AgentEnvironmentSettings());
+        var closed = await session.ForAgentAsync(new AgentEnvironmentSettings { Sandbox = "closed" });
+        string[] status = ["-s", "-m", "20", "-o", "NUL", "-w", "%{http_code}"];
+
+        Assert.Equal("403", (await RunProgramAsync(open, Curl, [.. status, "http://refused.example/"])).Output);
+        // The name does not exist, so the filter lets it pass and then finds nothing there.
+        Assert.StartsWith("5", (await RunProgramAsync(open, Curl, [.. status, "http://allowed.example/"])).Output);
+        Assert.Equal("000", (await RunProgramAsync(open, Curl, [.. status, "--noproxy", "*", "http://1.1.1.1/"])).Output);
+
+        string wayOut = (await RunProgramAsync(open, "cmd.exe", ["/d", "/c", "echo %HTTP_PROXY%"])).Output;
+        Assert.StartsWith("http://127.0.0.1:", wayOut);
+        Assert.Equal("%HTTP_PROXY%", (await RunProgramAsync(closed, "cmd.exe", ["/d", "/c", "echo %HTTP_PROXY%"])).Output);
+        string[] knock = [.. status, "--proxy", wayOut, "http://refused.example/"];
+        Assert.Equal("403", (await RunProgramAsync(open, Curl, knock)).Output);
+        Assert.Equal("000", (await RunProgramAsync(closed, Curl, knock)).Output);
+        // Nor does a program of the same sandbox that asked for less than it may have.
+        var less = open.Commands!.Isolation with { Network = NetworkEgressPolicy.Blocked };
+        Assert.Equal("000", (await RunProgramAsync(open, Curl, knock, less)).Output);
     }
 
     [Fact]

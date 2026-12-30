@@ -119,7 +119,7 @@ public sealed class HostProcessProviderModule : ISandboxProvisioningProvider, IA
                 workspace.Source is { Kind: ContentSelectorKind.HostPath, HostPath.Kind: HostPathKind.Directory } &&
                 workspace.Root.Access is AccessMode.ReadWrite or AccessMode.ReadOnly) &&
             isolation.Filesystem.Rules.Count == 0 &&
-            isolation.Network.Mode == NetworkEgressMode.Blocked &&
+            isolation.Network.Mode is NetworkEgressMode.Blocked or NetworkEgressMode.Filtered &&
             isolation.Mode != ProcessIsolationMode.Disabled;
 
         return new SandboxProvisioningPlan(
@@ -207,6 +207,8 @@ public sealed class HostProcessProviderModule : ISandboxProvisioningProvider, IA
             StandardSandboxEnvironmentCapabilities.SymlinkHandling,
             StandardSandboxEnvironmentCapabilities.SessionCleanup,
             StandardSandboxEnvironmentCapabilities.NetworkBlock,
+            StandardSandboxEnvironmentCapabilities.NetworkAllowlist,
+            StandardSandboxEnvironmentCapabilities.NetworkFiltering,
             StandardSandboxEnvironmentCapabilities.StandardInput,
             StandardSandboxEnvironmentCapabilities.EnvironmentFiltering,
             // Services are sidecar processes under the same launcher, driven by the provider-neutral supervisor.

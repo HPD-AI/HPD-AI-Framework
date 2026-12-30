@@ -94,6 +94,19 @@ public sealed class SandboxServiceSupervisor : ISandboxServiceMonitor, IAsyncDis
         return await ReachAsync(port, cancellationToken).ConfigureAwait(false);
     }
 
+    /// <summary>Opens the pipe of a service that has one.</summary>
+    public Stream OpenPipe(string name)
+    {
+        Supervised? service;
+        lock (_gate) service = _services.FirstOrDefault(candidate => candidate.Request.Name == name);
+        if (service is not { Request.Pipe: true })
+            throw new SandboxRequestException(
+                SandboxErrorCodes.RequestInvalid, $"The sandbox has no service '{name}' with {nameof(SandboxServiceRequest.Pipe)}.");
+        var status = service.Status;
+        return status.State == SandboxServiceState.Ready && service.Pipe is { } pipe ? pipe.Take() : throw new SandboxRequestException(
+            SandboxErrorCodes.ServiceNotReady, $"Service '{name}' is {status.State}{(status.Message is { } message ? $": {message}" : "")}.");
+    }
+
     private ValueTask<Stream> ReachAsync(int port, CancellationToken cancellationToken) =>
         ((IProcessPortProvider)_provider).ConnectAsync(_target, port, cancellationToken);
 
@@ -116,7 +129,7 @@ public sealed class SandboxServiceSupervisor : ISandboxServiceMonitor, IAsyncDis
     }
 
     private ProcessInvocationSpec Spec(
-        IReadOnlyList<string> command, IReadOnlyDictionary<string, string> environment, bool background, IReadOnlyList<int>? ports = null) => new()
+        IReadOnlyList<string> command, IReadOnlyDictionary<string, string> environment, bool background, IReadOnlyList<int>? ports = null, bool pipe = false) => new()
     {
         Target = _target,
         Ports = ports ?? [],
@@ -129,8 +142,8 @@ public sealed class SandboxServiceSupervisor : ISandboxServiceMonitor, IAsyncDis
         },
         Io = new ProcessIoSpec
         {
-            StandardInput = ProcessInputSpec.None,
-            StandardOutput = new ProcessOutputSpec { Capture = false, Stream = _diagnostics is not null },
+            StandardInput = pipe ? new ProcessInputSpec { Kind = ProcessInputKind.Stream } : ProcessInputSpec.None,
+            StandardOutput = new ProcessOutputSpec { Capture = false, Stream = pipe || _diagnostics is not null },
             StandardError = new ProcessOutputSpec { Capture = false, Stream = _diagnostics is not null },
         },
         Policy = new ProcessInvocationPolicy
@@ -155,6 +168,9 @@ public sealed class SandboxServiceSupervisor : ISandboxServiceMonitor, IAsyncDis
 
         public SandboxServiceRequest Request => request;
 
+        /// <summary>That of the process that runs now.</summary>
+        public ServicePipe? Pipe { get; private set; }
+
         public SandboxServiceStatus Status { get; private set; } =
             new(request.Name, SandboxServiceState.Starting, 0, ChangedAt: DateTimeOffset.UtcNow);
 
@@ -178,6 +194,8 @@ public sealed class SandboxServiceSupervisor : ISandboxServiceMonitor, IAsyncDis
         public async Task StopAsync()
         {
             _stop.Cancel();
+            // A process that waits for somebody to read could not end.
+            Pipe?.End();
             var process = Volatile.Read(ref _current);
             if (process is not null)
             {
@@ -207,11 +225,12 @@ public sealed class SandboxServiceSupervisor : ISandboxServiceMonitor, IAsyncDis
                 Set(restarts == 0 ? SandboxServiceState.Starting : SandboxServiceState.Restarting, restarts, Status.LastExitCode, null);
                 ProcessInvocationResult? result = null;
                 string? failure = null;
+                var pipe = Pipe = request.Pipe ? new ServicePipe(request.Name) : null;
                 try
                 {
                     var process = await owner._provider.StartAsync(
-                        owner.Spec(request.Command, request.Environment, background: true, request.Ports),
-                        owner._diagnostics is null ? null : new DiagnosticsSink(request.Name, owner._diagnostics),
+                        owner.Spec(request.Command, request.Environment, background: true, request.Ports, request.Pipe),
+                        pipe is null && owner._diagnostics is null ? null : new ServiceOutput(request.Name, pipe, owner._diagnostics),
                         // Not the stop token: a provider may tie the process's wait to it, and stopping must be a
                         // graceful stop of the process, not a cancelled wait followed by a disposal that kills it.
                         CancellationToken.None).ConfigureAwait(false);
@@ -222,6 +241,7 @@ public sealed class SandboxServiceSupervisor : ISandboxServiceMonitor, IAsyncDis
                             CancellationToken.None).ConfigureAwait(false);
                     }
                     Volatile.Write(ref _current, process);
+                    pipe?.Started(process);
                     int incarnation = Interlocked.Increment(ref _incarnation);
                     _ = ProbeReadinessAsync(incarnation, restarts, token);
                     try { result = await process.WaitAsync(CancellationToken.None).ConfigureAwait(false); }
@@ -241,6 +261,7 @@ public sealed class SandboxServiceSupervisor : ISandboxServiceMonitor, IAsyncDis
                     return;
                 }
                 catch (Exception error) { failure = error.Message; }
+                finally { pipe?.End(); }
                 if (token.IsCancellationRequested) break;
 
                 int? exit = result?.ExitCode;
@@ -277,7 +298,7 @@ public sealed class SandboxServiceSupervisor : ISandboxServiceMonitor, IAsyncDis
         {
             try
             {
-                if (request.ReadinessCommand is null && request.Ports.Count == 0)
+                if (request.ReadinessCommand is null && request.Ports.Count == 0 && !request.Pipe)
                     await Task.Delay(SettleInterval, token).ConfigureAwait(false);
                 if (request.ReadinessCommand is { } probe)
                 {
@@ -337,12 +358,14 @@ public sealed class SandboxServiceSupervisor : ISandboxServiceMonitor, IAsyncDis
         }
     }
 
-    private sealed class DiagnosticsSink(string name, Action<string> diagnostics) : IProcessOutputSink
+    private sealed class ServiceOutput(string name, ServicePipe? pipe, Action<string>? diagnostics) : IProcessOutputSink
     {
         public ValueTask OnOutputAsync(ProcessOutputChunk chunk, CancellationToken cancellationToken = default)
         {
+            if (pipe is not null && chunk.Stream == ProcessOutputStream.Stdout)
+                return pipe.ReceiveAsync(chunk, cancellationToken);
             if (!chunk.Bytes.IsEmpty)
-                diagnostics($"[{name}] {Encoding.UTF8.GetString(chunk.Bytes.Span).TrimEnd()}");
+                diagnostics?.Invoke($"[{name}] {Encoding.UTF8.GetString(chunk.Bytes.Span).TrimEnd()}");
             return default;
         }
     }

@@ -52,6 +52,10 @@ public sealed class ProvisionedSandbox : IAsyncDisposable
     public IEnvironmentRuntime Runtime => runtime;
     public ISandboxServiceMonitor? Services => _services;
 
+    /// <summary>Opens the pipe of a service with <see cref="SandboxServiceRequest.Pipe"/>.</summary>
+    public Stream OpenPipe(string service) => _services?.OpenPipe(service) ??
+        throw new SandboxRequestException(SandboxErrorCodes.RequestInvalid, $"The sandbox has no services, so no '{service}'.");
+
     /// <summary>Connects to a port that one of the sandbox's services named in <see cref="SandboxServiceRequest.Ports"/>.</summary>
     public ValueTask<Stream> ConnectAsync(int port, CancellationToken cancellationToken = default) => _services?.ConnectAsync(port, cancellationToken) ??
         throw new SandboxRequestException(SandboxErrorCodes.RequestInvalid, $"The sandbox has no services, so none offers port {port}.");

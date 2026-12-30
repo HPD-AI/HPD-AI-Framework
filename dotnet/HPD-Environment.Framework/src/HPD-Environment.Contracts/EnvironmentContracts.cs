@@ -1013,6 +1013,10 @@ public readonly record struct ProcessOutputQuery(TargetHandle<ProcessInvocation>
 public readonly record struct ProcessOutputChunk(TargetHandle<ProcessInvocation> Process, ProcessOutputStream Stream, long Sequence, DateTimeOffset ObservedAt, ReadOnlyMemory<byte> Bytes, ProcessOutputChunkFlags Flags);
 public enum ProcessOutputStream { Stdout, Stderr }
 [Flags] public enum ProcessOutputChunkFlags { None = 0, Final = 1, Truncated = 2, BorrowedBuffer = 4 }
+/// <summary>
+/// Receives what a process writes, one piece after another; the process has to wait while it does. A process started with one gives nothing to
+/// <see cref="IProcessInvocationHandle.ReadOutputAsync"/>.
+/// </summary>
 public interface IProcessOutputSink { ValueTask OnOutputAsync(ProcessOutputChunk chunk, CancellationToken cancellationToken = default); }
 public interface IProcessOutputReader { IAsyncEnumerable<ProcessOutputChunk> ReadOutputAsync(ProcessOutputQuery query, CancellationToken cancellationToken = default); }
 /// <summary>Optional, on an <see cref="IProcessProvider"/>: reaches the ports its processes offer.</summary>

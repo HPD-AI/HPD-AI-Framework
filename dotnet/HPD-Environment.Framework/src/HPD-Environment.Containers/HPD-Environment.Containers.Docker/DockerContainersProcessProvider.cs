@@ -1176,6 +1176,12 @@ internal sealed class DockerContainersProcessOperation :
                     retained < read
                         ? ProcessOutputChunkFlags.Truncated
                         : ProcessOutputChunkFlags.None);
+                if (_sink is not null)
+                {
+                    await _sink.OnOutputAsync(chunk)
+                        .ConfigureAwait(false);
+                    continue;
+                }
                 lock (_outputGate)
                 {
                     if (_chunks.Count < 1024)
@@ -1183,9 +1189,6 @@ internal sealed class DockerContainersProcessOperation :
                     foreach (ChannelWriter<ProcessOutputChunk> reader in _readers)
                         reader.TryWrite(chunk);
                 }
-                if (_sink is not null)
-                    await _sink.OnOutputAsync(chunk)
-                        .ConfigureAwait(false);
             }
         }
     }

@@ -20,7 +20,7 @@ public sealed class LocalEnvironment(string? folder = null, ILogger<HostProcessP
     protected override bool EscapeOffered => AllowEscape;
 
     protected override IReadOnlyList<NetworkEgressMode> InternetModes { get; } = OperatingSystem.IsWindows()
-        ? [NetworkEgressMode.Blocked]
+        ? [NetworkEgressMode.Blocked, NetworkEgressMode.Filtered]
         : [NetworkEgressMode.Blocked, NetworkEgressMode.Filtered, NetworkEgressMode.Unrestricted];
 
     protected override ProcessIsolationPolicy BaseIsolation { get; } =
@@ -37,14 +37,10 @@ public sealed class LocalEnvironment(string? folder = null, ILogger<HostProcessP
         Filesystem = isolation.Filesystem with { RootView = FilesystemRootView.SystemOnly },
     };
 
-    // Windows lets nothing outside an AppContainer connect to a port inside.
-    protected override bool PortsOffered => !OperatingSystem.IsWindows();
-
-    protected override string? SharesPorts(SandboxInternet internet) => OperatingSystem.IsMacOS()
-        ? "a sandbox on macOS has no network of its own" : base.SharesPorts(internet);
-
-    protected override ProcessIsolationPolicy SharePorts(ProcessIsolationPolicy isolation) => OperatingSystem.IsMacOS()
-        ? isolation with { Interactive = isolation.Interactive with { AllowLocalBinding = true } } : isolation;
+    protected override string? RejectPorts(SandboxInternet internet) =>
+        OperatingSystem.IsLinux() ? base.RejectPorts(internet)
+        : "on this system a sandbox has no network of its own that can be reached. Use " + nameof(SandboxServiceRequest.Pipe) +
+            ", or an environment that is a container or a virtual machine.";
 
     protected override string? RejectFolder(string name, FolderDefinition folder) =>
         folder.Copy ? "this machine's folders are used directly, so it cannot be copied." : null;

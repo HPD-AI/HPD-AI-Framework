@@ -2,6 +2,7 @@ namespace HPD.Environment.Containers.Docker;
 
 using System.Diagnostics;
 using System.Text;
+using HPD.Environment.Runtime;
 using HPD.Environment.Sandboxing.Container;
 
 internal static class DockerContainersCli

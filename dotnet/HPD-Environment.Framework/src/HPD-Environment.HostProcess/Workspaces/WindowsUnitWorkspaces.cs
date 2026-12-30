@@ -6,20 +6,26 @@ using HPD.Environment.Contracts;
 using HPD.Environment.Sandboxing.Platforms.Windows;
 
 /// <summary>
-/// The folders of one execution unit on Windows: an AppContainer profile of its own, and its access to each folder. Both end with the unit.
+/// The folders of one execution unit on Windows, and the AppContainers in which its processes use them: one for those without internet, and one
+/// for each filter. Programs of one AppContainer reach each other, so one that has no internet must not share it with one that has. All end
+/// with the unit.
 /// </summary>
 internal sealed class WindowsUnitWorkspaces : IDisposable
 {
     private static readonly SchemaId Schema = new("hpd.environment.host-process.workspace.v1");
 
-    private readonly List<WindowsWorkspaceGrant> _grants = [];
+    private readonly SemaphoreSlim _gate = new(1, 1);
+    private readonly IReadOnlyList<(string Path, bool Writable)> _roots;
+    private readonly Dictionary<int, Container> _containers = [];
+    private bool _disposed;
 
     [SupportedOSPlatform("windows")]
     public WindowsUnitWorkspaces(IReadOnlyList<(string Path, bool Writable)> roots)
     {
-        if (roots.Count == 0 || roots.Any(root => !Path.IsPathFullyQualified(root.Path)))
+        if (roots.Any(root => !Path.IsPathFullyQualified(root.Path)))
             throw new ArgumentException("Live Windows workspaces require absolute paths.", nameof(roots));
-        Paths = roots.Select(root => Path.TrimEndingDirectorySeparator(Path.GetFullPath(root.Path))).ToArray();
+        _roots = roots.Select(root => (Path.TrimEndingDirectorySeparator(Path.GetFullPath(root.Path)), root.Writable)).ToArray();
+        Paths = _roots.Select(root => root.Path).ToArray();
         for (int i = 0; i < Paths.Count; i++)
         {
             for (int j = 0; j < i; j++)
@@ -30,22 +36,41 @@ internal sealed class WindowsUnitWorkspaces : IDisposable
             }
         }
 
-        Profile = new WindowsAppContainerProfile();
-        try
-        {
-            for (int i = 0; i < Paths.Count; i++)
-                _grants.Add(new WindowsWorkspaceGrant(Paths[i], Profile.Sid, roots[i].Writable));
-        }
-        catch
-        {
-            Dispose();
-            throw;
-        }
+        // Now, so that a folder that cannot be granted fails the unit and not its first process.
+        _containers[NoFilter] = new Container(_roots);
     }
 
-    public WindowsAppContainerProfile Profile { get; }
+    private const int NoFilter = 0;
 
     public IReadOnlyList<string> Paths { get; }
+
+    /// <summary>The AppContainer for a process, and the port in it that leads to the filter.</summary>
+    [SupportedOSPlatform("windows")]
+    public async Task<(WindowsAppContainerProfile Profile, int? WayOut)> EnterAsync(int? filterPort, CancellationToken cancellationToken)
+    {
+        await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            ObjectDisposedException.ThrowIf(_disposed, this);
+            if (!_containers.TryGetValue(filterPort ?? NoFilter, out var container))
+                _containers[filterPort ?? NoFilter] = container = new Container(_roots);
+            if (filterPort is not { } port)
+                return (container.Profile, null);
+
+            if (container.Relay is { Ended: true } ended)
+            {
+                container.Relay = null;
+                ended.Dispose();
+            }
+
+            container.Relay ??= await WindowsNetworkRelay.StartAsync(container.Profile, port, cancellationToken).ConfigureAwait(false);
+            return (container.Profile, container.Relay.Port);
+        }
+        finally
+        {
+            _gate.Release();
+        }
+    }
 
     /// <summary>What a unit's specification carries for one folder.</summary>
     public static ProviderExtensionData Extension(string path, bool writable) => new(
@@ -62,16 +87,67 @@ internal sealed class WindowsUnitWorkspaces : IDisposable
     [SupportedOSPlatform("windows")]
     public void Dispose()
     {
-        List<Exception> failures = [];
-        foreach (var grant in _grants)
+        _gate.Wait();
+        try
         {
-            try { grant.Dispose(); }
-            catch (Exception error) { failures.Add(error); }
+            if (_disposed)
+                return;
+            _disposed = true;
+            List<Exception> failures = [];
+            foreach (var container in _containers.Values)
+            {
+                try { container.Dispose(); }
+                catch (Exception error) { failures.Add(error); }
+            }
+
+            if (failures.Count > 0)
+                throw new AggregateException("Windows workspace grant cleanup failed.", failures);
+        }
+        finally
+        {
+            _gate.Release();
+        }
+    }
+
+    /// <summary>One AppContainer, its access to each folder, and its way out if it has one.</summary>
+    [SupportedOSPlatform("windows")]
+    private sealed class Container : IDisposable
+    {
+        private readonly List<WindowsWorkspaceGrant> _grants = [];
+
+        public Container(IReadOnlyList<(string Path, bool Writable)> roots)
+        {
+            Profile = new WindowsAppContainerProfile();
+            try
+            {
+                foreach (var (path, writable) in roots)
+                    _grants.Add(new WindowsWorkspaceGrant(path, Profile.Sid, writable));
+            }
+            catch
+            {
+                Dispose();
+                throw;
+            }
         }
 
-        _grants.Clear();
-        Profile.Dispose();
-        if (failures.Count > 0)
-            throw new AggregateException("Windows workspace grant cleanup failed.", failures);
+        public WindowsAppContainerProfile Profile { get; }
+
+        public WindowsNetworkRelay? Relay { get; set; }
+
+        public void Dispose()
+        {
+            Relay?.Dispose();
+            List<Exception> failures = [];
+            foreach (var grant in _grants)
+            {
+                try { grant.Dispose(); }
+                catch (Exception error) { failures.Add(error); }
+            }
+
+            _grants.Clear();
+            Profile.Dispose();
+            if (failures.Count > 0)
+                throw new AggregateException(failures);
+        }
     }
 }

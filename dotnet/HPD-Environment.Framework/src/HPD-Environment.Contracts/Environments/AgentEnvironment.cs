@@ -189,12 +189,6 @@ public sealed record SandboxDefinition : EnvironmentPartDefinition
 
     /// <summary>Its internet access; null is the environment's.</summary>
     public SandboxInternet? Internet { get; init; }
-
-    /// <summary>
-    /// For a part's sandbox: its services may offer ports even when the sandbox has no network of its own, so that other programs of the
-    /// machine can reach them too. That is the case on macOS, and where a sandbox has all of the internet. Without this the part is refused there.
-    /// </summary>
-    public bool AllowSharedPorts { get; init; }
 }
 
 /// <summary>The internet access of a sandbox: the most an agent in it can have.</summary>

@@ -34,6 +34,13 @@ public sealed record SandboxServiceRequest
     /// </summary>
     public IReadOnlyList<int> Ports { get; init; } = [];
 
+    /// <summary>
+    /// Its input and output are a private pipe to whoever opened the sandbox: there is no port and no file, so nothing else can use it. It is
+    /// ready once it has started, unless <see cref="ReadinessCommand"/> or <see cref="Ports"/> say otherwise. What it writes as errors stays
+    /// apart. When it starts again it has a new pipe.
+    /// </summary>
+    public bool Pipe { get; init; }
+
     public SandboxServiceRestart Restart { get; init; } = SandboxServiceRestart.OnFailure;
 
     /// <summary>Restarts allowed before the service is marked <see cref="SandboxServiceState.Failed"/>.</summary>
@@ -43,7 +50,7 @@ public sealed record SandboxServiceRequest
     public TimeSpan? ReadinessTimeout { get; init; }
 
     /// <summary>
-    /// Run repeatedly inside the unit until it exits 0. Without one, and without <see cref="Ports"/>, the service is ready once it has
+    /// Run repeatedly inside the unit until it exits 0. Without one, and without <see cref="Ports"/> or <see cref="Pipe"/>, the service is ready once it has
     /// started and not exited within a short settle interval.
     /// </summary>
     public IReadOnlyList<string>? ReadinessCommand { get; init; }

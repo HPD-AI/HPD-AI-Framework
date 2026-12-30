@@ -1,4 +1,4 @@
-namespace HPD.Environment.Sandboxing.Container;
+namespace HPD.Environment.Runtime;
 
 /// <summary>A connection whose bytes something else carries, such as a program's standard input and output.</summary>
 /// <param name="read">Returns 0 when the other side has ended it.</param>
