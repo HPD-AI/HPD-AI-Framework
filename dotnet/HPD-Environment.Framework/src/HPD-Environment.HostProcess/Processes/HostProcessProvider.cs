@@ -488,6 +488,13 @@ internal sealed class HostProcessInvocationHandle : IProcessInvocationHandle
         if (!_spec.Command.Environment.Any(entry =>
                 entry.Key.Equals("PATHEXT", StringComparison.OrdinalIgnoreCase) && entry.Value is null))
             environment.TryAdd("PATHEXT", ".COM;.EXE;.BAT;.CMD");
+        // Without it Windows PowerShell looks through Program Files before its own folder, which takes long, and in an AppContainer it
+        // then finds none of its commands. Only with both folders named does it keep the order.
+        if (!_spec.Command.Environment.Any(entry =>
+                entry.Key.Equals("PSModulePath", StringComparison.OrdinalIgnoreCase) && entry.Value is null))
+            environment.TryAdd("PSModulePath", string.Join(Path.PathSeparator,
+                Path.Combine(System.Environment.SystemDirectory, "WindowsPowerShell", "v1.0", "Modules"),
+                Path.Combine(System.Environment.GetFolderPath(System.Environment.SpecialFolder.ProgramFiles), "WindowsPowerShell", "Modules")));
         if (programs.Count > 0)
             environment["PATH"] = string.Join(Path.PathSeparator, environment.TryGetValue("PATH", out string? path) ? programs.Append(path) : programs);
         try

@@ -88,6 +88,7 @@ All notable changes to the HPD AI Framework are documented in this file.
 - **A collapsed group that the model opened with arguments was shown as a failed call** although it was opened. It is opened without them.
 - **An MCP server that ended while it started did not say why.** The error has its last words again.
 - **`new DockerEnvironment("image")` was refused unless `EngineSocketPath` was set.** It finds the engine by itself, also where `/var/run` is a link to `/run`, and the refusal without one says so.
+- **PowerShell did not find its own commands in the Windows sandbox**, such as `Get-ChildItem`, and took up to 20 seconds to say so on a machine with many modules. It now looks in its own folder first; name `PSModulePath` in `Variables`, or for a command, to choose otherwise.
 - **Typed text could be reported as missing on a busy computer** by the computer harness, after a single look at the field.
 - **A copied folder that could not be written back was not reported.**
 - **A command that root ran in a Linux sandbox kept root's powers**, and could unmount what hid a folder from it. It keeps only the ones over files.

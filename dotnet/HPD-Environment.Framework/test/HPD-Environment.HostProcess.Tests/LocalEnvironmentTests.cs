@@ -97,6 +97,26 @@ public sealed class LocalEnvironmentTests : LinuxSandboxConformanceTests
     }
 
     [SkippableFact]
+    public async Task OnWindows_PowerShellFindsItsOwnCommands_AndStartsInTheFolder()
+    {
+        Skip.IfNot(OperatingSystem.IsWindows(), "PowerShell is for Windows.");
+        await using var session = await OpenAsync(Create(Project));
+        var commands = (await session.ForAgentAsync(new())).Commands!;
+        var result = await commands.Processes.RunAsync(new ProcessInvocationSpec
+        {
+            Target = commands.Target,
+            Command = new ProcessCommandSpec
+            {
+                FileName = "powershell.exe",
+                Arguments = ["-NoProfile", "-NonInteractive", "-Command", "Get-ChildItem -Name; Get-Content code.txt; ConvertTo-Json 5"],
+            },
+            Isolation = commands.Isolation,
+        }).AsTask().WaitAsync(TimeSpan.FromSeconds(60));
+        Assert.Equal(["code.txt", "project-content", "5"], System.Text.Encoding.UTF8.GetString(result.Output.Stdout.CapturedBytes.Span)
+            .Split('\n', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries));
+    }
+
+    [SkippableFact]
     public async Task OnWindows_ACompanionCanBeABatchFile_AndHasItsOwnVariables()
     {
         Skip.IfNot(OperatingSystem.IsWindows(), "Batch files are for Windows.");
