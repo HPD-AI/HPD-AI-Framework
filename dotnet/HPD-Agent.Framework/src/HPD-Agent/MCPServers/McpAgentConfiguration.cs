@@ -83,6 +83,12 @@ internal interface IMcpConfigurationActivator
 /// <summary>Registers the optional MCP implementation through generated application composition.</summary>
 internal static class McpConfigurationActivation
 {
+    /// <summary>
+    /// How long all servers of one source may take together. Each has its own, shorter limit; a local one may have to be downloaded first, and the
+    /// first one may have to wait for its environment.
+    /// </summary>
+    internal static readonly TimeSpan LoadTimeout = TimeSpan.FromMinutes(10);
+
     private static readonly object s_gate = new();
     private static IMcpConfigurationActivator? s_activator;
 

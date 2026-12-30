@@ -527,6 +527,14 @@ public class ContainerMiddleware : IAgentMiddleware
         return active;
     }
 
+    /// <summary>
+    /// Whether the call opens a container that it gave arguments to, usually those of a tool in it. A container takes none, and it is
+    /// open already: with them the call would be refused and shown as failed although it did what it is for.
+    /// </summary>
+    internal static bool OpensWithoutItsArguments(AgentLoopState state, string callId) =>
+        state.MiddlewareState.GetState<ContainerMiddlewareState>(typeof(ContainerMiddlewareState).FullName!)
+            ?.RecoveredFunctionCalls.GetValueOrDefault(callId) is { Type: RecoveryType.ContainerWithArguments };
+
     private static void CommitExpansion(
         BeforeToolExecutionContext context,
         ContainerExpansionPlan plan,

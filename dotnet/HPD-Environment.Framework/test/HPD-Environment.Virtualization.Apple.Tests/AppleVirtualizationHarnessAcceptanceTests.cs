@@ -614,7 +614,6 @@ public sealed class AppleVirtualizationToolHarnessAcceptanceTests
                 ProcessId = processId,
                 Timeout = timeout,
                 AfterOutputSequence = 0,
-                OutputLimit = 64,
             },
         };
 

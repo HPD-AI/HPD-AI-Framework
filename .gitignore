@@ -95,3 +95,6 @@ __pycache__/
 
 # The computer harness's helper binaries, built for a package (eng/build-computer-helper.sh)
 dotnet/HPD-Agent.Framework/src/HPD-Agent.Harness/HPD-Agent.Harness.Computer/helpers/
+
+# Built by dotnet/HPD-Environment.Framework/eng/build-sandbox-helper.sh
+dotnet/HPD-Environment.Framework/src/HPD-Environment.Sandboxing.Programs/helpers/

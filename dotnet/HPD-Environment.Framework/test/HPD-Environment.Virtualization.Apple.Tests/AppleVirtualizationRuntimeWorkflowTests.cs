@@ -205,7 +205,6 @@ public sealed class AppleVirtualizationRuntimeWorkflowTests : IDisposable
             AppleVirtualizationHelperOperation.HostStart,
             AppleVirtualizationHelperOperation.HostStatus,
             AppleVirtualizationHelperOperation.GuestAgentReadinessProbe,
-            AppleVirtualizationHelperOperation.ProjectionConfigure,
             AppleVirtualizationHelperOperation.ProjectionMount,
             AppleVirtualizationHelperOperation.UnitEnsure,
             AppleVirtualizationHelperOperation.ProcessStart,
@@ -226,7 +225,6 @@ public sealed class AppleVirtualizationRuntimeWorkflowTests : IDisposable
 
         ResourceMetadata<ContentProjection> projectionMetadata =
             AppleVirtualizationContractFixtures.Metadata<ContentProjection>("failed-projection", "content-projection");
-        fixture.Helper.EnqueueResponse(OkResponse(AppleVirtualizationHelperOperation.ProjectionConfigure));
         fixture.Helper.EnqueueResponse(ErrorResponse(
             AppleVirtualizationHelperOperation.ProjectionMount,
             "AppleVirtualization.ProjectionGuestNotVisible",
@@ -291,7 +289,6 @@ public sealed class AppleVirtualizationRuntimeWorkflowTests : IDisposable
 
         ResourceMetadata<ContentProjection> projectionMetadata =
             AppleVirtualizationContractFixtures.Metadata<ContentProjection>("readiness-blocked-projection", "content-projection");
-        fixture.Helper.EnqueueResponse(OkResponse(AppleVirtualizationHelperOperation.ProjectionConfigure));
         fixture.Helper.EnqueueResponse(ErrorResponse(
             AppleVirtualizationHelperOperation.ProjectionMount,
             "AppleVirtualization.ProjectionGuestNotReady",
@@ -339,6 +336,7 @@ public sealed class AppleVirtualizationRuntimeWorkflowTests : IDisposable
         var options = new AppleVirtualizationProviderOptions
         {
             HelperTransportMode = AppleVirtualizationHelperTransportMode.InMemoryFake,
+            GuestImage = new() { SharedDirectories = [new() { Tag = "hpd-share", HostPath = _workspacePath, ReadOnly = false }] },
             FeatureGates = new AppleVirtualizationProviderFeatureGates
             {
                 EnableInMemoryFakeHelper = true,
@@ -428,7 +426,6 @@ public sealed class AppleVirtualizationRuntimeWorkflowTests : IDisposable
         string projectionId,
         string guestPath)
     {
-        helper.EnqueueResponse(OkResponse(AppleVirtualizationHelperOperation.ProjectionConfigure));
         helper.EnqueueResponse(new AppleVirtualizationHelperEnvelope
         {
             MessageType = AppleVirtualizationHelperMessageType.Response,
@@ -495,7 +492,7 @@ public sealed class AppleVirtualizationRuntimeWorkflowTests : IDisposable
         int exitCode)
     {
         helper.EnqueueResponse(ProcessStatus(AppleVirtualizationHelperOperation.ProcessStart, processId, ProcessInvocationPhase.Running));
-        helper.EnqueueResponse(ProcessStatus(AppleVirtualizationHelperOperation.ProcessReadOutput, processId, ProcessInvocationPhase.Running));
+        helper.EnqueueResponse(ProcessStatus(AppleVirtualizationHelperOperation.ProcessReadOutput, processId, ProcessInvocationPhase.Exited));
         if (!stdout.IsEmpty)
         {
             helper.EnqueueEvent(ProcessOutput(processId, ProcessOutputStream.Stdout, stdout, sequence: 1, final: stderr.IsEmpty));

@@ -12,6 +12,7 @@ public class TextTypingTests
         public bool SetValueWorks = true;
         public string? WhenEmptied; // what the app puts there itself when it is emptied
         public int LateReads; // readings after typing that still show the old value, as an app that updates late
+        public TimeSpan Stopped; // how long the first reading after typing takes, as when the computer stops this program
         public TimeSpan LateFor; // or how long after typing they do
         private readonly System.Diagnostics.Stopwatch _sinceTyped = new();
         public int Slow, Stalls = int.MaxValue; // each reading after typing shows this many letters more, up to there
@@ -43,8 +44,11 @@ public class TextTypingTests
             return new(new Outcome(Delivery.DeliveredUnverified, ActionEffect.Unverifiable, "fake.type", []));
         }
 
-        public ValueTask<IReadOnlyDictionary<Property, Evidence<string>>> ReadPropertiesAsync(LiveElement element, IReadOnlyCollection<Property> properties, Deadline deadline, CancellationToken ct = default) =>
-            new(new Dictionary<Property, Evidence<string>> { [Property.Value] = element.Identity.NativeId == "editor" ? Evidence<string>.Known(Editor!) : element.Identity.NativeId is ['p', _] and var p ? Evidence<string>.Known(Lines![p[1] - '0']) : secure ? Evidence<string>.Absent(TextOperations.SecureReason) : Evidence<string>.Known(_old is not null && (LateReads-- > 0 || _sinceTyped.Elapsed < LateFor) ? _old : _old is not null && Slow > 0 ? Value[..Math.Min(Value.Length, Math.Min(++_reads * Slow, Stalls))] : Value) });
+        public ValueTask<IReadOnlyDictionary<Property, Evidence<string>>> ReadPropertiesAsync(LiveElement element, IReadOnlyCollection<Property> properties, Deadline deadline, CancellationToken ct = default)
+        {
+            if (_old is not null && Stopped > TimeSpan.Zero) { System.Threading.Thread.Sleep(Stopped); Stopped = TimeSpan.Zero; }
+            return new(new Dictionary<Property, Evidence<string>> { [Property.Value] = element.Identity.NativeId == "editor" ? Evidence<string>.Known(Editor!) : element.Identity.NativeId is ['p', _] and var p ? Evidence<string>.Known(Lines![p[1] - '0']) : secure ? Evidence<string>.Absent(TextOperations.SecureReason) : Evidence<string>.Known(_old is not null && (LateReads-- > 0 || _sinceTyped.Elapsed < LateFor) ? _old : _old is not null && Slow > 0 ? Value[..Math.Min(Value.Length, Math.Min(++_reads * Slow, Stalls))] : Value) });
+        }
 
         public ValueTask<Outcome> PerformAsync(LiveElement element, AccessibleActionRequest request, Deadline deadline, CancellationToken ct = default)
         {
@@ -164,6 +168,13 @@ public class TextTypingTests
     internal async Task Text_that_shows_a_moment_later_is_confirmed(TypingMode mode)
     {
         var o = await Type(new Field("old") { LateReads = 3 }, "Rome", mode);
+        (o.Typing, o.Effect).Should().Be((TypingOutcome.Confirmed, ActionEffect.Confirmed));
+    }
+
+    [Fact]
+    public async Task Text_is_looked_for_more_than_once_when_the_computer_stopped_this_program()
+    {
+        var o = await Type(new Field("old") { LateReads = 3, Stopped = Readback.Window + TimeSpan.FromMilliseconds(200) }, "Rome");
         (o.Typing, o.Effect).Should().Be((TypingOutcome.Confirmed, ActionEffect.Confirmed));
     }
 

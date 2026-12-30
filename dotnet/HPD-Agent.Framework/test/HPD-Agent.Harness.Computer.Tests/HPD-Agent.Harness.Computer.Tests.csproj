@@ -34,4 +34,8 @@
     <ProjectReference Include="../../src/HPD-Agent.Harness/HPD-Agent.Harness.Computer/HPD-Agent.Harness.Computer.csproj" />
   </ItemGroup>
 
+  <ItemGroup>
+    <Compile Include="../Shared/ScriptedProvider.cs" Link="Shared/ScriptedProvider.cs" />
+  </ItemGroup>
+
 </Project>

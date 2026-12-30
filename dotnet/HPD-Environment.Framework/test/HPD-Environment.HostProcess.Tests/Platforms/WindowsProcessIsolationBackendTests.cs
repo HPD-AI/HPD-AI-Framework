@@ -6,9 +6,9 @@ using System.Runtime.InteropServices;
 
 using System.Security.Principal;
 using HPD.Environment.Contracts;
-using HPD.Environment.HostProcess.Platforms;
-using HPD.Environment.HostProcess.Platforms.Windows;
-using HPD.Environment.HostProcess.ProcessIsolation;
+using HPD.Environment.Sandboxing.Platforms;
+using HPD.Environment.Sandboxing.Platforms.Windows;
+using HPD.Environment.Sandboxing;
 using HPD.Environment.Runtime;
 
 public sealed class WindowsProcessIsolationBackendTests
@@ -448,6 +448,7 @@ public sealed class WindowsProcessIsolationBackendTests
                 new CommandInvocation(
                     "cmd.exe",
                     ["/c", "echo test"]),
+                plan,
                 default);
         await wrap.Should()
             .ThrowAsync<PlatformNotSupportedException>();
@@ -484,6 +485,7 @@ public sealed class WindowsProcessIsolationBackendTests
                 new CommandInvocation(
                     "cmd.exe",
                     ["/c", "echo test"]),
+                plan,
                 default);
         prepared.FileName.Should().Be("cmd.exe");
         prepared.ArgumentList.Should().Equal("/c", "echo test");
@@ -505,9 +507,9 @@ public sealed class WindowsProcessIsolationBackendTests
 
         var dependencies = await backend.GetDependencyCheckAsync(default);
         dependencies.IsAvailable.Should().BeFalse();
-        dependencies.Errors.Should().Contain(message => message.Contains("cannot enforce blocked or filtered network egress"));
+        dependencies.Errors.Should().Contain(message => message.Contains("blocked or filtered network egress needs an AppContainer"));
 
-        Func<Task> wrap = () => backend.WrapCommandAsync(new CommandInvocation("cmd.exe", []), default);
+        Func<Task> wrap = () => backend.WrapCommandAsync(new CommandInvocation("cmd.exe", []), plan, default);
         await wrap.Should().ThrowAsync<PlatformNotSupportedException>();
     }
 
@@ -520,7 +522,7 @@ public sealed class WindowsProcessIsolationBackendTests
         var plan = SandboxIsolationCompiler.Compile(ProcessIsolationPolicy.Default);
         await using var backend = new WindowsProcessIsolationBackend(plan);
         var prepared = await backend.WrapCommandAsync(
-            new CommandInvocation("cmd", ["/d", "/c", "echo HPD_OK"]), default);
+            new CommandInvocation("cmd", ["/d", "/c", "echo HPD_OK"]), plan, default);
         prepared.UseWindowsAppContainer.Should().BeTrue();
         await using var invocation = new HostProcessInvocationHandle(new ProcessInvocationSpec
         {
@@ -535,7 +537,8 @@ public sealed class WindowsProcessIsolationBackendTests
         }, sink: null);
 
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
-        await invocation.StartAppContainerAsync(plan, timeout.Token);
+        using var profile = new WindowsAppContainerProfile();
+        await invocation.StartAppContainerAsync(plan, profile, [], programs: [], wayOut: null, timeout.Token);
         var result = await invocation.WaitAsync(timeout.Token);
         result.ExitCode.Should().Be(0);
         System.Text.Encoding.UTF8.GetString(result.Output.Stdout.CapturedBytes.Span).Trim().Should().Be("HPD_OK");
@@ -698,20 +701,40 @@ public sealed class WindowsProcessIsolationBackendTests
 
         WaitForSingleObject(process, 10_000).Should().Be(0);
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
-        nuint[] ids = new nuint[8];
-        while (true)
-        {
-            QueryInformationJobObject(job, 3, ids, ids.Length * IntPtr.Size, out _).Should().BeTrue();
-            if (System.Runtime.InteropServices.MemoryMarshal.Cast<nuint, uint>(ids.AsSpan())[1] > 0)
-                break;
+        System.Diagnostics.Process? found;
+        while ((found = Running("PING")) is null)
             await Task.Delay(25, timeout.Token);
-        }
 
-        using var descendant = System.Diagnostics.Process.GetProcessById(checked((int)ids[8 / IntPtr.Size]));
-        descendant.HasExited.Should().BeFalse();
+        using var descendant = found;
         job.Dispose();
         await descendant.WaitForExitAsync(timeout.Token);
         descendant.HasExited.Should().BeTrue();
+
+        // A job lists a process that has just ended, such as the parent, for a moment longer.
+        System.Diagnostics.Process? Running(string name)
+        {
+            nuint[] ids = new nuint[16];
+            QueryInformationJobObject(job, 3, ids, ids.Length * IntPtr.Size, out _).Should().BeTrue();
+            int count = checked((int)System.Runtime.InteropServices.MemoryMarshal.Cast<nuint, uint>(ids.AsSpan())[1]);
+            foreach (nuint id in ids.AsSpan(8 / IntPtr.Size, count))
+            {
+                System.Diagnostics.Process? listed = null;
+                try
+                {
+                    listed = System.Diagnostics.Process.GetProcessById(checked((int)id));
+                    if (listed.ProcessName.Equals(name, StringComparison.OrdinalIgnoreCase) && !listed.HasExited)
+                        return listed;
+                }
+                catch (Exception e) when (e is ArgumentException or InvalidOperationException)
+                {
+                    // It ended in between.
+                }
+
+                listed?.Dispose();
+            }
+
+            return null;
+        }
     }
 
     [Fact]

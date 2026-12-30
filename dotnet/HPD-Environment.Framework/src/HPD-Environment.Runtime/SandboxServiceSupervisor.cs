@@ -13,11 +13,12 @@ public sealed class SandboxServiceSupervisor : ISandboxServiceMonitor, IAsyncDis
     private static readonly TimeSpan DefaultReadinessTimeout = TimeSpan.FromSeconds(30);
     private static readonly TimeSpan SettleInterval = TimeSpan.FromMilliseconds(500);
     private static readonly TimeSpan ProbeInterval = TimeSpan.FromMilliseconds(250);
+    private static readonly TimeSpan PortProbeInterval = TimeSpan.FromMilliseconds(50);
+    private const int MostPorts = 16;
 
     private readonly IProcessProvider _provider;
     private readonly TargetHandle<ExecutionUnit> _target;
     private readonly ProcessIsolationPolicy _isolation;
-    private readonly string? _user;
     private readonly Action<string>? _diagnostics;
     private readonly List<Supervised> _services = [];
     private readonly object _gate = new();
@@ -25,12 +26,11 @@ public sealed class SandboxServiceSupervisor : ISandboxServiceMonitor, IAsyncDis
 
     private SandboxServiceSupervisor(
         IProcessProvider provider, TargetHandle<ExecutionUnit> target, ProcessIsolationPolicy isolation,
-        string? user, Action<string>? diagnostics)
+        Action<string>? diagnostics)
     {
         _provider = provider;
         _target = target;
         _isolation = isolation;
-        _user = user;
         _diagnostics = diagnostics;
     }
 
@@ -50,15 +50,16 @@ public sealed class SandboxServiceSupervisor : ISandboxServiceMonitor, IAsyncDis
         TargetHandle<ExecutionUnit> target,
         ProcessIsolationPolicy isolation,
         IReadOnlyList<SandboxServiceRequest> services,
-        string? user = null,
         Action<string>? diagnostics = null,
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(provider);
         ArgumentNullException.ThrowIfNull(isolation);
         ArgumentNullException.ThrowIfNull(services);
-        new SandboxUnitRequest { Services = services }.Validate();
-        var supervisor = new SandboxServiceSupervisor(provider, target, isolation, user, diagnostics);
+        Validate(services);
+        if (provider is not IProcessPortProvider && services.Any(static service => service.Ports.Count > 0))
+            throw new SandboxRequestException(SandboxErrorCodes.CapabilityUnsupported, $"Services of '{provider.ProviderId.Value}' cannot offer ports.");
+        var supervisor = new SandboxServiceSupervisor(provider, target, isolation, diagnostics);
         try
         {
             foreach (var request in services)
@@ -76,6 +77,38 @@ public sealed class SandboxServiceSupervisor : ISandboxServiceMonitor, IAsyncDis
             throw;
         }
     }
+
+    /// <summary>Connects to a port that one of the services named.</summary>
+    public async ValueTask<Stream> ConnectAsync(int port, CancellationToken cancellationToken = default)
+    {
+        Supervised? service;
+        lock (_gate) service = _services.FirstOrDefault(candidate => candidate.Request.Ports.Contains(port));
+        if (service is null)
+            throw new SandboxRequestException(
+                SandboxErrorCodes.RequestInvalid, $"No service of the sandbox names port {port} in {nameof(SandboxServiceRequest.Ports)}.");
+        var status = service.Status;
+        if (status.State != SandboxServiceState.Ready)
+            throw new SandboxRequestException(
+                SandboxErrorCodes.ServiceNotReady,
+                $"Port {port} belongs to service '{status.Name}', which is {status.State}{(status.Message is { } message ? $": {message}" : "")}.");
+        return await ReachAsync(port, cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>Opens the pipe of a service that has one.</summary>
+    public Stream OpenPipe(string name)
+    {
+        Supervised? service;
+        lock (_gate) service = _services.FirstOrDefault(candidate => candidate.Request.Name == name);
+        if (service is not { Request.Pipe: true })
+            throw new SandboxRequestException(
+                SandboxErrorCodes.RequestInvalid, $"The sandbox has no service '{name}' with {nameof(SandboxServiceRequest.Pipe)}.");
+        var status = service.Status;
+        return status.State == SandboxServiceState.Ready && service.Pipe is { } pipe ? pipe.Take() : throw new SandboxRequestException(
+            SandboxErrorCodes.ServiceNotReady, $"Service '{name}' is {status.State}{(status.Message is { } message ? $": {message}" : "")}.");
+    }
+
+    private ValueTask<Stream> ReachAsync(int port, CancellationToken cancellationToken) =>
+        ((IProcessPortProvider)_provider).ConnectAsync(_target, port, cancellationToken);
 
     /// <summary>Stops services in reverse declaration order. Idempotent.</summary>
     public async ValueTask StopAsync()
@@ -95,22 +128,24 @@ public sealed class SandboxServiceSupervisor : ISandboxServiceMonitor, IAsyncDis
         catch (Exception error) { _diagnostics?.Invoke($"service-changed handler failed: {error.Message}"); }
     }
 
-    private ProcessInvocationSpec Spec(IReadOnlyList<string> command, IReadOnlyDictionary<string, string> environment, bool background) => new()
+    private ProcessInvocationSpec Spec(SandboxServiceRequest service, IReadOnlyList<string> command, bool background) => new()
     {
         Target = _target,
+        Ports = background ? service.Ports : [],
         Role = background ? ProcessRole.Sidecar : ProcessRole.Exec,
         Command = new ProcessCommandSpec
         {
             FileName = command[0],
             Arguments = command.Skip(1).ToArray(),
-            Environment = environment.ToDictionary(pair => pair.Key, pair => (string?)pair.Value, StringComparer.Ordinal),
+            WorkingDirectory = service.WorkingDirectory,
+            Environment = service.Environment.ToDictionary(pair => pair.Key, pair => (string?)pair.Value, StringComparer.Ordinal),
+            TemporaryHome = service.TemporaryHome,
         },
-        Identity = _user is null ? null : new ProcessIdentitySpec(_user),
         Io = new ProcessIoSpec
         {
-            StandardInput = ProcessInputSpec.None,
-            StandardOutput = new ProcessOutputSpec { Capture = false, Stream = _diagnostics is not null },
-            StandardError = new ProcessOutputSpec { Capture = false, Stream = _diagnostics is not null },
+            StandardInput = background && service.Pipe ? new ProcessInputSpec { Kind = ProcessInputKind.Stream } : ProcessInputSpec.None,
+            StandardOutput = new ProcessOutputSpec { Capture = false, Stream = background && service.Pipe || _diagnostics is not null },
+            StandardError = new ProcessOutputSpec { Capture = false, Stream = background && service.Pipe || _diagnostics is not null },
         },
         Policy = new ProcessInvocationPolicy
         {
@@ -131,6 +166,11 @@ public sealed class SandboxServiceSupervisor : ISandboxServiceMonitor, IAsyncDis
         private Task _loop = Task.CompletedTask;
         private IProcessInvocationHandle? _current;
         private int _incarnation;
+
+        public SandboxServiceRequest Request => request;
+
+        /// <summary>That of the process that runs now.</summary>
+        public ServicePipe? Pipe { get; private set; }
 
         public SandboxServiceStatus Status { get; private set; } =
             new(request.Name, SandboxServiceState.Starting, 0, ChangedAt: DateTimeOffset.UtcNow);
@@ -155,6 +195,8 @@ public sealed class SandboxServiceSupervisor : ISandboxServiceMonitor, IAsyncDis
         public async Task StopAsync()
         {
             _stop.Cancel();
+            // A process that waits for somebody to read could not end.
+            Pipe?.End();
             var process = Volatile.Read(ref _current);
             if (process is not null)
             {
@@ -184,11 +226,13 @@ public sealed class SandboxServiceSupervisor : ISandboxServiceMonitor, IAsyncDis
                 Set(restarts == 0 ? SandboxServiceState.Starting : SandboxServiceState.Restarting, restarts, Status.LastExitCode, null);
                 ProcessInvocationResult? result = null;
                 string? failure = null;
+                var pipe = Pipe = request.Pipe ? new ServicePipe(request.Name) : null;
+                var output = new ServiceOutput(request.Name, pipe, owner._diagnostics);
                 try
                 {
                     var process = await owner._provider.StartAsync(
-                        owner.Spec(request.Command, request.Environment, background: true),
-                        owner._diagnostics is null ? null : new DiagnosticsSink(request.Name, owner._diagnostics),
+                        owner.Spec(request, request.Command, background: true),
+                        output,
                         // Not the stop token: a provider may tie the process's wait to it, and stopping must be a
                         // graceful stop of the process, not a cancelled wait followed by a disposal that kills it.
                         CancellationToken.None).ConfigureAwait(false);
@@ -199,6 +243,7 @@ public sealed class SandboxServiceSupervisor : ISandboxServiceMonitor, IAsyncDis
                             CancellationToken.None).ConfigureAwait(false);
                     }
                     Volatile.Write(ref _current, process);
+                    pipe?.Started(process);
                     int incarnation = Interlocked.Increment(ref _incarnation);
                     _ = ProbeReadinessAsync(incarnation, restarts, token);
                     try { result = await process.WaitAsync(CancellationToken.None).ConfigureAwait(false); }
@@ -209,14 +254,29 @@ public sealed class SandboxServiceSupervisor : ISandboxServiceMonitor, IAsyncDis
                         await process.DisposeAsync().ConfigureAwait(false);
                     }
                 }
-                catch (OperationCanceledException) when (token.IsCancellationRequested) { break; }
+                catch (OperationCanceledException) when (token.IsCancellationRequested) { }
+                catch (SandboxRequestException refused) when (refused.Code is SandboxErrorCodes.CapabilityUnsupported or SandboxErrorCodes.RequestInvalid)
+                {
+                    // It would be refused every time.
+                    Set(SandboxServiceState.Failed, restarts, null, refused.Message);
+                    pipe?.End();
+                    _ready.TrySetException(refused);
+                    return;
+                }
                 catch (Exception error) { failure = error.Message; }
-                if (token.IsCancellationRequested) break;
+                if (token.IsCancellationRequested)
+                {
+                    pipe?.End();
+                    break;
+                }
 
                 int? exit = result?.ExitCode;
                 bool clean = failure is null && exit == 0 &&
                     result!.CompletionKind is ProcessCompletionKind.Exited or ProcessCompletionKind.Completed;
                 string message = failure ?? $"exited ({result!.CompletionKind}{(exit is { } c ? $", code {c}" : "")})";
+                if (output.LastErrors is { Length: > 0 } errors)
+                    message = $"{message}: {errors}";
+                // Who reads the end of the pipe can ask why it ended, so that is said first.
                 bool restart = request.Restart switch
                 {
                     SandboxServiceRestart.Always => true,
@@ -226,17 +286,20 @@ public sealed class SandboxServiceSupervisor : ISandboxServiceMonitor, IAsyncDis
                 if (!restart)
                 {
                     Set(clean ? SandboxServiceState.Stopped : SandboxServiceState.Failed, restarts, exit, message);
+                    pipe?.End();
                     Fail(message);
                     return;
                 }
                 if (restarts >= request.MaxRestarts)
                 {
                     Set(SandboxServiceState.Failed, restarts, exit, $"{message}; restart limit {request.MaxRestarts} reached");
+                    pipe?.End();
                     Fail(message);
                     return;
                 }
                 restarts++;
                 Set(SandboxServiceState.Restarting, restarts, exit, message);
+                pipe?.End();
                 var backoff = TimeSpan.FromMilliseconds(Math.Min(5000, 250 * (1 << Math.Min(restarts - 1, 5))));
                 try { await Task.Delay(backoff, token).ConfigureAwait(false); }
                 catch (OperationCanceledException) { break; }
@@ -247,20 +310,26 @@ public sealed class SandboxServiceSupervisor : ISandboxServiceMonitor, IAsyncDis
         {
             try
             {
-                if (request.ReadinessCommand is not { } probe)
-                {
+                if (request.ReadinessCommand is null && request.Ports.Count == 0 && !request.Pipe)
                     await Task.Delay(SettleInterval, token).ConfigureAwait(false);
-                }
-                else
+                if (request.ReadinessCommand is { } probe)
                 {
                     while (true)
                     {
                         if (Volatile.Read(ref _incarnation) != incarnation) return;
                         var result = await owner._provider.RunAsync(
-                            owner.Spec(probe, request.Environment, background: false), null, token).ConfigureAwait(false);
+                            owner.Spec(request, probe, background: false), null, token).ConfigureAwait(false);
                         if (result.ExitCode == 0 && result.CompletionKind is ProcessCompletionKind.Exited or ProcessCompletionKind.Completed)
                             break;
                         await Task.Delay(ProbeInterval, token).ConfigureAwait(false);
+                    }
+                }
+                foreach (int port in request.Ports)
+                {
+                    while (!await AnswersAsync(port, token).ConfigureAwait(false))
+                    {
+                        if (Volatile.Read(ref _incarnation) != incarnation) return;
+                        await Task.Delay(PortProbeInterval, token).ConfigureAwait(false);
                     }
                 }
                 if (Volatile.Read(ref _incarnation) != incarnation) return;
@@ -272,6 +341,16 @@ public sealed class SandboxServiceSupervisor : ISandboxServiceMonitor, IAsyncDis
             {
                 owner._diagnostics?.Invoke($"service '{request.Name}' readiness probe failed: {error.Message}");
             }
+        }
+
+        private async Task<bool> AnswersAsync(int port, CancellationToken token)
+        {
+            try
+            {
+                await using var connection = await owner.ReachAsync(port, token).ConfigureAwait(false);
+                return true;
+            }
+            catch (IOException) { return false; }
         }
 
         private void Fail(string message) =>
@@ -291,13 +370,56 @@ public sealed class SandboxServiceSupervisor : ISandboxServiceMonitor, IAsyncDis
         }
     }
 
-    private sealed class DiagnosticsSink(string name, Action<string> diagnostics) : IProcessOutputSink
+    private sealed class ServiceOutput(string name, ServicePipe? pipe, Action<string>? diagnostics) : IProcessOutputSink
     {
+        private const int MostErrors = 2048;
+        private byte[] _errors = [];
+
+        /// <summary>The end of what a service with a pipe wrote as errors, to say why it ended.</summary>
+        public string LastErrors => Encoding.UTF8.GetString(Volatile.Read(ref _errors)).Trim().TrimStart('\uFFFD');
+
+        private void Keep(ReadOnlySpan<byte> written)
+        {
+            var last = written.Length > MostErrors ? written[^MostErrors..] : written;
+            var before = _errors.AsSpan();
+            if (before.Length + last.Length > MostErrors)
+                before = before[(before.Length + last.Length - MostErrors)..];
+            Volatile.Write(ref _errors, [.. before, .. last]);
+        }
+
         public ValueTask OnOutputAsync(ProcessOutputChunk chunk, CancellationToken cancellationToken = default)
         {
+            if (pipe is not null && chunk.Stream == ProcessOutputStream.Stdout)
+                return pipe.ReceiveAsync(chunk, cancellationToken);
+            if (pipe is not null)
+                Keep(chunk.Bytes.Span);
             if (!chunk.Bytes.IsEmpty)
-                diagnostics($"[{name}] {Encoding.UTF8.GetString(chunk.Bytes.Span).TrimEnd()}");
+                diagnostics?.Invoke($"[{name}] {Encoding.UTF8.GetString(chunk.Bytes.Span).TrimEnd()}");
             return default;
+        }
+    }
+
+    /// <summary>Checks what can be known before anything starts.</summary>
+    private static void Validate(IReadOnlyList<SandboxServiceRequest> services)
+    {
+        var names = new HashSet<string>(StringComparer.Ordinal);
+        var ports = new HashSet<int>();
+        foreach (var service in services)
+        {
+            string? wrong =
+                string.IsNullOrWhiteSpace(service.Name) || service.Name.Length > 64 || service.Name.Any(c => !(char.IsAsciiLetterOrDigit(c) || c is '-' or '_' or '.'))
+                    ? "must have a name of 1-64 letters, digits, '-', '_' or '.'"
+                : !names.Add(service.Name) ? "is declared twice"
+                : service.Command.Count == 0 || service.Command.Any(a => a.Contains('\0')) ? "needs a NUL-free command"
+                : service.ReadinessCommand is { } ready && (ready.Count == 0 || ready.Any(a => a.Contains('\0'))) ? "has an invalid readiness command"
+                : service.Ports.Count > MostPorts ? $"offers more than {MostPorts} ports"
+                : service.Ports.Any(port => port is < 1 or > ushort.MaxValue) ? "offers a port that is not between 1 and 65535"
+                : service.Ports.Any(port => !ports.Add(port)) ? "offers a port that is offered already"
+                : service.MaxRestarts < 0 ? "cannot have a negative MaxRestarts"
+                : service.ReadinessTimeout is { } timeout && timeout <= TimeSpan.Zero ? "must have a positive readiness timeout"
+                : null;
+            if (wrong is not null)
+                throw new SandboxRequestException(SandboxErrorCodes.RequestInvalid, $"Service '{service.Name}' {wrong}.");
         }
     }
 }

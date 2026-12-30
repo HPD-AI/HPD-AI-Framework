@@ -352,7 +352,10 @@ internal sealed partial class AgentInstanceBuilder
                             AddBuildCapabilitySource(new AgentCapabilitySourceRegistration(
                                 sourceFactory,
                                 CapabilitySourceInitialLoadPolicy.Required,
-                                CapabilitySourceRefreshFailurePolicy.RetainLastKnownGood));
+                                CapabilitySourceRefreshFailurePolicy.RetainLastKnownGood)
+                            {
+                                LoadTimeout = McpConfigurationActivation.LoadTimeout,
+                            });
                         }
                     });
                 }
@@ -1729,12 +1732,20 @@ internal sealed partial class AgentInstanceBuilder
                     Context: new SkillSourceContext(_config.Name, pair.Key, null, _serviceProvider)))),
                 _ownedCapabilitySources);
         agent.SetToolHarnessInspections(InspectSelectedHarnesses());
+        agent.UsesEnvironment = CreateSelectedHarnessCatalog().Values.Any(static factory =>
+            factory.RequiredEnvironmentFeatures.Count + factory.OptionalEnvironmentFeatures.Count > 0) || _config.Environment?.Parts is { Count: > 0 };
         agent.SetHarnessConfigurationCatalog(_harnessConfigurationCatalog ?? new(_builtAgentToken));
         agent.SetHarnessOwnerLifetime(_harnessOwnerLifetime);
         agent.SetSubAgentDeclarationCatalog(_subAgentDeclarationCatalog);
         BuiltAgent = agent;
         return agent;
     }
+
+    private CapabilityLoadContext CreateLoadContext(long epoch) => new(epoch, _serviceProvider)
+    {
+        Agent = _config,
+        Companions = new AgentCompanions(_runtime, _config, run: null),
+    };
 
     /// <summary>The agent this builder built, once built. A part applied during the build reaches it afterwards.</summary>
     internal Agent? BuiltAgent { get; private set; }
@@ -1889,7 +1900,7 @@ internal sealed partial class AgentInstanceBuilder
                 else
                 {
                     var loaded = await RunCapabilitySourceStageAsync(
-                        token => source.LoadAsync(new CapabilityLoadContext(0, _serviceProvider), token),
+                        token => source.LoadAsync(CreateLoadContext(0), token),
                         registration.LoadTimeout,
                         cancellationToken).ConfigureAwait(false);
                     loadedOwner = loaded.Owner;
@@ -1992,8 +2003,7 @@ internal sealed partial class AgentInstanceBuilder
                         try
                         {
                             var loaded = await RunCapabilitySourceStageAsync(
-                                loadToken => source.LoadAsync(
-                                    new CapabilityLoadContext(epoch, _serviceProvider), loadToken),
+                                loadToken => source.LoadAsync(CreateLoadContext(epoch), loadToken),
                                 registration.LoadTimeout,
                                 token).ConfigureAwait(false);
                             if (loaded.Owner.SourceId != source.Id)
@@ -2387,7 +2397,7 @@ internal sealed partial class AgentInstanceBuilder
         foreach (var registration in _config.CapabilitySources ?? [])
             AddBuildCapabilitySource(registration);
         ResolveConfiguredMcpSources();
-        AgentConfigValidator.ValidateAndThrow(_config, _runtimeOptions.DefinitionValidationLimits, _runtime.Composition);
+        AgentConfigValidator.ValidateAndThrow(_config, _runtimeOptions.DefinitionValidationLimits, _runtime.Composition, _runtimeOptions.AgentId);
         var runtimeToolBuild = await BuildToolOptionsAsync(cancellationToken).ConfigureAwait(false);
         return new AgentBuildDependencies(
             runtimeToolBuild.MergedOptions,

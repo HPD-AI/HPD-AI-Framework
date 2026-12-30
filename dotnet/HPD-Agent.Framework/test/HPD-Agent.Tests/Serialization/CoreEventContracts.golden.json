@@ -1,8 +1,8 @@
 {
   "Version": "1.0",
-  "Digest": "baab48a20c1640c4aa0cfb9bb16408a535df5d507fae4de307c88bac5b73fd88",
-  "BehaviorDigest": "4e9a95ca9c9cf8f4438096f7fd93e7d8bdf03321549b7a13a2bfc9a6180dac85",
-  "EventCount": 132,
+  "Digest": "fceb8842866e4b3b0361c699b9d230b01f7723e96cb1d9ac3db902e5e5f96184",
+  "BehaviorDigest": "411fb6d181200c3598394f7dd2bc6a837daa9115c26c6377ac0a6e46369938d8",
+  "EventCount": 133,
   "Events": [
     {
       "Discriminator": "AGENT_CAPABILITY_REFRESH_PUBLISHED",
@@ -229,6 +229,13 @@
       "ModuleId": "hpd.agent.core"
     },
     {
+      "Discriminator": "ENVIRONMENT_PART_REPLACED",
+      "ContractDigest": "19543539f40236a6e6e0ae9164f4df6eb52633131084fadb93de330e632ee30f",
+      "Durability": "Durable",
+      "RequiresDurable": false,
+      "ModuleId": "hpd.agent.core"
+    },
+    {
       "Discriminator": "FUNCTION_INVOCATION_AUDITED",
       "ContractDigest": "8c569d28c3ae3cbc7145f6c767ccd97414df4b1affe6422755c985800b93fbca",
       "Durability": "Durable",
@@ -433,7 +440,7 @@
     },
     {
       "Discriminator": "MESSAGE_TURN_STARTED",
-      "ContractDigest": "2b4f13ae10debcf020e3f55bb9d0c4c8d47d840066e1ea08c78e16fcb6d2cced",
+      "ContractDigest": "62167ece8edcc92ab57fb9a362a672734011314aa9df9260989b355095f6c602",
       "Durability": "Durable",
       "RequiresDurable": true,
       "ModuleId": "hpd.agent.core"

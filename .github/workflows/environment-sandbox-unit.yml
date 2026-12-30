@@ -1,8 +1,7 @@
 name: Environment sandbox unit
 
-# Sandbox-unit features (per-request image, unit settings, supervised services) against a real
-# Docker engine, plus the fake-engine tests, and the Host Process provider under its real OS
-# sandbox (bubblewrap), where services also run.
+# Sandboxes in a container against a real Docker engine, and on the machine itself under its real
+# OS sandbox, with the services that run in them.
 #
 # Runs by hand (workflow_dispatch). The push trigger is limited to the development branch and to
 # the files these features live in, because workflow_dispatch cannot start a workflow until its
@@ -15,15 +14,24 @@ on:
     paths:
       - ".github/workflows/environment-sandbox-unit.yml"
       - "dotnet/HPD-Environment.Framework/src/HPD-Environment.Contracts/Sandbox*.cs"
+      - "dotnet/HPD-Environment.Framework/src/HPD-Environment.Contracts/Environments/**"
       - "dotnet/HPD-Environment.Framework/src/HPD-Environment.Contracts/StandardSandboxEnvironmentCapabilities.cs"
       - "dotnet/HPD-Environment.Framework/src/HPD-Environment.Runtime/SandboxServiceSupervisor.cs"
+      - "dotnet/HPD-Environment.Framework/src/HPD-Environment.Runtime/Sandboxing/**"
+      - "dotnet/HPD-Environment.Framework/src/HPD-Environment.Runtime/Environments/**"
       - "dotnet/HPD-Environment.Framework/src/HPD-Environment.Containers/HPD-Environment.Containers.Docker/**"
       - "dotnet/HPD-Environment.Framework/src/HPD-Environment.HostProcess/**"
+      - "dotnet/HPD-Environment.Framework/src/HPD-Environment.Sandboxing/**"
+      - "dotnet/HPD-Environment.Framework/src/HPD-Environment.Sandboxing.Helper/**"
+      - "dotnet/HPD-Environment.Framework/src/HPD-Environment.Sandboxing.Relay/**"
+      - "dotnet/HPD-Environment.Framework/src/HPD-Environment.Sandboxing.Programs/**"
+      - "dotnet/HPD-Environment.Framework/src/HPD-Environment.Search.Ripgrep/**"
+      - "dotnet/HPD-Environment.Framework/eng/build-sandbox-helper.sh"
       - "dotnet/HPD-Environment.Framework/test/HPD-Environment.Containers.Docker.Tests/**"
       - "dotnet/HPD-Environment.Framework/test/HPD-Environment.HostProcess.Tests/**"
-      - "dotnet/HPD-Agent.Framework/test/HPD-Agent.Sandbox.HostProcess.Tests/**"
-      - "dotnet/HPD-Agent.Framework/src/HPD-Agent/Sandbox/**"
-      - "dotnet/HPD-Agent.Framework/test/HPD-Agent.Sandbox.Docker.Tests/**"
+      - "dotnet/HPD-Environment.Framework/test/HPD-Environment.Sandboxing.Tests/**"
+      - "dotnet/HPD-Environment.Framework/src/HPD-Environment.Virtualization/HPD-Environment.Virtualization.Apple/**"
+      - "dotnet/HPD-Environment.Framework/test/HPD-Environment.Virtualization.Apple.Tests/**"
 
 permissions:
   contents: read
@@ -40,6 +48,7 @@ jobs:
     env:
       HPD_CONTAINER_IMAGE: alpine:3.20
       HPD_CONTAINER_ENGINE_SOCKET: /var/run/docker.sock
+      HPD_GUEST_IMAGE: python:3.12-slim
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-dotnet@v5
@@ -50,17 +59,28 @@ jobs:
       - name: Pull the test image; install bubblewrap for the Host Process sandbox
         run: |
           docker pull -q "$HPD_CONTAINER_IMAGE"
-          sudo apt-get update -q && sudo apt-get install -y -q bubblewrap
+          docker pull -q "$HPD_GUEST_IMAGE"
+          sudo apt-get update -q && sudo apt-get install -y -q bubblewrap clang lld
           # Ubuntu 24.04 confines unprivileged user namespaces with AppArmor; bubblewrap needs them.
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
-      - name: Provider tests (fake engine)
+      - name: What runs sandboxes inside a container, and its AppArmor profile
+        run: |
+          HPD-Environment.Framework/eng/build-sandbox-helper.sh x64
+          profile=HPD-Environment.Framework/src/HPD-Environment.Containers/HPD-Environment.Containers.Docker/Sandboxing/AppArmor/hpd-sandbox
+          sudo install -m 644 "$profile" /etc/apparmor.d/ && sudo apparmor_parser -r /etc/apparmor.d/hpd-sandbox
+      - name: Pack ripgrep, the program every environment has
+        run: >-
+          dotnet run --file HPD-Environment.Framework/src/HPD-Environment.Search.Ripgrep/pack/prepare-ripgrep-binaries.cs
+          -- --output-root HPD-Environment.Framework/src/HPD-Environment.Search.Ripgrep/obj/RipgrepPack
+      - name: Provider and environment tests (fake and real engine)
         run: dotnet test HPD-Environment.Framework/test/HPD-Environment.Containers.Docker.Tests -f net11.0
+      - name: The sandboxes of an Apple guest (its agent, in a container)
+        run: dotnet test HPD-Environment.Framework/test/HPD-Environment.Virtualization.Apple.Tests -f net11.0 --filter FullyQualifiedName~ContainerGuestConformance
       - name: Host Process provider, its OS sandbox and the service supervisor (real host processes)
         run: dotnet test HPD-Environment.Framework/test/HPD-Environment.HostProcess.Tests -f net11.0
-      - name: Services on Host Process through the Agent sandbox middleware
-        run: dotnet test HPD-Agent.Framework/test/HPD-Agent.Sandbox.HostProcess.Tests -f net11.0
-      - name: End to end through the Agent sandbox middleware (real engine)
-        run: dotnet test HPD-Agent.Framework/test/HPD-Agent.Sandbox.Docker.Tests -f net11.0
+      - name: The OS sandbox itself
+        if: ${{ !cancelled() }}
+        run: dotnet test HPD-Environment.Framework/test/HPD-Environment.Sandboxing.Tests -f net11.0
       - name: No unit left behind
         if: always()
         run: test -z "$(docker ps -aq --filter label=io.hpd.provider=hpd.execution.docker-containers)"
@@ -78,11 +98,15 @@ jobs:
           dotnet-version: |
             10.0.x
             11.0.x
+      - name: Pack ripgrep, the program every environment has
+        run: >-
+          dotnet run --file HPD-Environment.Framework/src/HPD-Environment.Search.Ripgrep/pack/prepare-ripgrep-binaries.cs
+          -- --output-root HPD-Environment.Framework/src/HPD-Environment.Search.Ripgrep/obj/RipgrepPack
       - name: Host Process provider, its AppContainer sandbox and the service supervisor
         run: dotnet test HPD-Environment.Framework/test/HPD-Environment.HostProcess.Tests -f net11.0
-      - name: Services on Host Process through the Agent sandbox middleware
-        if: always()
-        run: dotnet test HPD-Agent.Framework/test/HPD-Agent.Sandbox.HostProcess.Tests -f net11.0
+      - name: The OS sandbox itself
+        if: ${{ !cancelled() }}
+        run: dotnet test HPD-Environment.Framework/test/HPD-Environment.Sandboxing.Tests -f net11.0
 
   macos-host-process:
     name: Host Process sandbox (macOS, Seatbelt)
@@ -97,7 +121,12 @@ jobs:
           dotnet-version: |
             10.0.x
             11.0.x
+      - name: Pack ripgrep, the program every environment has
+        run: >-
+          dotnet run --file HPD-Environment.Framework/src/HPD-Environment.Search.Ripgrep/pack/prepare-ripgrep-binaries.cs
+          -- --output-root HPD-Environment.Framework/src/HPD-Environment.Search.Ripgrep/obj/RipgrepPack
       - name: Host Process provider, its Seatbelt sandbox and the service supervisor
         run: dotnet test HPD-Environment.Framework/test/HPD-Environment.HostProcess.Tests -f net11.0
-      - name: Services on Host Process through the Agent sandbox middleware
-        run: dotnet test HPD-Agent.Framework/test/HPD-Agent.Sandbox.HostProcess.Tests -f net11.0
+      - name: The OS sandbox itself
+        if: ${{ !cancelled() }}
+        run: dotnet test HPD-Environment.Framework/test/HPD-Environment.Sandboxing.Tests -f net11.0

@@ -55,6 +55,7 @@ internal sealed class HPDAgentOpenApiSchemaTransformer : IOpenApiSchemaTransform
         [typeof(HPD.Agent.Goals.GoalSettings)] = static () => HPD.Agent.Settings.Describe<HPD.Agent.Goals.GoalSettings>(),
         [typeof(HPD.Agent.Goals.GoalPolicySettings)] = static () => HPD.Agent.Settings.Describe<HPD.Agent.Goals.GoalPolicySettings>(),
         [typeof(ToolGraphSettings)] = static () => HPD.Agent.Settings.Describe<ToolGraphSettings>(),
+        [typeof(EnvironmentSettings)] = static () => HPD.Agent.Settings.Describe<EnvironmentSettings>(),
     };
 
     public async Task TransformAsync(

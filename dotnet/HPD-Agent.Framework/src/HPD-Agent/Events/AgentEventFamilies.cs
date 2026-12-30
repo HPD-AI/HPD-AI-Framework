@@ -52,6 +52,10 @@ public abstract record AgentDiagnosticEvent : AgentEvent
     }
 }
 
+/// <summary>Family of events about the runtime's environment. Subscribe to it to receive every member.</summary>
+[HPD.Agent.Serialization.EventFamily("environment")]
+public abstract record AgentEnvironmentEvent : AgentEvent;
+
 /// <summary>Family of goal events. Subscribe to it to receive every member.</summary>
 [HPD.Agent.Serialization.EventFamily("goal")]
 public abstract record AgentGoalEvent : AgentEvent;

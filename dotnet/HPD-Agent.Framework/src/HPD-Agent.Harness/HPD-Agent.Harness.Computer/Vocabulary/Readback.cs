@@ -37,6 +37,14 @@ internal static class Readback
     public static TimeSpan Pause(int tries) => TimeSpan.FromMilliseconds(tries < 4 ? 5 << tries : 50);
 
     /// <summary>
+    /// Whether the time to wait has passed and the element was read a few times in it. A busy computer can stop this program
+    /// for longer than the whole window: time alone would then judge an effect absent after a single look.
+    /// </summary>
+    /// <param name="until">When the time to wait ends.</param>
+    /// <param name="tries">How often it was re-read already.</param>
+    public static bool Over(DateTimeOffset until, int tries) => tries >= 4 && DateTimeOffset.UtcNow >= until;
+
+    /// <summary>
     /// Whether the element is "on" for a flip rule: true when any listed state is present, null when
     /// none is present but one is unknown, false otherwise.
     /// </summary>

@@ -1386,6 +1386,8 @@ public enum ProjectionScriptedGuestState: Int {
 public struct ProjectionRequest {
     public let projectionId: String
     public let hostId: String
+    public let providerGeneration: UInt64?
+    public let hostStartGeneration: UInt64?
     public let hostPath: String?
     public let tag: String
     public let guestPath: String
@@ -1421,9 +1423,13 @@ public struct ProjectionRequest {
         let scriptedProjection = VmConfigurationValidationRequest.int(payload["ScriptedGuestProjectionState"])
             .flatMap { ProjectionScriptedGuestState(rawValue: $0) }
 
+        let generation = payload["Generation"] as? [String: Any] ?? [:]
+
         return ProjectionRequest(
             projectionId: VmConfigurationValidationRequest.string(payload["ProjectionId"]) ?? "unknown-projection",
             hostId: VmConfigurationValidationRequest.string(payload["HostId"]) ?? "unknown-host",
+            providerGeneration: VmConfigurationValidationRequest.uint64(generation["ProviderGeneration"]).flatMap { $0 == 0 ? nil : $0 },
+            hostStartGeneration: VmConfigurationValidationRequest.uint64(generation["HostStartGeneration"]).flatMap { $0 == 0 ? nil : $0 },
             hostPath: VmConfigurationValidationRequest.string(payload["HostPath"]),
             tag: VmConfigurationValidationRequest.string(payload["Tag"]) ?? "unknown-tag",
             guestPath: VmConfigurationValidationRequest.string(payload["GuestPath"])
@@ -1440,6 +1446,45 @@ public struct ProjectionRequest {
             scriptedReadinessState: scriptedReadiness,
             scriptedGuestProjectionState: scriptedProjection
         )
+    }
+
+    /// What the guest agent calls its projection operations.
+    public func toGuestPayload(operation: Operation) -> [String: Any]? {
+        var payload: [String: Any] = [
+            "ProtocolVersion": HelperProtocol.currentVersion,
+            "MessageType": 0,
+            "RequestId": "guest-projection-\(projectionId)-\(UUID().uuidString)",
+            "SequenceNumber": 1,
+            "HostId": hostId,
+            "ProviderGeneration": providerGeneration ?? 0,
+            "HostStartGeneration": hostStartGeneration ?? 0
+        ]
+        switch operation {
+        case .projectionMount:
+            payload["Operation"] = 4
+            payload["ProjectionMountRequest"] = [
+                "ProjectionId": projectionId,
+                "Tag": tag,
+                "GuestPath": guestPath,
+                "AccessMode": accessMode
+            ]
+        case .projectionStatus:
+            payload["Operation"] = 5
+            payload["ProjectionStatusRequest"] = [
+                "ProjectionId": projectionId,
+                "ExpectedGuestPath": guestPath
+            ]
+        case .projectionUnmount:
+            payload["Operation"] = 6
+            payload["ProjectionUnmountRequest"] = [
+                "ProjectionId": projectionId,
+                "GuestPath": guestPath,
+                "Force": force
+            ]
+        default:
+            return nil
+        }
+        return payload
     }
 }
 
@@ -1737,6 +1782,44 @@ public struct ProjectionPromotionResult {
 }
 
 public enum ProjectionStateFactory {
+    /// The answer of a guest agent.
+    public static func result(_ request: ProjectionRequest, guestResponse: [String: Any]) -> ProjectionResult {
+        let status = guestResponse["ProjectionStatusResponse"] as? [String: Any]
+        let unmount = guestResponse["ProjectionUnmountResponse"] as? [String: Any]
+        var diagnostic: VmConfigurationValidationDiagnostic?
+        if let error = guestResponse["Error"] as? [String: Any] {
+            diagnostic = VmConfigurationValidationDiagnostic(
+                code: VmConfigurationValidationRequest.string(error["Code"]) ?? "AppleVirtualization.GuestProjectionFailed",
+                message: VmConfigurationValidationRequest.string(error["Message"]) ?? "The guest agent refused the projection.",
+                targetPath: "guestAgent.projection")
+        } else if status == nil && unmount == nil {
+            diagnostic = VmConfigurationValidationDiagnostic(
+                code: "AppleVirtualization.GuestProjectionMalformedResponse",
+                message: "The guest agent's projection answer held no status.",
+                targetPath: "guestAgent.projection")
+        }
+        let verified = VmConfigurationValidationRequest.bool(status?["GuestMountVerified"]) ?? false
+        return ProjectionResult(
+            projectionId: request.projectionId,
+            phase: VmConfigurationValidationRequest.int(status?["ProjectionPhase"]) ?? (diagnostic == nil ? 8 : 9),
+            effectiveRealization: VmConfigurationValidationRequest.int(status?["EffectiveRealization"]) ?? request.realization,
+            effectiveWriteEffect: VmConfigurationValidationRequest.int(status?["EffectiveWriteEffect"]) ?? 0,
+            effectiveCoherence: VmConfigurationValidationRequest.int(status?["EffectiveCoherence"]) ?? 0,
+            guestAgentReady: true,
+            hostShareConfigured: true,
+            frameworkShareAccepted: true,
+            verifiedByGuestAgent: verified,
+            guestStatus: status,
+            unmountResult: unmount,
+            observeResult: nil,
+            diagnostic: diagnostic)
+    }
+
+    /// The guest agent could not be asked.
+    public static func unreachable(_ request: ProjectionRequest, diagnostic: VmConfigurationValidationDiagnostic) -> ProjectionResult {
+        notReady(request, diagnostic: diagnostic)
+    }
+
     public static func result(_ request: ProjectionRequest, operation: Operation) -> ProjectionResult {
         let state = request.scriptedGuestProjectionState ?? .hostConfiguredOnly
         guard request.scriptedReadinessState == .ready else {
@@ -2244,18 +2327,18 @@ public struct ProcessRequest {
     public let io: [String: Any]
     public let policy: [String: Any]
     public let isolation: [String: Any]
-    public let sandboxPlan: [String: Any]
+    public let holdOutput: Bool
     public let timeoutMilliseconds: Int?
     public let requiredProjectionId: String?
     public let requiredProjectionGuestPath: String?
     public let requireVerifiedProjection: Bool
     public let afterOutputSequence: Int64?
-    public let outputLimit: Int?
     public let stdinBytesBase64: String?
     public let stdinSequence: Int64
     public let closeAfterWrite: Bool
     public let signalName: String?
     public let stopKind: Int?
+    public let stopGraceMilliseconds: Int?
     public let stopReason: String?
     public let scriptedReadinessState: GuestAgentReadinessState?
     public let scriptedGuestProjectionState: ProjectionScriptedGuestState?
@@ -2307,18 +2390,18 @@ public struct ProcessRequest {
             io: io,
             policy: payload["Policy"] as? [String: Any] ?? [:],
             isolation: payload["Isolation"] as? [String: Any] ?? [:],
-            sandboxPlan: payload["SandboxPlan"] as? [String: Any] ?? [:],
+            holdOutput: VmConfigurationValidationRequest.bool(payload["HoldOutput"]) ?? false,
             timeoutMilliseconds: Self.milliseconds(payload["Timeout"]),
             requiredProjectionId: VmConfigurationValidationRequest.string(payload["RequiredProjectionId"]),
             requiredProjectionGuestPath: VmConfigurationValidationRequest.string(payload["RequiredProjectionGuestPath"]),
             requireVerifiedProjection: VmConfigurationValidationRequest.bool(payload["RequireVerifiedProjection"]) ?? false,
             afterOutputSequence: VmConfigurationValidationRequest.uint64(payload["AfterOutputSequence"]).map { Int64(truncatingIfNeeded: $0) },
-            outputLimit: VmConfigurationValidationRequest.int(payload["OutputLimit"]),
             stdinBytesBase64: VmConfigurationValidationRequest.string(payload["Bytes"]),
             stdinSequence: VmConfigurationValidationRequest.uint64(payload["Sequence"]).map { Int64(truncatingIfNeeded: $0) } ?? 0,
             closeAfterWrite: VmConfigurationValidationRequest.bool(payload["CloseAfterWrite"]) ?? false,
             signalName: VmConfigurationValidationRequest.string(signalPayload?["Name"]),
             stopKind: VmConfigurationValidationRequest.int(payload["Kind"]),
+            stopGraceMilliseconds: Self.milliseconds(payload["GracePeriod"]),
             stopReason: VmConfigurationValidationRequest.string(payload["Reason"]),
             scriptedReadinessState: scriptedReadiness,
             scriptedGuestProjectionState: scriptedProjection
@@ -2343,18 +2426,18 @@ public struct ProcessRequest {
             io: io,
             policy: policy,
             isolation: isolation,
-            sandboxPlan: sandboxPlan,
+            holdOutput: holdOutput,
             timeoutMilliseconds: timeoutMilliseconds,
             requiredProjectionId: requiredProjectionId,
             requiredProjectionGuestPath: requiredProjectionGuestPath,
             requireVerifiedProjection: requireVerifiedProjection,
             afterOutputSequence: afterOutputSequence,
-            outputLimit: outputLimit,
             stdinBytesBase64: stdinBytesBase64,
             stdinSequence: stdinSequence,
             closeAfterWrite: closeAfterWrite,
             signalName: signalName,
             stopKind: stopKind,
+            stopGraceMilliseconds: stopGraceMilliseconds,
             stopReason: stopReason,
             scriptedReadinessState: state,
             scriptedGuestProjectionState: scriptedGuestProjectionState)
@@ -2388,7 +2471,7 @@ public struct ProcessRequest {
             if let workingDirectory {
                 command["WorkingDirectory"] = workingDirectory
             }
-            command["Environment"] = Self.applyEnvironmentPolicy(environment, isolation: isolation, sandboxPlan: sandboxPlan)
+            command["Environment"] = environment
             payload["ProcessStartRequest"] = [
                 "ProcessId": processId,
                 "UnitId": unitId ?? "",
@@ -2396,7 +2479,7 @@ public struct ProcessRequest {
                 "Io": io,
                 "Policy": policy,
                 "Isolation": isolation,
-                "SandboxPlan": sandboxPlan
+                "HoldOutput": holdOutput
             ]
         case .processStatus:
             payload["Operation"] = 23
@@ -2407,7 +2490,13 @@ public struct ProcessRequest {
         case .processWait:
             var lifecycle: [String: Any] = ["ProcessId": processId]
             if let timeoutMilliseconds {
-                lifecycle["TimeoutMilliseconds"] = timeoutMilliseconds
+                lifecycle["TimeoutMilliseconds"] = min(timeoutMilliseconds, Self.maximumWaitMilliseconds)
+            }
+            payload["ProcessLifecycleRequest"] = lifecycle
+        case .processReadOutput:
+            var lifecycle: [String: Any] = ["ProcessId": processId]
+            if let afterOutputSequence {
+                lifecycle["AfterOutputSequence"] = afterOutputSequence
             }
             payload["ProcessLifecycleRequest"] = lifecycle
         case .processStdin, .processCloseStdin:
@@ -2424,11 +2513,15 @@ public struct ProcessRequest {
                 "Signal": ["Name": signalName ?? "SIGTERM"]
             ]
         case .processStop:
-            payload["ProcessStopRequest"] = [
+            var stop: [String: Any] = [
                 "ProcessId": processId,
                 "Kind": stopKind ?? 2,
                 "Reason": stopReason ?? ""
             ]
+            if let stopGraceMilliseconds {
+                stop["GraceMilliseconds"] = stopGraceMilliseconds
+            }
+            payload["ProcessStopRequest"] = stop
         default:
             payload["ProcessLifecycleRequest"] = ["ProcessId": processId]
         }
@@ -2436,50 +2529,8 @@ public struct ProcessRequest {
         return payload
     }
 
-    private static func applyEnvironmentPolicy(
-        _ environment: [String: String],
-        isolation: [String: Any],
-        sandboxPlan: [String: Any]
-    ) -> [String: String] {
-        let policy = environmentPolicy(from: isolation) ?? environmentPolicy(from: sandboxPlan)
-        guard let policy else {
-            return environment
-        }
-
-        let stripUnlisted = VmConfigurationValidationRequest.bool(policy["StripUnlistedVariables"]) ??
-            VmConfigurationValidationRequest.bool(policy["stripUnlistedVariables"]) ??
-            false
-        let allowedVariables = Set(stringArray(policy["AllowedVariables"]) + stringArray(policy["allowedVariables"]))
-        let injectedVariables = stringDictionary(policy["InjectedVariables"]).merging(
-            stringDictionary(policy["injectedVariables"])
-        ) { _, new in new }
-
-        var result = stripUnlisted
-            ? environment.filter { allowedVariables.contains($0.key) }
-            : environment
-
-        for (key, value) in injectedVariables {
-            result[key] = value
-        }
-
-        return result
-    }
-
-    private static func environmentPolicy(from value: [String: Any]) -> [String: Any]? {
-        if let environment = value["Environment"] as? [String: Any] {
-            return environment
-        }
-        if let environment = value["environment"] as? [String: Any] {
-            return environment
-        }
-        if let plan = value["Plan"] as? [String: Any] {
-            return environmentPolicy(from: plan)
-        }
-        if let plan = value["plan"] as? [String: Any] {
-            return environmentPolicy(from: plan)
-        }
-        return nil
-    }
+    /// Shorter than the time an answer of the guest agent may take, so a wait ends with an answer.
+    private static let maximumWaitMilliseconds = 25_000
 
     private static func stringArray(_ value: Any?) -> [String] {
         guard let array = value as? [Any] else {
@@ -4249,15 +4300,15 @@ public final class LocalVirtualizationAdapter: VirtualizationAdapter, @unchecked
     }
 
     public func mountProjection(_ request: ProjectionRequest) -> ProjectionResult {
-        projectionRequiresReadiness(request)
+        guestAgentProjection(request, operation: .projectionMount)
     }
 
     public func projectionStatus(_ request: ProjectionRequest) -> ProjectionResult {
-        projectionRequiresReadiness(request)
+        guestAgentProjection(request, operation: .projectionStatus)
     }
 
     public func unmountProjection(_ request: ProjectionRequest) -> ProjectionResult {
-        projectionRequiresReadiness(request)
+        guestAgentProjection(request, operation: .projectionUnmount)
     }
 
     public func observeProjection(_ request: ProjectionRequest) -> ProjectionResult {
@@ -4786,18 +4837,13 @@ public final class LocalVirtualizationAdapter: VirtualizationAdapter, @unchecked
                     targetPath: "ProcessRequest.HostId",
                     severity: 4))
         }
-        let endpoint = GuestAgentTransportEndpoint(
-            kind: .virtioSocket,
-            port: DefaultGuestAgentVirtioSocketPort,
-            address: nil,
-            name: nil)
-        let resolution = resolveRunningSocketDevice(
+        let exchange = exchangeWithGuestAgent(
             hostId: hostId,
-            endpoint: endpoint,
-            requireVmRunning: true,
             providerGeneration: request.providerGeneration,
-            hostStartGeneration: request.hostStartGeneration)
-        guard let socketDevice = resolution.socketDevice else {
+            hostStartGeneration: request.hostStartGeneration,
+            subject: "Process",
+            payload: request.toGuestPayload(operation: operation))
+        guard let response = exchange.response else {
             return ProcessResult(
                 processId: request.processId,
                 phase: 7,
@@ -4806,85 +4852,7 @@ public final class LocalVirtualizationAdapter: VirtualizationAdapter, @unchecked
                 systemProcessId: nil,
                 result: nil,
                 outputEvent: nil,
-                diagnostic: resolution.result?.diagnostic ?? Self.lifecycleDiagnostic(
-                    code: "AppleVirtualization.ProcessHostUnavailable",
-                    message: resolution.result?.message ?? "The assigned VM is not available for guest process execution.",
-                    targetPath: "ProcessRequest.HostId",
-                    severity: 4))
-        }
-
-        let transportRequest = GuestAgentTransportProbeRequest(
-            hostId: hostId,
-            endpoint: endpoint,
-            timeoutMilliseconds: request.timeoutMilliseconds ?? 30_000,
-            explicitRealMode: true,
-            requireVmRunning: true,
-            scriptedStatus: nil)
-        let connection = connectGuestAgentSocket(socketDevice: socketDevice, request: transportRequest)
-        guard let socketConnection = connection.connection else {
-            return ProcessResult(
-                processId: request.processId,
-                phase: 7,
-                ioState: 0,
-                providerProcessId: nil,
-                systemProcessId: nil,
-                result: nil,
-                outputEvent: nil,
-                diagnostic: connection.result.diagnostic ?? Self.lifecycleDiagnostic(
-                    code: "AppleVirtualization.GuestAgentTransportNotConnected",
-                    message: connection.result.message,
-                    targetPath: "process.guestAgentTransport",
-                    severity: 3))
-        }
-        defer { socketConnection.close() }
-
-        let fd = socketConnection.fileDescriptor
-        guard fd >= 0 else {
-            return ProcessResult(
-                processId: request.processId,
-                phase: 7,
-                ioState: 0,
-                providerProcessId: nil,
-                systemProcessId: nil,
-                result: nil,
-                outputEvent: nil,
-                diagnostic: Self.lifecycleDiagnostic(
-                    code: "AppleVirtualization.GuestAgentTransportClosed",
-                    message: "Guest-agent virtio-socket connection was closed before process \(operation.wireName).",
-                    targetPath: "process.guestAgentTransport"))
-        }
-
-        let timeout = boundedTimeoutMilliseconds(request.timeoutMilliseconds ?? 30_000)
-        _ = setNonBlocking(fd)
-        guard writeJsonLine(request.toGuestPayload(operation: operation), fd: fd, timeoutMilliseconds: timeout) else {
-            return ProcessResult(
-                processId: request.processId,
-                phase: 7,
-                ioState: 0,
-                providerProcessId: nil,
-                systemProcessId: nil,
-                result: nil,
-                outputEvent: nil,
-                diagnostic: Self.lifecycleDiagnostic(
-                    code: "AppleVirtualization.GuestAgentProcessWriteTimeout",
-                    message: "Timed out writing guest-agent process \(operation.wireName) request.",
-                    targetPath: "process.guestAgentWrite"))
-        }
-
-        guard let frame = readJsonLine(fd: fd, timeoutMilliseconds: timeout),
-              let response = parseJsonObject(frame) else {
-            return ProcessResult(
-                processId: request.processId,
-                phase: 7,
-                ioState: 0,
-                providerProcessId: nil,
-                systemProcessId: nil,
-                result: nil,
-                outputEvent: nil,
-                diagnostic: Self.lifecycleDiagnostic(
-                    code: "AppleVirtualization.GuestAgentProcessReadFailed",
-                    message: "Guest-agent process \(operation.wireName) response was missing or malformed.",
-                    targetPath: "process.guestAgentRead"))
+                diagnostic: exchange.diagnostic)
         }
 
         let observedBootId = string(response["GuestBootId"])
@@ -4918,6 +4886,101 @@ public final class LocalVirtualizationAdapter: VirtualizationAdapter, @unchecked
         return ProcessStateFactory.result(request.withScriptedReadinessState(.ready), operation: operation)
         #endif
     }
+
+    private func guestAgentProjection(_ request: ProjectionRequest, operation: Operation) -> ProjectionResult {
+        #if canImport(Virtualization) && canImport(Darwin)
+        guard let payload = request.toGuestPayload(operation: operation) else {
+            return projectionRequiresReadiness(request)
+        }
+        let exchange = exchangeWithGuestAgent(
+            hostId: request.hostId,
+            providerGeneration: request.providerGeneration,
+            hostStartGeneration: request.hostStartGeneration,
+            subject: "Projection",
+            payload: payload)
+        if let diagnostic = exchange.diagnostic {
+            return ProjectionStateFactory.unreachable(request, diagnostic: diagnostic)
+        }
+        return ProjectionStateFactory.result(request, guestResponse: exchange.response ?? [:])
+        #else
+        return projectionRequiresReadiness(request)
+        #endif
+    }
+
+    #if canImport(Virtualization) && canImport(Darwin)
+    /// Sends one request to the guest agent of a host. Either the answer or the diagnostic is set.
+    private func exchangeWithGuestAgent(
+        hostId: String,
+        providerGeneration: UInt64?,
+        hostStartGeneration: UInt64?,
+        subject: String,
+        payload: [String: Any]
+    ) -> (response: [String: Any]?, diagnostic: VmConfigurationValidationDiagnostic?) {
+        let targetPath = subject.lowercased()
+        let endpoint = GuestAgentTransportEndpoint(
+            kind: .virtioSocket,
+            port: DefaultGuestAgentVirtioSocketPort,
+            address: nil,
+            name: nil)
+        let resolution = resolveRunningSocketDevice(
+            hostId: hostId,
+            endpoint: endpoint,
+            requireVmRunning: true,
+            providerGeneration: providerGeneration,
+            hostStartGeneration: hostStartGeneration)
+        guard let socketDevice = resolution.socketDevice else {
+            return (nil, resolution.result?.diagnostic ?? Self.lifecycleDiagnostic(
+                code: "AppleVirtualization.\(subject)HostUnavailable",
+                message: resolution.result?.message ?? "The assigned VM is not available.",
+                targetPath: "\(targetPath).hostId",
+                severity: 4))
+        }
+
+        let timeout = 30_000
+        let connection = connectGuestAgentSocket(
+            socketDevice: socketDevice,
+            request: GuestAgentTransportProbeRequest(
+                hostId: hostId,
+                endpoint: endpoint,
+                timeoutMilliseconds: timeout,
+                explicitRealMode: true,
+                requireVmRunning: true,
+                scriptedStatus: nil))
+        guard let socketConnection = connection.connection else {
+            return (nil, connection.result.diagnostic ?? Self.lifecycleDiagnostic(
+                code: "AppleVirtualization.GuestAgentTransportNotConnected",
+                message: connection.result.message,
+                targetPath: "\(targetPath).guestAgentTransport",
+                severity: 3))
+        }
+        defer { socketConnection.close() }
+
+        let fd = socketConnection.fileDescriptor
+        guard fd >= 0 else {
+            return (nil, Self.lifecycleDiagnostic(
+                code: "AppleVirtualization.GuestAgentTransportClosed",
+                message: "The guest-agent virtio-socket connection was closed before the request was sent.",
+                targetPath: "\(targetPath).guestAgentTransport"))
+        }
+
+        _ = setNonBlocking(fd)
+        guard writeJsonLine(payload, fd: fd, timeoutMilliseconds: timeout) else {
+            return (nil, Self.lifecycleDiagnostic(
+                code: "AppleVirtualization.GuestAgent\(subject)WriteTimeout",
+                message: "Timed out writing a request to the guest agent.",
+                targetPath: "\(targetPath).guestAgentWrite"))
+        }
+
+        guard let frame = readJsonLine(fd: fd, timeoutMilliseconds: timeout),
+              let response = parseJsonObject(frame) else {
+            return (nil, Self.lifecycleDiagnostic(
+                code: "AppleVirtualization.GuestAgent\(subject)ReadFailed",
+                message: "The guest agent's answer was missing or malformed.",
+                targetPath: "\(targetPath).guestAgentRead"))
+        }
+        return (response, nil)
+    }
+    #endif
 
     #if canImport(Virtualization)
     // Legacy provider-internal callers that do not yet carry resource ownership.

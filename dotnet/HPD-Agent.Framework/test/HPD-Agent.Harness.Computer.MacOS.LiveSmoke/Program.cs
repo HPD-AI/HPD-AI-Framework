@@ -12,8 +12,8 @@ using HPD.Agent.ToolHarness.Computer.Remote;
 // --remote drives a fixture that is already running elsewhere (another user's GUI session behind the console, in
 // the second-session spike) through the helper the command connects to, found by its window title.
 //   hpd-computer-macos-smoke --host-desktop <helper> --account <name> --fixture <fixture> [--outside <file>] [--record dump.json]
-// drives the fixture on a macOS host desktop (SandboxDesktop.WithMacHostDesktop): an agent account's GUI session behind
-// the console, the fixture under Seatbelt; --outside names a file the unit's processes must not be able to read.
+// drives the fixture on a macOS desktop of LocalEnvironment: an agent account's GUI session behind
+// the console, the fixture under Seatbelt; --outside names a file the desktop's apps must not be able to read.
 if (!OperatingSystem.IsMacOS()) { Console.Error.WriteLine("macOS is required."); return 2; }
 return await Main.RunAsync(args);
 
@@ -38,7 +38,7 @@ internal static class Main
             await using var screen = new AxCaptureBackend();
             await using var keys = new AxInputBackend(screen.Ledger);
             await using var system = new AppKitWindowSystem();
-            return await SaveProbe.RunAsync(a11y, keys, system, screen, editor, new MacDocuments(), DocumentFacts.Of) == 0 ? 0 : 1;
+            return await SaveProbe.RunAsync(a11y, keys, system, screen, editor, new MacDocuments(HPD.Agent.ToolHarness.Computer.Vocabulary.DocumentScope.Home()), DocumentFacts.Of) == 0 ? 0 : 1;
         }
         // What the calls cost, as a table, and whether a batch says what single reads say (SpeedCheck).
         //   hpd-computer-macos-smoke --speed <hpd-ax-fixture> <browser>
@@ -112,6 +112,8 @@ internal static class Main
     private static async Task<int> RemoteAsync(string[] command, string? record)
     {
         var start = new ProcessStartInfo(command[0]);
+        start.Environment[HPD.Agent.ToolHarness.Computer.Vocabulary.DocumentScope.Variable] =
+            HPD.Agent.ToolHarness.Computer.Vocabulary.DocumentScope.Write(HPD.Agent.ToolHarness.Computer.Vocabulary.DocumentScope.Home().Directories);
         foreach (var a in command[1..]) start.ArgumentList.Add(a);
         await using var desktop = await RemoteDesktop.StartAsync(start, Deadline.After(TimeSpan.FromSeconds(30)));
         if (desktop.Accessibility is null) { Console.WriteLine("LIVE SMOKE FAILED: the helper offers no accessibility backend"); return 1; }

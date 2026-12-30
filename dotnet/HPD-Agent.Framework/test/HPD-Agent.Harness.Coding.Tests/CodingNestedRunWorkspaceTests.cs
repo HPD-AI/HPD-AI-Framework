@@ -1,8 +1,9 @@
 using System.Runtime.CompilerServices;
 using System.Text.Json;
 using HPD.Agent.Permissions;
-using HPD.Agent.Sandbox;
+using HPD.Agent.Middleware;
 using HPD.Agent.ToolHarness.Coding.Tests;
+using HPD.Agent.Tests.Shared;
 using HPD.Environment.Contracts;
 using HPD.Environment.HostProcess;
 using Microsoft.Extensions.AI;
@@ -11,37 +12,40 @@ namespace HPD.Agent.Harness.Coding.Tests;
 
 public sealed class CodingNestedRunWorkspaceTests(Xunit.Abstractions.ITestOutputHelper output)
 {
-    /// <summary>A function that starts a run without a config must not escape the read-only workspace.</summary>
-    [Fact(Skip = "Open defect: derived work does not keep its origin run config yet (proposal 054).")]
-    public async Task RunStartedByAFunctionWithoutAConfig_CannotWriteOutsideTheCallersWorkspace()
+    /// <summary>A function that starts a run without a config must not escape what its caller's run was limited to.</summary>
+    [Fact]
+    public Task RunStartedByAFunctionWithoutAConfig_KeepsTheCallersLimits() => NestedRunStaysReadOnlyAsync(null);
+
+    /// <summary>A config of its own can take more away, but not give back what the caller's run lost.</summary>
+    [Fact]
+    public Task RunStartedByAFunctionThatAsksForMore_KeepsTheCallersLimits() =>
+        NestedRunStaysReadOnlyAsync(new AgentRunConfig { Environment = new() { Files = AgentFileAccess.ReadWrite } });
+
+    private async Task NestedRunStaysReadOnlyAsync(AgentRunConfig? nestedConfig)
     {
         var root = Directory.CreateTempSubdirectory("hpd-nested-workspace-");
         try
         {
-            var writable = Directory.CreateDirectory(Path.Combine(root.FullName, "default")).FullName;
-            var review = Directory.CreateDirectory(Path.Combine(root.FullName, "review")).FullName;
+            var project = Directory.CreateDirectory(Path.Combine(root.FullName, "project")).FullName;
             var client = new NestedClient();
             AgentRuntime? runtime = null;
-            string? callerWorkspace = null;
+            AgentFileAccess? callerAccess = null;
             var followUp = HPDAIFunctionFactory.Create(async (_, context, token) =>
             {
-                callerWorkspace = context.RunConfig.Workspace?.Id;
+                callerAccess = context.RunConfig.Environment?.Files;
                 var other = (await runtime!.CreateSessionAsync()).SessionId;
-                await runtime.RunAsync("nested write", other, cancellationToken: token);
+                await runtime.RunAsync("nested write", other, runConfig: nestedConfig, cancellationToken: token);
                 return "followed up";
             }, new() { Name = "FollowUp", Description = "Starts another run." });
 
             await using var built = await new AgentRuntimeBuilder(
-                    CodingSubAgentInvocationTests.ScriptedProvider.Composition(client))
+                    ScriptedProvider.Composition(client))
                 .WithEventComposition(CodingEventTestCodec.Composition)
                 .WithFileSessionStore(Path.Combine(root.FullName, "sessions"))
                 .WithPermissions(AuthorizationMode.Bypass)
-                .WithSandbox(
-                    new HostProcessProviderModule(),
-                    HostProcessSandbox.ForDirectory(writable),
-                    (_, _) => ValueTask.FromResult(HostProcessSandbox.ForDirectory(review, readOnly: true)))
+                .WithEnvironment(new LocalEnvironment(project))
                 .AddAgent("parent", new AgentConfig { Name = "parent", MaxAgenticIterations = 8 }
-                    .WithProvider(CodingSubAgentInvocationTests.ScriptedProvider.Key, "scripted-model", "sk-test")
+                    .WithProvider(ScriptedProvider.Key, "scripted-model", "sk-test")
                     .WithToolHarness<CodingToolHarness>()
                     .WithNativeFunction(followUp))
                 .BuildAsync();
@@ -52,19 +56,19 @@ public sealed class CodingNestedRunWorkspaceTests(Xunit.Abstractions.ITestOutput
             await built.RunAsync(
                 "Follow up.",
                 sessionId,
-                runConfig: new AgentRunConfig { Workspace = new AgentWorkspaceReference("review") },
+                runConfig: new AgentRunConfig { Environment = new() { Files = AgentFileAccess.ReadOnly } },
                 cancellationToken: timeout.Token);
 
-            output.WriteLine("caller workspace: " + callerWorkspace);
+            output.WriteLine("caller access: " + callerAccess);
             output.WriteLine("nested write: " + client.NestedWriteResult);
             foreach (var file in Directory.EnumerateFiles(root.FullName, "*.txt", SearchOption.AllDirectories))
                 output.WriteLine("on disk: " + Path.GetRelativePath(root.FullName, file));
 
             // Controls: the function ran under the caller's config, and the nested run tried to write.
-            Assert.Equal("review", callerWorkspace);
+            Assert.Equal(AgentFileAccess.ReadOnly, callerAccess);
             Assert.NotNull(client.NestedWriteResult);
-            Assert.False(File.Exists(Path.Combine(writable, "nested.txt")),
-                "A run started inside a function wrote to the writable default workspace.");
+            Assert.False(File.Exists(Path.Combine(project, "nested.txt")),
+                "A run started inside a function wrote although its caller's run was read-only.");
         }
         finally
         {

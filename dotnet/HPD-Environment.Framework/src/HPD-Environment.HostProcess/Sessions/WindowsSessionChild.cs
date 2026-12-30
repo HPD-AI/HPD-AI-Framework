@@ -1,5 +1,5 @@
 using System.Runtime.Versioning;
-using HPD.Environment.HostProcess.Platforms.Windows;
+using HPD.Environment.Sandboxing.Platforms.Windows;
 
 namespace HPD.Environment.HostProcess.Sessions;
 

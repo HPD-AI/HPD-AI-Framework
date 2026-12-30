@@ -112,6 +112,14 @@ public static class Settings
         return found;
     }
 
+    /// <summary>Lists each member the instance sets that a run may set only in code (<see cref="RunConfigAttribute.CodeOnly"/>), by <c>path.member</c>.</summary>
+    internal static IReadOnlyList<ProcessLocalValue> CodeOnlyValues<T>(T settings, string path) where T : class, ISettings<T>
+    {
+        var found = new List<ProcessLocalValue>();
+        foreach (var member in T.Members) member.CollectCodeOnly(settings, path + ".", found);
+        return found;
+    }
+
     /// <summary>Returns the instance without its process-local members, at any depth of nested groups; out-of-band members stay.</summary>
     internal static T ClearProcessLocal<T>(T settings) where T : class, ISettings<T>
     {
@@ -193,8 +201,8 @@ public static class Settings
 
     /// <summary>
     /// The effective settings of a run: the definition layered with each run layer in order. A reset pointer returns its member to
-    /// the definition's value (not the library default), undoing the layers beneath. A reset cannot loosen a <see cref="Combine.Narrow"/>
-    /// or <see cref="Combine.Subset"/> member a lower run layer changed, and a layer cannot both set and reset a member.
+    /// the definition's value (not the library default), undoing the layers beneath. A reset cannot loosen a <see cref="Combine.Narrow"/>,
+    /// <see cref="Combine.Subset"/> or <see cref="Combine.Limit"/> member a lower run layer changed, and a layer cannot both set and reset a member.
     /// </summary>
     public static T Resolve<T>(T definition, IEnumerable<SettingsLayer<T>> layers) where T : class, ISettings<T>
     {
@@ -227,7 +235,7 @@ public static class Settings
     /// <summary>
     /// Stacks two run layers into one layer that resolves the same way: the higher layer's resets clear the member from the lower value
     /// and are kept (they must still restore the definition's value), its set members are layered over the lower value, and a reset the
-    /// higher layer then supersedes with a value is dropped. A higher reset of a <see cref="Combine.Narrow"/> or <see cref="Combine.Subset"/>
+    /// higher layer then supersedes with a value is dropped. A higher reset of a <see cref="Combine.Narrow"/>, <see cref="Combine.Subset"/> or <see cref="Combine.Limit"/>
     /// member the lower layer changed is refused, exactly as <see cref="Resolve{T}"/> refuses it.
     /// </summary>
     public static (T Value, ImmutableArray<string> Resets) Compose<T>(T lower, ImmutableArray<string> lowerResets, T higher, ImmutableArray<string> higherResets,
@@ -286,6 +294,8 @@ public static class Settings
                 ?? throw Error("override_unknown_member", location, $"{location} is not a known setting; names are case-sensitive.");
             if (run && !member.RunSettable)
                 throw Error("override_not_overridable", location, $"{location} cannot be changed for a run.");
+            if (run && member.CodeOnly)
+                throw Error("override_not_overridable", location, $"{location} can only be chosen in code, not by a run configuration that is sent or stored.");
             if (property.Value.ValueKind == JsonValueKind.Null)
             {
                 if (!member.Nullable) throw Error("override_null_not_allowed", location, $"{location} cannot be null.");

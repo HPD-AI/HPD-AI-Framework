@@ -4,23 +4,17 @@ using System.Text.Json;
 using Microsoft.Extensions.AI;
 using HPD.Agent;
 using HPD.Agent.Middleware;
-using HPD.Agent.Sandbox;
-using HPD.Agent.Sandbox.Desktop;
 using HPD.Agent.Serialization;
-using HPD.Agent.ToolHarness.Computer.Sandbox;
+using HPD.Agent.ToolHarness.Computer.Remote;
+using HPD.Agent.Validation;
+using HPD.Environment.Contracts;
 
 namespace HPD.Agent.ToolHarness.Computer;
 
 /// <summary>Settings of the computer harness.</summary>
 [AgentConfig(Section = "computer")]
-public sealed partial record ComputerHarnessConfig
+public sealed partial record ComputerHarnessConfig : IChecksEnvironment
 {
-    /// <summary>hpd-computer-helper as the sandbox's processes see it; null to find it (<see cref="HelperLocator"/>).</summary>
-    public partial string? HelperPath { get; init; }
-
-    /// <summary>How long the helper may take to answer when it starts.</summary>
-    public partial TimeSpan StartTimeout { get; init; } = TimeSpan.FromSeconds(30);
-
     /// <summary>The budget of one Observe call.</summary>
     public partial TimeSpan ObserveTimeout { get; init; } = TimeSpan.FromSeconds(10);
 
@@ -37,10 +31,10 @@ public sealed partial record ComputerHarnessConfig
     public partial int MaxStepsPerAct { get; init; } = Vocabulary.ActRules.MaxSteps;
 
     /// <summary>
-    /// The apps the agent may open on the desktop, by name (Act's open). Only these start; the model names one and
-    /// never supplies a command. Empty: open is refused (app_not_declared).
+    /// The names of the desktop's apps the agent may open (Act's open). Left out, it may open all of them; an empty list is none. What an app
+    /// is, its command included, is said once, where the desktop is declared (<see cref="DesktopDefinition.Apps"/>).
     /// </summary>
-    public partial ImmutableArray<DesktopApp> Apps { get; init; } = [];
+    public partial ImmutableArray<string> Apps { get; init; }
 
     /// <summary>
     /// The interaction policy input runs under (physical-vocabulary.yaml <c>policies</c>): <c>headed</c> (the default: a
@@ -109,8 +103,19 @@ public sealed partial record ComputerHarnessConfig
         return (allowed, null);
     }
 
-    /// <summary>The binding options these settings describe.</summary>
-    internal ComputerBindingOptions ToBindingOptions() => new(HelperPath, StartTimeout);
+    /// <summary>The names of the apps of this desktop that the agent may open.</summary>
+    internal IReadOnlyList<string> AppsOf(IAgentDesktop desktop) =>
+        [.. desktop.Apps.Select(a => a.Name).Where(name => !Settings.IsSet(this, AppsMember) || Apps.Contains(name))];
+
+    private const string AppsMember = "apps";
+
+    IEnumerable<string> IChecksEnvironment.FindConflicts(EnvironmentSettings agent, EnvironmentFeatures environment)
+    {
+        if (agent.Desktop?.Name is not { } desktop || environment[EnvironmentFeatureIds.Desktop]?.Parts.FirstOrDefault(p => p.Name == desktop) is not { } part) return [];
+        var has = (part.Facts.GetValueOrDefault(EnvironmentFeatureFacts.Apps) ?? "").Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        return Apps.Where(name => !has.Contains(name)).Select(name =>
+            $"computer.apps names '{name}', which desktop '{desktop}' does not have. It has {(has.Length == 0 ? "no apps" : string.Join(", ", has))}.");
+    }
 
     /// <param name="observe">Whether the model has Observe: what is left out then says which call shows it.</param>
     internal ObserveOptions ToObserveOptions(bool observe) => new(ObserveTimeout, TreeWalkMaxNodes, OutlineMaxChars) { Automatic = !observe };
@@ -146,18 +151,16 @@ internal readonly record struct OfferedTools(bool Act, bool Observe, bool Captur
 }
 
 /// <summary>
-/// The computer harness: the agent sees and drives the apps on its sandbox's desktop. Registering it is the whole
-/// setup on the agent side (<c>config.WithToolHarness&lt;ComputerToolHarness&gt;()</c>); the desktop is part of the
-/// sandbox request (<c>WithSandbox(...)</c> with <see cref="HPD.Agent.Sandbox.Desktop.SandboxDesktop"/>), the way the
-/// coding harness's workspace is.
+/// The computer harness: the agent sees and drives the apps on its desktop, which the runtime's environment has
+/// (<see cref="AgentRuntimeBuilder.WithEnvironment"/>) and the agent's definition asks for. Agents given the same desktop share it.
 /// </summary>
 /// <remarks>
-/// The harness brings its own plumbing: <see cref="ComputerDesktops"/>, the agent resource that starts the helper in the
-/// sandbox on first use and stops it with the agent. Its functions are building blocks for plans as much as for the
+/// The harness brings its own plumbing: the helper starts on the desktop when a tool first needs it and ends with the desktop. Its functions are building blocks for plans as much as for the
 /// model: one result shape each, refs that last for the session, and evidence kept on every value.
 /// </remarks>
 [ToolHarnessAgentResource(typeof(ComputerDesktops))]
-[Collapse("Contains tools for seeing and driving the apps on the sandbox's desktop.", SystemPrompt = ComputerToolHarnessPrompts.SystemPrompt)]
+[UsesEnvironment(EnvironmentFeatureIds.Desktop)]
+[Collapse("Contains tools for seeing and driving the apps on the desktop.", SystemPrompt = ComputerToolHarnessPrompts.SystemPrompt)]
 public partial class ComputerToolHarness
 {
     private readonly IConfig<ComputerHarnessConfig> _config;
@@ -191,15 +194,15 @@ public partial class ComputerToolHarness
         var settings = _config.For(context);
         var (allowed, invalid) = settings.Effects();
         if (invalid is not null) return new ObserveResult { Ok = false, Error = invalid };
-        var (session, observed, _, error) = await SessionAsync(context, settings, cancellationToken).ConfigureAwait(false);
-        if (session is null) return new ObserveResult { Ok = false, Error = error };
-        return await ComputerObserver.RunAsync(session.Desktop.Accessibility, observed!, request, settings.ToObserveOptions(observe: true), cancellationToken, session.Act,
-            new ObserveDesk(session.Desktop.Windows, allowed)).ConfigureAwait(false);
+        var (used, error) = await DesktopAsync(context, settings, cancellationToken).ConfigureAwait(false);
+        if (used is not var (connection, helper, observed, _)) return new ObserveResult { Ok = false, Error = error };
+        return await ComputerObserver.RunAsync(helper.Accessibility, observed, request, settings.ToObserveOptions(observe: true), cancellationToken, connection.Act,
+            new ObserveDesk(helper.Windows, allowed)).ConfigureAwait(false);
     }
 
     /// <summary>Operates the apps on the desktop: a short batch of steps, each proven by a read-back, under one input lock.</summary>
     // Synchronous only: its result is what the next step needs, and input must not run in the background of a turn. Not
-    // replayed by the runtime: a repeat of the same call returns its stored result from the session's replay store instead.
+    // replayed by the runtime: a call that is run again returns its stored result from the desktop's replay store instead.
     [AIFunction(InvocationModePolicy = AgentInvocationModePolicy.SynchronousOnly)]
     [Description(
         "Acts on the desktop's apps: steps run in order, each read back to prove what it did. Steps aim at " +
@@ -231,18 +234,19 @@ public partial class ComputerToolHarness
         var (allowed, invalid) = settings.Effects();
         if (invalid is not null)
             return new ActResult { Ok = false, Completed = 0, Total = total, NotAttempted = total, InputEmitted = false, Steps = [], Error = invalid };
-        var (session, observed, sandbox, error) = await SessionAsync(context, settings, cancellationToken).ConfigureAwait(false);
-        if (session is null || session.Desktop.Accessibility is not { } a11y)
+        var (used, error) = await DesktopAsync(context, settings, cancellationToken).ConfigureAwait(false);
+        if (used is not var (connection, helper, observed, desktop) || helper.Accessibility is not { } a11y)
             return new ActResult
             {
                 Ok = false, Completed = 0, Total = total, NotAttempted = total, InputEmitted = false, Steps = [],
                 Error = error ?? new ComputerError("no_accessibility", "The desktop's helper offers no accessibility backend."),
             };
-        var host = new ActHost(a11y, session.Desktop.Input, session.Desktop.Windows, observed!, session.Act,
-            new ActSettings(allowed, settings.Apps, (command, ct) => SandboxDesktopProcesses.StartAppAsync(sandbox!, command, cancellationToken: ct), settings.ToObserveOptions(offered.Observe)) { MaxSteps = settings.MaxStepsPerAct, View = await ViewAsync().ConfigureAwait(false) },
-            session.Desktop.Capture, session.Desktop.Documents, () => context.UserInputWaiting);
-        var replayKey = string.IsNullOrEmpty(context.CallId) ? null : $"{context.ThreadId}\u0001{context.CallId}";
-        var result = await ActRunner.RunAsync(host, request, replayKey, cancellationToken).ConfigureAwait(false);
+        var host = new ActHost(a11y, helper.Input, helper.Windows, observed, connection.Act,
+            new ActSettings(allowed, settings.AppsOf(desktop), connection.StartApp, settings.ToObserveOptions(offered.Observe)) { MaxSteps = settings.MaxStepsPerAct, View = await ViewAsync().ConfigureAwait(false) },
+            helper.Capture, helper.Documents, () => context.UserInputWaiting);
+        // The invocation and not the call: a retry runs the same invocation again, while a model that numbers its calls anew in each turn
+        // gives the same call id to different ones.
+        var result = await ActRunner.RunAsync(host, request, context.InvocationIdentity.InvocationId, cancellationToken).ConfigureAwait(false);
         if (automatic)
             context.ResultMetadata.Set(ComputerView.Parts, await ComputerView.ContentAsync(result, image => context.Outputs.OffloadAsync(image, settings.KeepScreenshots, cancellationToken)).ConfigureAwait(false));
         return result;
@@ -281,10 +285,10 @@ public partial class ComputerToolHarness
         var settings = _config.For(context);
         if (settings.Effects().Error is { } invalid)
             return await ContentAsync(new CaptureResult { Ok = false, Error = invalid }, static image => new ValueTask<AIContent>(image)).ConfigureAwait(false);
-        var (session, observed, _, error) = await SessionAsync(context, settings, cancellationToken).ConfigureAwait(false);
-        var result = session is null
+        var (used, error) = await DesktopAsync(context, settings, cancellationToken).ConfigureAwait(false);
+        var result = used is not var (connection, helper, observed, _)
             ? new CaptureResult { Ok = false, Error = error }
-            : await ComputerCapturer.RunAsync(session.Desktop.Accessibility, session.Desktop.Capture, observed!, request, settings.ObserveTimeout, cancellationToken, session.Act.LastInput).ConfigureAwait(false);
+            : await ComputerCapturer.RunAsync(helper.Accessibility, helper.Capture, observed, request, settings.ObserveTimeout, cancellationToken, connection.Act.LastInput).ConfigureAwait(false);
         // The image is stored (the thread keeps a reference) and given to the provider at each request; only the newest
         // few screenshots are sent (KeepScreenshots, ToolOutputSettings.MaxModelMedia).
         return await ContentAsync(Plain(result), image => context.Outputs.OffloadAsync(image, settings.KeepScreenshots, cancellationToken)).ConfigureAwait(false);
@@ -309,33 +313,39 @@ public partial class ComputerToolHarness
         return [json, await offload(new DataContent(result.Image, c.MediaType) { Name = c.Id }).ConfigureAwait(false)];
     }
 
-    /// <summary>The run's computer session and what is kept for this conversation, or why there is none (no sandbox, no harness resource, the helper did not start).</summary>
-    private static async Task<(ComputerSession? Session, ObserveState? Observed, ISandboxSession? Sandbox, ComputerError? Error)> SessionAsync(FunctionExecutionContext context, ComputerHarnessConfig settings, CancellationToken ct)
+    /// <summary>The agent's desktop, what is kept of it for this conversation, or why there is none.</summary>
+    private static async Task<((DesktopConnection Connection, RemoteDesktop Helper, ObserveState Observed, IAgentDesktop Desktop)? Used, ComputerError? Error)> DesktopAsync(
+        FunctionExecutionContext context, ComputerHarnessConfig settings, CancellationToken ct)
     {
-        if (context.GetAgentResource<ComputerDesktops>() is not { } desktops)
-            return (null, null, null, new ComputerError("not_configured", "The computer harness's desktop resource is not registered for this agent."));
-        if (!context.RuntimeCapabilities.TryGet<ISandboxSession>(out var sandbox))
-            return (null, null, null, new ComputerError("no_sandbox", "This run has no sandbox, so it has no desktop.",
-                "The host configures one with WithSandbox(...) and a desktop request (SandboxDesktop.WithLinuxDesktop or WithHostDesktop)."));
+        if (!context.RuntimeCapabilities.TryGet<IAgentEnvironmentAccess>(out var access) || access.Desktop is not { } granted)
+            return (null, new ComputerError("no_desktop", "This agent has no desktop.",
+                "The host gives the runtime an environment with a desktop (WithEnvironment), and the agent's definition names it (environment.desktop)."));
+        IOpenDesktop desktop;
+        try { desktop = await granted.OpenAsync(ct).ConfigureAwait(false); }
+        catch (AgentEnvironmentException e) { return (null, new ComputerError(e.Code, e.Message)); }
+        catch (Exception e) when (e is not OperationCanceledException || !ct.IsCancellationRequested)
+        {
+            return (null, new ComputerError("desktop_unavailable", $"Desktop '{granted.Name}' did not start: {e.Message}", "The next call tries again."));
+        }
         try
         {
-            var session = await desktops.GetSessionAsync(sandbox, settings.ToBindingOptions(), ct).ConfigureAwait(false);
-            var conversation = session.Conversation(context.ThreadId);
-            conversation.Notes = (settings.DesktopAwareness, settings.ToObserveOptions(desktops.Offered.Observe));
+            var connection = await DesktopConnection.OfAsync(desktop, context.Services, ct).ConfigureAwait(false);
+            var helper = await connection.HelperAsync(ct).ConfigureAwait(false);
+            var conversation = connection.Conversation(new(context.SessionId, context.ThreadId, context.AgentId));
+            conversation.Notes = (settings.DesktopAwareness, settings.ToObserveOptions((context.GetAgentResource<ComputerDesktops>()?.Offered ?? OfferedTools.All).Observe));
             if (conversation.Watch is { } watch) await watch.StopAsync().ConfigureAwait(false);
-            return (session, conversation, sandbox, null);
+            return ((connection, helper, conversation, granted), null);
         }
-        catch (Exception e) when (e is not OperationCanceledException)
+        catch (Exception e) when (e is not OperationCanceledException || !ct.IsCancellationRequested)
         {
-            return (null, null, sandbox, new ComputerError("helper_unavailable", $"The desktop's helper did not start: {e.Message}",
-                "The next call tries again; if it keeps failing, the sandbox's desktop is not ready."));
+            return (null, new ComputerError("helper_unavailable", $"The desktop's helper did not start: {e.Message}",
+                "The next call tries again; if it keeps failing, the desktop is not ready."));
         }
     }
 }
 
 /// <summary>
-/// Registers the harness's JSON contracts when the assembly loads: tool results, and its settings records
-/// (<see cref="DesktopApp"/>), which a configuration can read before any harness type is touched.
+/// Registers the JSON contracts of the harness's results when the assembly loads.
 /// </summary>
 internal static class ComputerHarnessModule
 {

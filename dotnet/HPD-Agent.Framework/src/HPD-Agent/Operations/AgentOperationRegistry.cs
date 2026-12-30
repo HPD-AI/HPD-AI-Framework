@@ -39,6 +39,7 @@ internal sealed class AgentOperationRegistry : IAsyncDisposable
     {
         ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) != 0, this);
         ArgumentNullException.ThrowIfNull(initial);
+        initial = initial with { Limits = initial.Limits ?? RunLimits.Current };
         await _registrationLock.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
@@ -140,9 +141,10 @@ internal sealed class AgentOperationRegistry : IAsyncDisposable
     internal async ValueTask RehydrateAsync(IEnumerable<AgentEvent> events)
     {
         ArgumentNullException.ThrowIfNull(events);
+        var journal = events.OrderBy(static evt => evt.ThreadSequenceNumber).ToArray();
         var snapshots = new Dictionary<string, AgentOperationSnapshot>(StringComparer.Ordinal);
         var keys = new Dictionary<string, HashSet<string>>(StringComparer.Ordinal);
-        foreach (var evt in events.OrderBy(static evt => evt.ThreadSequenceNumber))
+        foreach (var evt in journal)
         {
             switch (evt)
             {
@@ -180,7 +182,11 @@ internal sealed class AgentOperationRegistry : IAsyncDisposable
                 continue;
             var materialized = IsTerminal(snapshot.ProviderStatus)
                 ? snapshot
-                : snapshot with { ObservationStatus = AgentOperationObservationStatus.Detached };
+                : snapshot with
+                {
+                    ObservationStatus = AgentOperationObservationStatus.Detached,
+                    Limits = RunLimits.Of(journal, snapshot.OriginatingThreadExecutionId)
+                };
             _operations.TryAdd(snapshot.OperationId, new AgentOperation(
                 materialized,
                 _events,

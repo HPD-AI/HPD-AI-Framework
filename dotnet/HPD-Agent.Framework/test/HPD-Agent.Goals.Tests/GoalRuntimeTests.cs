@@ -209,6 +209,55 @@ public class GoalRuntimeTests
         Assert.Equal(2, secondClient.CapturedRequests.Count);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task AGoalContinuedAfterARestart_KeepsTheLimitsOfTheRunThatWorkedOnIt(bool limited)
+    {
+        var store = new InMemorySessionStore(CoreAgentEventComposition.Instance.Codec);
+        AgentApprovalPolicy? seen = null;
+        var probe = HPDAIFunctionFactory.Create((_, context, _) =>
+        {
+            seen = context.RunConfig.Security?.Approval;
+            return Task.FromResult<object?>("ok");
+        }, new() { Name = "Probe", Description = "Reads the run.", ReadOnly = true });
+        Task<AgentRuntime> OpenAsync(Microsoft.Extensions.AI.IChatClient client) => new AgentRuntimeBuilder()
+            .WithSessionStore(store)
+            .WithEventComposition(CoreAgentEventComposition.Instance)
+            .WithPermissions()
+            .AddAgent("goal-test", new AgentConfig { Name = "goal-test", Security = new() { Approval = AgentApprovalPolicy.AutoApprove } }
+                .WithChatClient(client).WithNativeFunction(probe).WithGoals())
+            .BuildAsync();
+
+        ThreadKey thread;
+        var firstClient = new BlockingClient();
+        await using (var first = await OpenAsync(firstClient))
+        {
+            thread = (await first.CreateSessionAsync("s1")).Key;
+            var running = first.RunAsync(new CreateGoalInputEvent
+            {
+                Objective = "Verify limits", SessionId = thread.SessionId, ThreadId = thread.ThreadId,
+                RunConfig = limited ? new AgentRunConfig { Security = new() { Approval = AgentApprovalPolicy.ReviewProtectedActions } } : null
+            });
+            await firstClient.Started.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            await first.DisposeAsync();
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => running.Completion.WaitAsync(TimeSpan.FromSeconds(10)));
+        }
+
+        var secondClient = new FakeChatClient();
+        secondClient.EnqueueToolCall("Probe", "probe", new());
+        secondClient.EnqueueToolCall("goal", "complete", new() { ["operation"] = System.Text.Json.JsonSerializer.Deserialize<System.Text.Json.JsonElement>(
+            "{\"action\":\"proposeCompletion\",\"summary\":\"Verified\",\"evidence\":[{\"kind\":\"test\",\"description\":\"Passed\"}]}") });
+        secondClient.EnqueueTextResponse("Verified.");
+        await using var second = await OpenAsync(new IdentifiedClient(secondClient));
+        var completion = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var subscription = second.Subscribe<GoalCompletedEvent>(_ => { completion.TrySetResult(); return ValueTask.CompletedTask; });
+        await second.RestoreThreadAsync(thread.SessionId, thread.ThreadId);
+        await completion.Task.WaitAsync(TimeSpan.FromSeconds(10));
+
+        Assert.Equal(limited ? AgentApprovalPolicy.ReviewProtectedActions : null, seen);
+    }
+
     [Fact]
     public async Task ConversationalCreateCommitsAndAccountsTheCreatingTurn()
     {

@@ -1306,7 +1306,6 @@ public sealed class AppleVirtualizationRuntimeHostProviderTests
 
         stopped.HostPhase.Should().Be(RuntimeHostPhase.Stopped);
         helper.Requests.Should().ContainSingle().Which.Operation.Should().Be(AppleVirtualizationHelperOperation.HostRequestStop);
-        helper.Requests.Select(request => request.Operation).Should().NotContain(AppleVirtualizationHelperOperation.ProjectionRelease);
         helper.Requests.Select(request => request.Operation).Should().NotContain(AppleVirtualizationHelperOperation.ProjectionFinalize);
     }
 

@@ -18,6 +18,8 @@ using HPD.Environment.Virtualization.Apple.Storage;
 using HPD.Environment.Virtualization.Apple.Workspaces;
 using HPD.Environment.Contracts;
 using HPD.Environment.Runtime;
+using HPD.Environment.Sandboxing.Programs;
+using HPD.Environment.Virtualization.Apple.Sandboxing;
 using HPD.Environment.Virtualization.GuestAgent;
 
 public sealed class AppleVirtualizationProviderModule : ISandboxProvisioningProvider
@@ -28,6 +30,7 @@ public sealed class AppleVirtualizationProviderModule : ISandboxProvisioningProv
     private readonly IProviderCapabilityReporter _capabilityReporter;
     private readonly PlatformSpec? _hostPlatformOverride;
     private readonly IProviderActivator? _activator;
+    private readonly SharedSandboxGuestDefinition? _sandboxes;
 
     public AppleVirtualizationProviderModule()
         : this(new AppleVirtualizationProviderOptions())
@@ -49,9 +52,26 @@ public sealed class AppleVirtualizationProviderModule : ISandboxProvisioningProv
         IAppleVirtualizationHelperClient? helperClient,
         AppleVirtualizationProviderStateLedger? ledger,
         IProviderCapabilityReporter? capabilityReporter = null,
-        PlatformSpec? hostPlatformOverride = null)
+        PlatformSpec? hostPlatformOverride = null,
+        SharedSandboxGuestDefinition? sandboxes = null)
     {
-        _options = options ?? throw new ArgumentNullException(nameof(options));
+        ArgumentNullException.ThrowIfNull(options);
+        _sandboxes = sandboxes;
+        // A folder can only be shared with a machine before it starts.
+        _options = sandboxes is null ? options : options with
+        {
+            GuestImage = options.GuestImage with
+            {
+                SharedDirectories =
+                [
+                    .. options.GuestImage.SharedDirectories,
+                    .. sandboxes.Mounts.Select(mount => new AppleVirtualizationGuestSharedDirectoryOptions
+                    {
+                        Tag = mount.Tag, HostPath = mount.Source, ReadOnly = mount.ReadOnly,
+                    }),
+                ],
+            },
+        };
         _ledger = ledger ?? new AppleVirtualizationProviderStateLedger();
         if (helperClient is null &&
             _options.FeatureGates.EnableRealHelperActivation &&
@@ -66,25 +86,49 @@ public sealed class AppleVirtualizationProviderModule : ISandboxProvisioningProv
             _helperClient = helperClient ?? CreateDefaultHelperClient(_options);
         }
 
-        _capabilityReporter = capabilityReporter ?? new AppleVirtualizationCapabilityReporter(_options);
+        _capabilityReporter = capabilityReporter ?? new AppleVirtualizationCapabilityReporter(_options, hostPlatformOverride, sandboxes is not null);
         _hostPlatformOverride = hostPlatformOverride;
     }
 
-    public ISandboxProvisioningProvider CreateSessionProvider() => new AppleVirtualizationProviderModule(_options);
-
+    /// <summary>A sandbox in the environment's guest. Its rules are what separates it from the others there.</summary>
     public SandboxProvisioningPlan PrepareSandbox(
         SandboxProvisioningRequest request,
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(request);
         cancellationToken.ThrowIfCancellationRequested();
+        if (_sandboxes is null)
+            throw new SandboxRequestException(
+                SandboxErrorCodes.CapabilityUnsupported, $"Sandboxes in a guest need the guest of an {nameof(AppleVirtualizationEnvironment)}.");
+        if (request.Isolation.Mode != ProcessIsolationMode.Isolated)
+            throw new SandboxRequestException(
+                SandboxErrorCodes.CapabilityUnsupported, "Everything in a guest runs in a sandbox, because others share the guest.");
         if (request.Workspaces.Any(workspace => workspace.CopyInOut))
-            throw new NotSupportedException("Apple Virtualization does not support staged host-directory copy-back.");
-        SandboxUnitSupport.RejectUnitFeatures("Apple Virtualization", request.Image, request.Unit);
+            throw new SandboxRequestException(SandboxErrorCodes.CapabilityUnsupported, "Folders are shared with a guest and cannot be copied into it.");
 
+        var isolation = SandboxRules.WithFolders(request.Isolation, _sandboxes.Folders.Select(folder => folder.Path), request.Workspaces, "guest");
+        var options = new SandboxUnitOptions
+        {
+            WorkingDirectory = request.Workspaces.FirstOrDefault()?.ExecutionPath.Value ?? "/",
+            Rules = SandboxIsolationCompiler.Compile(isolation) with { Programs = request.Programs },
+        };
         return new SandboxProvisioningPlan(CreateHostSpec(request), SandboxEnforcementLocation.Guest)
         {
             Activation = CreateActivationSpec(),
+            Workspaces = request.Workspaces.Select(workspace => workspace with
+            {
+                Root = workspace.Root with { PathSemantics = new WorkspacePathSemantics(true, SymlinkEvaluationPolicy.DenySymlinks) },
+                SecurityPolicy = workspace.SecurityPolicy with { ReadOnlyEnforcement = ReadOnlyEnforcementPolicy.GuestEnforced },
+                // It is the folder on this Mac itself, so there is nothing to bring back at the end.
+                FinalizationPolicy = FinalizationPolicy.None,
+            }).ToArray(),
+            Isolation = isolation,
+            CreateUnit = host => new ExecutionUnitSpec
+            {
+                PreferredHost = host,
+                QuotaPolicy = request.Resources,
+                LifecyclePolicy = request.Lifecycle,
+            }.WithSandbox(options),
         };
     }
 
@@ -193,7 +237,8 @@ public sealed class AppleVirtualizationProviderModule : ISandboxProvisioningProv
             builder.AddProviderActivator(_activator);
         }
 
-        var projectionProvider = new AppleVirtualizationContentProjectionProvider(_helperClient, _ledger);
+        var projectionProvider = new AppleVirtualizationContentProjectionProvider(_helperClient, _ledger, _options.GuestImage.SharedDirectories);
+        var shared = _sandboxes is null ? null : new SharedSandboxGuest(_ledger, _helperClient, _sandboxes);
         var networkProvider = new AppleVirtualizationNetworkProvider(_ledger, _helperClient);
         var serviceDiscoveryProvider = new AppleVirtualizationServiceDiscoveryProvider(_ledger);
         var endpointProvider = new AppleVirtualizationEndpointPublicationProvider(_ledger, _helperClient);
@@ -205,12 +250,13 @@ public sealed class AppleVirtualizationProviderModule : ISandboxProvisioningProv
             _options);
         builder.AddRuntimeHostProvider(runtimeHostProvider);
         builder.AddRuntimeHostWakeReconciliationProvider(runtimeHostProvider);
-        builder.AddExecutionUnitProvider(new AppleVirtualizationExecutionUnitProvider(_ledger, _helperClient, projectionProvider, authorityProvider));
+        builder.AddExecutionUnitProvider(new AppleVirtualizationExecutionUnitProvider(_ledger, _helperClient, projectionProvider, authorityProvider, shared));
         builder.AddContentProjectionProvider(projectionProvider);
         var processProvider = new AppleVirtualizationProcessProvider(
             _ledger,
             _helperClient,
-            runtimeHostProvider);
+            runtimeHostProvider,
+            shared);
         builder.AddProcessProvider(processProvider);
         builder.AddWorkspaceFileStoreProvider(
             new AppleVirtualizationWorkspaceFileStoreProvider(
@@ -273,7 +319,6 @@ public sealed class AppleVirtualizationProviderModule : ISandboxProvisioningProv
         registry.Add(AppleVirtualizationJsonContext.Default.VirtualizationGuestAgentTransportEndpoint, "hpd.execution.virtualization.apple.helper.guest-agent.transport.endpoint.v1");
         registry.Add(AppleVirtualizationJsonContext.Default.AppleVirtualizationGuestAgentReadinessProbeRequest, "hpd.execution.virtualization.apple.helper.guest-agent.readiness.request.v1");
         registry.Add(AppleVirtualizationJsonContext.Default.AppleVirtualizationGuestAgentReadinessProbeResponse, "hpd.execution.virtualization.apple.helper.guest-agent.readiness.response.v1");
-        registry.Add(AppleVirtualizationJsonContext.Default.AppleVirtualizationProjectionConfigureRequest, "hpd.execution.virtualization.apple.helper.projection.configure.request.v1");
         registry.Add(AppleVirtualizationJsonContext.Default.AppleVirtualizationProjectionMountRequest, "hpd.execution.virtualization.apple.helper.projection.mount.request.v1");
         registry.Add(AppleVirtualizationJsonContext.Default.AppleVirtualizationProjectionStatusRequest, "hpd.execution.virtualization.apple.helper.projection.status.request.v1");
         registry.Add(AppleVirtualizationJsonContext.Default.AppleVirtualizationProjectionUnmountRequest, "hpd.execution.virtualization.apple.helper.projection.unmount.request.v1");
@@ -283,7 +328,6 @@ public sealed class AppleVirtualizationProviderModule : ISandboxProvisioningProv
         registry.Add(AppleVirtualizationJsonContext.Default.AppleVirtualizationProjectionChangeEnumerationRequest, "hpd.execution.virtualization.apple.helper.projection.change-enumeration.request.v1");
         registry.Add(AppleVirtualizationJsonContext.Default.AppleVirtualizationProjectionPromotionRequest, "hpd.execution.virtualization.apple.helper.projection.promotion.request.v1");
         registry.Add(AppleVirtualizationJsonContext.Default.AppleVirtualizationHelperProjectionScriptedGuestState, "hpd.execution.virtualization.apple.helper.projection.scripted-guest-state.v1");
-        registry.Add(AppleVirtualizationJsonContext.Default.AppleVirtualizationProjectionLifecycleRequest, "hpd.execution.virtualization.apple.helper.projection.lifecycle.request.v1");
         registry.Add(AppleVirtualizationJsonContext.Default.AppleVirtualizationProjectionStatusResponse, "hpd.execution.virtualization.apple.helper.projection.status.response.v1");
         registry.Add(AppleVirtualizationJsonContext.Default.AppleVirtualizationNetworkStatusRequest, "hpd.execution.virtualization.apple.helper.network.status.request.v1");
         registry.Add(AppleVirtualizationJsonContext.Default.AppleVirtualizationNetworkStatusResponse, "hpd.execution.virtualization.apple.helper.network.status.response.v1");
@@ -494,6 +538,8 @@ public static class AppleVirtualizationProviderDescriptor
 public sealed class AppleVirtualizationCapabilityReporter : IProviderCapabilityReporter
 {
     private readonly AppleVirtualizationProviderOptions _options;
+    private readonly PlatformSpec? _hostPlatform;
+    private readonly bool _hasSandboxes;
 
     public AppleVirtualizationCapabilityReporter()
         : this(new AppleVirtualizationProviderOptions())
@@ -501,8 +547,15 @@ public sealed class AppleVirtualizationCapabilityReporter : IProviderCapabilityR
     }
 
     public AppleVirtualizationCapabilityReporter(AppleVirtualizationProviderOptions options)
+        : this(options, hostPlatform: null)
     {
+    }
+
+    internal AppleVirtualizationCapabilityReporter(AppleVirtualizationProviderOptions options, PlatformSpec? hostPlatform, bool hasSandboxes = false)
+    {
+        _hasSandboxes = hasSandboxes;
         _options = options ?? throw new ArgumentNullException(nameof(options));
+        _hostPlatform = hostPlatform;
     }
 
     public ValueTask<ProviderCapabilityReport> GetCapabilitiesAsync(ProviderId providerId, CancellationToken cancellationToken = default) =>
@@ -510,7 +563,7 @@ public sealed class AppleVirtualizationCapabilityReporter : IProviderCapabilityR
 
     public ValueTask<ProviderCapabilityReport> GetCapabilitiesAsync(ProviderId providerId, ProviderCapabilityQuery query, CancellationToken cancellationToken = default)
     {
-        PlatformSpec host = query.HostPlatform ?? AppleVirtualizationProviderDescriptor.CurrentPlatform();
+        PlatformSpec host = _hostPlatform ?? query.HostPlatform ?? AppleVirtualizationProviderDescriptor.CurrentPlatform();
         bool hostIsMac = string.Equals(host.OperatingSystem, "macos", StringComparison.OrdinalIgnoreCase);
 
         ProviderCapabilityReport report = new()
@@ -518,7 +571,7 @@ public sealed class AppleVirtualizationCapabilityReporter : IProviderCapabilityR
             ProviderId = providerId,
             ObservedAt = DateTimeOffset.UtcNow,
             HostPlatform = host,
-            Capabilities = CreateCapabilities(hostIsMac, _options),
+            Capabilities = CreateCapabilities(hostIsMac, _options, _hasSandboxes),
             HostDependencies = CreateHostDependencies(hostIsMac),
             RequiredPermissions = CreatePermissions(hostIsMac),
             PreflightChecks = CreatePreflightChecks(hostIsMac),
@@ -528,7 +581,7 @@ public sealed class AppleVirtualizationCapabilityReporter : IProviderCapabilityR
         return ValueTask.FromResult(report);
     }
 
-    private static IReadOnlyList<CapabilityFact> CreateCapabilities(bool hostIsMac, AppleVirtualizationProviderOptions options) =>
+    private static IReadOnlyList<CapabilityFact> CreateCapabilities(bool hostIsMac, AppleVirtualizationProviderOptions options, bool hasSandboxes) =>
     [
         new CapabilityFact
         {
@@ -709,11 +762,11 @@ public sealed class AppleVirtualizationCapabilityReporter : IProviderCapabilityR
             State = options.FeatureGates.EnableFunctionLanes ? CapabilityState.RequiresConfiguration : CapabilityState.Deferred,
             Detail = "Function sandbox, invocation, and snapshot lanes are deferred; a Linux VM process agent does not satisfy function contracts.",
         },
-        ..CreateSandboxCapabilities(hostIsMac),
+        ..CreateSandboxCapabilities(hostIsMac, hasSandboxes),
     ];
 
     private static IReadOnlyList<CapabilityFact>
-        CreateSandboxCapabilities(bool hostIsMac)
+        CreateSandboxCapabilities(bool hostIsMac, bool hasSandboxes)
     {
         CapabilityState supported = hostIsMac
             ? CapabilityState.Supported
@@ -721,6 +774,10 @@ public sealed class AppleVirtualizationCapabilityReporter : IProviderCapabilityR
         string detail = hostIsMac
             ? "Implemented by the Apple Virtualization guest process lane."
             : "Apple Virtualization is unavailable off macOS.";
+        CapabilityState isolated = hasSandboxes ? supported : CapabilityState.Unsupported;
+        string isolation = hasSandboxes
+            ? "The operating system's sandbox inside the guest enforces it."
+            : $"Only the guest of an {nameof(AppleVirtualizationEnvironment)} has sandboxes.";
 
         CapabilityFact Sandbox(
             CapabilityId id,
@@ -765,16 +822,16 @@ public sealed class AppleVirtualizationCapabilityReporter : IProviderCapabilityR
                 detail),
             Sandbox(
                 StandardSandboxEnvironmentCapabilities.FilesystemReadRestrictions,
-                supported,
-                "The guest process policy enforces configured filesystem read access."),
+                isolated,
+                isolation),
             Sandbox(
                 StandardSandboxEnvironmentCapabilities.FilesystemWriteRestrictions,
-                supported,
-                "The guest process policy enforces configured filesystem write access."),
+                isolated,
+                isolation),
             Sandbox(
                 StandardSandboxEnvironmentCapabilities.SymlinkHandling,
-                supported,
-                "The guest process policy applies the requested symlink evaluation policy."),
+                isolated,
+                isolation),
             Sandbox(
                 StandardSandboxEnvironmentCapabilities.EnvironmentFiltering,
                 supported,
@@ -793,20 +850,24 @@ public sealed class AppleVirtualizationCapabilityReporter : IProviderCapabilityR
                 "Session resources are released through owned Environment cleanup."),
             Sandbox(
                 StandardSandboxEnvironmentCapabilities.NetworkBlock,
-                CapabilityState.Unsupported,
-                "The current Apple guest policy does not accept fully blocked guest networking."),
+                isolated,
+                isolation),
             Sandbox(
                 StandardSandboxEnvironmentCapabilities.NetworkFiltering,
-                CapabilityState.Unsupported,
-                "Filtered guest networking is not implemented."),
+                isolated,
+                isolation),
             Sandbox(
                 StandardSandboxEnvironmentCapabilities.NetworkAllowlist,
-                CapabilityState.Unsupported,
-                "Guest network allowlists are not implemented."),
+                isolated,
+                isolation),
             Sandbox(
                 StandardSandboxEnvironmentCapabilities.NetworkProxyMediation,
-                CapabilityState.Unsupported,
-                "Guest proxy mediation is not implemented."),
+                isolated,
+                isolation),
+            Sandbox(
+                StandardSandboxEnvironmentCapabilities.Services,
+                isolated,
+                hasSandboxes ? "Services are processes of their sandbox, gated on readiness and restarted per policy." : isolation),
             Sandbox(
                 StandardSandboxEnvironmentCapabilities.UnixSocketRestriction,
                 CapabilityState.Unsupported,
@@ -998,7 +1059,6 @@ public sealed class AppleVirtualizationCapabilityReporter : IProviderCapabilityR
 [JsonSerializable(typeof(AppleVirtualizationGuestAgentReadinessProbeRequest))]
 [JsonSerializable(typeof(AppleVirtualizationGuestAgentReadinessProbeResponse))]
 [JsonSerializable(typeof(VirtualizationGuestAgentReadinessState))]
-[JsonSerializable(typeof(AppleVirtualizationProjectionConfigureRequest))]
 [JsonSerializable(typeof(AppleVirtualizationProjectionMountRequest))]
 [JsonSerializable(typeof(AppleVirtualizationProjectionStatusRequest))]
 [JsonSerializable(typeof(AppleVirtualizationProjectionUnmountRequest))]
@@ -1008,7 +1068,6 @@ public sealed class AppleVirtualizationCapabilityReporter : IProviderCapabilityR
 [JsonSerializable(typeof(AppleVirtualizationProjectionChangeEnumerationRequest))]
 [JsonSerializable(typeof(AppleVirtualizationProjectionPromotionRequest))]
 [JsonSerializable(typeof(AppleVirtualizationHelperProjectionScriptedGuestState))]
-[JsonSerializable(typeof(AppleVirtualizationProjectionLifecycleRequest))]
 [JsonSerializable(typeof(AppleVirtualizationProjectionStatusResponse))]
 [JsonSerializable(typeof(AppleVirtualizationNetworkStatusRequest))]
 [JsonSerializable(typeof(AppleVirtualizationNetworkStatusResponse))]
@@ -1048,7 +1107,6 @@ public sealed class AppleVirtualizationCapabilityReporter : IProviderCapabilityR
 [JsonSerializable(typeof(AppleVirtualizationUnitLifecycleRequest))]
 [JsonSerializable(typeof(AppleVirtualizationUnitStatusResponse))]
 [JsonSerializable(typeof(AppleVirtualizationProcessStartRequest))]
-[JsonSerializable(typeof(SandboxPlanEnvelope))]
 [JsonSerializable(typeof(SandboxIsolationPlan))]
 [JsonSerializable(typeof(SandboxFilesystemIsolationPlan))]
 [JsonSerializable(typeof(SandboxPathAccessRule))]
@@ -1179,11 +1237,4 @@ internal sealed class AppleVirtualizationUnavailableHelperClient : IAppleVirtual
         return ValueTask.FromResult(request.ToErrorResponse(Interlocked.Increment(ref _sequence), error));
     }
 
-    public async IAsyncEnumerable<AppleVirtualizationHelperEnvelope> ReadEventsAsync(
-        [EnumeratorCancellation] CancellationToken cancellationToken = default)
-    {
-        await Task.CompletedTask.ConfigureAwait(false);
-        cancellationToken.ThrowIfCancellationRequested();
-        yield break;
-    }
 }

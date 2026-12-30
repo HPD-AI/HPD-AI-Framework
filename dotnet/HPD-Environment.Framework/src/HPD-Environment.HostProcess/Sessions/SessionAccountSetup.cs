@@ -37,7 +37,7 @@ public static class SessionAccountSetup
 
     /// <summary>Where setup installs a program.</summary>
     public static string InstalledPath(string program, string installDirectory = DefaultInstallDirectory) =>
-        Path.Combine(installDirectory, Path.GetFileName(program));
+        $"{installDirectory}/{Path.GetFileName(program)}";
 
     public static void Validate(SessionAccountSetupOptions options)
     {

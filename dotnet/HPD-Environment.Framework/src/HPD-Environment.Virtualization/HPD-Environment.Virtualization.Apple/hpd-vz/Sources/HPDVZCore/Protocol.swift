@@ -62,10 +62,8 @@ public enum Operation: Int, CaseIterable {
     case hostDelete = 11
     case guestControlWaitReady = 12
     case guestControlStatus = 13
-    case projectionConfigure = 14
     case projectionMount = 15
     case projectionStatus = 16
-    case projectionRelease = 17
     case unitEnsure = 18
     case unitStatus = 19
     case unitStop = 20
@@ -118,10 +116,8 @@ public enum Operation: Int, CaseIterable {
         case .hostWakeReconcile: "host.wakeReconcile"
         case .guestControlWaitReady: "guestControl.waitReady"
         case .guestControlStatus: "guestControl.status"
-        case .projectionConfigure: "projection.configure"
         case .projectionMount: "projection.mount"
         case .projectionStatus: "projection.status"
-        case .projectionRelease: "projection.release"
         case .unitEnsure: "unit.ensure"
         case .unitStatus: "unit.status"
         case .unitStop: "unit.stop"

@@ -433,9 +433,22 @@ navigation. It returns the session's thread descriptors and its fork groups.
 thread and the forks that diverge from the same message, with the branch control
 placed on the message where each branch differs.
 
-## Sandbox
+## Environment
 
-Use [`WithSandbox`](https://github.com/HPD-AI/HPD-AI-Framework/blob/ad6502990d4a04505cf293389651bd926f2dafd5/dotnet/HPD-Agent.Framework/src/HPD-Agent/Sandbox/README.md) to attach your chosen HPD Environment provider.
+One runtime has one environment: the folders, sandboxes and desktops its agents work in. Each agent says what it gets of them.
+
+```csharp
+using HPD.Environment.HostProcess;
+
+await using var runtime = await new AgentRuntimeBuilder()
+    .WithEnvironment(new LocalEnvironment(workspacePath))
+    .AddAgent("coder", coder)
+    .AddAgent("reviewer", reviewer.UseEnvironment(e => e.Files(readOnly: true).Commands(false)))
+    .BuildAsync();
+```
+
+`LocalEnvironment` uses this computer, `DockerEnvironment` containers and `AppleVirtualizationEnvironment` a virtual machine. A runtime with an
+agent whose harness needs files, commands or a desktop that the environment does not have is refused when it is built.
 
 ## Documentation and source
 

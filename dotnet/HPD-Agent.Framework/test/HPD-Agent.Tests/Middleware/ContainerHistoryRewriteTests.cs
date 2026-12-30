@@ -102,6 +102,9 @@ public sealed class ContainerHistoryRewriteTests
         }
         var output = thread.Messages.SelectMany(m => m.Contents).OfType<FunctionResultContent>().Single(c => c.CallId == "recover");
         if (!preserve) Assert.Contains("expanded", output.Result?.ToString());
+        // A container is opened whatever it was called with: the call is not shown as failed.
+        if (arguments)
+            Assert.DoesNotContain("error", resultEvents.Single(e => e.CallId == "recover").Result.Text);
     }
 
     private sealed class IdentifiedClient(FakeChatClient inner) : DelegatingChatClient(inner)

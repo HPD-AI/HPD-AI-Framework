@@ -26,6 +26,8 @@ public sealed record SubAgentRunDefaults
     public AgentContextSettings? Context { get; set; }
     [JsonConverter(typeof(RunSettingsJsonConverter<CollapsingSettings>))]
     public CollapsingSettings? Collapsing { get; set; }
+    [JsonConverter(typeof(RunSettingsJsonConverter<EnvironmentSettings>))]
+    public EnvironmentSettings? Environment { get; set; }
     [JsonConverter(typeof(RunSettingsJsonConverter<ToolGraphSettings>))]
     public ToolGraphSettings? ToolGraph { get; set; }
     [JsonConverter(typeof(RunSettingsJsonConverter<CompactionSettings>))]

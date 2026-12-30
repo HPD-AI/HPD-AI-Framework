@@ -60,6 +60,66 @@ public sealed class SandboxServiceSupervisorTests : IAsyncLifetime
     private Task<SandboxServiceSupervisor> StartAsync(params SandboxServiceRequest[] services) =>
         SandboxServiceSupervisor.StartAsync(_module.ProcessProvider, _target, Isolation, services);
 
+    [SkippableFact]
+    public async Task AServiceWhosePipeNobodyReads_Waits_AndCanStillBeStopped()
+    {
+        Skip.If(OperatingSystem.IsWindows(), "Uses a POSIX shell.");
+
+        await using var supervisor = await StartAsync(
+            Sh("much", "head -c 100000000 /dev/zero; touch \"$LOG\"") with { Pipe = true, Restart = SandboxServiceRestart.Never });
+        await Task.Delay(1000);
+        File.Exists(Log).Should().BeFalse("it has to wait for its reader");
+        var time = System.Diagnostics.Stopwatch.StartNew();
+        await supervisor.StopAsync();
+
+        time.Elapsed.Should().BeLessThan(TimeSpan.FromSeconds(8));
+        supervisor.Services.Should().ContainSingle().Which.State.Should().Be(SandboxServiceState.Stopped);
+    }
+
+    [SkippableFact]
+    public async Task AServiceWhosePipeWasClosed_GoesOn_AndWhatItWroteLastIsStillRead()
+    {
+        Skip.If(OperatingSystem.IsWindows(), "Uses a POSIX shell.");
+
+        await using var supervisor = await StartAsync(
+            Sh("closed", "cat > /dev/null; head -c 20000000 /dev/zero; touch \"$LOG\"; sleep 30") with { Pipe = true },
+            Sh("last", "read x; printf goodbye") with { Pipe = true, Restart = SandboxServiceRestart.Never });
+        await supervisor.OpenPipe("closed").DisposeAsync();
+        for (var wait = System.Diagnostics.Stopwatch.StartNew(); !File.Exists(Log) && wait.Elapsed < TimeSpan.FromSeconds(20);)
+            await Task.Delay(20);
+        File.Exists(Log).Should().BeTrue("what it writes is dropped");
+
+        await using var pipe = supervisor.OpenPipe("last");
+        await pipe.WriteAsync("\n"u8.ToArray());
+        for (var wait = System.Diagnostics.Stopwatch.StartNew(); supervisor.Services[1].State != SandboxServiceState.Stopped && wait.Elapsed < TimeSpan.FromSeconds(20);)
+            await Task.Delay(20);
+        (await new StreamReader(pipe).ReadToEndAsync()).Should().Be("goodbye");
+    }
+
+    [SkippableTheory]
+    [InlineData(0)]
+    [InlineData(65536)]
+    [InlineData(80, 80)]
+    public async Task PortsThatCannotBe_AreRefusedBeforeAnythingStarts(params int[] ports)
+    {
+        Skip.If(OperatingSystem.IsWindows(), "Uses a POSIX shell.");
+
+        var refused = await Assert.ThrowsAsync<SandboxRequestException>(() => StartAsync(Sh("web", "touch \"$LOG\"; sleep 30") with { Ports = ports }));
+
+        refused.Code.Should().Be(SandboxErrorCodes.RequestInvalid);
+        File.Exists(Log).Should().BeFalse();
+    }
+
+    [SkippableFact]
+    public async Task AProcessOutsideASandbox_CannotOfferPorts()
+    {
+        Skip.If(OperatingSystem.IsWindows(), "Uses a POSIX shell.");
+
+        var refused = await Assert.ThrowsAsync<SandboxRequestException>(() => StartAsync(Sh("web", "sleep 30") with { Ports = [9515] }));
+
+        refused.Code.Should().Be(SandboxErrorCodes.CapabilityUnsupported);
+    }
+
     private static async Task Eventually(Func<bool> condition, int seconds = 15)
     {
         var until = DateTime.UtcNow.AddSeconds(seconds);
@@ -111,11 +171,12 @@ public sealed class SandboxServiceSupervisorTests : IAsyncLifetime
     public async Task A_ready_service_that_crashes_is_restarted_and_reported()
     {
         Skip.If(OperatingSystem.IsWindows(), "POSIX shell services.");
-        // First run stays up (ready), then dies; later runs stay up.
-        var flaky = Sh("flaky", "if [ ! -f \"$ROOT/ran\" ]; then touch \"$ROOT/ran\"; sleep 1; exit 7; fi; while :; do sleep 0.1; done");
+        // The first run stays up (ready) until the test listens, then dies; later runs stay up.
+        var flaky = Sh("flaky", "if [ ! -f \"$ROOT/ran\" ]; then touch \"$ROOT/ran\"; until [ -f \"$ROOT/die\" ]; do sleep 0.1; done; exit 7; fi; while :; do sleep 0.1; done");
         await using var supervisor = await StartAsync(flaky);
         var changes = new ConcurrentQueue<SandboxServiceStatus>();
         supervisor.ServiceChanged += changes.Enqueue;
+        File.WriteAllText(Path.Combine(_root, "die"), "");
 
         await Eventually(() => supervisor.Services[0] is { Restarts: 1, State: SandboxServiceState.Ready });
         changes.Should().Contain(s => s.State == SandboxServiceState.Restarting && s.LastExitCode == 7);

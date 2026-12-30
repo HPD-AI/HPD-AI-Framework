@@ -269,7 +269,6 @@ public sealed record FormattedParts(string Format, IReadOnlyList<string> Parts);
 [JsonSerializable(typeof(ComputerError))]
 [JsonSerializable(typeof(TreeChanges))]
 [JsonSerializable(typeof(OmissionView))]
-[JsonSerializable(typeof(DesktopApp))]
 [JsonSerializable(typeof(ActRequest))]
 [JsonSerializable(typeof(ActResult))]
 [JsonSerializable(typeof(CaptureRequest))]

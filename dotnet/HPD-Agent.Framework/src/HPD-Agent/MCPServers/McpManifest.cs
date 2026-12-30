@@ -1,6 +1,5 @@
 using System.Text.Json.Serialization;
 using HPD.Agent;
-using HPD.Environment.Contracts;
 using HPD.Serialization;
 
 namespace HPD.Agent.MCP;
@@ -56,21 +55,15 @@ public sealed class McpServerConfig
     /// <summary>Gets or sets the stdio working directory.</summary>
     [JsonPropertyName("workingDirectory")]
     public string? WorkingDirectory { get; set; }
-    /// <summary>Gets or sets whether the process inherits the host environment.</summary>
-    [JsonPropertyName("inheritEnvironmentVariables")]
-    public bool InheritEnvironmentVariables { get; set; } = true;
-    /// <summary>Gets or sets whether HPD's default process environment is applied.</summary>
-    [JsonPropertyName("useDefaultEnvironmentVariables")]
-    public bool UseDefaultEnvironmentVariables { get; set; }
-    /// <summary>Gets or sets literal environment overrides.</summary>
+    /// <summary>
+    /// Gets or sets the variables of a local server. It has these and the ones every program needs, such as <c>PATH</c>, and never the application's
+    /// others. A null value counts as none.
+    /// </summary>
     [JsonPropertyName("environment")]
     public Dictionary<string, string?>? Environment { get; set; }
     /// <summary>Gets or sets environment-variable to secret-key mappings.</summary>
     [JsonPropertyName("environmentSecretKeys")]
     public Dictionary<string, string>? EnvironmentSecretKeys { get; set; }
-    /// <summary>Gets or sets process-isolation policy.</summary>
-    [JsonPropertyName("processIsolation")]
-    public McpProcessIsolationOptions? ProcessIsolation { get; set; }
     /// <summary>Gets or sets the Streamable HTTP endpoint.</summary>
     [JsonPropertyName("endpoint")]
     public Uri? Endpoint { get; set; }
@@ -149,13 +142,10 @@ public sealed class McpServerConfig
         if (IsHttp && (Endpoint is null || !Endpoint.IsAbsoluteUri ||
             (Endpoint.Scheme != Uri.UriSchemeHttp && Endpoint.Scheme != Uri.UriSchemeHttps)))
             throw new ArgumentException($"HTTP MCP server '{Name}' requires an absolute HTTP(S) endpoint.");
-        if (IsHttp && ProcessIsolation is not null)
-            throw new ArgumentException("Process isolation is valid only for stdio servers.");
         if (IsStdio && OAuth is not null)
             throw new ArgumentException("OAuth is valid only for HTTP servers.");
         ValidateHeaders(Headers?.Keys);
         ValidateHeaders(HeaderSecretKeys?.Keys);
-        ProcessIsolation?.Validate();
         ValidateOAuth();
         ValidateAllowedTools();
         Permission?.Validate();
@@ -232,49 +222,3 @@ public sealed class McpServerConfig
     };
 }
 
-/// <summary>Configures enforcement delegated to the application process provider.</summary>
-public sealed class McpProcessIsolationOptions
-{
-    /// <summary>Gets or sets whether the process must use the isolated provider path.</summary>
-    [JsonPropertyName("enabled")]
-    public bool Enabled { get; set; }
-    /// <summary>Gets or sets whether network access is requested.</summary>
-    [JsonPropertyName("allowNetwork")]
-    public bool AllowNetwork { get; set; }
-    /// <summary>Gets or sets allowed filesystem roots.</summary>
-    [JsonPropertyName("allowedPaths")]
-    public IReadOnlyList<string> AllowedPaths { get; set; } = [];
-    /// <summary>Gets or sets the maximum accepted newline-delimited JSON-RPC message size.</summary>
-    [JsonPropertyName("maxMessageBytes")]
-    public int MaximumMessageBytes { get; set; } = 4 * 1024 * 1024;
-
-    /// <summary>Validates bounded isolation inputs without claiming enforcement.</summary>
-    internal void Validate()
-    {
-        if (AllowedPaths.Any(string.IsNullOrWhiteSpace))
-            throw new ArgumentException("Process-isolation paths cannot be blank.");
-        if (MaximumMessageBytes <= 0)
-            throw new ArgumentOutOfRangeException(nameof(MaximumMessageBytes));
-    }
-
-    /// <summary>Builds the exact process-provider policy requested by this final manifest.</summary>
-    internal ProcessIsolationPolicy ToPolicy() => ProcessIsolationPolicy.Default with
-    {
-        Mode = Enabled ? ProcessIsolationMode.Isolated : ProcessIsolationMode.Disabled,
-        Filesystem = new FilesystemAccessPolicy
-        {
-            Rules = AllowedPaths.Select(path => new PathAccessRule
-            {
-                Kind = PathAccessRuleKind.AllowRead,
-                Path = new HostPath(path)
-            }).Concat(AllowedPaths.Select(path => new PathAccessRule
-            {
-                Kind = PathAccessRuleKind.AllowWrite,
-                Path = new HostPath(path)
-            })).ToArray()
-        },
-        Network = AllowNetwork
-            ? new NetworkEgressPolicy { Mode = NetworkEgressMode.Unrestricted }
-            : NetworkEgressPolicy.Blocked
-    };
-}

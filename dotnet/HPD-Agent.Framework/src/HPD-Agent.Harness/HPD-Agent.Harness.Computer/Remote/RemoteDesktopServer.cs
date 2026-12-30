@@ -71,7 +71,7 @@ internal sealed class RemoteDesktopServer
         {
             reply = await DispatchAsync(output, op, payload, ct).ConfigureAwait(false);
         }
-        catch (Exception e) when (e is not OperationCanceledException)
+        catch (Exception e) when (e is not OperationCanceledException || !ct.IsCancellationRequested)
         {
             reply = new WireOut().Byte(1).Str($"{e.GetType().Name}: {e.Message}");
         }
