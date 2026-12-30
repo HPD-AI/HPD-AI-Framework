@@ -102,6 +102,13 @@ public sealed partial class RtpTransport
         metrics.FeedbackSent.Add(1, RtpTransportMetrics.FeedbackTag(mechanism));
     }
 
+    /// <summary>Counts a REMB built.</summary>
+    internal void CountRembSent()
+    {
+        Interlocked.Increment(ref feedbackSent);
+        metrics.FeedbackSent.Add(1, RtpTransportMetrics.RembTag);
+    }
+
     /// <summary>
     /// Raises the session bandwidth the RTCP account scales with to the controller's target rate (design section 3.8: the larger of the
     /// configured session bandwidth and the target); a lower value restores the configured one.

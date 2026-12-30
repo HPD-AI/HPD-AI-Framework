@@ -33,6 +33,17 @@ and nothing that belongs to one codec or one signaling protocol:
   (`RtpSenderInit.Allocation`) a share, and the RFC 8083 circuit breaker, which checks its congestion trips against that feedback and stops the transport's RTP
   (`RtpTransportAlert.CircuitBreaker`, `CircuitBreakerTrip`). `RtpTransportOptions.Congestion` sets the start, minimum, and
   maximum bitrate and when the breaker arms.
+- **What this side can receive** (REMB, draft-alvestrand-rmcat-remb-03). Where a received codec negotiated `goog-remb` and
+  the absolute send time is negotiated, packets without a transport-wide sequence number feed a receive-side estimate
+  (`ReceiveSideEstimator`, `RembPolicy`): 50 Mbit/s is repeated until an overload lasts, then the estimate, and for 7 s
+  nothing goes above the level reached. When the overload is judged to last, fifteen values go out every 100 ms, each half a
+  percent under the one before, so that a LiveKit server commits the fall in about 1 s (a flat one takes about 5 s). When the
+  media then stops (no packet of a named stream for 500 ms; probe padding is not one), twelve values go out by turns a little
+  under the level and at it, so that the server stops judging the path congested: one that may pause video would otherwise
+  start its estimate over, and send the largest size again, while the video is paused. The
+  estimate itself is not altered. The REMB names the media streams heard lately, and all of them while none is, as when
+  only probe padding arrives for a paused video. `Statistics.ReceiveBandwidthEstimate` and `IsReceiveBandwidthLimited`
+  report the estimate. Nothing is sent beside RFC 8888.
 - **The pacer.** Audio is released at once, ahead of everything else, and its bytes count against the budget.
   Retransmissions, video, and padding go through a leaky bucket at the estimate's rate, in that order, round-robin by SSRC,
   each queue bounded by bytes; `MaxQueueTime` bounds how long the queue may take to drain. A media packet dropped from a

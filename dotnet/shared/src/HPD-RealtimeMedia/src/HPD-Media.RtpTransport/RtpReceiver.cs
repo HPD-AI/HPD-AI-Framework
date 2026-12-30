@@ -347,7 +347,7 @@ public sealed class RtpReceiver
     internal bool TryGetPayload(byte payloadType, out RtpPayloadInfo info)
     {
         PayloadSlot slot = Volatile.Read(ref settings).Payloads[payloadType & 0x7F];
-        info = new RtpPayloadInfo(payloadType, slot.ClockRate, slot.CountsForJitter, slot.Nack, slot.IsRtx, slot.AssociatedPayloadType);
+        info = new RtpPayloadInfo(payloadType, slot.ClockRate, slot.CountsForJitter, slot.Nack, slot.IsRtx, slot.AssociatedPayloadType, slot.Remb);
         return slot.Known;
     }
 
@@ -445,7 +445,7 @@ public sealed class RtpReceiver
             {
                 // RFC 4588 section 8.1: an RTX format maps back to a payload type of the section through apt (checked by ValidateCodecs).
                 codec.TryGetRtxParameters(out byte apt, out _);
-                payloads[codec.PayloadType & 0x7F] = new PayloadSlot(true, codec.ClockRate, false, false, true, apt);
+                payloads[codec.PayloadType & 0x7F] = new PayloadSlot(true, codec.ClockRate, false, false, true, apt, false);
                 rtx = true;
                 continue;
             }
@@ -454,7 +454,7 @@ public sealed class RtpReceiver
             nack |= feedback.Nack;
             pli |= feedback.PictureLossIndication;
             fir |= feedback.FullIntraRequest;
-            payloads[codec.PayloadType & 0x7F] = new PayloadSlot(true, codec.ClockRate, codec.CountsForJitter, feedback.Nack, false, 0);
+            payloads[codec.PayloadType & 0x7F] = new PayloadSlot(true, codec.ClockRate, codec.CountsForJitter, feedback.Nack, false, 0, feedback.ReceiverEstimatedMaximumBitrate);
         }
 
         string? mid = parameters.Mid;
@@ -576,7 +576,7 @@ public sealed class RtpReceiver
         return new RtpPacketLease(this);
     }
 
-    private readonly record struct PayloadSlot(bool Known, int ClockRate, bool CountsForJitter, bool Nack, bool IsRtx, byte AssociatedPayloadType);
+    private readonly record struct PayloadSlot(bool Known, int ClockRate, bool CountsForJitter, bool Nack, bool IsRtx, byte AssociatedPayloadType, bool Remb);
 
     private sealed record Settings(
         bool CanReceive,

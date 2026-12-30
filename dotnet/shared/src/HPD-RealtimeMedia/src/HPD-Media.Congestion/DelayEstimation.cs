@@ -58,6 +58,9 @@ internal sealed class InterArrivalDelta
         public readonly bool IsFirstPacket => Complete == None;
     }
 
+    /// <summary>Gets how many bytes the last pair of groups differs by, as the receive-side Kalman filter reads it.</summary>
+    public long SizeDelta { get; private set; }
+
     public void Reset()
     {
         consecutiveReordered = 0;
@@ -69,6 +72,7 @@ internal sealed class InterArrivalDelta
     {
         sendDelta = 0;
         arrivalDelta = 0;
+        SizeDelta = 0;
         bool calculated = false;
         if (current.IsFirstPacket)
         {
@@ -106,6 +110,7 @@ internal sealed class InterArrivalDelta
                 }
 
                 consecutiveReordered = 0;
+                SizeDelta = current.Size - previous.Size;
                 calculated = true;
             }
 

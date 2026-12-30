@@ -71,7 +71,7 @@ public sealed class VideoSendTests
         var gate = new TaskCompletionSource();
         kit.Path.SendGate = gate.Task;
         Send(sender, 1);
-        await SendPathTests.WaitUntilAsync(() => kit.Transport.Pacer.QueuedPackets(RtpPacketPriority.Video) == 0);
+        await SendPathTests.WaitUntilHeldAsync(kit, RtpPacketPriority.Video);
         return gate;
     }
 
@@ -148,7 +148,7 @@ public sealed class VideoSendTests
         var gate = new TaskCompletionSource();
         kit.Path.SendGate = gate.Task;
         Send(video, 1, length: 100);
-        await SendPathTests.WaitUntilAsync(() => kit.Transport.Pacer.QueuedPackets(RtpPacketPriority.Video) == 0);
+        await SendPathTests.WaitUntilHeldAsync(kit, RtpPacketPriority.Video);
 
         Send(video, 2, key: true, length: how == "refused" ? 5000 : 1000);
         if (how == "overflow")

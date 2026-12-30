@@ -253,7 +253,10 @@ public sealed partial class RtpTransport
 
         // One pass over the extension block serves the arrival record, the router and the receiver.
         RtpReceivedExtensions extensions = RtpHeaderExtensionReader.Read(ExtensionMap, datagram[..clearLength], view);
-        receiveFeedback.OnRtp(ssrc, view.SequenceNumber, extensions, arrival, length);
+        // On an RTX stream, padding and retransmissions that no NACK asked for are the sender testing the path (V-S6 design section 5).
+        bool isProbe = isRtx && (view.PayloadLength < 2 ||
+            !receiveFeedback.IsRequested(ssrc, BinaryPrimitives.ReadUInt16BigEndian(datagram.Slice(view.PayloadOffset, 2))));
+        receiveFeedback.OnRtp(ssrc, view.SequenceNumber, extensions, arrival, length, payloadKnown && !isRtx && info.Remb, isProbe);
         if (isRtx)
         {
             HandleRtxLocked(datagram, clearLength, view, payloadKnown, info, now);

@@ -804,6 +804,14 @@ public sealed partial class WebRtcPeerConnection
 
     private static bool Sends(SdpMediaDirection direction) => direction is SdpMediaDirection.SendRecv or SdpMediaDirection.SendOnly;
 
+    // Only a section that receives asks for the send time: the estimate behind REMB (draft-alvestrand-rmcat-remb-03) reads it from what
+    // arrives. goog-remb itself stays on every section: bundled sections that share a payload type list it with identical feedback
+    // (RFC 9143 section 9.1.1), and what is sent does not take it (WebRtcNegotiatedMedia).
+    private static SdpMediaSection AskSendTimeToReceive(SdpMediaSection offer) =>
+        offer.Direction is SdpMediaDirection.SendRecv or SdpMediaDirection.RecvOnly
+            ? offer
+            : offer with { ExtMaps = offer.ExtMaps.ToArray().Where(static map => !map.Uri.Equals(RtpHeaderExtension.AbsoluteSendTimeUri, StringComparison.Ordinal)).ToArray() };
+
     private async Task EnterNegotiationAsync(CancellationToken cancellationToken)
     {
         ObjectDisposedException.ThrowIf(Volatile.Read(ref disposed) != 0, this);
@@ -1138,7 +1146,7 @@ public sealed partial class WebRtcPeerConnection
             Rids = rids,
             Simulcast = simulcast
         };
-        SdpMediaSection section = SdpMediaNegotiator.CreateOffer(local, RtpProtocol);
+        SdpMediaSection section = AskSendTimeToReceive(SdpMediaNegotiator.CreateOffer(local, RtpProtocol));
         return transceiver.Msids.Length != 0 && Sends(direction) ? section with { Msids = transceiver.Msids } : section;
     }
 

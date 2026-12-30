@@ -341,6 +341,12 @@ public sealed class SendPathTests
         return false;
     }
 
+    /// <summary>
+    /// Waits until the path holds the one packet queued (<c>FakePath.SendGate</c>). A packet that only left the pacer has no number yet.
+    /// </summary>
+    internal static Task WaitUntilHeldAsync(TransportKit kit, RtpPacketPriority priority) =>
+        WaitUntilAsync(() => kit.Transport.Pacer.QueuedPackets(priority) == 0 && kit.Path.IsHolding);
+
     internal static async Task WaitUntilAsync(Func<bool> condition, int timeoutMilliseconds = 10000)
     {
         using var timeout = new CancellationTokenSource(timeoutMilliseconds);

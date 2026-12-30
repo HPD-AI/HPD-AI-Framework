@@ -319,6 +319,8 @@ public sealed class LiveKitEndingTests
 
         public RtpBandwidthEstimate? Bandwidth => inner.Bandwidth;
 
+        public bool IsReceiveBandwidthLimited => inner.IsReceiveBandwidthLimited;
+
         public Task<LiveKitRoomDisconnect> Completion => inner.Completion;
 
         public async IAsyncEnumerable<LiveKitRoomEvent> ReadEventsAsync([EnumeratorCancellation] CancellationToken cancellationToken)

@@ -85,9 +85,9 @@ subscribed, published or granted.
   both the same stream name. A LiveKit server otherwise names each track's RTCP source (CNAME) by track, and then only one
   of a participant's tracks has a `CaptureTime`.
 - The call's permissions cover its microphone, camera and screen tracks, and the minted token may publish all three.
-- A LiveKit server joined over one peer connection does not say when it holds a picture back. The call reports
-  `ReceivePause = Bandwidth` when the server does say so; detecting it otherwise needs the receive bandwidth estimate,
-  which is not there yet.
+- `ReceivePause = Bandwidth` says that the server holds a picture back because the link is too small. A LiveKit server
+  joined over one peer connection does not say so. The call finds it out: the picture is wanted and not muted, the room's
+  receive bandwidth is limited (`LiveKitRoomConnection.IsReceiveBandwidthLimited`), and no media has come for 1.5 s.
 
 ## Ending
 
