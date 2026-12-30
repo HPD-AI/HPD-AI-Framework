@@ -78,6 +78,7 @@ All notable changes to the HPD AI Framework are documented in this file.
 - **32-bit programs in a Linux sandbox could open Unix sockets**, and through one reach a program outside, such as a container engine. The rule covered only 64-bit programs. Programs that use `io_uring`, or 32-bit pointers on x64, are covered too.
 - **Searching file contents gave wrong paths** on this machine and in a container: a search that started in a subfolder left that folder out, and `.github/x` came back as `github/x`. In a container the fast search never ran.
 - **The session launcher on Windows stopped for good** when a client connected and left before it was served, and an agent's desktop session then had no launcher until its next logon. One that stops now also ends its open connections, so another can start at once.
+- **Typed text could be reported as missing on a busy computer** by the computer harness, after a single look at the field.
 - **A copied folder that could not be written back was not reported.**
 - **A command that root ran in a Linux sandbox kept root's powers**, and could unmount what hid a folder from it. It keeps only the ones over files.
 - **Programs that start their children through a socket pair**, such as Node, work in a Linux sandbox. Only a pair that can send to any path is refused.
