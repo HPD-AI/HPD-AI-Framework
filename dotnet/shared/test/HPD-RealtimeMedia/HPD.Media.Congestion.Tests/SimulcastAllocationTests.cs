@@ -236,6 +236,27 @@ public sealed class SimulcastAllocationTests
         Assert.Equal([0L, 500_000, 0], rig.Allocate(500_000));
     }
 
+    // The target is limited by what is asked for, so it is low when the sizes come back and follows a moment later.
+    [Theory]
+    [InlineData(0.2, true)]
+    [InlineData(1.9, true)]
+    [InlineData(2.0, false)]
+    public void SizesThatWereOn_AreBackAtOnce_WhenTheRateFollowsSoon(double seconds, bool atOnce)
+    {
+        var rig = new Rig();
+        rig.Hold(3_000_000, TimeSpan.FromSeconds(3));
+        rig.SetActive(1, false);
+        rig.SetActive(2, false);
+        rig.Allocate(300_000);
+        rig.SetActive(1, true);
+        rig.SetActive(2, true);
+
+        Assert.Equal([300_000L, 0, 0], rig.Hold(300_000, TimeSpan.FromSeconds(seconds)));
+        rig.Clock.Advance(Step);
+
+        Assert.Equal(atOnce ? [250_000L, 700_000, 2_050_000] : [300_000L, 0, 0], rig.Allocate(3_000_000));
+    }
+
     [Fact]
     public void ASizeThatWasNotOnWhenItsOwnerTurnedItOff_WaitsItsTwoSeconds()
     {

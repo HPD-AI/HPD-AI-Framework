@@ -107,6 +107,15 @@ internal sealed class RtpSendStream
     /// <summary>The reasons the encoding is off, one bit each (<see cref="RtpSuspendReason"/>). Under the sender's lock.</summary>
     public int Suspensions { get; set; }
 
+    /// <summary>Gets or sets a value indicating whether the allocator last gave this encoding of several something. Under the sender's lock.</summary>
+    public bool Allocated { get; set; }
+
+    /// <summary>
+    /// Gets or sets a value indicating whether the allocator has turned this encoding of several off: nothing of it is resent. Under the sender's
+    /// lock.
+    /// </summary>
+    public bool TurnedOff { get; set; }
+
     private object gate => sender.Gate;
 
     private bool Removed => sender.IsRemovedLocked;
@@ -305,6 +314,9 @@ internal sealed class RtpSendStream
         });
         return RtpSendResult.Queued;
     }
+
+    /// <summary>Drops everything of the stream that waits in the pacer, a key frame too. Under the sender's lock.</summary>
+    public void DiscardQueuedLocked() => transport.DiscardFromPacer(ssrc, rtxSsrc);
 
     public bool DiscardQueued()
     {
@@ -821,7 +833,7 @@ internal sealed class RtpSendStream
                 nacks++;
             }
 
-            if (Removed || store is null || !NegotiatedToSend)
+            if (Removed || store is null || !NegotiatedToSend || TurnedOff)
             {
                 return;
             }
@@ -830,6 +842,9 @@ internal sealed class RtpSendStream
             _ = RtpRepairRequestReader.TryWriteRequests(nack, repairs);
         }
     }
+
+    /// <summary>Gets a value indicating whether no key frame request waits to reach the observer, for tests on fake time.</summary>
+    public bool KeyFrameRequestsDelivered => keyFrameSignal.IsIdle;
 
     private bool AcceptsKeyFrameRequestsLocked => Kind == RtpMediaKind.Video && NegotiatedToSend && !Removed;
 

@@ -345,7 +345,8 @@ public sealed class RoomVideoTests
 
         Task<LiveKitLocalTrack> publishing = harness.Room.PublishTrackAsync(new LiveKitVideoTrackOptions
         {
-            Cid = "pic", Name = "hpd:bob", Source = source, StreamId = "voice", Width = 640, Height = 360, Bitrate = 500_000
+            Cid = "pic", Name = "hpd:bob", Source = source, StreamId = "voice",
+            Sizes = [new LiveKitVideoSize { Width = 640, Height = 360, Bitrate = 500_000 }]
         });
 
         AddTrackRequest add = (await harness.Session.NextAsync(SignalRequest.MessageOneofCase.AddTrack)).AddTrack!;
@@ -379,7 +380,7 @@ public sealed class RoomVideoTests
         SubscriptionPermission before = (await harness.Session.NextAsync(SignalRequest.MessageOneofCase.SubscriptionPermission)).SubscriptionPermission!;
         Assert.Empty(Assert.Single(before.TrackPermissions).TrackSids);
 
-        Task<LiveKitLocalTrack> publishing = harness.Room.PublishTrackAsync(new LiveKitVideoTrackOptions { Cid = "pic", Width = 640, Height = 360 });
+        Task<LiveKitLocalTrack> publishing = harness.Room.PublishTrackAsync(new LiveKitVideoTrackOptions { Cid = "pic", Sizes = [new LiveKitVideoSize { Width = 640, Height = 360 }] });
         await harness.Session.NextAsync(SignalRequest.MessageOneofCase.AddTrack);
         await harness.AnswerAsync(await harness.NextOfferAsync());
         Assert.False(publishing.IsCompleted);
@@ -412,11 +413,17 @@ public sealed class RoomVideoTests
     public async Task VideoTrackOptions_AreChecked()
     {
         await using RoomHarness harness = await RoomHarness.StartAsync(video: true);
-        var picture = new LiveKitVideoTrackOptions { Width = 640, Height = 360 };
+        var size = new LiveKitVideoSize { Width = 640, Height = 360 };
+        var picture = new LiveKitVideoTrackOptions { Sizes = [size] };
 
         foreach (LiveKitTrackOptions wrong in new LiveKitTrackOptions[]
         {
-            picture with { Width = 0 }, picture with { Height = 9000 }, picture with { Bitrate = 0 }, picture with { Stereo = true },
+            picture with { Sizes = [size with { Width = 0 }] }, picture with { Sizes = [size with { Height = 9000 }] },
+            picture with { Sizes = [size with { Bitrate = 0 }] }, picture with { Sizes = [size with { ScaleResolutionDownBy = 0.5 }] },
+            picture with { Sizes = [] }, picture with { Sizes = [size, size] },
+            picture with { Sizes = [size, size with { Width = 320 }] },
+            picture with { Sizes = [size with { Width = 160 }, size with { Width = 320 }, size, size with { Width = 1280 }] },
+            picture with { Stereo = true },
             picture with { Dtx = false }, picture with { Source = LiveKitTrackSource.Microphone },
             new LiveKitTrackOptions { Source = LiveKitTrackSource.Camera }
         })

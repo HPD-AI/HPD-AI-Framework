@@ -145,6 +145,8 @@ public sealed partial class RtpTransport
         return budget.TryUse(bytes, now, RetransmissionTargetBitrate);
     }
 
+    internal void ResetRetransmissionBudget() => Volatile.Read(ref retransmissionBudget)?.Reset();
+
     private RtpRetransmissionBudget InitializeBudget()
     {
         Interlocked.CompareExchange(ref retransmissionBudget, new RtpRetransmissionBudget(time.TimestampFrequency), null);

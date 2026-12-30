@@ -25,6 +25,7 @@ internal sealed class LiveKitCallVideo : IAsyncDisposable
     private VideoReceiveWanted wanted;
     private LiveKitReceiveHold hold;
     private bool serverHeld;
+    private bool watched = true;
     private ITimer? holdTimer;
     private bool disposed;
 
@@ -135,6 +136,28 @@ internal sealed class LiveKitCallVideo : IAsyncDisposable
             }
 
             return Channel.UpdateAsync(send, receive);
+        }
+    }
+
+    /// <summary>
+    /// The server asks for something of the picture this side publishes, or for nothing. A picture that is watched again starts with a
+    /// keyframe.
+    /// </summary>
+    public void SetWatched(bool next)
+    {
+        lock (gate)
+        {
+            if (watched == next)
+            {
+                return;
+            }
+
+            watched = next;
+            route.SetSendPaused(VideoPause.NotWatched, !next);
+            if (next)
+            {
+                Channel.ForceKeyFrame();
+            }
         }
     }
 

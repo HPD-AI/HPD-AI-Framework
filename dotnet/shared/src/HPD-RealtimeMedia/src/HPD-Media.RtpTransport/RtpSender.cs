@@ -1024,6 +1024,56 @@ public sealed class RtpSender
         }
     }
 
+    // An encoding of several that the allocator turns off is not sent any more: what of it waits in the pacer, resends included, would only
+    // delay the sizes that stay on, on a path that is too full. It comes back with a key frame, so nothing refers to what is dropped.
+    private void FollowPauses(in RtpSenderAllocation allocation)
+    {
+        if (streams.Length == 1)
+        {
+            return;
+        }
+
+        lock (gate)
+        {
+            for (int i = 0; i < streams.Length && i < allocation.EncodingCount; i++)
+            {
+                if (!allocation.GetEncoding(i).Paused)
+                {
+                    streams[i].Allocated = true;
+                    streams[i].TurnedOff = false;
+                }
+                else if (streams[i].Allocated)
+                {
+                    // Only one that was on: a pause from before the sender could send says nothing about what waits now.
+                    streams[i].Allocated = false;
+                    streams[i].TurnedOff = true;
+                    streams[i].DiscardQueuedLocked();
+                    transport.ResetRetransmissionBudget();
+                }
+            }
+        }
+    }
+
+    /// <summary>
+    /// Gets a value indicating whether every key frame request the sender raised has reached its observer, on a pool thread, for tests on fake time:
+    /// a timer that serves a held request only raises it.
+    /// </summary>
+    internal bool KeyFrameRequestsDelivered
+    {
+        get
+        {
+            foreach (RtpSendStream stream in streams)
+            {
+                if (!stream.KeyFrameRequestsDelivered)
+                {
+                    return false;
+                }
+            }
+
+            return true;
+        }
+    }
+
     /// <summary>Delivers the pending allocation to the observer, outside every lock; never after the sender was removed.</summary>
     internal void DeliverAllocation()
     {
@@ -1039,6 +1089,7 @@ public sealed class RtpSender
             allocation = currentAllocation;
         }
 
+        FollowPauses(allocation);
         IRtpSenderObserver? listener = Volatile.Read(ref observer);
         if (listener is null)
         {

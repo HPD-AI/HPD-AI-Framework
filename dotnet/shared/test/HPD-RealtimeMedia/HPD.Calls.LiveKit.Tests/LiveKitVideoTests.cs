@@ -19,7 +19,7 @@ namespace HPD.Calls.LiveKit.Tests;
 /// Camera and screen on LiveKit calls (design V-S6 section 4.2), against the scripted SFU: real peer connections and video
 /// pipelines on both sides, with a fake codec.
 /// </summary>
-public sealed class LiveKitVideoTests
+public sealed partial class LiveKitVideoTests
 {
     [Fact]
     public async Task WithoutVideoOptions_NothingOfVideoIsSubscribed_PublishedOrGranted()

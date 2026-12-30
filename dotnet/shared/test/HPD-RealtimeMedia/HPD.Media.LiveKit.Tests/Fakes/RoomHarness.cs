@@ -185,11 +185,41 @@ internal sealed class RoomHarness : IAsyncDisposable
         }
     }
 
+    /// <summary>Answers as a peer that takes no simulcast.</summary>
+    public Task<string> AnswerPlainAsync(SessionDescription offer) => AnswerAsync(offer, simulcast: false);
+
+    /// <summary>
+    /// The answer with the sizes of the offer taken, as the SFU takes them (RFC 8853 section 5.3): the library's own answers agree to
+    /// no simulcast.
+    /// </summary>
+    public static string TakingSimulcast(string offer, string answer)
+    {
+        var taken = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (string section in offer.Split("\r\nm=").Skip(1))
+        {
+            string[] lines = section.Split("\r\n", StringSplitOptions.RemoveEmptyEntries);
+            string? sent = lines.FirstOrDefault(line => line.StartsWith("a=simulcast:send ", StringComparison.Ordinal));
+            if (sent is not null)
+            {
+                string rids = sent["a=simulcast:send ".Length..];
+                taken[lines.Single(line => line.StartsWith("a=mid:", StringComparison.Ordinal))] =
+                    string.Concat(rids.Split(';').Select(rid => "a=rid:" + rid + " recv\r\n")) + "a=simulcast:recv " + rids + "\r\n";
+            }
+        }
+
+        foreach ((string mid, string lines) in taken)
+        {
+            answer = answer.Replace(mid + "\r\n", mid + "\r\n" + lines, StringComparison.Ordinal);
+        }
+
+        return answer;
+    }
+
     /// <summary>
     /// Answers an offer as the SFU: every new m-line is answered in the opposite direction (the SFU sends where the client
     /// receives), and the answer carries <paramref name="midToTrack"/>.
     /// </summary>
-    public async Task<string> AnswerAsync(SessionDescription offer, IReadOnlyDictionary<string, string>? midToTrack = null, uint? answerId = null)
+    public async Task<string> AnswerAsync(SessionDescription offer, IReadOnlyDictionary<string, string>? midToTrack = null, uint? answerId = null, bool simulcast = true)
     {
         WebRtcRemoteOfferResult result = await Sfu.SetRemoteOfferAsync(offer.Sdp);
         Assert.Equal(WebRtcSessionStatus.Success, result.Status);
@@ -215,8 +245,9 @@ internal sealed class RoomHarness : IAsyncDisposable
             }
         }
 
+        message.Sdp = simulcast ? TakingSimulcast(offer.Sdp, answer.Sdp) : answer.Sdp;
         await Session.SendAsync(new SignalResponse { Answer = message });
-        return answer.Sdp;
+        return message.Sdp;
     }
 
     /// <summary>Waits for the next event of type <typeparamref name="T"/> that matches; others go to <see cref="Seen"/>.</summary>

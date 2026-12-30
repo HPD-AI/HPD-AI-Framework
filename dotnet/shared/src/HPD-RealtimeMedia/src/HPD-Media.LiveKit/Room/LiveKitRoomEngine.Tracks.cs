@@ -399,15 +399,20 @@ internal sealed partial class LiveKitRoomEngine
             }
             else
             {
-                request.Width = (uint)video.Width;
-                request.Height = (uint)video.Height;
-                request.Layers.Add(new VideoLayer
+                request.Width = (uint)video.Sizes[^1].Width;
+                request.Height = (uint)video.Sizes[^1].Height;
+                for (int i = 0; i < video.Sizes.Count; i++)
                 {
-                    Quality = VideoQuality.High,
-                    Width = (uint)video.Width,
-                    Height = (uint)video.Height,
-                    Bitrate = (uint)(video.Bitrate ?? 0)
-                });
+                    LiveKitVideoSize size = video.Sizes[i];
+                    request.Layers.Add(new VideoLayer
+                    {
+                        Quality = LayerQuality(i, video.Sizes.Count),
+                        Width = (uint)size.Width,
+                        Height = (uint)size.Height,
+                        Bitrate = (uint)(size.Bitrate ?? 0)
+                    });
+                }
+
                 request.SimulcastCodecs.Add(new SimulcastCodec { Codec = CodecName(preferred![0]), Cid = cid });
             }
 
@@ -416,7 +421,8 @@ internal sealed partial class LiveKitRoomEngine
                 Kind = video is null ? RtpMediaKind.Audio : RtpMediaKind.Video,
                 Direction = SdpMediaDirection.SendOnly,
                 TrackId = cid,
-                StreamIds = [trackOptions.StreamId ?? cid]
+                StreamIds = [trackOptions.StreamId ?? cid],
+                SendEncodings = video is null ? null : SendEncodings(video.Sizes)
             };
             WebRtcTransceiver transceiver = peer.AddTransceiver(init);
             if (preferred is not null)
@@ -454,6 +460,129 @@ internal sealed partial class LiveKitRoomEngine
             : [.. codecs.Where(codec => string.Equals(codec.MimeType, first, StringComparison.OrdinalIgnoreCase) || IsRetransmission(codec))];
 
         static bool IsRetransmission(RtpCodecCapability codec) => codec.MimeType.EndsWith("/rtx", StringComparison.OrdinalIgnoreCase);
+    }
+
+    // A track of one size says it is high; of two, low and medium; of three, all of them: the server takes the qualities
+    // it is told of, in this order, as the sizes of the rids in the offer.
+    private static VideoQuality LayerQuality(int index, int count) => count == 1 ? VideoQuality.High : (VideoQuality)index;
+
+    // The encodings of the sizes, in the order of the layers; one size is sent without a rid. No maximum is set: the
+    // allocator takes each size's from the pipeline.
+    private static RtpEncodingParameters[]? SendEncodings(IReadOnlyList<LiveKitVideoSize> sizes)
+    {
+        if (sizes.Count == 1)
+        {
+            return sizes[0].ScaleResolutionDownBy > 1 ? [new RtpEncodingParameters { ScaleResolutionDownBy = sizes[0].ScaleResolutionDownBy }] : null;
+        }
+
+        string[] rids = ["q", "h", "f"];
+        var encodings = new RtpEncodingParameters[sizes.Count];
+        for (int i = 0; i < encodings.Length; i++)
+        {
+            encodings[i] = new RtpEncodingParameters { Rid = rids[i], ScaleResolutionDownBy = sizes[i].ScaleResolutionDownBy };
+        }
+
+        return encodings;
+    }
+
+    private void OnSubscribedQualities(SubscribedQualityUpdate update)
+    {
+        LocalTrackState? state = null;
+        foreach (LocalTrackState candidate in localTracks.Values)
+        {
+            if (string.Equals(candidate.Track.Info?.Sid, update.TrackSid, StringComparison.Ordinal))
+            {
+                state = candidate;
+                break;
+            }
+        }
+
+        // The server names a track only after it told this side the track's id, on this same connection: an id that is not
+        // there belongs to a track that is gone.
+        if (state is null || state.Track.Kind != LiveKitTrackType.Video)
+        {
+            LiveKitLog.SubscribedQualitiesIgnored(logger, update.TrackSid);
+            return;
+        }
+
+        int qualities = 0;
+        foreach (SubscribedCodec codec in update.SubscribedCodecs)
+        {
+            qualities |= Enabled(codec.Qualities);
+        }
+
+        if (update.SubscribedCodecs.Count == 0)
+        {
+            qualities = Enabled(update.SubscribedQualities);
+        }
+
+        state.Qualities = qualities;
+        LiveKitLog.SubscribedQualities(logger, update.TrackSid, qualities);
+        ApplyQualities(state);
+
+        static int Enabled(IEnumerable<SubscribedQuality> qualities)
+        {
+            int mask = 0;
+            foreach (SubscribedQuality quality in qualities)
+            {
+                if (quality.Enabled && quality.Quality is >= VideoQuality.Low and <= VideoQuality.High)
+                {
+                    mask |= 1 << (int)quality.Quality;
+                }
+            }
+
+            return mask;
+        }
+    }
+
+    /// <summary>
+    /// Whether the size of an encoding is asked for: it is when any quality the server maps to it is. The server takes the
+    /// qualities of a track of <paramref name="count"/> sizes to mean the sizes in order, and a quality above the last size the last.
+    /// </summary>
+    internal static bool IsSizeWanted(int qualities, int encoding, int count)
+    {
+        for (int quality = 0; quality <= (int)VideoQuality.High; quality++)
+        {
+            if ((qualities & (1 << quality)) != 0 && Math.Min(quality, count - 1) == encoding)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    // Turns off the encodings nobody watches. A suspension stays through a negotiation, but which encodings are sent may
+    // change with one, so this runs after each.
+    private void ApplyQualities(LocalTrackState state)
+    {
+        if (state.Qualities is not { } qualities)
+        {
+            return;
+        }
+
+        RtpSender sender = state.Track.Sender;
+        int count = sender.EncodingCount;
+
+        // A peer that took no simulcast gets one stream, the largest size: it is sent while anything is asked for.
+        bool lone = count > 1 && state.Track.Transceiver.Negotiation is { } negotiation &&
+            SdpMediaNegotiator.SimulcastReceiveRids(negotiation.RemoteSection.Attributes.Span).Count == 0;
+        for (int i = 0; i < count; i++)
+        {
+            bool wanted = lone ? qualities != 0 : IsSizeWanted(qualities, i, count);
+            sender.SetSuspended(i, RtpSuspendReason.NotWatched, !wanted);
+        }
+
+        SetWatched(state.Track, qualities != 0);
+    }
+
+    private void SetWatched(LiveKitLocalTrack track, bool watched)
+    {
+        if (track.IsWatched != watched)
+        {
+            track.IsWatched = watched;
+            Emit(new LiveKitLocalTrackWatchedChangedEvent(track, watched));
+        }
     }
 
     private static string CodecName(RtpCodecCapability codec) => codec.MimeType[(codec.MimeType.IndexOf('/') + 1)..].ToLowerInvariant();

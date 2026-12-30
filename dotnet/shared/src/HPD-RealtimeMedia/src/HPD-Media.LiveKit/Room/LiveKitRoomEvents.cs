@@ -247,6 +247,14 @@ public sealed record LiveKitRemoteTrackMutedEvent(LiveKitRemoteTrack Track) : Li
 /// <param name="Paused">Whether it is held back.</param>
 public sealed record LiveKitTrackStreamStateChangedEvent(string? ParticipantIdentity, string TrackSid, bool Paused) : LiveKitRoomEvent;
 
+/// <summary>
+/// The server said that somebody watches one of this side's video tracks again, or that nobody does any more
+/// (<see cref="LiveKitLocalTrack.IsWatched"/>). A track that is watched again should send a keyframe.
+/// </summary>
+/// <param name="Track">The track.</param>
+/// <param name="IsWatched">Whether the server asks for any of it now.</param>
+public sealed record LiveKitLocalTrackWatchedChangedEvent(LiveKitLocalTrack Track, bool IsWatched) : LiveKitRoomEvent;
+
 /// <summary>The server muted or unmuted one of this side's tracks.</summary>
 /// <param name="Track">The track.</param>
 /// <param name="Muted">Whether it is muted now.</param>

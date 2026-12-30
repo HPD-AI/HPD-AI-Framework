@@ -91,6 +91,40 @@ public sealed class SimulcastSendTests
     }
 
     [Fact]
+    public async Task ASizeTurnedOffWhileItsFrameIsSent_IsNoError()
+    {
+        var logs = new LogRecorder();
+        SendRig? made = null;
+        bool off = false;
+        int packets = 0;
+        await using SendRig rig = await CreateAsync(new RigOptions
+        {
+            Logger = logs,
+
+            // The second packet after the flag is set is inside a frame of a larger size.
+            BeforePacket = _ =>
+            {
+                if (off && ++packets == 2)
+                {
+                    made!.Sender.SetSuspended(1, RtpSuspendReason.NotWatched, true);
+                    made.Sender.SetSuspended(2, RtpSuspendReason.NotWatched, true);
+                }
+            },
+        });
+        made = rig;
+        await rig.SourceAsync(3, 1280, 720);
+        Assert.Equal([true, true, true], On(rig));
+        Assert.Equal(0, logs.Count(7256));
+
+        off = true;
+        await rig.SourceAsync(1, 1280, 720);
+
+        Assert.Equal([true, false, false], On(rig));
+        Assert.True(logs.Count(7256) > 0, "No frame was cut.");
+        Assert.Equal(0, logs.Count(7254));
+    }
+
+    [Fact]
     public async Task ASizeTheSourceIsTooSmallFor_IsOffUntilItIsNot()
     {
         await using SendRig rig = await CreateAsync();

@@ -477,6 +477,18 @@ public sealed class RtpVideoChannel : IAsyncDisposable
         }
     }
 
+    /// <summary>
+    /// Makes the next picture sent a keyframe of every size, as when a server that asked for nothing of the video asks again. It does
+    /// nothing while nothing is sent.
+    /// </summary>
+    public void ForceKeyFrame()
+    {
+        lock (gate)
+        {
+            sending?.Pipeline.ForceKeyFrame();
+        }
+    }
+
     /// <summary>Ends the sending direction for good, as when a publication was refused or taken away.</summary>
     public void FailSending()
     {

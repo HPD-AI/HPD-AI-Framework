@@ -170,7 +170,7 @@ internal enum PacerOutcome
 /// <b>Service.</b> Within the retransmission class audio retransmissions go before video ones. Within a class each SSRC has its own FIFO lane, and the
 /// lanes take turns, one packet each, so a sender with a deep queue cannot starve another. The lanes of a sender with several encodings share one
 /// turn, and within it the lane of the lowest rank leaves first: a key frame of a large picture does not delay the small one everybody can fall
-/// back to.
+/// back to. Nor does a resend of a large one: new video of a lower rank of the group goes ahead of it.
 /// </para>
 /// <para>
 /// <b>Queue-time limit.</b> When the queue could not drain within <see cref="RtpPacerOptions.MaxQueueTime"/>, the rate rises to
@@ -626,6 +626,13 @@ internal sealed class RtpPacer
             {
                 next = retransmission;
                 from = PickLane(retransmission, true) ?? PickLane(retransmission, false);
+
+                // A resend of a larger encoding does not go ahead of new media of a smaller one of its sender.
+                if (from is { Group: { } group } && SmallerOfGroup(classes[(int)RtpPacketPriority.Video], group, from.Rank) is { } smaller)
+                {
+                    next = classes[(int)RtpPacketPriority.Video];
+                    from = smaller;
+                }
             }
             else if (classes[(int)RtpPacketPriority.Video].Count > 0)
             {
@@ -997,6 +1004,10 @@ internal sealed class RtpPacer
 
         return best;
     }
+
+    // The lane of the group with the lowest rank below the given one that has something to send.
+    private static Lane? SmallerOfGroup(ClassState state, object group, int rank) =>
+        NextOfGroup(state, 0, group, audio: null) is { } lane && lane.Rank < rank ? lane : null;
 
     private static PacerItem Take(ClassState state, Lane lane)
     {

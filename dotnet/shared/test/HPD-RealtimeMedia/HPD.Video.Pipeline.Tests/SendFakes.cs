@@ -168,7 +168,7 @@ internal sealed class SendTestEncoder(SendTestCodecs owner) : IVideoEncoder
 
         owner.Frames.Add(id, new TestFrame { Id = id, References = references, IsKeyFrame = key, SetVersion = version, Data = data });
         owner.Inputs.Add(new EncodedInput(id, frame.Format.Width, frame.Format.Height, frame.RtpTimestamp!.Value, key, frame.Format.PixelFormat, frame.Y.Data.Span[0]));
-        sink.TryWrite(new EncodedVideoFrame
+        bool taken = sink.TryWrite(new EncodedVideoFrame
         {
             Format = configuration.Format,
             Data = data,
@@ -177,7 +177,9 @@ internal sealed class SendTestEncoder(SendTestCodecs owner) : IVideoEncoder
             Height = frame.Format.Height,
             RtpTimestamp = frame.RtpTimestamp,
         });
-        return VideoCodecStatus.Success;
+
+        // As the real encoders answer a sink that refuses.
+        return taken ? VideoCodecStatus.Success : VideoCodecStatus.SinkBackpressure;
     }
 
     public ValueTask DisposeAsync()

@@ -78,9 +78,17 @@ subscribed, published or granted.
 - `call.Video` receives the participant's camera and `call.Screen` their screen share, the first track of each.
   `CanReceive` is false while the participant has it muted. `ReceiveRequest` and whether anyone reads go to the server as
   the track's settings. Pictures under 16×16 are dropped.
-- What the call writes is published with its first frame, at that frame's size and with one codec, and never before. The
-  camera has the voice's stream name; a browser keeps the two in step only when the room was created with `sync_streams`
+- What the call writes is published with its first frame, with one codec, and never before. The camera has the voice's
+  stream name; a browser keeps the two in step only when the room was created with `sync_streams`
   (`LiveKitCreateRoom.SyncStreams`), which is off by default.
+- The picture is published in the sizes of that first frame: three when its long side is 960 pixels or more, two from 480,
+  else one; a screen at most two, and never more than `RtpVideoOptions.Send.MaxEncodings`. The server gives each viewer
+  the size that fits, and asks this side to stop the sizes nobody watches. When nobody watches at all,
+  `CallVideoState.SendPause` is `NotWatched`, and frames written meanwhile cost nothing to encode.
+- **A picture that changes its size a lot is published again.** When the number of sizes would change, or the long side is
+  under half or over twice the published one, for 2 s, the call publishes a new track and then unpublishes the old one.
+  Viewers see one track end and another start, so what they had asked of the old one (size, frame rate, the element it was
+  attached to) has to be applied to the new one.
 - Received voice and picture have `CaptureTime` on one line only in a room with `sync_streams`, for a publisher that gives
   both the same stream name. A LiveKit server otherwise names each track's RTCP source (CNAME) by track, and then only one
   of a participant's tracks has a `CaptureTime`.
@@ -88,6 +96,26 @@ subscribed, published or granted.
 - `ReceivePause = Bandwidth` says that the server holds a picture back because the link is too small. A LiveKit server
   joined over one peer connection does not say so. The call finds it out: the picture is wanted and not muted, the room's
   receive bandwidth is limited (`LiveKitRoomConnection.IsReceiveBandwidthLimited`), and no media has come for 1.5 s.
+
+## Broadcast
+
+`LiveKitRoom.OpenBroadcastAsync` publishes one voice and one picture for everyone, encoded once for any number of
+viewers. A `LiveKitRoomBroadcast` is a `Call` that only sends:
+
+```csharp
+await using LiveKitRoomBroadcast everyone = await room.OpenBroadcastAsync();
+await everyone.PlayAsync(voice, picture);
+everyone.Screen.Outbound.TryWrite(slide);
+```
+
+- Opening publishes the sound; the camera and screen are published with their first frames, in sizes as above.
+- Every selected participant and every recorder may subscribe to it. It is not a participant's call: no handler runs for
+  it, it is in no limit, and `LiveKitRoom.Calls` does not list it. The calls' own tracks go on beside it.
+- One is open at a time in a room. Hanging it up unpublishes its tracks, and another may then be opened; it ends with the
+  room.
+- A page tells its tracks from the calls' by their name, `LiveKitRoomBroadcast.TrackName` (`hpd-broadcast`); the voice and
+  camera are in the stream `StreamName`, the screen in `ScreenStreamName`. See
+  [`livekit-broadcast.cs`](../../examples/livekit-broadcast.cs).
 
 ## Ending
 

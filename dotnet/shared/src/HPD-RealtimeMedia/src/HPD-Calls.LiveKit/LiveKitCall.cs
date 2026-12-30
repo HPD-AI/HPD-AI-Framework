@@ -35,7 +35,10 @@ namespace HPD.Calls.LiveKit;
 /// <see cref="Call.Screen"/> their screen share, the first track of each; while the participant has muted it,
 /// <see cref="CallVideoState.CanReceive"/> is false. What <see cref="CallVideo.ReceiveRequest"/> asks for, and whether
 /// anyone reads, goes to the server as the track's settings. A picture the call sends is published when its first frame is
-/// written, with that frame's size, and never before; voice and camera have the same stream name. A browser keeps them in
+/// written, and never before, in the sizes of that frame (up to three; a screen up to two), and is published again as a new
+/// track when what is written has outgrown them for 2 s. The sizes nobody watches are not sent, and
+/// <see cref="CallVideoState.SendPause"/> is <see cref="VideoPause.NotWatched"/> when nobody watches any. Voice and camera
+/// have the same stream name. A browser keeps them in
 /// step only when the room was created with <c>sync_streams</c> (<see cref="LiveKitCreateRoom.SyncStreams"/>), which is off
 /// by default, holds for those who join later, is not used for Firefox, and makes the server negotiate for each new track.
 /// The received voice and picture have <c>CaptureTime</c> on one line in such a room only, since the server otherwise gives
@@ -100,8 +103,6 @@ public sealed class LiveKitCall : RtpCall, ILiveKitPublisherHost
     private readonly LiveKitPublisher publisher;
     private readonly LiveKitCallVideo? camera;
     private readonly LiveKitCallVideo? screen;
-    private readonly LiveKitPublisher.LiveKitVideoPublication? cameraTrack;
-    private readonly LiveKitPublisher.LiveKitVideoPublication? screenTrack;
     private volatile bool speaking;
     private volatile bool recovering;
     private int quality = -1;
@@ -160,39 +161,23 @@ public sealed class LiveKitCall : RtpCall, ILiveKitPublisherHost
         LogScope = new LiveKitCallScope(id, identity.Route, direction);
         ending = lifetime.Token;
         CreateAudioEndpoints(LiveKitMedia.EndpointFormat, canReceive: true, canSend: true);
-        publisher = new LiveKitPublisher(room, options, this, logger);
-        Cids = [Cid];
+        publisher = new LiveKitPublisher(room, options, this, Cid, ending, logger);
         if (LiveKitMedia.VideoOf(options) is { } video)
         {
             var budget = new RtpVideoBudget(video.MaxBitrate);
-            (camera, cameraTrack) = CreateVideo(Video, video, RtpVideoRole.Camera, LiveKitTrackSource.Camera, budget, Cid);
+            string name = LiveKitMedia.TrackName(participant.Identity);
+            camera = publisher.CreateVideo(
+                SupportVideo(Video, video.InboundFrameCapacity), video, RtpVideoRole.Camera, budget,
+                (LiveKitMedia.TrackCid("camera:" + id), LiveKitMedia.TrackCid("camera2:" + id)), name, Cid,
+                changed => Post(new WantedChangedInput(changed)));
 
             // A screen has a stream of its own: it is not held in step with the voice.
             string screenCid = LiveKitMedia.TrackCid("screen:" + id);
-            (screen, screenTrack) = CreateVideo(Screen, video, RtpVideoRole.Screen, LiveKitTrackSource.ScreenShare, budget, screenCid);
-            Cids = [Cid, cameraTrack.Cid, screenTrack.Cid];
+            screen = publisher.CreateVideo(
+                SupportVideo(Screen, video.InboundFrameCapacity), video, RtpVideoRole.Screen, budget,
+                (screenCid, LiveKitMedia.TrackCid("screen2:" + id)), name, screenCid,
+                changed => Post(new WantedChangedInput(changed)));
         }
-    }
-
-    private (LiveKitCallVideo, LiveKitPublisher.LiveKitVideoPublication) CreateVideo(
-        CallVideo target, RtpVideoOptions video, RtpVideoRole role, LiveKitTrackSource source, RtpVideoBudget budget, string stream)
-    {
-        CallVideoRoute route = SupportVideo(target, video.InboundFrameCapacity);
-        LiveKitPublisher.LiveKitVideoPublication? publication = null;
-        var created = new LiveKitCallVideo(
-            source,
-            route,
-            askPeer => new RtpVideoChannel(
-                route, video, role, budget, CaptureTimeline, TimeProvider, room.LoggerFactory, askPeer,
-                (width, height, cancellationToken) => publication!.PublishAsync(width, height, cancellationToken),
-                minimumPictureSide: LiveKitMedia.MinimumPictureSide),
-            changed => Post(new WantedChangedInput(changed)),
-            () => room.Membership.IsReceiveBandwidthLimited,
-            TimeProvider);
-        string cid = role == RtpVideoRole.Camera ? LiveKitMedia.TrackCid("camera:" + Id) : stream;
-        publication = publisher.AddVideo(
-            cid, source, LiveKitMedia.TrackName(participant.Identity), stream, created.SendOnAsync, created.Channel.FailSending);
-        return (created, publication);
     }
 
     /// <inheritdoc />
@@ -584,7 +569,7 @@ public sealed class LiveKitCall : RtpCall, ILiveKitPublisherHost
     internal string Cid { get; }
 
     /// <summary>Gets the client track ids of every track the call may publish: its sound and, with video, its pictures.</summary>
-    internal IReadOnlyList<string> Cids { get; private set; }
+    internal IReadOnlyList<string> Cids => publisher.Cids;
 
     /// <summary>
     /// Gets the outbound audio dropped because the room's media was down (sessions being recovered), across every gap so
@@ -684,6 +669,9 @@ public sealed class LiveKitCall : RtpCall, ILiveKitPublisherHost
             _ = HangUpAsync(CallEnd.RemoteHungUp);
         }
     }
+
+    /// <summary>The server asks for something of one of the call's published tracks, or for nothing.</summary>
+    internal void OnTrackWatchedChanged(LiveKitLocalTrack track) => publisher.OnWatchedChanged(track);
 
     /// <summary>The room rejoined and published one of the call's tracks again on a new m-line: sending moves to it.</summary>
     internal void OnTrackRepublished(LiveKitLocalTrack track) => Post(new TrackRepublishedInput(track));
@@ -804,11 +792,7 @@ public sealed class LiveKitCall : RtpCall, ILiveKitPublisherHost
         inputs.Writer.TryComplete();
         await setup.ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
         await worker.ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
-        if (camera is not null)
-        {
-            await camera.DisposeAsync().ConfigureAwait(false);
-            await screen!.DisposeAsync().ConfigureAwait(false);
-        }
+        await publisher.DisposeVideosAsync().ConfigureAwait(false);
 
         if (DetachPipeline() is { } sending)
         {

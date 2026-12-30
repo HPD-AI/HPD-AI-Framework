@@ -46,11 +46,13 @@ internal interface ILiveKitPublisherHost
 }
 
 /// <summary>
-/// What publishes a call's tracks: the sound when it starts and each picture with its first frame; publishes are taken up
-/// again on the new m-lines after a full rejoin; and while the room's media is down the sound goes to a gap.
+/// What publishes the tracks of a call or of a broadcast: the sound when it starts and each picture with its first frame, in the
+/// sizes of that frame; a picture that has outgrown what was published is published again; publishes are taken up again on the new
+/// m-lines after a full rejoin; and while the room's media is down the sound goes to a gap.
 /// </summary>
 /// <remarks>Every member but <see cref="SetMediaUp"/> is safe from any thread; the outbound state is kept under one gate.</remarks>
-internal sealed class LiveKitPublisher(LiveKitRoom room, LiveKitCallOptions options, ILiveKitPublisherHost host, ILogger logger)
+internal sealed class LiveKitPublisher(
+    LiveKitRoom room, LiveKitCallOptions options, ILiveKitPublisherHost host, string audioCid, CancellationToken lifetime, ILogger logger)
 {
     private readonly SemaphoreSlim gate = new(1, 1);
     private readonly List<LiveKitVideoPublication> videos = [];
@@ -72,20 +74,62 @@ internal sealed class LiveKitPublisher(LiveKitRoom room, LiveKitCallOptions opti
     /// <summary>Says whether the room's media is up, as the room's loop learns it; <see cref="OnMediaChangedAsync"/> acts on it.</summary>
     public void SetMediaUp(bool up) => mediaUp = up;
 
-    /// <summary>A picture this publisher publishes with its first frame.</summary>
-    /// <param name="cid">The track's client id.</param>
-    /// <param name="source">Camera or screen share.</param>
+    /// <summary>Gets the client ids of every track that is or may be published: who may subscribe is said in these.</summary>
+    public IReadOnlyList<string> Cids { get; private set; } = [audioCid];
+
+    /// <summary>Makes one picture: its channel now, and its publication with its first frame.</summary>
+    /// <param name="route">The video's route.</param>
+    /// <param name="video">The video options.</param>
+    /// <param name="role">Camera or screen share.</param>
+    /// <param name="budget">What the pictures share.</param>
+    /// <param name="cids">
+    /// Two client ids, taken in turn: a picture published again is a new track, and it is published before the old one goes.
+    /// </param>
     /// <param name="name">The track's name.</param>
     /// <param name="stream">The stream the track belongs to.</param>
-    /// <param name="send">Gives the picture the section to send on; returns when what it replaced is gone.</param>
-    /// <param name="fail">Ends the picture's sending for good.</param>
-    public LiveKitVideoPublication AddVideo(
-        string cid, LiveKitTrackSource source, string name, string stream,
-        Func<(RtpVideoMediaMap Map, RtpSender Sender)?, Task> send, Action fail)
+    /// <param name="wantedChanged">Told that what is wanted of the received picture changed; it must not block.</param>
+    public LiveKitCallVideo CreateVideo(
+        CallVideoRoute route, RtpVideoOptions video, RtpVideoRole role, RtpVideoBudget budget,
+        (string First, string Second) cids, string name, string stream, Action<LiveKitCallVideo> wantedChanged)
     {
-        var video = new LiveKitVideoPublication(this, cid, source, name, stream, send, fail);
-        videos.Add(video);
-        return video;
+        LiveKitTrackSource source = role == RtpVideoRole.Camera ? LiveKitTrackSource.Camera : LiveKitTrackSource.ScreenShare;
+        LiveKitVideoPublication? publication = null;
+        var created = new LiveKitCallVideo(
+            source,
+            route,
+            askPeer => new RtpVideoChannel(
+                route, video, role, budget, host.Timeline, room.TimeProvider, room.LoggerFactory, askPeer,
+                (width, height, cancellationToken) => publication!.PublishAsync(width, height, cancellationToken),
+                minimumPictureSide: LiveKitMedia.MinimumPictureSide,
+                outgrown: (width, height) => publication!.Outgrown(width, height),
+
+                // The server drops a size that goes quiet; it gives a screen longer, which the pipeline's own repeats meet.
+                keepSizesAlive: role == RtpVideoRole.Camera),
+            wantedChanged,
+            () => room.Membership.IsReceiveBandwidthLimited,
+            room.TimeProvider);
+        publication = new LiveKitVideoPublication(this, cids, source, name, stream, created);
+        videos.Add(publication);
+        Cids = [.. Cids, cids.First, cids.Second];
+        return created;
+    }
+
+    /// <summary>Ends the pictures: no publication of them is under way or starts after this returns.</summary>
+    public async Task DisposeVideosAsync()
+    {
+        foreach (LiveKitVideoPublication video in videos)
+        {
+            await video.DisposeAsync().ConfigureAwait(false);
+        }
+    }
+
+    /// <summary>The server asks for something of a published track, or for nothing.</summary>
+    public void OnWatchedChanged(LiveKitLocalTrack track)
+    {
+        foreach (LiveKitVideoPublication video in videos)
+        {
+            video.OnWatchedChanged(track);
+        }
     }
 
     /// <summary>Publishes the sound, waits for the room's media, and starts sending.</summary>
@@ -160,9 +204,9 @@ internal sealed class LiveKitPublisher(LiveKitRoom room, LiveKitCallOptions opti
     {
         foreach (LiveKitVideoPublication video in videos)
         {
-            if (string.Equals(video.Cid, track.Cid, StringComparison.Ordinal))
+            if (video.Owns(track.Cid))
             {
-                await video.SendOnAsync(track, cancellationToken).ConfigureAwait(false);
+                await video.OnRepublishedAsync(track, cancellationToken).ConfigureAwait(false);
                 return;
             }
         }
@@ -206,9 +250,9 @@ internal sealed class LiveKitPublisher(LiveKitRoom room, LiveKitCallOptions opti
     {
         foreach (LiveKitVideoPublication video in videos)
         {
-            if (string.Equals(video.Cid, cid, StringComparison.Ordinal))
+            if (video.Owns(cid))
             {
-                video.Fail();
+                video.OnUnpublished(cid);
                 return true;
             }
         }
@@ -283,42 +327,203 @@ internal sealed class LiveKitPublisher(LiveKitRoom room, LiveKitCallOptions opti
         LiveKitAudioLog.CallOutboundResumed(logger, host.Id, ended.Dropped.TotalMilliseconds, ended.DroppedFrames);
     }
 
-    /// <summary>The publication of one picture: none until its first frame.</summary>
-    internal sealed class LiveKitVideoPublication(
+    /// <summary>The publication of one picture: none until its first frame, and a new track each time it is outgrown.</summary>
+    private sealed class LiveKitVideoPublication(
         LiveKitPublisher publisher,
-        string cid,
+        (string First, string Second) cids,
         LiveKitTrackSource source,
         string name,
         string stream,
-        Func<(RtpVideoMediaMap Map, RtpSender Sender)?, Task> send,
-        Action fail)
+        LiveKitCallVideo video)
     {
+        // One publication at a time.
+        private readonly SemaphoreSlim publishing = new(1, 1);
+
+        private readonly Lock state = new();
+
+        // Touched under the state's lock: the track published now, the one it replaced, the size a republication waits for.
+        private LiveKitLocalTrack? current;
+        private LiveKitLocalTrack? replaced;
+        private (int Width, int Height)? outgrownTo;
+        private Task republishing = Task.CompletedTask;
+        private bool stopped;
+
         // Touched under the publisher's gate.
         private WebRtcTransceiver? on;
 
-        public string Cid => cid;
+        public bool Owns(string cid) =>
+            string.Equals(cid, cids.First, StringComparison.Ordinal) || string.Equals(cid, cids.Second, StringComparison.Ordinal);
 
-        public void Fail() => fail();
+        public void OnUnpublished(string cid)
+        {
+            lock (state)
+            {
+                // The server taking back the track that was replaced changes nothing.
+                if (current is not null && !string.Equals(current.Cid, cid, StringComparison.Ordinal))
+                {
+                    return;
+                }
+            }
 
-        /// <summary>Publishes the picture with the size of its first frame, and gives it the m-line to send on.</summary>
+            video.Channel.FailSending();
+        }
+
+        public void OnWatchedChanged(LiveKitLocalTrack track)
+        {
+            lock (state)
+            {
+                if (ReferenceEquals(current, track))
+                {
+                    video.SetWatched(track.IsWatched);
+                }
+            }
+        }
+
+        public async Task OnRepublishedAsync(LiveKitLocalTrack track, CancellationToken cancellationToken)
+        {
+            lock (state)
+            {
+                if (ReferenceEquals(replaced, track))
+                {
+                    return;
+                }
+            }
+
+            await SendOnAsync(track, cancellationToken).ConfigureAwait(false);
+        }
+
+        /// <summary>Publishes the picture with the sizes of its first frame, and gives it the m-line to send on.</summary>
         public async Task PublishAsync(int width, int height, CancellationToken cancellationToken)
+        {
+            await publishing.WaitAsync(cancellationToken).ConfigureAwait(false);
+            try
+            {
+                await PublishTrackAsync(width, height, cancellationToken).ConfigureAwait(false);
+            }
+            finally
+            {
+                publishing.Release();
+            }
+        }
+
+        /// <summary>The picture no longer fits what was published: it is published again. Returns at once.</summary>
+        public void Outgrown(int width, int height)
+        {
+            lock (state)
+            {
+                if (stopped)
+                {
+                    return;
+                }
+
+                bool waiting = outgrownTo is not null;
+                outgrownTo = (width, height);
+                if (!waiting)
+                {
+                    Task before = republishing;
+                    republishing = Task.Run(() => RepublishAsync(before));
+                }
+            }
+        }
+
+        public async Task DisposeAsync()
+        {
+            Task last;
+            lock (state)
+            {
+                stopped = true;
+                last = republishing;
+            }
+
+            // The channel first: it cancels the publication it waits for, and no longer says it is outgrown.
+            await video.DisposeAsync().ConfigureAwait(false);
+            await last.ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+        }
+
+        private async Task RepublishAsync(Task before)
+        {
+            await before.ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+            try
+            {
+                await publishing.WaitAsync(publisher.Lifetime).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException)
+            {
+                return;
+            }
+
+            try
+            {
+                (int Width, int Height) size;
+                lock (state)
+                {
+                    // Without a track the first publication failed, and the picture is over.
+                    if (outgrownTo is not { } next || current is not { IsUnpublished: false })
+                    {
+                        outgrownTo = null;
+                        return;
+                    }
+
+                    outgrownTo = null;
+                    size = next;
+                }
+
+                await PublishTrackAsync(size.Width, size.Height, publisher.Lifetime).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException) when (publisher.Lifetime.IsCancellationRequested)
+            {
+            }
+            finally
+            {
+                publishing.Release();
+            }
+        }
+
+        // Under `publishing`. A track that replaces another is sent on before the other is unpublished, so that the picture
+        // goes from one sender to the next without a time on none, which would lose the picture that is held.
+        private async Task PublishTrackAsync(int width, int height, CancellationToken cancellationToken)
         {
             ILiveKitPublisherHost host = publisher.Host;
             using IDisposable? scope = publisher.Logger.BeginScope(host.LogScope);
+            LiveKitLocalTrack? old;
+            lock (state)
+            {
+                old = current;
+            }
+
             try
             {
+                long most = Math.Min(publisher.Options.Video?.MaxBitrate ?? int.MaxValue, int.MaxValue);
                 LiveKitLocalTrack track = await publisher.Room.Membership.PublishTrackAsync(new LiveKitVideoTrackOptions
                 {
-                    Cid = cid,
+                    Cid = string.Equals(old?.Cid, cids.First, StringComparison.Ordinal) ? cids.Second : cids.First,
                     Name = name,
                     Source = source,
                     StreamId = stream,
-                    Width = width,
-                    Height = height,
-                    Bitrate = publisher.Options.Video?.MaxBitrate is { } most ? (int)Math.Min(most, int.MaxValue) : null
+                    Sizes =
+                    [
+                        .. video.Channel.SizesFor(width, height).Select(size => new LiveKitVideoSize
+                        {
+                            Width = Math.Max(size.Width, 2),
+                            Height = Math.Max(size.Height, 2),
+                            ScaleResolutionDownBy = size.ScaleResolutionDownBy,
+                            Bitrate = (int)Math.Min(size.MaxBitrate, most)
+                        })
+                    ]
                 }, cancellationToken).ConfigureAwait(false);
                 LiveKitAudioLog.CallTrackPublished(publisher.Logger, host.Id, track.Cid, track.Sid, track.Mid);
+                lock (state)
+                {
+                    replaced = old;
+                    current = track;
+                    video.SetWatched(track.IsWatched);
+                }
+
                 await SendOnAsync(track, cancellationToken).ConfigureAwait(false);
+                if (old is { IsUnpublished: false })
+                {
+                    await publisher.Room.Membership.UnpublishTrackAsync(old, cancellationToken).ConfigureAwait(false);
+                }
             }
             catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
             {
@@ -331,16 +536,25 @@ internal sealed class LiveKitPublisher(LiveKitRoom room, LiveKitCallOptions opti
             catch (Exception exception)
             {
                 // A picture that cannot be published ends neither the call nor its sound. A closing call releases whatever
-                // was published.
-                if (!host.IsClosing)
+                // was published. One that cannot be published again stays as it was published.
+                if (host.IsClosing)
+                {
+                    return;
+                }
+
+                if (old is null)
                 {
                     LiveKitAudioLog.CallVideoFailed(publisher.Logger, host.Id, source, exception);
-                    fail();
+                    video.Channel.FailSending();
+                }
+                else
+                {
+                    LiveKitAudioLog.CallVideoNotRepublished(publisher.Logger, host.Id, source, exception);
                 }
             }
         }
 
-        public async Task SendOnAsync(LiveKitLocalTrack track, CancellationToken cancellationToken)
+        private async Task SendOnAsync(LiveKitLocalTrack track, CancellationToken cancellationToken)
         {
             Task retired = Task.CompletedTask;
             await publisher.gate.WaitAsync(cancellationToken).ConfigureAwait(false);
@@ -359,12 +573,12 @@ internal sealed class LiveKitPublisher(LiveKitRoom room, LiveKitCallOptions opti
                 {
                     LiveKitAudioLog.CallVideoFailed(publisher.Logger, publisher.Host.Id, source,
                         new CallException(CallFailure.NoCommonCodec, $"The negotiated video of m-line {transceiver.Mid} has no usable codec."));
-                    fail();
+                    video.Channel.FailSending();
                     return;
                 }
 
                 on = transceiver;
-                retired = send((map, transceiver.Sender));
+                retired = video.SendOnAsync((map, transceiver.Sender));
             }
             finally
             {
@@ -380,6 +594,8 @@ internal sealed class LiveKitPublisher(LiveKitRoom room, LiveKitCallOptions opti
     private LiveKitCallOptions Options => options;
 
     private ILiveKitPublisherHost Host => host;
+
+    private CancellationToken Lifetime => lifetime;
 
     private ILogger Logger => logger;
 }

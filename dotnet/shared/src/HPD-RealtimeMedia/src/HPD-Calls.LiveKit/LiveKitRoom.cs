@@ -32,6 +32,10 @@ namespace HPD.Calls.LiveKit;
 /// <see cref="CallEnd.HungUp"/>, a host stop with <see cref="CallEnd.HostStopped"/>.
 /// </para>
 /// <para>
+/// <b>Broadcast.</b> <see cref="OpenBroadcastAsync"/> publishes one voice and picture for every selected participant and
+/// recorder, beside the calls. It is not one of <see cref="Calls"/>, no handler runs for it, and it ends with the membership.
+/// </para>
+/// <para>
 /// <b>Data.</b> With <see cref="LiveKitOptions.Data"/> (the default) the room carries LiveKit data: a call's participant's
 /// messages go to its <see cref="LiveKitCall.ReadDataAsync"/> and their phone keys (LiveKit SIP's <c>sip_dtmf</c>) to
 /// its <see cref="CallDtmf.ReadAsync"/>; messages from anyone else, and those without a sender (the server API), are
@@ -78,6 +82,7 @@ public sealed class LiveKitRoom : IAsyncDisposable
     private volatile LiveKitParticipant localParticipant;
     private volatile IReadOnlyCollection<LiveKitParticipant> participantSnapshot = [];
     private volatile IReadOnlyCollection<LiveKitCall> callSnapshot = [];
+    private volatile LiveKitRoomBroadcast? broadcastSnapshot;
     private long reconnectingSince = -1;
 
     // ---- loop state: touched only by the event loop ----
@@ -92,6 +97,11 @@ public sealed class LiveKitRoom : IAsyncDisposable
     private bool membershipEnded;
     private bool everyonePermitted;
     private bool mediaUp = true;
+    private LiveKitRoomBroadcast? broadcast;
+    private int broadcasts;
+
+    // The participants the room selects, who may subscribe to a broadcast whether or not they are calls.
+    private readonly HashSet<string> selectedParticipants = new(StringComparer.Ordinal);
 
     internal LiveKitRoom(
         LiveKitRooms owner,
@@ -300,6 +310,90 @@ public sealed class LiveKitRoom : IAsyncDisposable
         await membership.SendDataAsync(payload, topic, to, reliable, cancellationToken).ConfigureAwait(false);
     }
 
+    /// <summary>
+    /// Opens a broadcast to the room: a <see cref="Call"/> that only sends, whose voice and pictures every selected participant and
+    /// recorder may subscribe to, each encoded once. It returns once the broadcast's sound is published and can be sent.
+    /// </summary>
+    /// <remarks>One is open at a time. Hang it up, or dispose it, to unpublish its tracks; another can then be opened.</remarks>
+    /// <param name="cancellationToken">Stops opening; what was opened is closed.</param>
+    /// <exception cref="InvalidOperationException">A broadcast of the room is open.</exception>
+    /// <exception cref="ObjectDisposedException">The room was left.</exception>
+    /// <exception cref="CallException">The broadcast's sound could not be published.</exception>
+    public async Task<LiveKitRoomBroadcast> OpenBroadcastAsync(CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        LiveKitRoomBroadcast? opened = null;
+        Exception? failure = null;
+        var command = new CommandInput(async () =>
+        {
+            if (leavingOnLoop || membershipEnded)
+            {
+                return;
+            }
+
+            if (broadcast is not null)
+            {
+                failure = new InvalidOperationException($"A broadcast of the room {Name} is open: hang it up before opening another.");
+                return;
+            }
+
+            var identity = new CallIdentity(
+                options.RouteName,
+                new CallParty { UserId = localParticipant.Identity, Uri = "livekit:" + Name },
+                new CallParty { Uri = "livekit:" + Name });
+            opened = broadcast = broadcastSnapshot = new LiveKitRoomBroadcast(this, ++broadcasts, identity, options.Calls, logger);
+            using (logger.BeginScope(opened.LogScope))
+            {
+                LiveKitAudioLog.BroadcastOpened(logger, opened.Id, Name);
+            }
+
+            // The tracks are permitted before they exist.
+            await UpdatePermissionsAsync().ConfigureAwait(false);
+            opened.Start();
+            if (!mediaUp)
+            {
+                opened.OnMediaStateChanged(false);
+            }
+
+            if (state == LiveKitRoomState.Reconnecting)
+            {
+                opened.OnRoomRecovering();
+            }
+        });
+
+        try
+        {
+            await inbox.Writer.WriteAsync(command, cancellationToken).ConfigureAwait(false);
+        }
+        catch (ChannelClosedException)
+        {
+            throw new ObjectDisposedException(nameof(LiveKitRoom), "The room was left.");
+        }
+
+        await command.Done.Task.ConfigureAwait(false);
+        if (failure is not null)
+        {
+            throw failure;
+        }
+
+        if (opened is null)
+        {
+            throw new ObjectDisposedException(nameof(LiveKitRoom), "The room was left.");
+        }
+
+        try
+        {
+            await opened.WaitForConnectedAsync(cancellationToken).ConfigureAwait(false);
+        }
+        catch
+        {
+            await opened.DisposeAsync().ConfigureAwait(false);
+            throw;
+        }
+
+        return opened;
+    }
+
     /// <summary>Leaves the room: every call ends with <see cref="CallEnd.HungUp"/>, then the membership ends. Idempotent.</summary>
     /// <param name="cancellationToken">Stops waiting; the room is left anyway.</param>
     public ValueTask LeaveAsync(CancellationToken cancellationToken = default) => new(LeaveWithAsync(CallEnd.HungUp).WaitAsync(cancellationToken));
@@ -351,6 +445,22 @@ public sealed class LiveKitRoom : IAsyncDisposable
         }
 
         await input.Done.Task.ConfigureAwait(false);
+    }
+
+    /// <summary>Releases a closing broadcast: its tracks are unpublished and the permissions drop them. Never throws.</summary>
+    internal async Task ReleaseAsync(LiveKitRoomBroadcast ending)
+    {
+        var command = new CommandInput(() => OnReleaseAsync(ending));
+        try
+        {
+            await inbox.Writer.WriteAsync(command).ConfigureAwait(false);
+        }
+        catch (ChannelClosedException)
+        {
+            return;
+        }
+
+        await command.Done.Task.ConfigureAwait(false);
     }
 
     /// <summary>
@@ -483,7 +593,7 @@ public sealed class LiveKitRoom : IAsyncDisposable
                     (input as CommandInput)?.Done.TrySetResult();
                 }
 
-                if (membershipEnded && calls.Count == 0)
+                if (membershipEnded && calls.Count == 0 && broadcast is null)
                 {
                     inbox.Writer.TryComplete();
                 }
@@ -593,6 +703,11 @@ public sealed class LiveKitRoom : IAsyncDisposable
                     }
                 }
 
+                if (broadcast is { } unpublishedFrom && unpublishedFrom.Cids.Contains(unpublished.Track.Cid, StringComparer.Ordinal))
+                {
+                    unpublishedFrom.OnTrackUnpublishedByServer(unpublished.Track);
+                }
+
                 break;
             case LiveKitRemoteTrackMutedEvent muted:
                 if (calls.TryGetValue(muted.Track.ParticipantIdentity, out LiveKitCall? hushed))
@@ -628,6 +743,27 @@ public sealed class LiveKitRoom : IAsyncDisposable
                     }
                 }
 
+                if (broadcast is { } republishedOn && republishedOn.Cids.Contains(republished.Track.Cid, StringComparer.Ordinal))
+                {
+                    republishedOn.OnTrackRepublished(republished.Track);
+                }
+
+                break;
+            case LiveKitLocalTrackWatchedChangedEvent watched:
+                foreach (LiveKitCall call in calls.Values)
+                {
+                    if (call.Cids.Contains(watched.Track.Cid, StringComparer.Ordinal))
+                    {
+                        call.OnTrackWatchedChanged(watched.Track);
+                        break;
+                    }
+                }
+
+                if (broadcast is { } shown && shown.Cids.Contains(watched.Track.Cid, StringComparer.Ordinal))
+                {
+                    shown.OnTrackWatchedChanged(watched.Track);
+                }
+
                 break;
             case LiveKitMediaStateChangedEvent media:
                 bool up = media.State == HPD.Media.WebRTC.WebRtcPeerConnectionState.Connected;
@@ -638,6 +774,8 @@ public sealed class LiveKitRoom : IAsyncDisposable
                     {
                         call.OnMediaStateChanged(up);
                     }
+
+                    broadcast?.OnMediaStateChanged(up);
                 }
 
                 break;
@@ -707,7 +845,10 @@ public sealed class LiveKitRoom : IAsyncDisposable
             Emit(new LiveKitRoomParticipantChangedEvent(participant));
         }
 
-        if (participant.Kind == LiveKitParticipantKind.Egress && recorders.Add(participant.Identity))
+        bool audienceChanged = participant.Kind == LiveKitParticipantKind.Egress && recorders.Add(participant.Identity);
+        audienceChanged |= (Selected(participant) ? selectedParticipants.Add(participant.Identity) : selectedParticipants.Remove(participant.Identity)) &&
+            broadcast is not null;
+        if (audienceChanged)
         {
             await UpdatePermissionsAsync().ConfigureAwait(false);
         }
@@ -734,18 +875,7 @@ public sealed class LiveKitRoom : IAsyncDisposable
             return;
         }
 
-        bool selected;
-        try
-        {
-            selected = selection.Selects(participant);
-        }
-        catch (Exception exception)
-        {
-            LiveKitAudioLog.RoomRequestFailed(logger, Name, "the participant selection predicate", exception);
-            selected = false;
-        }
-
-        if (!selected)
+        if (!selectedParticipants.Contains(identity))
         {
             if (notSelectedLogged.Add(identity))
             {
@@ -794,6 +924,19 @@ public sealed class LiveKitRoom : IAsyncDisposable
         }
     }
 
+    private bool Selected(LiveKitParticipant participant)
+    {
+        try
+        {
+            return selection.Selects(participant);
+        }
+        catch (Exception exception)
+        {
+            LiveKitAudioLog.RoomRequestFailed(logger, Name, "the participant selection predicate", exception);
+            return false;
+        }
+    }
+
     private LiveKitCall CreateCall(string callId, LiveKitParticipant participant)
     {
         var identity = new CallIdentity(
@@ -814,7 +957,8 @@ public sealed class LiveKitRoom : IAsyncDisposable
         refused.Remove(identity);
         finished.Remove(identity);
         notSelectedLogged.Remove(identity);
-        if (recorders.Remove(identity))
+        bool wasAudience = selectedParticipants.Remove(identity) && broadcast is not null;
+        if (recorders.Remove(identity) || wasAudience)
         {
             await UpdatePermissionsAsync().ConfigureAwait(false);
         }
@@ -857,6 +1001,13 @@ public sealed class LiveKitRoom : IAsyncDisposable
             }
         }
 
+        if (broadcast is not null && !leavingOnLoop)
+        {
+            broadcast.EndWith(
+                LiveKitCallEndings.ForMembershipEnded(disconnect),
+                $"The room membership ended ({disconnect.Kind}, {disconnect.Reason}): {disconnect.Message}");
+        }
+
         LiveKitAudioLog.RoomLeft(logger, Name, disconnect.Kind, disconnect.Reason);
         SetState(LiveKitRoomState.Left, disconnect);
         completion.TrySetResult(disconnect);
@@ -897,21 +1048,7 @@ public sealed class LiveKitRoom : IAsyncDisposable
         using (logger.BeginScope(call.LogScope))
         {
             LiveKitAudioLog.CallReleased(logger, call.Id, call.End ?? CallEnd.HungUp, identity);
-            try
-            {
-                // Every track the call published or asked for, the one still waiting for the server included.
-                foreach (LiveKitLocalTrack track in membership.PublishedTracks.Where(candidate => call.Cids.Contains(candidate.Cid, StringComparer.Ordinal)).ToArray())
-                {
-                    if (!track.IsUnpublished)
-                    {
-                        await membership.UnpublishTrackAsync(track, CancellationToken.None).ConfigureAwait(false);
-                    }
-                }
-            }
-            catch (Exception exception) when (exception is ObjectDisposedException or InvalidOperationException)
-            {
-                LiveKitAudioLog.CallReleaseFailed(logger, call.Id, exception);
-            }
+            await UnpublishAsync(call.Id, call.Cids).ConfigureAwait(false);
         }
 
         await UpdatePermissionsAsync().ConfigureAwait(false);
@@ -925,6 +1062,47 @@ public sealed class LiveKitRoom : IAsyncDisposable
             LiveKitAudioLog.RoomLeavingEmpty(logger, Name);
             leavingOnLoop = true;
             _ = LeaveWithAsync(CallEnd.HungUp);
+        }
+    }
+
+    private async ValueTask OnReleaseAsync(LiveKitRoomBroadcast ending)
+    {
+        if (!ReferenceEquals(broadcast, ending))
+        {
+            return;
+        }
+
+        broadcast = broadcastSnapshot = null;
+        if (membershipEnded || leavingOnLoop)
+        {
+            return;
+        }
+
+        using (logger.BeginScope(ending.LogScope))
+        {
+            LiveKitAudioLog.CallReleased(logger, ending.Id, ending.End ?? CallEnd.HungUp, localParticipant.Identity);
+            await UnpublishAsync(ending.Id, ending.Cids).ConfigureAwait(false);
+        }
+
+        await UpdatePermissionsAsync().ConfigureAwait(false);
+    }
+
+    // Every track that was published or asked for, the one still waiting for the server included.
+    private async ValueTask UnpublishAsync(string callId, IReadOnlyList<string> cids)
+    {
+        try
+        {
+            foreach (LiveKitLocalTrack track in membership.PublishedTracks.Where(candidate => cids.Contains(candidate.Cid, StringComparer.Ordinal)).ToArray())
+            {
+                if (!track.IsUnpublished)
+                {
+                    await membership.UnpublishTrackAsync(track, CancellationToken.None).ConfigureAwait(false);
+                }
+            }
+        }
+        catch (Exception exception) when (exception is ObjectDisposedException or InvalidOperationException)
+        {
+            LiveKitAudioLog.CallReleaseFailed(logger, callId, exception);
         }
     }
 
@@ -942,6 +1120,8 @@ public sealed class LiveKitRoom : IAsyncDisposable
         {
             call.OnRoomRecovering();
         }
+
+        broadcast?.OnRoomRecovering();
     }
 
     private void OnRecovered()
@@ -958,6 +1138,8 @@ public sealed class LiveKitRoom : IAsyncDisposable
         {
             call.OnRoomRecovered();
         }
+
+        broadcast?.OnRoomRecovered();
     }
 
     /// <summary>
@@ -984,11 +1166,24 @@ public sealed class LiveKitRoom : IAsyncDisposable
         else
         {
             var grants = new List<LiveKitTrackPermission>(calls.Count + recorders.Count);
+            IReadOnlyList<string> everyones = broadcast?.Cids ?? [];
             foreach (LiveKitCall call in calls.Values)
             {
                 if (!recorders.Contains(call.Participant.Identity))
                 {
-                    grants.Add(new LiveKitTrackPermission(call.Participant.Identity, AllTracks: false, call.Cids));
+                    grants.Add(new LiveKitTrackPermission(call.Participant.Identity, AllTracks: false, [.. call.Cids, .. everyones]));
+                }
+            }
+
+            // A selected participant without a call (refused, or hung up on) watches the broadcast too.
+            if (broadcast is not null)
+            {
+                foreach (string identity in selectedParticipants)
+                {
+                    if (!calls.ContainsKey(identity) && !recorders.Contains(identity))
+                    {
+                        grants.Add(new LiveKitTrackPermission(identity, AllTracks: false, everyones));
+                    }
                 }
             }
 
@@ -1047,9 +1242,10 @@ public sealed class LiveKitRoom : IAsyncDisposable
         {
         }
 
-        // No call is admitted from here on, so this is every call the room has.
+        // No call is admitted and no broadcast opened from here on, so this is every one the room has.
         ending = [.. callSnapshot];
-        await Task.WhenAll(ending.Select(call => call.HangUpAsync(end).AsTask())).ConfigureAwait(false);
+        Task broadcastEnding = broadcastSnapshot?.HangUpAsync(end).AsTask() ?? Task.CompletedTask;
+        await Task.WhenAll(ending.Select(call => call.HangUpAsync(end).AsTask()).Append(broadcastEnding)).ConfigureAwait(false);
         try
         {
             await membership.LeaveAsync(CancellationToken.None).ConfigureAwait(false);

@@ -113,7 +113,7 @@ internal static partial class LiveKitLog
         Message = "LiveKit: a subscription selector threw for {Identity}; the participant is treated as not selected.")]
     public static partial void SelectionFailed(ILogger logger, string identity, Exception exception);
 
-    // ---- negotiation: 5440-5454 ----
+    // ---- negotiation: 5440-5449 ----
 
     [LoggerMessage(EventId = 5440, EventName = "LiveKitOfferSent", Level = LogLevel.Debug,
         Message = "LiveKit: offer {OfferId} sent ({Transceivers} media m-lines).")]
@@ -143,7 +143,15 @@ internal static partial class LiveKitLog
         Message = "LiveKit: a trickled candidate is ignored: {Reason}")]
     public static partial void RemoteCandidateRejected(ILogger logger, string reason);
 
-    // ---- tracks: 5455-5466 ----
+    // ---- tracks: 5450-5466 ----
+
+    [LoggerMessage(EventId = 5450, EventName = "LiveKitSubscribedQualities", Level = LogLevel.Debug,
+        Message = "LiveKit: the server asks for the qualities {Qualities} (bit 0 low, 1 medium, 2 high) of track {TrackSid}.")]
+    public static partial void SubscribedQualities(ILogger logger, string trackSid, int qualities);
+
+    [LoggerMessage(EventId = 5451, EventName = "LiveKitSubscribedQualitiesIgnored", Level = LogLevel.Debug,
+        Message = "LiveKit: qualities for track {TrackSid}, which this side no longer publishes, are ignored.")]
+    public static partial void SubscribedQualitiesIgnored(ILogger logger, string trackSid);
 
     [LoggerMessage(EventId = 5455, EventName = "LiveKitSubscriptionUpdated", Level = LogLevel.Debug,
         Message = "LiveKit: {Action} {Count} tracks.")]

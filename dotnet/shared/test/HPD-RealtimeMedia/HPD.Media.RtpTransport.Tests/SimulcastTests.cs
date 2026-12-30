@@ -179,6 +179,9 @@ public sealed class SimulcastTests
         await using RtpTransport receiving = RtpTransport.Create(Options(back, right));
         RtpSender video = AddSimulcast(sending);
         RtpReceiver receiver = receiving.AddReceiver(new RtpReceiverInit { Kind = RtpMediaKind.Video });
+
+        // Every packet is waited for: a machine that stands still for the usual second must not end the requests for one.
+        receiver.RepairHorizon = TimeSpan.FromSeconds(30);
         sending.Apply(new RtpTransportParameters { HeaderExtensions = Extensions(), Senders = [Negotiated(video)] });
         RtpCodecParameters repair = new() { PayloadType = RtxPayloadType, MimeType = "video/rtx", ClockRate = 90_000, SdpFmtpLine = $"apt={VideoPayloadType}" };
         receiving.Apply(new RtpTransportParameters
@@ -673,9 +676,90 @@ public sealed class SimulcastTests
         List<byte[]> sent = [.. (await MediaAsync(kit, 3 + 34)).Skip(3)];
         uint[] order = [.. sent.Select(Wire.Ssrc)];
 
-        // Resends go ahead of new video, the small size's first; then the new packets, smallest first, though the large one's were queued before.
-        Assert.Equal([video.CurrentEncoding(0).RtxSsrc!.Value, video.CurrentEncoding(2).RtxSsrc!.Value, Ssrc(video, 0), Ssrc(video, 1)], order[..4]);
+        // The small size's resend goes first. The large one's does not go ahead of new video of the smaller sizes; then it does of its own size's.
+        Assert.Equal([video.CurrentEncoding(0).RtxSsrc!.Value, Ssrc(video, 0), Ssrc(video, 1), video.CurrentEncoding(2).RtxSsrc!.Value], order[..4]);
         Assert.All(order[4..], ssrc => Assert.Equal(Ssrc(video, 2), ssrc));
+    }
+
+    [Fact]
+    public async Task ASizeTheAllocatorTurnsOff_LeavesThePacer_AndIsNotResent()
+    {
+        (TransportKit kit, RtpSender video) = Create();
+        await using TransportKit _ = kit;
+        await AllocatedAsync(kit, video, static a => !a.GetEncoding(2).Paused);
+        Send(video, 2, 500);
+        ushort large = Wire.Sequence((await MediaAsync(kit, 1))[0]);
+        kit.Time.Advance(TimeSpan.FromMilliseconds(200));
+
+        // Held on whatever leaves next, the small size's packet or a report that is due: everything queued after it waits.
+        var gate = new TaskCompletionSource();
+        kit.Path.SendGate = gate.Task;
+        Send(video, 0, 3000);
+        await SendPathTests.WaitUntilAsync(() => kit.Path.IsHolding);
+        for (int i = 0; i < 5; i++)
+        {
+            Send(video, 2, 3000, key: true, length: 1000);
+        }
+
+        kit.Process(Wire.Join(Wire.ReceiverReport(Wire.PeerSsrc), Wire.Nack(Wire.PeerSsrc, Ssrc(video, 2), large)));
+        await SendPathTests.WaitUntilAsync(() => kit.Transport.Pacer.QueuedPackets(RtpPacketPriority.Retransmission) == 1);
+        video.MaxTotalBitrate = 100_000;
+        await AllocatedAsync(kit, video, static a => a.GetEncoding(2).Paused && !a.GetEncoding(0).Paused);
+
+        await SendPathTests.WaitUntilAsync(() => video.QueuedDuration(2) == TimeSpan.Zero);
+        Assert.Equal(0, kit.Transport.Pacer.QueuedPackets(RtpPacketPriority.Retransmission));
+
+        // A NACK that comes after is not served either: nobody is to be sent this size now.
+        kit.Time.Advance(TimeSpan.FromMilliseconds(200));
+        kit.Process(Wire.Join(Wire.ReceiverReport(Wire.PeerSsrc), Wire.Nack(Wire.PeerSsrc, Ssrc(video, 2), large)));
+        Send(video, 0, 6000);
+        gate.SetResult();
+
+        List<byte[]> sent = await MediaAsync(kit, 3);
+        Assert.Equal([Ssrc(video, 2), Ssrc(video, 0), Ssrc(video, 0)], sent.Select(Wire.Ssrc));
+    }
+
+    [Fact]
+    public async Task ResendsOfASizeTurnedOff_DoNotKeepTheSmallOneFromItsOwn()
+    {
+        (TransportKit kit, RtpSender video) = Create(rate: 4_000_000);
+        await using TransportKit _ = kit;
+        await AllocatedAsync(kit, video, static a => !a.GetEncoding(1).Paused);
+
+        async Task<List<byte[]>> SentAsync(int count)
+        {
+            await SendPathTests.WaitUntilAsync(() =>
+            {
+                kit.Time.Advance(TimeSpan.FromMilliseconds(5));
+                return Media(kit).Count >= count;
+            });
+            return Media(kit);
+        }
+
+        Send(video, 0, 3000, length: 1100);
+        for (int i = 0; i < 250; i++)
+        {
+            Send(video, 1, 3000, length: 1100);
+        }
+
+        List<byte[]> first = await SentAsync(251);
+        ushort small = Wire.Sequence(first.Single(p => Wire.Ssrc(p) == Ssrc(video, 0)));
+        kit.Time.Advance(TimeSpan.FromMilliseconds(200));
+
+        // More of the larger size is asked for than the window's budget of 250,000 bytes holds.
+        foreach (byte[] packet in first.Where(p => Wire.Ssrc(p) == Ssrc(video, 1)))
+        {
+            kit.Process(Wire.Join(Wire.ReceiverReport(Wire.PeerSsrc), Wire.Nack(Wire.PeerSsrc, Ssrc(video, 1), Wire.Sequence(packet))));
+        }
+
+        Assert.True(video.GetStatistics(1).RetransmissionsSkipped > 0);
+        video.MaxTotalBitrate = 100_000;
+        await AllocatedAsync(kit, video, static a => a.GetEncoding(1).Paused && !a.GetEncoding(0).Paused);
+        await SendPathTests.WaitUntilAsync(() => video.QueuedDuration(1) == TimeSpan.Zero);
+
+        kit.Process(Wire.Join(Wire.ReceiverReport(Wire.PeerSsrc), Wire.Nack(Wire.PeerSsrc, Ssrc(video, 0), small)));
+
+        Assert.Equal((1L, 0L), (video.GetStatistics(0).RetransmittedPackets, video.GetStatistics(0).RetransmissionsSkipped));
     }
 
     [Fact]
