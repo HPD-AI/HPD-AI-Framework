@@ -101,13 +101,14 @@ internal sealed class ColumnsDataHandle(
     {
         private static readonly ConditionalWeakTable<ISchema, Layout> Known = new();
 
-        private readonly string[] _computed;
+        private readonly string[] _computed, _reads;
         private readonly IReadOnlyDictionary<string, string>? _renamed;
         private volatile ReadPlan? _read;
 
-        private Layout(ISchema schema, string[] computed, IReadOnlyDictionary<string, string>? renamed)
+        private Layout(ISchema schema, string[] computed, string[] reads, IReadOnlyDictionary<string, string>? renamed)
         {
             _computed = computed;
+            _reads = reads;
             _renamed = renamed;
             Kept = schema.Columns
                 .Select(c => c.Name).Distinct().Where(name => Array.IndexOf(computed, name) < 0)
@@ -120,15 +121,18 @@ internal sealed class ColumnsDataHandle(
         {
             if (Known.TryGetValue(schema, out var known) && known.Fits(computed, renamed))
                 return known;
-            var layout = new Layout(schema, computed is null ? [] : [.. computed.Names], renamed);
+            var layout = new Layout(
+                schema, computed is null ? [] : [.. computed.Names], computed is null ? [] : [.. computed.Reads], renamed);
             Known.AddOrUpdate(schema, layout);
             return layout;
         }
 
-        // Steps that give their input's schema back share it, so what was kept has to be checked.
+        // Steps that give their input's schema back share it, so what was kept has to be checked, the columns that are
+        // read to compute included.
         private bool Fits(ComputedColumns? computed, IReadOnlyDictionary<string, string>? renamed)
         {
-            if (!ReferenceEquals(renamed, _renamed) || (computed?.Names.Count ?? 0) != _computed.Length)
+            if (!ReferenceEquals(renamed, _renamed) || (computed?.Names.Count ?? 0) != _computed.Length
+                || !(computed?.Reads ?? []).AsSpan().SequenceEqual(_reads))
                 return false;
             int i = 0;
             if (computed is not null)

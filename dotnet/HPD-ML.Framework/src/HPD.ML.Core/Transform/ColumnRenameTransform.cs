@@ -12,7 +12,7 @@ public sealed class ColumnRenameTransform : ITransform, IRequiresColumns
     public IReadOnlyDictionary<string, string> Renames => _renames;
 
     public ColumnRenameTransform(IReadOnlyDictionary<string, string> renames)
-        => _renames = renames;
+        => _renames = Owned.Copy(renames);
 
     public ColumnRenameTransform(string oldName, string newName)
         : this(new Dictionary<string, string> { [oldName] = newName }) { }

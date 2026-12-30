@@ -116,8 +116,8 @@ public sealed class TextFeaturizeTransform : ITransform, IRequiresColumns
     {
         _columnName = columnName;
         _outputColumnName = outputColumnName;
-        _featureIndex = featureIndex;
-        _idfWeights = idfWeights;
+        _featureIndex = Owned.Copy(featureIndex);
+        _idfWeights = [.. idfWeights];
         _options = options;
     }
 

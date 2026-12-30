@@ -24,7 +24,7 @@ public sealed class ValueToKeyTransform : ITransform, IRequiresColumns
     {
         _columnName = columnName;
         _outputColumnName = outputColumnName;
-        _mapping = mapping;
+        _mapping = Owned.Copy(mapping);
     }
 
     public TransformProperties Properties => new() { PreservesRowCount = true, RowsIndependent = true };

@@ -15,7 +15,7 @@ public sealed class ColumnSelectTransform : ITransform, IRequiresColumns
 
     private ColumnSelectTransform(string[] columns, bool keep)
     {
-        _columns = columns;
+        _columns = [.. columns];
         _keep = keep;
     }
 

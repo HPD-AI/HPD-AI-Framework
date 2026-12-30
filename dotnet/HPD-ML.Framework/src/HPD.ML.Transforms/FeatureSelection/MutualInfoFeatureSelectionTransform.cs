@@ -22,7 +22,7 @@ public sealed class MutualInfoFeatureSelectionTransform : ITransform, IRequiresC
         IReadOnlyList<string> selectedColumns)
     {
         _labelColumn = labelColumn;
-        _selectedColumns = selectedColumns;
+        _selectedColumns = [.. selectedColumns];
     }
 
     public TransformProperties Properties => new() { PreservesRowCount = true, RowsIndependent = true };

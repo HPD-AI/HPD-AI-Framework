@@ -17,6 +17,20 @@ public class ReusedLayoutTests
     }
 
     [Fact]
+    public void AStepKeepsWhatItWasMadeWith_WhenTheListGivenToItChanges()
+    {
+        string[] kept = ["A"];
+        var step = ColumnSelectTransform.Keep(kept);
+        var rows = InMemoryDataHandle.FromColumns(("A", new[] { 1f }), ("B", new[] { 2f }));
+        Assert.Equal([1f], Row(step, rows));
+
+        kept[0] = "B";
+
+        Assert.Equal([1f], Row(step, rows));
+        Assert.Equal(["A"], step.Columns);
+    }
+
+    [Fact]
     public void OneStep_GivenRowsOfAnotherShape_FollowsThem()
     {
         var step = ITransform.Concatenate("Both", "A", "B");

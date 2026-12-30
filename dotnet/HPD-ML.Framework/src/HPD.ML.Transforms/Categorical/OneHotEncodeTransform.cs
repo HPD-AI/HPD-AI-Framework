@@ -25,7 +25,7 @@ public sealed class OneHotEncodeTransform : ITransform, IRequiresColumns
     {
         _columnName = columnName;
         _outputColumnName = outputColumnName ?? columnName;
-        _keyMapping = keyMapping;
+        _keyMapping = Owned.Copy(keyMapping);
         _categoryCount = keyMapping.Count;
     }
 

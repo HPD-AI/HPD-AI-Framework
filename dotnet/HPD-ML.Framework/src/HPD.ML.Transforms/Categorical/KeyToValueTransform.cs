@@ -24,7 +24,7 @@ public sealed class KeyToValueTransform : ITransform, IRequiresColumns
     {
         _columnName = columnName;
         _outputColumnName = outputColumnName;
-        _keyValues = keyValues;
+        _keyValues = [.. keyValues];
     }
 
     public TransformProperties Properties => new() { PreservesRowCount = true, RowsIndependent = true };
