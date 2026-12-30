@@ -4,6 +4,11 @@ name: HPD-ML Tests
 
 on:
   workflow_dispatch:
+    inputs:
+      gpu:
+        description: Run the PJRT tests on the NVIDIA GPU machine, which is paid by the minute, instead of everything else.
+        type: boolean
+        default: false
   pull_request:
     paths:
       - '.github/workflows/hpd-ml-tests.yml'
@@ -26,12 +31,72 @@ permissions:
   contents: read
 
 jobs:
-  test:
-    runs-on: ubuntu-latest
+  # The PJRT engine on an NVIDIA GPU. The machine costs money by the minute, so this only runs when it is started by hand
+  # and asked for: never for a push or a pull request.
+  gpu:
+    if: github.event_name == 'workflow_dispatch' && inputs.gpu
+    runs-on: hpd-gpu
     timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: dotnet/HPD-ML.Framework
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: |
+            10.0.x
+            11.0.x
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      # The image does not always have its driver loaded when a job starts. What is there is printed first, so that a
+      # machine without a GPU is told apart from one without a driver.
+      - name: NVIDIA driver
+        run: |
+          if nvidia-smi; then exit 0; fi
+          lspci | grep -i nvidia || { echo "::error::This machine has no NVIDIA card."; exit 1; }
+          uname -r
+          dpkg -l | grep -E "nvidia-(driver|utils|headless)|linux-modules-nvidia" | awk '{print $2, $3}' || true
+          sudo modprobe nvidia && nvidia-smi && exit 0
+          sudo apt-get update -q
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -q "linux-modules-nvidia-570-server-$(uname -r)" nvidia-utils-570-server \
+            || sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -q "linux-headers-$(uname -r)" nvidia-driver-570-server
+          sudo modprobe nvidia
+          nvidia-smi
+      # Google's plugin for NVIDIA GPUs, with NVIDIA's libraries, as pip installs them for JAX. Python says first whether
+      # they see the GPU, so that a failure here is not taken for one of the engine.
+      - name: PJRT GPU plugin
+        run: |
+          python -m venv "$RUNNER_TEMP/jax"
+          "$RUNNER_TEMP/jax/bin/pip" install -q "jax[cuda12]==0.12.2"
+          "$RUNNER_TEMP/jax/bin/python" -c "import jax; d = jax.devices(); print(d); assert d[0].platform == 'gpu'"
+          site="$RUNNER_TEMP/jax/lib/python3.12/site-packages"
+          plugin="$site/jax_plugins/xla_cuda12/xla_cuda_plugin.so"
+          test -f "$plugin"
+          echo "HPD_ML_PJRT=$plugin" >> "$GITHUB_ENV"
+          # Outside Python nothing else says where NVIDIA's libraries and compiler tools are.
+          echo "LD_LIBRARY_PATH=$(printf '%s:' "$site"/nvidia/*/lib)" >> "$GITHUB_ENV"
+          echo "XLA_FLAGS=--xla_gpu_cuda_data_dir=$site/nvidia/cuda_nvcc" >> "$GITHUB_ENV"
+      - name: Test on .NET 10
+        run: >-
+          dotnet test test/HPD.ML.NeuralNetworks.Pjrt.Tests -c Release -f net10.0
+          --blame-hang-timeout 8m --blame-hang-dump-type none
+      - name: Test on .NET 11
+        if: success() || (failure() && env.HPD_ML_PJRT != '')
+        run: >-
+          dotnet test test/HPD.ML.NeuralNetworks.Pjrt.Tests -c Release -f net11.0
+          --blame-hang-timeout 8m --blame-hang-dump-type none
+
+  test:
+    if: ${{ !inputs.gpu }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
+        # x64 Linux and Windows, and Arm on macOS and Linux.
+        os: [ubuntu-latest, windows-latest, macos-latest, ubuntu-24.04-arm]
         framework: [net10.0, net11.0]
     defaults:
       run:
@@ -44,11 +109,63 @@ jobs:
           dotnet-version: |
             10.0.x
             11.0.x
+      # Intel's library, for the tests of the MKL package, which show as skipped without it. On Windows it comes with the
+      # package's own NuGet reference. Intel publishes none for Linux.
+      - name: Intel MKL
+        if: runner.os == 'Linux' && runner.arch == 'X64'
+        run: |
+          python3 -m venv "$RUNNER_TEMP/mkl"
+          "$RUNNER_TEMP/mkl/bin/pip" install mkl==2026.3.0
+          echo "HPD_ML_MKL=$RUNNER_TEMP/mkl/lib" >> "$GITHUB_ENV"
+      # XLA's PJRT plugin for the CPU, as Google's machine learning account publishes it on PyPI, for the tests of the PJRT
+      # package, which show as skipped without it. It proves nothing about GPUs. It is only used here, never shipped.
+      - name: PJRT CPU plugin
+        if: runner.os == 'Linux' && runner.arch == 'X64'
+        run: |
+          echo "xla-cpu-pjrt==0.0.1 --hash=sha256:55837b6b7b47daa717f2d9a5a03563ea0ceaa338d06a81a1e2d3f060d960decc" > "$RUNNER_TEMP/pjrt.txt"
+          python3 -m venv "$RUNNER_TEMP/pjrt"
+          "$RUNNER_TEMP/pjrt/bin/pip" install --no-deps --require-hashes -r "$RUNNER_TEMP/pjrt.txt"
+          echo "HPD_ML_PJRT=$(echo "$RUNNER_TEMP"/pjrt/lib/python*/site-packages/xla_plugins/xla_cpu_pjrt/xla_cpu_pjrt.so)" >> "$GITHUB_ENV"
+      # MLX, for the tests of the MLX package, which show as skipped without it. On macOS they run on the graphics
+      # processor, and fail if there is none; on x64 Linux they run on the CPU.
+      - name: MLX
+        if: runner.os == 'macOS' || (runner.os == 'Linux' && runner.arch == 'X64')
+        uses: ./dotnet/HPD-ML.Framework/eng/mlx
+      - name: Name MLX for the tests
+        if: runner.os == 'macOS' || (runner.os == 'Linux' && runner.arch == 'X64')
+        run: |
+          echo "HPD_ML_MLX=$PWD/artifacts/mlx/${{ runner.os == 'macOS' && 'osx-arm64' || 'linux-x64' }}" >> "$GITHUB_ENV"
+          if [ "$RUNNER_OS" = macOS ]; then echo "HPD_ML_MLX_GPU=1" >> "$GITHUB_ENV"; fi
+      # LightGBM's NuGet package has no library for Arm: it is built from source here, or comes from the cache.
+      - name: LightGBM for Arm
+        if: runner.arch == 'ARM64'
+        uses: ./dotnet/HPD-ML.Framework/eng/lightgbm
       - name: Build
         run: dotnet build HPD-ML.Framework.slnx -c Release
       # One test project at a time (-m:1). LightGBM's threads spin while they wait, so two test processes that train
       # trees at once on the same cores can take minutes for what takes seconds.
       - name: Test
+        env:
+          # Says which processor level this run is meant to be at, where the runner is sure to have it.
+          HPD_ML_LEVEL: ${{ runner.arch == 'ARM64' && 'arm' || '' }}
         run: >-
           dotnet test HPD-ML.Framework.slnx -c Release --no-build -f ${{ matrix.framework }} -m:1
           --blame-hang-timeout 5m --blame-hang-dump-type none
+      # The conformance suite of the engines at the lower processor levels too. The test step above ran it at the level of
+      # the runner, which may or may not have AVX-512; a level that a run is not at shows as skipped.
+      - name: Conformance without AVX-512
+        if: runner.arch == 'X64'
+        env:
+          DOTNET_EnableAVX512: '0'
+          HPD_ML_LEVEL: no-avx512
+        run: >-
+          dotnet test test/HPD.ML.NeuralNetworks.Tests -c Release --no-build -f ${{ matrix.framework }}
+          --filter "FullyQualifiedName~Conformance" --logger "console;verbosity=normal"
+      - name: Conformance without AVX2
+        if: runner.arch == 'X64'
+        env:
+          DOTNET_EnableAVX2: '0'
+          HPD_ML_LEVEL: no-avx2
+        run: >-
+          dotnet test test/HPD.ML.NeuralNetworks.Tests -c Release --no-build -f ${{ matrix.framework }}
+          --filter "FullyQualifiedName~Conformance" --logger "console;verbosity=normal"

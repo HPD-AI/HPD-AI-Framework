@@ -454,6 +454,27 @@ public sealed class SpeechToTextLegTests
     }
 
     [Fact]
+    public async Task AnEndOfSpeechFoundAfterTheLastFrame_IsCommittedWithoutMoreAudio()
+    {
+        var stt = new FakeStt();
+        await using var leg = Leg(stt);
+        var audio = Pipe.Channel.CreateUnbounded<InboundAudioFrame>();
+        var transcribing = DrainAsync(leg.TranscribeAsync(audio.Reader, new RecordingSink(), CancellationToken.None));
+        await stt.Connected.Task.WaitAsync(Wait);
+        for (var i = 0; i < 4; i++)
+            await audio.Writer.WriteAsync(Frame(new byte[FrameSamples * 2], i));
+        await stt.Participant.WaitForChunksAsync(4);
+        await Task.Delay(100);
+
+        var id = await leg.EndOfSpeechAsync(TimeSpan.FromMilliseconds(60), CancellationToken.None);
+
+        await WaitUntilAsync(() => stt.Participant.Commits.Count == 1);
+        Assert.Equal(id, stt.Participant.Commits[0].OperationId);
+        audio.Writer.Complete();
+        await transcribing.WaitAsync(Wait);
+    }
+
+    [Fact]
     public async Task ProviderTurnDetection_SendsNoCommits_AndEndOfSpeechHasNoCommit()
     {
         var stt = new FakeStt();

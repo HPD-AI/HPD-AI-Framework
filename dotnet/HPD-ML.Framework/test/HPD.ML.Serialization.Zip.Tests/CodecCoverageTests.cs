@@ -43,6 +43,8 @@ public class CodecCoverageTests
         typeof(BinaryClassificationMetricsTransform).Assembly,
         typeof(Tuning.Tuning).Assembly,
         typeof(ZipSerializer).Assembly,
+        typeof(HPD.ML.Runtime.ModelRuntime).Assembly,
+        typeof(HPD.ML.AspNetCore.HPDMLBuilder).Assembly,
         Assembly.Load("HPD.ML.DataSources"),
     ];
 
@@ -59,7 +61,10 @@ public class CodecCoverageTests
 
         var projects = Directory.GetFiles(Path.Combine(directory.FullName, "src"), "*.csproj", SearchOption.AllDirectories)
             .Select(p => Path.GetFileNameWithoutExtension(p))
-            .Where(p => p is not "HPD.ML.Studio" and not "HPD.ML.NeuralNetworks.SourceGenerator" and not "HPD.ML.DataSources.SourceGenerator"); // an application; the others run in the compiler
+            .Where(p => p is not "HPD.ML.Studio" and not "HPD.ML.NeuralNetworks.SourceGenerator" and not "HPD.ML.DataSources.SourceGenerator" // an application; the others run in the compiler
+                and not "HPD.ML.NeuralNetworks.Mkl" // to reference one installs it; their own tests check that they have nothing to save
+                and not "HPD.ML.NeuralNetworks.Pjrt"
+                and not "HPD.ML.NeuralNetworks.Mlx");
         Assert.Equal(projects.Order(), Libraries.Select(a => a.GetName().Name).Order());
     }
 
@@ -170,8 +175,12 @@ public class CodecCoverageTests
         // Everything that is not here is at version 1.
         var versions = new Dictionary<string, int>
         {
+            ["hpd.ml.tokenize"] = 2,
             ["hpd.ml.tree-ensemble-scoring"] = 2,
             ["hpd.ml.tree-ensemble-parameters"] = 2,
+            ["hpd.ml.neural-network"] = 2, // records the format of each weight
+            ["hpd.ml.neural-network-parameters"] = 2, // ternary weights, saved as they are stored
+            ["hpd.ml.ssa-parameters"] = 2, // records how far off the recurrence is
         };
         Assert.All(serializer.Transforms.Entries, e => Assert.Equal(versions.GetValueOrDefault(e.TypeId, 1), e.Version));
         Assert.All(serializer.Parameters.Entries, e => Assert.Equal(versions.GetValueOrDefault(e.TypeId, 1), e.Version));
@@ -190,7 +199,8 @@ public class CodecCoverageTests
         Check(AnomalySide.TwoSided, AnomalySide.PositiveOnly, AnomalySide.NegativeOnly);
         Check(MartingaleType.None, MartingaleType.Power, MartingaleType.Mixture);
         Check(Answer.Amount, Answer.YesNo, Answer.Class);
-        Check(Text.TextTokenizer.Kind.Bert, Text.TextTokenizer.Kind.SentencePiece, Text.TextTokenizer.Kind.Bpe);
+        Check(Text.Tokenizer.Kind.Bpe, Text.Tokenizer.Kind.Bert, Text.Tokenizer.Kind.SentencePiece);
+        Check(Text.Split.Gpt2, Text.Split.Cl100k, Text.Split.O200k, Text.Split.Llama3);
         Check(LightGBM.TreeEnsembleScoringTransform.OutputMode.Regression,
             LightGBM.TreeEnsembleScoringTransform.OutputMode.BinaryClassification,
             LightGBM.TreeEnsembleScoringTransform.OutputMode.Multiclass,

@@ -26,6 +26,8 @@
     <InternalsVisibleTo Include="HPD.ML.BinaryClassification" />
     <InternalsVisibleTo Include="HPD.ML.Evaluation" />
     <InternalsVisibleTo Include="HPD.ML.Tuning" />
+    <InternalsVisibleTo Include="HPD.ML.Runtime" />
+    <InternalsVisibleTo Include="HPD.ML.AspNetCore" />
   </ItemGroup>
 
   <ItemGroup>

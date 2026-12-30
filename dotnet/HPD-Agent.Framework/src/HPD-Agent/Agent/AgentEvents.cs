@@ -205,6 +205,7 @@ public abstract record AgentInputEvent
     internal bool WorkIdentityValidated { get; init; }
     internal AgentRunAdmissionSignal? Admission { get; init; }
     internal AgentBusyBehavior? WhenBusy { get; init; }
+    internal ThreadInterruption? Interruption { get; init; }
     internal AgentRunScope? Scope { get; init; }
     /// <summary>The limits of the run that caused this input. They become part of <see cref="RunConfig"/> when the input is captured.</summary>
     internal RunLimits? Limits { get; init; }

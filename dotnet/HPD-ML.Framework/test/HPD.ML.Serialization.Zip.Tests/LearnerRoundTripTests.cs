@@ -199,7 +199,7 @@ public class LearnerRoundTripTests
     {
         var fitted = Cases.Single(c => c.Name == name).Fit();
         var model = new Model(
-            TransformComposer.Compose(new ColumnCopyTransform("X", "Kept"), fitted.Transform), fitted.Parameters);
+            TransformComposer.Compose(new ColumnCopyTransform("X", "Kept"), fitted.Transform), fitted.Parameters, fitted.Contract);
         RoundTrip.AssertSame(model, RoundTrip.SaveAndLoad(model), Test);
     }
 

@@ -58,7 +58,12 @@ public sealed class InMemoryDataHandle : IDataHandle
 
     /// <summary>Only these columns, with the same arrays.</summary>
     internal InMemoryDataHandle Share(IReadOnlyList<string> names)
-        => new((Schema)Schema, names.ToDictionary(name => name, Column), _rowCount);
+    {
+        var columns = new Dictionary<string, Array>(names.Count);
+        for (int i = 0; i < names.Count; i++)
+            columns.Add(names[i], Column(names[i]));
+        return new((Schema)Schema, columns, _rowCount);
+    }
 
     public async IAsyncEnumerable<IRow> StreamRows(
         [EnumeratorCancellation] CancellationToken ct = default)

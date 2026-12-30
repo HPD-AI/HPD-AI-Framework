@@ -62,7 +62,7 @@ public sealed class ModelFileTests : IDisposable
         var before = File.ReadAllBytes(PathOf("model.zip"));
 
         Assert.Throws<InvalidOperationException>(
-            () => new Model(new TestTransform(), new TestParameters()).Save(PathOf("model.zip")));
+            () => new Model(new TestTransform(), new TestParameters(), Contract: ByHand.Contract).Save(PathOf("model.zip")));
 
         Assert.Equal(before, File.ReadAllBytes(PathOf("model.zip")));
         Assert.Equal([PathOf("model.zip")], Directory.GetFiles(_directory));
@@ -96,7 +96,7 @@ public sealed class ModelFileTests : IDisposable
     [Fact]
     public void OwnCodecs_AreUsed()
     {
-        new Model(new TestTransform("mine"), new TestParameters { Bias = 2 }).Save(PathOf("model.zip"), WithTestCodecs());
+        new Model(new TestTransform("mine"), new TestParameters { Bias = 2 }, new Schema([])).Save(PathOf("model.zip"), WithTestCodecs());
 
         var loaded = IModel.Load(PathOf("model.zip"), WithTestCodecs());
 

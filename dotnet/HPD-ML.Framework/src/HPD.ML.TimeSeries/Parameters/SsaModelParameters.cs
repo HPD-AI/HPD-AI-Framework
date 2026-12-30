@@ -32,12 +32,19 @@ public sealed class SsaModelParameters : ILearnedParameters
     /// <summary>Initial SSA state vector (length = Rank). Seed for inference.</summary>
     public double[] InitialStateVector { get; }
 
+    /// <summary>
+    /// The mean square of the error of predicting one value ahead, on the series that was trained on. The range of a
+    /// forecast is made from it.
+    /// </summary>
+    public double ResidualVariance { get; }
+
     public SsaModelParameters(
         int windowSize, int seriesLength, int rank,
         double[] autoRegressiveCoefficients,
         double[] eigenvectors, double[] singularValues,
-        double[] initialStateVector)
+        double[] initialStateVector, double residualVariance)
     {
+        ResidualVariance = residualVariance;
         WindowSize = windowSize;
         SeriesLength = seriesLength;
         Rank = rank;

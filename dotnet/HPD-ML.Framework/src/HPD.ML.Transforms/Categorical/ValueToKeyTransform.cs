@@ -24,13 +24,13 @@ public sealed class ValueToKeyTransform : ITransform, IRequiresColumns
     {
         _columnName = columnName;
         _outputColumnName = outputColumnName;
-        _mapping = mapping;
+        _mapping = Owned.Copy(mapping);
     }
 
-    public TransformProperties Properties => new() { PreservesRowCount = true };
+    public TransformProperties Properties => new() { PreservesRowCount = true, RowsIndependent = true };
 
     IEnumerable<ColumnRequirement> IRequiresColumns.RequiredColumns
-        => [new(_columnName)];
+        => [new(_columnName) { Values = [.. _mapping.OrderBy(k => k.Value).Select(k => k.Key)] }];
 
     public ISchema GetOutputSchema(ISchema inputSchema)
     {
@@ -47,6 +47,6 @@ public sealed class ValueToKeyTransform : ITransform, IRequiresColumns
     }
 
     public IDataHandle Apply(IDataHandle input)
-        => new ColumnsDataHandle(input, GetOutputSchema(input.Schema), ComputedColumns.One(_outputColumnName ?? _columnName, _columnName,
+        => new ColumnsDataHandle(input, this.OutputSchemaFor(input.Schema), ComputedColumns.One(_outputColumnName ?? _columnName, _columnName,
             row => _mapping.TryGetValue(row.GetValue<object>(_columnName)?.ToString() ?? "", out int key) ? key : -1));
 }

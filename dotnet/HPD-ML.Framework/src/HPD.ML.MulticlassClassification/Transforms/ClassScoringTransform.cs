@@ -19,7 +19,7 @@ public sealed class ClassScoringTransform : ITransform, IRequiresColumns
     public ClassParameters Parameters { get; }
     public string FeatureColumn { get; }
 
-    public TransformProperties Properties => new() { PreservesRowCount = true };
+    public TransformProperties Properties => new() { PreservesRowCount = true, RowsIndependent = true };
 
     IEnumerable<ColumnRequirement> IRequiresColumns.RequiredColumns
         => [new(FeatureColumn, ColumnKind.Features)];
@@ -35,7 +35,7 @@ public sealed class ClassScoringTransform : ITransform, IRequiresColumns
         ]), ConflictPolicy.LastWriterWins);
 
     public IDataHandle Apply(IDataHandle input)
-        => new ColumnsDataHandle(input, GetOutputSchema(input.Schema),
+        => new ColumnsDataHandle(input, this.OutputSchemaFor(input.Schema),
             new ComputedColumns<(float[] Probabilities, uint Class)>([FeatureColumn], () => Score)
                 .Give("Score", s => s.Probabilities)
                 .Give("PredictedLabel", s => s.Class));

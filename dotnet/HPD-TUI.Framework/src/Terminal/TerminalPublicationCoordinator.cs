@@ -30,6 +30,9 @@ internal sealed class TerminalPublicationCoordinator
 
     public TerminalPresentationState State => _state;
 
+    /// <summary>The publications waiting for the one being written.</summary>
+    internal int QueuedCount => _mailbox.Count;
+
     public TerminalWriteResult TryPublish(
         ReadOnlySpan<char> payload,
         CancellationToken cancellationToken = default,

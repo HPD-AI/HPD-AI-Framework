@@ -19,7 +19,7 @@ public class ZipSerializerTests
     }
 
     private static IModel CreateTestModel(double[] weights, double bias)
-        => new Model(new TestTransform(), new TestParameters { Weights = weights, Bias = bias });
+        => new Model(new TestTransform(), new TestParameters { Weights = weights, Bias = bias }, new Schema([]));
 
     private static MemoryStream Save(IModel model, SaveContent content = SaveContent.All, ZipSerializer? serializer = null)
     {
@@ -47,7 +47,7 @@ public class ZipSerializerTests
     [Fact]
     public void SaveAndLoad_AllContent_RoundTrips()
     {
-        var model = new Model(new TestTransform("mine"), new TestParameters { Weights = [1.0, 2.0, 3.0], Bias = 0.5 });
+        var model = new Model(new TestTransform("mine"), new TestParameters { Weights = [1.0, 2.0, 3.0], Bias = 0.5 }, Contract: ByHand.Contract);
 
         var loaded = CreateSerializer().Load(new ZipFormat(), Save(model));
 
@@ -98,7 +98,7 @@ public class ZipSerializerTests
     [Fact]
     public void Load_TopologyOnly_Throws_AndLoadTransformReturnsIt()
     {
-        var model = new Model(new TestTransform("mine"), new TestParameters());
+        var model = new Model(new TestTransform("mine"), new TestParameters(), Contract: ByHand.Contract);
         var stream = Save(model, SaveContent.PipelineTopology);
 
         var ex = Assert.Throws<InvalidOperationException>(() => CreateSerializer().Load(new ZipFormat(), stream));
@@ -150,7 +150,7 @@ public class ZipSerializerTests
         var manifest = ReadManifest(Save(CreateTestModel([1.0, 2.0], 0.5)));
 
         Assert.Equal("hpd-ml-zip", manifest.FormatId);
-        Assert.Equal(2, manifest.FormatVersion);
+        Assert.Equal(3, manifest.FormatVersion);
         Assert.InRange(manifest.SavedAtUtc, before, DateTime.UtcNow);
         Assert.Equal(2, manifest.Components!.Count);
         var transform = manifest.Components[manifest.Transform!.Value]!;
@@ -183,7 +183,7 @@ public class ZipSerializerTests
     public void Save_UnknownParameters_ThrowsBeforeWriting()
     {
         string message = AssertRefused<InvalidOperationException>(
-            new Model(new ColumnCopyTransform("a", "b"), new UnknownParameters()));
+            new Model(new ColumnCopyTransform("a", "b"), new UnknownParameters(), Contract: ByHand.Contract));
         Assert.Contains(nameof(UnknownParameters), message);
         Assert.Contains(nameof(ZipSerializer.RegisterParameterCodec), message);
     }
@@ -194,7 +194,7 @@ public class ZipSerializerTests
         var pipeline = TransformComposer.Compose(
             new ColumnCopyTransform("a", "b"),
             TransformComposer.Compose(new ColumnCopyTransform("b", "c"), new TestTransform()));
-        string message = AssertRefused<InvalidOperationException>(new Model(pipeline, new LinearModelParameters([1], 0)));
+        string message = AssertRefused<InvalidOperationException>(new Model(pipeline, new LinearModelParameters([1], 0), Contract: ByHand.Contract));
         Assert.Contains(nameof(TestTransform), message);
         Assert.Contains(nameof(ZipSerializer.RegisterTransformCodec), message);
     }
@@ -203,7 +203,7 @@ public class ZipSerializerTests
     public void Save_LambdaTransform_ThrowsBeforeWriting()
     {
         string message = AssertRefused<InvalidOperationException>(
-            new Model(new LambdaTransform(r => r, s => s), new LinearModelParameters([1], 0)));
+            new Model(new LambdaTransform(r => r, s => s), new LinearModelParameters([1], 0), Contract: ByHand.Contract));
         Assert.Contains(nameof(LambdaTransform), message);
         Assert.Contains("delegates", message);
     }
@@ -212,7 +212,7 @@ public class ZipSerializerTests
     public void Save_MetricsTransform_ThrowsBeforeWriting()
     {
         string message = AssertRefused<InvalidOperationException>(
-            new Model(ITransform.BinaryClassificationMetrics(), new LinearModelParameters([1], 0)));
+            new Model(ITransform.BinaryClassificationMetrics(), new LinearModelParameters([1], 0), Contract: ByHand.Contract));
         Assert.Contains(nameof(BinaryClassificationMetricsTransform), message);
     }
 
@@ -222,12 +222,12 @@ public class ZipSerializerTests
     [InlineData(7)]
     public void Save_UnsupportedContent_ThrowsBeforeWriting(int content)
         => AssertRefused<ArgumentException>(
-            new Model(new ColumnCopyTransform("a", "b"), new LinearModelParameters([1], 0)), (SaveContent)content);
+            new Model(new ColumnCopyTransform("a", "b"), new LinearModelParameters([1], 0), Contract: ByHand.Contract), (SaveContent)content);
 
     [Fact]
     public void AnotherFormat_IsRefused()
     {
-        var model = new Model(new ColumnCopyTransform("a", "b"), new LinearModelParameters([1], 0));
+        var model = new Model(new ColumnCopyTransform("a", "b"), new LinearModelParameters([1], 0), Contract: ByHand.Contract);
         Assert.Contains("'onnx'", AssertRefused<ArgumentException>(model, format: new CustomFormat("onnx")));
         Assert.Throws<ArgumentException>(() => new ZipSerializer().Load(new CustomFormat("onnx"), Save(model)));
     }
@@ -286,7 +286,8 @@ public class ZipSerializerTests
     [InlineData("""{"formatId":"wrong-format","formatVersion":2}""")]
     [InlineData("""{"formatId":"hpd-ml-zip-v1","schemaVersion":1,"content":7,"parameterType":"NeuralNetworkParameters"}""")] // the old layout
     [InlineData("""{"formatId":"hpd-ml-zip","formatVersion":1}""")]
-    [InlineData("""{"formatId":"hpd-ml-zip","formatVersion":3,"components":"laid out in some future way"}""")]
+    [InlineData("""{"formatId":"hpd-ml-zip","formatVersion":4,"components":"laid out in some future way"}""")]
+    [InlineData("""{"formatId":"hpd-ml-zip","formatVersion":2}""")] // from before models said what they take
     [InlineData("{}")]
     public void Load_WrongFormat_Throws(string manifest)
     {
@@ -299,12 +300,12 @@ public class ZipSerializerTests
     [InlineData("not json")]
     [InlineData("null")]
     [InlineData("[]")]
-    [InlineData("""{"formatId":"hpd-ml-zip","formatVersion":2}""")]
-    [InlineData("""{"formatId":"hpd-ml-zip","formatVersion":2,"transform":0,"parameters":0,"components":[]}""")]
-    [InlineData("""{"formatId":"hpd-ml-zip","formatVersion":2,"transform":-1,"parameters":0,"components":[null]}""")]
-    [InlineData("""{"formatId":"hpd-ml-zip","formatVersion":2,"transform":0,"parameters":0,"components":[null]}""")]
-    [InlineData("""{"formatId":"hpd-ml-zip","formatVersion":2,"transform":0,"parameters":0,"components":[{"kind":"transform"}]}""")]
-    [InlineData("""{"formatId":"hpd-ml-zip","formatVersion":2,"transform":0,"parameters":0,"components":[{"kind":"parameters","typeId":"test.parameters","version":1}]}""")]
+    [InlineData("""{"formatId":"hpd-ml-zip","formatVersion":3}""")]
+    [InlineData("""{"formatId":"hpd-ml-zip","formatVersion":3,"transform":0,"parameters":0,"components":[]}""")]
+    [InlineData("""{"formatId":"hpd-ml-zip","formatVersion":3,"transform":-1,"parameters":0,"components":[null]}""")]
+    [InlineData("""{"formatId":"hpd-ml-zip","formatVersion":3,"transform":0,"parameters":0,"components":[null]}""")]
+    [InlineData("""{"formatId":"hpd-ml-zip","formatVersion":3,"transform":0,"parameters":0,"components":[{"kind":"transform"}]}""")]
+    [InlineData("""{"formatId":"hpd-ml-zip","formatVersion":3,"transform":0,"parameters":0,"components":[{"kind":"parameters","typeId":"test.parameters","version":1}]}""")]
     public void Load_MalformedManifest_Throws(string manifest)
     {
         var stream = Tamper(CreateTestModel([1.0], 0.0), "manifest.json", _ => System.Text.Encoding.UTF8.GetBytes(manifest));
@@ -320,7 +321,7 @@ public class ZipSerializerTests
     [Fact]
     public void Load_TruncatedComponent_Throws()
     {
-        var model = new Model(new TestTransform("a name"), new TestParameters { Weights = [1, 2, 3], Bias = 4 });
+        var model = new Model(new TestTransform("a name"), new TestParameters { Weights = [1, 2, 3], Bias = 4 }, Contract: ByHand.Contract);
         for (int length = 0; length < 36; length++)
             Assert.Contains("components/1.bin ('test.parameters') is malformed",
                 LoadError(Tamper(model, "components/1.bin", bytes =>
@@ -359,7 +360,7 @@ public class ZipSerializerTests
     [Fact]
     public void Load_UndefinedEnumValue_Throws()
     {
-        var model = new Model(new TimeSeries.IidSpikeDetector("a"), new TestParameters());
+        var model = new Model(new TimeSeries.IidSpikeDetector("a"), new TestParameters(), Contract: ByHand.Contract);
         Assert.Contains("77 is not a value of", LoadError(Tamper(model, "components/0.bin", bytes => [.. bytes[..^8], 77, 0, 0, 0, .. bytes[^4..]])));
     }
 
@@ -449,7 +450,7 @@ public class ZipSerializerTests
             TransformComposer.Compose(new TestTransform("2"), new TestTransform("3")),
             new TestTransform("4"));
 
-        var loaded = CreateSerializer().Load(new ZipFormat(), Save(new Model(pipeline, new TestParameters())));
+        var loaded = CreateSerializer().Load(new ZipFormat(), Save(new Model(pipeline, new TestParameters(), Contract: ByHand.Contract)));
 
         var outer = Assert.IsType<ComposedTransform>(loaded.Transform).Transforms;
         Assert.Equal(3, outer.Count);
@@ -464,7 +465,7 @@ public class ZipSerializerTests
     {
         var parameters = new LinearModelParameters([1, 2], 3);
         var model = new Model(
-            TransformComposer.Compose(new LinearScoringTransform(parameters), new CalibratorTransform(-1, 0)), parameters);
+            TransformComposer.Compose(new LinearScoringTransform(parameters), new CalibratorTransform(-1, 0)), parameters, Contract: ByHand.Contract);
 
         var stream = Save(model);
         Assert.Single(ReadManifest(new MemoryStream(stream.ToArray())).Components!, c => c!.Kind == "parameters");

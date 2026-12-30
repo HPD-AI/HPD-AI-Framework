@@ -12,12 +12,12 @@ public sealed class ColumnRenameTransform : ITransform, IRequiresColumns
     public IReadOnlyDictionary<string, string> Renames => _renames;
 
     public ColumnRenameTransform(IReadOnlyDictionary<string, string> renames)
-        => _renames = renames;
+        => _renames = Owned.Copy(renames);
 
     public ColumnRenameTransform(string oldName, string newName)
         : this(new Dictionary<string, string> { [oldName] = newName }) { }
 
-    public TransformProperties Properties => new() { PreservesRowCount = true };
+    public TransformProperties Properties => new() { PreservesRowCount = true, RowsIndependent = true };
 
     IEnumerable<ColumnRequirement> IRequiresColumns.RequiredColumns
         => _renames.Keys.Select(name => new ColumnRequirement(name));
@@ -32,6 +32,6 @@ public sealed class ColumnRenameTransform : ITransform, IRequiresColumns
     }
 
     public IDataHandle Apply(IDataHandle input)
-        => new ColumnsDataHandle(input, GetOutputSchema(input.Schema),
+        => new ColumnsDataHandle(input, this.OutputSchemaFor(input.Schema),
             renamed: _renames.ToDictionary(kv => kv.Value, kv => kv.Key));
 }

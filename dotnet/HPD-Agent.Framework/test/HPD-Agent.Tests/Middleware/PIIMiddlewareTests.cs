@@ -177,6 +177,24 @@ public class PIIMiddlewareTests
         Assert.Contains("1111", processed); // Should keep last 4 digits
     }
 
+    // Replaced one after another, a part or all of the card number was left.
+    [Theory]
+    [InlineData("mail user@4111111111111111.com now", PIIStrategy.Mask, PIIStrategy.Redact, "mail [EMAIL_REDACTED] now")]
+    [InlineData("mail user@4111111111111111.com now", PIIStrategy.Mask, PIIStrategy.Mask, "mail [EMAIL_REDACTED] now")]
+    [InlineData("pay 4111 1111 1111 1111 now", PIIStrategy.Mask, PIIStrategy.Redact, "pay [CREDITCARD_REDACTED] now")]
+    [InlineData("pay 4111 1111 1111 1111 now", PIIStrategy.Mask, PIIStrategy.Mask, "pay ****-****-****-1111 now")]
+    [InlineData("mail ada@example.com or 555-123-4567", PIIStrategy.Mask, PIIStrategy.Redact, "mail a**@example.com or ***-***-4567")]
+    public async Task PrivateDataInsideOtherPrivateData_IsReplacedOnce_AndNotShown(
+        string text, PIIStrategy email, PIIStrategy card, string expected)
+    {
+        var middleware = new PIIMiddleware { EmailStrategy = email, CreditCardStrategy = card };
+        var context = CreateContext([new(ChatRole.User, text)]);
+
+        await middleware.BeforeMessageTurnAsync(context, CancellationToken.None);
+
+        Assert.Equal(expected, context.ThreadHistory.Single().Text);
+    }
+
     [Fact]
     public async Task DetectsCreditCard_InvalidLuhn_DoesNotBlock()
     {

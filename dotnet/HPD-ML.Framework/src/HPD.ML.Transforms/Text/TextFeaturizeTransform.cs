@@ -68,7 +68,7 @@ public sealed class TextFeaturizeLearner : ILearner, IRequiresColumns
         var transform = new TextFeaturizeTransform(
             _columnName, _outputColumnName, featureIndex, idfWeights, _options);
 
-        return new Model(transform, new TextFeaturizeParameters(featureIndex, idfWeights));
+        return new Model(transform, new TextFeaturizeParameters(featureIndex, idfWeights), input.TrainData.Schema);
     }
 
     internal static string[] Tokenize(string text, TextFeaturizeOptions options)
@@ -116,12 +116,12 @@ public sealed class TextFeaturizeTransform : ITransform, IRequiresColumns
     {
         _columnName = columnName;
         _outputColumnName = outputColumnName;
-        _featureIndex = featureIndex;
-        _idfWeights = idfWeights;
+        _featureIndex = Owned.Copy(featureIndex);
+        _idfWeights = [.. idfWeights];
         _options = options;
     }
 
-    public TransformProperties Properties => new() { PreservesRowCount = true };
+    public TransformProperties Properties => new() { PreservesRowCount = true, RowsIndependent = true };
 
     IEnumerable<ColumnRequirement> IRequiresColumns.RequiredColumns
         => [new(_columnName, ColumnKind.Text)];
@@ -134,7 +134,7 @@ public sealed class TextFeaturizeTransform : ITransform, IRequiresColumns
     }
 
     public IDataHandle Apply(IDataHandle input)
-        => new ColumnsDataHandle(input, GetOutputSchema(input.Schema), ComputedColumns.One(_outputColumnName, _columnName, row =>
+        => new ColumnsDataHandle(input, this.OutputSchemaFor(input.Schema), ComputedColumns.One(_outputColumnName, _columnName, row =>
         {
             var counts = new Dictionary<string, int>();
             var tokens = TextFeaturizeLearner.Tokenize(row.GetValue<string>(_columnName) ?? "", _options);

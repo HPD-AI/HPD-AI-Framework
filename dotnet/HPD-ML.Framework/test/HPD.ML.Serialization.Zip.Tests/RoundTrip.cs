@@ -18,7 +18,7 @@ internal static class RoundTrip
     {
         using var stream = new MemoryStream();
         new ZipSerializer().Save(
-            new Model(transform, new TestParameters()), SaveContent.PipelineTopology, new ZipFormat(), stream);
+            new Model(transform, new TestParameters(), Contract: null), SaveContent.PipelineTopology, new ZipFormat(), stream);
         stream.Position = 0;
         return new ZipSerializer().LoadTransform(new ZipFormat(), stream);
     }

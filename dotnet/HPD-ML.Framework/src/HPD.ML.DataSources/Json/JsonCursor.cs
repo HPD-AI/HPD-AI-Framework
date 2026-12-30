@@ -31,7 +31,7 @@ internal sealed class JsonCursor : IRowCursor
         }
         else
         {
-            var stream = File.OpenRead(path);
+            using var stream = File.OpenRead(path);
             _arrayDoc = JsonDocument.Parse(stream);
             // Copy elements to a list to avoid struct enumerator issues
             _arrayElements = [];

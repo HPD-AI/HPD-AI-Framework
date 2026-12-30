@@ -6,7 +6,7 @@ public class PredictOneTests
 {
     private sealed record NoParameters : ILearnedParameters;
 
-    private static Model ModelOf(ITransform transform) => new(transform, new NoParameters());
+    private static Model ModelOf(ITransform transform) => new(transform, new NoParameters(), Contract: null);
 
     [Fact]
     public void GivesTheOutputRow_WithColumnTypesFromTheValues()

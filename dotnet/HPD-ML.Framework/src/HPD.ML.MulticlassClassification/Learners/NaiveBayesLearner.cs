@@ -79,7 +79,7 @@ public sealed class NaiveBayesLearner : ILearner, IRequiresColumns
 
         var parameters = new NaiveBayesParameters(means, variances, shares);
         _progress.OnCompleted();
-        return new Model(new ClassScoringTransform(parameters, _featureColumn), parameters);
+        return new Model(new ClassScoringTransform(parameters, _featureColumn), parameters, input.TrainData.Schema);
     }
 
     private static Spread Measure(ClassRows rows, Action checkCancelled)

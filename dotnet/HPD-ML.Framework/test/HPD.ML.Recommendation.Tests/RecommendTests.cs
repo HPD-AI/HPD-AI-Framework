@@ -68,11 +68,11 @@ public class RecommendTests
         Assert.Equal(2L, Assert.Single(model.Recommend("b")).Item);
         Assert.Equal(1L, Assert.Single(model.Similar(2)).Item);
 
-        var nested = new Model(model.Transform, new PipelineParameters([new PipelineParameters([Parameters])]));
+        var nested = new Model(model.Transform, new PipelineParameters([new PipelineParameters([Parameters])]), Contract: null);
         Assert.Same(Parameters, nested.Recommender);
-        var none = new Model(model.Transform, new PipelineParameters([]));
+        var none = new Model(model.Transform, new PipelineParameters([]), Contract: null);
         Assert.StartsWith("This model cannot recommend", Assert.Throws<InvalidOperationException>(() => none.Recommend("a")).Message);
-        var two = new Model(model.Transform, new PipelineParameters([Parameters, Parameters]));
+        var two = new Model(model.Transform, new PipelineParameters([Parameters, Parameters]), Contract: null);
         Assert.StartsWith("This model has 2 recommenders", Assert.Throws<InvalidOperationException>(() => two.Recommend("a")).Message);
     }
 

@@ -96,6 +96,6 @@ public sealed class PoissonRegressionLearner : ILearner, IRequiresColumns
         var transform = new RegressionScoringTransform(parameters, _featureColumn, applyExp: true);
 
         _progress.OnCompleted();
-        return new Model(transform, parameters);
+        return new Model(transform, parameters, input.TrainData.Schema);
     }
 }

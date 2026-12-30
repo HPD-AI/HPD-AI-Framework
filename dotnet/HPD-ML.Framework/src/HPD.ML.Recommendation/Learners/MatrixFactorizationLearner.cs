@@ -129,7 +129,7 @@ public sealed class MatrixFactorizationLearner : ILearner, IRequiresColumns
             userIds, itemIds, average, users.Biases(spread), items.Biases(spread),
             _options.Factors, users.Factors(root), items.Factors(root), seen.Starts, seen.Others);
         _progress.OnCompleted();
-        return new Model(new RecommendationScoringTransform(parameters, _userColumn, _itemColumn), parameters);
+        return new Model(new RecommendationScoringTransform(parameters, _userColumn, _itemColumn), parameters, input.TrainData.Schema);
     }
 
     private void Report(int round, string metric, double value)

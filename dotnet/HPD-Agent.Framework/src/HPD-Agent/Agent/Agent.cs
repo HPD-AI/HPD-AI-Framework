@@ -1539,10 +1539,10 @@ internal sealed partial class Agent : IAsyncDisposable
                 $"Canonical event '{evt.GetType().Name}' could not be scoped to thread '{thread.Id}'.");
     }
 
-    internal AgentInputResult.Control CancelRuntimeExecution(string threadExecutionId, string? reason = null, string source = "thread_execution_controller")
+    internal AgentInputResult.Control CancelRuntimeExecution(string threadExecutionId, string? reason = null, string source = "thread_execution_controller", bool superseded = false)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(threadExecutionId);
-        CancellationTokenSource? executionCancellation = null;
+        ActiveRuntimeInput? cancelled = null;
         AgentInputResult.Control result;
         lock (_runtimeLock)
         {
@@ -1556,12 +1556,15 @@ internal sealed partial class Agent : IAsyncDisposable
             else
             {
                 activeInput.RecordCancellation(new(AgentInputCancellationCause.Explicit, reason, source));
-                executionCancellation = activeInput.Cancellation;
+                cancelled = activeInput;
                 result = new AgentInputResult.Control(AgentInputDisposition.Accepted, activeInput.ThreadExecutionId);
             }
         }
 
-        executionCancellation?.Cancel();
+        if (superseded)
+            cancelled?.Supersede();
+        else
+            cancelled?.Cancellation.Cancel();
         return result;
     }
 
@@ -1921,6 +1924,9 @@ internal sealed partial class Agent : IAsyncDisposable
                 waiting.Token).ConfigureAwait(false);
         }
         input.Admission?.Started(input.ThreadExecutionId, lease.StartedAt);
+        // A newer input that came while this one waited is the one to answer; this one is only written.
+        if (input.Interruption is { Superseded: true })
+            activeInput?.Supersede();
 
         try
         {
@@ -1982,8 +1988,12 @@ internal sealed partial class Agent : IAsyncDisposable
             RespondAsync = RespondToRequestAsync,
             CancelAsync = CancelTargetAsync,
             SaidOutput = saidOutput,
-            CommitSaidAsync = (input, said, cancellationToken) =>
-                CommitSaidMessagesAsync(input, said, eventCoordinator, cancellationToken),
+            CommitSaidAsync = async (input, said, cancellationToken) =>
+            {
+                await CommitSaidMessagesAsync(input, said, eventCoordinator, cancellationToken).ConfigureAwait(false);
+                if (said.Any(static message => message.Role == ChatRole.User))
+                    activeInput?.MarkWritten();
+            },
             ReplaceMessageAsync = (input, cancellationToken) =>
                 ReplaceThreadMessageAsync(input, eventCoordinator, cancellationToken),
             AppendUserMessageAsync = (input, cancellationToken) =>
@@ -2397,6 +2407,10 @@ internal sealed partial class Agent : IAsyncDisposable
         catch (OperationCanceledException) when (activeInputCts.IsCancellationRequested)
         {
             runCancelled = true;
+            if (activeInput is { Superseded: true, Written: false } && input.UserMessages.Count > 0)
+                _agentLogger?.LogWarning(
+                    "What the user said in execution {ThreadExecutionId} was not written in time before a newer input took its place: its hooks were still running.",
+                    input.ThreadExecutionId);
             // The active input was interrupted; keep the runtime loop alive.
         }
         catch (Exception ex)
@@ -2819,6 +2833,7 @@ internal sealed partial class Agent : IAsyncDisposable
         if (!_activeRunCompletions.TryAdd(runId, completion.Task))
             throw new InvalidOperationException("Failed to track the active agent run.");
 
+        ThreadInterruption? interruption = null;
         try
         {
             var registration = _inputDispatcher.GetRegistration(input.GetType());
@@ -2850,7 +2865,12 @@ internal sealed partial class Agent : IAsyncDisposable
                 input.WorkIdentityAuthority != AgentWorkIdentityAuthority.CoordinatorAssigned)
             {
                 if (whenBusy == AgentBusyBehavior.Interrupt)
+                {
+                    // Before the look for the active execution, so an earlier one that starts meanwhile knows.
+                    interruption = InterruptionOf(input);
+                    input = input with { Interruption = interruption };
                     await InterruptActiveExecutionAsync(input, cancellationToken).ConfigureAwait(false);
+                }
                 else if (whenBusy != AgentBusyBehavior.Reject)
                     await ReportQueuedBehindActiveExecutionAsync(input, cancellationToken).ConfigureAwait(false);
             }
@@ -2899,14 +2919,22 @@ internal sealed partial class Agent : IAsyncDisposable
         }
         finally
         {
+            interruption?.Dispose();
             _activeRunCompletions.TryRemove(runId, out _);
             completion.TrySetResult();
         }
     }
 
+    private ThreadInterruption? InterruptionOf(AgentInputEvent input) =>
+        RuntimeOptions.SessionStore is { } store &&
+        input is { SessionId: { Length: > 0 } sessionId, ThreadId: { Length: > 0 } threadId }
+            ? ThreadExecutionControllerRegistry.For(store).Interrupt(new ThreadKey(sessionId, threadId))
+            : null;
+
     /// <summary>
     /// Cancels the execution running on the input's thread, whichever agent runs it, so the input runs next.
-    /// The input still waits for the thread: the cancelled turn releases it once it has stopped.
+    /// The input still waits for the thread: the cancelled turn releases it once it has written what the user said
+    /// and stopped.
     /// </summary>
     private async ValueTask InterruptActiveExecutionAsync(AgentInputEvent input, CancellationToken cancellationToken)
     {
@@ -2919,8 +2947,7 @@ internal sealed partial class Agent : IAsyncDisposable
         var active = await controller.FindActiveAsync(thread, cancellationToken).ConfigureAwait(false);
         if (active.ThreadExecutionId is not { } activeExecutionId)
             return;
-        var cancelled = await controller.CancelAsync(thread, activeExecutionId, "interrupted", cancellationToken)
-            .ConfigureAwait(false);
+        var cancelled = await controller.SupersedeAsync(thread, activeExecutionId, cancellationToken).ConfigureAwait(false);
         if (cancelled.Accepted)
             input.Admission?.Interrupting(activeExecutionId);
     }
@@ -4021,6 +4048,8 @@ internal sealed partial class Agent : IAsyncDisposable
                 eventCoordinator!,
                 effectiveCancellationToken,
                 (sourceInput as UserMessagesInputEvent)?.JoinedInputs).ConfigureAwait(false);
+            activeInput?.MarkWritten();
+            effectiveCancellationToken.ThrowIfCancellationRequested();
 
             // A live call's realtime session, when the turn answers a call. A transcript goes to the user message whose
             // commit created its provider item (the session matches them); one whose item is not known yet goes to

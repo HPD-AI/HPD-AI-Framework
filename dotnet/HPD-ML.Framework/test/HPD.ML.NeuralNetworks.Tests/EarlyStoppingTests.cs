@@ -108,7 +108,7 @@ public class EarlyStoppingTests
         var check = Made.Table(
             ("Photo", FieldType.Vector<float>(1, 12, 12), Made.Read<float[]>(Made.Photos(40, 2), "Photo")),
             ("Kind", FieldType.Scalar<int>(), Made.Read<int>(Made.Photos(40, 3), "Kind")));
-        var learner = Fits.Photos(new() { Epochs = 12, EarlyStoppingRounds = 2, Seed = 3, LearningRate = 0.03f });
+        var learner = Fits.Photos(new() { Epochs = 12, EarlyStoppingRounds = 2, Seed = 3, Rate = 0.03f });
         var events = Fits.Follow(learner);
         var kept = (NetworkParameters)learner.Fit(train, validation: check).Parameters;
 
@@ -116,7 +116,7 @@ public class EarlyStoppingTests
         int best = Array.IndexOf(losses, losses.Min());
         Assert.True(best < losses.Length - 1, "This says nothing if the last epoch is the best one.");
 
-        var again = (NetworkParameters)Fits.Photos(new() { Epochs = best + 1, Seed = 3, LearningRate = 0.03f }).Fit(train).Parameters;
+        var again = (NetworkParameters)Fits.Photos(new() { Epochs = best + 1, Seed = 3, Rate = 0.03f }).Fit(train).Parameters;
         Assert.Contains("even.mean", again.Weights.Keys);
         Assert.Equal(again.Weights, kept.Weights);
     }
@@ -158,9 +158,12 @@ public class EarlyStoppingTests
         var next = OwnLoop((data, learn, check) =>
         {
             float Loss() => check.Run(data.Validation(2).Single()["Features"], data.Validation(2).Single().Target)[0];
-            Assert.False(data.KeepBest(Loss()));
-            learn.Run(new Values([1, -1], 2, 1), new Values([-5, 5], 2, 1));
-            data.KeepBest(Loss());
+            foreach (var epoch in data.Epochs(1))
+            {
+                Assert.False(epoch.KeepBest(Loss()));
+                learn.Run(new Values([1, -1], 2, 1), new Values([-5, 5], 2, 1));
+                epoch.KeepBest(Loss());
+            }
         }).Fit(Train, validation: Check, from: old);
         Assert.Equal(WeightOf(old), WeightOf(next));
     }
@@ -191,16 +194,16 @@ public class EarlyStoppingTests
         var learner = OwnLoop((data, learn, check) =>
         {
             Assert.True(data.HasValidation);
-            for (int epoch = 0; epoch < 30; epoch++)
+            foreach (var epoch in data.Epochs(30))
             {
                 epochs++;
                 float loss = 0, validation = 0;
-                foreach (var batch in data.Batches(2))
+                foreach (var batch in epoch.Batches(2))
                     loss = learn.Run(batch["Features"], batch.Target)[0];
                 foreach (var batch in data.Validation(2))
                     validation = check.Run(batch["Features"], batch.Target)[0];
-                data.Report(epoch, loss, validation);
-                if (data.KeepBest(validation))
+                epoch.Report(loss, validation);
+                if (epoch.KeepBest(validation))
                     break;
             }
         }, new() { EarlyStoppingRounds = rounds });
@@ -217,18 +220,28 @@ public class EarlyStoppingTests
         // The same loss again is not better.
         double[] losses = [5, 6, 4, 7, 3, 3, 8];
         var stop = new List<bool>();
-        OwnLoop((data, _, _) => stop.AddRange(losses.Select(data.KeepBest)), new() { EarlyStoppingRounds = 2 }).Fit(Train, validation: Check);
+        OwnLoop((data, _, _) =>
+        {
+            foreach (var epoch in data.Epochs(1))
+                stop.AddRange(losses.Select(epoch.KeepBest));
+        }, new() { EarlyStoppingRounds = 2 }).Fit(Train, validation: Check);
         Assert.Equal([false, false, false, false, false, false, true], stop);
+    }
+
+    private static void InEpoch(TrainingData data, Action<Epoch> use)
+    {
+        foreach (var epoch in data.Epochs(1))
+            use(epoch);
     }
 
     [Fact]
     public void YourOwnLoop_WithoutValidationData_IsTold()
     {
-        foreach (var use in new Action<TrainingData>[] { d => d.Validation(2), d => d.KeepBest(1) })
+        foreach (var use in new Action<TrainingData>[] { d => d.Validation(2), d => InEpoch(d, e => e.KeepBest(1)) })
             Assert.Contains("needs validation data", Assert.Throws<InvalidOperationException>(
                 () => OwnLoop((data, _, _) => use(data)).Fit(Train)).Message);
         Assert.Contains("no longer a number", Assert.Throws<InvalidOperationException>(
-            () => OwnLoop((data, _, _) => data.KeepBest(double.NaN)).Fit(Train, validation: Check)).Message);
+            () => OwnLoop((data, _, _) => InEpoch(data, e => e.KeepBest(double.NaN))).Fit(Train, validation: Check)).Message);
         OwnLoop((data, _, _) => Assert.False(data.HasValidation)).Fit(Train);
     }
 
@@ -240,14 +253,20 @@ public class EarlyStoppingTests
         ILearner.NeuralNetwork("Amount", () => new Linear(), train: (_, data) =>
         {
             Assert.Equal(11, data.Rows);
-            var both = data.Batches(4).Zip(data.Batches(4)).ToList();
+            var epoch = data.Epochs(1).GetEnumerator();
+            Assert.True(epoch.MoveNext());
+            var both = epoch.Current.Batches(4).Zip(epoch.Current.Batches(4)).ToList();
             Assert.Equal([4, 4, 3], both.Select(b => b.First.Rows));
             float[] first = [.. both.SelectMany(b => b.First.Target.Data)], second = [.. both.SelectMany(b => b.Second.Target.Data)];
             Assert.Equal(all.Order(), first.Order());
             Assert.Equal(all.Order(), second.Order());
             Assert.NotEqual(first, second);
             Assert.Equal(all, data.Validation(4).SelectMany(b => b.Target.Data));
-            Assert.Throws<ArgumentOutOfRangeException>(() => data.Batches(0));
+            Assert.Throws<ArgumentOutOfRangeException>(() => epoch.Current.Batches(0));
+            Assert.Throws<ArgumentOutOfRangeException>(() => data.Epochs(0));
+            var over = epoch.Current;
+            Assert.False(epoch.MoveNext());
+            Assert.Contains("is over", Assert.Throws<InvalidOperationException>(() => over.Batches(4)).Message);
             Assert.Contains("only: Features", Assert.Throws<ArgumentException>(() => both[0].First["Age"]).Message);
         }).Fit(rows, validation: rows);
     }

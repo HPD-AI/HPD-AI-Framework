@@ -77,7 +77,7 @@ internal sealed class ChatApp : IAsyncDisposable
 
         // The prompt completes slash commands from the command model, names first, then arguments.
         Commands = new CommandModel();
-        Router = new CommandRouter(Commands, ready: false);
+        Router = new CommandRouter(Commands, ready: false) { Dispatcher = app };
         var prompt = new PromptModel
         {
             Prefix = "› ",
