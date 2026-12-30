@@ -427,13 +427,13 @@ public abstract class AgentEnvironmentConformanceTests : IDisposable
     private sealed record ClockDefinition : CustomPartDefinition<Clock>
     {
         public override string? Feature => "clock";
-        public IReadOnlyList<SandboxServiceRequest>? Services { get; init; }
+        public IReadOnlyList<SandboxServiceRequest> Services { get; init; } = [];
 
         public override async ValueTask<Clock> StartAsync(IEnvironmentPartStart start, CancellationToken cancellationToken = default)
         {
             if (Sandbox is null)
                 return new Clock(start.Name);
-            var access = await start.OpenSandboxAsync(Services, cancellationToken);
+            var access = await start.OpenSandboxAsync(new() { Services = Services }, cancellationToken);
             var (_, output) = await RunAsync(access,
                 $"cat '{PathOf(access, "docs", "guide.txt")}'; echo changed > '{PathOf(access, "docs", "guide.txt")}'; echo folders {access.Files!.Folders.Count}");
             return new Clock(output);
@@ -500,6 +500,177 @@ public abstract class AgentEnvironmentConformanceTests : IDisposable
         for (var wait = System.Diagnostics.Stopwatch.StartNew(); await broken.IsRunningAsync() && wait.Elapsed < TimeSpan.FromSeconds(20);)
             await Task.Delay(50);
         Assert.False(await broken.IsRunningAsync());
+    }
+
+    /// <summary>A part whose services listen at ports, and send back what they get. A file "end" in its temporary folder ends one.</summary>
+    protected sealed record EchoDefinition : CustomPartDefinition<IEnvironmentPartSandbox>
+    {
+        public IReadOnlyList<SandboxServiceRequest> Services { get; init; } = [];
+
+        public bool UnixSockets { get; init; }
+
+        public override ValueTask<IEnvironmentPartSandbox> StartAsync(IEnvironmentPartStart start, CancellationToken cancellationToken = default) =>
+            start.OpenSandboxAsync(new() { Services = Services, UnixSockets = UnixSockets }, cancellationToken);
+
+        public static SandboxServiceRequest Service(string name, int port, string before = "") => new()
+        {
+            Name = name,
+            Command =
+            [
+                "/bin/sh", "-c", before +
+                """
+                (while [ ! -e "$TMPDIR/end" ]; do sleep 0.1; done; rm "$TMPDIR/end"; kill $$) &
+                command -v perl > /dev/null || exec nc -lk -s 127.0.0.1 -p "$1" -e /bin/cat
+                exec perl -e "$0" "$1"
+                """,
+                """
+                use Socket;
+                setpgrp(0, 0); $SIG{TERM} = sub { kill 'KILL', -$$ }; $SIG{CHLD} = 'IGNORE';
+                socket(S, PF_INET, SOCK_STREAM, 0); setsockopt(S, SOL_SOCKET, SO_REUSEADDR, 1);
+                bind(S, sockaddr_in($ARGV[0], INADDR_LOOPBACK)) or die $!; listen(S, 50);
+                while (accept(C, S)) {
+                    if (!fork) {
+                        while (($n = sysread(C, $b, 65536)) > 0) {
+                            for ($o = 0; $o < $n;) { $o += syswrite(C, $b, $n - $o, $o); }
+                        }
+                        exit;
+                    }
+                    close C;
+                }
+                """,
+                port.ToString(System.Globalization.CultureInfo.InvariantCulture),
+            ],
+            Ports = [port],
+            Restart = SandboxServiceRestart.Never,
+        };
+    }
+
+    /// <summary>Whether a sandbox has a network of its own. On macOS it uses that of the machine.</summary>
+    protected virtual bool HasOwnNetwork => !OperatingSystem.IsMacOS();
+
+    /// <summary>Whether services can offer ports here at all.</summary>
+    protected virtual bool OffersPorts => !OperatingSystem.IsWindows();
+
+    protected SandboxDefinition EchoSandbox => new() { Folders = [], Internet = SandboxInternet.Blocked, AllowSharedPorts = !HasOwnNetwork };
+
+    protected static async Task<IEnvironmentPartSandbox> OpenEchoAsync(IEnvironmentSession session, string name = "echo") =>
+        (IEnvironmentPartSandbox)await Assert.Single((await session.ForAgentAsync(Uses(name))).Parts).OpenAsync();
+
+    protected static async Task<string> EchoAsync(IEnvironmentPartSandbox sandbox, int port, string text)
+    {
+        await using var connection = await sandbox.ConnectAsync(port).AsTask().WaitAsync(TimeSpan.FromSeconds(20));
+        await connection.WriteAsync(Encoding.UTF8.GetBytes(text));
+        byte[] back = new byte[Encoding.UTF8.GetByteCount(text)];
+        await connection.ReadExactlyAsync(back).AsTask().WaitAsync(TimeSpan.FromSeconds(20));
+        return Encoding.UTF8.GetString(back);
+    }
+
+    private void RequirePorts()
+    {
+        RequireProvider();
+        Skip.IfNot(OffersPorts, "No services with ports here.");
+    }
+
+    [SkippableFact]
+    public async Task APart_ConnectsToThePortsItsServicesName_AndNobodyElseDoes()
+    {
+        RequirePorts();
+        var environment = Create(Project);
+        environment.Parts["echo"] = new EchoDefinition
+        {
+            Sandbox = EchoSandbox, Services = [EchoDefinition.Service("one", 19515), EchoDefinition.Service("two", 19516)],
+        };
+        await using var session = await OpenAsync(environment);
+        var sandbox = await OpenEchoAsync(session);
+
+        // Several at once, in both directions, larger than any buffer on the way.
+        await Task.WhenAll(Enumerable.Range(0, 4).Select(async number =>
+        {
+            byte[] sent = System.Security.Cryptography.RandomNumberGenerator.GetBytes(2_000_000 + number), back = new byte[sent.Length];
+            await using var connection = await sandbox.ConnectAsync(number % 2 == 0 ? 19515 : 19516);
+            var writing = connection.WriteAsync(sent).AsTask();
+            await connection.ReadExactlyAsync(back).AsTask().WaitAsync(TimeSpan.FromSeconds(60));
+            await writing;
+            Assert.True(sent.AsSpan().SequenceEqual(back));
+        }));
+
+        Assert.Equal(SandboxErrorCodes.RequestInvalid,
+            (await Assert.ThrowsAsync<SandboxRequestException>(async () => await sandbox.ConnectAsync(19517))).Code);
+        if (HasOwnNetwork)
+        {
+            const string Knock =
+                "if command -v perl > /dev/null; then perl -e 'use Socket; socket(S, PF_INET, SOCK_STREAM, 0); print connect(S, sockaddr_in(19515, INADDR_LOOPBACK)) ? \"in\" : \"out\"'; " +
+                "else nc 127.0.0.1 19515 < /dev/null 2> /dev/null && printf in || printf out; fi";
+            Assert.Equal("out", (await RunAsync(await session.ForAgentAsync(new AgentEnvironmentSettings()), Knock)).Output);
+            using var here = new System.Net.Sockets.TcpClient();
+            await Assert.ThrowsAsync<System.Net.Sockets.SocketException>(async () => await here.ConnectAsync(System.Net.IPAddress.Loopback, 19515));
+        }
+    }
+
+    [SkippableFact]
+    public async Task AConnection_EndsWithItsService_AndComesBackWhenThatDoes()
+    {
+        RequirePorts();
+        var environment = Create(Project);
+        environment.Parts["echo"] = new EchoDefinition { Sandbox = EchoSandbox, Services = [EchoDefinition.Service("one", 19515)] };
+        environment.Parts["again"] = new EchoDefinition
+        {
+            Sandbox = EchoSandbox, Services = [EchoDefinition.Service("one", 19518) with { Restart = SandboxServiceRestart.Always }],
+        };
+        await using var session = await OpenAsync(environment);
+        IEnvironmentPartSandbox sandbox = await OpenEchoAsync(session), again = await OpenEchoAsync(session, "again");
+
+        foreach (var (ending, port) in new[] { (sandbox, 19515), (again, 19518) })
+        {
+            await using var idle = await ending.ConnectAsync(port);
+            await RunAsync(ending, "touch \"$TMPDIR/end\"");
+            Assert.Equal(0, await idle.ReadAsync(new byte[1]).AsTask().WaitAsync(TimeSpan.FromSeconds(20)));
+        }
+
+        for (var wait = System.Diagnostics.Stopwatch.StartNew(); ;)
+        {
+            try
+            {
+                Assert.Equal("back", await EchoAsync(again, 19518, "back"));
+                break;
+            }
+            catch (Exception error) when (error is SandboxRequestException or IOException && wait.Elapsed < TimeSpan.FromSeconds(20))
+            {
+                await Task.Delay(50);
+            }
+        }
+
+        Assert.Equal(SandboxErrorCodes.ServiceNotReady,
+            (await Assert.ThrowsAsync<SandboxRequestException>(async () => await sandbox.ConnectAsync(19515))).Code);
+    }
+
+    [SkippableFact]
+    public async Task PortsThatOthersCouldUse_AreRefused_UnlessThePartAcceptsIt()
+    {
+        RequireProvider();
+        var internet = HasOwnNetwork ? SandboxInternet.All : SandboxInternet.Blocked;
+        ProvisionedEnvironment environment;
+        try { environment = Create(Project, internet); }
+        catch (ArgumentException) { environment = Create(Project); }
+        environment.Parts["echo"] = new EchoDefinition { Sandbox = new() { Folders = [] }, Services = [EchoDefinition.Service("one", 19519)] };
+        environment.Parts["accepted"] = new EchoDefinition
+        {
+            Sandbox = new() { Folders = [], AllowSharedPorts = true }, Services = [EchoDefinition.Service("one", 19519)],
+        };
+        await using var session = await OpenAsync(environment);
+
+        if (!OffersPorts)
+        {
+            Assert.Equal(EnvironmentErrorCodes.FeatureMissing,
+                (await Assert.ThrowsAsync<AgentEnvironmentException>(() => OpenEchoAsync(session, "accepted"))).Code);
+            return;
+        }
+
+        Skip.If(environment.Internet != internet, "Every sandbox here has a network of its own.");
+        var refused = await Assert.ThrowsAsync<AgentEnvironmentException>(() => OpenEchoAsync(session));
+        Assert.Equal(EnvironmentErrorCodes.FeatureMissing, refused.Code);
+        Assert.Contains(nameof(SandboxDefinition.AllowSharedPorts), refused.Message);
+        Assert.Equal("hello", await EchoAsync(await OpenEchoAsync(session, "accepted"), 19519, "hello"));
     }
 
     [Fact]

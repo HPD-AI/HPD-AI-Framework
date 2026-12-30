@@ -931,6 +931,8 @@ public sealed record ProcessInvocationSpec
     public ProcessIoSpec Io { get; init; } = ProcessIoSpec.Default;
     public ProcessInvocationPolicy Policy { get; init; } = ProcessInvocationPolicy.Default;
     public ProcessIsolationPolicy Isolation { get; init; } = ProcessIsolationPolicy.Default;
+    /// <summary>The ports of 127.0.0.1 it listens at that <see cref="IProcessPortProvider"/> connects to. Only a process in a sandbox has any.</summary>
+    public IReadOnlyList<int> Ports { get; init; } = [];
     public bool PersistResource { get; init; }
     public ObservationRetentionPolicy ObservationRetention { get; init; } = ObservationRetentionPolicy.ResultAndDiagnostics;
     public IReadOnlyList<ProviderExtensionData> ProviderExtensions { get; init; } = Array.Empty<ProviderExtensionData>();
@@ -1013,6 +1015,16 @@ public enum ProcessOutputStream { Stdout, Stderr }
 [Flags] public enum ProcessOutputChunkFlags { None = 0, Final = 1, Truncated = 2, BorrowedBuffer = 4 }
 public interface IProcessOutputSink { ValueTask OnOutputAsync(ProcessOutputChunk chunk, CancellationToken cancellationToken = default); }
 public interface IProcessOutputReader { IAsyncEnumerable<ProcessOutputChunk> ReadOutputAsync(ProcessOutputQuery query, CancellationToken cancellationToken = default); }
+/// <summary>Optional, on an <see cref="IProcessProvider"/>: reaches the ports its processes offer.</summary>
+public interface IProcessPortProvider
+{
+    /// <summary>
+    /// Connects to a port that a running process of the unit named in <see cref="ProcessInvocationSpec.Ports"/>. Throws an
+    /// <see cref="IOException"/> when nothing answers there. The connection is the stream, and ends with the process.
+    /// </summary>
+    ValueTask<Stream> ConnectAsync(TargetHandle<ExecutionUnit> unit, int port, CancellationToken cancellationToken = default);
+}
+
 public interface IProcessInvocationHandle : IAsyncDisposable { TargetHandle<ProcessInvocation> Handle { get; } ResourceRef<ProcessInvocation>? Resource { get; } ProcessInvocationSpec Spec { get; } ValueTask WriteStdinAsync(ReadOnlyMemory<byte> bytes, CancellationToken cancellationToken = default); ValueTask CloseStdinAsync(CancellationToken cancellationToken = default); ValueTask SignalAsync(ProcessSignal signal, CancellationToken cancellationToken = default); ValueTask StopAsync(ProcessStopRequest request, CancellationToken cancellationToken = default); ValueTask ResizeTerminalAsync(TerminalSpec size, CancellationToken cancellationToken = default); ValueTask<ProcessInvocationResult> WaitAsync(CancellationToken cancellationToken = default); IAsyncEnumerable<ProcessOutputChunk> ReadOutputAsync(CancellationToken cancellationToken = default); }
 
 // ---------------------------------------------------------------------------

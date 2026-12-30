@@ -10,6 +10,7 @@ namespace HPD.Environment.Sandboxing.Container;
 /// </summary>
 [JsonDerivedType(typeof(RunInSandbox), "run")]
 [JsonDerivedType(typeof(StopInSandbox), "stop")]
+[JsonDerivedType(typeof(ConnectToSandbox), "connect")]
 [JsonDerivedType(typeof(CloseSandbox), "close")]
 internal abstract record ContainerSandboxRequest
 {
@@ -46,6 +47,9 @@ internal sealed record RunInSandbox : ContainerSandboxRequest
 
     public string? WorkingDirectory { get; init; }
 
+    /// <summary>The ports of 127.0.0.1 it listens at that <see cref="ConnectToSandbox"/> can reach.</summary>
+    public IReadOnlyList<int> Ports { get; init; } = [];
+
     /// <summary>Added to the container's variables. Null takes one away.</summary>
     public IReadOnlyDictionary<string, string?> Environment { get; init; } = new Dictionary<string, string?>();
 }
@@ -57,6 +61,15 @@ internal sealed record StopInSandbox : ContainerSandboxRequest
 
     /// <summary>How long it may take to end by itself; null for as long as it wants, zero to end it at once.</summary>
     public TimeSpan? Grace { get; init; }
+}
+
+/// <summary>
+/// Connects to a port that a process of the sandbox offers. What follows the request on the standard input of <c>hpd-sandbox-run</c> goes to the
+/// port, and what the port sends comes back on its output, after the byte that says it answered (<see cref="SandboxPorts"/>).
+/// </summary>
+internal sealed record ConnectToSandbox : ContainerSandboxRequest
+{
+    public required int Port { get; init; }
 }
 
 /// <summary>Ends all processes of a sandbox and what only it used.</summary>

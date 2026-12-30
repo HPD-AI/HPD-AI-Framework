@@ -13,6 +13,8 @@ public sealed class SandboxServiceSupervisor : ISandboxServiceMonitor, IAsyncDis
     private static readonly TimeSpan DefaultReadinessTimeout = TimeSpan.FromSeconds(30);
     private static readonly TimeSpan SettleInterval = TimeSpan.FromMilliseconds(500);
     private static readonly TimeSpan ProbeInterval = TimeSpan.FromMilliseconds(250);
+    private static readonly TimeSpan PortProbeInterval = TimeSpan.FromMilliseconds(50);
+    private const int MostPorts = 16;
 
     private readonly IProcessProvider _provider;
     private readonly TargetHandle<ExecutionUnit> _target;
@@ -55,6 +57,8 @@ public sealed class SandboxServiceSupervisor : ISandboxServiceMonitor, IAsyncDis
         ArgumentNullException.ThrowIfNull(isolation);
         ArgumentNullException.ThrowIfNull(services);
         Validate(services);
+        if (provider is not IProcessPortProvider && services.Any(static service => service.Ports.Count > 0))
+            throw new SandboxRequestException(SandboxErrorCodes.CapabilityUnsupported, $"Services of '{provider.ProviderId.Value}' cannot offer ports.");
         var supervisor = new SandboxServiceSupervisor(provider, target, isolation, diagnostics);
         try
         {
@@ -74,6 +78,25 @@ public sealed class SandboxServiceSupervisor : ISandboxServiceMonitor, IAsyncDis
         }
     }
 
+    /// <summary>Connects to a port that one of the services named.</summary>
+    public async ValueTask<Stream> ConnectAsync(int port, CancellationToken cancellationToken = default)
+    {
+        Supervised? service;
+        lock (_gate) service = _services.FirstOrDefault(candidate => candidate.Request.Ports.Contains(port));
+        if (service is null)
+            throw new SandboxRequestException(
+                SandboxErrorCodes.RequestInvalid, $"No service of the sandbox names port {port} in {nameof(SandboxServiceRequest.Ports)}.");
+        var status = service.Status;
+        if (status.State != SandboxServiceState.Ready)
+            throw new SandboxRequestException(
+                SandboxErrorCodes.ServiceNotReady,
+                $"Port {port} belongs to service '{status.Name}', which is {status.State}{(status.Message is { } message ? $": {message}" : "")}.");
+        return await ReachAsync(port, cancellationToken).ConfigureAwait(false);
+    }
+
+    private ValueTask<Stream> ReachAsync(int port, CancellationToken cancellationToken) =>
+        ((IProcessPortProvider)_provider).ConnectAsync(_target, port, cancellationToken);
+
     /// <summary>Stops services in reverse declaration order. Idempotent.</summary>
     public async ValueTask StopAsync()
     {
@@ -92,9 +115,11 @@ public sealed class SandboxServiceSupervisor : ISandboxServiceMonitor, IAsyncDis
         catch (Exception error) { _diagnostics?.Invoke($"service-changed handler failed: {error.Message}"); }
     }
 
-    private ProcessInvocationSpec Spec(IReadOnlyList<string> command, IReadOnlyDictionary<string, string> environment, bool background) => new()
+    private ProcessInvocationSpec Spec(
+        IReadOnlyList<string> command, IReadOnlyDictionary<string, string> environment, bool background, IReadOnlyList<int>? ports = null) => new()
     {
         Target = _target,
+        Ports = ports ?? [],
         Role = background ? ProcessRole.Sidecar : ProcessRole.Exec,
         Command = new ProcessCommandSpec
         {
@@ -127,6 +152,8 @@ public sealed class SandboxServiceSupervisor : ISandboxServiceMonitor, IAsyncDis
         private Task _loop = Task.CompletedTask;
         private IProcessInvocationHandle? _current;
         private int _incarnation;
+
+        public SandboxServiceRequest Request => request;
 
         public SandboxServiceStatus Status { get; private set; } =
             new(request.Name, SandboxServiceState.Starting, 0, ChangedAt: DateTimeOffset.UtcNow);
@@ -183,7 +210,7 @@ public sealed class SandboxServiceSupervisor : ISandboxServiceMonitor, IAsyncDis
                 try
                 {
                     var process = await owner._provider.StartAsync(
-                        owner.Spec(request.Command, request.Environment, background: true),
+                        owner.Spec(request.Command, request.Environment, background: true, request.Ports),
                         owner._diagnostics is null ? null : new DiagnosticsSink(request.Name, owner._diagnostics),
                         // Not the stop token: a provider may tie the process's wait to it, and stopping must be a
                         // graceful stop of the process, not a cancelled wait followed by a disposal that kills it.
@@ -206,6 +233,13 @@ public sealed class SandboxServiceSupervisor : ISandboxServiceMonitor, IAsyncDis
                     }
                 }
                 catch (OperationCanceledException) when (token.IsCancellationRequested) { break; }
+                catch (SandboxRequestException refused) when (refused.Code is SandboxErrorCodes.CapabilityUnsupported or SandboxErrorCodes.RequestInvalid)
+                {
+                    // It would be refused every time.
+                    Set(SandboxServiceState.Failed, restarts, null, refused.Message);
+                    _ready.TrySetException(refused);
+                    return;
+                }
                 catch (Exception error) { failure = error.Message; }
                 if (token.IsCancellationRequested) break;
 
@@ -243,11 +277,9 @@ public sealed class SandboxServiceSupervisor : ISandboxServiceMonitor, IAsyncDis
         {
             try
             {
-                if (request.ReadinessCommand is not { } probe)
-                {
+                if (request.ReadinessCommand is null && request.Ports.Count == 0)
                     await Task.Delay(SettleInterval, token).ConfigureAwait(false);
-                }
-                else
+                if (request.ReadinessCommand is { } probe)
                 {
                     while (true)
                     {
@@ -259,6 +291,14 @@ public sealed class SandboxServiceSupervisor : ISandboxServiceMonitor, IAsyncDis
                         await Task.Delay(ProbeInterval, token).ConfigureAwait(false);
                     }
                 }
+                foreach (int port in request.Ports)
+                {
+                    while (!await AnswersAsync(port, token).ConfigureAwait(false))
+                    {
+                        if (Volatile.Read(ref _incarnation) != incarnation) return;
+                        await Task.Delay(PortProbeInterval, token).ConfigureAwait(false);
+                    }
+                }
                 if (Volatile.Read(ref _incarnation) != incarnation) return;
                 Set(SandboxServiceState.Ready, restarts, Status.LastExitCode, null);
                 _ready.TrySetResult();
@@ -268,6 +308,16 @@ public sealed class SandboxServiceSupervisor : ISandboxServiceMonitor, IAsyncDis
             {
                 owner._diagnostics?.Invoke($"service '{request.Name}' readiness probe failed: {error.Message}");
             }
+        }
+
+        private async Task<bool> AnswersAsync(int port, CancellationToken token)
+        {
+            try
+            {
+                await using var connection = await owner.ReachAsync(port, token).ConfigureAwait(false);
+                return true;
+            }
+            catch (IOException) { return false; }
         }
 
         private void Fail(string message) =>
@@ -301,6 +351,7 @@ public sealed class SandboxServiceSupervisor : ISandboxServiceMonitor, IAsyncDis
     private static void Validate(IReadOnlyList<SandboxServiceRequest> services)
     {
         var names = new HashSet<string>(StringComparer.Ordinal);
+        var ports = new HashSet<int>();
         foreach (var service in services)
         {
             string? wrong =
@@ -309,6 +360,9 @@ public sealed class SandboxServiceSupervisor : ISandboxServiceMonitor, IAsyncDis
                 : !names.Add(service.Name) ? "is declared twice"
                 : service.Command.Count == 0 || service.Command.Any(a => a.Contains('\0')) ? "needs a NUL-free command"
                 : service.ReadinessCommand is { } ready && (ready.Count == 0 || ready.Any(a => a.Contains('\0'))) ? "has an invalid readiness command"
+                : service.Ports.Count > MostPorts ? $"offers more than {MostPorts} ports"
+                : service.Ports.Any(port => port is < 1 or > ushort.MaxValue) ? "offers a port that is not between 1 and 65535"
+                : service.Ports.Any(port => !ports.Add(port)) ? "offers a port that is offered already"
                 : service.MaxRestarts < 0 ? "cannot have a negative MaxRestarts"
                 : service.ReadinessTimeout is { } timeout && timeout <= TimeSpan.Zero ? "must have a positive readiness timeout"
                 : null;

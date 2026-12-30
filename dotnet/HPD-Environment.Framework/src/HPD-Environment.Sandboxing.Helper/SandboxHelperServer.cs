@@ -79,6 +79,10 @@ internal sealed class SandboxHelperServer(string programs) : IAsyncDisposable
                 if (Open(stop.Sandbox).Stop(stop.Process) is { } process)
                     await EndAsync(process, stop.Grace).ConfigureAwait(false);
                 return ["done"];
+            case ConnectToSandbox connect:
+                return _sandboxes.TryGetValue(connect.Sandbox, out var offering)
+                    ? ["connect", Path.Combine(SandboxPorts.Folder(offering.TemporaryFiles), SandboxPorts.Name(connect.Port))]
+                    : ["failed", "The sandbox has ended."];
             case CloseSandbox close:
                 await CloseAsync(close.Sandbox).ConfigureAwait(false);
                 return ["done"];
@@ -97,7 +101,8 @@ internal sealed class SandboxHelperServer(string programs) : IAsyncDisposable
             ProviderExtensions = [.. run.Rules.ProviderExtensions, SandboxPrivateTemp.Extension(sandbox.TemporaryFiles)],
         };
         var command = CommandInvocation.From(
-            run.FileName ?? LinuxSandboxInit.InSandbox, run.FileName is null ? [LinuxSandboxInit.Check] : run.Arguments, run.WorkingDirectory);
+            run.FileName ?? LinuxSandboxInit.InSandbox, run.FileName is null ? [LinuxSandboxInit.Check] : run.Arguments, run.WorkingDirectory)
+            with { Ports = run.Ports };
         var prepared = await _manager.WrapCommandAsync(command, rules, run.Sandbox, cancellationToken).ConfigureAwait(false);
 
         if (LinuxProcess.Find(client) is not { } process || !sandbox.Start(run.Process, process))

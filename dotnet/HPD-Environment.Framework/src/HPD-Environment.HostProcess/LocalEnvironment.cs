@@ -26,6 +26,26 @@ public sealed class LocalEnvironment(string? folder = null, ILogger<HostProcessP
     protected override ProcessIsolationPolicy BaseIsolation { get; } =
         ProcessIsolationPolicy.Default with { Mode = ProcessIsolationMode.Isolated };
 
+    protected override string? RejectUnixSockets(SandboxInternet internet) =>
+        !OperatingSystem.IsLinux() ? "on this system that is only possible in an environment that is a container or a virtual machine."
+        : internet.Mode == NetworkEgressMode.Unrestricted ? "with all of the internet they could reach those of this machine. Name the domains instead."
+        : null;
+
+    // The network of its own covers the sockets that are not files, and the view those that are: it has no /run, no /var and no homes.
+    protected override ProcessIsolationPolicy AllowUnixSockets(ProcessIsolationPolicy isolation) => base.AllowUnixSockets(isolation) with
+    {
+        Filesystem = isolation.Filesystem with { RootView = FilesystemRootView.SystemOnly },
+    };
+
+    // Windows lets nothing outside an AppContainer connect to a port inside.
+    protected override bool PortsOffered => !OperatingSystem.IsWindows();
+
+    protected override string? SharesPorts(SandboxInternet internet) => OperatingSystem.IsMacOS()
+        ? "a sandbox on macOS has no network of its own" : base.SharesPorts(internet);
+
+    protected override ProcessIsolationPolicy SharePorts(ProcessIsolationPolicy isolation) => OperatingSystem.IsMacOS()
+        ? isolation with { Interactive = isolation.Interactive with { AllowLocalBinding = true } } : isolation;
+
     protected override string? RejectFolder(string name, FolderDefinition folder) =>
         folder.Copy ? "this machine's folders are used directly, so it cannot be copied." : null;
 

@@ -86,6 +86,23 @@ public abstract class ProvisionedEnvironment : IAgentEnvironment
     /// <summary>Why a desktop cannot have this folder; null when it can.</summary>
     protected virtual string? RejectDesktopFolder(string name, FolderDefinition folder) => null;
 
+    /// <summary>Whether services of a sandbox can offer ports at all.</summary>
+    protected virtual bool PortsOffered => true;
+
+    /// <summary>Why other programs could reach the ports of a sandbox with this internet access; null when it has a network of its own.</summary>
+    protected virtual string? SharesPorts(SandboxInternet internet) => internet.Mode == NetworkEgressMode.Unrestricted
+        ? "a sandbox with all of the internet has no network of its own" : null;
+
+    /// <summary>Lets the services of a sandbox without a network of its own listen at ports, where that is not allowed anyway.</summary>
+    protected virtual ProcessIsolationPolicy SharePorts(ProcessIsolationPolicy isolation) => isolation;
+
+    /// <summary>Why programs of a sandbox cannot be let use Unix sockets among each other without reaching others; null when they can.</summary>
+    protected virtual string? RejectUnixSockets(SandboxInternet internet) => null;
+
+    /// <summary>Lets the programs of a sandbox use Unix sockets, with none but their own in reach.</summary>
+    protected virtual ProcessIsolationPolicy AllowUnixSockets(ProcessIsolationPolicy isolation) =>
+        isolation with { UnixSockets = new UnixSocketAccessPolicy { AllowAll = true } };
+
     /// <summary>The internet access of every desktop.</summary>
     protected virtual SandboxInternet DesktopInternet => SandboxInternet.Blocked;
 
@@ -167,7 +184,7 @@ public abstract class ProvisionedEnvironment : IAgentEnvironment
     internal async Task<OpenCustomPart> OpenPartAsync(
         ProvisionedPlace place, string name, CustomPartDefinition part, CancellationToken cancellationToken)
     {
-        var start = new PartStart(name, async (services, token) =>
+        var start = new PartStart(name, async (needs, token) =>
         {
             var sandbox = part.Sandbox ?? throw new InvalidOperationException(
                 $"Part '{name}' opens a sandbox and does not say which one. Set {nameof(CustomPartDefinition.Sandbox)} in its definition.");
@@ -177,7 +194,17 @@ public abstract class ProvisionedEnvironment : IAgentEnvironment
                     folder.Key, folder.Value, folder.Value.ReadOnly || sandbox.ReadOnly ? FolderAccess.ReadOnly : FolderAccess.ReadWrite)).ToArray(),
                 Folders.Where(folder => !has.Contains(folder.Key)).Select(static folder => folder.Value).ToArray(),
                 InternetOf(sandbox));
-            return await place.OpenAsync(request with { Services = services ?? [] }, token).ConfigureAwait(false);
+            if (needs.UnixSockets)
+            {
+                if (RejectUnixSockets(InternetOf(sandbox)) is { } reason)
+                    throw new AgentEnvironmentException(
+                        EnvironmentErrorCodes.FeatureMissing, $"Part '{name}': its programs cannot have Unix sockets: {reason}");
+                request = request with { Isolation = AllowUnixSockets(request.Isolation) };
+            }
+
+            if (needs.Services.Any(static service => service.Ports.Count > 0))
+                request = WithPorts(name, sandbox, request);
+            return await place.OpenAsync(request with { Services = needs.Services }, token).ConfigureAwait(false);
         });
         try
         {
@@ -194,19 +221,47 @@ public abstract class ProvisionedEnvironment : IAgentEnvironment
     }
 
     private sealed class PartStart(
-        string name, Func<IReadOnlyList<SandboxServiceRequest>?, CancellationToken, Task<ProvisionedUnit>> open) : IEnvironmentPartStart
+        string name, Func<PartSandboxRequest, CancellationToken, Task<ProvisionedUnit>> open) : IEnvironmentPartStart
     {
         public string Name => name;
         public ProvisionedUnit? Unit { get; private set; }
 
-        public async ValueTask<IAgentEnvironmentAccess> OpenSandboxAsync(
-            IReadOnlyList<SandboxServiceRequest>? services = null, CancellationToken cancellationToken = default)
+        public async ValueTask<IEnvironmentPartSandbox> OpenSandboxAsync(
+            PartSandboxRequest? request = null, CancellationToken cancellationToken = default)
         {
             if (Unit is not null)
                 throw new InvalidOperationException($"Part '{name}' already opened its sandbox.");
-            Unit = await open(services, cancellationToken).ConfigureAwait(false);
-            return ProvisionedEnvironmentSession.Grant(name, Unit.Sandbox, commands: true, escape: false, desktop: null, parts: []);
+            Unit = await open(request ?? new(), cancellationToken).ConfigureAwait(false);
+            return new PartSandbox(
+                ProvisionedEnvironmentSession.Grant(name, Unit.Sandbox, commands: true, escape: false, desktop: null, parts: []), Unit.Sandbox);
         }
+    }
+
+    private sealed class PartSandbox(IAgentEnvironmentAccess access, ProvisionedSandbox sandbox) : IEnvironmentPartSandbox
+    {
+        public string Sandbox => access.Sandbox;
+        public EnvironmentFileAccess? Files => access.Files;
+        public EnvironmentCommandAccess? Commands => access.Commands;
+        public IAgentDesktop? Desktop => access.Desktop;
+        public IReadOnlyList<IAgentEnvironmentPart> Parts => access.Parts;
+        public ValueTask<Stream> ConnectAsync(int port, CancellationToken cancellationToken = default) => sandbox.ConnectAsync(port, cancellationToken);
+    }
+
+    /// <summary>Lets a part's services offer ports, or refuses when others could use them and the definition does not accept that.</summary>
+    private SandboxSessionRequest WithPorts(string name, SandboxDefinition sandbox, SandboxSessionRequest request)
+    {
+        if (!PortsOffered)
+            throw new AgentEnvironmentException(
+                EnvironmentErrorCodes.FeatureMissing,
+                $"Part '{name}': services cannot offer ports in a sandbox here. Use an environment that is a container or a virtual machine.");
+        if (SharesPorts(InternetOf(sandbox)) is not { } reason)
+            return request;
+        if (!sandbox.AllowSharedPorts)
+            throw new AgentEnvironmentException(
+                EnvironmentErrorCodes.FeatureMissing,
+                $"Part '{name}': {reason}, so other programs could use the ports of its services. Set {nameof(SandboxDefinition.AllowSharedPorts)} " +
+                "in its sandbox to accept that, or use an environment that is a container or a virtual machine, with less than all of the internet.");
+        return request with { Isolation = SharePorts(request.Isolation) };
     }
 
     internal SandboxInternet InternetOfDesktops => DesktopInternet;

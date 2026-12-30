@@ -6,12 +6,13 @@ using System.Runtime.CompilerServices;
 using System.Text.Json;
 using System.Threading.Channels;
 using HPD.Environment.Contracts;
+using HPD.Environment.Sandboxing;
 using HPD.Environment.Sandboxing.Programs;
 using HPD.Environment.Runtime;
 using HPD.Environment.Sandboxing.Container;
 
 internal sealed class DockerContainersProcessProvider(DockerContainersProviderState state)
-    : IProcessProvider, IRetainedProcessProvider
+    : IProcessProvider, IRetainedProcessProvider, IProcessPortProvider
 {
     private static readonly HashSet<string> AllowedComposeOperations =
         new(StringComparer.Ordinal)
@@ -209,6 +210,21 @@ internal sealed class DockerContainersProcessProvider(DockerContainersProviderSt
         return lookup.Entry!;
     }
 
+    /// <summary>
+    /// A command of the engine's carries the connection: the container has no network, and the engine alone reaches into it.
+    /// </summary>
+    public async ValueTask<Stream> ConnectAsync(TargetHandle<ExecutionUnit> unit, int port, CancellationToken cancellationToken = default)
+    {
+        string id = RequireReadyUnit(unit).Resource.Id.Value;
+        var sandbox = state.GetSandboxContainer(id) ??
+            throw new SandboxRequestException(SandboxErrorCodes.CapabilityUnsupported, "Only a process in a sandbox can offer ports.");
+        var (connection, said) = await DockerContainersCli.ConnectAsync(
+            state.Options, state.EngineSocket,
+            ["exec", "--interactive", "--workdir", "/", sandbox.ContainerId, SandboxPrograms.Run, SandboxPrograms.Socket],
+            new ConnectToSandbox { Sandbox = sandbox.ExecutionUnitId, Port = port }.ToBytes(), cancellationToken).ConfigureAwait(false);
+        return await SandboxPorts.AnsweredAsync(connection, port, cancellationToken, said).ConfigureAwait(false);
+    }
+
     /// <summary>A command in a sandbox of the shared container. The unit's rules hold for it whatever it asks for.</summary>
     private DockerContainersResolvedCommand ResolveSandboxCommand(ProcessInvocationSpec spec, DockerContainersSandboxContainer sandbox)
     {
@@ -226,6 +242,7 @@ internal sealed class DockerContainersProcessProvider(DockerContainersProviderSt
             FileName = spec.Command.FileName,
             Arguments = spec.Command.Arguments,
             WorkingDirectory = workingDirectory,
+            Ports = spec.Ports,
             Environment = spec.Command.Environment,
         };
         return new DockerContainersResolvedCommand(

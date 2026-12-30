@@ -2,6 +2,7 @@ namespace HPD.Environment.Containers.Docker;
 
 using System.Diagnostics;
 using System.Text;
+using HPD.Environment.Sandboxing.Container;
 
 internal static class DockerContainersCli
 {
@@ -63,44 +64,7 @@ internal static class DockerContainersCli
         Func<Stream, CancellationToken, Task>? input = null,
         Func<Stream, CancellationToken, Task>? output = null)
     {
-        string docker = ResolvePath(options);
-        var start = new ProcessStartInfo
-        {
-            FileName = docker,
-            RedirectStandardInput = input is not null,
-            RedirectStandardOutput = true,
-            RedirectStandardError = true,
-            UseShellExecute = false,
-            CreateNoWindow = true,
-            WorkingDirectory = options.WorkloadStateRoot ??
-                Path.GetTempPath(),
-        };
-        start.Environment.Clear();
-        start.Environment["PATH"] =
-            "/usr/local/bin:/opt/homebrew/bin:/usr/bin:/bin";
-        start.Environment["HOME"] =
-            options.WorkloadStateRoot ?? Path.GetTempPath();
-        if (socketPath is not null)
-        {
-            start.Environment["DOCKER_HOST"] =
-                $"unix://{socketPath}";
-        }
-        foreach (string argument in
-                 EngineArguments(socketPath, arguments))
-        {
-            start.ArgumentList.Add(argument);
-        }
-        Directory.CreateDirectory(start.WorkingDirectory);
-
-        using var process = new Process
-        {
-            StartInfo = start,
-        };
-        if (!process.Start())
-        {
-            throw new InvalidOperationException(
-                "DockerContainers.DockerCliStartFailed: the Docker CLI process did not start.");
-        }
+        using var process = Start(options, socketPath, arguments, withInput: input is not null);
         Task<string> stderr =
             process.StandardError.ReadToEndAsync(cancellationToken);
         using var deadline =
@@ -161,5 +125,91 @@ internal static class DockerContainersCli
             }
             return string.Empty;
         }
+    }
+
+    /// <summary>
+    /// Runs a command that carries a connection on its standard input and output, and ends when its input does.
+    /// </summary>
+    /// <param name="first">What it gets ahead of the connection's own bytes.</param>
+    /// <returns>The connection, and, once the command has ended, what it said on its standard error.</returns>
+    public static async Task<(CarriedConnection Connection, Task<string> Said)> ConnectAsync(
+        DockerContainersProviderOptions options, string? socketPath, IReadOnlyList<string> arguments, ReadOnlyMemory<byte> first,
+        CancellationToken cancellationToken)
+    {
+        var process = Start(options, socketPath, arguments, withInput: true);
+        var said = process.StandardError.ReadToEndAsync(CancellationToken.None);
+        Stream input = process.StandardInput.BaseStream, output = process.StandardOutput.BaseStream;
+        var connection = new CarriedConnection(output.ReadAsync, WriteAsync, CloseAsync);
+        try
+        {
+            await connection.WriteAsync(first, cancellationToken).ConfigureAwait(false);
+            return (connection, said);
+        }
+        catch
+        {
+            await connection.DisposeAsync().ConfigureAwait(false);
+            throw;
+        }
+
+        async ValueTask WriteAsync(ReadOnlyMemory<byte> bytes, CancellationToken token)
+        {
+            await input.WriteAsync(bytes, token).ConfigureAwait(false);
+            await input.FlushAsync(token).ConfigureAwait(false);
+        }
+
+        async Task CloseAsync()
+        {
+            try
+            {
+                input.Close();
+                await process.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(5)).ConfigureAwait(false);
+            }
+            catch (Exception error) when (error is IOException or TimeoutException)
+            {
+                try { process.Kill(entireProcessTree: true); }
+                catch (InvalidOperationException) { }
+            }
+            finally
+            {
+                process.Dispose();
+            }
+        }
+    }
+
+    private static Process Start(
+        DockerContainersProviderOptions options, string? socketPath, IReadOnlyList<string> arguments, bool withInput)
+    {
+        string docker = ResolvePath(options);
+        var start = new ProcessStartInfo
+        {
+            FileName = docker,
+            RedirectStandardInput = withInput,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            UseShellExecute = false,
+            CreateNoWindow = true,
+            WorkingDirectory = options.WorkloadStateRoot ??
+                Path.GetTempPath(),
+        };
+        start.Environment.Clear();
+        start.Environment["PATH"] =
+            "/usr/local/bin:/opt/homebrew/bin:/usr/bin:/bin";
+        start.Environment["HOME"] =
+            options.WorkloadStateRoot ?? Path.GetTempPath();
+        if (socketPath is not null)
+        {
+            start.Environment["DOCKER_HOST"] =
+                $"unix://{socketPath}";
+        }
+        foreach (string argument in
+                 EngineArguments(socketPath, arguments))
+        {
+            start.ArgumentList.Add(argument);
+        }
+        Directory.CreateDirectory(start.WorkingDirectory);
+
+        return Process.Start(start) ??
+            throw new InvalidOperationException(
+                "DockerContainers.DockerCliStartFailed: the Docker CLI process did not start.");
     }
 }

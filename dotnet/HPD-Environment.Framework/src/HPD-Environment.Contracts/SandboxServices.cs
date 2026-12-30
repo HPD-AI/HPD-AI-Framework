@@ -28,6 +28,12 @@ public sealed record SandboxServiceRequest
     public IReadOnlyDictionary<string, string> Environment { get; init; } =
         new Dictionary<string, string>(StringComparer.Ordinal);
 
+    /// <summary>
+    /// The ports of 127.0.0.1 it listens at that whoever opened the sandbox may connect to, each offered by one service of the sandbox only.
+    /// It is ready when all of them answer. Nothing else can reach a port of a sandbox with a network of its own.
+    /// </summary>
+    public IReadOnlyList<int> Ports { get; init; } = [];
+
     public SandboxServiceRestart Restart { get; init; } = SandboxServiceRestart.OnFailure;
 
     /// <summary>Restarts allowed before the service is marked <see cref="SandboxServiceState.Failed"/>.</summary>
@@ -37,8 +43,8 @@ public sealed record SandboxServiceRequest
     public TimeSpan? ReadinessTimeout { get; init; }
 
     /// <summary>
-    /// Run repeatedly inside the unit until it exits 0. Without one the service is ready once it has started and
-    /// not exited within a short settle interval.
+    /// Run repeatedly inside the unit until it exits 0. Without one, and without <see cref="Ports"/>, the service is ready once it has
+    /// started and not exited within a short settle interval.
     /// </summary>
     public IReadOnlyList<string>? ReadinessCommand { get; init; }
 }

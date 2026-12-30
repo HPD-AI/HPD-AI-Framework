@@ -1,9 +1,10 @@
 /*
  * The first process inside a Linux sandbox. It starts one command that can open no Unix socket and no socket of a virtual machine,
- * collects the processes the command leaves behind, and carries connections to 127.0.0.1 inside the sandbox to Unix sockets that were
- * bound into it, behind which the internet filter listens.
+ * collects the processes the command leaves behind, and carries connections over the sandbox's edge: those to 127.0.0.1 inside go to Unix
+ * sockets that were bound into it, behind which the internet filter listens (--forward), and those to a Unix socket it makes in a folder
+ * that was bound into it go to a port of the command's on 127.0.0.1 (--port). The sandbox itself has no network.
  *
- * Usage: hpd-sandbox-init [--allow-unix-sockets] [--forward PORT SOCKET]... -- COMMAND [ARGUMENT]...
+ * Usage: hpd-sandbox-init [--allow-unix-sockets] [--forward PORT SOCKET]... [--port PORT SOCKET]... -- COMMAND [ARGUMENT]...
  *
  *        hpd-sandbox-init --check, which only succeeds
  *
@@ -32,6 +33,7 @@
 #include <linux/audit.h>
 #include <linux/filter.h>
 #include <linux/seccomp.h>
+#include <netinet/tcp.h>
 
 #define FAILED 126
 
@@ -150,17 +152,19 @@ static void refuse_sockets(int allow_unix_sockets) {
         fail("cannot refuse sockets");
 }
 
-/* ---- Connections to the filter ---- */
+/* ---- Connections to the filter and to the command's ports ---- */
 
-#define MAX_FORWARDS 4
+#define MAX_FORWARDS 32
 #define BUFFER_SIZE 65536
 
-static struct forward { int listener; const char *path; } forwards[MAX_FORWARDS];
+/* What is accepted at the listener goes on to a Unix socket outside or, with a port, to the command. */
+static struct forward { int listener; const char *path; uint16_t port; } forwards[MAX_FORWARDS];
 static int forward_count;
 
 /* Bytes read from ends[i] wait in buffers[i] until ends[!i] takes them. */
 struct link {
     int ends[2];
+    int opening; /* The connection to ends[1] is not there yet. */
     int ended[2];
     size_t start[2], stop[2];
     char buffers[2][BUFFER_SIZE];
@@ -169,20 +173,65 @@ struct link {
 static struct link **links;
 static int link_count, link_room;
 
-static void add_forward(const char *port, const char *path) {
+static void add(struct forward forward, const char *option) {
     if (forward_count == MAX_FORWARDS) {
         errno = E2BIG;
-        fail("--forward");
+        fail(option);
     }
+    forwards[forward_count++] = forward;
+}
 
-    struct sockaddr_in address = { .sin_family = AF_INET, .sin_port = htons((uint16_t)atoi(port)) };
+static struct sockaddr_in loopback(uint16_t port) {
+    struct sockaddr_in address = { .sin_family = AF_INET, .sin_port = htons(port) };
     address.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    return address;
+}
+
+static struct sockaddr_un unix_address(const char *path) {
+    struct sockaddr_un address = { .sun_family = AF_UNIX };
+    strncpy(address.sun_path, path, sizeof address.sun_path - 1);
+    return address;
+}
+
+static void add_forward(const char *port, const char *path) {
+    struct sockaddr_in address = loopback((uint16_t)atoi(port));
     int listener = socket(AF_INET, SOCK_STREAM | SOCK_CLOEXEC | SOCK_NONBLOCK, 0);
     int yes = 1;
     if (listener < 0 || setsockopt(listener, SOL_SOCKET, SO_REUSEADDR, &yes, sizeof yes) != 0 ||
         bind(listener, (struct sockaddr *)&address, sizeof address) != 0 || listen(listener, 128) != 0)
         fail("cannot listen for the internet filter");
-    forwards[forward_count++] = (struct forward){ listener, path };
+    add((struct forward){ .listener = listener, .path = path }, "--forward");
+}
+
+/* A port of the command's own, offered outside as a Unix socket. */
+static void add_port(const char *port, const char *path) {
+    struct sockaddr_un address = unix_address(path);
+    int listener = socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC | SOCK_NONBLOCK, 0);
+    unlink(path); /* The one of the process before this one. */
+    if (listener < 0 || bind(listener, (struct sockaddr *)&address, sizeof address) != 0 || listen(listener, 128) != 0)
+        fail("cannot offer a port");
+    add((struct forward){ .listener = listener, .port = (uint16_t)atoi(port) }, "--port");
+}
+
+/* Returns a socket on its way to where the forward leads, or -1. */
+static int reach(const struct forward *forward) {
+    int server = socket(forward->port != 0 ? AF_INET : AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC | (forward->port != 0 ? SOCK_NONBLOCK : 0), 0);
+    if (server < 0)
+        return -1;
+    int reached;
+    if (forward->port != 0) {
+        struct sockaddr_in address = loopback(forward->port);
+        int yes = 1;
+        setsockopt(server, IPPROTO_TCP, TCP_NODELAY, &yes, sizeof yes);
+        reached = connect(server, (struct sockaddr *)&address, sizeof address) == 0 || errno == EINPROGRESS;
+    } else {
+        struct sockaddr_un address = unix_address(forward->path);
+        reached = connect(server, (struct sockaddr *)&address, sizeof address) == 0 && fcntl(server, F_SETFL, O_NONBLOCK) == 0;
+    }
+    if (reached)
+        return server;
+    close(server);
+    return -1;
 }
 
 static void open_link(const struct forward *forward) {
@@ -190,9 +239,7 @@ static void open_link(const struct forward *forward) {
     if (client < 0)
         return;
 
-    struct sockaddr_un address = { .sun_family = AF_UNIX };
-    strncpy(address.sun_path, forward->path, sizeof address.sun_path - 1);
-    int server = socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0);
+    int server = reach(forward);
     struct link *link = calloc(1, sizeof *link);
     if (link_count == link_room) {
         int room = link_room == 0 ? 16 : link_room * 2;
@@ -202,8 +249,7 @@ static void open_link(const struct forward *forward) {
             link_room = room;
         }
     }
-    if (server < 0 || link == NULL || link_count == link_room ||
-        connect(server, (struct sockaddr *)&address, sizeof address) != 0 || fcntl(server, F_SETFL, O_NONBLOCK) != 0) {
+    if (server < 0 || link == NULL || link_count == link_room) {
         close(client);
         if (server >= 0)
             close(server);
@@ -213,6 +259,7 @@ static void open_link(const struct forward *forward) {
 
     link->ends[0] = client;
     link->ends[1] = server;
+    link->opening = forward->port != 0;
     links[link_count++] = link;
 }
 
@@ -222,6 +269,16 @@ static int waiting(const struct link *link, int side) {
 
 /* Moves what can be moved. Returns whether the link is still of use. */
 static int move(struct link *link) {
+    if (link->opening) {
+        int error = 0;
+        socklen_t size = sizeof error;
+        if (getsockopt(link->ends[1], SOL_SOCKET, SO_ERROR, &error, &size) != 0 || error != 0)
+            return 0;
+        link->opening = 0;
+        /* Whoever connected cannot see this side. One byte ahead of the command's own tells them that it answered. */
+        link->buffers[1][0] = 1;
+        link->stop[1] = 1;
+    }
     for (int side = 0; side < 2; side++) {
         int from = link->ends[side], to = link->ends[!side];
         if (!waiting(link, side) && !link->ended[side]) {
@@ -271,6 +328,10 @@ static void serve(pid_t command, int signals) {
         for (int i = 0; i < link_count; i++) {
             const struct link *link = links[i];
             for (int side = 0; side < 2; side++) {
+                if (link->opening) {
+                    polls[fixed + 2 * i + side] = (struct pollfd){ .fd = side == 1 ? link->ends[1] : -1, .events = POLLOUT };
+                    continue;
+                }
                 short events = (short)((!waiting(link, side) && !link->ended[side] ? POLLIN : 0) | (waiting(link, !side) ? POLLOUT : 0));
                 /* An end nothing is wanted of is left out, or its hang-up would wake this loop without end. */
                 polls[fixed + 2 * i + side] = (struct pollfd){ .fd = events != 0 ? link->ends[side] : -1, .events = events };
@@ -324,12 +385,15 @@ int main(int argc, char *argv[]) {
         } else if (strcmp(argv[next], "--forward") == 0 && next + 2 < argc) {
             add_forward(argv[next + 1], argv[next + 2]);
             next += 2;
+        } else if (strcmp(argv[next], "--port") == 0 && next + 2 < argc) {
+            add_port(argv[next + 1], argv[next + 2]);
+            next += 2;
         } else {
             break;
         }
     }
     if (next + 1 >= argc || strcmp(argv[next], "--") != 0) {
-        fprintf(stderr, "Usage: %s [--allow-unix-sockets] [--forward PORT SOCKET]... -- COMMAND [ARGUMENT]...\n", argv[0]);
+        fprintf(stderr, "Usage: %s [--allow-unix-sockets] [--forward PORT SOCKET]... [--port PORT SOCKET]... -- COMMAND [ARGUMENT]...\n", argv[0]);
         return FAILED;
     }
     char **command_line = &argv[next + 1];

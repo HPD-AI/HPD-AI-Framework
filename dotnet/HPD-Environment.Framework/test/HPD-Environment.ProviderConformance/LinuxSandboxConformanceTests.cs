@@ -49,6 +49,55 @@ public abstract class LinuxSandboxConformanceTests : AgentEnvironmentConformance
     }
 
     [SkippableFact]
+    public async Task AService_CannotLeadAConnectionSomewhereElse()
+    {
+        RequireLinuxSandbox();
+        var environment = Create(Project);
+        environment.Parts["echo"] = new EchoDefinition
+        {
+            Sandbox = EchoSandbox,
+            Services =
+            [
+                EchoDefinition.Service("honest", 19515),
+                // It puts a link where its own port is, once the port was found to answer.
+                EchoDefinition.Service("other", 19516, "(sleep 1; rm /dev/hpd/ports/19516; ln -s 19515 /dev/hpd/ports/19516) & "),
+            ],
+        };
+        await using var session = await OpenAsync(environment);
+        var sandbox = await OpenEchoAsync(session);
+        Assert.Equal("yes", await EchoAsync(sandbox, 19516, "yes"));
+        await Task.Delay(1500);
+
+        await Assert.ThrowsAsync<IOException>(async () => await sandbox.ConnectAsync(19516));
+        Assert.Equal("yes", await EchoAsync(sandbox, 19515, "yes"));
+    }
+
+    /// <summary>Says "in" when something listens at a Unix socket, and "out" with the reason when it cannot be reached.</summary>
+    protected static string Knock(string socket) =>
+        $"perl -e 'use Socket; socket(S, PF_UNIX, SOCK_STREAM, 0) && connect(S, sockaddr_un(\"{socket}\")) and print \"in\" or print \"out: $!\"'";
+
+    [SkippableFact]
+    public async Task ProgramsOfAPart_ReachEachOtherByUnixSockets_WhenItAsksForThat()
+    {
+        RequireLinuxSandbox();
+        const string Listen =
+            "perl -e 'use Socket; socket(S, PF_UNIX, SOCK_STREAM, 0) or die $!; bind(S, sockaddr_un(\"/tmp/own\")) or die $!; listen(S, 5); $| = 1; print \"ready\\n\"; sleep 60'";
+        var environment = Create(Project);
+        environment.Parts["with"] = new EchoDefinition { Sandbox = EchoSandbox with { Folders = null }, UnixSockets = true };
+        environment.Parts["without"] = new EchoDefinition { Sandbox = EchoSandbox };
+        await using var session = await OpenAsync(environment);
+        IEnvironmentPartSandbox with = await OpenEchoAsync(session, "with"), without = await OpenEchoAsync(session, "without");
+        Skip.If((await RunAsync(with, "command -v perl")).Exit != 0, "The image has no perl.");
+
+        await using var listening = await StartAsync(with, Listen);
+        await WaitForAsync(listening, "ready");
+        Assert.Equal("in", (await RunAsync(with, Knock("/tmp/own"))).Output);
+        Assert.Equal("project-content", (await RunAsync(with, $"cat '{PathOf(with, "default", "code.txt")}'")).Output);
+        Assert.StartsWith("out: ", (await RunAsync(without, Knock("/tmp/own"))).Output);
+        Assert.Contains("ermission denied", (await RunAsync(without, Listen)).Output);
+    }
+
+    [SkippableFact]
     public async Task ACommand_CannotTouchTheProcessesOfAnotherSandbox()
     {
         RequireLinuxSandbox();

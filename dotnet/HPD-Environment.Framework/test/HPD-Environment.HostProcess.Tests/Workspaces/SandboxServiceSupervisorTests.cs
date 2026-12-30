@@ -60,6 +60,30 @@ public sealed class SandboxServiceSupervisorTests : IAsyncLifetime
     private Task<SandboxServiceSupervisor> StartAsync(params SandboxServiceRequest[] services) =>
         SandboxServiceSupervisor.StartAsync(_module.ProcessProvider, _target, Isolation, services);
 
+    [SkippableTheory]
+    [InlineData(0)]
+    [InlineData(65536)]
+    [InlineData(80, 80)]
+    public async Task PortsThatCannotBe_AreRefusedBeforeAnythingStarts(params int[] ports)
+    {
+        Skip.If(OperatingSystem.IsWindows(), "Uses a POSIX shell.");
+
+        var refused = await Assert.ThrowsAsync<SandboxRequestException>(() => StartAsync(Sh("web", "touch \"$LOG\"; sleep 30") with { Ports = ports }));
+
+        refused.Code.Should().Be(SandboxErrorCodes.RequestInvalid);
+        File.Exists(Log).Should().BeFalse();
+    }
+
+    [SkippableFact]
+    public async Task AProcessOutsideASandbox_CannotOfferPorts()
+    {
+        Skip.If(OperatingSystem.IsWindows(), "Uses a POSIX shell.");
+
+        var refused = await Assert.ThrowsAsync<SandboxRequestException>(() => StartAsync(Sh("web", "sleep 30") with { Ports = [9515] }));
+
+        refused.Code.Should().Be(SandboxErrorCodes.CapabilityUnsupported);
+    }
+
     private static async Task Eventually(Func<bool> condition, int seconds = 15)
     {
         var until = DateTime.UtcNow.AddSeconds(seconds);

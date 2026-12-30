@@ -152,7 +152,16 @@ internal sealed class LinuxProcessIsolationBackend(
             builder.WithNetworkIsolation();
         }
 
-        // 7. The command, under the first process.
+        // 7. The ports it offers.
+        if (command.Ports.Count > 0)
+        {
+            string owner = SandboxPrivateTemp.Read(rules) ?? throw new InvalidOperationException("Only a process of a sandbox can offer ports.");
+            builder.WithBind(Directory.CreateDirectory(SandboxPorts.Folder(owner)).FullName, SandboxPorts.InSandbox);
+            foreach (string port in command.Ports.Select(SandboxPorts.Name))
+                start.AddRange(["--port", port, $"{SandboxPorts.InSandbox}/{port}"]);
+        }
+
+        // 8. The command, under the first process.
         builder.WithReadOnlyBind(init, LinuxSandboxInit.InSandbox);
         if (rules.UnixSockets.AllowAll)
             start.Add("--allow-unix-sockets");

@@ -45,6 +45,8 @@ internal sealed class GrantedProcessProvider(
         if (!spec.Target.Equals(target))
             throw new AgentEnvironmentException(
                 EnvironmentErrorCodes.EscapeNotAllowed, "The process asks for a sandbox the agent was not given.");
+        if (spec.Ports.Count > 0)
+            throw new SandboxRequestException(SandboxErrorCodes.RequestInvalid, "Only a service that starts with a sandbox can offer ports.");
         if (spec.Command.WorkingDirectory is null && workingDirectory is not null)
             spec = spec with { Command = spec.Command with { WorkingDirectory = workingDirectory } };
         if (ReferenceEquals(spec.Isolation, ProcessIsolationPolicy.Default))

@@ -2,6 +2,8 @@ namespace HPD.Environment.HostProcess;
 
 using System.Buffers;
 using System.Diagnostics;
+using System.Net;
+using System.Net.Sockets;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Threading.Channels;
@@ -15,7 +17,7 @@ using HPD.Environment.Runtime;
 /// <summary>
 /// Executes and enforces sandboxed processes directly on the current host.
 /// </summary>
-internal sealed class HostProcessProcessProvider : IProcessProvider
+internal sealed class HostProcessProcessProvider : IProcessProvider, IProcessPortProvider
 {
     private readonly HostProcessProviderState _state;
     private readonly ISandboxPlanner? _sandboxPlanner;
@@ -51,6 +53,8 @@ internal sealed class HostProcessProcessProvider : IProcessProvider
         ArgumentNullException.ThrowIfNull(spec);
         cancellationToken.ThrowIfCancellationRequested();
         RequireReadyUnit(spec.Target);
+        if (spec.Ports.Count > 0)
+            RequirePorts(spec.Isolation);
         var (prepared, appContainerPlan) = await PrepareSandboxAsync(spec, cancellationToken).ConfigureAwait(false);
         // Another account's GUI session (ProcessInteractivePolicy.SessionAccount): its launcher starts the process.
         if (spec.Isolation.Interactive.SessionAccount is { } account && OperatingSystem.IsMacOS())
@@ -158,7 +162,7 @@ internal sealed class HostProcessProcessProvider : IProcessProvider
             CommandInvocation.From(
                 spec.Command.FileName,
                 spec.Command.Arguments,
-                spec.Command.WorkingDirectory),
+                spec.Command.WorkingDirectory) with { Ports = spec.Ports },
             plan,
             cancellationToken).ConfigureAwait(false);
 
@@ -186,6 +190,47 @@ internal sealed class HostProcessProcessProvider : IProcessProvider
             merged[key] = value;
 
         return merged;
+    }
+
+    private static void RequirePorts(ProcessIsolationPolicy isolation)
+    {
+        string? missing =
+            isolation.Mode is not ProcessIsolationMode.Isolated || isolation.Interactive.SessionAccount is not null
+                ? "Only a process in a sandbox can offer ports."
+            : OperatingSystem.IsLinux() ? null
+            : !OperatingSystem.IsMacOS() ? "Windows lets nothing outside a sandbox connect to a port inside."
+            : !isolation.Interactive.AllowLocalBinding
+                ? $"A sandbox on macOS has no network of its own, so its ports are open to every program. {nameof(ProcessInteractivePolicy.AllowLocalBinding)} accepts that."
+            : null;
+        if (missing is not null)
+            throw new SandboxRequestException(SandboxErrorCodes.CapabilityUnsupported, missing);
+    }
+
+    public async ValueTask<Stream> ConnectAsync(TargetHandle<ExecutionUnit> unit, int port, CancellationToken cancellationToken = default)
+    {
+        RequireReadyUnit(unit);
+        if (OperatingSystem.IsLinux())
+        {
+            string unitId = HostProcessExecutionUnitProvider.Lookup(_state, unit).Entry!.Resource.Id.Value;
+            return await SandboxPorts.ConnectAsync(_state.PrivateTemp(unitId)!, port, cancellationToken).ConfigureAwait(false);
+        }
+
+        var socket = new Socket(AddressFamily.InterNetwork, SocketType.Stream, ProtocolType.Tcp) { NoDelay = true };
+        try
+        {
+            await socket.ConnectAsync(IPAddress.Loopback, port, cancellationToken).ConfigureAwait(false);
+            return new NetworkStream(socket, ownsSocket: true);
+        }
+        catch (SocketException error)
+        {
+            socket.Dispose();
+            throw SandboxPorts.NothingAnswers(port, error);
+        }
+        catch
+        {
+            socket.Dispose();
+            throw;
+        }
     }
 
     private void RequireReadyUnit(TargetHandle<ExecutionUnit> unit)

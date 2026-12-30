@@ -51,8 +51,33 @@ public interface IEnvironmentPartStart
     /// disposed. When it ends before that, the part has ended too, and the next run that uses the part gets a new one.
     /// </summary>
     /// <param name="services">Processes that start with the sandbox and are kept running; it opens when they are ready.</param>
-    ValueTask<IAgentEnvironmentAccess> OpenSandboxAsync(
-        IReadOnlyList<SandboxServiceRequest>? services = null, CancellationToken cancellationToken = default);
+    ValueTask<IEnvironmentPartSandbox> OpenSandboxAsync(PartSandboxRequest? request = null, CancellationToken cancellationToken = default);
+}
+
+/// <summary>What a part needs of its sandbox, beside what <see cref="CustomPartDefinition.Sandbox"/> allows it.</summary>
+public sealed record PartSandboxRequest
+{
+    /// <summary>What starts in it, in order.</summary>
+    public IReadOnlyList<SandboxServiceRequest> Services { get; init; } = [];
+
+    /// <summary>
+    /// Its programs reach each other by Unix sockets, as those of a browser do. None of the machine's own may be in reach then: on this
+    /// machine the sandbox sees only its folders and the system's programs (<c>/usr</c>, <c>/opt</c>, <c>/etc</c>), and the part is refused
+    /// where that is not possible.
+    /// </summary>
+    public bool UnixSockets { get; init; }
+}
+
+/// <summary>The sandbox of a part. Only the part gets it; what tools get is up to the part.</summary>
+public interface IEnvironmentPartSandbox : IAgentEnvironmentAccess
+{
+    /// <summary>
+    /// Connects to a port that one of the services named in <see cref="SandboxServiceRequest.Ports"/>. Each call is a connection of its own,
+    /// which ends when the service does. Nothing is opened on this machine for it, so nobody else can use it.
+    /// </summary>
+    /// <exception cref="SandboxRequestException">No service named the port, or the one that did is not running.</exception>
+    /// <exception cref="IOException">Nothing answers at the port.</exception>
+    ValueTask<Stream> ConnectAsync(int port, CancellationToken cancellationToken = default);
 }
 
 /// <summary>A part an agent was given. It starts when somebody first opens it.</summary>

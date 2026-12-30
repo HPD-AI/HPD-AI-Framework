@@ -9,6 +9,9 @@ public sealed record CommandInvocation(
 {
     public string? WorkingDirectory { get; init; }
 
+    /// <summary>The ports of 127.0.0.1 it offers outside its sandbox, see <see cref="SandboxPorts"/>.</summary>
+    public IReadOnlyList<int> Ports { get; init; } = [];
+
     public static CommandInvocation From(
         string fileName,
         IEnumerable<string> arguments,

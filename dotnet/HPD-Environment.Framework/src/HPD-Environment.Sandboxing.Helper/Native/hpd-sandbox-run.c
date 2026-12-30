@@ -6,6 +6,7 @@
  *
  * A request is its length, four bytes with the lowest first, and that many bytes. The answer is a list of texts, each ended by a zero byte:
  *   "run", a number, that many arguments, a number, and that many times "NAME=value", or "NAME" for a variable to take away;
+ *   "connect" and the path of a Unix socket, to carry bytes between that and its standard input and output until one of them ends;
  *   "done"; or "failed" and the reason.
  */
 #define _GNU_SOURCE
@@ -18,6 +19,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/socket.h>
+#include <sys/stat.h>
 #include <sys/un.h>
 #include <sys/wait.h>
 #include <unistd.h>
@@ -194,6 +196,57 @@ static char **start_mapping(void) {
     return arguments;
 }
 
+/* ---- A connection to a port of a sandbox ---- */
+
+static void copy(int from, int to) {
+    static char bytes[65536];
+    for (;;) {
+        ssize_t got = read(from, bytes, sizeof bytes);
+        if (got == 0 || (got < 0 && errno != EINTR))
+            return;
+        for (ssize_t done = 0; done < got;) {
+            ssize_t sent = write(to, bytes + done, (size_t)(got - done));
+            if (sent < 0 && errno != EINTR)
+                return;
+            if (sent > 0)
+                done += sent;
+        }
+    }
+}
+
+static void ended(int number) {
+    (void)number;
+    _exit(0);
+}
+
+static int carry(const char *path) {
+    /* What runs in the sandbox can put something else at this path, so a link there is not followed. */
+    int file = open(path, O_PATH | O_NOFOLLOW | O_CLOEXEC);
+    struct stat found;
+    if (file < 0 || fstat(file, &found) != 0 || !S_ISSOCK(found.st_mode))
+        stop("the port", "nothing offers it");
+    struct sockaddr_un address = { .sun_family = AF_UNIX };
+    snprintf(address.sun_path, sizeof address.sun_path, "/proc/self/fd/%d", file);
+    int port = socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0);
+    if (port < 0 || connect(port, (struct sockaddr *)&address, sizeof address) != 0)
+        fail("the port");
+    close(file);
+
+    /* One process for each direction, so that neither waits for the other. Either ends both. */
+    signal(SIGPIPE, SIG_IGN);
+    signal(SIGCHLD, ended);
+    pid_t back = fork();
+    if (back < 0)
+        fail("fork");
+    if (back == 0) {
+        copy(port, STDOUT_FILENO);
+        _exit(0);
+    }
+    copy(STDIN_FILENO, port);
+    kill(back, SIGKILL);
+    return 0;
+}
+
 int main(int argc, char *argv[]) {
     if (argc != 2) {
         fprintf(stderr, "Usage: %s SOCKET\n", argv[0]);
@@ -216,6 +269,8 @@ int main(int argc, char *argv[]) {
     const char *kind = next_text();
     if (strcmp(kind, "done") == 0)
         return 0;
+    if (strcmp(kind, "connect") == 0)
+        return carry(next_text());
     if (strcmp(kind, "run") != 0) {
         fprintf(stderr, "%s\n", strcmp(kind, "failed") == 0 ? next_text() : "hpd-sandbox-run: the sandbox helper gave no answer.");
         return FAILED;
