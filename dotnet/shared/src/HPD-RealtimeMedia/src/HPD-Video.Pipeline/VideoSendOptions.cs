@@ -27,6 +27,11 @@ public enum VideoDegradationPreference
 /// <summary>How a video pipeline sends.</summary>
 public sealed record VideoSendOptions
 {
+    /// <summary>
+    /// Gets the most sizes a video is sent in (<see cref="VideoSendSizes"/>), 1 to 3. It has effect only where the peer takes several.
+    /// </summary>
+    public int MaxEncodings { get; init; } = 3;
+
     /// <summary>Gets the most frames a second the encoder is given; frames beyond it are dropped before it.</summary>
     public double MaxFrameRate { get; init; } = 30;
 
@@ -52,6 +57,8 @@ public sealed record VideoSendOptions
     /// <summary>Gets the most queued video the pipeline encodes behind: while the pacer holds more, frames are skipped.</summary>
     public TimeSpan MaxSendQueue { get; init; } = TimeSpan.FromMilliseconds(250);
 
+    internal bool IsScreenContent => EffectiveContentHint != VideoContentHint.Motion;
+
     internal VideoContentHint EffectiveContentHint => ContentHint ?? VideoContentHint.Motion;
 
     internal VideoDegradationPreference EffectiveDegradation => Degradation ??
@@ -59,6 +66,11 @@ public sealed record VideoSendOptions
 
     internal void Validate()
     {
+        if (MaxEncodings is < 1 or > 3)
+        {
+            throw new ArgumentOutOfRangeException("options.Send.MaxEncodings", MaxEncodings, "A video is sent in 1 to 3 sizes.");
+        }
+
         if (!(MaxFrameRate > 0) || double.IsPositiveInfinity(MaxFrameRate))
         {
             throw new ArgumentOutOfRangeException("options.Send.MaxFrameRate", MaxFrameRate, "The frame rate must be a number above zero.");

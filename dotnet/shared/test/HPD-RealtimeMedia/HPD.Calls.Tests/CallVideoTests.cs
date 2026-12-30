@@ -709,6 +709,33 @@ public sealed class CallVideoTests
         Assert.Equal((false, 14L, (long?)null), (encoding.Active, encoding.Frames, encoding.Bitrate));
     }
 
+    // A sender of several sizes: its entries are matched by rid, and the entry that stood for no encoding before there was one is
+    // no fourth size beside them.
+    [Fact]
+    public async Task Statistics_OfSeveralSizes_HaveOneEntryForEach_AcrossSources()
+    {
+        await using var call = new TestCall("sizes");
+        CallVideoRoute route = call.SupportCamera();
+
+        // A first source that never had an encoding.
+        route.SetStatisticsSource(() => new VideoStatistics());
+        route.SetStatisticsSource(() => Sizes(5, ssrc: 1));
+        Assert.Equal(["q", "h", "f"], call.Video.Statistics.Outbound.Encodings.Select(static encoding => encoding.Rid));
+
+        route.SetStatisticsSource(() => Sizes(2, ssrc: 10));
+        VideoStatistics total = call.Video.Statistics;
+        Assert.Equal(["q", "h", "f"], total.Outbound.Encodings.Select(static encoding => encoding.Rid));
+        Assert.All(total.Outbound.Encodings, static encoding => Assert.Equal(7, encoding.Frames));
+
+        static VideoStatistics Sizes(long n, uint ssrc) => new()
+        {
+            Outbound = new VideoOutboundStatistics
+            {
+                Encodings = [.. new[] { "q", "h", "f" }.Select((rid, i) => new VideoEncodingStatistics { Rid = rid, Ssrc = ssrc + (uint)i, Active = true, Frames = n })]
+            }
+        };
+    }
+
     [Fact]
     public async Task CameraAndScreen_AreApart()
     {

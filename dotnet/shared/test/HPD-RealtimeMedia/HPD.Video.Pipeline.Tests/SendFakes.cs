@@ -121,6 +121,7 @@ internal sealed class SendTestEncoder(SendTestCodecs owner) : IVideoEncoder
         Assert.Equal(configuration.Width, frame.Format.Width);
         Assert.Equal(configuration.Height, frame.Format.Height);
         owner.BeforeEncode?.Invoke();
+        owner.Costs?.Invoke(frame.Format.Width);
         if (owner.Status != VideoCodecStatus.Success)
         {
             return owner.Status;
@@ -206,6 +207,9 @@ internal sealed class SendTestCodecs : IVideoCodecFactory
     public Func<VideoEncoderConfiguration, bool>? Refuses { get; set; }
 
     public Action? BeforeEncode { get; set; }
+
+    /// <summary>Told the width of each frame as it is encoded: where a test lets the time it took pass.</summary>
+    public Action<int>? Costs { get; set; }
 
     public VideoCodecStatus Status { get; set; }
 

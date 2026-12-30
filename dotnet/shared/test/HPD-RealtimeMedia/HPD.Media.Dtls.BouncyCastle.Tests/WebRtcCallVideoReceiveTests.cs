@@ -175,6 +175,73 @@ public sealed class WebRtcCallVideoReceiveTests
         Assert.Equal(new VideoReceiveWanted(new VideoReceiveRequest { MaxWidth = width }, IsRead: false), Assert.Single(asked));
     }
 
+    /// <summary>
+    /// A call kind that publishes is told when the source has, for 2 s, been one the publication does not serve: another number of
+    /// sizes, or under half or over twice the long side.
+    /// </summary>
+    [Fact]
+    public async Task TheChannelSaysWhenTheSourceOutgrewItsPublication()
+    {
+        await using var call = new ChannelCall();
+        var time = new HPD.Media.Tests.Shared.ManualTimeProvider(new DateTimeOffset(2026, 12, 30, 0, 0, 0, TimeSpan.Zero));
+        var published = new ConcurrentQueue<(int, int)>();
+        var outgrown = new ConcurrentQueue<(int, int)>();
+        await using var channel = new RtpVideoChannel(
+            call.Camera,
+            new RtpVideoOptions { Codecs = new FakeVideoCodecs() },
+            RtpVideoRole.Camera,
+            new RtpVideoBudget(null),
+            new RtpCaptureTimeline(time),
+            time,
+            publish: (width, height, _) =>
+            {
+                published.Enqueue((width, height));
+                return Task.CompletedTask;
+            },
+            outgrown: (width, height) => outgrown.Enqueue((width, height)));
+        channel.Start();
+
+        void Write(int width, int height)
+        {
+            var format = new VideoFrameFormat { PixelFormat = VideoPixelFormat.I420, Width = width, Height = height };
+            Assert.True(call.Video.Outbound.TryWrite(VideoFrame.CreateContiguous(format, new byte[format.ByteLength])));
+        }
+
+        Write(640, 360);
+        await UntilAsync(() => !published.IsEmpty);
+        Assert.Equal((640, 360), Assert.Single(published));
+        Assert.Equal(["q", "h"], channel.SizesFor(640, 360).Select(static size => size.Rid));
+
+        // Two sizes still: no matter how long.
+        Write(900, 506);
+        time.Advance(TimeSpan.FromSeconds(10));
+        Assert.Empty(outgrown);
+
+        // Three sizes, but not for 2 s on end.
+        Write(1280, 720);
+        time.Advance(TimeSpan.FromSeconds(1.9));
+        Write(640, 360);
+        Write(1280, 720);
+        time.Advance(TimeSpan.FromSeconds(1.9));
+        Assert.Empty(outgrown);
+        time.Advance(TimeSpan.FromSeconds(0.1));
+        Assert.Equal((1280, 720), Assert.Single(outgrown));
+
+        // That is the published size now. Twice the long side is within it, more is not; less than half is not either.
+        outgrown.Clear();
+        Write(2560, 1440);
+        time.Advance(TimeSpan.FromSeconds(3));
+        Assert.Empty(outgrown);
+        Write(2562, 1440);
+        time.Advance(TimeSpan.FromSeconds(2));
+        Assert.Equal((2562, 1440), Assert.Single(outgrown));
+
+        outgrown.Clear();
+        Write(1280, 720);       // under half of 2562
+        time.Advance(TimeSpan.FromSeconds(2));
+        Assert.Equal((1280, 720), Assert.Single(outgrown));
+    }
+
     private static async Task UntilAsync(Func<bool> condition)
     {
         var clock = System.Diagnostics.Stopwatch.StartNew();

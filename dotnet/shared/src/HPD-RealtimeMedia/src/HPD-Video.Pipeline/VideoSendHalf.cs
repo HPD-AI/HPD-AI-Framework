@@ -1,5 +1,6 @@
 #nullable enable
 
+using HPD.Buffers;
 using System.Security.Cryptography;
 using HPD.Media.Rtp.Video;
 using HPD.Media.RtpTransport;
@@ -34,9 +35,10 @@ internal sealed partial class VideoSendHalf : IVideoFrameSink, IOwnedVideoFrameS
     private readonly VideoPipelineMetrics metrics;
     private readonly bool stepped;
     private readonly Func<EncodedVideoFormat, IRtpVideoPacketizer> packetizers;
+    private readonly bool keepSizesAlive;
     private readonly long startedAt;
     private readonly VideoCaptureClock clock;
-    private readonly RecyclingVideoFramePool copies = new(maxRetainedPerFormat: 4);
+    private readonly RecyclingVideoFramePool copies;
 
     // The one waiting frame, which is also the frame kept for a still source. It is fresh until it was taken for the first time.
     private OwnedVideoFrame? kept;
@@ -59,12 +61,6 @@ internal sealed partial class VideoSendHalf : IVideoFrameSink, IOwnedVideoFrameS
     // The source's time for the frame rate and the pace: its own capture spacing while that rises, else the time between writes.
     private TimeSpan pace;
 
-    // What the next frame has to be. A broken stream takes no delta before a keyframe. A forced keyframe is made even while
-    // one is queued: a full intra request, or a new configuration.
-    private bool broken = true;
-    private bool requested;
-    private bool forced;
-
     private RtpVideoMediaMap? pendingMap;
     private RtpVideoMediaMap map;
     // Set under both locks, so either one is enough to read it.
@@ -84,8 +80,12 @@ internal sealed partial class VideoSendHalf : IVideoFrameSink, IOwnedVideoFrameS
         bool stepped,
         Func<EncodedVideoFormat, IRtpVideoPacketizer>? packetizers = null,
         Action? pausedChanged = null,
-        Action? failed = null)
+        Action? failed = null,
+        bool keepSizesAlive = false,
+        IByteBufferPool? pictureBuffers = null)
     {
+        // The copies of the frames written and each size's pictures come from these buffers: the shared array pool unless a test counts them.
+        copies = new RecyclingVideoFramePool(pictureBuffers, maxRetainedPerFormat: 4);
         ArgumentNullException.ThrowIfNull(sender);
         ArgumentNullException.ThrowIfNull(map);
         ArgumentNullException.ThrowIfNull(codecs);
@@ -98,11 +98,6 @@ internal sealed partial class VideoSendHalf : IVideoFrameSink, IOwnedVideoFrameS
         if (sender.Kind != RtpMediaKind.Video)
         {
             throw new ArgumentException("A video pipeline sends on a video sender.", nameof(sender));
-        }
-
-        if (sender.EncodingCount != 1)
-        {
-            throw new NotSupportedException("The video pipeline sends one encoding: give the sender one (simulcast from a pipeline is not supported).");
         }
 
         this.sender = sender;
@@ -120,9 +115,20 @@ internal sealed partial class VideoSendHalf : IVideoFrameSink, IOwnedVideoFrameS
         startedAt = time.GetTimestamp();
         clock = new VideoCaptureClock(sender.TimeProvider, unchecked((uint)RandomNumberGenerator.GetInt32(int.MinValue, int.MaxValue)));
         ladder = new VideoSizeLadder(time);
-        limitationSince = startedAt;
-        packetizer = this.packetizers(map.SendFormat);
-        AskAllocation(null);
+        this.keepSizesAlive = keepSizesAlive;
+        layers = new VideoSendLayer[sender.EncodingCount];
+        for (int i = 0; i < layers.Length; i++)
+        {
+            layers[i] = new VideoSendLayer(i, this.packetizers(map.SendFormat), pictureBuffers) { LimitationSince = startedAt };
+            layers[i].Statistics.Rid = sender.CurrentEncoding(i).Rid;
+        }
+
+        bySize = new int[layers.Length];
+        askedEncodings = new RtpEncodingBitrates[layers.Length];
+        (long least, long aim, long most) = VideoSendSizes.Bitrates(0);
+        Array.Fill(askedEncodings, new RtpEncodingBitrates(least, aim, most));
+        processor = layers.Length > 1 ? new VideoCpuRule(time, layers.Length) : null;
+        AskAllocation(null, null);
         sender.SetClock(this);
         sender.SetObserver(this);
     }
@@ -139,7 +145,21 @@ internal sealed partial class VideoSendHalf : IVideoFrameSink, IOwnedVideoFrameS
     /// </summary>
     public bool IsSendPaused => sender.Allocation is { Paused: true } && IsWanted;
 
-    private bool IsWanted => sender.CurrentEncoding(0).Active && !sender.IsSuspended(0);
+    private bool IsWanted
+    {
+        get
+        {
+            for (int i = 0; i < layers.Length; i++)
+            {
+                if (sender.CurrentEncoding(i).Active && !sender.IsSuspended(i))
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+    }
 
     /// <summary>Gets the statistics of the sending side.</summary>
     public VideoSendStatistics Statistics
@@ -147,11 +167,24 @@ internal sealed partial class VideoSendHalf : IVideoFrameSink, IOwnedVideoFrameS
         get
         {
             long now = time.GetTimestamp();
+            RtpSenderAllocation? allocation = sender.Allocation;
+            var encodings = new VideoSendEncodingStatistics[layers.Length];
+            for (int i = 0; i < layers.Length; i++)
+            {
+                VideoSendLayer layer = layers[i];
+                bool active = allocation is { } given && i < given.EncodingCount && !given.GetEncoding(i).Paused &&
+                    sender.CurrentEncoding(i).Active && !sender.IsSuspended(i);
+                lock (gate)
+                {
+                    VideoSendEncodingStatistics current = layer.Statistics with { Active = active, QualityLimitationReason = layer.Limitation };
+                    AddLimitationTime(current, layer.Limitation, time.GetElapsedTime(layer.LimitationSince, now));
+                    encodings[i] = current;
+                }
+            }
+
             lock (gate)
             {
-                VideoSendStatistics current = statistics with { QualityLimitationReason = limitation };
-                AddLimitationTime(current, limitation, time.GetElapsedTime(limitationSince, now));
-                return current;
+                return statistics with { Encodings = encodings };
             }
         }
     }
@@ -301,11 +334,11 @@ internal sealed partial class VideoSendHalf : IVideoFrameSink, IOwnedVideoFrameS
         {
             if (request.Kind == RtpKeyFrameRequestKind.FullIntraRequest)
             {
-                forced = true;
+                layers[request.Encoding].Forced = true;
             }
             else
             {
-                requested = true;
+                layers[request.Encoding].Requested = true;
             }
 
             KeyFrameRequestsReceived++;
@@ -325,12 +358,15 @@ internal sealed partial class VideoSendHalf : IVideoFrameSink, IOwnedVideoFrameS
         }
     }
 
-    /// <summary>Makes the next frame encoded a keyframe: the frame that is written next, or else the one that is kept.</summary>
+    /// <summary>Makes the next frame encoded a keyframe of every size: the frame that is written next, or else the one that is kept.</summary>
     public void ForceKeyFrame()
     {
         lock (gate)
         {
-            forced = true;
+            foreach (VideoSendLayer layer in layers)
+            {
+                layer.Forced = true;
+            }
         }
 
         wake();
@@ -387,14 +423,33 @@ internal sealed partial class VideoSendHalf : IVideoFrameSink, IOwnedVideoFrameS
                 waiting = null;
             }
             captured = statistics.FramesCaptured;
-            sent = statistics.FramesSent;
+            sent = 0;
+            foreach (VideoSendLayer layer in layers)
+            {
+                sent += layer.Statistics.FramesSent;
+            }
         }
 
         waiting?.Dispose();
-        preparer.Dispose();
+        foreach (VideoSendLayer layer in layers)
+        {
+            layer.Preparer.Dispose();
+
+            // The reasons this half holds sizes off for are its own, and end with it.
+            if (layer.OffForProcessor)
+            {
+                sender.SetSuspended(layer.Index, RtpSuspendReason.Processor, false);
+            }
+
+            if (layer.OffTooSmall)
+            {
+                sender.SetSuspended(layer.Index, RtpSuspendReason.SourceTooSmall, false);
+            }
+        }
+
         copies.Dispose();
         VideoPipelineLog.SendStopped(logger, captured, sent);
-        ReleaseEncoder();
+        ReleaseEncoders();
     }
 
     private static IRtpVideoPacketizer CreatePacketizer(EncodedVideoFormat format) => format.Encoding == VideoEncoding.Vp8

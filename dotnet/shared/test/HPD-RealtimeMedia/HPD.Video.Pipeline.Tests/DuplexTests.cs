@@ -158,20 +158,20 @@ public sealed class DuplexTests
         VideoPipelineStatistics receiving = kit.Ends[1].Pipeline.Statistics;
         Assert.True(kit.Ends[1].Receiver.Statistics.PictureLossIndicationsSent > 0);
         Assert.True(kit.Ends[0].Pipeline.Send!.KeyFrameRequestsReceived > 0);
-        Assert.InRange(sending.Send!.KeyFramesEncoded, 2, 30);
+        Assert.InRange(sending.Send!.Encodings[0].KeyFramesEncoded, 2, 30);
         Assert.Equal(210, sending.Send.FramesCaptured);
-        Assert.Equal(sending.Send.FramesEncoded, sending.Send.FramesSent);
+        Assert.Equal(sending.Send.Encodings[0].FramesEncoded, sending.Send.Encodings[0].FramesSent);
 
         // The picture is back and stays: the last frame sent is the last decoded.
         Assert.Equal(encoders[0].Inputs[^1].Id, checks[1].LastId);
         Assert.InRange(receiving.Receive!.FramesDecoded, 100, 209);
         Assert.Equal(1, encoders[1].Inputs.Count(static input => input.KeyFrame));
         Assert.Equal(210, sinks[0].Count);
-        Assert.Equal((320, 180), (sending.Send.FrameWidth, sending.Send.FrameHeight));
+        Assert.Equal((320, 180), (sending.Send.Encodings[0].FrameWidth, sending.Send.Encodings[0].FrameHeight));
 
         // Both directions count into the same instruments.
         const string Frame = "hpd.video.frames";
-        long encoded = sending.Send.FramesEncoded + receiving.Send!.FramesEncoded;
+        long encoded = sending.Send.Encodings[0].FramesEncoded + receiving.Send!.Encodings[0].FramesEncoded;
         Assert.Equal(420, meters.Sum(Frame, "hpd.video.direction=send,hpd.video.outcome=captured"));
         Assert.Equal(encoded, meters.Sum(Frame, "hpd.video.direction=send,hpd.video.outcome=encoded"));
         Assert.Equal(encoded, meters.Sum(Frame, "hpd.video.direction=send,hpd.video.outcome=sent"));
@@ -288,7 +288,7 @@ public sealed class DuplexTests
 
         Assert.Equal(packets, kit.Ends[0].Sender.GetStatistics(0).PacketCount);
         Assert.Equal(5, sinks[0].Count);
-        Assert.Equal(1, pipeline.Statistics.Send!.FramesEncoded);
+        Assert.Equal(1, pipeline.Statistics.Send!.Encodings[0].FramesEncoded);
         pipeline.Update(kit.Ends[0].Map);
         pipeline.RequestKeyFrame();
     }

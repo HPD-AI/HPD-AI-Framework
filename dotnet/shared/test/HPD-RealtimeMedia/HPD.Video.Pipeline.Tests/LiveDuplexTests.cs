@@ -307,7 +307,7 @@ public sealed class LiveDuplexTests
         await live.WriteUntilAsync(() => live.Sinks[0].Count >= back + 10 && live.Sinks[1].Count >= there + 10, 0, 1);
 
         VideoPipelineStatistics statistics = live[0].Statistics;
-        Assert.True(statistics.Send!.FramesSent > 0 && statistics.Receive!.FramesDecoded > 0);
+        Assert.True(statistics.Send!.Encodings[0].FramesSent > 0 && statistics.Receive!.FramesDecoded > 0);
         NothingFailed(live);
     }
 

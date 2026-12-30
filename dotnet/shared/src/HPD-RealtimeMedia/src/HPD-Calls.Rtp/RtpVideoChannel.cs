@@ -88,6 +88,16 @@ public sealed class RtpVideoChannel : IAsyncDisposable
         new BoundedChannelOptions(1) { SingleReader = true, FullMode = BoundedChannelFullMode.DropWrite });
     private readonly Action<VideoReceiveWanted>? askPeer;
     private readonly Task followLoop;
+    private readonly bool keepSizesAlive;
+
+    // The size a publication was asked for, and the watch for a source that has outgrown it. A leaf lock: the route tells the size under
+    // its video's lock.
+    private readonly Lock sizes = new();
+    private readonly Action<int, int>? outgrown;
+    private ITimer? outgrowTimer;
+    private (int Width, int Height) published;
+    private (int Width, int Height) written;
+    private bool outgrowing;
 
     /// <summary>Initializes the channel of one video of a call.</summary>
     /// <param name="route">The video's route, from <see cref="Call.SupportVideo"/>.</param>
@@ -111,6 +121,16 @@ public sealed class RtpVideoChannel : IAsyncDisposable
     /// <param name="minimumPictureSide">
     /// Received pictures narrower or lower than this are dropped: a LiveKit server sends tiny blank frames when a track ends.
     /// </param>
+    /// <param name="outgrown">
+    /// For a call kind with <paramref name="publish"/>: told the size of the frames written when, for 2 s, it has been one that the
+    /// publication does not serve, since it is sent in another number of sizes (<see cref="VideoSendSizes"/>) or its long side is under
+    /// half or over twice the published one. The call kind then publishes again with that size, which the channel holds as the published
+    /// one from then on. It is called from a timer and must not block or throw.
+    /// </param>
+    /// <param name="keepSizesAlive">
+    /// Whether each size is kept from going quiet (<see cref="VideoPipelineOptions.KeepSizesAlive"/>): for a camera towards a server
+    /// that drops a size that does.
+    /// </param>
     public RtpVideoChannel(
         CallVideoRoute route,
         RtpVideoOptions options,
@@ -121,7 +141,9 @@ public sealed class RtpVideoChannel : IAsyncDisposable
         ILoggerFactory? loggerFactory = null,
         Action<VideoReceiveWanted>? askPeer = null,
         Func<int, int, CancellationToken, Task>? publish = null,
-        int minimumPictureSide = 0)
+        int minimumPictureSide = 0,
+        Action<int, int>? outgrown = null,
+        bool keepSizesAlive = false)
     {
         ArgumentNullException.ThrowIfNull(route);
         ArgumentNullException.ThrowIfNull(options);
@@ -142,6 +164,15 @@ public sealed class RtpVideoChannel : IAsyncDisposable
         this.askPeer = askPeer;
         this.publish = publish;
         this.minimumPictureSide = minimumPictureSide;
+        this.keepSizesAlive = keepSizesAlive;
+        if (publish is not null && outgrown is not null)
+        {
+            this.outgrown = outgrown;
+            outgrowTimer = time.CreateTimer(
+                static channel => ((RtpVideoChannel)channel!).OnOutgrown(), this, Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
+            route.AttachSourceSize(OnSourceSize);
+        }
+
         route.SetReceiveOptions(
             role == RtpVideoRole.Camera ? options.Receive : options.ScreenReceive,
             options.UnreadTimeout,
@@ -158,6 +189,66 @@ public sealed class RtpVideoChannel : IAsyncDisposable
                 PublishLocked();
             }
         }
+    }
+
+    // How long a source has to be another size before its publication is made again: each new one is a new track for every viewer.
+    private static readonly TimeSpan OutgrownAfter = TimeSpan.FromSeconds(2);
+
+    /// <summary>
+    /// Gets the sizes a source of the given width and height is sent in with this video's options, smallest first: what a call kind
+    /// publishes, and the encodings it gives its sender.
+    /// </summary>
+    /// <param name="width">The source's width.</param>
+    /// <param name="height">The source's height.</param>
+    public IReadOnlyList<VideoSendSize> SizesFor(int width, int height) => VideoSendSizes.For(width, height, send);
+
+    private void OnSourceSize(int width, int height)
+    {
+        lock (sizes)
+        {
+            written = (width, height);
+            JudgeSizeLocked();
+        }
+    }
+
+    private bool IsOutgrownLocked()
+    {
+        if (published.Width == 0 || written.Width == 0)
+        {
+            return false;
+        }
+
+        int now = Math.Max(written.Width, written.Height);
+        int then = Math.Max(published.Width, published.Height);
+        return VideoSendSizes.Count(written.Width, written.Height, send) != VideoSendSizes.Count(published.Width, published.Height, send) ||
+            (long)now * 2 < then || now > (long)then * 2;
+    }
+
+    private void JudgeSizeLocked()
+    {
+        bool over = IsOutgrownLocked();
+        if (over != outgrowing)
+        {
+            outgrowing = over;
+            outgrowTimer?.Change(over ? OutgrownAfter : Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
+        }
+    }
+
+    private void OnOutgrown()
+    {
+        (int Width, int Height) size;
+        lock (sizes)
+        {
+            if (!outgrowing || !IsOutgrownLocked())
+            {
+                return;
+            }
+
+            outgrowing = false;
+            published = size = written;
+        }
+
+        outgrown!(size.Width, size.Height);
     }
 
     /// <summary>
@@ -197,7 +288,7 @@ public sealed class RtpVideoChannel : IAsyncDisposable
                 if (sender is not null)
                 {
                     RtpSendParameters parameters = sender.GetParameters();
-                    sender.SetParameters(parameters with { Encodings = [parameters.Encodings[0] with { Priority = PriorityOf(role) }] });
+                    sender.SetParameters(parameters with { Encodings = [.. parameters.Encodings.Select(encoding => encoding with { Priority = PriorityOf(role) })] });
                 }
             }
 
@@ -338,6 +429,18 @@ public sealed class RtpVideoChannel : IAsyncDisposable
         }
 
         route.AttachReceiveWanted(null);
+        if (outgrowTimer is not null)
+        {
+            route.AttachSourceSize(null);
+            lock (sizes)
+            {
+                outgrowing = false;
+                published = default;
+            }
+
+            outgrowTimer.Dispose();
+        }
+
         wantedChanged.Writer.TryComplete();
         await followLoop.ConfigureAwait(false);
         await stop.CancelAsync().ConfigureAwait(false);
@@ -487,6 +590,7 @@ public sealed class RtpVideoChannel : IAsyncDisposable
                 MediaMap = sendMap!,
                 Codecs = options.Codecs,
                 SendPausedChanged = OnSendPausedChanged,
+                KeepSizesAlive = keepSizesAlive,
                 SendFailed = () => _ = Task.Run(() => Fail(next, sendingSide: true)),
                 TimeProvider = time,
                 LoggerFactory = loggerFactory,
@@ -583,6 +687,12 @@ public sealed class RtpVideoChannel : IAsyncDisposable
 
                 if (ask)
                 {
+                    lock (sizes)
+                    {
+                        published = (size.Width, size.Height);
+                        JudgeSizeLocked();
+                    }
+
                     await publish!(size.Width, size.Height, cancellationToken).ConfigureAwait(false);
                 }
                 else
@@ -742,7 +852,30 @@ public sealed class RtpVideoChannel : IAsyncDisposable
 
         if (statistics.Send is { } outbound)
         {
-            // The pipeline sends one encoding of its sender.
+            var encodings = new List<VideoEncodingStatistics>(outbound.Encodings.Count);
+            for (int i = 0; i < outbound.Encodings.Count; i++)
+            {
+                VideoSendEncodingStatistics encoding = outbound.Encodings[i];
+                encodings.Add(new VideoEncodingStatistics
+                {
+                    Rid = encoding.Rid,
+                    Ssrc = one.Sender!.CurrentEncoding(i).Ssrc!.Value,
+                    Active = encoding.Active && one.Pipeline.MediaMap.CanSend && !one.Pipeline.IsSendPaused,
+                    Codec = MimeType(one.Pipeline.MediaMap.SendFormat.Encoding),
+                    Frames = encoding.FramesEncoded,
+                    KeyFrames = encoding.KeyFramesEncoded,
+                    Width = encoding.FrameWidth,
+                    Height = encoding.FrameHeight,
+                    QualityLimitation = encoding.QualityLimitationReason switch
+                    {
+                        VideoQualityLimitationReason.Cpu => VideoQualityLimitation.Cpu,
+                        VideoQualityLimitationReason.Bandwidth => VideoQualityLimitation.Bandwidth,
+                        VideoQualityLimitationReason.Other => VideoQualityLimitation.Other,
+                        _ => VideoQualityLimitation.None,
+                    },
+                });
+            }
+
             result = result with
             {
                 Outbound = new VideoOutboundStatistics
@@ -752,28 +885,7 @@ public sealed class RtpVideoChannel : IAsyncDisposable
                         SkippedFrames = outbound.FramesSkippedReplaced + outbound.FramesSkippedPaused + outbound.FramesSkippedQueue +
                             outbound.FramesSkippedFrameRate + outbound.FramesSkippedEncoder,
                     },
-                    Encodings =
-                    [
-                        new VideoEncodingStatistics
-                        {
-                            Rid = one.Sender!.CurrentEncoding(0).Rid,
-                            Ssrc = one.Sender.CurrentEncoding(0).Ssrc!.Value,
-                            Active = one.Pipeline.MediaMap.CanSend && !one.Pipeline.IsSendPaused &&
-                                one.Sender.CurrentEncoding(0).Active && !one.Sender.IsSuspended(0),
-                            Codec = MimeType(one.Pipeline.MediaMap.SendFormat.Encoding),
-                            Frames = outbound.FramesEncoded,
-                            KeyFrames = outbound.KeyFramesEncoded,
-                            Width = outbound.FrameWidth,
-                            Height = outbound.FrameHeight,
-                            QualityLimitation = outbound.QualityLimitationReason switch
-                            {
-                                VideoQualityLimitationReason.Cpu => VideoQualityLimitation.Cpu,
-                                VideoQualityLimitationReason.Bandwidth => VideoQualityLimitation.Bandwidth,
-                                VideoQualityLimitationReason.Other => VideoQualityLimitation.Other,
-                                _ => VideoQualityLimitation.None,
-                            },
-                        },
-                    ],
+                    Encodings = encodings,
                 },
             };
         }

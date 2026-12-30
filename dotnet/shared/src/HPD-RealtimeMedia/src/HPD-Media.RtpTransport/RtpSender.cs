@@ -76,6 +76,7 @@ public sealed class RtpSender
     {
         this.transport = transport;
         allocationParameters = allocation ?? RtpAllocationParameters.Default(kind);
+        RequireOneForEach(allocationParameters, encodings.Length);
         Kind = kind;
         this.encodings = encodings;
         this.clock = clock;
@@ -131,8 +132,17 @@ public sealed class RtpSender
     {
         ArgumentNullException.ThrowIfNull(allocation);
         allocation.Validate();
+        RequireOneForEach(allocation, streams.Length);
         Volatile.Write(ref allocationParameters, allocation);
         transport.UpdateAllocation(this);
+    }
+
+    private static void RequireOneForEach(RtpAllocationParameters allocation, int encodingCount)
+    {
+        if (allocation.Encodings is { } each && each.Count != encodingCount)
+        {
+            throw new ArgumentException($"The sender has {encodingCount} encodings; the allocation names {each.Count}.", nameof(allocation));
+        }
     }
 
     /// <summary>
@@ -946,23 +956,35 @@ public sealed class RtpSender
 
         var ranges = new EncodingRange[current.Length];
         long firstMinimum = 0;
+        bool haveFirst = false;
+        RtpPriority priority = current[0].Priority;
         RtpAllocationParameters allocationParameters = Volatile.Read(ref this.allocationParameters);
         for (int i = 0; i < current.Length; i++)
         {
-            long max = current[i].MaxBitrate ?? allocationParameters.MaxBitrate ??
+            RtpEncodingBitrates? own = allocationParameters.Encodings is { } each ? each[i] : null;
+            long max = current[i].MaxBitrate ?? own?.MaxBitrate ?? allocationParameters.MaxBitrate ??
                 (Kind == RtpMediaKind.Audio ? RtpAllocationParameters.DefaultAudioMaxBitrate : RtpAllocationParameters.DefaultVideoMaxBitrate);
-            long min = Math.Min(allocationParameters.MinBitrate, max);
-            ranges[i] = new EncodingRange(min, max, sending && on[i]);
-            if (i == 0)
+            long target = Math.Min(own?.TargetBitrate ?? max, max);
+            bool active = sending && on[i];
+
+            // The smallest encoding that is on needs no more than the sender does: it is what is left to scale down.
+            bool first = !haveFirst && (active || i == current.Length - 1);
+            long min = Math.Min(first ? allocationParameters.MinBitrate : own?.MinBitrate ?? allocationParameters.MinBitrate, target);
+            ranges[i] = new EncodingRange(min, target, max, active);
+            if (first)
             {
+                haveFirst = true;
                 firstMinimum = min;
             }
+
+            // One sender competes with the others, at the priority of its most important encoding (W3C gives each its own).
+            priority = current[i].Priority > priority ? current[i].Priority : priority;
         }
 
         return new AllocationConfig
         {
             Kind = Kind == RtpMediaKind.Audio ? AllocationKind.Audio : AllocationKind.Video,
-            Priority = current[0].Priority switch
+            Priority = priority switch
             {
                 RtpPriority.VeryLow => AllocationPriority.VeryLow,
                 RtpPriority.Medium => AllocationPriority.Medium,
@@ -972,6 +994,7 @@ public sealed class RtpSender
             EnforceMinimum = allocationParameters.EnforceMinimum,
             PriorityBitrate = Math.Max(allocationParameters.PriorityBitrate ?? firstMinimum, firstMinimum),
             Elastic = allocationParameters.Elastic,
+            ScreenContent = allocationParameters.ScreenContent,
             MaxTotalBitrate = total,
             Encodings = ranges
         };

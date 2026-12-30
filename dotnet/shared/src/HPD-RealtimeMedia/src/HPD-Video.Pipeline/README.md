@@ -122,7 +122,7 @@ if (await receive.InboundVideo!.ReadAsync(done.Token) is { } received)
 
 await Task.Delay(1000, done.Token);
 Console.WriteLine($"feedback {sending.Statistics.FeedbackPacketsReceived > 0}, {sending.Bandwidth.FeedbackMechanism}");
-Console.WriteLine($"encoded {send.Statistics.Send!.FramesEncoded}, decoded {receive.Statistics.Receive!.FramesDecoded}");
+Console.WriteLine($"encoded {send.Statistics.Send!.Encodings[0].FramesEncoded}, decoded {receive.Statistics.Receive!.FramesDecoded}");
 done.Cancel();
 await camera;
 ```
@@ -131,8 +131,16 @@ await camera;
 (`HPD-Calls.WebRTC`) runs these pipelines on its peer connection's transport for you. One pipeline may both send and receive: set `Sender` and `Receiver`. `Playout` is
 `VideoPlayout.Immediate` by default, which holds nothing back; `VideoPlayout.Smoothed` releases frames at their pace.
 
-LiveKit and SIP calls carry no video. A pipeline sends one encoding (no simulcast), and there is no scalable video coding or
-receive-side bandwidth estimation.
+SIP calls carry no video.
+
+**Several sizes (simulcast).** A pipeline sends what its sender has encodings for, one to three, the smallest first. Each size
+has its own encoder and packetizer and is scaled from the next larger one; all carry one timestamp for one source frame, and a
+size that is off costs nothing. `VideoSendSizes.For(width, height, options)` gives the sizes, rids and bitrates of a source: three
+from a long side of 960 pixels, two from 480, a screen at most two, never more than `VideoSendOptions.MaxEncodings`. A size is
+off while the rate does not carry it (the largest goes first), while the source is too small for it, or while encoding takes too
+long (`RtpSender.SetSuspended`, `VideoSendStatistics.Encodings`). Only the last size left is scaled down for the bitrate.
+`VideoPipelineOptions.KeepSizesAlive` sends each size at least 15 times a second, for a server that drops a quiet one.
+Receiving several sizes is not supported, and there is no scalable video coding.
 
 Disposing `OutboundVideo` ends sending and leaves receiving on. Disposing the pipeline ends both;
 it disposes neither the sender, the receiver nor their transport. `Statistics` has a `Send` and a

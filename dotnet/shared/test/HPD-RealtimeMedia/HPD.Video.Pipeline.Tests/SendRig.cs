@@ -1,6 +1,7 @@
 #nullable enable
 
 using System.Buffers.Binary;
+using HPD.Buffers;
 using HPD.Media.Rtp.Video;
 using HPD.Media.Rtp.Video.Sdp;
 using HPD.Media.RtpTransport;
@@ -39,6 +40,12 @@ internal sealed record RigOptions
     public RtpCodecParameters AudioCodec { get; init; } = new() { PayloadType = 111, MimeType = "audio/opus", ClockRate = 48000, Channels = 2 };
 
     public Action<int>? BeforePacket { get; init; }
+
+    /// <summary>Whether each of several sizes is kept from going quiet.</summary>
+    public bool KeepSizesAlive { get; init; }
+
+    /// <summary>Where the half's pictures come from, instead of the array pool.</summary>
+    public IByteBufferPool? PictureBuffers { get; init; }
 
     /// <summary>Another codec factory than the recording one.</summary>
     public IVideoCodecFactory? Factory { get; init; }
@@ -152,7 +159,7 @@ internal sealed class SendRig : IAsyncDisposable
             new HookedPacketizer(
                 format.Encoding == VideoEncoding.Vp8 ? new Vp8RtpPacketizer(0) : new H264RtpPacketizer(format.H264!.Value.Mode),
                 before);
-        rig.Half = new VideoSendHalf(rig.Sender, Map(options), options.Factory ?? rig.Codecs, options.Send, rig.Time, NullLogger.Instance, VideoPipelineMetrics.Get(null), () => Volatile.Write(ref rig.woken, 1), true, packetizers);
+        rig.Half = new VideoSendHalf(rig.Sender, Map(options), options.Factory ?? rig.Codecs, options.Send, rig.Time, NullLogger.Instance, VideoPipelineMetrics.Get(null), () => Volatile.Write(ref rig.woken, 1), true, packetizers, keepSizesAlive: options.KeepSizesAlive, pictureBuffers: options.PictureBuffers);
         await rig.RunAsync(50);
         return rig;
     }

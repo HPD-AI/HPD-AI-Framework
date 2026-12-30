@@ -43,6 +43,17 @@ internal static partial class VideoPipelineLog
         Message = "Video pipeline: sending failed with {ExceptionType}.")]
     public static partial void SendFailed(ILogger logger, string exceptionType);
 
+    [LoggerMessage(EventId = 7261, EventName = "VideoSizeOffProcessor", Level = LogLevel.Information,
+        Message = "Video size {Encoding} is off: encoding takes too long.")]
+    public static partial void SizeOffProcessor(ILogger logger, int encoding);
+
+    [LoggerMessage(EventId = 7262, EventName = "VideoSizeBackProcessor", Level = LogLevel.Information, Message = "Video size {Encoding} is on again.")]
+    public static partial void SizeBackProcessor(ILogger logger, int encoding);
+
+    [LoggerMessage(EventId = 7263, EventName = "VideoSizeSourceTooSmall", Level = LogLevel.Debug,
+        Message = "Video size {Encoding} is off while the source is too small for it: {Off}.")]
+    public static partial void SizeTooSmall(ILogger logger, int encoding, bool off);
+
     [LoggerMessage(EventId = 7256, EventName = "VideoFrameNotSent", Level = LogLevel.Debug,
         Message = "An encoded video frame was not sent whole; a keyframe follows.")]
     public static partial void FrameNotSent(ILogger logger);
