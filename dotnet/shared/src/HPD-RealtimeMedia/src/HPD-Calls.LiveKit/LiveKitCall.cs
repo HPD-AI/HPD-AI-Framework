@@ -187,7 +187,7 @@ public sealed class LiveKitCall : RtpCall, ILiveKitPublisherHost
                 (width, height, cancellationToken) => publication!.PublishAsync(width, height, cancellationToken),
                 minimumPictureSide: LiveKitMedia.MinimumPictureSide),
             changed => Post(new WantedChangedInput(changed)),
-            () => room.ReceiveLimited(),
+            () => room.Membership.IsReceiveBandwidthLimited,
             TimeProvider);
         string cid = role == RtpVideoRole.Camera ? LiveKitMedia.TrackCid("camera:" + Id) : stream;
         publication = publisher.AddVideo(

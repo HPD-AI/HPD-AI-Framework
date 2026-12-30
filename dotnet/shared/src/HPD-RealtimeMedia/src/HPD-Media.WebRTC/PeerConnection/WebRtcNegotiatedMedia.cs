@@ -273,7 +273,7 @@ internal static class WebRtcNegotiatedMedia
     /// <summary>
     /// The codec this side sends: the first format of the answer that carries media and that this side can encode
     /// (<see cref="WebRtcCodecTable.IsDecodeOnly"/>), with the answer's feedback for it. A video codec is taken without <c>goog-remb</c>:
-    /// a section that receives agrees it for what this side receives, and what is sent is controlled by transport-wide feedback
+    /// it is agreed for what this side receives, and what is sent is controlled by transport-wide feedback
     /// (V-S6 group video design section 5), so a peer's REMB does not bound it.
     /// </summary>
     public static RtpCodecParameters? SendCodec(in SdpMediaSection answer, SdpFormatRules rules, WebRtcCodecTable table, IReadOnlyList<RtpCodecCapability> selection)

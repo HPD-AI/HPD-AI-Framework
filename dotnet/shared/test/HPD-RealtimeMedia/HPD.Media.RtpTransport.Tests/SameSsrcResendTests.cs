@@ -138,7 +138,7 @@ public sealed class SameSsrcResendTests
         await using TransportKit kit = TransportKit.Create(left, path: path);
 
         await kit.SendAsync(0);                                                    // held inside the path
-        await SendPathTests.WaitUntilAsync(() => kit.Transport.Pacer.QueuedPackets(RtpPacketPriority.Audio) == 0);
+        await SendPathTests.WaitUntilHeldAsync(kit, RtpPacketPriority.Audio);
         await kit.SendAsync(960);                                                  // queued behind it: not protected yet
         await SendPathTests.WaitUntilAsync(() => kit.Transport.Pacer.QueuedPackets(RtpPacketPriority.Audio) == 1);
         ushort second = (ushort)(kit.Sender.LastSequenceNumberForTesting + 1);     // queued, so it has no number yet: it takes the next one

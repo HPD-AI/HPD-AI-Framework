@@ -504,6 +504,8 @@ public sealed class LiveKitHostingTests
 
         public RtpBandwidthEstimate? Bandwidth => null;
 
+        public bool IsReceiveBandwidthLimited => false;
+
         public Task<LiveKitRoomDisconnect> Completion => completion.Task;
 
         public void End(LiveKitRoomDisconnect disconnect)

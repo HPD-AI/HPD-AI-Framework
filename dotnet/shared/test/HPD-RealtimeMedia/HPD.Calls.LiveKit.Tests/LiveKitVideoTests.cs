@@ -265,8 +265,9 @@ public sealed class LiveKitVideoTests
     {
         var codecs = new FakeVideoCodecs();
         await using CallsHarness harness = WithVideo(codecs);
+        harness.Rooms.Connect = async (options, ct) =>
+            new LiveKitBandwidthTests.ScriptedBandwidthMembership(await LiveKitConnectionMembership.ConnectAsync(options, ct)) { ReceiveLimited = true };
         ScriptedSfu sfu = await harness.JoinAsync(FakeRoom.Join(0, 0, Bob(1, Voice(), Camera("TR_vcam"))));
-        sfu.Room.ReceiveLimited = () => true;
         LiveKitCall bob = await ConnectedAsync(harness);
         await using var reader = new Reader(bob.Video);
         SfuPicture camera = await SfuPicture.SendAsync(sfu, "TR_vcam", codecs, mark: 3);

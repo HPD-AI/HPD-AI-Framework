@@ -804,26 +804,13 @@ public sealed partial class WebRtcPeerConnection
 
     private static bool Sends(SdpMediaDirection direction) => direction is SdpMediaDirection.SendRecv or SdpMediaDirection.SendOnly;
 
-    // REMB says what this side can receive (draft-alvestrand-rmcat-remb-03): goog-remb is asked for and agreed only by a section that
-    // receives, and only such an offer asks for the send time it is estimated from. An answer keeps the send time whatever its direction:
-    // a peer that estimates what it receives needs it from a side that only sends.
-    private static SdpMediaSection ForWhatIsReceived(SdpMediaSection section, bool offering)
-    {
-        if (section.Direction is SdpMediaDirection.SendRecv or SdpMediaDirection.RecvOnly)
-        {
-            return section;
-        }
-
-        section = section with
-        {
-            RtcpFeedback = section.RtcpFeedback.ToArray()
-                .Where(static feedback => !feedback.Type.Equals(RtpRtcpFeedback.ReceiverEstimatedMaximumBitrate.Type, StringComparison.OrdinalIgnoreCase))
-                .ToArray()
-        };
-        return !offering
-            ? section
-            : section with { ExtMaps = section.ExtMaps.ToArray().Where(static map => !map.Uri.Equals(RtpHeaderExtension.AbsoluteSendTimeUri, StringComparison.Ordinal)).ToArray() };
-    }
+    // Only a section that receives asks for the send time: the estimate behind REMB (draft-alvestrand-rmcat-remb-03) reads it from what
+    // arrives. goog-remb itself stays on every section: bundled sections that share a payload type list it with identical feedback
+    // (RFC 9143 section 9.1.1), and what is sent does not take it (WebRtcNegotiatedMedia).
+    private static SdpMediaSection AskSendTimeToReceive(SdpMediaSection offer) =>
+        offer.Direction is SdpMediaDirection.SendRecv or SdpMediaDirection.RecvOnly
+            ? offer
+            : offer with { ExtMaps = offer.ExtMaps.ToArray().Where(static map => !map.Uri.Equals(RtpHeaderExtension.AbsoluteSendTimeUri, StringComparison.Ordinal)).ToArray() };
 
     private async Task EnterNegotiationAsync(CancellationToken cancellationToken)
     {
@@ -1159,7 +1146,7 @@ public sealed partial class WebRtcPeerConnection
             Rids = rids,
             Simulcast = simulcast
         };
-        SdpMediaSection section = ForWhatIsReceived(SdpMediaNegotiator.CreateOffer(local, RtpProtocol), offering: true);
+        SdpMediaSection section = AskSendTimeToReceive(SdpMediaNegotiator.CreateOffer(local, RtpProtocol));
         return transceiver.Msids.Length != 0 && Sends(direction) ? section with { Msids = transceiver.Msids } : section;
     }
 
@@ -1556,7 +1543,6 @@ public sealed partial class WebRtcPeerConnection
             };
             if (SdpMediaNegotiator.TryAnswer(offered, local, RtpProtocol, SdpAnswerPolicy.Default, options.FormatRules, out answered))
             {
-                answered = ForWhatIsReceived(answered, offering: false);
                 return true;
             }
         }
