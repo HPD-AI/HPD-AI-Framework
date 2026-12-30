@@ -324,6 +324,16 @@ jobs:
           dotnet build "$HARNESS" -c Release
           (cd typescript/hpd-realtime-media-client && npm ci && npm run build)
 
+      # The runner has no sound device, and Firefox runs an AudioContext by the clock of one.
+      - name: A silent sound device (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get install -y pulseaudio pulseaudio-utils
+          pulseaudio --start --exit-idle-time=-1
+          pactl load-module module-null-sink sink_name=silent
+          pactl set-default-sink silent
+          pactl info
+
       - name: One call with ${{ matrix.browser }}
         timeout-minutes: 10
         run: |

@@ -21,7 +21,7 @@
     const errors = [], events = [], pictures = [], windows = [];
     addEventListener('error', e => errors.push(`page: ${e.message}`));
     addEventListener('unhandledrejection', e => errors.push(`promise: ${e.reason?.name}: ${e.reason?.message}`));
-    let call = null, audio = null, analyser = null, samples = null, heardTrack = null;
+    let call = null, audio = null, analyser = null, samples = null, spectrum = null, heardTrack = null;
 
     // [when (Unix ms), number of HPD's picture, width]; one entry for each number.
     function look() {
@@ -38,12 +38,17 @@
       if (bits >> 16 && pictures.at(-1)?.[1] !== number) pictures.push([Date.now(), number, width]);
     }
 
-    // [when, SNR of 600 Hz, amplitude].
+    // [when, SNR of 600 Hz, its amplitude, loudness of the whole window, its strongest frequency].
     function listen() {
       if (!analyser) return;
       analyser.getFloatTimeDomainData(samples);
       const { snr, amplitude } = fit(samples, audio.sampleRate, 600);
-      windows.push([Date.now(), Number.isFinite(snr) ? Math.round(snr * 10) / 10 : -99, Math.round(amplitude * 32768)]);
+      analyser.getFloatFrequencyData(spectrum);
+      let energy = 0, strongest = 0;
+      for (const sample of samples) energy += sample * sample;
+      for (let bin = 1; bin < spectrum.length; bin++) if (spectrum[bin] > spectrum[strongest]) strongest = bin;
+      windows.push([Date.now(), Number.isFinite(snr) ? Math.round(snr * 10) / 10 : -99, Math.round(amplitude * 32768),
+        Math.round(Math.sqrt(energy / samples.length) * 32768), Math.round(strongest * audio.sampleRate / analyser.fftSize)]);
     }
 
     function onTrack(e) {
@@ -53,7 +58,9 @@
       heardTrack = track;
       analyser = audio.createAnalyser();
       analyser.fftSize = 8192;
+      analyser.smoothingTimeConstant = 0;
       samples = new Float32Array(analyser.fftSize);
+      spectrum = new Float32Array(analyser.frequencyBinCount);
       // Pulled by the destination through a silent gain, so that it runs.
       const silent = audio.createGain();
       silent.gain.value = 0;
@@ -61,9 +68,12 @@
     }
 
     async function start() {
-      // Made and resumed in the click, which is when a browser lets sound start.
+      // Made and resumed in the click, which is when a browser lets sound start. Not waited for: without a sound device it
+      // may never start, and the call must go on.
       audio = new AudioContext();
-      const running = audio.resume();
+      const asked = performance.now();
+      audio.resume().then(() => events.push(`sound runs after ${Math.round(performance.now() - asked)} ms at ${audio.sampleRate} Hz`),
+        e => errors.push(`sound: ${e.name}: ${e.message}`));
       call = await RealtimeCall.connect({
         endpoint: '/video/offer',
         microphone: true,
@@ -77,7 +87,6 @@
           playback: value => events.push(`playback ${value}`),
         },
       });
-      await running;
       setInterval(look, 30);
       setInterval(listen, 100);
       return { pcId: call.pcId, videoRefused: call.videoRefused, audioRefused: call.audioRefused };
@@ -96,7 +105,8 @@
         const report = [...(await call.peerConnection.getStats()).values()];
         const codecs = new Map(report.filter(r => r.type === 'codec').map(r => [r.id, r.mimeType]));
         return report.filter(r => r.type === 'inbound-rtp' || r.type === 'outbound-rtp')
-          .map(r => ({ type: r.type, kind: r.kind, codec: codecs.get(r.codecId), packets: r.packetsSent ?? r.packetsReceived, frameWidth: r.frameWidth }));
+          .map(r => ({ type: r.type, kind: r.kind, codec: codecs.get(r.codecId), packets: r.packetsSent ?? r.packetsReceived, frameWidth: r.frameWidth,
+            lost: r.packetsLost, samples: r.totalSamplesReceived, concealed: r.concealedSamples, inserted: r.insertedSamplesForDeceleration, removed: r.removedSamplesForAcceleration }));
       },
       close: () => call.close(),
     };
