@@ -253,11 +253,38 @@ public sealed partial class WebRtcPeerConnectionTests
         AddVideo(offerer, SdpMediaDirection.RecvOnly);
         AddVideo(offerer, SdpMediaDirection.SendOnly);
 
+        await offerer.WaitForGatheringCompleteAsync().WaitAsync(Timeout);
+        string[] feedback = [.. Sections((await offerer.CreateOfferAsync()).Description.Sdp)
+            .Select(s => string.Join('\n', Regex.Matches(s, @"(?m)^a=rtcp-fb:[^\r]*").Select(m => m.Value)))];
+        Assert.Contains("a=rtcp-fb:96 goog-remb", feedback[0], StringComparison.Ordinal);
+        Assert.Equal(feedback[0], feedback[1]);
+        Assert.True(await offerer.RollbackLocalOfferAsync());
+
         await NegotiateAsync(offerer, answerer);
 
         Assert.All(offerer.Transceivers, static video => Assert.NotNull(video.Negotiation));
         Assert.Equal(2, answerer.Transceivers.Count);
         Assert.All(answerer.Transceivers, static video => Assert.NotNull(video.Negotiation));
+    }
+
+    /// <summary>A server that receives one video and sends another lists transport-cc only where it receives.</summary>
+    [Fact]
+    public async Task AnAnswerWithFeedbackOnOneSectionOnly_IsTaken()
+    {
+        await using WebRtcPeerConnection offerer = WebRtcPeerConnection.Create(VideoOptions(Vp8WithRemb));
+        await using WebRtcPeerConnection answerer = WebRtcPeerConnection.Create(VideoOptions(Vp8WithRemb));
+        AddVideo(offerer, SdpMediaDirection.SendOnly);
+        AddVideo(offerer, SdpMediaDirection.RecvOnly);
+        await Task.WhenAll(offerer.WaitForGatheringCompleteAsync(), answerer.WaitForGatheringCompleteAsync()).WaitAsync(Timeout);
+        WebRtcLocalOffer offer = await offerer.CreateOfferAsync();
+        await answerer.SetRemoteOfferAsync(offer.Description.Sdp);
+        string answer = (await answerer.CreateAnswerAsync()).Sdp;
+        int second = answer.LastIndexOf("m=video", StringComparison.Ordinal);
+        string uneven = answer[..second] + answer[second..].Replace("a=rtcp-fb:96 transport-cc\r\n", "", StringComparison.Ordinal);
+        Assert.Single(Regex.Matches(uneven, "a=rtcp-fb:96 transport-cc"));
+
+        Assert.Equal(WebRtcSessionStatus.Success, await offerer.SetRemoteAnswerAsync(uneven, offer.OfferId));
+        Assert.All(offerer.Transceivers, static video => Assert.NotNull(video.Negotiation));
     }
 
     [Theory]
