@@ -297,10 +297,22 @@ public class SplitModelTests
         }
     }
 
-    [PjrtFact]
+    [Fact]
     public void ASizeThatTheDevicesCannotShare_IsRefused()
     {
+        Tensor x = new(Op.Input, [1, 2]), w = new(Op.Weight, [2, 3]);
+        var graph = new Graph([x], [MatMul(x, w)], [w]);
+        var error = Assert.Throws<ArgumentException>(() => Planner.Plan(graph, devices: 2, rows: 1, splits: [1]));
+        Assert.Contains("evenly", error.Message);
+    }
+
+    /// <summary>The same through a layer and a step, where there are two devices to ask for.</summary>
+    [PjrtFact]
+    public void ALayerWhoseSizeCannotBeShared_IsRefused()
+    {
         var engine = new PjrtEngine();
+        if (engine.Devices < 2)
+            return;
         using var used = Engine.Use(engine);
         var layer = new Dense(3) { Split = Shard.Outputs };
         var step = new Step(x => [layer.Forward(x[0])], devices: Devices.First(2));
