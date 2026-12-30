@@ -102,6 +102,7 @@ internal sealed class VideoReceiveHalf : IVideoPipelineStep
     private TimeSpan jitterDelay;
     private TimeSpan jitterTarget;
     private long emitted;
+    private long mediaPackets;
     private int width;
     private int height;
     private readonly long[] requests = new long[VideoReceiveStatistics.ReasonCount];
@@ -210,6 +211,11 @@ internal sealed class VideoReceiveHalf : IVideoPipelineStep
 
             current.LastPacketAt = now;
             current.HasMedia |= media;
+            if (media)
+            {
+                mediaPackets++;
+            }
+
             current.ObserveTimestamp(packet.Header.Timestamp);
             VideoFrameAssembler assembler = current.Assembler;
             long completed = assembler.CompletedFrames;
@@ -498,6 +504,18 @@ internal sealed class VideoReceiveHalf : IVideoPipelineStep
         }
 
         wake();
+    }
+
+    /// <summary>Gets the packets with media taken so far; padding is none.</summary>
+    public long MediaPackets
+    {
+        get
+        {
+            lock (gate)
+            {
+                return mediaPackets;
+            }
+        }
     }
 
     public VideoReceiveStatistics Statistics()

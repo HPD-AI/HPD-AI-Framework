@@ -1,5 +1,6 @@
 #nullable enable
 
+using HPD.Buffers;
 using HPD.Video.Codecs;
 using HPD.Video.Primitives;
 
@@ -21,6 +22,124 @@ public sealed class SendCaptureTests
         Assert.All(rig.Frames.Skip(1), frame => Assert.False(rig.IsKeyFrame(frame)));
         Assert.Equal(15, rig.Half.Statistics.FramesSent);
         Assert.Equal(1, rig.Half.Statistics.KeyFramesEncoded);
+    }
+
+    [Fact]
+    public async Task APictureSentAgain_IsAKeyFrameAtTheLinesPresent_AndIsNotCounted_AndTheNextFrameMapsAnew()
+    {
+        await using SendRig rig = await SendRig.CreateAsync();
+        var leases = new CountedPictures();
+
+        TimeSpan given = rig.Now;
+        Assert.True(rig.Half.TrySendAgain(leases.Frame(9, TimeSpan.FromSeconds(10))));
+        await rig.RunAsync(5);
+
+        WireFrame again = Assert.Single(rig.Frames);
+        Assert.True(rig.IsKeyFrame(again));
+        Assert.Equal(9, rig.Codecs.Inputs[^1].FirstSample);
+        Assert.Equal((0, 1), ((int)rig.Half.Statistics.FramesCaptured, (int)rig.Half.Statistics.FramesSent));
+        Assert.InRange((again.At - given).TotalMilliseconds, 0, 5);
+
+        // Its capture time is not a mapping of the source: a frame captured right after it, written 440 ms later, is stamped
+        // by the line and not held to the 30 ms between the two capture times.
+        await rig.RunAsync(440);
+        await rig.WriteAsync(level: 11, capture: TimeSpan.FromSeconds(10.41));
+        WireFrame next = rig.Frames[^1];
+        Assert.Equal((next.At - given).TotalMilliseconds * 90, next.Timestamp - again.Timestamp);
+    }
+
+    [Fact]
+    public async Task APictureSentAgain_GivesWayToAFrameThatWaits_AndOneThatReplacesItCountsNoSkip()
+    {
+        await using SendRig rig = await SendRig.CreateAsync();
+        var leases = new CountedPictures();
+        Assert.True(rig.Write(level: 20));
+        Assert.True(rig.Half.TrySendAgain(leases.Frame(9)));
+        Assert.Equal(1, leases.Returned);
+        await rig.RunAsync(5);
+        Assert.Equal(20, Assert.Single(rig.Codecs.Inputs).FirstSample);
+
+        await using SendRig other = await SendRig.CreateAsync();
+        Assert.True(other.Half.TrySendAgain(leases.Frame(9)));
+        Assert.True(other.Write(level: 30));
+        Assert.Equal(2, leases.Returned);
+        await other.RunAsync(5);
+        Assert.Equal(30, Assert.Single(other.Codecs.Inputs).FirstSample);
+        Assert.Equal(0, other.Half.Statistics.FramesSkippedReplaced);
+
+        // Stopped, it takes nothing: the picture stays the caller's.
+        other.Half.Stop();
+        using OwnedVideoFrame refused = leases.Frame(9);
+        Assert.False(other.Half.TrySendAgain(refused));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task AStoppedHalf_GivesThePictureItHolds_WhetherSentOrStillWaiting(bool sent)
+    {
+        await using SendRig rig = await SendRig.CreateAsync();
+        Assert.True(rig.Write(level: 40));
+        if (sent)
+        {
+            await rig.RunAsync(5);
+        }
+
+        rig.Half.HoldPicture();
+        rig.Half.Stop();
+        rig.Half.Close();
+
+        VideoHeldPicture held = Assert.NotNull(rig.Half.TakeHeld());
+        using OwnedVideoFrame picture = held.Picture;
+        Assert.Equal((sent, 40), (held.Sent, picture.Frame.Y.Data.Span[0]));
+        Assert.Null(rig.Half.TakeHeld());
+    }
+
+    [Fact]
+    public async Task AHalfStoppedWhileItEncodes_StillGivesThatPicture()
+    {
+        await using SendRig rig = await SendRig.CreateAsync();
+        Assert.True(rig.Write(level: 50));
+        rig.Codecs.BeforeEncode = () =>
+        {
+            rig.Half.HoldPicture();
+            rig.Half.Stop();
+        };
+
+        // The step closes the half itself, as a stepped one stopped from its own step does.
+        await rig.RunAsync(5);
+
+        VideoHeldPicture held = Assert.NotNull(rig.Half.TakeHeld());
+        using OwnedVideoFrame picture = held.Picture;
+        Assert.Equal(50, picture.Frame.Y.Data.Span[0]);
+    }
+
+    private sealed class CountedPictures
+    {
+        private static readonly VideoFrameFormat Shape = new() { PixelFormat = VideoPixelFormat.I420, Width = 640, Height = 360 };
+
+        public int Returned { get; private set; }
+
+        public OwnedVideoFrame Frame(byte level, TimeSpan? capture = null)
+        {
+            var lease = new Lease(this, new byte[Shape.ByteLength]);
+            lease.Memory.Span.Fill(level);
+            return new OwnedVideoFrame { Frame = VideoFrame.CreateContiguous(Shape, lease.Memory) with { CaptureTime = capture }, Lease = lease };
+        }
+
+        private sealed class Lease(CountedPictures owner, byte[] buffer) : IByteBufferLease
+        {
+            private bool disposed;
+
+            public Memory<byte> Memory => buffer;
+
+            public void Dispose()
+            {
+                Assert.False(disposed);
+                disposed = true;
+                owner.Returned++;
+            }
+        }
     }
 
     [Fact]

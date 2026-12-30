@@ -434,13 +434,14 @@ public sealed class LiveKitRoom : IAsyncDisposable
         }
     }
 
-    /// <summary>Gets the remote audio tracks of a participant that arrive now.</summary>
     /// <summary>
     /// Gets whether this side's receive estimate is limited, one of the conditions under which a picture counts as held back
-    /// by the server (<see cref="LiveKitReceiveHold"/>). Never, until the receive estimate exists.
+    /// by the server (<see cref="LiveKitReceiveHold"/>). Never, until the receive estimate exists: the room's estimator is then
+    /// what sets this.
     /// </summary>
     internal Func<bool> ReceiveLimited { get; set; } = static () => false;
 
+    /// <summary>Gets the remote tracks of a participant that arrive now.</summary>
     internal IEnumerable<LiveKitRemoteTrack> RemoteTracksOf(string identity) =>
         membership.RemoteTracks.Where(track => string.Equals(track.ParticipantIdentity, identity, StringComparison.Ordinal));
 

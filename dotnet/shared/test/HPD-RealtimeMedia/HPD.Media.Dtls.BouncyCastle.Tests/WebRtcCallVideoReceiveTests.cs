@@ -213,7 +213,7 @@ public sealed class WebRtcCallVideoReceiveTests
     private sealed record ChannelOptions : CallOptions;
 
     // A call that is nothing but a camera, for a channel to drive.
-    private sealed class ChannelCall : Call
+    internal sealed class ChannelCall : Call
     {
         public ChannelCall()
             : base("channel", CallDirection.Inbound, new CallIdentity("test"), new ChannelOptions()) =>

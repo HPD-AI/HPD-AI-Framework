@@ -4,14 +4,15 @@ namespace HPD.Calls.LiveKit;
 /// Finds out that the server holds a picture back. A LiveKit server joined over one peer connection pauses without saying so
 /// (livekit-server 1.14.1 sends no <c>StreamStateUpdate</c> then), so the picture counts as held when it is wanted, its
 /// publisher has not muted it, this side's receive estimate is limited, and nothing but padding has come for
-/// <see cref="Silence"/>. The next picture ends it.
+/// <see cref="Silence"/>. The next packet with media ends it. (Packets, not whole pictures: a large keyframe on a small link
+/// takes longer than that to arrive.)
 /// </summary>
 internal struct LiveKitReceiveHold
 {
-    /// <summary>How long no picture comes before it counts as held.</summary>
+    /// <summary>How long no media comes before the picture counts as held.</summary>
     public static readonly TimeSpan Silence = TimeSpan.FromSeconds(1.5);
 
-    private long pictures;
+    private long packets;
     private long since;
     private bool watching;
 
@@ -24,7 +25,7 @@ internal struct LiveKitReceiveHold
     /// <param name="wanted">Whether this side wants the picture: not paused, and read.</param>
     /// <param name="muted">Whether its publisher muted it.</param>
     /// <param name="limited">Whether the receive estimate is limited.</param>
-    /// <param name="received">The pictures received so far.</param>
+    /// <param name="received">The packets with media received so far; padding is none.</param>
     /// <param name="now">The clock's timestamp.</param>
     /// <param name="time">The clock.</param>
     public bool Observe(bool wanted, bool muted, bool limited, long received, long now, TimeProvider time)
@@ -33,10 +34,10 @@ internal struct LiveKitReceiveHold
         {
             Reset();
         }
-        else if (!watching || received != pictures)
+        else if (!watching || received != packets)
         {
             watching = true;
-            pictures = received;
+            packets = received;
             since = now;
             IsHeld = false;
         }

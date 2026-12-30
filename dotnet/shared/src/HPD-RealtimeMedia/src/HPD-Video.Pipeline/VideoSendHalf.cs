@@ -40,6 +40,10 @@ internal sealed partial class VideoSendHalf : IVideoFrameSink, IOwnedVideoFrameS
 
     // The one waiting frame, which is also the frame kept for a still source. It is fresh until it was taken for the first time.
     private OwnedVideoFrame? kept;
+
+    // Set before a disposal that takes the waiting frame: closing then holds it for the taker instead of releasing it.
+    private bool handOver;
+    private VideoHeldPicture? held;
     private int allocationPaused;
     private long keptRtp;
     private TimeSpan keptPace;
@@ -218,6 +222,66 @@ internal sealed partial class VideoSendHalf : IVideoFrameSink, IOwnedVideoFrameS
         return Accept(frame);
     }
 
+    /// <summary>
+    /// Takes a picture that another pipeline of the same source already dealt with, to be sent as a repeat is: a keyframe, at
+    /// the timeline's present, and counted neither as captured nor, when a newer frame replaces it, as skipped.
+    /// </summary>
+    public bool TrySendAgain(in OwnedVideoFrame frame)
+    {
+        Require(frame.Frame);
+        long now = time.GetTimestamp();
+        lock (gate)
+        {
+            if (closed)
+            {
+                return false;
+            }
+
+            if (kept is null)
+            {
+                kept = frame;
+
+                // No capture time of its own, as with a repeat: the next written frame maps its source anew.
+                keptRtp = clock.Map(null);
+                keptPace = pace;
+                lastSourceCapture = null;
+                writtenAt = now;
+                fresh = false;
+                admitted = false;
+
+                // Long enough ago that the keyframe does not wait for a new frame.
+                sourceAt = now - Ticks(KeyFrameFromKeptAfter);
+                repeatAt = now;
+                wake();
+                return true;
+            }
+        }
+
+        // A newer frame waits already, and an older one never follows it.
+        frame.Dispose();
+        return true;
+    }
+
+    /// <summary>Says that <see cref="TakeHeld"/> will take the waiting frame once this is closed.</summary>
+    public void HoldPicture()
+    {
+        lock (gate)
+        {
+            handOver = true;
+        }
+    }
+
+    /// <summary>Gives what closing held, once; the caller's to dispose.</summary>
+    public VideoHeldPicture? TakeHeld()
+    {
+        lock (gate)
+        {
+            VideoHeldPicture? taken = held;
+            held = null;
+            return taken;
+        }
+    }
+
     /// <inheritdoc />
     public bool TryGetRtpTimestamp(long timestamp, out uint rtpTimestamp)
     {
@@ -317,6 +381,11 @@ internal sealed partial class VideoSendHalf : IVideoFrameSink, IOwnedVideoFrameS
             released = true;
             waiting = kept;
             kept = null;
+            if (handOver && waiting is { } picture)
+            {
+                held = new VideoHeldPicture(picture, Sent: !fresh);
+                waiting = null;
+            }
             captured = statistics.FramesCaptured;
             sent = statistics.FramesSent;
         }

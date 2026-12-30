@@ -182,9 +182,17 @@ public sealed class RtpVideoChannel : IAsyncDisposable
                 return Task.CompletedTask;
             }
 
+            // The picture goes on to a sender that takes this one's place at once. After a time without one it does not: the
+            // other side turned the video away, and what was on a screen then is not for it to see later.
+            bool goesOn = send is { Map.CanSend: true };
+            if (!goesOn)
+            {
+                route.ForgetPicture();
+            }
+
             if (!ReferenceEquals(send?.Sender, sender))
             {
-                DropSendingLocked();
+                DropSendingLocked(carry: goesOn);
                 sender = send?.Sender;
                 if (sender is not null)
                 {
@@ -248,14 +256,17 @@ public sealed class RtpVideoChannel : IAsyncDisposable
             ? created
             : null;
 
-    /// <summary>Gets the pictures received so far by the pipeline that receives now, or 0 without one.</summary>
-    public long ReceivedPictures
+    /// <summary>
+    /// Gets the packets with media received so far by the pipeline that receives now, or 0 without one
+    /// (<see cref="VideoPipeline.ReceivedMediaPackets"/>).
+    /// </summary>
+    public long ReceivedMediaPackets
     {
         get
         {
             lock (gate)
             {
-                return receiving?.Pipeline.Statistics.Receive?.FramesReceived ?? 0;
+                return receiving?.Pipeline.ReceivedMediaPackets ?? 0;
             }
         }
     }
@@ -284,7 +295,7 @@ public sealed class RtpVideoChannel : IAsyncDisposable
             }
 
             sendFailed = true;
-            DropSendingLocked();
+            DropSendingLocked(carry: false);
             route.FailSend();
             ApplyLocked();
         }
@@ -319,7 +330,8 @@ public sealed class RtpVideoChannel : IAsyncDisposable
             }
 
             disposed = true;
-            DropSendingLocked();
+            route.ForgetPicture();
+            DropSendingLocked(carry: false);
             DropReceivingLocked();
             loop = sendLoop;
             disposing = retiring;
@@ -495,7 +507,7 @@ public sealed class RtpVideoChannel : IAsyncDisposable
         }
 
         budget.Start(this, sender!, Weight);
-        route.AttachSender(pipeline.OutboundVideo, pipeline.ForceKeyFrame);
+        route.AttachSender(pipeline.OutboundVideo, pipeline.ForceKeyFrame, picture => pipeline.TrySendAgain(picture));
         PublishLocked();
     }
 
@@ -522,7 +534,7 @@ public sealed class RtpVideoChannel : IAsyncDisposable
             if (sendingSide)
             {
                 sendFailed = true;
-                DropSendingLocked();
+                DropSendingLocked(carry: false);
                 route.FailSend();
             }
             else
@@ -584,14 +596,15 @@ public sealed class RtpVideoChannel : IAsyncDisposable
         }
     }
 
-    private void DropSendingLocked()
+    // With carry, the sender is replaced: the newest picture the pipeline held goes back to the video for the next one.
+    private void DropSendingLocked(bool carry)
     {
         if (sending is { } old)
         {
             sending = null;
             budget.Stop(this);
             route.AttachSender(null, null);
-            Retire(old);
+            Retire(old, carry ? route.PictureMark : null);
         }
     }
 
@@ -606,13 +619,24 @@ public sealed class RtpVideoChannel : IAsyncDisposable
     }
 
     // Disposed outside every lock; its counters go on being read until they are final and added to the retired ones.
-    private void Retire(Counted old)
+    private void Retire(Counted old, long? carryFrom = null)
     {
         Task before = retiring;
         retiring = Task.Run(async () =>
         {
             await before.ConfigureAwait(false);
-            await old.Pipeline.DisposeAsync().ConfigureAwait(false);
+            if (carryFrom is not { } mark)
+            {
+                await old.Pipeline.DisposeAsync().ConfigureAwait(false);
+            }
+            else if (await old.Pipeline.DisposeTakingPictureAsync().ConfigureAwait(false) is { } held)
+            {
+                lock (gate)
+                {
+                    route.CarryPicture(held.Picture, held.Sent, mark);
+                }
+            }
+
             lock (counting)
             {
                 retired = Add(retired, Read(old), live: false);

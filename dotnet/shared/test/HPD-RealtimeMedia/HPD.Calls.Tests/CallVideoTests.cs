@@ -416,6 +416,183 @@ public sealed class CallVideoTests
         leases.AssertAllReturned();
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task CarryPicture_GivesItToTheNextSendingEnd_AsAKeyFrame_AndCountsNoWrite(bool sent)
+    {
+        var leases = new Leases();
+        var call = new TestCall("carry");
+        CallVideoRoute route = call.SupportCamera();
+        route.SetDirections(true, true);
+        var first = new SendingEnd();
+        route.AttachSender(first, first.ForceKeyFrame);
+        Assert.True(call.Video.Outbound.TryWrite(leases.Frame(1)));
+
+        route.AttachSender(null, null);
+        route.CarryPicture(leases.Frame(1), sent, route.PictureMark);
+        Task<(int Width, int Height)?> waiting = route.WaitForFrameToSendAsync();
+        Assert.Equal((Small.Width, Small.Height), await waiting.WaitAsync(Wait.Timeout));
+        var next = new SendingEnd();
+        var again = new SendingEnd();
+        route.AttachSender(next, next.ForceKeyFrame, picture => again.TryWrite(picture));
+
+        // One that had been sent goes the way of a repeat; one that still waited is written as any frame.
+        Assert.Equal(sent ? ["key"] : ["key", "1"], next.Log);
+        Assert.Equal(sent ? ["1"] : [], again.Log);
+        Assert.Equal(1, call.Video.Statistics.Outbound.Source.Frames);
+        Assert.Equal(0, call.Video.Statistics.Outbound.Source.SkippedFrames);
+        await call.HangUpAsync();
+        leases.AssertAllReturned();
+    }
+
+    [Theory]
+    [InlineData(true, "written since")]
+    [InlineData(true, "written before, and waits")]
+    [InlineData(true, "forgotten after")]
+    [InlineData(true, "forgotten before")]
+    [InlineData(true, "failed")]
+    [InlineData(true, "hung up")]
+    [InlineData(false, "written since")]
+    public async Task CarryPicture_IsNotShown_WhenItIsNoLongerTheNewestOrNothingSendsIt(bool sent, string why)
+    {
+        var leases = new Leases();
+        var call = new TestCall("refused");
+        CallVideoRoute route = call.SupportCamera();
+        route.SetDirections(true, true);
+        long mark = route.PictureMark;
+        switch (why)
+        {
+            case "written before, and waits":
+                Assert.True(call.Video.Outbound.TryWrite(leases.Frame(2)));
+                mark = route.PictureMark;
+                break;
+            case "forgotten before":
+                route.CarryPicture(leases.Frame(1), sent, mark);
+                route.ForgetPicture();
+                break;
+        }
+
+        if (why == "written since")
+        {
+            Assert.True(call.Video.Outbound.TryWrite(leases.Frame(2)));
+        }
+        else if (why == "forgotten after")
+        {
+            route.ForgetPicture();
+        }
+        else if (why == "failed")
+        {
+            route.FailSend();
+        }
+        else if (why == "hung up")
+        {
+            await call.HangUpAsync();
+        }
+
+        if (why != "forgotten before")
+        {
+            route.CarryPicture(leases.Frame(1), sent, mark);
+        }
+
+        var next = new SendingEnd();
+        route.AttachSender(next, next.ForceKeyFrame);
+
+        Assert.DoesNotContain("1", next.Log);
+        Assert.Equal(why.StartsWith("written", StringComparison.Ordinal), next.Log.Contains("2"));
+
+        // A written picture that was never sent counts as skipped.
+        Assert.Equal(sent ? 0 : 1, call.Video.Statistics.Outbound.Source.SkippedFrames);
+
+        // Not kept for a later end either.
+        route.AttachSender(null, null);
+        var later = new SendingEnd();
+        route.AttachSender(later, later.ForceKeyFrame);
+        Assert.DoesNotContain("1", later.Log);
+        await call.DisposeAsync();
+        leases.AssertAllReturned();
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task CarryPicture_AfterANewerFrameReachedTheNextEnd_IsNotShown(bool borrowed)
+    {
+        var leases = new Leases();
+        var call = new TestCall("overtaken");
+        CallVideoRoute route = call.SupportCamera();
+        route.SetDirections(true, true);
+        long mark = route.PictureMark;
+        var next = new SendingEnd();
+        route.AttachSender(next, next.ForceKeyFrame);
+        OwnedVideoFrame newer = leases.Frame(2);
+        if (borrowed)
+        {
+            Assert.True(call.Video.Outbound.TryWrite(newer.Frame));
+            newer.Dispose();
+        }
+        else
+        {
+            Assert.True(call.Video.Outbound.TryWrite(newer));
+        }
+
+        route.CarryPicture(leases.Frame(1), sent: true, mark);
+
+        Assert.Equal(["key", "2"], next.Log);
+        leases.AssertAllReturned();
+        await call.DisposeAsync();
+    }
+
+    [Theory]
+    [InlineData("forgotten")]
+    [InlineData("failed")]
+    [InlineData("hung up")]
+    public async Task ACarriedPicture_GoesBackAtOnce_WhenNothingIsToSendItAnyMore(string why)
+    {
+        var leases = new Leases();
+        var call = new TestCall("dropped");
+        CallVideoRoute route = call.SupportCamera();
+        route.SetDirections(true, true);
+        route.CarryPicture(leases.Frame(1), sent: true, route.PictureMark);
+        Assert.Equal(0, leases.Returned);
+
+        if (why == "forgotten")
+        {
+            route.ForgetPicture();
+        }
+        else if (why == "failed")
+        {
+            route.FailSend();
+        }
+        else
+        {
+            await call.HangUpAsync();
+        }
+
+        leases.AssertAllReturned();
+        await call.DisposeAsync();
+    }
+
+    [Fact]
+    public async Task ACarriedPicture_GivesWayToTheNextWrite_AndGoesBack()
+    {
+        var leases = new Leases();
+        var call = new TestCall("newer");
+        CallVideoRoute route = call.SupportCamera();
+        route.SetDirections(true, true);
+        route.CarryPicture(leases.Frame(1), sent: true, route.PictureMark);
+
+        Assert.True(call.Video.Outbound.TryWrite(leases.Frame(2)));
+        Assert.Equal(1, leases.Returned);
+        var next = new SendingEnd();
+        route.AttachSender(next, next.ForceKeyFrame);
+
+        Assert.Equal(["key", "2"], next.Log);
+        Assert.Equal(0, call.Video.Statistics.Outbound.Source.SkippedFrames);
+        await call.HangUpAsync();
+        leases.AssertAllReturned();
+    }
+
     [Fact]
     public async Task DisposingTheEndpoints_DoesNothing()
     {

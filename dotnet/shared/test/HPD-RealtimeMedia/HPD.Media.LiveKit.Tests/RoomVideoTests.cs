@@ -304,6 +304,23 @@ public sealed class RoomVideoTests
     }
 
     [Fact]
+    public async Task ASubscriptionThatFailedAndIsAskedAgain_StartsDisabled()
+    {
+        (RoomHarness harness, SteppedTimeProvider time) = await SubscribedAsync();
+        await using RoomHarness owned = harness;
+        time.Advance(TimeSpan.FromSeconds(1));
+        await harness.Room.SetTrackSettingsAsync("TR_cam", new LiveKitTrackSettings { MaxWidth = 640 });
+        Assert.False((await NextSettingsAsync(harness)).Disabled);
+
+        await harness.Session.SendAsync(new SignalResponse { SubscriptionResponse = new SubscriptionResponse { TrackSid = "TR_cam", Err = SubscriptionError.SeCodecUnsupported } });
+        await harness.NextEventAsync<LiveKitSubscriptionFailedEvent>();
+        await harness.Room.RefreshSubscriptionsAsync();
+
+        UpdateTrackSettings again = await NextSettingsAsync(harness);
+        Assert.Equal((true, 0u), (again.Disabled, again.Width));
+    }
+
+    [Fact]
     public async Task TrackSettings_OfAudio_AreRefused_AndAnUnknownTrackIsIgnored()
     {
         JoinResponse join = FakeRoom.Join(0, 0, FakeRoom.Participant("PA_b", "bob", tracks: [FakeRoom.AudioTrack("TR_mic")]));
@@ -349,6 +366,35 @@ public sealed class RoomVideoTests
         await harness.Session.SendAsync(new SignalResponse { TrackPublished = new TrackPublishedResponse { Cid = "pic", Track = new TrackInfo { Sid = "TR_pic", Type = TrackType.Video, Source = declared } } });
 
         Assert.Equal(LiveKitTrackType.Video, (await publishing.WaitAsync(RoomHarness.Timeout)).Kind);
+    }
+
+    [Fact]
+    public async Task APublishedPicture_IsInThePermissionsWhenThePublishCompletes_AndInTheSyncStateOfAResume()
+    {
+        await using RoomHarness harness = await RoomHarness.StartAsync(video: true);
+        await harness.AnswerAsync(await harness.NextOfferAsync());
+
+        // The grant names the track before there is one: it is sent whole, without it.
+        await harness.Room.SetSubscriptionPermissionsAsync(new LiveKitSubscriptionPermissions(false, [new LiveKitTrackPermission("bob", false, ["pic"])]));
+        SubscriptionPermission before = (await harness.Session.NextAsync(SignalRequest.MessageOneofCase.SubscriptionPermission)).SubscriptionPermission!;
+        Assert.Empty(Assert.Single(before.TrackPermissions).TrackSids);
+
+        Task<LiveKitLocalTrack> publishing = harness.Room.PublishTrackAsync(new LiveKitVideoTrackOptions { Cid = "pic", Width = 640, Height = 360 });
+        await harness.Session.NextAsync(SignalRequest.MessageOneofCase.AddTrack);
+        await harness.AnswerAsync(await harness.NextOfferAsync());
+        Assert.False(publishing.IsCompleted);
+        await harness.Session.SendAsync(new SignalResponse { TrackPublished = new TrackPublishedResponse { Cid = "pic", Track = new TrackInfo { Sid = "TR_pic", Type = TrackType.Video } } });
+        await publishing.WaitAsync(RoomHarness.Timeout);
+
+        SubscriptionPermission after = (await harness.Session.NextAsync(SignalRequest.MessageOneofCase.SubscriptionPermission)).SubscriptionPermission!;
+        Assert.Equal(["TR_pic"], Assert.Single(after.TrackPermissions).TrackSids);
+
+        harness.Session.Abort();
+        FakeSignalSession resumed = await harness.NextSessionAsync();
+        await resumed.SendAsync(new SignalResponse { Reconnect = new ReconnectResponse() });
+        SyncState sync = (await resumed.NextAsync(SignalRequest.MessageOneofCase.SyncState)).SyncState!;
+        TrackPublishedResponse listed = Assert.Single(sync.PublishTracks);
+        Assert.Equal(("pic", "TR_pic", TrackType.Video), (listed.Cid, listed.Track!.Sid, listed.Track.Type));
     }
 
     [Fact]

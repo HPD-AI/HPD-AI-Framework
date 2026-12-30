@@ -298,7 +298,7 @@ public sealed class LiveKitRoomConnection : IAsyncDisposable
         engine.SetTrackSettingsAsync(trackSid, settings, cancellationToken);
 
     /// <summary>
-    /// Applies the audio selection again to every participant, for a selector whose answers changed, and asks again for
+    /// Applies the subscriptions again to every participant, for a selector whose answers changed, and asks again for
     /// tracks whose subscription failed (<see cref="LiveKitSubscriptionFailedEvent"/>).
     /// </summary>
     /// <exception cref="ObjectDisposedException">The membership ended.</exception>

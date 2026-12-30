@@ -1,6 +1,6 @@
 # HPD-Calls.LiveKit
 
-LiveKit rooms as audio calls. The application joins LiveKit rooms as a participant over HPD's own WebRTC stack (no LiveKit
+LiveKit rooms as calls with audio and, when configured, video. The application joins LiveKit rooms as a participant over HPD's own WebRTC stack (no LiveKit
 SDK, no native WebRTC library), and every participant it cares about becomes a `Call` that runs through the
 application's one handler, like a browser, phone or SIP call.
 

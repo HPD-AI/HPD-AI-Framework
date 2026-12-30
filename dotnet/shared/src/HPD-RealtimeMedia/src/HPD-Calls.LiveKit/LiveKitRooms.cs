@@ -371,7 +371,7 @@ public sealed class LiveKitRooms : ILiveKitRooms, IAsyncDisposable
 
                     // With video each stream reports within its first second, so that voice and picture can be matched.
                     Transport = new WebRtcTransportOptions { Rtcp = new RtpRtcpOptions { Interval = calls.RtcpInterval, ReducedMinimum = video is not null } },
-                    FormatRules = video is null ? AudioSdpFormatRules.WithRtx : AudioSdpFormatRules.WithRtx.With(VideoSdpFormatRules.Default),
+                    FormatRules = AudioSdpFormatRules.WithRtx.With(VideoSdpFormatRules.Default),
                     Certificate = calls.Certificate,
                     SrtpProfiles = calls.SrtpProfiles,
                     BindAddress = calls.BindAddress,

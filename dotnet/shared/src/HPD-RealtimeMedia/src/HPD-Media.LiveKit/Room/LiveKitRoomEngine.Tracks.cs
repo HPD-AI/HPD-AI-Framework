@@ -322,6 +322,9 @@ internal sealed partial class LiveKitRoomEngine
             // every participant update.
             track.Subscribed = false;
             track.Failed = true;
+
+            // Asked again, it is a new subscription, which starts disabled.
+            ForgetSettings(track);
         }
 
         LiveKitLog.SubscriptionFailed(logger, response.TrackSid, error);

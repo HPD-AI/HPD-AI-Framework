@@ -2,6 +2,8 @@
 
 using System.Text.Json;
 using HPD.Calls;
+using HPD.Audio.Primitives;
+using HPD.Audio.Rtp;
 using HPD.Calls.Rtp;
 using HPD.Media.Dtls.BouncyCastle.Tests;
 using HPD.Media.LiveKit;
@@ -84,6 +86,24 @@ public sealed class LiveKitVideoTests
 
         bob.Video.ReceiveRequest = new VideoReceiveRequest { MaxFrameRate = 10 };
         await CallsHarness.EventuallyAsync(() => Settings(sfu).Last() is { Disabled: false, Fps: 10 }, "The frame rate was not sent.");
+    }
+
+    [Fact]
+    public async Task APictureNoLongerRead_IsAskedForDisabled()
+    {
+        await using CallsHarness harness = CallsHarness.Create(o => o with
+        {
+            Calls = o.Calls with { Video = new RtpVideoOptions { Codecs = new FakeVideoCodecs(), UnreadTimeout = TimeSpan.FromMilliseconds(200) } }
+        });
+        ScriptedSfu sfu = await harness.JoinAsync(FakeRoom.Join(0, 0, Bob(1, Voice(), Camera("TR_vcam"))));
+        LiveKitCall bob = await ConnectedAsync(harness);
+        await using (new Reader(bob.Video))
+        {
+            await sfu.NextAsync(r => r.TrackSetting is { Disabled: false });
+        }
+
+        UpdateTrackSettings unread = (await sfu.NextAsync(r => r.TrackSetting is { Disabled: true })).TrackSetting!;
+        Assert.Equal(["TR_vcam"], unread.TrackSids);
     }
 
     [Fact]
@@ -313,6 +333,92 @@ public sealed class LiveKitVideoTests
         Assert.Null(bob.End);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task APictureWrittenOnce_ArrivesAgainAfterARejoin_WithoutAnotherWrite(bool camera)
+    {
+        var codecs = new FakeVideoCodecs();
+        await using CallsHarness harness = WithVideo(codecs);
+        ScriptedSfu sfu = await harness.JoinAsync(FakeRoom.Join(0, 0, Bob(1, Voice())));
+        LiveKitCall bob = await ConnectedAsync(harness);
+        CallVideo video = camera ? bob.Video : bob.Screen;
+        var slide = new CountedPicture(5);
+        Assert.True(video.Outbound.TryWrite(slide.Frame));
+        string cid = (await sfu.NextAsync(r => r.AddTrack is { Type: TrackType.Video })).AddTrack!.Cid;
+        await using (SfuPicture before = await SfuPicture.ReceiveAsync(sfu, cid, codecs))
+        {
+            await CallsHarness.EventuallyAsync(() => before.Received.Marks.Contains((byte)5), "The slide did not arrive.");
+        }
+
+        await using ScriptedSfu replacement = await RejoinAsync(harness, sfu);
+        await using SfuPicture after = await SfuPicture.ReceiveAsync(replacement, cid, codecs);
+        await CallsHarness.EventuallyAsync(() => after.Received.Marks.Contains((byte)5), "The slide did not come back.");
+
+        VideoSourceStatistics written = video.Statistics.Outbound.Source;
+        Assert.Equal((1L, 0L), (written.Frames, written.SkippedFrames));
+        await bob.HangUpAsync();
+        await CallsHarness.EventuallyAsync(() => slide.Returned == 1, "The slide's buffer did not come back.");
+    }
+
+    [Fact]
+    public async Task APictureWrittenDuringARejoin_IsTheOnlyOneSentAfterIt()
+    {
+        var codecs = new FakeVideoCodecs();
+        await using CallsHarness harness = WithVideo(codecs);
+        ScriptedSfu sfu = await harness.JoinAsync(FakeRoom.Join(0, 0, Bob(1, Voice())));
+        LiveKitCall bob = await ConnectedAsync(harness);
+        var old = new CountedPicture(5);
+        var newer = new CountedPicture(8);
+        Assert.True(bob.Screen.Outbound.TryWrite(old.Frame));
+        string cid = (await sfu.NextAsync(r => r.AddTrack is { Type: TrackType.Video })).AddTrack!.Cid;
+        await using (SfuPicture before = await SfuPicture.ReceiveAsync(sfu, cid, codecs))
+        {
+            await CallsHarness.EventuallyAsync(() => before.Received.Marks.Contains((byte)5), "The slide did not arrive.");
+        }
+
+        await using ScriptedSfu replacement = await RejoinAsync(harness, sfu, meanwhile: () => Assert.True(bob.Screen.Outbound.TryWrite(newer.Frame)));
+        await using SfuPicture after = await SfuPicture.ReceiveAsync(replacement, cid, codecs);
+        await CallsHarness.EventuallyAsync(() => after.Received.Marks.Contains((byte)8), "The newer slide did not arrive.");
+
+        Assert.All(after.Received.Marks, mark => Assert.Equal((byte)8, mark));
+        await bob.HangUpAsync();
+        await CallsHarness.EventuallyAsync(() => old.Returned == 1 && newer.Returned == 1, "A slide's buffer did not come back.");
+    }
+
+    [Fact]
+    public async Task ARejoinDuringAPlayback_LetsVoiceAndPictureGoOn()
+    {
+        var codecs = new FakeVideoCodecs();
+        await using CallsHarness harness = WithVideo(codecs);
+        ScriptedSfu sfu = await harness.JoinAsync(FakeRoom.Join(0, 0, Bob(1, Voice())));
+        LiveKitCall bob = await ConnectedAsync(harness);
+        var length = TimeSpan.FromSeconds(4);
+        await using var film = new Film((int)(length / Film.Interval));
+        Task<AudioPlaybackResult> playing = bob.PlayAsync(AudioSources.Tone(700, bob.Audio.Outbound.PreferredFormat!.Value, length), film);
+        string cid = (await sfu.NextAsync(r => r.AddTrack is { Type: TrackType.Video })).AddTrack!.Cid;
+        byte seen;
+        await using (SfuPicture before = await SfuPicture.ReceiveAsync(sfu, cid, codecs))
+        {
+            await CallsHarness.EventuallyAsync(() => before.Received.Marks.Length >= 3, "The playback's picture did not arrive.");
+            seen = before.Received.Marks.Max();
+        }
+
+        await sfu.SendAsync(new SignalResponse { Leave = new LeaveRequest { Action = LeaveRequest.Types.Action.Reconnect, Reason = DisconnectReason.StateMismatch, CanReconnect = true } });
+        FakeSignalSession rejoin = await harness.Server.AcceptAsync(CallsHarness.Timeout);
+        await using var replacement = new ScriptedSfu(rejoin) { Room = sfu.Room };
+        replacement.Start();
+        JoinResponse join = FakeRoom.Join(0, 0, Bob(1, Voice()));
+        join.Participant = FakeRoom.Participant("PA_local2", FakeRoom.LocalIdentity);
+        await rejoin.SendAsync(new SignalResponse { Join = join });
+        await replacement.NextAsync(r => r.AddTrack is { Type: TrackType.Video });
+
+        await using SfuPicture after = await SfuPicture.ReceiveAsync(replacement, cid, codecs);
+        await CallsHarness.EventuallyAsync(() => after.Received.Marks.Any(mark => mark > seen), "The picture did not go on.");
+        Assert.Equal(new AudioPlaybackResult(length, AudioPlaybackOutcome.Completed), await playing.WaitAsync(CallsHarness.Timeout));
+        Assert.Null(bob.End);
+    }
+
     // ---- the rule that finds a held picture, on a stepped clock ----
 
     [Theory]
@@ -350,6 +456,38 @@ public sealed class LiveKitVideoTests
     }
 
     // ---- helpers ----
+
+    // Takes the server's order to join again and answers the join; returns the server of the new session, once the call has
+    // asked it to publish the picture again.
+    private static async Task<ScriptedSfu> RejoinAsync(CallsHarness harness, ScriptedSfu sfu, Action? meanwhile = null)
+    {
+        await sfu.SendAsync(new SignalResponse { Leave = new LeaveRequest { Action = LeaveRequest.Types.Action.Reconnect, Reason = DisconnectReason.StateMismatch, CanReconnect = true } });
+        FakeSignalSession rejoin = await harness.Server.AcceptAsync(CallsHarness.Timeout);
+        var replacement = new ScriptedSfu(rejoin) { Room = sfu.Room };
+        replacement.Start();
+        meanwhile?.Invoke();
+        JoinResponse join = FakeRoom.Join(0, 0, Bob(1, Voice()));
+        join.Participant = FakeRoom.Participant("PA_local2", FakeRoom.LocalIdentity);
+        await rejoin.SendAsync(new SignalResponse { Join = join });
+        await replacement.NextAsync(r => r.AddTrack is { Type: TrackType.Video });
+        return replacement;
+    }
+
+    // One owned frame whose buffer's return is counted.
+    private sealed class CountedPicture : HPD.Buffers.IByteBufferLease
+    {
+        private int returned;
+
+        public CountedPicture(byte mark) => Frame = new OwnedVideoFrame { Frame = Picture(mark), Lease = this };
+
+        public OwnedVideoFrame Frame { get; }
+
+        public int Returned => Volatile.Read(ref returned);
+
+        public Memory<byte> Memory => Memory<byte>.Empty;
+
+        public void Dispose() => Assert.Equal(1, Interlocked.Increment(ref returned));
+    }
 
     private static CallsHarness WithVideo(FakeVideoCodecs codecs) => CallsHarness.Create(
         o => o with { Calls = o.Calls with { Video = new RtpVideoOptions { Codecs = codecs } } });
@@ -446,6 +584,31 @@ public sealed class LiveKitVideoTests
             await stop.CancelAsync();
             await reading.ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
         }
+    }
+
+    // A playback's picture: one frame every 40 ms, marked with its number.
+    private sealed class Film(int frames) : IVideoSource
+    {
+        public static readonly TimeSpan Interval = TimeSpan.FromMilliseconds(40);
+
+        private int read;
+
+        public ValueTask<OwnedVideoFrame?> ReadAsync(CancellationToken cancellationToken = default)
+        {
+            if (read >= frames)
+            {
+                return new ValueTask<OwnedVideoFrame?>((OwnedVideoFrame?)null);
+            }
+
+            int index = read++;
+            return new ValueTask<OwnedVideoFrame?>(new OwnedVideoFrame
+            {
+                Frame = Picture((byte)(index + 1)) with { CaptureTime = Interval * index },
+                Lease = new NoLease()
+            });
+        }
+
+        public ValueTask DisposeAsync() => ValueTask.CompletedTask;
     }
 
     // What the SFU decoded of a published picture.

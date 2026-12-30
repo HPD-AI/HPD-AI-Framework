@@ -47,7 +47,7 @@ namespace HPD.Calls.LiveKit;
 /// Each packet carries its audio level (RFC 6464), measured before encoding, which the server uses for active speakers.
 /// </para>
 /// <para>
-/// Hanging up unpublishes the call's track and unsubscribes the participant's; the participant stays in the room. While the
+/// Hanging up unpublishes the call's tracks and unsubscribes the participant's; the participant stays in the room. While the
 /// room recovers a lost session the call is <see cref="CallState.Disconnected"/>, then connected again: after a resume
 /// on the same track, after a full rejoin on the track published again with the same client track id. While the room's
 /// media is down the call's playbacks (<see cref="CallAudio.PlayAsync(HPD.Audio.Primitives.IAudioSource, CancellationToken)"/>) pause as with

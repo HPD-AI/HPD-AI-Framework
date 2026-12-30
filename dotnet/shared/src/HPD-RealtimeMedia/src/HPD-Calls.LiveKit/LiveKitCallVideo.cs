@@ -177,7 +177,7 @@ internal sealed class LiveKitCallVideo : IAsyncDisposable
                 return;
             }
 
-            bool held = hold.Observe(!wanted.IsPaused, track.Info.Muted, restricted, Channel.ReceivedPictures, time.GetTimestamp(), time);
+            bool held = hold.Observe(!wanted.IsPaused, track.Info.Muted, restricted, Channel.ReceivedMediaPackets, time.GetTimestamp(), time);
             route.SetReceivePaused(VideoPause.Bandwidth, serverHeld || held);
         }
     }
