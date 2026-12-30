@@ -32,10 +32,17 @@ internal static unsafe class UserOperations
             return new(id);
         }).Value;
 
-    public static nint Address => (nint)(delegate* unmanaged[Cdecl]<byte*, nint>)&Call;
+    public static nint OnProcessor => (nint)(delegate* unmanaged[Cdecl]<byte*, nint>)&CallProcessor;
+
+    public static nint OnGpu => (nint)(delegate* unmanaged[Cdecl]<byte*, nint>)&CallGpu;
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
-    private static nint Call(byte* frame)
+    private static nint CallProcessor(byte* frame) => Answer(frame, gpu: false);
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static nint CallGpu(byte* frame) => Answer(frame, gpu: true);
+
+    private static nint Answer(byte* frame, bool gpu)
     {
         // No exception may go out to the plugin.
         try
@@ -51,7 +58,7 @@ internal static unsafe class UserOperations
                 return 0;
             }
             if (*(int*)(frame + FrameStage) == ExecuteStage)
-                Run(frame);
+                Run(frame, gpu);
             return 0;
         }
         catch (ArgumentException refused)
@@ -64,7 +71,8 @@ internal static unsafe class UserOperations
         }
     }
 
-    private static void Run(byte* frame)
+    /// <summary>The operation that a call is for, the memory of its values and the size of each named axis.</summary>
+    private static void Run(byte* frame, bool gpu)
     {
         // One setting, the number of the operation.
         byte* setting = **(byte***)(frame + FrameAttributes + 40);
@@ -94,13 +102,58 @@ internal static unsafe class UserOperations
             }
             (data[i], lengths[i]) = (*(nint*)(buffer + 24), checked((int)length));
         }
-        int made = 1;
-        foreach (char axis in shape.Result)
-            made = checked(made * sizes[shape.Names.IndexOf(axis)]);
+        nint made = *(nint*)(result + 24);
 
+        if (gpu)
+        {
+            Launch(frame, operation, data, made, sizes);
+            return;
+        }
+        int count = 1;
+        foreach (char axis in shape.Result)
+            count = checked(count * sizes[shape.Names.IndexOf(axis)]);
         operation.Cpu(new OperationCall(
-            new((float*)data[0], lengths[0]), new((float*)data[1], lengths[1]), new((float*)data[2], lengths[2]), new((float*)data[3], lengths[3]),
-            new(*(float**)(result + 24), made), shape.Names, sizes));
+            new((float*)data[0], lengths[0]), new((float*)data[1], lengths[1]),
+            new((float*)data[2], lengths[2]), new((float*)data[3], lengths[3]),
+            new((float*)made, count), shape.Names, sizes));
+    }
+
+    private static void Launch(byte* frame, UserOperation operation, nint* inputs, nint output, ReadOnlySpan<int> sizes)
+    {
+        var code = operation.Cuda!;
+        var shape = operation.Shape;
+
+        // XLA_FFI_Stream_Get: the CUDA stream that this program runs on.
+        byte* api = *(byte**)(frame + FrameApi);
+        var get = (delegate* unmanaged[Cdecl]<byte*, nint>)*(nint*)(api + 80);
+        byte* asked = stackalloc byte[32];
+        new Span<byte>(asked, 32).Clear();
+        *(nuint*)asked = 32;
+        *(nint*)(asked + 16) = *(nint*)(frame + 24);
+        if (get(asked) != 0)
+            throw new InvalidOperationException("XLA gave no CUDA stream.");
+        nint stream = *(nint*)(asked + 24);
+
+        // The addresses of the values: each input, the output, then each size.
+        int values = shape.Inputs.Length + 1;
+        nint* pointers = stackalloc nint[values];
+        for (int i = 0; i < shape.Inputs.Length; i++)
+            pointers[i] = inputs[i];
+        pointers[values - 1] = output;
+        int* numbers = stackalloc int[sizes.Length];
+        void** parameters = stackalloc void*[values + sizes.Length];
+        for (int i = 0; i < values; i++)
+            parameters[i] = pointers + i;
+        for (int i = 0; i < sizes.Length; i++)
+        {
+            numbers[i] = sizes[i];
+            parameters[values + i] = numbers + i;
+        }
+
+        long threads = 1;
+        foreach (char axis in code.Threads)
+            threads = checked(threads * sizes[shape.Names.IndexOf(axis)]);
+        Cuda.Launch(operation.Name, code.Source, stream, checked((uint)((threads + code.Group - 1) / code.Group)), (uint)code.Group, parameters);
     }
 
     private static nint Error(byte* frame, string message, int code)

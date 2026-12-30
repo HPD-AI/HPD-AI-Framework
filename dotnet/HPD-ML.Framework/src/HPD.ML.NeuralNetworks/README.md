@@ -334,8 +334,36 @@ var similarity = new Step(x => [MyOperations.RowDot(x[0], x[1])]);
 
 The build checks that all of this fits together. Without the attribute, `new TensorOperation(...)` declares the same.
 
-It runs on the built-in engine, and on XLA's plugin for the processor. There is no way yet to give it a version for a GPU, and
-on a GPU or on Apple's engine a step that uses it is refused.
+It runs on the built-in engine, and on XLA's plugin for the processor. **For an NVIDIA GPU**, give its code in CUDA too:
+a `const string RowDotCuda` beside the method, and `Threads = "r"` in the attribute to say how many threads it starts.
+
+```csharp
+public static partial class MyGpuOperations
+{
+    [Operation("n -> n", NoGradient = true, Threads = "n")]
+    public static partial Tensor Halved(Tensor x);
+
+    static void HalvedCpu(ReadOnlySpan<float> x, Span<float> result)
+    {
+        for (int i = 0; i < x.Length; i++)
+            result[i] = x[i] * 0.5f;
+    }
+
+    const string HalvedCuda = """
+        extern "C" __global__ void kernel(const float* x, float* result, int n)
+        {
+            int i = blockIdx.x * blockDim.x + threadIdx.x;
+            if (i < n)
+                result[i] = x[i] * 0.5f;
+        }
+        """;
+}
+```
+
+The kernel is named `kernel` and takes each input, the output, and an `int` for every axis of the shape, in the order in
+which the shape first names them. NVIDIA's runtime compiler (NVRTC) compiles it when it first runs; `pip install jax[cuda12]`
+brings it, or set `HPD_ML_NVRTC`. `Check` compares it with your C# when the installed engine runs on the GPU. **It has not yet
+been run on a GPU.** On Apple's engine a step that uses an operation of your own is refused.
 
 ## Another way to learn
 
@@ -626,6 +654,7 @@ complete.
 | `HPDNN014` | The method of an `[Operation]` is not the partial method that the build can write | `static partial Tensor`, one `Tensor` for each input |
 | `HPDNN015` | The operation has no `...Cpu`, or one that does not fit | Each input, the output, then the sizes it needs |
 | `HPDNN016` | The operation has no `...Gradient`, or one that does not fit | Write it, or say `NoGradient = true` |
+| `HPDNN017` | The GPU code of an operation cannot be used | A `const string ...Cuda`, and `Threads` naming axes of the shape |
 
 Some layers only show up while the program runs. For a list of layers in a field of type `object`, training in a pipeline and `network.Save`
 stop with an error. For a layer inside an object of yours that you only know by its interface or base type, or one that a function has

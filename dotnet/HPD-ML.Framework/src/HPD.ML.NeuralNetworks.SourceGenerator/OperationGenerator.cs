@@ -45,6 +45,8 @@ public sealed class OperationGenerator : IIncrementalGenerator
         string shape = attribute.ConstructorArguments.FirstOrDefault().Value as string ?? "";
         string adds = attribute.NamedArguments.FirstOrDefault(a => a.Key == "Adds").Value.Value as string ?? "";
         bool noGradient = attribute.NamedArguments.FirstOrDefault(a => a.Key == "NoGradient").Value.Value is true;
+        string threads = attribute.NamedArguments.FirstOrDefault(a => a.Key == "Threads").Value.Value as string ?? "";
+        int group = attribute.NamedArguments.FirstOrDefault(a => a.Key == "Group").Value.Value as int? ?? 256;
 
         // The same rules as the library has for a shape.
         var sides = shape.Split(new[] { "->" }, StringSplitOptions.None);
@@ -114,10 +116,24 @@ public sealed class OperationGenerator : IIncrementalGenerator
                     inputs.Length == 1 ? "Tensor?" : "(" + string.Join(", ", inputs.Select(_ => "Tensor?")) + ")",
                     string.Join(", ", given.Select(p => $"Tensor {p}")) + ", Tensor output, Tensor gradient");
         }
+        // The GPU code: a constant beside the method, and how many threads it runs on.
+        var cuda = type.GetMembers(name + "Cuda").OfType<IFieldSymbol>().SingleOrDefault();
+        bool given2 = cuda is { IsConst: true, Type.SpecialType: SpecialType.System_String };
+        if (cuda is not null && !given2)
+            Wrong(Errors.BadGpuCode, name, $"'{name}Cuda' must be a 'const string'");
+        else if (given2 && (threads.Length == 0 || threads.Any(c => axes.IndexOf(c) < 0)))
+            Wrong(Errors.BadGpuCode, name, "say with Threads = \"...\" which axes of the shape give the number of threads");
+        else if (!given2 && threads.Length > 0)
+            Wrong(Errors.BadGpuCode, name, $"Threads is given, but there is no 'const string {name}Cuda'");
+        else if (group is < 1 or > 1024)
+            Wrong(Errors.BadGpuCode, name, "a Group has from 1 to 1024 threads");
         if (problems.Count > 0)
             return Refused();
 
-        return new(FileName(type, name), Write(method, owners, shape, adds, noGradient, inputs.Length, sizes), new(new Problem[0]));
+        string code = given2
+            ? $",\n        cuda: new({SymbolText.Escape(name)}Cuda, {SymbolDisplay.FormatLiteral(threads, true)}) {{ Group = {group} }}"
+            : "";
+        return new(FileName(type, name), Write(method, owners, shape, adds, noGradient, inputs.Length, sizes, code), new(new Problem[0]));
     }
 
     private static string FileName(INamedTypeSymbol type, string method)
@@ -127,7 +143,8 @@ public sealed class OperationGenerator : IIncrementalGenerator
     }
 
     private static string Write(
-        IMethodSymbol method, List<INamedTypeSymbol> owners, string shape, string adds, bool noGradient, int inputs, IParameterSymbol[] sizes)
+        IMethodSymbol method, List<INamedTypeSymbol> owners, string shape, string adds, bool noGradient, int inputs, IParameterSymbol[] sizes,
+        string gpu)
     {
         string name = method.Name, escaped = SymbolText.Escape(name);
         const string library = "global::" + KnownTypes.Library;
@@ -167,7 +184,7 @@ public sealed class OperationGenerator : IIncrementalGenerator
         ""{name}"", {SymbolDisplay.FormatLiteral(shape, true)},
         static (in {library}.OperationCall call) => {escaped}Cpu({cpu}),
         {rule},
-        adds: {SymbolDisplay.FormatLiteral(adds, true)});
+        adds: {SymbolDisplay.FormatLiteral(adds, true)}{gpu});
 
     {written} {library}.Tensor {escaped}({parameters})
         => {name}Operation.Apply({string.Join(", ", method.Parameters.Select(p => SymbolText.Escape(p.Name)))});

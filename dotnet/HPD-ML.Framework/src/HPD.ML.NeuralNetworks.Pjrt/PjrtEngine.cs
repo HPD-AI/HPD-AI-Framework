@@ -157,8 +157,8 @@ internal sealed class PjrtEngine(string? plugin = null, ProgramCache? cache = nu
             _checks = module.Checks;
             _arguments = parameters.Count;
             _results = results.Count + (_checks.Count > 0 ? 1 : 0);
-            if (module.Calls is { } operation)
-                engine.Library.TakeUserOperations(operation);
+            foreach (var operation in module.Calls)
+                engine.Library.TakeUserOperation(operation);
             _executable = engine.Executable(module.Text, _devices);
             Kernels = [.. graph.Steps.Where(s => s.Inputs.Length > 0).Select(s => (s, "xla"))];
         }

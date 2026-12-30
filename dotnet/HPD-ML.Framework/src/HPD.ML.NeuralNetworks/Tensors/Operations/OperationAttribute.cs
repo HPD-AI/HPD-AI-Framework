@@ -28,4 +28,12 @@ public sealed class OperationAttribute(string shape) : Attribute
 
     /// <summary>Said where there is no gradient, instead of writing one.</summary>
     public bool NoGradient { get; set; }
+
+    /// <summary>
+    /// With a <c>const string RowDotCuda</c>: the axes whose sizes give how many threads it runs on. See <see cref="GpuCode"/>.
+    /// </summary>
+    public string Threads { get; set; } = "";
+
+    /// <summary>How many threads are in a group of the GPU code.</summary>
+    public int Group { get; set; } = 256;
 }

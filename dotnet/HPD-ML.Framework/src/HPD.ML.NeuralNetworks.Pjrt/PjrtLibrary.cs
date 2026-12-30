@@ -97,8 +97,11 @@ internal sealed unsafe class PjrtLibrary
                     yield return Path.Combine(python, "site-packages", "jax_plugins", "xla_cuda12");
     }
 
+    private readonly string _file;
+
     private PjrtLibrary(string file)
     {
+        _file = file;
         if (!NativeLibrary.TryLoad(file, out var handle) || !NativeLibrary.TryGetExport(handle, "GetPjrtApi", out var export))
             throw new DllNotFoundException($"The PJRT plugin '{file}' cannot be loaded, or is not one. What it needs beside it may be missing.");
         _api = ((delegate* unmanaged[Cdecl]<PJRT_Api*>)export)();
@@ -185,39 +188,55 @@ internal sealed unsafe class PjrtLibrary
 
     private bool _takesOperations;
 
-    /// <summary>Gives the plugin the handler that runs the C# of a <see cref="TensorOperation"/>. Once for each plugin.</summary>
-    /// <param name="name">The operation that needs it.</param>
-    public void TakeUserOperations(string name)
+    /// <summary>
+    /// Sees that this plugin can run the operation, and gives it, once, the handler that runs users' operations: on the
+    /// processor their C#, on an NVIDIA GPU their CUDA code.
+    /// </summary>
+    public void TakeUserOperation(UserOperation operation)
     {
+        bool cuda = Platform == "cuda";
+        if (cuda ? operation.Cuda is null : Platform != "cpu")
+            throw new NotSupportedException(cuda
+                ? $"{operation.Name} has no CUDA code, which it needs to run on an NVIDIA GPU."
+                : $"{operation.Name} cannot run on the platform '{Platform}': an operation of your own runs on the processor and on NVIDIA GPUs.");
         lock (Loading)
         {
             if (_takesOperations)
                 return;
-            if (Platform != "cpu")
-                throw new NotSupportedException(
-                    $"{name} has no version for this device. The PJRT engine runs an operation of your own with its C#, which " +
-                    "only the plugin for the processor can do.");
-
-            // The FFI extension, in the chain of what the plugin offers beside its main table.
+            // The two ways to register are in the chain of what the plugin offers beside its main table.
+            const int gpuCalls = 0, ffi = 5;
             byte* extension = (byte*)_api->extension_start;
-            const int ffi = 5, registerAt = 40;
-            while (extension != null && *(int*)(extension + 8) != ffi)
+            while (extension != null && *(int*)(extension + 8) != (cuda ? gpuCalls : ffi))
                 extension = *(byte**)(extension + 16);
-            if (extension == null || *(nuint*)extension < registerAt + (nuint)sizeof(nint))
-                throw new NotSupportedException($"The PJRT plugin cannot call C#, which {name} needs: it has no FFI extension.");
-
+            int registerAt = cuda ? 24 : 40;
+            if (extension == null || *(nuint*)extension < (nuint)(registerAt + sizeof(nint)))
+                throw new NotSupportedException($"This PJRT plugin cannot call a handler of ours, which {operation.Name} needs.");
             var register = (delegate* unmanaged[Cdecl]<byte*, PJRT_Error*>)*(nint*)(extension + registerAt);
-            byte* arguments = stackalloc byte[56];
-            new Span<byte>(arguments, 56).Clear();
+
+            byte* arguments = stackalloc byte[80];
+            new Span<byte>(arguments, 80).Clear();
             fixed (byte* handler = "hpd_user"u8, host = "host"u8)
             {
-                *(nuint*)arguments = 52;
                 *(byte**)(arguments + 8) = handler;
                 *(nuint*)(arguments + 16) = (nuint)UserOperations.Handler.Length;
-                *(nint*)(arguments + 24) = UserOperations.Address;
-                *(byte**)(arguments + 32) = host;
-                *(nuint*)(arguments + 40) = 4;
-                Check(register(arguments), $"register what runs {name}");
+                if (cuda)
+                {
+                    // PJRT_Gpu_Register_Custom_Call_Args: a typed handler, called to run it only.
+                    *(nuint*)arguments = 80;
+                    *(int*)(arguments + 24) = 1;
+                    *(nint*)(arguments + 56) = UserOperations.OnGpu;
+                    // Where NVIDIA's packages of Python put their compiler, beside the plugin.
+                    Cuda.Folders.Add(Path.Combine(Path.GetDirectoryName(_file)!, "..", "..", "nvidia", "cuda_nvrtc", "lib"));
+                }
+                else
+                {
+                    // PJRT_FFI_Register_Handler_Args.
+                    *(nuint*)arguments = 52;
+                    *(nint*)(arguments + 24) = UserOperations.OnProcessor;
+                    *(byte**)(arguments + 32) = host;
+                    *(nuint*)(arguments + 40) = 4;
+                }
+                Check(register(arguments), $"register what runs {operation.Name}");
             }
             _takesOperations = true;
         }

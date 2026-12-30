@@ -52,6 +52,24 @@ public readonly ref struct OperationCall
 }
 
 /// <summary>
+/// The code of an operation for a GPU. It has to give what the processor code gives.
+/// </summary>
+/// <param name="Source">
+/// In CUDA, a source with a function <c>extern "C" __global__ void kernel(...)</c>. Its parameters are a
+/// <c>const float*</c> for each input, a <c>float*</c> for the output, and then an <c>int</c> for each axis, in the order in
+/// which the shape first names them.
+/// </param>
+/// <param name="Threads">
+/// The axes whose sizes, multiplied, are how many threads are wanted, such as "rn". The number launched is that rounded
+/// up to whole groups, so the code checks its bounds.
+/// </param>
+public sealed record GpuCode(string Source, string Threads)
+{
+    /// <summary>How many threads are in a group.</summary>
+    public int Group { get; init; } = 256;
+}
+
+/// <summary>
 /// An operation of your own. Declare it once, then use it in a model like a built-in one:
 /// <code>
 /// var rowDot = new TensorOperation("row_dot", "rk, rk -> r", Cpu, Gradient, adds: "k");
@@ -77,12 +95,23 @@ public sealed class TensorOperation
     /// An axis of the output needs no naming: cut there, the results lie side by side. Every other axis is given whole.
     /// <see cref="Check"/> tries both.
     /// </param>
-    public TensorOperation(string name, string shape, ProcessorCode cpu, GradientRule gradient, string adds = "")
+    /// <param name="cuda">The code for an NVIDIA GPU, or null if there is none: a step that runs there is then refused.</param>
+    public TensorOperation(
+        string name, string shape, ProcessorCode cpu, GradientRule gradient, string adds = "", GpuCode? cuda = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(name);
         ArgumentNullException.ThrowIfNull(cpu);
         ArgumentNullException.ThrowIfNull(gradient);
-        Operation = new(name, OperationShape.Read(shape, adds), cpu, gradient);
+        var read = OperationShape.Read(shape, adds);
+        if (cuda is not null)
+        {
+            ArgumentException.ThrowIfNullOrWhiteSpace(cuda.Source);
+            if (string.IsNullOrEmpty(cuda.Threads) || cuda.Threads.Any(c => !read.Names.Contains(c)))
+                throw new ArgumentException($"The threads of {name}'s GPU code are \"{cuda.Threads}\". Name axes of its shape, \"{shape}\".");
+            if (cuda.Group is < 1 or > 1024)
+                throw new ArgumentException($"A group of threads has from 1 to 1024, not {cuda.Group}.");
+        }
+        Operation = new(name, read, cpu, gradient, cuda);
     }
 
     public string Name => Operation.Name;
@@ -96,8 +125,9 @@ public sealed class TensorOperation
 
     /// <summary>
     /// Tries the declaration on made-up numbers, and throws with everything that is wrong: the code writes every number of
-    /// the output and the same ones each time, the gradient gives the measured slope, and the axes that may be cut give the
-    /// numbers of the whole. Run it in a test.
+    /// the output and the same ones each time, the gradient gives the measured slope, the axes that may be cut give the
+    /// numbers of the whole, and the installed engine, such as a GPU with its code, gives what the processor code gives.
+    /// Run it in a test.
     /// </summary>
     /// <param name="numbers">A number for an input, such as positive ones for a logarithm. By default from -1 to 1.</param>
     /// <param name="seed">Another one tries other numbers.</param>
@@ -163,8 +193,11 @@ internal sealed record OperationShape(string[] Inputs, string Result, string Add
 }
 
 /// <summary>A user's operation as the rest of the library sees one: the same kind of object as each built-in one.</summary>
-internal sealed class UserOperation(string name, OperationShape shape, ProcessorCode cpu, GradientRule gradient) : Operation(Op.User)
+internal sealed class UserOperation(string name, OperationShape shape, ProcessorCode cpu, GradientRule gradient, GpuCode? cuda)
+    : Operation(Op.User)
 {
+    public GpuCode? Cuda => cuda;
+
     public override string Name => name;
 
     public OperationShape Shape => shape;

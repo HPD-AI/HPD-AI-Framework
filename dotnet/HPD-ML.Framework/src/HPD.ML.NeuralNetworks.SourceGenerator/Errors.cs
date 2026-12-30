@@ -41,6 +41,8 @@ internal static class Errors
     public static readonly DiagnosticDescriptor BadGradient = Operation("HPDNN016",
         "'{0}' needs 'static {1} {0}Gradient({2})', or [Operation(..., NoGradient = true)] if it has no gradient");
 
+    public static readonly DiagnosticDescriptor BadGpuCode = Operation("HPDNN017", "The GPU code of '{0}' cannot be used: {1}");
+
     private static DiagnosticDescriptor Operation(string id, string text) => new(id, "This operation cannot be built", text, "HPD.ML", DiagnosticSeverity.Error, true);
 
     private static DiagnosticDescriptor Error(string id, string text) => new(id, "This network cannot be built", text, "HPD.ML", DiagnosticSeverity.Error, true);

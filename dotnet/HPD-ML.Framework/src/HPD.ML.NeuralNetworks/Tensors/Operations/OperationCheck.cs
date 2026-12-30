@@ -19,11 +19,39 @@ internal static class OperationCheck
         if (wrong.Count == 0)
         {
             Cuts(operation, sizes, inputs, whole, wrong);
+            Installed(declared, sizes, inputs, whole, wrong);
             if (operation.HasGradient)
                 Slopes(declared, sizes, inputs, random, wrong);
         }
         if (wrong.Count > 0)
             throw new OperationCheckException($"{operation.Name} is not as it is declared:\n  " + string.Join("\n  ", wrong));
+    }
+
+    /// <summary>
+    /// The operation in a step of the installed engine, such as XLA on a GPU, against the processor code. An engine that
+    /// has no way to run it says that it does not, and then there is nothing to compare.
+    /// </summary>
+    private static void Installed(TensorOperation declared, Dictionary<char, int> sizes, float[][] inputs, float[] whole, List<string> wrong)
+    {
+        if (Engine.Current is CpuEngine)
+            return;
+        var shape = declared.Operation.Shape;
+        var step = new Step(x => [declared.Apply(x)], devices: Devices.One);
+        float[] given;
+        try
+        {
+            given = step.Run([.. inputs.Select((x, i) => new Values(x, [.. shape.Inputs[i].Select(c => sizes[c])]))])[0].Data;
+        }
+        catch (NotSupportedException)
+        {
+            return;
+        }
+        for (int i = 0; i < whole.Length; i++)
+            if (!Near(given[i], whole[i], 1e-4f))
+            {
+                wrong.Add($"The installed engine gives {given[i]} where the processor code gives {whole[i]}, at number {i} of the output.");
+                break;
+            }
     }
 
     private static int Count(string axes, Dictionary<char, int> sizes) => axes.Aggregate(1, (n, c) => n * sizes[c]);
