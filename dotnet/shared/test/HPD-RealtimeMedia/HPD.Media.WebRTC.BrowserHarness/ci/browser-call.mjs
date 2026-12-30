@@ -96,7 +96,7 @@ async function during(ms) {
 }
 
 // The harness's pictures: [at, number, psnr, width, ...]; the page's: [at, number, width]; windows: the harness's
-// [at, snr440, amplitude440, amplitude1500, loudness], the page's [at, snr600, amplitude600].
+// [at, snr440, amplitude440, amplitude1500, loudness], the page's [at, snr600, amplitude600, loudness, strongest frequency].
 const seenSince = (side, at) => side.pictures.filter(p => p[0] > at);
 const last = side => side.pictures.at(-1);
 const hpdWidth = () => last(hpd)?.[3], pageWidth = () => last(browser)?.[2];
@@ -181,6 +181,10 @@ async function call() {
   await collect();
   const { errors, events } = browser.status;
   note('the page\'s events', events.slice(0, 30));
+  const heardFrom = browser.windows[0]?.[0] ?? 0, seconds = Map.groupBy(browser.windows, w => Math.floor((w[0] - heardFrom) / 1000));
+  const middle = values => values.sort((a, b) => a - b)[values.length >> 1];
+  note('the page\'s sound, a line a second: second, windows, median SNR, amplitude of 600 Hz, loudness, strongest frequency',
+    [...seconds].map(([second, all]) => [second, all.length, ...[1, 2, 3, 4].map(i => middle(all.map(w => w[i])))]));
   note('HPD\'s call', { state: hpd.status.state, failure: hpd.status.failure, error: hpd.status.error, loudness: round(Math.max(...hpd.windows.map(w => w[4])), 0) });
   bar('no error', 'none at the page or at HPD, and the call goes on', { errors, failure: hpd.status.failure, error: hpd.status.error, page: browser.status.state, hpd: hpd.status.state },
     errors.length === 0 && !hpd.status.failure && !hpd.status.error && browser.status.state === 'connected' && hpd.status.state === 'Connected');
