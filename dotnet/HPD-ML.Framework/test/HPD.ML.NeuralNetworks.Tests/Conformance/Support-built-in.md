@@ -8,6 +8,7 @@ The first of them that accepts an operation is taken.
 
 | Kernel | Operations | Element types |
 |---|---|---|
+| user | User | Float32 |
 | ternary bytes | ByteMatMul | Float32, Ternary |
 | small weights | MatMul, MatMulTransposed | Float32, Int8, Int4 |
 | float panels | MatMul, Conv, ConvInput | Float32 |

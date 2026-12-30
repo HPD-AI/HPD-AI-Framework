@@ -54,7 +54,7 @@ public class ProjectTests
         var driver = Build.Driver(track: true).RunGenerators(before);
         var other = before.SyntaxTrees.Last();
         driver = driver.RunGenerators(before.ReplaceSyntaxTree(other, other.WithChangedText(Microsoft.CodeAnalysis.Text.SourceText.From("class Other { int typed; }"))));
-        var result = driver.GetRunResult().Results.Single();
+        var result = driver.GetRunResult().Results[0];
 
         // The code is read again, but what was read is equal, so nothing after it runs.
         foreach (string step in new[] { "Found", "Networks", "References" })
@@ -70,7 +70,7 @@ public class ProjectTests
         var tree = before.SyntaxTrees[1];
         driver = driver.RunGenerators(before.ReplaceSyntaxTree(tree, tree.WithChangedText(Microsoft.CodeAnalysis.Text.SourceText.From($"public partial class Net : Module {{ readonly Weight added = new(); {Pass} }}"))));
         Assert.Equal([IncrementalStepRunReason.Modified, IncrementalStepRunReason.Cached],
-            driver.GetRunResult().Results.Single().TrackedSteps["Networks"].SelectMany(s => s.Outputs).Select(o => o.Reason));
+            driver.GetRunResult().Results[0].TrackedSteps["Networks"].SelectMany(s => s.Outputs).Select(o => o.Reason));
         Assert.Contains("added", string.Join("", driver.GetRunResult().GeneratedTrees));
     }
 

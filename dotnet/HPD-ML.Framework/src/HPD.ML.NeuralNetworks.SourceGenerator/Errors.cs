@@ -34,5 +34,14 @@ internal static class Errors
     public static readonly DiagnosticDescriptor TwoEngines = Error("HPDNN012",
         "HPD-ML-NeuralNetworks-Pjrt and HPD-ML-NeuralNetworks-Mlx each bring an engine, and a program runs on one. Remove one of them.");
 
+    public static readonly DiagnosticDescriptor BadShape = Operation("HPDNN013", "The shape \"{0}\" {1}");
+    public static readonly DiagnosticDescriptor BadMethod = Operation("HPDNN014",
+        "Write '{0}' as 'static partial Tensor {0}(...)' with one Tensor for each input of its shape, in a partial class that is not generic");
+    public static readonly DiagnosticDescriptor BadCpu = Operation("HPDNN015", "'{0}' needs 'static void {0}Cpu({1})'{2}");
+    public static readonly DiagnosticDescriptor BadGradient = Operation("HPDNN016",
+        "'{0}' needs 'static {1} {0}Gradient({2})', or [Operation(..., NoGradient = true)] if it has no gradient");
+
+    private static DiagnosticDescriptor Operation(string id, string text) => new(id, "This operation cannot be built", text, "HPD.ML", DiagnosticSeverity.Error, true);
+
     private static DiagnosticDescriptor Error(string id, string text) => new(id, "This network cannot be built", text, "HPD.ML", DiagnosticSeverity.Error, true);
 }

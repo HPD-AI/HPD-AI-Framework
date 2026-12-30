@@ -292,6 +292,51 @@ public partial class DeepNet(int size, int depth) : Module
 `amount.Of(size)` says how many numbers there are. Layers and weights are found in fields and properties, in arrays, lists and
 dictionaries of them, and in base classes.
 
+## An operation of your own
+
+When the built-in operations cannot say what you mean, write one. You give what it takes and gives, its C#, and its
+gradient; it then works in a network like a built-in one.
+
+```csharp
+public static partial class MyOperations
+{
+    /// <summary>The product of each row of a with the same row of b.</summary>
+    [Operation("rk, rk -> r", Adds = "k")]
+    public static partial Tensor RowDot(Tensor a, Tensor b);
+
+    static void RowDotCpu(ReadOnlySpan<float> a, ReadOnlySpan<float> b, Span<float> result, int r, int k)
+    {
+        for (int row = 0; row < r; row++)
+        {
+            float sum = 0;
+            for (int i = row * k; i < (row + 1) * k; i++)
+                sum += a[i] * b[i];
+            result[row] = sum;
+        }
+    }
+
+    static (Tensor?, Tensor?) RowDotGradient(Tensor a, Tensor b, Tensor output, Tensor gradient)
+        => (Tensor.Reshape(gradient, -1, 1) * b, Tensor.Reshape(gradient, -1, 1) * a);
+}
+```
+
+```csharp
+MyOperations.RowDotOperation.Check();   // the gradient, and what may be cut, tried on made-up numbers
+var similarity = new Step(x => [MyOperations.RowDot(x[0], x[1])]);
+```
+
+- **The shape** has a letter for each axis. Axes with one letter have one size.
+- **`Adds`** names axes along which parts of the work add up. An axis of the output needs no naming: cut there, the results
+  lie side by side. This is what lets several devices, and several cores, share the work. `Check` tries it.
+- **`...Cpu`** takes each input, the output, and an `int` for each axis whose size it wants. Rows may come in parts, so take
+  sizes from these. It may run on several threads at once.
+- **`...Gradient`** gives one gradient for each input, or `NoGradient = true` says that there is none.
+
+The build checks that all of this fits together. Without the attribute, `new TensorOperation(...)` declares the same.
+
+It runs on the built-in engine, and on XLA's plugin for the processor. There is no way yet to give it a version for a GPU, and
+on a GPU or on Apple's engine a step that uses it is refused.
+
 ## Another way to learn
 
 The *loss* says how wrong an answer is. Training makes it smaller. Override `Loss` to count mistakes differently, or `TrainStep` to
@@ -577,6 +622,10 @@ complete.
 | `HPDNN010` | `Mean(x)` could be your layer `mean` or the function | Write `mean.Forward(x)` or `Tensor.Mean(x)` |
 | `HPDNN011` | The network computes with a value that can be set after it is created. A loaded model would not have it | Make it `readonly`, and let a setting after the class name decide |
 | `HPDNN012` | Two engine packages are referenced, `-Pjrt` and `-Mlx` | Remove one of them |
+| `HPDNN013` | The shape of an `[Operation]` cannot be read | Write it like `"rk, kn -> rn"` |
+| `HPDNN014` | The method of an `[Operation]` is not the partial method that the build can write | `static partial Tensor`, one `Tensor` for each input |
+| `HPDNN015` | The operation has no `...Cpu`, or one that does not fit | Each input, the output, then the sizes it needs |
+| `HPDNN016` | The operation has no `...Gradient`, or one that does not fit | Write it, or say `NoGradient = true` |
 
 Some layers only show up while the program runs. For a list of layers in a field of type `object`, training in a pipeline and `network.Save`
 stop with an error. For a layer inside an object of yours that you only know by its interface or base type, or one that a function has

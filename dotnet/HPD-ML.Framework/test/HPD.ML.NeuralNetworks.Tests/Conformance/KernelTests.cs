@@ -33,7 +33,7 @@ public class KernelTests
     public void EveryKernel_AcceptsSomeCase()
     {
         var steps = Engines.Operations.SelectMany(Cases.Every).SelectMany(c => c.WithGradients.Steps).Where(s => s.Inputs.Length > 0)
-            .Concat(TernaryTests.Steps).Concat(SmallWeightTests.Steps).ToArray();
+            .Concat(TernaryTests.Steps).Concat(SmallWeightTests.Steps).Concat(UserOperationTests.Steps).ToArray();
         Assert.All(Tested, k => Assert.Contains(steps, s => k.Kernel.Accepts(s, Processor.Here)));
     }
 
