@@ -25,7 +25,7 @@ public sealed partial class MultiHeadAttention(
     private readonly Weight? inputBias = bias ? new(Start.Zeros) : null, outputBias = bias ? new(Start.Zeros) : null;
     private readonly Cache seenKeys = new(), seenValues = new(), read = new();
 
-    public override Tensor Forward(Tensor x)
+    protected override Tensor Compute(Tensor x)
     {
         if (x.Shape.Count != 3 || heads < 1 || x.Shape[2] % heads != 0)
             throw new ArgumentException(

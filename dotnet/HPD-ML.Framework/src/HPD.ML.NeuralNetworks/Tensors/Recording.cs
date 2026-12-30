@@ -12,6 +12,8 @@ internal sealed class Recording : IDisposable
     private readonly List<Stored> _shaped = [];
     private int _loops;
     private bool _complete;
+    // A recording inside another one begins outside every call.
+    private readonly ScopeExit _around = ScopeExit.Outside();
 
     public Recording(bool training)
     {
@@ -22,6 +24,12 @@ internal sealed class Recording : IDisposable
     public static Recording? Current => _current;
 
     public bool Training { get; }
+
+    /// <summary>The network whose training step this is, or null.</summary>
+    public Module? Network { get; set; }
+
+    /// <summary>How often each module has been called outside all others.</summary>
+    public Dictionary<Module, int> Calls { get; } = [];
 
     /// <summary>In how many bits matrix products may be computed.</summary>
     public Precision Precision { get; init; }
@@ -114,6 +122,7 @@ internal sealed class Recording : IDisposable
     public void Dispose()
     {
         _current = _outer;
+        _around.Dispose();
         // A step that failed, perhaps because of a wrong input, must not decide the shape of the weights.
         if (!_complete)
             _shaped.ForEach(s => s.ForgetShape());

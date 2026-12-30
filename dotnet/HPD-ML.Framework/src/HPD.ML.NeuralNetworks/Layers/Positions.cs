@@ -15,7 +15,7 @@ public sealed partial class Positions(int most) : Module
     private readonly Weight table = new() { StaysFloat = true };
     private readonly Cache read = new();
 
-    public override Tensor Forward(Tensor x)
+    protected override Tensor Compute(Tensor x)
     {
         if (x.Shape.Count != 3)
             throw new ArgumentException($"Positions takes rows, positions and width, not {x}.");

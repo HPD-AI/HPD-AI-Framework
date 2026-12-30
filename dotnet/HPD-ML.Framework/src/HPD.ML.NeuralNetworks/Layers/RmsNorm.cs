@@ -8,6 +8,6 @@ public sealed partial class RmsNorm : Module
 {
     private readonly Weight scale = new(Start.Ones);
 
-    public override Tensor Forward(Tensor x)
+    protected override Tensor Compute(Tensor x)
         => x * Tensor.ReciprocalSqrt(Tensor.Mean(x * x, -1) + 1e-6f) * scale.Of(x.Shape[^1]);
 }

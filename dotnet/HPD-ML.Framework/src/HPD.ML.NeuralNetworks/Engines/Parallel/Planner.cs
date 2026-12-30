@@ -58,7 +58,9 @@ internal sealed class Planner
         }
         foreach (var step in graph.Steps)
             if (!planner._planned.ContainsKey(step))
-                planner._planned[step] = step.Operation.Plan(step, planner);
+                // What it takes to run a step belongs to the call that the step belongs to.
+                using (ScopeExit.As(step))
+                    planner._planned[step] = step.Operation.Plan(step, planner);
 
         Tensor[] outputs = [.. graph.Outputs.Select(planner.Whole)];
         var updates = new Update[graph.Updates.Length];
@@ -82,6 +84,8 @@ internal sealed class Planner
         var (value, layout) = _planned[original];
         if (layout.Kind == SpreadKind.Whole)
             return value;
+        // Moving the numbers belongs to the call that made them, not to whichever reads them first.
+        using var scope = ScopeExit.As(original);
         if (!_whole.TryGetValue(original, out var whole))
             _whole[original] = whole = layout.Kind == SpreadKind.Partial
                 ? new Tensor(Op.AddUp, value.Sizes, [value]) { Type = value.Type }
@@ -96,6 +100,7 @@ internal sealed class Planner
         if (layout == Layout.Split(axis))
             return value;
         int[] sizes = Shared(original.Sizes, axis);
+        using var scope = ScopeExit.As(original);
         // A number that is everywhere the same needs no cutting.
         return original.Op == Op.Fill
             ? Tensor.Fill(original.Value, sizes)

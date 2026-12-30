@@ -161,7 +161,9 @@ public sealed class Gradients
             if (targets.Contains(step) || ((step.Custom is not null || step.Operation.HasGradient) && Links(step).Any(needed.Contains)))
                 needed.Add(step);
 
-        var totals = new Dictionary<Tensor, Tensor> { [loss] = Tensor.Fill(1, loss.Sizes) };
+        var totals = new Dictionary<Tensor, Tensor>();
+        using (ScopeExit.Undoing(loss))
+            totals[loss] = Tensor.Fill(1, loss.Sizes);
 
         void Add(Tensor to, Func<Tensor> part)
         {
@@ -171,7 +173,8 @@ public sealed class Gradients
 
         foreach (var step in steps.Reverse())
             if (!targets.Contains(step) && needed.Contains(step) && totals.TryGetValue(step, out var g))
-                Spread(step, g, needed.Contains, Add);
+                using (ScopeExit.Undoing(step))
+                    Spread(step, g, needed.Contains, Add);
 
         if (lookups is not null)
             foreach (var target in targets)

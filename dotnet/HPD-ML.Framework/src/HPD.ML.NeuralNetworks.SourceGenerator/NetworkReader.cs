@@ -46,6 +46,7 @@ internal sealed class NetworkReader
         CheckChangingMembers();
         var parts = ReadParts();
         var calls = ReadCalls();
+        var doors = ReadDoors();
 
         // A base class has reported its own 'required' members, but this one cannot be created either.
         bool canBeCreated = !_type.IsAbstract && _problems.Count == 0 && !_family.SelectMany(t => t.GetMembers()).Any(m => m is IFieldSymbol { IsRequired: true } or IPropertySymbol { IsRequired: true });
@@ -55,7 +56,7 @@ internal sealed class NetworkReader
         var network = new Network(_type.ContainingNamespace.IsGlobalNamespace ? null : SymbolText.Of(_type.ContainingNamespace), SymbolText.Escape(_type.Name),
             SymbolText.WhenRunning(_type), canBeCreated, hasBase, hasBase ? own + "/" : "",
             string.Join(", ", Parameters.Select(p => $"{SymbolText.Short(p.Type)} {p.Name}")),
-            [.. settings], [.. parts], [.. calls], [.. columns]);
+            [.. settings], [.. parts], [.. calls], [.. columns], [.. doors]);
         return new(network, [.. _problems]);
     }
 
@@ -69,18 +70,58 @@ internal sealed class NetworkReader
 
     // ---- Forward
 
-    /// <summary>A Forward(Tensor x) without 'override' only hides the one that the library calls.</summary>
-    private bool HasForward() => _family.SelectMany(t => t.GetMembers("Forward")).OfType<IMethodSymbol>()
-        .Any(m => m.IsOverride || !(m.Parameters.Length == 1 && (_known.IsTensor(m.Parameters[0].Type) || m.Parameters[0].Type.Is(_known.Columns))));
+    /// <summary>
+    /// A Compute(Tensor x) without 'override' only hides the one that the library calls. A Forward of the class's own
+    /// is reported for what it is.
+    /// </summary>
+    private bool HasForward() => _family.SelectMany(t => t.GetMembers("Compute")).OfType<IMethodSymbol>().Any(m => m.IsOverride || !_known.IsOfModule(m))
+        || _family.Any(t => t.GetMembers("Forward").Length > 0);
 
-    /// <summary>The columns for Forward(Tensor photo, Tensor facts), unless the network says itself what to do with columns.</summary>
+    /// <summary>The columns for Compute(Tensor photo, Tensor facts), unless the network says itself what to do with columns.</summary>
     private string[] ReadColumns()
     {
-        IMethodSymbol[] own = [.. _type.GetMembers("Forward").OfType<IMethodSymbol>()];
+        IMethodSymbol[] own = [.. _type.GetMembers("Compute").OfType<IMethodSymbol>()];
         if (own.Any(m => m.Parameters.Length == 1 && (m.IsOverride || m.Parameters[0].Type.Is(_known.Columns)))) return [];
         IMethodSymbol[] several = [.. own.Where(m => !m.IsOverride && !m.IsStatic && !m.IsGenericMethod && m.Parameters.Length > 1
             && _known.IsTensor(m.ReturnType) && m.Parameters.All(p => p.RefKind == RefKind.None && _known.IsTensor(p.Type)))];
         return several.Length == 1 ? [.. several[0].Parameters.Select(p => Capitalize(p.Name))] : [];
+    }
+
+    // ---- The Forward around a Compute with other inputs
+
+    private List<Door> ReadDoors() => [.. _type.GetMembers("Compute").OfType<IMethodSymbol>().Where(_known.NeedsForward).Select(Door)];
+
+    private Door Door(IMethodSymbol compute)
+    {
+        string returns = compute.ReturnsVoid ? "void" : SymbolText.Of(compute.ReturnType);
+        if (compute.ReturnsByRef) returns = "ref " + returns;
+        else if (compute.ReturnsByRefReadonly) returns = "ref readonly " + returns;
+        string generic = compute.IsGenericMethod ? $"<{string.Join(", ", compute.TypeParameters.Select(t => SymbolText.Escape(t.Name)))}>" : "";
+        return new(AccessOf(compute), returns, generic, string.Join(", ", compute.Parameters.Select(SymbolText.Of)),
+            string.Concat(compute.TypeParameters.Select(SymbolText.Constraints)), string.Join(", ", compute.Parameters.Select(SymbolText.Argument)));
+    }
+
+    /// <summary>Public, unless what it takes or gives is visible to fewer: C# does not let a method show what its caller cannot see.</summary>
+    private static string AccessOf(IMethodSymbol compute)
+    {
+        var seen = compute.Parameters.Select(p => p.Type).Append(compute.ReturnType).Select(Visibility).Min();
+        if (seen == Accessibility.Private) return "private";
+        return seen == Accessibility.Internal && Visibility(compute.ContainingType) == Accessibility.Public ? "internal" : "public";
+    }
+
+    /// <summary>Public, Internal or, for everything that fewer can see, Private.</summary>
+    private static Accessibility Visibility(ITypeSymbol type)
+    {
+        if (type is IArrayTypeSymbol array) return Visibility(array.ElementType);
+        if (type is not INamedTypeSymbol named) return Accessibility.Public;
+        var seen = named.DeclaredAccessibility switch
+        {
+            Accessibility.Public or Accessibility.NotApplicable => Accessibility.Public,
+            Accessibility.Internal or Accessibility.ProtectedOrInternal => Accessibility.Internal,
+            _ => Accessibility.Private
+        };
+        var others = named.TypeArguments.Concat(named.ContainingType is { } outer ? [outer] : []).Select(Visibility);
+        return others.Append(seen).Min();
     }
 
     // ---- Settings
@@ -218,11 +259,17 @@ internal sealed class NetworkReader
     private IEnumerable<IdentifierNameSyntax> Uses(string method) => _declarations.SelectMany(d => d.DescendantNodes()).OfType<InvocationExpressionSyntax>()
         .Select(i => i.Expression).OfType<IdentifierNameSyntax>().Where(n => n.Identifier.ValueText == method);
 
-    /// <summary>Every Forward of a layer that can be called from here. An override does not count twice.</summary>
+    /// <summary>
+    /// Every Forward of a layer that can be called from here, told by the Compute behind it where the build writes it
+    /// now. An override does not count twice.
+    /// </summary>
     private IEnumerable<IMethodSymbol> Forwards(INamedTypeSymbol layer)
     {
-        IMethodSymbol[] found = [.. Family(layer).SelectMany(t => t.GetMembers("Forward")).OfType<IMethodSymbol>()
-            .Where(m => !m.IsStatic && !m.IsGenericMethod && !m.ReturnsByRef && !m.ReturnsByRefReadonly && _compilation.IsSymbolAccessibleWithin(m, _type))
+        IMethodSymbol[] found = [.. Family(layer).SelectMany(t => t.GetMembers("Forward").Concat(t.GetMembers("Compute"))).OfType<IMethodSymbol>()
+            .Where(m => !m.IsStatic && !m.IsGenericMethod && !m.ReturnsByRef && !m.ReturnsByRefReadonly && (m.Name == "Forward"
+                ? _compilation.IsSymbolAccessibleWithin(m, _type)
+                // What the compiled layer of another project offers is already its Forward.
+                : m.IsOverride ? _known.IsOfModule(m) : _known.NeedsForward(m) && m.Locations.Any(l => l.IsInSource) && (AccessOf(m) != "private" || m.ContainingType.Is(_type))))
             .GroupBy(m => string.Join(",", m.Parameters.Select(p => p.Type.ToDisplayString()))).Select(g => g.First())];
         return found.Length > 0 ? found : _known.Module.GetMembers("Forward").OfType<IMethodSymbol>().Where(m => _known.IsTensor(m.Parameters[0].Type));
     }

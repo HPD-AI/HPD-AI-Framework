@@ -196,7 +196,7 @@ public partial class Counting : Module
 {
     public int Recorded { get; private set; }
 
-    public override Tensor Forward(Tensor x)
+    protected override Tensor Compute(Tensor x)
     {
         Recorded++;
         var far = Tensor.Reshape(Tensor.Range(100), 1, 1, 100) - Tensor.Reshape(x, x.Shape[0], x.Shape[1], 1) - 1f;
@@ -210,5 +210,5 @@ public partial class ForgetfulWriter : Module
     private readonly MultiHeadAttention attention = new(heads: 2, causal: true);
     private readonly Dense output = new(12);
 
-    public override Tensor Forward(Tensor x) => x | meaning | attention | output;
+    protected override Tensor Compute(Tensor x) => x | meaning | attention | output;
 }

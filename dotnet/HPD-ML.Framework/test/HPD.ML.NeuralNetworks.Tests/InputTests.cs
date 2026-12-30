@@ -126,7 +126,7 @@ public class InputTests
         Says(Fails(ILearner.NeuralNetwork("Cost", () => new BothNet(), options: Short), data), "no column 'Cost'", "Photo, Facts, Price");
         Says(Fails(ILearner.NeuralNetwork("Price", () => new BothNet(), options: Short), data), "no column 'Features'");
         Says(Fails(ILearner.NeuralNetwork("Price", () => new ChurnNet(2), options: Short, features: ["Photo", "Facts"]), data),
-            "takes one column, but was given 2", "Forward(Columns columns)");
+            "takes one column, but was given 2", "Compute(Columns columns)");
         Assert.Contains("Add it to 'features'", Assert.Throws<ArgumentException>(
             () => ILearner.NeuralNetwork("Price", () => new BothNet(), options: Short, features: "Photo").Fit(data)).Message);
         var noFacts = Made.Table(("Photo", FieldType.Vector<float>(1, 12, 12), new[] { new float[144] }), ("Price", FieldType.Scalar<float>(), new float[1]));

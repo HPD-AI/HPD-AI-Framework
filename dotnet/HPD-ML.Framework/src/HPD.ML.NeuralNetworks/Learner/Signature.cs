@@ -88,7 +88,7 @@ internal sealed class Signature(Feature[] features, Answer answer, int outputs)
         if (recording.Now.Keys.Except(network.Numbers().Select(n => n.Stored)).FirstOrDefault() is { } lost)
             throw new InvalidOperationException(
                 $"The network uses numbers of {lost.Leaf} that would not be saved. Keep every layer, weight and state in a field of " +
-                "its class, and create none in Forward.");
+                "its class, and create none in Compute.");
         Tensor[] others =
         [
             .. recording.Randoms.Select(r => r.Numbers), .. recording.Now.Keys.Select(s => s.Leaf!),

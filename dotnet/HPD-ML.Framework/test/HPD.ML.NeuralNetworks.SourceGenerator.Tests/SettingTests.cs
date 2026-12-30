@@ -5,7 +5,7 @@ namespace HPD.ML.NeuralNetworks.SourceGenerator.Tests;
 /// <summary>A network is created again from the settings that were saved.</summary>
 public class SettingTests
 {
-    private const string Pass = "public override Tensor Forward(Tensor x) => x;";
+    private const string Pass = "protected override Tensor Compute(Tensor x) => x;";
 
     [Theory]
     [InlineData("int a, float b, double c, bool d, string e", 3, 0.5f, 0.25, true, "héllo \"x\"")]
@@ -62,7 +62,7 @@ public class SettingTests
     [InlineData("char [|letter|]", "letter", "char")]
     public void ASettingThatCannotBeSavedIsAnError(string parameters, string name, string type) => Assert.Equal(
         $"'Net' cannot be saved, because its parameter '{name}' is of type {type}. Use a number, text or true/false.",
-        Build.Bad("HPDNN002", $"public partial class Net({parameters}) : Module {{ readonly Dense hidden = new(1); public override Tensor Forward(Tensor x) => Hidden(x); }}"));
+        Build.Bad("HPDNN002", $"public partial class Net({parameters}) : Module {{ readonly Dense hidden = new(1); protected override Tensor Compute(Tensor x) => Hidden(x); }}"));
 
     [Theory]
     [InlineData("readonly Dense hidden; public [|Net|](int size, float rate) => hidden = new(size);", "int size, float rate")]
@@ -73,7 +73,7 @@ public class SettingTests
     [InlineData("readonly Dense hidden = new(3); public required string [|Text|] { get; set; }", "string text")]
     public void SettingsInAnotherPlaceAreAnError(string body, string example) => Assert.Equal(
         $"Write the settings of 'Net' after its name, as in 'partial class Net({example}) : Module', so that they can be saved",
-        Build.Bad("HPDNN003", $"public partial class Net : Module {{ {body} public override Tensor Forward(Tensor x) => Hidden(x); }}"));
+        Build.Bad("HPDNN003", $"public partial class Net : Module {{ {body} protected override Tensor Compute(Tensor x) => Hidden(x); }}"));
 
     [Theory]
     [InlineData("int calls; public int Calls => calls; public void Reset() => calls = 0;")]
@@ -90,24 +90,24 @@ public class SettingTests
     // ---- Values that a loaded model would not have
 
     [Theory]
-    [InlineData("public float[] [|Scale|] { get; init; } = [1]; public override Tensor Forward(Tensor x) => x * Scale[0];", "Scale")]
-    [InlineData("public Func<Tensor, Tensor> [|Act|] { get; init; } = Relu; public override Tensor Forward(Tensor x) => Act(x);", "Act")]
-    [InlineData("internal DayOfWeek [|day|] = DayOfWeek.Monday; public override Tensor Forward(Tensor x) => x * (int)day;", "day")]
-    [InlineData("public int? [|More|] { get; set; } public override Tensor Forward(Tensor x) => x * (More ?? 1);", "More")]
-    [InlineData("public static float [|rate|] = 1; public override Tensor Forward(Tensor x) => x * rate;", "rate")]
+    [InlineData("public float[] [|Scale|] { get; init; } = [1]; protected override Tensor Compute(Tensor x) => x * Scale[0];", "Scale")]
+    [InlineData("public Func<Tensor, Tensor> [|Act|] { get; init; } = Relu; protected override Tensor Compute(Tensor x) => Act(x);", "Act")]
+    [InlineData("internal DayOfWeek [|day|] = DayOfWeek.Monday; protected override Tensor Compute(Tensor x) => x * (int)day;", "day")]
+    [InlineData("public int? [|More|] { get; set; } protected override Tensor Compute(Tensor x) => x * (More ?? 1);", "More")]
+    [InlineData("public static float [|rate|] = 1; protected override Tensor Compute(Tensor x) => x * rate;", "rate")]
     // Read in the loss, in a lambda, or by a method or property that the network uses.
-    [InlineData("public float[] [|Scale|] { get; set; } = [1]; public override Tensor Forward(Tensor x) => x; protected override Tensor Loss(Tensor p, Tensor t) => p * Scale[0];", "Scale")]
-    [InlineData("public float[] [|Scale|] { get; set; } = [1]; readonly Func<Tensor, Tensor> f; public Net() => f = x => x * Scale[0]; public override Tensor Forward(Tensor x) => f(x);", "Scale")]
-    [InlineData("public float[] [|Scale|] { get; set; } = [1]; float First() => Scale[0]; public override Tensor Forward(Tensor x) => x * First();", "Scale")]
-    [InlineData("public float[] [|Scale|] { get; set; } = [1]; float First => Scale[0]; public override Tensor Forward(Tensor x) => x * First;", "Scale")]
+    [InlineData("public float[] [|Scale|] { get; set; } = [1]; protected override Tensor Compute(Tensor x) => x; protected override Tensor Loss(Tensor p, Tensor t) => p * Scale[0];", "Scale")]
+    [InlineData("public float[] [|Scale|] { get; set; } = [1]; readonly Func<Tensor, Tensor> f; public Net() => f = x => x * Scale[0]; protected override Tensor Compute(Tensor x) => f(x);", "Scale")]
+    [InlineData("public float[] [|Scale|] { get; set; } = [1]; float First() => Scale[0]; protected override Tensor Compute(Tensor x) => x * First();", "Scale")]
+    [InlineData("public float[] [|Scale|] { get; set; } = [1]; float First => Scale[0]; protected override Tensor Compute(Tensor x) => x * First;", "Scale")]
     // Set by a method.
-    [InlineData("float [|rate|] = 1; public Net With(float r) { rate = r; return this; } public override Tensor Forward(Tensor x) => x * rate;", "rate")]
-    [InlineData("float [|rate|] = 1; internal void Slower() => this.rate *= 0.9f; public override Tensor Forward(Tensor x) => x * rate;", "rate")]
-    [InlineData("bool [|deep|]; int [|size|]; public void Set(int s) => (deep, size) = (s > 3, 0); public override Tensor Forward(Tensor x) => deep ? x : -x;", "deep")]
-    [InlineData("public int [|Size|] { get; private set; } = 1; public void Grow() => Size++; public override Tensor Forward(Tensor x) => x * Size;", "Size")]
-    [InlineData("float [|rate|] = 1; public float Rate { get => rate; set => rate = value; } public override Tensor Forward(Tensor x) => x * rate;", "rate")]
+    [InlineData("float [|rate|] = 1; public Net With(float r) { rate = r; return this; } protected override Tensor Compute(Tensor x) => x * rate;", "rate")]
+    [InlineData("float [|rate|] = 1; internal void Slower() => this.rate *= 0.9f; protected override Tensor Compute(Tensor x) => x * rate;", "rate")]
+    [InlineData("bool [|deep|]; int [|size|]; public void Set(int s) => (deep, size) = (s > 3, 0); protected override Tensor Compute(Tensor x) => deep ? x : -x;", "deep")]
+    [InlineData("public int [|Size|] { get; private set; } = 1; public void Grow() => Size++; protected override Tensor Compute(Tensor x) => x * Size;", "Size")]
+    [InlineData("float [|rate|] = 1; public float Rate { get => rate; set => rate = value; } protected override Tensor Compute(Tensor x) => x * rate;", "rate")]
     // A new object cannot be created without it, so this one does not have to be read.
-    [InlineData("public required Dense [|Inner|] { get; init; } public override Tensor Forward(Tensor x) => x;", "Inner")]
+    [InlineData("public required Dense [|Inner|] { get; init; } protected override Tensor Compute(Tensor x) => x;", "Inner")]
     public void AValueThatALoadedModelWouldNotHaveIsAnError(string body, string name) => Assert.Equal(
         $"'{name}' can get another value after the network is created. A loaded model would not have it, and would answer differently. Make it 'readonly' or remove its 'set' or 'init', and let a number, text or true/false after the class name decide, as in 'partial class Net(int size) : Module'.",
         Build.Bad("HPDNN011", $"public partial class Net : Module {{ {body.Replace("[|size|]", "size")} }}"));
@@ -115,7 +115,7 @@ public class SettingTests
     [Fact]
     public void AValueOfABaseClassIsReportedToo() => Assert.Equal(["HPDNN011"], Build.Of(
         "public abstract partial class Common : Module { public float[] Scale { get; set; } = [1]; }",
-        "public partial class Net : Common { public override Tensor Forward(Tensor x) => x * Scale[0]; }").Messages.Select(m => m.Id));
+        "public partial class Net : Common { protected override Tensor Compute(Tensor x) => x * Scale[0]; }").Messages.Select(m => m.Id));
 
     [Fact]
     public void TheAdviceForSuchAValueWorks() => Build.TrainsSavesAndLoads("""
@@ -124,7 +124,7 @@ public class SettingTests
             readonly float[] scale = [first, 2];
             readonly Func<Tensor, Tensor> act = relu ? Relu : Tanh;
             readonly Dense output = new(1);
-            public override Tensor Forward(Tensor x) => x | act | output | (y => y * scale[0] + scale[1]);
+            protected override Tensor Compute(Tensor x) => x | act | output | (y => y * scale[0] + scale[1]);
         }
         """, "new Net(3, relu: false)");
 
@@ -140,7 +140,7 @@ public class SettingTests
     public void SettingsThatChangedAreNotLoaded(string now)
     {
         string place = "Changed" + Math.Abs(now.GetHashCode()), path = Path.GetTempFileName();
-        string Net(string settings) => $"public partial class Net({settings}) : Module {{ readonly Dense output = new(1); public override Tensor Forward(Tensor x) => x | output; }}";
+        string Net(string settings) => $"public partial class Net({settings}) : Module {{ readonly Dense output = new(1); protected override Tensor Compute(Tensor x) => x | output; }}";
         try
         {
             Build.Trainable(place, Net("int a, int b"), "new Net(3, 4)").Shop("Train", place, path);

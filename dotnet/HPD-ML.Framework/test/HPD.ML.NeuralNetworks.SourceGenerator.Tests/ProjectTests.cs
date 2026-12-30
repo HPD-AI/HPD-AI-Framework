@@ -7,7 +7,7 @@ namespace HPD.ML.NeuralNetworks.SourceGenerator.Tests;
 /// <summary>Several projects, and typing in an editor.</summary>
 public class ProjectTests
 {
-    private const string Pass = "public override Tensor Forward(Tensor x) => x;";
+    private const string Pass = "protected override Tensor Compute(Tensor x) => x;";
     private static void Start(Build build) => System.Runtime.CompilerServices.RuntimeHelpers.RunModuleConstructor(build.Load().ManifestModule.ModuleHandle);
 
     [Fact]

@@ -149,5 +149,5 @@ public partial class SpreadNet(int groups, int dilation) : Module
     readonly Conv2D look = new(8, dilation: dilation, groups: groups);
     readonly Conv2D each = new(8, stride: 2, groups: 8);
 
-    public override Tensor Forward(Tensor x) => x | look | Tensor.Relu | each;
+    protected override Tensor Compute(Tensor x) => x | look | Tensor.Relu | each;
 }

@@ -147,7 +147,7 @@ public partial class Pairs(int way) : Module
 {
     private readonly Dense left = new(6), right = new(6);
 
-    public override Tensor Forward(Tensor x)
+    protected override Tensor Compute(Tensor x)
     {
         Tensor a = left.Forward(x), b = right.Forward(x);
         return way switch

@@ -9,7 +9,7 @@ public sealed partial class GroupNorm(int groups) : Module
 {
     private readonly Weight scale = new(Start.Ones), shift = new(Start.Zeros);
 
-    public override Tensor Forward(Tensor x)
+    protected override Tensor Compute(Tensor x)
     {
         if (x.Shape.Count < 2 || groups < 1 || x.Shape[1] % groups != 0)
             throw new ArgumentException($"GroupNorm cannot cut the channels of {x}, its second axis, into {groups} groups.");

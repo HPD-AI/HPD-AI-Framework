@@ -10,7 +10,7 @@ public sealed partial class Gpt2Block(int width, int heads, int remember) : Modu
     private readonly MultiHeadAttention attention = new(heads, causal: true, remember: remember, bias: true);
     private readonly Dense wide = new(width * 4), back = new(width);
 
-    public override Tensor Forward(Tensor x)
+    protected override Tensor Compute(Tensor x)
     {
         x += attention.Forward(first.Forward(x));
         return x + back.Forward(Gelu(wide.Forward(second.Forward(x))));
@@ -34,7 +34,7 @@ public sealed partial class Gpt2(int words, int positions, int width, int layers
     private readonly Gpt2Block[] blocks = [.. Enumerable.Range(0, layers).Select(_ => new Gpt2Block(width, heads, positions))];
     private readonly LayerNorm last = new();
 
-    public override Tensor Forward(Tensor x)
+    protected override Tensor Compute(Tensor x)
     {
         var numbers = table.Of(words, width);
         var y = places.Forward(Take(numbers, x));

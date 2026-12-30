@@ -19,6 +19,9 @@ public sealed partial class Tensor
         Args = args ?? [];
         Value = value;
         Length = Count(sizes);
+        // Inputs and weights belong to no call: one weight can serve several.
+        if (operation.Op is not (Op.Input or Op.Weight))
+            (Scope, IsBackward) = (Scope.Current, Scope.InBackward);
     }
 
     /// <summary>How many numbers it has on each axis: for a table, rows and columns.</summary>
@@ -41,6 +44,12 @@ public sealed partial class Tensor
     internal float[]? Data { get; private init; }
     internal Loop? Loop { get; init; }
 
+    /// <summary>The call of a module that made it, or null outside all of them, and for inputs and weights.</summary>
+    internal Scope? Scope { get; private init; }
+
+    /// <summary>Whether it was made to compute a gradient. Its <see cref="Scope"/> is that of the operation it undoes.</summary>
+    internal bool IsBackward { get; private init; }
+
     /// <summary>The function that made it, for some that are more than one operation.</summary>
     internal string? Function { get; private init; }
 
@@ -51,11 +60,11 @@ public sealed partial class Tensor
     internal IEnumerable<Tensor> Links => Custom is { } custom ? Inputs.Concat(custom.Of) : Inputs;
 
     internal Tensor With(Tensor[] inputs, (Tensor[], Func<Tensor, Tensor[]>)? custom)
-        => new(Operation, Sizes, inputs, Args, Value) { Type = Type, Data = Data, Loop = Loop, Custom = custom };
+        => new(Operation, Sizes, inputs, Args, Value) { Type = Type, Data = Data, Loop = Loop, Custom = custom, Scope = Scope, IsBackward = IsBackward };
 
     /// <summary>The same operation with other sizes on other inputs, as one device of several runs it.</summary>
     internal Tensor Resized(int[] sizes, Tensor[] inputs, int[] args)
-        => new(Operation, sizes, inputs, args, Value) { Type = Type, Data = Data, Loop = Loop };
+        => new(Operation, sizes, inputs, args, Value) { Type = Type, Data = Data, Loop = Loop, Scope = Scope, IsBackward = IsBackward };
 
     /// <summary>One fixed number.</summary>
     public static implicit operator Tensor(float value) => Fill(value);

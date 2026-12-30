@@ -42,10 +42,11 @@ public partial class ChurnNet : Module
 {
     readonly Dense hidden = new(16), output = new(1);
 
-    public override Tensor Forward(Tensor x) => x | hidden | Relu | output;
+    protected override Tensor Compute(Tensor x) => x | hidden | Relu | output;
 }
 ```
 
+- What the network computes is written in `Compute`. It is called through `Forward`, which the library has.
 - `Dense(16)` gives 16 new numbers per row, each a weighted sum of all numbers that come in.
 - `Relu` replaces everything below 0 by 0. Without such a step in between, several layers can do no more than one.
 - The last layer gives one number, because there is one question: did this customer leave?
@@ -233,14 +234,14 @@ keep in their `memory`, and the best weights. So:
 
 ### Several columns
 
-Give `Forward` a parameter for each column. The parameter `photo` reads the column `Photo`:
+Give `Compute` a parameter for each column. The parameter `photo` reads the column `Photo`:
 
 ```csharp
 public partial class HouseNet : Module
 {
     readonly Dense look = new(16), know = new(16), output = new(1);
 
-    public Tensor Forward(Tensor photo, Tensor facts) => Look(photo | Flatten) + Know(facts) | Relu | output;
+    private Tensor Compute(Tensor photo, Tensor facts) => Look(photo | Flatten) + Know(facts) | Relu | output;
 }
 ```
 
@@ -272,7 +273,7 @@ public partial class Residual(int size) : Module
     readonly Dense inner = new(size), back = new(size);
     readonly Weight amount = new(Start.Zeros);
 
-    public override Tensor Forward(Tensor x) => x + (x | inner | Relu | back) * amount.Of(size);
+    protected override Tensor Compute(Tensor x) => x + (x | inner | Relu | back) * amount.Of(size);
 }
 
 public partial class DeepNet(int size, int depth) : Module
@@ -280,7 +281,7 @@ public partial class DeepNet(int size, int depth) : Module
     readonly Dense start = new(size), output = new(1);
     readonly Residual[] middle = [.. Enumerable.Range(0, depth).Select(_ => new Residual(size))];
 
-    public override Tensor Forward(Tensor x)
+    protected override Tensor Compute(Tensor x)
     {
         x |= start;
         foreach (var layer in middle) x |= layer;
@@ -291,6 +292,11 @@ public partial class DeepNet(int size, int depth) : Module
 
 `amount.Of(size)` says how many numbers there are. Layers and weights are found in fields and properties, in arrays, lists and
 dictionaries of them, and in base classes.
+
+You write `Compute`, and a layer is called with `Forward`, as in `inner.Forward(x)`, or with `|`. `Forward` notes which layer, and which
+call of it, computes each value, so that the layers can still be told apart in the recorded computation. So do not declare a `Forward`
+of your own, and do not call the `Compute` of another layer: the build reports both. A layer with more inputs declares a `Compute` with
+them, such as `private Tensor Compute(Tensor x, Tensor mask)`, and the build writes the `Forward` for it.
 
 ## An operation of your own
 
@@ -409,7 +415,7 @@ public partial class CarefulNet : Module
 {
     readonly Dense hidden = new(16), output = new(1);
 
-    public override Tensor Forward(Tensor x) => x | hidden | Relu | output;
+    protected override Tensor Compute(Tensor x) => x | hidden | Relu | output;
 
     // Missing a customer who leaves is three times as bad as a false alarm.
     protected override Tensor Loss(Tensor predicted, Tensor target)
@@ -554,7 +560,7 @@ public partial class Conv1D(int filters, int size = 3, int dilation = 1) : Modul
     private readonly Weight weights = new(), bias = new(Start.Zeros);
 
     // rows, channels, length. An odd size keeps the length.
-    public override Tensor Forward(Tensor x)
+    protected override Tensor Compute(Tensor x)
     {
         int reach = dilation * (size / 2);
         var images = Pad(Reshape(x, x.Shape[0], x.Shape[1], 1, x.Shape[2]), 3, reach, reach);
@@ -582,7 +588,7 @@ public partial class Writer : Module
     readonly MultiHeadAttention attention = new(heads: 4, causal: true, remember: 256);
     readonly Dense output = new(1000);
 
-    public override Tensor Forward(Tensor x)
+    protected override Tensor Compute(Tensor x)
     {
         var y = x | meaning | places;
         return y + (y | attention) | output;
@@ -676,7 +682,7 @@ complete.
 | `HPDNN002` | A setting cannot be saved | Use only numbers, text and true/false after the class name. Create layers in fields |
 | `HPDNN003` | A setting is in another place, such as `public int Size { get; set; }` | Write it after the class name: `partial class Net(int size) : Module` |
 | `HPDNN004` | The class is generic, `file`, or inside another class | Make it an ordinary class |
-| `HPDNN005` | There is no `Forward` | Write `public override Tensor Forward(Tensor x)`, or one with a parameter for each column |
+| `HPDNN005` | There is no `Compute` | Write `protected override Tensor Compute(Tensor x)`, or one with a parameter for each column |
 | `HPDNN006` | A warning: a loop runs a step and changes a variable that the step reads. The step only sees the first value | Give the variable to `Run` |
 | `HPDNN007` | The type of a field says that it holds layers, but not where, such as `Lazy<Dense>`, a set, or a class of yours that is not a `Module` | Use fields, arrays, lists and dictionaries, or make that class a `Module` |
 | `HPDNN008` | A layer is `static` | Remove `static` |
@@ -690,6 +696,8 @@ complete.
 | `HPDNN016` | The operation has no `...Gradient`, or one that does not fit | Write it, or say `NoGradient = true` |
 | `HPDNN017` | The GPU code of an operation cannot be used | A `const string ...Cuda` or `...Metal`, and `Threads` naming axes of the shape |
 | `HPDNN018` | `Gpu = true`, but the C# cannot be translated | Write it as one loop over the output, or give the CUDA or Metal yourself |
+| `HPDNN019` | The `Compute` of another layer is called, or one's own from a training step, a loss or what others can call | Call `Forward` |
+| `HPDNN020` | A network declares a `Forward` of its own | Name it `Compute`. The build writes the `Forward` |
 
 Some layers only show up while the program runs. For a list of layers in a field of type `object`, training in a pipeline and `network.Save`
 stop with an error. For a layer inside an object of yours that you only know by its interface or base type, or one that a function has

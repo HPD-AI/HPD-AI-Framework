@@ -24,7 +24,7 @@ public sealed partial class Dense(int size, bool ternary = false) : Module
         }
     }
 
-    public override Tensor Forward(Tensor x)
+    protected override Tensor Compute(Tensor x)
         => x.Shape.Count >= 2
             ? weights.Multiply(x, size) + bias.Of(size)
             : throw new ArgumentException($"Dense takes rows and columns, not {x}. Use Reshape(x, -1, 1) for one number per row.");

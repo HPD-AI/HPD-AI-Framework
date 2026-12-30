@@ -12,7 +12,7 @@ public sealed partial class TernaryNet(int width) : Module
     private readonly LayerNorm evenFirst = new(), evenSecond = new();
     private readonly Dense middle = new(width, ternary: true), another = new(width, ternary: true);
 
-    public override Tensor Forward(Tensor x)
+    protected override Tensor Compute(Tensor x)
     {
         var h = x | first | evenFirst | Relu | middle | evenSecond | Relu;
         return h | another | Relu | last;
@@ -27,7 +27,7 @@ public sealed partial class TernaryWriter : Module
     private readonly MultiHeadAttention attention = new(heads: 2, causal: true, remember: 16, ternary: true);
     private readonly Dense output = new(12);
 
-    public override Tensor Forward(Tensor x)
+    protected override Tensor Compute(Tensor x)
     {
         var y = x | meaning | places | even;
         return y + attention.Forward(y) | output;

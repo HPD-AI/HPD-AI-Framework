@@ -16,7 +16,7 @@ public sealed partial class Conv2D(int filters, int size = 3, int stride = 1, in
 {
     private readonly Weight weights = new(), bias = new(Start.Zeros);
 
-    public override Tensor Forward(Tensor x)
+    protected override Tensor Compute(Tensor x)
     {
         if (x.Shape.Count != 4)
             throw new ArgumentException(

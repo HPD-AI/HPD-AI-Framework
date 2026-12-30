@@ -26,5 +26,5 @@ public sealed partial class Embedding(int words, int size) : Module
         };
     }
 
-    public override Tensor Forward(Tensor x) => Tensor.Take(table.Of(words, size), x);
+    protected override Tensor Compute(Tensor x) => Tensor.Take(table.Of(words, size), x);
 }

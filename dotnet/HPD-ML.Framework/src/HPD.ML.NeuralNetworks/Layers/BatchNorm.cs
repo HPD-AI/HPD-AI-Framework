@@ -9,7 +9,7 @@ public sealed partial class BatchNorm : Module
     private readonly Weight scale = new(Start.Ones), shift = new(Start.Zeros);
     private readonly State mean = new(), spread = new(Start.Ones);
 
-    public override Tensor Forward(Tensor x)
+    protected override Tensor Compute(Tensor x)
     {
         if (x.Shape.Count < 2)
             throw new ArgumentException($"BatchNorm takes rows and channels, not {x}. Use Reshape(x, -1, 1) for one number per row.");

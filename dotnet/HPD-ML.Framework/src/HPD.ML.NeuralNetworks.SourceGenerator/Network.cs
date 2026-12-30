@@ -16,7 +16,7 @@ namespace HPD.ML.NeuralNetworks.SourceGenerator;
 /// <param name="SettingsText">The types and names of the settings, such as "int size, bool deep". Saved with their values.</param>
 internal sealed record Network(
     string? Namespace, string Name, string SavedName, bool CanBeCreated, bool HasBase, string PartPrefix, string SettingsText,
-    Many<Setting> Settings, Many<Part> Parts, Many<LayerCall> Calls, Many<string> Columns);
+    Many<Setting> Settings, Many<Part> Parts, Many<LayerCall> Calls, Many<string> Columns, Many<Door> Doors);
 
 /// <summary>A parameter after the class name. Name is as written in code, SavedAs is the field that keeps its first value.
 /// Reader is null when it cannot be saved, which is reported.</summary>
@@ -37,6 +37,11 @@ internal sealed record Holder(HolderKind Kind, Many<Part> Inside)
 
 /// <summary>The method Hidden(x) for the layer field 'hidden'.</summary>
 internal sealed record LayerCall(string Method, string Returns, string Parameters, string Target, string Arguments);
+
+/// <summary>The Forward that is written around a Compute with inputs of its own.</summary>
+/// <param name="Returns">With 'ref' in front, if Compute gives a reference.</param>
+/// <param name="Generic">The type parameters, such as "&lt;T&gt;", or nothing.</param>
+internal sealed record Door(string Access, string Returns, string Generic, string Parameters, string Constraints, string Arguments);
 
 /// <summary>A mistake in the code. A Location would keep the whole compilation alive, so only its numbers are kept.</summary>
 internal sealed record Problem(DiagnosticDescriptor Rule, string Path, TextSpan Span, LinePositionSpan Lines, Many<string> Arguments)

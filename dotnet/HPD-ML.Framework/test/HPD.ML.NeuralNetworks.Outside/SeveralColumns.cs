@@ -9,7 +9,7 @@ public partial class NamedNet : Module
     readonly Conv2D look = new(8);
     readonly Dense facts = new(8), squeeze = new(8), hidden = new(16), output = new(1);
 
-    public Tensor Forward(Tensor photo, Tensor facts)
+    private Tensor Compute(Tensor photo, Tensor facts)
     {
         var seen = photo | look | Relu | (x => MaxPool(x, 4)) | Flatten | squeeze;
         return (Facts(facts) | Relu) + seen | hidden | Relu | output;
@@ -22,7 +22,7 @@ public partial class BothNet : Module
     readonly Conv2D look = new(8);
     readonly Dense facts = new(8), squeeze = new(8), hidden = new(16), output = new(1);
 
-    public override Tensor Forward(Columns x)
+    protected override Tensor Compute(Columns x)
     {
         var seen = x["Photo"] | look | Relu | (photo => MaxPool(photo, 4)) | Flatten | squeeze;
         return (Facts(x["Facts"]) | Relu) + seen | hidden | Relu | output;

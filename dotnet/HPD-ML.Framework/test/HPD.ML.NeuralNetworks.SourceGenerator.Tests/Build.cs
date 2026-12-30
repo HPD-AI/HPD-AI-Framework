@@ -40,7 +40,7 @@ internal sealed class Build
         var compilation = Compile(name, files, references: [.. references.Select(r => MetadataReference.CreateFromImage(r.Emit()))]);
         var driver = Driver().RunGeneratorsAndUpdateCompilation(compilation, out var output, out var problems);
         Assert.All(driver.GetRunResult().Results, result => Assert.Null(result.Exception));
-        var found = output.WithAnalyzers([new LostLayerAnalyzer(), new ChangedVariableAnalyzer()]).GetAllDiagnosticsAsync().Result;
+        var found = output.WithAnalyzers([new LostLayerAnalyzer(), new ChangedVariableAnalyzer(), new ScopeAnalyzer()]).GetAllDiagnosticsAsync().Result;
         Assert.DoesNotContain(found, d => d.Id == "AD0001"); // An analyzer that threw.
         return new((CSharpCompilation)output, [.. problems.Concat(found).Where(d => d.Severity >= DiagnosticSeverity.Warning).OrderBy(d => d.Location.SourceSpan.Start)],
             string.Join("\n", driver.GetRunResult().GeneratedTrees), references);

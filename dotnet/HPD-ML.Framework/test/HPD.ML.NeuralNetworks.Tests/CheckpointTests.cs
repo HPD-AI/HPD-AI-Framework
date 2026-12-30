@@ -670,7 +670,7 @@ internal sealed partial class FlippedNet : Module
     private readonly Dropout forget = new(0.3f);
     private readonly Dense output = new(3);
 
-    public override Tensor Forward(Tensor x) => MaxPool(x | flip | edges | even | Relu, 4) | Flatten | forget | output;
+    protected override Tensor Compute(Tensor x) => MaxPool(x | flip | edges | even | Relu, 4) | Flatten | forget | output;
 }
 
 internal sealed partial class TwoParts : Module
@@ -679,5 +679,5 @@ internal sealed partial class TwoParts : Module
     public readonly Dense Head = new(1);
     private readonly Dropout forget = new(0.2f);
 
-    public override Tensor Forward(Tensor x) => x | Body | Tanh | forget | Head;
+    protected override Tensor Compute(Tensor x) => x | Body | Tanh | forget | Head;
 }

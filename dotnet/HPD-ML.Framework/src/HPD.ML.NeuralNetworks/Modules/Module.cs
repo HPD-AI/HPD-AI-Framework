@@ -6,21 +6,44 @@ using System.ComponentModel;
 /// A network, or a layer of one. Write it as a partial class: the build then finds its layers and can save it.
 /// </summary>
 /// <remarks>
-/// Its settings are the parameters after the class name. A model is predicted many rows at a time, so what Forward
-/// gives for a row should come from that row only.
+/// What it computes is written in Compute, and it is called through Forward. Its settings are the parameters after the
+/// class name. A model is predicted many rows at a time, so what it gives for a row should come from that row only.
 /// </remarks>
 public abstract class Module
 {
     /// <summary>True while a training step is recorded. The library decides it.</summary>
     protected static bool Training => Recording.Current?.Training ?? false;
 
-    /// <summary>What it computes from one input. Rows come first in every shape.</summary>
-    public virtual Tensor Forward(Tensor x)
-        => throw new NotSupportedException(
-            $"{GetType().Name} has no Forward for one input. Override Forward(Tensor x), or call the one it has.");
+    /// <summary>
+    /// Calls the layer: runs <see cref="Compute(Tensor)"/> as one call of this module, so that the library knows which
+    /// module, and which call of it, made each value. It cannot be overridden: override Compute.
+    /// </summary>
+    public Tensor Forward(Tensor x)
+    {
+        using (ScopeExit.Enter(this))
+            return Compute(x);
+    }
 
-    /// <summary>What it computes from several columns, by name.</summary>
-    public virtual Tensor Forward(Columns columns) => Forward(columns.Only);
+    /// <summary>Calls the network with several columns, by name: runs <see cref="Compute(Columns)"/> as one call of this module.</summary>
+    public Tensor Forward(Columns columns)
+    {
+        using (ScopeExit.Enter(this))
+            return Compute(columns);
+    }
+
+    /// <summary>
+    /// What it computes from one input. Rows come first in every shape. Call it through <see cref="Forward(Tensor)"/>.
+    /// </summary>
+    /// <remarks>
+    /// A layer with other inputs declares a Compute with them, such as <c>private Tensor Compute(Tensor x, Tensor mask)</c>,
+    /// and the build writes the Forward that calls it.
+    /// </remarks>
+    protected virtual Tensor Compute(Tensor x)
+        => throw new NotSupportedException(
+            $"{GetType().Name} has no Compute for one input. Override Compute(Tensor x), or call the Forward it has.");
+
+    /// <summary>What it computes from several columns, by name. Call it through <see cref="Forward(Columns)"/>.</summary>
+    protected virtual Tensor Compute(Columns columns) => Compute(columns.Only);
 
     /// <summary>
     /// Override to train on something else. The target always has the shape of the prediction. If this gives null, as
@@ -85,7 +108,13 @@ public abstract class Module
 
     internal Tensor? CallLoss(Tensor predicted, Tensor target) => Loss(predicted, target);
 
-    internal Tensor CallTrainStep(Columns x, Tensor target, Trainer trainer) => TrainStep(x, target, trainer);
+    internal Tensor CallTrainStep(Columns x, Tensor target, Trainer trainer)
+    {
+        // A training step may call one layer of the network by itself, which is still named as its weights are.
+        if (Recording.Current is { } recording)
+            recording.Network = this;
+        return TrainStep(x, target, trainer);
+    }
 
     /// <summary>Every weight and state with its name. One that two layers share is here twice.</summary>
     internal IReadOnlyList<(string Name, Stored Stored)> Numbers()
@@ -93,6 +122,14 @@ public abstract class Module
         var parts = new ModuleParts();
         Describe(parts);
         return parts.Found;
+    }
+
+    /// <summary>The name of a layer inside this module, as its weights are saved under it, or null if it has none such.</summary>
+    internal string? NameOf(Module layer)
+    {
+        var parts = new ModuleParts();
+        Describe(parts);
+        return parts.Layers.FirstOrDefault(p => p.Layer == layer).Name;
     }
 
     /// <summary>The settings as they are saved.</summary>
