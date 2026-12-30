@@ -206,11 +206,10 @@ internal sealed class HostProcessProcessProvider : IProcessProvider, IProcessPor
     }
 
     /// <summary>
-    /// A process without the application's variables has a home of its own too: the sandbox's temporary folder, which it can write to. On
-    /// Windows an AppContainer has its own folders already.
+    /// The sandbox's temporary folder as the home of a process that asks for it. On Windows an AppContainer has its own folders already.
     /// </summary>
     private static IReadOnlyDictionary<string, string?> WithHome(ProcessCommandSpec command, IReadOnlyDictionary<string, string?> environment) =>
-        command.InheritEnvironment || OperatingSystem.IsWindows() || environment.ContainsKey("HOME")
+        !command.TemporaryHome || OperatingSystem.IsWindows() || environment.ContainsKey("HOME")
             ? environment
             : new Dictionary<string, string?>(environment, StringComparer.Ordinal)
             {
@@ -343,6 +342,13 @@ internal sealed class HostProcessInvocationHandle : IProcessInvocationHandle
         }
         : new(StringComparer.Ordinal) { "HOME", "LANG", "LC_ALL", "LC_CTYPE", "LOGNAME", "PATH", "SHELL", "TERM", "TMPDIR", "TZ", "USER" };
 
+    private static readonly StringComparer VariableNames = OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
+
+    /// <summary>Whether the process has this one of the application's variables.</summary>
+    private bool Has(string name) =>
+        !_spec.Isolation.Environment.StripUnlistedVariables || BasicVariables.Contains(name) ||
+        _spec.Isolation.Environment.AllowedVariables.Contains(name, VariableNames);
+
     public TargetHandle<ProcessInvocation> Handle { get; }
 
     public ResourceRef<ProcessInvocation>? Resource => null;
@@ -374,11 +380,8 @@ internal sealed class HostProcessInvocationHandle : IProcessInvocationHandle
         if (!string.IsNullOrWhiteSpace(_spec.Command.WorkingDirectory))
             startInfo.WorkingDirectory = _spec.Command.WorkingDirectory;
 
-        if (!_spec.Command.InheritEnvironment)
-        {
-            foreach (string name in startInfo.Environment.Keys.Where(static name => !BasicVariables.Contains(name)).ToArray())
-                startInfo.Environment.Remove(name);
-        }
+        foreach (string name in startInfo.Environment.Keys.Where(name => !Has(name)).ToArray())
+            startInfo.Environment.Remove(name);
 
         foreach (var (key, value) in _spec.Command.Environment)
         {
@@ -426,7 +429,7 @@ internal sealed class HostProcessInvocationHandle : IProcessInvocationHandle
         var environment = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         foreach (System.Collections.DictionaryEntry entry in System.Environment.GetEnvironmentVariables())
         {
-            if (_spec.Command.InheritEnvironment || BasicVariables.Contains((string)entry.Key))
+            if (Has((string)entry.Key))
                 environment[(string)entry.Key] = (string)entry.Value!;
         }
         foreach (var (name, value) in _spec.Command.Environment)
@@ -456,19 +459,14 @@ internal sealed class HostProcessInvocationHandle : IProcessInvocationHandle
             throw new PlatformNotSupportedException("This Windows sandbox policy disallows standard input.");
 
         var environment = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-        var allowed = new HashSet<string>(plan.Environment.AllowedVariables, StringComparer.OrdinalIgnoreCase);
         foreach (System.Collections.DictionaryEntry entry in System.Environment.GetEnvironmentVariables())
         {
             string name = (string)entry.Key;
-            if (!_spec.Command.InheritEnvironment ? BasicVariables.Contains(name) : !plan.Environment.StripUnlistedVariables || allowed.Contains(name))
+            if (Has(name))
                 environment[name] = (string)entry.Value!;
         }
         foreach (var (name, value) in _spec.Command.Environment)
         {
-            // Without the application's variables there is nothing to take out: what is left are its own.
-            if (_spec.Command.InheritEnvironment && plan.Environment.StripUnlistedVariables && !allowed.Contains(name) &&
-                !plan.Environment.InjectedVariables.ContainsKey(name))
-                continue;
             if (value is null)
                 environment.Remove(name);
             else

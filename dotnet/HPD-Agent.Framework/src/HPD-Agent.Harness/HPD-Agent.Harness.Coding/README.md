@@ -26,7 +26,8 @@ await using var runtime = await new AgentRuntimeBuilder()
 ```
 
 The harness works in the runtime's environment and needs its files; without commands it only reads and edits.
-Use `DockerEnvironment` for containers.
+Use `DockerEnvironment` for containers. Commands do not get the application's environment variables, which may hold keys;
+list the ones a build needs: `new LocalEnvironment(workspacePath) { Variables = { "JAVA_HOME" } }`.
 
 `CodingHarnessConfig.Commands` and `CodingHarnessConfig.Glob` are run-overridable.
 Environment and language-server settings are construction-only by default.

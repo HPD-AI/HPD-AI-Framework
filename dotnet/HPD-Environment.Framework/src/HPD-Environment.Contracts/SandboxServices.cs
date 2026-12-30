@@ -28,11 +28,8 @@ public sealed record SandboxServiceRequest
     public IReadOnlyDictionary<string, string> Environment { get; init; } =
         new Dictionary<string, string>(StringComparer.Ordinal);
 
-    /// <summary>
-    /// Whether it also has the application's variables, where it runs on the application's machine. Without, it has only <see cref="Environment"/>
-    /// and the ones every program needs, such as <c>PATH</c>, and its home is a temporary folder of the unit. A unit elsewhere never has them.
-    /// </summary>
-    public bool InheritEnvironment { get; init; } = true;
+    /// <summary>Whether its home, on the application's own machine, is the temporary folder of the unit, which it can write to.</summary>
+    public bool TemporaryHome { get; init; }
 
     /// <summary>Where it starts, as a path inside the unit; null leaves it to the provider.</summary>
     public string? WorkingDirectory { get; init; }

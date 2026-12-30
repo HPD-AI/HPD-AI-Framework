@@ -311,7 +311,7 @@ public abstract partial class ProvisionedEnvironment : IAgentEnvironment
                     Name = CompanionService,
                     Command = PrepareCompanion(companion.Command),
                     Environment = variables,
-                    InheritEnvironment = false,
+                    TemporaryHome = true,
                     WorkingDirectory = directory,
                     Pipe = true,
                     Restart = SandboxServiceRestart.Never,

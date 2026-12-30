@@ -196,7 +196,7 @@ await using var runtime = await new AgentRuntimeBuilder()
 - A run that works somewhere else, or with less access, gets a server of its own there.
 - The program must exist there: a container needs Node for `npx`, and the internet for what `npx` downloads.
 - It starts in the agent's first folder, unless `workingDirectory` says otherwise.
-- It has basic variables such as `PATH` and `HOME`, and those in its `environment`. It never gets the application's other variables.
+- It has basic variables such as `PATH` and `HOME`, and those in its `environment`. Of the application's other variables it gets only the ones its `LocalEnvironment` lists in `Variables`.
 - Where it cannot run, it is refused. It is never moved to the application's machine instead.
 
 To run a server on the application's machine, with the application's own rights and outside of every sandbox, allow it by name. Only code can do this; a manifest cannot:

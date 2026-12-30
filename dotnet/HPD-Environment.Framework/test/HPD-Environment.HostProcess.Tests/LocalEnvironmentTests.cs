@@ -51,6 +51,51 @@ public sealed class LocalEnvironmentTests : LinuxSandboxConformanceTests
         }
     }
 
+    [Theory]
+    [InlineData("")]
+    [InlineData("JAVA_HOME=/opt/java")]
+    [InlineData("JAVA_*")]
+    public void AVariableIsGivenByItsName(string name) =>
+        Assert.Throws<ArgumentException>(() => new LocalEnvironment(Project) { Variables = { name } });
+
+    [SkippableFact]
+    public async Task OnlyTheVariablesItNames_ReachWhatRunsInIt()
+    {
+        RequireProvider();
+        string secret = $"HPD_SECRET_{Guid.NewGuid():N}", named = $"HPD_NAMED_{Guid.NewGuid():N}";
+        System.Environment.SetEnvironmentVariable(secret, "key");
+        System.Environment.SetEnvironmentVariable(named, "given");
+        string show = OperatingSystem.IsWindows() ? $"\"$env:{named} [$env:{secret}]\"" : $"echo \"${named} [${secret}]\"";
+        try
+        {
+            var environment = new LocalEnvironment(Project) { Variables = { named } };
+            await using var session = await OpenAsync(environment);
+            var commands = (await session.ForAgentAsync(new())).Commands!;
+
+            // Also for a command that was allowed to run without the sandbox.
+            foreach (var isolation in new[] { commands.Isolation, commands.Isolation with { Mode = ProcessIsolationMode.Disabled } })
+            {
+                var result = await commands.Processes.RunAsync(new ProcessInvocationSpec
+                {
+                    Target = commands.Target,
+                    Command = new ProcessCommandSpec
+                    {
+                        FileName = OperatingSystem.IsWindows() ? "powershell.exe" : "/bin/sh",
+                        Arguments = OperatingSystem.IsWindows() ? ["-NoProfile", "-NonInteractive", "-Command", show] : ["-c", show],
+                    },
+                    Isolation = isolation,
+                });
+                Assert.Equal("given []", System.Text.Encoding.UTF8.GetString(result.Output.Stdout.CapturedBytes.Span).Trim());
+            }
+            Assert.Throws<InvalidOperationException>(() => environment.Variables.Add(secret));
+        }
+        finally
+        {
+            System.Environment.SetEnvironmentVariable(secret, null);
+            System.Environment.SetEnvironmentVariable(named, null);
+        }
+    }
+
     [SkippableFact]
     public async Task OnWindows_ACompanionCanBeABatchFile_AndHasItsOwnVariables()
     {

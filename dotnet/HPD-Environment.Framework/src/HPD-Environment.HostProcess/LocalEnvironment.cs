@@ -1,5 +1,6 @@
 namespace HPD.Environment.HostProcess;
 
+using System.Collections.ObjectModel;
 using HPD.Environment.Contracts;
 using HPD.Environment.Runtime;
 using HPD.Environment.Search.Ripgrep;
@@ -12,6 +13,8 @@ using Microsoft.Extensions.Logging;
 public sealed class LocalEnvironment : ProvisionedEnvironment
 {
     private readonly ILogger<HostProcessProviderModule>? _logger;
+    private readonly VariableNames _variables = [];
+    private ProcessIsolationPolicy? _isolation;
 
     /// <param name="folder">The only folder; name several in <see cref="ProvisionedEnvironment.Folders"/> instead.</param>
     public LocalEnvironment(string? folder = null, ILogger<HostProcessProviderModule>? logger = null)
@@ -33,14 +36,24 @@ public sealed class LocalEnvironment : ProvisionedEnvironment
     /// </summary>
     public bool AllowEscape { get; init; } = true;
 
+    /// <summary>
+    /// More of the application's variables for what runs in this environment, by name: <c>Variables = { "JAVA_HOME" }</c>. Commands, parts,
+    /// desktops and tool servers have only the ones every program needs, such as <c>PATH</c> and <c>HOME</c>, because the others often hold keys.
+    /// </summary>
+    public ICollection<string> Variables => _variables;
+
     protected override bool EscapeOffered => AllowEscape;
 
     protected override IReadOnlyList<NetworkEgressMode> InternetModes { get; } = OperatingSystem.IsWindows()
         ? [NetworkEgressMode.Blocked, NetworkEgressMode.Filtered]
         : [NetworkEgressMode.Blocked, NetworkEgressMode.Filtered, NetworkEgressMode.Unrestricted];
 
-    protected override ProcessIsolationPolicy BaseIsolation { get; } =
-        ProcessIsolationPolicy.Default with { Mode = ProcessIsolationMode.Isolated };
+    // Kept, because policies are compared by their lists.
+    protected override ProcessIsolationPolicy BaseIsolation => LazyInitializer.EnsureInitialized(ref _isolation, () => ProcessIsolationPolicy.Default with
+    {
+        Mode = ProcessIsolationMode.Isolated,
+        Environment = EnvironmentAccessPolicy.Default with { AllowedVariables = _variables.Close() },
+    });
 
     protected override string? RejectUnixSockets(SandboxInternet internet) =>
         !OperatingSystem.IsLinux() ? "on this system that is only possible in an environment that is a container or a virtual machine."
@@ -104,4 +117,49 @@ public sealed class LocalEnvironment : ProvisionedEnvironment
                 ],
             },
         };
+
+    private sealed class VariableNames : Collection<string>
+    {
+        private bool _closed;
+
+        public IReadOnlyList<string> Close()
+        {
+            _closed = true;
+            return [.. this];
+        }
+
+        protected override void InsertItem(int index, string item)
+        {
+            RequireUnused();
+            base.InsertItem(index, Validate(item));
+        }
+
+        protected override void SetItem(int index, string item)
+        {
+            RequireUnused();
+            base.SetItem(index, Validate(item));
+        }
+
+        protected override void RemoveItem(int index)
+        {
+            RequireUnused();
+            base.RemoveItem(index);
+        }
+
+        protected override void ClearItems()
+        {
+            RequireUnused();
+            base.ClearItems();
+        }
+
+        private void RequireUnused()
+        {
+            if (_closed)
+                throw new InvalidOperationException("The environment is in use; its variables can no longer change.");
+        }
+
+        private static string Validate(string name) =>
+            !string.IsNullOrWhiteSpace(name) && name.IndexOfAny(['=', '\0', '*']) < 0 ? name
+            : throw new ArgumentException($"'{name}' is not the name of a variable. Give only the name, such as JAVA_HOME; its value is the application's.");
+    }
 }

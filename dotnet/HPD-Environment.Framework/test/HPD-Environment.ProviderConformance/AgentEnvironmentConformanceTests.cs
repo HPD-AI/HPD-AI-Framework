@@ -846,6 +846,53 @@ public abstract class AgentEnvironmentConformanceTests : IDisposable
         await Assert.ThrowsAsync<IOException>(async () => await pipe.WriteAsync(new byte[1]));
     }
 
+    [SkippableFact]
+    public async Task TheApplicationsVariables_ReachNeitherCommandsNorParts()
+    {
+        RequireSandbox();
+        string key = $"HPD_TEST_{Guid.NewGuid():N}";
+        System.Environment.SetEnvironmentVariable(key, "of-the-application");
+        try
+        {
+            var environment = Create(Project);
+            environment.Parts["echo"] = new EchoDefinition
+            {
+                Sandbox = EchoSandbox,
+                Services =
+                [
+                    PipeService("one") with
+                    {
+                        Command = OperatingSystem.IsWindows()
+                            ? ["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", $"\"$env:OWN [$env:{key}]\"; [Console]::In.ReadLine()"]
+                            : ["/bin/sh", "-c", $"echo \"$OWN [${key}]\"; read -r line"],
+                        Environment = new Dictionary<string, string> { ["OWN"] = "of-the-part" },
+                    },
+                ],
+            };
+            await using var session = await OpenAsync(environment);
+            await using var pipe = (await OpenEchoAsync(session)).OpenPipe("one");
+            using var output = new StreamReader(pipe);
+            Assert.Equal("of-the-part []", await output.ReadLineAsync().WaitAsync(TimeSpan.FromSeconds(30)));
+
+            var commands = (await session.ForAgentAsync(new())).Commands!;
+            var result = await commands.Processes.RunAsync(new ProcessInvocationSpec
+            {
+                Target = commands.Target,
+                Command = new ProcessCommandSpec
+                {
+                    FileName = OperatingSystem.IsWindows() ? "powershell.exe" : "/bin/sh",
+                    Arguments = OperatingSystem.IsWindows()
+                        ? ["-NoProfile", "-NonInteractive", "-Command", $"\"$env:OWN [$env:{key}]\""]
+                        : ["-c", $"echo \"$OWN [${key}]\""],
+                    Environment = new Dictionary<string, string?> { ["OWN"] = "of-the-command" },
+                },
+                Isolation = commands.Isolation,
+            });
+            Assert.Equal("of-the-command []", Encoding.UTF8.GetString(result.Output.Stdout.CapturedBytes.Span).Trim());
+        }
+        finally { System.Environment.SetEnvironmentVariable(key, null); }
+    }
+
     private static AgentCompanionRequest ShellCompanion(string script) => new() { Name = "helper", Command = ["/bin/sh", "-c", script] };
 
     /// <summary>Sends a line to a companion and reads one.</summary>

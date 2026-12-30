@@ -952,11 +952,8 @@ public sealed record ProcessCommandSpec
     /// <summary>Variables to set, or with a null value to leave out.</summary>
     public IReadOnlyDictionary<string, string?> Environment { get; init; } = Empty.NullableStringDictionary;
 
-    /// <summary>
-    /// Whether a process on the application's own machine also has the application's variables. Without, it has only the ones every program
-    /// needs, such as <c>PATH</c>, and in a sandbox its home is a temporary folder. A process elsewhere never has them.
-    /// </summary>
-    public bool InheritEnvironment { get; init; } = true;
+    /// <summary>Whether its home, in a sandbox on the application's own machine, is the sandbox's temporary folder, which it can write to.</summary>
+    public bool TemporaryHome { get; init; }
 }
 public sealed record ProcessIdentitySpec(string? User = null, string? Group = null, IReadOnlyList<string>? SupplementalGroups = null);
 public sealed record ProcessLimitSpec(int? ProcessCount = null, long? MemoryBytes = null, TimeSpan? CpuTime = null);
@@ -999,7 +996,25 @@ public sealed record ParentProxyPolicy { public Uri? ProxyUri { get; init; } pub
 public sealed record RequestFilterPolicy { public string? PolicyName { get; init; } public ProviderExtensionData? ProviderRuleSet { get; init; } }
 public sealed record UnixSocketAccessPolicy { public static UnixSocketAccessPolicy None { get; } = new(); public bool AllowAll { get; init; } public IReadOnlyList<UnixSocketAccessRule> AllowedSockets { get; init; } = Array.Empty<UnixSocketAccessRule>(); }
 public sealed record UnixSocketAccessRule { public required UnixSocketPath Path { get; init; } public SensitiveAuthorityClass AuthorityClass { get; init; } = SensitiveAuthorityClass.ProviderDefined; public string? Purpose { get; init; } }
-public sealed record EnvironmentAccessPolicy { public static EnvironmentAccessPolicy Default { get; } = new(); public IReadOnlyList<string> AllowedVariables { get; init; } = Array.Empty<string>(); public IReadOnlyDictionary<string, string> InjectedVariables { get; init; } = Empty.StringDictionary; public bool StripUnlistedVariables { get; init; } = true; }
+
+/// <summary>
+/// Which of the application's variables a process on the application's own machine has. They often hold keys, so by default it has only the ones
+/// every program needs, such as <c>PATH</c>. The variables its own command names it always has. A process elsewhere never has the application's.
+/// </summary>
+public sealed record EnvironmentAccessPolicy
+{
+    public static EnvironmentAccessPolicy Default { get; } = new();
+
+    /// <summary>More of the application's variables, by name.</summary>
+    public IReadOnlyList<string> AllowedVariables { get; init; } = Array.Empty<string>();
+
+    /// <summary>Variables set for every process, whatever the application has.</summary>
+    public IReadOnlyDictionary<string, string> InjectedVariables { get; init; } = Empty.StringDictionary;
+
+    /// <summary>Whether the application's other variables are left out.</summary>
+    public bool StripUnlistedVariables { get; init; } = true;
+}
+
 public sealed record TlsTrustPolicy { public static TlsTrustPolicy None { get; } = new(); public TlsTrustMode Mode { get; init; } = TlsTrustMode.None; public ResourceRef<AuthorityBinding>? TrustAuthority { get; init; } public bool InjectTrustEnvironmentVariables { get; init; } }
 public enum TlsTrustMode { None, ExistingAuthority, EphemeralProviderAuthority, ExternalMitmProxy }
 public sealed record ProcessInteractivePolicy { public static ProcessInteractivePolicy Default { get; } = new(); public bool AllowPty { get; init; } public bool AllowStdin { get; init; } = true; public bool AllowLocalBinding { get; init; } public IReadOnlyList<string> AllowedMachLookups { get; init; } = Array.Empty<string>();

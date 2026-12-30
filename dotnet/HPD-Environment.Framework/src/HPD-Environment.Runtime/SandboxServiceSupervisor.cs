@@ -139,7 +139,7 @@ public sealed class SandboxServiceSupervisor : ISandboxServiceMonitor, IAsyncDis
             Arguments = command.Skip(1).ToArray(),
             WorkingDirectory = service.WorkingDirectory,
             Environment = service.Environment.ToDictionary(pair => pair.Key, pair => (string?)pair.Value, StringComparer.Ordinal),
-            InheritEnvironment = service.InheritEnvironment,
+            TemporaryHome = service.TemporaryHome,
         },
         Io = new ProcessIoSpec
         {
