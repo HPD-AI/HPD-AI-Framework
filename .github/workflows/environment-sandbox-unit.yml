@@ -9,6 +9,12 @@ name: Environment sandbox unit
 
 on:
   workflow_dispatch:
+    inputs:
+      browser_trial:
+        description: Only try a browser and a filtered way out inside the sandbox of this system
+        type: choice
+        options: [none, windows, macos, both]
+        default: none
   push:
     branches: [hpd/serene-shannon-ozb1cy]
     paths:
@@ -41,6 +47,7 @@ env:
 jobs:
   linux-docker:
     name: Sandbox unit (Linux, Docker engine)
+    if: github.event_name != 'workflow_dispatch' || inputs.browser_trial == 'none'
     runs-on: ubuntu-24.04
     defaults: { run: { working-directory: dotnet } }
     env:
@@ -81,7 +88,7 @@ jobs:
   windows-host-process:
     name: Host Process sandbox (Windows, AppContainer)
     # Only by hand or for a push whose commit message contains [windows].
-    if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[windows]')
+    if: (github.event_name == 'workflow_dispatch' && inputs.browser_trial == 'none') || contains(github.event.head_commit.message, '[windows]')
     runs-on: windows-latest
     defaults: { run: { working-directory: dotnet, shell: bash } }
     steps:
@@ -99,7 +106,7 @@ jobs:
   macos-host-process:
     name: Host Process sandbox (macOS, Seatbelt)
     # Only by hand or for a push whose commit message contains [macos] (macOS minutes cost 10x).
-    if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[macos]')
+    if: (github.event_name == 'workflow_dispatch' && inputs.browser_trial == 'none') || contains(github.event.head_commit.message, '[macos]')
     runs-on: macos-latest
     defaults: { run: { working-directory: dotnet } }
     steps:
@@ -113,3 +120,51 @@ jobs:
         run: dotnet test HPD-Environment.Framework/test/HPD-Environment.HostProcess.Tests -f net11.0
       - name: The OS sandbox itself
         run: dotnet test HPD-Environment.Framework/test/HPD-Environment.Sandboxing.Tests -f net11.0
+
+  browser-trial:
+    name: Browser trial (${{ matrix.system }})
+    if: github.event_name == 'workflow_dispatch' && inputs.browser_trial != 'none'
+    strategy:
+      fail-fast: false
+      matrix:
+        system: ${{ fromJSON(inputs.browser_trial == 'both' && '["windows","macos"]' || format('["{0}"]', inputs.browser_trial)) }}
+    runs-on: ${{ matrix.system }}-latest
+    timeout-minutes: 15
+    defaults: { run: { working-directory: dotnet/HPD-Environment.Framework/test/BrowserTrial, shell: bash } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: |
+            10.0.x
+            11.0.x
+      - name: Build the trial
+        run: dotnet build Trial -c Release -v q
+      - name: Build what runs inside the box
+        if: matrix.system == 'windows'
+        run: dotnet publish Inside -c Release -r win-x64 -v q -o "$RUNNER_TEMP/inside"
+      - name: A plain browser and Chrome's BiDi translator
+        run: |
+          mkdir -p "$RUNNER_TEMP/web" && cd "$RUNNER_TEMP/web"
+          npx --yes @puppeteer/browsers install chrome-headless-shell@stable --path .
+          major=$(ls chrome-headless-shell | sed -E 's/.*-([0-9]+)\..*/\1/' | head -1)
+          version=$(npm view chromium-bidi versions --json | tr -d '", ' | grep "^$major\." | tail -1 || true)
+          echo "browser $major, translator ${version:-latest}"
+          tar -xzf "$(npm pack "chromium-bidi@${version:-latest}" | tail -1)"
+      - name: Try (Windows)
+        if: matrix.system == 'windows'
+        run: |
+          web=$(cygpath -u "$RUNNER_TEMP")/web
+          # Every AppContainer may read the browser, as it may read what is in Program Files.
+          MSYS2_ARG_CONV_EXCL='*' icacls "$(cygpath -w "$web")" /grant '*S-1-15-2-1:(OI)(CI)RX' /T /Q
+          dotnet Trial/bin/Release/net11.0/HPD-Environment.HostProcess.Tests.dll "$RUNNER_TEMP/inside/inside.exe" \
+            "$(cygpath -w "$(find "$web/package" -name mapperTab.js)")" \
+            "C:/Program Files/Google/Chrome/Application/chrome.exe" "C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe" \
+            "$(cygpath -w "$(find "$web" -name chrome-headless-shell.exe)")"
+      - name: Try (macOS)
+        if: matrix.system == 'macos'
+        run: |
+          dotnet Trial/bin/Release/net11.0/HPD-Environment.HostProcess.Tests.dll none \
+            "$(find "$RUNNER_TEMP/web/package" -name mapperTab.js)" \
+            "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" \
+            "$(find "$RUNNER_TEMP/web" -name chrome-headless-shell -type f)"
