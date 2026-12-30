@@ -34,9 +34,6 @@ public class UserOperationTests
 
     internal static readonly TensorOperation Silent = new("row_dot", "rk, rk -> r", RowDot, TensorOperation.NoGradient, adds: "k");
 
-    /// <summary>A step of a user's operation, for the tests of what kernels there are.</summary>
-    internal static Tensor[] Steps => [Dot.Apply(new(Op.Weight, [3, 4]), new(Op.Weight, [3, 4]))];
-
     [Fact]
     public void ADeclarationThatHolds_PassesItsCheck() => Dot.Check();
 
