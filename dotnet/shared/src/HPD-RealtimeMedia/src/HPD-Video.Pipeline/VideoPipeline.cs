@@ -7,6 +7,15 @@ using Microsoft.Extensions.Logging.Abstractions;
 
 namespace HPD.Video.Pipeline;
 
+/// <summary>The newest picture a pipeline's sending side held when it was disposed.</summary>
+/// <param name="Picture">The frame and its lease.</param>
+/// <param name="Sent">
+/// Whether the pipeline had dealt with it, having sent it or counted it as skipped: send it on with
+/// <see cref="VideoPipeline.TrySendAgain"/>. False when it still waited for its first time: write it to
+/// <see cref="VideoPipeline.OutboundVideo"/> as any frame.
+/// </param>
+public readonly record struct VideoHeldPicture(OwnedVideoFrame Picture, bool Sent);
+
 /// <summary>
 /// The video of one media section, sent, received or both. Frames written to <see cref="OutboundVideo"/> are encoded to what
 /// the bitrate carries and sent. Received packets become whole frames, only frames whose references were decoded reach the
@@ -90,6 +99,12 @@ public sealed class VideoPipeline : IAsyncDisposable
 
     /// <summary>Gets the media map in force.</summary>
     public RtpVideoMediaMap MediaMap => Volatile.Read(ref map);
+
+    /// <summary>
+    /// Gets the RTP packets with media received so far, or 0 when the pipeline does not receive. Padding, such as a server's
+    /// bandwidth probes, is not counted. Reading it allocates nothing.
+    /// </summary>
+    public long ReceivedMediaPackets => Receive?.MediaPackets ?? 0;
 
     /// <summary>Gets what the pipeline has done.</summary>
     public VideoPipelineStatistics Statistics
@@ -224,6 +239,36 @@ public sealed class VideoPipeline : IAsyncDisposable
         }
 
         Send.ForceKeyFrame();
+    }
+
+    /// <summary>
+    /// Sends a picture that another pipeline of the same source already sent or passed over, as
+    /// <see cref="DisposeTakingPictureAsync"/> gave it: as a keyframe, with the timestamp of a repeat, and counted neither as a
+    /// captured frame nor as a skipped one. A frame that was written before it and still waits wins, and this one is disposed.
+    /// </summary>
+    /// <param name="picture">The picture; the pipeline's to dispose when taken.</param>
+    /// <returns>False when the pipeline has stopped sending; the picture then stays the caller's.</returns>
+    /// <exception cref="InvalidOperationException">The pipeline does not send.</exception>
+    public bool TrySendAgain(in OwnedVideoFrame picture)
+    {
+        if (Send is null)
+        {
+            throw new InvalidOperationException("The pipeline does not send.");
+        }
+
+        return Send.TrySendAgain(picture);
+    }
+
+    /// <summary>
+    /// Disposes the pipeline as <see cref="DisposeAsync"/> does, and gives the newest picture its sending side still held, for
+    /// a pipeline that takes its place: a still picture is then not lost with the sender. Not for the pipeline's own threads.
+    /// </summary>
+    /// <returns>The picture, the caller's to dispose, or null when none was held.</returns>
+    public async ValueTask<VideoHeldPicture?> DisposeTakingPictureAsync()
+    {
+        Send?.HoldPicture();
+        await DisposeAsync().ConfigureAwait(false);
+        return Send?.TakeHeld();
     }
 
     /// <summary>

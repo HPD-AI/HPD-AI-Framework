@@ -229,7 +229,8 @@ internal sealed partial class VideoSendHalf
                 repeatAt = now + Ticks(NextRepeatAfter);
             }
 
-            keep = outcome != Outcome.Unusable && kept is null && !closed;
+            // A frame in the encoder while the half is stopped is still the newest picture, for who takes it.
+            keep = outcome != Outcome.Unusable && kept is null && (!closed || (handOver && !released));
             if (keep)
             {
                 kept = frame;

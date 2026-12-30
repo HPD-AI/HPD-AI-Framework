@@ -36,6 +36,9 @@
     <Compile Include="../HPD.Media.LiveKit.Tests/Fakes/RoomHarness.cs" Link="Fakes/RoomHarness.cs" />
     <!-- The in-process server API (Twirp) for hanging up, transferring and dialing SIP participants. -->
     <Compile Include="../HPD.Media.LiveKit.Tests/Fakes/FakeTwirpServer.cs" Link="Fakes/FakeTwirpServer.cs" />
+    <!-- The stepped clock of the room client's tests, and the fake VP8 codec of the browser call tests. -->
+    <Compile Include="../HPD.Media.LiveKit.Tests/Fakes/SteppedTimeProvider.cs" Link="Fakes/SteppedTimeProvider.cs" />
+    <Compile Include="../HPD.Media.Dtls.BouncyCastle.Tests/FakeVideoCodec.cs" Link="Fakes/FakeVideoCodec.cs" />
   </ItemGroup>
 
 </Project>

@@ -33,7 +33,9 @@ internal interface ILiveKitMembership : IAsyncDisposable
 
     Task WaitForMediaConnectedAsync(CancellationToken cancellationToken);
 
-    Task<LiveKitLocalTrack> PublishAudioTrackAsync(LiveKitAudioTrackOptions options, CancellationToken cancellationToken);
+    Task<LiveKitLocalTrack> PublishTrackAsync(LiveKitTrackOptions options, CancellationToken cancellationToken);
+
+    Task SetTrackSettingsAsync(string trackSid, LiveKitTrackSettings settings, CancellationToken cancellationToken);
 
     Task UnpublishTrackAsync(LiveKitLocalTrack track, CancellationToken cancellationToken);
 
@@ -106,8 +108,11 @@ internal sealed class LiveKitConnectionMembership(LiveKitRoomConnection connecti
 
     public Task WaitForMediaConnectedAsync(CancellationToken cancellationToken) => connection.WaitForMediaConnectedAsync(cancellationToken);
 
-    public Task<LiveKitLocalTrack> PublishAudioTrackAsync(LiveKitAudioTrackOptions options, CancellationToken cancellationToken) =>
-        connection.PublishAudioTrackAsync(options, cancellationToken);
+    public Task<LiveKitLocalTrack> PublishTrackAsync(LiveKitTrackOptions options, CancellationToken cancellationToken) =>
+        connection.PublishTrackAsync(options, cancellationToken);
+
+    public Task SetTrackSettingsAsync(string trackSid, LiveKitTrackSettings settings, CancellationToken cancellationToken) =>
+        connection.SetTrackSettingsAsync(trackSid, settings, cancellationToken);
 
     public Task UnpublishTrackAsync(LiveKitLocalTrack track, CancellationToken cancellationToken) => connection.UnpublishTrackAsync(track, cancellationToken);
 

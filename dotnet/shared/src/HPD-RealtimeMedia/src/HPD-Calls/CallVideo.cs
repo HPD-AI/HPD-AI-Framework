@@ -30,7 +30,8 @@ namespace HPD.Calls;
 /// </para>
 /// <para>
 /// A write is taken whether or not the peer is receiving. While it is not (or while nothing sends yet) only the newest
-/// frame is kept, and it is sent, as a keyframe, once the peer receives. A write is refused only when video is unsupported
+/// frame is kept, and it is sent, as a keyframe, once the peer receives. A picture already sent is sent again when the video
+/// moves to a new sender, as after a room rejoins, and not after a time without one. A write is refused only when video is unsupported
 /// or over: the call has ended, or sending failed for good. A refused owned frame stays the writer's to dispose:
 /// <c>if (!call.Video.Outbound.TryWrite(frame)) frame.Dispose();</c>
 /// </para>
@@ -61,8 +62,14 @@ public sealed class CallVideo
     private BoundedVideoFramePipe? kept;
     private IVideoSink? sender;
     private Action? forceKeyFrame;
+    private Func<OwnedVideoFrame, bool>? sendAgain;
+
+    // A picture that a sending end already dealt with, carried to the one that replaces it, and the count of newer pictures
+    // that says whether it still is the newest.
+    private OwnedVideoFrame? carried;
+    private long pictureMark;
     private Action? askKeyFrame;
-    private TaskCompletionSource<bool>? frameToSend;
+    private TaskCompletionSource<(int Width, int Height)?>? frameToSend;
     private Func<VideoStatistics>? statisticsSource;
     private VideoStatistics retired = new() { Outbound = new VideoOutboundStatistics { Encodings = [] } };
     private long retiredInboxDrops;
@@ -563,7 +570,70 @@ public sealed class CallVideo
         }
     }
 
-    internal void AttachSender(IVideoSink? sink, Action? keyFrame)
+    internal long PictureMark
+    {
+        get
+        {
+            lock (gate)
+            {
+                return pictureMark;
+            }
+        }
+    }
+
+    // Takes the frame: it waits for the sending end as the newest picture, unless a newer one came since the mark.
+    internal void CarryPicture(in OwnedVideoFrame picture, bool sent, long mark)
+    {
+        lock (gate)
+        {
+            if (IsSupported && !completed && !sendFailed && !IsOver && mark == pictureMark && kept!.Count == 0 && carried is null)
+            {
+                if (State.CanSend && sender is not null && (sent && sendAgain is not null ? sendAgain(picture) : sender.TryWrite(picture)))
+                {
+                    return;
+                }
+
+                if (sent)
+                {
+                    carried = picture;
+                    SignalFrameToSendLocked();
+                    return;
+                }
+
+                if (kept.TryWrite(picture))
+                {
+                    SignalFrameToSendLocked();
+                    return;
+                }
+            }
+
+            if (!sent)
+            {
+                // Written, and never sent.
+                framesDiscarded++;
+            }
+        }
+
+        picture.Dispose();
+    }
+
+    internal void ForgetPicture()
+    {
+        lock (gate)
+        {
+            NewerPictureLocked();
+        }
+    }
+
+    // A newer picture was taken, or there is none to show any more.
+    private void NewerPictureLocked()
+    {
+        pictureMark++;
+        carried?.Dispose();
+        carried = null;
+    }
+
+    internal void AttachSender(IVideoSink? sink, Action? keyFrame, Func<OwnedVideoFrame, bool>? repeat = null)
     {
         lock (gate)
         {
@@ -574,6 +644,7 @@ public sealed class CallVideo
 
             sender = sink;
             forceKeyFrame = keyFrame;
+            sendAgain = repeat;
             if (State.CanSend)
             {
                 StartForwardingLocked();
@@ -583,17 +654,17 @@ public sealed class CallVideo
         }
     }
 
-    internal Task<bool> WaitForFrameToSendAsync(CancellationToken cancellationToken)
+    internal Task<(int Width, int Height)?> WaitForFrameToSendAsync(CancellationToken cancellationToken)
     {
         lock (gate)
         {
             if (!IsSupported || completed || sendFailed)
             {
-                return Task.FromResult(false);
+                return Task.FromResult<(int Width, int Height)?>(null);
             }
 
-            frameToSend ??= new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
-            Task<bool> waiting = frameToSend.Task;
+            frameToSend ??= new TaskCompletionSource<(int Width, int Height)?>(TaskCreationOptions.RunContinuationsAsynchronously);
+            Task<(int Width, int Height)?> waiting = frameToSend.Task;
             SignalFrameToSendLocked();
             return waiting.WaitAsync(cancellationToken);
         }
@@ -707,6 +778,7 @@ public sealed class CallVideo
             {
                 if (!State.CanSend)
                 {
+                    NewerPictureLocked();
                     Wrote(frame.Frame);
                     framesDiscarded++;
                 }
@@ -750,6 +822,7 @@ public sealed class CallVideo
                 return false;
             }
 
+            NewerPictureLocked();
             Wrote(frame);
             return true;
         }
@@ -800,6 +873,7 @@ public sealed class CallVideo
             return false;
         }
 
+        NewerPictureLocked();
         Wrote(written);
         return true;
     }
@@ -821,12 +895,16 @@ public sealed class CallVideo
         }
 
         forceKeyFrame?.Invoke();
-        if (TakeKept() is { } waiting && !sender.TryWrite(waiting))
+        if (TakeKept() is { } waiting)
         {
-            if (!kept!.TryWrite(waiting))
+            if (!sender.TryWrite(waiting) && !kept!.TryWrite(waiting))
             {
                 waiting.Dispose();
             }
+        }
+        else if (carried is { } picture && (sendAgain?.Invoke(picture) ?? sender.TryWrite(picture)))
+        {
+            carried = null;
         }
     }
 
@@ -855,22 +933,24 @@ public sealed class CallVideo
     {
         sender = null;
         forceKeyFrame = null;
+        sendAgain = null;
+        NewerPictureLocked();
         if (kept!.Count > 0)
         {
             framesDiscarded += kept.Count;
         }
 
         Dispose(kept);
-        frameToSend?.TrySetResult(false);
+        frameToSend?.TrySetResult(null);
         frameToSend = null;
     }
 
     private void SignalFrameToSendLocked()
     {
-        if (frameToSend is { } waiting && sender is null && State.CanSend && kept is { Count: > 0 })
+        if (frameToSend is { } waiting && sender is null && State.CanSend && (kept is { Count: > 0 } || carried is not null))
         {
             frameToSend = null;
-            waiting.TrySetResult(true);
+            waiting.TrySetResult((lastWidth, lastHeight));
         }
     }
 

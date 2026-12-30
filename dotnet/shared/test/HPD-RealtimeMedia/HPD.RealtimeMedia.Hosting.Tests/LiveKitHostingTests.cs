@@ -525,8 +525,10 @@ public sealed class LiveKitHostingTests
 
         public Task WaitForMediaConnectedAsync(CancellationToken cancellationToken) => Task.CompletedTask;
 
-        public Task<LiveKitLocalTrack> PublishAudioTrackAsync(LiveKitAudioTrackOptions options, CancellationToken cancellationToken) =>
+        public Task<LiveKitLocalTrack> PublishTrackAsync(LiveKitTrackOptions options, CancellationToken cancellationToken) =>
             throw new InvalidOperationException("The scripted room has no participants to publish for.");
+
+        public Task SetTrackSettingsAsync(string trackSid, LiveKitTrackSettings settings, CancellationToken cancellationToken) => Task.CompletedTask;
 
         public Task UnpublishTrackAsync(LiveKitLocalTrack track, CancellationToken cancellationToken) => Task.CompletedTask;
 

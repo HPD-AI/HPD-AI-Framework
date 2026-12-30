@@ -112,7 +112,7 @@ internal static class LiveKitSmoke
                 },
                 BindAddress = IPAddress.Loopback
             },
-            SubscribeAudio = _ => true,
+            Subscriptions = new() { Audio = new() { Participants = _ => true } },
 
             // Without data the first offer is one receive-only audio m-line (LiveKitDataSmoke covers data).
             Data = false

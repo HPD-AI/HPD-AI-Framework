@@ -56,8 +56,8 @@ same digit also arrives out-of-band (RFC 4733 or the carrier's events) within 20
 ## Video
 
 `Video` (the camera) and `Screen` (a shared screen) are each a `CallVideo`, never null. `IsSupported` says
-whether the call's route and configuration carry it: a WebRTC call given `WebRtcCallOptions.Video` does;
-LiveKit and SIP calls do not yet. `State` (`CallVideoState`:
+whether the call's route and configuration carry it: a WebRTC call given `WebRtcCallOptions.Video` and a
+LiveKit call given `LiveKitCallOptions.Video` do; SIP calls do not yet. `State` (`CallVideoState`:
 `CanReceive`, `CanSend`, `ReceivePause`, `SendPause`) and `ReadStatesAsync` follow what can go through, and why
 a picture stands still (`VideoPause`: the first that holds of `Off`, `Requested`, `NotRead`, `NotWatched` and
 `Bandwidth`).

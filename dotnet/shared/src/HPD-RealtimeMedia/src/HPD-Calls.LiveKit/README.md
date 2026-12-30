@@ -1,6 +1,6 @@
 # HPD-Calls.LiveKit
 
-LiveKit rooms as audio calls. The application joins LiveKit rooms as a participant over HPD's own WebRTC stack (no LiveKit
+LiveKit rooms as calls with audio and, when configured, video. The application joins LiveKit rooms as a participant over HPD's own WebRTC stack (no LiveKit
 SDK, no native WebRTC library), and every participant it cares about becomes a `Call` that runs through the
 application's one handler, like a browser, phone or SIP call.
 
@@ -69,6 +69,25 @@ sent, and every packet carries its RFC 6464 audio level for the server's active 
 | --- | --- |
 | `Private` (default) | the call's participant, and every egress participant (so room recordings contain this side) |
 | `Room` | everyone |
+
+## Video
+
+`LiveKitCallOptions.Video` (`RtpVideoOptions`; null by default) gives calls video. Without it nothing of video is
+subscribed, published or granted.
+
+- `call.Video` receives the participant's camera and `call.Screen` their screen share, the first track of each.
+  `CanReceive` is false while the participant has it muted. `ReceiveRequest` and whether anyone reads go to the server as
+  the track's settings. Pictures under 16×16 are dropped.
+- What the call writes is published with its first frame, at that frame's size and with one codec, and never before. The
+  camera has the voice's stream name; a browser keeps the two in step only when the room was created with `sync_streams`
+  (`LiveKitCreateRoom.SyncStreams`), which is off by default.
+- Received voice and picture have `CaptureTime` on one line only in a room with `sync_streams`, for a publisher that gives
+  both the same stream name. A LiveKit server otherwise names each track's RTCP source (CNAME) by track, and then only one
+  of a participant's tracks has a `CaptureTime`.
+- The call's permissions cover its microphone, camera and screen tracks, and the minted token may publish all three.
+- A LiveKit server joined over one peer connection does not say when it holds a picture back. The call reports
+  `ReceivePause = Bandwidth` when the server does say so; detecting it otherwise needs the receive bandwidth estimate,
+  which is not there yet.
 
 ## Ending
 

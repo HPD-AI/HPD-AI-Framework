@@ -30,7 +30,7 @@ public sealed class LiveKitLossInteropTests(LiveKitServerFixture server, ITestOu
         await using InteropParticipant bob = await InteropParticipant.JoinAsync(server, room, "bob", output);
         await Task.WhenAll(alice.Room.WaitForMediaConnectedAsync(), bob.Room.WaitForMediaConnectedAsync()).WaitAsync(InteropParticipant.Timeout);
 
-        LiveKitLocalTrack aliceTrack = await alice.Room.PublishAudioTrackAsync(new LiveKitAudioTrackOptions { Cid = "alice-mic", Name = "alice" });
+        LiveKitLocalTrack aliceTrack = await alice.Room.PublishTrackAsync(new LiveKitTrackOptions { Cid = "alice-mic", Name = "alice" });
         LiveKitRemoteTrack aliceAtBob = (await bob.NextEventAsync<LiveKitRemoteTrackSubscribedEvent>(e => e.Track.TrackSid == aliceTrack.Sid)).Track;
 
         var heardByBob = new PcmCapture();
@@ -64,7 +64,7 @@ public sealed class LiveKitLossInteropTests(LiveKitServerFixture server, ITestOu
         await using InteropParticipant bob = await InteropParticipant.JoinAsync(server, room, "bob", output, options => WithLoss(options, losing, outbound: 0, inbound: Loss, seed: 20261222));
         await Task.WhenAll(alice.Room.WaitForMediaConnectedAsync(), bob.Room.WaitForMediaConnectedAsync()).WaitAsync(InteropParticipant.Timeout);
 
-        LiveKitLocalTrack aliceTrack = await alice.Room.PublishAudioTrackAsync(new LiveKitAudioTrackOptions { Cid = "alice-mic", Name = "alice" });
+        LiveKitLocalTrack aliceTrack = await alice.Room.PublishTrackAsync(new LiveKitTrackOptions { Cid = "alice-mic", Name = "alice" });
         LiveKitRemoteTrack aliceAtBob = (await bob.NextEventAsync<LiveKitRemoteTrackSubscribedEvent>(e => e.Track.TrackSid == aliceTrack.Sid)).Track;
 
         var heardByBob = new PcmCapture();

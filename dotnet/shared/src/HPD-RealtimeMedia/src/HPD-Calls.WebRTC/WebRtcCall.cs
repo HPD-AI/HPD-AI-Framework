@@ -758,8 +758,8 @@ public sealed class WebRtcCall : RtpCall
 
     private static Task UpdateAsync(RtpVideoChannel channel, Section? section) =>
         section is not null && VideoMap(section) is { } map
-            ? channel.UpdateAsync(map, section.Transceiver.Sender, section.Transceiver.Receiver)
-            : channel.UpdateAsync(null, null, null);
+            ? channel.UpdateAsync((map, section.Transceiver.Sender), (map, section.Transceiver.Receiver))
+            : channel.UpdateAsync(null, null);
 
     // The audio pipeline of the audio section: started when a negotiation first has audio, updated while the section stays,
     // and disposed with it.
@@ -849,22 +849,16 @@ public sealed class WebRtcCall : RtpCall
     private static RtpVideoMediaMap? VideoMap(Section section)
     {
         WebRtcTransceiverNegotiation negotiated = section.Transceiver.Negotiation!;
-        if (RtpVideoMediaMap.TryCreate(
-                RtpVideoMediaMapSide.FromSdp(negotiated.LocalSection),
-                RtpVideoMediaMapSide.FromSdp(negotiated.RemoteSection),
-                negotiated.LocalRole == WebRtcNegotiationRole.Answerer ? RtpVideoNegotiationRole.Answerer : RtpVideoNegotiationRole.Offerer,
-                negotiated.Direction,
-                section.Transceiver.Mid,
-                negotiated.Generation,
-                section.VideoMap,
-                out RtpVideoMediaMap? created,
-                out _) == RtpVideoMediaMapStatus.Success)
-        {
-            section.VideoMap = created;
-            return created;
-        }
-
-        return null;
+        RtpVideoMediaMap? created = RtpVideoChannel.CreateMediaMap(
+            negotiated.LocalSection,
+            negotiated.RemoteSection,
+            negotiated.LocalRole == WebRtcNegotiationRole.Answerer,
+            negotiated.Direction,
+            section.Transceiver.Mid,
+            negotiated.Generation,
+            section.VideoMap);
+        section.VideoMap = created ?? section.VideoMap;
+        return created;
     }
 
     /// <summary>The PCM format of the first available codec, as it decodes: the endpoint format of an offer.</summary>

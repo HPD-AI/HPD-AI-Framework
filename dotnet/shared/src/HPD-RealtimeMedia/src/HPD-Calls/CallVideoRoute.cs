@@ -76,14 +76,40 @@ public sealed class CallVideoRoute
     /// </summary>
     /// <param name="sink">The sending end. A frame it refuses is kept, as one written with no sink is.</param>
     /// <param name="forceKeyFrame">Makes the next frame the sink takes a keyframe.</param>
-    public void AttachSender(IVideoSink? sink, Action? forceKeyFrame) => video.AttachSender(sink, forceKeyFrame);
+    /// <param name="sendAgain">
+    /// Takes a picture carried over from an earlier sink (<see cref="CarryPicture"/>) that had been sent already, and returns
+    /// whether it did; null gives it to <paramref name="sink"/> as any frame.
+    /// </param>
+    public void AttachSender(IVideoSink? sink, Action? forceKeyFrame, Func<OwnedVideoFrame, bool>? sendAgain = null) =>
+        video.AttachSender(sink, forceKeyFrame, sendAgain);
 
     /// <summary>
-    /// Waits until a frame waits that the call can send and no sink is attached, so that a call kind makes its sending end
-    /// with the first picture and not before.
+    /// Gets where the pictures stand: it changes with every newer frame and with <see cref="ForgetPicture"/>. Read it when a
+    /// sending end that will be replaced is detached, and give it to <see cref="CarryPicture"/> with that end's picture.
     /// </summary>
-    /// <returns>True when a frame waits; false when this video will send no more.</returns>
-    public Task<bool> WaitForFrameToSendAsync(CancellationToken cancellationToken = default) =>
+    public long PictureMark => video.PictureMark;
+
+    /// <summary>
+    /// Gives back the newest picture of a sending end that another replaces, so that a still picture reaches the new one
+    /// without the application writing again. It is disposed instead when a newer frame was written since
+    /// <paramref name="mark"/>, the picture was forgotten, or the video sends nothing any more. It is not counted as written.
+    /// </summary>
+    /// <param name="picture">The picture; the video's from now on.</param>
+    /// <param name="sent">Whether the earlier end had sent it or counted it as skipped.</param>
+    /// <param name="mark"><see cref="PictureMark"/> as it was when the earlier end was detached.</param>
+    public void CarryPicture(in OwnedVideoFrame picture, bool sent, long mark) => video.CarryPicture(picture, sent, mark);
+
+    /// <summary>
+    /// Says that nothing carries the video any more: a picture carried over, or still to be, is not shown to who sends it next.
+    /// </summary>
+    public void ForgetPicture() => video.ForgetPicture();
+
+    /// <summary>
+    /// Completes once a frame waits for a sending end: with the size of the newest one, or null once the video sends nothing
+    /// any more.
+    /// </summary>
+    /// <param name="cancellationToken">Stops waiting.</param>
+    public Task<(int Width, int Height)?> WaitForFrameToSendAsync(CancellationToken cancellationToken = default) =>
         video.WaitForFrameToSendAsync(cancellationToken);
 
     /// <summary>Ends receiving for good: <see cref="CallVideoState.CanReceive"/> stays false and a reader's enumeration ends.</summary>

@@ -347,7 +347,7 @@ internal sealed partial class LiveKitRoomEngine
             request = new JoinRequest
             {
                 ClientInfo = LiveKitJoinRequestEncoding.CreateClientInfo(),
-                ConnectionSettings = new ConnectionSettings { AutoSubscribe = false },
+                ConnectionSettings = ConnectionSettingsFor(options),
                 Reconnect = true,
                 ReconnectReason = target.ProtocolReason,
                 ParticipantSid = local.Sid
@@ -782,6 +782,11 @@ internal sealed partial class LiveKitRoomEngine
         foreach ((LiveKitLocalTrack track, string previousSid) in attempt.Republished)
         {
             Emit(new LiveKitLocalTrackRepublishedEvent(track, previousSid));
+        }
+
+        if (attempt.Kind == LiveKitReconnectKind.Resume)
+        {
+            await ResendSettingsAsync().ConfigureAwait(false);
         }
 
         // Reliable data queued or unconfirmed goes out now, in order, ahead of later sends.

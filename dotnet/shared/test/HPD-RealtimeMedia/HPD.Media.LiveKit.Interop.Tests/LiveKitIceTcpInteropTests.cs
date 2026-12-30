@@ -48,8 +48,8 @@ public sealed class LiveKitIceTcpInteropTests(LiveKitTcpServerFixture server, IT
 
         Assert.True(outcomes.Count("selected") >= 2, $"{outcomes.Count("selected")} TCP pairs selected.");
 
-        LiveKitLocalTrack aliceTrack = await alice.Room.PublishAudioTrackAsync(new LiveKitAudioTrackOptions { Cid = "alice-mic", Name = "alice" });
-        LiveKitLocalTrack bobTrack = await bob.Room.PublishAudioTrackAsync(new LiveKitAudioTrackOptions { Cid = "bob-mic", Name = "bob" });
+        LiveKitLocalTrack aliceTrack = await alice.Room.PublishTrackAsync(new LiveKitTrackOptions { Cid = "alice-mic", Name = "alice" });
+        LiveKitLocalTrack bobTrack = await bob.Room.PublishTrackAsync(new LiveKitTrackOptions { Cid = "bob-mic", Name = "bob" });
         LiveKitRemoteTrack bobAtAlice = (await alice.NextEventAsync<LiveKitRemoteTrackSubscribedEvent>(e => e.Track.TrackSid == bobTrack.Sid)).Track;
         LiveKitRemoteTrack aliceAtBob = (await bob.NextEventAsync<LiveKitRemoteTrackSubscribedEvent>(e => e.Track.TrackSid == aliceTrack.Sid)).Track;
 
@@ -105,7 +105,7 @@ public sealed class LiveKitIceTcpInteropTests(LiveKitTcpServerFixture server, IT
                 Url = server.Url,
                 Token = LiveKitServerFixture.Token(identity, room),
                 PeerConnection = InteropParticipant.PeerOptions() with { LoggerFactory = log, MeterFactory = meters },
-                SubscribeAudio = p => p.Kind == LiveKitParticipantKind.Standard,
+                Subscriptions = new() { Audio = new() { Participants = p => p.Kind == LiveKitParticipantKind.Standard } },
                 LoggerFactory = log
             };
             Assert.Equal(IceTcpPolicy.Enabled, options.IceTcp);

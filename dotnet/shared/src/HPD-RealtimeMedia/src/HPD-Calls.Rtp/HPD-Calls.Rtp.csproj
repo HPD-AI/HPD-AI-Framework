@@ -14,6 +14,7 @@
 
   <ItemGroup>
     <InternalsVisibleTo Include="HPD.Audio.Rtp.Tests.Pipeline" />
+    <InternalsVisibleTo Include="HPD.Calls.LiveKit.Tests" />
   </ItemGroup>
 
   <ItemGroup>

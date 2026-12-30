@@ -13,7 +13,7 @@ using Microsoft.Extensions.Logging;
 
 namespace HPD.Calls.LiveKit;
 
-/// <summary>Who may subscribe to the audio track a call publishes.</summary>
+/// <summary>Who may subscribe to the tracks a call publishes.</summary>
 public enum LiveKitTrackVisibility
 {
     /// <summary>
@@ -132,6 +132,12 @@ public sealed record LiveKitCallOptions : RtpCallOptions
     public IceTcpPolicy IceTcp { get; init; } = IceTcpPolicy.Enabled;
 
     /// <summary>
+    /// Gets how calls send and receive video (<see cref="Call.Video"/> and <see cref="Call.Screen"/>), or null, the default,
+    /// which keeps rooms as audio: nothing of video is subscribed or published, and the token allows the microphone only.
+    /// </summary>
+    public RtpVideoOptions? Video { get; init; }
+
+    /// <summary>
     /// Gets a value indicating whether a call's published track lets its subscribers use Opus DTX (discontinuous
     /// transmission: almost nothing is sent during silence). True by default; false declares <c>TF_NO_DTX</c>, and the
     /// encoder uses DTX only when the server's answer says <c>usedtx=1</c>.
@@ -170,6 +176,7 @@ public sealed record LiveKitCallOptions : RtpCallOptions
             throw new ArgumentOutOfRangeException(name + ".IceTcp", IceTcp, "The ICE-TCP policy must be Enabled or Disabled.");
         }
 
+        Video?.Validate();
         LiveKitCall.ValidateMedia(this);
     }
 }
@@ -237,7 +244,7 @@ public sealed record LiveKitOptions
     /// <summary>Gets which participants become calls. Standard and SIP participants by default.</summary>
     public LiveKitParticipantSelection Participants { get; init; } = new();
 
-    /// <summary>Gets who may subscribe to the track each call publishes. <see cref="LiveKitTrackVisibility.Private"/> by default.</summary>
+    /// <summary>Gets who may subscribe to the tracks each call publishes. <see cref="LiveKitTrackVisibility.Private"/> by default.</summary>
     public LiveKitTrackVisibility TrackVisibility { get; init; } = LiveKitTrackVisibility.Private;
 
     /// <summary>

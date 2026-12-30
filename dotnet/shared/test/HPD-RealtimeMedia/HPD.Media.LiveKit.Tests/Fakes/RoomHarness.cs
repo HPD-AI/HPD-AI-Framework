@@ -40,22 +40,32 @@ internal sealed class RoomHarness : IAsyncDisposable
         new() { Kind = RtpMediaKind.Audio, MimeType = "audio/PCMU", ClockRate = 8000, PayloadType = 0, RtcpFeedback = [RtpRtcpFeedback.Nack] }
     ];
 
+    public static readonly RtpCodecCapability[] Vp8AndH264 =
+    [
+        new() { Kind = RtpMediaKind.Video, MimeType = "video/VP8", ClockRate = 90000, RtcpFeedback = [RtpRtcpFeedback.Nack] },
+        new() { Kind = RtpMediaKind.Video, MimeType = "video/H264", ClockRate = 90000, SdpFmtpLine = "level-asymmetry-allowed=1;packetization-mode=1;profile-level-id=42e01f", RtcpFeedback = [RtpRtcpFeedback.Nack] }
+    ];
+
     private readonly Channel<LiveKitRoomEvent> events = Channel.CreateUnbounded<LiveKitRoomEvent>();
     private readonly Channel<SessionDescription> offers = Channel.CreateUnbounded<SessionDescription>();
     private readonly CancellationTokenSource stop = new();
     private Task eventPump = Task.CompletedTask;
     private readonly List<Task> sfuPumps = [];
 
-    private RoomHarness(FakeLiveKitServer server, bool data)
+    private RoomHarness(FakeLiveKitServer server, bool data, bool video)
     {
         Server = server;
         Data = data;
-        Sfu = WebRtcPeerConnection.Create(PeerOptions(data));
+        Video = video;
+        Sfu = WebRtcPeerConnection.Create(PeerOptions(data, video));
         OpenSfuChannels();
     }
 
     /// <summary>Gets a value indicating whether the membership and the SFU carry data channels.</summary>
     public bool Data { get; }
+
+    /// <summary>Gets a value indicating whether both sides have video codecs.</summary>
+    public bool Video { get; }
 
     /// <summary>Gets the SFU's <c>_reliable</c> channel (stream 100), open once SCTP is up; null without data.</summary>
     public Task<DataChannel>? SfuReliable { get; private set; }
@@ -75,12 +85,12 @@ internal sealed class RoomHarness : IAsyncDisposable
     /// <summary>Gets the events the test skipped while waiting for others.</summary>
     public List<LiveKitRoomEvent> Seen { get; } = [];
 
-    public static WebRtcPeerConnectionOptions PeerOptions(bool data = false) => new()
+    public static WebRtcPeerConnectionOptions PeerOptions(bool data = false, bool video = false) => new()
     {
         Dtls = BouncyCastleDtlsSrtpHandshake.ForCalls(),
         Srtp = new SrtpProvider(),
         FormatRules = AudioSdpFormatRules.Default,
-        Codecs = new RtpCodecCapabilities { Audio = Opus },
+        Codecs = video ? new RtpCodecCapabilities { Audio = Opus, Video = Vp8AndH264 } : new RtpCodecCapabilities { Audio = Opus },
         BindAddress = IPAddress.Loopback,
         EnableDataChannelSection = data
     };
@@ -104,15 +114,16 @@ internal sealed class RoomHarness : IAsyncDisposable
         Func<LiveKitRoomOptions, LiveKitRoomOptions>? configure = null,
         JoinResponse? join = null,
         bool readEvents = true,
-        bool data = false)
+        bool data = false,
+        bool video = false)
     {
         var server = new FakeLiveKitServer();
-        var harness = new RoomHarness(server, data);
+        var harness = new RoomHarness(server, data, video);
         LiveKitRoomOptions options = new()
         {
             Url = server.Url,
             Token = "test.token.value",
-            PeerConnection = PeerOptions(),
+            PeerConnection = PeerOptions(video: video),
             JoinTimeout = TimeSpan.FromSeconds(10),
             Data = data
         };
@@ -140,7 +151,7 @@ internal sealed class RoomHarness : IAsyncDisposable
     public async Task ReplaceSfuAsync()
     {
         WebRtcPeerConnection old = Sfu;
-        Sfu = WebRtcPeerConnection.Create(PeerOptions(Data));
+        Sfu = WebRtcPeerConnection.Create(PeerOptions(Data, Video));
         OpenSfuChannels();
         await old.DisposeAsync();
         sfuPumps.Add(PumpSfuAsync(Sfu));

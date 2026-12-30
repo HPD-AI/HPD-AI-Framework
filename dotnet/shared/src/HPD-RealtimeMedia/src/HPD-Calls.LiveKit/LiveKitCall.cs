@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Diagnostics.CodeAnalysis;
 using System.Runtime.CompilerServices;
 using System.Threading.Channels;
 using HPD.Calls;
@@ -8,6 +9,7 @@ using HPD.Media.RtpTransport;
 using HPD.Media.Congestion;
 using HPD.Media.LiveKit;
 using HPD.Media.Rtp.Audio;
+using HPD.Video.Pipeline;
 using HPD.Media.WebRTC;
 using Microsoft.Extensions.Logging;
 
@@ -29,12 +31,23 @@ namespace HPD.Calls.LiveKit;
 /// nothing: no silence is made up. The first microphone track is used; screen-share audio is not received.
 /// </para>
 /// <para>
+/// <b>Video</b> (<see cref="LiveKitCallOptions.Video"/>). <see cref="Call.Video"/> receives the participant's camera and
+/// <see cref="Call.Screen"/> their screen share, the first track of each; while the participant has muted it,
+/// <see cref="CallVideoState.CanReceive"/> is false. What <see cref="CallVideo.ReceiveRequest"/> asks for, and whether
+/// anyone reads, goes to the server as the track's settings. A picture the call sends is published when its first frame is
+/// written, with that frame's size, and never before; voice and camera have the same stream name. A browser keeps them in
+/// step only when the room was created with <c>sync_streams</c> (<see cref="LiveKitCreateRoom.SyncStreams"/>), which is off
+/// by default, holds for those who join later, is not used for Firefox, and makes the server negotiate for each new track.
+/// The received voice and picture have <c>CaptureTime</c> on one line in such a room only, since the server otherwise gives
+/// each track a CNAME of its own.
+/// </para>
+/// <para>
 /// Outbound audio is Opus at 48 kHz in 20 ms packets, paced in real time; <see cref="CallAudio.Playback"/> reports what was
 /// sent (<see cref="AudioPlaybackAccuracy.Sent"/>) and <see cref="CallAudio.ClearAsync"/> clears only this call.
 /// Each packet carries its audio level (RFC 6464), measured before encoding, which the server uses for active speakers.
 /// </para>
 /// <para>
-/// Hanging up unpublishes the call's track and unsubscribes the participant's; the participant stays in the room. While the
+/// Hanging up unpublishes the call's tracks and unsubscribes the participant's; the participant stays in the room. While the
 /// room recovers a lost session the call is <see cref="CallState.Disconnected"/>, then connected again: after a resume
 /// on the same track, after a full rejoin on the track published again with the same client track id. While the room's
 /// media is down the call's playbacks (<see cref="CallAudio.PlayAsync(HPD.Audio.Primitives.IAudioSource, CancellationToken)"/>) pause as with
@@ -63,7 +76,7 @@ namespace HPD.Calls.LiveKit;
 /// packet per digit to the participant, which LiveKit SIP plays to the phone as RFC 4733 events.
 /// </para>
 /// </remarks>
-public sealed class LiveKitCall : RtpCall
+public sealed class LiveKitCall : RtpCall, ILiveKitPublisherHost
 {
     private const int InputCapacity = 256;
     private const int DataReaderCapacity = 256;
@@ -84,10 +97,13 @@ public sealed class LiveKitCall : RtpCall
     private Task setup = Task.CompletedTask;
     private Task worker = Task.CompletedTask;
     private volatile LiveKitParticipant participant;
-    private volatile LiveKitLocalTrack? publishedTrack;
+    private readonly LiveKitPublisher publisher;
+    private readonly LiveKitCallVideo? camera;
+    private readonly LiveKitCallVideo? screen;
+    private readonly LiveKitPublisher.LiveKitVideoPublication? cameraTrack;
+    private readonly LiveKitPublisher.LiveKitVideoPublication? screenTrack;
     private volatile bool speaking;
     private volatile bool recovering;
-    private volatile bool mediaUp = true;
     private int quality = -1;
     private int trackRefusal = -1;
 
@@ -115,13 +131,6 @@ public sealed class LiveKitCall : RtpCall
     private volatile bool answered;
     private bool sendReady;
     private string? dialStatus;
-
-    // ---- outbound state: touched under the outbound gate (setup and the worker) ----
-    private readonly SemaphoreSlim outboundGate = new(1, 1);
-    private LiveKitOutboundGap? gap;
-    private WebRtcTransceiver? sendingOn;
-    private bool awaitingRepublish;
-    private long droppedOutboundTicks;
 
     // ---- worker state: touched only by the input worker ----
     private AudioPipeline? inbound;
@@ -151,7 +160,43 @@ public sealed class LiveKitCall : RtpCall
         LogScope = new LiveKitCallScope(id, identity.Route, direction);
         ending = lifetime.Token;
         CreateAudioEndpoints(LiveKitMedia.EndpointFormat, canReceive: true, canSend: true);
+        publisher = new LiveKitPublisher(room, options, this, logger);
+        Cids = [Cid];
+        if (LiveKitMedia.VideoOf(options) is { } video)
+        {
+            var budget = new RtpVideoBudget(video.MaxBitrate);
+            (camera, cameraTrack) = CreateVideo(Video, video, RtpVideoRole.Camera, LiveKitTrackSource.Camera, budget, Cid);
+
+            // A screen has a stream of its own: it is not held in step with the voice.
+            string screenCid = LiveKitMedia.TrackCid("screen:" + id);
+            (screen, screenTrack) = CreateVideo(Screen, video, RtpVideoRole.Screen, LiveKitTrackSource.ScreenShare, budget, screenCid);
+            Cids = [Cid, cameraTrack.Cid, screenTrack.Cid];
+        }
     }
+
+    private (LiveKitCallVideo, LiveKitPublisher.LiveKitVideoPublication) CreateVideo(
+        CallVideo target, RtpVideoOptions video, RtpVideoRole role, LiveKitTrackSource source, RtpVideoBudget budget, string stream)
+    {
+        CallVideoRoute route = SupportVideo(target, video.InboundFrameCapacity);
+        LiveKitPublisher.LiveKitVideoPublication? publication = null;
+        var created = new LiveKitCallVideo(
+            source,
+            route,
+            askPeer => new RtpVideoChannel(
+                route, video, role, budget, CaptureTimeline, TimeProvider, room.LoggerFactory, askPeer,
+                (width, height, cancellationToken) => publication!.PublishAsync(width, height, cancellationToken),
+                minimumPictureSide: LiveKitMedia.MinimumPictureSide),
+            changed => Post(new WantedChangedInput(changed)),
+            () => room.ReceiveLimited(),
+            TimeProvider);
+        string cid = role == RtpVideoRole.Camera ? LiveKitMedia.TrackCid("camera:" + Id) : stream;
+        publication = publisher.AddVideo(
+            cid, source, LiveKitMedia.TrackName(participant.Identity), stream, created.SendOnAsync, created.Channel.FailSending);
+        return (created, publication);
+    }
+
+    /// <inheritdoc />
+    protected override TimeProvider TimeProvider => room.TimeProvider;
 
     /// <summary>Gets the room the call is in.</summary>
     public LiveKitRoom Room => room;
@@ -535,17 +580,20 @@ public sealed class LiveKitCall : RtpCall
         await HangUpAsync(CallEnd.Transferred, CancellationToken.None).ConfigureAwait(false);
     }
 
-    /// <summary>Gets the client track id of the call's published track.</summary>
+    /// <summary>Gets the client track id of the call's sound.</summary>
     internal string Cid { get; }
+
+    /// <summary>Gets the client track ids of every track the call may publish: its sound and, with video, its pictures.</summary>
+    internal IReadOnlyList<string> Cids { get; private set; }
 
     /// <summary>
     /// Gets the outbound audio dropped because the room's media was down (sessions being recovered), across every gap so
     /// far; the playback timeline reports it as not played.
     /// </summary>
-    internal TimeSpan OutboundAudioDropped => TimeSpan.FromTicks(Interlocked.Read(ref droppedOutboundTicks) + (Volatile.Read(ref gap)?.Dropped.Ticks ?? 0));
+    internal TimeSpan OutboundAudioDropped => publisher.OutboundAudioDropped;
 
-    /// <summary>Gets the call's published track, or null before the server published it.</summary>
-    internal LiveKitLocalTrack? PublishedTrack => publishedTrack;
+    /// <summary>Gets the call's published sound track, or null before the server published it.</summary>
+    internal LiveKitLocalTrack? PublishedTrack => publisher.AudioTrack;
 
     /// <summary>Gets the log scope of the call's lines.</summary>
     internal LiveKitCallScope LogScope { get; }
@@ -583,7 +631,11 @@ public sealed class LiveKitCall : RtpCall
 
     internal void OnTrackRefused(LiveKitTrackInfo track, LiveKitTrackRefusal refusal)
     {
-        Volatile.Write(ref trackRefusal, (int)refusal);
+        if (track.Type == LiveKitTrackType.Audio)
+        {
+            Volatile.Write(ref trackRefusal, (int)refusal);
+        }
+
         using (logger.BeginScope(LogScope))
         {
             LiveKitAudioLog.CallTrackRefused(logger, Id, track.Sid, track.Encryption);
@@ -614,11 +666,26 @@ public sealed class LiveKitCall : RtpCall
     /// <summary>The room's media went down (outbound audio is dropped and counted) or came back (it flows again).</summary>
     internal void OnMediaStateChanged(bool up)
     {
-        mediaUp = up;
+        publisher.SetMediaUp(up);
         Post(new MediaChangedInput(up));
     }
 
-    /// <summary>The room rejoined and published the call's track again on a new m-line: sending moves to it.</summary>
+    /// <summary>The participant muted or unmuted a track.</summary>
+    internal void OnTrackMuted(LiveKitRemoteTrack track) => Post(new TrackMutedInput(track));
+
+    /// <summary>The server holds a track back, or sends it again.</summary>
+    internal void OnStreamState(string trackSid, bool paused) => Post(new StreamStateInput(trackSid, paused));
+
+    /// <summary>The server took back one of the call's tracks: a picture stops being sent, the sound ends the call.</summary>
+    internal void OnTrackUnpublishedByServer(LiveKitLocalTrack track)
+    {
+        if (!publisher.OnVideoUnpublished(track.Cid))
+        {
+            _ = HangUpAsync(CallEnd.RemoteHungUp);
+        }
+    }
+
+    /// <summary>The room rejoined and published one of the call's tracks again on a new m-line: sending moves to it.</summary>
     internal void OnTrackRepublished(LiveKitLocalTrack track) => Post(new TrackRepublishedInput(track));
 
     /// <summary>
@@ -737,6 +804,12 @@ public sealed class LiveKitCall : RtpCall
         inputs.Writer.TryComplete();
         await setup.ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
         await worker.ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+        if (camera is not null)
+        {
+            await camera.DisposeAsync().ConfigureAwait(false);
+            await screen!.DisposeAsync().ConfigureAwait(false);
+        }
+
         if (DetachPipeline() is { } sending)
         {
             await sending.DisposeAsync().ConfigureAwait(false);
@@ -851,45 +924,25 @@ public sealed class LiveKitCall : RtpCall
         }
     }
 
-    /// <summary>Publishes the call's track, waits for the room's media, and starts sending: the call is then connected.</summary>
+    /// <summary>Publishes the call's sound, waits for the room's media, and starts sending: the call is then connected.</summary>
     private async Task SetupAsync(CancellationToken cancellationToken)
     {
         await Task.Yield();
         LiveKitParticipant who = participant;
         try
         {
-            LiveKitLocalTrack track;
-            using (Activity? activity = StartPublishActivity())
+            using Activity? activity = StartPublishActivity();
+            await publisher.PublishAudioAsync(new LiveKitTrackOptions
             {
-                track = await room.Membership.PublishAudioTrackAsync(new LiveKitAudioTrackOptions
-                {
-                    Cid = Cid,
-                    Name = LiveKitMedia.TrackName(who.Identity),
-                    Source = LiveKitTrackSource.Microphone,
-                    Dtx = options.Dtx
-                }, cancellationToken).ConfigureAwait(false);
-                activity?.SetTag("livekit.track.sid", track.Sid);
-            }
+                Cid = Cid,
+                Name = LiveKitMedia.TrackName(who.Identity),
+                Source = LiveKitTrackSource.Microphone,
+                Dtx = options.Dtx,
 
-            publishedTrack = track;
-            LiveKitAudioLog.CallTrackPublished(logger, Id, track.Cid, track.Sid, track.Mid);
-            await room.Membership.WaitForMediaConnectedAsync(cancellationToken).ConfigureAwait(false);
-            await outboundGate.WaitAsync(cancellationToken).ConfigureAwait(false);
-            try
-            {
-                // A rejoin may be publishing the track again on a new m-line: it then starts sending once that is negotiated.
-                if (track.Transceiver.Negotiation is null)
-                {
-                    awaitingRepublish = true;
-                    return;
-                }
-
-                await StartSendingOnAsync(track, cancellationToken).ConfigureAwait(false);
-            }
-            finally
-            {
-                outboundGate.Release();
-            }
+                // With a camera the voice names its stream, which the picture shares.
+                StreamId = camera is null ? null : Cid
+            }, cancellationToken).ConfigureAwait(false);
+            activity?.SetTag("livekit.track.sid", publisher.AudioTrack?.Sid);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
@@ -916,44 +969,29 @@ public sealed class LiveKitCall : RtpCall
         }
     }
 
-    /// <summary>Starts the audio pipeline that sends the call's outbound audio on the sender of a send-only m-line of the room.</summary>
-    private AudioPipeline StartSending(WebRtcTransceiver transceiver) =>
-        AudioPipeline.Start(new AudioPipelineOptions
-        {
-            Sender = transceiver.Sender,
-            MediaMap = CreateMap(transceiver),
-            Codecs = room.Codecs,
-            Scheduling = options.Scheduling,
-            SendPacketTime = LiveKitMedia.PacketTime,
-            Dtmf = options.Dtmf,
-            LoggerFactory = room.LoggerFactory
-        });
+    LiveKitCallScope ILiveKitPublisherHost.LogScope => LogScope;
 
-    /// <summary>
-    /// Starts sending on the track's current m-line and connects the call: the first time from the setup, or after a rejoin
-    /// published the track again before the setup could send (caller holds the gate).
-    /// </summary>
-    private async Task StartSendingOnAsync(LiveKitLocalTrack track, CancellationToken cancellationToken)
+    AudioPipeline? ILiveKitPublisherHost.Pipeline => Pipeline;
+
+    bool ILiveKitPublisherHost.IsClosing => IsClosing;
+
+    RtpCaptureTimeline ILiveKitPublisherHost.Timeline => CaptureTimeline;
+
+    void ILiveKitPublisherHost.Attach(AudioPipeline sending) => SetPipeline(sending);
+
+    Task ILiveKitPublisherHost.PauseAudioAsync(CancellationToken cancellationToken) => PauseOutboundAudioForCallKindAsync(cancellationToken).AsTask();
+
+    void ILiveKitPublisherHost.AttachGap(LiveKitOutboundGap gap) => AttachOutbound(gap, gap);
+
+    void ILiveKitPublisherHost.ResumeAudio() => ResumeOutboundAudioForCallKind();
+
+    void ILiveKitPublisherHost.OnSendReady()
     {
-        WebRtcTransceiver transceiver = track.Transceiver;
-        AudioPipeline sending = StartSending(transceiver);
-        if (cancellationToken.IsCancellationRequested)
-        {
-            await sending.DisposeAsync().ConfigureAwait(false);
-            return;
-        }
-
-        awaitingRepublish = false;
-        SetPipeline(sending);
-        sendingOn = transceiver;
-        if (!mediaUp)
-        {
-            await PauseOutboundAsync(cancellationToken).ConfigureAwait(false);
-        }
-
         sendReady = true;
         TryConnect();
     }
+
+    void ILiveKitPublisherHost.FailPublishing(CallFailure failure, string message) => Fail(failure, message);
 
     /// <summary>
     /// Connects the call once it can send (caller holds the gate): an inbound call at once, a dialed call once the phone
@@ -966,8 +1004,11 @@ public sealed class LiveKitCall : RtpCall
             return;
         }
 
+        CaptureTimeline.Connected();
         OpenOutbound();
         SetConnected();
+        camera?.Channel.Start();
+        screen?.Channel.Start();
         LiveKitAudioLog.CallConnected(logger, Id, participant.Identity);
         if (recovering)
         {
@@ -993,114 +1034,7 @@ public sealed class LiveKitCall : RtpCall
 
         answered = true;
         LiveKitAudioLog.DialAnswered(logger, Id);
-        await outboundGate.WaitAsync(cancellationToken).ConfigureAwait(false);
-        try
-        {
-            TryConnect();
-        }
-        finally
-        {
-            outboundGate.Release();
-        }
-    }
-
-    /// <summary>
-    /// Stops the outbound audio while the room's media is down (caller holds the gate): the playbacks pause first, taking
-    /// back what the session had queued and not sent, so none of it counts as played; then frames written straight to the
-    /// outbound path go to the gap, which drops and counts them.
-    /// </summary>
-    private async Task PauseOutboundAsync(CancellationToken cancellationToken)
-    {
-        if (gap is not null)
-        {
-            return;
-        }
-
-        await PauseOutboundAudioForCallKindAsync(cancellationToken).ConfigureAwait(false);
-        var next = new LiveKitOutboundGap();
-        AttachOutbound(next, next);
-        Volatile.Write(ref gap, next);
-        LiveKitAudioLog.CallOutboundPaused(logger, Id);
-    }
-
-    /// <summary>
-    /// Ends the gap once a session sends again (caller holds the gate, the session attached): what was written straight to
-    /// the outbound path meanwhile is counted as dropped, and the paused playbacks go on.
-    /// </summary>
-    private void EndGap()
-    {
-        if (Volatile.Read(ref gap) is not { } ended)
-        {
-            return;
-        }
-
-        Volatile.Write(ref gap, null);
-        ResumeOutboundAudioForCallKind();
-        Interlocked.Add(ref droppedOutboundTicks, ended.Dropped.Ticks);
-        LiveKitAudioLog.CallOutboundResumed(logger, Id, ended.Dropped.TotalMilliseconds, ended.DroppedFrames);
-    }
-
-    private async Task OnMediaChangedAsync(bool up, CancellationToken cancellationToken)
-    {
-        await outboundGate.WaitAsync(cancellationToken).ConfigureAwait(false);
-        try
-        {
-            if (Pipeline is not { } running)
-            {
-                return;
-            }
-
-            if (!up)
-            {
-                await PauseOutboundAsync(cancellationToken).ConfigureAwait(false);
-            }
-            else if (gap is not null && publishedTrack is { } track && ReferenceEquals(sendingOn, track.Transceiver))
-            {
-                // The same m-line (a resume): the running pipeline sends again.
-                SetPipeline(running);
-                EndGap();
-            }
-        }
-        finally
-        {
-            outboundGate.Release();
-        }
-    }
-
-    private async Task OnTrackRepublishedAsync(LiveKitLocalTrack track, CancellationToken cancellationToken)
-    {
-        await outboundGate.WaitAsync(cancellationToken).ConfigureAwait(false);
-        try
-        {
-            publishedTrack = track;
-            if (awaitingRepublish)
-            {
-                await StartSendingOnAsync(track, cancellationToken).ConfigureAwait(false);
-                return;
-            }
-
-            if (Pipeline is not { } old || ReferenceEquals(sendingOn, track.Transceiver))
-            {
-                // Not sending yet: the setup sends on the track's current m-line.
-                return;
-            }
-
-            AudioPipeline sending = StartSending(track.Transceiver);
-            SetPipeline(sending);
-            sendingOn = track.Transceiver;
-            EndGap();
-            LiveKitAudioLog.CallTrackRepublished(logger, Id, track.Cid, track.Sid, track.Mid);
-            await old.DisposeAsync().ConfigureAwait(false);
-        }
-        catch (CallException exception)
-        {
-            LiveKitAudioLog.CallSetupFailed(logger, Id, exception.Reason, exception);
-            Fail(exception.Reason, "The call's track could not be sent again after the room rejoined: " + exception.Message);
-        }
-        finally
-        {
-            outboundGate.Release();
-        }
+        await publisher.UnderGateAsync(TryConnect, cancellationToken).ConfigureAwait(false);
     }
 
     private Activity? StartPublishActivity()
@@ -1147,10 +1081,32 @@ public sealed class LiveKitCall : RtpCall
                         RaiseParticipantChanged(changed.Participant);
                         break;
                     case MediaChangedInput media:
-                        await OnMediaChangedAsync(media.Up, cancellationToken).ConfigureAwait(false);
+                        camera?.Channel.SetMediaUp(media.Up);
+                        screen?.Channel.SetMediaUp(media.Up);
+                        await publisher.OnMediaChangedAsync(media.Up, cancellationToken).ConfigureAwait(false);
+                        break;
+                    case TrackMutedInput muted:
+                        if (IsCurrent(muted.Track, out LiveKitCallVideo? silenced))
+                        {
+                            await ReceiveAsync(silenced, muted.Track).ConfigureAwait(false);
+                        }
+
+                        break;
+                    case WantedChangedInput wish:
+                        await SendSettingsAsync(wish.Video, cancellationToken).ConfigureAwait(false);
+                        break;
+                    case StreamStateInput stream:
+                        foreach (LiveKitCallVideo? video in new[] { camera, screen })
+                        {
+                            if (string.Equals(video?.Track?.TrackSid, stream.TrackSid, StringComparison.Ordinal))
+                            {
+                                video!.SetServerHeld(stream.Paused);
+                            }
+                        }
+
                         break;
                     case TrackRepublishedInput republished:
-                        await OnTrackRepublishedAsync(republished.Track, cancellationToken).ConfigureAwait(false);
+                        await publisher.OnRepublishedAsync(republished.Track, cancellationToken).ConfigureAwait(false);
                         break;
                     case RecoveredInput:
                         ConnectAfterRecovery();
@@ -1166,6 +1122,17 @@ public sealed class LiveKitCall : RtpCall
     /// <summary>Starts receiving the participant's microphone track, unless one is already received (the first one is used).</summary>
     private async Task AttachAsync(LiveKitRemoteTrack track, CancellationToken cancellationToken)
     {
+        if (track.Kind == LiveKitTrackType.Video)
+        {
+            if (VideoFor(track.Info.Source) is { Track: null } video && !track.Transceiver.IsStopped)
+            {
+                await ReceiveAsync(video, track).ConfigureAwait(false);
+                await SendSettingsAsync(video, cancellationToken).ConfigureAwait(false);
+            }
+
+            return;
+        }
+
         if (inboundTrack is not null || track.Info.Source != LiveKitTrackSource.Microphone || track.Transceiver.IsStopped)
         {
             return;
@@ -1174,7 +1141,7 @@ public sealed class LiveKitCall : RtpCall
         RtpAudioMediaMap map;
         try
         {
-            map = CreateMap(track.Transceiver);
+            map = LiveKitMedia.CreateAudioMap(track.Transceiver);
         }
         catch (CallException exception)
         {
@@ -1190,6 +1157,7 @@ public sealed class LiveKitCall : RtpCall
             InboundAudioSink = PipelineInboundAudioSink,
             JitterBuffer = options.JitterBuffer,
             Dtmf = options.Dtmf,
+            CaptureTimeline = CaptureTimeline,
             LoggerFactory = room.LoggerFactory
         });
 
@@ -1207,6 +1175,24 @@ public sealed class LiveKitCall : RtpCall
     /// <summary>Stops receiving a track that stopped arriving, and receives another microphone track of the participant if one arrives.</summary>
     private async Task DetachAsync(LiveKitRemoteTrack track, LiveKitTrackEndReason reason, CancellationToken cancellationToken)
     {
+        if (track.Kind == LiveKitTrackType.Video)
+        {
+            if (IsCurrent(track, out LiveKitCallVideo? video))
+            {
+                await video.ReceiveAsync(null, null).ConfigureAwait(false);
+                foreach (LiveKitRemoteTrack other in room.RemoteTracksOf(participant.Identity))
+                {
+                    if (other.Info.Source == video.Source &&
+                        (!string.Equals(other.TrackSid, track.TrackSid, StringComparison.Ordinal) || !string.Equals(other.Mid, track.Mid, StringComparison.Ordinal)))
+                    {
+                        await AttachAsync(other, cancellationToken).ConfigureAwait(false);
+                    }
+                }
+            }
+
+            return;
+        }
+
         if (inboundTrack is not { } current ||
             !string.Equals(current.TrackSid, track.TrackSid, StringComparison.Ordinal) ||
             !string.Equals(current.Mid, track.Mid, StringComparison.Ordinal))
@@ -1264,25 +1250,51 @@ public sealed class LiveKitCall : RtpCall
         }
     }
 
-    /// <summary>The media map of a transceiver's latest negotiation (RFC 3264 section 6.1: receive with the local section, send with the remote one).</summary>
-    private static RtpAudioMediaMap CreateMap(WebRtcTransceiver transceiver)
+    private LiveKitCallVideo? VideoFor(LiveKitTrackSource source) => source switch
     {
-        if (transceiver.Negotiation is not { } negotiated ||
-            RtpAudioMediaMap.TryCreate(
-                RtpAudioMediaMapSide.FromSdp(negotiated.LocalSection),
-                RtpAudioMediaMapSide.FromSdp(negotiated.RemoteSection),
-                negotiated.LocalRole == WebRtcNegotiationRole.Answerer ? RtpAudioNegotiationRole.Answerer : RtpAudioNegotiationRole.Offerer,
-                negotiated.Direction,
-                transceiver.Mid,
-                negotiated.Generation,
-                null,
-                out RtpAudioMediaMap? created) != RtpAudioMediaMapStatus.Success ||
-            created is null)
+        LiveKitTrackSource.Camera => camera,
+        LiveKitTrackSource.ScreenShare => screen,
+        _ => null
+    };
+
+    private bool IsCurrent(LiveKitRemoteTrack track, [NotNullWhen(true)] out LiveKitCallVideo? video)
+    {
+        video = VideoFor(track.Info.Source);
+        LiveKitRemoteTrack? current = video?.Track;
+        return current is not null && string.Equals(current.TrackSid, track.TrackSid, StringComparison.Ordinal) &&
+            string.Equals(current.Mid, track.Mid, StringComparison.Ordinal);
+    }
+
+    // Takes the track as it is now; a muted one keeps its place and receives nothing.
+    private Task ReceiveAsync(LiveKitCallVideo video, LiveKitRemoteTrack track)
+    {
+        RtpVideoMediaMap? map = LiveKitMedia.CreateVideoMap(track.Transceiver, previous: null);
+        if (map is null)
         {
-            throw new CallException(CallFailure.NoCommonCodec, $"The negotiated audio of m-line {transceiver.Mid} has no usable codec.");
+            LiveKitAudioLog.CallVideoFailed(logger, Id, video.Source,
+                new CallException(CallFailure.NoCommonCodec, $"The negotiated video of m-line {track.Mid} has no usable codec."));
+            return Task.CompletedTask;
         }
 
-        return created;
+        return video.ReceiveAsync(track, map);
+    }
+
+    // Always the newest wish: the room client sends it whole, and no more often than it may.
+    private async Task SendSettingsAsync(LiveKitCallVideo video, CancellationToken cancellationToken)
+    {
+        if (video.Track is not { } track)
+        {
+            return;
+        }
+
+        try
+        {
+            await room.Membership.SetTrackSettingsAsync(track.TrackSid, video.Settings, cancellationToken).ConfigureAwait(false);
+        }
+        catch (ObjectDisposedException)
+        {
+            // The membership ended; the room ends the call.
+        }
     }
 
     private abstract record CallInput;
@@ -1298,4 +1310,10 @@ public sealed class LiveKitCall : RtpCall
     private sealed record TrackRepublishedInput(LiveKitLocalTrack Track) : CallInput;
 
     private sealed record RecoveredInput : CallInput;
+
+    private sealed record TrackMutedInput(LiveKitRemoteTrack Track) : CallInput;
+
+    private sealed record WantedChangedInput(LiveKitCallVideo Video) : CallInput;
+
+    private sealed record StreamStateInput(string TrackSid, bool Paused) : CallInput;
 }

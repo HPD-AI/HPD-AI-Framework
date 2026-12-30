@@ -704,6 +704,21 @@ public sealed class PipelineTests
     }
 
     [Fact]
+    public void ReceivedMediaPackets_CountsMedia_AlsoOfAPictureNotYetWhole_AndNoPadding()
+    {
+        using PipelineKit kit = PipelineKit.Create();
+        byte[] body = TestCodec.Vp8(1, [], true, 80);
+
+        kit.Deliver(10, 1, 3000, false, []);
+        Assert.Equal(0, kit.Pipeline.ReceivedMediaPackets);
+
+        kit.Deliver(20, 2, 3000, false, Vp8Peer.Payload(1, true, body[..40]));
+        kit.Deliver(30, 3, 3000, false, []);
+        Assert.Equal(1, kit.Pipeline.ReceivedMediaPackets);
+        Assert.Equal(0, kit.Pipeline.Statistics.Receive!.FramesReceived);
+    }
+
+    [Fact]
     public void ASourceThatHasSentOnlyPaddingGivesWayAtOnce()
     {
         using PipelineKit kit = PipelineKit.Create();
