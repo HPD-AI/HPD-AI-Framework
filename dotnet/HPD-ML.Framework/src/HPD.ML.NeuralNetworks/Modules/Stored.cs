@@ -23,7 +23,10 @@ public abstract class Stored
     /// <summary>The fit with checkpoints that trains the network these are part of.</summary>
     internal TrainingData? Run { get; set; }
 
-    /// <summary>The axis along which several devices each hold a part of the numbers, or -1 if each holds all.</summary>
+    /// <summary>
+    /// The declared axis along which several devices each hold a part of the numbers, or -1 if each holds all. It becomes
+    /// the <see cref="Layout"/> that the numbers are stored in (<see cref="Layout.Declared"/>).
+    /// </summary>
     internal int SplitAxis { get; set; } = -1;
 
     /// <summary>Whether an optimizer remembers these.</summary>
@@ -189,7 +192,8 @@ public sealed class Weight(Start start = Start.Random, WeightFormat format = Wei
     /// <summary>
     /// For a model that does not fit one device: the axis along which the devices that train together each hold their
     /// part, 0 for rows and 1 for columns. Null, as by default, and every device holds the whole. On one device it does
-    /// nothing. The number of devices must divide the size of that axis.
+    /// nothing. Parts differ by at most one where the size cannot be shared evenly, and in 8 or 4 bits they begin at a
+    /// multiple of 32.
     /// </summary>
     public int? Split
     {

@@ -241,24 +241,24 @@ internal sealed class UserOperation(string name, OperationShape shape, Processor
     /// By the declaration: an axis of the output keeps the parts that an input has of it, and one that adds up gives parts
     /// of a sum. In every other case all is whole.
     /// </summary>
-    public override (Tensor, Layout) Plan(Tensor t, Planner planner)
+    public override Way Plan(Tensor t, ReadOnlySpan<Entry> inputs)
     {
-        for (int i = 0; i < t.Inputs.Length; i++)
+        for (int i = 0; i < inputs.Length; i++)
         {
-            if (planner.At(t.Inputs[i]) is not { Kind: SpreadKind.Split } split)
+            if (inputs[i] is not { Holds: Holds.Split } split)
                 continue;
             char axis = shape.Inputs[i][split.Axis];
             int inResult = shape.Result.IndexOf(axis);
-            if ((inResult < 0 && !shape.Adds.Contains(axis)) || !planner.CanShare(t.Inputs[i].Sizes[split.Axis]))
+            if (inResult < 0 && !shape.Adds.Contains(axis))
                 continue;
 
             // Every input that has this axis is cut along it, and the others are whole.
-            Tensor[] inputs = [.. t.Inputs.Select((x, j)
-                => shape.Inputs[j].IndexOf(axis) is >= 0 and var d ? planner.SplitOn(x, d) : planner.Whole(x))];
+            Use[] each = [.. shape.Inputs.Select(x => x.IndexOf(axis) is >= 0 and var d ? Use.Split(d) : Use.Whole)];
             return inResult >= 0
-                ? (Planner.Again(t, planner.Shared(t.Sizes, inResult), inputs), Layout.Split(inResult))
-                : (Planner.Again(t, t.Sizes, inputs), Layout.Partial);
+                ? new(Use.Split(inResult), each)
+                // What your code adds up cannot leave padding out, so every device must get as much.
+                : new(Use.Partial, each) { EvenOnly = true };
         }
-        return planner.AllWhole(t);
+        return Way.Whole(t);
     }
 }

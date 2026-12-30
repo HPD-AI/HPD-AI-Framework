@@ -7,7 +7,7 @@ internal interface IEngine
     int Devices { get; }
 
     /// <param name="graph">What to compute.</param>
-    /// <param name="together">On how many devices, and how its rows are shared; one device if not given.</param>
+    /// <param name="together">On which devices, and what is spread among them; one device if not given.</param>
     ICompiled Compile(Graph graph, Together together = default);
 
     /// <summary>
@@ -18,10 +18,12 @@ internal interface IEngine
     IHeldValue Hold(ElementType type, int length);
 }
 
-/// <param name="Devices">How many devices run the program together: at most <see cref="IEngine.Devices"/>.</param>
-/// <param name="Rows">How many rows a batch has, which <see cref="Planner"/> splits among them.</param>
-/// <param name="Splits">For each weight of the graph, the axis the devices share it along, or -1. Null: none is shared.</param>
-internal readonly record struct Together(int Devices, int Rows, int[]? Splits = null);
+/// <param name="Mesh">
+/// The devices that run the program together, at most <see cref="IEngine.Devices"/> of them. Null: one.
+/// </param>
+/// <param name="Inputs">What each input of the graph is. Null: no input has rows that can be shared.</param>
+/// <param name="Weights">How each weight of the graph is stored among the devices. Null: each has all of every one.</param>
+internal readonly record struct Together(Mesh? Mesh, Role[]? Inputs = null, Layout[]? Weights = null);
 
 internal interface ICompiled
 {

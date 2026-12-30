@@ -31,23 +31,24 @@ internal sealed class ConvolutionWeight() : Operation(Op.ConvWeight)
         add(b, () => new Tensor(Op.Conv, b.Sizes, [a, g], t.Args));
     }
 
-    public override (Tensor, Layout) Plan(Tensor t, Planner planner)
-    {
+    public override Way Plan(Tensor t, ReadOnlySpan<Entry> inputs)
         // The gradient for the filters adds up over the images.
-        if (planner.At(t.Inputs[0]) != Layout.Split(0) && planner.At(t.Inputs[1]) != Layout.Split(0))
-            return planner.AllWhole(t);
-        return (Planner.Again(t, t.Sizes, [planner.SplitOn(t.Inputs[0], 0), planner.SplitOn(t.Inputs[1], 0)]), Layout.Partial);
-    }
+        => inputs[0].On(0) || inputs[1].On(0) ? new(Use.Partial, Use.Split(0), Use.Split(0)) : Way.Whole(t);
 }
 
 /// <summary>One on squares of an image, which needs the whole image but nothing of the others.</summary>
 internal abstract class OnSquares(Op op) : Operation(op)
 {
-    public override (Tensor, Layout) Plan(Tensor t, Planner planner)
+    public override Way Plan(Tensor t, ReadOnlySpan<Entry> inputs)
     {
-        if (t.Inputs.Select(planner.At).FirstOrDefault(l => l is { Kind: SpreadKind.Split, Axis: < 2 }) is not { Kind: SpreadKind.Split } images)
-            return planner.AllWhole(t);
-        return (Planner.Again(t, planner.Shared(t.Sizes, images.Axis), [.. t.Inputs.Select(x => planner.SplitOn(x, images.Axis))]), images);
+        foreach (var entry in inputs)
+            if (entry is { Holds: Holds.Split, Axis: < 2 })
+            {
+                var each = new Use[inputs.Length];
+                Array.Fill(each, Use.Split(entry.Axis));
+                return new(Use.Split(entry.Axis), each);
+            }
+        return Way.Whole(t);
     }
 }
 

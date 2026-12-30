@@ -6,8 +6,13 @@ namespace HPD.ML.NeuralNetworks;
 /// come out are those of one device, up to the order in which they are added.
 /// </summary>
 /// <remarks>
-/// A batch that the devices cannot share evenly is computed by each of them whole, which is as right and no faster. So
-/// choose a batch size that the number of devices divides.
+/// A batch that the devices cannot share evenly is still shared: the devices with fewer rows wait for the others. So a
+/// batch size that the number of devices divides wastes nothing.
+/// <para>
+/// Weights with a declared split, such as of a <see cref="Dense"/> with <see cref="Dense.Split"/>, are shared in another
+/// direction than the rows: of 4 devices, 2 then share the rows and 2 the weights. With 2 or 3 devices there is one
+/// direction only, which goes to the weights, and each device computes all rows.
+/// </para>
 /// </remarks>
 public sealed class Devices
 {

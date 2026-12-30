@@ -8,6 +8,8 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
     <IsPackable>false</IsPackable>
+    <!-- MoveTests runs a program of its own on the devices, which takes pointers. -->
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <NoWarn>$(NoWarn);SYSLIB5001</NoWarn>
     <DefineConstants>$(DefineConstants);HPD_ML_PJRT</DefineConstants>
   </PropertyGroup>

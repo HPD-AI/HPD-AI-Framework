@@ -9,35 +9,34 @@ internal sealed class MatrixProduct() : Operation(Op.MatMul)
         add(b, () => Tensor.MatMul(Tensor.Transpose(a), g));
     }
 
-    public override (Tensor, Layout) Plan(Tensor t, Planner planner)
+    public override Way Plan(Tensor t, ReadOnlySpan<Entry> inputs)
     {
         Tensor a = t.Inputs[0], b = t.Inputs[1];
         int n = t.Sizes.Length;
-        Layout left = planner.At(a), right = planner.At(b);
+        Entry left = inputs[0], right = inputs[1];
 
         // Split along the axis that is summed away: each device has a part of every sum.
-        bool leftSummed = left.Kind == SpreadKind.Split && left.Axis == a.Sizes.Length - 1;
-        bool rightSummed = right.Kind == SpreadKind.Split && right.Axis == b.Sizes.Length - 2;
+        bool leftSummed = left.On(a.Sizes.Length - 1), rightSummed = right.On(b.Sizes.Length - 2);
         // Where the other is already split the other way, the split one is put together, and each keeps its part.
-        if (leftSummed && right == Layout.Split(n - 1))
-            return (Planner.Again(t, planner.Shared(t.Sizes, n - 1), [planner.Whole(a), planner.Held(b)]), right);
-        if (rightSummed && left == Layout.Split(n - 2))
-            return (Planner.Again(t, planner.Shared(t.Sizes, n - 2), [planner.Held(a), planner.Whole(b)]), left);
+        if (leftSummed && right.On(n - 1))
+            return new(Use.Split(n - 1), Use.Whole, Use.Split(n - 1));
+        if (rightSummed && left.On(n - 2))
+            return new(Use.Split(n - 2), Use.Split(n - 2), Use.Whole);
         if (leftSummed || rightSummed)
-            return (Planner.Again(t, t.Sizes, [planner.SplitOn(a, a.Sizes.Length - 1), planner.SplitOn(b, b.Sizes.Length - 2)]), Layout.Partial);
+            return new(Use.Partial, Use.Split(a.Sizes.Length - 1), Use.Split(b.Sizes.Length - 2));
 
         // Split along the rows of the left or the columns of the right: each device has some of them.
-        if (left == Layout.Split(n - 2))
-            return (Planner.Again(t, planner.Shared(t.Sizes, n - 2), [planner.Held(a), planner.Whole(b)]), left);
-        if (right == Layout.Split(n - 1))
-            return (Planner.Again(t, planner.Shared(t.Sizes, n - 1), [planner.Whole(a), planner.Held(b)]), right);
+        if (left.On(n - 2))
+            return new(Use.Split(n - 2), Use.Split(n - 2), Use.Whole);
+        if (right.On(n - 1))
+            return new(Use.Split(n - 1), Use.Whole, Use.Split(n - 1));
 
         // Split along an axis in front of the matrices, which both must then be.
-        var lead = left.Kind == SpreadKind.Split && left.Axis < n - 2 ? left
-            : right.Kind == SpreadKind.Split && right.Axis < n - 2 ? right : default;
-        if (lead.Kind == SpreadKind.Split && a.Sizes[lead.Axis] == t.Sizes[lead.Axis] && b.Sizes[lead.Axis] == t.Sizes[lead.Axis])
-            return (Planner.Again(t, planner.Shared(t.Sizes, lead.Axis), [planner.SplitOn(a, lead.Axis), planner.SplitOn(b, lead.Axis)]), lead);
-        return planner.AllWhole(t);
+        var lead = left.Holds == Holds.Split && left.Axis < n - 2 ? left
+            : right.Holds == Holds.Split && right.Axis < n - 2 ? right : default;
+        return lead.Holds == Holds.Split && a.Sizes[lead.Axis] == t.Sizes[lead.Axis] && b.Sizes[lead.Axis] == t.Sizes[lead.Axis]
+            ? new(Use.Split(lead.Axis), Use.Split(lead.Axis), Use.Split(lead.Axis))
+            : Way.Whole(t);
     }
 }
 
@@ -51,27 +50,40 @@ internal sealed class TransposedProduct() : Operation(Op.MatMulTransposed)
             Tensor.Transpose(Tensor.Reshape(g, -1, b.Sizes[0])), Tensor.Reshape(a, -1, b.Sizes[1])));
     }
 
-    public override (Tensor, Layout) Plan(Tensor t, Planner planner)
-        => planner.At(t.Inputs[0]) is { Kind: SpreadKind.Split } queries && queries.Axis < t.Sizes.Length - 1
-            ? (Planner.Again(t, planner.Shared(t.Sizes, queries.Axis), [planner.Held(t.Inputs[0]), planner.Whole(t.Inputs[1])]), queries)
-            : planner.AllWhole(t);
+    public override Way Plan(Tensor t, ReadOnlySpan<Entry> inputs)
+        => inputs[0] is { Holds: Holds.Split } queries && queries.Axis < t.Sizes.Length - 1
+            ? new(Use.Split(queries.Axis), Use.Split(queries.Axis), Use.Whole)
+            : Way.Whole(t);
 }
 
 /// <summary>An operation whose first input has rows that are each computed alone, with the others whole.</summary>
 internal abstract class RowByRow(Op op) : Operation(op)
 {
-    public override (Tensor, Layout) Plan(Tensor t, Planner planner)
+    public override Way Plan(Tensor t, ReadOnlySpan<Entry> inputs)
     {
-        if (planner.At(t.Inputs[0]) != Layout.Split(0))
-            return planner.AllWhole(t);
-        Tensor[] inputs = [planner.Held(t.Inputs[0]), .. t.Inputs.Skip(1).Select(planner.Whole)];
-        return (Planner.Again(t, planner.Shared(t.Sizes, 0), inputs), Layout.Split(0));
+        if (!inputs[0].On(0))
+            return Way.Whole(t);
+        var each = new Use[inputs.Length];
+        each[0] = Use.Split(0);
+        return new(Use.Split(0), each);
     }
 }
 
+/// <summary>The columns of the matrix may be split too, and so may its rows: each device then has a part of every sum.</summary>
 internal sealed class ByteProduct() : RowByRow(Op.ByteMatMul)
 {
     public override bool HasGradient => false;
+
+    public override Way Plan(Tensor t, ReadOnlySpan<Entry> inputs)
+    {
+        if (inputs[0].On(0))
+            return base.Plan(t, inputs);
+        if (inputs[1].On(1))
+            return new(Use.Split(1), Use.Whole, Use.Split(1));
+        // A row of the first is rounded by its largest number, so it stays whole, and the engine takes of its bytes
+        // those that go with the device's rows of the matrix.
+        return inputs[1].On(0) ? new(Use.Partial, Use.Whole, Use.Split(0)) : Way.Whole(t);
+    }
 }
 
 internal sealed class Attention() : Operation(Op.Attend)
@@ -131,11 +143,12 @@ internal sealed class Attention() : Operation(Op.Attend)
         add(value, () => Parts().Value!);
     }
 
-    public override (Tensor, Layout) Plan(Tensor t, Planner planner)
+    public override Way Plan(Tensor t, ReadOnlySpan<Entry> inputs)
     {
         // Each row attends to itself. With what was there before, as when a text is written, all is whole.
-        if (t.Inputs.Length != 3 || planner.At(t.Inputs[0]) is not { Kind: SpreadKind.Split } rows || rows.Axis >= t.Sizes.Length - 2)
-            return planner.AllWhole(t);
-        return (Planner.Again(t, planner.Shared(t.Sizes, rows.Axis), [.. t.Inputs.Select(x => planner.SplitOn(x, rows.Axis))]), rows);
+        if (inputs.Length != 3 || inputs[0] is not { Holds: Holds.Split } rows || rows.Axis >= t.Sizes.Length - 2)
+            return Way.Whole(t);
+        var split = Use.Split(rows.Axis);
+        return new(split, split, split, split);
     }
 }

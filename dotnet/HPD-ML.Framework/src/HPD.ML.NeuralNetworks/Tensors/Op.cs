@@ -74,14 +74,14 @@ internal enum Op
 
     // Only in what <see cref="Planner"/> makes for several devices that run one program together.
 
-    /// <summary>This device's share of a value along the axis that is Args[0], the devices taking them in order.</summary>
-    Share,
+    /// <summary>
+    /// The same value spread over the devices in another way, as <see cref="Tensor.Moving"/> says. How the numbers get
+    /// there, the engine chooses.
+    /// </summary>
+    Move,
 
-    /// <summary>The shares of all devices put side by side along the axis that is Args[0].</summary>
-    Gather,
-
-    /// <summary>The numbers of all devices added up, each with its partner.</summary>
-    AddUp
+    /// <summary>The value with 0 in the places of padding, which are part of no value, so that it can be added up.</summary>
+    Clear
 }
 
 internal static class Ops
@@ -90,5 +90,5 @@ internal static class Ops
     /// What moves numbers between devices. <see cref="Planner"/> puts these into what each device runs, after gradients are
     /// found: no step records them, no engine for one device computes them, and they have no gradient.
     /// </summary>
-    public static readonly Op[] BetweenDevices = [Op.Share, Op.Gather, Op.AddUp];
+    public static readonly Op[] BetweenDevices = [Op.Move, Op.Clear];
 }

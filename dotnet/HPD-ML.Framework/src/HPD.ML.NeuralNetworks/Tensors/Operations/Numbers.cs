@@ -6,23 +6,37 @@ internal abstract class NumberByNumber(Op op) : Operation(op)
     public override bool InPlace => true;
 
     /// <summary>Whether, of inputs that are parts of a sum, the result is a part of one too.</summary>
-    protected virtual bool KeepsParts(Tensor t, Planner planner) => false;
+    protected virtual bool KeepsParts(Tensor t, ReadOnlySpan<Entry> inputs) => false;
 
-    public override (Tensor, Layout) Plan(Tensor t, Planner planner)
+    public override Way Plan(Tensor t, ReadOnlySpan<Entry> inputs)
     {
-        if (KeepsParts(t, planner))
-            return (Planner.Again(t, t.Sizes, [.. t.Inputs.Select(planner.Held)]), Layout.Partial);
+        var each = new Use[inputs.Length];
+        if (KeepsParts(t, inputs))
+        {
+            Array.Fill(each, Use.Partial);
+            return new(Use.Partial, each);
+        }
 
-        if (t.Inputs.Select(planner.At).FirstOrDefault(l => l.Kind == SpreadKind.Split) is { Kind: SpreadKind.Split } split)
-            return (Planner.Again(t, planner.Shared(t.Sizes, split.Axis), [.. t.Inputs.Select(x => planner.SplitOn(x, split.Axis))]), split);
-        return planner.AllWhole(t);
+        foreach (var entry in inputs)
+            if (entry.Holds == Holds.Split)
+            {
+                Array.Fill(each, Use.Split(entry.Axis));
+                return new(Use.Split(entry.Axis), each);
+            }
+        return Way.Whole(t);
     }
 }
 
 internal sealed class Addition(Op op) : NumberByNumber(op)
 {
     // Parts of a sum stay parts when parts are added.
-    protected override bool KeepsParts(Tensor t, Planner planner) => t.Inputs.All(x => planner.At(x).Kind == SpreadKind.Partial);
+    protected override bool KeepsParts(Tensor t, ReadOnlySpan<Entry> inputs)
+    {
+        foreach (var entry in inputs)
+            if (entry.Holds != Holds.Partial)
+                return false;
+        return true;
+    }
 
     public override void Gradient(Tensor t, Tensor g, Func<Tensor, bool> needed, Action<Tensor, Func<Tensor>> add)
     {
@@ -54,7 +68,7 @@ internal sealed class Division() : NumberByNumber(Op.Divide)
 internal sealed class ScalarProduct() : NumberByNumber(Op.Scale)
 {
     // And when a single part is scaled, such as a loss.
-    protected override bool KeepsParts(Tensor t, Planner planner) => t.Length == 1 && planner.At(t.Inputs[0]).Kind == SpreadKind.Partial;
+    protected override bool KeepsParts(Tensor t, ReadOnlySpan<Entry> inputs) => t.Length == 1 && inputs[0].Holds == Holds.Partial;
 
     public override void Gradient(Tensor t, Tensor g, Func<Tensor, bool> needed, Action<Tensor, Func<Tensor>> add)
         => add(t.Inputs[0], () => g * t.Value);

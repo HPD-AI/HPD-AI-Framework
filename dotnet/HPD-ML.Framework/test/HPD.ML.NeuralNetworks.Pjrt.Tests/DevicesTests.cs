@@ -22,6 +22,11 @@ public class DevicesTests
             Assert.True(new PjrtEngine().Devices >= 2, "The plugin for the CPU offers one device only here.");
     }
 
+    /// <summary>The rows of every input shared among so many devices.</summary>
+    internal static Together Rows(Graph graph, int devices)
+        => new(new Mesh(devices, 1), [.. graph.Inputs.Select(_ => Role.Rows)]);
+
+    /// <summary>The rows shared among 2 and 4 devices: a number of rows that they can share evenly, and one that they cannot.</summary>
     [Theory]
     [MemberData(nameof(Operations))]
     public void Operation_AndItsGradient(string operation)
@@ -30,8 +35,6 @@ public class DevicesTests
             return;
         var engine = new PjrtEngine();
         foreach (var variant in Cases.Of(Enum.Parse<Op>(operation)))
-        {
-            // A number of rows that the devices can share, and one that they cannot.
             foreach (int rows in new[] { 8, 7 })
             {
                 var made = new Built(variant, rows);
@@ -40,12 +43,93 @@ public class DevicesTests
                 var expected = engine.Prepared(graph).Run(numbers);
                 foreach (int devices in Counts(engine))
                 {
-                    var program = engine.Compile(graph, new(devices, rows)).Prepare(Weights.None);
+                    Role[] roles = [.. graph.Inputs.Select(x => x.Sizes[0] == rows ? Role.Rows : Role.Same)];
+                    var program = engine.Compile(graph, new(new Mesh(devices, 1), roles)).Prepare(Weights.None);
                     var actual = ConformanceTests.RunIntoNaN(program, numbers);
                     for (int i = 0; i < expected.Length; i++)
                         Near.Check(expected[i], actual[i], 1e-4f, $"{made.Name}, {devices} devices, output {i}");
                 }
             }
+    }
+
+    /// <summary>
+    /// Weights split while the rows are shared too, on 2 devices and on 2 by 2 of them. The leaves that are not of the
+    /// rows are weights, split along one axis; and then every leaf but the first is, so that an operation of one shape
+    /// meets parts of the rows and parts of the other axis. Each float weight also changes by its gradient, which puts
+    /// the new numbers back into its parts.
+    /// </summary>
+    [Theory]
+    [MemberData(nameof(Operations))]
+    public void Operation_WithSplitWeights(string operation)
+    {
+        if (PjrtTests.Missing() is not null)
+            return;
+        var engine = new PjrtEngine();
+        if (engine.Devices < 2)
+            return;
+        Mesh[] meshes = engine.Devices >= 4 ? [new(1, 2), new(2, 2)] : [new(1, 2)];
+        foreach (var variant in Cases.Of(Enum.Parse<Op>(operation)))
+        {
+            const int asked = 7;
+            int rows = variant.Rows.Contains(asked) ? asked : variant.Rows.Max() < asked ? asked : variant.Rows.Max();
+            var leaves = variant.At(rows).Leaves;
+            var tried = new HashSet<string>();
+            foreach (var held in new Func<int, bool>[] { i => !leaves[i].PerRow, i => i > 0 })
+                foreach (int which in new[] { 0, 1, 2 })
+                {
+                    // The first axis, the second, and the last.
+                    int[] axes =
+                    [
+                        .. Enumerable.Range(0, leaves.Length).Where(held)
+                            .Select(i => which == 2 ? leaves[i].Sizes.Length - 1 : which < leaves[i].Sizes.Length ? which : -1)
+                    ];
+                    if (axes.All(axis => axis < 0) || !tried.Add(string.Join(' ', Enumerable.Range(0, leaves.Length).Where(held)) + ':' + string.Join(' ', axes)))
+                        continue;
+                    var made = new Built(variant, rows, held);
+                    Check(engine, made, axes, meshes, $"{made.Name}, leaves {string.Join(' ', Enumerable.Range(0, leaves.Length).Where(held))} split along {string.Join(' ', axes)}");
+                }
+        }
+    }
+
+    // The case on one device, and on each mesh with these declared splits.
+    private static void Check(PjrtEngine engine, Built made, int[] axes, Mesh[] meshes, string name)
+    {
+        var plain = made.WithGradients;
+        var numbers = made.Numbers();
+        var all = made.Inputs.Index().ToDictionary(x => x.Item, x => numbers[x.Index]);
+        var wanted = made.Inputs.Where((_, i) => made.Use.Leaves[i].Slope).ToList();
+        Update[] updates =
+        [
+            .. plain.Weights.Index()
+                .Where(w => wanted.IndexOf(w.Item) is >= 0 and var at && 1 + at < plain.Outputs.Length)
+                .Select(w => new Update(w.Index, w.Item - plain.Outputs[1 + wanted.IndexOf(w.Item)] * 0.25f))
+        ];
+        var graph = new Graph(plain.Inputs, plain.Outputs, plain.Weights, updates);
+        float[][] given = [.. graph.Inputs.Select(x => all[x])];
+
+        (float[][] Outputs, float[][] Weights) Run(Together together)
+        {
+            var program = engine.Compile(graph, together).Prepare(Weights.None);
+            var values = program.Hold();
+            foreach (var (weight, i) in graph.Weights.Index().Select(w => (w.Item, w.Index)))
+            {
+                values[i] = engine.Hold(ElementType.Float32, weight.Length);
+                values[i]!.Write(StoredWeight.Of(all[weight].ToArray()));
+            }
+            float[][] outputs = [.. graph.Outputs.Select(o => new float[o.Length])];
+            program.Run(given, values, outputs);
+            return (outputs, [.. graph.Weights.Select((_, i) => values[i]!.Read(keep: true).Floats().ToArray())]);
+        }
+
+        var expected = Run(default);
+        foreach (var mesh in meshes)
+        {
+            var split = graph.Weights.Select((w, i) => Layout.Declared(w, axes[i] < w.Sizes.Length ? axes[i] : -1, mesh)).ToArray();
+            var actual = Run(new(mesh, [.. graph.Inputs.Select(x => x.Sizes[0] == made.Rows ? Role.Rows : Role.Same)], split));
+            for (int i = 0; i < expected.Outputs.Length; i++)
+                Near.Check(expected.Outputs[i], actual.Outputs[i], 1e-4f, $"{name}, {mesh}, output {i}");
+            for (int i = 0; i < expected.Weights.Length; i++)
+                Near.Check(expected.Weights[i], actual.Weights[i], 1e-4f, $"{name}, {mesh}, weight {i}");
         }
     }
 
@@ -74,7 +158,7 @@ public class DevicesTests
 
         float[][] Run(int[] turns)
         {
-            var programs = turns.Distinct().ToDictionary(n => n, n => engine.Compile(graph, new(n, 8)).Prepare(Weights.None));
+            var programs = turns.Distinct().ToDictionary(n => n, n => engine.Compile(graph, Rows(graph, n)).Prepare(Weights.None));
             var held = programs.Values.First().Hold();
             foreach (var (weight, i) in graph.Weights.Select((weight, i) => (weight, i)))
             {
@@ -158,13 +242,105 @@ public class DevicesTests
     {
         Tensor x = new(Op.Input, [8, 5]), w = new(Op.Weight, [5, 1]);
         var loss = Sum(MatMul(x, w));
-        var (plan, split) = Planner.Plan(new([x], [loss], [w], [new(0, w - Gradients.Core(loss, [w])[w])]), devices: 4, rows: 8);
+        var graph = new Graph([x], [loss], [w], [new(0, w - Gradients.Core(loss, [w])[w])]);
+        var (plan, inputs, weights) = Planner.Plan(graph, new(4, 1), [Role.Rows]);
 
-        Assert.Equal([true], split);
+        Assert.Equal(Entry.Split(0, Cut.Of(8, 4)), inputs[0][Mesh.Data]);
         Assert.Equal([2, 5], plan.Inputs[0].Sizes);
-        Assert.Contains(plan.Steps, s => s.Op == Op.AddUp);
-        // Nothing to share among 3.
-        Assert.Equal([false], Planner.Plan(new([x], [loss], [w]), devices: 3, rows: 8).Split);
+        Assert.True(weights[0].IsWhole);
+        Assert.Contains(plan.Steps, s => s.Op == Op.Move && s.Moving!.From[Mesh.Data] == Entry.Partial && s.Moving.To.IsWhole);
+        // Every device has as much, so there is no padding to clear.
+        Assert.DoesNotContain(plan.Steps, s => s.Op == Op.Clear);
+
+        // 3 devices have 3, 3 and 2 of the rows, each in room for 3, and what is added up is cleared first.
+        var (uneven, spread, _) = Planner.Plan(graph, new(3, 1), [Role.Rows]);
+        Assert.Equal("0|3|6|8", spread[0][Mesh.Data].Cut!.ToString());
+        Assert.Equal([3, 5], uneven.Inputs[0].Sizes);
+        Assert.Contains(uneven.Steps, s => s.Op == Op.Clear);
+
+        // Without a role, an input is not split, however many rows it has.
+        Assert.True(Planner.Plan(graph, new(4, 1)).Inputs[0].IsWhole);
+    }
+
+    /// <summary>A cut of so many, as equal as can be, and at multiples of what a form keeps in one block.</summary>
+    [Theory]
+    [InlineData(12, 8, 1, "0|2|4|6|8|9|10|11|12")]
+    [InlineData(7, 2, 1, "0|4|7")]
+    [InlineData(2, 4, 1, "0|1|2|2|2")]
+    [InlineData(100, 4, 32, "0|32|64|96|100")]
+    [InlineData(64, 4, 32, "0|32|64|64|64")]
+    public void ACut_SaysWhereEachPartBegins(int extent, int parts, int align, string begins)
+        => Assert.Equal(begins, Cut.Of(extent, parts, align).ToString());
+
+    [Theory]
+    [InlineData(1, false, "4x1")]
+    [InlineData(4, false, "4x1")]
+    [InlineData(2, true, "1x2")]
+    [InlineData(3, true, "1x3")]
+    [InlineData(4, true, "2x2")]
+    [InlineData(8, true, "2x4")]
+    public void TheMeshOfAStep(int devices, bool split, string mesh)
+        => Assert.Equal(devices == 1 ? "1x1" : mesh, Mesh.For(devices, split).ToString());
+
+    /// <summary>
+    /// An operation of your own, whose work along one axis adds up: its rows are shared, however many there are, and its
+    /// columns too, where the devices get as many each.
+    /// </summary>
+    [Theory]
+    [InlineData(8, 6)]
+    [InlineData(7, 5)]
+    public void AnOperationOfYourOwn(int rows, int columns)
+    {
+        if (PjrtTests.Missing() is not null || !PjrtTests.OnCpu())
+            return;
+        var engine = new PjrtEngine();
+        var rowDot = new TensorOperation(
+            "devices_row_dot", "rk, rk -> r",
+            static (in OperationCall call) =>
+            {
+                int k = call.Size('k');
+                for (int r = 0; r < call.Output.Length; r++)
+                {
+                    float sum = 0;
+                    for (int i = 0; i < k; i++)
+                        sum += call.Input(0)[r * k + i] * call.Input(1)[r * k + i];
+                    call.Output[r] = sum;
+                }
+            },
+            (inputs, _, gradient) => [Expand(Reshape(gradient, gradient.Shape[0], 1), [.. inputs[0].Shape]) * inputs[1], Expand(Reshape(gradient, gradient.Shape[0], 1), [.. inputs[0].Shape]) * inputs[0]],
+            adds: "k");
+        Tensor x = new(Op.Input, [rows, columns]), w = new(Op.Weight, [rows, columns]);
+        var y = rowDot.Apply(x, w);
+        var graph = new Graph([x], [y, Gradients.Core(Sum(y), [w])[w]], [w]);
+        float[][] numbers = [Made.Numbers(new Random(1), x.Length)];
+        var frozen = new Weights();
+        frozen.Add(w, StoredWeight.Of(Made.Numbers(new Random(2), w.Length)));
+        var expected = engine.Compile(graph).Prepare(frozen).Run(numbers);
+        foreach (var mesh in new Mesh[] { new(2, 1), new(4, 1), new(1, 2), new(2, 2) }.Where(m => m.Devices <= engine.Devices))
+            foreach (int axis in new[] { -1, 0, 1 })
+            {
+                var actual = engine.Compile(graph, new(mesh, [Role.Rows], [Layout.Declared(w, axis, mesh)])).Prepare(frozen).Run(numbers);
+                for (int i = 0; i < expected.Length; i++)
+                    Near.Check(expected[i], actual[i], 1e-5f, $"{mesh}, split along {axis}, output {i}");
+            }
+    }
+
+    /// <summary>An input without rows is every device's whole, and what comes out is the same.</summary>
+    [PjrtFact]
+    public void ValuesThatAreNotPerRow_AreNotSplit()
+    {
+        var engine = new PjrtEngine();
+        using var used = Engine.Use(engine);
+        var table = new Values(Made.Numbers(new Random(1), 16), 8, 2);
+        var ids = new Values([.. Enumerable.Range(0, 8).Select(i => (float)(i * 3 % 8))], 8);
+        Func<Tensor[], Tensor[]> body = x => [Take(x[0], x[1])];
+        var expected = new Step(body, devices: Devices.One).Run(table, ids)[0].Data;
+        foreach (int devices in Counts(engine))
+        {
+            var step = new Step(body, devices: Devices.First(devices));
+            Near.Check(expected, step.Run(table, ids)[0].Data, 0, $"{devices} devices");
+            Near.Check(expected, step.Run(new Values(table.Data, 8, 2) { PerRow = false }, ids)[0].Data, 0, $"{devices} devices, the table whole");
+        }
     }
 
     [PjrtFact]
@@ -184,7 +360,7 @@ public class DevicesTests
         var graph = new Graph([ids], [Sum(Take(table, ids))], [table], [new(0, table * 2f)]);
         foreach (int devices in Counts(engine))
         {
-            var program = engine.Compile(graph, new(devices, 8)).Prepare(Weights.None);
+            var program = engine.Compile(graph, Rows(graph, devices)).Prepare(Weights.None);
             var held = program.Hold();
             held[0] = engine.Hold(ElementType.Float32, 6);
             held[0]!.Write(StoredWeight.Of(new float[] { 1, 2, 3, 4, 5, 6 }));
@@ -206,7 +382,7 @@ public class DevicesTests
         var expected = engine.Compile(graph).Prepare(frozen).Run(numbers);
         foreach (int devices in Counts(engine))
         {
-            var actual = engine.Compile(graph, new(devices, 8)).Prepare(frozen).Run(numbers);
+            var actual = engine.Compile(graph, Rows(graph, devices)).Prepare(frozen).Run(numbers);
             for (int i = 0; i < expected.Length; i++)
                 Near.Check(expected[i], actual[i], 2e-3f, $"{devices} devices, output {i}");
         }
@@ -225,10 +401,15 @@ public class SplitModelTests
     /// goes from whole to parts and back.
     /// </summary>
     [Theory]
-    [InlineData(false, false)]
-    [InlineData(true, false)]
-    [InlineData(false, true)]
-    public void Training_GivesTheNumbersOfOneDevice(bool muon, bool inParts)
+    [InlineData(false, false, false, 8, 16)]
+    [InlineData(true, false, false, 8, 16)]
+    [InlineData(false, true, false, 8, 16)]
+    // Sizes that 2 and 4 devices cannot share evenly.
+    [InlineData(false, false, false, 7, 15)]
+    [InlineData(true, true, false, 7, 15)]
+    // Rows of a table split by columns, written alone.
+    [InlineData(false, true, true, 7, 15)]
+    public void Training_GivesTheNumbersOfOneDevice(bool muon, bool inParts, bool usedRows, int size, int wider)
     {
         if (PjrtTests.Missing() is not null)
             return;
@@ -237,12 +418,12 @@ public class SplitModelTests
 
         (float[] Losses, float[] After) Train(Devices devices)
         {
-            var words = new Embedding(20, 8) { Split = Shard.Outputs };
-            var wide = new Dense(16) { Split = Shard.Outputs };
-            var narrow = new Dense(12) { Split = Shard.Inputs };
+            var words = new Embedding(20, size) { Split = Shard.Outputs };
+            var wide = new Dense(wider) { Split = Shard.Outputs };
+            var narrow = new Dense(wider - 4) { Split = Shard.Inputs };
             var last = new Dense(4) { Split = Shard.Inputs };
-            Tensor Network(Tensor ids) => last.Forward(narrow.Forward(Relu(wide.Forward(Reshape(words.Forward(ids), ids.Shape[0], 24)))));
-            Optimizer optimizer = muon ? new Muon(0.02f) : new Adam(0.02f);
+            Tensor Network(Tensor ids) => last.Forward(narrow.Forward(Relu(wide.Forward(Reshape(words.Forward(ids), ids.Shape[0], 3 * size)))));
+            Optimizer optimizer = muon ? new Muon(0.02f) { OnlyUsedRows = usedRows } : new Adam(0.02f) { OnlyUsedRows = usedRows };
             var learn = new Step(
                 x =>
                 {
@@ -281,42 +462,90 @@ public class SplitModelTests
     public void RowsOfATableSplitByColumns_AreWritten()
     {
         var engine = new PjrtEngine();
-        Tensor ids = new(Op.Input, [3]), table = new(Op.Weight, [6, 4]);
+        Tensor ids = new(Op.Input, [3]), table = new(Op.Weight, [6, 5]);
         var picked = Take(table, ids);
         var graph = new Graph([ids], [Sum(picked)], [table], [new(0, picked * 2f, Rows: ids)]);
-        float[] start = Made.Numbers(new Random(1), 24);
-        float[] expected = [.. start.Select((number, i) => i / 4 is 1 or 4 or 5 ? number * 2 : number)];
-        foreach (int devices in Counts(engine))
+        float[] start = Made.Numbers(new Random(1), 30);
+        float[] expected = [.. start.Select((number, i) => i / 5 is 1 or 4 or 5 ? number * 2 : number)];
+        // The columns by 2 and by 4, unevenly, and with the row numbers shared as well.
+        foreach (var mesh in new Mesh[] { new(1, 2), new(1, 4), new(2, 2) }.Where(m => m.Devices <= engine.Devices))
         {
-            var program = engine.Compile(graph, new(devices, 3, [1])).Prepare(Weights.None);
+            var program = engine.Compile(graph, new(mesh, [Role.Rows], [Layout.Declared(table, 1, mesh)])).Prepare(Weights.None);
             var held = program.Hold();
-            held[0] = engine.Hold(ElementType.Float32, 24);
+            held[0] = engine.Hold(ElementType.Float32, 30);
             held[0]!.Write(StoredWeight.Of(start));
             program.Run([[4, 1, 5]], held);
-            Near.Check(expected, held[0]!.Read(keep: true).Floats(), 0, $"{devices} devices");
+            Near.Check(expected, held[0]!.Read(keep: true).Floats(), 0, $"{mesh}");
         }
     }
 
     [Fact]
-    public void ASizeThatTheDevicesCannotShare_IsRefused()
+    public void AnAxisThatTheWeightHasNot_IsRefused()
     {
-        Tensor x = new(Op.Input, [1, 2]), w = new(Op.Weight, [2, 3]);
-        var graph = new Graph([x], [MatMul(x, w)], [w]);
-        var error = Assert.Throws<ArgumentException>(() => Planner.Plan(graph, devices: 2, rows: 1, splits: [1]));
-        Assert.Contains("evenly", error.Message);
+        Tensor w = new(Op.Weight, [2, 3]);
+        var error = Assert.Throws<ArgumentException>(() => Layout.Declared(w, 2, new Mesh(1, 2)));
+        Assert.Contains("no axis 2", error.Message);
     }
 
-    /// <summary>The same through a layer and a step, where there are two devices to ask for.</summary>
+    /// <summary>
+    /// A layer split into parts that are not equal, and into fewer parts than there are devices, through a step that
+    /// chooses the mesh itself.
+    /// </summary>
     [PjrtFact]
-    public void ALayerWhoseSizeCannotBeShared_IsRefused()
+    public void ALayerWhoseSizeCannotBeShared_GivesTheSameNumbers()
     {
         var engine = new PjrtEngine();
-        if (engine.Devices < 2)
-            return;
         using var used = Engine.Use(engine);
-        var layer = new Dense(3) { Split = Shard.Outputs };
-        var step = new Step(x => [layer.Forward(x[0])], devices: Devices.First(2));
-        Assert.Contains("evenly", Assert.Throws<ArgumentException>(() => step.Run(new Values([1, 2], 1, 2))).Message);
+        foreach (int outputs in new[] { 3, 1 })
+        {
+            var layer = new Dense(outputs) { Split = Shard.Outputs };
+            var alone = new Step(x => [layer.Forward(x[0])], training: false);
+            var asked = new Values(Made.Numbers(new Random(2), 10), 5, 2);
+            var expected = alone.Run(asked)[0].Data;
+            foreach (int devices in Counts(engine))
+                Near.Check(expected, new Step(x => [layer.Forward(x[0])], devices: Devices.First(devices)).Run(asked)[0].Data, 1e-6f, $"{outputs} outputs, {devices} devices");
+        }
+    }
+
+    /// <summary>
+    /// Weights in 8 and 4 bits and ternary ones, split by the numbers that go in and by those that come out, give what
+    /// they give whole. A split of 8 and 4 bits keeps blocks of 32 together, and of ternary ones bytes.
+    /// </summary>
+    [Theory]
+    [InlineData(WeightFormat.Int8)]
+    [InlineData(WeightFormat.Int4)]
+    [InlineData(WeightFormat.Ternary)]
+    public void SmallWeights_AreSplit(WeightFormat format)
+    {
+        if (PjrtTests.Missing() is not null)
+            return;
+        var engine = new PjrtEngine();
+        using var used = Engine.Use(engine);
+
+        float[] Run(Shard first, Shard second, Devices devices)
+        {
+            bool ternary = format == WeightFormat.Ternary;
+            var wide = new Dense(70, ternary) { Split = first };
+            var narrow = new Dense(34, ternary) { Split = second };
+            var words = new Embedding(20, 40) { Split = first == Shard.Outputs ? Shard.Outputs : Shard.None };
+            Tensor Network(Tensor ids) => narrow.Forward(Relu(wide.Forward(Reshape(words.Forward(ids), ids.Shape[0], 120))));
+            var asked = new Values([.. Enumerable.Range(0, 21).Select(i => (float)(i * 7 % 20))], 7, 3);
+            var look = new Step(x => [Network(x[0])], training: false, devices: devices);
+            _ = look.Run(asked);
+            if (!ternary)
+                foreach (var weight in new Module[] { words, wide, narrow }.SelectMany(m => m.Numbers()).Select(n => n.Stored).OfType<Weight>())
+                    weight.Shrink(format);
+            else
+                foreach (var weight in new Module[] { wide, narrow }.SelectMany(m => m.Numbers()).Select(n => n.Stored).OfType<Weight>())
+                    if (weight.Format == WeightFormat.Ternary)
+                        weight.Freeze(Ternary.Pack(weight.Data!, weight.Leaf!.Sizes[0]));
+            return look.Run(asked)[0].Data;
+        }
+
+        var one = Run(Shard.None, Shard.None, Devices.One);
+        foreach (int devices in Counts(engine))
+            foreach (var (first, second) in new[] { (Shard.Outputs, Shard.Inputs), (Shard.Inputs, Shard.Outputs), (Shard.Outputs, Shard.Outputs) })
+                Near.Check(one, Run(first, second, Devices.First(devices)), 1e-4f, $"{format}, {first} then {second}, {devices} devices");
     }
 
     /// <summary>That each device holds less, and that nothing but a sum moves between two layers split to go together.</summary>
@@ -325,12 +554,39 @@ public class SplitModelTests
     {
         Tensor x = new(Op.Input, [8, 5]), first = new(Op.Weight, [5, 12]), second = new(Op.Weight, [12, 3]);
         var graph = new Graph([x], [MatMul(Relu(MatMul(x, first)), second)], [first, second]);
-        var (plan, split) = Planner.Plan(graph, devices: 4, rows: 8, splits: [1, 0]);
+        var mesh = new Mesh(1, 4);
+        var (plan, inputs, _) = Planner.Plan(
+            graph, mesh, [Role.Rows], [Layout.Declared(first, 1, mesh), Layout.Declared(second, 0, mesh)]);
 
         Assert.Equal([5, 3], plan.Weights[0].Sizes);
         Assert.Equal([3, 3], plan.Weights[1].Sizes);
-        Assert.Equal([false], split); // every device takes the whole batch
-        Assert.Equal([Op.AddUp], plan.Steps.Select(s => s.Op).Where(op => op is Op.AddUp or Op.Gather or Op.Share));
+        Assert.True(inputs[0].IsWhole); // every device takes the whole batch
+        var move = Assert.Single(plan.Steps, s => s.Op is Op.Move or Op.Clear);
+        Assert.Equal(Entry.Partial, move.Moving!.From[Mesh.Model]);
+        Assert.True(move.Moving.To.IsWhole);
+    }
+
+    /// <summary>With rows shared one way and weights the other, a device holds a part of both, and each sum moves once.</summary>
+    [Fact]
+    public void ThePlan_SharesTheRows_AndSplitsTheWeights_AtOnce()
+    {
+        Tensor x = new(Op.Input, [8, 5]), first = new(Op.Weight, [5, 12]), second = new(Op.Weight, [12, 3]);
+        var loss = Sum(MatMul(Relu(MatMul(x, first)), second));
+        var gradients = Gradients.Core(loss, [first, second]);
+        var graph = new Graph(
+            [x], [loss], [first, second], [new(0, first - gradients[first]), new(1, second - gradients[second])]);
+        var mesh = new Mesh(2, 2);
+        var (plan, inputs, weights) = Planner.Plan(
+            graph, mesh, [Role.Rows], [Layout.Declared(first, 1, mesh), Layout.Declared(second, 0, mesh)]);
+
+        Assert.Equal([4, 5], plan.Inputs[0].Sizes);
+        Assert.Equal([5, 6], plan.Weights[0].Sizes);
+        Assert.Equal([6, 3], plan.Weights[1].Sizes);
+        Assert.Contains(plan.Steps, s => s.Op == Op.MatMul && s.Sizes.SequenceEqual([4, 6])); // a part of rows and of columns
+        // The new weights are in the parts that the old ones were in.
+        Assert.Equal([[5, 6], [6, 3]], plan.Updates.Select(u => u.Value.Sizes));
+        // Weights are never put together: what moves is sums, and the rows' share of a gradient.
+        Assert.DoesNotContain(plan.Steps, s => s.Op == Op.Move && s.Inputs[0].Op == Op.Weight);
     }
 
     [Fact]

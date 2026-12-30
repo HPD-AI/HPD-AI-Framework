@@ -6,7 +6,7 @@ using HPD.ML.NeuralNetworks.Pjrt.Native;
 using Microsoft.Win32.SafeHandles;
 
 /// <summary>
-/// A PJRT plugin, its client and the first device of it. The plugin is not part of this package. A plugin is loaded once
+/// A PJRT plugin, its client and every device of it. The plugin is not part of this package. A plugin is loaded once
 /// for a program and never unloaded.
 /// </summary>
 internal sealed unsafe class PjrtLibrary

@@ -1,169 +1,238 @@
 namespace HPD.ML.NeuralNetworks;
 
+/// <summary>The declared part that a graph input plays.</summary>
+internal enum Role
+{
+    /// <summary>Every device needs the same of it.</summary>
+    Same,
+
+    /// <summary>Its first axis is the rows of the batch, which the devices may share.</summary>
+    Rows
+}
+
 /// <summary>
-/// Turns a step into the program that each of several devices runs, all at once. Every value is on a device in one of
-/// three ways (<see cref="Layout"/>), and every operation says which of them it can keep. Where it cannot, the numbers
-/// are brought together first, so a plan gives the numbers that one device gives, up to the order of sums: what is split
-/// decides how fast it is, never what comes out.
+/// What a planned <see cref="Op.Move"/> or <see cref="Op.Clear"/> moves or clears: the sizes of the whole value, how it
+/// is spread before, and how after.
+/// </summary>
+internal sealed record Moving(int[] Sizes, Layout From, Layout To);
+
+/// <summary>What an operation makes of one input, or of its result, in one direction of the mesh.</summary>
+internal readonly record struct Use(UseKind Kind, int Axis)
+{
+    public static Use Whole => default;
+
+    public static Use Partial => new(UseKind.Partial, 0);
+
+    /// <summary>An input that is only waited for, and is taken as it is.</summary>
+    public static Use Kept => new(UseKind.Kept, 0);
+
+    public static Use Split(int axis) => new(UseKind.Split, axis);
+}
+
+internal enum UseKind { Whole, Split, Partial, Kept }
+
+/// <summary>
+/// How an operation is computed by the devices along one direction. Every <see cref="Use.Split"/> in it, of the inputs
+/// and of the result, is one and the same axis, cut in one way.
+/// </summary>
+internal sealed record Way(Use Result, params Use[] Inputs)
+{
+    /// <summary>Only if every device gets a part of the same length: there is no telling what padding does to the result.</summary>
+    public bool EvenOnly { get; init; }
+
+    /// <summary>An input whose padding must be 0 although nothing is added up along it, such as row numbers that are checked.</summary>
+    public int Cleared { get; init; } = -1;
+
+    /// <summary>Every device computes the whole.</summary>
+    public static Way Whole(Tensor node) => new(Use.Whole, new Use[node.Inputs.Length]);
+}
+
+/// <summary>
+/// Turns a step into the program that each of several devices runs, all at once. Every value has a <see cref="Layout"/>
+/// on the mesh, and every operation says for each direction which layouts it can work with (<see cref="Way"/>). Where an
+/// input is spread in another way than that, it is moved first (<see cref="Op.Move"/>). So a plan gives the numbers that
+/// one device gives, up to the order of sums: what is split decides how fast it is, never what comes out.
 /// </summary>
 internal sealed class Planner
 {
-    private readonly int _devices;
+    private readonly Mesh _mesh;
     private readonly Dictionary<Tensor, (Tensor Value, Layout Layout)> _planned = [];
-    private readonly Dictionary<Tensor, Tensor> _whole = [];
+    private readonly Dictionary<(Tensor, Layout, bool Cleared), Tensor> _moved = [];
 
-    private Planner(int devices) => _devices = devices;
+    private Planner(Mesh mesh) => _mesh = mesh;
 
     /// <param name="graph">The step as one device runs it.</param>
-    /// <param name="devices">How many devices run it together.</param>
-    /// <param name="rows">
-    /// How many rows a batch has. Every input with that many as its first size is split among the devices, if they can
-    /// share them evenly. Else each device computes the whole step.
-    /// </param>
-    /// <param name="splits">
-    /// For each weight, the axis along which each device holds its part, or -1. With any of them, the rows are not split:
-    /// the devices then share the work within each row, and each computes the whole batch.
-    /// </param>
+    /// <param name="mesh">The devices that run it together.</param>
+    /// <param name="roles">What each input is. Those with rows are split along <see cref="Mesh.Data"/>. Null: none has.</param>
+    /// <param name="weights">How each weight is stored among the devices. Null: each has all of every weight.</param>
     /// <returns>
-    /// What each device runs: it gets, of each split input, its own share of the first axis, and all of the others and
-    /// of the weights that are not split, and its part of each that is. It gives whole outputs, the same on every device,
-    /// and new weights in the parts that the old ones were in.
+    /// What each device runs, and how the inputs and weights of the step are spread: a device gets its part of each, and
+    /// gives whole outputs, the same on every device, and new weights in the layouts that the old ones were in.
     /// </returns>
-    public static (Graph Graph, bool[] Split) Plan(Graph graph, int devices, int rows, int[]? splits = null)
+    public static (Graph Graph, Layout[] Inputs, Layout[] Weights) Plan(Graph graph, Mesh mesh, Role[]? roles = null, Layout[]? weights = null)
     {
-        bool model = devices > 1 && splits is not null && splits.Any(axis => axis >= 0);
-        var planner = new Planner(devices);
-        var split = new bool[graph.Inputs.Length];
+        var planner = new Planner(mesh);
+        var whole = Layout.Whole(mesh);
+        var spread = new Layout[graph.Inputs.Length];
         var inputs = new Tensor[graph.Inputs.Length];
         for (int i = 0; i < inputs.Length; i++)
         {
             var input = graph.Inputs[i];
-            split[i] = devices > 1 && !model && input.Sizes.Length > 0 && input.Sizes[0] == rows && rows % devices == 0;
-            inputs[i] = split[i] ? new Tensor(Op.Input, planner.Shared(input.Sizes, 0)) { Type = input.Type } : input;
-            planner._planned[input] = (inputs[i], split[i] ? Layout.Split(0) : Layout.Whole);
+            spread[i] = roles?[i] == Role.Rows && mesh.Size(Mesh.Data) > 1 && input.Sizes.Length > 0 && input.Sizes[0] > 1
+                ? whole.With(Mesh.Data, Entry.Split(0, Cut.Of(input.Sizes[0], mesh.Size(Mesh.Data))))
+                : whole;
+            inputs[i] = spread[i].IsWhole ? input : new Tensor(Op.Input, spread[i].Sizes(input.Sizes)) { Type = input.Type };
+            planner._planned[input] = (inputs[i], spread[i]);
         }
-        var weights = new Tensor[graph.Weights.Length];
-        for (int i = 0; i < weights.Length; i++)
+        var stored = new Tensor[graph.Weights.Length];
+        Layout[] layouts = [.. graph.Weights.Select((_, i) => weights?[i] ?? whole)];
+        for (int i = 0; i < stored.Length; i++)
         {
             var weight = graph.Weights[i];
-            int axis = model ? splits![i] : -1;
-            if (axis >= weight.Sizes.Length)
-                throw new ArgumentException($"{weight} has no axis {axis} to split it along.");
-            if (axis >= 0 && weight.Sizes[axis] % devices != 0)
-                throw new ArgumentException(
-                    $"A weight of {Tensor.Describe(weight.Sizes)} is split along axis {axis}, which {devices} devices cannot share " +
-                    "evenly. Choose a size that they can, or do not split it.");
-            weights[i] = axis < 0 ? weight : weight.Resized(planner.Shared(weight.Sizes, axis), weight.Inputs, weight.Args);
-            planner._planned[weight] = (weights[i], axis < 0 ? Layout.Whole : Layout.Split(axis));
+            stored[i] = layouts[i].IsWhole ? weight : weight.Resized(layouts[i].Sizes(weight.Sizes), weight.Inputs, weight.Args);
+            planner._planned[weight] = (stored[i], layouts[i]);
         }
         foreach (var step in graph.Steps)
             if (!planner._planned.ContainsKey(step))
                 // What it takes to run a step belongs to the call that the step belongs to.
                 using (ScopeExit.As(step))
-                    planner._planned[step] = step.Operation.Plan(step, planner);
+                    planner._planned[step] = planner.Step(step);
 
-        Tensor[] outputs = [.. graph.Outputs.Select(planner.Whole)];
+        Tensor[] outputs = [.. graph.Outputs.Select(o => planner.Moved(o, whole))];
         var updates = new Update[graph.Updates.Length];
         for (int i = 0; i < updates.Length; i++)
         {
             var update = graph.Updates[i];
-            var layout = planner.At(graph.Weights[update.Weight]);
-            if (update.Rows is not null && layout == Layout.Split(0))
+            var layout = layouts[update.Weight];
+            if (update.Rows is not null && Enumerable.Range(0, mesh.Rank).Any(d => layout[d].On(0)))
                 throw new NotSupportedException(
                     "A table that is split by its rows cannot have single rows written. Split it by columns, or not at all.");
             // The new numbers are in the parts that the old ones are in.
-            var value = layout.Kind == SpreadKind.Split ? planner.SplitOn(update.Value, layout.Axis) : planner.Whole(update.Value);
-            updates[i] = update with { Value = value, Rows = update.Rows is { } r ? planner.Whole(r) : null };
+            updates[i] = update with
+            {
+                Value = planner.Moved(update.Value, layout), Rows = update.Rows is { } rows ? planner.Moved(rows, whole) : null
+            };
         }
-        return (new Graph(inputs, outputs, weights, updates), split);
+        return (new Graph(inputs, outputs, stored, updates), spread, layouts);
     }
 
-    /// <summary>The value with all its numbers on every device.</summary>
-    public Tensor Whole(Tensor original)
+    /// <summary>A planned value in this layout, moved there if it is in another.</summary>
+    private Tensor Moved(Tensor original, Layout to, bool cleared = false)
     {
-        var (value, layout) = _planned[original];
-        if (layout.Kind == SpreadKind.Whole)
+        var (value, from) = _planned[original];
+        cleared &= to.Padded;
+        if (from.Equals(to) && !cleared)
             return value;
+        if (_moved.TryGetValue((original, to, cleared), out var moved))
+            return moved;
         // Moving the numbers belongs to the call that made them, not to whichever reads them first.
         using var scope = ScopeExit.As(original);
-        if (!_whole.TryGetValue(original, out var whole))
-            _whole[original] = whole = layout.Kind == SpreadKind.Partial
-                ? new Tensor(Op.AddUp, value.Sizes, [value]) { Type = value.Type }
-                : new Tensor(Op.Gather, original.Sizes, [value], [layout.Axis]) { Type = value.Type };
-        return whole;
+        if (cleared)
+            moved = new Tensor(Op.Clear, to.Sizes(original.Sizes), [Moved(original, to)])
+            {
+                Type = value.Type, Moving = new(original.Sizes, to, to)
+            };
+        else if (original.Op == Op.Fill && !to.IsPartial())
+            // A number that is everywhere the same needs no moving.
+            moved = Tensor.Fill(original.Value, to.Sizes(original.Sizes));
+        else
+            moved = new Tensor(Op.Move, to.Sizes(original.Sizes), [value])
+            {
+                Type = value.Type, Moving = new(original.Sizes, from, to)
+            };
+        return _moved[(original, to, cleared)] = moved;
     }
 
-    /// <summary>The value split along this axis, whose size the devices must be able to share evenly.</summary>
-    public Tensor SplitOn(Tensor original, int axis)
+    private (Tensor, Layout) Step(Tensor t)
     {
-        var (value, layout) = _planned[original];
-        if (layout == Layout.Split(axis))
-            return value;
-        int[] sizes = Shared(original.Sizes, axis);
-        using var scope = ScopeExit.As(original);
-        // A number that is everywhere the same needs no cutting.
-        return original.Op == Op.Fill
-            ? Tensor.Fill(original.Value, sizes)
-            : new Tensor(Op.Share, sizes, [Whole(original)], [axis]) { Type = value.Type };
-    }
-
-    /// <summary>The sizes of one device's share along an axis.</summary>
-    public int[] Shared(int[] sizes, int axis)
-    {
-        if (sizes[axis] % _devices != 0)
-            throw new InvalidOperationException($"{Tensor.Describe(sizes)} cannot be shared evenly among {_devices} devices.");
-        int[] shared = [.. sizes];
-        shared[axis] /= _devices;
-        return shared;
-    }
-
-    /// <summary>Whether the devices can share this many evenly.</summary>
-    public bool CanShare(int size) => size % _devices == 0;
-
-    /// <summary>How the numbers of a value are spread over the devices.</summary>
-    public Layout At(Tensor original) => _planned[original].Layout;
-
-    /// <summary>What a device holds of a value, as it is spread.</summary>
-    public Tensor Held(Tensor original) => _planned[original].Value;
-
-    /// <summary>The same operation on other inputs.</summary>
-    public static Tensor Again(Tensor step, int[] sizes, Tensor[] inputs, int[]? args = null)
-        => step.Resized(sizes, inputs, args ?? step.Args);
-
-    /// <summary>With every input whole, and so is what comes out.</summary>
-    public (Tensor, Layout) AllWhole(Tensor step)
-        => (Again(step, step.Sizes, [.. step.Inputs.Select(Whole)]), Layout.Whole);
-
-    /// <summary>
-    /// The axis of the other shape along which the same numbers are split as along this one, or null if there is none. It
-    /// is the one with as many numbers in front of it, if the devices can share it evenly.
-    /// </summary>
-    public int? Moved(int[] from, int axis, int[] to)
-    {
-        long before = 1;
-        for (int d = 0; d < axis; d++)
-            before *= from[d];
-        long inFront = 1;
-        for (int d = 0; d < to.Length; d++)
+        int count = t.Inputs.Length;
+        var result = Layout.Whole(_mesh);
+        var targets = new Layout[count];
+        Array.Fill(targets, result);
+        var kept = new bool[count];
+        var cleared = new bool[count];
+        Layout[] now = [.. t.Inputs.Select(x => _planned[x].Layout)];
+        var held = new Entry[count];
+        for (int d = 0; d < _mesh.Rank; d++)
         {
-            if (inFront == before && to[d] % _devices == 0)
-                return d;
-            inFront *= to[d];
+            if (_mesh.Size(d) == 1 || count == 0)
+                continue;
+            for (int i = 0; i < count; i++)
+                held[i] = now[i][d];
+            var way = t.Operation.Plan(t, held);
+            var (cuts, inResult) = Cuts(t, way, d, targets, result, held);
+            if (cuts is null)
+                (way, cuts, inResult) = (
+                    new(Use.Whole, [.. way.Inputs.Select(u => u.Kind == UseKind.Kept ? u : Use.Whole)]), new Cut?[count], null);
+            for (int i = 0; i < count; i++)
+            {
+                var use = way.Inputs[i];
+                kept[i] |= use.Kind == UseKind.Kept;
+                targets[i] = targets[i].With(d, use.Kind switch
+                {
+                    UseKind.Split => Entry.Split(use.Axis, cuts[i]!),
+                    UseKind.Partial => Entry.Partial,
+                    _ => Entry.Whole
+                });
+                // What is added up must not hold padding that is not 0.
+                if (use.Kind == UseKind.Split && (way.Result.Kind == UseKind.Partial || way.Cleared == i))
+                    cleared[i] = true;
+            }
+            result = result.With(d, way.Result.Kind switch
+            {
+                UseKind.Split => Entry.Split(way.Result.Axis, inResult!),
+                UseKind.Partial => Entry.Partial,
+                _ => Entry.Whole
+            });
         }
-        return null;
+        Tensor[] inputs = [.. t.Inputs.Select((x, i) => kept[i] ? _planned[x].Value : Moved(x, targets[i], cleared[i]))];
+        // A matrix in bytes whose rows are split: the engine takes of the other's bytes those that go with them.
+        var cut = t.Op == Op.ByteMatMul && Enumerable.Range(0, _mesh.Rank).Any(d => targets[1][d].On(0))
+            ? new Moving(t.Inputs[1].Sizes, Layout.Whole(_mesh), targets[1])
+            : null;
+        return (t.Resized(result.Sizes(t.Sizes), inputs, t.Args, cut), result);
+    }
+
+    // The cut of each split input, and of the result, along one direction; null if there is no cut that suits all.
+    private (Cut?[]? Inputs, Cut? Result) Cuts(Tensor t, Way way, int direction, Layout[] targets, Layout result, Entry[] held)
+    {
+        var cuts = new Cut?[t.Inputs.Length];
+        // How long the axis is on each of those, after the directions before this one.
+        var extents = new List<(int Input, int Extent)>();
+        for (int i = 0; i < cuts.Length; i++)
+            if (way.Inputs[i] is { Kind: UseKind.Split, Axis: var axis })
+                extents.Add((i, targets[i].Sizes(t.Inputs[i].Sizes)[axis]));
+        if (extents.Count == 0)
+            return way.Result.Kind == UseKind.Split ? (null, null) : (cuts, null);
+
+        // The cut that an input already has, so that it need not move; else parts as equal as can be.
+        Cut? one = null;
+        foreach (var (i, extent) in extents)
+            if (held[i].On(way.Inputs[i].Axis) && held[i].Cut!.Extent == extent)
+            {
+                one = held[i].Cut;
+                break;
+            }
+        one ??= Cut.Of(extents.Min(e => e.Extent), _mesh.Size(direction));
+        if (way.EvenOnly && one.Padded)
+            return (null, null);
+        foreach (var (i, extent) in extents)
+            if ((cuts[i] = one.Scaled(extent)) is null)
+                return (null, null);
+        if (way.Result.Kind != UseKind.Split)
+            return (cuts, null);
+        var inResult = one.Scaled(result.Sizes(t.Sizes)[way.Result.Axis]);
+        return inResult is null ? (null, null) : (cuts, inResult);
     }
 }
 
-/// <summary>How the numbers of a value are spread over the devices.</summary>
-internal readonly record struct Layout(SpreadKind Kind, int Axis)
+internal static class Layouts
 {
-    public static Layout Whole => default;
-
-    /// <summary>Each device has its share of one axis, in the order of the devices.</summary>
-    public static Layout Split(int axis) => new(SpreadKind.Split, axis);
-
-    /// <summary>Each device has a part of every number, and their sum is the number.</summary>
-    public static Layout Partial => new(SpreadKind.Partial, 0);
+    public static bool IsPartial(this Layout layout)
+    {
+        for (int d = 0; d < layout.Rank; d++)
+            if (layout[d].Holds == Holds.Partial)
+                return true;
+        return false;
+    }
 }
-
-internal enum SpreadKind { Whole, Split, Partial }

@@ -248,10 +248,19 @@ public sealed class Step(
         // A step with a cache writes a text bit by bit, which more devices would not make faster.
         var engine = Engine.Current;
         int count = (devices ?? (training ? Devices.All : Devices.One)).Of(engine.Devices);
-        int rows = inputs.Length > 0 && inputs[0].Shape.Length > 0 ? inputs[0].Shape[0] : 0;
-        // A weight in a small form is not split.
-        int[] splits = [.. used.Select(s => s.Small is null ? s.SplitAxis : -1), .. caches.Select(_ => -1)];
-        var program = engine.Compile(graph, new(caches.Length > 0 ? 1 : count, rows, splits)).Prepare(frozen);
+        Together together = default;
+        if (count > 1 && caches.Length == 0)
+        {
+            var mesh = Mesh.For(count, used.Any(s => s.SplitAxis >= 0));
+            // Random numbers are drawn for rows; the rows of an optimizer that wait are rows of a table, not of the batch.
+            Role[] roles =
+            [
+                .. inputs.Select(v => v.PerRow ? Role.Rows : Role.Same), .. recording.Randoms.Select(_ => Role.Rows),
+                .. earlier.Select(_ => Role.Same)
+            ];
+            together = new(mesh, roles, [.. weights.Select((w, i) => Layout.Declared(w, used[i].SplitAxis, mesh))]);
+        }
+        var program = engine.Compile(graph, together).Prepare(frozen);
         var tableSizes = graph.TableSizes();
 
         // A weight or what is remembered about it, a state of the network, or gradients that are being added up.
@@ -267,6 +276,7 @@ public sealed class Step(
         Forgets |= recording.Forgets;
         return new(
             [.. inputs.Select(v => v.Shape.ToArray())],
+            [.. inputs.Select(v => v.PerRow)],
             program,
             program.Hold(),
             [
@@ -356,6 +366,7 @@ public sealed class Step(
     }
 
     /// <param name="For">The shapes of the inputs that it was recorded for.</param>
+    /// <param name="PerRow">And which of them had rows.</param>
     /// <param name="Program">What was recorded.</param>
     /// <param name="Held">What lasts from run to run: the weights and states in the order of Used, then the caches.</param>
     /// <param name="Inputs">Its arrays: what Run gets, and the random numbers.</param>
@@ -372,6 +383,7 @@ public sealed class Step(
     /// <param name="Waiting">The optimizer rows that wait, and where the outputs of what to add to them start.</param>
     private sealed record Recorded(
         int[][] For,
+        bool[] PerRow,
         IPrepared Program,
         Held Held,
         float[][] Inputs,
@@ -403,7 +415,7 @@ public sealed class Step(
             if (inputs.Length != For.Length)
                 return false;
             for (int i = 0; i < inputs.Length; i++)
-                if (!inputs[i].Shape.AsSpan().SequenceEqual(For[i]))
+                if (!inputs[i].Shape.AsSpan().SequenceEqual(For[i]) || inputs[i].PerRow != PerRow[i])
                     return false;
             // And there is room for just as many rows that wait as there are now.
             foreach (var (rows, _) in Waiting)

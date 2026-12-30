@@ -14,7 +14,7 @@ using System.Text;
 /// A compiled program cannot throw, so a number that names no line of a table, or a position without room, sets a flag:
 /// the code of the check that failed, which is the last result, and which the engine reads before anything is kept.
 /// </remarks>
-internal sealed class StableHlo
+internal sealed partial class StableHlo
 {
     /// <summary>One parameter of the program.</summary>
     /// <param name="Alias">The result that may take its memory, or -1.</param>
@@ -49,21 +49,21 @@ internal sealed class StableHlo
     private int _last;
     private readonly IReadOnlyDictionary<Tensor, Tensor> _scales;
 
-    private readonly int _devices; // that run the program together
+    private readonly Mesh _mesh; // the devices that run the program together
 
-    private StableHlo(int devices, IReadOnlyDictionary<Tensor, Tensor>? scales = null)
-        => (_devices, _scales) = (devices, scales ?? new Dictionary<Tensor, Tensor>());
+    private StableHlo(Mesh mesh, IReadOnlyDictionary<Tensor, Tensor>? scales = null)
+        => (_mesh, _scales) = (mesh, scales ?? new Dictionary<Tensor, Tensor>());
 
     /// <summary>The main program of a step.</summary>
     /// <param name="results">What it gives, each flat or in its shape.</param>
     /// <param name="rows">Row numbers that are to be checked against the lines of their table.</param>
     /// <param name="scales">For each ternary weight, the parameter that is its scale.</param>
-    /// <param name="devices">How many run it at once: the steps may then be those between devices too.</param>
+    /// <param name="mesh">The devices that run it at once: the steps may then be those between devices too. Null: one.</param>
     public static Module Write(
         IReadOnlyList<Parameter> parameters, IReadOnlyList<(Tensor Tensor, bool Flat)> results, Tensor[] steps,
-        IReadOnlyList<(Tensor Rows, int Lines)> rows, IReadOnlyDictionary<Tensor, Tensor> scales, int devices = 1)
+        IReadOnlyList<(Tensor Rows, int Lines)> rows, IReadOnlyDictionary<Tensor, Tensor> scales, Mesh? mesh = null)
     {
-        var writer = new StableHlo(devices, scales);
+        var writer = new StableHlo(mesh ?? new Mesh(1), scales);
         var scope = new Scope(null);
         var head = new StringBuilder();
         foreach (var (parameter, i) in parameters.Select((p, i) => (p, i)))
@@ -96,7 +96,10 @@ internal sealed class StableHlo
         {
             string flag = scope.Flag ?? writer.Let("stablehlo.constant dense<0> : tensor<i32>");
             // A device checks its share of the rows, so all have to hear what any of them found.
-            names.Add(devices > 1 ? writer.AmongDevices(flag, [], "maximum", "i32") : flag);
+            var all = writer._mesh;
+            names.Add(all.Devices > 1
+                ? writer.AmongDevices(flag, [], "maximum", all.Groups([.. Enumerable.Range(0, all.Rank)]), "i32")
+                : flag);
             types.Add("tensor<i32>");
         }
         return writer.Finish(head.ToString(), names, types);
@@ -108,7 +111,7 @@ internal sealed class StableHlo
     /// </summary>
     public static Module WriteRows(int[] table, int rows, int devices = 1)
     {
-        var writer = new StableHlo(devices);
+        var writer = new StableHlo(new Mesh(devices));
         int length = Tensor.Count(table), width = length / table[0];
         string flat = Type([length]), head = $"%arg0: {flat} {{tf.aliasing_output = 0 : i32}}, %arg1: {Type([rows])}, %arg2: {Type([rows * width])}";
         string now = writer.Reshape("%arg0", [length], [table[0], width]);
@@ -121,7 +124,7 @@ internal sealed class StableHlo
     private Module Finish(string head, List<string> names, List<string> types)
     {
         var text = new StringBuilder();
-        text.Append($"module @hpd attributes {{mhlo.num_partitions = 1 : i32, mhlo.num_replicas = {_devices} : i32}} {{\n");
+        text.Append($"module @hpd attributes {{mhlo.num_partitions = 1 : i32, mhlo.num_replicas = {_mesh.Devices} : i32}} {{\n");
         text.Append($"func.func public @main({head}) -> ({string.Join(", ", types)}) {{\n");
         text.Append(_code);
         text.Append(names.Count > 0 ? $"return {string.Join(", ", names)} : {string.Join(", ", types)}\n" : "return\n");
@@ -269,31 +272,17 @@ internal sealed class StableHlo
             $"({Type(sizes)}, tensor<f32>) -> {Type(to)}");
     }
 
-    // Between devices. All of them are one group.
+    // Between devices.
 
-    private string Group => $"dense<[[{List(Enumerable.Range(0, _devices))}]]> : tensor<1x{_devices}xi64>";
+    private static string Groups(int[][] groups)
+        => $"dense<[{List(groups.Select(group => $"[{List(group)}]"))}]> : tensor<{groups.Length}x{groups[0].Length}xi64>";
 
-    /// <summary>The numbers of all devices added up, or the largest of each taken.</summary>
-    private string AmongDevices(string x, IReadOnlyList<int> sizes, string how, string element = "f32")
+    /// <summary>The numbers of each group of devices added up, or the largest of each taken.</summary>
+    private string AmongDevices(string x, IReadOnlyList<int> sizes, string how, int[][] groups, string element = "f32")
         => Let(
             $"\"stablehlo.all_reduce\"({x}) ({{\n^bb0(%x: tensor<{element}>, %y: tensor<{element}>):\n" +
             $"%z = stablehlo.{how} %x, %y : tensor<{element}>\nstablehlo.return %z : tensor<{element}>\n}}) " +
-            $"{{replica_groups = {Group}}} : ({Type(sizes, element)}) -> {Type(sizes, element)}");
-
-    private string GatherShares(string x, int[] share, int[] whole, int axis)
-        => Let(
-            $"\"stablehlo.all_gather\"({x}) {{all_gather_dim = {axis} : i64, replica_groups = {Group}}} : ({Type(share)}) -> {Type(whole)}");
-
-    /// <summary>This device's share: it starts at its number, counted from 0, times what one share holds.</summary>
-    private string Share(string x, int[] whole, int[] share, int axis)
-    {
-        string device = Let("\"stablehlo.replica_id\"() : () -> tensor<ui32>");
-        string start = Two("multiply", Convert(device, [], "ui32", "i32"), Int(share[axis]), [], "i32");
-        string zero = Int(0);
-        return Let(
-            $"stablehlo.dynamic_slice {x}, {List(share.Select((_, d) => d == axis ? start : zero))}, sizes = [{List(share)}] : " +
-            $"({Type(whole)}, {List(share.Select(_ => "tensor<i32>"))}) -> {Type(share)}");
-    }
+            $"{{replica_groups = {Groups(groups)}}} : ({Type(sizes, element)}) -> {Type(sizes, element)}");
 
     // Checks. The flag of a scope is the largest code of a check that failed in it.
 
@@ -360,7 +349,7 @@ internal sealed class StableHlo
     private string Step(Tensor t, Scope scope)
     {
         Refuse(t);
-        if (t.Type != ElementType.Float32 || t.Inputs.Where((x, i) => !(t.Op == Op.ByteMatMul && i == 1) && t.Op != Op.Widen).Any(x => x.Type != ElementType.Float32))
+        if (t.Op is not (Op.Move or Op.Clear) && t.Type != ElementType.Float32 || t.Inputs.Where((x, i) => !(t.Op == Op.ByteMatMul && i == 1) && t.Op is not (Op.Widen or Op.Move or Op.Clear)).Any(x => x.Type != ElementType.Float32))
             throw new NotSupportedException($"The PJRT engine does {t.Op} of float numbers only.");
         int[] sizes = t.Sizes;
         string In(int i) => scope[t.Inputs[i]];
@@ -372,12 +361,10 @@ internal sealed class StableHlo
                 return Call(t, scope);
             case Op.Widen: // the engine gave the floats already
                 return In(0);
-            case Op.AddUp:
-                return AmongDevices(In(0), sizes, "add");
-            case Op.Gather:
-                return GatherShares(In(0), Of(0), sizes, t.Args[0]);
-            case Op.Share:
-                return Share(In(0), Of(0), sizes, t.Args[0]);
+            case Op.Move:
+                return Move(In(0), t.Moving!);
+            case Op.Clear:
+                return Cleared(In(0), sizes, t.Moving!);
             case Op.Fill:
                 return Number(t.Value, sizes);
             case Op.Constant:
@@ -726,12 +713,26 @@ internal sealed class StableHlo
         string factor = Spread(Two("divide", Number(1, one), step, one), one, x, [0]);
         string bytes = Unary("round_nearest_even", Two("multiply", a, factor, x), x);
         bytes = Two("minimum", Two("maximum", bytes, Number(-127, x), x), Number(127, x), x);
+        // Of the bytes of a row, those that go with the rows of the matrix that this device has.
+        int[] bytesOf = x;
+        if (t.Moving is { } cut)
+            for (int d = 0; d < cut.To.Rank; d++)
+                if (cut.To[d].On(0))
+                {
+                    bytes = Mine(bytes, bytesOf, d, Entry.Split(1, cut.To[d].Cut!));
+                    bytesOf = With(bytesOf, 1, cut.To[d].Cut!.Longest);
+                }
         string sums = Let(
-            $"stablehlo.dot_general {bytes}, {scope[t.Inputs[1]]}, contracting_dims = [1]x[0] : ({Type(x)}, {Type(t.Inputs[1].Sizes)}) -> {Type(sizes)}");
+            $"stablehlo.dot_general {bytes}, {scope[t.Inputs[1]]}, contracting_dims = [1]x[0] : ({Type(bytesOf)}, {Type(t.Inputs[1].Sizes)}) -> {Type(sizes)}");
         string result = Two("multiply", sums, Spread(step, one, sizes, [0]), sizes);
         // A ternary matrix is given as -1, 0 and 1, so that its scale comes last, as in the built-in engine.
         if (t.Inputs[1].Type == ElementType.Ternary)
-            result = Two("multiply", result, Spread(scope[_scales[t.Inputs[1]]], [], sizes, []), sizes);
+        {
+            var leaf = t.Inputs[1];
+            while (leaf.Op is Op.Move or Op.Clear)
+                leaf = leaf.Inputs[0];
+            result = Two("multiply", result, Spread(scope[_scales[leaf]], [], sizes, []), sizes);
+        }
         string bad = Spread(finite, one, sizes, [0], "i1");
         return Select(bad, result, Number(float.NaN, sizes), sizes);
     }

@@ -24,8 +24,11 @@ internal abstract class Operation(Op op)
     public virtual void Gradient(Tensor node, Tensor g, Func<Tensor, bool> needed, Action<Tensor, Func<Tensor>> add)
         => throw new NotSupportedException($"{Name} has no gradient.");
 
-    /// <summary>What each of several devices computes of a node, and how the result is spread over them.</summary>
-    public virtual (Tensor, Layout) Plan(Tensor node, Planner planner)
+    /// <summary>
+    /// How the devices along one direction of a mesh compute a node, from what they hold of its inputs. A rule asks for
+    /// nothing to move that does not have to.
+    /// </summary>
+    public virtual Way Plan(Tensor node, ReadOnlySpan<Entry> inputs)
         => throw new NotSupportedException($"{Name} does not say yet how several devices compute it.");
 
     public static Operation Of(Op op)
@@ -46,7 +49,7 @@ internal abstract class Operation(Op op)
             new MatrixProduct(), new TransposedProduct(), new ByteProduct(), new Attention(),
             new Convolution(), new ConvolutionInput(), new ConvolutionWeight(), new MaximumPool(), new MaximumPoolBack(),
             new Lookup(), new Scattering(), new Writing(), new Searching(Op.FirstAt), new Searching(Op.Order), new Looping(),
-            new BetweenDevice(Op.Share), new BetweenDevice(Op.Gather), new BetweenDevice(Op.AddUp)
+            new BetweenDevice(Op.Move), new BetweenDevice(Op.Clear)
         ];
         foreach (var operation in made)
             all[(int)operation.Op] = operation;
@@ -60,7 +63,7 @@ internal sealed class Outside(Op op) : Operation(op);
 /// <summary>Numbers that the step itself holds, the same on every device.</summary>
 internal sealed class Given(Op op) : Operation(op)
 {
-    public override (Tensor, Layout) Plan(Tensor node, Planner planner) => planner.AllWhole(node);
+    public override Way Plan(Tensor node, ReadOnlySpan<Entry> inputs) => Way.Whole(node);
 }
 
 /// <summary>What <see cref="Planner"/> puts into a program. It is never planned or differentiated itself.</summary>

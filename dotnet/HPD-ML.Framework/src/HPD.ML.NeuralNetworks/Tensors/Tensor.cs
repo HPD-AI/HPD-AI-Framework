@@ -44,6 +44,9 @@ public sealed partial class Tensor
     internal float[]? Data { get; private init; }
     internal Loop? Loop { get; init; }
 
+    /// <summary>What a planned <see cref="Op.Move"/>, <see cref="Op.Clear"/> or cut inside an operation is about.</summary>
+    internal Moving? Moving { get; init; }
+
     /// <summary>The call of a module that made it, or null outside all of them, and for inputs and weights.</summary>
     internal Scope? Scope { get; private init; }
 
@@ -60,11 +63,11 @@ public sealed partial class Tensor
     internal IEnumerable<Tensor> Links => Custom is { } custom ? Inputs.Concat(custom.Of) : Inputs;
 
     internal Tensor With(Tensor[] inputs, (Tensor[], Func<Tensor, Tensor[]>)? custom)
-        => new(Operation, Sizes, inputs, Args, Value) { Type = Type, Data = Data, Loop = Loop, Custom = custom, Scope = Scope, IsBackward = IsBackward };
+        => new(Operation, Sizes, inputs, Args, Value) { Type = Type, Data = Data, Loop = Loop, Moving = Moving, Custom = custom, Scope = Scope, IsBackward = IsBackward };
 
     /// <summary>The same operation with other sizes on other inputs, as one device of several runs it.</summary>
-    internal Tensor Resized(int[] sizes, Tensor[] inputs, int[] args)
-        => new(Operation, sizes, inputs, args, Value) { Type = Type, Data = Data, Loop = Loop, Scope = Scope, IsBackward = IsBackward };
+    internal Tensor Resized(int[] sizes, Tensor[] inputs, int[] args, Moving? moving = null)
+        => new(Operation, sizes, inputs, args, Value) { Type = Type, Data = Data, Loop = Loop, Moving = moving, Scope = Scope, IsBackward = IsBackward };
 
     /// <summary>One fixed number.</summary>
     public static implicit operator Tensor(float value) => Fill(value);

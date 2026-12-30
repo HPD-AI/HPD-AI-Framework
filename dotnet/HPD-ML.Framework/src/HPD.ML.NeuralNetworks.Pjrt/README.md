@@ -33,8 +33,9 @@ one GPU unless told otherwise.
 
 - **It has only run on the several devices that the CPU plugin offers, never on two GPUs.** Nothing was measured, so no
   speed is claimed.
-- Choose a `BatchSize` that the number of GPUs divides. Another batch, such as a smaller last one, is computed by each
-  GPU whole: as right, and no faster.
+- Any batch is shared, a smaller last one too. Where the GPUs cannot take as many rows each, some take one more, and every
+  GPU still needs the room and time of the largest share, so a `BatchSize` that their number divides wastes none.
+- Values that have no rows, such as a table every row looks into, are not shared: `new Values(...) { PerRow = false }`.
 - One machine only, and at most 127 devices.
 
 ### A model that does not fit one GPU
@@ -52,9 +53,13 @@ exchanged after them. A weight of your own is split with `new Weight { Split = 0
 about a split weight is split with it.
 
 - You choose what is split. Nothing is chosen for you by memory.
-- With any split weight, every GPU takes the whole batch: the GPUs share the work within a row, not the rows. Splitting
-  both at once is not built.
-- The number of GPUs must divide the split size, or the step is refused.
+- With split weights and 4 GPUs or more that can be arranged in two directions, the rows are shared along one and the
+  weights split along the other: with 4 GPUs, 2 share the rows and each pair splits the weights. With 2 or 3, or another
+  prime number, all of them split the weights and each takes the whole batch.
+- A size that the GPUs cannot share evenly, such as 12 heads on 8, is split into parts that differ by at most one; a
+  smaller part takes the room of the largest. Weights in 8 or 4 bits are cut at multiples of 32 and ternary ones at
+  multiples of 4, so a small axis of those may give some GPUs nothing.
+- An operation of your own that adds up along an axis is split along it only if every GPU gets as much.
 - What is split goes by the numbers alone: a result is that of one GPU whatever you split. A split that does not fit the
   network, such as two `Outputs` layers in a row, moves whole weights between GPUs and saves less.
 - The whole weight is still built, saved and loaded in the main memory of the machine, in one piece.

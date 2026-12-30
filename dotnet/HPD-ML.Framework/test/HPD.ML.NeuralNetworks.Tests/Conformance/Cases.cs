@@ -25,12 +25,13 @@ internal sealed record Variant(string Name, int[] Rows, Func<int, Use> At, bool 
 /// <summary>A case with its number of rows: what to compile and what to give it.</summary>
 internal sealed class Built
 {
-    public Built(Variant variant, int rows)
+    /// <param name="held">Which leaves are weights of the graph, not inputs. Null: none.</param>
+    public Built(Variant variant, int rows, Func<int, bool>? held = null)
     {
         Name = $"{variant.Name}, {rows} rows";
         Rows = rows;
         Use = variant.At(rows);
-        Inputs = [.. Use.Leaves.Select(l => new Tensor(Op.Input, l.Sizes))];
+        Inputs = [.. Use.Leaves.Select((l, i) => new Tensor(held?.Invoke(i) == true ? Op.Weight : Op.Input, l.Sizes))];
         Output = Use.Build(Inputs);
     }
 
@@ -40,7 +41,10 @@ internal sealed class Built
     public Tensor[] Inputs { get; }
     public Tensor Output { get; }
 
-    public Graph Forward => new(Inputs, [Output]);
+    public Graph Forward => Of(Output);
+
+    private Graph Of(params Tensor[] outputs)
+        => new([.. Inputs.Where(x => x.Op == Op.Input)], outputs, [.. Inputs.Where(x => x.Op == Op.Weight)]);
 
     /// <summary>The result, and the gradient of one number made of it for every input that has one.</summary>
     public Graph WithGradients
@@ -55,7 +59,7 @@ internal sealed class Built
             var gradients = Gradients.Core(loss, [.. wanted]);
             var lost = wanted.Where(x => !gradients.ContainsKey(x)).ToArray();
             Assert.True(lost.Length == 0 || Output.Op is Op.IsPositive or Op.Round or Op.ByteMatMul or Op.IsEqual or Op.Order, $"{Name}: there is no gradient for {lost.FirstOrDefault()}.");
-            return new(Inputs, [Output, .. wanted.Where(gradients.ContainsKey).Select(x => gradients[x])]);
+            return Of([Output, .. wanted.Where(gradients.ContainsKey).Select(x => gradients[x])]);
         }
     }
 

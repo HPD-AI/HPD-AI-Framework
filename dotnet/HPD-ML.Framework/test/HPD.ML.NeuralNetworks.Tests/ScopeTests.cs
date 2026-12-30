@@ -189,13 +189,16 @@ public class ScopeTests
             var graph = new Graph(
                 [x], [loss], weights, [.. weights.Select((w, i) => new Update(i, w - gradients.Single(g => g.Key.Leaf == w).Value))]);
 
-            var (plan, _) = Planner.Plan(graph, devices: 2, rows: 4, splits);
+            // The rows shared by two devices, or else the first weight by two.
+            var mesh = splits is null ? new Mesh(2, 1) : new Mesh(1, 2);
+            var (plan, _, _) = Planner.Plan(
+                graph, mesh, [Role.Rows], splits is null ? null : [.. weights.Select((w, i) => Layout.Declared(w, splits[i], mesh))]);
 
             var before = graph.Steps.Where(t => t.Op is not (Op.Input or Op.Weight)).ToArray();
             var after = plan.Steps.Where(t => t.Op is not (Op.Input or Op.Weight)).ToArray();
             static (Scope?, bool)[] Of(Tensor[] steps) => [.. steps.Select(t => (t.Scope, t.IsBackward)).Distinct()];
             Assert.Equal(Of(before).ToHashSet(), Of(after).ToHashSet());
-            var moved = after.Where(t => t.Op is Op.AddUp or Op.Gather or Op.Share).ToArray();
+            var moved = after.Where(t => t.Op is Op.Move or Op.Clear).ToArray();
             Assert.NotEmpty(moved);
             // Numbers are moved in the call that made them.
             Assert.All(moved.Where(t => t.Inputs[0].Op is not (Op.Input or Op.Weight)), t => Assert.Same(t.Inputs[0].Scope, t.Scope));

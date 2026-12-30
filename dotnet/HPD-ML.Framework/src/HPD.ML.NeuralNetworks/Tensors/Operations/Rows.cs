@@ -8,16 +8,17 @@ internal sealed class Lookup() : Operation(Op.Take)
         add(a, () => new Tensor(Op.AddAt, a.Sizes, [g, t.Inputs[1]]));
     }
 
-    public override (Tensor, Layout) Plan(Tensor t, Planner planner)
+    public override Way Plan(Tensor t, ReadOnlySpan<Entry> inputs)
     {
+        Entry table = inputs[0], ids = inputs[1];
         // Each device has some of the numbers of every line of the table.
-        if (planner.At(t.Inputs[0]) is { Kind: SpreadKind.Split, Axis: 1 } part && planner.At(t.Inputs[1]).Kind == SpreadKind.Whole
-            && t.Sizes.Length == 2)
-            return (Planner.Again(t, planner.Shared(t.Sizes, 1), [planner.Held(t.Inputs[0]), planner.Whole(t.Inputs[1])]), part);
-        // The rows that are picked, and the whole table they are picked from.
-        if (planner.At(t.Inputs[1]) is not { Kind: SpreadKind.Split } picked)
-            return planner.AllWhole(t);
-        return (Planner.Again(t, planner.Shared(t.Sizes, picked.Axis), [planner.Whole(t.Inputs[0]), planner.Held(t.Inputs[1])]), picked);
+        if (table.On(1) && ids.Holds == Holds.Whole)
+            return new(Use.Split(t.Sizes.Length - 1), Use.Split(1), Use.Whole);
+        // The rows that are picked, and the whole table they are picked from. Row numbers are checked, so padding of
+        // them has to be a row that there is.
+        return ids.Holds == Holds.Split
+            ? new(Use.Split(ids.Axis), Use.Whole, Use.Split(ids.Axis)) { Cleared = 1 }
+            : Way.Whole(t);
     }
 }
 
@@ -26,15 +27,17 @@ internal sealed class Scattering() : Operation(Op.AddAt)
     public override void Gradient(Tensor t, Tensor g, Func<Tensor, bool> needed, Action<Tensor, Func<Tensor>> add)
         => add(t.Inputs[0], () => Tensor.Take(g, t.Inputs[1]));
 
-    public override (Tensor, Layout) Plan(Tensor t, Planner planner)
+    public override Way Plan(Tensor t, ReadOnlySpan<Entry> inputs)
     {
         // Lines added into a table: each device adds its own, and the tables are parts of the sum.
-        Tensor lines = t.Inputs[0], ids = t.Inputs[1];
-        if (planner.At(lines) == Layout.Split(1) && planner.At(ids).Kind == SpreadKind.Whole && t.Sizes.Length == 2)
-            return (Planner.Again(t, planner.Shared(t.Sizes, 1), [planner.Held(lines), planner.Whole(ids)]), Layout.Split(1));
-        if ((planner.At(lines) != Layout.Split(0) && planner.At(ids) != Layout.Split(0)) || lines.Sizes[0] != ids.Sizes[0])
-            return planner.AllWhole(t);
-        return (Planner.Again(t, t.Sizes, [planner.SplitOn(lines, 0), planner.SplitOn(ids, 0)]), Layout.Partial);
+        int width = t.Inputs[0].Sizes.Length - 1;
+        Entry lines = inputs[0], ids = inputs[1];
+        if (width > 0 && lines.On(width) && ids.Holds == Holds.Whole)
+            return new(Use.Split(1), Use.Split(width), Use.Whole);
+        // Cut along their first axis, the row numbers and their lines go together.
+        return (width > 0 && lines.On(0)) || ids.On(0)
+            ? new(Use.Partial, Use.Split(0), Use.Split(0))
+            : Way.Whole(t);
     }
 }
 
@@ -58,7 +61,7 @@ internal sealed class Writing() : Operation(Op.Put)
             Turned() * (1f - new Tensor(Op.AddAt, [rows, width], [Tensor.Fill(1, length, width), Places()])), a));
     }
 
-    public override (Tensor, Layout) Plan(Tensor t, Planner planner) => planner.AllWhole(t);
+    public override Way Plan(Tensor t, ReadOnlySpan<Entry> inputs) => Way.Whole(t);
 }
 
 /// <summary>Places in a list: which place is found does not change a little when a number does.</summary>
@@ -66,7 +69,7 @@ internal sealed class Searching(Op op) : Operation(op)
 {
     public override bool HasGradient => false;
 
-    public override (Tensor, Layout) Plan(Tensor t, Planner planner) => planner.AllWhole(t);
+    public override Way Plan(Tensor t, ReadOnlySpan<Entry> inputs) => Way.Whole(t);
 }
 
 internal sealed class Looping() : Operation(Op.While)
@@ -77,5 +80,5 @@ internal sealed class Looping() : Operation(Op.While)
             add(to, () => part);
     }
 
-    public override (Tensor, Layout) Plan(Tensor t, Planner planner) => planner.AllWhole(t);
+    public override Way Plan(Tensor t, ReadOnlySpan<Entry> inputs) => Way.Whole(t);
 }
