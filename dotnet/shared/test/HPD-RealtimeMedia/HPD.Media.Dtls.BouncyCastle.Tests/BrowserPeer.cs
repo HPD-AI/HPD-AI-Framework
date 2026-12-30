@@ -30,7 +30,7 @@ internal sealed class BrowserPeer : IAsyncDisposable
     private readonly List<IAsyncDisposable> running = [];
     private bool called;
 
-    public BrowserPeer(RtpCodecCapability[]? audio = null)
+    public BrowserPeer(RtpCodecCapability[]? audio = null, bool data = false, bool dataWithVideo = false)
     {
         Connection = WebRtcPeerConnection.Create(new WebRtcPeerConnectionOptions
         {
@@ -38,7 +38,9 @@ internal sealed class BrowserPeer : IAsyncDisposable
             Srtp = new Protectors(),
             FormatRules = AudioSdpFormatRules.Default.With(VideoSdpFormatRules.Default),
             Codecs = new RtpCodecCapabilities { Audio = audio ?? [Pcmu], Video = [Vp8, H264] },
-            BindAddress = IPAddress.Loopback
+            BindAddress = IPAddress.Loopback,
+            EnableDataChannelSection = data,
+            DataChannelSectionRequiresVideo = dataWithVideo
         });
     }
 

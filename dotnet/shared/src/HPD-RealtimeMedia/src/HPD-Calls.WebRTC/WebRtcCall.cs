@@ -138,6 +138,8 @@ public sealed class WebRtcCall : RtpCall
     private readonly List<Section> sections = [];
     private readonly RtpVideoChannel? camera;
     private readonly RtpVideoChannel? screen;
+    private readonly VideoControlChannel? control;
+    private Task controlTask = Task.CompletedTask;
     private readonly string mediaStream = "hpd-" + RandomToken();
     private readonly string screenStream = "hpd-" + RandomToken();
     private Section? audioRunning;
@@ -171,8 +173,16 @@ public sealed class WebRtcCall : RtpCall
         if (options.Video is { Codecs.Capabilities.Count: > 0 } video)
         {
             var budget = new RtpVideoBudget(video.MaxBitrate);
+            control = new VideoControlChannel(ApplyPeerRequest, TimeProvider, logger, id);
             camera = CreateChannel(Video, video, RtpVideoRole.Camera, budget);
             screen = CreateChannel(Screen, video, RtpVideoRole.Screen, budget);
+
+            // Opened at once, so that nothing the peer sends on it can arrive before it: it is served once the peer connection has
+            // negotiated the data channel section, which an exchange with video brings.
+            using (logger.BeginScope(new CallLogScope(id)))
+            {
+                controlTask = control.RunAsync(connection, ending);
+            }
         }
     }
 
@@ -180,7 +190,12 @@ public sealed class WebRtcCall : RtpCall
     public override CallMediaKinds Media => media;
 
     private RtpVideoChannel CreateChannel(CallVideo video, RtpVideoOptions options, RtpVideoRole role, RtpVideoBudget budget) =>
-        new(SupportVideo(video, options.InboundFrameCapacity), options, role, budget, CaptureTimeline, TimeProvider, loggerFactory);
+        new(SupportVideo(video, options.InboundFrameCapacity), options, role, budget, CaptureTimeline, TimeProvider, loggerFactory,
+            askPeer: wanted => control!.Want(role, wanted));
+
+    // What the peer asks of the picture this side sends it.
+    private void ApplyPeerRequest(RtpVideoRole role, VideoReceiveRequest request) =>
+        (role == RtpVideoRole.Camera ? camera : screen)!.SetPeerRequest(request);
 
     private static string RandomToken() => Convert.ToHexString(RandomNumberGenerator.GetBytes(12)).ToLowerInvariant();
 
@@ -465,6 +480,8 @@ public sealed class WebRtcCall : RtpCall
         {
         }
 
+        await controlTask.ConfigureAwait(false);
+
         // Under the negotiation lock, so that no exchange under way starts a pipeline after these are disposed.
         await negotiation.WaitAsync(CancellationToken.None).ConfigureAwait(false);
         try
@@ -533,7 +550,11 @@ public sealed class WebRtcCall : RtpCall
                 IcePolicy = options.IcePolicy,
                 IceTcp = options.IceTcp,
                 GatheringTimeout = options.GatheringTimeout,
-                LoggerFactory = options.LoggerFactory
+                LoggerFactory = options.LoggerFactory,
+
+                // A call with video has a data channel for receive requests (design V-S6 section 7.1); an audio call has none.
+                EnableDataChannelSection = options.Video is { Codecs.Capabilities.Count: > 0 },
+                DataChannelSectionRequiresVideo = true
             });
         }
         catch (IOException ex)

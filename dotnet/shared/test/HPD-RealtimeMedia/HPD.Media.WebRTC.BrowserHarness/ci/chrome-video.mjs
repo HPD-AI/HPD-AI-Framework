@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // The acceptance run of browser video (V-S5 design 8): starts the BrowserHarness, drives /video (the built TypeScript client)
-// in the browser through the nine paths, each with its bar, and writes every number, passed or not, to chrome-video.json and
+// in the browser through the ten paths, each with its bar, and writes every number, passed or not, to chrome-video.json and
 // chrome-video.md in the output directory. Exits 1 when a bar is missed. See README.md beside this file for the paths.
 //
 //   node chrome-video.mjs [--channel chrome] [--libopus PATH] [--out DIR] [--address A] [--paths shaper,1,2,...]
@@ -618,10 +618,132 @@ async function videoOnly() {
   }
 }
 
+/** Polls until `check` says something, and returns it with the milliseconds it took; null after `limitMs`. */
+async function timeUntil(check, limitMs = 5000) {
+  const started = Date.now();
+  while (Date.now() - started < limitMs) {
+    const value = await check();
+    if (value) return { ms: Date.now() - started, value };
+    await sleep(50);
+  }
+  return { ms: null, value: null };
+}
+
+async function nobodyReads() {
+  await network();
+  await post('/video/reads?camera=0');
+  const call = await open();
+  try {
+    // The page keeps its size, as paths 1 and 3 do: left to itself Chrome starts a 720p source smaller and takes its
+    // time, and it scales what it is asked to scale from that, so fewer than the pixels asked for arrive for a while.
+    await call.connect({ camera: true, maintainResolution: true });
+    const stopped = await timeUntil(async () => (await call.run('sending')).active === false);
+    await sleep(Math.max(0, 2000 - (Date.now() - call.connectedAt)));
+    const at2s = await call.run('sending');
+    await call.during(3000);
+    const later = await call.run('sending');
+    const nothing = { stoppedAfterMs: stopped.ms === null ? null : Date.now() - call.connectedAt > 2000 ? stopped.ms : null,
+      framesAt2s: at2s.frames, framesAfter5s: later.frames, active: later.active, delivered: call.server.camera.length, sendPause: call.server.status.camera.state.sendPause,
+      receivePause: call.server.status.camera.state.receivePause };
+    bar('nobody reads the camera: the page sends nothing', 'within 2 s of connecting; no frame encoded in the 3 s after',
+      nothing, stopped.ms !== null && stopped.ms <= 2000 && later.active === false && later.frames === at2s.frames && call.server.camera.length === 0);
+
+    const readAt = Date.now();
+    await call.control('read');
+    const first = await timeUntil(async () => { await call.collect(); return call.server.camera.length > 0; });
+    const picture = { afterMs: first.ms === null ? null : round(call.server.camera[0][0] - readAt, 0), roundTripMs: round(call.server.status.roundTripMs ?? null) };
+    bar('a read brings the picture', 'within a round trip and a keyframe: 1 s on this path', picture, picture.afterMs !== null && picture.afterMs <= 1000);
+
+    await call.during(2000);
+    const wantAt = Date.now();
+    await call.control('want', 320);
+    const small = await timeUntil(async () => { await call.collect(); return call.server.camera.find(p => p[0] > wantAt && p[3] === 320); });
+    await call.during(1000, 100);
+    const before = await call.run('sending');
+    const beforeAt = Date.now();
+    await call.during(4000);
+    const after = await call.run('sending');
+    const seconds = (Date.now() - beforeAt) / 1000;
+    const arrived = call.server.camera.filter(p => p[0] >= beforeAt);
+    const asked = { followedAfterMs: small.value ? round(small.value[0] - wantAt, 0) : null, widths: [...new Set(arrived.map(p => p[3]))],
+      encodedPerSecond: round((after.frames - before.frames) / seconds), arrivedPerSecond: round(arrived.length / seconds), scale: round(after.scale, 2), maxFrameRate: after.rate };
+    bar('320 wide at 10 pictures a second is what arrives', 'followed within 1 s; every picture 320 wide; 8 to 11 a second encoded and arriving', asked,
+      asked.followedAfterMs !== null && asked.followedAfterMs <= 1000 && asked.widths.join() === '320'
+        && asked.encodedPerSecond >= 8 && asked.encodedPerSecond <= 11 && asked.arrivedPerSecond >= 8 && asked.arrivedPerSecond <= 11);
+    await call.control('want', 0);
+    const full = await timeUntil(async () => { const sent = await call.run('sending'); return sent.scale === 1 && sent.rate === undefined && sent; });
+    bar('wanting all of it again lifts the limits', 'within 1 s', { afterMs: full.ms }, full.ms !== null && full.ms <= 1000);
+
+    // The other direction: the page asks of the server.
+    await call.control('camera', 1);
+    await call.during(3000);
+    await call.run('wish', 'camera', { paused: true });
+    const paused = await timeUntil(async () => { await call.collect(); return String(call.server.status.camera.state.sendPause).includes('Requested'); });
+    await call.during(1000);
+    const shownAtPause = call.shown.video.length;
+    const sentAtPause = call.server.status.camera.sent.frames;
+    await call.during(2000);
+    const halted = { saidAfterMs: paused.ms, sendPause: call.server.status.camera.state.sendPause,
+      shownInTheTwoSecondsAfter: call.shown.video.length - shownAtPause, sentInTheTwoSecondsAfter: call.server.status.camera.sent.frames - sentAtPause };
+    bar('the page pauses the server\'s picture', 'said within 1 s; then nothing sent or shown', halted,
+      paused.ms !== null && paused.ms <= 1000 && halted.shownInTheTwoSecondsAfter === 0 && halted.sentInTheTwoSecondsAfter === 0);
+    const resumeAt = Date.now();
+    await call.run('wish', 'camera', { maxWidth: 320 });
+    const resumed = await timeUntil(async () => { await call.collect(); return call.shown.video.find(p => p[0] > resumeAt); });
+    await call.during(2000);
+    const resumedSmall = { firstAfterMs: resumed.value ? round(resumed.value[0] - resumeAt, 0) : null,
+      widths: [...new Set(call.shown.video.filter(p => p[0] > resumeAt + 1000).map(p => p[3]))] };
+    bar('the page asks for 320 wide, and gets it', 'a picture within 1 s; 320 wide after that', resumedSmall,
+      resumedSmall.firstAfterMs !== null && resumedSmall.firstAfterMs <= 1000 && resumedSmall.widths.join() === '320');
+  } finally {
+    await post('/video/reads?camera=1');
+    await call.close();
+  }
+}
+
+async function receiveLater() {
+  await network();
+  const call = await open();
+  try {
+    await call.connect({ receiveVideo: false });
+    await call.during(4000);
+    const audio = await call.run('sending');
+    const sections = (await call.run('sdp')).filter(l => l.startsWith('m=')).map(l => l.split(' ')[0]);
+    bar('an audio call on a server with video is unchanged', 'one audio section: no video, no data channel',
+      { sections, offeredVideo: audio.video, offeredChannel: audio.channel, heardDb: pageSnr(call).medianDb, serverHearsDb: serverSnr(call).medianDb },
+      sections.join() === 'm=audio' && !audio.video && !audio.channel && pageSnr(call).medianDb >= 30 && serverSnr(call).medianDb >= 30);
+
+    await call.control('camera', 1);
+    const concealedBefore = inbound(await call.report(), 'audio').concealedSamples ?? 0;
+    const missingBefore = call.server.status.audio.missingMs;
+    const askedAt = Date.now();
+    await call.run('receiveVideo', true);
+    const shown = await timeUntil(async () => { await call.collect(); return call.shown.video[0]; });
+    await call.during(4000);
+    const now = await call.run('sending');
+    const concealed = (inbound(await call.report(), 'audio').concealedSamples ?? 0) - concealedBefore;
+    const came = { pictureAfterMs: shown.value ? round(shown.value[0] - askedAt, 0) : null, sameIceCredentials: now.ufrag === audio.ufrag, dataChannel: now.channel,
+      concealedMs: round(concealed / 48, 0), serverMissingMs: round(call.server.status.audio.missingMs - missingBefore, 0),
+      heard: pageSnr(call, askedAt - 500), serverHears: serverSnr(call, askedAt - 500) };
+    bar('setReceiveVideo during a call brings the picture without a gap in the sound', 'picture within 2 s; same ICE credentials; no more than 40 ms concealed or missing', came,
+      came.pictureAfterMs !== null && came.pictureAfterMs <= 2000 && came.sameIceCredentials && came.dataChannel
+        && came.concealedMs <= 40 && came.serverMissingMs <= 40 && came.heard.medianDb >= 30 && came.serverHears.medianDb >= 30);
+
+    await call.run('receiveVideo', false);
+    await call.during(1000);
+    const atOff = call.shown.video.length;
+    await call.during(2000);
+    bar('setReceiveVideo(false) ends the pictures', 'none in the 2 s after the first', { after: call.shown.video.length - atOff }, call.shown.video.length === atOff);
+  } finally {
+    await call.close();
+  }
+}
+
 const all = [
   ['1', 'clean', clean], ['2', '5 % random loss', randomLoss], ['3', '100 ms and 500 kbit/s', narrowPath], ['4', 'camera off and on', offAndOn],
   ['5', 'camera and screen', cameraAndScreen], ['6', 'ICE restart', iceRestart], ['7', 'lip sync', async () => { await lipSync(); await avatar(); }], ['8', 'a server without video', serverWithoutVideo],
-  ['9', 'video only, then the microphone', videoOnly]];
+  ['9', 'video only, then the microphone', videoOnly],
+  ['10', 'receive requests', async () => { await nobodyReads(); await receiveLater(); }]];
 
 async function run(id, title, path) {
   if (only && !only.includes(id)) return;

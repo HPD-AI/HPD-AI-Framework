@@ -238,7 +238,9 @@ public sealed partial class WebRtcPeerConnection
                     negotiationRequests = 0;
                     negotiationNeededRaised = false;
                     RecycleSectionsLocked();
-                    if (options.EnableDataChannelSection && dataMid is null)
+                    if (options.EnableDataChannelSection && dataMid is null &&
+                        (!options.DataChannelSectionRequiresVideo ||
+                         lines.Exists(line => line.Transceiver is { Kind: RtpMediaKind.Video, IsStopping: false, IsStopped: false })))
                     {
                         dataMid = AllocateMidLocked();
                         lines.Add(new Line(dataMid, null));
@@ -1382,6 +1384,19 @@ public sealed partial class WebRtcPeerConnection
         return false;
     }
 
+    private static bool HasVideo(ReadOnlySpan<WebRtcMediaDescription> media)
+    {
+        foreach (WebRtcMediaDescription section in media)
+        {
+            if (section.SdpMedia.Kind == SdpMediaKind.Video && !section.IsRejected)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     /// <summary>
     /// Maps the m-lines of a remote offer to transceivers (RFC 9429 section 5.10): an audio or video section the peer will receive
     /// (sendrecv or recvonly) takes the first transceiver of its kind the application added that no section named; any other new
@@ -1395,6 +1410,7 @@ public sealed partial class WebRtcPeerConnection
         var mapped = new List<Remote>();
         var order = new List<string>();
         ReadOnlySpan<WebRtcMediaDescription> media = offer.MediaDescriptions.Span;
+        bool takesData = options.EnableDataChannelSection && (!options.DataChannelSectionRequiresVideo || dataMid is not null || HasVideo(media));
         for (int i = 0; i < media.Length; i++)
         {
             WebRtcMediaDescription section = media[i];
@@ -1438,7 +1454,7 @@ public sealed partial class WebRtcPeerConnection
                         options.Codecs.For(kind).Count != 0 && CanAnswer(transceiver, section);
                 }
             }
-            else if (IsDataChannelSection(section) && options.EnableDataChannelSection && !section.IsRejected &&
+            else if (IsDataChannelSection(section) && takesData && !section.IsRejected &&
                      (dataMid is null || string.Equals(dataMid, section.Mid, StringComparison.Ordinal)))
             {
                 if (dataMid is null)

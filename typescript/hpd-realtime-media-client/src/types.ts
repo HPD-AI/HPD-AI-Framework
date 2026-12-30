@@ -13,6 +13,24 @@ export type MediaKind = 'audio' | 'video' | 'screen';
  */
 export type MediaRequest = boolean | MediaTrackConstraints | MediaStream;
 
+/** A picture that can be asked for: the server's camera or avatar, or its screen. */
+export type VideoRequestSource = 'camera' | 'screen';
+
+/**
+ * What is wanted of a picture. One value is the whole wish: the newest one replaces the one before, and what it leaves out
+ * is not limited. The sender gives the nearest it has.
+ */
+export interface VideoRequest {
+  /** The widest picture wanted, a whole number from 16 to 8192. */
+  maxWidth?: number;
+  /** The highest picture wanted, a whole number from 16 to 8192. */
+  maxHeight?: number;
+  /** The most frames a second wanted, from 0.1 to 120. */
+  maxFrameRate?: number;
+  /** No picture for now. */
+  paused?: boolean;
+}
+
 /** Whether media of a kind is there now: its stream, or `null` when it has ended. */
 export interface MediaEvent {
   kind: MediaKind;
@@ -54,10 +72,13 @@ export interface RealtimeCallOptions extends SignalingOptions {
   camera?: MediaRequest;
   /**
    * `true` (default) receives the server's voice. `false` offers no audio section unless there is a microphone, and
-   * the elements play muted. Fixed at `connect`.
+   * the elements play muted. {@link RealtimeCall.setReceiveAudio} changes it during the call.
    */
   receiveAudio?: boolean;
-  /** `true` receives the server's camera or avatar and its screen. Default `false`. Fixed at `connect`. */
+  /**
+   * `true` receives the server's camera or avatar and its screen. Default `false`. {@link RealtimeCall.setReceiveVideo}
+   * changes it during the call.
+   */
   receiveVideo?: boolean;
   /**
    * Plays the server's voice and camera or avatar. With it the client makes no audio element, and a `playback`

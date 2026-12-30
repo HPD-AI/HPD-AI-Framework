@@ -153,6 +153,11 @@ app.MapGet("/video/status", async (string id, int? camera, int? screen, int? win
 app.MapPost("/video/control", async (string id, string command, int? value) => await videoCalls.FindAsync(id) is { } probe
     ? Results.Json(await probe.ControlAsync(command, value ?? 0), videoJson)
     : Results.NotFound());
+app.MapPost("/video/reads", (int camera) =>
+{
+    videoCalls.ReadCameraAtStart = camera != 0;
+    return Results.Json(new { camera }, videoJson);
+});
 app.MapPost("/net", (double? loss, int? delayMs, int? kbps, int? seed) =>
 {
     shaped.Settings = new LinkSettings(loss ?? 0, delayMs ?? 0, kbps ?? 0, seed ?? 1);
