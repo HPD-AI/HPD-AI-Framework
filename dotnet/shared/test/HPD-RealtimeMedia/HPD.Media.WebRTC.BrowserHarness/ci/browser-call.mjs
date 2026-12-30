@@ -96,7 +96,7 @@ async function during(ms) {
 }
 
 // The harness's pictures: [at, number, psnr, width, ...]; the page's: [at, number, width]; windows: the harness's
-// [at, snr440, amplitude440, amplitude1500, loudness], the page's [at, snr600, amplitude600, loudness, strongest frequency].
+// [at, snr440, amplitude440, amplitude1500, loudness], the page's [at, SNR of its tone, amplitude, loudness, the tone's frequency].
 const seenSince = (side, at) => side.pictures.filter(p => p[0] > at);
 const last = side => side.pictures.at(-1);
 const hpdWidth = () => last(hpd)?.[3], pageWidth = () => last(browser)?.[2];
@@ -121,9 +121,11 @@ async function call() {
   // A fake microphone beeps in one browser and hums in another, so loudness is all that is asked of it.
   bar('HPD hears the microphone', 'at least 5 windows of sound in 5 s', { loudWindows: loud, of: hpd.windows.filter(w => w[0] > from).length }, loud >= 5);
   const heard = browser.windows.filter(w => w[0] > from);
-  const tone = heard.filter(w => w[1] >= 20 && w[2] > 300).length;
-  bar('the page hears HPD\'s 600 Hz', 'SNR >= 20 dB in 80 % of the windows of 5 s',
-    { windows: heard.length, tone, medianSnr: heard.map(w => w[1]).sort((a, b) => a - b)[heard.length >> 1] ?? null, audio: browser.status.audio }, heard.length >= 20 && tone >= heard.length * 0.8);
+  // A browser that catches up plays faster for a while, and the tone is higher then: Safari on GitHub's Mac at 633 Hz for 5 s, clean and as
+  // loud as before. So its frequency may be 10 % off; how clean it is has no such room.
+  const tone = heard.filter(w => w[1] >= 20 && w[2] > 300 && Math.abs(w[4] - 600) <= 60).length;
+  bar('the page hears HPD\'s tone', 'within 10 % of 600 Hz, SNR >= 20 dB, in 80 % of the windows of 5 s',
+    { windows: heard.length, tone, frequency: [Math.min(...heard.map(w => w[4])), Math.max(...heard.map(w => w[4]))], medianSnr: heard.map(w => w[1]).sort((a, b) => a - b)[heard.length >> 1] ?? null, audio: browser.status.audio }, heard.length >= 20 && tone >= heard.length * 0.8);
   bar('no picture before it is asked for', 'none', { pictures: browser.pictures.length }, browser.pictures.length === 0);
 
   from = Date.now();
@@ -183,7 +185,7 @@ async function call() {
   note('the page\'s events', events.slice(0, 30));
   const heardFrom = browser.windows[0]?.[0] ?? 0, seconds = Map.groupBy(browser.windows, w => Math.floor((w[0] - heardFrom) / 1000));
   const middle = values => values.sort((a, b) => a - b)[values.length >> 1];
-  note('the page\'s sound, a line a second: second, windows, median SNR, amplitude of 600 Hz, loudness, strongest frequency',
+  note('the page\'s sound, a line a second: second, windows, median SNR of its tone, amplitude, loudness, frequency',
     [...seconds].map(([second, all]) => [second, all.length, ...[1, 2, 3, 4].map(i => middle(all.map(w => w[i])))]));
   note('HPD\'s call', { state: hpd.status.state, failure: hpd.status.failure, error: hpd.status.error, loudness: round(Math.max(...hpd.windows.map(w => w[4])), 0) });
   bar('no error', 'none at the page or at HPD, and the call goes on', { errors, failure: hpd.status.failure, error: hpd.status.error, page: browser.status.state, hpd: hpd.status.state },

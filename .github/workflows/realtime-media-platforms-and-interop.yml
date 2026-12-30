@@ -327,12 +327,19 @@ jobs:
       # The runner has no sound device, and Firefox runs an AudioContext by the clock of one.
       - name: A silent sound device (Linux)
         if: runner.os == 'Linux'
+        timeout-minutes: 5
         run: |
-          sudo apt-get install -y pulseaudio pulseaudio-utils
-          pulseaudio --start --exit-idle-time=-1
-          pactl load-module module-null-sink sink_name=silent
-          pactl set-default-sink silent
-          pactl info
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends pulseaudio pulseaudio-utils < /dev/null
+          mkdir -p "$RUNNER_TEMP/browser-call" "$RUNNER_TEMP/pulse"
+          echo "PULSE_SERVER=unix:$RUNNER_TEMP/pulse/native" >> "$GITHUB_ENV"
+          export PULSE_SERVER="unix:$RUNNER_TEMP/pulse/native"
+          # Only the modules named here: the usual set looks for devices and a session bus, which the runner lacks.
+          nohup pulseaudio -n --daemonize=no --exit-idle-time=-1 --use-pid-file=no \
+            --load="module-native-protocol-unix socket=$RUNNER_TEMP/pulse/native auth-anonymous=1" \
+            --load="module-null-sink sink_name=silent" < /dev/null > "$RUNNER_TEMP/browser-call/pulseaudio.log" 2>&1 &
+          for _ in $(seq 20); do timeout 3 pactl info && exit 0; sleep 0.5; done
+          cat "$RUNNER_TEMP/browser-call/pulseaudio.log"
+          exit 1
 
       - name: One call with ${{ matrix.browser }}
         timeout-minutes: 10

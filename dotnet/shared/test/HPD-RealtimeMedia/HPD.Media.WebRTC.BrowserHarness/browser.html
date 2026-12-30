@@ -38,17 +38,30 @@
       if (bits >> 16 && pictures.at(-1)?.[1] !== number) pictures.push([Date.now(), number, width]);
     }
 
-    // [when, SNR of 600 Hz, its amplitude, loudness of the whole window, its strongest frequency].
+    // The pure tone the window holds best: its frequency, near the spectrum's strongest bin, to a tenth of a hertz.
+    function tone(strongest) {
+      const bin = audio.sampleRate / analyser.fftSize;
+      let low = Math.max(1, strongest - 1) * bin, high = (strongest + 1) * bin;
+      while (high - low > 0.1) {
+        const third = (high - low) / 3;
+        if (fit(samples, audio.sampleRate, low + third).snr < fit(samples, audio.sampleRate, high - third).snr) low += third;
+        else high -= third;
+      }
+      const frequency = (low + high) / 2;
+      return { frequency, ...fit(samples, audio.sampleRate, frequency) };
+    }
+
+    // [when, SNR of the tone, its amplitude, loudness of the whole window, the tone's frequency].
     function listen() {
       if (!analyser) return;
       analyser.getFloatTimeDomainData(samples);
-      const { snr, amplitude } = fit(samples, audio.sampleRate, 600);
       analyser.getFloatFrequencyData(spectrum);
       let energy = 0, strongest = 0;
       for (const sample of samples) energy += sample * sample;
       for (let bin = 1; bin < spectrum.length; bin++) if (spectrum[bin] > spectrum[strongest]) strongest = bin;
+      const { snr, amplitude, frequency } = tone(strongest);
       windows.push([Date.now(), Number.isFinite(snr) ? Math.round(snr * 10) / 10 : -99, Math.round(amplitude * 32768),
-        Math.round(Math.sqrt(energy / samples.length) * 32768), Math.round(strongest * audio.sampleRate / analyser.fftSize)]);
+        Math.round(Math.sqrt(energy / samples.length) * 32768), Math.round(frequency * 10) / 10]);
     }
 
     function onTrack(e) {
