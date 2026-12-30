@@ -68,13 +68,17 @@ if (OperatingSystem.IsWindows())
         ("in the box, its own sandbox on", true, []),
         ("in the box, its own sandbox off", true, ["--no-sandbox"]),
         ("in the box, sandbox off, graphics in one process", true, ["--no-sandbox", "--in-process-gpu"]),
-        ("in the box, everything in one process", true, ["--no-sandbox", "--single-process"]),
+        ("no box, no crash reporter", false, ["--disable-crashpad-for-testing"]),
+        ("in the box, sandbox off, no crash reporter", true, ["--no-sandbox", "--disable-crashpad-for-testing"]),
+        ("in the box, its own sandbox on, no crash reporter", true, ["--disable-crashpad-for-testing"]),
     ];
     foreach (var browser in browsers)
         foreach (var (name, boxed, flags) in ways)
         {
             using var folder = new Box(inside, boxed ? own.Profile : null);
-            string[] all = ["browser", browser, .. Flags(Path.Combine(folder.Folder, "profile"), boxed ? way : filterPort), "--do-not-de-elevate", .. flags];
+            // Unboxed, a folder of ours is closed to the browser's own lower rights.
+            var profile = boxed ? Path.Combine(folder.Folder, "profile") : Directory.CreateTempSubdirectory("hpd-trial-").FullName;
+            string[] all = ["browser", browser, .. Flags(profile, boxed ? way : filterPort), "--do-not-de-elevate", .. flags];
             await Try($"{Path.GetFileName(browser)}, {name}", () => folder.Start(all));
         }
 }
