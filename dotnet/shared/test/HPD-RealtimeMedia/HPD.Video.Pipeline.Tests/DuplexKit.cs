@@ -223,7 +223,7 @@ internal sealed class DuplexKit : IAsyncDisposable
     private void Settle(int i)
     {
         RtpTransport transport = Ends[i].Transport;
-        for (long from = Environment.TickCount64; !transport.EgressIdle || transport.FeedbackBuffersOutstanding != 0; Thread.Yield())
+        for (long from = Environment.TickCount64; !transport.EgressIdle || !transport.AllocationsDelivered || transport.FeedbackBuffersOutstanding != 0; Thread.Yield())
         {
             Assert.True(Environment.TickCount64 - from < 20_000, "The send loop did not go idle.");
         }

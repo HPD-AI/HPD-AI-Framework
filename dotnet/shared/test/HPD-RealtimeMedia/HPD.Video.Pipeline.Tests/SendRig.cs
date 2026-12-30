@@ -101,6 +101,9 @@ internal sealed class SendRig : IAsyncDisposable
 
     public List<WireFrame> Frames { get; } = [];
 
+    /// <summary>Gets what <see cref="VideoSendHalf.IsSendPaused"/> was each time the half said that it may have changed.</summary>
+    public System.Collections.Concurrent.ConcurrentQueue<bool> PausesTold { get; } = new();
+
     public Action<WirePacket>? Received { get; set; }
 
     public TimeSpan Now => TimeSpan.FromTicks(Time.GetTimestamp());
@@ -163,7 +166,7 @@ internal sealed class SendRig : IAsyncDisposable
             new HookedPacketizer(
                 format.Encoding == VideoEncoding.Vp8 ? new Vp8RtpPacketizer(0) : new H264RtpPacketizer(format.H264!.Value.Mode),
                 before);
-        rig.Half = new VideoSendHalf(rig.Sender, Map(options), options.Factory ?? rig.Codecs, options.Send, rig.Time, options.Logger ?? NullLogger.Instance, VideoPipelineMetrics.Get(null), () => Volatile.Write(ref rig.woken, 1), true, packetizers, keepSizesAlive: options.KeepSizesAlive, pictureBuffers: options.PictureBuffers);
+        rig.Half = new VideoSendHalf(rig.Sender, Map(options), options.Factory ?? rig.Codecs, options.Send, rig.Time, options.Logger ?? NullLogger.Instance, VideoPipelineMetrics.Get(null), () => Volatile.Write(ref rig.woken, 1), true, packetizers, pausedChanged: () => rig.PausesTold.Enqueue(rig.Half.IsSendPaused), keepSizesAlive: options.KeepSizesAlive, pictureBuffers: options.PictureBuffers);
         await rig.RunAsync(50);
         return rig;
     }
@@ -249,7 +252,7 @@ internal sealed class SendRig : IAsyncDisposable
     private void SpinUntilIdle()
     {
         long started = Environment.TickCount64;
-        while (!Transport.EgressIdle || !Sender.KeyFrameRequestsDelivered)
+        while (!Transport.EgressIdle || !Transport.AllocationsDelivered || !Sender.KeyFrameRequestsDelivered)
         {
             if (Environment.TickCount64 - started > 20_000)
             {
@@ -264,7 +267,7 @@ internal sealed class SendRig : IAsyncDisposable
     {
         long started = Environment.TickCount64;
         // A held key frame request is served by a timer of the fake clock but reaches the half on a pool thread: the clock does not move on before.
-        for (int spins = 0; !Transport.EgressIdle || !Sender.KeyFrameRequestsDelivered; spins++)
+        for (int spins = 0; !Transport.EgressIdle || !Transport.AllocationsDelivered || !Sender.KeyFrameRequestsDelivered; spins++)
         {
             Assert.True(Environment.TickCount64 - started < 20_000, "The send loop did not go idle.");
             if (spins > 100)

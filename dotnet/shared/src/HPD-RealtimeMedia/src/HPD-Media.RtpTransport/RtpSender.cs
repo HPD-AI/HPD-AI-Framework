@@ -250,13 +250,31 @@ public sealed class RtpSender
             }
         }
 
-        // The next allocation is told even when its rates are those of the last: what is off changed.
+        TellNextAllocation();
+        transport.UpdateAllocation(this);
+    }
+
+    // The next allocation is told even when its rates are those of the last: what is off changed.
+    private void TellNextAllocation()
+    {
         lock (allocationGate)
         {
             haveRaisedAllocation = false;
         }
+    }
 
-        transport.UpdateAllocation(this);
+    // Takes validated encodings, with the lock held; returns whether one was turned on or off.
+    private bool TakeEncodingsLocked(RtpEncodingParameters[] next)
+    {
+        bool turned = false;
+        for (int i = 0; i < next.Length; i++)
+        {
+            turned |= next[i].Active != encodings[i].Active;
+        }
+
+        encodings = next;
+        lastReturned = null;
+        return turned;
     }
 
     /// <summary>Gets a value indicating whether any reason of <see cref="SetSuspended"/> holds for the encoding.</summary>
@@ -459,6 +477,7 @@ public sealed class RtpSender
     {
         ArgumentNullException.ThrowIfNull(parameters);
         ArgumentNullException.ThrowIfNull(parameters.Encodings);
+        bool turned;
         lock (gate)
         {
             if (lastReturned is null || !string.Equals(parameters.TransactionId, lastReturned.TransactionId, StringComparison.Ordinal))
@@ -471,8 +490,12 @@ public sealed class RtpSender
                 throw new InvalidOperationException("The codec cannot be changed: it comes from negotiation.");
             }
 
-            encodings = RtpEncodingValidation.ValidateForSetParameters(Kind, parameters.Encodings, encodings, codec);
-            lastReturned = null;
+            turned = TakeEncodingsLocked(RtpEncodingValidation.ValidateForSetParameters(Kind, parameters.Encodings, encodings, codec));
+        }
+
+        if (turned)
+        {
+            TellNextAllocation();
         }
 
         // The encoding's active flag, maximum and priority are what the allocator shares by: it hears them outside the sender's lock.
@@ -493,6 +516,7 @@ public sealed class RtpSender
     public void UpdateEncodings(Func<RtpEncodingParameters, RtpEncodingParameters> change)
     {
         ArgumentNullException.ThrowIfNull(change);
+        bool turned;
         lock (gate)
         {
             RtpEncodingParameters[] changed = [.. encodings.Select(change)];
@@ -501,8 +525,12 @@ public sealed class RtpSender
                 return;
             }
 
-            encodings = RtpEncodingValidation.ValidateForSetParameters(Kind, changed, encodings, codec);
-            lastReturned = null;
+            turned = TakeEncodingsLocked(RtpEncodingValidation.ValidateForSetParameters(Kind, changed, encodings, codec));
+        }
+
+        if (turned)
+        {
+            TellNextAllocation();
         }
 
         transport.UpdateAllocation(this);

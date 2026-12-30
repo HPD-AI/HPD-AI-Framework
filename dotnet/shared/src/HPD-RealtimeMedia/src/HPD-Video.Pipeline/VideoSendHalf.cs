@@ -141,9 +141,11 @@ internal sealed partial class VideoSendHalf : IVideoFrameSink, IOwnedVideoFrameS
 
     /// <summary>
     /// Gets a value indicating whether the allocator gave the sender nothing although its encoding is wanted: rendering is
-    /// wasted work. An encoding that was turned off gets nothing too, and says nothing about the link.
+    /// wasted work. An encoding that was turned off gets nothing too, and says nothing about the link. It is the value of the
+    /// last allocation heard, so that every change of what is read here is also told: worked out anew, it could be read while
+    /// an encoding comes back and before its share does, and nobody would hear that it was over.
     /// </summary>
-    public bool IsSendPaused => sender.Allocation is { Paused: true } && IsWanted;
+    public bool IsSendPaused => Volatile.Read(ref allocationPaused) != 0;
 
     private bool IsWanted
     {

@@ -346,6 +346,38 @@ public sealed class SendCaptureTests
         Assert.All(rig.FramesSince(sent), frame => Assert.False(rig.IsKeyFrame(frame)));
     }
 
+    // The call copies the value when it is told, so a change nobody is told of stays wrong for good.
+    [Fact]
+    public async Task EveryChangeOfThePause_IsTold_AlsoWhenTheShareStaysTheSame()
+    {
+        // Too little for the least that video asks for: paused while the encoding is on, and nothing about the link while it is off.
+        await using SendRig rig = await SendRig.CreateAsync(new RigOptions { FixedRate = 29_000 });
+        Assert.True(rig.Half.IsSendPaused);
+        Assert.Equal([true], rig.PausesTold);
+
+        rig.Active(false);
+        await rig.RunAsync(50);
+        Assert.False(rig.Half.IsSendPaused);
+        Assert.Equal([true, false], rig.PausesTold);
+
+        rig.Active(true);
+        await rig.RunAsync(50);
+        Assert.True(rig.Half.IsSendPaused);
+        Assert.Equal([true, false, true], rig.PausesTold);
+
+        rig.Sender.SetSuspended(0, Media.RtpTransport.RtpSuspendReason.PeerRequest, true);
+        await rig.RunAsync(50);
+        Assert.False(rig.Half.IsSendPaused);
+        Assert.Equal([true, false, true, false], rig.PausesTold);
+
+        rig.Sender.UpdateEncodings(static encoding => encoding with { Active = false });
+        rig.Sender.SetSuspended(0, Media.RtpTransport.RtpSuspendReason.PeerRequest, false);
+        rig.Sender.UpdateEncodings(static encoding => encoding with { Active = true });
+        await rig.RunAsync(50);
+        Assert.True(rig.Half.IsSendPaused);
+        Assert.True(rig.PausesTold.Last());
+    }
+
     // Design section 6.2, second row: the pacer holds more than MaxSendQueue.
     [Fact]
     public async Task AboveMaxSendQueue_FramesAreSkippedBeforeTheEncoder_UnlessAKeyFrameIsNeeded()
