@@ -1,0 +1,106 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>HPD call</title>
+  <style>video { width: 320px; background: #000 }</style>
+</head>
+<body>
+  <p>A call with HPD through the TypeScript client with this browser's own camera and microphone, for any browser.
+  <code>ci/browser-call.mjs</code> drives it through WebDriver.</p>
+  <button id="start">Call</button>
+  <video id="remote" autoplay playsinline></video>
+  <script type="module">
+    import { RealtimeCall } from '/client/index.js';
+    import { fit } from '/video/source.js';
+
+    // Only what every browser has: the picture is read by drawing the element, the sound through an analyser.
+    const remote = document.getElementById('remote');
+    const canvas = document.createElement('canvas');
+    const context = canvas.getContext('2d', { willReadFrequently: true });
+    const errors = [], events = [], pictures = [], windows = [];
+    addEventListener('error', e => errors.push(`page: ${e.message}`));
+    addEventListener('unhandledrejection', e => errors.push(`promise: ${e.reason?.name}: ${e.reason?.message}`));
+    let call = null, audio = null, analyser = null, samples = null, heardTrack = null;
+
+    // [when (Unix ms), number of HPD's picture, width]; one entry for each number.
+    function look() {
+      const width = remote.videoWidth, height = remote.videoHeight;
+      if (!width || remote.readyState < 2) return;
+      const top = height >> 2;
+      canvas.width = width;
+      canvas.height = top;
+      context.drawImage(remote, 0, 0, width, top, 0, 0, width, top);
+      const row = context.getImageData(0, height >> 3, width, 1).data;
+      let bits = 0;
+      for (let block = 0; block < 20; block++) bits = (bits << 1) | (row[4 * (((2 * block + 1) * width / 40) | 0) + 1] > 128 ? 1 : 0);
+      const number = bits & 0xffff;
+      if (bits >> 16 && pictures.at(-1)?.[1] !== number) pictures.push([Date.now(), number, width]);
+    }
+
+    // [when, SNR of 600 Hz, amplitude].
+    function listen() {
+      if (!analyser) return;
+      analyser.getFloatTimeDomainData(samples);
+      const { snr, amplitude } = fit(samples, audio.sampleRate, 600);
+      windows.push([Date.now(), Number.isFinite(snr) ? Math.round(snr * 10) / 10 : -99, Math.round(amplitude * 32768)]);
+    }
+
+    function onTrack(e) {
+      events.push(`track ${e.kind}${e.stream ? '' : ' null'}`);
+      const track = e.kind === 'audio' ? e.stream?.getAudioTracks()[0] : null;
+      if (!track || track === heardTrack) return;
+      heardTrack = track;
+      analyser = audio.createAnalyser();
+      analyser.fftSize = 8192;
+      samples = new Float32Array(analyser.fftSize);
+      // Pulled by the destination through a silent gain, so that it runs.
+      const silent = audio.createGain();
+      silent.gain.value = 0;
+      audio.createMediaStreamSource(new MediaStream([track])).connect(analyser).connect(silent).connect(audio.destination);
+    }
+
+    async function start() {
+      // Made and resumed in the click, which is when a browser lets sound start.
+      audio = new AudioContext();
+      const running = audio.resume();
+      call = await RealtimeCall.connect({
+        endpoint: '/video/offer',
+        microphone: true,
+        camera: true,
+        receiveVideo: false,
+        videoElement: remote,
+        on: {
+          state: value => events.push(`state ${value}`),
+          track: onTrack,
+          error: e => errors.push(`client: ${e.reason}`),
+          playback: value => events.push(`playback ${value}`),
+        },
+      });
+      await running;
+      setInterval(look, 30);
+      setInterval(listen, 100);
+      return { pcId: call.pcId, videoRefused: call.videoRefused, audioRefused: call.audioRefused };
+    }
+
+    let started = null;
+    document.getElementById('start').addEventListener('click', () => { started = start().catch(e => ({ failed: `${e.name}: ${e.message}` })); });
+
+    window.page = {
+      started: () => started,
+      camera: on => call.setCamera(on),
+      receiveVideo: on => call.setReceiveVideo(on),
+      wish: request => call.setVideoRequest('camera', request),
+      status: (from = 0, audioFrom = 0) => ({ pictures: pictures.slice(from), windows: windows.slice(audioFrom), errors, events, state: call?.state, audio: audio?.state }),
+      async report() {
+        const report = [...(await call.peerConnection.getStats()).values()];
+        const codecs = new Map(report.filter(r => r.type === 'codec').map(r => [r.id, r.mimeType]));
+        return report.filter(r => r.type === 'inbound-rtp' || r.type === 'outbound-rtp')
+          .map(r => ({ type: r.type, kind: r.kind, codec: codecs.get(r.codecId), packets: r.packetsSent ?? r.packetsReceived, frameWidth: r.frameWidth }));
+      },
+      close: () => call.close(),
+    };
+    window.ready = true;
+  </script>
+</body>
+</html>

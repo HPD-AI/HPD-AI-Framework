@@ -1,38 +1,9 @@
 // Reads what the server sends, track by track: every picture the browser decodes, compared with the one it says it is, and
 // the tone in windows. A worker of video.html.
 
-import { WIDTH, HEIGHT, TOP, render } from './source.js';
+import { WIDTH, HEIGHT, TOP, fit, render } from './source.js';
 
 const now = () => performance.timeOrigin + performance.now();
-
-function fit(samples, rate, frequency) {
-  let ss = 0, cc = 0, sc = 0, s1 = 0, c1 = 0, ys = 0, yc = 0, y1 = 0;
-  const n = samples.length, w = 2 * Math.PI * frequency / rate;
-  for (let i = 0; i < n; i++) {
-    const s = Math.sin(w * i), c = Math.cos(w * i), y = samples[i];
-    ss += s * s; cc += c * c; sc += s * c; s1 += s; c1 += c; ys += y * s; yc += y * c; y1 += y;
-  }
-  const m = [[ss, sc, s1, ys], [sc, cc, c1, yc], [s1, c1, n, y1]];
-  for (let col = 0; col < 3; col++) {
-    for (let r = col + 1; r < 3; r++) {
-      const factor = m[r][col] / m[col][col];
-      for (let k = col; k < 4; k++) m[r][k] -= factor * m[col][k];
-    }
-  }
-  const x = [0, 0, 0];
-  for (let r = 2; r >= 0; r--) {
-    let sum = m[r][3];
-    for (let k = r + 1; k < 3; k++) sum -= m[r][k] * x[k];
-    x[r] = sum / m[r][r];
-  }
-  let signal = 0, noise = 0;
-  for (let i = 0; i < n; i++) {
-    const value = x[0] * Math.sin(w * i) + x[1] * Math.cos(w * i);
-    signal += value * value;
-    noise += (samples[i] - value - x[2]) ** 2;
-  }
-  return { snr: 10 * Math.log10(signal / Math.max(noise, 1e-18)), amplitude: Math.hypot(x[0], x[1]) };
-}
 
 async function read(readable, take) {
   const reader = readable.getReader();
