@@ -1121,6 +1121,9 @@ public sealed partial class WebRtcPeerConnection
             transport.ReserveRtxSsrc(transceiver.Sender);
         }
 
+        bool named = Sends(direction) || transceiver.HasBeenNegotiatedToSend;
+        bool namesRtx = withRtx || KeepsRtx(transceiver, Sends(direction));
+
         // RFC 8853 section 5.1, and RFC 9429 section 5.2.2: the rids and their order stay as they are in every offer of the section.
         SdpRid[] rids = [];
         SdpSimulcast? simulcast = null;
@@ -1143,13 +1146,13 @@ public sealed partial class WebRtcPeerConnection
             Port = 9,
             Direction = direction,
             ExtMaps = simulcast is null ? extensionRegistry.Offer(transceiver.Kind) : extensionRegistry.OfferSimulcast(transceiver.Kind),
-            SsrcAttributes = Sends(direction) && simulcast is null ? SsrcAttributes(transceiver, withRtx) : [],
-            SsrcGroups = withRtx && simulcast is null ? SsrcGroups(transceiver) : [],
+            SsrcAttributes = named && simulcast is null ? SsrcAttributes(transceiver, namesRtx) : [],
+            SsrcGroups = namesRtx && simulcast is null ? SsrcGroups(transceiver) : [],
             Rids = rids,
             Simulcast = simulcast
         };
         SdpMediaSection section = AskSendTimeToReceive(SdpMediaNegotiator.CreateOffer(local, RtpProtocol));
-        return transceiver.Msids.Length != 0 && Sends(direction) ? section with { Msids = transceiver.Msids } : section;
+        return transceiver.Msids.Length != 0 && named ? section with { Msids = transceiver.Msids } : section;
     }
 
     /// <summary>A rejected section (port 0, no <c>a=msid</c>): the peer's own for a section this side never offered, else the formats this side offers.</summary>
@@ -1333,14 +1336,20 @@ public sealed partial class WebRtcPeerConnection
             transport.ReserveRtxSsrc(transceiver.Sender);
         }
 
+        bool named = sending || transceiver.HasBeenNegotiatedToSend;
+        bool namesRtx = withRtx || KeepsRtx(transceiver, sending);
         answered = answered with
         {
-            SsrcAttributes = sending ? SsrcAttributes(transceiver, withRtx) : ReadOnlyMemory<SdpSsrcAttribute>.Empty,
-            SsrcGroups = withRtx ? SsrcGroups(transceiver) : ReadOnlyMemory<SdpSsrcGroup>.Empty,
-            Msids = sending && transceiver.Msids.Length != 0 ? transceiver.Msids : ReadOnlyMemory<SdpMsid>.Empty
+            SsrcAttributes = named ? SsrcAttributes(transceiver, namesRtx) : ReadOnlyMemory<SdpSsrcAttribute>.Empty,
+            SsrcGroups = namesRtx ? SsrcGroups(transceiver) : ReadOnlyMemory<SdpSsrcGroup>.Empty,
+            Msids = named && transceiver.Msids.Length != 0 ? transceiver.Msids : ReadOnlyMemory<SdpMsid>.Empty
         };
         return true;
     }
+
+    /// <summary>Whether a section that does not send now still names the RTX stream it sent on before: a source that was named stays.</summary>
+    private static bool KeepsRtx(WebRtcTransceiver transceiver, bool sending) =>
+        !sending && transceiver.HasBeenNegotiatedToSend && transceiver.Sender.CurrentEncoding(transceiver.Sender.LargestEncoding).RtxSsrc is not null;
 
     /// <summary>
     /// Whether an answered section negotiates RTX for what this side sends (RFC 4588): its send codec has <c>nack</c> and an RTX format of the answer names it

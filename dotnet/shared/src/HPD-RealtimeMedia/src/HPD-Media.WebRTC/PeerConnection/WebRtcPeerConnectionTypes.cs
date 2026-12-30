@@ -623,6 +623,7 @@ public sealed class WebRtcTransceiver
     private readonly RtpReceiver? receiver;
     private SdpMediaDirection direction;
     private IReadOnlyList<RtpCodecCapability> preferences = [];
+    private WebRtcTransceiverNegotiation? negotiation;
 
     internal WebRtcTransceiver(
         WebRtcPeerConnection owner,
@@ -717,7 +718,22 @@ public sealed class WebRtcTransceiver
     public WebRtcRejectionReason RejectionReason { get; internal set; }
 
     /// <summary>Gets the latest negotiation, or null before an exchange covered the transceiver or after it was rejected.</summary>
-    public WebRtcTransceiverNegotiation? Negotiation { get; internal set; }
+    public WebRtcTransceiverNegotiation? Negotiation
+    {
+        get => negotiation;
+        internal set
+        {
+            negotiation = value;
+            HasBeenNegotiatedToSend |= value?.Direction is SdpMediaDirection.SendRecv or SdpMediaDirection.SendOnly;
+        }
+    }
+
+    /// <summary>
+    /// Gets a value indicating whether an exchange let this side send on the m-line. From then on every description names its track and sources, also one in
+    /// which it does not send (RFC 9429 section 5.2.2, as libwebrtc): a browser whose source goes and comes back with the same SSRC may show
+    /// no more pictures.
+    /// </summary>
+    internal bool HasBeenNegotiatedToSend { get; private set; }
 
     /// <summary>Gets the codecs the transceiver offers and accepts, in preference order: the preferences set with <see cref="SetCodecPreferences"/>, else the connection's.</summary>
     internal IReadOnlyList<RtpCodecCapability> CodecPreferences => preferences;
