@@ -244,25 +244,21 @@ internal sealed class DockerContainersCapabilityReporter(
         CapabilityState available = supported
             ? CapabilityState.Supported
             : CapabilityState.Unsupported;
-        bool engineConfigured =
-            !string.IsNullOrWhiteSpace(options.EngineSocketPath) &&
-            File.Exists(options.EngineSocketPath);
-        bool dockerCliAvailable;
+        CapabilityState sandboxAvailable = CapabilityState.Unsupported;
+        string? missing = null;
         try
         {
             _ = DockerContainersCli.ResolvePath(options);
-            dockerCliAvailable = true;
+            sandboxAvailable = CapabilityState.RequiresConfiguration;
+            _ = DockerContainersCli.ResolveEngineSocket(options);
+            sandboxAvailable = available;
         }
-        catch
+        catch (InvalidOperationException error)
         {
-            dockerCliAvailable = false;
+            missing = error.Message;
         }
-        CapabilityState sandboxAvailable =
-            !supported || !dockerCliAvailable
-                ? CapabilityState.Unsupported
-                : engineConfigured
-                    ? CapabilityState.Supported
-                    : CapabilityState.RequiresConfiguration;
+
+        CapabilityFact Sandbox(CapabilityId id, string detail) => SandboxFact(id, sandboxAvailable, missing ?? detail);
         return ValueTask.FromResult(new ProviderCapabilityReport
         {
             ProviderId = providerId,
@@ -321,88 +317,69 @@ internal sealed class DockerContainersCapabilityReporter(
                     ProviderContractKind.EndpointPublication,
                     available,
                     "HPD-owned loopback TCP publications mediate private App service access."),
-                SandboxFact(
+                Sandbox(
                     StandardSandboxEnvironmentCapabilities.ProcessExecution,
-                    sandboxAvailable,
                     "Commands execute through Docker exec inside the retained sandbox container."),
-                SandboxFact(
+                Sandbox(
                     StandardSandboxEnvironmentCapabilities.ProcessOutput,
-                    sandboxAvailable,
                     "Docker exec standard output and standard error are captured and streamed."),
-                SandboxFact(
+                Sandbox(
                     StandardSandboxEnvironmentCapabilities.ProcessCancellation,
-                    sandboxAvailable,
                     "Retained process handles support stop and process-tree cleanup."),
-                SandboxFact(
+                Sandbox(
                     StandardSandboxEnvironmentCapabilities.RetainedProcessObservation,
-                    sandboxAvailable,
                     "The provider retains process status and output."),
                 SandboxFact(
                     StandardSandboxEnvironmentCapabilities.BackgroundProcessOwnership,
                     CapabilityState.Unsupported,
                     "A detached Docker exec process cannot yet be adopted and owned through a scoped container-side process authority."),
-                SandboxFact(
+                Sandbox(
                     StandardSandboxEnvironmentCapabilities.ProcessOutputReplay,
-                    sandboxAvailable,
                     "Completed output remains replayable by the retained process handle."),
-                SandboxFact(
+                Sandbox(
                     StandardSandboxEnvironmentCapabilities.FilesystemReadRestrictions,
-                    sandboxAvailable,
                     "The operating system's sandbox inside the container enforces it."),
-                SandboxFact(
+                Sandbox(
                     StandardSandboxEnvironmentCapabilities.FilesystemWriteRestrictions,
-                    sandboxAvailable,
                     "The operating system's sandbox inside the container enforces it."),
-                SandboxFact(
+                Sandbox(
                     StandardSandboxEnvironmentCapabilities.SymlinkHandling,
-                    sandboxAvailable,
                     "The operating system's sandbox inside the container enforces it."),
-                SandboxFact(
+                Sandbox(
                     StandardSandboxEnvironmentCapabilities.NetworkBlock,
-                    sandboxAvailable,
                     "The operating system's sandbox inside the container enforces it."),
-                SandboxFact(
+                Sandbox(
                     StandardSandboxEnvironmentCapabilities.UnixSocketRestriction,
-                    sandboxAvailable,
                     "The host engine socket is never mounted into sandbox containers."),
-                SandboxFact(
+                Sandbox(
                     StandardSandboxEnvironmentCapabilities.EnvironmentFiltering,
-                    sandboxAvailable,
                     "Only provider-validated environment entries are injected."),
                 .. UnsupportedSandboxFact(
                     StandardSandboxEnvironmentCapabilities.ProcessIdentity,
                     "Every process of a sandbox runs as the container's user."),
-                SandboxFact(
+                Sandbox(
                     StandardSandboxEnvironmentCapabilities.StandardInput,
-                    sandboxAvailable,
                     "Docker exec interactive stdin is connected to the process handle."),
-                SandboxFact(
+                Sandbox(
                     StandardSandboxEnvironmentCapabilities.ResourceLimits,
-                    sandboxAvailable,
                     "Container CPU, memory, and PID limits are applied at creation."),
-                SandboxFact(
+                Sandbox(
                     StandardSandboxEnvironmentCapabilities.ContentProjection,
-                    sandboxAvailable,
                     "Validated bind mounts realize directory content projections."),
-                SandboxFact(
+                Sandbox(
                     StandardSandboxEnvironmentCapabilities.SessionCleanup,
-                    sandboxAvailable,
                     "Processes, projections, and the sandbox are released in order."),
-                SandboxFact(
+                Sandbox(
                     StandardSandboxEnvironmentCapabilities.Services,
-                    sandboxAvailable,
                     "Services run as sidecar exec processes, gated on readiness and restarted per policy."),
-                SandboxFact(
+                Sandbox(
                     StandardSandboxEnvironmentCapabilities.NetworkAllowlist,
-                    sandboxAvailable,
                     "The operating system's sandbox inside the container enforces it."),
-                SandboxFact(
+                Sandbox(
                     StandardSandboxEnvironmentCapabilities.NetworkFiltering,
-                    sandboxAvailable,
                     "The operating system's sandbox inside the container enforces it."),
-                SandboxFact(
+                Sandbox(
                     StandardSandboxEnvironmentCapabilities.NetworkProxyMediation,
-                    sandboxAvailable,
                     "The operating system's sandbox inside the container enforces it."),
                 .. UnsupportedSandboxFact(
                     StandardSandboxEnvironmentCapabilities.Pty,
@@ -413,7 +390,9 @@ internal sealed class DockerContainersCapabilityReporter(
                 .. UnsupportedSandboxFact(
                     StandardSandboxEnvironmentCapabilities.ViolationObservation,
                     "Container policy violations are not exported as provider events."),
-                .. WorkspaceFacts(sandboxAvailable),
+                .. WorkspaceFacts(
+                    sandboxAvailable,
+                    missing ?? "Workspace operations use a verified local bind source or provider-owned content through the retained container process lane."),
             ],
             HostDependencies =
             [
@@ -421,12 +400,8 @@ internal sealed class DockerContainersCapabilityReporter(
                     new HostDependencyRef(
                         HostDependencyKind.ProviderDefined,
                         "local-container-engine"),
-                    string.IsNullOrWhiteSpace(options.EngineSocketPath)
-                        ? DependencyState.Missing
-                        : DependencyState.Present,
-                    Detail: string.IsNullOrWhiteSpace(options.EngineSocketPath)
-                        ? "No explicit engine socket is configured; bounded well-known discovery may resolve one during activation."
-                        : "An explicit local engine socket is configured."),
+                    missing is null ? DependencyState.Present : DependencyState.Missing,
+                    Detail: missing ?? "A local engine socket was found."),
             ],
             PreflightChecks =
             [
@@ -479,7 +454,8 @@ internal sealed class DockerContainersCapabilityReporter(
     ];
 
     private static CapabilityFact[] WorkspaceFacts(
-        CapabilityState state) =>
+        CapabilityState state,
+        string detail) =>
         StandardWorkspaceEnvironmentCapabilities
             .RequiredFor(AccessMode.ReadWrite)
             .Select(id => new CapabilityFact
@@ -490,8 +466,7 @@ internal sealed class DockerContainersCapabilityReporter(
                 AppliesTo =
                     ProviderContractKind.WorkspaceFileStore,
                 State = state,
-                Detail =
-                    "Workspace operations use a verified local bind source or provider-owned content through the retained container process lane.",
+                Detail = detail,
             })
             .ToArray();
 }

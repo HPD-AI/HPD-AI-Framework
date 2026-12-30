@@ -42,7 +42,7 @@ using HPD.Environment.Containers.Docker;
 
 builder.WithEnvironment(new DockerEnvironment("hpd/coding-toolchain@sha256:...", workspacePath)
 {
-    Engine = new() { EngineSocketPath = "/var/run/docker.sock" },
+    Engine = new() { EngineSocketPath = "/run/podman/podman.sock" }, // only for an engine at another place, or when there are several
 });
 ```
 

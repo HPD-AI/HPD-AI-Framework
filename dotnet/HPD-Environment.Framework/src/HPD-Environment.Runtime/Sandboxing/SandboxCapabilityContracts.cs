@@ -51,8 +51,8 @@ public sealed class SandboxCapabilityAdmissionException(
         "Sandbox capabilities do not satisfy the session request: " +
         string.Join(
             " | ",
-            assessment.Issues.Select(issue =>
-                $"{issue.Capability.Value} ({issue.State}): {issue.Reason}")))
+            assessment.Issues.GroupBy(issue => (issue.State, issue.Reason)).Select(issues =>
+                $"{string.Join(", ", issues.Select(issue => issue.Capability.Value))} ({issues.Key.State}): {issues.Key.Reason}")))
 {
     public SandboxCapabilityAssessment Assessment { get; } = assessment;
 }

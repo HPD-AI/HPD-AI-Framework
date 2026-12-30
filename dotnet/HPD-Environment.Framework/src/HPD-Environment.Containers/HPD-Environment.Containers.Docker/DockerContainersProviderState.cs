@@ -99,8 +99,8 @@ internal sealed class DockerContainersProviderState
         }
     }
 
-    /// <summary>The engine's socket, or null for the one the command line chooses.</summary>
-    public string? EngineSocket => IsEngineReady ? CurrentEngineSocketPath : DockerContainersCli.ResolveEngineSocket(Options);
+    /// <summary>The engine's socket.</summary>
+    public string EngineSocket => IsEngineReady ? CurrentEngineSocketPath : DockerContainersCli.ResolveEngineSocket(Options);
 
     public bool IsEngineReady
     {

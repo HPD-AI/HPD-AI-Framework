@@ -27,6 +27,26 @@ public sealed class DockerEnvironmentTests : LinuxSandboxConformanceTests
         };
 
     [Fact]
+    public async Task WithoutAnEngine_TheRefusalSaysSoOnce()
+    {
+        string none = Path.Combine(Docs, "none.sock"), cli = Path.Combine(Docs, "guide.txt");
+        await using var session = await OpenAsync(new DockerEnvironment("unused") { Engine = new() { DockerCliPath = cli, EngineSocketPath = none } });
+
+        var refused = await Assert.ThrowsAnyAsync<Exception>(async () => await RunAsync(await session.ForAgentAsync(new()), "true"));
+
+        Assert.Equal(2, refused.Message.Split(none).Length);
+    }
+
+    [SkippableFact]
+    public async Task TheEngine_IsFoundWithoutNamingItsSocket()
+    {
+        RequireProvider();
+        await using var session = await OpenAsync(new DockerEnvironment(Image!));
+
+        Assert.Equal((0, "found\n"), await RunAsync(await session.ForAgentAsync(new()), "echo found"));
+    }
+
+    [Fact]
     public void WhatADesktopHereCannotHave_IsRefusedWhenItIsDeclared() =>
         Assert.Throws<AgentEnvironmentException>(() => Create().Desktops["qa"] = new() { ReadablePaths = ["/opt/app"] });
 

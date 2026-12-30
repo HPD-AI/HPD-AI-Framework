@@ -24,21 +24,9 @@ internal static class DockerContainersCli
                 "DockerContainers.DockerCliUnavailable: configure DockerCliPath or install the Docker CLI in a supported location.");
     }
 
-    public static string? ResolveEngineSocket(
-        DockerContainersProviderOptions options)
-    {
-        if (string.IsNullOrWhiteSpace(options.EngineSocketPath))
-        {
-            return null;
-        }
-        string socket = Path.GetFullPath(options.EngineSocketPath);
-        if (!File.Exists(socket))
-        {
-            throw new InvalidOperationException(
-                $"DockerContainers.EngineSocketUnavailable: '{socket}' does not exist.");
-        }
-        return socket;
-    }
+    /// <summary>The configured socket, or the only one at a well-known place.</summary>
+    public static string ResolveEngineSocket(DockerContainersProviderOptions options) =>
+        new DockerCompatibleEngineProbe(options).ResolveSocketPath();
 
     public static IReadOnlyList<string> EngineArguments(
         string? socketPath,
