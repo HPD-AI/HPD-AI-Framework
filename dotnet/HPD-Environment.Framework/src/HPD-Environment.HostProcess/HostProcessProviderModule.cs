@@ -171,6 +171,9 @@ public sealed class HostProcessProviderModule : ISandboxProvisioningProvider, IA
                 StandardSandboxEnvironmentCapabilities.FilesystemWriteRestrictions,
                 StandardSandboxEnvironmentCapabilities.SymlinkHandling,
                 StandardSandboxEnvironmentCapabilities.NetworkBlock,
+                StandardSandboxEnvironmentCapabilities.NetworkAllowlist,
+                StandardSandboxEnvironmentCapabilities.NetworkFiltering,
+                StandardSandboxEnvironmentCapabilities.NetworkProxyMediation,
                 StandardSandboxEnvironmentCapabilities.EnvironmentFiltering,
             };
             return report with
@@ -209,6 +212,7 @@ public sealed class HostProcessProviderModule : ISandboxProvisioningProvider, IA
             StandardSandboxEnvironmentCapabilities.NetworkBlock,
             StandardSandboxEnvironmentCapabilities.NetworkAllowlist,
             StandardSandboxEnvironmentCapabilities.NetworkFiltering,
+            StandardSandboxEnvironmentCapabilities.NetworkProxyMediation,
             StandardSandboxEnvironmentCapabilities.StandardInput,
             StandardSandboxEnvironmentCapabilities.EnvironmentFiltering,
             // Services are sidecar processes under the same launcher, driven by the provider-neutral supervisor.

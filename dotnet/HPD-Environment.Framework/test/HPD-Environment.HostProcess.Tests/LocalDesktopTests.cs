@@ -54,10 +54,10 @@ public sealed class LocalDesktopTests : IDisposable
         Assert.Throws<ArgumentException>(() => environment.Desktops["qa"] = new() { Account = account, Apps = [new("a", [])] });
     }
 
-    [Fact]
+    [SkippableFact]
     public void AFolderADesktopNames_MustExist_WheneverItIsDeclared()
     {
-        Skip.If(OperatingSystem.IsMacOS());
+        Skip.If(OperatingSystem.IsMacOS(), "A desktop there needs an account.");
         var environment = new LocalEnvironment { Desktops = { ["qa"] = new() { Folders = ["docs"] } } };
         Assert.Equal(EnvironmentErrorCodes.PartMissing, Assert.Throws<AgentEnvironmentException>(() => environment.Features).Code);
 

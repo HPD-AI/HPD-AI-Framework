@@ -183,10 +183,14 @@ public abstract class AgentEnvironmentConformanceTests : IDisposable
         var reader = await session.ForAgentAsync(new AgentEnvironmentSettings { Files = AgentFileAccess.ReadOnly });
         const string path = "\"${TMPDIR:-/tmp}/note\"";
 
-        await RunAsync(writer, $"printf secret > {path}; printf secret > /var/tmp/note-{session.Id}");
+        // On macOS a sandbox cannot be given a /var/tmp of its own, so there only TMPDIR is.
+        bool mac = await IsMacAsync(writer);
+        string shared = mac ? "" : $"/var/tmp/note-{session.Id}";
+
+        await RunAsync(writer, $"printf secret > {path}{(mac ? "" : $"; printf secret > {shared}")}");
 
         Assert.Contains("secret", (await RunAsync(writer, $"cat {path}")).Output);
-        Assert.DoesNotContain("secret", (await RunAsync(reader, $"cat {path} /var/tmp/note-{session.Id}")).Output);
+        Assert.DoesNotContain("secret", (await RunAsync(reader, $"cat {path} {shared}")).Output);
     }
 
     [SkippableFact]
@@ -204,6 +208,16 @@ public abstract class AgentEnvironmentConformanceTests : IDisposable
 
         var open = await session.ForAgentAsync(new AgentEnvironmentSettings());
         var blocked = await session.ForAgentAsync(new AgentEnvironmentSettings { Internet = AgentInternetAccess.Blocked });
+
+        if (await IsMacAsync(open))
+        {
+            using var server = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 0);
+            server.Start();
+            string knock = $"nc -z -w 5 127.0.0.1 {((System.Net.IPEndPoint)server.LocalEndpoint).Port} && echo connected";
+            Assert.Contains("connected", (await RunAsync(open, knock)).Output);
+            Assert.DoesNotContain("connected", (await RunAsync(blocked, knock)).Output);
+            return;
+        }
 
         // A route or an interface besides loopback is what a connection needs, so the test needs no server.
         const string interfaces = "tail -n +3 /proc/net/dev | grep -v ' lo:' | wc -l";
@@ -387,13 +401,13 @@ public abstract class AgentEnvironmentConformanceTests : IDisposable
         RequireProvider();
         await using var session = await OpenAsync(Create(Project));
         var before = await session.ForAgentAsync(new AgentEnvironmentSettings());
-        await RunAsync(before, "printf old > \"${TMPDIR:-/tmp}/note\"");
+        await RunAsync(before, "printf leftover > \"${TMPDIR:-/tmp}/note\"");
 
         await ((IEnvironmentManager)session).RestartAsync(new(EnvironmentPartKinds.Sandbox, EnvironmentPartNames.Default));
 
         var after = await session.ForAgentAsync(new AgentEnvironmentSettings());
         Assert.NotEqual(before.Commands!.Target, after.Commands!.Target);
-        Assert.DoesNotContain("old", (await RunAsync(after, "cat \"${TMPDIR:-/tmp}/note\"")).Output);
+        Assert.DoesNotContain("leftover", (await RunAsync(after, "cat \"${TMPDIR:-/tmp}/note\"")).Output);
         Assert.Equal(EnvironmentHealthState.Ready, session.Health.State);
     }
 
@@ -657,6 +671,9 @@ public abstract class AgentEnvironmentConformanceTests : IDisposable
         Assert.Equal(EnvironmentErrorCodes.FeatureMissing,
             (await Assert.ThrowsAsync<AgentEnvironmentException>(() => OpenEchoAsync(session))).Code);
     }
+
+    private static async Task<bool> IsMacAsync(IAgentEnvironmentAccess access) =>
+        (await RunAsync(access, "uname")).Output.Trim() == "Darwin";
 
     /// <summary>A service that sends back what it gets, and ends when its input does.</summary>
     protected static SandboxServiceRequest PipeService(string name) => new()

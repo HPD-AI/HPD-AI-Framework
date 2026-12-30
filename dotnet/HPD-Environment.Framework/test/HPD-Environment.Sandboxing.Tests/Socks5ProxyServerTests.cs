@@ -236,7 +236,9 @@ public class Socks5ProtocolTests
             // Either no response or connection closed
             if (completed == readTask)
             {
-                var bytesRead = await readTask;
+                int bytesRead;
+                try { bytesRead = await readTask; }
+                catch (IOException) { bytesRead = 0; } // Windows reports a connection closed with unread input as an error.
                 // If we got a response, it should indicate rejection
                 if (bytesRead == 2)
                 {

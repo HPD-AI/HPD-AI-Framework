@@ -78,7 +78,22 @@ internal sealed class MitmLeafCertificateCache : IDisposable
             notAfter,
             serialNumber);
 
-        return signedCertificate.CopyWithPrivateKey(rsa);
+        var certificate = signedCertificate.CopyWithPrivateKey(rsa);
+        if (!OperatingSystem.IsWindows())
+            return certificate;
+
+        // TLS there cannot use a key that exists only in this process's memory.
+        using (certificate)
+        {
+            byte[] exported = certificate.Export(X509ContentType.Pfx);
+#if NET9_0_OR_GREATER
+            return X509CertificateLoader.LoadPkcs12(exported, password: null);
+#else
+#pragma warning disable SYSLIB0057 // Retain the legacy certificate path for supported targets.
+            return new X509Certificate2(exported);
+#pragma warning restore SYSLIB0057
+#endif
+        }
     }
 
     public void Dispose()

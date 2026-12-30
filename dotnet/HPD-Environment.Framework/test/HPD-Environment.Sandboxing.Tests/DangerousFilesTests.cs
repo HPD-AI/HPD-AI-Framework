@@ -33,9 +33,9 @@ public class DangerousFilesTests
         var workingDir = "/home/user/project";
         var paths = DangerousFiles.GetAllBlockedPaths(workingDir).ToList();
 
-        paths.Should().Contain("/home/user/project/.env");
-        paths.Should().Contain("/home/user/project/.claude");
-        paths.Should().Contain("/home/user/project/.git/hooks");
+        paths.Should().Contain(Path.Combine(workingDir, ".env"));
+        paths.Should().Contain(Path.Combine(workingDir, ".claude"));
+        paths.Should().Contain(Path.Combine(workingDir, ".git/hooks"));
     }
 
     [Fact]

@@ -93,10 +93,10 @@ public class PathNormalizerTests
     {
         var ancestors = PathNormalizer.GetAncestors("/home/user/project/src/file.cs").ToList();
 
-        Assert.Contains("/home/user/project/src", ancestors);
-        Assert.Contains("/home/user/project", ancestors);
-        Assert.Contains("/home/user", ancestors);
-        Assert.Contains("/home", ancestors);
+        Assert.Contains(Path.GetFullPath("/home/user/project/src"), ancestors);
+        Assert.Contains(Path.GetFullPath("/home/user/project"), ancestors);
+        Assert.Contains(Path.GetFullPath("/home/user"), ancestors);
+        Assert.Contains(Path.GetFullPath("/home"), ancestors);
     }
 
     [Fact]

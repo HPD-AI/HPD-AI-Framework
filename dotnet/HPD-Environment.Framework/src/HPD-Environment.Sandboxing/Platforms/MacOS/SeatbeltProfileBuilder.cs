@@ -374,7 +374,7 @@ public sealed class SeatbeltProfileBuilder
         if (_allowGuiSession)
             AddGuiSessionRules();
 
-        return _profile.ToString();
+        return _profile.ToString().ReplaceLineEndings("\n");
     }
 
     private void AddEssentialPermissions()
@@ -657,11 +657,11 @@ public sealed class SeatbeltProfileBuilder
                 var normalized = PathNormalizer.Normalize(socketPath, resolveSymlinks: false);
 
                 // Allow read/write access to the socket file
-                _profile.AppendLine($"(allow file-read* file-write* (literal \"{normalized}\"))");
+                _profile.AppendLine($"(allow file-read* file-write* (literal {EscapePath(normalized)}))");
 
                 // Allow network operations on the socket
-                _profile.AppendLine($"(allow network-bind (local unix-socket \"{normalized}\"))");
-                _profile.AppendLine($"(allow network-outbound (remote unix-socket \"{normalized}\"))");
+                _profile.AppendLine($"(allow network-bind (local unix-socket {EscapePath(normalized)}))");
+                _profile.AppendLine($"(allow network-outbound (remote unix-socket {EscapePath(normalized)}))");
             }
         }
     }

@@ -436,7 +436,8 @@ internal sealed class HostProcessInvocationHandle : IProcessInvocationHandle
         environment["LOCALAPPDATA"] = System.Environment.GetFolderPath(System.Environment.SpecialFolder.LocalApplicationData);
         if (!_spec.Command.Environment.Any(entry =>
                 entry.Key.Equals("PATH", StringComparison.OrdinalIgnoreCase) && entry.Value is null))
-            environment.TryAdd("PATH", System.Environment.SystemDirectory);
+            environment.TryAdd("PATH", string.Join(Path.PathSeparator, System.Environment.SystemDirectory,
+                environment["SystemRoot"], Path.Combine(System.Environment.SystemDirectory, "WindowsPowerShell", "v1.0")));
         if (!_spec.Command.Environment.Any(entry =>
                 entry.Key.Equals("PATHEXT", StringComparison.OrdinalIgnoreCase) && entry.Value is null))
             environment.TryAdd("PATHEXT", ".COM;.EXE;.BAT;.CMD");

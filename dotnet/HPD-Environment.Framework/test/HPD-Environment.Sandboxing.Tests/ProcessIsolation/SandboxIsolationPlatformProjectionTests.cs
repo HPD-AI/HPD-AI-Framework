@@ -37,10 +37,10 @@ public sealed class SandboxIsolationPlatformProjectionTests
             .WithFilesystemPlan(filesystem, mandatoryDenyWritePaths: [temp.EnvFile])
             .Build();
 
-        profile.Should().Contain($"(subpath \"{temp.Workspace}\")");
-        profile.Should().Contain($"(subpath \"{temp.SshDirectory}\")");
-        profile.Should().Contain($"(subpath \"{temp.GitHooksDirectory}\")");
-        profile.Should().Contain($"(subpath \"{temp.EnvFile}\")");
+        profile.Should().Contain($"(subpath \"{temp.Workspace.Replace("\\", "\\\\")}\")");
+        profile.Should().Contain($"(subpath \"{temp.SshDirectory.Replace("\\", "\\\\")}\")");
+        profile.Should().Contain($"(subpath \"{temp.GitHooksDirectory.Replace("\\", "\\\\")}\")");
+        profile.Should().Contain($"(subpath \"{temp.EnvFile.Replace("\\", "\\\\")}\")");
     }
 
     private static SandboxFilesystemIsolationPlan FilesystemPlan(TestFilesystem temp) =>

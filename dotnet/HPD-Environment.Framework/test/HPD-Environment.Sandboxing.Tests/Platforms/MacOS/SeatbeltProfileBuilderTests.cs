@@ -5,6 +5,9 @@ namespace HPD.Environment.Sandboxing.Tests.Platforms.MacOS;
 
 public class SeatbeltProfileBuilderTests
 {
+    /// <summary>How the profile has a path: the tests also run on Windows, where a full path names its drive.</summary>
+    private static string P(string path) => Path.GetFullPath(path).Replace("\\", "\\\\");
+
     [Fact]
     public void Build_IncludesVersionHeader()
     {
@@ -59,7 +62,7 @@ public class SeatbeltProfileBuilderTests
         var profile = builder.Build();
 
         Assert.Contains("(allow file-write*", profile);
-        Assert.Contains("/tmp/test", profile);
+        Assert.Contains(P("/tmp/test"), profile);
     }
 
     [Fact]
@@ -69,9 +72,9 @@ public class SeatbeltProfileBuilderTests
         builder.AllowWrite(["/tmp/a", "/tmp/b", "/tmp/c"]);
         var profile = builder.Build();
 
-        Assert.Contains("/tmp/a", profile);
-        Assert.Contains("/tmp/b", profile);
-        Assert.Contains("/tmp/c", profile);
+        Assert.Contains(P("/tmp/a"), profile);
+        Assert.Contains(P("/tmp/b"), profile);
+        Assert.Contains(P("/tmp/c"), profile);
     }
 
     [Fact]
@@ -97,7 +100,7 @@ public class SeatbeltProfileBuilderTests
         var profile = builder.Build();
 
         Assert.Contains("(deny file-write*", profile);
-        Assert.Contains("/protected/path", profile);
+        Assert.Contains(P("/protected/path"), profile);
     }
 
     [Fact]
@@ -108,7 +111,7 @@ public class SeatbeltProfileBuilderTests
         var profile = builder.Build();
 
         Assert.Contains("(deny file-read*", profile);
-        Assert.Contains("/secret/path", profile);
+        Assert.Contains(P("/secret/path"), profile);
     }
 
     [Fact]
@@ -120,7 +123,7 @@ public class SeatbeltProfileBuilderTests
         var profile = builder.Build();
 
         var denyIndex = profile.IndexOf("(deny file-read*", StringComparison.Ordinal);
-        var allowIndex = profile.IndexOf("/secret/public", StringComparison.Ordinal);
+        var allowIndex = profile.IndexOf(P("/secret/public"), StringComparison.Ordinal);
 
         Assert.Contains("(allow file-read*", profile);
         Assert.True(denyIndex >= 0);
@@ -249,7 +252,7 @@ public class SeatbeltProfileBuilderTests
         var builder = new SeatbeltProfileBuilder("test");
         builder.AllowMachNames(["org.example.App.Rendezvous.*"]);
 
-        var lines = builder.Build().ReplaceLineEndings("\n");
+        var lines = builder.Build();
 
         Assert.Contains("(allow mach-register mach-lookup\n  (global-name-prefix \"org.example.App.Rendezvous.\")\n)", lines);
         Assert.DoesNotContain("mach-register", new SeatbeltProfileBuilder("test").Build());
@@ -275,8 +278,8 @@ public class SeatbeltProfileBuilderTests
         builder.DenyWrite("/workspace/out/.git/hooks");
         var profile = builder.Build();
 
-        var allowWriteRoot = profile.IndexOf("(allow file-write-create\n  (subpath \"/workspace/out\")", StringComparison.Ordinal);
-        var reDenyWritePath = profile.LastIndexOf("(deny file-write-create\n  (subpath \"/workspace/out/.git/hooks\")", StringComparison.Ordinal);
+        var allowWriteRoot = profile.IndexOf($"(allow file-write-create\n  (subpath \"{P("/workspace/out")}\")", StringComparison.Ordinal);
+        var reDenyWritePath = profile.LastIndexOf($"(deny file-write-create\n  (subpath \"{P("/workspace/out/.git/hooks")}\")", StringComparison.Ordinal);
 
         Assert.True(allowWriteRoot >= 0);
         Assert.True(reDenyWritePath > allowWriteRoot);
@@ -340,7 +343,7 @@ public class SeatbeltProfileBuilderTests
             .Build();
 
         Assert.Contains("/tmp", profile);
-        Assert.Contains("/secret", profile);
+        Assert.Contains(P("/secret"), profile);
         Assert.Contains("network", profile);
         Assert.Contains("pseudo-tty", profile);
     }
@@ -369,15 +372,15 @@ public class SeatbeltProfileBuilderTests
         builder.AllowUnixSockets(["/var/run/docker.sock", "/tmp/ssh-agent.sock"]);
         var profile = builder.Build();
 
-        Assert.Contains("/var/run/docker.sock", profile);
-        Assert.Contains("/tmp/ssh-agent.sock", profile);
+        Assert.Contains(P("/var/run/docker.sock"), profile);
+        Assert.Contains(P("/tmp/ssh-agent.sock"), profile);
         Assert.Contains("file-read*", profile);
         Assert.Contains("network-outbound", profile);
         Assert.Contains("(allow system-socket (socket-domain AF_UNIX))", profile);
-        Assert.Contains("(allow network-bind (local unix-socket \"/var/run/docker.sock\"))", profile);
-        Assert.Contains("(allow network-outbound (remote unix-socket \"/var/run/docker.sock\"))", profile);
-        Assert.Contains("(allow network-bind (local unix-socket \"/tmp/ssh-agent.sock\"))", profile);
-        Assert.Contains("(allow network-outbound (remote unix-socket \"/tmp/ssh-agent.sock\"))", profile);
+        Assert.Contains($"(allow network-bind (local unix-socket \"{P("/var/run/docker.sock")}\"))", profile);
+        Assert.Contains($"(allow network-outbound (remote unix-socket \"{P("/var/run/docker.sock")}\"))", profile);
+        Assert.Contains($"(allow network-bind (local unix-socket \"{P("/tmp/ssh-agent.sock")}\"))", profile);
+        Assert.Contains($"(allow network-outbound (remote unix-socket \"{P("/tmp/ssh-agent.sock")}\"))", profile);
         Assert.DoesNotContain("socket-literal", profile);
     }
 
@@ -388,7 +391,7 @@ public class SeatbeltProfileBuilderTests
         builder.AllowUnixSocket("/var/run/docker.sock");
         var profile = builder.Build();
 
-        Assert.Contains("/var/run/docker.sock", profile);
+        Assert.Contains(P("/var/run/docker.sock"), profile);
     }
 
     [Fact]

@@ -17,7 +17,7 @@ public static class SessionLauncher
     public const string Label = "dev.hpd.session-launcher";
 
     /// <summary>Where an account's launcher listens: a directory of its home that it owns.</summary>
-    public static string SocketPath(string accountHome) => Path.Combine(accountHome, ".hpd-session", "launcher.sock");
+    public static string SocketPath(string accountHome) => $"{accountHome}/.hpd-session/launcher.sock";
 
     /// <summary>
     /// The LaunchAgent that installs the launcher for an account (write it to

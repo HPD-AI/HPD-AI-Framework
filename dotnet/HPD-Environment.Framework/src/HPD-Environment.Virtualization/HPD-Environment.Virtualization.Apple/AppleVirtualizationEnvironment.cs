@@ -44,7 +44,7 @@ public sealed class AppleVirtualizationEnvironment : ProvisionedEnvironment
             options, PretendGuest?.Invoke(), ledger: null, hostPlatformOverride: PretendGuest is null ? null : new PlatformSpec("macos", "arm64"),
             sandboxes: new SharedSandboxGuestDefinition
             {
-                Programs = SandboxPrograms.Find(options.GuestImage.Architecture switch
+                Programs = PretendGuest is not null ? AppContext.BaseDirectory : SandboxPrograms.Find(options.GuestImage.Architecture switch
                 {
                     AppleVirtualizationGuestArchitectureExpectation.Arm64 => Architecture.Arm64,
                     AppleVirtualizationGuestArchitectureExpectation.X64 => Architecture.X64,
