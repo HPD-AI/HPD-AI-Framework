@@ -20,7 +20,7 @@ public sealed class MissingValueIndicateTransform : ITransform, IRequiresColumns
         _indicatorColumnName = indicatorColumnName ?? $"{columnName}_Missing";
     }
 
-    public TransformProperties Properties => new() { PreservesRowCount = true };
+    public TransformProperties Properties => new() { PreservesRowCount = true, RowsIndependent = true };
 
     IEnumerable<ColumnRequirement> IRequiresColumns.RequiredColumns
         => [new(_columnName)];
@@ -33,6 +33,6 @@ public sealed class MissingValueIndicateTransform : ITransform, IRequiresColumns
     }
 
     public IDataHandle Apply(IDataHandle input)
-        => new ColumnsDataHandle(input, GetOutputSchema(input.Schema), ComputedColumns.One(_indicatorColumnName, _columnName,
+        => new ColumnsDataHandle(input, this.OutputSchemaFor(input.Schema), ComputedColumns.One(_indicatorColumnName, _columnName,
             row => MissingValueReplaceTransform.IsMissing(row.GetValue<object>(_columnName))));
 }

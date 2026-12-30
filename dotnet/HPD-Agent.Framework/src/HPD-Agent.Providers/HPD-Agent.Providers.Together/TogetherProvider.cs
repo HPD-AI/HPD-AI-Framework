@@ -165,7 +165,7 @@ internal class TogetherProvider : IProvider,
 
     /// <summary>Builds the chat client stack that the chat factory returns.</summary>
     internal static Meai.IChatClient CreateChatClient(global::Together.TogetherClient client, string modelName) =>
-        new TogetherConfiguredChatClient(client, modelName).WithStreamingUsageSemantics(StreamingUsage);
+        new ReasoningHistoryChatClient(new TogetherConfiguredChatClient(client, modelName), keepSigned: false).WithStreamingUsageSemantics(StreamingUsage);
 
     /// <summary>
     /// The Together 0.9.1 SDK's <c>IChatClient.GetStreamingResponseAsync</c> yields a separate usage update for every

@@ -317,11 +317,19 @@ public sealed class ThreadSetObservationTests : IDisposable
         var main = (await runtime.CreateSessionAsync()).Key;
         var sessionId = main.SessionId;
         await using var first = new Watch(runtime.Observe(ThreadSetScope.Session(sessionId)));
-        var firstReading = first.UntilAsync(seen => Task.FromResult(Finished(seen, main)));
+        var underWay = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var firstReading = first.UntilAsync(
+            seen => Task.FromResult(Finished(seen, main)),
+            read =>
+            {
+                if (read.Delivery.Event is TextDeltaEvent)
+                    underWay.TrySetResult();
+                return Task.CompletedTask;
+            });
 
         client.EnqueueStreamingResponse("One, ", "two, ", "three, ", "four, ", "five.");
         var run = runtime.RunAsync(Say(main, "count"));
-        await first.UntilAsync(seen => Task.FromResult(Text<TextDeltaEvent>(seen).Length > 0));
+        await underWay.Task.WaitAsync(Wait);
 
         // Opened after the message started: its start is history, its early chunks are gone.
         await using var late = new Watch(runtime.Observe(ThreadSetScope.Session(sessionId)));

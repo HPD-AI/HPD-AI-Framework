@@ -20,7 +20,7 @@ public sealed class DbscanScoringTransform : ITransform, IRequiresColumns
     public DbscanScoringTransform(DbscanParameters parameters, string featureColumn = "Features")
         => (Parameters, FeatureColumn) = (parameters, featureColumn);
 
-    public TransformProperties Properties => new() { PreservesRowCount = true };
+    public TransformProperties Properties => new() { PreservesRowCount = true, RowsIndependent = true };
 
     IEnumerable<ColumnRequirement> IRequiresColumns.RequiredColumns
         => [new(FeatureColumn, ColumnKind.Features)];
@@ -31,7 +31,7 @@ public sealed class DbscanScoringTransform : ITransform, IRequiresColumns
         => inputSchema.MergeHorizontal(Added, ConflictPolicy.LastWriterWins);
 
     public IDataHandle Apply(IDataHandle input)
-        => new ColumnsDataHandle(input, GetOutputSchema(input.Schema),
+        => new ColumnsDataHandle(input, this.OutputSchemaFor(input.Schema),
             ComputedColumns.One("PredictedLabel", FeatureColumn, Cluster));
 
     private uint Cluster(IRow row)

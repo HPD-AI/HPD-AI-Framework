@@ -1,0 +1,969 @@
+# HPD Computer Harness - physical vocabulary (DRAFT v0.1)
+#
+# The platform-neutral tables for the physical layer: keys, text typing,
+# pointer, coordinate spaces, screen capture, and the input/capture ROUTES as
+# data. A generator reads this file and emits per-OS key maps, route ladders,
+# the capability matrix, the permission metadata the HPD middleware shows for
+# approval, and the model-facing enums. Sequencing, timing loops, focus checks
+# and fallbacks stay hand-written; this file is their contract.
+#
+# Every native token is a typed key checked by validate_physical.py against
+# os-constants/physical/ (extracted by extract_physical_constants.sh):
+#   vk / win32 / win32_const        Windows  (Win32 metadata via tools/winmd-dump)
+#   winrt                           Windows  WinRT types (not in Win32 metadata; unchecked)
+#   keysym / xtest                  Linux X11 (xorgproto, xcb-proto)
+#   evdev / wayland / libei / dbus  Linux Wayland + portals (kernel uapi, protocol XML, D-Bus XML)
+#   kvk / cg                        macOS    (HIToolbox Events.h, CoreGraphics headers)
+#   private: true                   private SPI (SkyLight); cannot be validated, flagged in the matrix
+#   tool: <name>                    an external program, not an API
+#
+
+version: 0.2.0
+
+rules:
+  delivery_evidence: "A synthetic input API's return value is never evidence of delivery. SendInput reports success when UIPI blocks it; a Wayland virtual-pointer click after absolute motion lands 1-2 times in 10 without a sync roundtrip. Results are not_delivered | delivery_uncertain | delivered_unverified | delivered_verified (see `results`), and only an independent read-back makes `verified`."
+  uncertain_after_send: "A deadline spent, a disconnect, or a native timeout after the request was sent is delivery_uncertain: the input may have landed. Before the request was sent it is not_delivered. Never report a timeout as delivered_unverified."
+  validate_before_focus: "Parse and validate every key, button and coordinate before taking focus or emitting anything: taking focus already interrupts the user."
+  release_guards: "Multi-event sequences (chords, drags, held modifiers) arm a release guard first and post corrective key-up/button-up on any abort. The X server keeps XTEST state after the client dies, so held input is journaled and swept on the next start."
+  never_replay_unknown: "A partial or unknown delivery is never retried blindly; read state first."
+  effects_are_declared: "Every route declares its side effects (focus_steal, cursor_move, clipboard_write) and requirements. The permission middleware decides per call from those declarations. A refusal never grants a broader route."
+  no_app_specific: "Routing tests toolkit/framework facts, never application names."
+
+# ---------------------------------------------------------------------------
+# Modifiers. `meta` is the platform logo key: Win on Windows, Super on Linux,
+# Command on macOS. `primary` is the shortcut modifier: Command on macOS, Ctrl elsewhere.
+# ---------------------------------------------------------------------------
+modifiers:
+  ctrl:    { aliases: [control], vk: VK_CONTROL, keysym: XK_Control_L, evdev: KEY_LEFTCTRL, kvk: kVK_Control }
+  shift:   { vk: VK_SHIFT,   keysym: XK_Shift_L,   evdev: KEY_LEFTSHIFT, kvk: kVK_Shift }
+  alt:     { aliases: [option, opt], vk: VK_MENU, keysym: XK_Alt_L, evdev: KEY_LEFTALT, kvk: kVK_Option,
+             note: "macOS Option. same here via `meta`." }
+  meta:    { aliases: [cmd, command, win, windows, super], vk: VK_LWIN, keysym: XK_Super_L, evdev: KEY_LEFTMETA, kvk: kVK_Command }
+  lctrl:   { vk: VK_LCONTROL, keysym: XK_Control_L, evdev: KEY_LEFTCTRL,  kvk: kVK_Control }
+  rctrl:   { vk: VK_RCONTROL, keysym: XK_Control_R, evdev: KEY_RIGHTCTRL, kvk: kVK_RightControl }
+  lshift:  { vk: VK_LSHIFT,   keysym: XK_Shift_L,   evdev: KEY_LEFTSHIFT, kvk: kVK_Shift }
+  rshift:  { vk: VK_RSHIFT,   keysym: XK_Shift_R,   evdev: KEY_RIGHTSHIFT, kvk: kVK_RightShift }
+  lalt:    { aliases: [lopt, loption], vk: VK_LMENU, keysym: XK_Alt_L, evdev: KEY_LEFTALT,  kvk: kVK_Option }
+  ralt:    { aliases: [ropt, roption, altgr], vk: VK_RMENU, keysym: XK_Alt_R, evdev: KEY_RIGHTALT, kvk: kVK_RightOption }
+  lmeta:   { aliases: [lcmd, lwin, lsuper], vk: VK_LWIN, keysym: XK_Super_L, evdev: KEY_LEFTMETA,  kvk: kVK_Command }
+  rmeta:   { aliases: [rcmd, rwin, rsuper], vk: VK_RWIN, keysym: XK_Super_R, evdev: KEY_RIGHTMETA, kvk: kVK_RightCommand }
+  fn:      { kvk: kVK_Function, only: [macos] }
+  primary: { resolves: { windows: ctrl, linux: ctrl, macos: meta },
+             hpd: "Cross-OS shortcut modifier, so `primary+s` saves everywhere." }
+  rules:
+    - "Neutral modifiers post the left key; sided ones post that exact key."
+    - "A bare uppercase letter in a chord implies shift."
+    - "On macOS, letter chords resolve the key that types that character on the live layout, under the Command layer for cmd; TIS calls need the main thread."
+
+# ---------------------------------------------------------------------------
+# Keys. `families` expand {x}; listed keys are explicit. A key without an OS
+# entry is unsupported there and refused before any input.
+# ---------------------------------------------------------------------------
+keys:
+  families:
+    letters: { range: "a-z", vk: "VK_{X}", keysym: "XK_{x}", evdev: "KEY_{X}", kvk: "kVK_ANSI_{X}",
+               note: "Physical US positions. Windows single characters go through VkKeyScanExW on the target's layout." }
+    digits:  { range: "0-9", vk: "VK_{x}", keysym: "XK_{x}", evdev: "KEY_{x}", kvk: "kVK_ANSI_{x}" }
+    function_keys:      { range: "1-20", token: "f{x}", vk: "VK_F{x}", keysym: "XK_F{x}", evdev: "KEY_F{x}", kvk: "kVK_F{x}" }
+    function_keys_high: { range: "21-24", token: "f{x}", vk: "VK_F{x}", keysym: "XK_F{x}", evdev: "KEY_F{x}", note: "macOS stops at F20" }
+    keypad_digits: { range: "0-9", token: "kp_{x}", vk: "VK_NUMPAD{x}", keysym: "XK_KP_{x}", evdev: "KEY_KP{x}", kvk: "kVK_ANSI_Keypad{x}" }
+
+  enter:        { aliases: [return], vk: VK_RETURN, keysym: XK_Return, evdev: KEY_ENTER, kvk: kVK_Return }
+  tab:          { vk: VK_TAB, keysym: XK_Tab, evdev: KEY_TAB, kvk: kVK_Tab }
+  space:        { aliases: [spacebar], vk: VK_SPACE, keysym: XK_space, evdev: KEY_SPACE, kvk: kVK_Space }
+  escape:       { aliases: [esc], vk: VK_ESCAPE, keysym: XK_Escape, evdev: KEY_ESC, kvk: kVK_Escape }
+  backspace:    { aliases: [bksp], vk: VK_BACK, keysym: XK_BackSpace, evdev: KEY_BACKSPACE, kvk: kVK_Delete,
+                  note: "macOS calls this key `delete` (kVK_Delete)." }
+  forward_delete: { aliases: [forwarddelete, fwddelete, del], vk: VK_DELETE, keysym: XK_Delete, evdev: KEY_DELETE, kvk: kVK_ForwardDelete }
+  delete:
+    ambiguous: [backspace, forward_delete]
+    on: { windows: forward_delete, linux: forward_delete }   # the OSes whose own Delete key settles it
+    hpd: >
+      Windows and Linux keyboards have a key named Delete, and it deletes forward. A Mac's key named delete
+      is backspace, while a model saying "delete" can mean either: refused there with `ambiguous_key` naming both.
+  insert:       { aliases: [ins], vk: VK_INSERT, keysym: XK_Insert, evdev: KEY_INSERT, kvk: kVK_Help,
+                  note: "macOS has no Insert.", verify: true }
+  home:         { vk: VK_HOME, keysym: XK_Home, evdev: KEY_HOME, kvk: kVK_Home }
+  end:          { vk: VK_END,  keysym: XK_End,  evdev: KEY_END,  kvk: kVK_End }
+  pageup:       { aliases: [page_up, pgup, prior], vk: VK_PRIOR, keysym: XK_Prior, evdev: KEY_PAGEUP, kvk: kVK_PageUp }
+  pagedown:     { aliases: [page_down, pgdn, next], vk: VK_NEXT, keysym: XK_Next, evdev: KEY_PAGEDOWN, kvk: kVK_PageDown }
+  left:         { aliases: [arrowleft, leftarrow], vk: VK_LEFT,  keysym: XK_Left,  evdev: KEY_LEFT,  kvk: kVK_LeftArrow }
+  right:        { aliases: [arrowright, rightarrow], vk: VK_RIGHT, keysym: XK_Right, evdev: KEY_RIGHT, kvk: kVK_RightArrow }
+  up:           { aliases: [arrowup, uparrow], vk: VK_UP,   keysym: XK_Up,   evdev: KEY_UP,   kvk: kVK_UpArrow }
+  down:         { aliases: [arrowdown, downarrow], vk: VK_DOWN, keysym: XK_Down, evdev: KEY_DOWN, kvk: kVK_DownArrow }
+  caps_lock:    { aliases: [capslock], vk: VK_CAPITAL, keysym: XK_Caps_Lock, evdev: KEY_CAPSLOCK, kvk: kVK_CapsLock }
+  num_lock:     { aliases: [numlock], vk: VK_NUMLOCK, keysym: XK_Num_Lock, evdev: KEY_NUMLOCK }
+  scroll_lock:  { aliases: [scrolllock], vk: VK_SCROLL, keysym: XK_Scroll_Lock, evdev: KEY_SCROLLLOCK }
+  print_screen: { aliases: [print, prtsc], vk: VK_SNAPSHOT, keysym: XK_Print, evdev: KEY_SYSRQ }
+  pause:        { vk: VK_PAUSE, keysym: XK_Pause, evdev: KEY_PAUSE }
+  menu:         { aliases: [apps, context_menu], vk: VK_APPS, keysym: XK_Menu, evdev: KEY_COMPOSE, kvk: kVK_ContextualMenu, verify: true }
+  # Punctuation by name (US positions). Prefer text typing for characters; these exist for shortcuts.
+  grave:        { aliases: ["`", backtick], vk: VK_OEM_3, keysym: XK_grave, evdev: KEY_GRAVE, kvk: kVK_ANSI_Grave }
+  minus:        { aliases: ["-", hyphen, dash], vk: VK_OEM_MINUS, keysym: XK_minus, evdev: KEY_MINUS, kvk: kVK_ANSI_Minus }
+  equal:        { aliases: ["=", equals], vk: VK_OEM_PLUS, keysym: XK_equal, evdev: KEY_EQUAL, kvk: kVK_ANSI_Equal }
+  left_bracket: { aliases: ["[", bracketleft, leftbracket], vk: VK_OEM_4, keysym: XK_bracketleft, evdev: KEY_LEFTBRACE, kvk: kVK_ANSI_LeftBracket }
+  right_bracket: { aliases: ["]", bracketright, rightbracket], vk: VK_OEM_6, keysym: XK_bracketright, evdev: KEY_RIGHTBRACE, kvk: kVK_ANSI_RightBracket }
+  backslash:    { aliases: ["\\"], vk: VK_OEM_5, keysym: XK_backslash, evdev: KEY_BACKSLASH, kvk: kVK_ANSI_Backslash }
+  semicolon:    { aliases: [";"], vk: VK_OEM_1, keysym: XK_semicolon, evdev: KEY_SEMICOLON, kvk: kVK_ANSI_Semicolon }
+  quote:        { aliases: ["'", apostrophe], vk: VK_OEM_7, keysym: XK_apostrophe, evdev: KEY_APOSTROPHE, kvk: kVK_ANSI_Quote }
+  comma:        { aliases: [","], vk: VK_OEM_COMMA, keysym: XK_comma, evdev: KEY_COMMA, kvk: kVK_ANSI_Comma }
+  period:       { aliases: [".", dot], vk: VK_OEM_PERIOD, keysym: XK_period, evdev: KEY_DOT, kvk: kVK_ANSI_Period }
+  slash:        { aliases: ["/"], vk: VK_OEM_2, keysym: XK_slash, evdev: KEY_SLASH, kvk: kVK_ANSI_Slash }
+  kp_enter:     { vk: VK_RETURN, extended: true, keysym: XK_KP_Enter, evdev: KEY_KPENTER, kvk: kVK_ANSI_KeypadEnter }
+  kp_add:       { aliases: [kp_plus], vk: VK_ADD, keysym: XK_KP_Add, evdev: KEY_KPPLUS, kvk: kVK_ANSI_KeypadPlus }
+  kp_subtract:  { aliases: [kp_minus], vk: VK_SUBTRACT, keysym: XK_KP_Subtract, evdev: KEY_KPMINUS, kvk: kVK_ANSI_KeypadMinus }
+  kp_multiply:  { vk: VK_MULTIPLY, keysym: XK_KP_Multiply, evdev: KEY_KPASTERISK, kvk: kVK_ANSI_KeypadMultiply }
+  kp_divide:    { vk: VK_DIVIDE, keysym: XK_KP_Divide, evdev: KEY_KPSLASH, kvk: kVK_ANSI_KeypadDivide }
+  kp_decimal:   { vk: VK_DECIMAL, keysym: XK_KP_Decimal, evdev: KEY_KPDOT, kvk: kVK_ANSI_KeypadDecimal }
+  volume_up:    { vk: VK_VOLUME_UP, keysym: XF86XK_AudioRaiseVolume, evdev: KEY_VOLUMEUP, kvk: kVK_VolumeUp }
+  volume_down:  { vk: VK_VOLUME_DOWN, keysym: XF86XK_AudioLowerVolume, evdev: KEY_VOLUMEDOWN, kvk: kVK_VolumeDown }
+  mute:         { aliases: [volume_mute], vk: VK_VOLUME_MUTE, keysym: XF86XK_AudioMute, evdev: KEY_MUTE, kvk: kVK_Mute }
+  media_play_pause: { vk: VK_MEDIA_PLAY_PAUSE, keysym: XF86XK_AudioPlay, evdev: KEY_PLAYPAUSE }
+  media_next:   { vk: VK_MEDIA_NEXT_TRACK, keysym: XF86XK_AudioNext, evdev: KEY_NEXTSONG }
+  media_previous: { vk: VK_MEDIA_PREV_TRACK, keysym: XF86XK_AudioPrev, evdev: KEY_PREVIOUSSONG }
+
+  windows_rules:
+    extended_flag: [VK_PRIOR, VK_NEXT, VK_END, VK_HOME, VK_LEFT, VK_UP, VK_RIGHT, VK_DOWN, VK_INSERT, VK_DELETE, VK_DIVIDE, VK_NUMLOCK, VK_LWIN, VK_RWIN, VK_RCONTROL, VK_RMENU, VK_SNAPSHOT]
+    extended_reason: "Without KEYEVENTF_EXTENDEDKEY, NumLock turns navigation keys into keypad digits."
+  linux_rules:
+    - "Resolve keysym -> keycode on the live keymap; if no keycode emits the keysym, lend it a spare keycode, for every such character of the text before the first key goes out (one each, or two on a key, alone and with Shift; what still does not fit goes part by part), and take them back later."
+    - "Never send keysyms through AT-SPI's generate_keyboard_event SYM path for non-Latin-1 keys: libatspi truncates to 8 bits, so Escape emits 'r'."
+    - "Keypad navigation keys need NumLock unlocked around them."
+  wayland_rules:
+    - "zwp_virtual_keyboard_v1 uploads a keymap; a fixed US pc105 keymap ignores the user's layout. Upload the session's keymap or add missing characters to a temporary copy and restore it."
+    - "Check the focused window before every key; focus can move between check and key."
+    - "Extend a full keymap, never upload a bare one: with only the needed keysyms GTK typed printable text but ignored BackSpace, arrows and Ctrl chords; named keys belong on their evdev keycodes (HPD live run, sway)."
+    - "Wayland gives clients no window geometry: GTK's AT-SPI extents are surface-relative, so screen places come from compositor IPC (sway get_tree window_rect)."
+
+# ---------------------------------------------------------------------------
+# Shortcuts refused unless explicitly authorized (they leave the app or change the session).
+# ---------------------------------------------------------------------------
+blocked_combos:
+  match: "key equal and the held modifiers are a superset"
+  windows: ["alt+f4", "meta+l", "meta+d", "alt+tab", "meta+r", "meta+x", "meta+e", "ctrl+shift+escape"]
+  windows_note: "ctrl+alt+delete is absent: SendInput cannot synthesize the Secure Attention Sequence."
+  macos:   ["meta+q", "meta+shift+q", "meta+alt+escape", "ctrl+meta+q", "meta+shift+backspace"]
+  linux:   ["alt+f4", "alt+tab", "alt+f2", "meta+l", "meta+d", "meta+tab", "ctrl+alt+t", "ctrl+alt+backspace", "ctrl+alt+forward_delete", "ctrl+alt+l", "ctrl+alt+f1-f12", "meta"]
+  linux_note: "ctrl+alt+F1..F12 switch virtual terminals; a bare Super opens the shell overview."
+
+# ---------------------------------------------------------------------------
+# Text typing (text, not keys). Each route is in `routes`.
+# ---------------------------------------------------------------------------
+text:
+  rules:
+    - "Chunk on grapheme-cluster boundaries (ZWJ sequences and CRLF stay whole)."
+    - "macOS: text of one chunk or less goes a character per event. A browser hands on an event with several characters as finished text, not as keys, and a date's parts take only keys (Chrome live)."
+    - "After each chunk read the field back; retype only a missing tail, once; otherwise report text_dropped with the confirmed length."
+    - "A line break, tab or backspace in text is one press of Enter, Tab or Backspace (CR LF is one line break): sent as a character, many apps drop it or draw a box. The read-back compares lines, not line-end characters. macOS sends them as characters (not tried live)."
+    - "Secure fields: never echo the value in results; readback is unverifiable."
+    - "Never use the clipboard implicitly; the paste route declares clipboard_write and restores the previous clipboard."
+    - "A field that shows other text than typed (autocorrect, autocomplete, input masks) is `contradicted`: reported with what the field holds, never retyped."
+  modes:
+    insert:  "At the caret (default). The read-back looks for the typed text in the field's new value."
+    replace: "The field's whole content becomes the text: select all (or set_value when the field takes it), then type. The read-back compares the whole value."
+  cell_editor:
+    roles: [cell, table, grid]   # typing into one of these opens an editor over the cell, which takes the keyboard
+    end_key: enter   # ends the edit and keeps the text: sent to an editor the session typed in, before a step acts on another cell; a click or a drag at one too, which an app with an open formula takes as a part of the formula (Calc live)
+    drop_key: { key: escape, times: 2 }   # before a replace in the cell being edited: its text goes anyway, and the end key moves on to another cell (Calc live: the new text landed one row down). Twice: the first can close a tip
+    editors: [textbox, combobox, spinbutton, document, paragraph, heading]   # what can be such a text: a window or a button with the keyboard is no open edit (Calc on Windows names its window)
+    other_editor: "A step that types into a cell while another text keeps the keyboard, one the session did not type in, is refused: the text would land there. Nothing says whose editor it is, so it is not ended either."
+    other_source: "LibreOffice Calc live: an open formula keeps the keyboard when another cell is given focus (the next cell is taken as a part of the formula), so formulas for several cells all went into the first, each confirmed (O185). Plain text is kept and the keyboard moves."
+    note: "The read-back follows the focus into the editor: the cell itself shows the text only once the edit ends (enter or tab keeps it, escape drops it). Replace needs no clearing when the cell cannot be cleared: the first key replaces a cell's content, and the editor's whole text is compared."
+  field_in:   # typing into a holder that has no text of its own and hands the keyboard on to a field in it: the text is that field's
+    holders: [group, toolbar]
+    fields: [textbox, combobox, spinbutton]
+    within_ms: 300   # for the field to say it has the keyboard, after the holder was given it
+    rule: "The field with the keyboard is taken when its middle lies in the holder. It is typed into, read back and named in the answer; the app need not list it."
+    claims: "A holder that says it has the keyboard is given it again before text is sent: the claim is no proof. In Calc the box says FOCUSED after its press, and what is typed then lands in the sheet."
+    note: "LibreOffice Calc: the box for a cell range is a group without children in the tree. Given focus, it passes it to a text field that only its focus event names, which can be read and set like any other (O206)."
+  pace:   # between the keys of a text; named keys and shortcuts keep timing.key_gap_ms
+    x11_ms: 0
+    wayland_ms: 1   # a compositor may drop a client that is too far behind with reading
+    windows:
+      group: 32   # characters in one SendInput, so that a stop or the time limit still ends a long text
+      gap_ms: 1   # between groups; the system's timer makes it up to 15.6 ms
+      ahead: 2000   # characters that may be sent before the app has had then_ms for each. An app's queue takes 10,000 key events, two for each UTF-16 unit; what comes after those is lost, and the rest comes out mixed up
+      then_ms: 15   # what the slowest app took for each character of a text of 1500: Notepad's own field 13.8 to 15.6, and more the longer the text. With 4000 ahead, or 5 ms, it fell behind by more than its queue holds and mixed up a text of 6000. The read-back also waits this long for each missing character: Chrome showed nothing of 1900 for over 10 s
+      part: 2000   # where the field can be read, a longer text goes in parts of this, each once the one before shows: then the app's own speed counts, not then_ms
+      one_at_a_time: [RichEditD2DPT]   # window classes that keep timing.key_gap_ms after each character: this one is said to put fast text in pieces, and could not be measured
+    after_control: ["\n", "\t", "\b"]   # these can move the keyboard or open something: timing.key_gap_ms after them
+    lend_ms: 3000   # how long a spare key keeps the character lent to it after its last use on X11. Nothing tells when an app has looked a key up (not even its answer to _NET_WM_PING), and one that is behind reads what the key means by then
+    behind: "The read-back waits as long as the missing characters may take, and goes on while more of the text shows up, at most behind_per_char_ms for each character."
+    behind_per_char_ms: 20   # a field that does work of its own at each change took 10 to 14 (ledger O233)
+    per_char_ms: 5   # what an app may take for each character: the read-back window grows by it, and a spare key gets another character no sooner (ledger O232)
+    note: "X11 queues keys for the app, so none is lost when it is behind. Measured with 500 to 3000 characters, capitals and signs included, in GTK 3, GTK 4, Qt 6, Chrome, xterm, Calc and Writer: every pace from 20 ms a character to none at all arrived whole. With the spare keys taken back at once Chrome lost a character in one of three texts (ledger O231). Windows: a pause of 4 ms is 15.7 ms, so 500 characters took 7.8 s. Without pauses 1500 characters arrived whole in Win32, WinForms and WPF fields, Chrome and Scintilla, and 4000 in WPF and Chrome; 6000 did not, whatever the group, once 5000 were waiting. A read-back of the app's key state (AttachThreadInput) to wait for it made WPF lose text (ledger O233). macOS keeps key_gap_ms: not measured."
+  line_per_element:   # a document whose lines are elements of their own: a line break typed into one makes the next
+    roles: [paragraph, heading]
+    rule: "The lines around the element, as many as the text has breaks on either side, are read before and after: the text is there when it stands in them once more than before, with what the element held at its two ends (typed at its start, the new lines come before it). When the text is there up to a line break and nothing after it can be read, the result is unverifiable, not text_dropped: what follows was never seen."
+    note: "LibreOffice Writer live: three paragraphs of 1484 characters arrived whole and were told as 367 of 1484 (ledger O229)."
+  same_space: ["\u00a0"]   # read back as a plain space: a page's rich text shows a space at the end of a line, or beside another one, as one that does not break
+  outcomes:
+    confirmed:    "The field holds the typed text."
+    partial:      "Only part arrived; `arrived` and `of` count code points. Refusal text_dropped."
+    contradicted: "The field changed, but to something else than typed. Not retried."
+    unverifiable: "Secure field, or the field cannot be read back."
+  per_os:
+    windows: { preferred: win_sendinput_unicode, alt: [win_wm_char_edit], note: "KEYEVENTF_UNICODE carries one UTF-16 unit; a surrogate pair is two events and round-trips." }
+    macos:   { preferred: mac_cgevent_unicode_pid, alt: [mac_paste] }
+    linux_x11: { preferred: x11_xtest_keymap, alt: [x11_ibus_compose], note: "35 ms per non-ASCII character on the keymap path: 20 ms still lost characters." }
+    linux_wayland: { preferred: [wl_virtual_keyboard, libei_portal], note: "Mutter's RemoteDesktop drops the first key; send a throwaway lead key." }
+
+# ---------------------------------------------------------------------------
+# Pointer
+# ---------------------------------------------------------------------------
+pointer:
+  buttons:
+    left:    { win32_const: MOUSEEVENTF_LEFTDOWN,   keysym_button: 1, evdev: BTN_LEFT,   cg: kCGMouseButtonLeft }
+    right:   { win32_const: MOUSEEVENTF_RIGHTDOWN,  keysym_button: 3, evdev: BTN_RIGHT,  cg: kCGMouseButtonRight }
+    middle:  { aliases: [wheel], win32_const: MOUSEEVENTF_MIDDLEDOWN, keysym_button: 2, evdev: BTN_MIDDLE, cg: kCGMouseButtonCenter,
+               note: "HPD maps both tokens to middle everywhere." }
+    back:    { win32_const: MOUSEEVENTF_XDOWN, xbutton: 1, keysym_button: 8, evdev: BTN_SIDE,  macos: unsupported }
+    forward: { win32_const: MOUSEEVENTF_XDOWN, xbutton: 2, keysym_button: 9, evdev: BTN_EXTRA, macos: unsupported }
+  multi_click:
+    note: "Double and triple click are expressed differently per OS; the count is canonical (1-3)."
+    windows: "N down/up pairs; GetDoubleClickTime is not read by any reference."
+    macos:   { cg: kCGMouseEventClickState, note: "Set click state 1..N on each pair." }
+    linux_x11: "Discrete clicks with press-to-press under 300 ms: GTK, Qt and GNOME use a 400 ms window."
+    linux_wayland: "Sync roundtrip after absolute motion before the first press."
+  scroll:
+    canonical_unit: notch
+    pixels_per_notch: 100
+    hpd: "Model asks in notches (1-50); pixels convert at 100 px per notch."
+    windows: { win32_const: WHEEL_DELTA, per_notch: 120, flags: [MOUSEEVENTF_WHEEL, MOUSEEVENTF_HWHEEL] }
+    macos:   { cg: kCGScrollEventUnitLine, note: "measure per app.", verify: true }
+    linux_x11: { keysym_button: [4, 5, 6, 7], note: "One button click per notch" }
+    linux_wayland: { wayland: [zwlr_virtual_pointer_v1.axis_discrete, zwlr_virtual_pointer_v1.axis_source], libei: ei_scroll.scroll_discrete }
+  drag:
+    params: { duration_ms: { default: 300, max: 60000 }, steps: { default: "ceil(duration/16)", max: 4096 }, pickup_ms: 200, drop_dwell_ms: { default: 500, linux: 150 } }
+    rules:
+      - "Interpolate linearly; re-check the target window's place before every motion and stop with the button released if it moved."
+      - "An AppKit drag-and-drop session cannot be delivered in the background."
+  hold: "Standalone button/key down and up are refused until a long-lived owner can guarantee the release."
+  move:
+    note: "Pointer motion with no button (hover). Served by the routes of kind pointer; a route that cannot move without a click refuses. The visible effect is cursor_move."
+    windows: { win32_const: MOUSEEVENTF_MOVE }
+    macos:   { cg: kCGEventMouseMoved }
+    linux_x11: { xtest: XTest.FakeInput, note: "MotionNotify" }
+    linux_wayland: { wayland: [zwlr_virtual_pointer_v1.motion_absolute, zwlr_virtual_pointer_v1.motion] }
+
+# ---------------------------------------------------------------------------
+# Coordinate spaces
+# ---------------------------------------------------------------------------
+coordinates:
+  spaces:
+    model_image: "Pixels of the image the model was shown: the capture scaled to fit 1366x768, never enlarged."
+    desktop_native_px: "Windows physical pixels (Per-Monitor-V2) over the virtual desktop; Linux X root pixels over the union of monitors."
+    desktop_points: "macOS global points (CGDisplayBounds union); Retina backing pixels are not input coordinates."
+    desktop_logical: "Wayland/libei logical layout; screenshots may be physical, so map through the compositor's logical layout."
+    window_local_px: "Pixels of a window capture; origin is the window's frame."
+  mapping: "native = origin + clamp((u + 0.5) * native_size / image_size - 0.5, 0, native_size - 1), per axis."
+  rules:
+    - "Points outside the image are refused, never clamped."
+    - "Every coordinate action names the capture it was planned on: a capture id bound to session and generation with its transform or a layout lease hash. A changed window under the point refuses with layout_changed and returns a fresh capture."
+    - "Windows absolute coordinates normalize against the primary monitor unless MOUSEEVENTF_VIRTUALDESK is set; set it."
+  windows: { win32: [SetProcessDpiAwarenessContext, GetDpiForWindow, GetDpiForMonitor, EnumDisplayMonitors], win32_const: [MOUSEEVENTF_ABSOLUTE, MOUSEEVENTF_VIRTUALDESK] }
+  macos:   { cg: [CGGetActiveDisplayList, CGDisplayBounds, CGDisplayPixelsWide] }
+  linux_wayland: { wayland: [wp_fractional_scale_manager_v1, wp_viewporter], note: "fractional scales can put a pixel off the frame." }
+
+# ---------------------------------------------------------------------------
+# Capture
+# ---------------------------------------------------------------------------
+capture:
+  rules:
+    - "Identity sandwich: verify the window or display identity before and after a capture; a change discards the bytes."
+    - "Stillness: sample every 100 ms; quiet = >=4 identical samples spanning >=300 ms; give up at settle_ms (max 3000) and return quiescent=false."
+    - "Encode PNG, then JPEG 85/70/55/40, to fit the image budget."
+    - "Consent dialogs belong to the user. A route that bypasses the portal's consent is not used even if it works."
+  targets: [display, window, region]
+  per_os:
+    windows: { window: [win_wgc, win_printwindow, win_bitblt], display: [win_wgc, win_dxgi_duplication, win_bitblt] }
+    macos:   { window: [mac_sck, mac_screencapture_cli, mac_skylight_window_list], display: [mac_sck, mac_screencapture_cli] }
+    linux_x11: { window: [x11_getimage, x11_composite_redirect], display: [x11_getimage] }
+    linux_wayland:
+      display: [wl_ext_image_copy, wl_wlr_screencopy, kwin_screenshot2, portal_screenshot]
+      window:  [wl_ext_toplevel_capture, kwin_screenshot2, hyprland_toplevel_export]
+      note: "Each is a route with its own requirements."
+
+# ---------------------------------------------------------------------------
+# Routes as data. Each route: kind, mechanism, effects, requires, background,
+# evidence, refusals, and the native calls (validated). The generator emits the
+# per-OS ladders from `ladders` and the permission metadata from effects/requires.
+# effects:  focus_steal | cursor_move | clipboard_write
+# requires: foreground_window | keyboard_focus_verified | window_unoccluded |
+#           tcc_accessibility | tcc_screen_recording | portal_consent |
+#           same_or_lower_integrity | compositor_protocol | helper_installed | opt_in
+# ---------------------------------------------------------------------------
+routes:
+  # ---- Windows ----
+  win_sendinput:
+    os: windows
+    kind: [keyboard, pointer]
+    mechanism: global_synthetic
+    effects: [focus_steal, cursor_move]
+    requires: [foreground_window, keyboard_focus_verified, same_or_lower_integrity]
+    background: false
+    evidence: none
+    win32: [SendInput, SetForegroundWindow, AttachThreadInput, GetTokenInformation]
+    win32_const: [MOUSEEVENTF_ABSOLUTE, MOUSEEVENTF_VIRTUALDESK, KEYEVENTF_SCANCODE, TokenIntegrityLevel]
+    refusals: [uipi_blocked, foreground_unavailable]
+    notes:
+      - "Compare token integrity first: a higher-integrity target silently drops input."
+      - "Foreground: SetForegroundWindow, then AttachThreadInput fallback."
+  win_sendinput_unicode:
+    os: windows
+    kind: [text]
+    mechanism: global_synthetic
+    effects: [focus_steal]
+    requires: [foreground_window, keyboard_focus_verified, same_or_lower_integrity]
+    background: false
+    evidence: field_readback
+    win32: [SendInput]
+    win32_const: [KEYEVENTF_UNICODE]
+  win_wm_char_edit:
+    os: windows
+    kind: [text]
+    mechanism: window_message
+    effects: []
+    requires: [native_edit_control]
+    background: true
+    evidence: field_readback
+    win32: [SendMessageTimeoutW]
+    win32_const: [WM_CHAR]
+    notes: ["avoids keyboard queues whose modal loops drop VK_PACKET."]
+  win_postmessage:
+    os: windows
+    kind: [pointer, keyboard]
+    mechanism: window_message
+    effects: []
+    requires: [win32_classic_window]
+    background: true
+    evidence: none
+    win32: [PostMessageW]
+    win32_const: [WM_LBUTTONDOWN, WM_LBUTTONUP, WM_KEYDOWN, WM_KEYUP]
+    refusals: [background_unavailable]
+    notes:
+      - "Dead for Chromium and cannot carry modifier state."
+  win_synthetic_pointer:
+    os: windows
+    kind: [pointer]
+    mechanism: process_targeted
+    effects: []
+    requires: [window_unoccluded]
+    background: true
+    evidence: none
+    win32: [CreateSyntheticPointerDevice, InjectSyntheticPointerInput]
+    refusals: [background_occluded, background_unavailable]
+
+  # ---- macOS ----
+  mac_cgevent_hid:
+    os: macos
+    kind: [keyboard, pointer]
+    mechanism: global_synthetic
+    effects: [focus_steal, cursor_move]
+    requires: [tcc_accessibility, foreground_window]
+    background: false
+    evidence: none
+    cg: [CGEventCreateKeyboardEvent, CGEventCreateMouseEvent, CGEventCreateScrollWheelEvent2, CGEventPost, kCGHIDEventTap]
+  mac_cgevent_pid:
+    os: macos
+    kind: [keyboard]
+    mechanism: process_targeted
+    effects: []
+    requires: [tcc_accessibility, keyboard_focus_verified]
+    background: true
+    evidence: none
+    cg: [CGEventPostToPid]
+    notes:
+      - "The exact window must be proven the app's key window before any key, or a key can land in a sibling window."
+      - "Chromium and Catalyst ignore public post-to-pid as live input; see mac_skylight_pid."
+      - "AppKit ignores public post-to-pid mouse events, even naming the window under the pointer (fields 91/92): a checkbox click was delivered and nothing changed (HPD live run). Pointer is not a kind of this route."
+  mac_skylight_pid:
+    os: macos
+    kind: [keyboard, pointer]
+    mechanism: process_targeted
+    private: true
+    effects: []
+    requires: [tcc_accessibility]
+    background: true
+    evidence: none
+    notes:
+      - "Private API: may break on any macOS release; HPD treats it as opt-in."
+  mac_cgevent_unicode_pid:
+    os: macos
+    kind: [text]
+    mechanism: process_targeted
+    effects: []
+    requires: [tcc_accessibility, keyboard_focus_verified]
+    background: true
+    evidence: field_readback
+    cg: [CGEventKeyboardSetUnicodeString, CGEventPostToPid]
+  mac_paste:
+    os: macos
+    kind: [text]
+    mechanism: process_targeted
+    effects: [clipboard_write]
+    requires: [tcc_accessibility]
+    background: true
+    evidence: field_readback
+    notes: ["0.5 s consumption delay."]
+
+  # ---- Linux X11 ----
+  x11_xtest:
+    os: linux
+    display_server: x11
+    kind: [keyboard, pointer, text]
+    mechanism: global_synthetic
+    effects: [focus_steal, cursor_move]
+    requires: [foreground_window, keyboard_focus_verified]
+    background: false
+    evidence: none
+    xtest: [XTest.FakeInput]
+    notes:
+      - "_NET_ACTIVE_WINDOW == target does not prove keys land: a pending shell dialog holds the grab; check the AT-SPI frame `active` state."
+      - "State survives client death: journal held input."
+  x11_xsendevent:
+    os: linux
+    display_server: x11
+    kind: [keyboard, pointer]
+    mechanism: window_message
+    effects: []
+    requires: [toolkit_accepts_send_event]
+    background: true
+    evidence: none
+    refusals: [background_unavailable]
+    notes: ["GTK3/4, Chromium/Electron/CEF drop synthetic send_event."]
+  x11_xi2_mpx:
+    os: linux
+    display_server: x11
+    kind: [keyboard, pointer]
+    mechanism: process_targeted
+    effects: []
+    requires: [real_xorg, uinput_access]
+    background: true
+    evidence: none
+    notes: ["real events to the master's focus. Removing masters crashes Qt 6.5+."]
+    verify: true
+  x11_xtest_keymap:
+    os: linux
+    display_server: x11
+    kind: [text]
+    mechanism: global_synthetic
+    effects: [focus_steal]
+    requires: [foreground_window, keyboard_focus_verified]
+    background: false
+    evidence: field_readback
+    xtest: [XTest.FakeInput]
+  x11_ibus_compose:
+    os: linux
+    display_server: x11
+    kind: [text]
+    mechanism: input_method
+    effects: [focus_steal]
+    requires: [ibus_context, foreground_window]
+    background: false
+    evidence: commit_ack
+    notes: ["acknowledgements prove delivery, not field contents."]
+  x11_pty:
+    os: linux
+    kind: [text]
+    mechanism: process_targeted
+    effects: []
+    requires: [terminal_target]
+    background: true
+    evidence: none
+
+  # ---- Linux Wayland ----
+  wl_virtual_pointer:
+    os: linux
+    display_server: wayland
+    kind: [pointer]
+    mechanism: compositor_protocol
+    effects: [cursor_move]
+    requires: [compositor_protocol]
+    compositors: [wlroots, sway, hyprland]
+    background: false
+    evidence: none
+    wayland: [zwlr_virtual_pointer_manager_v1, zwlr_virtual_pointer_v1.motion_absolute, zwlr_virtual_pointer_v1.button, zwlr_virtual_pointer_v1.frame]
+    notes: ["Not offered by GNOME; refused on niri."]
+  wl_virtual_keyboard:
+    os: linux
+    display_server: wayland
+    kind: [keyboard, text]
+    mechanism: compositor_protocol
+    effects: []
+    requires: [compositor_protocol, keyboard_focus_verified]
+    compositors: [wlroots, sway, niri]
+    background: false
+    evidence: none
+    wayland: [zwp_virtual_keyboard_manager_v1, zwp_virtual_keyboard_v1.keymap, zwp_virtual_keyboard_v1.key, zwp_virtual_keyboard_v1.modifiers]
+  libei_portal:
+    os: linux
+    display_server: wayland
+    kind: [keyboard, pointer, text]
+    mechanism: portal
+    effects: [cursor_move]
+    requires: [portal_consent]
+    compositors: [gnome, kde]
+    background: false
+    evidence: none
+    dbus: [org.freedesktop.portal.RemoteDesktop.CreateSession, org.freedesktop.portal.RemoteDesktop.SelectDevices, org.freedesktop.portal.RemoteDesktop.Start, org.freedesktop.portal.RemoteDesktop.ConnectToEIS]
+    libei: [ei_seat, ei_pointer_absolute.motion_absolute, ei_button.button, ei_keyboard.key, ei_scroll.scroll_discrete]
+    notes:
+      - "One consent dialog; persist the restore token. The consent wait is 30 s, longer than the portal's 25 s."
+      - "libei coordinates are logical; read the layout through the compositor."
+  mutter_remote_desktop:
+    os: linux
+    display_server: wayland
+    kind: [keyboard]
+    mechanism: compositor_dbus
+    effects: []
+    requires: [gnome_session]
+    compositors: [gnome]
+    background: false
+    evidence: none
+    dbus: [org.gnome.Mutter.RemoteDesktop.CreateSession, org.gnome.Mutter.RemoteDesktop.Session.NotifyKeyboardKeysym, org.gnome.Mutter.RemoteDesktop.Session.NotifyKeyboardKeycode]
+    notes: ["Pointer cannot be aimed; drops the first key."]
+  kwin_input_gate:
+    os: linux
+    display_server: wayland
+    kind: [keyboard, pointer]
+    mechanism: compositor_plugin
+    effects: [focus_steal]
+    requires: [helper_installed, opt_in, foreground_window]
+    compositors: [kde]
+    background: false
+    evidence: none
+    notes: ["without it raw input is refused."]
+    verify: true
+  hyprland_plugin:
+    os: linux
+    display_server: wayland
+    kind: [keyboard, pointer]
+    mechanism: compositor_plugin
+    effects: [focus_steal, cursor_move]
+    requires: [helper_installed]
+    compositors: [hyprland]
+    background: true
+    evidence: none
+    notes: ["Chromium refuses with client_not_bound."]
+    verify: true
+  wtype:
+    os: linux
+    display_server: wayland
+    kind: [keyboard, text]
+    mechanism: external_tool
+    tool: wtype
+    effects: []
+    requires: [compositor_protocol]
+    background: false
+    evidence: none
+
+  # ---- Capture routes ----
+  win_wgc:
+    os: windows
+    kind: [capture]
+    capture: { window: true, display: true, covered_window: true, minimized: false }
+    requires: []
+    winrt: [Windows.Graphics.Capture.GraphicsCaptureItem, Windows.Graphics.Capture.Direct3D11CaptureFramePool]
+    win32: [CreateDirect3D11DeviceFromDXGIDevice, D3D11CreateDevice]
+    notes: ["Gate on GraphicsCaptureSession.IsSupported, never on build number. WinRT types come from the windows10.0 TFM projection, not Win32 metadata."]
+  win_printwindow:
+    os: windows
+    kind: [capture]
+    capture: { window: true, covered_window: true }
+    win32: [PrintWindow]
+    win32_const: [PW_RENDERFULLCONTENT]
+    notes: ["Skip WS_EX_LAYERED windows; probe that the window pumps messages first."]
+  win_dxgi_duplication:
+    os: windows
+    kind: [capture]
+    capture: { display: true, fullscreen_d3d: true }
+    win32: [D3D11CreateDevice]
+    notes: ["IDXGIOutputDuplication."]
+  win_bitblt:
+    os: windows
+    kind: [capture]
+    capture: { display: true, window: true, covered_window: false }
+    win32: [BitBlt, GetDC]
+    win32_const: [CAPTUREBLT]
+    notes: ["Last rung."]
+  mac_sck:
+    os: macos
+    kind: [capture]
+    capture: { window: true, display: true, covered_window: true }
+    requires: [tcc_screen_recording]
+    framework: "ScreenCaptureKit via Microsoft.macOS bindings (SCScreenshotManager.CaptureImage)"
+    cg: [CGPreflightScreenCaptureAccess, CGRequestScreenCaptureAccess]
+    notes: ["5 s timeout means restart the provider."]
+  mac_screencapture_cli:
+    os: macos
+    kind: [capture]
+    capture: { window: true, display: true }
+    requires: [tcc_screen_recording]
+    tool: screencapture
+  mac_skylight_window_list:
+    os: macos
+    kind: [capture]
+    private: true
+    capture: { window: true, other_space: true }
+    requires: [tcc_screen_recording, opt_in]
+  x11_getimage:
+    os: linux
+    display_server: x11
+    kind: [capture]
+    capture: { window: true, display: true, covered_window: false }
+    notes: ["MIT-SHM / XGetImage."]
+  x11_composite_redirect:
+    os: linux
+    display_server: x11
+    kind: [capture]
+    capture: { window: true, covered_window: true }
+    notes: ["The only way to grab a covered window without a compositor."]
+  wl_ext_image_copy:
+    os: linux
+    display_server: wayland
+    kind: [capture]
+    capture: { display: true }
+    requires: [compositor_protocol]
+    wayland: [ext_image_copy_capture_manager_v1, ext_image_copy_capture_frame_v1.capture, ext_output_image_capture_source_manager_v1]
+    notes: ["The standard protocol (Mutter 47+, niri after 26.04)."]
+  wl_ext_toplevel_capture:
+    os: linux
+    display_server: wayland
+    kind: [capture]
+    capture: { window: true, covered_window: true }
+    requires: [compositor_protocol]
+    wayland: [ext_foreign_toplevel_image_capture_source_manager_v1, ext_foreign_toplevel_list_v1]
+  wl_wlr_screencopy:
+    os: linux
+    display_server: wayland
+    kind: [capture]
+    capture: { display: true }
+    requires: [compositor_protocol]
+    compositors: [wlroots, sway, niri]
+    wayland: [zwlr_screencopy_manager_v1, zwlr_screencopy_frame_v1.copy]
+  kwin_screenshot2:
+    os: linux
+    display_server: wayland
+    kind: [capture]
+    capture: { window: true, display: true, covered_window: true }
+    requires: [opt_in]
+    compositors: [kde]
+    dbus: [org.kde.KWin.ScreenShot2.CaptureWindow, org.kde.KWin.ScreenShot2.CaptureScreen]
+  hyprland_toplevel_export:
+    os: linux
+    display_server: wayland
+    kind: [capture]
+    capture: { window: true }
+    compositors: [hyprland]
+    notes: ["hyprland-toplevel-export-v1. A denied capture returns a black frame."]
+    verify: true
+  portal_screenshot:
+    os: linux
+    display_server: wayland
+    kind: [capture]
+    capture: { display: true }
+    requires: [portal_consent]
+    dbus: [org.freedesktop.portal.Screenshot.Screenshot]
+    notes: ["never bypassed for Mutter's consent-free ScreenCast."]
+
+  ladders:
+    windows:   { keyboard_background: [win_postmessage], keyboard: [win_sendinput], pointer_background: [win_synthetic_pointer, win_postmessage], pointer: [win_sendinput], text: [win_sendinput_unicode, win_wm_char_edit] }
+    macos:     { keyboard_background: [mac_cgevent_pid, mac_skylight_pid], keyboard: [mac_cgevent_hid], pointer_background: [mac_skylight_pid], pointer: [mac_cgevent_hid], text: [mac_cgevent_unicode_pid, mac_paste] }
+    linux_x11: { keyboard_background: [x11_xi2_mpx, x11_xsendevent], keyboard: [x11_xtest], pointer: [x11_xtest], text: [x11_pty, x11_xtest_keymap, x11_ibus_compose] }
+    linux_wayland:
+      keyboard: [wl_virtual_keyboard, kwin_input_gate, libei_portal, mutter_remote_desktop, wtype]
+      pointer:  [wl_virtual_pointer, kwin_input_gate, hyprland_plugin, libei_portal]
+      text:     [wl_virtual_keyboard, libei_portal, wtype]
+    note: "The order is a preference; each rung applies only if its `requires` hold (checked at send time: a rung whose requirements fail is skipped with its reason). Background rungs never escalate to a foreground rung without the permission middleware approving the added effects."
+
+policies:
+  headless:       { allows: [] }
+  focus_fallback: { allows: [focus_steal] }
+  headed:         { allows: [focus_steal, cursor_move, clipboard_write] }
+  default: headed
+  note: "A denied effect refuses before dispatch with policy_denied, naming the effect. A sandbox desktop is the agent's own, so the default is headed. No policy allows clipboard_read: it can expose what the user or another app copied, so a host adds it by name (computer.effects)."
+
+# ---------------------------------------------------------------------------
+# Result vocabulary: what every input outcome reports, model-facing and plan-facing.
+# ---------------------------------------------------------------------------
+results:
+  delivery:
+    not_delivered:        "Nothing was sent (refused before dispatch, or the state was already as asked)."
+    delivery_uncertain:   "Sent, and the call did not finish: it may have landed."
+    delivered_unverified: "Sent; nothing independent confirms it arrived."
+    delivered_verified:   "Sent, and an independent read-back confirms it arrived."
+  effect:
+    confirmed:      "A read-back shows the requested effect (including: it was already so)."
+    partial:        "Part was delivered; the outcome says how much."
+    unverifiable:   "Delivered, but nothing can confirm the effect."
+    change_seen:    "Delivered, and its window changed right after, though nothing ties the change to it. What changed says whether it was the right one."
+    suspected_noop: "The readable state did not change. Not proof that nothing happened."
+    refused:        "Deliberately not delivered; the refusal code says why."
+  retry:
+    rule: "safe only when delivery is not_delivered; any other delivery is unsafe, and an uncertain one is never repeated before the state is read."
+    values: [safe, unsafe]
+  committed:
+    rule: "For set_value and typing: whether the app took the value, shown by the value surviving the end of the edit. Many fields revert when the edit ends. Committed is not saved to disk."
+    values: [committed, not_committed, unproven]
+
+commit:
+  rules:
+    - "set_value ends the edit with the field's own end-of-edit gesture, then reads the value back after settle_ms: committed when it held, not_committed when the app put its own value back. Without a gesture, committed is unproven."
+    - "A field writes a value its own way: the same number with a unit or another sign for it (14 as 14 pt, 0.5\" as 0.5″), or rounded to the decimals it shows (0.375 as 0.38), is the value kept. What the field shows is said."
+    - "Or in its own unit (20 cm as 7.87″, 00:00:05 as 5.00 sec): both are measured in the units of `units`, the one shown to the decimals it shows (LibreOffice Impress live, ledger O229). Pixels are left out: how long one is depends on the screen."
+    - "A value that did not hold is set once more: an app that is still filling its fields for a new selection writes over the first one (LibreOffice's size box, ledger O204). When that does not hold either, the step is not confirmed but suspected_noop, and its error says what the field shows: a value that was there for a moment is no proof."
+    - "No gesture is sent where one can do harm: inside a document, or anywhere in a window that shows a web page (its fields, and a browser's own address bar beside it), a key can open or accept a suggestion, so the value is written alone and unproven. A field that is not found in its window, or whose window was not read to the end without a page being seen, is not proven to be outside of these: unproven."
+    - "A gesture ladder is tried in order: an action the platform does not route is skipped; a key needs keyboard focus, which the field is given first."
+    - "Typed text is keystrokes: nothing is sent after it, but for a cell's open editor when a later step acts on another cell (text.cell_editor.end_key). Its committed is decided when focus is seen to leave the field later in the batch: committed if the value held, not_committed if it changed. Otherwise unproven."
+    - "A secure field is never read back: unproven."
+  settle_ms: 120
+  units:   # what a field can turn a value into: units of one kind, by how much of the first each is
+    length:   { mm: 1, cm: 10, in: 25.4, inch: 25.4, inches: 25.4, '"': 25.4, pt: 0.35277777777777775, pc: 4.233333333333333, pi: 4.233333333333333 }
+    duration: { s: 1, sec: 1, secs: 1, second: 1, seconds: 1, ms: 0.001, min: 60, minute: 60, minutes: 60, h: 3600, hour: 3600, hours: 3600 }
+  clock_unit: s   # 00:00:05 and 1:30 are a duration in it, and only beside a value with a unit of that kind
+  no_gesture_inside: [document]
+  no_gesture_beside: [webarea]   # anywhere in the field's window, a tab in the background included: what a browser is told by, and not by its name (census: Chrome, Edge, Firefox and Safari have one, no other app does; ledger O223)
+  nudge:   # text set through accessibility that the app's own editing does not hear of: one net-zero edit by keys, before the first word so nothing is corrected
+    platforms: [ax]
+    roles: [textbox]
+    variant: multiline
+    keys: [space, backspace]
+    note: "macOS NSTextView: AXValue changes the text without an undo step or a changed document, so TextEdit neither autosaves it nor asks when its window closes."
+  gestures:   # first matching rule; a rule names roles and, optionally, a variant
+    - { roles: [textbox], variant: multiline, gesture: [], reason: "a multi-line field has no end-of-edit gesture: Return and Tab are text there" }
+    - { roles: [textbox], variant: search, gesture: [{ key: enter }], reason: "a search field ends its edit on Return" }
+    - { roles: [textbox, combobox, spinbutton], gesture: [{ action: confirm }, { key: tab }], reason: "AXConfirm where the field offers it, else Tab moves focus on" }
+
+# ---------------------------------------------------------------------------
+# The Act batch (Computer Harness/Proposal/Act.Proposal.md): limits and the stop rule as data.
+# Sequencing, waits and resolution are hand-written; these are their contract.
+# ---------------------------------------------------------------------------
+act:
+  focus_click:   # keys for a field whose app does not show that it has the keyboard: click the field, as a person would
+    roles: [textbox, spinbutton]   # a click only places the caret there; it would press or toggle anything else
+    selected_roles: [cell, listitem, treeitem]   # an item that is selected already: a click on it only brings the keyboard
+    within_ms: 2000   # how long the app has to take the claim back; a busy one needs more than a moment
+    note: "Evince: every form box says it is focused until one is clicked, then none does; text sent on that claim scrolled the page (O148)."
+  selected_item:   # keys without a target, right after a step that selected an item: they are for that item
+    when: "The keyboard is in the same window and neither in the item nor in what holds it, and no other item beside it is selected. The item is then given the keyboard, by focus or by focus_click. Where that fails the keys go where the keyboard is, and the result says so."
+    note: "GTK 4 takes a selection through accessibility and leaves the keyboard where it was, and has no way to give it: in Files the rename key after a select went nowhere, in silence (O224)."
+  focus_moving:   # keys or text without a target, right after a step that sent input: nothing may say it is focused while the app hands the keyboard over
+    within_ms: 1000
+    note: "LibreOffice's find bar: after ctrl+f no element says FOCUSED until the bar is built, so typing in the same call was refused (O197)."
+  click_instead:   # controls whose accessibility action changes how they look without telling the app: clicked with the pointer
+    toolkits: { Qt: [toggle] }
+    roles: [checkbox, radio, switch, button, menubutton]
+    note: "Qt runs toggle as setChecked: toggled is emitted, clicked is not. VLC live: Random and Loop looked on, and its own status said shuffle false and loop None until they were clicked. A cell's toggle sets its model's value, as a click does, and stays."
+  space_instead:   # the same, for controls that are ticked with the keyboard: focus, then space, then its state is read back
+    toolkits: { gtk: [toggle] }
+    native_roles: [TABLE_CELL]
+    note: "GTK 3 answers yes to toggle on a box in a list and opens the row instead (row-activated); the box stays as it was. Space ticks the box of the focused cell, in a plain list and in LibreOffice (live probes, ledger O211). A click has no sure place: LibreOffice reports such a cell with no width."
+  crossed_boxes:   # boxes that cross each other are lines of a picture, drawn in the middle of what holds them: one is clicked there, where no other crosses it
+    clear: 6   # pixels between the click and the next line
+    note: "LibreOffice's border picture (table, cell and paragraph borders): boxes without an action or a state, whose places are told from the picture's corner although they are drawn in its middle, 31 pixels further. The keyboard is no way in: the picture turns its first line on when it gets the keyboard (Tab too), and says so nowhere. After a click the box that was hit has the focus, which proves which one it was (live probes, ledger O222). check and uncheck are refused there: what it turned to can only be seen."
+  show_menu_instead:   # an element whose app offers no action for its menu
+    press_roles: [menubutton]   # its menu is what a press opens; any other element gets a right click
+    menu_depth: 30   # a menu that opened inside the window, not as one of its own: how deep under it its items sit (GTK 4: 13)
+    note: "GTK 4 has no menu action at all; its menus are part of the window's own tree (O224)."
+  nothing_open:   # a refusal on a desktop that shows no window says so
+    instead: [window_changed, focus_unproven, unknown_ref, stale_element, capture_expired]   # they ask for a window, a ref or a picture there is none of
+    besides: [wait_timeout, no_change, app_not_declared]   # what they say still holds
+    note: "Said only when the window listing is complete and empty. Before, such a refusal asked to name a window (O237: 23 of 30 refused steps in 12 tasks were on two empty desktops)."
+  scroll_instead:   # scroll on an element whose app has no scrolling for it
+    holders: [document, scrollarea, listbox, list, table, grid, tree]   # any other element: the nearest of these around it is scrolled, and the result says so
+    never_over: [spinbutton, slider, combobox, tablist]   # what the wheel changes instead of scrolling: not sent where one of these is
+    notch_px: 100   # a page is this many notches of the wheel for the part that shows. No app measured moves further for one, so nothing is passed over
+    settle_ms: 500   # how long something in it may take to move
+    note: "The wheel is the last way, over the element. Proven by what the holder holds: it moved, or is other. When nothing moved and all of it is in view, the result says that: LibreOffice's colour list shows its 120 colours at once, and a model that saw it cut short asked for more of it (3b27600c, O235). LibreOffice Writer: a paragraph has no scrolling, its document has."
+  text_keys:   # the caret or a selection in a text whose app refuses both through accessibility and does say where they are
+    max_keys: 1000   # arrows it may take to get there
+    rules:
+      - "Up and down by the number of line ends between, then left and right by the characters between. After each move the caret is read, and the next one starts from what it says: a wrapped line takes several."
+      - "A move that comes no nearer ends it: the step is partial, says where the caret is, and stops the batch."
+      - "A selection goes from its start to its end with Shift held. What was selected before is given up first."
+    note: "GTK 4.14 answers NotSupported to SetCaretOffset, SetSelection and every letter's place, and reports caret and selection truly (O224)."
+  confirm_instead:   # confirm where the system has no such action
+    press_roles: [button, menubutton, menuitem, link]   # pressed; any other element gets the keyboard and enter
+    note: "Only macOS has a confirm action. A dialog's OK was confirmed in two of three runs of one task and refused each time (ledger O221)."
+  press_unseen:   # controls that do one thing when clicked: a click on one that shows nowhere (a toolbar too narrow for it) runs its press instead
+    roles: [button, menubutton, link, menu, menuitem, tab, checkbox, radio, switch]
+    note: "Only one plain left click on the control itself; words in it, a double click, other buttons and held keys need a place. LibreOffice Impress: the arrow beside Font Color has no position while the toolbar is cut off, and its press opens the colours all the same (O198). An entry of an open menu can reach past its window's edge, where no click is sent."
+  drops_down:   # what an entry of these holds is drawn over the window, not in it: once it shows, a scroll area around them does not cut it off
+    from: [menubar]
+    note: "LibreOffice keeps its menu bar in a scroll area as high as the bar: every entry of an open menu was told as out of view. Plain ones went by their press (press_unseen), the ones that open a submenu were refused (O234)."
+  select_range:   # from one element to another: cells by arrows with Shift held (the end need not be on screen), else a click and a click with Shift held
+    max_cells: 1000   # rows or columns a block of cells spans; beyond it an app's own way (whole column, name box) is faster
+    between_clicks_ms: 500   # two clicks sooner than that are a double click
+    note: "Proven by the two ends: both selected, and nothing past a block's last cell (arrows skip rows the app hides, and then go too far)."
+  open_text:   # a double click that was to put the caret in a text, and only selected the box the text is in: sent once more
+    text: [paragraph, heading]   # what was double clicked
+    box: [group]                 # what is selected and has the keyboard instead; never a row or an item, which a double click opens
+    after_ms: 500                # how long the box must keep it: the app may still be at it, and presses sooner than that count as more of the same click
+    note: "LibreOffice Impress: with a text of another slide still being edited, the first double click on a slide only selects the box, whatever its pace (20 to 400 ms between the clicks: 80 of 81). A second one 300 ms later or more always opened the text (32 of 32), one after 100 ms never did (0 of 6)."
+  aim_at_words:   # a pointer step at a text goes to a letter of it, not to the middle of its box, which can be empty: there it is for what lies behind
+    roles: [paragraph, heading, link]
+    box: [group]                       # the same for a box that holds nothing but texts
+    texts: [paragraph, heading]
+    at: [0.5, 0.25, 0.75, 0.0, 1.0]    # letters tried, as a part of the text: the first in view that nothing else is said to be at, else the first in view
+    note: "LibreOffice Impress: a shape without a fill is only hit on its words. A double click in the middle of a title of two centred lines went between them and opened an empty shape behind it (ledger O231). A link over two lines has the same hole in Chrome."
+  arrive_first:   # the first pointer step at an element of a window, and the first after the window moved: the pointer goes to the window's middle, the place is read again, and only then is anything pressed
+    platforms: [atspi]
+    middle: "Not to the element: over a field that is a widget of its own the app does not hear that the pointer came in. Calc: a first click on the box for a cell range went into the font list above it, and nothing said so (O206)."
+    note: "LibreOffice Calc, Writer and Impress (GTK 3): until a pointer first enters the window, everything below the menu bar is said to be one menu bar (25 px) too high, so the first click on a cell landed one row up. Neither 5 s, a key nor focus corrects it; the pointer does within 1 ms."
+  changes_max_chars: 4000   # what an action's result shows of a window's changes; the rest is a read away. A slide change in LibreOffice is 3000
+  limits: { max_steps: 64, max_batch_ms: 60000, max_text_chars: 20000 }
+  stop_rule:
+    continue_effects: [confirmed, unverifiable, change_seen]
+    stop_effects: [partial, refused]
+    stop_deliveries: [delivery_uncertain]
+    suspected_noop:
+      stops_when_readback: [state_flips, state_present, state_absent, value_equals, value_increases, value_decreases, window_absent, bounds_match]
+      otherwise: continue_with_warning
+      note: "A no-op stops the batch only for a step whose read-back proves a state change."
+    also_stops: [wait_timeout, window_changed, focus_unproven, layout_changed, ambiguous_target, stale_element, no_change]
+  guard:   # looked at before every step, the first included; the step it stops is refused and nothing of it is sent
+    rules:
+      - "window_opened: a window the agent was never told of is in front, it belongs to the app the step is for, and the step does not aim into it. Told once, it stops nothing again."
+      - "user_message: the user sent a message to the running turn. It reaches the model with this result."
+      - "A find that names no window is not stopped by a window the batch itself opened: it looks there too (query_target.new_window)."
+      - "Another app's window stops nothing. A step already sent is never cut in half."
+      - "The windows are listed again only when something was heard since the last look, or when the desktop has no events. A window that opens after the look is seen before the next step."
+    window_passes: [wait, open, setClipboard]   # they send the app nothing
+  replay: { keep_ms: 600000, key: function_call_id, after_eviction: replay_unknown }
+  query_target:
+    appear_wait_ms: 3000
+    max_appear_wait_ms: 10000
+    exact_name_first: true
+    new_window:   # a find that names no window, after a step of the batch opened a window of the same app, in front, that no result named yet
+      only_there: "the step runs there, and the batch goes on in that window"
+      exact_there: "an exact name there beats one behind that only contains it"
+      hidden_behind: "one behind it that is hidden does not count against one that is not: apps keep buttons they do not show (Calc: Cancel beside the formula). Scrolled out of sight is not hidden"
+      both_or_only_behind: "window_opened, nothing sent: a window that opened unasked never gets a step meant for the one behind it"
+      neither: "window_opened once the wait is over: the result shows the new window"
+      fill_ms: 500   # how long a new window without a match has to fill before a match behind it stops the batch
+      note: "Before this every such find was refused, though it waits for what the batch's own step is opening. After a window opened the next call went into it in 33 of 319 Act calls (O215)."
+  closed_window:   # the batch's current window closed, for a step that names none
+    then: "the batch goes on in the window of its app that is in front, when the model knows it; else the step is refused as before"
+  wait:
+    default_timeout_ms: 5000
+    max_timeout_ms: 60000
+    poll_ms: 100
+    stable_samples: 2
+    baseline: previous_step_sent
+    settle_quiet_ms: 400
+    settle_no_change: fails
+    settle_nothing_sent: "before the session's first input nothing can have been left undone: the wait passes once the desktop is quiet, with a note"
+    settle_still_changing: passes_with_note
+  saves:
+    rules:
+      - "After a step that saves, the file the window's title names is looked for where the app can write, and when it was written after the step the step is confirmed (file_written). No app rule is needed: the name in the title is the file's."
+      - "A click on the save button counts like a press of it."
+      - "What is reported is that the file was written after the step. A write says nothing about an earlier edit, and an app that saves by itself writes the same way."
+      - "No write proves nothing: an app may skip a save with nothing new, and a title may not name its file. The step then stays unverifiable, and its warning says what was looked at."
+      - "A title's unsaved mark proves a save only when it is seen to go away; a title without one proves nothing."
+      - "A window that opens after the step is taken as the app's question: the file is not saved until it is answered."
+      - "A question can be a part of the document's window (a macOS sheet, AXSheet): it counts the same."
+      - "macOS: the window names its document itself (AXDocument, a file URL). No directory is searched: that would have the system ask the user about each protected folder."
+      - "Windows: a title leaves the extension out where Explorer hides extensions, so the name without it counts there. A full path in a title is looked at directly, a network path never: only asking whether it exists signs in to that machine."
+    chords: [primary+s, primary+shift+s]
+    label_words: [save]   # the first word of a button's or menu item's label; another language's label is not recognised, and its step stays unverifiable
+    unsaved_marks: ["*", "•", "●"]   # at an end of the title, or against one word of it; between spaces it is a separator
+    wait_ms: 2000
+    poll_ms: 100
+    mark_ms: 500       # the mark went away and no write was found: how long the write is still looked for
+    search_ms: 700     # one walk over the directories the app can write
+    source: "Measured 2026-12-22 (ledger O122 to O124): Mousepad, GNOME Text Editor, LibreOffice and Kate write the title's file 0.04 to 0.6 s after the step"
+
+  choices:
+    rules:
+      - "An option is chosen by its name on what holds it: a dropdown, a menu button that opens a list, a list. The list is opened only when the option is not in the tree while it is closed, and closed again when nothing was chosen."
+      - "A list can open outside its dropdown (a web page's own list, a popup window): only options that were not there before it opened count. In a window of its own the list is all there is, so its rows and cells are options too."
+      - "A dropdown can be hidden behind a button drawn in its place: the hidden one has the name, the button opens the list. The hidden dropdown, the button and the field beside it are one control."
+      - "What proves the choice is the dropdown itself, showing the option. The option is usually gone by then. Where nothing shows the choice while the list is closed, the list is opened once more, its selected row read, and closed again."
+      - "When the dropdown looks as before and the option is still there, the option is pressed: a page's own list can take the selection without telling the page (Firefox)."
+      - "A name matches exactly; without an exact match, a single one that differs only in case. A list's own mark before the name (Firefox: \"• Norway\") is not part of it."
+    option_roles: [option, listitem, menuitem, radio, treeitem, tab, row, cell]
+    popup_roles: [option, listitem, menuitem, radio, treeitem]   # what a list that opened in the same window may hold; a page's other rows and tabs are not options
+    appear_ms: 1500
+    names_shown: 20
+    list_marks: ["•", "◦", "▪", "‣", "○", "■"]
+  date_parts:
+    rules:
+      - "A date or time field made of number parts is set part by part from an ISO value (2027-03-14, 2027-03-14T14:30, 14:30, 2027-03): the parts are told apart by the range each one reports, since their labels are in the user's language and their order is the locale's."
+      - "A part takes the first kind below, in this order, that its largest value fits and that no earlier part took. month counts only in a field that has a year or a day."
+      - "Refused, nothing typed: a part that fits no kind, a value that lacks a part the field has, or date parts that are not next to each other (then month and hour cannot be told apart)."
+      - "Parts that report no range (Firefox) are told apart by the End key, which puts a number part at its largest value and leaves a year alone. Only when the field has as many parts as the value: they are changed by it."
+      - "A half of the day that is text, not a number, is set through the hour, which takes a 24-hour number too: 00 makes it the first half, 13 the second. The hour reading 12 or 1 after that proves it; the text itself is the language's."
+      - "Typed in the order year, month, day, so that a field that checks the day against the month never sees a wrong pair. Every part is read back at the end, as numbers: 03 is 3."
+    kinds:   # the largest value a part of this kind reports
+      year:     [1000, 999999]
+      day:      [28, 31]
+      hour_24:  [23, 24]
+      month:    [11, 12]
+      hour_12:  [11, 12]
+      minute:   [59, 59]
+      second:   [59, 59]
+      meridiem: [1, 2]
+
+refusals:
+  policy_denied:          { meaning: "The route needs an effect the policy does not allow; nothing sent." }
+  background_unavailable: { meaning: "No background route reaches this target; foreground needs approval." }
+  background_occluded:    { meaning: "The target point is covered." }
+  uipi_blocked:           { meaning: "The target runs at a higher integrity level." }
+  foreground_unavailable: { meaning: "The window could not be proven foreground." }
+  focus_unproven:         { meaning: "Keyboard focus is not on the target element." }
+  consent_required:       { meaning: "A portal or OS consent prompt must be answered by the user." }
+  permission_missing:     { meaning: "An OS permission (Accessibility, Screen Recording) is not granted." }
+  modified_pointer_unavailable: { meaning: "This route cannot hold modifiers during a pointer gesture." }
+  ambiguous_key:          { meaning: "The key name has different meanings across OSes; use the explicit name.", hpd: true }
+  unsupported_key:        { meaning: "This OS has no such key." }
+  action_unsupported:     { meaning: "The element offers no route for this action on this OS; nothing sent." }
+  element_disabled:       { meaning: "The element is disabled; nothing sent. Something else has to change first, or it cannot be done." }
+  stale_element:          { meaning: "The element is gone or changed since it was observed; observe again." }
+  blocked_combo:          { meaning: "The shortcut leaves the app or changes the session; needs explicit approval." }
+  layout_changed:         { meaning: "The window under a coordinate changed since its capture; nothing sent, fresh capture attached." }
+  text_dropped:           { meaning: "Typed text did not fully arrive; the confirmed length is reported." }
+  screen_locked:          { meaning: "The session is locked." }
+  input_busy:             { meaning: "Another call holds the session's input, or a previous call's input is still finishing; try again." }
+  text_not_found:         { meaning: "The text to select is not in the element; nothing sent." }
+  text_ambiguous:         { meaning: "The text occurs more than once; give a longer, unique piece. Nothing sent." }
+  secure_text:            { meaning: "The element is a secure field: its text is never read, so it cannot be searched or proven.", hpd: true }
+  delivery_uncertain:     { meaning: "The input was sent and the call did not finish; it may have landed. Read state before sending anything else." }
+  window_changed:         { meaning: "The window the batch was acting on changed (another took focus, or it closed); the rest of the batch was not sent." }
+  ambiguous_target:       { meaning: "A query matched more than one element; the candidates are listed. Nothing sent." }
+  menu_item_not_found:    { meaning: "A menu path label is not at that level; the labels present are listed. Menus left closed." }
+  menu_item_ambiguous:    { meaning: "Two items at that level match the label; nothing activated, menus closed." }
+  menu_item_disabled:     { meaning: "The item at that level is disabled; nothing activated, menus closed." }
+  capture_required:       { meaning: "A pointer step needs a capture id from Capture; none was given or Capture is not available. Nothing sent.", hpd: true }
+  capture_expired:        { meaning: "The capture id is unknown here: it expired, or an earlier computer helper minted it. Capture again." }
+  capture_blank:          { meaning: "The capture came back uniformly black (an undrawn window, a locked screen, or a compositor's silent denial). Not an image; wait and capture again." }
+  capture_unavailable:    { meaning: "No capture route serves this target here (a display on a desktop that is never shown, Wayland without screencopy, the capture tool missing). Repeating does not help.", hpd: true }
+  identity_changed:       { meaning: "The target changed during the capture (it moved, resized or was replaced); the bytes were discarded. Capture again." }
+  window_minimized:       { meaning: "The window is minimized: there is nothing to capture. Restore it first." }
+  stale_window:           { meaning: "The window is gone, or the ref does not name a window here. Observe again." }
+  images_unsupported:     { meaning: "This connection cannot carry images to the model; Capture would return nothing it can see. Use Observe." }
+  replay_unknown:         { meaning: "This call was seen before and its result is gone; its input may have run. Observe first." }
+  no_change:              { meaning: "A settle wait saw nothing change after the previous step." }
+  wait_timeout:           { meaning: "A wait's condition did not hold within its timeout; the steps after it were not sent." }
+  option_not_found:       { meaning: "The list holds no option of that name; the names it has are listed. Nothing was chosen, and a list that was opened is closed again." }
+  window_opened:          { meaning: "A window of the app that was not known before opened in front of the one this step is for; nothing of this step or the later ones was sent." }
+  dialog_open:            { meaning: "A dialog of the app has to be answered or closed before anything else in the app takes input; it is named. Nothing sent." }
+  needs_click:            { meaning: "The app would not hear an accessibility action on this control (it would only look changed), and it could not be clicked instead: bring it into view, uncovered, and click it. Nothing sent.", from: { HPD: "VLC live" } }
+  user_message:           { meaning: "The user sent a message while the batch ran; nothing of this step or the later ones was sent. Read the message first.", hpd: true }
+
+# ---------------------------------------------------------------------------
+# Timing defaults (tunable; measured reasons where the reference gives one)
+# ---------------------------------------------------------------------------
+timing:
+  click_hold_ms:        { default: 10, reason: "HPD uses 28 on macOS." }
+  pointer_arrive_ms:    { default: 15, macos_offset_px: 3, reason: "macOS: AppKit tests a press against the last pointer movement it saw. A move to where the pointer already is counts as none, so the first click after a menu closed was lost. Move to a point beside the target, then to it, this long apart and before the press." }
+  multi_click_gap_ms:   { default: 20, linux_max_press_to_press: 300 }
+  key_gap_ms:           { default: 8, reason: "Some targets coalesce or drop back-to-back events." }
+  chord_hold_ms:        { default: 20 }
+  non_ascii_char_ms_x11_keymap: { default: 35, reason: "20 ms still lost characters on the keycode-rebinding path; 35 ms did not." }
+  pointer_to_keyboard_barrier_ms: { default: 120, reason: "Toolkits move focus asynchronously after a pointer action." }
+  typing_chunk_deadline_ms: { default: 400, reason: "Per-chunk echo deadline, first poll 2 ms doubling to 15 ms." }
+  foreground_activation_ms: { direct: 250, total: 750, poll: 25 }
+  stillness: { poll_ms: 100, min_samples: 4, min_span_ms: 300, max_settle_ms: 3000 }
+  portal_consent_wait_ms: { default: 30000, reason: "Longer than the portal's own 25 s dialog timeout." }

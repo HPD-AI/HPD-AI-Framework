@@ -3218,7 +3218,12 @@ public partial class GraphOrchestrator<TContext> : IGraphOrchestrator<TContext>
 
         var inputChannelName = node.MapInputChannel;
         object? over = null;
-        if (!string.IsNullOrWhiteSpace(node.MapOver))
+        if (node.MapItems is { } written)
+        {
+            over = written;
+            inputChannelName = nameof(Node.MapItems);
+        }
+        else if (!string.IsNullOrWhiteSpace(node.MapOver))
         {
             var before = context.Graph.GetIncomingEdges(node.Id)
                 .Select(e => NodeOutputChannelName(e.From, e.FromPort ?? 0))

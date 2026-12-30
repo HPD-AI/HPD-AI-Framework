@@ -33,6 +33,9 @@ internal sealed record EvalCall(string Name, JsonElement Arguments, string Group
 /// </summary>
 internal sealed class EvalWorld
 {
+    /// <summary>What a call does before its fixed delay: a test makes the order of the calls certain here.</summary>
+    public Func<EvalWorld, string, CancellationToken, Task>? BeforeDelay { get; init; }
+
     private readonly Stopwatch _clock = Stopwatch.StartNew();
     private readonly ConcurrentQueue<EvalCall> _calls = new();
     private int _flakyCalls;
@@ -157,6 +160,8 @@ internal sealed class EvalWorld
                 var failed = false;
                 try
                 {
+                    if (BeforeDelay is { } before)
+                        await before(this, name, cancellationToken).ConfigureAwait(false);
                     await Task.Delay(delayMs, cancellationToken).ConfigureAwait(false);
                     using var document = JsonDocument.Parse(body(json).ToJsonString());
                     return document.RootElement.Clone();

@@ -253,6 +253,7 @@ public sealed class ToolGraphToolTests
         client.EnqueueToolCall(ToolGraphTool.Name, "g1", Plan(
             """{"steps":[{"id":"a","call":"OnlyBg","args":{"text":"x"},"show":true}]}""", mode: "background"));
         client.EnqueueTextResponse("started");
+        client.EnqueueTextResponse("noted"); // The plan can finish while the turn still runs.
         var runtime = await BuildRuntimeAsync(new AgentConfig { Name = "whole" }.WithToolGraph(), client, tools: [Tool("OnlyBg", AgentInvocationModePolicy.BackgroundOnly)]);
         await RunAsync(runtime, "go");
 
@@ -414,8 +415,9 @@ public sealed class ToolGraphToolTests
         var sessionId = (await runtime.CreateSessionAsync()).SessionId;
 
         var events = new List<AgentEvent>();
-        var run = runtime.RunAsync("go", sessionId);
-        using var handler = new MockPermissionHandler(runtime, StreamOf(run, events)).AutoDenyAll("no");
+        // The run starts once the handler listens: a request before that would wait for an answer nobody gives.
+        using var handler = new MockPermissionHandler(
+            runtime, StreamOf(() => runtime.RunAsync("go", sessionId), events), answers => answers.AutoDenyAll("no"));
         await handler.WaitForCompletionAsync(Limit);
 
         Assert.Empty(ran);
@@ -534,9 +536,9 @@ public sealed class ToolGraphToolTests
     private static string ToolResultText(AgentTurnResult result, string callId) =>
         result.Events.OfType<ToolCallResultEvent>().Single(evt => evt.CallId == callId).Result.Text!;
 
-    private static async IAsyncEnumerable<AgentEvent> StreamOf(Task<AgentTurnResult> run, List<AgentEvent> sink)
+    private static async IAsyncEnumerable<AgentEvent> StreamOf(Func<Task<AgentTurnResult>> run, List<AgentEvent> sink)
     {
-        var result = await run;
+        var result = await run();
         foreach (var item in result.Events)
         {
             sink.Add(item);

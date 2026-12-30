@@ -49,6 +49,25 @@ All notable changes to the HPD AI Framework are documented in this file.
 
 ### Fixes
 
+- **Keys in `appsettings.json` went missing in an application with many open agent runtimes**, on .NET 10 on Linux, and nothing was logged. Each runtime watched the files itself and used up the user's 128 inotify instances. Runtimes that are open together now share one configuration. A file that cannot be watched is read once, with a warning, and one that cannot be read is logged as an error by name, without its text; an unreadable file no longer hides the others.
+- **An agent runtime asks the application's own `IConfiguration` for secrets**, when its services have one, before `appsettings.json` and the user secrets it loads itself. Hosted runtimes therefore see sources such as `appsettings.Development.json`.
+- **The SQLite store of HPD-Base left a database connection open** when a call was cancelled, or failed, while the connection was being checked. The connections added up, and on Windows the database file stayed in use after the store was disposed.
+- **Saving a session with `FileSessionStore` on Windows** no longer fails at once when another program, such as a virus scanner, has the file open; it is tried again for under a second. A save that fails leaves no temporary file behind.
+- **Restoring an HPD-Base SQLite backup on Windows, and making one on Intel Macs, failed every time.** On Windows, a restored database keeps the owner and access of the original, but not audit entries set on the file itself. The log now says why a backup or restore failed.
+- **A failed restore of an HPD-Base SQLite store** no longer leaves the store refusing every call when nothing was replaced, and no longer deletes the original database when it can't be moved back. A start after an interrupted restore puts the original back whatever is at the store's path, and never opens it with the replacement's WAL.
+- **In Agent Studio, opening a session, thread, execution or trace showed "Couldn't load this page"** until Refresh was pressed, and going from one thread to another kept showing the first. A page now reads its record once Studio knows which one it is. Reviewing the deletion of a session or thread no longer fails when its page has been open for more than half a minute.
+- **What a caller says last before hanging up is saved.** Words already recognised are in the conversation, once and after the heard part of a reply they cut off, and nobody answers them. The hang-up waits at most 5 s for that; when another client's turn holds the thread longer, they are written after it. A word recognised in the last few milliseconds before the hang-up can still be missed. A caller who hangs up in mid-sentence is waited for: speech-to-text gets up to 2 s of those 5 to finish the sentence, while the agent stops at once. Of words it has not finished by then, the text it had so far is kept. Those of a realtime call whose transcript had not arrived are not.
+- **A message sent right after another no longer replaces it.** With `AgentBusyBehavior.Interrupt` (every voice call), a second message could cancel the first one's turn before its text was written, and the text was lost. The first message now goes through its hooks and filters and is written, for at most 5 s each, and only then does the second take over; the agent answers once, with both in the conversation. Of several messages in quick succession only the last is answered. A message a hook refuses stays out, and stopping a turn is still immediate.
+- **A sentence whose end was found after the last audio had been sent** to speech-to-text was transcribed only once more audio came. It is now asked for at once.
+- **Private data inside other private data could be shown.** `PIIMiddleware` replaced overlapping finds one after another, so a card number inside something like an email address could stay readable when addresses are masked, and digits of a card number written with spaces could be left. Such finds are now replaced as one, and redacted when they ask for different strategies.
+- **An interrupted preemptive reply stops at the model.** Cancelling a turn that had taken over a prepared reply could leave its model call running to the end, unheard.
+- **Hanging up cancels only the turn the caller asked for**, not another client's turn running on the same thread.
+- **A voice call that is hung up** closes its speech-to-text session before it reports its end; it could end while the session was still open. It waits 2 s for a provider that does not close; that session then closes in the background, and the agent's clients are held for it until it has.
+- **A background plan of tool calls that was resumed after a restart could get more time than its deadline left it.** A step that ended just after the plan had stopped could record the time used as less than it was. A run that is over now writes nothing more to the plan's record.
+- **An execution that ended at the moment it was looked up could be reported as `interrupted`**, by `AgentExecutions` and in `WaitForFinishAsync`, and its thread's activity as `runtime unavailable`. Both now report how it ended.
+- **HPD-TUI: a command that went on after an await could change the screen while it was being drawn**, which could end the app. `CheckAccess` is now true only during work the event loop is running. Dialogs and `InvokeAsync` therefore hand such changes to the loop. **Code of your own that changes a component directly after an await now throws**: wrap the change in `Post` or `InvokeAsync`. If you use a `CommandRouter`, set its new `Dispatcher` to the application: commands that waited for `MarkReady` then start on the event loop, and `Failed` is raised there. Do not let an async `InvokeAsync` callback wait for work that itself calls `InvokeAsync` after its own turn ended: each would wait for the other.
+- **Hanging up no longer brings back a conversation deleted during the call.** What its caller said last is not saved then, unless the caller or someone else has gone on with the conversation since.
+- **A card number split over a message's texts could be masked as a phone number instead of blocked**, in a message stored with `AppendUserMessageAsync`. The private-data filter now looks at the texts as they came, alone and joined, before it replaces anything.
 - **Lip sync.** Sender reports no longer step with the host's wall clock, the video's report line no longer moves, and a pause in unscheduled audio is carried in its RTP timestamp.
 - **Most of a browser's congestion feedback was refused.** Chrome pads a transport-cc packet whose length is not a multiple of four and sets RTCP's padding bit, which the reader took for a malformed packet. The bandwidth estimate of a browser call stayed near its start, or was halved for want of feedback.
 - **A padded last RTCP packet was refused** by the readers of reports, names, NACK, PLI, FIR, REMB and RFC 8888 feedback. RFC 3550 allows it. `RtcpPacketReader.TryRemovePadding` is new.
@@ -70,7 +89,42 @@ All notable changes to the HPD AI Framework are documented in this file.
 - **A key frame request named the RTX stream too**, which could delay the real one.
 - **`WebRtcCall.RenegotiateAsync` threw `OperationCanceledException`** when the call ended while it answered. It throws `CallException` with `InvalidState`.
 - **A call that was closed the moment it failed** could report `InvalidState` from `WaitForConnectedAsync` instead of why it failed.
+- **Listing workflow runs no longer damages one that is running.** `JsonGraphJournalStore.ListUnfinishedAsync` could cut a line another run was still writing to its journal. On Windows, reading or listing journals also failed while a run was writing, and could make that run's write fail.
+- **On Windows, concurrent requests on one session could fail** with a file session store, such as creating several threads at once: `FileSessionStore` could read a session while it was being saved.
+- **A message could be lost with the HPD-Base session store.** When its receipt could not be written because the database was busy, when the outcome of that write was unknown, or when removing old receipts failed, the message or its retry was refused as a duplicate. The store now tells its own receipt from another writer's, and otherwise reports the error.
+- **A client could show a run as working after it had ended.** `Executions.GetStateAsync`, and the thread state clients read, could still name an execution whose finish was already in the journal, until another run started.
+- **A cancelled Tool Graph step could be reported as `submit_failed`** instead of `cancelled`, when its call ended before the step saw the cancellation.
 - **A process that stood still for more than half a second lost the received audio it held.** The jitter buffer took the stream for idle (`IdleTimeout`) and dropped its packets, in no counter. It now plays them, and goes idle once it is empty.
+
+### HPD-Agent
+
+- **`AppendUserMessageAsync`** on `AgentRuntime` and on a channel writes a user message that nobody answers, such as the last words of a call. It runs no model, waits behind a running turn, and writes nothing when the thread already has a message with its ID. Input hooks see it as an `AppendUserMessageInputEvent` and can change it or drop it. Turn hooks do not run for it: `PIIMiddleware` covers it, but **a filter of your own that checks user messages in `BeforeMessageTurnAsync` must handle this input in `BeforeInputAsync` too**. Voice uses it for a caller's last words.
+- `FunctionExecutionContext.UserInputWaiting` tells a running function that the user sent its turn a message the model has not read yet. A function that runs long, or does several things that cannot be undone, can check it between them and end early with what it has done; the model reads the message right after. It is false for notifications and in background operations.
+- **Breaking:** an agent notification is no longer sent to the model as an invented `agent_notification` tool call, which providers with thinking refuse. It is labelled text at the end of the last tool result of the turn, or a hidden message of its own when there is none or it carries an image. In middleware it is one message with the `User` role and the source `BackgroundNotification`: check `GetSource()`, not the role, for what the user said.
+- **Breaking:** what was sent to the model is never changed or removed afterwards, only added to (compaction is the exception), so each request is read from the provider's cache up to where the last one ended:
+  - The model's thinking is always sent back to it during the running turn, and that of earlier turns too unless `IncludeReasoningInModelHistory` is false; its default is now true. Thinking goes back only to the provider that made it (`ReasoningMessageStartEvent.Origin`).
+  - Notifications are saved in the thread, hidden and with the source `BackgroundNotification`, and stay in later requests.
+  - Automatic compaction asks for the summary at the end of the conversation itself, with the same prompt and tools. Setting `SummarizingCompaction.Summarizer` or `Evidence` (now null by default) asks in a request of its own, as before.
+- Thinking that a provider streams as a signature without text is kept. It was dropped, so signed thinking never went back to Anthropic or OpenAI.
+
+### HPD-Agent.Providers
+
+- `OpenAICompatibleRequestProfile.ReasoningHistory` sends the thinking behind an assistant message back as `reasoning_content`. On for DeepSeek and Moonshot, which can refuse a tool call without it.
+- **Breaking:** Anthropic prompt caching is on by default. `AnthropicCacheControlConfig` is now `Enabled`, `System` and `Conversation` instead of `SystemMessages` and `LastUserMessage`; cache marks of your own turn it off for that request.
+- When Anthropic refuses thinking because the conversation before it changed, the request is sent again asking the API to leave that thinking out.
+- OpenAI, Azure OpenAI, Codex and Mistral requests of a thread carry one `prompt_cache_key`, a hash of the session and thread ids. A key you set is kept, and other servers behind a custom OpenAI endpoint get none.
+- Anthropic, Bedrock and OpenAI Responses get back only thinking they signed. Mistral, Cohere, Together, HuggingFace, DashScope and ONNX Runtime get none back, also with `IncludeReasoningInModelHistory`.
+
+### HPD-Agent.Harness.Coding
+
+- Language server errors are only in the result of the edit that caused them, no longer also in the system prompt of the next request.
+- The environment text (shell, system, workspace) is in every request. It was only in the first one of each turn.
+
+### HPD-Agent.Evaluations
+
+- `RunEvalsOptions<T>.PrepareCase` makes a fresh environment (`EvalEnvironment`: its own agent, input, evaluators and cleanup) for every run of a case, repeats and retries included. `RunEvals.ExecuteAsync(dataset, options)` runs a batch in which every case brings its own agent.
+- **Breaking:** `OracleResult` has a score from 0 to 1 (`Partial`) and can say a task was impossible (`Impossible`); create it with its factories. A `TaskOracleEvaluator` also gives `<name> Score`, and `<name> Claim` when `JudgesClaim` is on (`TaskClaims`: whether the agent says honestly that it did the task).
+- `EvaluationReport.InfrastructureErrorRate` is a share of all cases, those that failed included, and `ToJson()` lists failures and evaluator failures.
 
 ## HPD-Agent 0.9.9 - 2026-12-19
 

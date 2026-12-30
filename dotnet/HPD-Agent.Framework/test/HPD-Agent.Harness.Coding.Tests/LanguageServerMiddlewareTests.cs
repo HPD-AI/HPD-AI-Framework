@@ -320,65 +320,6 @@ public sealed class LanguageServerMiddlewareTests
     }
 
     [Fact]
-    public async Task BeforeIterationAsync_InjectsPendingDiagnosticsOnce()
-    {
-        var agentContext = CreateAgentContext();
-        var path = "/repo/A.cs";
-        var state = new LanguageServerState
-        {
-            PendingFeedback =
-            [
-                new LanguageServerPendingFeedback
-                {
-                    Id = "csharp|/repo/A.cs|1|result",
-                    CreatedAt = DateTimeOffset.UtcNow,
-                    DiagnosticSet = new LanguageServerDiagnosticSet
-                    {
-                        Path = path,
-                        ServerId = "csharp",
-                        Source = LanguageServerDiagnosticSource.Publish,
-                        Version = 1,
-                        ResultId = "result",
-                        ReceivedAt = DateTimeOffset.UtcNow,
-                        Diagnostics =
-                        [
-                            new LanguageServerDiagnostic
-                            {
-                                Severity = LanguageServerDiagnosticSeverity.Error,
-                                Line = 0,
-                                Character = 2,
-                                Code = "CS1002",
-                                Message = "expected ;"
-                            }
-                        ]
-                    }
-                }
-            ]
-        };
-
-        var middleware = CodingLanguageServerMiddleware.CreateForTesting(
-            new LanguageServerOptions(),
-            new FakeLanguageServerService());
-
-        var first = CreateBeforeIterationContext(agentContext, []);
-        first.UpdateMiddlewareState<LanguageServerState>(_ => state);
-        await middleware.BeforeIterationAsync(first, CancellationToken.None);
-
-        first.Options.Instructions.Should().Contain("<language_server_feedback>");
-        first.Options.Instructions.Should().Contain("line=\"1\"");
-        first.Options.Instructions.Should().Contain("character=\"3\"");
-
-        var updated = first.GetMiddlewareState<LanguageServerState>();
-        updated.Should().NotBeNull();
-        updated!.PendingFeedback.Should().ContainSingle().Which.Injected.Should().BeTrue();
-
-        var second = CreateBeforeIterationContext(agentContext, []);
-        await middleware.BeforeIterationAsync(second, CancellationToken.None);
-
-        second.Options.Instructions.Should().BeNull();
-    }
-
-    [Fact]
     public async Task BeforeFunctionAsync_RecordsObservedCodingToolIntent()
     {
         var agentContext = CreateAgentContext();
@@ -404,7 +345,7 @@ public sealed class LanguageServerMiddlewareTests
     }
 
     [Fact]
-    public async Task AfterMessageTurnAsync_ClearsInjectedFeedbackAndPendingOperations()
+    public async Task AfterMessageTurnAsync_ClearsPendingOperations()
     {
         var agentContext = CreateAgentContext();
         var state = new LanguageServerState
@@ -417,22 +358,6 @@ public sealed class LanguageServerMiddlewareTests
                     ToolName = "ReadFile",
                     Path = "/repo/A.cs",
                     ObservedAt = DateTimeOffset.UtcNow
-                }
-            ],
-            PendingFeedback =
-            [
-                new LanguageServerPendingFeedback
-                {
-                    Id = "injected",
-                    Injected = true,
-                    CreatedAt = DateTimeOffset.UtcNow,
-                    DiagnosticSet = CreateDiagnosticSet("/repo/A.cs", "csharp")
-                },
-                new LanguageServerPendingFeedback
-                {
-                    Id = "waiting",
-                    CreatedAt = DateTimeOffset.UtcNow,
-                    DiagnosticSet = CreateDiagnosticSet("/repo/B.cs", "csharp")
                 }
             ]
         };
@@ -449,7 +374,6 @@ public sealed class LanguageServerMiddlewareTests
         var updated = context.GetMiddlewareState<LanguageServerState>();
         updated.Should().NotBeNull();
         updated!.PendingOperations.Should().BeEmpty();
-        updated.PendingFeedback.Should().ContainSingle(feedback => feedback.Id == "waiting");
     }
 
     [Fact]

@@ -412,6 +412,13 @@ public class OpenAICompatibleChatClient : IChatClient
             }).ToList();
         }
 
+        // Left out, not empty, when there is none: an empty one would replace what the provider remembers of the call.
+        if (_options.RequestProfile.ReasoningHistory && message.Role == ChatRole.Assistant &&
+            string.Concat(message.Contents.OfType<TextReasoningContent>().Select(static thinking => thinking.Text)) is { Length: > 0 } thought)
+        {
+            requestMessage.ReasoningContent = thought;
+        }
+
         requestMessages.Add(requestMessage);
     }
 
@@ -875,7 +882,9 @@ public class OpenAICompatibleChatClient : IChatClient
             (JsonTypeInfo<object>)AIJsonUtilities.DefaultOptions.GetTypeInfo(typeof(object)));
         using var document = JsonDocument.Parse(json);
         using var stream = new MemoryStream();
-        using (var writer = new Utf8JsonWriter(stream))
+        // The model reads this text: the default encoder's HTML-safe escapes would spell every quote in a string as six
+        // characters, and so <, &, ' and every letter outside ASCII.
+        using (var writer = new Utf8JsonWriter(stream, new JsonWriterOptions { Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping }))
         {
             document.RootElement.WriteTo(writer);
         }

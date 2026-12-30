@@ -37,22 +37,26 @@ public sealed class AgentExecutions
         CancellationToken cancellationToken = default)
     {
         ValidateThread(thread);
-        var events = await ThreadExecutionJournal.For(_runtime.SessionStore)
-            .ReadAsync(thread, cancellationToken).ConfigureAwait(false);
-        if (events is null)
+        var journal = ThreadExecutionJournal.For(_runtime.SessionStore);
+        if (await journal.ReadAsync(thread, cancellationToken).ConfigureAwait(false) is not { } events)
             return null;
 
         var live = await GetActiveAsync(thread, cancellationToken).ConfigureAwait(false);
         var liveId = live.IsActive ? live.ThreadExecutionId : null;
 
-        // A thread has no agent of its own: project every agent that has run on it.
-        var executions = events
-            .OfType<ThreadExecutionStartedEvent>()
-            .Select(static started => started.AgentId)
-            .Where(static id => !string.IsNullOrWhiteSpace(id))
-            .Distinct(StringComparer.Ordinal)
-            .SelectMany(id => ThreadExecutionProjector.Project(id!, thread.SessionId, thread.ThreadId, events, liveId))
-            .ToList();
+        var executions = Project(events);
+        if (executions.Any(static execution => execution.Status == ThreadExecutionStatus.Interrupted))
+        {
+            // An execution commits its finish and then gives up the thread. One that did both since the journal was read
+            // looks interrupted, and its finish is in the journal now. One that started since the lookup is left out:
+            // whether it is live is not known.
+            if (await journal.ReadAsync(thread, cancellationToken).ConfigureAwait(false) is not { } later)
+                return null;
+            var known = executions.Select(static execution => execution.ThreadExecutionId).ToHashSet(StringComparer.Ordinal);
+            executions = Project(later);
+            executions.RemoveAll(execution =>
+                !known.Contains(execution.ThreadExecutionId) && execution.ThreadExecutionId != liveId);
+        }
 
         if (liveId is not null && live.AgentId is { } liveAgentId &&
             executions.All(execution => execution.ThreadExecutionId != liveId))
@@ -71,6 +75,15 @@ public sealed class AgentExecutions
         }
 
         return executions.OrderBy(static execution => execution.StartedAt).ToArray();
+
+        // A thread has no agent of its own: project every agent that has run on it.
+        List<ThreadExecution> Project(IReadOnlyList<AgentEvent> facts) => facts
+            .OfType<ThreadExecutionStartedEvent>()
+            .Select(static started => started.AgentId)
+            .Where(static id => !string.IsNullOrWhiteSpace(id))
+            .Distinct(StringComparer.Ordinal)
+            .SelectMany(id => ThreadExecutionProjector.Project(id!, thread.SessionId, thread.ThreadId, facts, liveId))
+            .ToList();
     }
 
     /// <summary>
@@ -188,7 +201,27 @@ public sealed class AgentExecutions
         if (head is null)
             return null;
         var active = await GetActiveAsync(thread, cancellationToken).ConfigureAwait(false);
+        // An execution commits its finish just before it gives up the thread. Whoever follows the thread from this head
+        // would not see that finish, so an execution that has one by then is not live.
+        if (active.ThreadExecutionId is { } activeId &&
+            await HasFinishedAsync(thread, activeId, head, cancellationToken).ConfigureAwait(false))
+            active = new ActiveThreadExecutionLookup(false, null);
         return new AgentThreadState(head.Cursor, active);
+    }
+
+    private async Task<bool> HasFinishedAsync(
+        ThreadKey thread, string executionId, ThreadEventHead head, CancellationToken cancellationToken)
+    {
+        await foreach (var batch in _runtime.SessionStore.ReadThreadEventsAsync(
+                           thread,
+                           new ThreadEventReadRequest(ThreadJournalCursor.Start, head.ThreadSequenceNumber),
+                           cancellationToken).ConfigureAwait(false))
+        {
+            if (batch.Events.Any(evt => evt is ThreadExecutionFinishedEvent finished && finished.ThreadExecutionId == executionId))
+                return true;
+        }
+
+        return false;
     }
 
     /// <summary>

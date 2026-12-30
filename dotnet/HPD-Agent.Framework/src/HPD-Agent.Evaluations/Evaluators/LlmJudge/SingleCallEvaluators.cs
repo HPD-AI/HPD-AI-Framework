@@ -346,7 +346,7 @@ public sealed class TaskSuccessEvaluator : HpdLlmJudgeEvaluatorBase
     {
         var turnCtx = additionalContext?.OfType<TurnEvaluationContextWrapper>().FirstOrDefault()?.Context;
         var userInput = turnCtx?.UserInput
-            ?? messages.LastOrDefault(m => m.Role == ChatRole.User)?.Text
+            ?? messages.LastOrDefault(static m => m.IsFromUser())?.Text
             ?? string.Empty;
 
         return

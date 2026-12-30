@@ -8,7 +8,7 @@ public class SsaSpikeDetectorTests
     {
         var data = TestHelper.SineData(n, period: 12);
         var series = SsaTrainer.MaterializeSeries(data, "Value", default);
-        return SsaTrainer.Train(series, windowSize, 0, 0, RankSelectionMethod.Exact, default);
+        return SsaTrainer.Train(series, windowSize, 0, 0, 1, default);
     }
 
     [Fact]
@@ -96,13 +96,5 @@ public class SsaSpikeDetectorTests
         var data = TestHelper.SineData(20);
         var output = detector.Apply(data);
         Assert.Equal(20, TestHelper.CountRows(output));
-    }
-
-    [Fact]
-    public void StateSerializer_IsNull()
-    {
-        var p = TrainParams();
-        var detector = new SsaSpikeDetector(p, "Value");
-        Assert.Null(detector.StateSerializer);
     }
 }

@@ -124,6 +124,11 @@ internal sealed class ToolGraphHandler(string name, ToolGraphRuntime runtime) : 
         {
             return Fail(run, new ToolGraphStepException("cancelled", runtime.CutMessage(run, "The plan was stopped by another step.")));
         }
+        catch (OperationCanceledException)
+        {
+            // The call and this step have tokens of their own, and the call's can be cancelled first.
+            return Fail(run, new ToolGraphStepException("cancelled", runtime.CutMessage(run, "The step was cancelled while it ran.")));
+        }
         catch (ToolGraphStepException error)
         {
             return Fail(run, error);

@@ -77,6 +77,48 @@ public sealed class ToolGraphPlanValidatorTests
     }
 
     [Fact]
+    public async Task ArgumentsWrittenWithoutTheToolsOneObject_AreReturnedUnderItsName()
+    {
+        var result = await Validate(
+            """{"call":"Change","args":{"action":"move","id":"a","row":1}},{"id":"m","each":[2,3],"call":"Change","args":{"action":"move","id":"a","row":"${item}"}}""", Nothing());
+
+        var error = Assert.Single(result.Errors);
+        Assert.Contains("put the arguments under \"request\"", error.Hint);
+        var steps = error.Corrected!.Value.GetProperty("steps");
+        Assert.Equal(1, steps[0].GetProperty("args").GetProperty("request").GetProperty("row").GetInt32());
+        Assert.Equal("${item}", steps[1].GetProperty("args").GetProperty("request").GetProperty("row").GetString());
+        Assert.Empty(ToolGraphPlanChecker.Check(result.Corrected!.Value, ToolGraphTestCatalog.Instance, new ToolGraphSettings(), Excluded));
+    }
+
+    [Fact]
+    public async Task ArgumentsWithoutTheToolsOneObject_ThatAreAlsoWrong_SayHowTheToolIsCalled()
+    {
+        var error = Assert.Single((await Validate("""{"call":"Change","args":{"action":"move","id":"a"}}""", Nothing())).Errors);
+
+        Assert.Null(error.Corrected);
+        Assert.Equal("steps[0].args", error.Path);
+        Assert.Contains("takes one argument, 'request'", error.Message);
+        Assert.Contains("\"args\": {\"request\": {...}}", error.Hint);
+    }
+
+    [Fact]
+    public async Task AnArgumentTheToolDoesNotHave_NamesTheOnesItHas()
+    {
+        var errors = (await Validate("""{"call":"AddComment","args":{"id":"a","text":"t","body":"b"}}""", Nothing())).Errors;
+
+        Assert.Equal("The arguments of AddComment: id, text.", Assert.Single(errors, static e => e.Path == "steps[0].args.body").Hint);
+    }
+
+    [Fact]
+    public async Task AListWrittenInEach_IsNeverRewritten()
+    {
+        // The plan needs a repair ('tool'); the text "open" is also a step id.
+        var result = await Validate("""{"id":"open","call":"ListWork"},{"each":["open"],"tool":"GetBuildStatus","args":{"buildId":"${item}"}}""", Nothing());
+
+        Assert.Equal("open", result.Corrected!.Value.GetProperty("steps")[1].GetProperty("each")[0].GetString());
+    }
+
+    [Fact]
     public async Task ARepairThatLeavesErrors_OffersNoCorrection_AndReportsTheErrorsOfThePlanAsSent()
     {
         // 'tool' is repairable but the arguments still miss a required field: a correction would not run.

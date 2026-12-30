@@ -44,7 +44,7 @@ public sealed class MinMaxNormalizeTransform : ITransform, IRequiresColumns
         _scaleMax = scaleMax;
     }
 
-    public TransformProperties Properties => new() { PreservesRowCount = true };
+    public TransformProperties Properties => new() { PreservesRowCount = true, RowsIndependent = true };
 
     IEnumerable<ColumnRequirement> IRequiresColumns.RequiredColumns
         => [new(_columnName, ColumnKind.Features)];
@@ -59,7 +59,7 @@ public sealed class MinMaxNormalizeTransform : ITransform, IRequiresColumns
 
     public IDataHandle Apply(IDataHandle input)
         => ColumnNormalizer.Apply(
-            input, GetOutputSchema(input.Schema), _columnName, _outputColumnName, _dataMin.Length,
+            input, this.OutputSchemaFor(input.Schema), _columnName, _outputColumnName, _dataMin.Length,
             (i, value) =>
             {
                 float range = _dataMax[i] - _dataMin[i];
@@ -127,7 +127,7 @@ public sealed class MinMaxNormalizeLearner : ILearner, IRequiresColumns
         var transform = new MinMaxNormalizeTransform(
             _columnName, min, max!, _scaleMin, _scaleMax, _outputColumnName);
 
-        return new Model(transform, new NormalizationParameters(min, max!));
+        return new Model(transform, new NormalizationParameters(min, max!), input.TrainData.Schema);
     }
 }
 

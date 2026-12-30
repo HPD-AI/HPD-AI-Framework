@@ -15,7 +15,7 @@ public sealed class ColumnSelectTransform : ITransform, IRequiresColumns
 
     private ColumnSelectTransform(string[] columns, bool keep)
     {
-        _columns = columns;
+        _columns = [.. columns];
         _keep = keep;
     }
 
@@ -25,7 +25,7 @@ public sealed class ColumnSelectTransform : ITransform, IRequiresColumns
     public static ColumnSelectTransform Drop(params string[] columns)
         => new(columns, false);
 
-    public TransformProperties Properties => new() { PreservesRowCount = true };
+    public TransformProperties Properties => new() { PreservesRowCount = true, RowsIndependent = true };
 
     IEnumerable<ColumnRequirement> IRequiresColumns.RequiredColumns
         => _keep ? _columns.Select(name => new ColumnRequirement(name)) : [];
@@ -38,5 +38,5 @@ public sealed class ColumnSelectTransform : ITransform, IRequiresColumns
         return new Schema(filtered, inputSchema.Level);
     }
 
-    public IDataHandle Apply(IDataHandle input) => new ColumnsDataHandle(input, GetOutputSchema(input.Schema));
+    public IDataHandle Apply(IDataHandle input) => new ColumnsDataHandle(input, this.OutputSchemaFor(input.Schema));
 }

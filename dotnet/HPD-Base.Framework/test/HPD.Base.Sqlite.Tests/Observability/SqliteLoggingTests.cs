@@ -248,7 +248,7 @@ public sealed class SqliteLoggingTests
         {
             if (File.Exists(candidate))
             {
-                File.Delete(candidate);
+                TestFiles.Delete(candidate);
             }
         }
     }

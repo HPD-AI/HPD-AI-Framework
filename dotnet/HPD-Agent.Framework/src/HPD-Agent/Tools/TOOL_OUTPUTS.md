@@ -110,6 +110,19 @@ foreground result above it then becomes `tool_output_too_large` (or is kept
 with `PreserveInline`). The cap is a final delivery guard, not an automatic
 offload selector.
 
+## Media in tool results
+
+A tool that returns a picture stores it with `context.Outputs.OffloadAsync(...)`. Each request then sends the newest ones, from
+`MaxModelMedia` (default 3) up to twice as many less one, and leaves the older ones out in one step. Every such step changes old
+messages, so the provider reads all after them anew. A tool that makes many pictures can ask for a larger number:
+
+```csharp
+return await context.Outputs.OffloadAsync(image, keepNewest: 10, cancellationToken);
+```
+
+The largest number asked for in the thread counts. A `MaxModelMedia` set on the agent or the run is final, whatever tools ask.
+The computer harness asks for 10; `ComputerHarnessConfig.KeepScreenshots` changes that.
+
 ## Show result shapes
 
 When result shapes are on, each tool's description sent to the model ends with

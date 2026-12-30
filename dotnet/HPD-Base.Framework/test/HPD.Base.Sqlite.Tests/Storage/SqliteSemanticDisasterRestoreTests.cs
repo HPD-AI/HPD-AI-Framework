@@ -74,7 +74,7 @@ public sealed partial class SqliteModuleMutationTests
         {
             Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
             foreach (string suffix in new[] { "", "-wal", "-shm" })
-                if (File.Exists(path + suffix)) File.Delete(path + suffix);
+                if (File.Exists(path + suffix)) TestFiles.Delete(path + suffix);
         }
     }
 
@@ -245,7 +245,7 @@ public sealed partial class SqliteModuleMutationTests
         finally
         {
             SqliteConnection.ClearAllPools();
-            foreach (string suffix in new[] { "", "-wal", "-shm" }) if (File.Exists(path + suffix)) File.Delete(path + suffix);
+            foreach (string suffix in new[] { "", "-wal", "-shm" }) if (File.Exists(path + suffix)) TestFiles.Delete(path + suffix);
         }
     }
 

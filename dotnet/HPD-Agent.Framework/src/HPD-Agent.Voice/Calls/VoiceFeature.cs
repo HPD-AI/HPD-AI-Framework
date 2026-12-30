@@ -19,6 +19,8 @@ internal sealed partial class VoiceFeature : IAgentRuntimeFeature
     private readonly List<IVoiceCallRoute> _routes = [];
     private readonly ConcurrentDictionary<ChannelKey, Call> _active = new();
     private readonly ConcurrentDictionary<string, Task> _sessions = new(StringComparer.Ordinal);
+    // What calls left behind when they ended: provider sessions that did not close in time, and the clients held for them.
+    private readonly ConcurrentDictionary<Task, byte> _finishing = new();
     private readonly ConcurrentDictionary<ChannelKey, long> _lastCallEnded = new();
     private readonly ConcurrentDictionary<string, ChannelBinding> _dialBindings = new(StringComparer.Ordinal);
     // Calls placed for a bridge (ICallControl.BridgeAsync): their handler holds them up and runs no agent on them.
@@ -34,7 +36,14 @@ internal sealed partial class VoiceFeature : IAgentRuntimeFeature
     /// <summary>The options, once the runtime is built.</summary>
     public VoiceOptions Options { get; private set; } = new();
 
-    public VoiceFeature() => Pipeline = new DefaultVoicePipeline(() => TimeProvider);
+    public VoiceFeature()
+    {
+        Pipeline = new DefaultVoicePipeline(() => TimeProvider);
+        TurnGate = new CallTurnGate(TimeProvider.System);
+    }
+
+    /// <summary>Holds back the turns of calls that ended.</summary>
+    public CallTurnGate TurnGate { get; }
 
     /// <summary>Creates each call's pipeline parts: <see cref="DefaultVoicePipeline"/> unless replaced (tests use fakes).</summary>
     public IVoicePipeline Pipeline { get; set; }
@@ -303,6 +312,14 @@ internal sealed partial class VoiceFeature : IAgentRuntimeFeature
         _lastCallEnded[key] = TimeProvider.GetTimestamp();
     }
 
+    /// <summary>Waits for <paramref name="rest"/>, which an ended call left behind, when voice stops. It must not fail.</summary>
+    public void FinishLater(Task rest)
+    {
+        _finishing[rest] = 0;
+        _ = rest.ContinueWith(
+            done => _finishing.TryRemove(done, out _), CancellationToken.None, TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
+    }
+
     /// <summary>How long ago the caller's last call ended in this process, or null.</summary>
     public TimeSpan? SinceLastCall(ChannelKey key) =>
         _lastCallEnded.TryGetValue(key, out var ended) ? TimeProvider.GetElapsedTime(ended) : null;
@@ -350,13 +367,22 @@ internal sealed partial class VoiceFeature : IAgentRuntimeFeature
             }
         }
 
+        using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(10));
         try
         {
-            await Task.WhenAll(_sessions.Values).WaitAsync(TimeSpan.FromSeconds(10)).ConfigureAwait(false);
+            await Task.WhenAll(_sessions.Values).WaitAsync(limit.Token).ConfigureAwait(false);
         }
         catch (Exception exception)
         {
             Logger.LogWarning(exception, "Calls did not end cleanly when voice stopped.");
+        }
+        try
+        {
+            await Task.WhenAll(_finishing.Keys).WaitAsync(limit.Token).ConfigureAwait(false);
+        }
+        catch (Exception exception)
+        {
+            Logger.LogWarning(exception, "A provider session of an ended call was still open when voice stopped; it is left as it is.");
         }
 
         await _stopping.CancelAsync().ConfigureAwait(false);

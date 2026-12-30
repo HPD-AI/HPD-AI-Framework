@@ -1,6 +1,7 @@
 namespace HPD.ML.TimeSeries.Tests;
 
 using HPD.ML.Abstractions;
+using HPD.ML.Core;
 
 public class SsaForecastingLearnerTests
 {
@@ -79,6 +80,67 @@ public class SsaForecastingLearnerTests
         Assert.True(width4 >= width0 - 1e-5f,
             $"Width at h=4 ({width4}) should be >= width at h=0 ({width0})");
     }
+
+    private static float[] Series(double size, int seed)
+    {
+        var random = new Random(seed);
+        return [.. Enumerable.Range(0, 2000)
+            .Select(i => (float)(size * (10 + Math.Sin(i / 4.0) + 0.3 * (random.NextDouble() - 0.5))))];
+    }
+
+    private static (List<float[]> Lower, List<float[]> Upper) Ranges(double size, float confidence, int rank, int seen)
+    {
+        var model = new SsaForecastingLearner(options: new()
+        {
+            WindowSize = 8, Horizon = 5, ConfidenceLevel = confidence, Rank = rank
+        }).Fit(new LearnerInput(InMemoryDataHandle.FromColumns(("Value", Series(size, 1)))));
+        var output = model.Transform.Apply(InMemoryDataHandle.FromColumns(("Value", Series(size, seen))));
+        return (TestHelper.CollectFloatArray(output, "LowerBound"), TestHelper.CollectFloatArray(output, "UpperBound"));
+    }
+
+    private static float[] Widths(double size, float confidence = 0.95f)
+    {
+        var (lower, upper) = Ranges(size, confidence, rank: 3, seen: 1);
+        return [.. upper[^1].Zip(lower[^1], (u, l) => u - l)];
+    }
+
+    [Fact]
+    public void Ranges_FollowTheSizeOfTheError()
+    {
+        var small = Widths(1);
+
+        Assert.InRange(Widths(1000)[0] / small[0], 900, 1100);
+        Assert.All(small.Zip(small.Skip(1)), pair => Assert.True(pair.Second >= pair.First));
+    }
+
+    /// <summary>On values that the model did not see, about as many fall in the range as it says will.</summary>
+    [Theory]
+    [InlineData(0)] // chosen by the learner
+    [InlineData(3)]
+    public void Ranges_HoldTheNextValue_AsOftenAsAsked(int rank)
+    {
+        var (lower, upper) = Ranges(1, 0.95f, rank, seen: 2);
+        var values = Series(1, 2);
+
+        int inside = Enumerable.Range(7, values.Length - 8)
+            .Count(row => values[row + 1] >= lower[row][0] && values[row + 1] <= upper[row][0]);
+
+        Assert.InRange(inside / (double)(values.Length - 8), 0.90, 1.0);
+    }
+
+    [Theory]
+    [InlineData(0.5f, 0.6745)]
+    [InlineData(0.8f, 1.2816)]
+    [InlineData(0.975f, 2.2414)]
+    [InlineData(0.999f, 3.2905)]
+    public void Ranges_FollowTheConfidenceAsked(float confidence, double z)
+        => Assert.Equal(z / 1.959964, Widths(1, confidence)[0] / (double)Widths(1)[0], 3);
+
+    [Theory]
+    [InlineData(0f)]
+    [InlineData(1f)]
+    public void AConfidenceThatIsNone_IsRefused(float confidence)
+        => Assert.Throws<ArgumentOutOfRangeException>(() => Widths(1, confidence));
 
     [Fact]
     public void Fit_BufferingPhase_EmptyForecasts()

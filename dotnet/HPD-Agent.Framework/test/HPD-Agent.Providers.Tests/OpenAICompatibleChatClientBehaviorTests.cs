@@ -133,6 +133,17 @@ public sealed class OpenAICompatibleChatClientBehaviorTests
     }
 
     [Fact]
+    public void AToolResultsQuotesAndLetters_AreNotSpelledAsUnicodeEscapes()
+    {
+        using var client = CreateInspectableClient();
+        using var outline = JsonDocument.Parse("""{ "outline": "e1 button \"Café <b>\"" }""");
+
+        var request = client.Build([new ChatMessage(ChatRole.Tool, [new FunctionResultContent("call", outline.RootElement)])]);
+
+        request.Messages.Single().Content!.Value.GetString().Should().Be("""{"outline":"e1 button \"Café <b>\""}""");
+    }
+
+    [Fact]
     public void ProfileWithoutImageToolResults_SendsReadableTextWithoutBase64()
     {
         using var client = CreateInspectableClient(new OpenAICompatibleRequestProfile { Vision = true });
@@ -192,6 +203,38 @@ public sealed class OpenAICompatibleChatClientBehaviorTests
         request.PresencePenalty.Should().BeNull();
         request.ParallelToolCalls.Should().BeNull();
         request.ToolChoice.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task ThinkingIsSentBack_OnlyWhereTheProfileSaysSo_AndNeverEmpty()
+    {
+        ChatMessage[] messages =
+        [
+            new(ChatRole.User, "look"),
+            new(ChatRole.Assistant, [new TextReasoningContent("I should "), new TextReasoningContent("look."), new FunctionCallContent("call-1", "look")]),
+            new(ChatRole.Tool, [new FunctionResultContent("call-1", "a window")]),
+            new(ChatRole.Assistant, [new FunctionCallContent("call-2", "look")]),
+            new(ChatRole.Tool, [new FunctionResultContent("call-2", "a window")])
+        ];
+        foreach (var (profile, sent) in new[]
+        {
+            (DeepSeekProvider.ChatRequestProfile, true), (HPD.Agent.Providers.Moonshot.MoonshotProvider.ChatRequestProfile, true),
+            (new OpenAICompatibleRequestProfile { Tools = true }, false)
+        })
+        {
+            var handler = new CapturingHandler("""
+                {"id":"chatcmpl-1","model":"m","choices":[{"message":{"role":"assistant","content":"done"},"finish_reason":"stop"}]}
+                """);
+            using var client = CreateClient(handler, profile, "m");
+            await client.GetResponseAsync(messages);
+
+            using var request = JsonDocument.Parse(handler.RequestBody);
+            var wire = request.RootElement.GetProperty("messages").EnumerateArray().ToList();
+            wire[1].TryGetProperty("reasoning_content", out var thought).Should().Be(sent);
+            if (sent)
+                thought.GetString().Should().Be("I should look.");
+            wire[3].TryGetProperty("reasoning_content", out _).Should().BeFalse("an empty one would replace what the provider remembers");
+        }
     }
 
     [Fact]

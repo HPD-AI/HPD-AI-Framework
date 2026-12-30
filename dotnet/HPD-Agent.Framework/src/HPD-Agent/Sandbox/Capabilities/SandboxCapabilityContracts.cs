@@ -107,6 +107,21 @@ public static class SandboxCapabilityAdmission
         {
             required.Add(StandardSandboxEnvironmentCapabilities.ProcessOutputReplay);
         }
+        if (request.Isolation.Interactive.SessionAccount is not null)
+            required.Add(StandardSandboxEnvironmentCapabilities.SessionAccount);
+        if (request.Isolation.Interactive.PrivateDesktop)
+        {
+            required.Add(StandardSandboxEnvironmentCapabilities.PrivateDesktop);
+        }
+        if (request.Isolation.Filesystem.RootView == FilesystemRootView.SystemOnly)
+        {
+            required.Add(StandardSandboxEnvironmentCapabilities.FilesystemSystemRootView);
+        }
+        if (request.Image is not null)
+        {
+            required.Add(StandardSandboxEnvironmentCapabilities.UnitImage);
+        }
+        required.UnionWith(request.Unit.RequiredCapabilities());
         if (HasResourceRequirements(request.Resources))
         {
             required.Add(StandardSandboxEnvironmentCapabilities.ResourceLimits);

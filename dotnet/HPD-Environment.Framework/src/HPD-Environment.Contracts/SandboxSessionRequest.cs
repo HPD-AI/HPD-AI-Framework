@@ -28,6 +28,12 @@ public sealed record SandboxSessionRequest
     public CleanupPolicy Cleanup { get; init; } =
         CleanupPolicy.Default;
 
+    /// <summary>Image the unit starts from; null keeps the provider's configured image.</summary>
+    public SandboxImageRequest? Image { get; init; }
+
+    /// <summary>Unit settings and services; defaults keep today's behaviour.</summary>
+    public SandboxUnitRequest Unit { get; init; } = SandboxUnitRequest.Default;
+
     /// <summary>Optional provider restriction after backend selection.</summary>
     public ProviderId? PreferredProvider { get; init; }
 

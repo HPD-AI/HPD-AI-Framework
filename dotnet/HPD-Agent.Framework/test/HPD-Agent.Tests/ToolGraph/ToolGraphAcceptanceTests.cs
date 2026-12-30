@@ -354,17 +354,19 @@ public sealed class ToolGraphAcceptanceTests
     [Fact(Timeout = 60_000)]
     public async Task APlanThatEndsWhileAStepWaitsForAnApproval_ReportsTheStepAsCutWithThatReason()
     {
+        var clock = new PlanClock();
         FakePlanScope scope = null!;
         scope = new FakePlanScope(async (call, token) =>
         {
             await using var wait = await scope.Waits.EnterAsync("plan-1", call.CallId);
+            clock.Advance(TimeSpan.FromSeconds(1)); // the plan's time runs out while the step waits
             await Task.Delay(Timeout.Infinite, wait!.Token);
             return await PlanRun.Default(call, token);
         });
         var plan = ToolGraphCompilerHarness.Plan("""{"id":"needs","call":"AddComment","args":{"id":"1","text":"t"}}""", ",\"timeout\":\"1s\"");
 
         var result = (await ToolGraphRun.RunAsync(plan, ToolGraphCompilerCatalog.Instance, scope,
-            new ToolGraphRunOptions { PlanId = "plan-1", Compile = new ToolGraphCompileOptions { Config = new ToolGraphSettings { CountApprovalWaits = true } } })).ToJson();
+            new ToolGraphRunOptions { PlanId = "plan-1", Time = clock, Compile = new ToolGraphCompileOptions { Config = new ToolGraphSettings { CountApprovalWaits = true } } })).ToJson();
 
         Assert.Equal("timeout", result.GetProperty("reason").GetString());
         var step = PlanRun.Step(result, "needs");

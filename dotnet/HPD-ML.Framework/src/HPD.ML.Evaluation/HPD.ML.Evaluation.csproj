@@ -15,6 +15,11 @@
   </ItemGroup>
 
   <ItemGroup>
+    <!-- Numbers from a seed and a position, built once, for training and for redrawing test rows. -->
+    <Compile Include="../HPD.ML.NeuralNetworks/Training/SeededRandom.cs" Link="Common/SeededRandom.cs" />
+  </ItemGroup>
+
+  <ItemGroup>
     <ProjectReference Include="../HPD.ML.Core/HPD.ML.Core.csproj" />
   </ItemGroup>
 

@@ -75,6 +75,7 @@ public sealed class ShuffledRowTests : BoxedRowContractTests
     {
         public ITransform Transform { get; } = new Scorer();
         public ILearnedParameters Parameters => this;
+        public ModelContract? Contract => null;
 
         private sealed class Scorer : ITransform
         {

@@ -127,6 +127,24 @@ Application constructors are Agent-scoped. Do not inject a service tied to one
 accepted input. Per-input services belong in execution-owned ToolHarness
 middleware or `FunctionExecutionContext.Services`.
 
+## Stop early for the user
+
+A user can send a message while a function runs. The model reads it only after the function returns. A function that does
+several things in a row can look between them and return what it has done so far:
+
+```csharp
+foreach (var file in files)
+{
+    if (context.UserInputWaiting)
+        return $"Stopped after {done} of {files.Count}: the user sent a message.";
+    await MoveAsync(file, cancellationToken);
+    done++;
+}
+```
+
+Nothing is cancelled for you, and a function that never looks behaves as before. Notifications do not count, and in a
+background operation it is always false.
+
 ## Declare a dependency default
 
 ```csharp

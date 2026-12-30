@@ -84,7 +84,7 @@ internal static class ExtensionSections
         "errorHandling", "functions", "goals", "handoffCompaction", "harnesses", "imageHandling", "includeReasoningInModelHistory", "maxAgenticIterations",
         "maxSubAgentDepth", "mcp", "mcpOptions", "messages", "middlewares", "name", "observability", "operationRetention", "planMode", "privacy",
         "providerProfiles", "resets", "resilience", "runtimeMiddleware", "security", "shutdown", "skills", "streaming", "structuredOutput",
-        "systemInstructions", "toolGraph", "toolHarnesses", "toolOutputs", "tools", "uploadStrategy", "validation", "voice", "whenBusy", "workspace",
+        "systemInstructions", "toolGraph", "toolHarnesses", "toolInputs", "toolOutputs", "tools", "uploadStrategy", "validation", "voice", "whenBusy", "workspace",
         "agenticLoop", "descendantDefaults", "evaluations", "featureRunConfigs", "providerDefaults",
     };
 

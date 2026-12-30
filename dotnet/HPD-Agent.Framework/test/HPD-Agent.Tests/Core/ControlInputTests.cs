@@ -36,7 +36,8 @@ public sealed class ControlInputTests
         var control = Assert.IsType<AgentInputResult.Control>(result);
         Assert.Equal(AgentInputDisposition.Accepted, control.Disposition);
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => run.WaitAsync(TimeSpan.FromSeconds(10)));
-        Assert.True(client.CancellationObserved);
+        // The run can end before the client has seen the cancellation.
+        await client.CancellationObserved.Task.WaitAsync(TimeSpan.FromSeconds(5));
     }
 
     [Fact]
@@ -96,7 +97,8 @@ public sealed class ControlInputTests
     {
         internal TaskCompletionSource Entered { get; } =
             new(TaskCreationOptions.RunContinuationsAsynchronously);
-        internal bool CancellationObserved { get; private set; }
+        internal TaskCompletionSource CancellationObserved { get; } =
+            new(TaskCreationOptions.RunContinuationsAsynchronously);
 
         public async Task<ChatResponse> GetResponseAsync(
             IEnumerable<ChatMessage> chatMessages,
@@ -105,7 +107,7 @@ public sealed class ControlInputTests
         {
             Entered.TrySetResult();
             try { await Task.Delay(Timeout.InfiniteTimeSpan, cancellationToken); }
-            catch (OperationCanceledException) { CancellationObserved = true; throw; }
+            catch (OperationCanceledException) { CancellationObserved.TrySetResult(); throw; }
             throw new InvalidOperationException("unreachable");
         }
 
@@ -116,7 +118,7 @@ public sealed class ControlInputTests
         {
             Entered.TrySetResult();
             try { await Task.Delay(Timeout.InfiniteTimeSpan, cancellationToken); }
-            catch (OperationCanceledException) { CancellationObserved = true; throw; }
+            catch (OperationCanceledException) { CancellationObserved.TrySetResult(); throw; }
             yield break;
         }
 

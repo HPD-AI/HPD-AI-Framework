@@ -101,6 +101,7 @@ internal static class EvaluationExecutionHelpers
 
     internal static bool IsInfrastructureError(Exception ex)
     {
+        if (ex is Batch.EvalEnvironmentException) return true;
         var msg = ex.Message.ToLowerInvariant();
         return msg.Contains("429") ||
                msg.Contains("503") ||

@@ -23,11 +23,12 @@ public class ToolOutputSettingsTests
         Assert.Equal(ToolOutputFailureMode.FailClosed, defaults.FailureMode);
         Assert.True(defaults.ContentRetrievalEnabled);
         Assert.Null(defaults.ShowResultShape);
+        Assert.Equal(3, defaults.MaxModelMedia);
         Assert.Equal(new ContentRetrievalLimits { MaxListResultsPerCall = 50, MaxReadBytesPerCall = 64 * 1024, MaxReadBytesPerTurn = 256 * 1024, MaxReadCallsPerTurn = 8, MaxListCallsPerTurn = 8 }, defaults.RetrievalLimits);
         Assert.Empty(defaults.Validate("ToolOutputs"));
         Assert.All(ToolOutputSettings.Members, static member => Assert.True(member.RunSettable));
         Assert.All(ToolOutputSettings.Members, static member => Assert.Equal(Combine.Replace, member.Combine));
-        Assert.Equal(new[] { "enabled", "maxInlineResultBytes", "failureMode", "contentRetrievalEnabled", "retrievalLimits", "showResultShape" },
+        Assert.Equal(new[] { "enabled", "maxInlineResultBytes", "failureMode", "contentRetrievalEnabled", "retrievalLimits", "maxModelMedia", "showResultShape" },
             ToolOutputSettings.Members.Select(static member => member.Name).ToArray());
     }
 

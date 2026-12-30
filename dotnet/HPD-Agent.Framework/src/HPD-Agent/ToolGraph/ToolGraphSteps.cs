@@ -61,8 +61,8 @@ internal abstract record Step
 /// <summary>The fields tool steps and groups share.</summary>
 internal abstract record RunStep : Step
 {
-    [Description("\"${path}\" to a list; run this step (or group) once per item.")]
-    public string? Each { get; init; }
+    [AIJsonValue, Description("\"${path}\" to a list, or a list of values written here: [3, 17]. Run this step (or group) once per item.")]
+    public JsonElement? Each { get; init; }
 
     [Description("Name for the current item inside each, used as the first segment of a path: \"${issue.id}\".")]
     public string? As { get; init; }
@@ -86,7 +86,7 @@ internal sealed record ToolStep : RunStep
     [AIUnionKey, Description("Exact name of an available tool. Hidden or unknown tools fail plan checking.")]
     public required string Call { get; init; }
 
-    [AIJsonValue, Description("Tool arguments as the tool's own schema defines them. A string that is exactly \"${path}\" passes that value with its type; \"${path}\" inside other text inserts it as text; $${ is a literal ${.")]
+    [AIJsonValue, Description("Tool arguments as the tool's own schema defines them, an outer object such as {\"request\":{...}} included. A string that is exactly \"${path}\" passes that value with its type; \"${path}\" inside other text inserts it as text; $${ is a literal ${.")]
     public JsonElement? Args { get; init; }
 }
 

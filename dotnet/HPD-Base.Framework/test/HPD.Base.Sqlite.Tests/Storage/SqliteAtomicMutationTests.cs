@@ -12,6 +12,9 @@ namespace HPD.Base.Sqlite.Tests.Storage;
 
 public sealed class SqliteAtomicMutationTests
 {
+    /// <summary>Only ends a test that would otherwise hang: a store that waits for a blocked operation never returns.</summary>
+    private static readonly TimeSpan HangGuard = TimeSpan.FromSeconds(30);
+
     [Fact]
     public async Task Transactional_projection_contributors_receive_separately_owned_deep_graphs()
     {
@@ -424,17 +427,16 @@ public sealed class SqliteAtomicMutationTests
         var transactions = new FaultingTransactionController { BlockCommit = true };
         await using var store = FaultableStore(transactions);
         var collection = Collection("items");
-        var started = System.Diagnostics.Stopwatch.StartNew();
 
         var execution = await store.ExecuteAtomicAsync(
             CreateProcessor(collection, "commit-timeout", "evt-commit-timeout"),
-            ExecutionRequest() with { CommitCompletionTimeout = TimeSpan.FromSeconds(1) });
+            ExecutionRequest() with { CommitCompletionTimeout = TimeSpan.FromSeconds(1) })
+            .AsTask().WaitAsync(HangGuard);
 
-        started.Stop();
         execution.Outcome.Should().Be(RecordMutationExecutionOutcome.Indeterminate);
         execution.Processing.Should().BeNull();
         execution.Error!.Code.Should().Be(BaseMutationErrorCodes.BatchIndeterminate);
-        started.Elapsed.Should().BeLessThan(TimeSpan.FromSeconds(3));
+        transactions.CommitExited.IsCompleted.Should().BeFalse("the store gave up while the commit was still blocked");
 
         transactions.ReleaseCommit();
         await transactions.CommitExited.WaitAsync(TimeSpan.FromSeconds(3));
@@ -450,17 +452,16 @@ public sealed class SqliteAtomicMutationTests
                 AtomicMutationProcessingOutcome.Failed,
                 [],
                 Error("base.runtime.batch.itemInvalid"))));
-        var started = System.Diagnostics.Stopwatch.StartNew();
 
         var execution = await store.ExecuteAtomicAsync(
             processor,
-            ExecutionRequest() with { CommitCompletionTimeout = TimeSpan.FromSeconds(1) });
+            ExecutionRequest() with { CommitCompletionTimeout = TimeSpan.FromSeconds(1) })
+            .AsTask().WaitAsync(HangGuard);
 
-        started.Stop();
         execution.Outcome.Should().Be(RecordMutationExecutionOutcome.Indeterminate);
         execution.Processing.Should().BeNull();
         execution.Error!.Code.Should().Be(BaseMutationErrorCodes.BatchIndeterminate);
-        started.Elapsed.Should().BeLessThan(TimeSpan.FromSeconds(3));
+        transactions.RollbackExited.IsCompleted.Should().BeFalse("the store gave up while the rollback was still blocked");
 
         transactions.ReleaseRollback();
         await transactions.RollbackExited.WaitAsync(TimeSpan.FromSeconds(3));
@@ -588,7 +589,7 @@ public sealed class SqliteAtomicMutationTests
             await disposer.ReleaseAllAsync();
             SqliteConnection.ClearAllPools();
             if (File.Exists(path))
-                File.Delete(path);
+                TestFiles.Delete(path);
         }
     }
 
@@ -615,18 +616,16 @@ public sealed class SqliteAtomicMutationTests
                 cancellationToken);
             return Ready([]);
         });
-        var started = System.Diagnostics.Stopwatch.StartNew();
 
         var execution = await store.ExecuteAtomicAsync(
             processor,
             ExecutionRequest(transactionTimeout: TimeSpan.FromSeconds(1)) with
             {
                 CommitCompletionTimeout = TimeSpan.FromSeconds(1)
-            });
+            }).AsTask().WaitAsync(HangGuard);
 
-        started.Stop();
         execution.Outcome.Should().Be(RecordMutationExecutionOutcome.Indeterminate);
-        started.Elapsed.Should().BeLessThan(TimeSpan.FromSeconds(3));
+        sessions.Exited.IsCompleted.Should().BeFalse("the store gave up while the operation was still blocked");
         transactions.RollbackCalls.Should().Be(0);
         store.QuarantinedMutationCount.Should().Be(1);
 
@@ -667,10 +666,9 @@ public sealed class SqliteAtomicMutationTests
         second.Outcome.Should().Be(
             RecordMutationExecutionOutcome.CancelledRollbackConfirmed);
 
-        var disposalStarted = System.Diagnostics.Stopwatch.StartNew();
-        await store.DisposeAsync();
-        disposalStarted.Stop();
-        disposalStarted.Elapsed.Should().BeLessThan(TimeSpan.FromSeconds(1));
+        // The guard is below the default drain time (5 s): a store that ignores the configured 100 ms does not pass.
+        await store.DisposeAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(4));
+        transactions.CommitExited.IsCompleted.Should().BeFalse("the store closed while the commit was still blocked");
 
         transactions.ReleaseCommit();
         await transactions.CommitExited.WaitAsync(TimeSpan.FromSeconds(3));
@@ -705,13 +703,18 @@ public sealed class SqliteAtomicMutationTests
         CallbackProcessor processor = CreateProcessor(collection, "identified", "evt-identified");
 
         RecordMutationExecutionResult first = await store.ExecuteAtomicAsync(processor, request);
-        var retryTimer = System.Diagnostics.Stopwatch.StartNew();
-        RecordMutationExecutionResult unresolvedRetry = await store.ExecuteAtomicAsync(processor, request);
-        retryTimer.Stop();
+        // The retry is answered at once: every time limit it could wait out is far above the guard.
+        TimeSpan aboveTheGuard = HangGuard * 10;
+        RecordMutationExecutionResult unresolvedRetry = await store.ExecuteAtomicAsync(processor, request with
+        {
+            AcquisitionTimeout = aboveTheGuard,
+            TransactionTimeout = aboveTheGuard,
+            CommitCompletionTimeout = aboveTheGuard,
+        }).AsTask().WaitAsync(HangGuard);
 
         first.Outcome.Should().Be(RecordMutationExecutionOutcome.Indeterminate);
         unresolvedRetry.Outcome.Should().Be(RecordMutationExecutionOutcome.Indeterminate);
-        retryTimer.Elapsed.Should().BeLessThan(TimeSpan.FromSeconds(1));
+        transactions.CommitExited.IsCompleted.Should().BeFalse("the retry was answered while the commit was still blocked");
 
         transactions.ReleaseCommit();
         await transactions.CommitExited.WaitAsync(TimeSpan.FromSeconds(3));
@@ -774,7 +777,7 @@ public sealed class SqliteAtomicMutationTests
         {
             SqliteConnection.ClearAllPools();
             foreach (string candidate in new[] { path, path + "-wal", path + "-shm" })
-                if (File.Exists(candidate)) File.Delete(candidate);
+                if (File.Exists(candidate)) TestFiles.Delete(candidate);
         }
 
         static BaseMutationRequestIdentity Identity(string key) => BaseMutationRequestIdentity.Create(

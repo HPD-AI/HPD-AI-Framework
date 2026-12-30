@@ -80,6 +80,7 @@ public sealed class AppleVirtualizationProviderModule : ISandboxProvisioningProv
         cancellationToken.ThrowIfCancellationRequested();
         if (request.Workspaces.Any(workspace => workspace.CopyInOut))
             throw new NotSupportedException("Apple Virtualization does not support staged host-directory copy-back.");
+        SandboxUnitSupport.RejectUnitFeatures("Apple Virtualization", request.Image, request.Unit);
 
         return new SandboxProvisioningPlan(CreateHostSpec(request), SandboxEnforcementLocation.Guest)
         {

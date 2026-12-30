@@ -369,6 +369,6 @@ public sealed class SqliteCursorPaginationTests
     private static void Delete(string path)
     {
         foreach (string candidate in new[] { path, path + "-wal", path + "-shm" })
-            if (File.Exists(candidate)) File.Delete(candidate);
+            if (File.Exists(candidate)) TestFiles.Delete(candidate);
     }
 }

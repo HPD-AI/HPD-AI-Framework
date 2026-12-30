@@ -1652,17 +1652,6 @@ internal sealed partial class AgentInstanceBuilder
             _middlewares.Add(new ClientTools.ClientToolMiddleware());
         }
 
-        // Compaction observes the model-visible result produced by framework input mutators.
-        // It remains ordinary iteration middleware; registration order supplies the boundary.
-        if (_config.Compaction is not null)
-        {
-            _middlewares.Add(new CompactionMiddleware
-            {
-                Config = _config.Compaction,
-                Engine = ThreadCompactionEngineResolution.Resolve(_serviceProvider)
-            });
-        }
-
         // Run after every framework tool-list mutator so unavailable thread-native
         // subagents cannot be reintroduced by collapsing or client-tool projection.
         if (buildData.MergedOptions?.Tools is not null)
@@ -1674,6 +1663,20 @@ internal sealed partial class AgentInstanceBuilder
         _middlewares.Add(new ParentCommunicationMiddleware());
         if (_goalMiddleware is not null)
             _middlewares.Add(_goalMiddleware);
+
+        // After everything that changes the tools or the system prompt: compaction measures the request, and asks for its
+        // summary with the same one (067).
+        if (_config.Compaction is not null)
+        {
+            _middlewares.Add(new CompactionMiddleware
+            {
+                Config = _config.Compaction,
+                Engine = ThreadCompactionEngineResolution.Resolve(_serviceProvider)
+            });
+        }
+
+        // After compaction, which must not take a question a subagent waits on for history.
+        _middlewares.Add(new ParentQuestionContextMiddleware());
 
         // Register LoggingMiddleware LAST (if enabled via WithLogging())
         // This ensures it logs the FINAL state after all other middleware have run

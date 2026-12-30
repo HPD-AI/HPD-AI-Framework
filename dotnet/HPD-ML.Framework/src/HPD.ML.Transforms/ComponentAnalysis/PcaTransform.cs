@@ -50,7 +50,7 @@ public sealed class PcaTransform : ITransform, IRequiresColumns
         }
     }
 
-    public TransformProperties Properties => new() { PreservesRowCount = true };
+    public TransformProperties Properties => new() { PreservesRowCount = true, RowsIndependent = true };
 
     IEnumerable<ColumnRequirement> IRequiresColumns.RequiredColumns => [new(ColumnName, ColumnKind.Features)];
 
@@ -83,7 +83,7 @@ public sealed class PcaTransform : ITransform, IRequiresColumns
 
     public IDataHandle Apply(IDataHandle input)
     {
-        var schema = GetOutputSchema(input.Schema);
+        var schema = this.OutputSchemaFor(input.Schema);
         bool isNumber = IsNumber(input.Schema.FindByName(ColumnName)!.Type);
         return new ColumnsDataHandle(input, schema, ComputedColumns.One(OutputColumnName ?? ColumnName, ColumnName, row =>
         {

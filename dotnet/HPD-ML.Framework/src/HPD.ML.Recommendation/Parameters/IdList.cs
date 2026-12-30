@@ -44,6 +44,12 @@ public abstract class IdList : IReadOnlyList<object>
     /// <summary>The place of the id in a row. A missing one is -1, like any id that is not in the list.</summary>
     internal abstract int Find(IRow row, string column);
 
+    /// <summary>The items of these, as an array of the type of the list.</summary>
+    internal abstract Array ItemsOf(IReadOnlyList<RecommendedItem> items);
+
+    /// <summary>These arrays of items, as a column that holds one of them in each row.</summary>
+    internal abstract Array ColumnOf(List<Array> rows);
+
     private protected abstract IdList With(Array values);
 
     private protected abstract int[] Add(InMemoryDataHandle rows, string column, bool[]? leaveOut);
@@ -144,6 +150,16 @@ public abstract class IdList : IReadOnlyList<object>
             }
             return places;
         }
+
+        internal override Array ItemsOf(IReadOnlyList<RecommendedItem> items)
+        {
+            var ids = new T[items.Count];
+            for (int i = 0; i < ids.Length; i++)
+                ids[i] = (T)items[i].Item;
+            return ids;
+        }
+
+        internal override Array ColumnOf(List<Array> rows) => rows.Cast<T[]>().ToArray();
 
         public override int IndexOf(object id)
         {

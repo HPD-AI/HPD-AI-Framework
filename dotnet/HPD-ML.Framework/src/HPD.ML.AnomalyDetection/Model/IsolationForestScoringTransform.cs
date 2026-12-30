@@ -21,7 +21,7 @@ public sealed class IsolationForestScoringTransform : ITransform, IRequiresColum
     public IsolationForestScoringTransform(IsolationForestParameters parameters, string featureColumn = "Features")
         => (Parameters, FeatureColumn) = (parameters, featureColumn);
 
-    public TransformProperties Properties => new() { PreservesRowCount = true };
+    public TransformProperties Properties => new() { PreservesRowCount = true, RowsIndependent = true };
 
     IEnumerable<ColumnRequirement> IRequiresColumns.RequiredColumns
         => [new(FeatureColumn, ColumnKind.Features)];
@@ -32,7 +32,7 @@ public sealed class IsolationForestScoringTransform : ITransform, IRequiresColum
         => inputSchema.MergeHorizontal(Added, ConflictPolicy.LastWriterWins);
 
     public IDataHandle Apply(IDataHandle input)
-        => new ColumnsDataHandle(input, GetOutputSchema(input.Schema),
+        => new ColumnsDataHandle(input, this.OutputSchemaFor(input.Schema),
             new ComputedColumns<float>([FeatureColumn], () => Score)
                 .Give("Score", score => score)
                 .Give("PredictedLabel", score => score > Parameters.Threshold));

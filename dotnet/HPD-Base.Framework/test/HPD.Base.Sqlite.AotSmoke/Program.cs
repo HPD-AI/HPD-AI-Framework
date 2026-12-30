@@ -36,7 +36,7 @@ try
         AuthorityCollection("authority.outbox", BaseCollectionMutationMode.AppendOnly),
     ];
     var services = new ServiceCollection();
-    services.AddLogging();
+    services.AddLogging(static logging => logging.AddProvider(new StandardErrorLogger()));
     services.AddSingleton<TimeProvider>(TimeProvider.System);
     services.AddHPDBase(builder =>
     {
@@ -513,6 +513,7 @@ try
 }
 finally
 {
+    Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
     foreach (var candidate in new[] { dataSource, dataSource + "-wal", dataSource + "-shm" })
     {
         if (File.Exists(candidate)) File.Delete(candidate);

@@ -1,0 +1,32 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!--
+    Live smoke test of the macOS AX backend against the AppKit fixture
+    (fixtures/ax_fixture.swift, built with swiftc on the runner). Runs on macOS with
+    the Accessibility (TCC) permission; publish it as Native AOT
+    (-p:PublishAot=true -r osx-arm64) to prove the backend works compiled ahead of time.
+  -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net11.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <IsPackable>false</IsPackable>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <IlcTreatWarningsAsErrors>true</IlcTreatWarningsAsErrors>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../src/HPD-Agent.Harness/HPD-Agent.Harness.Computer/HPD-Agent.Harness.Computer.csproj" />
+    <!-- Host Process: the macOS host desktop's provider, and the Seatbelt profile builder. -->
+    <ProjectReference Include="../../../HPD-Environment.Framework/src/HPD-Environment.HostProcess/HPD-Environment.HostProcess.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <None Include="fixtures/**" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="../HPD-Agent.Harness.Computer.LiveSmoke.Shared/web/**" LinkBase="fixtures" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="second-session/**" CopyToOutputDirectory="Never" />
+  </ItemGroup>
+  <ItemGroup>
+    <!-- The shared runner and the one expectation table for all three OSes. -->
+    <Compile Include="../HPD-Agent.Harness.Computer.LiveSmoke.Shared/*.cs" Link="Shared/%(Filename)%(Extension)" />
+  </ItemGroup>
+</Project>

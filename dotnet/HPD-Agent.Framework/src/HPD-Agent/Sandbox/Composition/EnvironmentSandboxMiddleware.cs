@@ -8,7 +8,8 @@ using HPD.Environment.Runtime;
 public sealed class EnvironmentSandboxMiddleware(
     ISandboxProvisioningProvider provider,
     SandboxSessionRequest? request,
-    Func<AgentWorkspaceReference, CancellationToken, ValueTask<SandboxSessionRequest>>? resolveWorkspace = null)
+    Func<AgentWorkspaceReference, CancellationToken, ValueTask<SandboxSessionRequest>>? resolveWorkspace = null,
+    Action<string>? serviceDiagnostics = null)
     : IAgentOwnedMiddleware
 {
     private readonly ISandboxProvisioningProvider _provider = provider ?? throw new ArgumentNullException(nameof(provider));
@@ -95,8 +96,10 @@ public sealed class EnvironmentSandboxMiddleware(
                 Workspaces = selected.Workspaces,
                 Resources = selected.Resources,
                 Lifecycle = selected.Lifecycle,
+                Image = selected.Image,
+                Unit = selected.Unit,
             }, cancellationToken);
-            factory = EnvironmentSandboxBackendFactory.Compose(module, plan);
+            factory = EnvironmentSandboxBackendFactory.Compose(module, plan, serviceDiagnostics);
             session = await factory.CreateSessionAsync(
                 selected with
                 {
@@ -136,6 +139,9 @@ public sealed class EnvironmentSandboxMiddleware(
             List<Exception> failures = [];
             foreach (var active in _sessions.Values)
             {
+                // Services stop, in reverse order, before anything is finalized.
+                try { await active.Session.StopServicesAsync().ConfigureAwait(false); }
+                catch (Exception error) { failures.Add(error); }
                 try
                 {
                     if (active.Plan.FinalizeWorkspace is { } finalize)

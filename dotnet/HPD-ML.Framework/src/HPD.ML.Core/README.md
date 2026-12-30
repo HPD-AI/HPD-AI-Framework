@@ -37,3 +37,23 @@ var newer = pipeline.Fit(newData, from: model);
 - Joining changes no operand, so several pipelines can share a beginning.
 - Join steps collected in code with `steps.Aggregate((a, b) => a | b)`.
 - `data.Folds(5, seed: 1)` gives the parts for cross-validation.
+
+## Honest splits
+
+A random split puts rows of one customer, patient or search on both sides, and the test score is then too good.
+
+```csharp
+data.Split(0.2, SplitBy.Group("CustomerId"), seed: 1);   // a customer is on one side only
+data.Split(0.2, SplitBy.Label("Churned"), seed: 1);      // both sides get the same share of each answer
+data.Split(0.2, SplitBy.Time("Date"));                   // the latest rows are the test
+data.Folds(5, SplitBy.Group("CustomerId"), seed: 1);
+```
+
+- `Group` comes as close to the test fraction as whole groups allow. A group much larger than the test is trained on.
+- `Time` keeps rows of the same time together and ignores the seed. Its folds train on the past and test on what
+  came next, so the first part of the rows is never tested.
+- Every row needs a value in the column. A row without one is an error.
+- A learner with groups, such as a ranker, says so (`IHasGroups`). Cross-validation and tuning then split by them.
+  `Split` does not know the learner, so give it `SplitBy.Group` yourself.
+- `test.RowsAlsoIn(train, "Text")` gives the rows of `test` that are also in `train`, and
+  `data.WithoutDuplicates("Text")` drops repeats. Both compare exact values.

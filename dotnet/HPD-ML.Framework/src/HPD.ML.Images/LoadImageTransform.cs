@@ -20,7 +20,7 @@ public sealed class LoadImageTransform : ITransform, IRequiresColumns
     public int Height { get; }
     public string Output { get; }
 
-    public TransformProperties Properties => new() { PreservesRowCount = true };
+    public TransformProperties Properties => new() { PreservesRowCount = true, RowsIndependent = true };
 
     IEnumerable<ColumnRequirement> IRequiresColumns.RequiredColumns => [new(Column, ColumnKind.File)];
 
@@ -28,6 +28,6 @@ public sealed class LoadImageTransform : ITransform, IRequiresColumns
         => OutputColumn.AddTo(inputSchema, new Column(Output, FieldType.Vector<float>(3, Height, Width)));
 
     public IDataHandle Apply(IDataHandle input)
-        => new ColumnsDataHandle(input, GetOutputSchema(input.Schema), ComputedColumns.One<object?>(
+        => new ColumnsDataHandle(input, this.OutputSchemaFor(input.Schema), ComputedColumns.One<object?>(
             Output, Column, row => new Photo(LateValue.Of(row, Column), Width, Height)));
 }

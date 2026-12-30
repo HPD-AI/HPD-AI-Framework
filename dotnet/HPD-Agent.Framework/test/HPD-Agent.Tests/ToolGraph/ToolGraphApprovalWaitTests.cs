@@ -21,22 +21,33 @@ public sealed class ToolGraphApprovalWaitTests
     // ── The deadline and the waits (no runtime) ──────────────────────────────
 
     [Fact]
-    public async Task ThePausedDeadlineKeepsItsRemainingTime()
+    public void ThePausedDeadlineKeepsItsRemainingTime()
     {
-        using var deadline = new ToolGraphDeadline(TimeSpan.FromMilliseconds(600), CancellationToken.None);
+        var clock = new PlanClock();
+        using var deadline = new ToolGraphDeadline(TimeSpan.FromMilliseconds(600), CancellationToken.None, time: clock);
 
-        await Task.Delay(200);
+        clock.Advance(TimeSpan.FromMilliseconds(200));
         deadline.Pause();
         deadline.Pause();
-        await Task.Delay(900);
+        clock.Advance(TimeSpan.FromMilliseconds(900));
         Assert.False(deadline.Token.IsCancellationRequested);
 
         deadline.Resume();
         deadline.Resume();
-        await Task.Delay(200);
+        clock.Advance(TimeSpan.FromMilliseconds(399));
         Assert.False(deadline.Token.IsCancellationRequested);
-        await Task.Delay(TimeSpan.FromSeconds(2)).WaitAsync(Limit);
+        clock.Advance(TimeSpan.FromMilliseconds(1));
         Assert.True(deadline.Token.IsCancellationRequested);
+    }
+
+    [Fact]
+    public async Task TheDeadlineRunsOnTheSystemClockByDefault()
+    {
+        using var deadline = new ToolGraphDeadline(TimeSpan.FromMilliseconds(50), CancellationToken.None);
+        var expired = new TaskCompletionSource();
+        await using var _ = deadline.Token.Register(expired.SetResult);
+
+        await expired.Task.WaitAsync(Limit);
     }
 
     [Fact]
@@ -71,43 +82,44 @@ public sealed class ToolGraphApprovalWaitTests
 
     private const string PlanId = "plan-1";
 
-    private static async Task<(JsonElement Result, TimeSpan Elapsed)> RunAsync(
-        string steps, string tail, bool countWaits, Func<FakePlanScope, FunctionCallContent, CancellationToken, Task<ToolInvocationResult>> answer)
+    private static async Task<JsonElement> RunAsync(
+        PlanClock clock, string steps, string tail, bool countWaits, Func<FakePlanScope, FunctionCallContent, CancellationToken, Task<ToolInvocationResult>> answer)
     {
         FakePlanScope scope = null!;
         scope = new FakePlanScope((call, token) => answer(scope, call, token));
         var plan = ToolGraphCompilerHarness.Plan(steps, tail);
         var config = new ToolGraphSettings { CountApprovalWaits = countWaits };
-        var watch = System.Diagnostics.Stopwatch.StartNew();
         var result = await ToolGraphRun.RunAsync(plan, ToolGraphCompilerCatalog.Instance, scope,
-            new ToolGraphRunOptions { PlanId = PlanId, Compile = new ToolGraphCompileOptions { Config = config } }).WaitAsync(Limit);
-        return (result.ToJson(), watch.Elapsed);
+            new ToolGraphRunOptions { PlanId = PlanId, Compile = new ToolGraphCompileOptions { Config = config }, Time = clock }).WaitAsync(Limit);
+        return result.ToJson();
     }
 
     // A call that waits for an approval for `wait`, then answers.
-    private static async Task<ToolInvocationResult> WaitingCallAsync(FakePlanScope scope, FunctionCallContent call, TimeSpan wait, CancellationToken token)
+    private static async Task<ToolInvocationResult> WaitingCallAsync(PlanClock clock, FakePlanScope scope, FunctionCallContent call, TimeSpan wait, CancellationToken token)
     {
         await using (await scope.Waits.EnterAsync(PlanId))
-            await Task.Delay(wait, token);
+            clock.Spend(wait, token);
         return FakePlanScope.Ok(call, """{"status":"Succeeded","url":"u"}""");
     }
 
     [Fact(Timeout = 60_000)]
     public async Task AWaitLongerThanThePlanTimeout_DoesNotCount_ByDefault()
     {
-        var (result, elapsed) = await RunAsync("""{"id":"a","call":"GetBuildStatus","args":{"buildId":"b"}}""", ",\"timeout\":\"1s\"", countWaits: false,
-            (scope, call, token) => WaitingCallAsync(scope, call, TimeSpan.FromMilliseconds(1800), token));
+        var clock = new PlanClock();
+        var result = await RunAsync(clock, """{"id":"a","call":"GetBuildStatus","args":{"buildId":"b"}}""", ",\"timeout\":\"1s\"", countWaits: false,
+            (scope, call, token) => WaitingCallAsync(clock, scope, call, TimeSpan.FromMilliseconds(1800), token));
 
         Assert.Equal("completed", result.GetProperty("status").GetString());
         Assert.False(result.TryGetProperty("reason", out var reason) && reason.GetString() == "timeout");
-        Assert.True(elapsed > TimeSpan.FromMilliseconds(1500), $"the wait was run: {elapsed}");
+        Assert.Equal(TimeSpan.FromMilliseconds(1800), clock.Elapsed);
     }
 
     [Fact(Timeout = 60_000)]
     public async Task AWaitLongerThanThePlanTimeout_TimesThePlanOut_WhenWaitsCount()
     {
-        var (result, _) = await RunAsync("""{"id":"a","call":"GetBuildStatus","args":{"buildId":"b"}}""", ",\"timeout\":\"1s\"", countWaits: true,
-            (scope, call, token) => WaitingCallAsync(scope, call, TimeSpan.FromSeconds(10), token));
+        var clock = new PlanClock();
+        var result = await RunAsync(clock, """{"id":"a","call":"GetBuildStatus","args":{"buildId":"b"}}""", ",\"timeout\":\"1s\"", countWaits: true,
+            (scope, call, token) => WaitingCallAsync(clock, scope, call, TimeSpan.FromSeconds(10), token));
 
         Assert.Equal("timeout", result.GetProperty("reason").GetString());
         Assert.Equal("failed", result.GetProperty("status").GetString());
@@ -118,15 +130,18 @@ public sealed class ToolGraphApprovalWaitTests
     [Fact(Timeout = 60_000)]
     public async Task RunningTimeAfterAWaitStillCounts_AndTimesThePlanOut()
     {
-        // 1 s of running time; a 1.5 s wait pauses the clock, then the second step runs 5 s: the plan times out in it.
-        var (result, elapsed) = await RunAsync(
+        // 1 s of running time; a 1.5 s wait pauses the clock, then the second step runs: the plan times out in it once
+        // it has run for the 1 s, not before.
+        var clock = new PlanClock();
+        var result = await RunAsync(clock,
             """{"id":"a","call":"GetBuildStatus","args":{"buildId":"b"}},{"id":"b","call":"GetTestResults","args":{"buildId":"b"},"after":["a"]}""",
             ",\"timeout\":\"1s\"", countWaits: false,
             async (scope, call, token) =>
             {
                 if (call.Name == "GetBuildStatus")
-                    return await WaitingCallAsync(scope, call, TimeSpan.FromMilliseconds(1500), token);
-                await Task.Delay(TimeSpan.FromSeconds(10), token);
+                    return await WaitingCallAsync(clock, scope, call, TimeSpan.FromMilliseconds(1500), token);
+                clock.Spend(TimeSpan.FromMilliseconds(999), token);
+                clock.Spend(TimeSpan.FromMilliseconds(1), token);
                 return FakePlanScope.Ok(call, """{"passed":1,"failed":0}""");
             });
 
@@ -135,7 +150,7 @@ public sealed class ToolGraphApprovalWaitTests
         Assert.Equal("succeeded", steps["a"].GetProperty("status").GetString());
         Assert.Equal("failed", steps["b"].GetProperty("status").GetString());
         Assert.Equal("timeout", steps["b"].GetProperty("error").GetProperty("code").GetString());
-        Assert.InRange(elapsed, TimeSpan.FromMilliseconds(2300), TimeSpan.FromSeconds(6));
+        Assert.Equal(TimeSpan.FromMilliseconds(2500), clock.Elapsed);
     }
 
     [Theory(Timeout = 60_000)]
@@ -145,7 +160,9 @@ public sealed class ToolGraphApprovalWaitTests
     {
         // a waits 0 to 1.0 s, b waits 0.5 to 1.6 s: the clock is paused from 0 to 1.6 s (the last end). Then c runs 0.5 s of the
         // 1 s the plan has. A clock resumed at the first end (1.0 s) would have 0.6 + 0.5 s of running time and time out.
-        var (result, _) = await RunAsync(
+        var clock = new PlanClock();
+        var (aWaits, bWaits, aEnded) = (new TaskCompletionSource(), new TaskCompletionSource(), new TaskCompletionSource());
+        var result = await RunAsync(clock,
             """{"id":"a","call":"GetBuildStatus","args":{"buildId":"a"}},{"id":"b","call":"GetTestResults","args":{"buildId":"b"}},"""
             + """{"id":"c","call":"GetBuildLogs","args":{"buildId":"c"},"after":["a","b"]}""",
             ",\"timeout\":\"1s\"", countWaits,
@@ -154,14 +171,26 @@ public sealed class ToolGraphApprovalWaitTests
                 switch (call.Name)
                 {
                     case "GetBuildStatus":
-                        return await WaitingCallAsync(scope, call, TimeSpan.FromMilliseconds(1000), token);
-                    case "GetTestResults":
-                        await Task.Delay(500, token);
                         await using (await scope.Waits.EnterAsync(PlanId))
-                            await Task.Delay(1100, token);
+                        {
+                            aWaits.SetResult();
+                            await bWaits.Task.WaitAsync(token);
+                            clock.Spend(TimeSpan.FromMilliseconds(500), token);
+                        }
+                        aEnded.SetResult();
+                        return FakePlanScope.Ok(call, """{"status":"Succeeded","url":"u"}""");
+                    case "GetTestResults":
+                        await aWaits.Task.WaitAsync(token);
+                        clock.Spend(TimeSpan.FromMilliseconds(500), token);
+                        await using (await scope.Waits.EnterAsync(PlanId))
+                        {
+                            bWaits.SetResult();
+                            await aEnded.Task.WaitAsync(token);
+                            clock.Spend(TimeSpan.FromMilliseconds(600), token);
+                        }
                         return FakePlanScope.Ok(call, """{"passed":1,"failed":0}""");
                     default:
-                        await Task.Delay(500, token);
+                        clock.Spend(TimeSpan.FromMilliseconds(500), token);
                         return FakePlanScope.Ok(call, """{"text":"log"}""");
                 }
             });
@@ -318,9 +347,10 @@ public sealed class ToolGraphApprovalWaitTests
     }
 
     // A call that waits for an approval until the plan ends: the wait's token tells it (what the permission request observes).
-    private static async Task<ToolInvocationResult> PendingCallAsync(FakePlanScope scope, FunctionCallContent call, ConcurrentBag<string> cancelledWaits, CancellationToken token)
+    private static async Task<ToolInvocationResult> PendingCallAsync(FakePlanScope scope, FunctionCallContent call, ConcurrentBag<string> cancelledWaits, CancellationToken token, Action? waiting = null)
     {
         await using var wait = await scope.Waits.EnterAsync(PlanId, call.CallId);
+        waiting?.Invoke();
         try
         {
             await Task.Delay(Timeout.Infinite, wait!.Token);
@@ -332,6 +362,15 @@ public sealed class ToolGraphApprovalWaitTests
         return FakePlanScope.Ok(call, """{"status":"Succeeded","url":"u"}""");
     }
 
+    /// <summary>Ends a plan with a time limit of one second: its time runs out, or its caller cancels it.</summary>
+    private static void EndPlan(string how, PlanClock clock, CancellationTokenSource caller)
+    {
+        if (how == "deadline")
+            clock.Advance(TimeSpan.FromSeconds(1));
+        else
+            caller.Cancel();
+    }
+
     [Theory(Timeout = 60_000)]
     [InlineData("deadline")]
     [InlineData("caller")]
@@ -340,20 +379,20 @@ public sealed class ToolGraphApprovalWaitTests
         var cancelledWaits = new ConcurrentBag<string>();
         using var caller = new CancellationTokenSource();
         FakePlanScope scope = null!;
-        var started = 0;
-        scope = new FakePlanScope(async (call, token) =>
+        var clock = new PlanClock();
+        var waits = 0;
+        scope = new FakePlanScope((call, token) => PendingCallAsync(scope, call, cancelledWaits, token, () =>
         {
-            if (Interlocked.Increment(ref started) == 2 && how == "caller")
-                _ = Task.Run(async () => { await Task.Delay(200); await caller.CancelAsync(); });
-            return await PendingCallAsync(scope, call, cancelledWaits, token);
-        });
+            if (Interlocked.Increment(ref waits) == 2)
+                _ = Task.Run(() => EndPlan(how, clock, caller));
+        }));
         var plan = ToolGraphCompilerHarness.Plan(
             """{"id":"a","call":"GetBuildStatus","args":{"buildId":"a"}},{"id":"b","call":"GetTestResults","args":{"buildId":"b"}}""",
             how == "deadline" ? ",\"timeout\":\"1s\"" : "");
         var config = new ToolGraphSettings { CountApprovalWaits = how == "deadline" };
 
         var result = await ToolGraphRun.RunAsync(plan, ToolGraphCompilerCatalog.Instance, scope,
-            new ToolGraphRunOptions { PlanId = PlanId, Compile = new ToolGraphCompileOptions { Config = config } }, caller.Token).WaitAsync(Limit);
+            new ToolGraphRunOptions { PlanId = PlanId, Time = clock, Compile = new ToolGraphCompileOptions { Config = config } }, caller.Token).WaitAsync(Limit);
 
         Assert.Equal(how == "deadline" ? "timeout" : "cancelled", result.ToJson().GetProperty("reason").GetString());
         await Task.Delay(100);
@@ -367,15 +406,19 @@ public sealed class ToolGraphApprovalWaitTests
     {
         // a waits for an approval until the plan ends; b is running its body (no wait) when it ends.
         using var caller = new CancellationTokenSource();
+        var clock = new PlanClock();
+        var running = 0;
+        void Runs()
+        {
+            if (Interlocked.Increment(ref running) == 2)
+                _ = Task.Run(() => EndPlan(how, clock, caller));
+        }
         FakePlanScope scope = null!;
         scope = new FakePlanScope(async (call, token) =>
         {
             if (call.Name == "GetBuildStatus")
-            {
-                if (how == "caller")
-                    _ = Task.Run(async () => { await Task.Delay(300); await caller.CancelAsync(); });
-                return await PendingCallAsync(scope, call, new ConcurrentBag<string>(), token);
-            }
+                return await PendingCallAsync(scope, call, new ConcurrentBag<string>(), token, Runs);
+            Runs();
             await Task.Delay(Timeout.Infinite, token);
             return FakePlanScope.Ok(call, "{}");
         });
@@ -385,7 +428,7 @@ public sealed class ToolGraphApprovalWaitTests
         var config = new ToolGraphSettings { CountApprovalWaits = how == "deadline" };
 
         var result = (await ToolGraphRun.RunAsync(plan, ToolGraphCompilerCatalog.Instance, scope,
-            new ToolGraphRunOptions { PlanId = PlanId, Compile = new ToolGraphCompileOptions { Config = config } }, caller.Token).WaitAsync(Limit)).ToJson();
+            new ToolGraphRunOptions { PlanId = PlanId, Time = clock, Compile = new ToolGraphCompileOptions { Config = config } }, caller.Token).WaitAsync(Limit)).ToJson();
 
         var steps = result.GetProperty("steps").EnumerateArray().ToDictionary(step => step.GetProperty("id").GetString()!);
         foreach (var id in new[] { "a", "b" })
@@ -402,7 +445,8 @@ public sealed class ToolGraphApprovalWaitTests
     {
         // The token only fires when the plan ends: a wait that is answered first never sees it.
         var cancelledWaits = new ConcurrentBag<string>();
-        var (result, _) = await RunAsync("""{"id":"a","call":"GetBuildStatus","args":{"buildId":"b"}}""", ",\"timeout\":\"20s\"", countWaits: true,
+        var clock = new PlanClock();
+        var result = await RunAsync(clock, """{"id":"a","call":"GetBuildStatus","args":{"buildId":"b"}}""", ",\"timeout\":\"20s\"", countWaits: true,
             async (scope, call, token) =>
             {
                 await using (var wait = await scope.Waits.EnterAsync(PlanId))

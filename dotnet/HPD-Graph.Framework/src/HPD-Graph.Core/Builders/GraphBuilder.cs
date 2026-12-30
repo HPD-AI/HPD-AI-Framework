@@ -746,6 +746,7 @@ public class NodeBuilder
     private Abstractions.Graph.Graph? _mapProcessor;
     private string? _mapProcessorRef;
     private string? _mapOver;
+    private System.Text.Json.JsonElement? _mapItems;
     private int? _maxParallelMapTasks;
     private Abstractions.Graph.MapErrorMode? _mapErrorMode;
     private int? _maxInputBufferSize;
@@ -892,6 +893,13 @@ public class NodeBuilder
         _mapOver = over;
         _maxParallelMapTasks = maxParallel;
         _mapErrorMode = onError;
+        return this;
+    }
+
+    /// <summary>The list the map runs over, written in the graph (a JSON array), instead of one an earlier node produced.</summary>
+    public NodeBuilder WithMapItems(System.Text.Json.JsonElement items)
+    {
+        _mapItems = items.Clone();
         return this;
     }
 
@@ -1064,6 +1072,7 @@ public class NodeBuilder
             MapProcessorGraph = _mapProcessor,
             MapProcessorGraphRef = _mapProcessorRef,
             MapOver = _mapOver,
+            MapItems = _mapItems,
             MaxParallelMapTasks = _maxParallelMapTasks,
             MapErrorMode = _mapErrorMode,
             MaxParallelExecutions = _maxInputBufferSize,

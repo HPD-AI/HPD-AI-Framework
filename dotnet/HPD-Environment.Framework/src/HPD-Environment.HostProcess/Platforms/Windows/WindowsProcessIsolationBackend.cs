@@ -89,7 +89,7 @@ internal sealed class WindowsProcessIsolationBackend(
                     ProcessIsolationDependencyIssue.Error(
                         "windows.isolation.unsupported",
                         "windows-host-process",
-                        "Windows Host Process has no accepted OS confinement backend. Select Host Containers or explicitly allow provider degradation."),
+                        "Windows Host Process has no accepted OS confinement backend. Select Docker Containers or explicitly allow provider degradation."),
                 ]));
         }
         return Task.FromResult(
@@ -141,7 +141,7 @@ internal sealed class WindowsProcessIsolationBackend(
         if (!AllowsDegradedExecution(plan))
         {
             throw new PlatformNotSupportedException(
-                "Windows Host Process confinement is unavailable and provider degradation was not explicitly allowed. Select Host Containers or set the degradation policy.");
+                "Windows Host Process confinement is unavailable and provider degradation was not explicitly allowed. Select Docker Containers or set the degradation policy.");
         }
     }
 

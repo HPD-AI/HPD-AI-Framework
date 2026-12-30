@@ -1,3 +1,4 @@
+using HPD.Agent.Tests.Notifications;
 using HPD.Agent.Middleware;
 using HPD.Agent.Serialization;
 using HPD.Agent.Tests.Infrastructure;
@@ -354,18 +355,15 @@ public sealed class AgentOperationTests
         using var events = new HPD.Events.Core.EventCoordinator();
         var input = System.Threading.Channels.Channel.CreateUnbounded<AgentInputEvent>();
         var suppressed = 0;
-        using var suppressionSubscription = events.Subscribe<AgentOperationNotificationSuppressedEvent>(
+        using var suppressionSubscription = events.Subscribe<AgentNotificationSuppressedEvent>(
             _ => { Interlocked.Increment(ref suppressed); return ValueTask.CompletedTask; });
-        using var dispatcher = new AgentOperationNotificationDispatcher(
+        using var dispatcher = OperationDispatcher(
             events,
-            null,
             notification =>
             {
                 var admitted = notification with { ThreadExecutionId = Guid.NewGuid().ToString("N") };
                 return new PreparedAgentWorkAdmission(admitted, () => input.Writer.TryWrite(admitted), () => { });
-            },
-            null,
-            null);
+            });
         var first = TerminalNotificationSnapshot("op-1", "same-policy-key");
         var second = TerminalNotificationSnapshot("op-2", "same-policy-key");
 
@@ -383,8 +381,8 @@ public sealed class AgentOperationTests
         });
 
         var delivered = await input.Reader.ReadAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(2));
-        Assert.Equal("op-1", Assert.IsType<AgentOperationNotificationInputEvent>(delivered)
-            .Notifications.Single().OperationId);
+        Assert.Equal("op-1", OperationOf(Assert.IsType<AgentNotificationInputEvent>(delivered)
+            .Notifications.Single()).OperationId);
         Assert.False(input.Reader.TryRead(out _));
         await WaitUntilAsync(() => Volatile.Read(ref suppressed) == 1, TimeSpan.FromSeconds(2));
         Assert.Equal(1, suppressed);
@@ -394,14 +392,12 @@ public sealed class AgentOperationTests
     public void NotificationConversionCreatesHiddenSystemRuntimeContextAndPreservesRouting()
     {
         var runConfig = new AgentRunConfig();
-        var source = new AgentOperationNotificationInputEvent(
+        var source = new AgentNotificationInputEvent(
         [
-            new AgentOperationNotification
+            new AgentNotification
             {
                 NotificationId = "notification-1",
-                OperationId = "operation-1",
-                Name = "build<&\"",
-                ProviderStatus = "completed",
+                Source = AgentNotificationSource.ForOperation("operation-1", "build<&\"", "completed"),
                 Summary = "done < safely"
             }
         ])
@@ -414,24 +410,19 @@ public sealed class AgentOperationTests
             RunConfig = runConfig
         };
 
-        var converted = AgentOperationNotificationDispatcher.ToNotificationTurnInput(source);
+        var converted = AgentNotificationDispatcher.ToNotificationTurnInput(source);
 
-        Assert.Equal(2, converted.Messages.Count);
-        Assert.Equal(ChatRole.Assistant, converted.Messages[0].Role);
-        Assert.Equal(ChatRole.Tool, converted.Messages[1].Role);
-        Assert.All(converted.Messages, message =>
+        var message = Assert.Single(converted.Messages);
+        Assert.Equal(ChatRole.User, message.Role);
+        Assert.Equal(AgentMessageSource.BackgroundNotification, message.GetSource());
+        Assert.Equal(AgentMessageVisibility.Hidden, message.GetVisibility());
+        Assert.Equal(AgentMessagePersistence.ThreadHistory, message.GetPersistence());
+        var seen = NotificationReader.One(message);
+        Assert.Equal(new Dictionary<string, string>
         {
-            Assert.Equal(AgentMessageSource.BackgroundNotification, message.GetSource());
-            Assert.Equal(AgentMessageVisibility.Hidden, message.GetVisibility());
-            Assert.Equal(AgentMessagePersistence.ModelContextOnly, message.GetPersistence());
-        });
-        var call = Assert.Single(converted.Messages[0].Contents.OfType<FunctionCallContent>());
-        Assert.Equal("agent_operation_result", call.Name);
-        Assert.Equal("build<&\"", call.Arguments!["name"]);
-        Assert.Equal("operation-1", call.Arguments["operationId"]);
-        Assert.Equal("completed", call.Arguments["status"]);
-        Assert.Equal("done < safely", ResultOf(converted.Messages[1]));
-        Assert.Equal(call.CallId, Assert.Single(converted.Messages[1].Contents.OfType<FunctionResultContent>()).CallId);
+            ["source"] = "operation", ["operationId"] = "operation-1", ["name"] = "build<&\"", ["status"] = "completed"
+        }, seen.Attributes);
+        Assert.Equal("done < safely", seen.Text);
         Assert.Equal(source.ClientInputId, converted.ClientInputId);
         Assert.Equal(source.AgentId, converted.AgentId);
         Assert.Equal(source.SessionId, converted.SessionId);
@@ -443,20 +434,18 @@ public sealed class AgentOperationTests
     [Fact]
     public void NotificationFormattingPreservesBatchOrder()
     {
-        static AgentOperationNotification Notification(string id) => new()
+        static AgentNotification Notification(string id) => new()
         {
             NotificationId = $"notification-{id}",
-            OperationId = $"operation-{id}",
-            Name = $"name-{id}",
-            ProviderStatus = "running"
+            Source = AgentNotificationSource.ForOperation($"operation-{id}", $"name-{id}", "running")
         };
 
-        var converted = AgentOperationNotificationDispatcher.ToNotificationTurnInput(
-            new AgentOperationNotificationInputEvent([Notification("first"), Notification("second")]));
+        var converted = AgentNotificationDispatcher.ToNotificationTurnInput(
+            new AgentNotificationInputEvent([Notification("first"), Notification("second")]));
 
-        Assert.Equal(4, converted.Messages.Count);
-        Assert.Equal("operation-first", CallOf(converted.Messages[0]).Arguments!["operationId"]);
-        Assert.Equal("operation-second", CallOf(converted.Messages[2]).Arguments!["operationId"]);
+        Assert.Equal(2, converted.Messages.Count);
+        Assert.Equal("operation-first", NotificationReader.One(converted.Messages[0]).Attributes["operationId"]);
+        Assert.Equal("operation-second", NotificationReader.One(converted.Messages[1]).Attributes["operationId"]);
     }
 
     [Fact]
@@ -471,20 +460,20 @@ public sealed class AgentOperationTests
             ResultNotification("c", new ToolResultPayload(Text: "also small"))
         };
 
-        var converted = AgentOperationNotificationDispatcher.ToNotificationTurnInput(new AgentOperationNotificationInputEvent(batch));
+        var converted = AgentNotificationDispatcher.ToNotificationTurnInput(new AgentNotificationInputEvent(batch));
 
-        Assert.Equal(6, converted.Messages.Count);
+        Assert.Equal(3, converted.Messages.Count);
         Assert.All(converted.Messages, message =>
         {
-            Assert.NotEqual(ChatRole.System, message.Role);
+            Assert.Equal(ChatRole.User, message.Role);
             Assert.Equal(AgentMessageSource.BackgroundNotification, message.GetSource());
-            Assert.Equal(AgentMessagePersistence.ModelContextOnly, message.GetPersistence());
+            Assert.Equal(AgentMessagePersistence.ThreadHistory, message.GetPersistence());
         });
-        Assert.Equal("operation-a", CallOf(converted.Messages[0]).Arguments!["operationId"]);
-        Assert.Equal("operation-c", CallOf(converted.Messages[4]).Arguments!["operationId"]);
-        Assert.Equal("operation-b", CallOf(converted.Messages[2]).Arguments!["operationId"]);
-        Assert.Equal(huge, ResultOf(converted.Messages[3]));
-        using var parsed = JsonDocument.Parse(ResultOf(converted.Messages[3]));
+        Assert.Equal("operation-a", NotificationReader.One(converted.Messages[0]).Attributes["operationId"]);
+        Assert.Equal("operation-c", NotificationReader.One(converted.Messages[2]).Attributes["operationId"]);
+        Assert.Equal("operation-b", NotificationReader.One(converted.Messages[1]).Attributes["operationId"]);
+        Assert.Equal(huge, NotificationReader.One(converted.Messages[1]).Text);
+        using var parsed = JsonDocument.Parse(NotificationReader.One(converted.Messages[1]).Text);
         Assert.Equal(20_000, parsed.RootElement.GetProperty("rows").GetArrayLength());
     }
 
@@ -502,16 +491,15 @@ public sealed class AgentOperationTests
         };
 
         var notification = await DispatchOneAsync(snapshot);
-        var messages = AgentOperationNotificationDispatcher.ToNotificationTurnInput(
-            new AgentOperationNotificationInputEvent([notification])).Messages;
+        var messages = AgentNotificationDispatcher.ToNotificationTurnInput(
+            new AgentNotificationInputEvent([notification])).Messages;
 
         Assert.True(notification.Summary!.Length <= 4096);
-        Assert.Equal(json, ResultOf(messages[1]));
-        Assert.IsType<JsonElement>(FunctionResultOf(messages[1]).Result);
-        using var parsed = JsonDocument.Parse(ResultOf(messages[1]));
+        Assert.Equal(json, NotificationReader.One(messages[0]).Text);
+        using var parsed = JsonDocument.Parse(NotificationReader.One(messages[0]).Text);
         Assert.Equal(length, parsed.RootElement.GetProperty("text").GetString()!.Length);
-        // The short copy is not given to the model next to the result: the pair carries the call and the one result.
-        Assert.Equal(2, messages.Count);
+        // The short copy is not given to the model next to the result.
+        Assert.Single(messages);
     }
 
     [Fact]
@@ -532,9 +520,9 @@ public sealed class AgentOperationTests
         var failure = await DispatchOneAsync(failed);
         var text = await DispatchOneAsync(textOnly);
 
-        Assert.Equal("failed", failure.ProviderStatus);
-        Assert.Equal(long_, ResultOf(AgentOperationNotificationDispatcher.ToNotificationMessages(failure)[1]));
-        Assert.Equal(new string('t', 10_000), ResultOf(AgentOperationNotificationDispatcher.ToNotificationMessages(text)[1]));
+        Assert.Equal("failed", OperationOf(failure).Status);
+        Assert.Equal(long_, NotificationReader.One(AgentNotificationDispatcher.ToNotificationMessage(failure)).Text);
+        Assert.Equal(new string('t', 10_000), NotificationReader.One(AgentNotificationDispatcher.ToNotificationMessage(text)).Text);
         Assert.True(failure.Summary!.Length <= 4096);
         Assert.True(text.Summary!.Length <= 4096);
     }
@@ -550,7 +538,7 @@ public sealed class AgentOperationTests
 
         var notification = await DispatchOneAsync(cancelled);
 
-        Assert.Equal("cancelled", CallOf(AgentOperationNotificationDispatcher.ToNotificationMessages(notification)[0]).Arguments!["status"]);
+        Assert.Equal("cancelled", NotificationReader.One(AgentNotificationDispatcher.ToNotificationMessage(notification)).Attributes["status"]);
     }
 
     [Fact]
@@ -582,42 +570,48 @@ public sealed class AgentOperationTests
         Assert.Equal(text, normalized.ToPayload().Text);
     }
 
-    private static AgentOperationNotification ResultNotification(string id, ToolResultPayload result) => new()
+    private static AgentNotification ResultNotification(string id, ToolResultPayload result) => new()
     {
         NotificationId = $"notification-{id}",
-        OperationId = $"operation-{id}",
-        Name = $"name-{id}",
-        ProviderStatus = "completed",
+        Source = AgentNotificationSource.ForOperation($"operation-{id}", $"name-{id}", "completed"),
         Summary = OperationSummary.Bound(result.Text),
         Result = result
     };
 
-    private static FunctionCallContent CallOf(ChatMessage message) => Assert.Single(message.Contents.OfType<FunctionCallContent>());
+    private static OperationNotificationSource OperationOf(AgentNotification notification) =>
+        Assert.IsType<OperationNotificationSource>(notification.Source);
 
-    private static FunctionResultContent FunctionResultOf(ChatMessage message) => Assert.Single(message.Contents.OfType<FunctionResultContent>());
-
-    /// <summary>What the model reads as the operation's result: the tool result's text, or its JSON as written.</summary>
-    private static string ResultOf(ChatMessage message) => FunctionResultOf(message).Result switch
+    private sealed class TestNotificationTarget(Func<AgentNotificationInputEvent, PreparedAgentWorkAdmission> prepare)
+        : IAgentNotificationTarget
     {
-        JsonElement element => element.GetRawText(),
-        string text => text,
-        var other => other?.ToString() ?? ""
-    };
+        public PreparedAgentWorkAdmission PrepareStartTurn(
+            AgentNotificationInputEvent input, ICollection<AgentNotification> replaced) => prepare(input);
 
-    private static async Task<AgentOperationNotification> DispatchOneAsync(AgentOperationSnapshot snapshot)
+        public AgentNotificationOfferOutcome Offer(
+            AgentNotificationInputEvent input, ICollection<AgentNotification> replaced) => AgentNotificationOfferOutcome.Dropped;
+    }
+
+    // The dispatcher with the operation adapter attached, as the runtime wires it.
+    private static AgentNotificationDispatcher OperationDispatcher(
+        HPD.Events.IEventCoordinator events,
+        Func<AgentNotificationInputEvent, PreparedAgentWorkAdmission> prepare)
+    {
+        var dispatcher = new AgentNotificationDispatcher(events, null, new TestNotificationTarget(prepare), null, null);
+        AgentOperationNotificationAdapter.Attach(events, dispatcher);
+        return dispatcher;
+    }
+
+    private static async Task<AgentNotification> DispatchOneAsync(AgentOperationSnapshot snapshot)
     {
         using var events = new HPD.Events.Core.EventCoordinator();
         var input = System.Threading.Channels.Channel.CreateUnbounded<AgentInputEvent>();
-        using var dispatcher = new AgentOperationNotificationDispatcher(
+        using var dispatcher = OperationDispatcher(
             events,
-            null,
             notification =>
             {
                 var admitted = notification with { ThreadExecutionId = Guid.NewGuid().ToString("N") };
                 return new PreparedAgentWorkAdmission(admitted, () => input.Writer.TryWrite(admitted), () => { });
-            },
-            null,
-            null);
+            });
         await events.EmitAsync(new AgentOperationTransitionedEvent
         {
             OperationId = snapshot.OperationId,
@@ -625,7 +619,7 @@ public sealed class AgentOperationTests
             Operation = snapshot
         });
         var delivered = await input.Reader.ReadAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(5));
-        return Assert.IsType<AgentOperationNotificationInputEvent>(delivered).Notifications.Single();
+        return Assert.IsType<AgentNotificationInputEvent>(delivered).Notifications.Single();
     }
 
     [Fact]
@@ -633,17 +627,14 @@ public sealed class AgentOperationTests
     {
         using var events = new HPD.Events.Core.EventCoordinator();
         var input = System.Threading.Channels.Channel.CreateUnbounded<AgentInputEvent>();
-        await using var queuedInbox = events.CreateInbox<AgentOperationNotificationQueuedEvent>();
-        using var dispatcher = new AgentOperationNotificationDispatcher(
+        await using var queuedInbox = events.CreateInbox<AgentNotificationQueuedEvent>();
+        using var dispatcher = OperationDispatcher(
             events,
-            null,
             notification =>
             {
                 var admitted = notification with { ThreadExecutionId = "notification-execution" };
                 return new PreparedAgentWorkAdmission(admitted, () => input.Writer.TryWrite(admitted), () => { });
-            },
-            null,
-            null);
+            });
         var operation = TerminalNotificationSnapshot("operation", "policy");
 
         await events.EmitAsync(new AgentOperationTransitionedEvent
@@ -654,12 +645,12 @@ public sealed class AgentOperationTests
             ThreadExecutionId = "source-execution"
         });
 
-        var admitted = Assert.IsType<AgentOperationNotificationInputEvent>(await input.Reader.ReadAsync());
+        var admitted = Assert.IsType<AgentNotificationInputEvent>(await input.Reader.ReadAsync());
         Assert.Equal("notification-execution", admitted.ThreadExecutionId);
-        Assert.Equal(operation.OperationId, Assert.Single(admitted.Notifications).OperationId);
+        Assert.Equal(operation.OperationId, OperationOf(Assert.Single(admitted.Notifications)).OperationId);
         var queued = await queuedInbox.Reader.ReadAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(5));
         Assert.Equal("notification-execution", queued.ThreadExecutionId);
-        Assert.Equal(operation.OperationId, queued.Notification.OperationId);
+        Assert.Equal(operation.OperationId, OperationOf(queued.Notification).OperationId);
     }
 
     [Fact]
@@ -692,7 +683,7 @@ public sealed class AgentOperationTests
         var gate = new object();
         var channel = System.Threading.Channels.Channel.CreateUnbounded<AgentInputEvent>();
         var scheduler = new AgentWorkScheduler(gate, channel.Writer);
-        var input = new AgentOperationNotificationInputEvent([]);
+        var input = new AgentNotificationInputEvent([]);
         var activeAdmissions = 0;
         using var prepared = scheduler.Prepare(
             input,
@@ -716,7 +707,7 @@ public sealed class AgentOperationTests
         var gate = new object();
         var channel = System.Threading.Channels.Channel.CreateUnbounded<AgentInputEvent>();
         var scheduler = new AgentWorkScheduler(gate, channel.Writer);
-        var input = new AgentOperationNotificationInputEvent([]);
+        var input = new AgentNotificationInputEvent([]);
         using var prepared = scheduler.Prepare(input, tryCommitToActiveTurn: () => false);
 
         prepared.CommitVisible();
@@ -728,17 +719,15 @@ public sealed class AgentOperationTests
     [Fact]
     public void NotificationFormattingRejectsAnUnknownStatus_ButTakesAnyNameAsData()
     {
-        static AgentOperationNotification Notification(string name, string status) => new()
+        static AgentNotification Notification(string name, string status) => new()
         {
             NotificationId = "notification",
-            OperationId = "operation",
-            Name = name,
-            ProviderStatus = status
+            Source = AgentNotificationSource.ForOperation("operation", name, status)
         };
 
-        Assert.Equal("invalid\u0001name", CallOf(AgentOperationNotificationDispatcher.ToNotificationMessages(
-            Notification("invalid\u0001name", "completed"))[0]).Arguments!["name"]);
-        Assert.Throws<ArgumentException>(() => AgentOperationNotificationDispatcher.ToNotificationMessages(
+        Assert.Equal("invalid\u0001name", NotificationReader.One(AgentNotificationDispatcher.ToNotificationMessage(
+            Notification("invalid\u0001name", "completed"))).Attributes["name"]);
+        Assert.Throws<ArgumentException>(() => AgentNotificationDispatcher.ToNotificationMessage(
             Notification("valid", "made-up-status")));
     }
 

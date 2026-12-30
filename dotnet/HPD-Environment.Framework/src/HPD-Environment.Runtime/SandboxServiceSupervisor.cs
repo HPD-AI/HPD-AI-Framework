@@ -1,0 +1,303 @@
+namespace HPD.Environment.Runtime;
+
+using System.Text;
+using HPD.Environment.Contracts;
+
+/// <summary>
+/// Starts a unit's services in declaration order, gates each on readiness, restarts them per policy and stops them
+/// in reverse order. Provider-neutral: it drives any <see cref="IProcessProvider"/> through sidecar invocations, so
+/// a service has exactly the unit's user, isolation and network and no extra authority.
+/// </summary>
+public sealed class SandboxServiceSupervisor : ISandboxServiceMonitor, IAsyncDisposable
+{
+    private static readonly TimeSpan DefaultReadinessTimeout = TimeSpan.FromSeconds(30);
+    private static readonly TimeSpan SettleInterval = TimeSpan.FromMilliseconds(500);
+    private static readonly TimeSpan ProbeInterval = TimeSpan.FromMilliseconds(250);
+
+    private readonly IProcessProvider _provider;
+    private readonly TargetHandle<ExecutionUnit> _target;
+    private readonly ProcessIsolationPolicy _isolation;
+    private readonly string? _user;
+    private readonly Action<string>? _diagnostics;
+    private readonly List<Supervised> _services = [];
+    private readonly object _gate = new();
+    private int _stopped;
+
+    private SandboxServiceSupervisor(
+        IProcessProvider provider, TargetHandle<ExecutionUnit> target, ProcessIsolationPolicy isolation,
+        string? user, Action<string>? diagnostics)
+    {
+        _provider = provider;
+        _target = target;
+        _isolation = isolation;
+        _user = user;
+        _diagnostics = diagnostics;
+    }
+
+    public event Action<SandboxServiceStatus>? ServiceChanged;
+
+    public IReadOnlyList<SandboxServiceStatus> Services
+    {
+        get { lock (_gate) return _services.Select(s => s.Status).ToArray(); }
+    }
+
+    /// <summary>
+    /// Starts every service and waits for each to be ready before starting the next. A service that is not ready
+    /// in time stops the ones already started and fails with <see cref="SandboxErrorCodes.ServiceNotReady"/>.
+    /// </summary>
+    public static async Task<SandboxServiceSupervisor> StartAsync(
+        IProcessProvider provider,
+        TargetHandle<ExecutionUnit> target,
+        ProcessIsolationPolicy isolation,
+        IReadOnlyList<SandboxServiceRequest> services,
+        string? user = null,
+        Action<string>? diagnostics = null,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(provider);
+        ArgumentNullException.ThrowIfNull(isolation);
+        ArgumentNullException.ThrowIfNull(services);
+        new SandboxUnitRequest { Services = services }.Validate();
+        var supervisor = new SandboxServiceSupervisor(provider, target, isolation, user, diagnostics);
+        try
+        {
+            foreach (var request in services)
+            {
+                var service = new Supervised(supervisor, request);
+                lock (supervisor._gate) supervisor._services.Add(service);
+                service.Run();
+                await service.WaitReadyAsync(cancellationToken).ConfigureAwait(false);
+            }
+            return supervisor;
+        }
+        catch
+        {
+            await supervisor.DisposeAsync().ConfigureAwait(false);
+            throw;
+        }
+    }
+
+    /// <summary>Stops services in reverse declaration order. Idempotent.</summary>
+    public async ValueTask StopAsync()
+    {
+        if (Interlocked.Exchange(ref _stopped, 1) != 0) return;
+        Supervised[] reverse;
+        lock (_gate) reverse = _services.AsEnumerable().Reverse().ToArray();
+        foreach (var service in reverse)
+            await service.StopAsync().ConfigureAwait(false);
+    }
+
+    public ValueTask DisposeAsync() => StopAsync();
+
+    private void Changed(SandboxServiceStatus status)
+    {
+        try { ServiceChanged?.Invoke(status); }
+        catch (Exception error) { _diagnostics?.Invoke($"service-changed handler failed: {error.Message}"); }
+    }
+
+    private ProcessInvocationSpec Spec(IReadOnlyList<string> command, IReadOnlyDictionary<string, string> environment, bool background) => new()
+    {
+        Target = _target,
+        Role = background ? ProcessRole.Sidecar : ProcessRole.Exec,
+        Command = new ProcessCommandSpec
+        {
+            FileName = command[0],
+            Arguments = command.Skip(1).ToArray(),
+            Environment = environment.ToDictionary(pair => pair.Key, pair => (string?)pair.Value, StringComparer.Ordinal),
+        },
+        Identity = _user is null ? null : new ProcessIdentitySpec(_user),
+        Io = new ProcessIoSpec
+        {
+            StandardInput = ProcessInputSpec.None,
+            StandardOutput = new ProcessOutputSpec { Capture = false, Stream = _diagnostics is not null },
+            StandardError = new ProcessOutputSpec { Capture = false, Stream = _diagnostics is not null },
+        },
+        Policy = new ProcessInvocationPolicy
+        {
+            AllowBackground = background,
+            StopProcessTree = true,
+            StopOnRunCancellation = !background,
+            Timeout = background ? null : TimeSpan.FromSeconds(10),
+        },
+        Isolation = _isolation,
+        PersistResource = false,
+        ObservationRetention = ObservationRetentionPolicy.None,
+    };
+
+    private sealed class Supervised(SandboxServiceSupervisor owner, SandboxServiceRequest request)
+    {
+        private readonly CancellationTokenSource _stop = new();
+        private readonly TaskCompletionSource _ready = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private Task _loop = Task.CompletedTask;
+        private IProcessInvocationHandle? _current;
+        private int _incarnation;
+
+        public SandboxServiceStatus Status { get; private set; } =
+            new(request.Name, SandboxServiceState.Starting, 0, ChangedAt: DateTimeOffset.UtcNow);
+
+        public void Run() => _loop = Task.Run(LoopAsync);
+
+        public async Task WaitReadyAsync(CancellationToken cancellationToken)
+        {
+            var timeout = request.ReadinessTimeout ?? DefaultReadinessTimeout;
+            try
+            {
+                await _ready.Task.WaitAsync(timeout, cancellationToken).ConfigureAwait(false);
+            }
+            catch (TimeoutException)
+            {
+                throw new SandboxRequestException(
+                    SandboxErrorCodes.ServiceNotReady,
+                    $"Service '{request.Name}' was not ready within {timeout.TotalSeconds:0.#} s ({Status.State}{(Status.Message is { } m ? ": " + m : "")}).");
+            }
+        }
+
+        public async Task StopAsync()
+        {
+            _stop.Cancel();
+            var process = Volatile.Read(ref _current);
+            if (process is not null)
+            {
+                try
+                {
+                    await process.StopAsync(
+                        new ProcessStopRequest(StopKind.GracefulThenKill, "sandbox session released", TimeSpan.FromSeconds(3)),
+                        CancellationToken.None).ConfigureAwait(false);
+                }
+                catch (Exception error) when (error is IOException or InvalidOperationException or ObjectDisposedException)
+                {
+                }
+            }
+            try { await _loop.WaitAsync(TimeSpan.FromSeconds(10)).ConfigureAwait(false); }
+            catch (TimeoutException) { owner._diagnostics?.Invoke($"service '{request.Name}' did not stop in time"); }
+            if (Status.State != SandboxServiceState.Failed)
+                Set(SandboxServiceState.Stopped, Status.Restarts, Status.LastExitCode, "stopped with the session");
+            _ready.TrySetException(new SandboxRequestException(SandboxErrorCodes.ServiceNotReady, $"Service '{request.Name}' was stopped before it was ready."));
+        }
+
+        private async Task LoopAsync()
+        {
+            int restarts = 0;
+            var token = _stop.Token;
+            while (!token.IsCancellationRequested)
+            {
+                Set(restarts == 0 ? SandboxServiceState.Starting : SandboxServiceState.Restarting, restarts, Status.LastExitCode, null);
+                ProcessInvocationResult? result = null;
+                string? failure = null;
+                try
+                {
+                    var process = await owner._provider.StartAsync(
+                        owner.Spec(request.Command, request.Environment, background: true),
+                        owner._diagnostics is null ? null : new DiagnosticsSink(request.Name, owner._diagnostics),
+                        // Not the stop token: a provider may tie the process's wait to it, and stopping must be a
+                        // graceful stop of the process, not a cancelled wait followed by a disposal that kills it.
+                        CancellationToken.None).ConfigureAwait(false);
+                    if (token.IsCancellationRequested)
+                    {
+                        await process.StopAsync(
+                            new ProcessStopRequest(StopKind.GracefulThenKill, "sandbox session released", TimeSpan.FromSeconds(3)),
+                            CancellationToken.None).ConfigureAwait(false);
+                    }
+                    Volatile.Write(ref _current, process);
+                    int incarnation = Interlocked.Increment(ref _incarnation);
+                    _ = ProbeReadinessAsync(incarnation, restarts, token);
+                    try { result = await process.WaitAsync(CancellationToken.None).ConfigureAwait(false); }
+                    finally
+                    {
+                        Volatile.Write(ref _current, null);
+                        Interlocked.Increment(ref _incarnation);
+                        await process.DisposeAsync().ConfigureAwait(false);
+                    }
+                }
+                catch (OperationCanceledException) when (token.IsCancellationRequested) { break; }
+                catch (Exception error) { failure = error.Message; }
+                if (token.IsCancellationRequested) break;
+
+                int? exit = result?.ExitCode;
+                bool clean = failure is null && exit == 0 &&
+                    result!.CompletionKind is ProcessCompletionKind.Exited or ProcessCompletionKind.Completed;
+                string message = failure ?? $"exited ({result!.CompletionKind}{(exit is { } c ? $", code {c}" : "")})";
+                bool restart = request.Restart switch
+                {
+                    SandboxServiceRestart.Always => true,
+                    SandboxServiceRestart.OnFailure => !clean,
+                    _ => false,
+                };
+                if (!restart)
+                {
+                    Set(clean ? SandboxServiceState.Stopped : SandboxServiceState.Failed, restarts, exit, message);
+                    Fail(message);
+                    return;
+                }
+                if (restarts >= request.MaxRestarts)
+                {
+                    Set(SandboxServiceState.Failed, restarts, exit, $"{message}; restart limit {request.MaxRestarts} reached");
+                    Fail(message);
+                    return;
+                }
+                restarts++;
+                Set(SandboxServiceState.Restarting, restarts, exit, message);
+                var backoff = TimeSpan.FromMilliseconds(Math.Min(5000, 250 * (1 << Math.Min(restarts - 1, 5))));
+                try { await Task.Delay(backoff, token).ConfigureAwait(false); }
+                catch (OperationCanceledException) { break; }
+            }
+        }
+
+        private async Task ProbeReadinessAsync(int incarnation, int restarts, CancellationToken token)
+        {
+            try
+            {
+                if (request.ReadinessCommand is not { } probe)
+                {
+                    await Task.Delay(SettleInterval, token).ConfigureAwait(false);
+                }
+                else
+                {
+                    while (true)
+                    {
+                        if (Volatile.Read(ref _incarnation) != incarnation) return;
+                        var result = await owner._provider.RunAsync(
+                            owner.Spec(probe, request.Environment, background: false), null, token).ConfigureAwait(false);
+                        if (result.ExitCode == 0 && result.CompletionKind is ProcessCompletionKind.Exited or ProcessCompletionKind.Completed)
+                            break;
+                        await Task.Delay(ProbeInterval, token).ConfigureAwait(false);
+                    }
+                }
+                if (Volatile.Read(ref _incarnation) != incarnation) return;
+                Set(SandboxServiceState.Ready, restarts, Status.LastExitCode, null);
+                _ready.TrySetResult();
+            }
+            catch (OperationCanceledException) { }
+            catch (Exception error)
+            {
+                owner._diagnostics?.Invoke($"service '{request.Name}' readiness probe failed: {error.Message}");
+            }
+        }
+
+        private void Fail(string message) =>
+            _ready.TrySetException(new SandboxRequestException(
+                SandboxErrorCodes.ServiceNotReady, $"Service '{request.Name}' {message} before it was ready."));
+
+        private void Set(SandboxServiceState state, int restarts, int? exit, string? message)
+        {
+            SandboxServiceStatus next;
+            lock (owner._gate)
+            {
+                if (Status.State == state && Status.Restarts == restarts && Status.LastExitCode == exit && Status.Message == message)
+                    return;
+                next = Status = new SandboxServiceStatus(request.Name, state, restarts, exit, message, DateTimeOffset.UtcNow);
+            }
+            owner.Changed(next);
+        }
+    }
+
+    private sealed class DiagnosticsSink(string name, Action<string> diagnostics) : IProcessOutputSink
+    {
+        public ValueTask OnOutputAsync(ProcessOutputChunk chunk, CancellationToken cancellationToken = default)
+        {
+            if (!chunk.Bytes.IsEmpty)
+                diagnostics($"[{name}] {Encoding.UTF8.GetString(chunk.Bytes.Span).TrimEnd()}");
+            return default;
+        }
+    }
+}

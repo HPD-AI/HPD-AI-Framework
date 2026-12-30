@@ -22,7 +22,7 @@ using HPD.ML.Core;
 /// Empty input yields zero for every metric, single-class input yields an AUC of 0.5, and a
 /// precision or recall with a zero denominator is 0.
 /// </remarks>
-public sealed class BinaryClassificationMetricsTransform : ITransform
+public sealed class BinaryClassificationMetricsTransform : ITransform, IRedrawable
 {
     private readonly string _labelColumn;
     private readonly string? _probabilityColumn;
@@ -77,7 +77,7 @@ public sealed class BinaryClassificationMetricsTransform : ITransform
             .Build();
     }
 
-    public IDataHandle Apply(IDataHandle input)
+    private (List<bool> Labels, List<double> Scores, List<double> Probabilities, List<bool> Predictions) Read(IDataHandle input)
     {
         List<string> columns = [_labelColumn, _scoreColumn];
         if (_probabilityColumn is not null)
@@ -114,6 +114,12 @@ public sealed class BinaryClassificationMetricsTransform : ITransform
                 : YesNo.Read(cursor.Current, predictions.Count, _predictedLabelColumn));
         }
 
+        return (labels, scores, probabilities, predictions);
+    }
+
+    public IDataHandle Apply(IDataHandle input)
+    {
+        var (labels, scores, probabilities, predictions) = Read(input);
         int n = labels.Count;
         if (n == 0)
             return EmptyResult();
@@ -131,9 +137,7 @@ public sealed class BinaryClassificationMetricsTransform : ITransform
             else if (!predicted && actual) fn++;
             else tn++;
 
-            // Keeps the loss finite for a confident wrong prediction of exactly 0 or 1.
-            double p = Math.Clamp(probabilities[i], 1e-15, 1 - 1e-15);
-            logLoss += actual ? -Math.Log(p) : -Math.Log(1 - p);
+            logLoss += Loss(actual, probabilities[i]);
         }
         logLoss /= n;
 
@@ -159,6 +163,112 @@ public sealed class BinaryClassificationMetricsTransform : ITransform
             ("PositiveRecall", new[] { recall }),
             ("NegativePrecision", new[] { negPrecision }),
             ("NegativeRecall", new[] { negRecall }));
+    }
+
+    // Keeps the loss finite for a confident wrong prediction of exactly 0 or 1.
+    private static double Loss(bool actual, double probability)
+    {
+        double p = Math.Clamp(probability, 1e-15, 1 - 1e-15);
+        return actual ? -Math.Log(p) : -Math.Log(1 - p);
+    }
+
+    RedrawnMetric IRedrawable.Prepare(IDataHandle predictions, string metric)
+    {
+        var (labels, scores, probabilities, predicted) = Read(predictions);
+        if (metric == "AUC")
+            return new RedrawnAuc(labels, scores);
+
+        // For each row 2 if the label is yes, plus 1 if the model says yes.
+        var cells = new byte[labels.Count];
+        var losses = new double[labels.Count];
+        for (int i = 0; i < cells.Length; i++)
+        {
+            cells[i] = (byte)((labels[i] ? 2 : 0) + (predicted[i] ? 1 : 0));
+            losses[i] = Loss(labels[i], probabilities[i]);
+        }
+
+        return new RedrawnBy(cells.Length, counts =>
+        {
+            Span<long> table = stackalloc long[4];
+            double logLoss = 0;
+            for (int i = 0; i < cells.Length; i++)
+            {
+                table[cells[i]] += counts[i];
+                logLoss += counts[i] * losses[i];
+            }
+            long tn = table[0], fp = table[1], fn = table[2], tp = table[3], n = tn + fp + fn + tp;
+            long yes = tp + fn, no = tn + fp;
+            logLoss /= n;
+
+            double precision = tp + fp > 0 ? (double)tp / (tp + fp) : double.NaN;
+            double recall = yes > 0 ? (double)tp / yes : double.NaN;
+            switch (metric)
+            {
+                case "Accuracy": return (double)(tp + tn) / n;
+                case "Precision" or "PositivePrecision": return precision;
+                case "Recall" or "PositiveRecall": return recall;
+                case "NegativePrecision": return tn + fn > 0 ? (double)tn / (tn + fn) : double.NaN;
+                case "NegativeRecall": return no > 0 ? (double)tn / no : double.NaN;
+                case "LogLoss": return logLoss;
+                case "LogLossReduction":
+                    if (yes == 0 || no == 0)
+                        return double.NaN;
+                    double rate = Math.Clamp((double)yes / n, 1e-15, 1 - 1e-15);
+                    return 1.0 - logLoss / -(rate * Math.Log(rate) + (1 - rate) * Math.Log(1 - rate));
+                case "F1Score":
+                    if (tp + fp + fn == 0)
+                        return double.NaN;
+                    double p = tp + fp > 0 ? precision : 0, r = yes > 0 ? recall : 0;
+                    return p + r > 0 ? 2 * p * r / (p + r) : 0;
+                default: throw new ArgumentException($"There is no metric '{metric}'.", nameof(metric));
+            }
+        });
+    }
+
+    /// <summary>AUC of redrawn rows: the rows are put in the order of their scores once, and each redraw is one pass.</summary>
+    private sealed class RedrawnAuc : RedrawnMetric
+    {
+        private const byte Positive = 1, LastOfScore = 2;
+
+        private readonly int[] _order;
+        private readonly byte[] _flags;
+        // Rows whose score is NaN are in no pair, but count among the positives or negatives, as in ComputeAuc.
+        private readonly (int Row, bool Positive)[] _unordered;
+
+        public RedrawnAuc(List<bool> labels, List<double> scores) : base(labels.Count)
+        {
+            _order = [.. Enumerable.Range(0, labels.Count).Where(i => !double.IsNaN(scores[i]))];
+            var keys = Array.ConvertAll(_order, i => scores[i]);
+            keys.AsSpan().Sort(_order.AsSpan());
+            _flags = new byte[_order.Length];
+            for (int i = 0; i < _order.Length; i++)
+                _flags[i] = (byte)((labels[_order[i]] ? Positive : 0) | (i + 1 == keys.Length || keys[i + 1] != keys[i] ? LastOfScore : 0));
+            _unordered = [.. Enumerable.Range(0, labels.Count).Where(i => double.IsNaN(scores[i])).Select(i => (i, labels[i]))];
+        }
+
+        public override double Compute(int[] counts)
+        {
+            long halves = 0, positives = 0, negatives = 0, positivesHere = 0, negativesHere = 0;
+            for (int i = 0; i < _order.Length; i++)
+            {
+                int count = counts[_order[i]], flags = _flags[i];
+                int positive = count * (flags & Positive);
+                positivesHere += positive;
+                negativesHere += count - positive;
+                if ((flags & LastOfScore) != 0)
+                {
+                    halves += positivesHere * (2 * negatives + negativesHere);
+                    positives += positivesHere;
+                    negatives += negativesHere;
+                    positivesHere = negativesHere = 0;
+                }
+            }
+            foreach (var (row, positive) in _unordered)
+                if (positive) positives += counts[row];
+                else negatives += counts[row];
+
+            return positives == 0 || negatives == 0 ? double.NaN : halves / (2.0 * positives * negatives);
+        }
     }
 
     private IDataHandle EmptyResult()

@@ -44,6 +44,9 @@ internal sealed record ToolGraphRunOptions
     /// journal in, and the token that stands for the process going away. Null: the run is in memory and ends with the process.
     /// </summary>
     public ToolGraphDurability? Durable { get; init; }
+
+    /// <summary>The clock of the plan's deadline; the system's by default.</summary>
+    public TimeProvider? Time { get; init; }
 }
 
 /// <summary>What makes a run durable and resumable (048 9.10, 6.7c).</summary>
@@ -170,7 +173,7 @@ internal sealed class ToolGraphRuntime
             return;
         try
         {
-            await ledger.CheckpointAsync(clock.Active).ConfigureAwait(false);
+            await ledger.CheckpointAsync(() => clock.Active).ConfigureAwait(false);
         }
         catch (Exception)
         {

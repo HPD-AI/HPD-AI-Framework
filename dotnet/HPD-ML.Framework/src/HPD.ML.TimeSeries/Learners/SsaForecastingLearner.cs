@@ -7,8 +7,11 @@ public sealed record SsaForecastOptions
 {
     public int WindowSize { get; init; } = 8;
     public int SeriesLength { get; init; } = 0;
+    /// <summary>
+    /// How many patterns of the series the model follows, at most one less than the window. 0 to choose it: the number
+    /// that predicts the end of the series best after learning from what comes before.
+    /// </summary>
     public int Rank { get; init; } = 0;
-    public RankSelectionMethod RankSelection { get; init; } = RankSelectionMethod.Exact;
     public int Horizon { get; init; } = 5;
     public float ConfidenceLevel { get; init; } = 0.95f;
 }
@@ -56,13 +59,13 @@ public sealed class SsaForecastingLearner : ILearner, IRequiresColumns
             _options.WindowSize,
             _options.SeriesLength,
             _options.Rank,
-            _options.RankSelection,
+            horizon: _options.Horizon,
             ct);
 
         var forecaster = new SsaForecaster(
             ssaParams, _inputColumn, _options.Horizon, _options.ConfidenceLevel);
 
         _progress.OnCompleted();
-        return new Model(new ScanTransformAdapter<SsaForecastState>(forecaster), ssaParams);
+        return new Model(new ScanTransformAdapter<SsaForecastState>(forecaster), ssaParams, input.TrainData.Schema);
     }
 }

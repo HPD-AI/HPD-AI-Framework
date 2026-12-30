@@ -42,7 +42,11 @@ internal sealed record PlanRejection(string Code, string? Path, string Message, 
 internal enum EvalStatus { Passed, PlanFailure, ProviderFailure }
 
 /// <summary>What a run is labelled with: the model under test (the report and the recorded file carry it).</summary>
-internal sealed record EvalRunOptions(string Model = "scripted");
+internal sealed record EvalRunOptions(string Model = "scripted")
+{
+    /// <inheritdoc cref="EvalWorld.BeforeDelay"/>
+    public Func<EvalWorld, string, CancellationToken, Task>? BeforeDelay { get; init; }
+}
 
 /// <summary>The metrics of one task under one configuration.</summary>
 internal sealed record EvalTaskResult(
@@ -106,7 +110,7 @@ internal static class ToolGraphEvalRunner
         EvalTask task, EvalConfig config, IChatClient model, CancellationToken cancellationToken = default, EvalRunOptions? options = null)
     {
         var guard = model as ProviderGuardChatClient;
-        var world = new EvalWorld();
+        var world = new EvalWorld { BeforeDelay = options?.BeforeDelay };
         var measured = new EvalChatClient(model);
         var probe = new CallProbe();
         var definition = new AgentConfig { Name = "eval", MaxAgenticIterations = MaxModelRequests, SystemInstructions = "You are a helpful assistant with tools." };

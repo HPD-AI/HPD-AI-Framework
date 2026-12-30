@@ -25,14 +25,14 @@ public sealed class OneHotEncodeTransform : ITransform, IRequiresColumns
     {
         _columnName = columnName;
         _outputColumnName = outputColumnName ?? columnName;
-        _keyMapping = keyMapping;
+        _keyMapping = Owned.Copy(keyMapping);
         _categoryCount = keyMapping.Count;
     }
 
-    public TransformProperties Properties => new() { PreservesRowCount = true };
+    public TransformProperties Properties => new() { PreservesRowCount = true, RowsIndependent = true };
 
     IEnumerable<ColumnRequirement> IRequiresColumns.RequiredColumns
-        => [new(_columnName)];
+        => [new(_columnName) { Values = [.. _keyMapping.OrderBy(k => k.Value).Select(k => k.Key)] }];
 
     public ISchema GetOutputSchema(ISchema inputSchema)
     {
@@ -51,7 +51,7 @@ public sealed class OneHotEncodeTransform : ITransform, IRequiresColumns
     }
 
     public IDataHandle Apply(IDataHandle input)
-        => new ColumnsDataHandle(input, GetOutputSchema(input.Schema), ComputedColumns.One(_outputColumnName, _columnName, row =>
+        => new ColumnsDataHandle(input, this.OutputSchemaFor(input.Schema), ComputedColumns.One(_outputColumnName, _columnName, row =>
         {
             var vector = new float[_categoryCount];
             if (_keyMapping.TryGetValue(row.GetValue<object>(_columnName)?.ToString() ?? "", out int category))
@@ -103,7 +103,7 @@ public sealed class OneHotEncodeLearner : ILearner, IRequiresColumns
         }
 
         var transform = new OneHotEncodeTransform(_columnName, mapping, _outputColumnName);
-        return new Model(transform, new OneHotParameters(mapping));
+        return new Model(transform, new OneHotParameters(mapping), input.TrainData.Schema);
     }
 }
 

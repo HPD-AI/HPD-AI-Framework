@@ -30,8 +30,3 @@ public enum MartingaleType
     Mixture
 }
 
-public enum RankSelectionMethod
-{
-    Fixed,
-    Exact
-}

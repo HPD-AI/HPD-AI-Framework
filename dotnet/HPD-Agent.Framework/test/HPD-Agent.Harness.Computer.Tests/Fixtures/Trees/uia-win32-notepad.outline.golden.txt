@@ -1,0 +1,28 @@
+w1 "Untitled - Notepad"  walked 27 (complete)  shown 27  folded 0  omitted 0 in 0 places
+e1 window "Untitled - Notepad"
+  e2 textbox "Text Editor" [focused]
+    e3 scrollbar "Vertical" [disabled] = "0"
+      e4 button "Line up" [disabled]
+      e5 button "Line down" [disabled]
+    e6 scrollbar "Horizontal" [disabled] = "0"
+      e7 button "Column left" [disabled]
+      e8 button "Column right" [disabled]
+    e9 handle [disabled]
+  e10 status "Status Bar"
+    e11 text
+    e12 text "  Ln 1, Col 1"
+    e13 text " 100%"
+    e14 text " Windows (CRLF)"
+    e15 text " UTF-8"
+  e16 group = "Untitled - Notepad"
+    e17 menubar "System"
+      e18 menuitem "System" [collapsed, haspopup]
+    e19 button "Minimize"
+    e20 button "Maximize"
+    e21 button "Close"
+  e22 menubar "Application"
+    e23 menuitem "File" [collapsed, haspopup]
+    e24 menuitem "Edit" [collapsed, haspopup]
+    e25 menuitem "Format" [collapsed, haspopup]
+    e26 menuitem "View" [collapsed, haspopup]
+    e27 menuitem "Help" [collapsed, haspopup]

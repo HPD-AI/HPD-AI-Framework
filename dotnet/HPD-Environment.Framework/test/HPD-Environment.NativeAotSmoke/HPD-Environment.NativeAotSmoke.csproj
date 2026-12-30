@@ -16,7 +16,7 @@
 
   <ItemGroup>
     <ProjectReference Include="../../src/HPD-Environment.Virtualization/HPD-Environment.Virtualization.Apple/HPD-Environment.Virtualization.Apple.csproj" />
-    <ProjectReference Include="../../src/HPD-Environment.HostContainers/HPD-Environment.HostContainers.csproj" />
+    <ProjectReference Include="../../src/HPD-Environment.Containers/HPD-Environment.Containers.Docker/HPD-Environment.Containers.Docker.csproj" />
     <ProjectReference Include="../../src/HPD-Environment.Runtime/HPD-Environment.Runtime.csproj" />
   </ItemGroup>
 </Project>

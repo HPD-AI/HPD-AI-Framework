@@ -22,10 +22,10 @@ public sealed class MutualInfoFeatureSelectionTransform : ITransform, IRequiresC
         IReadOnlyList<string> selectedColumns)
     {
         _labelColumn = labelColumn;
-        _selectedColumns = selectedColumns;
+        _selectedColumns = [.. selectedColumns];
     }
 
-    public TransformProperties Properties => new() { PreservesRowCount = true };
+    public TransformProperties Properties => new() { PreservesRowCount = true, RowsIndependent = true };
 
     IEnumerable<ColumnRequirement> IRequiresColumns.RequiredColumns
         => _selectedColumns.Select(name => new ColumnRequirement(name));
@@ -37,7 +37,7 @@ public sealed class MutualInfoFeatureSelectionTransform : ITransform, IRequiresC
         return new Schema(columns, inputSchema.Level);
     }
 
-    public IDataHandle Apply(IDataHandle input) => new ColumnsDataHandle(input, GetOutputSchema(input.Schema));
+    public IDataHandle Apply(IDataHandle input) => new ColumnsDataHandle(input, this.OutputSchemaFor(input.Schema));
 }
 
 /// <summary>
@@ -94,7 +94,7 @@ public sealed class MutualInfoFeatureSelectionLearner : ILearner, IRequiresColum
         if (n == 0)
         {
             var transform = new MutualInfoFeatureSelectionTransform(_labelColumn, Array.Empty<string>());
-            return new Model(transform, new MutualInfoParameters(new Dictionary<string, double>()));
+            return new Model(transform, new MutualInfoParameters(new Dictionary<string, double>()), input.TrainData.Schema);
         }
 
         // Discretize label
@@ -121,7 +121,7 @@ public sealed class MutualInfoFeatureSelectionLearner : ILearner, IRequiresColum
             .ToDictionary(kv => kv.Key, kv => kv.Value);
 
         var result = new MutualInfoFeatureSelectionTransform(_labelColumn, selected);
-        return new Model(result, new MutualInfoParameters(selectedScores));
+        return new Model(result, new MutualInfoParameters(selectedScores), input.TrainData.Schema);
     }
 
     internal static int[] Discretize(List<float> values, int numBins)

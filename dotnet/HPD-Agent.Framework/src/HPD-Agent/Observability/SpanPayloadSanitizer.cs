@@ -27,7 +27,7 @@ public sealed class SpanPayloadSanitizer
     private readonly SpanSanitizerOptions _options;
 
     // Normalized sensitive key names (lowercased, separators stripped).
-    // Matches Mastra's SensitiveDataFilterProcessor field list.
+    // Field names whose values are commonly secret.
     private static readonly HashSet<string> SensitiveKeys = new(StringComparer.OrdinalIgnoreCase)
     {
         "password", "passwd", "pwd",

@@ -184,7 +184,7 @@ public class TrainingColumnTests
     {
         var data = TrainingData.Create(LightGbmObjective.Regression);
         var ensemble = new TreeEnsembleParameters(new TreeEnsemble([], 0));
-        var initial = new Model(new TreeEnsembleScoringTransform(ensemble, "Features", TreeEnsembleScoringTransform.OutputMode.Regression), ensemble);
+        var initial = new Model(new TreeEnsembleScoringTransform(ensemble, "Features", TreeEnsembleScoringTransform.OutputMode.Regression), ensemble, Contract: null);
         var input = new LearnerInput(data, InitialModel: initial);
 
         Assert.Contains("InitialModel", Assert.Throws<NotSupportedException>(() => new LightGbmLearner().Fit(input)).Message);
