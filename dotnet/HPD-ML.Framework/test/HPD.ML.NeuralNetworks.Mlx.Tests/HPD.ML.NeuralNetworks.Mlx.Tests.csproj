@@ -32,7 +32,7 @@
   </ItemGroup>
 
   <ItemGroup>
-    <ProjectReference Include="..\..\src\HPD.ML.NeuralNetworks.SourceGenerator\HPD.ML.NeuralNetworks.SourceGenerator.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="false" />
+    <ProjectReference Include="..\HPD.ML.NeuralNetworks.TestOperations\HPD.ML.NeuralNetworks.TestOperations.csproj" />
     <ProjectReference Include="..\..\src\HPD.ML.NeuralNetworks.Mlx\HPD.ML.NeuralNetworks.Mlx.csproj" />
     <ProjectReference Include="..\..\src\HPD.ML.NeuralNetworks\HPD.ML.NeuralNetworks.csproj" />
   </ItemGroup>
