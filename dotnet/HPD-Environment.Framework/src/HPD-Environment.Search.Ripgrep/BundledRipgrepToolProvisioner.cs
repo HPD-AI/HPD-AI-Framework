@@ -10,9 +10,13 @@ using HPD.Environment.Runtime.Workspaces;
 /// Provisions a verified embedded ripgrep bundle into one Environment
 /// execution unit through its process provider.
 /// </summary>
+/// <param name="isolation">
+/// What the search itself runs under. The bundle is unpacked under the same, because a sandbox has a /tmp of its own.
+/// </param>
 internal sealed class BundledRipgrepToolProvisioner(
     IProcessProvider processProvider,
-    TargetHandle<ExecutionUnit> unit)
+    TargetHandle<ExecutionUnit> unit,
+    ProcessIsolationPolicy isolation)
     : IWorkspaceRipgrepToolProvisioner
 {
     private static readonly TimeSpan ProvisionTimeout =
@@ -141,8 +145,7 @@ internal sealed class BundledRipgrepToolProvisioner(
                 ProvisioningSpec(
                     script,
                     "/",
-                    streamInput: true,
-                    writableRoot: root),
+                    streamInput: true),
                 cancellationToken: cancellationToken)
                 .ConfigureAwait(false);
         await handle.WriteStdinAsync(
@@ -221,8 +224,7 @@ internal sealed class BundledRipgrepToolProvisioner(
     private ProcessInvocationSpec ProvisioningSpec(
         string script,
         string workingDirectory,
-        bool streamInput,
-        string? writableRoot = null) =>
+        bool streamInput) =>
         new()
         {
             Target = unit,
@@ -262,35 +264,7 @@ internal sealed class BundledRipgrepToolProvisioner(
                 StopOnRunCancellation = true,
                 Timeout = ProvisionTimeout,
             },
-            Isolation = new ProcessIsolationPolicy
-            {
-                // This command only materializes fixed package bytes in a
-                // private directory. The search process itself still runs
-                // through the workspace's requested isolation policy.
-                Mode = ProcessIsolationMode.Disabled,
-                Filesystem = streamInput
-                    ? new FilesystemAccessPolicy
-                    {
-                        Rules =
-                        [
-                            new PathAccessRule
-                            {
-                                Kind = PathAccessRuleKind.AllowWrite,
-                                Path = new HostPath(
-                                    writableRoot ??
-                                    workingDirectory),
-                                PatternKind =
-                                    PathPatternKind.LiteralOrSubpath,
-                                Reason =
-                                    "Provision bundled ripgrep",
-                            },
-                        ],
-                    }
-                    : FilesystemAccessPolicy.Default,
-                Network = NetworkEgressPolicy.Blocked,
-                Degradation =
-                    ProcessIsolationDegradationPolicy.FailClosed,
-            },
+            Isolation = isolation,
             PersistResource = false,
             ObservationRetention =
                 ObservationRetentionPolicy.None,

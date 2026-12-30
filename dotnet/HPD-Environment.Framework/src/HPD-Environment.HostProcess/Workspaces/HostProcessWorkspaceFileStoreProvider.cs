@@ -81,7 +81,8 @@ internal sealed class HostProcessWorkspaceFileStoreProvider(
                 sourcePath,
                 new BundledRipgrepToolProvisioner(
                     processProvider,
-                    unit.Value)));
+                    unit.Value,
+                    ProcessIsolationPolicy.Default with { Mode = ProcessIsolationMode.Isolated })));
         return ValueTask.FromResult(new WorkspaceFileStoreAttachment
         {
             Files = store,

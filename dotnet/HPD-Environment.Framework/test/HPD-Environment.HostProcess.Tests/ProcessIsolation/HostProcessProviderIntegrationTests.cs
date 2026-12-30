@@ -285,7 +285,8 @@ public sealed class HostProcessProviderIntegrationTests
             await HostProcessTestEnvironment.CreateAsync();
         var provisioner = new BundledRipgrepToolProvisioner(
             environment.ProcessProvider,
-            environment.ExecutionTarget);
+            environment.ExecutionTarget,
+            MinimalExecutableIsolation());
         WorkspaceRipgrepTool? tool =
             await provisioner.EnsureAsync();
         tool.Should().NotBeNull(provisioner.FailureReason);
@@ -331,6 +332,27 @@ public sealed class HostProcessProviderIntegrationTests
                 result.Output.Stdout.CapturedBytes.Span)
             .Should()
             .StartWith("ripgrep ");
+
+        string folder = Directory.CreateTempSubdirectory("hpd-search-").FullName;
+        try
+        {
+            await File.WriteAllTextAsync(Path.Combine(folder, "notes.txt"), "a needle here");
+            var search = new ProcessWorkspaceRipgrepExecutor(
+                environment.ProcessProvider, environment.ExecutionTarget, folder, provisioner);
+            var root = new WorkspaceRootId("root");
+
+            WorkspaceSearchResultSet? found = await search.ExecuteAsync(
+                root,
+                new WorkspaceSearchRequest { Root = new WorkspacePath(root, ""), Query = "needle" },
+                CancellationToken.None);
+
+            found.Should().NotBeNull();
+            found!.Status.Should().Be(WorkspaceSearchStatus.Completed);
+        }
+        finally
+        {
+            Directory.Delete(folder, recursive: true);
+        }
     }
 
     [SkippableFact]

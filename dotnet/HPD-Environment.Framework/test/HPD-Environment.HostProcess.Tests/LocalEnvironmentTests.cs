@@ -142,9 +142,20 @@ public sealed class LocalEnvironmentTests : LinuxSandboxConformanceTests
         string[] knock = [.. status, "--proxy", wayOut, "http://refused.example/"];
         Assert.Equal("403", (await RunProgramAsync(open, Curl, knock)).Output);
         Assert.Equal("000", (await RunProgramAsync(closed, Curl, knock)).Output);
-        // Nor does a program of the same sandbox that asked for less than it may have.
-        var less = open.Commands!.Isolation with { Network = NetworkEgressPolicy.Blocked };
-        Assert.Equal("000", (await RunProgramAsync(open, Curl, knock, less)).Output);
+    }
+
+    [SkippableFact]
+    public async Task OnWindows_AProgramThatAskedForNoInternet_CannotUseTheWayOutOfItsSandbox()
+    {
+        Skip.IfNot(OperatingSystem.IsWindows(), "The way out of an AppContainer.");
+        await using var session = await OpenAsync(new LocalEnvironment(Project) { Internet = SandboxInternet.Only("allowed.example") });
+        var access = await session.ForAgentAsync(new AgentEnvironmentSettings());
+        string wayOut = (await RunProgramAsync(access, "cmd.exe", ["/d", "/c", "echo %HTTP_PROXY%"])).Output;
+        string[] knock = ["-s", "-m", "20", "-o", "NUL", "-w", "%{http_code}", "--proxy", wayOut, "http://refused.example/"];
+
+        Assert.Equal("403", (await RunProgramAsync(access, Curl, knock)).Output);
+        var none = access.Commands!.Isolation with { Network = NetworkEgressPolicy.Blocked };
+        Assert.Equal("000", (await RunProgramAsync(access, Curl, knock, none)).Output);
     }
 
     [Fact]

@@ -18,6 +18,10 @@ internal sealed class ProcessWorkspaceFileStore
       IAsyncDisposable
 {
     private const int MaxCapturedBytes = 4 * 1024 * 1024;
+    /// <summary>What its commands run under: the unit already is the limit.</summary>
+    internal static readonly ProcessIsolationPolicy Isolation =
+        ProcessIsolationPolicy.Default with { Mode = ProcessIsolationMode.Disabled };
+
     private readonly WorkspaceRootId _rootId;
     private readonly string _root;
     private readonly AccessMode _access;
@@ -1480,10 +1484,7 @@ internal sealed class ProcessWorkspaceFileStore
                 StopOnRunCancellation = true,
                 Timeout = timeout,
             },
-            Isolation = ProcessIsolationPolicy.Default with
-            {
-                Mode = ProcessIsolationMode.Disabled,
-            },
+            Isolation = Isolation,
             PersistResource = false,
             ObservationRetention = ObservationRetentionPolicy.None,
         };

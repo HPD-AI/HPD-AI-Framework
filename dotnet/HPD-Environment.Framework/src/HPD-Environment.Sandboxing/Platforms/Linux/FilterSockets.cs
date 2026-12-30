@@ -42,7 +42,7 @@ internal sealed class FilterSockets : IAsyncDisposable
 
     public string SocksSocket => Path.Combine(_directory, "socks");
 
-    /// <summary>What tells a command in the sandbox to use them.</summary>
+    /// <summary>What tells a command in the sandbox to use them. By address: "localhost" can also be ::1, where nothing listens.</summary>
     public static IReadOnlyDictionary<string, string> Environment { get; } = CreateEnvironment();
 
     private static Dictionary<string, string> CreateEnvironment()
@@ -51,9 +51,9 @@ internal sealed class FilterSockets : IAsyncDisposable
         foreach (var (name, value) in new[]
         {
             ("NO_PROXY", "localhost,127.0.0.1,::1,*.local,.local,169.254.0.0/16,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16"),
-            ("HTTP_PROXY", $"http://localhost:{HttpPort}"),
-            ("HTTPS_PROXY", $"http://localhost:{HttpPort}"),
-            ("ALL_PROXY", $"socks5h://localhost:{SocksPort}"),
+            ("HTTP_PROXY", $"http://127.0.0.1:{HttpPort}"),
+            ("HTTPS_PROXY", $"http://127.0.0.1:{HttpPort}"),
+            ("ALL_PROXY", $"socks5h://127.0.0.1:{SocksPort}"),
         })
         {
             environment[name] = value;

@@ -47,7 +47,8 @@ internal sealed class AppleVirtualizationWorkspaceFileStoreProvider(
             ripgrepToolProvisioner:
                 new BundledRipgrepToolProvisioner(
                     processProvider,
-                    unit.Value));
+                    unit.Value,
+                    ProcessWorkspaceFileStore.Isolation));
         return ValueTask.FromResult(new WorkspaceFileStoreAttachment
         {
             Files = store,
