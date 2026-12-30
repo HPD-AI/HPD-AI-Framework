@@ -212,3 +212,121 @@ public class DevicesTests
         }
     }
 }
+
+/// <summary>Weights that each device holds a part of: the numbers are those of one device, which holds them whole.</summary>
+public class SplitModelTests
+{
+    private static int[] Counts(IEngine engine) => [.. new[] { 2, 4 }.Where(n => n <= engine.Devices)];
+
+    /// <summary>
+    /// A word table and two layers split so that nothing but a sum has to move, and a third that is split against the
+    /// grain, with Adam, whose memory is split as the weights are, or with Muon, which needs each matrix whole, on
+    /// gradients added up over two batches. The devices take turns with one device, so a weight
+    /// goes from whole to parts and back.
+    /// </summary>
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    public void Training_GivesTheNumbersOfOneDevice(bool muon, bool inParts)
+    {
+        if (PjrtTests.Missing() is not null)
+            return;
+        var engine = new PjrtEngine();
+        using var used = Engine.Use(engine);
+
+        (float[] Losses, float[] After) Train(Devices devices)
+        {
+            var words = new Embedding(20, 8) { Split = Shard.Outputs };
+            var wide = new Dense(16) { Split = Shard.Outputs };
+            var narrow = new Dense(12) { Split = Shard.Inputs };
+            var last = new Dense(4) { Split = Shard.Inputs };
+            Tensor Network(Tensor ids) => last.Forward(narrow.Forward(Relu(wide.Forward(Reshape(words.Forward(ids), ids.Shape[0], 24)))));
+            Optimizer optimizer = muon ? new Muon(0.02f) : new Adam(0.02f);
+            var learn = new Step(
+                x =>
+                {
+                    var difference = Network(x[0]) - x[1];
+                    var loss = Mean(difference * difference);
+                    optimizer.Update(Gradients.Of(loss), clipTotal: 1f, apply: inParts ? x[2] : null, rows: 7);
+                    return [loss];
+                },
+                seed: 3, devices: devices);
+            var alone = new Step(x => [Network(x[0])], training: false);
+            var together = new Step(x => [Network(x[0])], training: false, devices: devices);
+            var random = new Random(4);
+            var losses = new List<float>();
+            var after = new List<float>();
+            for (int run = 0; run < 6; run++)
+            {
+                var ids = new Values([.. Enumerable.Range(0, 21).Select(_ => (float)random.Next(20))], 7, 3);
+                var target = new Values(Made.Numbers(random, 28), 7, 4);
+                losses.Add(learn.Run(ids, target, run % 2 == 1 ? 1f : 0f)[0]);
+                after.AddRange(alone.Run(ids)[0].Data);
+                after.AddRange(together.Run(ids)[0].Data);
+            }
+            return ([.. losses], [.. after]);
+        }
+
+        var one = Train(Devices.One);
+        foreach (int devices in Counts(engine))
+        {
+            var several = Train(Devices.First(devices));
+            Near.Check(one.Losses, several.Losses, 1e-4f, $"{devices} devices, losses");
+            Near.Check(one.After, several.After, 1e-3f, $"{devices} devices, after training");
+        }
+    }
+
+    [PjrtFact]
+    public void RowsOfATableSplitByColumns_AreWritten()
+    {
+        var engine = new PjrtEngine();
+        Tensor ids = new(Op.Input, [3]), table = new(Op.Weight, [6, 4]);
+        var picked = Take(table, ids);
+        var graph = new Graph([ids], [Sum(picked)], [table], [new(0, picked * 2f, Rows: ids)]);
+        float[] start = Made.Numbers(new Random(1), 24);
+        float[] expected = [.. start.Select((number, i) => i / 4 is 1 or 4 or 5 ? number * 2 : number)];
+        foreach (int devices in Counts(engine))
+        {
+            var program = engine.Compile(graph, new(devices, 3, [1])).Prepare(Weights.None);
+            var held = program.Hold();
+            held[0] = engine.Hold(ElementType.Float32, 24);
+            held[0]!.Write(StoredWeight.Of(start));
+            program.Run([[4, 1, 5]], held);
+            Near.Check(expected, held[0]!.Read(keep: true).Floats(), 0, $"{devices} devices");
+        }
+    }
+
+    [PjrtFact]
+    public void ASizeThatTheDevicesCannotShare_IsRefused()
+    {
+        var engine = new PjrtEngine();
+        using var used = Engine.Use(engine);
+        var layer = new Dense(3) { Split = Shard.Outputs };
+        var step = new Step(x => [layer.Forward(x[0])], devices: Devices.First(2));
+        Assert.Contains("evenly", Assert.Throws<ArgumentException>(() => step.Run(new Values([1, 2], 1, 2))).Message);
+    }
+
+    /// <summary>That each device holds less, and that nothing but a sum moves between two layers split to go together.</summary>
+    [Fact]
+    public void ThePlan_GivesEachDeviceAPart_AndMovesOnlyASum()
+    {
+        Tensor x = new(Op.Input, [8, 5]), first = new(Op.Weight, [5, 12]), second = new(Op.Weight, [12, 3]);
+        var graph = new Graph([x], [MatMul(Relu(MatMul(x, first)), second)], [first, second]);
+        var (plan, split) = Planner.Plan(graph, devices: 4, rows: 8, splits: [1, 0]);
+
+        Assert.Equal([5, 3], plan.Weights[0].Sizes);
+        Assert.Equal([3, 3], plan.Weights[1].Sizes);
+        Assert.Equal([false], split); // every device takes the whole batch
+        Assert.Equal([Op.AddUp], plan.Steps.Select(s => s.Op).Where(op => op is Op.AddUp or Op.Gather or Op.Share));
+    }
+
+    [Fact]
+    public void OnlyWhatCanBeSplit_IsTaken()
+    {
+        Assert.Throws<ArgumentException>(() => new Embedding(4, 4) { Split = Shard.Inputs });
+        Assert.Throws<ArgumentOutOfRangeException>(() => new Weight { Split = -1 });
+        Assert.Equal(Shard.Inputs, new Dense(2) { Split = Shard.Inputs }.Split);
+        Assert.Null(new Weight().Split);
+    }
+}

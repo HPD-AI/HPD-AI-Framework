@@ -35,8 +35,30 @@ one GPU unless told otherwise.
   speed is claimed.
 - Choose a `BatchSize` that the number of GPUs divides. Another batch, such as a smaller last one, is computed by each
   GPU whole: as right, and no faster.
-- Every GPU holds all the weights. A model that does not fit on one does not fit on several this way.
 - One machine only, and at most 127 devices.
+
+### A model that does not fit one GPU
+
+By default every GPU holds all the weights. A layer can instead be split, so that each GPU holds a part:
+
+```csharp
+var wide = new Dense(4096) { Split = Shard.Outputs };   // each GPU: its share of the 4096 outputs
+var narrow = new Dense(768) { Split = Shard.Inputs };   // the same share, coming in
+var words = new Embedding(50_000, 768) { Split = Shard.Outputs };
+```
+
+`Outputs` then `Inputs` is the pair to use: between the two layers nothing moves, and only a sum of 768 numbers per row is
+exchanged after them. A weight of your own is split with `new Weight { Split = 0 }`, or 1: the axis. What Adam remembers
+about a split weight is split with it.
+
+- You choose what is split. Nothing is chosen for you by memory.
+- With any split weight, every GPU takes the whole batch: the GPUs share the work within a row, not the rows. Splitting
+  both at once is not built.
+- The number of GPUs must divide the split size, or the step is refused.
+- What is split goes by the numbers alone: a result is that of one GPU whatever you split. A split that does not fit the
+  network, such as two `Outputs` layers in a row, moves whole weights between GPUs and saves less.
+- The whole weight is still built, saved and loaded in the main memory of the machine, in one piece.
+- Predicting with a trained model uses one GPU, so the model must fit there.
 
 ## What is different from the built-in engine
 

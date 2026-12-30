@@ -1,4 +1,4 @@
-namespace HPD.ML.NeuralNetworks.Pjrt;
+﻿namespace HPD.ML.NeuralNetworks.Pjrt;
 
 using System.Buffers;
 using System.Collections.Concurrent;
@@ -97,6 +97,7 @@ internal sealed class PjrtEngine(string? plugin = null, ProgramCache? cache = nu
         private readonly Frozen?[]?[] _weights; // the frozen ones, on each device
         private readonly int _devices;
         private readonly bool[] _split; // the inputs that each device gets its share of
+        private readonly int[] _axes; // of each weight, along which each device has its part, or -1
         private readonly (Update Update, int Value, int Rows, bool InPlace, PjrtExecutable? Writer)[] _updates; // and their results
         private readonly int _arguments, _results;
         private readonly Held _noHeld = new(0);
@@ -107,9 +108,10 @@ internal sealed class PjrtEngine(string? plugin = null, ProgramCache? cache = nu
             _devices = Math.Max(together.Devices, 1);
             // What each device runs. It has the weights of the whole step, and may have smaller inputs.
             var (each, split) = _devices > 1
-                ? Planner.Plan(graph, _devices, together.Rows)
+                ? Planner.Plan(graph, _devices, together.Rows, together.Splits)
                 : (graph, new bool[graph.Inputs.Length]);
             _split = split;
+            _axes = [.. graph.Weights.Select((w, i) => each.Weights[i] == w ? -1 : together.Splits![i])];
             _weights = new Frozen?[graph.Weights.Length][];
             for (int i = 0; i < _weights.Length; i++)
                 if (frozen.TryGet(graph.Weights[i], out var stored))
@@ -120,7 +122,7 @@ internal sealed class PjrtEngine(string? plugin = null, ProgramCache? cache = nu
             var scales = new Dictionary<Tensor, Tensor>();
             var parameters = new List<StableHlo.Parameter>();
             parameters.AddRange(each.Inputs.Select(x => new StableHlo.Parameter(x)));
-            parameters.AddRange(graph.Weights.Select(w => new StableHlo.Parameter(w)));
+            parameters.AddRange(each.Weights.Select(w => new StableHlo.Parameter(w)));
             foreach (var weight in graph.Weights.Where(w => w.Type == ElementType.Ternary))
                 parameters.Add(new(scales[weight] = new Tensor(Op.Input, [])));
 
@@ -129,7 +131,7 @@ internal sealed class PjrtEngine(string? plugin = null, ProgramCache? cache = nu
             var updates = new List<(Update, int, int, bool, PjrtExecutable?)>();
             foreach (var update in each.Updates)
             {
-                var weight = graph.Weights[update.Weight];
+                var weight = each.Weights[update.Weight];
                 if (_weights[update.Weight] is not null)
                     throw new ArgumentException("A frozen weight cannot be updated. Prepare without it, and give it as a held value.");
                 int value = results.Count, at = -1;
@@ -199,7 +201,7 @@ internal sealed class PjrtEngine(string? plugin = null, ProgramCache? cache = nu
                         arguments[next++] = _library.Send(inputs[i].AsSpan(_split[i] ? d * length : 0, length), [length], d);
                     }
                     for (int i = 0; i < _weights.Length; i++)
-                        arguments[next++] = _weights[i]?[d]!.Numbers.DangerousGetHandle() ?? ((PjrtHeld)held[i]!).On(d);
+                        arguments[next++] = _weights[i]?[d]!.Numbers.DangerousGetHandle() ?? At(held, i, d);
                     for (int i = 0; i < _weights.Length; i++)
                         if (Graph.Weights[i].Type == ElementType.Ternary)
                             arguments[next++] = _weights[i]![d]!.Scale!.DangerousGetHandle();
@@ -244,6 +246,22 @@ internal sealed class PjrtEngine(string? plugin = null, ProgramCache? cache = nu
             }
         }
 
+        /// <summary>What a device reads of a held weight: all of it, or its part.</summary>
+        private nint At(Held held, int weight, int device)
+        {
+            var value = (PjrtHeld)held[weight]!;
+            return _axes[weight] < 0 ? value.On(device) : value.Part(device, Graph.Weights[weight].Sizes, _axes[weight], _devices);
+        }
+
+        private void Taken(Held held, int weight, ReadOnlySpan<nint> buffers)
+        {
+            var value = (PjrtHeld)held[weight]!;
+            if (_axes[weight] < 0)
+                value.Take(buffers);
+            else
+                value.TakeParts(buffers, Graph.Weights[weight].Sizes, _axes[weight]);
+        }
+
         /// <summary>All has succeeded, so the held values change.</summary>
         private unsafe void Commit(Held held, float[][] outputs, nint[] results)
         {
@@ -263,12 +281,12 @@ internal sealed class PjrtEngine(string? plugin = null, ProgramCache? cache = nu
                         written[d] = results[d * _results + value];
                         results[d * _results + value] = 0;
                     }
-                    target.Take(taken);
+                    Taken(held, update.Weight, taken);
                     continue;
                 }
                 for (int d = 0; d < _devices; d++)
                 {
-                    arguments[3 * d] = target.On(d);
+                    arguments[3 * d] = At(held, update.Weight, d);
                     arguments[3 * d + 1] = results[d * _results + rows];
                     arguments[3 * d + 2] = results[d * _results + value];
                 }
@@ -285,20 +303,23 @@ internal sealed class PjrtEngine(string? plugin = null, ProgramCache? cache = nu
                     target.Clear();
                     throw;
                 }
-                target.Take(taken);
+                Taken(held, update.Weight, taken);
             }
         }
     }
 }
 
 /// <summary>
-/// A float value on the devices, with one axis, so that programs of any shape can share it. A device that a program did
-/// not run on gets the numbers when one that needs them does.
+/// A float value on the devices, with one axis, so that programs of any shape can share it. Each device has all of it, or
+/// its part along one axis. A program that needs it in another way gets it so: the numbers are put together here first.
 /// </summary>
 internal sealed class PjrtHeld(PjrtLibrary library, int length) : IHeldValue
 {
     private readonly Lock _reading = new();
-    private readonly nint[] _buffers = new nint[library.Devices]; // 0 where it is not, or not as it is now
+    private readonly nint[] _buffers = new nint[library.Devices]; // all of it: 0 where it is not, or not as it is now
+    private readonly nint[] _parts = new nint[library.Devices];
+    private int[] _sizes = []; // of the whole, as the parts are cut from it
+    private int _axis, _among;  // along which they are cut, and into how many; 0 if there are none
     private float[]? _read;  // what it holds, if that is known here
     private float[]? _spare; // an array that nobody keeps, to read into again
     private StoredWeight? _stored; // of _read
@@ -307,51 +328,119 @@ internal sealed class PjrtHeld(PjrtLibrary library, int length) : IHeldValue
     public ElementType Type => ElementType.Float32;
     public int Length => length;
 
-    /// <summary>Its numbers on a device, which this goes on owning.</summary>
+    /// <summary>All its numbers on a device, which this goes on owning.</summary>
     public nint On(int device)
     {
         lock (_reading)
         {
-            if (!_written)
-                throw new InvalidOperationException("Nothing was written into this held value yet.");
+            Written();
             if (_buffers[device] == 0)
-                Keep(device, library.Send(Numbers(), [length], device));
+                Keep(_buffers, device, library.Send(Numbers(), [length], device), length);
             return _buffers[device];
         }
     }
 
-    /// <summary>New numbers, which are on the first devices already, one buffer each. It owns them from here on.</summary>
+    /// <summary>The part of one of so many devices along an axis of this shape, which this goes on owning.</summary>
+    public nint Part(int device, int[] sizes, int axis, int among)
+    {
+        lock (_reading)
+        {
+            Written();
+            if (_among != 0 && (_among != among || _axis != axis || !_sizes.AsSpan().SequenceEqual(sizes)))
+            {
+                _ = Numbers(); // before the parts they may only be in are freed
+                Free(_parts, length / _among);
+                _among = 0;
+            }
+            (_sizes, _axis, _among) = (sizes, axis, among);
+            if (_parts[device] == 0)
+            {
+                var part = new float[length / among];
+                var whole = Numbers();
+                var (outer, block) = Blocks(sizes, axis, among);
+                for (int o = 0; o < outer; o++)
+                    whole.AsSpan((o * among + device) * block, block).CopyTo(part.AsSpan(o * block));
+                Keep(_parts, device, library.Send(part, [part.Length], device), part.Length);
+            }
+            return _parts[device];
+        }
+    }
+
+    // How many blocks of one device there are one after the other, and how long each is.
+    private static (int Outer, int Block) Blocks(int[] sizes, int axis, int among)
+    {
+        int outer = 1, block = 1;
+        for (int d = 0; d < sizes.Length; d++)
+            if (d < axis)
+                outer *= sizes[d];
+            else
+                block *= sizes[d];
+        return (outer, block / among);
+    }
+
+    private void Written()
+    {
+        if (!_written)
+            throw new InvalidOperationException("Nothing was written into this held value yet.");
+    }
+
+    /// <summary>New numbers, all of them, on the first devices already, one buffer each. It owns them from here on.</summary>
     public void Take(ReadOnlySpan<nint> buffers)
     {
         lock (_reading)
         {
-            Free();
+            Forget();
             for (int d = 0; d < buffers.Length; d++)
-                Keep(d, buffers[d]);
-            (_read, _stored, _written) = (null, null, true);
+                Keep(_buffers, d, buffers[d], length);
         }
+    }
+
+    /// <summary>New numbers in parts, one on each of the first devices. It owns them from here on.</summary>
+    public void TakeParts(ReadOnlySpan<nint> buffers, int[] sizes, int axis)
+    {
+        lock (_reading)
+        {
+            Forget();
+            (_sizes, _axis, _among) = (sizes, axis, buffers.Length);
+            for (int d = 0; d < buffers.Length; d++)
+                Keep(_parts, d, buffers[d], length / buffers.Length);
+        }
+    }
+
+    private void Forget()
+    {
+        Release();
+        (_read, _stored, _written) = (null, null, true);
     }
 
     // A held value is as large for as long as it lives, so .NET is told of each buffer once.
-    private void Keep(int device, nint buffer)
+    private static void Keep(nint[] where, int device, nint buffer, int numbers)
     {
-        _buffers[device] = buffer;
-        GC.AddMemoryPressure((long)length * sizeof(float));
+        where[device] = buffer;
+        GC.AddMemoryPressure((long)numbers * sizeof(float));
     }
 
-    private void Free()
+    private void Free(nint[] where, int numbers)
     {
-        for (int d = 0; d < _buffers.Length; d++)
+        for (int d = 0; d < where.Length; d++)
         {
-            if (_buffers[d] == 0)
+            if (where[d] == 0)
                 continue;
-            library.Destroy(_buffers[d]);
-            _buffers[d] = 0;
-            GC.RemoveMemoryPressure((long)length * sizeof(float));
+            library.Destroy(where[d]);
+            where[d] = 0;
+            GC.RemoveMemoryPressure((long)numbers * sizeof(float));
         }
     }
 
-    ~PjrtHeld() => Free();
+    private void Release()
+    {
+        Free(_buffers, length);
+        if (_among != 0)
+            Free(_parts, length / _among);
+        _among = 0;
+    }
+
+    ~PjrtHeld() => Release();
 
     public void Write(StoredWeight numbers)
     {
@@ -378,16 +467,27 @@ internal sealed class PjrtHeld(PjrtLibrary library, int length) : IHeldValue
         }
     }
 
-    // Read from whichever device has them: they are the same on all.
+    // Read from whichever device has all of them, as they are the same on all, or put together from the parts.
     private float[] Numbers()
     {
         if (_read is null)
         {
-            nint from = Array.Find(_buffers, b => b != 0);
-            if (from == 0)
-                throw new InvalidOperationException("Nothing was written into this held value yet.");
+            Written();
             var into = _spare ??= new float[length];
-            library.Read<float>(from, into);
+            nint from = Array.Find(_buffers, b => b != 0);
+            if (from != 0)
+                library.Read<float>(from, into);
+            else
+            {
+                var part = new float[length / _among];
+                var (outer, block) = Blocks(_sizes, _axis, _among);
+                for (int d = 0; d < _among; d++)
+                {
+                    library.Read<float>(_parts[d], part);
+                    for (int o = 0; o < outer; o++)
+                        part.AsSpan(o * block, block).CopyTo(into.AsSpan((o * _among + d) * block));
+                }
+            }
             _read = into;
         }
         return _read;

@@ -20,34 +20,60 @@ internal sealed class Planner
     /// How many rows a batch has. Every input with that many as its first size is split among the devices, if they can
     /// share them evenly. Else each device computes the whole step.
     /// </param>
+    /// <param name="splits">
+    /// For each weight, the axis along which each device holds its part, or -1. With any of them, the rows are not split:
+    /// the devices then share the work within each row, and each computes the whole batch.
+    /// </param>
     /// <returns>
     /// What each device runs: it gets, of each split input, its own share of the first axis, and all of the others and
-    /// of the weights. It gives whole outputs and whole new weights, the same on every device.
+    /// of the weights that are not split, and its part of each that is. It gives whole outputs, the same on every device,
+    /// and new weights in the parts that the old ones were in.
     /// </returns>
-    public static (Graph Graph, bool[] Split) Plan(Graph graph, int devices, int rows)
+    public static (Graph Graph, bool[] Split) Plan(Graph graph, int devices, int rows, int[]? splits = null)
     {
+        bool model = devices > 1 && splits is not null && splits.Any(axis => axis >= 0);
         var planner = new Planner(devices);
         var split = new bool[graph.Inputs.Length];
         var inputs = new Tensor[graph.Inputs.Length];
         for (int i = 0; i < inputs.Length; i++)
         {
             var input = graph.Inputs[i];
-            split[i] = devices > 1 && input.Sizes.Length > 0 && input.Sizes[0] == rows && rows % devices == 0;
+            split[i] = devices > 1 && !model && input.Sizes.Length > 0 && input.Sizes[0] == rows && rows % devices == 0;
             inputs[i] = split[i] ? new Tensor(Op.Input, planner.Shared(input.Sizes, 0)) { Type = input.Type } : input;
             planner._planned[input] = (inputs[i], split[i] ? Layout.Split(0) : Layout.Whole);
         }
-        foreach (var weight in graph.Weights)
-            planner._planned[weight] = (weight, Layout.Whole);
+        var weights = new Tensor[graph.Weights.Length];
+        for (int i = 0; i < weights.Length; i++)
+        {
+            var weight = graph.Weights[i];
+            int axis = model ? splits![i] : -1;
+            if (axis >= weight.Sizes.Length)
+                throw new ArgumentException($"{weight} has no axis {axis} to split it along.");
+            if (axis >= 0 && weight.Sizes[axis] % devices != 0)
+                throw new ArgumentException(
+                    $"A weight of {Tensor.Describe(weight.Sizes)} is split along axis {axis}, which {devices} devices cannot share " +
+                    "evenly. Choose a size that they can, or do not split it.");
+            weights[i] = axis < 0 ? weight : weight.Resized(planner.Shared(weight.Sizes, axis), weight.Inputs, weight.Args);
+            planner._planned[weight] = (weights[i], axis < 0 ? Layout.Whole : Layout.Split(axis));
+        }
         foreach (var step in graph.Steps)
             if (!planner._planned.ContainsKey(step))
                 planner._planned[step] = planner.Step(step);
 
         Tensor[] outputs = [.. graph.Outputs.Select(planner.Whole)];
-        Update[] updates =
-        [
-            .. graph.Updates.Select(u => u with { Value = planner.Whole(u.Value), Rows = u.Rows is { } r ? planner.Whole(r) : null })
-        ];
-        return (new Graph(inputs, outputs, graph.Weights, updates), split);
+        var updates = new Update[graph.Updates.Length];
+        for (int i = 0; i < updates.Length; i++)
+        {
+            var update = graph.Updates[i];
+            var layout = planner.At(graph.Weights[update.Weight]);
+            if (update.Rows is not null && layout == Layout.Split(0))
+                throw new NotSupportedException(
+                    "A table that is split by its rows cannot have single rows written. Split it by columns, or not at all.");
+            // The new numbers are in the parts that the old ones are in.
+            var value = layout.Kind == Kind.Split ? planner.SplitOn(update.Value, layout.Axis) : planner.Whole(update.Value);
+            updates[i] = update with { Value = value, Rows = update.Rows is { } r ? planner.Whole(r) : null };
+        }
+        return (new Graph(inputs, outputs, weights, updates), split);
     }
 
     /// <summary>The value with all its numbers on every device.</summary>
@@ -151,6 +177,10 @@ internal sealed class Planner
             }
             case Op.Take:
             {
+                // Each device has some of the numbers of every line of the table.
+                if (At(t.Inputs[0]) is { Kind: Kind.Split, Axis: 1 } part && At(t.Inputs[1]).Kind == Kind.Whole
+                    && t.Sizes.Length == 2)
+                    return (Again(t, Shared(t.Sizes, 1), [_planned[t.Inputs[0]].Value, Whole(t.Inputs[1])]), part);
                 // The rows that are picked, and the whole table they are picked from.
                 if (At(t.Inputs[1]) is not { Kind: Kind.Split } picked)
                     return AllWhole(t);
@@ -160,6 +190,8 @@ internal sealed class Planner
             {
                 // Lines added into a table: each device adds its own, and the tables are parts of the sum.
                 Tensor lines = t.Inputs[0], ids = t.Inputs[1];
+                if (At(lines) == Layout.Split(1) && At(ids).Kind == Kind.Whole && t.Sizes.Length == 2)
+                    return (Again(t, Shared(t.Sizes, 1), [_planned[lines].Value, Whole(ids)]), Layout.Split(1));
                 if ((At(lines) != Layout.Split(0) && At(ids) != Layout.Split(0)) || lines.Sizes[0] != ids.Sizes[0])
                     return AllWhole(t);
                 return (Again(t, t.Sizes, [SplitOn(lines, 0), SplitOn(ids, 0)]), Layout.Partial);
@@ -257,6 +289,11 @@ internal sealed class Planner
         // Split along the axis that is summed away: each device has a part of every sum.
         bool leftSummed = left.Kind == Kind.Split && left.Axis == a.Sizes.Length - 1;
         bool rightSummed = right.Kind == Kind.Split && right.Axis == b.Sizes.Length - 2;
+        // Where the other is already split the other way, the split one is put together, and each keeps its part.
+        if (leftSummed && right == Layout.Split(n - 1))
+            return (Again(t, Shared(t.Sizes, n - 1), [Whole(a), _planned[b].Value]), right);
+        if (rightSummed && left == Layout.Split(n - 2))
+            return (Again(t, Shared(t.Sizes, n - 2), [_planned[a].Value, Whole(b)]), left);
         if (leftSummed || rightSummed)
             return (Again(t, t.Sizes, [SplitOn(a, a.Sizes.Length - 1), SplitOn(b, b.Sizes.Length - 2)]), Layout.Partial);
 

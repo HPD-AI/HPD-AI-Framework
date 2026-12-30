@@ -23,6 +23,9 @@ public abstract class Stored
     /// <summary>The fit with checkpoints that trains the network these are part of.</summary>
     internal TrainingData? Run { get; set; }
 
+    /// <summary>The axis along which several devices each hold a part of the numbers, or -1 if each holds all.</summary>
+    internal int SplitAxis { get; set; } = -1;
+
     /// <summary>Whether an optimizer remembers these.</summary>
     internal bool IsMemory { get; init; }
 
@@ -182,6 +185,19 @@ public sealed class Weight(Start start = Start.Random, WeightFormat format = Wei
         ? format
         : throw new ArgumentException(
             $"A weight is not made as {format}. Make it in floats, train it, and then call Shrink on the network.", nameof(format));
+
+    /// <summary>
+    /// For a model that does not fit one device: the axis along which the devices that train together each hold their
+    /// part, 0 for rows and 1 for columns. Null, as by default, and every device holds the whole. On one device it does
+    /// nothing. The number of devices must divide the size of that axis.
+    /// </summary>
+    public int? Split
+    {
+        get => SplitAxis < 0 ? null : SplitAxis;
+        init => SplitAxis = value is null ? -1
+            : value >= 0 ? value.Value
+            : throw new ArgumentOutOfRangeException(nameof(value), value, "An axis is 0 or above.");
+    }
 
     /// <summary>A table that rows are looked up in by number, such as one of word numbers.</summary>
     internal bool LookedUp { get; init; }

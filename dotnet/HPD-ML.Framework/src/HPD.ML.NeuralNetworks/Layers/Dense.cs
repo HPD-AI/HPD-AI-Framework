@@ -9,6 +9,21 @@ public sealed partial class Dense(int size, bool ternary = false) : Module
 {
     private readonly Weight weights = new(format: ternary ? WeightFormat.Ternary : WeightFormat.Float), bias = new(Start.Zeros);
 
+    /// <summary>
+    /// How its weights are shared among the devices that train together. To save memory in two layers in a row, split
+    /// the first by <see cref="Shard.Outputs"/> and the second by <see cref="Shard.Inputs"/>.
+    /// </summary>
+    public Shard Split
+    {
+        get => weights.SplitAxis switch { 1 => Shard.Outputs, 0 => Shard.Inputs, _ => Shard.None };
+        init
+        {
+            weights.SplitAxis = value switch { Shard.Outputs => 1, Shard.Inputs => 0, _ => -1 };
+            // There is one bias for each output.
+            bias.SplitAxis = value == Shard.Outputs ? 0 : -1;
+        }
+    }
+
     public override Tensor Forward(Tensor x)
         => x.Shape.Count >= 2
             ? weights.Multiply(x, size) + bias.Of(size)

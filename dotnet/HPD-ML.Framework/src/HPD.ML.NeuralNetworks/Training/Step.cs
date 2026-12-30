@@ -249,7 +249,9 @@ public sealed class Step(
         var engine = Engine.Current;
         int count = (devices ?? (training ? Devices.All : Devices.One)).Of(engine.Devices);
         int rows = inputs.Length > 0 && inputs[0].Shape.Length > 0 ? inputs[0].Shape[0] : 0;
-        var program = engine.Compile(graph, new(caches.Length > 0 ? 1 : count, rows)).Prepare(frozen);
+        // A weight in a small form is not split.
+        int[] splits = [.. used.Select(s => s.Small is null ? s.SplitAxis : -1), .. caches.Select(_ => -1)];
+        var program = engine.Compile(graph, new(caches.Length > 0 ? 1 : count, rows, splits)).Prepare(frozen);
         var tableSizes = graph.TableSizes();
 
         // A weight or what is remembered about it, a state of the network, or gradients that are being added up.

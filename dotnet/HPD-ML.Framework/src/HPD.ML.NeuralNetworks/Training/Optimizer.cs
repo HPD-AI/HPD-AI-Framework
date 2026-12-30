@@ -212,8 +212,8 @@ public abstract class Optimizer
 
         internal Tensor Sum
         {
-            get => Get(Own + "sum").Of(_weight.Leaf!.Sizes);
-            set => Get(Own + "sum").Set(value);
+            get => Shaped(Own + "sum").Of(_weight.Leaf!.Sizes);
+            set => Shaped(Own + "sum").Set(value);
         }
 
         internal Tensor Rows
@@ -227,12 +227,12 @@ public abstract class Optimizer
         {
             get
             {
-                var all = Get(Named(name)).Of(_weight.Leaf!.Sizes);
+                var all = Shaped(Named(name)).Of(_weight.Leaf!.Sizes);
                 return _lines is null ? all : _newRows.GetValueOrDefault(name) ?? Tensor.Take(all, _lines);
             }
             set
             {
-                var state = Get(Named(name));
+                var state = Shaped(Named(name));
                 state.Of(_weight.Leaf!.Sizes); // settles the shape, so that setting another is an error
                 if (_lines is null)
                     state.Set(value);
@@ -354,6 +354,14 @@ public abstract class Optimizer
             }
             else
                 (name.Length == 0 ? _count : Get(name)).Load(name, shape, data);
+        }
+
+        // What has a number for each number of the weight, and so is shared among devices as the weight is.
+        private State Shaped(string name)
+        {
+            var state = Get(name);
+            state.SplitAxis = _weight.SplitAxis;
+            return state;
         }
 
         private State Get(string name)

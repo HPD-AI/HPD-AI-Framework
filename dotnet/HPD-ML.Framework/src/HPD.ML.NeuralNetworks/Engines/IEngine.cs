@@ -20,7 +20,8 @@ internal interface IEngine
 
 /// <param name="Devices">How many devices run the program together: at most <see cref="IEngine.Devices"/>.</param>
 /// <param name="Rows">How many rows a batch has, which <see cref="Planner"/> splits among them.</param>
-internal readonly record struct Together(int Devices, int Rows);
+/// <param name="Splits">For each weight of the graph, the axis the devices share it along, or -1. Null: none is shared.</param>
+internal readonly record struct Together(int Devices, int Rows, int[]? Splits = null);
 
 internal interface ICompiled
 {

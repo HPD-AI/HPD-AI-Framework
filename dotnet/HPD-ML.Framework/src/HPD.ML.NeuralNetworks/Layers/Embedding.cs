@@ -11,5 +11,20 @@ public sealed partial class Embedding(int words, int size) : Module
 {
     private readonly Weight table = new() { LookedUp = true };
 
+    /// <summary>
+    /// With <see cref="NeuralNetworks.Shard.Outputs"/>, each of the devices that train together holds some of the learned
+    /// numbers of every word. The table cannot be split by <see cref="NeuralNetworks.Shard.Inputs"/>.
+    /// </summary>
+    public Shard Split
+    {
+        get => table.SplitAxis == 1 ? Shard.Outputs : Shard.None;
+        init => table.SplitAxis = value switch
+        {
+            Shard.None => -1,
+            Shard.Outputs => 1,
+            _ => throw new ArgumentException("A word table is split by Outputs or not at all.", nameof(value))
+        };
+    }
+
     public override Tensor Forward(Tensor x) => Tensor.Take(table.Of(words, size), x);
 }
