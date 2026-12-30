@@ -39,6 +39,24 @@ public sealed class LastWordsTests
     }
 
     [Fact]
+    public async Task ASecondTurnBeforeTheFirstIsSaved_KeepsBoth_AndTheAgentAnswersThemTogether()
+    {
+        var turn = new HeldTurn { FirstOnly = true };
+        var chat = new StepClient("Hello");
+        await using var scene = await Scene.StartAsync(chat, middleware: turn);
+        scene.Pipeline.Say("please cancel");
+        await turn.Entered.Task.WaitAsync(Wait);
+        scene.Pipeline.Say("my order");
+        await Task.Delay(200);
+        turn.Release.SetResult();
+
+        await scene.UntilAsync(static history => history.Count == 3, "the agent answers");
+
+        Assert.Equal(["user:please cancel", "user:my order", "assistant:Hello"], await scene.HistoryAsync());
+        Assert.Equal(1, chat.Calls);
+    }
+
+    [Fact]
     public async Task HangingUp_WhileTheModelAnswers_KeepsTheMessageOnce()
     {
         var chat = new StepClient("Hello") { Hold = true };
@@ -500,6 +518,22 @@ public sealed class LastWordsTests
     }
 
     [Fact]
+    public async Task ASlowLookAtTheThread_DoesNotCostTheLastWordsTheirTranscript()
+    {
+        var undecided = new Decides(0);
+        var (store, slow) = SlowStore.Create();
+        await using var scene = await Scene.StartAsync(new StepClient("Hello"), undecided, store: store);
+        scene.Pipeline.Say(Words);
+        await undecided.HeardAsync(1);
+        slow.EventsTime = TimeSpan.FromSeconds(30);
+
+        await scene.HangUpAsync();
+        slow.EventsTime = TimeSpan.Zero;
+
+        Assert.Equal(Words, Assert.Single((await scene.EventsAsync()).OfType<UserAudioTranscriptCompletedEvent>()).Text);
+    }
+
+    [Fact]
     public async Task ASlowStore_DoesNotMakeTheCallWaitLonger_AndTheWordsAreSavedLater_Once()
     {
         var chat = new StepClient("for the text client");
@@ -555,6 +589,51 @@ public sealed class LastWordsTests
         await scene.HangUpAsync();
 
         Assert.Equal(["user:" + Words], await scene.HistoryAsync());
+    }
+
+    // The words were said before the application deleted the conversation, or after it, and no turn was sent with them.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task UndecidedWords_DoNotBringADeletedConversationBack(bool conversationBeforeTheCall)
+    {
+        var decides = new Decides(conversationBeforeTheCall ? 0 : 1);
+        await using var scene = await Scene.StartAsync(
+            new StepClient("Hello"), decides, ownThread: "support", threadBefore: conversationBeforeTheCall);
+        if (!conversationBeforeTheCall)
+        {
+            scene.Pipeline.Say("first");
+            await scene.UntilAsync(static history => history.Count == 2, "the turn is answered");
+            await scene.TurnEndedAsync(ThreadExecutionOutcome.Succeeded);
+        }
+        scene.Pipeline.Say(Words);
+        await decides.HeardAsync(conversationBeforeTheCall ? 1 : 2);
+        await scene.Runtime.SessionStore.DeleteThreadAsync(scene.Thread.SessionId, scene.Thread.ThreadId);
+
+        await scene.HangUpAsync();
+
+        // What is left is the call's own record of its end.
+        Assert.Empty(await scene.HistoryAsync());
+        Assert.All(await scene.EventsAsync(), static evt => Assert.IsAssignableFrom<AgentCallEvent>(evt));
+    }
+
+    [Fact]
+    public async Task UndecidedWords_AreSaved_WhenTheCallerWentOnAfterTheDeletion()
+    {
+        var decides = new Decides(2);
+        await using var scene = await Scene.StartAsync(new StepClient("Hello"), decides, ownThread: "support");
+        scene.Pipeline.Say("first");
+        await scene.UntilAsync(static history => history.Count == 2, "the turn is answered");
+        await scene.TurnEndedAsync(ThreadExecutionOutcome.Succeeded);
+        await scene.Runtime.SessionStore.DeleteThreadAsync(scene.Thread.SessionId, scene.Thread.ThreadId);
+        scene.Pipeline.Say("second");
+        await scene.TurnEndedAsync(ThreadExecutionOutcome.Succeeded);
+        scene.Pipeline.Say(Words);
+        await decides.HeardAsync(3);
+
+        await scene.HangUpAsync();
+
+        Assert.Equal(["user:second", "assistant:Hello", "user:" + Words], await scene.HistoryAsync());
     }
 
     [Fact]
@@ -631,7 +710,7 @@ public sealed class LastWordsTests
         await Record.ExceptionAsync(() => typed.WaitAsync(Wait));
     }
 
-    private static AIFunction Tool(
+    internal static AIFunction Tool(
         string name, Func<FunctionExecutionContext, CancellationToken, Task<object?>> run, bool permission = false) =>
         HPDAIFunctionFactory.Create(
             (_, context, token) => run(context, token),
@@ -676,7 +755,8 @@ public sealed class LastWordsTests
             IAgentMiddleware? middleware = null,
             IAgentMiddleware? first = null,
             ISessionStore? store = null,
-            string? ownThread = null)
+            string? ownThread = null,
+            bool threadBefore = false)
         {
             // No preemptive replies, so every model call is an answer to a turn.
             var agent = new AgentConfig { Name = AgentId }.WithChatClient(chat).WithVoice(static settings => settings with
@@ -699,6 +779,12 @@ public sealed class LastWordsTests
             var scene = new Scene { Runtime = await builder.BuildAsync(), Pipeline = new FakePipeline { Reducer = reducer } };
             scene.Runtime.GetFeature<VoiceFeature>().Pipeline = scene.Pipeline;
             scene.Runtime.Subscribe<CallEndedEvent>(scene._ended.Enqueue);
+            if (threadBefore)
+            {
+                var channel = await scene.Runtime.Channels.GetOrOpenAsync(
+                    new ChannelKey("call", "+15550001111"), new ChannelOptions { Binding = new ChannelBinding.Agent(AgentId, ownThread) });
+                await channel.AppendUserMessageAsync(new ChannelInput { Sender = new ChannelParticipant("+15550001111"), Text = "before" });
+            }
             if (ownThread is null)
                 scene.Thread = (await scene.Runtime.CreateSessionAsync()).Key;
             scene._answering = ownThread is null
@@ -752,7 +838,7 @@ public sealed class LastWordsTests
     }
 
     /// <summary>Answers with its steps in turn, the last one again and again: text, or <c>call:Name</c> for a tool call.</summary>
-    private sealed class StepClient(params string[] steps) : IChatClient
+    internal sealed class StepClient(params string[] steps) : IChatClient
     {
         private int _calls;
 
@@ -801,6 +887,9 @@ public sealed class LastWordsTests
 
         public TimeSpan ReadTime { get; set; }
 
+        /// <summary>How much longer it takes to read a thread's events.</summary>
+        public TimeSpan EventsTime { get; set; }
+
         public static (ISessionStore Store, SlowStore Control) Create()
         {
             var store = Create<ISessionStore, SlowStore>();
@@ -812,6 +901,8 @@ public sealed class LastWordsTests
             // The last thing read when a thread's messages are read.
             if (ReadTime > TimeSpan.Zero && method!.Name == nameof(ISessionStore.LoadSessionAsync))
                 return LaterAsync((string)arguments![0]!, (CancellationToken)arguments[1]!);
+            if (EventsTime > TimeSpan.Zero && method!.Name == nameof(ISessionStore.ReadThreadEventsAsync))
+                return EventsLaterAsync((ThreadKey)arguments![0]!, (ThreadEventReadRequest)arguments[1]!, (CancellationToken)arguments[2]!);
             try
             {
                 return method!.Invoke(_inner, arguments);
@@ -821,6 +912,14 @@ public sealed class LastWordsTests
                 System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(exception.InnerException!).Throw();
                 throw;
             }
+        }
+
+        private async IAsyncEnumerable<ThreadEventBatch> EventsLaterAsync(
+            ThreadKey thread, ThreadEventReadRequest request, [EnumeratorCancellation] CancellationToken cancellationToken)
+        {
+            await Task.Delay(EventsTime, cancellationToken);
+            await foreach (var batch in _inner.ReadThreadEventsAsync(thread, request, cancellationToken))
+                yield return batch;
         }
 
         private async Task<Session?> LaterAsync(string sessionId, CancellationToken cancellationToken)
@@ -833,12 +932,19 @@ public sealed class LastWordsTests
     // Holds the turn before its user message is saved.
     private sealed class HeldTurn : IAgentMiddleware
     {
+        private int _turns;
+
+        public bool FirstOnly { get; init; }
+
+        public TaskCompletionSource Release { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
         public TaskCompletionSource Entered { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
         public async Task BeforeMessageTurnAsync(BeforeMessageTurnContext context, CancellationToken cancellationToken)
         {
             Entered.TrySetResult();
-            await Task.Delay(Timeout.Infinite, cancellationToken);
+            if (Interlocked.Increment(ref _turns) == 1 || !FirstOnly)
+                await Release.Task.WaitAsync(cancellationToken);
         }
     }
 

@@ -63,6 +63,294 @@ public sealed class DefaultPipelineTests
     }
 
     [Fact]
+    public async Task HangingUpInMidSentence_WithProviderTurnDetection_SavesTheWords()
+    {
+        var provider = new VoiceFakeProvider();
+        provider.SpeechToText.EndsAtSilence = true;
+        provider.SpeechToText.Lines.Enqueue("please cancel my order");
+        await using var runtime = await BuildAsync(provider, Agent(new ScriptedChatClient()).WithVoice(voice => voice with
+        {
+            Turn = voice.Turn with { Commits = VoiceTranscriptCommits.Provider }
+        }));
+        var (call, answering, thread, speech) = await SpeakingAsync(runtime, provider);
+        await WaitUntilAsync(() => speech.Count == 1, "the caller is heard speaking");
+
+        await call.HangUpAsync();
+        await answering.WaitAsync(Wait);
+
+        Assert.Equal("please cancel my order", Assert.Single((await Journal(runtime, thread)).OfType<UserMessageEvent>()).Text);
+        Assert.Equal(0ul, provider.SpeechToText.Participants.Single().Commits);
+    }
+
+    // The first sentence's final comes after the hang-up too, and says nothing about the second.
+    [Fact]
+    public async Task HangingUp_WithProviderTurnDetection_WaitsForEverySentenceStillOwed()
+    {
+        var provider = new VoiceFakeProvider();
+        provider.SpeechToText.EndsAtSilence = true;
+        provider.SpeechToText.LineDelay = TimeSpan.FromMilliseconds(600);
+        provider.SpeechToText.Lines.Enqueue("please cancel");
+        provider.SpeechToText.Lines.Enqueue("my order");
+        await using var runtime = await BuildAsync(provider, Agent(new ScriptedChatClient()).WithVoice(voice => voice with
+        {
+            Turn = voice.Turn with { Commits = VoiceTranscriptCommits.Provider }
+        }));
+        var (call, answering, thread, speech) = await SpeakingAsync(runtime, provider);
+        await call.SpeakAsync(TimeSpan.FromMilliseconds(300), voice: false);
+        await call.SpeakAsync(Speech, voice: true);
+        await WaitUntilAsync(() => speech.Count == 2, "the caller speaks again");
+
+        await call.HangUpAsync();
+        await answering.WaitAsync(Wait);
+
+        Assert.Equal("please cancel my order", Assert.Single((await Journal(runtime, thread)).OfType<UserMessageEvent>()).Text);
+    }
+
+    [Fact]
+    public async Task HangingUpRightAfterASentence_WithProviderTurnDetection_SavesIt()
+    {
+        var provider = new VoiceFakeProvider();
+        provider.SpeechToText.EndsAtSilence = true;
+        provider.SpeechToText.LineDelay = TimeSpan.FromMilliseconds(600);
+        provider.SpeechToText.Lines.Enqueue("please cancel my order");
+        await using var runtime = await BuildAsync(provider, Agent(new ScriptedChatClient()).WithVoice(voice => voice with
+        {
+            Turn = voice.Turn with { Commits = VoiceTranscriptCommits.Provider }
+        }));
+        var stopped = new ConcurrentQueue<CallerSpeechEndedEvent>();
+        runtime.Subscribe<CallerSpeechEndedEvent>(stopped.Enqueue);
+        var (call, answering, thread, _) = await SpeakingAsync(runtime, provider);
+        await call.SpeakAsync(TimeSpan.FromMilliseconds(300), voice: false);
+        await WaitUntilAsync(() => stopped.Count == 1, "the caller is heard to stop");
+
+        await call.HangUpAsync();
+        await answering.WaitAsync(Wait);
+
+        Assert.Equal("please cancel my order", Assert.Single((await Journal(runtime, thread)).OfType<UserMessageEvent>()).Text);
+    }
+
+    [Fact]
+    public async Task HangingUpInMidSentence_WhileAPermissionRequestWaits_SavesNothingOfTheAnswer()
+    {
+        var provider = new VoiceFakeProvider();
+        provider.SpeechToText.Lines.Enqueue("please erase it");
+        provider.SpeechToText.Lines.Enqueue("yes go ahead");
+        var erased = 0;
+        var agent = Agent(new LastWordsTests.StepClient("call:Erase", "done"));
+        agent.Functions.Add(LastWordsTests.Tool("Erase", (_, _) =>
+        {
+            Interlocked.Increment(ref erased);
+            return Task.FromResult<object?>("erased");
+        }, permission: true));
+        await using var runtime = await new AgentRuntimeBuilder(VoiceFakeProvider.Composition(provider))
+            .AddAgent(AgentId, agent, isDefault: true).WithPermissions().AddVoice().BuildAsync();
+        var (call, answering, thread, speech) = await SpeakingAsync(runtime, provider);
+        await call.SpeakAsync(Pause, voice: false);
+        await WaitUntilAsync(
+            () => runtime.GetPendingRequests(thread, AgentEventHierarchy.ThreadAndDescendants).Count == 1, "it asks");
+        await call.SpeakAsync(Speech, voice: true);
+        await WaitUntilAsync(() => speech.Count == 2, "the caller speaks again");
+
+        await call.HangUpAsync();
+        await answering.WaitAsync(Wait);
+
+        var events = await Journal(runtime, thread);
+        Assert.Equal("please erase it", Assert.Single(events.OfType<UserMessageEvent>()).Text);
+        Assert.Empty(events.OfType<PermissionResponseEvent>());
+        Assert.Equal(0, erased);
+    }
+
+    [Fact]
+    public async Task HangingUpInMidSentence_WhenNothingWasSaid_SavesNothing()
+    {
+        var provider = new VoiceFakeProvider();
+        await using var runtime = await BuildAsync(provider, Agent(new ScriptedChatClient()));
+        var (call, answering, thread, speech) = await SpeakingAsync(runtime, provider);
+        await WaitUntilAsync(() => speech.Count == 1, "the caller is heard speaking");
+
+        await call.HangUpAsync();
+        await answering.WaitAsync(Wait);
+
+        Assert.Equal(1ul, provider.SpeechToText.Participants.Single().Commits);
+        Assert.Empty((await Journal(runtime, thread)).OfType<UserMessageEvent>());
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task HangingUpInMidSentence_SavesTheWordsSpeechToTextStillOwed(bool closesSlowly)
+    {
+        var provider = new VoiceFakeProvider();
+        if (closesSlowly)
+            provider.SpeechToText.StopTime = TimeSpan.FromSeconds(30);
+        var finals = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        provider.SpeechToText.Finals = finals.Task;
+        provider.SpeechToText.Lines.Enqueue("please cancel my order");
+        var chat = new ScriptedChatClient();
+        await using var runtime = await BuildAsync(provider, Agent(chat));
+        var (call, answering, thread, speech) = await SpeakingAsync(runtime, provider);
+        await WaitUntilAsync(() => speech.Count == 1, "the caller is heard speaking");
+        var stt = provider.SpeechToText.Participants.Single();
+        Assert.Equal(0ul, stt.Commits);
+
+        await call.HangUpAsync();
+        await WaitUntilAsync(() => stt.Commits == 1, "speech to text is asked for the sentence");
+        finals.SetResult();
+        await answering.WaitAsync(Wait);
+
+        var said = Assert.Single((await Journal(runtime, thread)).OfType<UserMessageEvent>());
+        Assert.Equal("please cancel my order", said.Text);
+        Assert.Empty(chat.Requests);
+        Assert.True(closesSlowly || stt.Disposed);
+    }
+
+    // Final text wins over the text so far, also when it is empty; without it the text so far is kept.
+    [Theory]
+    [InlineData("please cancel my order", "please cancel my order")]
+    [InlineData("", null)]
+    [InlineData(null, "please cancer my")]
+    public async Task HangingUpInMidSentence_KeepsTheTextSoFar_OnlyWithoutAFinal(string? final, string? saved)
+    {
+        var provider = new VoiceFakeProvider();
+        provider.SpeechToText.Partial = "please cancer my";
+        if (final is null)
+            provider.SpeechToText.Finals = new TaskCompletionSource().Task;
+        else
+            provider.SpeechToText.Lines.Enqueue(final);
+        await using var runtime = await BuildAsync(provider, Agent(new ScriptedChatClient()));
+        var partials = new ConcurrentQueue<UserAudioTranscriptDeltaEvent>();
+        runtime.Subscribe<UserAudioTranscriptDeltaEvent>(partials.Enqueue);
+        var (call, answering, thread, speech) = await SpeakingAsync(runtime, provider);
+        await WaitUntilAsync(() => speech.Count == 1 && !partials.IsEmpty, "the caller is heard speaking");
+
+        await call.HangUpAsync();
+        await answering.WaitAsync(Wait);
+
+        var events = await Journal(runtime, thread);
+        string[] expected = saved is null ? [] : [saved];
+        Assert.Equal(expected, events.OfType<UserMessageEvent>().Select(static said => said.Text));
+        Assert.Equal(expected, events.OfType<UserAudioTranscriptCompletedEvent>().Select(static said => said.Text));
+    }
+
+    [Fact]
+    public async Task HangingUpInMidSentence_WaitsOnlySoLong_ForWordsThatDoNotCome()
+    {
+        var provider = new VoiceFakeProvider();
+        provider.SpeechToText.Finals = new TaskCompletionSource().Task;
+        await using var runtime = await BuildAsync(provider, Agent(new ScriptedChatClient()));
+        var (call, answering, thread, speech) = await SpeakingAsync(runtime, provider);
+        await WaitUntilAsync(() => speech.Count == 1, "the caller is heard speaking");
+
+        var since = System.Diagnostics.Stopwatch.GetTimestamp();
+        await call.HangUpAsync();
+        await answering.WaitAsync(Wait);
+
+        // Less than the 5 s a hang-up waits at most.
+        Assert.True(System.Diagnostics.Stopwatch.GetElapsedTime(since) < TimeSpan.FromSeconds(4.5));
+        Assert.Empty((await Journal(runtime, thread)).OfType<UserMessageEvent>());
+        Assert.True(provider.SpeechToText.Participants.Single().Disposed);
+    }
+
+    [Fact]
+    public async Task HangingUpAfterTheSentence_AsksSpeechToTextForNothingMore()
+    {
+        var provider = new VoiceFakeProvider();
+        provider.SpeechToText.Lines.Enqueue("please cancel my order");
+        var chat = new ScriptedChatClient();
+        await using var runtime = await BuildAsync(provider, Agent(chat));
+        var (call, answering, thread, _) = await SpeakingAsync(runtime, provider);
+        await call.SpeakAsync(Pause, voice: false);
+        await WaitUntilAsync(() => !chat.Requests.IsEmpty, "the turn reaches the agent");
+
+        await call.HangUpAsync();
+        await answering.WaitAsync(Wait);
+
+        Assert.Equal(1ul, provider.SpeechToText.Participants.Single().Commits);
+        Assert.Single((await Journal(runtime, thread)).OfType<UserMessageEvent>());
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task HangingUpInMidSentence_StopsTheAgentAtOnce_NotAfterTheLastWords(bool preemptive)
+    {
+        var provider = new VoiceFakeProvider();
+        provider.SpeechToText.Lines.Enqueue("look it up");
+        provider.SpeechToText.Lines.Enqueue("and the other one");
+        var running = new HeldChatClient();
+        await using var runtime = await BuildAsync(provider, Agent(running).WithVoice(voice => voice with
+        {
+            Turn = voice.Turn with { Preemptive = voice.Turn.Preemptive with { Enabled = preemptive } }
+        }));
+        var turns = 0;
+        using var watch = runtime.Subscribe<MessageTurnStartedEvent>(_ => Interlocked.Increment(ref turns));
+        var (call, answering, thread, speech) = await SpeakingAsync(runtime, provider);
+        await call.SpeakAsync(Pause, voice: false);
+        await running.Entered.Task.WaitAsync(Wait);
+        await WaitUntilAsync(() => Volatile.Read(ref turns) == 1, "the turn runs");
+        // The second sentence is answered only once the agent has stopped: waited for first, it would not come.
+        provider.SpeechToText.Finals = running.Cancelled.Task;
+        await call.SpeakAsync(Speech, voice: true);
+        await WaitUntilAsync(() => speech.Count == 2, "the caller speaks again");
+        Assert.False(running.Cancelled.Task.IsCompleted);
+
+        await call.HangUpAsync();
+        await answering.WaitAsync(Wait);
+
+        Assert.True(running.Cancelled.Task.IsCompleted);
+        Assert.Equal(
+            ["look it up", "and the other one"],
+            (await Journal(runtime, thread)).OfType<UserMessageEvent>().Select(static said => said.Text));
+    }
+
+    // A call whose caller has begun to speak.
+    private static async Task<(LiveCall Call, Task Answering, ThreadKey Thread, ConcurrentQueue<CallerSpeechStartedEvent> Speech)>
+        SpeakingAsync(AgentRuntime runtime, VoiceFakeProvider provider)
+    {
+        var speech = new ConcurrentQueue<CallerSpeechStartedEvent>();
+        runtime.Subscribe<CallerSpeechStartedEvent>(speech.Enqueue);
+        var call = new LiveCall(Caller);
+        var answering = runtime.AnswerCallAsync(call);
+        await WaitUntilAsync(() => provider.SpeechToText.Participants.Count == 1, "speech to text connects");
+        await call.SpeakAsync(Speech, voice: true);
+        return (call, answering, (await OpenChannel(runtime, Caller).ResolveAsync(null)).Thread, speech);
+    }
+
+    // Answers nothing until it is cancelled.
+    private sealed class HeldChatClient : IChatClient
+    {
+        public TaskCompletionSource Entered { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public TaskCompletionSource Cancelled { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public Task<ChatResponse> GetResponseAsync(
+            IEnumerable<ChatMessage> messages, ChatOptions? options = null, CancellationToken cancellationToken = default) =>
+            GetStreamingResponseAsync(messages, options, cancellationToken).ToChatResponseAsync(cancellationToken);
+
+        public async IAsyncEnumerable<ChatResponseUpdate> GetStreamingResponseAsync(
+            IEnumerable<ChatMessage> messages,
+            ChatOptions? options = null,
+            [EnumeratorCancellation] CancellationToken cancellationToken = default)
+        {
+            Entered.TrySetResult();
+            try
+            {
+                await Task.Delay(Timeout.Infinite, cancellationToken);
+            }
+            finally
+            {
+                Cancelled.TrySetResult();
+            }
+            yield break;
+        }
+
+        public object? GetService(Type serviceType, object? serviceKey = null) =>
+            serviceType == typeof(ChatClientMetadata) ? new ChatClientMetadata("held", null, "held") : null;
+
+        public void Dispose() { }
+    }
+
+    [Fact]
     public async Task HangUp_WaitsUntilTheSpeechToTextSessionIsClosed()
     {
         var provider = new VoiceFakeProvider();
@@ -688,6 +976,18 @@ internal sealed class FakeStreamingSpeechToText : ISpeechToTextClient, IStreamin
 
     public TaskCompletionSource Closes { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
+    /// <summary>What each commit's final waits for; null for nothing.</summary>
+    public Task? Finals { get; set; }
+
+    /// <summary>Whether the provider finds the end of speech itself: silence after a voice is answered by the next line.</summary>
+    public bool EndsAtSilence { get; set; }
+
+    /// <summary>The text so far, given at the first voice.</summary>
+    public string? Partial { get; set; }
+
+    /// <summary>How long after the silence that line comes.</summary>
+    public TimeSpan LineDelay { get; set; }
+
     private Task StepAsync(string step) => Hangs == step ? Closes.Task : Task.CompletedTask;
 
     public StreamingSpeechToTextParticipantConfiguration Configuration { get; } = new()
@@ -724,8 +1024,11 @@ internal sealed class FakeStreamingSpeechToText : ISpeechToTextClient, IStreamin
 
         private int _stops;
         private int _disposals;
+        private bool _voice;
 
         public bool Disposed { get; private set; }
+
+        public ulong Commits => Volatile.Read(ref _commits);
 
         public int Stops => Volatile.Read(ref _stops);
 
@@ -747,13 +1050,48 @@ internal sealed class FakeStreamingSpeechToText : ISpeechToTextClient, IStreamin
             };
         }
 
-        public async ValueTask WriteAudioAsync(StreamingSpeechToTextAudioChunk chunk, CancellationToken cancellationToken = default) =>
+        public async ValueTask WriteAudioAsync(StreamingSpeechToTextAudioChunk chunk, CancellationToken cancellationToken = default)
+        {
             await owner.StepAsync("write");
+            var silent = chunk.Payload.Span.IndexOfAnyExcept((byte)0) < 0;
+            if (!silent && owner.Partial is { } partial)
+            {
+                owner.Partial = null;
+                _observations.Writer.TryWrite(new StreamingSpeechToTextObservation
+                {
+                    ProviderSessionEpoch = 1,
+                    Sequence = Interlocked.Increment(ref _sequence),
+                    Kind = StreamingSpeechToTextObservationKind.PartialTranscript,
+                    Text = partial
+                });
+            }
+            if (!owner.EndsAtSilence)
+                return;
+            if (silent && _voice && owner.Lines.TryDequeue(out var line))
+                _ = AnswerLaterAsync(line);
+            _voice = !silent;
+
+            async Task AnswerLaterAsync(string text)
+            {
+                await Task.Delay(owner.LineDelay, CancellationToken.None);
+                _observations.Writer.TryWrite(new StreamingSpeechToTextObservation
+                {
+                    ProviderSessionEpoch = 1,
+                    Sequence = Interlocked.Increment(ref _sequence),
+                    Kind = StreamingSpeechToTextObservationKind.CommittedTranscript,
+                    Text = text
+                });
+            }
+        }
 
         public ValueTask<StreamingSpeechToTextCommitDispatch> CommitAsync(StreamingSpeechToTextCommitRequest request, CancellationToken cancellationToken = default)
         {
             owner.Lines.TryDequeue(out var line);
-            _observations.Writer.TryWrite(new StreamingSpeechToTextObservation
+            if (owner.Finals is { } finals)
+                _ = finals.ContinueWith(_ => Answer(), TaskScheduler.Default);
+            else
+                Answer();
+            void Answer() => _observations.Writer.TryWrite(new StreamingSpeechToTextObservation
             {
                 ProviderSessionEpoch = 1,
                 Sequence = Interlocked.Increment(ref _sequence),

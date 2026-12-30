@@ -131,26 +131,44 @@ public class PIIMiddleware : IAgentMiddleware
                 if (message.Contents[index] is not TextContent)
                     continue;
                 var texts = TextsFrom(message.Contents, index);
-                // Each alone first: joined, the next text can hide the end of an address.
+                // Each alone: joined, the next text can hide the end of an address.
+                var alone = new List<List<PIIMatch>>(texts.Count);
                 foreach (var text in texts)
+                    alone.Add(await DetectPIIAsync(TextAt(text), cancellationToken).ConfigureAwait(false));
+                // The model may read them without the reasoning between them, as one: private data split over them is found
+                // in the texts as they came. Replaced one by one first, a part of a card number can pass for a phone number.
+                if (texts.Count > 1)
                 {
-                    var content = (TextContent)message.Contents[text];
-                    if (await ProcessAsync(content.Text).ConfigureAwait(false) is { } processed)
-                        message.Contents[text] = new TextContent(processed) { AdditionalProperties = content.AdditionalProperties };
+                    var joined = string.Concat(texts.Select(TextAt));
+                    var starts = new List<int>(texts.Count);
+                    foreach (var text in texts)
+                        starts.Add(starts.Count == 0 ? 0 : starts[^1] + TextAt(texts[starts.Count - 1]).Length);
+                    var found = alone.SelectMany((matches, text) =>
+                        matches.Select(match => match with { StartIndex = match.StartIndex + starts[text] })).ToList();
+                    // Also what lies in one text, if only the texts beside it show that it is private.
+                    var split = (await DetectPIIAsync(joined, cancellationToken).ConfigureAwait(false)).Except(found).ToList();
+                    if (split.Count > 0)
+                    {
+                        split.AddRange(found);
+                        // What is left of them is one text in the place of the first.
+                        message.Contents[index] = new TextContent(
+                            await ReplaceAsync(joined, split).ConfigureAwait(false));
+                        foreach (var text in texts.Skip(1).Reverse())
+                            message.Contents.RemoveAt(text);
+                        continue;
+                    }
                 }
-                // The model may read them without the reasoning between them, as one: an address split over them is found then
-                // too, and what is left of them is one text in the place of the first.
-                if (texts.Count > 1 &&
-                    await ProcessAsync(string.Concat(texts.Select(text => ((TextContent)message.Contents[text]).Text))).ConfigureAwait(false) is { } joined)
+                for (var i = 0; i < texts.Count; i++)
                 {
-                    message.Contents[index] = new TextContent(joined);
-                    foreach (var text in texts.Skip(1).Reverse())
-                        message.Contents.RemoveAt(text);
+                    if (alone[i].Count > 0)
+                    {
+                        message.Contents[texts[i]] = new TextContent(await ReplaceAsync(TextAt(texts[i]), alone[i]).ConfigureAwait(false))
+                        {
+                            AdditionalProperties = message.Contents[texts[i]].AdditionalProperties
+                        };
+                    }
                 }
-                else
-                {
-                    index = texts[^1];
-                }
+                index = texts[^1];
             }
         }
         catch (PIIBlockedException blocked)
@@ -162,20 +180,51 @@ public class PIIMiddleware : IAgentMiddleware
         if (changed)
             context.ReplaceInput(append with { Message = message });
 
-        // The text without its private data, or null when it has none.
-        async Task<string?> ProcessAsync(string text)
+        string TextAt(int index) => ((TextContent)message.Contents[index]).Text;
+
+        async Task<string> ReplaceAsync(string text, List<PIIMatch> matches)
         {
-            if (text.Length == 0)
-                return null;
-            var processed = await ProcessTextCoreAsync(
-                text,
-                cancellationToken,
-                (piiType, strategy, count) => PublishDetectedAsync(context, append, piiType, strategy, count)).ConfigureAwait(false);
-            if (string.Equals(processed, text, StringComparison.Ordinal))
-                return null;
             changed = true;
-            return processed;
+            return await ReplaceMatchesAsync(
+                text,
+                matches,
+                (piiType, strategy, count) => PublishDetectedAsync(context, append, piiType, strategy, count)).ConfigureAwait(false);
         }
+    }
+
+    // Matches that share characters as one, of the kind of the longest: replaced one after another, a part could be left.
+    // One that blocks stays the kind of what it shares characters with. Redacted where they differ: a masked address still
+    // shows its domain, and with it a card number found there.
+    private static List<PIIMatch> WithoutOverlaps(string text, List<PIIMatch> matches)
+    {
+        var separate = new List<PIIMatch>(matches.Count);
+        var longest = 0;
+        foreach (var match in matches.OrderBy(static match => match.StartIndex))
+        {
+            if (separate.Count == 0 || match.StartIndex >= separate[^1].StartIndex + separate[^1].Length)
+            {
+                separate.Add(match);
+                longest = match.Length;
+                continue;
+            }
+            var before = separate[^1];
+            var blocks = match.Strategy == PIIStrategy.Block;
+            var kind = blocks != (before.Strategy == PIIStrategy.Block) ? (blocks ? match : before) : match.Length > longest ? match : before;
+            var length = Math.Max(before.StartIndex + before.Length, match.StartIndex + match.Length) - before.StartIndex;
+            longest = Math.Max(longest, match.Length);
+            var sameKind = match.Strategy == before.Strategy &&
+                (match.Strategy == PIIStrategy.Allow ||
+                 length == Math.Max(before.Length, match.Length) &&
+                 (match.PIIType == before.PIIType || match.Strategy != PIIStrategy.Mask || kind.PIIType != "Email"));
+            separate[^1] = kind with
+            {
+                StartIndex = before.StartIndex,
+                Length = length,
+                Value = text.Substring(before.StartIndex, length),
+                Strategy = sameKind || kind.Strategy == PIIStrategy.Block ? kind.Strategy : PIIStrategy.Redact
+            };
+        }
+        return separate;
     }
 
     // The texts from the one at start on that have nothing but reasoning between them.
@@ -389,10 +438,15 @@ public class PIIMiddleware : IAgentMiddleware
         Func<string, PIIStrategy, int, Task> emitAsync)
     {
         var allMatches = await DetectPIIAsync(text, cancellationToken).ConfigureAwait(false);
+        return allMatches.Count == 0 ? text : await ReplaceMatchesAsync(text, allMatches, emitAsync).ConfigureAwait(false);
+    }
 
-        if (allMatches.Count == 0)
-            return text;
-
+    // The text with each match replaced as its strategy says; throws PIIBlockedException when one blocks.
+    private async Task<string> ReplaceMatchesAsync(
+        string text,
+        List<PIIMatch> allMatches,
+        Func<string, PIIStrategy, int, Task> emitAsync)
+    {
         // Check for any Block strategies first
         var blockedMatch = allMatches.FirstOrDefault(m => m.Strategy == PIIStrategy.Block);
         if (blockedMatch != null)
@@ -404,7 +458,7 @@ public class PIIMiddleware : IAgentMiddleware
         }
 
         // Sort matches by position (descending) to replace from end to start
-        var sortedMatches = allMatches
+        var sortedMatches = WithoutOverlaps(text, allMatches)
             .OrderByDescending(m => m.StartIndex)
             .ToList();
 

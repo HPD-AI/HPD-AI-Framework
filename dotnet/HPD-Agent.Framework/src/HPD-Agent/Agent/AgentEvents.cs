@@ -205,6 +205,7 @@ public abstract record AgentInputEvent
     internal bool WorkIdentityValidated { get; init; }
     internal AgentRunAdmissionSignal? Admission { get; init; }
     internal AgentBusyBehavior? WhenBusy { get; init; }
+    internal ThreadInterruption? Interruption { get; init; }
     internal AgentRunScope? Scope { get; init; }
     internal ChatResponseFormat? ResponseFormat { get; init; }
     /// <summary>

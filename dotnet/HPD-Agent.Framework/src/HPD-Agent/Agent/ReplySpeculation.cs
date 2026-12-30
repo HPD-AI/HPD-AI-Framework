@@ -141,38 +141,46 @@ internal sealed class ReplySpeculation
         }
     }
 
-    /// <summary>The held response from its start, then live as it continues. Cancelling the read stops the model call.</summary>
+    /// <summary>The held response from its start, then live as it continues. Ending the read stops the model call.</summary>
     internal async IAsyncEnumerable<Middleware.AgentModelUpdate> ReadAsync(
         [EnumeratorCancellation] CancellationToken cancellationToken)
     {
         using var stop = cancellationToken.Register(static state => ((CancellationTokenSource)state!).Cancel(), _run);
-        var next = 0;
-        while (true)
+        try
         {
-            ChatResponseUpdate? update = null;
-            Task wait;
-            Exception? failure;
-            bool complete;
-            lock (_gate)
+            var next = 0;
+            while (true)
             {
-                wait = _changed.Task;
-                if (next < _updates.Count)
-                    update = _updates[next++];
-                failure = _failure;
-                complete = _complete;
+                ChatResponseUpdate? update = null;
+                Task wait;
+                Exception? failure;
+                bool complete;
+                lock (_gate)
+                {
+                    wait = _changed.Task;
+                    if (next < _updates.Count)
+                        update = _updates[next++];
+                    failure = _failure;
+                    complete = _complete;
+                }
+                if (update is not null)
+                {
+                    yield return new Middleware.AgentChatModelUpdate(update);
+                    continue;
+                }
+                if (complete)
+                {
+                    if (failure is not null)
+                        System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(failure).Throw();
+                    yield break;
+                }
+                await wait.WaitAsync(cancellationToken).ConfigureAwait(false);
             }
-            if (update is not null)
-            {
-                yield return new Middleware.AgentChatModelUpdate(update);
-                continue;
-            }
-            if (complete)
-            {
-                if (failure is not null)
-                    System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(failure).Throw();
-                yield break;
-            }
-            await wait.WaitAsync(cancellationToken).ConfigureAwait(false);
+        }
+        finally
+        {
+            // A cancelled wait can end the read, and with it the registration above, before that has run.
+            _run.Cancel();
         }
     }
 
