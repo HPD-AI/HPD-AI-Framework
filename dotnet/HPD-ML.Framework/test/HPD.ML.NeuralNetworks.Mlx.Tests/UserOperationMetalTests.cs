@@ -34,6 +34,14 @@ public class UserOperationMetalTests
             Assert.Equal(Enumerable.Range(r * 32, 32).Sum(i => a.Data[i] * b.Data[i]), result[r], 1e-4f);
     }
 
+    [Fact]
+    public void TheTestOperations_AreAsTheyAreDeclared()
+    {
+        using var used = Engine.Use(new CpuEngine());
+        MetalOperations.RowDotOperation.Check();
+        MetalOperations.ClippedOperation.Check();
+    }
+
     [MlxFact]
     public void TheTranslatedCodeGivesWhatTheCSharpGives()
     {

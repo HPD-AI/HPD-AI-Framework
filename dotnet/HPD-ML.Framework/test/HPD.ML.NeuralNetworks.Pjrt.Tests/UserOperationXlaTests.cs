@@ -89,6 +89,15 @@ public class UserOperationXlaTests
         Assert.Contains("identifier \"y\" is undefined", refused.Message);
     }
 
+    /// <summary>With no GPU: what the tests' operations declare holds for their C#, so a GPU run tests only the GPU.</summary>
+    [Fact]
+    public void TheTestOperations_AreAsTheyAreDeclared()
+    {
+        using var used = Engine.Use(new CpuEngine());
+        GpuOperations.RowDotOperation.Check();
+        GpuOperations.ClippedOperation.Check();
+    }
+
     /// <summary>With NVIDIA's runtime compiler: what the generator wrote from the C# is right CUDA.</summary>
     [Fact]
     public void TheTranslatedCode_Compiles()

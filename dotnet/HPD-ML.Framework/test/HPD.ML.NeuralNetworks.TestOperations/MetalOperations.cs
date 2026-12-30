@@ -26,7 +26,8 @@ public static partial class MetalOperations
         """;
 
     /// <summary>No Metal is written for it: the C# is translated.</summary>
-    [Operation("rk, rk -> r", Adds = "k", NoGradient = true, Gpu = true)]
+    // Its limit and its sign are of the whole sum, so k does not add up: nothing says it does.
+    [Operation("rk, rk -> r", NoGradient = true, Gpu = true)]
     public static partial Tensor Clipped(Tensor a, Tensor b);
 
     private static void ClippedCpu(ReadOnlySpan<float> a, ReadOnlySpan<float> b, Span<float> result, int k)
@@ -41,7 +42,7 @@ public static partial class MetalOperations
                     continue;
                 sum += MathF.Tanh(a[i]) * b[i];
             }
-            result[r] = MathF.Max(-limit, MathF.Min(limit, sum)) + (r % 3) / 8f;
+            result[r] = MathF.Max(-limit, MathF.Min(limit, sum)) + (sum > 0 ? 7 % 3 : -1) / 8f;
         }
     }
 }
