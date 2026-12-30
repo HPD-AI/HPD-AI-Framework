@@ -179,6 +179,9 @@ public sealed class SimulcastTests
         await using RtpTransport receiving = RtpTransport.Create(Options(back, right));
         RtpSender video = AddSimulcast(sending);
         RtpReceiver receiver = receiving.AddReceiver(new RtpReceiverInit { Kind = RtpMediaKind.Video });
+
+        // Every packet is waited for: a machine that stands still for the usual second must not end the requests for one.
+        receiver.RepairHorizon = TimeSpan.FromSeconds(30);
         sending.Apply(new RtpTransportParameters { HeaderExtensions = Extensions(), Senders = [Negotiated(video)] });
         RtpCodecParameters repair = new() { PayloadType = RtxPayloadType, MimeType = "video/rtx", ClockRate = 90_000, SdpFmtpLine = $"apt={VideoPayloadType}" };
         receiving.Apply(new RtpTransportParameters

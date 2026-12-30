@@ -52,6 +52,7 @@ public sealed class RepairPrimitivesTests
     {
         var delivered = new List<int>();
         var done = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var hold = new ManualResetEventSlim(false);
         var item = new RtpCoalescedWorkItem(value =>
         {
@@ -62,6 +63,7 @@ public sealed class RepairPrimitivesTests
 
             if (value == 0)
             {
+                started.TrySetResult();
                 hold.Wait(TimeSpan.FromSeconds(10));
             }
             else
@@ -71,7 +73,7 @@ public sealed class RepairPrimitivesTests
         });
 
         item.Raise(0);
-        await Task.Delay(30);
+        await started.Task.WaitAsync(TimeSpan.FromSeconds(10));
         item.Raise(1);
         item.Raise(2);
         item.Raise(3);                                    // all three arrive while the first call is still running
@@ -89,6 +91,7 @@ public sealed class RepairPrimitivesTests
     {
         var delivered = new List<int>();
         var done = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var hold = new ManualResetEventSlim(false);
         var item = new RtpCoalescedWorkItem(value =>
         {
@@ -99,6 +102,7 @@ public sealed class RepairPrimitivesTests
 
             if (value == 0)
             {
+                started.TrySetResult();
                 hold.Wait(TimeSpan.FromSeconds(10));
             }
             else
@@ -108,7 +112,7 @@ public sealed class RepairPrimitivesTests
         });
 
         item.Raise(0, keepStrongest: true);
-        await Task.Delay(30);
+        await started.Task.WaitAsync(TimeSpan.FromSeconds(10));
         item.Raise(2, keepStrongest: true);
         item.Raise(1, keepStrongest: true);
         hold.Set();
