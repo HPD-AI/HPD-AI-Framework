@@ -185,9 +185,10 @@ public sealed class CongestionSimulation : IDisposable
             return options.Repair ? [RtpRtcpFeedback.Nack, token] : [token];
         }
 
+        RtpRtcpFeedback[] audioFeedback = options.AudioFeedback ? Feedback(mechanism) : [];
         RtpCodecParameters audioCodec = options.Audio == SimulatedAudio.G711
-            ? new RtpCodecParameters { PayloadType = G711PayloadType, MimeType = "audio/PCMU", ClockRate = 8000, Channels = 1, RtcpFeedback = Feedback(mechanism) }
-            : new RtpCodecParameters { PayloadType = AudioPayloadType, MimeType = "audio/opus", ClockRate = 48000, Channels = 2, SdpFmtpLine = "minptime=10;useinbandfec=1", RtcpFeedback = Feedback(mechanism) };
+            ? new RtpCodecParameters { PayloadType = G711PayloadType, MimeType = "audio/PCMU", ClockRate = 8000, Channels = 1, RtcpFeedback = audioFeedback }
+            : new RtpCodecParameters { PayloadType = AudioPayloadType, MimeType = "audio/opus", ClockRate = 48000, Channels = 2, SdpFmtpLine = "minptime=10;useinbandfec=1", RtcpFeedback = audioFeedback };
         var videoCodec = new RtpCodecParameters { PayloadType = VideoPayloadType, MimeType = "video/VP8", ClockRate = VideoClockRate, RtcpFeedback = Feedback(mechanism) };
         var rtxCodec = new RtpCodecParameters { PayloadType = VideoRtxPayloadType, MimeType = "video/rtx", ClockRate = VideoClockRate, SdpFmtpLine = $"apt={VideoPayloadType}" };
         int sizes = 1 + (pipelines?.LargerSizeSinks.Count ?? 0);

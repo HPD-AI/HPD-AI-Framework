@@ -16,6 +16,9 @@ internal struct AckedPacket
     public long SendMicroseconds;
     public long ArrivalMicroseconds;
     public int Size;
+
+    /// <summary>The unreported bytes sent just before the packet. They count in the delivered rate, and in nothing that measures this packet.</summary>
+    public int UnreportedBytes;
     public int ProbeClusterId;
 }
 

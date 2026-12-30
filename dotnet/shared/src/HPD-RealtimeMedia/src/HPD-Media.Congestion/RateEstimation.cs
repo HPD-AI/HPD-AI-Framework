@@ -60,7 +60,7 @@ internal sealed class AcknowledgedBitrateEstimator
                 alrEndedMicroseconds = -1;
             }
 
-            Update(packet.ArrivalMicroseconds / 1000, packet.Size);
+            Update(packet.ArrivalMicroseconds / 1000, packet.Size + packet.UnreportedBytes);
         }
     }
 

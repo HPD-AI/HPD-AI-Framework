@@ -601,6 +601,11 @@ public sealed partial class RtpTransport : IAsyncDisposable, IRtpDeliverySink
             Volatile.Write(ref rtxMap, rtx);
             RtpFeedbackSet derived = DeriveFeedbackLocked(map);
             Volatile.Write(ref feedbackSet, derived);
+            foreach (RtpSender sender in senders)
+            {
+                sender.FeedbackReportsPackets = derived.Reports(sender.NegotiatedCodec);
+            }
+
             receiveFeedback.Configure(derived, map.TransportSequenceKind, parameters.ReducedSizeRtcp);
             demultiplexer.SetExtensionMap(map);
             demultiplexer.SetDescriptionSsrcs(named);

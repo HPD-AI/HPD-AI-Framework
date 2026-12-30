@@ -354,8 +354,9 @@ public sealed partial class RtpTransport
     /// <summary>
     /// The egress step for one packet: its sender numbers it, then the sequencer, header extensions, SRTP protection, then the path. The RTP number is
     /// taken before anything here can fail, so a packet lost to missing keys, protection or the path leaves a gap the peer sees. Every packet except a same-SSRC
-    /// resend takes the next transport-wide number (design section 3.3) and, once the path accepted it, is reported to the congestion sink;
-    /// one that took a number and did not leave is reported as not sent, so the peer's gap for it is not counted as loss.
+    /// resend is reported to the congestion sink once the path accepted it (design section 3.3). It takes the next transport-wide number when the peer's feedback
+    /// reports its sender's packets, and goes without one otherwise: a number the peer never reports would count as loss. One that took a number and did
+    /// not leave is reported as not sent, so the peer's gap for it is not counted as loss.
     /// </summary>
     [AsyncMethodBuilder(typeof(PoolingAsyncValueTaskMethodBuilder))]
     private async ValueTask SendItemAsync(PacerItem item, byte[] scratch, CancellationToken cancellationToken)
@@ -384,11 +385,16 @@ public sealed partial class RtpTransport
             }
 
             // A resend on the media SSRC is written with the map and values of its original, so its header is the original's: it takes
-            // no new number and is no new send to the controller. Everything else is numbered and stamped here, at the moment of sending.
+            // no new number and is no new send to the controller. Everything else is stamped here, at the moment of sending, and numbered if its arrival is reported.
             RtpHeaderExtensionMap map = item.PinnedMap ?? ExtensionMap;
-            if (item.PinnedMap is null)
+            bool newSend = item.PinnedMap is null;
+            if (newSend)
             {
-                sequence = sequencer.Next();
+                if (item.Stream is null or { Sender.FeedbackReportsPackets: true })
+                {
+                    sequence = sequencer.Next();
+                }
+
                 item.Transport = StampTransportValues(item.Transport, map, sequence, sendTicks);
             }
 
@@ -456,7 +462,7 @@ public sealed partial class RtpTransport
                     Interlocked.Increment(ref sentRtp);
                 }
 
-                if (sequence >= 0)
+                if (newSend)
                 {
                     reported = true;
                     Volatile.Read(ref congestionSink)?.OnPacketSent(new SentPacket

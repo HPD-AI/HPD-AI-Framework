@@ -66,6 +66,24 @@ public sealed class CongestionWiringTests(ITestOutputHelper output)
     }
 
     [Fact]
+    public void Bandwidth_WithFeedbackForTheVideoOnly_IsAsGoodAsWithFeedbackForBoth()
+    {
+        double Mean(bool audioFeedback)
+        {
+            using var sim = new CongestionSimulation(new SimulationOptions { CapacityBitsPerSecond = 500_000, QueueLimit = TimeSpan.FromMilliseconds(300), AudioFeedback = audioFeedback });
+            sim.RunUntil(TimeSpan.FromSeconds(40));
+            SimulationSample[] late = [.. sim.Samples.Where(static s => s.At > TimeSpan.FromSeconds(15))];
+            double target = late.Average(static s => (double)s.Target);
+            output.WriteLine($"audio feedback {audioFeedback}: target {target:F0}, queue {late.Average(static s => s.QueueDelay.TotalMilliseconds):F0} ms (at most {late.Max(static s => s.QueueDelay.TotalMilliseconds):F0})");
+            return target;
+        }
+
+        // The voice is a tenth of what the path carries, so an estimate that left it out would be a tenth lower or fill the queue.
+        double both = Mean(audioFeedback: true);
+        Assert.InRange(Mean(audioFeedback: false), both * 0.93, both * 1.07);
+    }
+
+    [Fact]
     public void Bandwidth_FollowsTheFeedbackMechanismTheTransportNegotiated()
     {
         using var rfc8888 = new CongestionSimulation(Audio(SimulatedFeedback.CongestionControlFeedback));

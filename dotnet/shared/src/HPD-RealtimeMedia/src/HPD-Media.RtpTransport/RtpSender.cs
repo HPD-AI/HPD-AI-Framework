@@ -52,6 +52,7 @@ public sealed class RtpSender
     private RtpCodecParameters? codec;
     private RtpCodecParameters[] auxiliary = [];
     private bool negotiated;
+    private bool feedbackReportsPackets = true;
     private bool canSend;
     private byte[]? midBytes;
     private RtpRtxParameters? rtx;
@@ -601,6 +602,16 @@ public sealed class RtpSender
     internal byte[]? MidLocked => midBytes;
 
     internal int MidLength => midBytes?.Length ?? 0;
+
+    /// <summary>
+    /// Gets or sets a value indicating whether the congestion feedback in use reports the packets of this sender (<see cref="RtpFeedbackSet.Reports"/>).
+    /// Only those take a transport-wide number. Written when negotiation is applied, read by the egress loop.
+    /// </summary>
+    internal bool FeedbackReportsPackets
+    {
+        get => Volatile.Read(ref feedbackReportsPackets);
+        set => Volatile.Write(ref feedbackReportsPackets, value);
+    }
 
     internal IRtpSenderClock? Clock => Volatile.Read(ref clock);
 

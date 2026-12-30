@@ -13,6 +13,9 @@ internal struct SentRecord
     public long Sequence;
     public long SendMicroseconds;
     public int Size;
+
+    /// <summary>The bytes sent between the packet before this one and this one whose arrival is never reported.</summary>
+    public int UnreportedBytes;
     public uint Ssrc;
     public int ProbeClusterId;
 

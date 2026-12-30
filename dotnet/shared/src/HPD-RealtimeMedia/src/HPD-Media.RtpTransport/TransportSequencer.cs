@@ -4,7 +4,7 @@ namespace HPD.Media.RtpTransport;
 
 /// <summary>
 /// The transport-wide sequencer (design section 3.3): the counter that numbers every RTP packet the egress loop sends, except a same-SSRC resend
-/// (which carries the number of its original), in the order they leave: media, RTX, padding and probes.
+/// (which carries the number of its original) and what the peer's feedback does not report, in the order they leave: media, RTX, padding and probes.
 /// </summary>
 /// <remarks>
 /// <para>
