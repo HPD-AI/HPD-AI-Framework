@@ -7,12 +7,16 @@ public static class GraphJournalEntries
     /// Checks an append a store is about to make: the entries are numbered on from <paramref name="expectedSequence"/>,
     /// a journal starts with <see cref="ExecutionStartedEntry"/>, and nothing follows <see cref="ExecutionEndedEntry"/>.
     /// </summary>
+    /// <param name="executionId">The execution whose journal it is.</param>
+    /// <param name="expectedSequence">The number of entries the journal holds.</param>
+    /// <param name="entries">The entries to append.</param>
+    /// <param name="ended">Whether the last entry the journal holds is <see cref="ExecutionEndedEntry"/>.</param>
     /// <exception cref="InvalidOperationException">The append would make the journal invalid.</exception>
     public static void ValidateAppend(
         string executionId,
         long expectedSequence,
         IReadOnlyList<GraphJournalEntry> entries,
-        IReadOnlyList<GraphJournalEntry>? existing)
+        bool ended)
     {
         if (entries.Count == 0)
             return;
@@ -27,7 +31,7 @@ public static class GraphJournalEntries
 
         if (expectedSequence == 0 && entries[0] is not ExecutionStartedEntry)
             throw new InvalidOperationException($"Journal of '{executionId}' must start with execution_started.");
-        if (existing is { Count: > 0 } && existing[^1] is ExecutionEndedEntry)
+        if (ended)
             throw new InvalidOperationException($"Journal of '{executionId}' has ended.");
         for (var index = 0; index < entries.Count - 1; index++)
         {

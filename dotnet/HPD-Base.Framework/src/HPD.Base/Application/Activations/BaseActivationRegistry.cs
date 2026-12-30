@@ -354,6 +354,13 @@ public sealed class BaseActivationContext
     /// <returns>A collection session that cannot escape this activation's principal and application graph.</returns>
     public BaseCollectionSession<T> Collection<T>(BaseCollection<T> collection) => _session.Collection(collection);
 
+    /// <summary>
+    /// Begins an atomic batch over any of the collections <see cref="Collection{T}"/> opens, through this activation's
+    /// principal-bound session. Like their writes, it is not fenced to the claim; guarded mutations are.
+    /// </summary>
+    /// <returns>An atomic batch that cannot escape this activation's principal and application graph.</returns>
+    public BaseBatchBuilder Atomic() => _session.Atomic();
+
     /// <summary>Gets installed lifecycle consumers through this activation's principal-bound session.</summary>
     public BaseSubjectLifecycleSession SubjectLifecycle => _session.SubjectLifecycle;
 

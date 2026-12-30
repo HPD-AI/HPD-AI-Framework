@@ -154,6 +154,7 @@ public static class HpdBaseWorkflowStoreExtensions
         return builder
             .AddCollection(HpdBaseWorkflowDefinition.Collection)
             .AddCollection(HpdBaseWorkflowRun.Collection)
+            .AddCollection(HpdBaseWorkflowRunBlock.Collection)
             .AddCollection(HpdBaseWorkflowJob.Collection);
     }
 

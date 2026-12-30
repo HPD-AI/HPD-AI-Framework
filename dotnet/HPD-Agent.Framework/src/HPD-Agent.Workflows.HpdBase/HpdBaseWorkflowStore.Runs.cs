@@ -6,10 +6,16 @@ using HPD.Graph.Abstractions.Journal;
 
 namespace HPD.Agent.Workflows.HpdBase;
 
-// One record for each run: its journal and its claim, changed only against the revision that was read.
+// One record for each run, with its claim and its journal's length, and one for each append to its journal. The run's
+// record is changed only against the revision that was read.
 public sealed partial class HpdBaseWorkflowStore : IGraphJournalStore
 {
     private static readonly DateTimeOffset Unclaimed = DateTimeOffset.UnixEpoch;
+
+    private const int ChangeAttempts = 20;
+    // A delete reads what it removes, which counts against what one HPD Base batch may read.
+    private const int MaximumBlocksPerDelete = 200;
+    private const int MaximumCharactersPerDelete = 4 * 1024 * 1024;
 
     private BaseCollectionSession<HpdBaseWorkflowRun> Runs => _session.Collection(HpdBaseWorkflowRun.Collection);
 
@@ -23,29 +29,37 @@ public sealed partial class HpdBaseWorkflowStore : IGraphJournalStore
     {
         ArgumentNullException.ThrowIfNull(entries);
         var frozen = entries.Select(GraphJournalEntries.Freeze).ToList();
-        long? conflict = null;
-        await ChangeAsync(executionId, run =>
+        for (var attempt = 0; attempt < ChangeAttempts; attempt++)
         {
+            var existing = await FindRunAsync(executionId, ct).ConfigureAwait(false);
+            var run = existing?.Value ?? NewRun(executionId);
             if (run.Length != expectedSequence)
-            {
-                conflict = run.Length;
-                return null;
-            }
+                throw new GraphJournalConflictException(executionId, expectedSequence, run.Length);
+            GraphJournalEntries.ValidateAppend(executionId, expectedSequence, frozen, run.Ended);
+            if (frozen.Count == 0)
+                return;
 
-            var journal = ReadJournal(run);
-            GraphJournalEntries.ValidateAppend(executionId, expectedSequence, frozen, journal.Count == 0 ? null : journal);
-            journal.AddRange(frozen);
-            var started = journal[0] as ExecutionStartedEntry;
-            return run with
+            var next = run with
             {
-                OwnerKey = started?.OwnerKey ?? string.Empty,
-                Journal = JsonSerializer.Serialize(journal, GraphJournalJsonSerializerContext.Default.ListGraphJournalEntry),
-                Length = journal.Count,
-                Ended = journal[^1] is ExecutionEndedEntry
+                OwnerKey = frozen[0] is ExecutionStartedEntry started ? started.OwnerKey ?? string.Empty : run.OwnerKey,
+                Length = expectedSequence + frozen.Count,
+                Ended = frozen[^1] is ExecutionEndedEntry
             };
-        }, create: expectedSequence == 0, ct).ConfigureAwait(false);
-        if (conflict is { } actual)
-            throw new GraphJournalConflictException(executionId, expectedSequence, actual);
+            var batch = _session.Atomic();
+            if (existing is null)
+                batch.Create(HpdBaseWorkflowRun.Collection, RunKey(executionId), next);
+            else
+                batch.Replace(HpdBaseWorkflowRun.Collection, RunKey(executionId), next, Revision(existing));
+            batch.Create(HpdBaseWorkflowRunBlock.Collection, BlockKey(executionId, expectedSequence), new HpdBaseWorkflowRunBlock
+            {
+                RunId = executionId, FirstSequence = expectedSequence, NextSequence = next.Length,
+                Entries = JsonSerializer.Serialize(frozen, GraphJournalJsonSerializerContext.Default.ListGraphJournalEntry)
+            });
+            if (await CommitAsync(batch, executionId, existing, ct).ConfigureAwait(false))
+                return;
+        }
+
+        throw KeptChanging(executionId);
     }
 
     async Task<IReadOnlyList<GraphJournalEntry>> IGraphJournalStore.ReadAsync(
@@ -54,9 +68,25 @@ public sealed partial class HpdBaseWorkflowStore : IGraphJournalStore
         CancellationToken ct)
     {
         ArgumentOutOfRangeException.ThrowIfNegative(fromSequence);
-        return await FindRunAsync(executionId, ct).ConfigureAwait(false) is { } record
-            ? ReadJournal(record.Value).Skip((int)Math.Min(fromSequence, record.Value.Length)).ToList()
-            : [];
+        if (await FindRunAsync(executionId, ct).ConfigureAwait(false) is not { } run)
+            return [];
+        var entries = new List<GraphJournalEntry>();
+        for (long next = 0; next < run.Value.Length;)
+        {
+            if (await FindBlockAsync(executionId, next, ct).ConfigureAwait(false) is not { } block)
+            {
+                // Removed while it was being read, or damaged.
+                return await FindRunAsync(executionId, ct).ConfigureAwait(false) is null
+                    ? []
+                    : throw new InvalidDataException($"The journal of run '{executionId}' has no entry {next}.");
+            }
+
+            if (block.NextSequence > fromSequence)
+                entries.AddRange(ReadEntries(block).Where(entry => entry.Sequence >= fromSequence));
+            next = block.NextSequence;
+        }
+
+        return entries;
     }
 
     async Task<GraphJournalClaim?> IGraphJournalStore.ClaimAsync(
@@ -113,7 +143,8 @@ public sealed partial class HpdBaseWorkflowStore : IGraphJournalStore
         foreach (var run in await ListRunsAsync(ct).ConfigureAwait(false))
         {
             if (run is { Length: > 0, Ended: false } && (ownerKey is null || run.OwnerKey == ownerKey) &&
-                ReadJournal(run) is [ExecutionStartedEntry started, ..])
+                await FindBlockAsync(run.RunId, 0, ct).ConfigureAwait(false) is { } block &&
+                ReadEntries(block) is [ExecutionStartedEntry started, ..])
             {
                 executions.Add(new GraphJournalExecution { ExecutionId = run.RunId, Started = started, Length = run.Length });
             }
@@ -124,8 +155,50 @@ public sealed partial class HpdBaseWorkflowStore : IGraphJournalStore
 
     async Task IGraphJournalStore.DeleteAsync(string executionId, CancellationToken ct)
     {
-        if (await FindRunAsync(executionId, ct).ConfigureAwait(false) is not null)
-            await Runs.DeleteAsync(RunKey(executionId), cancellationToken: ct).ConfigureAwait(false);
+        for (var attempt = 0; attempt < ChangeAttempts; attempt++)
+        {
+            if (await FindRunAsync(executionId, ct).ConfigureAwait(false) is not { } existing)
+                return;
+            var parts = new List<List<RecordId>>();
+            var characters = 0;
+            for (long next = 0; next < existing.Value.Length;)
+            {
+                if (await FindBlockAsync(executionId, next, ct).ConfigureAwait(false) is not { } block)
+                    break;
+                if (parts.Count == 0 || parts[^1].Count == MaximumBlocksPerDelete ||
+                    characters + block.Entries.Length > MaximumCharactersPerDelete)
+                {
+                    parts.Add([]);
+                    characters = 0;
+                }
+
+                parts[^1].Add(BlockKey(executionId, next));
+                characters += block.Entries.Length;
+                next = block.NextSequence;
+            }
+
+            // The last blocks go first and the run's own record with the first ones, so that a delete that stopped
+            // halfway is finished by another.
+            var unchanged = true;
+            for (var index = parts.Count - 1; index > 0 && unchanged; index--)
+            {
+                var part = _session.Atomic();
+                foreach (var id in parts[index])
+                    part.Delete(HpdBaseWorkflowRunBlock.Collection, id);
+                unchanged = await CommitAsync(part, executionId, existing, ct).ConfigureAwait(false);
+            }
+
+            if (!unchanged)
+                continue;
+            var batch = _session.Atomic();
+            batch.Delete(HpdBaseWorkflowRun.Collection, RunKey(executionId), Revision(existing));
+            foreach (var id in parts.FirstOrDefault() ?? [])
+                batch.Delete(HpdBaseWorkflowRunBlock.Collection, id);
+            if (await CommitAsync(batch, executionId, existing, ct).ConfigureAwait(false))
+                return;
+        }
+
+        throw KeptChanging(executionId);
     }
 
     async Task IGraphJournalStore.DeleteOwnedAsync(string ownerKey, CancellationToken ct)
@@ -134,7 +207,7 @@ public sealed partial class HpdBaseWorkflowStore : IGraphJournalStore
         foreach (var run in await ListRunsAsync(ct).ConfigureAwait(false))
         {
             if (run.OwnerKey == ownerKey)
-                await Runs.DeleteAsync(RunKey(run.RunId), cancellationToken: ct).ConfigureAwait(false);
+                await ((IGraphJournalStore)this).DeleteAsync(run.RunId, ct).ConfigureAwait(false);
         }
     }
 
@@ -155,35 +228,60 @@ public sealed partial class HpdBaseWorkflowStore : IGraphJournalStore
         CancellationToken ct)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(runId);
-        for (var attempt = 0; attempt < 20; attempt++)
+        for (var attempt = 0; attempt < ChangeAttempts; attempt++)
         {
             var existing = await FindRunAsync(runId, ct).ConfigureAwait(false);
             if (existing is null && !create)
                 return false;
-            var next = change(existing?.Value ?? new HpdBaseWorkflowRun
-            {
-                RunId = runId, OwnerKey = string.Empty, Journal = string.Empty, Length = 0, Ended = false,
-                ClaimedBy = string.Empty, ClaimToken = string.Empty, ClaimedUntil = Unclaimed
-            });
+            var next = change(existing?.Value ?? NewRun(runId));
             if (next is null)
                 return false;
             var saved = existing is null
-                ? await Runs.UpsertAsync(
-                    RunKey(runId), next, next, RecordUpsertExistenceCondition.CreateOnly, cancellationToken: ct)
-                    .ConfigureAwait(false)
-                : await Runs.UpsertAsync(
-                    RunKey(runId), next, next, RecordUpsertExistenceCondition.UpdateOnly,
-                    existing.Revision ?? throw new InvalidOperationException($"Run '{runId}' has no Base revision."), ct)
-                    .ConfigureAwait(false);
-            if (saved is BaseFailure<BaseUpsertResult<HpdBaseWorkflowRun>> failure &&
+                ? await Runs.CreateAsync(RunKey(runId), next, ct).ConfigureAwait(false)
+                : await Runs.ReplaceAsync(RunKey(runId), next, Revision(existing), ct).ConfigureAwait(false);
+            if (saved is BaseFailure<BaseRecord<HpdBaseWorkflowRun>> failure &&
                 failure.Status is OperationStatus.Conflict or OperationStatus.NotFound)
                 continue;
             saved.RequireValue();
             return true;
         }
 
-        throw new InvalidOperationException($"Run '{runId}' kept changing while it was being saved.");
+        throw KeptChanging(runId);
     }
+
+    // Commits; false when the run's record is no longer as it was read, and nothing was written.
+    private async Task<bool> CommitAsync(
+        BaseBatchBuilder batch,
+        string runId,
+        BaseRecord<HpdBaseWorkflowRun>? read,
+        CancellationToken ct)
+    {
+        var result = await batch.CommitAsync(ct).ConfigureAwait(false);
+        if (result is BaseSuccess<BaseBatchResult> { Value.Outcome: BaseRecordBatchOutcome.Committed })
+            return true;
+        if (result is BaseSuccess<BaseBatchResult> { Value.Outcome: BaseRecordBatchOutcome.RolledBack }
+            or BaseFailure<BaseBatchResult> { Status: OperationStatus.Conflict or OperationStatus.NotFound })
+        {
+            var now = await FindRunAsync(runId, ct).ConfigureAwait(false);
+            if (now?.Revision != read?.Revision)
+                return false;
+        }
+
+        result.RequireValue().RequireCommitted();
+        return true;
+    }
+
+    private static InvalidOperationException KeptChanging(string runId) =>
+        new($"Run '{runId}' kept changing while it was being saved.");
+
+    private static HpdBaseWorkflowRun NewRun(string runId) => new()
+    {
+        RunId = runId, OwnerKey = string.Empty, Length = 0, Ended = false,
+        ClaimedBy = string.Empty, ClaimToken = string.Empty, ClaimedUntil = Unclaimed
+    };
+
+    private static RevisionToken Revision(BaseRecord<HpdBaseWorkflowRun> run) =>
+        run.Revision ?? throw new InvalidOperationException($"Run '{run.Value.RunId}' has no Base revision.");
 
     private async Task<BaseRecord<HpdBaseWorkflowRun>?> FindRunAsync(string runId, CancellationToken ct)
     {
@@ -194,9 +292,20 @@ public sealed partial class HpdBaseWorkflowStore : IGraphJournalStore
             : result.RequireValue();
     }
 
-    private static List<GraphJournalEntry> ReadJournal(HpdBaseWorkflowRun run) => run.Journal.Length == 0
-        ? []
-        : JsonSerializer.Deserialize(run.Journal, GraphJournalJsonSerializerContext.Default.ListGraphJournalEntry) ?? [];
+    private async Task<HpdBaseWorkflowRunBlock?> FindBlockAsync(string runId, long firstSequence, CancellationToken ct)
+    {
+        var result = await _session.Collection(HpdBaseWorkflowRunBlock.Collection)
+            .GetAsync(BlockKey(runId, firstSequence), ct).ConfigureAwait(false);
+        return result is BaseFailure<BaseRecord<HpdBaseWorkflowRunBlock>> { Status: OperationStatus.NotFound }
+            ? null
+            : result.RequireValue().Value;
+    }
+
+    private static List<GraphJournalEntry> ReadEntries(HpdBaseWorkflowRunBlock block) =>
+        JsonSerializer.Deserialize(block.Entries, GraphJournalJsonSerializerContext.Default.ListGraphJournalEntry) ?? [];
+
+    private static RecordId BlockKey(string runId, long firstSequence) => RecordId.Create(
+        "block_" + Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes($"{runId}\0{firstSequence}"))));
 
     private static RecordId RunKey(string runId) => RecordId.Create(
         "run_" + Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(runId))));

@@ -15,3 +15,5 @@ public sealed class SqliteRuntimePolicyConformanceTests : RuntimeStorePolicyConf
 public sealed class SqliteRuntimeResultNormalizationConformanceTests : RuntimeStoreResultNormalizationConformanceTests<SqliteConformanceFixture> { }
 
 public sealed class SqliteRuntimeEventConformanceTests : RuntimeStoreEventConformanceTests<SqliteConformanceFixture> { }
+
+public sealed class SqliteRuntimeBatchCapacityConformanceTests : RuntimeStoreBatchCapacityConformanceTests<SqliteConformanceFixture> { }

@@ -38,9 +38,15 @@ All notable changes to the HPD AI Framework are documented in this file.
 - **`RtpCodecParameters` and `RtpCodecCapability` derive from the new `RtpCodec`**, and `RtpEncodingParameters.Codec` is an `RtpCodec`.
 - **A voice agent hangs up a call without audio both ways** once it connects. A direction that goes off later is waited for, as an audio bridge does.
 - **`CongestionControllerOptions.PeriodicAlrProbing` is removed.** The controller always probes, every 5 to 10 s, while its estimate is below the most the senders can use, whether or not it is application limited.
+- **HPD-Base batches take 16 MiB and 1,000 operations**, in the in-memory and SQLite stores and by default in the host (was 1 MiB and 100). A host narrows them with `Mutations.MaxCanonicalPayloadBytes` and `Mutations.MaxOperations`. An HTTP request body is still at most 1 MiB by default.
+- **Runs, graph executions and threads are stored in more records in HPD-Base, and databases written before are not read.** A journal's entries are in `hpd.agent.workflow-run-blocks` or `hpd.graph.journal-blocks`, one record per append, and a thread's messages in `hpd.agent.thread-messages`. There is no conversion.
+- **`BaseGraphJournalStore` takes a `BaseActivationContext`** in place of a collection session, and `BaseActivationContext.Atomic()` begins a batch. `GraphJournalEntries.ValidateAppend` takes whether the journal has ended in place of its entries.
 
 ### Fixes
 
+- **A long workflow run, graph execution or thread in HPD-Base could no longer be saved.** Every step saved the whole journal again, so a run with 50 KB per step stopped at its 11th step, and a thread stopped at about 9,600 messages. A save now writes only what it adds, and takes as long in a thread of 20,000 messages as in a short one.
+- **A message larger than 1 MB can be saved in HPD-Base.** Plain text may have up to about 15 MB; text with many quotation marks, such as JSON, takes more room and may have less.
+- **A large HPD-Base record could be created but not replaced or deleted**, as a batch could read only 8 MiB of the records it changes. It is now 64 MiB.
 - **Keys in `appsettings.json` went missing in an application with many open agent runtimes**, on .NET 10 on Linux, and nothing was logged. Each runtime watched the files itself and used up the user's 128 inotify instances. Runtimes that are open together now share one configuration. A file that cannot be watched is read once, with a warning, and one that cannot be read is logged as an error by name, without its text; an unreadable file no longer hides the others.
 - **An agent runtime asks the application's own `IConfiguration` for secrets**, when its services have one, before `appsettings.json` and the user secrets it loads itself. Hosted runtimes therefore see sources such as `appsettings.Development.json`.
 - **The SQLite store of HPD-Base left a database connection open** when a call was cancelled, or failed, while the connection was being checked. The connections added up, and on Windows the database file stayed in use after the store was disposed.

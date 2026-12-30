@@ -24,8 +24,9 @@ public sealed class HpdBaseSessionStore : ISessionStore, IThreadDeltaStore
     private const int ReceiptAttempts = 5;
     private const int MaximumAtomicAppendEvents = 98;
 
-    // An HPD Base batch takes 1 MiB. The rest is for the thread's own record, which holds its descriptor and message IDs.
-    private const int PartitionPayloadBytes = 600 * 1024;
+    // An HPD Base batch takes 16 MiB. Smaller ones let other writers have their turn, and leave room for the thread's own
+    // record.
+    private const int PartitionPayloadBytes = 4 * 1024 * 1024;
     private const int EventIdentityBytes = 1024;
 
     // A read of few events gets at most this many blocks by ID, one call for each, before it queries for the rest.
@@ -486,17 +487,20 @@ public sealed class HpdBaseSessionStore : ISessionStore, IThreadDeltaStore
                 ThreadSequenceNumber = state.Head + index + 1
             }).ToArray();
             ThreadDescriptor descriptor = state.Descriptor;
+            HashSet<string> newMessages = await FindNewMessagesAsync(
+                thread, existing is null, committed, cancellationToken).ConfigureAwait(false);
+            var counted = new HashSet<string>(StringComparer.Ordinal);
             foreach (AgentEvent evt in committed)
             {
                 descriptor = ThreadDescriptorProjection.Apply(
                     thread,
                     descriptor,
-                    state.MessageIds,
                     evt,
-                    evt.ThreadSequenceNumber);
+                    evt.ThreadSequenceNumber,
+                    ThreadDescriptorProjection.MessageId(evt) is { } id && newMessages.Contains(id) && counted.Add(id));
             }
 
-            HpdBaseThreadRecord threadRecord = ToRecord(thread, descriptor, state.MessageIds);
+            HpdBaseThreadRecord threadRecord = ToRecord(thread, descriptor);
             HpdBaseThreadEventBlock block = ToBlock(
                 thread,
                 committed[0].ThreadSequenceNumber,
@@ -538,25 +542,22 @@ public sealed class HpdBaseSessionStore : ISessionStore, IThreadDeltaStore
                         });
                 }
             }
+            foreach (string messageId in newMessages)
+            {
+                batch.Create(
+                    HpdBaseThreadMessage.Collection,
+                    MessageRecordId(thread, messageId),
+                    new HpdBaseThreadMessage
+                    {
+                        SessionId = thread.SessionId,
+                        ThreadId = thread.ThreadId,
+                        MessageId = messageId,
+                    });
+            }
             if (existing is null)
-            {
-                batch.Upsert(
-                    HpdBaseThreadRecord.Collection,
-                    ThreadRecordId(thread),
-                    threadRecord,
-                    threadRecord,
-                    RecordUpsertExistenceCondition.CreateOnly);
-            }
+                batch.Create(HpdBaseThreadRecord.Collection, ThreadRecordId(thread), threadRecord);
             else
-            {
-                batch.Upsert(
-                    HpdBaseThreadRecord.Collection,
-                    ThreadRecordId(thread),
-                    threadRecord,
-                    threadRecord,
-                    RecordUpsertExistenceCondition.UpdateOnly,
-                    existing.Revision);
-            }
+                batch.Replace(HpdBaseThreadRecord.Collection, ThreadRecordId(thread), threadRecord, existing.Revision);
 
             try
             {
@@ -611,8 +612,9 @@ public sealed class HpdBaseSessionStore : ISessionStore, IThreadDeltaStore
         long bytes = 0;
         foreach (AgentEvent evt in events)
         {
-            // An event has an identity record, and an execution's start one more.
-            int eventRecords = ThreadExecutionStart.From(thread, evt) is null ? 1 : 2;
+            // An event has an identity record, and an execution's start or a message one more.
+            int eventRecords = ThreadExecutionStart.From(thread, evt) is null &&
+                               ThreadDescriptorProjection.MessageId(evt) is null ? 1 : 2;
             // A block stores its events as JSON strings inside a JSON string, so each is escaped twice.
             long eventBytes = EventIdentityBytes * eventRecords + JsonEncodedText.Encode(
                 JsonEncodedText.Encode(EventCodec.Serialize(evt)).Value).EncodedUtf8Bytes.Length;
@@ -884,6 +886,7 @@ public sealed class HpdBaseSessionStore : ISessionStore, IThreadDeltaStore
         await DeleteEventIdentitiesAsync(thread, cancellationToken)
             .ConfigureAwait(false);
         await DeleteExecutionStartsAsync(thread, cancellationToken).ConfigureAwait(false);
+        await DeleteMessagesAsync(thread, cancellationToken).ConfigureAwait(false);
         await DeleteEventBlocksAsync(thread, cancellationToken).ConfigureAwait(false);
         await DeleteThreadDeltasAsync(thread, cancellationToken).ConfigureAwait(false);
     }
@@ -983,6 +986,29 @@ public sealed class HpdBaseSessionStore : ISessionStore, IThreadDeltaStore
                 record.Id,
                 cancellationToken: cancellationToken).ConfigureAwait(false);
         }
+    }
+
+    /// <summary>The messages the events are the first of. The append is refused if the thread has changed since.</summary>
+    private async ValueTask<HashSet<string>> FindNewMessagesAsync(
+        ThreadKey thread,
+        bool threadIsNew,
+        IEnumerable<AgentEvent> events,
+        CancellationToken cancellationToken)
+    {
+        var messages = events.Select(ThreadDescriptorProjection.MessageId).OfType<string>().ToHashSet(StringComparer.Ordinal);
+        if (threadIsNew)
+            return messages;
+        foreach (string messageId in messages.ToArray())
+        {
+            if (await GetRecordAsync(
+                    HpdBaseThreadMessage.Collection,
+                    MessageRecordId(thread, messageId),
+                    cancellationToken).ConfigureAwait(false) is not null)
+            {
+                messages.Remove(messageId);
+            }
+        }
+        return messages;
     }
 
     /// <summary>The first of the event IDs that the thread's journal has, or null.</summary>
@@ -1147,6 +1173,25 @@ public sealed class HpdBaseSessionStore : ISessionStore, IThreadDeltaStore
         }
     }
 
+    private async Task DeleteMessagesAsync(ThreadKey thread, CancellationToken cancellationToken)
+    {
+        var ids = new List<RecordId>();
+        await foreach (BaseRecord<HpdBaseThreadMessage> record in QueryRecordsAsync(
+                           HpdBaseThreadMessage.Collection,
+                           query => query
+                               .Where(HpdBaseThreadMessage.Fields.SessionId, thread.SessionId)
+                               .Where(HpdBaseThreadMessage.Fields.ThreadId, thread.ThreadId)
+                               .OrderBy(HpdBaseThreadMessage.Fields.MessageId),
+                           cancellationToken).ConfigureAwait(false))
+        {
+            ids.Add(record.Id);
+        }
+
+        BaseCollectionSession<HpdBaseThreadMessage> collection = _session.Collection(HpdBaseThreadMessage.Collection);
+        foreach (RecordId id in ids)
+            await collection.DeleteAsync(id, cancellationToken: cancellationToken).ConfigureAwait(false);
+    }
+
     private async Task DeleteEventIdentitiesAsync(
         ThreadKey thread,
         CancellationToken cancellationToken)
@@ -1224,8 +1269,7 @@ public sealed class HpdBaseSessionStore : ISessionStore, IThreadDeltaStore
 
     private static HpdBaseThreadRecord ToRecord(
         ThreadKey thread,
-        ThreadDescriptor descriptor,
-        IEnumerable<string> messageIds)
+        ThreadDescriptor descriptor)
     {
         return new HpdBaseThreadRecord
         {
@@ -1236,9 +1280,6 @@ public sealed class HpdBaseSessionStore : ISessionStore, IThreadDeltaStore
             DescriptorPayload = JsonSerializer.Serialize(
                 descriptor,
                 SessionJsonContext.Combined.ThreadDescriptor),
-            MessageIdsPayload = JsonSerializer.Serialize(
-                messageIds.Order(StringComparer.Ordinal).ToArray(),
-                HpdAgentStoreJsonContext.Default.StringArray),
         };
     }
 
@@ -1248,20 +1289,6 @@ public sealed class HpdBaseSessionStore : ISessionStore, IThreadDeltaStore
     {
         ThreadKey thread = new(record.SessionId, record.ThreadId);
         ThreadDescriptor descriptor = DeserializeDescriptor(record, thread);
-        string[] messageIds;
-        try
-        {
-            messageIds = JsonSerializer.Deserialize(
-                    record.MessageIdsPayload,
-                    HpdAgentStoreJsonContext.Default.StringArray)
-                ?? throw new JsonException("Thread message IDs were JSON null.");
-        }
-        catch (JsonException exception)
-        {
-            throw new InvalidDataException(
-                $"Thread '{thread.ThreadId}' contains invalid message-ID metadata.",
-                exception);
-        }
         if (descriptor.Head != record.Head)
         {
             throw new InvalidDataException(
@@ -1271,7 +1298,6 @@ public sealed class HpdBaseSessionStore : ISessionStore, IThreadDeltaStore
         return new ThreadJournalState(
             descriptor.Head,
             descriptor,
-            messageIds.ToHashSet(StringComparer.Ordinal),
             revision);
     }
 
@@ -1471,6 +1497,13 @@ public sealed class HpdBaseSessionStore : ISessionStore, IThreadDeltaStore
             "thread-event-identity",
             $"{thread.SessionId}\0{thread.ThreadId}\0{eventId}"));
 
+    private static RecordId MessageRecordId(
+        ThreadKey thread,
+        string messageId) =>
+        RecordId.Create(HashKey(
+            "thread-message",
+            $"{thread.SessionId}\0{thread.ThreadId}\0{messageId}"));
+
     private static RecordId ExecutionStartRecordId(
         ThreadKey thread,
         string threadExecutionId) =>
@@ -1507,7 +1540,6 @@ public sealed class HpdBaseSessionStore : ISessionStore, IThreadDeltaStore
     private sealed record ThreadJournalState(
         long Head,
         ThreadDescriptor Descriptor,
-        HashSet<string> MessageIds,
         RevisionToken? Revision)
     {
         public static ThreadJournalState Empty(ThreadKey thread) =>
@@ -1525,7 +1557,6 @@ public sealed class HpdBaseSessionStore : ISessionStore, IThreadDeltaStore
                     null,
                     null,
                     new Dictionary<string, object>(StringComparer.Ordinal)),
-                new HashSet<string>(StringComparer.Ordinal),
                 null);
     }
 }

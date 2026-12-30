@@ -19,6 +19,7 @@ public static class HpdBaseAgentStoreExtensions
             .AddCollection(HpdBaseAgentDefinition.Collection)
             .AddCollection(HpdBaseSessionRecord.Collection)
             .AddCollection(HpdBaseThreadRecord.Collection)
+            .AddCollection(HpdBaseThreadMessage.Collection)
             .AddCollection(HpdBaseThreadEventBlock.Collection)
             .AddCollection(HpdBaseThreadEventIdentity.Collection)
             .AddCollection(HpdBaseThreadExecutionStart.Collection)

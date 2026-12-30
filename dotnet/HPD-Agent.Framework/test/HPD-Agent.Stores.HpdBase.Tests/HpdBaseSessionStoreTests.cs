@@ -804,7 +804,9 @@ public sealed class HpdBaseSessionStoreTests
 
             await store.AppendThreadEventsAsync(thread, [Started(thread, "next")]);
 
-            calls.Should().Equal(nameof(IBaseRecordRuntime.GetAsync), nameof(IBaseRecordRuntime.BatchAsync));
+            // The thread's record, whether the message is new, and the save.
+            calls.Should().Equal(
+                nameof(IBaseRecordRuntime.GetAsync), nameof(IBaseRecordRuntime.GetAsync), nameof(IBaseRecordRuntime.BatchAsync));
         });
     }
 
@@ -982,6 +984,46 @@ public sealed class HpdBaseSessionStoreTests
         var calls = new List<string>();
         faults.BeforeCall = (name, _) => calls.Add(name);
         return calls;
+    }
+
+    [Fact]
+    public async Task Append_StoresAMessageOfSeveralMegabytes()
+    {
+        await WithFaultsAsync(async (store, _) =>
+        {
+            ThreadKey thread = await JournalAsync(store, 0);
+            // JSON is escaped at every level it is stored in, so it takes far more room than it has characters.
+            string text = string.Concat(Enumerable.Repeat("{\"name\":\"value\"},", 180_000));
+
+            await store.AppendThreadEventsAsync(thread, [Delta(thread, "message-1", text)]);
+
+            var stored = new List<AgentEvent>();
+            await foreach (ThreadEventBatch batch in store.ReadThreadEventsAsync(thread, new ThreadEventReadRequest(new ThreadJournalCursor(0))))
+                stored.AddRange(batch.Events);
+            stored.OfType<TextDeltaEvent>().Should().ContainSingle().Which.Text.Should().Be(text);
+        });
+    }
+
+    [Fact]
+    public async Task Append_CountsAMessageOnce_InALongThread()
+    {
+        await WithFaultsAsync(async (store, _) =>
+        {
+            ThreadKey thread = await JournalAsync(store, 0);
+            int before = (await store.GetThreadAsync(thread))!.MessageCount;
+            // The IDs alone are more than one mebibyte.
+            string[] ids = Enumerable.Range(0, 1470).Select(static index => $"message-{index}-" + new string('x', 900)).ToArray();
+            foreach (string[] part in ids.Chunk(98))
+                await store.AppendThreadEventsAsync(thread, part.Select(id => (AgentEvent)Started(thread, id)).ToArray());
+            await store.AppendThreadEventsAsync(
+                thread, [Started(thread, ids[0]) with { EventId = "again-1" }, Started(thread, "last"), Started(thread, "last") with { EventId = "again-2" }]);
+
+            (await store.GetThreadAsync(thread))!.MessageCount.Should().Be(before + ids.Length + 1);
+
+            await store.DeleteThreadAsync(thread.SessionId, thread.ThreadId);
+            await store.AppendThreadEventsAsync(thread, [Created(thread), Started(thread, ids[0])]);
+            (await store.GetThreadAsync(thread))!.MessageCount.Should().Be(1);
+        });
     }
 
     private static ThreadCreatedEvent Created(ThreadKey thread) => new(

@@ -222,6 +222,36 @@ public sealed class GraphJournalStoreTests : IAsyncLifetime
         new FileInfo(path).Length.Should().Be(length);
     }
 
+    [Theory(Timeout = 60_000)]
+    [InlineData("memory")]
+    [InlineData("json")]
+    [InlineData("base")]
+    public async Task AJournalGrowsPastWhatOneWriteMayHold_AndIsRemovedWhole(string kind)
+    {
+        var store = await StoreAsync(kind);
+        var text = new string('x', 200_000);
+        for (var round = 0; round < 2; round++)
+        {
+            await store.AppendAsync("long", 0, [Started()]);
+            for (var step = 1; step <= 120; step++)
+            {
+                await store.AppendAsync("long", step,
+                [
+                    new NodeSettledEntry
+                    {
+                        Sequence = step, NodePath = "n" + step, Outcome = GraphNodeOutcome.Succeeded,
+                        Commit = new GraphNodeCommit { SharedData = new Dictionary<string, GraphJournalValue> { ["text"] = GraphJournalValue.Of(text) } }
+                    }
+                ]);
+            }
+
+            (await store.ReadAsync("long")).Select(entry => entry.Sequence).Should().Equal(Enumerable.Range(0, 121).Select(step => (long)step));
+            (await store.ReadAsync("long", 119)).Select(entry => entry.Sequence).Should().Equal(119, 120);
+            await store.DeleteAsync("long");
+            (await store.ReadAsync("long")).Should().BeEmpty();
+        }
+    }
+
     [Fact(Timeout = 60_000)]
     public async Task ABaseStoreOnSqliteListsMoreExecutionsThanOnePage()
     {

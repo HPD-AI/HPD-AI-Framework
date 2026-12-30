@@ -12,6 +12,7 @@ namespace HPD.Agent.Stores.HpdBase;
 [JsonSerializable(typeof(HpdBaseAgentDefinition))]
 [JsonSerializable(typeof(HpdBaseSessionRecord))]
 [JsonSerializable(typeof(HpdBaseThreadRecord))]
+[JsonSerializable(typeof(HpdBaseThreadMessage))]
 [JsonSerializable(typeof(HpdBaseThreadEventBlock))]
 [JsonSerializable(typeof(HpdBaseThreadEventIdentity))]
 [JsonSerializable(typeof(HpdBaseThreadExecutionStart))]

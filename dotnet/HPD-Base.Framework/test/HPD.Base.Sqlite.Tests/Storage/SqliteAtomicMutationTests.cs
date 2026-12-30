@@ -854,8 +854,8 @@ public sealed class SqliteAtomicMutationTests
         store.Capabilities.Batch.Should().BeEquivalentTo(new StoreBatchCapability
         {
             Modes = [BaseRecordBatchExecutionMode.Atomic],
-            MaxOperations = 100,
-            MaxCanonicalPayloadBytes = 1_048_576,
+            MaxOperations = 1_000,
+            MaxCanonicalPayloadBytes = 16_777_216,
             MinimumAcquisitionTimeout = TimeSpan.FromSeconds(1),
             MinimumTransactionTimeout = TimeSpan.FromSeconds(1),
             MinimumCommitCompletionTimeout = TimeSpan.FromSeconds(1),

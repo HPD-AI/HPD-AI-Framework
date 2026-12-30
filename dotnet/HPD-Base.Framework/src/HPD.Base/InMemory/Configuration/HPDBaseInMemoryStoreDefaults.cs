@@ -18,7 +18,7 @@ internal static class HPDBaseInMemoryDefaults
     /// <summary>The default diagnostic reference id contributed by the package.</summary>
     public const string DefaultDiagnosticRefId = "hpd.base.inmemory.diagnostics";
     /// <summary>The maximum operation count advertised for one ordered batch.</summary>
-    public const int MaximumBatchOperations = 100;
+    public const int MaximumBatchOperations = 1_000;
     /// <summary>The maximum canonical payload size advertised for one ordered batch.</summary>
-    public const long MaximumBatchCanonicalPayloadBytes = 1_048_576;
+    public const long MaximumBatchCanonicalPayloadBytes = 16_777_216;
 }

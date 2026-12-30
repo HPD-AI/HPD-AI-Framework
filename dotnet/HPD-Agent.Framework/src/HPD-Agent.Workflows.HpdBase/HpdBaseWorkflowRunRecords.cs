@@ -3,7 +3,10 @@ using HPD.Base;
 
 namespace HPD.Agent.Workflows.HpdBase;
 
-/// <summary>The journal of a workflow run, whose session it belongs to, and who is running it.</summary>
+/// <summary>
+/// A workflow run: how long its journal is, whose session it belongs to, and who is running it. The entries are in
+/// <see cref="HpdBaseWorkflowRunBlock"/>s, so that an append writes only what it adds.
+/// </summary>
 [BaseCollection(
     "hpd.agent.workflow-runs",
     typeof(HpdWorkflowStoreJsonContext),
@@ -23,10 +26,7 @@ public sealed partial record HpdBaseWorkflowRun
     [BaseField("workflow-run-owner-key")]
     public required string OwnerKey { get; init; }
 
-    /// <summary>The journal entries, as a JSON array; empty until the run is journaled.</summary>
-    [BaseField("workflow-run-journal")]
-    public required string Journal { get; init; }
-
+    /// <summary>The number of journal entries.</summary>
     [BaseField("workflow-run-journal-length")]
     public required long Length { get; init; }
 
@@ -43,4 +43,32 @@ public sealed partial record HpdBaseWorkflowRun
     [BaseField("workflow-run-claimed-until")]
     [JsonConverter(typeof(BaseUtcDateTimeJsonConverter))]
     public required DateTimeOffset ClaimedUntil { get; init; }
+}
+
+/// <summary>The entries of one append to a run's journal. Its ID names the run and the first entry.</summary>
+[BaseCollection(
+    "hpd.agent.workflow-run-blocks",
+    typeof(HpdWorkflowStoreJsonContext),
+    Name = "HPD Agent workflow run journal blocks")]
+public sealed partial record HpdBaseWorkflowRunBlock
+{
+    [BaseField(
+        "workflow-run-block-run-id",
+        Operators = BaseFieldOperator.Equal | BaseFieldOperator.Order,
+        Presence = BaseFieldPresence.Required,
+        Nullability = BaseFieldNullability.NonNullable,
+        MinimumUtf8Bytes = 1,
+        MaximumUtf8Bytes = 512)]
+    public required string RunId { get; init; }
+
+    [BaseField("workflow-run-block-first-sequence")]
+    public required long FirstSequence { get; init; }
+
+    /// <summary>The sequence number after the last entry, which is where the next block starts.</summary>
+    [BaseField("workflow-run-block-next-sequence")]
+    public required long NextSequence { get; init; }
+
+    /// <summary>The entries, as a JSON array.</summary>
+    [BaseField("workflow-run-block-entries")]
+    public required string Entries { get; init; }
 }

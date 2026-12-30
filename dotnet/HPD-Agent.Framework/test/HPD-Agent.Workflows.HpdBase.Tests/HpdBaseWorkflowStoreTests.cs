@@ -102,6 +102,88 @@ public sealed class HpdBaseWorkflowStoreTests
         }
     }
 
+    [Fact]
+    public async Task WorkflowStore_AppendsToALongRun_AndRemovesAllOfIt()
+    {
+        string database = TemporaryDatabase();
+        try
+        {
+            await using ServiceProvider services = await CreateProviderAsync(database);
+            var store = (IGraphJournalStore)services.GetRequiredService<IGraphDefinitionStore>();
+            await store.AppendAsync("r", 0, [Started()]);
+            // More than one save may hold, and more steps than one delete removes.
+            var text = new string('x', 100_000);
+            for (var step = 1; step <= 200; step++)
+                await store.AppendAsync("r", step, [Settled(step, text)]);
+
+            var journal = await store.ReadAsync("r");
+            journal.Select(static entry => entry.Sequence).Should().Equal(Enumerable.Range(0, 201).Select(static step => (long)step));
+            ((NodeSettledEntry)journal[^1]).Commit.SharedData["text"].ToJson().GetString().Should().Be(text);
+            (await store.ReadAsync("r", 199)).Select(static entry => entry.Sequence).Should().Equal(199, 200);
+            (await store.ListUnfinishedAsync("s")).Should().ContainSingle().Which.Length.Should().Be(201);
+
+            await store.DeleteAsync("r");
+            (await store.ReadAsync("r")).Should().BeEmpty();
+            var records = services.GetRequiredService<IBaseSessionFactory>().For(new PrincipalContext
+            {
+                AuthenticationState = PrincipalAuthenticationState.System, SubjectKind = AccessSubjectKind.System, SubjectId = "tests"
+            });
+            var left = 0;
+            await foreach (var _ in records.Collection(HpdBaseWorkflowRunBlock.Collection).Query().StreamAsync(int.MaxValue))
+                left++;
+            left.Should().Be(0);
+        }
+        finally
+        {
+            ClearDatabase(database);
+        }
+    }
+
+    [Fact]
+    public async Task WorkflowStore_AppendsOnceWhenManyAppendTheSameStep_WhileAClaimIsRenewed()
+    {
+        string database = TemporaryDatabase();
+        try
+        {
+            await using ServiceProvider services = await CreateProviderAsync(database);
+            var store = (IGraphJournalStore)services.GetRequiredService<IGraphDefinitionStore>();
+            await store.AppendAsync("r", 0, [Started()]);
+            var claim = (await store.ClaimAsync("r", "one", TimeSpan.FromMinutes(1)))!;
+            for (var step = 1; step <= 5; step++)
+            {
+                var at = step;
+                var renewing = Task.Run(async () => (await store.RenewAsync(claim, TimeSpan.FromMinutes(1))).Should().NotBeNull());
+                var appended = await Task.WhenAll(Enumerable.Range(0, 4).Select(_ => Task.Run(async () =>
+                {
+                    try { await store.AppendAsync("r", at, [Settled(at, "x")]); return true; }
+                    catch (GraphJournalConflictException) { return false; }
+                })));
+                await renewing;
+                appended.Count(static one => one).Should().Be(1);
+            }
+
+            (await store.ReadAsync("r")).Should().HaveCount(6);
+        }
+        finally
+        {
+            ClearDatabase(database);
+        }
+    }
+
+    private static ExecutionStartedEntry Started() => new()
+    {
+        Sequence = 0, At = DateTimeOffset.UtcNow, GraphId = "post", GraphVersion = "1", GraphChecksum = "c", OwnerKey = "s"
+    };
+
+    private static NodeSettledEntry Settled(long sequence, string text) => new()
+    {
+        Sequence = sequence, At = DateTimeOffset.UtcNow, NodePath = "write" + sequence, Outcome = GraphNodeOutcome.Succeeded,
+        Commit = new GraphNodeCommit
+        {
+            SharedData = new Dictionary<string, GraphJournalValue> { ["text"] = GraphJournalValue.Of(text) }
+        }
+    };
+
     private sealed class Runner(Func<QueuedWorkflowRun, CancellationToken, Task> run) : IWorkflowJobRunner
     {
         public Task RunAsync(QueuedWorkflowRun job, CancellationToken cancellationToken) => run(job, cancellationToken);

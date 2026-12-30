@@ -29,3 +29,7 @@ public sealed class InMemoryRuntimeResultNormalizationConformanceTests : Runtime
 public sealed class InMemoryRuntimeEventConformanceTests : RuntimeStoreEventConformanceTests<InMemoryConformanceFixture>
 {
 }
+
+public sealed class InMemoryRuntimeBatchCapacityConformanceTests : RuntimeStoreBatchCapacityConformanceTests<InMemoryConformanceFixture>
+{
+}

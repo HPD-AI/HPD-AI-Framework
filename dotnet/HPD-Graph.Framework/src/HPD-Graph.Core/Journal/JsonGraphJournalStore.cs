@@ -50,7 +50,7 @@ public sealed class JsonGraphJournalStore : IGraphJournalStore
         var (length, last) = Scan(path, cutHalfWrittenLine: true);
         if (length != expectedSequence)
             throw new GraphJournalConflictException(executionId, expectedSequence, length);
-        GraphJournalEntries.ValidateAppend(executionId, expectedSequence, entries, last is null ? null : [last]);
+        GraphJournalEntries.ValidateAppend(executionId, expectedSequence, entries, last is ExecutionEndedEntry);
         if (entries.Count == 0)
             return;
 

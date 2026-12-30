@@ -2377,9 +2377,11 @@ internal sealed class DefaultBaseMutationProcessor(
             MaximumStatements = 1_024,
             MaximumBranches = 1,
             MaximumExpressionNodes = 1,
-            MaximumSelectedBytes = MinLong(static value => value.MaximumSelectedBytes, 8_388_608),
+            // The records a batch changes, as they are before it: a batch that deletes several names them in a few bytes,
+            // and each may be as large as a batch can write.
+            MaximumSelectedBytes = MinLong(static value => value.MaximumSelectedBytes, 67_108_864),
             MaximumEvidenceBytes = MinLong(static value => value.MaximumEvidenceBytes, 8_388_608),
-            MaximumTransientBytes = MinLong(static value => value.MaximumTransientBytes, 67_108_864),
+            MaximumTransientBytes = MinLong(static value => value.MaximumTransientBytes, 268_435_456),
             MaximumReadIntervals = MinInt(static value => value.MaximumReadIntervals, 1_024),
             MaximumSubjectValidations = MinInt(static value => value.MaximumReferencesPerMutation, 1_024),
             MaximumAuthorityReads = MinInt(static value => value.MaximumAuthorityReads, 1_024),

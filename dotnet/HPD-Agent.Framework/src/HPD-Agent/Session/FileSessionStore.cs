@@ -796,7 +796,7 @@ public sealed class FileSessionStore : ISessionStore, IThreadDeltaStore
                 foreach (var evt in committed)
                 {
                     _eventIds.Add(evt.EventId);
-                    descriptor = ThreadDescriptorProjection.Apply(_key, descriptor, _messageIds, evt, evt.ThreadSequenceNumber);
+                    descriptor = ThreadDescriptorProjection.Apply(_key, descriptor, evt, evt.ThreadSequenceNumber, AddsMessage(evt));
                     if (ThreadExecutionStart.From(_key, evt) is { } start)
                         _executionStarts.Add(start);
                 }
@@ -913,6 +913,9 @@ public sealed class FileSessionStore : ISessionStore, IThreadDeltaStore
             signal.TrySetException(new ThreadDeletedException(_key));
         }
 
+        private bool AddsMessage(AgentEvent evt) =>
+            ThreadDescriptorProjection.MessageId(evt) is { } id && _messageIds.Add(id);
+
         private async ValueTask EnsureInitializedAsync(CancellationToken cancellationToken)
         {
             if (_initialized)
@@ -1021,7 +1024,7 @@ public sealed class FileSessionStore : ISessionStore, IThreadDeltaStore
                     var expected = (descriptor?.Head ?? 0) + 1;
                     if (evt.ThreadSequenceNumber != expected || !_eventIds.Add(evt.EventId))
                         throw new InvalidDataException($"Journal '{path}' has non-contiguous positions or duplicate EventIds.");
-                    descriptor = ThreadDescriptorProjection.Apply(_key, descriptor, _messageIds, evt, expected);
+                    descriptor = ThreadDescriptorProjection.Apply(_key, descriptor, evt, expected, AddsMessage(evt));
                     if (ThreadExecutionStart.From(_key, evt) is { } start)
                         _executionStarts.Add(start);
                     index.Append(expected).Append('\t').Append(evt.EventId).Append('\t').Append(currentStart).Append('\n');

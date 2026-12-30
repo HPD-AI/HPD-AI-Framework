@@ -5,7 +5,10 @@ using HPD.Graph.Abstractions.Journal;
 
 namespace HPD.Graph.Base;
 
-/// <summary>The journal of one graph execution, what it belongs to, and who is running it.</summary>
+/// <summary>
+/// One graph execution: how long its journal is, what it belongs to, and who is running it. The entries are in
+/// <see cref="BaseGraphJournalBlockRecord"/>s, so that an append writes only what it adds.
+/// </summary>
 [BaseCollection("hpd.graph.journals", typeof(BaseGraphActivationJsonContext), Name = "HPD Graph execution journals")]
 public sealed partial record BaseGraphJournalRecord
 {
@@ -22,10 +25,6 @@ public sealed partial record BaseGraphJournalRecord
     /// <summary>Gets what the execution belongs to, such as a session; empty when nothing, or until it is journaled.</summary>
     [BaseField("hpd.graph.journal.owner-key")]
     public required string OwnerKey { get; init; }
-
-    /// <summary>Gets the journal entries as a JSON array; empty until the execution is journaled.</summary>
-    [BaseField("hpd.graph.journal.entries")]
-    public required string Journal { get; init; }
 
     /// <summary>Gets the number of entries.</summary>
     [BaseField("hpd.graph.journal.length")]
@@ -49,10 +48,38 @@ public sealed partial record BaseGraphJournalRecord
     public required DateTimeOffset ClaimedUntil { get; init; }
 }
 
+/// <summary>The entries of one append to a graph execution's journal. Its id names the execution and the first entry.</summary>
+[BaseCollection("hpd.graph.journal-blocks", typeof(BaseGraphActivationJsonContext), Name = "HPD Graph execution journal blocks")]
+public sealed partial record BaseGraphJournalBlockRecord
+{
+    /// <summary>Gets the execution's id.</summary>
+    [BaseField(
+        "hpd.graph.journal-block.execution-id",
+        Operators = BaseFieldOperator.Equal | BaseFieldOperator.Order,
+        Presence = BaseFieldPresence.Required,
+        Nullability = BaseFieldNullability.NonNullable,
+        MinimumUtf8Bytes = 1,
+        MaximumUtf8Bytes = 512)]
+    public required string ExecutionId { get; init; }
+
+    /// <summary>Gets the sequence number of the first entry.</summary>
+    [BaseField("hpd.graph.journal-block.first-sequence")]
+    public required long FirstSequence { get; init; }
+
+    /// <summary>Gets the sequence number after the last entry, which is where the next block starts.</summary>
+    [BaseField("hpd.graph.journal-block.next-sequence")]
+    public required long NextSequence { get; init; }
+
+    /// <summary>Gets the entries as a JSON array.</summary>
+    [BaseField("hpd.graph.journal-block.entries")]
+    public required string Entries { get; init; }
+}
+
 /// <summary>
 /// Keeps graph execution journals in HPD.Base: one <see cref="BaseGraphJournalRecord"/> per execution, holding its
-/// journal and its claim. Every change is written against the revision that was read, so an append lands only on the
-/// journal it was checked against, and a claim is taken only from the claim that was seen.
+/// claim and its journal's length, and one <see cref="BaseGraphJournalBlockRecord"/> per append. Every change is
+/// written against the revision that was read, so an append lands only on the journal it was checked against, and a
+/// claim is taken only from the claim that was seen.
 /// </summary>
 public sealed class BaseGraphJournalStore : IGraphJournalStore
 {
@@ -66,22 +93,51 @@ public sealed class BaseGraphJournalStore : IGraphJournalStore
         SubjectId = "hpd-graph-journals",
     };
 
+    private const int MaximumAttempts = 20;
+    // A delete reads what it removes, which counts against what one HPD Base batch may read.
+    private const int MaximumBlocksPerDelete = 200;
+    private const int MaximumCharactersPerDelete = 4 * 1024 * 1024;
+
     private readonly BaseGraphRecords<BaseGraphJournalRecord> _journals;
+    private readonly BaseGraphRecords<BaseGraphJournalBlockRecord> _blocks;
+    private readonly Func<BaseBatchBuilder> _atomic;
     private readonly TimeProvider _time;
 
-    /// <summary>Keeps journals through a collection session, such as an activation's.</summary>
-    public BaseGraphJournalStore(BaseCollectionSession<BaseGraphJournalRecord> journals, TimeProvider? time = null)
+    /// <summary>Keeps journals through an activation's session.</summary>
+    public BaseGraphJournalStore(BaseActivationContext activation, TimeProvider? time = null)
+        : this(
+            (activation ?? throw new ArgumentNullException(nameof(activation))).Collection(BaseGraphJournalRecord.Collection),
+            activation.Collection(BaseGraphJournalBlockRecord.Collection),
+            activation.Atomic,
+            time)
     {
-        ArgumentNullException.ThrowIfNull(journals);
-        _journals = new(journals, "A graph execution journal");
-        _time = time ?? TimeProvider.System;
     }
 
     /// <summary>Keeps journals through a session of <see cref="StorePrincipal"/>.</summary>
     public BaseGraphJournalStore(IBaseSessionFactory sessions, TimeProvider? time = null)
-        : this((sessions ?? throw new ArgumentNullException(nameof(sessions)))
-            .For(StorePrincipal).Collection(BaseGraphJournalRecord.Collection), time)
+        : this((sessions ?? throw new ArgumentNullException(nameof(sessions))).For(StorePrincipal), time)
     {
+    }
+
+    private BaseGraphJournalStore(BaseSession session, TimeProvider? time)
+        : this(
+            session.Collection(BaseGraphJournalRecord.Collection),
+            session.Collection(BaseGraphJournalBlockRecord.Collection),
+            session.Atomic,
+            time)
+    {
+    }
+
+    private BaseGraphJournalStore(
+        BaseCollectionSession<BaseGraphJournalRecord> journals,
+        BaseCollectionSession<BaseGraphJournalBlockRecord> blocks,
+        Func<BaseBatchBuilder> atomic,
+        TimeProvider? time)
+    {
+        _journals = new(journals, "A graph execution journal");
+        _blocks = new(blocks, "A graph execution journal block");
+        _atomic = atomic;
+        _time = time ?? TimeProvider.System;
     }
 
     /// <inheritdoc />
@@ -97,31 +153,37 @@ public sealed class BaseGraphJournalStore : IGraphJournalStore
         ArgumentNullException.ThrowIfNull(entries);
         ArgumentOutOfRangeException.ThrowIfNegative(expectedSequence);
         var frozen = entries.Select(GraphJournalEntries.Freeze).ToList();
-        long? conflict = null;
-        await ChangeAsync(executionId, record =>
+        for (var attempt = 0; attempt < MaximumAttempts; attempt++)
         {
-            conflict = null;
+            var existing = await FindAsync(executionId, ct).ConfigureAwait(false);
+            var record = existing?.Value ?? New(executionId);
             if (record.Length != expectedSequence)
-            {
-                conflict = record.Length;
-                return null;
-            }
-
-            var journal = ReadJournal(record);
-            GraphJournalEntries.ValidateAppend(executionId, expectedSequence, frozen, journal.Count == 0 ? null : journal);
+                throw new GraphJournalConflictException(executionId, expectedSequence, record.Length);
+            GraphJournalEntries.ValidateAppend(executionId, expectedSequence, frozen, record.Ended);
             if (frozen.Count == 0)
-                return null;
-            journal.AddRange(frozen);
-            return record with
+                return;
+
+            var next = record with
             {
-                OwnerKey = (journal[0] as ExecutionStartedEntry)?.OwnerKey ?? string.Empty,
-                Journal = JsonSerializer.Serialize(journal, GraphJournalJsonSerializerContext.Default.ListGraphJournalEntry),
-                Length = journal.Count,
-                Ended = journal[^1] is ExecutionEndedEntry,
+                OwnerKey = frozen[0] is ExecutionStartedEntry started ? started.OwnerKey ?? string.Empty : record.OwnerKey,
+                Length = expectedSequence + frozen.Count,
+                Ended = frozen[^1] is ExecutionEndedEntry,
             };
-        }, create: true, ct).ConfigureAwait(false);
-        if (conflict is { } actual)
-            throw new GraphJournalConflictException(executionId, expectedSequence, actual);
+            var batch = _atomic();
+            if (existing is null)
+                batch.Create(BaseGraphJournalRecord.Collection, Key(executionId), next);
+            else
+                batch.Replace(BaseGraphJournalRecord.Collection, Key(executionId), next, Revision(existing));
+            batch.Create(BaseGraphJournalBlockRecord.Collection, BlockKey(executionId, expectedSequence), new BaseGraphJournalBlockRecord
+            {
+                ExecutionId = executionId, FirstSequence = expectedSequence, NextSequence = next.Length,
+                Entries = JsonSerializer.Serialize(frozen, GraphJournalJsonSerializerContext.Default.ListGraphJournalEntry),
+            });
+            if (await CommitAsync(batch, executionId, existing, ct).ConfigureAwait(false))
+                return;
+        }
+
+        throw KeptChanging();
     }
 
     /// <inheritdoc />
@@ -131,9 +193,25 @@ public sealed class BaseGraphJournalStore : IGraphJournalStore
         CancellationToken ct = default)
     {
         ArgumentOutOfRangeException.ThrowIfNegative(fromSequence);
-        return await FindAsync(executionId, ct).ConfigureAwait(false) is { } record
-            ? ReadJournal(record.Value).Where(entry => entry.Sequence >= fromSequence).ToList()
-            : [];
+        if (await FindAsync(executionId, ct).ConfigureAwait(false) is not { } record)
+            return [];
+        var entries = new List<GraphJournalEntry>();
+        for (long next = 0; next < record.Value.Length;)
+        {
+            if (await _blocks.FindAsync(BlockKey(executionId, next), ct).ConfigureAwait(false) is not { } block)
+            {
+                // Removed while it was being read, or damaged.
+                return await FindAsync(executionId, ct).ConfigureAwait(false) is null
+                    ? []
+                    : throw new InvalidDataException($"The journal of '{executionId}' has no entry {next}.");
+            }
+
+            if (block.Value.NextSequence > fromSequence)
+                entries.AddRange(ReadEntries(block.Value).Where(entry => entry.Sequence >= fromSequence));
+            next = block.Value.NextSequence;
+        }
+
+        return entries;
     }
 
     /// <inheritdoc />
@@ -196,7 +274,8 @@ public sealed class BaseGraphJournalStore : IGraphJournalStore
         foreach (var record in await ListAsync(ct).ConfigureAwait(false))
         {
             if (record is { Length: > 0, Ended: false } && (ownerKey is null || record.OwnerKey == ownerKey) &&
-                ReadJournal(record) is [ExecutionStartedEntry started, ..])
+                await _blocks.FindAsync(BlockKey(record.ExecutionId, 0), ct).ConfigureAwait(false) is { } block &&
+                ReadEntries(block.Value) is [ExecutionStartedEntry started, ..])
             {
                 executions.Add(new GraphJournalExecution
                 {
@@ -211,7 +290,51 @@ public sealed class BaseGraphJournalStore : IGraphJournalStore
     /// <inheritdoc />
     public async Task DeleteAsync(string executionId, CancellationToken ct = default)
     {
-        await _journals.DeleteAsync(Key(executionId), revision: null, ct).ConfigureAwait(false);
+        for (var attempt = 0; attempt < MaximumAttempts; attempt++)
+        {
+            if (await FindAsync(executionId, ct).ConfigureAwait(false) is not { } existing)
+                return;
+            var parts = new List<List<RecordId>>();
+            var characters = 0;
+            for (long next = 0; next < existing.Value.Length;)
+            {
+                var id = BlockKey(executionId, next);
+                if (await _blocks.FindAsync(id, ct).ConfigureAwait(false) is not { } block)
+                    break;
+                if (parts.Count == 0 || parts[^1].Count == MaximumBlocksPerDelete ||
+                    characters + block.Value.Entries.Length > MaximumCharactersPerDelete)
+                {
+                    parts.Add([]);
+                    characters = 0;
+                }
+
+                parts[^1].Add(id);
+                characters += block.Value.Entries.Length;
+                next = block.Value.NextSequence;
+            }
+
+            // The last blocks go first and the execution's own record with the first ones, so that a delete that stopped
+            // halfway is finished by another.
+            var unchanged = true;
+            for (var index = parts.Count - 1; index > 0 && unchanged; index--)
+            {
+                var part = _atomic();
+                foreach (var id in parts[index])
+                    part.Delete(BaseGraphJournalBlockRecord.Collection, id);
+                unchanged = await CommitAsync(part, executionId, existing, ct).ConfigureAwait(false);
+            }
+
+            if (!unchanged)
+                continue;
+            var batch = _atomic();
+            batch.Delete(BaseGraphJournalRecord.Collection, Key(executionId), Revision(existing));
+            foreach (var id in parts.FirstOrDefault() ?? [])
+                batch.Delete(BaseGraphJournalBlockRecord.Collection, id);
+            if (await CommitAsync(batch, executionId, existing, ct).ConfigureAwait(false))
+                return;
+        }
+
+        throw KeptChanging();
     }
 
     /// <inheritdoc />
@@ -221,7 +344,7 @@ public sealed class BaseGraphJournalStore : IGraphJournalStore
         foreach (var record in await ListAsync(ct).ConfigureAwait(false))
         {
             if (record.OwnerKey == ownerKey)
-                await _journals.DeleteAsync(Key(record.ExecutionId), revision: null, ct).ConfigureAwait(false);
+                await DeleteAsync(record.ExecutionId, ct).ConfigureAwait(false);
         }
     }
 
@@ -243,16 +366,49 @@ public sealed class BaseGraphJournalStore : IGraphJournalStore
         CancellationToken ct) =>
         _journals.ChangeAsync(Key(executionId), record => record is null && !create
             ? null
-            : change(record ?? new BaseGraphJournalRecord
-            {
-                ExecutionId = executionId, OwnerKey = string.Empty, Journal = string.Empty, Length = 0, Ended = false,
-                ClaimedBy = string.Empty, ClaimToken = string.Empty, ClaimedUntil = Unclaimed,
-            }), ct);
+            : change(record ?? New(executionId)), ct);
+
+    // Commits; false when the execution's record is no longer as it was read, and nothing was written.
+    private async Task<bool> CommitAsync(
+        BaseBatchBuilder batch,
+        string executionId,
+        BaseRecord<BaseGraphJournalRecord>? read,
+        CancellationToken ct)
+    {
+        var result = await batch.CommitAsync(ct).ConfigureAwait(false);
+        if (result is BaseSuccess<BaseBatchResult> { Value.Outcome: BaseRecordBatchOutcome.Committed })
+            return true;
+        if (result is BaseSuccess<BaseBatchResult> { Value.Outcome: BaseRecordBatchOutcome.RolledBack }
+            or BaseFailure<BaseBatchResult> { Status: OperationStatus.Conflict or OperationStatus.NotFound })
+        {
+            var now = await FindAsync(executionId, ct).ConfigureAwait(false);
+            if (now?.Revision != read?.Revision)
+                return false;
+        }
+
+        result.RequireValue().RequireCommitted();
+        return true;
+    }
+
+    private static BaseGraphJournalRecord New(string executionId) => new()
+    {
+        ExecutionId = executionId, OwnerKey = string.Empty, Length = 0, Ended = false,
+        ClaimedBy = string.Empty, ClaimToken = string.Empty, ClaimedUntil = Unclaimed,
+    };
+
+    private static RevisionToken Revision(BaseRecord<BaseGraphJournalRecord> record) =>
+        record.Revision ?? throw new InvalidOperationException("A graph execution journal has no Base revision.");
+
+    private static InvalidOperationException KeptChanging() =>
+        new("A graph execution journal kept changing while it was being written.");
+
+    private static RecordId BlockKey(string executionId, long firstSequence) =>
+        BaseGraphRecords<BaseGraphJournalBlockRecord>.Key(
+            executionId, firstSequence.ToString(System.Globalization.CultureInfo.InvariantCulture));
 
     private Task<BaseRecord<BaseGraphJournalRecord>?> FindAsync(string executionId, CancellationToken ct) =>
         _journals.FindAsync(Key(executionId), ct);
 
-    private static List<GraphJournalEntry> ReadJournal(BaseGraphJournalRecord record) => record.Journal.Length == 0
-        ? []
-        : JsonSerializer.Deserialize(record.Journal, GraphJournalJsonSerializerContext.Default.ListGraphJournalEntry) ?? [];
+    private static List<GraphJournalEntry> ReadEntries(BaseGraphJournalBlockRecord block) =>
+        JsonSerializer.Deserialize(block.Entries, GraphJournalJsonSerializerContext.Default.ListGraphJournalEntry) ?? [];
 }

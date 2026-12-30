@@ -54,11 +54,12 @@ public sealed class HPDBaseRuntimeMutationOptions
     /// <summary>Gets or sets the maximum canonical stored receipt size.</summary>
     public int MaxReceiptBytes { get; set; } = 1_048_576;
 
-    /// <summary>Gets or sets the maximum number of operations in one batch.</summary>
-    public int MaxOperations { get; set; } = 100;
+    /// <summary>Gets or sets the maximum number of operations in one batch. A host may narrow it.</summary>
+    public int MaxOperations { get; set; } = 1_000;
 
-    /// <summary>Gets or sets the maximum canonical source-generated JSON payload size.</summary>
-    public long MaxCanonicalPayloadBytes { get; set; } = 1_048_576;
+    /// <summary>Gets or sets the maximum canonical source-generated JSON payload size of one mutation request. A host may
+    /// narrow it. HTTP requests have their own, smaller limit.</summary>
+    public long MaxCanonicalPayloadBytes { get; set; } = 16_777_216;
 
     /// <summary>Gets or sets the maximum control-free batch item identifier length.</summary>
     public int MaxItemIdLength { get; set; } = 128;

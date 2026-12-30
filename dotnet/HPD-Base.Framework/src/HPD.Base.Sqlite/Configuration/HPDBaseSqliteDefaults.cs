@@ -18,7 +18,7 @@ public static class HPDBaseSqliteDefaults
     /// <summary>Gets the default diagnostic descriptor reference.</summary>
     public const string DefaultDiagnosticRefId = "hpd.base.sqlite.diagnostics";
     /// <summary>Gets the maximum operations accepted by one atomic execution.</summary>
-    public const int MaximumBatchOperations = 100;
+    public const int MaximumBatchOperations = 1_000;
     /// <summary>Gets the maximum canonical payload bytes accepted by one atomic execution.</summary>
-    public const long MaximumBatchCanonicalPayloadBytes = 1_048_576;
+    public const long MaximumBatchCanonicalPayloadBytes = 16_777_216;
 }

@@ -35,6 +35,7 @@ public sealed partial record HpdBaseWorkflowDefinition
     UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow)]
 [JsonSerializable(typeof(HpdBaseWorkflowDefinition))]
 [JsonSerializable(typeof(HpdBaseWorkflowRun))]
+[JsonSerializable(typeof(HpdBaseWorkflowRunBlock))]
 [JsonSerializable(typeof(HpdBaseWorkflowJob))]
 [JsonSerializable(typeof(QueuedWorkflowRun))]
 internal sealed partial class HpdWorkflowStoreJsonContext : JsonSerializerContext;
