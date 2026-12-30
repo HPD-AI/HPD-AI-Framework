@@ -96,6 +96,18 @@ public interface ISessionStore
         ThreadAppendCondition condition = default,
         CancellationToken cancellationToken = default);
 
+    /// <summary>
+    /// Splits events into consecutive groups that <see cref="AppendThreadEventsAsync"/> each takes in one append.
+    /// A store whose appends have no limit returns the events as one group.
+    /// </summary>
+    /// <remarks>
+    /// Groups appended one by one are not atomic together. Only a writer whose thread stays hidden until it is
+    /// complete, such as a fork, may write that way.
+    /// </remarks>
+    IReadOnlyList<IReadOnlyList<AgentEvent>> PartitionForAppend(
+        ThreadKey thread,
+        IReadOnlyList<AgentEvent> events) => [events];
+
     /// <summary>Read a lightweight thread descriptor without projecting its journal.</summary>
     ValueTask<ThreadDescriptor?> GetThreadAsync(
         ThreadKey thread,

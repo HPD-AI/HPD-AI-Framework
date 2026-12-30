@@ -7846,10 +7846,10 @@ internal sealed partial class Agent : IAsyncDisposable
             return existing ?? throw new InvalidOperationException("thread_fork_committed_target_missing");
         }
         else if (forkOperation.Status == ThreadForkOperationStatus.ReadyToCommit &&
-                 await store.GetThreadEventHeadAsync(forkOperation.Target, cancellationToken).ConfigureAwait(false) is not null)
+                 await store.GetThreadEventHeadAsync(forkOperation.Target, cancellationToken).ConfigureAwait(false) is not null &&
+                 await IsForkTargetCompleteAsync(
+                     store, forkOperation.Target, forkOperation, cancellationToken).ConfigureAwait(false))
         {
-            await ValidateForkTargetOwnershipAsync(
-                store, forkOperation.Target, forkOperation, cancellationToken).ConfigureAwait(false);
             forkOperation = forkOperation with
             {
                 Status = ThreadForkOperationStatus.Committed,
@@ -8023,20 +8023,27 @@ internal sealed partial class Agent : IAsyncDisposable
 
         try
         {
-            await store.AppendThreadEventsAsync(
-                targetKey,
-                plannedTargetEvents,
-                new ThreadAppendCondition(ThreadJournalCursor.Start),
-                cancellationToken).ConfigureAwait(false);
+            await AppendForkTargetAsync(
+                store, targetKey, forkOperation, plannedTargetEvents, cancellationToken).ConfigureAwait(false);
         }
         catch (Exception exception)
         {
+            bool complete;
             try
             {
-                await ValidateForkTargetOwnershipAsync(
+                complete = await IsForkTargetCompleteAsync(
                     store, targetKey, forkOperation, CancellationToken.None).ConfigureAwait(false);
+                // An aborted fork is not finished later, so the part it saved goes.
+                if (!complete)
+                    await store.DeleteThreadAsync(
+                        targetKey.SessionId, targetKey.ThreadId, CancellationToken.None).ConfigureAwait(false);
             }
             catch
+            {
+                await AbortForkOperationAsync(forkOperationStore, forkOperation, exception).ConfigureAwait(false);
+                throw;
+            }
+            if (!complete)
             {
                 await AbortForkOperationAsync(forkOperationStore, forkOperation, exception).ConfigureAwait(false);
                 throw;
@@ -8487,7 +8494,36 @@ internal sealed partial class Agent : IAsyncDisposable
         return Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(string.Join('\n', canonical))));
     }
 
-    private static async ValueTask ValidateForkTargetOwnershipAsync(
+    /// <summary>
+    /// Writes the fork's target, in parts where the store takes only so much in one append: the target stays hidden
+    /// until its operation commits. A target that a crash left partly written is continued, not started again.
+    /// </summary>
+    private static async ValueTask AppendForkTargetAsync(
+        ISessionStore store,
+        ThreadKey target,
+        ThreadForkOperationRecord operation,
+        IReadOnlyList<AgentEvent> planned,
+        CancellationToken cancellationToken)
+    {
+        var cursor = ThreadJournalCursor.Start;
+        if (await store.GetThreadEventHeadAsync(target, cancellationToken).ConfigureAwait(false) is { } saved &&
+            !await IsForkTargetCompleteAsync(store, target, operation, cancellationToken).ConfigureAwait(false))
+        {
+            // The plan has the fingerprint of the one that was interrupted, so its first events are the saved ones.
+            cursor = saved.Cursor;
+            planned = planned.Skip(checked((int)saved.ThreadSequenceNumber)).ToArray();
+        }
+
+        foreach (var part in store.PartitionForAppend(target, planned))
+        {
+            var appended = await store.AppendThreadEventsAsync(
+                target, part, new ThreadAppendCondition(cursor), cancellationToken).ConfigureAwait(false);
+            cursor = appended.CurrentCursor;
+        }
+    }
+
+    /// <summary>Whether the operation's target is wholly written. Throws when the thread is not this operation's.</summary>
+    private static async ValueTask<bool> IsForkTargetCompleteAsync(
         ISessionStore store,
         ThreadKey target,
         ThreadForkOperationRecord operation,
@@ -8510,11 +8546,10 @@ internal sealed partial class Agent : IAsyncDisposable
             !string.Equals(preparation.RequestFingerprint, operation.RequestFingerprint, StringComparison.Ordinal) ||
             !string.Equals(preparation.TargetSeedFingerprint, operation.TargetSeedFingerprint, StringComparison.Ordinal))
             throw new InvalidOperationException("thread_fork_target_collision");
-        if (!string.Equals(
-                ComputeTargetSeedFingerprint(store.EventCodec, staged),
-                operation.TargetSeedFingerprint,
-                StringComparison.Ordinal))
-            throw new InvalidOperationException("thread_fork_target_seed_mismatch");
+        return string.Equals(
+            ComputeTargetSeedFingerprint(store.EventCodec, staged),
+            operation.TargetSeedFingerprint,
+            StringComparison.Ordinal);
     }
 
     private static async ValueTask AbortForkOperationAsync(

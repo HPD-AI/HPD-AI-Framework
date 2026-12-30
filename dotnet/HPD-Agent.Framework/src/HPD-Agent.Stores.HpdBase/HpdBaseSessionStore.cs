@@ -23,6 +23,10 @@ public sealed class HpdBaseSessionStore : ISessionStore, IThreadDeltaStore
     private const int AppendAttempts = 25;
     private const int ReceiptAttempts = 5;
     private const int MaximumAtomicAppendEvents = 98;
+
+    // An HPD Base batch takes 1 MiB. The rest is for the thread's own record, which holds its descriptor and message IDs.
+    private const int PartitionPayloadBytes = 600 * 1024;
+    private const int EventIdentityBytes = 1024;
     private static readonly TimeSpan ObservationPollInterval = TimeSpan.FromMilliseconds(200);
     private static readonly PrincipalContext StorePrincipal = new()
     {
@@ -595,6 +599,41 @@ public sealed class HpdBaseSessionStore : ISessionStore, IThreadDeltaStore
     }
 
     /// <inheritdoc />
+    public IReadOnlyList<IReadOnlyList<AgentEvent>> PartitionForAppend(
+        ThreadKey thread,
+        IReadOnlyList<AgentEvent> events)
+    {
+        ValidateThreadKey(thread);
+        ArgumentNullException.ThrowIfNull(events);
+        var parts = new List<IReadOnlyList<AgentEvent>>();
+        var part = new List<AgentEvent>();
+        var records = 0;
+        long bytes = 0;
+        foreach (AgentEvent evt in events)
+        {
+            // An event has an identity record, and an execution's start one more.
+            int eventRecords = ThreadExecutionStart.From(thread, evt) is null ? 1 : 2;
+            // A block stores its events as JSON strings inside a JSON string, so each is escaped twice.
+            long eventBytes = EventIdentityBytes * eventRecords + JsonEncodedText.Encode(
+                JsonEncodedText.Encode(EventCodec.Serialize(evt)).Value).EncodedUtf8Bytes.Length;
+            if (part.Count > 0 &&
+                (records + eventRecords > MaximumAtomicAppendEvents || bytes + eventBytes > PartitionPayloadBytes))
+            {
+                parts.Add(part);
+                part = [];
+                records = 0;
+                bytes = 0;
+            }
+            part.Add(evt);
+            records += eventRecords;
+            bytes += eventBytes;
+        }
+        if (part.Count > 0)
+            parts.Add(part);
+        return parts;
+    }
+
+    /// <inheritdoc />
     public async ValueTask<ThreadDescriptor?> GetThreadAsync(
         ThreadKey thread,
         CancellationToken cancellationToken = default)
@@ -817,6 +856,7 @@ public sealed class HpdBaseSessionStore : ISessionStore, IThreadDeltaStore
             .ConfigureAwait(false);
         await DeleteExecutionStartsAsync(thread, cancellationToken).ConfigureAwait(false);
         await DeleteEventBlocksAsync(thread, cancellationToken).ConfigureAwait(false);
+        await DeleteThreadDeltasAsync(thread, cancellationToken).ConfigureAwait(false);
     }
 
     /// <inheritdoc />
@@ -1077,6 +1117,30 @@ public sealed class HpdBaseSessionStore : ISessionStore, IThreadDeltaStore
             foreach (RecordId id in ids)
                 await collection.DeleteAsync(id, cancellationToken: cancellationToken)
                     .ConfigureAwait(false);
+        }
+    }
+
+    private async Task DeleteThreadDeltasAsync(
+        ThreadKey thread,
+        CancellationToken cancellationToken)
+    {
+        while (true)
+        {
+            var records = new List<BaseRecord<HpdBaseThreadDelta>>();
+            await foreach (BaseRecord<HpdBaseThreadDelta> record in QueryRecordPagesAsync(
+                               HpdBaseThreadDelta.Collection,
+                               query => query
+                                   .Where(HpdBaseThreadDelta.Fields.SessionId, thread.SessionId)
+                                   .Where(HpdBaseThreadDelta.Fields.ThreadId, thread.ThreadId)
+                                   .OrderBy(HpdBaseThreadDelta.Fields.Ordinal)
+                                   .Take(PageSize),
+                               cancellationToken).ConfigureAwait(false))
+            {
+                records.Add(record);
+            }
+            if (records.Count == 0)
+                return;
+            await DeleteDeltaRecordsAsync(records, cancellationToken).ConfigureAwait(false);
         }
     }
 

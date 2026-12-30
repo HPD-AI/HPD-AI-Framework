@@ -917,7 +917,17 @@ public sealed class FileSessionStore : ISessionStore, IThreadDeltaStore
         {
             if (_initialized)
                 return;
+            // A load that failed or was cancelled leaves nothing behind, and the next call loads again.
+            _state = null;
+            _eventIds.Clear();
+            _messageIds.Clear();
+            _executionStarts.Clear();
+            await LoadAsync(cancellationToken).ConfigureAwait(false);
             _initialized = true;
+        }
+
+        private async ValueTask LoadAsync(CancellationToken cancellationToken)
+        {
             var descriptorPath = _store.GetDescriptorPath(_key);
             if (!File.Exists(descriptorPath))
             {

@@ -87,6 +87,10 @@ All notable changes to the HPD AI Framework are documented in this file.
 - **A client could show a run as working after it had ended.** `Executions.GetStateAsync`, and the thread state clients read, could still name an execution whose finish was already in the journal, until another run started.
 - **A cancelled Tool Graph step could be reported as `submit_failed`** instead of `cancelled`, when its call ended before the step saw the cancellation.
 - **A process that stood still for more than half a second lost the received audio it held.** The jitter buffer took the stream for idle (`IdleTimeout`) and dropped its packets, in no counter. It now plays them, and goes idle once it is empty.
+- **A long thread could not be forked on the HPD-Base session store.** The copy was one append, which takes at most 98 events and 1 MiB. A fork is now written in as many appends as `ISessionStore.PartitionForAppend` says, stays hidden until it is complete, and is finished by a retry with the same `ForkId` after a crash.
+- **Text streamed before a crash was lost with the HPD-Base session store.** The next execution on the thread, or `Executions.GetStateAsync`, now writes it to the journal.
+- **Deleting a thread or session on the HPD-Base session store left its staged streaming text behind**, and a new thread with the same ID could get it.
+- **A thread could look empty after its first load failed.** `FileSessionStore` took a load that threw or was cancelled for a finished one. It now loads again.
 
 ### HPD-Agent
 
