@@ -28,17 +28,14 @@ public sealed class PlacementTests : IDisposable
     }
 
     /// <summary>Every weight of these layers cut into pieces, or not, and kept in this memory.</summary>
-    /// <param name="axis">The axis along which a matrix that is not split is cut.</param>
-    private static void InPieces(Memory memory, int axis, bool pieces, params Module[] layers)
+    private static void InPieces(Placing p, Memory memory, bool pieces, Module[] layers, params Direction[] along)
     {
-        foreach (var (_, stored) in layers.SelectMany(l => l.Numbers()))
-        {
-            if (stored is not Weight)
-                continue;
-            // A split one is cut along the axis it is split along, and a list of numbers along its only one.
-            int along = stored.Home.Split ?? (stored.Start == Start.Random ? axis : 0);
-            stored.Home = stored.Home with { Pieces = pieces ? along : null, Memory = memory };
-        }
+        foreach (var layer in layers.Where(l => l.Numbers().Any(n => n.Stored is Weight)))
+            if (pieces)
+                foreach (var direction in along)
+                    p.Weights(layer).Store(direction, memory);
+            else
+                p.Weights(layer).Store(memory);
     }
 
     [Theory]
@@ -66,11 +63,11 @@ public sealed class PlacementTests : IDisposable
 
         (float[] Losses, float[] After) Train(int devices)
         {
-            var words = new Embedding(20, 6) { Split = split ? Shard.Outputs : Shard.None };
-            var dense = new Dense(10) { Split = split ? Shard.Outputs : Shard.None };
+            var words = new Embedding(20, 6);
+            var dense = new Dense(10);
             var even = new BatchNorm();
             var drop = new Dropout(0.3f);
-            var last = new Dense(3) { Split = split ? Shard.Inputs : Shard.None };
+            var last = new Dense(3);
             Tensor Network(Tensor ids, Tensor numbers)
                 => last.Forward(drop.Forward(Relu(dense.Forward(Reshape(words.Forward(ids), ids.Shape[0], 18)) + even.Forward(numbers))));
             Optimizer made = optimizer switch
@@ -80,9 +77,25 @@ public sealed class PlacementTests : IDisposable
                 _ => new Adam(0.02f, decay: 0.1f) { OnlyUsedRows = usedRows }
             };
             // One device keeps them as they are: that is what the others are compared with.
+            PlacementMap on = Placement.OneDevice;
             if (devices > 1)
-                InPieces(host ? Memory.Host : Memory.Device, usedRows ? 1 : 0, pieces, words, dense, even, last);
-            var on = devices == 1 ? Devices.One : Devices.First(devices);
+            {
+                // Split for computing too: of 4 devices 2 then share the rows and 2 the weights.
+                int sharing = !split ? devices : devices == 4 ? 2 : 1;
+                var mesh = Mesh.Over(Devices.First(devices)).Axes(sharing, devices / sharing, out var data, out var model);
+                Module[] layers = [words, dense, even, last];
+                on = Placement.For<Together>(mesh, (p, _) =>
+                {
+                    p.Rows(data);
+                    if (split)
+                    {
+                        p.Split(words, Shard.Outputs, model);
+                        p.Split(dense, Shard.Outputs, model);
+                        p.Split(last, Shard.Inputs, model);
+                    }
+                    InPieces(p, host ? Memory.Host : Memory.Device, pieces, layers, split ? [data, model] : [data]);
+                }).Of(new Together(layers));
+            }
             var learn = new Step(
                 x =>
                 {
@@ -91,8 +104,8 @@ public sealed class PlacementTests : IDisposable
                     made.Update(Gradients.Of(loss), clipTotal: 0.5f, apply: inParts ? x[2] : null, rows: x[1].Shape[0]);
                     return [loss];
                 },
-                seed: 3, devices: on);
-            var look = new Step(x => [Network(x[0], x[1])], training: false, devices: on);
+                seed: 3, placement: on);
+            var look = new Step(x => [Network(x[0], x[1])], training: false, placement: on);
             var random = new Random(4);
             var losses = new List<float>();
             for (int run = 0; run < 8; run++)
@@ -140,7 +153,7 @@ public sealed class PlacementTests : IDisposable
         var gradient = Gradients.Core(loss, [w])[w];
         var graph = new Graph([x], [loss], [w], [new(0, w - gradient * 0.1f)]) { Summed = [new(gradient, 0)] };
         var mesh = new Mesh(4, 1);
-        var (plan, _, weights) = Planner.Plan(graph, mesh, [Role.Rows], [new Home(Pieces: 0).On(w, mesh, used: true)]);
+        var (plan, _, weights) = Planner.Plan(graph, mesh, [Role.Rows], [new Home(Pieces: [new(0, 0)]).On(w, mesh, used: true)]);
 
         // 5 lines among 4 devices: 2 places on each.
         Assert.Equal([2, 12], plan.Weights[0].Sizes);
@@ -168,7 +181,7 @@ public sealed class PlacementTests : IDisposable
         };
         var mesh = new Mesh(4, 1);
         var (plan, _, weights) = Planner.Plan(
-            graph, mesh, [Role.Rows, Role.Same], [Layout.Whole(mesh), new Home(Summed: true).On(so, mesh, used: false)]);
+            graph, mesh, [Role.Rows, Role.Same], [Layout.Whole(mesh), Home.Whole.On(so, mesh, used: false, summed: true)]);
 
         Assert.Equal(Entry.Partial, weights[1][Mesh.Data]);
         // One move adds up, and only when the weights change.
@@ -194,7 +207,7 @@ public sealed class PlacementTests : IDisposable
             Summed = [new(total, 0, now)]
         };
         var mesh = new Mesh(2, 1);
-        var plan = Plan.On(graph, mesh, [Role.Rows, Role.Same], [Layout.Whole(mesh), new Home(Summed: true).On(so, mesh, used: false)]);
+        var plan = Plan.On(graph, mesh, [Role.Rows, Role.Same], [Layout.Whole(mesh), Home.Whole.On(so, mesh, used: false, summed: true)]);
 
         var program = engine.Compile(plan).Prepare(Weights.None);
         var held = program.Hold();
@@ -255,7 +268,7 @@ public sealed class PlacementTests : IDisposable
 
         var mesh = new Mesh(first.Length, 1);
         var other = new Mesh(second.Length, 1);
-        Placed[]? Kept(Tensor weight) => hostAndPieces ? [new Home(Pieces: 0, Memory: Memory.Host).On(weight, mesh, used: true)] : null;
+        Placed[]? Kept(Tensor weight) => hostAndPieces ? [new Home(Pieces: [new(0, 0)], Memory: Memory.Host).On(weight, mesh, used: true)] : null;
         Role[] rows = [Role.Rows];
         var plan = new Plan(
             whole,
@@ -324,19 +337,24 @@ public sealed class PlacementTests : IDisposable
             new Schema([new Column("Features", FieldType.Vector<float>(6)), new Column("Amount", FieldType.Scalar<float>())], default),
             new Dictionary<string, Array> { ["Features"] = features, ["Amount"] = features.Select(f => f[0] - 2 * f[1]).ToArray() });
 
+        Placement InPiecesOn(int devices)
+        {
+            if (devices == 1)
+                return Placement.OneDevice;
+            var mesh = Mesh.Over(Devices.First(devices)).Axis(out var all);
+            return Placement.For<Dense>(mesh, (p, layer) =>
+            {
+                p.Rows(all);
+                p.Weights(layer).Store(all, host ? Memory.Host : Memory.Device);
+            });
+        }
+
         ILearner Learner(int devices, string? folder) => ILearner.NeuralNetwork(
             "Amount",
-            () =>
-            {
-                var layer = new Dense(1);
-                if (devices > 1)
-                    foreach (var (_, stored) in layer.Numbers())
-                        stored.Home = new Home(Pieces: 0, Memory: host ? Memory.Host : Memory.Device);
-                return layer;
-            },
+            () => new Dense(1),
             options: new()
             {
-                Epochs = 4, Seed = 1, BatchSize = 8, Devices = devices == 1 ? Devices.One : Devices.First(devices),
+                Epochs = 4, Seed = 1, BatchSize = 8, Placement = InPiecesOn(devices),
                 Optimizer = muon ? () => new Muon(0.05f) : () => new Adam(0.05f),
                 Checkpoints = folder is null ? null : new(Path.Combine(_folder, folder)) { EveryMinutes = 0 }
             });
@@ -374,7 +392,12 @@ public sealed class PlacementTests : IDisposable
         float[] Train(Memory memory)
         {
             var layer = new Dense(3);
-            InPieces(memory, 0, pieces: false, layer);
+            var mesh = Mesh.Over(Devices.First(1)).Axis(out var one);
+            var placement = Placement.For<Dense>(mesh, (p, net) =>
+            {
+                p.Rows(one);
+                p.Weights(net).Store(memory);
+            }).Of(layer);
             var adam = new Adam(0.05f);
             var learn = new Step(
                 x =>
@@ -384,7 +407,7 @@ public sealed class PlacementTests : IDisposable
                     adam.Update(Gradients.Of(loss));
                     return [loss];
                 },
-                seed: 3, devices: Devices.One);
+                seed: 3, placement: placement);
             float[] losses = [.. Enumerable.Range(0, 3).Select(_ => (float)learn.Run(inputs, target)[0])];
             Assert.All(layer.Numbers(), n => Assert.Equal(memory, ((PjrtHeld)n.Stored.Value!).Memory));
             return [.. losses, .. layer.Numbers().SelectMany(n => n.Stored.Data!)];
@@ -399,7 +422,12 @@ public sealed class PlacementTests : IDisposable
         var engine = new PjrtEngine();
         using var used = Engine.Use(engine);
         var layer = new Dense(7);
-        InPieces(Memory.Host, 0, pieces: true, layer);
+        var mesh = Mesh.Over(Devices.First(Math.Min(4, engine.Devices))).Axis(out var all);
+        var placement = Placement.For<Dense>(mesh, (p, net) =>
+        {
+            p.Rows(all);
+            p.Weights(net).Store(all, Memory.Host);
+        }).Of(layer);
         var random = new Random(2);
         var inputs = new Values(Made.Numbers(random, 40), 8, 5);
         var target = new Values(Made.Numbers(random, 56), 8, 7);
@@ -412,15 +440,15 @@ public sealed class PlacementTests : IDisposable
                 adam.Update(Gradients.Of(loss));
                 return [loss];
             },
-            seed: 3, devices: Devices.First(Math.Min(4, engine.Devices)));
+            seed: 3, placement: placement);
         for (int i = 0; i < 3; i++)
             learn.Run(inputs, target);
 
         string path = Path.Combine(_folder, "model");
         layer.Save(path);
         var loaded = Module.Load<Dense>(path);
-        var expected = new Step(x => [layer.Forward(x[0])], training: false, devices: Devices.One).Run(inputs)[0].Data;
-        Assert.Equal(expected, new Step(x => [loaded.Forward(x[0])], training: false, devices: Devices.One).Run(inputs)[0].Data);
+        var expected = new Step(x => [layer.Forward(x[0])], training: false, placement: Placement.OneDevice).Run(inputs)[0].Data;
+        Assert.Equal(expected, new Step(x => [loaded.Forward(x[0])], training: false, placement: Placement.OneDevice).Run(inputs)[0].Data);
         Assert.Equal(layer.Numbers().SelectMany(n => n.Stored.Data!), loaded.Numbers().SelectMany(n => n.Stored.Data!));
     }
 

@@ -28,7 +28,7 @@ public class AttentionBlockTests
                 Tensor[] outputs = [result, found[x[0]], found[x[1]], found[x[2]]];
                 largest = new Graph([.. x], outputs).Steps.Where(s => s.Op == Op.Exp).Max(s => s.Length);
                 return outputs;
-            }, devices: Devices.One);
+            }, placement: Placement.OneDevice);
             var queries = before ? Length - 3 : Length;
             var given = step.Run([
                 Numbers(1, Lines, queries, Width), Numbers(2, Lines, Length, Width), Numbers(3, Lines, Length, Width),

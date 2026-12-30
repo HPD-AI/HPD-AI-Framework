@@ -21,13 +21,15 @@ using System.Globalization;
 /// start with equal weights. To train several and combine them, give each its own seed.
 /// </param>
 /// <param name="precision">In how many bits an engine may compute matrix products.</param>
-/// <param name="devices">
-/// Which of the engine's devices run it together. If not given: all of them to train, and one to predict.
+/// <param name="placement">
+/// Which devices run it together, and where the weights of its network go. A placement that names parts of a network is
+/// given as <c>placement.Of(network)</c>. If not given: all devices share the rows to train, and one predicts.
 /// </param>
 public sealed class Step(
     Func<Tensor[], Tensor[]> body, bool training = true, int seed = 0, Precision precision = Precision.Float32,
-    Devices? devices = null)
+    Placement? placement = null)
 {
+    private readonly PlacementMap? _placement = Bound(placement);
     // Two threads may be the first to use a network, and only one may decide the shapes and the first weights.
     private static readonly Lock OneRecording = new();
 
@@ -38,6 +40,9 @@ public sealed class Step(
     private long _runs;
     private int _running;
     private int _skippedInARow;
+    /// <summary>Told once, before anything of the step runs, what it takes. Inside a fit.</summary>
+    internal Action<PlacementReport>? Planned { get; set; }
+
     /// <summary>How many times an update of this step was not applied, because a gradient was not finite.</summary>
     public int Skipped { get; private set; }
 
@@ -60,6 +65,36 @@ public sealed class Step(
         $"Training stopped{where}: the gradients of {MostSkippedInARow} updates in a row were not finite, so none of them was " +
         "applied, and the weights are as they were before them. Look for numbers in the data that are not finite or far too " +
         "large, or lower the Rate.");
+
+    private static PlacementMap? Bound(Placement? placement) => placement switch
+    {
+        null => null,
+        PlacementMap map when map.Rules.Count == 0 || map.Bound is not null => map,
+        _ => throw new ArgumentException(
+            "This placement names parts of a network, and a step does not know which network it runs. Give placement.Of(network).",
+            nameof(placement))
+    };
+
+    /// <summary>
+    /// What the step would take on each device with inputs of these shapes, without running it, compiling anything or
+    /// changing anything. It refuses, as <see cref="Run(Values[])"/> would, a placement that cannot be carried out.
+    /// </summary>
+    public PlacementReport Report(params Values[] inputs)
+    {
+        Enter();
+        try
+        {
+            lock (OneRecording)
+            {
+                using var recording = new Recording(training) { Precision = precision };
+                return Build(inputs, recording).Report;
+            }
+        }
+        finally
+        {
+            Volatile.Write(ref _running, 0);
+        }
+    }
 
     /// <summary>Forgets what its caches hold, such as to start a new text. All their numbers are 0 again.</summary>
     public void ClearCaches()
@@ -209,9 +244,17 @@ public sealed class Step(
                 $"A cache of this step holds {held.Shape}, and now would be {leaf}. Give it the same shape in every run.");
     }
 
-    private Recorded Record(Values[] inputs)
+    /// <summary>A step as recorded, with where everything of it goes, before an engine has seen it.</summary>
+    private sealed record Built(
+        Graph Graph, Mesh Mesh, int[] Devices, Role[] Roles, Placed[] Placed, int Rows, Weights Frozen, Stored[] Used,
+        KeyValuePair<Cache, (Tensor Leaf, Tensor Now)>[] Caches, int[] Changed, Tensor[] Earlier, int Shown,
+        List<(Waiting, int)> Waiting, List<Tensor> Outputs, Tensor[] Inputs, Func<PlacementReport> Describe)
     {
-        using var recording = new Recording(training) { Precision = precision };
+        public PlacementReport Report => Describe();
+    }
+
+    private Built Build(Values[] inputs, Recording recording)
+    {
         Tensor[] x = [.. inputs.Select(v => new Tensor(Op.Input, [.. v.Shape]))];
         List<Tensor> outputs = [.. Body(x), .. recording.Prints.Select(p => p.Value)];
         int shown = outputs.Count;
@@ -252,29 +295,94 @@ public sealed class Step(
         foreach (var stored in used)
             if (stored.Small is { } small)
                 frozen.Add(stored.Leaf!, small);
-        // A step with a cache writes a text bit by bit, which more devices would not make faster.
+
         var engine = Engine.Current;
-        int count = (devices ?? (training ? Devices.All : Devices.One)).Of(engine.Devices);
-        var mesh = Mesh.For(caches.Length == 0 ? count : 1, used.Any(s => s.Home.Split is not null));
+        Mesh mesh;
+        int[] devices;
+        int along; // the direction the rows are shared along, or -1
+        if (_placement is null)
+        {
+            // Sharing the rows changes no number and needs no choice. Writing a text bit by bit is not faster on more.
+            devices = training && caches.Length == 0 ? [.. Enumerable.Range(0, engine.Devices)] : [0];
+            (mesh, along) = (new(devices.Length), 0);
+        }
+        else
+        {
+            (mesh, devices) = _placement.Mesh.On(engine.Devices);
+            along = _placement.RowsAlong ?? -1;
+            // Inside a fit every run begins with empty caches, so nothing is carried from one run to the next.
+            if (caches.Length > 0 && mesh.Devices > 1 && TrainingData.Running is null)
+                throw new NotSupportedException(
+                    "Writing a text bit by bit, with caches, is not built for several devices yet. " +
+                    "Give this step Placement.OneDevice, or no placement.");
+        }
+
         // Random numbers are drawn for rows; the rows of an optimizer that wait are rows of a table, not of the batch.
         Role[] roles =
         [
             .. inputs.Select(v => v.PerRow ? Role.Rows : Role.Same), .. recording.Randoms.Select(_ => Role.Rows),
             .. earlier.Select(_ => Role.Same)
         ];
+        // What an optimizer remembers of a weight goes where the weight goes.
+        var placements = _placement?.Bound;
+        Home?[] homes = [.. used.Select(s => placements?.Homes.GetValueOrDefault(s.Follows ?? s)), .. caches.Select(_ => (Home?)null)];
+        if (placements is { Homes.Count: > 0 } && used.Length > 0 && homes.All(h => h is null))
+            throw new ArgumentException(
+                "Nothing that this placement places is used by the step. Make it for the network that the step runs: placement.Of(network).");
+        Blocks[] blocks = [.. used.Select(s => (s.Follows ?? s).Blocks), .. caches.Select(_ => default(Blocks))];
         Placed[] placed =
         [
-            .. used.Select((s, i) => s.Home.On(weights[i], mesh, used: s is Weight)),
+            .. used.Select((s, i) => (homes[i] ?? Home.Whole).On(
+                weights[i], mesh, used: s is Weight, blocks[i], s.Summed, along, recording.ByRows.ContainsKey(s))),
             .. caches.Select(_ => (Placed)Layout.Whole(mesh))
         ];
-        var program = engine.Compile(Plan.On(graph, mesh, roles, placed)).Prepare(frozen);
-        var tableSizes = graph.TableSizes();
+        PlacementReport Report() => PlacementReport.Of(
+            graph, mesh, devices, roles, placed, along, homes, blocks, Names(used, placements, caches.Length),
+            engine.MemoryLimit(devices[0]));
+
+        return new(graph, mesh, devices, roles, placed, along, frozen, used, caches, changed, earlier, shown, waiting, outputs, x, Report);
 
         // A weight or what is remembered about it, a state of the network, or gradients that are being added up.
         int GuardOf(Stored stored)
             => guards.TryGetValue(stored, out int guard) ? guard
                 : recording.Updates.Count == 0 || stored.IsMemory ? -1
                 : shown;
+    }
+
+    private static string[] Names(Stored[] used, Placements? placements, int caches)
+    {
+        var names = new string[used.Length + caches];
+        var seen = new Dictionary<Stored, int>();
+        for (int i = 0; i < used.Length; i++)
+        {
+            var owner = used[i].Follows ?? used[i];
+            string name = placements?.Names.GetValueOrDefault(owner) ?? $"weight {seen.GetValueOrDefault(owner, seen.Count)}";
+            seen.TryAdd(owner, seen.Count);
+            names[i] = owner == used[i] ? name : $"{name}, remembered by the optimizer";
+        }
+        for (int i = 0; i < caches; i++)
+            names[used.Length + i] = $"cache {i}";
+        return names;
+    }
+
+    private Recorded Record(Values[] inputs)
+    {
+        using var recording = new Recording(training) { Precision = precision };
+        var built = Build(inputs, recording);
+        // Refused before anything is made or run.
+        if (_placement is not null || Planned is not null)
+        {
+            var report = built.Report;
+            var told = Planned;
+            Planned = null;
+            told?.Invoke(report);
+            if (report.Problem is { } problem)
+                throw new InvalidOperationException(problem);
+        }
+        var (graph, used, caches, outputs, shown) = (built.Graph, built.Used, built.Caches, built.Outputs, built.Shown);
+        var program = Engine.Current.Compile(Plan.On(graph, built.Mesh, built.Roles, built.Placed, built.Devices, built.Rows))
+            .Prepare(built.Frozen);
+        var tableSizes = graph.TableSizes();
 
         foreach (var stored in used.Where(s => !s.HasNumbers))
             stored.Initialize(_random);
@@ -287,21 +395,20 @@ public sealed class Step(
             program,
             program.Hold(),
             [
-                .. x.Select(_ => Array.Empty<float>()), .. recording.Randoms.Select(r => new float[r.Numbers.Length]),
-                .. earlier.Select(e => new float[e.Length])
+                .. built.Inputs.Select(_ => Array.Empty<float>()), .. recording.Randoms.Select(r => new float[r.Numbers.Length]),
+                .. built.Earlier.Select(e => new float[e.Length])
             ],
             new float[outputs.Count][],
             [.. outputs.Skip(shown).Select(o => new float[o.Length])],
             [.. recording.Randoms],
             used,
-            [.. used.Select(s => s.Home)],
             [.. caches.Select(c => (c.Key, c.Value.Leaf))],
             new IHeldValue?[caches.Length],
-            [.. changed.Select(i => used[i])],
+            [.. built.Changed.Select(i => used[i])],
             [.. recording.Prints.Select(p => p.Name)],
             [.. outputs.Take(shown).Select(o => o.Sizes)],
-            [.. x.Index().Where(i => tableSizes.ContainsKey(i.Item)).Select(i => (i.Index, tableSizes[i.Item]))],
-            [.. waiting]);
+            [.. built.Inputs.Index().Where(i => tableSizes.ContainsKey(i.Item)).Select(i => (i.Index, tableSizes[i.Item]))],
+            [.. built.Waiting]);
     }
 
     /// <summary>
@@ -382,7 +489,6 @@ public sealed class Step(
     /// <param name="Watched">The arrays of the outputs that say how the updates went, which stay from run to run.</param>
     /// <param name="Randoms">Which random numbers it needs.</param>
     /// <param name="Used">The weights and states that it reads.</param>
-    /// <param name="Homes">Where each of those was to be kept when this was recorded.</param>
     /// <param name="Caches">The caches that it reads, and what stands for what each held before the run.</param>
     /// <param name="InFit">What they are given inside a fit: emptied before every run.</param>
     /// <param name="Changed">Those that it changes.</param>
@@ -400,7 +506,6 @@ public sealed class Step(
         float[][] Watched,
         (Tensor Numbers, bool Normal)[] Randoms,
         Stored[] Used,
-        Home[] Homes,
         (Cache Cache, Tensor Leaf)[] Caches,
         IHeldValue?[] InFit,
         Stored[] Changed,
@@ -414,7 +519,7 @@ public sealed class Step(
             get
             {
                 for (int i = 0; i < Used.Length; i++)
-                    if (Used[i].Leaf != Program.Graph.Weights[i] || Used[i].Home != Homes[i])
+                    if (Used[i].Leaf != Program.Graph.Weights[i])
                         return true;
                 return false;
             }

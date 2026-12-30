@@ -192,7 +192,7 @@ public class DevicesTests
         var engine = new PjrtEngine();
         using var used = Engine.Use(engine);
 
-        (float[] Losses, float[] After) Train(Devices devices)
+        (float[] Losses, float[] After) Train(PlacementMap placement)
         {
             var words = new Embedding(20, 6);
             var dense = new Dense(5);
@@ -210,7 +210,7 @@ public class DevicesTests
                     adam.Update(Gradients.Of(loss), clipTotal: 0.5f, apply: x[2], rows: x[1].Shape[0]);
                     return [loss];
                 },
-                seed: 3, devices: devices);
+                seed: 3, placement: placement);
             var losses = new List<float>();
             var random = new Random(4);
             for (int run = 0; run < 8; run++)
@@ -221,16 +221,16 @@ public class DevicesTests
                 var numbers = new Values(Made.Numbers(random, rows * 5), rows, 5);
                 losses.Add(learn.Run(ids, target, run % 2 == 1 ? 1f : 0f, numbers)[0]);
             }
-            var look = new Step(x => [Network(x[0], x[1])], training: false, devices: devices);
+            var look = new Step(x => [Network(x[0], x[1])], training: false, placement: placement);
             var asked = new Values([.. Enumerable.Range(0, 24).Select(i => (float)(i % 20))], 8, 3);
             return ([.. losses], look.Run(asked, new Values(Made.Numbers(random, 40), 8, 5))[0].Data);
         }
 
-        var one = Train(Devices.One);
+        var one = Train(Placement.OneDevice);
         Assert.NotEqual(one.Losses[0], one.Losses[^1]);
         foreach (int devices in Counts(engine))
         {
-            var several = Train(Devices.First(devices));
+            var several = Train(Together.Rows(devices));
             Near.Check(one.Losses, several.Losses, 1e-4f, $"{devices} devices, losses");
             Near.Check(one.After, several.After, 1e-3f, $"{devices} devices, after training");
         }
@@ -272,15 +272,18 @@ public class DevicesTests
     public void ACut_SaysWhereEachPartBegins(int extent, int parts, int align, string begins)
         => Assert.Equal(begins, Cut.Of(extent, parts, align).ToString());
 
-    [Theory]
-    [InlineData(1, false, "4x1")]
-    [InlineData(4, false, "4x1")]
-    [InlineData(2, true, "1x2")]
-    [InlineData(3, true, "1x3")]
-    [InlineData(4, true, "2x2")]
-    [InlineData(8, true, "2x4")]
-    public void TheMeshOfAStep(int devices, bool split, string mesh)
-        => Assert.Equal(devices == 1 ? "1x1" : mesh, Mesh.For(devices, split).ToString());
+    /// <summary>Without a placement, a step that trains shares the rows among all devices, and one that predicts has one.</summary>
+    [PjrtFact]
+    public void TheMeshOfAStep()
+    {
+        var engine = new PjrtEngine();
+        using var used = Engine.Use(engine);
+        var rows = new Values(Made.Numbers(new Random(1), 16), 8, 2);
+        var learns = new Step(x => [x[0] * 2f]).Report(rows);
+        Assert.Equal($"{engine.Devices}", learns.Mesh);
+        Assert.Equal(Enumerable.Range(0, engine.Devices), learns.Devices);
+        Assert.Equal([0], new Step(x => [x[0] * 2f], training: false).Report(rows).Devices);
+    }
 
     /// <summary>
     /// An operation of your own, whose work along one axis adds up: its rows are shared, however many there are, and its
@@ -334,10 +337,10 @@ public class DevicesTests
         var table = new Values(Made.Numbers(new Random(1), 16), 8, 2);
         var ids = new Values([.. Enumerable.Range(0, 8).Select(i => (float)(i * 3 % 8))], 8);
         Func<Tensor[], Tensor[]> body = x => [Take(x[0], x[1])];
-        var expected = new Step(body, devices: Devices.One).Run(table, ids)[0].Data;
+        var expected = new Step(body, placement: Placement.OneDevice).Run(table, ids)[0].Data;
         foreach (int devices in Counts(engine))
         {
-            var step = new Step(body, devices: Devices.First(devices));
+            var step = new Step(body, placement: Together.Rows(devices));
             Near.Check(expected, step.Run(table, ids)[0].Data, 0, $"{devices} devices");
             Near.Check(expected, step.Run(new Values(table.Data, 8, 2) { PerRow = false }, ids)[0].Data, 0, $"{devices} devices, the table whole");
         }
@@ -347,7 +350,7 @@ public class DevicesTests
     public void MoreDevicesThanThereAre_AreRefused()
     {
         using var used = Engine.Use(new PjrtEngine());
-        var step = new Step(x => [x[0] * 2f], devices: Devices.First(1000));
+        var step = new Step(x => [x[0] * 2f], placement: Placement.Rows(Devices.First(1000)));
         Assert.Contains("1000 devices", Assert.Throws<ArgumentException>(() => step.Run(new Values([1, 2], 2))).Message);
         Assert.Throws<ArgumentOutOfRangeException>(() => Devices.First(0));
     }
@@ -416,12 +419,19 @@ public class SplitModelTests
         var engine = new PjrtEngine();
         using var used = Engine.Use(engine);
 
-        (float[] Losses, float[] After) Train(Devices devices)
+        (float[] Losses, float[] After) Train(int devices)
         {
-            var words = new Embedding(20, size) { Split = Shard.Outputs };
-            var wide = new Dense(wider) { Split = Shard.Outputs };
-            var narrow = new Dense(wider - 4) { Split = Shard.Inputs };
-            var last = new Dense(4) { Split = Shard.Inputs };
+            var words = new Embedding(20, size);
+            var wide = new Dense(wider);
+            var narrow = new Dense(wider - 4);
+            var last = new Dense(4);
+            var placement = Together.Split(devices, [words, wide, narrow, last], (p, model) =>
+            {
+                p.Split(words, Shard.Outputs, model);
+                p.Split(wide, Shard.Outputs, model);
+                p.Split(narrow, Shard.Inputs, model);
+                p.Split(last, Shard.Inputs, model);
+            });
             Tensor Network(Tensor ids) => last.Forward(narrow.Forward(Relu(wide.Forward(Reshape(words.Forward(ids), ids.Shape[0], 3 * size)))));
             Optimizer optimizer = muon ? new Muon(0.02f) { OnlyUsedRows = usedRows } : new Adam(0.02f) { OnlyUsedRows = usedRows };
             var learn = new Step(
@@ -432,9 +442,9 @@ public class SplitModelTests
                     optimizer.Update(Gradients.Of(loss), clipTotal: 1f, apply: inParts ? x[2] : null, rows: 7);
                     return [loss];
                 },
-                seed: 3, devices: devices);
+                seed: 3, placement: placement);
             var alone = new Step(x => [Network(x[0])], training: false);
-            var together = new Step(x => [Network(x[0])], training: false, devices: devices);
+            var together = new Step(x => [Network(x[0])], training: false, placement: placement);
             var random = new Random(4);
             var losses = new List<float>();
             var after = new List<float>();
@@ -449,10 +459,10 @@ public class SplitModelTests
             return ([.. losses], [.. after]);
         }
 
-        var one = Train(Devices.One);
+        var one = Train(1);
         foreach (int devices in Counts(engine))
         {
-            var several = Train(Devices.First(devices));
+            var several = Train(devices);
             Near.Check(one.Losses, several.Losses, 1e-4f, $"{devices} devices, losses");
             Near.Check(one.After, several.After, 1e-3f, $"{devices} devices, after training");
         }
@@ -498,12 +508,15 @@ public class SplitModelTests
         using var used = Engine.Use(engine);
         foreach (int outputs in new[] { 3, 1 })
         {
-            var layer = new Dense(outputs) { Split = Shard.Outputs };
+            var layer = new Dense(outputs);
             var alone = new Step(x => [layer.Forward(x[0])], training: false);
             var asked = new Values(Made.Numbers(new Random(2), 10), 5, 2);
             var expected = alone.Run(asked)[0].Data;
             foreach (int devices in Counts(engine))
-                Near.Check(expected, new Step(x => [layer.Forward(x[0])], devices: Devices.First(devices)).Run(asked)[0].Data, 1e-6f, $"{outputs} outputs, {devices} devices");
+            {
+                var placement = Together.Split(devices, [layer], (p, model) => p.Split(layer, Shard.Outputs, model));
+                Near.Check(expected, new Step(x => [layer.Forward(x[0])], placement: placement).Run(asked)[0].Data, 1e-6f, $"{outputs} outputs, {devices} devices");
+            }
         }
     }
 
@@ -522,15 +535,22 @@ public class SplitModelTests
         var engine = new PjrtEngine();
         using var used = Engine.Use(engine);
 
-        float[] Run(Shard first, Shard second, Devices devices)
+        float[] Run(Shard? first, Shard? second, int devices)
         {
             bool ternary = format == WeightFormat.Ternary;
-            var wide = new Dense(70, ternary) { Split = first };
-            var narrow = new Dense(34, ternary) { Split = second };
-            var words = new Embedding(20, 40) { Split = first == Shard.Outputs ? Shard.Outputs : Shard.None };
+            var wide = new Dense(70, ternary);
+            var narrow = new Dense(34, ternary);
+            var words = new Embedding(20, 40);
+            var placement = Together.Split(devices, [words, wide, narrow], (p, model) =>
+            {
+                p.Split(wide, first!, model);
+                p.Split(narrow, second!, model);
+                if (first == Shard.Outputs)
+                    p.Split(words, Shard.Outputs, model);
+            });
             Tensor Network(Tensor ids) => narrow.Forward(Relu(wide.Forward(Reshape(words.Forward(ids), ids.Shape[0], 120))));
             var asked = new Values([.. Enumerable.Range(0, 21).Select(i => (float)(i * 7 % 20))], 7, 3);
-            var look = new Step(x => [Network(x[0])], training: false, devices: devices);
+            var look = new Step(x => [Network(x[0])], training: false, placement: placement);
             _ = look.Run(asked);
             if (!ternary)
                 foreach (var weight in new Module[] { words, wide, narrow }.SelectMany(m => m.Numbers()).Select(n => n.Stored).OfType<Weight>())
@@ -542,10 +562,10 @@ public class SplitModelTests
             return look.Run(asked)[0].Data;
         }
 
-        var one = Run(Shard.None, Shard.None, Devices.One);
+        var one = Run(null, null, 1);
         foreach (int devices in Counts(engine))
             foreach (var (first, second) in new[] { (Shard.Outputs, Shard.Inputs), (Shard.Inputs, Shard.Outputs), (Shard.Outputs, Shard.Outputs) })
-                Near.Check(one, Run(first, second, Devices.First(devices)), 1e-4f, $"{format}, {first} then {second}, {devices} devices");
+                Near.Check(one, Run(first, second, devices), 1e-4f, $"{format}, {first} then {second}, {devices} devices");
     }
 
     /// <summary>That each device holds less, and that nothing but a sum moves between two layers split to go together.</summary>
@@ -592,9 +612,16 @@ public class SplitModelTests
     [Fact]
     public void OnlyWhatCanBeSplit_IsTaken()
     {
-        Assert.Throws<ArgumentException>(() => new Embedding(4, 4) { Split = Shard.Inputs });
-        Assert.Throws<ArgumentOutOfRangeException>(() => new Weight { Split = -1 });
-        Assert.Equal(Shard.Inputs, new Dense(2) { Split = Shard.Inputs }.Split);
-        Assert.Null(new Weight().Split);
+        var table = new Embedding(4, 4);
+        var dense = new Dense(2);
+        var mesh = Mesh.Over(Devices.First(2)).Axis(out var model);
+        var network = new Together(table, dense);
+        PlacementMap Of(Action<Placing> place) => Placement.For<Together>(mesh, (p, _) => place(p)).Of(network);
+
+        Assert.Throws<ArgumentException>(() => Of(p => p.Split(table, Shard.Inputs, model)));
+        Assert.Throws<ArgumentOutOfRangeException>(() => Of(p => p.Split(dense.Weights, -1, model)));
+        Assert.Equal(Shard.Inputs, Of(p => p.Split(dense, Shard.Inputs, model)).Rules[0].Shard);
+        // Nothing is split unless something says so.
+        Assert.Empty(Placement.Rows(Devices.First(2)).Rules);
     }
 }

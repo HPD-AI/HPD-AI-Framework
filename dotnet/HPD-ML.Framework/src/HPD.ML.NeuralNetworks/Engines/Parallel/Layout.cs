@@ -116,31 +116,35 @@ internal sealed class Layout : IEquatable<Layout>
     /// <summary>Every device has all of it.</summary>
     public static Layout Whole(Mesh mesh) => new(new Entry[mesh.Rank]);
 
-    /// <summary>
-    /// How a weight with a declared split is stored: its axis cut along <see cref="Mesh.Model"/>, at places where its
-    /// form can be cut.
-    /// </summary>
-    /// <param name="axis">The declared axis, or -1 for none.</param>
+    /// <summary>A weight with its axis cut along one direction, and whole along the others.</summary>
+    /// <param name="axis">The axis, or -1 for none.</param>
     /// <param name="blocks">An axis of the weight that is made of blocks, which stay whole where it is the split one.</param>
-    public static Layout Declared(Tensor weight, int axis, Mesh mesh, Blocks blocks = default)
+    public static Layout Declared(Tensor weight, int axis, Mesh mesh, Blocks blocks = default, int direction = Mesh.Model)
     {
-        if (axis < 0 || mesh.Size(Mesh.Model) == 1)
+        if (axis < 0 || mesh.Size(direction) == 1)
             return Whole(mesh);
         if (axis >= weight.Sizes.Length)
             throw new ArgumentException($"{weight} has no axis {axis} to split it along.");
-        // 8 and 4 bits: blocks of 32 numbers along the lines and of 16 lines, so 32 keeps both whole. Ternary: 4 numbers
-        // in a byte, one row after another, so that a part of columns, or of rows, begins with a byte of its own. Both
-        // axes are cut alike, so that the outputs of one layer and the inputs of the next have the same parts.
-        int align = SmallWeights.Is(weight.Type) ? SmallWeights.Block : weight.Type == ElementType.Ternary ? 4 : 1;
+        return Whole(mesh).With(direction, Entry.Split(axis, Cut.Of(weight.Sizes[axis], mesh.Size(direction), Align(weight, axis, blocks))));
+    }
+
+    /// <summary>
+    /// At multiples of what a part of this axis may begin: of 32 numbers in 8 and 4 bits, along the lines and of 16
+    /// lines, so that 32 keeps both whole; of the 4 ternary numbers in a byte; and of a block of the module.
+    /// </summary>
+    /// <param name="form">Whether the form the numbers are kept in counts, or only the module's blocks.</param>
+    public static int Align(Tensor weight, int axis, Blocks blocks, bool form = true)
+    {
+        // Both axes are cut alike, so that the outputs of one layer and the inputs of the next have the same parts.
+        int align = !form ? 1 : SmallWeights.Is(weight.Type) ? SmallWeights.Block : weight.Type == ElementType.Ternary ? 4 : 1;
         int extent = weight.Sizes[axis];
         if (blocks.Count > 1 && blocks.Axis == axis && extent % blocks.Count == 0)
-        {
-            // Both kinds of places at once: a block of the module that begins where a block of the form does.
-            int block = extent / blocks.Count;
-            align = (int)BigInteger.Min(extent, align / BigInteger.GreatestCommonDivisor(align, block) * block);
-        }
-        return Whole(mesh).With(Mesh.Model, Entry.Split(axis, Cut.Of(extent, mesh.Size(Mesh.Model), align)));
+            align = Both(align, extent / blocks.Count, extent);
+        return align;
     }
+
+    /// <summary>The smallest number that both divide, or the whole extent if that is less.</summary>
+    public static int Both(int a, int b, int extent) => (int)BigInteger.Min(extent, a / BigInteger.GreatestCommonDivisor(a, b) * b);
 
     public int Rank => _entries.Length;
 

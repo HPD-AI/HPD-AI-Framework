@@ -7,11 +7,21 @@ namespace HPD.ML.NeuralNetworks;
 /// <param name="groups">How many groups the channels, the second axis, are cut into.</param>
 public sealed partial class GroupNorm(int groups) : Module
 {
-    private readonly Weight scale = new(Start.Ones) { Home = new() { Blocks = new(0, groups) } },
-        shift = new(Start.Zeros) { Home = new() { Blocks = new(0, groups) } };
+    private readonly Weight scale = new(Start.Ones) { Blocks = new(0, groups) },
+        shift = new(Start.Zeros) { Blocks = new(0, groups) };
 
-    /// <summary>The split by channels: each device has the numbers of some, of whole groups.</summary>
-    internal (Stored Stored, int Axis)[] ByChannels => [(scale, 0), (shift, 0)];
+    /// <summary>What each channel is multiplied with.</summary>
+    public Weight Scale => scale;
+
+    /// <summary>What is added to each channel.</summary>
+    public Weight Shift => shift;
+
+    /// <summary>By <see cref="Shard.Channels"/>: each device has the numbers of some, of whole groups.</summary>
+    protected override void Splits(SplitRules splits)
+    {
+        splits.Along(Shard.Channels, scale, 0);
+        splits.Along(Shard.Channels, shift, 0);
+    }
 
     protected override Tensor Compute(Tensor x)
     {

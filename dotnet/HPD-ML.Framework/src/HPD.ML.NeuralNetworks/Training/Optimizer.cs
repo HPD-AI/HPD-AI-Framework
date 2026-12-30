@@ -366,7 +366,7 @@ public abstract class Optimizer
             get
             {
                 var state = Shaped(Own + "sum");
-                state.Home = state.Home with { Summed = true };
+                state.Summed = true;
                 return state;
             }
         }
@@ -375,7 +375,7 @@ public abstract class Optimizer
         private State Shaped(string name)
         {
             var state = Get(name);
-            state.Home = _weight.Home;
+            state.Follows = _weight;
             return state;
         }
 

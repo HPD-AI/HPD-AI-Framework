@@ -34,7 +34,7 @@ public class UserOperationXlaTests
     }
 
     /// <summary>The losses of some updates, and the last gradient, with the operation inside the step.</summary>
-    private static float[] Train(IEngine engine, Devices? devices)
+    private static float[] Train(IEngine engine, Placement? placement)
     {
         using var used = Engine.Use(engine);
         var weight = new Values[1];
@@ -46,7 +46,7 @@ public class UserOperationXlaTests
             var targets = new HashSet<Tensor> { x[0], x[1] };
             var found = Gradients.Core(loss, targets);
             return [loss, products, found[x[0]], found[x[1]]];
-        }, devices: devices);
+        }, placement: placement);
         var given = step.Run(Random(1, 8, 4), Random(2, 8, 4), Random(3, 8));
         return [.. given.SelectMany(v => v.Data)];
     }
@@ -59,7 +59,7 @@ public class UserOperationXlaTests
         var expected = Train(new CpuEngine(), null);
         var engine = new PjrtEngine();
 
-        foreach (var devices in new[] { Devices.One, Devices.All })
+        foreach (var devices in new[] { Placement.OneDevice, Placement.Rows(Devices.All) })
             Assert.All(Train(engine, devices).Zip(expected), p => Assert.Equal(p.Second, p.First, 1e-5f));
     }
 
@@ -71,7 +71,7 @@ public class UserOperationXlaTests
         var picky = new TensorOperation("picky", "r -> r", (in OperationCall _) => throw new ArgumentException("Not today."),
             TensorOperation.NoGradient);
         using var used = Engine.Use(new PjrtEngine());
-        var step = new Step(x => [picky.Apply(x[0])], devices: Devices.One);
+        var step = new Step(x => [picky.Apply(x[0])], placement: Placement.OneDevice);
 
         var refused = Assert.ThrowsAny<Exception>(() => step.Run(Random(1, 4)));
         Assert.Contains("Not today.", refused.Message);
@@ -121,9 +121,9 @@ public class UserOperationXlaTests
         GpuOperations.ClippedOperation.Check();
 
         Values a = Random(1, 4000, 32), b = Random(2, 4000, 32);
-        foreach (var devices in new[] { Devices.One, Devices.All })
+        foreach (var devices in new[] { Placement.OneDevice, Placement.Rows(Devices.All) })
         {
-            var result = new Step(x => [GpuOperations.RowDot(x[0], x[1])], devices: devices).Run(a, b)[0].Data;
+            var result = new Step(x => [GpuOperations.RowDot(x[0], x[1])], placement: devices).Run(a, b)[0].Data;
             for (int r = 0; r < 4000; r++)
                 Assert.Equal(Enumerable.Range(r * 32, 32).Sum(i => a.Data[i] * b.Data[i]), result[r], 1e-4f);
         }

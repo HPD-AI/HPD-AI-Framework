@@ -72,13 +72,14 @@ internal sealed class Planner
 
     /// <param name="graph">The step as one device runs it.</param>
     /// <param name="mesh">The devices that run it together.</param>
-    /// <param name="roles">What each input is. Those with rows are split along <see cref="Mesh.Data"/>. Null: none has.</param>
+    /// <param name="roles">What each input is. Those with rows are split along <paramref name="rows"/>. Null: none has.</param>
     /// <param name="weights">How each weight is placed among the devices. Null: each has all of every weight.</param>
+    /// <param name="rows">The direction along which rows are shared, or -1 for none: then each device computes all.</param>
     /// <returns>
     /// What each device runs, and how the inputs of the step and the kept weights are spread: a device gets its part of
     /// each, and gives whole outputs, the same on every device, and new weights in the layouts that the old ones were in.
     /// </returns>
-    public static (Graph Graph, Layout[] Inputs, Layout[] Weights) Plan(Graph graph, Mesh mesh, Role[]? roles = null, Placed[]? weights = null)
+    public static (Graph Graph, Layout[] Inputs, Layout[] Weights) Plan(Graph graph, Mesh mesh, Role[]? roles = null, Placed[]? weights = null, int rows = Mesh.Data)
     {
         var planner = new Planner(mesh);
         var whole = Layout.Whole(mesh);
@@ -87,8 +88,8 @@ internal sealed class Planner
         for (int i = 0; i < inputs.Length; i++)
         {
             var input = graph.Inputs[i];
-            spread[i] = roles?[i] == Role.Rows && mesh.Size(Mesh.Data) > 1 && input.Sizes.Length > 0 && input.Sizes[0] > 1
-                ? whole.With(Mesh.Data, Entry.Split(0, Cut.Of(input.Sizes[0], mesh.Size(Mesh.Data))))
+            spread[i] = roles?[i] == Role.Rows && rows >= 0 && mesh.Size(rows) > 1 && input.Sizes.Length > 0 && input.Sizes[0] > 1
+                ? whole.With(rows, Entry.Split(0, Cut.Of(input.Sizes[0], mesh.Size(rows))))
                 : whole;
             inputs[i] = spread[i].IsWhole ? input : new Tensor(Op.Input, spread[i].Sizes(input.Sizes)) { Type = input.Type };
             planner._planned[input] = (inputs[i], spread[i]);
@@ -130,11 +131,12 @@ internal sealed class Planner
             var layout = layouts[update.Weight];
             if (update.Rows is not null && Enumerable.Range(0, mesh.Rank).Any(d => layout[d].On(0)))
                 throw new NotSupportedException(
-                    "A table that is split by its rows cannot have single rows written. Split it by columns, or not at all.");
+                    $"The table {graph.Weights[update.Weight]} is split or stored by its rows, and an optimizer with OnlyUsedRows " +
+                    "writes single rows of it. Split or store it by its columns (axis 1), or leave OnlyUsedRows out.");
             // The new numbers are in the parts that the old ones are in.
             updates[i] = update with
             {
-                Value = planner.Moved(update.Value, layout), Rows = update.Rows is { } rows ? planner.Moved(rows, whole) : null
+                Value = planner.Moved(update.Value, layout), Rows = update.Rows is { } written ? planner.Moved(written, whole) : null
             };
         }
         return (new Graph(inputs, outputs, stored, updates), spread, layouts);

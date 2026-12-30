@@ -64,6 +64,20 @@ public abstract class Module
         return loss;
     }
 
+    /// <summary>
+    /// Override to name ways in which this layer's weights can be split among devices, which a <see cref="Placement"/>
+    /// then asks for by <see cref="Shard"/>, and to say which weights are added to which. Any weight can also be split
+    /// by an axis, without this.
+    /// </summary>
+    protected virtual void Splits(SplitRules splits) { }
+
+    internal SplitRules SplitRules()
+    {
+        var rules = new SplitRules();
+        Splits(rules);
+        return rules;
+    }
+
     /// <summary>Written by the build: names the layers and the numbers of this module.</summary>
     [EditorBrowsable(EditorBrowsableState.Never)]
     public virtual void Describe(ModuleParts parts)

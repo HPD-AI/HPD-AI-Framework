@@ -29,6 +29,11 @@ internal sealed class PjrtEngine(string? plugin = null, ProgramCache? cache = nu
 
     public int Devices => Library.Devices;
 
+    /// <summary>A limit in place of what the plugin says, for the tests.</summary>
+    internal long? Limit { get; init; }
+
+    public long? MemoryLimit(int device) => Limit ?? Library.MemoryLimit(device);
+
     public ICompiled Compile(Plan plan) => new Compiled(this, plan);
 
     public IHeldValue Hold(ElementType type, int length)
@@ -210,7 +215,7 @@ internal sealed class PjrtEngine(string? plugin = null, ProgramCache? cache = nu
             // What each device runs. It has the weights of the whole step, or parts of them, and may have smaller inputs.
             Graph each;
             (each, var spread, _stored) = count > 1
-                ? Planner.Plan(graph, _mesh, program.Roles, program.Placed)
+                ? Planner.Plan(graph, _mesh, program.Roles, program.Placed, program.Rows)
                 : (graph, [.. graph.Inputs.Select(_ => Layout.Whole(_mesh))], [.. graph.Weights.Select(_ => Layout.Whole(_mesh))]);
             _memory = [.. graph.Weights.Select((_, i) => program.Placed?[i].Memory ?? Memory.Device)];
             for (int i = 0; i < spread.Length; i++)
@@ -649,11 +654,15 @@ internal sealed class PjrtHeld(PjrtLibrary library, int length) : IHeldValue
         var values = numbers.Floats();
         if (values.Length != length)
             throw new ArgumentException($"This holds {length} numbers, not {values.Length}.");
-        Put(values);
-        _read = values;
-        // They are the caller's from here on, so they are not read into again.
-        if (_spare == values)
-            _spare = null;
+        lock (_reading)
+        {
+            // Nothing goes to a device until a program asks: all of it, or only a part, which may be all that fits.
+            Forget();
+            _read = values;
+            // They are the caller's from here on, so they are not read into again.
+            if (_spare == values)
+                _spare = null;
+        }
     }
 
     public StoredWeight Read(bool keep)

@@ -15,6 +15,9 @@ public sealed partial class Positions(int most) : Module
     private readonly Weight table = new() { StaysFloat = true };
     private readonly Cache read = new();
 
+    /// <summary>The learned numbers: positions by width.</summary>
+    public Weight Table => table;
+
     protected override Tensor Compute(Tensor x)
     {
         if (x.Shape.Count != 3)

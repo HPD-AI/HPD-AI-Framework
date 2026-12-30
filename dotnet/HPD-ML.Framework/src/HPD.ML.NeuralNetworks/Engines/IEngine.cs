@@ -6,6 +6,9 @@ internal interface IEngine
     /// <summary>On how many devices it can run one program together.</summary>
     int Devices { get; }
 
+    /// <summary>How many bytes a device has for numbers, or null where the engine cannot say.</summary>
+    long? MemoryLimit(int device) => null;
+
     /// <param name="plan">
     /// What to compute, and on which devices. A <see cref="Graph"/> alone is a plan of one program on one device.
     /// </param>

@@ -11,22 +11,14 @@ public sealed partial class Embedding(int words, int size) : Module
 {
     private readonly Weight table = new() { LookedUp = true };
 
-    /// <summary>
-    /// With <see cref="NeuralNetworks.Shard.Outputs"/>, each of the devices that train together holds some of the learned
-    /// numbers of every word. The table cannot be split by <see cref="NeuralNetworks.Shard.Inputs"/>.
-    /// </summary>
-    public Shard Split
+    /// <summary>The learned numbers: words by size.</summary>
+    public Weight Table => table;
+
+    /// <summary>By <see cref="Shard.Outputs"/>: each device holds some of the learned numbers of every word.</summary>
+    protected override void Splits(SplitRules splits)
     {
-        get => table.Home.Split == 1 ? Shard.Outputs : Shard.None;
-        init => table.Home = table.Home with
-        {
-            Split = value switch
-            {
-                Shard.None => null,
-                Shard.Outputs => 1,
-                _ => throw new ArgumentException("A word table is split by Outputs or not at all.", nameof(value))
-            }
-        };
+        splits.Along(Shard.Outputs, table, 1);
+        splits.Refuse(Shard.Inputs, "A word table is split by Shard.Outputs or not at all.");
     }
 
     protected override Tensor Compute(Tensor x) => Tensor.Take(table.Of(words, size), x);

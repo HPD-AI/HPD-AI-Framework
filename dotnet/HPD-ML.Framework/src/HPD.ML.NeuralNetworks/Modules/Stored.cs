@@ -23,8 +23,17 @@ public abstract class Stored
     /// <summary>The fit with checkpoints that trains the network these are part of.</summary>
     internal TrainingData? Run { get; set; }
 
-    /// <summary>How the numbers are spread over several devices, and in which memory they are kept.</summary>
-    internal Home Home { get; set; }
+    /// <summary>
+    /// What the module says about one of its axes: that it is made of equal blocks, such as heads or groups, which a
+    /// split among several devices keeps whole. It says nothing about where the numbers are.
+    /// </summary>
+    public Blocks Blocks { get; init; }
+
+    /// <summary>The weight that this follows wherever a placement puts it, such as what an optimizer remembers of one.</summary>
+    internal Stored? Follows { get; set; }
+
+    /// <summary>Whether it is a sum of which each device that shares the rows may keep a part until it is read.</summary>
+    internal bool Summed { get; set; }
 
     /// <summary>Whether an optimizer remembers these.</summary>
     internal bool IsMemory { get; init; }
@@ -185,23 +194,6 @@ public sealed class Weight(Start start = Start.Random, WeightFormat format = Wei
         ? format
         : throw new ArgumentException(
             $"A weight is not made as {format}. Make it in floats, train it, and then call Shrink on the network.", nameof(format));
-
-    /// <summary>
-    /// For a model that does not fit one device: the axis along which the devices that train together each hold their
-    /// part, 0 for rows and 1 for columns. Null, as by default, and every device holds the whole. On one device it does
-    /// nothing. Parts differ by at most one where the size cannot be shared evenly, and in 8 or 4 bits they begin at a
-    /// multiple of 32.
-    /// </summary>
-    public int? Split
-    {
-        get => Home.Split;
-        init => Home = Home with
-        {
-            Split = value is null or >= 0
-                ? value
-                : throw new ArgumentOutOfRangeException(nameof(value), value, "An axis is 0 or above.")
-        };
-    }
 
     /// <summary>A table that rows are looked up in by number, such as one of word numbers.</summary>
     internal bool LookedUp { get; init; }

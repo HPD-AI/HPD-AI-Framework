@@ -237,6 +237,21 @@ internal sealed unsafe class PjrtLibrary
     /// <summary>What the plugins call the computer's memory that the device can reach fast.</summary>
     private const string HostKind = "pinned_host";
 
+    /// <summary>How many bytes a device has for numbers, or null if the plugin does not say, as that for the CPU.</summary>
+    public long? MemoryLimit(int device)
+    {
+        var args = new PJRT_Device_MemoryStats_Args
+        {
+            struct_size = (nuint)PjrtStructSizes.PJRT_Device_MemoryStats_Args, device = (PJRT_Device*)_devices[device]
+        };
+        var error = _api->PJRT_Device_MemoryStats(&args);
+        if (error == null)
+            return args.bytes_limit_is_set ? args.bytes_limit : null;
+        var destroy = new PJRT_Error_Destroy_Args { struct_size = (nuint)PjrtStructSizes.PJRT_Error_Destroy_Args, error = error };
+        _api->PJRT_Error_Destroy(&destroy);
+        return null;
+    }
+
     private PJRT_Memory* At(int device, Memory memory)
         => _memories[(int)memory][device] is var at && at != 0
             ? (PJRT_Memory*)at

@@ -10,6 +10,21 @@ public sealed partial class Gpt2Block(int width, int heads, int remember) : Modu
     private readonly MultiHeadAttention attention = new(heads, causal: true, remember: remember, bias: true);
     private readonly Dense wide = new(width * 4), back = new(width);
 
+    /// <summary>What evens out the input of the attention.</summary>
+    public LayerNorm First => first;
+
+    /// <summary>The attention, which <see cref="Shard.Heads"/> splits.</summary>
+    public MultiHeadAttention Attention => attention;
+
+    /// <summary>What evens out the input of the two layers after the attention.</summary>
+    public LayerNorm Second => second;
+
+    /// <summary>The first of those, which <see cref="Shard.Outputs"/> splits.</summary>
+    public Dense Wide => wide;
+
+    /// <summary>The second, which <see cref="Shard.Inputs"/> splits, to go with a split <see cref="Wide"/>.</summary>
+    public Dense Back => back;
+
     protected override Tensor Compute(Tensor x)
     {
         x += attention.Forward(first.Forward(x));
@@ -33,6 +48,18 @@ public sealed partial class Gpt2(int words, int positions, int width, int layers
     private readonly Positions places = new(positions);
     private readonly Gpt2Block[] blocks = [.. Enumerable.Range(0, layers).Select(_ => new Gpt2Block(width, heads, positions))];
     private readonly LayerNorm last = new();
+
+    /// <summary>The numbers of each word, which the output is multiplied with too.</summary>
+    public Weight Table => table;
+
+    /// <summary>The numbers of each position.</summary>
+    public Positions Positions => places;
+
+    /// <summary>The blocks, first to last.</summary>
+    public IReadOnlyList<Gpt2Block> Blocks => blocks;
+
+    /// <summary>What evens out what the last block gives.</summary>
+    public LayerNorm Last => last;
 
     protected override Tensor Compute(Tensor x)
     {

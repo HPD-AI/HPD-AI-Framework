@@ -8,6 +8,9 @@ public sealed partial class RmsNorm : Module
 {
     private readonly Weight scale = new(Start.Ones);
 
+    /// <summary>What each number of the last axis is multiplied with.</summary>
+    public Weight Scale => scale;
+
     protected override Tensor Compute(Tensor x)
         => x * Tensor.ReciprocalSqrt(Tensor.Mean(x * x, -1) + 1e-6f) * scale.Of(x.Shape[^1]);
 }

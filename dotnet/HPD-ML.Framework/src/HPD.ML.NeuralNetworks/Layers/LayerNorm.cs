@@ -5,6 +5,12 @@ public sealed partial class LayerNorm : Module
 {
     private readonly Weight scale = new(Start.Ones), shift = new(Start.Zeros);
 
+    /// <summary>What each number of the last axis is multiplied with.</summary>
+    public Weight Scale => scale;
+
+    /// <summary>What is added to each.</summary>
+    public Weight Shift => shift;
+
     protected override Tensor Compute(Tensor x)
     {
         var centered = x - Tensor.Mean(x, -1);

@@ -82,6 +82,12 @@ internal sealed class NeuralNetworkLearner : IContinuableLearner, IRequiresColum
                 $"The network was already trained. Create a new one for every fit: () => new {network.GetType().Name}(...). " +
                 "To go on from an earlier model, use Fit(data, from: model).");
         signature.Settle(network);
+        // Made and checked before a row is read.
+        var placement = _options.Placement?.Of(network);
+        if (_train is not null && (placement is not null || _options.OnPlacement is not null))
+            throw new InvalidOperationException(
+                "With your own training loop, Placement and OnPlacement of the options would do nothing: give them to your steps, " +
+                "as new Step(..., placement: yours.Of(network)), and ask a step for its Report.");
 
         var rows = new RowTable(input.TrainData, _label, signature, "training", checkSize: _train is null, ct.ThrowIfCancellationRequested);
         var validation = input.ValidationData is { } data
@@ -126,7 +132,7 @@ internal sealed class NeuralNetworkLearner : IContinuableLearner, IRequiresColum
             if (_train is not null)
                 _train(network, training);
             else
-                Train(network, training, signature, seed, continued: input.InitialModel is not null && checkpoint is null);
+                Train(network, training, signature, placement, seed, continued: input.InitialModel is not null && checkpoint is null);
             ct.ThrowIfCancellationRequested();
             training.Leave();
             // Before the best weights come back, so that a run with more epochs can go on from here.
@@ -213,7 +219,8 @@ internal sealed class NeuralNetworkLearner : IContinuableLearner, IRequiresColum
     }
 
     /// <summary>The ordinary loop. It uses nothing that your own loop could not.</summary>
-    private void Train(Module network, TrainingData data, Signature signature, int seed, bool continued)
+    private void Train(
+        Module network, TrainingData data, Signature signature, PlacementMap? placement, int seed, bool continued)
     {
         var trainer = new Trainer(signature, CreateOptimizer(data.Rows), _options.ClipTotal);
         bool inParts = _options.BatchParts > 1;
@@ -235,10 +242,10 @@ internal sealed class NeuralNetworkLearner : IContinuableLearner, IRequiresColum
                         "not call. Call it, or leave them out.");
                 return [loss];
             },
-            seed: seed, precision: _options.Precision, devices: _options.Devices);
+            seed: seed, precision: _options.Precision, placement: placement) { Planned = _options.OnPlacement };
         Values addUp = 0f, use = 1f;
         var check = new Step(
-            x => [trainer.LossOf(network, network.Forward(signature.Columns(x)), trainer.TargetOf(x[^1]))], training: false, seed: seed, devices: _options.Devices);
+            x => [trainer.LossOf(network, network.Forward(signature.Columns(x)), trainer.TargetOf(x[^1]))], training: false, seed: seed, placement: placement);
 
         // The average over the rows: a smaller last batch counts for less.
         (double Loss, int Rows) Run(Step step, IEnumerable<Batch> batches, (int Batches, double Sum, int Rows) done = default)

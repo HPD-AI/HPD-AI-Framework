@@ -29,16 +29,14 @@ public sealed class SplitLayerTests : IDisposable
         }
     }
 
-    private static void Split(params (Stored Stored, int Axis)[] parts)
-    {
-        foreach (var (stored, axis) in parts)
-            stored.Home = stored.Home with { Split = axis };
-    }
+    /// <summary>The weights that a split by heads cuts.</summary>
+    private static Stored[] ByHeads(MultiHeadAttention a)
+        => [.. new Stored?[] { a.Query, a.QueryBias, a.Key, a.KeyBias, a.Value, a.ValueBias, a.Output }.OfType<Stored>()];
 
     /// <summary>That no device keeps all of these, which have a part for each of 2 devices or more.</summary>
-    private static void KeptInParts(params (Stored Stored, int Axis)[] parts)
+    private static void KeptInParts(params Stored[] parts)
     {
-        foreach (var (stored, _) in parts)
+        foreach (var stored in parts)
             Assert.All(((PjrtHeld)stored.Value!).Kept, kept => Assert.True(kept < stored.Leaf!.Length, $"{stored.Leaf}: {kept}"));
     }
 
@@ -76,10 +74,8 @@ public sealed class SplitLayerTests : IDisposable
                 var attention = new MultiHeadAttention(heads, causal, bias: true, ternary: ternary);
                 var last = new Dense(3);
                 Tensor Network(Tensor x) => last.Forward(attention.Forward(before.Forward(x)));
-                if (devices > 1)
-                    Split(attention.ByHeads);
                 Optimizer made = new Momentum();
-                var on = devices == 1 ? Devices.One : Devices.First(devices);
+                var on = Together.Split(devices, [before, attention, last], (p, model) => p.Split(attention, Shard.Heads, model));
                 var learn = new Step(
                     x =>
                     {
@@ -88,8 +84,8 @@ public sealed class SplitLayerTests : IDisposable
                         made.Update(Gradients.Of(loss), clipTotal: 0.5f);
                         return [loss];
                     },
-                    seed: 3, devices: on);
-                var look = new Step(x => [Network(x[0])], training: false, devices: on);
+                    seed: 3, placement: on);
+                var look = new Step(x => [Network(x[0])], training: false, placement: on);
                 var random = new Random(4);
                 float[] losses =
                 [
@@ -98,7 +94,7 @@ public sealed class SplitLayerTests : IDisposable
                 ];
                 float[] outputs = look.Run(new Values(Made.Numbers(random, 7 * 5 * 7), 7, 5, 7))[0].Data;
                 if (devices > 1 && heads > 1)
-                    KeptInParts(attention.ByHeads);
+                    KeptInParts(ByHeads(attention));
                 return (losses, [.. outputs, .. Numbers(before, attention, last)]);
             }
 
@@ -136,25 +132,25 @@ public sealed class SplitLayerTests : IDisposable
         MultiHeadAttention Layer()
         {
             var layer = new MultiHeadAttention(heads, causal: true, bias: true);
-            new Step(x => [layer.Forward(x[0])], training: false, seed: 2, devices: Devices.One).Run(inputs);
+            new Step(x => [layer.Forward(x[0])], training: false, seed: 2, placement: Placement.OneDevice).Run(inputs);
             if (format != WeightFormat.Float)
                 layer.Shrink(format);
             return layer;
         }
 
-        var expected = new Step(x => [Layer().Forward(x[0])], training: false, devices: Devices.One).Run(inputs)[0].Data;
+        var expected = new Step(x => [Layer().Forward(x[0])], training: false, placement: Placement.OneDevice).Run(inputs)[0].Data;
         foreach (int devices in Counts(engine))
         {
             var layer = Layer();
-            Split(layer.ByHeads);
-            var actual = new Step(x => [layer.Forward(x[0])], training: false, devices: Devices.First(devices)).Run(inputs)[0].Data;
+            var placement = Together.Split(devices, [layer], (p, model) => p.Split(layer, Shard.Heads, model));
+            var actual = new Step(x => [layer.Forward(x[0])], training: false, placement: placement).Run(inputs)[0].Data;
             Near.Check(expected, actual, 1e-4f, $"{devices} devices");
 
             // A file says nothing about how it was shared.
             string path = Path.Combine(_folder, $"{devices}");
             layer.Save(path);
             var loaded = Module.Load<MultiHeadAttention>(path);
-            Assert.Equal(expected, new Step(x => [loaded.Forward(x[0])], training: false, devices: Devices.One).Run(inputs)[0].Data);
+            Assert.Equal(expected, new Step(x => [loaded.Forward(x[0])], training: false, placement: Placement.OneDevice).Run(inputs)[0].Data);
         }
     }
 
@@ -166,15 +162,15 @@ public sealed class SplitLayerTests : IDisposable
     {
         var weight = new Tensor(Op.Weight, [12, 12]);
         var mesh = new Mesh(1, devices);
-        var cut = new Home(Split: 1, Blocks: new(1, heads)).On(weight, mesh, used: true).Stored[Mesh.Model].Cut!;
+        var cut = new Home(Split: [new(Mesh.Model, 1)]).On(weight, mesh, used: true, new(1, heads)).Stored[Mesh.Model].Cut!;
         Assert.Equal(expected, cut.ToString());
         // Along the other axis there are no blocks to keep whole.
         Assert.Equal(
             Cut.Of(12, devices).ToString(),
-            new Home(Split: 0, Blocks: new(1, heads)).On(weight, mesh, used: true).Stored[Mesh.Model].Cut!.ToString());
+            new Home(Split: [new(Mesh.Model, 0)]).On(weight, mesh, used: true, new(1, heads)).Stored[Mesh.Model].Cut!.ToString());
         // A matrix in 8 bits begins where both a block of it and a head do.
         var small = new Tensor(Op.Weight, [96, 96]) { Type = ElementType.Int8 };
-        var both = new Home(Split: 1, Blocks: new(1, 6)).On(small, new Mesh(1, 2), used: true).Stored[Mesh.Model].Cut!;
+        var both = new Home(Split: [new(Mesh.Model, 1)]).On(small, new Mesh(1, 2), used: true, new(1, 6)).Stored[Mesh.Model].Cut!;
         Assert.Equal("0|64|96", both.ToString());
     }
 
@@ -193,7 +189,7 @@ public sealed class SplitLayerTests : IDisposable
         var mesh = new Mesh(1, 2);
         Placed[] placed =
         [
-            .. weights.Select((w, i) => new Home(Split: i < 3 ? 1 : 0, Blocks: new(i < 3 ? 1 : 0, 3)).On(w, mesh, used: true))
+            .. weights.Select((w, i) => new Home(Split: [new(Mesh.Model, i < 3 ? 1 : 0)]).On(w, mesh, used: true, new(i < 3 ? 1 : 0, 3)))
         ];
         var (plan, _, _) = Planner.Plan(graph, mesh, [Role.Rows], placed);
 
@@ -239,22 +235,32 @@ public sealed class SplitLayerTests : IDisposable
                 return last.Forward(Reshape(y, x.Shape[0], -1));
             }
 
-            (Stored, int)[] split = how switch
+            Module even = norm == "batch" ? batchNorm : groupNorm;
+            var on = Together.Split(devices, [first, grouped, depthwise, lastOne, even, last], (p, model) =>
             {
-                "out" => [.. first.ByOutputChannels, .. grouped.ByOutputChannels, .. depthwise.ByOutputChannels,
-                    .. lastOne.ByOutputChannels, .. norm == "batch" ? batchNorm.ByChannels : groupNorm.ByChannels],
-                "in" => [.. first.ByInputChannels, .. lastOne.ByInputChannels],
-                _ => [.. first.ByOutputChannels, .. lastOne.ByInputChannels]
-            };
-            if (devices > 1)
-                Split(split);
+                if (how == "out")
+                {
+                    foreach (var convolution in new[] { first, grouped, depthwise, lastOne })
+                        p.Split(convolution, Shard.Outputs, model);
+                    p.Split(even, Shard.Channels, model);
+                }
+                else if (how == "in")
+                {
+                    p.Split(first, Shard.Inputs, model);
+                    p.Split(lastOne, Shard.Inputs, model);
+                }
+                else
+                {
+                    p.Split(first, Shard.Outputs, model);
+                    p.Split(lastOne, Shard.Inputs, model);
+                }
+            });
             Optimizer made = optimizer switch
             {
                 "adam" => new Adam(0.01f),
                 "muon" => new Muon(0.01f),
                 _ => new Momentum()
             };
-            var on = devices == 1 ? Devices.One : Devices.First(devices);
             var learn = new Step(
                 x =>
                 {
@@ -263,8 +269,8 @@ public sealed class SplitLayerTests : IDisposable
                     made.Update(Gradients.Of(loss), clipTotal: 0.5f);
                     return [loss];
                 },
-                seed: 3, devices: on);
-            var look = new Step(x => [Network(x[0])], training: false, devices: on);
+                seed: 3, placement: on);
+            var look = new Step(x => [Network(x[0])], training: false, placement: on);
             var random = new Random(4);
             var losses = new List<float>();
             for (int run = 0; run < 5; run++)
@@ -275,7 +281,7 @@ public sealed class SplitLayerTests : IDisposable
             }
             float[] outputs = look.Run(new Values(Made.Numbers(random, 7 * 3 * 8 * 8), 7, 3, 8, 8))[0].Data;
             if (devices > 1)
-                KeptInParts(how == "in" ? first.ByInputChannels : first.ByOutputChannels);
+                KeptInParts(how == "in" ? [first.Weights] : [first.Weights, first.Bias]);
             Module[] layers = [first, grouped, depthwise, lastOne, norm == "batch" ? batchNorm : groupNorm, last];
             return ([.. losses], [.. outputs, .. Numbers(layers)]);
         }
@@ -300,7 +306,7 @@ public sealed class SplitLayerTests : IDisposable
         var gradient = Gradients.Core(loss, [w])[w];
         var graph = new Graph([x], [loss], [w], [new(0, w - gradient * 0.1f)]);
         var mesh = new Mesh(1, 2);
-        var (plan, _, _) = Planner.Plan(graph, mesh, [Role.Rows], [new Home(Split: 0, Blocks: new(0, 3)).On(w, mesh, used: true)]);
+        var (plan, _, _) = Planner.Plan(graph, mesh, [Role.Rows], [new Home(Split: [new(Mesh.Model, 0)]).On(w, mesh, used: true, new(0, 3))]);
 
         // 2 groups of the 3 on each device, one of them padding on the second.
         var conv = Assert.Single(plan.Steps, s => s.Op == Op.Conv);

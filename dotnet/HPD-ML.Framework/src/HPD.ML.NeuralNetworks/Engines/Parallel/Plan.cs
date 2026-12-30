@@ -18,18 +18,21 @@ internal sealed class Plan
 
     public GroupProgram[] Programs { get; }
 
-    /// <summary>One program for the whole step, on the first devices, as many as the mesh has.</summary>
+    /// <summary>One program for the whole step, on the devices of the mesh.</summary>
     /// <param name="graph">The step.</param>
     /// <param name="mesh">The devices that run it. Null: one.</param>
     /// <param name="roles">What each input is. Null: none has rows that can be shared.</param>
     /// <param name="weights">How each weight is placed. Null: each device has all of every one.</param>
-    public static Plan On(Graph graph, Mesh? mesh = null, Role[]? roles = null, Placed[]? weights = null)
+    /// <param name="devices">The engine's number of each. Null: the first so many.</param>
+    /// <param name="rows">The direction of the mesh that the rows are shared along, or -1 for none.</param>
+    public static Plan On(
+        Graph graph, Mesh? mesh = null, Role[]? roles = null, Placed[]? weights = null, int[]? devices = null, int rows = Mesh.Data)
     {
         mesh ??= new(1);
         return new(graph, new GroupProgram(
-            graph, [.. Enumerable.Range(0, mesh.Devices)], mesh, roles, weights,
+            graph, devices ?? [.. Enumerable.Range(0, mesh.Devices)], mesh, roles, weights,
             [.. graph.Inputs.Select((_, i) => new Source(Source.Step, i))],
-            [.. Enumerable.Range(0, graph.Weights.Length)], [.. Enumerable.Range(0, graph.Outputs.Length)]));
+            [.. Enumerable.Range(0, graph.Weights.Length)], [.. Enumerable.Range(0, graph.Outputs.Length)], rows));
     }
 
     public static implicit operator Plan(Graph graph) => On(graph);
@@ -93,8 +96,10 @@ internal sealed class Plan
 /// <param name="From">Where each input of the graph comes from.</param>
 /// <param name="Weights">Which held value of the step each weight of the graph is.</param>
 /// <param name="Gives">Which output of the step each output of the graph is, or -1 if it only goes to later programs.</param>
+/// <param name="Rows">The direction of the mesh that the rows are shared along, or -1 for none.</param>
 internal sealed record GroupProgram(
-    Graph Graph, int[] Devices, Mesh Mesh, Role[]? Roles, Placed[]? Placed, Source[] From, int[] Weights, int[] Gives);
+    Graph Graph, int[] Devices, Mesh Mesh, Role[]? Roles, Placed[]? Placed, Source[] From, int[] Weights, int[] Gives,
+    int Rows = Mesh.Data);
 
 /// <summary>Where a program's input comes from. One that names another program is a transfer between their devices.</summary>
 /// <param name="Program">The program that gives it, or <see cref="Step"/> for an input of the whole step.</param>

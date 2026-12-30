@@ -31,10 +31,18 @@ public sealed record NetworkOptions
     public int BatchParts { get; init; } = 1;
 
     /// <summary>
-    /// Which of the engine's devices train together: all of them, unless you say otherwise. Each batch is shared among
-    /// them, so use a BatchSize that their number divides. An engine for the processor or for a Mac has one.
+    /// Which of the engine's devices train together, and where the weights go: see <see cref="NeuralNetworks.Placement"/>.
+    /// Without one, all devices share each batch and each holds all weights, so use a BatchSize that their number
+    /// divides. An engine for the processor or for a Mac has one. Your own training loop gives its steps a placement
+    /// itself. It does not change the model.
     /// </summary>
-    public Devices Devices { get; init; } = Devices.All;
+    public Placement? Placement { get; init; }
+
+    /// <summary>
+    /// Told before the first batch is trained on what a training step takes on each device, such as
+    /// <c>Console.WriteLine</c>. Throwing from it stops the fit before anything has been trained.
+    /// </summary>
+    public Action<PlacementReport>? OnPlacement { get; init; }
 
     /// <summary>
     /// In how many bits an engine may compute matrix products while training. With <see cref="NeuralNetworks.Precision.Float16"/>,
@@ -79,7 +87,6 @@ public sealed record NetworkOptions
             throw new ArgumentOutOfRangeException(
                 nameof(EarlyStoppingRounds), EarlyStoppingRounds, "Use 0 to never stop early, or leave it out for 10.");
         ArgumentNullException.ThrowIfNull(Rate);
-        ArgumentNullException.ThrowIfNull(Devices);
         if (!(Rate.Peak > 0))
             throw new ArgumentOutOfRangeException(nameof(Rate), Rate, "The rate must be above 0.");
         if (ClipTotal is { } limit && !(limit > 0 && float.IsFinite(limit)))

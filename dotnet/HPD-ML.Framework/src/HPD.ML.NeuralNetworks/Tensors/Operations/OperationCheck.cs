@@ -36,7 +36,7 @@ internal static class OperationCheck
         if (Engine.Current is CpuEngine)
             return;
         var shape = declared.Operation.Shape;
-        var step = new Step(x => [declared.Apply(x)], devices: Devices.One);
+        var step = new Step(x => [declared.Apply(x)], placement: Placement.OneDevice);
         float[] given;
         try
         {

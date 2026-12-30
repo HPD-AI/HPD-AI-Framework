@@ -29,10 +29,9 @@ plugin, reading such a step back, writes past its memory.
 
 ## Several GPUs
 
-Training uses every GPU of the machine. Nothing has to be said, and `NetworkOptions.Devices` or the `devices:` of a `Step`
-says otherwise: `Devices.One`, or `Devices.First(2)`. A batch keeps its meaning. Its rows are shared among the GPUs, which
-add up their gradients, so the weights are those of one GPU, up to the order in which numbers are added. Predicting uses
-one GPU unless told otherwise.
+Training uses every GPU of the machine, and nothing has to be said. A batch keeps its meaning: its rows are shared among
+the GPUs, which add up their gradients, so the weights are those of one GPU, up to the order in which numbers are added.
+Each GPU holds all the weights. Predicting uses one GPU.
 
 - **It has only run on the several devices that the CPU plugin offers, never on two GPUs.** Nothing was measured, so no
   speed is claimed.
@@ -41,32 +40,54 @@ one GPU unless told otherwise.
 - Values that have no rows, such as a table every row looks into, are not shared: `new Values(...) { PerRow = false }`.
 - One machine only, and at most 127 devices.
 
+To use fewer, say which: `new NetworkOptions { Placement = Placement.OneDevice }`, or
+`Placement.Rows(Devices.First(2))`, or `Placement.Rows(Devices.Numbered(2, 3))`.
+
 ### A model that does not fit one GPU
 
-By default every GPU holds all the weights. A layer can instead be split, so that each GPU holds a part:
+A placement says where the parts of a network go. The GPUs are arranged in a mesh of one or more directions; rows are
+shared along one, and weights split or stored in pieces along another:
 
 ```csharp
-var wide = new Dense(4096) { Split = Shard.Outputs };   // each GPU: its share of the 4096 outputs
-var narrow = new Dense(768) { Split = Shard.Inputs };   // the same share, coming in
-var words = new Embedding(50_000, 768) { Split = Shard.Outputs };
+var mesh = Mesh.Over(Devices.All).Axes(2, 2, out var data, out var model);
+var placement = Placement.For<Gpt2>(mesh, (p, net) =>
+{
+    p.Rows(data);
+    foreach (var block in net.Blocks)
+    {
+        p.Split(block.Attention, Shard.Heads, model);   // each GPU: half of the heads
+        p.Split(block.Wide, Shard.Outputs, model);      // half of the numbers between the two layers,
+        p.Split(block.Back, Shard.Inputs, model);       // which this one takes where they are
+    }
+    p.Weights(net.Table).Store(data, Memory.Host);      // the table: in pieces, in the computer's memory
+});
 ```
 
-`Outputs` then `Inputs` is the pair to use: between the two layers nothing moves, and only a sum of 768 numbers per row is
-exchanged after them. A weight of your own is split with `new Weight { Split = 0 }`, or 1: the axis. What Adam remembers
-about a split weight is split with it.
+Give it to a fit with `new NetworkOptions { Placement = placement, OnPlacement = Console.WriteLine }`, or to your own
+step with `new Step(..., placement: placement.Of(network))`.
 
-- You choose what is split. Nothing is chosen for you by memory.
-- With split weights and 4 GPUs or more that can be arranged in two directions, the rows are shared along one and the
-  weights split along the other: with 4 GPUs, 2 share the rows and each pair splits the weights. With 2 or 3, or another
-  prime number, all of them split the weights and each takes the whole batch.
-- A size that the GPUs cannot share evenly, such as 12 heads on 8, is split into parts that differ by at most one; a
-  smaller part takes the room of the largest. Weights in 8 or 4 bits are cut at multiples of 32 and ternary ones at
-  multiples of 4, so a small axis of those may give some GPUs nothing.
+- **Split** means each GPU along the direction has a part and computes with it. By a way the layer names (`Shard.Heads`,
+  `Outputs`, `Inputs`, `Channels`), or any weight by an axis: `p.Split(weight, 1, model)`.
+- **Store** means each GPU keeps a piece, of the weight and of what the optimizer remembers of it, and they are put
+  together to compute with. It takes less memory and moves more. `p.Weights(part).Store(Memory.Host)` keeps weights in the
+  computer's memory, whole; a run still copies them to the GPU, so its peak does not drop yet.
+- A weight that several layers use has one placement, and two that disagree are an error. Numbers added to a weight, as
+  those of a low rank adapter, are split with it: the layer says so in `Splits`.
+- A layer of your own names its ways of splitting by overriding `Splits`, with `Shard`s of the library or its own
+  (`new Shard("experts")`).
+- `placement.Of(network)` is data: print it, compare it, `Save` and `Load` it, change it with `Without` and `Change`. A
+  saved model says nothing about placement.
+- `step.Report(inputs)`, or `OnPlacement` of a fit, says before anything runs what each GPU holds and how many bytes it
+  receives in a run. What cannot be done is refused then: a split that would give one GPU all of an 8 or 4 bit weight
+  (cuts fall at multiples of 32 and of the head size), a split whose weight is put together again before use, and a step
+  that certainly does not fit a device that says how much memory it has.
 - An operation of your own that adds up along an axis is split along it only if every GPU gets as much.
-- What is split goes by the numbers alone: a result is that of one GPU whatever you split. A split that does not fit the
-  network, such as two `Outputs` layers in a row, moves whole weights between GPUs and saves less.
+- A split that does not fit the network, such as two `Outputs` layers in a row, moves numbers between GPUs and saves less.
+- Nothing is chosen for you by memory, and a placement decides only how fast a run is, never what comes out.
 - The whole weight is still built, saved and loaded in the main memory of the machine, in one piece.
-- Predicting with a trained model uses one GPU, so the model must fit there.
+- Not built yet: predicting with a trained model or writing text on several GPUs (`Model.Apply` and `Generator` use one),
+  splitting positions, stages of layers, and recompute. A step of your own with `training: false` does predict on a
+  placement, if the network has no caches.
 
 ## What is different from the built-in engine
 

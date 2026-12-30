@@ -31,22 +31,47 @@ public sealed partial class MultiHeadAttention(
 
     // The axis that is made of the heads, one after another: a split of it falls between two of them.
     private static Weight Made(bool ternary, int axis, int heads)
-        => new(format: ternary ? WeightFormat.Ternary : WeightFormat.Float) { Home = new() { Blocks = new(axis, heads) } };
+        => new(format: ternary ? WeightFormat.Ternary : WeightFormat.Float) { Blocks = new(axis, heads) };
 
-    private static Weight? Added(bool bias, int heads) => bias ? new(Start.Zeros) { Home = new() { Blocks = new(0, heads) } } : null;
+    private static Weight? Added(bool bias, int heads) => bias ? new(Start.Zeros) { Blocks = new(0, heads) } : null;
+
+    /// <summary>The weights of the queries: width by width, the heads one after another.</summary>
+    public Weight Query => query;
+
+    /// <summary>The weights of the keys.</summary>
+    public Weight Key => key;
+
+    /// <summary>The weights of the values.</summary>
+    public Weight Value => value;
+
+    /// <summary>The weights of what comes out.</summary>
+    public Weight Output => output;
+
+    /// <summary>What is added to the queries, or null if the layer was made without biases.</summary>
+    public Weight? QueryBias => queryBias;
+
+    /// <summary>What is added to the keys, or null.</summary>
+    public Weight? KeyBias => keyBias;
+
+    /// <summary>What is added to the values, or null.</summary>
+    public Weight? ValueBias => valueBias;
+
+    /// <summary>What is added to what comes out, or null.</summary>
+    public Weight? OutputBias => outputBias;
 
     /// <summary>
-    /// The split by heads: these weights, each along this axis. Each device then has some of the heads, and what comes out
-    /// is added up from their parts.
+    /// By <see cref="Shard.Heads"/>: each device has some of the heads, and what comes out is added up from their parts.
     /// </summary>
-    internal (Stored Stored, int Axis)[] ByHeads
+    protected override void Splits(SplitRules splits)
     {
-        get
-        {
-            (Stored? Stored, int Axis)[] all =
-                [(query, 1), (queryBias, 0), (key, 1), (keyBias, 0), (value, 1), (valueBias, 0), (output, 0)];
-            return [.. all.Where(w => w.Stored is not null).Select(w => (w.Stored!, w.Axis))];
-        }
+        splits.Along(Shard.Heads, query, 1);
+        splits.Along(Shard.Heads, key, 1);
+        splits.Along(Shard.Heads, value, 1);
+        splits.Along(Shard.Heads, output, 0);
+        // These have one number for each that their products give.
+        splits.Follows(queryBias, 0, query, 1);
+        splits.Follows(keyBias, 0, key, 1);
+        splits.Follows(valueBias, 0, value, 1);
     }
 
     protected override Tensor Compute(Tensor x)

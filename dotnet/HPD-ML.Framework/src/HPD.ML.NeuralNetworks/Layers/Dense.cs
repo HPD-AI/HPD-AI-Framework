@@ -9,19 +9,22 @@ public sealed partial class Dense(int size, bool ternary = false) : Module
 {
     private readonly Weight weights = new(format: ternary ? WeightFormat.Ternary : WeightFormat.Float), bias = new(Start.Zeros);
 
+    /// <summary>The matrix it multiplies with: what goes in by what comes out.</summary>
+    public Weight Weights => weights;
+
+    /// <summary>What it adds, one number for each that comes out.</summary>
+    public Weight Bias => bias;
+
     /// <summary>
-    /// How its weights are shared among the devices that train together. To save memory in two layers in a row, split
-    /// the first by <see cref="Shard.Outputs"/> and the second by <see cref="Shard.Inputs"/>.
+    /// By <see cref="Shard.Outputs"/> or <see cref="Shard.Inputs"/>. To save memory in two layers in a row, split the
+    /// first by outputs and the second by inputs.
     /// </summary>
-    public Shard Split
+    protected override void Splits(SplitRules splits)
     {
-        get => weights.Home.Split switch { 1 => Shard.Outputs, 0 => Shard.Inputs, _ => Shard.None };
-        init
-        {
-            weights.Home = weights.Home with { Split = value switch { Shard.Outputs => 1, Shard.Inputs => 0, _ => null } };
-            // There is one bias for each output.
-            bias.Home = bias.Home with { Split = value == Shard.Outputs ? 0 : null };
-        }
+        splits.Along(Shard.Outputs, weights, 1);
+        // There is one bias for each output, so it is split wherever the outputs are.
+        splits.Follows(bias, 0, weights, 1);
+        splits.Along(Shard.Inputs, weights, 0);
     }
 
     protected override Tensor Compute(Tensor x)
