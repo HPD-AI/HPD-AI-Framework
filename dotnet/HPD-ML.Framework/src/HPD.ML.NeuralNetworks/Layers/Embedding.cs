@@ -17,12 +17,15 @@ public sealed partial class Embedding(int words, int size) : Module
     /// </summary>
     public Shard Split
     {
-        get => table.SplitAxis == 1 ? Shard.Outputs : Shard.None;
-        init => table.SplitAxis = value switch
+        get => table.Home.Split == 1 ? Shard.Outputs : Shard.None;
+        init => table.Home = table.Home with
         {
-            Shard.None => -1,
-            Shard.Outputs => 1,
-            _ => throw new ArgumentException("A word table is split by Outputs or not at all.", nameof(value))
+            Split = value switch
+            {
+                Shard.None => null,
+                Shard.Outputs => 1,
+                _ => throw new ArgumentException("A word table is split by Outputs or not at all.", nameof(value))
+            }
         };
     }
 

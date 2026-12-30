@@ -239,7 +239,14 @@ public sealed class Step(
                 .Select(c => new Update(used.Length + c.Index, c.Item.Value.Now, InPlace: true))
         ];
         Tensor[] earlier = [.. recording.Waiting.Where(w => w.Room > 0).SelectMany(w => new[] { w.Lines!, w.Numbers! })];
-        var graph = new Graph([.. x, .. recording.Randoms.Select(r => r.Numbers), .. earlier], [.. outputs], weights, updates);
+        var graph = new Graph([.. x, .. recording.Randoms.Select(r => r.Numbers), .. earlier], [.. outputs], weights, updates)
+        {
+            Summed =
+            [
+                .. recording.Updates.SelectMany(
+                    u => u.Gradients.Select(g => new Summed(g.Gradient, Array.IndexOf(used, g.Weight), u.Apply)))
+            ]
+        };
         // Small forms do not change, so the program is given them once, and the step holds nothing for them.
         var frozen = Weights.None;
         foreach (var stored in used)
@@ -248,19 +255,19 @@ public sealed class Step(
         // A step with a cache writes a text bit by bit, which more devices would not make faster.
         var engine = Engine.Current;
         int count = (devices ?? (training ? Devices.All : Devices.One)).Of(engine.Devices);
-        Together together = default;
-        if (count > 1 && caches.Length == 0)
-        {
-            var mesh = Mesh.For(count, used.Any(s => s.SplitAxis >= 0));
-            // Random numbers are drawn for rows; the rows of an optimizer that wait are rows of a table, not of the batch.
-            Role[] roles =
-            [
-                .. inputs.Select(v => v.PerRow ? Role.Rows : Role.Same), .. recording.Randoms.Select(_ => Role.Rows),
-                .. earlier.Select(_ => Role.Same)
-            ];
-            together = new(mesh, roles, [.. weights.Select((w, i) => Layout.Declared(w, used[i].SplitAxis, mesh))]);
-        }
-        var program = engine.Compile(graph, together).Prepare(frozen);
+        var mesh = Mesh.For(caches.Length == 0 ? count : 1, used.Any(s => s.Home.Split is not null));
+        // Random numbers are drawn for rows; the rows of an optimizer that wait are rows of a table, not of the batch.
+        Role[] roles =
+        [
+            .. inputs.Select(v => v.PerRow ? Role.Rows : Role.Same), .. recording.Randoms.Select(_ => Role.Rows),
+            .. earlier.Select(_ => Role.Same)
+        ];
+        Placed[] placed =
+        [
+            .. used.Select((s, i) => s.Home.On(weights[i], mesh, used: s is Weight)),
+            .. caches.Select(_ => (Placed)Layout.Whole(mesh))
+        ];
+        var program = engine.Compile(Plan.On(graph, mesh, roles, placed)).Prepare(frozen);
         var tableSizes = graph.TableSizes();
 
         // A weight or what is remembered about it, a state of the network, or gradients that are being added up.
@@ -287,6 +294,7 @@ public sealed class Step(
             [.. outputs.Skip(shown).Select(o => new float[o.Length])],
             [.. recording.Randoms],
             used,
+            [.. used.Select(s => s.Home)],
             [.. caches.Select(c => (c.Key, c.Value.Leaf))],
             new IHeldValue?[caches.Length],
             [.. changed.Select(i => used[i])],
@@ -374,6 +382,7 @@ public sealed class Step(
     /// <param name="Watched">The arrays of the outputs that say how the updates went, which stay from run to run.</param>
     /// <param name="Randoms">Which random numbers it needs.</param>
     /// <param name="Used">The weights and states that it reads.</param>
+    /// <param name="Homes">Where each of those was to be kept when this was recorded.</param>
     /// <param name="Caches">The caches that it reads, and what stands for what each held before the run.</param>
     /// <param name="InFit">What they are given inside a fit: emptied before every run.</param>
     /// <param name="Changed">Those that it changes.</param>
@@ -391,6 +400,7 @@ public sealed class Step(
         float[][] Watched,
         (Tensor Numbers, bool Normal)[] Randoms,
         Stored[] Used,
+        Home[] Homes,
         (Cache Cache, Tensor Leaf)[] Caches,
         IHeldValue?[] InFit,
         Stored[] Changed,
@@ -404,7 +414,7 @@ public sealed class Step(
             get
             {
                 for (int i = 0; i < Used.Length; i++)
-                    if (Used[i].Leaf != Program.Graph.Weights[i])
+                    if (Used[i].Leaf != Program.Graph.Weights[i] || Used[i].Home != Homes[i])
                         return true;
                 return false;
             }

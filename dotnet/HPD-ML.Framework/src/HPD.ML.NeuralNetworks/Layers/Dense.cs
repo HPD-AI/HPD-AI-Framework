@@ -15,12 +15,12 @@ public sealed partial class Dense(int size, bool ternary = false) : Module
     /// </summary>
     public Shard Split
     {
-        get => weights.SplitAxis switch { 1 => Shard.Outputs, 0 => Shard.Inputs, _ => Shard.None };
+        get => weights.Home.Split switch { 1 => Shard.Outputs, 0 => Shard.Inputs, _ => Shard.None };
         init
         {
-            weights.SplitAxis = value switch { Shard.Outputs => 1, Shard.Inputs => 0, _ => -1 };
+            weights.Home = weights.Home with { Split = value switch { Shard.Outputs => 1, Shard.Inputs => 0, _ => null } };
             // There is one bias for each output.
-            bias.SplitAxis = value == Shard.Outputs ? 0 : -1;
+            bias.Home = bias.Home with { Split = value == Shard.Outputs ? 0 : null };
         }
     }
 

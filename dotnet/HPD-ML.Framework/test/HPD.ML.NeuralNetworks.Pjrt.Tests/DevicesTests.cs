@@ -23,8 +23,8 @@ public class DevicesTests
     }
 
     /// <summary>The rows of every input shared among so many devices.</summary>
-    internal static Together Rows(Graph graph, int devices)
-        => new(new Mesh(devices, 1), [.. graph.Inputs.Select(_ => Role.Rows)]);
+    internal static Plan Rows(Graph graph, int devices)
+        => Plan.On(graph, new Mesh(devices, 1), [.. graph.Inputs.Select(_ => Role.Rows)]);
 
     /// <summary>The rows shared among 2 and 4 devices: a number of rows that they can share evenly, and one that they cannot.</summary>
     [Theory]
@@ -44,7 +44,7 @@ public class DevicesTests
                 foreach (int devices in Counts(engine))
                 {
                     Role[] roles = [.. graph.Inputs.Select(x => x.Sizes[0] == rows ? Role.Rows : Role.Same)];
-                    var program = engine.Compile(graph, new(new Mesh(devices, 1), roles)).Prepare(Weights.None);
+                    var program = engine.Compile(Plan.On(graph, new Mesh(devices, 1), roles)).Prepare(Weights.None);
                     var actual = ConformanceTests.RunIntoNaN(program, numbers);
                     for (int i = 0; i < expected.Length; i++)
                         Near.Check(expected[i], actual[i], 1e-4f, $"{made.Name}, {devices} devices, output {i}");
@@ -107,9 +107,9 @@ public class DevicesTests
         var graph = new Graph(plain.Inputs, plain.Outputs, plain.Weights, updates);
         float[][] given = [.. graph.Inputs.Select(x => all[x])];
 
-        (float[][] Outputs, float[][] Weights) Run(Together together)
+        (float[][] Outputs, float[][] Weights) Run(Plan plan)
         {
-            var program = engine.Compile(graph, together).Prepare(Weights.None);
+            var program = engine.Compile(plan).Prepare(Weights.None);
             var values = program.Hold();
             foreach (var (weight, i) in graph.Weights.Index().Select(w => (w.Item, w.Index)))
             {
@@ -121,11 +121,11 @@ public class DevicesTests
             return (outputs, [.. graph.Weights.Select((_, i) => values[i]!.Read(keep: true).Floats().ToArray())]);
         }
 
-        var expected = Run(default);
+        var expected = Run(graph);
         foreach (var mesh in meshes)
         {
-            var split = graph.Weights.Select((w, i) => Layout.Declared(w, axes[i] < w.Sizes.Length ? axes[i] : -1, mesh)).ToArray();
-            var actual = Run(new(mesh, [.. graph.Inputs.Select(x => x.Sizes[0] == made.Rows ? Role.Rows : Role.Same)], split));
+            Placed[] split = [.. graph.Weights.Select((w, i) => (Placed)Layout.Declared(w, axes[i] < w.Sizes.Length ? axes[i] : -1, mesh))];
+            var actual = Run(Plan.On(graph, mesh, [.. graph.Inputs.Select(x => x.Sizes[0] == made.Rows ? Role.Rows : Role.Same)], split));
             for (int i = 0; i < expected.Outputs.Length; i++)
                 Near.Check(expected.Outputs[i], actual.Outputs[i], 1e-4f, $"{name}, {mesh}, output {i}");
             for (int i = 0; i < expected.Weights.Length; i++)
@@ -158,7 +158,7 @@ public class DevicesTests
 
         float[][] Run(int[] turns)
         {
-            var programs = turns.Distinct().ToDictionary(n => n, n => engine.Compile(graph, Rows(graph, n)).Prepare(Weights.None));
+            var programs = turns.Distinct().ToDictionary(n => n, n => engine.Compile(Rows(graph, n)).Prepare(Weights.None));
             var held = programs.Values.First().Hold();
             foreach (var (weight, i) in graph.Weights.Select((weight, i) => (weight, i)))
             {
@@ -319,7 +319,7 @@ public class DevicesTests
         foreach (var mesh in new Mesh[] { new(2, 1), new(4, 1), new(1, 2), new(2, 2) }.Where(m => m.Devices <= engine.Devices))
             foreach (int axis in new[] { -1, 0, 1 })
             {
-                var actual = engine.Compile(graph, new(mesh, [Role.Rows], [Layout.Declared(w, axis, mesh)])).Prepare(frozen).Run(numbers);
+                var actual = engine.Compile(Plan.On(graph, mesh, [Role.Rows], [Layout.Declared(w, axis, mesh)])).Prepare(frozen).Run(numbers);
                 for (int i = 0; i < expected.Length; i++)
                     Near.Check(expected[i], actual[i], 1e-5f, $"{mesh}, split along {axis}, output {i}");
             }
@@ -360,7 +360,7 @@ public class DevicesTests
         var graph = new Graph([ids], [Sum(Take(table, ids))], [table], [new(0, table * 2f)]);
         foreach (int devices in Counts(engine))
         {
-            var program = engine.Compile(graph, Rows(graph, devices)).Prepare(Weights.None);
+            var program = engine.Compile(Rows(graph, devices)).Prepare(Weights.None);
             var held = program.Hold();
             held[0] = engine.Hold(ElementType.Float32, 6);
             held[0]!.Write(StoredWeight.Of(new float[] { 1, 2, 3, 4, 5, 6 }));
@@ -382,7 +382,7 @@ public class DevicesTests
         var expected = engine.Compile(graph).Prepare(frozen).Run(numbers);
         foreach (int devices in Counts(engine))
         {
-            var actual = engine.Compile(graph, Rows(graph, devices)).Prepare(frozen).Run(numbers);
+            var actual = engine.Compile(Rows(graph, devices)).Prepare(frozen).Run(numbers);
             for (int i = 0; i < expected.Length; i++)
                 Near.Check(expected[i], actual[i], 2e-3f, $"{devices} devices, output {i}");
         }
@@ -470,7 +470,7 @@ public class SplitModelTests
         // The columns by 2 and by 4, unevenly, and with the row numbers shared as well.
         foreach (var mesh in new Mesh[] { new(1, 2), new(1, 4), new(2, 2) }.Where(m => m.Devices <= engine.Devices))
         {
-            var program = engine.Compile(graph, new(mesh, [Role.Rows], [Layout.Declared(table, 1, mesh)])).Prepare(Weights.None);
+            var program = engine.Compile(Plan.On(graph, mesh, [Role.Rows], [Layout.Declared(table, 1, mesh)])).Prepare(Weights.None);
             var held = program.Hold();
             held[0] = engine.Hold(ElementType.Float32, 30);
             held[0]!.Write(StoredWeight.Of(start));

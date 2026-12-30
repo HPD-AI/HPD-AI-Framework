@@ -146,4 +146,7 @@ internal sealed record Waiting(
 /// <param name="Given">The sum of the squares of its gradients.</param>
 /// <param name="Used">The same of those that change the weights: of the added up ones, if they were added up.</param>
 /// <param name="Apply">Null to change the weights now, and else 1 when it does and 0 when it only adds up.</param>
-internal sealed record Updated(List<Stored> Written, Tensor Given, Tensor Used, Tensor? Apply, Tensor Loss, Tensor? Rate);
+/// <param name="Gradients">The gradients it takes of whole weights, added up over the batches if they are.</param>
+internal sealed record Updated(
+    List<Stored> Written, Tensor Given, Tensor Used, Tensor? Apply, Tensor Loss, Tensor? Rate,
+    List<(Weight Weight, Tensor Gradient)> Gradients);

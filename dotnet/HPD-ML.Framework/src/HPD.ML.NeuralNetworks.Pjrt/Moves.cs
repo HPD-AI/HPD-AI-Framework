@@ -76,6 +76,22 @@ internal sealed partial class StableHlo
         return x;
     }
 
+    /// <summary>
+    /// A move that is only made where a number is not 0, and gives zeros elsewhere. The number is the same on every
+    /// device, so all of them take the same way.
+    /// </summary>
+    private string MoveWhen(string x, int[] sizes, string when, Moving moving)
+    {
+        string taken = Compare("NE", when, Number(0), []);
+        string result = $"%{_last++}";
+        _code.Append($"{result} = \"stablehlo.if\"({taken}) ({{\n");
+        string moved = Move(x, moving);
+        _code.Append($"\"stablehlo.return\"({moved}) : ({Type(sizes)}) -> ()\n}}, {{\n");
+        string none = Number(0, sizes);
+        _code.Append($"\"stablehlo.return\"({none}) : ({Type(sizes)}) -> ()\n}}) : (tensor<i1>) -> {Type(sizes)}\n");
+        return result;
+    }
+
     private static int[] With(int[] sizes, int axis, int size)
     {
         int[] changed = [.. sizes];

@@ -26,6 +26,9 @@ internal sealed unsafe class PjrtLibrary
     private readonly PJRT_Api* _api;
     private readonly PJRT_Client* _client;
     private readonly nint[] _devices;
+    private readonly int[] _ids; // of the devices, as a compile's settings name them
+    // Of each device, the memory of each kind: 0 where it has none. Indexed by Memory.
+    private readonly nint[][] _memories = [];
 
     /// <summary>How many devices of this machine the plugin offers.</summary>
     public int Devices => _devices.Length;
@@ -36,16 +39,48 @@ internal sealed unsafe class PjrtLibrary
     /// <summary>What the plugin calls its platform, such as "cpu" or "cuda".</summary>
     public string Platform { get; }
 
-    /// <summary>The most devices one program runs on: one byte of its settings says how many.</summary>
+    /// <summary>The most devices of this machine that are used.</summary>
     public const int MostDevices = 127;
 
     // The settings of a compiled program, as a CompileOptionsProto: so many replicas, one for each device, one partition,
-    // and XLA's xla_gpu_deterministic_ops set to true. Without it a GPU may give other last bits from one run to the next.
-    public static byte[] CompileOptions(int devices) =>
-    [
-        0x1A, 0x04, 0x20, checked((byte)devices), 0x28, 0x01,
-        0x3A, 0x1F, 0x0A, 0x19, .. "xla_gpu_deterministic_ops"u8, 0x12, 0x02, 0x10, 0x01
-    ];
+    // which devices the replicas are, and XLA's xla_gpu_deterministic_ops set to true. Without it a GPU may give other
+    // last bits from one run to the next.
+    public byte[] CompileOptions(ReadOnlySpan<int> devices)
+    {
+        // Whole numbers as protobuf writes them: 7 bits in each byte, the lowest first.
+        static void Number(List<byte> into, uint number)
+        {
+            for (; number >= 128; number >>= 7)
+                into.Add((byte)(number | 128));
+            into.Add((byte)number);
+        }
+
+        // A field that holds bytes: its tag, how many there are, and they.
+        static List<byte> Field(List<byte> into, byte tag, List<byte> holds)
+        {
+            into.Add(tag);
+            Number(into, (uint)holds.Count);
+            into.AddRange(holds);
+            return into;
+        }
+
+        var ids = new List<byte>();
+        foreach (int device in devices)
+            Number(ids, (uint)_ids[device]);
+        // A DeviceAssignmentProto: so many replicas of one computation, and the device of each.
+        List<byte> assignment = [0x08];
+        Number(assignment, (uint)devices.Length);
+        assignment.AddRange([0x10, 0x01]);
+        Field(assignment, 0x1A, Field([], 0x0A, ids));
+        // An ExecutableBuildOptionsProto.
+        List<byte> build = [0x20];
+        Number(build, (uint)devices.Length);
+        build.AddRange([0x28, 0x01]);
+        Field(build, 0x4A, assignment);
+        List<byte> options = Field([], 0x1A, build);
+        options.AddRange([0x3A, 0x1F, 0x0A, 0x19, .. "xla_gpu_deterministic_ops"u8, 0x12, 0x02, 0x10, 0x01]);
+        return [.. options];
+    }
 
     /// <summary>The plugin at this file, or the one that is found. Fails, naming what is missing, if there is none.</summary>
     public static PjrtLibrary Load(string? file = null)
@@ -109,7 +144,7 @@ internal sealed unsafe class PjrtLibrary
         var version = _api->pjrt_api_version;
         // Every function called here comes before this one, so a table that has it has them all.
         if (version.major_version != 0 || version.minor_version < OldestMinor
-            || _api->struct_size < (nuint)((byte*)&_api->PJRT_Buffer_ToHostBuffer - (byte*)_api + sizeof(nint)))
+            || _api->struct_size < (nuint)((byte*)&_api->PJRT_Buffer_CopyToMemory - (byte*)_api + sizeof(nint)))
             throw new NotSupportedException(
                 $"The PJRT plugin '{file}' speaks version {version.major_version}.{version.minor_version}, " +
                 $"and HPD-ML-NeuralNetworks-Pjrt needs 0.{OldestMinor} or a newer 0.x.");
@@ -131,6 +166,46 @@ internal sealed unsafe class PjrtLibrary
         _devices = new nint[Math.Min((int)devices.num_addressable_devices, MostDevices)];
         for (int i = 0; i < _devices.Length; i++)
             _devices[i] = (nint)devices.addressable_devices[i];
+
+        _ids = new int[_devices.Length];
+        _memories = [new nint[_devices.Length], new nint[_devices.Length]];
+        for (int i = 0; i < _devices.Length; i++)
+        {
+            var about = new PJRT_Device_GetDescription_Args
+            {
+                struct_size = (nuint)PjrtStructSizes.PJRT_Device_GetDescription_Args, device = (PJRT_Device*)_devices[i]
+            };
+            Check(_api->PJRT_Device_GetDescription(&about), "describe a device");
+            var number = new PJRT_DeviceDescription_Id_Args
+            {
+                struct_size = (nuint)PjrtStructSizes.PJRT_DeviceDescription_Id_Args, device_description = about.device_description
+            };
+            Check(_api->PJRT_DeviceDescription_Id(&number), "number a device");
+            _ids[i] = number.id;
+
+            var usual = new PJRT_Device_DefaultMemory_Args
+            {
+                struct_size = (nuint)PjrtStructSizes.PJRT_Device_DefaultMemory_Args, device = (PJRT_Device*)_devices[i]
+            };
+            Check(_api->PJRT_Device_DefaultMemory(&usual), "find a device's memory");
+            _memories[(int)Memory.Device][i] = (nint)usual.memory;
+
+            var all = new PJRT_Device_AddressableMemories_Args
+            {
+                struct_size = (nuint)PjrtStructSizes.PJRT_Device_AddressableMemories_Args, device = (PJRT_Device*)_devices[i]
+            };
+            Check(_api->PJRT_Device_AddressableMemories(&all), "list a device's memories");
+            for (int m = 0; m < (int)all.num_memories; m++)
+            {
+                var kind = new PJRT_Memory_Kind_Args
+                {
+                    struct_size = (nuint)PjrtStructSizes.PJRT_Memory_Kind_Args, memory = all.memories[m]
+                };
+                Check(_api->PJRT_Memory_Kind(&kind), "name a memory");
+                if (Text(kind.kind, kind.kind_size) == HostKind)
+                    _memories[(int)Memory.Host][i] = (nint)all.memories[m];
+            }
+        }
 
         var name = new PJRT_Client_PlatformName_Args { struct_size = (nuint)PjrtStructSizes.PJRT_Client_PlatformName_Args, client = _client };
         Check(_api->PJRT_Client_PlatformName(&name), "name the platform");
@@ -158,6 +233,14 @@ internal sealed unsafe class PjrtLibrary
             $"{version.major_version}.{version.minor_version}", Platform, Text(build.platform_version, build.platform_version_size),
             Text(debug.debug_string, debug.debug_string_size), _devices.Length, info.Length, info.LastWriteTimeUtc.Ticks, RuntimeInformation.ProcessArchitecture);
     }
+
+    /// <summary>What the plugins call the computer's memory that the device can reach fast.</summary>
+    private const string HostKind = "pinned_host";
+
+    private PJRT_Memory* At(int device, Memory memory)
+        => _memories[(int)memory][device] is var at && at != 0
+            ? (PJRT_Memory*)at
+            : throw new NotSupportedException($"The PJRT plugin '{_file}' has no {HostKind} memory to keep numbers in.");
 
     private static string Text(sbyte* text, nuint length) => Encoding.UTF8.GetString((byte*)text, checked((int)length));
 
@@ -244,8 +327,11 @@ internal sealed unsafe class PjrtLibrary
 
     // Buffers.
 
-    /// <summary>A copy of these numbers on a device, which the caller frees with <see cref="Destroy(nint)"/>.</summary>
-    public nint Send(ReadOnlySpan<float> numbers, ReadOnlySpan<int> sizes, int device = 0)
+    /// <summary>
+    /// A copy of these numbers on a device, or in the computer's memory for it, which the caller frees with
+    /// <see cref="Destroy(nint)"/>.
+    /// </summary>
+    public nint Send(ReadOnlySpan<float> numbers, ReadOnlySpan<int> sizes, int device = 0, Memory memory = Memory.Device)
     {
         long* dims = stackalloc long[Math.Max(sizes.Length, 1)];
         for (int i = 0; i < sizes.Length; i++)
@@ -255,7 +341,10 @@ internal sealed unsafe class PjrtLibrary
             var args = new PJRT_Client_BufferFromHostBuffer_Args
             {
                 struct_size = (nuint)PjrtStructSizes.PJRT_Client_BufferFromHostBuffer_Args, client = _client, data = data,
-                type = PJRT_Buffer_Type.PJRT_Buffer_Type_F32, dims = dims, num_dims = (nuint)sizes.Length, device = (PJRT_Device*)_devices[device],
+                type = PJRT_Buffer_Type.PJRT_Buffer_Type_F32, dims = dims, num_dims = (nuint)sizes.Length,
+                // One of the two says where.
+                device = memory == Memory.Device ? (PJRT_Device*)_devices[device] : null,
+                memory = memory == Memory.Device ? null : At(device, memory),
                 host_buffer_semantics = PJRT_HostBufferSemantics.PJRT_HostBufferSemantics_kImmutableOnlyDuringCall
             };
             Check(_api->PJRT_Client_BufferFromHostBuffer(&args), "put numbers on the device");
@@ -292,6 +381,32 @@ internal sealed unsafe class PjrtLibrary
         }
     }
 
+    /// <summary>
+    /// A copy of a buffer in a device's memory, or in the computer's for it. It does not wait: what reads the copy does.
+    /// </summary>
+    public nint Copy(nint buffer, int device, Memory to)
+    {
+        var args = new PJRT_Buffer_CopyToMemory_Args
+        {
+            struct_size = (nuint)PjrtStructSizes.PJRT_Buffer_CopyToMemory_Args, buffer = (PJRT_Buffer*)buffer,
+            dst_memory = At(device, to)
+        };
+        Check(_api->PJRT_Buffer_CopyToMemory(&args), "move numbers between memories");
+        return (nint)args.dst_buffer;
+    }
+
+    /// <summary>A copy of a buffer on another device. It does not wait: what reads the copy does.</summary>
+    public nint CopyToDevice(nint buffer, int device)
+    {
+        var args = new PJRT_Buffer_CopyToDevice_Args
+        {
+            struct_size = (nuint)PjrtStructSizes.PJRT_Buffer_CopyToDevice_Args, buffer = (PJRT_Buffer*)buffer,
+            dst_device = (PJRT_Device*)_devices[device]
+        };
+        Check(_api->PJRT_Buffer_CopyToDevice(&args), "copy numbers to another device");
+        return (nint)args.dst_buffer;
+    }
+
     public void Destroy(nint buffer)
     {
         var args = new PJRT_Buffer_Destroy_Args
@@ -303,7 +418,7 @@ internal sealed unsafe class PjrtLibrary
 
     // Programs.
 
-    public PjrtExecutable Compile(string module, int devices)
+    public PjrtExecutable Compile(string module, ReadOnlySpan<int> devices)
     {
         byte[] settings = CompileOptions(devices);
         byte[] code = Encoding.UTF8.GetBytes(module);
@@ -370,7 +485,7 @@ internal sealed unsafe class PjrtLibrary
     }
 
     /// <summary>
-    /// Runs a program on the first devices, as many as it was compiled for, and waits for all of them. The caller owns
+    /// Runs a program on the devices it was compiled for, in their order, and waits for all of them. The caller owns
     /// what is put into the results.
     /// </summary>
     /// <param name="arguments">For each device one after the other, <paramref name="count"/> buffers on it.</param>

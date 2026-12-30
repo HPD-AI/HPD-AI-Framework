@@ -24,6 +24,9 @@ Compiled steps are kept in `HPD-ML/pjrt` under the local application data folder
 them again. `HPD_ML_PJRT_CACHE` names another folder, or `0` to keep nothing. A kept step is code that will be run, so a
 folder that other users can write to is not used.
 
+A step on several GPUs that adds up batches (`Update` with `apply:`) is not kept and is compiled at every start: the CPU
+plugin, reading such a step back, writes past its memory.
+
 ## Several GPUs
 
 Training uses every GPU of the machine. Nothing has to be said, and `NetworkOptions.Devices` or the `devices:` of a `Step`

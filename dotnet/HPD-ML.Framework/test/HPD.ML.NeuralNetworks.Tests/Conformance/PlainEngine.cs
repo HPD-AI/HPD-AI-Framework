@@ -8,7 +8,7 @@ internal sealed class PlainEngine : IEngine
 {
     public int Devices => 1;
 
-    public ICompiled Compile(Graph graph, Together together = default) => new Program(graph, Weights.None);
+    public ICompiled Compile(Plan plan) => new Program(plan.Alone(), Weights.None);
 
     public IHeldValue Hold(ElementType type, int length) => new Value(type, length);
 

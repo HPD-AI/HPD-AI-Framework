@@ -50,7 +50,9 @@ internal sealed record Way(Use Result, params Use[] Inputs)
 /// <summary>
 /// Turns a step into the program that each of several devices runs, all at once. Every value has a <see cref="Layout"/>
 /// on the mesh, and every operation says for each direction which layouts it can work with (<see cref="Way"/>). Where an
-/// input is spread in another way than that, it is moved first (<see cref="Op.Move"/>). So a plan gives the numbers that
+/// input is spread in another way than that, it is moved first (<see cref="Op.Move"/>). A weight may be kept in another
+/// layout than operations get it in (<see cref="Placed"/>): they are told the one they get, and it is moved to what they
+/// ask for from what is kept. So a plan gives the numbers that
 /// one device gives, up to the order of sums: what is split decides how fast it is, never what comes out.
 /// </summary>
 internal sealed class Planner
@@ -58,18 +60,19 @@ internal sealed class Planner
     private readonly Mesh _mesh;
     private readonly Dictionary<Tensor, (Tensor Value, Layout Layout)> _planned = [];
     private readonly Dictionary<(Tensor, Layout, bool Cleared), Tensor> _moved = [];
+    private readonly Dictionary<Tensor, Layout> _used = []; // of weights that operations get in another layout than kept
 
     private Planner(Mesh mesh) => _mesh = mesh;
 
     /// <param name="graph">The step as one device runs it.</param>
     /// <param name="mesh">The devices that run it together.</param>
     /// <param name="roles">What each input is. Those with rows are split along <see cref="Mesh.Data"/>. Null: none has.</param>
-    /// <param name="weights">How each weight is stored among the devices. Null: each has all of every weight.</param>
+    /// <param name="weights">How each weight is placed among the devices. Null: each has all of every weight.</param>
     /// <returns>
-    /// What each device runs, and how the inputs and weights of the step are spread: a device gets its part of each, and
-    /// gives whole outputs, the same on every device, and new weights in the layouts that the old ones were in.
+    /// What each device runs, and how the inputs of the step and the kept weights are spread: a device gets its part of
+    /// each, and gives whole outputs, the same on every device, and new weights in the layouts that the old ones were in.
     /// </returns>
-    public static (Graph Graph, Layout[] Inputs, Layout[] Weights) Plan(Graph graph, Mesh mesh, Role[]? roles = null, Layout[]? weights = null)
+    public static (Graph Graph, Layout[] Inputs, Layout[] Weights) Plan(Graph graph, Mesh mesh, Role[]? roles = null, Placed[]? weights = null)
     {
         var planner = new Planner(mesh);
         var whole = Layout.Whole(mesh);
@@ -85,18 +88,33 @@ internal sealed class Planner
             planner._planned[input] = (inputs[i], spread[i]);
         }
         var stored = new Tensor[graph.Weights.Length];
-        Layout[] layouts = [.. graph.Weights.Select((_, i) => weights?[i] ?? whole)];
+        Layout[] layouts = [.. graph.Weights.Select((_, i) => weights?[i].Stored ?? whole)];
         for (int i = 0; i < stored.Length; i++)
         {
             var weight = graph.Weights[i];
             stored[i] = layouts[i].IsWhole ? weight : weight.Resized(layouts[i].Sizes(weight.Sizes), weight.Inputs, weight.Args);
             planner._planned[weight] = (stored[i], layouts[i]);
+            if (weights is not null && !weights[i].Used.Equals(layouts[i]))
+                planner._used[weight] = weights[i].Used;
         }
-        foreach (var step in graph.Steps)
-            if (!planner._planned.ContainsKey(step))
-                // What it takes to run a step belongs to the call that the step belongs to.
-                using (ScopeExit.As(step))
-                    planner._planned[step] = planner.Step(step);
+        // Gradients that optimizers take, which are added up and cut as their weights are kept.
+        var taken = new Dictionary<Tensor, (Layout Kept, Tensor? When)>();
+        foreach (var one in graph.Summed)
+            taken.TryAdd(one.Value, (layouts[one.Weight], one.When));
+        // What says whether a gradient is used comes first: the move of the gradient reads it.
+        foreach (var step in Graph.Order([.. graph.Inputs, .. graph.Weights], t => t.Inputs, [.. graph.Summed.Select(s => s.When).OfType<Tensor>()])
+                     .Concat(graph.Steps))
+        {
+            if (planner._planned.ContainsKey(step))
+                continue;
+            // What it takes to run a step belongs to the call that the step belongs to.
+            using (ScopeExit.As(step))
+            {
+                planner._planned[step] = planner.Step(step);
+                if (taken.TryGetValue(step, out var at))
+                    planner._planned[step] = (planner.Moved(step, at.Kept, when: at.When), at.Kept);
+            }
+        }
 
         Tensor[] outputs = [.. graph.Outputs.Select(o => planner.Moved(o, whole))];
         var updates = new Update[graph.Updates.Length];
@@ -117,7 +135,10 @@ internal sealed class Planner
     }
 
     /// <summary>A planned value in this layout, moved there if it is in another.</summary>
-    private Tensor Moved(Tensor original, Layout to, bool cleared = false)
+    /// <param name="when">
+    /// Where this number is 0 the value is not used. A move that adds up then moves nothing, and gives zeros.
+    /// </param>
+    private Tensor Moved(Tensor original, Layout to, bool cleared = false, Tensor? when = null)
     {
         var (value, from) = _planned[original];
         cleared &= to.Padded;
@@ -136,7 +157,7 @@ internal sealed class Planner
             // A number that is everywhere the same needs no moving.
             moved = Tensor.Fill(original.Value, to.Sizes(original.Sizes));
         else
-            moved = new Tensor(Op.Move, to.Sizes(original.Sizes), [value])
+            moved = new Tensor(Op.Move, to.Sizes(original.Sizes), when is not null && from.IsPartial() ? [value, Moved(when, Layout.Whole(_mesh))] : [value])
             {
                 Type = value.Type, Moving = new(original.Sizes, from, to)
             };
@@ -151,7 +172,7 @@ internal sealed class Planner
         Array.Fill(targets, result);
         var kept = new bool[count];
         var cleared = new bool[count];
-        Layout[] now = [.. t.Inputs.Select(x => _planned[x].Layout)];
+        Layout[] now = [.. t.Inputs.Select(x => _used.GetValueOrDefault(x) ?? _planned[x].Layout)];
         var held = new Entry[count];
         for (int d = 0; d < _mesh.Rank; d++)
         {

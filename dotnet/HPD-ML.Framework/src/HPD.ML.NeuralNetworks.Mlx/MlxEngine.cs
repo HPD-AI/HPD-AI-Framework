@@ -24,7 +24,7 @@ internal sealed unsafe class MlxEngine(string? library = null) : IEngine
     // A Mac has one graphics processor.
     public int Devices => 1;
 
-    public ICompiled Compile(Graph graph, Together together = default) => new Compiled(this, graph);
+    public ICompiled Compile(Plan plan) => new Compiled(this, plan.Alone());
 
     public IHeldValue Hold(ElementType type, int length)
         => type == ElementType.Float32

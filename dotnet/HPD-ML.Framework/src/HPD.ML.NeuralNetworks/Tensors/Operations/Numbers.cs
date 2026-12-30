@@ -5,18 +5,22 @@ internal abstract class NumberByNumber(Op op) : Operation(op)
 {
     public override bool InPlace => true;
 
-    /// <summary>Whether, of inputs that are parts of a sum, the result is a part of one too.</summary>
-    protected virtual bool KeepsParts(Tensor t, ReadOnlySpan<Entry> inputs) => false;
+    /// <summary>
+    /// Of inputs that are parts of a sum, how they are taken so that the result is a part of one too, or null if it
+    /// cannot be. So an added up gradient stays in parts until something needs it whole.
+    /// </summary>
+    protected virtual Use[]? KeepsParts(Tensor t, ReadOnlySpan<Entry> inputs) => null;
+
+    /// <summary>Whether it is 0 everywhere, which is a part of a sum as much as it is a whole.</summary>
+    protected static bool IsZero(Tensor x)
+        => x.Op == Op.Fill ? x.Value == 0 : x.Op is Op.Broadcast or Op.Reshape && IsZero(x.Inputs[0]);
 
     public override Way Plan(Tensor t, ReadOnlySpan<Entry> inputs)
     {
-        var each = new Use[inputs.Length];
-        if (KeepsParts(t, inputs))
-        {
-            Array.Fill(each, Use.Partial);
-            return new(Use.Partial, each);
-        }
+        if (KeepsParts(t, inputs) is { } parts)
+            return new(Use.Partial, parts);
 
+        var each = new Use[inputs.Length];
         foreach (var entry in inputs)
             if (entry.Holds == Holds.Split)
             {
@@ -30,13 +34,8 @@ internal abstract class NumberByNumber(Op op) : Operation(op)
 internal sealed class Addition(Op op) : NumberByNumber(op)
 {
     // Parts of a sum stay parts when parts are added.
-    protected override bool KeepsParts(Tensor t, ReadOnlySpan<Entry> inputs)
-    {
-        foreach (var entry in inputs)
-            if (entry.Holds != Holds.Partial)
-                return false;
-        return true;
-    }
+    protected override Use[]? KeepsParts(Tensor t, ReadOnlySpan<Entry> inputs)
+        => inputs[0].Holds == Holds.Partial && inputs[1].Holds == Holds.Partial ? [Use.Partial, Use.Partial] : null;
 
     public override void Gradient(Tensor t, Tensor g, Func<Tensor, bool> needed, Action<Tensor, Func<Tensor>> add)
     {
@@ -57,6 +56,10 @@ internal sealed class Multiplication() : NumberByNumber(Op.Multiply)
 
 internal sealed class Division() : NumberByNumber(Op.Divide)
 {
+    // Parts of a sum divided by the same are parts of the quotient, as of the added up gradients of several batches.
+    protected override Use[]? KeepsParts(Tensor t, ReadOnlySpan<Entry> inputs)
+        => inputs[0].Holds == Holds.Partial && inputs[1].Holds == Holds.Whole ? [Use.Partial, Use.Whole] : null;
+
     public override void Gradient(Tensor t, Tensor g, Func<Tensor, bool> needed, Action<Tensor, Func<Tensor>> add)
     {
         Tensor a = t.Inputs[0], b = t.Inputs[1];
@@ -67,8 +70,9 @@ internal sealed class Division() : NumberByNumber(Op.Divide)
 
 internal sealed class ScalarProduct() : NumberByNumber(Op.Scale)
 {
-    // And when a single part is scaled, such as a loss.
-    protected override bool KeepsParts(Tensor t, ReadOnlySpan<Entry> inputs) => t.Length == 1 && inputs[0].Holds == Holds.Partial;
+    // And when parts are scaled, such as those of a loss or of a gradient.
+    protected override Use[]? KeepsParts(Tensor t, ReadOnlySpan<Entry> inputs)
+        => inputs[0].Holds == Holds.Partial ? [Use.Partial] : null;
 
     public override void Gradient(Tensor t, Tensor g, Func<Tensor, bool> needed, Action<Tensor, Func<Tensor>> add)
         => add(t.Inputs[0], () => g * t.Value);
@@ -136,6 +140,17 @@ internal sealed class Raising() : NumberByNumber(Op.Power)
 
 internal sealed class Selection() : NumberByNumber(Op.Select)
 {
+    // Where both choices are parts of a sum, or 0, so is what is chosen: the same choice on every device.
+    protected override Use[]? KeepsParts(Tensor t, ReadOnlySpan<Entry> inputs)
+    {
+        bool Part(ReadOnlySpan<Entry> held, int i) => held[i].Holds == Holds.Partial || (held[i].Holds == Holds.Whole && IsZero(t.Inputs[i]));
+
+        return inputs[0].Holds == Holds.Whole && Part(inputs, 1) && Part(inputs, 2)
+               && (inputs[1].Holds == Holds.Partial || inputs[2].Holds == Holds.Partial)
+            ? [Use.Whole, Use.Partial, Use.Partial]
+            : null;
+    }
+
     public override void Gradient(Tensor t, Tensor g, Func<Tensor, bool> needed, Action<Tensor, Func<Tensor>> add)
     {
         var which = t.Inputs[0];

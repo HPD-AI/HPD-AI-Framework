@@ -100,7 +100,7 @@ public class MoveTests
 
     private static unsafe float[][][] Run(PjrtLibrary library, Mesh mesh, string module, Func<int, float[][]> given, int made, int[] lengths)
     {
-        using var executable = library.Compile(module, mesh.Devices);
+        using var executable = library.Compile(module, [.. Enumerable.Range(0, mesh.Devices)]);
         float[][][] inputs = [.. Enumerable.Range(0, mesh.Devices).Select(given)];
         int count = inputs[0].Length;
         var arguments = new nint[mesh.Devices * count];

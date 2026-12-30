@@ -23,11 +23,8 @@ public abstract class Stored
     /// <summary>The fit with checkpoints that trains the network these are part of.</summary>
     internal TrainingData? Run { get; set; }
 
-    /// <summary>
-    /// The declared axis along which several devices each hold a part of the numbers, or -1 if each holds all. It becomes
-    /// the <see cref="Layout"/> that the numbers are stored in (<see cref="Layout.Declared"/>).
-    /// </summary>
-    internal int SplitAxis { get; set; } = -1;
+    /// <summary>How the numbers are spread over several devices, and in which memory they are kept.</summary>
+    internal Home Home { get; set; }
 
     /// <summary>Whether an optimizer remembers these.</summary>
     internal bool IsMemory { get; init; }
@@ -197,10 +194,13 @@ public sealed class Weight(Start start = Start.Random, WeightFormat format = Wei
     /// </summary>
     public int? Split
     {
-        get => SplitAxis < 0 ? null : SplitAxis;
-        init => SplitAxis = value is null ? -1
-            : value >= 0 ? value.Value
-            : throw new ArgumentOutOfRangeException(nameof(value), value, "An axis is 0 or above.");
+        get => Home.Split;
+        init => Home = Home with
+        {
+            Split = value is null or >= 0
+                ? value
+                : throw new ArgumentOutOfRangeException(nameof(value), value, "An axis is 0 or above.")
+        };
     }
 
     /// <summary>A table that rows are looked up in by number, such as one of word numbers.</summary>

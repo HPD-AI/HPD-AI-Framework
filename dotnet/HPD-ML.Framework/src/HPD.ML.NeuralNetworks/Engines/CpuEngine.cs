@@ -12,7 +12,7 @@ internal sealed class CpuEngine(IKernel[]? kernels = null) : IEngine
 {
     public int Devices => 1;
 
-    public ICompiled Compile(Graph graph, Together together = default) => new Compiled(graph, kernels);
+    public ICompiled Compile(Plan plan) => new Compiled(plan.Alone(), kernels);
 
     public IHeldValue Hold(ElementType type, int length)
         => type == ElementType.Float32

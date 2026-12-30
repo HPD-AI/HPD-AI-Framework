@@ -6,9 +6,10 @@ internal interface IEngine
     /// <summary>On how many devices it can run one program together.</summary>
     int Devices { get; }
 
-    /// <param name="graph">What to compute.</param>
-    /// <param name="together">On which devices, and what is spread among them; one device if not given.</param>
-    ICompiled Compile(Graph graph, Together together = default);
+    /// <param name="plan">
+    /// What to compute, and on which devices. A <see cref="Graph"/> alone is a plan of one program on one device.
+    /// </param>
+    ICompiled Compile(Plan plan);
 
     /// <summary>
     /// A new value that lasts from one run to the next, in the engine's memory or on its device. It belongs to no
@@ -17,13 +18,6 @@ internal interface IEngine
     /// <param name="length">How many numbers it holds.</param>
     IHeldValue Hold(ElementType type, int length);
 }
-
-/// <param name="Mesh">
-/// The devices that run the program together, at most <see cref="IEngine.Devices"/> of them. Null: one.
-/// </param>
-/// <param name="Inputs">What each input of the graph is. Null: no input has rows that can be shared.</param>
-/// <param name="Weights">How each weight of the graph is stored among the devices. Null: each has all of every one.</param>
-internal readonly record struct Together(Mesh? Mesh, Role[]? Inputs = null, Layout[]? Weights = null);
 
 internal interface ICompiled
 {

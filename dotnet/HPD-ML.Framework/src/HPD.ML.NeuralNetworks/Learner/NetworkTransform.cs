@@ -143,6 +143,6 @@ internal sealed class NetworkTransform : ITransform, IRequiresColumns
         Tensor[] caches = [.. recording.Caches.Values.Select(c => c.Leaf)];
         foreach (var cache in caches)
             _weights.Add(cache, new float[cache.Length]);
-        return Engine.Current.Compile(new(inputs, [answer], [.. _leaves, .. caches])).Prepare(_weights);
+        return Engine.Current.Compile(new Graph(inputs, [answer], [.. _leaves, .. caches])).Prepare(_weights);
     }
 }

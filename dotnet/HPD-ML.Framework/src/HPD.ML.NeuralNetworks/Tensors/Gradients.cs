@@ -93,6 +93,14 @@ public sealed class Gradients
             .Select(g => Tensor.Sum(g.First is { } first ? g.Numbers * g.Numbers * first : g.Numbers * g.Numbers))
             .Aggregate((a, b) => a + b));
 
+    /// <summary>
+    /// The sum of all numbers, which is finite when each of them is, and can be added up from parts, as the squares cannot.
+    /// </summary>
+    internal static Tensor Sum(IEnumerable<Gradient> gradients)
+        => Tensor.Reshape(gradients
+            .Select(g => Tensor.Sum(g.First is { } first ? g.Numbers * first : g.Numbers))
+            .Aggregate((a, b) => a + b));
+
     /// <summary>The factor that makes gradients with this sum of squares no larger than the limit.</summary>
     internal static Tensor FactorFor(Tensor squareSum, float limit)
     {

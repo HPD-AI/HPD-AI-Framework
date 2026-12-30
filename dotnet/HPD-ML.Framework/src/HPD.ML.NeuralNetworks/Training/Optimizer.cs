@@ -101,7 +101,10 @@ public abstract class Optimizer
         }
 
         // Also the check for numbers that are not finite: with one anywhere, this is not finite.
-        var given = Gradients.SquareSum(changes.Select(c => c.Gradient));
+        // Of gradients that are only added up, several devices need not add up their parts for it.
+        var given = apply is null
+            ? Gradients.SquareSum(changes.Select(c => c.Gradient))
+            : Gradients.Sum(changes.Select(c => c.Gradient));
         var used = given;
         if (apply is not null)
         {
@@ -127,6 +130,7 @@ public abstract class Optimizer
             }
             used = Gradients.SquareSum(changes.Select(c => c.Gradient));
         }
+        List<(Weight, Tensor)> taken = [.. changes.Where(c => c.Gradient.Lines is null).Select(c => (c.Weight, c.Gradient.Numbers))];
 
         if (clipTotal is { } most)
         {
@@ -160,7 +164,7 @@ public abstract class Optimizer
             written.Add(weight);
             written.AddRange(memory.Lasting);
         }
-        recording.Updates.Add(new(written, given, used, apply, gradients.Loss, rate));
+        recording.Updates.Add(new(written, given, used, apply, gradients.Loss, rate, taken));
     }
 
     /// <summary>
@@ -212,8 +216,8 @@ public abstract class Optimizer
 
         internal Tensor Sum
         {
-            get => Shaped(Own + "sum").Of(_weight.Leaf!.Sizes);
-            set => Shaped(Own + "sum").Set(value);
+            get => Adding.Of(_weight.Leaf!.Sizes);
+            set => Adding.Set(value);
         }
 
         internal Tensor Rows
@@ -356,11 +360,22 @@ public abstract class Optimizer
                 (name.Length == 0 ? _count : Get(name)).Load(name, shape, data);
         }
 
+        // The added up gradients, which the devices that share the rows may each keep a part of until they are used.
+        private State Adding
+        {
+            get
+            {
+                var state = Shaped(Own + "sum");
+                state.Home = state.Home with { Summed = true };
+                return state;
+            }
+        }
+
         // What has a number for each number of the weight, and so is shared among devices as the weight is.
         private State Shaped(string name)
         {
             var state = Get(name);
-            state.SplitAxis = _weight.SplitAxis;
+            state.Home = _weight.Home;
             return state;
         }
 

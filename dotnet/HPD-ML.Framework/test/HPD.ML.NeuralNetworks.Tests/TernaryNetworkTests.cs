@@ -143,7 +143,7 @@ public class TernaryNetworkTests
         Tensor input = new(Op.Input, [rows, inner]), ternary = new(Op.Weight, [inner, columns]) { Type = ElementType.Ternary };
         var frozen = new Weights();
         frozen.Add(ternary, Ternary.Pack(numbers["weights"].Data!, inner));
-        var program = new CpuEngine().Compile(new([input], [ByteMatMul(input, ternary)], [ternary])).Prepare(frozen);
+        var program = new CpuEngine().Compile(new Graph([input], [ByteMatMul(input, ternary)], [ternary])).Prepare(frozen);
         // The bias is 0 before any training.
         Near(program.Run([x])[0], trained);
 
