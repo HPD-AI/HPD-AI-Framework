@@ -78,27 +78,57 @@ internal sealed class Attention() : Operation(Op.Attend)
 {
     public override void Gradient(Tensor t, Tensor g, Func<Tensor, bool> needed, Action<Tensor, Func<Tensor>> add)
     {
-        // By the rule for a product and for Softmax, from the shares, which are computed again, a block of queries at a
-        // time: the gradient for the queries is the blocks' side by side, and for keys and values it is their sum.
+        // By the rule for a product and for Softmax, from the shares, which are computed again. A long text is taken a
+        // block of queries at a time, and a block's three parts are all made before the next block begins: the gradient
+        // for the queries is the blocks' side by side, and for keys and values it is their sum.
         var (query, key, value) = (t.Inputs[0], t.Inputs[1], t.Inputs[2]);
         float scale = 1 / MathF.Sqrt(query.Sizes[^1]);
         var blocks = Tensor.QueryBlocks(query, key);
-        var shares = new Tensor?[blocks.Count];
-        var scores = new Tensor?[blocks.Count];
-        Tensor Part(Tensor x, int i) => blocks.Count == 1 ? x : Tensor.Slice(x, -2, blocks[i].Start, blocks[i].Count);
-        Tensor Shares(int i)
-            => shares[i] ??= Tensor.Shares(query, key, t.Args[0] == 1, t.Inputs.Length > 3 ? t.Inputs[3] : null, blocks[i]);
-        Tensor Scores(int i)
+        var (forQuery, forKey, forValue) = (needed(query), needed(key), needed(value));
+        (List<Tensor> Query, Tensor? Key, Tensor? Value)? parts = null;
+        (List<Tensor> Query, Tensor? Key, Tensor? Value) Parts()
         {
-            if (scores[i] is { } made)
+            if (parts is { } made)
                 return made;
-            var wanted = Tensor.MatMul(Part(g, i), Tensor.Transpose(value));
-            return scores[i] = Shares(i) * (wanted - Tensor.Sum(Shares(i) * wanted, -1)) * scale;
+            var (queries, keys, values) = (new List<Tensor>(), (Tensor?)null, (Tensor?)null);
+            // The first block waits for the gradient, so that it too is not taken from the forward pass.
+            Tensor[] before = blocks.Count == 1 ? [] : [g];
+            foreach (var block in blocks)
+            {
+                Tensor Part(Tensor x) => blocks.Count == 1 ? x : Tensor.Slice(x, -2, block.Start, block.Count);
+                var shares = Tensor.Shares(
+                    query, key, t.Args[0] == 1, t.Inputs.Length > 3 ? t.Inputs[3] : null, block, before);
+                var done = new List<Tensor>();
+                if (forQuery || forKey)
+                {
+                    var wanted = Tensor.MatMul(Part(g), Tensor.Transpose(value));
+                    var scores = shares * (wanted - Tensor.Sum(shares * wanted, -1)) * scale;
+                    if (forQuery)
+                    {
+                        queries.Add(Tensor.MatMul(scores, key));
+                        done.Add(queries[^1]);
+                    }
+                    if (forKey)
+                    {
+                        var one = Tensor.MatMul(Tensor.Transpose(scores), Part(query));
+                        keys = keys is null ? one : keys + one;
+                        done.Add(keys);
+                    }
+                }
+                if (forValue)
+                {
+                    var one = Tensor.MatMul(Tensor.Transpose(shares), Part(g));
+                    values = values is null ? one : values + one;
+                    done.Add(values);
+                }
+                if (blocks.Count > 1)
+                    before = [.. done];
+            }
+            return (parts = (queries, keys, values)).Value;
         }
-        Tensor Added(Func<int, Tensor> one) => Enumerable.Range(1, blocks.Count - 1).Aggregate(one(0), (sum, i) => sum + one(i));
-        add(query, () => Tensor.Concat(-2, [.. Enumerable.Range(0, blocks.Count).Select(i => Tensor.MatMul(Scores(i), key))]));
-        add(key, () => Added(i => Tensor.MatMul(Tensor.Transpose(Scores(i)), Part(query, i))));
-        add(value, () => Added(i => Tensor.MatMul(Tensor.Transpose(Shares(i)), Part(g, i))));
+        add(query, () => Tensor.Concat(-2, [.. Parts().Query]));
+        add(key, () => Parts().Key!);
+        add(value, () => Parts().Value!);
     }
 
     public override (Tensor, Layout) Plan(Tensor t, Planner planner)

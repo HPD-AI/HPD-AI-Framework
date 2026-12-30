@@ -150,6 +150,16 @@ internal sealed class StableHlo
 
     private static string List<T>(IEnumerable<T> numbers) => string.Join(", ", numbers);
 
+    /// <summary>The first of the inputs, once all of them are there: see <c>Tensor.After</c>.</summary>
+    private string Waiting(Tensor t, Func<int, string> input, int[] from, int[] to)
+    {
+        string name = $"%{_last++}";
+        string values = List(Enumerable.Range(0, t.Inputs.Length).Select(input));
+        string types = List(t.Inputs.Select(x => Type(x.Sizes)));
+        _code.Append($"{name}:{t.Inputs.Length} = \"stablehlo.optimization_barrier\"({values}) : ({types}) -> ({types})\n");
+        return Reshape($"{name}#0", from, to);
+    }
+
     /// <summary>The very bits of a float, which is how one is written without rounding.</summary>
     private static string Bits(float number) => $"0x{BitConverter.SingleToUInt32Bits(number):X8}";
 
@@ -418,6 +428,8 @@ internal sealed class StableHlo
                 return RunningSums(In(0), sizes, t.Args[0], t.Args[1] == 1);
             case Op.Broadcast:
                 return Spread(In(0), Of(0), sizes, Enumerable.Range(0, sizes.Length));
+            case Op.Reshape when t.Inputs.Length > 1:
+                return Waiting(t, In, Of(0), sizes);
             case Op.Reshape:
                 return Reshape(In(0), Of(0), sizes);
             case Op.Permute:
@@ -603,9 +615,17 @@ internal sealed class StableHlo
     /// </summary>
     private string Attend(Tensor t, Scope scope)
         // A block of queries at a time, so that the shares of all are never held together.
-        => AsParts(t, scope, given => Tensor.Concat(-2, [.. Tensor.QueryBlocks(given[0], given[1]).Select(block => Tensor.MatMul(
-            Tensor.Shares(given[0], given[1], t.Args[0] == 1, given.Length > 3 ? given[3] : null, block), given[2]))]),
-            half: t.Args[1] == (int)Precision.Float16);
+        => AsParts(t, scope, given =>
+        {
+            var parts = new List<Tensor>();
+            foreach (var block in Tensor.QueryBlocks(given[0], given[1]))
+                parts.Add(Tensor.MatMul(
+                    Tensor.Shares(
+                        given[0], given[1], t.Args[0] == 1, given.Length > 3 ? given[3] : null, block,
+                        parts.Count == 0 ? [] : [parts[^1]]),
+                    given[2]));
+            return Tensor.Concat(-2, [.. parts]);
+        }, half: t.Args[1] == (int)Precision.Float16);
 
     // An operation that is written as other operations.
     private string AsParts(Tensor t, Scope scope, Func<Tensor[], Tensor> parts, bool half)

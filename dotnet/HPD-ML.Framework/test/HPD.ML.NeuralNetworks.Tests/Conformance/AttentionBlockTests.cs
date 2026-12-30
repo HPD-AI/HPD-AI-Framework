@@ -41,6 +41,32 @@ public class AttentionBlockTests
         }
     }
 
+    /// <summary>
+    /// A compiler does one calculation once and keeps its result, so the backward pass must not read what the forward pass
+    /// read, and each block waits for the one before it. Without that, all blocks' shares are held at once.
+    /// </summary>
+    [Fact]
+    public void InTheBackwardPass_EveryBlockWaits()
+    {
+        SharesAtOnceHere = 3 * Lines * Length;
+        try
+        {
+            using var recording = new Recording(training: true);
+            var x = new Tensor[] { new(Op.Input, [Lines, Length, Width]), new(Op.Input, [Lines, Length, Width]), new(Op.Input, [Lines, Length, Width]) };
+            var loss = Sum(Attend(x[0], x[1], x[2]));
+            var found = Gradients.Core(loss, new HashSet<Tensor>(x));
+            recording.Complete();
+            var graph = new Graph(x, [found[x[0]], found[x[1]], found[x[2]]]);
+
+            // 11 queries, 3 at a time, are 4 blocks.
+            Assert.Equal(4, graph.Steps.Count(s => s.Op == Op.Reshape && s.Inputs.Length > 1));
+        }
+        finally
+        {
+            SharesAtOnceHere = null;
+        }
+    }
+
     [Theory]
     [InlineData(false, false)]
     [InlineData(true, false)]

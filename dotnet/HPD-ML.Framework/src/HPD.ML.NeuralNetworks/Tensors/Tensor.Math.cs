@@ -240,14 +240,24 @@ public sealed partial class Tensor
         return [.. Enumerable.Range(0, (queries + block - 1) / block).Select(i => (i * block, Math.Min(block, queries - i * block)))];
     }
 
+    /// <summary>
+    /// <paramref name="x"/> itself, made a value of its own that is not there before all of <paramref name="earlier"/> are:
+    /// a Reshape with more inputs, which are only waited for. A compiler that finds one calculation twice does it once and
+    /// keeps the result, unless the two read values like this one. So what one of attention's blocks makes is made again
+    /// in the backward pass instead of being held until then, and one block is done with before the next begins.
+    /// </summary>
+    internal static Tensor After(Tensor x, params Tensor[] earlier)
+        => earlier.Length == 0 ? x : new(Op.Reshape, x.Sizes, [x, .. earlier]) { Type = x.Type };
+
     /// <summary>The shares of one block of queries, those from <paramref name="start"/> on.</summary>
-    internal static Tensor Shares(Tensor query, Tensor key, bool causal, Tensor? before, (int Start, int Count) block)
+    internal static Tensor Shares(
+        Tensor query, Tensor key, bool causal, Tensor? before, (int Start, int Count) block, params Tensor[] after)
     {
         if (block.Count == query.Sizes[^2])
             return Shares(query, key, causal, before);
         // For causal attention, a block is queries that come after what was there before it.
         Tensor? earlier = causal ? before is null ? Constant([block.Start], 1) : before + block.Start : null;
-        return Shares(Slice(query, -2, block.Start, block.Count), key, causal, earlier);
+        return Shares(After(Slice(query, -2, block.Start, block.Count), after), key, causal, earlier);
     }
 
     internal static Tensor Shares(Tensor query, Tensor key, bool causal, Tensor? before = null)

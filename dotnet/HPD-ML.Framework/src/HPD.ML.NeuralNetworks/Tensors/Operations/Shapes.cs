@@ -65,11 +65,13 @@ internal sealed class Reshaping() : Operation(Op.Reshape)
     {
         var x = t.Inputs[0];
         var (value, layout) = (planner.Held(x), planner.At(x));
+        // Inputs after the first are only waited for (Tensor.After), and are left as they are.
+        Tensor[] waited = [.. t.Inputs.Skip(1).Select(planner.Held)];
         if (layout.Kind == SpreadKind.Partial)
-            return (Planner.Again(t, t.Sizes, [value]), layout);
+            return (Planner.Again(t, t.Sizes, [value, .. waited]), layout);
         if (layout.Kind == SpreadKind.Split && planner.Moved(x.Sizes, layout.Axis, t.Sizes) is { } axis)
-            return (Planner.Again(t, planner.Shared(t.Sizes, axis), [value]), Layout.Split(axis));
-        return planner.AllWhole(t);
+            return (Planner.Again(t, planner.Shared(t.Sizes, axis), [value, .. waited]), Layout.Split(axis));
+        return (Planner.Again(t, t.Sizes, [planner.Whole(x), .. waited]), Layout.Whole);
     }
 }
 
