@@ -230,6 +230,72 @@ public sealed class EncodingParametersTests
     }
 
     [Fact]
+    public async Task UpdateEncodings_WhileTheTransportIsRenegotiated_NeitherThrowsNorLosesAChange()
+    {
+        // A LiveKit room negotiates again whenever a participant publishes, on another thread than the one that starts a picture. That
+        // made the parameters just read stale, and the call gave the picture up.
+        await using RtpTransport transport = NewTransport();
+        RtpSender sender = AddVideo(transport, new RtpEncodingParameters { Rid = "q" }, new RtpEncodingParameters { Rid = "h" });
+        var negotiated = new RtpTransportParameters { Senders = [new RtpSenderParameters { Sender = sender, Codec = new RtpCodecParameters { MimeType = "video/VP8", PayloadType = 96, ClockRate = 90_000 } }] };
+        using var stop = new CancellationTokenSource();
+        using var started = new ManualResetEventSlim();
+        Task negotiating = Task.Factory.StartNew(
+            () =>
+            {
+                while (!stop.IsCancellationRequested)
+                {
+                    transport.Apply(negotiated);
+                    started.Set();
+                }
+            }, CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
+        try
+        {
+            started.Wait();
+            for (int i = 1; i <= 5_000; i++)
+            {
+                int rate = 100_000 + i;
+                sender.UpdateEncodings(encoding => encoding with { MaxBitrate = rate });
+                Assert.All(sender.GetParameters().Encodings, encoding => Assert.Equal(rate, encoding.MaxBitrate));
+            }
+        }
+        finally
+        {
+            await stop.CancelAsync();
+            await negotiating;
+        }
+
+        Assert.Equal(["q", "h"], sender.GetParameters().Encodings.Select(encoding => encoding.Rid));
+    }
+
+    [Fact]
+    public async Task UpdateEncodings_MakesParametersReadBeforeItStale_ButOnlyWhenItChangesSomething()
+    {
+        await using RtpTransport transport = NewTransport();
+        RtpSender sender = AddAudio(transport);
+
+        RtpSendParameters parameters = sender.GetParameters();
+        sender.UpdateEncodings(encoding => encoding);
+        sender.SetParameters(parameters);
+
+        parameters = sender.GetParameters();
+        sender.UpdateEncodings(encoding => encoding with { MaxBitrate = 24_000 });
+        Assert.Throws<InvalidOperationException>(() => sender.SetParameters(parameters));
+        Assert.Equal(24_000, sender.GetParameters().Encodings[0].MaxBitrate);
+    }
+
+    [Fact]
+    public async Task UpdateEncodings_FollowsTheRulesOfSetParameters_AndChangesNothingWhenItRefuses()
+    {
+        await using RtpTransport transport = NewTransport();
+        RtpSender sender = AddAudio(transport);
+
+        Assert.Throws<InvalidOperationException>(() => sender.UpdateEncodings(encoding => encoding with { Rid = "x", MaxBitrate = 1 }));
+        Assert.Throws<InvalidOperationException>(() => sender.UpdateEncodings(encoding => encoding with { Ssrc = 5, MaxBitrate = 1 }));
+        Assert.Throws<NotSupportedException>(() => sender.UpdateEncodings(encoding => encoding with { ScalabilityMode = "L1T3", MaxBitrate = 1 }));
+        Assert.Null(sender.GetParameters().Encodings[0].MaxBitrate);
+    }
+
+    [Fact]
     public async Task SetParameters_WithAChangedNumberOfEncodings_Throws()
     {
         await using RtpTransport transport = NewTransport();

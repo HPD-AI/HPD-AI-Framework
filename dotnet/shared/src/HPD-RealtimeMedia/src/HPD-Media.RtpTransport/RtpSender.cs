@@ -480,6 +480,35 @@ public sealed class RtpSender
     }
 
     /// <summary>
+    /// Changes the encodings as they are now, in one step, by the rules of <see cref="SetParameters"/>. Between a
+    /// <see cref="GetParameters"/> and its <see cref="SetParameters"/> a renegotiation or another caller can make what was read stale;
+    /// here nothing comes in between. Parameters that were read before a change are stale after it.
+    /// </summary>
+    /// <param name="change">
+    /// Returns what each encoding becomes, or the encoding itself. It is called under the sender's lock: it must not block or call the sender.
+    /// </param>
+    /// <exception cref="InvalidOperationException">A rid or an SSRC changed, or an encoding's codec is not negotiated.</exception>
+    /// <exception cref="NotSupportedException">An encoding sets a scalability mode.</exception>
+    /// <exception cref="ArgumentOutOfRangeException">A scale is below 1.0 or a frame rate is 0 or less.</exception>
+    public void UpdateEncodings(Func<RtpEncodingParameters, RtpEncodingParameters> change)
+    {
+        ArgumentNullException.ThrowIfNull(change);
+        lock (gate)
+        {
+            RtpEncodingParameters[] changed = [.. encodings.Select(change)];
+            if (changed.SequenceEqual(encodings))
+            {
+                return;
+            }
+
+            encodings = RtpEncodingValidation.ValidateForSetParameters(Kind, changed, encodings, codec);
+            lastReturned = null;
+        }
+
+        transport.UpdateAllocation(this);
+    }
+
+    /// <summary>
     /// Sends one payload of an encoding: writes its RTP header and queues the packet by <see cref="RtpOutgoingPayload.Priority"/>; the packet is
     /// numbered when it leaves. It never waits. The caller gives every encoding of one picture the same RTP timestamp: the sender adds no offset of
     /// its own, so all encodings lie on one timeline and their sender reports agree (RFC 3550 section 6.4.1).

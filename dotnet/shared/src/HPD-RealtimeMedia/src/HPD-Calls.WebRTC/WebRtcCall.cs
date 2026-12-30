@@ -727,8 +727,7 @@ public sealed class WebRtcCall : RtpCall
         if (section.Role == SectionRole.Audio)
         {
             // Audio first on a bad path (design V-S5 section 4.5); the video channels set the priority of their own senders.
-            RtpSendParameters parameters = transceiver.Sender.GetParameters();
-            transceiver.Sender.SetParameters(parameters with { Encodings = [parameters.Encodings[0] with { Priority = RtpPriority.High }] });
+            transceiver.Sender.UpdateEncodings(static encoding => encoding with { Priority = RtpPriority.High });
         }
     }
 

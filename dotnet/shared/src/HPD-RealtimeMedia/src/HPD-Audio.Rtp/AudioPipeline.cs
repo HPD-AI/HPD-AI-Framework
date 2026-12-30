@@ -631,27 +631,9 @@ public sealed partial class AudioPipeline : IAsyncDisposable
             Elastic = false
         });
 
-        RtpSendParameters parameters = sending.GetParameters();
-        if (parameters.Encodings.Count != 1)
-        {
-            return;
-        }
-
-        RtpEncodingParameters encoding = parameters.Encodings[0];
+        // An audio sender has one encoding. A lower maximum is the application's and stays.
         int ceiling = (int)Math.Min(maximum, int.MaxValue);
-        if (encoding.MaxBitrate is { } existing && existing < ceiling)
-        {
-            return;
-        }
-
-        try
-        {
-            sending.SetParameters(parameters with { Encodings = [encoding with { MaxBitrate = ceiling }] });
-        }
-        catch (InvalidOperationException)
-        {
-            // Another caller changed the parameters between the read and the write: the allocator keeps the maximum it has.
-        }
+        sending.UpdateEncodings(encoding => encoding.MaxBitrate < ceiling ? encoding : encoding with { MaxBitrate = ceiling });
     }
 
     /// <summary>The payload bitrate of a codec that cannot change its rate: G.711 and G.722 are 64 kbit/s, L16 is its sample rate times 16 bits.</summary>

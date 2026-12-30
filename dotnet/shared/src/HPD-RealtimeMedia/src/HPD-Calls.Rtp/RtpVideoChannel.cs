@@ -380,8 +380,7 @@ public sealed class RtpVideoChannel : IAsyncDisposable
                 sender = send?.Sender;
                 if (sender is not null)
                 {
-                    RtpSendParameters parameters = sender.GetParameters();
-                    sender.SetParameters(parameters with { Encodings = [.. parameters.Encodings.Select(encoding => encoding with { Priority = PriorityOf(role) })] });
+                    sender.UpdateEncodings(encoding => encoding with { Priority = PriorityOf(role) });
                 }
 
                 lock (sizes)
