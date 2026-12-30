@@ -54,7 +54,7 @@ public class GroupingTests : ModelFiles
     /// <summary>Runs what is given while a first call has the model's one turn.</summary>
     private static async Task<(Task<ModelAnswer> First, T Then)> Hold<T>(ModelRuntime models, Func<T> then)
     {
-        Gate.Open.Reset();
+        Gate.Close();
         try
         {
             var first = models["price"].PredictAsync(Sizes(0));
@@ -177,7 +177,7 @@ public class GroupingTests : ModelFiles
         static IDataHandle Tokens(params float[][] rows) => InMemoryDataHandle.FromColumns(("Tokens", rows));
         sizes.Clear();
 
-        Gate.Open.Reset();
+        Gate.Close();
         Task<ModelAnswer> first;
         Task<ModelAnswer>[] rest;
         try

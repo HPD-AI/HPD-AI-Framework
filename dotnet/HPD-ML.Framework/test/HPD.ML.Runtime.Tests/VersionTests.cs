@@ -74,7 +74,7 @@ public class VersionTests : ModelFiles
         var counts = await Compared(models, 1);
         Assert.Equal(0, Assert.Single(counts.Columns, c => c.Column == "Score").Different);
 
-        Gate.Open.Reset();
+        Gate.Close();
         try
         {
             // Held up in the shadow, so that the calls go on being answered, and those it has no slot for are dropped.

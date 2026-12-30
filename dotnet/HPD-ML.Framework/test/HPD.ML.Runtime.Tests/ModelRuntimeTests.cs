@@ -87,7 +87,7 @@ public class ModelRuntimeTests : ModelFiles
         var old = await models.LoadAsync("price", Priced(2, "old", serializer, new Gate()));
         var price = models["price"];
 
-        Gate.Open.Reset();
+        Gate.Close();
         Task<ModelAnswer> running;
         ModelInfo fresh;
         try
@@ -131,7 +131,7 @@ public class ModelRuntimeTests : ModelFiles
         var price = models["price"];
         using var cancel = new CancellationTokenSource();
 
-        Gate.Open.Reset();
+        Gate.Close();
         Task<ModelAnswer> running, waiting;
         try
         {
@@ -238,7 +238,7 @@ public class ModelRuntimeTests : ModelFiles
         await models.LoadAsync("price", Priced(2, serializer: serializer, first: new Gate()));
         var price = models["price"];
 
-        Gate.Open.Reset();
+        Gate.Close();
         Task<ModelAnswer> running;
         Task disposing;
         try
