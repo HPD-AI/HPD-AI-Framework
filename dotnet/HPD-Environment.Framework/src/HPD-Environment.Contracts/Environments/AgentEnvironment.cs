@@ -74,6 +74,9 @@ public sealed record EnvironmentCommandAccess
     public required SandboxEnforcementLocation EnforcementLocation { get; init; }
     public PlatformSpec? Platform { get; init; }
 
+    /// <summary>What the environment's <see cref="EnvironmentPartKinds.Program"/>s run as here, sorted.</summary>
+    public IReadOnlyList<string> Programs { get; init; } = [];
+
     /// <summary>Whether a client may approve a command that needs more than <see cref="Isolation"/>.</summary>
     public bool EscapeAllowed { get; init; }
 }
@@ -140,6 +143,7 @@ public static class EnvironmentPartKinds
     public const string Folder = "folder";
     public const string Sandbox = "sandbox";
     public const string Desktop = "desktop";
+    public const string Program = "program";
 
     /// <summary>Every <see cref="CustomPartDefinition"/>, whatever it is.</summary>
     public const string Custom = "part";
@@ -186,6 +190,9 @@ public sealed record SandboxDefinition : EnvironmentPartDefinition
 
     /// <summary>No agent in it may write to a folder.</summary>
     public bool ReadOnly { get; init; }
+
+    /// <summary>The names of the programs it has; null is every program of the environment, and an empty list none.</summary>
+    public IReadOnlyList<string>? Programs { get; init; }
 
     /// <summary>Its internet access; null is the environment's.</summary>
     public SandboxInternet? Internet { get; init; }

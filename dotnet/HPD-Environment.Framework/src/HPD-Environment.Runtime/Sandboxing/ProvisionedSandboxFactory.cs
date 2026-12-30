@@ -245,6 +245,7 @@ public sealed class ProvisionedSandboxFactory : IAsyncDisposable
                 Target = target,
                 Isolation = request.Isolation,
                 Workspace = workspace,
+                Programs = request.Programs.SelectMany(static program => program.Commands.Keys).Order(StringComparer.Ordinal).ToArray(),
                 Capabilities = capabilities,
             };
         }

@@ -273,6 +273,13 @@ internal sealed class BubblewrapBuilder
         return this;
     }
 
+    /// <summary>Makes a link in the sandbox.</summary>
+    public BubblewrapBuilder WithLink(string path, string target)
+    {
+        _args.AddRange(["--symlink", target, path]);
+        return this;
+    }
+
     /// <summary>
     /// Sets up a tmpfs at /tmp.
     /// </summary>

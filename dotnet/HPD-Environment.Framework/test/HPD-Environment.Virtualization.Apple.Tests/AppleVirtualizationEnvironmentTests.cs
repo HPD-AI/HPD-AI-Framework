@@ -42,6 +42,8 @@ public sealed class AppleVirtualizationEnvironmentTests : IDisposable
         var environment = Create();
         environment.Folders["project"] = _project.FullName;
         environment.Folders["docs"] = _docs.FullName;
+        // Only there where it was packed.
+        environment.Programs.Remove("rg");
         return environment;
     }
 
@@ -86,13 +88,21 @@ public sealed class AppleVirtualizationEnvironmentTests : IDisposable
     [Fact]
     public async Task EveryFolder_IsMountedBeforeTheFirstSandbox()
     {
-        await using var session = await OpenAsync(TwoFolders());
+        var environment = TwoFolders();
+        string tool = Path.Combine(_project.Parent!.FullName, $"tool-{Guid.NewGuid():N}");
+        File.WriteAllText(tool, "#!/bin/sh\n");
+        if (!OperatingSystem.IsWindows())
+            File.SetUnixFileMode(tool, UnixFileMode.UserRead | UnixFileMode.UserExecute);
+        environment.Programs["tool"] = tool;
+        await using var session = await OpenAsync(environment);
 
         await session.ForAgentAsync(new AgentEnvironmentSettings { Files = AgentFileAccess.For([new("project", FolderAccess.ReadOnly)]) });
+        File.Delete(tool);
 
         // One that is mounted later would appear in the sandboxes that already run.
-        Assert.Equal(["/opt/hpd-sandbox", "/workspaces/docs", "/workspaces/project"],
+        Assert.Equal(["/opt/hpd-programs/tool", "/opt/hpd-sandbox", "/workspaces/docs", "/workspaces/project"],
             _guests[0].MountsBeforeTheFirstSandbox!.Order(StringComparer.Ordinal));
+        Assert.Equal(AccessMode.ReadOnly, _guests[0].Mounts.First(mount => mount.GuestPath == "/opt/hpd-programs/tool").AccessMode);
         Assert.Equal(_guests[0].Shares.Select(share => share.Tag).Order(), _guests[0].Mounts.Select(mount => mount.Tag).Distinct().Order());
     }
 

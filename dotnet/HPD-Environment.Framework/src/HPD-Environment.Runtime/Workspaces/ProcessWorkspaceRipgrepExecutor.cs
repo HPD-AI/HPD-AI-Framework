@@ -27,13 +27,10 @@ internal sealed class ProcessWorkspaceRipgrepExecutor(
     IProcessProvider processProvider,
     TargetHandle<ExecutionUnit> unit,
     string executionRoot,
-    IWorkspaceRipgrepToolProvisioner? toolProvisioner = null,
     ProcessIsolationPolicy? isolation = null)
     : IWorkspaceRipgrepExecutor
 {
     private const int MaximumOutputBytes = 4 * 1024 * 1024;
-    private WorkspaceRipgrepTool? _tool;
-    private bool _toolResolutionAttempted;
 
     public async ValueTask<WorkspaceSearchResultSet?> ExecuteAsync(
         WorkspaceRootId rootId,
@@ -51,12 +48,7 @@ internal sealed class ProcessWorkspaceRipgrepExecutor(
         string workingDirectory = directory.Length == 0 ? executionRoot : $"{executionRoot.TrimEnd('/')}/{directory}";
         IReadOnlyList<string> arguments =
             WorkspaceRipgrep.BuildArguments(request, ".");
-        WorkspaceRipgrepTool? tool =
-            await ResolveToolAsync(cancellationToken)
-                .ConfigureAwait(false);
-        string script = WorkspaceRipgrep.BuildCommand(
-            tool,
-            arguments);
+        string script = WorkspaceRipgrep.BuildCommand(arguments);
         try
         {
             ProcessInvocationResult result =
@@ -115,25 +107,6 @@ internal sealed class ProcessWorkspaceRipgrepExecutor(
                                         Reason =
                                             "Workspace-scoped ripgrep search",
                                     },
-                                    .. tool is null
-                                        ? Array.Empty<PathAccessRule>()
-                                        :
-                                        new[]
-                                        {
-                                            new PathAccessRule
-                                            {
-                                                Kind =
-                                                    PathAccessRuleKind
-                                                        .AllowRead,
-                                                Path = new HostPath(
-                                                    tool.RootPath),
-                                                PatternKind =
-                                                    PathPatternKind
-                                                        .LiteralOrSubpath,
-                                                Reason =
-                                                    "Bundled ripgrep executable",
-                                            },
-                                        },
                                 ],
                                 Symlinks =
                                     SymlinkEvaluationPolicy
@@ -202,39 +175,6 @@ internal sealed class ProcessWorkspaceRipgrepExecutor(
         {
             return null;
         }
-    }
-
-    private async ValueTask<WorkspaceRipgrepTool?>
-        ResolveToolAsync(
-            CancellationToken cancellationToken)
-    {
-        if (_toolResolutionAttempted)
-        {
-            return _tool;
-        }
-        if (toolProvisioner is null)
-        {
-            _toolResolutionAttempted = true;
-            return null;
-        }
-        try
-        {
-            _tool = await toolProvisioner
-                .EnsureAsync(cancellationToken)
-                .ConfigureAwait(false);
-        }
-        catch (Exception exception) when (
-            exception is IOException or
-                InvalidOperationException or
-                System.ComponentModel.Win32Exception)
-        {
-            _tool = null;
-        }
-        finally
-        {
-            _toolResolutionAttempted = true;
-        }
-        return _tool;
     }
 
     private static WorkspacePath? MapPath(

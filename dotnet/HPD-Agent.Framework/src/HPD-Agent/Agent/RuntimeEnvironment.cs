@@ -432,6 +432,7 @@ public sealed class RuntimeEnvironment
                         SandboxName = access.Sandbox,
                         EnvironmentRevision = 1,
                         Platform = commands.Platform,
+                        Programs = commands.Programs,
                         EnforcementLocation = commands.EnforcementLocation,
                         ProcessProvider = commands.Processes,
                         ExecutionTarget = commands.Target,

@@ -2,15 +2,31 @@ namespace HPD.Environment.HostProcess;
 
 using HPD.Environment.Contracts;
 using HPD.Environment.Runtime;
+using HPD.Environment.Search.Ripgrep;
 using Microsoft.Extensions.Logging;
 
 /// <summary>
 /// This machine. Commands run as confined processes of the current user: they can write only to granted folders, and
 /// they can read the rest of the machine except folders of this environment their agent was not granted.
 /// </summary>
-public sealed class LocalEnvironment(string? folder = null, ILogger<HostProcessProviderModule>? logger = null)
-    : ProvisionedEnvironment(folder)
+public sealed class LocalEnvironment : ProvisionedEnvironment
 {
+    private readonly ILogger<HostProcessProviderModule>? _logger;
+
+    /// <param name="folder">The only folder; name several in <see cref="ProvisionedEnvironment.Folders"/> instead.</param>
+    public LocalEnvironment(string? folder = null, ILogger<HostProcessProviderModule>? logger = null)
+        : base(folder)
+    {
+        _logger = logger;
+        RipgrepProgram.AddTo(Programs);
+    }
+
+    protected override IReadOnlyList<string> Systems { get; } = [ProgramFiles.ThisSystem];
+
+    protected override bool RunsHere => true;
+
+    protected override string? RejectDesktopPrograms => OperatingSystem.IsMacOS() ? "on macOS it belongs to another account." : null;
+
     /// <summary>
     /// Whether a client may approve a command that needs more than its agent was granted. On by default, because the
     /// user of this environment is usually the machine's owner. Turn it off when the client is someone else.
@@ -57,7 +73,7 @@ public sealed class LocalEnvironment(string? folder = null, ILogger<HostProcessP
     protected override DesktopPlan PlanDesktop(DesktopDefinition desktop, SandboxSessionRequest request) => LocalDesktops.Plan(desktop, request);
 
     protected override ISandboxProvisioningProvider CreateProvider() =>
-        new HostProcessProviderModule(logger);
+        new HostProcessProviderModule(_logger);
 
     protected override string ExecutionPath(string name, FolderDefinition folder) => folder.Path;
 

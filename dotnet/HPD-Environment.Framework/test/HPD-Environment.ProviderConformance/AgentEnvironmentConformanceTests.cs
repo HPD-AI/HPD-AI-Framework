@@ -115,6 +115,125 @@ public abstract class AgentEnvironmentConformanceTests : IDisposable
         }
     }
 
+    /// <summary>A script, which runs whatever processor the sandboxes have.</summary>
+    private string Script(string path, string text)
+    {
+        string file = Path.Combine(Root, path);
+        Directory.CreateDirectory(Path.GetDirectoryName(file)!);
+        File.WriteAllText(file, "#!/bin/sh\n" + text + "\n");
+        if (!OperatingSystem.IsWindows())
+            File.SetUnixFileMode(file, File.GetUnixFileMode(file) | UnixFileMode.UserExecute | UnixFileMode.GroupExecute | UnixFileMode.OtherExecute);
+        return file;
+    }
+
+    [SkippableFact]
+    public async Task AProgram_RunsByName_AndNobodyInASandboxCanChangeIt()
+    {
+        RequireProvider();
+        string file = Script("tools/greet-1.2", "echo hello $1");
+        Script("company/bin/company-start", "cat \"$(dirname \"$(readlink -f \"$0\")\")/../data.txt\"");
+        File.WriteAllText(Path.Combine(Root, "company", "data.txt"), "company-data");
+        // One of the machine's own names, which the environment's program goes before.
+        string own = Script("tools/uname", "echo own-uname");
+        var environment = Create(Project);
+        environment.Programs["greet"] = file;
+        environment.Programs["uname"] = own;
+        environment.Programs["company"] = new ProgramDefinition(Path.Combine(Root, "company")) { Commands = ["bin/company-start"] };
+        await using var session = await OpenAsync(environment);
+
+        var access = await session.ForAgentAsync(new AgentEnvironmentSettings());
+
+        Assert.Equal((0, "hello you\ncompany-data"), await RunAsync(access, "greet you && company-start"));
+        Assert.Superset(new HashSet<string> { "company-start", "greet", "uname" }, access.Commands!.Programs.ToHashSet());
+        // A login shell, whose settings can start PATH over, still finds them.
+        Assert.Equal((0, "hello you\n"), await RunAsync(access, "sh -lc 'greet you'"));
+        Assert.Equal((0, "own-uname\n"), await RunAsync(access, "uname"));
+        var (exit, output) = await RunAsync(access, "echo changed > \"$(readlink -f \"$(command -v greet)\")\"");
+        Assert.True(exit != 0, output);
+        (exit, output) = await RunAsync(access, "touch \"$(dirname \"$(readlink -f \"$(command -v company-start)\")\")/more\"");
+        Assert.True(exit != 0, output);
+        Assert.DoesNotContain("changed", File.ReadAllText(file));
+        Assert.False(File.Exists(Path.Combine(Root, "company", "bin", "more")));
+    }
+
+    [SkippableFact]
+    public async Task ASandboxThatNamesItsPrograms_HasNoOthers()
+    {
+        RequireProvider();
+        var environment = Create(Project);
+        environment.Programs["one"] = Script("tools/one", "echo first");
+        environment.Programs["two"] = Script("tools/two", "echo second");
+        environment.Sandboxes["narrow"] = new() { Programs = ["one"] };
+        environment.Sandboxes["bare"] = new() { Programs = [] };
+        await using var session = await OpenAsync(environment);
+
+        var narrow = await session.ForAgentAsync(new AgentEnvironmentSettings { Sandbox = "narrow" });
+        var bare = await session.ForAgentAsync(new AgentEnvironmentSettings { Sandbox = "bare" });
+
+        Assert.Equal((0, "first\n"), await RunAsync(narrow, "one"));
+        Assert.Equal(127, (await RunAsync(narrow, "two")).Exit);
+        Assert.Equal(127, (await RunAsync(bare, "one")).Exit);
+        if (environment is { Features: var features })
+            Assert.Equal("one", features[EnvironmentFeatureIds.Commands]!.Parts.Single(part => part.Name == "narrow").Facts[EnvironmentFeatureFacts.Programs]);
+        // Where a sandbox is not on this machine itself, the others are out of sight too.
+        Assert.NotEqual(0, (await RunAsync(narrow, "cat /opt/hpd-programs/two/two")).Exit);
+    }
+
+    [SkippableFact]
+    public async Task AProgramInAFolderOfTheAgents_CannotBeChangedThroughIt()
+    {
+        RequireProvider();
+        string file = Script("project/tools/inside", "echo inside");
+        var environment = Create(Project);
+        environment.Programs["inside"] = file;
+        environment.Sandboxes["bare"] = new() { Programs = [] };
+        await using var session = await OpenAsync(environment);
+
+        foreach (string sandbox in (string[])["default", "bare"])
+        {
+            var access = await session.ForAgentAsync(new AgentEnvironmentSettings { Sandbox = sandbox });
+            var (exit, output) = await RunAsync(access, "echo changed > tools/inside");
+            Assert.True(exit != 0, output);
+            Assert.Equal((0, ""), await RunAsync(access, "echo free > tools/other"));
+        }
+
+        Assert.DoesNotContain("changed", File.ReadAllText(file));
+    }
+
+    [SkippableFact]
+    public async Task ASearch_UsesTheProgramNamedRg_AndWorksWithoutOne()
+    {
+        RequireProvider();
+        var environment = Create(Project);
+        // It finds nothing, ever, so a search that does was made without it.
+        environment.Programs["rg"] = Script("tools/rg", "exit 1");
+        environment.Sandboxes["bare"] = new() { Programs = [] };
+        await using var session = await OpenAsync(environment);
+
+        Assert.Empty((await FindAsync("default")).Results);
+        Assert.Single((await FindAsync("bare")).Results);
+
+        async Task<WorkspaceSearchResultSet> FindAsync(string sandbox) =>
+            await (await session.ForAgentAsync(new AgentEnvironmentSettings { Sandbox = sandbox })).Files!.Store.SearchTextAsync(new WorkspaceSearchRequest
+            {
+                Root = new WorkspacePath(new WorkspaceRootId(EnvironmentPartNames.Default), ""),
+                Query = "project-content",
+            });
+    }
+
+    [SkippableFact]
+    public async Task Ripgrep_IsThereFromTheStart()
+    {
+        RequireProvider();
+        var environment = Create(Project);
+        Skip.If(environment.Features[EnvironmentFeatureIds.Programs] is null, "Run prepare-ripgrep-binaries.cs before this test.");
+        await using var session = await OpenAsync(environment);
+
+        var access = await session.ForAgentAsync(new AgentEnvironmentSettings());
+
+        Assert.Equal((0, "code.txt:project-content\n"), await RunAsync(access, "rg project-content ./code.txt --with-filename --no-line-number | sed s,^./,,"));
+    }
+
     [SkippableFact]
     public async Task AReadOnlyAgent_CannotWriteWithAFileToolOrACommand()
     {

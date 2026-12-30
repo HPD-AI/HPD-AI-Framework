@@ -3,7 +3,6 @@ namespace HPD.Environment.Containers.Docker;
 using HPD.Environment.Contracts;
 using HPD.Environment.Runtime;
 using HPD.Environment.Runtime.Workspaces;
-using HPD.Environment.Search.Ripgrep;
 
 /// <summary>
 /// Opens host-side file operations for a verified local-engine bind mount. A
@@ -82,12 +81,7 @@ internal sealed class DockerContainersWorkspaceFileStoreProvider(
                 spec.PathSemantics,
                 processProvider,
                 unit.Value,
-                "DockerContainers",
-                ripgrepToolProvisioner:
-                    new BundledRipgrepToolProvisioner(
-                        processProvider,
-                        unit.Value,
-                        ProcessWorkspaceFileStore.Isolation));
+                "DockerContainers");
             return ValueTask.FromResult(
                 new WorkspaceFileStoreAttachment
                 {
@@ -124,10 +118,6 @@ internal sealed class DockerContainersWorkspaceFileStoreProvider(
                 processProvider,
                 unit.Value,
                 mount.ContainerPath,
-                new BundledRipgrepToolProvisioner(
-                    processProvider,
-                    unit.Value,
-                    ProcessIsolationPolicy.Default),
                 ProcessIsolationPolicy.Default));
         return ValueTask.FromResult(new WorkspaceFileStoreAttachment
         {

@@ -28,6 +28,14 @@ public sealed class EnvironmentParts<TDefinition> : IEnumerable<KeyValuePair<str
         }
     }
 
+    /// <summary>Takes a part out again, such as one the environment came with. Returns whether it was there.</summary>
+    public bool Remove(string name)
+    {
+        if (_closed)
+            throw new InvalidOperationException("The environment is in use; its declared parts can no longer change.");
+        return _parts.Remove(name);
+    }
+
     public IEnumerator<KeyValuePair<string, TDefinition>> GetEnumerator() => _parts.GetEnumerator();
     IEnumerator IEnumerable.GetEnumerator() => GetEnumerator();
 

@@ -27,6 +27,7 @@ internal sealed class ProvisionedPlace(Func<ISandboxProvisioningProvider> create
             {
                 Isolation = request.Isolation,
                 Workspaces = request.Workspaces,
+                Programs = request.Programs,
                 Resources = request.Resources,
                 Lifecycle = request.Lifecycle,
             }, cancellationToken);

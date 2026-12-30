@@ -39,6 +39,9 @@ public sealed class ProvisionedSandbox : IAsyncDisposable
     public required ProviderId ProviderId { get; init; }
     public required SandboxEnforcementLocation EnforcementLocation { get; init; }
     public required long Revision { get; init; }
+
+    /// <summary>The commands of its programs, sorted.</summary>
+    public IReadOnlyList<string> Programs { get; init; } = [];
     public PlatformSpec? Platform { get; init; }
     public required IProcessProvider Processes { get; init; }
     public required TargetHandle<ExecutionUnit> Target { get; init; }

@@ -53,7 +53,7 @@
 
   <Target Name="ValidateRipgrepBundles" BeforeTargets="GenerateNuspec">
     <Error
-      Condition="!Exists('$(RipgrepPackRoot)bundles/osx-arm64.tar') Or !Exists('$(RipgrepPackRoot)bundles/osx-x64.tar') Or !Exists('$(RipgrepPackRoot)bundles/linux-x64.tar') Or !Exists('$(RipgrepPackRoot)bundles/linux-arm64-musl.tar')"
+      Condition="!Exists('$(RipgrepPackRoot)bundles/osx-arm64.tar') Or !Exists('$(RipgrepPackRoot)bundles/osx-x64.tar') Or !Exists('$(RipgrepPackRoot)bundles/linux-x64.tar') Or !Exists('$(RipgrepPackRoot)bundles/linux-arm64-musl.tar') Or !Exists('$(RipgrepPackRoot)bundles/win-x64.tar') Or !Exists('$(RipgrepPackRoot)bundles/win-arm64.tar')"
       Text="Ripgrep bundles are missing. Run pack/prepare-ripgrep-binaries.cs before packing HPD-Environment.Search.Ripgrep." />
   </Target>
 </Project>

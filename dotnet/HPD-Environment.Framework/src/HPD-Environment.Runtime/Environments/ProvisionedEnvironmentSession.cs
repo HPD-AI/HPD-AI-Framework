@@ -67,7 +67,7 @@ internal sealed class ProvisionedEnvironmentSession(
                     catch (AggregateException) { }
                 }
 
-                slot.Unit ??= await OpenUnitAsync(rights, slot, cancellationToken).ConfigureAwait(false);
+                slot.Unit ??= await OpenUnitAsync(rights, sandbox, slot, cancellationToken).ConfigureAwait(false);
                 _failed.TryRemove(rights, out _);
                 return Grant(rights.Sandbox, slot.Unit.Sandbox, commands, environment.AllowsEscape, desktop, parts);
             }
@@ -78,7 +78,7 @@ internal sealed class ProvisionedEnvironmentSession(
         }
     }
 
-    private async Task<ProvisionedUnit> OpenUnitAsync(Rights rights, Slot slot, CancellationToken cancellationToken)
+    private async Task<ProvisionedUnit> OpenUnitAsync(Rights rights, SandboxDefinition sandbox, Slot slot, CancellationToken cancellationToken)
     {
         try
         {
@@ -87,6 +87,7 @@ internal sealed class ProvisionedEnvironmentSession(
                 rights.Folders.Select(folder => new GrantedFolder(folder.Key, folders[folder.Key], folder.Value)).ToArray(),
                 folders.Where(folder => !rights.Folders.ContainsKey(folder.Key)).Select(folder => folder.Value).ToArray(),
                 rights.Internet,
+                sandbox.Programs,
                 cancellationToken).ConfigureAwait(false);
         }
         catch (Exception error)
@@ -284,6 +285,7 @@ internal sealed class ProvisionedEnvironmentSession(
         EnvironmentErrorCodes.FeatureMissing,
         $"A {kind} cannot be changed while the environment is open. " + (kind == EnvironmentPartKinds.Folder
             ? "Add another environment that has the folder."
+            : kind == EnvironmentPartKinds.Program ? "Declare it in code, or add another environment that has it."
             : "Sandboxes, desktops and parts of your own can."));
 
     private static Dictionary<string, T> With<T>(IReadOnlyDictionary<string, T> parts, string name, T part) =>
@@ -489,6 +491,7 @@ internal sealed class ProvisionedEnvironmentSession(
                 Isolation = sandbox.Isolation,
                 EnforcementLocation = sandbox.EnforcementLocation,
                 Platform = sandbox.Platform,
+                Programs = sandbox.Programs,
                 EscapeAllowed = escape,
             }
             : null,

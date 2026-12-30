@@ -102,7 +102,7 @@ internal sealed class HostProcessProcessProvider : IProcessProvider, IProcessPor
             try
             {
                 var (profile, wayOut) = await workspaces.EnterAsync(filterPort, cancellationToken).ConfigureAwait(false);
-                await handle.StartAppContainerAsync(appContainerPlan, profile, workspaces.Paths, wayOut, cancellationToken).ConfigureAwait(false);
+                await handle.StartAppContainerAsync(appContainerPlan, profile, workspaces.Paths, workspaces.Programs, wayOut, cancellationToken).ConfigureAwait(false);
             }
             catch
             {
@@ -152,9 +152,13 @@ internal sealed class HostProcessProcessProvider : IProcessProvider, IProcessPor
             },
             cancellationToken).ConfigureAwait(false);
 
-        string? unitId = HostProcessExecutionUnitProvider.Lookup(_state, spec.Target) is { Succeeded: true } unit
-            ? unit.Entry!.Resource.Id.Value : null;
-        plan = plan with { Sandbox = unitId };
+        var unit = HostProcessExecutionUnitProvider.Lookup(_state, spec.Target) is { Succeeded: true } found ? found.Entry : null;
+        string? unitId = unit?.Resource.Id.Value;
+        plan = plan with
+        {
+            Sandbox = unitId,
+            Plan = plan.Plan with { Programs = unit is null ? [] : HostUnitPrograms.Read(unit.Spec) },
+        };
         // The unit's processes share one private /tmp, and only it (see SandboxPrivateTemp).
         // Not for a process in another account's session: that account could not use a directory of this one's.
         if (spec.Isolation.Interactive.SessionAccount is null && unitId is not null && _state.PrivateTemp(unitId) is { } privateTemp)
@@ -182,10 +186,22 @@ internal sealed class HostProcessProcessProvider : IProcessProvider, IProcessPor
             {
                 FileName = command.FileName,
                 Arguments = command.ArgumentList,
-                Environment = MergeEnvironment(spec.Command.Environment, command.Environment),
+                Environment = WithPrograms(MergeEnvironment(spec.Command.Environment, command.Environment), plan.Plan.Programs),
             },
             ProviderExtensions = spec.ProviderExtensions.Concat(plan.ProviderExtensions).ToArray(),
         }, command.UseWindowsAppContainer ? plan.Plan : null, command.WindowsFilterPort);
+    }
+
+    /// <summary>On macOS programs are links in a folder that is searched first. On Linux the sandbox itself has them, on Windows its AppContainer.</summary>
+    private static IReadOnlyDictionary<string, string?> WithPrograms(IReadOnlyDictionary<string, string?> environment, IReadOnlyList<SandboxProgram> programs)
+    {
+        if (programs.Count == 0 || !OperatingSystem.IsMacOS())
+            return environment;
+        string? path = environment.TryGetValue("PATH", out string? asked) ? asked : System.Environment.GetEnvironmentVariable("PATH");
+        return new Dictionary<string, string?>(environment, StringComparer.Ordinal)
+        {
+            ["PATH"] = $"{ProgramFiles.LinksTo(programs)}:{(string.IsNullOrEmpty(path) ? "/usr/bin:/bin:/usr/sbin:/sbin" : path)}",
+        };
     }
 
     private static IReadOnlyDictionary<string, string?> MergeEnvironment(
@@ -401,7 +417,7 @@ internal sealed class HostProcessInvocationHandle : IProcessInvocationHandle
 
     [System.Runtime.Versioning.SupportedOSPlatform("windows")]
     internal async ValueTask StartAppContainerAsync(SandboxIsolationPlan plan, WindowsAppContainerProfile profile, IReadOnlyList<string> paths,
-        int? wayOut, CancellationToken cancellationToken)
+        IReadOnlyList<string> programs, int? wayOut, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
         if (!plan.Interactive.AllowStdin && _spec.Io.StandardInput.Kind is not ProcessInputKind.None)
@@ -441,6 +457,8 @@ internal sealed class HostProcessInvocationHandle : IProcessInvocationHandle
         if (!_spec.Command.Environment.Any(entry =>
                 entry.Key.Equals("PATHEXT", StringComparison.OrdinalIgnoreCase) && entry.Value is null))
             environment.TryAdd("PATHEXT", ".COM;.EXE;.BAT;.CMD");
+        if (programs.Count > 0)
+            environment["PATH"] = string.Join(Path.PathSeparator, environment.TryGetValue("PATH", out string? path) ? programs.Append(path) : programs);
         try
         {
             if (paths.Count == 0 && !string.IsNullOrWhiteSpace(_spec.Command.WorkingDirectory))
@@ -461,7 +479,7 @@ internal sealed class HostProcessInvocationHandle : IProcessInvocationHandle
             environment["TEMP"] = scratch.Path;
             environment["TMP"] = scratch.Path;
 
-            string executable = ResolveWindowsExecutable(_spec.Command.FileName, workspacePath, paths, environment);
+            string executable = ResolveWindowsExecutable(_spec.Command.FileName, workspacePath, paths, environment, programs);
             var arguments = _spec.Command.Arguments.ToArray();
             // Windows PowerShell can initialize its provider location at the drive root inside AppContainer.
             if (Path.GetFileName(executable) is var executableName &&
@@ -487,7 +505,7 @@ internal sealed class HostProcessInvocationHandle : IProcessInvocationHandle
 
     [System.Runtime.Versioning.SupportedOSPlatform("windows")]
     internal static string ResolveWindowsExecutable(string name, string workingDirectory,
-        IReadOnlyList<string>? workspaceRoots, IReadOnlyDictionary<string, string> environment)
+        IReadOnlyList<string>? workspaceRoots, IReadOnlyDictionary<string, string> environment, IReadOnlyList<string>? programs = null)
     {
         if (Path.IsPathFullyQualified(name))
             return name;
@@ -510,8 +528,8 @@ internal sealed class HostProcessInvocationHandle : IProcessInvocationHandle
         }
 
         environment.TryGetValue("PATH", out string? pathValue);
-        var directories = (pathValue ?? "").Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries)
-            .Prepend(System.Environment.SystemDirectory);
+        var directories = (programs ?? []).Append(System.Environment.SystemDirectory)
+            .Concat((pathValue ?? "").Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries));
         foreach (string directory in directories)
         {
             string path = directory.Trim().Trim('"');

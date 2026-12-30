@@ -39,10 +39,15 @@ internal sealed class LinuxProcessIsolationBackend(
     private const string HttpSocket = "/dev/hpd/http";
     private const string SocksSocket = "/dev/hpd/socks";
 
+    // Links to what the sandbox can run by name.
+    private const string Programs = "/dev/hpd/programs";
+    private const string LoginSettings = "/etc/profile";
+
     private readonly LinuxSandboxHost _host = host ?? new();
     private readonly DangerousPathScanner _pathScanner = new();
     private readonly BwrapMountPointCleaner _mountPointCleaner = new();
     private readonly string? _init = host?.Init ?? LinuxSandboxInit.Find();
+    private readonly Lazy<string?> _loginSettings = new(WriteLoginSettings);
     private readonly FilterSockets? _filter = plan.Network.Mode == NetworkEgressMode.Filtered && httpProxy is not null
         ? new FilterSockets(httpProxy.Port, socksProxy?.Port ?? httpProxy.Port, logger)
         : null;
@@ -161,11 +166,41 @@ internal sealed class LinuxProcessIsolationBackend(
                 start.AddRange(["--port", port, $"{SandboxPorts.InSandbox}/{port}"]);
         }
 
-        // 8. The command, under the first process.
+        // 8. Its programs. Links are enough: the kernel resolves them, so a program still finds what lies beside it.
+        if (rules.Programs.Count > 0)
+        {
+            foreach (var program in rules.Programs.Where(static program => File.Exists(program.Path) || Directory.Exists(program.Path)))
+            {
+                // Also where a folder the command can write to has it, or a private /tmp would hide it.
+                builder.WithReadOnlyBind(program.Path, program.Path);
+                foreach (var (name, path) in program.Commands)
+                    builder.WithLink($"{Programs}/{name}", path);
+            }
+
+            start.AddRange(["--programs", Programs]);
+            if (_loginSettings.Value is { } settings)
+                builder.WithReadOnlyBind(settings, LoginSettings);
+        }
+
+        // 9. The command, under the first process.
         builder.WithReadOnlyBind(init, LinuxSandboxInit.InSandbox);
         if (rules.UnixSockets.AllowAll)
             start.Add("--allow-unix-sockets");
         return builder.BuildCommand([.. start, "--", command.FileName, .. command.ArgumentList]);
+    }
+
+    /// <summary>
+    /// The machine's settings for login shells, which on some set PATH anew, with the programs put in front again. Null when it has none.
+    /// </summary>
+    private static string? WriteLoginSettings()
+    {
+        var machine = new FileInfo(LoginSettings);
+        if (!machine.Exists || machine.LinkTarget is not null)
+            return null;
+        string file = Path.Combine(Directory.CreateTempSubdirectory("hpd-login-").FullName, "profile");
+        File.WriteAllText(file, $"{File.ReadAllText(LoginSettings)}\nPATH=\"{Programs}:$PATH\"\nexport PATH\n");
+        File.SetUnixFileMode(file, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.GroupRead | UnixFileMode.OtherRead);
+        return file;
     }
 
     private static bool IsInstalled(string program) => program.Contains('/')
@@ -221,6 +256,8 @@ internal sealed class LinuxProcessIsolationBackend(
     {
         if (_filter is not null)
             await _filter.DisposeAsync().ConfigureAwait(false);
+        if (_loginSettings is { IsValueCreated: true, Value: { } settings })
+            Directory.Delete(Path.GetDirectoryName(settings)!, recursive: true);
         _mountPointCleaner.ForceCleanup();
     }
 }

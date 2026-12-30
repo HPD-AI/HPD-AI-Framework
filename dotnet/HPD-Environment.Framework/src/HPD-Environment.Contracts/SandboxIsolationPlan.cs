@@ -11,6 +11,8 @@ public sealed record SandboxIsolationPlan
     public required SandboxInteractiveIsolationPlan Interactive { get; init; }
     public required SandboxViolationIsolationPlan Violations { get; init; }
     public required SandboxIsolationDegradationPlan Degradation { get; init; }
+    /// <summary>What the sandbox can run by name. They are its own, not of a process, so no policy names them.</summary>
+    public IReadOnlyList<SandboxProgram> Programs { get; init; } = [];
     public IReadOnlyList<ResourceRef<AuthorityBinding>> AuthorityBindings { get; init; } = [];
     public IReadOnlyList<ProviderExtensionData> ProviderExtensions { get; init; } = [];
 }

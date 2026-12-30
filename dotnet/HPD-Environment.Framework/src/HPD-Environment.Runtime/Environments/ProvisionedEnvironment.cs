@@ -7,7 +7,7 @@ using HPD.Environment.Contracts;
 /// rights gets a unit of its own, created with only the folders and the internet access it was granted. The limits are
 /// therefore part of the unit, and no single process has to be trusted to carry them.
 /// </summary>
-public abstract class ProvisionedEnvironment : IAgentEnvironment
+public abstract partial class ProvisionedEnvironment : IAgentEnvironment
 {
     private readonly bool _singleFolder;
     private readonly Lazy<EnvironmentFeatures> _features;
@@ -19,6 +19,12 @@ public abstract class ProvisionedEnvironment : IAgentEnvironment
         Sandboxes = new EnvironmentParts<SandboxDefinition>(CheckSandbox);
         Desktops = new EnvironmentParts<DesktopDefinition>((name, desktop) => CheckDesktop(name, desktop, Desktops!));
         Parts = new EnvironmentParts<CustomPartDefinition>(CheckPart);
+        Programs = new EnvironmentParts<ProgramDefinition>(ProgramFiles.Check);
+        _programs = new(() =>
+        {
+            Folders.Close();
+            return FindPrograms();
+        });
         if (folder is not null)
         {
             Folders.AddUnchecked(EnvironmentPartNames.Default, new FolderDefinition(folder));
@@ -86,6 +92,9 @@ public abstract class ProvisionedEnvironment : IAgentEnvironment
     /// <summary>Why a desktop cannot have this folder; null when it can.</summary>
     protected virtual string? RejectDesktopFolder(string name, FolderDefinition folder) => null;
 
+    /// <summary>Why desktops cannot have programs; null when they can.</summary>
+    protected virtual string? RejectDesktopPrograms => null;
+
     /// <summary>Why services of a sandbox cannot offer ports; null when it has a network of its own, where nothing else reaches them.</summary>
     protected virtual string? RejectPorts(SandboxInternet internet) => internet.Mode == NetworkEgressMode.Unrestricted
         ? "a sandbox with all of the internet has no network of its own, so other programs could use them. Name the domains instead." : null;
@@ -149,7 +158,8 @@ public abstract class ProvisionedEnvironment : IAgentEnvironment
         IReadOnlyList<GrantedFolder> granted,
         IReadOnlyList<FolderDefinition> notGranted,
         SandboxInternet internet,
-        CancellationToken cancellationToken) => place.OpenAsync(Request(granted, notGranted, internet), cancellationToken);
+        IReadOnlyList<string>? programs,
+        CancellationToken cancellationToken) => place.OpenAsync(Request(granted, notGranted, internet, programs), cancellationToken);
 
     /// <summary>Starts a desktop.</summary>
     internal async Task<OpenDesktop> OpenDesktopAsync(
@@ -160,7 +170,8 @@ public abstract class ProvisionedEnvironment : IAgentEnvironment
             Folders.Where(folder => has.Contains(folder.Key)).Select(folder => new GrantedFolder(
                 folder.Key, folder.Value, folder.Value.ReadOnly ? FolderAccess.ReadOnly : FolderAccess.ReadWrite)).ToArray(),
             Folders.Where(folder => !has.Contains(folder.Key)).Select(folder => folder.Value).ToArray(),
-            DesktopInternet));
+            DesktopInternet,
+            RejectDesktopPrograms is null ? desktop.Programs : []));
         IDisposable? claim = plan.Claim?.Invoke();
         try
         {
@@ -187,7 +198,8 @@ public abstract class ProvisionedEnvironment : IAgentEnvironment
                 Folders.Where(folder => has.Contains(folder.Key)).Select(folder => new GrantedFolder(
                     folder.Key, folder.Value, folder.Value.ReadOnly || sandbox.ReadOnly ? FolderAccess.ReadOnly : FolderAccess.ReadWrite)).ToArray(),
                 Folders.Where(folder => !has.Contains(folder.Key)).Select(static folder => folder.Value).ToArray(),
-                InternetOf(sandbox));
+                InternetOf(sandbox),
+                sandbox.Programs);
             if (needs.UnixSockets)
             {
                 if (RejectUnixSockets(InternetOf(sandbox)) is { } reason)
@@ -273,7 +285,8 @@ public abstract class ProvisionedEnvironment : IAgentEnvironment
         desktop.Folders ?? Folders.Where(folder => RejectDesktopFolder(folder.Key, folder.Value) is null).Select(folder => folder.Key);
 
     private SandboxSessionRequest Request(
-        IReadOnlyList<GrantedFolder> granted, IReadOnlyList<FolderDefinition> notGranted, SandboxInternet internet) => new()
+        IReadOnlyList<GrantedFolder> granted, IReadOnlyList<FolderDefinition> notGranted, SandboxInternet internet,
+        IReadOnlyList<string>? programs) => WithPrograms(new()
     {
         Resources = UnitResources,
         Isolation = Hide(BaseIsolation, notGranted) with
@@ -290,7 +303,7 @@ public abstract class ProvisionedEnvironment : IAgentEnvironment
             folder.Access == FolderAccess.ReadWrite ? AccessMode.ReadWrite : AccessMode.ReadOnly,
             folder.Name,
             ExecutionPath(folder.Name, folder.Definition)) with { CopyInOut = folder.Definition.Copy }).ToArray(),
-    };
+    }, programs);
 
     private void CheckNewFolder(string name, FolderDefinition folder)
     {
@@ -322,7 +335,7 @@ public abstract class ProvisionedEnvironment : IAgentEnvironment
     private static readonly string[] ReservedFeatures =
     [
         EnvironmentFeatureIds.Files, EnvironmentFeatureIds.Commands, EnvironmentFeatureIds.Desktop, EnvironmentFeatureIds.Parts,
-        EnvironmentFeatureIds.Internet, EnvironmentFeatureIds.Escape,
+        EnvironmentFeatureIds.Internet, EnvironmentFeatureIds.Programs, EnvironmentFeatureIds.Escape,
     ];
 
     /// <summary>Refuses a sandbox that is to be added while the environment is open.</summary>
@@ -374,16 +387,21 @@ public abstract class ProvisionedEnvironment : IAgentEnvironment
             CheckSandboxFolders($"Part '{name}'", part.Sandbox);
         foreach (var (name, desktop) in Desktops)
             CheckDesktopFolders(name, desktop);
+        _ = _programs.Value;
     }
 
     private void CheckSandboxFolders(string what, SandboxDefinition? sandbox)
     {
+        CheckProgramNames(what, sandbox?.Programs);
         foreach (string folder in sandbox?.Folders ?? [])
             FolderNamed(folder, what);
     }
 
     private void CheckDesktopFolders(string name, DesktopDefinition desktop)
     {
+        CheckProgramNames($"Desktop '{name}'", desktop.Programs);
+        if (desktop.Programs is { Count: > 0 } && RejectDesktopPrograms is { } refusal)
+            throw new AgentEnvironmentException(EnvironmentErrorCodes.FeatureMissing, $"Desktop '{name}' cannot have programs: {refusal}");
         foreach (string folder in desktop.Folders ?? [])
         {
             if (RejectDesktopFolder(folder, FolderNamed(folder, $"Desktop '{name}'")) is { } reason)
@@ -407,7 +425,7 @@ public abstract class ProvisionedEnvironment : IAgentEnvironment
     // An agent granted only the outer folder would reach the inner one through it, whatever the inner one's own access.
     private void CheckFoldersApart()
     {
-        var folders = Folders.Select(folder => (folder.Key, Path: RealPath(folder.Value.Path))).ToArray();
+        var folders = Folders.Select(folder => (folder.Key, Path: ProgramFiles.Real(folder.Value.Path))).ToArray();
         for (int i = 0; i < folders.Length; i++)
         {
             for (int j = 0; j < i; j++)
@@ -418,22 +436,6 @@ public abstract class ProvisionedEnvironment : IAgentEnvironment
                         $"Folders '{folders[j].Key}' and '{folders[i].Key}' overlap, so access to one would give access to the other.");
             }
         }
-    }
-
-    private static string RealPath(string path)
-    {
-        // Every part of the path can be a link, not only the last one.
-        string root = Path.GetPathRoot(path)!;
-        string real = root;
-        foreach (string part in path[root.Length..].Split(
-                     [Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar], StringSplitOptions.RemoveEmptyEntries))
-        {
-            real = Path.Combine(real, part);
-            if (Directory.Exists(real) && Directory.ResolveLinkTarget(real, returnFinalTarget: true) is { } target)
-                real = RealPath(target.FullName);
-        }
-
-        return real;
     }
 
     private static bool Contains(string outer, string inner)
@@ -469,6 +471,17 @@ public abstract class ProvisionedEnvironment : IAgentEnvironment
                 Parts = Folders.Select(folder => new EnvironmentFeaturePart(folder.Key)
                 {
                     Facts = Fact(EnvironmentFeatureFacts.Access, folder.Value.ReadOnly ? "readOnly" : "readWrite"),
+                }).ToArray(),
+            });
+        }
+
+        if (_programs.Value.Count > 0)
+        {
+            features.Add(new(EnvironmentFeatureIds.Programs)
+            {
+                Parts = _programs.Value.Select(program => new EnvironmentFeaturePart(program.Key)
+                {
+                    Facts = Fact(EnvironmentFeatureFacts.Commands, string.Join(' ', program.Value.Program.Commands.Keys)),
                 }).ToArray(),
             });
         }
@@ -511,6 +524,8 @@ public abstract class ProvisionedEnvironment : IAgentEnvironment
                 facts.Add(EnvironmentFeatureFacts.Access, sandbox.ReadOnly ? "readOnly" : "readWrite");
             }
 
+            AddPrograms(facts, sandbox.Programs);
+
             return facts;
         }
 
@@ -524,9 +539,17 @@ public abstract class ProvisionedEnvironment : IAgentEnvironment
                 [EnvironmentFeatureFacts.Apps] = string.Join(' ', desktop.Apps.Select(app => app.Name)),
                 [EnvironmentFeatureFacts.Clients] = DesktopClientsConfined ? "confined" : "unconfined",
             };
+            if (RejectDesktopPrograms is null)
+                AddPrograms(facts, desktop.Programs);
             if (desktop.Folders is null && Folders.Select(folder => folder.Key).Except(has).ToArray() is { Length: > 0 } leftOut)
                 facts.Add(EnvironmentFeatureFacts.FoldersLeftOut, string.Join(' ', leftOut));
             return facts;
+        }
+
+        void AddPrograms(Dictionary<string, string> facts, IReadOnlyList<string>? names)
+        {
+            if (_programs.Value.Count > 0)
+                facts.Add(EnvironmentFeatureFacts.Programs, string.Join(' ', ProgramNames(names)));
         }
 
         static Dictionary<string, string> Fact(string name, string value) => new(StringComparer.Ordinal) { [name] = value };

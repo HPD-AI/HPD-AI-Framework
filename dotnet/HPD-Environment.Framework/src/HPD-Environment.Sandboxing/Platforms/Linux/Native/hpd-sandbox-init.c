@@ -2,9 +2,11 @@
  * The first process inside a Linux sandbox. It starts one command that can open no Unix socket and no socket of a virtual machine,
  * collects the processes the command leaves behind, and carries connections over the sandbox's edge: those to 127.0.0.1 inside go to Unix
  * sockets that were bound into it, behind which the internet filter listens (--forward), and those to a Unix socket it makes in a folder
- * that was bound into it go to a port of the command's on 127.0.0.1 (--port). The sandbox itself has no network.
+ * that was bound into it go to a port of the command's on 127.0.0.1 (--port). The sandbox itself has no network. The programs in a folder
+ * can come before all others (--programs).
  *
- * Usage: hpd-sandbox-init [--allow-unix-sockets] [--forward PORT SOCKET]... [--port PORT SOCKET]... -- COMMAND [ARGUMENT]...
+ * Usage: hpd-sandbox-init [--allow-unix-sockets] [--programs FOLDER] [--forward PORT SOCKET]... [--port PORT SOCKET]...
+ *                         -- COMMAND [ARGUMENT]...
  *
  *        hpd-sandbox-init --check, which only succeeds
  *
@@ -303,6 +305,22 @@ static int move(struct link *link) {
     return !(link->ended[0] && link->ended[1]);
 }
 
+/* ---- Programs ---- */
+
+/* Without a PATH the C library looks in places of its own, which then have to be named. */
+static void add_programs(const char *folder) {
+    const char *path = getenv("PATH");
+    if (path == NULL || *path == '\0')
+        path = "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin";
+    char *all = malloc(strlen(folder) + 1 + strlen(path) + 1);
+    if (all == NULL)
+        fail("PATH");
+    sprintf(all, "%s:%s", folder, path);
+    if (setenv("PATH", all, 1) != 0)
+        fail("PATH");
+    free(all);
+}
+
 /* ---- Process 1 ---- */
 
 static int code_of(int status) {
@@ -382,6 +400,8 @@ int main(int argc, char *argv[]) {
     for (; next < argc && strcmp(argv[next], "--") != 0; next++) {
         if (strcmp(argv[next], "--allow-unix-sockets") == 0) {
             allow_unix_sockets = 1;
+        } else if (strcmp(argv[next], "--programs") == 0 && next + 1 < argc) {
+            add_programs(argv[++next]);
         } else if (strcmp(argv[next], "--forward") == 0 && next + 2 < argc) {
             add_forward(argv[next + 1], argv[next + 2]);
             next += 2;
@@ -393,7 +413,7 @@ int main(int argc, char *argv[]) {
         }
     }
     if (next + 1 >= argc || strcmp(argv[next], "--") != 0) {
-        fprintf(stderr, "Usage: %s [--allow-unix-sockets] [--forward PORT SOCKET]... [--port PORT SOCKET]... -- COMMAND [ARGUMENT]...\n", argv[0]);
+        fprintf(stderr, "Usage: %s [--allow-unix-sockets] [--programs FOLDER] [--forward PORT SOCKET]... [--port PORT SOCKET]... -- COMMAND [ARGUMENT]...\n", argv[0]);
         return FAILED;
     }
     char **command_line = &argv[next + 1];

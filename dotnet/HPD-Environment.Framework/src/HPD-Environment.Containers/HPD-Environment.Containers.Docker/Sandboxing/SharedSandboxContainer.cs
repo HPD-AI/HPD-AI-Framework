@@ -11,6 +11,9 @@ internal sealed record SharedSandboxContainerDefinition
 {
     /// <summary>Every folder of the environment. What a sandbox may do with each is up to its rules.</summary>
     public IReadOnlyList<SharedSandboxFolder> Folders { get; init; } = [];
+
+    /// <summary>The programs of the environment that run on the container's processor, and the folder each gets in it.</summary>
+    public Func<Architecture, IReadOnlyList<(EnvironmentProgram Program, string Folder)>> Programs { get; init; } = static _ => [];
 }
 
 /// <param name="Source">The folder on this machine.</param>
@@ -224,6 +227,9 @@ internal sealed class SharedSandboxContainer(DockerContainersProviderState state
                 ? ["--tmpfs", $"{folder.Path}:rw,nosuid,nodev"]
                 : ["--volume", Volume(folder.Source, folder.Path, folder.ReadOnly)]);
         }
+
+        foreach (var (program, folder) in definition.Programs(architecture))
+            arguments.AddRange(["--volume", Volume(program.Source, program.IsFolder ? folder : $"{folder}/{program.Name}", readOnly: true)]);
 
         arguments.AddRange(DockerContainersExecutionUnitProvider.ResourceArguments(resources));
         arguments.AddRange([image, SandboxPrograms.Helper, "serve", SandboxPrograms.Socket]);

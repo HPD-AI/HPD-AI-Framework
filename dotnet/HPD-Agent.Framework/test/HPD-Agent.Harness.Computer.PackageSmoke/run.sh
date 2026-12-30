@@ -21,7 +21,7 @@ fi
 
 # The file-search package wants its downloaded binaries before it is packed. Nothing here searches files: empty ones do.
 mkdir -p "$WORK/ripgrep/bundles"
-touch "$WORK"/ripgrep/bundles/{osx-arm64,osx-x64,linux-x64,linux-arm64-musl}.tar
+touch "$WORK"/ripgrep/bundles/{osx-arm64,osx-x64,linux-x64,linux-arm64-musl,win-x64,win-arm64}.tar
 
 pack() { dotnet pack "$1" -c Release -o "$WORK/feed" -p:VersionSuffix="$SUFFIX" -p:HelperBinariesDirectory="$WORK/helpers" -p:RipgrepPackRoot="$WORK/ripgrep/" -p:IncludeSymbols=false --nologo -v:q -clp:ErrorsOnly; }
 for project in \

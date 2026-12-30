@@ -2,6 +2,7 @@ namespace HPD.Environment.Containers.Docker;
 
 using HPD.Environment.Contracts;
 using HPD.Environment.Runtime;
+using HPD.Environment.Search.Ripgrep;
 
 /// <summary>
 /// A container on a Docker engine. Its sandboxes are the operating system's, as on this machine: agents with the same rights share one, and an
@@ -19,6 +20,7 @@ public sealed class DockerEnvironment : ProvisionedEnvironment
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(image);
         _image = image;
+        RipgrepProgram.AddTo(Programs);
     }
 
     /// <summary>The engine to use and how. Its <see cref="DockerContainersProviderOptions.SandboxImage"/> is not used.</summary>
@@ -49,6 +51,7 @@ public sealed class DockerEnvironment : ProvisionedEnvironment
         {
             Folders = Folders.Select(folder =>
                 new SharedSandboxFolder(folder.Value.Path, ExecutionPath(folder.Key, folder.Value), folder.Value.ReadOnly, folder.Value.Copy)).ToArray(),
+            Programs = architecture => ProgramsFor(ProgramFiles.Linux(architecture)),
         });
 
     protected override string ExecutionPath(string name, FolderDefinition folder) =>

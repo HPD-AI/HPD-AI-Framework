@@ -17,11 +17,13 @@ internal sealed class WindowsUnitWorkspaces : IDisposable
     private readonly SemaphoreSlim _gate = new(1, 1);
     private readonly IReadOnlyList<(string Path, bool Writable)> _roots;
     private readonly Dictionary<int, Container> _containers = [];
+    private readonly WindowsUnitPrograms _programs;
     private bool _disposed;
 
     [SupportedOSPlatform("windows")]
-    public WindowsUnitWorkspaces(IReadOnlyList<(string Path, bool Writable)> roots)
+    public WindowsUnitWorkspaces(IReadOnlyList<(string Path, bool Writable)> roots, IReadOnlyList<SandboxProgram>? programs = null)
     {
+        _programs = new WindowsUnitPrograms(programs ?? []);
         if (roots.Any(root => !Path.IsPathFullyQualified(root.Path)))
             throw new ArgumentException("Live Windows workspaces require absolute paths.", nameof(roots));
         _roots = roots.Select(root => (Path.TrimEndingDirectorySeparator(Path.GetFullPath(root.Path)), root.Writable)).ToArray();
@@ -37,12 +39,15 @@ internal sealed class WindowsUnitWorkspaces : IDisposable
         }
 
         // Now, so that a folder that cannot be granted fails the unit and not its first process.
-        _containers[NoFilter] = new Container(_roots);
+        _containers[NoFilter] = new Container(_roots, _programs.Needed);
     }
 
     private const int NoFilter = 0;
 
     public IReadOnlyList<string> Paths { get; }
+
+    /// <summary>The folders in which the unit's processes look for programs first.</summary>
+    public IReadOnlyList<string> Programs => _programs.Searched;
 
     /// <summary>The AppContainer for a process, and the port in it that leads to the filter.</summary>
     [SupportedOSPlatform("windows")]
@@ -53,7 +58,7 @@ internal sealed class WindowsUnitWorkspaces : IDisposable
         {
             ObjectDisposedException.ThrowIf(_disposed, this);
             if (!_containers.TryGetValue(filterPort ?? NoFilter, out var container))
-                _containers[filterPort ?? NoFilter] = container = new Container(_roots);
+                _containers[filterPort ?? NoFilter] = container = new Container(_roots, _programs.Needed);
             if (filterPort is not { } port)
                 return (container.Profile, null);
 
@@ -115,13 +120,23 @@ internal sealed class WindowsUnitWorkspaces : IDisposable
     {
         private readonly List<WindowsWorkspaceGrant> _grants = [];
 
-        public Container(IReadOnlyList<(string Path, bool Writable)> roots)
+        public Container(IReadOnlyList<(string Path, bool Writable)> roots, IReadOnlyList<string> programs)
         {
             Profile = new WindowsAppContainerProfile();
             try
             {
                 foreach (var (path, writable) in roots)
                     _grants.Add(new WindowsWorkspaceGrant(path, Profile.Sid, writable));
+                foreach (string program in programs.Where(static program => !WindowsUnitPrograms.IsOpen(program)))
+                {
+                    try { _grants.Add(new WindowsWorkspaceGrant(program, Profile.Sid, writable: false)); }
+                    catch (UnauthorizedAccessException error)
+                    {
+                        throw new SandboxRequestException(
+                            SandboxErrorCodes.CapabilityUnsupported,
+                            $"This user may not let sandboxes read '{program}', where a program is ({error.Message}). Copy it to a folder of the user's own.");
+                    }
+                }
             }
             catch
             {

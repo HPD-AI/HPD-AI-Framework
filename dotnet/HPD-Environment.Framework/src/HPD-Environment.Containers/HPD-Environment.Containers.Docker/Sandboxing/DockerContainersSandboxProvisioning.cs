@@ -39,7 +39,7 @@ public sealed partial class DockerContainersProviderModule
             WorkingDirectory = workspaces.FirstOrDefault()?.ExecutionPath.Value ?? "/",
             Mounts = workspaces.Where(workspace => workspace.Source.Kind == ContentSelectorKind.HostPath).Select(workspace =>
                 new DockerContainersSandboxMount(workspace.Source.HostPath!.Path.Value, workspace.ExecutionPath.Value, workspace.Root.Access)).ToArray(),
-            Rules = SandboxIsolationCompiler.Compile(isolation),
+            Rules = SandboxIsolationCompiler.Compile(isolation) with { Programs = request.Programs },
         };
         return new SandboxProvisioningPlan(new RuntimeHostSpec
         {

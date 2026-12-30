@@ -33,14 +33,14 @@ internal sealed class HostProcessProviderState
 
     private readonly Dictionary<string, WindowsUnitWorkspaces> _workspaces = new(StringComparer.Ordinal);
 
-    /// <summary>Lets the unit's processes, and no other unit's, into these folders until the unit is deleted (Windows).</summary>
+    /// <summary>Lets the unit's processes, and no other unit's, into these folders and gives them these programs until the unit is deleted (Windows).</summary>
     [System.Runtime.Versioning.SupportedOSPlatform("windows")]
-    public void GrantWorkspaces(string unitId, IReadOnlyList<(string Path, bool Writable)> roots)
+    public void GrantWorkspaces(string unitId, IReadOnlyList<(string Path, bool Writable)> roots, IReadOnlyList<SandboxProgram> programs)
     {
         lock (_workspaces)
         {
             if (!_workspaces.ContainsKey(unitId))
-                _workspaces[unitId] = new WindowsUnitWorkspaces(roots);
+                _workspaces[unitId] = new WindowsUnitWorkspaces(roots, programs);
         }
     }
 

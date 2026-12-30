@@ -158,6 +158,57 @@ public sealed class LocalEnvironmentTests : LinuxSandboxConformanceTests
         Assert.Equal("000", (await RunProgramAsync(access, Curl, knock, none)).Output);
     }
 
+    [SkippableFact]
+    public async Task OnWindows_AProgramRunsByName_AndNobodyInASandboxCanChangeIt()
+    {
+        Skip.IfNot(OperatingSystem.IsWindows(), "The others have a POSIX shell, and the shared tests.");
+        string tools = Directory.CreateDirectory(Path.Combine(Root, "tools")).FullName;
+        string bin = Directory.CreateDirectory(Path.Combine(Root, "company", "bin")).FullName;
+        string greet = Path.Combine(tools, "greet-1.cmd"), start = Path.Combine(bin, "company-start.cmd"), own = Path.Combine(tools, "own.cmd");
+        File.WriteAllText(greet, "@echo hello %1\r\n");
+        File.WriteAllText(own, "@echo own-hostname\r\n");
+        File.WriteAllText(start, "@type \"%~dp0..\\data.txt\"\r\n");
+        File.WriteAllText(Path.Combine(Root, "company", "data.txt"), "company-data");
+        var environment = Create(Project);
+        environment.Programs["greet"] = greet;
+        environment.Programs["hostname"] = own;
+        environment.Programs["company"] = new ProgramDefinition(Path.Combine(Root, "company")) { Commands = ["bin/company-start.cmd"] };
+        environment.Sandboxes["narrow"] = new() { Programs = ["greet"] };
+        await using var session = await OpenAsync(environment);
+        var access = await session.ForAgentAsync(new AgentEnvironmentSettings());
+        var narrow = await session.ForAgentAsync(new AgentEnvironmentSettings { Sandbox = "narrow" });
+
+        Assert.Equal((0, "hello you"), await ShellAsync(access, "greet you"));
+        Assert.Equal((0, "company-data"), await ShellAsync(access, "company-start"));
+        // One of the system's own names, which the environment's program goes before.
+        Assert.Equal((0, "own-hostname"), await ShellAsync(access, "hostname"));
+        Assert.Equal((0, "hello you"), await ShellAsync(narrow, "greet you"));
+        Assert.NotEqual(0, (await ShellAsync(narrow, "company-start")).Exit);
+        // It finds each where the shell does, and cannot write there.
+        File.WriteAllText(Path.Combine(Project, "change.cmd"), "@for %%i in (%1) do @(echo changed> \"%%~$PATH:i\") 2>nul || echo refused\r\n");
+        Assert.Equal((0, "refused"), await ShellAsync(access, "change.cmd greet.cmd"));
+        Assert.Equal((0, "refused"), await ShellAsync(access, "change.cmd company-start.cmd"));
+        Assert.Equal((0, "hello you"), await ShellAsync(access, "greet you"));
+        Assert.DoesNotContain("changed", File.ReadAllText(start));
+        if (environment.Features[EnvironmentFeatureIds.Programs]!.Parts.Any(static part => part.Name == "rg"))
+            Assert.StartsWith("ripgrep ", (await RunProgramAsync(access, "rg", ["--version"])).Output);
+
+        static Task<(int? Exit, string Output)> ShellAsync(IAgentEnvironmentAccess access, string line) =>
+            RunProgramAsync(access, "cmd.exe", ["/d", "/c", line]);
+    }
+
+    [SkippableFact]
+    public void OnWindows_AProgramInAFolderOfTheAgents_IsRefused_BecauseNothingWouldProtectIt()
+    {
+        Skip.IfNot(OperatingSystem.IsWindows(), "Elsewhere a rule protects it.");
+        string tool = Path.Combine(Project, "tool.cmd");
+        File.WriteAllText(tool, "@echo hello\r\n");
+        var environment = Create(Project);
+        environment.Programs["tool"] = tool;
+
+        Assert.Equal(EnvironmentErrorCodes.LimitNotEnforceable, Assert.Throws<AgentEnvironmentException>(() => _ = environment.Features).Code);
+    }
+
     [Fact]
     public void WhatThisMachineCannotDo_IsRefusedWhenItIsDeclared()
     {

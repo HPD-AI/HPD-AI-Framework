@@ -16,6 +16,9 @@ public sealed record SandboxSessionRequest
     /// <summary>Logical workspaces to make available to processes and file tools.</summary>
     public IReadOnlyList<SandboxWorkspaceRequest> Workspaces { get; init; } = [];
 
+    /// <summary>What every process of the sandbox can run by name, before anything of the same name that is there already.</summary>
+    public IReadOnlyList<SandboxProgram> Programs { get; init; } = [];
+
     /// <summary>Resource ceilings for the session.</summary>
     public ResourceQuotaPolicy Resources { get; init; } =
         ResourceQuotaPolicy.Default;

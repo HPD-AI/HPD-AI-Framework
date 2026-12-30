@@ -57,8 +57,9 @@ internal sealed class HostProcessExecutionUnitProvider(
                 "The Host Process runtime host is not ready."));
         }
 
-        if (OperatingSystem.IsWindows() && WindowsUnitWorkspaces.Read(spec) is { Count: > 0 } workspaces)
-            state.GrantWorkspaces(metadata.Id.Value, workspaces);
+        if (OperatingSystem.IsWindows() && (WindowsUnitWorkspaces.Read(spec), HostUnitPrograms.Read(spec)) is var (workspaces, programs) &&
+            workspaces.Count + programs.Count > 0)
+            state.GrantWorkspaces(metadata.Id.Value, workspaces, programs);
 
         ProviderResourceEntry<
             ExecutionUnit,

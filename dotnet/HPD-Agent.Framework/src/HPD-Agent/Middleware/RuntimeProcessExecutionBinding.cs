@@ -19,6 +19,8 @@ public sealed record RuntimeProcessExecutionBinding
     public required long EnvironmentRevision { get; init; }
     /// <summary>Platform of the selected execution environment.</summary>
     public PlatformSpec? Platform { get; init; }
+    /// <summary>The commands that the application put into the sandbox, sorted. Others may be there as well.</summary>
+    public IReadOnlyList<string> Programs { get; init; } = [];
     public SandboxEnforcementLocation? EnforcementLocation { get; init; }
     public required IProcessProvider ProcessProvider { get; init; }
     public required TargetHandle<ExecutionUnit> ExecutionTarget { get; init; }

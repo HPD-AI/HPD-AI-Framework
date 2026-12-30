@@ -110,7 +110,7 @@ public sealed class AppleVirtualizationProviderModule : ISandboxProvisioningProv
         var options = new SandboxUnitOptions
         {
             WorkingDirectory = request.Workspaces.FirstOrDefault()?.ExecutionPath.Value ?? "/",
-            Rules = SandboxIsolationCompiler.Compile(isolation),
+            Rules = SandboxIsolationCompiler.Compile(isolation) with { Programs = request.Programs },
         };
         return new SandboxProvisioningPlan(CreateHostSpec(request), SandboxEnforcementLocation.Guest)
         {

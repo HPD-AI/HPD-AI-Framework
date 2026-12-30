@@ -19,6 +19,9 @@ public sealed record DesktopDefinition : EnvironmentPartDefinition
     /// </summary>
     public IReadOnlyList<string>? Folders { get; init; }
 
+    /// <summary>The names of the programs it has; null is every program of the environment. On macOS, where it is another account, it has none.</summary>
+    public IReadOnlyList<string>? Programs { get; init; }
+
     /// <summary>Host paths its apps may read, such as an app installed in a user's folder. Only application code should choose them.</summary>
     public IReadOnlyList<string> ReadablePaths { get; init; } = [];
 

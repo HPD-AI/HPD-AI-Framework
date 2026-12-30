@@ -16,11 +16,14 @@ internal sealed record SharedSandboxGuestDefinition
     /// <summary>Every folder of the environment. What a sandbox may do with each is up to its rules.</summary>
     public IReadOnlyList<SharedSandboxGuestFolder> Folders { get; init; } = [];
 
+    /// <summary>The environment's programs, each a folder. A sandbox that does not have one cannot see it.</summary>
+    public IReadOnlyList<SharedSandboxGuestFolder> ProgramFolders { get; init; } = [];
+
     /// <summary>The folder on this Mac with the programs that run sandboxes.</summary>
     public required string Programs { get; init; }
 
     /// <summary>All that the guest mounts.</summary>
-    public IEnumerable<SharedSandboxGuestFolder> Mounts => [new("hpd-sandbox", Programs, SandboxPrograms.Inside, ReadOnly: true), .. Folders];
+    public IEnumerable<SharedSandboxGuestFolder> Mounts => [new("hpd-sandbox", Programs, SandboxPrograms.Inside, ReadOnly: true), .. Folders, .. ProgramFolders];
 }
 
 /// <param name="Tag">What the virtual machine calls it.</param>

@@ -2,7 +2,6 @@ namespace HPD.Environment.HostProcess;
 
 using HPD.Environment.Contracts;
 using HPD.Environment.Runtime.Workspaces;
-using HPD.Environment.Search.Ripgrep;
 
 /// <summary>
 /// Opens Host Process workspace operations over one already-authorized host
@@ -78,11 +77,7 @@ internal sealed class HostProcessWorkspaceFileStoreProvider(
             new ProcessWorkspaceRipgrepExecutor(
                 processProvider,
                 unit.Value,
-                sourcePath,
-                new BundledRipgrepToolProvisioner(
-                    processProvider,
-                    unit.Value,
-                    ProcessIsolationPolicy.Default with { Mode = ProcessIsolationMode.Isolated })));
+                sourcePath));
         return ValueTask.FromResult(new WorkspaceFileStoreAttachment
         {
             Files = store,

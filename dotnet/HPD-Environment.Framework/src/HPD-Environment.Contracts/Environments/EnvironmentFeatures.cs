@@ -56,6 +56,9 @@ public static class EnvironmentFeatureIds
     /// <summary>Internet access of commands. The fact <c>modes</c> lists <c>none</c>, <c>all</c> and <c>domains</c>.</summary>
     public const string Internet = "internet";
 
+    /// <summary>Programs the environment's sandboxes can run by name. Its parts are the programs.</summary>
+    public const string Programs = "programs";
+
     /// <summary>A client may approve a command that needs more than its agent was granted.</summary>
     public const string Escape = "escape";
 }
@@ -73,6 +76,12 @@ public static class EnvironmentFeatureFacts
 
     /// <summary>On a sandbox, a desktop or a part with a sandbox: the names of the folders it has.</summary>
     public const string Folders = "folders";
+
+    /// <summary>On a sandbox, a desktop or a part with a sandbox: the names of the programs it has.</summary>
+    public const string Programs = "programs";
+
+    /// <summary>On a program: what runs it.</summary>
+    public const string Commands = "commands";
 
     /// <summary>On a desktop: the names of the folders the environment cannot share with it.</summary>
     public const string FoldersLeftOut = "foldersLeftOut";

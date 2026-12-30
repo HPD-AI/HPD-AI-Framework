@@ -135,11 +135,15 @@ public sealed class HostProcessProviderModule : ISandboxProvisioningProvider, IA
                 report, isolation, request.Workspaces.Count != 0 && !liveWorkspace))
         {
             Isolation = isolation,
-            CreateUnit = !liveWorkspace ? null : host => new ExecutionUnitSpec
+            CreateUnit = !liveWorkspace && request.Programs.Count == 0 ? null : host => new ExecutionUnitSpec
             {
                 PreferredHost = host,
-                ProviderExtensions = request.Workspaces.Select(workspace => WindowsUnitWorkspaces.Extension(
-                    workspace.Source.HostPath!.Path.Value, workspace.Root.Access == AccessMode.ReadWrite)).ToArray(),
+                ProviderExtensions =
+                [
+                    .. (liveWorkspace ? request.Workspaces : []).Select(static workspace => WindowsUnitWorkspaces.Extension(
+                        workspace.Source.HostPath!.Path.Value, workspace.Root.Access == AccessMode.ReadWrite)),
+                    .. request.Programs.Select(HostUnitPrograms.Extension),
+                ],
             },
         };
     }

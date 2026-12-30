@@ -25,6 +25,7 @@ on:
       - "dotnet/HPD-Environment.Framework/src/HPD-Environment.Sandboxing.Helper/**"
       - "dotnet/HPD-Environment.Framework/src/HPD-Environment.Sandboxing.Relay/**"
       - "dotnet/HPD-Environment.Framework/src/HPD-Environment.Sandboxing.Programs/**"
+      - "dotnet/HPD-Environment.Framework/src/HPD-Environment.Search.Ripgrep/**"
       - "dotnet/HPD-Environment.Framework/eng/build-sandbox-helper.sh"
       - "dotnet/HPD-Environment.Framework/test/HPD-Environment.Containers.Docker.Tests/**"
       - "dotnet/HPD-Environment.Framework/test/HPD-Environment.HostProcess.Tests/**"
@@ -67,6 +68,10 @@ jobs:
           HPD-Environment.Framework/eng/build-sandbox-helper.sh x64
           profile=HPD-Environment.Framework/src/HPD-Environment.Containers/HPD-Environment.Containers.Docker/Sandboxing/AppArmor/hpd-sandbox
           sudo install -m 644 "$profile" /etc/apparmor.d/ && sudo apparmor_parser -r /etc/apparmor.d/hpd-sandbox
+      - name: Pack ripgrep, the program every environment has
+        run: >-
+          dotnet run --file HPD-Environment.Framework/src/HPD-Environment.Search.Ripgrep/pack/prepare-ripgrep-binaries.cs
+          -- --output-root HPD-Environment.Framework/src/HPD-Environment.Search.Ripgrep/obj/RipgrepPack
       - name: Provider and environment tests (fake and real engine)
         run: dotnet test HPD-Environment.Framework/test/HPD-Environment.Containers.Docker.Tests -f net11.0
       - name: The sandboxes of an Apple guest (its agent, in a container)
@@ -93,6 +98,10 @@ jobs:
           dotnet-version: |
             10.0.x
             11.0.x
+      - name: Pack ripgrep, the program every environment has
+        run: >-
+          dotnet run --file HPD-Environment.Framework/src/HPD-Environment.Search.Ripgrep/pack/prepare-ripgrep-binaries.cs
+          -- --output-root HPD-Environment.Framework/src/HPD-Environment.Search.Ripgrep/obj/RipgrepPack
       - name: Host Process provider, its AppContainer sandbox and the service supervisor
         run: dotnet test HPD-Environment.Framework/test/HPD-Environment.HostProcess.Tests -f net11.0
       - name: The OS sandbox itself
@@ -112,6 +121,10 @@ jobs:
           dotnet-version: |
             10.0.x
             11.0.x
+      - name: Pack ripgrep, the program every environment has
+        run: >-
+          dotnet run --file HPD-Environment.Framework/src/HPD-Environment.Search.Ripgrep/pack/prepare-ripgrep-binaries.cs
+          -- --output-root HPD-Environment.Framework/src/HPD-Environment.Search.Ripgrep/obj/RipgrepPack
       - name: Host Process provider, its Seatbelt sandbox and the service supervisor
         run: dotnet test HPD-Environment.Framework/test/HPD-Environment.HostProcess.Tests -f net11.0
       - name: The OS sandbox itself

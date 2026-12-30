@@ -27,6 +27,7 @@ public sealed record SandboxProvisioningRequest
 {
     public required ProcessIsolationPolicy Isolation { get; init; }
     public IReadOnlyList<SandboxWorkspaceRequest> Workspaces { get; init; } = [];
+    public IReadOnlyList<SandboxProgram> Programs { get; init; } = [];
     public ResourceQuotaPolicy Resources { get; init; } = ResourceQuotaPolicy.Default;
     public LifecyclePolicy Lifecycle { get; init; } = LifecyclePolicy.Default;
 }
