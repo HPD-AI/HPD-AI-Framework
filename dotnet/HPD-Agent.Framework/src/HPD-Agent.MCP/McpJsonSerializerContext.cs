@@ -20,7 +20,6 @@ namespace HPD.Agent.MCP;
 [JsonSerializable(typeof(McpCatalogOptions))]
 [JsonSerializable(typeof(McpSubscriptionOptions))]
 [JsonSerializable(typeof(McpOAuthOptions))]
-[JsonSerializable(typeof(McpProcessIsolationOptions))]
 [JsonSerializable(typeof(McpAuthorizationRecord))]
 [JsonSerializable(typeof(TokenContainer))]
 [JsonSerializable(typeof(McpInputResolutionContext))]

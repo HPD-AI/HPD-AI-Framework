@@ -1,6 +1,6 @@
 namespace HPD.Agent.ToolHarness.Coding.Debugging;
 
-using HPD.Agent.Sandbox;
+using HPD.Agent.Middleware;
 using HPD.Environment.Contracts;
 
 /// <summary>

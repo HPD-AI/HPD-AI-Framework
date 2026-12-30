@@ -13,11 +13,12 @@ internal sealed record ActHost(IAccessibilityBackend A11y, IInputBackend? Input,
     Func<bool>? UserWaiting = null);
 
 /// <param name="Allowed">The input effects steps may have (clipboard effects stay off until permissions exist).</param>
-/// <param name="Start">Starts a declared app's command in the sandbox's unit; null when there is none.</param>
+/// <param name="Apps">The names of the apps the agent may open.</param>
+/// <param name="Start">Starts one of them; null when nothing can.</param>
 internal sealed record ActSettings(
     Effect Allowed,
-    IReadOnlyList<DesktopApp> Apps,
-    Func<IReadOnlyList<string>, CancellationToken, ValueTask<IProcessInvocationHandle>>? Start,
+    IReadOnlyList<string> Apps,
+    Func<string, CancellationToken, ValueTask<IProcessInvocationHandle>>? Start,
     ObserveOptions Observe)
 {
     /// <summary>The spec's default policy (headed): a sandbox desktop is the agent's own.</summary>
@@ -67,6 +68,7 @@ internal static class ActRunner
                         return await RefusedAsync(host, NotRun(steps.Count, new(RefusalInfo.Token(ActRules.ReplayAfterEviction),
                             "This call ran before and its result is no longer kept; its input may have run.", "Observe before acting again."), null) with { InputEmitted = false }, ct).ConfigureAwait(false);
                 }
+                host.State.Replay.Begin(replayKey);
             }
             var result = await NothingOpenAsync(host, await new Batch(host, request, planned, deadline).RunAsync(ct).ConfigureAwait(false), null, ct).ConfigureAwait(false);
             if (replayKey is not null) host.State.Replay.Keep(replayKey, result);
@@ -103,7 +105,7 @@ internal static class ActRunner
         if (windows is not { Complete: true, Windows.Count: 0 }) return result;
         const string None = "No window is open on this desktop";
         var apps = host.Settings.Apps;
-        var open = apps.Count == 0 ? "The host declared no apps to open." : $"Apps that can be opened: {string.Join(", ", apps.Select(a => a.Name))}.";
+        var open = apps.Count == 0 ? "The host declared no apps to open." : $"Apps that can be opened: {string.Join(", ", apps)}.";
         ComputerError? Say(ComputerError? e) => Instead(e) ? e! with { Message = $"{None}: there is nothing to act on.", Hint = open }
             : Besides(e) ? e! with { Message = $"{e.Message} {None}." } : e;
         return result with { Error = Say(result.Error), Steps = [.. result.Steps.Select(s => s with { Error = Say(s.Error) })] };
@@ -247,9 +249,9 @@ internal static class ActRunner
                 return new("invalid_argument", "place needs a positive width and height.");
             case ActOpen open:
                 if (string.IsNullOrWhiteSpace(open.App)) return new("invalid_argument", "open needs an app name.");
-                if (!host.Settings.Apps.Any(a => string.Equals(a.Name, open.App.Trim(), StringComparison.OrdinalIgnoreCase)))
+                if (!host.Settings.Apps.Any(a => string.Equals(a, open.App.Trim(), StringComparison.OrdinalIgnoreCase)))
                     return new(RefusalInfo.Token(RefusalCode.AppNotDeclared), $"'{open.App}' is not an app the host declared.",
-                        host.Settings.Apps.Count == 0 ? "The host declared no apps to open." : "Declared apps: " + string.Join(", ", host.Settings.Apps.Select(a => a.Name)) + ".");
+                        host.Settings.Apps.Count == 0 ? "The host declared no apps to open." : "Declared apps: " + string.Join(", ", host.Settings.Apps) + ".");
                 break;
             case ActSetClipboard { Text: null }:
                 return new("invalid_argument", "setClipboard needs text.");
@@ -1662,7 +1664,7 @@ internal static class ActRunner
         private async Task<StepRun> OpenAsync(ActOpen open)
         {
             if (host.Settings.Start is not { } start)
-                return new(Outcome.Refused(RefusalCode.ActionUnsupported, "open", "This desktop has no sandbox to start apps in."));
+                return new(Outcome.Refused(RefusalCode.ActionUnsupported, "open", "Nothing can start apps on this desktop."));
             var opened = await DesktopApps.OpenAsync(start, host.A11y, host.Settings.Apps, open.App, host.Settings.Allowed, deadline, CancellationToken.None).ConfigureAwait(false);
             if (opened.Process is { } process) host.State.Opened?.Invoke(process);
             if (opened.Window is { } w) Now(w.Id);

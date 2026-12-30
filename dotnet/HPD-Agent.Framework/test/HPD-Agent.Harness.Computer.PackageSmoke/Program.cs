@@ -1,9 +1,6 @@
 using System.Runtime.CompilerServices;
 using HPD.Agent;
-using HPD.Agent.Sandbox;
-using HPD.Agent.Sandbox.Desktop;
 using HPD.Agent.ToolHarness.Computer;
-using HPD.Environment.Contracts;
 using HPD.Environment.HostProcess;
 using Microsoft.Extensions.AI;
 
@@ -12,24 +9,26 @@ using Microsoft.Extensions.AI;
 // bring has to be enough.
 if (args is not [var python, var fixture]) { Console.Error.WriteLine("usage: App <python> <gtk_fixture.py>"); return 2; }
 
-var desktop = new SandboxSessionRequest
+var environment = new LocalEnvironment
 {
-    Isolation = ProcessIsolationPolicy.Default with
+    Desktops =
     {
-        Mode = ProcessIsolationMode.Isolated,
-        Violations = ProcessViolationPolicy.Default with { Action = ProcessViolationAction.ObserveOnly },
+        ["office"] = new()
+        {
+            Apps = [new("fixture", [python, Path.GetFullPath(fixture)]) { StartWithDesktop = true }],
+            ReadablePaths = [Path.GetDirectoryName(Path.GetFullPath(fixture))!],
+        },
     },
-}.WithHostDesktop(new HostDesktopOptions(
-    Apps: [new HostDesktopApp("fixture", [python, fixture])],
-    ReadablePaths: [Path.GetDirectoryName(Path.GetFullPath(fixture))!]));
+};
 
 var results = new List<string>();
 var model = new ScriptedModel();
 var agent = new AgentConfig { Name = "operator", MaxAgenticIterations = 10 }
     .WithChatClient(model)
-    .WithToolHarness<ComputerToolHarness>();
+    .WithToolHarness<ComputerToolHarness>()
+    .UseEnvironment(e => e.Desktop("office"));
 await using (var runtime = await new AgentRuntimeBuilder()
-    .WithSandbox(new HostProcessProviderModule(), desktop)
+    .WithEnvironment(environment)
     .AddAgent("operator", agent)
     .BuildAsync())
 {

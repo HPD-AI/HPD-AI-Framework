@@ -2,7 +2,7 @@ using System.Text;
 using System.Text.Json.Nodes;
 using HPD.Agent.Evaluations;
 using HPD.Agent.Evaluations.Evaluators;
-using HPD.Agent.Sandbox.Desktop;
+using HPD.Environment.Contracts;
 
 namespace HPD.Agent.ToolHarness.Computer.AgentTasks;
 
@@ -13,11 +13,11 @@ internal sealed record DesktopTask(string Name, Func<string, DesktopRun> Begin);
 internal abstract class DesktopRun : IAsyncDisposable
 {
     public abstract string Ask { get; }
-    public abstract HostDesktopApp App { get; }
+    public abstract DesktopApp App { get; }
     public virtual IReadOnlyList<string> ReadablePaths => [];
 
-    /// <summary>The desktop's screen, as width x height x depth.</summary>
-    public virtual string Screen => "1280x1024x24";
+    /// <summary>The desktop's screen; null is the environment's own size.</summary>
+    public virtual DesktopScreen? Screen => null;
 
     /// <summary>A shell command that succeeds once the desktop is ready: by default, once a window shows.</summary>
     public virtual string Ready => "xprop -root _NET_CLIENT_LIST | grep -q 0x";
@@ -69,7 +69,7 @@ internal sealed class AppRun : DesktopRun
     }
 
     public override string Ask => _task.Ask;
-    public override HostDesktopApp App => new(_task.App.Name, _task.App.Command(_dir));
+    public override DesktopApp App => new(_task.App.Name, _task.App.Command(_dir));
     public override IReadOnlyList<string> ReadablePaths => [Path.Combine(AppContext.BaseDirectory, "apps")];
 
     public override async Task<OracleResult> JudgeAsync(TurnEvaluationContext turn, CancellationToken ct)

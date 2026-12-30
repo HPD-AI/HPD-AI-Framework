@@ -5,7 +5,7 @@ namespace HPD.Agent.ToolHarness.Computer;
 /// <summary>
 /// The harness's Observe and Act over a desktop's backends, without an agent: what the tools run, for plans, hosts and
 /// tests that hold the backends themselves. One instance keeps one set of refs, one picture of the desktop, the input lock and the
-/// replay store, as one sandbox session does.
+/// replay store, as one desktop does.
 /// </summary>
 internal sealed class ComputerDesk
 {
@@ -15,7 +15,7 @@ internal sealed class ComputerDesk
     private readonly ObserveOptions _options;
     private readonly ObserveState _observed = new();
     private readonly ActState _act = new();
-    private readonly IReadOnlyList<DesktopApp> _apps;
+    private readonly IReadOnlyList<string> _apps;
     private readonly Effect _allowed;
     private readonly ICaptureBackend? _capture;
     private readonly IDocumentFiles? _documents;

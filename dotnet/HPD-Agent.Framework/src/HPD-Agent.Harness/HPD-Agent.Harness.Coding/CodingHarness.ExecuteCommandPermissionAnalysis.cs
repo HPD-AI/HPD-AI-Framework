@@ -1,4 +1,3 @@
-using HPD.Agent.Sandbox;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
@@ -87,7 +86,7 @@ internal static class ExecuteCommandPermissionAnalyzer
             var request = normalized.Request!;
             var sandbox = request.Isolation;
             var sandboxFingerprint = sandbox.Fingerprint();
-            var workspace = ExecuteCommandPermissionWorkspaceScope.From(runtimeWorkspace, request.LogicalWorkingDirectory, processExecution?.EnvironmentId);
+            var workspace = ExecuteCommandPermissionWorkspaceScope.From(runtimeWorkspace, request.LogicalWorkingDirectory, processExecution);
             if (request.Action != ExecuteCommandAction.Run)
             {
                 var nonRunFingerprint = Fingerprint(
@@ -1024,10 +1023,15 @@ public sealed record ExecuteCommandPermissionWorkspaceScope
     public string? RelativeWorkingDirectory { get; init; }
 
     public string? ContentId { get; init; }
-    public string? EnvironmentId { get; init; }
+
+    /// <summary>The name of the environment the command runs in.</summary>
+    public string? Environment { get; init; }
+
+    /// <summary>The name of the sandbox in it: another sandbox can offer the same folder with other rights.</summary>
+    public string? Sandbox { get; init; }
 
     internal static ExecuteCommandPermissionWorkspaceScope From(
-        RuntimeWorkspaceBinding? workspace, WorkspacePath? workingDirectory, string? environmentId = null)
+        RuntimeWorkspaceBinding? workspace, WorkspacePath? workingDirectory, RuntimeProcessExecutionBinding? process = null)
     {
         if (workspace is null || workingDirectory is not { } logical)
         {
@@ -1041,7 +1045,10 @@ public sealed record ExecuteCommandPermissionWorkspaceScope
             RootPath = workspace.Paths.ToExecutionPath(new WorkspacePath(root.Id, string.Empty)).Value,
             RelativeWorkingDirectory = logical.RelativePath,
             ContentId = root.Content.Value,
-            EnvironmentId = environmentId
+            // A saved rule must match after a restart. The environment's id is new each time it opens, so a rule given in one without a name
+            // is never used again.
+            Environment = process?.EnvironmentName ?? process?.EnvironmentId,
+            Sandbox = process?.SandboxName
         };
     }
 }

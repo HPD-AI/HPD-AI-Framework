@@ -4,6 +4,7 @@ using System.Globalization;
 using System.Text;
 using HPD.Environment.Virtualization.Apple.GuestAgent;
 using HPD.Environment.Virtualization.Apple.Protocol;
+using HPD.Environment.Virtualization.Apple.Sandboxing;
 using HPD.Environment.Virtualization.Apple.State;
 using HPD.Environment.Contracts;
 using HPD.Environment.Runtime;
@@ -26,6 +27,7 @@ internal sealed class AppleVirtualizationContentProjectionProvider : IContentPro
     internal static readonly DiagnosticCode HostPathDenied = new("AppleVirtualization.HostPathDenied");
     internal static readonly DiagnosticCode HostPathUnavailable = new("AppleVirtualization.HostPathUnavailable");
     internal static readonly DiagnosticCode DirectHostMutationDenied = new("AppleVirtualization.DirectHostMutationDenied");
+    internal static readonly DiagnosticCode HostPathNotShared = new("AppleVirtualization.HostPathNotShared");
     internal static readonly DiagnosticCode ProjectionUnsupported = new("AppleVirtualization.ProjectionUnsupported");
     internal static readonly DiagnosticCode HelperProjectionFailed = new("AppleVirtualization.HelperProjectionFailed");
     internal static readonly DiagnosticCode ProjectionGuestNotReady = new("AppleVirtualization.ProjectionGuestNotReady");
@@ -39,12 +41,16 @@ internal sealed class AppleVirtualizationContentProjectionProvider : IContentPro
 
     private readonly IAppleVirtualizationHelperClient _helper;
     private readonly AppleVirtualizationProviderStateLedger _ledger;
+    private readonly IReadOnlyList<AppleVirtualizationGuestSharedDirectoryOptions> _shares;
     private long _requestSequence;
 
+    /// <param name="shares">The folders that the guest was started with. No others can appear in it.</param>
     public AppleVirtualizationContentProjectionProvider(
         IAppleVirtualizationHelperClient helper,
-        AppleVirtualizationProviderStateLedger ledger)
+        AppleVirtualizationProviderStateLedger ledger,
+        IReadOnlyList<AppleVirtualizationGuestSharedDirectoryOptions> shares)
     {
+        _shares = shares ?? throw new ArgumentNullException(nameof(shares));
         _helper = helper ?? throw new ArgumentNullException(nameof(helper));
         _ledger = ledger ?? throw new ArgumentNullException(nameof(ledger));
     }
@@ -68,33 +74,16 @@ internal sealed class AppleVirtualizationContentProjectionProvider : IContentPro
             return Store(metadata, Failed(metadata, spec, targetDiagnostic), spec).Status;
         }
 
+        bool inSandbox = TryGetTargetUnit(spec, unit, out ResourceRef<ExecutionUnit> target) &&
+            SandboxUnitExtension.TryRead(_ledger.TryGetExecutionUnitSpec(target)) is not null;
         ProjectionPlan plan = CreatePlan(metadata, spec);
         if (plan.Diagnostic is not null)
         {
             return Store(metadata, plan.Status!, spec).Status;
         }
 
-        AppleVirtualizationHelperEnvelope configure = await SendProjectionAsync(
-            AppleVirtualizationHelperOperation.ProjectionConfigure,
-            metadata,
-            request => request with
-            {
-                ProjectionConfigureRequest = new AppleVirtualizationProjectionConfigureRequest
-                {
-                    ProjectionId = metadata.Id.Value,
-                    HostPath = plan.HostPath!,
-                    Tag = plan.Tag!,
-                    AccessMode = spec.AccessMode,
-                    Realization = plan.Realization,
-                },
-            },
-            cancellationToken).ConfigureAwait(false);
-
-        if (configure.Error is not null)
-        {
-            return Store(metadata, Failed(metadata, spec, ToDiagnostic(configure.Error, AppleVirtualizationHelperOperationNames.ToWireName(AppleVirtualizationHelperOperation.ProjectionConfigure)))).Status;
-        }
-
+        // The guest has one mount for all its sandboxes, and the rules of each say what it may do with it.
+        AccessMode mounted = inSandbox && !plan.ReadOnlyShare ? AccessMode.ReadWrite : spec.AccessMode;
         AppleVirtualizationHelperEnvelope mount = await SendProjectionAsync(
             AppleVirtualizationHelperOperation.ProjectionMount,
             metadata,
@@ -107,9 +96,9 @@ internal sealed class AppleVirtualizationContentProjectionProvider : IContentPro
                     HostPath = plan.HostPath!,
                     Tag = plan.Tag!,
                     GuestPath = plan.GuestPath!.Value.Value,
-                    AccessMode = spec.AccessMode,
+                    AccessMode = mounted,
                     Realization = plan.Realization,
-                    RequestedWriteEffect = EffectiveWriteEffect(spec),
+                    RequestedWriteEffect = EffectiveWriteEffect(spec with { AccessMode = mounted }),
                     RequestedCoherence = spec.Realization.RequestedCoherence,
                     Generation = new AppleVirtualizationGuestAgentProjectionGenerationStamp(
                         ProviderGeneration: _ledger.ProviderGeneration,
@@ -124,7 +113,22 @@ internal sealed class AppleVirtualizationContentProjectionProvider : IContentPro
         }
 
         string? expectedGuestBootGeneration = ExpectedHostGuestBootGeneration(host, spec);
-        ContentProjectionStatus status = FromHelperResponse(metadata, spec, plan, mount.ProjectionStatusResponse, expectedGuestBootGeneration);
+        ContentProjectionStatus status = FromHelperResponse(
+            metadata, spec with { AccessMode = mounted }, plan, mount.ProjectionStatusResponse, expectedGuestBootGeneration);
+        if (mounted != spec.AccessMode && status.Phase == ResourcePhase.Ready)
+        {
+            status = status with
+            {
+                Views = status.Views.Select(view => view with
+                {
+                    EffectiveAccess = spec.AccessMode,
+                    EffectiveWriteEffect = EffectiveWriteEffect(spec),
+                    ReadOnlyEnforcement = new ReadOnlyEnforcementStatus(
+                        ReadOnlyEnforcementPolicy.GuestEnforced, Enforced: true, "The sandbox's rules keep it from writing here."),
+                }).ToArray(),
+            };
+        }
+
         AppleVirtualizationLedgerEntry<ContentProjection, ContentProjectionStatus> entry = Store(metadata, status, spec);
         ContentProjectionStatus withLedgerHandle = status with
         {
@@ -381,32 +385,18 @@ internal sealed class AppleVirtualizationContentProjectionProvider : IContentPro
         return result;
     }
 
-    public async ValueTask ReleaseAsync(TargetHandle<ContentProjection> projection, CancellationToken cancellationToken = default)
+    /// <summary>Forgets the projection. The mount stays, because it is the guest's and others may use it.</summary>
+    public ValueTask ReleaseAsync(TargetHandle<ContentProjection> projection, CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();
         AppleVirtualizationLedgerLookup<AppleVirtualizationLedgerEntry<ContentProjection, ContentProjectionStatus>> lookup =
             _ledger.TryGetContentProjection(projection);
-        if (!lookup.Succeeded)
+        if (lookup.Succeeded)
         {
-            return;
+            _ledger.RemoveContentProjection(lookup.Entry!.Resource);
         }
 
-        AppleVirtualizationLedgerEntry<ContentProjection, ContentProjectionStatus> entry = lookup.Entry!;
-        await SendProjectionAsync(
-            AppleVirtualizationHelperOperation.ProjectionRelease,
-            MetadataFrom(entry),
-            request => request with
-            {
-                ProjectionLifecycleRequest = new AppleVirtualizationProjectionLifecycleRequest
-                {
-                    ProjectionId = entry.Resource.Id.Value,
-                    FinalizeBeforeRelease = false,
-                    Reason = "release",
-                },
-            },
-            cancellationToken).ConfigureAwait(false);
-
-        _ledger.RemoveContentProjection(entry.Resource);
+        return ValueTask.CompletedTask;
     }
 
     public async ValueTask<RuntimeFinalizationResult> FinalizeRuntimeAsync(
@@ -586,7 +576,20 @@ internal sealed class AppleVirtualizationContentProjectionProvider : IContentPro
             return FailedPlan(metadata, spec, ProjectionUnsupported, "Filesystem projection requires a guest path.");
         }
 
-        return new ProjectionPlan(source.Path.Value, CreateTag(metadata), guestPath.Value, ProjectionRealizationKind.LiveProjection);
+        string hostPath = FullPath(source.Path.Value);
+        if (_shares.FirstOrDefault(share => FullPath(share.HostPath) == hostPath) is not { } share)
+        {
+            return FailedPlan(metadata, spec, HostPathNotShared, $"Host path '{source.Path.Value}' is not shared with the guest. Its shared folders are set when it starts ({nameof(AppleVirtualizationGuestImageOptions.SharedDirectories)}).");
+        }
+
+        if (share.ReadOnly && spec.AccessMode == AccessMode.ReadWrite)
+        {
+            return FailedPlan(metadata, spec, ProjectionAccessMismatch, $"Host path '{source.Path.Value}' is shared with the guest read-only.");
+        }
+
+        return new ProjectionPlan(source.Path.Value, share.Tag, guestPath.Value, ProjectionRealizationKind.LiveProjection, ReadOnlyShare: share.ReadOnly);
+
+        static string FullPath(string path) => Path.TrimEndingDirectorySeparator(Path.GetFullPath(path));
     }
 
     private ProjectionPlan FallbackOrFailed(
@@ -660,7 +663,7 @@ internal sealed class AppleVirtualizationContentProjectionProvider : IContentPro
         CacheBehavior cache = guestProjection?.EffectiveCache ?? (spec.Realization.Cache == CacheBehavior.Unknown ? CacheBehavior.ProviderDefined : spec.Realization.Cache);
         List<Condition> conditions =
         [
-            Condition(HostShareConfiguredCondition, ConditionStatus.True, "HelperConfigured", "Helper configured the host-side virtiofs share.", metadata.Generation, DiagnosticSeverity.Info),
+            Condition(HostShareConfiguredCondition, ConditionStatus.True, "HelperConfigured", "The guest was started with this shared folder.", metadata.Generation, DiagnosticSeverity.Info),
         ];
         List<Diagnostic> diagnostics = [];
         if (response is not null)
@@ -779,7 +782,7 @@ internal sealed class AppleVirtualizationContentProjectionProvider : IContentPro
             EffectiveSymlinkPolicy = new EffectiveSymlinkPolicy(SymlinkPolicy.ProviderDefault, "Apple virtiofs symlink behavior is provider-defined until real guest tests pin it down."),
             EffectiveIdentityMapping = new EffectiveIdentityMapping(IdentityMappingPolicy.CurrentUser, "current-host-user"),
             ReadOnlyEnforcement = effectiveAccess == AccessMode.ReadOnly
-                ? new ReadOnlyEnforcementStatus(ReadOnlyEnforcementPolicy.HostEnforced, Enforced: true, "VZSharedDirectory readOnly=true enforces host-side read-only access.")
+                ? new ReadOnlyEnforcementStatus(ReadOnlyEnforcementPolicy.GuestEnforced, Enforced: true, "The guest mounts the folder read-only.")
                 : new ReadOnlyEnforcementStatus(ReadOnlyEnforcementPolicy.ProviderDefault, Enforced: false, "Read-write projection mutates the host source through the helper process effective user."),
             FileEvents = spec.Realization.FileEvents is null
                 ? null
@@ -1709,36 +1712,13 @@ internal sealed class AppleVirtualizationContentProjectionProvider : IContentPro
     private static Condition Condition(string type, ConditionStatus status, string reason, string message, ResourceGeneration generation, DiagnosticSeverity severity) =>
         new(type, status, reason, message, DateTimeOffset.UtcNow, generation, severity);
 
-    private static string CreateTag(ResourceMetadata<ContentProjection> metadata)
-    {
-        Span<char> buffer = stackalloc char[35];
-        "hpd".AsSpan().CopyTo(buffer);
-        int index = 3;
-        string id = metadata.Id.Value;
-        for (int i = 0; i < id.Length && index < buffer.Length; i++)
-        {
-            char c = id[i];
-            if (char.IsAsciiLetterOrDigit(c))
-            {
-                buffer[index++] = char.ToLowerInvariant(c);
-            }
-        }
-
-        if (index == 3)
-        {
-            buffer[index++] = 'p';
-        }
-
-        string tag = new(buffer[..index]);
-        return Encoding.UTF8.GetByteCount(tag) < 36 ? tag : tag[..35];
-    }
-
     private sealed record ProjectionPlan(
         string? HostPath,
         string? Tag,
         GuestPath? GuestPath,
         ProjectionRealizationKind Realization,
-        ContentProjectionStatus? Status = null)
+        ContentProjectionStatus? Status = null,
+        bool ReadOnlyShare = false)
     {
         public Diagnostic? Diagnostic => Status?.Diagnostics.Count > 0 ? Status.Diagnostics[0] : null;
     }

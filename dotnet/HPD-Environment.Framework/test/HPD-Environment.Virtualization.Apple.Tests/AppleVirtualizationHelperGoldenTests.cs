@@ -1657,7 +1657,6 @@ public sealed class AppleVirtualizationHelperGoldenTests
                 {
                     ProcessId = "process-golden",
                     AfterOutputSequence = 7,
-                    OutputLimit = 1,
                     ScriptedReadinessState = scriptedReadiness,
                     ScriptedGuestProjectionState = scriptedProjection,
                 },

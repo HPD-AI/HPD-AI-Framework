@@ -72,18 +72,18 @@ public sealed class DesktopPictureTests
     [Fact]
     public async Task What_a_conversation_knows_outlives_a_helper_and_the_next_one_is_listened_to()
     {
-        var memory = new DesktopMemory();
+        await using var memory = new DesktopConnection(_ => throw new NotSupportedException());
         var (first, second) = (new ChangeFeed(), new ChangeFeed());
         memory.Picture.ListenTo(_ => new(first));
         (await memory.Picture.FeedAsync(default)).Should().BeSameAs(first);
         var seen = Tree();
-        memory.Conversation("a").Told.SeeWhole("w1", seen);
+        memory.Conversation(new("s", "a", null)).Told.SeeWhole("w1", seen);
 
         memory.Picture.ListenTo(_ => new(second));
 
         (await memory.Picture.FeedAsync(default)).Should().BeSameAs(second);
-        memory.Conversation("a").Told.Whole("w1").Should().BeSameAs(seen);
-        memory.Conversation("b").Told.Whole("w1").Should().BeNull("it is another conversation");
-        memory.Conversation("b").Refs.Should().BeSameAs(memory.Refs, "a ref means the same to both");
+        memory.Conversation(new("s", "a", null)).Told.Whole("w1").Should().BeSameAs(seen);
+        memory.Conversation(new("s", "b", null)).Told.Whole("w1").Should().BeNull("it is another conversation");
+        memory.Conversation(new("s", "b", null)).Refs.Should().BeSameAs(memory.Refs, "a ref means the same to both");
     }
 }

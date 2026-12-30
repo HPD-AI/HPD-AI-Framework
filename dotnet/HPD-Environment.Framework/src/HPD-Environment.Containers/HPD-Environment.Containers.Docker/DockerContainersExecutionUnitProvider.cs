@@ -2,6 +2,7 @@ namespace HPD.Environment.Containers.Docker;
 
 using HPD.Environment.Contracts;
 using HPD.Environment.Runtime;
+using HPD.Environment.Sandboxing.Container;
 
 internal sealed class DockerContainersExecutionUnitProvider(DockerContainersProviderState state)
     : IExecutionUnitProvider
@@ -80,12 +81,8 @@ internal sealed class DockerContainersExecutionUnitProvider(DockerContainersProv
 
         try
         {
-            DockerContainersSandboxContainer container =
-                await CreateSandboxContainerAsync(
-                    metadata,
-                    sandboxOptions,
-                    spec.QuotaPolicy,
-                    cancellationToken).ConfigureAwait(false);
+            DockerContainersSandboxContainer container = await OpenSandboxAsync(
+                metadata, sandboxOptions, spec.QuotaPolicy, cancellationToken).ConfigureAwait(false);
             state.RegisterSandboxContainer(container);
             return status;
         }
@@ -109,28 +106,8 @@ internal sealed class DockerContainersExecutionUnitProvider(DockerContainersProv
             ExecutionUnit,
             ExecutionUnitSpec,
             ExecutionUnitStatus> entry = Require(unit);
-        if (state.GetSandboxContainer(
-                entry.Resource.Id.Value) is { } container)
-        {
-            int timeoutSeconds = Math.Clamp(
-                checked((int)Math.Ceiling(
-                    policy.GracePeriod.TotalSeconds)),
-                1,
-                300);
-            await DockerContainersCli.RunAsync(
-                    state.Options,
-                    container.EngineSocketPath,
-                    [
-                        "stop",
-                        "--time",
-                        timeoutSeconds.ToString(
-                            System.Globalization.CultureInfo
-                                .InvariantCulture),
-                        container.ContainerId,
-                    ],
-                    TimeSpan.FromSeconds(timeoutSeconds + 20),
-                    cancellationToken).ConfigureAwait(false);
-        }
+        if (state.GetSandboxContainer(entry.Resource.Id.Value) is { } sandbox)
+            await CloseSandboxAsync(sandbox, cancellationToken).ConfigureAwait(false);
         ExecutionUnitStatus stopped = entry.Status with
         {
             Phase = ResourcePhase.Ready,
@@ -162,16 +139,7 @@ internal sealed class DockerContainersExecutionUnitProvider(DockerContainersProv
             state.GetSandboxContainer(unit.Id.Value);
         if (container is not null)
         {
-            await DockerContainersCli.RunAsync(
-                    state.Options,
-                    container.EngineSocketPath,
-                    [
-                        "rm",
-                        "--force",
-                        container.ContainerId,
-                    ],
-                    TimeSpan.FromSeconds(30),
-                    cancellationToken).ConfigureAwait(false);
+            await CloseSandboxAsync(container, cancellationToken).ConfigureAwait(false);
             _ = state.RemoveSandboxContainer(unit.Id.Value);
         }
         if (lookup.Succeeded &&
@@ -185,279 +153,54 @@ internal sealed class DockerContainersExecutionUnitProvider(DockerContainersProv
         return;
     }
 
-    private async ValueTask<DockerContainersSandboxContainer>
-        CreateSandboxContainerAsync(
-            ResourceMetadata<ExecutionUnit> metadata,
-            DockerContainersSandboxUnitOptions options,
-            ResourceQuotaPolicy quota,
-            CancellationToken cancellationToken)
+    /// <summary>
+    /// Opens a sandbox in the shared container, and starts nothing in it once: where the container cannot hold it, that must show now and not
+    /// at the agent's first command.
+    /// </summary>
+    private async Task<DockerContainersSandboxContainer> OpenSandboxAsync(
+        ResourceMetadata<ExecutionUnit> metadata,
+        DockerContainersSandboxUnitOptions options,
+        ResourceQuotaPolicy quota,
+        CancellationToken cancellationToken)
     {
-        string docker = DockerContainersCli.ResolvePath(
-            state.Options);
-        string? socket = state.IsEngineReady
-            ? state.CurrentEngineSocketPath
-            : DockerContainersCli.ResolveEngineSocket(
-                state.Options);
-        string name = DockerContainersCli.ContainerName(
-            metadata.Id.Value);
-        if (options.Pull == SandboxImagePullPolicy.Never)
-        {
-            try
-            {
-                _ = await DockerContainersCli.RunAsync(
-                        state.Options,
-                        socket,
-                        ["image", "inspect", "--format", "{{.Id}}", options.Image],
-                        TimeSpan.FromSeconds(15),
-                        cancellationToken).ConfigureAwait(false);
-            }
-            catch (InvalidOperationException)
-            {
-                throw new SandboxRequestException(
-                    SandboxErrorCodes.ImageMissing,
-                    $"Image '{options.Image}' is not present in the engine and the request does not allow a pull.");
-            }
-        }
-        IReadOnlyList<string> createArguments =
-            BuildCreateArguments(
-                metadata,
-                name,
-                options,
-                quota);
-        string containerId = await DockerContainersCli.RunAsync(
-                state.Options,
-                socket,
-                createArguments,
-                options.Pull == SandboxImagePullPolicy.Never
-                    ? TimeSpan.FromSeconds(60)
-                    : TimeSpan.FromMinutes(10),
-                cancellationToken).ConfigureAwait(false);
-        containerId = containerId.Trim().Split('\n')[^1].Trim();
-        if (containerId.Length is < 12 or > 64 ||
-            containerId.Any(character =>
-                !char.IsAsciiHexDigit(character)))
-        {
-            throw new InvalidOperationException(
-                "DockerContainers.SandboxContainerIdentityInvalid: Docker did not return a valid container identity.");
-        }
+        SharedSandboxContainer shared = state.Shared!;
+        string id = await shared.EnsureAsync(
+            options.Image, quota, internet: options.Rules.Network.Mode != NetworkEgressMode.Blocked, cancellationToken).ConfigureAwait(false);
+        var sandbox = new DockerContainersSandboxContainer(
+            metadata.Id.Value, metadata.Scope, id, id, options,
+            DockerContainersCli.ResolvePath(state.Options), state.EngineSocket, metadata.Generation);
         try
         {
-            _ = await DockerContainersCli.RunAsync(
-                    state.Options,
-                    socket,
-                    [
-                        "start",
-                        containerId,
-                    ],
-                    TimeSpan.FromSeconds(30),
-                    cancellationToken).ConfigureAwait(false);
-            if (!options.StartCommand.SequenceEqual(
-                    DockerContainersSandboxUnitOptions.DefaultStartCommand))
-            {
-                // A start command that exits at once (bad path, missing display server...) fails creation here
-                // rather than on the first workload command.
-                await Task.Delay(
-                    TimeSpan.FromMilliseconds(300),
-                    cancellationToken).ConfigureAwait(false);
-                string state_ = await DockerContainersCli.RunAsync(
-                        state.Options,
-                        socket,
-                        ["inspect", "--format", "{{.State.Running}} {{.State.ExitCode}}", containerId],
-                        TimeSpan.FromSeconds(10),
-                        cancellationToken).ConfigureAwait(false);
-                if (!state_.StartsWith("true", StringComparison.OrdinalIgnoreCase))
-                {
-                    string logs = string.Empty;
-                    try
-                    {
-                        logs = await DockerContainersCli.RunAsync(
-                                state.Options,
-                                socket,
-                                ["logs", "--tail", "20", containerId],
-                                TimeSpan.FromSeconds(10),
-                                cancellationToken,
-                                includeStandardError: true).ConfigureAwait(false);
-                    }
-                    catch (InvalidOperationException)
-                    {
-                    }
-                    throw new SandboxRequestException(
-                        SandboxErrorCodes.UnitExited,
-                        $"The unit's start command exited (state '{state_.Trim()}'). {logs.Trim()}");
-                }
-            }
+            var check = new RunInSandbox { Sandbox = metadata.Id.Value, Process = "check", Rules = options.Rules };
+            if (!await shared.RequestAsync(id, check, TimeSpan.FromSeconds(30), cancellationToken).ConfigureAwait(false))
+                throw new SandboxRequestException(SandboxErrorCodes.UnitExited, "The container of the sandboxes ended while one was opened.");
+            return sandbox;
         }
-        catch
+        catch (InvalidOperationException error)
         {
-            try
-            {
-                _ = await DockerContainersCli.RunAsync(
-                        state.Options,
-                        socket,
-                        [
-                            "rm",
-                            "--force",
-                            containerId,
-                        ],
-                        TimeSpan.FromSeconds(30),
-                        CancellationToken.None).ConfigureAwait(false);
-            }
-            catch
-            {
-            }
-            throw;
+            await CloseSandboxAsync(sandbox, CancellationToken.None).ConfigureAwait(false);
+            if (error is SandboxRequestException)
+                throw;
+            throw new SandboxRequestException(
+                SandboxErrorCodes.CapabilityUnsupported, $"The container cannot hold a sandbox with these rules: {error.Message}");
         }
-        return new DockerContainersSandboxContainer(
-            metadata.Id.Value,
-            metadata.Scope,
-            containerId,
-            name,
-            options,
-            docker,
-            socket,
-            metadata.Generation);
     }
 
-    private IReadOnlyList<string> BuildCreateArguments(
-        ResourceMetadata<ExecutionUnit> metadata,
-        string name,
-        DockerContainersSandboxUnitOptions options,
-        ResourceQuotaPolicy quota)
+    private Task CloseSandboxAsync(DockerContainersSandboxContainer sandbox, CancellationToken cancellationToken) =>
+        state.Shared!.RequestAsync(
+            sandbox.ContainerId, new CloseSandbox { Sandbox = sandbox.ExecutionUnitId }, TimeSpan.FromSeconds(30), cancellationToken);
+
+    /// <summary>What a container may use of the machine.</summary>
+    internal static IEnumerable<string> ResourceArguments(ResourceQuotaPolicy quota)
     {
-        var arguments = new List<string>
-        {
-            "create",
-            "--name",
-            name,
-            "--label",
-            $"io.hpd.provider={ProviderId.Value}",
-            "--label",
-            $"io.hpd.execution-unit={metadata.Id.Value}",
-            "--workdir",
-            options.WorkingDirectory.Value,
-        };
-        if (options.ReadOnlyRootFilesystem)
-        {
-            arguments.Add("--read-only");
-        }
-        arguments.Add("--network");
-        arguments.Add(options.NetworkMode switch
-        {
-            DockerContainersSandboxNetworkMode.None => "none",
-            DockerContainersSandboxNetworkMode.EngineDefault =>
-                "bridge",
-            _ => throw new ArgumentOutOfRangeException(
-                nameof(options),
-                "Unsupported sandbox network mode."),
-        });
-        foreach (DockerContainersSandboxMount mount in options.Mounts)
-        {
-            string source = Path.GetFullPath(
-                mount.HostSource.Value);
-            if (source.Contains(':', StringComparison.Ordinal) ||
-                source.Contains(',', StringComparison.Ordinal))
-            {
-                throw new InvalidOperationException(
-                    $"DockerContainers.SandboxMountPathUnsupported: '{source}' contains a character reserved by the Docker volume syntax.");
-            }
-            arguments.Add("--volume");
-            arguments.Add(
-                $"{source}:{mount.ContainerPath.Value}:" +
-                (mount.Access == AccessMode.ReadOnly
-                    ? "ro"
-                    : "rw"));
-        }
-        foreach (SandboxScratchMount mount in options.ScratchMounts)
-        {
-            arguments.Add("--tmpfs");
-            arguments.Add(
-                $"{mount.Path}:rw,nosuid,nodev" +
-                (mount.NoExec ? ",noexec" : string.Empty) +
-                (mount.Size is { } size
-                    ? ",size=" + size.Value.ToString(
-                        System.Globalization.CultureInfo.InvariantCulture)
-                    : string.Empty));
-        }
-        if (options.SharedMemoryBytes is { } shm)
-        {
-            arguments.Add("--shm-size");
-            arguments.Add(shm.ToString(
-                System.Globalization.CultureInfo.InvariantCulture));
-        }
-        if (options.SecurityProfile ==
-            SandboxSecurityProfile.BrowserSandbox)
-        {
-            arguments.Add("--security-opt");
-            arguments.Add("seccomp=" + BrowserSeccompProfilePath());
-        }
-        arguments.Add("--pull");
-        arguments.Add(options.Pull == SandboxImagePullPolicy.Never
-            ? "never"
-            : "missing");
-        foreach ((string key, string value) in
-                 options.Environment.OrderBy(
-                     pair => pair.Key,
-                     StringComparer.Ordinal))
-        {
-            arguments.Add("--env");
-            arguments.Add($"{key}={value}");
-        }
-        if (options.User is not null)
-        {
-            arguments.Add("--user");
-            arguments.Add(options.User);
-        }
+        var invariant = System.Globalization.CultureInfo.InvariantCulture;
         if (quota.CpuCores is { } cpu)
-        {
-            arguments.Add("--cpus");
-            arguments.Add(cpu.ToString(
-                System.Globalization.CultureInfo
-                    .InvariantCulture));
-        }
+            yield return $"--cpus={cpu.ToString(invariant)}";
         if (quota.MemoryBytes is { } memory)
-        {
-            arguments.Add("--memory");
-            arguments.Add(memory.ToString(
-                System.Globalization.CultureInfo
-                    .InvariantCulture));
-        }
+            yield return $"--memory={memory.ToString(invariant)}";
         if (quota.ProcessCount is { } processes)
-        {
-            arguments.Add("--pids-limit");
-            arguments.Add(processes.ToString(
-                System.Globalization.CultureInfo
-                    .InvariantCulture));
-        }
-        arguments.Add(options.Image);
-        arguments.AddRange(options.StartCommand);
-        return arguments;
+            yield return $"--pids-limit={processes.ToString(invariant)}";
     }
-
-    /// <summary>Writes the shipped browser-sandbox seccomp profile once and returns its host path.</summary>
-    private string BrowserSeccompProfilePath()
-    {
-        string directory = Path.Combine(state.WorkloadStateRoot, "seccomp");
-        string path = Path.Combine(directory, "browser-sandbox.json");
-        using Stream resource =
-            typeof(DockerContainersExecutionUnitProvider).Assembly
-                .GetManifestResourceStream(
-                    "HPD.Environment.Containers.Docker.browser-sandbox.json") ??
-            throw new InvalidOperationException(
-                "DockerContainers.SeccompProfileMissing: the browser-sandbox profile is not embedded in the provider.");
-        using var buffer = new MemoryStream();
-        resource.CopyTo(buffer);
-        byte[] bytes = buffer.ToArray();
-        if (!File.Exists(path) ||
-            !File.ReadAllBytes(path).AsSpan().SequenceEqual(bytes))
-        {
-            Directory.CreateDirectory(directory);
-            string temporary = path + "." + Guid.NewGuid().ToString("N");
-            File.WriteAllBytes(temporary, bytes);
-            File.Move(temporary, path, overwrite: true);
-        }
-        return path;
-    }
-
 
     private void DeleteOwnedStorage(string effectivePath)
     {
@@ -488,21 +231,31 @@ internal sealed class DockerContainersExecutionUnitProvider(DockerContainersProv
         {
             return entry.Status;
         }
-        string running = await DockerContainersCli.RunAsync(
-                state.Options,
-                container.EngineSocketPath,
-                [
-                    "inspect",
-                    "--format",
-                    "{{.State.Running}} {{.State.ExitCode}}",
-                    container.ContainerId,
-                ],
-                TimeSpan.FromSeconds(10),
-                cancellationToken).ConfigureAwait(false);
+        string running;
+        try
+        {
+            running = await DockerContainersCli.RunAsync(
+                    state.Options,
+                    container.EngineSocketPath,
+                    [
+                        "container",
+                        "inspect",
+                        "--format",
+                        "{{.State.Running}} {{.State.ExitCode}}",
+                        container.ContainerId,
+                    ],
+                    TimeSpan.FromSeconds(10),
+                    cancellationToken).ConfigureAwait(false);
+        }
+        catch (InvalidOperationException error) when (
+            error.Message.Contains("No such container", StringComparison.OrdinalIgnoreCase))
+        {
+            running = "removed";
+        }
         bool isRunning = running.StartsWith(
             "true",
             StringComparison.OrdinalIgnoreCase);
-        // A unit nobody stopped whose primary process is gone has failed: its start command must keep running.
+        // A sandbox nobody closed has failed when its container is gone.
         bool exited = !isRunning &&
             entry.Status.UnitPhase is not (
                 ExecutionUnitPhase.Stopped or ExecutionUnitPhase.Failed);
@@ -518,7 +271,7 @@ internal sealed class DockerContainersExecutionUnitProvider(DockerContainersProv
                     {
                         Severity = DiagnosticSeverity.Error,
                         Code = new DiagnosticCode(SandboxErrorCodes.UnitExited),
-                        Message = $"The unit's start command exited (state '{running.Trim()}').",
+                        Message = $"The unit's container is not running (state '{running.Trim()}').",
                         ProviderId = ProviderId,
                     },
                 ],

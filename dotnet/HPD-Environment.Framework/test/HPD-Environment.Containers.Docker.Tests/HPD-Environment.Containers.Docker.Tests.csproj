@@ -14,6 +14,7 @@
     <PackageReference Include="Microsoft.NET.Test.Sdk" Version="18.11.0" />
     <PackageReference Include="xunit" Version="2.9.3" />
     <PackageReference Include="xunit.runner.visualstudio" Version="3.1.5" />
+    <PackageReference Include="Xunit.SkippableFact" Version="1.5.85" />
   </ItemGroup>
 
   <ItemGroup>
@@ -21,6 +22,10 @@
   </ItemGroup>
 
   <ItemGroup>
+    <Compile Include="../HPD-Environment.ProviderConformance/AgentEnvironmentConformanceTests.cs"
+             Link="ProviderConformance/AgentEnvironmentConformanceTests.cs" />
+    <Compile Include="../HPD-Environment.ProviderConformance/LinuxSandboxConformanceTests.cs"
+             Link="ProviderConformance/LinuxSandboxConformanceTests.cs" />
     <Compile Include="../HPD-Environment.ProviderConformance/RuntimeHostProviderConformanceTests.cs"
              Link="ProviderConformance/RuntimeHostProviderConformanceTests.cs" />
     <Compile Include="../HPD-Environment.ProviderConformance/ProviderCapabilityConformanceTests.cs"

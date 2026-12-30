@@ -137,11 +137,6 @@ public sealed class DebugProtocolTransportFactory
                 AllowStdin = true,
                 AllowLocalBinding = localBinding
             },
-            Environment = new EnvironmentAccessPolicy
-            {
-                AllowedVariables = plan.FilteredEnvironment.Keys.ToArray(),
-                StripUnlistedVariables = true
-            },
             Degradation = ProcessIsolationDegradationPolicy.FailClosed
         };
     }

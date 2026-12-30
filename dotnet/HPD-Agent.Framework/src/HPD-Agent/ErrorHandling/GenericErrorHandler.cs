@@ -9,6 +9,9 @@ public class GenericErrorHandler : IProviderErrorHandler
 {
     public ProviderErrorDetails? ParseError(Exception exception)
     {
+        if (exception is HPD.Environment.Contracts.AgentEnvironmentException environment)
+            return new ProviderErrorDetails { Category = ErrorCategory.Unknown, ErrorCode = environment.Code, Message = environment.Message };
+
         // Try to extract HTTP status from common exception types
         int? statusCode = ExtractStatusCode(exception);
         var message = exception.Message;

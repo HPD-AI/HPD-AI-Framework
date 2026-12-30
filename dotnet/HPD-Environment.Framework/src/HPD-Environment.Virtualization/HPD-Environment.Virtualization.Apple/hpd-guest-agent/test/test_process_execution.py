@@ -290,5 +290,146 @@ class ProcessExecutionTests(unittest.TestCase):
             self.agent.get_process("process-concurrent")["finalization_count"])
 
 
+    def start(self, process_id, script, **start):
+        response = self.agent.handle({
+            "RequestId": "start", "SequenceNumber": 1, "Operation": 22,
+            "ProcessStartRequest": {
+                "ProcessId": process_id,
+                "Command": {"FileName": "/bin/sh", "Arguments": ["-c", script]},
+                **start,
+            },
+        })
+        self.assertEqual(0, response["ResponseStatus"], response)
+        self.addCleanup(self.end, process_id)
+
+    def end(self, process_id):
+        popen = self.agent.get_process(process_id)["popen"]
+        if popen.poll() is None:
+            popen.kill()
+        popen.wait()
+
+    def read(self, process_id, after=0):
+        return self.agent.handle({
+            "RequestId": "read", "SequenceNumber": 2, "Operation": 28,
+            "ProcessLifecycleRequest": {"ProcessId": process_id, "AfterOutputSequence": after},
+        })
+
+    def stdin(self, process_id, value=b"", close=False):
+        return self.agent.handle({
+            "RequestId": "stdin", "SequenceNumber": 3, "Operation": 24,
+            "ProcessStdinRequest": {
+                "ProcessId": process_id,
+                "Bytes": base64.b64encode(value).decode("ascii"),
+                "CloseAfterWrite": close,
+            },
+        })
+
+    def wait(self, process_id):
+        return self.agent.handle({
+            "RequestId": "wait", "SequenceNumber": 4, "Operation": 27,
+            "ProcessLifecycleRequest": {"ProcessId": process_id, "TimeoutMilliseconds": 10000},
+        })
+
+    def read_until(self, process_id, expected, after=0):
+        value = b""
+        deadline = time.monotonic() + 5.0
+        while value != expected and time.monotonic() < deadline:
+            event = self.read(process_id, after).get("ProcessOutputEvent")
+            if event is None:
+                time.sleep(0.01)
+                continue
+            value += base64.b64decode(event["Bytes"])
+            after = event["Sequence"]
+        self.assertEqual(expected, value)
+        return after
+
+    def test_a_running_command_shows_what_it_wrote_and_takes_an_answer(self):
+        self.start("ask", "printf 'name? '; read name; printf \"hello $name\"")
+
+        after = self.read_until("ask", b"name? ")
+        self.stdin("ask", b"ann\n")
+
+        self.read_until("ask", b"hello ann", after)
+
+    def test_output_that_is_held_is_complete_and_fits_the_helper(self):
+        self.start("long", "head -c 3000000 /dev/zero | tr '\\0' x; echo end >&2", HoldOutput=True)
+
+        total, errors, after, largest = 0, b"", 0, 0
+        while True:
+            response = self.read("long", after)
+            largest = max(largest, len(json.dumps(response)))
+            event = response.get("ProcessOutputEvent")
+            if event is None:
+                if response["ProcessStatusResponse"]["ProcessPhase"] == 6:
+                    break
+                time.sleep(0.001)
+                continue
+            self.assertFalse(event["Flags"] & 2, "output was lost")
+            value = base64.b64decode(event["Bytes"])
+            after = event["Sequence"]
+            if event["Stream"] == 0:
+                total += len(value)
+            else:
+                errors += value
+
+        self.assertEqual((3000000, b"end\n"), (total, errors))
+        self.assertLess(largest, 65536)
+        self.assertLess(len(json.dumps(self.wait("long"))), 65536)
+
+    def test_input_that_nobody_reads_does_not_block(self):
+        self.start("deaf", "exec sleep 30")
+
+        response = None
+        for _ in range(40):
+            response = self.stdin("deaf", b"x" * 49152)
+            if response["ResponseStatus"] != 0:
+                break
+
+        self.assertEqual("AppleVirtualization.GuestAgentProcessStdinFull", response["Error"]["Code"])
+        self.assertTrue(response["Error"]["Retryable"])
+
+    def test_long_input_arrives_whole(self):
+        self.start("count", "wc -c")
+
+        for _ in range(30):
+            while self.stdin("count", b"x" * 49152)["ResponseStatus"] != 0:
+                time.sleep(0.01)
+        self.stdin("count", close=True)
+
+        output = self.wait("count")["ProcessStatusResponse"]["Result"]["Output"]["Stdout"]
+        self.assertEqual(30 * 49152, int(base64.b64decode(output["CapturedBytes"])))
+
+    def test_a_stop_is_as_hard_as_was_asked(self):
+        def stop(process_id, **request):
+            self.agent.handle({
+                "RequestId": "stop", "SequenceNumber": 5, "Operation": 26,
+                "ProcessStopRequest": {"ProcessId": process_id, **request},
+            })
+            return self.wait(process_id)["ProcessStatusResponse"]["Result"]["ExitCode"]
+
+        polite = "trap 'exit 7' TERM; printf ready; while :; do sleep 0.05; done"
+        rude = "trap '' TERM; printf ready; while :; do sleep 0.05; done"
+        for process_id, script in (("polite", polite), ("rude", rude), ("killed", polite)):
+            self.start(process_id, script)
+            self.read_until(process_id, b"ready")
+
+        self.assertEqual(7, stop("polite", Kind=0))
+        self.assertEqual(-9, stop("rude", Kind=2, GraceMilliseconds=100))
+        self.assertEqual(-9, stop("killed", Kind=1))
+
+    def test_a_command_that_needs_isolation_is_refused(self):
+        for mode in (2, "Isolated"):
+            response = self.agent.handle({
+                "RequestId": "start", "SequenceNumber": 1, "Operation": 22,
+                "ProcessStartRequest": {
+                    "ProcessId": "isolated",
+                    "Command": {"FileName": "/bin/true"},
+                    "Isolation": {"Mode": mode},
+                },
+            })
+            self.assertEqual("AppleVirtualization.GuestAgentProcessIsolationUnsupported", response["Error"]["Code"])
+            self.assertIsNone(self.agent.get_process("isolated"))
+
+
 if __name__ == "__main__":
     unittest.main()

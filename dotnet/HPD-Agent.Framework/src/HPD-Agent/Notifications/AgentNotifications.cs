@@ -29,12 +29,13 @@ public sealed record AgentNotification
 }
 
 /// <summary>
-/// Where a notification came from. A closed union: <see cref="OperationNotificationSource"/> or
-/// <see cref="HarnessNotificationSource"/>; a new case is a deliberate addition.
+/// Where a notification came from. A closed union: <see cref="OperationNotificationSource"/>,
+/// <see cref="HarnessNotificationSource"/> or <see cref="EnvironmentNotificationSource"/>; a new case is a deliberate addition.
 /// </summary>
 [JsonPolymorphic(TypeDiscriminatorPropertyName = "source", IgnoreUnrecognizedTypeDiscriminators = false)]
 [JsonDerivedType(typeof(OperationNotificationSource), "operation")]
 [JsonDerivedType(typeof(HarnessNotificationSource), "harness")]
+[JsonDerivedType(typeof(EnvironmentNotificationSource), "environment")]
 public abstract record AgentNotificationSource
 {
     private protected AgentNotificationSource()
@@ -121,6 +122,30 @@ public sealed record HarnessNotificationSource(string Harness, string Topic) : A
     {
         ValidateField(Harness, 256, nameof(Harness));
         ValidateField(Topic, 256, nameof(Topic));
+    }
+}
+
+/// <summary>Something changed in the runtime's environment.</summary>
+/// <param name="PartKind">What changed, such as <c>sandbox</c>.</param>
+/// <param name="PartName">Its name in the environment.</param>
+public sealed record EnvironmentNotificationSource(string PartKind, string PartName) : AgentNotificationSource
+{
+    internal override string DefaultDeduplicationKey => "environment:" + PartKind + "/" + PartName;
+
+    internal override string Kind => "environment";
+
+    internal override IEnumerable<KeyValuePair<string, string>> LabelAttributes()
+    {
+        yield return new(PartKind, PartName);
+    }
+
+    internal override void Validate()
+    {
+        // The kind is the label's attribute name.
+        ValidateField(PartKind, 64, nameof(PartKind));
+        if (!PartKind.All(char.IsAsciiLetter))
+            throw new ArgumentException("A part kind is one word of ASCII letters.", nameof(PartKind));
+        ValidateField(PartName, 256, nameof(PartName));
     }
 }
 
@@ -336,13 +361,16 @@ internal sealed class AgentNotificationDispatcher : IDisposable
             ? notification.Source.DefaultDeduplicationKey
             : notification.Delivery.DeduplicationKey;
 
-    /// <summary>Applies the delivery rules to one notification and delivers it, or records why it was not.</summary>
-    internal ValueTask NotifyAsync(AgentNotification notification, AgentNotificationAddress address)
+    /// <summary>
+    /// Applies the delivery rules to one notification and delivers it, or records why it was not. A turn it starts keeps
+    /// <paramref name="limits"/>, those of the run it comes from.
+    /// </summary>
+    internal ValueTask NotifyAsync(AgentNotification notification, AgentNotificationAddress address, RunLimits? limits = null)
     {
         ArgumentNullException.ThrowIfNull(notification);
         ArgumentNullException.ThrowIfNull(notification.Source);
         ArgumentNullException.ThrowIfNull(notification.Delivery);
-        return TrackAsync(() => HandleAsync(notification, address));
+        return TrackAsync(() => HandleAsync(notification, address, limits));
     }
 
     /// <summary>Records that a producer suppressed a notification before it reached the dispatcher's own rules.</summary>
@@ -376,7 +404,7 @@ internal sealed class AgentNotificationDispatcher : IDisposable
         }
     }
 
-    private async ValueTask HandleAsync(AgentNotification notification, AgentNotificationAddress address)
+    private async ValueTask HandleAsync(AgentNotification notification, AgentNotificationAddress address, RunLimits? limits)
     {
         var delivery = notification.Delivery;
         var decision = await EvaluateAsync(ScopedKey(address, KeyOf(notification)), delivery).ConfigureAwait(false);
@@ -412,7 +440,8 @@ internal sealed class AgentNotificationDispatcher : IDisposable
             SessionId = address.SessionId,
             ThreadId = address.ThreadId,
             RunConfig = runConfig,
-            SubAgentRunConfigs = subAgentRunConfigs
+            SubAgentRunConfigs = subAgentRunConfigs,
+            Limits = limits?.ToContinue()
         };
         var replaced = new List<AgentNotification>();
         try

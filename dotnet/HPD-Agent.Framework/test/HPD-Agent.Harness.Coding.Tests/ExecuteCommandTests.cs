@@ -375,7 +375,7 @@ public sealed class ExecuteCommandTests : IDisposable
         var runConfig = CreateWorkspaceRunConfig();
         var registry = new RuntimeCapabilityRegistry();
         RegisterProcessExecution(registry, new FakeProcessProvider(), runConfig);
-        var workspace = registry.GetRequired<HPD.Agent.Sandbox.RuntimeWorkspaceBinding>();
+        var workspace = registry.GetRequired<HPD.Agent.Middleware.RuntimeWorkspaceBinding>();
         var process = registry.GetRequired<RuntimeProcessExecutionBinding>();
         var shell = new EnvironmentContextConfig { ShellExecutableOverride = "/bin/zsh" };
         var sandboxed = ExecuteCommandPermissionAnalyzer.Analyze(

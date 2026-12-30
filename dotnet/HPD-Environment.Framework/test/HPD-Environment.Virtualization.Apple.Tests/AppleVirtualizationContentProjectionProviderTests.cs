@@ -26,7 +26,6 @@ public sealed class AppleVirtualizationContentProjectionProviderTests : IDisposa
         (AppleVirtualizationContentProjectionProvider provider, FakeAppleVirtualizationHelperClient helper, AppleVirtualizationProviderStateLedger ledger, TargetHandle<RuntimeHost> host) = CreateProvider();
         ResourceMetadata<ContentProjection> metadata = AppleVirtualizationContractFixtures.Metadata<ContentProjection>("projection-read-only", "content-projection");
         ContentProjectionSpec spec = ProjectionSpec(AccessMode.ReadOnly);
-        helper.EnqueueResponse(ProjectionResponse(AppleVirtualizationHelperOperation.ProjectionConfigure, metadata.Id.Value, ContentProjectionPhase.Projecting));
         helper.EnqueueResponse(ProjectionResponse(AppleVirtualizationHelperOperation.ProjectionMount, metadata.Id.Value, ContentProjectionPhase.Projected));
 
         ContentProjectionStatus status = await provider.ProjectAsync(metadata, spec, host, unit: null, CancellationToken.None);
@@ -41,7 +40,6 @@ public sealed class AppleVirtualizationContentProjectionProviderTests : IDisposa
             condition.Type == AppleVirtualizationContentProjectionProvider.GuestMountVerifiedCondition &&
             condition.Status == ConditionStatus.False);
         helper.Requests.Select(request => request.Operation).Should().Equal(
-            AppleVirtualizationHelperOperation.ProjectionConfigure,
             AppleVirtualizationHelperOperation.ProjectionMount);
         ledger.TryGetContentProjection(new ResourceRef<ContentProjection>(metadata.Id, metadata.Scope, metadata.Generation)).Succeeded.Should().BeTrue();
     }
@@ -52,7 +50,6 @@ public sealed class AppleVirtualizationContentProjectionProviderTests : IDisposa
         (AppleVirtualizationContentProjectionProvider provider, FakeAppleVirtualizationHelperClient helper, _, TargetHandle<RuntimeHost> host) = CreateProvider();
         ResourceMetadata<ContentProjection> metadata = AppleVirtualizationContractFixtures.Metadata<ContentProjection>("projection-verified", "content-projection");
         ContentProjectionSpec spec = ProjectionSpec(AccessMode.ReadOnly);
-        helper.EnqueueResponse(ProjectionResponse(AppleVirtualizationHelperOperation.ProjectionConfigure, metadata.Id.Value, ContentProjectionPhase.Projecting));
         helper.EnqueueResponse(ProjectionResponse(
             AppleVirtualizationHelperOperation.ProjectionMount,
             metadata.Id.Value,
@@ -76,7 +73,6 @@ public sealed class AppleVirtualizationContentProjectionProviderTests : IDisposa
         AppleVirtualizationLedgerEntry<ExecutionUnit, ExecutionUnitStatus> unit = SeedUnit(ledger);
         ResourceMetadata<ContentProjection> metadata = AppleVirtualizationContractFixtures.Metadata<ContentProjection>("projection-unit-owned", "content-projection");
         ContentProjectionSpec spec = ProjectionSpec(AccessMode.ReadOnly);
-        helper.EnqueueResponse(ProjectionResponse(AppleVirtualizationHelperOperation.ProjectionConfigure, metadata.Id.Value, ContentProjectionPhase.Projecting));
         helper.EnqueueResponse(ProjectionResponse(
             AppleVirtualizationHelperOperation.ProjectionMount,
             metadata.Id.Value,
@@ -97,7 +93,6 @@ public sealed class AppleVirtualizationContentProjectionProviderTests : IDisposa
         AppleVirtualizationLedgerEntry<ExecutionUnit, ExecutionUnitStatus> unit = SeedUnit(ledger);
         ResourceMetadata<ContentProjection> metadata = AppleVirtualizationContractFixtures.Metadata<ContentProjection>("projection-host-shared", "content-projection");
         ContentProjectionSpec spec = ProjectionSpec(AccessMode.ReadOnly);
-        helper.EnqueueResponse(ProjectionResponse(AppleVirtualizationHelperOperation.ProjectionConfigure, metadata.Id.Value, ContentProjectionPhase.Projecting));
         helper.EnqueueResponse(ProjectionResponse(
             AppleVirtualizationHelperOperation.ProjectionMount,
             metadata.Id.Value,
@@ -147,7 +142,6 @@ public sealed class AppleVirtualizationContentProjectionProviderTests : IDisposa
                 AllowDirectSourceMutation = true,
             },
         };
-        helper.EnqueueResponse(ProjectionResponse(AppleVirtualizationHelperOperation.ProjectionConfigure, metadata.Id.Value, ContentProjectionPhase.Projecting));
         helper.EnqueueResponse(ProjectionResponse(
             AppleVirtualizationHelperOperation.ProjectionMount,
             metadata.Id.Value,
@@ -213,7 +207,6 @@ public sealed class AppleVirtualizationContentProjectionProviderTests : IDisposa
                 Cache = CacheBehavior.Unknown,
             },
         };
-        helper.EnqueueResponse(ProjectionResponse(AppleVirtualizationHelperOperation.ProjectionConfigure, metadata.Id.Value, ContentProjectionPhase.Projecting));
         helper.EnqueueResponse(ProjectionResponse(
             AppleVirtualizationHelperOperation.ProjectionMount,
             metadata.Id.Value,
@@ -237,7 +230,6 @@ public sealed class AppleVirtualizationContentProjectionProviderTests : IDisposa
         (AppleVirtualizationContentProjectionProvider provider, FakeAppleVirtualizationHelperClient helper, _, TargetHandle<RuntimeHost> host) = CreateProvider();
         ResourceMetadata<ContentProjection> metadata = AppleVirtualizationContractFixtures.Metadata<ContentProjection>("projection-guest-not-ready", "content-projection");
         ContentProjectionSpec spec = ProjectionSpec(AccessMode.ReadOnly);
-        helper.EnqueueResponse(ProjectionResponse(AppleVirtualizationHelperOperation.ProjectionConfigure, metadata.Id.Value, ContentProjectionPhase.Projecting));
         helper.EnqueueResponse(ProjectionResponse(
             AppleVirtualizationHelperOperation.ProjectionMount,
             metadata.Id.Value,
@@ -263,7 +255,6 @@ public sealed class AppleVirtualizationContentProjectionProviderTests : IDisposa
         (AppleVirtualizationContentProjectionProvider provider, FakeAppleVirtualizationHelperClient helper, _, TargetHandle<RuntimeHost> host) = CreateProvider();
         ResourceMetadata<ContentProjection> metadata = AppleVirtualizationContractFixtures.Metadata<ContentProjection>("projection-configured-not-visible", "content-projection");
         ContentProjectionSpec spec = ProjectionSpec(AccessMode.ReadOnly);
-        helper.EnqueueResponse(ProjectionResponse(AppleVirtualizationHelperOperation.ProjectionConfigure, metadata.Id.Value, ContentProjectionPhase.Projecting));
         helper.EnqueueResponse(ProjectionResponse(
             AppleVirtualizationHelperOperation.ProjectionMount,
             metadata.Id.Value,
@@ -297,7 +288,6 @@ public sealed class AppleVirtualizationContentProjectionProviderTests : IDisposa
                 AllowDirectSourceMutation = true,
             },
         };
-        helper.EnqueueResponse(ProjectionResponse(AppleVirtualizationHelperOperation.ProjectionConfigure, metadata.Id.Value, ContentProjectionPhase.Projecting));
         helper.EnqueueResponse(ProjectionResponse(
             AppleVirtualizationHelperOperation.ProjectionMount,
             metadata.Id.Value,
@@ -346,7 +336,6 @@ public sealed class AppleVirtualizationContentProjectionProviderTests : IDisposa
             writeEffect: ProjectionWriteEffect.DirectSourceMutation,
             coherence: CoherenceClass.Strong,
             cache: CacheBehavior.WriteThrough);
-        helper.EnqueueResponse(ProjectionResponse(AppleVirtualizationHelperOperation.ProjectionConfigure, metadata.Id.Value, ContentProjectionPhase.Projecting));
         helper.EnqueueResponse(ProjectionResponse(
             AppleVirtualizationHelperOperation.ProjectionMount,
             metadata.Id.Value,
@@ -383,7 +372,6 @@ public sealed class AppleVirtualizationContentProjectionProviderTests : IDisposa
             DateTimeOffset.UtcNow,
             metadata.Generation,
             DiagnosticSeverity.Warning);
-        helper.EnqueueResponse(ProjectionResponse(AppleVirtualizationHelperOperation.ProjectionConfigure, metadata.Id.Value, ContentProjectionPhase.Projecting));
         helper.EnqueueResponse(ProjectionResponse(
             AppleVirtualizationHelperOperation.ProjectionMount,
             metadata.Id.Value,
@@ -412,7 +400,6 @@ public sealed class AppleVirtualizationContentProjectionProviderTests : IDisposa
         (AppleVirtualizationContentProjectionProvider provider, FakeAppleVirtualizationHelperClient helper, _, TargetHandle<RuntimeHost> host) = CreateProvider();
         ResourceMetadata<ContentProjection> metadata = AppleVirtualizationContractFixtures.Metadata<ContentProjection>("projection-coherence-unknown", "content-projection");
         ContentProjectionSpec spec = ProjectionSpec(AccessMode.ReadOnly);
-        helper.EnqueueResponse(ProjectionResponse(AppleVirtualizationHelperOperation.ProjectionConfigure, metadata.Id.Value, ContentProjectionPhase.Projecting));
         helper.EnqueueResponse(ProjectionResponse(
             AppleVirtualizationHelperOperation.ProjectionMount,
             metadata.Id.Value,
@@ -443,7 +430,6 @@ public sealed class AppleVirtualizationContentProjectionProviderTests : IDisposa
         (AppleVirtualizationContentProjectionProvider provider, FakeAppleVirtualizationHelperClient helper, _, TargetHandle<RuntimeHost> host) = CreateProvider();
         ResourceMetadata<ContentProjection> metadata = AppleVirtualizationContractFixtures.Metadata<ContentProjection>("projection-malformed", "content-projection");
         ContentProjectionSpec spec = ProjectionSpec(AccessMode.ReadOnly);
-        helper.EnqueueResponse(ProjectionResponse(AppleVirtualizationHelperOperation.ProjectionConfigure, metadata.Id.Value, ContentProjectionPhase.Projecting));
         helper.EnqueueResponse(new AppleVirtualizationHelperEnvelope
         {
             MessageType = AppleVirtualizationHelperMessageType.Response,
@@ -475,7 +461,6 @@ public sealed class AppleVirtualizationContentProjectionProviderTests : IDisposa
         (AppleVirtualizationContentProjectionProvider provider, FakeAppleVirtualizationHelperClient helper, _, TargetHandle<RuntimeHost> host) = CreateProvider("guest-boot-a:1");
         ResourceMetadata<ContentProjection> metadata = AppleVirtualizationContractFixtures.Metadata<ContentProjection>("projection-reboot-mismatch", "content-projection");
         ContentProjectionSpec spec = ProjectionSpec(AccessMode.ReadOnly);
-        helper.EnqueueResponse(ProjectionResponse(AppleVirtualizationHelperOperation.ProjectionConfigure, metadata.Id.Value, ContentProjectionPhase.Projecting));
         helper.EnqueueResponse(ProjectionResponse(
             AppleVirtualizationHelperOperation.ProjectionMount,
             metadata.Id.Value,
@@ -532,7 +517,6 @@ public sealed class AppleVirtualizationContentProjectionProviderTests : IDisposa
         (AppleVirtualizationContentProjectionProvider provider, FakeAppleVirtualizationHelperClient helper, AppleVirtualizationProviderStateLedger ledger, TargetHandle<RuntimeHost> host) = CreateProvider();
         ResourceMetadata<ContentProjection> metadata = AppleVirtualizationContractFixtures.Metadata<ContentProjection>("projection-sync-unverified", "content-projection");
         ContentProjectionSpec spec = ProjectionSpec(AccessMode.ReadOnly);
-        helper.EnqueueResponse(ProjectionResponse(AppleVirtualizationHelperOperation.ProjectionConfigure, metadata.Id.Value, ContentProjectionPhase.Projecting));
         helper.EnqueueResponse(ProjectionResponse(AppleVirtualizationHelperOperation.ProjectionMount, metadata.Id.Value, ContentProjectionPhase.Projected));
         await provider.ProjectAsync(metadata, spec, host, unit: null, CancellationToken.None);
         ResourceRef<ContentProjection> resource = new(metadata.Id, metadata.Scope, metadata.Generation);
@@ -946,12 +930,11 @@ public sealed class AppleVirtualizationContentProjectionProviderTests : IDisposa
     }
 
     [Fact]
-    public async Task Release_sends_projection_release_and_removes_ledger_entry()
+    public async Task Release_forgets_the_projection_and_leaves_the_guests_mount()
     {
         (AppleVirtualizationContentProjectionProvider provider, FakeAppleVirtualizationHelperClient helper, AppleVirtualizationProviderStateLedger ledger, TargetHandle<RuntimeHost> host) = CreateProvider();
         ResourceMetadata<ContentProjection> metadata = AppleVirtualizationContractFixtures.Metadata<ContentProjection>("projection-release", "content-projection");
         ContentProjectionSpec spec = ProjectionSpec(AccessMode.ReadOnly);
-        helper.EnqueueResponse(ProjectionResponse(AppleVirtualizationHelperOperation.ProjectionConfigure, metadata.Id.Value, ContentProjectionPhase.Projecting));
         helper.EnqueueResponse(ProjectionResponse(
             AppleVirtualizationHelperOperation.ProjectionMount,
             metadata.Id.Value,
@@ -963,8 +946,31 @@ public sealed class AppleVirtualizationContentProjectionProviderTests : IDisposa
 
         await provider.ReleaseAsync(handle, CancellationToken.None);
 
-        helper.Requests.Last().Operation.Should().Be(AppleVirtualizationHelperOperation.ProjectionRelease);
+        helper.Requests.Should().ContainSingle().Which.Operation.Should().Be(AppleVirtualizationHelperOperation.ProjectionMount);
         ledger.TryGetContentProjection(resource).Succeeded.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task A_folder_the_guest_was_not_started_with_is_refused_without_asking_the_guest()
+    {
+        (AppleVirtualizationContentProjectionProvider provider, FakeAppleVirtualizationHelperClient helper, _, TargetHandle<RuntimeHost> host) = CreateProvider();
+        DirectoryInfo other = Directory.CreateTempSubdirectory("hpd-not-shared-");
+        try
+        {
+            ContentProjectionSpec spec = ProjectionSpec(AccessMode.ReadOnly);
+            ContentProjectionStatus status = await provider.ProjectAsync(
+                AppleVirtualizationContractFixtures.Metadata<ContentProjection>("projection-other", "content-projection"),
+                spec with { Source = spec.Source with { HostPath = new HostPathSelection(new HostPath(other.FullName), HostPathKind.Directory) } },
+                host, unit: null, CancellationToken.None);
+
+            status.Phase.Should().Be(ResourcePhase.Failed);
+            status.Diagnostics.Should().ContainSingle(diagnostic => diagnostic.Code.Value == "AppleVirtualization.HostPathNotShared");
+            helper.Requests.Should().BeEmpty();
+        }
+        finally
+        {
+            other.Delete(recursive: true);
+        }
     }
 
     public void Dispose()
@@ -992,7 +998,7 @@ public sealed class AppleVirtualizationContentProjectionProviderTests : IDisposa
             },
         });
 
-        return (new AppleVirtualizationContentProjectionProvider(helper, ledger), helper, ledger, host.TargetHandle);
+        return (new AppleVirtualizationContentProjectionProvider(helper, ledger, [new() { Tag = "hpd-share", HostPath = _hostPath, ReadOnly = false }]), helper, ledger, host.TargetHandle);
     }
 
     private async Task ProjectVerifiedAsync(
@@ -1002,7 +1008,6 @@ public sealed class AppleVirtualizationContentProjectionProviderTests : IDisposa
         ContentProjectionSpec spec,
         TargetHandle<RuntimeHost> host)
     {
-        helper.EnqueueResponse(ProjectionResponse(AppleVirtualizationHelperOperation.ProjectionConfigure, metadata.Id.Value, ContentProjectionPhase.Projecting));
         helper.EnqueueResponse(ProjectionResponse(
             AppleVirtualizationHelperOperation.ProjectionMount,
             metadata.Id.Value,

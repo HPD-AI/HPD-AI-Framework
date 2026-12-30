@@ -4,7 +4,6 @@ using System.Diagnostics;
 using System.Globalization;
 using System.Text;
 using System.Xml;
-using HPD.Agent.Sandbox;
 using HPD.Agent.Middleware;
 using HPD.Agent.ToolHarness.Coding;
 using HPD.Environment.Contracts;

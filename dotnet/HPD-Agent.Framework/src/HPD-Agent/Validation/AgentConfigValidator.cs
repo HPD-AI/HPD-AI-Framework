@@ -41,10 +41,15 @@ public static class AgentConfigValidator
         AgentConfig config,
         AgentConfigValidationLimits? hostLimits,
         AgentRuntimeComposition composition)
+        => ValidateAndThrow(config, hostLimits, composition, agentId: null);
+
+    /// <summary>Like the public overload; the error names the agent, because a runtime has several.</summary>
+    internal static void ValidateAndThrow(
+        AgentConfig config, AgentConfigValidationLimits? hostLimits, AgentRuntimeComposition composition, string? agentId)
     {
         var errors = Validate(config, hostLimits, composition);
         if (errors.Count > 0)
-            throw new ValidationException(errors);
+            throw new ValidationException(errors, agentId);
     }
 
     /// <summary>
@@ -499,14 +504,19 @@ public class ValidationException : Exception
     public IReadOnlyList<string> Errors { get; }
 
     public ValidationException(IReadOnlyList<string> errors)
-        : base(FormatMessage(errors))
+        : this(errors, null)
+    {
+    }
+
+    internal ValidationException(IReadOnlyList<string> errors, string? agentId)
+        : base(FormatMessage(errors, agentId))
     {
         Errors = errors;
     }
 
-    private static string FormatMessage(IReadOnlyList<string> errors)
+    private static string FormatMessage(IReadOnlyList<string> errors, string? agentId)
     {
-        return $"Validation failed with {errors.Count} error(s):{System.Environment.NewLine}" +
+        return $"Validation{(agentId is null ? "" : $" of agent '{agentId}'")} failed with {errors.Count} error(s):{System.Environment.NewLine}" +
                string.Join(System.Environment.NewLine, errors.Select(e => $"  - {e}"));
     }
 }

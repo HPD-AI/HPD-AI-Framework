@@ -37,8 +37,8 @@ internal sealed class McpRemoteTaskAdapter : IMcpRemoteTaskAdapter
 
         var provider = new McpTaskProvider(
             operations, request.InvocationOptions.RecoveryReferenceProtector);
-        var started = await provider.StartAsync(
-            request.Client,
+        var started = await request.Runtime.UseClientAsync(request.ServerConfig, context, client => provider.StartAsync(
+            client,
             request.ServerConfig.Name,
             new CallToolRequestParams
             {
@@ -52,7 +52,7 @@ internal sealed class McpRemoteTaskAdapter : IMcpRemoteTaskAdapter
             context.InvocationSnapshot,
             context.ThreadExecutionId,
             context,
-            cancellationToken).ConfigureAwait(false);
+            cancellationToken).AsTask(), cancellationToken).ConfigureAwait(false);
 
         return started.Receipt is not null
             ? new AgentInvocationResult

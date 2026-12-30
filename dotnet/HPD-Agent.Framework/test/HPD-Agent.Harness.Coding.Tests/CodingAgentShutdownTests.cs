@@ -1,7 +1,6 @@
 using System.Collections.Concurrent;
 using System.Runtime.CompilerServices;
 using HPD.Agent.Middleware;
-using HPD.Agent.Sandbox;
 using HPD.Environment.Contracts;
 using HPD.Environment.HostProcess;
 using HPD.Agent.ToolHarness.Coding.Tests;
@@ -24,16 +23,7 @@ public sealed class CodingAgentShutdownTests
         await using var runtime = await new AgentRuntimeBuilder()
             .WithEventComposition(CodingEventTestCodec.Composition)
             .WithSessionStore(new InMemorySessionStore(CodingEventTestCodec.Codec))
-            .WithSandbox(new HostProcessProviderModule(), new SandboxSessionRequest
-            {
-                Workspaces = [SandboxWorkspaceRequest.HostDirectory(Path.GetTempPath())],
-                Isolation = ProcessIsolationPolicy.Default with
-                {
-                    Mode = OperatingSystem.IsWindows()
-                        ? ProcessIsolationMode.ProviderDefault
-                        : ProcessIsolationMode.Disabled,
-                },
-            })
+            .WithEnvironment(new LocalEnvironment(AppContext.BaseDirectory))
             .WithPermissions()
             .BuildAsync();
         var definition = new AgentConfig

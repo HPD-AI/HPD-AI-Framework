@@ -2,7 +2,6 @@ using System.Security.Cryptography;
 using System.Text;
 using HPD.Agent;
 using HPD.Agent.Middleware;
-using HPD.Agent.Sandbox;
 using HPD.Agent.ToolHarness.Coding;
 using HPD.Environment.Contracts;
 using Microsoft.Extensions.AI;

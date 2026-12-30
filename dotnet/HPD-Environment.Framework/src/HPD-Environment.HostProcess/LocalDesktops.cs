@@ -1,0 +1,128 @@
+namespace HPD.Environment.HostProcess;
+
+using HPD.Environment.Contracts;
+using HPD.Environment.Runtime;
+
+/// <summary>
+/// Desktops on this machine that never touch the user's screen: on Linux a headless one, on Windows a desktop of the unit's own that is never
+/// shown, on macOS the session of an agent account logged in behind the console. Their apps have no network.
+/// </summary>
+internal static class LocalDesktops
+{
+    /// <summary>The script that starts a Linux desktop's parts; it is copied next to the application.</summary>
+    internal static string ScriptPath => Path.Combine(AppContext.BaseDirectory, "Desktop", "hpd-desktop");
+
+    internal static string? Reject(DesktopDefinition desktop)
+    {
+        if (!OperatingSystem.IsLinux() && !OperatingSystem.IsWindows() && !OperatingSystem.IsMacOS())
+            return "a desktop on this machine needs Linux, Windows or macOS.";
+        string? extra =
+            desktop.Screen is not null && !OperatingSystem.IsLinux() ? nameof(desktop.Screen)
+            : desktop.WindowManager is not null && !OperatingSystem.IsLinux() ? nameof(desktop.WindowManager)
+            : (desktop.Account ?? desktop.AccountHome) is not null && !OperatingSystem.IsMacOS() ? nameof(desktop.Account)
+            : null;
+        if (extra is not null)
+            return $"{extra} does not apply to a desktop on this machine.";
+        return OperatingSystem.IsMacOS() && string.IsNullOrWhiteSpace(desktop.Account)
+            ? "on macOS it is the session of an agent account, so set Account."
+            : null;
+    }
+
+    internal static DesktopPlan Plan(DesktopDefinition desktop, SandboxSessionRequest request) =>
+        OperatingSystem.IsWindows() ? Windows(desktop, request)
+        : OperatingSystem.IsMacOS() ? Mac(desktop, request)
+        : Linux(desktop, request);
+
+    /// <remarks>
+    /// Nothing of the host can be reached with the Unix sockets a desktop needs: the network is blocked, which covers abstract sockets, and the
+    /// unit sees the system directories and its own paths, not /run, /var, or the host's /tmp and homes.
+    /// </remarks>
+    internal static DesktopPlan Linux(DesktopDefinition desktop, SandboxSessionRequest request)
+    {
+        if (!File.Exists(ScriptPath))
+            throw new FileNotFoundException("The script that starts a desktop is not next to the application.", ScriptPath);
+        return LinuxDesktop.Plan(desktop, request with
+        {
+            Isolation = request.Isolation with
+            {
+                Filesystem = request.Isolation.Filesystem with
+                {
+                    RootView = FilesystemRootView.SystemOnly,
+                    Rules =
+                    [
+                        .. request.Isolation.Filesystem.Rules,
+                        .. desktop.ReadablePaths.Prepend(Path.GetDirectoryName(ScriptPath)!).Select(Path.GetFullPath).Distinct(StringComparer.Ordinal)
+                            .Select(path => Rule(PathAccessRuleKind.AllowRead, path, "the desktop needs it")),
+                    ],
+                },
+            },
+        }, ScriptPath);
+    }
+
+    /// <remarks>
+    /// Windows draws and runs the desktop itself. A path the apps may read becomes a read-only folder of the unit, which is how an AppContainer
+    /// is given files, and it can save nowhere in the user's own profile. Foreground input cannot reach a desktop that is never shown, and there is no screen to copy; windows can be captured.
+    /// </remarks>
+    internal static DesktopPlan Windows(DesktopDefinition desktop, SandboxSessionRequest request) => new(request with
+    {
+        Isolation = request.Isolation with
+        {
+            Interactive = request.Isolation.Interactive with { PrivateDesktop = true },
+            Violations = request.Isolation.Violations with { Action = ProcessViolationAction.ObserveOnly },
+        },
+        Workspaces =
+        [
+            .. request.Workspaces,
+            // A dot cannot be in the name of a folder an application declared.
+            .. desktop.ReadablePaths.Select(Path.GetFullPath).Distinct(StringComparer.OrdinalIgnoreCase)
+                .Select((path, index) => SandboxWorkspaceRequest.HostDirectory(path, AccessMode.ReadOnly, $"desktop.readable.{index}")),
+        ],
+        Services = AppServices(desktop),
+    }, Home: null);
+
+    /// <remarks>
+    /// The account's session launcher starts the processes there, as that account. Its apps read nothing under /Users but the account's home and
+    /// the readable paths. An administrator sets the account up once with <c>hpd-session-launcher setup</c>.
+    /// </remarks>
+    internal static DesktopPlan Mac(DesktopDefinition desktop, SandboxSessionRequest request)
+    {
+        string account = desktop.Account!;
+        string home = desktop.AccountHome ?? $"/Users/{account}";
+        return new DesktopPlan(request with
+        {
+            Isolation = request.Isolation with
+            {
+                Interactive = request.Isolation.Interactive with { SessionAccount = account },
+                Filesystem = request.Isolation.Filesystem with
+                {
+                    Rules =
+                    [
+                        .. request.Isolation.Filesystem.Rules,
+                        Rule(PathAccessRuleKind.DenyRead, "/Users", "other accounts' homes and shared files"),
+                        Rule(PathAccessRuleKind.AllowRead, home, "the agent account's own home"),
+                        Rule(PathAccessRuleKind.AllowWrite, home, "the agent account's own home"),
+                        .. desktop.ReadablePaths.Select(Path.GetFullPath).Distinct(StringComparer.Ordinal)
+                            .Select(path => Rule(PathAccessRuleKind.AllowRead, path, "the desktop needs it")),
+                    ],
+                },
+            },
+            Services = AppServices(desktop),
+        }, home)
+        {
+            Claim = () => ClaimAccount(account),
+        };
+    }
+
+    /// <summary>Holds an account for one desktop, across processes: two would type over each other in the same session.</summary>
+    internal static IDisposable ClaimAccount(string account, string? directory = null) => HostClaim.Take("desktops", account, error =>
+        new AgentEnvironmentException(
+            EnvironmentErrorCodes.DesktopInUse, $"Another desktop already uses account '{account}'. Close it, or set up another account.", error), directory);
+
+    private static SandboxServiceRequest[] AppServices(DesktopDefinition desktop) => desktop.Apps
+        .Where(app => app.StartWithDesktop)
+        .Select(app => new SandboxServiceRequest { Name = app.Name, Command = app.Command, Restart = SandboxServiceRestart.Never })
+        .ToArray();
+
+    private static PathAccessRule Rule(PathAccessRuleKind kind, string path, string reason) =>
+        new() { Kind = kind, Path = new HostPath(path), Reason = reason };
+}

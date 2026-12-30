@@ -2,13 +2,14 @@ namespace HPD.Environment.HostProcess;
 
 using HPD.Environment.Contracts;
 using HPD.Environment.Runtime;
+using HPD.Environment.Sandboxing;
 
 /// <summary>
 /// Owns the logical namespace used to associate sandboxed processes with one
 /// Host Process execution unit.
 /// </summary>
 internal sealed class HostProcessExecutionUnitProvider(
-    HostProcessProviderState state)
+    HostProcessProviderState state, SandboxIsolationManager isolation)
     : IExecutionUnitProvider
 {
     private static readonly ProviderResourceShape Shape = new(
@@ -55,6 +56,10 @@ internal sealed class HostProcessExecutionUnitProvider(
                 hostLookup.Diagnostic?.Message ??
                 "The Host Process runtime host is not ready."));
         }
+
+        if (OperatingSystem.IsWindows() && (WindowsUnitWorkspaces.Read(spec), HostUnitPrograms.Read(spec)) is var (workspaces, programs) &&
+            workspaces.Count + programs.Count > 0)
+            state.GrantWorkspaces(metadata.Id.Value, workspaces, programs);
 
         ProviderResourceEntry<
             ExecutionUnit,
@@ -109,9 +114,18 @@ internal sealed class HostProcessExecutionUnitProvider(
             ExecutionUnit,
             ExecutionUnitSpec,
             ExecutionUnitStatus>(unit);
-        state.ReleasePrivateTemp(unit.Id.Value);
-        state.ReleaseUnitDesktop(unit.Id.Value);
-        await state.ReleaseUnitSessionAsync(unit.Id.Value).ConfigureAwait(false);
+        try
+        {
+            // On Windows its way out ends here, before the filter it leads to: another one could get the same port.
+            state.ReleaseWorkspaces(unit.Id.Value);
+        }
+        finally
+        {
+            await isolation.CloseSandboxAsync(unit.Id.Value).ConfigureAwait(false);
+            state.ReleasePrivateTemp(unit.Id.Value);
+            state.ReleaseUnitDesktop(unit.Id.Value);
+            await state.ReleaseUnitSessionAsync(unit.Id.Value).ConfigureAwait(false);
+        }
     }
 
     public ValueTask<ExecutionUnitStatus> GetStatusAsync(

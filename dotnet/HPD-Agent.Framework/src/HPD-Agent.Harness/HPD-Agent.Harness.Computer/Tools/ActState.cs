@@ -4,22 +4,19 @@ using HPD.Environment.Contracts;
 namespace HPD.Agent.ToolHarness.Computer;
 
 /// <summary>
-/// What Act keeps for one sandbox session, beside the refs: the input lock, the replay store, and when input was last sent
+/// What Act keeps for one desktop, beside the refs: the input lock, the replay store, and when input was last sent
 /// (what a settle wait counts changes from).
 /// </summary>
 internal sealed class ActState
 {
     private long _lastInputTicks = DateTimeOffset.MinValue.UtcTicks;
 
-    /// <param name="replay">The replay store, when it outlives this state (its own by default).</param>
-    public ActState(ReplayStore? replay = null) => Replay = replay ?? new ReplayStore();
-
     /// <summary>Held for the whole of one Act call: a batch runs without another call's input in between.</summary>
     public SemaphoreSlim Input { get; } = new(1, 1);
 
-    public ReplayStore Replay { get; }
+    public ReplayStore Replay { get; } = new();
 
-    /// <summary>When the last input of this session was sent: what a settle wait counts changes from.</summary>
+    /// <summary>When the last input was sent: what a settle wait counts changes from.</summary>
     public DateTimeOffset LastInput
     {
         get => new(Interlocked.Read(ref _lastInputTicks), TimeSpan.Zero);
@@ -44,7 +41,7 @@ internal sealed class ActState
     /// <summary>A save its app asked something about, until it is answered.</summary>
     public SaveQuestion? SaveAsked { get; set; }
 
-    /// <summary>Called with each app Act opened: it stops with the session.</summary>
+    /// <summary>Called with each app Act opened: it stops with the desktop.</summary>
     public Action<IProcessInvocationHandle>? Opened { get; init; }
 }
 
@@ -58,9 +55,9 @@ internal sealed record CellEdit(ElementIdentity Cell, ActCell? At, ElementIdenti
 internal sealed record SaveQuestion(int ProcessId, IReadOnlySet<WindowId> Before, WindowId? Within);
 
 /// <summary>
-/// Act results by function call id, kept <see cref="ActRules.ReplayKeepMs"/> (physical-vocabulary.yaml act.replay): the
-/// same call delivered again returns its stored result and sends nothing. Ids outlive their results, so a repeat whose
-/// result has gone is told so (replay_unknown) instead of running again.
+/// Act results by the key of the invocation they are of, kept <see cref="ActRules.ReplayKeepMs"/> (physical-vocabulary.yaml act.replay): the
+/// same invocation run again returns its stored result and sends nothing. Keys outlive their results, so a repeat whose
+/// result has gone, or that broke off before it had one, is told so (replay_unknown) instead of running again.
 /// </summary>
 internal sealed class ReplayStore
 {
@@ -69,7 +66,7 @@ internal sealed class ReplayStore
     private readonly Queue<string> _seenOrder = new();
     private readonly object _gate = new();
 
-    /// <summary>Ids remembered after their results are gone; past this the oldest are forgotten.</summary>
+    /// <summary>Keys remembered after their results are gone; past this the oldest are forgotten.</summary>
     public int SeenCapacity { get; init; } = 16_384;
 
     public Func<DateTimeOffset> Clock { get; init; } = () => DateTimeOffset.UtcNow;
@@ -85,17 +82,26 @@ internal sealed class ReplayStore
         }
     }
 
+    /// <summary>The call is about to send input: from here a repeat does not run it again, even when it ends without a result.</summary>
+    public void Begin(string key)
+    {
+        lock (_gate) Remember(key);
+    }
+
     public void Keep(string key, ActResult result)
     {
         lock (_gate)
         {
             _results[key] = (Clock(), result);
-            if (_seen.Add(key))
-            {
-                _seenOrder.Enqueue(key);
-                while (_seenOrder.Count > SeenCapacity) _seen.Remove(_seenOrder.Dequeue());
-            }
+            Remember(key);
         }
+    }
+
+    private void Remember(string key)
+    {
+        if (!_seen.Add(key)) return;
+        _seenOrder.Enqueue(key);
+        while (_seenOrder.Count > SeenCapacity) _seen.Remove(_seenOrder.Dequeue());
     }
 
     private void Evict()

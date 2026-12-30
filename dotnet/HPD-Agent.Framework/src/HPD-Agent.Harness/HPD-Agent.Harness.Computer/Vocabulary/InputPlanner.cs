@@ -244,7 +244,7 @@ internal static class TextTyping
                 shown = now;
                 until = DateTimeOffset.UtcNow + Patience(inserted?.Length ?? editor?.Length ?? 0) is var more && more < latest ? more : latest;
             }
-            if (DateTimeOffset.UtcNow >= until || deadline.Expired) break;
+            if (Readback.Over(until, tries) || deadline.Expired) break;
         }
         if (editor is not null && !(after.IsKnown && Holds()))
         {
@@ -289,7 +289,7 @@ internal static class TextTyping
                 var more = await ValueAsync(accessibility, field, deadline, ct).ConfigureAwait(false) is { IsKnown: true } now ? now.Value!.Length - had : 0;
                 if (more >= count) return true;
                 if (more > most) (most, until) = (more, DateTimeOffset.UtcNow + Patience(text.Length - count + more));
-                if (DateTimeOffset.UtcNow >= until || deadline.Expired) return false;
+                if (Readback.Over(until, turn) || deadline.Expired) return false;
             }
         }
         // An app that is busy with a text can show nothing of it for a while: the more is missing, the longer.

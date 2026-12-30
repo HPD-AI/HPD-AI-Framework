@@ -49,13 +49,13 @@ foreach (RipgrepAsset asset in RipgrepAsset.Official)
         asset.Target,
         new Dictionary<string, string>
         {
-            ["rg"] = binary,
+            [asset.BinaryName] = binary,
         });
     manifests.Add(await CreateManifestAsync(
         asset.Target,
         RipgrepVersion,
         bundle,
-        executablePath: "rg",
+        executablePath: asset.BinaryName,
         loaderPath: null));
 }
 
@@ -323,6 +323,16 @@ sealed record RipgrepAsset(
             "ripgrep-15.1.0-x86_64-unknown-linux-musl.tar.gz",
             "rg",
             "1c9297be4a084eea7ecaedf93eb03d058d6faae29bbc57ecdaf5063921491599"),
+        new(
+            "win-x64",
+            "ripgrep-15.1.0-x86_64-pc-windows-msvc.zip",
+            "rg.exe",
+            "124510b94b6baa3380d051fdf4650eaa80a302c876d611e9dba0b2e18d87493a"),
+        new(
+            "win-arm64",
+            "ripgrep-15.1.0-aarch64-pc-windows-msvc.zip",
+            "rg.exe",
+            "00d931fb5237c9696ca49308818edb76d8eb6fc132761cb2a1bd616b2df02f8e"),
     ];
 }
 

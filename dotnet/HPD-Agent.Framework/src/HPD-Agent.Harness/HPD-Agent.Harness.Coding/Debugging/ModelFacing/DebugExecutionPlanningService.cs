@@ -3,7 +3,6 @@ using System.Globalization;
 using System.Runtime.InteropServices;
 using HPD.Agent.Middleware;
 using HPD.Agent.Security;
-using HPD.Agent.Sandbox;
 using HPD.Agent.ToolHarness.Coding;
 using HPD.Agent.ToolHarness.Coding.Debugging.Protocol;
 using HPD.Environment.Contracts;
@@ -63,12 +62,6 @@ internal sealed class DebugExecutionPlanningService(
     {
         ArgumentNullException.ThrowIfNull(operation);
         var runtime = DebugRuntimeBinding.Capture(context, requireProcessExecution: true);
-        if (!runtime.Capabilities.Attach)
-        {
-            throw new DebugStartPlanningException(
-                "debug_attach_authority_unavailable",
-                "The selected environment cannot prove scoped authority for process attachment.");
-        }
         RuntimeWorkspaceBinding runtimeWorkspace =
             runtime.Workspace ??
             throw new DebugStartPlanningException(
@@ -180,14 +173,6 @@ internal sealed class DebugExecutionPlanningService(
     {
         ArgumentNullException.ThrowIfNull(operation);
         var runtime = DebugRuntimeBinding.Capture(context, requireProcessExecution: true);
-        if (!runtime.Capabilities.AdapterLaunch ||
-            !runtime.Capabilities.Launch ||
-            !runtime.Capabilities.UnitOwnership)
-        {
-            throw new DebugStartPlanningException(
-                "debug_capability_unavailable",
-                "The selected environment cannot launch an adapter and debuggee in one execution unit.");
-        }
         RuntimeWorkspaceBinding runtimeWorkspace =
             runtime.Workspace ??
             throw new DebugStartPlanningException(

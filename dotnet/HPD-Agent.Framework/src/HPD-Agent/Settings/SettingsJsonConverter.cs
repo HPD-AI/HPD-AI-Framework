@@ -23,7 +23,7 @@ public sealed class SettingsJsonConverter<T> : JsonConverter<T> where T : class,
 
 /// <summary>
 /// As <see cref="SettingsJsonConverter{T}"/>, for a member that holds a run's settings (<c>AgentRunConfig.Voice</c>): it reads strictly and also
-/// refuses a definition-only member with its path (<c>voice.greeting</c>), so a run document that sets one fails when it is read.
+/// refuses a definition-only member, or one a run may set only in code, with its path (<c>voice.greeting</c>), so a run document that sets one fails when it is read.
 /// </summary>
 public sealed class RunSettingsJsonConverter<T> : JsonConverter<T> where T : class, ISettings<T>, new()
 {
@@ -35,5 +35,11 @@ public sealed class RunSettingsJsonConverter<T> : JsonConverter<T> where T : cla
     }
 
     /// <inheritdoc />
-    public override void Write(Utf8JsonWriter writer, T value, JsonSerializerOptions options) => Settings.WriteJson(writer, value);
+    public override void Write(Utf8JsonWriter writer, T value, JsonSerializerOptions options)
+    {
+        // Reading it back would refuse it, so writing says so first.
+        if (Settings.CodeOnlyValues(value, T.Section) is [var local, ..])
+            throw Settings.Error("override_not_portable", local.Path, $"{local.Path} can only be chosen in code, so a run configuration that sets it cannot be sent or stored.");
+        Settings.WriteJson(writer, value);
+    }
 }

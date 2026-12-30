@@ -11,7 +11,12 @@ It is intentionally narrow:
 - reports guest network interfaces/routes for endpoint publication;
 - provides a bounded TCP proxy used by real Apple NAT endpoint acceptance when
   the guest address is not directly host-routable;
-- starts and observes guest processes;
+- mounts the folders that were shared with the guest when it started, and says
+  whether each is really mounted;
+- starts guest processes, takes their input in the background and hands out
+  their output in pieces as it is asked for. A process waits when its output
+  is held and nobody takes it. The agent isolates nothing itself: sandboxed
+  commands go to the sandbox programs that are shared with the guest;
 - projects guest engine authority sockets;
 - installs `/hpd/container-smoke` as the smoke command contract.
 - installs `/hpd/container-run` as the argument-safe Docker workload boundary.

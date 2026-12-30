@@ -146,6 +146,13 @@ public sealed class EnvironmentContextMiddlewareTests
     }
 
     [Fact]
+    public void SerializeToXml_NamesTheProgramsOfTheEnvironment_IfItHasAny()
+    {
+        new EnvironmentContext { Programs = ["company", "rg"] }.SerializeToXml().Should().Contain("<provided_commands>company rg</provided_commands>");
+        new EnvironmentContext().SerializeToXml().Should().NotContain("provided_commands");
+    }
+
+    [Fact]
     public void CreateCurrent_UsesShellOverride()
     {
         var context = EnvironmentContext.CreateCurrent(new EnvironmentContextConfig

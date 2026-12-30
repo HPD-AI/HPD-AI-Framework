@@ -8,7 +8,7 @@ namespace HPD.Agent.ToolHarness.Computer.MacOS;
 /// directory is searched: the window gives the full path, and a search would have macOS ask the user about each protected folder.
 /// </summary>
 [SupportedOSPlatform("macos")]
-internal sealed class MacDocuments : IDocumentFiles
+internal sealed class MacDocuments(DocumentScope scope) : IDocumentFiles
 {
     public async ValueTask<DocumentWrites> WrittenAsync(int processId, IReadOnlyList<string> titles, TimeSpan since, Deadline deadline, CancellationToken cancellationToken = default)
     {
@@ -16,7 +16,7 @@ internal sealed class MacDocuments : IDocumentFiles
         var read = await AxCall.Run(() => Read(processId), deadline, cancellationToken).ConfigureAwait(false);
         if (!read.IsKnown) return new([], false, $"the app's windows could not be read: {read}");
         var (documents, asking) = read.Value;
-        return new([.. DocumentFiles.Written(documents, from).OrderBy(f => f.Age)], documents.Count > 0, documents.Count > 0 ? null : "the app does not say which file its window shows", asking);
+        return new([.. DocumentFiles.Written(documents, from, scope).OrderBy(f => f.Age)], documents.Count > 0, documents.Count > 0 ? null : "the app does not say which file its window shows", asking);
     }
 
     private static Evidence<(List<string> Documents, bool Asking)> Read(int processId)

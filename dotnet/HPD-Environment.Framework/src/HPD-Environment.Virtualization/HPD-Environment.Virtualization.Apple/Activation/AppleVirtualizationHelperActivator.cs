@@ -267,14 +267,6 @@ internal sealed class AppleVirtualizationHelperActivator :
         return SendCoreAsync(request, cancellationToken);
     }
 
-    public async IAsyncEnumerable<AppleVirtualizationHelperEnvelope> ReadEventsAsync(
-        [EnumeratorCancellation] CancellationToken cancellationToken = default)
-    {
-        await Task.CompletedTask.ConfigureAwait(false);
-        cancellationToken.ThrowIfCancellationRequested();
-        yield break;
-    }
-
     public async ValueTask DisposeAsync()
     {
         if (_disposed)

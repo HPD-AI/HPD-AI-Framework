@@ -2,7 +2,6 @@ namespace HPDOS.ToolHarnesses.Middleware;
 
 using HPD.Environment.Contracts;
 using HPD.Agent.Middleware;
-using HPD.Agent.Sandbox;
 using System.Text;
 
 public sealed class StaticCommandLanguageServerProvider(

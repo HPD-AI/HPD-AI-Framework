@@ -18,6 +18,10 @@ internal sealed class ProcessWorkspaceFileStore
       IAsyncDisposable
 {
     private const int MaxCapturedBytes = 4 * 1024 * 1024;
+    /// <summary>What its commands run under: the unit already is the limit.</summary>
+    internal static readonly ProcessIsolationPolicy Isolation =
+        ProcessIsolationPolicy.Default with { Mode = ProcessIsolationMode.Disabled };
+
     private readonly WorkspaceRootId _rootId;
     private readonly string _root;
     private readonly AccessMode _access;
@@ -25,11 +29,8 @@ internal sealed class ProcessWorkspaceFileStore
     private readonly IProcessProvider _process;
     private readonly TargetHandle<ExecutionUnit> _unit;
     private readonly string _providerName;
-    private readonly IWorkspaceRipgrepToolProvisioner? _ripgrepToolProvisioner;
     private readonly bool _enableRipgrep;
     private readonly SemaphoreSlim _mutationGate = new(1, 1);
-    private WorkspaceRipgrepTool? _ripgrepTool;
-    private bool _ripgrepToolResolutionAttempted;
     private bool _disposed;
 
     public ProcessWorkspaceFileStore(
@@ -40,8 +41,7 @@ internal sealed class ProcessWorkspaceFileStore
         IProcessProvider process,
         TargetHandle<ExecutionUnit> unit,
         string providerName,
-        bool enableRipgrep = true,
-        IWorkspaceRipgrepToolProvisioner? ripgrepToolProvisioner = null)
+        bool enableRipgrep = true)
     {
         _rootId = rootId;
         _root = root;
@@ -53,7 +53,6 @@ internal sealed class ProcessWorkspaceFileStore
             ? "Environment"
             : providerName;
         _enableRipgrep = enableRipgrep;
-        _ripgrepToolProvisioner = ripgrepToolProvisioner;
     }
 
     /// <summary>
@@ -818,12 +817,7 @@ internal sealed class ProcessWorkspaceFileStore
             : "./" + RelativeToRoot(guestRoot);
         IReadOnlyList<string> arguments =
             WorkspaceRipgrep.BuildArguments(request, searchPath);
-        WorkspaceRipgrepTool? tool =
-            await ResolveRipgrepToolAsync(cancellationToken)
-                .ConfigureAwait(false);
-        string script = WorkspaceRipgrep.BuildCommand(
-            tool,
-            arguments);
+        string script = WorkspaceRipgrep.BuildCommand(arguments);
         ProcessRunResult result;
         try
         {
@@ -863,13 +857,11 @@ internal sealed class ProcessWorkspaceFileStore
             Encoding.UTF8.GetString(result.Stderr),
             path =>
             {
-                string normalized = path.Replace('\\', '/')
-                    .TrimStart('.', '/');
                 try
                 {
                     return new WorkspacePath(
                         _rootId,
-                        NormalizeRelative(normalized));
+                        NormalizeRelative(path));
                 }
                 catch (UnauthorizedAccessException)
                 {
@@ -892,39 +884,6 @@ internal sealed class ProcessWorkspaceFileStore
             Message = resultSet.Message ??
                 (timedOut ? "timeout" : null),
         };
-    }
-
-    private async ValueTask<WorkspaceRipgrepTool?>
-        ResolveRipgrepToolAsync(
-            CancellationToken cancellationToken)
-    {
-        if (_ripgrepToolResolutionAttempted)
-        {
-            return _ripgrepTool;
-        }
-        if (_ripgrepToolProvisioner is null)
-        {
-            _ripgrepToolResolutionAttempted = true;
-            return null;
-        }
-        try
-        {
-            _ripgrepTool = await _ripgrepToolProvisioner
-                .EnsureAsync(cancellationToken)
-                .ConfigureAwait(false);
-        }
-        catch (Exception exception) when (
-            exception is IOException or
-                InvalidOperationException or
-                System.ComponentModel.Win32Exception)
-        {
-            _ripgrepTool = null;
-        }
-        finally
-        {
-            _ripgrepToolResolutionAttempted = true;
-        }
-        return _ripgrepTool;
     }
 
     private static Regex CreateSearchRegex(
@@ -1482,10 +1441,7 @@ internal sealed class ProcessWorkspaceFileStore
                 StopOnRunCancellation = true,
                 Timeout = timeout,
             },
-            Isolation = ProcessIsolationPolicy.Default with
-            {
-                Mode = ProcessIsolationMode.Disabled,
-            },
+            Isolation = Isolation,
             PersistResource = false,
             ObservationRetention = ObservationRetentionPolicy.None,
         };

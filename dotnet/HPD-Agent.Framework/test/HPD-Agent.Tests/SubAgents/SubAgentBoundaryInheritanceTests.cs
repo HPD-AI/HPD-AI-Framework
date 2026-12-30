@@ -1,10 +1,12 @@
+using HPD.Environment.Contracts;
+
 namespace HPD.Agent.Tests.SubAgents;
 
 public sealed class SubAgentBoundaryInheritanceTests
 {
     private static AgentRunConfig Parent() => new()
     {
-        Workspace = new AgentWorkspaceReference("review"),
+        Environment = new() { Files = AgentFileAccess.ReadOnly },
         Security = new AgentSecuritySettings
         {
             Sandbox = new AgentSandboxSettings { Escape = AgentSandboxEscapePolicy.Deny }
@@ -12,14 +14,14 @@ public sealed class SubAgentBoundaryInheritanceTests
     };
 
     [Fact]
-    public void UnconfiguredChild_TakesTheParentsWorkspaceAndSecurity()
+    public void UnconfiguredChild_TakesTheParentsEnvironmentLimitsAndSecurity()
     {
         var parent = Parent();
         var child = new AgentRunConfig();
 
         SubAgentRuntime.InheritControllerBoundary(child, parent);
 
-        Assert.Equal(parent.Workspace, child.Workspace);
+        Assert.Equal(AgentFileAccess.ReadOnly, child.Environment!.Files);
         Assert.Equal(AgentSandboxEscapePolicy.Deny, child.Security.Sandbox.Escape);
     }
 
@@ -28,13 +30,11 @@ public sealed class SubAgentBoundaryInheritanceTests
     {
         var child = new AgentRunConfig
         {
-            Workspace = new AgentWorkspaceReference("build"),
             Security = new AgentSecuritySettings { Approval = AgentApprovalPolicy.AutoApprove }
         };
 
         SubAgentRuntime.InheritControllerBoundary(child, Parent());
 
-        Assert.Equal("build", child.Workspace!.Id);
         Assert.Equal(AgentApprovalPolicy.AutoApprove, child.Security.Approval);                 // a replaced member: the child's choice wins
         Assert.Equal(AgentSandboxEscapePolicy.Deny, child.Security.Sandbox.Escape);             // a member the child leaves alone: the parent's stays
     }

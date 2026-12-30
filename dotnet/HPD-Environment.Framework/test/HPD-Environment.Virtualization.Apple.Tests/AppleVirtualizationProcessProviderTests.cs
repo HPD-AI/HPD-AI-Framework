@@ -17,7 +17,7 @@ public sealed class AppleVirtualizationProcessProviderTests
     {
         var fixture = CreateFixture();
         fixture.Helper.EnqueueResponse(ProcessStatus(AppleVirtualizationHelperOperation.ProcessStart, "process-1", ProcessInvocationPhase.Running));
-        fixture.Helper.EnqueueResponse(ProcessStatus(AppleVirtualizationHelperOperation.ProcessReadOutput, "process-1", ProcessInvocationPhase.Running));
+        fixture.Helper.EnqueueResponse(ProcessStatus(AppleVirtualizationHelperOperation.ProcessReadOutput, "process-1", ProcessInvocationPhase.Exited));
         fixture.Helper.EnqueueEvent(ProcessOutput("process-1", ProcessOutputStream.Stdout, new byte[] { 0x48, 0x50, 0x44 }, final: true));
         fixture.Helper.EnqueueResponse(ProcessExited("process-1", exitCode: 0));
         var sink = new RecordingProcessOutputSink();
@@ -97,7 +97,7 @@ public sealed class AppleVirtualizationProcessProviderTests
     {
         var fixture = CreateFixture();
         fixture.Helper.EnqueueResponse(ProcessStatus(AppleVirtualizationHelperOperation.ProcessStart, "process-1", ProcessInvocationPhase.Running));
-        fixture.Helper.EnqueueResponse(ProcessStatus(AppleVirtualizationHelperOperation.ProcessReadOutput, "process-1", ProcessInvocationPhase.Running));
+        fixture.Helper.EnqueueResponse(ProcessStatus(AppleVirtualizationHelperOperation.ProcessReadOutput, "process-1", ProcessInvocationPhase.Exited));
         fixture.Helper.EnqueueEvent(ProcessOutput("process-1", ProcessOutputStream.Stderr, new byte[] { 0x65, 0x72, 0x72 }, final: true));
         fixture.Helper.EnqueueResponse(ProcessExited("process-1", exitCode: 0));
         var sink = new RecordingProcessOutputSink();
@@ -121,7 +121,7 @@ public sealed class AppleVirtualizationProcessProviderTests
             },
         };
         fixture.Helper.EnqueueResponse(ProcessStatus(AppleVirtualizationHelperOperation.ProcessStart, "process-1", ProcessInvocationPhase.Running));
-        fixture.Helper.EnqueueResponse(ProcessStatus(AppleVirtualizationHelperOperation.ProcessReadOutput, "process-1", ProcessInvocationPhase.Running));
+        fixture.Helper.EnqueueResponse(ProcessStatus(AppleVirtualizationHelperOperation.ProcessReadOutput, "process-1", ProcessInvocationPhase.Exited));
         fixture.Helper.EnqueueEvent(ProcessOutput("process-1", ProcessOutputStream.Stderr, new byte[] { 0x6d, 0x65, 0x72, 0x67, 0x65 }, final: true));
         fixture.Helper.EnqueueResponse(ProcessExited("process-1", exitCode: 0));
         var sink = new RecordingProcessOutputSink();
@@ -139,7 +139,7 @@ public sealed class AppleVirtualizationProcessProviderTests
     {
         var fixture = CreateFixture();
         fixture.Helper.EnqueueResponse(ProcessStatus(AppleVirtualizationHelperOperation.ProcessStart, "process-1", ProcessInvocationPhase.Running));
-        fixture.Helper.EnqueueResponse(ProcessStatus(AppleVirtualizationHelperOperation.ProcessReadOutput, "process-1", ProcessInvocationPhase.Running));
+        fixture.Helper.EnqueueResponse(ProcessStatus(AppleVirtualizationHelperOperation.ProcessReadOutput, "process-1", ProcessInvocationPhase.Exited));
         fixture.Helper.EnqueueEvent(ProcessOutput("process-1", ProcessOutputStream.Stderr, new byte[] { 0x21 }, final: true));
         fixture.Helper.EnqueueResponse(ProcessExited("process-1", exitCode: 7));
 
@@ -155,7 +155,7 @@ public sealed class AppleVirtualizationProcessProviderTests
     {
         var fixture = CreateFixture();
         fixture.Helper.EnqueueResponse(ProcessStatus(AppleVirtualizationHelperOperation.ProcessStart, "process-1", ProcessInvocationPhase.Running));
-        fixture.Helper.EnqueueResponse(ProcessStatus(AppleVirtualizationHelperOperation.ProcessReadOutput, "process-1", ProcessInvocationPhase.Running));
+        fixture.Helper.EnqueueResponse(ProcessStatus(AppleVirtualizationHelperOperation.ProcessReadOutput, "process-1", ProcessInvocationPhase.Exited));
         fixture.Helper.EnqueueResponse(ProcessResult("process-1", ProcessInvocationPhase.Stopped, ProcessCompletionKind.TimedOut, exitCode: null));
 
         ProcessInvocationResult result = await fixture.Provider.RunAsync(fixture.Spec);
@@ -179,7 +179,7 @@ public sealed class AppleVirtualizationProcessProviderTests
             },
         };
         fixture.Helper.EnqueueResponse(ProcessStatus(AppleVirtualizationHelperOperation.ProcessStart, "process-1", ProcessInvocationPhase.Running));
-        fixture.Helper.EnqueueResponse(ProcessStatus(AppleVirtualizationHelperOperation.ProcessReadOutput, "process-1", ProcessInvocationPhase.Running));
+        fixture.Helper.EnqueueResponse(ProcessStatus(AppleVirtualizationHelperOperation.ProcessReadOutput, "process-1", ProcessInvocationPhase.Exited));
         fixture.Helper.EnqueueEvent(ProcessOutput("process-1", ProcessOutputStream.Stdout, new byte[] { 1, 2, 3, 4, 5 }, final: true));
         fixture.Helper.EnqueueResponse(ProcessExited("process-1", exitCode: 0));
         var sink = new RecordingProcessOutputSink();
@@ -212,7 +212,7 @@ public sealed class AppleVirtualizationProcessProviderTests
         fixture.Helper.EnqueueResponse(ProcessStatus(
             AppleVirtualizationHelperOperation.ProcessReadOutput,
             "process-1",
-            ProcessInvocationPhase.Running));
+            ProcessInvocationPhase.Exited));
         fixture.Helper.EnqueueResponse(ProcessResult(
             "process-1",
             ProcessInvocationPhase.Exited,
@@ -413,7 +413,7 @@ public sealed class AppleVirtualizationProcessProviderTests
     {
         var fixture = CreateFixture();
         fixture.Helper.EnqueueResponse(ProcessStatus(AppleVirtualizationHelperOperation.ProcessStart, "process-1", ProcessInvocationPhase.Running));
-        fixture.Helper.EnqueueResponse(ProcessStatus(AppleVirtualizationHelperOperation.ProcessReadOutput, "process-1", ProcessInvocationPhase.Running));
+        fixture.Helper.EnqueueResponse(ProcessStatus(AppleVirtualizationHelperOperation.ProcessReadOutput, "process-1", ProcessInvocationPhase.Exited));
         fixture.Helper.EnqueueEvent(ProcessOutput("process-1", ProcessOutputStream.Stdout, new byte[] { 1, 2 }, sequence: 41));
         fixture.Helper.EnqueueEvent(ProcessOutput("process-1", ProcessOutputStream.Stderr, new byte[] { 3, 4 }, final: true, sequence: 42));
         fixture.Helper.EnqueueResponse(ProcessExited("process-1", exitCode: 0));
@@ -442,7 +442,7 @@ public sealed class AppleVirtualizationProcessProviderTests
             },
         };
         fixture.Helper.EnqueueResponse(ProcessStatus(AppleVirtualizationHelperOperation.ProcessStart, "process-1", ProcessInvocationPhase.Running));
-        fixture.Helper.EnqueueResponse(ProcessStatus(AppleVirtualizationHelperOperation.ProcessReadOutput, "process-1", ProcessInvocationPhase.Running));
+        fixture.Helper.EnqueueResponse(ProcessStatus(AppleVirtualizationHelperOperation.ProcessReadOutput, "process-1", ProcessInvocationPhase.Exited));
         fixture.Helper.EnqueueEvent(ProcessOutput("process-1", ProcessOutputStream.Stdout, new byte[] { 1, 2, 3 }, sequence: 1));
         fixture.Helper.EnqueueEvent(ProcessOutput("process-1", ProcessOutputStream.Stderr, new byte[] { 4, 5, 6 }, final: true, sequence: 2));
         fixture.Helper.EnqueueResponse(ProcessExited("process-1", exitCode: 0));
@@ -466,7 +466,7 @@ public sealed class AppleVirtualizationProcessProviderTests
     {
         var fixture = CreateFixture();
         fixture.Helper.EnqueueResponse(ProcessStatus(AppleVirtualizationHelperOperation.ProcessStart, "process-1", ProcessInvocationPhase.Running));
-        fixture.Helper.EnqueueResponse(ProcessStatus(AppleVirtualizationHelperOperation.ProcessReadOutput, "process-1", ProcessInvocationPhase.Running));
+        fixture.Helper.EnqueueResponse(ProcessStatus(AppleVirtualizationHelperOperation.ProcessReadOutput, "process-1", ProcessInvocationPhase.Exited));
         fixture.Helper.EnqueueEvent(ProcessOutput("process-1", ProcessOutputStream.Stdout, new byte[] { 1 }, final: true));
         fixture.Helper.EnqueueResponse(ProcessResult("process-1", ProcessInvocationPhase.Exited, ProcessCompletionKind.Exited, exitCode: 0, outputDrainTimedOut: true));
 
@@ -478,11 +478,11 @@ public sealed class AppleVirtualizationProcessProviderTests
     }
 
     [Fact]
-    public async Task Read_output_sends_bounded_request_and_completes_at_chunk_limit()
+    public async Task Read_output_reads_until_the_process_has_no_more()
     {
         var fixture = CreateFixture();
         fixture.Helper.EnqueueResponse(ProcessStatus(AppleVirtualizationHelperOperation.ProcessStart, "process-1", ProcessInvocationPhase.Running));
-        fixture.Helper.EnqueueResponse(ProcessStatus(AppleVirtualizationHelperOperation.ProcessReadOutput, "process-1", ProcessInvocationPhase.Running));
+        fixture.Helper.EnqueueResponse(ProcessStatus(AppleVirtualizationHelperOperation.ProcessReadOutput, "process-1", ProcessInvocationPhase.Exited));
         IProcessInvocationHandle handle = await fixture.Provider.StartAsync(fixture.Spec);
         for (int i = 0; i < 1030; i++)
         {
@@ -497,10 +497,9 @@ public sealed class AppleVirtualizationProcessProviderTests
 
         AppleVirtualizationProcessLifecycleRequest request = fixture.Helper.Requests[^1].ProcessLifecycleRequest!;
         request.ProcessId.Should().Be("process-1");
-        request.OutputLimit.Should().Be(1024);
-        chunks.Should().HaveCount(1024);
+        chunks.Should().HaveCount(1030);
         chunks[0].Sequence.Should().Be(1);
-        chunks[^1].Sequence.Should().Be(1024);
+        chunks[^1].Sequence.Should().Be(1030);
     }
 
     [Fact]
@@ -509,7 +508,7 @@ public sealed class AppleVirtualizationProcessProviderTests
         var fixture = CreateFixture();
         fixture.Helper.EnqueueResponse(ProcessStatus(AppleVirtualizationHelperOperation.ProcessStart, "process-1", ProcessInvocationPhase.Running));
         fixture.Helper.EnqueueResponse(ProcessOutput("process-1", ProcessOutputStream.Stdout, new byte[] { 1 }, sequence: 7));
-        fixture.Helper.EnqueueResponse(ProcessStatus(AppleVirtualizationHelperOperation.ProcessReadOutput, "process-1", ProcessInvocationPhase.Running));
+        fixture.Helper.EnqueueResponse(ProcessStatus(AppleVirtualizationHelperOperation.ProcessReadOutput, "process-1", ProcessInvocationPhase.Exited));
         IProcessInvocationHandle handle = await fixture.Provider.StartAsync(fixture.Spec);
 
         await foreach (ProcessOutputChunk _ in handle.ReadOutputAsync())
@@ -542,7 +541,7 @@ public sealed class AppleVirtualizationProcessProviderTests
             ProcessStatusResponse = ProcessStatus(
                 AppleVirtualizationHelperOperation.ProcessReadOutput,
                 "process-1",
-                ProcessInvocationPhase.Running).ProcessStatusResponse,
+                ProcessInvocationPhase.Exited).ProcessStatusResponse,
         });
         fixture.Helper.EnqueueResponse(ProcessOutput(
             "process-1",
@@ -727,7 +726,7 @@ public sealed class AppleVirtualizationProcessProviderTests
             .Should().HaveCount(2)
             .And.OnlyContain(static request =>
                 request.ProcessLifecycleRequest!.Timeout ==
-                    TimeSpan.FromSeconds(25));
+                    TimeSpan.FromMilliseconds(20));
     }
 
     [Fact]
@@ -749,7 +748,7 @@ public sealed class AppleVirtualizationProcessProviderTests
     }
 
     [Fact]
-    public async Task Run_sends_policy_timeout_to_wait_request_and_preserves_timed_out_result()
+    public async Task Run_preserves_a_timed_out_result_and_never_holds_the_helper_with_a_long_wait()
     {
         var fixture = CreateFixture();
         ProcessInvocationSpec spec = fixture.Spec with
@@ -757,14 +756,14 @@ public sealed class AppleVirtualizationProcessProviderTests
             Policy = fixture.Spec.Policy with { Timeout = TimeSpan.FromSeconds(9) },
         };
         fixture.Helper.EnqueueResponse(ProcessStatus(AppleVirtualizationHelperOperation.ProcessStart, "process-1", ProcessInvocationPhase.Running));
-        fixture.Helper.EnqueueResponse(ProcessStatus(AppleVirtualizationHelperOperation.ProcessReadOutput, "process-1", ProcessInvocationPhase.Running));
+        fixture.Helper.EnqueueResponse(ProcessStatus(AppleVirtualizationHelperOperation.ProcessReadOutput, "process-1", ProcessInvocationPhase.Exited));
         fixture.Helper.EnqueueResponse(ProcessResult("process-1", ProcessInvocationPhase.Stopped, ProcessCompletionKind.TimedOut, exitCode: null));
 
         ProcessInvocationResult result = await fixture.Provider.RunAsync(spec);
 
         result.CompletionKind.Should().Be(ProcessCompletionKind.TimedOut);
         fixture.Helper.Requests[^1].Operation.Should().Be(AppleVirtualizationHelperOperation.ProcessWait);
-        fixture.Helper.Requests[^1].ProcessLifecycleRequest!.Timeout.Should().Be(TimeSpan.FromSeconds(9));
+        fixture.Helper.Requests[^1].ProcessLifecycleRequest!.Timeout.Should().Be(TimeSpan.FromMilliseconds(20));
     }
 
     [Fact]
@@ -772,7 +771,7 @@ public sealed class AppleVirtualizationProcessProviderTests
     {
         var fixture = CreateFixture();
         fixture.Helper.EnqueueResponse(ProcessStatus(AppleVirtualizationHelperOperation.ProcessStart, "process-1", ProcessInvocationPhase.Running));
-        fixture.Helper.EnqueueResponse(ProcessStatus(AppleVirtualizationHelperOperation.ProcessReadOutput, "process-1", ProcessInvocationPhase.Running));
+        fixture.Helper.EnqueueResponse(ProcessStatus(AppleVirtualizationHelperOperation.ProcessReadOutput, "process-1", ProcessInvocationPhase.Exited));
         fixture.Helper.EnqueueEvent(ProcessOutput("process-1", ProcessOutputStream.Stdout, new byte[] { 1 }, final: true));
         fixture.Helper.EnqueueResponse(ProcessResult("process-1", ProcessInvocationPhase.Stopped, ProcessCompletionKind.Stopped, exitCode: null));
         using var cts = new CancellationTokenSource();
@@ -845,52 +844,23 @@ public sealed class AppleVirtualizationProcessProviderTests
         request.Limits.Should().Be(spec.Limits);
         request.Io.Should().Be(spec.Io);
         request.Policy.Should().Be(spec.Policy);
-        request.SandboxPlan.Should().BeNull();
         request.RequireVerifiedProjection.Should().BeFalse();
     }
 
     [Fact]
-    public async Task Start_with_required_isolation_sends_guest_sandbox_plan()
+    public async Task Start_with_required_isolation_outside_a_sandbox_is_refused_before_the_guest_hears_of_it()
     {
         var fixture = CreateFixture();
         ProcessInvocationSpec spec = fixture.Spec with
         {
-            Isolation = fixture.Spec.Isolation with
-            {
-                Mode = ProcessIsolationMode.Isolated,
-                Filesystem = new FilesystemAccessPolicy
-                {
-                    Rules =
-                    [
-                        new PathAccessRule
-                        {
-                            Kind = PathAccessRuleKind.AllowWrite,
-                            Path = new HostPath("/workspace"),
-                        },
-                    ],
-                    DangerousPaths = new DangerousPathPolicy
-                    {
-                        ProtectSensitiveDefaults = false,
-                    },
-                },
-                Network = new NetworkEgressPolicy
-                {
-                    Mode = NetworkEgressMode.Unrestricted,
-                },
-            },
+            Isolation = fixture.Spec.Isolation with { Mode = ProcessIsolationMode.Isolated },
         };
-        fixture.Helper.EnqueueResponse(ProcessStatus(AppleVirtualizationHelperOperation.ProcessStart, "process-1", ProcessInvocationPhase.Running));
 
-        await fixture.Provider.StartAsync(spec);
+        ProcessInvocationResult result = await fixture.Provider.RunAsync(spec);
 
-        AppleVirtualizationProcessStartRequest request = fixture.Helper.Requests.Single().ProcessStartRequest!;
-        request.Isolation.Should().Be(spec.Isolation);
-        request.SandboxPlan.Should().NotBeNull();
-        request.SandboxPlan!.EnforcementLocation.Should().Be(SandboxEnforcementLocation.Guest);
-        request.SandboxPlan.ExecutionPlatform.OperatingSystem.Should().Be("linux");
-        request.SandboxPlan.Plan.Filesystem.Rules.Should().ContainSingle(rule =>
-            rule.Kind == PathAccessRuleKind.AllowWrite &&
-            rule.Path.Value == "/workspace");
+        result.CompletionKind.Should().Be(ProcessCompletionKind.FailedToStart);
+        result.Diagnostics.Should().ContainSingle(diagnostic => diagnostic.Reason == "AppleVirtualization.ProcessIsolationUnsupported");
+        fixture.Helper.Requests.Should().BeEmpty();
     }
 
     [Fact]
@@ -981,7 +951,7 @@ public sealed class AppleVirtualizationProcessProviderTests
     {
         var fixture = CreateFixture();
         fixture.Helper.EnqueueResponse(ProcessStatus(AppleVirtualizationHelperOperation.ProcessStart, "process-1", ProcessInvocationPhase.Running));
-        fixture.Helper.EnqueueResponse(ProcessStatus(AppleVirtualizationHelperOperation.ProcessReadOutput, "process-1", ProcessInvocationPhase.Running));
+        fixture.Helper.EnqueueResponse(ProcessStatus(AppleVirtualizationHelperOperation.ProcessReadOutput, "process-1", ProcessInvocationPhase.Exited));
         fixture.Helper.EnqueueResponse(ProcessExited("process-1", exitCode: 0));
         var sink = new RecordingProcessOutputSink();
 
@@ -1013,7 +983,7 @@ public sealed class AppleVirtualizationProcessProviderTests
             },
         };
         fixture.Helper.EnqueueResponse(ProcessStatus(AppleVirtualizationHelperOperation.ProcessStart, "process-1", ProcessInvocationPhase.Running));
-        fixture.Helper.EnqueueResponse(ProcessStatus(AppleVirtualizationHelperOperation.ProcessReadOutput, "process-1", ProcessInvocationPhase.Running));
+        fixture.Helper.EnqueueResponse(ProcessStatus(AppleVirtualizationHelperOperation.ProcessReadOutput, "process-1", ProcessInvocationPhase.Exited));
         fixture.Helper.EnqueueEvent(ProcessOutput("process-1", ProcessOutputStream.Stdout, output, final: true));
         fixture.Helper.EnqueueResponse(ProcessExited("process-1", exitCode: 0));
 
@@ -1534,7 +1504,7 @@ public sealed class AppleVirtualizationProcessProviderTests
         fixture.Helper.EnqueueResponse(ProcessStatus(
             AppleVirtualizationHelperOperation.ProcessReadOutput,
             "process-1",
-            ProcessInvocationPhase.Running));
+            ProcessInvocationPhase.Exited));
         fixture.Helper.EnqueueResponse(ProcessResult(
             "process-1",
             ProcessInvocationPhase.Exited,

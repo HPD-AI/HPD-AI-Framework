@@ -21,7 +21,7 @@ fi
 
 # The file-search package wants its downloaded binaries before it is packed. Nothing here searches files: empty ones do.
 mkdir -p "$WORK/ripgrep/bundles"
-touch "$WORK"/ripgrep/bundles/{osx-arm64,osx-x64,linux-x64,linux-arm64-musl}.tar
+touch "$WORK"/ripgrep/bundles/{osx-arm64,osx-x64,linux-x64,linux-arm64-musl,win-x64,win-arm64}.tar
 
 pack() { dotnet pack "$1" -c Release -o "$WORK/feed" -p:VersionSuffix="$SUFFIX" -p:HelperBinariesDirectory="$WORK/helpers" -p:RipgrepPackRoot="$WORK/ripgrep/" -p:IncludeSymbols=false --nologo -v:q -clp:ErrorsOnly; }
 for project in \
@@ -32,9 +32,9 @@ for project in \
   HPD-Environment.Framework/src/HPD-Environment.Contracts/HPD-Environment.Contracts.csproj \
   HPD-Environment.Framework/src/HPD-Environment.Runtime/HPD-Environment.Runtime.csproj \
   HPD-Environment.Framework/src/HPD-Environment.Search.Ripgrep/HPD-Environment.Search.Ripgrep.csproj \
+  HPD-Environment.Framework/src/HPD-Environment.Sandboxing/HPD-Environment.Sandboxing.csproj \
   HPD-Environment.Framework/src/HPD-Environment.HostProcess/HPD-Environment.HostProcess.csproj \
   HPD-Agent.Framework/src/HPD-Agent/HPD-Agent.csproj \
-  HPD-Agent.Framework/src/HPD-Agent.Sandbox.Desktop/HPD-Agent.Sandbox.Desktop.csproj \
   HPD-Agent.Framework/src/HPD-Agent.Harness/HPD-Agent.Harness.Computer/HPD-Agent.Harness.Computer.csproj
 do pack "$DOTNET/$project"; done
 

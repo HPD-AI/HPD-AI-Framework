@@ -75,11 +75,9 @@ public enum AppleVirtualizationHelperOperation
     HostDelete,
     GuestControlWaitReady,
     GuestControlStatus,
-    ProjectionConfigure,
-    ProjectionMount,
-    ProjectionStatus,
-    ProjectionRelease,
-    UnitEnsure,
+    ProjectionMount = 15,
+    ProjectionStatus = 16,
+    UnitEnsure = 18,
     UnitStatus,
     UnitStop,
     UnitDelete,
@@ -219,7 +217,6 @@ public sealed record AppleVirtualizationHelperEnvelope
     public AppleVirtualizationGuestAgentTransportProbeResponse? GuestAgentTransportProbeResponse { get; init; }
     public AppleVirtualizationGuestAgentReadinessProbeRequest? GuestAgentReadinessProbeRequest { get; init; }
     public AppleVirtualizationGuestAgentReadinessProbeResponse? GuestAgentReadinessProbeResponse { get; init; }
-    public AppleVirtualizationProjectionConfigureRequest? ProjectionConfigureRequest { get; init; }
     public AppleVirtualizationProjectionMountRequest? ProjectionMountRequest { get; init; }
     public AppleVirtualizationProjectionStatusRequest? ProjectionStatusRequest { get; init; }
     public AppleVirtualizationProjectionUnmountRequest? ProjectionUnmountRequest { get; init; }
@@ -232,7 +229,6 @@ public sealed record AppleVirtualizationHelperEnvelope
     public AppleVirtualizationGuestAgentProjectionChangeEnumerationResult? ProjectionChangeEnumerationResult { get; init; }
     public AppleVirtualizationProjectionPromotionRequest? ProjectionPromotionRequest { get; init; }
     public AppleVirtualizationGuestAgentProjectionPromotionResult? ProjectionPromotionResult { get; init; }
-    public AppleVirtualizationProjectionLifecycleRequest? ProjectionLifecycleRequest { get; init; }
     public AppleVirtualizationProjectionStatusResponse? ProjectionStatusResponse { get; init; }
     public AppleVirtualizationUnitEnsureRequest? UnitEnsureRequest { get; init; }
     public AppleVirtualizationUnitLifecycleRequest? UnitLifecycleRequest { get; init; }
@@ -997,15 +993,6 @@ public sealed record AppleVirtualizationEngineStatusResponse
         };
 }
 
-public sealed record AppleVirtualizationProjectionConfigureRequest
-{
-    public required string ProjectionId { get; init; }
-    public required string HostPath { get; init; }
-    public required string Tag { get; init; }
-    public AccessMode AccessMode { get; init; } = AccessMode.ReadOnly;
-    public ProjectionRealizationKind Realization { get; init; } = ProjectionRealizationKind.LiveProjection;
-}
-
 public enum AppleVirtualizationStorageAction
 {
     MeasurePool,
@@ -1092,13 +1079,6 @@ public sealed record AppleVirtualizationProjectionMountRequest
     public VirtualizationGuestAgentReadinessState? ScriptedReadinessState { get; init; }
     public AppleVirtualizationHelperProjectionScriptedGuestState? ScriptedGuestProjectionState { get; init; }
     public AppleVirtualizationGuestAgentProjectionGenerationStamp Generation { get; init; } = new();
-}
-
-public sealed record AppleVirtualizationProjectionLifecycleRequest
-{
-    public required string ProjectionId { get; init; }
-    public bool FinalizeBeforeRelease { get; init; }
-    public string? Reason { get; init; }
 }
 
 public enum AppleVirtualizationHelperProjectionScriptedGuestState
@@ -1262,7 +1242,10 @@ public sealed record AppleVirtualizationProcessStartRequest
     public ProcessIoSpec Io { get; init; } = ProcessIoSpec.Default;
     public ProcessInvocationPolicy Policy { get; init; } = ProcessInvocationPolicy.Default;
     public ProcessIsolationPolicy Isolation { get; init; } = ProcessIsolationPolicy.Default;
-    public SandboxPlanEnvelope? SandboxPlan { get; init; }
+
+    /// <summary>Lets the process wait once its output is read more slowly than it writes, so that none is lost.</summary>
+    public bool HoldOutput { get; init; }
+
     public string? RequiredProjectionId { get; init; }
     public string? RequiredProjectionGuestPath { get; init; }
     public bool RequireVerifiedProjection { get; init; }
@@ -1293,7 +1276,6 @@ public sealed record AppleVirtualizationProcessLifecycleRequest
     public required string ProcessId { get; init; }
     public TimeSpan? Timeout { get; init; }
     public long? AfterOutputSequence { get; init; }
-    public int? OutputLimit { get; init; }
     public VirtualizationGuestAgentReadinessState? ScriptedReadinessState { get; init; }
     public AppleVirtualizationHelperProjectionScriptedGuestState? ScriptedGuestProjectionState { get; init; }
 }
@@ -1369,7 +1351,6 @@ public sealed record AppleVirtualizationVmConfigurationValidationResponse
 public interface IAppleVirtualizationHelperClient
 {
     ValueTask<AppleVirtualizationHelperEnvelope> SendAsync(AppleVirtualizationHelperEnvelope request, CancellationToken cancellationToken = default);
-    IAsyncEnumerable<AppleVirtualizationHelperEnvelope> ReadEventsAsync(CancellationToken cancellationToken = default);
 }
 
 public interface IAppleVirtualizationHelperTransport : IAsyncDisposable
@@ -1427,10 +1408,8 @@ public static class AppleVirtualizationHelperOperationNames
             [AppleVirtualizationHelperOperation.HostWakeReconcile] = "host.wakeReconcile",
             [AppleVirtualizationHelperOperation.GuestControlWaitReady] = "guestControl.waitReady",
             [AppleVirtualizationHelperOperation.GuestControlStatus] = "guestControl.status",
-            [AppleVirtualizationHelperOperation.ProjectionConfigure] = "projection.configure",
             [AppleVirtualizationHelperOperation.ProjectionMount] = "projection.mount",
             [AppleVirtualizationHelperOperation.ProjectionStatus] = "projection.status",
-            [AppleVirtualizationHelperOperation.ProjectionRelease] = "projection.release",
             [AppleVirtualizationHelperOperation.UnitEnsure] = "unit.ensure",
             [AppleVirtualizationHelperOperation.UnitStatus] = "unit.status",
             [AppleVirtualizationHelperOperation.UnitStop] = "unit.stop",
@@ -1506,6 +1485,18 @@ public sealed class FakeAppleVirtualizationHelperClient : IAppleVirtualizationHe
     {
         cancellationToken.ThrowIfCancellationRequested();
         _requests.Add(request);
+        if (request.Operation == AppleVirtualizationHelperOperation.ProcessReadOutput && _events.TryDequeue(out AppleVirtualizationHelperEnvelope? output))
+        {
+            // The event is what a prepared answer without output stands for.
+            if (_responses.TryPeek(out AppleVirtualizationHelperEnvelope? prepared) &&
+                prepared is { Operation: AppleVirtualizationHelperOperation.ProcessReadOutput, ProcessOutputEvent: null })
+            {
+                _responses.TryDequeue(out _);
+            }
+
+            return ValueTask.FromResult(request.ToResponse(Interlocked.Increment(ref _sequence)) with { ProcessOutputEvent = output.ProcessOutputEvent });
+        }
+
         if (_responses.TryDequeue(out AppleVirtualizationHelperEnvelope? response))
         {
             return ValueTask.FromResult(response);

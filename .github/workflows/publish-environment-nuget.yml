@@ -84,10 +84,13 @@ jobs:
             10.0.x
             11.0.x
 
-      - name: Install Linux seccomp cross-compiler
+      - name: Install the compilers for the sandbox programs
         run: |
           sudo apt-get update
-          sudo apt-get install -y gcc-aarch64-linux-gnu
+          sudo apt-get install -y gcc-aarch64-linux-gnu clang lld
+
+      - name: Build what runs sandboxes inside a container
+        run: dotnet/HPD-Environment.Framework/eng/build-sandbox-helper.sh x64 arm64
 
       - name: Prepare verified ripgrep bundles
         run: >-
@@ -104,6 +107,8 @@ jobs:
             "dotnet/HPD-Environment.Framework/src/HPD-Environment.Contracts/HPD-Environment.Contracts.csproj"
             "dotnet/HPD-Environment.Framework/src/HPD-Environment.Runtime/HPD-Environment.Runtime.csproj"
             "dotnet/HPD-Environment.Framework/src/HPD-Environment.Search.Ripgrep/HPD-Environment.Search.Ripgrep.csproj"
+            "dotnet/HPD-Environment.Framework/src/HPD-Environment.Sandboxing/HPD-Environment.Sandboxing.csproj"
+            "dotnet/HPD-Environment.Framework/src/HPD-Environment.Sandboxing.Programs/HPD-Environment.Sandboxing.Programs.csproj"
             "dotnet/HPD-Environment.Framework/src/HPD-Environment.HostProcess/HPD-Environment.HostProcess.csproj"
             "dotnet/HPD-Environment.Framework/src/HPD-Environment.Containers/HPD-Environment.Containers.Docker/HPD-Environment.Containers.Docker.csproj"
             "dotnet/HPD-Environment.Framework/src/HPD-Environment.Virtualization/HPD-Environment.Virtualization.Contracts/HPD-Environment.Virtualization.Contracts.csproj"
@@ -128,15 +133,36 @@ jobs:
             fi
           done
 
-      - name: Validate Host Process native helper package contents
+      - name: Validate that the sandbox package has hpd-sandbox-init
         run: |
           set -euo pipefail
-          SANDBOX_PACKAGE="$(ls ./nupkg-environment/HPD-Environment.HostProcess.*.nupkg | head -n 1)"
+          SANDBOX_PACKAGE="$(ls ./nupkg-environment/HPD-Environment.Sandboxing.[0-9]*.nupkg | head -n 1)"
           test -n "$SANDBOX_PACKAGE"
 
-          unzip -l "$SANDBOX_PACKAGE" | tee /tmp/hpd-environment-host-process-package.txt
-          grep -q "runtimes/linux-x64/native/apply-seccomp-x64" /tmp/hpd-environment-host-process-package.txt
-          grep -q "runtimes/linux-arm64/native/apply-seccomp-arm64" /tmp/hpd-environment-host-process-package.txt
+          unzip -l "$SANDBOX_PACKAGE" | tee /tmp/hpd-environment-sandboxing-package.txt
+          grep -q "runtimes/linux-x64/native/hpd-sandbox-init" /tmp/hpd-environment-sandboxing-package.txt
+          grep -q "runtimes/linux-arm64/native/hpd-sandbox-init" /tmp/hpd-environment-sandboxing-package.txt
+
+      - name: Validate that the packages have what runs sandboxes in a container or virtual machine
+        run: |
+          set -euo pipefail
+          PROGRAMS_PACKAGE="$(ls ./nupkg-environment/HPD-Environment.Sandboxing.Programs.*.nupkg | head -n 1)"
+          test -n "$PROGRAMS_PACKAGE"
+
+          unzip -l "$PROGRAMS_PACKAGE" | tee /tmp/hpd-environment-programs-package.txt
+          for FILE in linux-x64/hpd-sandbox-helper linux-x64/bwrap linux-arm64/hpd-sandbox-helper linux-arm64/bwrap THIRD-PARTY-NOTICES.txt; do
+            grep -q "hpd-sandbox/$FILE" /tmp/hpd-environment-programs-package.txt
+          done
+          grep -q "buildTransitive/HPD-Environment.Sandboxing.Programs.targets" /tmp/hpd-environment-programs-package.txt
+
+          DOCKER_PACKAGE="$(ls ./nupkg-environment/HPD-Environment.Containers.Docker.*.nupkg | head -n 1)"
+          test -n "$DOCKER_PACKAGE"
+
+          unzip -l "$DOCKER_PACKAGE" | tee /tmp/hpd-environment-docker-package.txt
+          for FILE in hpd-desktop apparmor/hpd-sandbox; do
+            grep -q "hpd-sandbox/$FILE" /tmp/hpd-environment-docker-package.txt
+          done
+          grep -q "buildTransitive/HPD-Environment.Containers.Docker.targets" /tmp/hpd-environment-docker-package.txt
 
       - name: Validate bundled ripgrep package contents
         run: |
@@ -174,6 +200,8 @@ jobs:
             "HPD-Environment.Contracts"
             "HPD-Environment.Runtime"
             "HPD-Environment.Search.Ripgrep"
+            "HPD-Environment.Sandboxing"
+            "HPD-Environment.Sandboxing.Programs"
             "HPD-Environment.HostProcess"
             "HPD-Environment.Containers.Docker"
             "HPD-Environment.Virtualization.Contracts"
