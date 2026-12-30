@@ -113,7 +113,8 @@ internal sealed class WebRtcExtensionRegistry
             var offered = new List<SdpExtMap>(capabilities.Count);
             foreach (RtpHeaderExtensionCapability capability in capabilities)
             {
-                if (capability.OffersFor(kind) && (answering || (!capability.AnswerOnly && (offerSequenceNumber || !IsSequenceNumber(capability.Uri)))))
+                if (capability.OffersFor(kind) && (answering || (!capability.AnswerOnly && (offerSequenceNumber || !IsSequenceNumber(capability.Uri)) &&
+                        (kind == RtpMediaKind.Video || !capability.Uri.Equals(RtpHeaderExtension.AbsoluteSendTimeUri, StringComparison.Ordinal)))))
                 {
                     offered.Add(new SdpExtMap
                     {
@@ -271,7 +272,9 @@ internal static class WebRtcNegotiatedMedia
 {
     /// <summary>
     /// The codec this side sends: the first format of the answer that carries media and that this side can encode
-    /// (<see cref="WebRtcCodecTable.IsDecodeOnly"/>), with the answer's feedback for it.
+    /// (<see cref="WebRtcCodecTable.IsDecodeOnly"/>), with the answer's feedback for it. A video codec is taken without <c>goog-remb</c>:
+    /// a section that receives agrees it for what this side receives, and what is sent is controlled by transport-wide feedback
+    /// (V-S6 group video design section 5), so a peer's REMB does not bound it.
     /// </summary>
     public static RtpCodecParameters? SendCodec(in SdpMediaSection answer, SdpFormatRules rules, WebRtcCodecTable table, IReadOnlyList<RtpCodecCapability> selection)
     {
@@ -280,7 +283,9 @@ internal static class WebRtcNegotiatedMedia
             if (TryDescribe(answer, payloadType, rules, out RtpCodecParameters? codec) && !IsAuxiliary(codec!.MimeType) &&
                 !table.IsDecodeOnly(Format(answer, payloadType, rules), selection))
             {
-                return codec;
+                return answer.Kind != SdpMediaKind.Video
+                    ? codec
+                    : codec with { RtcpFeedback = [.. codec.RtcpFeedback.Where(static feedback => feedback != RtpRtcpFeedback.ReceiverEstimatedMaximumBitrate)] };
             }
         }
 

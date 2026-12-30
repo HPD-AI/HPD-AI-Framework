@@ -6,7 +6,8 @@ namespace HPD.Video.Pipeline;
 
 public sealed partial class RtpVideoMediaMap
 {
-    // What the pipeline uses of RTCP feedback (RFC 4585, RFC 5104, transport-wide congestion control).
+    // What the pipeline uses of RTCP feedback (RFC 4585, RFC 5104, transport-wide congestion control). REMB says what this side can receive,
+    // so only the received formats take it.
     private static readonly RtpRtcpFeedback[] UsedFeedback =
     [
         RtpRtcpFeedback.Nack,
@@ -48,7 +49,13 @@ public sealed partial class RtpVideoMediaMap
             foreach (Entry ours in local)
             {
                 Entry? peer = Find([.. remote], ours);
-                codecs.Add(ours.Codec with { RtcpFeedback = peer is null ? [] : CommonFeedback(ours, peer) });
+                RtpRtcpFeedback remb = RtpRtcpFeedback.ReceiverEstimatedMaximumBitrate;
+                codecs.Add(ours.Codec with
+                {
+                    RtcpFeedback = peer is null ? []
+                        : Lists(ours.Codec, remb) && Lists(peer.Codec, remb) ? [.. CommonFeedback(ours, peer), remb]
+                        : CommonFeedback(ours, peer)
+                });
                 if (peer is not null && FindRtx(local, localRtx, ours) is { } rtx && FindRtx(remote, remoteRtx, peer) is not null)
                 {
                     repairs.Add(rtx);
