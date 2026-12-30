@@ -223,6 +223,33 @@ public sealed partial class Tensor
     internal static Tensor Widen(Tensor weight) => new(Op.Widen, weight.Sizes, [weight]);
 
     /// <summary>The share that each query gives each key, from the scores, as <see cref="Attend"/> does it.</summary>
+    /// <summary>
+    /// The most shares that are made at once where all of attention's cannot be avoided, in numbers: 256 MiB of them. All
+    /// of them grow with the square of the length of a text, and 8192 words are already 8 GiB with 32 heads.
+    /// </summary>
+    private const int SharesAtOnce = 1 << 26;
+
+    /// <summary>Set by tests, to take attention apart where it is small.</summary>
+    [ThreadStatic] internal static int? SharesAtOnceHere;
+
+    /// <summary>Attention's queries, cut into blocks whose shares are not more than are made at once.</summary>
+    internal static List<(int Start, int Count)> QueryBlocks(Tensor query, Tensor key)
+    {
+        int queries = query.Sizes[^2], lines = query.Length / (queries * query.Sizes[^1]);
+        int block = (int)Math.Max(1, (SharesAtOnceHere ?? SharesAtOnce) / ((long)lines * key.Sizes[^2]));
+        return [.. Enumerable.Range(0, (queries + block - 1) / block).Select(i => (i * block, Math.Min(block, queries - i * block)))];
+    }
+
+    /// <summary>The shares of one block of queries, those from <paramref name="start"/> on.</summary>
+    internal static Tensor Shares(Tensor query, Tensor key, bool causal, Tensor? before, (int Start, int Count) block)
+    {
+        if (block.Count == query.Sizes[^2])
+            return Shares(query, key, causal, before);
+        // For causal attention, a block is queries that come after what was there before it.
+        Tensor? earlier = causal ? before is null ? Constant([block.Start], 1) : before + block.Start : null;
+        return Shares(Slice(query, -2, block.Start, block.Count), key, causal, earlier);
+    }
+
     internal static Tensor Shares(Tensor query, Tensor key, bool causal, Tensor? before = null)
     {
         var scores = MatMul(query, Transpose(key)) * (1 / MathF.Sqrt(query.Sizes[^1]));

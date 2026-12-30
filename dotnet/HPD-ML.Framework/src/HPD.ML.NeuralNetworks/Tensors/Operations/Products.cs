@@ -78,21 +78,27 @@ internal sealed class Attention() : Operation(Op.Attend)
 {
     public override void Gradient(Tensor t, Tensor g, Func<Tensor, bool> needed, Action<Tensor, Func<Tensor>> add)
     {
-        // By the rule for a product and for Softmax, from the shares, which are computed again.
+        // By the rule for a product and for Softmax, from the shares, which are computed again, a block of queries at a
+        // time: the gradient for the queries is the blocks' side by side, and for keys and values it is their sum.
         var (query, key, value) = (t.Inputs[0], t.Inputs[1], t.Inputs[2]);
         float scale = 1 / MathF.Sqrt(query.Sizes[^1]);
-        Tensor? shares = null, scores = null;
-        Tensor Shares() => shares ??= Tensor.Shares(query, key, t.Args[0] == 1, t.Inputs.Length > 3 ? t.Inputs[3] : null);
-        Tensor Scores()
+        var blocks = Tensor.QueryBlocks(query, key);
+        var shares = new Tensor?[blocks.Count];
+        var scores = new Tensor?[blocks.Count];
+        Tensor Part(Tensor x, int i) => blocks.Count == 1 ? x : Tensor.Slice(x, -2, blocks[i].Start, blocks[i].Count);
+        Tensor Shares(int i)
+            => shares[i] ??= Tensor.Shares(query, key, t.Args[0] == 1, t.Inputs.Length > 3 ? t.Inputs[3] : null, blocks[i]);
+        Tensor Scores(int i)
         {
-            if (scores is not null)
-                return scores;
-            var wanted = Tensor.MatMul(g, Tensor.Transpose(value));
-            return scores = Shares() * (wanted - Tensor.Sum(Shares() * wanted, -1)) * scale;
+            if (scores[i] is { } made)
+                return made;
+            var wanted = Tensor.MatMul(Part(g, i), Tensor.Transpose(value));
+            return scores[i] = Shares(i) * (wanted - Tensor.Sum(Shares(i) * wanted, -1)) * scale;
         }
-        add(query, () => Tensor.MatMul(Scores(), key));
-        add(key, () => Tensor.MatMul(Tensor.Transpose(Scores()), query));
-        add(value, () => Tensor.MatMul(Tensor.Transpose(Shares()), g));
+        Tensor Added(Func<int, Tensor> one) => Enumerable.Range(1, blocks.Count - 1).Aggregate(one(0), (sum, i) => sum + one(i));
+        add(query, () => Tensor.Concat(-2, [.. Enumerable.Range(0, blocks.Count).Select(i => Tensor.MatMul(Scores(i), key))]));
+        add(key, () => Added(i => Tensor.MatMul(Tensor.Transpose(Scores(i)), Part(query, i))));
+        add(value, () => Added(i => Tensor.MatMul(Tensor.Transpose(Shares(i)), Part(g, i))));
     }
 
     public override (Tensor, Layout) Plan(Tensor t, Planner planner)

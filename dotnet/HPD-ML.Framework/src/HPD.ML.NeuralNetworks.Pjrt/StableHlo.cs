@@ -602,8 +602,10 @@ internal sealed class StableHlo
     /// products in 16 bits if it may.
     /// </summary>
     private string Attend(Tensor t, Scope scope)
-        => AsParts(t, scope, given => Tensor.MatMul(
-            Tensor.Shares(given[0], given[1], t.Args[0] == 1, given.Length > 3 ? given[3] : null), given[2]), half: t.Args[1] == (int)Precision.Float16);
+        // A block of queries at a time, so that the shares of all are never held together.
+        => AsParts(t, scope, given => Tensor.Concat(-2, [.. Tensor.QueryBlocks(given[0], given[1]).Select(block => Tensor.MatMul(
+            Tensor.Shares(given[0], given[1], t.Args[0] == 1, given.Length > 3 ? given[3] : null, block), given[2]))]),
+            half: t.Args[1] == (int)Precision.Float16);
 
     // An operation that is written as other operations.
     private string AsParts(Tensor t, Scope scope, Func<Tensor[], Tensor> parts, bool half)
