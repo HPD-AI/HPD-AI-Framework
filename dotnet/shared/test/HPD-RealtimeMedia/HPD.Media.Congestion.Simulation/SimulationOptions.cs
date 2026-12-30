@@ -203,6 +203,9 @@ public sealed record SimulationOptions
     /// <summary>Gets how congestion feedback reaches the sender.</summary>
     public SimulatedFeedback Feedback { get; init; } = SimulatedFeedback.TransportCc;
 
+    /// <summary>Gets a value indicating whether the audio negotiates the feedback too. LiveKit's server takes it for video only.</summary>
+    public bool AudioFeedback { get; init; } = true;
+
     /// <summary>Gets the windows in which congestion feedback is lost (RR still arrives).</summary>
     public IReadOnlyList<Blackout> FeedbackBlackouts { get; init; } = [];
 

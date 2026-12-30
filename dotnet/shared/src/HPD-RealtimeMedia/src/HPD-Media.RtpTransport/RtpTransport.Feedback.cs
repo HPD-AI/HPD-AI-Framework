@@ -620,7 +620,7 @@ public sealed partial class RtpTransport
     // Sequencer values ---------------------------------------------------------------------------------------------
 
     /// <summary>
-    /// Writes the transport values of one numbered packet (design section 3.1): the transport-wide sequence number, when the extension
+    /// Writes the transport values of one new packet (design section 3.1): the transport-wide sequence number, when the packet has one (not -1) and the extension
     /// is negotiated for sending, with the <c>transport-wide-cc-02</c> request about every 100 ms when that is the only mechanism and we
     /// consume its feedback (design section 3.9), and the absolute send time.
     /// </summary>
@@ -628,7 +628,7 @@ public sealed partial class RtpTransport
     {
         RtpTransportValues values = original;
         RtpHeaderExtensionKind? kind = map.TransportSequenceKind;
-        if (kind is { } sequenceKind && map.CanSend(sequenceKind))
+        if (sequence >= 0 && kind is { } sequenceKind && map.CanSend(sequenceKind))
         {
             ushort request = 0;
             if (sequenceKind == RtpHeaderExtensionKind.TransportSequenceNumberV2 && Feedback.ConsumeCongestionFeedback)

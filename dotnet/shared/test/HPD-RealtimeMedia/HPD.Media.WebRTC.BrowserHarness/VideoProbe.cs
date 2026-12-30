@@ -18,7 +18,7 @@ internal sealed class VideoCalls
     /// <summary>Whether the next calls read the page's camera from the start; a call that does not, reads once told to.</summary>
     public volatile bool ReadCameraAtStart = true;
 
-    public Task RunAsync(WebRtcCall call, CancellationToken cancellationToken)
+    public Task RunAsync(Call call, CancellationToken cancellationToken)
     {
         var probe = new VideoProbe(call, ReadCameraAtStart);
         Entry(call.Id).TrySetResult(probe);
@@ -44,8 +44,11 @@ internal sealed class VideoCalls
     private TaskCompletionSource<VideoProbe> Entry(string id) => calls.GetOrAdd(id, _ => new(TaskCreationOptions.RunContinuationsAsynchronously));
 }
 
-internal sealed class VideoProbe(WebRtcCall call, bool readCameraAtStart)
+internal sealed class VideoProbe(Call call, bool readCameraAtStart)
 {
+    // The connection of a browser call, which has its own transport; a LiveKit call shares its room's.
+    private readonly WebRtcCall? browser = call as WebRtcCall;
+
     private const int SoundRate = 48000;
 
     private readonly object gate = new();
@@ -139,10 +142,10 @@ internal sealed class VideoProbe(WebRtcCall call, bool readCameraAtStart)
                 audio = voice.Status(call.Audio.State, windowSince, beepSince),
                 audioLost = call.Audio.Statistics.LostPackets,
                 roundTripMs = call.Statistics.RoundTripTime?.TotalMilliseconds,
-                bandwidth = call.PeerConnection.Transport.Bandwidth,
-                padding = call.PeerConnection.Transport.Statistics.PaddingPacketsSent,
+                bandwidth = browser?.PeerConnection.Transport.Bandwidth,
+                padding = browser?.PeerConnection.Transport.Statistics.PaddingPacketsSent,
                 // What the browser itself says of its times: [SSRC, NTP time (Unix ms), RTP timestamp] of the latest report of each stream.
-                senderReports = call.PeerConnection.Transport.Receivers
+                senderReports = (browser?.PeerConnection.Transport.Receivers ?? [])
                     .Select(static receiver => receiver.RemoteSenderReport)
                     .OfType<RtpRemoteSenderReport>()
                     .Select(static report => new[] { report.Ssrc, (report.NtpTimestamp / 4294967296.0 * 1000) - 2208988800000d, report.RtpTimestamp })
@@ -429,7 +432,8 @@ internal sealed class VideoProbe(WebRtcCall call, bool readCameraAtStart)
                 pictures = pictures.Skip(since).ToArray(),
                 inbound = statistics.Inbound,
                 written = statistics.Outbound.Source,
-                sent = statistics.Outbound.Encodings[0]
+                sent = statistics.Outbound.Encodings[0],
+                sizes = statistics.Outbound.Encodings
             };
         }
     }
@@ -442,7 +446,7 @@ internal sealed class VideoProbe(WebRtcCall call, bool readCameraAtStart)
     private sealed class Heard
     {
         private readonly List<short> window = [];
-        // [arrival (Unix ms), SNR of 440 Hz, amplitude of 440 Hz, amplitude of 1500 Hz]
+        // [arrival (Unix ms), SNR of 440 Hz, amplitude of 440 Hz, amplitude of 1500 Hz, loudness (RMS) of everything]
         private readonly List<double[]> windows = [];
         // [CaptureTime (ms), arrival (Unix ms)]
         private readonly List<double[]> beeps = [];
@@ -505,7 +509,8 @@ internal sealed class VideoProbe(WebRtcCall call, bool readCameraAtStart)
                 (double snr, double amplitude) = SipBridge.SineSnr(samples, rate, 440);
                 (_, double other) = SipBridge.SineSnr(samples, rate, 1500);
                 // A window of digital silence has no ratio; JSON has no infinity.
-                windows.Add([now, double.IsFinite(snr) ? Math.Round(snr, 2) : -99, Math.Round(amplitude), Math.Round(other)]);
+                double loudness = Math.Sqrt(samples.Average(static sample => (double)sample * sample));
+                windows.Add([now, double.IsFinite(snr) ? Math.Round(snr, 2) : -99, Math.Round(amplitude), Math.Round(other), Math.Round(loudness)]);
             }
         }
 

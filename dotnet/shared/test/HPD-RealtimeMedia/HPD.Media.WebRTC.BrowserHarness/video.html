@@ -13,7 +13,7 @@
   <script type="module">
     import { RealtimeCall } from '/client/index.js';
 
-    import { WIDTH, HEIGHT, render } from '/video/source.js';
+    import { pattern } from '/video/source.js';
 
     const PAGE_CAMERA = 1, PAGE_SCREEN = 2;
 
@@ -32,38 +32,15 @@
     }
     let beep = null;
 
-    // A source that is stopped and made again goes on counting, so that a number going back is a fault.
-    const numbers = {};
-    function pattern(source) {
-      const canvas = document.createElement('canvas');
-      canvas.width = WIDTH;
-      canvas.height = HEIGHT;
-      const context = canvas.getContext('2d');
-      const image = context.createImageData(WIDTH, HEIGHT);
-      const pixels = new Uint32Array(image.data.buffer);
-      const luma = new Uint8Array(WIDTH * HEIGHT);
-      const stream = canvas.captureStream(0);
-      const track = stream.getVideoTracks()[0];
-      let timer, running = true;
-      const start = performance.now();
-      let drawn = 0;
-      const draw = () => {
-        const number = numbers[source] = (numbers[source] ?? 0) + 1;
-        render(luma, source, number);
-        for (let i = 0; i < pixels.length; i++) pixels[i] = 0xff000000 | (luma[i] * 0x10101);
-        context.putImageData(image, 0, 0);
-        track.requestFrame();
-        if (source === PAGE_CAMERA && number % 30 === 0) own.flashes.push(now());
-        if (source === PAGE_CAMERA && beep && number % 30 === 0) {
+    function cameraPattern(source) {
+      return pattern(source, number => {
+        if (source !== PAGE_CAMERA || number % 30 !== 0) return;
+        own.flashes.push(now());
+        if (beep) {
           beep.volume.gain.setValueAtTime(0.5, audio.currentTime);
           beep.volume.gain.setValueAtTime(0, audio.currentTime + 0.1);
         }
-        // Thirty a second by the clock; a picture that is late is not made up for.
-        drawn = Math.max(drawn + 1, Math.floor((performance.now() - start) * 30 / 1000) + 1);
-        if (running) timer = setTimeout(draw, Math.max(0, start + drawn * 1000 / 30 - performance.now()));
-      };
-      draw();
-      return { stream, written: () => numbers[source], stop: () => { running = false; clearTimeout(timer); } };
+      });
     }
 
     // What the server sends, read from the tracks by video-watch.js on its own thread, so that reading does not hold up what the
@@ -108,7 +85,7 @@
       // microphone: 'tone' (default), 'beep' or false.
       async connect({ endpoint = '/video/offer', camera: withCamera = false, microphone = 'tone', maintainResolution = false, ...options } = {}) {
         sharp = maintainResolution;
-        if (withCamera) camera = pattern(PAGE_CAMERA);
+        if (withCamera) camera = cameraPattern(PAGE_CAMERA);
         let voice = false;
         if (microphone === 'beep') {
           voice = (beep = sound(1000, 0)).stream;
@@ -122,7 +99,7 @@
           screenElement: screen,
           microphone: voice,
           camera: camera ? camera.stream : false,
-          getDisplayMedia: async () => (share = pattern(PAGE_SCREEN)).stream,
+          getDisplayMedia: async () => (share = cameraPattern(PAGE_SCREEN)).stream,
           on: {
             state: value => events.push(`state ${value}`),
             track: onTrack,
@@ -139,7 +116,7 @@
       },
       async cameraOn() {
         camera?.stop();
-        camera = pattern(PAGE_CAMERA);
+        camera = cameraPattern(PAGE_CAMERA);
         await call.setCamera(camera.stream);
         await keepSize();
       },

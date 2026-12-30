@@ -29,6 +29,10 @@ public sealed class LiveKitGroupVideoInteropTests(LiveKitServerFixture server, I
         await using GroupAgent agent = await GroupAgent.StartAsync(server.Url, NewRoom(), output);
         await using InteropParticipant alice = await InteropVideo.JoinAsync(server.Url, agent.Room.Name, "alice", output);
         LiveKitCall call = await agent.CallAsync("alice");
+
+        // The server reports the arrival of video only. With a voice beside it the estimate must survive the time nobody watches.
+        using var hush = new CancellationTokenSource();
+        Task voice = InteropAudio.StreamToneAsync(call.Audio.Outbound, 600, int.MaxValue, hush.Token);
         await using var picture = Writing.Start(call.Video, InteropVideo.Moving(1280, 720));
         await using InteropVideo.Viewer viewer = await InteropVideo.Viewer.WatchAsync(alice);
         await InteropVideo.UntilAsync(() => viewer.Seen.Width == 1280, "The largest size did not arrive.");
@@ -52,6 +56,7 @@ public sealed class LiveKitGroupVideoInteropTests(LiveKitServerFixture server, I
         await InteropVideo.UntilAsync(() => Active(call) == 0 && call.Video.State.SendPause == VideoPause.NotWatched, "Not every size stopped.");
         output.WriteLine($"nobody watching: every size stopped after {stopping.Elapsed.TotalMilliseconds:F0} ms");
         Assert.True(stopping.Elapsed < TimeSpan.FromSeconds(10), $"The sizes stopped after {stopping.Elapsed}.");
+        await Task.Delay(TimeSpan.FromSeconds(8));
 
         int before = viewer.Seen.Count;
         var back = Stopwatch.StartNew();
@@ -60,6 +65,8 @@ public sealed class LiveKitGroupVideoInteropTests(LiveKitServerFixture server, I
         output.WriteLine($"asked again: a picture after {back.Elapsed.TotalMilliseconds:F0} ms");
         Assert.True(back.Elapsed < TimeSpan.FromSeconds(2), $"The picture took {back.Elapsed}.");
         Assert.Equal(VideoPause.None, call.Video.State.SendPause);
+        await hush.CancelAsync();
+        await voice;
     }
 
     // Row 2. A viewer for each size, so that each size's arrival is measured for the whole minute.

@@ -48,13 +48,13 @@ internal static class InteropAudio
         });
     }
 
-    /// <summary>Writes a tone of <paramref name="frames"/> 20 ms frames, paced in real time.</summary>
-    public static async Task StreamToneAsync(IAudioSink sink, double frequency, int frames)
+    /// <summary>Writes a tone of <paramref name="frames"/> 20 ms frames, paced in real time, or less if it is stopped.</summary>
+    public static async Task StreamToneAsync(IAudioSink sink, double frequency, int frames, CancellationToken stop = default)
     {
         AudioFormat format = sink.PreferredFormat!.Value;
         int samples = format.SampleRate / 50;
         using var timer = new PeriodicTimer(TimeSpan.FromMilliseconds(20));
-        for (int frame = 0; frame < frames; frame++)
+        for (int frame = 0; frame < frames && !stop.IsCancellationRequested; frame++)
         {
             await timer.WaitForNextTickAsync();
             byte[] pcm = new byte[samples * format.ChannelCount * 2];

@@ -106,7 +106,7 @@ internal sealed class StandingQueue
         foreach (ref readonly AckedPacket packet in packets)
         {
             fastest = Math.Min(fastest, packet.ArrivalMicroseconds - packet.SendMicroseconds);
-            Deliver(packet.ArrivalMicroseconds / SliceMicroseconds, packet.Size);
+            Deliver(packet.ArrivalMicroseconds / SliceMicroseconds, packet.Size + packet.UnreportedBytes);
         }
 
         bool measured = slice - firstSlice >= SliceCount;

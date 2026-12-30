@@ -810,6 +810,64 @@ public sealed class CongestionControllerTests
     }
 
     [Fact]
+    public void NoFeedback_ForPacketsThePeerDoesNotReport_ChangesNothing()
+    {
+        // The video paused and the voice goes on, whose arrival the peer never reports: silence is what is expected.
+        var rig = new ControllerRig();
+        for (int i = 0; i < 20; i++)
+        {
+            rig.SteadyRound();
+        }
+
+        long held = rig.Controller.Process(rig.Now).TargetBitrate;
+        for (int i = 0; i < 1500; i++)
+        {
+            rig.Controller.OnUnreportedPacketSent(rig.Now, 100);
+            rig.Advance(TimeSpan.FromMilliseconds(20));
+            rig.Controller.Process(rig.Now);
+        }
+
+        Assert.NotEqual(BandwidthState.NoFeedback, rig.Controller.State.State);
+        Assert.Equal(held, rig.Controller.State.TargetBitrate);
+
+        // What the voice sent in the 30 s is no burst of the first video packet after it.
+        long before = rig.Controller.State.AcknowledgedBitrate;
+        rig.SteadyRound();
+        Assert.InRange(rig.Controller.State.AcknowledgedBitrate, 0, before * 3 / 2);
+    }
+
+    [Fact]
+    public void PacketsThePeerDoesNotReport_CountInTheAcknowledgedRate()
+    {
+        long Acknowledged(int unreported)
+        {
+            var rig = new ControllerRig();
+            for (int round = 0; round < 40; round++)
+            {
+                var observations = new List<PacketObservation>();
+                for (int i = 0; i < 10; i++)
+                {
+                    if (unreported > 0)
+                    {
+                        rig.Controller.OnUnreportedPacketSent(rig.Now, unreported);
+                    }
+
+                    observations.Add(rig.Received(rig.Send(500), TimeSpan.FromMilliseconds(25)));
+                    rig.Advance(TimeSpan.FromMilliseconds(10));
+                }
+
+                rig.Controller.OnTransportFeedback(observations.ToArray(), rig.Now + TimeSpan.FromMilliseconds(20).Ticks);
+            }
+
+            return rig.Controller.State.AcknowledgedBitrate;
+        }
+
+        // 500 bytes every 10 ms is 400 kbit/s, with as much again unreported 800 kbit/s.
+        Assert.InRange(Acknowledged(0), 380_000, 420_000);
+        Assert.InRange(Acknowledged(500), 760_000, 840_000);
+    }
+
+    [Fact]
     public void NoFeedback_NoHalvingWithoutANegotiatedMechanism()
     {
         var rig = new ControllerRig(new CongestionControllerOptions { CongestionFeedbackNegotiated = false });

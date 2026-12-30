@@ -594,6 +594,70 @@ public sealed partial class WebRtcPeerConnectionTests
     }
 
     [Fact]
+    public async Task ASectionThatStopsSending_GoesOnNamingItsTrackAndSources_InAnswersAndOffers()
+    {
+        // RFC 9429 section 5.2.2, and what Chrome does. When a source leaves the description and comes back with the same SSRC, Chrome decodes it and
+        // shows nothing.
+        await using WebRtcPeerConnection offerer = WebRtcPeerConnection.Create(VideoOptions(Vp8));
+        await using WebRtcPeerConnection answerer = WebRtcPeerConnection.Create(VideoOptions(Vp8));
+        WebRtcTransceiver offered = AddVideo(offerer);
+        offered.SetStreams(["offerer"]);
+        await offerer.WaitForGatheringCompleteAsync().WaitAsync(Timeout);
+        await answerer.WaitForGatheringCompleteAsync().WaitAsync(Timeout);
+        WebRtcTransceiver? answering = null;
+
+        async Task<(string[] Offer, string[] Answer, string Direction)> ExchangeAsync(SdpMediaDirection theirs, SdpMediaDirection ours)
+        {
+            offered.Direction = theirs;
+            if (answering is not null)
+            {
+                answering.Direction = ours;
+            }
+
+            WebRtcLocalOffer offer = await offerer.CreateOfferAsync();
+            WebRtcRemoteOfferResult remote = await answerer.SetRemoteOfferAsync(offer.Description.Sdp);
+            Assert.Equal(WebRtcSessionStatus.Success, remote.Status);
+            if (answering is null)
+            {
+                answering = Assert.Single(remote.Added);
+                answering.Direction = ours;
+                answering.SetStreams(["answerer"]);
+            }
+
+            string answer = (await answerer.CreateAnswerAsync()).Sdp;
+            Assert.Equal(WebRtcSessionStatus.Success, await offerer.SetRemoteAnswerAsync(answer, offer.OfferId));
+            return (Named(offer.Description.Sdp), Named(answer), Regex.Match(Sections(answer)[0], "a=(sendrecv|sendonly|recvonly|inactive)").Groups[1].Value);
+        }
+
+        static string[] Named(string sdp) => [.. Sections(sdp)[0].Split("\r\n").Where(static line => line.StartsWith("a=ssrc", StringComparison.Ordinal) || line.StartsWith("a=msid", StringComparison.Ordinal))];
+
+        // A side that has not sent yet names nothing.
+        (string[] theirs, string[] ours, string direction) = await ExchangeAsync(SdpMediaDirection.SendOnly, SdpMediaDirection.RecvOnly);
+        Assert.Equal("recvonly", direction);
+        Assert.Contains(theirs, static line => line.StartsWith("a=ssrc-group:FID", StringComparison.Ordinal));
+        Assert.Empty(ours);
+
+        (_, ours, direction) = await ExchangeAsync(SdpMediaDirection.SendRecv, SdpMediaDirection.SendRecv);
+        Assert.Equal("sendrecv", direction);
+        Assert.Contains(ours, static line => line.StartsWith("a=ssrc-group:FID", StringComparison.Ordinal));
+        Assert.Contains(ours, static line => line.StartsWith("a=msid:answerer", StringComparison.Ordinal));
+
+        foreach ((SdpMediaDirection from, SdpMediaDirection to, string agreed) in new[]
+        {
+            (SdpMediaDirection.SendOnly, SdpMediaDirection.SendRecv, "recvonly"),
+            (SdpMediaDirection.RecvOnly, SdpMediaDirection.SendRecv, "sendonly"),
+            (SdpMediaDirection.Inactive, SdpMediaDirection.SendRecv, "inactive"),
+            (SdpMediaDirection.SendRecv, SdpMediaDirection.SendRecv, "sendrecv")
+        })
+        {
+            (string[] offer, string[] answer, direction) = await ExchangeAsync(from, to);
+            Assert.Equal(agreed, direction);
+            Assert.Equal(theirs, offer);
+            Assert.Equal(ours, answer);
+        }
+    }
+
+    [Fact]
     public async Task TransceiversAddedInAnotherOrder_FollowTheOffersOrder()
     {
         await using WebRtcPeerConnection offerer = WebRtcPeerConnection.Create(VideoOptions(Vp8));

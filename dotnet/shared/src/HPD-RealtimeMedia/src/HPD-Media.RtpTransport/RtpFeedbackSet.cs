@@ -183,6 +183,19 @@ internal sealed record RtpFeedbackSet(
                 mechanism != RtpCongestionMechanism.CongestionControlFeedback);
     }
 
+    /// <summary>
+    /// Whether the peer reports the arrival of what is sent with <paramref name="codec"/>. A peer may take the mechanism for one codec of the group and not for
+    /// another: LiveKit's server has <c>transport-cc</c> for video only, and a number on an audio packet is a gap in its reports. While the
+    /// transport uses no congestion feedback the answer is true: nothing is concluded from what stays unreported.
+    /// </summary>
+    /// <param name="codec">The codec a sender negotiated, or null.</param>
+    public bool Reports(RtpCodecParameters? codec) => !ConsumeCongestionFeedback || Mechanism switch
+    {
+        RtpCongestionMechanism.TransportCc => RtpCodecFeedback.Of(codec).TransportCc,
+        RtpCongestionMechanism.CongestionControlFeedback => RtpCodecFeedback.Of(codec).CongestionControlFeedback,
+        _ => true
+    };
+
     private static RtpCodecFeedback Union(IReadOnlyList<RtpCodecParameters> codecs)
     {
         var all = default(RtpCodecFeedback);
