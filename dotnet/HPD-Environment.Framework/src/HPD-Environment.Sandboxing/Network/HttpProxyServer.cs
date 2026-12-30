@@ -664,6 +664,9 @@ internal sealed class HttpProxyServer : IHttpProxyServer
 
         if (!string.IsNullOrWhiteSpace(proxyAuthorization))
             builder.Append("Proxy-Authorization: ").Append(proxyAuthorization).Append("\r\n");
+
+        // One request per connection. Without this the server keeps it open and the client sends its next request here, where nobody reads it.
+        builder.Append("Connection: close\r\n");
     }
 
     private static IReadOnlyDictionary<string, string> ParseHeaders(IReadOnlyList<string> headers)

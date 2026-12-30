@@ -90,13 +90,49 @@ public sealed class HttpProxyServerTests
 
         response.Should().Contain("200 OK");
         origin.Request.Should().Contain("X-Keep: yes");
-        origin.Request.Should().NotContain("Connection:");
-        origin.Request.Should().NotContain("Proxy-Connection:");
+        // The client's own is not passed on; the proxy's own says that one request is all there is.
+        origin.Request.Split("\r\n").Where(line => line.Contains("Connection:")).Should().Equal("Connection: close");
         origin.Request.Should().NotContain("Proxy-Authorization:");
         origin.Request.Should().NotContain("Keep-Alive:");
         origin.Request.Should().NotContain("TE:");
         origin.Request.Should().NotContain("Trailer:");
         origin.Request.Should().NotContain("Upgrade:");
+    }
+
+    [Fact]
+    public async Task PlainHttp_AClientThatReusesConnections_GetsEveryAnswer()
+    {
+        // As servers do: the connection stays open unless the request says otherwise.
+        using var origin = new TcpListener(IPAddress.Loopback, 0);
+        origin.Start();
+        _ = Task.Run(async () =>
+        {
+            while (true)
+            {
+                var accepted = await origin.AcceptTcpClientAsync();
+                _ = Task.Run(async () =>
+                {
+                    using (accepted)
+                    {
+                        var reader = new StreamReader(accepted.GetStream());
+                        var close = false;
+                        while (!close && await reader.ReadLineAsync() is not null)
+                        {
+                            while (await reader.ReadLineAsync() is { Length: > 0 } header)
+                                close |= header.Equals("Connection: close", StringComparison.OrdinalIgnoreCase);
+                            await accepted.GetStream().WriteAsync(Encoding.ASCII.GetBytes(
+                                $"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n{(close ? "Connection: close\r\n" : "")}\r\nOK"));
+                        }
+                    }
+                });
+            }
+        });
+        await using var proxy = new HttpProxyServer(["127.0.0.1"], []);
+        await proxy.StartAsync();
+        using var client = new HttpClient(new SocketsHttpHandler { Proxy = new WebProxy("127.0.0.1", proxy.Port) }) { Timeout = TimeSpan.FromSeconds(5) };
+
+        for (var i = 0; i < 3; i++)
+            (await client.GetStringAsync($"http://127.0.0.1:{((IPEndPoint)origin.LocalEndpoint).Port}/{i}")).Should().Be("OK");
     }
 
     [Fact]

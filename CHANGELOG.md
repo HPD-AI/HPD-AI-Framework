@@ -234,6 +234,8 @@ HPD-Agent 0.9.9 is a pre-1.0 release. It changes the public API, the run wire fo
 
 ### Fixed
 
+- **Filtered internet:** a program that reuses its connections, as browsers do, no longer hangs on its second plain `http://` request in a
+  sandbox with named domains. The website filter now tells the server that each connection carries one request.
 - **A background plan of an agent with a tool harness resumes after a restart.** It failed because functions that must be opened first were counted twice, and its steps had no environment and no harness settings.
 - **HPD-Graph upstream rules after a failure.** A node that fails under `ErrorPropagationPolicy.SkipDependents` now counts as finished, so `upstream: AllDone` and `AllDoneOneSuccess` can hold after it. An edge whose only condition is an upstream rule is evaluated even when its source failed or was skipped and has no outputs, so `AllDone` holds when every dependency failed (under `SkipDependents` or `Isolate`). A node with an incoming upstream-rule edge is left to that rule instead of being skipped for a failed dependency, and the nodes after a dependency that succeeded are not skipped for a failure before it.
 - **HPD-Graph loop edges.** A loop edge's `Delay` is now waited out before the loop's first node runs again; before, it was never applied. A delay of 30 seconds or more journals its deadline and suspends the run, and a resumed run waits only for what is left of it.
