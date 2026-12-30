@@ -367,11 +367,10 @@ public static partial class MyGpuOperations
 
 The kernel is named `kernel` and takes each input, the output, and an `int` for every axis of the shape, in the order in
 which the shape first names them. NVIDIA's runtime compiler (NVRTC) compiles it when it first runs; `pip install jax[cuda12]`
-brings it, or set `HPD_ML_NVRTC`. `Check` compares it with your C# when the installed engine runs on the GPU. **It has not yet
-been run on a GPU.**
+brings it, or set `HPD_ML_NVRTC`. `Check` compares it with your C# when the installed engine runs on the GPU. It has been run on an NVIDIA T4.
 
 **For a Mac's graphics processor**, give a `const string HalvedMetal` with the same `Threads`. It is the body of the kernel
-alone, as MLX takes it: `input0`, `input1` and so on, `output`, and each axis as a constant of its name. **This has not yet been run on a Mac.** A step whose operation has no code for the GPU it runs on is refused.
+alone, as MLX takes it: `input0`, `input1` and so on, `output`, and each axis as a constant of its name. It has been run on a Mac with Apple silicon. A step whose operation has no code for the GPU it runs on is refused.
 
 **Or write no GPU code.** With `Gpu = true` your C# is translated into both when the program is built:
 
